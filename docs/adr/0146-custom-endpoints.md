@@ -45,3 +45,13 @@ On agentes.chat Cloud the address must be https and every address its host resol
 
 - A workspace with only an endpoint has no model for routing, the judge or summaries: those need a provider that follows a JSON schema.
 - Telemetry counts endpoint models as `other`; their names never leave the server.
+
+## Addendum (2026-12-04): each model's context window
+
+Every endpoint model read as `DEFAULT_CONTEXT_WINDOW` (200k): `infoOf` set no window. A gateway's `cc/claude-opus-5-5` was trimmed at 200k though the model takes 1M, an agent's context limit could not raise it (the smaller one wins), and the output cap followed it down (a quarter of the window); a local 32k model went the other way, past its real window. Each endpoint model now has a window, the first of:
+
+1. **Typed or listed.** `StoredEndpoint.models[].contextWindow` (1,024 to 10M tokens, `ENDPOINT_WINDOW_MIN`/`MAX`, checked in `cleanEndpointModels`), in the credential's options JSON, so no migration. The admin types it beside the model's prices (web and phone: `200k`, `1M` or a number); an empty field sends the window the endpoint's list named, which `parseEndpointModels` reads from `context_length`, `context_window`, `max_model_len`, `max_context_length`, `inputTokenLimit`, `max_input_tokens` or `top_provider.context_length`.
+2. **The catalog's, by name.** `catalogWindowOf`: the id's last path segment, without a `[…]` suffix or a date, in any case, matched to a first-party catalog row (never a reseller's copy, never a long list's). Prices still never come from the catalog (§3); a window is only how much the model reads.
+3. Else the default, as before.
+
+The field shows the window used when empty (its placeholder), so the admin sees what will apply before typing anything.

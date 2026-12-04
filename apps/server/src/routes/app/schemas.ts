@@ -19,7 +19,14 @@ import {
   WALLPAPER_PHOTO_PATH,
   WORKSPACE_MODES,
 } from "@agenteschat/engine";
-import { CONTEXT_LIMITS, ENDPOINT_STYLES, MODEL_TIERS, PROVIDER_IDS } from "@agenteschat/providers";
+import {
+  CONTEXT_LIMITS,
+  ENDPOINT_STYLES,
+  ENDPOINT_WINDOW_MAX,
+  ENDPOINT_WINDOW_MIN,
+  MODEL_TIERS,
+  PROVIDER_IDS,
+} from "@agenteschat/providers";
 import { z } from "@hono/zod-openapi";
 
 /** What we do to the workspace's own computer (`shownMaintenance`, ADR 0257), which the apps say instead of offline. */
@@ -382,6 +389,10 @@ export const EndpointModel = z
     label: z.string().max(120).optional(),
     prices: EndpointPrices.optional().openapi({
       description: "Absent: unpriced. Its calls are recorded with their tokens and cost 0, so no budget limits them.",
+    }),
+    contextWindow: z.number().int().min(ENDPOINT_WINDOW_MIN).max(ENDPOINT_WINDOW_MAX).optional().openapi({
+      description:
+        "Its context window in tokens. Absent: the window of the catalog model its id names (`cc/claude-opus-5-5` is `claude-opus-5-5`'s), else 200k.",
     }),
     check: z
       .enum(["ok", "no_tools", "failed"])

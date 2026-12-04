@@ -561,7 +561,17 @@ export function agentRoutes(deps: AppDeps) {
         200: json(
           z.object({
             baseURL: z.string().openapi({ description: "The address as it will be stored." }),
-            models: z.array(z.object({ id: z.string(), label: z.string().optional() })),
+            models: z.array(
+              z.object({
+                id: z.string(),
+                label: z.string().optional(),
+                contextWindow: z
+                  .number()
+                  .int()
+                  .optional()
+                  .openapi({ description: "Its context window in tokens, when the list names one." }),
+              }),
+            ),
             error: z.string().optional(),
           }),
         ),

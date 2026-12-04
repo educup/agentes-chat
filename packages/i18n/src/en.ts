@@ -11754,6 +11754,11 @@ export const en = {
     priceUnit: "US$ per million tokens",
     priceBoth: "Fill in input and output, or neither.",
     priceInvalid: "Use a number, like 0.50",
+    /** A model's context window, beside its prices: what it is told, the field's placeholder, the note under them. */
+    contextFor: "{{model}}: context window, in tokens",
+    contextShort: "Context",
+    contextHelp: "Context: the window in tokens, like 200k or 1M. Empty uses the one shown.",
+    contextInvalid: "Use a number of tokens from 1,024 to 10M, like 128k",
     unpriced: "A model without prices costs nothing in budgets: only its tokens are counted.",
     save: "Save and test",
     saveModels: "Save and test again",

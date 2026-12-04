@@ -1,9 +1,13 @@
 import { OutboundAddressError } from "@agenteschat/adapters";
 import { and, type Database, type Executor, eq, isNull, schema } from "@agenteschat/db";
 import {
+  catalogWindowOf,
   customModelId,
   ENDPOINT_STYLES,
+  ENDPOINT_WINDOW_MAX,
+  ENDPOINT_WINDOW_MIN,
   type EndpointStyle,
+  endpointWindowWithin,
   listEndpointModels,
   type ModelInfo,
   parseCustomModel,
@@ -82,7 +86,7 @@ export async function endpointAddress(raw: string, style: EndpointStyle, net: En
   return `${url.origin}${base}`;
 }
 
-/** The models an admin chose, checked: ids that look like one, names and prices that make sense, at most 100. */
+/** The models an admin chose, checked: ids that look like one, names, prices and windows that make sense, at most 100. */
 export function cleanEndpointModels(models: EndpointModel[], previous: EndpointModel[] = []): EndpointModel[] {
   if (models.length === 0) throw new ValidationError("Choose at least one model", "endpoint.no_models");
   if (models.length > MAX_ENDPOINT_MODELS)
@@ -97,16 +101,36 @@ export function cleanEndpointModels(models: EndpointModel[], previous: EndpointM
     const p = m.prices;
     if (p && Object.values(p).some((v) => !Number.isSafeInteger(v) || v < 0))
       throw new ValidationError("Prices can't be negative", "endpoint.prices");
+    const window = m.contextWindow;
+    if (window !== undefined && endpointWindowWithin(window) === undefined)
+      throw new ValidationError(
+        `A context window is ${ENDPOINT_WINDOW_MIN} to ${ENDPOINT_WINDOW_MAX} tokens`,
+        "endpoint.context_window",
+      );
     const check = previous.find((o) => o.id === id)?.check;
-    return { id, ...(label ? { label } : {}), ...(p ? { prices: p } : {}), ...(check ? { check } : {}) };
+    return {
+      id,
+      ...(label ? { label } : {}),
+      ...(p ? { prices: p } : {}),
+      ...(window !== undefined ? { contextWindow: window } : {}),
+      ...(check ? { check } : {}),
+    };
   });
 }
+
+/**
+ * The window an endpoint's model runs with: the one an admin typed or its list named, else the catalog model's its id
+ * names (a gateway's `cc/claude-opus-5-5` is `claude-opus-5-5`), else none (`DEFAULT_CONTEXT_WINDOW`).
+ */
+export const endpointModelWindow = (m: Pick<EndpointModel, "id" | "contextWindow">) =>
+  m.contextWindow ?? catalogWindowOf(m.id);
 
 /** An endpoint model as the gateway and the pickers read it: never a pick for routing, the judge or summaries. */
 const infoOf = (endpointName: string, m: EndpointModel): ModelInfo => ({
   provider: "custom",
   label: m.label ?? m.id,
   endpoint: endpointName,
+  ...(endpointModelWindow(m) ? { contextWindow: endpointModelWindow(m) } : {}),
   prices: m.prices ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
   ...(m.prices ? {} : { unpriced: true as const }),
   serverSideFallback: false,
@@ -154,7 +178,7 @@ export async function listEndpoint(
   orgId: string,
   input: { style: EndpointStyle; baseURL: string; apiKey?: string },
   net: EndpointNet,
-): Promise<{ baseURL: string; models: { id: string; label?: string }[]; error?: string }> {
+): Promise<{ baseURL: string; models: { id: string; label?: string; contextWindow?: number }[]; error?: string }> {
   await requirePermission(db, actorId, orgId, "manage_credentials");
   const baseURL = await endpointAddress(input.baseURL, input.style, net);
   try {
