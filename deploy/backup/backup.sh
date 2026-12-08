@@ -1,9 +1,9 @@
 #!/bin/sh
-# The `backup` service of docker-compose.yml: every day at 03:00 UTC (or every BACKUP_INTERVAL_HOURS
-# hours from then), a pg_dump of the database to an S3-compatible bucket, deleting dumps older than
-# BACKUP_RETENTION_DAYS (14 by default). With BACKUP_AGE_RECIPIENT set, an age public key, the dump is
-# encrypted to it before it leaves the server, and the bucket alone is not enough to read it. Settings
-# and the restore: https://agentes.chat/docs/install-on-a-server#backups
+# The `backup` service of docker-compose.yml: every day at BACKUP_AT (03:00 UTC by default), or every
+# BACKUP_INTERVAL_HOURS hours from then, a pg_dump of the database to an S3-compatible bucket,
+# deleting dumps older than BACKUP_RETENTION_DAYS (14 by default). With BACKUP_AGE_RECIPIENT set, an
+# age public key, the dump is encrypted to it before it leaves the server, and the bucket alone is not
+# enough to read it. Settings and the restore: https://agentes.chat/docs/install-on-a-server#backups
 #   backup.sh             the schedule (what the service runs)
 #   backup.sh now         one dump, right away
 #   backup.sh list        the dumps in the bucket
@@ -70,6 +70,18 @@ case "${1:-}" in
         hours=24
         ;;
     esac
+    at=${BACKUP_AT:-03:00}
+    case $at in
+      [01][0-9]:[0-5][0-9] | 2[0-3]:[0-5][0-9]) ;;
+      *)
+        echo "backup: BACKUP_AT=${at} is not a UTC time of day as HH:MM, so 03:00" >&2
+        at=03:00
+        ;;
+    esac
+    # Without their leading zero, so the shell doesn't read 08 or 09 as octal.
+    at_hour=${at%:*}
+    at_minute=${at#*:}
+    start=$(((${at_hour#0} * 60 + ${at_minute#0}) * 60))
     # A dump at start, unless the last one is younger than the interval plus 2 hours: each restart or
     # upgrade would take another, and a migration waits for a dump to finish. A listing that fails
     # counts as none.
@@ -79,9 +91,9 @@ case "${1:-}" in
     period=$((hours * 3600))
     while :; do
       now=$(date -u +%s)
-      # At 03:00 UTC and every period from then. In the background, so a stop signal ends the wait at
+      # At BACKUP_AT and every period from then. In the background, so a stop signal ends the wait at
       # once instead of after the sleep.
-      sleep $((period - (now - 10800) % period)) &
+      sleep $((period - (now - start) % period)) &
       wait $!
       "$0" now || echo "backup: failed, next try at the next scheduled dump" >&2
     done
