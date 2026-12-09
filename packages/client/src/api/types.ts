@@ -3973,9 +3973,9 @@ export interface LinkPreview {
   description: string | null;
   /** `og:site_name`, or the oEmbed provider's name. */
   siteName: string | null;
-  /** https only, absolute: loaded from its site (ADR 0278 §7). */
+  /** A local thumbnail path. Clients discard absolute image URLs returned by older servers. */
   image: string | null;
-  /** The page's declared icon, https only, absolute; null: none declared. The apps show `SiteIcon` (§9), never this. */
+  /** Legacy field. The apps use their own site icon. */
   icon: string | null;
 }
 

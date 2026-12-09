@@ -1,5 +1,7 @@
+import { isIP } from "node:net";
 import { cleanOutside, decodeEntities } from "@agenteschat/adapters";
-import { assertPublicHttpsUrl, outboundFetch, type ResolveHost } from "./net-guard";
+import { assertPublicHttpsUrl, publicHttpsFetch, type ResolveHost } from "./net-guard";
+import { siteIconPicture } from "./site-icon-picture";
 
 /**
  * Link previews (ADR 0278): what a page says about itself (Open Graph, Twitter cards, its `<title>`, oEmbed), read by
@@ -51,12 +53,19 @@ export interface LinkPreviewDeps {
   now?: () => number;
   /** For tests: a shorter wait than `LINK_PREVIEW_LIMITS.timeoutMs`. */
   timeoutMs?: number;
+  /** Store the image as a local thumbnail and return its opaque cache ID. */
+  proxyImages?: boolean;
 }
 
 export interface LinkPreviews {
   /** The preview of an https address, or null: nothing to show (not https, refused, failed, no title). Never throws. */
   preview(url: string): Promise<LinkPreview | null>;
+  thumbnail(id: string): { url: string; image: Uint8Array } | null;
 }
+
+const THUMBNAIL_BYTES = 1024 * 1024;
+const THUMBNAIL_OUTPUT = { side: 256, bytes: 64 * 1024 };
+const THUMBNAILS_KEPT = 512;
 
 /**
  * The address as a preview is kept by: https only, no user or password, no fragment (a page's `#part` is the same
@@ -83,6 +92,17 @@ export function createLinkPreviews(deps: LinkPreviewDeps = {}): LinkPreviews {
   const now = deps.now ?? Date.now;
   const kept = new Map<string, { value: LinkPreview | null; expires: number }>();
   const loading = new Map<string, Promise<LinkPreview | null>>();
+  const thumbnails = new Map<string, { url: string; image: Uint8Array; expires: number }>();
+
+  const { resolveHost } = deps;
+  const http =
+    deps.http ??
+    publicHttpsFetch({
+      publicOnly: true,
+      ...(resolveHost
+        ? { resolve: async (host) => (await resolveHost(host)).map((address) => ({ address, family: isIP(address) })) }
+        : {}),
+    });
 
   const keep = (key: string, value: LinkPreview | null) => {
     kept.delete(key);
@@ -97,19 +117,42 @@ export function createLinkPreviews(deps: LinkPreviewDeps = {}): LinkPreviews {
   };
 
   return {
+    thumbnail(id) {
+      const hit = thumbnails.get(id);
+      if (!hit) return null;
+      thumbnails.delete(id);
+      if (hit.expires <= now()) return null;
+      thumbnails.set(id, hit);
+      return hit;
+    },
     async preview(raw) {
       const key = linkPreviewKey(raw);
       if (!key) return null;
       const hit = kept.get(key);
-      if (hit && hit.expires > now()) {
+      if (hit && hit.expires > now() && (!deps.proxyImages || !hit.value?.image || thumbnails.has(hit.value.image))) {
         kept.delete(key);
         kept.set(key, hit);
         return hit.value && { ...hit.value, url: raw };
       }
       let load = loading.get(key);
       if (!load) {
-        load = readPreview(key, deps)
+        load = readPreview(key, deps, http)
           .catch(() => null)
+          .then(async (value) => {
+            if (!deps.proxyImages || !value) return value;
+            const signal = AbortSignal.timeout(deps.timeoutMs ?? LINK_PREVIEW_LIMITS.timeoutMs);
+            const image = value.image
+              ? await previewThumbnail(value.image, http, deps, signal).catch(() => null)
+              : null;
+            if (!image) return { ...value, image: null, icon: null };
+            if (thumbnails.size >= THUMBNAILS_KEPT) {
+              const oldest = thumbnails.keys().next().value;
+              if (oldest) thumbnails.delete(oldest);
+            }
+            const id = crypto.randomUUID();
+            thumbnails.set(id, { url: key, image, expires: now() + LINK_PREVIEW_LIMITS.keptMs });
+            return { ...value, image: id, icon: null };
+          })
           .then((value) => {
             keep(key, value);
             return value;
@@ -134,9 +177,8 @@ interface Said {
   oembed?: string;
 }
 
-async function readPreview(key: string, deps: LinkPreviewDeps): Promise<LinkPreview | null> {
+async function readPreview(key: string, deps: LinkPreviewDeps, http: typeof fetch): Promise<LinkPreview | null> {
   const signal = AbortSignal.timeout(deps.timeoutMs ?? LINK_PREVIEW_LIMITS.timeoutMs);
-  const http = deps.http ?? outboundFetch({ resolveHost: deps.resolveHost });
   const page = await getFollowing(key, "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5", http, deps, signal);
   let said: Said = {};
   let base = new URL(key);
@@ -171,6 +213,20 @@ async function readPreview(key: string, deps: LinkPreviewDeps): Promise<LinkPrev
   };
 }
 
+async function previewThumbnail(url: string, http: typeof fetch, deps: LinkPreviewDeps, signal: AbortSignal) {
+  const got = await getFollowing(url, "image/webp,image/png,image/jpeg,image/gif", http, deps, signal);
+  if (!got) return null;
+  if (
+    !/^image\/(?:webp|png|jpeg|gif)(?:;|$)/i.test(got.res.headers.get("content-type") ?? "") ||
+    Number(got.res.headers.get("content-length") ?? 0) > THUMBNAIL_BYTES
+  ) {
+    await got.res.body?.cancel().catch(() => undefined);
+    return null;
+  }
+  const bytes = await readCappedBytes(got.res, THUMBNAIL_BYTES, signal);
+  return bytes && (await siteIconPicture(bytes, THUMBNAIL_OUTPUT))?.image;
+}
+
 /**
  * A GET of an https address, following up to `maxHops` redirects by hand: every hop is checked again (https, no user
  * or password, a public address) before it is asked. A preview carries nothing of the person's, so a hop to another
@@ -188,7 +244,7 @@ export async function getFollowing(
   for (let hop = 0; hop <= LINK_PREVIEW_LIMITS.maxHops; hop++) {
     let at: URL;
     try {
-      at = await assertPublicHttpsUrl(next, deps.resolveHost);
+      at = await assertPublicHttpsUrl(next, deps.resolveHost, { publicOnly: true });
     } catch {
       return null;
     }

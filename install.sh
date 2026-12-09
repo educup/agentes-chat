@@ -21,6 +21,7 @@
 
 main() {
   set -eu
+  export DO_NOT_TRACK=1 BUN_ENABLE_CRASH_REPORTING=0 BUN_CRASH_REPORT_URL=
 
   # The setup this installer hands over to, the Bun it runs on, and the Compose plugin it installs
   # when Docker has none (or one older than the 2.23.1 the compose file needs).

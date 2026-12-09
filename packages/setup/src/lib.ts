@@ -10,7 +10,7 @@ import { renderUnicodeCompact } from "uqr";
 /** `INSTALL_DOCS_URL` in @agenteschat/i18n, as text: this MIT package bundles none of the AGPL workspace. */
 export const GUIDE_URL = "https://agentes.chat/docs/install-on-a-server";
 export const ISSUES_URL = "https://github.com/agentes-chat/agentes-chat/issues";
-export const IMAGE = "ghcr.io/agentes-chat/agentes:latest";
+export const IMAGE = "ghcr.io/educup/agentes:next";
 /** The compose file's Tailscale serve config is inline (`configs.content`), which Compose reads from 2.23.1 on. */
 export const MIN_COMPOSE = "2.23.1";
 export const DEFAULT_HOSTNAME = "agentes";

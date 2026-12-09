@@ -46,7 +46,7 @@ The server (Lightsail, `/opt/agentes`) keeps its secrets in `.env`; their source
 
 ## Outbound traffic
 
-The EducUp runtime disables usage reports, product analytics, automatic error reports, external problem-report uploads, upstream feedback and desktop update checks. Problem reports can still be copied locally. Feedback is available when the operator sets `FEEDBACK_EMAIL`. The fork serves its own fonts, scripts and preview image. Setup uses the fork's Compose file and a locally built setup package. See [SELF_HOSTING.md](SELF_HOSTING.md#educup-fork) for settings that control functional outbound requests.
+The EducUp runtime disables usage reports, product analytics, automatic error reports, external problem-report uploads, upstream feedback and desktop update checks. Problem reports can still be copied locally. Feedback is available when the operator sets `FEEDBACK_EMAIL`. The fork serves its own fonts, scripts and preview image. Link previews are off by default. When enabled with `LINK_PREVIEWS=true`, the server fetches the posted address and serves validated thumbnails from its own origin. Setup uses the fork's Compose file and a locally built setup package. See [SELF_HOSTING.md](SELF_HOSTING.md#educup-fork) for settings that control functional outbound requests.
 
 The default phone relay still delivers generic alerts to installed official apps. Those alerts open Activity on the named server. Direct FCM and APNs still support full notifications with credentials for the corresponding apps. Direct APNs is required for Live Activities on the fork.
 

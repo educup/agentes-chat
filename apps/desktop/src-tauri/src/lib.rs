@@ -56,6 +56,9 @@ use tauri_plugin_updater::UpdaterExt;
 
 // Native commands must refuse external reporting and updates even when called directly.
 const FORK_PRIVACY: bool = true;
+// A nonempty override re-enables uploads before Bun checks its telemetry setting.
+const BUN_CRASH_ENV: [(&str, &str); 3] =
+    [("DO_NOT_TRACK", "1"), ("BUN_ENABLE_CRASH_REPORTING", "0"), ("BUN_CRASH_REPORT_URL", "")];
 
 use runners::{RunnerInfo, Runners};
 

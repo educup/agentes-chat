@@ -25,6 +25,7 @@ export function migrateScript(publicUrl: string): string {
 # It only reads, and it sends nothing. Nothing is installed: what it downloads is removed when it ends.
 # Usage: curl -fsSL ${server}/migrate.sh | sh -s -- [--from openbot|openmausbot|hermes|openclaw|paperclip] [--out FOLDER] [--json] [--no-files]
 set -eu
+export DO_NOT_TRACK=1 BUN_ENABLE_CRASH_REPORTING=0 BUN_CRASH_REPORT_URL=
 
 SERVER=${shQuote(server)}
 BUN_VERSION=${shQuote(RUNNER_BUN_VERSION)}
@@ -141,6 +142,9 @@ $Work = Join-Path ([IO.Path]::GetTempPath()) ('agentes-migrate-' + [guid]::NewGu
 New-Item -ItemType Directory -Path $Work | Out-Null
 $Code = 1
 try {
+  $env:DO_NOT_TRACK = '1'
+  $env:BUN_ENABLE_CRASH_REPORTING = '0'
+  Remove-Item Env:BUN_CRASH_REPORT_URL -ErrorAction SilentlyContinue
   $Runtime = $null
   $Bun = Get-Command bun -ErrorAction SilentlyContinue
   $Node = Get-Command node -ErrorAction SilentlyContinue

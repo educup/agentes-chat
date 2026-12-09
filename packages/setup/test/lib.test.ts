@@ -30,6 +30,7 @@ import {
   envName,
   envValue,
   hostState,
+  IMAGE,
   installedCommands,
   isComposeFile,
   isTailnetUrl,
@@ -82,6 +83,10 @@ const notRoot = (dir: string) => ({
   check: "computer",
   error: "Making this machine your agents' computer needs root: the setup adds users and a service for them.",
   fix: `Run the local EducUp installer as root with --dir ${dir} --computer yes, or connect a computer later in Settings › Devices.`,
+});
+
+test("setup defaults to the EducUp image", () => {
+  expect(IMAGE).toBe("ghcr.io/educup/agentes:next");
 });
 
 describe("options", () => {

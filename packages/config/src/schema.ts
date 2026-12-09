@@ -721,6 +721,12 @@ export const envVars = {
       "Base URL of a SearXNG instance with the JSON format turned on (`search.formats: [html, json]`), optional. Agents' `web_search` uses it when `BRAVE_SEARCH_API_KEY` isn't set. It may be on your own network: only this server calls it.",
     section: "Search",
   },
+  LINK_PREVIEWS: {
+    schema: z.stringbool().default(false),
+    description:
+      "Fetch link previews for authorized messages. The server requests the posted URL, including its query string, and can fetch that page's thumbnail. The apps load thumbnails from this server. Off by default.",
+    section: "Chat",
+  },
   GIPHY_API_KEY: {
     schema: z.string().optional(),
     description:

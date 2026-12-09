@@ -6,7 +6,6 @@ import type { OnboardingStepId } from "../lib/onboarding";
 import { type LodiPrefs, lodiPrefsOf } from "../lib/right-hand-prefs";
 import { browserTimezone } from "../lib/routines";
 import { withoutTrailingSlashes } from "../lib/server";
-import { fetchServerRelease } from "../lib/server-release";
 import type { SurfaceView, ViewBoard, ViewScreen, ViewTask } from "../lib/surface-view";
 import { type UnreadThreads, unreadThreadsOf } from "../lib/unread";
 import { createLiveApi } from "../live/api";
@@ -666,7 +665,8 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         }
       },
       instance: () => request<Instance>("/api/instance"),
-      serverRelease: () => fetchServerRelease(options.fetch ?? ((input, init) => fetch(input, init))),
+      // The fork publishes from next through CI. Browsing Settings does not query GitHub for releases.
+      serverRelease: async () => null,
       telemetry: () => nullOn(404, () => request<ServerTelemetry>("/api/app/telemetry")),
       setTelemetry: (enabled) => request<ServerTelemetry>("/api/app/telemetry", { method: "PUT", json: { enabled } }),
       reportVitals: (report) => request<void>("/api/app/client-vitals", { json: report }),

@@ -37,6 +37,9 @@ permissions:
   contents: read
 
 env:
+  DO_NOT_TRACK: "1"
+  BUN_ENABLE_CRASH_REPORTING: "0"
+  BUN_CRASH_REPORT_URL: ""
   EXPO_NO_TELEMETRY: "1"
   EAS_NO_TELEMETRY: "1"
   APP_IMAGE: ghcr.io/agentes-chat/agentes

@@ -442,6 +442,12 @@ describe("HTTP client: drive, storage, issues, routines, calendar, custom MCP, i
     ]);
   });
 
+  test("server update checks do not contact a release feed in the fork", async () => {
+    const { fetch, calls } = fakeFetch({});
+    expect(await createHttpApi({ fetch }).system.serverRelease()).toBeNull();
+    expect(calls).toEqual([]);
+  });
+
   test("a server without desktop releases never triggers an upstream lookup", async () => {
     const path = "/api/desktop/latest?target=windows&arch=x64";
     const { fetch, calls } = fakeFetch({ [`GET ${path}`]: { status: 404 } });
