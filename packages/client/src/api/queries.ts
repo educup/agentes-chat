@@ -168,6 +168,7 @@ import type {
   DriveFolder,
   EndpointModel,
   ExternalAgentInput,
+  ExternalWebhookInput,
   FileConversation,
   FileConversationRef,
   FirstAgentStartInput,
@@ -10201,12 +10202,18 @@ export function useExternalAgentActions(orgId: string) {
       ...silent,
     }),
     setWebhook: useMutation({
-      mutationFn: (v: { agentId: string; webhookUrl: string | null; webhookKey?: string | null }) =>
-        api.externalAgents.setWebhook(orgId, v.agentId, {
-          webhookUrl: v.webhookUrl,
-          ...(v.webhookKey ? { webhookKey: v.webhookKey } : {}),
-        }),
+      mutationFn: ({ agentId, webhookKey, ...input }: ExternalWebhookInput & { agentId: string }) =>
+        api.externalAgents.setWebhook(orgId, agentId, { ...input, ...(webhookKey ? { webhookKey } : {}) }),
       ...silent,
+    }),
+    rotateSecret: useMutation({
+      mutationFn: (agentId: string) => api.externalAgents.rotateWebhookSecret(orgId, agentId),
+      ...silent,
+    }),
+    // A test wake changes nothing kept: the list isn't read again.
+    testWake: useMutation({
+      mutationFn: (agentId: string) => api.externalAgents.testWake(orgId, agentId),
+      meta: { silent: true },
     }),
     newToken: useMutation({ mutationFn: (agentId: string) => api.externalAgents.newToken(orgId, agentId), ...silent }),
     revokeToken: useMutation({

@@ -1092,8 +1092,12 @@ async function ownerCount(db: Pick<Database, "select">, orgId: string) {
  * The lock on who is in a workspace: role changes, joins, removals, account deletions, and a workspace's deletion,
  * restore and purge take it, so each sees the others' commits.
  */
-export const lockOrgMembers = (tx: Executor, orgId: string) =>
-  tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`org-members:${orgId}`}))`);
+export const lockOrgMembers = (tx: Executor, orgId: string, { shared = false } = {}) =>
+  tx.execute(
+    shared
+      ? sql`select pg_advisory_xact_lock_shared(hashtext(${`org-members:${orgId}`}))`
+      : sql`select pg_advisory_xact_lock(hashtext(${`org-members:${orgId}`}))`,
+  );
 
 /**
  * The lock on what workspaces a person has: creating one, restoring one and deleting their account take it first, so

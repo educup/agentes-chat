@@ -16640,6 +16640,12 @@
       "serverOwner": "安装这台服务器的人在运行它的电脑上直接登录，不需要链接。",
       "otherWorkspace": "此人也在一个不属于你的 workspace 中：只有所有这些 workspace 的所有者才能生成链接。"
     },
+    "externalAgent": {
+      "noDelivery": "请先设置 Webhook，或通过 MCP 事件连接它。",
+      "held": "此智能体已被暂停，或工作区已暂停，因此不会发送任何内容。",
+      "testWakeLimit": "本分钟已发送 5 次测试唤醒。请一分钟后再试。",
+      "notHmac": "只有签名的 Webhook 才有可更换的密钥。"
+    },
     "said": {
       "gone": "这项内容已不在这里。请刷新页面后重试。",
       "alreadyDone": "这项已被回答或已结束。请刷新查看最新状态。",
@@ -18301,12 +18307,82 @@
       "revokeTitle": "撤销 {{name}} 的令牌?",
       "revokeText": "使用它的客户端会立即停止。以代理身份登录的应用保持连接。",
       "disconnectTitle": "将 {{app}} 与 {{name}} 断开?",
-      "disconnectText": "它会立即停止以代理身份行事,唤醒也不再送达。"
+      "disconnectText": "它会立即停止以代理身份行事,唤醒也不再送达。",
+      "rotateTitle": "为 {{name}} 创建新的签名密钥？",
+      "rotateText": "当前密钥会在 24 小时内与新密钥一同签名。"
     },
     "reach": {
       "instant": "即时唤醒",
       "failing": "唤醒失败",
       "none": "没有即时唤醒:它会读取收件箱"
+    },
+    "choose": "它如何连接？",
+    "templateBy": "来自 {{maker}}",
+    "via": {
+      "mcp_events": "通过 MCP 事件唤醒",
+      "webhook": "通过 Webhook 唤醒",
+      "poll": "读取收件箱"
+    },
+    "manual": "手动 / 通用",
+    "manualText": "任意 MCP 客户端或 Webhook 接收端。每一项都由你设置。",
+    "stepsTitle": "步骤",
+    "schema": "唤醒的 JSON Schema",
+    "schemaHelp": "每次唤醒携带的内容，见于 MCP 事件和 Webhook 的默认正文。",
+    "signIn": "它的 MCP 客户端以智能体身份通过 OAuth 登录，或发送智能体的令牌（添加后显示一次）。",
+    "auth": "身份验证",
+    "authMode": {
+      "bearer": "Bearer 密钥",
+      "hmac": "签名 (Standard Webhooks)",
+      "header": "自定义请求头"
+    },
+    "authHelp": "Bearer 以 Authorization 发送密钥。签名会用这里生成的密钥添加 webhook-signature。自定义请求头以你指定的名称发送一个值。",
+    "headerName": "请求头名称",
+    "headerValue": "请求头的值",
+    "hmacNote": "保存时会生成一个 whsec_ 密钥，只显示一次。",
+    "secretTitle": "{{name}} 的签名密钥",
+    "secretUse": "按 Standard Webhooks 的说明，用它校验每个请求的 webhook-signature。",
+    "rotate": "新的签名密钥",
+    "rotating": "旧密钥在 {{when}} 之前也会签名。",
+    "body": "请求正文",
+    "bodyHelp": "留空：默认的唤醒 JSON。占位符放在 JSON 字符串中：",
+    "steps": {
+      "addHere": "在这里添加智能体，然后复制上方的 MCP 地址。",
+      "chatgptAdd": "在 ChatGPT（Plus 或 Pro）中打开 Plugins，选择 Add custom MCP server。",
+      "chatgptOauth": "粘贴 MCP 地址，选择 OAuth 并登录。",
+      "connectAs": "在授权页面的“连接身份”中选择此智能体。",
+      "mention": "在频道中提及它。它会立即被唤醒并在话题中回复。",
+      "grokRoutine": "在 Grok 中创建一个带 Webhook 触发器的例程。它会显示一个 POST to 地址和一个密钥。",
+      "pasteWebhook": "在这里粘贴 Webhook 地址及其密钥。",
+      "tokenConnector": "给它 MCP 地址和智能体的令牌，让它能以智能体身份读取和回复。",
+      "pollInbox": "让它定期调用 read_inbox，查看被唤醒的原因。",
+      "testWake": "发送一次测试唤醒，确认能够送达。"
+    },
+    "test": {
+      "action": "发送测试唤醒",
+      "title": "发给 {{name}} 的测试唤醒",
+      "text": "一条标记为测试的示例唤醒已按真实唤醒的方式发出。",
+      "webhook": "发往 {{host}} 的 Webhook",
+      "event": "发往 {{host}} 的 MCP 事件",
+      "ok": "已送达 ({{status}})",
+      "failed": "失败：{{why}}"
+    },
+    "deliveryError": {
+      "address": "该地址无法公开访问。",
+      "invalidBody": "请求正文无效。",
+      "largeBody": "请求正文过大。",
+      "changed": "Webhook 设置已更改。",
+      "challenge": "接收端未通过验证。",
+      "connection": "无法连接到接收端。",
+      "held": "代理或工作区已暂停。",
+      "httpClient": "接收端拒绝了请求（HTTP 4xx）。",
+      "httpServer": "接收端返回服务器错误（HTTP 5xx）。",
+      "httpStatus": "接收端返回 HTTP {{status}}。",
+      "network": "网络请求失败。",
+      "secret": "发送所需的密钥不可用。",
+      "rateLimit": "已达到测试唤醒次数上限。",
+      "timeout": "接收端未及时响应。",
+      "tls": "无法建立安全连接。",
+      "unknown": "发送失败。"
     },
     "facts": {
       "connected": "通过 {{names}} 连接",

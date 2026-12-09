@@ -1,10 +1,24 @@
-import type { ExternalAgent, ExternalAgentWithToken } from "@agenteschat/client";
+import type {
+  ExternalAgent,
+  ExternalAgentsList,
+  ExternalAgentTemplate,
+  ExternalAgentWithToken,
+  ExternalTestWakeResult,
+  ExternalWebhookAuth,
+} from "@agenteschat/client";
 import { useExternalAgentActions, useExternalAgents } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
 import {
+  EXTERNAL_HEADER_NAME_MAX,
+  EXTERNAL_WAKE_BODY_MAX,
+  EXTERNAL_WAKE_PLACEHOLDERS,
+  EXTERNAL_WEBHOOK_AUTHS,
   EXTERNAL_WEBHOOK_KEY_MAX,
   EXTERNAL_WEBHOOK_URL_MAX,
+  externalAgentActions,
   externalAgentFacts,
+  testWakeLine,
+  webhookAuthOf,
 } from "@agenteschat/client/lib/external-agents";
 import {
   Alert,
@@ -15,12 +29,18 @@ import {
   DialogFooter,
   EmptyState,
   Field,
+  Icon,
+  type IconName,
   Input,
+  iconNames,
   List,
   Locked,
   MenuItem,
   MoreMenu,
+  OptionList,
+  Select,
   SettingNote,
+  Textarea,
 } from "@agenteschat/ui";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -36,8 +56,15 @@ import "./ai-apps.css";
 type Confirm =
   | { kind: "newToken"; x: ExternalAgent }
   | { kind: "revoke"; x: ExternalAgent }
+  | { kind: "rotate"; x: ExternalAgent }
   | { kind: "disconnect"; x: ExternalAgent; grantId: string; app: string };
-type Shown = { name: string; token: string };
+/** What shows once: its `/mcp` token, or its webhook's `whsec_` signing secret. */
+type Shown = { name: string; value: string; secret?: boolean };
+type Tested = { name: string; results: ExternalTestWakeResult[] };
+/** The one guided setup chosen, or the manual one (ADR 0281 §5). */
+const MANUAL = "manual";
+/** A header name as receivers name theirs: an example, the same in every language. */
+const HEADER_EXAMPLE = "X-Api-Key";
 
 /** A handle from a name, as the agents' own form makes one: lower case, letters, digits, `-` and `_`. */
 const handleOf = (name: string) =>
@@ -49,22 +76,39 @@ const handleOf = (name: string) =>
     .replace(/^-+|-+$/g, "")
     .slice(0, 32);
 
+const iconOf = (name: string): IconName => ((iconNames as string[]).includes(name) ? (name as IconName) : "agent");
+
 /**
  * Settings › Connectors › External agents (ADR 0281): agents whose brain lives outside (a ChatGPT dot, a Grok Bot,
  * any MCP client). Each connects to `/mcp` as itself, with its own token or by signing in "as this agent"; its wakes go
- * to its MCP event subscriptions and its outgoing webhook. Its token shows once; a webhook's key never comes back.
+ * to its MCP event subscriptions and its outgoing webhook. Set up from a template or by hand, with a test wake to check
+ * it (ADR 0281 §5). Its token and a signed webhook's secret show once; a webhook's key never comes back.
  */
 export function ExternalAgentsSection() {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
+  const toast = useToast();
   const list = useExternalAgents(org.id);
+  const { testWake } = useExternalAgentActions(org.id);
   const look = useRightHandLook();
   const [creating, setCreating] = useState(false);
   const [webhookOf, setWebhookOf] = useState<ExternalAgent | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
-  const [shown, setShown] = useState<Shown | null>(null);
+  const [shown, setShown] = useState<Shown[]>([]);
+  const [tested, setTested] = useState<Tested | null>(null);
   const agents = list.data?.externalAgents ?? [];
-  const show = (out: ExternalAgentWithToken) => setShown({ name: out.externalAgent.agent.name, token: out.token });
+  const show = (out: ExternalAgentWithToken) => {
+    const name = out.externalAgent.agent.name;
+    setShown([
+      { name, value: out.token },
+      ...(out.webhookSecret ? [{ name, value: out.webhookSecret, secret: true }] : []),
+    ]);
+  };
+  const sendTest = (x: ExternalAgent) =>
+    testWake.mutate(x.agent.id, {
+      onSuccess: (out) => setTested({ name: x.agent.name, results: out.results }),
+      onError: (err: unknown) => toast.show(errorText(t, err)),
+    });
   return (
     <>
       <Card aria-labelledby="external-mcp" className="apps-server">
@@ -116,7 +160,7 @@ export function ExternalAgentsSection() {
                 </span>
               </span>
               <span className="ac-mediarow__end">
-                <RowMenu x={x} onWebhook={() => setWebhookOf(x)} onConfirm={setConfirm} />
+                <RowMenu x={x} onWebhook={() => setWebhookOf(x)} onConfirm={setConfirm} onTest={() => sendTest(x)} />
               </span>
               <span className="ac-mediarow__body small muted">{externalAgentFacts(t, i18n.language, x)}</span>
             </div>
@@ -126,8 +170,9 @@ export function ExternalAgentsSection() {
       <p className="page__note">
         <HelpLink slug="external-agents">{t("externalAgents.help")}</HelpLink>
       </p>
-      {creating && (
+      {creating && list.data && (
         <CreateDialog
+          setup={list.data}
           onClose={() => setCreating(false)}
           onMade={(out) => {
             setCreating(false);
@@ -135,9 +180,22 @@ export function ExternalAgentsSection() {
           }}
         />
       )}
-      {webhookOf && <WebhookDialog x={webhookOf} onClose={() => setWebhookOf(null)} />}
-      <ConfirmDialog confirm={confirm} onClose={() => setConfirm(null)} onShown={show} />
-      {shown && <ShownOnce shown={shown} onClose={() => setShown(null)} />}
+      {webhookOf && list.data && (
+        <WebhookDialog
+          x={webhookOf}
+          setup={list.data}
+          onClose={() => setWebhookOf(null)}
+          onSecret={(value) => setShown([{ name: webhookOf.agent.name, value, secret: true }])}
+        />
+      )}
+      <ConfirmDialog
+        confirm={confirm}
+        onClose={() => setConfirm(null)}
+        onShown={show}
+        onSecret={(name, value) => setShown([{ name, value, secret: true }])}
+      />
+      {shown[0] && <ShownOnce key={shown[0].value} shown={shown[0]} onClose={() => setShown(shown.slice(1))} />}
+      {tested && <TestedDialog tested={tested} onClose={() => setTested(null)} />}
     </>
   );
 }
@@ -146,22 +204,35 @@ function RowMenu({
   x,
   onWebhook,
   onConfirm,
+  onTest,
 }: {
   x: ExternalAgent;
   onWebhook: () => void;
   onConfirm: (c: Confirm) => void;
+  onTest: () => void;
 }) {
   const { t } = useTranslation();
+  const can = externalAgentActions(x);
   return (
     <span className="ac-captail ac-captop">
       <MoreMenu label={t("externalAgents.actions", { name: x.agent.name })}>
         <MenuItem icon="link" onSelect={onWebhook}>
           {t("externalAgents.webhook")}
         </MenuItem>
+        {can.includes("testWake") && (
+          <MenuItem icon="send" onSelect={onTest}>
+            {t("externalAgents.test.action")}
+          </MenuItem>
+        )}
+        {can.includes("rotateSecret") && (
+          <MenuItem icon="key" onSelect={() => onConfirm({ kind: "rotate", x })}>
+            {t("externalAgents.rotate")}
+          </MenuItem>
+        )}
         <MenuItem icon="key" onSelect={() => onConfirm({ kind: "newToken", x })}>
           {t("externalAgents.newToken")}
         </MenuItem>
-        {x.tokenHint && (
+        {can.includes("revoke") && (
           <MenuItem icon="block" danger onSelect={() => onConfirm({ kind: "revoke", x })}>
             {t("externalAgents.revoke")}
           </MenuItem>
@@ -181,19 +252,73 @@ function RowMenu({
   );
 }
 
-/** A new external agent: its name, its handle and, optionally, its outgoing webhook with the key it is called with. */
-function CreateDialog({ onClose, onMade }: { onClose: () => void; onMade: (out: ExternalAgentWithToken) => void }) {
+/** A template's guided steps, in order (keys of `externalAgents.steps`). */
+function Steps({ template }: { template: ExternalAgentTemplate }) {
+  const { t } = useTranslation();
+  return (
+    <ol className="mail-howto__steps small" aria-label={t("externalAgents.stepsTitle")}>
+      {template.steps.map((key) => (
+        <li key={key}>{t(`externalAgents.steps.${key}` as never)}</li>
+      ))}
+    </ol>
+  );
+}
+
+/** "Manual / generic": the raw pieces, the MCP address, how it signs in and the wake's schema. */
+function ManualPieces({ setup }: { setup: ExternalAgentsList }) {
+  const { t } = useTranslation();
+  return (
+    <div className="apps-token">
+      <span className="small muted">{t("externalAgents.signIn")}</span>
+      <CommandBlock command={setup.mcpUrl} copied={t("externalAgents.serverCopied")} />
+      {setup.schemaUrl && (
+        <span className="small">
+          <a className="ac-link" href={setup.schemaUrl} target="_blank" rel="noopener noreferrer">
+            {t("externalAgents.schema")}
+          </a>
+          <span className="muted"> · {t("externalAgents.schemaHelp")}</span>
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** A new external agent: a template's guided setup or the manual one, its name and handle, and its webhook. */
+function CreateDialog({
+  setup,
+  onClose,
+  onMade,
+}: {
+  setup: ExternalAgentsList;
+  onClose: () => void;
+  onMade: (out: ExternalAgentWithToken) => void;
+}) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const { create } = useExternalAgentActions(org.id);
-  const [name, setName] = useState("");
+  const templates = setup.templates ?? [];
+  const [choice, setChoice] = useState<string>(templates[0]?.id ?? MANUAL);
+  const template = templates.find((x) => x.id === choice) ?? null;
+  const [name, setName] = useState(template?.suggested.name ?? "");
   const [handle, setHandle] = useState<string | null>(null);
-  const [url, setUrl] = useState("");
-  const [key, setKey] = useState("");
+  const [hook, setHook] = useState<HookState>(() => hookOf(template));
   const [error, setError] = useState<string | null>(null);
   const clean = name.trim();
   const at = handle ?? handleOf(clean);
   const pending = create.isPending;
+  const manual = choice === MANUAL;
+  const withWebhook = manual || template?.wake === "webhook";
+  const pick = (id: string) => {
+    const next = templates.find((x) => x.id === id) ?? null;
+    // A name still the last template's suggestion follows the new choice; one typed stays.
+    const suggested = templates.find((x) => x.id === choice)?.suggested.name ?? "";
+    if (!clean || clean === suggested) {
+      setName(next?.suggested.name ?? "");
+      setHandle(null);
+    }
+    setHook(hookOf(next));
+    setChoice(id);
+  };
   const submit = () => {
     if (!clean || at.length < 2 || pending) return;
     setError(null);
@@ -201,13 +326,20 @@ function CreateDialog({ onClose, onMade }: { onClose: () => void; onMade: (out: 
       {
         name: clean,
         handle: at,
-        ...(url.trim() ? { webhookUrl: url.trim(), webhookKey: key.trim() || null } : {}),
+        ...(template ? { template: template.id } : {}),
+        ...(withWebhook && hook.url.trim() ? webhookInput(hook, manual) : {}),
       },
       { onSuccess: onMade, onError: (err: unknown) => setError(errorText(t, err)) },
     );
   };
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()} title={t("externalAgents.add")} closeLabel={t("common.close")}>
+    // Not dismissed while it is being made: closed then, the token it answers with would never show.
+    <Dialog
+      open
+      onOpenChange={(o) => !o && !pending && onClose()}
+      title={t("externalAgents.add")}
+      closeLabel={t("common.close")}
+    >
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -216,14 +348,30 @@ function CreateDialog({ onClose, onMade }: { onClose: () => void; onMade: (out: 
       >
         <Locked when={pending}>
           <DialogBody className="apps-token">
+            <OptionList
+              aria-label={t("externalAgents.choose")}
+              value={choice}
+              onValueChange={pick}
+              options={[
+                ...templates.map((x) => ({
+                  value: x.id,
+                  title: x.name,
+                  tag: t("externalAgents.templateBy", { maker: x.maker }),
+                  description: t(`externalAgents.via.${x.wake}`),
+                  leading: <Icon name={iconOf(x.icon)} />,
+                  children: <Steps template={x} />,
+                })),
+                {
+                  value: MANUAL,
+                  title: t("externalAgents.manual"),
+                  description: t("externalAgents.manualText"),
+                  leading: <Icon name="settings" />,
+                  children: <ManualPieces setup={setup} />,
+                },
+              ]}
+            />
             <Field label={t("externalAgents.name")} id="external-name">
-              <Input
-                value={name}
-                maxLength={60}
-                autoComplete="off"
-                autoFocus
-                onChange={(e) => setName(e.target.value)}
-              />
+              <Input value={name} maxLength={60} autoComplete="off" onChange={(e) => setName(e.target.value)} />
             </Field>
             <Field
               label={t("externalAgents.handle")}
@@ -237,7 +385,15 @@ function CreateDialog({ onClose, onMade }: { onClose: () => void; onMade: (out: 
                 onChange={(e) => setHandle(e.target.value.toLowerCase())}
               />
             </Field>
-            <WebhookFields url={url} setUrl={setUrl} setKey={setKey} keyValue={key} keyHint={null} />
+            {withWebhook && (
+              <WebhookFields
+                hook={hook}
+                setHook={setHook}
+                keyHint={null}
+                manual={manual}
+                placeholders={setup.placeholders}
+              />
+            )}
             {error && <Alert>{error}</Alert>}
           </DialogBody>
         </Locked>
@@ -254,20 +410,48 @@ function CreateDialog({ onClose, onMade }: { onClose: () => void; onMade: (out: 
   );
 }
 
-function WebhookFields({
-  url,
-  setUrl,
-  keyValue,
-  setKey,
-  keyHint,
-}: {
+/** A webhook's form: its address, how it authenticates, its key or header, and (by hand) its body. */
+interface HookState {
   url: string;
-  setUrl: (v: string) => void;
-  keyValue: string;
-  setKey: (v: string) => void;
+  auth: ExternalWebhookAuth;
+  key: string;
+  header: string;
+  body: string;
+}
+
+const hookOf = (template: ExternalAgentTemplate | null, x?: ExternalAgent): HookState => ({
+  url: x?.webhook?.url ?? "",
+  auth: x ? webhookAuthOf(x) : (template?.webhookAuth ?? "bearer"),
+  key: "",
+  header: x?.webhook?.headerName ?? template?.webhookHeader ?? "",
+  body: x?.webhook?.body ?? template?.body ?? "",
+});
+
+/** What a webhook's form sends: a key only when one was typed (empty keeps the stored one), the body by hand only. */
+const webhookInput = (hook: HookState, withBody: boolean) => ({
+  webhookUrl: hook.url.trim(),
+  webhookAuth: hook.auth,
+  ...(hook.auth !== "hmac" && hook.key.trim() ? { webhookKey: hook.key.trim() } : {}),
+  ...(hook.auth === "header" ? { webhookHeaderName: hook.header.trim() } : {}),
+  ...(withBody ? { webhookBody: hook.body.trim() || null } : {}),
+});
+
+function WebhookFields({
+  hook,
+  setHook,
+  keyHint,
+  manual,
+  placeholders,
+}: {
+  hook: HookState;
+  setHook: (h: HookState) => void;
   keyHint: string | null;
+  /** By hand: every mode and the body; a template's webhook keeps its mode. */
+  manual: boolean;
+  placeholders?: string[];
 }) {
   const { t } = useTranslation();
+  const set = (part: Partial<HookState>) => setHook({ ...hook, ...part });
   return (
     <>
       <Field
@@ -277,64 +461,128 @@ function WebhookFields({
       >
         <Input
           type="url"
-          value={url}
+          value={hook.url}
           placeholder="https://bot.example.com/webhook"
           maxLength={EXTERNAL_WEBHOOK_URL_MAX}
-          onChange={(e) => setUrl(e.target.value)}
+          onChange={(e) => set({ url: e.target.value })}
         />
       </Field>
-      <Field
-        label={t("externalAgents.webhookKey")}
-        id="external-webhook-key"
-        hint={{ name: t("externalAgents.webhookKey"), text: t("externalAgents.webhookKeyHelp") }}
-        example={keyHint ? t("externalAgents.keyKept", { hint: keyHint }) : undefined}
-      >
-        <Input
-          type="password"
-          autoComplete="off"
-          value={keyValue}
-          maxLength={EXTERNAL_WEBHOOK_KEY_MAX}
-          onChange={(e) => setKey(e.target.value)}
-        />
-      </Field>
+      {manual && (
+        <Field
+          label={t("externalAgents.auth")}
+          id="external-webhook-auth"
+          hint={{ name: t("externalAgents.auth"), text: t("externalAgents.authHelp") }}
+        >
+          <Select<ExternalWebhookAuth>
+            value={hook.auth}
+            onValueChange={(auth) => set({ auth })}
+            options={EXTERNAL_WEBHOOK_AUTHS.map((value) => ({ value, label: t(`externalAgents.authMode.${value}`) }))}
+          />
+        </Field>
+      )}
+      {hook.auth === "header" && (
+        <Field label={t("externalAgents.headerName")} id="external-webhook-header">
+          <Input
+            value={hook.header}
+            placeholder={HEADER_EXAMPLE}
+            autoComplete="off"
+            maxLength={EXTERNAL_HEADER_NAME_MAX}
+            onChange={(e) => set({ header: e.target.value })}
+          />
+        </Field>
+      )}
+      {hook.auth === "hmac" ? (
+        <SettingNote icon="info" quiet>
+          {t("externalAgents.hmacNote")}
+        </SettingNote>
+      ) : (
+        <Field
+          label={hook.auth === "header" ? t("externalAgents.headerValue") : t("externalAgents.webhookKey")}
+          id="external-webhook-key"
+          hint={
+            hook.auth === "header"
+              ? undefined
+              : { name: t("externalAgents.webhookKey"), text: t("externalAgents.webhookKeyHelp") }
+          }
+          example={keyHint ? t("externalAgents.keyKept", { hint: keyHint }) : undefined}
+        >
+          <Input
+            type="password"
+            autoComplete="off"
+            value={hook.key}
+            maxLength={EXTERNAL_WEBHOOK_KEY_MAX}
+            onChange={(e) => set({ key: e.target.value })}
+          />
+        </Field>
+      )}
+      {manual && (
+        <Field
+          label={t("externalAgents.body")}
+          id="external-webhook-body"
+          example={`${t("externalAgents.bodyHelp")} ${(placeholders ?? EXTERNAL_WAKE_PLACEHOLDERS).map((p) => `{{${p}}}`).join(", ")}`}
+        >
+          <Textarea
+            value={hook.body}
+            rows={3}
+            maxLength={EXTERNAL_WAKE_BODY_MAX}
+            placeholder='{"text": "{{snippet}}"}'
+            onChange={(e) => set({ body: e.target.value })}
+          />
+        </Field>
+      )}
     </>
   );
 }
 
-/** Its outgoing webhook: the address and the key; a key left empty keeps the one stored. */
-function WebhookDialog({ x, onClose }: { x: ExternalAgent; onClose: () => void }) {
-  const { t } = useTranslation();
+/**
+ * Its outgoing webhook: the address, how it authenticates and the key; a key left empty keeps the one stored, unless
+ * the origin, mode or header changed (ADR 0281 §5). A signed webhook's new secret shows once.
+ */
+function WebhookDialog({
+  x,
+  setup,
+  onClose,
+  onSecret,
+}: {
+  x: ExternalAgent;
+  setup: ExternalAgentsList;
+  onClose: () => void;
+  onSecret: (secret: string) => void;
+}) {
+  const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const toast = useToast();
   const { setWebhook } = useExternalAgentActions(org.id);
-  const [url, setUrl] = useState(x.webhook?.url ?? "");
-  const [key, setKey] = useState("");
+  const [hook, setHook] = useState<HookState>(() => hookOf(null, x));
   const [error, setError] = useState<string | null>(null);
   const pending = setWebhook.isPending;
-  const save = (webhookUrl: string | null) => {
+  const rotating = x.webhook?.previousUntil;
+  const save = (removing: boolean) => {
     setError(null);
     setWebhook.mutate(
-      { agentId: x.agent.id, webhookUrl, webhookKey: webhookUrl ? key.trim() || null : null },
+      removing ? { agentId: x.agent.id, webhookUrl: null } : { agentId: x.agent.id, ...webhookInput(hook, true) },
       {
-        onSuccess: () => {
+        onSuccess: (out) => {
           onClose();
-          toast.show(webhookUrl ? t("externalAgents.webhookSaved") : t("externalAgents.webhookRemoved"));
+          toast.show(removing ? t("externalAgents.webhookRemoved") : t("externalAgents.webhookSaved"));
+          if (out.webhookSecret) onSecret(out.webhookSecret);
         },
         onError: (err: unknown) => setError(errorText(t, err)),
       },
     );
   };
   return (
+    // Not dismissed while saving: a signed webhook's new secret shows once, from what the save answers.
     <Dialog
       open
-      onOpenChange={(o) => !o && onClose()}
+      onOpenChange={(o) => !o && !pending && onClose()}
       title={t("externalAgents.webhookOf", { name: x.agent.name })}
       closeLabel={t("common.close")}
     >
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (url.trim() && !pending) save(url.trim());
+          if (hook.url.trim() && !pending) save(false);
         }}
       >
         <Locked when={pending}>
@@ -343,25 +591,32 @@ function WebhookDialog({ x, onClose }: { x: ExternalAgent; onClose: () => void }
               {t("externalAgents.webhookText")}
             </SettingNote>
             <WebhookFields
-              url={url}
-              setUrl={setUrl}
-              keyValue={key}
-              setKey={setKey}
-              keyHint={x.webhook?.keyHint ?? null}
+              hook={hook}
+              setHook={setHook}
+              keyHint={hook.auth === webhookAuthOf(x) ? (x.webhook?.keyHint ?? null) : null}
+              manual
+              placeholders={setup.placeholders}
             />
+            {rotating && (
+              <span className="small muted">
+                {t("externalAgents.rotating", {
+                  when: new Date(rotating).toLocaleString(i18n.language, { dateStyle: "short", timeStyle: "short" }),
+                })}
+              </span>
+            )}
             {error && <Alert>{error}</Alert>}
           </DialogBody>
         </Locked>
         <DialogFooter>
           {x.webhook && (
-            <Button type="button" variant="danger" onClick={() => save(null)} disabled={pending}>
+            <Button type="button" variant="danger" onClick={() => save(true)} disabled={pending}>
               {t("externalAgents.webhookRemove")}
             </Button>
           )}
           <Button type="button" onClick={onClose} disabled={pending}>
             {t("common.cancel")}
           </Button>
-          <Button type="submit" variant="primary" loading={pending} disabled={!url.trim() || pending}>
+          <Button type="submit" variant="primary" loading={pending} disabled={!hook.url.trim() || pending}>
             {t("externalAgents.save")}
           </Button>
         </DialogFooter>
@@ -370,15 +625,17 @@ function WebhookDialog({ x, onClose }: { x: ExternalAgent; onClose: () => void }
   );
 }
 
-/** New token, Revoke token, Disconnect an app: each says what stops at once. */
+/** New token, Revoke token, New signing secret, Disconnect an app: each says what changes at once. */
 function ConfirmDialog({
   confirm,
   onClose,
   onShown,
+  onSecret,
 }: {
   confirm: Confirm | null;
   onClose: () => void;
   onShown: (out: ExternalAgentWithToken) => void;
+  onSecret: (name: string, secret: string) => void;
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
@@ -387,7 +644,11 @@ function ConfirmDialog({
   const kind = confirm?.kind ?? "newToken";
   const name = confirm?.x.agent.name ?? "";
   const app = confirm?.kind === "disconnect" ? confirm.app : "";
-  const pending = actions.newToken.isPending || actions.revokeToken.isPending || actions.disconnect.isPending;
+  const pending =
+    actions.newToken.isPending ||
+    actions.revokeToken.isPending ||
+    actions.disconnect.isPending ||
+    actions.rotateSecret.isPending;
   const failed = (err: unknown) => toast.show(errorText(t, err));
   const go = () => {
     if (!confirm) return;
@@ -397,6 +658,14 @@ function ConfirmDialog({
         onSuccess: (out) => {
           onClose();
           onShown(out);
+        },
+        onError: failed,
+      });
+    else if (confirm.kind === "rotate")
+      actions.rotateSecret.mutate(agentId, {
+        onSuccess: (out) => {
+          onClose();
+          onSecret(name, out.webhookSecret);
         },
         onError: failed,
       });
@@ -423,7 +692,7 @@ function ConfirmDialog({
   return (
     <Dialog
       open={confirm !== null}
-      onOpenChange={(o) => !o && onClose()}
+      onOpenChange={(o) => !o && !pending && onClose()}
       title={t(`externalAgents.confirm.${kind}Title`, { name, app })}
       description={t(`externalAgents.confirm.${kind}Text`)}
       closeLabel={t("common.close")}
@@ -433,19 +702,29 @@ function ConfirmDialog({
         <Button onClick={onClose} disabled={pending}>
           {t("common.cancel")}
         </Button>
-        <Button variant={kind === "newToken" ? "primary" : "danger"} loading={pending} disabled={pending} onClick={go}>
+        <Button
+          variant={kind === "newToken" || kind === "rotate" ? "primary" : "danger"}
+          loading={pending}
+          disabled={pending}
+          onClick={go}
+        >
           {kind === "newToken"
             ? t("externalAgents.newToken")
-            : kind === "revoke"
-              ? t("externalAgents.revoke")
-              : t("externalAgents.disconnectAction")}
+            : kind === "rotate"
+              ? t("externalAgents.rotate")
+              : kind === "revoke"
+                ? t("externalAgents.revoke")
+                : t("externalAgents.disconnectAction")}
         </Button>
       </DialogFooter>
     </Dialog>
   );
 }
 
-/** Its `/mcp` token, shown once: closed only after copying it, or after a second "leave without it". */
+/**
+ * Its `/mcp` token or its webhook's signing secret, shown once: closed only after copying it, or after a second "leave
+ * without it".
+ */
 function ShownOnce({ shown, onClose }: { shown: Shown; onClose: () => void }) {
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
@@ -458,18 +737,24 @@ function ShownOnce({ shown, onClose }: { shown: Shown; onClose: () => void }) {
         if (copied) onClose();
         else setLeaving(true);
       }}
-      title={t("externalAgents.tokenTitle", { name: shown.name })}
+      title={
+        shown.secret
+          ? t("externalAgents.secretTitle", { name: shown.name })
+          : t("externalAgents.tokenTitle", { name: shown.name })
+      }
       closeLabel={t("common.close")}
     >
       <DialogBody className="apps-token">
         <Alert tone="neutral">{t("apps.tokens.once")}</Alert>
         <CommandBlock
-          command={shown.token}
+          command={shown.value}
           copied={t("apps.tokens.copied")}
           copyLabel={t("apps.tokens.copy")}
           onCopied={() => setCopied(true)}
         />
-        <SettingNote icon="info">{t("externalAgents.tokenUse")}</SettingNote>
+        <SettingNote icon="info">
+          {shown.secret ? t("externalAgents.secretUse") : t("externalAgents.tokenUse")}
+        </SettingNote>
         {leaving && !copied && <Alert>{t("apps.tokens.leaveText")}</Alert>}
       </DialogBody>
       <DialogFooter>
@@ -480,6 +765,36 @@ function ShownOnce({ shown, onClose }: { shown: Shown; onClose: () => void }) {
         )}
         <Button variant="primary" disabled={!copied} onClick={onClose}>
           {t("apps.tokens.done")}
+        </Button>
+      </DialogFooter>
+    </Dialog>
+  );
+}
+
+/** A test wake's outcome: each transport and how it took it (its status or a category), never the answer. */
+function TestedDialog({ tested, onClose }: { tested: Tested; onClose: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={t("externalAgents.test.title", { name: tested.name })}
+      description={t("externalAgents.test.text")}
+      closeLabel={t("common.close")}
+      size="sm"
+    >
+      <DialogBody className="apps-token">
+        <ul className="mail-howto__steps small">
+          {tested.results.map((r) => (
+            <li key={`${r.via}:${r.host}`}>
+              <Icon name={r.error ? "alert" : "check"} size={14} /> {testWakeLine(t, r)}
+            </li>
+          ))}
+        </ul>
+      </DialogBody>
+      <DialogFooter>
+        <Button variant="primary" onClick={onClose}>
+          {t("common.close")}
         </Button>
       </DialogFooter>
     </Dialog>

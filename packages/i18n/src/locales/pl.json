@@ -18421,6 +18421,12 @@
       "serverOwner": "Osoba, która zainstalowała ten serwer, loguje się na komputerze, na którym działa, bez linku.",
       "otherWorkspace": "Ta osoba jest też w workspace, który nie jest twój: link mogą utworzyć tylko właściciele wszystkich z nich."
     },
+    "externalAgent": {
+      "noDelivery": "Najpierw ustaw webhook albo połącz go przez zdarzenia MCP.",
+      "held": "Ten agent jest wstrzymany albo przestrzeń robocza jest zatrzymana, więc nic nie jest wysyłane.",
+      "testWakeLimit": "To już 5 wywołań testowych w tej minucie. Spróbuj ponownie za minutę.",
+      "notHmac": "Tylko podpisany webhook ma sekret do wymiany."
+    },
     "said": {
       "gone": "Tego już tu nie ma. Odśwież stronę i spróbuj ponownie.",
       "alreadyDone": "To już ma odpowiedź lub się zakończyło. Odśwież, żeby zobaczyć stan.",
@@ -20136,12 +20142,82 @@
       "revokeTitle": "Unieważnić token {{name}}?",
       "revokeText": "Klienci, którzy go używają, od razu się zatrzymują. Aplikacje zalogowane jako agent pozostają połączone.",
       "disconnectTitle": "Odłączyć {{app}} od {{name}}?",
-      "disconnectText": "Od razu przestaje działać jako agent, a wywołania przestają do niej docierać."
+      "disconnectText": "Od razu przestaje działać jako agent, a wywołania przestają do niej docierać.",
+      "rotateTitle": "Utworzyć nowy sekret podpisu dla {{name}}?",
+      "rotateText": "Obecny sekret podpisuje obok niego jeszcze przez 24 godziny."
     },
     "reach": {
       "instant": "Wywoływany od razu",
       "failing": "Wywołania zawodzą",
       "none": "Bez natychmiastowych wywołań: czyta skrzynkę odbiorczą"
+    },
+    "choose": "Jak się łączy?",
+    "templateBy": "Od {{maker}}",
+    "via": {
+      "mcp_events": "Wywoływany przez zdarzenia MCP",
+      "webhook": "Wywoływany przez webhook",
+      "poll": "Czyta swoją skrzynkę"
+    },
+    "manual": "Ręcznie / ogólnie",
+    "manualText": "Dowolny klient MCP lub odbiorca webhooka. Każdy element ustawiasz sam.",
+    "stepsTitle": "Kroki",
+    "schema": "JSON Schema wywołania",
+    "schemaHelp": "Co niesie każde wywołanie, w zdarzeniu MCP i w domyślnej treści webhooka.",
+    "signIn": "Jego klient MCP loguje się przez OAuth jako agent albo wysyła token agenta, pokazany raz po dodaniu.",
+    "auth": "Uwierzytelnianie",
+    "authMode": {
+      "bearer": "Klucz Bearer",
+      "hmac": "Podpisany (Standard Webhooks)",
+      "header": "Własny nagłówek"
+    },
+    "authHelp": "Bearer wysyła klucz jako Authorization. Podpisany dodaje webhook-signature zrobiony sekretem stąd. Własny nagłówek wysyła wartość pod wybraną przez ciebie nazwą.",
+    "headerName": "Nazwa nagłówka",
+    "headerValue": "Wartość nagłówka",
+    "hmacNote": "Sekret whsec_ powstaje przy zapisie i jest pokazany raz.",
+    "secretTitle": "Sekret podpisu {{name}}",
+    "secretUse": "Sprawdzaj nim webhook-signature każdego żądania, tak jak opisuje Standard Webhooks.",
+    "rotate": "Nowy sekret podpisu",
+    "rotating": "Poprzedni sekret też podpisuje do {{when}}.",
+    "body": "Treść żądania",
+    "bodyHelp": "Puste: domyślny JSON wywołania. Symbole zastępcze wpisuje się wewnątrz napisów JSON:",
+    "steps": {
+      "addHere": "Dodaj tu agenta, a potem skopiuj adres MCP powyżej.",
+      "chatgptAdd": "W ChatGPT (Plus lub Pro) otwórz Plugins i wybierz Add custom MCP server.",
+      "chatgptOauth": "Wklej adres MCP, wybierz OAuth i zaloguj się.",
+      "connectAs": "Na stronie zgody wybierz tego agenta w polu Połącz jako.",
+      "mention": "Wspomnij go na kanale. Zostanie wywołany od razu i odpowie w wątku.",
+      "grokRoutine": "W Groku utwórz rutynę z wyzwalaczem webhook. Pokazuje adres POST to i klucz.",
+      "pasteWebhook": "Wklej tu adres webhooka i jego klucz.",
+      "tokenConnector": "Daj mu adres MCP i token agenta, żeby mógł czytać i odpowiadać jako agent.",
+      "pollInbox": "Niech regularnie wywołuje read_inbox, żeby sprawdzić, po co został wywołany.",
+      "testWake": "Wyślij wywołanie testowe, żeby sprawdzić, czy dociera."
+    },
+    "test": {
+      "action": "Wyślij wywołanie testowe",
+      "title": "Wywołanie testowe do {{name}}",
+      "text": "Przykładowe wywołanie oznaczone jako test wyszło tak jak prawdziwe.",
+      "webhook": "Webhook do {{host}}",
+      "event": "Zdarzenia MCP do {{host}}",
+      "ok": "Dostarczono ({{status}})",
+      "failed": "Nie udało się: {{why}}"
+    },
+    "deliveryError": {
+      "address": "Adres nie jest publiczny.",
+      "invalidBody": "Treść żądania jest nieprawidłowa.",
+      "largeBody": "Treść żądania jest za duża.",
+      "changed": "Ustawienia webhooka zostały zmienione.",
+      "challenge": "Odbiorca nie przeszedł weryfikacji.",
+      "connection": "Nie udało się połączyć z odbiorcą.",
+      "held": "Agent lub obszar roboczy jest wstrzymany.",
+      "httpClient": "Odbiorca odrzucił żądanie (HTTP 4xx).",
+      "httpServer": "Odbiorca zwrócił błąd serwera (HTTP 5xx).",
+      "httpStatus": "Odbiorca zwrócił HTTP {{status}}.",
+      "network": "Żądanie sieciowe nie powiodło się.",
+      "secret": "Sekret wysyłki jest niedostępny.",
+      "rateLimit": "Osiągnięto limit wybudzeń testowych.",
+      "timeout": "Odbiorca nie odpowiedział na czas.",
+      "tls": "Nie udało się nawiązać bezpiecznego połączenia.",
+      "unknown": "Wysyłka nie powiodła się."
     },
     "facts": {
       "connected": "Połączony przez {{names}}",

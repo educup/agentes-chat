@@ -169,7 +169,10 @@ import type {
   EndpointStyle,
   ExternalAgent,
   ExternalAgentInput,
+  ExternalAgentsList,
   ExternalAgentWithToken,
+  ExternalTestWakeResult,
+  ExternalWebhookInput,
   FeedbackFile,
   FeedbackInput,
   FeedbackOffer,
@@ -2714,13 +2717,21 @@ export interface ApiClient {
    * Their own token (`agx_…`) shows once, in the answer that made it; a webhook's key never comes back.
    */
   externalAgents: {
-    list(orgId: string): Promise<{ mcpUrl: string; externalAgents: ExternalAgent[] }>;
+    list(orgId: string): Promise<ExternalAgentsList>;
     create(orgId: string, input: ExternalAgentInput): Promise<ExternalAgentWithToken>;
+    /** With `webhookSecret` once when the server made a new `hmac` secret (ADR 0281 §5). */
     setWebhook(
       orgId: string,
       agentId: string,
-      input: { webhookUrl?: string | null; webhookKey?: string | null },
-    ): Promise<ExternalAgent>;
+      input: ExternalWebhookInput,
+    ): Promise<ExternalAgent & { webhookSecret?: string }>;
+    /** A new `hmac` signing secret, shown once; the old one signs beside it for 24 hours. */
+    rotateWebhookSecret(
+      orgId: string,
+      agentId: string,
+    ): Promise<{ externalAgent: ExternalAgent; webhookSecret: string }>;
+    /** A test wake through its webhook and event subscriptions (ADR 0281 §5). */
+    testWake(orgId: string, agentId: string): Promise<{ results: ExternalTestWakeResult[] }>;
     newToken(orgId: string, agentId: string): Promise<ExternalAgentWithToken>;
     revokeToken(orgId: string, agentId: string): Promise<ExternalAgent>;
     disconnect(orgId: string, agentId: string, grantId: string): Promise<ExternalAgent>;

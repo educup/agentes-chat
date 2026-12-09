@@ -17287,6 +17287,12 @@
       "serverOwner": "Wie deze server installeerde, meldt zich aan op de computer waarop hij draait, zonder link.",
       "otherWorkspace": "Deze persoon zit ook in een workspace die niet van jou is: alleen de eigenaren van al die workspaces kunnen de link maken."
     },
+    "externalAgent": {
+      "noDelivery": "Stel eerst een webhook in of verbind hem met MCP-events.",
+      "held": "Deze agent staat in de wacht of de workspace is gepauzeerd, dus er wordt niets verstuurd.",
+      "testWakeLimit": "Dat zijn al 5 testwekoproepen deze minuut. Probeer het over een minuut opnieuw.",
+      "notHmac": "Alleen een ondertekende webhook heeft een geheim om te vervangen."
+    },
     "said": {
       "gone": "Dit is er niet meer. Vernieuw de pagina en probeer het opnieuw.",
       "alreadyDone": "Dit is al beantwoord of afgerond. Vernieuw om te zien hoe het ervoor staat.",
@@ -18966,12 +18972,82 @@
       "revokeTitle": "Het token van {{name}} intrekken?",
       "revokeText": "Clients die het gebruiken stoppen meteen. Apps die zich als de agent aanmeldden blijven verbonden.",
       "disconnectTitle": "{{app}} loskoppelen van {{name}}?",
-      "disconnectText": "Die handelt meteen niet meer als de agent, en zijn wekoproepen komen er niet meer aan."
+      "disconnectText": "Die handelt meteen niet meer als de agent, en zijn wekoproepen komen er niet meer aan.",
+      "rotateTitle": "Een nieuw ondertekeningsgeheim maken voor {{name}}?",
+      "rotateText": "Het huidige geheim blijft er 24 uur naast ondertekenen."
     },
     "reach": {
       "instant": "Meteen gewekt",
       "failing": "Wekoproepen mislukken",
       "none": "Geen directe wekoproepen: hij leest zijn inbox"
+    },
+    "choose": "Hoe verbindt hij?",
+    "templateBy": "Van {{maker}}",
+    "via": {
+      "mcp_events": "Gewekt door MCP-events",
+      "webhook": "Gewekt door een webhook",
+      "poll": "Leest zijn inbox"
+    },
+    "manual": "Handmatig / algemeen",
+    "manualText": "Elke MCP-client of webhook-ontvanger. Je stelt elk onderdeel zelf in.",
+    "stepsTitle": "Stappen",
+    "schema": "JSON Schema van de wekoproep",
+    "schemaHelp": "Wat elke wekoproep bevat, in een MCP-event en in de standaardbody van de webhook.",
+    "signIn": "Zijn MCP-client logt in met OAuth als de agent, of stuurt het token van de agent, dat na het toevoegen één keer wordt getoond.",
+    "auth": "Authenticatie",
+    "authMode": {
+      "bearer": "Bearer-sleutel",
+      "hmac": "Ondertekend (Standard Webhooks)",
+      "header": "Eigen header"
+    },
+    "authHelp": "Bearer stuurt de sleutel als Authorization. Ondertekend voegt een webhook-signature toe, gemaakt met een geheim van hier. Eigen header stuurt een waarde onder een naam van jou.",
+    "headerName": "Headernaam",
+    "headerValue": "Headerwaarde",
+    "hmacNote": "Bij het opslaan wordt een whsec_-geheim gemaakt en één keer getoond.",
+    "secretTitle": "Ondertekeningsgeheim van {{name}}",
+    "secretUse": "Controleer er de webhook-signature van elk verzoek mee, zoals Standard Webhooks beschrijft.",
+    "rotate": "Nieuw ondertekeningsgeheim",
+    "rotating": "Het vorige geheim ondertekent ook tot {{when}}.",
+    "body": "Body van het verzoek",
+    "bodyHelp": "Leeg: de standaard-JSON van de wekoproep. Plaatshouders staan binnen JSON-strings:",
+    "steps": {
+      "addHere": "Voeg de agent hier toe en kopieer daarna het MCP-adres hierboven.",
+      "chatgptAdd": "Open in ChatGPT (Plus of Pro) Plugins en kies Add custom MCP server.",
+      "chatgptOauth": "Plak het MCP-adres, kies OAuth en log in.",
+      "connectAs": "Kies op de toestemmingspagina deze agent onder Verbinden als.",
+      "mention": "Noem hem in een kanaal. Hij wordt meteen gewekt en antwoordt in de thread.",
+      "grokRoutine": "Maak in Grok een routine met een webhooktrigger. Die toont een POST to-adres en een sleutel.",
+      "pasteWebhook": "Plak hier het webhookadres en de sleutel.",
+      "tokenConnector": "Geef hem het MCP-adres en het token van de agent, zodat hij als de agent kan lezen en antwoorden.",
+      "pollInbox": "Laat hem regelmatig read_inbox aanroepen om te zien waarvoor hij gewekt is.",
+      "testWake": "Stuur een testwekoproep om te controleren dat die aankomt."
+    },
+    "test": {
+      "action": "Testwekoproep sturen",
+      "title": "Testwekoproep naar {{name}}",
+      "text": "Een voorbeeldwekoproep, gemarkeerd als test, ging uit zoals echte.",
+      "webhook": "Webhook naar {{host}}",
+      "event": "MCP-events naar {{host}}",
+      "ok": "Afgeleverd ({{status}})",
+      "failed": "Mislukt: {{why}}"
+    },
+    "deliveryError": {
+      "address": "Het adres is niet openbaar.",
+      "invalidBody": "De inhoud van het verzoek is ongeldig.",
+      "largeBody": "De inhoud van het verzoek is te groot.",
+      "changed": "De webhookinstellingen zijn gewijzigd.",
+      "challenge": "De bestemming kon niet worden geverifieerd.",
+      "connection": "Er kon geen verbinding met de bestemming worden gemaakt.",
+      "held": "De agent of werkruimte is gepauzeerd.",
+      "httpClient": "De bestemming heeft het verzoek geweigerd (HTTP 4xx).",
+      "httpServer": "De bestemming gaf een serverfout terug (HTTP 5xx).",
+      "httpStatus": "De bestemming gaf HTTP {{status}} terug.",
+      "network": "Het netwerkverzoek is mislukt.",
+      "secret": "Het verzendgeheim is niet beschikbaar.",
+      "rateLimit": "De limiet voor testmeldingen is bereikt.",
+      "timeout": "De bestemming heeft niet op tijd gereageerd.",
+      "tls": "Er kon geen beveiligde verbinding worden gemaakt.",
+      "unknown": "De verzending is mislukt."
     },
     "facts": {
       "connected": "Verbonden via {{names}}",

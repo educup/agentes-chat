@@ -17142,6 +17142,12 @@
       "serverOwner": "Bu sunucuyu kuran kişi, sunucunun çalıştığı bilgisayardan bağlantısız girer.",
       "otherWorkspace": "Bu kişi senin olmayan bir çalışma alanında da var: bağlantıyı yalnızca hepsinin sahipleri oluşturabilir."
     },
+    "externalAgent": {
+      "noDelivery": "Önce bir webhook ayarlayın veya MCP olaylarıyla bağlayın.",
+      "held": "Bu ajan beklemede ya da çalışma alanı duraklatıldı, bu yüzden hiçbir şey gönderilmiyor.",
+      "testWakeLimit": "Bu dakika içinde zaten 5 test uyandırması gönderildi. Bir dakika sonra tekrar deneyin.",
+      "notHmac": "Değiştirilecek sırrı yalnızca imzalı bir webhook taşır."
+    },
     "said": {
       "gone": "Bu artık burada değil. Sayfayı yenileyip tekrar deneyin.",
       "alreadyDone": "Bu zaten yanıtlandı veya bitti. Durumu görmek için yenileyin.",
@@ -18821,12 +18827,82 @@
       "revokeTitle": "{{name}} tokenı iptal edilsin mi?",
       "revokeText": "Onu kullanan istemciler hemen durur. Ajan olarak oturum açan uygulamalar bağlı kalır.",
       "disconnectTitle": "{{app}}, {{name}} ajanından ayrılsın mı?",
-      "disconnectText": "Hemen ajan olarak davranmayı bırakır ve uyandırmalar artık ona ulaşmaz."
+      "disconnectText": "Hemen ajan olarak davranmayı bırakır ve uyandırmalar artık ona ulaşmaz.",
+      "rotateTitle": "{{name}} için yeni bir imza sırrı oluşturulsun mu?",
+      "rotateText": "Mevcut sır 24 saat boyunca yenisiyle birlikte imzalamaya devam eder."
     },
     "reach": {
       "instant": "Hemen uyandırılır",
       "failing": "Uyandırmalar başarısız",
       "none": "Anında uyandırma yok: gelen kutusunu okur"
+    },
+    "choose": "Nasıl bağlanıyor?",
+    "templateBy": "{{maker}} tarafından",
+    "via": {
+      "mcp_events": "MCP olaylarıyla uyandırılır",
+      "webhook": "Bir webhook ile uyandırılır",
+      "poll": "Gelen kutusunu okur"
+    },
+    "manual": "Elle / genel",
+    "manualText": "Herhangi bir MCP istemcisi veya webhook alıcısı. Her parçayı siz ayarlarsınız.",
+    "stepsTitle": "Adımlar",
+    "schema": "Uyandırmanın JSON Schema'sı",
+    "schemaHelp": "Her uyandırmanın taşıdıkları, bir MCP olayında ve webhook'un varsayılan gövdesinde.",
+    "signIn": "MCP istemcisi ajan olarak OAuth ile oturum açar ya da eklendikten sonra bir kez gösterilen ajan token'ını gönderir.",
+    "auth": "Kimlik doğrulama",
+    "authMode": {
+      "bearer": "Bearer anahtarı",
+      "hmac": "İmzalı (Standard Webhooks)",
+      "header": "Özel başlık"
+    },
+    "authHelp": "Bearer anahtarı Authorization olarak gönderir. İmzalı, buradaki bir sırla yapılan bir webhook-signature ekler. Özel başlık, sizin seçtiğiniz bir adla bir değer gönderir.",
+    "headerName": "Başlık adı",
+    "headerValue": "Başlık değeri",
+    "hmacNote": "Kaydettiğinizde bir whsec_ sırrı oluşturulur ve bir kez gösterilir.",
+    "secretTitle": "{{name}} imza sırrı",
+    "secretUse": "Standard Webhooks'un anlattığı gibi her isteğin webhook-signature değerini bununla doğrulayın.",
+    "rotate": "Yeni imza sırrı",
+    "rotating": "Önceki sır da {{when}} tarihine kadar imzalar.",
+    "body": "İstek gövdesi",
+    "bodyHelp": "Boş: varsayılan uyandırma JSON'u. Yer tutucular JSON dizelerinin içine yazılır:",
+    "steps": {
+      "addHere": "Ajanı buraya ekleyin, sonra yukarıdaki MCP adresini kopyalayın.",
+      "chatgptAdd": "ChatGPT'de (Plus veya Pro) Plugins'i açın ve Add custom MCP server'ı seçin.",
+      "chatgptOauth": "MCP adresini yapıştırın, OAuth'u seçin ve oturum açın.",
+      "connectAs": "Onay sayfasında, Şu olarak bağlan altında bu ajanı seçin.",
+      "mention": "Bir kanalda ondan bahsedin. Hemen uyandırılır ve konu dizisinde yanıt verir.",
+      "grokRoutine": "Grok'ta webhook tetikleyicili bir rutin oluşturun. Bir POST to adresi ve bir anahtar gösterir.",
+      "pasteWebhook": "Webhook adresini ve anahtarını buraya yapıştırın.",
+      "tokenConnector": "Ajan olarak okuyup yanıt verebilmesi için ona MCP adresini ve ajanın token'ını verin.",
+      "pollInbox": "Neden uyandırıldığını görmek için düzenli aralıklarla read_inbox çağırmasını sağlayın.",
+      "testWake": "Ulaştığını doğrulamak için bir test uyandırması gönderin."
+    },
+    "test": {
+      "action": "Test uyandırması gönder",
+      "title": "{{name}} için test uyandırması",
+      "text": "Test olarak işaretlenmiş örnek bir uyandırma, gerçekleri gibi gönderildi.",
+      "webhook": "{{host}} adresine webhook",
+      "event": "{{host}} adresine MCP olayları",
+      "ok": "Teslim edildi ({{status}})",
+      "failed": "Başarısız: {{why}}"
+    },
+    "deliveryError": {
+      "address": "Adres herkese açık değil.",
+      "invalidBody": "İstek gövdesi geçersiz.",
+      "largeBody": "İstek gövdesi çok büyük.",
+      "changed": "Webhook ayarları değişti.",
+      "challenge": "Uç nokta doğrulamayı geçemedi.",
+      "connection": "Uç noktaya bağlanılamadı.",
+      "held": "Ajan veya çalışma alanı duraklatıldı.",
+      "httpClient": "Uç nokta isteği reddetti (HTTP 4xx).",
+      "httpServer": "Uç nokta bir sunucu hatası döndürdü (HTTP 5xx).",
+      "httpStatus": "Uç nokta HTTP {{status}} durumunu döndürdü.",
+      "network": "Ağ isteği başarısız oldu.",
+      "secret": "Gönderim sırrı kullanılamıyor.",
+      "rateLimit": "Test uyandırma sınırına ulaşıldı.",
+      "timeout": "Uç nokta zamanında yanıt vermedi.",
+      "tls": "Güvenli bağlantı kurulamadı.",
+      "unknown": "Gönderim başarısız oldu."
     },
     "facts": {
       "connected": "{{names}} ile bağlı",

@@ -144,7 +144,7 @@ import { createMockCustomConnectors } from "./fakes/custom-connectors";
 import { createFakeDashboards, type FakeDashboards } from "./fakes/dashboards";
 import { createFakeDatabases, type FakeDatabases } from "./fakes/databases";
 import { createFakeDevices, type FakeDevices } from "./fakes/devices";
-import { createFakeExternalAgents } from "./fakes/external-agents";
+import { createFakeExternalAgents, type FakeExternalAgents } from "./fakes/external-agents";
 import { createFakeIntegrationApps } from "./fakes/integration-apps";
 import { createFakeLive, type FakeLive } from "./fakes/live";
 import { createFakeMachines, type FakeMachines, withNamed } from "./fakes/machines";
@@ -4955,6 +4955,8 @@ export const fakeBrowserOf = new WeakMap<ApiClient, FakeBrowser>();
 
 /** The AI apps fake behind each `createFakeApi` client (tests add consents and connect apps with it). */
 export const fakeAppsOf = new WeakMap<ApiClient, FakeApps>();
+/** External agents (ADR 0281 §5): a test sets what the next test wake answers. */
+export const fakeExternalAgentsOf = new WeakMap<ApiClient, FakeExternalAgents>();
 
 /** The boards and widgets fake behind each `createFakeApi` client (tests add boards and finish widgets with it). */
 export const fakeDashboardsOf = new WeakMap<ApiClient, FakeDashboards>();
@@ -5556,6 +5558,7 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
   fakeLiveOf.set(client, live);
   fakeBrowserOf.set(client, browser);
   fakeAppsOf.set(client, apps);
+  fakeExternalAgentsOf.set(client, externalAgents);
   return client;
 }
 

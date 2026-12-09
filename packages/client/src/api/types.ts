@@ -10150,24 +10150,93 @@ export interface ExternalAgent {
     /** `connection_refused`, `timeout`, `tls_error`, `http_4xx`, `http_5xx` or `challenge_failed`. */
     lastError: string | null;
   }[];
-  webhook: { url: string; keyHint: string | null; lastAt: string | null; lastError: string | null } | null;
+  webhook: {
+    url: string;
+    /** How it authenticates (ADR 0281 §5). Absent from older servers: `bearer`. */
+    auth?: ExternalWebhookAuth;
+    /** `header` mode's header name. */
+    headerName?: string | null;
+    keyHint: string | null;
+    /** `hmac`: until when the previous secret signs beside the new one. */
+    previousUntil?: string | null;
+    /** Its own body template; null or absent: the default body. */
+    body?: string | null;
+    lastAt: string | null;
+    lastError: string | null;
+  } | null;
+  /** The template it was set up from (ADR 0281 §5); null or absent: by hand. */
+  template?: string | null;
   lastSeenAt: string | null;
   lastWakeAt: string | null;
   createdAt: string;
 }
 
-export interface ExternalAgentInput {
+/** How an external agent's webhook authenticates (ADR 0281 §5). */
+export type ExternalWebhookAuth = "bearer" | "hmac" | "header";
+
+/** A webhook's settings; each field absent keeps what is stored. */
+export interface ExternalWebhookInput {
+  webhookUrl?: string | null;
+  /** `bearer`: the key; `header`: its value. Ignored for `hmac`, whose secret the server makes. */
+  webhookKey?: string | null;
+  webhookAuth?: ExternalWebhookAuth;
+  webhookHeaderName?: string | null;
+  /** A body template; null or empty: the default body. */
+  webhookBody?: string | null;
+}
+
+export interface ExternalAgentInput extends ExternalWebhookInput {
   name: string;
   handle: string;
   role?: string;
-  webhookUrl?: string | null;
-  webhookKey?: string | null;
+  /** A listed template's id. */
+  template?: string | null;
 }
 
-/** What shows once: its `/mcp` token (`agx_…`). */
+/** What shows once: its `/mcp` token (`agx_…`), and for a signed webhook the `whsec_` secret the server made. */
 export interface ExternalAgentWithToken {
   externalAgent: ExternalAgent;
   token: string;
+  webhookSecret?: string;
+}
+
+/**
+ * A guided setup for one outside service (ADR 0281 §5), from the engine's `EXTERNAL_TEMPLATES`: the apps draw its
+ * steps (keys of `externalAgents.steps`) and preset the form from it.
+ */
+export interface ExternalAgentTemplate {
+  id: string;
+  name: string;
+  maker: string;
+  icon: string;
+  wake: "mcp_events" | "webhook" | "poll";
+  signIn: "oauth" | "token";
+  webhookAuth: ExternalWebhookAuth | null;
+  webhookHeader?: string;
+  body: string | null;
+  suggested: { name: string; handle: string };
+  steps: string[];
+  help: { slug: string; anchor?: string };
+}
+
+/** Settings › External agents: the agents, where they connect and how to set one up. */
+export interface ExternalAgentsList {
+  mcpUrl: string;
+  externalAgents: ExternalAgent[];
+  /** Absent from older servers: no templates, only the manual option. */
+  templates?: ExternalAgentTemplate[];
+  /** The wake's JSON Schema. Absent from older servers. */
+  schemaUrl?: string;
+  /** What a body template may name. Absent from older servers. */
+  placeholders?: string[];
+}
+
+/** How one transport took a test wake: its status, or a category of why none came; never the receiver's answer. */
+export interface ExternalTestWakeResult {
+  via: "webhook" | "event";
+  host: string;
+  status: number | null;
+  error: string | null;
 }
 
 /** An integration app (ADR 0251) as Settings › Integrations lists it. Its token is never shown again. */

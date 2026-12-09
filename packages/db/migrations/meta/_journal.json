@@ -2864,6 +2864,13 @@
       "when": 1796776498796,
       "tag": "0413_approval_decided_via_app",
       "breakpoints": true
+    },
+    {
+      "idx": 415,
+      "version": "7",
+      "when": 1796795258347,
+      "tag": "0415_external_agent_webhook_auth",
+      "breakpoints": true
     }
   ]
 }

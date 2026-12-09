@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createMemoryRateLimiter, OutboundAddressError, verifyStandardWebhook } from "@agenteschat/adapters";
-import { and, eq, schema, sql } from "@agenteschat/db";
+import { and, eq, rowsOf, schema, sql } from "@agenteschat/db";
+import { issuedBy } from "@agenteschat/db/testing";
 import {
   allowOutbound,
   allowPrivateOutbound,
@@ -30,6 +31,7 @@ import {
   readInbox,
   recordWakes,
   rotateExternalToken,
+  sendTestWake,
   setAgentHold,
   subscribeEvent,
   subscriptionIdOf,
@@ -40,6 +42,7 @@ import {
 import { revokeAppGrants } from "../src/apps/revoke";
 import { caches } from "../src/cache";
 import { sha256 } from "../src/crypto";
+import { callbackRequest } from "./callback-request";
 import { addMember, type Fixture, setup } from "./fixtures";
 
 /** External agents (ADR 0281): the hand-off, the inbox, and both ways a wake leaves. */
@@ -79,7 +82,7 @@ function endpoint(answer: (hit: Hit) => Response) {
 async function made(webhook?: { webhookUrl: string; webhookKey: string }) {
   f = await setup();
   const out = await createExternalAgent(
-    { db: f.db, keyWrappers: [f.keyWrapper], resolveHost: PUBLIC_DNS },
+    { db: f.db, keyWrappers: [f.keyWrapper], resolveHost: PUBLIC_DNS, publicUrl: "https://chat.example.com" },
     f.owner.id,
     f.org.id,
     { name: "Grok", handle: "grok", ...webhook },
@@ -483,7 +486,12 @@ describe("callback addresses", () => {
 
   test("a webhook moved to another origin needs its key again; the kept key opens only for its own origin", async () => {
     const { agentId } = await made({ webhookUrl: "https://bot.example.com/r/1", webhookKey: "k-123456" });
-    const deps = { db: f.db, keyWrappers: [f.keyWrapper], resolveHost: PUBLIC_DNS };
+    const deps = {
+      db: f.db,
+      keyWrappers: [f.keyWrapper],
+      resolveHost: PUBLIC_DNS,
+      publicUrl: "https://chat.example.com",
+    };
     await expect(
       updateExternalWebhook(deps, f.owner.id, f.org.id, agentId, { webhookUrl: "https://evil.example.net/r/1" }),
     ).rejects.toThrow("needs its key");
@@ -535,6 +543,57 @@ describe("the inbox cursor", () => {
     // A wake's id still works as a cursor.
     const byId = await readInbox(f.db, f.org.id, agentId, { after: one.wakeId });
     expect(byId.items.map((w) => w.message_id)).toEqual([late.messageId]);
+  });
+});
+
+describe("real MCP dispatch", () => {
+  test("a hold committed during DNS prevents the event from leaving", async () => {
+    const { agentId, principal } = await made();
+    const sub = await subscribe(principal, endpoint(() => new Response("ok")).fetch);
+    const receiver = callbackRequest();
+    const callback = callbackFetch({
+      resolveHost: async () => {
+        await setAgentHold(f.db, f.org.id, agentId, { held: true, reason: null });
+        return PUBLIC_DNS();
+      },
+      request: receiver.request,
+    });
+    await deliverWakeEvent(eventDeps(callback), sub.id, (await wakeOn(agentId)).wakeId);
+    expect(receiver.writes).toHaveLength(0);
+  });
+
+  test("an OAuth disconnect during TLS prevents a real event from leaving", async () => {
+    const { agentId } = await made();
+    const { grant, asGrant } = await connectedAs(f.owner.id, agentId);
+    const sub = await subscribe(asGrant, endpoint(() => new Response("ok")).fetch);
+    const receiver = callbackRequest(() =>
+      f.db.transaction((tx) =>
+        revokeAppGrants(tx, eq(schema.appGrants.id, grant.id), { type: "person", id: f.owner.id }),
+      ),
+    );
+    const callback = callbackFetch({ resolveHost: PUBLIC_DNS, request: receiver.request });
+    await deliverWakeEvent(eventDeps(callback), sub.id, (await wakeOn(agentId)).wakeId);
+    expect(receiver.writes).toHaveLength(0);
+  });
+
+  test("a response from the previous subscription cannot mark a refreshed one", async () => {
+    const { agentId, principal } = await made();
+    const verify = endpoint(() => new Response("ok"));
+    const sub = await subscribe(principal, verify.fetch);
+    const fetch = Object.assign(
+      async () => {
+        await subscribe(principal, verify.fetch);
+        return new Response(null, { status: 503 });
+      },
+      { preconnect() {} },
+    );
+    await expect(deliverWakeEvent(eventDeps(fetch), sub.id, (await wakeOn(agentId)).wakeId)).rejects.toThrow("503");
+    const [current] = await f.db
+      .select()
+      .from(schema.mcpEventSubscriptions)
+      .where(eq(schema.mcpEventSubscriptions.id, sub.id));
+    expect(current?.lastError).toBeNull();
+    expect(current?.failedSince).toBeNull();
   });
 });
 
@@ -636,7 +695,7 @@ describe("callbacks reach only the public internet", () => {
       expect(out.hits).toHaveLength(0);
       await expect(
         updateExternalWebhook(
-          { db: f.db, keyWrappers: [f.keyWrapper], resolveHost: privateDns },
+          { db: f.db, keyWrappers: [f.keyWrapper], resolveHost: privateDns, publicUrl: "https://chat.example.com" },
           f.owner.id,
           f.org.id,
           agentId,
@@ -808,7 +867,12 @@ describe("a thread reply wakes only for who may talk to it", () => {
 describe("its webhook edited twice at once", () => {
   test("the kept key always opens for the address it is stored with", async () => {
     const { agentId } = await made({ webhookUrl: "https://bot.example.com/r/1", webhookKey: "k-123456" });
-    const deps = { db: f.db, keyWrappers: [f.keyWrapper], resolveHost: PUBLIC_DNS };
+    const deps = {
+      db: f.db,
+      keyWrappers: [f.keyWrapper],
+      resolveHost: PUBLIC_DNS,
+      publicUrl: "https://chat.example.com",
+    };
     await Promise.allSettled([
       updateExternalWebhook(deps, f.owner.id, f.org.id, agentId, {
         webhookUrl: "https://other.example.net/r/1",
@@ -948,6 +1012,169 @@ describe("a connection ended and made again while a request is in flight", () =>
     await deliverWakeEvent({ ...eventDeps(out.fetch), keyWrappers: [revokingWrapper] }, sub.id, wakeId);
     expect(revoked).toBe(true);
     expect(out.hits.length).toBe(before);
+  });
+});
+
+describe("a test wake to a subscription (ADR 0281 §5)", () => {
+  const testDeps = (fetch: typeof globalThis.fetch) => ({
+    ...eventDeps(fetch),
+    publicUrl: "https://chat.example.com",
+  });
+
+  test("a live OAuth connection is admitted and a disconnect during DNS stops its next test", async () => {
+    const { agentId } = await made();
+    const { grant, asGrant } = await connectedAs(f.owner.id, agentId);
+    const receiver = endpoint(() => new Response("ok"));
+    await subscribe(asGrant, receiver.fetch);
+    expect((await sendTestWake(testDeps(receiver.fetch), f.owner.id, f.org.id, agentId)).results).toEqual([
+      { via: "event", host: new URL(HOOK).host, status: 200, error: null },
+    ]);
+    const pinned = callbackRequest();
+    const callback = callbackFetch({
+      resolveHost: async () => {
+        await f.db.transaction((tx) =>
+          revokeAppGrants(tx, eq(schema.appGrants.id, grant.id), { type: "person", id: f.owner.id }),
+        );
+        return PUBLIC_DNS();
+      },
+      request: pinned.request,
+    });
+    expect((await sendTestWake(testDeps(callback), f.owner.id, f.org.id, agentId)).results).toEqual([]);
+    expect(pinned.writes).toHaveLength(0);
+  });
+
+  test("dispatch locks the OAuth user before the grant", async () => {
+    const { agentId } = await made();
+    const { asGrant } = await connectedAs(f.owner.id, agentId);
+    const out = endpoint(() => new Response("ok"));
+    await subscribe(asGrant, out.fetch);
+    const issued = await issuedBy(() => sendTestWake(testDeps(out.fetch), f.owner.id, f.org.id, agentId));
+    const user = issued.findIndex((query) => query.includes('from "users"') && query.endsWith("for share"));
+    const grant = issued.findIndex((query) => query.includes('from "app_grants"') && query.endsWith("for share"));
+    expect(user).toBeGreaterThanOrEqual(0);
+    expect(grant).toBeGreaterThan(user);
+  });
+
+  // PGlite serializes transactions on one connection. In Postgres, wait for the send to block on recovery's user row.
+  test.skipIf(!process.env.TEST_DATABASE_URL)(
+    "account recovery wins while OAuth dispatch is waiting for its user",
+    async () => {
+      const { agentId } = await made();
+      const { grant, asGrant } = await connectedAs(f.owner.id, agentId);
+      const out = endpoint(() => new Response("ok"));
+      await subscribe(asGrant, out.fetch);
+      const before = out.hits.length;
+      const locked = Promise.withResolvers<number>();
+      const revoke = Promise.withResolvers<void>();
+      const recovery = f.db.transaction(async (tx) => {
+        await tx.execute(sql`set local lock_timeout = '2s'`);
+        await tx.update(schema.users).set({ emailVerified: true }).where(eq(schema.users.id, f.owner.id));
+        const [row] = rowsOf<{ pid: number }>(await tx.execute(sql`select pg_backend_pid() as pid`));
+        locked.resolve(row?.pid ?? 0);
+        await revoke.promise;
+        await revokeAppGrants(tx, eq(schema.appGrants.id, grant.id), { type: "person", id: f.owner.id });
+      });
+      const recoveringPid = await locked.promise;
+      const sending = sendTestWake(testDeps(out.fetch), f.owner.id, f.org.id, agentId);
+      const deadline = Date.now() + 3000;
+      let overlap = false;
+      try {
+        do {
+          const [row] = rowsOf<{ waiting: boolean }>(
+            await f.db.execute(sql`
+          select exists (select 1 from pg_stat_activity
+          where ${recoveringPid} = any(pg_blocking_pids(pid)) and query like '%for share%') as waiting
+        `),
+          );
+          overlap = row?.waiting ?? false;
+          if (!overlap) await Bun.sleep(10);
+        } while (!overlap && Date.now() < deadline);
+      } finally {
+        revoke.resolve();
+      }
+      const [, result] = await Promise.all([recovery, sending]);
+      expect(overlap).toBe(true);
+      expect(result.results).toEqual([]);
+      expect(out.hits).toHaveLength(before);
+    },
+  );
+
+  test("a disconnect while its signing keys open stops its send, as a real delivery's", async () => {
+    const { agentId } = await made();
+    const { grant, asGrant } = await connectedAs(f.owner.id, agentId);
+    const out = endpoint(() => new Response("ok"));
+    await subscribe(asGrant, out.fetch);
+    let revoked = false;
+    const revokingWrapper = {
+      id: f.keyWrapper.id,
+      wrap: (key: Uint8Array, aad: string) => f.keyWrapper.wrap(key, aad),
+      unwrap: async (wrapped: string, aad: string) => {
+        if (!revoked) {
+          revoked = true;
+          await f.db.transaction((tx) =>
+            revokeAppGrants(tx, eq(schema.appGrants.id, grant.id), { type: "person", id: f.owner.id }),
+          );
+        }
+        return f.keyWrapper.unwrap(wrapped, aad);
+      },
+    };
+    const before = out.hits.length;
+    const { results } = await sendTestWake(
+      { ...testDeps(out.fetch), keyWrappers: [revokingWrapper] },
+      f.owner.id,
+      f.org.id,
+      agentId,
+    );
+    expect(revoked).toBe(true);
+    expect(results).toEqual([]);
+    expect(out.hits.length).toBe(before);
+  });
+
+  test("a subscription whose token ended is sent nothing, and a test deletes nothing it finds", async () => {
+    const { agentId, principal } = await made();
+    const out = endpoint(() => new Response("ok"));
+    const sub = await subscribe(principal, out.fetch);
+    // Ended without its rows going (another server's write that raced the end): a real delivery deletes it.
+    await f.db
+      .update(schema.externalAgents)
+      .set({ tokenHash: sha256("agx_another") })
+      .where(eq(schema.externalAgents.agentId, agentId));
+    const before = out.hits.length;
+    const { results } = await sendTestWake(testDeps(out.fetch), f.owner.id, f.org.id, agentId);
+    expect(results).toEqual([]);
+    expect(out.hits.length).toBe(before);
+    const kept = await f.db
+      .select()
+      .from(schema.mcpEventSubscriptions)
+      .where(eq(schema.mcpEventSubscriptions.id, sub.id));
+    expect(kept).toHaveLength(1);
+  });
+
+  test("during a rotation both secrets sign at the one timestamp the request sends", async () => {
+    const { agentId, principal } = await made();
+    const out = endpoint(() => new Response("ok"));
+    const first = newSecret();
+    const second = newSecret();
+    for (const secret of [first, second])
+      await subscribeEvent(eventDeps(out.fetch), principal, {
+        name: "agent.wake",
+        arguments: {},
+        delivery: { mode: "webhook", url: HOOK, secret },
+      });
+    const [sub] = await f.db.select().from(schema.mcpEventSubscriptions);
+    const { wakeId } = await wakeOn(agentId);
+    let tick = Date.now();
+    const clock = spyOn(Date, "now").mockImplementation(() => (tick += 1000));
+    try {
+      await deliverWakeEvent(eventDeps(out.fetch), sub?.id as string, wakeId);
+    } finally {
+      clock.mockRestore();
+    }
+    const hit = out.hits.at(-1) as Hit;
+    expect((hit.headers.get("webhook-signature") as string).split(" ")).toHaveLength(2);
+    const sentAt = Number(hit.headers.get("webhook-timestamp")) * 1000;
+    expect(verifyStandardWebhook(first, hit.headers, hit.body, sentAt)).toBe(true);
+    expect(verifyStandardWebhook(second, hit.headers, hit.body, sentAt)).toBe(true);
   });
 });
 

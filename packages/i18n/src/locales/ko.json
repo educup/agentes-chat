@@ -16565,6 +16565,12 @@
       "serverOwner": "이 서버를 설치한 사람은 서버가 실행되는 컴퓨터에서 링크 없이 들어가요.",
       "otherWorkspace": "이 사람은 내가 소유하지 않은 workspace에도 있어요. 링크는 그 모든 workspace의 소유자만 만들 수 있어요."
     },
+    "externalAgent": {
+      "noDelivery": "먼저 웹훅을 설정하거나 MCP 이벤트로 연결하세요.",
+      "held": "이 에이전트가 보류 중이거나 워크스페이스가 일시 중지되어 아무것도 보내지 않습니다.",
+      "testWakeLimit": "이번 1분 동안 테스트 호출을 5번 보냈습니다. 1분 뒤에 다시 시도하세요.",
+      "notHmac": "교체할 시크릿은 서명된 웹훅에만 있습니다."
+    },
     "said": {
       "gone": "이제 여기에 없어요. 페이지를 새로고침하고 다시 시도해 주세요.",
       "alreadyDone": "이미 답변했거나 끝났어요. 새로고침해서 상태를 확인해 주세요.",
@@ -18224,12 +18230,82 @@
       "revokeTitle": "{{name}}의 토큰을 취소할까요?",
       "revokeText": "이를 쓰는 클라이언트는 즉시 멈춥니다. 에이전트로 로그인한 앱은 계속 연결됩니다.",
       "disconnectTitle": "{{app}}을(를) {{name}}에서 연결 해제할까요?",
-      "disconnectText": "즉시 에이전트로 동작하지 않으며 호출도 더 이상 전달되지 않습니다."
+      "disconnectText": "즉시 에이전트로 동작하지 않으며 호출도 더 이상 전달되지 않습니다.",
+      "rotateTitle": "{{name}}의 새 서명 시크릿을 만들까요?",
+      "rotateText": "현재 시크릿도 24시간 동안 함께 서명합니다."
     },
     "reach": {
       "instant": "즉시 호출됨",
       "failing": "호출 실패 중",
       "none": "즉시 호출 없음: 받은편지함을 읽습니다"
+    },
+    "choose": "어떻게 연결하나요?",
+    "templateBy": "{{maker}} 제공",
+    "via": {
+      "mcp_events": "MCP 이벤트로 호출",
+      "webhook": "웹훅으로 호출",
+      "poll": "받은 편지함을 읽음"
+    },
+    "manual": "수동 / 일반",
+    "manualText": "모든 MCP 클라이언트나 웹훅 수신기. 각 항목을 직접 설정합니다.",
+    "stepsTitle": "단계",
+    "schema": "호출 JSON Schema",
+    "schemaHelp": "MCP 이벤트와 웹훅 기본 본문에 담기는 각 호출의 내용입니다.",
+    "signIn": "MCP 클라이언트는 에이전트로 OAuth 로그인하거나, 추가 후 한 번 표시되는 에이전트 토큰을 보냅니다.",
+    "auth": "인증",
+    "authMode": {
+      "bearer": "Bearer 키",
+      "hmac": "서명됨 (Standard Webhooks)",
+      "header": "사용자 지정 헤더"
+    },
+    "authHelp": "Bearer는 키를 Authorization으로 보냅니다. 서명됨은 여기서 만든 시크릿으로 webhook-signature를 추가합니다. 사용자 지정 헤더는 원하는 이름으로 값을 보냅니다.",
+    "headerName": "헤더 이름",
+    "headerValue": "헤더 값",
+    "hmacNote": "저장하면 whsec_ 시크릿이 만들어지고 한 번 표시됩니다.",
+    "secretTitle": "{{name}}의 서명 시크릿",
+    "secretUse": "Standard Webhooks 설명대로 이것으로 각 요청의 webhook-signature를 확인하세요.",
+    "rotate": "새 서명 시크릿",
+    "rotating": "이전 시크릿도 {{when}}까지 서명합니다.",
+    "body": "요청 본문",
+    "bodyHelp": "비워 두면 기본 호출 JSON입니다. 자리표시자는 JSON 문자열 안에 넣습니다:",
+    "steps": {
+      "addHere": "여기서 에이전트를 추가한 뒤 위의 MCP 주소를 복사하세요.",
+      "chatgptAdd": "ChatGPT(Plus 또는 Pro)에서 Plugins를 열고 Add custom MCP server를 선택하세요.",
+      "chatgptOauth": "MCP 주소를 붙여 넣고 OAuth를 선택해 로그인하세요.",
+      "connectAs": "동의 페이지의 연결 주체에서 이 에이전트를 선택하세요.",
+      "mention": "채널에서 멘션하세요. 즉시 호출되어 스레드에서 답합니다.",
+      "grokRoutine": "Grok에서 웹훅 트리거가 있는 루틴을 만드세요. POST to 주소와 키가 표시됩니다.",
+      "pasteWebhook": "웹훅 주소와 키를 여기에 붙여 넣으세요.",
+      "tokenConnector": "MCP 주소와 에이전트 토큰을 주어 에이전트로서 읽고 답하게 하세요.",
+      "pollInbox": "정기적으로 read_inbox를 호출해 왜 호출되었는지 확인하게 하세요.",
+      "testWake": "테스트 호출을 보내 도착하는지 확인하세요."
+    },
+    "test": {
+      "action": "테스트 호출 보내기",
+      "title": "{{name}}에게 보낸 테스트 호출",
+      "text": "테스트로 표시된 예시 호출이 실제 호출과 같은 방식으로 나갔습니다.",
+      "webhook": "{{host}}(으)로 웹훅",
+      "event": "{{host}}(으)로 MCP 이벤트",
+      "ok": "전달됨 ({{status}})",
+      "failed": "실패: {{why}}"
+    },
+    "deliveryError": {
+      "address": "공개 주소가 아닙니다.",
+      "invalidBody": "요청 본문이 유효하지 않습니다.",
+      "largeBody": "요청 본문이 너무 큽니다.",
+      "changed": "웹훅 설정이 변경되었습니다.",
+      "challenge": "대상이 검증을 통과하지 못했습니다.",
+      "connection": "대상에 연결할 수 없습니다.",
+      "held": "에이전트 또는 워크스페이스가 일시 중지되었습니다.",
+      "httpClient": "대상이 요청을 거부했습니다(HTTP 4xx).",
+      "httpServer": "대상이 서버 오류를 반환했습니다(HTTP 5xx).",
+      "httpStatus": "대상이 HTTP {{status}} 응답을 반환했습니다.",
+      "network": "네트워크 요청에 실패했습니다.",
+      "secret": "전송용 시크릿을 사용할 수 없습니다.",
+      "rateLimit": "테스트 깨우기 한도에 도달했습니다.",
+      "timeout": "대상이 제시간에 응답하지 않았습니다.",
+      "tls": "보안 연결을 설정할 수 없습니다.",
+      "unknown": "전송에 실패했습니다."
     },
     "facts": {
       "connected": "{{names}}(으)로 연결됨",

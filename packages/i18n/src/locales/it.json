@@ -17833,6 +17833,12 @@
       "serverOwner": "Chi ha installato questo server accede dal computer dove gira, senza link.",
       "otherWorkspace": "Questa persona è anche in un workspace che non è tuo: solo i proprietari di tutti possono creare il link."
     },
+    "externalAgent": {
+      "noDelivery": "Imposta prima un webhook o collegalo con gli eventi MCP.",
+      "held": "Questo agente è sospeso o il workspace è in pausa, quindi non viene inviato nulla.",
+      "testWakeLimit": "Sono già 5 risvegli di prova in questo minuto. Riprova tra un minuto.",
+      "notHmac": "Solo un webhook firmato ha un segreto da sostituire."
+    },
     "said": {
       "gone": "Questo non c'è più. Aggiorna la pagina e riprova.",
       "alreadyDone": "Questo ha già avuto risposta o è finito. Aggiorna per vedere com'è andata.",
@@ -19530,12 +19536,82 @@
       "revokeTitle": "Revocare il token di {{name}}?",
       "revokeText": "I client che lo usano si fermano subito. Le app che hanno fatto accesso come l'agente restano collegate.",
       "disconnectTitle": "Disconnettere {{app}} da {{name}}?",
-      "disconnectText": "Smette subito di agire come l'agente e i suoi risvegli non gli arrivano più."
+      "disconnectText": "Smette subito di agire come l'agente e i suoi risvegli non gli arrivano più.",
+      "rotateTitle": "Creare un nuovo segreto di firma per {{name}}?",
+      "rotateText": "Il segreto attuale continua a firmare accanto al nuovo per 24 ore."
     },
     "reach": {
       "instant": "Svegliato subito",
       "failing": "Risvegli in errore",
       "none": "Nessun risveglio immediato: legge la sua casella"
+    },
+    "choose": "Come si collega?",
+    "templateBy": "Di {{maker}}",
+    "via": {
+      "mcp_events": "Svegliato dagli eventi MCP",
+      "webhook": "Svegliato da un webhook",
+      "poll": "Legge la sua casella"
+    },
+    "manual": "Manuale / generico",
+    "manualText": "Qualsiasi client MCP o ricevitore di webhook. Imposti tu ogni parte.",
+    "stepsTitle": "Passaggi",
+    "schema": "JSON Schema del risveglio",
+    "schemaHelp": "Cosa porta ogni risveglio, in un evento MCP e nel corpo predefinito del webhook.",
+    "signIn": "Il suo client MCP accede con OAuth come l'agente, oppure invia il token dell'agente, mostrato una volta dopo averlo aggiunto.",
+    "auth": "Autenticazione",
+    "authMode": {
+      "bearer": "Chiave Bearer",
+      "hmac": "Firmato (Standard Webhooks)",
+      "header": "Intestazione personalizzata"
+    },
+    "authHelp": "Bearer invia la chiave come Authorization. Firmato aggiunge un webhook-signature fatto con un segreto di qui. Intestazione personalizzata invia un valore con un nome tuo.",
+    "headerName": "Nome dell'intestazione",
+    "headerValue": "Valore dell'intestazione",
+    "hmacNote": "Un segreto whsec_ viene creato al salvataggio e mostrato una volta.",
+    "secretTitle": "Segreto di firma di {{name}}",
+    "secretUse": "Verifica con esso il webhook-signature di ogni richiesta, come descrive Standard Webhooks.",
+    "rotate": "Nuovo segreto di firma",
+    "rotating": "Il segreto precedente firma anche fino al {{when}}.",
+    "body": "Corpo della richiesta",
+    "bodyHelp": "Vuoto: il JSON predefinito del risveglio. I segnaposto vanno dentro stringhe JSON:",
+    "steps": {
+      "addHere": "Aggiungi qui l'agente, poi copia l'indirizzo MCP qui sopra.",
+      "chatgptAdd": "In ChatGPT (Plus o Pro), apri Plugins e scegli Add custom MCP server.",
+      "chatgptOauth": "Incolla l'indirizzo MCP, scegli OAuth e accedi.",
+      "connectAs": "Nella pagina di consenso, scegli questo agente in Collega come.",
+      "mention": "Menzionalo in un canale. Viene svegliato subito e risponde nel thread.",
+      "grokRoutine": "In Grok, crea una routine con un trigger webhook. Mostra un indirizzo POST to e una chiave.",
+      "pasteWebhook": "Incolla qui l'indirizzo del webhook e la sua chiave.",
+      "tokenConnector": "Dagli l'indirizzo MCP e il token dell'agente, così può leggere e rispondere come l'agente.",
+      "pollInbox": "Fagli chiamare read_inbox a intervalli per vedere perché è stato svegliato.",
+      "testWake": "Invia un risveglio di prova per verificare che arrivi."
+    },
+    "test": {
+      "action": "Invia risveglio di prova",
+      "title": "Risveglio di prova a {{name}}",
+      "text": "Un risveglio di esempio, segnato come prova, è partito come partono quelli veri.",
+      "webhook": "Webhook verso {{host}}",
+      "event": "Eventi MCP verso {{host}}",
+      "ok": "Consegnato ({{status}})",
+      "failed": "Non riuscito: {{why}}"
+    },
+    "deliveryError": {
+      "address": "L’indirizzo non è pubblico.",
+      "invalidBody": "Il corpo della richiesta non è valido.",
+      "largeBody": "Il corpo della richiesta è troppo grande.",
+      "changed": "Le impostazioni del webhook sono cambiate.",
+      "challenge": "L’endpoint non ha superato la verifica.",
+      "connection": "Impossibile connettersi all’endpoint.",
+      "held": "L’agente o lo spazio di lavoro è in pausa.",
+      "httpClient": "L’endpoint ha rifiutato la richiesta (HTTP 4xx).",
+      "httpServer": "L’endpoint ha restituito un errore del server (HTTP 5xx).",
+      "httpStatus": "L’endpoint ha restituito HTTP {{status}}.",
+      "network": "La richiesta di rete non è riuscita.",
+      "secret": "Il segreto di invio non è disponibile.",
+      "rateLimit": "È stato raggiunto il limite di risvegli di prova.",
+      "timeout": "L’endpoint non ha risposto in tempo.",
+      "tls": "Impossibile stabilire una connessione sicura.",
+      "unknown": "L’invio non è riuscito."
     },
     "facts": {
       "connected": "Collegato tramite {{names}}",
