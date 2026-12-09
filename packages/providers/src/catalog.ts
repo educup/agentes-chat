@@ -805,6 +805,9 @@ export function modelInfo(model: string): ModelInfo | undefined {
   return isCustomModel(model) ? lastKnown.get(model) : listed.get(model);
 }
 
+/** The prior image default on Anthropic-compatible endpoints, shown for models without an explicit setting. */
+export const legacyEndpointImages = (model: string) => /claude/i.test(model) || modelInfo(model)?.images === true;
+
 /** Every model: the catalog's, then the listed ones in their list's order. */
 export const listedModels = (): [string, ModelInfo][] => [...Object.entries(MODEL_CATALOG), ...listed];
 

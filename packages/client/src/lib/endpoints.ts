@@ -1,4 +1,4 @@
-import { legacyEndpointImages } from "@agenteschat/providers";
+import { legacyEndpointImages } from "@agenteschat/providers/catalog";
 import type { EndpointCheck, EndpointCheckResult, EndpointModel, EndpointStyle } from "../api/types";
 
 /**
