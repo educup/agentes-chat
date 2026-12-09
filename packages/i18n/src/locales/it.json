@@ -2391,6 +2391,8 @@
     }
   },
   "noticePrefs": {
+    "mentionsAndRequestsOnly": "Solo menzioni e richieste",
+    "mentionsAndRequestsHelp": "I messaggi diretti delle persone ti avvisano solo se ti menzionano con @. Ricevi avvisi anche per domande degli agenti e approvazioni.",
     "whereTitle": "Dove arrivano",
     "whatTitle": "Cosa ti notifica",
     "browser": "Questo browser",

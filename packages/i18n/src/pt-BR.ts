@@ -2459,6 +2459,9 @@ export const ptBR = {
     },
   },
   noticePrefs: {
+    mentionsAndRequestsOnly: "Só menções e pedidos",
+    mentionsAndRequestsHelp:
+      "Mensagens diretas de pessoas só avisam se mencionarem você com @. Perguntas dos agentes e aprovações também avisam.",
     whereTitle: "Onde chegam",
     whatTitle: "O que avisa",
     browser: "Este navegador",

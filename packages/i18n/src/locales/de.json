@@ -2321,6 +2321,8 @@
     }
   },
   "noticePrefs": {
+    "mentionsAndRequestsOnly": "Nur Erwähnungen und Anfragen",
+    "mentionsAndRequestsHelp": "Direktnachrichten von Personen melden sich nur bei einer @Erwähnung. Fragen von Agenten und Freigaben werden weiterhin gemeldet.",
     "whereTitle": "Wo sie ankommen",
     "whatTitle": "Worüber du benachrichtigt wirst",
     "browser": "Dieser Browser",

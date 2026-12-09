@@ -8575,6 +8575,15 @@ export function useSetNoticePref(orgId: string) {
   });
 }
 
+export function useSetMentionsAndRequestsOnly(orgId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (on: boolean) => api.notifications.setMentionsAndRequestsOnly(orgId, on),
+    onSuccess: (prefs) => qc.setQueryData(keys.noticePrefs(orgId), prefs),
+  });
+}
+
 /** "Pedir a um admin" (`admin_ask`): sent to whoever may do it. */
 export function useAskAdmins(orgId: string) {
   const api = useApi();

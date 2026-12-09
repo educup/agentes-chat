@@ -2469,6 +2469,8 @@
     }
   },
   "noticePrefs": {
+    "mentionsAndRequestsOnly": "Tylko wzmianki i prośby",
+    "mentionsAndRequestsHelp": "Prywatne wiadomości od osób powiadamiają tylko przy wzmiance z @. Pytania agentów i prośby o zatwierdzenie też powiadamiają.",
     "whereTitle": "Gdzie trafiają",
     "whatTitle": "O czym cię powiadamiać",
     "browser": "Ta przeglądarka",

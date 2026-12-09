@@ -408,6 +408,10 @@ export interface NotificationSource {
 }
 
 export interface NotificationLatest {
+  /** The recipient was explicitly mentioned in this DM. */
+  mentioned?: boolean;
+  /** A mention in a DM reply that only the mentions-and-requests setting makes into an alert. */
+  focusOnly?: boolean;
   /** Snippet of the latest message, comment, question or summary (plain text, ≤ 280 chars); an approval's why. */
   text?: string;
   /** A message with only a GIF or a sticker (ADR 0091), or a voice message (ADR 0100): which one, so the apps say it in the person's language. */
@@ -659,18 +663,19 @@ export async function notify(deps: NotificationDeps, input: NotifyInput): Promis
   const out: NotificationView[] = [];
   for (const member of members) {
     const { userId } = member;
+    const prefs = noticePrefsOf(member.prefs);
+    if (input.latest?.focusOnly && !prefs.mentionsAndRequestsOnly) continue;
     const row = await upsertOne(deps, input, userId);
     if (!row) continue;
     const view = notificationView(row);
     out.push(view);
     // Whether it reaches their devices as a notification (ADR 0071 §8): the desktop app's banner reads `alert`.
-    const prefs = noticePrefsOf(member.prefs);
     const snoozed = row.snoozedUntil && row.snoozedUntil.getTime() > nowOf(deps).getTime();
     if (!snoozed)
       await publishUserEvent(deps.pubsub, input.orgId, userId, {
         type: "notification.upserted",
         notification: view,
-        alert: noticeOn(prefs, row.kind, row.waiting),
+        alert: noticeOn(prefs, row.kind, row.waiting, row.latest),
       });
     await publishCounts(deps, input.orgId, userId);
     // Their phone and browsers too (ADR 0035, 0071), through the outbox; never undoes the notification. A group pushes
@@ -891,10 +896,15 @@ function failuresOf(r: Row): RunFailure[] {
 
 const hasFailure = (key: string) => sql`${notifications.latest}->'failures' @> ${JSON.stringify([{ key }])}::jsonb`;
 
-async function publishRow(deps: NotificationDeps, row: Row) {
+async function publishRow(deps: NotificationDeps, row: Row, fresh = false) {
+  const alert =
+    fresh &&
+    !(row.snoozedUntil && row.snoozedUntil > nowOf(deps)) &&
+    noticeOn(await readNoticePrefs(deps.db, row.orgId, row.userId), row.kind, row.waiting, row.latest);
   await publishUserEvent(deps.pubsub, row.orgId, row.userId, {
     type: "notification.upserted",
     notification: notificationView(row),
+    alert,
   });
   await publishCounts(deps, row.orgId, row.userId);
 }
@@ -1118,7 +1128,7 @@ export async function remindNotifications(
       await publishUserEvent(deps.pubsub, orgId, row.userId, {
         type: "notification.upserted",
         notification: notificationView(row),
-        alert: noticeOn(prefs, row.kind, row.waiting),
+        alert: noticeOn(prefs, row.kind, row.waiting, row.latest),
       });
     await publishCounts(deps, orgId, row.userId);
     await enqueuePush(deps.db, row, now, prefs, `push.send:${row.id}:${key}`).catch(() => false);
@@ -1145,7 +1155,7 @@ export async function rewriteNotification(
     })
     .where(and(eq(notifications.id, id), isNull(notifications.doneAt)))
     .returning();
-  if (row) await publishRow(deps, row);
+  if (row) await publishRow(deps, row, next.unread);
 }
 
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
@@ -1178,7 +1188,7 @@ export async function wakeSnoozedNotifications(deps: NotificationDeps): Promise<
     await publishUserEvent(deps.pubsub, r.orgId, r.userId, {
       type: "notification.upserted",
       notification: notificationView(r),
-      alert: noticeOn(prefs, r.kind, r.waiting),
+      alert: noticeOn(prefs, r.kind, r.waiting, r.latest),
     });
     await enqueuePush(deps.db, r, now, prefs, `push.send:${r.id}:woke:${now.getTime()}`).catch(() => false);
   }

@@ -271,21 +271,27 @@ export async function notifyMessage(deps: NotificationDeps, orgId: string, messa
   // answered above for the person behind them, except what nobody is waiting on: a message the agent started there on
   // someone's behalf, `send_dm`, and a reminder or a routine's report, which come while the app may be closed).
   if (channel.kind === "dm") {
-    if (message.authorType !== "person" && !meta.agentDm && !meta.routine && !meta.viaRoutine && !unasked) return;
+    const news = message.authorType === "person" || meta.agentDm || meta.routine || meta.viaRoutine || unasked;
+    if (!news && !message.mentionedUserIds.length) return;
     const others = await db
       .select({ userId: channelMembers.userId })
       .from(channelMembers)
       .where(and(eq(channelMembers.channelId, message.channelId), isNotNull(channelMembers.userId)));
     const to = others.flatMap((o) => (o.userId && o.userId !== authorUser ? [o.userId] : []));
-    await notify(deps, {
+    const notice = {
       orgId,
-      userIds: to,
-      kind: "dm",
+      kind: "dm" as const,
       groupKey: unasked ? `${unaskedGroup(message.channelId)}${message.id}` : `dm:${message.id}`,
       actor,
       source: where,
-      latest,
+    };
+    const mentioned = new Set(message.mentionedUserIds);
+    await notify(deps, {
+      ...notice,
+      userIds: to.filter((id) => mentioned.has(id)),
+      latest: { ...latest, mentioned: true, ...(!news ? { focusOnly: true } : {}) },
     });
+    if (news) await notify(deps, { ...notice, userIds: to.filter((id) => !mentioned.has(id)), latest });
     return;
   }
 

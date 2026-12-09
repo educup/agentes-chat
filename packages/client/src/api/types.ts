@@ -8519,6 +8519,8 @@ export interface NotificationSource {
 
 /** What the card shows (plain text; only @mentions are highlighted). */
 export interface NotificationLatest {
+  /** The recipient was explicitly mentioned in this DM. */
+  mentioned?: boolean;
   /** Snippet of the latest message, comment, question or summary (≤ 280 chars); an approval's why. */
   text?: string;
   /** The latest message was a GIF or a sticker (ADR 0091): with no `text`, the card names what it was. */
@@ -8715,6 +8717,8 @@ export type NoticeCategory =
   | "reactions";
 
 export interface NoticePrefs {
+  /** Absent on servers that do not offer this option. */
+  mentionsAndRequestsOnly?: boolean;
   /** Every category, in the order the settings show them. */
   categories: { id: NoticeCategory; on: boolean }[];
   /** My phones that get pushes (the phone app). */

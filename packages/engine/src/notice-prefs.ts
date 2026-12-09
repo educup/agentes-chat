@@ -52,7 +52,8 @@ export const NOTICE_DEFAULTS: Record<NoticeCategory, boolean> = {
   reactions: false,
 };
 
-export type NoticePrefs = Partial<Record<NoticeCategory, boolean>>;
+type NoticePrefKey = NoticeCategory | "mentionsAndRequestsOnly";
+export type NoticePrefs = Partial<Record<NoticePrefKey, boolean>>;
 
 const isCategory = (value: unknown): value is NoticeCategory =>
   typeof value === "string" && (NOTICE_CATEGORIES as readonly string[]).includes(value);
@@ -64,7 +65,15 @@ export function noticeCategoryOf(kind: string, waiting: boolean): NoticeCategory
 }
 
 /** Whether this notification reaches the person's devices, given their choices. */
-export function noticeOn(prefs: NoticePrefs, kind: string, waiting: boolean): boolean {
+export function noticeOn(
+  prefs: NoticePrefs,
+  kind: string,
+  waiting: boolean,
+  latest?: Record<string, unknown>,
+): boolean {
+  if (prefs.mentionsAndRequestsOnly)
+    return waiting || kind === "mention" || kind === "issue_assigned" || latest?.mentioned === true;
+  if (latest?.focusOnly === true) return false;
   const category = noticeCategoryOf(kind, waiting);
   return category !== null && (prefs[category] ?? NOTICE_DEFAULTS[category]);
 }
@@ -73,7 +82,9 @@ export function noticeOn(prefs: NoticePrefs, kind: string, waiting: boolean): bo
 export function noticePrefsOf(raw: unknown): NoticePrefs {
   if (!raw || typeof raw !== "object") return {};
   const out: NoticePrefs = {};
-  for (const [key, value] of Object.entries(raw)) if (isCategory(key) && typeof value === "boolean") out[key] = value;
+  for (const [key, value] of Object.entries(raw)) {
+    if ((isCategory(key) || key === "mentionsAndRequestsOnly") && typeof value === "boolean") out[key] = value;
+  }
   return out;
 }
 
@@ -86,6 +97,7 @@ export async function readNoticePrefs(db: Database, orgId: string, userId: strin
 }
 
 export interface NoticePrefsView {
+  mentionsAndRequestsOnly: boolean;
   categories: { id: NoticeCategory; on: boolean }[];
   /** The person's phones that get pushes (the phone app, any workspace): the settings say where they arrive. */
   phones: number;
@@ -100,24 +112,25 @@ export async function noticePrefsView(db: Database, orgId: string, userId: strin
     .from(pushDevices)
     .where(and(eq(pushDevices.userId, userId), sql`${pushDevices.platform} <> 'web'`));
   return {
+    mentionsAndRequestsOnly: prefs.mentionsAndRequestsOnly ?? false,
     categories: NOTICE_CATEGORIES.map((id) => ({ id, on: prefs[id] ?? NOTICE_DEFAULTS[id] })),
     phones: phones?.n ?? 0,
   };
 }
 
-/** Turns one category on or off for the person in this workspace (one key of the row's JSON). */
+/** Sets one switch for the person in this workspace (one key of the row's JSON). */
 export async function setNoticePref(
   db: Database,
   orgId: string,
   userId: string,
-  category: NoticeCategory,
+  key: NoticePrefKey,
   on: boolean,
 ): Promise<NoticePrefsView> {
   await requirePermission(db, userId, orgId, "read");
   await db
     .update(organizationMembers)
     .set({
-      noticePrefs: sql`${organizationMembers.noticePrefs} || jsonb_build_object(${category}::text, ${on}::boolean)`,
+      noticePrefs: sql`${organizationMembers.noticePrefs} || jsonb_build_object(${key}::text, ${on}::boolean)`,
     })
     .where(and(eq(organizationMembers.orgId, orgId), eq(organizationMembers.userId, userId)));
   return noticePrefsView(db, orgId, userId);

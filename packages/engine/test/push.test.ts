@@ -458,6 +458,46 @@ describe("push delivery", () => {
     expect(rows.map((r) => r.kind).sort()).toEqual(["mention", "thread_reply"]);
   });
 
+  test("mentions and requests only applies to pushes and live alerts, including jobs queued before the switch", async () => {
+    f = await setup();
+    const { bia, push, drain } = await withPhone();
+    const events: RealtimeEvent[] = [];
+    f.pubsub.subscribe(userTopic(f.org.id, bia.id), (event) => events.push(event));
+    const base = { orgId: f.org.id, userIds: [bia.id], source: { channelId: f.general.id } };
+    const [older] = await notify(deps(), { ...base, kind: "agent_reply", groupKey: "reply:older" });
+    expect(await pushJobs()).toContainEqual({ notificationId: older?.id });
+    await setNoticePref(f.db, f.org.id, bia.id, "mentionsAndRequestsOnly", true);
+
+    const dm = await openDm(f.db, f.owner.id, f.org.id, { userId: bia.id });
+    await postPersonMessage(deps(), f.owner.id, f.org.id, dm.id, { body: "Daily update" });
+    await postPersonMessage(deps(), f.owner.id, f.org.id, dm.id, { body: "@bia could you review?" });
+    await postPersonMessage(deps(), f.owner.id, f.org.id, f.general.id, { body: "@bia please review" });
+    await notify(deps(), { ...base, kind: "agent_question", waiting: true, groupKey: "question:one" });
+    await notify(deps(), { ...base, kind: "routine_failed", groupKey: "routine:one" });
+    await drain();
+
+    expect(push.sent.map((notice) => notice.data?.kind).sort()).toEqual(["agent_question", "dm", "mention"]);
+    const live = events
+      .filter((e) => e.type === "notification.upserted")
+      .map((e) => [(e.notification as { kind: string }).kind, e.alert] as const);
+    expect(live).toContainEqual(["routine_failed", false]);
+    expect(live.filter(([kind]) => kind === "dm")).toEqual([
+      ["dm", false],
+      ["dm", true],
+    ]);
+    expect(live).toContainEqual(["agent_question", true]);
+    expect(live).toContainEqual(["mention", true]);
+    const rows = await f.db.select().from(schema.notifications).where(eq(schema.notifications.userId, bia.id));
+    expect(rows.map((row) => row.kind).sort()).toEqual([
+      "agent_question",
+      "agent_reply",
+      "dm",
+      "dm",
+      "mention",
+      "routine_failed",
+    ]);
+  });
+
   test("categories: anything waiting is `waiting`; unknown kinds and stored junk notify nothing", () => {
     expect(noticeCategoryOf("approval", true)).toBe("waiting");
     expect(noticeCategoryOf("thread_reply", true)).toBe("waiting");

@@ -2237,6 +2237,8 @@
     }
   },
   "noticePrefs": {
+    "mentionsAndRequestsOnly": "仅提及和请求",
+    "mentionsAndRequestsHelp": "其他人发送的私信只有在用 @ 提及你时才会通知你。智能体的问题和审批请求也会通知你。",
     "whereTitle": "通知去向",
     "whatTitle": "哪些事通知你",
     "browser": "此浏览器",

@@ -31,6 +31,7 @@ import {
   openDm,
   postPersonMessage,
   resolveNotifications,
+  rewriteNotification,
   setNoticePref,
   snoozeNotification,
   taskEndNotice,
@@ -261,6 +262,44 @@ test("the realtime event says whether it reaches the person's devices, by their 
   await post(f.owner.id, "@bia e isso");
   const alerts = events.filter((e) => e.type === "notification.upserted").map((e) => e.alert);
   expect(alerts).toEqual([true, false]);
+});
+
+test("only mentions and requests alerts on direct task assignments and quiets ordinary task updates", async () => {
+  f = await setup();
+  const { bia } = await people();
+  const owner = { type: "person" as const, userId: f.owner.id };
+  await setNoticePref(f.db, f.org.id, bia.id, "mentionsAndRequestsOnly", true);
+  const events = hear(bia.id);
+  const issue = await createIssue(deps(), owner, f.org.id, {
+    title: "Review the export",
+    assignees: [{ type: "person", id: bia.id }],
+  });
+  await updateIssue(deps(), owner, f.org.id, issue.id, { status: "in_review" });
+  const alerts = events.filter((e) => e.type === "notification.upserted");
+  expect(alerts).toEqual([
+    expect.objectContaining({ notification: expect.objectContaining({ kind: "issue_assigned" }), alert: true }),
+    expect.objectContaining({ notification: expect.objectContaining({ kind: "issue_status" }), alert: false }),
+  ]);
+});
+
+test("a fresh team-watch problem can alert again, while rewriting its text is silent", async () => {
+  f = await setup();
+  const { bia } = await people();
+  const [notice] = await notify(deps(), {
+    orgId: f.org.id,
+    userIds: [bia.id],
+    kind: "team_watch",
+    groupKey: "team_watch:test",
+    waiting: true,
+    source: {},
+  });
+  if (!notice) throw new Error("no notice");
+  await markNotificationRead(deps(), bia.id, f.org.id, notice.id, true);
+  const events = hear(bia.id);
+  const next = { count: 1, source: {}, latest: { text: "The plan needs attention" } };
+  await rewriteNotification(deps(), notice.id, next);
+  await rewriteNotification(deps(), notice.id, { ...next, unread: true });
+  expect(events.filter((e) => e.type === "notification.upserted").map((e) => e.alert)).toEqual([false, true]);
 });
 
 test("what the person brings back (Mover de volta, an undo) is no news: it comes with alert false", async () => {
@@ -700,6 +739,20 @@ test("in a DM, a reminder and a routine's report reach the person, in their own 
   // The agent's replies in a DM are still the conversation itself.
   await say("Just talking", {});
   expect((await inbox(f.owner.id)).items.filter((n) => n.kind === "dm").length).toBe(2);
+
+  const owner = (await listMembers(f.db, f.org.id)).find((m) => m.userId === f.owner.id);
+  if (!owner?.handle) throw new Error("no owner handle");
+  const alerts = hear(f.owner.id);
+  await say(`@${owner.handle} while off`, {});
+  expect((await inbox(f.owner.id)).items.filter((n) => n.kind === "dm")).toHaveLength(2);
+  expect(alerts.filter((e) => e.type === "notification.upserted")).toEqual([]);
+
+  await setNoticePref(f.db, f.org.id, f.owner.id, "mentionsAndRequestsOnly", true);
+  await say(`@${owner.handle} while on`, {});
+  expect((await inbox(f.owner.id)).items.find((n) => n.latest.text?.endsWith("while on"))).toMatchObject({
+    kind: "dm",
+  });
+  expect(alerts.filter((e) => e.type === "notification.upserted").map((e) => e.alert)).toEqual([true]);
 });
 
 test("a body the server wrote keeps its code: the apps say it in the reader's language, never the push", async () => {
