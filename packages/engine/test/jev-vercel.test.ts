@@ -6,6 +6,7 @@ import {
   createJevKey,
   createJevRouterStrategy,
   createLocalKeyWrapper,
+  type JudgeQuestion,
   type JudgeRequest,
   jevStateOf,
   routeChain,
@@ -348,12 +349,12 @@ test("a malformed 200 lets the next router step decide and is absent for each ju
   expect(await chain.decide(routingInput(f))).toMatchObject({ strategy: "next" });
 
   const judge = createJevJudge({ key, gateway: f.gateway, fetch: gateway.fetch });
-  const questions = [
+  const questions: JudgeQuestion[] = [
     { type: "noul", instructions: "", criteria: { true: "Yes", false: "No" } },
     { type: "choice", instructions: "", criteria: { yes: "Yes", no: "No" } },
     { type: "score", instructions: "", criteria: ["Low", "High"] },
     { type: "box", instructions: "" },
-  ] satisfies JudgeRequest["questions"][string][];
+  ];
   const malformed = [
     { noul: "0.91" },
     { choice: "unknown", probabilities: { yes: 0.9 } },
