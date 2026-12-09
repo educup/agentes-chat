@@ -1234,16 +1234,9 @@ export async function insertMessageWithRuns(
             union select user_id from task_readers_named) mp), '{}'::text[]),
           -- Only this statement says a message mentions everyone.
           (${JSON.stringify(input.meta ?? {})}::jsonb - 'mentionsEveryone' - 'everyoneAgentIds' - 'everyoneShape')
-            - 'activeDmMentionUserIds'
             || coalesce((select jsonb_build_object('mentionsEveryone', true)
                 || jsonb_strip_nulls(jsonb_build_object('everyoneShape',
                   ${JSON.stringify(input.meta ?? {})}::jsonb -> 'everyoneShape')) from everyone), '{}'::jsonb)
-            -- Resolve active direct mentions while this message still has the user's handle at send time.
-            || coalesce((select jsonb_build_object('activeDmMentionUserIds', coalesce((
-                select jsonb_agg(om.user_id) from ${schema.organizationMembers} om
-                where om.org_id = ${input.orgId}::uuid and om.user_id in (select user_id from mentioned_people)
-                  and ${activeDmHandles}::jsonb ? om.handle
-              ), '[]'::jsonb)) from ${channels} dc where dc.id = ${input.channelId}::uuid and dc.kind = 'dm'), '{}'::jsonb)
             -- The agents only the mention of everyone woke: they may stay quiet (reply-policy.ts).
             || coalesce((select jsonb_build_object('everyoneAgentIds', jsonb_agg(id)) from everyone_agents
                 having count(*) > 0), '{}'::jsonb)
@@ -1251,6 +1244,12 @@ export async function insertMessageWithRuns(
             || coalesce((select jsonb_build_object('answersQuestionId', id) from answered), '{}'::jsonb)
             -- For an agent's background work, answered by its own reply turn: nobody routes it again.
             || coalesce((select jsonb_build_object('forWork', true) from work_thread limit 1), '{}'::jsonb)
+            -- In every DM, replace any supplied IDs with the handles resolved at send time.
+            || coalesce((select jsonb_build_object('activeDmMentionUserIds', coalesce((
+                select jsonb_agg(om.user_id) from ${schema.organizationMembers} om
+                where om.org_id = ${input.orgId}::uuid and om.user_id in (select user_id from mentioned_people)
+                  and ${activeDmHandles}::jsonb ? om.handle
+              ), '[]'::jsonb)) from ${channels} dc where dc.id = ${input.channelId}::uuid and dc.kind = 'dm'), '{}'::jsonb)
             -- For the task's agent, which answers it as in a DM: nobody routes it again.
             || coalesce((select jsonb_build_object('forTask', true) from task_agent
                 where agent_id in (select agent_id from addressed)), '{}'::jsonb)
