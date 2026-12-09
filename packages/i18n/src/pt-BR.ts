@@ -7739,7 +7739,7 @@ export const ptBR = {
         credential_unreadable:
           "A chave de API salva não abre, geralmente porque o segredo do servidor mudou depois que ela foi salva. Cole a chave de novo em Chaves de IA.",
         credential_wrong_provider: "O modelo usa {{modelProvider}}, mas a chave é para {{keyProvider}}.",
-        model_unlisted: "A OpenRouter não oferece mais {{model}}. Escolha outro modelo nas configurações do agente.",
+        model_unlisted: "O provedor não oferece mais {{model}}. Escolha outro modelo nas configurações do agente.",
         no_ai: "O agente estava sem uma IA disponível.",
         person_limit: "Quem pediu chegou ao limite de uso deste mês.",
         org_paused: "Os agentes do workspace estão pausados.",
@@ -10773,7 +10773,7 @@ export const ptBR = {
       credential_revoked: "A chave de API foi revogada",
       credential_unreadable: "A chave de API salva não abre",
       credential_wrong_provider: "A chave de API é de outro provedor",
-      model_unlisted: "A OpenRouter não oferece mais o modelo",
+      model_unlisted: "O provedor não oferece mais o modelo",
       agent_archived: "O agente foi arquivado",
       interrupted: "Interrompida porque o servidor reiniciou",
       no_ai: "O agente estava sem uma IA disponível",
@@ -20642,6 +20642,7 @@ export const ptBR = {
     workspaceIdPlaceholder: "Opcional",
     keyValue: "Chave da API",
     keyInvalid: "Cole a chave da API (pelo menos 8 caracteres).",
+    vercelRoutingInvalid: "Confira a política de roteamento do Vercel AI Gateway.",
     keyRefused: "O provedor não aceitou esta chave.",
     keyNoCredit:
       "{{provider}} diz que esta chave está sem crédito. Coloque crédito lá e salve de novo. Nada foi salvo.",

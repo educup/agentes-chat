@@ -116,7 +116,7 @@ import {
   widenDmHowTos,
 } from "@agenteschat/engine";
 import { type AgentesModule, type Edition, type ModuleContext, resolveAdapters } from "@agenteschat/modules";
-import { createModelProviders, enableOpenRouterModels } from "@agenteschat/providers";
+import { createModelProviders, enableOpenRouterModels, enableVercelModels } from "@agenteschat/providers";
 import { createApp } from "./app";
 import { approvalWording } from "./approval-words";
 import { createAuth } from "./auth";
@@ -468,6 +468,7 @@ async function boot(
   shareCacheInvalidations(adapters.pubsub);
   // OpenRouter's public model list (ADR 0087): read only while a workspace has an OpenRouter key.
   enableOpenRouterModels(fetch);
+  enableVercelModels(fetch);
   applyBootSwitches(config, log);
   enableAccountContacts(config.PUBLIC_URL, adapters.email);
   // Product analytics: queued only with a collector to send it to.

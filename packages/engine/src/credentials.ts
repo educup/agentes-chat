@@ -7,17 +7,24 @@ import {
   customModelsOf,
   type EndpointStyle,
   ensureOpenRouterModels,
+  ensureVercelModels,
   isAutoModel,
   isCustomModel,
   isKnownProvider,
   isOpenRouterModel,
+  isVercelModel,
   listedModels,
   type ModelInfo,
   modelInfo,
   modelProvider,
   PROVIDERS,
+  ProviderError,
   type ProviderId,
   parseCustomModel,
+  VERCEL_MODEL_SLUG,
+  VERCEL_PROVIDER_SLUG,
+  type VercelRoutingPolicy,
+  vercelRoutingFor,
 } from "@agenteschat/providers";
 import { recordAudit } from "./audit";
 import { caches } from "./cache";
@@ -62,6 +69,7 @@ export interface CredentialSummary {
   isDefault?: boolean;
   /** A workspace endpoint's address, API style and models (`custom`, ADR 0146). Not secret. */
   endpoint?: StoredEndpoint;
+  gateway?: VercelRoutingPolicy;
   /** The agents that think with it (`listCredentials`): what removing it would change. */
   usedBy?: { id: string; name: string }[];
   /** On a key just saved: `ok` a real call passed, `unchecked` the provider gave no answer about the key. */
@@ -86,6 +94,7 @@ const summary = (row: typeof providerCredentials.$inferSelect): CredentialSummar
   keyHint: row.keyHint,
   workspaceIdHint: row.workspaceId ? row.workspaceId.slice(-6) : null,
   ...(row.options?.endpoint ? { endpoint: row.options.endpoint } : {}),
+  ...(row.provider === "vercel" ? { gateway: row.options?.gateway ?? {} } : {}),
   createdAt: row.createdAt,
   revokedAt: row.revokedAt,
 });
@@ -116,17 +125,23 @@ function auditCredential(
 
 /** The cache key of `openRouterInUse`: about the whole server, no org's. */
 const OPENROUTER_IN_USE = "*:openrouter-in-use";
+const VERCEL_IN_USE = "*:vercel-in-use";
 
 /**
  * Whether any workspace on this server has an OpenRouter key that isn't revoked: OpenRouter's model list is read
  * only then (ADR 0087). Cached like credential rows.
  */
 export async function openRouterInUse(db: Executor): Promise<boolean> {
-  return (await caches.credentials.getOrLoad(OPENROUTER_IN_USE, async () => {
+  return listedProviderInUse(db, "openrouter");
+}
+
+async function listedProviderInUse(db: Executor, provider: "openrouter" | "vercel") {
+  const cacheKey = provider === "openrouter" ? OPENROUTER_IN_USE : VERCEL_IN_USE;
+  return (await caches.credentials.getOrLoad(cacheKey, async () => {
     const [row] = await db
       .select({ id: providerCredentials.id })
       .from(providerCredentials)
-      .where(and(eq(providerCredentials.provider, "openrouter"), isNull(providerCredentials.revokedAt)))
+      .where(and(eq(providerCredentials.provider, provider), isNull(providerCredentials.revokedAt)))
       .limit(1);
     return row !== undefined;
   })) as boolean;
@@ -143,6 +158,7 @@ export async function modelInfoFor(db: Executor, model: string, orgId?: string):
     return customModelOf(orgId, model);
   }
   if (isOpenRouterModel(model) && (await openRouterInUse(db))) await ensureOpenRouterModels(model);
+  if (isVercelModel(model) && (await listedProviderInUse(db, "vercel"))) await ensureVercelModels(model);
   return modelInfo(model);
 }
 
@@ -151,9 +167,23 @@ export async function modelInfoFor(db: Executor, model: string, orgId?: string):
  * the endpoint models of `orgIds` (ADR 0146).
  */
 export async function pickerModels(db: Executor, orgIds: readonly string[] = []): Promise<[string, ModelInfo][]> {
-  if (await openRouterInUse(db)) await ensureOpenRouterModels();
+  await Promise.all([
+    openRouterInUse(db).then((used) => (used ? ensureOpenRouterModels() : undefined)),
+    listedProviderInUse(db, "vercel").then((used) => (used ? ensureVercelModels() : undefined)),
+  ]);
   for (const orgId of orgIds) await loadEndpointModels(db, orgId);
   return [...listedModels(), ...orgIds.flatMap((orgId) => customModelsOf(orgId))];
+}
+
+/** Model catalog fields needed to configure Vercel fallbacks and inspect their limits. */
+export function pickerVercel(info: ModelInfo) {
+  return info.provider === "vercel"
+    ? {
+        images: info.images === true,
+        structuredOutput: info.structuredOutput !== false,
+        maxOutputTokens: info.maxOutputTokens,
+      }
+    : {};
 }
 
 /**
@@ -161,6 +191,8 @@ export async function pickerModels(db: Executor, orgIds: readonly string[] = [])
  * manages keys is never kept. A check that gets no answer either way lets it be saved.
  */
 async function checkKey(provider: string, apiKey: string, http?: typeof fetch) {
+  if (provider === "vercel" && !/^[\x21-\x7e]+$/.test(apiKey))
+    throw new ValidationError("The provider didn't accept this key.", "provider_key_invalid");
   if (provider !== "openrouter") return;
   const state = await checkOpenRouterKey(apiKey, http);
   if (state === "invalid") throw new ValidationError("The provider didn't accept this key.", "provider_key_invalid");
@@ -193,6 +225,74 @@ async function assertKeysOpen(db: Database, orgId: string) {
   }
 }
 
+const invalidVercelRouting = (message: string) => new ValidationError(message, "credentials.vercel_routing_invalid");
+
+async function validateVercelRouting(policy: VercelRoutingPolicy): Promise<VercelRoutingPolicy> {
+  const rules = Object.entries(policy.models ?? {});
+  if (rules.length > 200) throw invalidVercelRouting("Too many model routing rules");
+  if (rules.length) await ensureVercelModels();
+  const models: NonNullable<VercelRoutingPolicy["models"]> = {};
+  for (const [id, rule] of rules) {
+    if (!VERCEL_MODEL_SLUG.test(id)) throw invalidVercelRouting("Use an unprefixed Vercel AI Gateway model id");
+    const only = rule.only;
+    if (
+      only &&
+      (!only.length ||
+        only.length > 20 ||
+        new Set(only).size !== only.length ||
+        only.some((p) => !VERCEL_PROVIDER_SLUG.test(p)))
+    )
+      throw invalidVercelRouting("List between 1 and 20 distinct gateway providers");
+    const fallbacks = rule.fallbacks;
+    if (fallbacks && (fallbacks.length > 10 || new Set(fallbacks).size !== fallbacks.length))
+      throw invalidVercelRouting("List at most 10 distinct fallback models");
+    models[id] = { ...(only ? { only } : {}), ...(fallbacks?.length ? { fallbacks } : {}) };
+    try {
+      await vercelRoutingFor(`vercel:${id}`, { models });
+    } catch (error) {
+      if (error instanceof ProviderError && !error.retryable) throw invalidVercelRouting(error.message);
+      throw error;
+    }
+  }
+  return {
+    ...(rules.length ? { models } : {}),
+    ...(policy.zeroDataRetention === true ? { zeroDataRetention: true } : {}),
+  };
+}
+
+/** Replace the routing policy without rotating or decrypting the key (ADR 0285). */
+export async function setVercelRouting(
+  db: Database,
+  actorId: string,
+  orgId: string,
+  credentialId: string,
+  policy: VercelRoutingPolicy,
+): Promise<CredentialSummary> {
+  await requirePermission(db, actorId, orgId, "manage_credentials");
+  const current = await usableCredentialRow(db, orgId, credentialId);
+  if (!current) throw new NotFoundError("Credential not found");
+  if (current.provider !== "vercel") throw invalidVercelRouting("This credential is not a Vercel AI Gateway key");
+  const gateway = await validateVercelRouting(policy);
+  const row = await db.transaction(async (tx) => {
+    const [saved] = await tx
+      .update(providerCredentials)
+      .set({ options: sql`jsonb_set(${providerCredentials.options}, '{gateway}', ${JSON.stringify(gateway)}::jsonb)` })
+      .where(
+        and(
+          eq(providerCredentials.id, credentialId),
+          eq(providerCredentials.orgId, orgId),
+          isNull(providerCredentials.revokedAt),
+        ),
+      )
+      .returning();
+    if (!saved) throw new NotFoundError("Credential not found");
+    await auditCredential(tx, orgId, actorId, "credential.resaved", saved);
+    return saved;
+  });
+  caches.credentials.delete(`${orgId}:${credentialId}`);
+  return summary(row);
+}
+
 /** Stores an org's provider API key, encrypted (envelope encryption). */
 export async function createCredential(
   db: Database,
@@ -211,6 +311,7 @@ export async function createCredential(
     makeDefault?: boolean;
     /** `custom` only, and required there: the endpoint's address, API style and models (ADR 0146). */
     endpoint?: { style: EndpointStyle; baseURL: string; models: EndpointModel[] };
+    gateway?: VercelRoutingPolicy;
   },
   /**
    * Outbound HTTP for the provider's key check (tests: a fake); `net`: how endpoints may be reached; `keyWrappers`:
@@ -233,6 +334,9 @@ export async function createCredential(
     models: cleanEndpointModels(input.endpoint.models),
   };
   await checkKey(input.provider, apiKey, opts.fetch);
+  if (input.gateway && input.provider !== "vercel")
+    throw invalidVercelRouting("Only a Vercel AI Gateway key has this policy");
+  const gateway = input.gateway && (await validateVercelRouting(input.gateway));
   const options = cleanOptions(input);
   const workspaceId = cleanWorkspaceId(input.workspaceId);
   const passed = custom
@@ -242,7 +346,7 @@ export async function createCredential(
         await opts.verify?.({
           orgId,
           provider: input.provider,
-          key: { apiKey, ...(workspaceId ? { workspaceId } : {}), ...options },
+          key: { apiKey, ...(workspaceId ? { workspaceId } : {}), ...options, ...(gateway ? { gateway } : {}) },
         }),
       );
   const keyHint = apiKey === ENDPOINT_NO_KEY ? "" : apiKey.slice(-4);
@@ -250,11 +354,11 @@ export async function createCredential(
     provider: input.provider,
     keyHint,
     workspaceId,
-    options: { ...options, ...(endpoint ? { endpoint } : {}) },
+    options: { ...options, ...(endpoint ? { endpoint } : {}), ...(gateway ? { gateway } : {}) },
   };
   const [same] = await savedCopies(db, opts.keyWrappers ?? [keyWrapper], orgId, fresh, apiKey);
   const row = same
-    ? await resave(db, actorId, orgId, same, { ...input, endpoint })
+    ? await resave(db, actorId, orgId, same, { ...input, endpoint, gateway })
     : await db.transaction(async (tx) => {
         const id = crypto.randomUUID();
         const sealed = await sealSecret(keyWrapper, apiKey, aadFor(orgId, id));
@@ -282,6 +386,7 @@ export async function createCredential(
     // Its models, ready for the pickers.
     void ensureOpenRouterModels();
   }
+  if (input.provider === "vercel") void ensureVercelModels();
   await passed?.record(row.id);
   // Product analytics: a new key (not the same one saved again), by its provider.
   if (!same)
@@ -365,7 +470,13 @@ async function resave(
   actorId: string,
   orgId: string,
   row: CredentialRow,
-  input: { provider: ProviderId; label: string; makeDefault?: boolean; endpoint?: StoredEndpoint | undefined },
+  input: {
+    provider: ProviderId;
+    label: string;
+    makeDefault?: boolean;
+    endpoint?: StoredEndpoint;
+    gateway?: VercelRoutingPolicy;
+  },
 ) {
   const before = row.options.endpoint;
   const endpoint = input.endpoint && {
@@ -376,7 +487,15 @@ async function resave(
   return db.transaction(async (tx) => {
     const [r] = await tx
       .update(providerCredentials)
-      .set({ label, ...(endpoint ? { options: { ...row.options, endpoint } } : {}) })
+      .set({
+        label,
+        ...(endpoint ? { options: { ...row.options, endpoint } } : {}),
+        ...(input.gateway
+          ? {
+              options: sql`jsonb_set(${providerCredentials.options}, '{gateway}', ${JSON.stringify(input.gateway)}::jsonb)`,
+            }
+          : {}),
+      })
       .where(and(eq(providerCredentials.id, row.id), eq(providerCredentials.orgId, orgId)))
       .returning();
     if (input.makeDefault) await setDefault(tx, orgId, input.provider, row.id);
@@ -426,6 +545,7 @@ function cleanOptions(input: { organization?: string | null; project?: string | 
 export function invalidateDefaults(orgId: string) {
   caches.credentials.deletePrefix(`${orgId}:default:`);
   caches.credentials.delete(`${orgId}:endpoints`);
+  caches.credentials.delete(VERCEL_IN_USE);
 }
 
 /** Makes a key its provider's default (and the legacy single default), in the caller's transaction. */
@@ -636,7 +756,7 @@ export async function decryptCredential(
   provider: ProviderId;
   apiKey: string;
   workspaceId?: string;
-  options?: { organization?: string; project?: string; endpoint?: StoredEndpoint };
+  options?: CredentialRow["options"];
 } | null> {
   const row = await usableCredentialRow(db, orgId, credentialId);
   if (!row) return null;
@@ -703,6 +823,7 @@ export async function rotateCredential(
             apiKey,
             ...(scoped ? { workspaceId: scoped } : {}),
             ...cleanOptions(values.options ?? current.options),
+            ...(current.options.gateway ? { gateway: current.options.gateway } : {}),
           },
         }),
       );
@@ -716,6 +837,7 @@ export async function rotateCredential(
       kekId: sealed.kekId,
       keyHint: apiKey.slice(-4),
       ...values,
+      ...(current.provider === "vercel" ? { options: undefined } : {}),
       // An endpoint's address and models stay as they are. Their test calls were made with the old key, and an endpoint
       // key's check is read from them (`verifyStoredKey`), so they are cleared until the models are tested again.
       ...(endpoint

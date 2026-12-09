@@ -410,6 +410,22 @@ export const EndpointCheck = z
   })
   .openapi("EndpointCheck");
 
+export const VercelRouting = z
+  .strictObject({
+    models: z
+      .record(
+        z.string().max(193),
+        z.strictObject({
+          only: z.array(z.string().max(64)).min(1).max(20).optional(),
+          fallbacks: z.array(z.string().max(193)).max(10).optional(),
+        }),
+      )
+      .optional()
+      .openapi({ description: "By unprefixed gateway model id. The default allowlist is the primary model's maker." }),
+    zeroDataRetention: z.boolean().optional(),
+  })
+  .openapi("VercelRouting");
+
 export const Credential = z
   .object({
     id: z.uuid(),
@@ -419,6 +435,7 @@ export const Credential = z
       .object({ style: EndpointStyle, baseURL: z.string(), models: z.array(EndpointModel) })
       .optional()
       .openapi({ description: "A workspace's own endpoint (`custom`, ADR 0146): its address, API and models." }),
+    gateway: VercelRouting.optional(),
     keyHint: z.string().openapi({ description: "Last 4 characters of the key. The key itself is never returned." }),
     workspaceIdHint: z
       .string()
@@ -1155,6 +1172,13 @@ export const Model = z
     contextWindow: z.number().int().openapi({ description: "Its context window in tokens." }),
     inputUsdPerMTok: z.number(),
     outputUsdPerMTok: z.number(),
+    images: z.boolean().optional().openapi({ description: "Vercel catalog: accepts image input." }),
+    structuredOutput: z.boolean().optional().openapi({ description: "Vercel catalog: supports JSON Schema output." }),
+    maxOutputTokens: z
+      .number()
+      .int()
+      .optional()
+      .openapi({ description: "Output cap published by Vercel, when available." }),
     pick: z.boolean().optional().openapi({
       description: "In OpenRouter's long list (ADR 0087): a good pick, shown first. Absent: a catalog model.",
     }),
