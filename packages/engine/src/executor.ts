@@ -342,7 +342,7 @@ import { forgetRunReads, holdsRunReads } from "./outbound";
 import { enqueue, PermanentJobError } from "./outbox";
 import { type OutsideMemo, personWords, runReadOutside } from "./outside";
 import { assertPersonUnderLimit } from "./person-usage";
-import { publicReset, type UsageReset } from "./personal-agents/plan-quotas";
+import { PLAN_WAIT_BODY, publicPercent, publicReset, type UsageReset } from "./personal-agents/plan-quotas";
 import { computerTurnParts, createProfiler, type Span, type StageTiming, spanUnionMs } from "./profile";
 import { ASK_USER_TOOL, QUESTION_MAX_CHARS, questionResult } from "./questions";
 import {
@@ -5211,26 +5211,33 @@ async function executeRunInner(
    */
   const postUsagePauseCard = async (
     tx: Executor,
-    pause: { source: "plan" | "budget"; used: number; window?: string },
+    pause: { source: "plan" | "budget"; used: number | null; window?: string },
     w: { waitId: string; plan: string; publicResetsAt: string | null },
   ) => {
     const forUserId = await personOfMessage(tx, run.orgId, run.triggerMessageId).catch(() => null);
     const window = pause.window ? (USAGE_WINDOW_WORDS[pause.window] ?? "") : "";
     const text =
-      pause.source === "budget"
-        ? `${agent.name} paused this work · monthly budget at ${pause.used}%. It picks up when the budget renews, or sooner if it goes up. Quick replies keep going.`
-        : `${agent.name} paused this work · ${w.plan} plan at ${pause.used}%${window ? ` ${window}` : ""}. It picks up when the plan resets. Quick replies keep going.`;
+      pause.used === null
+        ? PLAN_WAIT_BODY
+        : pause.source === "budget"
+          ? `${agent.name} paused this work · monthly budget at ${pause.used}%. It picks up when the budget renews, or sooner if it goes up. Quick replies keep going.`
+          : `${agent.name} paused this work · ${w.plan} plan at ${pause.used}%${window ? ` ${window}` : ""}. It picks up when the plan resets. Quick replies keep going.`;
     return post(
       tx,
       replyThreadId,
       text,
       {
-        ...bodyCode(pause.source === "budget" ? "usage_paused_budget" : "usage_paused", {
-          agent: agent.name,
-          plan: w.plan,
-          percent: String(pause.used),
-          window: pause.window ?? "",
-        }),
+        ...(pause.used === null
+          ? {}
+          : {
+              ...bodyCode(pause.source === "budget" ? "usage_paused_budget" : "usage_paused", {
+                agent: agent.name,
+                plan: w.plan,
+                percent: String(pause.used),
+                window: pause.window ?? "",
+              }),
+              usagePercentPublic: true,
+            }),
         ...(w.publicResetsAt ? { usageResetPublic: true } : {}),
         usageWait: {
           code: "usage_pause",
@@ -5244,8 +5251,8 @@ async function executeRunInner(
           agentId: agent.id,
           forUserId,
           source: pause.source,
-          percent: pause.used,
-          ...(pause.window ? { window: pause.window } : {}),
+          ...(pause.used !== null ? { percent: pause.used } : {}),
+          ...(pause.used !== null && pause.window ? { window: pause.window } : {}),
           plan: w.plan,
           ...(w.publicResetsAt ? { resetsAt: w.publicResetsAt } : {}),
           continuedByUserId: null,
@@ -5382,6 +5389,7 @@ async function executeRunInner(
     t.usageWait = wait;
     const timing: UsageReset = { source: budget ? "budget" : "plan", resetsAt, resetKey };
     const publicResetsAt = await publicReset(db, run.orgId, timing);
+    const pausePercent = u.pause ? await publicPercent(db, run.orgId, { ...u.pause, percentKey: key }) : null;
     const cut = t.interruptedTurn?.cause === "plan_limit";
     const name = planName(plan.kind, plan.account?.provider);
     // A routine's run waits quietly (Rotinas says so); any other says it once per wait.
@@ -5392,7 +5400,11 @@ async function executeRunInner(
     const note = say
       ? await db.transaction(async (tx) => {
           if (u.pause) {
-            const card = await postUsagePauseCard(tx, u.pause, { waitId, plan: name, publicResetsAt });
+            const card = await postUsagePauseCard(
+              tx,
+              { ...u.pause, used: pausePercent },
+              { waitId, plan: name, publicResetsAt },
+            );
             t.usagePause = { ...t.usagePause, cardId: card.id };
             t.postedCount++;
             return card;
@@ -5520,8 +5532,15 @@ async function executeRunInner(
     await addRunStep(db, run, "error", {
       reason: "usage_wait",
       code: u.code,
-      message: !budget && !publicResetsAt ? "Waiting for the plan to reset." : u.message,
-      ...(u.pause ? { pause: u.pause } : {}),
+      message: !budget && (!publicResetsAt || (u.pause && pausePercent === null)) ? PLAN_WAIT_BODY : u.message,
+      ...(u.pause
+        ? {
+            pause: {
+              source: u.pause.source,
+              ...(pausePercent !== null ? { used: pausePercent, window: u.pause.window, percentKey: key } : {}),
+            },
+          }
+        : {}),
       ...(publicResetsAt && (!budget || !t.fallback) ? { until: runAt.toISOString() } : {}),
       ...(publicResetsAt ? { resetsAt: publicResetsAt } : {}),
     });
@@ -5529,7 +5548,11 @@ async function executeRunInner(
     await enqueue(db, {
       orgId: run.orgId,
       kind: "agent_run.execute",
-      payload: { runId: run.id, wait: waitId },
+      payload: {
+        runId: run.id,
+        wait: waitId,
+        usageDeadline: budget && t.fallback ? {} : { source: timing.source, resetKey },
+      },
       dedupeKey: `agent_run.execute:${run.id}:usage:${waitId}`,
       runAt,
       maxAttempts: 4,
@@ -5688,14 +5711,18 @@ async function executeRunInner(
     const reading = await usageReading(plan.usage ?? null);
     transcript.system = transcript.system.filter((b) => !(b as ContextBlock).usage);
     if (reading && reading.used >= PLAN_NOTICE) {
+      const machineId = plan.session?.machineId ?? agent.machineId ?? "";
+      const percentKey = usageWaitKey({ code: "plan_limit", machineId, kind: plan.kind, accountId: plan.account?.id });
       const name = planName(plan.kind, plan.account?.provider);
+      const used = await publicPercent(db, run.orgId, { ...reading, percentKey });
       const t = transcript as Transcript;
       const granted = Boolean(t.usageGrant) || overrideHolds(t.usagePause?.override);
-      transcript.system.push({
-        turn: true,
-        usage: true,
-        text: usageNoticeText(name, reading, granted),
-      } as ContextBlock);
+      if (used !== null)
+        transcript.system.push({
+          turn: true,
+          usage: true,
+          text: usageNoticeText(name, { ...reading, used }, granted),
+        } as ContextBlock);
     }
   }
 

@@ -1874,7 +1874,7 @@ route	GET /api/app/organizations/{orgId}/skills/{skillId}/download	personal-safe
 route	GET /api/app/organizations/{orgId}/skills/{skillId}/files/{path}	personal-safe	guard:skillFor	skillFor, skillOwnerSql and ownership-filtered skill lists, metadata and history
 route	GET /api/app/organizations/{orgId}/storage	not-personal-reachable	source:9fc81dbe92ef	storage serves its own account, integration or system resource under its route permissions
 route	GET /api/app/organizations/{orgId}/storage/migration	not-personal-reachable	source:f376c0d032de	storage serves its own account, integration or system resource under its route permissions
-route	GET /api/app/organizations/{orgId}/task-manager	personal-safe	test:active-work,hidden-task-counts,shared-wait-reset	The tested projection preserves the wait state and omits resets from a protected plan.
+route	GET /api/app/organizations/{orgId}/task-manager	personal-safe	test:active-work,hidden-task-counts,protected-pause-percent,shared-wait-reset	The tested projection preserves the wait state and omits resets from a protected plan.
 route	GET /api/app/organizations/{orgId}/task-manager/{runId}/steps	personal-safe	test:active-work	The tested output boundary applies the owner and other-viewer privacy rules.
 route	GET /api/app/organizations/{orgId}/tasks/{taskId}/output	personal-safe	guard:requireChannelAccess	requireChannelAccess is called on this path.
 route	GET /api/app/organizations/{orgId}/team	personal-safe	guard:seesAgentDetails	seesAgentDetails is called on this path.
@@ -1994,7 +1994,7 @@ route	operator GET /api/operator/v1/email-jobs	personal-safe	guard:safeEqual	saf
 route	operator GET /api/operator/v1/events	personal-safe	test:operator-computer-activity,operator-event-feed,operator-wake-events	Executed owner and third-party comparisons cover this privacy boundary.
 route	operator GET /api/operator/v1/health	not-personal-reachable	source:9762a95297ba	Publishes service metadata, protocol discovery or a health response.
 route	operator GET /api/operator/v1/hosts	personal-safe	guard:safeEqual	safeEqual is called on this path.
-route	operator GET /api/operator/v1/jobs	personal-safe	test:automatic-limit-diagnostics,operator-limit-jobs,operator-queue	Executed owner and third-party comparisons cover this privacy boundary.
+route	operator GET /api/operator/v1/jobs	personal-safe	test:automatic-limit-diagnostics,operator-limit-jobs,operator-queue,protected-usage-deadline	Executed owner and third-party comparisons cover this privacy boundary.
 route	operator GET /api/operator/v1/machine-requests	personal-safe	guard:safeEqual	safeEqual is called on this path.
 route	operator GET /api/operator/v1/machines/{machineId}	personal-safe	test:operator-computer-activity	Executed owner and third-party comparisons cover this privacy projection.
 route	operator GET /api/operator/v1/messages/{messageId}/explain	personal-safe	test:operator-activity	Operator tests exercise the detail, listing, review and reveal routes with personal and workspace runs.
@@ -2020,7 +2020,7 @@ route	operator GET /api/operator/v1/orgs/{orgId}/tool-calls	personal-safe	guard:
 route	operator GET /api/operator/v1/orgs/{orgId}/unanswered	personal-safe	guard:safeEqual	safeEqual is called on this path.
 route	operator GET /api/operator/v1/resolve	personal-safe	test:operator-activity	Executed owner and other-recipient outputs are checked at this boundary.
 route	operator GET /api/operator/v1/review/{kind}/{id}	personal-safe	test:operator-activity	Operator tests exercise the detail, listing, review and reveal routes with personal and workspace runs.
-route	operator GET /api/operator/v1/runs/{runId}/trace	personal-safe	test:operator-activity	Operator tests exercise the detail, listing, review and reveal routes with personal and workspace runs.
+route	operator GET /api/operator/v1/runs/{runId}/trace	personal-safe	test:operator-activity,protected-pause-percent,protected-usage-deadline	Operator tests exercise the detail, listing, review and reveal routes with personal and workspace runs.
 route	operator GET /api/operator/v1/signup	personal-safe	guard:safeEqual	safeEqual is called on this path.
 route	operator GET /api/operator/v1/storage	personal-safe	guard:safeEqual	safeEqual is called on this path.
 route	operator GET /api/operator/v1/usage	personal-safe	test:operator-event-feed	Executed owner and other-recipient outputs are checked at this boundary.

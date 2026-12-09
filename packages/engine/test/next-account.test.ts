@@ -16,7 +16,9 @@ import {
   executeToolForRun,
   getAgent,
   getMessage,
+  getRun,
   insertMessage,
+  listMachineAccounts,
   listMessages,
   listRoutines,
   listRuns,
@@ -24,7 +26,9 @@ import {
   loadAgentStatuses,
   type MachineStatus,
   openPersonAgentDm,
+  operatorJobs,
   operatorRuns,
+  operatorRunTrace,
   pauseContinuesPastPlan,
   postPersonMessage,
   RESUME_AFTER_MS,
@@ -492,6 +496,11 @@ test("every account at its limit: the run waits until the first of them resets, 
   expect(all?.meta.bodyParams).toMatchObject({ accounts: "3", plan: "Claude" });
   expect(all?.meta.usageWait).toMatchObject({ resetsAt: first });
   expect(await movedLines(fx)).toHaveLength(0);
+  if (!run) throw new Error("Missing the run");
+  const trace = await operatorRunTrace(fx.db, run.id, { limit: 10, secret: "fixture" });
+  expect(trace?.jobs.find((job) => job.cause === "usage")?.nextAttemptAt?.getTime()).toBe(
+    Date.parse(first) + RESUME_AFTER_MS,
+  );
   // The agent's line says the whole order waits, until the first reset.
   expect(await usageQueue(fx.db, fx.owner.id, fx.org.id, fx.agent.id)).toMatchObject({
     reason: "plan",
@@ -619,6 +628,92 @@ provePrivacy(import.meta.path)(
       (m) => m.id === note.id,
     );
     expect(storedBeforeUpgrade?.meta.usageWait).not.toHaveProperty("resetsAt");
+  },
+);
+
+provePrivacy(import.meta.path)(
+  "operator jobs hide a protected usage deadline and preserve the exact scheduler time",
+  async (compare) => {
+    const { fx, walter, protectedReset } = await worldWithProtectedReset();
+    await ask(fx);
+    const { brain } = scripted(() => answers);
+    await drainOutbox(fx.db, handlersWith(fx, brain));
+    const [run] = await runs(fx);
+    if (!run) throw new Error("Missing the run");
+    const [timer] = await fx.db
+      .select()
+      .from(schema.outbox)
+      .where(sql`${schema.outbox.dedupeKey} like ${`agent_run.execute:${run.id}:usage:%`}`);
+    expect(timer?.nextAttemptAt.getTime()).toBe(Date.parse(protectedReset) + RESUME_AFTER_MS);
+    const trace = await operatorRunTrace(fx.db, run.id, { limit: 10, secret: "fixture" });
+    const page = await operatorJobs(fx.db, { orgId: fx.org.id, runId: run.id, limit: 10 });
+    expect(trace?.jobs.find((job) => job.id === timer?.id)).toMatchObject({ nextAttemptAt: null, cause: "usage" });
+    expect(page.jobs.find((job) => job.id === timer?.id)).toMatchObject({ nextAttemptAt: null, cause: "usage" });
+    if (!timer) throw new Error("Missing the scheduled job");
+    await fx.db.update(schema.outbox).set({ payload: {} }).where(eq(schema.outbox.id, timer.id));
+    const legacy = await operatorRunTrace(fx.db, run.id, { limit: 10, secret: "fixture" });
+    expect(legacy?.jobs.find((job) => job.id === timer.id)?.nextAttemptAt).toBeNull();
+    const ownerQueue = await usageQueue(fx.db, walter.id, fx.org.id, fx.agent.id);
+    compare(ownerQueue, { trace, page, legacy }, protectedReset);
+  },
+);
+
+provePrivacy(import.meta.path)(
+  "a protected pause keeps the plan percentage out of the card and diagnostic",
+  async (compare) => {
+    const { fx, walter, machineId, usage, protectedReset } = await worldWithProtectedReset();
+    const percent = 99.37;
+    await usage(WALTER_ALL, percent, protectedReset);
+    await fx.db
+      .update(schema.agents)
+      .set({ brainAccountId: WALTER_ALL, brainAccountPinned: true })
+      .where(eq(schema.agents.id, fx.agent.id));
+    await ask(fx);
+    const [started] = await runs(fx);
+    if (!started) throw new Error("Missing the run");
+    await fx.db
+      .update(schema.agentRuns)
+      .set({ transcript: { system: [], messages: [], postedUpTo: 0, postedCount: 0, usagePause: { paused: true } } })
+      .where(eq(schema.agentRuns.id, started.id));
+    const events: unknown[] = [];
+    fx.pubsub.subscribe(channelTopic(fx.general.id), (event) => {
+      const message = event as { type?: string; message?: { meta?: { actionCard?: { kind?: string } } } };
+      if (message.type === "message.created" && message.message?.meta?.actionCard?.kind === "usage_paused")
+        events.push(event);
+    });
+    const { brain } = scripted(() => answers);
+    await drainOutbox(fx.db, handlersWith(fx, brain));
+    const [run] = await runs(fx);
+    expect(run?.status).toBe("waiting_input");
+    expect(run?.transcript).toMatchObject({ waitingForBrain: { code: "usage_pause", resetsAt: protectedReset } });
+    const [stored] = await fx.db
+      .select({ body: schema.messages.body, meta: schema.messages.meta })
+      .from(schema.messages)
+      .where(sql`${schema.messages.meta}->'actionCard'->>'kind' = 'usage_paused'`);
+    const [card] = (await listMessages(fx.db, fx.owner.id, fx.org.id, fx.general.id)).filter(
+      (m) => (m.meta.actionCard as { kind?: string } | undefined)?.kind === "usage_paused",
+    );
+    expect(card?.meta.actionCard).toMatchObject({ source: "plan", state: "paused" });
+    expect(stored?.meta.actionCard).not.toHaveProperty("percent");
+    expect(stored?.body).not.toContain(`${percent}%`);
+    expect(events).toHaveLength(1);
+    const trace = await operatorRunTrace(fx.db, started.id, { limit: 10, secret: "fixture" });
+    expect(trace?.steps.find((step) => step.pause)?.pause).toMatchObject({ source: "plan", usedPercent: null });
+    expect((await taskManager(fx.db, fx.owner.id, fx.org.id)).tasks[0]?.wait).toMatchObject({ percent: null });
+    const mine = await listMachineAccounts({ db: fx.db }, fx.org.id, machineId, walter.id);
+    compare(mine, { stored, card, trace, events }, String(percent));
+
+    await fx.db.insert(schema.agentRunSteps).values({
+      orgId: fx.org.id,
+      runId: started.id,
+      seq: 100,
+      kind: "error",
+      data: { reason: "usage_wait", pause: { source: "plan", used: percent } },
+    });
+    const legacy = await operatorRunTrace(fx.db, started.id, { limit: 10, secret: "fixture" });
+    expect(legacy?.steps.find((step) => step.seq === 100)?.pause?.usedPercent).toBeNull();
+    const detail = await getRun(fx.db, fx.owner.id, fx.org.id, started.id);
+    expect(detail.steps.find((step) => step.seq === 100)?.data.pause).toEqual({ source: "plan" });
   },
 );
 

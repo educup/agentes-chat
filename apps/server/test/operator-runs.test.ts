@@ -1442,12 +1442,19 @@ test("a run that waits on a plan names its sign-in and its computer; a paused lo
   };
 
   // Long work paused at 96% of its week, on an account's plan.
+  await t.db
+    .insert(schema.machines)
+    .values({ id: machineId, orgId: org.orgId, name: "Computer", workspace: "/workspace" });
+  await t.db
+    .insert(schema.machineAccounts)
+    .values({ id: accountId, orgId: org.orgId, machineId, kind: "claude_code", label: "Workspace account" });
+  const percentKey = `plan:${machineId}:claude_code:${accountId}`;
   const onAccount = await parked({
     code: "usage_pause",
     source: "plan",
     waitKey: `plan:${machineId}:claude_code:${accountId}`,
   });
-  await usageWait(onAccount, { source: "plan", used: 96, window: "seven_day" });
+  await usageWait(onAccount, { source: "plan", used: 96, window: "seven_day", percentKey });
   expect(await facts(onAccount)).toEqual({
     run: { waitCode: "usage_pause", waitSource: "plan", waitAccountId: accountId, waitAccountMachineId: machineId },
     pause: [{ source: "plan", usedPercent: 96, window: "seven_day" }],

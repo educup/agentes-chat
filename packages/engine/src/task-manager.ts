@@ -21,7 +21,7 @@ import { type CanceledReturn, canceledReturns, type PendingReturn, pendingReturn
 import { type ShownMaintenance, shownMaintenance } from "./machines";
 import { replyExcerpt } from "./messages";
 import { requireActiveMembership } from "./organizations";
-import { publicReset } from "./personal-agents/plan-quotas";
+import { publicPercent, publicReset } from "./personal-agents/plan-quotas";
 import { pendingIds } from "./recovery";
 import { canceledBySql, personStopOf, replyThreadOf, shownStatusSql } from "./runs";
 import { channelReaderSql } from "./task-access";
@@ -300,7 +300,7 @@ type Row = {
   steps: number | string | null;
   stopper_name: string | null;
   wait: StoredWait | string | null;
-  wait_pause: { used?: number; window?: string } | string | null;
+  wait_pause: { source?: string; used?: number; window?: string; percentKey?: string } | string | null;
   routine_creator: string | null;
   /** The caller manages its agent (`managesAgentSql`): they stop it as an admin. */
   manages: boolean | string;
@@ -670,7 +670,11 @@ async function waitOf(db: Database, orgId: string, r: Row): Promise<TaskWait | n
     plan: str(wait.plan),
     model: waitModel(wait),
     scope: wait.scope ?? null,
-    percent: pause?.used ?? null,
+    percent: await publicPercent(db, orgId, {
+      source: wait.source === "budget" ? "budget" : "plan",
+      used: pause?.used,
+      percentKey: pause?.percentKey,
+    }),
     window: str(pause?.window),
     resetsAt: USAGE_WAIT_CODES.has(wait.code)
       ? await publicReset(db, orgId, {

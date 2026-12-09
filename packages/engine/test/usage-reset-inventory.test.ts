@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
@@ -6,181 +7,204 @@ import * as ts from "typescript/unstable/ast";
 import { API } from "typescript/unstable/async";
 
 const repo = resolve(import.meta.dir, "../../..");
-const fields = new Set(["usageWait", "usagePause", "resetsAt", "waitResetsAt"]);
+const fields = new Set([
+  "usageWait",
+  "usagePause",
+  "resetsAt",
+  "waitResetsAt",
+  "usedPercent",
+  "nextAttemptAt",
+  "checkedAt",
+]);
+const inventoryFile = "docs/adr/0283-usage-writers.tsv";
 
-function enclosingFunction(node: ts.Node, source: ts.SourceFile): ts.Node {
+function enclosingFunction(node: ts.Node, source: ts.SourceFile): string {
   for (let parent = node.parent; parent && parent !== source; parent = parent.parent) {
-    if (ts.isFunctionDeclaration(parent) && parent.name) return parent;
-    if (ts.isVariableDeclaration(parent) && parent.initializer && ts.isArrowFunction(parent.initializer)) return parent;
+    if ((ts.isFunctionDeclaration(parent) || ts.isMethodDeclaration(parent)) && parent.name)
+      return parent.name.getText();
+    if (ts.isVariableDeclaration(parent) && parent.initializer && ts.isArrowFunction(parent.initializer))
+      return parent.name.getText();
   }
-  return source;
+  return "-";
 }
 
-function writes(node: ts.Node): string | undefined {
-  if (
-    (ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) &&
-    node.name &&
-    (ts.isIdentifier(node.name) || ts.isStringLiteralLikeNode(node.name))
-  )
-    return fields.has(node.name.text) ? node.name.text : undefined;
-  if (ts.isBinaryExpression(node) && node.operatorToken?.kind === ts.SyntaxKind.EqualsToken) {
-    if (ts.isPropertyAccessExpression(node.left) && node.left.name && fields.has(node.left.name.text))
-      return node.left.name.text;
+function propertyName(name: ts.Node | undefined): string | undefined {
+  if (!name) return;
+  if (ts.isComputedPropertyName(name)) return literalKey(name.expression);
+  if (ts.isIdentifier(name)) return name.text;
+  return literalKey(name);
+}
+
+function literalKey(name: ts.Node | undefined): string | undefined {
+  if (!name) return;
+  if (ts.isParenthesizedExpression(name)) return literalKey(name.expression);
+  if (ts.isStringLiteralLikeNode(name)) return name.text;
+}
+
+function writes(node: ts.Node, scope: string): { field: string; value: ts.Node } | undefined {
+  if (ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) {
+    const field = propertyName(node.name);
+    const value = ts.isPropertyAssignment(node) ? node.initializer : node.name;
+    const pauseField =
+      ((scope === "postUsagePauseCard" || scope === "waitOf") && field === "percent") ||
+      (scope === "waitForUsage" && field === "used");
+    if (field && (fields.has(field) || pauseField) && value) return { field, value };
+  }
+  if (ts.isBinaryExpression(node) && node.operatorToken?.kind === ts.SyntaxKind.EqualsToken && node.right) {
+    const left = node.left;
+    const field = ts.isPropertyAccessExpression(left)
+      ? propertyName(left.name)
+      : ts.isElementAccessExpression(left)
+        ? literalKey(left.argumentExpression)
+        : undefined;
+    if (field && fields.has(field)) return { field, value: node.right };
   }
   if (ts.isTaggedTemplateExpression(node)) {
     const text = node.template.getText();
     const paths = [
-      ...text.matchAll(/jsonb_set\([^,]+, '\{(usageWait|usagePause|waitingForBrain)(?:,(resetsAt))?[,}]/g),
-      ...text.matchAll(/jsonb_build_object\('(usageWait|usagePause|resetsAt)'/g),
+      ...text.matchAll(
+        /jsonb_set\([^,]+, '\{(usageWait|usagePause|waitingForBrain)(?:,(resetsAt|usedPercent|nextAttemptAt|checkedAt))?[,}]/g,
+      ),
+      ...text.matchAll(/jsonb_build_object\('(usageWait|usagePause|resetsAt|usedPercent|nextAttemptAt|checkedAt)'/g),
     ];
-    if (paths.length) return paths.map((m) => m[2] ?? m[1]).join("+");
+    if (paths.length) return { field: paths.map((m) => m[2] ?? m[1]).join("+"), value: node };
   }
 }
 
-// Count sites individually so a second write in an existing function still requires review.
-// Raw resets in reads of the run transcript, provider state and wake calculations stay internal.
-const reviewed = [
-  "agent-status.ts#loadAgentStatuses resetsAt",
-  "agent-status.ts#loadAgentStatuses resetsAt",
-  "agent-status.ts#loadAgentStatuses resetsAt",
-  "ai-accounts-analytics.ts#planReadings resetsAt",
-  "brains/select.ts#computerBrainUnavailable resetsAt",
-  "brains/select.ts#computerBrainUnavailable resetsAt",
-  "brains/select.ts#computerBrainUnavailable resetsAt",
-  "brains/select.ts#refusalScope resetsAt",
-  "consultations.ts#expireConsultations resetsAt",
-  "consultations.ts#expireConsultations resetsAt",
-  "dashboards/refresh-fire.ts#widgetRunWaits resetsAt",
-  "dashboards/refresh-fire.ts#widgetRunWaits resetsAt",
-  "dashboards/refresh-fire.ts#widgetRunWaits resetsAt",
-  "dashboards/refresh-fire.ts#widgetRunWaits resetsAt",
-  "dashboards/refresh.ts#goOnNow resetsAt",
-  "dashboards/service.ts#widgetViews resetsAt",
-  "executor.ts#backToOwnBrain resetsAt",
-  "executor.ts#brainUnavailable resetsAt",
-  "executor.ts#brainUnavailable resetsAt",
-  "executor.ts#brainUnavailable resetsAt",
-  "executor.ts#executeRunInner resetsAt",
-  "executor.ts#executeRunInner resetsAt",
-  "executor.ts#postUsagePauseCard resetsAt",
-  "executor.ts#postUsagePauseCard resetsAt",
-  "executor.ts#postUsagePauseCard usageWait",
-  "executor.ts#refusalOf resetsAt",
-  "executor.ts#refusalOf resetsAt",
-  "executor.ts#refusalOf resetsAt",
-  "executor.ts#thinkOnce resetsAt",
-  "executor.ts#usageReading resetsAt",
-  "executor.ts#waitForUsage resetsAt",
-  "executor.ts#waitForUsage resetsAt",
-  "executor.ts#waitForUsage resetsAt",
-  "executor.ts#waitForUsage resetsAt",
-  "executor.ts#waitForUsage resetsAt",
-  "executor.ts#waitForUsage usagePause",
-  "executor.ts#waitForUsage usagePause",
-  "executor.ts#waitForUsage usageWait",
-  "executor.ts#waitForUsage usageWait",
-  "live-activity.ts#pausedOf resetsAt",
-  "message-preview.ts#previewMeta usageWait",
-  "operator-runs.ts#- waitResetsAt",
-  "operator-runs.ts#runOf resetsAt",
-  "operator-runs.ts#runOf waitResetsAt",
-  "parked-asks.ts#closeAside usageWait",
-  "parked-asks.ts#postClosedNote usageWait",
-  "parked-asks.ts#waitWords resetsAt",
-  "personal-agents/plan-quotas.ts#publicUsageMeta usageWait",
-  "routines.ts#runDetails resetsAt",
-  "routines.ts#runDetails resetsAt",
-  "routines.ts#views resetsAt",
-  "routines.ts#views usagePause",
-  "server/operator/analytics.ts#- resetsAt",
-  "server/routes/app/agents.ts#agentRoutes resetsAt",
-  "server/routes/app/dashboard-schemas.ts#- resetsAt",
-  "server/routes/app/management.ts#- resetsAt",
-  "server/routes/app/routines.ts#- resetsAt",
-  "server/routes/app/routines.ts#- usagePause",
-  "server/routes/app/schemas.ts#- resetsAt",
-  "spill.ts#nextAccountPlan resetsAt",
-  "task-manager.ts#waitOf resetsAt",
-  "task-manager.ts#waitOf resetsAt",
-  "usage-pause.ts#continueUsagePause resetsAt",
-  "usage-pause.ts#joinUsageNote usageWait",
-  "usage-pause.ts#lineHeadLooks resetsAt",
-  "usage-pause.ts#overrideUsagePause resetsAt",
-  "usage-pause.ts#overrideUsagePause usagePause",
-  "usage-pause.ts#planReading resetsAt",
-  "usage-pause.ts#retimeLine resetsAt",
-  "usage-pause.ts#retimeLine waitingForBrain",
-  "usage-pause.ts#usageNoteHandOn usageWait",
-  "usage-pause.ts#usageWaitCanceled usageWait",
-  "usage-pause.ts#usageWaitClosed usageWait",
-  "usage-pause.ts#usageWaitNoteEnded resetsAt",
-  "usage-pause.ts#usageWaitNoteEnded usageWait",
-  "usage-queue.ts#usageQueue resetsAt",
-  "usage-queue.ts#usageQueue resetsAt",
-  "works.ts#workViews resetsAt",
-  "works.ts#workViews resetsAt",
-];
+/** Follow local const initializers, including aliases inside callback and object-literal scopes. */
+function localValue(id: ts.Identifier): ts.Node | undefined {
+  for (let parent = id.parent; parent; parent = parent.parent) {
+    if (!ts.isBlock(parent) && !ts.isSourceFile(parent)) continue;
+    for (const statement of parent.statements) {
+      if (statement.pos > id.pos) break;
+      if (!ts.isVariableStatement(statement)) continue;
+      for (const declaration of statement.declarationList.declarations) {
+        if (
+          declaration.name &&
+          ts.isIdentifier(declaration.name) &&
+          declaration.name.text === id.text &&
+          declaration.end <= id.pos
+        )
+          return statement.declarationList.flags & ts.NodeFlags.Const ? declaration.initializer : undefined;
+      }
+    }
+  }
+}
 
-const guarded = new Map<string, RegExp>([
-  ["agent-status.ts#alive", /await publicReset\(/],
-  ["dashboards/refresh.ts#goOnNow", /resetsAt:\s*wait.source\s*\?\s*await publicReset\(/],
-  ["dashboards/service.ts#widgetViews", /resetsAt:\s*run.source\s*\?\s*await publicReset\(/],
-  ["executor.ts#postUsagePauseCard", /resetsAt:\s*w.publicResetsAt/],
-  ["executor.ts#waitForUsage", /const publicResetsAt = await publicReset\([\s\S]*?resetsAt: publicResetsAt/],
-  ["live-activity.ts#pausedOf", /await publicReset\(/],
-  ["operator-runs.ts#runOf", /waitResetsAt:[\s\S]*?\? await publicReset\(/],
-  ["parked-asks.ts#waitWords", /await publicReset\(/],
-  ["routines.ts#runDetails", /resetsAt:[\s\S]*?\? await publicReset\(/],
-  ["talker-snapshot.ts#waitsOf", /const reset = await publicReset\(/],
-  ["task-manager.ts#waitOf", /resetsAt:[\s\S]*?\? await publicReset\(/],
-  ["usage-pause.ts#overrideUsagePause", /const publicUntil = await publicReset\([\s\S]*?until: publicUntil/],
-  ["usage-pause.ts#usageWaitNoteEnded", /const resetsAt = timing \? await publicReset\(/],
-  ["works.ts#workViews", /pausedUntil:[\s\S]*?\? await publicReset\(/],
-]);
+type Flow = "publicReset" | "publicPercent" | "empty";
+const combine = (left: Flow | undefined, right: Flow | undefined): Flow | undefined =>
+  left === "empty" ? right : right === "empty" || left === right ? left : undefined;
 
-test("every server usage-wait and reset writer is reviewed", async () => {
-  const sites: string[] = [];
-  const unchecked = new Set(guarded.keys());
+function valueFlow(node: ts.Node | undefined, guards: ReadonlyMap<string, Flow>): Flow | undefined {
+  if (!node) return;
+  if (node.kind === ts.SyntaxKind.NullKeyword) return "empty";
+  if (ts.isAwaitExpression(node) || ts.isParenthesizedExpression(node) || ts.isAsExpression(node))
+    return valueFlow(node.expression, guards);
+  if (ts.isIdentifier(node)) return node.text === "undefined" ? "empty" : valueFlow(localValue(node), guards);
+  if (ts.isConditionalExpression(node))
+    return combine(valueFlow(node.whenTrue, guards), valueFlow(node.whenFalse, guards));
+  if (ts.isBinaryExpression(node) && node.operatorToken?.kind === ts.SyntaxKind.QuestionQuestionToken)
+    return combine(valueFlow(node.left, guards), valueFlow(node.right, guards));
+  if ((ts.isCallExpression(node) || ts.isNewExpression(node)) && ts.isIdentifier(node.expression)) {
+    const name = node.expression.text;
+    if (["timeOf", "iso", "Date"].includes(name)) return valueFlow(node.arguments?.[0], guards);
+    return guards.get(name);
+  }
+}
+
+function inspect(source: ts.SourceFile, name: string) {
+  const guards = new Map<string, Flow>();
+  for (const statement of source.statements) {
+    if (
+      !ts.isImportDeclaration(statement) ||
+      !literalKey(statement.moduleSpecifier)?.endsWith("/personal-agents/plan-quotas")
+    )
+      continue;
+    const names = statement.importClause?.namedBindings;
+    if (!names || !ts.isNamedImports(names)) continue;
+    for (const entry of names.elements) {
+      const imported = entry.propertyName?.text ?? entry.name?.text;
+      if (entry.name && (imported === "publicReset" || imported === "publicPercent"))
+        guards.set(entry.name.text, imported);
+    }
+  }
+  const sites: { id: string; evidence: string }[] = [];
+  function visit(node: ts.Node) {
+    const scope = enclosingFunction(node, source);
+    const write = writes(node, scope);
+    if (write) {
+      const id = `${name}#${scope} ${write.field}`;
+      const value = write.value.getText().replace(/\s+/g, " ");
+      const flow = valueFlow(write.value, guards);
+      const evidence = flow ?? createHash("sha256").update(value).digest("hex").slice(0, 12);
+      sites.push({ id, evidence });
+    }
+    node.forEachChild(visit);
+  }
+  visit(source);
+  return sites;
+}
+
+test("every server quota writer uses a public projection or has a reviewed exception", async () => {
   const files = ["apps/server", "packages/engine"]
     .flatMap((dir) => [...new Bun.Glob(`${dir}/src/**/*.ts`).scanSync(repo)])
-    .filter((file) => /\b(?:usageWait|usagePause|resetsAt)\b/.test(readFileSync(resolve(repo, file), "utf8")));
+    .filter((file) =>
+      /\b(?:usageWait|usagePause|resetsAt|waitResetsAt|usedPercent|nextAttemptAt|checkedAt)\b/.test(
+        readFileSync(resolve(repo, file), "utf8"),
+      ),
+    );
   const scratch = mkdtempSync(resolve(tmpdir(), "agentes-reset-inventory-"));
   const api = new API({ cwd: repo });
   try {
+    const probe = resolve(scratch, "probe.ts");
+    writeFileSync(
+      probe,
+      `
+      import { publicReset as safe, publicPercent } from "./personal-agents/plan-quotas";
+      async function example(raw: number) {
+        const checked = await safe(db, org, input);
+        const unused = await publicPercent(db, org, input);
+        const result = { ["resetsAt"]: checked ?? null, "usedPercent": raw, ['nextAttemptAt']: null };
+        result["checkedAt"] = raw;
+        return result;
+      }
+    `,
+    );
     const config = resolve(scratch, "tsconfig.json");
     writeFileSync(
       config,
       JSON.stringify({
         compilerOptions: { noResolve: true, noLib: true, types: [] },
-        files: files.map((file) => resolve(repo, file)),
+        files: [probe, ...files.map((file) => resolve(repo, file))],
       }),
     );
     const project = (await api.updateSnapshot({ openProjects: [config] })).getProject(config);
-    if (!project) throw new Error("Could not load the reset writers");
+    if (!project) throw new Error("Could not load the quota writers");
+    const example = await project.program.getSourceFile(probe);
+    if (!example) throw new Error("Could not parse the quota writer test");
+    expect(inspect(example, "probe.ts").map(({ id, evidence }) => [id.split(" ").at(-1), evidence])).toEqual([
+      ["resetsAt", "publicReset"],
+      ["usedPercent", createHash("sha256").update("raw").digest("hex").slice(0, 12)],
+      ["nextAttemptAt", "empty"],
+      ["checkedAt", createHash("sha256").update("raw").digest("hex").slice(0, 12)],
+    ]);
+    const actual: ReturnType<typeof inspect> = [];
     for (const file of files) {
       const name = file.replace(/^packages\/engine\/src\//, "").replace(/^apps\/server\/src\//, "server/");
       const source = await project.program.getSourceFile(resolve(repo, file));
-      if (!source) throw new Error(`Missing reset writer source: ${file}`);
-      function visit(node: ts.Node) {
-        if ((ts.isFunctionDeclaration(node) || ts.isVariableDeclaration(node)) && node.name) {
-          const key = `${name}#${node.name.getText()}`;
-          if (guarded.get(key)?.test(node.getText())) unchecked.delete(key);
-        }
-        const field = writes(node);
-        if (field && source) {
-          const scope = enclosingFunction(node, source);
-          const where =
-            ts.isFunctionDeclaration(scope) || ts.isVariableDeclaration(scope) ? scope.name?.getText() : "-";
-          sites.push(`${name}#${where} ${field}`);
-        }
-        node.forEachChild(visit);
-      }
-      visit(source);
+      if (!source) throw new Error(`Missing quota writer source: ${file}`);
+      actual.push(...inspect(source, name));
     }
+    const reviewed = readFileSync(resolve(repo, inventoryFile), "utf8").trimEnd().split("\n");
+    expect(reviewed.shift()).toBe("writer\tflow or fingerprint\treason");
+    const remaining = reviewed.map((line) => {
+      const [id, evidence, reason] = line.split("\t");
+      if (!id || !evidence || !reason?.trim()) throw new Error(`Missing quota writer review: ${line}`);
+      return `${id}\t${evidence}`;
+    });
+    expect(actual.map(({ id, evidence }) => `${id}\t${evidence}`).sort()).toEqual(remaining);
   } finally {
     await api.close();
     rmSync(scratch, { recursive: true, force: true });
   }
-  expect(sites.sort()).toEqual(reviewed);
-  expect([...unchecked]).toEqual([]);
 });

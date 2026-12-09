@@ -1,0 +1,126 @@
+writer	flow or fingerprint	reason
+agent-status.ts#loadAgentStatuses resetsAt	db892cbf4d21	Reads the internal wait into the publicReset projection or retains it only for a non-usage wait.
+agent-status.ts#loadAgentStatuses resetsAt	eb07d721cd11	Reads the internal wait into the publicReset projection or retains it only for a non-usage wait.
+agent-status.ts#loadAgentStatuses resetsAt	publicReset	The value flows from publicReset.
+ai-accounts-analytics.ts#planReadings checkedAt	f624654534e0	The operator account projection calls planReadings only after canReadPlanQuota permits the login.
+ai-accounts-analytics.ts#planReadings resetsAt	fe0166cef5ee	The operator account projection calls planReadings only after canReadPlanQuota permits the login.
+ai-accounts-analytics.ts#planReadings usedPercent	695c7c1df1a4	The operator account projection calls planReadings only after canReadPlanQuota permits the login.
+brains/select.ts#computerBrainUnavailable resetsAt	33ef45df6f69	Internal provider and machine waits drive executor scheduling.
+brains/select.ts#computerBrainUnavailable resetsAt	4369bb793cbd	Internal provider and machine waits drive executor scheduling.
+brains/select.ts#computerBrainUnavailable resetsAt	8768b486747b	Internal provider and machine waits drive executor scheduling.
+brains/select.ts#refusalScope resetsAt	b1d6b91b67c2	Internal provider refusal data classifies whose limit stopped the run.
+consultations.ts#expireConsultations resetsAt	db892cbf4d21	Consultation expiry uses the original wait to decide when to close it.
+consultations.ts#expireConsultations resetsAt	fe53a46f8e88	Consultation expiry uses the original wait to decide when to close it.
+dashboards/refresh-fire.ts#widgetRunWaits resetsAt	41ec4dd15963	Internal wait row or provider-outage retry. The widget view and conflict response project plan dates.
+dashboards/refresh-fire.ts#widgetRunWaits resetsAt	d1017c2da6a6	Internal wait row or provider-outage retry. The widget view and conflict response project plan dates.
+dashboards/refresh-fire.ts#widgetRunWaits resetsAt	eb07d721cd11	Internal wait row or provider-outage retry. The widget view and conflict response project plan dates.
+dashboards/refresh-fire.ts#widgetRunWaits resetsAt	empty	Static absent value.
+dashboards/refresh.ts#goOnNow resetsAt	886d0a4222d8	The plan or budget branch uses publicReset. The fallback is a provider-outage retry.
+dashboards/service.ts#widgetViews resetsAt	07d68e70c8e3	The plan or budget branch uses publicReset. The fallback is a provider-outage retry.
+dispatch.ts#kickParkedWakes nextAttemptAt	ed5eb9a37e2d	The scheduler wakes an eligible job now.
+executor.ts#backToOwnBrain resetsAt	ae6a2d075df3	Internal fallback error supplies the plan wait before projecting it.
+executor.ts#brainUnavailable resetsAt	94cc78977444	Internal run wait or computer availability card after the plan-limit branch.
+executor.ts#brainUnavailable resetsAt	94cc78977444	Internal run wait or computer availability card after the plan-limit branch.
+executor.ts#brainUnavailable resetsAt	fe53a46f8e88	Internal run wait or computer availability card after the plan-limit branch.
+executor.ts#executeRunInner resetsAt	5414ea355427	Internal provider refusal and plan timer inputs.
+executor.ts#executeRunInner resetsAt	fe53a46f8e88	Internal provider refusal and plan timer inputs.
+executor.ts#postUsagePauseCard percent	d6441917de48	The caller supplies the result of publicReset and publicPercent before posting the card.
+executor.ts#postUsagePauseCard percent	e5a511ce367e	The caller supplies the result of publicReset and publicPercent before posting the card.
+executor.ts#postUsagePauseCard resetsAt	9a0a7211a784	The caller supplies the result of publicReset and publicPercent before posting the card.
+executor.ts#postUsagePauseCard resetsAt	9a0a7211a784	The caller supplies the result of publicReset and publicPercent before posting the card.
+executor.ts#postUsagePauseCard usageWait	354d0412846c	The caller supplies the result of publicReset and publicPercent before posting the card.
+executor.ts#refusalOf resetsAt	5414ea355427	The raw provider refusal is used to choose and schedule the wait.
+executor.ts#refusalOf resetsAt	fe53a46f8e88	The raw provider refusal is used to choose and schedule the wait.
+executor.ts#refusalOf resetsAt	fe53a46f8e88	The raw provider refusal is used to choose and schedule the wait.
+executor.ts#thinkOnce resetsAt	44952f4246ae	Internal limit state captures the event for recovery.
+executor.ts#usageReading resetsAt	1270178331a8	UTC monthly workspace budget renewal.
+executor.ts#waitForUsage resetsAt	fe53a46f8e88	The transcript keeps exact scheduling state. The conversation note carries publicResetsAt and the wait controls.
+executor.ts#waitForUsage resetsAt	fe53a46f8e88	The transcript keeps exact scheduling state. The conversation note carries publicResetsAt and the wait controls.
+executor.ts#waitForUsage resetsAt	fe53a46f8e88	The transcript keeps exact scheduling state. The conversation note carries publicResetsAt and the wait controls.
+executor.ts#waitForUsage resetsAt	publicReset	The value flows from publicReset.
+executor.ts#waitForUsage resetsAt	publicReset	The value flows from publicReset.
+executor.ts#waitForUsage usagePause	498973d0b157	The transcript keeps exact scheduling state. The conversation note carries publicResetsAt and the wait controls.
+executor.ts#waitForUsage usagePause	f32d816544cc	The transcript keeps exact scheduling state. The conversation note carries publicResetsAt and the wait controls.
+executor.ts#waitForUsage usageWait	52b49a2e16bf	The transcript keeps exact scheduling state. The conversation note carries publicResetsAt and the wait controls.
+executor.ts#waitForUsage usageWait	716ecabb45ac	The transcript keeps exact scheduling state. The conversation note carries publicResetsAt and the wait controls.
+executor.ts#waitForUsage used	publicPercent	The value flows from publicPercent.
+executor.ts#waitForUsage used	publicPercent	The value flows from publicPercent.
+live-activity.ts#pausedOf resetsAt	a2983120cba4	Input passed to publicReset before the Live Activity is produced.
+machine-accounts.ts#accountReading checkedAt	4714bb248cba	Preserves the previous account reading clock when the runner sends no fresh check.
+message-preview.ts#previewMeta usageWait	ddfbc068cf24	Copies the usage note after publicUsageMeta removes unverified data.
+operator-jobs.ts#- nextAttemptAt	a1a7dee3682b	Scheduler clock read as an internal diagnostic input.
+operator-jobs.ts#jobOf nextAttemptAt	publicReset	The value flows from publicReset.
+operator-jobs.ts#jobOf resetsAt	d0fad1e51274	The exact schedule is an input to publicReset for a usage timer.
+operator-runs.ts#- waitResetsAt	7689c9ab78fd	Raw wait date selected internally for runOf.
+operator-runs.ts#operatorRunTrace usedPercent	publicPercent	The value flows from publicPercent.
+operator-runs.ts#runOf resetsAt	7d7f2cfdfa90	Usage waits pass through publicReset. Only a non-usage wait can take the fallback date.
+operator-runs.ts#runOf waitResetsAt	8f230eee915a	Usage waits pass through publicReset. Only a non-usage wait can take the fallback date.
+outbox.ts#claimLaneAlarm nextAttemptAt	ed5eb9a37e2d	Internal scheduler timestamps a new lane alarm at the current time.
+outbox.ts#failJob nextAttemptAt	c533d8714b6e	Internal retry backoff uses the current clock and attempt count.
+outbox.ts#handedBack nextAttemptAt	b1d6b91b67c2	Returns a claim to the scheduler with its next eligible time.
+outbox.ts#rowOf nextAttemptAt	c0755b52fa63	Stores the scheduler's exact deadline, including any protected plan timer.
+parked-asks.ts#closeAside usageWait	91227f8fc063	Internal run transcript retains its prior waiting state.
+parked-asks.ts#postClosedNote usageWait	ffbf690fde14	Closed note has state and run references without a plan reading.
+parked-asks.ts#waitWords resetsAt	23f312db49f5	Raw value is the input to publicReset for agent context.
+personal-agents/plan-quotas.ts#publicUsageMeta usageWait	2e09d5210db8	Copies the note after removing the unverified date and separately removes the unverified percentage.
+plugins/installs.ts#connectTelegram checkedAt	ed5eb9a37e2d	Plugin connection check time is independent of plan quota.
+plugins/installs.ts#installPlugin checkedAt	empty	Static absent value.
+plugins/installs.ts#recheckPlugin checkedAt	ed5eb9a37e2d	Plugin connection check time is independent of plan quota.
+plugins/installs.ts#recheckPlugin checkedAt	ed5eb9a37e2d	Plugin connection check time is independent of plan quota.
+plugins/installs.ts#recheckPlugin checkedAt	ed5eb9a37e2d	Plugin connection check time is independent of plan quota.
+plugins/installs.ts#runStep checkedAt	ed5eb9a37e2d	Plugin setup completion time is independent of plan quota.
+plugins/installs.ts#viewOf checkedAt	c49ad5758534	Displays the plugin check timestamp.
+right-hand-proactive.ts#saidOnce nextAttemptAt	ed5eb9a37e2d	Records a one-time notification ledger entry at the current time.
+routines.ts#runDetails resetsAt	3fe6c46f2e8a	Raw wait timestamp is passed as input to publicReset.
+routines.ts#runDetails resetsAt	publicReset	The value flows from publicReset.
+routines.ts#views resetsAt	7b6e249dc44c	The projected run details supply the already filtered reset.
+routines.ts#views usagePause	7d5179b6f043	The projected run details supply the already filtered reset.
+server/operator/analytics.ts#- checkedAt	bc51b51637f9	Declares an API schema. The value is projected before serialization.
+server/operator/analytics.ts#- resetsAt	e3337a3039d5	Declares an API schema. The value is projected before serialization.
+server/operator/analytics.ts#- usedPercent	a56c313d9519	Declares an API schema. The value is projected before serialization.
+server/operator/runs.ts#- nextAttemptAt	1ec864973d63	Declares an API schema. The value is projected before serialization.
+server/operator/runs.ts#- usedPercent	16330768150c	Declares an API schema. The value is projected before serialization.
+server/operator/runs.ts#- waitResetsAt	e74add36a902	Declares an API schema. The value is projected before serialization.
+server/operator/runs.ts#jobJson nextAttemptAt	90878eb436de	Serializes the nullable date from jobOf after deadline privacy is checked.
+server/operator/runs.ts#runJson waitResetsAt	661dcb745d96	Serializes the nullable date from runOf after reset privacy is checked.
+server/routes/app/agents.ts#agentRoutes resetsAt	e3337a3039d5	Declares an API schema. The value is projected before serialization.
+server/routes/app/dashboard-schemas.ts#- resetsAt	7be188fccbd8	Declares an API schema. The value is projected before serialization.
+server/routes/app/management.ts#- resetsAt	e3337a3039d5	Declares an API schema. The value is projected before serialization.
+server/routes/app/plugins.ts#- checkedAt	e3337a3039d5	Declares an API schema. The value is projected before serialization.
+server/routes/app/routines.ts#- resetsAt	dfc1f908534f	Declares an API schema. The value is projected before serialization.
+server/routes/app/routines.ts#- usagePause	32105a125898	Declares an API schema. The value is projected before serialization.
+server/routes/app/schemas.ts#- resetsAt	240bf9275a0b	Declares an API schema. The value is projected before serialization.
+server/routes/app/schemas.ts#- usedPercent	3d1342cb0ef3	Declares an API schema. The value is projected before serialization.
+server/routes/app/skills.ts#- checkedAt	37b6178227c3	Declares an API schema. The value is projected before serialization.
+site-icons.ts#icon checkedAt	9e27787a2ba7	Site icon cache timestamp is unrelated to plan quota.
+site-icons.ts#look checkedAt	2460510f4195	Site icon fetch time is unrelated to plan quota.
+skill-updates.ts#mark checkedAt	04a4ad338c10	A linked skill's last check timestamp is unrelated to plan quota.
+skill-updates.ts#runSkillUpdates checkedAt	21184a973577	A linked skill's check cadence is unrelated to plan quota.
+skills.ts#view checkedAt	eb8491b3682b	Skill link check timestamp is unrelated to plan quota.
+spill.ts#nextAccountPlan resetsAt	7dfae7351414	Internal search chooses the earliest reset and its source account.
+task-manager.ts#waitOf percent	publicPercent	The value flows from publicPercent.
+task-manager.ts#waitOf resetsAt	4dc8ec9f1db7	Usage waits use publicReset. The other branch can carry a machine wait timestamp.
+task-manager.ts#waitOf resetsAt	f838abca7041	Usage waits use publicReset. The other branch can carry a machine wait timestamp.
+usage-pause.ts#continueUsagePause resetsAt	fc24bfb04781	Keeps a card date only with the existing public verification or the workspace budget.
+usage-pause.ts#joinUsageNote usageWait	53027c0f1c77	Adds joined run IDs without altering the note's projected date.
+usage-pause.ts#lineHeadLooks resetsAt	db892cbf4d21	Scheduler reads the current wait to decide which jobs to wake.
+usage-pause.ts#overrideUsagePause resetsAt	d7381b8f7305	The retry uses the raw date internally. The audit date passes through publicReset.
+usage-pause.ts#overrideUsagePause usagePause	01260734a023	The retry uses the raw date internally. The audit date passes through publicReset.
+usage-pause.ts#planReading resetsAt	6c53fe15aaa2	Internal binding-window data guides whether to pause long work.
+usage-pause.ts#retimeLine resetsAt	f1c5cf806fed	Updates raw timer and transcript internally while carrying the source account.
+usage-pause.ts#retimeLine waitingForBrain	312532a039dc	Updates raw timer and transcript internally while carrying the source account.
+usage-pause.ts#usageNoteHandOn usageWait	5711591e89aa	Transfers note ownership without changing its projected date.
+usage-pause.ts#usageWaitCanceled usageWait	97d0a0ef0ce7	Changes a wait or card state without writing a quota reading.
+usage-pause.ts#usageWaitClosed usageWait	f2b36f5ecb75	Adds the closed state without writing a quota reading.
+usage-pause.ts#usageWaitNoteEnded resetsAt	dc571b66f98d	SQL changes only the note state or writes the date returned by publicReset.
+usage-pause.ts#usageWaitNoteEnded usageWait	ef827a4978ab	SQL changes only the note state or writes the date returned by publicReset.
+usage-pause.ts#wakeNextInLine nextAttemptAt	de748e403ddd	The scheduler wakes an eligible job at the current time.
+usage-queue.ts#planKeyRead checkedAt	3890ac844628	The viewer-specific account projection checks canReadPlanQuota before returning the reading clock.
+usage-queue.ts#planKeyRead checkedAt	a223793dc377	The viewer-specific account projection checks canReadPlanQuota before returning the reading clock.
+usage-queue.ts#planKeyRead checkedAt	empty	Static absent value.
+usage-queue.ts#usageQueue checkedAt	e4d17ea1c73c	The date and reading clock are filtered per viewer against the source plan before output.
+usage-queue.ts#usageQueue resetsAt	db892cbf4d21	The date and reading clock are filtered per viewer against the source plan before output.
+usage-queue.ts#usageQueue resetsAt	fe53a46f8e88	The date and reading clock are filtered per viewer against the source plan before output.
+web-push.ts#keep checkedAt	246181ae4dc4	Push key capability cache time is unrelated to plan quota.
+works.ts#workViews resetsAt	36de2c27b9f7	The raw timestamp is passed only to publicReset for the work view.
+works.ts#workViews resetsAt	db892cbf4d21	The raw timestamp is passed only to publicReset for the work view.

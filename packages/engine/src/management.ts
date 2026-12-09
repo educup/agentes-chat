@@ -35,6 +35,7 @@ import {
   mediaSettingsFrom,
 } from "./media";
 import { can, lockOrgMembers, requireActiveMembership, requirePermission } from "./organizations";
+import { PLAN_WAIT_BODY, publicPercent } from "./personal-agents/plan-quotas";
 import { isRightHand, rightHandPermanent } from "./right-hand";
 import type { AccountSwitch } from "./spill";
 import { type ApprovalsLevel, DEFAULT_APPROVALS_LEVEL } from "./tools/run-policy";
@@ -985,14 +986,20 @@ export async function getRun(db: Database, actorId: string, orgId: string, runId
         : [],
     ),
   );
-  if (hidden.size === 0 && running.size === 0) return { run: summary, steps };
   return {
     run: summary,
-    steps: steps.map((s) =>
-      (s.kind === "tool_call" || s.kind === "tool_result") &&
-      (hidden.has(String(s.data.name)) || running.has(String(s.data.toolUseId)))
-        ? { ...s, data: { toolUseId: s.data.toolUseId, name: s.data.name, isError: s.data.isError } }
-        : s,
+    steps: await Promise.all(
+      steps.map(async (s) => {
+        if (
+          (s.kind === "tool_call" || s.kind === "tool_result") &&
+          (hidden.has(String(s.data.name)) || running.has(String(s.data.toolUseId)))
+        )
+          return { ...s, data: { toolUseId: s.data.toolUseId, name: s.data.name, isError: s.data.isError } };
+        const pause = s.data.pause as { source?: string; used?: number; percentKey?: string } | undefined;
+        if (s.data.reason !== "usage_wait" || pause?.source !== "plan") return s;
+        const used = await publicPercent(db, orgId, { source: "plan", used: pause.used, percentKey: pause.percentKey });
+        return used === null ? { ...s, data: { ...s.data, message: PLAN_WAIT_BODY, pause: { source: "plan" } } } : s;
+      }),
     ),
   };
 }

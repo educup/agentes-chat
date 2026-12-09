@@ -16,6 +16,7 @@ import {
 } from "./operator-paging";
 import { jobsOfRun, LANE_SLOW_FOR_MS } from "./outbox";
 import { operatorPushJobVisibleSql } from "./personal-agents/operator";
+import { publicReset } from "./personal-agents/plan-quotas";
 
 /**
  * Jobs and usage for the operator API (ADR 0056): what waits in the queue or failed there, and what model calls
@@ -38,6 +39,10 @@ const RUN_NAMED = sql`split_part(${outbox.dedupeKey}, ':', 2)`;
 const RUN_OF_JOB = sql`case when ${RUN_NAMED} ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
   then ${RUN_NAMED}::uuid end`;
 
+const usageTimer = sql<boolean>`(${outbox.kind} = ${RUN_JOB} and (
+  coalesce(split_part(${outbox.dedupeKey}, ':', 3), '') = 'usage' or ${outbox.payload} ? 'usageDeadline'
+))`;
+
 // Never `payload`: a job's holds addresses, links and text.
 const jobColumns = {
   id: outbox.id,
@@ -47,6 +52,9 @@ const jobColumns = {
   attempts: outbox.attempts,
   maxAttempts: outbox.maxAttempts,
   nextAttemptAt: outbox.nextAttemptAt,
+  usageTimer,
+  deadlineSource: sql<string | null>`${outbox.payload}->'usageDeadline'->>'source'`,
+  deadlineKey: sql<string | null>`${outbox.payload}->'usageDeadline'->>'resetKey'`,
   lockedUntil: outbox.lockedUntil,
   lockedBy: outbox.lockedBy,
   lastError: outbox.lastError,
@@ -67,10 +75,22 @@ type JobRow = Awaited<ReturnType<typeof selectJobs>>[number];
  * A run's jobs are all named `agent_run.execute:<run id>`, then the word that says why that job woke the run: both
  * are read from the name, which outlives the payload.
  */
-export function jobOf({ dedupe, lastError, confidential, ...job }: JobRow) {
+export async function jobOf(
+  db: Database,
+  { dedupe, lastError, confidential, usageTimer, deadlineSource, deadlineKey, ...job }: JobRow,
+) {
   const [, runId, cause] = job.kind === RUN_JOB && dedupe ? dedupe.split(":") : [];
+  const deadline =
+    usageTimer && job.orgId && (deadlineSource === "budget" || deadlineSource === "plan")
+      ? await publicReset(db, job.orgId, {
+          source: deadlineSource,
+          resetsAt: job.nextAttemptAt.toISOString(),
+          resetKey: deadlineKey,
+        })
+      : null;
   return {
     ...job,
+    ...(usageTimer ? { nextAttemptAt: deadline ? new Date(deadline) : null } : {}),
     runId: uuidOf(runId),
     cause: codeOf(cause),
     // What a run's job failed on can quote what the run was writing (a database's error names the values): of a run
@@ -150,7 +170,7 @@ export async function operatorJobs(db: Database, query: OperatorJobQuery, now = 
   const page = rows.slice(0, query.limit);
   const last = page.at(-1);
   return {
-    jobs: page.map(({ queuedAt, ...job }) => jobOf(job)),
+    jobs: await Promise.all(page.map(({ queuedAt, ...job }) => jobOf(db, job))),
     next: last && rows.length > query.limit ? encodeCursor([last.queuedAt, last.id]) : null,
   };
 }
@@ -191,10 +211,16 @@ export async function operatorEmailJobs(db: Database, query: PageQuery & { to: s
   const page = rows.slice(0, query.limit);
   const last = page.at(-1);
   return {
-    jobs: page.map(({ queuedAt, template, ...job }) => {
-      const refused = REFUSED.exec(job.lastError ?? "");
-      return { ...jobOf(job), template: codeOf(template), errorCode: refused?.[2] ?? refused?.[1] ?? null };
-    }),
+    jobs: await Promise.all(
+      page.map(async ({ queuedAt, template, ...job }) => {
+        const refused = REFUSED.exec(job.lastError ?? "");
+        return {
+          ...(await jobOf(db, job)),
+          template: codeOf(template),
+          errorCode: refused?.[2] ?? refused?.[1] ?? null,
+        };
+      }),
+    ),
     next: last && rows.length > query.limit ? encodeCursor([last.queuedAt, last.id]) : null,
   };
 }
@@ -214,7 +240,7 @@ export async function operatorJobSummary(db: Database, query: JobFilters, now = 
       status: outbox.status,
       jobs: count(),
       // A null never reaches a decoder: the type says it may still come back.
-      oldestDueAt: sql<Date | null>`min(${outbox.nextAttemptAt}) filter (where ${due})`.mapWith(
+      oldestDueAt: sql<Date | null>`min(${outbox.nextAttemptAt}) filter (where ${due} and not ${usageTimer})`.mapWith(
         (v: string | Date): Date | null => new Date(v),
       ),
     })

@@ -346,7 +346,11 @@ describe("why a task waits", () => {
     const [run] = await runs();
     const { machineId } = await pairMachine(deps(), f.owner.id, f.org.id, { name: "Computer" });
     const resetKey = `plan:${machineId}:claude_code:own`;
-    await park(run?.id ?? "", { ...pauseWait, resetKey }, { source: "plan", used: 95, window: "seven_day" });
+    await park(
+      run?.id ?? "",
+      { ...pauseWait, resetKey },
+      { source: "plan", used: 95, window: "seven_day", percentKey: resetKey },
+    );
     const { tasks } = await taskManager(f.db, f.owner.id, f.org.id);
     expect(tasks[0]?.held).toBe("plan");
     expect(tasks[0]?.wait).toEqual({

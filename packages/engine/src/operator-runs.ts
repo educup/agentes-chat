@@ -46,7 +46,7 @@ import {
 } from "./operator-paging";
 import { jobsOfRun } from "./outbox";
 import { operatorMessageVisibleSql, personalAgentOwners } from "./personal-agents/activity";
-import { publicReset } from "./personal-agents/plan-quotas";
+import { publicPercent, publicReset } from "./personal-agents/plan-quotas";
 import { LEAD } from "./reply-policy";
 import { rightHandReaches } from "./right-hand";
 import { DEFAULT_CAP, UNDER_NEED_GATE } from "./router";
@@ -580,6 +580,7 @@ const stepColumns = {
   pauseSource: sql<string | null>`case when ${USAGE_WAIT} then ${DATA}->'pause'->>'source' end`,
   pauseUsed: sql<number | null>`case when ${USAGE_WAIT} and jsonb_typeof(${DATA}->'pause'->'used') = 'number'
     then (${DATA}->'pause'->>'used')::float8 end`.mapWith(Number),
+  pauseKey: sql<string | null>`case when ${USAGE_WAIT} then ${DATA}->'pause'->>'percentKey' end`,
   pauseWindow: sql<string | null>`case when ${USAGE_WAIT} then ${DATA}->'pause'->>'window' end`,
   model: sql<string | null>`case when ${KIND} = 'model_call' then ${DATA}->>'model' end`,
   stopReason: sql<string | null>`case when ${KIND} = 'model_call' then ${DATA}->>'stopReason' end`,
@@ -678,36 +679,48 @@ export async function operatorRunTrace(
     : [];
 
   const called = new Map<string, Date>();
-  const trail = steps.reverse().map(({ toolUseId, inputHash, pauseSource, pauseUsed, pauseWindow, keptMs, ...s }) => {
-    if (s.kind === "tool_call" && toolUseId) called.set(toolUseId, s.at);
-    const since = s.kind === "tool_result" && toolUseId ? called.get(toolUseId) : undefined;
-    const reason = s.kind === "context" ? listedOf(RELEASE_REASONS, s.reason) : codeOf(s.reason);
-    const paused = listedOf(PAUSE_SOURCES, pauseSource);
-    return {
-      ...s,
-      tool: codeOf(s.tool),
-      connector: s.connector ? cutText(s.connector, 100) : null,
-      refusal: codeOf(s.refusal),
-      // Why a run had nothing to think with is one of a list: any other word in its place reads as absent.
-      code: s.kind === "error" && reason === NO_AI ? listedOf(NO_AI_CARD_REASONS, s.code) : codeOf(s.code),
-      errorClass: listedOf(OPERATOR_ERROR_CLASSES, s.errorClass),
-      reason,
-      toRunId: uuidOf(s.toRunId),
-      pause: paused
-        ? { source: paused, usedPercent: pauseUsed, window: listedOf(PLAN_WINDOW_KINDS, pauseWindow) }
-        : null,
-      model: codeOf(s.model),
-      stopReason: codeOf(s.stopReason),
-      inputDigest: inputDigestOf(query.secret, run.orgId, inputHash),
-      durationMs: since
-        ? s.at.getTime() - since.getTime()
-        : typeof keptMs === "number" && Number.isFinite(keptMs) && keptMs >= 0
-          ? Math.round(keptMs)
-          : null,
-      messageId: uuidOf(s.messageId),
-      records: s.records ?? [],
-    };
-  });
+  const trail = await Promise.all(
+    steps
+      .reverse()
+      .map(async ({ toolUseId, inputHash, pauseSource, pauseUsed, pauseWindow, pauseKey, keptMs, ...s }) => {
+        if (s.kind === "tool_call" && toolUseId) called.set(toolUseId, s.at);
+        const since = s.kind === "tool_result" && toolUseId ? called.get(toolUseId) : undefined;
+        const reason = s.kind === "context" ? listedOf(RELEASE_REASONS, s.reason) : codeOf(s.reason);
+        const paused = listedOf(PAUSE_SOURCES, pauseSource);
+        return {
+          ...s,
+          tool: codeOf(s.tool),
+          connector: s.connector ? cutText(s.connector, 100) : null,
+          refusal: codeOf(s.refusal),
+          // Why a run had nothing to think with is one of a list: any other word in its place reads as absent.
+          code: s.kind === "error" && reason === NO_AI ? listedOf(NO_AI_CARD_REASONS, s.code) : codeOf(s.code),
+          errorClass: listedOf(OPERATOR_ERROR_CLASSES, s.errorClass),
+          reason,
+          toRunId: uuidOf(s.toRunId),
+          pause: paused
+            ? {
+                source: paused,
+                usedPercent: await publicPercent(db, run.orgId, {
+                  source: paused,
+                  used: pauseUsed,
+                  percentKey: pauseKey,
+                }),
+                window: listedOf(PLAN_WINDOW_KINDS, pauseWindow),
+              }
+            : null,
+          model: codeOf(s.model),
+          stopReason: codeOf(s.stopReason),
+          inputDigest: inputDigestOf(query.secret, run.orgId, inputHash),
+          durationMs: since
+            ? s.at.getTime() - since.getTime()
+            : typeof keptMs === "number" && Number.isFinite(keptMs) && keptMs >= 0
+              ? Math.round(keptMs)
+              : null,
+          messageId: uuidOf(s.messageId),
+          records: s.records ?? [],
+        };
+      }),
+  );
   const sumOf = (field: keyof typeof spentColumns) => usage.reduce((n, u) => n + u[field], 0);
   const claims = runClaims(kept[0]?.profiles);
   return {
@@ -715,7 +728,7 @@ export async function operatorRunTrace(
     steps: trail,
     stepCount: counted[0]?.steps ?? 0,
     asks: asks.sort((a, b) => inOrder([a.createdAt, a.id], [b.createdAt, b.id])),
-    jobs: jobs.slice(0, OPERATOR_TRACE_JOBS).map(jobOf),
+    jobs: await Promise.all(jobs.slice(0, OPERATOR_TRACE_JOBS).map((job) => jobOf(db, job))),
     moreJobs: jobs.length > OPERATOR_TRACE_JOBS,
     usage: {
       ...spentOf({
@@ -1338,7 +1351,7 @@ export async function operatorExplainMessage(db: Database, messageId: string, op
   const standing = workspace[0];
   const billingHold =
     standing && !standing.deletionDueAt && isBillingHold(standing) ? (standing.reason as BillingHold) : null;
-  const job = posted[0] ? jobOf(posted[0]) : null;
+  const job = posted[0] ? await jobOf(db, posted[0]) : null;
   const outcomes = new Set(explained.map((a) => a.outcome));
   const flags = flagsOf(meta);
   // `UNANSWERED` tells the same in SQL, for every message of a range at once: a test holds the two together.

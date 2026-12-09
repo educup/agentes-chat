@@ -12,7 +12,7 @@ import { inMillisecondOf } from "./message-place";
 import { type Message, messageView } from "./messages";
 import { type Membership, requireActiveMembership } from "./organizations";
 import { enqueue } from "./outbox";
-import { publicReset, type UsageReset } from "./personal-agents/plan-quotas";
+import { publicReset, publicUsageMeta, type UsageReset } from "./personal-agents/plan-quotas";
 import { isRightHand, RIGHT_HAND, rightHandPerson } from "./right-hand";
 import { missStaleRoutineRun } from "./routine-firing";
 import { runState } from "./run-state";
@@ -161,7 +161,9 @@ export async function retimeLine(
   const { agentRuns, outbox } = schema;
   const times = runIds.map((_, i) => at(i).toISOString());
   const line = sql`unnest(${`{${runIds.join(",")}}`}::text[], ${`{${times.join(",")}}`}::text[]) as v(run_id, at)`;
-  await db.execute(sql`update ${outbox} o set next_attempt_at = v.at::timestamptz
+  const deadline = reset ? { source: reset.key ? "plan" : "budget", resetKey: reset.key } : {};
+  await db.execute(sql`update ${outbox} o set next_attempt_at = v.at::timestamptz,
+    payload = o.payload || jsonb_build_object('usageDeadline', ${JSON.stringify(deadline)}::jsonb)
     from ${line}
     where o.kind = 'agent_run.execute' and o.status = 'pending' and o.payload ? 'wait'
       and coalesce(o.dedupe_key, '') not like '%:switched:%'
@@ -612,7 +614,7 @@ export interface UsagePauseCard {
   /** The person behind the work: with the agent's owner and admins, who may press Continuar agora. */
   forUserId: string | null;
   source: "plan" | "budget";
-  percent: number;
+  percent?: number;
   window?: string;
   plan: string;
   resetsAt?: string;
@@ -621,7 +623,7 @@ export interface UsagePauseCard {
 }
 
 export const usagePauseCardOf = (meta: Record<string, unknown> | null | undefined): UsagePauseCard | null => {
-  const card = meta?.actionCard as Partial<UsagePauseCard> | undefined;
+  const card = (meta && publicUsageMeta(meta).actionCard) as Partial<UsagePauseCard> | undefined;
   return card?.kind === "usage_paused" && typeof card.runId === "string" && typeof card.waitId === "string"
     ? (card as UsagePauseCard)
     : null;
