@@ -1,4 +1,5 @@
 import { legacyEndpointImages } from "@agenteschat/providers";
+import { catalogWindowOf, ENDPOINT_WINDOW_MAX, ENDPOINT_WINDOW_MIN } from "@agenteschat/providers/catalog";
 import type { EndpointCheck, EndpointCheckResult, EndpointModel, EndpointStyle } from "../api/types";
 
 /**
@@ -10,8 +11,8 @@ export const CUSTOM_PROVIDER = "custom";
 export const ENDPOINT_STYLES: readonly EndpointStyle[] = ["openai", "anthropic"];
 
 /**
- * One model of the form: on or off, with its prices as typed (US dollars per million tokens) and whether it reads
- * pictures (ADR 0146 §7).
+ * One model of the form: on or off, with its prices as typed (US dollars per million tokens) and its context window
+ * as typed (`context`, tokens; empty: `listedWindow`, what the endpoint's list named, else the catalog's).
  */
 export interface EndpointModelDraft {
   id: string;
@@ -19,6 +20,8 @@ export interface EndpointModelDraft {
   input: string;
   output: string;
   images?: boolean;
+  context: string;
+  listedWindow?: number;
 }
 
 export interface EndpointDraft {
@@ -50,18 +53,31 @@ const MODEL_ID = /^[\w.:/@+-]{1,200}$/;
 export const MAX_ENDPOINT_MODELS = 100;
 
 /**
- * The models an endpoint listed, merged in: the ones already there keep their choice, prices and pictures, new ones
- * start off, reading pictures where the list says so.
+ * The models an endpoint listed, merged in: the ones already there keep their choice, prices and typed window (and
+ * learn the window the list names), new ones start off.
  */
 export function withListedModels(
   draft: EndpointDraft,
-  listed: readonly { id: string; images?: boolean }[],
+  listed: readonly { id: string; contextWindow?: number; images?: boolean }[],
 ): EndpointDraft {
+  const windows = new Map(listed.flatMap((m) => (m.contextWindow ? [[m.id, m.contextWindow] as const] : [])));
   const have = new Set(draft.models.map((m) => m.id));
+  const kept = draft.models.map((m) => {
+    const listedWindow = windows.get(m.id);
+    return listedWindow ? { ...m, listedWindow } : m;
+  });
   const fresh = listed
     .filter((m) => !have.has(m.id))
-    .map((m) => ({ id: m.id, on: false, input: "", output: "", images: m.images === true }));
-  return { ...draft, models: [...draft.models, ...fresh] };
+    .map((m) => ({
+      id: m.id,
+      on: false,
+      input: "",
+      output: "",
+      context: "",
+      images: m.images === true,
+      ...(m.contextWindow ? { listedWindow: m.contextWindow } : {}),
+    }));
+  return { ...draft, models: [...kept, ...fresh] };
 }
 
 /** A model id typed by hand, added on; null when it doesn't look like one. Already there: switched on. */
@@ -70,7 +86,7 @@ export function withTypedModel(draft: EndpointDraft, typed: string): EndpointDra
   if (!MODEL_ID.test(id)) return null;
   if (draft.models.some((m) => m.id === id))
     return { ...draft, models: draft.models.map((m) => (m.id === id ? { ...m, on: true } : m)) };
-  return { ...draft, models: [...draft.models, { id, on: true, input: "", output: "", images: false }] };
+  return { ...draft, models: [...draft.models, { id, on: true, input: "", output: "", context: "", images: false }] };
 }
 
 export const withoutModel = (draft: EndpointDraft, id: string): EndpointDraft => ({
@@ -86,6 +102,26 @@ export function parsePrice(text: string): number | undefined | null {
   return /^\d+(\.\d+)?$/.test(t) && Number.isFinite(n) && n <= 10_000 ? n : null;
 }
 
+/**
+ * A typed context window in tokens: empty is none; `200k`, `1m` and `1,000,000` read as you'd expect; null when it
+ * isn't one between 1,024 and 10M tokens.
+ */
+export function parseContextWindow(text: string): number | undefined | null {
+  const t = text
+    .trim()
+    .toLowerCase()
+    .replace(/[\s,_]/g, "");
+  if (!t) return undefined;
+  const m = /^(\d+(?:\.\d+)?)([km]?)$/.exec(t);
+  if (!m) return null;
+  const tokens = Math.round(Number(m[1]) * (m[2] === "m" ? 1_000_000 : m[2] === "k" ? 1000 : 1));
+  return Number.isSafeInteger(tokens) && tokens >= ENDPOINT_WINDOW_MIN && tokens <= ENDPOINT_WINDOW_MAX ? tokens : null;
+}
+
+/** The window a model runs with when none is typed: what its list named, else the catalog model's its id names. */
+export const assumedWindow = (m: Pick<EndpointModelDraft, "id" | "listedWindow">) =>
+  m.listedWindow ?? catalogWindowOf(m.id);
+
 /** Whether a model's typed prices are fine: both or neither. */
 export function pricesProblem(m: Pick<EndpointModelDraft, "input" | "output">): "invalid" | "both" | null {
   const input = parsePrice(m.input);
@@ -94,16 +130,26 @@ export function pricesProblem(m: Pick<EndpointModelDraft, "input" | "output">): 
   return (input === undefined) !== (output === undefined) ? "both" : null;
 }
 
-/** The chosen models as the API takes them; null while a price is wrong or none is chosen. */
+/**
+ * The chosen models as the API takes them; null while a price or a window is wrong or none is chosen. A window typed
+ * is sent; else the one the list named, so the server keeps it (the catalog's it finds again by itself).
+ */
 export function endpointModelsOf(draft: Pick<EndpointDraft, "models">): EndpointModel[] | null {
   const on = draft.models.filter((m) => m.on);
-  if (on.length === 0 || on.length > MAX_ENDPOINT_MODELS || on.some((m) => pricesProblem(m))) return null;
+  if (
+    on.length === 0 ||
+    on.length > MAX_ENDPOINT_MODELS ||
+    on.some((m) => pricesProblem(m) || parseContextWindow(m.context) === null)
+  )
+    return null;
   return on.map((m) => {
     const input = parsePrice(m.input);
     const output = parsePrice(m.output);
+    const window = parseContextWindow(m.context) ?? m.listedWindow;
     return {
       id: m.id,
       ...(input != null && output != null ? { prices: { input, output } } : {}),
+      ...(window ? { contextWindow: window } : {}),
       ...(m.images !== undefined ? { images: m.images } : {}),
     };
   });
@@ -139,6 +185,8 @@ export function draftOfEndpoint(
       input: m.prices ? String(m.prices.input) : "",
       output: m.prices ? String(m.prices.output) : "",
       ...(m.images !== undefined ? { images: m.images } : {}),
+      // A saved window shows as typed, so it is seen and can be cleared.
+      context: m.contextWindow ? String(m.contextWindow) : "",
     })),
   };
 }

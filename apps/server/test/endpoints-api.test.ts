@@ -86,6 +86,86 @@ test("an endpoint: its list, saved with a test per model, its models in the pick
   expect((await asMember(`/credentials/${key.id}/models`, { method: "PUT", json: { models: [] } })).status).toBe(403);
 });
 
+test("an endpoint model's context window: typed, as its list names it, or as the catalog model its id names", async () => {
+  const list = (async (url: string | URL | Request) =>
+    String(url) === "https://gw.example/v1/models"
+      ? new Response(
+          JSON.stringify({
+            data: [{ id: "cc/claude-opus-5-5" }, { id: "qwen3-32b", context_length: 32_768 }, { id: "llama-4" }],
+          }),
+        )
+      : new Response("not found", { status: 404 })) as unknown as typeof fetch;
+  t = await createTestServer({ http: list, resolveHost });
+  const owner = browser(t);
+  await signUp(owner, "owner@example.com");
+  const { orgId } = await seedOrg(owner);
+  const api = (path: string, init?: Parameters<typeof owner>[1]) =>
+    owner(`/api/app/organizations/${orgId}${path}`, init);
+
+  const listed = await api("/credentials/endpoint-models", {
+    json: { style: "openai", baseURL: "https://gw.example/v1", apiKey: "gw-key-1234567" },
+  });
+  expect(((await listed.json()) as { models: unknown[] }).models).toEqual([
+    { id: "cc/claude-opus-5-5" },
+    { id: "qwen3-32b", contextWindow: 32_768 },
+    { id: "llama-4" },
+  ]);
+
+  const out = { style: "openai", baseURL: "https://gw.example/v1" };
+  expect(
+    (
+      await api("/credentials", {
+        json: {
+          provider: "custom",
+          label: "GW",
+          apiKey: "gw-key-1234567",
+          endpoint: { ...out, models: [{ id: "llama-4", contextWindow: 12 }] },
+        },
+      })
+    ).status,
+  ).toBe(400);
+  const created = await api("/credentials", {
+    json: {
+      provider: "custom",
+      label: "GW",
+      apiKey: "gw-key-1234567",
+      endpoint: {
+        ...out,
+        models: [
+          { id: "cc/claude-opus-5-5" },
+          { id: "qwen3-32b", contextWindow: 32_768 },
+          { id: "llama-4", contextWindow: 131_072 },
+        ],
+      },
+    },
+  });
+  expect(created.status).toBe(201);
+  const key = (await created.json()) as { id: string; endpoint: { models: { id: string; contextWindow?: number }[] } };
+  expect(key.endpoint.models.map((m) => [m.id, m.contextWindow])).toEqual([
+    ["cc/claude-opus-5-5", undefined],
+    ["qwen3-32b", 32_768],
+    ["llama-4", 131_072],
+  ]);
+
+  const windows = async () => {
+    const { models } = (await (await owner("/api/app/models")).json()) as {
+      models: { id: string; contextWindow: number }[];
+    };
+    return ["cc/claude-opus-5-5", "qwen3-32b", "llama-4"].map(
+      (id) => models.find((m) => m.id === customModelId(key.id, id))?.contextWindow,
+    );
+  };
+  // Before: every endpoint model read as 200k, a gateway's Claude too.
+  expect(await windows()).toEqual([1_000_000, 32_768, 131_072]);
+
+  // A window typed later wins over the catalog's; taken off, the catalog's comes back.
+  await api(`/credentials/${key.id}/models`, {
+    method: "PUT",
+    json: { models: [{ id: "cc/claude-opus-5-5", contextWindow: 400_000 }, { id: "qwen3-32b" }, { id: "llama-4" }] },
+  });
+  expect(await windows()).toEqual([400_000, 200_000, 200_000]);
+});
+
 test("on the Cloud's rules: http, internal and private addresses are refused", async () => {
   t = await createTestServer({ http: gatewayList, resolveHost, env: { MODEL_ENDPOINTS_PRIVATE: "false" } });
   const owner = browser(t);

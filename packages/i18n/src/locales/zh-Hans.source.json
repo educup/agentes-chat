@@ -26818,6 +26818,18 @@
   "endpoint.priceInvalid": {
     "value": "Use a number, like 0.50"
   },
+  "endpoint.contextFor": {
+    "value": "{{model}}: context window, in tokens"
+  },
+  "endpoint.contextShort": {
+    "value": "Context"
+  },
+  "endpoint.contextHelp": {
+    "value": "Context: the window in tokens, like 200k or 1M. Empty uses the one shown."
+  },
+  "endpoint.contextInvalid": {
+    "value": "Use a number of tokens from 1,024 to 10M, like 128k"
+  },
   "endpoint.unpriced": {
     "value": "A model without prices costs nothing in budgets: only its tokens are counted."
   },

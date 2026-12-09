@@ -1057,6 +1057,8 @@ export interface EndpointModel {
   prices?: EndpointPrices;
   /** It reads pictures: a tool result's pictures go to it (ADR 0146 §7). Absent: the endpoint's legacy behavior. */
   images?: boolean;
+  /** Its context window in tokens. Absent: the catalog model's its id names, else 200k. */
+  contextWindow?: number;
   check?: EndpointCheckResult;
 }
 
