@@ -660,36 +660,45 @@ export async function notify(deps: NotificationDeps, input: NotifyInput): Promis
     .where(and(eq(organizationMembers.orgId, input.orgId), inArray(organizationMembers.userId, wanted)));
   const out: NotificationView[] = [];
   for (const member of members) {
-    const { userId } = member;
-    const row = await upsertOne(deps, input, userId);
-    if (!row) continue;
-    const view = notificationView(row);
-    out.push(view);
-    // Whether it reaches their devices as a notification (ADR 0071 §8): the desktop app's banner reads `alert`.
-    const prefs = noticePrefsOf(member.prefs);
-    await afterNotificationCommit(deps, async (committed) => {
-      // A recovery may already have resolved this row after its transaction committed.
-      if (deps.afterCommit) {
-        const [open] = await committed.db
-          .select({ id: notifications.id })
-          .from(notifications)
-          .where(and(eq(notifications.id, row.id), isNull(notifications.doneAt)));
-        if (!open) return;
-      }
-      const snoozed = row.snoozedUntil && row.snoozedUntil.getTime() > nowOf(deps).getTime();
-      if (!snoozed)
-        await publishUserEvent(committed.pubsub, input.orgId, userId, {
-          type: "notification.upserted",
-          notification: view,
-          alert: notificationAlertsOn(prefs, row),
-        });
-      await publishCounts(committed, input.orgId, userId);
-    });
-    // Their phone and browsers too (ADR 0035, 0071), through the outbox; never undoes the notification. A group pushes
-    // once while unread: only the event that opened its row.
-    if (row.count === 1) await enqueuePush(deps.db, row, nowOf(deps), prefs).catch(() => false);
+    const view = await notifyMember(deps, input, member);
+    if (view) out.push(view);
   }
   return out;
+}
+
+/** Write to a recipient whose membership and preferences the producer already read in its transaction. */
+export async function notifyMember(
+  deps: NotificationDeps,
+  input: Omit<NotifyInput, "userIds">,
+  member: { userId: string; prefs: (typeof organizationMembers.$inferSelect)["noticePrefs"] },
+): Promise<NotificationView | null> {
+  const { userId } = member;
+  const row = await upsertOne(deps, input, userId);
+  if (!row) return null;
+  const view = notificationView(row);
+  // Whether it reaches their devices as a notification (ADR 0071 §8): the desktop app's banner reads `alert`.
+  const prefs = noticePrefsOf(member.prefs);
+  await afterNotificationCommit(deps, async (committed) => {
+    // A recovery may already have resolved this row after its transaction committed.
+    if (deps.afterCommit) {
+      const [open] = await committed.db
+        .select({ id: notifications.id })
+        .from(notifications)
+        .where(and(eq(notifications.id, row.id), isNull(notifications.doneAt)));
+      if (!open) return;
+    }
+    const snoozed = row.snoozedUntil && row.snoozedUntil.getTime() > nowOf(deps).getTime();
+    if (!snoozed)
+      await publishUserEvent(committed.pubsub, input.orgId, userId, {
+        type: "notification.upserted",
+        notification: view,
+        alert: notificationAlertsOn(prefs, row),
+      });
+    await publishCounts(committed, input.orgId, userId);
+  });
+  // Their phone and browsers too (ADR 0035, 0071), through the outbox. A group pushes once while unread.
+  if (row.count === 1) await enqueuePush(deps.db, row, nowOf(deps), prefs).catch(() => false);
+  return view;
 }
 
 async function afterNotificationCommit(deps: NotificationDeps, effect: (committed: NotificationDeps) => Promise<void>) {
@@ -697,7 +706,11 @@ async function afterNotificationCommit(deps: NotificationDeps, effect: (committe
   else await effect(deps);
 }
 
-async function upsertOne(deps: NotificationDeps, input: NotifyInput, userId: string): Promise<Row | null> {
+async function upsertOne(
+  deps: NotificationDeps,
+  input: Omit<NotifyInput, "userIds">,
+  userId: string,
+): Promise<Row | null> {
   const { db } = deps;
   const now = nowOf(deps);
   const source = compact(input.source) as Record<string, unknown>;

@@ -30,7 +30,7 @@ import { typingLogFor } from "./burst";
 import { CHANNEL_DELETE_JOB, purgeChannel } from "./channel-deletion";
 import { announceJoins, CHANNEL_JOINED_JOB } from "./channel-joins";
 import { tellChannelLead } from "./channel-lead";
-import { COMPUTER_DOWN_JOB, noticeComputerDown } from "./computer-down";
+import { COMPUTER_BACK_JOB, COMPUTER_DOWN_JOB, deliverComputerBack, noticeComputerDown } from "./computer-down";
 import { crowdedAgents, publishQueueChanged } from "./computer-queue";
 import { forgetComposioAccount } from "./connectors/composio";
 import { CONNECTOR_FORGET_JOB, type ConnectorDeps } from "./connectors/connections";
@@ -1314,6 +1314,9 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
           runAt: grace,
           dedupeKey: `${COMPUTER_DOWN_JOB}:${machineId}:grace:${grace.getTime()}`,
         });
+    },
+    [COMPUTER_BACK_JOB]: async (job) => {
+      await deliverComputerBack({ db: deps.db, pubsub: deps.pubsub }, job.payload);
     },
     // A computer in standby wanted awake a grace ago: still asleep, people see it down (ADR 0161).
     [WAKE_OVERDUE_JOB]: async (job) => {

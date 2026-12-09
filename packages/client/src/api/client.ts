@@ -1452,7 +1452,7 @@ export interface ApiClient {
     runComputerOutage(
       orgId: string,
       runId: string,
-    ): Promise<{ computer: { name: string; lastSeenAt: string | null } | null }>;
+    ): Promise<{ computer: { id: string; name: string; lastSeenAt: string | null } | null }>;
     deviceWait(orgId: string, runId: string, action: "retry" | "stop"): Promise<void>;
     /** Pairs an Android phone with the computer over Wi-Fi: the QR way, or the six-digit `code` and its `address`. */
     startWifiPairing(

@@ -84,7 +84,11 @@ export function deviceWaitRoutes(deps: AppDeps) {
       summary: "The computer that did not answer this run, for a viewer who can still read both",
       request: { params: OrgParams.extend({ runId: z.uuid() }) },
       responses: {
-        200: json(z.object({ computer: z.object({ name: z.string(), lastSeenAt: z.string().nullable() }).nullable() })),
+        200: json(
+          z.object({
+            computer: z.object({ id: z.uuid(), name: z.string(), lastSeenAt: z.string().nullable() }).nullable(),
+          }),
+        ),
         ...errors,
       },
     }),

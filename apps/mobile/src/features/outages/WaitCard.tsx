@@ -1,4 +1,4 @@
-import { type Message, useMachines } from "@agenteschat/client";
+import { type Message, useMachines, useRunComputerOutage } from "@agenteschat/client";
 import { computerLastSeen } from "@agenteschat/client/lib/computer-outage";
 import { awayText } from "@agenteschat/client/lib/computer-queue";
 import {
@@ -21,10 +21,21 @@ import { useMachineOutages } from "./queries";
  * A `brain_unavailable` message as its waiting card, or null when it stays a plain message (it doesn't say
  * which computer, or the outages can't be read: only who manages the agents can).
  */
-function useBrainWait(m: Pick<Message, "meta" | "author">) {
-  const { t, i18n } = useTranslation();
+type WaitMessage = Pick<Message, "meta" | "author" | "agentRunId">;
+
+function useWaitComputer(m: WaitMessage) {
   const orgId = useOrgId();
   const info = brainUnavailableOf(m.meta);
+  const runId = info?.code === "machine_offline" ? m.agentRunId : null;
+  const computer = useRunComputerOutage(orgId, runId).data?.computer;
+  const machineId = runId ? (computer?.id ?? null) : info?.machineId;
+  return { computer, info: info ? { ...info, machineId: machineId ?? null } : null };
+}
+
+function useBrainWait(m: WaitMessage) {
+  const { t, i18n } = useTranslation();
+  const orgId = useOrgId();
+  const { computer, info } = useWaitComputer(m);
   const outages = useMachineOutages();
   const machines = useMachines(orgId);
   if (!info?.machineId || !waitsForComputer(info)) return null;
@@ -37,12 +48,12 @@ function useBrainWait(m: Pick<Message, "meta" | "author">) {
     machine ?? null,
     agentMovedToAnotherComputer(machines.data, info.agentId ?? agentId, info.machineId),
   );
-  const text = waitCardText(t, state, info.brain, machine?.name ?? null);
+  const text = waitCardText(t, state, info.brain, machine?.name ?? computer?.name ?? null);
   if (!text) return null;
   const outage = outages.data?.outages.find((x) => x.machineId === info.machineId);
   const seen =
     state.kind === "waiting" && !state.maintenance
-      ? computerLastSeen(t, i18n.language, outage?.offlineSince ?? machine?.lastSeenAt)
+      ? computerLastSeen(t, i18n.language, computer?.lastSeenAt ?? outage?.offlineSince ?? machine?.lastSeenAt)
       : null;
   return {
     ...text,
@@ -57,7 +68,7 @@ function useBrainWait(m: Pick<Message, "meta" | "author">) {
  * In a message whose meta says `brain_unavailable` with its computer: the waiting card when it can be told,
  * else `fallback` (the message's text). Mounted only for those messages, so other chats never ask.
  */
-export function BrainWait({ message, fallback }: { message: Pick<Message, "meta" | "author">; fallback: ReactNode }) {
+export function BrainWait({ message, fallback }: { message: WaitMessage; fallback: ReactNode }) {
   const card = useBrainWait(message);
   return card ? <WaitCard card={card} /> : fallback;
 }
@@ -66,12 +77,12 @@ export function BrainWait({ message, fallback }: { message: Pick<Message, "meta"
  * "Away 3 min" on the waiting card's name line, beside its time, while its computer is still away and the agent
  * still waits for it (never in the card's own words).
  */
-export function AwayPill({ message: m }: { message: Pick<Message, "meta" | "author"> }) {
+export function AwayPill({ message: m }: { message: WaitMessage }) {
   const { t } = useTranslation();
   const c = useColors();
   const now = useNow(30_000);
   const outages = useMachineOutages();
-  const info = brainUnavailableOf(m.meta);
+  const { info } = useWaitComputer(m);
   if (!info?.machineId) return null;
   const state = waitCardState(info, outages.data?.outages, m.author.type === "agent" ? m.author.id : null);
   const o = state.kind === "waiting" ? outages.data?.outages.find((x) => x.machineId === state.machineId) : undefined;

@@ -219,21 +219,53 @@ test("the runner snapshot is only returned through the viewer-scoped read and di
       trigger: "mention",
       hop: 1,
       status: "failed",
-      error: "machine_offline",
+      error: "brain_unavailable: Claude Code on Laptop is offline.",
       transcript: { offlineComputer: { id, lastSeenAt } },
     })
     .returning({ id: schema.agentRuns.id });
   if (!run) throw new Error("no run");
 
+  await t.db.insert(schema.agentRunSteps).values([
+    {
+      orgId,
+      runId: run.id,
+      seq: 0,
+      kind: "context",
+      data: { brainFallback: { from: "claude_code", code: "machine_offline", message: "Laptop was offline" } },
+    },
+    {
+      orgId,
+      runId: run.id,
+      seq: 1,
+      kind: "error",
+      data: { reason: "brain_unavailable", code: "machine_offline", message: "Laptop was offline", machineId: id },
+    },
+  ]);
+  await t.db.insert(schema.messages).values({
+    orgId,
+    channelId,
+    authorType: "agent",
+    authorAgentId: agentId,
+    agentRunId: run.id,
+    body: "Laptop was offline",
+    meta: {
+      bodyCode: "brain_unavailable",
+      bodyParams: { brain: "Claude Code", computer: "Laptop" },
+      brainUnavailable: { brain: "claude_code", code: "machine_offline", machineId: id, lastSeenAt, agentId },
+    },
+  });
+
   const detail = await api(`/runs/${run.id}/computer-outage`);
   expect(detail.status).toBe(200);
-  expect(await detail.json()).toEqual({ computer: { name: "Laptop", lastSeenAt } });
+  expect(await detail.json()).toEqual({ computer: { id, name: "Laptop", lastSeenAt } });
   const summary = await api(`/runs/${run.id}`);
   expect(summary.status).toBe(200);
   const raw = await summary.text();
   expect(raw).toContain('"errorCode":"run.machine_offline"');
   expect(raw).not.toContain(id);
   expect(raw).not.toContain(lastSeenAt);
+  expect(raw).not.toContain("Laptop");
+  expect(raw).toContain('"brainFallback":{"code":"machine_offline","from":"claude_code"}');
 
   const outsider = browser(t);
   const { user } = (await (await signUp(outsider, "outsider@example.com")).json()) as { user: { id: string } };
@@ -246,4 +278,12 @@ test("the runner snapshot is only returned through the viewer-scoped read and di
 
   await t.db.update(schema.machines).set({ deletedAt: new Date() }).where(eq(schema.machines.id, id));
   expect(await (await api(`/runs/${run.id}/computer-outage`)).json()).toEqual({ computer: null });
+  const history = await api(`/channels/${channelId}/messages`);
+  expect(history.status).toBe(200);
+  const oldNote = await history.text();
+  expect(oldNote).toContain('"bodyCode":"brain_unavailable"');
+  expect(oldNote).not.toContain("Laptop");
+  expect(oldNote).not.toContain(id);
+  expect(oldNote).not.toContain(lastSeenAt);
+  expect(await (await api(`/runs/${run.id}`)).text()).not.toContain("Laptop");
 });

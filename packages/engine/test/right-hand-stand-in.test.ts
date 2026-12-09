@@ -246,6 +246,12 @@ test("a plan on a laptop that is away: the chat and its routines answer on the k
   const [run] = await fx.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.agentId, agent.id));
   expect(run).toMatchObject({ status: "done", brain: "model" });
   expect(run?.transcript?.offlineComputer).toEqual({ id: laptop, lastSeenAt: new Date(0).toISOString() });
+  const steps = await fx.db
+    .select()
+    .from(schema.agentRunSteps)
+    .where(eq(schema.agentRunSteps.runId, run?.id ?? ""));
+  const fallback = steps.find((step) => step.data.brainFallback)?.data.brainFallback;
+  expect(fallback).toEqual({ from: "claude_code", code: "machine_offline" });
   expect((await lines(dm.id))[0]?.meta.noAi).toMatchObject({
     standIn: { via: "main", plan: "Claude · Max", why: "away" },
   });

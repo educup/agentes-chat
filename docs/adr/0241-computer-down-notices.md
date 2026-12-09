@@ -4,9 +4,9 @@
 - Date: 2026-11-24
 - Amends: ADR 0071 §8 (two kinds in the `computers` notice category), ADR 0106 (a webhook call's next run waits
   a little), ADR 0161 (standby is never told as down)
-- Code: engine `computer-down.ts` (`outageStart`, `queueDownChecks`, `noticeComputerDown`, `noticeComputerBack`,
-  `machine.down_notice`; a move is `shownMoving` in `machines.ts`), `machine-hub.ts` (`markOffline` queues the checks,
-  `accept` tells the back), `notifications.ts` (`computer_down`, `computer_back`,
+- Code: engine `computer-down.ts` (`outageStart`, `queueDownChecks`, `noticeComputerDown`, `reconnectComputer`, `deliverComputerBack`,
+  `machine.down_notice`, `machine.back_notice`; a move is `shownMoving` in `machines.ts`), `machine-hub.ts` (`markOffline` queues the checks,
+  `accept` commits the recovery job), `notifications.ts` (`computer_down`, `computer_back`,
   `latest.since`, `runs`, `calls`), `notice-prefs.ts`, `push-messages.ts` + `push/messages/*`, `email.ts` + `email/words/*`
   (`computer_down`), `executor.ts` (`cliRetried`), `routine-hooks.ts` (`HOOK_RETRY_AFTER_MS`), `routine-events.ts`;
   server `routes/app/notifications.ts`;

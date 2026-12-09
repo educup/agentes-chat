@@ -1,20 +1,24 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { MACHINE_PROTOCOL_VERSION } from "@agenteschat/adapters";
-import { and, eq, inArray, schema } from "@agenteschat/db";
+import { and, eq, inArray, schema, sql } from "@agenteschat/db";
 import {
+  COMPUTER_BACK_JOB,
   COMPUTER_DOWN_JOB,
+  createAgent,
+  createJobHandlers,
   createMachineHub,
+  createRoutine,
   DOWN_JOIN_MS,
   DOWN_NOTICE_MS,
   downGroup,
   issueManagedMachine,
   type MachineHub,
-  noticeComputerBack,
   noticeComputerDown,
   noticeOn,
   openComputerReconnectWindow,
   outageStart,
   pollDeviceToken,
+  reconnectComputer,
   setMachineMoving,
   setMachineStandby,
   setNoticePref,
@@ -101,6 +105,20 @@ const sent = async () =>
       .from(schema.outbox)
       .where(inArray(schema.outbox.kind, ["email.send", "push.send"]))
   ).map((j) => j.kind);
+
+const recoveryJobs = () => f.db.select().from(schema.outbox).where(eq(schema.outbox.kind, COMPUTER_BACK_JOB));
+const reconnect = (ms: number, id: string) =>
+  reconnectComputer(deps(ms), { id }, async (tx) => {
+    await tx
+      .update(schema.machines)
+      .set({ online: true, lastSeenAt: new Date(at(ms)) })
+      .where(eq(schema.machines.id, id));
+  });
+const recover = async () => {
+  const handler = createJobHandlers(f.jobDeps)[COMPUTER_BACK_JOB];
+  if (!handler) throw new Error("no recovery handler");
+  for (const job of await recoveryJobs()) await handler(job, { finalAttempt: false });
+};
 
 /** The owner has a phone, so a notice that pushes would queue `push.send`. */
 const ownerPhone = () =>
@@ -223,9 +241,8 @@ describe("computer down", () => {
     expect(down[0]?.latest).toMatchObject({ title: "Laptop", since: at(0), reason: "machine_offline" });
     expect(await sent()).toEqual(["push.send"]);
 
-    const [row] = await f.db.select().from(schema.machines).where(eq(schema.machines.id, machineId));
-    if (!row) throw new Error("no machine");
-    await noticeComputerBack(deps(HOUR + DOWN_NOTICE_MS + 2 * MIN), row);
+    await reconnect(HOUR + DOWN_NOTICE_MS + 2 * MIN, machineId);
+    await recover();
     expect(await notices("computer_back")).toHaveLength(2);
     expect((await notices("computer_down")).every((n) => n.doneAt !== null)).toBe(true);
     expect(await sent()).toEqual(["push.send"]);
@@ -252,6 +269,66 @@ describe("computer down", () => {
     });
     await noticeComputerDown(deps(HOUR), machineId);
     expect((await notices("computer_down")).map((n) => [n.userId, n.latest.runs])).toEqual([[f.owner.id, 1]]);
+
+    const shared = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      {
+        name: "Shared agent",
+        handle: "shared-agent",
+        role: "Tests",
+        credentialId: f.credential.id,
+        audienceMode: "everyone",
+      },
+      { model: "claude-sonnet-5-5" },
+    );
+    await f.db.update(schema.agents).set({ machineId }).where(eq(schema.agents.id, shared.id));
+    await f.db.insert(schema.agentRuns).values({
+      orgId: f.org.id,
+      agentId: shared.id,
+      channelId: f.general.id,
+      threadRootId: crypto.randomUUID(),
+      triggerMessageId: crypto.randomUUID(),
+      trigger: "mention",
+      hop: 1,
+      status: "waiting_input",
+      waitingMachineId: machineId,
+    });
+    for (const agentId of [f.agent.id, shared.id]) {
+      const routine = await createRoutine({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, {
+        name: "Runner hook",
+        agentId,
+        prompt: "Check the request.",
+        target: { type: "channel", channelId: f.general.id },
+        trigger: { type: "webhook" },
+      });
+      await f.db.insert(schema.routineHookCalls).values({
+        orgId: f.org.id,
+        routineId: routine.id,
+        outcome: "accepted",
+        status: 202,
+        createdAt: new Date(at(MIN)),
+      });
+    }
+    await f.db
+      .delete(schema.notifications)
+      .where(and(eq(schema.notifications.orgId, f.org.id), eq(schema.notifications.kind, "computer_down")));
+    const totals = async (kind: string) =>
+      new Map((await notices(kind)).map((n) => [n.userId, [n.latest.runs, n.latest.calls]]));
+    const expected = new Map([
+      [f.owner.id, [2, 2]],
+      [pairer.id, [1, 1]],
+    ]);
+    await noticeComputerDown(deps(HOUR), machineId);
+    expect(await totals("computer_down")).toEqual(expected);
+    await reconnect(HOUR + MIN, machineId);
+    await f.db
+      .update(schema.agentRuns)
+      .set({ status: "done", waitingMachineId: null })
+      .where(eq(schema.agentRuns.orgId, f.org.id));
+    await recover();
+    expect(await totals("computer_back")).toEqual(expected);
   });
 
   test("when a hello has taken the machine, a concurrent down check re-reads it before writing", async () => {
@@ -262,7 +339,7 @@ describe("computer down", () => {
     await ownerPhone();
     const locked = Promise.withResolvers<void>();
     const resume = Promise.withResolvers<void>();
-    const reconnect = noticeComputerBack(deps(HOUR), { id: machineId }, async (tx) => {
+    const hello = reconnectComputer(deps(HOUR), { id: machineId }, async (tx) => {
       locked.resolve();
       await resume.promise;
       await tx
@@ -273,7 +350,7 @@ describe("computer down", () => {
     await locked.promise;
     const check = noticeComputerDown(deps(HOUR + 1), machineId);
     resume.resolve();
-    await Promise.all([reconnect, check]);
+    await Promise.all([hello, check]);
     expect(await notices("computer_down")).toEqual([]);
     expect(await sent()).toEqual([]);
   });
@@ -283,20 +360,18 @@ describe("computer back", () => {
   test("only after a down was told: to the same people, with how long and what waited; the down is done", async () => {
     f = await setup();
     const { machineId } = await managedComputer();
-    const row = async () => {
-      const [m] = await f.db.select().from(schema.machines).where(eq(schema.machines.id, machineId));
-      if (!m) throw new Error("no machine");
-      return m;
-    };
-
     // Back after 5 minutes: nobody was told it went, nobody hears it is back.
-    await noticeComputerBack(deps(5 * MIN), await row());
-    expect(await notices("computer_back")).toHaveLength(0);
+    await reconnect(5 * MIN, machineId);
+    expect(await recoveryJobs()).toEqual([]);
 
+    await wentAway(machineId);
     await noticeComputerDown(deps(HOUR), machineId);
     await ownerPhone();
-    await noticeComputerBack(deps(HOUR + 2 * MIN), await row());
-    await noticeComputerBack(deps(HOUR + 3 * MIN), await row());
+    await reconnect(HOUR + 2 * MIN, machineId);
+    await reconnect(HOUR + 3 * MIN, machineId);
+    expect(await recoveryJobs()).toHaveLength(1);
+    await recover();
+    await recover();
     const back = await notices("computer_back");
     expect(back.map((n) => [n.userId, n.latest])).toEqual([[f.owner.id, expect.objectContaining({ since: at(0) })]]);
     expect((await notices("computer_down")).every((n) => n.doneAt !== null)).toBe(true);
@@ -311,12 +386,30 @@ describe("computer back", () => {
     expect((await notices("computer_down")).map((n) => n.latest.since).sort()).toEqual([at(0), at(back3 + 10 * MIN)]);
   });
 
-  test("the hub queues the checks when a socket closes, and tells the back at the next hello", async () => {
+  test("a recovery queued before the next close only resolves the outage it captured", async () => {
+    f = await setup();
+    const { machineId } = await managedComputer();
+    await noticeComputerDown(deps(HOUR), machineId);
+    const backAt = HOUR + MIN;
+    await reconnect(backAt, machineId);
+    const closesAgain = backAt + 2 * MIN;
+    await wentAway(machineId, [close(backAt, closesAgain), close(-60 * MIN, 0)]);
+    await noticeComputerDown(deps(closesAgain + DOWN_NOTICE_MS), machineId);
+
+    expect(await notices("computer_down")).toHaveLength(2);
+    await recover();
+    const down = await notices("computer_down");
+    expect(down.find((notice) => notice.latest.since === at(0))?.doneAt).not.toBeNull();
+    expect(down.find((notice) => notice.latest.since === at(closesAgain))?.doneAt).toBeNull();
+  });
+
+  test("hello welcomes the runner and persists recovery even when a recovery notification write fails", async () => {
     f = await setup();
     const { machineId, token } = await managedComputer();
     hub = createMachineHub({ db: f.db, pubsub: f.pubsub, replicaId: "replica-a" });
+    const frames: string[] = [];
     const hello = async () => {
-      const conn = hub?.open({ send: () => {}, close: () => {} });
+      const conn = hub?.open({ send: (frame) => frames.push(frame), close: () => {} });
       if (!conn || !hub) throw new Error("no hub");
       await hub.message(
         conn,
@@ -344,7 +437,53 @@ describe("computer back", () => {
     await wentAway(machineId, [close(-60 * MIN, -20 * MIN)]);
     await noticeComputerDown(deps(0), machineId);
     expect(await notices("computer_down")).toHaveLength(1);
+    await f.db.execute(sql`create function refuse_recovery() returns trigger language plpgsql as $$
+      begin if new.kind = 'computer_back' then raise exception 'inbox unavailable'; end if; return new; end $$`);
+    await f.db.execute(sql`create trigger refuse_recovery before insert on notifications
+      for each row execute function refuse_recovery()`);
+    frames.length = 0;
     await hello();
+    expect(frames.some((frame) => JSON.parse(frame).type === "welcome")).toBe(true);
+    expect(await recoveryJobs()).toHaveLength(1);
+    await expect(recover()).rejects.toThrow();
+    expect((await f.db.select().from(schema.machines).where(eq(schema.machines.id, machineId)))[0]?.online).toBe(true);
+    expect(await notices("computer_back")).toEqual([]);
+    expect((await notices("computer_down"))[0]?.doneAt).toBeNull();
+
+    await f.db.execute(sql`drop trigger refuse_recovery on notifications`);
+    await recover();
+    await recover();
     expect(await notices("computer_back")).toHaveLength(1);
+    expect((await notices("computer_down"))[0]?.doneAt).not.toBeNull();
+  });
+
+  test("a connected runner with a pre-deploy close key is told once and its old notice is resolved", async () => {
+    f = await setup();
+    const { machineId } = await pairMachine({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, { name: "Laptop" });
+    await f.db.update(schema.agents).set({ machineId }).where(eq(schema.agents.id, f.agent.id));
+    await wentAway(machineId, [close(-60 * MIN, MIN)]);
+    await f.db
+      .update(schema.machines)
+      .set({ lastSeenAt: new Date(at(0)) })
+      .where(eq(schema.machines.id, machineId));
+    const legacyKey = downGroup(machineId, new Date(at(MIN)));
+    await f.db.insert(schema.notifications).values({
+      orgId: f.org.id,
+      userId: f.owner.id,
+      kind: "computer_down",
+      groupKey: legacyKey,
+      source: { machineId, label: "Laptop" },
+      latest: { title: "Laptop", since: at(MIN) },
+    });
+    await ownerPhone();
+    await noticeComputerDown(deps(HOUR), machineId);
+    await sweepConnectedComputerOutages(deps(HOUR));
+    expect((await notices("computer_down")).map((notice) => notice.groupKey)).toEqual([legacyKey]);
+    expect(await sent()).toEqual([]);
+
+    await reconnect(HOUR + MIN, machineId);
+    await recover();
+    expect((await notices("computer_down"))[0]?.doneAt).not.toBeNull();
+    expect((await notices("computer_back"))[0]?.latest.since).toBe(at(MIN));
   });
 });

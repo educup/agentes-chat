@@ -1,8 +1,6 @@
-import { useRunComputerOutage } from "@agenteschat/client";
-
+"use no memo";
 // Not compiled by React Compiler: views here read the live store and refs while rendering (the rows'
 // memoization is written by hand).
-("use no memo");
 
 import type {
   Agent,
@@ -78,6 +76,7 @@ import {
   usePlaceChannel,
   usePostMessage,
   useRoster,
+  useRunComputerOutage,
   useSendVoice,
   useSettings,
   usesBrowser,
@@ -5460,7 +5459,7 @@ export const TimelineMessage = memo(function TimelineMessage({
                   ),
                 }
               : waitNotice
-                ? { label: <AwayPill notice={waitNotice} agentId={m.author.id ?? null} /> }
+                ? { label: <AwayPill notice={waitNotice} agentId={m.author.id ?? null} runId={m.agentRunId} /> }
                 : live && !waiting
                   ? { label: <RunTail run={live} /> }
                   : undefined
@@ -5689,7 +5688,7 @@ export const TimelineMessage = memo(function TimelineMessage({
                 memoryUpdates
                   .filter((u) => u.action === "proposed")
                   .map((u) => <MemoryChangeCard key={`${u.action}-${u.itemId}`} update={u} agentId={agent.id} />)}
-              {waitNotice && <WaitingCard notice={waitNotice} agentId={m.author.id ?? null} />}
+              {waitNotice && <WaitingCard notice={waitNotice} agentId={m.author.id ?? null} runId={m.agentRunId} />}
               {m.author.type === "agent" && <WaitToolOffAction meta={meta} />}
               {deviceWait && <DeviceWaitCard wait={deviceWait} message={m} />}
               {noAi && <NoAiCard message={m} />}

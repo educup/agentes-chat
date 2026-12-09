@@ -434,6 +434,8 @@ export async function runComputerOutage(db: Database, actorId: string, orgId: st
   const [run] = await db
     .select({
       channelId: agentRuns.channelId,
+      waitingMachineId: agentRuns.waitingMachineId,
+      waitingCode: sql<string | null>`${agentRuns.transcript}->'waitingForBrain'->>'code'`,
       snapshot: sql<unknown>`${agentRuns.transcript}->'offlineComputer'`,
     })
     .from(agentRuns)
@@ -441,11 +443,21 @@ export async function runComputerOutage(db: Database, actorId: string, orgId: st
   if (!run) return null;
   await requireChannelAccess(db, actorId, orgId, run.channelId);
   const snapshot = run.snapshot as { id?: unknown; lastSeenAt?: unknown } | null;
-  if (typeof snapshot?.id !== "string") return null;
-  const machine = await machineView(db, actorId, orgId, snapshot.id).catch((error) => {
+  const machineId =
+    typeof snapshot?.id === "string"
+      ? snapshot.id
+      : run.waitingCode === "machine_offline"
+        ? run.waitingMachineId
+        : null;
+  if (!machineId) return null;
+  const machine = await machineView(db, actorId, orgId, machineId).catch((error) => {
     if (error instanceof NotFoundError || error instanceof ForbiddenError) return null;
     throw error;
   });
   if (!machine) return null;
-  return { name: machine.name, lastSeenAt: typeof snapshot.lastSeenAt === "string" ? snapshot.lastSeenAt : null };
+  return {
+    id: machine.id,
+    name: machine.name,
+    lastSeenAt: snapshot ? (typeof snapshot.lastSeenAt === "string" ? snapshot.lastSeenAt : null) : machine.lastSeenAt,
+  };
 }

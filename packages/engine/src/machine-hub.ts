@@ -52,7 +52,7 @@ import { getAgentCached } from "./agents";
 import { UUID } from "./authority";
 import { TtlCache } from "./cache";
 import { CLI_OF_KIND, storeCliFetch } from "./cli-fetch";
-import { noticeComputerBack, queueDownChecks } from "./computer-down";
+import { queueDownChecks, reconnectComputer } from "./computer-down";
 import { internetSharedGroup, type MachinePhoneRow, publishDevicesChanged, syncMachinePhones } from "./devices";
 import { cutText } from "./format";
 import { codeCommitAuthor } from "./git/person-account";
@@ -867,7 +867,7 @@ export function createMachineHub(deps: MachineHubDeps) {
       executors: frame.app ? { app: true as const } : {},
     };
     const lendOff = lendsOffAtHello(said);
-    const accepted = await noticeComputerBack({ db, pubsub }, machine, async (tx) => {
+    const accepted = await reconnectComputer({ db, pubsub, now: () => now }, machine, async (tx) => {
       await tx
         .update(machines)
         .set({

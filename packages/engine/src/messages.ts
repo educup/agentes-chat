@@ -59,7 +59,7 @@ import {
 import { wakeForRuns } from "./machine-wake";
 import { isMediaAfterReply, isStickerMood, type MessageMedia, mediaOf, mediaSettings, type StickerMood } from "./media";
 import { type MessageMemory, memoriesFor } from "./message-memories";
-import { readableBody, voiceOf } from "./message-preview";
+import { OFFLINE_WAIT_WORDS, offlineWaitMeta, readableBody, voiceOf } from "./message-preview";
 import { agentOnlyNoticeSql, quietNoticeSql, repliesCountSql } from "./notices";
 import { can } from "./organizations";
 import { maySql } from "./permissions";
@@ -231,19 +231,22 @@ export interface MessageUsage {
 /** A message as the people who read its conversation see it: a sealed one with its words (`unsealed`, ADR 0190). */
 export const messageView = (stored: PostedMessage): MessageView => {
   const m = unsealed(stored);
-  const liveRef = liveRefOf(m.meta);
+  const wait = m.authorType === "agent" ? offlineWaitMeta(m.meta) : null;
+  const body = wait ? OFFLINE_WAIT_WORDS : m.body;
+  const meta = wait ? { ...m.meta, ...wait } : m.meta;
+  const liveRef = liveRefOf(meta);
   return {
     ...(stored.before?.length ? { before: stored.before.map(messageView) } : {}),
     id: m.id,
     channelId: m.channelId,
     threadId: m.threadId,
     author: { type: m.authorType, id: authorIdOf(m) },
-    body: m.body,
+    body,
     mentionedAgentIds: m.mentionedAgentIds,
     mentionedUserIds: m.mentionedUserIds,
     agentRunId: m.agentRunId,
-    meta: m.meta,
-    clientId: typeof m.meta.clientId === "string" ? m.meta.clientId : null,
+    meta,
+    clientId: typeof meta.clientId === "string" ? meta.clientId : null,
     ...(liveRef ? { liveRef } : {}),
     createdAt: m.createdAt.toISOString(),
   };

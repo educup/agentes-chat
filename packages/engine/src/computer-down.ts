@@ -1,14 +1,24 @@
-import { and, count, type Database, eq, gt, gte, isNull, lte, schema, sql } from "@agenteschat/db";
-import { listsAgentSql } from "./audience";
+import { and, count, type Database, eq, gt, gte, inArray, isNull, lte, or, schema, sql } from "@agenteschat/db";
+import { listsAgentForMemberSql } from "./audience";
 import { type MachineRow, shownMoving, shownOnline, shownReconnecting } from "./machines";
 import { CONNECTED_COMPUTER_OUTAGE } from "./notice-prefs";
-import { adminsOf } from "./notification-producers";
-import { type NotificationDeps, notify, resolveNotifications } from "./notifications";
-import { getMembership } from "./organizations";
+import { type NotificationDeps, notifyMember, resolveNotifications } from "./notifications";
 import { enqueue } from "./outbox";
-import { orgStanding, workRefusal } from "./standing";
+import { maySql } from "./permissions";
+import { accountInUse, orgStanding, workRefusal } from "./standing";
 
-const { agentRuns, agents, machines, notifications, routineHookCalls, routines, serverTasks } = schema;
+const {
+  agentRuns,
+  agents,
+  machines,
+  notifications,
+  organizationMembers,
+  outbox,
+  routineHookCalls,
+  routines,
+  serverTasks,
+  users,
+} = schema;
 
 /*
  * "Computer down" and "back" (ADR 0241): who configures the workspace hears that a computer its agents work on has
@@ -46,6 +56,7 @@ async function computerReconnectUntil(db: Database, now: Date) {
 
 /** Due a while after a computer's socket closes (`machine-hub`): says it is down if it still is. */
 export const COMPUTER_DOWN_JOB = "machine.down_notice";
+export const COMPUTER_BACK_JOB = "machine.back_notice";
 
 export const downGroup = (machineId: string, start: Date) => `computer_down:${machineId}:${start.getTime()}`;
 export const backGroup = (machineId: string, start: Date) => `computer_back:${machineId}:${start.getTime()}`;
@@ -68,77 +79,137 @@ export function outageStart(disconnects: schema.MachineDisconnect[], after = 0):
   return new Date(start);
 }
 
-/** `outageStart`, past every outage a "back" was already told for. */
-async function currentOutage(db: Database, m: MachineRow): Promise<Date | null> {
-  // A connected runner's last heartbeat identifies the same outage whether or not we saw the socket close.
-  if (m.kind === "connected") return m.lastSeenAt;
+const recoveryKey = (machineId: string, start: Date) => `${COMPUTER_BACK_JOB}:${machineId}:${start.getTime()}`;
+
+/** Close-based key used by workspace computers and by connected computers before heartbeat detection. */
+async function closeBasedOutage(db: Database, m: MachineRow): Promise<Date | null> {
   let after = 0;
   for (let i = 0; i <= m.disconnects.length; i++) {
     const start = outageStart(m.disconnects, after);
     if (!start) return null;
-    const [told] = await db
+    const [back] = await db
       .select({ at: sql<Date | null>`max(${notifications.createdAt})`.mapWith(notifications.createdAt) })
       .from(notifications)
       .where(and(eq(notifications.orgId, m.orgId), eq(notifications.groupKey, backGroup(m.id, start))));
-    if (!told?.at) return start;
-    after = told.at.getTime();
+    const [queued] = await db
+      .select({ at: sql<string | null>`${outbox.payload}->>'reconnectedAt'` })
+      .from(outbox)
+      .where(eq(outbox.dedupeKey, recoveryKey(m.id, start)));
+    const queuedAt = queued?.at ? Date.parse(queued.at) : 0;
+    after = Math.max(back?.at?.getTime() ?? 0, queuedAt);
+    if (!after) return start;
   }
   return null;
 }
 
-/** Eligibility and counters use the same per-recipient view of agents. */
-async function workVisibleTo(db: Database, m: MachineRow, userId: string, since: Date) {
-  const member = await getMembership(db, userId, m.orgId);
-  if (!member) return null;
-  // ADR 0283 integration adds its owner-only work rule here, independent of seeing administrative agent facts.
-  const visible = and(
-    eq(agents.orgId, m.orgId),
-    isNull(agents.archivedAt),
-    listsAgentSql("agents", sql`${userId}::text`, member),
-  );
-  const [runs] = await db
-    .select({ n: count() })
+async function currentOutage(db: Database, m: MachineRow) {
+  const sawClose = Date.parse(m.disconnects[0]?.at ?? "") >= (m.lastSeenAt?.getTime() ?? 0);
+  const close = m.kind !== "connected" || sawClose ? await closeBasedOutage(db, m) : null;
+  const start = m.kind === "connected" ? (m.lastSeenAt ?? close) : close;
+  if (!start) return null;
+  const starts = close && close.getTime() !== start.getTime() ? [close, start] : [start];
+  return { start, starts, keys: starts.map((since) => downGroup(m.id, since)) };
+}
+
+interface MachineWork {
+  agentId: string;
+  assigned: boolean;
+  runs: number;
+  calls: number;
+}
+
+/** Count each agent's work once. Recovery takes this snapshot before the hub wakes the runs. */
+async function machineWork(db: Database, m: MachineRow, since: Date): Promise<MachineWork[]> {
+  const runs = db
+    .select({ agentId: agentRuns.agentId, n: count().as("runs") })
     .from(agentRuns)
-    .innerJoin(agents, eq(agents.id, agentRuns.agentId))
     .where(
-      and(
-        visible,
-        eq(agentRuns.orgId, m.orgId),
-        eq(agentRuns.status, "waiting_input"),
-        eq(agentRuns.waitingMachineId, m.id),
-      ),
-    );
-  const n = Number(runs?.n ?? 0);
-  if (m.kind === "connected" && n === 0) {
-    const [assigned] = await db
-      .select({ id: agents.id })
-      .from(agents)
-      .where(and(visible, eq(agents.machineId, m.id)))
-      .limit(1);
-    if (!assigned) return null;
-  }
-  const [calls] = await db
-    .select({ n: count() })
+      and(eq(agentRuns.orgId, m.orgId), eq(agentRuns.status, "waiting_input"), eq(agentRuns.waitingMachineId, m.id)),
+    )
+    .groupBy(agentRuns.agentId)
+    .as("waiting_runs");
+  const calls = db
+    .select({ agentId: routines.agentId, n: count().as("calls") })
     .from(routineHookCalls)
     .innerJoin(routines, eq(routines.id, routineHookCalls.routineId))
-    .innerJoin(agents, eq(agents.id, routines.agentId))
+    .innerJoin(agents, and(eq(agents.id, routines.agentId), eq(agents.machineId, m.id)))
     .where(
       and(
-        visible,
         eq(routineHookCalls.orgId, m.orgId),
         eq(routineHookCalls.outcome, "accepted"),
         eq(routineHookCalls.test, false),
         gte(routineHookCalls.createdAt, since),
-        eq(agents.machineId, m.id),
+      ),
+    )
+    .groupBy(routines.agentId)
+    .as("waiting_calls");
+  return db
+    .select({
+      agentId: agents.id,
+      assigned: sql<boolean>`coalesce(${agents.machineId} = ${m.id}, false)`,
+      runs: sql<number>`coalesce(${runs.n}, 0)`.mapWith(Number),
+      calls: sql<number>`case when ${agents.machineId} = ${m.id} then coalesce(${calls.n}, 0) else 0 end`.mapWith(
+        Number,
+      ),
+    })
+    .from(agents)
+    .leftJoin(runs, eq(runs.agentId, agents.id))
+    .leftJoin(calls, eq(calls.agentId, agents.id))
+    .where(
+      and(
+        eq(agents.orgId, m.orgId),
+        isNull(agents.archivedAt),
+        or(eq(agents.machineId, m.id), sql`${runs.n} is not null`),
       ),
     );
-  return { runs: n, calls: Number(calls?.n ?? 0) };
 }
 
-/** Who configures the workspace, and who connected a computer they brought (it is theirs to turn back on). */
-async function recipientsOf(deps: NotificationDeps, m: MachineRow) {
-  const admins = await adminsOf(deps, m.orgId, "configure");
-  return [...new Set([...admins, ...(m.kind === "connected" && m.pairedByUserId ? [m.pairedByUserId] : [])])];
+/** Eligibility and both counters share one visibility predicate and one membership query for all recipients. */
+async function workVisibleTo(db: Database, m: MachineRow, work: MachineWork[], recoveryUserIds?: string[]) {
+  const { userId, orgId, noticePrefs } = organizationMembers;
+  // ADR 0283 adds owner-only access to personal work in this join, for both notices.
+  const visible = and(
+    eq(agents.orgId, orgId),
+    isNull(agents.archivedAt),
+    inArray(
+      agents.id,
+      work.map((item) => item.agentId),
+    ),
+    listsAgentForMemberSql("agents", sql`${orgId}`, sql`${userId}`),
+  );
+  const rows = await db
+    .select({ userId, prefs: noticePrefs, agentId: agents.id })
+    .from(organizationMembers)
+    .innerJoin(users, eq(users.id, userId))
+    .leftJoin(agents, visible)
+    .where(
+      and(
+        eq(orgId, m.orgId),
+        accountInUse,
+        recoveryUserIds
+          ? inArray(userId, recoveryUserIds)
+          : or(
+              maySql(orgId, userId, "configure"),
+              m.kind === "connected" && m.pairedByUserId ? eq(userId, m.pairedByUserId) : undefined,
+            ),
+      ),
+    );
+  const byAgent = new Map(work.map((item) => [item.agentId, item]));
+  const byRecipient = new Map<
+    string,
+    { prefs: (typeof organizationMembers.$inferSelect)["noticePrefs"]; assigned: boolean; runs: number; calls: number }
+  >();
+  for (const row of rows) {
+    const totals = byRecipient.get(row.userId) ?? { prefs: row.prefs, assigned: false, runs: 0, calls: 0 };
+    const item = row.agentId ? byAgent.get(row.agentId) : undefined;
+    if (item) {
+      totals.assigned ||= item.assigned;
+      totals.runs += item.runs;
+      totals.calls += item.calls;
+    }
+    byRecipient.set(row.userId, totals);
+  }
+  return byRecipient;
 }
 
 /**
@@ -189,8 +260,9 @@ export async function noticeComputerDown(deps: NotificationDeps, machineId: stri
     const grace = await computerReconnectUntil(db, now);
     if (grace) return grace;
     if (await awayByPlan(db, m, now)) return;
-    const start = await currentOutage(db, m);
-    if (!start) return;
+    const outage = await currentOutage(db, m);
+    if (!outage) return;
+    const { start, keys } = outage;
     const latestLoss = Math.max(
       start.getTime(),
       m.lastSeenAt?.getTime() ?? 0,
@@ -201,25 +273,29 @@ export async function noticeComputerDown(deps: NotificationDeps, machineId: stri
     const [told] = await db
       .select({ id: notifications.id })
       .from(notifications)
-      .where(and(eq(notifications.orgId, m.orgId), eq(notifications.groupKey, groupKey)))
+      .where(and(eq(notifications.orgId, m.orgId), inArray(notifications.groupKey, keys)))
       .limit(1);
     if (told) return;
-    for (const userId of await recipientsOf(locked, m)) {
-      const waiting = await workVisibleTo(db, m, userId, start);
-      if (!waiting) continue;
-      await notify(locked, {
-        orgId: m.orgId,
-        userIds: [userId],
-        kind: "computer_down",
-        groupKey,
-        source: { machineId: m.id, label: m.name },
-        latest: {
-          title: m.name,
-          since: start.toISOString(),
-          ...waiting,
-          ...(m.kind === "connected" ? { reason: CONNECTED_COMPUTER_OUTAGE } : {}),
+    const work = await workVisibleTo(db, m, await machineWork(db, m, start));
+    for (const [userId, { prefs, assigned, runs, calls }] of work) {
+      if (m.kind === "connected" && !assigned && runs === 0) continue;
+      await notifyMember(
+        locked,
+        {
+          orgId: m.orgId,
+          kind: "computer_down",
+          groupKey,
+          source: { machineId: m.id, label: m.name },
+          latest: {
+            title: m.name,
+            since: start.toISOString(),
+            runs,
+            calls,
+            ...(m.kind === "connected" ? { reason: CONNECTED_COMPUTER_OUTAGE } : {}),
+          },
         },
-      });
+        { userId, prefs },
+      );
     }
   });
 }
@@ -254,40 +330,73 @@ export async function sweepConnectedComputerOutages(deps: NotificationDeps, afte
   return rows.length === SWEEP_BATCH ? (rows.at(-1)?.id ?? null) : null;
 }
 
-/** Reconnect and close the outage in one transaction, before waiting work is woken. */
-export async function noticeComputerBack(
+/** Commit the hello with the recovery intent. Delivery must never hold up the socket. */
+export async function reconnectComputer(
   deps: NotificationDeps,
   machine: Pick<MachineRow, "id">,
-  connect?: (db: Database) => Promise<void>,
+  connect: (db: Database) => Promise<void>,
 ) {
   const now = deps.now?.() ?? new Date();
-  const accepted = await withComputerOutage(deps, machine.id, async (locked, m) => {
-    const { db } = locked;
-    await connect?.(db);
-    // Most hellos follow a blip: no notification could have been sent.
-    const earliest = m.kind === "connected" ? m.lastSeenAt : outageStart(m.disconnects);
+  const accepted = await withComputerOutage(deps, machine.id, async ({ db }, m) => {
+    await connect(db);
+    const earliest = m.kind === "connected" ? (m.lastSeenAt ?? outageStart(m.disconnects)) : outageStart(m.disconnects);
     if (!earliest || now.getTime() - earliest.getTime() < DOWN_NOTICE_MS) return true;
-    const start = await currentOutage(db, m);
-    if (!start) return true;
-    const groupKey = downGroup(m.id, start);
+    const outage = await currentOutage(db, m);
+    if (!outage) return true;
     const down = await db
-      .select({ userId: notifications.userId })
+      .selectDistinct({ key: notifications.groupKey })
       .from(notifications)
-      .where(and(eq(notifications.orgId, m.orgId), eq(notifications.groupKey, groupKey)));
-    for (const { userId } of down) {
-      if (!(await getMembership(db, userId, m.orgId))) continue;
-      const waiting = await workVisibleTo(db, m, userId, start);
-      await notify(locked, {
-        orgId: m.orgId,
-        userIds: [userId],
-        kind: "computer_back",
-        groupKey: backGroup(m.id, start),
-        source: { machineId: m.id, label: m.name },
-        latest: { title: m.name, since: start.toISOString(), ...waiting },
-      });
-    }
-    if (down.length) await resolveNotifications(locked, m.orgId, { groupKey });
+      .where(and(eq(notifications.orgId, m.orgId), inArray(notifications.groupKey, outage.keys)));
+    if (!down.length) return true;
+    const keys = outage.keys.filter((key) => down.some((notice) => notice.key === key));
+    const since = outage.starts.find((start) => downGroup(m.id, start) === keys[0]) ?? outage.start;
+    await enqueue(db, {
+      orgId: m.orgId,
+      kind: COMPUTER_BACK_JOB,
+      payload: {
+        machineId: m.id,
+        since: since.toISOString(),
+        reconnectedAt: now.toISOString(),
+        keys,
+        work: await machineWork(db, m, since),
+      },
+      dedupeKey: recoveryKey(m.id, since),
+    });
     return true;
   });
   return accepted === true;
+}
+
+/** The worker retries delivery against the captured outage, even after another connection or outage. */
+export async function deliverComputerBack(deps: NotificationDeps, payload: Record<string, unknown>) {
+  const { machineId, since, reconnectedAt, keys, work } = payload as {
+    machineId: string;
+    since: string;
+    reconnectedAt: string;
+    keys: string[];
+    work: MachineWork[];
+  };
+  await withComputerOutage(deps, machineId, async (locked, m) => {
+    const { db } = locked;
+    const down = await db
+      .select({ id: notifications.id, userId: notifications.userId })
+      .from(notifications)
+      .where(and(eq(notifications.orgId, m.orgId), inArray(notifications.groupKey, keys)));
+    if (!down.length) return;
+    const recipients = await workVisibleTo(db, m, work, [...new Set(down.map((notice) => notice.userId))]);
+    for (const [userId, { prefs, runs, calls }] of recipients) {
+      await notifyMember(
+        { ...locked, now: () => new Date(reconnectedAt) },
+        {
+          orgId: m.orgId,
+          kind: "computer_back",
+          groupKey: backGroup(m.id, new Date(since)),
+          source: { machineId: m.id, label: m.name },
+          latest: { title: m.name, since, runs, calls },
+        },
+        { userId, prefs },
+      );
+    }
+    await resolveNotifications(locked, m.orgId, { ids: down.map((notice) => notice.id) });
+  });
 }

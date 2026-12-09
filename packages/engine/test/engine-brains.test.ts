@@ -2372,7 +2372,9 @@ test("a computer still gone after that moment: it waits without a word until the
   await drainOutbox(f.db, handlers, { now: new Date(Date.now() + 3 * 60_000) });
   [run] = await f.db.select().from(schema.agentRuns);
   expect(run?.status).toBe("waiting_input");
-  expect((await notes()).map((m) => m.meta.brainUnavailable)).toMatchObject([{ code: "machine_offline", machineId }]);
+  expect((await notes()).map((m) => m.meta.brainUnavailable)).toMatchObject([{ code: "machine_offline" }]);
+  expect(JSON.stringify(await notes())).not.toContain(machineId);
+  expect(run?.transcript?.offlineComputer).toEqual({ id: machineId, lastSeenAt });
   expect(await outages()).toEqual([machineId]);
 
   // Another run of the agent waiting there for the same computer adds nothing.
@@ -2493,7 +2495,7 @@ test("still asleep after the wake's wait: quiet for the outage grace, then the n
   expect(run?.status).toBe("waiting_input");
   expect((await timeline(f)).at(-1)?.meta).toMatchObject({
     bodyCode: "brain_unavailable",
-    brainUnavailable: { code: "machine_offline", machineId },
+    brainUnavailable: { code: "machine_offline" },
   });
 
   // It wakes after all: the run answers, and a later sleep's quiet wait starts its own clock.

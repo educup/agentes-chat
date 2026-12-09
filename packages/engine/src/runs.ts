@@ -376,6 +376,10 @@ export const noAiWhySql = sql<{ code?: string; model?: string } | null>`(case wh
 
 export const OFFLINE_RUN = "machine_offline";
 
+/** Older failed runs saved the computer brain's literal offline error. */
+export const publicRunError = (error: string | null) =>
+  error?.startsWith("brain_unavailable: ") && / is offline[.!]?$/.test(error) ? OFFLINE_RUN : error;
+
 /** A historical computer snapshot belongs to the run, separate from data broadcast to its conversation. */
 export const offlineComputerTranscript = (machine: { id: string; lastSeenAt?: string | null }) =>
   sql`jsonb_set(coalesce(${agentRuns.transcript}, '{}'::jsonb), '{offlineComputer}', ${JSON.stringify(machine)}::jsonb)`;
@@ -384,10 +388,11 @@ export const offlineComputerTranscript = (machine: { id: string; lastSeenAt?: st
  * The stable code (and params) of a run's stored `error`, for the app to
  * word it in the person's language; the stored text stays as the fallback.
  */
-export function runErrorDetail(error: string | null | undefined): {
+export function runErrorDetail(stored: string | null | undefined): {
   errorCode: string;
   errorParams?: Record<string, string>;
 } | null {
+  const error = publicRunError(stored ?? null);
   if (!error) return null;
   const simple = [
     OFFLINE_RUN,

@@ -558,7 +558,8 @@ function RowBody({
   // "Esperando o MacBook Air voltar": its brain's computer is offline (the card, when it says which computer).
   // Waiting for a device someone brought (a phone, another computer): its own pill, with what can be done about it.
   const deviceWait = isAgent && deviceWaitOf(meta) !== null;
-  const brainWait = isAgent && !deviceWait && Boolean(brainUnavailableOf(meta)?.machineId);
+  const brainNotice = isAgent && !deviceWait ? brainUnavailableOf(meta) : null;
+  const brainWait = Boolean(brainNotice?.machineId || brainNotice?.code === "machine_offline");
   // The root of an issue's work thread (asked an agent to implement it): the issue card.
   const issueWork = issueWorkOf(meta);
   // My own message. In the styles that keep it apart, a bubble on the right with no face or name; in the others, a row

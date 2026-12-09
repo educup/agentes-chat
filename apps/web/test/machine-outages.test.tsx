@@ -217,6 +217,11 @@ describe("Trocar o computador", () => {
   });
 });
 
+test("the channel page opts out of the React Compiler before imports", async () => {
+  const source = await Bun.file(new URL("../src/pages/ChannelPage.tsx", import.meta.url)).text();
+  expect(source.startsWith('"use no memo";')).toBe(true);
+});
+
 describe("in the chat and the sidebar", () => {
   function withNotice(state: ReturnType<typeof seedState>) {
     const base = state.messages[0] as (typeof state.messages)[number];
@@ -240,6 +245,13 @@ describe("in the chat and the sidebar", () => {
   test("the notice becomes the waiting pill, then a decided one saying the computer is back", async () => {
     const { api, state } = setup();
     withNotice(state);
+    const note = state.messages.at(-1);
+    if (!note) throw new Error("missing wait note");
+    note.agentRunId = "run-wait";
+    note.meta = { ...note.meta, brainUnavailable: { brain: "claude_code", code: "machine_offline", agentId: ADA_ID } };
+    api.devices.runComputerOutage = async (_orgId, runId) => ({
+      computer: runId === note.agentRunId ? { id: MAC, name: "MacBook Air", lastSeenAt: null } : null,
+    });
     const { sockets } = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
     await settle(10);
     const card = document.querySelector(".rq-open") as HTMLElement;
