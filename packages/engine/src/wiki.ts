@@ -1903,15 +1903,13 @@ export async function purgeDeletedWikiPages(db: Database, now = new Date()) {
       .delete(wikiPages)
       .where(and(expired, inArray(wikiPages.id, batch)))
       .returning({ id: wikiPages.id, orgId: wikiPages.orgId });
-    for (const [orgId, pages] of Object.entries(Object.groupBy(gone, (page) => page.orgId))) {
-      if (pages)
-        await removeIndexedSources(
-          tx,
-          orgId,
-          "wiki",
-          pages.map(({ id }) => id),
-        );
+    const byOrg = new Map<string, string[]>();
+    for (const { orgId, id } of gone) {
+      const ids = byOrg.get(orgId) ?? [];
+      ids.push(id);
+      byOrg.set(orgId, ids);
     }
+    for (const [orgId, ids] of byOrg) await removeIndexedSources(tx, orgId, "wiki", ids);
     return gone.length;
   });
 }
