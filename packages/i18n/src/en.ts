@@ -7940,7 +7940,7 @@ export const en = {
         credential_unreadable:
           "The saved API key can't be opened, usually because the server's secret changed after the key was saved. Paste the key again in AI keys.",
         credential_wrong_provider: "The model is from {{modelProvider}}, but the key is from {{keyProvider}}.",
-        model_unlisted: "OpenRouter no longer offers {{model}}. Pick another model in the agent's settings.",
+        model_unlisted: "The provider no longer offers {{model}}. Pick another model in the agent's settings.",
         no_ai: "The agent had no AI available.",
         person_limit: "The person who asked reached their usage limit for this month.",
         org_paused: "The workspace's agents are paused.",
@@ -10940,7 +10940,7 @@ export const en = {
       credential_revoked: "The API key was revoked",
       credential_unreadable: "The saved API key can't be opened",
       credential_wrong_provider: "The API key is from another provider",
-      model_unlisted: "OpenRouter no longer offers the model",
+      model_unlisted: "The provider no longer offers the model",
       agent_archived: "The agent was archived",
       interrupted: "Interrupted by a server restart",
       no_ai: "The agent had no AI available",
@@ -21022,6 +21022,10 @@ export const en = {
     workspaceIdPlaceholder: "Optional",
     keyValue: "API key",
     keyInvalid: "Paste the API key (at least 8 characters).",
+    vercelDefaultUnsupported:
+      "Vercel AI Gateway keys cannot be the workspace default. Choose a specific model for an agent.",
+    vercelModelRequired: "Choose a specific model when using a Vercel AI Gateway key.",
+    vercelRoutingInvalid: "Check the Vercel AI Gateway routing policy.",
     keyRefused: "The provider didn't accept this key.",
     keyNoCredit: "{{provider}} says this key has no credit. Add credit there and save it again. Nothing was saved.",
     keyDenied:

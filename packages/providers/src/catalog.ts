@@ -20,7 +20,7 @@ export interface TokenPrices {
 export interface ProviderInfo {
   label: string;
   /** The API it speaks, which picks its adapter (`createModelProviders`). */
-  protocol: "anthropic" | "openai" | "gemini" | "openrouter" | "commandcode" | "custom";
+  protocol: "anthropic" | "openai" | "gemini" | "openrouter" | "commandcode" | "vercel" | "custom";
   /** Replaces the SDK's default host. */
   baseURL?: string;
   /**
@@ -70,10 +70,14 @@ export const PROVIDERS = {
   // Claude over Anthropic Messages, the rest over Chat Completions (`commandcode.ts`).
   commandcode: { label: "Command Code", protocol: "commandcode" },
   // A workspace's own endpoint (ADR 0146): its address, API style and models live on its credential (`custom.ts`).
+  vercel: { label: "Vercel AI Gateway", protocol: "vercel" },
   custom: { label: "Other provider", protocol: "custom" },
 } as const satisfies Record<string, ProviderInfo>;
 
 export type ProviderId = keyof typeof PROVIDERS;
+
+/** Vercel needs explicit models until ADR 0285 phase 2b defines its automatic tiers. */
+export const canBeWorkspaceDefault = (provider: string) => provider !== "vercel";
 export const PROVIDER_IDS = Object.keys(PROVIDERS) as [ProviderId, ...ProviderId[]];
 
 export const isKnownProvider = (id: string): id is ProviderId => Object.hasOwn(PROVIDERS, id);
@@ -95,6 +99,8 @@ export interface ModelInfo {
   serverSideFallback: boolean;
   /** Takes a reasoning `effort` (OpenAI reasoning models). */
   reasoning?: boolean;
+  /** Aliases published in Vercel's model catalog, used to identify the model that answered. */
+  vercelAliases?: readonly string[];
   /** The provider's small, cheap model (summaries, reflection). */
   cheap?: boolean;
   /**
@@ -735,11 +741,13 @@ export const MODEL_CATALOG: Record<string, ModelInfo> = {
 };
 
 /** Models a provider lists at run time (OpenRouter's, `openrouter.ts`), beside the fixed catalog. */
-let listed = new Map<string, ModelInfo>();
+const listed = new Map<string, ModelInfo>();
 
 /** Replaces the models listed at run time. A catalog id is never shadowed. */
-export function setListedModels(models: Record<string, ModelInfo>) {
-  listed = new Map(Object.entries(models).filter(([id]) => !Object.hasOwn(MODEL_CATALOG, id)));
+export function setListedModels(models: Record<string, ModelInfo>, provider: "openrouter" | "vercel" = "openrouter") {
+  for (const [id, info] of listed) if (info.provider === provider) listed.delete(id);
+  for (const [id, info] of Object.entries(models))
+    if (info.provider === provider && !Object.hasOwn(MODEL_CATALOG, id)) listed.set(id, info);
 }
 
 /**
@@ -954,8 +962,8 @@ const atPeak = (hours: readonly (readonly [number, number])[], at: Date) => {
  * Cost in nano-USD of one call made at `at`. Throws for models outside the catalog (we never make a call we
  * can't price).
  */
-export function costNanoUsd(model: string, usage: ModelUsage, at = new Date()): number {
-  const info = infoOf(model);
+export function costNanoUsd(model: string | ModelInfo, usage: ModelUsage, at = new Date()): number {
+  const info = typeof model === "string" ? infoOf(model) : model;
   const prompt = usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens;
   return tokensCost(
     info.longContext && prompt > info.longContext.aboveInputTokens ? info.longContext.prices : pricesAt(info, at),
@@ -977,12 +985,12 @@ export function summedCostNanoUsd(model: string, usage: ModelUsage): number {
  * at the output rate, long-context prices when the prompt may cross the threshold.
  */
 export function maxCostNanoUsd(
-  model: string,
+  model: string | ModelInfo,
   promptTokens: number,
   maxOutputTokens: number,
   longCache = false,
 ): number {
-  const info = infoOf(model);
+  const info = typeof model === "string" ? infoOf(model) : model;
   const p =
     info.longContext && promptTokens > info.longContext.aboveInputTokens ? info.longContext.prices : info.prices;
   const write = longCache ? Math.max(p.cacheWrite, LONG_CACHE_WRITE * p.input) : p.cacheWrite;
@@ -990,8 +998,13 @@ export function maxCostNanoUsd(
 }
 
 /** Output tokens that fit in `nanoUsd` after paying for the prompt (worst case), or 0. */
-export function outputTokensWithin(model: string, promptTokens: number, nanoUsd: number, longCache = false): number {
-  const info = infoOf(model);
+export function outputTokensWithin(
+  model: string | ModelInfo,
+  promptTokens: number,
+  nanoUsd: number,
+  longCache = false,
+): number {
+  const info = typeof model === "string" ? infoOf(model) : model;
   const p =
     info.longContext && promptTokens > info.longContext.aboveInputTokens ? info.longContext.prices : info.prices;
   const write = longCache ? Math.max(p.cacheWrite, LONG_CACHE_WRITE * p.input) : p.cacheWrite;

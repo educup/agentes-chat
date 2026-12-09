@@ -474,7 +474,7 @@ export function runErrorDetail(error: string | null | undefined): {
     };
   }
   if (error.startsWith("No provider registered for ")) return { errorCode: "run.our_error" };
-  const unlisted = /^OpenRouter doesn't list (.+) anymore\./.exec(error);
+  const unlisted = /^(?:OpenRouter|Vercel AI Gateway) doesn't list (.+) anymore\./.exec(error);
   if (unlisted) return { errorCode: "run.model_unlisted", errorParams: { model: unlisted[1] as string } };
   return { errorCode: "run.failed", errorParams: { detail: error.slice(0, 300) } };
 }

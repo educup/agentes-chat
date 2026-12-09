@@ -474,6 +474,13 @@ export const usageRecords = pgTable(
     /** Model that actually answered (may differ from the requested one after a server-side fallback). */
     model: text().notNull(),
     requestedModel: text().notNull(),
+    /** Vercel's observed upstream and its own billing figures, separate from local budget spend (ADR 0285). */
+    gatewayUsage: jsonb().$type<{
+      finalProvider?: string;
+      costNanoUsd?: number;
+      marketCostNanoUsd?: number;
+      isByok?: boolean;
+    }>(),
     inputTokens: integer().notNull(),
     outputTokens: integer().notNull(),
     cacheReadTokens: integer().notNull().default(0),

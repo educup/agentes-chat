@@ -39,6 +39,7 @@ import {
   stableToolsFirst,
   withoutImages,
 } from "./types";
+import { isVercelModel, type VercelWireOptions } from "./vercel-wire";
 
 /**
  * OpenRouter (ADR 0087): one key for many makers' models, over OpenAI's Chat Completions. Its models come from its
@@ -51,7 +52,7 @@ const ATTRIBUTION = { "HTTP-Referer": "https://agentes.chat", "X-OpenRouter-Titl
 
 /** An OpenRouter model id (`z-ai/glm-5.3`, `~z-ai/glm-latest`): the catalog's ids have a slash only on Command Code's. */
 export const isOpenRouterModel = (model: string) =>
-  model.includes("/") && !isCustomModel(model) && !model.startsWith("commandcode:");
+  model.includes("/") && !isCustomModel(model) && !model.startsWith("commandcode:") && !model.startsWith("vercel:");
 
 /**
  * A model's provider: a workspace endpoint's by its id, the catalog's or the list's, else OpenRouter's by the id's
@@ -60,7 +61,9 @@ export const isOpenRouterModel = (model: string) =>
 export const modelProvider = (model: string) =>
   isCustomModel(model)
     ? "custom"
-    : (modelInfo(model)?.provider ?? (isOpenRouterModel(model) ? "openrouter" : undefined));
+    : isVercelModel(model)
+      ? "vercel"
+      : (modelInfo(model)?.provider ?? (isOpenRouterModel(model) ? "openrouter" : undefined));
 
 /**
  * The good picks, shown first: capable with tools and cheap. Each is a family's `~…-latest` alias, which follows the
@@ -408,7 +411,9 @@ function toMessages(request: ModelRequest, claude: boolean, pictures = false): M
       );
       // Its own reasoning goes back unchanged, as OpenRouter asks; another provider's can't be replayed here.
       const details = parts.flatMap((b) =>
-        b.type === "opaque" && b.provider === "openrouter" && Array.isArray(b.data.details) ? b.data.details : [],
+        !vercel && b.type === "opaque" && b.provider === "openrouter" && Array.isArray(b.data.details)
+          ? b.data.details
+          : [],
       );
       out.push({
         role: "assistant",
@@ -481,13 +486,16 @@ function effortRefusal(error: unknown): { wanted: string; supported: string[] } 
 /** What each endpoint said it takes, per `${baseURL}|${model}`: learned once, so the refusal costs one turn, not every. */
 const effortSupport = new Map<string, readonly string[]>();
 
-function toBody(request: ModelRequest, compatible: boolean, pictures = false) {
+function toBody(request: ModelRequest, compatible: boolean, pictures: boolean, vercel?: VercelWireOptions) {
   const claude = !compatible && isClaude(request.model);
   const reasoning = compatible ? undefined : reasoningFor(request.effort, modelInfo(request.model));
   // A workspace endpoint (#432): Chat Completions' own `reasoning_effort`, which OpenAI, vLLM, LiteLLM and most gateways
   // take. `none` is left out, since not every model can turn thinking off, and so is a request with no effort.
-  const reasoningEffort =
-    compatible && request.effort && request.effort !== "none" ? effortWithin(request.effort) : undefined;
+  const reasoningEffort = vercel
+    ? vercel.reasoningEffort
+    : compatible && request.effort && request.effort !== "none"
+      ? effortWithin(request.effort)
+      : undefined;
   return {
     model: request.model,
     messages: toMessages(request, claude, pictures),
@@ -502,6 +510,7 @@ function toBody(request: ModelRequest, compatible: boolean, pictures = false) {
           })),
         }
       : {}),
+    ...(vercel ? { providerOptions: vercel.providerOptions } : {}),
     ...(reasoning ? { reasoning } : {}),
     ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
     ...(request.outputSchema
@@ -612,14 +621,15 @@ export function createOpenRouterProvider(
      * `images`: its model reads pictures, so a tool result's pictures go to it (PDFs still go as their text).
      */
     compatible?: { id: string; baseURL: string; images?: boolean };
+    vercel?: VercelWireOptions;
   } = {},
 ): ModelProvider {
-  const compatible = options.compatible;
+  const { compatible, vercel } = options;
   return {
     id: compatible?.id ?? "openrouter",
     async stream(input, { apiKey, onDelta }): Promise<ModelResult> {
       const request = laidOut(input);
-      const pictures = compatible?.images === true;
+      const pictures = (vercel?.info.images ?? compatible?.images) === true;
       const partial: PartialUsage = {
         inputTokens: null,
         cacheReadTokens: 0,
@@ -640,10 +650,11 @@ export function createOpenRouterProvider(
           ...(compatible ? {} : { defaultHeaders: ATTRIBUTION }),
           maxRetries: options.maxRetries ?? 2,
           fetch: options.fetch,
+          ...(vercel ? { logLevel: "off" as const } : {}),
         });
         // An effort the endpoint refused before goes out already mapped, so only the first turn pays for learning it.
-        const body = toBody(request, compatible !== undefined, pictures) as unknown as Record<string, unknown>;
-        const supportKey = compatible ? `${compatible.baseURL}|${request.model}` : undefined;
+        const body = toBody(request, compatible !== undefined, pictures, vercel) as unknown as Record<string, unknown>;
+        const supportKey = compatible && !vercel ? `${compatible.baseURL}|${request.model}` : undefined;
         const support = supportKey ? effortSupport.get(supportKey) : undefined;
         const asked = typeof body.reasoning_effort === "string" ? body.reasoning_effort : undefined;
         if (support && asked) {
@@ -667,6 +678,7 @@ export function createOpenRouterProvider(
           stream = await open(body);
         }
         for await (const raw of stream) {
+          vercel?.onEvent(raw);
           const chunk = raw as unknown as Chunk;
           if (typeof chunk.model === "string" && chunk.model) model = chunk.model;
           if (chunk.usage) usage = chunk.usage;
@@ -705,7 +717,9 @@ export function createOpenRouterProvider(
         }
         if (!finish) throw new ProviderError("could not read the model's reply: the stream ended early", true);
         const content: ContentBlock[] = [
-          ...(details.length > 0 ? [{ type: "opaque" as const, provider: "openrouter", data: { details } }] : []),
+          ...(!vercel && details.length > 0
+            ? [{ type: "opaque" as const, provider: "openrouter", data: { details } }]
+            : []),
           ...(text ? [{ type: "text" as const, text }] : []),
           ...calls.flatMap((c, i) => {
             if (!c) return [];

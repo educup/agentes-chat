@@ -17534,7 +17534,7 @@
     "value": "The model is from {{modelProvider}}, but the key is from {{keyProvider}}."
   },
   "agentPage.activity.errors.model_unlisted": {
-    "value": "OpenRouter no longer offers {{model}}. Pick another model in the agent's settings."
+    "value": "The provider no longer offers {{model}}. Pick another model in the agent's settings."
   },
   "agentPage.activity.errors.no_ai": {
     "value": "The agent had no AI available."
@@ -24350,7 +24350,7 @@
     "value": "The API key is from another provider"
   },
   "routines.code.model_unlisted": {
-    "value": "OpenRouter no longer offers the model"
+    "value": "The provider no longer offers the model"
   },
   "routines.code.agent_archived": {
     "value": "The agent was archived"
@@ -48642,6 +48642,15 @@
   },
   "settings.keyInvalid": {
     "value": "Paste the API key (at least 8 characters)."
+  },
+  "settings.vercelDefaultUnsupported": {
+    "value": "Vercel AI Gateway keys cannot be the workspace default. Choose a specific model for an agent."
+  },
+  "settings.vercelModelRequired": {
+    "value": "Choose a specific model when using a Vercel AI Gateway key."
+  },
+  "settings.vercelRoutingInvalid": {
+    "value": "Check the Vercel AI Gateway routing policy."
   },
   "settings.keyRefused": {
     "value": "The provider didn't accept this key."
