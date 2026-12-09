@@ -26,6 +26,10 @@ async function session() {
       },
     ],
   }));
+  server.registerTool("get_image", { description: "Get an image and its metadata" }, async () => ({
+    content: [{ type: "resource" as const, resource: { uri: "repo://acme/app/logo.png", blob: "iVBORw0KGgo=" } }],
+    structuredContent: { width: 32 },
+  }));
   const [client, transport] = InMemoryTransport.createLinkedPair();
   await server.connect(transport);
   return mcpSessionOver(client);
@@ -36,10 +40,19 @@ test("a file sent as an embedded resource reaches the agent as its text; a binar
   const out = await s.callTool("get_file_contents", {});
   expect(out.isError).toBe(false);
   expect(out.content).toBe("successfully downloaded text file (SHA: 34f0320)\n# Early access\n\nSign-up is open.");
-  expect(out.files?.map((file) => [file.name, file.contentType, Buffer.from(file.bytes).toString("base64")])).toEqual([
-    ["logo.png", "image/png", "iVBORw0KGgo="],
-  ]);
+  expect(out.files).toEqual([{ name: "logo.png", contentType: "image/png", base64: "iVBORw0KGgo=" }]);
   await s.close();
+});
+
+test("a binary resource also keeps the result's structured data", async () => {
+  const s = await session();
+  try {
+    const out = await s.callTool("get_image", {});
+    expect(out.content).toBe('{"width":32}');
+    expect(out.files).toEqual([{ name: "logo.png", base64: "iVBORw0KGgo=" }]);
+  } finally {
+    await s.close();
+  }
 });
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff]);

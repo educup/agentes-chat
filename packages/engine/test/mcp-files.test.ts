@@ -116,7 +116,7 @@ test("an embedded resource sent as bytes is kept in the Drive under its own name
   const { content, fileOf } = await world({
     content: "Attachment of message 18c",
     isError: false,
-    files: [{ name: "faktura-1042.pdf", contentType: "application/pdf", bytes: PDF }],
+    files: [{ name: "faktura-1042.pdf", contentType: "application/pdf", base64: base64url(PDF) }],
   });
   expect(content).toContain('Attachment of message 18c\n{"file":"faktura-1042.pdf","savedAs":"file ');
   const file = await fileOf(savedId(content));
@@ -129,4 +129,30 @@ test("an answer with no file in it reaches the agent as the server sent it", asy
   const plain = JSON.stringify({ id: "18c", data: "hello", size: 99, threads: [{ snippet: "Faktura" }] });
   const { content } = await world({ content: plain, isError: false });
   expect(content).toContain(plain);
+});
+
+test("short sized attachments keep their bytes and leave non-file records intact", async () => {
+  const bytes = Buffer.from([0x01, 0x02, 0x03]);
+  const other = { name: "partial.pdf", size: 400, data: "A".repeat(256) };
+  const { content, fileOf } = await world({
+    content: JSON.stringify({ other, attachment: { size: bytes.length, data: base64url(bytes) } }),
+    isError: false,
+  });
+  expect(content).toContain(JSON.stringify(other));
+  const file = await fileOf(savedId(content));
+  expect(Buffer.from(file.bytes)).toEqual(bytes);
+});
+
+test("a long result still carries the embedded file and reports invalid bytes", async () => {
+  const { content, fileOf } = await world({
+    content: "x".repeat(MAX_RESULT_CHARS),
+    isError: false,
+    files: [
+      { name: "broken.pdf", base64: "invalid!" },
+      { name: "invoice.pdf", contentType: "application/pdf", base64: base64url(PDF) },
+    ],
+  });
+  expect(content).toContain("The server sent invalid file bytes.");
+  const file = await fileOf(savedId(content));
+  expect(Buffer.from(file.bytes)).toEqual(Buffer.from(PDF));
 });

@@ -71,7 +71,7 @@ export interface McpCallResult {
   images?: ToolImage[];
   /** A Composio action's answer as Composio gave it (files and all), for `keepComposioFiles`. */
   data?: unknown;
-  /** The result's embedded resources sent as bytes (`blob`), for `keepServerFiles`: never shown to the model as text. */
+  /** Embedded resource blobs for `keepServerFiles`. The encoded bytes never reach the model. */
   files?: McpFile[];
   /** The result's own `_meta`, as the server sent it: what it says of its answer beside the content. */
   meta?: Record<string, unknown>;
@@ -118,7 +118,7 @@ const NO_OUTPUT_VALIDATION: jsonSchemaValidator = {
 export interface McpFile {
   name: string;
   contentType?: string;
-  bytes: Uint8Array;
+  base64: string;
 }
 
 type McpContent = {
@@ -140,7 +140,7 @@ function resourceFile(resource: NonNullable<McpContent["resource"]>): McpFile | 
   return {
     name: last ? decodeURIComponentSafe(last).slice(0, 200) : "file",
     ...(typeof resource.mimeType === "string" ? { contentType: resource.mimeType } : {}),
-    bytes: decodeBase64(resource.blob),
+    base64: resource.blob,
   };
 }
 
@@ -231,8 +231,7 @@ export async function mcpSessionOver(transport: Transport): Promise<McpSession> 
         }
         return [pictures.notes.get(i) ?? `[${c.type}]`];
       });
-      if (parts.length === 0 && files.length === 0 && res.structuredContent !== undefined)
-        parts.push(JSON.stringify(res.structuredContent));
+      if (parts.length === 0 && res.structuredContent !== undefined) parts.push(JSON.stringify(res.structuredContent));
       return {
         content: parts.join("\n"),
         isError: res.isError === true,
@@ -976,7 +975,13 @@ const stringOf = (v: Record<string, unknown>, keys: string[]) =>
   keys.map((k) => v[k]).find((s): s is string => typeof s === "string" && s.trim() !== "");
 
 /** How many bytes a base64 or base64url text holds, without decoding it. */
-const base64Bytes = (text: string) => Math.floor((text.replace(/=+$/, "").length * 3) / 4);
+function base64Bytes(text: string): number | null {
+  if (text === "") return 0;
+  if (!BASE64.test(text)) return null;
+  const unpadded = text.replace(/=+$/, "").length;
+  if (unpadded % 4 === 1 || (unpadded !== text.length && text.length % 4 !== 0)) return null;
+  return Math.floor((unpadded * 3) / 4);
+}
 
 /**
  * A file's bytes inline in a server's answer, as base64: beside their exact size (the Gmail API's attachment body,
@@ -987,9 +992,13 @@ function inlineBytes(v: Record<string, unknown>): string | null {
     const value = v[key];
     if (typeof value !== "string" || value === "") continue;
     const text = value.replace(/\s+/g, "");
-    if (!BASE64.test(text)) continue;
-    if (typeof v.size === "number" && base64Bytes(text) === v.size) return text;
-    if (text.length >= UNSIZED_FILE_CHARS && (stringOf(v, FILE_NAME) || stringOf(v, FILE_TYPE))) return text;
+    const bytes = base64Bytes(text);
+    if (!bytes) continue;
+    if (typeof v.size === "number") {
+      if (bytes === v.size) return text;
+    } else if (text.length >= UNSIZED_FILE_CHARS && (stringOf(v, FILE_NAME) || stringOf(v, FILE_TYPE))) {
+      return text;
+    }
   }
   return null;
 }
@@ -1045,21 +1054,21 @@ async function keepFile(
 /** Walks an answer, putting what `keep` makes of each record it takes for a file in that record's place. */
 async function replaceFiles(
   value: unknown,
-  fileOf: (v: Record<string, unknown>) => boolean,
-  keep: (v: Record<string, unknown>) => Promise<unknown>,
+  keep: (v: Record<string, unknown>) => Promise<KeptFile> | null,
   depth = 0,
 ): Promise<unknown> {
   // Past this depth nothing is shown: a link or a file's bytes down there would otherwise reach the model.
   if (depth > 12) return "…";
   if (Array.isArray(value)) {
     const out: unknown[] = [];
-    for (const item of value) out.push(await replaceFiles(item, fileOf, keep, depth + 1));
+    for (const item of value) out.push(await replaceFiles(item, keep, depth + 1));
     return out;
   }
   if (!isRecord(value)) return value;
-  if (fileOf(value)) return keep(value);
-  const out: Record<string, unknown> = {};
-  for (const [key, item] of Object.entries(value)) out[key] = await replaceFiles(item, fileOf, keep, depth + 1);
+  const file = keep(value);
+  if (file) return file;
+  const out: Record<string, unknown> = Object.create(null);
+  for (const [key, item] of Object.entries(value)) out[key] = await replaceFiles(item, keep, depth + 1);
   return out;
 }
 
@@ -1096,7 +1105,26 @@ export async function keepComposioFiles(
     }
     return keepFile(deps.artifacts, ctx, { name, bytes: bytes.data, contentType: bytes.contentType }, from);
   };
-  return JSON.stringify(await replaceFiles(result.data ?? {}, isFile, keep));
+  return JSON.stringify(await replaceFiles(result.data ?? {}, (value) => (isFile(value) ? keep(value) : null)));
+}
+
+async function keepEncodedFile(
+  artifacts: ArtifactDeps | undefined,
+  ctx: ToolContext,
+  file: McpFile,
+  from: string,
+): Promise<KeptFile> {
+  const base64 = file.base64.replace(/\s+/g, "");
+  const size = base64Bytes(base64);
+  if (size === null) return { file: file.name, error: "The server sent invalid file bytes." };
+  if (size > ARTIFACT_LIMITS.fileBytes)
+    return { file: file.name, error: `The file is too large (max ${formatBytes(ARTIFACT_LIMITS.fileBytes)}).` };
+  return keepFile(
+    artifacts,
+    ctx,
+    { name: file.name, contentType: file.contentType, bytes: decodeBase64(base64) },
+    from,
+  );
 }
 
 /**
@@ -1112,7 +1140,7 @@ export async function keepServerFiles(
   from: string,
 ): Promise<McpCallResult> {
   let content = result.content;
-  if (content.length >= UNSIZED_FILE_CHARS && /^\s*[[{]/.test(content)) {
+  if (/^\s*[[{]/.test(content)) {
     let parsed: unknown;
     try {
       parsed = JSON.parse(content);
@@ -1123,32 +1151,33 @@ export async function keepServerFiles(
     const kept =
       parsed === undefined
         ? undefined
-        : await replaceFiles(
-            parsed,
-            (v) => inlineBytes(v) !== null,
-            (v) => {
-              found = true;
-              const named = stringOf(v, FILE_NAME);
-              const contentType = stringOf(v, FILE_TYPE);
-              const bytes = decodeBase64(inlineBytes(v) ?? "");
-              return keepFile(
-                artifacts,
-                ctx,
-                {
-                  name: named ? named.trim().slice(0, 200) : "attachment",
-                  bytes,
-                  ...(contentType ? { contentType } : {}),
-                },
-                from,
-              );
-            },
-          );
+        : await replaceFiles(parsed, (v) => {
+            const base64 = inlineBytes(v);
+            if (base64 === null) return null;
+            found = true;
+            const named = stringOf(v, FILE_NAME);
+            const contentType = stringOf(v, FILE_TYPE);
+            return keepEncodedFile(
+              artifacts,
+              ctx,
+              {
+                name: named ? named.trim().slice(0, 200) : "attachment",
+                base64,
+                ...(contentType ? { contentType } : {}),
+              },
+              from,
+            );
+          });
     if (found) content = JSON.stringify(kept);
   }
   if (result.files?.length) {
     const lines: string[] = [];
-    for (const file of result.files) lines.push(JSON.stringify(await keepFile(artifacts, ctx, file, from)));
-    content = [content, ...lines].filter(Boolean).join("\n");
+    for (const file of result.files) lines.push(JSON.stringify(await keepEncodedFile(artifacts, ctx, file, from)));
+    const summary = lines.join("\n");
+    content =
+      content.length + summary.length >= MAX_RESULT_CHARS
+        ? [summary, content].filter(Boolean).join("\n")
+        : [content, summary].filter(Boolean).join("\n");
   }
   if (content === result.content && !result.files) return result;
   const { files: _files, ...rest } = result;
