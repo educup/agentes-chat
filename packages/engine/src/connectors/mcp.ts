@@ -336,7 +336,7 @@ function jsonRpcText(text: string): string | null {
 const wireLimitError = () => new Error(`The MCP response exceeds ${formatBytes(CONNECTOR_RESPONSE_BYTES)}.`);
 
 /** Count raw bytes before decoding or buffering any event. Each blank line starts a fresh budget. */
-function limitSseEvents(): TransformStream<Uint8Array, Uint8Array> {
+function limitSseEvents(): TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>> {
   let bytes = 0;
   let blank = true;
   let afterCr = false;
