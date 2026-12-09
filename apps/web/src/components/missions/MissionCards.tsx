@@ -1193,8 +1193,7 @@ export function TaskNoticeLine({ message }: { message: Message }) {
   const onComputer = computer?.folderPick && computer.canManage && requestId ? computer : null;
   if (!notice) return null;
   // A folder request (ADR 0036 §8): the server sends `path` and `computer`; the agent is the note's author.
-  const author =
-    message.author.type === "agent" && message.author.id ? (dir.agentName(message.author.id) ?? "") : "";
+  const author = message.author.type === "agent" && message.author.id ? (dir.agentName(message.author.id) ?? "") : "";
   const p = notice.code.startsWith("machine_access_")
     ? { agent: author, folder: notice.params.path ? folderName(notice.params.path) : "", ...notice.params }
     : notice.params;
