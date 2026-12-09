@@ -10,7 +10,7 @@ import {
 } from "@agenteschat/engine";
 import { createLogger } from "../src/logger";
 import { operatorFetch } from "../src/operator/app";
-import { type Browser, browser, createTestServer, signUp, type TestServer } from "./harness";
+import { type Browser, browser, createTestServer, joinByInvitation, signUp, type TestServer } from "./harness";
 
 const OPERATOR = "operator-test-token-".padEnd(48, "x");
 const BRIDGE = "bridge-test-token-".padEnd(48, "y");
@@ -577,12 +577,8 @@ test("owner-only workspace creation disables new accounts on the surface, even w
 });
 
 test("owner-only workspace creation still lets an existing member link from the surface", async () => {
-  const member = browser(t);
   const email = "surface-member@example.com";
-  await signUp(member, email);
-  const [account] = await t.db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, email));
-  if (!account) throw new Error("missing member");
-  await t.db.insert(schema.organizationMembers).values({ orgId: anaOrg, userId: account.id, role: "member" });
+  const member = await joinByInvitation(t, ana, anaOrg, email);
 
   const config = { ...t.config, WORKSPACE_CREATION: "owner" as const };
   const fetch = operatorFetch({

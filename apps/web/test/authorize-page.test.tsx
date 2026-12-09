@@ -344,6 +344,7 @@ describe("/autorizar: an AI app asks to act as this person (ADR 0119)", () => {
     expect(link.getAttribute("href")).toBe("/onboarding");
     await click(link);
     expect(router.state.location.pathname).toBe("/onboarding");
+    expect(within(document.body).getByRole("heading", { name: "Confira seu e-mail" })).toBeTruthy();
   });
 
   test("when the server reserves creation for its owner, directs a person with no workspace to an invitation", async () => {

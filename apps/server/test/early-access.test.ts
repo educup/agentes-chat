@@ -10,6 +10,7 @@ import {
   GOOGLE_BACK,
   GOOGLE_ENV,
   googleSignIn,
+  joinByInvitation,
   signUp,
   type TestServer,
   unconfirm,
@@ -440,10 +441,14 @@ test("owner deletion warns before confirmation and workspace ownership does not 
   const made = await makeWorkspace(owner, "Shared");
   expect(made.status).toBe(201);
   const { organization } = (await made.json()) as { organization: { id: string } };
-  const successor = browser(t);
-  await signUp(successor, "successor@acme.test");
+  const successor = await joinByInvitation(t, owner, organization.id, "successor@acme.test");
   const successorId = (await me(successor)).id;
-  await t.db.insert(schema.organizationMembers).values({ orgId: organization.id, userId: successorId, role: "owner" });
+  const promoted = await owner(`/api/app/organizations/${organization.id}/members/${successorId}`, {
+    method: "PATCH",
+    json: { role: "owner" },
+  });
+  expect(promoted.status).toBe(204);
+  expect((await me(successor)).canCreateWorkspace).toBe(false);
   const preview = await owner("/api/app/account/deletion");
   expect(preview.status).toBe(200);
   expect(await preview.json()).toMatchObject({ serverOwner: true, workspaceCreationRestricted: true, soleOwner: [] });
