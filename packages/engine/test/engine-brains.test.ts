@@ -3165,7 +3165,7 @@ test("a routine interrupted after its CLI ran a tool writes a safe failure to hi
   await computerAgent(f);
   const { brain } = scriptedComputerBrain(() => [
     { type: "tool_call", id: "read", name: "Bash", input: { command: "step" }, executed: { content: "ok" } },
-    { type: "error", code: "runner_failed", message: "Cannot fork /private/example/worker", retryable: false },
+    { type: "error", code: "claude_failed", message: "Cannot fork /private/example/worker", retryable: false },
   ]);
   const handlers = createJobHandlers({
     ...f.jobDeps,
@@ -3177,7 +3177,7 @@ test("a routine interrupted after its CLI ran a tool writes a safe failure to hi
   await drainOutbox(f.db, handlers);
   const agentRun = await agentRunRow(f, row.agentRunId);
   expect(agentRun.status).toBe("failed");
-  expect(agentRun.error).toStartWith("brain_interrupted: Cannot fork");
+  expect(runErrorDetail(agentRun.error)?.errorParams?.code).toBe("claude_failed");
   expect(await routineRunRow(f, row.id)).toMatchObject({ status: "failed", code: "cli_failed", summary: "" });
   const [history] = await listRoutineRuns(f.db, f.owner.id, f.org.id, routine.id);
   expect(history).toMatchObject({

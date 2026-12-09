@@ -456,10 +456,11 @@ export function runErrorDetail(stored: string | null | undefined): {
   const brain = /^(brain_interrupted|brain_unavailable): ?/.exec(error);
   if (brain) {
     const detail = error.slice(brain[0].length);
-    const offline = detail.startsWith("machine_offline: ");
+    const cause = /^cause=([a-z][a-z0-9_]{0,63}): |^(machine_offline): /.exec(detail);
+    const code = cause?.[1] ?? cause?.[2];
     return {
       errorCode: `run.${brain[1]}`,
-      errorParams: offline ? { code: "machine_offline", detail: detail.slice("machine_offline: ".length) } : { detail },
+      errorParams: cause && code ? { code, detail: detail.slice(cause[0].length) } : { detail },
     };
   }
   const standing = standingErrorDetail(error);
@@ -512,7 +513,7 @@ export function classifyRoutineBrainFailure(
   error: string | null | undefined,
   code: string | null | undefined,
   storedBrain: string | null | undefined,
-): { code: string; params?: { brain: string; detail?: string } } | null {
+): { code: string; summary?: string; params?: { brain: string; detail?: string } } | null {
   const parsed = runErrorDetail(error);
   const params = parsed?.errorParams;
   const unavailable = parsed?.errorCode === "run.brain_unavailable";
@@ -528,14 +529,18 @@ export function classifyRoutineBrainFailure(
   if (unavailable || code === "brain_unavailable") {
     return { code: !code || code === "cli_failed" || isCliFailure(code) ? "brain_unavailable" : code };
   }
-  const cli =
-    code === "cli_failed" ||
-    parsed?.errorCode.startsWith("run.cli_") ||
-    (code && isCliFailure(code)) ||
-    (interrupted && storedKind);
-  if (!cli) return interrupted ? { code: code ?? "brain_interrupted" } : null;
-  const kind = (interrupted ? storedKind : undefined) ?? (code ? CLI_CODES[code] : undefined);
-  const named = parsed?.errorCode.startsWith("run.cli_") && params?.brain;
+  // The kind of brain says what was running. The error's own code says what failed it.
+  const sourceCode = interrupted ? (params?.code ?? code) : code;
+  const cliKind = sourceCode && isCliFailure(sourceCode) ? CLI_CODES[sourceCode] : undefined;
+  const isCliError = parsed?.errorCode.startsWith("run.cli_");
+  if (!isCliError && !cliKind && sourceCode !== "cli_failed") {
+    if (!interrupted) return null;
+    if (!sourceCode || sourceCode === "brain_interrupted") return { code: "brain_interrupted" };
+    const summary = params?.detail ? cliErrorWords(params.detail) : "";
+    return summary ? { code: sourceCode, summary } : { code: sourceCode };
+  }
+  const kind = cliKind ?? (interrupted ? storedKind : undefined);
+  const named = isCliError && params?.brain;
   const brain = named && Object.values(BRAIN_NAMES).includes(named) ? named : kind && BRAIN_NAMES[kind];
   if (!brain) return { code: "cli_failed" };
   const words = named || interrupted ? (params?.detail ?? "") : "";

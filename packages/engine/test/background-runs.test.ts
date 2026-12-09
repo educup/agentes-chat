@@ -413,7 +413,7 @@ describe("a routine's background run never posts by itself", () => {
     expect(await routineRunById(routineRun.id)).toMatchObject({ status: "failed", code: "interrupted" });
   });
 
-  test("a CLI cut off after a tool ran: nothing posted, the ledger keeps a safe diagnosis", async () => {
+  test("an executor failure after a tool ran keeps its own diagnosis without posting", async () => {
     let checks = 0;
     const env: ToolSource = {
       name: "env",
@@ -451,10 +451,25 @@ describe("a routine's background run never posts by itself", () => {
     expect((await runById(run.id))?.status).toBe("failed");
     expect(await agentMessages()).toEqual([]);
     expect(f.provider.calls).toHaveLength(0);
-    expect(ends()).toEqual([{ runId: run.id, status: "failed", code: "cli_failed" }]);
-    expect(await routineRunById(routineRun.id)).toMatchObject({ status: "failed", code: "cli_failed", summary: "" });
-    const [record] = await listRoutineRuns(f.db, f.owner.id, f.org.id, routine.id);
-    expect(record).toMatchObject({ code: "cli_failed", codeParams: { brain: "Claude Code" }, summary: "" });
+    const detail = "Claude Code exited";
+    const record = { status: "failed", code: "executor_crashed", summary: detail };
+    expect(ends()).toEqual([{ runId: run.id, status: "failed", code: "executor_crashed", detail }]);
+    expect(await routineRunById(routineRun.id)).toMatchObject(record);
+    const read = () => listRoutineRuns(f.db, f.owner.id, f.org.id, routine.id);
+    expect((await read())[0]).toMatchObject(record);
+
+    // A worker can exit after storing the agent error but before closing the ledger.
+    await f.db
+      .update(schema.agentRuns)
+      .set({ updatedAt: new Date(Date.now() - 300_000) })
+      .where(eq(schema.agentRuns.id, run.id));
+    await f.db
+      .update(schema.routineRuns)
+      .set({ status: "started", code: null, summary: "", finishedAt: null })
+      .where(eq(schema.routineRuns.id, routineRun.id));
+    expect(await ledger.reapRoutineRuns({ db: f.db, pubsub: f.pubsub })).toBe(1);
+    expect(await routineRunById(routineRun.id)).toMatchObject(record);
+    expect((await read())[0]).toMatchObject(record);
   });
 
   test("near its cap a model run is told once to wrap up, with its tools still there", async () => {

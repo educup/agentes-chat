@@ -1985,15 +1985,21 @@ async function executeRunInner(
       reason,
       ...(reason === NO_AI && ledger?.detail ? { code: ledger.detail, ...(model ? { model } : {}) } : {}),
     });
+    // Keep the cause separate from the words so a recovered ledger closes with the same diagnosis.
+    const cause = ledger?.code;
+    const storedError =
+      cause && /^[a-z][a-z0-9_]{0,63}$/.test(cause)
+        ? reason.replace(/^brain_interrupted: /, `brain_interrupted: cause=${cause}: `)
+        : reason;
     const failed = await transitionRun(db, run.id, "running", "failed", {
-      error: reason,
+      error: storedError,
       ...(machine
         ? { transcript: offlineComputerTranscript({ id: machine.id, lastSeenAt: machine.lastSeenAt?.toISOString() }) }
         : {}),
       ...(brainFailure ? { failure: brainFailure } : {}),
     });
     if (failed)
-      await closeRoutine({ status: "failed", ...routineFailureEnd(reason, brainPlan?.kind ?? run.brain, ledger) });
+      await closeRoutine({ status: "failed", ...routineFailureEnd(storedError, brainPlan?.kind ?? run.brain, ledger) });
     await publishChannelEvent(deps.pubsub, event("failed", reason));
     await finished("failed", reason);
     // An archived agent answers nobody, nor does a paused workspace or agent; any other failure leaves the

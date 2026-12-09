@@ -71,7 +71,7 @@ export function routineFailureEnd(
 ): { code: string; detail?: string } {
   const code = ledger?.code ?? routineFailureCode(error);
   const diagnosis = classifyRoutineBrainFailure(error, code, brain);
-  if (diagnosis) return { code: diagnosis.code };
+  if (diagnosis) return { code: diagnosis.code, ...(diagnosis.summary ? { detail: diagnosis.summary } : {}) };
   const detail = ledger ? ledger.detail : runErrorDetail(error)?.errorParams?.detail;
   return detail ? { code, detail } : { code };
 }

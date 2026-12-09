@@ -126,7 +126,8 @@ test("recovered and historical CLI interruptions keep subprocess output out of r
   f = await setup();
   const routine = await channelRoutine(f);
   const run = await fire(f, routine.id, minutesFromNow(-30));
-  const error = "brain_interrupted: Cannot fork /private/example/worker token=example";
+  const words = "Cannot fork /private/example/worker token=example";
+  const error = `brain_interrupted: cause=codex_failed: ${words}`;
   await f.db
     .update(schema.agentRuns)
     .set({ status: "failed", error, brain: "codex", updatedAt: minutesFromNow(-10) })
@@ -139,10 +140,14 @@ test("recovered and historical CLI interruptions keep subprocess output out of r
     brain: "codex",
     summary: "",
   });
-  // An older row can also have copied the error to the summary.
+  // Older runs may have the CLI's code only in the ledger and raw output in its summary.
+  await f.db
+    .update(schema.agentRuns)
+    .set({ error: `brain_interrupted: ${words}` })
+    .where(eq(schema.agentRuns.id, run.agentRunId ?? ""));
   await f.db
     .update(schema.routineRuns)
-    .set({ code: "runner_failed", summary: error, brain: null })
+    .set({ code: "codex_failed", summary: words, brain: null })
     .where(eq(schema.routineRuns.id, run.id));
   const expected = {
     code: "cli_failed",

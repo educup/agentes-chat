@@ -815,7 +815,7 @@ function runView(run: RunRow, details: RunDetails, detailed: boolean): RoutineRu
         : brainParams
           ? { codeParams: brainParams }
           : {}),
-    summary: detailed && run.status !== "canceled" && !diagnosis ? run.summary : "",
+    summary: detailed && run.status !== "canceled" ? (diagnosis ? (diagnosis.summary ?? "") : run.summary) : "",
     brain: run.brain,
     link: link && run.messageId ? { ...link, messageId: run.messageId } : null,
     ...(status === "waiting" ? { approvalId } : {}),
