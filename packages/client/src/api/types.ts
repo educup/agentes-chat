@@ -6515,6 +6515,7 @@ export interface UsageQueueClosedRow {
 export interface ComputerQueue {
   machineId: string;
   name: string;
+  hidden?: { working: number; waiting: number };
   /** It is away for what we do to it: the line waits for it. Absent: it isn't. */
   moving?: boolean;
   maintenance?: ComputerMaintenance | null;

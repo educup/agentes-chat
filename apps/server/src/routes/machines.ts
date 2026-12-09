@@ -555,6 +555,7 @@ const ComputerQueue = z
   .object({
     machineId: z.uuid(),
     name: z.string(),
+    hidden: z.object({ working: z.number().int(), waiting: z.number().int() }).optional(),
     moving: z.boolean().optional().openapi({
       description: "It is away for what we do to it (`maintenance`): the line waits for it, back by itself.",
     }),

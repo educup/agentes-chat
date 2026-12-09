@@ -15,6 +15,7 @@ import {
 } from "@agenteschat/db";
 import { announceAgentStatus } from "./agent-status";
 import { agentsOnlyIn, viewerFacts } from "./agent-work";
+import { getAgentCached } from "./agents";
 import { managesAgent, ownsAgent, REACH_COLUMNS } from "./audience";
 import { runAuthority } from "./authority";
 import { askStillOpen, unrequested } from "./brakes";
@@ -353,6 +354,8 @@ export function createFollowUpToolSource(deps: { pubsub?: PubSub }): ToolSource 
       },
       describe: (input) => ({ title: `Follow up: ${str(input.about)}` }),
       async execute(input, ctx) {
+        if ((await getAgentCached(ctx.db, ctx.orgId, ctx.agentId))?.scope === "personal")
+          return refused("Timed follow-ups are unavailable for personal agents.");
         const run = await conversationRun(ctx);
         if (!run) return refused("Only a conversation's run can come back to it.");
         const channel = await getChannelCached(ctx.db, run.orgId, run.channelId);
@@ -459,7 +462,10 @@ export function createFollowUpToolSource(deps: { pubsub?: PubSub }): ToolSource 
       },
     },
   ];
-  return { name: "follow-ups", tools: async () => tools };
+  return {
+    name: "follow-ups",
+    tools: async (ctx) => ((await getAgentCached(ctx.db, ctx.orgId, ctx.agentId))?.scope === "personal" ? [] : tools),
+  };
 }
 
 /**

@@ -2,7 +2,7 @@ import type { PubSub } from "@agenteschat/adapters";
 import { and, type Database, desc, eq, gt, gte, isNull, ne, or, schema, sql } from "@agenteschat/db";
 import { actionsFor, actionView, noteOnMessage, publishMessageActions, UNDO_WINDOW_MS } from "./agent-actions";
 import { getAgent } from "./agents";
-import { editsAgent, managesAgent, ownsAgent } from "./audience";
+import { editsAgent, managesAgent, ownsAgent, personalActivityVisibleSql } from "./audience";
 import { recordAudit } from "./audit";
 import { caches } from "./cache";
 import { addChannelMember, archiveChannel, removeChannelMember, unarchiveChannel } from "./channels";
@@ -626,11 +626,17 @@ handlers["memory.updated"] = handlers["memory.saved"] as Handler;
 
 // ── Undo, redo ───────────────────────────────────────────────────────────────
 
-async function loadAction(db: Database, orgId: string, id: string) {
+async function loadAction(db: Database, orgId: string, id: string, userId: string) {
   const [row] = await db
     .select()
     .from(agentActions)
-    .where(and(eq(agentActions.orgId, orgId), eq(agentActions.id, id)));
+    .where(
+      and(
+        eq(agentActions.orgId, orgId),
+        eq(agentActions.id, id),
+        personalActivityVisibleSql(orgId, sql`${agentActions.agentId}`, userId),
+      ),
+    );
   if (!row) throw new NotFoundError("Action not found", "action.not_found");
   return row;
 }
@@ -649,6 +655,8 @@ async function requireMayUndo(db: Database, userId: string, a: Row) {
   const subjectId =
     a.kind === "agent.settings_changed" && a.targetType === "agent" && a.targetId ? a.targetId : a.agentId;
   const agent = await getAgent(db, a.orgId, subjectId);
+  if (agent?.scope === "personal" && agent.ownerUserId !== userId)
+    throw new NotFoundError("Action not found", "action.not_found");
   if (agent ? managesAgent(agent, userId, membership) : can(membership, "manage_agents")) return;
   // Which skills it has is who edits it (`SETTING_GROUP`), as `setAgentSkills` takes.
   const fields = (a.params as { fields?: unknown }).fields;
@@ -666,7 +674,7 @@ async function requireMayUndo(db: Database, userId: string, a: Row) {
 
 async function toggle(deps: AgentUndoDeps, userId: string, orgId: string, id: string, direction: Direction) {
   const now = deps.now?.() ?? new Date();
-  const a = await loadAction(deps.db, orgId, id);
+  const a = await loadAction(deps.db, orgId, id, userId);
   await requireMayUndo(deps.db, userId, a);
   if (direction === "undo" && a.undoneAt) throw new ConflictError("Already undone", "action.already_undone");
   if (direction === "redo" && !a.undoneAt) throw new ConflictError("Not undone", "action.not_undone");
@@ -727,7 +735,7 @@ async function toggle(deps: AgentUndoDeps, userId: string, orgId: string, id: st
   });
   await noteOnMessage(deps.db, a, userId, direction).catch(() => {});
   if (a.messageId) await publishMessageActions(deps, orgId, a.messageId).catch(() => {});
-  return actionView(await loadAction(deps.db, orgId, a.id));
+  return actionView(await loadAction(deps.db, orgId, a.id, userId));
 }
 
 /** Desfazer: applies the inverse, if nobody changed the target since and the window is open. */
@@ -748,7 +756,13 @@ export async function undoMessageActions(deps: AgentUndoDeps, userId: string, or
   const rows = await deps.db
     .select()
     .from(agentActions)
-    .where(and(eq(agentActions.orgId, orgId), eq(agentActions.messageId, messageId)))
+    .where(
+      and(
+        eq(agentActions.orgId, orgId),
+        eq(agentActions.messageId, messageId),
+        personalActivityVisibleSql(orgId, sql`${agentActions.agentId}`, userId),
+      ),
+    )
     .orderBy(desc(agentActions.createdAt));
   if (rows.length === 0) throw new NotFoundError("This message has no changes to undo", "action.not_found");
   const open = rows.filter((a) => !a.undoneAt && a.undoableUntil.getTime() > now.getTime());
@@ -769,5 +783,5 @@ export async function undoMessageActions(deps: AgentUndoDeps, userId: string, or
       });
     }
   }
-  return { actions: (await actionsFor(deps.db, orgId, [messageId])).get(messageId) ?? [], failed };
+  return { actions: (await actionsFor(deps.db, orgId, [messageId], userId)).get(messageId) ?? [], failed };
 }

@@ -63,6 +63,15 @@ import { readableBody, voiceOf } from "./message-preview";
 import { agentOnlyNoticeSql, quietNoticeSql } from "./notices";
 import { can } from "./organizations";
 import { maySql } from "./permissions";
+import {
+  personalAgentOwners,
+  personalInternalCard,
+  personalRunOwners,
+  privateAgentFor,
+  projectMessageRunReferences,
+  sharedPersonalReply,
+  visibleMessageSql,
+} from "./personal-agents/activity";
 import { personalAgentsOffSql } from "./personal-agents/manage";
 import { afterReplyAnswered } from "./questions";
 import { rightHandReaches } from "./right-hand";
@@ -301,7 +310,12 @@ export const referencedOf = (meta: Record<string, unknown>) =>
  * progress it was steered into (`meta.steeredRunIds`) and the run its answer
  * resumed (`meta.answersQuestionId`). Router off or no candidates → empty receipts.
  */
-export async function receiptsFor(db: Database, orgId: string, list: Message[]): Promise<Map<string, Receipts>> {
+export async function receiptsFor(
+  db: Database,
+  orgId: string,
+  list: Message[],
+  maySee: (agentId: string) => boolean = () => true,
+): Promise<Map<string, Receipts>> {
   const out = new Map<string, Receipts>();
   const ids = list.map((m) => m.id);
   if (ids.length === 0) return out;
@@ -370,13 +384,13 @@ export async function receiptsFor(db: Database, orgId: string, list: Message[]):
       ...(answered ? [answered] : []),
     ];
     // One entry per agent (its own run first).
-    const mine = all.filter((r, i) => all.findIndex((o) => o.agentId === r.agentId) === i);
+    const mine = all.filter((r, i) => maySee(r.agentId) && all.findIndex((o) => o.agentId === r.agentId) === i);
     const picked = new Set(mine.map((r) => r.agentId));
-    const seenBy = [...new Set([...(seen.get(m.id) ?? []), ...m.mentionedAgentIds, ...picked])];
+    const seenBy = [...new Set([...(seen.get(m.id) ?? []), ...m.mentionedAgentIds, ...picked])].filter(maySee);
     const selected = m.authorType === "agent" ? handedOff.get(m.id) : undefined;
     const referenced = (
       selected ? m.mentionedAgentIds.filter((id) => !selected.includes(id)) : referencedOf(m.meta)
-    ).filter((id) => !picked.has(id));
+    ).filter((id) => maySee(id) && !picked.has(id));
     out.set(m.id, {
       seenBy,
       pickedBy: [...picked],
@@ -396,7 +410,7 @@ export async function receiptsFor(db: Database, orgId: string, list: Message[]):
       // or the message only references it.
       blocked:
         m.authorType === "person"
-          ? m.mentionedAgentIds.filter((id) => !picked.has(id) && !referenced.includes(id))
+          ? m.mentionedAgentIds.filter((id) => maySee(id) && !picked.has(id) && !referenced.includes(id))
           : [],
       ...(referenced.length > 0 ? { referenced } : {}),
       ...(noAi.has(m.id) ? { noAi: true as const } : {}),
@@ -2262,7 +2276,12 @@ export async function listMessages(
 ): Promise<MessageView[]> {
   await requireChannelAccess(db, userId, orgId, channelId);
   const limit = Math.min(options.limit ?? 50, 200);
-  const scope = and(eq(messages.orgId, orgId), eq(messages.channelId, channelId), isNull(messages.deletedAt));
+  const scope = and(
+    eq(messages.orgId, orgId),
+    eq(messages.channelId, channelId),
+    isNull(messages.deletedAt),
+    visibleMessageSql(userId),
+  );
   if (options.threadId) {
     const root = await getMessage(db, orgId, options.threadId);
     if (!root || root.channelId !== channelId) throw new NotFoundError("Thread not found");
@@ -2279,7 +2298,7 @@ export async function listMessages(
       )
       .orderBy(desc(messages.createdAt), desc(messages.id))
       .limit(limit);
-    return withReceipts(db, orgId, [root, ...replies.reverse()]);
+    return withReceipts(db, orgId, [root, ...replies.reverse()], userId);
   }
   const top = and(scope, isNull(messages.threadId));
   let rows: Message[];
@@ -2321,12 +2340,17 @@ export async function listMessages(
         .limit(limit)
     ).reverse();
   }
-  const views = await withReceipts(db, orgId, rows);
-  return options.includeReplies ? withReplies(db, orgId, views) : views;
+  const views = await withReceipts(db, orgId, rows, userId);
+  return options.includeReplies ? withReplies(db, orgId, views, userId) : views;
 }
 
 /** How many replies each thread has, when the last came, and the last three (with usage). */
-async function withReplies(db: Database, orgId: string, roots: MessageView[]): Promise<MessageView[]> {
+async function withReplies(
+  db: Database,
+  orgId: string,
+  roots: MessageView[],
+  viewerId: string,
+): Promise<MessageView[]> {
   const ids = roots.map((r) => r.id);
   if (ids.length === 0) return roots;
   const counts = await db
@@ -2341,6 +2365,7 @@ async function withReplies(db: Database, orgId: string, roots: MessageView[]): P
         eq(messages.orgId, orgId),
         inArray(messages.threadId, ids),
         isNull(messages.deletedAt),
+        visibleMessageSql(viewerId),
         // An agent's sticker or GIF after its own reply (ADR 0091) is part of that reply: not one more.
         sql`${messages.meta}->>'mediaAfter' is null`,
         sql`not ${quietNoticeSql(sql`${messages.meta}`)}`,
@@ -2355,6 +2380,7 @@ async function withReplies(db: Database, orgId: string, roots: MessageView[]): P
         eq(messages.orgId, orgId),
         inArray(messages.threadId, ids),
         isNull(messages.deletedAt),
+        visibleMessageSql(viewerId),
         sql`not ${quietNoticeSql(sql`${messages.meta}`)}`,
       ),
     )
@@ -2366,7 +2392,7 @@ async function withReplies(db: Database, orgId: string, roots: MessageView[]): P
     if (list.length < 3) list.push(m);
     latestByThread.set(m.threadId ?? "", list);
   }
-  const latestViews = await withReceipts(db, orgId, [...latestByThread.values()].flat());
+  const latestViews = await withReceipts(db, orgId, [...latestByThread.values()].flat(), viewerId);
   const viewById = new Map(latestViews.map((v) => [v.id, v]));
   const countBy = new Map(counts.map((c) => [c.threadId ?? "", c]));
   return roots.map((r) => {
@@ -2481,22 +2507,34 @@ async function handedWorksOf(db: Database, orgId: string, list: Message[]): Prom
 }
 
 /** Message views with what lists carry: receipts, usage, reactions, memory marks, pins, wiki links. */
-export const withMessageDetails = (db: Database, orgId: string, list: Message[]) => withReceipts(db, orgId, list);
+export const withMessageDetails = (db: Database, orgId: string, list: Message[], viewerId: string | null = null) =>
+  withReceipts(db, orgId, list, viewerId);
 
-async function withReceipts(db: Database, orgId: string, list: Message[]): Promise<MessageView[]> {
-  const agentMessageIds = list.flatMap((m) => (m.authorType === "agent" ? [m.id] : []));
-  const workIds = list.flatMap((m) => {
+async function withReceipts(
+  db: Database,
+  orgId: string,
+  list: Message[],
+  viewerId: string | null,
+): Promise<MessageView[]> {
+  const owners = await personalAgentOwners(db, orgId);
+  const maySee = (id: string) => !privateAgentFor(owners, id, viewerId);
+  const ownDetails = (m: Message) => !m.authorAgentId || maySee(m.authorAgentId);
+  list = list.filter((m) => ownDetails(m) || !personalInternalCard(m.meta));
+  const detailed = list.filter(ownDetails);
+  const agentMessageIds = detailed.flatMap((m) => (m.authorType === "agent" ? [m.id] : []));
+  const workIds = detailed.flatMap((m) => {
     const id = (m.meta.longWork as { id?: unknown } | undefined)?.id;
     return typeof id === "string" ? [id] : [];
   });
-  const [receipts, usage, reactions, memories, pinned, actions, works, handed] = await Promise.all([
+  const [receipts, usage, reactions, memories, pinned, actions, works, handed, runOwners] = await Promise.all([
     // A person's message, and an agent's that mentions agents (whom it handed work to, ADR 0089).
     receiptsFor(
       db,
       orgId,
       list.filter((m) => m.authorType === "person" || m.mentionedAgentIds.length > 0),
+      maySee,
     ),
-    usageFor(db, orgId, list),
+    usageFor(db, orgId, detailed),
     reactionsFor(
       db,
       orgId,
@@ -2506,21 +2544,30 @@ async function withReceipts(db: Database, orgId: string, list: Message[]): Promi
     pinnedOf(db, orgId, list),
     actionsFor(db, orgId, agentMessageIds),
     workIds.length ? workViews(db, orgId, workIds) : Promise.resolve(new Map<string, WorkView>()),
-    handedWorksOf(db, orgId, list),
+    handedWorksOf(db, orgId, detailed),
+    personalRunOwners(
+      db,
+      orgId,
+      list.map((m) => m.meta),
+    ),
   ]);
+  const visibleWork = (v: WorkView) => maySee(v.agentId) && (!v.handedBy || maySee(v.handedBy.agentId));
+  const visibleWorks = new Map([...works].filter(([, v]) => visibleWork(v)));
   const views = list.map((m) => {
     const runUsage = m.agentRunId ? usage.get(m.agentRunId) : undefined;
     const reacted = reactions.get(m.id);
     return {
-      ...messageView(m),
+      ...(ownDetails(m)
+        ? projectMessageRunReferences(messageView(m), runOwners, viewerId)
+        : sharedPersonalReply(messageView(m))),
       ...(receipts.has(m.id) ? { receipts: receipts.get(m.id) } : {}),
       ...(runUsage ? { usage: runUsage } : {}),
       ...(reacted ? { reactions: reacted } : {}),
-      ...(memories.has(m.id) ? { memories: memories.get(m.id) } : {}),
+      ...(memories.has(m.id) ? { memories: memories.get(m.id)?.filter((item) => maySee(item.agentId)) } : {}),
       ...(pinned.has(m.id) ? { pinned: true } : {}),
-      ...(actions.has(m.id) ? { actions: actions.get(m.id) } : {}),
-      ...longWorkOf(m, works),
-      ...(handed.has(m.id) ? { handedWorks: handed.get(m.id) } : {}),
+      ...(actions.has(m.id) ? { actions: actions.get(m.id)?.filter((item) => maySee(item.agentId)) } : {}),
+      ...longWorkOf(m, visibleWorks),
+      ...(handed.has(m.id) ? { handedWorks: handed.get(m.id)?.filter(visibleWork) } : {}),
     };
   });
   return withGoneQuotes(db, orgId, await withDeletedArtifacts(db, orgId, await withWikiLinks(db, orgId, views)));

@@ -2227,6 +2227,10 @@ async function executeRunInner(
           ? null
           : contextDeps.gateway.embed({
               orgId: run.orgId,
+              agentId: run.agentId,
+              runId: run.id,
+              channelId: run.channelId,
+              threadRootId: run.threadRootId,
               texts: [body],
               inputType: "query",
               kinds: ["context_item"],
@@ -2944,6 +2948,7 @@ async function executeRunInner(
               run.orgId,
               (trigger?.body ?? "").trim().slice(0, RUN_QUERY_CHARS),
               searchesWiki ? ["context_item", "wiki"] : ["context_item"],
+              ctx,
             )
           : undefined;
     const [pending, skillList, repositories, browsers, workApplies, choicesApply, sayNowHere, codeHere, voiceNow] =

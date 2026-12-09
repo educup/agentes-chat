@@ -5,6 +5,7 @@ import { requirePermission } from "./organizations";
 import { RIGHT_HAND } from "./right-hand";
 import { WEBHOOK_EVENT } from "./routine-hooks";
 import type { RoutineTarget } from "./routines";
+import { workspaceSkillSql } from "./skills";
 
 const { organizations, agents, skills, skillFiles, agentSkills, channels, channelMembers, routines, contextItems } =
   schema;
@@ -109,7 +110,7 @@ export async function exportBundle(db: Database, actorId: string, orgId: string)
       .select()
       .from(skills)
       // Personal skills are their people's: they stay, as private channels do.
-      .where(and(eq(skills.orgId, orgId), isNull(skills.deletedAt), isNull(skills.ownerUserId)))
+      .where(and(eq(skills.orgId, orgId), isNull(skills.deletedAt), workspaceSkillSql))
       .orderBy(asc(skills.createdAt)),
     // Private channels stay: an import would make them public, with what they're about.
     db

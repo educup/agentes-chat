@@ -396,6 +396,7 @@ export async function createAgent(
     model: fields.model ?? defaults.model,
     ...(fields.autonomyBrakes !== undefined ? { autonomyBrakes: chosenAutonomy(fields.autonomyBrakes) } : {}),
   });
+  if (own) refusePersonalKey(values);
   await validateAgentFields(db, orgId, values);
   const ownerUserId = own
     ? actorId
@@ -603,11 +604,15 @@ function refusePersonalFields(
   if ((input.audienceMode !== undefined && input.audienceMode !== "owner") || input.audience || input.editors) {
     throw ownerOnlyRefusal();
   }
-  if (input.credentialId) {
-    throw new ForbiddenError("A personal agent doesn't think on a named workspace key", "personal_agent.workspace_key");
-  }
+  refusePersonalKey(input);
   if (input.monthlyBudgetNanoUsd != null || input.autonomyBrakes !== undefined || input.approvalsLevel != null) {
     throw new ForbiddenError("A personal agent has no admin's settings (budget, brakes, how much it asks)");
+  }
+}
+
+function refusePersonalKey(input: Pick<Partial<AgentInput>, "credentialId" | "model">) {
+  if (input.credentialId || (input.model && parseCustomModel(input.model))) {
+    throw new ForbiddenError("A personal agent doesn't think on a named workspace key", "personal_agent.workspace_key");
   }
 }
 
@@ -798,12 +803,10 @@ export async function updateAgent(
     cleaned.autonomyBrakes === undefined
       ? cleaned
       : { ...cleaned, autonomyBrakes: chosenAutonomy({ ...current.autonomyBrakes, ...cleaned.autonomyBrakes }) };
-  await validateAgentFields(db, orgId, input);
   const handle = input.handle;
   const own = isPersonalAgent(current);
-  if (own && input.credentialId) {
-    throw new ForbiddenError("A personal agent doesn't think on a named workspace key", "personal_agent.workspace_key");
-  }
+  if (own) refusePersonalKey(input);
+  await validateAgentFields(db, orgId, input);
   // A personal agent's handle in its owner's namespace, read under the workspace's handle lock (ADR 0283 §3).
   if (handle !== undefined) await lockHandles(db, orgId);
   const taken =
@@ -911,7 +914,7 @@ export async function updateAgent(
   }
   // Its API model or key is "Quem pensa" only while it thinks through the API.
   const thinking = input.model !== undefined || input.credentialId !== undefined;
-  if (thinking && options.remember !== false && !isComputerBrain(agent.brain)) {
+  if (thinking && options.remember !== false && !isComputerBrain(agent.brain) && agent.scope !== "personal") {
     await rememberAgentSetup(db, membership, setupOfAgent(agent));
   }
   await tellCededHandles({ db, pubsub: options.pubsub }, orgId, ceded);

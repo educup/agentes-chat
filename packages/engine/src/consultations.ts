@@ -21,7 +21,15 @@ import {
 import { agentsOnlyIn, waitSinceIn } from "./agent-work";
 import { currentHandles } from "./agents";
 import { type AiStatusDeps, agentAiState } from "./ai-status";
-import { canTalkTo, isPersonalAgent, isPrivateAgent, knowsPrivateAgent, speakerFor, viaAgent } from "./audience";
+import {
+  canTalkTo,
+  isPersonalAgent,
+  isPrivateAgent,
+  knowsPrivateAgent,
+  personalActivityVisibleSql,
+  speakerFor,
+  viaAgent,
+} from "./audience";
 import { runAuthorityById, runChain } from "./authority";
 import { routineBriefOfRun } from "./background";
 import { type BrakeOutcome, brakeWakes, callableAgents, LATER_JOB, notCallableText } from "./brakes";
@@ -2137,6 +2145,7 @@ export async function openConsultationsIn(
   orgId: string,
   channelId: string,
   now = new Date(),
+  viewerId: string | null = null,
 ): Promise<OpenConsultation[]> {
   const rows = await db
     .select({
@@ -2158,6 +2167,8 @@ export async function openConsultationsIn(
         gte(agentConsultations.expiresAt, now),
         eq(agentRuns.orgId, orgId),
         eq(agentRuns.channelId, channelId),
+        personalActivityVisibleSql(orgId, sql`${agentConsultations.askerAgentId}`, viewerId),
+        personalActivityVisibleSql(orgId, sql`${agentConsultations.targetAgentId}`, viewerId),
       ),
     )
     .orderBy(agentConsultations.createdAt)

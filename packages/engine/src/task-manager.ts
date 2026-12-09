@@ -356,7 +356,9 @@ const managesSql = (userId: string) => managesAgentSql("a", sql`${userId}::text`
  * to who manages that very agent, so a private agent's work stays out of sight of who merely holds "Edit agents".
  * Never NULL, as `seesRunSql`: `not` of it counts the hidden ones.
  */
-const seesSql = (userId: string, orgId: string) => seesRunSql(runColumns(userId), userId, orgId, managesSql(userId));
+const seesSql = (userId: string, orgId: string) =>
+  sql<boolean>`((a.scope = 'workspace' or (a.owner_user_id is not null and a.owner_user_id = ${userId}))
+    and ${seesRunSql(runColumns(userId), userId, orgId, managesSql(userId))})`;
 
 /** The oldest card a run waiting on a person waits on (an approval, a question, a secret): its message. */
 const CARD_OF_RUN = sql`(case when r.status in ('waiting_approval', 'waiting_input') then (
@@ -831,7 +833,7 @@ export async function taskManager(
     ended: endedTasks,
     hidden,
     computers,
-    activity: await agentActivity(db, orgId, now),
+    activity: await agentActivity(db, orgId, now, userId),
     followUps,
     canceledFollowUps,
     ...(doneToday === undefined ? {} : { doneToday }),
@@ -889,21 +891,28 @@ async function loadComputerSummaries(db: Database, orgId: string): Promise<Compu
  * Tool calls per minute, per agent, over the last `ACTIVITY_MINUTES`: the line on each agent's card. Counts only (no
  * content), from runs that were on in the last hour.
  */
-export const agentActivity = (db: Database, orgId: string, now = new Date()) =>
-  activityCache.getOrLoad(orgId, () => loadAgentActivity(db, orgId, now));
+export const agentActivity = (db: Database, orgId: string, now = new Date(), viewerId: string | null = null) =>
+  activityCache.getOrLoad(`${orgId}:${viewerId ?? ""}`, () => loadAgentActivity(db, orgId, now, viewerId));
 
 // ponytail: per-process, 5 s stale at most: every viewer of a workspace polls this every few seconds, the line is per minute.
 const activityCache = new TtlCache<Record<string, number[]>>(5_000);
 
-async function loadAgentActivity(db: Database, orgId: string, now: Date): Promise<Record<string, number[]>> {
+async function loadAgentActivity(
+  db: Database,
+  orgId: string,
+  now: Date,
+  viewerId: string | null,
+): Promise<Record<string, number[]>> {
   const from = new Date(now.getTime() - ACTIVITY_MINUTES * 60_000);
   const rows = rowsOf<{ agent_id: string; ago: number | string; n: number | string }>(
     await db.execute(sql`select r.agent_id,
         floor(extract(epoch from (${now.toISOString()}::timestamptz - s.created_at)) / 60)::int as ago, count(*) as n
       from ${agentRuns} r
+      join ${agents} a on a.id = r.agent_id and a.org_id = r.org_id
       join ${agentRunSteps} s on s.run_id = r.id and s.org_id = ${orgId}::uuid and s.kind = 'tool_call'
         and s.created_at > ${from.toISOString()}::timestamptz
       where r.org_id = ${orgId}::uuid
+        and (a.scope = 'workspace' or a.owner_user_id = ${viewerId})
         and r.created_at > ${new Date(now.getTime() - 24 * 3600_000).toISOString()}::timestamptz
         and (r.finished_at is null or r.finished_at > ${from.toISOString()}::timestamptz)
       group by 1, 2`),

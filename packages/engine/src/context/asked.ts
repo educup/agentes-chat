@@ -254,8 +254,12 @@ export async function checkAsked(
 ): Promise<Asked> {
   // A confidential run's words go to its own model and no other (ADR 0190).
   if (!deps || !q.said || isConfidentialRun(q.runId)) return "no";
+  if ((await getAgent(deps.db, q.orgId, q.agentId))?.scope === "personal") return "no";
   if (q.change.length > CHANGE_CHARS || q.said.typed.length > SAID_CHARS) return "no";
-  const team = await deps.db.select({ handle: agents.handle }).from(agents).where(eq(agents.orgId, q.orgId));
+  const team = await deps.db
+    .select({ handle: agents.handle })
+    .from(agents)
+    .where(and(eq(agents.orgId, q.orgId), eq(agents.scope, "workspace")));
   // A teammate is no destination: the person rarely types its handle.
   const known = `${q.had ?? ""}\n${team.map((a) => a.handle).join(" ")}`;
   const earlier = q.said.earlier ?? "";

@@ -131,9 +131,9 @@ export function registerManageTools(deps: AppsToolDeps, p: AppPrincipal, tool: R
 
   const resolveAgent = async (ref: string) => {
     const handle = ref.replace(/^@/, "").toLowerCase();
-    const agent = (await listAgents(deps.db, p.userId, p.orgId)).find(
-      (a) => a.id === ref || a.handle.toLowerCase() === handle,
-    );
+    const agent = (await listAgents(deps.db, p.userId, p.orgId))
+      .filter((a) => a.scope === "workspace")
+      .find((a) => a.id === ref || a.handle.toLowerCase() === handle);
     if (!agent)
       throw new ValidationError(`No agent "${ref}" in this workspace. import_summary lists the agents and their ids.`);
     return agent;
@@ -162,7 +162,7 @@ export function registerManageTools(deps: AppsToolDeps, p: AppPrincipal, tool: R
       ]);
       return {
         agents: agents
-          .filter((a) => listsAgentTo(a, p.userId, membership))
+          .filter((a) => a.scope === "workspace" && listsAgentTo(a, p.userId, membership))
           .map((a) => ({ id: a.id, name: a.name, handle: a.handle, role: fenced(a.role, 200) })),
         skills: skills.map((s) => ({ id: s.id, name: s.name })),
         routines: routines.map((r) => ({ id: r.id, name: r.name, agent_id: r.agentId })),

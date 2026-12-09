@@ -1,5 +1,5 @@
 import { type BlobStoreResolver, ROUTE_LIMITS } from "@agenteschat/adapters";
-import { and, asc, type Database, eq, inArray, schema } from "@agenteschat/db";
+import { and, asc, type Database, eq, inArray, schema, sql } from "@agenteschat/db";
 import { serverText } from "@agenteschat/i18n";
 import { type AppLocale, appLocale, localeInfo } from "@agenteschat/i18n/locale";
 import { modelInfo } from "@agenteschat/providers";
@@ -470,6 +470,8 @@ export async function settleProposals(
         eq(contextProposals.orgId, input.orgId),
         inArray(contextProposals.id, input.ids),
         eq(contextProposals.status, "pending"),
+        sql`not exists (select 1 from ${agents} pa where pa.org_id = ${contextProposals.orgId}
+          and pa.scope = 'personal' and pa.id in (${contextProposals.agentId}, ${contextProposals.proposedByAgentId}))`,
       ),
     );
   // Nothing undoes a delete: it waits for a person's click, never a review.

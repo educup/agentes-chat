@@ -380,6 +380,7 @@ export interface ComputerQueue {
   moving: boolean;
   /** What we do to it (`shownMaintenance`). */
   maintenance: ShownMaintenance | null;
+  hidden?: { working: number; waiting: number };
   working: QueueWorking[];
   waiting: QueueWaiting[];
 }
@@ -584,22 +585,38 @@ export async function computerQueue(
       .leftJoin(channels, eq(channels.id, agentRuns.channelId))
       .leftJoin(messages, trigger);
   const askAt = sql<string>`(${runState}->'roomAsk'->>'at')::bigint`;
-  const [workingRows, waitingRows, typical] = await Promise.all([
+  const onComputer = and(
+    eq(agentRuns.status, "running"),
+    isNull(agentRuns.waitingMachineId),
+    sql`${runState}->'roomAsk'->>'machineId' = ${machineId}`,
+  );
+  const inQueue = shownInLine(machineId);
+  const maySeeAgent = or(eq(agents.scope, "workspace"), eq(agents.ownerUserId, actorId));
+  const [workingRows, waitingRows, typical, hiddenRows] = await Promise.all([
     lineRows({ askAt })
+      .where(and(eq(agentRuns.orgId, orgId), onComputer, maySeeAgent))
+      .orderBy(askAt),
+    lineRows({ people: sql<boolean>`${peopleSql}` })
+      .where(and(eq(agentRuns.orgId, orgId), inQueue, maySeeAgent))
+      .orderBy(rankSql(now), sinceSql, agentRuns.id),
+    typicalTurns(db, orgId),
+    db
+      .select({
+        working: sql<number>`count(*) filter (where ${onComputer})::int`,
+        waiting: sql<number>`count(*) filter (where ${inQueue})::int`,
+      })
+      .from(agentRuns)
+      .innerJoin(agents, eq(agents.id, agentRuns.agentId))
       .where(
         and(
           eq(agentRuns.orgId, orgId),
-          eq(agentRuns.status, "running"),
-          isNull(agentRuns.waitingMachineId),
-          sql`${runState}->'roomAsk'->>'machineId' = ${machineId}`,
+          eq(agents.scope, "personal"),
+          sql`${agents.ownerUserId} is distinct from ${actorId}`,
+          or(onComputer, inQueue),
         ),
-      )
-      .orderBy(askAt),
-    lineRows({ people: sql<boolean>`${peopleSql}` })
-      .where(and(eq(agentRuns.orgId, orgId), shownInLine(machineId)))
-      .orderBy(rankSql(now), sinceSql, agentRuns.id),
-    typicalTurns(db, orgId),
+      ),
   ]);
+  const hidden = hiddenRows[0];
   const working = workingRows.map((r) => ({ ...r, startedAt: Number(r.askAt) }));
   const est = estimateQueue(now, working, waitingRows, typical);
   const iso = (ms: number | null | undefined) => (ms == null ? null : new Date(ms).toISOString());
@@ -629,6 +646,7 @@ export async function computerQueue(
     name: machine.name,
     moving: shownMoving(machine),
     maintenance: shownMaintenance(machine),
+    ...(hidden && (hidden.working || hidden.waiting) ? { hidden } : {}),
     working: working.map((r, i) => ({
       runId: r.runId,
       agentId: r.agentId,
@@ -646,7 +664,7 @@ export async function computerQueue(
       where: where(r),
       people: Boolean(r.people),
       position: i + 1,
-      estimatedStartAt: iso(est.starts[i]),
+      estimatedStartAt: hidden?.working || hidden?.waiting ? null : iso(est.starts[i]),
       after: est.after[i] ?? [],
       ...access(r),
     })),
