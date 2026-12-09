@@ -300,8 +300,6 @@ Where this ADR left room, the first pull request (`feat(engine): personal agents
 - Personal tools and commands stay out of team-action search and duplicate-action checks. Queries filter legacy rows, and boot maintenance removes their indexed documents and embeddings. Shared replies still receive live pin and reaction updates under the channel's rules. A private card's updates go to the owner.
 - The [privacy inventory](0283-personal-surface-inventory.tsv) covers model calls, realtime event types and individual publishers, WebSocket upgrades, registered delivery jobs, mounted Hono routes on each listener and tools listed by the person, integration and external-agent MCP servers. CI checks each personal-safe row for a call to its named guard or a behavior test for its entry point. Rows classified as unreachable require a source fingerprint and a reason.
 
-- The [privacy inventory](0283-personal-surface-inventory.tsv) records the guard or reason for every enumerated model call, realtime event type and publisher, mounted app route and MCP tool. CI requires an explicit classification for new entries and a matching update when an entry moves or is removed.
-
 ## Phase 3 as built (2026-12-09)
 
 The apps' pull request (`feat(web,mobile): personal agents`), on top of phase 1, chose:

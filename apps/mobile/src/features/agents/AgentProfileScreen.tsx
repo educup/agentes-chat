@@ -967,7 +967,15 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
     return (
       <PushedLargeTitle title={viewTitle} grouped>
         <View style={[styles.page, styles.viewPage]}>
-          {view === "access" ? accessView : view === "memory" ? (memoryOff ? null : memoryView) : didView}
+          {view === "access"
+            ? accessView
+            : view === "memory"
+              ? memoryOff
+                ? null
+                : memoryView
+              : parts.work
+                ? didView
+                : null}
         </View>
       </PushedLargeTitle>
     );
@@ -1103,8 +1111,12 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
             {nowBlock}
             {/* Its computer right under what it is on, and what it keeps running there (ADR 0176); both only for
                 whoever may watch its computer. */}
-            <AgentComputerCard agentId={id} style={styles.computer} />
-            <KeptRunningList agentId={id} />
+            {parts.work ? (
+              <>
+                <AgentComputerCard agentId={id} style={styles.computer} />
+                <KeptRunningList agentId={id} />
+              </>
+            ) : null}
             {/* A personal agent talks only to its owner (ADR 0283 §1): whose it is, and an admin's pause and delete. */}
             {agent && isPersonalAgent(agent) ? <PersonalAgentGroup agent={agent} /> : null}
             {agent && !isPersonalAgent(agent) ? <AudienceGroup agent={agent} /> : null}
@@ -1124,7 +1136,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
             ) : null}
             <GroupedHeader>{t("common.details")}</GroupedHeader>
             <GroupedList>
-              {monthRow}
+              {parts.work ? monthRow : null}
               <GroupedRow
                 key="access"
                 icon="key"
@@ -1142,14 +1154,16 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
                   onPress={() => openAgentView(id, "memory")}
                 />
               )}
-              <GroupedRow
-                key="did"
-                icon="checkc"
-                label={didHead}
-                {...(did.length > 0 ? { value: String(did.length) } : {})}
-                chevron
-                onPress={() => openAgentView(id, "did")}
-              />
+              {parts.work ? (
+                <GroupedRow
+                  key="did"
+                  icon="checkc"
+                  label={didHead}
+                  {...(did.length > 0 ? { value: String(did.length) } : {})}
+                  chevron
+                  onPress={() => openAgentView(id, "did")}
+                />
+              ) : null}
             </GroupedList>
           </View>
         ) : facts && agent ? (

@@ -157,11 +157,17 @@ describe("phase 3 review", () => {
     expect(document.body.textContent).not.toContain("4321");
   });
 
-  test("an admin's view of it has no Memory tab", async () => {
+  test("an admin's view of it is its configuration only: no Memory, runs, approvals or usage", async () => {
     const state = world();
     Object.assign(state.agents.find((a) => a.id === JOAOS) as Agent, { seesDetails: true, listed: true });
     await go(`agents/${JOAOS}?tab=memory`, state);
     expect(screen().queryByRole("tab", { name: /Memória/ })).toBeNull();
+    // Its configuration only: no Overview (its runs, approvals waiting), Activity, Access (its rules) or usage.
+    const tabs = screen()
+      .getAllByRole("tab")
+      .map((t) => t.textContent?.replace(/\d+$/, "") ?? "");
+    expect(tabs).toHaveLength(2);
+    expect(tabs.some((t) => /Atividade|Visão geral|Acesso|Uso/.test(t))).toBe(false);
     // Its owner's own has it.
     cleanup();
     await go(`agents/${MINE}`);

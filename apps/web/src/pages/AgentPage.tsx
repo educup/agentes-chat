@@ -125,6 +125,8 @@ const MAIN_TABS: AgentTab[] = ["overview", "instructions", "skills", "memory", "
 const MORE_TABS = AGENT_TABS.filter((id) => !MAIN_TABS.includes(id) && id !== "advanced");
 const PERSONAL_TABS: readonly AgentTab[] = PERSONAL_AGENT_TABS;
 const RIGHT_HAND_TABS: readonly AgentTab[] = ["settings", "instructions", "access", "skills", "memory"];
+/** Someone else's personal agent, to an admin (ADR 0283 §2, §9): what it is set up to do, nothing of its work. */
+const ADMIN_PERSONAL_TABS: readonly AgentTab[] = ["settings", "instructions"];
 const MORE_ICON: Partial<Record<AgentTab, IconName>> = {
   access: "plug",
   files: "file",
@@ -225,8 +227,10 @@ function AgentProfile({
   const rightHand = isRightHand(agent);
   // Someone else's personal agent (an admin's view, ADR 0283 §2): its configuration, never its memory.
   const memoryOff = !readsMemoryOf(agent, me.user.id);
+  // An admin's view of someone else's personal agent (ADR 0283 §2, §9): its configuration only, never its runs,
+  // approvals, rules, usage or memory, which are its owner's.
   const asked = rightHand ? (RIGHT_HAND_TABS.includes(tab) ? tab : "settings") : shownAgentTab(tab, section, personal);
-  const view = memoryOff && asked === "memory" ? "overview" : asked;
+  const view = memoryOff && !ADMIN_PERSONAL_TABS.includes(asked) ? "settings" : asked;
   const models = useModels();
   const detail = useAgentDetail(org.id, agent.id);
   const settings = useSettings(org.id);
@@ -878,17 +882,17 @@ function AgentProfile({
               label={t("agentPage.tabsLabel", g)}
               value={view}
               onValueChange={(next) => goTo(next)}
-              items={(personal
-                ? [...PERSONAL_TABS, ...(PERSONAL_TABS.includes(view) ? [] : [view])]
-                : [...MAIN_TABS, ...(MORE_TABS.includes(view) ? [view] : [])]
-              )
-                .filter((id) => !memoryOff || id !== "memory")
-                .map((id) => ({
-                  value: id,
-                  label: tabLabel(id),
-                }))}
+              items={(memoryOff
+                ? ADMIN_PERSONAL_TABS
+                : personal
+                  ? [...PERSONAL_TABS, ...(PERSONAL_TABS.includes(view) ? [] : [view])]
+                  : [...MAIN_TABS, ...(MORE_TABS.includes(view) ? [view] : [])]
+              ).map((id) => ({
+                value: id,
+                label: tabLabel(id),
+              }))}
               after={
-                personal ? undefined : (
+                personal || memoryOff ? undefined : (
                   <Menu
                     align="end"
                     label={t("agentPage.tabs.more")}

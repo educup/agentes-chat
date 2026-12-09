@@ -97,8 +97,18 @@ describe("'Para mim' reached by its address (a deep link)", () => {
 describe("someone else's personal agent's profile", () => {
   test("shows no memory, run calendar or approvals for good to anyone but its owner, admins included", () => {
     const dot = { scope: "personal", ownerUserId: "ana" };
-    expect(personalProfileParts(dot, "walter")).toEqual({ memory: false, runCalendar: false, alwaysApproved: false });
-    expect(personalProfileParts(dot, "ana")).toEqual({ memory: true, runCalendar: true, alwaysApproved: true });
+    expect(personalProfileParts(dot, "walter")).toEqual({
+      memory: false,
+      runCalendar: false,
+      alwaysApproved: false,
+      work: false,
+    });
+    expect(personalProfileParts(dot, "ana")).toEqual({
+      memory: true,
+      runCalendar: true,
+      alwaysApproved: true,
+      work: true,
+    });
     expect(personalProfileParts({ scope: "workspace", ownerUserId: "ana" }, "walter").alwaysApproved).toBe(true);
   });
 });

@@ -655,13 +655,15 @@ export function changeBubbleWords(
 
 /**
  * What an agent's profile shows of its workings to this reader (ADR 0283 §2): someone else's personal agent, to an
- * admin too, shows its configuration and when it was last active, never its memory, its run calendar or the actions
- * approved for good for it (they come from its owner's work).
+ * admin too, shows its configuration and when it was last active, never its memory, its run calendar, the actions
+ * approved for good for it, its usage, its runs or its computer (they come from its owner's work).
  */
 export function personalProfileParts(
   agent: { scope?: string | null; ownerUserId?: string | null } | null | undefined,
   readerId: string | null | undefined,
 ) {
   const others = agent?.scope === "personal" && (!readerId || agent.ownerUserId !== readerId);
-  return { memory: !others, runCalendar: !others, alwaysApproved: !others };
+  // An admin reads its configuration and when it was last active (ADR 0283 §9): no run, usage, failure or pending
+  // counters, nor its computer.
+  return { memory: !others, runCalendar: !others, alwaysApproved: !others, work: !others };
 }
