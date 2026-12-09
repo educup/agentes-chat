@@ -14,6 +14,7 @@ import {
   parseContextWindow,
   parsePrice,
   pricesProblem,
+  updateEndpointDraft,
   withChecks,
   withListedModels,
   withoutModel,
@@ -153,6 +154,20 @@ describe("the endpoint form", () => {
         models: [{ id: "q", contextWindow: 65_536 }],
       }).models[0]?.context,
     ).toBe("65536");
+  });
+
+  test("changing the endpoint address or protocol discards discovered windows and keeps typed windows", () => {
+    const draft = withListedModels({ ...emptyEndpointDraft(), baseURL: "https://old.example/v1" }, [
+      { id: "listed", contextWindow: 8192 },
+      { id: "manual", contextWindow: 4096 },
+    ]);
+    draft.models = draft.models.map((m) => ({ ...m, on: true, context: m.id === "manual" ? "32k" : "" }));
+    expect(endpointModelsOf(updateEndpointDraft(draft, { name: "Renamed" }))?.[0]?.contextWindow).toBe(8192);
+    for (const patch of [{ baseURL: "https://new.example/v1" }, { style: "anthropic" as const }]) {
+      const edited = updateEndpointDraft(draft, patch);
+      expect(edited.models.map(assumedWindow)).toEqual([undefined, undefined]);
+      expect(endpointModelsOf(edited)?.map((m) => m.contextWindow)).toEqual([undefined, 32_000]);
+    }
   });
 
   test("an address worth sending; a saved endpoint back in the form; results in the form's order", () => {

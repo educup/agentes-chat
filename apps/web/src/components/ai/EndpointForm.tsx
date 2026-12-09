@@ -18,6 +18,7 @@ import {
   modelsShown,
   parseContextWindow,
   pricesProblem,
+  updateEndpointDraft,
   withChecks,
   withListedModels,
   withoutModel,
@@ -90,7 +91,7 @@ export function EndpointForm({
   const add = useAddCredential(orgId);
   const change = useSetEndpointModels(orgId);
   const editing = credential !== undefined;
-  const set = (patch: Partial<EndpointDraft>) => setDraft((d) => ({ ...d, ...patch }));
+  const set = (patch: Partial<EndpointDraft>) => setDraft((d) => updateEndpointDraft(d, patch));
   const setModel = (id: string, patch: Partial<EndpointDraft["models"][number]>) =>
     setDraft((d) => ({ ...d, models: d.models.map((m) => (m.id === id ? { ...m, ...patch } : m)) }));
   const addTyped = () => {
@@ -105,7 +106,14 @@ export function EndpointForm({
   const fetchModels = () =>
     list.mutate(
       { style: draft.style, baseURL: draft.baseURL.trim(), apiKey: draft.apiKey.trim() || undefined },
-      { onSuccess: (r) => setDraft((d) => ({ ...withListedModels(d, r.models), baseURL: r.baseURL })) },
+      {
+        onSuccess: (r, input) =>
+          setDraft((d) =>
+            d.style === input.style && d.baseURL.trim() === input.baseURL
+              ? { ...withListedModels(d, r.models), baseURL: r.baseURL }
+              : d,
+          ),
+      },
     );
   const save = () => {
     const models = endpointModelsOf(draft);

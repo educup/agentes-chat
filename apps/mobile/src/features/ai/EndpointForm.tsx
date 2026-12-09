@@ -16,6 +16,7 @@ import {
   modelsShown,
   parseContextWindow,
   pricesProblem,
+  updateEndpointDraft,
   withChecks,
   withListedModels,
   withoutModel,
@@ -76,7 +77,7 @@ export function EndpointForm({
   };
   const searching = draft.models.length > ENDPOINT_SEARCH_FROM;
   const shown = searching ? modelsShown(draft.models, query, pinned) : draft.models;
-  const set = (patch: Partial<EndpointDraft>) => setDraft((d) => ({ ...d, ...patch }));
+  const set = (patch: Partial<EndpointDraft>) => setDraft((d) => updateEndpointDraft(d, patch));
   const setModel = (id: string, patch: Partial<EndpointDraft["models"][number]>) =>
     setDraft((d) => ({ ...d, models: d.models.map((m) => (m.id === id ? { ...m, ...patch } : m)) }));
   const input = [fieldText("callout"), styles.input, { color: c.ink }];
@@ -91,7 +92,11 @@ export function EndpointForm({
         baseURL: draft.baseURL.trim(),
         apiKey: draft.apiKey.trim() || undefined,
       });
-      setDraft((d) => ({ ...withListedModels(d, r.models), baseURL: r.baseURL }));
+      setDraft((d) =>
+        d.style === draft.style && d.baseURL.trim() === draft.baseURL.trim()
+          ? { ...withListedModels(d, r.models), baseURL: r.baseURL }
+          : d,
+      );
       setListError(r.error ?? null);
     } catch (error) {
       setListError(error instanceof Error ? error.message : String(error));
