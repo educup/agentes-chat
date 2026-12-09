@@ -1,6 +1,6 @@
 import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { MACHINE_PROTOCOL_VERSION } from "@agenteschat/adapters";
-import { and, eq, schema } from "@agenteschat/db";
+import { and, eq, schema, sql } from "@agenteschat/db";
 import {
   answerQuestion,
   type Brain,
@@ -33,6 +33,7 @@ import { agentAiState } from "../src/ai-status";
 import { type AccountSwitch, movedAccountPlan, nextAccountPlan } from "../src/spill";
 import { addMember, type Fixture, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
+import { provePrivacy } from "./personal-privacy";
 
 /** ADR 0041 §6: at its plan's limit a run goes on with the next account of the workspace's order. */
 
@@ -489,6 +490,56 @@ test("every account at its limit: the run waits until the first of them resets, 
     resetsAt: first,
   });
 });
+
+provePrivacy(import.meta.path)(
+  "a chain reset is visible only to readers of the account that supplied it",
+  async (compare) => {
+    const { fx, machineId, walter, account, usage } = await world();
+    await account(WALTER_ALL, walter.id);
+    await fx.db.insert(schema.agents).values({
+      orgId: fx.org.id,
+      name: "Personal account user",
+      handle: "personal-account",
+      model: "claude-sonnet-4-5",
+      scope: "personal",
+      ownerUserId: walter.id,
+      audienceMode: "owner",
+      consultable: false,
+      machineId,
+      brain: "claude_code",
+      brainAccountId: WALTER_ALL,
+    });
+    const protectedReset = iso(3600_000);
+    await usage(OWN1, 100, iso(3 * 3600_000));
+    await usage(WALTER_ALL, 100, protectedReset);
+    const { brain } = scripted(() => answers);
+    await ask(fx);
+    await drainOutbox(fx.db, handlersWith(fx, brain));
+    const [parked] = await runs(fx);
+    if (!parked) throw new Error("Expected the run to wait for its plan");
+    const queue = (userId: string) => usageQueue(fx.db, userId, fx.org.id, fx.agent.id);
+    const mine = await queue(walter.id);
+    const other = await queue(fx.owner.id);
+    expect(mine).toMatchObject({ chain: 2, resetsAt: protectedReset });
+    expect(other).toMatchObject({ chain: 2, account: { id: OWN1 }, resetsAt: null });
+    compare(mine, other, protectedReset);
+    expect(parked.transcript).toMatchObject({
+      waitingForBrain: {
+        waitKey: `plan:${machineId}:claude_code:${OWN1}`,
+        resetKey: `plan:${machineId}:claude_code:${WALTER_ALL}`,
+      },
+    });
+    // A persisted pre-upgrade chain supplies no evidence of which account's quota gave the date.
+    await fx.db
+      .update(schema.agentRuns)
+      .set({
+        transcript: sql`${schema.agentRuns.transcript} #- '{waitingForBrain,resetKey}'`,
+      })
+      .where(eq(schema.agentRuns.id, parked.id));
+    expect(await queue(fx.owner.id)).toHaveProperty("resetsAt", null);
+    expect(await queue(walter.id)).toHaveProperty("resetsAt", null);
+  },
+);
 
 test("every account at its limit with Continuar com a chave de API on: the workspace's key answers instead of waiting", async () => {
   const { fx, walter, account, usage } = await world();

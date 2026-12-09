@@ -159,7 +159,12 @@ export async function usageWaitPlace(
  * Never a wake for what its agent thinks with now (`wakeAgentUsageWaits`, `:switched:`): it goes to another plan, and
  * moved to this reset it would also swallow every later change's wake of that wait (they share its dedupe key).
  */
-export async function retimeLine(db: Executor, runIds: string[], at: (i: number) => Date, resetsAt?: string) {
+export async function retimeLine(
+  db: Executor,
+  runIds: string[],
+  at: (i: number) => Date,
+  reset?: { at: string; key?: string },
+) {
   if (runIds.length === 0) return;
   const { agentRuns, outbox } = schema;
   const times = runIds.map((_, i) => at(i).toISOString());
@@ -169,12 +174,11 @@ export async function retimeLine(db: Executor, runIds: string[], at: (i: number)
     where o.kind = 'agent_run.execute' and o.status = 'pending' and o.payload ? 'wait'
       and coalesce(o.dedupe_key, '') not like '%:switched:%'
       and o.payload->>'runId' = v.run_id`);
+  const timing = reset ? { resetsAt: reset.at, ...(reset.key ? { resetKey: reset.key } : {}) } : {};
   await db.execute(sql`update ${agentRuns} r
-    set transcript = ${
-      resetsAt
-        ? sql`jsonb_set(jsonb_set(r.transcript, '{waitingForBrain,until}', to_jsonb(v.at)), '{waitingForBrain,resetsAt}', to_jsonb(${resetsAt}::text))`
-        : sql`jsonb_set(r.transcript, '{waitingForBrain,until}', to_jsonb(v.at)) #- '{waitingForBrain,resetsAt}'`
-    }
+    set transcript = jsonb_set(r.transcript, '{waitingForBrain}',
+      ((r.transcript->'waitingForBrain') - 'resetsAt' - 'resetKey')
+      || jsonb_build_object('until', v.at) || ${JSON.stringify(timing)}::jsonb)
     from ${line}
     where r.id = v.run_id::uuid and r.status = 'waiting_input' and r.transcript ? 'waitingForBrain'`);
 }

@@ -9,9 +9,15 @@ import { ANSWER_ANYWAY_MS, type ClosedNote } from "./catch-up-triage";
 import { readableChannelIds } from "./channels";
 import { ForbiddenError, NotFoundError } from "./errors";
 import { requirePermission } from "./organizations";
-import { canReadPlanQuota, loadPrivatePlanQuotas, ownPlanLogin } from "./personal-agents/plan-quotas";
+import {
+  canReadPlanQuota,
+  loadPrivatePlanQuotas,
+  ownPlanLogin,
+  type PrivatePlanQuotas,
+} from "./personal-agents/plan-quotas";
 import { runState } from "./run-state";
 import { replyThreadOf } from "./runs";
+import { planOfWaitKey } from "./usage-pause";
 
 const { agentRuns, agents, agentWorks, channels, messages, routineRuns, routines } = schema;
 
@@ -105,6 +111,7 @@ export async function usageQueue(db: Database, viewerId: string, orgId: string, 
       waitKey: sql<string | null>`${runState}->'waitingForBrain'->>'waitKey'`,
       plan: sql<string | null>`${runState}->'waitingForBrain'->>'plan'`,
       resetsAt: sql<string | null>`${runState}->'waitingForBrain'->>'resetsAt'`,
+      resetKey: sql<string | null>`${runState}->'waitingForBrain'->>'resetKey'`,
       chain: sql<number | null>`(${runState}->'waitingForBrain'->>'chain')::int`,
       since: sql<string>`coalesce(${runState}->'waitingForBrain'->>'since',
         ${runState}->'usageWait'->>'since', ${runState}->'catchUp'->>'since',
@@ -229,19 +236,37 @@ export async function usageQueue(db: Database, viewerId: string, orgId: string, 
         )
     : [];
   const budget = head?.code === "budget" || head?.source === "budget";
-  const read = !budget && head?.waitKey ? await planKeyRead(db, orgId, head.waitKey, viewerId) : null;
-  const reset = ordered.find((r) => r.resetsAt);
-  const resetRead =
-    !budget && reset?.waitKey && reset.waitKey !== head?.waitKey
-      ? await planKeyRead(db, orgId, reset.waitKey, viewerId)
-      : read;
+  let quotas: Promise<PrivatePlanQuotas> | undefined;
+  const readings = new Map<string, ReturnType<typeof planKeyRead>>();
+  const readPlan = (key: string) => {
+    const prior = readings.get(key);
+    if (prior) return prior;
+    quotas ??= loadPrivatePlanQuotas(db, orgId);
+    const reading = quotas.then((privacy) => planKeyRead(db, orgId, key, viewerId, privacy));
+    readings.set(key, reading);
+    return reading;
+  };
+  const read = !budget && head?.waitKey ? await readPlan(head.waitKey) : null;
+  let resetsAt: string | null = null;
+  for (const wait of ordered) {
+    if (!wait.resetsAt) continue;
+    // Older plan waits can have inherited a different account's date when their line was retimed.
+    if (
+      wait.code !== "budget" &&
+      wait.source !== "budget" &&
+      !(wait.resetKey && (await readPlan(wait.resetKey)).visible)
+    )
+      continue;
+    resetsAt = wait.resetsAt;
+    break;
+  }
   // Its owner and who manages it (`managesAgent`, ADR 0085 addendum of 2026-11-17) stop all of it.
   const mayAll = ownsAgent(agent, viewerId, membership.roleIds) || managesAgent(agent, viewerId, membership);
   return {
     agentId,
     reason: head ? (budget ? "budget" : "plan") : null,
     plan: head?.plan ?? null,
-    resetsAt: resetRead?.visible === false ? null : (reset?.resetsAt ?? null),
+    resetsAt,
     checkedAt: read?.checkedAt ?? null,
     account: read?.account ?? null,
     chain: (!budget && head?.chain) || null,
@@ -262,12 +287,14 @@ async function planKeyRead(
   orgId: string,
   key: string,
   viewerId: string,
+  personal: PrivatePlanQuotas,
 ): Promise<{ visible: boolean; checkedAt: string | null; account: { id: string; label: string } | null }> {
-  const [, machineId, kind, account] = key.split(":");
+  const [, , kind, account] = key.split(":");
   const hidden = { visible: false, checkedAt: null, account: null };
-  if (!machineId || !kind || !account) return hidden;
-  const personal = await loadPrivatePlanQuotas(db, orgId);
-  if (account !== "own") {
+  const plan = planOfWaitKey(key);
+  if (!plan?.machineId || !kind || (account !== "own" && !plan.accountId)) return hidden;
+  const { machineId, accountId } = plan;
+  if (accountId) {
     const { machineAccounts } = schema;
     const [row] = await db
       .select({ usage: machineAccounts.usage, payerId: machineAccounts.createdBy, ...accountNameColumns })
@@ -276,15 +303,15 @@ async function planKeyRead(
         and(
           eq(machineAccounts.orgId, orgId),
           eq(machineAccounts.machineId, machineId),
-          eq(machineAccounts.id, account),
+          eq(machineAccounts.id, accountId),
         ),
       );
-    if (!row || row.kind !== kind || !canReadPlanQuota(personal, { ...row, machineId, accountId: account }, viewerId))
+    if (!row || row.kind !== kind || !canReadPlanQuota(personal, { ...row, machineId, accountId }, viewerId))
       return hidden;
     return {
       visible: true,
       checkedAt: planCheckedAt(row.usage),
-      account: { id: account, label: accountDisplayName(row, viewerId) },
+      account: { id: accountId, label: accountDisplayName(row, viewerId) },
     };
   }
   const { machines } = schema;

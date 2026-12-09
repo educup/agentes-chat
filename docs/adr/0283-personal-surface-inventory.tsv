@@ -1695,7 +1695,7 @@ route	GET /api/app/organizations/{orgId}/agents/{agentId}/secrets	personal-safe	
 route	GET /api/app/organizations/{orgId}/agents/{agentId}/skill-suggestions	personal-safe	guard:personalWorkspaceKey	personalWorkspaceKey is called on this path.
 route	GET /api/app/organizations/{orgId}/agents/{agentId}/skills	personal-safe	guard:canTalkTo	canTalkTo is called on this path.
 route	GET /api/app/organizations/{orgId}/agents/{agentId}/usage	personal-safe	test:plan-accounts,usage-reports	The tested output boundary applies the owner and other-viewer privacy rules.
-route	GET /api/app/organizations/{orgId}/agents/{agentId}/usage-queue	personal-safe	test:protected-queue-quota,usage-queues	Executed owner and third-party comparisons cover this privacy boundary.
+route	GET /api/app/organizations/{orgId}/agents/{agentId}/usage-queue	personal-safe	test:protected-queue-quota,queue-chain-reset,usage-queues	The queue reveals only resets from a budget or a plan its viewer can read, including across an account chain.
 route	GET /api/app/organizations/{orgId}/ai-accounts	personal-safe	test:plan-account-views	Executed owner and third-party comparisons protect personal quota readings across computers.
 route	GET /api/app/organizations/{orgId}/ai-accounts/order	personal-safe	test:plan-account-views	Executed owner and third-party comparisons protect personal quota readings across computers.
 route	GET /api/app/organizations/{orgId}/ai-status	personal-safe	test:agent-status	The tested output boundary applies the owner and other-viewer privacy rules.
