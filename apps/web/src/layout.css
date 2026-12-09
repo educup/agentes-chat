@@ -1029,6 +1029,11 @@ html:not([data-pointer]) .sidebar__user:focus-visible {
 .channel__messages > .ac-msg--mentions-me:not([data-look="bubbles"]) {
   --msg-block: calc(var(--msg-turn-gap) / 2);
 }
+/* Inside a group (a row of the same author's above or under it) its neighbour is only a part's gap away: the plate
+   reaches half of that, so it never covers the row next to it. */
+.channel__messages > .ac-msg--mentions-me:not([data-look="bubbles"]):is(.ac-msg--grouped, :has(+ .ac-msg--grouped)) {
+  --msg-block: calc(var(--msg-part-gap) / 2);
+}
 /* My own rows (`.ac-msg--own`): files and the thread line hang under the bubble on its right edge. */
 .ac-msg--own .artifact-cards {
   justify-content: flex-end;
