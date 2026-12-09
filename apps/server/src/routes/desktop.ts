@@ -1,3 +1,4 @@
+import { brand } from "@agenteschat/i18n/brand";
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import { withoutTrailingSlashes } from "../../runner/install-script";
 import { requestLimitIp } from "../http/client-ip";
@@ -15,6 +16,7 @@ const tags = ["Desktop app"];
  * `min-version: x.y.z` in the release body (the rest of the body is the notes).
  */
 export const DESKTOP_TAG_PREFIX = "desktop-v";
+const EDUCUP_TAG_PREFIX = "educup-v";
 const LATEST_TTL_MS = 5 * 60_000;
 /**
  * How long a download's signed address is handed out again. GitHub signs it for a few minutes; a client follows the
@@ -67,6 +69,28 @@ export const updaterName = (version: string) => `agentes_${version}_universal.ap
  * `{{arch}}`): one universal Mac build, and Windows and Linux for x64 (`windows`, `linux`) and ARM64.
  */
 export type DesktopTarget = "darwin" | "windows" | "windows-arm64" | "linux" | "linux-arm64";
+
+/** The fork installer workflow names binaries with the Tauri version, independent of the release tag. */
+function educupDesktopAssets(assets: GitHubAsset[], target: DesktopTarget) {
+  const platform = {
+    darwin: ["macos-universal", ".dmg"],
+    windows: ["windows-x64", "-setup.exe"],
+    linux: ["linux-amd64", ".deb"],
+    "windows-arm64": null,
+    "linux-arm64": null,
+  }[target];
+  if (!platform) return null;
+  const [name, extension] = platform;
+  const prefix = `${brand.shortName.replaceAll(" ", "-")}-${name}-`;
+  const file = assets.find((asset) => {
+    if (!asset.name.startsWith(prefix) || !asset.name.endsWith(extension)) return false;
+    const version = asset.name.slice(prefix.length, -extension.length);
+    return SEMVER.test(version) && assets.some((sum) => sum.name === `${asset.name}.sha256`);
+  });
+  if (!file) return null;
+  const version = file.name.slice(prefix.length, -extension.length);
+  return { file, version, appImage: target === "linux" ? `${prefix}${version}.AppImage` : undefined };
+}
 
 /**
  * A build's files in a release: what a person downloads, and what the app's updater installs. Windows'
@@ -145,7 +169,7 @@ interface ReleaseFiles {
 }
 
 /**
- * Reads one kind of release, by tag prefix (`desktop-v*`, or `v*` for the server), with the token
+ * Reads releases by tag prefix, with an optional preferred desktop format and the repository's token
  * (`fetch` injectable: tests use a fake GitHub). The newest one with what `key` needs (`has`: a
  * release may lack a platform), as `read` makes it, is cached 5 minutes per process and key; the
  * release list too, once for every key.
@@ -153,7 +177,8 @@ interface ReleaseFiles {
 function releaseReader<T, K extends string>(
   options: ReleaseSource & {
     prefix: string;
-    has?: (assets: GitHubAsset[], version: string, key: K) => boolean;
+    preferredPrefix?: string;
+    has?: (release: GitHubRelease, version: string, key: K) => boolean;
     read: (r: ReleaseFiles, key: K) => Promise<T | null>;
   },
 ) {
@@ -204,8 +229,9 @@ function releaseReader<T, K extends string>(
     return value;
   }
 
-  const versionOf = (tag: string) => tag.slice(options.prefix.length);
-  const ours = (r: GitHubRelease) => r.tag_name.startsWith(options.prefix) && SEMVER.test(versionOf(r.tag_name));
+  const versionOf = (tag: string, prefix: string) => tag.slice(prefix.length);
+  const isTag = (tag: string, prefix: string) => tag.startsWith(prefix) && SEMVER.test(versionOf(tag, prefix));
+  const prefixes = options.preferredPrefix ? [options.preferredPrefix, options.prefix] : [options.prefix];
 
   async function releaseList(): Promise<GitHubRelease[]> {
     if (list && now() - list.at < LATEST_TTL_MS) return list.value;
@@ -215,13 +241,24 @@ function releaseReader<T, K extends string>(
   }
 
   async function readLatest(key: K): Promise<T | null> {
-    const release = (await releaseList()).find(
-      (r) =>
-        !r.draft && !r.prerelease && ours(r) && (options.has?.(r.assets ?? [], versionOf(r.tag_name), key) ?? true),
-    );
-    if (!release) return null;
-    const text = async (asset: GitHubAsset) => (await assetResponse(asset)).text();
-    return options.read({ release, version: versionOf(release.tag_name), assets: release.assets ?? [], text }, key);
+    const releases = await releaseList();
+    for (const prefix of prefixes) {
+      const release = releases.find(
+        (r) =>
+          !r.draft &&
+          !r.prerelease &&
+          isTag(r.tag_name, prefix) &&
+          (options.has?.(r, versionOf(r.tag_name, prefix), key) ?? true),
+      );
+      if (release) {
+        const text = async (asset: GitHubAsset) => (await assetResponse(asset)).text();
+        return options.read(
+          { release, version: versionOf(release.tag_name, prefix), assets: release.assets ?? [], text },
+          key,
+        );
+      }
+    }
+    return null;
   }
 
   return {
@@ -238,7 +275,7 @@ function releaseReader<T, K extends string>(
     },
 
     /**
-     * One asset of the release of this kind and version; null when it isn't one. `signed`: GitHub's signed address
+     * One asset of the release by version, or by the full tag for the preferred desktop format. `signed`: GitHub's signed address
      * for it (`location`) when GitHub gives one, so the bytes go straight from there; otherwise its bytes.
      */
     async download(
@@ -246,9 +283,12 @@ function releaseReader<T, K extends string>(
       file: string,
       { signed: wantSigned = false } = {},
     ): Promise<{ name: string; location: string } | { name: string; response: Response } | null> {
-      if (!options.token || !SEMVER.test(version) || !FILE_NAME.test(file)) return null;
-      const release = await releaseByTag(`${options.prefix}${version}`);
-      if (!release || release.draft || !ours(release)) return null;
+      if (!options.token || !FILE_NAME.test(file)) return null;
+      const preferred = options.preferredPrefix;
+      const tag = preferred && isTag(version, preferred) ? version : `${options.prefix}${version}`;
+      if (!prefixes.some((prefix) => isTag(tag, prefix))) return null;
+      const release = await releaseByTag(tag);
+      if (!release || release.draft || release.tag_name !== tag) return null;
       const asset = (release.assets ?? []).find((a) => a.name === file);
       if (!asset) return null;
       if (wantSigned) {
@@ -270,41 +310,46 @@ function releaseReader<T, K extends string>(
 }
 
 /**
- * The newest `desktop-v*` release with a platform's download and checksum (and the updater bundle, when
- * signed): a release may lack a platform, which then keeps the newest one that has it.
+ * Prefer EducUp installers for each platform. Legacy releases in the configured repo keep their download URLs
+ * and signed updater bundles.
  */
 export function createDesktopReleases(options: ReleaseSource) {
   return releaseReader<DesktopRelease, DesktopTarget>({
     ...options,
     prefix: DESKTOP_TAG_PREFIX,
-    has: (assets, version, target) => assets.some((a) => a.name === desktopAssets(target, version).download),
+    preferredPrefix: EDUCUP_TAG_PREFIX,
+    has: ({ tag_name, assets = [] }, version, target) =>
+      tag_name.startsWith(EDUCUP_TAG_PREFIX)
+        ? educupDesktopAssets(assets, target) !== null
+        : assets.some((a) => a.name === desktopAssets(target, version).download),
     read: async ({ release, version, assets, text }, target) => {
-      const names = desktopAssets(target, version);
-      const file = assets.find((a) => a.name === names.download);
+      const isEducUp = release.tag_name.startsWith(EDUCUP_TAG_PREFIX);
+      const educup = isEducUp ? educupDesktopAssets(assets, target) : null;
+      if (isEducUp && !educup) return null;
+      const legacy = educup ? undefined : desktopAssets(target, version);
+      const file = educup?.file ?? assets.find((a) => a.name === legacy?.download);
       if (!file) return null;
-      const sumAsset = assets.find((a) => a.name === `${names.download}.sha256`);
+      const sumAsset = assets.find((a) => a.name === `${file.name}.sha256`);
       const sha256 = sumAsset ? parseSha256(await text(sumAsset)) : null;
       if (!sha256) return null;
       const { notes, minVersion } = parseReleaseBody(release.body);
-      const bundle = assets.find((a) => a.name === names.updater);
-      const sigAsset = assets.find((a) => a.name === `${names.updater}.sig`);
+      const bundle = assets.find((a) => a.name === legacy?.updater);
+      const sigAsset = bundle ? assets.find((a) => a.name === `${bundle.name}.sig`) : undefined;
       const signature = bundle && sigAsset ? (await text(sigAsset)).trim() : "";
-      // On Linux the updater bundle is the AppImage, which is also a download when its checksum is there.
-      const imageSum = onLinux(target) && bundle ? assets.find((a) => a.name === `${bundle.name}.sha256`) : undefined;
+      const image = educup?.appImage ?? (onLinux(target) ? bundle?.name : undefined);
+      const imageSum =
+        image && assets.some((a) => a.name === image) ? assets.find((a) => a.name === `${image}.sha256`) : undefined;
       const imageSha = imageSum ? parseSha256(await text(imageSum)) : null;
+      const download = `/api/desktop/download/${isEducUp ? release.tag_name : version}`;
       return {
-        version,
-        url: `/api/desktop/download/${version}/${file.name}`,
+        version: educup?.version ?? version,
+        url: `${download}/${file.name}`,
         sha256,
         notes,
         publishedAt: release.published_at ?? release.created_at ?? "",
         ...(minVersion ? { minVersion } : {}),
-        ...(bundle && signature
-          ? { updater: { url: `/api/desktop/download/${version}/${bundle.name}`, signature } }
-          : {}),
-        ...(bundle && imageSha
-          ? { appImage: { url: `/api/desktop/download/${version}/${bundle.name}`, sha256: imageSha } }
-          : {}),
+        ...(bundle && signature ? { updater: { url: `${download}/${bundle.name}`, signature } } : {}),
+        ...(image && imageSha ? { appImage: { url: `${download}/${image}`, sha256: imageSha } } : {}),
       };
     },
   });

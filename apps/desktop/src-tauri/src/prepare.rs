@@ -224,7 +224,7 @@ pub async fn screen_request(app: AppHandle) -> Result<bool, String> {
             reset: &|| tcc_reset(&identifier),
             prompt: &|| screen_allowed(true),
             pane: &|| {
-                if let Some(url) = pane_url("screen") {
+                if let Some(url) = pane_url("screen", &identifier) {
                     let _ = app.opener().open_url(url, None::<&str>);
                 }
             },
@@ -346,9 +346,9 @@ pub async fn network_ask() -> Result<(), String> {
 
 /// System Settings › Privacy & Security on one pane; or Notifications on the app's own entry (the way back once the
 /// person turned the app's notifications off: no prompt asks twice, ADR 0265).
-fn pane_url(pane: &str) -> Option<String> {
+fn pane_url(pane: &str, identifier: &str) -> Option<String> {
     if pane == "notifications" {
-        return Some("x-apple.systempreferences:com.apple.preference.notifications?id=chat.agentes.desktop".into());
+        return Some(format!("x-apple.systempreferences:com.apple.preference.notifications?id={identifier}"));
     }
     let anchor = match pane {
         "screen" => "Privacy_ScreenCapture",
@@ -366,7 +366,7 @@ fn pane_url(pane: &str) -> Option<String> {
 
 #[tauri::command]
 pub async fn privacy_open(app: AppHandle, pane: String) -> Result<(), String> {
-    let url = pane_url(&pane).ok_or("unknown pane")?;
+    let url = pane_url(&pane, &app.config().identifier).ok_or("unknown pane")?;
     tauri::async_runtime::spawn_blocking(move || app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string()))
         .await
         .map_err(|e| e.to_string())?
@@ -486,43 +486,49 @@ mod tests {
 
     #[test]
     fn only_the_known_privacy_panes_open() {
+        let upstream = "chat.agentes.desktop";
+        let pane = |name| pane_url(name, upstream);
         assert_eq!(
-            pane_url("screen").as_deref(),
+            pane("screen").as_deref(),
             Some("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
         );
         assert_eq!(
-            pane_url("disk").as_deref(),
+            pane("disk").as_deref(),
             Some("x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")
         );
         assert_eq!(
-            pane_url("network").as_deref(),
+            pane("network").as_deref(),
             Some("x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork")
         );
         assert_eq!(
-            pane_url("microphone").as_deref(),
+            pane("microphone").as_deref(),
             Some("x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")
         );
         assert_eq!(
-            pane_url("notifications").as_deref(),
+            pane("notifications").as_deref(),
             Some("x-apple.systempreferences:com.apple.preference.notifications?id=chat.agentes.desktop")
         );
         assert_eq!(
-            pane_url("app_management").as_deref(),
+            pane_url("notifications", crate::servers::EDUCUP_IDENTIFIER).as_deref(),
+            Some("x-apple.systempreferences:com.apple.preference.notifications?id=io.educup.chat.desktop")
+        );
+        assert_eq!(
+            pane("app_management").as_deref(),
             Some("x-apple.systempreferences:com.apple.preference.security?Privacy_AppBundles")
         );
         assert_eq!(
-            pane_url("accessibility").as_deref(),
+            pane("accessibility").as_deref(),
             Some("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
         );
         assert_eq!(
-            pane_url("automation").as_deref(),
+            pane("automation").as_deref(),
             Some("x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")
         );
         assert_eq!(
-            pane_url("camera").as_deref(),
+            pane("camera").as_deref(),
             Some("x-apple.systempreferences:com.apple.preference.security?Privacy_Camera")
         );
-        assert_eq!(pane_url("files"), None);
-        assert_eq!(pane_url("x-apple.systempreferences:com.apple.Accounts"), None);
+        assert_eq!(pane("files"), None);
+        assert_eq!(pane("x-apple.systempreferences:com.apple.Accounts"), None);
     }
 }

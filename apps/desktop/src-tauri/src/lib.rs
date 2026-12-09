@@ -779,8 +779,9 @@ fn migrate_login_item(app: &AppHandle) {
 pub fn run() {
     // The opening's start (vitals.rs).
     vitals::started();
+    let context = tauri::generate_context!();
     // Before any thread starts: WebKitGTK reads how to draw once.
-    graphics::choose();
+    graphics::choose(&context.config().identifier);
     // Taken once: a later reopen for an update keeps a start at login in the background.
     let reopened = std::env::var_os(REOPENED_VAR).is_some() || std::env::args().any(|a| a == REOPENED_ARG);
     std::env::remove_var(REOPENED_VAR);
@@ -994,7 +995,6 @@ pub fn run() {
         }
         let _ = webview.reload();
     });
-    let context = tauri::generate_context!();
     let builder = if FORK_PRIVACY || context.config().identifier == servers::EDUCUP_IDENTIFIER {
         builder
     } else {
