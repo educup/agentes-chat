@@ -55,6 +55,7 @@ trusted "$lock" -f
 flock -n 9 || fail "another deploy is running"
 cd "$dir"
 trusted .env -f
+[ "${metadata#* }" = 600 ] || fail ".env must have mode 0600"
 trusted docker-compose.yml -f
 if [ -e docker-compose.override.yml ] || [ -L docker-compose.override.yml ]; then
   trusted docker-compose.override.yml -f
@@ -89,6 +90,9 @@ if [ -f "$state" ]; then
     publishing|reopening_previous) next_step="check the recorded app and ingress; clients may already have written, so do not rewind" ;;
     *) next_step="inspect the database and service state" ;;
   esac
+  if jq -e '.exposure_possible == true' "$state" >/dev/null; then
+    next_step="public exposure was observed or could not be ruled out; preserve the current database"
+  fi
   jq . "$state" >&2
   fail "unfinished deploy ($saved_phase); $next_step; see FORK.md before clearing $state"
 fi
@@ -102,6 +106,8 @@ sealed=0
 report=0
 files=previous
 phase=
+exposure_possible=false
+backup_failed=0
 trap 'cleanup' EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
@@ -115,12 +121,18 @@ live_oid() { admin "SELECT oid FROM pg_database WHERE datname = 'agentes'"; }
 
 checkpoint() {
   active_oid=$(live_oid) && [ -n "$active_oid" ] || return 1
+  write_checkpoint "$@"
+}
+
+write_checkpoint() {
   state_tmp=$(mktemp .deploys/.state.XXXXXX) || return 1
   if ! jq -n --arg phase "$1" --arg archive "$saved" --arg project "$project" --arg sha "$sha" \
     --arg original_oid "$original_oid" --arg active_oid "$active_oid" --arg target_oid "${2:-}" \
     --arg parked "$parked" --arg staged "$stage" --arg failed_db "$failed_db" \
+    --arg previous "$previous" --arg previous_id "$previous_id" --argjson exposure_possible "$exposure_possible" \
     '{phase:$phase,archive:$archive,project:$project,sha:$sha,original_oid:$original_oid,
-      active_oid:$active_oid,target_oid:$target_oid,parked:$parked,staged:$staged,failed_db:$failed_db}' >"$state_tmp" ||
+      active_oid:$active_oid,target_oid:$target_oid,parked:$parked,staged:$staged,failed_db:$failed_db,
+      previous_image:$previous,previous_image_id:$previous_id,exposure_possible:$exposure_possible}' >"$state_tmp" ||
     ! sync -d "$state_tmp" || ! mv -f "$state_tmp" "$state"; then
     rm -f "$state_tmp"
     return 1
@@ -355,13 +367,46 @@ safe_running_ports() (
   done
 )
 
-verify_app() {
+image_id() { docker image inspect --format '{{.Id}}' "$1"; }
+
+inspect_app() {
   app_container=$(compose "$dir" ps -q agentes) && [ -n "$app_container" ] || return 1
-  docker inspect "$app_container" >"$work/app.json" &&
-    jq -e --arg ref "$1" --arg id "$2" --arg port "$3" '
-      length == 1 and (.[0] | .State.Running and .Image == $id and .Config.Image == $ref and
-        ([.NetworkSettings.Ports | to_entries[] | select(.value != null)]
-          == [{key:"3000/tcp",value:[{HostIp:"127.0.0.1",HostPort:$port}]}]))' "$work/app.json" >/dev/null
+  docker inspect "$app_container" >"$work/app.json"
+}
+
+app_has_loopback() {
+  jq -e --arg port "$1" '
+    length == 1 and (.[0] | .State.Running and
+      ([.NetworkSettings.Ports | to_entries[] | select(.value != null)]
+        == [{key:"3000/tcp",value:[{HostIp:"127.0.0.1",HostPort:$port}]}]))' "$work/app.json" >/dev/null
+}
+
+app_has_image() {
+  jq -e --arg ref "$1" --arg id "$2" '.[0] | .Image == $id and .Config.Image == $ref' "$work/app.json" >/dev/null
+}
+
+verify_app() {
+  inspect_app && app_has_loopback "$3" && app_has_image "$1" "$2"
+}
+
+preserve_exposed_db() {
+  # Record the first failed isolation check. A later Docker observation cannot
+  # prove that the candidate was isolated before its container or ports vanished.
+  exposure_possible=true
+  write_checkpoint "$phase" || say "could not persist the exposure flag" >&2
+  fail "cannot confirm public ingress was closed; automatic database rewind suppressed"
+}
+
+require_isolated_candidate() {
+  if [ "$exposure_possible" = true ] || ! safe_running_ports "$work/new.config" closed; then
+    preserve_exposed_db
+  fi
+}
+
+inspect_isolated_app() {
+  if ! inspect_app || ! app_has_loopback "$new_port"; then
+    preserve_exposed_db
+  fi
 }
 
 stop_service() {
@@ -381,8 +426,17 @@ start_services() {
 }
 
 service_lists() {
-  jq -r '[.services | keys[] | select(. != "postgres" and . != "agentes" and . != "caddy" and . != "tailscale")] | join(" ")' "$1"
+  jq -r '[.services | keys[] | select(. != "postgres" and . != "agentes" and . != "backup" and . != "caddy" and . != "tailscale")] | join(" ")' "$1"
   jq -r '[.services | keys[] | select(. == "caddy" or . == "tailscale")] | join(" ")' "$1"
+}
+
+resume_backup() {
+  if jq -e '.services | has("backup")' "$1" >/dev/null; then
+    if ! start_services backup || [ -z "$(compose "$dir" ps --status running -q backup)" ]; then
+      backup_failed=1
+      say "$2 is live, but the scheduled backup failed to start; inspect the backup service" >&2
+    fi
+  fi
 }
 
 set_env() {
@@ -395,7 +449,7 @@ set_env() {
 
 install_files() {
   files="incomplete file swap"
-  cp -p "$1" "$work/env.install" && cp -p "$2" "$work/compose.install" &&
+  install -m 0600 "$1" "$work/env.install" && cp -p "$2" "$work/compose.install" &&
     mv "$work/env.install" .env && mv "$work/compose.install" docker-compose.yml || return 1
   if [ -f "$3" ]; then
     cp -p "$3" "$work/override.install" && mv "$work/override.install" docker-compose.override.yml || return 1
@@ -439,7 +493,7 @@ fi
 say "deploying $sha"
 docker pull -q "$app" >/dev/null
 docker pull -q "$backup" >/dev/null
-app_id=$(docker image inspect --format '{{.Id}}' "$app")
+app_id=$(image_id "$app")
 pg=$(compose "$dir" ps -q postgres)
 [ -n "$pg" ] || fail "postgres is not running in the explicit Compose project $project"
 journal agentes >"$work/applied" || fail "cannot read the database journal"
@@ -467,12 +521,19 @@ pending=$(($(count "$work/known") - $(count "$work/base")))
 
 compose "$dir" config --no-env-resolution --format json >"$work/old.config" ||
   fail "invalid current compose configuration"
-previous=$(jq -er '.services.agentes.image' "$work/old.config")
-previous_id=$(docker image inspect --format '{{.Id}}' "$previous")
-image_journal "$previous" >"$work/old.tags" || fail "cannot inspect the previous image $previous"
+expected_previous=$(jq -er '.services.agentes.image' "$work/old.config")
+old_port=$(loopback_port "$work/old.config") || fail "current app port must publish only on IPv4 loopback"
+if ! inspect_app || ! app_has_loopback "$old_port"; then
+  fail "cannot verify the running previous app and its loopback binding"
+fi
+previous=$(jq -er '.[0].Config.Image | select(length > 0)' "$work/app.json")
+previous_id=$(jq -er '.[0].Image | select(length > 0)' "$work/app.json")
+if [ "$previous" != "$expected_previous" ] || [ "$(image_id "$previous")" != "$previous_id" ]; then
+  fail "running app image disagrees with the Compose reference or its local image ID; resolve the drift before deploying"
+fi
+image_journal "$previous_id" >"$work/old.tags" || fail "cannot inspect the running previous image $previous_id"
 cut -d' ' -f1,2 "$work/old.tags" >"$work/old.known"
 is_prefix "$work/applied" "$work/old.known" || fail "the current journal is incompatible with the previous image $previous"
-old_port=$(loopback_port "$work/old.config") || fail "current app port must publish only on IPv4 loopback"
 if ! safe_ingress_config "$work/old.config" || ! safe_running_ports "$work/old.config" open; then
   fail "current project has an unexpected container, host networking or public port outside caddy/tailscale"
 fi
@@ -577,7 +638,8 @@ assert_installed() {
 }
 
 restart_previous() {
-  install_files "$saved/.env" "$saved/docker-compose.yml" "$saved/docker-compose.override.yml" previous &&
+  [ "$(image_id "$previous")" = "$previous_id" ] &&
+    install_files "$saved/.env" "$saved/docker-compose.yml" "$saved/docker-compose.override.yml" previous &&
     assert_installed "$work/old.config" &&
     hold_if_unsupported "$work/old.tags" &&
     start_services agentes &&
@@ -588,7 +650,8 @@ restart_previous() {
     start_services "$old_other" &&
     safe_running_ports "$work/old.config" closed &&
     checkpoint reopening_previous &&
-    start_services "$old_gates"
+    start_services "$old_gates" || return 1
+  resume_backup "$work/old.config" "the previous app"
 }
 
 # Called on an unexpected exit before ingress was opened. During startup the
@@ -600,7 +663,7 @@ recover_unpublished() {
   if [ "$interrupted_phase" = quiescing ]; then
     stop_service caddy && stop_service tailscale || return 1
   fi
-  if [ "$interrupted_phase" = testing ]; then
+  if [ "$interrupted_phase" = testing ] || [ "$exposure_possible" = true ]; then
     stop_writers || return 1
     [ "$current_oid" = "$original_oid" ] &&
       journal agentes >"$work/interrupted.journal" &&
@@ -635,6 +698,7 @@ take_pre_snapshot() {
 }
 
 say "closing public ingress and stopping the app and scheduled backup"
+verify_app "$previous" "$previous_id" "$old_port" || fail "the running previous app changed during preflight"
 checkpoint quiescing || fail "cannot record the shutdown checkpoint"
 : >"$saved/incomplete"
 stop_writers || fail "could not stop services"
@@ -652,10 +716,7 @@ fi
 
 rollback() {
   say "$1; checking whether the previous version can restart" >&2
-  # A public binding or a running proxy means the candidate could already have
-  # accepted writes. Let the interruption handler recover without a rewind.
-  safe_running_ports "$work/new.config" closed ||
-    fail "cannot confirm public ingress was closed; automatic database rewind suppressed"
+  require_isolated_candidate
   checkpoint rollback || fail "cannot record the rollback checkpoint"
   stop_writers || fail "could not stop all writers; inspect before restoring"
   journal agentes >"$work/after" || fail "cannot read the journal after startup"
@@ -705,18 +766,24 @@ install_files "$staged/.env" "$staged/docker-compose.yml" "$staged/docker-compos
 assert_installed "$work/new.config" || fail "installed Compose configuration differs from the validated configuration"
 active_config=$work/new.config
 checkpoint testing || fail "cannot record the startup checkpoint"
-if ! hold_if_unsupported "$work/known.tags" || ! start_services agentes ||
-  ! safe_running_ports "$work/new.config" closed || ! healthy "$new_port" || ! verify_app "$app" "$app_id" "$new_port" ||
-  ! journal agentes >"$work/live" || ! cmp -s "$work/live" "$work/known" ||
-  ! release_if_supported "$work/known.tags" || ! start_services "$new_other" ||
-  ! safe_running_ports "$work/new.config" closed; then
+if ! hold_if_unsupported "$work/known.tags" || ! start_services agentes; then
+  rollback "new version did not finish startup"
+fi
+require_isolated_candidate
+inspect_isolated_app
+healthy "$new_port" || rollback "new app did not become healthy"
+inspect_isolated_app
+if ! app_has_image "$app" "$app_id" || ! journal agentes >"$work/live" || ! cmp -s "$work/live" "$work/known" ||
+  ! release_if_supported "$work/known.tags" || ! start_services "$new_other"; then
   rollback "new version did not finish startup and validation"
 fi
+require_isolated_candidate
 
 # Once starting ingress is attempted, clients may have written. Any error from
 # this point leaves the verified new app and database in place.
 checkpoint publishing || fail "cannot record the public ingress checkpoint"
 start_services "$new_gates" || fail "new app is healthy, but opening ingress failed; the new database stays active"
+resume_backup "$work/new.config" "the new app"
 if [ "$restore" = 1 ]; then
   drop_scratch "$parked" || say "retained $parked; see $saved" >&2
 fi
@@ -724,3 +791,4 @@ close_attempt
 prune || say "could not finish archive retention" >&2
 say "live: $app"
 report=0
+[ "$backup_failed" = 0 ] || exit 1
