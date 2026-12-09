@@ -100,9 +100,10 @@ describe("MCP servers that add their own members to JSON-RPC", () => {
 });
 
 describe("MCP response limits", () => {
-  for (const kind of ["JSON body", "SSE line", "multiline SSE event"] as const) {
+  for (const kind of ["JSON body", "redirect body", "SSE line", "multiline SSE event"] as const) {
     test(`stops reading an oversized ${kind} without waiting for EOF`, async () => {
-      const json = kind === "JSON body";
+      const redirect = kind === "redirect body";
+      const json = kind === "JSON body" || redirect;
       const multiline = kind === "multiline SSE event";
       const text = "é".repeat(512 * 1024);
       const chunk = new TextEncoder().encode(multiline ? `data: ${text}\n` : text);
@@ -119,7 +120,10 @@ describe("MCP response limits", () => {
       });
       const fetch = tolerantMcpFetch(
         async () =>
-          new Response(body, { headers: { "content-type": json ? "application/json" : "text/event-stream" } }),
+          new Response(body, {
+            status: redirect ? 302 : 200,
+            headers: { "content-type": json ? "application/json" : "text/event-stream" },
+          }),
       );
       await expect(fetch(SERVER).then((response) => response.text())).rejects.toThrow("72.0 MB");
       expect(pulled).toBeLessThan(80);

@@ -415,7 +415,7 @@ function sseJsonRpcEvents(): TransformStream<string, string> {
 export function tolerantMcpFetch(base: FetchLike = fetch): FetchLike {
   return async (url, init) => {
     const res = await base(url, init);
-    if (!res.body || (res.status >= 300 && res.status < 400)) return res;
+    if (!res.body) return res;
     const type = res.headers.get("content-type")?.toLowerCase() ?? "";
     let body: string | ReadableStream<Uint8Array>;
     if (!res.ok || type.includes("application/json")) {
