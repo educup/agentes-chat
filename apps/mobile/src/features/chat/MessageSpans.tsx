@@ -1,4 +1,4 @@
-import { everyoneWord, isEveryoneWord } from "@agenteschat/client/lib/everyone";
+import { everyoneWord, isEveryoneMention } from "@agenteschat/client/lib/everyone";
 import { linkPill, sitePill } from "@agenteschat/client/lib/link-pills";
 import { parseFileLink, parseMessageLink } from "@agenteschat/client/lib/message-links";
 import { linkSite, type TableCellRead, tableColumnKinds } from "@agenteschat/client/lib/table";
@@ -59,13 +59,13 @@ import { useRowEnv } from "./row-env";
 export function Spans({
   inline,
   channelRefs,
-  everyone = false,
+  mentionMeta,
   ink,
 }: {
   inline: Inline[];
   channelRefs?: Record<string, string>;
   /** The message mentions everyone (`meta.mentionsEveryone`): its word shows in the reader's language. */
-  everyone?: boolean;
+  mentionMeta?: Record<string, unknown>;
   /** Over a solid bubble: a mention's color and plate in place of its own. */
   ink?: string | undefined;
 }) {
@@ -150,7 +150,7 @@ export function Spans({
             return <IdRefText key={key} id={s.id} shown={shown} />;
           }
           case "mention":
-            return <MentionText key={key} text={s.text} everyone={everyone} ink={ink} />;
+            return <MentionText key={key} text={s.text} mentionMeta={mentionMeta} ink={ink} />;
           default:
             // Plain words are the paragraph's own text (they take its style as a text inside it would): no text of
             // their own around them, which every span of every paragraph mounted.
@@ -167,14 +167,22 @@ export function Spans({
  * and the language: every paragraph, list item and table cell of a conversation is a `Spans`, and each paid for them.
  * In a conversation the directory and the handle are the ones its rows share (`row-data.tsx`).
  */
-function MentionText({ text, everyone, ink }: { text: string; everyone: boolean; ink: string | undefined }) {
+function MentionText({
+  text,
+  mentionMeta,
+  ink,
+}: {
+  text: string;
+  mentionMeta?: Record<string, unknown>;
+  ink: string | undefined;
+}) {
   const c = useColors();
   const myHandle = useRowMyHandle();
   const { language } = useRowEnv();
   const { agentById, memberByHandle } = useRowDirectory();
   const { scheme } = useTheme();
   const handle = text.slice(1);
-  const all = everyone && isEveryoneWord(handle);
+  const all = isEveryoneMention(mentionMeta, handle);
   // Every agent, unlisted ones too (they still name it and hold its @), by any handle it had: once per directory.
   const tint = mentionTintIn(handle, agentsByHandleIn(agentById), scheme);
   if (!all && !tint && !memberByHandle.has(handle.toLowerCase())) return <RNText>{text}</RNText>;

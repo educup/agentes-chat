@@ -1,6 +1,6 @@
 import type { ChannelMember } from "@agenteschat/client";
 import { canTalk } from "@agenteschat/client/lib/audience";
-import { everyoneSuggestion } from "@agenteschat/client/lib/everyone";
+import { everyoneSuggestion, isEveryoneWord } from "@agenteschat/client/lib/everyone";
 import { mentionReaches } from "@agenteschat/client/lib/right-hand";
 import { Avatar, type ComposerSuggestion, Icon } from "@agenteschat/ui";
 import { useCallback } from "react";
@@ -69,14 +69,21 @@ export function useMentionSearch(members?: ChannelMember[], kind: "channel" | "d
       const all = rows.filter((s) => !q || s.hay.includes(q));
       const here = t("mentions.inChannel");
       const rest = t("mentions.inWorkspace");
+      const exactAlias = isEveryoneWord(q);
+      const exact = (row: Row) => Number(exactAlias && row.insert === q);
       const sorted = all.sort(
-        (a, b) => Number(b.inChannel) - Number(a.inChannel) || a.rank - b.rank || a.label.localeCompare(b.label),
+        (a, b) =>
+          exact(b) - exact(a) ||
+          Number(b.inChannel) - Number(a.inChannel) ||
+          a.rank - b.rank ||
+          a.label.localeCompare(b.label),
       );
       const listed = sorted.slice(0, LIMIT).map(({ inChannel: on, rank: _r, hay: _h, ...s }) => ({
         ...s,
         group: sections ? (on ? here : rest) : undefined,
       }));
-      const word = everyone ? everyoneSuggestion(query, i18n.language) : null;
+      const isHeld = (handle: string) => dir.memberByHandle.has(handle) || dir.agentByHandle.has(handle);
+      const word = everyone ? everyoneSuggestion(query, i18n.language, isHeld) : null;
       if (!word) return listed;
       const everyoneRow: ComposerSuggestion = {
         key: "everyone",

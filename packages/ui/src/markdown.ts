@@ -1,4 +1,4 @@
-import { EVERYONE_WORDS } from "@agenteschat/i18n/everyone";
+import { CODE_FENCE_CLOSE, CODE_FENCE_OPEN, EVERYONE_WORDS } from "@agenteschat/i18n/everyone";
 
 /**
  * The parsing half of a small, safe Markdown renderer for chat messages and
@@ -142,11 +142,11 @@ export function parseMarkdown(source: string, options: ParseOptions & { ranges?:
     start = i;
     const line = lines[i] as string;
     // An info string may follow the language ("```ts title=a.ts", "```c#", "```ts:src/a.ts"), never a backtick.
-    const fence = line.match(/^\s*```\s*([\w+#.-]*)[^`]*$/);
+    const fence = line.match(CODE_FENCE_OPEN);
     if (fence) {
       const body: string[] = [];
       i++;
-      while (i < lines.length && !/^\s*```\s*$/.test(lines[i] as string)) body.push(lines[i++] as string);
+      while (i < lines.length && !CODE_FENCE_CLOSE.test(lines[i] as string)) body.push(lines[i++] as string);
       i = Math.min(i + 1, lines.length);
       push({ type: "code", lang: fence[1] ?? "", text: body.join("\n") });
       continue;
