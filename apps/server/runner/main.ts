@@ -97,7 +97,14 @@ import {
 import { askPark, parkDone } from "./park";
 import { agentWorkspace } from "./paths";
 import { connectVnc, type VncConnection, vncInit } from "./rfb";
-import { installService, installSystemService, removeOwnService, serviceStatus, uninstallService } from "./service";
+import {
+  installService,
+  installSystemService,
+  migrateUserServiceOomPolicy,
+  removeOwnService,
+  serviceStatus,
+  uninstallService,
+} from "./service";
 import { askStandby, STANDBY_DEFAULT_MINUTES, STANDBY_MAX_MINUTES, standbyAnswer } from "./standby";
 import type { DataListener, DataSocket } from "./streams";
 import { runTaskWrapper } from "./tasks";
@@ -487,6 +494,8 @@ async function start(): Promise<number> {
   }
   // Before anything starts a CLI: a service's PATH is the installing shell's (the daemon adds them again per look).
   if (process.platform !== "win32" && config.mode !== "system") addUsualDirs();
+  if (config.mode !== "system")
+    migrateUserServiceOomPolicy({ manager: process.env.AGENTES_RUNNER_SERVICE, print: log });
   const daemon = new RunnerDaemon({
     home,
     mode: "start",
