@@ -190,7 +190,7 @@ export function publicUsageMeta(meta: Record<string, unknown>): Record<string, u
       bodyCode = `${bodyCode}_unknown`;
   }
   if (!hideWait && !hideCard && bodyCode === meta.bodyCode) return meta;
-  const next = { ...meta, ...(bodyCode !== meta.bodyCode ? { bodyCode } : {}) };
+  const next: Record<string, unknown> = { ...meta, ...(bodyCode !== meta.bodyCode ? { bodyCode } : {}) };
   if (hideWait && wait) {
     const { resetsAt: _, ...rest } = wait;
     next.usageWait = rest;

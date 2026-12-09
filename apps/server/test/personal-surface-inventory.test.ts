@@ -169,7 +169,7 @@ const behaviors: Record<string, Behavior> = {
     ownerComparison: true,
     file: "packages/engine/test/next-account.test.ts",
     title: "routine readers see a plan wait without the protected account's reset",
-    ...coversRoutes({ [get("routines")]: "publicReset" }),
+    ...coversRoutes({ [get("routines")]: "listRoutines" }),
   },
   "wiki-purge-audit": {
     ownerComparison: true,

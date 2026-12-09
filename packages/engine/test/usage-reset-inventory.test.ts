@@ -6,7 +6,7 @@ import * as ts from "typescript/unstable/ast";
 import { API } from "typescript/unstable/async";
 
 const repo = resolve(import.meta.dir, "../../..");
-const fields = new Set(["usageWait", "usagePause", "resetsAt"]);
+const fields = new Set(["usageWait", "usagePause", "resetsAt", "waitResetsAt"]);
 
 function enclosingFunction(node: ts.Node, source: ts.SourceFile): ts.Node {
   for (let parent = node.parent; parent && parent !== source; parent = parent.parent) {
@@ -81,6 +81,9 @@ const reviewed = [
   "executor.ts#waitForUsage usageWait",
   "live-activity.ts#pausedOf resetsAt",
   "message-preview.ts#previewMeta usageWait",
+  "operator-runs.ts#- waitResetsAt",
+  "operator-runs.ts#runOf resetsAt",
+  "operator-runs.ts#runOf waitResetsAt",
   "parked-asks.ts#closeAside usageWait",
   "parked-asks.ts#postClosedNote usageWait",
   "parked-asks.ts#waitWords resetsAt",
@@ -125,8 +128,10 @@ const guarded = new Map<string, RegExp>([
   ["executor.ts#postUsagePauseCard", /resetsAt:\s*w.publicResetsAt/],
   ["executor.ts#waitForUsage", /const publicResetsAt = await publicReset\([\s\S]*?resetsAt: publicResetsAt/],
   ["live-activity.ts#pausedOf", /await publicReset\(/],
+  ["operator-runs.ts#runOf", /waitResetsAt:[\s\S]*?\? await publicReset\(/],
   ["parked-asks.ts#waitWords", /await publicReset\(/],
   ["routines.ts#runDetails", /resetsAt:[\s\S]*?\? await publicReset\(/],
+  ["talker-snapshot.ts#waitsOf", /const reset = await publicReset\(/],
   ["task-manager.ts#waitOf", /resetsAt:[\s\S]*?\? await publicReset\(/],
   ["usage-pause.ts#overrideUsagePause", /const publicUntil = await publicReset\([\s\S]*?until: publicUntil/],
   ["usage-pause.ts#usageWaitNoteEnded", /const resetsAt = timing \? await publicReset\(/],

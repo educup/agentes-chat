@@ -14,6 +14,8 @@ import {
   createRoutine,
   drainOutbox,
   executeToolForRun,
+  getAgent,
+  getMessage,
   insertMessage,
   listMessages,
   listRoutines,
@@ -22,6 +24,7 @@ import {
   loadAgentStatuses,
   type MachineStatus,
   openPersonAgentDm,
+  operatorRuns,
   pauseContinuesPastPlan,
   postPersonMessage,
   RESUME_AFTER_MS,
@@ -36,6 +39,7 @@ import {
 } from "../src";
 import { agentAiState } from "../src/ai-status";
 import { type AccountSwitch, movedAccountPlan, nextAccountPlan } from "../src/spill";
+import { loadTalkerSnapshot } from "../src/talker-snapshot";
 import { addMember, type Fixture, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
 import { provePrivacy } from "./personal-privacy";
@@ -585,8 +589,23 @@ provePrivacy(import.meta.path)(
     expect(status?.status).toMatchObject({ kind: "out_of_plan", until: null });
     expect(activity).toMatchObject({ kind: "paused", resumesAt: null });
     expect(task?.wait).toMatchObject({ code: "plan_limit", resetsAt: null });
+    const [run] = await runs(fx);
+    const diagnostic = (await operatorRuns(fx.db, fx.org.id, { limit: 10 }))?.runs.find((r) => r.id === run?.id);
+    expect(diagnostic).toMatchObject({ waitCode: "plan_limit", waitResetsAt: null });
+    const agent = await getAgent(fx.db, fx.org.id, fx.agent.id);
+    const trigger = run && (await getMessage(fx.db, fx.org.id, run.triggerMessageId));
+    if (!agent || !run || !trigger) throw new Error("Missing the shared waiting run");
+    const snapshot = await loadTalkerSnapshot(fx.db, {
+      run,
+      agent,
+      message: trigger,
+      live: false,
+      waited: null,
+      now: new Date(),
+    });
+    expect(snapshot.waitingOn).toContain("its plan's usage limit to reset (it picks up by itself)");
     const mine = await usageQueue(fx.db, walter.id, fx.org.id, fx.agent.id);
-    compare(mine, { note, readerNote, events, status, activity, task }, protectedReset);
+    compare(mine, { note, readerNote, events, status, activity, task, diagnostic, snapshot }, protectedReset);
 
     // Notes persisted before this check might still contain a protected date.
     if (!note) throw new Error("Missing the wait note");

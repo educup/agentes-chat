@@ -1148,7 +1148,6 @@ test("a run's status as people read it, and what it waits for, from the marks th
     ...none,
     shown: "waiting_plan",
     waitCode: "plan_limit",
-    waitResetsAt: "2026-12-01T00:00:00.000Z",
   });
   // A run that went on with the next account at its plan's limit (ADR 0041 §6) names that account, not its agent's own.
   const moved = "0193ffff-0000-4000-8000-0000000000aa";

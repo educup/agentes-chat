@@ -294,12 +294,7 @@ describe("what it shows", () => {
     const park = (transcript: Record<string, unknown>) =>
       f.db.update(agentRuns).set({ status: "waiting_input", transcript }).where(eq(agentRuns.id, run.id));
     const first = async () => (await liveActivityStateOf(f.db, f.owner.id)).items[0];
-    const { machineId } = await pairMachine(
-      { db: f.db, pubsub: f.pubsub, publicUrl: "https://agentes.chat" },
-      f.owner.id,
-      f.org.id,
-      { name: "Computer" },
-    );
+    const { machineId } = await pairMachine({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, { name: "Computer" });
     const plan = {
       kind: "claude_code",
       machineId: "",
