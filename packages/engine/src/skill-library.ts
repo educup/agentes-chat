@@ -1,8 +1,21 @@
-import { and, asc, type Database, desc, type Executor, eq, gt, inArray, isNull, schema, sql } from "@agenteschat/db";
+import {
+  and,
+  asc,
+  type Database,
+  desc,
+  type Executor,
+  eq,
+  gt,
+  inArray,
+  isNull,
+  or,
+  schema,
+  sql,
+} from "@agenteschat/db";
 import { appLocale, localeInfo } from "@agenteschat/i18n/locale";
 import { isAutoModel } from "@agenteschat/providers";
 import { hasApp, replaceableGrants, resolveApps } from "./access";
-import { editsAgent } from "./audience";
+import { editsAgent, personalActivityVisibleSql } from "./audience";
 import { recordAudit } from "./audit";
 import { autoLine, autoModelFor } from "./auto-model";
 import { changesPermissions, looksLikeSecret } from "./context/items";
@@ -312,7 +325,13 @@ export async function skillRecentUses(
     .from(skillUses)
     .leftJoin(channels, and(eq(channels.id, skillUses.channelId), eq(channels.orgId, orgId)))
     .leftJoin(messages, and(eq(messages.id, skillUses.messageId), eq(messages.orgId, orgId)))
-    .where(and(eq(skillUses.orgId, orgId), eq(skillUses.skillId, skillId)))
+    .where(
+      and(
+        eq(skillUses.orgId, orgId),
+        eq(skillUses.skillId, skillId),
+        personalActivityVisibleSql(orgId, sql`${skillUses.agentId}`, actorId),
+      ),
+    )
     .orderBy(desc(skillUses.createdAt))
     .limit(limit);
   const placeIds = [...new Set(rows.flatMap((r) => (r.channelId ? [r.channelId] : [])))];
@@ -387,11 +406,27 @@ export async function skillHistory(
   db: Database,
   s: Pick<SkillDetail, "id" | "lastUpdate">,
   orgId: string,
+  actorId: string,
 ): Promise<SkillEvent[]> {
   const audits = await db
     .select()
     .from(auditLog)
-    .where(and(eq(auditLog.orgId, orgId), eq(auditLog.targetType, "skill"), eq(auditLog.targetId, s.id)))
+    .where(
+      and(
+        eq(auditLog.orgId, orgId),
+        eq(auditLog.targetType, "skill"),
+        eq(auditLog.targetId, s.id),
+        or(
+          sql`${auditLog.actorType} is distinct from 'agent'`,
+          personalActivityVisibleSql(
+            orgId,
+            sql`case when ${auditLog.actorId} ~* '^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$'
+                then ${auditLog.actorId}::uuid end`,
+            actorId,
+          ),
+        ),
+      ),
+    )
     .orderBy(desc(auditLog.createdAt))
     .limit(SKILL_HISTORY_SHOWN);
   const acts = await db
@@ -402,6 +437,7 @@ export async function skillHistory(
         eq(agentActions.orgId, orgId),
         eq(agentActions.targetId, s.id),
         inArray(agentActions.kind, ["skill.updated", "skill.created"]),
+        personalActivityVisibleSql(orgId, sql`${agentActions.agentId}`, actorId),
       ),
     )
     .orderBy(desc(agentActions.createdAt))
@@ -964,10 +1000,19 @@ export async function agentSkillSuggestions(
 ): Promise<{ skillId: string; why: string }[]> {
   await requirePermission(deps.db, actorId, orgId, "read");
   const [agent] = await deps.db
-    .select({ id: agents.id, name: agents.name, role: agents.role, skillSuggestions: agents.skillSuggestions })
+    .select({
+      name: agents.name,
+      role: agents.role,
+      scope: agents.scope,
+      ownerUserId: agents.ownerUserId,
+      skillSuggestions: agents.skillSuggestions,
+    })
     .from(agents)
     .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId), isNull(agents.deletedAt)));
-  if (!agent) throw new NotFoundError("Agent not found");
+  if (!agent || (agent.scope === "personal" && agent.ownerUserId !== actorId))
+    throw new NotFoundError("Agent not found");
+  // Suggestions read a week's messages and use the workspace's summary model.
+  if (agent.scope === "personal") return [];
   const have = new Set(
     (
       await deps.db

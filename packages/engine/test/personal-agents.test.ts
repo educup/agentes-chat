@@ -5,6 +5,8 @@ import {
   addChannelMember,
   addRunStep,
   admitCodeMembers,
+  agentSkillList,
+  agentSkillSuggestions,
   agentStatuses,
   agentsByHandle,
   agentsLike,
@@ -33,12 +35,14 @@ import {
   getAgentComputer,
   getMessage,
   getRun,
+  getSkill,
   indexSource,
   insertMessage,
   listAudit,
   listFormerAgents,
   listMachines,
   listRuns,
+  listSkills,
   listWorkingRuns,
   loadTeam,
   markThreadConfidential,
@@ -47,14 +51,18 @@ import {
   PERSONAL_LIMITS,
   postPersonMessage,
   recordAudit,
+  recordSkillUse,
   reflectThread,
   removeMember,
   requireAgentDetails,
   routeMessage,
+  saveSkill,
   setAgentAudience,
   setAgentComputerTarget,
   setAgentEditors,
   setPersonalAgentHold,
+  skillHistory,
+  skillRecentUses,
   standingJudge,
   standingRefusal,
   stopChecksSettled,
@@ -102,6 +110,82 @@ const notesOf = (userId: string) =>
     .select()
     .from(schema.notifications)
     .where(and(eq(schema.notifications.userId, userId), eq(schema.notifications.kind, "personal_agent")));
+
+const sharedTestSkill = () =>
+  saveSkill({ db: f.db, blobs: f.artifactDeps.blobs }, f.owner.id, f.org.id, {
+    name: "weekly-report",
+    description: "Prepare the weekly report",
+    body: "Summarize the week's completed work.",
+    metadata: {},
+    source: "manual",
+  });
+
+test("shared skill lists and history exclude personal activity for other members", async () => {
+  f = await setup();
+  const owner = await member("bia");
+  const dot = await personal(owner.id, "Dot", "dot");
+  const skill = await sharedTestSkill();
+  await f.db.insert(schema.agentSkills).values({ orgId: f.org.id, agentId: dot.id, skillId: skill.id });
+  await recordSkillUse(f.db, { orgId: f.org.id, agentId: f.agent.id }, skill.id);
+  await recordSkillUse(f.db, { orgId: f.org.id, agentId: dot.id }, skill.id);
+  await f.db.insert(schema.agentActions).values({
+    orgId: f.org.id,
+    agentId: dot.id,
+    channelId: f.general.id,
+    kind: "skill.updated",
+    targetType: "skill",
+    targetId: skill.id,
+    after: { body: "Private change" },
+    undoableUntil: new Date(),
+  });
+  await f.db
+    .update(schema.skills)
+    .set({
+      ownerAgentId: dot.id,
+      version: 2,
+      lastUpdate: {
+        from: { version: 1, body: "Earlier text.", description: "Earlier description.", metadata: {} },
+        version: 2,
+        at: new Date().toISOString(),
+        agentId: dot.id,
+      },
+    })
+    .where(eq(schema.skills.id, skill.id));
+  expect((await listSkills(f.db, f.owner.id, f.org.id)).find((s) => s.id === skill.id)).toMatchObject({
+    agentIds: [],
+    weekUses: 2,
+    ownerAgentId: null,
+    lastUpdate: null,
+  });
+  expect(await getSkill(f.db, f.owner.id, f.org.id, skill.id)).toMatchObject({ ownerAgentId: null, lastUpdate: null });
+  expect(await getSkill(f.db, owner.id, f.org.id, skill.id)).toMatchObject({
+    ownerAgentId: dot.id,
+    lastUpdate: { agentId: dot.id },
+  });
+  expect((await listSkills(f.db, owner.id, f.org.id)).find((s) => s.id === skill.id)?.agentIds).toEqual([dot.id]);
+  expect((await skillRecentUses(f.db, f.owner.id, f.org.id, skill.id)).map((s) => s.agentId)).toEqual([f.agent.id]);
+  expect((await skillRecentUses(f.db, owner.id, f.org.id, skill.id)).map((s) => s.agentId)).toContain(dot.id);
+  expect((await skillHistory(f.db, skill, f.org.id, f.owner.id)).map((e) => e.by?.id)).not.toContain(dot.id);
+  expect((await skillHistory(f.db, skill, f.org.id, owner.id)).map((e) => e.by?.id)).toContain(dot.id);
+  const hidden = await codeOf(agentSkillList(f.db, f.owner.id, f.org.id, dot.id));
+  expect(hidden).toBe(await codeOf(agentSkillList(f.db, f.owner.id, f.org.id, crypto.randomUUID())));
+  expect(hidden).not.toBe("none");
+});
+
+test("personal skill suggestions neither expose cached conversation details nor use the shared model", async () => {
+  f = await setup();
+  const owner = await member("bia");
+  const dot = await personal(owner.id, "Dot", "dot");
+  const skill = await sharedTestSkill();
+  await f.db
+    .update(schema.agents)
+    .set({ skillSuggestions: { at: new Date().toISOString(), items: [{ skillId: skill.id, why: "Private request" }] } })
+    .where(eq(schema.agents.id, dot.id));
+  expect(await agentSkillSuggestions(f.context, owner.id, f.org.id, dot.id)).toEqual([]);
+  const hidden = await codeOf(agentSkillSuggestions(f.context, f.owner.id, f.org.id, dot.id));
+  expect(hidden).toBe(await codeOf(agentSkillSuggestions(f.context, f.owner.id, f.org.id, crypto.randomUUID())));
+  expect(hidden).not.toBe("none");
+});
 
 describe("a personal agent's scope (ADR 0283 §1, §2)", () => {
   test("any member makes one for themselves: owner only, never consulted, nobody edits it but them", async () => {

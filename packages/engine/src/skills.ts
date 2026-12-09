@@ -1919,19 +1919,52 @@ async function skillsWithCounts(db: Database, actorId: string, orgId: string, ot
         eq(agentSkills.enabled, true),
         isNull(schema.agents.archivedAt),
         isNull(schema.agents.deletedAt),
+        or(eq(schema.agents.scope, "workspace"), eq(schema.agents.ownerUserId, actorId)),
       ),
     )
     .orderBy(asc(schema.agents.name));
   const byId = new Map<string, string[]>();
   for (const o of on) byId.set(o.skillId, [...(byId.get(o.skillId) ?? []), o.agentId]);
-  const week = await weekUsesBySkill(db, orgId);
+  const [week, privateAgents] = await Promise.all([
+    weekUsesBySkill(db, orgId),
+    privateSkillAgents(db, orgId, actorId, rows),
+  ]);
   // Which active agents have each skill on, and how often agents loaded it in the last week.
   return rows.map((r) => ({
-    ...othersView(r, actorId),
+    ...hideSkillAgentActivity(othersView(r, actorId), privateAgents),
     agentsCount: byId.get(r.id)?.length ?? 0,
     agentIds: byId.get(r.id) ?? [],
     weekUses: week.get(r.id)?.uses ?? 0,
   }));
+}
+
+/** Shared skills can retain a personal agent's ID as creator or as the author of their latest change. */
+async function privateSkillAgents(db: Database, orgId: string, actorId: string, rows: readonly SkillRow[]) {
+  const ids = [
+    ...new Set(rows.flatMap((s) => [s.ownerAgentId, s.lastUpdate?.agentId].filter((id): id is string => !!id))),
+  ];
+  if (!ids.length) return new Set<string>();
+  const { agents } = schema;
+  const privateAgents = await db
+    .select({ id: agents.id })
+    .from(agents)
+    .where(
+      and(
+        eq(agents.orgId, orgId),
+        eq(agents.scope, "personal"),
+        inArray(agents.id, ids),
+        sql`${agents.ownerUserId} is distinct from ${actorId}`,
+      ),
+    );
+  return new Set(privateAgents.map((a) => a.id));
+}
+
+function hideSkillAgentActivity<T extends SkillView>(skill: T, privateAgents: ReadonlySet<string>): T {
+  return {
+    ...skill,
+    ownerAgentId: privateAgents.has(skill.ownerAgentId ?? "") ? null : skill.ownerAgentId,
+    lastUpdate: privateAgents.has(skill.lastUpdate?.agentId ?? "") ? null : skill.lastUpdate,
+  };
 }
 
 /** A skill as `actorId` may see it: someone else's personal skill shows its name and person only, never its text. */
@@ -1942,7 +1975,12 @@ function othersView(s: SkillRow, actorId: string): SkillView {
 }
 
 export async function getSkill(db: Database, actorId: string, orgId: string, id: string): Promise<SkillDetail> {
-  return skillDetail(db, await skillFor(db, actorId, orgId, id, "read"));
+  const row = await skillFor(db, actorId, orgId, id, "read");
+  const [detail, privateAgents] = await Promise.all([
+    skillDetail(db, row),
+    privateSkillAgents(db, orgId, actorId, [row]),
+  ]);
+  return hideSkillAgentActivity(detail, privateAgents);
 }
 
 /** Edits by hand (a new version); renaming isn't allowed (the name is the skill's identity). */
@@ -2247,7 +2285,8 @@ export async function agentMadeSkills(db: Database, actorId: string, orgId: stri
 export async function agentSkillList(db: Database, actorId: string, orgId: string, agentId: string) {
   const membership = await requirePermission(db, actorId, orgId, "read");
   const agent = await getAgent(db, orgId, agentId);
-  if (!agent) throw new NotFoundError("Agent not found");
+  if (!agent || (agent.scope === "personal" && agent.ownerUserId !== actorId))
+    throw new NotFoundError("Agent not found");
   const [all, mine] = await Promise.all([
     skillsWithCounts(db, actorId, orgId, editsAgent(agent, actorId, membership)),
     db
@@ -2280,7 +2319,8 @@ export async function setAgentSkills(
 ) {
   const membership = await requirePermission(db, actorId, orgId, "read");
   const agent = await getAgent(db, orgId, agentId);
-  if (!agent) throw new NotFoundError("Agent not found");
+  if (!agent || (agent.scope === "personal" && agent.ownerUserId !== actorId))
+    throw new NotFoundError("Agent not found");
   if (!editsAgent(agent, actorId, membership)) {
     throw new ForbiddenError("Only who can edit the agent changes its skills");
   }

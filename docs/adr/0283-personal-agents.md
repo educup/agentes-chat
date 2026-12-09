@@ -285,6 +285,7 @@ Where this ADR left room, the first pull request (`feat(engine): personal agents
 - Per-run history, traces and computer or brain details belong to the personal agent's owner. Workspace usage keeps aggregate counts and costs. Run history applies the owner filter before pagination, and computer changes send personal details on the owner's topic.
 - An owner's reply to their personal agent in an unsealed thread wakes it even if the previous run ended. An explicit **Continue** uses the previous reply as its trigger. The server verifies the owner, the previous and destination threads, the agent's standing and the owner's right to post before it writes the continuation. The executor accepts an agent-authored trigger only with the server's matching continuation record and rechecks confidentiality.
 - Workspace duplicate checks, instruction-conflict jobs and the person-name fallback in `send_dm` use workspace agents only.
+- Personal agent IDs, skill use and change records, and run outcomes appear only to the owner in the corresponding activity lists. Shared skill use totals remain aggregate. Skill suggestions for personal agents skip the workspace model because they would read past conversations.
 
 ## Phase 3 as built (2026-12-09)
 

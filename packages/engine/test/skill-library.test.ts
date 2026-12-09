@@ -405,7 +405,7 @@ describe("the skill library as people read it (ADR 0020, amendment of 2026-11-25
     const changed = await rewriteSkill(f.context, deps(f), f.owner.id, f.org.id, skill.id, "Take out the returns");
     expect(changed.version).toBe(2);
     expect(changed.body).toContain("Take out the returns");
-    const history = await skillHistory(f.db, changed, f.org.id);
+    const history = await skillHistory(f.db, changed, f.org.id, f.owner.id);
     expect(history[0]).toMatchObject({ kind: "rewritten", words: "Take out the returns", undoable: true });
     expect(history[0]?.after).toContain("returns");
 
@@ -442,7 +442,7 @@ describe("the skill library as people read it (ADR 0020, amendment of 2026-11-25
       words: "Take out the returns",
     });
     expect(applied.version).toBe(2);
-    expect((await skillHistory(f.db, applied, f.org.id))[0]).toMatchObject({
+    expect((await skillHistory(f.db, applied, f.org.id, f.owner.id))[0]).toMatchObject({
       kind: "rewritten",
       words: "Take out the returns",
       undoable: true,
@@ -456,7 +456,7 @@ describe("the skill library as people read it (ADR 0020, amendment of 2026-11-25
       version: 2,
     });
     expect(typed.version).toBe(3);
-    const line = (await skillHistory(f.db, typed, f.org.id))[0];
+    const line = (await skillHistory(f.db, typed, f.org.id, f.owner.id))[0];
     expect(line).toMatchObject({ kind: "edited", words: null, undoable: true });
     expect(line?.before).toContain("returns");
     const back = await undoSkillUpdate(deps(f), f.owner.id, f.org.id, skill.id);
