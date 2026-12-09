@@ -40,7 +40,14 @@ import { ownTyped } from "../message-origin";
 import { quietNoticeSql } from "../notices";
 import { can, getMembership } from "../organizations";
 import { personWords, runReadOutsideById, UNASKED_DESTINATION, unaskedDestination } from "../outside";
-import { admitHeld, admitHeldItems, admitHeldMessages, fillAdmitted, heldItemSql } from "../personal-agents/admit";
+import {
+  admitFile,
+  admitHeld,
+  admitHeldItems,
+  admitHeldMessages,
+  fillAdmitted,
+  heldItemSql,
+} from "../personal-agents/admit";
 import {
   confidentialMessageIds,
   isPersonalAgentId,
@@ -403,12 +410,20 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
             return h.kind === "context_item" && item ? [item] : [];
           }),
         );
+        // A file any held run wrote into (ADR 0283 §13): its title and excerpt only where it fits this run, which absorbs
+        // it (`admitFile`), for every agent, personal or shared.
+        const heldFiles = new Set<string>();
+        for (const h of reachable)
+          if (h.kind === "file" && (await admitFile(ctx.db, ctx.orgId, ctx.runId || null, h.sourceId)))
+            heldFiles.add(h.sourceId);
         const hits = reachable.filter((h) =>
           h.kind === "message"
             ? heldMessages.has(h.sourceId)
             : h.kind === "context_item"
               ? heldItems.has(h.sourceId)
-              : true,
+              : h.kind === "file"
+                ? heldFiles.has(h.sourceId)
+                : true,
         );
         const said = new Map(
           (

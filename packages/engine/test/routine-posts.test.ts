@@ -322,3 +322,69 @@ test("an always routine that ends without hand_off never posts its record as-is:
   const general = await messagesIn(f, f.general.id);
   expect(general.filter((m) => !m.meta.notice).map((m) => m.body)).toEqual(["Bom dia! Que a sua segunda comece leve."]);
 });
+
+/** The routine's run, held to everyone who reads `channelId` (it took in held words before it handed off). */
+let holding: Promise<string[]> | null = null;
+function holdRoutineRun(channelId: string) {
+  holding ??= (async () => {
+    const { audienceOfAnchors } = await import("../src/personal-agents/reach");
+    const readers = await audienceOfAnchors(f.db, f.org.id, [channelId]);
+    await f.db.update(schema.agentRuns).set({ personalAudience: readers }).where(eq(schema.agentRuns.background, true));
+    return readers;
+  })();
+  return holding;
+}
+
+test("a held routine run's first report and its record keep its audience and none of its words (ADR 0283 §13)", async () => {
+  holding = null;
+  let dmId = "";
+  f = await setup({
+    handOff: true,
+    reply: (req) => {
+      if (!isRoutine(req)) return { chunks: ["A conversation run should not have run."] };
+      if (seen(req).includes("Posted.")) return { chunks: ["Bom dia enviado."] };
+      void holdRoutineRun(dmId);
+      return { chunks: [], toolUses: [{ name: "hand_off", input: { message: GREETING } }] };
+    },
+  });
+  const routine = await channelRoutine(f, {
+    name: "Bom dia diário",
+    prompt: "Me dê um bom dia.",
+    target: { type: "dm" },
+    trigger: { type: "schedule", phrase: "30 8 * * *" },
+  });
+  const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id });
+  dmId = dm.id;
+  await runRoutineNow(routineDeps(f), f.owner.id, f.org.id, routine.id);
+  await drainOutbox(f.db, f.handlers);
+  const readers = await holding;
+  const [posted] = await messagesIn(f, dm.id);
+  expect(posted?.audience).toEqual(readers);
+  expect(posted?.body).toBe("");
+  const [rr] = await f.db.select().from(schema.routineRuns);
+  expect(rr?.summary).toBe("");
+});
+
+test("a held routine run that hands off with wake_me wakes it with a notice held to the same audience", async () => {
+  holding = null;
+  f = await setup({
+    handOff: true,
+    reply: (req) => {
+      if (!isRoutine(req)) return { chunks: ["Vou olhar o checkout."] };
+      if (seen(req).includes("Handed off")) return { chunks: ["Checado."] };
+      void holdRoutineRun(f.general.id);
+      return {
+        chunks: [],
+        toolUses: [{ name: "hand_off", input: { message: "12 erros novos no checkout desde as 9h.", wake_me: true } }],
+      };
+    },
+  });
+  const routine = await channelRoutine(f, { prompt: "Vigie os erros do checkout e resolva o que aparecer." });
+  await runRoutineNow(routineDeps(f), f.owner.id, f.org.id, routine.id);
+  await drainOutbox(f.db, f.handlers);
+  const readers = await holding;
+  const notice = (await messagesIn(f, f.general.id)).find((m) => m.meta.notice);
+  expect(notice?.audience).toEqual(readers);
+  expect(notice?.body).toBe("");
+  expect(JSON.stringify(notice?.meta)).not.toContain("checkout");
+});

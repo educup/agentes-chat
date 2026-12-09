@@ -635,6 +635,11 @@ async function resolveAgent(deps: AppsToolDeps, p: AppPrincipal, ref: string) {
 
 /** One McpServer per request, from the principal: each tool only for a connection that holds its scope. */
 export function buildAppsMcpServer(deps: AppsToolDeps, p: AppPrincipal, version: string) {
+  // A person's own app, as that person, the only identity these tools serve: they read what the person reads, held
+  // words included (ADR 0283 §13). An agent's identity (an external agent, an integration) has servers of its own.
+  if (isExternalAgentPrincipal(p as never) || !p.userId || !p.grantId) {
+    throw new Error("the apps tools serve a person's own grant only");
+  }
   const urls = appsUrls(deps.publicUrl);
   const server = new McpServer(
     {

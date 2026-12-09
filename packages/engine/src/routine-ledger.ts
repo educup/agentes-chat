@@ -9,6 +9,8 @@ import { deliverRoutineReport, routineDeliveryBlock } from "./hand-off";
 import { releaseRoutineEmails } from "./mail/inbound";
 import { notifyRoutineFailed, notifyRoutineFinished, resolveRoutineTrouble } from "./notification-producers";
 import { enqueue } from "./outbox";
+import { audienceFirst } from "./personal-agents/gate";
+import { storedAudience } from "./personal-agents/reach";
 import { lodiFor, lodiSwitches, saidKey, saidOnce } from "./right-hand-proactive";
 import { startGatheredRun } from "./routine-events";
 import { releaseHookCalls, WEBHOOK_EVENT } from "./routine-hooks";
@@ -272,11 +274,19 @@ async function reportEveryTime(
   if (!row || row.finishedAt || row.status === "reported" || !OPEN.includes(row.status)) return null;
   if (!record) return "no_report";
   const outcome = await deps.db.transaction(async (tx) => {
+    // A held run's report: the audience lock before any row (ADR 0283 §5).
+    await audienceFirst(tx, run.id);
     const block = await routineDeliveryBlock(tx, brief);
     if (block) {
       await tx
         .update(routineRuns)
-        .set({ status: "skipped", code: block, summary: record, finishedAt: new Date() })
+        // A held run's record (ADR 0283 §13) keeps none of its words.
+        .set({
+          status: "skipped",
+          code: block,
+          summary: (await storedAudience(tx, run.orgId, run.id)) ? "" : record,
+          finishedAt: new Date(),
+        })
         .where(
           and(eq(routineRuns.id, ref.routineRunId), inArray(routineRuns.status, ["queued", "starting", "started"])),
         );
@@ -305,8 +315,12 @@ async function reportEveryTime(
 async function finishRoutineRow(deps: LedgerDeps, ref: RoutineRunRef, end: RoutineRunEnd, brain: string | null) {
   const reported = sql`${routineRuns.status} = 'reported'`;
   let set: Record<string, unknown>;
+  // A held run's final text (ADR 0283 §13) is no record anyone else reads: the record keeps none of its words.
+  const held = sql`exists (select 1 from agent_runs hr where hr.id = ${routineRuns.agentRunId}
+    and hr.personal_audience is not null)`;
   if (end.status === "done") {
-    const record = recordOf(end.text);
+    const said = recordOf(end.text);
+    const record = said ? sql`case when ${held} then '' else ${said} end` : said;
     set = {
       status: sql`case when ${reported} then 'reported' else 'silent' end`,
       // No final text: a hand-off keeps its report as the record; silence keeps nothing.

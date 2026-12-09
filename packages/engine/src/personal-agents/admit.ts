@@ -249,6 +249,14 @@ export async function readAsRun<T extends RunReadable>(
   );
   const delivered = new Set([...(run ? [run.trigger, ...run.pending, ...run.after] : [])]);
   const decide = held.filter((m) => m.agentRunId !== runId && !delivered.has(m.id));
+  // What was delivered to it it reads, absorbing what it carries as loaded now: a message extended with held words
+  // after it was queued narrows the run as it is read, not only as it was delivered.
+  await absorbMessages(
+    db,
+    orgId,
+    runId,
+    held.filter((m) => m.agentRunId !== runId && delivered.has(m.id)).map((m) => m.id),
+  );
   const admitted = await admitHeld(
     db,
     orgId,

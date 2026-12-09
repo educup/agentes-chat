@@ -54,7 +54,7 @@ import { enqueueRunJob } from "../src/mission-runs";
 import { createNotebookToolSource } from "../src/notebook";
 import { notifyMessage } from "../src/notification-producers";
 import { channelActivityForViewers } from "../src/personal-agents/activity";
-import { admitFile, admitHeldItems } from "../src/personal-agents/admit";
+import { admitFile, admitHeldItems, readAsRun } from "../src/personal-agents/admit";
 import { allowsPersonalConsultation, ownersAgentsPrompt } from "../src/personal-agents/consult";
 import { anchorsOfRun, producerFits, wikiAudienceOf } from "../src/personal-agents/consultation-audience";
 import {
@@ -1985,5 +1985,113 @@ describe("round 6: held words are stored out of band, read through two doors (AD
     expect((await admitHeldItems(f.db, f.org.id, general.runId, [item])).has(item.id)).toBe(false);
     const there = await runOf(f.agent.id, w.bruno.id, w.finance.id, "@dev");
     expect((await admitHeldItems(f.db, f.org.id, there.runId, [item])).has(item.id)).toBe(true);
+  });
+});
+
+describe("round 7 (ADR 0283 §13)", () => {
+  const everyoneIn = (channelId: string) => audienceOfAnchors(f.db, f.org.id, [channelId]);
+  const runRow = async (id: string) =>
+    (await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, id)))[0];
+  const outcome = (p: Promise<unknown>) =>
+    p.then(() => "written").catch((e: Error & { cause?: Error }) => `${e.message} ${e.cause?.message ?? ""}`);
+
+  test("a held message's row keeps only allowlisted structure: ids, enums, counters and flags", async () => {
+    f = await setup();
+    const w = await world();
+    const fileId = crypto.randomUUID();
+    const held = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.finance.id,
+      author: { type: "agent", agentId: w.dot.id, runId: null, hop: 1, stretchId: null },
+      body: "Segredo",
+      audience: await everyoneIn(w.finance.id),
+      meta: {
+        card: { title: "Segredo", kind: "summary" },
+        artifacts: [{ id: fileId, title: "segredo.pdf", version: 2 }],
+        link: "https://example.com/segredo",
+        tool: { args: { query: "segredo" } },
+        notice: { kind: "agent_note", text: "segredo", refs: { runId: fileId } },
+        readOutside: true,
+      },
+    });
+    const stored = await getMessage(f.db, f.org.id, held.id);
+    expect(stored?.meta).toEqual({
+      card: { kind: "summary" },
+      artifacts: [{ id: fileId, version: 2 }],
+      tool: { args: {} },
+      notice: { kind: "agent_note", refs: { runId: fileId } },
+      readOutside: true,
+    });
+    expect(JSON.stringify(stored).toLowerCase()).not.toContain("segredo");
+  });
+
+  test("a shared agent's file search returns no title or excerpt of a file a held run wrote into, unless it fits", async () => {
+    f = await setup();
+    const w = await world();
+    const file = await createArtifact(f.artifactDeps, { type: "person", userId: f.owner.id }, f.org.id, {
+      title: "Plano trimestral",
+      channelId: f.general.id,
+      content: { kind: "document", markdown: "# plano trimestral" },
+    });
+    await indexSource(f.context, { orgId: f.org.id, kind: "file", sourceId: file.id });
+    const writer = await runOf(w.dot.id, w.bruno.id, f.general.id, "@dot edite");
+    await f.db.insert(schema.liveDocUpdates).values({
+      artifactId: file.id,
+      orgId: f.org.id,
+      seq: 1,
+      update: "AA==",
+      bytes: 1,
+      actorType: "agent",
+      actorId: w.dot.id,
+      runId: writer.runId,
+    });
+    await absorb(f.db, f.org.id, writer.runId, { audience: await everyoneIn(w.finance.id) });
+    const shared = await runOf(f.agent.id, f.owner.id, f.general.id, "@dev plano?");
+    const found = await use(contextTools(), shared, "search_context", { query: "plano trimestral" });
+    expect(found.content).not.toContain(file.id);
+  });
+
+  test("a message queued before it was extended with held words is absorbed as it reads now", async () => {
+    f = await setup();
+    const w = await world();
+    const post = await say(f.owner.id, w.finance.id, "relatório");
+    const reader = await runOf(f.agent.id, w.bruno.id, w.finance.id, "@dev");
+    await f.db
+      .update(schema.agentRuns)
+      .set({ pendingMessageIds: [post.id] })
+      .where(eq(schema.agentRuns.id, reader.runId));
+    expect((await runRow(reader.runId))?.personalAudience ?? null).toBeNull();
+    const writer = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot");
+    const finance = await everyoneIn(w.finance.id);
+    await absorb(f.db, f.org.id, writer.runId, { audience: finance });
+    await f.db.transaction((tx) =>
+      asEditingRun(tx, writer.runId, () =>
+        tx.update(schema.messages).set({ body: "relatório\n\nsegredo" }).where(eq(schema.messages.id, post.id)),
+      ),
+    );
+    const current = await getMessage(f.db, f.org.id, post.id);
+    if (!current) throw new Error("no message");
+    const [read] = await readAsRun(f.db, f.org.id, reader.runId, [current]);
+    expect(read?.body).toContain("segredo");
+    expect(sorted((await runRow(reader.runId))?.personalAudience ?? [])).toEqual(sorted(finance));
+  });
+
+  test("a stored audience is never removed nor widened", async () => {
+    f = await setup();
+    const w = await world();
+    const readers = await everyoneIn(w.finance.id);
+    const held = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.finance.id,
+      author: { type: "agent", agentId: w.dot.id, runId: null, hop: 1, stretchId: null },
+      body: "segredo",
+      audience: readers,
+    });
+    const set = (audience: string[] | null) =>
+      f.db.update(schema.messages).set({ audience }).where(eq(schema.messages.id, held.id));
+    expect(await outcome(set(null))).toContain("personal_agent.audience_kept");
+    expect(await outcome(set([...readers, w.dora.id]))).toContain("personal_agent.audience_kept");
+    const [kept] = await f.db.select().from(schema.messages).where(eq(schema.messages.id, held.id));
+    expect(kept?.audience).toEqual(readers);
   });
 });

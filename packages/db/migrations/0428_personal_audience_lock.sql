@@ -217,28 +217,47 @@ $$;--> statement-breakpoint
 CREATE OR REPLACE FUNCTION personal_audience_both(a text[], b text[]) RETURNS text[] LANGUAGE sql IMMUTABLE AS $$
   select case when a is null then b when b is null then a else array(select k from unnest(a) k where k = any(b)) end
 $$;--> statement-breakpoint
--- ADR 0283 §5: free text a held message's meta carries (a notice's words, a card's text): every string with a space in it
--- blanked, ids, kinds and codes kept, so what reads the row by default keeps its structure and none of its words.
-CREATE OR REPLACE FUNCTION held_meta_redacted(m jsonb) RETURNS jsonb LANGUAGE plpgsql IMMUTABLE AS $$
+-- ADR 0283 §5: what of a held message's meta stays in its row, by an explicit allowlist of structural fields with
+-- validated values: its shape (objects and arrays), ids under `id`, `…Id` and `…Ids` keys (letters, digits, `_` and `-`
+-- only), enums under the keys below (lower-case codes), numbers under the counters below, and booleans. Every other
+-- value (a notice's words, a title, a file name, a URL, a tool's arguments) is dropped here and kept only in
+-- `message_held_text`.
+CREATE OR REPLACE FUNCTION held_meta_redacted(m jsonb, field text DEFAULT NULL) RETURNS jsonb
+  LANGUAGE plpgsql IMMUTABLE AS $$
 DECLARE
   out jsonb;
   k text;
   v jsonb;
+  kept jsonb;
 BEGIN
   IF m IS NULL THEN RETURN NULL; END IF;
   CASE jsonb_typeof(m)
     WHEN 'object' THEN
       out := '{}'::jsonb;
       FOR k, v IN SELECT * FROM jsonb_each(m) LOOP
-        out := out || jsonb_build_object(k, held_meta_redacted(v));
+        kept := held_meta_redacted(v, k);
+        IF kept IS NOT NULL THEN out := out || jsonb_build_object(k, kept); END IF;
       END LOOP;
       RETURN out;
     WHEN 'array' THEN
-      RETURN coalesce((SELECT jsonb_agg(held_meta_redacted(e)) FROM jsonb_array_elements(m) e), '[]'::jsonb);
+      RETURN coalesce((SELECT jsonb_agg(x) FROM (SELECT held_meta_redacted(e, field) x FROM jsonb_array_elements(m) e) a
+        WHERE x IS NOT NULL), '[]'::jsonb);
     WHEN 'string' THEN
-      RETURN CASE WHEN (m #>> '{}') ~ '\s' THEN '""'::jsonb ELSE m END;
-    ELSE
+      IF field IS NULL THEN RETURN NULL; END IF;
+      IF (field = 'id' OR field ~ '[a-z](Id|Ids)$') AND (m #>> '{}') ~ '^[A-Za-z0-9_-]{1,64}$' THEN RETURN m; END IF;
+      IF field = ANY (ARRAY['kind', 'status', 'code', 'type', 'reason', 'mode', 'how', 'state', 'phase', 'role', 'via',
+          'origin', 'level', 'outcome', 'rule', 'bodyCode', 'polarity', 'decision', 'signal'])
+        AND (m #>> '{}') ~ '^[a-z0-9_.:-]{1,64}$' THEN
+        RETURN m;
+      END IF;
+      RETURN NULL;
+    WHEN 'number' THEN
+      RETURN CASE WHEN field = ANY (ARRAY['seq', 'count', 'version', 'hop', 'n', 'index', 'total', 'look'])
+        THEN m ELSE NULL END;
+    WHEN 'boolean' THEN
       RETURN m;
+    ELSE
+      RETURN NULL;
   END CASE;
 END $$;--> statement-breakpoint
 -- ADR 0283 §5: the chokepoint, verified per write, and the default-deny store. A message written or edited with words
@@ -264,6 +283,11 @@ BEGIN
   -- `messages` is partitioned: its rows arrive under their partition's name.
   IF NOT is_file THEN
     IF NEW.deleted_at IS NOT NULL THEN RETURN NEW; END IF;
+    -- A stored audience is never removed nor widened: a held message stays held, to the same people or fewer.
+    IF TG_OP = 'UPDATE' AND OLD.audience IS NOT NULL AND (NEW.audience IS NULL
+        OR EXISTS (SELECT 1 FROM unnest(NEW.audience) x WHERE NOT (x = ANY(OLD.audience)))) THEN
+      RAISE EXCEPTION 'personal_agent.audience_kept' USING ERRCODE = 'P0001';
+    END IF;
     IF TG_OP = 'UPDATE' AND NEW.channel_id = OLD.channel_id AND NEW.audience IS NOT DISTINCT FROM OLD.audience
       AND NEW.body IS NOT DISTINCT FROM OLD.body AND NEW.meta IS NOT DISTINCT FROM OLD.meta THEN
       RETURN NEW;

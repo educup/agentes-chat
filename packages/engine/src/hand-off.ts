@@ -18,6 +18,7 @@ import {
 } from "./messages";
 import { runReadOutsideById } from "./outside";
 import { asEditingRun, audienceFirst, gateMessage } from "./personal-agents/gate";
+import { storedAudience } from "./personal-agents/reach";
 import { locksTurn } from "./right-hand";
 import type { RoutineBrief } from "./routine-brief";
 import { personCanPost } from "./routine-state";
@@ -133,9 +134,12 @@ export async function deliverRoutineReport(
   const { run, brief } = input;
   // Its final text delivered for it (`auto_report`) never went through the Tool Gateway: no credential in it.
   const text = maskCredentials(input.text);
+  // A run held to an audience (ADR 0283 §5, §13): its report, first or added, and the notice that wakes it later all
+  // carry that bound, and the routine's record keeps none of its words.
+  const held = await storedAudience(tx, run.orgId, run.id);
   const [open] = await tx
     .update(routineRuns)
-    .set({ status: "reported", summary: text.slice(0, 4000), code: input.code ?? null })
+    .set({ status: "reported", summary: held ? "" : text.slice(0, 4000), code: input.code ?? null })
     .where(
       and(
         eq(routineRuns.id, brief.routineRunId),
@@ -220,6 +224,7 @@ export async function deliverRoutineReport(
         ...(missed.length > 0 ? { unreachedPeople: missed } : {}),
         ...(relays ? { readOutside: true } : {}),
       },
+      ...(held ? { audience: held } : {}),
     });
     await tx.update(routineRuns).set({ messageId: message.id }).where(eq(routineRuns.id, brief.routineRunId));
     return { message, runs: [] };
@@ -233,6 +238,7 @@ export async function deliverRoutineReport(
     hop: 0,
     stretchId: null,
     readOutside: relays,
+    ...(held ? { audience: held } : {}),
     notice: {
       kind: "routine_handoff",
       text,
@@ -404,6 +410,8 @@ async function holdUntried(deps: HandOffDeps, ctx: ToolContext, text: string): P
     .from(agentRuns)
     .where(and(eq(agentRuns.id, ctx.runId), eq(agentRuns.orgId, ctx.orgId)));
   if (!run?.background || run.status !== "running") return null;
+  // A held run's report reaches no shared judge (ADR 0283 §13): it goes as written.
+  if (run.personalAudience) return null;
   const t = (run.transcript ?? {}) as RunTranscript;
   const used = Math.max(t.continuation?.count ?? 0, await handOffHolds(ctx.db, run));
   if (used >= CONTINUE.routineMaxPerRun) return null;
