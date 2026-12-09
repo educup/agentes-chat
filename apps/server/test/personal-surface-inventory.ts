@@ -45,7 +45,7 @@ function prop(node: ts.ObjectLiteralExpression, name: string): ts.Expression | u
   for (const part of [...node.properties].reverse()) {
     if ("name" in part && part.name?.getText().replaceAll('"', "") === name) {
       if (ts.isPropertyAssignment(part)) return part.initializer;
-      if (ts.isShorthandPropertyAssignment(part)) return part.name;
+      if (ts.isShorthandPropertyAssignment(part) && part.name && ts.isIdentifier(part.name)) return part.name;
     }
     if (ts.isSpreadAssignment(part)) {
       const value = localConstant(part.expression);
