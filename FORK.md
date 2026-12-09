@@ -34,6 +34,14 @@ Fork-only changes that upstream would never take (this file, the sync workflow, 
 
 [DIVERGENCE.md](DIVERGENCE.md) lists every way `next` differs from upstream, with what upstream does by default and why we changed it. A pull request into `next` that adds, changes or removes a divergence updates it.
 
+## Migration order
+
+Treat the journal on `next` and the SQL of every migration in it as an append-only history. At integration time, assign fork migrations numbers after the highest migration on upstream `main` and after the last migration on `next`, in the order the fork PRs merge into `next`. Give each new entry a unique `idx` and tag and a `when` greater than the previous entry's. A generated migration on a feature branch is provisional. If another PR took its number, update the merge branch from `next` and renumber the pending SQL, journal entry and snapshot there before merging. Keep the branch proposed upstream based on upstream's history.
+
+When upstream brings a migration whose number is taken or whose `when` precedes the tail of `next`, append it on the sync branch with a fresh number, index and later timestamp. Keep the SQL bytes so the Drizzle hash stays the same. Preserve the snapshots already on `next` and carry the new schema delta forward in a snapshot whose `prevId` points to the current tip. If upstream adopts a change already applied by the fork, keep the existing entry and reconcile the schema before adding any remaining SQL.
+
+CI checks the journal and the SQL in its existing prefix against the PR's base on `next`. If `next` advances before merging, update the merge branch and check it again. For a local check, run `bun scripts/check-fork-migrations.ts origin/next` from the repository root after fetching.
+
 ## Images and deploy
 
 `next` is what runs at https://chat.educup.io.

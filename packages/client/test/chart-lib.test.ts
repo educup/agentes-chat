@@ -52,6 +52,11 @@ describe("parseChart", () => {
 });
 
 describe("formatting and the table", () => {
+  test("a unit too long to be a symbol or suffix is dropped, never cut", () => {
+    expect(parseChart(JSON.stringify({ ...BAR, unit: "downloads" }))?.unit).toBeUndefined();
+    expect(parseChart(JSON.stringify({ ...BAR, unit: "ms" }))?.unit).toBe("ms");
+  });
+
   test("units as people read them", () => {
     expect(formatChartValue(6.7, "%", "pt-BR")).toBe("6,7%");
     expect(formatChartValue(1200, "R$", "pt-BR")).toBe("R$ 1.200");

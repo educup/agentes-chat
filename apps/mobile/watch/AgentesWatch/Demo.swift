@@ -4,7 +4,7 @@
   /// Sample data for screenshots in a debug build (the CI's watch pictures): launched with `-demo <scene>`, the app
   /// shows invented agents, people, conversations and requests in two invented workspaces and never reaches a server.
   /// Scenes: now (default), swiped, person, workspace, waiting, chats, chat, working, team, request, holding, approved,
-  /// agent, talk, thinking, pair, empty.
+  /// agent, talk, record, thinking, pair, empty.
   enum Demo {
     static var scene: String? {
       let s = UserDefaults.standard.string(forKey: "demo")
@@ -37,7 +37,7 @@
       switch scene {
       case "request", "holding", "approved": return [.request("approval:\(otto)")]
       case "agent": return [.agent(iris)]
-      case "talk", "thinking": return [.talk(dev)]
+      case "talk", "record", "thinking": return [.talk(dev)]
       case "chat": return [.chat(org, anaDm)]
       default: return []
       }
@@ -63,6 +63,11 @@
     private static let devDm = "00000000-0000-4000-8000-0000000000c3"
     private static let lumenGeral = "00000000-0000-4000-8000-0000000000c4"
 
+    /// What the sample agents wear (Teo nothing): every accessory the engine draws shows on some screen.
+    private static let wears: [String: String] = [
+      iris: "headphones", dev: "cap", nina: "bow", otto: "hat", lia: "antenna", bento: "beanie", zoe: "flower",
+    ]
+
     private static var pt: Bool { (Locale.preferredLanguages.first ?? "en").hasPrefix("pt") }
     private static func say(_ en: String, _ ptBR: String) -> String { pt ? ptBR : en }
 
@@ -77,14 +82,14 @@
         WatchItem(
           kind: kind, agentId: id, agentName: name, orgId: org, where: place, channelId: nil, threadId: nil,
           messageId: nil, since: now - ago * min, resumesAt: resumesAt, line: line,
-          look: AgentLook(color: color, eyes: eyes), approval: approval)
+          look: AgentLook(color: color, eyes: eyes, accessory: wears[id]), approval: approval)
       }
       func agent(
         _ id: String, _ name: String, _ role: String, _ color: String, _ eyes: String, working: Bool, line: String?,
         in place: String = org
       ) -> WatchAgent {
         WatchAgent(
-          id: id, orgId: place, name: name, role: role, look: AgentLook(color: color, eyes: eyes),
+          id: id, orgId: place, name: name, role: role, look: AgentLook(color: color, eyes: eyes, accessory: wears[id]),
           presence: working ? "working" : "online", working: working, line: line, activeAt: now)
       }
       func person(
@@ -145,7 +150,9 @@
             at: now - 8 * min)),
         WatchChat(
           id: devDm, orgId: org, kind: "dm", name: "Dev",
-          with: .init(type: "agent", id: dev, look: AgentLook(color: "sky", eyes: "dots"), photo: nil), unread: 0,
+          with: .init(
+            type: "agent", id: dev, look: AgentLook(color: "sky", eyes: "dots", accessory: wears[dev]), photo: nil),
+          unread: 0,
           mentions: 0, muted: false,
           last: .init(
             author: "", mine: true, text: say("Is the login fix live yet?", "A correção do login já está no ar?"),
@@ -192,7 +199,8 @@
       let her = WatchMessage.Author(type: "person", id: ana, name: "Ana", look: nil, photo: nil)
       let me = WatchMessage.Author(type: "person", id: "demo-me", name: "", look: nil, photo: nil)
       let nina = WatchMessage.Author(
-        type: "agent", id: Demo.nina, name: "Nina", look: AgentLook(color: "rose", eyes: "happy"), photo: nil)
+        type: "agent", id: Demo.nina, name: "Nina",
+        look: AgentLook(color: "rose", eyes: "happy", accessory: wears[Demo.nina]), photo: nil)
       func message(_ id: String, _ author: WatchMessage.Author, _ text: String, _ ago: Double, files: Int = 0)
         -> WatchMessage
       {

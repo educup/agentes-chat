@@ -1,4 +1,4 @@
-import type { ConnectorCategory, ConnectorDef, CustomConnectStart } from "@agenteschat/client";
+import type { ConnectorCategory, ConnectorDef, CustomConnectStart, PluginRecipe } from "@agenteschat/client";
 import { hiddenWithoutComposio } from "@agenteschat/client/lib/composio";
 import { CONNECTOR_MARK, type ConnectedItem, OWN_MARK, SERVER_ICON } from "@agenteschat/client/lib/connected";
 import { heldWhole, joinNames } from "@agenteschat/client/lib/format";
@@ -13,10 +13,12 @@ export { type ConnectionTab, connectionTabs } from "@agenteschat/client/lib/conn
  */
 
 /**
- * Suggestions, in order (the web's list, catalog services only): the tools a team reaches for every day, the first
- * ready here and not connected yet featured, the rest standing in for those that aren't.
+ * Suggestions, in order (the web's list, its mailboxes and database aside): the tools a team reaches for every day, the
+ * first ready here and not connected yet featured, the rest standing in for those that aren't. `plugin:<id>` is a
+ * plugin (ADR 0280), offered to who manages connectors.
  */
 export const SUGGESTED = [
+  "plugin:x-api",
   "instagram",
   "sentry",
   "notion",
@@ -30,8 +32,11 @@ export const SUGGESTED = [
   "stripe",
 ];
 
-/** Categories in the order their shelves stand. */
-export const CATEGORIES: ConnectorCategory[] = [
+/** A category of the store: the catalog's, and the plugins' own (ADR 0280). */
+export type StoreCategory = ConnectorCategory | PluginRecipe["category"];
+
+/** Categories in the order their shelves stand; the plugins' own (messaging, app stores) last. */
+export const CATEGORIES: StoreCategory[] = [
   "dev",
   "product",
   "docs",
@@ -42,6 +47,8 @@ export const CATEGORIES: ConnectorCategory[] = [
   "marketing",
   "automation",
   "social",
+  "messaging",
+  "appStores",
 ];
 
 /**
@@ -64,10 +71,10 @@ export function accountActions(
   return item.custom ? ["rename", "reconnect", "add"] : ["rename", "reconnect"];
 }
 
-/** A shelf of the catalog: one category's services. */
-export interface Shelf {
-  key: ConnectorCategory;
-  defs: ConnectorDef[];
+/** A shelf of the catalog: one category's services (and plugins). */
+export interface Shelf<T extends { category: string } = ConnectorDef> {
+  key: StoreCategory;
+  defs: T[];
 }
 
 /**
@@ -75,8 +82,8 @@ export interface Shelf {
  * category with none has no shelf. The suggested services are the featured cards above (`FeaturedCards`), and are on
  * their category's shelf too: each shelf is the whole of what it names.
  */
-export function catalogShelves(offered: readonly ConnectorDef[]): Shelf[] {
-  const shelves: Shelf[] = [];
+export function catalogShelves<T extends { category: string }>(offered: readonly T[]): Shelf<T>[] {
+  const shelves: Shelf<T>[] = [];
   for (const key of CATEGORIES) {
     const defs = offered.filter((d) => d.category === key);
     if (defs.length > 0) shelves.push({ key, defs });
@@ -94,12 +101,22 @@ export function shelfColumns<T>(items: readonly T[], rows = SHELF_ROWS): T[][] {
   return columns;
 }
 
-/** The suggestions that can be connected here and aren't yet, in `SUGGESTED`'s order (three by default). */
-export function suggestionsOf(catalog: ConnectorDef[], items: ConnectedItem[], count = 3): ConnectorDef[] {
-  const out: ConnectorDef[] = [];
+/**
+ * The suggestions that can be connected here and aren't yet, in `SUGGESTED`'s order (three by default); a plugin
+ * among them (`plugins`, who manages connectors gets them) while no agent has it yet.
+ */
+export function suggestionsOf<P extends { id: string; on: ReadonlySet<string> }>(
+  catalog: ConnectorDef[],
+  items: ConnectedItem[],
+  count = 3,
+  plugins: readonly P[] = [],
+): (ConnectorDef | P)[] {
+  const out: (ConnectorDef | P)[] = [];
   for (const id of SUGGESTED) {
+    const plugin = plugins.find((p) => p.id === id);
     const def = catalog.find((d) => d.id === id);
-    if (def?.available && !connectionOf(def, items)) out.push(def);
+    if (plugin && plugin.on.size === 0) out.push(plugin);
+    else if (def?.available && !connectionOf(def, items)) out.push(def);
     if (out.length === count) break;
   }
   return out;
@@ -311,7 +328,7 @@ export function isHttpsUrl(value: string): boolean {
 // ── A service's own page ─────────────────────────────────────────────────────────────────────────────────────────
 
 /** Each category's icon on a service's page (its facts' first column). */
-const CATEGORY_ICONS: Record<ConnectorCategory, string> = {
+const CATEGORY_ICONS: Record<StoreCategory, string> = {
   dev: "code",
   product: "issue",
   docs: "doc",
@@ -322,9 +339,11 @@ const CATEGORY_ICONS: Record<ConnectorCategory, string> = {
   marketing: "sparkle",
   automation: "bolt",
   social: "members",
+  messaging: "message",
+  appStores: "phone",
 };
 
-export const categoryIcon = (category: ConnectorCategory): string => CATEGORY_ICONS[category] ?? "plug";
+export const categoryIcon = (category: StoreCategory): string => CATEGORY_ICONS[category] ?? "plug";
 
 /**
  * What a service's page says of it before it is connected: how many tools it brings and how many always ask for

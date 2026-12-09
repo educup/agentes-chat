@@ -302,3 +302,6 @@
 <!-- A layout piece holds its children: a row with no room runs past its box, a wrapping one does not. -->
 <div class="bad-pieceout ac-lay-row ac-lay--gap-2" style="width: 200px"><span style="flex: none; width: 150px">Ada</span><span style="flex: none; width: 150px">Atlas</span></div>
 <div class="good-pieceout ac-lay-row ac-lay--gap-2 ac-lay--wrap" style="width: 200px"><span style="flex: none; width: 150px">Ada</span><span style="flex: none; width: 150px">Atlas</span></div>
+<!-- A light clipped to its words: words in a box of their own inside it go unpainted in WebKit; its own words, and a name in its own colour, do not. -->
+<p style="width: 300px; font-size: 14px"><span class="bad-textclip" style="background: linear-gradient(90deg, #777, #111); -webkit-background-clip: text; background-clip: text; color: transparent"><b style="color: #111">Ada</b> <span style="display: inline-block">ajudando o</span> <b style="color: #111">Atlas</b>…</span></p>
+<p style="width: 300px; font-size: 14px"><span style="display: inline-block; overflow: hidden"><span class="good-textclip" style="background: linear-gradient(90deg, #777, #111); -webkit-background-clip: text; background-clip: text; color: transparent"><b style="color: #111">Ada</b> ajudando o <b style="color: #111"><span style="display: inline-block">Atlas</span></b>…</span></span></p>

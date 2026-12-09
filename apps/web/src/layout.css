@@ -7224,9 +7224,10 @@ html:not([data-pointer]) .run-continue:focus-visible {
 }
 /* What it does now in a light that runs across the words once a lap of the aura (2.8 s): the same light, so a line
    with no "…" still reads as going on. Several at work: the names stay in ink, the light runs over the rest. Still,
-   with reduced motion. */
-.working-tail .ac-typing__step .ac-turn__in,
-.working-tail__words:not(:has(.ac-typing__step)) > .ac-typing__text {
+   with reduced motion. The light is the turning words' own box's, never a box around it: WebKit (Safari, the Mac
+   app's window) leaves out of a box's text clip the words of a box inside it that it draws apart (one that animates),
+   and those words, with no colour of their own, showed as a gap between the names. */
+.working-tail .ac-turn__in {
   background:
     linear-gradient(100deg, var(--muted) 0%, var(--muted) 38%, var(--ink) 50%, var(--muted) 62%, var(--muted) 100%) 100%
     0 / 300% 100% no-repeat;
@@ -7238,18 +7239,15 @@ html:not([data-pointer]) .run-continue:focus-visible {
   color: var(--ink);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .working-tail .ac-typing__step .ac-turn__in {
+  .working-tail .ac-turn__in {
     animation:
       ac-turn-in var(--dur-panel) var(--out) both,
       working-tail-shine 2.8s var(--shine-ease, linear) infinite;
   }
-  .working-tail .ac-typing__step .ac-turn__in[data-first] {
+  .working-tail .ac-turn__in[data-first] {
     animation:
       ac-fade-in 160ms ease-out both,
       working-tail-shine 2.8s var(--shine-ease, linear) infinite;
-  }
-  .working-tail__words:not(:has(.ac-typing__step)) > .ac-typing__text {
-    animation: working-tail-shine 2.8s var(--shine-ease, linear) infinite;
   }
 }
 @keyframes working-tail-shine {
@@ -7314,6 +7312,10 @@ html:not([data-pointer]) .run-continue:focus-visible {
 /* Wrapping, but the leading space of " está digitando…" and " · " is kept: a flex box drops it under `normal`. */
 .working-tail__words:not(:has(.ac-typing__step)) :is(.ac-typing__and, .ac-typing__people) {
   white-space: pre-wrap;
+}
+/* "Ver código" ends the line, as the globe and "Ver" do: after the time, it moved under the pointer as the step turned. */
+.working-tail__words > .run-tail + .ac-typing__sep {
+  margin-left: auto;
 }
 /* A phone's line with "Ver código" too: the button takes a second row, there from the first command to the reply, so
    the step keeps its room. The step's width is its words' (up to what is left), never a reason to wrap. */
@@ -13320,11 +13322,13 @@ html:not([data-pointer]) .channel__latest-btn.ac-btn:focus-visible {
   font-weight: 400;
 }
 /* "Theo pensando… · 2 s": the time right after the words (a bare line has no end of its own to hold it), and so with
-   someone typing after it ("Ada · 2 s · Marina digitando…"). One agent's step grows nothing (its pieces are the bar's
-   own): what ends the bar (the globe, Ver) is at its end before the time comes too, and the time comes in on their left
-   and moves none of them. */
+   someone typing after it ("Ada · 2 s · Marina digitando…") and a question's clock ("… perguntando para Atlas… · 0:41").
+   One agent's step grows nothing (its pieces are the bar's own): what ends the bar (the globe, Ver) is at its end
+   before the time comes too, and the time comes in on their left and moves none of them. The words grow only to their
+   own width: short of room they wrap or end in "…" and the time stays on their row, never alone on one below. */
 .ac-typing[data-active="true"] .ac-typing__text:has(+ .ac-typing__elapsed) {
-  flex: 0 1 auto;
+  flex: 1 1 0;
+  max-width: max-content;
 }
 .ac-typing__text + .ac-typing__elapsed::before {
   content: "· ";

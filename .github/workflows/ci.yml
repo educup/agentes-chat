@@ -154,6 +154,13 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
+      - name: Fork migration history is append-only
+        if: github.repository == 'educup/agentes-chat' && github.event_name == 'pull_request' && github.base_ref == 'next'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          bun scripts/check-fork-migrations.ts "$BASE_SHA"
       - &cache-bun
         name: Cache Bun downloads
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
