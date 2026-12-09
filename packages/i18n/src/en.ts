@@ -18701,6 +18701,8 @@ export const en = {
       postsWhereCalled: "A personal agent answers only where its owner called it and can post.",
       /** `personal_agent.audience_changed`: more people read where it answers than when it started; it stopped. */
       audienceChanged: "Someone joined this conversation while it worked, so it stopped. Ask it again.",
+      /** `personal_agent.file_audience`: a file it would save or move reaches people its answer isn't for. */
+      fileAudience: "A personal agent can't save or move a file where more people see it than where you asked.",
     },
     account: {
       notRestorable: "This account can't be restored anymore.",

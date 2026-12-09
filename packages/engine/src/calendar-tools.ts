@@ -95,7 +95,11 @@ export function createCalendarToolSource(deps: CalendarDeps): ToolSource {
             from: new Date(),
             days: typeof input.days === "number" ? input.days : 7,
             timezone,
-            ...(personal ? { reach: { owner: personal.owner, channels: personal.channels } } : {}),
+            // Its owner's own events only in their DM with it; anywhere else, only what the conversations read for
+            // everyone there show.
+            ...(personal
+              ? { reach: { owner: personal.alone ? personal.owner : null, channels: personal.channels } }
+              : {}),
           });
           if (slots.length === 0) return { content: "No common free slot in that period." };
           return {

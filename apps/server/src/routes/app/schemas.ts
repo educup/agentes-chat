@@ -631,7 +631,8 @@ export const AgentSetupChecklist = z
 const PersonalReachMode = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("mentioned") }),
   z.object({ mode: z.literal("all") }),
-  z.object({ mode: z.literal("some"), ids: z.array(z.uuid()).max(200) }),
+  // At most 200 conversations once lower-cased and each taken once (`parseReachSettings`); the raw list only bounded.
+  z.object({ mode: z.literal("some"), ids: z.array(z.uuid()).max(1000) }),
 ]);
 
 /** A personal agent's reach settings (ADR 0283 §5), as its owner sets and reads them. */

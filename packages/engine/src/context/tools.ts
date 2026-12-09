@@ -168,7 +168,11 @@ const str = (v: unknown) => (typeof v === "string" ? v : "");
  * agents' DM with a personal agent, or by a personal agent, never the agent's other work at large but the
  * conversations its chain began in (none traced: the conversation it was saved in).
  */
-export async function howToScope(ctx: ToolContext, here: { id: string; kind: string; dmKey: string | null }, text: string) {
+export async function howToScope(
+  ctx: ToolContext,
+  here: { id: string; kind: string; dmKey: string | null },
+  text: string,
+) {
   const { anchorsOfRun, dmHasPersonalAgent } = await import("../personal-agents/consultation-audience");
   const guarded =
     (await isPersonalAgentId(ctx.db, ctx.orgId, ctx.agentId)) ||

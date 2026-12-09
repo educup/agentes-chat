@@ -11,6 +11,7 @@ export interface LeftPersonalAgent {
   id: string;
   orgId: string;
   name: string;
+  ownerUserId: string;
 }
 
 /**
@@ -42,7 +43,7 @@ export async function archivePersonalAgentsOf(
       details: { name: a.name, handle: a.handle, reason: "owner_left" },
     });
   }
-  return gone.map((a) => ({ id: a.id, orgId: a.org_id, name: a.name }));
+  return gone.map((a) => ({ id: a.id, orgId: a.org_id, name: a.name, ownerUserId }));
 }
 
 /**
@@ -66,8 +67,10 @@ export async function stopLeftPersonalAgents(
     await pauseRoutinesOf(deps, a.orgId, { agentId: a.id }).catch(() => 0);
     await unassignGone(deps, a.orgId, { type: "agent", id: a.id }).catch(() => null);
   }
-  for (const orgId of new Set(left.map((a) => a.orgId))) {
-    caches.agents.delete(`${orgId}:team`);
-    await publishAgentsChanged(deps.pubsub, orgId);
+  for (const orgId of new Set(left.map((a) => a.orgId))) caches.agents.delete(`${orgId}:team`);
+  // A personal agent's change goes to its owner's topic alone (`publishAgentsChanged`).
+  for (const key of new Set(left.map((a) => `${a.orgId}|${a.ownerUserId}`))) {
+    const [orgId = "", ownerUserId = ""] = key.split("|");
+    await publishAgentsChanged(deps.pubsub, orgId, { scope: "personal", ownerUserId });
   }
 }

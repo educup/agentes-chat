@@ -43334,6 +43334,9 @@
   "errors.personalAgent.audienceChanged": {
     "value": "Someone joined this conversation while it worked, so it stopped. Ask it again."
   },
+  "errors.personalAgent.fileAudience": {
+    "value": "A personal agent can't save or move a file where more people see it than where you asked."
+  },
   "errors.account.notRestorable": {
     "value": "This account can't be restored anymore."
   },

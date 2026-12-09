@@ -17103,7 +17103,8 @@
       "reachConversation": "只选择你所在的对话：频道放在频道下，私信放在消息下。",
       "noMembership": "个人智能体不会被加入频道：它读取你能读的内容，在你允许的地方。",
       "postsWhereCalled": "个人智能体只在其所有者呼叫它且可以发言的地方回复。",
-      "audienceChanged": "它工作期间有人加入了这个对话，所以它停下了。请再问一次。"
+      "audienceChanged": "它工作期间有人加入了这个对话，所以它停下了。请再问一次。",
+      "fileAudience": "个人智能体不能把文件保存或移动到比你提问处更多人能看到的地方。"
     },
     "account": {
       "notRestorable": "这个账号已无法恢复。",

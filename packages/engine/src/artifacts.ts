@@ -71,6 +71,7 @@ import { can, getMembership, requireActiveMembership } from "./organizations";
 import { runItselfReadOutside } from "./outside";
 import { markdownToPdf } from "./pdf";
 import { maySql } from "./permissions";
+import { fileDeliveryRefusal } from "./personal-agents/files";
 import { isPersonalAgentId, type PersonalScope, personalScopeOf } from "./personal-agents/reach";
 import { routineCreatorOf } from "./requester";
 import { agentSearchChannels, enqueueIndex, registerDocumentBuilder } from "./search";
@@ -1183,6 +1184,10 @@ async function personalReachesFile(
   a: Pick<ArtifactRow, "id" | "channelId" | "share" | "createdByType" | "createdById"> &
     Partial<Pick<ArtifactRow, "conversationChannelId">>,
 ) {
+  // Every version must fit who reads where this run answers, by the audience each producing run kept
+  // (`producerFits`, ADR 0283 §13), before anything else lets it through, its own authorship included: a file it made
+  // in its owner's DM is no file for #general.
+  if (!(await versionsFitRun(db, orgId, a.id, actor.runId))) return false;
   if (a.share === "everyone" || (a.createdByType === "agent" && a.createdById === actor.agentId)) return true;
   if (!a.channelId) {
     if (!scope.alone) return false;
@@ -1204,6 +1209,29 @@ async function personalReachesFile(
   if (!scope.channels.includes(a.channelId)) return false;
   const dm = await agentsDmReads(db, orgId, a.channelId, () => readerOfRun(db, orgId, actor.runId), actor.runId);
   return !dm || madeForSamePerson(db, dm, a.id);
+}
+
+/**
+ * Whether every version of a file fits the run `runId` (ADR 0283 §13): one a run made is read only by a run every
+ * reader of whose answer was in the audience that run kept (`producerFits`); its own versions always; one no run made
+ * (a person's) is the file's own rules'. No reading run: only files no held run made.
+ */
+async function versionsFitRun(db: Database, orgId: string, artifactId: string, runId: string | null | undefined) {
+  const rows = await db
+    .select({ runId: artifactVersions.runId })
+    .from(artifactVersions)
+    .where(eq(artifactVersions.artifactId, artifactId));
+  const others = [...new Set(rows.flatMap((v) => (v.runId && v.runId !== runId ? [v.runId] : [])))];
+  if (others.length === 0) return true;
+  const { producerFits, readersOfRun } = await import("./personal-agents/consultation-audience");
+  const { storedAudience } = await import("./personal-agents/reach");
+  const readers = runId ? await readersOfRun(db, orgId, runId) : [];
+  for (const producer of others) {
+    // A version of a run held to no audience is the file's own rules'.
+    if (!(await storedAudience(db, orgId, producer))) continue;
+    if (!(await producerFits(db, orgId, producer, readers))) return false;
+  }
+  return true;
 }
 
 /** Whether a run reaches a file through its sharing, by the wiki's rule (`runSharedSql`). */
@@ -1535,6 +1563,16 @@ async function insertArtifact(
   const blob = await writeBlob(deps, orgId, id, 1, input.stored);
   const author = input.author ?? authorOf(actor);
   const row = await db.transaction(async (tx) => {
+    // A file is a delivery (ADR 0283 §5): its readers stay within the audience a held run kept. First statement.
+    if (actor.type === "agent") {
+      const refusal = await fileDeliveryRefusal(tx, actor, orgId, {
+        channelId: input.channelId,
+        mode: sharing.mode,
+        userIds: sharing.userIds,
+        roleIds: sharing.roleIds,
+      });
+      if (refusal) throw refusal;
+    }
     const [a] = await tx
       .insert(artifacts)
       .values({
@@ -1618,6 +1656,14 @@ export async function insertVersion(
   const title = input.title?.trim().slice(0, ARTIFACT_LIMITS.titleChars) || current.title;
   const note = input.note?.trim().slice(0, 500) || null;
   const row = await db.transaction(async (tx) => {
+    // A new version reaches the file's readers (ADR 0283 §5): within a held run's audience. First statement.
+    if (actor.type === "agent") {
+      const refusal = await fileDeliveryRefusal(tx, actor, orgId, {
+        channelId: current.channelId,
+        ...sharingOf(current),
+      });
+      if (refusal) throw refusal;
+    }
     const [a] = await tx
       .update(artifacts)
       .set({
@@ -1980,6 +2026,14 @@ export async function moveToSharedDrive(
   const refusal = await sharedDriveRefusal(deps.db, actor, orgId, a);
   if (refusal) throw new ForbiddenError(refusal);
   const row = await deps.db.transaction(async (tx) => {
+    // Moved to the shared Drive, it reaches the whole workspace (ADR 0283 §5): within a held run's audience only.
+    const refusal = await fileDeliveryRefusal(tx, actor, orgId, {
+      channelId: null,
+      mode: "everyone",
+      userIds: [],
+      roleIds: [],
+    });
+    if (refusal) throw refusal;
     const [moved] = await tx
       .update(artifacts)
       .set({ channelId: null, threadId: null, share: "everyone", shareUserIds: [], shareRoleIds: [] })

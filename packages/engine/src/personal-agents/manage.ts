@@ -397,7 +397,7 @@ export async function setPersonalAgentReach(
   });
   caches.agents.delete(`${orgId}:${agentId}`);
   caches.scopes.deletePrefix(`${orgId}:${agentId}:`);
-  await publishAgentsChanged(deps.pubsub, orgId);
+  await publishAgentsChanged(deps.pubsub, orgId, { scope: "personal", ownerUserId: agent.ownerUserId });
   return settings;
 }
 

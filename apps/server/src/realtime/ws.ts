@@ -28,6 +28,7 @@ import {
   type ChannelEvent,
   channelActivityForViewers,
   closesWorkspace,
+  deliveredAudience,
   ForbiddenError,
   fileConversationReaderSql,
   getMembership,
@@ -419,6 +420,11 @@ export function createRealtime(deps: RealtimeDeps) {
           UUID.test(messageId)
             ? await privateCardAudience(deps.db, orgId, authorAgentId, messageId)
             : undefined;
+        // A personal agent's line, only to the people its delivery was checked for (ADR 0283 §5).
+        const delivered =
+          orgId && typeof authorAgentId === "string" && typeof messageId === "string" && UUID.test(messageId)
+            ? await deliveredAudience(deps.db, orgId, messageId)
+            : null;
         const event = { type: "channel.activity", channelId, threadId: thread, dm };
         // Two frames at most, each stringified once: with the line, a socket's person is mentioned in it or not.
         const plain = message ? { ...event, message, mentioned: false } : event;
@@ -429,6 +435,7 @@ export function createRealtime(deps: RealtimeDeps) {
             ws.data.orgId === orgId &&
             ws.data.user.id !== authorUserId &&
             (onlyOwner === undefined || ws.data.user.id === onlyOwner) &&
+            (!delivered || delivered.has(ws.data.user.id)) &&
             userIds.has(ws.data.user.id)
           )
             sendEvent(ws, mentioned.includes(ws.data.user.id) ? ofMentioned : plain, { scope: "user" });

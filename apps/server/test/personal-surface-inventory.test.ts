@@ -143,6 +143,11 @@ const behaviors: Record<string, Behavior> = {
     title: "MCP import summary only lists a personal skill for its owner",
     covers: ({ surface, entry }) => surface === "mcp" && entry === "person.import_summary",
   },
+  "reach-settings": {
+    file: server,
+    title: "its owner sets its reach; an admin reads the modes only, and nobody else sets it",
+    ...coversRoutes({ [`PUT ${app}agents/{agentId}/reach`]: "setPersonalAgentReach" }),
+  },
   "agent-directory-socket": {
     ownerComparison: true,
     file: "apps/server/test/ws.test.ts",
@@ -319,11 +324,6 @@ const behaviors: Record<string, Behavior> = {
       [`PATCH ${app}context-items/{itemId}`]: "editContextItem",
       [`DELETE ${app}context-items/{itemId}`]: "deleteContextItem",
     }),
-  },
-  "reach-settings": {
-    file: server,
-    title: "its owner sets its reach; an admin reads the modes only, and nobody else sets it",
-    ...coversRoutes({ [`PUT ${app}agents/{agentId}/reach`]: "setPersonalAgentReach" }),
   },
   "personal-skills": {
     file: engine,

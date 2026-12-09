@@ -1015,7 +1015,8 @@ export async function calendarRange(deps: CalendarDeps, userId: string, orgId: s
  * events of a conversation in its reach for this run (`personalScopeOf`). Anything else is no busy block for it.
  */
 export interface CalendarReach {
-  owner: string;
+  /** Its owner, whose own events count: only where its owner reads alone (their DM with it); else null. */
+  owner: string | null;
   channels: readonly string[];
 }
 
@@ -1037,10 +1038,13 @@ async function busy(db: Database, orgId: string, who: CalendarActor[], from: Dat
         isNull(calendarEvents.deletedAt),
         lte(calendarEvents.startAt, to),
         reach
-          ? sql`((${calendarEvents.createdByType} = 'person' and ${calendarEvents.createdById} = ${reach.owner})
+          ? sql`(${
+              reach.owner
+                ? sql`(${calendarEvents.createdByType} = 'person' and ${calendarEvents.createdById} = ${reach.owner})
               or exists (select 1 from ${calendarAttendees} oa where oa.event_id = ${calendarEvents.id}
-                and oa.attendee_type = 'person' and oa.attendee_id = ${reach.owner})
-              or ${calendarEvents.channelId} = any(${`{${reach.channels.join(",")}}`}::uuid[]))`
+                and oa.attendee_type = 'person' and oa.attendee_id = ${reach.owner}) or`
+                : sql``
+            } ${calendarEvents.channelId} = any(${`{${reach.channels.join(",")}}`}::uuid[]))`
           : undefined,
       ),
     );

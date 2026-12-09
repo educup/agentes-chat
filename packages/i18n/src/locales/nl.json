@@ -17751,7 +17751,8 @@
       "reachConversation": "Kies alleen gesprekken waarin je zit: kanalen onder kanalen, directe berichten onder berichten.",
       "noMembership": "Een persoonlijke agent wordt niet aan kanalen toegevoegd: hij leest wat jij leest, waar je het toestaat.",
       "postsWhereCalled": "Een persoonlijke agent antwoordt alleen waar zijn eigenaar hem riep en mag schrijven.",
-      "audienceChanged": "Iemand kwam bij dit gesprek terwijl hij werkte, dus hij is gestopt. Vraag het hem opnieuw."
+      "audienceChanged": "Iemand kwam bij dit gesprek terwijl hij werkte, dus hij is gestopt. Vraag het hem opnieuw.",
+      "fileAudience": "Een persoonlijke agent kan een bestand niet opslaan of verplaatsen waar meer mensen het zien dan waar je het vroeg."
     },
     "account": {
       "notRestorable": "Dit account kan niet meer hersteld worden.",

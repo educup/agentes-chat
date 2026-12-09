@@ -162,6 +162,42 @@ async function workHome(tx: Executor, run: Pick<AgentRun, "id" | "orgId">) {
 }
 
 /**
+ * Where a notice for `run` lands (`deliverNoticeToRun`), resolved once and the same way for whoever must check it
+ * first (a personal agent's relayed answer, ADR 0283 §13): into the run when it is at work and takes messages
+ * (`active`), else where its work reports (a routine's brief, a long work's home, `report`), else its conversation.
+ * Locks the run's row when it may join it.
+ */
+export async function noticeDestination(
+  tx: Executor,
+  run: Pick<
+    AgentRun,
+    "id" | "orgId" | "channelId" | "threadRootId" | "triggerMessageId" | "replyInThread" | "background"
+  >,
+  options: { wake?: boolean; joinRun?: boolean } = {},
+) {
+  const wake = options.wake !== false;
+  let active = false;
+  if (wake && options.joinRun !== false) {
+    const [current] = await tx
+      .select({ id: agentRuns.id, orgId: agentRuns.orgId, status: agentRuns.status })
+      .from(agentRuns)
+      .where(eq(agentRuns.id, run.id))
+      .for("update");
+    // A run held by a decision (an approval, a secret, a mission's) reads nothing new until it comes: the
+    // notice wakes the agent in a run of its own instead.
+    active = Boolean(current && ACTIVE.includes(current.status) && !(await holdsMessages(tx, current)));
+  }
+  const elsewhere = active
+    ? undefined
+    : run.background
+      ? (await routineBriefOfRun(tx, run))?.deliverTo
+      : await workHome(tx, run);
+  // What a run of a confidential thread is told stays in that thread (ADR 0190), whoever reads the other place.
+  const report = elsewhere && (await threadIsConfidential(tx, run.orgId, run.threadRootId)) ? undefined : elsewhere;
+  return { active, report, channelId: report?.channelId ?? run.channelId };
+}
+
+/**
  * A notice for one run (another agent's answer, a late result): while the
  * run is still active it reads it at its next step (queued on that run, in
  * its conversation); once it ended (or while it is held by a decision), the notice goes to its conversation and
@@ -193,25 +229,8 @@ export async function deliverNoticeToRun(
   notice: Notice,
   options: { wake?: boolean; joinRun?: boolean } = {},
 ): Promise<{ message: Message; runs: AgentRun[] }> {
+  const { active, report } = await noticeDestination(tx, run, options);
   const wake = options.wake !== false;
-  let active = false;
-  if (wake && options.joinRun !== false) {
-    const [current] = await tx
-      .select({ id: agentRuns.id, orgId: agentRuns.orgId, status: agentRuns.status })
-      .from(agentRuns)
-      .where(eq(agentRuns.id, run.id))
-      .for("update");
-    // A run held by a decision (an approval, a secret, a mission's) reads nothing new until it comes: the
-    // notice wakes the agent in a run of its own instead.
-    active = Boolean(current && ACTIVE.includes(current.status) && !(await holdsMessages(tx, current)));
-  }
-  const elsewhere = active
-    ? undefined
-    : run.background
-      ? (await routineBriefOfRun(tx, run))?.deliverTo
-      : await workHome(tx, run);
-  // What a run of a confidential thread is told stays in that thread (ADR 0190), whoever reads the other place.
-  const report = elsewhere && (await threadIsConfidential(tx, run.orgId, run.threadRootId)) ? undefined : elsewhere;
   const into = {
     orgId: run.orgId,
     agentId: run.agentId,

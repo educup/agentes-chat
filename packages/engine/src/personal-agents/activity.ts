@@ -3,6 +3,7 @@ import { personalDmSql } from "../dms";
 import { NotFoundError } from "../errors";
 import type { ChannelEvent } from "../events";
 import { getMessage, type Message, type MessageView, messageView } from "../messages";
+import { deliveredAudience } from "./reach";
 
 const { agents, agentRuns, channels, messages } = schema;
 
@@ -160,11 +161,14 @@ export async function channelActivityForViewers(db: Database, orgId: string, eve
     const view = stored && ("author" in stored ? stored : messageView(stored));
     if (!view) return () => event;
     const authorId = view.author.type === "agent" ? view.author.id : null;
-    const [owners, runOwners] = await Promise.all([
+    const [owners, runOwners, audience] = await Promise.all([
       personalAgentOwners(db, orgId, authorId ? [authorId] : []),
       personalRunOwners(db, orgId, event.message ? [view.meta] : []),
+      // A personal agent's reply goes live only to the people its delivery was checked for (ADR 0283 §5).
+      authorId ? deliveredAudience(db, orgId, view.id) : Promise.resolve(null),
     ]);
     return (viewerId: string) => {
+      if (audience && !audience.has(viewerId)) return null;
       if (!authorId || !privateAgentFor(owners, authorId, viewerId)) {
         if (!event.message || !runOwners.size) return event;
         return { ...event, message: projectMessageRunReferences(view, runOwners, viewerId) };

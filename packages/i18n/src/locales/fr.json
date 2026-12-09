@@ -18277,7 +18277,8 @@
       "reachConversation": "Choisissez seulement des conversations dont vous faites partie : les canaux sous canaux, les messages directs sous messages.",
       "noMembership": "Un agent personnel n'est ajouté à aucun canal : il lit ce que vous lisez, là où vous le permettez.",
       "postsWhereCalled": "Un agent personnel ne répond que là où son propriétaire l'a appelé et peut écrire.",
-      "audienceChanged": "Quelqu'un a rejoint cette conversation pendant qu'il travaillait, il s'est donc arrêté. Redemandez-lui."
+      "audienceChanged": "Quelqu'un a rejoint cette conversation pendant qu'il travaillait, il s'est donc arrêté. Redemandez-lui.",
+      "fileAudience": "Un agent personnel ne peut pas enregistrer ou déplacer un fichier là où plus de personnes le voient que là où vous l'avez demandé."
     },
     "account": {
       "notRestorable": "Ce compte ne peut plus être restauré.",

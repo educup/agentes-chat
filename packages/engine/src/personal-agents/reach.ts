@@ -437,13 +437,14 @@ const SUMMARY_SOURCES_KEPT = 200;
  * SQL: a memory item `ci` derived from confidential text (ADR 0283 §5, ADR 0190), which a personal agent never reads:
  * the summary of a thread that is confidential now (sealing archives it, but its id may have been seen before), or an
  * item any of whose sources is a sealed message. Checked at read, so a thread marked after the item was made counts.
- * A summary whose sources can't all be known is left out too: a period's (up to 500 messages, 200 ids kept) and a
- * thread's at the 200 ids it keeps.
+ * A summary whose sources can't all be known is left out too: a period's (up to 500 messages, 200 ids kept), and a
+ * thread's that names none or is at the 200 ids it keeps.
  */
 export const sealedItemSql = (ci: string) => {
   const r = sql.raw(ci);
   return sql`(${r}.kind = 'period_summary'
-    or (${r}.kind = 'thread_summary' and cardinality(${r}.source_ids) >= ${sql.raw(String(SUMMARY_SOURCES_KEPT))})
+    or (${r}.kind = 'thread_summary' and (cardinality(${r}.source_ids) = 0
+      or cardinality(${r}.source_ids) >= ${sql.raw(String(SUMMARY_SOURCES_KEPT))}))
     or (${r}.kind = 'thread_summary' and ${r}.scope_type = 'thread' and exists (
       select 1 from ${schema.confidentialThreads} si_ct where si_ct.org_id = ${r}.org_id
         and si_ct.root_message_id::text = ${r}.scope_id))
@@ -469,4 +470,36 @@ export async function ownerReadsChannel(db: Executor, orgId: string, owner: stri
       and orc.id = ${channelId}::uuid and ${ownerReadsSql("orc", sql`${owner}::text`)}) as yes`),
   );
   return row?.yes === true || row?.yes === "t";
+}
+
+/**
+ * The people a personal agent's delivered message is for (ADR 0283 §5): the audience its run kept and checked when it
+ * wrote it (`agent_runs.personal_audience`), so what is fanned out after the commit (a live socket, a conversation
+ * list's line, a notification and its push) reaches nobody who joined meanwhile. Null for any other message, which
+ * keeps its own rules. A message already delivered stays in the conversation's history afterwards, as one its owner
+ * wrote would (an accepted limitation, ADR 0283 "Phase 2 review fixes, third round").
+ */
+export async function deliveredAudience(db: Executor, orgId: string, messageId: string): Promise<Set<string> | null> {
+  if (!UUID.test(messageId)) return null;
+  const [row] = rowsOf<{ audience: string[] | null; scope: string | null }>(
+    await db.execute(sql`select r.personal_audience as audience, a.scope from ${schema.messages} m
+      join ${schema.agentRuns} r on r.id = m.agent_run_id
+      join ${agents} a on a.id = r.agent_id
+      where m.org_id = ${orgId}::uuid and m.id = ${messageId}::uuid`),
+  );
+  // A run that kept no audience (one written before audiences were taken) keeps the conversation's own rules.
+  if (row?.scope !== "personal" || !row.audience) return null;
+  return new Set(row.audience);
+}
+
+/**
+ * Holds a run to `audience` from now on (ADR 0283 §13): it just took in words narrowed for those people (a personal
+ * agent's relayed answer), so whatever it delivers or forwards later is checked against them. A run that already kept
+ * an audience keeps only the people in both.
+ */
+export async function keepAudience(db: Executor, orgId: string, runId: string, audience: readonly string[]) {
+  await db.execute(sql`update ${schema.agentRuns} set personal_audience = case
+      when personal_audience is null then ${`{${audience.join(",")}}`}::text[]
+      else array(select k from unnest(personal_audience) k where k = any(${`{${audience.join(",")}}`}::text[])) end
+    where org_id = ${orgId}::uuid and id = ${runId}::uuid`);
 }

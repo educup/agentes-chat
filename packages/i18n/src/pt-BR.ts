@@ -18464,6 +18464,7 @@ export const ptBR = {
       noMembership: "Um agente pessoal não entra em canais: ele lê o que você lê, onde você deixar.",
       postsWhereCalled: "Um agente pessoal só responde onde quem o criou o chamou e pode escrever.",
       audienceChanged: "Alguém entrou nesta conversa enquanto ele trabalhava, então ele parou. Peça de novo.",
+      fileAudience: "Um agente pessoal não salva nem move um arquivo onde mais gente o vê do que onde você pediu.",
     },
     account: {
       notRestorable: "Esta conta não pode mais ser restaurada.",

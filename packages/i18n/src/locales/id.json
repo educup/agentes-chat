@@ -17094,7 +17094,8 @@
       "reachConversation": "Pilih hanya percakapan yang Anda ikuti: kanal di kanal, pesan langsung di pesan.",
       "noMembership": "Agen pribadi tidak ditambahkan ke kanal: ia membaca yang Anda baca, di tempat yang Anda izinkan.",
       "postsWhereCalled": "Agen pribadi hanya menjawab di tempat pemiliknya memanggilnya dan boleh menulis.",
-      "audienceChanged": "Seseorang bergabung ke percakapan ini saat ia bekerja, jadi ia berhenti. Minta lagi."
+      "audienceChanged": "Seseorang bergabung ke percakapan ini saat ia bekerja, jadi ia berhenti. Minta lagi.",
+      "fileAudience": "Agen pribadi tidak bisa menyimpan atau memindahkan file ke tempat yang dilihat lebih banyak orang daripada tempat Anda meminta."
     },
     "account": {
       "notRestorable": "Akun ini sudah tidak bisa dipulihkan.",

@@ -70,15 +70,29 @@ export async function personalAudienceRefusal(db: Executor, run: { orgId: string
 }
 
 /**
- * `personalPostRefusal` for a delivery about to be written in `tx`: for a personal agent it first takes the
- * workspace's audience lock (`lockAudience`), so nobody is added where it goes between this check and the write that
- * follows in the same transaction. Null at once for any other agent.
+ * Whether a run's deliveries are held to an audience (ADR 0283 §5, §13): a personal agent's, or any run that kept one
+ * after taking in a personal agent's words (`keepAudience`). Such a delivery takes the audience lock first in its
+ * transaction (`lockAudience`), before any row lock, the one order every relay and delivery keeps.
+ */
+export async function deliveryHeld(db: Executor, run: { orgId: string; agentId: string; id?: string }) {
+  if (await personalOwnerOf(db, run.orgId, run.agentId)) return true;
+  return run.id ? (await storedAudience(db, run.orgId, run.id)) !== null : false;
+}
+
+/**
+ * The refusal for a delivery about to be written in `tx` (ADR 0283 §5, §7): for a personal agent, `personalPostRefusal`;
+ * for a run that kept an audience, whether more people could read there now. Takes the audience lock (re-entrant: the
+ * caller took it first), so nobody is added where it goes between this check and the write in the same transaction.
+ * Null at once for any other run.
  */
 export async function personalDeliveryRefusal(
   tx: Executor,
   run: { orgId: string; agentId: string; channelId: string; id?: string },
 ) {
-  if (!(await personalOwnerOf(tx, run.orgId, run.agentId))) return null;
+  const personal = await personalOwnerOf(tx, run.orgId, run.agentId);
+  const kept = !personal && run.id ? await storedAudience(tx, run.orgId, run.id) : null;
+  if (!personal && !kept) return null;
   await lockAudience(tx, run.orgId);
-  return personalPostRefusal(tx, run);
+  if (personal) return personalPostRefusal(tx, run);
+  return run.id ? personalAudienceRefusal(tx, { orgId: run.orgId, id: run.id }) : null;
 }

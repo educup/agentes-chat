@@ -83,6 +83,7 @@ const KNOWN = {
   "personal_agent.no_membership": "errors.personalAgent.noMembership",
   "personal_agent.posts_where_called": "errors.personalAgent.postsWhereCalled",
   "personal_agent.audience_changed": "errors.personalAgent.audienceChanged",
+  "personal_agent.file_audience": "errors.personalAgent.fileAudience",
   "action.not_allowed": "errors.agent.undoForbidden",
   "action.skills_admins": "errors.agent.undoSkillsAdmins",
   "account.not_owner": "errors.account.notOwner",

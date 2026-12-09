@@ -336,8 +336,13 @@ import { forgetRunReads, holdsRunReads } from "./outbound";
 import { enqueue, PermanentJobError } from "./outbox";
 import { type OutsideMemo, personWords, runReadOutside } from "./outside";
 import { assertPersonUnderLimit } from "./person-usage";
-import { PersonalAudienceChangedError, personalDeliveryRefusal, personalPostRefusal } from "./personal-agents/posting";
-import { ensurePersonalAudience, reachKey, reachSettingsOf } from "./personal-agents/reach";
+import {
+  deliveryHeld,
+  PersonalAudienceChangedError,
+  personalDeliveryRefusal,
+  personalPostRefusal,
+} from "./personal-agents/posting";
+import { ensurePersonalAudience, lockAudience, reachKey, reachSettingsOf } from "./personal-agents/reach";
 import { computerTurnParts, createProfiler, type Span, type StageTiming, spanUnionMs } from "./profile";
 import { ASK_USER_TOOL, QUESTION_MAX_CHARS, questionResult } from "./questions";
 import {
@@ -2728,6 +2733,16 @@ async function executeRunInner(
    * Posts as the agent where it replies, at the end of the conversation (what it writes shows whole there, once: none of
    * it went out live, ADR 0010). `note`: a line the server writes about the run (not its words).
    */
+  /**
+   * A transaction that writes what people read of this run (ADR 0283 §5, §13): for a run held to an audience (a
+   * personal agent's, or one that took in its words), the audience lock is its first statement, before any row lock,
+   * the one order every delivery and relay keeps.
+   */
+  const deliveryTx: typeof db.transaction = (fn, config) =>
+    db.transaction(async (tx) => {
+      if (await deliveryHeld(tx, run)) await lockAudience(tx, run.orgId);
+      return fn(tx);
+    }, config);
   const post = async (
     tx: Executor,
     threadId: string | null,
@@ -3337,7 +3352,7 @@ async function executeRunInner(
     // a computer to come back, which an online one would close at once as back.
     const note =
       n === 0 && !run.background && viaRoutine === null
-        ? await db.transaction(async (tx) => {
+        ? await deliveryTx(async (tx) => {
             const m = await post(
               tx,
               replyThreadId,
@@ -3598,7 +3613,7 @@ async function executeRunInner(
     if (partial.trim() && t.messages.at(-1)?.role !== "assistant")
       t.messages.push({ role: "assistant", content: [{ type: "text", text: partial.trim() }] });
     const note = stopNote(person?.name, stopper?.name);
-    const message = await db.transaction(async (tx) => {
+    const message = await deliveryTx(async (tx) => {
       // What rides on the reply (files, memory, its browser's trail).
       const carried = takeMemoryUpdates(t);
       // Written before the person's message, so it reads before it: after it, the cut text would pass for the answer.
@@ -4070,7 +4085,7 @@ async function executeRunInner(
     }
     // The steps it took so far are written first: they are the work this reply lists.
     await deferred;
-    const posted = await db.transaction(async (tx) => {
+    const posted = await deliveryTx(async (tx) => {
       const m = await post(tx, replyThreadId, said, withFallback(t, undefined));
       await addRunStep(tx, run, "message", { messageId: m.id });
       return m;
@@ -4168,7 +4183,7 @@ async function executeRunInner(
     // Long work (ADR 0121): this closing line is its report, home; out of steps or stuck, it didn't finish.
     const unfinished = code === "step_limit" ? "run.too_many_tool_calls" : code === "stuck" ? "run.stuck" : undefined;
     const held = t.held || t.heldWording;
-    const posted = await db.transaction(async (tx) => {
+    const posted = await deliveryTx(async (tx) => {
       const lead = held ? await post(tx, workThread(), held, withFallback(t, takeMemoryUpdates(t))) : null;
       if (lead) {
         t.postedCount++;
@@ -4224,7 +4239,7 @@ async function executeRunInner(
     const words = withoutSaidNow(stripSentinel(dropSquashedEcho((t.cutReply ?? "").trim())), t.saidNow);
     delete t.cutReply;
     if (!words) return;
-    const m = await db.transaction(async (tx) => {
+    const m = await deliveryTx(async (tx) => {
       const m = await post(tx, workThread(), words, withFallback(t, takeMemoryUpdates(t)));
       t.postedUpTo = t.messages.length;
       t.postedCount++;
@@ -4753,7 +4768,7 @@ async function executeRunInner(
       (busy && Date.now() - (t.roomWaitSince ?? Date.now()) < COMPUTER_QUEUE_NOTE_MS);
     const note = quiet
       ? null
-      : await db.transaction(async (tx) => {
+      : await deliveryTx(async (tx) => {
           // One note per agent and conversation until it answers; an outage's, one per computer and conversation.
           if (await waitNoteSaid(tx, run, machineId, replyThreadId, u.code === "machine_offline")) return null;
           const m = await post(
@@ -4986,7 +5001,9 @@ async function executeRunInner(
     // Its cards are its next step: a reply held for its wording no longer stands in for an answer.
     delete t.heldWording;
     // The bridge posted its cards when it asked: what it says goes with them.
-    const message = text ? await post(db, replyThreadId, text, withFallback(t, takeMemoryUpdates(t)), at) : null;
+    const message = text
+      ? await deliveryTx((tx) => post(tx, replyThreadId, text, withFallback(t, takeMemoryUpdates(t)), at))
+      : null;
     if (message) t.postedCount++;
     t.postedUpTo = t.messages.length;
     await db
@@ -5047,7 +5064,7 @@ async function executeRunInner(
       await saveTranscript(db, t);
       return fail(`brain_interrupted: ${why}`, { code: failure.code, detail: why });
     }
-    const reply = await db.transaction(async (tx) => {
+    const reply = await deliveryTx(async (tx) => {
       const m = await post(tx, workThread(), said ? `${said}\n\n${note}` : note, {
         ...(takeMemoryUpdates(t) ?? {}),
         brainInterrupted: { brain: from, code: failure.code, message: why, text: said, tools: executed },
@@ -5302,7 +5319,7 @@ async function executeRunInner(
     const waitId = Bun.randomUUIDv7();
     let joined = null as Message | null;
     const note = say
-      ? await db.transaction(async (tx) => {
+      ? await deliveryTx(async (tx) => {
           if (u.pause) {
             const card = await postUsagePauseCard(tx, u.pause, { waitId, plan: name, resetsAt });
             t.usagePause = { ...t.usagePause, cardId: card.id };
@@ -6943,7 +6960,7 @@ async function executeRunInner(
         const said = await heldWords(repeatsLastPost(spoken) ? "" : spoken);
         // Its cards are its next step: a reply held for its wording no longer stands in for an answer.
         delete t.heldWording;
-        const posted = await db.transaction(async (tx) => {
+        const posted = await deliveryTx(async (tx) => {
           const lead = said ? await post(tx, replyThreadId, said, withFallback(t, takeMemoryUpdates(t))) : null;
           // The cards, the same way a computer brain's bridged call posts them (`postPauseCards`).
           const pause = await postPauseCards(tx, run, {
@@ -7458,7 +7475,7 @@ async function executeRunInner(
         }
         const posted =
           text && !repeatsLastPost(text)
-            ? await db.transaction(async (tx) => {
+            ? await deliveryTx(async (tx) => {
                 const m = await post(tx, replyThreadId, text, withFallback(t, withCode(takeMemoryUpdates(t), code)));
                 t.postedUpTo = t.messages.length;
                 t.postedCount++;
@@ -7482,7 +7499,7 @@ async function executeRunInner(
       }
       // A move made since (a computer brain's tool, through the bridge): the report goes home, or it waits in line.
       if (await workWaitsInLine()) return parkQueuedWork();
-      const reply = await db.transaction(async (tx) => {
+      const reply = await deliveryTx(async (tx) => {
         // Told to wrap up near its cap, or found stuck twice: this is where it stands, and Continuar under it goes
         // on from here.
         const ended =
