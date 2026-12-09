@@ -3677,8 +3677,9 @@ export interface UsageReport {
   /** Budget of agents without their own. */
   defaultAgentBudgetUsd: number;
   totalUsd: number;
-  inputTokens: number;
-  outputTokens: number;
+  /** Billing totals are available from servers with personal-agent billing. */
+  inputTokens?: number;
+  outputTokens?: number;
   byKind: {
     kind: "agent" | "router" | "embedding" | "summary" | "image";
     calls: number;
@@ -9875,7 +9876,7 @@ export interface PeopleUsage {
     roleIds: string[];
     runs: number;
     costUsd: number;
-    tokens: number;
+    tokens?: number;
     estimated: boolean;
     agents: { agentId: string; share: number }[];
     caresFor: string[];
@@ -9913,8 +9914,8 @@ export interface PersonUsage {
   until: string;
   limit: PersonLimitView;
   total: number;
-  tokens: number;
-  days: { date: string; total: number; tokens: number; agents: Record<string, number> }[];
+  tokens?: number;
+  days: { date: string; total?: number; tokens?: number; agents: Record<string, number> }[];
   agents: { agentId: string; runs: number; amount: number }[];
   recent: PersonUsageRecent[];
   created: { agentId: string; createdAt: string }[];
