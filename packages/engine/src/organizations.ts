@@ -307,7 +307,8 @@ export function assertInviting(membership: Membership) {
  * `holdForPayment`: the workspace starts on the `payment` hold (ADR 0079), with no audit row or notification.
  * With `onboarding` (the app's), its owner sets it up in the onboarding, already past its first step; while they
  * have one they haven't finished, that one comes back (`existing`) instead of a new one, even one waiting for its
- * first plan. `UnauthorizedError` once their account is gone.
+ * first plan. In owner mode, the retry is allowed even after they lose their workspace allowance. Cloud's default
+ * invitation-only policy checks the allowance before the retry. `UnauthorizedError` once their account is gone.
  */
 export async function createOrganization(
   db: Database,
@@ -332,16 +333,20 @@ export async function createOrganization(
       .orderBy(asc(organizations.createdAt));
     if (theirs.some((o) => refusesNewWorkspace(o.standing)) || (await accountClosed(tx, userId)))
       throw new ForbiddenError("You can't create a workspace right now", "org.create_refused", cloudNotice());
+    const assertAllowance = async () => {
+      const allowed = options.policy
+        ? await canCreateWorkspace(tx, userId, options.policy)
+        : !options.needsAllowance || (await hasWorkspaceAllowance(tx, userId));
+      if (!allowed) throw new ForbiddenError("New workspaces need an invitation for now", "org.create_invite_only");
+    };
+    const ownerOnly = options.policy?.ownerOnly === true;
+    if (!ownerOnly) await assertAllowance();
     if (options.onboarding) {
       // A second create at the same time (a double submit, another tab) waited on the lock and finds this one.
       const [open] = await unfinishedWorkspaces(tx, userId);
       if (open) return { ...open, existing: true };
     }
-    const needsAllowance = options.policy
-      ? await needsWorkspaceAllowance(tx, userId, options.policy)
-      : options.needsAllowance;
-    if (needsAllowance && !(await hasWorkspaceAllowance(tx, userId)))
-      throw new ForbiddenError("New workspaces need an invitation for now", "org.create_invite_only");
+    if (ownerOnly) await assertAllowance();
     const unpaid = theirs.find((o) => o.role === "owner" && waitsForPlan(o.standing));
     if (unpaid)
       throw new ForbiddenError("You already have a workspace waiting for a plan", "org.create_unpaid", {
@@ -609,7 +614,10 @@ export async function needsWorkspaceAllowance(db: Executor, userId: string, poli
 }
 
 export async function canCreateWorkspace(db: Executor, userId: string, policy: WorkspacePolicy) {
-  return !(await needsWorkspaceAllowance(db, userId, policy)) || (await hasWorkspaceAllowance(db, userId));
+  return (
+    !(await needsWorkspaceAllowance(db, userId, policy)) ||
+    (await hasWorkspaceAllowance(db, userId, { matchInvitedEmail: policy.ownerOnly === true }))
+  );
 }
 
 export type SignInProvider = "google" | "github" | "apple";

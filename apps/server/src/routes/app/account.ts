@@ -311,7 +311,7 @@ export function accountRoutes(deps: AppDeps) {
       config.WORKSPACE_CREATION === "owner" &&
       !creates &&
       confirmation === "required" &&
-      (await hasWorkspaceAllowance(db, user.id, { requireConfirmed: false }));
+      (await hasWorkspaceAllowance(db, user.id, { requireConfirmed: false, matchInvitedEmail: true }));
     return {
       user: {
         id: user.id,
@@ -1725,7 +1725,7 @@ export function accountRoutes(deps: AppDeps) {
       security,
       summary: "Create an organization (you become its owner)",
       description:
-        "Its owner sets it up in the onboarding, already past its first step (`onboarding` in `GET /me` until `PATCH …/onboarding` says it's finished, or `finished` here). While they have one they haven't finished, that one comes back (200) instead of a new one, so a stale tab or a second press makes no other, even one waiting for its first plan; `timezone`, `memberTimezone` and `finished` apply to it as they would to a new one. The answer says where it opens (`rightHandId`) and carries `GET /me` as it is now, so an app opens it without asking again. 403 `org.create_refused` while your account is blocked or you are in a workspace suspended or on a hold the billing service didn't set; 403 `org.create_unpaid` (`params.orgId`) while you own a workspace waiting for its first plan; 403 `org.create_invite_only` under `WORKSPACE_CREATION=owner` or on agentes.chat Cloud while sign-up is by invitation, unless you are the installation's owner or early access allowed your account and confirmed address (ADR 0078). 403 `org.create_unconfirmed` on a server that sends email, for an account in no workspace whose address was never confirmed (`emailConfirmation` `required` in `GET /me`, ADR 0006). With BILLING_HOLD_NEW_WORKSPACES it starts on the `payment` hold (ADR 0079). 429 after 10 tries in a day; 401 once your account is deleted.",
+        "Its owner sets it up in the onboarding, already past its first step (`onboarding` in `GET /me` until `PATCH …/onboarding` says it's finished, or `finished` here). While they have one they haven't finished, that one comes back (200) instead of a new one, so a stale tab or a second press makes no other, even one waiting for its first plan. In owner mode, a retry can resume the existing workspace after the allowance is lost. Cloud's default invitation-only policy still checks the allowance on retries. `timezone`, `memberTimezone` and `finished` apply to it as they would to a new one. The answer says where it opens (`rightHandId`) and carries `GET /me` as it is now, so an app opens it without asking again. 403 `org.create_refused` while your account is blocked or you are in a workspace suspended or on a hold the billing service didn't set; 403 `org.create_unpaid` (`params.orgId`) while you own a workspace waiting for its first plan; 403 `org.create_invite_only` under `WORKSPACE_CREATION=owner` or on agentes.chat Cloud while sign-up is by invitation, unless you are the installation's owner or early access allowed your account and your address is confirmed. In owner mode, your current address must match the approved one (ADR 0078). 403 `org.create_unconfirmed` on a server that sends email, for an account in no workspace whose address was never confirmed (`emailConfirmation` `required` in `GET /me`, ADR 0006). With BILLING_HOLD_NEW_WORKSPACES it starts on the `payment` hold (ADR 0079). 429 after 10 tries in a day; 401 once your account is deleted.",
       request: {
         body: body(
           z.object({

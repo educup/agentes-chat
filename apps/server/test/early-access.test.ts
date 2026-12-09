@@ -413,6 +413,68 @@ test("early access on an owner-only server allows confirmed accounts until revok
   expect((await makeWorkspace(other, "Confirmed")).status).toBe(201);
 });
 
+test("owner-only early access requires the confirmed address the operator approved", async () => {
+  const t = await server({ WORKSPACE_CREATION: "owner", ALLOW_SIGNUP: "true" }, { unconfirmedSignUps: true });
+  await signUp(browser(t), "owner@acme.test");
+  const account = browser(t);
+  const approvedEmail = "approved@acme.test";
+  const newEmail = "replacement@acme.test";
+  await signUp(account, approvedEmail);
+  const approval = await operator(t)("POST", "/early-access/invitations", { emails: [approvedEmail] });
+  expect(await approval.json()).toMatchObject({ results: [{ outcome: "allowed" }] });
+  const approved = await me(account);
+  expect(approved).toMatchObject({ emailVerified: false, emailConfirmation: "required", canCreateWorkspace: false });
+  expect(approved).not.toHaveProperty("workspaceCreationBlocked");
+
+  const changed = await account("/api/app/account/email", { json: { newEmail } });
+  expect(await changed.json()).toEqual({ status: "changed", email: newEmail });
+  const unconfirmed = await me(account);
+  expect((await browser(t)(await confirmationLink(t, newEmail))).status).toBe(302);
+  const confirmed = await me(account);
+  const creation = await makeWorkspace(account, "Replacement address");
+
+  expect(creation.status).toBe(403);
+  expect(await creation.json()).toMatchObject({ error: { code: "org.create_invite_only" } });
+  expect(confirmed).toMatchObject({
+    id: approved.id,
+    email: newEmail,
+    emailVerified: true,
+    canCreateWorkspace: false,
+    workspaceCreationBlocked: "owner_only",
+  });
+  expect(unconfirmed).toMatchObject({
+    email: newEmail,
+    emailVerified: false,
+    emailConfirmation: "required",
+    canCreateWorkspace: false,
+    workspaceCreationBlocked: "owner_only",
+  });
+  expect(await t.db.select().from(schema.organizations)).toHaveLength(0);
+});
+
+test("default Cloud creation rejects an unfinished workspace retry after early access is revoked", async () => {
+  const t = await server({ MACHINE_PROVISIONING: "external", PUBLIC_URL: CLOUD });
+  await signUp(cloudBrowser(t), "owner@acme.test");
+  const email = "revoked@acme.test";
+  const access = await invite(t, email);
+  const account = cloudBrowser(t);
+  expect((await signUpWith(account, email, access)).status).toBe(200);
+  const create = (finished = false) => account("/api/app/organizations", { json: { name: "Workspace", finished } });
+  const made = await create();
+  expect(made.status).toBe(201);
+  expect((await create()).status).toBe(200);
+
+  const allowed = await invitation(t, email);
+  expect((await operator(t)("POST", `/early-access/invitations/${allowed?.id}/revoke`)).status).toBe(200);
+  expect((await me(account)).canCreateWorkspace).toBe(false);
+  const retry = await create(true);
+  expect(retry.status).toBe(403);
+  expect(await retry.json()).toMatchObject({ error: { code: "org.create_invite_only" } });
+  expect(await t.db.select({ onboardedAt: schema.organizations.onboardedAt }).from(schema.organizations)).toEqual([
+    { onboardedAt: null },
+  ]);
+});
+
 test("owner-only creation lets an existing unfinished workspace resume", async () => {
   const t = await server({ WORKSPACE_CREATION: "owner", ALLOW_SIGNUP: "true" });
   await signUp(browser(t), "owner@acme.test");
