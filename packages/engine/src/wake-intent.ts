@@ -1,4 +1,5 @@
 import { and, eq, isNotNull, isNull, or, schema, sql } from "@agenteschat/db";
+import { isPersonalDm } from "./dms";
 import type { EngineDeps } from "./executor";
 
 const { agents, channelMembers, channels, machines } = schema;
@@ -73,7 +74,7 @@ async function standbyComputers(deps: Pick<EngineDeps, "db">, where: IntentWhere
   const member = sql`exists (select 1 from ${channelMembers} where ${channelMembers.orgId} = ${where.orgId}
     and ${channelMembers.channelId} = ${where.channelId} and ${channelMembers.agentId} = ${agents.id})`;
   const rows = await deps.db
-    .selectDistinct({ id: machines.id })
+    .selectDistinct({ id: machines.id, agentId: agents.id, scope: agents.scope })
     .from(agents)
     .innerJoin(machines, and(eq(machines.orgId, agents.orgId), eq(machines.id, agents.machineId)))
     .where(
@@ -87,7 +88,7 @@ async function standbyComputers(deps: Pick<EngineDeps, "db">, where: IntentWhere
         where.agentId ? or(eq(agents.id, where.agentId), member) : member,
       ),
     );
-  return rows.map((r) => r.id);
+  return rows;
 }
 
 /**
@@ -95,7 +96,7 @@ async function standbyComputers(deps: Pick<EngineDeps, "db">, where: IntentWhere
  * it took the conversation to `INTENT_THRESHOLD`. Each conversation wakes them at most once a window.
  */
 export async function noteWakeIntent(
-  deps: Pick<EngineDeps, "db" | "machines">,
+  deps: Pick<EngineDeps, "db"> & { machines?: Pick<NonNullable<EngineDeps["machines"]>, "wake"> },
   signal: IntentSignal,
   where: IntentWhere,
   now = Date.now(),
@@ -128,7 +129,13 @@ export async function noteWakeIntent(
   entry.score += launch ? INTENT_THRESHOLD : signal === "open" ? await openWeight(deps, where) : INTENT_WEIGHTS[signal];
   if (entry.score < INTENT_THRESHOLD) return [];
   entry.fired = true;
-  const ids = await standbyComputers(deps, { ...where, channelId: where.channelId });
-  await Promise.all(ids.map((id) => deps.machines?.wake?.(id, "intent").catch(() => {})));
-  return ids;
+  const rows = await standbyComputers(deps, { ...where, channelId: where.channelId });
+  const personal = rows.length > 0 && (await isPersonalDm(deps.db, where.orgId, where.channelId).catch(() => true));
+  const wakes = new Map<string, boolean>();
+  for (const row of rows) {
+    const visible = !personal && row.scope === "workspace" && (!where.agentId || row.agentId === where.agentId);
+    wakes.set(row.id, !!wakes.get(row.id) || visible);
+  }
+  await Promise.all([...wakes].map(([id, visible]) => deps.machines?.wake?.(id, "intent", visible).catch(() => {})));
+  return [...wakes.keys()];
 }
