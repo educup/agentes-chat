@@ -75,6 +75,7 @@ import { handoffGuidance, noticeForOthers, noticeText } from "./notices";
 import { openRequestsBlock, openRequestsOf } from "./open-requests";
 import { parkedOnBlock } from "./parked-asks";
 import { peopleHere, peoplePrompt } from "./people-here";
+import { admitHeld, heldMessageSql, WITHHELD_TEXT } from "./personal-agents/admit";
 import { ownersAgentsPrompt } from "./personal-agents/consult";
 import { confidentialMessageIds, personalScopeOf } from "./personal-agents/reach";
 import { pluginsContext } from "./plugins/context";
@@ -1117,7 +1118,18 @@ export async function buildRunContext(
   // The agents' DM (ADR 0053 §9): a run reads only the exchanges made for the same person.
   const agentsDm = !background && isAgentOnlyDm(channel) && !isRoutineRoomKey(channel.dmKey);
   const samePerson = agentsDm ? await forSamePerson(db, run, fullHistory, trigger.id) : null;
-  const history = samePerson ? samePerson.history : fullHistory;
+  // Held words (ADR 0283 §13): a message held to an audience is read only when everyone where this run answers is in
+  // it, and the run keeps that audience; otherwise its words are left out here (`admitHeld`).
+  const heard = samePerson ? samePerson.history : fullHistory;
+  const admitted = await admitHeld(
+    db,
+    run.orgId,
+    run.id,
+    heard.map((m) => ({ id: m.id, messageId: m.id, audience: m.audience, producerRunId: m.agentRunId })),
+  );
+  const history = heard.map((m) =>
+    admitted.has(m.id) || m.id === trigger.id ? m : { ...m, body: WITHHELD_TEXT, meta: {}, audience: m.audience },
+  );
 
   // What other agents handed it for the person of this DM happened elsewhere (the agents' DM, a task), never shown here.
   const handedHere =
@@ -2306,6 +2318,8 @@ export async function previousRoutineReport(db: Database, run: AgentRun, brief: 
         sql`coalesce(${messages.meta}->>'confidential', '') <> 'true'`,
         sql`${messages.meta}->'routine'->>'id' = ${brief.routineId}`,
         routineReportAccess(run, brief),
+        // Read by a shared judge and the next run alike: never held words (ADR 0283 §13).
+        sql`not ${heldMessageSql(sql`${messages}`)}`,
       ),
     )
     .orderBy(desc(routineRuns.createdAt))
@@ -2348,6 +2362,8 @@ async function saidThere(
         isNull(messages.deletedAt),
         ne(messages.id, triggerId),
         access,
+        // Held words (ADR 0283 §13) stay out of a routine's prompt.
+        sql`not ${heldMessageSql(sql`${messages}`)}`,
       ),
     )
     .orderBy(desc(messages.createdAt), desc(messages.id))

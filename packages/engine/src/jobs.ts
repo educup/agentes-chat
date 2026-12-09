@@ -126,6 +126,7 @@ import { enqueue, type JobHandlers, type OutboxJob, PermanentJobError } from "./
 import { checkParkedRun, EARLY_CHECK_JOB, scheduleParkedChecks } from "./parked-asks";
 import { PARTNER_WAITLIST_CONTACT_JOB, savePartnerWaitlistContact } from "./partner-waitlist";
 import { notifyPersonLimit, PERSON_LIMIT_JOB } from "./person-usage";
+import { heldMessageSql } from "./personal-agents/admit";
 import {
   PRODUCT_DELETE_JOB,
   PRODUCT_EVENT_JOB,
@@ -614,7 +615,14 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
         ),
       )
       .leftJoin(schema.agents, eq(schema.agents.id, schema.messages.authorAgentId))
-      .where(and(eq(schema.agentRuns.orgId, message.orgId), eq(schema.agentRuns.id, message.agentRunId)));
+      .where(
+        and(
+          eq(schema.agentRuns.orgId, message.orgId),
+          eq(schema.agentRuns.id, message.agentRunId),
+          // For the judge: never held words (ADR 0283 §13).
+          sql`not ${heldMessageSql(sql`${schema.messages}`)}`,
+        ),
+      );
     if (!row) return null;
     return {
       from: row.authorType === "person" ? "a person" : row.handle ? `@${row.handle}` : "an agent",

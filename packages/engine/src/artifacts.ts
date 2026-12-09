@@ -1583,7 +1583,7 @@ async function insertArtifact(
     .transaction(async (tx) => {
       // A file is a delivery (ADR 0283 §5): its readers stay within the audience a held run kept. First statement.
       if (actor.type === "agent") {
-        const refusal = await fileDeliveryRefusal(tx, actor, orgId, place, id);
+        const refusal = await fileDeliveryRefusal(tx, actor, orgId, place);
         if (refusal) throw refusal;
       }
       const [a] = await tx
@@ -2054,18 +2054,12 @@ export async function moveToSharedDrive(
   if (refusal) throw new ForbiddenError(refusal);
   const row = await deps.db.transaction(async (tx) => {
     // Moved to the shared Drive, it reaches the whole workspace (ADR 0283 §5): within a held run's audience only.
-    const refusal = await fileDeliveryRefusal(
-      tx,
-      actor,
-      orgId,
-      {
-        channelId: null,
-        mode: "everyone",
-        userIds: [],
-        roleIds: [],
-      },
-      a.id,
-    );
+    const refusal = await fileDeliveryRefusal(tx, actor, orgId, {
+      channelId: null,
+      mode: "everyone",
+      userIds: [],
+      roleIds: [],
+    });
     if (refusal) throw refusal;
     const [moved] = await tx
       .update(artifacts)

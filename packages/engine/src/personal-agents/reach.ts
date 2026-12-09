@@ -235,7 +235,7 @@ export async function lockAudience(db: Executor, orgId: string) {
 /**
  * A personal agent's run's audience (`agent_runs.personal_audience`), taken as its run starts: before its context is
  * read, so what it reads is narrowed for exactly these people and never for a list taken later. One it already kept
- * (an earlier start, or words held to an audience it took in before it started: `keepMessageAudience`) keeps only the
+ * (an earlier start, or words held to an audience it took in before it started: `absorbMessages`) keeps only the
  * people in both, so a start never widens it. Null for any other run.
  */
 export async function ensurePersonalAudience(
@@ -249,14 +249,9 @@ export async function ensurePersonalAudience(
   if (!row || row.scope !== "personal") return null;
   const { anchorsOfRun } = await import("./consultation-audience");
   const audience = await audienceOfAnchors(db, run.orgId, await anchorsOfRun(db, run.orgId, run.id));
-  const now = `{${audience.join(",")}}`;
-  const [kept] = rowsOf<{ audience: string[] | null }>(
-    await db.execute(sql`update ${schema.agentRuns} set personal_audience = case
-        when personal_audience is null then ${now}::text[]
-        else array(select k from unnest(personal_audience) k where k = any(${now}::text[])) end
-      where org_id = ${run.orgId}::uuid and id = ${run.id}::uuid returning personal_audience as audience`),
-  );
-  return kept?.audience ?? audience;
+  const { absorb } = await import("./provenance");
+  await absorb(db, run.orgId, run.id, { audience });
+  return (await storedAudience(db, run.orgId, run.id)) ?? audience;
 }
 
 /** A run's stored audience (`ensurePersonalAudience`), or null before it was taken. */
@@ -490,30 +485,4 @@ export async function deliveredAudience(db: Executor, orgId: string, messageId: 
       where m.org_id = ${orgId}::uuid and m.id = ${messageId}::uuid`),
   );
   return row?.audience ? new Set(row.audience) : null;
-}
-
-/**
- * Holds `runId` to the audience stored with message `messageId` (`messages.audience`), if it has one: the run reads
- * that message (it starts on it, or it joins it), so it took in words held to those people (ADR 0283 §13). One
- * statement; nothing for a message held to nothing.
- */
-export async function keepMessageAudience(db: Executor, orgId: string, messageId: string, runId: string) {
-  await db.execute(sql`update ${schema.agentRuns} r set personal_audience = case
-      when r.personal_audience is null then m.audience
-      else array(select k from unnest(r.personal_audience) k where k = any(m.audience)) end
-    from ${schema.messages} m
-    where m.org_id = ${orgId}::uuid and m.id = ${messageId}::uuid and m.audience is not null
-      and r.org_id = ${orgId}::uuid and r.id = ${runId}::uuid`);
-}
-
-/**
- * Holds a run to `audience` from now on (ADR 0283 §13): it just took in words narrowed for those people (a personal
- * agent's relayed answer), so whatever it delivers or forwards later is checked against them. A run that already kept
- * an audience keeps only the people in both.
- */
-export async function keepAudience(db: Executor, orgId: string, runId: string, audience: readonly string[]) {
-  await db.execute(sql`update ${schema.agentRuns} set personal_audience = case
-      when personal_audience is null then ${`{${audience.join(",")}}`}::text[]
-      else array(select k from unnest(personal_audience) k where k = any(${`{${audience.join(",")}}`}::text[])) end
-    where org_id = ${orgId}::uuid and id = ${runId}::uuid`);
 }

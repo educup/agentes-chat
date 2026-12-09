@@ -71,7 +71,7 @@ export async function personalAudienceRefusal(db: Executor, run: { orgId: string
 
 /**
  * Whether a run's deliveries are held to an audience (ADR 0283 §5, §13): a personal agent's, or any run that kept one
- * after taking in a personal agent's words (`keepAudience`). Such a delivery takes the audience lock first in its
+ * after taking in a personal agent's words (`absorbMessages`, ADR 0283 §13). Such a delivery takes the audience lock first in its
  * transaction (`lockAudience`), before any row lock, the one order every relay and delivery keeps.
  */
 export async function deliveryHeld(db: Executor, run: { orgId: string; agentId: string; id?: string }) {

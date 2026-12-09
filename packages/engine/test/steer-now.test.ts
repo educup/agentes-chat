@@ -20,6 +20,7 @@ import {
 } from "../src";
 import type { Transcript } from "../src/executor";
 import { returnToInbox } from "../src/live-steer";
+import { audienceOfAnchors } from "../src/personal-agents/reach";
 import { stoppedToSend } from "../src/run-inbox";
 import { addMember, type Fixture, setup } from "./fixtures";
 
@@ -324,6 +325,35 @@ describe('"Continuar" after a stop', () => {
     const [stopped] = await runs();
     return { question, stopped: stopped as NonNullable<typeof stopped> };
   }
+
+  /** The stopped run holds held words (ADR 0283 §13): its audience, as if it took in a personal agent's answer. */
+  async function heldStop(stopped: { id: string }) {
+    const everyone = await audienceOfAnchors(f.db, f.org.id, [f.general.id]);
+    await f.db.update(schema.agentRuns).set({ personalAudience: everyone }).where(eq(schema.agentRuns.id, stopped.id));
+    return everyone;
+  }
+
+  test("Continuar: the new run holds what the stopped one held (ADR 0283 §13)", async () => {
+    const { stopped } = await stoppedRun();
+    const held = await heldStop(stopped);
+    const { runId } = await continueRun(deps(), f.owner.id, f.org.id, stopped.id);
+    expect([...((await runById(runId))?.personalAudience ?? [])].sort()).toEqual([...held].sort());
+  });
+
+  test("Parar e mandar: the restarted run holds what the stopped one held, and the message it starts on", async () => {
+    const { question, stopped } = await stoppedRun();
+    const held = await heldStop(stopped);
+    const said = await ask("na verdade só os 3 primeiros", { threadId: question.id, steer: "now" });
+    await f.db
+      .update(schema.agentRuns)
+      .set({ pendingMessageIds: [said.id] })
+      .where(eq(schema.agentRuns.id, stopped.id));
+    await f.db.update(schema.agentRuns).set({ brain: "claude_code" }).where(eq(schema.agentRuns.id, stopped.id));
+    const reply = { id: stopped.replyMessageId as string, threadId: null };
+    const runId = await restartAfterStopAndSend(deps(), stopped.id, reply, stopped.transcript as unknown as Transcript);
+    expect(runId).toBeString();
+    expect([...((await runById(runId as string))?.personalAudience ?? [])].sort()).toEqual([...held].sort());
+  });
 
   test("a new run picks up from the stopped one's conversation; the stopped reply says it continued", async () => {
     const { stopped } = await stoppedRun();

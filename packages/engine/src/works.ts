@@ -20,6 +20,7 @@ import { ownTyped } from "./message-origin";
 import { insertMessage, type Message, messageView, replyExcerpt } from "./messages";
 import { missionOfThread } from "./missions";
 import { enqueue } from "./outbox";
+import { heldMessageSql } from "./personal-agents/admit";
 import { audienceFirst } from "./personal-agents/gate";
 import { lineLocale } from "./requester";
 import { personCanPost } from "./routine-state";
@@ -1654,6 +1655,8 @@ export async function workBrief(db: Executor, run: Pick<AgentRun, "orgId" | "age
               eq(messages.channelId, w.channelId),
               gte(messages.createdAt, w.startedAt),
               sql`${messages.meta}->'workUpdate'->>'id' = ${w.id}`,
+              // Handed to the agent's other runs: never held words (ADR 0283 §13).
+              sql`not ${heldMessageSql(sql`${messages}`)}`,
             ),
           )
           .orderBy(desc(messages.createdAt))
@@ -1666,6 +1669,8 @@ export async function workBrief(db: Executor, run: Pick<AgentRun, "orgId" | "age
             and(
               eq(agentRuns.workId, w.id),
               eq(agentRuns.orgId, w.orgId),
+              // A held run's steps stay with it (ADR 0283 §13).
+              isNull(agentRuns.personalAudience),
               // What a run of a confidential thread said between its calls may repeat what it read (ADR 0190), and
               // this is handed to the agent's other runs in the conversation.
               sql`not ${confidentialThreadSql(sql`${agentRuns.orgId}`, sql`${agentRuns.threadRootId}`)}`,

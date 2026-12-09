@@ -396,6 +396,8 @@ export function standingJudge(db: Database, judge: Judge): Judge {
               sql`(
             (${agents.scope} = 'personal' and (${agents.id} = ${request.agentId ?? null}::uuid or ${agentRuns.id} is not null))
             or ${confidentialThreadSql(sql`${agentRuns.orgId}`, sql`${agentRuns.threadRootId}`)}
+            -- A run held to an audience (ADR 0283 §13): its words reach no shared judge.
+            or ${agentRuns.personalAudience} is not null
           )`,
             ),
           )

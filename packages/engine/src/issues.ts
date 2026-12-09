@@ -463,6 +463,14 @@ function personalSeesTask(scope: PersonalScope, t: TaskRef) {
   );
 }
 
+/** `personalSeesTask` in SQL over `issues`, so a list is filtered before its limit. */
+function personalTaskSql(scope: PersonalScope): SQL {
+  const reach = sql`${`{${scope.channels.join(",")}}`}::uuid[]`;
+  return sql`((not ${issues.restricted} and ${issues.channelId} is null)
+    or (${issues.restricted} and ${scope.alone ? sql`${scope.owner}::text = any(${issues.audienceUserIds})` : sql`false`})
+    or (not ${issues.restricted} and (${issues.channelId} = any(${reach}) or ${issues.conversationChannelId} = any(${reach}))))`;
+}
+
 /** A personal agent's scope for this call, or null for any other agent. */
 const personalOfActor = (db: Database, orgId: string, actor: AgentActor) =>
   personalScopeOf(db, { orgId, agentId: actor.agentId, channelId: actor.channelId, runId: actor.runId });
@@ -1353,11 +1361,7 @@ export async function listIssues(
   if (limit === 0) return [];
   // A personal agent's reach is authoritative: nothing a routine or the person behind the run sees past it (ADR 0283 §5).
   const personal = await personalOfActor(db, orgId, actor);
-  if (personal)
-    return views(
-      db,
-      (await list()).filter((r) => personalSeesTask(personal, r)),
-    );
+  if (personal) return views(db, await list(personalTaskSql(personal)));
   const authority = actor.runId ? await runAuthorityById(db, orgId, actor.runId) : null;
   const reader = await routineTaskReader(db, actor, orgId, authority);
   if (reader) return views(db, await list(await routineIssueFilter(db, actor, orgId, reader)));
@@ -1781,18 +1785,12 @@ async function keepFilesWithTask(
       const files = await tx.select().from(artifacts).where(mine).for("update");
       for (const f of files) {
         const people = f.share === "people";
-        const refusal = await fileDeliveryRefusal(
-          tx,
-          actor,
-          task.orgId,
-          {
-            channelId,
-            mode: people ? "people" : "conversation",
-            userIds: people ? f.shareUserIds : [],
-            roleIds: people ? f.shareRoleIds : [],
-          },
-          f.id,
-        );
+        const refusal = await fileDeliveryRefusal(tx, actor, task.orgId, {
+          channelId,
+          mode: people ? "people" : "conversation",
+          userIds: people ? f.shareUserIds : [],
+          roleIds: people ? f.shareRoleIds : [],
+        });
         if (refusal) throw refusal;
       }
     }

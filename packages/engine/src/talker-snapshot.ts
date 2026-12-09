@@ -5,6 +5,7 @@ import type { SteerHandling } from "./judge";
 import type { Message } from "./messages";
 import { latestPlan, missionOfThread, planMark } from "./missions";
 import { visibleMessageSql } from "./personal-agents/activity";
+import { heldMessageSql } from "./personal-agents/admit";
 import { type AgentRun, replyThreadOf } from "./runs";
 import type { WaitMessageOutcome } from "./waits";
 
@@ -159,7 +160,16 @@ async function namedMessages(db: Database, run: AgentRun, where: ReturnType<type
     .from(messages)
     .leftJoin(users, eq(users.id, messages.authorUserId))
     .leftJoin(agents, eq(agents.id, messages.authorAgentId))
-    .where(and(eq(messages.orgId, run.orgId), isNull(messages.deletedAt), visibleMessageSql(null), where))
+    // The talker's quick model keeps no audience: never held words (ADR 0283 §13).
+    .where(
+      and(
+        eq(messages.orgId, run.orgId),
+        isNull(messages.deletedAt),
+        visibleMessageSql(null),
+        sql`not ${heldMessageSql(sql`${messages}`)}`,
+        where,
+      ),
+    )
     .orderBy(desc(messages.createdAt))
     .limit(limit);
   return rows.reverse();

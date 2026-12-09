@@ -8,6 +8,7 @@ import { appAuthorOf } from "../integrations/author";
 import { wakeForRuns } from "../machine-wake";
 import { insertMessageWithRuns, messageView } from "../messages";
 import { visibleMessageSql } from "../personal-agents/activity";
+import { admitHeld } from "../personal-agents/admit";
 import { standingRefusal } from "../standing";
 import type { ExternalAgentPrincipal } from "./principal";
 
@@ -73,7 +74,17 @@ async function memberChannel(db: Database, p: ExternalAgentPrincipal, channelId:
 
 type Stored = Pick<
   typeof messages.$inferSelect,
-  "id" | "channelId" | "threadId" | "authorType" | "authorUserId" | "authorAgentId" | "body" | "meta" | "createdAt"
+  | "id"
+  | "channelId"
+  | "threadId"
+  | "authorType"
+  | "authorUserId"
+  | "authorAgentId"
+  | "body"
+  | "meta"
+  | "createdAt"
+  | "audience"
+  | "agentRunId"
 >;
 
 async function toRead(db: Database, p: ExternalAgentPrincipal, list: Stored[]): Promise<AgentReadMessage[]> {
@@ -87,6 +98,13 @@ async function toRead(db: Database, p: ExternalAgentPrincipal, list: Stored[]): 
   ]);
   const agentName = new Map(agentRows.map((r) => [r.id, r.name]));
   const userName = new Map(userRows.map((r) => [r.id, r.name]));
+  // An external agent keeps no audience (ADR 0283 §13): held words reach it as the message's place and author only.
+  const admitted = await admitHeld(
+    db,
+    p.orgId,
+    null,
+    list.map((m) => ({ id: m.id, audience: m.audience, producerRunId: m.agentRunId })),
+  );
   return list.map((m) => {
     const app = appAuthorOf(m.meta);
     const type = m.authorType;
@@ -102,7 +120,7 @@ async function toRead(db: Database, p: ExternalAgentPrincipal, list: Stored[]): 
       conversation_id: m.channelId,
       thread_root_id: m.threadId,
       author: { type, id, name, is_you: type === "agent" && m.authorAgentId === p.agentId },
-      untrusted_text: m.body,
+      untrusted_text: admitted.has(m.id) ? m.body : "",
       created_at: m.createdAt.toISOString(),
     };
   });

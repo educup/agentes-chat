@@ -46,8 +46,8 @@ export async function agentsDmReads(
   channelId: string,
   readerOfCaller: () => Promise<string | null>,
   /**
-   * The reading run. Where a personal agent is one of the two, a message also needs to fit where this run's answer is
-   * read (`messagesFitRun`, `producerFits`, ADR 0283 §13); without a run, none does.
+   * The reading run. Held words need to fit where this run's answer is read (`admitHeld`, ADR 0283 §13), and where a
+   * personal agent is one of the two, every message does (`messagesFitRun`, `producerFits`); without a run, none does.
    */
   readingRunId?: string | null,
 ) {
@@ -62,18 +62,26 @@ export async function agentsDmReads(
     "./personal-agents/consultation-audience"
   );
   const guarded = await dmHasPersonalAgent(db, orgId, channel.dmKey);
+  // Held words in any agents' DM (ADR 0283 §13): read only by a run they fit, which keeps their audience (`admitHeld`).
+  const { admitHeld, admitHeldMessages } = await import("./personal-agents/admit");
   const fitsAudience = async (ids: string[]) => {
-    if (!guarded) return true;
-    const kept = await messagesFitRun(db, orgId, ids, readingRunId);
-    return ids.every((id) => kept.has(id));
+    if (guarded) {
+      const kept = await messagesFitRun(db, orgId, ids, readingRunId);
+      if (!ids.every((id) => kept.has(id))) return false;
+    }
+    const admitted = await admitHeldMessages(db, orgId, readingRunId ?? null, ids);
+    return ids.every((id) => admitted.has(id));
   };
   let readers: Promise<string[]> | null = null;
   /** What a run made here (its tool calls, file versions) fits this run's audience, by the producer's own. */
   const runFits = async (runId: string) => {
-    if (!guarded || runId === readingRunId) return true;
-    if (!readingRunId) return false;
-    readers ??= readersOfRun(db, orgId, readingRunId);
-    return producerFits(db, orgId, runId, await readers);
+    if (runId === readingRunId) return true;
+    if (guarded) {
+      if (!readingRunId) return false;
+      readers ??= readersOfRun(db, orgId, readingRunId);
+      if (!(await producerFits(db, orgId, runId, await readers))) return false;
+    }
+    return (await admitHeld(db, orgId, readingRunId ?? null, [{ id: runId, producerRunId: runId }])).has(runId);
   };
   const people = new Map<string, Promise<string | null>>();
   const personOf = (messageId: string) => {

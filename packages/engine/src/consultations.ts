@@ -50,6 +50,7 @@ import { getMessage, insertMessage, type Message, type MessageView, messageView,
 import type { Notice } from "./notices";
 import { notifyAgentUnreached } from "./notification-producers";
 import { runReadOutsideById } from "./outside";
+import { heldMessageSql } from "./personal-agents/admit";
 import { ownersAgentByHandle } from "./personal-agents/consult";
 import { audienceFirst } from "./personal-agents/gate";
 import { isPersonalAgentId } from "./personal-agents/reach";
@@ -731,7 +732,7 @@ export const PERSONAL_ANSWER_WITHHELD =
  * asking run, or where its work reports), and every person who may read there now (for an agents' DM, everyone where
  * its chains began) must be in that audience; a personal agent's owner must also be able to post there. The caller
  * holds the audience lock first. Returns the people it was checked for, to deliver it with (`audience` on the notice:
- * the run that reads it keeps them, `keepAudience`); null for an answer held to nothing; false when it may not go.
+ * the run that reads it absorbs them, `absorbMessages`); null for an answer held to nothing; false when it may not go.
  */
 export async function personalAnswerRelays(
   tx: Executor,
@@ -3451,6 +3452,8 @@ export async function handedFor(db: Executor, orgId: string, agentId: string, pe
         from ${messages} rm where rm.org_id = ${orgId} and rm.id = ${agentRuns.replyMessageId})`,
       work: { status: agentWorks.status, finishedAt: agentWorks.finishedAt },
       report: { body: messages.body, meta: messages.meta },
+      // Held words (ADR 0283 §13): the report or the answering run's; shown to nobody here.
+      held: sql<boolean | null>`(${heldMessageSql(sql`${messages}`)} or ${agentRuns.personalAudience} is not null)`,
     })
     .from(agentConsultations)
     .innerJoin(agents, eq(agents.id, agentConsultations.askerAgentId))
@@ -3478,7 +3481,7 @@ export async function handedFor(db: Executor, orgId: string, agentId: string, pe
     .limit(HANDED_REMEMBERED);
   return rows.map((r) => {
     const { words, relayed, ...state } = r.work?.status ? handedWorkState(r.work, r.report) : noteState(r);
-    const answerHidden = words !== null && relayed;
+    const answerHidden = words !== null && (relayed || r.held === true);
     return {
       kind: r.kind,
       ...state,

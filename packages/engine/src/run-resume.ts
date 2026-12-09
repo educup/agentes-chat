@@ -254,11 +254,8 @@ export async function deliverNoticeToRun(
       .update(agentRuns)
       .set({ pendingMessageIds: sql`array_append(${agentRuns.pendingMessageIds}, ${delivered.message.id}::uuid)` })
       .where(eq(agentRuns.id, run.id));
-    // The run at work reads it next: it keeps the audience those words were checked for (ADR 0283 §13).
-    if (delivered.message.audience) {
-      const { keepAudience } = await import("./personal-agents/reach");
-      await keepAudience(tx, run.orgId, run.id, delivered.message.audience);
-    }
+    // The run at work reads it next: it absorbs what it carries as it joins its inbox (the `personal_run_taint`
+    // trigger, ADR 0283 §13).
   }
   return delivered;
 }

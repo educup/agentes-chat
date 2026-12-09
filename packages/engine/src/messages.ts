@@ -74,7 +74,8 @@ import {
 } from "./personal-agents/activity";
 import { gateMessage, inTransaction } from "./personal-agents/gate";
 import { personalAgentsOffSql } from "./personal-agents/manage";
-import { keepAudience, ownerReadsSql, storedAudience } from "./personal-agents/reach";
+import { absorbMessages } from "./personal-agents/provenance";
+import { ownerReadsSql, storedAudience } from "./personal-agents/reach";
 import { afterReplyAnswered } from "./questions";
 import { rightHandReaches } from "./right-hand";
 import { routineInstructionSql } from "./routine-brief";
@@ -1552,7 +1553,7 @@ export async function insertMessageWithRuns(
   // Words held to an audience reach every run they start or join here: each is held to that audience from now on
   // (ADR 0283 §13), in this transaction, so what it writes later passes the same gate.
   if (checkedFor) {
-    for (const r of [...startedRuns, ...steeredRuns]) await keepAudience(tx, input.orgId, r.id, checkedFor);
+    for (const r of [...startedRuns, ...steeredRuns]) await absorbMessages(tx, input.orgId, r.id, [message.id]);
   }
   return {
     message,

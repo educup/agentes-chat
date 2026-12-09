@@ -22,7 +22,7 @@ import { dmAgents, isAgentOnlyDm } from "./dms";
 import { getMessage, type Message } from "./messages";
 import { enqueue } from "./outbox";
 import { personalMessageSql } from "./personal-agents/manage";
-import { keepMessageAudience } from "./personal-agents/reach";
+import { absorbMessages } from "./personal-agents/provenance";
 import { routineCreatorOf } from "./requester";
 import { rightHandReaches } from "./right-hand";
 import { holdsMessages } from "./run-hold";
@@ -154,7 +154,7 @@ export async function startOrJoinRun(
   // The run that reads a message held to an audience keeps it, in this transaction (ADR 0283 §13): every way a
   // message wakes or reaches a run passes here.
   const runId = started ? ("created" in started ? started.created.id : started.joined) : null;
-  if (runId) await keepMessageAudience(tx, message.orgId, message.id, runId);
+  if (runId) await absorbMessages(tx, message.orgId, runId, [message.id]);
   return started;
 }
 

@@ -1,7 +1,6 @@
-import { type Executor, rowsOf, sql } from "@agenteschat/db";
+import { type Executor, rowsOf, type SQL, sql } from "@agenteschat/db";
 import { ForbiddenError } from "../errors";
 import { maySql } from "../permissions";
-import { markAudienceChecked } from "./gate";
 import { deliveryHeld } from "./posting";
 import { anchorReadersSql, lockAudience, storedAudience } from "./reach";
 
@@ -27,22 +26,39 @@ export const fileAudienceError = () =>
     "personal_agent.file_audience",
   );
 
+/** A file's place as SQL expressions: a row's columns (`personal_file_readers`) or parameters (`fileReaders`). */
+export interface FilePlaceSql {
+  channelId: SQL;
+  share: SQL;
+  userIds: SQL;
+  roleIds: SQL;
+}
+
 /**
- * Everyone of `orgId` who reads a file at `place` (ADR 0157, 0199): the whole workspace when shared with everyone;
- * else who reads (or may join) its conversation, who its sharing names by person or role, and administrators, who
- * see a file shared with some people and a Drive file of their workspace.
+ * Everyone of `org` who reads a file at `a` (ADR 0157, 0199), as a subquery of `user_id`: the whole workspace when
+ * shared with everyone; else who reads (or may join) its conversation, who its sharing names by person or role, and
+ * administrators, who see a file shared with some people and a Drive file of their workspace. The database's
+ * `personal_file_readers` is this, rendered (`personal-audience-sql.test.ts` keeps them the same).
  */
+export const fileReadersSql = (org: SQL, a: FilePlaceSql): SQL => sql`(select om.user_id from organization_members om
+  where om.org_id = ${org} and (${a.share} = 'everyone'
+    or (${a.channelId} is not null and om.user_id in (select user_id from ${anchorReadersSql(org, a.channelId)} fr))
+    or (${a.share} = 'people' and om.user_id = any(${a.userIds}))
+    or (${a.share} = 'people' and exists (select 1 from organization_member_roles fr_r where fr_r.org_id = ${org}
+      and fr_r.user_id = om.user_id and fr_r.role_id = any(${a.roleIds})))
+    or ((${a.share} = 'people' or ${a.channelId} is null) and ${maySql(org, sql`om.user_id`, "administrator")})))`;
+
+/** Everyone of `orgId` who reads a file at `place` (`fileReadersSql`). */
 async function fileReaders(db: Executor, orgId: string, place: FilePlace): Promise<string[]> {
-  const org = sql`${orgId}::uuid`;
   const rows = rowsOf<{ user_id: string }>(
-    await db.execute(sql`select distinct om.user_id from organization_members om
-      where om.org_id = ${org} and (
-        ${place.mode === "everyone" ? sql`true` : sql`false`}
-        ${place.channelId ? sql`or om.user_id in (select user_id from ${anchorReadersSql(org, sql`${place.channelId}::uuid`)} fr)` : sql``}
-        or om.user_id = any(${`{${place.userIds.join(",")}}`}::text[])
-        or exists (select 1 from organization_member_roles fr_r where fr_r.org_id = ${org}
-          and fr_r.user_id = om.user_id and fr_r.role_id = any(${`{${place.roleIds.join(",")}}`}::uuid[]))
-        ${place.mode === "people" || !place.channelId ? sql`or ${maySql(org, sql`om.user_id`, "administrator")}` : sql``})`),
+    await db.execute(
+      sql`select distinct fx.user_id from ${fileReadersSql(sql`${orgId}::uuid`, {
+        channelId: sql`${place.channelId}::uuid`,
+        share: sql`${place.mode}::text`,
+        userIds: sql`${`{${place.userIds.join(",")}}`}::text[]`,
+        roleIds: sql`${`{${place.roleIds.join(",")}}`}::uuid[]`,
+      })} fx`,
+    ),
   );
   return rows.map((r) => r.user_id);
 }
@@ -57,8 +73,6 @@ export async function fileDeliveryRefusal(
   actor: { agentId: string; runId?: string | null },
   orgId: string,
   place: FilePlace,
-  /** The file written in `tx`: a check that passes marks it for the gate trigger (`personal_audience_gate`). */
-  artifactId?: string,
 ): Promise<ForbiddenError | null> {
   if (!(await fileHeldBy(tx, actor, orgId))) return null;
   await lockAudience(tx, orgId);
@@ -66,7 +80,6 @@ export async function fileDeliveryRefusal(
   if (!kept) return fileAudienceError();
   const allowed = new Set(kept);
   if (!(await fileReaders(tx, orgId, place)).every((id) => allowed.has(id))) return fileAudienceError();
-  if (artifactId) await markAudienceChecked(tx, `file:${artifactId}`);
   return null;
 }
 
@@ -98,16 +111,10 @@ export async function heldFileWriteRefusal(
   );
   if (!now) return fileAudienceError();
   const people = now.share === "people";
-  return fileDeliveryRefusal(
-    tx,
-    actor,
-    orgId,
-    {
-      channelId: now.channel_id,
-      mode: now.share,
-      userIds: people ? now.share_user_ids : [],
-      roleIds: people ? now.share_role_ids : [],
-    },
-    artifactId,
-  );
+  return fileDeliveryRefusal(tx, actor, orgId, {
+    channelId: now.channel_id,
+    mode: now.share,
+    userIds: people ? now.share_user_ids : [],
+    roleIds: people ? now.share_role_ids : [],
+  });
 }
