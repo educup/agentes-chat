@@ -49,7 +49,7 @@ export async function learnFromRefusal(
     threadRootId: approval.threadRootId,
   });
   const reason = approval.reason?.trim();
-  const source = { db: deps.db, agentId: approval.agentId, runId: approval.runId };
+  const source = { db: deps.db, agentId: approval.agentId, runId: approval.runId ?? undefined };
   if (reason && (looksLikeSecret(reason) || (await changesPermissions(deps.judge, approval.orgId, reason, source))))
     return null;
   const at = new Date().toISOString();
