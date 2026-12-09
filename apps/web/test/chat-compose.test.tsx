@@ -437,7 +437,13 @@ describe("attachments", () => {
     await settle(4);
     expect(screen().queryByRole("button", { name: "Remover pending.txt" })).toBeNull();
     expect(screen().queryByText("late upload failure")).toBeNull();
-    expect(removed).toEqual(outcome === "success" ? [createdId] : []);
+    if (outcome === "success") {
+      expect(createdId).toBeDefined();
+      expect(removed).toHaveLength(1);
+      expect(removed[0]).toBe(createdId);
+    } else {
+      expect(removed).toEqual([]);
+    }
   });
 
   test("an expired session clears the file drafts and aborts outstanding uploads", async () => {

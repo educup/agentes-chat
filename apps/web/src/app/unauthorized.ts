@@ -1,3 +1,4 @@
+import { forgetLocalVoices } from "@agenteschat/client";
 import type { QueryClient } from "@tanstack/react-query";
 import type { RegisteredRouter } from "@tanstack/react-router";
 import type { i18n as I18n } from "i18next";
@@ -7,6 +8,7 @@ import type { ToastStore } from "@/lib/toast";
 /** Both the API's 401 handler and route guards leave the signed-out person's drafts behind here. */
 export function signedOutLocation(href?: string) {
   forgetFileDrafts();
+  forgetLocalVoices();
   return { to: "/login" as const, ...(href ? { search: { redirect: href } } : {}) };
 }
 

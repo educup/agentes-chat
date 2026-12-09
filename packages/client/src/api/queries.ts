@@ -2257,14 +2257,14 @@ export const messagesQuery = (api: ApiClient, orgId: string, channelId: string) 
         const newer = await api.chat.messages(orgId, channelId, { after, limit: MESSAGES_PAGE, onCards });
         if (newer.length < MESSAGES_PAGE) {
           const now = client.getQueryData<Message[]>(queryKey);
-          return withLocalCopies(withNewer(now ?? start, newer), now, outbox.has, start);
+          return withVoiceCopies(client, orgId, channelId, withNewer(now ?? start, newer), now, start);
         }
       }
       const read = await api.chat.messages(orgId, channelId, { limit: MESSAGES_PAGE, onCards });
       // Read whole while a screen keeps it current: from now on, until that screen closes, only what is new is read.
       if (session !== null && liveSession(client, orgId, channelId) === session)
         wholeReads(client).set(`${orgId}:${channelId}`, session);
-      return withLocalCopies(read, client.getQueryData<Message[]>(queryKey), outbox.has, start);
+      return withVoiceCopies(client, orgId, channelId, read, client.getQueryData<Message[]>(queryKey), start);
     },
     staleTime: 30_000,
     gcTime: 30 * 60_000,
@@ -3112,9 +3112,42 @@ export function postMessageMutation(
 /** How long a send waits for the server's answer before it counts as unanswered (`answerWithin`). */
 export const SEND_ANSWER_MS = 20_000;
 
-/** Local copies of recordings on their way, to play before the server has them: `clientId` → object URL. */
-const voiceLocal = new Map<string, string>();
-export const voiceLocalUrl = (clientId: string | null | undefined) => (clientId ? voiceLocal.get(clientId) : undefined);
+/** Keep the recording and its optimistic message (including attachment refs) for the life of the send. */
+const voiceLocal = new Map<
+  string,
+  { url: string; draft?: { client: QueryClient; orgId: string; row: Message; retry?: () => Promise<boolean> } }
+>();
+export const voiceLocalUrl = (clientId: string | null | undefined) =>
+  clientId ? voiceLocal.get(clientId)?.url : undefined;
+
+function withVoiceCopies(
+  client: QueryClient,
+  orgId: string,
+  channelId: string,
+  read: Message[],
+  before?: Message[],
+  start?: Message[],
+  threadId?: string,
+): Message[] {
+  const retained = new Map<string, Message>();
+  for (const [id, { draft }] of voiceLocal) {
+    if (
+      draft?.client === client &&
+      draft.orgId === orgId &&
+      draft.row.channelId === channelId &&
+      (threadId === undefined || threadId === draft.row.threadId)
+    )
+      retained.set(id, draft.row);
+  }
+  if (retained.size === 0) return withLocalCopies(read, before, outbox.has, start);
+  const cached = (before ?? []).filter((m) => !m.clientId || !m.local || !retained.has(m.clientId));
+  return withLocalCopies(
+    read,
+    [...cached, ...retained.values()],
+    (id) => Boolean(id && retained.has(id)) || outbox.has(id),
+    start,
+  );
+}
 
 /** Client-only key on a recording's optimistic meta: it waits for a connection. */
 export const VOICE_WAITING = "voiceWaiting";
@@ -3137,22 +3170,34 @@ function voiceRetryWait(attempt: number) {
 
 /** A recording that won't become a message: its bubble goes, and its local copy with it. */
 export function dropLocalVoice(qc: QueryClient, orgId: string, channelId: string, clientId: string) {
-  const url = voiceLocal.get(clientId);
-  if (url) URL.revokeObjectURL(url);
+  const copy = voiceLocal.get(clientId);
   voiceLocal.delete(clientId);
-  voiceAgain.delete(clientId);
+  if (copy) URL.revokeObjectURL(copy.url);
   const without = (list: Message[] | undefined) => list?.filter((m) => !(m.local && m.clientId === clientId));
   qc.setQueryData<Message[]>(keys.messages(orgId, channelId), without);
+  const threadId = copy?.draft?.row.threadId;
+  if (threadId) qc.setQueryData<Message[]>(keys.thread(orgId, channelId, threadId), without);
 }
 
-/** Recordings that failed to go, kept with their bubble: `clientId` → sending it again (`retryVoice`). */
-const voiceAgain = new Map<string, () => Promise<boolean>>();
+/** End the tab's local voice sends when leaving a signed-in session. */
+export function forgetLocalVoices() {
+  for (const [id, copy] of voiceLocal) {
+    const draft = copy.draft;
+    if (draft) dropLocalVoice(draft.client, draft.orgId, draft.row.channelId, id);
+    else {
+      URL.revokeObjectURL(copy.url);
+      voiceLocal.delete(id);
+    }
+  }
+}
 
 /** Sends a failed recording again, with the same `clientId`. False when this tab no longer holds it. */
 export function retryVoice(clientId: string | null | undefined): boolean {
-  const again = clientId ? voiceAgain.get(clientId) : undefined;
-  if (!again) return false;
-  void again();
+  const draft = clientId ? voiceLocal.get(clientId)?.draft : undefined;
+  if (!draft?.retry) return false;
+  const retry = draft.retry;
+  delete draft.retry;
+  void retry();
   return true;
 }
 
@@ -3217,7 +3262,6 @@ export async function sendVoiceMessage(
   const text = input.text?.trim() ?? "";
   const attachments = artifactRefs(meta).map((r) => r.id);
   const clientId = newClientId();
-  voiceLocal.set(clientId, URL.createObjectURL(blob));
   const local: Message = {
     id: `local-${clientId}`,
     channelId,
@@ -3231,18 +3275,20 @@ export async function sendVoiceMessage(
     local: "pending",
     createdAt: new Date().toISOString(),
   };
+  const draft = { client: qc, orgId, row: local, retry: undefined as (() => Promise<boolean>) | undefined };
+  const copy = { url: URL.createObjectURL(blob), draft };
+  voiceLocal.set(clientId, copy);
   qc.setQueryData<Message[]>(key, (list) => upsertMessage(list, local));
   playSound("send");
-  const mark = (change: Partial<Message> & { waiting: boolean }) =>
-    qc.setQueryData<Message[]>(key, (list) =>
-      list?.map((m) => {
-        if (!(m.local && m.clientId === clientId)) return m;
-        const { waiting, ...rest } = change;
-        return { ...m, ...rest, meta: { ...m.meta, [VOICE_WAITING]: waiting } };
-      }),
-    );
+  const mark = ({ waiting, ...change }: Partial<Message> & { waiting: boolean }) => {
+    draft.row = { ...draft.row, ...change, meta: { ...draft.row.meta, [VOICE_WAITING]: waiting } };
+    const update = (list: Message[] | undefined) =>
+      list?.map((m) => (m.local && m.clientId === clientId ? draft.row : m));
+    qc.setQueryData<Message[]>(key, update);
+    if (threadId) qc.setQueryData<Message[]>(keys.thread(orgId, channelId, threadId), update);
+  };
   const go = async (): Promise<boolean> => {
-    for (let attempt = 0, serverTries = 0; ; attempt++) {
+    for (let attempt = 0, serverTries = 0; voiceLocal.has(clientId); attempt++) {
       try {
         await api.voice.send(orgId, channelId, {
           blob,
@@ -3257,10 +3303,14 @@ export async function sendVoiceMessage(
           ...(liveRef ? { liveRef } : {}),
           ...(openThread ? { openThread } : {}),
         });
-        voiceAgain.delete(clientId);
-        mark({ waiting: false });
+        if (voiceLocal.has(clientId)) {
+          mark({ waiting: false });
+          // Keep the URL for the playback handover when the server row appears.
+          voiceLocal.set(clientId, { url: copy.url });
+        }
         return true;
       } catch (error) {
+        if (!voiceLocal.has(clientId)) return false;
         if (sendWaits(error)) {
           mark({ waiting: true });
           await wait(attempt);
@@ -3270,15 +3320,16 @@ export async function sendVoiceMessage(
           await wait(serverTries++);
           continue;
         }
-        voiceAgain.set(clientId, () => {
+        draft.retry = () => {
           mark({ waiting: false, local: "pending", sendFailure: undefined });
           return go();
-        });
+        };
         mark({ waiting: false, local: "failed", sendFailure: sendFailureOf(error) });
         options.onRefused?.(error);
         return false;
       }
     }
+    return false;
   };
   return go();
 }
@@ -8336,7 +8387,7 @@ export const threadMessagesQuery = (api: ApiClient, orgId: string, channelId: st
         limit: THREAD_PAGE,
         onCards: cardsInto(client, orgId),
       });
-      return withLocalCopies(read, client.getQueryData<Message[]>(queryKey), outbox.has, start);
+      return withVoiceCopies(client, orgId, channelId, read, client.getQueryData<Message[]>(queryKey), start, rootId);
     },
     staleTime: 30_000,
   });

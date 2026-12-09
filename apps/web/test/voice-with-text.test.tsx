@@ -3,11 +3,11 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import { type ApiClient, ApiError } from "@agenteschat/client";
+import { type ApiClient, ApiError, keys, messagesQuery } from "@agenteschat/client";
 import { ptBR } from "@agenteschat/i18n";
 import { fakeMicrophone } from "@agenteschat/ui/testing";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
-import { createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
+import { createFakeApi, ENG_ID, GENERAL_ID, ORG_ID, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
 let restore = () => {};
@@ -114,14 +114,14 @@ describe("a voice note with typed text and files", () => {
     expect(screen().queryByRole("alert")).toBeNull();
   });
 
-  test("a refused take stays intact at the attachment cap and restores once there is room", async () => {
+  test("a refused take survives switching and refetching, then restores once the draft has room", async () => {
     restore = fakeMicrophone();
     const state = seedState({ media: { voiceAvailable: true } });
     const api = createFakeApi(state);
     api.voice.send = async () => {
       throw new ApiError(409, "voice.unavailable", "Voice messages are off here");
     };
-    await open(state, api);
+    const r = await open(state, api);
     const input = document.querySelector(".ac-composer input[type=file]") as HTMLInputElement;
     const files = ["notas.txt", "resumo.txt"].map((name) => new File(["text"], name, { type: "text/plain" }));
     await act(async () => fireEvent.change(input, { target: { files } }));
@@ -134,10 +134,20 @@ describe("a voice note with typed text and files", () => {
     await act(async () => fireEvent.change(composer(), { target: { value: "olha isto" } }));
     await act(async () => fireEvent.click(screen().getByRole("button", { name: "Enviar áudio" })));
     await settle(6);
-    const failed = screen().getByRole("alert");
+    expect(screen().getByRole("alert")).toBeTruthy();
     const others = Array.from({ length: 9 }, (_, i) => new File(["text"], `extra-${i}.txt`, { type: "text/plain" }));
     await act(async () => fireEvent.paste(composer(), { clipboardData: { files: others } }));
     await settle(4);
+    const goTo = (channelId: string) =>
+      act(async () => r.router.navigate({ to: "/org/$orgId/c/$channelId", params: { orgId: ORG_ID, channelId } }));
+    await goTo(GENERAL_ID);
+    await act(async () => {
+      r.services.queryClient.removeQueries({ queryKey: keys.messages(ORG_ID, ENG_ID), exact: true });
+      await r.services.queryClient.fetchQuery(messagesQuery(api, ORG_ID, ENG_ID));
+    });
+    await goTo(ENG_ID);
+    await settle(4);
+    const failed = screen().getByRole("alert");
     await act(async () => fireEvent.click(within(failed).getByRole("button", { name: "Apagar gravação" })));
     expect(document.body.contains(failed)).toBe(true);
     expect(composer().value).toBe("");

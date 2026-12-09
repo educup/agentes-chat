@@ -2416,7 +2416,6 @@ function ChannelView({
   // this conversation's box while the person is elsewhere, as its text does (`useFileDraft`).
   const [files, setFiles, reserveFiles] = useFileDraft(me.user.id, draftKeyOf(channel.id, thread?.id));
   // The box's files a voice take carried, by their uploaded ids: "Apagar gravação" puts them back.
-  const sentWithVoice = useRef(new Map<string, PendingFile>());
   const uploadFailed = useUploadFailed();
   // Thumbnails are object URLs: freed when a file leaves the composer (`useFileDraft`).
   const dropFiles = (keep: (f: PendingFile) => boolean) => setFiles((prev) => prev.filter(keep));
@@ -2631,8 +2630,9 @@ function ChannelView({
             if (found) setKeyAsk({ text: typed, found });
             else if (text) setDraft("");
             const sentFiles = files.filter((f) => f.status === "done" && f.ref);
+            const refs = sentFiles.flatMap((f) => (f.ref ? [{ ...f.ref, name: f.name, size: f.size }] : []));
             const uploading = setInterval(() => sendTyping(undefined, "voice", true), 1000);
-            const meta = localMeta(quote, quote ? dir.authorName(quote.author, quote.meta) : "", attached);
+            const meta = localMeta(quote, quote ? dir.authorName(quote.author, quote.meta) : "", refs);
             const openThread = Boolean(thread && chrome?.openThread);
             // A failed send keeps the recording, with what was typed and attached, on its own "Não enviada" row.
             withAbout((liveRef) => {
@@ -2650,7 +2650,6 @@ function ChannelView({
                 openThread,
               }).finally(() => clearInterval(uploading));
             });
-            for (const f of sentFiles) if (f.ref) sentWithVoice.current.set(f.ref.id, f);
             if (sentFiles.length > 0) dropFiles((f) => !sentFiles.includes(f));
           },
           onNotice: (notice: VoiceNotice) => {
@@ -2861,10 +2860,16 @@ function ChannelView({
     editUnsent: (local) => {
       if (voiceOf(local.meta)) {
         // What was attached to the take comes back to the box too (thumbnails as icons: theirs were freed).
-        const refs = artifactRefs(local.meta);
-        const back = refs.flatMap((ref) => {
-          const f = sentWithVoice.current.get(ref.id);
-          return f ? [{ ...f, preview: undefined }] : [];
+        const back = artifactRefs(local.meta).map((ref): PendingFile => {
+          const name = ref.name ?? ref.title ?? ref.id;
+          return {
+            key: `voice-${local.clientId}-${ref.id}`,
+            name,
+            icon: fileIcon(name, ref.contentType ?? ""),
+            size: ref.size ?? 0,
+            status: "done",
+            ref,
+          };
         });
         const reserved = reserveFiles(back, MAX_ATTACHMENTS);
         if (reserved !== "added") {
@@ -2877,7 +2882,6 @@ function ChannelView({
           return;
         }
         dropLocalVoice(qc, org.id, channel.id, local.clientId ?? "");
-        for (const ref of refs) sentWithVoice.current.delete(ref.id);
       }
       qc.setQueryData<MessageType[]>(keys.messages(org.id, channel.id), (list) =>
         list?.filter((m) => m.id !== local.id),
