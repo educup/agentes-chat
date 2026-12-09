@@ -78,9 +78,9 @@ routines.ts#views usagePause	7d5179b6f043	The projected run details supply the a
 server/operator/analytics.ts#- checkedAt	bc51b51637f9	Declares an API schema. The value is projected before serialization.
 server/operator/analytics.ts#- resetsAt	e3337a3039d5	Declares an API schema. The value is projected before serialization.
 server/operator/analytics.ts#- usedPercent	a56c313d9519	Declares an API schema. The value is projected before serialization.
-server/operator/runs.ts#- nextAttemptAt	1ec864973d63	Declares an API schema. The value is projected before serialization.
-server/operator/runs.ts#- usedPercent	16330768150c	Declares an API schema. The value is projected before serialization.
-server/operator/runs.ts#- waitResetsAt	e74add36a902	Declares an API schema. The value is projected before serialization.
+server/operator/runs.ts#- nextAttemptAt	70bff2f6e602	Declares an API schema. The value is projected before serialization.
+server/operator/runs.ts#- usedPercent	dbf9cc06e4ec	Declares an API schema. The value is projected before serialization.
+server/operator/runs.ts#- waitResetsAt	ed4b82552fa8	Declares an API schema. The value is projected before serialization.
 server/operator/runs.ts#jobJson nextAttemptAt	90878eb436de	Serializes the nullable date from jobOf after deadline privacy is checked.
 server/operator/runs.ts#runJson waitResetsAt	661dcb745d96	Serializes the nullable date from runOf after reset privacy is checked.
 server/routes/app/agents.ts#agentRoutes resetsAt	e3337a3039d5	Declares an API schema. The value is projected before serialization.
