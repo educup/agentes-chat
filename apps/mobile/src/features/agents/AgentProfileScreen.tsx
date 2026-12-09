@@ -50,7 +50,7 @@ import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { agentPlan, aiStateOf, planLabel, planOfAccount } from "@agenteschat/client/lib/no-ai";
 import { notebookPages } from "@agenteschat/client/lib/notebook";
 import { can } from "@agenteschat/client/lib/permissions";
-import { isPersonalAgent, readsMemoryOf } from "@agenteschat/client/lib/personal-agents";
+import { isPersonalAgent } from "@agenteschat/client/lib/personal-agents";
 import { planMeterText, usageShown } from "@agenteschat/client/lib/plan-usage";
 import { memoryLine } from "@agenteschat/client/lib/proposals";
 import { apiModelName, autoMakerOf, isAuto } from "@agenteschat/client/lib/providers";
@@ -175,6 +175,7 @@ import {
   knownAboutMe,
   modelRow,
   othersPersonalOf,
+  personalProfileParts,
   plainRole,
   spendOf,
   statusCardShown,
@@ -337,8 +338,9 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
   const myRoleIds = useMyRoleIds();
   const owns = useOwnsAgent();
   const mine = owns(agent);
-  // Someone else's personal agent (an admin's view): its memory is its owner's alone (ADR 0283 §2).
-  const memoryOff = !readsMemoryOf(agent, meId);
+  // Someone else's personal agent (an admin's view): its memory, run calendar and approvals are its owner's (ADR 0283 §2).
+  const parts = personalProfileParts(agent, meId);
+  const memoryOff = !parts.memory;
   const roleName = (agent?.role || detail.data?.role || "").trim();
   const plain = plainRole(agent?.instructions || detail.data?.instructions);
   const busy = work.length > 0;
@@ -669,7 +671,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
   // line. Its sections keep their place while its data loads the first time (`TabPage`).
   const didView = (
     <TabPage loading={forYou.isLoading} bones={2}>
-      {detail.data && detail.data.runsThisMonth > 0 ? (
+      {parts.runCalendar && detail.data && detail.data.runsThisMonth > 0 ? (
         <View style={styles.pixels}>
           <MonthPixels
             perDay={detail.data.runsByDay}
@@ -883,7 +885,9 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
       ) : (
         <>
           {agent ? <PersonalAgentGroup agent={agent} /> : null}
-          <AlwaysApproved agentId={id} name={name} mayRemove={mine || can(org, "approve_actions")} />
+          {parts.alwaysApproved ? (
+            <AlwaysApproved agentId={id} name={name} mayRemove={mine || can(org, "approve_actions")} />
+          ) : null}
           <MergeReposSection agentId={id} mayEdit={decides} />
           {ownerLine ? (
             <View style={styles.apart}>

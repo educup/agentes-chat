@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { editableFields } from "../../src/features/agents/edit";
+import { personalProfileParts } from "../../src/features/agents/logic";
 import { personalFormState } from "../../src/features/agents/new-agent";
 import { mentionedAgentIn } from "../../src/features/chat/logic";
 import { mentionOptions } from "../../src/features/chat/mentions";
@@ -49,7 +50,7 @@ describe("a mention in a message", () => {
   const shared = new Map([["dot", team]]);
 
   test("after the workspace took @dot, an old @dot names the personal agent it stored by its kept handle", () => {
-    const ceded = { ...anas, handle: "dot-2", previousHandles: ["dot"] };
+    const ceded = { ...anas, handle: "dot-2", cededHandles: ["dot"] };
     const ids = new Map([team, ceded, brunos].map((a) => [a.id, a]));
     expect(mentionedAgentIn("dot", ["p1"], ids, shared)?.id).toBe("p1");
     expect(mentionedAgentIn("dot", [], ids, shared)?.id).toBe("w1");
@@ -90,5 +91,14 @@ describe("'Para mim' reached by its address (a deep link)", () => {
     expect(personalFormState({ served: false, known: true, failed: false })).toBe("unsupported");
     expect(personalFormState({ served: false, known: false, failed: true })).toBe("unsupported");
     expect(personalFormState({ served: true, known: true, failed: false })).toBe("form");
+  });
+});
+
+describe("someone else's personal agent's profile", () => {
+  test("shows no memory, run calendar or approvals for good to anyone but its owner, admins included", () => {
+    const dot = { scope: "personal", ownerUserId: "ana" };
+    expect(personalProfileParts(dot, "walter")).toEqual({ memory: false, runCalendar: false, alwaysApproved: false });
+    expect(personalProfileParts(dot, "ana")).toEqual({ memory: true, runCalendar: true, alwaysApproved: true });
+    expect(personalProfileParts({ scope: "workspace", ownerUserId: "ana" }, "walter").alwaysApproved).toBe(true);
   });
 });

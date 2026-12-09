@@ -1011,7 +1011,7 @@ export function tableHidden(x: number, frame: number, total: number): { left: bo
 }
 
 /** An agent as a mention reads it: any handle it had, and its look. */
-type MentionAgent = { handle: string; previousHandles?: string[]; appearance?: unknown };
+type MentionAgent = { handle: string; previousHandles?: string[]; cededHandles?: string[]; appearance?: unknown };
 
 /** A mentioned agent's chip in its own tone (`mentionTone`); none for a person or an unknown handle. */
 export function mentionTint(handle: string, agents: readonly MentionAgent[], scheme: "light" | "dark") {

@@ -585,7 +585,7 @@ function RowBody({
   // A comment with a pin on a picture, a video or a PDF, resolved (ADR 0208): who did it, under it.
   const resolved = liveRef && !m.local && isPinnedSelection(liveRef.selection) ? resolvedOf(meta) : null;
   const myHandle = useRowMyHandle();
-  const mentionsMe = !mine && rowMentionsMe(m, t, language, names, myHandle);
+  const mentionsMe = !mine && rowMentionsMe(m, t, language, names, myHandle, dir.agentById);
   // The amber that marks a mention of me: never on a reminder, whose head ("For you") or tag already says it.
   const tintsMe = mentionsMe && !reminder;
 

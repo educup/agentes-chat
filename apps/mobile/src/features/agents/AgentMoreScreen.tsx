@@ -7,10 +7,11 @@ import { useTranslation } from "react-i18next";
 import { useOrg } from "@/providers/org";
 import { EmptyState, GroupedList, GroupedRow } from "@/ui";
 import { Gap, SettingsPage } from "../settings/parts";
-import { useDirectory, useOwnsAgent } from "../shared/hooks";
+import { useDirectory, useMeId, useOwnsAgent } from "../shared/hooks";
 import { AlwaysApproved } from "./AgentProfileScreen";
 import { BrakesSection } from "./BrakesSection";
 import { openAgentDelete } from "./DeleteAgentScreen";
+import { personalProfileParts } from "./logic";
 import { MergeReposSection } from "./MergeReposSection";
 import { ReportsToSection } from "./ReportsToSection";
 
@@ -24,6 +25,7 @@ export function AgentMoreScreen({ agentId }: { agentId: string }) {
   const { t } = useTranslation();
   const dir = useDirectory();
   const owns = useOwnsAgent();
+  const meId = useMeId();
   const org = useOrg().org;
   const agent = dir.agentById.get(agentId);
   const name = agent?.name ?? "";
@@ -49,7 +51,10 @@ export function AgentMoreScreen({ agentId }: { agentId: string }) {
           <ReportsToSection agentId={agentId} />
         </>
       ) : null}
-      <AlwaysApproved agentId={agentId} name={name} mayRemove={mine || can(org, "approve_actions")} />
+      {/* Someone else's personal agent: its approvals for good are its owner's (ADR 0283 §2). */}
+      {personalProfileParts(agent, meId).alwaysApproved ? (
+        <AlwaysApproved agentId={agentId} name={name} mayRemove={mine || can(org, "approve_actions")} />
+      ) : null}
       <MergeReposSection agentId={agentId} mayEdit={mine || admin} />
       {/* Deleting for good asks for its name on a screen of its own (ADR 0082). */}
       {(admin || (personalAgent && mine)) && !rightHand ? (

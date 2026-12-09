@@ -204,7 +204,7 @@ function MentionText({
         styles.bold,
         ink
           ? { color: ink, backgroundColor: "rgba(0,0,0,0.16)" }
-          : all || handle.toLowerCase() === myHandle
+          : all || (!agent && handle.toLowerCase() === myHandle)
             ? { color: c.amber, backgroundColor: `${c.amber}2e` }
             : (tint ?? { color: c.ink }),
       ]}

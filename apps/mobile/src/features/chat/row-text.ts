@@ -38,7 +38,7 @@ interface WordsKept {
   /** Its fold as a long message to another agent, with the directory it was worked out with. */
   talk?: { agentById: object; value: ReturnType<typeof foldTalk> | null };
   /** Whether it mentions me, with the handle it was worked out with. */
-  mentions?: { handle: string | null; value: boolean };
+  mentions?: { handle: string | null; by?: unknown; value: boolean };
 }
 
 const kept = new WeakMap<Message, WordsKept>();
@@ -95,11 +95,23 @@ export function rowTalkOf<A extends { id: string; handle: string; previousHandle
 }
 
 /** Whether someone else's message mentions me (`mentionsReader`), worked out once per handle. */
-export function rowMentionsMe(m: Message, t: TFunction, language: string, names: boolean, myHandle: string | null) {
+export function rowMentionsMe(
+  m: Message,
+  t: TFunction,
+  language: string,
+  names: boolean,
+  myHandle: string | null,
+  /** The agents its ids name: an @ the message stored as an agent's is never mine (ADR 0283 §3). */
+  agentById?: ReadonlyMap<string, { id: string; handle: string; previousHandles?: string[]; cededHandles?: string[] }>,
+) {
   const entry = keptFor(m, t, language, names);
-  if (entry.mentions?.handle === myHandle) return entry.mentions.value;
-  const value = mentionsReader({ body: entry.words.body, meta: m.meta }, myHandle);
-  entry.mentions = { handle: myHandle, value };
+  if (entry.mentions?.handle === myHandle && entry.mentions.by === agentById) return entry.mentions.value;
+  const value = mentionsReader(
+    { body: entry.words.body, meta: m.meta, mentionedAgentIds: m.mentionedAgentIds },
+    myHandle,
+    agentById ? (id) => agentById.get(id) : undefined,
+  );
+  entry.mentions = { handle: myHandle, by: agentById, value };
   return value;
 }
 

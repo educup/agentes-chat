@@ -11,6 +11,7 @@ import { useSharedValue } from "react-native-reanimated";
 import { useReducedMotion } from "@/ui";
 import { router } from "@/ui/navigation";
 import { notificationHref } from "../../links/logic";
+import { useDirectory } from "../../shared/hooks";
 import type { useAwayAsk } from "../asks";
 import type { OpenedMessages } from "../ClippedMessage";
 import { composerLift, createDockHeight } from "../dock-height";
@@ -53,6 +54,8 @@ export function useFollowEnd({
   data: Pick<ChatData, "atWork" | "focused" | "gap" | "list" | "rowLook" | "setGap" | "setOlder" | "setOlderDone">;
 }) {
   const { atWork, focused, gap, list, rowLook, setGap, setOlder, setOlderDone } = data;
+  // The agents a message's ids name: an @ it stored as an agent's is never a mention of me (ADR 0283 §3).
+  const { agentById } = useDirectory();
   // ── Following the end ──
   // The list sticks to the end only while the person is near it (Legend List's maintainScrollAtEnd); farther
   // up nothing moves (the scroll is never taken): the round button at the top right counts what arrived below (in
@@ -97,13 +100,16 @@ export function useFollowEnd({
         mine: r.kind === "message" && r.message.author.type === "person" && r.message.author.id === meId,
         // An agent's sticker or GIF after its reply (ADR 0091) is never news of its own.
         silent: r.kind === "message" && isMediaAfterReply(r.message.meta),
-        mentionsMe: r.kind === "message" && r.message.author.id !== meId && mentionsReader(r.message, myHandle),
+        mentionsMe:
+          r.kind === "message" &&
+          r.message.author.id !== meId &&
+          mentionsReader(r.message, myHandle, (id) => agentById.get(id)),
         ...(r.kind === "message" && r.message.author.id
           ? { who: `${r.message.author.type}:${r.message.author.id}` }
           : {}),
         ...(r.kind === "message" ? { at: r.message.createdAt } : {}),
       })),
-    [rows, meId, myHandle],
+    [rows, meId, myHandle, agentById],
   );
   const [atEnd, setAtEnd] = useState(true);
   const atEndRef = useRef(atEnd);

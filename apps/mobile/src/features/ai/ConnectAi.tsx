@@ -20,7 +20,8 @@ import {
   planLabel,
   planTitle,
 } from "@agenteschat/client/lib/no-ai";
-import { can, makesAgents } from "@agenteschat/client/lib/permissions";
+import { makesAgents } from "@agenteschat/client/lib/permissions";
+import { mayAddKeyFor } from "@agenteschat/client/lib/personal-agents";
 import {
   keyLooksValid,
   type ProviderId,
@@ -249,8 +250,6 @@ function FlowScreen({
   const c = useColors();
   const status = useAiStatus(orgId);
   const { ask } = flow;
-  // An API key is the organization's (admins); a plan thinks only for its owner's agents (ADR 0059 §3).
-  const mayAddKey = can(org, "manage_credentials");
   const hold = usePlanHold(orgId, org);
   // From the create-agent step: for the agent being made, never one I have.
   // The team's right hand thinks with each person's own AI (ADR 0137 §11): everyone's to connect for their DM.
@@ -282,6 +281,9 @@ function FlowScreen({
   };
   // Opened for one agent: its name in the title.
   const one = named?.length === 1 ? dir.agentById.get(named[0] ?? "") : undefined;
+  // An API key is the organization's (admins); a plan thinks only for its owner's agents (ADR 0059 §3); a personal
+  // agent's, never a key (ADR 0283 §8).
+  const mayAddKey = mayAddKeyFor(org, [one]);
   const rightHand = isRightHand(one);
   // Opened for one agent (the right hand aside): a key saved here goes on it. Else it is for every agent.
   const keyAgent = one && !rightHand ? one : undefined;
