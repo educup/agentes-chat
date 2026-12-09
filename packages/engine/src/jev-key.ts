@@ -280,9 +280,9 @@ async function systemOne(target: JevTarget, call: JevCall) {
     const outsideChain = reportedModels.some((id) => !chain.includes(id));
     const cost = typeof meta?.cost === "string" && meta.cost.trim() ? Number(meta.cost) : meta?.cost;
     const answers = outsideChain ? [] : gatewayAnswersOf(questions, named?.answers);
-    if (!named || !answers) state = "down";
+    if (!named || typeof served !== "string" || !served || !answers) state = "down";
     else {
-      named.model = typeof served === "string" && DECISION_MODEL_ID.test(served) ? served : chain[0];
+      named.model = DECISION_MODEL_ID.test(served) ? served : undefined;
       // Zero cost is authoritative. A missing cost must not be priced as if TypeSafe answered.
       named.usage = { ...named.usage, cost: typeof cost === "number" && Number.isFinite(cost) && cost >= 0 ? cost : 0 };
       refused =

@@ -9,6 +9,7 @@ import {
   type JudgeRequest,
   jevStateOf,
   routeChain,
+  withJudgeFallback,
 } from "../src";
 import { type Fixture, SECRET, setup } from "./fixtures";
 
@@ -45,6 +46,7 @@ function fakeGateway() {
     served: undefined as string | undefined,
     servedHeader: undefined as string | undefined,
     servedBody: undefined as string | undefined,
+    reportsModel: true,
   };
   const handle = async (url: string, init?: BunFetchRequestInit) => {
     const headers = new Headers(init?.headers);
@@ -107,7 +109,12 @@ function fakeGateway() {
           ]),
         ),
         usage: { input_tokens: 30, output_tokens: 2 },
-        provider_metadata: { gateway: { routing: { canonicalSlug: fake.served ?? body.model }, cost: "0.000010" } },
+        provider_metadata: {
+          gateway: {
+            ...(fake.reportsModel ? { routing: { canonicalSlug: fake.served ?? body.model } } : {}),
+            cost: "0.000010",
+          },
+        },
       },
       fake.servedHeader ? { headers: { "x-ai-gateway-decision-fallback-final-model": fake.servedHeader } } : {},
     );
@@ -387,7 +394,7 @@ test("Bun's wire headers are exact and its verbose mode cannot log gateway reque
           state: "ok",
           providerOptions: { gateway: { only: ["openai"] } },
         });
-        return Response.json({ answers: { ok: { noul: 1 } } });
+        return Response.json({ model: PRIMARY, answers: { ok: { noul: 1 } } });
       }
       return new Response(null, { status: 404 });
     },
@@ -535,4 +542,32 @@ test("only explicit credit and authentication errors change the gateway key's he
   expect(jevStateOf(400, { error_type: "insufficient_credits" }, "vercel")).toBe("no_credit");
   expect(jevStateOf(429, { error: { type: "quota_for_entity_exceeded" } }, "vercel")).toBe("rate_limited");
   expect(jevStateOf(503, { error: { type: "authentication_error" } }, "vercel")).toBe("down");
+});
+
+test("answers without a reported decision model fall through for the router and the judge", async () => {
+  const f = await setup();
+  fixture = f;
+  const gateway = fakeGateway();
+  const key = makeKey(f, gateway.fetch);
+  await key.save(KEY, f.owner.id, undefined, { model: JEV, fallbacks: [] });
+
+  const router = createJevRouterStrategy({ key, fetch: gateway.fetch, recordUsage: async () => {} });
+  const chain = routeChain([router, { name: "next", decide: async () => ({ agents: [] }) }]);
+  const judge = createJevJudge({ key, gateway: f.gateway, fetch: gateway.fetch });
+  const guarded = withJudgeFallback(judge, { name: "next", ask: async () => ({ result: { noul: 0.2 } }) });
+  const request = {
+    orgId: f.org.id,
+    kind: "attribution",
+    state: {},
+    questions: { result: { type: "noul", instructions: "", criteria: { true: "Yes", false: "No" } } },
+  } satisfies JudgeRequest;
+
+  gateway.reportsModel = false;
+  const routed = await chain.decide(routingInput(f));
+  const judgment = await guarded.ask(request);
+  expect([routed.strategy, judgment.result?.noul]).toEqual(["next", 0.2]);
+
+  gateway.servedBody = JEV;
+  expect((await chain.decide(routingInput(f))).strategy).toBe("jev");
+  expect(await guarded.ask(request)).toEqual({ result: { noul: 0.91 } });
 });

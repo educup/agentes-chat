@@ -274,8 +274,9 @@ test("the owner can list native gateway models and save or edit an ordered chain
     }
     expect(url).toBe("https://ai-gateway.vercel.sh/typesafe/v1/systemone");
     expect(new Headers(init?.headers).get("authorization")).toBe(`Bearer ${SECRET_KEY}`);
-    posted.push(JSON.parse(String(init?.body)));
-    return Response.json({ answers: { ok: { noul: 1 } } }, { status: probeStatus });
+    const payload = JSON.parse(String(init?.body)) as { model: string };
+    posted.push(payload);
+    return Response.json({ model: payload.model, answers: { ok: { noul: 1 } } }, { status: probeStatus });
   }) as unknown as typeof fetch;
   t = await createTestServer({ env: { ALLOW_SIGNUP: "true" }, jevFetch: fetchGateway });
   const owner = browser(t);
