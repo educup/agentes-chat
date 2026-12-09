@@ -135,7 +135,7 @@ describe("a voice note with typed text and files", () => {
     await act(async () => fireEvent.click(screen().getByRole("button", { name: "Enviar áudio" })));
     await settle(6);
     expect(screen().getByRole("alert")).toBeTruthy();
-    const others = Array.from({ length: 9 }, (_, i) => new File(["text"], `extra-${i}.txt`, { type: "text/plain" }));
+    const others = Array.from({ length: 10 }, (_, i) => new File(["text"], `extra-${i}.txt`, { type: "text/plain" }));
     await act(async () => fireEvent.paste(composer(), { clipboardData: { files: others } }));
     await settle(4);
     const goTo = (channelId: string) =>
@@ -153,6 +153,10 @@ describe("a voice note with typed text and files", () => {
     expect(composer().value).toBe("");
     expect(screen().queryByRole("button", { name: "Remover notas.txt" })).toBeNull();
     await act(async () => fireEvent.click(screen().getByRole("button", { name: "Remover extra-0.txt" })));
+    await act(async () => fireEvent.click(within(failed).getByRole("button", { name: "Apagar gravação" })));
+    expect(document.body.contains(failed)).toBe(true);
+    expect(screen().queryByRole("button", { name: "Remover notas.txt" })).toBeNull();
+    await act(async () => fireEvent.click(screen().getByRole("button", { name: "Remover extra-1.txt" })));
     await act(async () => fireEvent.click(within(failed).getByRole("button", { name: "Apagar gravação" })));
     await settle(2);
     expect(document.body.contains(failed)).toBe(false);
