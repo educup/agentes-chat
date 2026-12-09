@@ -17708,7 +17708,8 @@
       "reachInvalid": "Kies waar hij leest: alleen waar je hem roept, overal, of tot {{max}} gesprekken.",
       "reachConversation": "Kies alleen gesprekken waarin je zit: kanalen onder kanalen, directe berichten onder berichten.",
       "noMembership": "Een persoonlijke agent wordt niet aan kanalen toegevoegd: hij leest wat jij leest, waar je het toestaat.",
-      "postsWhereCalled": "Een persoonlijke agent antwoordt alleen waar zijn eigenaar hem riep en mag schrijven."
+      "postsWhereCalled": "Een persoonlijke agent antwoordt alleen waar zijn eigenaar hem riep en mag schrijven.",
+      "audienceChanged": "Iemand kwam bij dit gesprek terwijl hij werkte, dus hij is gestopt. Vraag het hem opnieuw."
     },
     "account": {
       "notRestorable": "Dit account kan niet meer hersteld worden.",

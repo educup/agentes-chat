@@ -18842,7 +18842,8 @@
       "reachInvalid": "Wybierz, gdzie czyta: tylko tam, gdzie go wołasz, wszędzie lub do {{max}} rozmów.",
       "reachConversation": "Wybieraj tylko rozmowy, w których jesteś: kanały w kanałach, wiadomości prywatne w wiadomościach.",
       "noMembership": "Osobistego agenta nie dodaje się do kanałów: czyta to, co ty, tam, gdzie pozwolisz.",
-      "postsWhereCalled": "Osobisty agent odpowiada tylko tam, gdzie wezwał go właściciel i może pisać."
+      "postsWhereCalled": "Osobisty agent odpowiada tylko tam, gdzie wezwał go właściciel i może pisać.",
+      "audienceChanged": "Ktoś dołączył do tej rozmowy, gdy pracował, więc się zatrzymał. Poproś go ponownie."
     },
     "account": {
       "notRestorable": "Tego konta nie da się już przywrócić.",

@@ -17643,7 +17643,8 @@
       "reachInvalid": "Wähle, wo er liest: nur wo du ihn rufst, überall oder bis zu {{max}} Unterhaltungen.",
       "reachConversation": "Wähle nur Unterhaltungen, in denen du bist: Kanäle unter Kanälen, Direktnachrichten unter Nachrichten.",
       "noMembership": "Ein persönlicher Agent wird keinem Kanal hinzugefügt: Er liest, was du liest, wo du es erlaubst.",
-      "postsWhereCalled": "Ein persönlicher Agent antwortet nur dort, wo sein Besitzer ihn gerufen hat und schreiben darf."
+      "postsWhereCalled": "Ein persönlicher Agent antwortet nur dort, wo sein Besitzer ihn gerufen hat und schreiben darf.",
+      "audienceChanged": "Jemand ist dieser Unterhaltung beigetreten, während er arbeitete, deshalb hat er aufgehört. Frag ihn noch einmal."
     },
     "account": {
       "notRestorable": "Dieses Konto kann nicht mehr wiederhergestellt werden.",

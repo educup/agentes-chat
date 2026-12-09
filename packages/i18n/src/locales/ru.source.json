@@ -43235,6 +43235,9 @@
   "errors.personalAgent.postsWhereCalled": {
     "value": "A personal agent answers only where its owner called it and can post."
   },
+  "errors.personalAgent.audienceChanged": {
+    "value": "Someone joined this conversation while it worked, so it stopped. Ask it again."
+  },
   "errors.account.notRestorable": {
     "value": "This account can't be restored anymore."
   },

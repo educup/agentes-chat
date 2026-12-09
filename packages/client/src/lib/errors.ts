@@ -78,6 +78,7 @@ const KNOWN = {
   "personal_agent.reach_conversation": "errors.personalAgent.reachConversation",
   "personal_agent.no_membership": "errors.personalAgent.noMembership",
   "personal_agent.posts_where_called": "errors.personalAgent.postsWhereCalled",
+  "personal_agent.audience_changed": "errors.personalAgent.audienceChanged",
   "action.not_allowed": "errors.agent.undoForbidden",
   "action.skills_admins": "errors.agent.undoSkillsAdmins",
   "account.not_owner": "errors.account.notOwner",

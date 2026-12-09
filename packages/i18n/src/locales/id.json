@@ -17052,7 +17052,8 @@
       "reachInvalid": "Pilih di mana ia membaca: hanya di tempat Anda memanggilnya, semua, atau hingga {{max}} percakapan.",
       "reachConversation": "Pilih hanya percakapan yang Anda ikuti: kanal di kanal, pesan langsung di pesan.",
       "noMembership": "Agen pribadi tidak ditambahkan ke kanal: ia membaca yang Anda baca, di tempat yang Anda izinkan.",
-      "postsWhereCalled": "Agen pribadi hanya menjawab di tempat pemiliknya memanggilnya dan boleh menulis."
+      "postsWhereCalled": "Agen pribadi hanya menjawab di tempat pemiliknya memanggilnya dan boleh menulis.",
+      "audienceChanged": "Seseorang bergabung ke percakapan ini saat ia bekerja, jadi ia berhenti. Minta lagi."
     },
     "account": {
       "notRestorable": "Akun ini sudah tidak bisa dipulihkan.",

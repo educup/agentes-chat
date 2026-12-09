@@ -16986,7 +16986,8 @@
       "reachInvalid": "읽을 범위를 고르세요: 부른 곳만, 전부, 또는 최대 {{max}}개 대화.",
       "reachConversation": "참여 중인 대화만 고르세요: 채널은 채널에, DM은 메시지에.",
       "noMembership": "개인 에이전트는 채널에 추가되지 않아요. 내가 읽는 것을 내가 허용한 곳에서 읽어요.",
-      "postsWhereCalled": "개인 에이전트는 주인이 부르고 글을 쓸 수 있는 곳에서만 답해요."
+      "postsWhereCalled": "개인 에이전트는 주인이 부르고 글을 쓸 수 있는 곳에서만 답해요.",
+      "audienceChanged": "작업 중에 누군가 이 대화에 들어와서 멈췄어요. 다시 요청해 주세요."
     },
     "account": {
       "notRestorable": "이 계정은 더 이상 복원할 수 없어요.",

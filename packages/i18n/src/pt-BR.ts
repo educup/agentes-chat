@@ -18407,6 +18407,7 @@ export const ptBR = {
       reachConversation: "Escolha só conversas em que você está: canais em canais, mensagens diretas em mensagens.",
       noMembership: "Um agente pessoal não entra em canais: ele lê o que você lê, onde você deixar.",
       postsWhereCalled: "Um agente pessoal só responde onde quem o criou o chamou e pode escrever.",
+      audienceChanged: "Alguém entrou nesta conversa enquanto ele trabalhava, então ele parou. Peça de novo.",
     },
     account: {
       notRestorable: "Esta conta não pode mais ser restaurada.",

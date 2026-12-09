@@ -115,7 +115,7 @@ test("its owner sets its reach; an admin reads the modes only, and nobody else s
   expect(await saved.json()).toEqual(reach);
   const mine = (await agentsOf(await w.bruno("/agents"))).find((a) => a.id === dot.id);
   expect(mine?.reach).toEqual(reach);
-  const seen = (await agentsOf(await w.owner("/agents"))).find((a) => a.id === dot.id);
+  const seen = (await agentsOf(await w.owner("/agents?personal=1"))).find((a) => a.id === dot.id);
   expect(seen?.reach).toEqual({ channels: { mode: "some", count: 1 }, dms: { mode: "all" } });
   expect(JSON.stringify(seen)).not.toContain(general.id);
   const stub = (await agentsOf(await w.carla("/agents?personal=1"))).find((a) => a.id === dot.id);

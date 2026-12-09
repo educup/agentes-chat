@@ -17563,7 +17563,8 @@
       "reachInvalid": "Nerede okuyacağını seç: yalnızca çağırdığın yerde, hepsinde veya en fazla {{max}} konuşmada.",
       "reachConversation": "Yalnızca içinde olduğun konuşmaları seç: kanalları kanallara, doğrudan mesajları mesajlara.",
       "noMembership": "Kişisel ajan kanallara eklenmez: senin okuduğunu, izin verdiğin yerde okur.",
-      "postsWhereCalled": "Kişisel ajan yalnızca sahibinin onu çağırdığı ve yazabildiği yerde yanıt verir."
+      "postsWhereCalled": "Kişisel ajan yalnızca sahibinin onu çağırdığı ve yazabildiği yerde yanıt verir.",
+      "audienceChanged": "Çalışırken biri bu konuşmaya katıldı, bu yüzden durdu. Tekrar iste."
     },
     "account": {
       "notRestorable": "Bu hesap artık geri yüklenemez.",

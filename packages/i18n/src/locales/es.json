@@ -18154,7 +18154,8 @@
       "reachInvalid": "Elige dónde lee: solo donde lo llames, todo, o hasta {{max}} conversaciones.",
       "reachConversation": "Elige solo conversaciones en las que estés: canales en canales, mensajes directos en mensajes.",
       "noMembership": "Un agente personal no se añade a canales: lee lo que tú lees, donde lo permitas.",
-      "postsWhereCalled": "Un agente personal solo responde donde su dueño lo llamó y puede escribir."
+      "postsWhereCalled": "Un agente personal solo responde donde su dueño lo llamó y puede escribir.",
+      "audienceChanged": "Alguien se unió a esta conversación mientras trabajaba, así que se detuvo. Pídeselo de nuevo."
     },
     "account": {
       "notRestorable": "Esta cuenta ya no se puede restaurar.",

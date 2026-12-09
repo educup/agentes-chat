@@ -18630,6 +18630,8 @@ export const en = {
       noMembership: "A personal agent isn't added to channels: it reads what you read, where you let it.",
       /** `personal_agent.posts_where_called`: it answers only where its owner called it and may post. */
       postsWhereCalled: "A personal agent answers only where its owner called it and can post.",
+      /** `personal_agent.audience_changed`: more people read where it answers than when it started; it stopped. */
+      audienceChanged: "Someone joined this conversation while it worked, so it stopped. Ask it again.",
     },
     account: {
       notRestorable: "This account can't be restored anymore.",
