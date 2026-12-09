@@ -19,8 +19,14 @@ const files = sources(SRC).map((path) => ({ file: relative(SRC, path), text: rea
 
 describe("held words have two doors (ADR 0283 §13)", () => {
   test("only `personal-agents/held-text.ts` reads `message_held_text`", () => {
-    const readers = files.filter((f) => /message_held_text|messageHeldText/.test(f.text)).map((f) => f.file);
+    // A workspace reset names it only to erase it with the rest of the workspace's messages.
+    const erasers = new Set(["workspace-reset.ts"]);
+    const readers = files
+      .filter((f) => !erasers.has(f.file) && /message_held_text|messageHeldText/.test(f.text))
+      .map((f) => f.file);
     expect(readers).toEqual(["personal-agents/held-text.ts"]);
+    const reset = files.find((f) => f.file === "workspace-reset.ts")?.text ?? "";
+    expect(reset.match(/message_held_text/g)?.length).toBe(1);
   });
 
   test("the run door opens only in `admit.ts`; the people door only in the people serializers", () => {
