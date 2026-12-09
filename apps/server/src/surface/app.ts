@@ -583,7 +583,7 @@ export function createSurfaceApp(deps: AppDeps, token: string, version: string) 
       tags,
       summary: "A sender asks, from the surface's own form, to link the account of an email address",
       description:
-        "Never makes a link active, and never tells whether the address has an account. The answer is the same for an address with an account, without one, with one that may not link, with a request of this sender already waiting, for a sender linked to 5 accounts already, and past a limit (5 tries an hour per sender, shared with typed codes, and 3 requests a day per sender): digits that may confirm nothing. A sender linked to other accounts adds this one beside them. An address with no account, while anyone may sign up on this server, gets an email with a six-digit code for `POST /link-requests/code`, from the same 3 a day per address. Say the same fixed lines to the person whatever the answer, and take the code in the form's next step: look at your email, if it has a code type it here, if it has a button open the app and type these digits. When an account can be linked, it gets an email (at most 3 a day per address, whoever asks: past them the request still waits in the app), and its signed-in owner confirms in the app with the digits, in one try, within 10 minutes. Keep nothing of the call but this answer, and the answer only until it is shown.",
+        "Never makes a link active, and never tells whether the address has an account. The answer is the same for an address with an account, without one, with one that may not link, with a request of this sender already waiting, for a sender linked to 5 accounts already, and past a limit (5 tries an hour per sender, shared with typed codes, and 3 requests a day per sender): digits that may confirm nothing. A sender linked to other accounts adds this one beside them. An address with no account, while anyone may sign up and create a workspace on this server, gets an email with a six-digit code for `POST /link-requests/code`, from the same 3 a day per address. Say the same fixed lines to the person whatever the answer, and take the code in the form's next step: look at your email, if it has a code type it here, if it has a button open the app and type these digits. When an account can be linked, it gets an email (at most 3 a day per address, whoever asks: past them the request still waits in the app), and its signed-in owner confirms in the app with the digits, in one try, within 10 minutes. Keep nothing of the call but this answer, and the answer only until it is shown.",
       request: { body: { required: true, content: { "application/json": { schema: LinkRequest } } } },
       responses: {
         202: json(LinkRequested),
@@ -602,7 +602,8 @@ export function createSurfaceApp(deps: AppDeps, token: string, version: string) 
           publicUrl: deps.adapters.email.delivers === true ? deps.config.PUBLIC_URL : null,
           rateLimiter: deps.adapters.rateLimiter,
           warn: deps.log?.warn,
-          signUp: signupPolicy(deps.config),
+          // A surface sign-up always makes a workspace, and the surface never signs up the first account.
+          ...(deps.config.WORKSPACE_CREATION === "owner" ? {} : { signUp: signupPolicy(deps.config) }),
         },
         input,
       );
@@ -626,7 +627,7 @@ export function createSurfaceApp(deps: AppDeps, token: string, version: string) 
       tags,
       summary: "The code emailed to a new address, typed in the surface's own form: its account is made and linked",
       description:
-        "The form's step after `POST /link-requests`, only with the code the sender typed there. The right one makes an agentes.chat account with that address, a workspace of its own, and the sender's link to both. The person later signs in to the app with the address and makes a password there. Every other case is one `surface.code_gone`: a wrong, used or expired code (10 minutes, 5 tries), an address that has an account, sign-up closed. So the answer tells nothing of an address until its code is typed right. Typing it creates an account: the form's step shows the server's terms and privacy policy. Keep neither the address nor the code.",
+        "The form's step after `POST /link-requests`, only with the code the sender typed there. The right one makes an agentes.chat account with that address, a workspace of its own, and the sender's link to both. The person later signs in to the app with the address and makes a password there. Every other case is one `surface.code_gone`: a wrong, used or expired code (10 minutes, 5 tries), an address that has an account, sign-up or workspace creation closed to new accounts. So the answer tells nothing of an address until its code is typed right. Typing it creates an account: the form's step shows the server's terms and privacy policy. Keep neither the address nor the code.",
       request: { body: { required: true, content: { "application/json": { schema: SignUpCode } } } },
       responses: {
         201: json(SignedUp),
@@ -652,12 +653,15 @@ export function createSurfaceApp(deps: AppDeps, token: string, version: string) 
           publicUrl: adapters.email.delivers === true ? config.PUBLIC_URL : null,
           rateLimiter: adapters.rateLimiter,
           warn: deps.log?.warn,
-          signUp: {
-            policy: signupPolicy(config),
-            createAccount: (input) => createProvenAccount(auth, input),
-            createWorkspace: async (userId, name) =>
-              (await newWorkspace(db, config, userId, { name, mode: "personal" })).organization,
-          },
+          signUp:
+            config.WORKSPACE_CREATION === "owner"
+              ? null
+              : {
+                  policy: signupPolicy(config),
+                  createAccount: (input) => createProvenAccount(auth, input),
+                  createWorkspace: async (userId, name) =>
+                    (await newWorkspace(db, config, userId, { name, mode: "personal" })).organization,
+                },
         },
         input,
       );

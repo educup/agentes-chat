@@ -537,6 +537,45 @@ test("a link asked for from the surface: the bridge answers the same whatever th
   expect(JSON.stringify(rows)).not.toMatch(/example\.com|sender-iris/);
 });
 
+test("owner-only workspace creation disables new accounts on the surface, even with open sign-up", async () => {
+  const config = { ...t.config, WORKSPACE_CREATION: "owner" as const };
+  const fetch = operatorFetch({
+    db: t.db,
+    config,
+    version: "test",
+    log: createLogger("error"),
+    surface: { ...t.services, config },
+  });
+  if (!fetch) throw new Error("no listener");
+  const email = "surface-owner-only@example.com";
+  const sender = { externalId: "sender-owner-only", display: "+1 555 0199", profileName: "New Person" };
+  const sentCodes = async () =>
+    (await t.db.select().from(schema.outbox).where(eq(schema.outbox.kind, "email.send")))
+      .map((j) => j.payload.template as { kind: string; code: string })
+      .filter((template) => template.kind === "surface_code");
+
+  // A code sent before the setting changed can no longer make an account or a workspace.
+  expect((await call("/link-requests", { ...sender, email })).status).toBe(202);
+  const before = await sentCodes();
+  const code = before.at(-1)?.code;
+  expect(code).toMatch(/^\d{6}$/);
+  const request = (path: string, body: unknown) =>
+    fetch(
+      new Request(`http://127.0.0.1${SURFACE_PREFIX}${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${BRIDGE}` },
+        body: JSON.stringify(body),
+      }),
+    );
+
+  const refused = await request("/link-requests/code", { ...sender, email, code });
+  expect(refused.status).toBe(404);
+  expect(await refused.json()).toMatchObject({ error: { code: "surface.code_gone" } });
+  expect((await request("/link-requests", { ...sender, email: "other-owner-only@example.com" })).status).toBe(202);
+  expect(await sentCodes()).toEqual(before);
+  expect(await t.db.select().from(schema.users).where(eq(schema.users.email, email))).toEqual([]);
+});
+
 test("a new account from the surface: the emailed code makes it as a sign-up does, linked, with a workspace of its own", async () => {
   const NEW = "nova.conta@example.com";
   const code = async () =>

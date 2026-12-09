@@ -18156,6 +18156,8 @@ export const ptBR = {
     },
     org: {
       createInviteOnly: "Novos workspaces precisam de convite por enquanto.",
+      createOwnerOnly:
+        "Só quem é dono do servidor pode criar workspaces. Peça a um administrador de workspace para convidar você.",
       createUnconfirmed: "Abra primeiro o link que mandamos para seu e-mail. Depois, crie o workspace.",
       membersFull:
         "Todas as vagas deste workspace estão ocupadas agora. Peça a quem convidou você para abrir uma vaga.",

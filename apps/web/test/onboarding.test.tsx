@@ -1822,6 +1822,21 @@ describe("the first question's other cases (ADR 0162)", () => {
     expect(document.querySelector(".onb__answer .row button")).not.toBeNull();
   });
 
+  test("an account with no workspace and owner-only creation waits for an invitation", async () => {
+    const state = newcomer(false);
+    if (!state.me) throw new Error("no me");
+    Object.assign(state.me.user, {
+      canCreateWorkspace: false,
+      workspaceCreationBlocked: "owner_only",
+      emailConfirmation: "required",
+    });
+    await open(state);
+    expect(heading()).toBe("Você ainda não está em um workspace");
+    expect(document.querySelector(".onbx__lead")?.textContent).toContain("Peça a um administrador");
+    expect(screen().queryByRole("button", { name: /^Continuar/ })).toBeNull();
+    expect(state.calls.filter((c) => c.method === "orgs.create")).toEqual([]);
+  });
+
   test("invite-only: the step says so and Continuar stays off", async () => {
     const state = newcomer(false);
     if (state.me) state.me.user = { ...state.me.user, canCreateWorkspace: false };

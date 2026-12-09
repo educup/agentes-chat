@@ -115,7 +115,8 @@ export function OnboardingPage({ step: pushed }: { step?: PushedStep | null }) {
 /** The first run, after "check your inbox" for an address never confirmed (ADR 0006, addendum 2026-11-22). */
 function FirstRun({ pushed }: { pushed: PushedStep | undefined }) {
   const user = useQuery(meQuery(useApi())).data?.user;
-  if (user?.emailConfirmation === "required") return <ConfirmEmailScreen email={user.email} />;
+  if (user?.emailConfirmation === "required" && !user.workspaceCreationBlocked)
+    return <ConfirmEmailScreen email={user.email} />;
   return <FirstRunStep pushed={pushed} />;
 }
 
@@ -361,6 +362,16 @@ function FirstRunStep({ pushed }: { pushed: PushedStep | undefined }) {
       }
     />
   );
+  if (!orgId && me.data?.user.workspaceCreationBlocked === "owner_only") {
+    return (
+      <AuthScaffold
+        sky="low"
+        title={t("apps.consent.error.noWorkspace")}
+        subtitle={t("errors.org.createOwnerOnly")}
+        footer={leaveAccount}
+      />
+    );
+  }
   // Reading where a visit left off (or a visit that only has to open now): the steps' own sky with the right hand at
   // work on it and the question still being read, never a bare screen between the launch splash and the sky. While a
   // step opens it, that step stays on screen with its button working; a failure to open says so here, with the way to

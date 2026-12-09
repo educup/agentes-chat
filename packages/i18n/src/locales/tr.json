@@ -17336,6 +17336,7 @@
     },
     "org": {
       "createInviteOnly": "Yeni çalışma alanları şimdilik davet gerektiriyor.",
+      "createOwnerOnly": "Yalnızca sunucu sahibi çalışma alanı oluşturabilir. Bir çalışma alanı yöneticisinden sizi davet etmesini isteyin.",
       "createUnconfirmed": "Önce e-postanıza gönderdiğimiz bağlantıyı açın. Sonra çalışma alanını oluşturun.",
       "membersFull": "Bu çalışma alanındaki tüm yerler şu anda dolu. Sizi davet eden kişiden bir yer açmasını isteyin.",
       "deleting": "Bu çalışma alanı siliniyor.",

@@ -42647,6 +42647,9 @@
   "errors.org.createInviteOnly": {
     "value": "New workspaces need an invitation for now."
   },
+  "errors.org.createOwnerOnly": {
+    "value": "Only the server owner can create workspaces. Ask a workspace admin to invite you."
+  },
   "errors.org.createUnconfirmed": {
     "value": "Open the link we sent to your email first. Then create the workspace."
   },

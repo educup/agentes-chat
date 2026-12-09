@@ -103,6 +103,10 @@ export const ptBR: Words = {
     preheader: (days) => `Crie sua conta em até ${days} dias, com este endereço de e-mail.`,
     headline: "Seu acesso está pronto",
     body: (email) => [{ b: email }, " já pode criar uma conta e um workspace no agentes.chat."],
+    accountOnly: (email) => [
+      { b: email },
+      " já pode criar uma conta. Peça a um administrador de workspace para convidar você.",
+    ],
     what: "O agentes.chat é onde pessoas e agentes de IA trabalham juntos.",
     button: "Criar minha conta",
     small: (days) =>

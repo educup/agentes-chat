@@ -362,6 +362,7 @@ export function OnboardingPage({ returned = null }: { returned?: ConnectReturn |
     (mode === "personal" ? firstName(personName) : workspaceNameOf(email, personName)) || t("onboarding.personal.name");
 
   // On agentes.chat Cloud, while sign-up is by invitation, only accounts early access allowed make workspaces (ADR 0078).
+  const ownerOnly = me.data?.user.workspaceCreationBlocked === "owner_only" && orgId === null;
   const inviteOnly = me.data?.user.canCreateWorkspace === false && orgId === null;
   const emails = sendsEmail(authConfig);
   // The address this tab's sign-up was emailed a link to confirm: the step says where it went. Read once and
@@ -681,6 +682,16 @@ export function OnboardingPage({ returned = null }: { returned?: ConnectReturn |
     marks?: { ids: readonly string[]; state: "walk" | "done" };
     box: ReactNode;
   } => {
+    if (ownerOnly)
+      return {
+        box: (
+          <Box
+            title={t(leaveTo ? "shell.newWorkspace" : "apps.consent.error.noWorkspace")}
+            lead={t("errors.org.createOwnerOnly")}
+          />
+        ),
+      };
+
     const notes = (
       <>
         {unpaidElsewhere && (

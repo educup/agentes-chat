@@ -17416,6 +17416,7 @@
     },
     "org": {
       "createInviteOnly": "Neue Workspaces brauchen vorerst eine Einladung.",
+      "createOwnerOnly": "Nur der Serverinhaber kann Arbeitsbereiche erstellen. Bitte einen Administrator, dich in einen Arbeitsbereich einzuladen.",
       "createUnconfirmed": "Öffne zuerst den Link, den wir an deine E-Mail gesendet haben. Dann erstelle den Workspace.",
       "membersFull": "Alle Plätze in diesem Workspace sind gerade belegt. Bitte die Person, die dich eingeladen hat, einen Platz freizumachen.",
       "deleting": "Dieser Workspace wird gerade gelöscht.",

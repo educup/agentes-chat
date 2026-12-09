@@ -1,5 +1,5 @@
 import type { AppAccess, AppConsent } from "@agenteschat/client";
-import { useAppConsent, useDecideAppConsent } from "@agenteschat/client";
+import { useAppConsent, useDecideAppConsent, useMe } from "@agenteschat/client";
 import {
   appName,
   type ConsentError,
@@ -97,6 +97,7 @@ function ConsentErrorCard({ t, error, onRetry }: { t: TFunction; error: PageErro
 function Consent({ t, requestId }: { t: TFunction; requestId: string }) {
   const consent = useAppConsent(requestId);
   const decide = useDecideAppConsent(requestId);
+  const user = useMe().data?.user;
   const [outcome, setOutcome] = useState<Outcome>(null);
   const [failed, setFailed] = useState<ConsentError | null>(null);
   const left = useRef(false);
@@ -159,12 +160,21 @@ function Consent({ t, requestId }: { t: TFunction; requestId: string }) {
           icon="home"
           title={t("apps.consent.error.noWorkspace")}
           actions={
-            <Button asChild variant="primary">
-              <Link to="/onboarding">{t("apps.consent.error.createWorkspace")}</Link>
-            </Button>
+            user && user.canCreateWorkspace !== false ? (
+              <Button asChild variant="primary">
+                <Link to="/onboarding">{t("apps.consent.error.createWorkspace")}</Link>
+              </Button>
+            ) : undefined
           }
         >
-          {t("apps.consent.error.noWorkspaceText")}
+          {user &&
+            t(
+              user.workspaceCreationBlocked
+                ? "errors.org.createOwnerOnly"
+                : user.canCreateWorkspace === false
+                  ? "onboarding.workspace.inviteOnly"
+                  : "apps.consent.error.noWorkspaceText",
+            )}
         </EmptyState>
       </Card>
     );

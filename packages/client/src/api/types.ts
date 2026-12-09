@@ -504,10 +504,11 @@ export interface User {
    */
   confirmsOnThisMac?: boolean;
   /**
-   * A new workspace would be made for them (false on agentes.chat Cloud while sign-up is by invitation, unless early
-   * access allowed them; `org.create_refused` and `org.create_unpaid` can still refuse it).
+   * This account may create a workspace under the server's workspace policy (ADR 0078). Other checks apply on creation.
    */
   canCreateWorkspace?: boolean;
+  /** The server reserves workspace creation for the installation's owner. */
+  workspaceCreationBlocked?: "owner_only";
   /** They deleted this account: the apps show only its waiting screen. `dueAt` is null once the date passed. */
   deletion?: { dueAt: string | null; requestedAt: string | null };
   /**

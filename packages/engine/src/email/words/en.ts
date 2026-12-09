@@ -138,6 +138,10 @@ export const en = {
     preheader: (days: number) => `Create your account within ${days} days, with this email address.`,
     headline: "Your access is ready",
     body: (email: string): Text => [{ b: email }, " can now create an account and a workspace on agentes.chat."],
+    accountOnly: (email: string): Text => [
+      { b: email },
+      " can now create an account. Ask a workspace admin to invite you.",
+    ],
     what: "agentes.chat is where people and AI agents work together.",
     button: "Create my account",
     small: (days: number) =>

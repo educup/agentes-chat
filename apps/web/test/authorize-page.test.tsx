@@ -333,6 +333,17 @@ describe("/autorizar: an AI app asks to act as this person (ADR 0119)", () => {
     expect(within(page()).getByRole("link", { name: "Criar workspace" }).getAttribute("href")).toBe("/onboarding");
   });
 
+  test("when the server reserves creation for its owner, directs a person with no workspace to an invitation", async () => {
+    const state = seedState();
+    if (!state.me) throw new Error("no me");
+    state.me.organizations = [];
+    state.me.user.canCreateWorkspace = false;
+    state.me.user.workspaceCreationBlocked = "owner_only";
+    await open((apps) => apps.addConsent(REQ, {}, { workspaces: [] }), state);
+    expect(page().textContent).toContain("Peça a um administrador");
+    expect(within(page()).queryByRole("link", { name: "Criar workspace" })).toBeNull();
+  });
+
   test("a request unknown, already answered or expired: back to the app; it never revokes anything", async () => {
     const { state } = await open();
     expect(page().textContent).toContain("Este pedido expirou");

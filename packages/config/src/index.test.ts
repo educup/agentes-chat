@@ -34,6 +34,7 @@ describe("loadConfig", () => {
     expect(config.PORT).toBe(3000);
     expect(config.RUN_MIGRATIONS_ON_BOOT).toBe(true);
     expect(config.ALLOW_SIGNUP).toBe(false);
+    expect(config.WORKSPACE_CREATION).toBe("anyone");
     expect(config.AGENT_DEFAULT_MODEL).toBe("claude-sonnet-5-5");
     expect(config.ROUTER_MODEL).toBe("claude-haiku-5-5");
     expect(config.AGENT_MAX_HOPS).toBe(100);
@@ -41,6 +42,11 @@ describe("loadConfig", () => {
     expect(config.MILLIONSEND_API_URL).toBe("https://api.millionsend.com");
     // Unset: the email senders use ping@ on the host of PUBLIC_URL.
     expect(config.EMAIL_FROM).toBeUndefined();
+  });
+
+  test("workspace creation can be reserved for the installation's owner", () => {
+    expect(loadConfig({ ...valid, WORKSPACE_CREATION: "owner" }).WORKSPACE_CREATION).toBe("owner");
+    expect(() => loadConfig({ ...valid, WORKSPACE_CREATION: "admin" })).toThrow(/WORKSPACE_CREATION/);
   });
 
   test("OUTBOUND_ALLOW_HOSTS and OUTBOUND_ALLOW_CIDRS are lists of names and ranges", () => {

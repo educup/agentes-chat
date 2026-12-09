@@ -302,6 +302,7 @@ export function assertInviting(membership: Membership) {
  * Billing holds refuse nobody, but one person
  * owns at most one workspace waiting for its first plan (`org.create_unpaid`, with that workspace's id); one being
  * deleted waits for none, so restoring it is what checks that.
+ * An owner-only workspace policy refuses anyone else with `org.create_owner_only` before making anything.
  * With `needsAllowance` (`needsWorkspaceAllowance`) early access must have allowed the account, else
  * `org.create_invite_only` and nothing is made. An allowed account's first workspace is recorded on its invitation.
  * `holdForPayment`: the workspace starts on the `payment` hold (ADR 0079), with no audit row or notification.
@@ -313,10 +314,14 @@ export async function createOrganization(
   db: Database,
   userId: string,
   input: { name: string; context?: string; mode?: WorkspaceMode },
-  options: { holdForPayment?: boolean; needsAllowance?: boolean; onboarding?: boolean } = {},
+  options: { holdForPayment?: boolean; needsAllowance?: boolean; onboarding?: boolean; policy?: WorkspacePolicy } = {},
 ) {
   if (input.mode !== undefined && !isWorkspaceMode(input.mode))
     throw new ValidationError(`mode must be one of ${WORKSPACE_MODES.join(", ")}`);
+  if (options.policy?.ownerOnly) await requireWorkspaceCreationOwner(db, userId);
+  const needsAllowance = options.policy
+    ? await needsWorkspaceAllowance(db, userId, options.policy)
+    : options.needsAllowance;
   const made = await db.transaction(async (tx) => {
     // One create at a time per person, checked after the lock: two at once would both start waiting for a plan. A
     // deletion of the account waits for this workspace, or this finds the account gone (a cached session cookie
@@ -332,7 +337,7 @@ export async function createOrganization(
       .orderBy(asc(organizations.createdAt));
     if (theirs.some((o) => refusesNewWorkspace(o.standing)) || (await accountClosed(tx, userId)))
       throw new ForbiddenError("You can't create a workspace right now", "org.create_refused", cloudNotice());
-    if (options.needsAllowance && !(await hasWorkspaceAllowance(tx, userId)))
+    if (needsAllowance && !(await hasWorkspaceAllowance(tx, userId)))
       throw new ForbiddenError("New workspaces need an invitation for now", "org.create_invite_only");
     if (options.onboarding) {
       // A second create at the same time (a double submit, another tab) waited on the lock and finds this one.
@@ -587,8 +592,10 @@ export async function isSignupAllowed(db: Database, email: string, policy: Signu
   return (await signupAdmission(db, email, policy, { now })) !== null;
 }
 
-/** What decides whether making a workspace needs early access (`needsWorkspaceAllowance`). */
+/** What decides who may create a workspace (ADR 0078). */
 export interface WorkspacePolicy {
+  /** `WORKSPACE_CREATION=owner` takes precedence over sign-up mode and early access. */
+  ownerOnly?: boolean;
   /** agentes.chat Cloud, whose provisioner gives every workspace a computer that costs money (ADR 0056 §10). */
   paidMachines: boolean;
   /** `ALLOW_SIGNUP`. */
@@ -600,12 +607,18 @@ export interface WorkspacePolicy {
  * every workspace gets a paid computer, while sign-up is by invitation only, for everyone but the installation's owner.
  */
 export async function needsWorkspaceAllowance(db: Database, userId: string, policy: WorkspacePolicy) {
-  if (!policy.paidMachines || policy.allowSignup) return false;
+  if (policy.ownerOnly || !policy.paidMachines || policy.allowSignup) return false;
   if ((await signupMode(db)).mode === "open") return false;
   return userId !== (await pinnedOwner(db));
 }
 
+export async function requireWorkspaceCreationOwner(db: Database, userId: string) {
+  if ((await pinnedOwner(db)) !== userId)
+    throw new ForbiddenError("Only the server owner can create workspaces", "org.create_owner_only");
+}
+
 export async function canCreateWorkspace(db: Database, userId: string, policy: WorkspacePolicy) {
+  if (policy.ownerOnly) return (await pinnedOwner(db)) === userId;
   return !(await needsWorkspaceAllowance(db, userId, policy)) || (await hasWorkspaceAllowance(db, userId));
 }
 
