@@ -11,6 +11,8 @@
     "./en": "./src/en.ts",
     "./locale": "./src/locale.ts",
     "./everyone": "./src/everyone.ts",
+    "./brand": "./src/brand.ts",
+    "./vilin": "./src/vilin.ts",
     "./load": "./src/load.ts",
     "./format": "./src/format.ts",
     "./plurals": "./src/plurals.ts",

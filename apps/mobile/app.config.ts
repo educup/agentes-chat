@@ -1,4 +1,5 @@
 import type { ConfigContext, ExpoConfig } from "expo/config";
+import brand from "../../packages/i18n/src/brand.json";
 import versions from "./versions.json";
 
 /**
@@ -111,7 +112,7 @@ export const LEGACY_REDIRECTS = [
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   updates: { enabled: false },
-  name: variant === "production" ? "agentes" : `agentes ${variant}`,
+  name: variant === "production" ? brand.shortName : `${brand.shortName} ${variant}`,
   slug: "agentes",
   scheme: "agenteschat",
   version,
@@ -228,7 +229,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       "expo-notifications",
       {
         icon: "./assets/images/notification-icon.png",
-        color: "#0063d1",
+        color: brand.color,
       },
     ],
     // Android release builds signed with the upload key from the environment (the Android build workflow).

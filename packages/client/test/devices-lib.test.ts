@@ -236,13 +236,13 @@ describe("status words", () => {
     const off = (cause: "unresponsive" | "stopped" | "dropped") =>
       ({ kind: "offline", lastSeenAt: at(14, 2), cause }) as const;
     expect(statusDetail(t, "en-US", off("unresponsive"), { now: NOW })).toBe("stopped answering at 2:02 PM");
-    expect(statusDetail(t, "en-US", off("stopped"), { now: NOW })).toBe("agentes.chat stopped at 2:02 PM");
+    expect(statusDetail(t, "en-US", off("stopped"), { now: NOW })).toBe("EducUp Chat stopped at 2:02 PM");
     expect(statusDetail(t, "en-US", off("dropped"), { now: NOW })).toBe("connection dropped at 2:02 PM");
     expect(statusSentence(t, "en-US", off("stopped"), { now: NOW })).toBe(
-      "The agentes.chat app stopped on this computer at 2:02 PM. Open the app again.",
+      "The EducUp Chat app stopped on this computer at 2:02 PM. Open the app again.",
     );
     expect(statusSentence(t, "en-US", off("stopped"), { now: NOW, cli: true })).toBe(
-      "agentes.chat stopped on this computer at 2:02 PM. Start it again there.",
+      "EducUp Chat stopped on this computer at 2:02 PM. Start it again there.",
     );
     // No command in the line: a Terminal install has it under Technical details.
     for (const cause of ["unresponsive", "stopped", "dropped"] as const)
@@ -605,13 +605,13 @@ describe("pairing over Wi-Fi", () => {
     const onMac = (reason: Parameters<typeof wifiPairText>[1]["reason"]) =>
       wifiPairText(t, { state: "failed", way: "code", reason }, "Sam's MacBook Pro", true);
     expect(onMac("same_wifi")).toBe(
-      "Couldn't reach the phone. Put it on the same Wi-Fi as Sam's MacBook Pro. On that Mac, also turn on agentes.chat in System Settings › Privacy & Security › Local Network.",
+      "Couldn't reach the phone. Put it on the same Wi-Fi as Sam's MacBook Pro. On that Mac, also turn on EducUp Chat in System Settings › Privacy & Security › Local Network.",
     );
     expect(onMac("mdns_off")).toBe(
-      "Sam's MacBook Pro can't look for phones on the Wi-Fi. On that Mac, turn on agentes.chat in System Settings › Privacy & Security › Local Network, then try again.",
+      "Sam's MacBook Pro can't look for phones on the Wi-Fi. On that Mac, turn on EducUp Chat in System Settings › Privacy & Security › Local Network, then try again.",
     );
     expect(onMac("timed_out")).toEndWith(
-      "On that Mac, also turn on agentes.chat in System Settings › Privacy & Security › Local Network.",
+      "On that Mac, also turn on EducUp Chat in System Settings › Privacy & Security › Local Network.",
     );
     expect(onMac("refused")).toBe("The phone didn't take that code. Check the code and the address, then pair again.");
     // Those same causes, and only they, get the button to that setting in the app on that Mac.
@@ -782,7 +782,7 @@ describe("a phone's screen", () => {
       "Control didn't start in time. Sam's MacBook Pro is still getting iPhone 17 ready: try again in a minute.",
     );
     expect(controlRefusalText(t, "failed", { name: "iPhone 17", host, agent: "Lia" })).toBe(
-      "Couldn't take control of iPhone 17. Try again, or restart the agentes.chat app on Sam's MacBook Pro.",
+      "Couldn't take control of iPhone 17. Try again, or restart the EducUp Chat app on Sam's MacBook Pro.",
     );
     // A dropped connection, or an answer that already says what happened, keeps its own meaning.
     expect(phoneCloseState(1006, "", opening)).toEqual({ state: "connecting", retry: "later" });
@@ -901,7 +901,7 @@ test("a computer's wait for an OS permission: what and where, the one way on, an
   const disk = { permission: "disk", trigger: "ls ~/Desktop", since: "2026-11-26T18:00:00.000Z" } as const;
   expect(permissionWaitLines(t, disk, "Sam's MacBook Pro", "Lia")).toEqual({
     title: "Waiting for Full Disk Access on Sam's MacBook Pro",
-    next: "Allow it in the agentes.chat app there.",
+    next: "Allow it in the EducUp Chat app there.",
     asked: "Asked by Lia to run ls ~/Desktop",
   });
   expect(permissionWaitLines(t, { ...disk, trigger: "" }, "Mac").asked).toBeNull();

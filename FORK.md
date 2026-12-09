@@ -1,6 +1,6 @@
-# EducUp's fork of agentes.chat
+# EducUp Chat fork
 
-This is [EducUp](https://educup.io)'s public fork of [agentes-chat/agentes-chat](https://github.com/agentes-chat/agentes-chat). It runs EducUp's team chat and carries features we need before upstream has them. It is licensed under the same terms as upstream (AGPL-3.0, see [LICENSE](LICENSE)).
+EducUp Chat is [EducUp](https://educup.io)'s public fork of [agentes-chat/agentes-chat](https://github.com/agentes-chat/agentes-chat). It runs EducUp's team chat and carries features we need before upstream has them. It is licensed under the same terms as upstream (AGPL-3.0, see [LICENSE](LICENSE)).
 
 ## Branches
 
@@ -88,3 +88,13 @@ The age identity and dump files are private to the operator and removed on exit,
 Upstream's release, store, benchmark and CLA workflows are disabled here; they need upstream's secrets and accounts. `CI` stays on, so pull requests into `next` (the daily sync included) are checked.
 
 The `main` mirror carries upstream's image publishing configuration verbatim. A denied push to `ghcr.io/agentes-chat/*` from that branch is expected and harmless to EducUp. On `next`, publishing to upstream namespaces is gated to the upstream repository. The Fork images workflow publishes to EducUp's registry.
+
+## EducUp Chat branding
+
+The fork's display name, blue, web address, support link and source URL are configured in [brand.json](packages/i18n/src/brand.json). [brand.ts](packages/i18n/src/brand.ts) applies the display name to existing UI translations before interpolation, so locale files can follow upstream. Web clients load the Vilin SVG as an asset. The server embeds the vector where it must render a standalone error page.
+
+[Vilin's source SVG](branding/vilin.svg) comes from EducUp's promo project (`educup-promo-video-v2/public/brand/sloth.svg`). After editing the source or the brand config, run `uv run --with cairosvg --with pillow python branding/generate.py` and `bun run sync:unavailable` from the root. Commit the generated assets with the source. The existing desktop builds run `bun apps/desktop/scripts/icons.ts` and Tauri's icon generator to produce the platform bundle icons. Run `docs/design/desktop/render.sh` for the runner’s desktop wallpaper and menu icon. Custom workspace logos and user-selected agent icons still use the corresponding workspace art.
+
+About and legal credit agentes.chat and retain the upstream notices. The source offer in web About, sign-in, guest views, downloads, authorization, the legal fallback and the API reference uses `SOURCE_URL`. The fork deploy sets it to the deployed server commit. The desktop About link uses the desktop build’s checkout revision when Git metadata is available.
+
+The locale audit freezes existing upstream display literals in `packages/i18n/test/legacy-brand-templates.json` to avoid rewriting upstream locale files. Use `{{brandName}}` in new or edited product copy. The audit reads raw templates before branding and permits upstream Cloud references only at the keys listed in `packages/i18n/test/brand-words.ts`.

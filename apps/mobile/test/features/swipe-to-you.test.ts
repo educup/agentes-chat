@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { BODY_CUT, BODY_RADIUS } from "@agenteschat/ui/agent/engine";
 import { type SkyHour, workspaceTones } from "@agenteschat/ui/sky/workspace";
 import { rubberband } from "../../src/features/chat/pull";
 import {
@@ -168,12 +167,11 @@ describe("the mark forms in the sky in the agent engine's order", () => {
     const radius = ((18 + 4) * MARK_SCALE) / 2;
     expect(team.photo).toEqual([box - radius, box - radius, radius, 1]);
     expect(team.photoN).toBe(PHOTO_CELLS);
-    // The engine's agent: its body from 2 to 30 of a 32 box, with the engine's corners.
-    const engine = markGeometry("engine", 34, 18, 2, 6);
-    const side = (size * 28) / 32;
-    expect(engine.logo).toEqual([(size * 2) / 32, (size * 2) / 32, side, BODY_RADIUS * side]);
-    expect(engine.logoCut).toEqual([BODY_CUT * side, LOGO_CELLS]);
-    expect(engine.photo).toEqual(team.photo);
+    // The reveal matches Vilin's rounded tile.
+    const vilin = markGeometry("brand", 34, 18, 2, 6);
+    expect(vilin.logo).toEqual([0, 0, size, 0.21 * size]);
+    expect(vilin.logoCut).toEqual([0.21 * size, LOGO_CELLS]);
+    expect(vilin.photo).toEqual(team.photo);
   });
 
   test("it rides where the finger came down, clear of the bar above and the tab bar below", () => {

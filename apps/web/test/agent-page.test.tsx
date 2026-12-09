@@ -1085,7 +1085,7 @@ describe("agent page: activity", () => {
 
 describe("agent page: Run code on a computer brain (ADR 0252 addendum)", () => {
   const LOCKED =
-    "Desligado: pensa no computador, mas age só pelas ferramentas do agentes.chat, sem terminal nem arquivos.";
+    "Desligado: pensa no computador, mas age só pelas ferramentas do EducUp Chat, sem terminal nem arquivos.";
   const runCodeRow = () =>
     screen().getByRole("radiogroup", { name: "Nível em Rodar código" }).closest("li") as HTMLElement;
   /** The agent page with "Rodar código" in its tree, off. */

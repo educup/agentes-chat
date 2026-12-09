@@ -318,8 +318,8 @@ describe("pairing from the app", () => {
       await act(async () => button(rowOf(el, "Screen Recording"), "Allow")?.click());
       await until(() => waits("Screen Recording") !== null);
       expect(waits("Screen Recording")).toBe(
-        "In the System Settings that opened, turn on agentes.chat in the list. We'll notice by ourselves." +
-          "When macOS asks to Quit & Reopen, choose it. agentes.chat opens again right here.",
+        "In the System Settings that opened, turn on EducUp Chat in the list. We'll notice by ourselves." +
+          "When macOS asks to Quit & Reopen, choose it. EducUp Chat opens again right here.",
       );
       expect(host.mac.panes).toEqual([]);
       // Asked once: Allow now opens its pane.
@@ -363,7 +363,7 @@ describe("pairing from the app", () => {
         expect(host.mac.notifyAsks).toBe(0);
         await until(() => rowOf(el, "Notifications")?.querySelector(".dk-sh__wait"));
         expect(rowOf(el, "Notifications")?.querySelector(".dk-sh__wait")?.textContent).toBe(
-          "In the System Settings that opened, allow notifications for agentes.chat. We'll notice by ourselves.",
+          "In the System Settings that opened, allow notifications for EducUp Chat. We'll notice by ourselves.",
         );
         // Turned on there: read back live.
         host.mac.notifications = "granted";
@@ -390,7 +390,7 @@ describe("pairing from the app", () => {
         await until(() => end("Screen Recording") === "On");
         expect(rowOf(el, "Screen Recording")?.querySelector(".dk-sh__on")).toBeTruthy();
         await until(
-          () => el.querySelector(".dk-sh__help")?.textContent === "agentes.chat opened again with your changes.",
+          () => el.querySelector(".dk-sh__help")?.textContent === "EducUp Chat opened again with your changes.",
         );
         expect(el.textContent).not.toContain("When macOS asks to Quit & Reopen");
         await act(async () => button(el, "Continue")?.click());
@@ -544,7 +544,7 @@ describe("pairing from the app", () => {
       expect(perms(el)?.querySelector("small")?.textContent).toBe(
         "Still off: Notifications, Screen Recording, and Full Disk Access.",
       );
-      expect(el.textContent).not.toContain("agentes.chat opened again");
+      expect(el.textContent).not.toContain("EducUp Chat opened again");
       // Notifications first: the system's prompt once, never a Quit & Reopen.
       await act(async () => button(perms(el), "Allow")?.click());
       await until(
@@ -564,7 +564,7 @@ describe("pairing from the app", () => {
       <Settings />,
       async (_el, host) => {
         const el = document.body;
-        await until(() => el.textContent?.includes("agentes.chat opened again with your changes."));
+        await until(() => el.textContent?.includes("EducUp Chat opened again with your changes."));
         expect(host.mac.setup).toBeNull();
       },
       {
@@ -605,7 +605,7 @@ describe("pairing from the app", () => {
         expect(rowOf(el, norte)?.querySelector("small")?.textContent).toBe(
           "agentes.tail1234.ts.net · Its agents don't use this Mac",
         );
-        // agentes.chat's workspace too.
+        // EducUp Chat's workspace too.
         expect(button(rowOf(el, "Oficina"), "Allow")).toBeTruthy();
         expect(rowOf(el, "Oficina")?.querySelector("small")?.textContent).toBe(
           "agentes.chat Cloud · Its agents don't use this Mac",

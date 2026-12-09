@@ -1,5 +1,6 @@
-import { LICENSE_URL, PUBLIC_SOURCE_URL } from "@agenteschat/client/lib/about";
+import { LICENSE_URL } from "@agenteschat/client/lib/about";
 import { FORK_PRIVACY } from "@agenteschat/client/lib/fork-privacy";
+import { brand } from "@agenteschat/i18n/brand";
 import { DOCS_SITE } from "@agenteschat/i18n/docs";
 import { Button, MenuItem, MoreMenu, Section, SettingRow, Switch } from "@agenteschat/ui";
 import { type ReactNode, useEffect, useState } from "react";
@@ -245,6 +246,8 @@ export function About() {
   const local = useLocalServer();
   const address = local.publicUrl ?? local.url ?? "";
   const running = local.phase === "running";
+  // This link offers the bundled desktop's source. The server's own About page uses its deployed SOURCE_URL.
+  const desktopSource = import.meta.env.VITE_DESKTOP_SOURCE_URL ?? brand.sourceUrl;
   return (
     <div className="dk-group" data-focus="about">
       <Section title={t("settings.section.about")}>
@@ -273,7 +276,7 @@ export function About() {
           <Trans i18nKey="settings.about.basedOn" components={{ site: <Out href={DOCS_SITE} /> }} />
           {" · "}
           <Trans i18nKey="settings.about.license" components={{ license: <Out href={LICENSE_URL} /> }} />{" "}
-          <Out href={PUBLIC_SOURCE_URL}>{t("settings.about.source")}</Out>
+          <Out href={desktopSource}>{t("settings.about.source")}</Out>
           {" · "}
           {t("settings.about.copyright")}
         </p>

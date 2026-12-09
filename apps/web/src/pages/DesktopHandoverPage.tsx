@@ -1,3 +1,4 @@
+import { brand } from "@agenteschat/i18n/brand";
 import { Button } from "@agenteschat/ui";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -84,7 +85,12 @@ export function DesktopHandoverPage({ to }: { to?: string }) {
     <AuthShell>
       <div className="auth__form">
         <header className="auth__ask">
-          <AgentAvatar name="agentes.chat" size="lg" state={phase === "waiting" ? "writing" : undefined} />
+          <AgentAvatar
+            name={brand.name}
+            appearance={{ image: brand.markPath }}
+            size="lg"
+            state={phase === "waiting" ? "writing" : undefined}
+          />
           <div className="auth__bubble" key={phase} aria-live="polite">
             <h1 className="auth__title">{title}</h1>
             {lead && <p className="auth__lead">{lead}</p>}

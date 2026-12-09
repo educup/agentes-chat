@@ -7,6 +7,7 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import type { CommandProfile, CommandScope } from "@agenteschat/adapters/command-policy";
 import { type BrainSteerReply, type BrainSteerRequest, isBrainEffort } from "@agenteschat/adapters/machine-protocol";
+import { brand } from "@agenteschat/i18n/brand";
 import { accountEnv, withoutContainers, yieldRoute } from "./accounts";
 import { awakeClock } from "./awake";
 import {
@@ -1060,7 +1061,7 @@ export class CodexAppServers implements CodexAppRunner {
       await client.request(
         "initialize",
         {
-          clientInfo: { name: "agentes_runner", title: "agentes.chat runner", version: "1" },
+          clientInfo: { name: "agentes_runner", title: `${brand.name} runner`, version: "1" },
           capabilities: {
             experimentalApi: false,
             requestAttestation: false,
@@ -1513,7 +1514,7 @@ export class CodexAppServers implements CodexAppRunner {
     return (tool: string, args: Record<string, unknown>): Promise<IpcReply> =>
       socketPath
         ? ipcCall(socketPath, { taskId: live.id, token, tool, args })
-        : Promise.resolve({ ok: false, error: "This computer can't ask agentes.chat (no local endpoint)." });
+        : Promise.resolve({ ok: false, error: `This computer can't ask ${brand.name} (no local endpoint).` });
   }
 
   private armIdle(live: AppLive) {

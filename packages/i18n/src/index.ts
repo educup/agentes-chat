@@ -4,6 +4,7 @@
  * language is a JSON file in `locales/`, filled by `bun run i18n:apply`, and falls back to English per key.
  * Apps load one language at a time through `@agenteschat/i18n/load`; this module holds them all (tests, tools).
  */
+import { brandStrings, brandText } from "./brand";
 import { en } from "./en";
 import type { AppLocale } from "./locale";
 import de from "./locales/de.json";
@@ -45,7 +46,10 @@ export const STRINGS: Record<AppLocale, LocaleStrings> = {
 
 /** i18next resources for every language at once, one namespace (`translation`), plural gaps filled. */
 export const resources = /* @__PURE__ */ Object.fromEntries(
-  Object.entries(STRINGS).map(([code, strings]) => [code, { translation: fillPluralGaps(code as AppLocale, strings) }]),
+  Object.entries(STRINGS).map(([code, strings]) => [
+    code,
+    { translation: brandStrings(fillPluralGaps(code as AppLocale, strings)) },
+  ]),
 ) as Record<AppLocale, { translation: LocaleStrings }>;
 
 const leafAt = (tree: LocaleStrings, key: string): unknown =>
@@ -64,7 +68,8 @@ export function serverText(code: AppLocale, key: string, vars: Record<string, st
     vars.count === undefined ? [] : [`${key}_${new Intl.PluralRules(code).select(Number(vars.count))}`, `${key}_other`];
   for (const k of [...(context ? [`${key}_${context}`] : []), ...forms, key]) {
     const raw = leafAt(STRINGS[code], k) ?? leafAt(en, k);
-    if (typeof raw === "string") return raw.replace(/\{\{\s*(\w+)\s*\}\}/g, (m, name: string) => vars[name] ?? m);
+    if (typeof raw === "string")
+      return brandText(raw, k.split(".").at(-1)).replace(/\{\{\s*(\w+)\s*\}\}/g, (m, name: string) => vars[name] ?? m);
   }
   return key;
 }

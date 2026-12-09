@@ -1,4 +1,5 @@
 import { StorageError } from "@agenteschat/adapters";
+import { escapeHtml } from "@agenteschat/client/lib/text";
 import { supportChatOf } from "@agenteschat/config";
 import {
   hostLook,
@@ -8,6 +9,8 @@ import {
   requestLocale,
   ValidationError,
 } from "@agenteschat/engine";
+import { serverText } from "@agenteschat/i18n";
+import { brand } from "@agenteschat/i18n/brand";
 import { helpDocsUrl } from "@agenteschat/i18n/help";
 import { appLocale } from "@agenteschat/i18n/locale";
 import type { AgentesModule, Edition, ModuleContext } from "@agenteschat/modules";
@@ -377,13 +380,24 @@ export function createApp(options: AppOptions) {
   api.doc31("/openapi.json", {
     openapi: "3.1.0",
     info: {
-      title: "agentes.chat API",
+      title: `${brand.name} API`,
       version,
       description: "Workspace where people and AI agents work together.",
     },
   });
-  // Keep the developer shortcut on the same origin.
-  if (options.services?.config.NODE_ENV !== "production") api.get("/reference", (c) => c.redirect("/api/openapi.json"));
+  // Keep the developer reference on the same origin, including the OpenAPI document it links to.
+  if (options.services?.config.NODE_ENV !== "production") {
+    const title = escapeHtml(`${brand.name} API`);
+    const sourceUrl = escapeHtml(options.services?.config.SOURCE_URL ?? brand.sourceUrl);
+    api.get("/reference", (c) => {
+      const locale = requestLocale(c.req.header("accept-language")) ?? "en";
+      const label = escapeHtml(serverText(locale, "settings.about.source"));
+      c.header("vary", "accept-language", { append: true });
+      return c.html(
+        `<!doctype html><html lang="${locale}"><meta charset="utf-8"><title>${title}</title><body><h1>${title}</h1><ul><li><a href="/api/openapi.json">OpenAPI</a></li><li><a href="${sourceUrl}" target="_blank" rel="noopener noreferrer">${label}</a></li></ul></body></html>`,
+      );
+    });
+  }
 
   const app = new OpenAPIHono();
   app.onError((error, c) => {

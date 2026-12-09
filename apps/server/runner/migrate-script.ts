@@ -1,3 +1,4 @@
+import { brand } from "@agenteschat/i18n/brand";
 import { psQuote, RUNNER_BUN_SHA256, RUNNER_BUN_VERSION, RUNNER_BUN_WINDOWS_SHA256, shQuote } from "./install-script";
 
 /** This server's address without the slashes it may end in (a loop: a pattern for it is slow on many slashes). */
@@ -123,7 +124,7 @@ main "$@"
 export function migrateScriptPowerShell(publicUrl: string): string {
   const server = serverOf(publicUrl);
   const sha = RUNNER_BUN_WINDOWS_SHA256;
-  return `# agentes.chat: reads the agents another app keeps on this computer and writes one .zip for the import screen.
+  return `# ${brand.name}: reads the agents another app keeps on this computer and writes one .zip for the import screen.
 # It only reads, and it sends nothing. Nothing is installed: what it downloads is removed when it ends.
 # Usage: & ([scriptblock]::Create((irm ${server}/migrate.ps1))) -From openbot -Out "$HOME\\Downloads"
 param(

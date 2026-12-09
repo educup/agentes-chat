@@ -1,3 +1,4 @@
+import { brand } from "@agenteschat/i18n/brand";
 /**
  * "Send a report" from the app itself, where the server can't send it: the cover over a server here that won't start
  * (`desktop_server`), and Preferences › Activity for a computer that can't reach its server (`computer`). The report is
@@ -209,5 +210,5 @@ export function computerReport(
 /** The report as shown and copied, with the note and address as typed. */
 export function reportText(report: DesktopReport, note: string, replyTo: string) {
   const sent = { ...report, note: note.trim() || null, replyTo: replyTo.trim() || null };
-  return `agentes.chat problem report (format 1)\n\n${JSON.stringify(sent, null, 2)}`;
+  return `${brand.name} problem report (format 1)\n\n${JSON.stringify(sent, null, 2)}`;
 }

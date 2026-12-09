@@ -13,7 +13,6 @@
  */
 
 import { checkServer, isTailnet, serverHost } from "@agenteschat/client/lib/server";
-import { drawAgent, idlePose } from "@agenteschat/ui/agent/engine";
 import { startSky } from "@agenteschat/ui/sky/engine";
 import { SKY_TONES } from "@agenteschat/ui/sky/math";
 import { invoke } from "@tauri-apps/api/core";
@@ -56,7 +55,6 @@ const heading = document.querySelector<HTMLElement>(".cover__title");
 const line = document.querySelector<HTMLElement>(".cover__line");
 const time = document.querySelector<HTMLElement>(".cover__time");
 const sky = document.querySelector<HTMLCanvasElement>(".cover__sky");
-const agent = document.querySelector<HTMLCanvasElement>(".cover__agent");
 const acts = document.querySelector<HTMLElement>(".cover__acts");
 const moreAct = document.querySelector<HTMLElement>(".cover__more");
 const tile = document.querySelector<HTMLElement>(".cover__tile");
@@ -107,33 +105,6 @@ if (sky) {
       return -0.3 + 1.15 * fill * (0.35 + 0.65 * v) + 0.05 * Math.sin(u * 6 + t);
     },
   }));
-}
-
-if (agent) {
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
-  const size = 72;
-  agent.width = agent.height = Math.round(size * dpr);
-  const ctx = agent.getContext("2d");
-  const seed = Math.random() * 9;
-  // With reduced motion the agent is drawn still (the sky does the same, packages/ui sky engine).
-  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const frame = (now: number) => {
-    if (ctx) {
-      const s = agent.width;
-      const inner = s * 0.84;
-      ctx.clearRect(0, 0, s, s);
-      // Calm faces only: a cross or a spiral would read as something broken while it waits.
-      const pose = idlePose(now / 1000, seed, { every: 10, expressions: ["happy", "wink"] });
-      drawAgent(ctx, (s - inner) / 2, s - inner + s * 0.04, inner, {
-        color: "sky",
-        eyes: "round",
-        cells: 12,
-        pose: unreachable ? { ...pose, blink: false, expression: "closed" } : pose,
-      });
-    }
-    if (!still) requestAnimationFrame(frame);
-  };
-  requestAnimationFrame(frame);
 }
 
 function say(text: string) {

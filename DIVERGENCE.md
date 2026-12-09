@@ -42,7 +42,8 @@ Keep this file current: a pull request into `next` that adds, changes or removes
 | **Phone relay** | Auto selects the relay where the server lacks direct credentials, passing text, routing IDs and Live Activity state. | `auto` uses direct credentials per platform and sends nothing when they are absent. EducUp leaves the relay off. Explicit `relay` uses generic text, device routing and the server address. Web and desktop use separate paths. |
 | **Web destinations** | Automatic site-icon lookups and public search fallbacks for the search tools. | Cached site icons still render. Search and image search require Brave or SearXNG configuration. Explicit page fetches remain available. Link previews are opt-in through `LINK_PREVIEWS=true`. The server rechecks access and workspace standing, isolates cached work by workspace, and serves size-limited thumbnails from the same origin. Downloads and decoding share a bounded process-wide queue. Cards stay visible and clients retry up to twice when that queue is busy. |
 | **Tailscale logs** | Tailscale clients ship operational logs when the optional service is used. | The Compose profile sets `TS_NO_LOGS_NO_SUPPORT=true`. Coordination and connectivity for the tailnet remain available. |
-| **README** | Upstream's. | A note at the top pointing to [FORK.md](FORK.md). |
+| **Product branding** | agentes.chat name and logo. | EducUp Chat and EducUp’s Vilin mascot across the web, emails, desktop, phone and runner. About credits agentes.chat under AGPL-3.0. See [FORK.md](FORK.md#educup-chat-branding). |
+| **Repository landing page** | Upstream product README and introductory docs. | The [README](README.md) presents EducUp Chat and Vilin, links to the fork's CI and guides, and credits upstream under AGPL-3.0. |
 
 ## EducUp's deployment
 

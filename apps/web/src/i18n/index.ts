@@ -1,5 +1,6 @@
 import { type LocaleState, useLocaleSync } from "@agenteschat/client/lib/locale-sync";
 import { resources } from "@agenteschat/i18n";
+import { brand, brandStrings } from "@agenteschat/i18n/brand";
 import { loadStrings } from "@agenteschat/i18n/load";
 import {
   type AppLocale,
@@ -93,7 +94,7 @@ const retryOnce = <T>(load: () => Promise<T>) => load().catch(() => load());
 export function loadLocale(code: LocaleCode, instance: I18n = i18n): Promise<void> {
   if (instance.hasResourceBundle(code, "translation")) return Promise.resolve();
   return retryOnce(loadStrings[code]).then((strings) => {
-    instance.addResourceBundle(code, "translation", strings);
+    instance.addResourceBundle(code, "translation", brandStrings(strings));
   });
 }
 
@@ -178,13 +179,13 @@ export async function loadI18n(lng: LocaleCode): Promise<I18n> {
   const instance = i18n.createInstance();
   void instance.use(initReactI18next).init({
     ...options(lng),
-    resources: Object.fromEntries(codes.map((code, i) => [code, { translation: strings[i] ?? {} }])),
+    resources: Object.fromEntries(codes.map((code, i) => [code, { translation: brandStrings(strings[i] ?? {}) }])),
   });
   return instance;
 }
 
 /** The product's name in the tabs' titles, where a registered host shows its own (ADR 0194). */
-const PRODUCT_NAME = "agentes.chat";
+const PRODUCT_NAME = brand.name;
 let tabBrand: string | null = null;
 let retitle = () => {};
 const branded = (title: string) => {
