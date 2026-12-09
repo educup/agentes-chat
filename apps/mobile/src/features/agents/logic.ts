@@ -683,3 +683,22 @@ export function personalProfileParts(
     budget: known && !personal,
   };
 }
+
+/**
+ * What an agent's profile asks the server for (ADR 0283 §2, §9), from `personalProfileParts` and whether the reader
+ * sees its details: its access, browser and mailboxes with its details, what it did for and knows of the reader with
+ * its work; nothing private for someone else's personal agent or before the agent and the reader are known. `forget`:
+ * drop what the cache held of its work.
+ */
+export const profileReads = (parts: ReturnType<typeof personalProfileParts>, details: boolean) => ({
+  access: details && parts.work,
+  browser: details && parts.work,
+  mailboxes: details && parts.work,
+  forYou: parts.work,
+  aboutMe: parts.memory,
+  forget: parts.forget,
+});
+
+/** An agent's usage screen (reached by its address too): its owner's alone for a personal agent (ADR 0283 §9). */
+export const usageScreenOf = (parts: ReturnType<typeof personalProfileParts>) =>
+  parts.forget ? ("ownerOnly" as const) : parts.work ? ("usage" as const) : ("waiting" as const);

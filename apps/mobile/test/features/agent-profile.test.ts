@@ -396,13 +396,13 @@ describe("Perfil: o mês, com os limites do plano (ADR 0063 §5)", () => {
     // The screens are components the tests can't render: what they wire in, as text.
     const read = (file: string) => Bun.file(new URL(`../../src/features/${file}`, import.meta.url).pathname).text();
     const [screen, parts] = await Promise.all([read("agents/AgentProfileScreen.tsx"), read("usage/parts.tsx")]);
-    expect(screen).toContain("const shown = usageShown(agent?.brain, detail.data?.budgetUsedPercent ?? 0);");
+    expect(screen).toContain("const shown = usageShown(agent?.brain, detail.data?.budgetUsedPercent);");
     // Its name: the plan's account, else the plan, else its model; its value: the plan's tightest window.
     expect(screen).toContain("shown.plan?.account ?? thinksPlan ?? thinks?.text ?? apiModel");
     expect(screen).toContain("const planNow = shown.plan ? planLine(shown.plan.usage, meter, now) : null;");
     expect(screen).toContain("meter.short(planNow.top)");
     // The budget only where it shows, its share as the web says it ("<1%" for a little spent).
-    expect(screen).toContain("if (!spend || !shown.budget) return null;");
+    expect(screen).toContain("if (!spend || !shown.budget || !parts.budget) return null;");
     expect(screen.match(/formatPercent\(i18n\.language, spend\.percent\)/g)).toHaveLength(1);
     // No meter card and no separate usage card: the row itself opens the usage page.
     expect(screen).not.toContain("<PlanMeter");

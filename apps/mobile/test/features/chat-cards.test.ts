@@ -577,10 +577,6 @@ describe("an agent's offer card is done for everyone once it's done", () => {
     expect(installFor({ ...card, live: false }, link)).toBeUndefined();
     expect(installFor({ ...card, turnOn: false }, link)).toBeUndefined();
     expect(installFor(card, "https://github.com/evil/skills")).toBeUndefined();
-    // The .zip from the card: its row (and so its agent) only while the agent is live.
-    const screen = readFileSync(join(import.meta.dir, "../../src/features/settings/SkillsScreen.tsx"), "utf8");
-    expect(screen).toContain("const forFileCard = Boolean(cardFile && forAgentId && forName);");
-    expect(screen).toContain("...(turnOn && forFileCard ? { forAgentId } : {}),");
   });
 });
 

@@ -51,6 +51,7 @@ import {
   planOfAccount,
   planOfKind,
 } from "@agenteschat/client/lib/no-ai";
+import { mayAddKeyNow } from "@agenteschat/client/lib/personal-agents";
 import { planWord, roomWord } from "@agenteschat/client/lib/plan-usage";
 import { brainPlan } from "@agenteschat/client/lib/plans";
 import { AUTO, isAuto, keyLine } from "@agenteschat/client/lib/providers";
@@ -520,3 +521,17 @@ export function orderMoves(
     return index === null ? [] : [{ step, index }];
   });
 }
+
+/**
+ * Whether Connect an AI offers a key for whom the flow is now (`mayAddKeyNow`, ADR 0283 §8): the agent its address
+ * names (`askedId`; one the reader can't resolve, unknown or archived since, offers none) and the agent picked on a
+ * plan's page. Read from the live directory at every step and on save.
+ */
+export const keyChecker =
+  (
+    org: { permissions?: readonly string[] } | null | undefined,
+    agentById: Parameters<typeof mayAddKeyNow>[1],
+    askedId: string | undefined,
+  ) =>
+  (target?: string | null) =>
+    mayAddKeyNow(org, agentById, { asked: [askedId], target: target ?? null });

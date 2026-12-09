@@ -1,4 +1,3 @@
-import { mentionAt } from "@agenteschat/client/lib/directory";
 import { everyoneWord, isEveryoneMention } from "@agenteschat/client/lib/everyone";
 import { linkPill, sitePill } from "@agenteschat/client/lib/link-pills";
 import { parseFileLink, parseMessageLink } from "@agenteschat/client/lib/message-links";
@@ -36,13 +35,13 @@ import { keepColumns, keptColumns } from "./kept-sizes";
 import { LinkPillText, SitePillText } from "./LinkPillText";
 import {
   agentMentionTint,
-  agentsByHandleIn,
   type Block,
   CHAT_TEXT_MAX_SCALE,
   chatCellOf,
   chatCodeOf,
   fitTableColumns,
   type Inline,
+  mentionHitIn,
   tableColumnWidths,
   tableKey,
   tableResolvesLate,
@@ -208,12 +207,13 @@ function MentionText({
   // Token by token, by what the message stored (`mentionAt`, ADR 0283 §3, §4): its agent by id (a personal agent named
   // in its writer's namespace, or one archived since, shown by name), else every shared agent, unlisted ones too, by
   // any handle it had (once per directory), else a person; never whoever took the handle since.
-  const hit = mentionAt({ mentionedAgentIds: ids, mentionedUserIds: people }, handle, {
-    live: (id) => agentById.get(id),
-    any: anyAgent,
-    shared: (h) => agentsByHandleIn(agentById).get(h),
-    person: (h) => memberByHandle.get(h),
-  });
+  const hit = mentionHitIn(
+    handle,
+    { mentionedAgentIds: ids, mentionedUserIds: people },
+    agentById,
+    anyAgent,
+    memberByHandle,
+  );
   const agent = hit?.agent;
   const tint = agent ? agentMentionTint(agent, scheme) : undefined;
   const person = hit?.person;

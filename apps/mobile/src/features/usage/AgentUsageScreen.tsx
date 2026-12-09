@@ -26,7 +26,7 @@ import { LayoutAnimationConfig } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useOrg } from "@/providers/org";
 import { Button, EmptyState, Icon, InfoHint, ProviderLogo, RefreshControl, SkeletonList, Text } from "@/ui";
-import { personalProfileParts } from "../agents/logic";
+import { personalProfileParts, usageScreenOf } from "../agents/logic";
 import { openAgentAi } from "../ai/AgentAiScreen";
 import { LoadFailed } from "../shared/FirstUse";
 import { useColors, useDirectory, useMeId, useOwnsAgent, usePullRefresh } from "../shared/hooks";
@@ -52,7 +52,8 @@ export function AgentUsageScreen({ agentId }: { agentId: string }) {
   // Someone else's personal agent (reached by its address): its usage is its owner's. What a person's agents cost the
   // workspace is in the usage views, per person, never here (ADR 0283 §9). Nothing is asked until the agent is known.
   const parts = personalProfileParts(agent, useMeId());
-  const usage = useAgentPlanUsage(orgId, agentId, parts.work);
+  const shows = usageScreenOf(parts);
+  const usage = useAgentPlanUsage(orgId, agentId, shows === "usage");
   const name = agent?.name ?? "";
   // Its owner (or one who holds the role that answers for it, ADR 0085, addendum of 2026-11-21) and who manages it (the
   // server's `canManage`) change what it thinks with, as on its page (the right hand's is each person's own, on its
@@ -75,7 +76,7 @@ export function AgentUsageScreen({ agentId }: { agentId: string }) {
   // A pull asks the plans for their usage again and reads the agent's month again.
   const pull = usePullRefresh(() => {
     void api.machines.refreshAccountUsage(orgId).catch(() => undefined);
-    return parts.work ? usage.refetch() : Promise.resolve();
+    return shows === "usage" ? usage.refetch() : Promise.resolve();
   });
   const data = usage.data;
   // Plan accounts in inks, in the order they come (now first); the API in the agent's own color.
@@ -96,12 +97,12 @@ export function AgentUsageScreen({ agentId }: { agentId: string }) {
       >
         {/* The numbers fade in over the spinner; numbers already here when the screen opens just show. */}
         <LayoutAnimationConfig skipEntering>
-          {parts.forget ? (
+          {shows === "ownerOnly" ? (
             <EmptyState icon="lock" title={t("errors.personalAgent.ownerOnly")} />
-          ) : !parts.work || usage.isLoading ? (
+          ) : shows === "waiting" || usage.isLoading ? (
             <SkeletonList rows={3} />
           ) : null}
-          {parts.work && !usage.isLoading && !data ? <LoadFailed onRetry={() => void usage.refetch()} /> : null}
+          {shows === "usage" && !usage.isLoading && !data ? <LoadFailed onRetry={() => void usage.refetch()} /> : null}
           {data ? (
             <Loaded>
               <View style={styles.stack}>

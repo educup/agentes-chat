@@ -21,7 +21,7 @@ import {
   planTitle,
 } from "@agenteschat/client/lib/no-ai";
 import { makesAgents } from "@agenteschat/client/lib/permissions";
-import { isPersonalAgent, mayAddKeyNow } from "@agenteschat/client/lib/personal-agents";
+import { isPersonalAgent } from "@agenteschat/client/lib/personal-agents";
 import {
   keyLooksValid,
   type ProviderId,
@@ -70,7 +70,7 @@ import {
   startConnectAi,
   useConnectAi,
 } from "./connect-flow";
-import { FLOW_STEPS, type FlowView, flowStep } from "./logic";
+import { FLOW_STEPS, type FlowView, flowStep, keyChecker } from "./logic";
 import { openConnectAi } from "./NoAiCard";
 import { PlanHoldNote, usePlanHold } from "./parts";
 
@@ -284,8 +284,7 @@ function FlowScreen({
   // An API key is the organization's (admins); a plan thinks only for its owner's agents (ADR 0059 §3); a personal
   // agent's, never a key (ADR 0283 §8), nor an agent its address names that isn't known (gone, or archived meanwhile).
   // Checked for whom the flow is now, at every step (`keyFor`, the agent picked on a plan's page too) and on save.
-  const keyFor = (target?: string | null) =>
-    mayAddKeyNow(org, (id) => dir.agentById.get(id), { asked: [ask.agentId], target: target ?? null });
+  const keyFor = keyChecker(org, (id) => dir.agentById.get(id), ask.agentId);
   const mayAddKey = keyFor(flow.pickedAgent);
   const rightHand = isRightHand(one);
   // Opened for one agent (the right hand aside): a key saved here goes on it. Else it is for every agent.

@@ -610,7 +610,7 @@ describe("the agent's AI", () => {
     expect(connect).toContain("have={picked?.have ?? have}");
     expect(connect).toContain("value={picked ?? (busy ? tapped : undefined)}");
     // The workspace's keys, for who may add them, on the flow's one screen: no sheet or inline variant is left.
-    expect(connect).toContain("useCredentials(orgId, mayAddKey && forAgent !== undefined)");
+    expect(connect).toContain("useCredentials(orgId, keyHere && forAgent !== undefined)");
     expect(connect).not.toContain("sheetTitle");
     expect(connect).not.toContain("keyButton");
   });

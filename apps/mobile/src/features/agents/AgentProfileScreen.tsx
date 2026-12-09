@@ -178,6 +178,7 @@ import {
   othersPersonalOf,
   personalProfileParts,
   plainRole,
+  profileReads,
   spendOf,
   statusCardShown,
   usesOf,
@@ -310,18 +311,19 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
   // Someone else's personal agent (an admin's view): its memory, work, computer and approvals are its owner's (ADR 0283
   // §2, §9), and none of them is fetched.
   const parts = personalProfileParts(agent, meId);
-  useForgetAgentWork(orgId, id, parts.forget);
-  const access = useAgentAccess(orgId, id, details && parts.work);
+  const reads = profileReads(parts, details);
+  useForgetAgentWork(orgId, id, reads.forget);
+  const access = useAgentAccess(orgId, id, reads.access);
   // Its browser is on, but its computer has no Google Chrome: said on the browser's row.
-  const browserNow = useAgentBrowserSettings(orgId, id, details && parts.work).data;
+  const browserNow = useAgentBrowserSettings(orgId, id, reads.browser).data;
   const noChromeOn =
     browserNow?.chromeMissing && browserNow.machine
       ? computerNameOf(t, org?.name ?? "", browserNow.machine.name, personal)
       : null;
   const usage = useUsage(orgId);
-  const forYou = useAgentForYou(orgId, id, parts.work);
-  const knows = useMemoryAboutMe(orgId, id, parts.memory);
-  const mailboxes = useAgentMailboxes(id, details && parts.work);
+  const forYou = useAgentForYou(orgId, id, reads.forYou);
+  const knows = useMemoryAboutMe(orgId, id, reads.aboutMe);
+  const mailboxes = useAgentMailboxes(id, reads.mailboxes);
   const work = useWorkingNow().filter((w) => w.agentId === id);
   const asking = useWaitingApprovals().filter((a) => a.agentId === id);
   // On a billing hold an AI comes after the plan: no row to connect one.

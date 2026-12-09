@@ -50,7 +50,7 @@ describe("a personal workspace's agent", () => {
     expect(edit).toMatch(
       /\{editShowsBrakes\(personal, personalAgent\) \? \(\s*<>\s*<BrakesSection agent=\{agent\} \/>\s*<ReportsToSection agentId=\{id\} \/>/,
     );
-    expect(edit).toContain("const personal = isPersonal(org);");
+    expect(edit).toContain("const { personal, others } = usePersonalView();");
     expect(edit).toMatch(/const personalAgent = isPersonalAgent\(/);
     expect(edit.match(/<BrakesSection /g)).toHaveLength(1);
     expect(edit).toContain("{admin && !rightHand && !personal ? (");

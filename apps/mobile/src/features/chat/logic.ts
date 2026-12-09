@@ -1358,3 +1358,26 @@ export function arrivalOf(args: {
     alsoIn: args.channels.filter((c) => c.isMember && c.name !== "general").map((c) => `#${c.name}`),
   };
 }
+
+/**
+ * What one `@handle` of a message names on the phone (`mentionAt`, ADR 0283 §3, §4): its stored agent by id (a
+ * personal agent named in its writer's namespace, or one archived since, `live` false: shown by name), else every
+ * shared agent, unlisted ones too, by any handle it had (`agentsByHandleIn`, once per directory), else a person.
+ */
+export function mentionHitIn<
+  A extends MentionAgent & { id: string; scope?: string; former?: unknown },
+  P extends { userId: string },
+>(
+  handle: string,
+  message: { mentionedAgentIds?: readonly string[]; mentionedUserIds?: readonly string[] },
+  agentById: ReadonlyMap<string, A>,
+  anyAgent: (id: string) => A | undefined,
+  memberByHandle: ReadonlyMap<string, P>,
+) {
+  return mentionAt(message, handle, {
+    live: (id) => agentById.get(id),
+    any: anyAgent,
+    shared: (h) => agentsByHandleIn(agentById).get(h),
+    person: (h) => memberByHandle.get(h),
+  });
+}

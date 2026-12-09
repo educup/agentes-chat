@@ -37,9 +37,8 @@ describe("Agents", () => {
     expect(src("chat/MessageRow.tsx")).toContain("rowTalkOf(m, t, language, names, dir.agentById)");
     expect(src("chat/row-text.ts")).toContain("const byHandle = agentsByHandleIn(agentById);");
     // A text's mention finds every agent by its handles once per directory (`agentsByHandleIn`), unlisted ones too.
-    expect(src("chat/MessageSpans.tsx")).toContain(
-      "mentionedAgentIn(handle, ids, agentById, agentsByHandleIn(agentById))",
-    );
+    expect(src("chat/MessageSpans.tsx")).toContain("const hit = mentionHitIn(");
+    expect(src("chat/logic.ts")).toContain("shared: (h) => agentsByHandleIn(agentById).get(h),");
     expect(src("chat/logic.ts")).toContain("const made = agentsByAnyHandle([...agentById.values()]);");
     for (const file of ["agents/AgentEditScreen.tsx", "agents/NewAgentScreen.tsx"])
       expect(src(file)).toMatch(/takenHandles\(\s*\[\.\.\.dir\.agentById\.values\(\)\],/);
