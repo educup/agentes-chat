@@ -1,7 +1,7 @@
 import { type Executor, rowsOf, type SQL, schema, sql } from "@agenteschat/db";
 import { anchorsOfRun } from "./consultation-audience";
 import { heldWordsForRun } from "./held-text";
-import { absorbMessages, absorbRuns } from "./provenance";
+import { absorbMessages, absorbRuns, messageCarriesMoreSql, runCarriesMoreSql } from "./provenance";
 import { audienceOfAnchors } from "./reach";
 
 /*
@@ -26,6 +26,11 @@ export interface HeldSource {
   audience?: readonly string[] | null;
   /** The run that produced it (a message's `agent_run_id`, a tool call's run): its kept audience holds it too. */
   producerRunId?: string | null;
+  /**
+   * A message that carries other conversations' sources (`meta.consultation`, `meta.origins`; ADR 0283 §13): read, it
+   * is absorbed even when it holds no words to an audience.
+   */
+  carriesOrigins?: boolean;
 }
 
 const both = (a: readonly string[] | null, b: readonly string[] | null): string[] | null => {
@@ -56,13 +61,20 @@ export async function admitHeld(
     ),
   ];
   const kept = new Map<string, string[]>();
+  // Producers that kept other conversations' sources (ADR 0283 §13): read, they are absorbed too. The same statement.
+  const sourced = new Set<string>();
   if (producers.length > 0) {
-    const rows = rowsOf<{ id: string; audience: string[] | null }>(
-      await db.execute(sql`select r.id, r.personal_audience as audience from ${schema.agentRuns} r
+    const more = runCarriesMoreSql(sql.raw("r"));
+    const rows = rowsOf<{ id: string; audience: string[] | null; sourced: boolean | string }>(
+      await db.execute(sql`select r.id, r.personal_audience as audience, ${more} as sourced
+        from ${schema.agentRuns} r
         where r.org_id = ${orgId}::uuid and r.id = any(${`{${producers.join(",")}}`}::uuid[])
-          and r.personal_audience is not null`),
+          and (r.personal_audience is not null or ${more})`),
     );
-    for (const r of rows) if (r.audience) kept.set(r.id, r.audience);
+    for (const r of rows) {
+      if (r.audience) kept.set(r.id, r.audience);
+      if (r.sourced === true || r.sourced === "t") sourced.add(r.id);
+    }
   }
   const held: { id: string; audience: string[] }[] = [];
   for (const s of sources) {
@@ -87,9 +99,15 @@ export async function admitHeld(
       if (readers.every((id) => allowed.has(id))) admitted.add(h.id);
     }
   }
-  // What it reads, it absorbs: every admitted source that carries a provenance (today: held words), its message and its
-  // producing run, in the reader's transaction. Its own words are its own; a source that carries nothing costs nothing.
-  const carrying = new Set(held.map((h) => h.id));
+  // What it reads, it absorbs: every admitted source that carries a provenance (held words, or other conversations'
+  // sources: ADR 0283 §13), its message and its producing run, in the reader's transaction. Its own words are its own;
+  // a source that carries nothing costs nothing.
+  const carrying = new Set([
+    ...held.map((h) => h.id),
+    ...sources.flatMap((s) =>
+      s.carriesOrigins || (!s.messageId && s.producerRunId && sourced.has(s.producerRunId)) ? [s.id] : [],
+    ),
+  ]);
   const read = sources.filter((s) => admitted.has(s.id) && carrying.has(s.id) && s.producerRunId !== readerRunId);
   await absorbMessages(
     db,
@@ -115,15 +133,22 @@ export async function admitHeldMessages(
 ): Promise<Set<string>> {
   const wanted = [...new Set(ids)].filter((id) => /^[0-9a-f-]{36}$/i.test(id));
   if (wanted.length === 0) return new Set();
-  const rows = rowsOf<{ id: string; audience: string[] | null; run_id: string | null }>(
-    await db.execute(sql`select m.id, m.audience, m.agent_run_id as run_id from ${schema.messages} m
+  const rows = rowsOf<{ id: string; audience: string[] | null; run_id: string | null; sourced: boolean | string }>(
+    await db.execute(sql`select m.id, m.audience, m.agent_run_id as run_id,
+        ${messageCarriesMoreSql(sql.raw("m"))} as sourced from ${schema.messages} m
       where m.org_id = ${orgId}::uuid and m.id = any(${`{${wanted.join(",")}}`}::uuid[])`),
   );
   const admitted = await admitHeld(
     db,
     orgId,
     readerRunId,
-    rows.map((r) => ({ id: r.id, messageId: r.id, audience: r.audience, producerRunId: r.run_id })),
+    rows.map((r) => ({
+      id: r.id,
+      messageId: r.id,
+      audience: r.audience,
+      producerRunId: r.run_id,
+      carriesOrigins: r.sourced === true || r.sourced === "t",
+    })),
   );
   return admitted;
 }

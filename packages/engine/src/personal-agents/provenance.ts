@@ -1,4 +1,4 @@
-import { type Executor, sql } from "@agenteschat/db";
+import { type Executor, type SQL, sql } from "@agenteschat/db";
 import { forgetStoredAudiences } from "./reach";
 
 /*
@@ -29,6 +29,19 @@ export function combineProvenance(a: Provenance, b: Provenance): Provenance {
   const set = new Set(b.audience);
   return { ...a, ...b, audience: a.audience.filter((id) => set.has(id)) };
 }
+
+/**
+ * Whether the run row `r` keeps a provenance besides its audience, so a run reading what it produced absorbs it even
+ * when it holds no words to anyone (`admitHeld`, in the statement that reads producers). Phase 2 keeps only the
+ * audience: never. A later property's column goes here.
+ */
+export const runCarriesMoreSql = (_r: SQL): SQL => sql`false`;
+
+/**
+ * Whether the message row `m` carries other conversations' sources (`meta.consultation`, `meta.origins`), so a run
+ * reading it absorbs it even when it holds no words to anyone (`admitHeldMessages`, in the statement that reads it).
+ */
+export const messageCarriesMoreSql = (m: SQL): SQL => sql`(${m}.meta ? 'consultation' or ${m}.meta ? 'origins')`;
 
 /** Whether `p` changes nothing. */
 export const emptyProvenance = (p: Provenance) => !p.audience;
