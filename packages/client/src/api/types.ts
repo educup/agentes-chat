@@ -1096,6 +1096,15 @@ export interface Agent {
   id: string;
   name: string;
   handle: string;
+  /**
+   * `personal` (ADR 0283): one person's own agent (`ownerUserId`), talking only to them, its handle in their namespace;
+   * labeled "Dot (de Ana)" to anyone else (`agentDisplayName`). Absent (older servers): `workspace`.
+   */
+  scope?: "workspace" | "personal";
+  /** A personal agent's owner's name, for its label. */
+  ownerName?: string | null;
+  /** A personal agent paused by a workspace admin (ADR 0283 §9): when and who; null or absent when it isn't. */
+  adminHold?: { at: string; by: string | null } | null;
   /** Handles it had before a rename: mentions still reach it by them, and no one else may take them. */
   previousHandles?: string[];
   role: string;
@@ -8399,7 +8408,13 @@ export type NotificationKind =
    * The person's account signed in on another device with a sign-in one of theirs made ("Open on another device"):
    * `latest.reason` `link` or `code`, `latest.browser`, `latest.os` and `latest.ip`. Inbox only.
    */
-  | "new_sign_in";
+  | "new_sign_in"
+  /**
+   * The person's own personal agent (ADR 0283): `source.agentId` and its name in `source.label`; `latest.reason`
+   * `handle_ceded` (now `@latest.title`, it lost `@latest.detail` to the workspace), `held`, `released` or `deleted`
+   * (by an administrator, the actor). Inbox only.
+   */
+  | "personal_agent";
 
 /** "O Gerente aprova por você" (ADR 0139 §2): what the person let the workspace's right hand approve. */
 export interface RightHandApprovals {

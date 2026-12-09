@@ -340,7 +340,7 @@ export function registerAgentTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
       openWorld: false,
     },
     async (args) => {
-      const agents = await listAgents(deps.db, p.userId, p.orgId);
+      const agents = (await listAgents(deps.db, p.userId, p.orgId)).filter((a) => a.scope === "workspace");
       const keyed = await w.madeWith(args.idempotency_key, "agent");
       const same = agents.find((a) => a.id === keyed) ?? agents.find((a) => sameName(a.name, args.name));
       if (same) return agentOut(same, true);

@@ -14,6 +14,7 @@ import {
   type MachineRow,
   type MachineView,
   machineView,
+  publishAgentComputer,
   publishMachineAgentsChanged,
   publishMachineUpdated,
   sha256Hex,
@@ -670,14 +671,11 @@ export async function confirmPendingCode(
     event: { type: "machine.paired", machineId: row.id, name: row.name },
   });
   for (const agentId of restored) {
-    await publishOrgEvent(deps.pubsub, {
-      type: "org.broadcast",
-      orgId,
-      event: {
-        type: "agent.computer",
-        agentId,
-        target: { kind: "machine", machineId: row.id, name: row.name, online: false },
-      },
+    await publishAgentComputer(deps.db, deps.pubsub, orgId, agentId, {
+      kind: "machine",
+      machineId: row.id,
+      name: row.name,
+      online: false,
     });
   }
   await publishMachineAgentsChanged(deps.pubsub, orgId);

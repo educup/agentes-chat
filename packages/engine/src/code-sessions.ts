@@ -30,7 +30,7 @@ import {
   schema,
   sql,
 } from "@agenteschat/db";
-import { getAgentCached } from "./agents";
+import { agentsByHandle, getAgentCached } from "./agents";
 import { audienceError, audienceSql, canTalkTo, REACH_COLUMNS, type Speaker, speakerOf } from "./audience";
 import { isComputerBrain } from "./brains/types";
 import { caches } from "./cache";
@@ -274,17 +274,7 @@ export async function admitCodeMembers(db: Executor, orgId: string, channelId: s
   const clean = [...new Set(handles.map((h) => h.toLowerCase()).filter((h) => /^[a-z0-9_.-]+$/.test(h)))];
   if (clean.length === 0) return;
   const list = `{${clean.join(",")}}`;
-  const agents = await db
-    .select({ id: schema.agents.id })
-    .from(schema.agents)
-    .where(
-      and(
-        eq(schema.agents.orgId, orgId),
-        isNull(schema.agents.archivedAt),
-        isNull(schema.agents.deletedAt),
-        sql`lower(${schema.agents.handle}) = any(${list}::text[])`,
-      ),
-    );
+  const { rows: agents } = await agentsByHandle(db, orgId, clean);
   if (agents.length > 0)
     await db
       .insert(channelMembers)
@@ -873,7 +863,7 @@ export async function createCodeSession(
     );
   const repo = parsed ? repoRefName(parsed) : (local as string);
   const agent = await getAgentCached(deps.db, orgId, input.agentId);
-  if (!agent || agent.archivedAt) throw new NotFoundError("Agent not found");
+  if (!agent || agent.archivedAt || agent.scope === "personal") throw new NotFoundError("Agent not found");
   // A session is the agent's work for whoever opens it: only someone it answers opens one (`canTalkTo`).
   if (!canTalkTo(agent, userId, speakerOf(membership))) throw await audienceError(deps.db, agent, userId);
   if (!agent.machineId)

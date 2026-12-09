@@ -287,7 +287,9 @@ async function checkAssignees(
 async function checkAssignee(db: Database, orgId: string, a: WorkActor, scope: TaskScope) {
   if (a.type === "agent") {
     const agent = await getAgent(db, orgId, a.id);
-    if (!agent || agent.archivedAt) throw new ValidationError("That agent does not exist in this organization");
+    if (!agent || agent.archivedAt || agent.scope === "personal") {
+      throw new ValidationError("That agent does not exist in this organization");
+    }
   } else if (!(await getMembership(db, a.id, orgId))) {
     throw new ValidationError("That person is not a member of this organization");
   } else if (!(await personSees(db, a.id, orgId, scope))) {

@@ -135,7 +135,8 @@ export async function exportBundle(
     db
       .select()
       .from(agents)
-      .where(and(eq(agents.orgId, orgId), isNull(agents.archivedAt)))
+      // Personal agents are their owners', whoever exports (ADR 0283 §4).
+      .where(and(eq(agents.orgId, orgId), eq(agents.scope, "workspace"), isNull(agents.archivedAt)))
       .orderBy(asc(agents.createdAt)),
     db
       .select()

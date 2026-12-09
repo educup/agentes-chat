@@ -1181,6 +1181,10 @@ export async function operatorExplainMessage(db: Database, messageId: string, op
           .where(
             and(
               eq(agents.orgId, orgId),
+              // What a person typed names the shared namespace (ADR 0283 §4); their own personal agents too.
+              person
+                ? or(eq(agents.scope, "workspace"), eq(agents.ownerUserId, person))
+                : eq(agents.scope, "workspace"),
               or(inArray(agents.handle, typed), arrayOverlaps(agents.previousHandles, typed)),
             ),
           )

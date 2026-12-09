@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, isNull, lt, schema, sql } from "@agenteschat/db
 import { isConfidential } from "./confidential";
 import { getChannelCached } from "./context";
 import { type ContextDeps, isTrustedMessage, resolveSummaryModel } from "./context/summaries";
+import { isPersonalDm } from "./dms";
 import { publishChannelEvent } from "./events";
 import { mediaOf } from "./media";
 import { replyExcerpt } from "./messages";
@@ -172,7 +173,7 @@ async function askAssessment(
   deps: ContextDeps,
   orgId: string,
   text: string,
-  about?: { agentId: string; runId: string },
+  about: { agentId?: string; runId?: string; threadRootId: string; channelId: string },
   ask: { system: string; schema: Record<string, unknown> } = { system: SYSTEM, schema: OUTPUT_SCHEMA },
 ) {
   try {
@@ -223,9 +224,9 @@ export async function nameWork(
     .from(messages)
     .where(and(eq(messages.orgId, input.orgId), eq(messages.id, input.rootId), isNull(messages.deletedAt)));
   // A confidential thread (ADR 0190) gets no name from a model: a title is read outside the thread.
-  if (!root || isConfidential(root.meta)) return null;
+  if (!root || isConfidential(root.meta) || (await isPersonalDm(deps.db, input.orgId, root.channelId))) return null;
   const { text } = await conversationLines(deps.db, input.orgId, root, true, input.askId ?? undefined);
-  const about = { agentId: input.agentId, runId: input.runId };
+  const about = { agentId: input.agentId, runId: input.runId, threadRootId: root.id, channelId: root.channelId };
   const answer = await askAssessment(deps, input.orgId, text, about, { system: WORK_SYSTEM, schema: WORK_SCHEMA });
   return answer ? { title: cleanAssessedTitle(answer.title), say: cleanWorkSay(answer.say) } : null;
 }
@@ -243,7 +244,13 @@ export async function assessThread(
   if (!root || root.threadId || isConfidential(root.meta)) return null;
   const channel = await getChannelCached(db, orgId, root.channelId);
   // A task's conversation is titled by its task (ADR 0145), a live file's by its file (ADR 0199).
-  if (!channel || channel.kind === "task" || channel.kind === "file") return null;
+  if (
+    !channel ||
+    channel.kind === "task" ||
+    channel.kind === "file" ||
+    (channel.kind === "dm" && (await isPersonalDm(db, orgId, channel.id)))
+  )
+    return null;
   const [row] = await db
     .select()
     .from(threads)
@@ -257,7 +264,7 @@ export async function assessThread(
   const newest = replies.reduce((a, b) => (b.id > a.id ? b : a));
   if (input.messageId && newest.id !== input.messageId) return null;
 
-  const answer = await askAssessment(deps, orgId, text);
+  const answer = await askAssessment(deps, orgId, text, { threadRootId, channelId: root.channelId });
   if (!answer) return null;
   const title = cleanAssessedTitle(answer.title);
   const resolved = answer.resolved === true;

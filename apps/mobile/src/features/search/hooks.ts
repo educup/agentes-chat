@@ -2,27 +2,35 @@ import { useChannels, useDms, useMembers } from "@agenteschat/client";
 import type { SearchDirectory } from "@agenteschat/client/lib/search-filters";
 import { useMemo, useSyncExternalStore } from "react";
 import { readValue, writeValue } from "@/lib/storage";
-import { useDirectory, useOrgId } from "../shared/hooks";
+import { useDirectory, useMeId, useOrgId } from "../shared/hooks";
 
 /** Who and where a search's filters can name (ADR 0123): the workspace's people and agents, my channels and DMs. */
 export function useSearchDirectory(): SearchDirectory {
   const orgId = useOrgId();
+  const viewerId = useMeId();
   const dir = useDirectory();
   const members = useMembers(orgId);
   const channels = useChannels(orgId);
   const dms = useDms(orgId);
   return useMemo<SearchDirectory>(
     () => ({
+      viewerId,
       actors: [
         ...(members.data ?? []).map((m) => ({ type: "person" as const, id: m.userId, name: m.name, handle: m.handle })),
-        ...dir.agents.map((a) => ({ type: "agent" as const, id: a.id, name: a.name, handle: a.handle })),
+        ...dir.agents.map((a) => ({
+          type: "agent" as const,
+          id: a.id,
+          name: a.name,
+          handle: a.handle,
+          ...(a.scope === "personal" ? { personalOwnerId: a.ownerUserId ?? null } : {}),
+        })),
       ],
       places: [
         ...(channels.data ?? []).filter((c) => c.isMember).map((c) => ({ id: c.id, name: c.name })),
         ...(dms.data ?? []).map((d) => ({ id: d.channelId, name: d.with.name, dm: true })),
       ],
     }),
-    [members.data, dir.agents, channels.data, dms.data],
+    [members.data, dir.agents, channels.data, dms.data, viewerId],
   );
 }
 

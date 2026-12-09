@@ -403,7 +403,7 @@ export async function announceWork(pubsub: PubSub | undefined, db: Executor, org
     work: view,
   });
   const { announceAgentStatus } = await import("./agent-status");
-  await announceAgentStatus(pubsub, orgId, view.agentId).catch(() => {});
+  await announceAgentStatus(db, pubsub, orgId, view.agentId).catch(() => {});
 }
 
 type RunLike = Pick<

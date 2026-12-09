@@ -6481,6 +6481,9 @@
   "sidebarAgents.ofOwner": {
     "value": "{{owner}}'s"
   },
+  "sidebarAgents.personalOf": {
+    "value": "{{name}} ({{owner}}'s)"
+  },
   "sidebarFavorites.title": {
     "value": "Favorites"
   },
@@ -14729,6 +14732,18 @@
   },
   "notifications.newSignIn.github": {
     "value": "GitHub account @{{login}} was linked to your account. Not you? Unlink it in your account."
+  },
+  "notifications.personalAgent.handleCeded": {
+    "value": "Your {{name}} is now @{{handle}}: the workspace has an @{{old}}"
+  },
+  "notifications.personalAgent.held": {
+    "value": "An admin paused your {{name}}"
+  },
+  "notifications.personalAgent.released": {
+    "value": "An admin let your {{name}} work again"
+  },
+  "notifications.personalAgent.deleted": {
+    "value": "An admin deleted your {{name}}"
   },
   "notifications.what.mention": {
     "value": "<b>{{name}}</b> mentioned you"
@@ -43282,6 +43297,21 @@
   },
   "errors.agent.ownerRoleUnknown": {
     "value": "That role no longer exists in this workspace. Pick another owner."
+  },
+  "errors.personalAgent.disabled": {
+    "value": "Personal agents are off in this workspace. Ask an admin to turn them on."
+  },
+  "errors.personalAgent.limit": {
+    "value": "You already have {{limit}} personal agents. Archive one to make another."
+  },
+  "errors.personalAgent.dailyLimit": {
+    "value": "You made {{limit}} personal agents today. Try again tomorrow."
+  },
+  "errors.personalAgent.ownerOnly": {
+    "value": "A personal agent talks only to its owner, and only they change it."
+  },
+  "errors.personalAgent.workspaceKey": {
+    "value": "A personal agent can't use one of the workspace's API keys."
   },
   "errors.account.notRestorable": {
     "value": "This account can't be restored anymore."

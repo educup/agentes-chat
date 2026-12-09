@@ -3,7 +3,7 @@ import { and, type Database, eq, inArray, isNull, schema } from "@agenteschat/db
 import { decideProposal, proposeSettings, queueSettle, type SettingsProposalCard } from "./context/proposals";
 import { openPersonAgentDm } from "./dms";
 import { NotFoundError, ValidationError } from "./errors";
-import { publishMessageCreated } from "./events";
+import { publishAgentsChanged, publishMessageCreated } from "./events";
 import { insertMessage, messageView } from "./messages";
 import { requirePermission } from "./organizations";
 import { ensureRightHand, RIGHT_HAND } from "./right-hand";
@@ -31,7 +31,9 @@ export async function proposeChannelMove(
     .select({ id: schema.agents.id })
     .from(schema.agents)
     .where(and(eq(schema.agents.orgId, orgId), eq(schema.agents.builtin, RIGHT_HAND)));
-  const rightHandId = rightHand?.id ?? (await ensureRightHand(db, orgId));
+  const made = rightHand ? null : await ensureRightHand(db, orgId);
+  if (made) await publishAgentsChanged(deps.pubsub, orgId);
+  const rightHandId = rightHand?.id ?? made;
   if (!rightHandId) throw new NotFoundError("The team's right hand isn't here");
   const ids = [input.toChannelId, ...(input.fromChannelId ? [input.fromChannelId] : [])];
   const named = await db

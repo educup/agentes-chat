@@ -825,7 +825,9 @@ interface BrainDeps {
 async function agentBrainAccess(db: Database, userId: string, orgId: string, agentId: string, scope?: unknown) {
   const membership = await requirePermission(db, userId, orgId, "read");
   const agent = await getAgent(db, orgId, agentId);
-  if (!agent || agent.archivedAt) throw new NotFoundError("Agent not found");
+  if (!agent || agent.archivedAt || (agent.scope === "personal" && agent.ownerUserId !== userId)) {
+    throw new NotFoundError("Agent not found");
+  }
   const admin = managesAgent(agent, userId, membership);
   const which: BrainScope | undefined = isRightHand(agent) ? (scope === "mine" ? "mine" : "workspace") : undefined;
   if (which !== "mine" && !admin && !ownsAgent(agent, userId, membership.roleIds)) {

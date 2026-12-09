@@ -330,6 +330,8 @@ export * from "./people-here";
 export * from "./permissions";
 export * from "./person-usage";
 export * from "./person-usage-report";
+export * from "./personal-agents/handles";
+export * from "./personal-agents/manage";
 export * from "./pins";
 export * from "./plan-models";
 export * from "./plan-move";

@@ -675,7 +675,8 @@ export async function loadImportState(
         builtin: agents.builtin,
       })
       .from(agents)
-      .where(eq(agents.orgId, orgId)),
+      // The shared namespace (ADR 0283 §4): a handle only personal agents hold is free to an import, which takes it.
+      .where(and(eq(agents.orgId, orgId), eq(agents.scope, "workspace"))),
     db
       .select({ id: skills.id, slug: skills.slug, deletedAt: skills.deletedAt })
       .from(skills)

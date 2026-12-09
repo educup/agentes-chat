@@ -1,8 +1,9 @@
 import type { PubSub } from "@agenteschat/adapters";
-import { and, type Database, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
+import { and, type Database, type Executor, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
 import { type AgentWork, agentWorkFor, bareWork } from "./agent-work";
+import { getAgentCached } from "./agents";
 import { caches, forgetOrgReads } from "./cache";
-import { publishOrgEvent } from "./events";
+import { publishOrgEvent, publishUserEvent } from "./events";
 import { type PendingReturn, pendingReturns } from "./follow-through";
 import { type Judge, type JudgeGroup, startJudgmentState } from "./judge";
 import { queueLiveActivityRun } from "./live-activity-queue";
@@ -133,7 +134,7 @@ export async function agentStatuses(
   now = new Date(),
 ): Promise<(AgentStatusView & { work: AgentWork | null })[]> {
   await requirePermission(db, actorId, orgId, "read");
-  const [list, sees, work, rightHand, returns] = await Promise.all([
+  const [list, sees, work, rightHand, returns, hidden] = await Promise.all([
     caches.orgReads.getOrLoad(`${orgId}:statuses`, () => loadAgentStatuses(db, orgId, now)) as Promise<
       AgentStatusView[]
     >,
@@ -141,15 +142,28 @@ export async function agentStatuses(
     agentWorkFor(db, actorId, orgId, new Date(now.getTime() - AGENT_HEARTBEAT_FRESH_MS)),
     caches.orgReads.getOrLoad(`${orgId}:right-hand`, () => rightHandId(db, orgId)) as Promise<string | null>,
     pendingReturns(db, actorId, orgId),
+    db
+      .select({ id: agents.id })
+      .from(agents)
+      .where(
+        and(
+          eq(agents.orgId, orgId),
+          eq(agents.scope, "personal"),
+          sql`${agents.ownerUserId} is distinct from ${actorId}`,
+        ),
+      ),
   ]);
   const later = laterWork(returns);
-  return list.map((s) => {
-    const w = work.get(s.agentId) ?? later.get(s.agentId) ?? null;
-    const seen = s.agentId === rightHand ? rightHandFor(s, w) : s;
-    return sees({ agentId: s.agentId, createdByUserId: null })
-      ? { ...seen, work: w }
-      : { ...seen, status: null, work: w && bareWork(w) };
-  });
+  const hiddenIds = new Set(hidden.map((a) => a.id));
+  return list
+    .filter((s) => !hiddenIds.has(s.agentId))
+    .map((s) => {
+      const w = work.get(s.agentId) ?? later.get(s.agentId) ?? null;
+      const seen = s.agentId === rightHand ? rightHandFor(s, w) : s;
+      return sees({ agentId: s.agentId, createdByUserId: null })
+        ? { ...seen, work: w }
+        : { ...seen, status: null, work: w && bareWork(w) };
+    });
 }
 
 /**
@@ -528,9 +542,17 @@ export function lineInEnglish(line: AgentStatusLine): string | null {
  * Tells the apps an agent's presence or line moved (a run started or ended, a line changed): ids only. The workspace's
  * kept statuses and work go first (`forgetOrgReads`), so the reads this event sets off see the change.
  */
-export async function announceAgentStatus(pubsub: PubSub | undefined, orgId: string, agentId: string) {
+export async function announceAgentStatus(db: Executor, pubsub: PubSub | undefined, orgId: string, agentId: string) {
   await forgetOrgReads(pubsub, orgId);
-  await publishOrgEvent(pubsub, { type: "org.broadcast", orgId, event: { type: "agent.status", orgId, agentId } });
+  if (!pubsub) return;
+  const agent = await getAgentCached(db, orgId, agentId);
+  if (!agent) return;
+  const event = { type: "agent.status", orgId, agentId };
+  if (agent.scope === "personal") {
+    if (agent.ownerUserId) await publishUserEvent(pubsub, orgId, agent.ownerUserId, event);
+  } else {
+    await publishOrgEvent(pubsub, { type: "org.broadcast", orgId, event });
+  }
 }
 
 // ── The line picked for a run (ADR 0084 §8–10) ─────────────────────────────
@@ -727,7 +749,7 @@ export async function startRunStatus(
   const busy = (pick?.heavy ?? 0) >= AGENT_HEAVY_PROBABILITY;
   const wrote = await writeAutoLine(deps, run, chosen ?? null, { busy, now, keepOwn: true });
   // Its run started: the presence moved even when the line stays (the agent's own words, another run's).
-  await announceAgentStatus(deps.pubsub, run.orgId, run.agentId).catch(() => {});
+  await announceAgentStatus(deps.db, deps.pubsub, run.orgId, run.agentId).catch(() => {});
   // What it does now, on the phone of the person behind it (ADR 0210).
   if (chosen && wrote) await queueLiveActivityRun(deps.db, run).catch(() => {});
 }
@@ -860,7 +882,7 @@ export async function followWork(
     const still = await stillFits(deps.judge, ctx, a.text, act.text).catch(() => null);
     const stale = still !== null && still < AGENT_LINE_STALE_BELOW;
     if (stale && (await writeAutoLine(deps, target, act, { now, keepOwn: false }))) {
-      await announceAgentStatus(deps.pubsub, ctx.orgId, ctx.agentId).catch(() => {});
+      await announceAgentStatus(deps.db, deps.pubsub, ctx.orgId, ctx.agentId).catch(() => {});
       await queueLiveActivityRun(deps.db, target).catch(() => {});
     }
     return;
@@ -877,7 +899,7 @@ export async function followWork(
   if (mine && a.kind === act.kind && a.subject === act.subject) return;
   if (a.at && now.getTime() - a.at.getTime() < AGENT_LINE_EVERY_MS) return;
   if (await writeAutoLine(deps, target, act, { now, keepOwn: true })) {
-    await announceAgentStatus(deps.pubsub, ctx.orgId, ctx.agentId).catch(() => {});
+    await announceAgentStatus(deps.db, deps.pubsub, ctx.orgId, ctx.agentId).catch(() => {});
     await queueLiveActivityRun(deps.db, { ...target, background: run?.background }).catch(() => {});
   }
 }
@@ -978,7 +1000,7 @@ export function createSetStatusToolSource(deps: { pubsub?: PubSub } = {}): ToolS
               },
         )
         .where(and(eq(agents.orgId, ctx.orgId), eq(agents.id, ctx.agentId)));
-      await announceAgentStatus(deps.pubsub, ctx.orgId, ctx.agentId);
+      await announceAgentStatus(ctx.db, deps.pubsub, ctx.orgId, ctx.agentId);
       // Its own words, on the phone of the person behind its run (ADR 0210).
       if (ctx.runId) await queueLiveActivityRun(ctx.db, { id: ctx.runId, orgId: ctx.orgId }).catch(() => {});
       return { content: text ? "Status set." : "Status cleared." };

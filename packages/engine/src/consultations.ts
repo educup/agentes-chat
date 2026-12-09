@@ -162,7 +162,15 @@ async function reachableAgent(ctx: ToolContext, input: unknown, ai?: AiCheck, pu
   const [target] = await db
     .select()
     .from(agents)
-    .where(and(eq(agents.orgId, ctx.orgId), eq(agents.handle, handle), isNull(agents.archivedAt)));
+    // The shared namespace (ADR 0283 §4): no run asks someone's personal agent by its handle here.
+    .where(
+      and(
+        eq(agents.orgId, ctx.orgId),
+        eq(agents.scope, "workspace"),
+        eq(agents.handle, handle),
+        isNull(agents.archivedAt),
+      ),
+    );
   if (!target) return { refused: refuse(await noAgentText(ctx, [handle], { viaAgent: true })) };
   if (target.id === ctx.agentId) return { refused: refuse("That is you: answer it yourself.") };
   const behind = await personBehindCall(ctx);

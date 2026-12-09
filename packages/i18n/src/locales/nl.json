@@ -2611,7 +2611,8 @@
     "count_one": "{{count}} agent",
     "count_other": "{{count}} agents",
     "workingIn": "aan het werk in #{{channel}}",
-    "ofOwner": "van {{owner}}"
+    "ofOwner": "van {{owner}}",
+    "personalOf": "{{name}} (van {{owner}})"
   },
   "sidebarFavorites": {
     "title": "Favorieten",
@@ -6041,6 +6042,12 @@
       "lineBare": "Je account is ingelogd op een ander apparaat",
       "app": "agentes-app",
       "github": "GitHub-account @{{login}} is aan je account gekoppeld. Was jij het niet? Ontkoppel het in je account."
+    },
+    "personalAgent": {
+      "handleCeded": "Je {{name}} heet nu @{{handle}}: de workspace heeft een @{{old}}",
+      "held": "Een admin heeft je {{name}} gepauzeerd",
+      "released": "Een admin heeft je {{name}} weer vrijgegeven",
+      "deleted": "Een admin heeft je {{name}} verwijderd"
     },
     "what": {
       "mention": "<b>{{name}}</b> heeft je vermeld",
@@ -17731,6 +17738,13 @@
       "undoSkillsAdmins": "Alleen wie de agent mag bewerken, kan een wijziging in de skills ongedaan maken of opnieuw doen.",
       "ownerBoth": "De eigenaar is een persoon of een rol, niet allebei. Kies er één.",
       "ownerRoleUnknown": "Die rol bestaat niet meer in deze werkruimte. Kies een andere eigenaar."
+    },
+    "personalAgent": {
+      "disabled": "Persoonlijke agents staan uit in deze workspace. Vraag een admin om ze aan te zetten.",
+      "limit": "Je hebt al {{limit}} persoonlijke agents. Archiveer er een om een nieuwe te maken.",
+      "dailyLimit": "Je hebt vandaag {{limit}} persoonlijke agents gemaakt. Probeer het morgen opnieuw.",
+      "ownerOnly": "Een persoonlijke agent praat alleen met zijn eigenaar, en alleen die past hem aan.",
+      "workspaceKey": "Een persoonlijke agent kan geen API-sleutel van de workspace gebruiken."
     },
     "account": {
       "notRestorable": "Dit account kan niet meer hersteld worden.",

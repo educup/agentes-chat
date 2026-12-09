@@ -205,7 +205,7 @@ async function readOthersInstructions(db: Database, orgId: string, person: strin
       editorRoleIds: agents.editorRoleIds,
     })
     .from(agents)
-    .where(and(eq(agents.orgId, orgId), inArray(agents.handle, handles)));
+    .where(and(eq(agents.orgId, orgId), eq(agents.scope, "workspace"), inArray(agents.handle, handles)));
   return read.some((a) => othersEditAgent(a, person));
 }
 

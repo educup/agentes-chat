@@ -1,10 +1,11 @@
 import type { PubSub } from "@agenteschat/adapters";
-import { and, type Database, eq, gte, inArray, schema, sql } from "@agenteschat/db";
+import { and, type Database, type Executor, eq, gte, inArray, schema, sql } from "@agenteschat/db";
 import { recordAudit } from "./audit";
 import { runBrainOf } from "./brains/select";
 import { canceledBy, mayStopRun, runRequester } from "./cancel";
 import { catchUpText } from "./catch-up";
 import { ANSWER_ANYWAY_MS, type ClosedNote } from "./catch-up-triage";
+import { isConfidential, threadIsConfidential } from "./confidential";
 import { settleHandedWorkTrace } from "./consultations";
 import { ConflictError, ForbiddenError, NotFoundError } from "./errors";
 import { publishChannelEvent } from "./events";
@@ -18,6 +19,7 @@ import { ACTIVE_RUN_STATUSES, takeInbox } from "./run-inbox";
 import { placeAfter } from "./run-scope";
 import { runState } from "./run-state";
 import { continuableEnd, replyThreadOf } from "./runs";
+import { standingRefusal } from "./standing";
 import { announceWork, reopenWork, updatesThreadOf } from "./works";
 
 const { agentRuns, agents, messages, channels, users } = schema;
@@ -46,6 +48,8 @@ export async function continueRun(
     .select({
       run: agentRuns,
       ownerUserId: agents.ownerUserId,
+      scope: agents.scope,
+      archivedAt: agents.archivedAt,
       ownerRoleId: agents.ownerRoleId,
       requester: runRequester,
       request: messages.body,
@@ -57,6 +61,8 @@ export async function continueRun(
     .leftJoin(channels, eq(channels.id, agentRuns.channelId))
     .where(and(eq(agentRuns.id, runId), eq(agentRuns.orgId, orgId)));
   if (!row) throw new NotFoundError("Run not found");
+  const personal = row.scope === "personal";
+  if (personal && (row.ownerUserId !== userId || row.archivedAt)) throw new NotFoundError("Run not found");
   const stopped = row.run;
   const carriedAtStart = stopped.transcript as unknown as Transcript | null;
   // A catch-up the check skipped (ADR 0136): "Responder mesmo assim" on its note, for everyone who asked in it too.
@@ -97,6 +103,22 @@ export async function continueRun(
   const threadRootId =
     work?.how === "handed" ? stopped.threadRootId : ((work ? updatesThreadOf(work) : null) ?? place.threadRootId);
   const roots = [...new Set([stopped.threadRootId, threadRootId])];
+  const checkPersonal = async (tx: Executor) => {
+    if (!personal) return;
+    if (
+      reply.authorType !== "agent" ||
+      reply.authorAgentId !== stopped.agentId ||
+      reply.channelId !== stopped.channelId ||
+      (reply.agentRunId !== stopped.id && !(skipped && reply.meta.usageWait)) ||
+      isConfidential(reply.meta) ||
+      !(await personCanPost(tx, orgId, userId, stopped.channelId)) ||
+      (await personalContinuationSealed(tx, orgId, [...roots, reply.threadId ?? reply.id]))
+    )
+      throw notContinuable();
+    const refusal = await standingRefusal(tx, orgId, stopped.agentId);
+    if (refusal) throw refusal;
+  };
+  await checkPersonal(db);
   // A DM is one conversation; a channel's are its threads.
   const inConversation = row.channelKind === "dm" ? undefined : inArray(agentRuns.threadRootId, roots);
   const [busy] = await db
@@ -142,6 +164,7 @@ export async function continueRun(
   if (skipped) transcript.answerOwed = true;
   const newRunId = Bun.randomUUIDv7();
   const created = await db.transaction(async (tx) => {
+    await checkPersonal(tx);
     // One continuation per stopped reply: it is the new run's trigger, unique per agent.
     const [inserted] = await tx
       .insert(agentRuns)
@@ -170,6 +193,7 @@ export async function continueRun(
     if (work) await reopenWork(tx, work.id);
     // A skipped note says who asked for the answer, in its own words ("Ana pediu para eu responder mesmo assim").
     const mark = JSON.stringify({
+      ...(personal ? { continuedFromRunId: stopped.id } : {}),
       continuedRunId: newRunId,
       continuedByUserId: userId,
       ...(skipped ? { continuedByName: person?.name ?? "" } : {}),
@@ -177,7 +201,9 @@ export async function continueRun(
     await tx
       .update(messages)
       .set({
-        meta: sql`jsonb_set(${messages.meta}, array[${ending}::text], (${messages.meta}->${ending}::text) || ${mark}::jsonb)`,
+        meta: sql`jsonb_set(${messages.meta}, array[${ending}::text],
+          (case when jsonb_typeof(${messages.meta}->${ending}::text) = 'object'
+            then ${messages.meta}->${ending}::text else '{}'::jsonb end) || ${mark}::jsonb)`,
       })
       .where(and(eq(messages.orgId, orgId), eq(messages.id, reply.id)));
     // Overruled: for a while no check skips this agent's catch-ups here, and the workspace's bar learns from it.
@@ -223,6 +249,49 @@ export async function continueRun(
   // The new run shows as any live run: "pensando…" right away.
   await publishChannelEvent(deps.pubsub, { type: "agent.thinking", ...where, runId: newRunId });
   return { runId: newRunId };
+}
+
+const personalContinuationSealed = async (db: Executor, orgId: string, roots: string[]) =>
+  (await Promise.all([...new Set(roots)].map((root) => threadIsConfidential(db, orgId, root)))).some(Boolean);
+
+/** Only the owner-authorized continuation written by continueRun may use an agent reply as its trigger. */
+export async function allowsPersonalContinuation(
+  db: Executor,
+  run: typeof agentRuns.$inferSelect,
+  ownerId: string | null,
+  reply: Awaited<ReturnType<typeof getMessage>>,
+) {
+  if (
+    !ownerId ||
+    reply?.authorType !== "agent" ||
+    reply.authorAgentId !== run.agentId ||
+    reply.channelId !== run.channelId ||
+    isConfidential(reply.meta) ||
+    reply.deletedAt
+  )
+    return false;
+  for (const ending of ["usageWait", "canceled", "workEnd", "stepLimit"]) {
+    const mark = reply.meta[ending] as
+      | { continuedRunId?: string; continuedByUserId?: string; continuedFromRunId?: string }
+      | undefined;
+    if (mark?.continuedRunId !== run.id || mark.continuedByUserId !== ownerId || !mark.continuedFromRunId) continue;
+    const [stopped] = await db
+      .select({ root: agentRuns.threadRootId })
+      .from(agentRuns)
+      .where(
+        and(
+          eq(agentRuns.id, mark.continuedFromRunId),
+          eq(agentRuns.orgId, run.orgId),
+          eq(agentRuns.agentId, run.agentId),
+          eq(agentRuns.channelId, run.channelId),
+        ),
+      );
+    return (
+      !!stopped &&
+      !(await personalContinuationSealed(db, run.orgId, [stopped.root, run.threadRootId, reply.threadId ?? reply.id]))
+    );
+  }
+  return false;
 }
 
 /** The note of a catch-up the check skipped: it says why, and is where "Responder mesmo assim" goes on from. */
@@ -306,7 +375,10 @@ export async function restartAfterStopAndSend(
   if (!stopped || !by || candidates.length === 0) return null;
   // A model brain reads a "Parar e mandar" mid-task (its call is cut); only a computer brain is restarted.
   // The brain the stopped run thought with (a mission's may differ), the agent's before its first turn.
-  const [agent] = await db.select({ brain: agents.brain }).from(agents).where(eq(agents.id, stopped.agentId));
+  const [agent] = await db
+    .select({ brain: agents.brain, scope: agents.scope, owner: agents.ownerUserId })
+    .from(agents)
+    .where(eq(agents.id, stopped.agentId));
   if (!agent || runBrainOf(stopped, agent) === "model") return null;
   const [said] = await db
     .select()
@@ -326,6 +398,18 @@ export async function restartAfterStopAndSend(
   const line = `[${person?.name ?? "A person"} stopped you to say this:]\n\n${said.body}`;
   // It goes on where the stopped run answers, wherever the message that stopped it is (ADR 0214).
   const place = placeAfter(stopped, said);
+  if (
+    agent.scope === "personal" &&
+    (by !== agent.owner ||
+      isConfidential(said.meta) ||
+      (await personalContinuationSealed(db, stopped.orgId, [
+        stopped.threadRootId,
+        place.threadRootId,
+        said.threadId ?? said.id,
+      ])) ||
+      (await standingRefusal(db, stopped.orgId, stopped.agentId)))
+  )
+    return null;
   const newRunId = Bun.randomUUIDv7();
   const created = await db
     .transaction(async (tx) => {

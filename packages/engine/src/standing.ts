@@ -5,6 +5,7 @@ import { enqueueAccountContact } from "./account-contacts";
 import { recordAudit } from "./audit";
 import { profileIdOfKey } from "./browser/profiles";
 import { caches } from "./cache";
+import { confidentialThreadSql } from "./confidential";
 import { ForbiddenError } from "./errors";
 import { publishOrgEvent } from "./events";
 import type { Judge } from "./judge";
@@ -305,7 +306,7 @@ async function agentHold(
   orgId: string,
   agentId: string,
   fresh = false,
-): Promise<{ reason: string | null } | null> {
+): Promise<{ reason: string | null; admin?: boolean } | null> {
   // A shared browser profile's stream goes by "profile:<id>": no agent, so no hold of its own (and no row to ask for).
   if (profileIdOfKey(agentId)) return null;
   const load = async () => {
@@ -314,13 +315,24 @@ async function agentHold(
     const seatOfIt = sql`${agents.builtin} = ${RIGHT_HAND} and exists (select 1 from ${rightHandSeats} s
       where s.id = ${agentId}::uuid and s.org_id = ${agents.orgId})`;
     const [row] = await db
-      .select({ heldAt: agents.operatorHoldAt, reason: agents.operatorHoldReason })
+      .select({
+        heldAt: agents.operatorHoldAt,
+        reason: agents.operatorHoldReason,
+        // A personal agent held by an admin, or by the workspace's switch turned off (ADR 0283 §9), computed here.
+        adminHeld: sql<boolean>`(${agents.scope} = 'personal' and (${agents.adminHoldAt} is not null
+          or coalesce((select (os.personal_agents ->> 'enabled')::boolean = false from ${schema.organizationSettings} os
+            where os.org_id = ${agents.orgId}), false)))`,
+      })
       .from(agents)
       .where(and(eq(agents.orgId, orgId), sql`(${agents.id} = ${agentId}::uuid or (${seatOfIt}))`));
-    return row?.heldAt ? { reason: row.reason } : null;
+    if (row?.heldAt) return { reason: row.reason };
+    return row?.adminHeld ? { reason: null, admin: true } : null;
   };
   if (fresh) return load();
-  return (await caches.standing.getOrLoad(`${orgId}:${agentId}`, load)) as { reason: string | null } | null;
+  return (await caches.standing.getOrLoad(`${orgId}:${agentId}`, load)) as {
+    reason: string | null;
+    admin?: boolean;
+  } | null;
 }
 
 /**
@@ -338,6 +350,8 @@ export async function standingRefusal(
   if (refusal) return refusal;
   const hold = agentId ? await agentHold(db, orgId, agentId, options.fresh === true) : null;
   if (!hold) return null;
+  // The workspace's own hold of a personal agent says no kind: its owner reads who held it on the agent's page.
+  if (hold.admin) return new AgentHeldError();
   return new AgentHeldError(cloudNotices ? agentHoldKind(hold.reason) : undefined);
 }
 
@@ -359,6 +373,31 @@ export function standingJudge(db: Database, judge: Judge): Judge {
     },
     async ask(request) {
       await assertCanWork(db, request.orgId);
+      if (request.agentId || request.runId) {
+        const { agentRuns } = schema;
+        const [privateSource] = await db
+          .select({ id: agents.id })
+          .from(agents)
+          .leftJoin(
+            agentRuns,
+            and(
+              eq(agentRuns.orgId, agents.orgId),
+              eq(agentRuns.agentId, agents.id),
+              sql`${agentRuns.id} = ${request.runId ?? null}::uuid`,
+            ),
+          )
+          .where(
+            and(
+              eq(agents.orgId, request.orgId),
+              sql`(
+            (${agents.scope} = 'personal' and (${agents.id} = ${request.agentId ?? null}::uuid or ${agentRuns.id} is not null))
+            or ${confidentialThreadSql(sql`${agentRuns.orgId}`, sql`${agentRuns.threadRootId}`)}
+          )`,
+            ),
+          )
+          .limit(1);
+        if (privateSource) throw new ForbiddenError("This judge cannot read a private run");
+      }
       return judge.ask(request);
     },
   };

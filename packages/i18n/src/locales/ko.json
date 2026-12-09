@@ -2519,7 +2519,8 @@
     "newAgent": "새 에이전트",
     "count_other": "에이전트 {{count}}개",
     "workingIn": "#{{channel}}에서 작업 중",
-    "ofOwner": "{{owner}}님의"
+    "ofOwner": "{{owner}}님의",
+    "personalOf": "{{name}} ({{owner}} 님의)"
   },
   "sidebarFavorites": {
     "title": "즐겨찾기",
@@ -5785,6 +5786,12 @@
       "lineBare": "다른 기기에서 내 계정에 로그인했어요",
       "app": "agentes 앱",
       "github": "GitHub 계정 @{{login}}이(가) 내 계정에 연결됐어요. 본인이 아니라면 내 계정에서 연결을 해제하세요."
+    },
+    "personalAgent": {
+      "handleCeded": "내 {{name}}은(는) 이제 @{{handle}}이에요: 워크스페이스에 @{{old}}이(가) 있어요",
+      "held": "관리자가 내 {{name}}을(를) 일시 중지했어요",
+      "released": "관리자가 내 {{name}}의 일시 중지를 풀었어요",
+      "deleted": "관리자가 내 {{name}}을(를) 삭제했어요"
     },
     "what": {
       "mention": "<b>{{name}}</b>이(가) 나를 멘션했어요",
@@ -17008,6 +17015,13 @@
       "undoSkillsAdmins": "스킬 변경은 에이전트를 편집할 수 있는 사람만 되돌리거나 다시 할 수 있어요.",
       "ownerBoth": "소유자는 사람이나 역할 중 하나만 될 수 있어요. 하나를 선택하세요.",
       "ownerRoleUnknown": "이 워크스페이스에 그 역할이 더 이상 없어요. 다른 소유자를 선택하세요."
+    },
+    "personalAgent": {
+      "disabled": "이 워크스페이스에서는 개인 에이전트가 꺼져 있어요. 관리자에게 켜 달라고 요청하세요.",
+      "limit": "개인 에이전트가 이미 {{limit}}개 있어요. 새로 만들려면 하나를 보관하세요.",
+      "dailyLimit": "오늘 개인 에이전트를 {{limit}}개 만들었어요. 내일 다시 시도하세요.",
+      "ownerOnly": "개인 에이전트는 주인하고만 대화하며, 주인만 바꿀 수 있어요.",
+      "workspaceKey": "개인 에이전트는 워크스페이스의 API 키를 쓸 수 없어요."
     },
     "account": {
       "notRestorable": "이 계정은 더 이상 복원할 수 없어요.",

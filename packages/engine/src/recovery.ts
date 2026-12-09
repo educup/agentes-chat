@@ -354,7 +354,7 @@ async function failInterrupted(deps: RecoveryDeps, run: AgentRun, at: SweepTime)
   if (deps.pubsub && result.message) await publishMessageCreated(deps.pubsub, messageView(result.message));
   // Its worker died: its line went with the heartbeat already (ADR 0084 §11); the apps refresh now, and so does the
   // Live Activity of the person behind it (ADR 0210).
-  await announceAgentStatus(deps.pubsub, run.orgId, run.agentId).catch(() => {});
+  await announceAgentStatus(deps.db, deps.pubsub, run.orgId, run.agentId).catch(() => {});
   await queueLiveActivityRun(db, run).catch(() => {});
   await publishChannelEvent(deps.pubsub, {
     type: "agent.run",

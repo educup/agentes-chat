@@ -2695,7 +2695,8 @@
     "count_many": "{{count}} agentes",
     "count_other": "{{count}} agentes",
     "workingIn": "trabajando en #{{channel}}",
-    "ofOwner": "de {{owner}}"
+    "ofOwner": "de {{owner}}",
+    "personalOf": "{{name}} (de {{owner}})"
   },
   "sidebarFavorites": {
     "title": "Favoritos",
@@ -6234,6 +6235,12 @@
       "lineBare": "Tu cuenta inició sesión en otro dispositivo",
       "app": "app de agentes",
       "github": "La cuenta de GitHub @{{login}} se vinculó a tu cuenta. ¿No fuiste tú? Desvincúlala en tu cuenta."
+    },
+    "personalAgent": {
+      "handleCeded": "Tu {{name}} ahora es @{{handle}}: el workspace tiene un @{{old}}",
+      "held": "Un admin pausó tu {{name}}",
+      "released": "Un admin volvió a activar tu {{name}}",
+      "deleted": "Un admin eliminó tu {{name}}"
     },
     "what": {
       "mention": "<b>{{name}}</b> te mencionó",
@@ -18178,6 +18185,13 @@
       "undoSkillsAdmins": "Solo quien puede editar el agente puede deshacer o rehacer un cambio en sus habilidades.",
       "ownerBoth": "El responsable es una persona o un rol, no ambos. Elige uno.",
       "ownerRoleUnknown": "Ese rol ya no existe en este espacio de trabajo. Elige otro responsable."
+    },
+    "personalAgent": {
+      "disabled": "Los agentes personales están desactivados en este workspace. Pide a un admin que los active.",
+      "limit": "Ya tienes {{limit}} agentes personales. Archiva uno para crear otro.",
+      "dailyLimit": "Creaste {{limit}} agentes personales hoy. Inténtalo de nuevo mañana.",
+      "ownerOnly": "Un agente personal solo habla con su dueño, y solo esa persona lo cambia.",
+      "workspaceKey": "Un agente personal no puede usar una clave de API del workspace."
     },
     "account": {
       "notRestorable": "Esta cuenta ya no se puede restaurar.",

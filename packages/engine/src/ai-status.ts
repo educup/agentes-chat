@@ -1,4 +1,4 @@
-import { and, asc, type Executor, eq, inArray, isNull, ne, schema } from "@agenteschat/db";
+import { and, asc, type Executor, eq, inArray, isNull, ne, or, schema } from "@agenteschat/db";
 import { ensureOpenRouterModels, isAutoModel, routerModelOf } from "@agenteschat/providers";
 import type { Agent } from "./agents";
 import { type AutoLine, autoLine, autoModelFor, autoProvider } from "./auto-model";
@@ -346,11 +346,17 @@ const agentFields = {
   brainAccountPinned: schema.agents.brainAccountPinned,
 };
 
-const activeAgents = (db: Executor, orgId: string) =>
+const activeAgents = (db: Executor, orgId: string, viewer?: string) =>
   db
     .select(agentFields)
     .from(schema.agents)
-    .where(and(eq(schema.agents.orgId, orgId), isNull(schema.agents.archivedAt)))
+    .where(
+      and(
+        eq(schema.agents.orgId, orgId),
+        isNull(schema.agents.archivedAt),
+        or(eq(schema.agents.scope, "workspace"), viewer ? eq(schema.agents.ownerUserId, viewer) : undefined),
+      ),
+    )
     .orderBy(asc(schema.agents.createdAt));
 
 /**
@@ -360,7 +366,7 @@ const activeAgents = (db: Executor, orgId: string) =>
  */
 export async function orgAiStatus(deps: AiStatusDeps, orgId: string, viewer?: string) {
   const states = await Promise.all(
-    (await activeAgents(deps.db, orgId)).map(async (a) => {
+    (await activeAgents(deps.db, orgId, viewer)).map(async (a) => {
       const shown = await agentAiState(deps, a, undefined, viewer);
       const background = isRightHand(a) ? (await backgroundAiState(deps, a)).state : shown.state;
       return { agentId: a.id, ...shown, ...(background === shown.state ? {} : { background }) };

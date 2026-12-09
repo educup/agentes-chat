@@ -507,6 +507,7 @@ export async function setAgentChannels(
   const membership = await requireActiveMembership(db, actorId, orgId);
   const agent = await getAgent(db, orgId, agentId);
   if (!agent || agent.archivedAt) throw new NotFoundError("Agent not found");
+  if (agent.scope === "personal" && input.length > 0) throw new NotFoundError("Agent not found");
   const admin = managesAgent(agent, actorId, membership);
   if (!admin && !ownsAgent(agent, actorId, membership.roleIds)) {
     throw new ForbiddenError("Only an admin or the agent's owner can change where it works");
@@ -718,6 +719,7 @@ export async function updateChannel(
               eq(channelMembers.orgId, orgId),
               eq(channelMembers.channelId, channelId),
               eq(channelMembers.agentId, input.leadAgentId),
+              eq(agents.scope, "workspace"),
               isNull(agents.archivedAt),
             ),
           )
@@ -852,6 +854,9 @@ export async function listRuns(
     .where(
       and(
         eq(agentRuns.orgId, orgId),
+        sql`not exists (select 1 from ${agents} pa where pa.org_id = ${agentRuns.orgId}
+          and pa.id = ${agentRuns.agentId} and pa.scope = 'personal'
+          and pa.owner_user_id is distinct from ${actorId})`,
         options.agentId ? eq(agentRuns.agentId, options.agentId) : undefined,
         options.runId ? eq(agentRuns.id, options.runId) : undefined,
         options.status ? sql`${agentRuns.status}::text = ${options.status}` : undefined,
@@ -935,9 +940,15 @@ export async function getRun(db: Database, actorId: string, orgId: string, runId
     .from(agentRuns)
     .where(and(eq(agentRuns.id, runId), eq(agentRuns.orgId, orgId)));
   if (!run) throw new NotFoundError("Run not found");
+  const [agent] = await db
+    .select({ scope: agents.scope, owner: agents.ownerUserId })
+    .from(agents)
+    .where(and(eq(agents.id, run.agentId), eq(agents.orgId, orgId)));
+  if (agent?.scope === "personal" && agent.owner !== actorId) throw new NotFoundError("Run not found");
   await requireUsageAccess(db, actorId, orgId, run.agentId);
   const [summary] = await listRuns(db, actorId, orgId, { agentId: run.agentId, runId });
-  if (!summary || summary.private) return { run: summary, steps: [] };
+  if (!summary) throw new NotFoundError("Run not found");
+  if (summary.private) return { run: summary, steps: [] };
   const steps = await db
     .select({
       seq: agentRunSteps.seq,

@@ -21,6 +21,7 @@ import { agentLineRank, frontOfLine } from "./computer-queue";
 import { dmAgents, isAgentOnlyDm } from "./dms";
 import { getMessage, type Message } from "./messages";
 import { enqueue } from "./outbox";
+import { personalMessageSql } from "./personal-agents/manage";
 import { routineCreatorOf } from "./requester";
 import { rightHandReaches } from "./right-hand";
 import { holdsMessages } from "./run-hold";
@@ -150,6 +151,22 @@ export async function startOrJoinRun(
 ): Promise<{ created: AgentRun } | { joined: string } | null> {
   const place = options.after ? placeAfter(options.after, message) : null;
   const threadRootId = place?.threadRootId ?? message.threadId ?? message.id;
+  const [eligible] = await tx
+    .select({ id: agents.id })
+    .from(agents)
+    .where(
+      and(
+        eq(agents.orgId, message.orgId),
+        eq(agents.id, agentId),
+        personalMessageSql(
+          sql`${agentId}::uuid`,
+          sql`${message.orgId}::uuid`,
+          sql`${message.id}::uuid`,
+          sql`${threadRootId}::uuid`,
+        ),
+      ),
+    );
+  if (!eligible) return null;
   // Where the message reaches the agent's runs from (`joinsRun`): the main timeline, new there or handed on from a run
   // that answered there; otherwise only its own conversation, a thread or the one handed on into the thread under it.
   const main: Arrival | null =

@@ -139,8 +139,17 @@ export const agents = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: "cascade" }),
     name: text().notNull(),
-    /** Lower-case handle used in @mentions, unique per organization. */
+    /**
+     * Lower-case handle used in @mentions: unique among the workspace's agents (the shared namespace, with people's
+     * handles checked in code) and, for a personal agent, among its owner's (ADR 0283 §3). The two partial indexes below.
+     */
     handle: text().notNull(),
+    /**
+     * Whose agent it is (ADR 0283 §1): `workspace` (every agent made before) or `personal`, one person's own, with its
+     * owner as its only audience, no editors, never consulted for others, its handle in its owner's namespace. Checked
+     * in SQL (`agents_scope`, `agents_personal_shape`), independent of its brain.
+     */
+    scope: text().$type<"workspace" | "personal">().notNull().default("workspace"),
     /**
      * Handles it had before a rename, oldest first: what names one (a mention, a tool's input, an old message)
      * still reaches it (`currentHandles` in packages/engine/src/agents.ts), and no one else may take one. Checked
@@ -323,6 +332,13 @@ export const agents = pgTable(
      */
     operatorHoldAt: timestamp({ withTimezone: true }),
     operatorHoldReason: text(),
+    /**
+     * Held by a workspace admin (ADR 0283 §9), for a personal agent only: it starts nothing, its owner reads who held
+     * it and can't lift it. Apart from the operator's hold above, which is the server's and invisible to the workspace.
+     * `admin_hold_by` is who held it (no foreign key: it stays named if that person leaves).
+     */
+    adminHoldAt: timestamp({ withTimezone: true }),
+    adminHoldBy: text(),
     /** Its group in the sidebar (ADR 0083); null = none. Deleting the group sets it back to null. */
     groupId: uuid().references(() => agentGroups.id, { onDelete: "set null" }),
     /** Order inside its group. */
@@ -378,10 +394,23 @@ export const agents = pgTable(
     deletedAt: timestamp({ withTimezone: true }),
   },
   (t) => [
-    unique().on(t.orgId, t.handle),
+    // Two namespaces (ADR 0283 §3): the workspace's agents among themselves, and each owner's personal agents.
+    uniqueIndex("agents_workspace_handle").on(t.orgId, t.handle).where(sql`${t.scope} = 'workspace'`),
+    uniqueIndex("agents_personal_handle").on(t.orgId, t.ownerUserId, t.handle).where(sql`${t.scope} = 'personal'`),
     unique().on(t.orgId, t.id),
     uniqueIndex("agents_one_right_hand").on(t.orgId).where(sql`${t.builtin} = 'right_hand'`),
     check("agents_one_owner", sql`${t.ownerUserId} is null or ${t.ownerRoleId} is null`),
+    check("agents_scope", sql`${t.scope} in ('workspace', 'personal')`),
+    // A personal agent answers its owner alone (ADR 0283 §1): every path that reads the audience already says so. Its
+    // owner goes null only once it is archived (a deleted account, after its personal agents were archived).
+    check(
+      "agents_personal_shape",
+      sql`${t.scope} <> 'personal' or (${t.ownerRoleId} is null and ${t.builtin} is null
+        and ${t.audienceMode} = 'owner' and cardinality(${t.audienceUserIds}) = 0
+        and cardinality(${t.audienceRoleIds}) = 0 and not ${t.consultable} and not ${t.planForOthers}
+        and cardinality(${t.editorUserIds}) = 0 and cardinality(${t.editorRoleIds}) = 0
+        and (${t.ownerUserId} is not null or ${t.archivedAt} is not null))`,
+    ),
     // Machines are only soft-deleted (and `deleteMachine` clears this column first).
     foreignKey({ columns: [t.orgId, t.machineId], foreignColumns: [machines.orgId, machines.id] }),
     // No action (a composite SET NULL would null `org_id` too): code clears it before an account row goes.
@@ -487,6 +516,12 @@ export const organizationSettings = pgTable("organization_settings", {
    * (`machines.spill_own`, ADR 0233). An admin turns it off for everyone; on without a row.
    */
   devicesHelp: boolean().notNull().default(true),
+  /**
+   * Personal agents (ADR 0283 §2, §8, §9): `enabled` lets any member create agents of their own (on without a row or
+   * without the key); the rest (`workspaceKey`, `monthlyBudgetNanoUsd`, `perPerson`) is read by later phases of that
+   * ADR. Validated in code (`personalAgentSettings`).
+   */
+  personalAgents: jsonb().$type<PersonalAgentSettings>().notNull().default({}),
   updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -507,6 +542,18 @@ export interface AgentSetup {
   contextTokens?: number | null;
   /** Its Autonomia (`agents.mission_command_approval`); null: the default. */
   autonomy?: string | null;
+}
+
+/**
+ * The workspace's switches for personal agents (ADR 0283 §9), each optional: a missing one is its default.
+ * `enabled` (on): members may create them, and off holds every one at read. `workspaceKey` (off) with
+ * `monthlyBudgetNanoUsd` and `perPerson` belong to later phases of that ADR.
+ */
+export interface PersonalAgentSettings {
+  enabled?: boolean;
+  workspaceKey?: boolean;
+  monthlyBudgetNanoUsd?: number | null;
+  perPerson?: number | null;
 }
 
 /**

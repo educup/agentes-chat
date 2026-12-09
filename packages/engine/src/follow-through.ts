@@ -423,7 +423,7 @@ export function createFollowUpToolSource(deps: { pubsub?: PubSub }): ToolSource 
           );
         await publishLine(deps.pubsub, line);
         // The lists say "retorno às …" for it now (`pendingReturns`).
-        await announceAgentStatus(deps.pubsub, run.orgId, run.agentId);
+        await announceAgentStatus(ctx.db, deps.pubsub, run.orgId, run.agentId);
         return {
           content: `Follow-up ${line.id} set for ${at}: you'll be woken here then with your note. Tell them in a line when you'll be back.`,
           data: { followUp: { id: line.id, at } },
@@ -454,7 +454,7 @@ export function createFollowUpToolSource(deps: { pubsub?: PubSub }): ToolSource 
           if (row) lines.push(row);
         }
         for (const line of lines) await publishLine(deps.pubsub, line);
-        if (lines.length > 0) await announceAgentStatus(deps.pubsub, run.orgId, run.agentId);
+        if (lines.length > 0) await announceAgentStatus(ctx.db, deps.pubsub, run.orgId, run.agentId);
         return { content: `Canceled ${lines.length} follow-up${lines.length === 1 ? "" : "s"}.` };
       },
     },
@@ -514,7 +514,7 @@ export async function wakeFollowUp(deps: { db: Database; pubsub?: PubSub }, orgI
   });
   if (!woke) return null;
   await publishLine(deps.pubsub, woke.line);
-  if (woke.line.authorAgentId) await announceAgentStatus(deps.pubsub, orgId, woke.line.authorAgentId);
+  if (woke.line.authorAgentId) await announceAgentStatus(deps.db, deps.pubsub, orgId, woke.line.authorAgentId);
   if (woke.delivered) await publishDelivery(deps.pubsub, woke.delivered).catch(() => {});
   return woke.delivered?.message ?? null;
 }
@@ -572,7 +572,7 @@ export async function cancelFollowUp(
   const row = await settle(deps.db, line, "canceled", userId);
   if (!row) throw new ConflictError("This follow-up already came or was canceled", "follow_up.not_pending");
   await publishLine(deps.pubsub, row);
-  if (line.authorAgentId) await announceAgentStatus(deps.pubsub, orgId, line.authorAgentId);
+  if (line.authorAgentId) await announceAgentStatus(deps.db, deps.pubsub, orgId, line.authorAgentId);
 }
 
 // ── Returns, as the apps list them ───────────────────────────────────────────

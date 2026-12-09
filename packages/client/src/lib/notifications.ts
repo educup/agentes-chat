@@ -470,6 +470,11 @@ export function openTarget(n: AppNotification): OpenTarget | null {
   if (n.kind === "proposal_waiting" || n.kind === "proposal_applied") return { to: "/org/$orgId/proposals" };
   // A sign-in on another device: Your account, where a new password ends every other session.
   if (n.kind === "new_sign_in") return { to: "/org/$orgId/settings/$section", params: { section: "account" } };
+  // The person's own personal agent (ADR 0283): its page, unless an admin deleted it.
+  if (n.kind === "personal_agent")
+    return s.agentId && n.latest.reason !== "deleted"
+      ? { to: "/org/$orgId/agents/$agentId", params: { agentId: s.agentId } }
+      : null;
   // Who approves for whom (ADR 0139) is set, seen and declined in Configurações › Sua conta › Aprovações.
   if (n.kind === "approval_cover") return { to: "/org/$orgId/settings/$section", params: { section: "approvals" } };
   // What the right hand does without asking is on its own page, which its old settings address opens.

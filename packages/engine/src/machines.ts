@@ -37,7 +37,7 @@ import { type AuditEntry, recordAudit } from "./audit";
 import { isComputerBrain, isSandboxedBrain } from "./brains/types";
 import { caches } from "./cache";
 import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
-import { publishOrgEvent } from "./events";
+import { publishOrgEvent, publishUserEvent } from "./events";
 import { can, requireActiveMembership, requirePermission } from "./organizations";
 import { maySql } from "./permissions";
 import { isRightHand, RIGHT_HAND } from "./right-hand";
@@ -862,7 +862,14 @@ async function machineViews(db: Database, actorId: string, orgId: string, only?:
           listed: listsAgentSql("agents", sql`${actorId}::text`, membership),
         })
         .from(agents)
-        .where(and(eq(agents.orgId, orgId), inArray(agents.machineId, ids), isNull(agents.archivedAt)))
+        .where(
+          and(
+            eq(agents.orgId, orgId),
+            inArray(agents.machineId, ids),
+            isNull(agents.archivedAt),
+            or(eq(agents.scope, "workspace"), eq(agents.ownerUserId, actorId)),
+          ),
+        )
         // The agents' order everywhere else (the sidebar, the team): who came first.
         .orderBy(agents.createdAt)
     : [];
@@ -1437,12 +1444,18 @@ export async function announceRemovedMachine(
 ) {
   const orgId = machine.orgId;
   for (const agentId of freed) caches.agents.delete(`${orgId}:${agentId}`);
+  const shared = freed.length
+    ? await deps.db
+        .select({ id: agents.id })
+        .from(agents)
+        .where(and(eq(agents.orgId, orgId), inArray(agents.id, freed), eq(agents.scope, "workspace")))
+    : [];
   await recordAudit(deps.db, {
     orgId,
     actor,
     action: "machine.deleted",
     target: { type: "machine", id: machine.id },
-    details: { name: machine.name, agents: freed },
+    details: { name: machine.name, agents: shared.map((a) => a.id) },
   });
   await deps.pubsub
     ?.publish(MACHINE_CONTROL_TOPIC, { type: "machine.revoke", machineId: machine.id })
@@ -1453,11 +1466,7 @@ export async function announceRemovedMachine(
     event: { type: "machine.deleted", machineId: machine.id },
   });
   for (const agentId of freed) {
-    await publishOrgEvent(deps.pubsub, {
-      type: "org.broadcast",
-      orgId,
-      event: { type: "agent.computer", agentId, target: { kind: "none" } },
-    });
+    await publishAgentComputer(deps.db, deps.pubsub, orgId, agentId, { kind: "none" });
   }
   // Lazy: usage-pause's graph reaches task-manager while agent-work, which imports this module's graph, is loading.
   const { wakeAgentsBrainWaits } = await import("./usage-pause");
@@ -1469,6 +1478,27 @@ export const TARGET_WAKE_DELAY_MS = 10_000;
 
 /** Which computer an agent uses (`GET …/computer` `target`). */
 export type ComputerTarget = { kind: "none" } | { kind: "machine"; machineId: string; name: string; online: boolean };
+
+/** A personal agent's computer details are private to its owner. */
+export async function publishAgentComputer(
+  db: Executor,
+  pubsub: PubSub | undefined,
+  orgId: string,
+  agentId: string,
+  target: ComputerTarget,
+) {
+  if (!pubsub) return;
+  const [agent] = await db
+    .select({ scope: agents.scope, owner: agents.ownerUserId })
+    .from(agents)
+    .where(and(eq(agents.orgId, orgId), eq(agents.id, agentId)));
+  const event = { type: "agent.computer", agentId, target };
+  if (agent?.scope === "personal") {
+    if (agent.owner) await publishUserEvent(pubsub, orgId, agent.owner, event);
+  } else if (agent) {
+    await publishOrgEvent(pubsub, { type: "org.broadcast", orgId, event });
+  }
+}
 
 export async function computerTarget(db: Database, orgId: string, agentId: string): Promise<ComputerTarget> {
   const agent = await getAgent(db, orgId, agentId);
@@ -1570,7 +1600,9 @@ export async function setAgentComputerTarget(
 ): Promise<ComputerTarget & { planDropped?: PlanDropped }> {
   const membership = await requirePermission(deps.db, actorId, orgId, "read");
   const agent = await getAgent(deps.db, orgId, agentId);
-  if (!agent || agent.archivedAt) throw new NotFoundError("Agent not found");
+  if (!agent || agent.archivedAt || (agent.scope === "personal" && agent.ownerUserId !== actorId)) {
+    throw new NotFoundError("Agent not found");
+  }
   if (machineId && isRightHand(agent)) {
     throw new ForbiddenError(
       "Each person picks where their own right hand works, on its page (PUT …/me/right-hand-place), not here.",
@@ -1621,11 +1653,7 @@ export async function setAgentComputerTarget(
   const target: ComputerTarget = machine
     ? { kind: "machine", machineId: machine.id, name: machine.name, online: shownOnline(machine) }
     : { kind: "none" };
-  await publishOrgEvent(deps.pubsub, {
-    type: "org.broadcast",
-    orgId,
-    event: { type: "agent.computer", agentId, target },
-  });
+  await publishAgentComputer(deps.db, deps.pubsub, orgId, agentId, target);
   // The machine it left and the one it joined list their agents again (protocol 9).
   await publishMachineAgentsChanged(deps.pubsub, orgId);
   // Later than at once: an account on the new computer is saved next (`setAgentBrain`), and a run claimed between the

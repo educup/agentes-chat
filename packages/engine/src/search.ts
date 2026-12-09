@@ -27,7 +27,7 @@ import { agentIdsSeen, isPlaybook } from "./audience";
 import { caches } from "./cache";
 import { CONFIDENTIAL_STUB, isConfidential } from "./confidential";
 import { ACCESS_WORD, HOW_TO_WORD } from "./context/items";
-import { personAgentDmKey } from "./dms";
+import { personAgentDmKey, personalDmSql } from "./dms";
 import { cutText } from "./format";
 import type { ModelGateway } from "./gateway";
 import { mediaOf } from "./media";
@@ -126,7 +126,21 @@ async function upsertWithEmbeddings(deps: SearchDeps, orgId: string, docs: Searc
   let failed = false;
   let failure: unknown;
   for (const kind of new Set(docs.map((d) => d.kind))) {
-    const group = docs.filter((d) => d.kind === kind);
+    const all = docs.filter((d) => d.kind === kind);
+    const channelIds = [...new Set(all.flatMap((d) => d.channelIds))];
+    const personal = channelIds.length
+      ? await deps.db
+          .select({ id: channels.id })
+          .from(channels)
+          .where(and(eq(channels.orgId, orgId), inArray(channels.id, channelIds), personalDmSql))
+      : [];
+    const privateIds = new Set(personal.map((c) => c.id));
+    const group = all.filter((d) => {
+      if (!d.channelIds.some((id) => privateIds.has(id))) return true;
+      withVectors.push({ ...d, embedding: null, embeddingModel: null });
+      return false;
+    });
+    if (group.length === 0) continue;
     let embedded: EmbeddingResult | null = null;
     try {
       embedded = await deps.gateway.embed({

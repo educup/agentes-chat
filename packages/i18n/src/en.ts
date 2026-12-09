@@ -2863,6 +2863,11 @@ export const en = {
      * first name, or the role that answers for it). Short: it shares the row with the name.
      */
     ofOwner: "{{owner}}'s",
+    /**
+     * Someone else's personal agent (ADR 0283 §7) wherever its name shows: its name and its owner's first name. The
+     * owner reads just its name.
+     */
+    personalOf: "{{name}} ({{owner}}'s)",
   },
   /** Favoritos (ADR 0260): people, agents and channels the person keeps on top of the sidebar, by name. */
   sidebarFavorites: {
@@ -6748,6 +6753,14 @@ export const en = {
       app: "agentes app",
       /** A GitHub account linked to the person through the server's GitHub App, on a server that sends no email. */
       github: "GitHub account @{{login}} was linked to your account. Not you? Unlink it in your account.",
+    },
+    /** The person's own personal agent (ADR 0283), by `latest.reason`. {{name}}: the agent's name. */
+    personalAgent: {
+      /** The workspace took its handle (a new agent or person): {{handle}} its new one, {{old}} the one it lost. */
+      handleCeded: "Your {{name}} is now @{{handle}}: the workspace has an @{{old}}",
+      held: "An admin paused your {{name}}",
+      released: "An admin let your {{name}} work again",
+      deleted: "An admin deleted your {{name}}",
     },
     what: {
       mention: "<b>{{name}}</b> mentioned you",
@@ -18662,6 +18675,19 @@ export const en = {
       ownerBoth: "The owner is a person or a role, not both. Pick one.",
       /** `agent.owner_role_unknown`: the role picked as owner is gone. */
       ownerRoleUnknown: "That role no longer exists in this workspace. Pick another owner.",
+    },
+    /** Personal agents (ADR 0283): one person's own agents. */
+    personalAgent: {
+      /** `personal_agent.disabled`: the workspace's admins turned personal agents off. */
+      disabled: "Personal agents are off in this workspace. Ask an admin to turn them on.",
+      /** `personal_agent.limit`: a person has as many live personal agents as allowed. */
+      limit: "You already have {{limit}} personal agents. Archive one to make another.",
+      /** `personal_agent.daily_limit`: a person made as many personal agents as a day allows. */
+      dailyLimit: "You made {{limit}} personal agents today. Try again tomorrow.",
+      /** `personal_agent.owner_only`: who talks to a personal agent and who edits it are fixed: its owner. */
+      ownerOnly: "A personal agent talks only to its owner, and only they change it.",
+      /** `personal_agent.workspace_key`: a personal agent can't be pointed at one of the workspace's API keys. */
+      workspaceKey: "A personal agent can't use one of the workspace's API keys.",
     },
     account: {
       notRestorable: "This account can't be restored anymore.",

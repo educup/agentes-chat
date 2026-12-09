@@ -547,7 +547,7 @@ export async function stopRun(
     });
   await publishChannelEvent(deps.pubsub, { type: "agent.run", ...where, ...bg, status: "canceled" });
   // Its line ends with the run (ADR 0084 §11), and so does its place in its person's Live Activity (ADR 0210).
-  await announceAgentStatus(deps.pubsub, run.orgId, run.agentId).catch(() => {});
+  await announceAgentStatus(deps.db, deps.pubsub, run.orgId, run.agentId).catch(() => {});
   await queueLiveActivityRun(db, run).catch(() => {});
   if (line) await publishQueueChanged(deps.pubsub, run.orgId, line);
   if (previous !== "running" && run.background) {

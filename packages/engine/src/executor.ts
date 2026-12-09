@@ -365,6 +365,7 @@ import { seatState } from "./right-hand-seats";
 import { routineBriefOf } from "./routine-brief";
 import { missStaleRoutineRun, routineRunWaitingForComputer, routineRunWaitingForPlan } from "./routine-firing";
 import { closeRoutineRun, type RoutineRunEnd, recordRoutineReportMessage, routineFailureEnd } from "./routine-ledger";
+import { personCanPost } from "./routine-state";
 import {
   ACTIVE_RUN_STATUSES,
   personAmong,
@@ -1696,7 +1697,7 @@ async function executeRunInner(
   // Every way a held run comes back (an approval decided, a question answered, a secret given, its computer
   // back, its plan reset) passes here: the agent's status stops saying it waits now, not at the apps' next refetch,
   // and the conversations that asked a consulted one (ADR 0034) stop showing it held.
-  if (backFromWait) await announceAgentStatus(deps.pubsub, run.orgId, run.agentId).catch(() => {});
+  if (backFromWait) await announceAgentStatus(deps.db, deps.pubsub, run.orgId, run.agentId).catch(() => {});
   // At work now (its start, or back from a wait): the phone of the person behind it shows it (ADR 0210).
   if (fresh || backFromWait) await queueLiveActivityRun(db, run).catch(() => {});
   if (waitedOn && USAGE_WAIT_CODES.has(waitedOn)) await usageWaitNoteEnded(deps, run, true).catch(() => {});
@@ -1792,7 +1793,7 @@ async function executeRunInner(
       }
     }
     // Its line ends with the run (checked on read); the apps refresh now (ADR 0084 §11).
-    await announceAgentStatus(deps.pubsub, run.orgId, run.agentId).catch(() => {});
+    await announceAgentStatus(deps.db, deps.pubsub, run.orgId, run.agentId).catch(() => {});
     // Ended or waiting: so does the Live Activity of the person behind it (ADR 0210).
     await queueLiveActivityRun(db, run).catch(() => {});
     // Back from its plan or budget and over: the turns its note took in still wait, so the note speaks on for them.
@@ -1896,7 +1897,7 @@ async function executeRunInner(
       runId: run.id,
     });
     await publishChannelEvent(deps.pubsub, event("running"));
-    await announceAgentStatus(deps.pubsub, run.orgId, run.agentId).catch(() => {});
+    await announceAgentStatus(deps.db, deps.pubsub, run.orgId, run.agentId).catch(() => {});
     await queueLiveActivityRun(db, run).catch(() => {});
     await publishQueueChanged(deps.pubsub, run.orgId, machineId);
     await kickParkedWakes(db, run.orgId, run.agentId).catch(() => {});
@@ -2164,6 +2165,23 @@ async function executeRunInner(
   /** What the run's policy refused of the tools the agent's scopes grant: who is behind it held them back. */
   const heldBack: string[] = [];
   const stored = await getAgentCached(db, run.orgId, run.agentId);
+  const personalThreadSealed = async () =>
+    stored?.scope === "personal" && (await threadIsConfidential(db, run.orgId, run.threadRootId));
+  if (await personalThreadSealed()) return fail("A personal agent cannot read a confidential thread.");
+  if (stored?.scope === "personal") {
+    const source = topTrigger ?? (await getMessage(db, run.orgId, run.triggerMessageId));
+    const fromOwner =
+      source?.authorType === "person" &&
+      source.authorUserId === stored.ownerUserId &&
+      !isConfidential(source.meta) &&
+      !(await threadIsConfidential(db, run.orgId, source.threadId ?? source.id));
+    if (!fromOwner) {
+      const { allowsPersonalContinuation } = await import("./continue-run");
+      if (!(await allowsPersonalContinuation(db, run, stored.ownerUserId, source))) {
+        return fail("A personal agent only answers its owner's unsealed messages.");
+      }
+    }
+  }
   /** Whose AI the right hand's run thinks with (ADR 0137 §11); null for any other agent. */
   const thinksFor = stored ? await rightHandPerson(db, stored, run) : null;
   // The right hand thinks with the AI of the person whose DM this is, when they chose their own (ADR 0137 §11).
@@ -2185,7 +2203,7 @@ async function executeRunInner(
   const embedEarly = <T extends { body: string; authorType: string }>(rows: T[]) => {
     const body = rows[0]?.body.trim().slice(0, RUN_QUERY_CHARS);
     const contextDeps = deps.context;
-    if (!body || !contextDeps?.gateway.hasEmbeddings()) return rows;
+    if (!body || stored?.scope === "personal" || !contextDeps?.gateway.hasEmbeddings()) return rows;
     const viaApp = rows[0]?.authorType === "person" ? Promise.resolve(false) : authority().then(fromApp);
     void viaApp
       .then((app) =>
@@ -2695,6 +2713,14 @@ async function executeRunInner(
     // The caller read where the run answers before its last tool call may have moved it.
     followThread();
     if (ctx.confidential && threadId === null) threadId = replyThreadId;
+    if (
+      stored?.scope === "personal" &&
+      (!stored.ownerUserId ||
+        !(await personCanPost(tx, run.orgId, stored.ownerUserId, run.channelId)) ||
+        (await threadIsConfidential(tx, run.orgId, run.threadRootId)))
+    ) {
+      throw new Error("A personal agent can reply only where its owner can post.");
+    }
     const tagged = report && !note ? { routine: report } : {};
     const said = note ? body : await publishable(tx, threadId, body);
     // Team actions (ADR 0064): what the run didn't repeat because the team already did it rides on its reply.
@@ -2892,14 +2918,17 @@ async function executeRunInner(
     // A routine's instructions name what it checks; the wiki stays one `read_wiki_page` away.
     const searchesWiki = tools.some((t) => t.name === "read_wiki_page") && !viaRoutine && !appRun;
     // Only the kinds searched below: with vectors for the wiki alone, a run that doesn't search it pays for none.
-    const queryEmbedding = contextDeps
-      ? sharedQueryEmbedding(
-          contextDeps,
-          run.orgId,
-          (trigger?.body ?? "").trim().slice(0, RUN_QUERY_CHARS),
-          searchesWiki ? ["context_item", "wiki"] : ["context_item"],
-        )
-      : undefined;
+    const queryEmbedding =
+      stored?.scope === "personal"
+        ? async () => null
+        : contextDeps
+          ? sharedQueryEmbedding(
+              contextDeps,
+              run.orgId,
+              (trigger?.body ?? "").trim().slice(0, RUN_QUERY_CHARS),
+              searchesWiki ? ["context_item", "wiki"] : ["context_item"],
+            )
+          : undefined;
     const [pending, skillList, repositories, browsers, workApplies, choicesApply, sayNowHere, codeHere, voiceNow] =
       await Promise.all([
         deps.tools
@@ -3029,6 +3058,8 @@ async function executeRunInner(
       prof.part(toolChoice?.source === "timeout" ? "judging_timeout" : "judging");
     }
     // Its thread turned confidential after the claim read the message that asked: it is a run of that thread now.
+    if (context.confidential && stored?.scope === "personal")
+      return fail("A personal agent cannot read a confidential thread.");
     if (context.confidential && !ctx.confidential) {
       ctx.confidential = true;
       noteConfidentialRun(run.id);
@@ -5665,6 +5696,7 @@ async function executeRunInner(
         if (run.background) return fail(stuck ? STUCK_ERROR : "too_many_tool_calls");
         return stuck ? endStuck() : endAtStepLimit();
       }
+      if (await personalThreadSealed()) return fail("A personal agent cannot read a confidential thread.");
       const steered = await deliverSteering(firstTurn && run.turns === 0);
       if (steered && plan.kind !== "model") {
         nextPrompt = [nextPrompt ?? (computerTurns === 0 ? triggerText : ""), steered].filter(Boolean).join("\n\n");

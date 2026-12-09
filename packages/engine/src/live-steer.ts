@@ -5,6 +5,7 @@ import type { SteerMessage, SteerReply } from "./brains/types";
 import { confidentialThread, isConfidential, stubOf, thinksAsThread, unsealed } from "./confidential";
 import { attachedLine, taskNotice } from "./context";
 import { publishChannelEvent } from "./events";
+import { personalMessageSql } from "./personal-agents/manage";
 import { ACTIVE_RUN_STATUSES, BOUNDARY_IN_FLIGHT, releaseInbox, returnInFlight, stoppedToSend } from "./run-inbox";
 import { type RunRow, runColumns } from "./run-state";
 import { type AgentRun, addRunStep } from "./runs";
@@ -168,7 +169,17 @@ export async function renderSteered(
     .from(messages)
     .leftJoin(users, eq(users.id, messages.authorUserId))
     .leftJoin(agents, eq(agents.id, messages.authorAgentId))
-    .where(and(eq(messages.orgId, orgId), inArray(messages.id, ids), isNull(messages.deletedAt)));
+    .where(
+      and(
+        eq(messages.orgId, orgId),
+        inArray(messages.id, ids),
+        isNull(messages.deletedAt),
+        options.runId
+          ? sql`exists (select 1 from ${schema.agentRuns} sr where sr.id = ${options.runId}::uuid
+        and sr.org_id = ${messages.orgId} and ${personalMessageSql(sql`sr.agent_id`, sql`sr.org_id`, sql`${messages.id}`, sql`sr.thread_root_id`)})`
+          : undefined,
+      ),
+    );
   // A confidential message (ADR 0190): its words only for a run of its own thread that the lock holds and that
   // thinks with what first read the thread. For any other reader the stub, with nothing of its meta (a notice's
   // text is there).

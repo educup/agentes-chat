@@ -37,7 +37,15 @@ export type AudienceInput = Omit<AgentAudience, "roleIds"> & { roleIds?: string[
 type AudienceFields = Pick<
   Agent,
   "audienceMode" | "audienceUserIds" | "audienceRoleIds" | "ownerUserId" | "ownerRoleId" | "consultable" | "brain"
->;
+> &
+  Partial<Pick<Agent, "scope">>;
+
+/**
+ * One person's own agent (ADR 0283 §1): its owner alone talks to it and edits it, nobody manages it (admins hold or
+ * delete it instead, `personal-agents/manage.ts`). A row read without `scope` is a workspace agent's: every partial
+ * select spreads `REACH_COLUMNS`, which carries it.
+ */
+export const isPersonalAgent = (a: Partial<Pick<Agent, "scope">>) => a.scope === "personal";
 
 /** Who answers for an agent: a person, a role (whoever holds it at the time) or nobody (ADR 0085, addendum of 2026-11-21). */
 export type AgentOwnerFields = Pick<Agent, "ownerUserId" | "ownerRoleId">;
@@ -296,6 +304,7 @@ export type AgentAccessFields = AudienceFields & Pick<Agent, "editorUserIds" | "
  * instead of its own copy, so a rule that starts reading another column reaches every caller at once.
  */
 export const REACH_COLUMNS = {
+  scope: agents.scope,
   ownerUserId: agents.ownerUserId,
   ownerRoleId: agents.ownerRoleId,
   audienceMode: agents.audienceMode,
@@ -323,7 +332,8 @@ type Viewer = Pick<Membership, "permissions" | "roleIds"> | null | undefined;
  * of reach of who merely holds the key: only its own "Quem pode editar" lets them in.
  */
 export function keysReach(a: AudienceFields, userId: string, membership: Viewer): boolean {
-  if (!membership) return false;
+  // A personal agent is its owner's alone (ADR 0283 §2): no workspace key reaches it, an administrator's included.
+  if (!membership || isPersonalAgent(a)) return false;
   if (can(membership, "administrator")) return true;
   return !hasOwner(a) || canTalkTo(a, userId, { talks: true, roleIds: membership.roleIds });
 }
@@ -377,7 +387,21 @@ export const managesRoutinesOf = (a: AgentAccessFields, userId: string, membersh
  * its public card: face, name, role, owner, where it works and who it answers.
  */
 export const seesAgentDetails = (a: AgentAccessFields, userId: string, membership: Viewer) =>
-  editsAgent(a, userId, membership) || canTalkTo(a, userId, speakerOf(membership ?? null));
+  editsAgent(a, userId, membership) ||
+  canTalkTo(a, userId, speakerOf(membership ?? null)) ||
+  watchesPersonalAgent(a, membership);
+
+/**
+ * Admins see a personal agent's configuration and facts, never its conversations (ADR 0283 §2, §9): `administrator`,
+ * and `manage_agents`, which reaches no personal agent to edit it. They may hold, release or delete it, nothing else.
+ */
+export const watchesPersonalAgent = (a: Partial<Pick<Agent, "scope">>, membership: Viewer) =>
+  isPersonalAgent(a) && (can(membership, "administrator") || can(membership, "manage_agents"));
+
+/** Conversation activity from a personal agent is only visible to its owner. */
+export const personalActivityVisibleSql = (orgId: string, agentId: SQL, userId: string) =>
+  sql`not exists (select 1 from ${agents} pa where pa.org_id = ${orgId}::uuid and pa.id = ${agentId}
+    and pa.scope = 'personal' and pa.owner_user_id is distinct from ${userId})`;
 
 /** What a person may do with an agent, as the apps read it beside `canTalk`. */
 export const agentRights = (a: AgentAccessFields, userId: string, membership: Viewer) => ({
@@ -428,7 +452,9 @@ export const hidesAgentPage = (a: AgentAccessFields, userId: string, membership:
  * owner, an administrator or who its "Quem pode editar" names, so a teammate's agent doesn't discover it either.
  */
 export const findsAgent = (a: AgentAccessFields, person: string | null, speaker: Speaker) =>
-  canTalkTo(a, person, speaker) && (!isPrivateAgent(a) || knowsPrivateAgent(a, person, speaker));
+  // A personal agent is in no run's team (ADR 0283 §4): its owner's own agents reach it through their namespace once
+  // consultations among them come (§13, a later phase), never anyone else's.
+  !isPersonalAgent(a) && canTalkTo(a, person, speaker) && (!isPrivateAgent(a) || knowsPrivateAgent(a, person, speaker));
 
 /** Who may know a private agent (`isPrivateAgent`) exists: its owner, an administrator, who "Quem pode editar" names. */
 export const knowsPrivateAgent = (a: AgentAccessFields, person: string | null, speaker: Speaker) =>
@@ -442,7 +468,9 @@ export const knowsPrivateAgent = (a: AgentAccessFields, person: string | null, s
 export async function requireAgentDetails(db: Database, userId: string, orgId: string, agentId: string) {
   const membership = await requirePermission(db, userId, orgId, "read");
   const agent = await getAgent(db, orgId, agentId);
-  if (!agent) throw new NotFoundError("Agent not found");
+  if (!agent || (isPersonalAgent(agent) && !seesAgentDetails(agent, userId, membership))) {
+    throw new NotFoundError("Agent not found");
+  }
   if (!seesAgentDetails(agent, userId, membership)) {
     throw new ForbiddenError(`Only who talks to ${agent.name} sees how it works`, "agent.details_hidden", {
       agentName: agent.name,
@@ -562,12 +590,12 @@ export async function reachesAgent(db: Executor, orgId: string, agentId: string,
  */
 export function keysReachSql(alias: string, userId: SQL): SQL<boolean> {
   const a = sql.raw(alias);
-  return sql<boolean>`(${maySql(sql`${a}.org_id`, userId, "administrator")}
+  return sql<boolean>`(${a}.scope = 'workspace' and (${maySql(sql`${a}.org_id`, userId, "administrator")}
     or (${a}.owner_user_id is null and ${a}.owner_role_id is null) or ${ownsAgentSql(alias, userId)}
     or ${a}.audience_mode = 'everyone'
     or (${a}.audience_mode = 'people' and (${userId} = any(${a}.audience_user_ids)
       or exists (select 1 from organization_member_roles kr where kr.org_id = ${a}.org_id
-        and kr.user_id = ${userId} and kr.role_id = any(${a}.audience_role_ids)))))`;
+        and kr.user_id = ${userId} and kr.role_id = any(${a}.audience_role_ids))))))`;
 }
 
 /** `managesAgent` in SQL: `manage_agents` where it reaches (`keysReachSql`). */
@@ -586,7 +614,9 @@ export function editsAgentSql(alias: string, userId: SQL): SQL<boolean> {
 
 /** `seesAgentDetails` in SQL: who edits it (`editsAgentSql`) or whom it answers (`audienceSql`). */
 export const seesAgentDetailsSql = (alias: string, userId: SQL): SQL<boolean> =>
-  sql<boolean>`(${editsAgentSql(alias, userId)} or ${audienceSql(alias, userId)})`;
+  sql<boolean>`(${editsAgentSql(alias, userId)} or ${audienceSql(alias, userId)}
+    or (${sql.raw(alias)}.scope = 'personal' and (${maySql(sql`${sql.raw(alias)}.org_id`, userId, "administrator")}
+      or ${maySql(sql`${sql.raw(alias)}.org_id`, userId, "manage_agents")})))`;
 
 /** `isPrivateAgent` in SQL: neither everyone nor anyone but its owner, by name or role. */
 export function privateAgentSql(alias: string): SQL<boolean> {
@@ -872,6 +902,7 @@ export async function setAgentAudience(
   options: { checked?: boolean } = {},
 ): Promise<Agent> {
   const agent = await audienceEditable(db, actorId, orgId, agentId, options.checked);
+  refusePersonalAudience(agent);
   if (!AUDIENCE_MODES.includes(audience.mode)) throw new ValidationError("Unknown audience mode");
   const requested = audience.mode === "people" ? [...new Set(audience.userIds)] : [];
   if (requested.length > 500) throw new ValidationError("At most 500 people");
@@ -945,6 +976,19 @@ export async function setAgentAudience(
   return updated;
 }
 
+/**
+ * Who talks to a personal agent, who edits it and whether others consult it are fixed (ADR 0283 §1): its owner alone,
+ * held by `agents_personal_shape` too. Refused with `personal_agent.owner_only` before anything is read further.
+ */
+function refusePersonalAudience(agent: Partial<Pick<Agent, "scope">>) {
+  if (isPersonalAgent(agent)) {
+    throw new ForbiddenError(
+      "A personal agent talks only to its owner, who alone edits it",
+      "personal_agent.owner_only",
+    );
+  }
+}
+
 /** "Quem pode editar" as the apps read and save it: who it names besides the agent's owner and who manages it. */
 export interface AgentEditors {
   userIds: string[];
@@ -972,6 +1016,7 @@ export async function setAgentEditors(
   options: { checked?: boolean } = {},
 ): Promise<Agent> {
   const agent = await audienceEditable(db, actorId, orgId, agentId, options.checked);
+  refusePersonalAudience(agent);
   if (agent.builtin)
     throw new ForbiddenError("The team's right hand can't be edited this way", "agent.right_hand_permanent");
   const requested = [...new Set(editors.userIds)].filter((id) => id !== agent.ownerUserId);

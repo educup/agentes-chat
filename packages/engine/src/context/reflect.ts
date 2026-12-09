@@ -211,6 +211,8 @@ export async function reflectThread(
 
   const result = await deps.gateway.complete({
     orgId: input.orgId,
+    threadRootId: input.threadRootId,
+    channelId: thread.root.channelId,
     kind: "summary",
     model: await resolveSummaryModel(deps, input.orgId),
     system: (await isPersonalWorkspace(deps.db, input.orgId)) ? REFLECT_SYSTEM_PERSONAL : REFLECT_SYSTEM,

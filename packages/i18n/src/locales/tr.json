@@ -2606,7 +2606,8 @@
     "count_one": "{{count}} ajan",
     "count_other": "{{count}} ajan",
     "workingIn": "#{{channel}} kanalında çalışıyor",
-    "ofOwner": "sahibi: {{owner}}"
+    "ofOwner": "sahibi: {{owner}}",
+    "personalOf": "{{name}} ({{owner}} adlı kişinin)"
   },
   "sidebarFavorites": {
     "title": "Favoriler",
@@ -6009,6 +6010,12 @@
       "lineBare": "Hesabınızda başka bir cihazdan oturum açıldı",
       "app": "agentes uygulaması",
       "github": "@{{login}} GitHub hesabı hesabınıza bağlandı. Siz değil miydiniz? Hesabınızdan bağlantıyı kaldırın."
+    },
+    "personalAgent": {
+      "handleCeded": "{{name}} artık @{{handle}}: çalışma alanında bir @{{old}} var",
+      "held": "Bir yönetici {{name}} ajanını duraklattı",
+      "released": "Bir yönetici {{name}} ajanını yeniden çalıştırdı",
+      "deleted": "Bir yönetici {{name}} ajanını sildi"
     },
     "what": {
       "mention": "<b>{{name}}</b> sizden bahsetti",
@@ -17586,6 +17593,13 @@
       "undoSkillsAdmins": "Becerilerindeki bir değişikliği yalnızca ajanı düzenleyebilenler geri alabilir veya yineleyebilir.",
       "ownerBoth": "Sahip bir kişi ya da bir roldür, ikisi birden olamaz. Birini seçin.",
       "ownerRoleUnknown": "Bu rol artık bu çalışma alanında yok. Başka bir sahip seçin."
+    },
+    "personalAgent": {
+      "disabled": "Bu çalışma alanında kişisel ajanlar kapalı. Açması için bir yöneticiye sor.",
+      "limit": "Zaten {{limit}} kişisel ajanın var. Yenisini oluşturmak için birini arşivle.",
+      "dailyLimit": "Bugün {{limit}} kişisel ajan oluşturdun. Yarın tekrar dene.",
+      "ownerOnly": "Kişisel ajan yalnızca sahibiyle konuşur ve onu yalnızca sahibi değiştirir.",
+      "workspaceKey": "Kişisel ajan çalışma alanının API anahtarını kullanamaz."
     },
     "account": {
       "notRestorable": "Bu hesap artık geri yüklenemez.",

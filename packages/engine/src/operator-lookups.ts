@@ -690,7 +690,12 @@ async function matchesOf(
     const [named, people] = await Promise.all([
       findAgents(
         db,
-        and(eq(agents.orgId, org), or(eq(agents.handle, handle), sql`${handle} = any(${agents.previousHandles})`)),
+        and(
+          eq(agents.orgId, org),
+          // A handle names the shared namespace (ADR 0283 §3); a personal agent is looked up by its id.
+          eq(agents.scope, "workspace"),
+          or(eq(agents.handle, handle), sql`${handle} = any(${agents.previousHandles})`),
+        ),
       ),
       db
         .select({

@@ -12,6 +12,7 @@ import { publishMachineAgentsChanged } from "./machines";
 import { concludeMission, type MissionDeps, OPEN_MISSION_STATUSES } from "./missions";
 import { resolveNotifications } from "./notifications";
 import { recordOperatorEvent } from "./operator-events";
+import { personalAgentRemover, tellOwner } from "./personal-agents/manage";
 import { removeAgentPlugins } from "./plugins/installs";
 import { refuseRightHand } from "./right-hand";
 import { deleteAgentRoutines, type RoutineDeps } from "./routines";
@@ -50,9 +51,20 @@ export type AgentDeletionDeps = MissionDeps & Pick<RoutineDeps, "pubsub" | "mail
  * look, and the image's files leave the store (`AGENT_IMAGES_CLEAN_JOB`, queued in that transaction).
  */
 export async function deleteAgent(deps: AgentDeletionDeps, actorId: string, orgId: string, agentId: string) {
-  await requireAgentManager(deps.db, actorId, orgId, agentId);
+  // A personal agent (ADR 0283 §9): its owner deletes it, or an admin, who never manages it otherwise; its owner is told.
+  const personal = await personalAgentRemover(deps.db, actorId, orgId, agentId, "delete");
+  if (!personal) await requireAgentManager(deps.db, actorId, orgId, agentId);
   await refuseRightHand(deps.db, orgId, agentId, "deleted");
   await eraseAgent(deps, actorId, orgId, agentId);
+  if (personal?.byAdmin) {
+    await tellOwner(
+      deps,
+      orgId,
+      { id: agentId, name: personal.name, ownerUserId: personal.ownerUserId },
+      "deleted",
+      actorId,
+    );
+  }
 }
 
 /**
@@ -116,7 +128,8 @@ export async function eraseAgent(deps: AgentDeletionDeps, actorId: string, orgId
         ownerUserId: null,
         ownerRoleId: null,
         monthlyBudgetNanoUsd: null,
-        audienceMode: "everyone",
+        // A personal agent's tombstone keeps the shape its scope holds (`agents_personal_shape`): answering nobody.
+        audienceMode: sql`case when ${agents.scope} = 'personal' then 'owner' else 'everyone' end`,
         audienceUserIds: [],
         audienceRoleIds: [],
         editorUserIds: [],
@@ -132,6 +145,8 @@ export async function eraseAgent(deps: AgentDeletionDeps, actorId: string, orgId
         browserMachineId: null,
         operatorHoldAt: null,
         operatorHoldReason: null,
+        adminHoldAt: null,
+        adminHoldBy: null,
         updatedAt: now,
       })
       .where(and(eq(agents.id, agentId), isNull(agents.deletedAt)))

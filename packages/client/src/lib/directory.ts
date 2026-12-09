@@ -23,9 +23,37 @@ export const formerById = (former: FormerAgent[] = []) => new Map(former.map((a)
  * Agents by each handle that names them, lower case: their own, and the ones they had before a rename (an agent's own
  * handle wins), so an old message's @ada still shows the agent now called Claudio.
  */
-export function agentsByAnyHandle<A extends { handle: string; previousHandles?: string[] }>(agents: readonly A[]) {
+export function agentsByAnyHandle<A extends { handle: string; previousHandles?: string[]; scope?: string }>(
+  agents: readonly A[],
+) {
+  // The shared namespace only (ADR 0283 §4): a personal agent is named by a message's stored ids (`mentionTarget`),
+  // never by its handle alone, not even its owner's own.
+  const shared = agents.filter((a) => a.scope !== "personal");
   const out = new Map<string, A>();
-  for (const a of agents) for (const h of a.previousHandles ?? []) out.set(h.toLowerCase(), a);
-  for (const a of agents) out.set(a.handle.toLowerCase(), a);
+  for (const a of shared) for (const h of a.previousHandles ?? []) out.set(h.toLowerCase(), a);
+  for (const a of shared) out.set(a.handle.toLowerCase(), a);
   return out;
+}
+
+/**
+ * The agent a message's `@handle` names among the agents it stored when it was written (`mentionedAgentIds`, resolved
+ * in its writer's namespaces, ADR 0283 §4): its current handle or one it had. Null: none of them, and the shared maps
+ * (`agentsByAnyHandle`, then people) decide as before. So Ana's `@dot` is Ana's Dot on every screen, and a plain `@dot`
+ * written before anyone had one never turns into someone's personal agent.
+ */
+export function mentionTarget<A extends { id: string; handle: string; previousHandles?: string[] }>(
+  message: { mentionedAgentIds?: readonly string[] },
+  handle: string,
+  agentById: (id: string) => A | undefined,
+): A | null {
+  const h = handle.replace(/^@/, "").toLowerCase();
+  const named = (message.mentionedAgentIds ?? []).flatMap((id) => {
+    const a = agentById(id);
+    return a ? [a] : [];
+  });
+  return (
+    named.find((a) => a.handle.toLowerCase() === h) ??
+    named.find((a) => (a.previousHandles ?? []).some((p) => p.toLowerCase() === h)) ??
+    null
+  );
 }

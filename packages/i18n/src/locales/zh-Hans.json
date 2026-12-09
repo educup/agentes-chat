@@ -2519,7 +2519,8 @@
     "newAgent": "新智能体",
     "count_other": "{{count}} 个智能体",
     "workingIn": "正在 #{{channel}} 工作",
-    "ofOwner": "{{owner}} 的"
+    "ofOwner": "{{owner}} 的",
+    "personalOf": "{{name}}（{{owner}} 的）"
   },
   "sidebarFavorites": {
     "title": "收藏",
@@ -5789,6 +5790,12 @@
       "lineBare": "你的账号在另一台设备上登录了",
       "app": "agentes 应用",
       "github": "GitHub 账号 @{{login}} 已关联到你的账号。不是你本人？请在你的账号中解除关联。"
+    },
+    "personalAgent": {
+      "handleCeded": "你的 {{name}} 现在是 @{{handle}}：工作区已有 @{{old}}",
+      "held": "管理员暂停了你的 {{name}}",
+      "released": "管理员恢复了你的 {{name}}",
+      "deleted": "管理员删除了你的 {{name}}"
     },
     "what": {
       "mention": "<b>{{name}}</b> 提及了你",
@@ -17083,6 +17090,13 @@
       "undoSkillsAdmins": "只有能编辑该智能体的人能撤销或重做对其技能的更改。",
       "ownerBoth": "所有者只能是一个人或一个角色，不能两者都是。请选择其一。",
       "ownerRoleUnknown": "该角色已不在此工作区中。请选择其他所有者。"
+    },
+    "personalAgent": {
+      "disabled": "此工作区已关闭个人智能体。请联系管理员开启。",
+      "limit": "你已有 {{limit}} 个个人智能体。归档一个后才能再创建。",
+      "dailyLimit": "你今天已创建 {{limit}} 个个人智能体。请明天再试。",
+      "ownerOnly": "个人智能体只与其主人对话，也只有主人能修改它。",
+      "workspaceKey": "个人智能体不能使用工作区的 API 密钥。"
     },
     "account": {
       "notRestorable": "这个账号已无法恢复。",

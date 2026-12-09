@@ -200,7 +200,8 @@ export function loadTeam(db: Database, orgId: string): Promise<Teammate[]> {
       })
       .from(agents)
       .leftJoin(agentGroups, eq(agentGroups.id, agents.groupId))
-      .where(and(eq(agents.orgId, orgId), isNull(agents.archivedAt)))
+      // A run's team is the workspace's (ADR 0283 §4): no personal agent is named, found or asked through it.
+      .where(and(eq(agents.orgId, orgId), eq(agents.scope, "workspace"), isNull(agents.archivedAt)))
       .orderBy(asc(agents.createdAt)),
   ) as Promise<Teammate[]>;
 }
@@ -217,6 +218,7 @@ function loadArchived(db: Database, orgId: string): Promise<string[]> {
         .where(
           and(
             eq(agents.orgId, orgId),
+            eq(agents.scope, "workspace"),
             isNotNull(agents.archivedAt),
             // A person may hold that handle now (people's handles don't check agents'): the @ is theirs.
             sql`not exists (select 1 from ${organizationMembers} om

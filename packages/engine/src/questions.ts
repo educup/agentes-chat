@@ -3,6 +3,7 @@ import { and, type Database, desc, type Executor, eq, gte, isNull, lt, ne, schem
 import { runAuthorityById } from "./authority";
 import { readableChannelIds, requireChannelAccess } from "./channels";
 import { findMember, personNames, textNames } from "./chat-tools";
+import { confidentialThreadSql } from "./confidential";
 import { consultedFor, NO_PERSON_READS } from "./consultations";
 import { isAgentOnlyDm } from "./dms";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
@@ -11,6 +12,7 @@ import { hasQuestionMark } from "./format";
 import type { ResourcefulDeps } from "./hand-off";
 import { notifyQuestion, resolveQuestionNotifications } from "./notification-producers";
 import { enqueue } from "./outbox";
+import { personalAgentsOffSql } from "./personal-agents/manage";
 import type { ToolDefinition, ToolSource } from "./tools/types";
 
 const { agentQuestions, channelMembers, messages, notifications, organizationMembers, users } = schema;
@@ -333,6 +335,25 @@ export async function closeByPerson(
   },
 ): Promise<AgentQuestion> {
   const closed = await deps.db.transaction(async (tx) => {
+    const a = schema.agents;
+    const [agent] = await tx
+      .select({ id: a.id })
+      .from(a)
+      .where(
+        and(
+          eq(a.orgId, current.orgId),
+          eq(a.id, current.agentId),
+          sql`(${a.scope} = 'workspace' or (
+          ${a.ownerUserId} = ${set.answeredByUserId} and ${a.archivedAt} is null
+          and ${a.adminHoldAt} is null and ${a.operatorHoldAt} is null
+          and not ${personalAgentsOffSql(sql`${a.orgId}`)}
+          and not ${confidentialThreadSql(sql`${a.orgId}`, sql`${current.threadId}::uuid`)}
+          and not exists (select 1 from ${schema.agentRuns} qr where qr.id = ${current.runId}::uuid
+            and ${confidentialThreadSql(sql`${a.orgId}`, sql`qr.thread_root_id`)})
+        ))`,
+        ),
+      );
+    if (!agent) throw new NotFoundError("Question not found");
     const [row] = await tx
       .update(agentQuestions)
       .set({ ...set, answeredAt: new Date() })
