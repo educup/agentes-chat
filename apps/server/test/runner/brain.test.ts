@@ -34,7 +34,7 @@ import {
   type WireBrainEvent,
 } from "@agenteschat/adapters/machine-protocol";
 import { sealSecret, vaultAad } from "@agenteschat/adapters/secret-box";
-import { ACCOUNT_TRANSCRIPT_DAYS, accountSettingsEnv } from "../../runner/accounts";
+import { ACCOUNT_TRANSCRIPT_DAYS, accountSettingsEnv, systemCaEnv } from "../../runner/accounts";
 import {
   BRAIN_BUILTIN_TOOLS,
   BrainManager,
@@ -2181,8 +2181,7 @@ test.if(posix)(
         NO_PROXY: "",
         no_proxy: "",
         NODE_EXTRA_CA_CERTS: "",
-        SSL_CERT_FILE: "",
-        SSL_CERT_DIR: "",
+        ...systemCaEnv(),
         NODE_TLS_REJECT_UNAUTHORIZED: "",
         ANTHROPIC_DEFAULT_OPUS_MODEL: "glm-5.3[1m]",
         ANTHROPIC_DEFAULT_SONNET_MODEL: "glm-5.3[1m]",
@@ -2483,6 +2482,34 @@ test("the pinned env without a plan", () => {
   expect(accountSettingsEnv(undefined, "opus", own, true)).toMatchObject({ ...own, CLAUDE_CODE_USE_BEDROCK: "" });
   expect(accountSettingsEnv(undefined, "opus", {}, true).ANTHROPIC_BASE_URL).toBe("https://api.anthropic.com");
   expect(accountSettingsEnv(undefined, "opus", own).ANTHROPIC_BASE_URL).toBe("https://api.anthropic.com");
+});
+
+test.if(posix)("the pinned env trusts the system's certificates, never an empty store", () => {
+  // OpenSSL reads SSL_CERT_FILE="" as a file to load: Python in the agent's shell then trusts nothing.
+  const has = (...found: string[]) => systemCaEnv((f) => found.includes(f));
+  expect(has("/etc/ssl/certs/ca-certificates.crt", "/etc/ssl/certs")).toEqual({
+    SSL_CERT_FILE: "/etc/ssl/certs/ca-certificates.crt",
+    SSL_CERT_DIR: "/etc/ssl/certs",
+  });
+  expect(has("/etc/pki/tls/certs/ca-bundle.crt", "/etc/pki/tls/certs", "/etc/ssl/cert.pem")).toEqual({
+    SSL_CERT_FILE: "/etc/pki/tls/certs/ca-bundle.crt",
+    SSL_CERT_DIR: "/etc/pki/tls/certs",
+  });
+  expect(has("/etc/ssl/cert.pem")).toEqual({ SSL_CERT_FILE: "/etc/ssl/cert.pem", SSL_CERT_DIR: "" });
+  expect(has()).toEqual({ SSL_CERT_FILE: "", SSL_CERT_DIR: "" });
+
+  // The pinned env names what this computer has, still out of a project's reach; the runner's own wins.
+  const system = systemCaEnv();
+  const env = accountSettingsEnv(undefined, "opus", {});
+  expect(env.SSL_CERT_FILE).toBe(system.SSL_CERT_FILE);
+  expect(env.SSL_CERT_DIR).toBe(system.SSL_CERT_DIR);
+  if (existsSync("/etc/ssl/certs/ca-certificates.crt")) expect(env.SSL_CERT_FILE).not.toBe("");
+  const corp = { SSL_CERT_FILE: "/opt/corp/ca.pem", SSL_CERT_DIR: "/opt/corp/certs" };
+  expect(accountSettingsEnv(undefined, "opus", corp)).toMatchObject(corp);
+  expect(accountSettingsEnv(undefined, "opus", corp, true)).toMatchObject(corp);
+  expect(accountSettingsEnv(undefined, "opus", {}, true)).toMatchObject(system);
+  // The other certificate switches stay pinned off.
+  expect(env).toMatchObject({ NODE_EXTRA_CA_CERTS: "", NODE_TLS_REJECT_UNAUTHORIZED: "" });
 });
 
 test("the computer's own API key on Anthropic's API keeps its conversation cached for an hour", () => {
