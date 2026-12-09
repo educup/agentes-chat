@@ -52,10 +52,11 @@ case "$platform" in
 esac
 
 # GitHub builds these once on Linux. A local build prepares them here.
-if [[ ! -s "$native/server/native.js" ]]; then
+if [[ "${EDUCUP_DESKTOP_PREBUILT_NATIVE:-}" != 1 ]]; then
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
   bun scripts/native-package.ts folders --out "$tmp" --version desktop
+  rm -rf "$native/server" "$native/web" "$native/licenses/npm"
   mkdir -p "$native/licenses"
   cp -R "$tmp/agentes/desktop/"{server,web} "$native/"
   cp -R "$tmp/agentes/desktop/licenses/npm" "$native/licenses/"

@@ -118,6 +118,7 @@ jobs:
         shell: bash
         env:
           PLATFORM: ${{ matrix.platform }}
+          EDUCUP_DESKTOP_PREBUILT_NATIVE: 1
         run: |
           rm -rf apps/desktop/src-tauri/target/{release,universal-apple-darwin/release}/bundle
           bash apps/desktop/scripts/build-educup.sh "$PLATFORM"
@@ -145,7 +146,9 @@ jobs:
               ditto -c -k --keepParent "$app" "out/$name.zip"
               ;;
           esac
-          (cd out && for file in *; do shasum -a 256 "$file" > "$file.sha256"; done)
+          checksum=(sha256sum)
+          if [[ "$PLATFORM" == macos ]]; then checksum=(shasum -a 256); fi
+          (cd out && for file in *; do "${checksum[@]}" "$file" > "$file.sha256"; done)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: educup-desktop-${{ matrix.platform }}
