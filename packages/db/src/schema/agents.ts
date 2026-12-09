@@ -336,6 +336,16 @@ export const agents = pgTable(
      */
     adminHoldAt: timestamp({ withTimezone: true }),
     adminHoldBy: text(),
+    /**
+     * What a personal agent reads of its owner's reach (ADR 0283 §5): channels and DMs, each `mentioned` (only where its
+     * owner called it), `all` or `some` (`ids`, at most 200 conversations). Resolved at every call against what its
+     * owner reads then (`personalReach`), never stored as access. A workspace agent keeps the default and never reads it.
+     * Validated in code (`reachSettingsOf`).
+     */
+    reach: jsonb()
+      .$type<PersonalReachSettings>()
+      .notNull()
+      .default({ channels: { mode: "mentioned" }, dms: { mode: "mentioned" } }),
     /** Its group in the sidebar (ADR 0083); null = none. Deleting the group sets it back to null. */
     groupId: uuid().references(() => agentGroups.id, { onDelete: "set null" }),
     /** Order inside its group. */
@@ -533,6 +543,15 @@ export interface AgentSetup {
   contextTokens?: number | null;
   /** Its Autonomia (`agents.mission_command_approval`); null: the default. */
   autonomy?: string | null;
+}
+
+/** One half of a personal agent's reach (ADR 0283 §5): where its owner called it, all, or the conversations listed. */
+export type PersonalReachMode = { mode: "mentioned" } | { mode: "all" } | { mode: "some"; ids: string[] };
+
+/** A personal agent's reach settings (`agents.reach`): its owner's channels and DMs, each by its own mode. */
+export interface PersonalReachSettings {
+  channels: PersonalReachMode;
+  dms: PersonalReachMode;
 }
 
 /**
