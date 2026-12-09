@@ -331,7 +331,7 @@ function usageOf(value: unknown): { model?: string; usage?: VercelUsage } {
     ...(marketCostNanoUsd !== undefined ? { marketCostNanoUsd } : {}),
     ...(typeof gateway.isByok === "boolean" ? { isByok: gateway.isByok } : {}),
   };
-  return { ...(slug(model) ? { model } : {}), ...(Object.keys(usage).length ? { usage } : {}) };
+  return { ...(typeof model === "string" ? { model } : {}), ...(Object.keys(usage).length ? { usage } : {}) };
 }
 
 export function createVercelProvider(options: { fetch?: typeof fetch; maxRetries?: number } = {}): ModelProvider {
@@ -356,15 +356,16 @@ export function createVercelProvider(options: { fetch?: typeof fetch; maxRetries
         providerOptions: routing.providerOptions,
         onEvent(event) {
           const parsed = usageOf(event);
-          if (parsed.model) usedModel = parsed.model;
+          if (parsed.model !== undefined) usedModel = parsed.model;
           const responseModel = object(event)?.model;
           if (typeof responseModel === "string") returnedModel = responseModel;
           if (parsed.usage) gatewayUsage = { ...gatewayUsage, ...parsed.usage };
         },
       };
       const servedModel = () => {
-        const canonical = routing.models.find(({ id }) => id === `vercel:${usedModel}`);
-        if (canonical) return canonical.id;
+        if (usedModel !== undefined) {
+          return routing.models.find(({ id }) => id.slice(7) === usedModel)?.id ?? VERCEL_UNKNOWN_MODEL;
+        }
         const exact = routing.models.find(({ id }) => id.slice(7) === returnedModel);
         if (exact) return exact.id;
         const matches = routing.models.filter(

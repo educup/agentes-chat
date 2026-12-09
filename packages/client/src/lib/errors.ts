@@ -329,6 +329,7 @@ const KNOWN = {
   "connector.oauth_client_id": "errors.connector.ownClientId",
   // Facts only (the phone shows this one): the web's onboarding says `standing.createUnpaid` beside the way to pay.
   "org.create_unpaid": "standing.createInactive",
+  "credentials.vercel_model_required": "settings.vercelModelRequired",
   "credentials.vercel_routing_invalid": "settings.vercelRoutingInvalid",
   "credentials.plan_hold": "connectAi.key.closed",
   "machine.managed": "computerSetup.managedNotRemovable",

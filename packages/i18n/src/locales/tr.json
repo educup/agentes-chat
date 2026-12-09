@@ -19710,6 +19710,7 @@
     "workspaceIdPlaceholder": "İsteğe bağlı",
     "keyValue": "API anahtarı",
     "keyInvalid": "API anahtarını yapıştırın (en az 8 karakter).",
+    "vercelModelRequired": "Vercel AI Gateway anahtarı kullanırken belirli bir model seç.",
     "vercelRoutingInvalid": "Vercel AI Gateway yönlendirme politikasını kontrol edin.",
     "keyRefused": "Sağlayıcı bu anahtarı kabul etmedi.",
     "keyNoCredit": "{{provider}} bu anahtarda kredi olmadığını söylüyor. Oradan kredi ekle ve yeniden kaydet. Hiçbir şey kaydedilmedi.",

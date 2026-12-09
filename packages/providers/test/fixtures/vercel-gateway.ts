@@ -64,7 +64,7 @@ async function inspect(request: Request, key: string, handle: Handler, loopback 
 
 function transportFor(send: (request: Request, init: RequestInit) => Promise<Response>): typeof fetch {
   return (async (input, init) => {
-    expect(init?.verbose).toBe(false);
+    expect(init && "verbose" in init && init.verbose).toBe(false);
     const request = input instanceof Request ? input : new Request(input.toString());
     expect(new URL(request.url).origin).toBe("https://ai-gateway.vercel.sh");
     return send(request, init ?? {});
@@ -84,7 +84,7 @@ export function loopbackVercel(key: string, handle: Handler) {
   });
   return {
     transport: transportFor((request, init) =>
-      fetch(new Request(new URL(new URL(request.url).pathname, server.url), request), init),
+      fetch(new Request(new URL(new URL(request.url).pathname, server.url).href, request), init),
     ),
     close: () => server.stop(true),
   };

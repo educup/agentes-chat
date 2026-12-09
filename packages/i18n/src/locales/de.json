@@ -19790,6 +19790,7 @@
     "workspaceIdPlaceholder": "Optional",
     "keyValue": "API-Schlüssel",
     "keyInvalid": "Füge den API-Schlüssel ein (mindestens 8 Zeichen).",
+    "vercelModelRequired": "Wähle ein bestimmtes Modell aus, wenn du einen Schlüssel für Vercel AI Gateway verwendest.",
     "vercelRoutingInvalid": "Prüfe die Routing-Richtlinie für Vercel AI Gateway.",
     "keyRefused": "Der Anbieter hat diesen Schlüssel nicht akzeptiert.",
     "keyNoCredit": "{{provider}} sagt, dass dieser Schlüssel kein Guthaben hat. Lade dort Guthaben auf und speichere ihn noch einmal. Nichts wurde gespeichert.",

@@ -1,5 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { createAnthropicProvider, type ModelMessage, type ModelProvider, ProviderError } from "../src";
+import {
+  createAnthropicProvider,
+  createVercelProvider,
+  enableVercelModels,
+  type ModelMessage,
+  type ModelProvider,
+  ProviderError,
+  parseVercelModels,
+  setVercelModels,
+} from "../src";
+import { fakeVercelEndpoints, loopbackVercel } from "./fixtures/vercel-gateway";
 import { scripted, sse } from "./scripted";
 
 const start = (input: number) => ({
@@ -147,7 +157,7 @@ describe("Anthropic adapter (scripted transport)", () => {
       inputTokens: 321,
       cacheReadTokens: 7,
       cacheWriteTokens: 0,
-      outputTokens: 1,
+      outputTokens: 2,
       outputChars: 7,
     });
   });
@@ -165,26 +175,93 @@ test("a stream that fails with no words is the provider's own failure: it's retr
   expect(error).toMatchObject({ message: "provider error", retryable: true });
 });
 
-test("partial usage keeps the initial Anthropic output count until a cumulative update", async () => {
-  for (const cumulative of [undefined, 39]) {
-    const began = start(10);
-    began.message.usage.output_tokens = 12;
-    const events: Record<string, unknown>[] = [began];
-    if (cumulative !== undefined)
-      events.push({
-        type: "message_delta",
-        delta: { stop_reason: "end_turn", stop_sequence: null },
-        usage: { output_tokens: cumulative },
-      });
-    const { fetcher } = scripted(sse(events, "event: error\ndata: {}\n\n"));
-    await expect(
-      createAnthropicProvider({ fetch: fetcher, maxRetries: 0 }).stream(
-        { model: "claude-haiku-5-5", system: "s", messages: [{ role: "user", content: "hi" }], maxTokens: 100 },
-        { apiKey: "k", onDelta() {} },
-      ),
-    ).rejects.toMatchObject({ partial: { inputTokens: 10, outputTokens: cumulative ?? 12 } });
-  }
-});
+for (const throughVercel of [false, true]) {
+  test(`a disconnected Claude stream counts text and tool output ${throughVercel ? "through Vercel" : "directly"}`, async () => {
+    const slug = "anthropic/claude-sonnet-5.5";
+    const model = throughVercel ? `vercel:${slug}` : "claude-sonnet-5-5";
+    const apiKey = "fake-claude-stream-key";
+    let body = "";
+    const wire = throughVercel
+      ? loopbackVercel(apiKey, (path) =>
+          path.endsWith("/endpoints")
+            ? fakeVercelEndpoints(slug)
+            : new Response(body, { headers: { "content-type": "text/event-stream" } }),
+        )
+      : null;
+    if (wire) {
+      setVercelModels(
+        parseVercelModels({
+          data: [
+            {
+              id: slug,
+              name: "Claude Sonnet",
+              type: "language",
+              tags: ["tool-use"],
+              context_window: 32_000,
+              pricing: { input: "0.000003", output: "0.000015" },
+            },
+          ],
+        }),
+      );
+      enableVercelModels(wire.transport);
+    }
+    try {
+      for (const { output, cumulative, expected } of [
+        { output: false, cumulative: undefined, expected: 12 },
+        { output: true, cumulative: undefined, expected: 80 },
+        { output: true, cumulative: 39, expected: 39 },
+      ]) {
+        const began = start(10);
+        began.message.model = throughVercel ? slug : model;
+        began.message.usage.output_tokens = 12;
+        const events: Record<string, unknown>[] = [began];
+        if (output)
+          events.push(
+            { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+            { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "a".repeat(160) } },
+            { type: "content_block_stop", index: 0 },
+            {
+              type: "content_block_start",
+              index: 1,
+              content_block: { type: "tool_use", id: "toolu_1", name: "search", input: {} },
+            },
+            {
+              type: "content_block_delta",
+              index: 1,
+              delta: { type: "input_json_delta", partial_json: `{"v":"${"a".repeat(152)}"}` },
+            },
+          );
+        if (cumulative !== undefined)
+          events.push(
+            { type: "content_block_stop", index: 1 },
+            {
+              type: "message_delta",
+              delta: { stop_reason: "tool_use", stop_sequence: null },
+              usage: { output_tokens: cumulative },
+            },
+          );
+        body = sse(events, "event: error\ndata: {}\n\n");
+        const provider = wire
+          ? createVercelProvider({ fetch: wire.transport, maxRetries: 0 })
+          : createAnthropicProvider({ fetch: scripted(body).fetcher, maxRetries: 0 });
+        await expect(
+          provider.stream(
+            { model, system: "s", messages: [{ role: "user", content: "hi" }], maxTokens: 100 },
+            { apiKey, onDelta() {} },
+          ),
+        ).rejects.toMatchObject({
+          partial: { inputTokens: 10, outputChars: output ? 320 : 0, outputTokens: expected },
+        });
+      }
+    } finally {
+      if (wire) {
+        enableVercelModels(null);
+        setVercelModels({}, 0);
+        await wire.close();
+      }
+    }
+  });
+}
 
 test("effort none: Haiku 5.5 thinks not at all at low effort; a model that can't stop thinking gets low", async () => {
   const done = sse([

@@ -10,6 +10,7 @@ import { effortWithin, MODEL_CATALOG } from "./catalog";
 import {
   type ContentBlock,
   deniedError,
+  estimateTokens,
   hasToolImages,
   laidOut,
   lostWithoutImages,
@@ -152,6 +153,7 @@ export function createAnthropicProvider(
         outputTokens: null,
         outputChars: 0,
       };
+      let initialOutputTokens = 0;
       const textOnly = Boolean(compat && !compat.images);
       const filterImages = textOnly || vercel !== undefined;
       const pictures = filterImages && info?.images === true;
@@ -253,7 +255,7 @@ export function createAnthropicProvider(
           }
           if (event.type === "message_start") {
             partial.inputTokens = event.message.usage.input_tokens;
-            partial.outputTokens = event.message.usage.output_tokens ?? null;
+            initialOutputTokens = event.message.usage.output_tokens ?? 0;
             partial.cacheReadTokens = event.message.usage.cache_read_input_tokens ?? 0;
             partial.cacheWriteTokens = event.message.usage.cache_creation_input_tokens ?? 0;
             const long = event.message.usage.cache_creation?.ephemeral_1h_input_tokens ?? 0;
@@ -301,7 +303,12 @@ export function createAnthropicProvider(
       };
       const failure = (error: unknown) => {
         const mapped = toProviderError(error);
-        if (partial.inputTokens !== null || partial.outputChars > 0) mapped.partial = partial;
+        if (partial.inputTokens !== null || partial.outputChars > 0) {
+          mapped.partial = {
+            ...partial,
+            outputTokens: partial.outputTokens ?? Math.max(initialOutputTokens, estimateTokens(partial.outputChars)),
+          };
+        }
         return mapped;
       };
       let refused: string;

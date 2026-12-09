@@ -707,7 +707,7 @@ test("Vercel requests from the engine keep routes and prices through retries and
   let incomplete = false;
   let refreshBeforeDispatch = false;
   let returnedModel = vercelFallback;
-  let reportsRouting = true;
+  let canonicalSlug: string | undefined = vercelFallback;
   const { transport, close } = loopbackVercel(apiKey, (path, body) => {
     if (path.endsWith("/endpoints")) return fakeVercelEndpoints(path.slice(11, -10));
     calls.push(body);
@@ -724,13 +724,13 @@ test("Vercel requests from the engine keep routes and prices through retries and
       {
         choices: [],
         usage: { prompt_tokens: 50, completion_tokens: 3 },
-        ...(reportsRouting
+        ...(canonicalSlug
           ? {
               provider_metadata: {
                 gateway: {
                   cost: "0",
                   isByok: true,
-                  routing: { canonicalSlug: vercelFallback, finalProvider: "anthropic" },
+                  routing: { canonicalSlug, finalProvider: "anthropic" },
                 },
               },
             }
@@ -819,18 +819,25 @@ test("Vercel requests from the engine keep routes and prices through retries and
       });
     expect(records.filter(({ partial }) => partial)).toHaveLength(1);
 
-    reportsRouting = false;
-    for (const [response, model] of [
-      [vercelAlias, fallback],
-      ["unlisted-provider-revision", VERCEL_UNKNOWN_MODEL],
+    for (const [response, canonical, model] of [
+      [vercelAlias, undefined, fallback],
+      ["unlisted-provider-revision", undefined, VERCEL_UNKNOWN_MODEL],
+      [vercelPrimary, "anthropic/not-in-the-reserved-chain", VERCEL_UNKNOWN_MODEL],
     ] as const) {
       returnedModel = response;
+      canonicalSlug = canonical;
       setVercelModels(vercelList);
       await expect(call({ ...f, gateway })).rejects.toMatchObject({
         partial: { vercel: { model } },
       });
       const rows = await f.db.select().from(schema.usageRecords).where(eq(schema.usageRecords.model, model));
-      expect(rows).toContainEqual(expect.objectContaining({ gatewayUsage: null, partial: true, costNanoUsd: 260_000 }));
+      expect(rows).toContainEqual(
+        expect.objectContaining({
+          gatewayUsage: canonical ? { costNanoUsd: 0, finalProvider: "anthropic", isByok: true } : null,
+          partial: true,
+          costNanoUsd: 260_000,
+        }),
+      );
       expect(await f.db.select().from(schema.budgetReservations)).toHaveLength(0);
     }
 
@@ -840,11 +847,11 @@ test("Vercel requests from the engine keep routes and prices through retries and
     setVercelModels(vercelList);
     incomplete = false;
     await expect(call({ ...f, gateway })).rejects.toThrow();
-    expect(calls).toHaveLength(8);
+    expect(calls).toHaveLength(9);
     expect(await f.db.select().from(schema.budgetReservations)).toHaveLength(0);
     expect(
       (await f.db.select().from(schema.agentBudgetPeriods).where(eq(schema.agentBudgetPeriods.agentId, f.agent.id)))[0],
-    ).toMatchObject({ reservedNanoUsd: 0, spentNanoUsd: 1_040_000 });
+    ).toMatchObject({ reservedNanoUsd: 0, spentNanoUsd: 1_300_000 });
   } finally {
     enableVercelModels(null);
     setVercelModels({}, 0);

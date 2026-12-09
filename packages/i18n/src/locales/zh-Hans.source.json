@@ -48658,6 +48658,9 @@
   "settings.keyInvalid": {
     "value": "Paste the API key (at least 8 characters)."
   },
+  "settings.vercelModelRequired": {
+    "value": "Choose a specific model when using a Vercel AI Gateway key."
+  },
   "settings.vercelRoutingInvalid": {
     "value": "Check the Vercel AI Gateway routing policy."
   },
