@@ -9,7 +9,7 @@ import {
   refreshCustomServer,
   tolerantMcpFetch,
 } from "../src";
-import { createMcpResponseBudget } from "../src/connectors/mcp-response-budget";
+import { createMcpResponseBudget, McpResponseBusy } from "../src/connectors/mcp-response-budget";
 import { type Fixture, setup } from "./fixtures";
 
 const SERVER = "https://cnpj.example.com/mcp";
@@ -231,6 +231,38 @@ test("memory waiters are removed on abort or deadline and cannot acquire bytes l
 test("an already cancelled session fails before constructing the HTTP transport", async () => {
   const signal = AbortSignal.abort(new Error("cancelled before opening"));
   await expect(connectOverHttp({ serverUrl: "invalid url" }, {}, signal)).rejects.toThrow("cancelled before opening");
+});
+
+test("an SSE tool call stops when its response cannot get memory before the deadline", async () => {
+  const budget = createMcpResponseBudget(10_000, 20);
+  const held = budget.open("workspace", undefined, 1);
+  const buffer = budget.open("workspace", undefined, 1);
+  const fetch = tolerantMcpFetch(async (_url, init) => {
+    if (init?.method !== "POST") return new Response(null, { status: 405 });
+    const call = JSON.parse(String(init.body));
+    if (call.method !== "tools/call") return chattyServer()(_url, init);
+    const event = JSON.stringify({
+      jsonrpc: "2.0",
+      id: call.id,
+      result: { content: [{ type: "text", text: "x".repeat(1_200) }] },
+    });
+    return new Response(`data: ${event}\n\n`, { headers: { "content-type": "text/event-stream" } });
+  }, buffer);
+  await held.charge(4_000);
+  try {
+    const transport = new StreamableHTTPClientTransport(new URL(SERVER), { fetch });
+    const session = await mcpSessionOver(transport, buffer.signal);
+    try {
+      await expect(session.callTool("large", {})).rejects.toThrow();
+      expect(buffer.signal.reason).toBeInstanceOf(McpResponseBusy);
+      expect(buffer.signal.reason).toMatchObject({ retryable: true });
+    } finally {
+      await session.close();
+    }
+  } finally {
+    buffer.close();
+    held.close();
+  }
 });
 
 let f: Fixture | undefined;
