@@ -120,7 +120,7 @@ jobs:
         uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
         with:
           serviceAccountJsonPlainText: ${{ secrets.EDUCUP_PLAY_SERVICE_ACCOUNT_JSON }}
-          packageName: io.educup.chat
+          packageName: ${{ needs.android.outputs.package_name }}
           releaseFiles: bundle/*.aab
           mappingFile: ${{ steps.mapping.outputs.file }}
           track: internal
@@ -164,5 +164,8 @@ jobs:
           python3 .github/scripts/verify_educup_release.py artifacts out "$STORE_SIGNED"
           prerelease=()
           if [[ "${TAG#educup-v}" == *-* ]]; then prerelease=(--prerelease); fi
-          gh release create "$TAG" out/* --verify-tag --generate-notes \
+          notes="$RUNNER_TEMP/educup-release-notes.md"
+          gh api --method POST "repos/$GH_REPO/releases/generate-notes" -f tag_name="$TAG" --jq .body > "$notes"
+          { printf '\n'; cat .github/educup-desktop-install.md; } >> "$notes"
+          gh release create "$TAG" out/* --verify-tag --notes-file "$notes" \
             --title "EducUp Chat ${TAG#educup-v}" "${prerelease[@]}"

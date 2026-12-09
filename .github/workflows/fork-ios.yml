@@ -21,7 +21,6 @@ jobs:
     runs-on: ${{ vars.EDUCUP_IOS_RUNNER || 'macos-latest' }}
     timeout-minutes: 90
     env:
-      APP_ID: io.educup.chat
       APP_PLATFORM: ios
       APP_VARIANT: production
       EAS_PROJECT_ID: ''

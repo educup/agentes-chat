@@ -10,6 +10,9 @@ on:
       store_signed:
         description: Whether the APK and AAB were signed with the stable key
         value: ${{ jobs.build.outputs.store_signed }}
+      package_name:
+        description: The package name of the generated Android app
+        value: ${{ jobs.build.outputs.package_name }}
 
 permissions:
   contents: read
@@ -23,10 +26,10 @@ jobs:
     environment: ${{ inputs.release_ref && 'release' || 'app-test' }}
     outputs:
       store_signed: ${{ steps.package.outputs.store_signed || 'false' }}
+      package_name: ${{ steps.app_config.outputs.package_name }}
     runs-on: ${{ vars.EDUCUP_ANDROID_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 90
     env:
-      APP_ID: io.educup.chat
       APP_PLATFORM: android
       APP_VARIANT: production
       EAS_PROJECT_ID: ''
@@ -79,9 +82,18 @@ jobs:
           java-version: 17
       - if: ${{ !inputs.release_ref || steps.signing.outputs.ready == 'true' }}
         run: bun install --frozen-lockfile
+      - name: Read the Android package from Expo config
+        id: app_config
+        if: ${{ !inputs.release_ref || steps.signing.outputs.ready == 'true' }}
+        working-directory: apps/mobile
+        run: |
+          app=$(bun -e 'import config from "./app.config"; console.log(config({ config: {} }).android.package)')
+          [[ "$app" =~ ^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$ ]]
+          echo "package_name=$app" >> "$GITHUB_OUTPUT"
       - name: Set version code and prepare Firebase
         if: ${{ !inputs.release_ref || steps.signing.outputs.ready == 'true' }}
         env:
+          ANDROID_PACKAGE: ${{ steps.app_config.outputs.package_name }}
           BASE: ${{ vars.EDUCUP_ANDROID_VERSION_CODE_BASE || '0' }}
           GOOGLE_SERVICES: ${{ inputs.release_ref && secrets.EDUCUP_GOOGLE_SERVICES_JSON_BASE64 || '' }}
         run: |
@@ -91,7 +103,7 @@ jobs:
           if [[ -n "$GOOGLE_SERVICES" ]]; then
             file="$RUNNER_TEMP/educup-google-services.json"
             printf '%s' "$GOOGLE_SERVICES" | base64 -d > "$file"
-            jq -e --arg app "$APP_ID" 'any(.client[]?; .client_info.android_client_info.package_name == $app)' "$file" > /dev/null
+            jq -e --arg app "$ANDROID_PACKAGE" 'any(.client[]?; .client_info.android_client_info.package_name == $app)' "$file" > /dev/null
             echo "GOOGLE_SERVICES_JSON=$file" >> "$GITHUB_ENV"
           else
             echo '::notice::Firebase configuration absent; this build has no Android push.'
