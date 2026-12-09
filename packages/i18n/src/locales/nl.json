@@ -17704,7 +17704,11 @@
       "limit": "Je hebt al {{limit}} persoonlijke agents. Archiveer er een om een nieuwe te maken.",
       "dailyLimit": "Je hebt vandaag {{limit}} persoonlijke agents gemaakt. Probeer het morgen opnieuw.",
       "ownerOnly": "Een persoonlijke agent praat alleen met zijn eigenaar, en alleen die past hem aan.",
-      "workspaceKey": "Een persoonlijke agent kan geen API-sleutel van de workspace gebruiken."
+      "workspaceKey": "Een persoonlijke agent kan geen API-sleutel van de workspace gebruiken.",
+      "reachInvalid": "Kies waar hij leest: alleen waar je hem roept, overal, of tot {{max}} gesprekken.",
+      "reachConversation": "Kies alleen gesprekken waarin je zit: kanalen onder kanalen, directe berichten onder berichten.",
+      "noMembership": "Een persoonlijke agent wordt niet aan kanalen toegevoegd: hij leest wat jij leest, waar je het toestaat.",
+      "postsWhereCalled": "Een persoonlijke agent antwoordt alleen waar zijn eigenaar hem riep en mag schrijven."
     },
     "account": {
       "notRestorable": "Dit account kan niet meer hersteld worden.",

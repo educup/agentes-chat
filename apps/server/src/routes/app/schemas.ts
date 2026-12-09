@@ -624,6 +624,30 @@ export const AgentSetupChecklist = z
   })
   .openapi("AgentSetupChecklist");
 
+const PersonalReachMode = z.discriminatedUnion("mode", [
+  z.object({ mode: z.literal("mentioned") }),
+  z.object({ mode: z.literal("all") }),
+  z.object({ mode: z.literal("some"), ids: z.array(z.uuid()).max(200) }),
+]);
+
+/** A personal agent's reach settings (ADR 0283 §5), as its owner sets and reads them. */
+export const PersonalReachSettings = z
+  .object({
+    channels: PersonalReachMode.openapi({
+      description:
+        "Channels, tasks' and files' conversations: `mentioned` (only where its owner calls it), `all` (every one its owner reads, never one they read only as an administrator), or `some` (`ids`).",
+    }),
+    dms: PersonalReachMode.openapi({
+      description: "Its owner's direct messages, by the same three modes. Its own DM with its owner is always read.",
+    }),
+  })
+  .openapi("PersonalReachSettings");
+
+const ReachSummaryMode = z.object({
+  mode: z.enum(["mentioned", "all", "some"]),
+  count: z.number().int().optional(),
+});
+
 export const Agent = z
   .object({
     id: z.uuid(),
@@ -715,6 +739,14 @@ export const Agent = z
       description:
         "A personal agent paused by a workspace admin (ADR 0283 §9): when and who. It starts nothing and its owner can't lift it. Null: not held; absent for workspace agents and for who doesn't see it in full.",
     }),
+    reach: z
+      .union([PersonalReachSettings, z.object({ channels: ReachSummaryMode, dms: ReachSummaryMode })])
+      .nullable()
+      .optional()
+      .openapi({
+        description:
+          "A personal agent's reach (ADR 0283 §5): its owner gets the settings with their lists; an admin who sees its configuration the modes and, for `some`, how many (`count`), never which. Absent for workspace agents and for anyone else.",
+      }),
     brakes: AgentBrakes,
     setup: AgentSetupChecklist.nullable().openapi({
       description:

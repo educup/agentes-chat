@@ -17639,7 +17639,11 @@
       "limit": "Du hast schon {{limit}} persönliche Agenten. Archiviere einen, um einen neuen zu erstellen.",
       "dailyLimit": "Du hast heute {{limit}} persönliche Agenten erstellt. Versuch es morgen wieder.",
       "ownerOnly": "Ein persönlicher Agent spricht nur mit seinem Besitzer, und nur dieser ändert ihn.",
-      "workspaceKey": "Ein persönlicher Agent kann keinen API-Schlüssel des Workspace nutzen."
+      "workspaceKey": "Ein persönlicher Agent kann keinen API-Schlüssel des Workspace nutzen.",
+      "reachInvalid": "Wähle, wo er liest: nur wo du ihn rufst, überall oder bis zu {{max}} Unterhaltungen.",
+      "reachConversation": "Wähle nur Unterhaltungen, in denen du bist: Kanäle unter Kanälen, Direktnachrichten unter Nachrichten.",
+      "noMembership": "Ein persönlicher Agent wird keinem Kanal hinzugefügt: Er liest, was du liest, wo du es erlaubst.",
+      "postsWhereCalled": "Ein persönlicher Agent antwortet nur dort, wo sein Besitzer ihn gerufen hat und schreiben darf."
     },
     "account": {
       "notRestorable": "Dieses Konto kann nicht mehr wiederhergestellt werden.",

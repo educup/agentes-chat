@@ -18622,6 +18622,14 @@ export const en = {
       ownerOnly: "A personal agent talks only to its owner, and only they change it.",
       /** `personal_agent.workspace_key`: a personal agent can't be pointed at one of the workspace's API keys. */
       workspaceKey: "A personal agent can't use one of the workspace's API keys.",
+      /** `personal_agent.reach_invalid`: its reach settings don't parse ({{max}}: the most conversations a list holds). */
+      reachInvalid: "Choose where it reads: only where you call it, all, or up to {{max}} conversations.",
+      /** `personal_agent.reach_conversation`: a listed conversation isn't one its owner reads, or is in the wrong list. */
+      reachConversation: "Pick only conversations you're in: channels under channels, direct messages under messages.",
+      /** `personal_agent.no_membership`: a personal agent can't be added to a channel; it reads what its owner reads. */
+      noMembership: "A personal agent isn't added to channels: it reads what you read, where you let it.",
+      /** `personal_agent.posts_where_called`: it answers only where its owner called it and may post. */
+      postsWhereCalled: "A personal agent answers only where its owner called it and can post.",
     },
     account: {
       notRestorable: "This account can't be restored anymore.",

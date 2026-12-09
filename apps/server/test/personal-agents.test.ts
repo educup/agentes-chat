@@ -89,3 +89,29 @@ test("two people's @dot live side by side; a third @dot of the same owner is ref
   expect(again.status).toBe(409);
   expect(await again.json()).toMatchObject({ error: { code: "agent.handle_taken", params: { suggestion: "dot-2" } } });
 });
+
+test("its owner sets its reach; an admin reads the modes only, and nobody else sets it", async () => {
+  const w = await workspace();
+  const dot = (await (
+    await w.bruno("/agents", { json: { name: "Dot", handle: "dot", scope: "personal" } })
+  ).json()) as Row;
+  const general = (
+    (await (await w.bruno("/channels")).json()) as { channels: { id: string; name: string }[] }
+  ).channels.find((c) => c.name === "general");
+  if (!general) throw new Error("no #general");
+  const reach = { channels: { mode: "some", ids: [general.id] }, dms: { mode: "all" } };
+  expect((await w.owner(`/agents/${dot.id}/reach`, { method: "PUT", json: reach })).status).toBe(403);
+  expect((await w.carla(`/agents/${dot.id}/reach`, { method: "PUT", json: reach })).status).toBe(403);
+  const bad = await w.bruno(`/agents/${dot.id}/reach`, { method: "PUT", json: { channels: { mode: "x" }, dms: {} } });
+  expect(bad.status).toBe(400);
+  const saved = await w.bruno(`/agents/${dot.id}/reach`, { method: "PUT", json: reach });
+  expect(saved.status).toBe(200);
+  expect(await saved.json()).toEqual(reach);
+  const mine = (await agentsOf(await w.bruno("/agents"))).find((a) => a.id === dot.id);
+  expect(mine?.reach).toEqual(reach);
+  const seen = (await agentsOf(await w.owner("/agents"))).find((a) => a.id === dot.id);
+  expect(seen?.reach).toEqual({ channels: { mode: "some", count: 1 }, dms: { mode: "all" } });
+  expect(JSON.stringify(seen)).not.toContain(general.id);
+  const stub = (await agentsOf(await w.carla("/agents?personal=1"))).find((a) => a.id === dot.id);
+  expect(stub?.reach).toBeUndefined();
+});

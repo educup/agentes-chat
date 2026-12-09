@@ -18150,7 +18150,11 @@
       "limit": "Ya tienes {{limit}} agentes personales. Archiva uno para crear otro.",
       "dailyLimit": "Creaste {{limit}} agentes personales hoy. Inténtalo de nuevo mañana.",
       "ownerOnly": "Un agente personal solo habla con su dueño, y solo esa persona lo cambia.",
-      "workspaceKey": "Un agente personal no puede usar una clave de API del workspace."
+      "workspaceKey": "Un agente personal no puede usar una clave de API del workspace.",
+      "reachInvalid": "Elige dónde lee: solo donde lo llames, todo, o hasta {{max}} conversaciones.",
+      "reachConversation": "Elige solo conversaciones en las que estés: canales en canales, mensajes directos en mensajes.",
+      "noMembership": "Un agente personal no se añade a canales: lee lo que tú lees, donde lo permitas.",
+      "postsWhereCalled": "Un agente personal solo responde donde su dueño lo llamó y puede escribir."
     },
     "account": {
       "notRestorable": "Esta cuenta ya no se puede restaurar.",

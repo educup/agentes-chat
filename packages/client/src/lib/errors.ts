@@ -73,6 +73,11 @@ const KNOWN = {
   "personal_agent.daily_limit": "errors.personalAgent.dailyLimit",
   "personal_agent.owner_only": "errors.personalAgent.ownerOnly",
   "personal_agent.workspace_key": "errors.personalAgent.workspaceKey",
+  // What it reads and where it posts (ADR 0283 §5, §7).
+  "personal_agent.reach_invalid": "errors.personalAgent.reachInvalid",
+  "personal_agent.reach_conversation": "errors.personalAgent.reachConversation",
+  "personal_agent.no_membership": "errors.personalAgent.noMembership",
+  "personal_agent.posts_where_called": "errors.personalAgent.postsWhereCalled",
   "action.not_allowed": "errors.agent.undoForbidden",
   "action.skills_admins": "errors.agent.undoSkillsAdmins",
   "account.not_owner": "errors.account.notOwner",

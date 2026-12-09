@@ -17048,7 +17048,11 @@
       "limit": "Kamu sudah punya {{limit}} agen pribadi. Arsipkan satu untuk membuat yang lain.",
       "dailyLimit": "Kamu membuat {{limit}} agen pribadi hari ini. Coba lagi besok.",
       "ownerOnly": "Agen pribadi hanya bicara dengan pemiliknya, dan hanya pemiliknya yang mengubahnya.",
-      "workspaceKey": "Agen pribadi tidak bisa memakai kunci API workspace."
+      "workspaceKey": "Agen pribadi tidak bisa memakai kunci API workspace.",
+      "reachInvalid": "Pilih di mana ia membaca: hanya di tempat Anda memanggilnya, semua, atau hingga {{max}} percakapan.",
+      "reachConversation": "Pilih hanya percakapan yang Anda ikuti: kanal di kanal, pesan langsung di pesan.",
+      "noMembership": "Agen pribadi tidak ditambahkan ke kanal: ia membaca yang Anda baca, di tempat yang Anda izinkan.",
+      "postsWhereCalled": "Agen pribadi hanya menjawab di tempat pemiliknya memanggilnya dan boleh menulis."
     },
     "account": {
       "notRestorable": "Akun ini sudah tidak bisa dipulihkan.",

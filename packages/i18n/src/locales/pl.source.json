@@ -43223,6 +43223,18 @@
   "errors.personalAgent.workspaceKey": {
     "value": "A personal agent can't use one of the workspace's API keys."
   },
+  "errors.personalAgent.reachInvalid": {
+    "value": "Choose where it reads: only where you call it, all, or up to {{max}} conversations."
+  },
+  "errors.personalAgent.reachConversation": {
+    "value": "Pick only conversations you're in: channels under channels, direct messages under messages."
+  },
+  "errors.personalAgent.noMembership": {
+    "value": "A personal agent isn't added to channels: it reads what you read, where you let it."
+  },
+  "errors.personalAgent.postsWhereCalled": {
+    "value": "A personal agent answers only where its owner called it and can post."
+  },
   "errors.account.notRestorable": {
     "value": "This account can't be restored anymore."
   },

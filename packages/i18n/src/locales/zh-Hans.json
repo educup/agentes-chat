@@ -17057,7 +17057,11 @@
       "limit": "你已有 {{limit}} 个个人智能体。归档一个后才能再创建。",
       "dailyLimit": "你今天已创建 {{limit}} 个个人智能体。请明天再试。",
       "ownerOnly": "个人智能体只与其主人对话，也只有主人能修改它。",
-      "workspaceKey": "个人智能体不能使用工作区的 API 密钥。"
+      "workspaceKey": "个人智能体不能使用工作区的 API 密钥。",
+      "reachInvalid": "选择它读取的范围：仅在你呼叫它的地方、全部，或最多 {{max}} 个对话。",
+      "reachConversation": "只选择你所在的对话：频道放在频道下，私信放在消息下。",
+      "noMembership": "个人智能体不会被加入频道：它读取你能读的内容，在你允许的地方。",
+      "postsWhereCalled": "个人智能体只在其所有者呼叫它且可以发言的地方回复。"
     },
     "account": {
       "notRestorable": "这个账号已无法恢复。",

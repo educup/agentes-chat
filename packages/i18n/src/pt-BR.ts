@@ -18403,6 +18403,10 @@ export const ptBR = {
       dailyLimit: "Você criou {{limit}} agentes pessoais hoje. Tente de novo amanhã.",
       ownerOnly: "Um agente pessoal só fala com quem o criou, e só essa pessoa o muda.",
       workspaceKey: "Um agente pessoal não pode usar uma chave de API do workspace.",
+      reachInvalid: "Escolha onde ele lê: só onde você chamar, todos, ou até {{max}} conversas.",
+      reachConversation: "Escolha só conversas em que você está: canais em canais, mensagens diretas em mensagens.",
+      noMembership: "Um agente pessoal não entra em canais: ele lê o que você lê, onde você deixar.",
+      postsWhereCalled: "Um agente pessoal só responde onde quem o criou o chamou e pode escrever.",
     },
     account: {
       notRestorable: "Esta conta não pode mais ser restaurada.",
