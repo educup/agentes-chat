@@ -1059,7 +1059,7 @@ export function mentionedAgentIn<A extends MentionAgent & { id: string }, P exte
   find: MentionFind<A, P>,
 ): A | undefined {
   const hit = mentionAt(mentionedAgentIds ? { mentionedAgentIds } : null, handle, find);
-  return hit?.agent && hit.live ? hit.agent : undefined;
+  return hit && "live" in hit && hit.live ? hit.agent : undefined;
 }
 
 /**
