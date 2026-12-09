@@ -1,5 +1,6 @@
 import type {
   Agent,
+  ChatRoutineFilter,
   GitHubRoutineFilter,
   Routine,
   RoutineEvent,
@@ -47,6 +48,7 @@ import {
 } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { can } from "@agenteschat/client/lib/permissions";
+import { chatFilterOf, chatReady, isChatEvent, sameChatFilter } from "@agenteschat/client/lib/routine-chat";
 import { githubFilterOf, isGitHubPrEvent, sameGitHubFilter } from "@agenteschat/client/lib/routine-github";
 import {
   blankLeft,
@@ -72,6 +74,7 @@ import {
   runPixelStatus,
   runPixels,
   runsPerDay,
+  sayRoutineWords,
   stopWordsKey,
   usageContinueBlock,
   usageContinueOffered,
@@ -149,6 +152,7 @@ import { AgentAvatar } from "@/components/AgentAvatar";
 import { CancelAhead } from "@/components/ApprovalItem";
 import { AskAgentButton } from "@/components/AskAgentButton";
 import { useActors } from "@/components/actors";
+import { ChatRoutineFilters } from "@/components/ChatRoutineFilters";
 import {
   type ConnectorTriggerDraft,
   ConnectorTriggerFields,
@@ -194,6 +198,8 @@ export const ROUTINE_EVENTS: RoutineEvent[] = [
   "issue.created",
   "deploy.succeeded",
   "telegram.message",
+  "chat.message",
+  "chat.reaction",
 ];
 
 /** Started by something happening (an event, an email, a webhook call), not by the clock. */
@@ -220,7 +226,7 @@ const isPaused = (r: Routine) => !r.active && r.trigger.type !== "once";
 function useSay() {
   const { t } = useTranslation();
   const tt = t as unknown as (key: string, options?: Record<string, unknown>) => string;
-  return (w: Words) => tt(w.key, { ...w.values, ...(w.fallback ? { defaultValue: tt(w.fallback) } : {}) });
+  return (w: Words) => sayRoutineWords(w, tt);
 }
 
 /** The horizon: the last 4 hours and the next 20. */
@@ -2689,6 +2695,11 @@ function RoutineDialog({
   );
   const [capOk, setCapOk] = useState(true);
   const githubEvent = kind === "event" && isGitHubPrEvent(event);
+  // An in-chat event's channels and filters (ADR 0284).
+  const [chat, setChat] = useState<ChatRoutineFilter>(() =>
+    chatFilterOf(routine?.trigger.type === "event" ? routine.trigger.chat : null),
+  );
+  const chatEvent = kind === "event" && isChatEvent(event);
   // When it posts.
   const [report, setReport] = useState<RoutineReport>(routine?.report ?? "when_new");
   const say = useSay();
@@ -2745,14 +2756,17 @@ function RoutineDialog({
     : upcomingLabels(i18n.language, rule);
   const phraseFailed = phraseTyped && typed.length > 0 && parsed.data?.ok === false;
   const shownZone = zone;
+  // An in-chat trigger saves only once it can fire (a channel, a reaction's emoji, a regular expression that passes).
+  const chatOk = !chatEvent || chatReady(event, chat);
   const scheduleOk =
-    (kind === "event" && (!githubEvent || capOk)) ||
-    kind === "webhook" ||
-    (kind === "connector"
-      ? Boolean(connector.connectionId)
-      : kind === "email"
-        ? Boolean(email.accountId)
-        : once || !phraseFailed);
+    chatOk &&
+    ((kind === "event" && (!githubEvent || capOk)) ||
+      kind === "webhook" ||
+      (kind === "connector"
+        ? Boolean(connector.connectionId)
+        : kind === "email"
+          ? Boolean(email.accountId)
+          : once || !phraseFailed));
   const targetValue = (): RoutineTargetInput =>
     target === TARGET_DM
       ? { type: "dm" }
@@ -2780,7 +2794,7 @@ function RoutineDialog({
         : kind === "email"
           ? emailTrigger()
           : kind === "event"
-            ? { type: "event", event, ...(githubEvent ? { github } : {}) }
+            ? { type: "event", event, ...(githubEvent ? { github } : {}), ...(chatEvent ? { chat } : {}) }
             : once
               ? {
                   type: "once",
@@ -2820,7 +2834,8 @@ function RoutineDialog({
             : kind === "event"
               ? r.trigger.type !== "event" ||
                 r.trigger.event !== event ||
-                (githubEvent && !sameGitHubFilter(github, githubFilterOf(r.trigger.github)))
+                (githubEvent && !sameGitHubFilter(github, githubFilterOf(r.trigger.github))) ||
+                (chatEvent && !sameChatFilter(chat, chatFilterOf(r.trigger.chat)))
               : once
                 ? r.trigger.type !== "once" ||
                   JSON.stringify(trigger()) !== JSON.stringify({ type: "once", at: r.trigger.at, timezone: savedZone })
@@ -3127,6 +3142,9 @@ function RoutineDialog({
                 )}
                 {githubEvent && (
                   <GitHubRoutineFilters event={event} value={github} onChange={setGithub} onCapValid={setCapOk} />
+                )}
+                {chatEvent && (
+                  <ChatRoutineFilters orgId={org.id} agentId={agentId} event={event} value={chat} onChange={setChat} />
                 )}
                 {/* A pull request's events also come without a webhook: its page shows the setup when none reaches. */}
                 {kind === "event" && eventWebhook(event) && !githubEvent && (

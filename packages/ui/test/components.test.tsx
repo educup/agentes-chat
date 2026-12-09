@@ -996,16 +996,16 @@ describe("Menu", () => {
 });
 
 describe("Logo, Icon, Meter", () => {
-  test("logo has an accessible name; the mark uses the agent token classes", () => {
+  test("the logo names EducUp Chat and loads Vilin", () => {
     const { container } = render(
       <>
         <Logo />
         <Logo variant="expanded" />
       </>,
     );
-    expect(body().getByRole("img", { name: "agentes" })).toBeTruthy();
-    expect(body().getByRole("img", { name: "agentes.chat" }).textContent).toBe("agentes.chat");
-    expect(container.querySelector(".ac-logo__body")).not.toBeNull();
+    const logos = body().getAllByRole("img", { name: "EducUp Chat" });
+    expect(logos.map((logo) => logo.textContent)).toEqual(["EducUp Chat", "EducUp Chat"]);
+    expect(container.querySelector("svg.ac-logo__mark image")?.getAttribute("href")).toBe("/favicon.svg");
   });
 
   test("the logo's mark centres on the wordmark's capitals: its words trimmed to them, not their line", async () => {
@@ -1016,11 +1016,8 @@ describe("Logo, Icon, Meter", () => {
       </>,
     );
     const [main, expanded] = [...container.querySelectorAll(".ac-logo")];
-    expect(main?.querySelector(":scope > span")?.textContent).toBe("agentes");
-    expect([...(expanded?.querySelectorAll(".ac-logo__word > span") ?? [])].map((s) => s.textContent)).toEqual([
-      "agentes",
-      ".chat",
-    ]);
+    expect(main?.querySelector(":scope > span")?.textContent).toBe("EducUp Chat");
+    expect(expanded?.querySelector(":scope > span")?.textContent).toBe("EducUp Chat");
     const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
     expect(css).toMatch(/\n\.ac-logo > span,\n\.ac-logo__word > span \{\n {2}text-box: trim-both cap alphabetic;\n\}/);
     // Funnel Display's cap height stands 0.027em above its capitals: the mark moves down half that.

@@ -157,3 +157,15 @@ test("a key saved for everyone says who really thinks with it: it, the default i
   expect(run.calls).toEqual([]);
   expect(savedKeyLine(t, out, untested)).toBe("None of Gateway Sul's models has passed a test yet.");
 });
+
+test("saving a Vercel key never offers or attempts to change the workspace default", async () => {
+  const vercel = key("vercel", { provider: "vercel" });
+  const broken = endpoint("k1", "Old endpoint", "failed");
+  for (const defaultId of [null, broken.id]) {
+    const { api, calls } = keyApi([broken, vercel], defaultId);
+    const outcome = await settleSavedKey(api, "o", vercel, undefined, []);
+    expect(calls).toEqual([]);
+    expect(outcome).toEqual({ kind: "explicit" });
+    expect(savedKeyLine(t, outcome, vercel)).toBe(t("common.saved"));
+  }
+});

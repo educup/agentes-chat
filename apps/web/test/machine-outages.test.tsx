@@ -217,6 +217,11 @@ describe("Trocar o computador", () => {
   });
 });
 
+test("the channel page opts out of the React Compiler before imports", async () => {
+  const source = await Bun.file(new URL("../src/pages/ChannelPage.tsx", import.meta.url)).text();
+  expect(source.startsWith('"use no memo";')).toBe(true);
+});
+
 describe("in the chat and the sidebar", () => {
   function withNotice(state: ReturnType<typeof seedState>) {
     const base = state.messages[0] as (typeof state.messages)[number];
@@ -240,17 +245,25 @@ describe("in the chat and the sidebar", () => {
   test("the notice becomes the waiting pill, then a decided one saying the computer is back", async () => {
     const { api, state } = setup();
     withNotice(state);
+    const note = state.messages.at(-1);
+    if (!note) throw new Error("missing wait note");
+    note.agentRunId = "run-wait";
+    note.meta = { ...note.meta, brainUnavailable: { brain: "claude_code", code: "machine_offline", agentId: ADA_ID } };
+    api.devices.runComputerOutage = async (_orgId, runId) => ({
+      computer: runId === note.agentRunId ? { id: MAC, name: "MacBook Air", lastSeenAt: null } : null,
+    });
     const { sockets } = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
     await settle(10);
     const card = document.querySelector(".rq-open") as HTMLElement;
     expect(card).not.toBeNull();
     expect(card.textContent).toContain("Esperando o MacBook Air voltar");
-    expect(card.textContent).toContain(
-      "O Claude Code roda nele. Sigo daqui assim que ele voltar · 2 rotinas esperando",
-    );
+    expect(card.textContent).toContain("O Claude Code roda nele. Sigo daqui assim que ele voltar");
+    expect(card.textContent).toContain("2 rotinas esperando");
+    expect(card.textContent).toMatch(/\d{1,2}:\d{2}/);
     expect(within(card).getByRole("button", { name: "Trocar computador" })).toBeTruthy();
     expect(document.body.textContent).not.toContain("não está disponível agora");
     // It comes back: no outage anymore.
+    fakeMachinesOf.get(api)?.pair({ id: MAC, name: "MacBook Air", online: true });
     fakeMachinesOf.get(api)?.setOutages({ outages: [], targets: [] });
     await act(async () => sockets.last().push(orgEvent({ type: "machine.status", machineId: MAC, online: true })));
     await settle(8);
@@ -305,7 +318,7 @@ describe("in the chat and the sidebar", () => {
     await settle(8);
     // The detailed list (the default): the wait in place of the last message, and no aura.
     const lines = [ADA_ID, ATLAS_ID].map((id) => document.querySelector(`[data-agent-row="${id}"] .sidebar__preview`));
-    expect(lines[0]?.textContent).toBe("Esperando o MacBook Air");
+    expect(lines[0]?.textContent).toMatch(/^Esperando o MacBook Air · visto às .+/);
     expect(lines[1]?.textContent).toStartWith("Esperando o ");
     expect(document.querySelector(`[data-agent-row="${ADA_ID}"] .ac-aura`)).toBeNull();
   });
@@ -318,7 +331,7 @@ describe("in the chat and the sidebar", () => {
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
     await settle(8);
     const row = document.querySelector(`[data-agent-row="${ADA_ID}"] .sidebar__item`);
-    expect(row?.getAttribute("title")).toEndWith("\nEsperando o MacBook Air");
+    expect(row?.getAttribute("title")).toMatch(/\nEsperando o MacBook Air · visto às .+$/);
     expect(row?.querySelector(".ac-icon")).toBeNull();
   });
 });

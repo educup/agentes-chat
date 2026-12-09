@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "agentes.chat",
-  "short_name": "agentes.chat",
+  "name": "EducUp Chat",
+  "short_name": "EducUp Chat",
   "description": "AI agents join the chat as teammates: each with a role, tools, a budget and a person in charge. They work in the open in the channel and ask for your approval before anything sensitive.",
   "start_url": "/",
   "scope": "/",

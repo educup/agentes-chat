@@ -14,7 +14,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { agent, cloud, dither, Picture, type RGB, SKY, WHITE, wordmark } from "./pixel-art";
+import { installerVilin, installerWordmark } from "./brand-art";
+import { cloud, dither, Picture, type RGB, SKY, WHITE } from "./pixel-art";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -24,7 +25,7 @@ const K = 2;
 /* ---------- The three pictures ---------- */
 
 /** The welcome and finish pages' side (164×314): the whole sky, the agent and the wordmark in the middle. */
-function side(done: boolean): Picture {
+function side(): Picture {
   const W = 164;
   const H = 314;
   const p = new Picture(W * K, H * K, K);
@@ -32,8 +33,8 @@ function side(done: boolean): Picture {
   dither(p, run, (u, v) => 0.05 + 0.95 * v * v + 0.04 * Math.sin(u * 5));
   cloud(p, 18, 46, 3, run[3] as RGB);
   cloud(p, 112, 92, 2, run[3] as RGB);
-  agent(p, (W - 64) / 2, 104, 64, done);
-  wordmark(p, W / 2, 200, 21);
+  installerVilin(p, (W - 64) / 2, 104, 64);
+  installerWordmark(p, W / 2, 175, 146);
   return p;
 }
 
@@ -44,13 +45,13 @@ function header(): Picture {
   const p = new Picture(W * K, H * K, K);
   const run = [WHITE, ...SKY.slice(0, 6).reverse()];
   dither(p, run, (u, v) => Math.max(0, (u - 0.18) / 0.82) * 0.85 + 0.06 * (v - 0.5));
-  agent(p, W - 50, 11, 36);
+  installerVilin(p, W - 50, 11, 36);
   return p;
 }
 
 const dir = join(root, "src-tauri", "installer");
 mkdirSync(dir, { recursive: true });
-writeFileSync(join(dir, "side.bmp"), side(false).bmp());
-writeFileSync(join(dir, "side-done.bmp"), side(true).bmp());
+writeFileSync(join(dir, "side.bmp"), side().bmp());
+writeFileSync(join(dir, "side-done.bmp"), side().bmp());
 writeFileSync(join(dir, "header.bmp"), header().bmp());
 console.log("installer art: side.bmp, side-done.bmp and header.bmp written");

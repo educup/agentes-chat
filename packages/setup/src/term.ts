@@ -45,6 +45,8 @@ export interface TermOptions {
   input?: In;
   env?: Record<string, string | undefined>;
   platform?: string;
+  /** Alternate product label for callers with their own visual identity. */
+  productName?: string;
   /** Overrides, for tests. */
   depth?: Depth;
   unicode?: boolean;
@@ -495,9 +497,10 @@ export function createTerm(o: TermOptions = {}) {
     /** The logo where it fits, then ┌ and the badge; nothing when the frame is the parent's. */
     intro(title: string, logo = true) {
       if (inherited) return;
-      if (!tty) return say([`agentes.chat ${title}`]);
-      if (logo && unicode && width >= LOGO_WIDTH + 1) say(["", ...logoLines(depth), ""]);
-      const badge = depth > 1 ? `\x1b[${BADGE[depth]}m agentes.chat \x1b[0m` : "agentes.chat";
+      const name = o.productName ?? "agentes.chat";
+      if (!tty) return say([`${name} ${title}`]);
+      if (!o.productName && logo && unicode && width >= LOGO_WIDTH + 1) say(["", ...logoLines(depth), ""]);
+      const badge = depth > 1 ? `\x1b[${BADGE[depth]}m ${name} \x1b[0m` : name;
       say([...wrap(`${badge} ${title}`, width - 3).map((l, i) => lineOf(i === 0 ? dim(S.start) : bar(), l)), bar()]);
       gapped = true;
     },

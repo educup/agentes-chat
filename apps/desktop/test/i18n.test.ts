@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { join, relative } from "node:path";
+import { brandStrings } from "@agenteschat/i18n/brand";
 import { LOCALES } from "@agenteschat/i18n/locale";
 import { checkLocale } from "@agenteschat/i18n/testing";
 import identical from "../../../packages/i18n/test/identical.json";
@@ -76,7 +77,7 @@ describe("desktop strings", () => {
 
   test("merged under desktop.* next to the shared strings", () => {
     const res = withDesktopKeys({ "pt-BR": { translation: { a: "1" } }, en: { translation: { a: "2" } } });
-    expect(res.en?.translation?.desktop).toBe(desktopEn);
+    expect(res.en?.translation?.desktop).toEqual(brandStrings(desktopEn));
     expect(res["pt-BR"]?.translation?.a).toBe("1");
   });
 

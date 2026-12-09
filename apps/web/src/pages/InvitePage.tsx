@@ -22,6 +22,7 @@ import {
   webmailOf,
 } from "@agenteschat/client/lib/text";
 import { isPersonal, modeKey } from "@agenteschat/client/lib/workspace-mode";
+import { brand } from "@agenteschat/i18n/brand";
 import {
   Button,
   cx,
@@ -185,7 +186,16 @@ function InviteScreen({
 /** The host: the workspace's first agent, as it looks there; the product's own face when it has none. */
 function Host({ agent, expression, busy }: { agent?: Agentish | null; expression?: Expression; busy?: boolean }) {
   const state = busy ? "writing" : undefined;
-  if (!agent) return <AgentAvatar name="agentes.chat" size="lg" expression={expression} state={state} />;
+  if (!agent)
+    return (
+      <AgentAvatar
+        name={brand.name}
+        appearance={{ image: brand.markPath }}
+        size="lg"
+        expression={expression}
+        state={state}
+      />
+    );
   return <AgentAvatar name={agent.name} appearance={lookOf(agent)} size="lg" expression={expression} state={state} />;
 }
 
@@ -222,22 +232,24 @@ function OrgLine({ org }: { org: OrgFacts }) {
       : t("invite.personalNameNoName");
   const from = org.by && !org.personal ? t("invite.from", { name: org.by }) : null;
   return (
-    <div className="invite__org ac-faceline">
-      <OrgMark logo={org.logo} size={32} />
-      <div className="invite__org-text">
-        <b className={cx("invite__org-name", (from || crew) && "ac-captop")}>{name}</b>
-        {from && <span>{from}</span>}
-        {crew && (
-          <span className="invite__crew">
-            <span className="invite__faces" aria-hidden="true">
-              {agents.map((a) => (
-                <AgentAvatar key={a.id} name={a.name} appearance={lookOf(a)} size="xs" />
-              ))}
-            </span>
-            <span>{crew}</span>
-          </span>
-        )}
+    <div className="invite__org">
+      <div className="invite__identity ac-faceline">
+        <OrgMark logo={org.logo} size={32} />
+        <div className="invite__org-text">
+          <b className={cx("invite__org-name", from && "ac-captop")}>{name}</b>
+          {from && <span>{from}</span>}
+        </div>
       </div>
+      {crew && (
+        <div className="invite__crew">
+          <span className="invite__faces" aria-hidden="true">
+            {agents.map((a) => (
+              <AgentAvatar key={a.id} name={a.name} appearance={lookOf(a)} size="xs" />
+            ))}
+          </span>
+          <span>{crew}</span>
+        </div>
+      )}
     </div>
   );
 }

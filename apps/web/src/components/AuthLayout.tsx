@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { AuthHorizon } from "@/components/Sky";
 import { useWorkspaceAccent } from "@/lib/theme";
 import { LanguageSelect } from "./LanguageSelect";
+import { SourceCodeFooter } from "./SourceCodeLink";
 import "./auth.css";
 
 /**
@@ -18,20 +19,22 @@ export function AuthShell({ children, languages = true }: { children: ReactNode;
   // A registered host (ADR 0194): its look in place of the product's, here only.
   const host = useAuthConfig().data?.host ?? null;
   return (
-    <AuthFrame host={host} languages={languages}>
+    <AuthFrame host={host} languages={languages} sourceOffer>
       {children}
     </AuthFrame>
   );
 }
 
-/** `AuthShell`'s look for a known `host` (null: the product's own), asking the server nothing. */
+/** `AuthShell`'s look for a known `host` (null: the product's own), usable without providers when sourceOffer is off. */
 export function AuthFrame({
   host = null,
   languages = true,
+  sourceOffer = false,
   children,
 }: {
   host?: HostLook | null;
   languages?: boolean;
+  sourceOffer?: boolean;
   children: ReactNode;
 }) {
   const col = useRef<HTMLElement>(null);
@@ -44,7 +47,7 @@ export function AuthFrame({
       {host && languages && <HostAccent accent={host.accent} />}
       <AuthHorizon clear={() => [col.current, logo.current, lang.current]} />
       <span className="auth__logo" ref={logo}>
-        {host ? <HostLockup host={host} /> : <Logo size={24} />}
+        {host ? <HostLockup host={host} /> : <Logo size={24} compact />}
       </span>
       {languages && (
         <span className="auth__lang" ref={lang}>
@@ -60,6 +63,7 @@ export function AuthFrame({
             </a>
           </p>
         )}
+        {sourceOffer && <SourceCodeFooter />}
       </main>
     </div>
   );
@@ -85,12 +89,23 @@ function HostLockup({ host }: { host: HostLook }) {
   );
 }
 
-/** Centered card of the invitation and onboarding pages. */
-export function CenteredLayout({ narrow, children }: { narrow?: boolean; children: ReactNode }) {
+/** Centered card for public connection and authorization pages. */
+export function CenteredLayout({
+  narrow,
+  sourceLabel,
+  children,
+}: {
+  narrow?: boolean;
+  sourceLabel?: string;
+  children: ReactNode;
+}) {
   return (
     <div className="center">
       <Logo size={24} />
-      <main className={narrow ? "center__card center__card--narrow" : "center__card"}>{children}</main>
+      <main className={narrow ? "center__card center__card--narrow" : "center__card"}>
+        {children}
+        <SourceCodeFooter label={sourceLabel} />
+      </main>
     </div>
   );
 }

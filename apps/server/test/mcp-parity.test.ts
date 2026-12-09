@@ -435,7 +435,10 @@ const APP_ONLY: Record<string, string> = {
   "POST /external-agents/:agentId/token": APPS_AND_TOKENS,
   "DELETE /external-agents/:agentId/token": APPS_AND_TOKENS,
   "PUT /external-agents/:agentId/webhook":
-    "sets where the agent's wake payload and bearer credential are sent (ADR 0281)",
+    "sets where the agent's wake payload and webhook credentials are sent (ADR 0281)",
+  "POST /external-agents/:agentId/webhook/secret": APPS_AND_TOKENS,
+  "POST /external-agents/:agentId/test-wake":
+    "sends a test request to the outside destinations configured for the agent (ADR 0281)",
   "POST /tokens": APPS_AND_TOKENS,
   "DELETE /tokens/:grantId": APPS_AND_TOKENS,
   // AT_THE_DEVICE
@@ -540,6 +543,7 @@ const APP_ONLY: Record<string, string> = {
   "POST /api/app/push/live-activity": PHONE_ONLY,
   "POST /api/app/push/stale": PHONE_ONLY,
   // PREVIEW
+  "POST /routines/chat-preview": "read-only count shown in the routine editor before saving",
   "POST /agents/:agentId/audience/mail-loss": PREVIEW,
   "POST /roles/:roleId/members/preview": PREVIEW,
   // PROVIDER_CONSENT
@@ -617,6 +621,7 @@ const APP_ONLY: Record<string, string> = {
   "POST /widgets/:widgetId/refresh": GAP_DASHBOARDS,
   // GAP_ENDPOINTS
   "PUT /credentials/:credentialId/models": GAP_ENDPOINTS,
+  "PUT /credentials/:credentialId/gateway": "Vercel routing policies are managed through workspace settings.",
   "POST /credentials/:credentialId/remove-copies": GAP_ENDPOINTS,
   "POST /credentials/endpoint-models": GAP_ENDPOINTS,
   // GAP_FEEDBACK

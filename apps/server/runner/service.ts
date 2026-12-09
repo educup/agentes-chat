@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { brand } from "@agenteschat/i18n/brand";
 import { DEFAULT_AGENT_UID_RANGE, pairedConfig, runnerHome, updateConfig } from "./config";
 import { consoleText } from "./console-text";
 import { thisRunner } from "./launch";
@@ -123,7 +124,7 @@ export const agentTmp = (uid: number) => path.join(AGENT_RAM_ROOT, String(uid), 
  * disk (`r!`: never on a later `--remove`), so a computer switched back to memory doesn't keep its room. Each agent's
  * runtime dir (`run`, ADR 0169) never ages, as logind's don't: a container up for weeks keeps its state there.
  */
-export const AGENT_TMP_CLEANUP = `# agentes.chat runner: each agent's own temporary folders\ne ${AGENT_RAM_ROOT}/*/* - - - 10d\nx ${AGENT_RAM_ROOT}/*/run\ne ${AGENT_TMP_ROOT}/*/* - - - 30d\nr! ${AGENT_DISK_TMP_ROOT}/image\n`;
+export const AGENT_TMP_CLEANUP = `# ${brand.name} runner: each agent's own temporary folders\ne ${AGENT_RAM_ROOT}/*/* - - - 10d\nx ${AGENT_RAM_ROOT}/*/run\ne ${AGENT_TMP_ROOT}/*/* - - - 30d\nr! ${AGENT_DISK_TMP_ROOT}/image\n`;
 /** In `/etc/tmpfiles.d`, two folders up from the unit's (`/etc/systemd/system`). */
 export const agentTmpCleanupPath = (unitPath = SYSTEM_UNIT_PATH) =>
   path.join(path.dirname(unitPath), "..", "..", "tmpfiles.d", `${SERVICE_NAME}.conf`);
@@ -273,6 +274,9 @@ function runnerService(
     env: [
       ["AGENTES_RUNNER_HOME", launch.home],
       ["AGENTES_RUNNER_SERVICE", o.manager],
+      ["DO_NOT_TRACK", "1"],
+      ["BUN_ENABLE_CRASH_REPORTING", "0"],
+      ["BUN_CRASH_REPORT_URL", ""],
       ["PATH", o.path],
     ],
     finalExits: [0, 2, 3],
@@ -287,7 +291,7 @@ export function systemdUnit(launch: Launch, args?: readonly string[]): string {
   return systemdUnitText(
     runnerService(launch, {
       // `host …`: the server's own computer in simple mode (ADR 0153 §5).
-      description: `agentes.chat runner (${args?.[0] === "host" ? "this server's computer" : "connected computer"})`,
+      description: `${brand.name} runner (${args?.[0] === "host" ? "this server's computer" : "connected computer"})`,
       path: launch.path ?? process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin",
       manager: "systemd",
       ...(args ? { args } : {}),
@@ -300,7 +304,7 @@ export function systemdUnit(launch: Launch, args?: readonly string[]): string {
 export function systemdSystemUnit(launch: Launch, args?: readonly string[]): string {
   return systemdUnitText(
     runnerService(launch, {
-      description: "agentes.chat runner (each agent as its own user)",
+      description: `${brand.name} runner (each agent as its own user)`,
       path: SYSTEM_PATH,
       manager: "systemd",
       resources: RUNNER_RESOURCES,
@@ -314,7 +318,7 @@ export function systemdSystemUnit(launch: Launch, args?: readonly string[]): str
 export function launchdPlist(launch: Launch, args: readonly string[] = ["start"]): string {
   return launchdPlistText(
     runnerService(launch, {
-      description: "agentes.chat runner (connected computer)",
+      description: `${brand.name} runner (connected computer)`,
       path: process.env.PATH || "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
       manager: "launchd",
       args,
@@ -322,9 +326,27 @@ export function launchdPlist(launch: Launch, args: readonly string[] = ["start"]
   );
 }
 
-/** cmd.exe quoting for one argument inside `/TR "…"`. */
+function windowsServicePath(launch: Launch) {
+  return path.win32.join(launch.home, "bin", "agentes-runner-start.ps1");
+}
+
+export function windowsServiceScript(launch: Launch): string {
+  const quote = (value: string) => `'${value.replaceAll("'", "''")}'`;
+  const command = [launch.runtime, ...(launch.script ? [launch.script] : [])].map(quote).join(" ");
+  return [
+    `$env:AGENTES_RUNNER_HOME = ${quote(launch.home)}`,
+    "$env:DO_NOT_TRACK = '1'",
+    "$env:BUN_ENABLE_CRASH_REPORTING = '0'",
+    "Remove-Item Env:BUN_CRASH_REPORT_URL -ErrorAction SilentlyContinue",
+    `& ${command} start`,
+    "exit $LASTEXITCODE",
+    "",
+  ].join("\r\n");
+}
+
+/** Quotes the launcher path inside the scheduled task action. */
 export function windowsTaskCommand(launch: Launch): { install: string; run: string; uninstall: string } {
-  const tr = `${[launch.runtime, ...(launch.script ? [launch.script] : [])].map((a) => `\\"${a}\\"`).join(" ")} start`;
+  const tr = `powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \\"${windowsServicePath(launch)}\\"`;
   return {
     install: `schtasks /Create /TN ${WINDOWS_TASK} /SC ONLOGON /RL LIMITED /F /TR "${tr}"`,
     run: `schtasks /Run /TN ${WINDOWS_TASK}`,
@@ -580,7 +602,7 @@ export function installService(io: ServiceIo): number {
   if (process.platform === "darwin") {
     mkdirSync(launch.home, { recursive: true, mode: 0o700 });
     const agent = runnerService(launch, {
-      description: "agentes.chat runner (connected computer)",
+      description: `${brand.name} runner (connected computer)`,
       path: process.env.PATH || "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
       manager: "launchd",
       ...(io.args ? { args: io.args } : {}),
@@ -591,6 +613,9 @@ export function installService(io: ServiceIo): number {
     return 0;
   }
   if (process.platform === "win32") {
+    const script = windowsServicePath(launch);
+    mkdirSync(path.win32.dirname(script), { recursive: true });
+    writeFileSync(script, `\uFEFF${windowsServiceScript(launch)}`);
     const cmd = windowsTaskCommand(launch);
     print("On Windows, register the runner with Task Scheduler (run in a Command Prompt):");
     print(`  ${cmd.install}`);

@@ -16,10 +16,11 @@ import {
 } from "@agenteschat/db";
 import { plainLine, plainLines } from "@agenteschat/ui/markdown";
 import { getAgent } from "./agents";
-import { audienceError, canTalkTo, speakerFor } from "./audience";
+import { audienceError, audienceSql, canTalkTo, speakerFor } from "./audience";
 import { recordAudit } from "./audit";
-import { runAuthorityById, runPerson, UUID } from "./authority";
+import { type RunAuthority, runAuthorityById, runPerson, UUID } from "./authority";
 import { requireChannelAccess } from "./channels";
+import { personAgentDmKey } from "./dms";
 import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import {
   publishChannelEvent,
@@ -53,6 +54,7 @@ import { membersWhoMaySql } from "./permissions";
 import { queueTaskCheck, queueTaskEnd, tellTaskEnd } from "./right-hand-follow";
 import { fireRoutineEvent } from "./routines";
 import { agentSearchChannels, enqueueIndex, registerDocumentBuilder } from "./search";
+import { accountInUse } from "./standing";
 import { AUDIENCE_MAX, type Audience, admitTaskAgents, fileConversationReaderSql, taskSeenSql } from "./task-access";
 import {
   ensureTaskConversation,
@@ -439,7 +441,83 @@ async function agentReaches(db: Database, actor: AgentActor, orgId: string, t: T
   return row?.yes === true || row?.yes === "t";
 }
 
-/** By id, an agent working for a person also reaches what that person reaches (ADR 0151). */
+/** A routine has task access only through a DM that its creator still shares with the running agent. */
+async function routineTaskReader(db: Database, actor: AgentActor, orgId: string, authority: RunAuthority | null) {
+  if (!actor.runId || authority?.kind !== "routine" || !authority.brief) return null;
+  const { brief } = authority;
+  const userId = brief.creatorUserId;
+  if (!userId || brief.webhook || brief.widget || brief.toDrive) return null;
+  const { channelId, threadId } = brief.deliverTo;
+  if (!UUID.test(brief.routineId) || !UUID.test(channelId)) return null;
+  const { agents, routines } = schema;
+  const target = sql`${routines.target}->>'type'`;
+  // The stored brief is a snapshot. The grant only holds while the live routine still uses it.
+  const members = await db
+    .select({ userId: channelMembers.userId, agentId: channelMembers.agentId })
+    .from(channelMembers)
+    .innerJoin(channels, and(eq(channels.id, channelMembers.channelId), eq(channels.orgId, channelMembers.orgId)))
+    .innerJoin(agentRuns, eq(agentRuns.orgId, channels.orgId))
+    .innerJoin(agents, and(eq(agents.orgId, channels.orgId), eq(agents.id, agentRuns.agentId)))
+    .innerJoin(
+      routines,
+      and(eq(routines.orgId, channels.orgId), eq(routines.id, brief.routineId), eq(routines.agentId, agents.id)),
+    )
+    .innerJoin(
+      organizationMembers,
+      and(eq(organizationMembers.orgId, channels.orgId), eq(organizationMembers.userId, userId)),
+    )
+    .innerJoin(schema.users, eq(schema.users.id, organizationMembers.userId))
+    .where(
+      and(
+        eq(channels.orgId, orgId),
+        eq(channels.id, channelId),
+        eq(channels.kind, "dm"),
+        isNull(channels.archivedAt),
+        eq(agentRuns.id, actor.runId),
+        eq(agentRuns.agentId, actor.agentId),
+        eq(agentRuns.channelId, actor.channelId),
+        eq(routines.createdByUserId, userId),
+        isNull(routines.deletedAt),
+        isNull(agents.archivedAt),
+        isNull(agents.deletedAt),
+        audienceSql("agents", sql`${userId}::text`, { channelId: sql`${channels.id}` }),
+        or(
+          threadId === null
+            ? and(eq(target, "dm"), eq(channels.dmKey, personAgentDmKey(userId, actor.agentId)))
+            : undefined,
+          and(
+            sql`${routines.target}->>'channelId' = ${channelId}`,
+            or(
+              threadId === null ? eq(target, "channel") : undefined,
+              and(
+                eq(target, "conversation"),
+                sql`(${routines.target}->>'threadId') is not distinct from ${threadId}::text`,
+                sql`coalesce(${routines.target}->>'reminder', 'false') = 'false'`,
+              ),
+            ),
+          ),
+        ),
+        accountInUse,
+      ),
+    );
+  return members.length === 2 &&
+    members.some((m) => m.userId === userId) &&
+    members.some((m) => m.agentId === actor.agentId)
+    ? { userId, channelId }
+    : null;
+}
+
+/** A routine may reach tasks restricted to its creator alone (ADR 0289). */
+function routineSees(reader: { userId: string; channelId: string }, task: TaskScope) {
+  return (
+    task.restricted &&
+    task.audienceUserIds.length === 1 &&
+    task.audienceUserIds[0] === reader.userId &&
+    (!task.channelId || task.channelId === reader.channelId)
+  );
+}
+
+/** By id, an agent also reaches what the person behind it may see. */
 export async function canSee(db: Database, actor: IssueActor, orgId: string, t: TaskRef) {
   if (actor.type === "person") return personSees(db, actor.userId, orgId, t);
   if (await agentReaches(db, actor, orgId, t)) return true;
@@ -1065,11 +1143,12 @@ export async function createIssue(
   return view;
 }
 
-export async function findVisible(
+export async function findVisibleWithAccess(
   db: Database,
   actor: IssueActor,
   orgId: string,
   where: { id?: string; number?: number },
+  access?: "routine_lookup_or_comment",
 ) {
   await requireOrgMember(db, actor, orgId);
   const [row] = await db
@@ -1082,14 +1161,34 @@ export async function findVisible(
         where.number !== undefined ? eq(issues.number, where.number) : undefined,
       ),
     );
-  if (!row || !(await canSee(db, actor, orgId, row))) throw new NotFoundError("Issue not found");
-  return row;
+  if (row && (await canSee(db, actor, orgId, row))) return { row, access: "normal" as const };
+  if (row?.restricted && access === "routine_lookup_or_comment" && actor.type === "agent" && actor.runId) {
+    const reader = await routineTaskReader(db, actor, orgId, await runAuthorityById(db, orgId, actor.runId));
+    if (reader && routineSees(reader, row)) return { row, access: "routine" as const };
+  }
+  throw new NotFoundError("Issue not found");
+}
+
+export async function findVisible(
+  db: Database,
+  actor: IssueActor,
+  orgId: string,
+  where: { id?: string; number?: number },
+  access?: "routine_lookup_or_comment",
+) {
+  return (await findVisibleWithAccess(db, actor, orgId, where, access)).row;
 }
 
 const readerOf = (actor: IssueActor) => (actor.type === "person" ? actor.userId : undefined);
 
-export async function getIssue(db: Database, actor: IssueActor, orgId: string, ref: { id?: string; number?: number }) {
-  return one(db, await findVisible(db, actor, orgId, ref), readerOf(actor));
+export async function getIssue(
+  db: Database,
+  actor: IssueActor,
+  orgId: string,
+  ref: { id?: string; number?: number },
+  access?: "routine_lookup_or_comment",
+) {
+  return one(db, await findVisible(db, actor, orgId, ref, access), readerOf(actor));
 }
 
 /** An issue with its sub-issues (the ones the actor can see). */
@@ -1126,6 +1225,48 @@ export async function getIssueDetail(
   return { ...view, subIssues };
 }
 
+/** The routine grant and the agent's normal reach as one filter, before the result limit. */
+async function routineIssueFilter(
+  db: Database,
+  actor: AgentActor,
+  orgId: string,
+  reader: { userId: string; channelId: string },
+) {
+  const allowed = await agentSearchChannels(db, orgId, actor.agentId, actor.channelId);
+  const assigned = assignedSql("issues", "agent", sql`${actor.agentId}`);
+  const tiedTo = sql`"issues"."channel_id"`;
+  return or(
+    eq(issues.conversationChannelId, actor.channelId),
+    and(
+      eq(issues.restricted, true),
+      or(
+        and(
+          sql`${issues.audienceUserIds} = array[${reader.userId}]::text[]`,
+          or(isNull(issues.channelId), eq(issues.channelId, reader.channelId)),
+        ),
+        and(
+          assigned,
+          sql`exists (select 1 from ${channelMembers} m join ${channels} c on c.id = m.channel_id and c.kind = 'dm'
+            where m.org_id = ${orgId}::uuid and m.channel_id = ${actor.channelId}::uuid
+              and m.user_id = any("issues"."audience_user_ids"))`,
+        ),
+      ),
+    ),
+    and(
+      eq(issues.restricted, false),
+      or(
+        isNull(issues.channelId),
+        allowed.length ? inArray(issues.channelId, allowed) : undefined,
+        sql`exists (select 1 from ${issues} sibling
+          join ${channelMembers} m on m.channel_id = sibling.channel_id and m.agent_id = ${actor.agentId}::uuid
+          where sibling.org_id = ${orgId}::uuid and sibling.conversation_channel_id = ${actor.channelId}::uuid
+            and sibling.channel_id = ${tiedTo})`,
+        and(assigned, seenFromDmSql(orgId, actor.channelId, tiedTo)),
+      ),
+    ),
+  );
+}
+
 /** Issues the actor can see, open first then by most recent update. */
 export async function listIssues(
   db: Database,
@@ -1144,34 +1285,44 @@ export async function listIssues(
 ): Promise<IssueView[]> {
   await requireOrgMember(db, actor, orgId);
   const q = filters.q?.trim();
-  const rows = await db
-    .select()
-    .from(issues)
-    .where(
-      and(
-        eq(issues.orgId, orgId),
-        actor.type === "person" ? taskSeenSql("issues", sql`${actor.userId}::text`) : undefined,
-        filters.status ? eq(issues.status, filters.status) : undefined,
-        filters.parentIssueId ? eq(issues.parentIssueId, filters.parentIssueId) : undefined,
-        filters.projectId === "none"
-          ? isNull(issues.projectId)
-          : filters.projectId
-            ? eq(issues.projectId, filters.projectId)
+  const limit = Math.min(500, filters.limit ?? 200);
+  const list = (visible?: SQL) =>
+    db
+      .select()
+      .from(issues)
+      .where(
+        and(
+          eq(issues.orgId, orgId),
+          visible,
+          filters.status ? eq(issues.status, filters.status) : undefined,
+          filters.parentIssueId ? eq(issues.parentIssueId, filters.parentIssueId) : undefined,
+          filters.projectId === "none"
+            ? isNull(issues.projectId)
+            : filters.projectId
+              ? eq(issues.projectId, filters.projectId)
+              : undefined,
+          filters.assignee ? assignedSql("issues", filters.assignee.type, sql`${filters.assignee.id}`) : undefined,
+          q
+            ? or(
+                sql`${issues.title} ilike ${`%${q}%`}`,
+                sql`${issues.description} ilike ${`%${q}%`}`,
+                /^#?\d+$/.test(q) ? eq(issues.number, Number(q.replace("#", ""))) : undefined,
+              )
             : undefined,
-        filters.assignee ? assignedSql("issues", filters.assignee.type, sql`${filters.assignee.id}`) : undefined,
-        q
-          ? or(
-              sql`${issues.title} ilike ${`%${q}%`}`,
-              sql`${issues.description} ilike ${`%${q}%`}`,
-              /^#?\d+$/.test(q) ? eq(issues.number, Number(q.replace("#", ""))) : undefined,
-            )
-          : undefined,
-      ),
-    )
-    .orderBy(sql`${issues.status} in ('done', 'canceled')`, desc(issues.updatedAt))
-    .limit(Math.min(500, filters.limit ?? 200));
-  if (actor.type === "person") return views(db, rows, actor.userId);
-  const person = await runPerson(db, orgId, actor.runId);
+        ),
+      )
+      .orderBy(sql`${issues.status} in ('done', 'canceled')`, desc(issues.updatedAt), desc(issues.id))
+      .limit(limit);
+  if (actor.type === "person") {
+    return views(db, await list(taskSeenSql("issues", sql`${actor.userId}::text`)), actor.userId);
+  }
+  if (limit === 0) return [];
+  const authority = actor.runId ? await runAuthorityById(db, orgId, actor.runId) : null;
+  const reader = await routineTaskReader(db, actor, orgId, authority);
+  if (reader) return views(db, await list(await routineIssueFilter(db, actor, orgId, reader)));
+  const userId = authority?.personId;
+  const person = userId && (await getMembership(db, userId, orgId)) ? userId : null;
+  const rows = await list();
   const shared = person
     ? await seenByConversation(
         db,
@@ -1181,7 +1332,9 @@ export async function listIssues(
       )
     : new Set<string>();
   const visible: IssueRow[] = [];
-  for (const r of rows) if (shared.has(r.id) || (await agentReaches(db, actor, orgId, r))) visible.push(r);
+  for (const r of rows) {
+    if (shared.has(r.id) || (await agentReaches(db, actor, orgId, r))) visible.push(r);
+  }
   return views(db, visible);
 }
 
@@ -1599,10 +1752,17 @@ export async function commentIssue(
   const body = text.trim().slice(0, 20_000);
   if (!body && (options.attachmentIds ?? []).length + (options.linkFileIds ?? []).length === 0)
     throw new ValidationError("Comment is empty");
-  const issue = await findVisible(deps.db, actor, orgId, { id: issueId });
+  const { row: issue, access } = await findVisibleWithAccess(
+    deps.db,
+    actor,
+    orgId,
+    { id: issueId },
+    "routine_lookup_or_comment",
+  );
+  const scopedAgent = access === "routine" && actor.type === "agent" ? actor.agentId : undefined;
   const uploaded = await ownFiles(deps.db, actor, orgId, options.attachmentIds);
   const files = await withLinked(deps.db, orgId, uploaded, options.linkFileIds);
-  const conversation = await ensureTaskConversation(deps.db, issue.id);
+  const conversation = await ensureTaskConversation(deps.db, issue.id, { excludeAgentId: scopedAgent });
   const message = await postInConversation(
     deps,
     actor,
@@ -1610,6 +1770,7 @@ export async function commentIssue(
     conversation,
     body,
     files.map((f) => f.id),
+    access === "normal",
   );
   await keepFilesWithTask(
     deps,
@@ -1622,7 +1783,7 @@ export async function commentIssue(
     .update(issues)
     .set({ updatedAt: new Date(), ...(files.length ? { artifactIds: linked } : {}) })
     .where(eq(issues.id, issue.id));
-  await linkRun(deps, actor, issue);
+  if (access === "normal") await linkRun(deps, actor, issue);
   return {
     id: message.id,
     kind: "comment",
@@ -1640,7 +1801,8 @@ async function postInConversation(
   orgId: string,
   at: TaskConversationRef,
   body: string,
-  fileIds: string[] = [],
+  fileIds: string[],
+  admitAgent: boolean,
 ): Promise<MessageView> {
   if (!deps.pubsub) throw new Error("posting in a task's conversation needs pub/sub");
   if (actor.type === "person") {
@@ -1657,7 +1819,7 @@ async function postInConversation(
         .where(and(eq(artifacts.orgId, orgId), inArray(artifacts.id, fileIds)))
     : [];
   // It saw the task (the caller's check): later mentions of it there reach it.
-  await admitTaskAgents(deps.db, orgId, at.channelId, { ids: [actor.agentId] });
+  if (admitAgent) await admitTaskAgents(deps.db, orgId, at.channelId, { ids: [actor.agentId] });
   const message = await insertMessage(deps.db, {
     orgId,
     channelId: at.channelId,
@@ -1666,7 +1828,10 @@ async function postInConversation(
       ? { type: "agent", agentId: actor.agentId, runId: actor.runId, hop: 1 }
       : { type: "agent", agentId: actor.agentId, runId: null, hop: 1, stretchId: null },
     body,
-    ...(refs.length ? { meta: { artifacts: fileIds.flatMap((id) => refs.filter((r) => r.id === id)) } } : {}),
+    meta: {
+      ...(!admitAgent ? { routineScopedComment: true } : {}),
+      ...(refs.length ? { artifacts: fileIds.flatMap((id) => refs.filter((r) => r.id === id)) } : {}),
+    },
   });
   const [view] = (await withWikiLinks(deps.db, orgId, [messageView(message)])) as [MessageView];
   await publishMessageCreated(deps.pubsub, view);

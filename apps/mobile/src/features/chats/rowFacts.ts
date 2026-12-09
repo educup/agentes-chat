@@ -7,6 +7,7 @@ import {
   workTime,
 } from "@agenteschat/client/lib/agent-work";
 import { agentListTag } from "@agenteschat/client/lib/audience";
+import { waitingComputerText } from "@agenteschat/client/lib/computer-outage";
 import { previewBody } from "@agenteschat/client/lib/message-body";
 import { agentFaceWord } from "@agenteschat/client/lib/presence";
 import { modeKey } from "@agenteschat/client/lib/workspace-mode";
@@ -220,7 +221,7 @@ export function rowFacts(r: ConversationRow, agent: AgentRowState | undefined, c
       rest: agentState.title ? ` · ${agentState.title}` : "",
     };
   } else if (agentState?.kind === "computer") {
-    label = t("mobile.outage.rowWaiting", { computer: agentState.computer });
+    label = waitingComputerText(t, locale, { name: agentState.computer, offlineSince: agentState.lastSeenAt });
     line = { kind: "away", text: label };
   } else if (agentLine && working) {
     // Its own line, or the one picked for its run, in place of the last message while it works (a line kept with

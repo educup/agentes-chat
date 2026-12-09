@@ -61,6 +61,7 @@ export interface TeamLine {
   previewMedia?: MediaKind | null;
   /** Its brain's computer is offline and it waits for it ("Esperando o MacBook Air"): the computer's name. */
   computer?: string;
+  computerLastSeenAt?: string;
 }
 
 /**
@@ -75,7 +76,7 @@ export function teamLines(
   dms: Pick<DirectMessage, "with" | "lastMessage">[],
   waitingOnYou: Pick<Approval, "id" | "agentId" | "title" | "createdAt">[] = [],
   /** Agents waiting for an offline computer (`waitingComputerByAgent`): never "working", listed first in Livres. */
-  offline: ReadonlyMap<string, { name: string }> = new Map(),
+  offline: ReadonlyMap<string, { name: string; offlineSince?: string }> = new Map(),
   /**
    * Agents at work by their work for you (`AgentStatus.work`, ADR 0084 addendum), with since when: also work in places
    * you don't read, which `work` leaves out. A routine's is not "working" (the agent is out on it).
@@ -122,6 +123,7 @@ export function teamLines(
     .filter((a) => !busy.has(a.id))
     .map((agent): TeamLine => {
       const last = lastOf.get(agent.id);
+      const computer = offline.get(agent.id);
       return {
         agent,
         work: null,
@@ -131,7 +133,7 @@ export function teamLines(
         preview: last ? previewOf(last.body) || null : null,
         ...(last?.meta ? { previewMeta: last.meta } : {}),
         ...(last?.mediaKind ? { previewMedia: last.mediaKind } : {}),
-        ...(offline.has(agent.id) ? { computer: offline.get(agent.id)?.name ?? "" } : {}),
+        ...(computer ? { computer: computer.name, computerLastSeenAt: computer.offlineSince } : {}),
       };
     })
     .sort((a, b) => {

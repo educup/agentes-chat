@@ -7,6 +7,7 @@ import {
   type PermissionNeed,
   parsePermissionNeeds,
 } from "@agenteschat/adapters/machine-protocol";
+import { brand } from "@agenteschat/i18n/brand";
 
 /**
  * What macOS's tools print when TCC refused them, by permission. "Operation not permitted" is EPERM, which macOS
@@ -64,8 +65,7 @@ export async function screenAllowed(platform: string = process.platform): Promis
 }
 
 /** What the stand-in `screencapture` says: the words `MAC_REFUSALS` reads as Screen Recording. */
-export const SCREEN_REFUSAL =
-  "screencapture: could not create image from display (Screen Recording is off for agentes.chat; the agentes.chat app is asking the person)";
+export const SCREEN_REFUSAL = `screencapture: could not create image from display (Screen Recording is off for ${brand.name}; the ${brand.name} app is asking the person)`;
 
 /**
  * A folder with a stand-in `screencapture`, first on a command's PATH while Screen Recording is off: the real one

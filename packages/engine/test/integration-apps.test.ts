@@ -4,11 +4,15 @@ import { and, eq, schema } from "@agenteschat/db";
 import {
   archiveThread,
   authenticateIntegrationApp,
+  createAgent,
   createIntegrationApp,
+  createRoutine,
   deliverToApp,
   drainOutbox,
+  executeRoutineRun,
   fedByRoutine,
   fromApp,
+  handleChatEvent,
   INTEGRATION_DELIVERY_JOB,
   indexSource,
   insertContextItem,
@@ -506,3 +510,150 @@ describe("replies back to the app", () => {
     expect(calls).toBe(1);
   });
 });
+
+test("routine output relayed by its webhook recipient cannot trigger chat watches", async () => {
+  f = await setup();
+  const { principal } = await bot([], "https://relay.example.com/hook");
+  await createRoutine({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, {
+    agentId: f.agent.id,
+    prompt: "Summarize the new message.",
+    target: { type: "dm" },
+    trigger: { type: "event", event: "chat.message", chat: { channelIds: [f.general.id], authors: "any" } },
+  });
+  const brief = await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId: f.general.id,
+    author: { type: "person", userId: f.owner.id },
+    meta: { background: true },
+    body: "Summarize the latest results.",
+  });
+  const [run] = await f.db
+    .insert(schema.agentRuns)
+    .values({
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      channelId: f.general.id,
+      threadRootId: brief.id,
+      triggerMessageId: brief.id,
+      trigger: "mention",
+      hop: 0,
+      background: true,
+    })
+    .returning();
+  if (!run) throw new Error("no run");
+  const report = await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId: f.general.id,
+    author: { type: "agent", agentId: f.agent.id, runId: run.id, hop: 0 },
+    body: "Summary of results",
+  });
+  const outside = async (threadId?: string) => {
+    const { message } = await postAsApp(traffic(), principal, {
+      channelId: f.general.id,
+      threadId,
+      text: "New result",
+    });
+    return handleChatEvent(f.db, f.org.id, { kind: "message", messageId: message.id });
+  };
+  let matchedInWebhook: number | undefined;
+  await deliverToApp(
+    {
+      db: f.db,
+      keyWrappers: [f.keyWrapper],
+      fetch: (async () => {
+        matchedInWebhook = await outside();
+        return new Response(null, { status: 204 });
+      }) as unknown as typeof globalThis.fetch,
+    },
+    f.org.id,
+    principal.appId,
+    report.id,
+  );
+  expect(matchedInWebhook).toBe(0);
+  // An expired legacy marker cannot make an uncorrelated app post eligible.
+  await f.db
+    .update(schema.integrationApps)
+    .set({ routineDeliveryUntil: new Date(0) })
+    .where(eq(schema.integrationApps.id, principal.appId));
+  expect(await outside(report.id)).toBe(0);
+  expect(await outside()).toBe(0);
+});
+
+test("a chat reminder is routine output and app posts and their descendants cannot re-enter", async () => {
+  f = await setup();
+  const { principal } = await bot([], "https://relay.example.com/hook");
+  const routine = await createRoutine({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, {
+    agentId: f.agent.id,
+    prompt: "Check the incident.",
+    target: { type: "conversation", channelId: f.general.id, threadId: null, reminder: true },
+    trigger: { type: "event", event: "chat.message", chat: { channelIds: [f.general.id], authors: "any" } },
+  });
+  const source = await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+    body: "A new incident",
+  });
+  expect(await handleChatEvent(f.db, f.org.id, { kind: "message", messageId: source.id })).toBe(1);
+  const [slot] = await f.db.select().from(schema.routineRuns).where(eq(schema.routineRuns.routineId, routine.id));
+  if (!slot) throw new Error("no routine run");
+  await executeRoutineRun({ db: f.db, pubsub: f.pubsub }, slot.id);
+  const [sent] = await f.db.select().from(schema.routineRuns).where(eq(schema.routineRuns.id, slot.id));
+  if (!sent?.messageId) throw new Error("no reminder");
+  expect(await messageRoot(f.db, f.org.id, sent.messageId)).toEqual({ kind: "routine_report", backgroundRunId: null });
+  await deliverToApp(
+    {
+      db: f.db,
+      keyWrappers: [f.keyWrapper],
+      fetch: (async () => new Response(null, { status: 204 })) as unknown as typeof globalThis.fetch,
+    },
+    f.org.id,
+    principal.appId,
+    sent.messageId,
+  );
+  const { message: app } = await postAsApp(traffic(), principal, {
+    channelId: f.general.id,
+    text: "An uncorrelated response",
+  });
+  expect(await handleChatEvent(f.db, f.org.id, { kind: "message", messageId: app.id })).toBe(0);
+  const [agentRun] = await f.db
+    .insert(schema.agentRuns)
+    .values({
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      channelId: f.general.id,
+      threadRootId: app.id,
+      triggerMessageId: app.id,
+      trigger: "mention",
+      hop: 0,
+    })
+    .returning();
+  if (!agentRun) throw new Error("no run");
+  const reply = await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId: f.general.id,
+    body: "The app asked for an update.",
+    author: { type: "agent", agentId: f.agent.id, runId: agentRun.id, hop: 0 },
+  });
+  await createRoutine({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, {
+    agentId: (await newWatchingAgent()).id,
+    prompt: "Watch agent updates.",
+    target: { type: "dm" },
+    trigger: { type: "event", event: "chat.message", chat: { channelIds: [f.general.id], authors: "agent" } },
+  });
+  expect(await handleChatEvent(f.db, f.org.id, { kind: "message", messageId: reply.id })).toBe(0);
+});
+
+async function newWatchingAgent() {
+  const agent = await createAgent(
+    f.db,
+    f.owner.id,
+    f.org.id,
+    {
+      name: "Watcher",
+      handle: "watcher",
+      role: "Analyst",
+      credentialId: f.credential.id,
+    },
+    { model: "claude-sonnet-5-5" },
+  );
+  await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: agent.id });
+  return agent;
+}

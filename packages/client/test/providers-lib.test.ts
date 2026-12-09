@@ -24,10 +24,10 @@ const AIZA = "AIzaSyD-sample0only1key2for3tests4567";
 const OPENROUTER = ["sk", "or", "v1", "0123456789abcdef".repeat(4)].join("-");
 
 describe("whose key is it", () => {
-  test("the same providers as the server's catalog, the most used first: Claude, OpenAI, Gemini, OpenRouter", () => {
-    // A workspace's own endpoint (`custom`) has a form of its own, never a key's.
+  test("providers with a key form, the most used first: Claude, OpenAI, Gemini, OpenRouter", () => {
+    // Custom endpoints have a separate form. Vercel's key form is phase 2a (ADR 0285).
     const ids = PROVIDERS.map((p) => p.id);
-    expect([...ids].sort()).toEqual(PROVIDER_IDS.filter((id) => id !== "custom").sort());
+    expect([...ids].sort()).toEqual(PROVIDER_IDS.filter((id) => id !== "custom" && id !== "vercel").sort());
     expect(ids.slice(0, 4)).toEqual(["anthropic", "openai", "gemini", "openrouter"]);
   });
 

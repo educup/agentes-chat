@@ -1,4 +1,5 @@
 import { StorageError } from "@agenteschat/adapters";
+import { escapeHtml } from "@agenteschat/client/lib/text";
 import { supportChatOf } from "@agenteschat/config";
 import {
   hostLook,
@@ -8,11 +9,12 @@ import {
   requestLocale,
   ValidationError,
 } from "@agenteschat/engine";
+import { serverText } from "@agenteschat/i18n";
+import { brand } from "@agenteschat/i18n/brand";
 import { helpDocsUrl } from "@agenteschat/i18n/help";
 import { appLocale } from "@agenteschat/i18n/locale";
 import type { AgentesModule, Edition, ModuleContext } from "@agenteschat/modules";
 import { OpenAPIHono } from "@hono/zod-openapi";
-import { Scalar } from "@scalar/hono-api-reference";
 import { serveStatic } from "hono/bun";
 import { requestId } from "hono/request-id";
 import composeFile from "../../../docker-compose.yml" with { type: "text" };
@@ -55,7 +57,7 @@ import { databaseRoutes } from "./routes/app/databases";
 import { desktopRoutes } from "./routes/app/desktop";
 import { deviceWaitRoutes } from "./routes/app/device-waits";
 import { dmRoutes } from "./routes/app/dms";
-import { externalAgentRoutes } from "./routes/app/external-agents";
+import { externalAgentRoutes, registerExternalAgentSchema } from "./routes/app/external-agents";
 import { feedbackRoutes, registerFeedbackFiles, registerFeedbackInbox } from "./routes/app/feedback";
 import { firstAgentRoutes } from "./routes/app/first-agents";
 import { gifKeyRoutes } from "./routes/app/gif-key";
@@ -173,7 +175,7 @@ export interface AppOptions {
  * - `/mcp`                AI apps' MCP endpoint, bearer tokens only (ADR 0119); `/.well-known/oauth-*` its discovery
  * - `/api/ws`             WebSocket (real-time)
  * - `/api/live`           WebSocket: one live file, a spreadsheet, presentation or canvas (ADR 0196)
- * - `/api/openapi.json`   OpenAPI 3.1 document; `/api/reference` interactive docs
+ * - `/api/openapi.json`   OpenAPI 3.1 document; `/api/reference` developer shortcut to the OpenAPI document
  * - `/install`            the self-host installer, `install.sh` (`curl -fsSL <server>/install | sh`)
  * - `/i/<code>`           a new computer's installer with a connect link baked in (`/i/<code>/ps` for Windows)
  * - `/migrate.sh`         runs `agentes-runner migrate` once, without installing (`/migrate.ps1` for Windows; ADR 0055)
@@ -319,6 +321,7 @@ export function createApp(options: AppOptions) {
     // Integration apps (ADR 0251): Settings › Integrations, and their own public API.
     api.route("/app", integrationAppRoutes(deps));
     api.route("/app", externalAgentRoutes(deps));
+    registerExternalAgentSchema(api, deps);
     registerIntegrationApi(api, deps);
     api.route("/app", githubAppRoutes(deps));
     registerOauthRoutes(api, deps, { version, fetchDocument: options.appsFetchDocument });
@@ -378,15 +381,23 @@ export function createApp(options: AppOptions) {
   api.doc31("/openapi.json", {
     openapi: "3.1.0",
     info: {
-      title: "agentes.chat API",
+      title: `${brand.name} API`,
       version,
       description: "Workspace where people and AI agents work together.",
     },
   });
-  // The interactive explorer loads its bundle from a CDN; keep it off the production origin, where a
-  // compromised CDN would run on the session's origin. The OpenAPI document itself stays available everywhere.
+  // Keep the developer reference on the same origin, including the OpenAPI document it links to.
   if (options.services?.config.NODE_ENV !== "production") {
-    api.get("/reference", Scalar({ url: "/api/openapi.json", pageTitle: "agentes.chat API" }));
+    const title = escapeHtml(`${brand.name} API`);
+    const sourceUrl = escapeHtml(options.services?.config.SOURCE_URL ?? brand.sourceUrl);
+    api.get("/reference", (c) => {
+      const locale = requestLocale(c.req.header("accept-language")) ?? "en";
+      const label = escapeHtml(serverText(locale, "settings.about.source"));
+      c.header("vary", "accept-language", { append: true });
+      return c.html(
+        `<!doctype html><html lang="${locale}"><meta charset="utf-8"><title>${title}</title><body><h1>${title}</h1><ul><li><a href="/api/openapi.json">OpenAPI</a></li><li><a href="${sourceUrl}" target="_blank" rel="noopener noreferrer">${label}</a></li></ul></body></html>`,
+      );
+    });
   }
 
   const app = new OpenAPIHono();

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createLinkPreviews, LINK_PREVIEW_LIMITS, type LinkPreviewDeps, linkPreviewKey } from "../src";
+import { rgbaPng } from "../src/site-icon-picture";
 
 /** Every name resolves to a public address, unless a test says otherwise. */
 const publicDns = async () => ["93.184.216.34"];
@@ -63,7 +64,7 @@ describe("what a page says about itself", () => {
       `),
     });
     const previews = previewsOver(web);
-    expect(await previews.preview("https://news.example.com/story")).toEqual({
+    expect(await previews.preview("workspace", "https://news.example.com/story")).toEqual({
       url: "https://news.example.com/story",
       title: 'Rockets & ships: a "launch"',
       description: "Line one and line two — étude",
@@ -71,7 +72,7 @@ describe("what a page says about itself", () => {
       image: "https://news.example.com/pictures/cover.jpg?w=1200&h=630",
       icon: "https://news.example.com/favicon-64.png",
     });
-    expect(await previews.preview("https://plain.example.com/")).toEqual({
+    expect(await previews.preview("workspace", "https://plain.example.com/")).toEqual({
       url: "https://plain.example.com/",
       title: "Only a title",
       description: "Its own description",
@@ -106,8 +107,8 @@ describe("what a page says about itself", () => {
       `),
     });
     const previews = previewsOver(web);
-    expect((await previews.preview("https://cafe.example.com/"))?.title).toBe("Café do João");
-    expect((await previews.preview("https://tricky.example.com/"))?.title).toBe("The real one");
+    expect((await previews.preview("workspace", "https://cafe.example.com/"))?.title).toBe("Café do João");
+    expect((await previews.preview("workspace", "https://tricky.example.com/"))?.title).toBe("The real one");
   });
 
   test("words that hide or reorder text are dropped and long ones cut with an ellipsis", async () => {
@@ -117,7 +118,7 @@ describe("what a page says about itself", () => {
           `<meta property="og:description" content="${"word ".repeat(200)}">`,
       ),
     });
-    const got = await previewsOver(web).preview("https://long.example.com/");
+    const got = await previewsOver(web).preview("workspace", "https://long.example.com/");
     expect(got?.title).toBe("Safeevil");
     expect(got?.description?.length).toBe(LINK_PREVIEW_LIMITS.descriptionMax);
     expect(got?.description?.endsWith("…")).toBe(true);
@@ -132,10 +133,10 @@ describe("what a page says about itself", () => {
       "https://down.example.com/": new Response("oops", { status: 500 }),
     });
     const previews = previewsOver(web);
-    expect(await previews.preview("https://empty.example.com/")).toBeNull();
-    expect(await previews.preview("https://picture.example.com/cat.jpg")).toBeNull();
-    expect(await previews.preview("https://down.example.com/")).toBeNull();
-    expect(await previews.preview("https://missing.example.com/")).toBeNull();
+    expect(await previews.preview("workspace", "https://empty.example.com/")).toBeNull();
+    expect(await previews.preview("workspace", "https://picture.example.com/cat.jpg")).toBeNull();
+    expect(await previews.preview("workspace", "https://down.example.com/")).toBeNull();
+    expect(await previews.preview("workspace", "https://missing.example.com/")).toBeNull();
   });
 });
 
@@ -156,14 +157,14 @@ describe("where it goes", () => {
       "https://downgrade.example.com/": moved("http://downgrade.example.com/"),
     });
     const previews = previewsOver(web);
-    const landed = await previews.preview("https://short.example.com/x");
+    const landed = await previews.preview("workspace", "https://short.example.com/x");
     expect(landed?.title).toBe("Landed");
     // A relative picture is read against where the page ended up.
     expect(landed?.image).toBe("https://www.example.com/cover.png");
     // The address asked for stays the one in the message.
     expect(landed?.url).toBe("https://short.example.com/x");
-    expect(await previews.preview("https://loop.example.com/1")).toBeNull();
-    expect(await previews.preview("https://downgrade.example.com/")).toBeNull();
+    expect(await previews.preview("workspace", "https://loop.example.com/1")).toBeNull();
+    expect(await previews.preview("workspace", "https://downgrade.example.com/")).toBeNull();
     expect(web.asked.some((a) => a.url.startsWith("http:"))).toBe(false);
   });
 
@@ -177,8 +178,8 @@ describe("where it goes", () => {
       http: web.http,
       resolveHost: async (host) => (host === "inside.example.com" ? ["10.0.0.5"] : ["93.184.216.34"]),
     });
-    expect(await previews.preview("https://inside.example.com/admin")).toBeNull();
-    expect(await previews.preview("https://outside.example.com/")).toBeNull();
+    expect(await previews.preview("workspace", "https://inside.example.com/admin")).toBeNull();
+    expect(await previews.preview("workspace", "https://outside.example.com/")).toBeNull();
     expect(web.asked.map((a) => a.url)).toEqual(["https://outside.example.com/"]);
   });
 });
@@ -195,7 +196,7 @@ describe("oEmbed", () => {
         thumbnail_url: "https://cdn.example.com/thumb.jpg",
       }),
     });
-    expect(await previewsOver(web).preview(page)).toEqual({
+    expect(await previewsOver(web).preview("workspace", page)).toEqual({
       url: page,
       title: "A short video",
       description: null,
@@ -217,7 +218,7 @@ describe("oEmbed", () => {
         thumbnail_url: "https://videos.example.com/thumbs/9.jpg",
       }),
     });
-    const got = await previewsOver(web).preview("https://videos.example.com/watch/9");
+    const got = await previewsOver(web).preview("workspace", "https://videos.example.com/watch/9");
     expect(got?.title).toBe("The page's own title");
     expect(got?.siteName).toBe("Example Videos");
     expect(got?.image).toBe("https://videos.example.com/thumbs/9.jpg");
@@ -255,10 +256,10 @@ describe("limits", () => {
       );
     const web = fakeWeb({ "https://huge.example.com/": endless, "https://headed.example.com/": headed });
     const previews = previewsOver(web);
-    expect((await previews.preview("https://huge.example.com/"))?.title).toBe("Early");
+    expect((await previews.preview("workspace", "https://huge.example.com/"))?.title).toBe("Early");
     expect(pulled).toBeLessThanOrEqual(LINK_PREVIEW_LIMITS.pageBytes + 128 * 1024);
     pulled = 0;
-    expect((await previews.preview("https://headed.example.com/"))?.title).toBe("Short");
+    expect((await previews.preview("workspace", "https://headed.example.com/"))?.title).toBe("Short");
     // Stopped at the head's end: at most the chunk already asked for.
     expect(pulled).toBeLessThanOrEqual(128 * 1024);
   });
@@ -280,8 +281,10 @@ describe("limits", () => {
         ),
     });
     const slow = createLinkPreviews({ http: never, resolveHost: publicDns, timeoutMs: 50 });
-    expect(await slow.preview("https://slow.example.com/")).toBeNull();
-    expect(await previewsOver(silent, { timeoutMs: 50 }).preview("https://stalls.example.com/")).toBeNull();
+    expect(await slow.preview("workspace", "https://slow.example.com/")).toBeNull();
+    expect(
+      await previewsOver(silent, { timeoutMs: 50 }).preview("workspace", "https://stalls.example.com/"),
+    ).toBeNull();
   });
 });
 
@@ -301,30 +304,111 @@ describe("the cache", () => {
     });
     const previews = previewsOver(web, { now: () => clock });
     const both = Promise.all([
-      previews.preview("https://once.example.com/"),
-      previews.preview("https://once.example.com/#another-part"),
+      previews.preview("workspace", "https://once.example.com/"),
+      previews.preview("workspace", "https://once.example.com/#another-part"),
     ]);
     release();
     const [a, b] = await both;
     expect(a?.title).toBe("Once");
     // Each keeps the address it asked with.
     expect(b?.url).toBe("https://once.example.com/#another-part");
-    await previews.preview("https://once.example.com/");
+    await previews.preview("workspace", "https://once.example.com/");
     const onceAsks = () => web.asked.filter((x) => x.url === "https://once.example.com/").length;
     expect(onceAsks()).toBe(1);
 
     // Nothing to show is kept too, for less long.
-    await previews.preview("https://nothing.example.com/");
-    await previews.preview("https://nothing.example.com/");
+    await previews.preview("workspace", "https://nothing.example.com/");
+    await previews.preview("workspace", "https://nothing.example.com/");
     const nothingAsks = () => web.asked.filter((x) => x.url === "https://nothing.example.com/").length;
     expect(nothingAsks()).toBe(1);
     clock += LINK_PREVIEW_LIMITS.failedMs + 1;
-    await previews.preview("https://nothing.example.com/");
-    await previews.preview("https://once.example.com/");
+    await previews.preview("workspace", "https://nothing.example.com/");
+    await previews.preview("workspace", "https://once.example.com/");
     expect(nothingAsks()).toBe(2);
     expect(onceAsks()).toBe(1);
     clock += LINK_PREVIEW_LIMITS.keptMs;
-    await previews.preview("https://once.example.com/");
+    await previews.preview("workspace", "https://once.example.com/");
     expect(onceAsks()).toBe(2);
+  });
+});
+
+describe("proxied thumbnails", () => {
+  const page = "https://www.example.com/post?item=42";
+  const cover = "https://cdn.example.com/cover.png";
+  const coverMeta = `<title>A post</title><meta property="og:image" content="${cover}">`;
+  const picture = (width = 16, height = 16) =>
+    new Response(rgbaPng(new Uint8Array(width * height * 4).fill(255), width, height) as Uint8Array<ArrayBuffer>, {
+      headers: { "content-type": "image/png" },
+    });
+
+  test("shares cached and in-flight work only inside the same workspace", async () => {
+    const web = fakeWeb({ [page]: html(coverMeta), [cover]: picture });
+    const previews = previewsOver(web, { proxyImages: true });
+    const [a, duplicate, b] = await Promise.all([
+      previews.preview("workspace-a", page),
+      previews.preview("workspace-a", page),
+      previews.preview("workspace-b", page),
+    ]);
+    if (!a?.image || !b?.image) throw new Error("Missing thumbnails");
+    expect(duplicate?.image).toBe(a.image);
+    expect((await previews.preview("workspace-b", page))?.image).toBe(b.image);
+    expect(a.image).not.toBe(b.image);
+    expect(previews.thumbnail("workspace-a", a.image)?.url).toBe(page);
+    expect(previews.thumbnail("workspace-b", a.image)).toBeNull();
+    expect(web.asked.filter(({ url }) => url === page)).toHaveLength(2);
+    expect(web.asked.filter(({ url }) => url === cover)).toHaveLength(2);
+  });
+
+  test("limits image width and height separately even below the pixel limit", async () => {
+    for (const [width, height] of [
+      [2049, 16],
+      [16, 2049],
+    ] as const) {
+      const web = fakeWeb({ [page]: html(coverMeta), [cover]: picture(width, height) });
+      expect(await previewsOver(web, { proxyImages: true }).preview("workspace", page)).toMatchObject({
+        title: "A post",
+        image: null,
+      });
+    }
+  });
+
+  test("caps active downloads and queue size across workspaces and services", async () => {
+    const { thumbnailConcurrency: slots, thumbnailQueue: queued } = LINK_PREVIEW_LIMITS;
+    const hold = Promise.withResolvers<void>();
+    let active = 0;
+    let maxActive = 0;
+    let started = 0;
+    const web = fakeWeb({
+      [page]: html(coverMeta),
+      [cover]: async () => {
+        started++;
+        active++;
+        maxActive = Math.max(maxActive, active);
+        await hold.promise;
+        active--;
+        return picture();
+      },
+    });
+    const services = [previewsOver(web, { proxyImages: true }), previewsOver(web, { proxyImages: true })] as const;
+    const requests = Array.from({ length: slots + queued + 1 }, (_, i) => {
+      const service = services[i % 2 === 0 ? 0 : 1];
+      const workspace = `workspace-${i}`;
+      return service.preview(workspace, page).then((result) => ({ service, workspace, result }));
+    });
+    try {
+      const omitted = await Promise.race(requests);
+      expect(omitted.result).toMatchObject({ title: "A post", image: null, thumbnailPending: true });
+      expect(started).toBe(slots);
+      hold.resolve();
+      const results = await Promise.all(requests);
+      expect(results.filter(({ result }) => result?.image)).toHaveLength(slots + queued);
+      expect(maxActive).toBe(slots);
+      const retried = await omitted.service.preview(omitted.workspace, page);
+      expect(retried?.image).toBeTruthy();
+      expect(retried?.thumbnailPending).toBeUndefined();
+    } finally {
+      hold.resolve();
+      await Promise.allSettled(requests);
+    }
   });
 });

@@ -10,9 +10,11 @@ import {
   type BrainEffort,
   type BrainSpeed,
   type BrainTurnTimings,
+  type CodexEffort,
   type CodexSandbox,
   isAccountId,
   isBrainEffort,
+  isCodexEffort,
   isContextTokens,
   type ProviderFailureCause,
 } from "@agenteschat/adapters/machine-protocol";
@@ -163,6 +165,7 @@ export interface CodexBrainTurnRequest {
   account?: string;
   /** Protocol 13: how hard it thinks. */
   effort?: BrainEffort;
+  codexEffort?: CodexEffort;
   /** Protocol 46: Fast mode on this turn. */
   speed?: BrainSpeed;
   /** Protocol 28: the agent's context limit in tokens. */
@@ -369,9 +372,11 @@ export function reasoningNotes(parts: unknown[], clean: (text: string) => string
   });
 }
 
-/** Codex's `model_reasoning_effort` for a brain effort (it has no `xhigh` or `max`). */
-export function codexEffort(effort: BrainEffort): "low" | "medium" | "high" {
-  return effort === "low" || effort === "medium" ? effort : "high";
+/** Before capability negotiation, the shared effort meant up to high on Codex. */
+function codexRequestEffort(req: CodexBrainTurnRequest, chat: boolean): CodexEffort | undefined {
+  if (isCodexEffort(req.codexEffort)) return chat && req.codexEffort === "ultra" ? "high" : req.codexEffort;
+  if (!isBrainEffort(req.effort)) return undefined;
+  return req.effort === "xhigh" || req.effort === "max" ? "high" : req.effort;
 }
 
 /**
@@ -491,7 +496,7 @@ export function codexTurnArgs(input: {
   /** Protocol 10: folders allowed for the agent besides its own (its sandbox's writable roots). */
   writableRoots?: string[];
   /** Protocol 13: `-c model_reasoning_effort` (anything else is left out). */
-  effort?: BrainEffort;
+  effort?: CodexEffort;
   /** Protocol 46: `fast`, `CODEX_FAST_CONFIG`; anything else, `CODEX_STANDARD_CONFIG`. */
   speed?: BrainSpeed;
   /** Protocol 28: `-c model_auto_compact_token_limit` (anything else is left out). */
@@ -539,9 +544,7 @@ export function codexTurnArgs(input: {
           ...codexBridgeOverrides({ runId: input.runId, ...input.mcp }).flatMap((o) => ["-c", o]),
         ]
       : []),
-    ...(isBrainEffort(input.effort)
-      ? ["-c", `model_reasoning_effort=${JSON.stringify(codexEffort(input.effort))}`]
-      : []),
+    ...(isCodexEffort(input.effort) ? ["-c", `model_reasoning_effort=${JSON.stringify(input.effort)}`] : []),
     ...(input.speed === "fast" ? CODEX_FAST_CONFIG : CODEX_STANDARD_CONFIG).flatMap((c) => ["-c", c]),
     ...codexContextOverride(input.contextTokens),
     ...(input.model ? ["-m", input.model] : []),
@@ -859,7 +862,7 @@ export interface CodexTurnInput {
   writableRoots?: string[];
   /** Protocol 13: the account (its threads are its own) and its folder (`CODEX_HOME`). */
   account?: { id: string; home: string };
-  effort?: BrainEffort;
+  effort?: CodexEffort;
   /** Protocol 46: Fast mode on this turn. */
   speed?: BrainSpeed;
   /** Protocol 28: the agent's context limit in tokens. */
@@ -886,8 +889,12 @@ export interface CodexTurnInput {
 
 /** The app-server mode as `runCodexTurn` sees it (`CodexAppServers`). */
 export interface CodexAppRunner {
-  /** Runs the turn on an app-server, or with `exec` (`codex exec`) when it can't there. */
-  turn(input: CodexTurnInput & { version: string }, opts: CodexTurnOptions, exec: () => Promise<void>): Promise<void>;
+  /** Runs the turn on an app-server, or passes its live thread ID to the exec fallback if available. */
+  turn(
+    input: CodexTurnInput & { version: string },
+    opts: CodexTurnOptions,
+    exec: (threadId?: string) => Promise<void>,
+  ): Promise<void>;
 }
 
 const codexVersion = cachedCodexVersion();
@@ -928,7 +935,7 @@ export async function runCodexTurn(input: CodexTurnInput, opts: CodexTurnOptions
   const appServer = !codexRulesNear(codexHomeOf(input.account), input.cwd);
   const run = (turn: CodexTurnInput, turnOpts: CodexTurnOptions) =>
     turnOpts.app && !turn.chat && appServer
-      ? turnOpts.app.turn({ ...turn, version }, turnOpts, () => runCodexExec(turn, turnOpts, version))
+      ? turnOpts.app.turn({ ...turn, version }, turnOpts, (threadId) => runCodexExec(turn, turnOpts, version, threadId))
       : runCodexExec(turn, turnOpts, version);
   const { speed: _speed, ...standard } = turnInput;
   if (input.speed !== "fast" || (!input.account && !(await ownChatGptSignIn(opts)))) return run(standard, opts);
@@ -956,11 +963,16 @@ export async function runCodexTurn(input: CodexTurnInput, opts: CodexTurnOptions
 }
 
 /** One turn as `codex exec --json` (`version`: what that Codex said it is). */
-async function runCodexExec(input: CodexTurnInput, opts: CodexTurnOptions, version: string): Promise<void> {
+async function runCodexExec(
+  input: CodexTurnInput,
+  opts: CodexTurnOptions,
+  version: string,
+  threadId?: string,
+): Promise<void> {
   const fail = (code: string, message: string, retryable?: boolean) =>
     opts.emit({ type: "error", code, message, ...(retryable ? { retryable } : {}) });
   const threadKey = codexThreadKey(input.sessionId, input.account?.id);
-  const thread = opts.threads.get(threadKey);
+  const thread = threadId ?? opts.threads.get(threadKey);
   const platform = opts.platform ?? process.platform;
   const windows = platform === "win32";
   mkdirSync(opts.workDir, { recursive: true });
@@ -1200,6 +1212,7 @@ export async function handleCodexBrainTurn(
   const file = codexThreadsFile(ctx.runnerHome);
   const threads = ctx.threads ?? threadStores.get(file) ?? new CodexThreads(file);
   threadStores.set(file, threads);
+  const effort = codexRequestEffort(req, chat);
   try {
     await runCodexTurn(
       {
@@ -1216,7 +1229,7 @@ export async function handleCodexBrainTurn(
         },
         ...(writableRoots.length ? { writableRoots } : {}),
         ...(account ? { account } : {}),
-        ...(isBrainEffort(req.effort) ? { effort: req.effort } : {}),
+        ...(effort ? { effort } : {}),
         ...(req.speed === "fast" && !chat ? { speed: "fast" as const } : {}),
         ...(isContextTokens(req.contextTokens) ? { contextTokens: req.contextTokens } : {}),
         agentId: String(req.agent.id),

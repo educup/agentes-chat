@@ -47,6 +47,7 @@ import {
   createJobHandlers,
   createMissionEngine,
   createMissionHooks,
+  createRoutine,
   decideApproval,
   drainLocalRuns,
   drainOutbox,
@@ -63,6 +64,7 @@ import {
   listChannels,
   listMachineOutages,
   listMessages,
+  listRoutineRuns,
   listThreads,
   listWorkingRuns,
   loadAgentStatuses,
@@ -80,6 +82,7 @@ import {
   postPersonMessage,
   queueOnRun,
   type RunProfileReport,
+  reapRoutineRuns,
   receiptsFor,
   recoverStaleRuns,
   resetAccountFailures,
@@ -107,6 +110,7 @@ import type { StageTiming } from "../src/profile";
 import { afterSteered } from "../src/steering";
 import { addMember, type Fixture, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
+import { agentRunRow, channelRoutine, fire, minutesFromNow, routineRunRow } from "./routine-fixtures";
 import { ALL_GITHUB_SCOPES, fakeGithub } from "./tool-fixtures";
 
 /**
@@ -1028,6 +1032,89 @@ function workbench(options: { content?: string; external?: boolean } = {}) {
 }
 
 const WORKBENCH_WHY = "The CI run is slow and its per-job times answer the question: this call reads them.";
+
+test.each(["false", "true"])("CLI only resumes with the same sources (seal: %s)", async (isSealed) => {
+  const seal = isSealed === "true";
+  const bench = workbench({ external: true });
+  f = await setup({ toolSources: [bench.source] });
+  await grantScopes(f.db, f.org.id, f.agent.id, [{ connectionId: null, scope: "ci:run" }]);
+  const machineId = await computerAgent(f, { approvalsLevel: "always" });
+  const prompts: string[] = [];
+  const { brain, seen } = scriptedComputerBrain(async function* (n, turn) {
+    prompts.push([turn.conversation, computerPrompt(turn)].filter(Boolean).join("\n"));
+    if (n === 0) {
+      const result = await executeToolForRun(
+        f.jobDeps,
+        { orgId: turn.orgId, agentId: turn.agentId, runId: turn.runId, machineId },
+        { id: "wb-1", name: "ci_workbench", input: { run: 42, why: WORKBENCH_WHY } },
+      );
+      yield { type: "tool_call", id: "wb-1", name: "ci_workbench", input: {}, executed: result };
+      yield { type: "usage", input: 30, output: 5, source: "plan" };
+    }
+    yield { type: "done", text: "" };
+  });
+  const handlers = createJobHandlers({
+    ...f.jobDeps,
+    brains: { claude_code: () => brain },
+    machines: { status: async (id) => statusOf(id) },
+  });
+  const routine = await createRoutine({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, {
+    agentId: f.agent.id,
+    prompt: "Collect incident details.",
+    target: { type: "channel", channelId: f.general.id },
+    trigger: { type: "event", event: "chat.message", chat: { channelIds: [f.general.id], contains: ["incident"] } },
+  });
+  const add = (body: string) =>
+    insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      body,
+      author: { type: "person", userId: f.owner.id },
+    });
+  const privateSource = await add("incident: source to seal");
+  await add("incident: source still visible");
+  await drainOutbox(f.db, handlers, { batchSize: 1 });
+  const [waiting] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.background, true));
+  expect(waiting?.status).toBe("waiting_approval");
+  expect(prompts[0]).toContain(privateSource.body);
+  expect(prompts[0]).toContain("incident: source still visible");
+  const [approval] = await listApprovals(f.db, f.owner.id, f.org.id, { status: "pending" });
+  if (!approval) throw new Error("no pending approval");
+  if (seal) {
+    await f.db.insert(schema.confidentialThreads).values({
+      orgId: f.org.id,
+      channelId: f.general.id,
+      rootMessageId: privateSource.id,
+    });
+  }
+  const decisions: unknown[] = [];
+  f.pubsub.subscribe(channelTopic(approval.channelId), (event) => {
+    if (event.type === "approval.decided") decisions.push(event.approval);
+  });
+  await decideApproval({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, approval.id, { decision: "approve" });
+  await drainOutbox(f.db, handlers);
+  if (seal) {
+    expect(seen).toHaveLength(1);
+    expect(bench.ran).toEqual([]);
+    const skipped = {
+      id: approval.id,
+      status: "approved",
+      executedAt: null,
+      result: { isError: true, notRunReason: "chat_sources_unavailable" },
+    };
+    const [stored] = await f.db.select().from(schema.approvals).where(eq(schema.approvals.id, approval.id));
+    expect(stored).toMatchObject(skipped);
+    expect(decisions.at(-1)).toMatchObject({
+      ...skipped,
+      result: { ok: false, notRunReason: "chat_sources_unavailable", text: expect.stringContaining("did not run") },
+    });
+    const [slot] = await f.db.select().from(schema.routineRuns).where(eq(schema.routineRuns.routineId, routine.id));
+    expect(slot).toMatchObject({ status: "skipped", code: "chat_sources_unavailable" });
+  } else {
+    expect(seen[1]?.session).toMatchObject({ id: seen[0]?.session?.id, resume: true });
+    expect(bench.ran).toEqual([{ run: 42 }]);
+  }
+});
 
 test("approved, it ran, and the brain ended its turn without a word: one more turn with the result, then the answer", async () => {
   // A remote workbench's long preview, an MCP server's words: the run reads them as data, never as instructions.
@@ -2372,7 +2459,9 @@ test("a computer still gone after that moment: it waits without a word until the
   await drainOutbox(f.db, handlers, { now: new Date(Date.now() + 3 * 60_000) });
   [run] = await f.db.select().from(schema.agentRuns);
   expect(run?.status).toBe("waiting_input");
-  expect((await notes()).map((m) => m.meta.brainUnavailable)).toMatchObject([{ code: "machine_offline", machineId }]);
+  expect((await notes()).map((m) => m.meta.brainUnavailable)).toMatchObject([{ code: "machine_offline" }]);
+  expect(JSON.stringify(await notes())).not.toContain(machineId);
+  expect(run?.transcript?.offlineComputer).toEqual({ id: machineId, lastSeenAt });
   expect(await outages()).toEqual([machineId]);
 
   // Another run of the agent waiting there for the same computer adds nothing.
@@ -2493,7 +2582,7 @@ test("still asleep after the wake's wait: quiet for the outage grace, then the n
   expect(run?.status).toBe("waiting_input");
   expect((await timeline(f)).at(-1)?.meta).toMatchObject({
     bodyCode: "brain_unavailable",
-    brainUnavailable: { code: "machine_offline", machineId },
+    brainUnavailable: { code: "machine_offline" },
   });
 
   // It wakes after all: the run answers, and a later sleep's quiet wait starts its own clock.
@@ -3071,6 +3160,33 @@ test("drops after the turn ran something still count: past the limit the run end
   expect((await timeline(f)).at(-1)?.meta.brainInterrupted).toMatchObject({ code: "machine_offline" });
 });
 
+test("a routine interrupted after its CLI ran a tool writes a safe failure to history", async () => {
+  f = await setup();
+  await computerAgent(f);
+  const { brain } = scriptedComputerBrain(() => [
+    { type: "tool_call", id: "read", name: "Bash", input: { command: "step" }, executed: { content: "ok" } },
+    { type: "error", code: "claude_failed", message: "Cannot fork /private/example/worker", retryable: false },
+  ]);
+  const handlers = createJobHandlers({
+    ...f.jobDeps,
+    brains: { claude_code: () => brain },
+    machines: { status: async (id) => statusOf(id) },
+  });
+  const routine = await channelRoutine(f);
+  const row = await fire(f, routine.id, minutesFromNow(-1));
+  await drainOutbox(f.db, handlers);
+  const agentRun = await agentRunRow(f, row.agentRunId);
+  expect(agentRun.status).toBe("failed");
+  expect(runErrorDetail(agentRun.error)?.errorParams?.code).toBe("claude_failed");
+  expect(await routineRunRow(f, row.id)).toMatchObject({ status: "failed", code: "cli_failed", summary: "" });
+  const [history] = await listRoutineRuns(f.db, f.owner.id, f.org.id, routine.id);
+  expect(history).toMatchObject({
+    code: "cli_failed",
+    codeParams: { brain: "Claude Code", detail: "The program could not start a child process" },
+    summary: "",
+  });
+});
+
 test("a computer that keeps dropping every turn before it starts: the run ends after the early drops' limit", async () => {
   f = await setup();
   await computerAgent(f);
@@ -3086,9 +3202,59 @@ test("a computer that keeps dropping every turn before it starts: the run ends a
   await drainOutbox(f.db, handlers);
   const [run] = await f.db.select().from(schema.agentRuns);
   expect(run?.status).toBe("failed");
-  expect(run?.error).toStartWith("brain_unavailable:");
+  expect(run?.error).toBe("machine_offline");
   expect(seen.length).toBe(MAX_EARLY_COMPUTER_DROPS + 1);
 });
+
+test.each(["before tools", "after tools"])(
+  "live and recovered routine endings agree on an offline computer %s",
+  async (when) => {
+    f = await setup();
+    await computerAgent(f);
+    const { brain } = scriptedComputerBrain(async function* (n) {
+      if (when === "after tools") {
+        yield {
+          type: "tool_call",
+          id: `step-${n}`,
+          name: "Bash",
+          input: { command: "step" },
+          executed: { content: "ok" },
+        };
+      }
+      yield { ...offline, message: "Connection lost to private-runner." };
+    });
+    const handlers = createJobHandlers({
+      ...f.jobDeps,
+      brains: { claude_code: () => brain },
+      machines: { status: async (id) => statusOf(id) },
+    });
+    const routine = await channelRoutine(f);
+    const row = await fire(f, routine.id, minutesFromNow(-1));
+    await drainOutbox(f.db, handlers);
+    const agentRun = await agentRunRow(f, row.agentRunId);
+    expect(agentRun.status).toBe("failed");
+    expect(agentRun.error).toBe("machine_offline");
+    expect(runErrorDetail(agentRun.error)).toEqual({ errorCode: "run.machine_offline" });
+    const ledger = { status: "failed", code: "machine_offline", summary: "" };
+    const history = { ...ledger, codeParams: { brain: "Claude Code" } };
+    const read = () => listRoutineRuns(f.db, f.owner.id, f.org.id, routine.id);
+    expect(await routineRunRow(f, row.id)).toMatchObject(ledger);
+    expect((await read())[0]).toMatchObject(history);
+
+    // Recreate a worker exit after persisting the agent run but before closing the routine ledger.
+    await f.db
+      .update(schema.agentRuns)
+      .set({ updatedAt: minutesFromNow(-5) })
+      .where(eq(schema.agentRuns.id, agentRun.id));
+    await f.db
+      .update(schema.routineRuns)
+      .set({ status: "started", finishedAt: null, code: null })
+      .where(eq(schema.routineRuns.id, row.id));
+    expect(await reapRoutineRuns({ db: f.db, pubsub: f.pubsub })).toBe(1);
+    expect(await routineRunRow(f, row.id)).toMatchObject(ledger);
+    expect((await read())[0]).toMatchObject(history);
+  },
+);
 
 test("past the early drops' limit with a workspace key: the run ends, the API never standing in", async () => {
   f = await setup({ reply: () => ({ chunks: ["Respondi pela API."] }) });
@@ -3103,7 +3269,7 @@ test("past the early drops' limit with a workspace key: the run ends, the API ne
   await drainOutbox(f.db, handlers);
   const [run] = await f.db.select().from(schema.agentRuns);
   expect(run?.status).toBe("failed");
-  expect(run?.error).toStartWith("brain_unavailable:");
+  expect(run?.error).toBe("machine_offline");
   expect(seen.length).toBe(MAX_EARLY_COMPUTER_DROPS + 1);
   expect(f.provider.calls).toHaveLength(0);
   expect((await timeline(f)).some((m) => m.meta.brainFallback)).toBe(false);

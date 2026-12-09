@@ -247,7 +247,7 @@ describe("the error screen (ADR 0104)", () => {
 const UNREACHABLE = "Ele pode estar reiniciando. Esta página abre sozinha assim que ele voltar.";
 
 describe("a request that got no answer, or only the proxy's", () => {
-  test("no network or only the proxy: Sem conexão com o agentes.chat and Tentar de novo, no report, no code", async () => {
+  test("no network or only the proxy: Sem conexão com o EducUp Chat and Tentar de novo, no report, no code", async () => {
     const { sent, load } = fakeSdk();
     await startErrorReports(CONFIG, load);
     for (const error of [
@@ -256,7 +256,7 @@ describe("a request that got no answer, or only the proxy's", () => {
       new ApiError(502, "http_502", "Bad Gateway"),
     ]) {
       await renderPage(broken(error), { api: createFakeApi() });
-      expect(screen().getByRole("heading", { name: "Sem conexão com o agentes.chat" })).toBeTruthy();
+      expect(screen().getByRole("heading", { name: "Sem conexão com o EducUp Chat" })).toBeTruthy();
       expect(screen().getByText(UNREACHABLE)).toBeTruthy();
       expect(screen().getByRole("button", { name: "Tentar de novo" })).toBeTruthy();
       // It opens again by itself, and says it is waiting; the agent sleeps while the server restarts.
@@ -286,7 +286,7 @@ describe("a request that got no answer, or only the proxy's", () => {
       expect(document.querySelector('.auth__face [data-state="thinking"]')).not.toBeNull();
       online = true;
       await act(async () => window.dispatchEvent(new Event("online")));
-      expect(screen().getByRole("heading", { name: "Sem conexão com o agentes.chat" })).toBeTruthy();
+      expect(screen().getByRole("heading", { name: "Sem conexão com o EducUp Chat" })).toBeTruthy();
     } finally {
       if (own) Object.defineProperty(navigator, "onLine", own);
       else delete (navigator as { onLine?: boolean }).onLine;
@@ -326,7 +326,7 @@ describe("a request that got no answer, or only the proxy's", () => {
       return text;
     };
     expect(await said(new NetworkError(new TypeError("Failed to fetch")))).toBe(
-      "Sem conexão com o agentes.chat agora. Tente de novo em instantes.",
+      "Sem conexão com o EducUp Chat agora. Tente de novo em instantes.",
     );
     expect(await said(new TypeError("Cannot read properties of undefined"))).toBe("Algo deu errado. Tente de novo.");
     const failedLoad = "Não foi possível carregar. Confira a conexão e tente de novo.";

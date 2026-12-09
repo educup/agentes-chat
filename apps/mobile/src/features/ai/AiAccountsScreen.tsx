@@ -43,7 +43,14 @@ import { can } from "@agenteschat/client/lib/permissions";
 import { settingsSectionNameKey, settingsSectionTextKey } from "@agenteschat/client/lib/personal-view";
 import { notSharedText } from "@agenteschat/client/lib/plan-usage";
 import { planOf } from "@agenteschat/client/lib/plans";
-import { keyCopiesLine, keyName, keyNamedAfterProvider, keySource, shownKeys } from "@agenteschat/client/lib/providers";
+import {
+  canBeWorkspaceDefault,
+  keyCopiesLine,
+  keyName,
+  keyNamedAfterProvider,
+  keySource,
+  shownKeys,
+} from "@agenteschat/client/lib/providers";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import { useQueryClient } from "@tanstack/react-query";
@@ -79,6 +86,7 @@ import { PlanMeter } from "../usage/parts";
 import { openKeyForAll } from "./AgentSetupScreen";
 import { HubList } from "./AiHubScreens";
 import { CliFetchNote } from "./CliFetchNote";
+import { JevCard } from "./JevCard";
 import { orderMoves, ownAccountRows } from "./logic";
 import { openConnectAi } from "./NoAiCard";
 import { alertKeyRefused, Note, openRenameAiAccount, PasteField, PlanHoldNote, usePlanHold } from "./parts";
@@ -142,6 +150,7 @@ function AiAccounts() {
       status.refetch(),
       order.refetch(),
       qc.invalidateQueries({ queryKey: keys.credentials(orgId) }),
+      qc.invalidateQueries({ queryKey: keys.jev }),
     ]);
   });
   // The viewer's logins of one account (one per agent) are one row; disconnecting it removes every one of them.
@@ -339,6 +348,7 @@ function AiAccounts() {
           </>
         ) : null}
         {can(org, "manage_credentials") ? <KeysSection locale={i18n.language} /> : null}
+        <JevCard />
         <PersonalParts />
       </ScrollView>
     </View>
@@ -658,7 +668,7 @@ function KeysSection({ locale }: { locale: string }) {
     choose(
       k.label,
       [
-        ...(isDefault
+        ...(isDefault || !canBeWorkspaceDefault(k.provider)
           ? []
           : [
               {

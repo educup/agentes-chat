@@ -1,3 +1,4 @@
+import { brand } from "@agenteschat/i18n/brand";
 /**
  * The first screen (ADR 0265 §2): sign in to agentes.chat first, in this window (Google and Apple through the browser,
  * e-mail on the site's own page), the team's sky behind it. A server found on this computer or the person's Tailscale
@@ -77,7 +78,7 @@ export function Welcome({
       <FirstSky />
       <span className="dk-welcome__brand" aria-hidden="true">
         <BrandFace size="sm" />
-        agentes.chat
+        {brand.name}
       </span>
       <div className="dk-first__stage">
         <div className="dk-first__card dk-welcome__card">

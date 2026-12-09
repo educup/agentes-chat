@@ -538,3 +538,89 @@ describe("the consent screen, as an external agent", () => {
     expect(grants).toHaveLength(0);
   });
 });
+
+describe("templates, the manual option, webhook authentication and the test wake (ADR 0281 §5)", () => {
+  test("the list offers the checked templates, the wake's schema and the body's placeholders", async () => {
+    const { b, orgId } = await setup();
+    const list = (await (await b(`/api/app/organizations/${orgId}/external-agents`)).json()) as {
+      templates: { id: string; steps: string[]; verified?: boolean }[];
+      schemaUrl: string;
+      placeholders: string[];
+    };
+    expect(list.templates.map((x) => x.id)).toEqual(["chatgpt", "grok"]);
+    expect(list.templates[0]).not.toHaveProperty("verified");
+    expect(list.placeholders).toContain("snippet");
+    const schemaRes = await t.app.request(new URL(list.schemaUrl).pathname);
+    expect(schemaRes.status).toBe(200);
+    const schemaDoc = (await schemaRes.json()) as { title: string; properties: Record<string, unknown> };
+    expect(schemaDoc.title).toBe("agent.wake");
+    expect(schemaDoc.properties).toHaveProperty("untrusted_snippet");
+  });
+
+  test("a signed webhook: its secret shown once, rotated with an overlap, never read back", async () => {
+    const { b, orgId, agentId } = await setup();
+    const set = await b(`/api/app/organizations/${orgId}/external-agents/${agentId}/webhook`, {
+      method: "PUT",
+      json: { webhookUrl: "https://bot.example.com/hook", webhookAuth: "hmac" },
+    });
+    expect(set.status).toBe(200);
+    const first = (await set.json()) as { webhookSecret: string; webhook: { auth: string } };
+    expect(first.webhookSecret).toMatch(/^whsec_/);
+    expect(first.webhook.auth).toBe("hmac");
+    const read = await (await b(`/api/app/organizations/${orgId}/external-agents/${agentId}`)).text();
+    expect(read).not.toContain(first.webhookSecret);
+    const rotated = await b(`/api/app/organizations/${orgId}/external-agents/${agentId}/webhook/secret`, { json: {} });
+    expect(rotated.status).toBe(200);
+    const next = (await rotated.json()) as {
+      webhookSecret: string;
+      externalAgent: { webhook: { previousUntil: string } };
+    };
+    expect(next.webhookSecret).not.toBe(first.webhookSecret);
+    expect(Date.parse(next.externalAgent.webhook.previousUntil) - Date.now()).toBeGreaterThan(23 * 3600_000);
+  });
+
+  test("a refused header name and an unknown template are 400s", async () => {
+    const { b, orgId, agentId } = await setup();
+    const header = await b(`/api/app/organizations/${orgId}/external-agents/${agentId}/webhook`, {
+      method: "PUT",
+      json: {
+        webhookUrl: "https://bot.example.com/hook",
+        webhookAuth: "header",
+        webhookHeaderName: "Host",
+        webhookKey: "v",
+      },
+    });
+    expect(header.status).toBe(400);
+    expect(((await header.json()) as { error: { code: string } }).error.code).toBe("external_agent.webhook_header");
+    const hidden = await b(`/api/app/organizations/${orgId}/external-agents`, {
+      json: { name: "Claw", handle: "claw", template: "openclaw" },
+    });
+    expect(hidden.status).toBe(400);
+  });
+
+  test("send test wake: delivered through the webhook, marked as a test, at most 5 a minute", async () => {
+    const { b, orgId, agentId } = await setup({ webhookUrl: "https://bot.example.com/hook", webhookKey: "k-1234" });
+    const path = `/api/app/organizations/${orgId}/external-agents/${agentId}/test-wake`;
+    const res = await b(path, { json: {} });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      results: [{ via: "webhook", host: "bot.example.com", status: 200, error: null }],
+    });
+    const hit = outside.hits.at(-1) as Hit;
+    expect(hit.headers["x-agentes-test"]).toBe("1");
+    expect(JSON.parse(hit.body).test).toBe(true);
+    for (let i = 0; i < 4; i++) expect((await b(path, { json: {} })).status).toBe(200);
+    const over = await b(path, { json: {} });
+    expect(over.status).toBe(429);
+    expect(((await over.json()) as { error: { code: string } }).error.code).toBe("external_agent.test_wake_limit");
+  });
+
+  test("a member who doesn't manage agents can't send one", async () => {
+    const { b, orgId, agentId } = await setup({ webhookUrl: "https://bot.example.com/hook", webhookKey: "k-1234" });
+    const other = await joinByInvitation(t, b, orgId, "bia@example.com");
+    const before = outside.hits.length;
+    const res = await other(`/api/app/organizations/${orgId}/external-agents/${agentId}/test-wake`, { json: {} });
+    expect(res.status).toBe(403);
+    expect(outside.hits.length).toBe(before);
+  });
+});

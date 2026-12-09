@@ -40,14 +40,30 @@ export const externalAgents = pgTable(
     /** The token's last four characters, to tell which one is in use. */
     tokenHint: text(),
     tokenCreatedAt: timestamp({ withTimezone: true }),
-    /** Where a wake is POSTed with `Authorization: Bearer <key>`. Null: no outgoing webhook. */
+    /** Where a wake is POSTed, authenticated as `webhook_auth` says. Null: no outgoing webhook. */
     webhookUrl: text(),
-    /** The bearer key, sealed with the workspace's key (envelope encryption, like every other secret). */
+    /** The key (bearer key, `whsec_` secret or header value), sealed with the workspace's key (envelope encryption). */
     webhookKeyCiphertext: text(),
     webhookWrappedDataKey: text(),
     webhookKekId: text(),
     /** The key's last four characters, for the settings page. */
     webhookKeyHint: text(),
+    /**
+     * How the webhook authenticates (ADR 0281 §5): `bearer` (the key as `Authorization: Bearer`), `hmac` (Standard
+     * Webhooks signatures with a `whsec_` secret the server made) or `header` (the key as the value of
+     * `webhook_header_name`). The secret is sealed for the origin, the mode and the header's name together.
+     */
+    webhookAuth: text().$type<"bearer" | "hmac" | "header">().notNull().default("bearer"),
+    webhookHeaderName: text(),
+    /** A request body template of the receiver's own shape (ADR 0281 §5); null: ADR 0281's default body. */
+    webhookBody: text(),
+    /** `hmac`: the secret it replaced, signing beside the new one until `webhook_previous_until` (a rotation's overlap). */
+    webhookPreviousCiphertext: text(),
+    webhookPreviousWrappedDataKey: text(),
+    webhookPreviousKekId: text(),
+    webhookPreviousUntil: timestamp({ withTimezone: true }),
+    /** The template it was set up from (`EXTERNAL_TEMPLATES`); null: by hand. */
+    template: text(),
     /** The last delivery's outcome, for the settings page. */
     webhookLastAt: timestamp({ withTimezone: true }),
     webhookLastError: text(),
@@ -64,7 +80,10 @@ export const externalAgents = pgTable(
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index().on(t.orgId)],
+  (t) => [
+    index().on(t.orgId),
+    check("external_agents_webhook_auth", sql`${t.webhookAuth} in ('bearer', 'hmac', 'header')`),
+  ],
 );
 
 /**

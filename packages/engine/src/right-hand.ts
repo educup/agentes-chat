@@ -542,6 +542,8 @@ export interface RightHandStandIn {
   brain: string;
   brainAccountId?: string;
   machineId?: string;
+  /** The offline computer whose plan needed a stand-in. */
+  offlineMachine?: { id: string; lastSeenAt?: string | null };
   ownerUserId?: string | null;
   via: string;
   plan: string;

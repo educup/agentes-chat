@@ -26,6 +26,7 @@ import {
   listPushDevices,
   markChannelRead,
   markNotificationRead,
+  type NotificationView,
   noticeCategoryOf,
   noticePrefsOf,
   noticePrefsView,
@@ -43,11 +44,13 @@ import {
   registerPushDevice,
   remindNotifications,
   renderPush,
+  rewriteNotification,
   sealSecret,
   setApprovalWording,
   setNoticePref,
   snoozeNotification,
   unregisterPushDevice,
+  updateMyProfile,
   VAPID_FALLBACK_SUBJECT,
   VAPID_KEEP_NEW_MS,
   VAPID_RECHECK_MS,
@@ -456,6 +459,99 @@ describe("push delivery", () => {
     // The inbox keeps both either way.
     const rows = await f.db.select().from(schema.notifications).where(eq(schema.notifications.userId, bia.id));
     expect(rows.map((r) => r.kind).sort()).toEqual(["mention", "thread_reply"]);
+  });
+
+  test("mentions and requests only applies to pushes and live alerts, including jobs queued before the switch", async () => {
+    f = await setup();
+    const { bia, push, drain } = await withPhone();
+    const events: RealtimeEvent[] = [];
+    f.pubsub.subscribe(userTopic(f.org.id, bia.id), (event) => events.push(event));
+    const base = { orgId: f.org.id, userIds: [bia.id], source: { channelId: f.general.id } };
+    const [older] = await notify(deps(), { ...base, kind: "agent_reply", groupKey: "reply:older" });
+    expect(await pushJobs()).toContainEqual({ notificationId: older?.id });
+    await setNoticePref(f.db, f.org.id, bia.id, "mentionsAndRequestsOnly", true);
+
+    const dm = await openDm(f.db, f.owner.id, f.org.id, { userId: bia.id });
+    const dmAlerts: [string, boolean][] = [];
+    for (const [body, alert] of [
+      ["Daily update", false],
+      ["Example `@bia`", false],
+      ["> @bia quoted", false],
+      ["“@bia”", false],
+      ["@bia could you review?", true],
+    ] as const) {
+      const message = await postPersonMessage(deps(), f.owner.id, f.org.id, dm.id, { body });
+      dmAlerts.push([message.id, alert]);
+    }
+    await postPersonMessage(deps(), f.owner.id, f.org.id, f.general.id, { body: "@bia please review" });
+    await notify(deps(), { ...base, kind: "agent_question", waiting: true, groupKey: "question:one" });
+    await notify(deps(), { ...base, kind: "routine_failed", groupKey: "routine:one" });
+    await updateMyProfile(f.db, bia.id, f.org.id, { handle: "bia-renamed" });
+    await drain();
+
+    expect(push.sent.map((notice) => notice.data?.kind).sort()).toEqual(["agent_question", "dm", "mention"]);
+    const live = events
+      .filter((e) => e.type === "notification.upserted")
+      .map((e) => [e.notification as NotificationView, e.alert] as const);
+    const kinds = live.map(([notice, alert]) => [notice.kind, alert]);
+    expect(kinds).toContainEqual(["routine_failed", false]);
+    expect(kinds).toContainEqual(["agent_question", true]);
+    expect(kinds).toContainEqual(["mention", true]);
+    expect(
+      live
+        .filter(([notice]) => notice.kind === "dm")
+        .map(([notice, alert]) => [notice.source.messageId, alert])
+        .sort(),
+    ).toEqual(dmAlerts.sort());
+    const rows = await f.db.select().from(schema.notifications).where(eq(schema.notifications.userId, bia.id));
+    expect(rows.map((row) => row.kind).sort()).toEqual([
+      "agent_question",
+      "agent_reply",
+      "dm",
+      "dm",
+      "dm",
+      "dm",
+      "dm",
+      "mention",
+      "routine_failed",
+    ]);
+  });
+
+  test("new team-watch activity queues one push per problem while a quiet rewrite queues none", async () => {
+    f = await setup();
+    const { bia, push, drain } = await withPhone();
+    const [row] = await notify(deps(), {
+      orgId: f.org.id,
+      userIds: [bia.id],
+      kind: "team_watch",
+      groupKey: "watch:plan",
+      waiting: true,
+      source: {},
+      latest: { text: "One plan is waiting" },
+    });
+    if (!row) throw new Error("no row");
+    await drain();
+    const update = { count: 2, source: {}, latest: { text: "Two plans are waiting" } };
+    await rewriteNotification(deps(), row.id, update);
+    await drain();
+    expect(push.sent).toHaveLength(1);
+    const events: RealtimeEvent[] = [];
+    f.pubsub.subscribe(userTopic(f.org.id, bia.id), (event) => events.push(event));
+    await markNotificationRead(deps(), bia.id, f.org.id, row.id, true);
+    await rewriteNotification(deps(), row.id, { ...update, freshKey: "plan-2" });
+    await drain();
+    expect(push.sent).toHaveLength(1);
+    const [updated] = await f.db.select().from(schema.notifications).where(eq(schema.notifications.id, row.id));
+    expect(updated?.readAt).toBeNull();
+    expect(events.filter((event) => event.fresh === true)).toHaveLength(0);
+
+    await setNoticePref(f.db, f.org.id, bia.id, "mentionsAndRequestsOnly", true);
+    await rewriteNotification(deps(), row.id, { ...update, freshKey: "plan-3" });
+    await rewriteNotification(deps(), row.id, update);
+    await rewriteNotification(deps(), row.id, { ...update, freshKey: "plan-3" });
+    expect(events.filter((event) => event.type === "notification.upserted" && event.fresh === true)).toHaveLength(1);
+    await drain();
+    expect(push.sent.map((notice) => notice.data?.kind)).toEqual(["team_watch", "team_watch"]);
   });
 
   test("categories: anything waiting is `waiting`; unknown kinds and stored junk notify nothing", () => {
