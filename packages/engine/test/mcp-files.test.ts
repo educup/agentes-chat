@@ -338,10 +338,10 @@ test("a short UTF-8 text attachment is inlined without creating a Drive file", a
 
 test("the gateway keeps whole inlined text or a Drive ID across attachment formats", async () => {
   // JSON escapes the line breaks, so the raw text lengths all fit, but their serialized previews do not.
-  const texts = ["first", "second", "third"].map((label) => `${"x".repeat(6_000)}${"\n".repeat(6_000)}end-${label}`);
-  const files = texts.map((text, i) => ({
+  const text = (label: string) => `${"x".repeat(6_000)}${"\n".repeat(6_000)}end-${label}`;
+  const files = ["first", "second", "third"].map((label, i) => ({
     name: `attachment-${i}.txt`,
-    base64: Buffer.from(text).toString("base64"),
+    base64: Buffer.from(text(label)).toString("base64"),
   }));
   const { content, fileOf, listFiles } = await world({
     content: JSON.stringify({ description: "long ".repeat(MAX_RESULT_CHARS), attachment: files[0] }),
@@ -353,7 +353,7 @@ test("the gateway keeps whole inlined text or a Drive ID across attachment forma
   expect(await listFiles()).toHaveLength(1);
   const overflow = await fileOf(savedId(content));
   expect(overflow.name).toBe("attachment-2.txt");
-  expect(new TextDecoder().decode(overflow.bytes)).toBe(texts[2]);
+  expect(new TextDecoder().decode(overflow.bytes)).toBe(text("third"));
 });
 
 test("a private connector reports the individual overflow without writing to Drive", async () => {
