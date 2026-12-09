@@ -941,9 +941,7 @@ async function publishRow(deps: NotificationDeps, row: Row, fresh = false, pushK
   const now = nowOf(deps);
   const prefs = fresh ? await readNoticePrefs(deps.db, row.orgId, row.userId) : undefined;
   const alert =
-    prefs !== undefined &&
-    !(row.snoozedUntil && row.snoozedUntil > now) &&
-    notificationAlertsOn(prefs, row);
+    prefs !== undefined && !(row.snoozedUntil && row.snoozedUntil > now) && notificationAlertsOn(prefs, row);
   const sendAgain = alert && prefs?.mentionsAndRequestsOnly && pushKey;
   await publishUserEvent(deps.pubsub, row.orgId, row.userId, {
     type: "notification.upserted",

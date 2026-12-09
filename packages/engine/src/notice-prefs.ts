@@ -71,7 +71,11 @@ export function notificationAlertsOn(
   prefs: NoticePrefs,
   row: { kind: string; waiting: boolean; latest?: Record<string, unknown> },
 ): boolean {
-  if (!prefs.mentionsAndRequestsOnly && row.kind === "computer_down" && row.latest?.reason === CONNECTED_COMPUTER_OUTAGE)
+  if (
+    !prefs.mentionsAndRequestsOnly &&
+    row.kind === "computer_down" &&
+    row.latest?.reason === CONNECTED_COMPUTER_OUTAGE
+  )
     return prefs.computers ?? NOTICE_DEFAULTS.computers;
   return noticeOn(prefs, row.kind, row.waiting, row.latest);
 }

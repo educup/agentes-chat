@@ -14,7 +14,7 @@
   `wakes.ts` the hand-off, the inbox and the thread wake, `events.ts` SEP-3415 subscriptions and delivery,
   `webhook.ts` the outgoing webhook and its authentication, `traffic.ts` reading and posting as the agent, `mcp.ts`
   its tools and events, `principal.ts` who a request is, `templates.ts` the setup templates and body templates,
-  `test-wake.ts` the test wake), migration `0415_external_agent_webhook_auth`, `jobs.ts` (`agent_run.execute` hands off, `message.posted` wakes in
+  `test-wake.ts` the test wake), migration `0417_external_agent_webhook_auth`, `jobs.ts` (`agent_run.execute` hands off, `message.posted` wakes in
   threads), `router.ts` (never picks one), `apps/oauth.ts` (consent as an agent), `apps/tools.ts` (the handler);
   `apps/urls.ts` (the agent's credential prefixes and hash), `apps/revoke.ts` (a grant's subscriptions end with it, and
   its generation moves on), `net-guard.ts` (`callbackFetch`, `assertPublicCallbackUrl`: globally reachable only,

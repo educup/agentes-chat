@@ -15,6 +15,7 @@ import {
   type MachineHub,
   noticeComputerDown,
   noticeOn,
+  notificationAlertsOn,
   openComputerReconnectWindow,
   outageStart,
   pollDeviceToken,
@@ -239,6 +240,9 @@ describe("computer down", () => {
     expect(down).toHaveLength(2);
     expect(down.map((n) => n.userId)).not.toContain(outsider.id);
     expect(down[0]?.latest).toMatchObject({ title: "Laptop", since: at(0), reason: "machine_offline" });
+    const outage = { kind: "computer_down", waiting: false, latest: { reason: "machine_offline" } };
+    expect(notificationAlertsOn({ computers: true }, outage)).toBe(true);
+    expect(notificationAlertsOn({ computers: true, mentionsAndRequestsOnly: true }, outage)).toBe(false);
     expect(await sent()).toEqual(["push.send"]);
 
     await reconnect(HOUR + DOWN_NOTICE_MS + 2 * MIN, machineId);
