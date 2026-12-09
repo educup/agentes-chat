@@ -39,7 +39,7 @@ export const BUDGET = {
    * reply errors and MCP approval wording, and the workspace creation warning when deleting the installation owner
    * (ADR 0078).
    */
-  locale: 377,
+  locale: 380,
 } as const;
 
 const kib = (bytes: number) => Math.round(bytes / 1024);
