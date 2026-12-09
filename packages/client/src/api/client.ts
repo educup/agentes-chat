@@ -383,6 +383,7 @@ import type {
   StorageMigration,
   StorageTestResult,
   SuggestedAi,
+  SupportChatIdentity,
   SurfaceLink,
   SurfaceLinkCode,
   SurfaceLinks,
@@ -535,6 +536,8 @@ export interface ApiClient {
      * opened from, where the service sends me back.
      */
     referralsLink(returnTo?: string): Promise<{ url: string; expiresAt: string }>;
+    /** Who I am to the support chat (`AuthConfig.supportChat`); `support_chat.off` 404 on a server without one. */
+    supportChatIdentity(): Promise<SupportChatIdentity>;
     /**
      * Whether the e-mail has an account and how it signs in (rate limited: `rate_limited` 429). `access`: the
      * early-access link's token, when the page has one. `humanCheck`: the bot check's token, when the server has one
@@ -1114,7 +1117,13 @@ export interface ApiClient {
     /** The questions agents asked other agents from a conversation, latest first; `[]` while the server lacks it. */
     consultations(orgId: string, channelId: string): Promise<RunConsultation[]>;
     /** One of those questions opened: what the two agents said for it (read only); `null` once it's gone. */
-    consultation(orgId: string, channelId: string, consultationId: string): Promise<ConsultationConversation | null>;
+    /** `whole`: with the other questions between the two agents asked from this conversation. */
+    consultation(
+      orgId: string,
+      channelId: string,
+      consultationId: string,
+      whole?: boolean,
+    ): Promise<ConsultationConversation | null>;
     /** This month's usage per agent; `null` without the `view_usage` permission. */
     usage(orgId: string): Promise<AgentUsage[] | null>;
   };
@@ -2601,6 +2610,11 @@ export interface ApiClient {
     install(orgId: string, input: PluginInstallInput): Promise<PluginInstall>;
     restart(orgId: string, id: string, input?: { phone?: string }): Promise<PluginInstall>;
     remove(orgId: string, id: string): Promise<void>;
+    /**
+     * The phone app finishes an X sign-in it opened: `search` is the query X's return brought to the app's link, as it
+     * came (`?state=…&code=…`). 409 `plugin.not_waiting` when none waits on it.
+     */
+    finishXSignIn(orgId: string, search: string): Promise<PluginInstall>;
   };
   /**
    * The Vault (ADR 0144): logins, keys and contacts agents use without seeing a password or a key. No answer carries

@@ -355,6 +355,8 @@ export interface FakeState {
   consultations?: Record<string, RunConsultation[]>;
   /** By consultation id: what `agents.consultation` returns. */
   consultationConversations?: Record<string, ConsultationConversation>;
+  /** By consultation id: what it returns with `whole`. */
+  wholeConversations?: Record<string, ConsultationConversation>;
   platformKey: boolean;
   /** What `agents.importFromGithub` returns per link (else a 400 like the backend's). */
   githubFiles?: Record<string, { path: string; text: string }[]>;
@@ -454,6 +456,8 @@ export interface FakeState {
   billingLinkError?: ApiError;
   /** What `account.referralsLink` throws (default: a link on refer.example.com). */
   referralsLinkError?: ApiError;
+  /** What `account.supportChatIdentity` throws (default: the signed-in person). */
+  supportChatIdentityError?: ApiError;
   /** A new workspace's standing (`orgs.create`): agentes.chat Cloud starts it waiting for its first plan. */
   newWorkspaceStanding?: OrgStanding;
   /** `orgs.limits` (ADR 0079); unset = no limits, the members counted from `members`. */
@@ -1788,6 +1792,19 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         log("account.referralsLink", returnTo);
         if (state.referralsLinkError) throw state.referralsLinkError;
         return { url: "https://refer.example.com/link?t=v1", expiresAt: NOW.toISOString() };
+      },
+      supportChatIdentity: async () => {
+        log("account.supportChatIdentity");
+        if (state.supportChatIdentityError) throw state.supportChatIdentityError;
+        const user = meNow()?.user;
+        if (!user) throw new ApiError(401, "unauthorized", "Not signed in");
+        return {
+          identifier: user.id,
+          identifierHash: "fake-hash",
+          name: user.name,
+          // As the server: no email until it is confirmed (a seeded person, with no `emailVerified`, is).
+          ...(user.emailVerified === false ? {} : { email: user.email }),
+        };
       },
       signInOptions: async (input, humanCheck) => {
         if (humanCheck !== undefined) state.calls.push({ method: "account.signInOptions", args: [input, humanCheck] });
@@ -3520,8 +3537,9 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         log("agents.consultations", channelId);
         return state.consultations?.[channelId] ?? [];
       },
-      consultation: async (_orgId, _channelId, consultationId) => {
+      consultation: async (_orgId, _channelId, consultationId, whole) => {
         log("agents.consultation", consultationId);
+        if (whole) return state.wholeConversations?.[consultationId] ?? null;
         return state.consultationConversations?.[consultationId] ?? null;
       },
       run: async (_orgId, runId) => {

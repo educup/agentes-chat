@@ -93,8 +93,8 @@ export const ReadOnly: StoryObj = screen(path, { prepare: asking({}, access(["re
 export const ManagePicked: StoryObj = screen(path, {
   prepare: asking({}, access(["read", "write", "manage"])),
   play: async () => {
-    await userEvent.click(await page().findByRole("radio", { name: /Create and edit agents/ }, { timeout: 5000 }));
-    await expect(page().getByRole("radio", { name: /Create and edit agents/ })).toHaveAttribute("aria-checked", "true");
+    await userEvent.click(await page().findByRole("radio", { name: /Everything you can do/ }, { timeout: 5000 }));
+    await expect(page().getByRole("radio", { name: /Everything you can do/ })).toHaveAttribute("aria-checked", "true");
   },
 });
 

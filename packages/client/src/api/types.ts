@@ -317,6 +317,11 @@ export interface AuthConfig {
   /** The same for the phone app; null or absent (a server from before it): nowhere. */
   mobileErrorReports?: ErrorReportsConfig | null;
   /**
+   * A Chatwoot-compatible support chat (`lib/support-chat.ts`): the apps offer Chat with us, signed in through
+   * `account.supportChatIdentity`. Null or absent: none.
+   */
+  supportChat?: { url: string; websiteToken: string } | null;
+  /**
    * The server collects product analytics (ADR 0274): the app runs its tracker (`@agenteschat/analytics`, through
    * `account.track`) with these cookie names and domain, and shows the person's switch (`User.productAnalytics`). Null
    * or absent: nothing goes, and the app shows neither. Not `productAnalytics`, the name apps from before `asks` read:
@@ -337,6 +342,15 @@ export interface AuthConfig {
    * is by email alone. Null or absent on any other address.
    */
   host?: HostLook | null;
+}
+
+/** Who I am to the support chat: my id, signed by the server for the chat to trust it. */
+export interface SupportChatIdentity {
+  identifier: string;
+  identifierHash: string;
+  name: string;
+  /** Absent until the address is confirmed: the chat would merge someone else's earlier contact with that email. */
+  email?: string;
 }
 
 /**
@@ -2188,6 +2202,8 @@ export interface RunConsultation {
 export interface ConsultationConversation {
   consultation: RunConsultation;
   messages: Message[];
+  /** How many other questions the two agents have from this conversation. Older servers send none. */
+  others?: number;
 }
 
 export interface ActiveRun {
@@ -2686,6 +2702,8 @@ export interface Approval {
   decidedByUserId: string | null;
   /** Decided by someone covering this person (ADR 0139): "Aprovado por Bruno, cobrindo Ana". */
   decidedForUserId?: string | null;
+  /** Decided through an AI app (`/mcp`): its name, shown after the outcome ("Approved by you through Claude Code"). */
+  decidedViaApp?: string | null;
   decidedAt: string | null;
   /** Canceled because the agent asked for the same action again in a later turn: that newer request. */
   supersededById?: string | null;
@@ -3053,6 +3071,8 @@ export interface ProposalAccessLine {
   id: string;
   label: string;
   on: boolean;
+  /** A connection turned on at a level ("read" reads only, "write" reads and writes); none on older proposals. */
+  level?: "read" | "write";
 }
 
 /** A setting the right hand's card changes on an agent (ADR 0137). */

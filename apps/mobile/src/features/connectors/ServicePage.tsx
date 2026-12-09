@@ -307,7 +307,7 @@ function Page({ def, g }: { def: ConnectorDef; g: ReturnType<typeof useGallery> 
 }
 
 /** One column of the facts: its label, an icon or a big number, and a line under it. */
-function Fact({
+export function Fact({
   label,
   icon,
   value,
@@ -349,7 +349,7 @@ function Fact({
 }
 
 /** The mark lifted off its art: a hairline and a soft shadow under it. */
-const MARK_SHADOW = "0 0 0 0.5px rgba(0,0,0,0.08), 0 8px 22px -10px rgba(0,0,0,0.4)";
+export const MARK_SHADOW = "0 0 0 0.5px rgba(0,0,0,0.08), 0 8px 22px -10px rgba(0,0,0,0.4)";
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },

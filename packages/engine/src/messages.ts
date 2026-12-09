@@ -17,7 +17,7 @@ import {
   schema,
   sql,
 } from "@agenteschat/db";
-import { mentionsEveryone } from "@agenteschat/i18n/everyone";
+import { isEveryoneWord, mentionsEveryone } from "@agenteschat/i18n/everyone";
 import { CHANNEL_REF } from "@agenteschat/ui/channel-refs";
 import { plainLine } from "@agenteschat/ui/markdown";
 import { type AgentActionView, actionsFor } from "./agent-actions";
@@ -60,7 +60,7 @@ import { wakeForRuns } from "./machine-wake";
 import { isMediaAfterReply, isStickerMood, type MessageMedia, mediaOf, mediaSettings, type StickerMood } from "./media";
 import { type MessageMemory, memoriesFor } from "./message-memories";
 import { readableBody, voiceOf } from "./message-preview";
-import { agentOnlyNoticeSql, quietNoticeSql } from "./notices";
+import { agentOnlyNoticeSql, quietNoticeSql, repliesCountSql } from "./notices";
 import { can } from "./organizations";
 import { maySql } from "./permissions";
 import { afterReplyAnswered } from "./questions";
@@ -464,6 +464,43 @@ export function mentionsByName(
     const [one, other] = named.get(name) ?? [];
     if (!one || other) return `${before}${written}`;
     return one.person && one.handle ? `${before}@${one.handle}` : whole;
+  });
+}
+
+/**
+ * What a name can't hold to stand in for a mention: Markdown's characters, an @ (it would pass as another handle), a
+ * heading's #, a line break or other control, and what reads as a link (`:`, `/`, a dot before a letter or digit).
+ */
+const MARKUP = /[*_~`[\]<>|\\@#:/]|[\p{C}\p{Zl}\p{Zp}]|\.[\p{L}\p{N}]/u;
+
+/**
+ * A text for an outside chat, where a mention is no chip: each `@handle` of a person or agent among `members` as their
+ * name. A person's handle is theirs over an agent's. The @ stays where a name would mislead: a name two of `members`
+ * share (ignoring case and accents' encoding), a name with Markdown's characters, a handle nobody holds or one with no
+ * name, the mention of everyone, and code and links. The bounds are `parseMentionHandles`'s, so emails stay whole and
+ * what follows the handle (`@nick's`, `@nick.`) stays.
+ */
+export function mentionsAsNames(
+  body: string,
+  members: { name: string | null; handle: string | null; person: boolean }[],
+): string {
+  if (!body.includes("@")) return body;
+  const key = (name: string) => name.trim().normalize("NFC").toLowerCase();
+  const holders = new Map<string, number>();
+  for (const m of members) {
+    const name = key(m.name ?? "");
+    if (name) holders.set(name, (holders.get(name) ?? 0) + 1);
+  }
+  const nameOf = new Map<string, string>();
+  // Agents first: a person holding the same handle writes over them.
+  for (const m of [...members].sort((a, b) => Number(a.person) - Number(b.person))) {
+    if (m.handle) nameOf.set(m.handle.toLowerCase(), m.name?.trim() ?? "");
+  }
+  const mention = new RegExp(`${CODE_OR_LINK.source}|(^|[^\\w@./])@([a-zA-Z0-9][a-zA-Z0-9_-]{1,31})(?![\\w@-])`, "g");
+  return body.replace(mention, (whole, before: string | undefined, handle: string | undefined) => {
+    if (handle === undefined || isEveryoneWord(handle)) return whole;
+    const name = nameOf.get(handle.toLowerCase());
+    return name && holders.get(key(name)) === 1 && !MARKUP.test(name) ? `${before}${name}` : whole;
   });
 }
 
@@ -2270,7 +2307,7 @@ async function withReplies(db: Database, orgId: string, roots: MessageView[]): P
   const counts = await db
     .select({
       threadId: messages.threadId,
-      n: sql<number>`count(*)::int`,
+      n: repliesCountSql(sql`${messages.meta}`),
       last: sql<string>`max(${messages.createdAt})`,
     })
     .from(messages)

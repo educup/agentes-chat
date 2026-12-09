@@ -3297,7 +3297,19 @@
       "passed": "Yanıtlamadı",
       "reacted": "Tepki verdi"
     },
-    "failedShort": "Yanıtlayamadı",
+    "failedWho": "{{agent}} yanıt veremedi",
+    "failedWhy": "{{agent}} yanıt veremedi:",
+    "refusedWhy": "{{agent}} yanıt vermedi:",
+    "why": {
+      "provider_model_unavailable": "model {{provider}} üzerinde kullanılamıyor",
+      "model_unlisted": "OpenRouter artık {{model}} sunmuyor",
+      "empty_reply": "yapay zekâ yanıt yazmadan bitirdi",
+      "empty_reply_limit": "yapay zekâ yanıt vermeden çıktı sınırına ulaştı",
+      "account_missing": "seçilen hesap artık bilgisayarda değil",
+      "provider_no_credit": "{{provider}} hesabında kredi kalmadı",
+      "provider_invalid_key": "anahtar {{provider}} tarafından reddedildi",
+      "credential_unreadable": "kayıtlı anahtar açılamıyor"
+    },
     "popoverTitle": "Ajanlar",
     "sentToday": "Gönderildi: bugün {{time}}",
     "sentYesterday": "Gönderildi: dün {{time}}",
@@ -3580,8 +3592,12 @@
     },
     "open": {
       "open": "Aç",
-      "web": "Sitede aç",
-      "notAllowed": "Bu ekrana erişiminiz yok"
+      "notAllowed": "Bu ekrana erişiminiz yok",
+      "screen": "“{{screen}}” ekranını aç",
+      "screenWeb": "“{{screen}}” ekranını sitede aç",
+      "agent": "{{name}} ajanının sayfasını aç",
+      "channel": "#{{channel}} kanalını aç",
+      "suggests": "{{agent}} bu ekranı açmanızı öneriyor."
     },
     "action": {
       "title": "Çalışma alanında değişiklik",
@@ -5735,6 +5751,7 @@
     "outcomeRefusedByYouCovering": "{{for}} yerine siz reddettiniz",
     "outcomeApprovedCoveringYou": "{{name}} sizin yerinize onayladı",
     "outcomeRefusedCoveringYou": "{{name}} sizin yerinize reddetti",
+    "outcomeViaApp": "{{outcome}} ({{app}} üzerinden)",
     "refusedByYou": "Siz reddettiniz · {{when}}",
     "expiresIn": "{{time}} içinde sona erer",
     "expired": "Süresi doldu",
@@ -19104,18 +19121,18 @@
       "access": "Erişim",
       "write": "Ajanlara görev gönderme ve okuma",
       "writeHelp": "Sizin adınıza mesaj gönderir ve yanıtları okur.",
-      "manage": "Ajan, rutin ve beceri oluşturma ve düzenleme",
-      "manageHelp": "Ayrıca sizin izinlerinizle sizin için ajanlar, rutinler, beceriler ve bellek kayıtları oluşturur ve wiki sayfaları yazar.",
+      "manage": "Yapabileceğiniz her şey",
+      "manageHelp": "Ayrıca yalnızca izinlerinizin izin verdiği yerlerde sizin için ajanları, rutinleri, kanalları ve ayarları değiştirir.",
       "read": "Yalnızca okuma",
       "readHelp": "Hiçbir şey göndermeden ajanları, kanalları, wiki sayfalarını ve yanıtları görür.",
       "can": "Yapabilecekleri",
       "canSee": "Sizin gördüğünüz ajanları, kanalları ve wiki sayfalarını görme.",
       "canSend": "{{app}} üzerinden gönderildiği belirtilerek sizin adınıza mesaj gönderme.",
       "canRead": "Yanıtları ve ajanların ne yaptığını okuma.",
-      "canManage": "Sizin adınıza ajan, rutin ve beceri oluşturma ve düzenleme, oluşturduğu her şey için bir bildirimle. Sizin adınıza wiki sayfaları yazma ve onları çöp kutusuna taşıma.",
+      "canManage": "agentes.chat'te yapabileceğiniz değişiklikleri sizin adınıza yapma: ajanlar, rutinler, kanallar, bağlayıcılar ve ayarlar. Her biri bu uygulamanın adıyla kaydedilir.",
       "never": "Asla",
-      "neverApprove": "Ajanların işlemlerini onaylamaz. Onaylar agentes.chat içinde kişilerde kalır.",
-      "neverSettings": "Ayarları, üyeleri veya izinleri değiştirmez.",
+      "neverApprove": "Sizin karar veremeyeceğiniz bir onaya karar vermez.",
+      "neverSettings": "İzinlerinizin izin vermediği hiçbir şeyi değiştirmez.",
       "neverHidden": "Sizin göremediğinizi göremez.",
       "loopbackWarning": "Bu bilgisayardaki herhangi bir program bu erişimi alabilir. Yalnızca bunu az önce bu bilgisayarda Claude Code'da veya başka bir uygulamada başlattıysanız devam edin.",
       "startedNow": "Yalnızca bu bağlantıyı az önce siz başlattıysanız devam edin.",
@@ -20380,6 +20397,7 @@
       "missing": "Bu konuşma artık burada değil.",
       "helping": "{{name}} ajanına yardım ediyor",
       "see": "Konuşmayı gör",
+      "whole": "Konuşmanın tamamını gör",
       "relay": "Yanıt ({{name}}): {{excerpt}}. Konuşmayı gör"
     },
     "unshown": "Bu mesaj gösterilemedi",
@@ -20876,8 +20894,7 @@
       "usage_wait_anyway": "{{name}} yine de yanıt vermemi istedi.",
       "usage_paused": "{{agent}} bu işi duraklattı · {{plan}} planı %{{percent}} {{window}}",
       "usage_paused_budget": "{{agent}} bu işi duraklattı · aylık bütçe %{{percent}}",
-      "work_auto_moved": "Bu biraz sürecek, o yüzden arka planda devam ediyorum. Güncellemeleri buraya yazacağım, bir sonraki yaklaşık {{minutes}} dk içinde.",
-      "work_auto_movedOver": "Bu biraz sürecek, o yüzden arka planda devam ediyorum. Güncellemeleri buraya yazacağım.",
+      "work_auto_moved": "Bu biraz sürecek, o yüzden arka planda devam ediyorum. Güncellemeleri buraya yazacağım.",
       "moved_on": "{{link}} içinde devam ediyor",
       "work_end_done": "Bitti ({{minutes}} dk).",
       "work_end_failed": "Bu arka plan işi tamamlanmadı ({{minutes}} dk).",
@@ -23735,6 +23752,10 @@
       "without": "Yapay zeka olmadan ajanlar yanıt vermez.",
       "later": "Şimdi değil"
     }
+  },
+  "supportChat": {
+    "open": "Bizimle sohbet et",
+    "failed": "Sohbet açılmadı"
   },
   "feedback": {
     "mark": "Beta",

@@ -70,6 +70,8 @@ What doesn't change: who may wake whom. The limit of a routine's creator and an 
 
 ## Addendum (2026-11-10): one row for an exchange
 
+Superseded by the 2026-12-07 addendum: each question is its own row and opens its own exchange.
+
 A few questions and notes between the same two agents within minutes drew one row per asking run, back to back ("Ada ⇄ Theo · levou 4 min", then "Ada ⇄ Theo · levou 1 min"). Now questions and hand-offs between the same two agents, either way, that overlap or start within `EXCHANGE_GAP_MS` (5 minutes) of the last one's end are one exchange (`asExchanges` in `packages/client/src/lib/consult-group.ts`): its row draws on the reply of its first asking run, shows the other agent's face and the whole exchange's time, from the first ask to the last answer, and opens one conversation with all of its parts (`useExchangeConversation`). The web and the phone share it. The other runs' replies draw no row, and an answer's notice far from that row is the one line leading to it.
 
 ## Addendum (2026-11-13): hand-offs take the working line, and the divider says the real state
@@ -163,3 +165,21 @@ was said to the room, while its help text promised the opposite.
 - **The right hand explains a silence** with `why_no_answer` (`why-no-answer.ts`): `operatorExplainMessage`'s facts for a
   message the person behind the call reads, each agent's AI state, and one way out per cause. Never the message's words,
   never in a routine.
+
+## Addendum (2026-12-07): one question is one row, and a row opens its own exchange
+
+One question asked from background work drew twice (the asking run's pair row, and the line of the work its helper made
+of it), and the card over the thread counted each update as a reply. Two rows for the same two agents opened the same
+conversation, from its first message: the 5-minute exchanges above chained a whole afternoon into one.
+
+- **One row per question or hand-off** (`placeConsults` in `packages/client/src/lib/consult-group.ts`, web and phone):
+  the work's line when there is one, else the asking reply's row, else where its answer landed. Several agents asked in
+  one turn still share a row. A second question to the same agent is a row of its own (`consultRows`, `talkFolds`). A
+  thread's reply count takes what one question left there as one reply (`repliesCountSql`).
+- **A row opens its own exchange** (`exchangeMessages` in `consultations.ts`): the question and what its run posted for
+  it, with its own count and time. When a run at work took the next question too, its words belong to a question from
+  when the run read it, so an earlier answer stays with the question that asked for it and a reply to both shows in
+  both. Where that moment isn't recorded, from when it was asked.
+- **"See the whole conversation"** (`?whole=1`) adds the two agents' other questions asked from the same conversation,
+  each read by the same rules, and stays on the one that was open. Never what they said for other conversations, and
+  not from a hand-off's trace in the asked agent's DM.

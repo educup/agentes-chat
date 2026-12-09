@@ -3160,7 +3160,19 @@
       "passed": "답하지 않음",
       "reacted": "반응함"
     },
-    "failedShort": "답하지 못했어요",
+    "failedWho": "{{agent}}이(가) 답하지 못했어요",
+    "failedWhy": "{{agent}}이(가) 답하지 못했어요:",
+    "refusedWhy": "{{agent}}이(가) 답하지 않았어요:",
+    "why": {
+      "provider_model_unavailable": "{{provider}}에서 이 모델을 쓸 수 없어요",
+      "model_unlisted": "OpenRouter가 더 이상 {{model}}을(를) 제공하지 않아요",
+      "empty_reply": "AI가 답을 쓰지 않고 끝냈어요",
+      "empty_reply_limit": "AI가 답하기 전에 출력 한도에 닿았어요",
+      "account_missing": "고른 계정이 더 이상 컴퓨터에 없어요",
+      "provider_no_credit": "{{provider}}에 크레딧이 없어요",
+      "provider_invalid_key": "{{provider}}이(가) 키를 거부했어요",
+      "credential_unreadable": "저장된 키를 열 수 없어요"
+    },
     "popoverTitle": "에이전트",
     "sentToday": "오늘 {{time}}에 보냄",
     "sentYesterday": "어제 {{time}}에 보냄",
@@ -3440,8 +3452,12 @@
     },
     "open": {
       "open": "열기",
-      "web": "사이트에서 열기",
-      "notAllowed": "이 화면에 접근할 수 없어요"
+      "notAllowed": "이 화면에 접근할 수 없어요",
+      "screen": "“{{screen}}” 열기",
+      "screenWeb": "사이트에서 “{{screen}}” 열기",
+      "agent": "{{name}} 페이지 열기",
+      "channel": "#{{channel}} 열기",
+      "suggests": "{{agent}}이(가) 이 화면을 열어 보라고 제안해요."
     },
     "action": {
       "title": "워크스페이스 변경",
@@ -5526,6 +5542,7 @@
     "outcomeRefusedByYouCovering": "내가 {{for}}님 대신 거절함",
     "outcomeApprovedCoveringYou": "{{name}}님이 나 대신 승인함",
     "outcomeRefusedCoveringYou": "{{name}}님이 나 대신 거절함",
+    "outcomeViaApp": "{{outcome}} ({{app}} 통해)",
     "refusedByYou": "내가 거절함 · {{when}}",
     "expiresIn": "{{time}} 후 만료",
     "expired": "만료됨",
@@ -18501,18 +18518,18 @@
       "access": "접근 권한",
       "write": "에이전트에게 작업 읽기 및 보내기",
       "writeHelp": "나를 대신해 메시지를 보내고 답장을 읽어요.",
-      "manage": "에이전트, 루틴, 스킬 만들기 및 편집",
-      "manageHelp": "내 권한으로 에이전트, 루틴, 스킬, 메모리를 만들고 Wiki 페이지도 작성해요.",
+      "manage": "내가 할 수 있는 모든 것",
+      "manageHelp": "내 권한이 허용하는 곳에서만 나를 대신해 에이전트, 루틴, 채널, 설정도 바꿔요.",
       "read": "읽기 전용",
       "readHelp": "아무것도 보내지 않고 에이전트, 채널, Wiki 페이지, 답장을 확인해요.",
       "can": "할 수 있는 일",
       "canSee": "내가 볼 수 있는 에이전트, 채널, Wiki 페이지 보기.",
       "canSend": "{{app}} 경유 표시와 함께 나를 대신해 메시지 보내기.",
       "canRead": "답장과 에이전트가 하는 일 읽기.",
-      "canManage": "나를 대신해 에이전트, 루틴, 스킬 만들기 및 편집. 무엇을 만들었는지 알림을 받아요. 나를 대신해 Wiki 페이지를 작성하고 휴지통으로 이동.",
+      "canManage": "agentes.chat에서 내가 할 수 있는 변경을 나로서 하기: 에이전트, 루틴, 채널, 커넥터, 설정. 각 변경은 이 앱의 이름으로 기록돼요.",
       "never": "할 수 없는 일",
-      "neverApprove": "에이전트의 작업 승인. 승인은 agentes.chat에서 사람이 해요.",
-      "neverSettings": "설정, 멤버, 권한 변경.",
+      "neverApprove": "내가 직접 결정할 수 없는 승인 결정.",
+      "neverSettings": "내 권한이 허용하지 않는 것 변경.",
       "neverHidden": "내가 볼 수 없는 것 보기.",
       "loopbackWarning": "이 컴퓨터의 어떤 프로그램이든 이 접근 권한을 받을 수 있어요. 방금 Claude Code나 이 컴퓨터의 다른 앱에서 시작한 경우에만 계속하세요.",
       "startedNow": "방금 이 연결을 시작한 경우에만 계속하세요.",
@@ -19758,6 +19775,7 @@
       "missing": "이 대화는 더 이상 여기에 없어요.",
       "helping": "{{name}} 돕는 중",
       "see": "대화 보기",
+      "whole": "전체 대화 보기",
       "relay": "{{name}}의 답변: {{excerpt}}. 대화 보기"
     },
     "unshown": "이 메시지를 표시할 수 없어요",
@@ -20249,8 +20267,7 @@
       "usage_wait_anyway": "{{name}}님이 그래도 답해 달라고 했어요.",
       "usage_paused": "{{agent}}이(가) 이 작업을 일시 중지했어요 · {{plan}} 요금제 {{percent}}% {{window}}",
       "usage_paused_budget": "{{agent}}이(가) 이 작업을 일시 중지했어요 · 월 예산 {{percent}}%",
-      "work_auto_moved": "시간이 좀 걸릴 것 같아 백그라운드에서 계속할게요. 여기에 진행 상황을 올릴게요. 다음 소식은 약 {{minutes}}분 후예요.",
-      "work_auto_movedOver": "시간이 좀 걸릴 것 같아 백그라운드에서 계속할게요. 여기에 진행 상황을 올릴게요.",
+      "work_auto_moved": "시간이 좀 걸릴 것 같아 백그라운드에서 계속할게요. 여기에 진행 상황을 올릴게요.",
       "moved_on": "{{link}} 에서 계속됩니다",
       "work_end_done": "완료했어요({{minutes}}분).",
       "work_end_failed": "이 백그라운드 작업을 끝내지 못했어요({{minutes}}분).",
@@ -23056,6 +23073,10 @@
       "without": "AI가 없으면 에이전트가 답하지 않아요.",
       "later": "나중에"
     }
+  },
+  "supportChat": {
+    "open": "채팅으로 문의",
+    "failed": "채팅을 열지 못했어요"
   },
   "feedback": {
     "mark": "Beta",

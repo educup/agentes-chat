@@ -96,6 +96,26 @@ export function productHelp(query: string, locale: AppLocale, edition: Edition, 
     .join("\n\n");
 }
 
+const EDITION_WORDS = {
+  both: "agentes.chat Cloud and self-hosted servers",
+  cloud: "agentes.chat Cloud only",
+  selfhost: "self-hosted servers only",
+} as const;
+
+/** Every English help page whole, as Markdown with public links, each with the edition it speaks to. */
+export const helpPagesMarkdown = () =>
+  (Object.keys(HELP_PAGES) as HelpSlug[])
+    .map((slug) => {
+      const doc = HELP.en[slug] as HelpDocument;
+      return [
+        `## ${doc.title}`,
+        `For: ${EDITION_WORDS[HELP_PAGES[slug]]}. Link: ${docsUrl("en", slug)}`,
+        doc.summary,
+        ...doc.sections.map((s) => `### ${s.heading}\n\n${publicLinks(s.blocks.map(blockText).join("\n\n"), "en")}`),
+      ].join("\n\n");
+    })
+    .join("\n\n");
+
 /**
  * The line "What you can do" gives every agent with `product_help`, the right hand included. The help pages are where
  * product facts live: a prompt points at them instead of copying them.
