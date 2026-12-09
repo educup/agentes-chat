@@ -158,7 +158,7 @@ describe("Outro provedor in Settings › Chaves de IA", () => {
     );
     await type(within(add).getByLabelText("Endereço"), "https://gw.example/v1");
     await click(within(add).getByRole("button", { name: "Buscar modelos" }));
-    const rows = () => [...add.querySelectorAll(".endpoint-model label")].map((l) => l.textContent);
+    const rows = () => [...add.querySelectorAll(".endpoint-model > label")].map((l) => l.textContent);
     expect(rows()).toHaveLength(15);
     await click(within(add).getByRole("checkbox", { name: "kimi-k2" }));
     const search = within(add).getByRole("searchbox", { name: "Buscar modelo" });
