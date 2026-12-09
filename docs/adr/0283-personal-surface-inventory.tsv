@@ -73,7 +73,7 @@ background-delivery	product_analytics.delete	not-personal-reachable	source:cf0d2
 background-delivery	product_analytics.track	not-personal-reachable	source:60ece9f181e6	Delivers product analytics facts.
 background-delivery	proposals.asked	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
 background-delivery	proposals.settle	personal-safe	guard:publishListChanged	publishListChanged is called on this path.
-background-delivery	push.send	personal-safe	test:operator-notifications,person-limit-notices	Executed comparisons verify delivery to the addressed recipient without disclosing personal work.
+background-delivery	push.send	personal-safe	test:operator-notifications,person-limit-notices	Executed comparisons verify private pushes go to their recipient. A manual limit raise sends an administrator push with budget figures only.
 background-delivery	right_hand.decide	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
 background-delivery	right_hand.instruction_conflicts	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
 background-delivery	right_hand.rule_spread	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
@@ -96,7 +96,7 @@ background-delivery	team_watch.check	personal-safe	guard:personalApprovalOwner	p
 background-delivery	team_week.post	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
 background-delivery	team.hello	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
 background-delivery	threads.assess	personal-safe	guard:visibleMessageSql	visibleMessageSql is called on this path.
-background-delivery	usage.person_limit	personal-safe	test:person-limit-notices	A real limit crossing preserves workspace billing and keeps personal work out of administrator notices.
+background-delivery	usage.person_limit	personal-safe	test:person-limit-notices	A real limit crossing produces inbox notices only. The test verifies it queues and sends no push.
 background-delivery	user.files.purge	not-personal-reachable	source:0303442aba9e	Purges deleted account files.
 background-delivery	vault.sync	not-personal-reachable	source:8fa1732c22fc	Delivers an encrypted vault synchronization update.
 background-delivery	voice.transcribe	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.

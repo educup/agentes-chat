@@ -121,7 +121,7 @@ const behaviors: Record<string, Behavior> = {
   "person-limit-notices": {
     ownerComparison: true,
     file: server,
-    title: "personal billing limit notices and raise pushes omit agent activity",
+    title: "automatic personal limit notices stay in the inbox and raise pushes omit agent activity",
     covers: ({ surface, entry }) =>
       (surface === "route" && entry === `POST ${app}usage/limits/request`) ||
       (surface === "background-delivery" && ["usage.person_limit", "push.send"].includes(entry)),

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { and, eq, schema } from "@agenteschat/db";
+import { and, eq, inArray, rowsOf, schema, sql } from "@agenteschat/db";
 import {
   addChannelMember,
   createChannel,
@@ -177,7 +177,34 @@ test("a private channel's tasks go with it, a public one's stay for everyone; it
     createdByType: "person",
     createdById: f.owner.id,
   });
-  await f.db.insert(schema.issues).values([task(1, open.id), task(2, closed.id)]);
+  const [publicTask, restrictedTask] = await f.db
+    .insert(schema.issues)
+    .values([task(1, open.id), { ...task(2, closed.id), restricted: true }])
+    .returning();
+  const [sharedFile] = await f.db
+    .insert(schema.artifacts)
+    .values({
+      orgId: f.org.id,
+      title: "Shared file from the closed channel",
+      kind: "document",
+      channelId: closed.id,
+      share: "everyone",
+      createdByType: "person",
+      createdById: f.owner.id,
+      updatedByType: "person",
+      updatedById: f.owner.id,
+    })
+    .returning();
+  if (!publicTask || !restrictedTask || !sharedFile) throw new Error("Missing search sources");
+  const docs = () =>
+    f.db
+      .select({ channelIds: schema.searchDocuments.channelIds })
+      .from(schema.searchDocuments)
+      .where(inArray(schema.searchDocuments.sourceId, [restrictedTask.id, sharedFile.id]));
+  await indexSource(f.context, { orgId: f.org.id, kind: "issue", sourceId: publicTask.id });
+  await indexSource(f.context, { orgId: f.org.id, kind: "issue", sourceId: restrictedTask.id });
+  await indexSource(f.context, { orgId: f.org.id, kind: "file", sourceId: sharedFile.id });
+  expect(await docs()).toEqual(expect.arrayContaining([{ channelIds: [restrictedTask.id] }, { channelIds: [] }]));
   const blobs = f.artifactDeps.blobs;
   await (await blobs.forConfig(f.org.id, null)).put("voice/clip-1", new Uint8Array([1]), { contentType: "audio/webm" });
   await f.db.insert(schema.voiceClips).values({
@@ -198,7 +225,95 @@ test("a private channel's tasks go with it, a public one's stay for everyone; it
   await purgeChannel({ db: f.db, blobs }, f.org.id, closed.id);
   const left = await f.db.select().from(schema.issues).where(eq(schema.issues.orgId, f.org.id));
   expect(left.map((i) => [i.number, i.channelId])).toEqual([[1, null]]);
+  expect(await docs()).toEqual([]);
+  await drainOutbox(f.db, f.handlers);
+  expect(
+    await f.db
+      .select({ channelIds: schema.searchDocuments.channelIds })
+      .from(schema.searchDocuments)
+      .where(eq(schema.searchDocuments.sourceId, publicTask.id)),
+  ).toEqual([{ channelIds: [] }]);
   const [clip] = await f.db.select().from(schema.voiceClips).where(eq(schema.voiceClips.clientId, "clip-1"));
   expect(clip?.audioDeletedAt).not.toBeNull();
   expect(await (await blobs.forConfig(f.org.id, null)).get("voice/clip-1")).toBeNull();
 });
+
+test.skipIf(!process.env.TEST_DATABASE_URL)(
+  "channel purge removes a restricted task document committed while it waits for the task",
+  async () => {
+    f = await setup();
+    const room = await createChannel(f.db, f.owner.id, f.org.id, { name: "closed", visibility: "private" });
+    const [task] = await f.db
+      .insert(schema.issues)
+      .values({
+        orgId: f.org.id,
+        number: 1,
+        title: "Restricted task",
+        channelId: room.id,
+        restricted: true,
+        createdByType: "person",
+        createdById: f.owner.id,
+      })
+      .returning();
+    if (!task) throw new Error("Missing restricted task");
+    await remove(room.id, "closed");
+
+    const locked = Promise.withResolvers<number>();
+    const release = Promise.withResolvers<void>();
+    const index = await f.search.forOrg(f.org.id);
+    const indexing = indexSource(
+      {
+        ...f.context,
+        search: {
+          async forOrg() {
+            return {
+              ...index,
+              async upsert(docs, validate) {
+                await index.upsert(docs, async (tx, doc) => {
+                  if (!validate || !(await validate(tx, doc))) return false;
+                  const [writer] = rowsOf<{ pid: number }>(await tx.execute(sql`select pg_backend_pid() as pid`));
+                  if (!writer) throw new Error("Missing index writer connection");
+                  locked.resolve(writer.pid);
+                  await release.promise;
+                  return true;
+                });
+              },
+            };
+          },
+        },
+      },
+      { orgId: f.org.id, kind: "issue", sourceId: task.id },
+    );
+    let purging: Promise<void> | undefined;
+    try {
+      const pid = await Promise.race([
+        locked.promise,
+        indexing.then(() => {
+          throw new Error("Index writer did not lock the restricted task");
+        }),
+      ]);
+      purging = purgeChannel({ db: f.db }, f.org.id, room.id);
+      const deadline = Date.now() + 5000;
+      let blocked = false;
+      while (Date.now() < deadline && !blocked) {
+        const [result] = rowsOf<{ blocked: boolean }>(
+          await f.db.execute(sql`select exists (
+            select 1 from pg_stat_activity
+            where datname = current_database() and ${pid} = any(pg_blocking_pids(pg_stat_activity.pid))
+          ) as blocked`),
+        );
+        blocked = result?.blocked === true;
+        if (!blocked) await Bun.sleep(10);
+      }
+      expect(blocked).toBe(true);
+    } finally {
+      release.resolve();
+      await Promise.all([indexing, purging]);
+    }
+    expect(await f.db.select().from(schema.issues).where(eq(schema.issues.id, task.id))).toEqual([]);
+    expect(
+      await f.db.select().from(schema.searchDocuments).where(eq(schema.searchDocuments.sourceId, task.id)),
+    ).toEqual([]);
+  },
+  20_000,
+);

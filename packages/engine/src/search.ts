@@ -113,6 +113,21 @@ registerDocumentBuilder("context_item", async (db, orgId, id) => {
   };
 });
 
+/** Remove documents after their source rows were changed or deleted in this transaction. */
+export async function removeIndexedSources(tx: Executor, orgId: string, kind: SearchKind, sourceIds: string[]) {
+  if (sourceIds.length === 0) return;
+  const { searchDocuments: index } = schema;
+  await tx
+    .delete(index)
+    .where(
+      and(
+        eq(index.orgId, orgId),
+        eq(index.kind, kind),
+        sql`${index.sourceId} = any(${`{${sourceIds.join(",")}}`}::uuid[])`,
+      ),
+    );
+}
+
 /** Enqueues (re)indexing of one source, in the caller's transaction. */
 export async function enqueueIndex(tx: Executor, input: { orgId: string; kind: SearchKind; sourceId: string }) {
   await enqueue(tx, {

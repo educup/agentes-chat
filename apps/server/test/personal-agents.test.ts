@@ -281,8 +281,6 @@ privacy(
     expect(pooled.api.map((row) => row.agentId)).toContain(w.agentId);
     expect(pooled.api.map((row) => row.agentId)).not.toContain(id);
     expect(await plans(w.bruno)).toEqual(pooled);
-    const narrowed = await w.owner(`/usage/report?since=${encodeURIComponent(new Date().toISOString())}`);
-    expect(await narrowed.json()).toMatchObject({ totalUsd: 0, inputTokens: 0, outputTokens: 0 });
     const owned = await w.bruno(`/agents/${id}/usage`);
     expect(owned.status).toBe(200);
     const ownerUsage = await owned.json();
@@ -394,6 +392,88 @@ privacy("person usage reports disclose only workspace-funded personal totals to 
   expect(exported).toContain(",0,420,0.1230,0.0000,");
   expect(exported).not.toContain(privateName);
   compare(owner, exported, '"tokens":9420');
+});
+
+test("public billing probes return the whole UTC day while the person's own view stays precise", async () => {
+  const w = await workspace("admin");
+  const made = await w.bruno("/agents", {
+    json: { name: "Private billing", handle: "private-billing", scope: "personal" },
+  });
+  expect(made.status).toBe(201);
+  const { id } = (await made.json()) as Row;
+  const [agent] = await t.db.select().from(schema.agents).where(eq(schema.agents.id, id));
+  const personId = agent?.ownerUserId;
+  if (!personId) throw new Error("Missing personal agent owner");
+
+  const day = new Date();
+  day.setUTCHours(0, 0, 0, 0);
+  day.setUTCDate(day.getUTCDate() - 2);
+  const at = (ms: number) => new Date(day.getTime() + ms).toISOString();
+  const noon = 12 * 60 * 60 * 1000;
+  const dayEnd = 24 * 60 * 60 * 1000;
+  const usage = (agentId: string, ms: number, costNanoUsd: number, inputTokens: number, billedTo = "org") => ({
+    orgId: w.orgId,
+    agentId,
+    personId,
+    provider: "anthropic",
+    model: "claude-sonnet-5-5",
+    requestedModel: "claude-sonnet-5-5",
+    outputTokens: 0,
+    inputTokens,
+    costNanoUsd,
+    billedTo,
+    createdAt: new Date(at(ms)),
+  });
+  await t.db
+    .insert(schema.usageRecords)
+    .values([
+      usage(id, noon + 500, 120_000_000, 130),
+      usage(w.agentId, noon + 60_000, 80_000_000, 90),
+      usage(id, noon + dayEnd, 770_000_000, 900, "person"),
+    ]);
+  const query = (from: number, to?: number) =>
+    new URLSearchParams({
+      since: at(from),
+      ...(to === undefined ? {} : { until: at(to) }),
+    });
+  const read = async (viewer: typeof w.owner, path: string, from: number, to?: number) => {
+    const response = await viewer(`${path}?${query(from, to)}`);
+    expect(response.status).toBe(200);
+    return response.json();
+  };
+
+  const detail = `/usage/people/${personId}`;
+  const dayReport = await read(w.owner, detail, 0, dayEnd);
+  expect(dayReport).toMatchObject({ since: at(0), until: at(dayEnd), total: 0.2, tokens: 220 });
+  for (const offset of [-2000, 0, 2000]) {
+    expect(await read(w.owner, detail, noon + offset, noon + offset + 1000)).toEqual(dayReport);
+    expect(await read(w.owner, "/usage/people", noon + offset, noon + offset + 1000)).toMatchObject({
+      since: at(0),
+      until: at(dayEnd),
+      totalUsd: 0.2,
+    });
+    const csv = await w.owner(`/usage/people.csv?${query(noon + offset, noon + offset + 1000)}`);
+    expect(await csv.text()).toContain(",0,220,0.2000,0.0000,");
+  }
+  expect(await read(w.owner, "/usage/report", noon + 2000)).toMatchObject({
+    since: at(0),
+    totalUsd: 0.2,
+    inputTokens: 220,
+    outputTokens: 0,
+  });
+  expect(await read(w.bruno, detail, noon, noon + 1000)).toMatchObject({
+    since: at(noon),
+    until: at(noon + 1000),
+    total: 0.12,
+    tokens: 130,
+  });
+  expect(await read(w.bruno, detail, noon + 2000, noon + 3000)).toMatchObject({ total: 0, tokens: 0 });
+  expect(await read(w.owner, detail, noon + dayEnd, noon + dayEnd + 1000)).toMatchObject({
+    since: at(noon + dayEnd),
+    until: at(noon + dayEnd + 1000),
+    total: 0,
+    tokens: 0,
+  });
 });
 
 privacy("workspace export and search keep personal agent data in the owner's view", async (compare) => {
@@ -536,7 +616,7 @@ privacy("workspace audit only shows the owner removed personal approval rules", 
   for (const action of ["private-command", "private-connected-action"]) compare(mine, [other, rest], action);
 });
 
-privacy("personal billing limit notices and raise pushes omit agent activity", async (compare) => {
+privacy("automatic personal limit notices stay in the inbox and raise pushes omit agent activity", async (compare) => {
   const w = await workspace();
   const name = "Private billing agent";
   const made = await w.bruno("/agents", { json: { name, handle: "private-limit", scope: "personal" } });
@@ -595,7 +675,13 @@ privacy("personal billing limit notices and raise pushes omit agent activity", a
   const ownUsage = await (await w.bruno(`/usage/people/${personId}`)).json();
   compare(ownUsage, adminReached, id);
   expect(adminReached?.latest).not.toHaveProperty("runs");
+  const pushJobs = await t.db
+    .select()
+    .from(schema.outbox)
+    .where(and(eq(schema.outbox.orgId, w.orgId), eq(schema.outbox.kind, "push.send")));
+  expect(pushJobs.some((job) => automatic.some((note) => note.id === job.payload.notificationId))).toBe(false);
   for (const note of automatic) {
+    expect(note.waiting).toBe(false);
     expect(JSON.stringify(note)).not.toContain(name);
     expect(await deliverPush({ db: t.db, push: t.push }, note.id, { held: true })).toMatchObject({ sent: 0 });
   }
@@ -606,6 +692,7 @@ privacy("personal billing limit notices and raise pushes omit agent activity", a
   expect(request.latest).toMatchObject({ percent: 125, limitUsd: 0.02 });
   expect(request.latest).not.toHaveProperty("runs");
   expect(await deliverPush({ db: t.db, push: t.push }, request.id, { held: true })).toMatchObject({ sent: 1 });
+  expect(t.push.sent.some((push) => automatic.some((note) => note.id === push.data.notificationId))).toBe(false);
   const pushes = t.push.sent.filter((push) => push.data.notificationId === request.id);
   expect(pushes.map((push) => push.data.user)).toEqual([admin.id]);
   compare(ownUsage, { request, pushes }, id);
