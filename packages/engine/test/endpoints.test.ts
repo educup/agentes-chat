@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { eq, schema } from "@agenteschat/db";
-import { customModelId, MODEL_CATALOG, ProviderError } from "@agenteschat/providers";
+import {
+  agentOutputTokens,
+  contextWindowOf,
+  customModelId,
+  DEFAULT_CONTEXT_WINDOW,
+  MODEL_CATALOG,
+  ProviderError,
+} from "@agenteschat/providers";
 import {
   agentAiState,
   allowsPrivateEndpoints,
@@ -23,7 +30,12 @@ import {
 import { addMember, type Fixture, setup } from "./fixtures";
 
 let f: Fixture;
-afterEach(() => f?.close());
+afterEach(async () => {
+  // Each test sets up its own; a later one that sets up none never closes this one again.
+  const current = f;
+  f = undefined as unknown as Fixture;
+  await current?.close();
+});
 
 /** DNS as a test sees it: `gw.example` is public, `inside.example` resolves to a private address. */
 const resolveHost = async (host: string) =>
@@ -48,6 +60,29 @@ const addEndpoint = (
     },
     { net: cloud },
   );
+
+describe("an endpoint model's context window", () => {
+  test("typed, else the catalog model's its id names, else the default; what runs and output caps read", async () => {
+    f = await setup();
+    const saved = await addEndpoint(f, [
+      { id: "cc/claude-opus-5-5" },
+      { id: "qwen3-32b", contextWindow: 32_768 },
+      { id: "llama-4" },
+    ]);
+    await expect(addEndpoint(f, [{ id: "m", contextWindow: 100 }])).rejects.toThrow("context window");
+    const opus = customModelId(saved.id, "cc/claude-opus-5-5");
+    const qwen = customModelId(saved.id, "qwen3-32b");
+    const llama = customModelId(saved.id, "llama-4");
+    expect((await modelInfoFor(f.db, opus, f.org.id))?.contextWindow).toBe(1_000_000);
+    expect((await modelInfoFor(f.db, qwen, f.org.id))?.contextWindow).toBe(32_768);
+    expect((await modelInfoFor(f.db, llama, f.org.id))?.contextWindow).toBeUndefined();
+    // What a run's budget and an agent's output cap read once the models are loaded.
+    expect(contextWindowOf(opus)).toBe(1_000_000);
+    expect(contextWindowOf(llama)).toBe(DEFAULT_CONTEXT_WINDOW);
+    expect(agentOutputTokens(opus)).toBe(64_000);
+    expect(agentOutputTokens(qwen)).toBe(8_192);
+  });
+});
 
 describe("the address", () => {
   test("the Cloud refuses http, internal names, private and metadata addresses; self-host allows them", async () => {
@@ -170,6 +205,23 @@ describe("the credential", () => {
 });
 
 describe("calls", () => {
+  test("a manually set 8K context window caps the actual model request when the provider lists no output limit", async () => {
+    f = await setup();
+    const key = await addEndpoint(f, [{ id: "small", contextWindow: 8192 }]);
+    const model = customModelId(key.id, "small");
+    const agent = await updateAgent(f.db, f.owner.id, f.org.id, f.agent.id, { model, credentialId: key.id });
+    await f.gateway.stream({
+      orgId: f.org.id,
+      agentId: agent.id,
+      system: "Reply to the user.",
+      messages: [{ role: "user", content: "An input still fits." }],
+      maxTokens: 16_000,
+      onDelta() {},
+    });
+    expect(agentOutputTokens(model)).toBe(2048);
+    expect(f.provider.calls.at(-1)?.request.maxTokens).toBe(2048);
+  });
+
   test("an endpoint key alone repairs an Automatic agent; explicit models are preserved", async () => {
     f = await setup();
     const cred = await addEndpoint(f, [{ id: "first" }, { id: "chosen" }]);

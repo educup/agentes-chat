@@ -574,6 +574,11 @@ export function agentRoutes(deps: AppDeps) {
                   .literal(true)
                   .optional()
                   .openapi({ description: "The endpoint's list says the model reads pictures." }),
+                contextWindow: z
+                  .number()
+                  .int()
+                  .optional()
+                  .openapi({ description: "Its context window in tokens, when the list names one." }),
               }),
             ),
             error: z.string().optional(),

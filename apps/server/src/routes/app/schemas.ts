@@ -19,7 +19,14 @@ import {
   WALLPAPER_PHOTO_PATH,
   WORKSPACE_MODES,
 } from "@agenteschat/engine";
-import { CONTEXT_LIMITS, ENDPOINT_STYLES, MODEL_TIERS, PROVIDER_IDS } from "@agenteschat/providers";
+import {
+  CONTEXT_LIMITS,
+  ENDPOINT_STYLES,
+  ENDPOINT_WINDOW_MAX,
+  ENDPOINT_WINDOW_MIN,
+  MODEL_TIERS,
+  PROVIDER_IDS,
+} from "@agenteschat/providers";
 import { z } from "@hono/zod-openapi";
 
 /** What we do to the workspace's own computer (`shownMaintenance`, ADR 0257), which the apps say instead of offline. */
@@ -394,6 +401,9 @@ export const EndpointModel = z
     images: z.boolean().optional().openapi({
       description:
         "Whether the model receives pictures. Omit to keep the legacy default, including image support for Claude on Anthropic-compatible endpoints.",
+    }),
+    contextWindow: z.number().int().min(ENDPOINT_WINDOW_MIN).max(ENDPOINT_WINDOW_MAX).optional().openapi({
+      description: "Its context window in tokens. Absent: the catalog window by model name, else 200k.",
     }),
     check: z
       .enum(["ok", "no_tools", "failed"])

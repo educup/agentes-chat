@@ -177,7 +177,13 @@ export function effortWithin(effort: Effort | undefined, info?: ModelInfo): Effo
 export function agentOutputTokens(model: string, effort?: ModelRequest["effort"]): number {
   const info = modelInfo(model);
   const target = effortWithin(effort, info) === "max" ? 128_000 : 64_000;
-  return Math.min(info?.maxOutputTokens ?? target, target, Math.max(16_000, Math.floor(contextWindowOf(model) / 4)));
+  return Math.min(info?.maxOutputTokens ?? target, target, outputLimitFromWindow(model));
+}
+
+/** Endpoint windows can be smaller than the usual output floor. Reserve three quarters for input. */
+export function outputLimitFromWindow(model: string, window = contextWindowOf(model)): number {
+  const quarter = Math.floor(window / 4);
+  return isCustomModel(model) ? quarter : Math.max(16_000, quarter);
 }
 
 /** Context window assumed for a model without one in the catalog: the smallest current one, so runs stay inside it. */
@@ -847,6 +853,43 @@ export function nearestTier<T>(
 export function modelForTier(provider: string, tier: ModelTier): string | null {
   const own = listedModels().filter(([, m]) => m.provider === provider);
   return nearestTier(own, tier, ([, m]) => m.tier)?.[0] ?? null;
+}
+
+/** The smallest and largest context window an endpoint's model may have, in tokens (typed or listed, ADR 0146). */
+export const ENDPOINT_WINDOW_MIN = 1024;
+export const ENDPOINT_WINDOW_MAX = 10_000_000;
+
+/** A window within `ENDPOINT_WINDOW_MIN`..`ENDPOINT_WINDOW_MAX` (a whole number of tokens), else undefined. */
+export const endpointWindowWithin = (v: unknown) =>
+  typeof v === "number" && Number.isSafeInteger(v) && v >= ENDPOINT_WINDOW_MIN && v <= ENDPOINT_WINDOW_MAX
+    ? v
+    : undefined;
+
+/**
+ * The window of the catalog model an endpoint's model id names (ADR 0146): a gateway's `cc/claude-opus-5-5`,
+ * OpenRouter-style `anthropic/claude-sonnet-5-5`, a CLI's `claude-opus-5-5[1m]` or a dated id are the catalog's
+ * `claude-opus-5-5`. Only the last path segment is read, lower case, and only a catalog row of a first-party
+ * provider counts (never a long list's guess). Undefined when no catalog model has that name or it states no window.
+ */
+export function catalogWindowOf(model: string): number | undefined {
+  const last = model.split("/").at(-1)?.trim() ?? "";
+  const base = withoutBracketSuffix(last)
+    .replace(/-\d{8}$/, "")
+    .toLowerCase();
+  if (!base) return undefined;
+  const id = catalogByLowerName().get(base);
+  return id ? MODEL_CATALOG[id]?.contextWindow : undefined;
+}
+
+let lowerNames: Map<string, string> | undefined;
+/** First-party catalog ids by their lower-case name (a reseller's `commandcode:` row is a copy, never a name). */
+function catalogByLowerName() {
+  lowerNames ??= new Map(
+    Object.keys(MODEL_CATALOG)
+      .filter((id) => !id.includes(":"))
+      .map((id) => [id.toLowerCase(), id] as const),
+  );
+  return lowerNames;
 }
 
 /** The model's context window in tokens (`DEFAULT_CONTEXT_WINDOW` when the catalog doesn't say). */
