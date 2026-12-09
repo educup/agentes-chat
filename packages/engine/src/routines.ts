@@ -135,7 +135,7 @@ import {
   type ScheduleRule,
 } from "./rrule";
 import { runState } from "./run-state";
-import { providerFailure } from "./runs";
+import { classifyRoutineBrainFailure, providerFailure } from "./runs";
 import { describeWhen, parseSchedule, readSchedule, type ScheduleParse } from "./schedule";
 import { assertCanWork, closedRefusal, deletionPending, orgStanding, standingRefusal } from "./standing";
 import { alwaysAsks } from "./tools/gateway";
@@ -318,7 +318,10 @@ export interface RoutineRunView {
   id: string;
   at: string;
   status: RoutineRunStatus;
-  /** The coded reason of a skip, miss, failure or stop (the app translates it); `stopped` carries `by`. */
+  /**
+   * The coded reason of a skip, miss, failure or stop (the app translates it); `stopped` carries `by`, a provider's
+   * failure its `provider` and `detail`, a CLI's (`cli_failed`) its `brain` and what it said (`detail`).
+   */
   code: string | null;
   codeParams?: Record<string, string>;
   /** Its record or report, cut in `recentRuns`; '' when the viewer may not see what routines read. */
@@ -594,6 +597,7 @@ type AgentRunInfo = {
   id: string;
   status: string;
   error: string | null;
+  brain: string | null;
   waitingMachineId: string | null;
   /** What it waits on when that's its plan's limit or its budget (`USAGE_WAIT_CODES`). */
   waitingCode: string | null;
@@ -677,6 +681,7 @@ async function runDetails(db: Database, orgId: string, runs: RunRow[]): Promise<
           id: agentRuns.id,
           status: agentRuns.status,
           error: agentRuns.error,
+          brain: agentRuns.brain,
           waitingMachineId: agentRuns.waitingMachineId,
           // The transcript is a large TOASTed jsonb: only a waiting_input run's wait is read from it (all that the
           // views use it for), as one value, so other rows never detoast it.
@@ -766,6 +771,12 @@ function runView(run: RunRow, details: RunDetails, detailed: boolean): RoutineRu
   // A provider's failure says its cause and its words, for who reads the records: the code alone says only "an error".
   const failure = detailed && status === "failed" ? providerFailure(agentRun?.error) : null;
   const cause = failure?.errorParams?.provider ? failure : null;
+  const error = agentRun?.error;
+  const brain = agentRun?.brain ?? run.brain;
+  // Historical rows can carry runner-specific codes or raw output in their summaries.
+  const diagnosis = status === "failed" ? classifyRoutineBrainFailure(error, run.code, brain) : null;
+  const brainParams = detailed && !cause ? diagnosis?.params : undefined;
+  const ownCode = diagnosis?.code ?? run.code;
   const calls = callCountOf(run.event);
   // In line behind another routine of its agent (`queueBehindAgentRoutine`): which one.
   const behind = status === "queued" && typeof run.event?.waitingFor === "string" ? run.event.waitingFor : null;
@@ -789,16 +800,22 @@ function runView(run: RunRow, details: RunDetails, detailed: boolean): RoutineRu
     code: cause
       ? cause.errorCode.replace(/^run\./, "")
       : status !== "waiting"
-        ? run.code
+        ? ownCode
         : agentAway(agentRun)
           ? "waiting_computer"
           : usageWaiting(agentRun)
             ? agentRun?.waitingCode === "budget" || agentRun?.waitSource === "budget"
               ? "waiting_budget"
               : "waiting_plan"
-            : run.code,
-    ...(by ? { codeParams: { by } } : cause ? { codeParams: cause.errorParams } : {}),
-    summary: detailed && run.status !== "canceled" ? run.summary : "",
+            : ownCode,
+    ...(by
+      ? { codeParams: { by } }
+      : cause
+        ? { codeParams: cause.errorParams }
+        : brainParams
+          ? { codeParams: brainParams }
+          : {}),
+    summary: detailed && run.status !== "canceled" && !diagnosis ? run.summary : "",
     brain: run.brain,
     link: link && run.messageId ? { ...link, messageId: run.messageId } : null,
     ...(status === "waiting" ? { approvalId } : {}),

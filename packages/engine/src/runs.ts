@@ -2,7 +2,7 @@ import { and, type Executor, eq, notInArray, type SQL, schema, sql } from "@agen
 import { PROVIDERS, type ProviderCause, ProviderError, providerCause } from "@agenteschat/providers";
 import { wakeLineOfRun } from "./approval-order";
 import { emptyAnswer } from "./brains/failure-causes";
-import { BRAIN_NAMES, type ComputerBrainKind, planName, SYSTEM_REFUSED } from "./brains/types";
+import { BRAIN_NAMES, type ComputerBrainKind, isComputerBrain, planName, SYSTEM_REFUSED } from "./brains/types";
 import { kickSignInLine } from "./computer-queue";
 import { UNREADABLE_KEY } from "./errors";
 import { cutText, pgSafeJson } from "./format";
@@ -454,7 +454,14 @@ export function runErrorDetail(stored: string | null | undefined): {
   if (stop) return { errorCode: "run.canceled", errorParams: { byUserId: stop.userId } };
   // A computer brain's background run cut after its tools ran, or with nothing to think with (`executor.ts`).
   const brain = /^(brain_interrupted|brain_unavailable): ?/.exec(error);
-  if (brain) return { errorCode: `run.${brain[1]}`, errorParams: { detail: error.slice(brain[0].length) } };
+  if (brain) {
+    const detail = error.slice(brain[0].length);
+    const offline = detail.startsWith("machine_offline: ");
+    return {
+      errorCode: `run.${brain[1]}`,
+      errorParams: offline ? { code: "machine_offline", detail: detail.slice("machine_offline: ".length) } : { detail },
+    };
+  }
   const standing = standingErrorDetail(error);
   if (standing) return standing;
   // Older rows hold the Portuguese texts these errors used to have, or an earlier wording: still recognized.
@@ -489,6 +496,52 @@ export function runErrorDetail(stored: string | null | undefined): {
   const unlisted = /^(?:OpenRouter|Vercel AI Gateway) doesn't list (.+) anymore\./.exec(error);
   if (unlisted) return { errorCode: "run.model_unlisted", errorParams: { model: unlisted[1] as string } };
   return { errorCode: "run.failed", errorParams: { detail: error.slice(0, 300) } };
+}
+
+// These are safe to show in routine records, including records written before CLI errors were scrubbed.
+const ROUTINE_CLI_DETAILS = [
+  [/\bEAGAIN\b/i, "EAGAIN: resource temporarily unavailable"],
+  [/\bENOMEM\b|\bcannot fork\b/i, "The program could not start a child process"],
+  [/\bENOSPC\b/i, "ENOSPC: no space left on device"],
+  [/\bEACCES\b|\bEPERM\b/i, "Permission denied"],
+  [/\bENOENT\b/i, "A required file or program was not found"],
+] as const;
+
+/** The safe diagnosis shared by routine completion, recovery, and history. */
+export function classifyRoutineBrainFailure(
+  error: string | null | undefined,
+  code: string | null | undefined,
+  storedBrain: string | null | undefined,
+): { code: string; params?: { brain: string; detail?: string } } | null {
+  const parsed = runErrorDetail(error);
+  const params = parsed?.errorParams;
+  const unavailable = parsed?.errorCode === "run.brain_unavailable";
+  const interrupted = parsed?.errorCode === "run.brain_interrupted" || code === "brain_interrupted";
+  const storedKind = isComputerBrain(storedBrain) ? storedBrain : undefined;
+  if (
+    code === "machine_offline" ||
+    params?.code === "machine_offline" ||
+    (unavailable && /^The computer(?: [^\r\n]+)? is offline\.?$/.test(params?.detail ?? ""))
+  ) {
+    return { code: "machine_offline", ...(storedKind ? { params: { brain: BRAIN_NAMES[storedKind] } } : {}) };
+  }
+  if (unavailable || code === "brain_unavailable") {
+    return { code: !code || code === "cli_failed" || isCliFailure(code) ? "brain_unavailable" : code };
+  }
+  const cli =
+    code === "cli_failed" ||
+    parsed?.errorCode.startsWith("run.cli_") ||
+    (code && isCliFailure(code)) ||
+    (interrupted && storedKind);
+  if (!cli) return interrupted ? { code: code ?? "brain_interrupted" } : null;
+  const kind = (interrupted ? storedKind : undefined) ?? (code ? CLI_CODES[code] : undefined);
+  const named = parsed?.errorCode.startsWith("run.cli_") && params?.brain;
+  const brain = named && Object.values(BRAIN_NAMES).includes(named) ? named : kind && BRAIN_NAMES[kind];
+  if (!brain) return { code: "cli_failed" };
+  const words = named || interrupted ? (params?.detail ?? "") : "";
+  // Never copy CLI output, file names or arguments into the wider routine history.
+  const detail = ROUTINE_CLI_DETAILS.find(([pattern]) => pattern.test(words))?.[1];
+  return { code: "cli_failed", params: detail ? { brain, detail } : { brain } };
 }
 
 /** The detail of a run error its AI provider caused, on the person's key or the server's: worth another try. */

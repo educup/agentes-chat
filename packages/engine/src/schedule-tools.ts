@@ -345,16 +345,27 @@ function needsText(r: RoutineView) {
 }
 
 /** One run, coded: "2026-10-20 09:00 failed (provider_error)". */
-function runText(run: RoutineRunView, zone: string) {
+function runText(run: RoutineRunView, zone: string, readsRecords: boolean) {
   const at = localDateTimeOf(new Date(run.at), zone).replace("T", " ");
   const by = run.codeParams?.by ? ` by ${run.codeParams.by}` : "";
-  return `${at} ${run.status}${run.code ? ` (${run.code}${by})` : ""}`;
+  const line = `${at} ${run.status}${run.code ? ` (${run.code}${by})` : ""}`;
+  const { brain, detail } = run.codeParams ?? {};
+  if (!readsRecords || run.status !== "failed" || run.code !== "cli_failed" || !brain) return line;
+  const meaning = `${line}: the ${brain} program on the agent's computer stopped with an error`;
+  return detail ? `${meaning}. ${detail}` : meaning;
 }
 
 /** How many of a routine's last runs `list_routines` shows. */
 const LISTED_RUNS = 5;
 
-function routineLine(r: RoutineView, where: string, handle: string | null, prompt: string | null, full = false) {
+function routineLine(
+  r: RoutineView,
+  where: string,
+  handle: string | null,
+  prompt: string | null,
+  readsRecords: boolean,
+  full = false,
+) {
   const zone = zoneOf(r.trigger);
   const next = r.nextRunAt ? describeWhen(new Date(r.nextRunAt), zone) : "none";
   const text =
@@ -363,7 +374,7 @@ function routineLine(r: RoutineView, where: string, handle: string | null, promp
       : full
         ? prompt
         : cutText(prompt.replace(/\s+/g, " "), 300);
-  const runs = r.recentRuns.slice(0, LISTED_RUNS).map((run) => runText(run, zone));
+  const runs = r.recentRuns.slice(0, LISTED_RUNS).map((run) => runText(run, zone, readsRecords));
   return [
     `${r.id} — ${handle ? `@${handle} ` : ""}"${r.name}" (${stateText(r)}): ${whenText(r.trigger)}; next: ${next}; reports in ${where}; ${reportText(r)}`,
     `  ${text}`,
@@ -381,13 +392,13 @@ const isRoutine = (r: RoutineView) =>
 /**
  * Conversations whose routines' instructions a run nobody is behind may see: public
  * channels, and channels and DMs where this agent is a member. Everything else
- * shows the routine without its instructions.
+ * shows the routine without its instructions. The map value says whether the agent also reads the records.
  */
-async function readableChannels(ctx: ToolContext, channelIds: string[]) {
-  if (channelIds.length === 0) return new Set<string>();
+async function routineChannelAccess(ctx: ToolContext, channelIds: string[]) {
+  if (channelIds.length === 0) return new Map<string, boolean>();
   const { channels, channelMembers } = schema;
   const rows = await ctx.db
-    .selectDistinct({ id: channels.id })
+    .selectDistinct({ id: channels.id, membership: channelMembers.channelId })
     .from(channels)
     .leftJoin(channelMembers, and(eq(channelMembers.channelId, channels.id), eq(channelMembers.agentId, ctx.agentId)))
     .where(
@@ -400,7 +411,7 @@ async function readableChannels(ctx: ToolContext, channelIds: string[]) {
         ),
       ),
     );
-  return new Set(rows.map((r) => r.id));
+  return new Map(rows.map((r) => [r.id, r.membership !== null]));
 }
 
 /** Where a person connects a mailbox (agents can't), in the apps' words and the Portuguese they show. */
@@ -1037,8 +1048,8 @@ export function createScheduleToolSource(deps: Omit<RoutineDeps, "db">): ToolSou
           const channelOf = (r: RoutineView) =>
             r.target.type === "channel" || r.target.type === "conversation" ? r.target.channelId : null;
           const readable = person
-            ? new Set<string>()
-            : await readableChannels(ctx, [...new Set(list.flatMap((r) => channelOf(r) ?? []))]);
+            ? new Map<string, boolean>()
+            : await routineChannelAccess(ctx, [...new Set(list.flatMap((r) => channelOf(r) ?? []))]);
           const lines = await Promise.all(
             list.map(async (r) => {
               const channelId = channelOf(r);
@@ -1047,11 +1058,17 @@ export function createScheduleToolSource(deps: Omit<RoutineDeps, "db">): ToolSou
               const visible = person
                 ? r.prompt !== null
                 : r.agentId === ctx.agentId || (channelId ? readable.has(channelId) : r.target.type === "artifact");
+              const readsRecords = person
+                ? r.canSeeDetails
+                : channelId
+                  ? readable.get(channelId) === true
+                  : r.agentId === ctx.agentId;
               return routineLine(
                 r,
                 await whereOf(ctx, r),
                 mineOnly ? null : (byId.get(r.agentId)?.handle ?? null),
                 visible ? (r.prompt ?? "") : null,
+                readsRecords,
                 Boolean(str(input.id)),
               );
             }),

@@ -74,6 +74,7 @@ import {
   runPixelStatus,
   runPixels,
   runsPerDay,
+  sayRoutineWords,
   stopWordsKey,
   usageContinueBlock,
   usageContinueOffered,
@@ -225,7 +226,7 @@ const isPaused = (r: Routine) => !r.active && r.trigger.type !== "once";
 function useSay() {
   const { t } = useTranslation();
   const tt = t as unknown as (key: string, options?: Record<string, unknown>) => string;
-  return (w: Words) => tt(w.key, { ...w.values, ...(w.fallback ? { defaultValue: tt(w.fallback) } : {}) });
+  return (w: Words) => sayRoutineWords(w, tt);
 }
 
 /** The horizon: the last 4 hours and the next 20. */

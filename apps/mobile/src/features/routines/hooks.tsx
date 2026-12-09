@@ -15,6 +15,7 @@ import {
   type RoutineFix,
   routineChannelOf,
   runPixels,
+  sayRoutineWords,
   type Words,
 } from "@agenteschat/client/lib/routine-view";
 import { browserTimezone, onceParts, routineHookUrl, routineZoneNote } from "@agenteschat/client/lib/routines";
@@ -51,7 +52,7 @@ export function useSay() {
   return useCallback(
     (w: Words) => {
       const tt = t as unknown as (key: string, options?: Record<string, unknown>) => string;
-      return tt(w.key, { ...w.values, ...(w.fallback ? { defaultValue: tt(w.fallback) } : {}) });
+      return sayRoutineWords(w, tt);
     },
     [t],
   );
