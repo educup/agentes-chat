@@ -22,6 +22,7 @@ import { dmAgents, isAgentOnlyDm } from "./dms";
 import { getMessage, type Message } from "./messages";
 import { enqueue } from "./outbox";
 import { personalMessageSql } from "./personal-agents/manage";
+import { keepMessageAudience } from "./personal-agents/reach";
 import { routineCreatorOf } from "./requester";
 import { rightHandReaches } from "./right-hand";
 import { holdsMessages } from "./run-hold";
@@ -148,6 +149,21 @@ export async function startOrJoinRun(
   agentId: string,
   trigger: RunTrigger,
   options: StartRunOptions = {},
+): Promise<{ created: AgentRun } | { joined: string } | null> {
+  const started = await startOrJoinOnce(tx, message, agentId, trigger, options);
+  // The run that reads a message held to an audience keeps it, in this transaction (ADR 0283 §13): every way a
+  // message wakes or reaches a run passes here.
+  const runId = started ? ("created" in started ? started.created.id : started.joined) : null;
+  if (runId) await keepMessageAudience(tx, message.orgId, message.id, runId);
+  return started;
+}
+
+async function startOrJoinOnce(
+  tx: Executor,
+  message: Trigger,
+  agentId: string,
+  trigger: RunTrigger,
+  options: StartRunOptions,
 ): Promise<{ created: AgentRun } | { joined: string } | null> {
   const place = options.after ? placeAfter(options.after, message) : null;
   const threadRootId = place?.threadRootId ?? message.threadId ?? message.id;

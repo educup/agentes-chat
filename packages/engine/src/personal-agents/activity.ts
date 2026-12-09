@@ -157,15 +157,16 @@ export async function channelActivityForViewers(db: Database, orgId: string, eve
   const direct = idsOf(frame.agentId, frame.consultedAgentId, frame.stillOutAgentId, ...nested.map((v) => v.agentId));
 
   if (event.type === "message.created") {
+    // Words held to an audience (a personal agent's reply, a relayed answer or notice, `say_now`) go live only to the
+    // people the message was checked for (`messages.audience`, ADR 0283 §5), whoever wrote it.
+    const audience = await deliveredAudience(db, orgId, event.messageId);
     const stored = event.message ?? (event.agentRunId ? await getMessage(db, orgId, event.messageId) : null);
     const view = stored && ("author" in stored ? stored : messageView(stored));
-    if (!view) return () => event;
+    if (!view) return (viewerId: string) => (audience && !audience.has(viewerId) ? null : event);
     const authorId = view.author.type === "agent" ? view.author.id : null;
-    const [owners, runOwners, audience] = await Promise.all([
+    const [owners, runOwners] = await Promise.all([
       personalAgentOwners(db, orgId, authorId ? [authorId] : []),
       personalRunOwners(db, orgId, event.message ? [view.meta] : []),
-      // A personal agent's reply goes live only to the people its delivery was checked for (ADR 0283 §5).
-      authorId ? deliveredAudience(db, orgId, view.id) : Promise.resolve(null),
     ]);
     return (viewerId: string) => {
       if (audience && !audience.has(viewerId)) return null;

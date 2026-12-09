@@ -72,8 +72,9 @@ import {
   sharedPersonalReply,
   visibleMessageSql,
 } from "./personal-agents/activity";
+import { gateMessage, inTransaction } from "./personal-agents/gate";
 import { personalAgentsOffSql } from "./personal-agents/manage";
-import { ownerReadsSql } from "./personal-agents/reach";
+import { keepAudience, ownerReadsSql, storedAudience } from "./personal-agents/reach";
 import { afterReplyAnswered } from "./questions";
 import { rightHandReaches } from "./right-hand";
 import {
@@ -720,6 +721,11 @@ export interface NewMessage {
   /** Placed at this time instead of now (an agent's text that came before a card already posted). */
   createdAt?: Date;
   /**
+   * The audience the words it carries are held to (ADR 0283 §13): a relayed answer's. With the author run's own
+   * bound, the message is checked against both (`gateMessage`) and stored with the readers it was checked for.
+   */
+  audience?: readonly string[] | null;
+  /**
    * A person's app id for this send (trimmed, at most 64 chars): a resend with the same one by the same
    * person returns the message already written (`duplicate`), with nothing else written. Ignored for agents.
    */
@@ -884,6 +890,22 @@ export async function insertMessageWithRuns(
   /** A resend (same person and `clientId`): `message` is the one already written; nothing was written now. */
   duplicate: boolean;
 }> {
+  // The chokepoint for words held to an audience (ADR 0283 §5): a run that kept one, or a relayed answer's. Checked
+  // under the audience lock in this message's own transaction; the database refuses a held write that skipped it.
+  const authorRun = input.author.type === "agent" ? input.author.runId : null;
+  const held =
+    Boolean(input.audience) || (authorRun ? (await storedAudience(tx, input.orgId, authorRun)) !== null : false);
+  if (held && !inTransaction(tx)) {
+    return (tx as Database).transaction((inner) => insertMessageWithRuns(inner as unknown as Executor, input, options));
+  }
+  const checkedFor = held
+    ? await gateMessage(tx, {
+        orgId: input.orgId,
+        channelId: input.channelId,
+        runId: authorRun,
+        audience: input.audience,
+      })
+    : null;
   const body = await withNamedMentions(tx, input, input.body.trim());
   // Files alone are a message (`meta.artifacts`), and so is a GIF or a sticker (`meta.media`, ADR 0091): the
   // text may be empty then.
@@ -1295,7 +1317,8 @@ export async function insertMessageWithRuns(
                 and r.channel_id = ${input.channelId}::uuid and r.thread_id is null)) as thread
       ), m as (
         insert into ${messages} (id, created_at, org_id, channel_id, thread_id, author_type, author_user_id,
-          author_agent_id, agent_run_id, hop, stretch_id, body, mentioned_agent_ids, mentioned_user_ids, meta, origin)
+          author_agent_id, agent_run_id, hop, stretch_id, body, mentioned_agent_ids, mentioned_user_ids, meta, origin,
+          audience)
         select ${id}::uuid, coalesce(${input.createdAt?.toISOString() ?? null}::timestamptz, now()), ${input.orgId}::uuid, ${input.channelId}::uuid,
           coalesce(${threadId}::uuid, (select thread from sealed)),
           ${input.author.type}::author_type, ${userId}, ${agentId}::uuid, ${runId}::uuid,
@@ -1334,7 +1357,8 @@ export async function insertMessageWithRuns(
                 || case when ${body}::text <> '' then jsonb_build_object('sealedBody', ${sealedWords}::text)
                   else '{}'::jsonb end
               else '{}'::jsonb end,
-          ${origin}
+          ${origin},
+          ${checkedFor ? `{${checkedFor.join(",")}}` : null}::text[]
         where ${threadOk}
           -- An archived thread is read only for people (ADR 0029); an agent's run already going still lands.
           and not exists (select 1 from archived)
@@ -1469,16 +1493,24 @@ export async function insertMessageWithRuns(
     origin: row.origin,
     editedAt: asDate(row.edited_at),
     deletedAt: asDate(row.deleted_at),
+    audience: checkedFor,
   };
   // `[[…]]` links become backlinks of the pages they name (ADR 0023).
   if (body.includes("[[")) {
     await syncWikiLinks(tx, input.orgId, { type: "message", id: message.id, channelId: input.channelId }, body);
   }
+  const startedRuns = parseJson<{ id: string; agentId: string; replyInThread: boolean }[]>(row.runs, []);
+  const steeredRuns = parseJson(row.steered ?? null, [] as { id: string; agentId: string }[]);
+  // Words held to an audience reach every run they start or join here: each is held to that audience from now on
+  // (ADR 0283 §13), in this transaction, so what it writes later passes the same gate.
+  if (checkedFor) {
+    for (const r of [...startedRuns, ...steeredRuns]) await keepAudience(tx, input.orgId, r.id, checkedFor);
+  }
   return {
     message,
-    runs: parseJson(row.runs, []),
+    runs: startedRuns,
     blocked: parseJson(row.blocked ?? null, [] as string[]),
-    steered: parseJson(row.steered ?? null, [] as { id: string; agentId: string }[]),
+    steered: steeredRuns,
     answered: parseJson<{ id: string | null; agentId: string } | null>(row.answered ?? null, null),
     reopened: row.reopened === true || (row.reopened as unknown) === "t",
     duplicate: false,

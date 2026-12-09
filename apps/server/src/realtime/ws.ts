@@ -420,9 +420,9 @@ export function createRealtime(deps: RealtimeDeps) {
           UUID.test(messageId)
             ? await privateCardAudience(deps.db, orgId, authorAgentId, messageId)
             : undefined;
-        // A personal agent's line, only to the people its delivery was checked for (ADR 0283 §5).
+        // A line held to an audience, only to the people it was checked for (`messages.audience`, ADR 0283 §5).
         const delivered =
-          orgId && typeof authorAgentId === "string" && typeof messageId === "string" && UUID.test(messageId)
+          orgId && typeof messageId === "string" && UUID.test(messageId)
             ? await deliveredAudience(deps.db, orgId, messageId)
             : null;
         const event = { type: "channel.activity", channelId, threadId: thread, dm };

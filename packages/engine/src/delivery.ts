@@ -28,6 +28,11 @@ export interface DeliverNoticeInput {
   forRunId?: string;
   /** The run the agent goes on from, the notice coming back where it answered: its run answers there (`placeAfter`). */
   after?: Pick<AgentRun, "threadRootId" | "replyInThread">;
+  /**
+   * The audience the words it carries are held to (a relayed personal agent's answer, ADR 0283 §13): checked where it
+   * lands (`gateMessage`) and kept by every run it starts.
+   */
+  audience?: readonly string[] | null;
 }
 
 /**
@@ -57,6 +62,7 @@ export async function deliverNotice(
     },
     body: input.body ?? input.notice.text,
     meta: { notice: input.notice, ...(input.readOutside ? { readOutside: true } : {}) },
+    ...(input.audience ? { audience: input.audience } : {}),
   });
   const wake = input.wake !== false && !SELF_REPORT_NOTICES.includes(input.notice.kind);
   // What came of work handed off, and work ended in a channel it is responsible for, join its turn open in a
@@ -70,6 +76,7 @@ export async function deliverNotice(
         ...(joinChannelRun ? { joinChannelRun } : {}),
       })
     : [];
+  // A run it starts or joins keeps the audience its words are held to (`startOrJoinRun`, ADR 0283 §13).
   return { message, runs };
 }
 

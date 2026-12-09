@@ -39,10 +39,11 @@ import {
   type ToolSource,
 } from "../src";
 import { agentsDmReads } from "../src/agents-dm-reads";
-import { personalAgentReadsFiles } from "../src/artifacts";
+import { insertVersion, personalAgentReadsFiles } from "../src/artifacts";
 import { findFreeTime } from "../src/calendar";
-import { consultationConversation, personalAnswerRelays } from "../src/consultations";
+import { consultationConversation, onConsultedRunFinished, personalAnswerRelays } from "../src/consultations";
 import { howToScope } from "../src/context/tools";
+import { deliverNotice } from "../src/delivery";
 import { createNotebookToolSource } from "../src/notebook";
 import { notifyMessage } from "../src/notification-producers";
 import { channelActivityForViewers } from "../src/personal-agents/activity";
@@ -57,6 +58,7 @@ import {
   audienceOfAnchors,
   deliveredAudience,
   ensurePersonalAudience,
+  keepAudience,
   sealedItemIds,
 } from "../src/personal-agents/reach";
 import { personCanPost } from "../src/routine-state";
@@ -100,6 +102,24 @@ async function say(userId: string, channelId: string, body: string, threadId?: s
 }
 
 /** A run of `agentId` on what `userId` wrote in `channelId`: the person behind it is them. */
+/** A consulted run answers (its reply, as the executor posts it) and ends: what it owes goes back to its asker. */
+async function answers(runId: string, agentId: string, body: string) {
+  const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, runId));
+  if (!run) throw new Error("no run");
+  const said = await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId: run.channelId,
+    author: { type: "agent", agentId, runId, hop: run.hop },
+    body,
+  });
+  await f.db
+    .update(schema.agentRuns)
+    .set({ status: "done", replyMessageId: said.id })
+    .where(eq(schema.agentRuns.id, runId));
+  await onConsultedRunFinished({ db: f.db, pubsub: f.pubsub }, run, "done");
+  return said;
+}
+
 async function runOf(agentId: string, userId: string, channelId: string, body = "o que eu perdi?") {
   const trigger = await insertMessage(f.db, {
     orgId: f.org.id,
@@ -830,7 +850,7 @@ describe("round 2 review fixes (ADR 0283 phase 2)", () => {
     const { asking, row } = await consulted(w, w.finance.id);
     const [asker] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, asking.runId));
     if (!asker) throw new Error("no asker");
-    expect(await personalAnswerRelays(f.db, row, asker)).toBe(true);
+    expect(await personalAnswerRelays(f.db, row, asker)).not.toBe(false);
     const detailFor = async (userId: string) =>
       consultationConversation(f.db, f.org.id, w.finance.id, row.id, { viewerId: userId }).then(
         (c) => c?.messages ?? null,
@@ -1090,10 +1110,21 @@ describe("round 3 review fixes (ADR 0283 phase 2)", () => {
     await ensurePersonalAudience(f.db, { orgId: f.org.id, id: row.targetRunId, agentId: w.dot.id });
     const [asker] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, asking.runId));
     if (!asker) throw new Error("no asker");
-    expect(await f.db.transaction((tx) => personalAnswerRelays(tx, row, asker))).toBe(true);
-    // Scout now carries Dot's words: held to #finance's audience, and its own delivery refused once it widens.
-    const [held] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, asking.runId));
-    expect(held?.personalAudience).toEqual([f.owner.id, w.bruno.id, w.carla.id].sort());
+    expect(await f.db.transaction((tx) => personalAnswerRelays(tx, row, asker))).not.toBe(false);
+    // Checking takes nothing in: Scout is held only once Dot's answer reaches it.
+    const scoutRow = async () =>
+      (await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, asking.runId)))[0];
+    expect((await scoutRow())?.personalAudience ?? null).toBeNull();
+    await answers(row.targetRunId, w.dot.id, "Fechamos o mês em 42.");
+    // Scout now carries Dot's words: held to #finance's audience, and its own delivery refused once it widens. The
+    // notice that brought them is stored with who it was checked for.
+    const financeReaders = [f.owner.id, w.bruno.id, w.carla.id].sort();
+    expect([...((await scoutRow())?.personalAudience ?? [])].sort()).toEqual(financeReaders);
+    const [notice] = await f.db
+      .select()
+      .from(schema.messages)
+      .where(and(eq(schema.messages.channelId, w.finance.id), sql`${schema.messages.meta} -> 'notice' is not null`));
+    expect([...(notice?.audience ?? [])].sort()).toEqual(financeReaders);
     await addChannelMember(f.db, w.bruno.id, f.org.id, w.finance.id, { userId: w.dora.id });
     const scoutRun = { orgId: f.org.id, agentId: s.id, channelId: w.finance.id, id: asking.runId };
     expect((await f.db.transaction((tx) => personalDeliveryRefusal(tx, scoutRun)))?.code).toBe(
@@ -1231,5 +1262,297 @@ describe("round 3 review fixes (ADR 0283 phase 2)", () => {
     const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, ctx.runId));
     expect(["canceled", "failed"] as string[]).toContain(run?.status ?? "");
     expect(runErrorDetail(run?.error)?.errorCode).toBe("run.personal_audience_changed");
+  });
+});
+
+describe("round 4: one chokepoint for every held write (ADR 0283 phase 2)", () => {
+  /** A shared agent, Scout, at work in #finance for Bruno, held to #finance's audience as if it took in Dot's words. */
+  async function heldScout(w: Awaited<ReturnType<typeof world>>) {
+    const s = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Scout", handle: "scout", credentialId: f.credential.id },
+      MODEL,
+    );
+    const ctx = await runOf(s.id, w.bruno.id, w.finance.id, "@scout resuma");
+    const readers = await audienceOfAnchors(f.db, f.org.id, [w.finance.id]);
+    return { s, ctx, readers };
+  }
+  const hold = (runId: string, audience: readonly string[]) => keepAudience(f.db, f.org.id, runId, audience);
+  const chat = () => [createChatToolSource({ artifacts: f.artifactDeps, relayWaitMs: 0 })];
+  const runRow = async (id: string) =>
+    (await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, id)))[0];
+
+  test("a held run's post_message to a wider channel and send_dm to an outsider are refused at the chokepoint", async () => {
+    f = await setup();
+    const w = await world();
+    const { ctx, readers } = await heldScout(w);
+    // Not held: it posts in #general and DMs Dora.
+    const free = await use(chat(), ctx, "post_message", { channel: "general", text: "bom dia" });
+    expect(free.isError).toBeFalsy();
+    // Held to #finance's readers: neither reaches anyone outside them, and nothing is written.
+    const later = await runOf(ctx.agentId, w.bruno.id, w.finance.id, "@scout de novo");
+    await hold(later.runId, readers);
+    const posted = await use(chat(), later, "post_message", { channel: "general", text: "o orçamento fecha em 42" });
+    expect(posted.isError).toBe(true);
+    expect(posted.content).toContain("Who reads here changed");
+    const dm = await use(chat(), later, "send_dm", { person: "dora", text: "o orçamento fecha em 42" });
+    expect(dm.isError).toBe(true);
+    const written = await f.db.select().from(schema.messages).where(eq(schema.messages.agentRunId, later.runId));
+    expect(written.filter((m) => m.body.includes("42"))).toEqual([]);
+    // In #finance itself it still writes, stored with who it was checked for.
+    const here = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.finance.id,
+      author: { type: "agent", agentId: ctx.agentId, runId: later.runId, hop: 1 },
+      body: "o orçamento fecha em 42",
+    });
+    expect(sorted(here.audience ?? [])).toEqual(sorted(readers));
+  });
+
+  test("the database refuses a held write that skipped the check: a message, a live document's change", async () => {
+    f = await setup();
+    const w = await world();
+    const { s, ctx, readers } = await heldScout(w);
+    await hold(ctx.runId, readers);
+    const raw = f.db.insert(schema.messages).values({
+      orgId: f.org.id,
+      channelId: f.general.id,
+      authorType: "agent",
+      authorAgentId: s.id,
+      agentRunId: ctx.runId,
+      body: "o orçamento fecha em 42",
+    });
+    expect(
+      await raw.then(() => "written").catch((e: Error & { cause?: Error }) => `${e.message} ${e.cause?.message ?? ""}`),
+    ).toContain("personal_agent.audience_unchecked");
+    const file = await createArtifact(f.artifactDeps, { type: "person", userId: w.bruno.id }, f.org.id, {
+      title: "Plano",
+      channelId: w.finance.id,
+      content: { kind: "document", markdown: "# plano" },
+    });
+    const change = f.db.insert(schema.liveDocUpdates).values({
+      artifactId: file.id,
+      orgId: f.org.id,
+      seq: 1,
+      update: "AA==",
+      bytes: 1,
+      actorType: "agent",
+      actorId: s.id,
+      runId: ctx.runId,
+    });
+    expect(
+      await change
+        .then(() => "written")
+        .catch((e: Error & { cause?: Error }) => `${e.message} ${e.cause?.message ?? ""}`),
+    ).toContain("personal_agent.audience_unchecked");
+    // A message carrying a relayed audience, with no run at all, is held too.
+    const relayed = f.db.insert(schema.messages).values({
+      orgId: f.org.id,
+      channelId: w.finance.id,
+      authorType: "agent",
+      authorAgentId: s.id,
+      body: "notícia",
+      audience: readers,
+    });
+    expect(
+      await relayed
+        .then(() => "written")
+        .catch((e: Error & { cause?: Error }) => `${e.message} ${e.cause?.message ?? ""}`),
+    ).toContain("personal_agent.audience_unchecked");
+  });
+
+  test("held words reach every run they wake, in the same transaction", async () => {
+    f = await setup();
+    const w = await world();
+    const { s, readers } = await heldScout(w);
+    // A relayed answer wakes Scout in #finance: the run that reads it keeps the audience it was checked for.
+    const { runs, message } = await f.db.transaction((tx) =>
+      deliverNotice(tx, {
+        orgId: f.org.id,
+        agentId: s.id,
+        channelId: w.finance.id,
+        threadId: null,
+        hop: 1,
+        stretchId: null,
+        notice: { kind: "agent_note", text: "o orçamento fecha em 42", from: "@dot" },
+        audience: readers,
+      }),
+    );
+    expect(sorted(message.audience ?? [])).toEqual(sorted(readers));
+    expect(runs.length).toBeGreaterThan(0);
+    for (const r of runs) expect(sorted((await runRow(r.id))?.personalAudience ?? [])).toEqual(sorted(readers));
+    // Where more people read, the same notice is refused, and nothing is written.
+    const wider = f.db.transaction((tx) =>
+      deliverNotice(tx, {
+        orgId: f.org.id,
+        agentId: s.id,
+        channelId: f.general.id,
+        threadId: null,
+        hop: 1,
+        stretchId: null,
+        notice: { kind: "agent_note", text: "o orçamento fecha em 43", from: "@dot" },
+        audience: readers,
+      }),
+    );
+    expect(await codeOf(wider)).toBe("personal_agent.audience_changed");
+  });
+
+  test("fanout reads the audience stored with the message: a relayed notice with no run included", async () => {
+    f = await setup();
+    const w = await world();
+    const { s, readers } = await heldScout(w);
+    const notice = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.finance.id,
+      author: { type: "agent", agentId: s.id, runId: null, hop: 1, stretchId: null },
+      body: "@dora o orçamento fecha em 42",
+      audience: readers,
+    });
+    expect(notice.agentRunId).toBeNull();
+    expect(await deliveredAudience(f.db, f.org.id, notice.id)).toEqual(new Set(readers));
+    await addChannelMember(f.db, w.bruno.id, f.org.id, w.finance.id, { userId: w.dora.id });
+    const view = await channelActivityForViewers(f.db, f.org.id, {
+      type: "message.created" as const,
+      channelId: w.finance.id,
+      messageId: notice.id,
+      agentRunId: null,
+    });
+    expect(view(w.dora.id)).toBeNull();
+    expect(view(w.carla.id)).not.toBeNull();
+    await notifyMessage({ db: f.db }, f.org.id, notice.id);
+    const told = await f.db
+      .select()
+      .from(schema.notifications)
+      .where(and(eq(schema.notifications.userId, w.dora.id), eq(schema.notifications.orgId, f.org.id)));
+    expect(told).toEqual([]);
+  });
+
+  /** The artifact deps with the blob store watched: what was put, what was deleted, and a hook after each put. */
+  function watchedBlobs(afterPut?: () => Promise<void>) {
+    const puts: string[] = [];
+    const deletes: string[] = [];
+    const base = f.artifactDeps.blobs;
+    const wrap = <T extends object>(store: T): T =>
+      new Proxy(store, {
+        get(target, prop, receiver) {
+          const value = Reflect.get(target, prop, receiver) as unknown;
+          if (typeof value !== "function") return value;
+          if (prop === "put")
+            return async (key: string, ...rest: unknown[]) => {
+              puts.push(key);
+              const out = await value.call(target, key, ...rest);
+              await afterPut?.();
+              return out;
+            };
+          if (prop === "delete")
+            return async (key: string) => {
+              deletes.push(key);
+              return value.call(target, key);
+            };
+          return value.bind(target);
+        },
+      });
+    const blobs: typeof base = {
+      forOrg: async (orgId) => {
+        const at = await base.forOrg(orgId);
+        return { ...at, store: wrap(at.store) };
+      },
+      forConfig: async (orgId, id) => wrap(await base.forConfig(orgId, id)),
+    };
+    return { deps: { ...f.artifactDeps, blobs }, puts, deletes };
+  }
+
+  const doc = (channelId: string) => ({ title: "Resumo", channelId, content: { kind: "document", markdown: "# 42" } });
+
+  test("a refused file stores no bytes; refused only at the final check, the bytes it stored are deleted", async () => {
+    f = await setup();
+    const w = await world();
+    const there = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot salve");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: there.runId, agentId: w.dot.id });
+    const actor = { type: "agent" as const, agentId: w.dot.id, channelId: w.finance.id, runId: there.runId };
+    // Dora joins while the bytes are being stored: the check under the lock refuses, and the bytes go.
+    const racing = watchedBlobs(() =>
+      addChannelMember(f.db, w.bruno.id, f.org.id, w.finance.id, { userId: w.dora.id }).then(() => undefined),
+    );
+    expect(await codeOf(createArtifact(racing.deps, actor, f.org.id, doc(w.finance.id)))).toBe(
+      "personal_agent.file_audience",
+    );
+    expect(racing.puts.length).toBe(1);
+    expect(racing.deletes).toEqual(racing.puts);
+    // Now that she is in, it is refused before anything is stored.
+    const early = watchedBlobs();
+    expect(await codeOf(createArtifact(early.deps, actor, f.org.id, doc(w.finance.id)))).toBe(
+      "personal_agent.file_audience",
+    );
+    expect(early.puts).toEqual([]);
+  });
+
+  test("a new version reads the file's sharing again under the lock, not the row it was handed", async () => {
+    f = await setup();
+    const w = await world();
+    const alone = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "salve o resumo");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: alone.runId, agentId: w.dot.id });
+    const actor = { type: "agent" as const, agentId: w.dot.id, channelId: w.withDot.id, runId: alone.runId };
+    const made = await createArtifact(f.artifactDeps, actor, f.org.id, doc(w.withDot.id));
+    const [stale] = await f.db.select().from(schema.artifacts).where(eq(schema.artifacts.id, made.id));
+    if (!stale) throw new Error("no file");
+    // Shared with everyone meanwhile: the row the caller holds still says its conversation alone.
+    await f.db.update(schema.artifacts).set({ share: "everyone" }).where(eq(schema.artifacts.id, made.id));
+    const watched = watchedBlobs();
+    const stored = { body: new TextEncoder().encode("# 43"), contentType: "text/markdown" };
+    expect(await codeOf(insertVersion(watched.deps, actor, f.org.id, stale, { stored, excerpt: "43" }))).toBe(
+      "personal_agent.file_audience",
+    );
+    expect(watched.deletes).toEqual(watched.puts);
+    const [after] = await f.db.select().from(schema.artifacts).where(eq(schema.artifacts.id, made.id));
+    expect(after?.currentVersion).toBe(stale.currentVersion);
+  });
+
+  test("no shared judge reads a held run's words: a note's reply goes back without one", async () => {
+    f = await setup();
+    const w = await world();
+    const s = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Scout", handle: "scout", credentialId: f.credential.id },
+      MODEL,
+    );
+    const asking = await runOf(s.id, w.bruno.id, w.finance.id, "peça ao dot");
+    const told = await use([createAskAgentToolSource()], asking, "tell_agent", {
+      agent: "dot",
+      message: "confira o #finance",
+    });
+    expect(told.isError).toBeFalsy();
+    const [row] = await f.db
+      .select()
+      .from(schema.agentConsultations)
+      .where(eq(schema.agentConsultations.askerRunId, asking.runId));
+    if (!row?.targetRunId) throw new Error("no consulted run");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: row.targetRunId, agentId: w.dot.id });
+    const asked: string[] = [];
+    const judge = {
+      name: "spy",
+      ask: async (request: unknown) => {
+        asked.push(JSON.stringify(request));
+        return {};
+      },
+    };
+    const [target] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, row.targetRunId));
+    if (!target) throw new Error("no run");
+    const said = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: target.channelId,
+      author: { type: "agent", agentId: w.dot.id, runId: target.id, hop: target.hop },
+      body: "o segredo do #finance é 42",
+    });
+    await f.db
+      .update(schema.agentRuns)
+      .set({ status: "done", replyMessageId: said.id })
+      .where(eq(schema.agentRuns.id, target.id));
+    await onConsultedRunFinished({ db: f.db, pubsub: f.pubsub, judge: judge as never }, target, "done");
+    expect(asked.filter((a) => a.includes("segredo"))).toEqual([]);
   });
 });

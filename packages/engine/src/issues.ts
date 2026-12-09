@@ -50,7 +50,8 @@ import { can, getMembership, requireActiveMembership } from "./organizations";
 import { enqueue } from "./outbox";
 import { runReadOutsideById } from "./outside";
 import { membersWhoMaySql } from "./permissions";
-import { isPersonalAgentId, type PersonalScope, personalScopeOf } from "./personal-agents/reach";
+import { fileDeliveryRefusal, fileHeldBy } from "./personal-agents/files";
+import { isPersonalAgentId, lockAudience, type PersonalScope, personalScopeOf } from "./personal-agents/reach";
 import { queueTaskCheck, queueTaskEnd, tellTaskEnd } from "./right-hand-follow";
 import { fireRoutineEvent } from "./routines";
 import { agentSearchChannels, enqueueIndex, registerDocumentBuilder } from "./search";
@@ -1612,22 +1613,45 @@ async function keepFilesWithTask(
   const { db } = deps;
   const { channelId } = await ensureTaskConversation(db, task.id);
   const by = actorOf(actor);
-  const moved = await db
-    .update(artifacts)
-    .set({
-      channelId,
-      share: sql`(case when ${artifacts.share} = 'everyone' then 'conversation' else ${artifacts.share} end)`,
-    })
-    .where(
-      and(
-        eq(artifacts.orgId, task.orgId),
-        inArray(artifacts.id, fileIds),
-        isNull(artifacts.channelId),
-        eq(artifacts.createdByType, by.type),
-        eq(artifacts.createdById, by.id),
-      ),
-    )
-    .returning({ id: artifacts.id });
+  const mine = and(
+    eq(artifacts.orgId, task.orgId),
+    inArray(artifacts.id, fileIds),
+    isNull(artifacts.channelId),
+    eq(artifacts.createdByType, by.type),
+    eq(artifacts.createdById, by.id),
+  );
+  const moved = await db.transaction(async (tx) => {
+    // A held run's file reaches who reads the task's conversation (ADR 0283 §5): each is checked at its new place
+    // under the audience lock (taken first), with its row as it is now.
+    if (actor.type === "agent" && (await fileHeldBy(tx, actor, task.orgId))) {
+      await lockAudience(tx, task.orgId);
+      const files = await tx.select().from(artifacts).where(mine).for("update");
+      for (const f of files) {
+        const people = f.share === "people";
+        const refusal = await fileDeliveryRefusal(
+          tx,
+          actor,
+          task.orgId,
+          {
+            channelId,
+            mode: people ? "people" : "conversation",
+            userIds: people ? f.shareUserIds : [],
+            roleIds: people ? f.shareRoleIds : [],
+          },
+          f.id,
+        );
+        if (refusal) throw refusal;
+      }
+    }
+    return tx
+      .update(artifacts)
+      .set({
+        channelId,
+        share: sql`(case when ${artifacts.share} = 'everyone' then 'conversation' else ${artifacts.share} end)`,
+      })
+      .where(mine)
+      .returning({ id: artifacts.id });
+  });
   for (const f of moved) await enqueueIndex(db, { orgId: task.orgId, kind: "file", sourceId: f.id });
   if (moved.length > 0) await publishListChanged(deps.pubsub, task.orgId, "artifacts");
 }

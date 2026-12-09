@@ -233,9 +233,10 @@ export async function lockAudience(db: Executor, orgId: string) {
 }
 
 /**
- * A personal agent's run's audience (`agent_runs.personal_audience`), taken now if it has none: before its context is
- * read, so what it reads is narrowed for exactly these people and never for a list taken later. Null for any other
- * run, or one with nowhere people read (its anchors untraced).
+ * A personal agent's run's audience (`agent_runs.personal_audience`), taken as its run starts: before its context is
+ * read, so what it reads is narrowed for exactly these people and never for a list taken later. One it already kept
+ * (an earlier start, or words held to an audience it took in before it started: `keepMessageAudience`) keeps only the
+ * people in both, so a start never widens it. Null for any other run.
  */
 export async function ensurePersonalAudience(
   db: Executor,
@@ -246,12 +247,13 @@ export async function ensurePersonalAudience(
       join ${agents} a on a.id = r.agent_id where r.org_id = ${run.orgId}::uuid and r.id = ${run.id}::uuid`),
   );
   if (!row || row.scope !== "personal") return null;
-  if (row.audience) return row.audience;
   const { anchorsOfRun } = await import("./consultation-audience");
   const audience = await audienceOfAnchors(db, run.orgId, await anchorsOfRun(db, run.orgId, run.id));
+  const now = `{${audience.join(",")}}`;
   const [kept] = rowsOf<{ audience: string[] | null }>(
-    await db.execute(sql`update ${schema.agentRuns} set personal_audience = coalesce(personal_audience,
-        ${`{${audience.join(",")}}`}::text[])
+    await db.execute(sql`update ${schema.agentRuns} set personal_audience = case
+        when personal_audience is null then ${now}::text[]
+        else array(select k from unnest(personal_audience) k where k = any(${now}::text[])) end
       where org_id = ${run.orgId}::uuid and id = ${run.id}::uuid returning personal_audience as audience`),
   );
   return kept?.audience ?? audience;
@@ -473,23 +475,35 @@ export async function ownerReadsChannel(db: Executor, orgId: string, owner: stri
 }
 
 /**
- * The people a personal agent's delivered message is for (ADR 0283 §5): the audience its run kept and checked when it
- * wrote it (`agent_runs.personal_audience`), so what is fanned out after the commit (a live socket, a conversation
- * list's line, a notification and its push) reaches nobody who joined meanwhile. Null for any other message, which
- * keeps its own rules. A message already delivered stays in the conversation's history afterwards, as one its owner
- * wrote would (an accepted limitation, ADR 0283 "Phase 2 review fixes, third round").
+ * The people a delivered message is for (ADR 0283 §5, §13): the readers checked when it was written
+ * (`messages.audience`, stored by `gateMessage` for any message held to an audience: a personal agent's, a run that
+ * took in its words, `say_now`, a relayed answer or notice, with or without a run). What is fanned out after the
+ * commit (a live socket, a conversation list's line, a notification and its push) reaches only them, so nobody who
+ * joined meanwhile. Null for any other message, which keeps its own rules. A message already delivered stays in the
+ * conversation's history afterwards, as one its owner wrote would (an accepted limitation, ADR 0283 "Phase 2 review
+ * fixes, third round").
  */
 export async function deliveredAudience(db: Executor, orgId: string, messageId: string): Promise<Set<string> | null> {
   if (!UUID.test(messageId)) return null;
-  const [row] = rowsOf<{ audience: string[] | null; scope: string | null }>(
-    await db.execute(sql`select r.personal_audience as audience, a.scope from ${schema.messages} m
-      join ${schema.agentRuns} r on r.id = m.agent_run_id
-      join ${agents} a on a.id = r.agent_id
+  const [row] = rowsOf<{ audience: string[] | null }>(
+    await db.execute(sql`select m.audience from ${schema.messages} m
       where m.org_id = ${orgId}::uuid and m.id = ${messageId}::uuid`),
   );
-  // A run that kept no audience (one written before audiences were taken) keeps the conversation's own rules.
-  if (row?.scope !== "personal" || !row.audience) return null;
-  return new Set(row.audience);
+  return row?.audience ? new Set(row.audience) : null;
+}
+
+/**
+ * Holds `runId` to the audience stored with message `messageId` (`messages.audience`), if it has one: the run reads
+ * that message (it starts on it, or it joins it), so it took in words held to those people (ADR 0283 §13). One
+ * statement; nothing for a message held to nothing.
+ */
+export async function keepMessageAudience(db: Executor, orgId: string, messageId: string, runId: string) {
+  await db.execute(sql`update ${schema.agentRuns} r set personal_audience = case
+      when r.personal_audience is null then m.audience
+      else array(select k from unnest(r.personal_audience) k where k = any(m.audience)) end
+    from ${schema.messages} m
+    where m.org_id = ${orgId}::uuid and m.id = ${messageId}::uuid and m.audience is not null
+      and r.org_id = ${orgId}::uuid and r.id = ${runId}::uuid`);
 }
 
 /**

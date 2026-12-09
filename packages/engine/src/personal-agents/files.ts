@@ -1,6 +1,7 @@
 import { type Executor, rowsOf, sql } from "@agenteschat/db";
 import { ForbiddenError } from "../errors";
 import { maySql } from "../permissions";
+import { markAudienceChecked } from "./gate";
 import { deliveryHeld } from "./posting";
 import { anchorReadersSql, lockAudience, storedAudience } from "./reach";
 
@@ -56,12 +57,57 @@ export async function fileDeliveryRefusal(
   actor: { agentId: string; runId?: string | null },
   orgId: string,
   place: FilePlace,
+  /** The file written in `tx`: a check that passes marks it for the gate trigger (`personal_audience_gate`). */
+  artifactId?: string,
 ): Promise<ForbiddenError | null> {
-  const run = { orgId, agentId: actor.agentId, ...(actor.runId ? { id: actor.runId } : {}) };
-  if (!(await deliveryHeld(tx, run))) return null;
+  if (!(await fileHeldBy(tx, actor, orgId))) return null;
   await lockAudience(tx, orgId);
   const kept = actor.runId ? await storedAudience(tx, orgId, actor.runId) : null;
   if (!kept) return fileAudienceError();
   const allowed = new Set(kept);
-  return (await fileReaders(tx, orgId, place)).every((id) => allowed.has(id)) ? null : fileAudienceError();
+  if (!(await fileReaders(tx, orgId, place)).every((id) => allowed.has(id))) return fileAudienceError();
+  if (artifactId) await markAudienceChecked(tx, `file:${artifactId}`);
+  return null;
+}
+
+/** Whether what this actor writes is held to an audience (`deliveryHeld`): a personal agent's run, or a held one. */
+export const fileHeldBy = (db: Executor, actor: { agentId: string; runId?: string | null }, orgId: string) =>
+  deliveryHeld(db, { orgId, agentId: actor.agentId, ...(actor.runId ? { id: actor.runId } : {}) });
+
+/**
+ * The refusal for a held run writing into file `artifactId` in `tx` (a new version, a live document's change): the
+ * audience lock first, then the file's row as it is now (locked), whose place and sharing are what the check reads,
+ * so a share or a move that commits meanwhile is either seen or waits. Null at once for any run not held.
+ */
+export async function heldFileWriteRefusal(
+  tx: Executor,
+  actor: { agentId: string; runId?: string | null },
+  orgId: string,
+  artifactId: string,
+): Promise<ForbiddenError | null> {
+  if (!(await fileHeldBy(tx, actor, orgId))) return null;
+  await lockAudience(tx, orgId);
+  const [now] = rowsOf<{
+    channel_id: string | null;
+    share: FilePlace["mode"];
+    share_user_ids: string[];
+    share_role_ids: string[];
+  }>(
+    await tx.execute(sql`select channel_id, share, share_user_ids, share_role_ids from artifacts
+      where org_id = ${orgId}::uuid and id = ${artifactId}::uuid for update`),
+  );
+  if (!now) return fileAudienceError();
+  const people = now.share === "people";
+  return fileDeliveryRefusal(
+    tx,
+    actor,
+    orgId,
+    {
+      channelId: now.channel_id,
+      mode: now.share,
+      userIds: people ? now.share_user_ids : [],
+      roleIds: people ? now.share_role_ids : [],
+    },
+    artifactId,
+  );
 }

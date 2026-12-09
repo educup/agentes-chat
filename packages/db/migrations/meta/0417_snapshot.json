@@ -1,5 +1,5 @@
 {
-  "id": "8082bd24-fbcb-43aa-b0c5-dfab4f8e0830",
+  "id": "a536f26f-a9c8-4e00-9cce-c3165271291a",
   "prevId": "5bc78dcc-44ad-4cdd-b61a-fbcc62ebe053",
   "version": "7",
   "dialect": "postgresql",
@@ -4489,6 +4489,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'{}'::jsonb"
+        },
+        "audience": {
+          "name": "audience",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false
         },
         "origin": {
           "name": "origin",

@@ -71,7 +71,7 @@ import { can, getMembership, requireActiveMembership } from "./organizations";
 import { runItselfReadOutside } from "./outside";
 import { markdownToPdf } from "./pdf";
 import { maySql } from "./permissions";
-import { fileDeliveryRefusal } from "./personal-agents/files";
+import { fileDeliveryRefusal, heldFileWriteRefusal } from "./personal-agents/files";
 import { isPersonalAgentId, type PersonalScope, personalScopeOf } from "./personal-agents/reach";
 import { routineCreatorOf } from "./requester";
 import { agentSearchChannels, enqueueIndex, registerDocumentBuilder } from "./search";
@@ -1447,6 +1447,12 @@ interface Stored {
   fileName?: string | null;
 }
 
+/** Removes bytes a write stored but never saved (its transaction failed). */
+async function dropBlob(deps: ArtifactDeps, orgId: string, blob: { storageConfigId: string | null; key: string }) {
+  const store = await deps.blobs.forConfig(orgId, blob.storageConfigId);
+  await store.delete(blob.key);
+}
+
 async function writeBlob(deps: ArtifactDeps, orgId: string, artifactId: string, version: number, stored: Stored) {
   const location = await deps.blobs.forOrg(orgId);
   const { body, contentType } = stored;
@@ -1560,71 +1566,83 @@ async function insertArtifact(
   const { db } = deps;
   const id = input.id ?? Bun.randomUUIDv7();
   const sharing = input.sharing ?? (input.channelId ? CONVERSATION_ALONE : SHARED_WITH_EVERYONE);
+  const place = {
+    channelId: input.channelId,
+    mode: sharing.mode,
+    userIds: sharing.userIds,
+    roleIds: sharing.roleIds,
+  };
+  // A held run's file is refused before any byte is stored (ADR 0283 §5); checked again under the lock below.
+  if (actor.type === "agent") {
+    const early = await fileDeliveryRefusal(db, actor, orgId, place);
+    if (early) throw early;
+  }
   const blob = await writeBlob(deps, orgId, id, 1, input.stored);
   const author = input.author ?? authorOf(actor);
-  const row = await db.transaction(async (tx) => {
-    // A file is a delivery (ADR 0283 §5): its readers stay within the audience a held run kept. First statement.
-    if (actor.type === "agent") {
-      const refusal = await fileDeliveryRefusal(tx, actor, orgId, {
-        channelId: input.channelId,
-        mode: sharing.mode,
-        userIds: sharing.userIds,
-        roleIds: sharing.roleIds,
-      });
-      if (refusal) throw refusal;
-    }
-    const [a] = await tx
-      .insert(artifacts)
-      .values({
-        id,
+  const row = await db
+    .transaction(async (tx) => {
+      // A file is a delivery (ADR 0283 §5): its readers stay within the audience a held run kept. First statement.
+      if (actor.type === "agent") {
+        const refusal = await fileDeliveryRefusal(tx, actor, orgId, place, id);
+        if (refusal) throw refusal;
+      }
+      const [a] = await tx
+        .insert(artifacts)
+        .values({
+          id,
+          orgId,
+          kind: input.kind,
+          title: input.title,
+          channelId: input.channelId,
+          threadId: input.threadId,
+          folderId: input.folderId ?? null,
+          untrusted: input.untrusted,
+          inDrive: input.inDrive ?? true,
+          excerpt: input.excerpt,
+          share: sharing.mode,
+          shareUserIds: sharing.userIds,
+          shareRoleIds: sharing.roleIds,
+          currentVersion: 1,
+          createdByType: author.type,
+          createdById: author.id,
+          updatedByType: author.type,
+          updatedById: author.id,
+        })
+        .returning();
+      if (!a) throw new Error("artifact insert returned nothing");
+      await tx.insert(artifactVersions).values({
         orgId,
-        kind: input.kind,
-        title: input.title,
-        channelId: input.channelId,
-        threadId: input.threadId,
-        folderId: input.folderId ?? null,
-        untrusted: input.untrusted,
-        inDrive: input.inDrive ?? true,
-        excerpt: input.excerpt,
-        share: sharing.mode,
-        shareUserIds: sharing.userIds,
-        shareRoleIds: sharing.roleIds,
-        currentVersion: 1,
-        createdByType: author.type,
-        createdById: author.id,
-        updatedByType: author.type,
-        updatedById: author.id,
-      })
-      .returning();
-    if (!a) throw new Error("artifact insert returned nothing");
-    await tx.insert(artifactVersions).values({
-      orgId,
-      artifactId: id,
-      version: 1,
-      storageConfigId: blob.storageConfigId,
-      blobKey: blob.key,
-      contentType: blob.contentType,
-      size: blob.size,
-      sha256: blob.sha,
-      fileName: input.stored.fileName ?? null,
-      width: blob.width,
-      height: blob.height,
-      note: input.note?.trim().slice(0, 500) || null,
-      authorType: author.type,
-      authorId: author.id,
-      runId: actor.type === "agent" ? (actor.runId ?? null) : null,
+        artifactId: id,
+        version: 1,
+        storageConfigId: blob.storageConfigId,
+        blobKey: blob.key,
+        contentType: blob.contentType,
+        size: blob.size,
+        sha256: blob.sha,
+        fileName: input.stored.fileName ?? null,
+        width: blob.width,
+        height: blob.height,
+        note: input.note?.trim().slice(0, 500) || null,
+        authorType: author.type,
+        authorId: author.id,
+        runId: actor.type === "agent" ? (actor.runId ?? null) : null,
+      });
+      await input.inTx?.(tx, a);
+      if (input.inDrive !== false) await enqueueIndex(tx, { orgId, kind: "file", sourceId: id });
+      await recordAudit(tx, {
+        orgId,
+        actor: authorOf(actor),
+        action: "artifact.created",
+        target: { type: "artifact", id },
+        details: { kind: input.kind, version: 1, size: blob.size },
+      });
+      return a;
+    })
+    .catch(async (error: unknown) => {
+      // Nothing was saved: its bytes go too.
+      await dropBlob(deps, orgId, blob).catch(() => {});
+      throw error;
     });
-    await input.inTx?.(tx, a);
-    if (input.inDrive !== false) await enqueueIndex(tx, { orgId, kind: "file", sourceId: id });
-    await recordAudit(tx, {
-      orgId,
-      actor: authorOf(actor),
-      action: "artifact.created",
-      target: { type: "artifact", id },
-      details: { kind: input.kind, version: 1, size: blob.size },
-    });
-    return a;
-  });
   const artifact = view(row, editableKind(row.kind));
   if (row.channelId) {
     await publishChannelEvent(deps.pubsub, { type: "artifact.created", channelId: row.channelId, artifact });
@@ -1651,60 +1669,69 @@ export async function insertVersion(
   const { db } = deps;
   const artifactId = current.id;
   const version = current.currentVersion + 1;
+  // A held run's version is refused before any byte is stored (ADR 0283 §5); checked again under the lock below.
+  if (actor.type === "agent") {
+    const early = await fileDeliveryRefusal(db, actor, orgId, { channelId: current.channelId, ...sharingOf(current) });
+    if (early) throw early;
+  }
   const blob = await writeBlob(deps, orgId, artifactId, version, input.stored);
   const author = authorOf(actor);
   const title = input.title?.trim().slice(0, ARTIFACT_LIMITS.titleChars) || current.title;
   const note = input.note?.trim().slice(0, 500) || null;
-  const row = await db.transaction(async (tx) => {
-    // A new version reaches the file's readers (ADR 0283 §5): within a held run's audience. First statement.
-    if (actor.type === "agent") {
-      const refusal = await fileDeliveryRefusal(tx, actor, orgId, {
-        channelId: current.channelId,
-        ...sharingOf(current),
+  const row = await db
+    .transaction(async (tx) => {
+      // A new version reaches the file's readers (ADR 0283 §5): the audience lock first, then the file's row as it is
+      // now (locked), whose place and sharing are what the check reads.
+      if (actor.type === "agent") {
+        const refusal = await heldFileWriteRefusal(tx, actor, orgId, artifactId);
+        if (refusal) throw refusal;
+      }
+      const [a] = await tx
+        .update(artifacts)
+        .set({
+          currentVersion: version,
+          title,
+          excerpt: input.excerpt,
+          updatedByType: author.type,
+          updatedById: author.id,
+          updatedAt: new Date(),
+        })
+        .where(and(eq(artifacts.id, artifactId), eq(artifacts.currentVersion, current.currentVersion)))
+        .returning();
+      if (!a) throw new ConflictError("Someone saved a newer version. Reload and try again.");
+      await tx.insert(artifactVersions).values({
+        orgId,
+        artifactId,
+        version,
+        storageConfigId: blob.storageConfigId,
+        blobKey: blob.key,
+        contentType: blob.contentType,
+        size: blob.size,
+        sha256: blob.sha,
+        fileName: input.stored.fileName ?? null,
+        width: blob.width,
+        height: blob.height,
+        note,
+        authorType: author.type,
+        authorId: author.id,
+        runId: actor.type === "agent" ? (actor.runId ?? null) : null,
       });
-      if (refusal) throw refusal;
-    }
-    const [a] = await tx
-      .update(artifacts)
-      .set({
-        currentVersion: version,
-        title,
-        excerpt: input.excerpt,
-        updatedByType: author.type,
-        updatedById: author.id,
-        updatedAt: new Date(),
-      })
-      .where(and(eq(artifacts.id, artifactId), eq(artifacts.currentVersion, current.currentVersion)))
-      .returning();
-    if (!a) throw new ConflictError("Someone saved a newer version. Reload and try again.");
-    await tx.insert(artifactVersions).values({
-      orgId,
-      artifactId,
-      version,
-      storageConfigId: blob.storageConfigId,
-      blobKey: blob.key,
-      contentType: blob.contentType,
-      size: blob.size,
-      sha256: blob.sha,
-      fileName: input.stored.fileName ?? null,
-      width: blob.width,
-      height: blob.height,
-      note,
-      authorType: author.type,
-      authorId: author.id,
-      runId: actor.type === "agent" ? (actor.runId ?? null) : null,
+      await input.inTx?.(tx);
+      await enqueueIndex(tx, { orgId, kind: "file", sourceId: artifactId });
+      await recordAudit(tx, {
+        orgId,
+        actor: author,
+        action: "artifact.version_created",
+        target: { type: "artifact", id: artifactId },
+        details: { version, size: blob.size, note },
+      });
+      return a;
+    })
+    .catch(async (error: unknown) => {
+      // Nothing was saved: its bytes go too.
+      await dropBlob(deps, orgId, blob).catch(() => {});
+      throw error;
     });
-    await input.inTx?.(tx);
-    await enqueueIndex(tx, { orgId, kind: "file", sourceId: artifactId });
-    await recordAudit(tx, {
-      orgId,
-      actor: author,
-      action: "artifact.version_created",
-      target: { type: "artifact", id: artifactId },
-      details: { version, size: blob.size, note },
-    });
-    return a;
-  });
   const artifact = view(row, editableKind(row.kind));
   if (row.channelId) {
     await publishChannelEvent(deps.pubsub, { type: "artifact.updated", channelId: row.channelId, artifact });
@@ -2027,12 +2054,18 @@ export async function moveToSharedDrive(
   if (refusal) throw new ForbiddenError(refusal);
   const row = await deps.db.transaction(async (tx) => {
     // Moved to the shared Drive, it reaches the whole workspace (ADR 0283 §5): within a held run's audience only.
-    const refusal = await fileDeliveryRefusal(tx, actor, orgId, {
-      channelId: null,
-      mode: "everyone",
-      userIds: [],
-      roleIds: [],
-    });
+    const refusal = await fileDeliveryRefusal(
+      tx,
+      actor,
+      orgId,
+      {
+        channelId: null,
+        mode: "everyone",
+        userIds: [],
+        roleIds: [],
+      },
+      a.id,
+    );
     if (refusal) throw refusal;
     const [moved] = await tx
       .update(artifacts)

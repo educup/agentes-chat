@@ -227,7 +227,8 @@ export async function deliverNoticeToRun(
     | "background"
   >,
   notice: Notice,
-  options: { wake?: boolean; joinRun?: boolean } = {},
+  /** `audience`: the words it carries are held to it (ADR 0283 §13); the run that reads them keeps it. */
+  options: { wake?: boolean; joinRun?: boolean; audience?: readonly string[] | null } = {},
 ): Promise<{ message: Message; runs: AgentRun[] }> {
   const { active, report } = await noticeDestination(tx, run, options);
   const wake = options.wake !== false;
@@ -244,6 +245,7 @@ export async function deliverNoticeToRun(
     forRunId: run.id,
     // Where the run answered, the agent goes on where it did (ADR 0214); elsewhere, as a request made there.
     ...(report ? {} : { after: run }),
+    ...(options.audience ? { audience: options.audience } : {}),
   };
   if (!wake) return deliverNotice(tx, { ...into, wake: false });
   const delivered = await deliverNotice(tx, { ...into, wake: !active });
@@ -252,6 +254,11 @@ export async function deliverNoticeToRun(
       .update(agentRuns)
       .set({ pendingMessageIds: sql`array_append(${agentRuns.pendingMessageIds}, ${delivered.message.id}::uuid)` })
       .where(eq(agentRuns.id, run.id));
+    // The run at work reads it next: it keeps the audience those words were checked for (ADR 0283 §13).
+    if (delivered.message.audience) {
+      const { keepAudience } = await import("./personal-agents/reach");
+      await keepAudience(tx, run.orgId, run.id, delivered.message.audience);
+    }
   }
   return delivered;
 }

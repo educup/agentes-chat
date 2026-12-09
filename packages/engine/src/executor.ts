@@ -342,7 +342,13 @@ import {
   personalDeliveryRefusal,
   personalPostRefusal,
 } from "./personal-agents/posting";
-import { ensurePersonalAudience, lockAudience, reachKey, reachSettingsOf } from "./personal-agents/reach";
+import {
+  ensurePersonalAudience,
+  lockAudience,
+  reachKey,
+  reachSettingsOf,
+  storedAudience,
+} from "./personal-agents/reach";
 import { computerTurnParts, createProfiler, type Span, type StageTiming, spanUnionMs } from "./profile";
 import { ASK_USER_TOOL, QUESTION_MAX_CHARS, questionResult } from "./questions";
 import {
@@ -2065,8 +2071,8 @@ async function executeRunInner(
       (await getMessage(db, run.orgId, run.triggerMessageId))?.authorType === "person";
     return kept ? failNoAi("plan_hold") : fail(refusal.message);
   }
-  // A personal agent's audience is taken once, before anything is read for it (ADR 0283 §5), and it answers only where
-  // its owner may post, to that audience (§7).
+  // A personal agent's audience is taken as it starts, before anything is read for it, never wider than what it kept
+  // (ADR 0283 §5), and it answers only where its owner may post, to that audience (§7).
   await ensurePersonalAudience(db, run);
   const postRefusal = await personalPostRefusal(db, run);
   if (postRefusal) {
@@ -3228,7 +3234,7 @@ async function executeRunInner(
     const personal = [...new Set(granted.flatMap((t) => (t.ownerUserId ? [`personal:${t.ownerUserId}`] : [])))];
     /** What `promptKey` hashes, by name; `true`: the value's items go in on their own. */
     // Who reads where a personal agent's answer goes, taken before its context was read (ADR 0283 §5).
-    const personalAudience = agent.scope === "personal" ? await ensurePersonalAudience(db, run) : null;
+    const personalAudience = agent.scope === "personal" ? await storedAudience(db, run.orgId, run.id) : null;
     const keyParts: [string, unknown, boolean?][] = [
       ...context.sessionPrompt.map((text, i) => [promptNames[i] ?? `part${i}`, text] as [string, unknown]),
       ["repositories", repositories],

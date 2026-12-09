@@ -259,6 +259,12 @@ export const messages = pgTable(
     agentRunId: uuid(),
     /** Structured attachments, e.g. `{ "approvalId": "…" }` for an approval card. */
     meta: jsonb().$type<Record<string, unknown>>().notNull().default({}),
+    /**
+     * Who a message carrying words held to an audience was checked for when it was written (ADR 0283 §5): a run's
+     * bound (a personal agent's, or one that took in its words) or a relayed answer's. What goes out after the commit
+     * (the live event, the list's line, notifications) reaches only them. Null for every other message.
+     */
+    audience: text().array(),
     /** How it reached the server (`MessageOrigin`); set by the server, never by a client. */
     origin: text().$type<MessageOrigin>().notNull().default("unknown"),
     editedAt: timestamp({ withTimezone: true }),

@@ -215,10 +215,10 @@ export async function notifyMessage(deps: NotificationDeps, orgId: string, messa
     ...(file ? { artifactId: file.id } : {}),
     ...(codeSession ? { codeSessionId: codeSession.id } : {}),
   };
-  // A personal agent's message tells only the people its delivery was checked for (ADR 0283 §5): nobody who joined
-  // after it was written hears it, nor gets its preview in a push.
-  const { deliveredAudience } = await import("./personal-agents/reach");
-  const audience = await deliveredAudience(db, orgId, message.id);
+  // A message held to an audience (`messages.audience`: a personal agent's, a relayed answer or notice, `say_now`)
+  // tells only the people it was checked for (ADR 0283 §5): nobody who joined after it was written hears it, nor gets
+  // its preview in a push.
+  const audience = message.audience ? new Set(message.audience) : null;
   const tell = (input: Parameters<typeof notify>[1]) =>
     notify(
       deps,

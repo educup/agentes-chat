@@ -1,6 +1,6 @@
 {
-  "id": "087a1bdd-c211-4346-b1ed-c199f613208e",
-  "prevId": "8082bd24-fbcb-43aa-b0c5-dfab4f8e0830",
+  "id": "685af269-f327-4cca-92c9-2e481d2fc9ad",
+  "prevId": "a536f26f-a9c8-4e00-9cce-c3165271291a",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -4489,6 +4489,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'{}'::jsonb"
+        },
+        "audience": {
+          "name": "audience",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false
         },
         "origin": {
           "name": "origin",
