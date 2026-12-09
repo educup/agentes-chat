@@ -6161,7 +6161,8 @@ async function executeRunInner(
             );
       try {
         // A plan brain's turn costs nothing through the gateway: its person's limit is checked here.
-        if (personId && turnPlan.kind !== "model") await assertPersonUnderLimit(db, run.orgId, personId);
+        if (personId && turnPlan.kind !== "model" && agent.scope !== "personal")
+          await assertPersonUnderLimit(db, run.orgId, personId);
         trace = turnRecorder(brain.kind, prof.startedAt);
         result = await thinkOnce(
           brain,

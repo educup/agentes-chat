@@ -2113,7 +2113,7 @@ export function managementRoutes(deps: AppDeps) {
       path: "/organizations/{orgId}/usage/report",
       tags: ["Usage"],
       security,
-      summary: "Billing for the UTC month containing since, with eligible spend breakdowns (admins)",
+      summary: "Workspace billing since the given date, with workspace-agent breakdowns (admins)",
       request: { params: OrgParams, query: z.object({ since: z.iso.datetime().optional() }) },
       responses: {
         200: json(
@@ -2121,7 +2121,8 @@ export function managementRoutes(deps: AppDeps) {
             since: z.string(),
             defaultAgentBudgetUsd: z.number().openapi({ description: "Budget of agents without their own." }),
             totalUsd: z.number(),
-            personalCostUsd: z.number().optional(),
+            inputTokens: z.number(),
+            outputTokens: z.number(),
             platformBilled: z
               .object({ calls: z.number(), costUsd: z.number() })
               .openapi({ description: "Calls the server pays for (Jev), not in the total." }),
@@ -2164,7 +2165,8 @@ export function managementRoutes(deps: AppDeps) {
           since: r.since.toISOString(),
           defaultAgentBudgetUsd: nanoUsdToUsd(r.defaultAgentBudgetNanoUsd),
           totalUsd: nanoUsdToUsd(r.totalNanoUsd),
-          ...(r.personalNanoUsd === undefined ? {} : { personalCostUsd: nanoUsdToUsd(r.personalNanoUsd) }),
+          inputTokens: r.inputTokens,
+          outputTokens: r.outputTokens,
           platformBilled: { calls: r.platformBilled.calls, costUsd: nanoUsdToUsd(r.platformBilled.costNanoUsd) },
           byKind: r.byKind.map(({ costNanoUsd, ...k }) => ({ ...k, costUsd: nanoUsdToUsd(costNanoUsd) })),
           agents: r.agents.map(({ costNanoUsd, monthlyBudgetNanoUsd, ...a }) => ({

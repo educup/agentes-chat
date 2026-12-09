@@ -914,6 +914,6 @@ test("a job of a run of a confidential thread says no error: in the list, among 
     runId: sealedRun,
     cause: "steer",
   });
-  expect(page.find((j) => j.id === job(32))).toMatchObject({ runId: null, lastError: words });
+  expect(page.find((j) => j.id === job(32))).toBeUndefined();
   expect(page.find((j) => j.id === J_WOKE)).toMatchObject({ lastError: expect.stringMatching(/^connect failed/) });
 });

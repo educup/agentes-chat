@@ -77,7 +77,7 @@ const behaviors: Record<string, Behavior> = {
   "plan-accounts": {
     ownerComparison: true,
     file: "packages/engine/test/plan-usage.test.ts",
-    title: "shared plan accounts keep totals and hide personal agent contributions from other viewers",
+    title: "person-funded plans hide personal usage and quota timing from other viewers",
     ...coversRoutes({
       [get("agents/{agentId}/usage")]: "agentPlanUsage",
       [get("usage/plans")]: "orgPlanUsage",
@@ -106,16 +106,32 @@ const behaviors: Record<string, Behavior> = {
     file: operator,
     title: "operator diagnostics omit personal inbox and push jobs while the owner receives them",
     covers: ({ surface, entry }) =>
-      (surface === "route" &&
-        ["operator GET /api/operator/v1/orgs/{orgId}/notifications", "operator GET /api/operator/v1/jobs"].includes(
-          entry,
-        )) ||
+      (surface === "route" && entry === "operator GET /api/operator/v1/orgs/{orgId}/notifications") ||
       (surface === "background-delivery" && entry === "push.send"),
+  },
+  "operator-queue": {
+    ownerComparison: true,
+    file: operator,
+    title: "operator job pages and summaries exclude personal work even after payload cleanup",
+    covers: ({ surface, entry }) =>
+      (surface === "route" && entry === "operator GET /api/operator/v1/jobs") ||
+      (surface === "background-delivery" && entry === "search.index"),
+    boundary: ({ surface }) => (surface === "route" ? "operatorJobVisibleSql" : "indexSource"),
+  },
+  "person-limit-notices": {
+    ownerComparison: true,
+    file: server,
+    title: "personal billing limit notices and raise pushes omit agent activity",
+    covers: ({ surface, entry }) =>
+      (surface === "route" && entry === `POST ${app}usage/limits/request`) ||
+      (surface === "background-delivery" && ["usage.person_limit", "push.send"].includes(entry)),
+    boundary: ({ surface, entry }) =>
+      surface === "route" ? "requestMoreUsage" : entry === "push.send" ? "deliverPush" : "notifyPersonLimit",
   },
   "person-usage": {
     ownerComparison: true,
     file: server,
-    title: "person usage dashboards and CSV omit personal work for admins",
+    title: "person usage reports disclose only workspace-funded personal totals to admins",
     ...coversRoutes({
       [get("usage/people")]: "peopleUsage",
       [get("usage/people/{userId}")]: "personUsageDetail",
@@ -368,6 +384,7 @@ const behaviors: Record<string, Behavior> = {
  */
 function sensitiveAudience({ surface, entry }: InventoryEntry): string | undefined {
   if (surface === "route") {
+    if (entry === `POST ${app}usage/limits/request`) return "usage-limit decider";
     if (entry === "operator POST /api/operator/v1/reveal/orgs/{orgId}/replies") return;
     if (
       /^operator (?:GET|POST) \/api\/operator\/v1\/(?:analytics(?:\/work(?:\/orgs\/[^/]+)?)?$|events$|jobs$|usage$|resolve$|agents\/[^/]+$|review\/|reveal\/orgs\/|runs\/[^/]+\/trace$|messages\/[^/]+\/explain$|orgs\/[^/]+\/(?:audit|notifications|runs|agents|channels|routines|access)$)/.test(
@@ -397,6 +414,8 @@ function sensitiveAudience({ surface, entry }: InventoryEntry): string | undefin
   if (surface === "background-delivery" && entry === "routine.chat_event") return "workspace routine";
   if (surface === "background-delivery" && ["machine.down_notice", "machine.back_notice"].includes(entry))
     return "computer notice recipient";
+  if (surface === "background-delivery" && entry === "usage.person_limit") return "usage-limit recipient";
+  if (surface === "background-delivery" && entry === "search.index") return "search reader and operator";
   if (surface === "websocket-upgrade" && entry.includes("/ws.ts#upgradeFrames/")) return "frame viewer";
   if (
     surface === "event-publisher" &&

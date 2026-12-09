@@ -77,8 +77,7 @@ const OrgPlanUsage = z
     money: z.boolean().openapi({ description: "The caller sees money (`view_usage`)." }),
     accounts: z.array(PlanAccountUsage),
     apiTotalUsd: z.number().optional(),
-    personalCostUsd: z.number().optional(),
-    unattributedPlanTokens: z.number().optional(),
+    apiTotalTokens: z.number().optional(),
     api: z.array(
       z.object({
         agentId: z.uuid(),

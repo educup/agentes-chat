@@ -46,6 +46,8 @@ export const outbox = pgTable(
     /** Handler name, e.g. `message.posted` or `agent_run.execute`. */
     kind: text().notNull(),
     payload: jsonb().$type<Record<string, unknown>>().notNull(),
+    /** Provenance at enqueue time, retained after payload and source cleanup. Null on legacy jobs. */
+    operatorPrivate: boolean(),
     status: outboxStatusEnum().notNull().default("pending"),
     attempts: integer().notNull().default(0),
     maxAttempts: integer().notNull().default(8),
