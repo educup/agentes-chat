@@ -43,7 +43,7 @@ describe("the language file loads with the app (#1)", () => {
     expect(preloaded({ stored: "auto", cookie: "agentes_locale=en", languages: ["es-MX"] })).toBe("es");
     expect(preloaded({ cookie: "agentes_locale=es", languages: ["en-US"] })).toBe("es");
     expect(preloaded({ languages: ["pt-BR", "en-GB"] })).toBe("en");
-    expect(preloaded({ languages: ["pt-BR", "es"] })).toBe("en");
+    expect(preloaded({ languages: ["pt-BR", "es"] })).toBe("es");
     expect(preloaded({ languages: [] })).toBe("es");
   });
 

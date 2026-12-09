@@ -97,15 +97,16 @@ export function registryLocale(tag: string): AppLocale | null {
   return isAppLocale(base) ? base : null;
 }
 
-/** Resolve the most preferred explicit tag. The test catalog retains upstream language matching. */
+/** Prefer the first shipped match. Explicit unmatched tags fall back to English in the fork. */
 export function appLocale(tags: readonly (string | null | undefined)[], all = false): AppLocale | null {
+  let explicit = false;
   for (const tag of tags) {
     if (!tag?.trim() || tag.trim() === "*") continue;
+    explicit = true;
     const code = registryLocale(tag);
     if (code && activeLocaleCodes.includes(code) && (all || localeInfo(code).ready)) return code;
-    if (activeLocaleCodes === SHIPPED_LOCALES) return FALLBACK_LOCALE;
   }
-  return null;
+  return explicit && activeLocaleCodes === SHIPPED_LOCALES ? FALLBACK_LOCALE : null;
 }
 
 /**

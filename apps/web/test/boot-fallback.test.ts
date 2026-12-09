@@ -114,7 +114,7 @@ describe("a boot whose files didn't load (index.html)", () => {
   });
 
   test("in English when the app, the landing's cookie or the browser says so", () => {
-    for (const env of [{ locale: "en" }, { languages: ["pt-BR", "es-MX"] }, { languages: ["en-US"] }]) {
+    for (const env of [{ locale: "en" }, { languages: ["pt-BR", "fr-FR"] }, { languages: ["en-US"] }]) {
       const page = boot({ retried: NOW - 1000, ...env });
       page.fail("script", "src", "/assets/index-4f2a.js");
       expect(page.words()).toEqual([

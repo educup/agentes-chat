@@ -1065,7 +1065,7 @@ export async function myAccount(db: Database, userId: string) {
 }
 
 /**
- * The app language a request's `Accept-Language` asks for: its highest-priority explicit tag, resolved to a shipped language.
+ * The app language a request's `Accept-Language` asks for: the highest-priority supported tag, or English when all explicit tags are unsupported.
  * No explicit accepted tag leaves the auto preference unset.
  */
 export function requestLocale(acceptLanguage: string | null | undefined): UserLocale | null {

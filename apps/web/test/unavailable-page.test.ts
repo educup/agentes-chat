@@ -173,7 +173,7 @@ describe("the page Caddy serves while the app is down", () => {
     expect(open({ locale: "ru", cookie: "agentes_locale=es", languages: ["es"] }).html.lang).toBe("en");
     expect(open({ locale: "en-GB", languages: ["es"] }).html.lang).toBe("en");
     expect(open({ cookie: "agentes_locale=en", languages: ["es"] }).html.lang).toBe("en");
-    expect(open({ locale: "auto", cookie: "agentes_locale=en", languages: ["ru", "es-MX"] }).html.lang).toBe("en");
+    expect(open({ locale: "auto", cookie: "agentes_locale=en", languages: ["ru", "es-MX"] }).html.lang).toBe("es");
     expect(open({ languages: ["sv-SE", "en-GB"] }).html.lang).toBe("en");
   });
 

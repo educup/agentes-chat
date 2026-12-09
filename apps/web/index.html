@@ -67,19 +67,18 @@
         };
         const known = (tag) => {
           const base = String(tag || "").trim().toLowerCase().replace(/_/g, "-").split("-")[0];
-          return base === "es" ? "es" : base && base !== "*" ? "en" : null;
+          return base === "es" || base === "en" ? base : null;
         };
         const language = () => {
           let lang = null;
           try {
             lang = localStorage.getItem("agentes.locale");
           } catch {}
-          if (lang && lang !== "auto") return known(lang) || "es";
+          if (lang && lang !== "auto") return known(lang) || (lang.trim() && lang.trim() !== "*" ? "en" : "es");
           const cookie = /(?:^|;\s*)agentes_locale=([\w-]+)/.exec(document.cookie);
-          if (lang !== "auto" && cookie) return known(cookie[1]) || "es";
+          if (lang !== "auto" && cookie) return known(cookie[1]) || "en";
           const tags = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language];
-          for (const tag of tags) if (known(tag)) return known(tag);
-          return "es";
+          return tags.map(known).find(Boolean) || (tags.some((tag) => tag?.trim() && tag.trim() !== "*") ? "en" : "es");
         };
         // The language's file loads beside the app's own, not after it: the build fills the map (vite-locale-preload.ts).
         const file = (/* LOCALE_FILES */ {})[language()];

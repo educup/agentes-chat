@@ -62,16 +62,15 @@ html[data-desktop=mac] .strip{display:block}
   } catch {}
   const known = (tag) => {
     const base = String(tag || "").trim().toLowerCase().replace(/_/g, "-").split("-")[0];
-    return base === "es" ? "es" : base && base !== "*" ? "en" : null;
+    return base === "es" || base === "en" ? base : null;
   };
   const lang = () => {
     const stored = saved("agentes.locale");
-    if (stored && stored !== "auto") return known(stored) || "es";
+    if (stored && stored !== "auto") return known(stored) || (stored.trim() && stored.trim() !== "*" ? "en" : "es");
     const cookie = /(?:^|;\s*)agentes_locale=([\w-]+)/.exec(document.cookie);
-    if (stored !== "auto" && cookie) return known(cookie[1]) || "es";
+    if (stored !== "auto" && cookie) return known(cookie[1]) || "en";
     const tags = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language];
-    for (const tag of tags) if (known(tag)) return known(tag);
-    return "es";
+    return tags.map(known).find(Boolean) || (tags.some((tag) => tag?.trim() && tag.trim() !== "*") ? "en" : "es");
   };
   html.lang = lang();
   const app = window.__agentesDesktop;

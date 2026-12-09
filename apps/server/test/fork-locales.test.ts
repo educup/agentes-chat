@@ -23,10 +23,14 @@ assert.equal(resolveLocale("en_GB"), "en");
 assert.equal(resolveLocale("es-MX"), "es");
 assert.equal(resolveLocale("fr-CA"), "en");
 assert.equal(resolveLocale(""), "es");
-assert.equal(requestLocale("ru, es-MX;q=0.8, en;q=0.7"), "en");
+assert.equal(requestLocale("ru, es-MX;q=0.8, en;q=0.7"), "es");
 assert.equal(requestLocale("ru;q=0.3, es-MX;q=0.8"), "es");
-assert.equal(requestLocale("*"), null);
-assert.equal(requestLocale(undefined) ?? SHIPPED_DEFAULT_LOCALE, "es");
+assert.equal(requestLocale("fr-FR, es;q=0.9"), "es");
+assert.equal(requestLocale("fr-FR, pt-BR"), "en");
+for (const header of [undefined, "", "*"]) {
+  assert.equal(requestLocale(header), null);
+  assert.equal(requestLocale(header) ?? SHIPPED_DEFAULT_LOCALE, "es");
+}
 assert.equal(requestLocale("pt-BR, en-GB;q=0.8"), "en");
 assert.equal(requestLocale("ru"), "en");
 assert.equal(emailLocale(null), "es");
