@@ -366,5 +366,17 @@ test("a routine's run reads its CLI's failure from the run's error: whose progra
     expect(classify(error, routineFailureCode(error))).toBeNull();
   expect(classify("brain_interrupted: The computer stopped answering", "runner_error")).toEqual({
     code: "runner_error",
+    summary: "The computer stopped answering",
   });
+  // Running on a CLI does not make the executor's own crash a CLI error.
+  expect(
+    classifyRoutineBrainFailure(
+      "brain_interrupted: cause=executor_crashed: Claude Code exited",
+      "cli_failed",
+      "claude_code",
+    ),
+  ).toEqual({ code: "executor_crashed", summary: "Claude Code exited" });
+  expect(
+    classifyRoutineBrainFailure("brain_interrupted: Cannot fork /private/example/worker", "brain_interrupted", "codex"),
+  ).toEqual({ code: "brain_interrupted" });
 });

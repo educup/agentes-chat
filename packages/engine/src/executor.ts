@@ -1973,10 +1973,14 @@ async function executeRunInner(
       reason,
       ...(reason === NO_AI && ledger?.detail ? { code: ledger.detail, ...(model ? { model } : {}) } : {}),
     });
-    // Store the stable cause alongside the words so the routine reaper can recover the same ending.
+    // Keep the cause separate from the words so a recovered ledger closes with the same diagnosis.
+    const cause = ledger?.code;
     const storedError =
-      ledger?.code === "machine_offline"
-        ? reason.replace(/^(brain_unavailable|brain_interrupted): /, "$1: machine_offline: ")
+      cause && /^[a-z][a-z0-9_]{0,63}$/.test(cause)
+        ? reason.replace(
+            cause === "machine_offline" ? /^(brain_unavailable|brain_interrupted): / : /^(brain_interrupted): /,
+            `$1: cause=${cause}: `,
+          )
         : reason;
     const failed = await transitionRun(db, run.id, "running", "failed", {
       error: storedError,
