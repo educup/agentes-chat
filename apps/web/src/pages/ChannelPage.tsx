@@ -2414,7 +2414,7 @@ function ChannelView({
 
   // Files for the next message: uploaded to the Drive (this channel) right away; sending waits for them. They wait in
   // this conversation's box while the person is elsewhere, as its text does (`useFileDraft`).
-  const [files, setFiles, reserveFile] = useFileDraft(me.user.id, draftKeyOf(channel.id, thread?.id));
+  const [files, setFiles, reserveFiles] = useFileDraft(me.user.id, draftKeyOf(channel.id, thread?.id));
   // The box's files a voice take carried, by their uploaded ids: "Apagar gravação" puts them back.
   const sentWithVoice = useRef(new Map<string, PendingFile>());
   const uploadFailed = useUploadFailed();
@@ -2428,8 +2428,8 @@ function ChannelView({
       }
       const key = `${file.name}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
       const upload = new AbortController();
-      const reserved = reserveFile(
-        { key, name: file.name, icon: fileIcon(file.name, file.type), size: file.size, status: "uploading", upload },
+      const reserved = reserveFiles(
+        [{ key, name: file.name, icon: fileIcon(file.name, file.type), size: file.size, status: "uploading", upload }],
         MAX_ATTACHMENTS,
       );
       if (reserved !== "added") {
@@ -2458,16 +2458,20 @@ function ChannelView({
           { channelId: channel.id },
           { signal: upload.signal, onProgress: (progress) => update({ progress }) },
         )
-        .then((saved) =>
-          update({
-            status: "done",
-            upload: undefined,
-            ref: { id: saved.id, version: saved.version, title: saved.title },
-          }),
-        )
-        .catch((error) => {
-          if (!upload.signal.aborted && update({ status: "failed", upload: undefined })) uploadFailed(error);
-        });
+        .then(
+          (saved) => {
+            const kept = update({
+              status: "done",
+              upload: undefined,
+              ref: { id: saved.id, version: saved.version, title: saved.title },
+            });
+            // This response is for a new file. If its draft vanished while the server was committing it, undo that upload.
+            if (!kept) void api.artifacts.remove(org.id, saved.id).catch(() => {});
+          },
+          (error) => {
+            if (!upload.signal.aborted && update({ status: "failed", upload: undefined })) uploadFailed(error);
+          },
+        );
     }
     composer.current?.focus();
   };
@@ -2856,23 +2860,24 @@ function ChannelView({
     },
     editUnsent: (local) => {
       if (voiceOf(local.meta)) {
-        dropLocalVoice(qc, org.id, channel.id, local.clientId ?? "");
         // What was attached to the take comes back to the box too (thumbnails as icons: theirs were freed).
-        const back = artifactRefs(local.meta).flatMap((ref) => {
+        const refs = artifactRefs(local.meta);
+        const back = refs.flatMap((ref) => {
           const f = sentWithVoice.current.get(ref.id);
-          sentWithVoice.current.delete(ref.id);
           return f ? [{ ...f, preview: undefined }] : [];
         });
-        for (const f of back) {
-          const reserved = reserveFile(f, MAX_ATTACHMENTS);
-          if (reserved !== "added")
-            toast.show(
-              reserved === "draft_full"
-                ? t("channel.tooManyFiles", { max: MAX_ATTACHMENTS })
-                : t("channel.draftFilesFull"),
-              "error",
-            );
+        const reserved = reserveFiles(back, MAX_ATTACHMENTS);
+        if (reserved !== "added") {
+          toast.show(
+            reserved === "draft_full"
+              ? t("channel.tooManyFiles", { max: MAX_ATTACHMENTS })
+              : t("channel.draftFilesFull"),
+            "error",
+          );
+          return;
         }
+        dropLocalVoice(qc, org.id, channel.id, local.clientId ?? "");
+        for (const ref of refs) sentWithVoice.current.delete(ref.id);
       }
       qc.setQueryData<MessageType[]>(keys.messages(org.id, channel.id), (list) =>
         list?.filter((m) => m.id !== local.id),

@@ -1,5 +1,6 @@
 import type { ArtifactRef } from "@agenteschat/client";
 import type { IconName } from "@agenteschat/ui";
+import { imageSize } from "@agenteschat/ui/image-size";
 import { useCallback, useSyncExternalStore } from "react";
 import { objectUrls } from "@/lib/object-urls";
 export interface PendingFile {
@@ -18,11 +19,18 @@ const MAX_TAB_FILES = 20;
 const MAX_TAB_UPLOAD_BYTES = 100 * 1024 * 1024;
 const THUMB_EDGE = 128;
 const THUMB_BYTES = 48 * 1024;
+const MAX_THUMB_SOURCE_PIXELS = 16_000_000;
+const THUMB_HEADER_BYTES = 256 * 1024;
+const MAX_THUMB_DECODES = 2;
+let decoding = 0;
 
 /** Decode the image only to produce a small preview. Never retain the original in an object URL. */
 export async function draftThumbnail(file: File, signal: AbortSignal): Promise<string | null> {
-  if (signal.aborted || typeof createImageBitmap !== "function") return null;
+  if (signal.aborted || typeof createImageBitmap !== "function" || decoding >= MAX_THUMB_DECODES) return null;
+  decoding++;
   try {
+    const size = imageSize(new Uint8Array(await file.slice(0, THUMB_HEADER_BYTES).arrayBuffer()));
+    if (!size || size.width * size.height > MAX_THUMB_SOURCE_PIXELS || signal.aborted) return null;
     const bitmap = await createImageBitmap(file);
     const canvas = document.createElement("canvas");
     try {
@@ -40,6 +48,9 @@ export async function draftThumbnail(file: File, signal: AbortSignal): Promise<s
     return blob && blob.size <= THUMB_BYTES && !signal.aborted ? objectUrls.create(blob) : null;
   } catch {
     return null;
+  } finally {
+    // Abort cannot stop a decode already in the browser. Its slot is held until the promise settles.
+    decoding--;
   }
 }
 
@@ -100,18 +111,19 @@ export function useFileDraft(userId: string, key: string) {
     [name],
   );
   const add = useCallback(
-    (file: PendingFile, perDraft: number) => {
+    (incoming: PendingFile[], perDraft: number) => {
+      if (incoming.length === 0) return "added";
       const current = kept.get(name) ?? NONE;
-      if (current.length >= perDraft) return "draft_full";
+      if (current.length + incoming.length > perDraft) return "draft_full";
       let count = 0;
       let uploading = 0;
       for (const draft of kept.values()) {
         count += draft.length;
         for (const pending of draft) if (pending.status === "uploading") uploading += pending.size;
       }
-      if (count >= MAX_TAB_FILES || uploading + (file.status === "uploading" ? file.size : 0) > MAX_TAB_UPLOAD_BYTES)
-        return "tab_full";
-      write(name, [...current, file]);
+      for (const file of incoming) if (file.status === "uploading") uploading += file.size;
+      if (count + incoming.length > MAX_TAB_FILES || uploading > MAX_TAB_UPLOAD_BYTES) return "tab_full";
+      write(name, [...current, ...incoming]);
       return "added";
     },
     [name],

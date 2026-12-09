@@ -3,12 +3,14 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
+import { meQuery } from "@agenteschat/client";
 import { localMeta, quoteExcerpt, replyOf } from "@agenteschat/client/lib/reply";
 import { installTitleTips, TITLE_TIP_ID, TITLE_TIP_OPEN_MS } from "@agenteschat/ui";
 import { act, cleanup, fireEvent, renderHook, within } from "@testing-library/react";
+import { requireUser } from "@/app/guards";
 import { backToSignIn } from "@/app/unauthorized";
 import { objectUrls } from "@/components/artifacts/FileView";
-import { forgetFileDrafts, type PendingFile, useFileDraft } from "@/hooks/useFileDraft";
+import { draftThumbnail, forgetFileDrafts, type PendingFile, useFileDraft } from "@/hooks/useFileDraft";
 import { ADA_ID, createFakeApi, ENG_ID, GENERAL_ID, ORG_ID, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
@@ -280,6 +282,15 @@ describe("quotes", () => {
   });
 });
 
+function pngHeader(width: number, height: number) {
+  const header = new Uint8Array(24);
+  header.set([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82]);
+  const view = new DataView(header.buffer);
+  view.setUint32(16, width);
+  view.setUint32(20, height);
+  return new File([header], "foto.png", { type: "image/png" });
+}
+
 describe("attachments", () => {
   test("a file dropped on the agent DM history joins that conversation and waits to send", async () => {
     const state = seedState();
@@ -395,14 +406,24 @@ describe("attachments", () => {
   test.each(["success", "failure"])("removing an upload aborts it before a late %s", async (outcome) => {
     const api = createFakeApi(seedState());
     const complete = api.artifacts.upload;
+    const removed: string[] = [];
+    let createdId: string | undefined;
+    api.artifacts.remove = async (orgId, id) => {
+      expect(orgId).toBe(ORG_ID);
+      removed.push(id);
+    };
     let signal: AbortSignal | undefined;
     let finish: () => void = () => {};
     api.artifacts.upload = (...args) => {
       signal = args[3]?.signal;
       return new Promise((resolve, reject) => {
         finish = () => {
-          if (outcome === "success") void complete(...args).then(resolve, reject);
-          else reject(new Error("late upload failure"));
+          if (outcome === "success") {
+            void complete(...args).then((saved) => {
+              createdId = saved.id;
+              resolve(saved);
+            }, reject);
+          } else reject(new Error("late upload failure"));
         };
       });
     };
@@ -416,6 +437,7 @@ describe("attachments", () => {
     await settle(4);
     expect(screen().queryByRole("button", { name: "Remover pending.txt" })).toBeNull();
     expect(screen().queryByText("late upload failure")).toBeNull();
+    expect(removed).toEqual(outcome === "success" ? [createdId] : []);
   });
 
   test("an expired session clears the file drafts and aborts outstanding uploads", async () => {
@@ -437,6 +459,57 @@ describe("attachments", () => {
     expect(signal?.aborted).toBe(true);
   });
 
+  test("the signed-out route guard clears drafts when /me resolves to null", async () => {
+    const state = seedState();
+    const api = createFakeApi(state);
+    let signal: AbortSignal | undefined;
+    api.artifacts.upload = (...args) => {
+      signal = args[3]?.signal;
+      return new Promise((_, reject) => {
+        signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+      });
+    };
+    const { services } = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await act(async () =>
+      fireEvent.paste(composer(), {
+        clipboardData: { files: [new File(["text"], "pending.txt", { type: "text/plain" })] },
+      }),
+    );
+    expect(signal?.aborted).toBe(false);
+    api.account.me = async () => null;
+    await act(async () => {
+      services.queryClient.removeQueries({ queryKey: meQuery(api).queryKey });
+      await expect(requireUser({ api, queryClient: services.queryClient }, "/onboarding")).rejects.toBeDefined();
+    });
+    expect(signal?.aborted).toBe(true);
+  });
+
+  test("overlarge images skip decoding, and cancellation holds the decode slot until it settles", async () => {
+    const real = globalThis.createImageBitmap;
+    const pending: ((bitmap: ImageBitmap) => void)[] = [];
+    const invalid = new AbortController();
+    const one = new AbortController();
+    const two = new AbortController();
+    globalThis.createImageBitmap = () => new Promise((resolve) => pending.push(resolve));
+    try {
+      expect(await draftThumbnail(pngHeader(8000, 8000), invalid.signal)).toBeNull();
+      expect(pending).toHaveLength(0);
+      const first = draftThumbnail(pngHeader(32, 32), one.signal);
+      const second = draftThumbnail(pngHeader(32, 32), two.signal);
+      await settle(2);
+      expect(pending).toHaveLength(2);
+      one.abort();
+      expect(await draftThumbnail(pngHeader(32, 32), invalid.signal)).toBeNull();
+      expect(pending).toHaveLength(2);
+      two.abort();
+      for (const resolve of pending) resolve({ width: 32, height: 32, close() {} } as ImageBitmap);
+      expect(await Promise.all([first, second])).toEqual([null, null]);
+      invalid.abort();
+    } finally {
+      globalThis.createImageBitmap = real;
+    }
+  });
+
   test("file count and in-progress bytes are bounded across conversations", () => {
     const { result } = renderHook(
       () => [useFileDraft("person", "one"), useFileDraft("person", "two"), useFileDraft("person", "three")] as const,
@@ -450,18 +523,18 @@ describe("attachments", () => {
     });
     act(() => {
       const large = 50 * 1024 * 1024;
-      expect(result.current[0][2](file("one", large), 10)).toBe("added");
-      expect(result.current[1][2](file("two", large), 10)).toBe("added");
-      expect(result.current[2][2](file("three"), 10)).toBe("tab_full");
+      expect(result.current[0][2]([file("one", large)], 10)).toBe("added");
+      expect(result.current[1][2]([file("two", large)], 10)).toBe("added");
+      expect(result.current[2][2]([file("three")], 10)).toBe("tab_full");
       forgetFileDrafts();
 
       for (let i = 0; i < 10; i++) {
-        expect(result.current[0][2](file(`a${i}`), 10)).toBe("added");
-        expect(result.current[1][2](file(`b${i}`), 10)).toBe("added");
+        expect(result.current[0][2]([file(`a${i}`)], 10)).toBe("added");
+        expect(result.current[1][2]([file(`b${i}`)], 10)).toBe("added");
       }
-      expect(result.current[2][2](file("extra"), 10)).toBe("tab_full");
+      expect(result.current[2][2]([file("extra")], 10)).toBe("tab_full");
       result.current[0][1]((old) => old.slice(1));
-      expect(result.current[2][2](file("extra"), 10)).toBe("added");
+      expect(result.current[2][2]([file("extra")], 10)).toBe("added");
     });
   });
 
@@ -534,10 +607,7 @@ describe("attachments", () => {
     try {
       await open();
       const input = document.querySelector('.channel__composer input[type="file"]') as HTMLInputElement;
-      const files = [
-        new File([new Uint8Array([137, 80, 78, 71])], "foto.png", { type: "image/png" }),
-        new File(["oi"], "notas.txt", { type: "text/plain" }),
-      ];
+      const files = [pngHeader(2048, 1024), new File(["oi"], "notas.txt", { type: "text/plain" })];
       Object.defineProperty(input, "files", { configurable: true, value: files });
       await act(async () => fireEvent.change(input));
       await settle(4);
