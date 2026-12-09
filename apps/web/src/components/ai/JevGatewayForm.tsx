@@ -63,7 +63,7 @@ export function JevGatewayForm({
       <Locked when={save.isPending}>
         <FormStack>
           <Field
-            className="jev-gateway-key-field"
+            className="ac-field--wrap-label"
             label={t("jev.gateway.key")}
             id={`${id}-key`}
             labelAside={<OpenPage href={JEV_GATEWAY_KEYS_URL}>{t("jev.steps.openKeys")}</OpenPage>}

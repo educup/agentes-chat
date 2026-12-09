@@ -15571,9 +15571,6 @@ html:not([data-pointer]) .sidebar__section-name:focus-visible,
   }
 }
 
-.jev-gateway-key-field > .ac-field__label-row {
-  flex-wrap: wrap;
-}
 .jev-gateway-actions {
   flex-wrap: wrap;
   row-gap: var(--space-2);
