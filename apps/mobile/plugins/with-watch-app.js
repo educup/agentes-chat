@@ -82,12 +82,11 @@ const BASE_PLIST = {
 };
 
 /** Writes the two targets' Info.plist and entitlements into the native project (ios/AgentesWatch…). */
-const withWatchFiles = (config) =>
+const withWatchFiles = (config, bundle) =>
   withDangerousMod(config, [
     "ios",
     async (cfg) => {
       const ios = cfg.modRequest.platformProjectRoot;
-      const bundle = cfg.ios?.bundleIdentifier ?? "chat.agentes.app";
       const entitlements = plist({ "keychain-access-groups": [`$(AppIdentifierPrefix)${bundle}.watch`] });
       const write = (dir, name, text) => {
         fs.mkdirSync(path.join(ios, dir), { recursive: true });
@@ -122,7 +121,7 @@ const withWatchFiles = (config) =>
   ]);
 
 /** Adds the watch app and its complications to the iPhone project. */
-const withWatchTargets = (config) =>
+const withWatchTargets = (config, bundle) =>
   withXcodeProject(config, (cfg) => {
     const project = cfg.modResults;
     const objects = project.hash.project.objects;
@@ -149,7 +148,6 @@ const withWatchTargets = (config) =>
 
     const mobile = cfg.modRequest.projectRoot;
     const watchRoot = path.join(mobile, "watch");
-    const bundle = cfg.ios?.bundleIdentifier ?? "chat.agentes.app";
     const version = cfg.version ?? "1.0.0";
     const build = cfg.ios?.buildNumber ?? "1";
     const team = process.env.APPLE_TEAM_ID || cfg.ios?.appleTeamId || null;
@@ -411,4 +409,8 @@ const withWatchTargets = (config) =>
     return cfg;
   });
 
-module.exports = (config) => withWatchTargets(withWatchFiles(config));
+module.exports = (config) => {
+  const bundle = config.ios?.bundleIdentifier;
+  if (!bundle) throw new Error("with-watch-app: the config has no ios.bundleIdentifier");
+  return withWatchTargets(withWatchFiles(config, bundle), bundle);
+};

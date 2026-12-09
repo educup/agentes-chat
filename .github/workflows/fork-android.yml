@@ -85,10 +85,8 @@ jobs:
       - name: Read the Android package from Expo config
         id: app_config
         if: ${{ !inputs.release_ref || steps.signing.outputs.ready == 'true' }}
-        working-directory: apps/mobile
         run: |
-          app=$(bun -e 'import config from "./app.config"; console.log(config({ config: {} }).android.package)')
-          [[ "$app" =~ ^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$ ]]
+          app=$(bun scripts/android-package.ts)
           echo "package_name=$app" >> "$GITHUB_OUTPUT"
       - name: Set version code and prepare Firebase
         if: ${{ !inputs.release_ref || steps.signing.outputs.ready == 'true' }}
