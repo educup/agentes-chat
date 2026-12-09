@@ -37,7 +37,7 @@ export const BUDGET = {
    * export left out, ADR 0282, and with it external agents' settings and the consent page's "Connect as"
    * choice, ADR 0281, together on EducUp's next. At 377 KiB the Russian locale also includes upstream's support chat,
    * reply errors and MCP approval wording, and the workspace creation warning when deleting the installation owner
-   * (ADR 0078).
+   * (ADR 0078). The combined EducUp batch measured 389,067 bytes gzip for Russian, rounded up to 380 KiB.
    */
   locale: 380,
 } as const;
