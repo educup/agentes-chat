@@ -32,7 +32,7 @@ export function CodeSuggestionCard({ message, suggestion }: { message: Message; 
   const toast = useToast();
   const open = useOpenCodeSuggestion(orgId);
   const here = useKeepCodeSuggestionHere(orgId);
-  const name = dir.anyAgent(suggestion.agentId)?.name ?? t("channel.unknownAgent");
+  const name = dir.agentName(suggestion.agentId) ?? t("channel.unknownAgent");
   const failed = (err: unknown) => toast({ title: errorText(t, err, i18n.language), icon: "x" });
   // Its conversation (the session as the phone shows it): read for its thread, then pushed.
   const goTo = (sessionId: string) =>

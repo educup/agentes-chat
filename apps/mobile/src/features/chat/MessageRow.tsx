@@ -1584,7 +1584,7 @@ function SurfaceMark({ tag, color }: { tag: { label: string; hint: string; mark:
 function HelpingTag({ consultation: c, channelId }: { consultation: RunConsultation; channelId: string }) {
   const { t } = useRowEnv();
   const dir = useRowDirectory();
-  const from = agentGrammar(dir.agentById.get(c.agentId)?.name ?? t("mobile.chat.someone"));
+  const from = agentGrammar(dir.agentName(c.agentId) ?? t("mobile.chat.someone"));
   return (
     <>
       <Text variant="footnote" tone="faint" numberOfLines={1} style={styles.shrink}>

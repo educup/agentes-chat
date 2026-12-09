@@ -20,7 +20,7 @@ export function useVaultNames(): Names {
   const roles = useRoles(useOrgId()).data?.roles;
   return useMemo(
     () => ({
-      agent: (id: string) => dir.anyAgent(id)?.name ?? t("channel.unknownAgent"),
+      agent: (id: string) => dir.agentName(id) ?? t("channel.unknownAgent"),
       person: (id: string) => dir.memberById.get(id)?.name ?? t("channel.unknownPerson"),
       role: (id: string) => roles?.find((r) => r.id === id)?.name ?? "",
     }),

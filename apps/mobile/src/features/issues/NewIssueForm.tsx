@@ -187,7 +187,7 @@ export function NewIssueForm() {
             <GroupedFooter>
               {/* "Starts as soon as it's created" isn't true for an agent with no AI: it waits for one. */}
               {aiStateOf(ai.data, starter.id) === "no_ai"
-                ? t("mobile.ai.taskNoAi", { name: dir.agentById.get(starter.id)?.name ?? "" })
+                ? t("mobile.ai.taskNoAi", { name: dir.agentName(starter.id) ?? "" })
                 : t("mobile.issues.form.agentStarts")}
             </GroupedFooter>
           ) : null}

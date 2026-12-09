@@ -50,7 +50,7 @@ import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { agentPlan, aiStateOf, planLabel, planOfAccount } from "@agenteschat/client/lib/no-ai";
 import { notebookPages } from "@agenteschat/client/lib/notebook";
 import { can } from "@agenteschat/client/lib/permissions";
-import { isPersonalAgent } from "@agenteschat/client/lib/personal-agents";
+import { isPersonalAgent, readsMemoryOf } from "@agenteschat/client/lib/personal-agents";
 import { planMeterText, usageShown } from "@agenteschat/client/lib/plan-usage";
 import { memoryLine } from "@agenteschat/client/lib/proposals";
 import { apiModelName, autoMakerOf, isAuto } from "@agenteschat/client/lib/providers";
@@ -337,6 +337,8 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
   const myRoleIds = useMyRoleIds();
   const owns = useOwnsAgent();
   const mine = owns(agent);
+  // Someone else's personal agent (an admin's view): its memory is its owner's alone (ADR 0283 §2).
+  const memoryOff = !readsMemoryOf(agent, meId);
   const roleName = (agent?.role || detail.data?.role || "").trim();
   const plain = plainRole(agent?.instructions || detail.data?.instructions);
   const busy = work.length > 0;
@@ -961,7 +963,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
     return (
       <PushedLargeTitle title={viewTitle} grouped>
         <View style={[styles.page, styles.viewPage]}>
-          {view === "access" ? accessView : view === "memory" ? memoryView : didView}
+          {view === "access" ? accessView : view === "memory" ? (memoryOff ? null : memoryView) : didView}
         </View>
       </PushedLargeTitle>
     );
@@ -1088,7 +1090,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
             </GroupedList>
             {details ? accessView : null}
             {/* What it keeps for the viewer and the rules they gave it: theirs to see and take back. */}
-            {memoryView}
+            {memoryOff ? null : memoryView}
           </View>
         ) : details ? (
           // The web's card as the screen: what it is on, its computer, who may talk to it and who answers for it, then
@@ -1126,13 +1128,16 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
                 chevron
                 onPress={() => openAgentView(id, "access")}
               />
-              <GroupedRow
-                key="memory"
-                icon="brain"
-                label={t("agentPage.tabs.memory")}
-                chevron
-                onPress={() => openAgentView(id, "memory")}
-              />
+              {/* Someone else's personal agent: its configuration, never its memory (ADR 0283 §2). */}
+              {memoryOff ? null : (
+                <GroupedRow
+                  key="memory"
+                  icon="brain"
+                  label={t("agentPage.tabs.memory")}
+                  chevron
+                  onPress={() => openAgentView(id, "memory")}
+                />
+              )}
               <GroupedRow
                 key="did"
                 icon="checkc"

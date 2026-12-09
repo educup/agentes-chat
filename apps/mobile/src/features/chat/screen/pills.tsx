@@ -114,7 +114,7 @@ export const DmPill = memo(function DmPill({
   // An agent's DM while it works: the pill's quiet line says what it does (its current step).
   const doing = useMemo(() => {
     if (!agentId || !says) return null;
-    const entry = workingEntries(runs, lineConsults, (id) => dir.agentById.get(id)?.name ?? "").find(
+    const entry = workingEntries(runs, lineConsults, (id) => dir.agentName(id) ?? "").find(
       (e) => e.type === "agent" && e.id === agentId,
     );
     if (!entry) return null;

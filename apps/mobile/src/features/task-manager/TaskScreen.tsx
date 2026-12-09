@@ -111,7 +111,7 @@ function Live({ task }: { task: ManagedTask }) {
   const title = taskTitle(t, task);
   const inLine = state === "stopping" ? null : linePlace(task);
   const dir = useDirectory();
-  const nameOf = (id: string) => dir.anyAgent(id)?.name;
+  const nameOf = (id: string) => dir.agentName(id);
   const name = nameOf(task.agentId) ?? t("channel.unknownAgent");
   const ask = () => askToStop(t, task, title, name, stop);
   const working = state === "working";
@@ -180,7 +180,7 @@ function Ended({ task }: { task: EndedTask }) {
             tone={state === "done" ? "ok" : state === "failed" ? "danger" : "muted"}
             numberOfLines={1}
           >
-            {endedText(t, task, meId, (id) => dir.anyAgent(id)?.name)}
+            {endedText(t, task, meId, (id) => dir.agentName(id))}
           </Text>
           <Text variant="small" tone="faint" style={styles.num}>
             {`· ${formatDuration(t, took)}`}
@@ -191,7 +191,7 @@ function Ended({ task }: { task: EndedTask }) {
       now={null}
       plan={null}
       ask={null}
-      request={requestWords(t, task, meId, (id) => dir.anyAgent(id)?.name)}
+      request={requestWords(t, task, meId, (id) => dir.agentName(id))}
       steps={{ calls: 0, live: false, waiting: false }}
       stop={null}
       stopNote={null}

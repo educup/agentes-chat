@@ -564,7 +564,7 @@ export function useThreadOptionRows(of: ThreadOptionsOf | null): [OptionRow[], O
       },
     );
   };
-  const name = mission ? (dir.agentById.get(mission.agentId)?.name ?? "") : "";
+  const name = mission ? (dir.agentName(mission.agentId) ?? "") : "";
   const g = genderOf(name);
   const fail = () => toast({ title: t("mobile.app.failed"), icon: "x" });
   const run = (action: "close" | "reopen" | "archive") =>

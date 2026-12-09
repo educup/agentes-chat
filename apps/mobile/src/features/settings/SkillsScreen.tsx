@@ -1185,7 +1185,7 @@ function InstallSkill({
   const [turnOn, setTurnOn] = useState(true);
   const dir = useDirectory();
   // Only a live agent the server would turn it on for: not one archived or gone since its card.
-  const forName = forAgentId ? dir.agentById.get(forAgentId)?.name : undefined;
+  const forName = forAgentId ? dir.agentName(forAgentId) : undefined;
   const cardLink = forAgentId && forName ? initialUrl?.trim() : undefined;
   const forCard = cardLink !== undefined && url.trim() === cardLink;
   /** The agent what installs from `link` goes on for, when the row shows it and is checked. */

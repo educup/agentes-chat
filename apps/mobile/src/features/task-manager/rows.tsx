@@ -396,7 +396,7 @@ const TaskRow = memo(function TaskRow({
   const title = taskTitle(t, task);
   const line = taskLine(t, i18n.language, task, state, {
     meId,
-    agentName: (id) => dir.anyAgent(id)?.name,
+    agentName: (id) => dir.agentName(id),
     now,
     okWhat,
   });

@@ -174,7 +174,7 @@ function Arrange({ board }: { board: Dashboard }) {
       item.widget.schedule === "manual"
         ? t("widgets.removeConfirm.textManual")
         : t("widgets.removeConfirm.textRoutine", {
-            name: dir.anyAgent(item.widget.agentId)?.name ?? t("channel.unknownAgent"),
+            name: dir.agentName(item.widget.agentId) ?? t("channel.unknownAgent"),
           }),
       [
         { text: t("mobile.common.cancel"), style: "cancel" },

@@ -63,6 +63,7 @@ const NO_ONE: Directory = {
   nameOf: () => "",
   agentLabel: (a) => a.name,
   ownAgents: [],
+  agentName: () => undefined,
 };
 const NO_PEOPLE: RowPeople = { meId: null, myHandle: null, roles: undefined, namesComputers: false };
 

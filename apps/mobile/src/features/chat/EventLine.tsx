@@ -93,7 +93,7 @@ export const EventLine = memo(function EventLine({
   const line = eventLineOf(message, {
     author: dir.nameOf(message.author) || t("channel.unknownAgent"),
     agentByHandle: (handle) => agentsByAnyHandle([...dir.agentById.values()]).get(handle.toLowerCase())?.name ?? null,
-    nameOf: (m) => (m.type === "agent" ? (dir.anyAgent(m.id)?.name ?? null) : (dir.memberById.get(m.id)?.name ?? null)),
+    nameOf: (m) => (m.type === "agent" ? (dir.agentName(m.id) ?? null) : (dir.memberById.get(m.id)?.name ?? null)),
     list: (names) => joinNames(names, t),
   });
   if (!line) return null;

@@ -321,7 +321,7 @@ function useQueueWords() {
   return useMemo(() => {
     const names: QueueNames = {
       viewerId: meId ?? "",
-      agent: (id) => dir.anyAgent(id)?.name,
+      agent: (id) => dir.agentName(id),
       person: (id) => dir.memberById.get(id)?.name,
     };
     return {

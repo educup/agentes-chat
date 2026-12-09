@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { editableFields } from "../../src/features/agents/edit";
+import { personalFormState } from "../../src/features/agents/new-agent";
 import { mentionedAgentIn } from "../../src/features/chat/logic";
 import { mentionOptions } from "../../src/features/chat/mentions";
 import { mayCreate } from "../../src/features/new/logic";
@@ -47,6 +48,13 @@ describe("a mention in a message", () => {
   const byId = new Map([team, anas, brunos].map((a) => [a.id, a]));
   const shared = new Map([["dot", team]]);
 
+  test("after the workspace took @dot, an old @dot names the personal agent it stored by its kept handle", () => {
+    const ceded = { ...anas, handle: "dot-2", previousHandles: ["dot"] };
+    const ids = new Map([team, ceded, brunos].map((a) => [a.id, a]));
+    expect(mentionedAgentIn("dot", ["p1"], ids, shared)?.id).toBe("p1");
+    expect(mentionedAgentIn("dot", [], ids, shared)?.id).toBe("w1");
+  });
+
   test("names the agent the message stored, else the shared one", () => {
     expect(mentionedAgentIn("dot", ["p1"], byId, shared)?.id).toBe("p1");
     expect(mentionedAgentIn("@dot", [], byId, shared)?.id).toBe("w1");
@@ -73,5 +81,14 @@ describe("who makes an agent", () => {
     expect(mayCreate(member, "agent", { personalAgents: true })).toBe(true);
     expect(mayCreate({ ...member, mode: "personal" }, "agent", { personalAgents: true })).toBe(false);
     expect(mayCreate({ ...member, deletion: {} }, "agent", { personalAgents: true })).toBe(false);
+  });
+});
+
+describe("'Para mim' reached by its address (a deep link)", () => {
+  test("shows its form only once the server said it has personal agents", () => {
+    expect(personalFormState({ served: false, known: false, failed: false })).toBe("loading");
+    expect(personalFormState({ served: false, known: true, failed: false })).toBe("unsupported");
+    expect(personalFormState({ served: false, known: false, failed: true })).toBe("unsupported");
+    expect(personalFormState({ served: true, known: true, failed: false })).toBe("form");
   });
 });

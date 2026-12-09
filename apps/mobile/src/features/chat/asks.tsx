@@ -260,7 +260,7 @@ function SecretProbe({ request: s, messageId, order }: { request: SecretRequest;
   const dir = useDirectory();
   const expired = useExpired(s.expiresAt);
   const waits = s.status === "pending" && !expired && s.requestedForUserId === meId;
-  const agent = dir.anyAgent(s.agentId)?.name ?? t("channel.unknownAgent");
+  const agent = dir.agentName(s.agentId) ?? t("channel.unknownAgent");
   const what = secretLabel(t, s, agent);
   const ask = waits ? { id: s.id, kind: "secret" as const, agentId: s.agentId, what, messageId, order } : null;
   return <Report id={s.id} ask={ask} />;
@@ -1110,7 +1110,7 @@ export function AskBar({
   const parts = markedParts(sentence);
   const plain = parts.map((p) => p.text).join("");
   const stops = lineStops(
-    workingEntries(runs, consults, (id) => dir.agentById.get(id)?.name ?? ""),
+    workingEntries(runs, consults, (id) => dir.agentName(id) ?? ""),
     runs,
     canStop,
   );

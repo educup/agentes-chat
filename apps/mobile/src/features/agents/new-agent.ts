@@ -33,6 +33,14 @@ export const NEW_AGENT_CARD_HREF = "/new-agent/card";
 export const NEW_PERSONAL_AGENT_HREF = "/new-agent/personal";
 
 /**
+ * What "Para mim" shows (ADR 0283 §11): its form only on a server that said it has personal agents (`api` 3), which
+ * an older one, dropping `scope`, would turn into a workspace agent; its rows' shape while the server hasn't answered;
+ * the words that it can't here once it has (or failed to).
+ */
+export const personalFormState = (s: { served: boolean; known: boolean; failed: boolean }) =>
+  s.served ? "form" : s.known || s.failed ? "unsupported" : "loading";
+
+/**
  * Its @ in the chat: from the name, the next free one when that is taken (the card says so). A proposal keeps the @
  * it named while its name stays.
  */

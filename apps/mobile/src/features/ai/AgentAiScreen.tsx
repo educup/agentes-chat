@@ -810,7 +810,7 @@ export function AgentModelScreen({ agentId, scope }: { agentId: string; scope?: 
   const c = useColors();
   const insets = useSafeAreaInsets();
   const dir = useDirectory();
-  const g = agentGrammar(dir.agentById.get(agentId)?.name ?? "");
+  const g = agentGrammar(dir.agentName(agentId) ?? "");
   const brain = useAgentBrain(orgId, agentId, true, false, scope);
   const pull = usePullRefresh(brain.refetch);
   const { pending, save } = useSaveBrain(agentId, scope);

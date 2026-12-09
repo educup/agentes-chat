@@ -170,7 +170,7 @@ export function ChannelMembersScreen({ channelId }: { channelId: string }) {
       i18n.language,
       presence.agent(id)?.work,
       {
-        agentName: (x) => dir.agentById.get(x)?.name,
+        agentName: (x) => dir.agentName(x),
         channelName: (x) => channelsById.get(x)?.name,
         here: channelId,
       },

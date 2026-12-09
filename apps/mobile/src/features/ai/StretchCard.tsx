@@ -29,7 +29,7 @@ export function StretchCard({ message: m }: { message: Message }) {
   const [pending, setPending] = useState(false);
   const card = stretchCardOf(m.meta);
   if (!card || m.author.type !== "agent") return null;
-  const names = card.agentIds.map((id) => dir.agentById.get(id)?.name ?? t("channel.unknownAgent"));
+  const names = card.agentIds.map((id) => dir.agentName(id) ?? t("channel.unknownAgent"));
   const continued = card.state === "continued";
   const by = card.continuedByUserId;
   const time = card.continuedAt ? clockAt(i18n.language, card.continuedAt) : "";

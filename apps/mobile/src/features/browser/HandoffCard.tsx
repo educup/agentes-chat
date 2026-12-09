@@ -64,7 +64,7 @@ export function HandoffCard({ handoff: fromMessage }: { handoff: BrowserHandoff 
 
   // Over: the same request card, what was asked still its words, and how it ended and who did it where its buttons were.
   if (state === "done" || state === "failed" || state === "expired" || state === "cancelled" || state === "withdrawn") {
-    const name = dir.agentById.get(h.agentId)?.name ?? t("channel.unknownAgent");
+    const name = dir.agentName(h.agentId) ?? t("channel.unknownAgent");
     const g = agentGrammar(name);
     const time = h.resolvedAt ? when.short(h.resolvedAt) : "";
     const helper = h.controllerUserId ? dir.memberById.get(h.controllerUserId)?.name : undefined;
@@ -132,7 +132,7 @@ export function HandoffCard({ handoff: fromMessage }: { handoff: BrowserHandoff 
   if (state === "waiting") {
     return <HandoffAsk handoff={h} desktop={desktop} opensScreen={opensScreen} claim={openId === h.id} />;
   }
-  const name = dir.agentById.get(h.agentId)?.name ?? t("channel.unknownAgent");
+  const name = dir.agentName(h.agentId) ?? t("channel.unknownAgent");
   const helper = h.controllerUserId ? dir.memberById.get(h.controllerUserId)?.name : undefined;
   const mine = state === "mine";
   return (
@@ -326,7 +326,7 @@ export function useNotNow(h: BrowserHandoff | null, onDone?: () => void) {
   const toast = useToast();
   const sheet = useSheet();
   const actions = useBrowserHandoffActions(orgId);
-  const name = (h && dir.agentById.get(h.agentId)?.name) ?? "";
+  const name = (h && dir.agentName(h.agentId)) ?? "";
   const g = genderOf(name);
   // Pressed through a `Button`, which gives the press's haptic.
   return () => {

@@ -88,7 +88,7 @@ export function ApprovalSheet({
   const c = useColors();
   const approval = useApproval(orgId, id);
   const a = approval.data ? asOfNow(approval.data, now) : undefined;
-  const name = (a && dir.agentById.get(a.agentId)?.name) || t("channel.unknownAgent");
+  const name = (a && dir.agentName(a.agentId)) || t("channel.unknownAgent");
   const [refusing, setRefusing] = useState(startRefusing);
 
   let body: ReactNode;

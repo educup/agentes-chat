@@ -69,7 +69,7 @@ export function FileTalkLine({
   const foldSide = useFoldRoom();
 
   const line = useMemo(() => {
-    const entries = workingEntries(runs, [], (id) => dir.anyAgent(id)?.name ?? "");
+    const entries = workingEntries(runs, [], (id) => dir.agentName(id) ?? "");
     const agent = entries.find((e) => e.type === "agent");
     const last = messages.at(-1);
     return talkLine({

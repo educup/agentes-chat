@@ -162,7 +162,7 @@ function SettingsRow({
         delegate,
         meId ?? null,
         (id) => dir.memberById.get(id)?.name,
-        dir.anyAgent(delegate.agentId)?.name ?? "",
+        dir.agentName(delegate.agentId) ?? "",
       )
     : null;
   const byRightHand = delegated && (delegate?.state === "approved" || delegate?.state === "undone");

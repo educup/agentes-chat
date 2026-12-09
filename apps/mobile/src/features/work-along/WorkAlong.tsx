@@ -138,7 +138,7 @@ export function WorkAlongLine({ lead, others, inline = false }: { lead: WorkItem
   const agent = dir.anyAgent(lead.agentId);
   // An agent the directory doesn't know yet (just made, or gone) still reads as a sentence.
   const name = agent?.name ?? t("mobile.along.agent");
-  const forName = lead.forAgentId ? dir.anyAgent(lead.forAgentId)?.name : undefined;
+  const forName = lead.forAgentId ? dir.agentName(lead.forAgentId) : undefined;
   const words = alongWords(t, lead, name, forName);
   // A long name or title gives way ("…"), the words between them and a short name stay whole: "Ada · ajudando o
   // Bartolomeu…".
@@ -267,7 +267,7 @@ function useRunMenu() {
       router.push(alongHref(lead, 0));
       return;
     }
-    const name = dir.anyAgent(task.agentId)?.name || t("mobile.along.agent");
+    const name = dir.agentName(task.agentId) || t("mobile.along.agent");
     chooseAction(
       words,
       items.map((item) =>

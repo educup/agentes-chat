@@ -53,7 +53,7 @@ export function LocationCard({ question }: { question: AgentQuestion }) {
   const [busy, setBusy] = useState<"share" | "decline" | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
   const q = answered ?? question;
-  const agentName = dir.anyAgent(q.agentId)?.name ?? t("channel.unknownAgent");
+  const agentName = dir.agentName(q.agentId) ?? t("channel.unknownAgent");
 
   const ended = (err: unknown, failed: string) => {
     if ((err as { status?: number }).status !== 409) return toast({ title: failed, icon: "x" });

@@ -223,7 +223,7 @@ function ApprovalGroupAsk({ items }: { items: Approval[] }) {
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const first = items[0];
   if (!first) return null;
-  const name = dir.agentById.get(first.agentId)?.name ?? "";
+  const name = dir.agentName(first.agentId) ?? "";
   const g = genderOf(name);
   const waiting = items.filter((a) => a.status === "pending");
   const { ids, waiting: count, blocked } = approveAllScope(items);
@@ -597,7 +597,7 @@ function ApprovalAsk({ approval: a }: { approval: Approval }) {
   // The same approving as Atividade's card: the haptic, the toast saying what follows; refusing asks once, in the
   // system's alert, with the reason optional.
   const { approve, pending, high } = useApproveNow(a, () => asks?.settle(a.id));
-  const agentName = dir.agentById.get(a.agentId)?.name ?? "";
+  const agentName = dir.agentName(a.agentId) ?? "";
   const { refuse, pending: refusing } = useRefuseApproval(a, () => asks?.settle(a.id));
   const more = useApprovalEntries(a, agentName, () => approve(true));
   const tint = useAskTint(a.agentId);
@@ -748,7 +748,7 @@ export function QuestionCard({ question, asker }: { question: AgentQuestion; ask
         answer={{
           done: q.answer !== null && !q.withdrawn && !q.dismissed,
           words: q.withdrawn
-            ? t("question.withdrawn", agentGrammar(dir.anyAgent(q.agentId)?.name ?? t("channel.unknownAgent")))
+            ? t("question.withdrawn", agentGrammar(dir.agentName(q.agentId) ?? t("channel.unknownAgent")))
             : q.dismissed
               ? who
                 ? t("question.dismissed", { name: who })
@@ -1067,7 +1067,7 @@ export function ThreadReplyingLink({
   const label = t("threads.line.replying", {
     count: agentIds.length,
     names: joinNames(
-      agentIds.map((id) => dir.agentById.get(id)?.name ?? ""),
+      agentIds.map((id) => dir.agentName(id) ?? ""),
       t,
     ),
   });

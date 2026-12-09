@@ -118,7 +118,11 @@ export function rowFacts(r: ConversationRow, agent: AgentRowState | undefined, c
           t,
           locale,
           agentShown?.work ?? null,
-          { agentName: (id) => dir.agentById.get(id)?.name, channelName: ctx.channelName, here: null },
+          {
+            agentName: (id) => dir.nameOf({ type: "agent", id }) || undefined,
+            channelName: ctx.channelName,
+            here: null,
+          },
           now,
         )
       : null;

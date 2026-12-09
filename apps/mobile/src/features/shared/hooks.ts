@@ -83,6 +83,8 @@ export interface Directory {
   agentLabel: (a: Partial<Pick<Agent, "scope" | "ownerUserId" | "ownerName">> & { name: string }) => string;
   /** The reader's own personal agents (ADR 0283): the picker's and the chats' "Seus agentes". */
   ownAgents: Agent[];
+  /** An agent's name by id as `agentLabel` shows it (a former one's too); undefined for none known. */
+  agentName: (id: string) => string | undefined;
 }
 
 /** Stands for a list not loaded yet, as a key of `directories` and as the empty list itself. */
@@ -90,7 +92,7 @@ const NO_AGENTS: Agent[] = [];
 const NO_FORMER: FormerAgent[] = [];
 const NO_MEMBERS: Member[] = [];
 
-type DirectoryMaps = Omit<Directory, "loading" | "agentLabel" | "ownAgents">;
+type DirectoryMaps = Omit<Directory, "loading" | "agentLabel" | "ownAgents" | "agentName">;
 
 /** One set of lists' directory: its maps, and the object handed out by who reads it, in which language, loading or not. */
 interface KeptDirectory {
@@ -165,6 +167,10 @@ function directoryOf(
     loading,
     agentLabel,
     ownAgents: ownPersonalAgents(agents, reader.meId),
+    agentName: (id) => {
+      const a = maps.anyAgent(id);
+      return a ? agentLabel(a) : undefined;
+    },
     nameOf: (who) => {
       if (who?.type !== "agent" || !who.id) return maps.nameOf(who);
       const a = maps.anyAgent(who.id);

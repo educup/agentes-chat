@@ -443,7 +443,7 @@ function DecidedRequests() {
           accessibilityRole="button"
           divider={i > 0}
           leading={<AgentFace agentId={a.agentId} size={LIST_AVATAR} live={false} />}
-          title={dir.agentById.get(a.agentId)?.name ?? t("channel.unknownAgent")}
+          title={dir.agentName(a.agentId) ?? t("channel.unknownAgent")}
           time={when.short(a.decidedAt ?? a.expiresAt)}
           // How it ended, in one word after what it was.
           sub={[approvalTitle(t, a), t(`approvals.status.${stateOf(a)}`)].join(" · ")}
