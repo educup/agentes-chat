@@ -49,6 +49,13 @@ export const emptyEndpointDraft = (): EndpointDraft => ({
   models: [],
 });
 
+/** A different endpoint can list different windows for the same ids. Typed values still belong to the draft. */
+export function updateEndpointDraft(draft: EndpointDraft, patch: Partial<EndpointDraft>): EndpointDraft {
+  const next = { ...draft, ...patch };
+  if (next.style === draft.style && next.baseURL.trim() === draft.baseURL.trim()) return next;
+  return { ...next, models: next.models.map(({ listedWindow: _listed, ...model }) => model) };
+}
+
 /** The address field's example, as each API's SDK takes it. */
 export const endpointBaseExample = (style: EndpointStyle) =>
   style === "anthropic" ? "https://api.example.com/anthropic" : "https://api.example.com/v1";
