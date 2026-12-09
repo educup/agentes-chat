@@ -1949,6 +1949,7 @@
     }
   },
   "desktopNotice": {
+    "issue_assigned": "你收到了一项任务",
     "mention": "有人提及了你",
     "dm": "新私信",
     "agent_reply": "智能体回复了",

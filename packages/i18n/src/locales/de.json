@@ -2033,6 +2033,7 @@
     }
   },
   "desktopNotice": {
+    "issue_assigned": "Ihnen wurde eine Aufgabe zugewiesen",
     "mention": "Du wurdest erwähnt",
     "dm": "Neue Direktnachricht",
     "agent_reply": "Ein Agent hat geantwortet",

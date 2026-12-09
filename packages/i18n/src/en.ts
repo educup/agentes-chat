@@ -2246,6 +2246,7 @@ export const en = {
   },
   // The desktop app's notifications while its window is in the background (lib/desktop.ts `desktopNotice`).
   desktopNotice: {
+    issue_assigned: "A task was assigned to you",
     mention: "You were mentioned",
     dm: "New direct message",
     agent_reply: "An agent replied",

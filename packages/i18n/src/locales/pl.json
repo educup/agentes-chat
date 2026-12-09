@@ -2181,6 +2181,7 @@
     }
   },
   "desktopNotice": {
+    "issue_assigned": "Przypisano Ci zadanie",
     "mention": "Ktoś cię wspomniał",
     "dm": "Nowa wiadomość bezpośrednia",
     "agent_reply": "Agent odpowiedział",

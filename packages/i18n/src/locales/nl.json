@@ -2030,6 +2030,7 @@
     }
   },
   "desktopNotice": {
+    "issue_assigned": "Er is een taak aan je toegewezen",
     "mention": "Je bent vermeld",
     "dm": "Nieuw direct bericht",
     "agent_reply": "Een agent heeft geantwoord",

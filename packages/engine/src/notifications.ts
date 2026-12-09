@@ -896,17 +896,22 @@ function failuresOf(r: Row): RunFailure[] {
 
 const hasFailure = (key: string) => sql`${notifications.latest}->'failures' @> ${JSON.stringify([{ key }])}::jsonb`;
 
-async function publishRow(deps: NotificationDeps, row: Row, fresh = false) {
+async function publishRow(deps: NotificationDeps, row: Row, fresh = false, pushKey?: string) {
+  const now = nowOf(deps);
+  const prefs = fresh ? await readNoticePrefs(deps.db, row.orgId, row.userId) : undefined;
   const alert =
-    fresh &&
-    !(row.snoozedUntil && row.snoozedUntil > nowOf(deps)) &&
-    noticeOn(await readNoticePrefs(deps.db, row.orgId, row.userId), row.kind, row.waiting, row.latest);
+    prefs !== undefined &&
+    !(row.snoozedUntil && row.snoozedUntil > now) &&
+    noticeOn(prefs, row.kind, row.waiting, row.latest);
   await publishUserEvent(deps.pubsub, row.orgId, row.userId, {
     type: "notification.upserted",
     notification: notificationView(row),
     alert,
+    ...(alert && pushKey ? { fresh: true } : {}),
   });
   await publishCounts(deps, row.orgId, row.userId);
+  if (alert && pushKey)
+    await enqueuePush(deps.db, row, now, prefs, `push.send:${row.id}:activity:${pushKey}`).catch(() => false);
 }
 
 /**
@@ -962,7 +967,7 @@ export async function joinRunFailure(
     })
     .where(eq(notifications.id, open.id))
     .returning();
-  if (row) await publishRow(deps, row);
+  if (row) await publishRow(deps, row, true);
   return true;
 }
 
@@ -1137,13 +1142,13 @@ export async function remindNotifications(
 }
 
 /**
- * An open notification says something else now (what it lists changed): rewritten where it stands, with no push.
- * `unread`: it gained something the person has not seen, so it comes back unread and on top.
+ * An open notification can change quietly. A `freshKey` identifies a new event: the row returns unread,
+ * and device alerts deduplicate by that key.
  */
 export async function rewriteNotification(
   deps: NotificationDeps,
   id: string,
-  next: { count: number; source: NotificationSource; latest: NotificationLatest; unread?: boolean },
+  next: { count: number; source: NotificationSource; latest: NotificationLatest; freshKey?: string },
 ): Promise<void> {
   const [row] = await deps.db
     .update(notifications)
@@ -1151,11 +1156,11 @@ export async function rewriteNotification(
       count: next.count,
       source: compact(next.source) as Record<string, unknown>,
       latest: compact(next.latest) as Record<string, unknown>,
-      ...(next.unread ? { readAt: null, updatedAt: nowOf(deps) } : {}),
+      ...(next.freshKey ? { readAt: null, updatedAt: nowOf(deps) } : {}),
     })
     .where(and(eq(notifications.id, id), isNull(notifications.doneAt)))
     .returning();
-  if (row) await publishRow(deps, row, next.unread);
+  if (row) await publishRow(deps, row, !!next.freshKey, next.freshKey);
 }
 
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);

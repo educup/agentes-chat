@@ -292,6 +292,47 @@ export const MENTION = new RegExp(
   "giu",
 );
 
+/** A chat message's active @tokens. Blocks and inline spans follow the renderer, with quotations and links inert. */
+export function renderedMentionHandles(source: string): string[] {
+  if (!source.includes("@")) return [];
+  const found = new Set<string>();
+  const plain = (text: string) => {
+    for (const match of text.matchAll(MENTION)) {
+      const after = text.slice((match.index ?? 0) + match[0].length);
+      if (match[2] && !/^(?:\/|\.[\p{L}\p{N}]|[\p{L}\p{M}\p{N}])/u.test(after)) found.add(match[2].toLowerCase());
+    }
+  };
+  const inline = (text: string) => {
+    let rest = text;
+    while (rest) {
+      const token = rest.match(INLINE);
+      if (token?.index === undefined) {
+        plain(rest);
+        break;
+      }
+      plain(rest.slice(0, token.index));
+      if (token[2] || token[7]) inline(token[0].slice(2, -2));
+      else if (token[3]) inline(token[0].slice(1, -1));
+      rest = rest.slice(token.index + token[0].length);
+    }
+  };
+  const blocks = (body: string) => {
+    for (const block of parseMarkdown(body, { breaks: true, details: true })) {
+      if (block.type === "paragraph" || block.type === "heading") inline(block.text);
+      else if (block.type === "list") block.items.forEach(inline);
+      else if (block.type === "table") {
+        block.header.forEach(inline);
+        for (const row of block.rows) row.forEach(inline);
+      } else if (block.type === "details") {
+        inline(block.summary);
+        blocks(block.body);
+      }
+    }
+  };
+  blocks(source);
+  return [...found];
+}
+
 /** The first of `agents` a text @mentions, ignoring case as the backend does; undefined when it names none of them. */
 export function firstMentioned<A extends { handle: string }>(text: string, agents: readonly A[]): A | undefined {
   for (const m of text.matchAll(MENTION)) {

@@ -2103,6 +2103,7 @@
     }
   },
   "desktopNotice": {
+    "issue_assigned": "Te asignaron una tarea",
     "mention": "Te mencionaron",
     "dm": "Nuevo mensaje directo",
     "agent_reply": "Un agente respondió",

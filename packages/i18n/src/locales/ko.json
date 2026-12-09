@@ -1949,6 +1949,7 @@
     }
   },
   "desktopNotice": {
+    "issue_assigned": "작업이 할당되었습니다",
     "mention": "나를 멘션했어요",
     "dm": "새 다이렉트 메시지",
     "agent_reply": "에이전트가 답장했어요",

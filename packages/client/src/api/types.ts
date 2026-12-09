@@ -8824,6 +8824,8 @@ export type NotificationEvent =
       notification: AppNotification;
       /** Whether it reaches my devices as a notification, by my choices (ADR 0071 §8); absent from older servers. */
       alert?: boolean;
+      /** A new event in a grouped row that warrants a new device alert. */
+      fresh?: boolean;
     }
   | { type: "notification.removed"; id: string }
   | ({ type: "notification.counts" } & NotificationCount);

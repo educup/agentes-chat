@@ -2103,6 +2103,7 @@
     }
   },
   "desktopNotice": {
+    "issue_assigned": "Ti è stata assegnata un’attività",
     "mention": "Ti hanno menzionato",
     "dm": "Nuovo messaggio diretto",
     "agent_reply": "Un agente ha risposto",

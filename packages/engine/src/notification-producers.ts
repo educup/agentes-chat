@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray, isNotNull, isNull, rowsOf, schema, sql } from "@agenteschat/db";
 import { appLocale } from "@agenteschat/i18n/locale";
 import type { PlanModel } from "@agenteschat/providers/plans";
+import { renderedMentionHandles } from "@agenteschat/ui/markdown";
 import { approvalCardThreads, approvalOriginOf, notifiedIds } from "./approvals";
 import { agentManagerIds, agentOwnerIds, OWNER_COLUMNS } from "./audience";
 import { recordAudit } from "./audit";
@@ -274,10 +275,21 @@ export async function notifyMessage(deps: NotificationDeps, orgId: string, messa
     const news = message.authorType === "person" || meta.agentDm || meta.routine || meta.viaRoutine || unasked;
     if (!news && !message.mentionedUserIds.length) return;
     const others = await db
-      .select({ userId: channelMembers.userId })
+      .select({ userId: organizationMembers.userId, handle: organizationMembers.handle })
       .from(channelMembers)
-      .where(and(eq(channelMembers.channelId, message.channelId), isNotNull(channelMembers.userId)));
-    const to = others.flatMap((o) => (o.userId && o.userId !== authorUser ? [o.userId] : []));
+      .innerJoin(
+        organizationMembers,
+        and(eq(organizationMembers.orgId, orgId), eq(organizationMembers.userId, channelMembers.userId)),
+      )
+      .where(eq(channelMembers.channelId, message.channelId));
+    const recipients = others.filter((member) => member.userId !== authorUser);
+    const active = new Set(renderedMentionHandles(message.body));
+    const mentioned = new Set(
+      recipients.flatMap(({ userId, handle }) =>
+        handle && active.has(handle) && message.mentionedUserIds.includes(userId) ? [userId] : [],
+      ),
+    );
+    const to = recipients.map(({ userId }) => userId);
     const notice = {
       orgId,
       kind: "dm" as const,
@@ -285,7 +297,6 @@ export async function notifyMessage(deps: NotificationDeps, orgId: string, messa
       actor,
       source: where,
     };
-    const mentioned = new Set(message.mentionedUserIds);
     await notify(deps, {
       ...notice,
       userIds: to.filter((id) => mentioned.has(id)),

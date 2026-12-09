@@ -2108,6 +2108,7 @@
     }
   },
   "desktopNotice": {
+    "issue_assigned": "Une tâche vous a été attribuée",
     "mention": "Quelqu'un vous a mentionné",
     "dm": "Nouveau message direct",
     "agent_reply": "Un agent a répondu",

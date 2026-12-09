@@ -1949,6 +1949,7 @@
     }
   },
   "desktopNotice": {
+    "issue_assigned": "タスクが割り当てられました",
     "mention": "メンションされました",
     "dm": "新しいダイレクトメッセージ",
     "agent_reply": "エージェントが返信しました",

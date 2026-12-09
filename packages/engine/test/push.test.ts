@@ -43,6 +43,7 @@ import {
   registerPushDevice,
   remindNotifications,
   renderPush,
+  rewriteNotification,
   sealSecret,
   setApprovalWording,
   setNoticePref,
@@ -470,6 +471,8 @@ describe("push delivery", () => {
 
     const dm = await openDm(f.db, f.owner.id, f.org.id, { userId: bia.id });
     await postPersonMessage(deps(), f.owner.id, f.org.id, dm.id, { body: "Daily update" });
+    await postPersonMessage(deps(), f.owner.id, f.org.id, dm.id, { body: "Example `@bia`" });
+    await postPersonMessage(deps(), f.owner.id, f.org.id, dm.id, { body: "> @bia quoted" });
     await postPersonMessage(deps(), f.owner.id, f.org.id, dm.id, { body: "@bia could you review?" });
     await postPersonMessage(deps(), f.owner.id, f.org.id, f.general.id, { body: "@bia please review" });
     await notify(deps(), { ...base, kind: "agent_question", waiting: true, groupKey: "question:one" });
@@ -483,6 +486,8 @@ describe("push delivery", () => {
     expect(live).toContainEqual(["routine_failed", false]);
     expect(live.filter(([kind]) => kind === "dm")).toEqual([
       ["dm", false],
+      ["dm", false],
+      ["dm", false],
       ["dm", true],
     ]);
     expect(live).toContainEqual(["agent_question", true]);
@@ -493,9 +498,36 @@ describe("push delivery", () => {
       "agent_reply",
       "dm",
       "dm",
+      "dm",
+      "dm",
       "mention",
       "routine_failed",
     ]);
+  });
+
+  test("new team-watch activity queues one push per problem while a quiet rewrite queues none", async () => {
+    f = await setup();
+    const { bia, push, drain } = await withPhone();
+    await setNoticePref(f.db, f.org.id, bia.id, "mentionsAndRequestsOnly", true);
+    const [row] = await notify(deps(), {
+      orgId: f.org.id,
+      userIds: [bia.id],
+      kind: "team_watch",
+      groupKey: "watch:plan",
+      waiting: true,
+      source: {},
+      latest: { text: "One plan is waiting" },
+    });
+    if (!row) throw new Error("no row");
+    await drain();
+    const update = { count: 2, source: {}, latest: { text: "Two plans are waiting" } };
+    await rewriteNotification(deps(), row.id, update);
+    await drain();
+    expect(push.sent).toHaveLength(1);
+    await rewriteNotification(deps(), row.id, { ...update, freshKey: "plan-2" });
+    await rewriteNotification(deps(), row.id, { ...update, freshKey: "plan-2" });
+    await drain();
+    expect(push.sent.map((notice) => notice.data?.kind)).toEqual(["team_watch", "team_watch"]);
   });
 
   test("categories: anything waiting is `waiting`; unknown kinds and stored junk notify nothing", () => {

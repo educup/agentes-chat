@@ -2025,6 +2025,7 @@
     }
   },
   "desktopNotice": {
+    "issue_assigned": "Size bir görev atandı",
     "mention": "Sizden bahsedildi",
     "dm": "Yeni doğrudan mesaj",
     "agent_reply": "Bir ajan yanıt verdi",

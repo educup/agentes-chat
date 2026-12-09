@@ -4975,6 +4975,9 @@
   "onboarding.member.laterShort": {
     "value": "Not now"
   },
+  "desktopNotice.issue_assigned": {
+    "value": "A task was assigned to you"
+  },
   "desktopNotice.mention": {
     "value": "You were mentioned"
   },

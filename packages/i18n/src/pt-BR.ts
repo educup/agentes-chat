@@ -2164,6 +2164,7 @@ export const ptBR = {
   /** The desktop app's right click (lib/context-menu.ts). */
   // The desktop app's notifications while its window is in the background (lib/desktop.ts `desktopNotice`).
   desktopNotice: {
+    issue_assigned: "Uma tarefa foi atribuída a você",
     mention: "Mencionaram você",
     dm: "Mensagem direta nova",
     agent_reply: "Um agente respondeu",

@@ -104,6 +104,7 @@ const NOTICE_KINDS = [
   "agent_reply",
   "agent_question",
   "approval",
+  "issue_assigned",
   "mission_stopped",
   "routine_failed",
   "run_failed",
@@ -133,8 +134,9 @@ export function desktopNotice(
   orgId: string,
   n: AppNotification,
   agentName?: (agentId: string) => string | undefined,
+  event: { alert?: boolean; fresh?: boolean } = {},
 ): { title: string; body: string; path: string; phoneId?: string } | null {
-  if (n.readAt || n.doneAt || n.count > 1) return null;
+  if (event.alert === false || n.readAt || n.doneAt || (n.count > 1 && !event.fresh)) return null;
   const device = n.kind === "device.in_use" ? deviceNoticeOf(n) : null;
   if (device?.phoneId) {
     const agent = device.agentId ? agentName?.(device.agentId) : undefined;
