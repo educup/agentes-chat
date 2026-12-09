@@ -18,7 +18,7 @@ import { plainLine, plainLines } from "@agenteschat/ui/markdown";
 import { getAgent } from "./agents";
 import { audienceError, canTalkTo, speakerFor } from "./audience";
 import { recordAudit } from "./audit";
-import { runAuthorityById, runPerson, UUID } from "./authority";
+import { runAuthorityById, UUID } from "./authority";
 import { requireChannelAccess } from "./channels";
 import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import {
@@ -53,6 +53,7 @@ import { membersWhoMaySql } from "./permissions";
 import { queueTaskCheck, queueTaskEnd, tellTaskEnd } from "./right-hand-follow";
 import { fireRoutineEvent } from "./routines";
 import { agentSearchChannels, enqueueIndex, registerDocumentBuilder } from "./search";
+import { accountInUse } from "./standing";
 import { AUDIENCE_MAX, type Audience, admitTaskAgents, fileConversationReaderSql, taskSeenSql } from "./task-access";
 import {
   ensureTaskConversation,
@@ -439,12 +440,65 @@ async function agentReaches(db: Database, actor: AgentActor, orgId: string, t: T
   return row?.yes === true || row?.yes === "t";
 }
 
-/** By id, an agent working for a person also reaches what that person reaches (ADR 0151). */
+/** A routine has task access only through a DM that its creator still shares with the running agent. */
+async function taskReader(db: Database, actor: AgentActor, orgId: string) {
+  if (!actor.runId) return null;
+  const authority = await runAuthorityById(db, orgId, actor.runId);
+  if (authority.personId) {
+    const userId = authority.personId;
+    return (await getMembership(db, userId, orgId)) ? { kind: "person" as const, userId } : null;
+  }
+  if (authority.kind !== "routine" || !authority.brief) return null;
+  const { brief } = authority;
+  const userId = brief.creatorUserId;
+  if (!userId || brief.webhook || brief.widget || brief.toDrive) return null;
+  const channelId = brief.deliverTo.channelId;
+  // Read memberships fresh: a run may have queued before someone left or the DM gained another reader.
+  const members = await db
+    .select({ userId: channelMembers.userId, agentId: channelMembers.agentId })
+    .from(channelMembers)
+    .innerJoin(channels, and(eq(channels.id, channelMembers.channelId), eq(channels.orgId, channelMembers.orgId)))
+    .innerJoin(agentRuns, eq(agentRuns.orgId, channels.orgId))
+    .innerJoin(
+      organizationMembers,
+      and(eq(organizationMembers.orgId, channels.orgId), eq(organizationMembers.userId, userId)),
+    )
+    .innerJoin(schema.users, eq(schema.users.id, organizationMembers.userId))
+    .where(
+      and(
+        eq(channels.orgId, orgId),
+        eq(channels.id, channelId),
+        eq(channels.kind, "dm"),
+        eq(agentRuns.id, actor.runId),
+        eq(agentRuns.agentId, actor.agentId),
+        eq(agentRuns.channelId, actor.channelId),
+        accountInUse,
+      ),
+    );
+  return members.length === 2 &&
+    members.some((m) => m.userId === userId) &&
+    members.some((m) => m.agentId === actor.agentId)
+    ? { kind: "routine" as const, userId, channelId }
+    : null;
+}
+
+/** A routine may reach tasks restricted to its creator alone (ADR 0289). */
+function routineSees(reader: { userId: string; channelId: string }, task: TaskScope) {
+  return (
+    task.restricted &&
+    task.audienceUserIds.length === 1 &&
+    task.audienceUserIds[0] === reader.userId &&
+    (!task.channelId || task.channelId === reader.channelId)
+  );
+}
+
+/** By id, an agent also reaches what the person behind it (or its private routine) may see. */
 export async function canSee(db: Database, actor: IssueActor, orgId: string, t: TaskRef) {
   if (actor.type === "person") return personSees(db, actor.userId, orgId, t);
   if (await agentReaches(db, actor, orgId, t)) return true;
-  const person = await runPerson(db, orgId, actor.runId);
-  return person !== null && personSees(db, person, orgId, t);
+  const reader = await taskReader(db, actor, orgId);
+  if (!reader) return false;
+  return reader.kind === "routine" ? routineSees(reader, t) : personSees(db, reader.userId, orgId, t);
 }
 
 /**
@@ -1171,17 +1225,25 @@ export async function listIssues(
     .orderBy(sql`${issues.status} in ('done', 'canceled')`, desc(issues.updatedAt))
     .limit(Math.min(500, filters.limit ?? 200));
   if (actor.type === "person") return views(db, rows, actor.userId);
-  const person = await runPerson(db, orgId, actor.runId);
-  const shared = person
-    ? await seenByConversation(
-        db,
-        person,
-        actor.channelId,
-        rows.map((r) => r.id),
-      )
-    : new Set<string>();
+  const reader = await taskReader(db, actor, orgId);
+  const shared =
+    reader?.kind === "person"
+      ? await seenByConversation(
+          db,
+          reader.userId,
+          actor.channelId,
+          rows.map((r) => r.id),
+        )
+      : new Set<string>();
   const visible: IssueRow[] = [];
-  for (const r of rows) if (shared.has(r.id) || (await agentReaches(db, actor, orgId, r))) visible.push(r);
+  for (const r of rows) {
+    if (
+      shared.has(r.id) ||
+      (reader?.kind === "routine" && routineSees(reader, r)) ||
+      (await agentReaches(db, actor, orgId, r))
+    )
+      visible.push(r);
+  }
   return views(db, visible);
 }
 
