@@ -1,3 +1,4 @@
+import { EVERYONE_WORDS } from "@agenteschat/i18n/everyone";
 import type { TFunction } from "i18next";
 import type { AgentAudience } from "../api/types";
 import type { Level } from "./access-levels";
@@ -275,16 +276,30 @@ export function freeHandle(handle: string, taken: Set<string>) {
 /**
  * The handles an agent can't take: the other agents' (with the ones they had before a rename, which still name
  * them) and people's. `exceptAgentId`: the agent being renamed, which may take one of its own back.
+ *
+ * Two namespaces (ADR 0283 §3): a workspace agent's (`personalOwner` absent) never counts a personal agent's handle,
+ * which cedes to it; a personal agent of `personalOwner` can't take a shared one, an everyone word, nor another of
+ * that owner's personal agents' handles.
  */
 export function takenHandles(
-  agents: readonly { id: string; handle: string; previousHandles?: string[] }[],
+  agents: readonly {
+    id: string;
+    handle: string;
+    previousHandles?: string[];
+    scope?: string;
+    ownerUserId?: string | null;
+  }[],
   people: readonly { handle?: string | null }[],
   exceptAgentId?: string,
+  personalOwner?: string | null,
 ): Set<string> {
+  const counts = (a: (typeof agents)[number]) =>
+    a.scope !== "personal" || (!!personalOwner && a.ownerUserId === personalOwner);
   return new Set(
     [
-      ...agents.flatMap((a) => (a.id === exceptAgentId ? [] : [a.handle, ...(a.previousHandles ?? [])])),
+      ...agents.flatMap((a) => (a.id === exceptAgentId || !counts(a) ? [] : [a.handle, ...(a.previousHandles ?? [])])),
       ...people.flatMap((p) => (p.handle ? [p.handle] : [])),
+      ...(personalOwner ? EVERYONE_WORDS : []),
     ].map((h) => h.toLowerCase()),
   );
 }

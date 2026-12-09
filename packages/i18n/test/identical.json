@@ -701,7 +701,8 @@
       "plugins.appStoreConnect.name",
       "plugins.googlePlay.name",
       "plugins.kind.plugin",
-      "plugins.settings.title"
+      "plugins.settings.title",
+      "personalAgents.chip"
     ],
     "fr": [
       "aiHub.detail.agents",

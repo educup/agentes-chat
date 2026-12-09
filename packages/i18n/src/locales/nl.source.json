@@ -6460,6 +6460,45 @@
   "sidebarAgents.personalOf": {
     "value": "{{name}} ({{owner}}'s)"
   },
+  "personalAgents.yours": {
+    "value": "Your agents"
+  },
+  "personalAgents.chip": {
+    "value": "Personal"
+  },
+  "personalAgents.chipOf": {
+    "value": "Personal ({{owner}}'s)"
+  },
+  "personalAgents.held": {
+    "value": "Paused by an admin"
+  },
+  "personalAgents.heldBy": {
+    "value": "Paused by {{name}}"
+  },
+  "personalAgents.pause": {
+    "value": "Pause"
+  },
+  "personalAgents.release": {
+    "value": "Resume"
+  },
+  "personalAgents.paused": {
+    "value": "Agent paused"
+  },
+  "personalAgents.released": {
+    "value": "Agent resumed"
+  },
+  "personalAgents.new.forMe": {
+    "value": "Just for me"
+  },
+  "personalAgents.new.forMeHint": {
+    "value": "Only you talk to it. It reads what you read, where you let it."
+  },
+  "personalAgents.new.forTeam": {
+    "value": "For the workspace"
+  },
+  "personalAgents.new.forTeamHint": {
+    "value": "The team's agent, under the workspace's rules."
+  },
   "sidebarFavorites.title": {
     "value": "Favorites"
   },

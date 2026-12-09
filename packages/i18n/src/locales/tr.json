@@ -2599,6 +2599,23 @@
     "ofOwner": "sahibi: {{owner}}",
     "personalOf": "{{name}} ({{owner}} adlı kişinin)"
   },
+  "personalAgents": {
+    "yours": "Ajanların",
+    "chip": "Kişisel",
+    "chipOf": "Kişisel ({{owner}} adlı kişinin)",
+    "held": "Bir yönetici duraklattı",
+    "heldBy": "{{name}} duraklattı",
+    "pause": "Duraklat",
+    "release": "Sürdür",
+    "paused": "Ajan duraklatıldı",
+    "released": "Ajan sürdürüldü",
+    "new": {
+      "forMe": "Yalnızca benim için",
+      "forMeHint": "Onunla yalnızca sen konuşursun. İzin verdiğin yerde, senin okuduklarını okur.",
+      "forTeam": "Çalışma alanı için",
+      "forTeamHint": "Ekibin ajanı, çalışma alanının kurallarıyla."
+    }
+  },
   "sidebarFavorites": {
     "title": "Favoriler",
     "add": "Favorilere ekle",

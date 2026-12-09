@@ -2513,6 +2513,23 @@
     "ofOwner": "{{owner}}님의",
     "personalOf": "{{name}} ({{owner}} 님의)"
   },
+  "personalAgents": {
+    "yours": "내 에이전트",
+    "chip": "개인",
+    "chipOf": "개인 ({{owner}} 님의)",
+    "held": "관리자가 일시 중지함",
+    "heldBy": "{{name}} 님이 일시 중지함",
+    "pause": "일시 중지",
+    "release": "다시 시작",
+    "paused": "에이전트를 일시 중지했어요",
+    "released": "에이전트를 다시 시작했어요",
+    "new": {
+      "forMe": "나만 쓰기",
+      "forMeHint": "나만 대화할 수 있어요. 내가 허용한 곳에서 내가 읽는 것을 읽어요.",
+      "forTeam": "워크스페이스용",
+      "forTeamHint": "워크스페이스 규칙을 따르는 팀의 에이전트예요."
+    }
+  },
   "sidebarFavorites": {
     "title": "즐겨찾기",
     "add": "즐겨찾기에 추가",

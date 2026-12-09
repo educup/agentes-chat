@@ -2513,6 +2513,23 @@
     "ofOwner": "{{owner}}の",
     "personalOf": "{{name}}（{{owner}}さんの）"
   },
+  "personalAgents": {
+    "yours": "あなたのエージェント",
+    "chip": "個人用",
+    "chipOf": "個人用（{{owner}}さんの）",
+    "held": "管理者が一時停止中",
+    "heldBy": "{{name}}さんが一時停止中",
+    "pause": "一時停止",
+    "release": "再開",
+    "paused": "エージェントを一時停止しました",
+    "released": "エージェントを再開しました",
+    "new": {
+      "forMe": "自分専用",
+      "forMeHint": "話せるのはあなただけ。あなたが許した場所で、あなたが読めるものを読みます。",
+      "forTeam": "ワークスペース用",
+      "forTeamHint": "ワークスペースのルールに従うチームのエージェント。"
+    }
+  },
   "sidebarFavorites": {
     "title": "お気に入り",
     "add": "お気に入りに追加",

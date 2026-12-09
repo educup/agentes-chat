@@ -2775,6 +2775,23 @@
     "ofOwner": "odpowiada: {{owner}}",
     "personalOf": "{{name}} ({{owner}})"
   },
+  "personalAgents": {
+    "yours": "Twoi agenci",
+    "chip": "Osobisty",
+    "chipOf": "Osobisty ({{owner}})",
+    "held": "Wstrzymany przez admina",
+    "heldBy": "Wstrzymany przez: {{name}}",
+    "pause": "Wstrzymaj",
+    "release": "Wznów",
+    "paused": "Agent wstrzymany",
+    "released": "Agent wznowiony",
+    "new": {
+      "forMe": "Tylko dla mnie",
+      "forMeHint": "Tylko ty z nim rozmawiasz. Czyta to, co ty, tam, gdzie pozwolisz.",
+      "forTeam": "Dla workspace",
+      "forTeamHint": "Agent zespołu, według zasad workspace."
+    }
+  },
   "sidebarFavorites": {
     "title": "Ulubione",
     "add": "Dodaj do ulubionych",

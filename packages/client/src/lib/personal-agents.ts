@@ -1,10 +1,66 @@
 import type { TFunction } from "i18next";
-import type { AppNotification } from "../api/types";
+import type { Agent, AppNotification } from "../api/types";
 
 /*
- * Personal agents in the apps (ADR 0283): the words of their notices. Their label is `agentDisplayName`
- * (`audience.ts`), and how a message names one is `mentionTarget` (`directory.ts`).
+ * Personal agents in the apps (ADR 0283): which are the reader's own, what its owner changes, its hold, and the words
+ * of its notices. Their label is `agentDisplayName` (`audience.ts`), and how a message names one is `mentionTarget`
+ * (`directory.ts`).
  */
+
+type Scoped = Pick<Agent, "scope" | "ownerUserId">;
+
+/** The server's `api` from which it has personal agents (ADR 0283 §11, `GET /api/instance`). */
+export const PERSONAL_AGENTS_API = 3;
+
+/** Whether this server has personal agents: an older one gets no "Para mim" (`api` below 3, or not known yet). */
+export const servesPersonalAgents = (instance: { api?: number } | null | undefined) =>
+  (instance?.api ?? 0) >= PERSONAL_AGENTS_API;
+
+/** One person's own agent (ADR 0283 §1): `scope` `personal`. Older servers send no scope: a workspace agent. */
+export const isPersonalAgent = (a: Partial<Scoped> | null | undefined) => a?.scope === "personal";
+
+/** The reader's own personal agent: its owner reads just its name, and edits it. */
+export const ownPersonalAgent = (a: Partial<Scoped> | null | undefined, readerId: string | null | undefined) =>
+  isPersonalAgent(a) && !!readerId && a?.ownerUserId === readerId;
+
+/** Someone else's personal agent: named "Dot (de Ana)", never offered in a picker, never edited. */
+export const othersPersonalAgent = (a: Partial<Scoped> | null | undefined, readerId: string | null | undefined) =>
+  isPersonalAgent(a) && !ownPersonalAgent(a, readerId);
+
+/**
+ * The reader's own personal agents, by name: the picker's "Seus agentes" group and the sidebar's section (ADR 0283
+ * §12). Archived ones are not in the agent list.
+ */
+export function ownPersonalAgents<A extends Scoped & { name: string }>(
+  agents: readonly A[],
+  readerId: string | null | undefined,
+): A[] {
+  return agents.filter((a) => ownPersonalAgent(a, readerId)).sort((x, y) => x.name.localeCompare(y.name));
+}
+
+/**
+ * What a personal agent's owner changes on its page (ADR 0283 §2, the server's `PERSONAL_OWNER_FIELDS`): its name,
+ * handle, role, instructions, look, model and stickers. Who talks to it, its editors, budget, brakes, how much it asks,
+ * its owner and its channels are fixed, so its page leaves them out.
+ */
+export const PERSONAL_FIXED_PARTS = [
+  "audience",
+  "editors",
+  "owner",
+  "budget",
+  "brakes",
+  "approvalsLevel",
+  "channels",
+  "consultable",
+] as const;
+export type PersonalFixedPart = (typeof PERSONAL_FIXED_PARTS)[number];
+
+/** Whether a part of an agent's page shows for it: a workspace agent's always, a personal agent's when its owner sets it. */
+export const showsAgentPart = (a: Partial<Scoped> | null | undefined, part: PersonalFixedPart) =>
+  !isPersonalAgent(a) || !(PERSONAL_FIXED_PARTS as readonly string[]).includes(part);
+
+/** A personal agent an administrator paused (ADR 0283 §9): its owner reads who and can't lift it. */
+export const adminHoldOf = (a: Pick<Agent, "adminHold"> | null | undefined) => a?.adminHold ?? null;
 
 /**
  * The line of a `personal_agent` row (ADR 0283): what happened to the person's own personal agent ("Your Dot is now

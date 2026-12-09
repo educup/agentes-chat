@@ -2736,6 +2736,23 @@ export const ptBR = {
     ofOwner: "de {{owner}}",
     personalOf: "{{name}} (de {{owner}})",
   },
+  personalAgents: {
+    yours: "Seus agentes",
+    chip: "Pessoal",
+    chipOf: "Pessoal (de {{owner}})",
+    held: "Pausado por um admin",
+    heldBy: "Pausado por {{name}}",
+    pause: "Pausar",
+    release: "Liberar",
+    paused: "Agente pausado",
+    released: "Agente liberado",
+    new: {
+      forMe: "Para mim",
+      forMeHint: "Só você fala com ele. Ele lê o que você lê, onde você deixar.",
+      forTeam: "Para o workspace",
+      forTeamHint: "O agente da equipe, com as regras do workspace.",
+    },
+  },
   /** Favoritos (ADR 0260): pessoas, agentes e canais que a pessoa deixa no topo da barra lateral, pelo nome. */
   sidebarFavorites: {
     title: "Favoritos",

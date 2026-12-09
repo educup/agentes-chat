@@ -66,6 +66,7 @@ import {
   withServerCounts,
 } from "../lib/notifications";
 import { type CacheEdit, edit, editAll, editWhere, optimistic, patchIn, without } from "../lib/optimistic";
+import { servesPersonalAgents } from "../lib/personal-agents";
 import { workspaceUsesApi } from "../lib/plan-usage";
 import { learnPlanModels } from "../lib/plans";
 import { postedQuotes } from "../lib/quotes";
@@ -483,6 +484,9 @@ export const authConfigQuery = (api: ApiClient) =>
   queryOptions({ queryKey: keys.authConfig, queryFn: () => api.account.authConfig(), staleTime: 60_000 });
 export const instanceQuery = (api: ApiClient) =>
   queryOptions({ queryKey: keys.instance, queryFn: () => api.system.instance(), staleTime: 60_000 });
+
+/** Whether this server has personal agents (ADR 0283 §11, its `api` 3 or later): "Para mim" shows only then. */
+export const usePersonalAgentsServed = () => servesPersonalAgents(useQuery(instanceQuery(useApi())).data);
 export const channelsQuery = (api: ApiClient, orgId: string) =>
   queryOptions({
     queryKey: keys.channels(orgId),

@@ -979,6 +979,15 @@ export interface ApiClient {
     unarchive(orgId: string, agentId: string): Promise<void>;
     /** Deletes it for good (ADR 0082): owners and admins, archived or not. */
     purge(orgId: string, agentId: string): Promise<void>;
+    /**
+     * Pauses someone's personal agent, or lets it work again (ADR 0283 §9): `administrator` or `manage_agents`. Its
+     * owner reads that an admin did it and can't lift it.
+     */
+    setAdminHold(
+      orgId: string,
+      agentId: string,
+      held: boolean,
+    ): Promise<{ heldAt: string | null; heldBy: string | null }>;
     /** Agents no longer in the team (archived or deleted), for the names and faces of what they left. */
     former(orgId: string): Promise<FormerAgent[]>;
     models(): Promise<{

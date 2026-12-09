@@ -2855,6 +2855,30 @@ export const en = {
      */
     personalOf: "{{name}} ({{owner}}'s)",
   },
+  /** Personal agents (ADR 0283): one person's own agents, in the apps. */
+  personalAgents: {
+    /** The person's own personal agents: the "@" picker's group and the sidebar's section. */
+    yours: "Your agents",
+    /** Beside a personal agent's name on its page, for its owner. */
+    chip: "Personal",
+    /** The same, for an admin looking at someone else's: {{owner}} is its owner's first name. */
+    chipOf: "Personal ({{owner}}'s)",
+    /** A personal agent an admin paused: its owner can't lift it. */
+    held: "Paused by an admin",
+    heldBy: "Paused by {{name}}",
+    /** An admin's action on someone's personal agent. */
+    pause: "Pause",
+    release: "Resume",
+    paused: "Agent paused",
+    released: "Agent resumed",
+    /** "Create agent"'s first choice for a team's member. */
+    new: {
+      forMe: "Just for me",
+      forMeHint: "Only you talk to it. It reads what you read, where you let it.",
+      forTeam: "For the workspace",
+      forTeamHint: "The team's agent, under the workspace's rules.",
+    },
+  },
   /** Favoritos (ADR 0260): people, agents and channels the person keeps on top of the sidebar, by name. */
   sidebarFavorites: {
     title: "Favorites",

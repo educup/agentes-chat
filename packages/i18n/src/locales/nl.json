@@ -2604,6 +2604,23 @@
     "ofOwner": "van {{owner}}",
     "personalOf": "{{name}} (van {{owner}})"
   },
+  "personalAgents": {
+    "yours": "Jouw agents",
+    "chip": "Persoonlijk",
+    "chipOf": "Persoonlijk (van {{owner}})",
+    "held": "Gepauzeerd door een admin",
+    "heldBy": "Gepauzeerd door {{name}}",
+    "pause": "Pauzeren",
+    "release": "Hervatten",
+    "paused": "Agent gepauzeerd",
+    "released": "Agent hervat",
+    "new": {
+      "forMe": "Alleen voor mij",
+      "forMeHint": "Alleen jij praat ermee. Hij leest wat jij leest, waar jij het toestaat.",
+      "forTeam": "Voor de workspace",
+      "forTeamHint": "De agent van het team, volgens de regels van de workspace."
+    }
+  },
   "sidebarFavorites": {
     "title": "Favorieten",
     "add": "Toevoegen aan favorieten",

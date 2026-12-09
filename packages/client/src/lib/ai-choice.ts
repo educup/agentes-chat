@@ -29,11 +29,12 @@ import { AUTO, isAuto } from "./providers";
 
 /** What is being chosen for. */
 export type AiChoiceTarget =
-  | { kind: "agent"; agentId: string }
+  | { kind: "agent"; agentId: string; personal?: boolean }
   /** Lodi: the viewer's own AI (`mine`, "A do workspace" first) or the workspace's (admins). */
   | { kind: "lodi"; agentId: string; scope: BrainScope }
   /** An agent still being created: the choice is the caller's to apply once it exists. */
-  | { kind: "newAgent" }
+  /** `personal`: one person's own agent (ADR 0283), which never takes a named workspace key. */
+  | { kind: "newAgent"; personal?: boolean }
   | { kind: "mission"; missionId: string }
   /** "Usar em outros agentes": one setup on several agents. */
   | { kind: "agents"; agentIds: readonly string[] }
@@ -196,6 +197,21 @@ export function aiChoiceRows(hub: AiHub | null | undefined, ctx: AiChoiceContext
       usable: true,
       selected: true,
     });
+  // A personal agent (ADR 0283 §8): its owner's plans, or the workspace's key when the admins lend it ("Chave do
+  // workspace", the default of its provider), never a named workspace key.
+  if ((target.kind === "newAgent" || target.kind === "agent") && target.personal) {
+    const defaultKey = hub?.keys.find((k) => k.isDefault);
+    rows.push({
+      key: "workspace",
+      type: "workspace",
+      group: "keys",
+      brain: "model",
+      ...(defaultKey ? { apiKey: defaultKey } : {}),
+      usable: true,
+      selected: current?.brain === "model",
+    });
+    return AI_CHOICE_GROUPS.flatMap((g) => rows.filter((r) => r.group === g));
+  }
   if (takesKeys(target) && hub) {
     const keys = target.kind === "autoTier" ? hub.keys.filter((k) => k.provider === target.provider) : hub.keys;
     for (const k of keys) {

@@ -2513,6 +2513,23 @@
     "ofOwner": "{{owner}} 的",
     "personalOf": "{{name}}（{{owner}} 的）"
   },
+  "personalAgents": {
+    "yours": "你的智能体",
+    "chip": "个人",
+    "chipOf": "个人（{{owner}} 的）",
+    "held": "已被管理员暂停",
+    "heldBy": "已被 {{name}} 暂停",
+    "pause": "暂停",
+    "release": "恢复",
+    "paused": "智能体已暂停",
+    "released": "智能体已恢复",
+    "new": {
+      "forMe": "仅限自己",
+      "forMeHint": "只有你能和它对话。它在你允许的地方读取你能读的内容。",
+      "forTeam": "用于工作区",
+      "forTeamHint": "团队的智能体，遵循工作区的规则。"
+    }
+  },
   "sidebarFavorites": {
     "title": "收藏",
     "add": "加入收藏",

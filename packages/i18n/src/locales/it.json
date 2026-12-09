@@ -2687,6 +2687,23 @@
     "ofOwner": "di {{owner}}",
     "personalOf": "{{name}} (di {{owner}})"
   },
+  "personalAgents": {
+    "yours": "I tuoi agenti",
+    "chip": "Personale",
+    "chipOf": "Personale (di {{owner}})",
+    "held": "In pausa da un admin",
+    "heldBy": "In pausa da {{name}}",
+    "pause": "Metti in pausa",
+    "release": "Riprendi",
+    "paused": "Agente in pausa",
+    "released": "Agente ripreso",
+    "new": {
+      "forMe": "Solo per me",
+      "forMeHint": "Solo tu ci parli. Legge ciò che leggi tu, dove lo permetti.",
+      "forTeam": "Per il workspace",
+      "forTeamHint": "L'agente del team, con le regole del workspace."
+    }
+  },
   "sidebarFavorites": {
     "title": "Preferiti",
     "add": "Aggiungi ai preferiti",
