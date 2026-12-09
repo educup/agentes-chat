@@ -1,4 +1,18 @@
-import { and, asc, type Database, desc, eq, gte, inArray, lt, rowsOf, schema, sql } from "@agenteschat/db";
+import {
+  and,
+  asc,
+  type Database,
+  desc,
+  type Executor,
+  eq,
+  gte,
+  inArray,
+  isNull,
+  lt,
+  rowsOf,
+  schema,
+  sql,
+} from "@agenteschat/db";
 import { contentWords } from "./stopwords";
 
 export type SearchKind = "message" | "context_item" | "issue" | "file" | "wiki" | "action";
@@ -225,10 +239,27 @@ export function createPostgresSearchResolver(db: Database): SearchIndexResolver 
               sourceCreatedAt: d.createdAt,
               updatedAt: new Date(),
             };
-            await db
-              .insert(t)
-              .values(values)
-              .onConflictDoUpdate({ target: [t.kind, t.sourceId], set: values });
+            const channelIds = [...new Set(d.channelIds)];
+            const write = async (tx: Executor) => {
+              if (channelIds.length) {
+                const c = schema.channels;
+                // The channel tombstone takes a conflicting row lock before it queues the purge. Write alongside
+                // live channels, so a job that read its source before deletion cannot recreate its document later.
+                const live = await tx
+                  .select({ id: c.id })
+                  .from(c)
+                  .where(and(eq(c.orgId, orgId), inArray(c.id, channelIds), isNull(c.deletedAt)))
+                  .orderBy(c.id)
+                  .for("share");
+                if (live.length !== channelIds.length) return;
+              }
+              await tx
+                .insert(t)
+                .values(values)
+                .onConflictDoUpdate({ target: [t.kind, t.sourceId], set: values });
+            };
+            if (channelIds.length) await db.transaction(write);
+            else await write(db);
           }
         },
         async delete(refs) {

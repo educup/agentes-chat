@@ -6,6 +6,7 @@ import {
   deleteChannel,
   drainOutbox,
   ForbiddenError,
+  indexSource,
   listChannels,
   NotFoundError,
   pinMessage,
@@ -122,6 +123,46 @@ test("gone at once: unlisted, its name free, never unarchived, audited, its rout
   // Other channels keep theirs; the tombstone stays.
   expect((await f.db.select().from(schema.messages).where(eq(schema.messages.id, kept.id))).length).toBe(1);
   expect((await f.db.select().from(schema.channels).where(eq(schema.channels.id, room.id))).length).toBe(1);
+});
+
+test("a search job already reading the channel cannot put its documents back after purge", async () => {
+  f = await setup();
+  const room = await createChannel(f.db, f.owner.id, f.org.id, { name: "lancamento" });
+  const msg = await say(room.id, "Plano do lançamento");
+  const input = { orgId: f.org.id, kind: "message" as const, sourceId: msg.id };
+  await indexSource(f.context, input);
+
+  const embedding = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const indexing = indexSource(
+    {
+      ...f.context,
+      gateway: {
+        async embed() {
+          embedding.resolve();
+          await release.promise;
+          return null;
+        },
+      },
+    },
+    input,
+  );
+  try {
+    await Promise.race([
+      embedding.promise,
+      indexing.then(() => {
+        throw new Error("the indexer finished without reading the document");
+      }),
+    ]);
+    await remove(room.id, "lancamento");
+    await purgeChannel({ db: f.db }, f.org.id, room.id);
+  } finally {
+    release.resolve();
+    await indexing;
+  }
+  expect(await f.db.select().from(schema.searchDocuments).where(eq(schema.searchDocuments.sourceId, msg.id))).toEqual(
+    [],
+  );
 });
 
 test("a private channel's tasks go with it, a public one's stay for everyone; its recordings leave storage", async () => {
