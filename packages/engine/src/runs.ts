@@ -444,7 +444,7 @@ export function runErrorDetail(error: string | null | undefined): {
   const brain = /^(brain_interrupted|brain_unavailable): ?/.exec(error);
   if (brain) {
     const detail = error.slice(brain[0].length);
-    const offline = brain[1] === "brain_unavailable" && detail.startsWith("machine_offline: ");
+    const offline = detail.startsWith("machine_offline: ");
     return {
       errorCode: `run.${brain[1]}`,
       errorParams: offline ? { code: "machine_offline", detail: detail.slice("machine_offline: ".length) } : { detail },
@@ -507,10 +507,9 @@ export function classifyRoutineBrainFailure(
   const interrupted = parsed?.errorCode === "run.brain_interrupted" || code === "brain_interrupted";
   const storedKind = isComputerBrain(storedBrain) ? storedBrain : undefined;
   if (
-    !interrupted &&
-    (code === "machine_offline" ||
-      params?.code === "machine_offline" ||
-      (unavailable && /^The computer(?: [^\r\n]+)? is offline\.?$/.test(params?.detail ?? "")))
+    code === "machine_offline" ||
+    params?.code === "machine_offline" ||
+    (unavailable && /^The computer(?: [^\r\n]+)? is offline\.?$/.test(params?.detail ?? ""))
   ) {
     return { code: "machine_offline", ...(storedKind ? { params: { brain: BRAIN_NAMES[storedKind] } } : {}) };
   }

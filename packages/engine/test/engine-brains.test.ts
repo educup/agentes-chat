@@ -3120,10 +3120,24 @@ test("a computer that keeps dropping every turn before it starts: the run ends a
   expect(seen.length).toBe(MAX_EARLY_COMPUTER_DROPS + 1);
 });
 
-test("live and recovered routine endings distinguish an offline computer from a CLI failure", async () => {
+test.each([
+  ["before tools", "brain_unavailable"],
+  ["after tools", "brain_interrupted"],
+])("live and recovered routine endings agree on an offline computer %s", async (when, category) => {
   f = await setup();
   await computerAgent(f);
-  const { brain } = scriptedComputerBrain(() => [{ ...offline, message: "Connection lost to private-runner." }]);
+  const { brain } = scriptedComputerBrain(async function* (n) {
+    if (when === "after tools") {
+      yield {
+        type: "tool_call",
+        id: `step-${n}`,
+        name: "Bash",
+        input: { command: "step" },
+        executed: { content: "ok" },
+      };
+    }
+    yield { ...offline, message: "Connection lost to private-runner." };
+  });
   const handlers = createJobHandlers({
     ...f.jobDeps,
     brains: { claude_code: () => brain },
@@ -3134,7 +3148,10 @@ test("live and recovered routine endings distinguish an offline computer from a 
   await drainOutbox(f.db, handlers);
   const agentRun = await agentRunRow(f, row.agentRunId);
   expect(agentRun.status).toBe("failed");
-  expect(runErrorDetail(agentRun.error)?.errorParams?.detail).toBe("Connection lost to private-runner.");
+  expect(runErrorDetail(agentRun.error)).toEqual({
+    errorCode: `run.${category}`,
+    errorParams: { code: "machine_offline", detail: "Connection lost to private-runner." },
+  });
   const ledger = { status: "failed", code: "machine_offline", summary: "" };
   const history = { ...ledger, codeParams: { brain: "Claude Code" } };
   const read = () => listRoutineRuns(f.db, f.owner.id, f.org.id, routine.id);
