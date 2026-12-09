@@ -520,6 +520,7 @@ export async function queueAutonomyEmail(db: Executor, payload: Record<string, u
     await queueEmail(db, {
       orgId: null,
       key: group.key,
+      legacyKey: group.legacyKey,
       to: group.to,
       template: {
         kind: "autonomy_report",

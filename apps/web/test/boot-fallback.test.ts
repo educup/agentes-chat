@@ -39,7 +39,7 @@ function boot(
     window: win,
     document: doc,
     location: { href: "https://app.agentes.chat/org/acme", reload: () => void reloads++ },
-    navigator: { languages: env.languages ?? ["pt-BR"], language: env.languages?.[0] ?? "pt-BR" },
+    navigator: { languages: env.languages ?? [], language: env.languages?.[0] },
     localStorage: { getItem: (key: string) => (key === "agentes.locale" ? (env.locale ?? null) : null) },
     sessionStorage: {
       getItem: (key: string) => stored.get(key) ?? null,
@@ -114,7 +114,7 @@ describe("a boot whose files didn't load (index.html)", () => {
   });
 
   test("in English when the app, the landing's cookie or the browser says so", () => {
-    for (const env of [{ locale: "en" }, { languages: ["en-US", "pt-BR"] }]) {
+    for (const env of [{ locale: "en" }, { languages: ["pt-BR", "es-MX"] }, { languages: ["en-US"] }]) {
       const page = boot({ retried: NOW - 1000, ...env });
       page.fail("script", "src", "/assets/index-4f2a.js");
       expect(page.words()).toEqual([

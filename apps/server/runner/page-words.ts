@@ -1,13 +1,13 @@
 import { brand } from "@agenteschat/i18n/brand";
-import { type AppLocale, appLocale } from "@agenteschat/i18n/locale";
+import { type AppLocale, resolveLocale } from "@agenteschat/i18n/locale";
 
 /**
  * The words of the runner's own pages (the agent's start page, a crashed tab's notice, macOS's password window for
  * Xcode). The runner carries them itself rather than the app's catalog, which it doesn't bundle.
  */
 
-/** Any language tag (an app code, a Mac's `de-DE`) → one of the app's languages, English when none matches. */
-export const pageLocale = (tag?: string | null): AppLocale => appLocale([tag], true) ?? "en";
+/** Any language tag (an app code, a Mac's `de-DE`) → one of the app's languages, using the fork language fallback. */
+export const pageLocale = (tag?: string | null): AppLocale => resolveLocale(tag);
 
 export interface StartWords {
   title: string;

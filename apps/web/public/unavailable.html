@@ -62,7 +62,7 @@ html[data-desktop=mac] .strip{display:block}
   } catch {}
   const known = (tag) => {
     const base = String(tag || "").trim().toLowerCase().replace(/_/g, "-").split("-")[0];
-    return base === "en" || base === "es" ? base : null;
+    return base === "es" ? "es" : base && base !== "*" ? "en" : null;
   };
   const lang = () => {
     const stored = saved("agentes.locale");

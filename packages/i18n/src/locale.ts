@@ -97,11 +97,13 @@ export function registryLocale(tag: string): AppLocale | null {
   return isAppLocale(base) ? base : null;
 }
 
-/** The first tag (most preferred first) that matches a language people can pick, or any registry language with `all`. */
+/** Resolve the most preferred explicit tag. The test catalog retains upstream language matching. */
 export function appLocale(tags: readonly (string | null | undefined)[], all = false): AppLocale | null {
   for (const tag of tags) {
-    const code = tag ? registryLocale(tag) : null;
+    if (!tag?.trim() || tag.trim() === "*") continue;
+    const code = registryLocale(tag);
     if (code && activeLocaleCodes.includes(code) && (all || localeInfo(code).ready)) return code;
+    if (activeLocaleCodes === SHIPPED_LOCALES) return FALLBACK_LOCALE;
   }
   return null;
 }

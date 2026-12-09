@@ -1065,8 +1065,8 @@ export async function myAccount(db: Database, userId: string) {
 }
 
 /**
- * The app language a request's `Accept-Language` asks for: its most preferred tag of a language people can pick
- * ("en-GB,en;q=0.9" → en), or the fork default. No header leaves the auto preference unset.
+ * The app language a request's `Accept-Language` asks for: its highest-priority explicit tag, resolved to a shipped language.
+ * No explicit accepted tag leaves the auto preference unset.
  */
 export function requestLocale(acceptLanguage: string | null | undefined): UserLocale | null {
   const tags = (acceptLanguage ?? "")
@@ -1076,9 +1076,9 @@ export function requestLocale(acceptLanguage: string | null | undefined): UserLo
       const q = params.find((p) => p.startsWith("q="));
       return { tag, q: q ? Number(q.slice(2)) : 1 };
     })
-    .filter((l) => l.q > 0)
+    .filter((l) => l.q > 0 && l.tag && l.tag !== "*")
     .sort((a, b) => b.q - a.q);
-  return appLocale(tags.map((l) => l.tag)) ?? (acceptLanguage ? DEFAULT_LOCALE : null);
+  return appLocale(tags.map((l) => l.tag)) ?? (tags.length ? DEFAULT_LOCALE : null);
 }
 
 /**

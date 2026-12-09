@@ -1408,23 +1408,19 @@ export function renderEmail(
  * Resolve the locale only for the rendered template.
  */
 export function emailsByLocale(recipients: { email: string; locale?: string | null }[], key: string) {
-  const groups = new Map<EmailLocale, { to: string[]; locale: EmailLocale }>();
+  const groups = new Map<string, { key: string; legacyKey?: string; to: string[]; locale: EmailLocale }>();
   for (const { email, locale } of recipients) {
     const legacy = (locale && registryLocale(locale)) || "en";
     const rendered = emailLocale(locale);
-    const group = groups.get(legacy);
-    if (group) {
-      group.to.push(email);
-      // Unknown tags historically shared the English job. Honor anyone who explicitly chose English in that group.
-      if (rendered === "en") group.locale = rendered;
-    } else {
-      groups.set(legacy, { to: [email], locale: rendered });
-    }
+    const legacyKey = legacy === "pt-BR" ? key : `${key}:${legacy}`;
+    // Missing preferences used to share the English job. Give Spanish its own job and check the old recipients.
+    const splitDefault = legacy === "en" && rendered !== "en";
+    const groupKey = splitDefault ? `${key}:default` : legacyKey;
+    const group = groups.get(groupKey);
+    if (group) group.to.push(email);
+    else groups.set(groupKey, { key: groupKey, ...(splitDefault ? { legacyKey } : {}), to: [email], locale: rendered });
   }
-  return [...groups].map(([legacy, group]) => ({
-    ...group,
-    key: legacy === "pt-BR" ? key : `${key}:${legacy}`,
-  }));
+  return [...groups.values()];
 }
 
 /** What an account waiting for its deletion still gets: what it asked for, and what it must be told. */
@@ -1463,6 +1459,7 @@ export async function queueEmail(
   input: {
     orgId: string | null;
     key: string;
+    legacyKey?: string;
     to: string[];
     template: EmailTemplate;
     maxAttempts?: number;
@@ -1471,7 +1468,31 @@ export async function queueEmail(
     unsuppress?: boolean;
   },
 ) {
-  const to = ABOUT_THE_ACCOUNT.has(input.template.kind) ? input.to : await inUse(tx, input.to);
+  let recipients = input.to;
+  if (input.legacyKey) {
+    const dedupeKey = `email:${input.legacyKey}`;
+    const [old] = await tx
+      .select({ payload: schema.outbox.payload })
+      .from(schema.outbox)
+      .where(eq(schema.outbox.dedupeKey, dedupeKey));
+    const previous = old?.payload.to;
+    if (Array.isArray(previous)) {
+      const queued = new Set(
+        previous
+          .filter((address): address is string => typeof address === "string")
+          .map((address) => address.toLowerCase()),
+      );
+      recipients = recipients.filter((address) => !queued.has(address.toLowerCase()));
+    } else {
+      // Pruned jobs retain the key but lose their recipient list, so a retry must keep suppressing the old group.
+      const [held] = await tx
+        .select({ dedupeKey: schema.outboxDedupe.dedupeKey })
+        .from(schema.outboxDedupe)
+        .where(eq(schema.outboxDedupe.dedupeKey, dedupeKey));
+      if (old || held) return;
+    }
+  }
+  const to = ABOUT_THE_ACCOUNT.has(input.template.kind) ? recipients : await inUse(tx, recipients);
   if (to.length === 0) return;
   await enqueue(tx, {
     orgId: input.orgId,
@@ -1577,6 +1598,7 @@ export async function sendPlanWaitingEmail(db: Database, publicUrl: string, orgI
     await queueEmail(db, {
       orgId,
       key: group.key,
+      legacyKey: group.legacyKey,
       to: group.to,
       template: {
         kind: "plan_waiting",
@@ -1740,6 +1762,7 @@ export async function queueBudgetEmail(
     await queueEmail(db, {
       orgId: e.agent.orgId,
       key: group.key,
+      legacyKey: group.legacyKey,
       to: group.to,
       template: {
         kind: "budget",

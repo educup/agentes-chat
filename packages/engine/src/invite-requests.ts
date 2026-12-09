@@ -602,6 +602,7 @@ async function emailAdmins(
     await queueEmail(tx, {
       orgId,
       key: g.key,
+      legacyKey: g.legacyKey,
       to: g.to,
       template: {
         kind: "join_request",
@@ -1915,10 +1916,11 @@ export async function requestNewInvitation(db: Database, publicUrl: string, toke
     .from(users)
     .where(inArray(users.id, recipientIds));
   const groups = emailsByLocale(people, `invite-request:${invitation.id}`);
-  for (const { locale, to, key } of groups) {
+  for (const { locale, to, key, legacyKey } of groups) {
     await queueEmail(db, {
       orgId: invitation.orgId,
       key,
+      legacyKey,
       to,
       template: {
         kind: "invite_request",

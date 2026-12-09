@@ -38,12 +38,12 @@ function preloaded(env: { stored?: string; cookie?: string; languages: string[] 
 
 describe("the language file loads with the app (#1)", () => {
   test("index.html preloads one of the shipped languages, Spanish by default", () => {
-    expect(preloaded({ stored: "ru", languages: ["en"] })).toBe("es");
+    expect(preloaded({ stored: "ru", languages: ["es"] })).toBe("en");
     expect(preloaded({ stored: "en-GB", languages: ["es"] })).toBe("en");
     expect(preloaded({ stored: "auto", cookie: "agentes_locale=en", languages: ["es-MX"] })).toBe("es");
     expect(preloaded({ cookie: "agentes_locale=es", languages: ["en-US"] })).toBe("es");
     expect(preloaded({ languages: ["pt-BR", "en-GB"] })).toBe("en");
-    expect(preloaded({ languages: ["pt-BR", "ru"] })).toBe("es");
+    expect(preloaded({ languages: ["pt-BR", "es"] })).toBe("en");
     expect(preloaded({ languages: [] })).toBe("es");
   });
 

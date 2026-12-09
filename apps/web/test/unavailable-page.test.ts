@@ -100,7 +100,7 @@ function open(env: Env = {}) {
       hash: url.hash,
       replace: (to: string) => replaced.push(to),
     },
-    navigator: { languages: env.languages ?? ["pt-BR"], language: env.languages?.[0] ?? "pt-BR" },
+    navigator: { languages: env.languages ?? [], language: env.languages?.[0] },
     localStorage: {
       getItem: (key: string) => ({ "agentes.locale": env.locale, "agentes.theme": env.theme })[key] ?? null,
     },
@@ -162,18 +162,18 @@ describe("the page Caddy serves while the app is down", () => {
       text: page.text("text"),
       retry: page.text("retry"),
     });
-    const es = open({ languages: ["pt-BR"] });
+    const es = open({ languages: [] });
     expect(es.html.lang).toBe("es");
     expect(words(es)).toEqual({ title: ES.title, heading: ES.title, text: ES.text, retry: ES.retry });
     const en = open({ locale: "en", languages: ["pt-BR"] });
     expect(en.html.lang).toBe("en");
     expect(words(en)).toEqual({ title: EN.title, heading: EN.title, text: EN.text, retry: EN.retry });
-    expect(open({ languages: ["sv-SE"] }).html.lang).toBe("es");
+    expect(open({ languages: ["sv-SE"] }).html.lang).toBe("en");
 
-    expect(open({ locale: "ru", cookie: "agentes_locale=en", languages: ["en"] }).html.lang).toBe("es");
+    expect(open({ locale: "ru", cookie: "agentes_locale=es", languages: ["es"] }).html.lang).toBe("en");
     expect(open({ locale: "en-GB", languages: ["es"] }).html.lang).toBe("en");
     expect(open({ cookie: "agentes_locale=en", languages: ["es"] }).html.lang).toBe("en");
-    expect(open({ locale: "auto", cookie: "agentes_locale=en", languages: ["ru", "es-MX"] }).html.lang).toBe("es");
+    expect(open({ locale: "auto", cookie: "agentes_locale=en", languages: ["ru", "es-MX"] }).html.lang).toBe("en");
     expect(open({ languages: ["sv-SE", "en-GB"] }).html.lang).toBe("en");
   });
 

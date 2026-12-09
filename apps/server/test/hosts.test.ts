@@ -557,6 +557,7 @@ afterEach(() => {
 test("the app's page says it is on a registered host, so its boot hides the product's mark", async () => {
   const s = await server();
   const { index, get } = withWeb(s);
+  expect(index).toStartWith(`<!doctype html>\n<html lang="${SHIPPED_DEFAULT_LOCALE}"`);
   expect(index).toContain("[data-host] .boot img { display: none; }");
   const page = async (path: string, host: string) => {
     const res = await get(path, host);

@@ -550,6 +550,7 @@ async function queueReadyEmail(
     await queueEmail(tx, {
       orgId: row.orgId,
       key: group.key,
+      legacyKey: group.legacyKey,
       to: group.to,
       template: {
         kind: "computer_ready",

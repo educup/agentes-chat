@@ -67,7 +67,7 @@
         };
         const known = (tag) => {
           const base = String(tag || "").trim().toLowerCase().replace(/_/g, "-").split("-")[0];
-          return base === "en" || base === "es" ? base : null;
+          return base === "es" ? "es" : base && base !== "*" ? "en" : null;
         };
         const language = () => {
           let lang = null;
