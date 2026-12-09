@@ -4126,8 +4126,7 @@ export const ptBR = {
     title: "Quem escolhe os agentes",
     reflectionOff:
       "A memória ainda não aprende com as conversas encerradas: para isso, adicione uma chave de provedor acima.",
-    endpointUnavailable:
-      "As tarefas em segundo plano estão pausadas. Teste um modelo que use ferramentas no seu endpoint.",
+    endpointUnavailable: "As tarefas em segundo plano estão pausadas. Autorize um endpoint, salve e teste um modelo.",
     how: "Como os agentes são escolhidos",
     by: {
       jev: "O Jev escolhe quem responde cada mensagem sem menção.",
@@ -11721,6 +11720,10 @@ export const ptBR = {
     picks: "{{provider}} · Boas escolhas",
   },
   endpoint: {
+    backgroundTasks: "Usar este endpoint em tarefas em segundo plano",
+    backgroundTasksHelp:
+      "O roteamento e as tarefas em segundo plano podem enviar o histórico de conversas para este endpoint e gerar cobranças na chave.",
+    testAgain: "O endpoint mudou. Salve e teste novamente.",
     option: "Outro provedor",
     optionSub: "Compatível com OpenAI ou Claude: um gateway, Ollama, vLLM, LM Studio, LiteLLM",
     name: "Nome",

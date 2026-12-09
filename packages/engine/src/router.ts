@@ -34,6 +34,7 @@ import { quotedLine, quotesLine } from "./context";
 import { addAgentReaction, isValidReaction, normalizeReaction } from "./context/feedback";
 import { usableCredentialRow } from "./credentials";
 import { createAgentRuns, requesterOf } from "./dispatch";
+import { ENDPOINT_SYSTEM_PROBE, systemEndpointAllows } from "./endpoints";
 import { MissingCredentialError } from "./errors";
 import { type DecidedBy, MENTION_NEEDED } from "./events";
 import { cutText, hasQuestionMark, wordCount } from "./format";
@@ -616,10 +617,8 @@ export async function smallModelFor(
       if (known && (await reachable(settings.model))) return settings.model;
     }
     const key = await orgModelKey(deps.db, orgId);
-    if (key?.provider === "custom") {
-      const model = await endpointSystemModel(deps.db, orgId, key.id);
-      if (model && (await reachable(model))) return model;
-    }
+    const endpointModel = await endpointSystemModel(deps.db, orgId, key?.id);
+    if (endpointModel && (await reachable(endpointModel))) return endpointModel;
     for (const provider of new Set([key?.provider ?? "anthropic", ...SMALL_MODEL_ORDER])) {
       const model = pick(provider);
       if (keys.has(provider) && (await reachable(model))) return model;
@@ -649,11 +648,9 @@ export async function orgKeyProviders(db: Executor, orgId: string): Promise<Set<
 export async function cheapModelForOrg(db: Database, orgId: string, perProvider: Record<string, string>) {
   const key = await orgModelKey(db, orgId);
   const provider = key?.provider ?? "anthropic";
-  if (key?.provider === "custom") {
-    const model = await endpointSystemModel(db, orgId, key.id);
-    if (!model) throw new EndpointSystemModelError();
-    return model;
-  }
+  const endpointModel = await endpointSystemModel(db, orgId, key?.id);
+  if (endpointModel) return endpointModel;
+  if (key?.provider === "custom") throw new EndpointSystemModelError();
   if (provider === "openrouter") await ensureOpenRouterModels();
   const model = perProvider[provider] ?? cheapModelOf(provider);
   if (model) return model;
@@ -661,28 +658,36 @@ export async function cheapModelForOrg(db: Database, orgId: string, perProvider:
   return perProvider.anthropic ?? "claude-haiku-5-5";
 }
 
-/** System tasks that need structured output use an endpoint model whose saved test used a tool. */
-async function endpointSystemModel(db: Executor, orgId: string, credentialId: string) {
-  const key = await usableCredentialRow(db, orgId, credentialId);
-  return endpointModelId(
-    credentialId,
-    (key?.options.endpoint?.models ?? []).filter((model) => model.check === "ok"),
-  );
+/** An explicit endpoint permission covers workspace tasks. A probe on a regular agent key grants no permission. */
+async function endpointSystemModel(db: Executor, orgId: string, preferredId?: string) {
+  const keys = schema.providerCredentials;
+  const rows = await db
+    .select({ id: keys.id, options: keys.options })
+    .from(keys)
+    .where(and(eq(keys.orgId, orgId), eq(keys.provider, "custom"), isNull(keys.revokedAt)))
+    .orderBy(sql`${keys.id} = ${preferredId ?? null} desc nulls last`, desc(keys.createdAt), asc(keys.id));
+  for (const { id, options } of rows) {
+    const endpoint = options.endpoint;
+    if (endpoint?.backgroundTasks !== true) continue;
+    const model = endpointModelId(
+      id,
+      endpoint.models.filter((m) => m.systemProbe === ENDPOINT_SYSTEM_PROBE).map((m) => ({ id: m.id })),
+    );
+    if (model) return model;
+  }
+  return null;
 }
 
 export async function checkedEndpointModel(db: Executor, orgId: string, model: string): Promise<boolean> {
   const parsed = parseCustomModel(model);
   if (!parsed) return false;
   const key = await usableCredentialRow(db, orgId, parsed.credentialId);
-  return (
-    key?.provider === "custom" &&
-    key.options.endpoint?.models.some((m) => m.id === parsed.model && m.check === "ok") === true
-  );
+  return key?.provider === "custom" && systemEndpointAllows(key.options.endpoint, parsed.model);
 }
 
 export class EndpointSystemModelError extends MissingCredentialError {
   constructor() {
-    super("The workspace's endpoint has no model that passed the tool test");
+    super("The workspace has no approved endpoint model that passed its background-task test");
   }
 }
 

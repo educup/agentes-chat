@@ -24,6 +24,7 @@ import { caches } from "./cache";
 import { openSecret, SealedValueError, sealSecret } from "./crypto";
 import {
   cleanEndpointModels,
+  ENDPOINT_CHANGED,
   ENDPOINT_NO_KEY,
   type EndpointModel,
   type EndpointNet,
@@ -210,7 +211,7 @@ export async function createCredential(
     /** Make it the workspace's default key (onboarding does this in the same call). */
     makeDefault?: boolean;
     /** `custom` only, and required there: the endpoint's address, API style and models (ADR 0146). */
-    endpoint?: { style: EndpointStyle; baseURL: string; models: EndpointModel[] };
+    endpoint?: { style: EndpointStyle; baseURL: string; models: EndpointModel[]; backgroundTasks?: boolean };
   },
   /**
    * Outbound HTTP for the provider's key check (tests: a fake); `net`: how endpoints may be reached; `keyWrappers`:
@@ -231,6 +232,7 @@ export async function createCredential(
     style: input.endpoint.style,
     baseURL: await endpointAddress(input.endpoint.baseURL, input.endpoint.style, opts.net ?? { allowPrivate: false }),
     models: cleanEndpointModels(input.endpoint.models),
+    ...(input.endpoint.backgroundTasks !== undefined ? { backgroundTasks: input.endpoint.backgroundTasks } : {}),
   };
   await checkKey(input.provider, apiKey, opts.fetch);
   const options = cleanOptions(input);
@@ -370,6 +372,9 @@ async function resave(
   const before = row.options.endpoint;
   const endpoint = input.endpoint && {
     ...input.endpoint,
+    ...(input.endpoint.backgroundTasks === undefined && before?.backgroundTasks && before.style === input.endpoint.style
+      ? { backgroundTasks: true }
+      : {}),
     models: cleanEndpointModels(input.endpoint.models, before?.style === input.endpoint.style ? before.models : []),
   };
   const label = input.label === PROVIDERS[input.provider].label ? row.label : input.label;
@@ -377,8 +382,21 @@ async function resave(
     const [r] = await tx
       .update(providerCredentials)
       .set({ label, ...(endpoint ? { options: { ...row.options, endpoint } } : {}) })
-      .where(and(eq(providerCredentials.id, row.id), eq(providerCredentials.orgId, orgId)))
+      .where(
+        and(
+          eq(providerCredentials.id, row.id),
+          eq(providerCredentials.orgId, orgId),
+          ...(endpoint
+            ? [
+                eq(providerCredentials.options, row.options),
+                eq(providerCredentials.secretCiphertext, row.secretCiphertext),
+                isNull(providerCredentials.revokedAt),
+              ]
+            : []),
+        ),
+      )
       .returning();
+    if (endpoint && !r) throw new ConflictError("The endpoint changed. Test it again.", ENDPOINT_CHANGED);
     if (input.makeDefault) await setDefault(tx, orgId, input.provider, row.id);
     if (r) await auditCredential(tx, orgId, actorId, "credential.resaved", r);
     caches.credentials.delete(`${orgId}:${row.id}`);
@@ -722,7 +740,10 @@ export async function rotateCredential(
         ? {
             options: {
               ...(values.options ?? current.options),
-              endpoint: { ...endpoint, models: endpoint.models.map(({ check: _check, ...m }) => m) },
+              endpoint: {
+                ...endpoint,
+                models: endpoint.models.map(({ check: _check, systemProbe: _probe, ...m }) => m),
+              },
             },
           }
         : {}),
@@ -732,9 +753,16 @@ export async function rotateCredential(
         eq(providerCredentials.id, credentialId),
         eq(providerCredentials.orgId, orgId),
         isNull(providerCredentials.revokedAt),
+        ...(endpoint
+          ? [
+              eq(providerCredentials.options, current.options),
+              eq(providerCredentials.secretCiphertext, current.secretCiphertext),
+            ]
+          : []),
       ),
     )
     .returning();
+  if (!row && endpoint) throw new ConflictError("The endpoint changed. Test it again.", ENDPOINT_CHANGED);
   if (!row) throw new NotFoundError("Credential not found");
   await auditCredential(db, orgId, actorId, "credential.key_changed", row);
   caches.credentials.delete(`${orgId}:${credentialId}`);
@@ -889,7 +917,7 @@ export async function removeCredentialCopies(
     const endpoint = kept.options.endpoint;
     if (endpoint) {
       const models = [...endpoint.models];
-      for (const m of copies.flatMap((r) => r.options.endpoint?.models ?? []))
+      for (const { systemProbe: _probe, ...m } of copies.flatMap((r) => r.options.endpoint?.models ?? []))
         if (!models.some((o) => o.id === m.id)) models.push(m);
       await tx
         .update(providerCredentials)

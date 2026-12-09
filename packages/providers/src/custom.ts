@@ -148,7 +148,12 @@ export async function listEndpointModels(
 }
 
 /** An endpoint's `GET /models` body (`listEndpointModels`). */
-async function endpointModelList(endpoint: Endpoint, apiKey: string, http: typeof fetch): Promise<unknown> {
+async function endpointModelList(
+  endpoint: Endpoint,
+  apiKey: string,
+  http: typeof fetch,
+  signal?: AbortSignal,
+): Promise<unknown> {
   const url = endpoint.style === "anthropic" ? `${endpoint.baseURL}/v1/models` : `${endpoint.baseURL}/models`;
   const headers: Record<string, string> =
     endpoint.style === "anthropic"
@@ -156,7 +161,8 @@ async function endpointModelList(endpoint: Endpoint, apiKey: string, http: typeo
       : { authorization: `Bearer ${apiKey}`, accept: "application/json" };
   let res: Response;
   try {
-    res = await http(url, { headers, signal: AbortSignal.timeout(LIST_TIMEOUT_MS) });
+    const timeout = AbortSignal.timeout(LIST_TIMEOUT_MS);
+    res = await http(url, { headers, signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
   } catch (error) {
     throw new ProviderError(`could not reach provider: ${(error as Error).message}`, true);
   }
@@ -277,10 +283,10 @@ export function createCustomProvider(
       );
       return { ...result, model: request.model };
     },
-    async outputLimit(model, { apiKey, endpoint }) {
+    async outputLimit(model, { apiKey, endpoint, signal }) {
       const parsed = parseCustomModel(model);
       if (!endpoint || !parsed) return null;
-      return endpointOutputLimit(await endpointModelList(endpoint, apiKey, bounded), parsed.model);
+      return endpointOutputLimit(await endpointModelList(endpoint, apiKey, bounded, signal), parsed.model);
     },
     /**
      * Pictures from an endpoint that speaks OpenAI's Images API (`/images/generations`, `/images/edits`, ADR 0197):

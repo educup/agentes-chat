@@ -166,7 +166,7 @@ describe("Jev's key in Configurações › IA e uso", () => {
     await open({ aiStatus: { ...routed("off"), reflection: false, reflectionReason: "endpoint" } });
     const section = screen().getByRole("region", { name: "Quem escolhe os agentes" });
     expect(section.textContent).toContain(
-      "As tarefas em segundo plano estão pausadas. Teste um modelo que use ferramentas no seu endpoint.",
+      "As tarefas em segundo plano estão pausadas. Autorize um endpoint, salve e teste um modelo.",
     );
   });
 

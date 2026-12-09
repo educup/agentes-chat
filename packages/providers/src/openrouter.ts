@@ -754,6 +754,7 @@ export function createOpenRouterProvider(
         return {
           text,
           content,
+          ...(answer ? { structuredTool: true as const } : {}),
           model,
           stopReason,
           usage: usage

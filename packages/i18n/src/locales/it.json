@@ -4003,7 +4003,7 @@
   "routing": {
     "title": "Chi sceglie gli agenti",
     "reflectionOff": "La memoria non impara ancora dalle conversazioni concluse: serve una chiave di un fornitore, qui sopra.",
-    "endpointUnavailable": "Le attività in background sono in pausa. Prova sul tuo endpoint un modello che possa usare gli strumenti.",
+    "endpointUnavailable": "Le attività in background sono in pausa. Autorizza un endpoint, poi salva e testa un modello.",
     "how": "Come vengono scelti gli agenti",
     "by": {
       "jev": "Jev sceglie chi risponde a ogni messaggio senza menzione.",
@@ -11463,6 +11463,9 @@
     "picks": "{{provider}} · Buone scelte"
   },
   "endpoint": {
+    "backgroundTasks": "Usa questo endpoint per le attività in background",
+    "backgroundTasksHelp": "L’instradamento e le attività possono inviare la cronologia delle conversazioni e generare costi sulla chiave dell’endpoint.",
+    "testAgain": "L’endpoint è cambiato. Salvalo e testalo di nuovo.",
     "option": "Altro provider",
     "optionSub": "Compatibile con OpenAI o Claude: un gateway, Ollama, vLLM, LM Studio, LiteLLM",
     "name": "Nome",

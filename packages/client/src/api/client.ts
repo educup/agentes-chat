@@ -1019,7 +1019,7 @@ export interface ApiClient {
         organizationId?: string | null;
         projectId?: string | null;
         /** `custom` only: the endpoint's address, API and models (ADR 0146). */
-        endpoint?: { style: EndpointStyle; baseURL: string; models: EndpointModel[] };
+        endpoint?: { style: EndpointStyle; baseURL: string; models: EndpointModel[]; backgroundTasks?: boolean };
       },
     ): Promise<Credential & { checks?: EndpointCheck[] }>;
     /** What an endpoint lists before it is saved (admins): its address as stored, its models, or why none. */
@@ -1032,6 +1032,7 @@ export interface ApiClient {
       orgId: string,
       credentialId: string,
       models: EndpointModel[],
+      backgroundTasks?: boolean,
     ): Promise<{ models: EndpointModel[]; checks: EndpointCheck[] }>;
     /** Replaces the key, keeping the id (agents keep using it). */
     rotateCredential(

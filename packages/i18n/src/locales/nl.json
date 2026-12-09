@@ -3845,7 +3845,7 @@
   "routing": {
     "title": "Wie de agents kiest",
     "reflectionOff": "Het geheugen leert nog niet van afgeronde gesprekken: daarvoor is een sleutel van een aanbieder nodig, hierboven.",
-    "endpointUnavailable": "Achtergrondtaken zijn gepauzeerd. Test op je endpoint een model dat tools kan gebruiken.",
+    "endpointUnavailable": "Achtergrondtaken zijn gepauzeerd. Sta een endpoint toe, sla een model op en test het.",
     "how": "Hoe agents worden gekozen",
     "by": {
       "jev": "Jev kiest wie elk bericht zonder vermelding beantwoordt.",
@@ -11067,6 +11067,9 @@
     "picks": "{{provider}} · Goede keuzes"
   },
   "endpoint": {
+    "backgroundTasks": "Dit endpoint voor achtergrondtaken gebruiken",
+    "backgroundTasksHelp": "Routering en taken kunnen gespreksgeschiedenis naar dit endpoint sturen en kosten op de sleutel veroorzaken.",
+    "testAgain": "Het endpoint is gewijzigd. Sla het op en test het opnieuw.",
     "option": "Andere provider",
     "optionSub": "Compatibel met OpenAI of Claude: een gateway, Ollama, vLLM, LM Studio, LiteLLM",
     "name": "Naam",

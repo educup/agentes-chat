@@ -112,13 +112,15 @@ export function EndpointForm({
     if (!models) return;
     if (editing && credential) {
       change.mutate(
-        { credentialId: credential.id, models },
+        { credentialId: credential.id, models, backgroundTasks: draft.backgroundTasks },
         {
           onSuccess: (r) =>
             setSaved({
               cred: {
                 ...credential,
-                ...(credential.endpoint ? { endpoint: { ...credential.endpoint, models: r.models } } : {}),
+                ...(credential.endpoint
+                  ? { endpoint: { ...credential.endpoint, models: r.models, backgroundTasks: draft.backgroundTasks } }
+                  : {}),
               },
               checks: r.checks,
             }),
@@ -131,7 +133,12 @@ export function EndpointForm({
         provider: CUSTOM_PROVIDER,
         label: draft.name.trim(),
         apiKey: draft.apiKey.trim(),
-        endpoint: { style: draft.style, baseURL: draft.baseURL.trim(), models },
+        endpoint: {
+          style: draft.style,
+          baseURL: draft.baseURL.trim(),
+          models,
+          ...(draft.backgroundTasks !== undefined ? { backgroundTasks: draft.backgroundTasks } : {}),
+        },
       },
       { onSuccess: ({ checks, ...cred }) => setSaved({ cred, checks: checks ?? [] }) },
     );
@@ -293,6 +300,18 @@ export function EndpointForm({
           {list.data?.error && (
             <SettingNote icon="alert">{t("endpoint.listFailed", { error: list.data.error })}</SettingNote>
           )}
+          <div>
+            <Checkbox
+              id={`${ids}-background-tasks`}
+              checked={draft.backgroundTasks === true}
+              aria-describedby={`${ids}-background-help`}
+              onCheckedChange={(backgroundTasks) => set({ backgroundTasks })}
+            />
+            <label htmlFor={`${ids}-background-tasks`}>{t("endpoint.backgroundTasks")}</label>
+            <p className="ac-field__example" id={`${ids}-background-help`}>
+              {t("endpoint.backgroundTasksHelp")}
+            </p>
+          </div>
           {draft.models.length > 0 && (
             <fieldset className="endpoint-models" aria-labelledby={`${ids}-choose`}>
               <span className="ac-field__label" id={`${ids}-choose`}>

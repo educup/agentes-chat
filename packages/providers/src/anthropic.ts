@@ -272,6 +272,7 @@ export function createAnthropicProvider(
         return {
           text: content.map((b) => (b.type === "text" ? b.text : "")).join(""),
           content,
+          ...(answer ? { structuredTool: true as const } : {}),
           model: message.model,
           stopReason: answer ? "end_turn" : mapStopReason(message.stop_reason),
           usage: {

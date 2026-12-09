@@ -10,7 +10,11 @@ export const modelIn = ({ prices, check: _check, ...m }: ModelIn) => ({
   ...m,
   ...(prices ? { prices: endpointPricesFromUsd(prices) } : {}),
 });
-export const modelOut = ({ prices, ...m }: NonNullable<CredentialRow["endpoint"]>["models"][number]) => ({
+export const modelOut = ({
+  prices,
+  systemProbe: _systemProbe,
+  ...m
+}: NonNullable<CredentialRow["endpoint"]>["models"][number]) => ({
   ...m,
   ...(prices ? { prices: endpointPricesToUsd(prices) } : {}),
 });

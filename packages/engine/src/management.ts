@@ -188,7 +188,10 @@ export async function updateOrgSettings(
     // Routing and summaries answer through a JSON schema.
     if (parseCustomModel(model)) {
       if (!(await checkedEndpointModel(db, orgId, model)))
-        throw new ValidationError("The endpoint model must pass the tool test first", "endpoint.system_model");
+        throw new ValidationError(
+          "Allow this endpoint to run workspace background tasks and test the model first",
+          "endpoint.system_model",
+        );
     } else if (info.structuredOutput === false) throw new ValidationError(`${model} can't follow a JSON schema`);
   }
   for (const [provider, tiers] of Object.entries(input.autoModels ?? {})) {

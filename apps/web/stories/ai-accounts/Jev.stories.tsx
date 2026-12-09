@@ -81,6 +81,8 @@ export const EndpointUnavailable: StoryObj = screen(`/org/${ORG_ID}/settings/usa
   },
   play: async () => {
     const routing = await body().findByRole("region", { name: "Who picks the agents" });
-    await within(routing).findByText("Background tasks are paused. Test a model that can use tools on your endpoint.");
+    await within(routing).findByText(
+      "Background tasks are paused. Allow an endpoint to run them, then save and test a model.",
+    );
   },
 });

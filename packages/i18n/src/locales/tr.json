@@ -3837,7 +3837,7 @@
   "routing": {
     "title": "Ajanları kim seçer",
     "reflectionOff": "Hafıza henüz biten konuşmalardan öğrenmiyor: bunun için yukarıda bir sağlayıcı anahtarı gerekir.",
-    "endpointUnavailable": "Arka plan görevleri duraklatıldı. Uç noktanızda araç kullanabilen bir modeli test edin.",
+    "endpointUnavailable": "Arka plan görevleri duraklatıldı. Bir uç noktaya izin verin, ardından bir modeli kaydedip test edin.",
     "how": "Ajanlar nasıl seçilir",
     "by": {
       "jev": "Bahsetme olmayan her mesajı kimin yanıtlayacağını Jev seçer.",
@@ -10955,6 +10955,9 @@
     "picks": "{{provider}} · İyi seçenekler"
   },
   "endpoint": {
+    "backgroundTasks": "Arka plan görevlerinde bu uç noktayı kullan",
+    "backgroundTasksHelp": "Yönlendirme ve görevler sohbet geçmişini bu uç noktaya gönderebilir ve anahtarı üzerinden ücret doğurabilir.",
+    "testAgain": "Uç nokta değişti. Kaydedip yeniden test edin.",
     "option": "Başka bir sağlayıcı",
     "optionSub": "OpenAI veya Claude uyumlu: bir ağ geçidi, Ollama, vLLM, LM Studio, LiteLLM",
     "name": "Ad",

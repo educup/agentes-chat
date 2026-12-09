@@ -662,6 +662,7 @@ const KNOWN = {
   "database.password_required": "errors.said.fillIn",
   "database.user_required": "errors.said.fillIn",
   "endpoint.context_window": "endpoint.contextInvalid",
+  "endpoint.test_again": "endpoint.testAgain",
   "endpoint.system_model": "endpoint.systemModel",
   "endpoint.no_models": "errors.said.fillIn",
   "mail.hosts_required": "errors.said.fillIn",

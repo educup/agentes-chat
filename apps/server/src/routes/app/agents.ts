@@ -510,7 +510,12 @@ export function agentRoutes(deps: AppDeps) {
               .optional()
               .openapi({ description: "Make it the workspace's default key in the same call (onboarding)." }),
             endpoint: z
-              .object({ style: EndpointStyle, baseURL: z.string().min(1).max(500), models: z.array(EndpointModel) })
+              .object({
+                style: EndpointStyle,
+                baseURL: z.string().min(1).max(500),
+                models: z.array(EndpointModel),
+                backgroundTasks: z.boolean().optional(),
+              })
               .optional()
               .openapi({ description: "`custom` only: the endpoint's address, API and the models it offers." }),
           }),
@@ -603,14 +608,15 @@ export function agentRoutes(deps: AppDeps) {
       summary: "Change an endpoint's models and prices, then test each again (admins, ADR 0146)",
       request: {
         params: OrgParams.extend({ credentialId: z.uuid() }),
-        body: body(z.object({ models: z.array(EndpointModel) })),
+        body: body(z.object({ models: z.array(EndpointModel), backgroundTasks: z.boolean().optional() })),
       },
       responses: { 200: json(z.object({ models: z.array(EndpointModel), checks: z.array(EndpointCheck) })), ...errors },
     }),
     async (c) => {
       const { orgId, credentialId } = c.req.valid("param");
       const userId = c.get("user").id;
-      await updateEndpointModels(db, userId, orgId, credentialId, c.req.valid("json").models.map(modelIn));
+      const input = c.req.valid("json");
+      await updateEndpointModels(db, userId, orgId, credentialId, input.models.map(modelIn), input.backgroundTasks);
       const checks = await endpointChecks(deps, userId, orgId, credentialId);
       const saved = (await listCredentials(db, userId, orgId)).find((r) => r.id === credentialId);
       return c.json({ models: (saved?.endpoint?.models ?? []).map(modelOut), checks }, 200);

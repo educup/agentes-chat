@@ -207,6 +207,8 @@ export interface ModelUsage {
 export type StopReason = "end_turn" | "max_tokens" | "refusal" | "tool_use" | "other";
 
 export interface ModelResult {
+  /** A compatible endpoint returned the named response tool. */
+  structuredTool?: true;
   /** Concatenated text blocks. */
   text: string;
   /** Every block of the reply, in order (text, tool calls, opaque provider blocks). */
@@ -275,7 +277,10 @@ export interface ModelProvider {
    * The most output tokens `model` takes, as the provider's model list says (a workspace endpoint's `GET /models`);
    * null when it says nothing. Optional: the gateway then learns the limit from a refusal (`outputCapRefusal`).
    */
-  outputLimit?(model: string, options: Pick<StreamOptions, "apiKey" | "endpoint">): Promise<number | null>;
+  outputLimit?(
+    model: string,
+    options: Pick<StreamOptions, "apiKey" | "endpoint"> & { signal?: AbortSignal },
+  ): Promise<number | null>;
 }
 
 /** What the provider had already reported or sent when a stream failed. */

@@ -53,9 +53,9 @@ import {
 } from "@agenteschat/providers";
 import { type Agent, getAgent } from "./agents";
 import { agentOwnerIds } from "./audience";
-import { caches } from "./cache";
+import { caches, TtlCache } from "./cache";
 import { decryptCredential, usableCredentialRow } from "./credentials";
-import { loadEndpointModels } from "./endpoints";
+import { loadEndpointModels, systemEndpointAllows } from "./endpoints";
 import { BudgetExceededError, MissingCredentialError, NotFoundError, ValidationError } from "./errors";
 import { publishUserEvent } from "./events";
 import { getOrMake } from "./format";
@@ -175,6 +175,8 @@ export interface GatewayCall {
  */
 export interface OrgCall {
   orgId: string;
+  /** An administrator is testing this endpoint with a fixed, synthetic prompt. */
+  endpointCheck?: true;
   kind: "router" | "summary";
   model: string;
   system: SystemPrompt;
@@ -295,8 +297,12 @@ const masked = (
  *    (partial usage, flagged `partial`).
  * Keys exist in memory only for the duration of the call.
  */
+export const ENDPOINT_TASK_TIMEOUT_MS = 30_000;
+const ENDPOINT_BACKOFF_MS = 60_000;
+
 export function createModelGateway(deps: ModelGatewayDeps) {
   const now = deps.now ?? (() => new Date());
+  const endpointFailures = new TtlCache<number>(ENDPOINT_BACKOFF_MS);
   const { db } = deps;
   let embedFailures = 0;
   /** Query vectors by organization and words, while their call runs and for `QUERY_VECTOR_TTL_MS` after. */
@@ -363,6 +369,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
     project?: string;
     /** A workspace endpoint's address and API style (ADR 0146). */
     endpoint?: Endpoint;
+    endpointSettings?: schema.StoredEndpoint;
     credentialId: string | null;
   };
   const label = (provider: string) => (PROVIDERS as Record<string, { label: string }>)[provider]?.label ?? provider;
@@ -376,7 +383,10 @@ export function createModelGateway(deps: ModelGatewayDeps) {
           organization: c.options?.organization,
           project: c.options?.project,
           ...(c.options?.endpoint
-            ? { endpoint: { style: c.options.endpoint.style, baseURL: c.options.endpoint.baseURL } }
+            ? {
+                endpoint: { style: c.options.endpoint.style, baseURL: c.options.endpoint.baseURL },
+                endpointSettings: c.options.endpoint,
+              }
             : {}),
           credentialId,
         }
@@ -522,14 +532,23 @@ export function createModelGateway(deps: ModelGatewayDeps) {
   }
 
   /** The output cap sent: the call's, within the most the model may write (its row's, else what was learned). */
-  async function capOf(maxTokens: number, info: ModelInfo, provider: ModelProvider, model: string, key: Key) {
+  async function capOf(
+    maxTokens: number,
+    info: ModelInfo,
+    provider: ModelProvider,
+    model: string,
+    key: Key,
+    signal?: AbortSignal,
+  ) {
     const at = limitKey(key, model);
     // Also for a model its row knows: a refusal may have said the row is wrong for this key.
     await loadLimit(at, key, model);
+    signal?.throwIfAborted();
     if (!info.maxOutputTokens && !learnedLimits.has(at) && provider.outputLimit) {
       const told = await provider
-        .outputLimit(model, { apiKey: key.apiKey, ...(key.endpoint ? { endpoint: key.endpoint } : {}) })
+        .outputLimit(model, { apiKey: key.apiKey, ...(key.endpoint ? { endpoint: key.endpoint } : {}), signal })
         .catch(() => null);
+      signal?.throwIfAborted();
       await learnLimit(at, key, model, told);
     }
     const windowCap = info.provider === "custom" ? outputLimitFromWindow(model) : maxTokens;
@@ -1009,7 +1028,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
         model: agent.model,
         system: call.system,
         messages: call.messages,
-        maxTokens: await capOf(call.maxTokens, info, provider, agent.model, key),
+        maxTokens: await capOf(call.maxTokens, info, provider, agent.model, key, call.signal),
         tools: call.tools,
         ...(call.effort ? { effort: call.effort } : {}),
         ...(call.cacheTtl ? { cacheTtl: call.cacheTtl } : {}),
@@ -1459,18 +1478,31 @@ export function createModelGateway(deps: ModelGatewayDeps) {
       await assertCanWork(db, call.orgId);
       const providerId = modelProvider(call.model);
       if (!providerId) throw new ValidationError(`Model ${call.model} is not in the catalog`);
+      const isEndpoint = providerId === "custom";
+      const timeout = isEndpoint ? AbortSignal.timeout(ENDPOINT_TASK_TIMEOUT_MS) : undefined;
+      const signal = timeout && call.signal ? AbortSignal.any([timeout, call.signal]) : (timeout ?? call.signal);
       const provider = providerFor(providerId);
       const key = await orgKey(call.orgId, providerId, call.model);
+      const background = isEndpoint && !call.endpointCheck;
+      const parsed = parseCustomModel(call.model);
+      if (background && (!parsed || !systemEndpointAllows(key.endpointSettings, parsed.model)))
+        throw new MissingCredentialError("This endpoint is not ready for workspace background tasks");
+      const failureKey = background ? `${call.orgId}:${key.credentialId}` : null;
+      if (failureKey && (endpointFailures.get(failureKey) ?? 0) >= 2)
+        throw new ProviderError("The endpoint is cooling down after failed background tasks", true);
+      const failed = () => {
+        if (failureKey) endpointFailures.set(failureKey, (endpointFailures.get(failureKey) ?? 0) + 1);
+      };
       const info = await infoFor(call.orgId, call.model);
       const request: ModelRequest = {
         model: call.model,
         system: call.system,
         messages: call.messages,
-        maxTokens: await capOf(call.maxTokens, info, provider, call.model, key),
+        maxTokens: call.maxTokens,
         ...(call.tools ? { tools: call.tools } : {}),
         outputSchema: call.outputSchema,
         effort: call.effort,
-        signal: call.signal,
+        signal,
       };
       const base = {
         orgId: call.orgId,
@@ -1483,6 +1515,8 @@ export function createModelGateway(deps: ModelGatewayDeps) {
       };
       let result: ModelResult;
       try {
+        request.maxTokens = await capOf(call.maxTokens, info, provider, call.model, key, signal);
+        signal?.throwIfAborted();
         result = await streamWithinCap(
           provider,
           request,
@@ -1490,6 +1524,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
           key,
         );
       } catch (error) {
+        if (signal?.aborted || error instanceof ProviderError) failed();
         const usage = error instanceof ProviderError ? await partialUsage(error, provider, request, key) : null;
         if (usage) await recordUsage(db, { ...base, model: call.model, usage, partial: true });
         throw masked(error, label(providerId), key);
@@ -1501,6 +1536,11 @@ export function createModelGateway(deps: ModelGatewayDeps) {
         reportedCost: result.costNanoUsd,
         partial: false,
       });
+      if (background && call.outputSchema && !result.structuredTool) {
+        failed();
+        throw new ProviderError("The endpoint did not call the structured-output tool", false);
+      }
+      if (failureKey) endpointFailures.delete(failureKey);
       return { ...result, usageRecordId: record.id, costNanoUsd: record.cost, maxTokens: request.maxTokens };
     },
   };

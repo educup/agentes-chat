@@ -3678,7 +3678,7 @@
   "routing": {
     "title": "谁来挑选智能体",
     "reflectionOff": "记忆还不会从结束的对话中学习：需要在上方添加一个服务商密钥。",
-    "endpointUnavailable": "后台任务已暂停。请在端点上测试一个能够使用工具的模型。",
+    "endpointUnavailable": "后台任务已暂停。请授权一个端点，然后保存并测试模型。",
     "how": "如何挑选智能体",
     "by": {
       "jev": "对于没有提及的消息，由 Jev 挑选回答者。",
@@ -10602,6 +10602,9 @@
     "picks": "{{provider}} · 推荐选择"
   },
   "endpoint": {
+    "backgroundTasks": "使用此端点处理后台任务",
+    "backgroundTasksHelp": "路由和任务可能会将对话历史发送到此端点，并通过其密钥产生费用。",
+    "testAgain": "端点已更改。请保存并重新测试。",
     "option": "其他提供方",
     "optionSub": "兼容 OpenAI 或 Claude：网关、Ollama、vLLM、LM Studio、LiteLLM",
     "name": "名称",

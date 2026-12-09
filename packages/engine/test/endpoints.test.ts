@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { noPlatformCredentials } from "@agenteschat/adapters";
 import { eq, schema } from "@agenteschat/db";
 import {
   agentOutputTokens,
   contextWindowOf,
+  createCustomProvider,
   customModelId,
   DEFAULT_CONTEXT_WINDOW,
   MODEL_CATALOG,
@@ -16,6 +18,7 @@ import {
   checkEndpoint,
   createAgent,
   createCredential,
+  createModelGateway,
   type EndpointModel,
   endpointAddress,
   endpointPricesFromUsd,
@@ -467,19 +470,26 @@ describe("the test call", () => {
   });
 });
 
-test("an endpoint-only workspace can route and summarize after the tool test", async () => {
+test("an endpoint-only workspace can route and summarize only after explicit permission and a current structured-output probe", async () => {
+  let genuine = false;
   f = await setup({
     reply: (request) =>
       request.tools?.some((tool) => tool.name === "report_status")
         ? request.model.endsWith(":chat")
           ? { chunks: [], toolUses: [{ name: "another_tool", input: { ok: true } }] }
           : { chunks: [], toolUses: [{ name: "report_status", input: { ok: true } }] }
-        : { chunks: ["The launch is on Friday."] },
+        : request.outputSchema
+          ? {
+              chunks: ['{"ok":true}'],
+              ...(genuine && !request.model.endsWith(":chat") ? { structuredTool: true as const } : {}),
+            }
+          : { chunks: ["The launch is on Friday."] },
   });
   await f.db.update(schema.providerCredentials).set({ revokedAt: new Date() });
   const { db, gateway, org, owner } = f;
   const key = await addEndpoint(f, [{ id: "chat" }, { id: "tools" }, { id: "other-tools" }]);
-  await makeDefaultCredential(db, owner.id, org.id, key.id);
+  // A key saved for one agent is the newest key, with no explicit default and a successful agent test.
+  await checkEndpoint(db, gateway, owner.id, org.id, key.id);
   const small = () => smallModelFor({ db, gateway }, org.id);
   const model = (name: string) => customModelId(key.id, name);
   const settings = (name: string) =>
@@ -488,6 +498,12 @@ test("an endpoint-only workspace can route and summarize after the tool test", a
   expect(await summaryModelStatus(f.context, org.id)).toEqual({ reflection: false, reflectionReason: "endpoint" });
   await expect(settings("tools")).rejects.toMatchObject({ code: "endpoint.system_model" });
 
+  const models = [{ id: "chat" }, { id: "tools" }, { id: "other-tools" }];
+  await updateEndpointModels(db, owner.id, org.id, key.id, models, true);
+  expect(await small()).toBeNull(); // An old successful agent check does not certify this model.
+  await checkEndpoint(db, gateway, owner.id, org.id, key.id);
+  expect(await small()).toBeNull(); // Plain JSON is not evidence of the response tool.
+  genuine = true;
   await checkEndpoint(db, gateway, owner.id, org.id, key.id);
   expect(await small()).toBe(model("tools"));
   expect(await resolveSummaryModel(f.context, org.id)).toBe(model("tools"));
@@ -507,9 +523,24 @@ test("an endpoint-only workspace can route and summarize after the tool test", a
   });
   expect(f.provider.calls.at(-1)).toMatchObject({
     apiKey: "gw-key-1234567",
-    request: { model: model("other-tools") },
+    request: { model: model("other-tools"), signal: expect.any(AbortSignal) },
   });
 
+  await updateEndpointModels(db, owner.id, org.id, key.id, models, false);
+  expect(await small()).toBeNull();
+  const n = f.provider.calls.length;
+  await expect(
+    gateway.complete({
+      orgId: org.id,
+      kind: "summary",
+      model: model("other-tools"),
+      system: "",
+      maxTokens: 80,
+      messages: [{ role: "user", content: "No disclosure after opt-out." }],
+    }),
+  ).rejects.toThrow("not ready");
+  expect(f.provider.calls).toHaveLength(n);
+  await updateEndpointModels(db, owner.id, org.id, key.id, models, true);
   await updateEndpointModels(db, owner.id, org.id, key.id, [{ id: "tools" }]);
   expect(await small()).toBe(model("tools"));
   expect(await resolveSummaryModel(f.context, org.id)).toBe(model("tools"));
@@ -524,4 +555,73 @@ test("an endpoint without a checked model keeps the existing summary fallback wh
   await makeDefaultCredential(f.db, f.owner.id, f.org.id, key.id);
   expect(await resolveSummaryModel(f.context, f.org.id)).toBe(f.context.summaryModel);
   expect(await summaryModelStatus(f.context, f.org.id)).toEqual({ reflection: true });
+});
+
+test("an endpoint deadline interrupts a cold model lookup and repeated failures back off", async () => {
+  f = await setup({
+    reply: (request) =>
+      request.outputSchema
+        ? { chunks: ['{"ok":true}'], structuredTool: true }
+        : { chunks: [], toolUses: [{ name: "report_status", input: { ok: true } }] },
+  });
+  const { db, owner, org, keyWrapper } = f;
+  const key = await addEndpoint(f, [{ id: "tools" }]);
+  await updateEndpointModels(db, owner.id, org.id, key.id, [{ id: "tools" }], true);
+  await checkEndpoint(db, f.gateway, owner.id, org.id, key.id);
+  let nextLookup = Promise.withResolvers<AbortSignal>();
+  let requests = 0;
+  const fetcher = (async (url: string, init: RequestInit) => {
+    requests++;
+    if (!url.endsWith("/models") || !init.signal) throw new Error("Expected a cancellable model lookup");
+    const signal = init.signal;
+    nextLookup.resolve(signal);
+    return new Promise<Response>((_, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    });
+  }) as unknown as typeof fetch;
+  const gateway = createModelGateway({
+    db,
+    keyWrappers: [keyWrapper],
+    providers: { custom: createCustomProvider({ fetch: fetcher, maxRetries: 0 }) },
+    platformCredentials: noPlatformCredentials,
+  });
+  const call = (signal?: AbortSignal) =>
+    gateway.complete({
+      orgId: org.id,
+      model: customModelId(key.id, "tools"),
+      kind: "router",
+      system: "s",
+      messages: [{ role: "user", content: "test" }],
+      maxTokens: 64,
+      signal,
+    });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    nextLookup = Promise.withResolvers<AbortSignal>();
+    const abort = new AbortController();
+    const run = call(abort.signal);
+    const lookup = await nextLookup.promise;
+    abort.abort(new Error("deadline"));
+    expect(lookup.aborted).toBe(true);
+    await expect(run).rejects.toThrow("deadline");
+  }
+  await expect(call()).rejects.toThrow("cooling down");
+  expect(requests).toBe(2);
+});
+
+test("a probe finishing after the endpoint changed returns its localized retry code", async () => {
+  const entered = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  f = await setup({
+    reply: () => {
+      entered.resolve();
+      return { chunks: ["test"], hold: finish.promise };
+    },
+  });
+  const { db, owner, org, gateway } = f;
+  const key = await addEndpoint(f, [{ id: "tools" }]);
+  const probe = checkEndpoint(db, gateway, owner.id, org.id, key.id);
+  await entered.promise;
+  await updateEndpointModels(db, owner.id, org.id, key.id, [{ id: "new" }]);
+  finish.resolve();
+  await expect(probe).rejects.toMatchObject({ code: "endpoint.test_again" });
 });

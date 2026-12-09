@@ -4004,7 +4004,7 @@
   "routing": {
     "title": "Quién elige a los agentes",
     "reflectionOff": "La memoria aún no aprende de las conversaciones terminadas: para eso necesita una clave de proveedor, arriba.",
-    "endpointUnavailable": "Las tareas en segundo plano están en pausa. Prueba en tu endpoint un modelo que pueda usar herramientas.",
+    "endpointUnavailable": "Las tareas en segundo plano están en pausa. Autoriza un endpoint, guarda y prueba un modelo.",
     "how": "Cómo se elige a los agentes",
     "by": {
       "jev": "Jev elige quién responde cada mensaje sin mención.",
@@ -11385,6 +11385,9 @@
     "picks": "{{provider}} · Buenas opciones"
   },
   "endpoint": {
+    "backgroundTasks": "Usar este endpoint para tareas en segundo plano",
+    "backgroundTasksHelp": "El enrutamiento y las tareas en segundo plano pueden enviar el historial de conversaciones a este endpoint y generar cargos en su clave.",
+    "testAgain": "El endpoint cambió. Guárdalo y vuelve a probarlo.",
     "option": "Otro proveedor",
     "optionSub": "Compatible con OpenAI o Claude: un gateway, Ollama, vLLM, LM Studio, LiteLLM",
     "name": "Nombre",

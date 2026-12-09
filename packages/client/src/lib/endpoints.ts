@@ -29,6 +29,7 @@ export interface EndpointDraft {
   style: EndpointStyle;
   baseURL: string;
   apiKey: string;
+  backgroundTasks?: boolean;
   models: EndpointModelDraft[];
 }
 
@@ -172,13 +173,14 @@ export const endpointReady = (draft: EndpointDraft) =>
 /** A saved endpoint back in the form (changing its models and prices). */
 export function draftOfEndpoint(
   label: string,
-  endpoint: { style: EndpointStyle; baseURL: string; models: EndpointModel[] },
+  endpoint: { style: EndpointStyle; baseURL: string; models: EndpointModel[]; backgroundTasks?: boolean },
 ): EndpointDraft {
   return {
     name: label,
     style: endpoint.style,
     baseURL: endpoint.baseURL,
     apiKey: "",
+    ...(endpoint.backgroundTasks !== undefined ? { backgroundTasks: endpoint.backgroundTasks } : {}),
     models: endpoint.models.map((m) => ({
       id: m.id,
       on: true,

@@ -53,7 +53,8 @@ Endpoint calls reserve three quarters of the model window for input, including w
 
 ## Consequences
 
-- Routing and background tasks, including summaries and the judge, can use an endpoint model whose saved test called the tool. The default endpoint supplies the first model that passed, in the workspace's chosen order. Both APIs send structured answers as a tool call. If no endpoint model is available for background tasks, AI status tells the workspace to test one.
+- An admin may allow a saved endpoint to handle workspace background tasks. The switch explains that routing and background tasks can send conversation history to the endpoint and incur charges on that key. A key saved for an individual agent has no such permission. Among authorized endpoints, prefer the workspace's default when eligible, else the newest eligible endpoint. Use the first model in the configured order that passed the current version of the structured-output test. An explicit router or summary model follows the same rule. The structured-output test uses the same forced response tool as those tasks, with a synthetic prompt and a verified result. Older agent connection tests do not count. AI status explains how to enable or test an endpoint when background tasks lack a usable model.
+- An endpoint background call shares its deadline across model discovery and inference. Routing retains its eight-second deadline and other endpoint background calls have at most thirty seconds. Two endpoint failures within a minute pause further calls to that endpoint for a minute.
 - Telemetry counts endpoint models as `other`; their names never leave the server.
 
 ## Addendum (2026-12-04): each model's context window

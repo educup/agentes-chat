@@ -40,6 +40,7 @@ export interface FakeReply {
   thinking?: ModelResult["thinking"];
   /** What the provider says the call cost (OpenRouter's reported cost). */
   costNanoUsd?: number;
+  structuredTool?: true;
   /** The connection left tool results' pictures out (`ModelResult.imagesLeftOut`). */
   imagesLeftOut?: true;
   /**
@@ -164,6 +165,7 @@ export function createFakeProvider(
       return {
         text,
         content,
+        ...(r.structuredTool ? { structuredTool: r.structuredTool } : {}),
         model: r.model ?? request.model,
         stopReason: r.stopReason ?? (r.toolUses?.length ? "tool_use" : "end_turn"),
         usage: {

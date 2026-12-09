@@ -9518,7 +9518,7 @@
     "value": "Memory doesn't learn from finished conversations yet: that needs a provider key, added above."
   },
   "routing.endpointUnavailable": {
-    "value": "Background tasks are paused. Test a model that can use tools on your endpoint."
+    "value": "Background tasks are paused. Allow an endpoint to run them, then save and test a model."
   },
   "routing.how": {
     "value": "How agents are picked"
@@ -26736,6 +26736,15 @@
   },
   "models.picks": {
     "value": "{{provider}} · Good picks"
+  },
+  "endpoint.backgroundTasks": {
+    "value": "Use this endpoint for background tasks"
+  },
+  "endpoint.backgroundTasksHelp": {
+    "value": "Routing and background tasks may send workspace conversation history to this endpoint and incur charges on its key."
+  },
+  "endpoint.testAgain": {
+    "value": "The endpoint changed. Save and test it again."
   },
   "endpoint.option": {
     "value": "Other provider"

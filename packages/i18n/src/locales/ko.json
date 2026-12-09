@@ -3679,7 +3679,7 @@
   "routing": {
     "title": "에이전트를 고르는 주체",
     "reflectionOff": "메모리는 아직 끝난 대화에서 배우지 않습니다: 그러려면 위에서 제공업체 키를 추가하세요.",
-    "endpointUnavailable": "백그라운드 작업이 일시 중지되었습니다. 엔드포인트에서 도구를 사용할 수 있는 모델을 테스트하세요.",
+    "endpointUnavailable": "백그라운드 작업이 일시 중지되었습니다. 엔드포인트를 허용하고 모델을 저장해 테스트하세요.",
     "how": "에이전트를 고르는 방식",
     "by": {
       "jev": "멘션 없는 메시지마다 Jev가 답할 에이전트를 골라요.",
@@ -10553,6 +10553,9 @@
     "picks": "{{provider}} · 추천 모델"
   },
   "endpoint": {
+    "backgroundTasks": "백그라운드 작업에 이 엔드포인트 사용",
+    "backgroundTasksHelp": "라우팅과 작업에서 대화 기록을 이 엔드포인트로 보내고 키에 요금이 부과될 수 있습니다.",
+    "testAgain": "엔드포인트가 변경되었습니다. 저장하고 다시 테스트하세요.",
     "option": "다른 제공자",
     "optionSub": "OpenAI 또는 Claude 호환: 게이트웨이, Ollama, vLLM, LM Studio, LiteLLM",
     "name": "이름",
