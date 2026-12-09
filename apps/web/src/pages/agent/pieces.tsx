@@ -1,5 +1,6 @@
 import type { Channel, Run } from "@agenteschat/client";
 import { useChannels, useDms } from "@agenteschat/client";
+import { isPersonalAgent } from "@agenteschat/client/lib/personal-agents";
 import { keeperKey } from "@agenteschat/client/lib/personal-view";
 import { modeKey } from "@agenteschat/client/lib/workspace-mode";
 import { Chip, Icon } from "@agenteschat/ui";
@@ -22,9 +23,19 @@ export function ReadOnlyNote({ field }: { field?: Field }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const keeper = useKeeperName();
-  const { viewer, g, ownerLabel, can } = useAgentEdit();
+  const { viewer, g, ownerLabel, can, agent } = useAgentEdit();
   if (viewer === "admin") return null;
   if (field && can(field)) return null;
+  // A personal agent (ADR 0283 §2): its owner changes what it may; anyone else, admins included, only reads.
+  if (isPersonalAgent(agent)) {
+    if (viewer === "owner") return null;
+    return (
+      <p className="agp-readonly ac-iconline">
+        <Icon name="lock" size={16} />
+        <span>{t("errors.personalAgent.ownerOnly")}</span>
+      </p>
+    );
+  }
   if (viewer === "editor") {
     if (field !== "levels") return null;
     return (

@@ -169,7 +169,10 @@ describe("phase 3 review", () => {
     expect(tabs).toHaveLength(2);
     expect(tabs.some((t) => /Atividade|Visão geral|Acesso|Uso/.test(t))).toBe(false);
     // When it was last active, and nothing of its work.
-    expect(document.body.textContent).toMatch(/Ativo há/);
+    expect(document.body.textContent).toMatch(/Ativo /);
+    // Read only, and it says its owner alone changes it: never "admins".
+    expect(document.body.textContent).toContain("Um agente pessoal só fala com quem o criou");
+    expect(document.body.textContent).not.toMatch(/Só admins mudam|Quem edita: admins/);
     // Its owner's own has it.
     cleanup();
     await go(`agents/${MINE}`);
