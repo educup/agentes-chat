@@ -46,6 +46,11 @@ export interface ConnectAiRequest {
    * agents they create (as with no agent yet), never for one they have.
    */
   forNewAgent?: boolean;
+  /**
+   * For a personal agent (ADR 0283 §8), being made or the one `agentId` names: its owner's plans only, never a key,
+   * which would be the workspace's and its assignment then refused.
+   */
+  personal?: boolean;
   /** Opened over a form still being filled in (Criar agente's steps): a Settings page opens in a new tab. */
   overDraft?: boolean;
   /**

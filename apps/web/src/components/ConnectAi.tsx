@@ -42,7 +42,8 @@ import {
   planTitle,
   signsInOnce,
 } from "@agenteschat/client/lib/no-ai";
-import { can, makesAgents } from "@agenteschat/client/lib/permissions";
+import { makesAgents } from "@agenteschat/client/lib/permissions";
+import { mayAddKeyFor } from "@agenteschat/client/lib/personal-agents";
 import { planOf } from "@agenteschat/client/lib/plans";
 import { keyThinks, providerGuess, providerLabel } from "@agenteschat/client/lib/providers";
 import {
@@ -188,8 +189,13 @@ function ConnectAiFlow({ request, poll, settingUp, onClose, onConnected, onPairC
   const api = useApi();
   const toast = useToast();
   const models = useModels();
-  // An API key is the organization's (admins); a plan thinks only for its owner's agents (ADR 0059 §3).
-  const mayAddKey = can(org, "manage_credentials");
+  // An API key is the organization's (admins); a plan thinks only for its owner's agents (ADR 0059 §3). A personal agent
+  // never thinks on a named workspace key (ADR 0283 §8): no key is added for one here.
+  const mayAddKey = mayAddKeyFor(
+    org,
+    [request.agentId, ...(request.agentIds ?? [])].map((id) => (id ? dir.agentById.get(id) : undefined)),
+    request.personal === true,
+  );
   const hold = usePlanHold();
   // The team's right hand thinks with each person's own AI (ADR 0137 §11): everyone's to connect for their DM.
   const mine = dir.agents.filter((a) => ownsAgentMe(a, me.user.id) || isRightHand(a));
@@ -524,7 +530,7 @@ function ConnectAiFlow({ request, poll, settingUp, onClose, onConnected, onPairC
     )
   );
   const saveKey = () => {
-    if (draft.provider === CUSTOM_PROVIDER) return;
+    if (draft.provider === CUSTOM_PROVIDER || !mayAddKey) return;
     setRefused(null);
     const provider = providerLabel(draft.provider);
     add.mutate(

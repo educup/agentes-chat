@@ -13,7 +13,14 @@ import type { TFunction } from "i18next";
  */
 
 /** From `fromKey` to the end: how many someone else wrote, their authors in order, whether one @mentions me. */
-export function unseenOf(items: TimelineItem[], fromKey: string | null, meId: string, myHandle?: string) {
+export function unseenOf(
+  items: TimelineItem[],
+  fromKey: string | null,
+  meId: string,
+  myHandle?: string,
+  /** The agents a message's ids name (`mentionsReader`): an @ stored as an agent's is never mine. */
+  agentById?: Parameters<typeof mentionsReader>[2],
+) {
   const authors: Message["author"][] = [];
   let count = 0;
   let mentionsMe = false;
@@ -25,7 +32,7 @@ export function unseenOf(items: TimelineItem[], fromKey: string | null, meId: st
     const a = item.message.author;
     if (a.type === "person" && a.id === meId) continue;
     count++;
-    if (!mentionsMe) mentionsMe = mentionsReader(item.message, myHandle);
+    if (!mentionsMe) mentionsMe = mentionsReader(item.message, myHandle, agentById);
     if (!authors.some((x) => x.type === a.type && x.id === a.id)) authors.push(a);
   }
   return { count, authors, mentionsMe };

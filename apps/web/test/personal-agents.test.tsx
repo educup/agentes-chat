@@ -50,8 +50,8 @@ describe("a personal agent in a conversation", () => {
   test("after the workspace took @dot, João's old @dot still reads as his, from the id it stored", async () => {
     const state = world();
     const joaos = state.agents.find((a) => a.id === JOAOS) as Agent;
-    // Ceded (ADR 0283 §3): now @dot-2, the lost @dot kept for rendering; the workspace's own Dot holds @dot.
-    Object.assign(joaos, { handle: "dot-2", previousHandles: ["dot"] });
+    // Ceded (ADR 0283 §3): now @dot-2, the lost @dot sent for rendering only; the workspace's own Dot holds @dot.
+    Object.assign(joaos, { handle: "dot-2", cededHandles: ["dot"] });
     const ada = state.agents.find((a) => a.name === "Ada") as Agent;
     state.agents.push({ ...ada, id: "00000000-0000-4000-8000-0000000000f3", name: "Dot", handle: "dot" });
     await go(`c/${ENG_ID}`, state);

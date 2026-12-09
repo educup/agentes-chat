@@ -2710,7 +2710,7 @@ function ChannelView({
   // The round button's count (red for a mention of me), and its label: how many, who spoke, who is writing now.
   const myHandle = dir.memberById.get(me.user.id)?.handle?.toLowerCase();
   const unseenSummary = useMemo(
-    () => unseenOf(timeline, unseenFrom, me.user.id, myHandle),
+    () => unseenOf(timeline, unseenFrom, me.user.id, myHandle, (id) => dir.agentById.get(id)),
     [timeline, unseenFrom, me.user.id, myHandle],
   );
   const writingAgents = useStreams((s) =>
@@ -5078,7 +5078,10 @@ export const TimelineMessage = memo(function TimelineMessage({
   const viaSurface = m.author.type === "person" ? surfaceVia(m.meta) : null;
   const myHandle = dir.memberById.get(me.user.id)?.handle?.toLowerCase();
   const mentionsMe =
-    !(m.author.type === "person" && m.author.id === me.user.id) && mentionsReader({ body, meta: m.meta }, myHandle);
+    !(m.author.type === "person" && m.author.id === me.user.id) &&
+    mentionsReader({ body, meta: m.meta, mentionedAgentIds: m.mentionedAgentIds }, myHandle, (id) =>
+      dir.agentById.get(id),
+    );
   const mentions = dir.mentionsOf(m);
   const renderMention = (handle: string, key: string) => {
     // The mention of everyone: the reader's own word, marked as a mention of them.

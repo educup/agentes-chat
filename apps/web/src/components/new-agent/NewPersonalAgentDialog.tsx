@@ -210,7 +210,7 @@ export function NewPersonalAgentDialog({
                 value={brain.choice}
                 onChange={setAiPick}
                 disabled={pending || !!stuck}
-                {...(connectAi ? { onAdd: () => connectAi.open({ forNewAgent: true }) } : {})}
+                {...(connectAi ? { onAdd: () => connectAi.open({ forNewAgent: true, personal: true }) } : {})}
               />
             </Field>
           </DialogBody>
