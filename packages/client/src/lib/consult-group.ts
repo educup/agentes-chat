@@ -91,7 +91,7 @@ export function consultLineKey(state: ConsultLineState, c: Pick<RunConsultation,
       return c.waiting === "approval"
         ? ("chat.consultGroup.waitingApproval" as const)
         : c.waiting === "external"
-          ? ("chat.consultGroup.waitingExternal" as const)
+          ? ("chat.consultGroup.working" as const)
           : ("chat.consultGroup.waitingInput" as const);
     case "offline":
       return c.waiting === "outage"

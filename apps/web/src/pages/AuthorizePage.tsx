@@ -392,7 +392,6 @@ function ConsentForm({
             </Field>
           )}
           {agent && <Alert tone="neutral">{t("apps.consent.asAgentNote", { name: agent.name })}</Alert>}
-          {making && <Alert tone="neutral">{t("apps.consent.asNewPersonalNote", { app })}</Alert>}
           {inlineError && <Alert>{t(`apps.consent.error.${inlineError}`)}</Alert>}
           {refusal && <Alert>{refusal}</Alert>}
           {!inlineError && nonePickable && (

@@ -98,8 +98,8 @@ describe("a member's own external agent (ADR 0283 §10)", () => {
     await click(section().getByRole("button", { name: "Adicionar agente externo" }));
     await click(choice("Manual / genérico"));
     // No choice of whose it is: the dialog says it is theirs.
-    expect(dialog().queryByText("Para o workspace")).toBeNull();
-    expect(screen().getByRole("dialog").textContent).toContain("Só você fala com ele");
+    expect(dialog().queryByText("Para meu time")).toBeNull();
+    expect(screen().getByRole("dialog").textContent).toContain("Só você vê");
     await act(async () => fireEvent.change(dialog().getByLabelText("Nome"), { target: { value: "Dot" } }));
     await click(dialog().getByRole("button", { name: "Adicionar" }));
     expect(state.calls.find((c) => c.method === "externalAgents.create")?.args[1]).toEqual({
@@ -111,7 +111,7 @@ describe("a member's own external agent (ADR 0283 §10)", () => {
     expect(document.querySelector(".settings__body")?.textContent).toContain("Pessoal");
   });
 
-  test("who manages agents picks Para mim or Para o workspace", async () => {
+  test("who manages agents picks Para mim or Para meu time", async () => {
     const state = seedState();
     const api = createFakeApi(state);
     await renderApp(`/org/${ORG_ID}/settings/external`, { api });
@@ -301,7 +301,6 @@ describe("/autorizar: connecting an app as an external agent", () => {
     await settle(6);
     const page = document.querySelector(".consent-page") as HTMLElement;
     await pick(within(page).getByRole("combobox", { name: "Conectar como" }), "+ Novo agente pessoal");
-    expect(page.textContent).toContain("Um agente pessoal chamado ChatGPT é criado para você");
     await click(within(page).getByRole("button", { name: "Permitir" }));
     const decided = state.calls.filter((c) => c.method === "apps.decide").map((c) => c.args);
     expect(decided).toEqual([[REQ, { decision: "allow", orgId: ORG_ID, access: "write", newPersonalAgent: true }]]);

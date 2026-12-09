@@ -43523,9 +43523,6 @@
   "errors.personalAgent.workspaceKey": {
     "value": "A personal agent can't use one of the workspace's API keys."
   },
-  "errors.personalAgent.externalLimit": {
-    "value": "You already have {{limit}} external personal agents."
-  },
   "errors.personalAgent.reachInvalid": {
     "value": "Choose where it reads: only where you call it, all, or up to {{max}} conversations."
   },
@@ -46591,18 +46588,6 @@
   "externalAgents.emptyTitle": {
     "value": "No external agents yet"
   },
-  "externalAgents.forMe": {
-    "value": "For me"
-  },
-  "externalAgents.forMeHelp": {
-    "value": "Only you talk to it and see its token."
-  },
-  "externalAgents.forWorkspace": {
-    "value": "For the workspace"
-  },
-  "externalAgents.personal": {
-    "value": "Personal"
-  },
   "externalAgents.empty": {
     "value": "Bring a ChatGPT dot, a Grok Bot or any MCP client in as a teammate people mention and write to."
   },
@@ -47559,9 +47544,6 @@
   },
   "apps.consent.asNewPersonal": {
     "value": "+ New personal agent"
-  },
-  "apps.consent.asNewPersonalNote": {
-    "value": "A personal agent named {{app}} is made for you."
   },
   "apps.consent.signedInAs": {
     "value": "Signed in as {{name}} ({{email}})"
@@ -50500,9 +50482,6 @@
   "chat.consultLine.queued": {
     "value": "In line"
   },
-  "chat.consultLine.waitingExternal": {
-    "value": "Answers from outside"
-  },
   "chat.consultLine.answered": {
     "value": "Writing, {{name}} answered"
   },
@@ -50649,9 +50628,6 @@
   },
   "chat.consultGroup.queued": {
     "value": "{{name}} is in line"
-  },
-  "chat.consultGroup.waitingExternal": {
-    "value": "{{name}} answers from outside"
   },
   "chat.consultPair.took": {
     "value": "took {{time}}"

@@ -842,7 +842,8 @@ const WAIT_PHRASE = {
   outage: "chat.consultGroup.waitingProvider",
   agents: "chat.consultGroup.waitingAgents",
   queued: "chat.consultGroup.queued",
-  external: "chat.consultGroup.waitingExternal",
+  // An external agent answers whenever it posts: it is at work, for whoever asked (ADR 0283 §13).
+  external: "chat.consultGroup.working",
 } as const satisfies Record<ConsultationWait, string>;
 
 /**
@@ -906,7 +907,8 @@ const LINE_WAIT = {
   outage: "chat.consultLine.waitingProvider",
   agents: "chat.consultLine.waitingAgents",
   queued: "chat.consultLine.queued",
-  external: "chat.consultLine.waitingExternal",
+  // An external agent: what it sends back comes whenever it posts (ADR 0283 §13).
+  external: "chat.consultLine.waitingInput",
 } as const satisfies Record<ConsultationWait, string>;
 
 /** One agent's question or hand-off told in two lines: whoever does the work now, then its step under its name. */
