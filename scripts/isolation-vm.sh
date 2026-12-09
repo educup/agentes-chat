@@ -106,17 +106,30 @@ distro=$(cat /mnt/seed/distro)
 # A first boot's own package runs may hold the lock for a while.
 apt="apt-get -qq -o DPkg::Lock::Timeout=300"
 $apt update
+# security.ubuntu.com can list a package version its pool no longer serves
+# (404) for hours. Retry from archive.ubuntu.com, which carries the same
+# pockets, after refreshing the lists.
+apt_install() {
+  for try in 1 2 3; do
+    $apt install "$@" && return 0
+    [ "$try" = 3 ] && return 1
+    sed -i 's#http://security.ubuntu.com/ubuntu#http://archive.ubuntu.com/ubuntu#g' \
+      /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list 2>/dev/null || true
+    sleep 20
+    $apt update
+  done
+}
 if [ "$distro" = debian13 ]; then
   systemctl --version | grep -q '+BPF_FRAMEWORK' || { echo "This systemd has no BPF_FRAMEWORK"; exit 1; }
   # bpftool counts the bind programs on a slice.
-  $apt install -y --no-install-recommends bpftool > /dev/null
+  apt_install -y --no-install-recommends bpftool > /dev/null
 else
   # Chrome as people install it, for the test that runs it as an agent.
   curl -fsSL --retry 3 -o /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
-  $apt install -y /tmp/chrome.deb > /dev/null
+  apt_install -y /tmp/chrome.deb > /dev/null
   google-chrome --version
 fi
-$apt install -y --no-install-recommends nftables default-jdk-headless adb unzip cron at \
+apt_install -y --no-install-recommends nftables default-jdk-headless adb unzip cron at \
   tigervnc-standalone-server xauth x11-xkb-utils xkb-data > /dev/null
 # Gradle where the agents' users run it, as GitHub's image has it.
 unzip -q /mnt/seed/gradle.zip -d /opt
