@@ -155,6 +155,7 @@ export function Ficha() {
               />
             ) : (
               shown.budget &&
+              used !== undefined &&
               !fixed && (
                 <Cell
                   row

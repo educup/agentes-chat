@@ -623,7 +623,7 @@ export const FormerAgent = z
     deleted: z.boolean().openapi({ description: "Deleted for good; false: archived (an admin may still delete it)." }),
     handle: z.string().optional().openapi({
       description:
-        "Its last @handle, so its old messages' mentions still name it after another agent took it (ADR 0283 §3). Absent from older servers.",
+        "An archived one's @handle, so its old messages' mentions still name it after another agent took it (ADR 0283 §3). Absent once deleted, and from older servers.",
     }),
     previousHandles: z.array(z.string()).optional().openapi({ description: "Handles it had before a rename." }),
     cededHandles: z

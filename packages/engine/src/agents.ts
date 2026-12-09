@@ -1184,14 +1184,19 @@ export async function listFormerAgents(db: Database, actorId: string, orgId: str
       role: a.role,
       appearance: (a.appearance ?? null) as AgentAppearance | null,
       deleted: a.deletedAt !== null,
-      // The @ its old messages wrote, so they still name it after another agent took that handle (ADR 0283 §3), and
-      // whose personal agent it was (its owner and the admins see it here).
-      handle: a.handle,
-      previousHandles: a.previousHandles,
-      cededHandles: a.cededHandles,
-      scope: a.scope,
-      ownerUserId: a.ownerUserId,
-      ...(a.deletedAt === null ? { canManage: managesAgent(a, actorId, membership) } : {}),
+      // An archived one: the @ its old messages wrote, so they still name it after another agent took that handle
+      // (ADR 0283 §3), and whose personal agent it was (its owner and the admins see it here). A deleted one's handle
+      // is a tombstone and its owner gone: neither is sent.
+      ...(a.deletedAt === null
+        ? {
+            handle: a.handle,
+            previousHandles: a.previousHandles,
+            cededHandles: a.cededHandles,
+            scope: a.scope,
+            ownerUserId: a.ownerUserId,
+            canManage: managesAgent(a, actorId, membership),
+          }
+        : {}),
     }));
 }
 
