@@ -6,7 +6,7 @@ import versions from "./versions.json";
  * README.md). The native projects are made from this file by `expo prebuild` and never committed.
  * - `EXPO_PUBLIC_API_URL`: the server the app talks to by default (production); people can pick their own.
  * - `APP_DISPLAY_NAME`: the launcher name, with the variant added for test builds.
- * - `EAS_PROJECT_ID`: overrides the EAS project; set to empty for a native build with no EAS project.
+ * - `EAS_PROJECT_ID`: the operator's project, when building with EAS.
  * - `APP_VARIANT`: "development" | "preview" | "production" (from eas.json or the workflow), so the three install
  *   side by side.
  * - `GOOGLE_SERVICES_JSON`: path to Firebase's google-services.json, for push on Android (FCM).
@@ -34,7 +34,7 @@ const version = platform === "android" ? versions.android : versions.ios;
 const suffix = variant === "production" ? "" : `.${variant}`;
 const appId = process.env.APP_ID || "chat.agentes.app";
 const displayName = process.env.APP_DISPLAY_NAME?.trim();
-const apiUrl = process.env.EXPO_PUBLIC_API_URL ?? "https://app.agentes.chat";
+const apiUrl = process.env.EXPO_PUBLIC_API_URL ?? "https://chat.educup.io";
 // Links to this host open the app (universal links / App Links); the server publishes the matching /.well-known
 // files (apps/server/src/app-links.ts).
 const linkHost = new URL(apiUrl).host;
@@ -99,8 +99,7 @@ export const APP_LINK_PATTERNS = [
 ];
 /** The app icons (ADR 0179), one folder each: packages/ui/scripts/app-icons.mjs writes them. */
 const ICONS = "./assets/app-icons";
-// Our EAS project on expo.dev (not a secret: it only names the project).
-const projectId = process.env.EAS_PROJECT_ID ?? "8514d5b3-87e0-4980-89a0-4c692f6f4702";
+const projectId = process.env.EAS_PROJECT_ID;
 // expo-image-picker and expo-camera both set iOS's camera text: one text for both uses.
 const CAMERA_USE = "To take pictures for your conversations and scan QR codes.";
 

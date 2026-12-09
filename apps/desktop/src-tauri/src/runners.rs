@@ -2,7 +2,7 @@
 //! computer runs for a workspace until it is paired here, on agentes.chat Cloud as on a self-hosted server
 //! (ADR 0165). The server here's own homes (`host_sync.rs`) run the same way.
 //!
-//! Each home lives in `~/.agentes-runner/orgs/<localId>/` and runs the bundled sidecar
+//! Each home lives under the distribution's runner state directory in `orgs/<localId>/` and runs the bundled sidecar
 //! `agentes-runner app --home <dir>`. Its stdout carries one JSON line per message of the
 //! control protocol (`packages/adapters/src/runner-control.ts`); we forward every line to the
 //! web views as the `runner://line` event, tagged with the home id, and write the web view's
@@ -101,9 +101,21 @@ fn new_id() -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn orgs_root(app: &AppHandle) -> Result<PathBuf, String> {
+fn runner_dir_name(identifier: &str) -> &'static str {
+    if identifier == crate::servers::EDUCUP_IDENTIFIER {
+        ".educup-chat-runner"
+    } else {
+        ".agentes-runner"
+    }
+}
+
+pub(crate) fn state_root(app: &AppHandle) -> Result<PathBuf, String> {
     let home = app.path().home_dir().map_err(|e| e.to_string())?;
-    Ok(home.join(".agentes-runner").join("orgs"))
+    Ok(home.join(runner_dir_name(&app.config().identifier)))
+}
+
+fn orgs_root(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(state_root(app)?.join("orgs"))
 }
 
 fn make_private_dir(dir: &PathBuf) -> Result<(), String> {
@@ -595,6 +607,12 @@ fn paired_home(dir: &std::path::Path) -> bool {
 mod tests {
     use super::{app_homes, drop_unpaired, host_homes_in, no_longer_ours, LineSplitter};
     use std::path::PathBuf;
+
+    #[test]
+    fn educup_and_upstream_use_separate_runner_state() {
+        assert_eq!(runner_dir_name(crate::servers::EDUCUP_IDENTIFIER), ".educup-chat-runner");
+        assert_eq!(runner_dir_name("chat.agentes.desktop"), ".agentes-runner");
+    }
 
     #[test]
     fn no_homes_no_runner_and_a_terminal_install_s_homes_left_alone() {

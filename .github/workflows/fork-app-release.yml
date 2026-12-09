@@ -1,0 +1,115 @@
+name: EducUp Chat release
+
+# GitHub loads this workflow from the default branch. The tag's workflow is only a signal.
+on:
+  workflow_run:
+    workflows: [EducUp Chat release tag]
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: educup-release-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: >-
+      github.repository == 'educup/agentes-chat' &&
+      github.ref == 'refs/heads/next' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.path == '.github/workflows/fork-release-tag.yml'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      tag: ${{ steps.verify.outputs.tag }}
+      sha: ${{ steps.verify.outputs.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: refs/heads/next
+          fetch-depth: 0
+          persist-credentials: false
+      - id: verify
+        name: Verify tag, reviewed history, and desktop privacy changes
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.workflow_run.head_branch }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^educup-v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
+          tagged_commit=$(git rev-parse --verify "refs/tags/$TAG^{commit}")
+          [[ "$tagged_commit" == "$RUN_SHA" ]]
+          git merge-base --is-ancestor "$tagged_commit" HEAD
+          privacy_merge=$(gh api "repos/$GITHUB_REPOSITORY/pulls/41" --jq 'select(.merged) | .merge_commit_sha')
+          [[ "$privacy_merge" =~ ^[0-9a-f]{40}$ ]] && git merge-base --is-ancestor "$privacy_merge" "$tagged_commit" || {
+            echo '::error::The tagged commit must include the merged desktop privacy changes from PR #41.'
+            exit 1
+          }
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "sha=$tagged_commit" >> "$GITHUB_OUTPUT"
+
+  desktop:
+    needs: verify
+    uses: ./.github/workflows/fork-apps.yml
+    with:
+      ref: ${{ needs.verify.outputs.sha }}
+
+  android:
+    needs: verify
+    uses: ./.github/workflows/fork-android.yml
+    with:
+      release_ref: ${{ needs.verify.outputs.sha }}
+
+  ios:
+    needs: verify
+    uses: ./.github/workflows/fork-ios.yml
+    with:
+      release_ref: ${{ needs.verify.outputs.sha }}
+
+  publish:
+    needs: [verify, desktop, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: educup-desktop-*
+          merge-multiple: true
+          path: out
+      - if: needs.android.outputs.store_signed == 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: educup-android-release
+          path: out
+      - name: Publish installers and the stable Android APK
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.verify.outputs.tag }}
+          SHA: ${{ needs.verify.outputs.sha }}
+          STORE_SIGNED: ${{ needs.android.outputs.store_signed }}
+        run: |
+          set -euo pipefail
+          # Recheck the tag after the build. GitHub's protected tag rules prohibit changes during publication.
+          ref="refs/tags/$TAG"
+          tag_sha=$(git ls-remote "$GITHUB_SERVER_URL/$GH_REPO.git" "$ref" "$ref^{}" |
+            awk '$2 ~ /\^\{\}$/ { peeled=$1 } $2 !~ /\^\{\}$/ { direct=$1 } END { print (peeled ? peeled : direct) }')
+          [[ "$tag_sha" == "$SHA" ]]
+          if [[ "$STORE_SIGNED" == true ]]; then
+            rm out/*.aab
+            test -f "$(find out -maxdepth 1 -name '*.apk' -print)"
+          fi
+          prerelease=()
+          if [[ "${TAG#educup-v}" == *-* ]]; then prerelease=(--prerelease); fi
+          gh release create "$TAG" out/* --verify-tag --generate-notes \
+            --title "EducUp Chat ${TAG#educup-v}" "${prerelease[@]}"

@@ -1,6 +1,6 @@
 //! This computer as the server here's own computer for agents (ADR 0060 §3), with no code: the server knows
 //! `HOST_COMPUTER_TOKEN` (`local_server.rs` wrote it), and `agentes-runner host --once` trades it for one
-//! connection per organization the server serves here, written as homes in `~/.agentes-runner/orgs/<orgId>`
+//! connection per organization the server serves here, written as homes under the distribution's runner state directory
 //! (`managedBy: "host"`, pointing at the loopback address) without starting anything. The app then runs each
 //! home's runner itself, as it runs every home (`Runners::rescan`). It syncs when the server answers, every
 //! five minutes, at once when the site reports a new organization, and with `--rotate` for a home whose token the
@@ -74,7 +74,9 @@ pub fn sync_now(app: &AppHandle, rotate: &[String]) {
     if !local_server::is_running(app) {
         return;
     }
-    let (Some(folder), Some(runner), Ok(home)) = (local_server::folder(app), local_server::runner_binary(), app.path().home_dir()) else {
+    let (Some(folder), Some(runner), Ok(state)) =
+        (local_server::folder(app), local_server::runner_binary(), crate::runners::state_root(app))
+    else {
         return;
     };
     let Some(server) = local_server::loopback(app) else { return };
@@ -83,7 +85,13 @@ pub fn sync_now(app: &AppHandle, rotate: &[String]) {
         .args(["host", "--once", "--server", &server, "--token-file"])
         .arg(folder.host_token())
         .arg("--state")
-        .arg(home.join(".agentes-runner"));
+        .arg(state);
+    if app.config().identifier == crate::servers::EDUCUP_IDENTIFIER {
+        command
+            .env("DO_NOT_TRACK", "1")
+            .env("BUN_ENABLE_CRASH_REPORTING", "0")
+            .env("BUN_CRASH_REPORT_URL", "");
+    }
     if let Some(name) = computer_name() {
         command.args(["--name", &name]);
     }

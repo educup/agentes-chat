@@ -2,18 +2,22 @@ name: EducUp Chat iOS
 
 on:
   workflow_dispatch:
+  workflow_call:
     inputs:
-      testflight:
-        description: Upload the signed build to TestFlight
-        type: boolean
-        default: false
+      release_ref:
+        type: string
+        required: true
 
 permissions:
   contents: read
 
 jobs:
   build:
-    if: github.repository == 'educup/agentes-chat'
+    if: >-
+      github.repository == 'educup/agentes-chat' &&
+      ((!inputs.release_ref && github.event_name == 'workflow_dispatch') ||
+        (inputs.release_ref && github.event_name == 'workflow_run' && github.ref == 'refs/heads/next'))
+    environment: ${{ inputs.release_ref && 'release' || 'app-test' }}
     runs-on: ${{ vars.EDUCUP_IOS_RUNNER || 'macos-latest' }}
     timeout-minutes: 90
     env:
@@ -22,10 +26,13 @@ jobs:
       APP_PLATFORM: ios
       APP_VARIANT: production
       EAS_PROJECT_ID: ''
+      EXPO_NO_TELEMETRY: '1'
+      EAS_NO_TELEMETRY: '1'
       EXPO_PUBLIC_API_URL: https://chat.educup.io
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.release_ref || github.sha }}
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -44,6 +51,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Check Apple signing credentials
         id: signing
+        if: inputs.release_ref
         env:
           TEAM_ID: ${{ secrets.EDUCUP_APPLE_TEAM_ID }}
           KEY_ID: ${{ secrets.EDUCUP_ASC_API_KEY_ID }}
@@ -87,7 +95,7 @@ jobs:
           KEY_ID: ${{ secrets.EDUCUP_ASC_API_KEY_ID }}
           ISSUER_ID: ${{ secrets.EDUCUP_ASC_API_ISSUER_ID }}
           KEY_P8: ${{ secrets.EDUCUP_ASC_API_KEY_P8 }}
-          TESTFLIGHT: ${{ inputs.testflight }}
+          TESTFLIGHT: ${{ vars.EDUCUP_UPLOAD_TESTFLIGHT }}
         run: |
           umask 077
           key="$RUNNER_TEMP/EducUpAuthKey.p8"
@@ -118,7 +126,7 @@ jobs:
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/EducUp.xcarchive" \
             -exportOptionsPlist "$export_options" -exportPath "$RUNNER_TEMP/educup-export" "${auth[@]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.signing.outputs.ready != 'true' || !inputs.testflight
+        if: steps.signing.outputs.ready != 'true' || vars.EDUCUP_UPLOAD_TESTFLIGHT != 'true'
         with:
           name: educup-ios-${{ github.run_number }}
           path: |

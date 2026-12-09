@@ -1,0 +1,14 @@
+name: EducUp Chat release tag
+
+on:
+  push:
+    tags: ['educup-v*']
+
+permissions: {}
+
+jobs:
+  signal:
+    if: github.repository == 'educup/agentes-chat'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo 'Release candidate received'
