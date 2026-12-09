@@ -43,7 +43,7 @@ import {
   signsInOnce,
 } from "@agenteschat/client/lib/no-ai";
 import { makesAgents } from "@agenteschat/client/lib/permissions";
-import { mayAddKeyFor } from "@agenteschat/client/lib/personal-agents";
+import { mayAddKeyNow } from "@agenteschat/client/lib/personal-agents";
 import { planOf } from "@agenteschat/client/lib/plans";
 import { keyThinks, providerGuess, providerLabel } from "@agenteschat/client/lib/providers";
 import {
@@ -190,12 +190,13 @@ function ConnectAiFlow({ request, poll, settingUp, onClose, onConnected, onPairC
   const toast = useToast();
   const models = useModels();
   // An API key is the organization's (admins); a plan thinks only for its owner's agents (ADR 0059 §3). A personal agent
-  // never thinks on a named workspace key (ADR 0283 §8): no key is added for one here.
-  const mayAddKey = mayAddKeyFor(
-    org,
-    [request.agentId, ...(request.agentIds ?? [])].map((id) => (id ? dir.agentById.get(id) : undefined)),
-    request.personal === true,
-  );
+  // never thinks on a named workspace key (ADR 0283 §8): no key is added for one here, nor for an id it can't resolve.
+  // `mayAddKey` is for the agents it was opened for; `keyHere` (below) adds the one picked in a plan's steps.
+  const keyAsked = [request.agentId, ...(request.agentIds ?? [])];
+  const mayAddKey = mayAddKeyNow(org, (id) => dir.agentById.get(id), {
+    asked: keyAsked,
+    personal: request.personal === true,
+  });
   const hold = usePlanHold();
   // The team's right hand thinks with each person's own AI (ADR 0137 §11): everyone's to connect for their DM.
   const mine = dir.agents.filter((a) => ownsAgentMe(a, me.user.id) || isRightHand(a));
@@ -424,9 +425,21 @@ function ConnectAiFlow({ request, poll, settingUp, onClose, onConnected, onPairC
   }, [deciding]);
   const wanted = picked ?? request.plan ?? opening ?? ownPlan ?? "claude";
   // No key form where no key may be added (a personal agent's, ADR 0283 §8): its plan's steps instead.
-  const choice = wanted === "key" && !mayAddKey ? (ownPlan ?? "claude") : wanted;
+  // An agent picked in a plan's steps counts as well: a personal one sends the key choice back to the plan.
+  const keyForPick = mayAddKeyNow(org, (id) => dir.agentById.get(id), {
+    asked: keyAsked,
+    target: pickedTarget,
+    personal: request.personal === true,
+  });
+  const choice = wanted === "key" && !keyForPick ? (ownPlan ?? "claude") : wanted;
   const all = setOf(choice).map((a) => ({ ...a, done: aiOf(a.id) === choice }));
   const target = defaultTarget({ ...aimed, set: all });
+  // For whom the flow is now, at every step: an agent picked in a plan's steps counts too (ADR 0283 §8).
+  const keyHere = mayAddKeyNow(org, (id) => dir.agentById.get(id), {
+    asked: keyAsked,
+    target: pickedTarget ?? (choice === "key" ? undefined : target),
+    personal: request.personal === true,
+  });
   const [draft, setDraft] = useState<KeyDraft>(() => ({
     provider: request.provider === CUSTOM_PROVIDER ? CUSTOM_PROVIDER : providerGuess(request.apiKey, request.provider),
     apiKey: request.apiKey ?? "",
@@ -532,7 +545,8 @@ function ConnectAiFlow({ request, poll, settingUp, onClose, onConnected, onPairC
     )
   );
   const saveKey = () => {
-    if (draft.provider === CUSTOM_PROVIDER || !mayAddKey) return;
+    // Checked again as it is saved: the agent may have been archived, or another picked, since the form showed.
+    if (draft.provider === CUSTOM_PROVIDER || !keyHere) return;
     setRefused(null);
     const provider = providerLabel(draft.provider);
     add.mutate(
@@ -590,7 +604,7 @@ function ConnectAiFlow({ request, poll, settingUp, onClose, onConnected, onPairC
     void navigate({ to: "/org/$orgId/settings/$section", params: { orgId: org.id, section } });
   };
   const toComputers = settingUp ? undefined : onPairComputer;
-  const keySelect = mayAddKey && !keySaved && (
+  const keySelect = keyHere && !keySaved && (
     <ProviderKeySelect
       value={draft.provider}
       disabled={add.isPending}
@@ -602,7 +616,7 @@ function ConnectAiFlow({ request, poll, settingUp, onClose, onConnected, onPairC
       <KeyPanel
         draft={draft}
         onDraft={setDraft}
-        locked={!mayAddKey}
+        locked={!keyHere}
         saved={keySaved}
         savedNote={savedLine || undefined}
         {...(keyAgent ? { forLine: t("connectAi.key.forAgent", { agent: keyAgent.name }) } : {})}
@@ -625,7 +639,7 @@ function ConnectAiFlow({ request, poll, settingUp, onClose, onConnected, onPairC
         key={choice}
         choice={choice}
         gates={bareGates}
-        mayAddKey={mayAddKey}
+        mayAddKey={keyHere}
         onKey={() => setPicked("key")}
         onComputer={toComputers}
         onDone={() => {
@@ -656,7 +670,7 @@ function ConnectAiFlow({ request, poll, settingUp, onClose, onConnected, onPairC
         plain={band || team}
         actionsAt={footAt}
         onStage={setPlanStage}
-        {...(mayAddKey
+        {...(keyHere
           ? {
               onKey: () => {
                 setPicked("key");
@@ -1046,7 +1060,7 @@ function ConnectAiFlow({ request, poll, settingUp, onClose, onConnected, onPairC
                 )}
               </>
             ) : (
-              <ConnectChoices mayAddKey={mayAddKey} dims={dims} offSystem={offSystem} onPick={(next) => pick(next)} />
+              <ConnectChoices mayAddKey={keyForPick} dims={dims} offSystem={offSystem} onPick={(next) => pick(next)} />
             )}
           </div>
         )}
@@ -1256,7 +1270,7 @@ function ConnectAiFlow({ request, poll, settingUp, onClose, onConnected, onPairC
                 )}
               </>
             ) : (
-              <ConnectChoices mayAddKey={mayAddKey} dims={dims} offSystem={offSystem} onPick={(next) => pick(next)} />
+              <ConnectChoices mayAddKey={keyForPick} dims={dims} offSystem={offSystem} onPick={(next) => pick(next)} />
             )}
           </div>
         )}
@@ -1343,7 +1357,7 @@ function ConnectAiFlow({ request, poll, settingUp, onClose, onConnected, onPairC
               </div>
             ) : (
               <ConnectChoices
-                mayAddKey={mayAddKey}
+                mayAddKey={keyForPick}
                 dims={(c) => (agents.length > 0 || bare) && gateDims(gateOf(c))}
                 offSystem={offSystem}
                 onPick={(next) => {

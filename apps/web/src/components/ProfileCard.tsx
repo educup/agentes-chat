@@ -894,6 +894,8 @@ function Spend({ agent, locale }: { agent: Agent; locale: string }) {
   // A percentage of its budget, never money (owners who aren't admins see this too); on a plan, its limits first
   // and the budget only once it spent through the API (ADR 0063 §5).
   const used = detail.data.budgetUsedPercent;
+  // Absent on someone else's personal agent (ADR 0283 §9): nothing of its spend.
+  if (used === undefined) return null;
   const shown = usageShown(agent.brain, used);
   if (!shown.plan && !shown.budget) return null;
   return (

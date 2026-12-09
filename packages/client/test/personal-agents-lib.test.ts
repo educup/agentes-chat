@@ -1,14 +1,27 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { QueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
+import { keys } from "../src/api/keys";
+import { forgetAgentWork } from "../src/api/queries";
 import type { AiHub, AppNotification } from "../src/api/types";
 import { aiChoiceRows } from "../src/lib/ai-choice";
 import { agentDisplayName } from "../src/lib/audience";
-import { agentsByAnyHandle, mentionedPerson, mentionTarget, storedPersonMentions } from "../src/lib/directory";
+import {
+  agentsByAnyHandle,
+  formerAgent,
+  mentionAt,
+  mentionedPerson,
+  mentionTarget,
+  storedPersonMentions,
+} from "../src/lib/directory";
 import { mentionsReader } from "../src/lib/everyone";
 import { agentGrammar } from "../src/lib/grammar";
 import { takenHandles } from "../src/lib/new-agent";
 import {
   mayAddKeyFor,
+  mayAddKeyNow,
   othersPersonalAgent,
   ownPersonalAgent,
   ownPersonalAgents,
@@ -227,5 +240,102 @@ describe("an old message whose personal agent ceded its handle and was archived 
     expect(mentionedPerson(plain, "dot", byHandle, gone)).toBe(person);
     // An older server sends no mentionedUserIds: the words, as before.
     expect(mentionedPerson({ mentionedAgentIds: ["p1"] }, "dot", byHandle, gone)).toBe(person);
+  });
+});
+
+describe("forgetting someone else's personal agent's work (ADR 0283 §9)", () => {
+  test("drops every prefetched private entry of that agent, its browser, computer and mailboxes included", () => {
+    const qc = new QueryClient();
+    const mine = [
+      keys.agentAccess("o", "dot"),
+      keys.memoryAboutMe("o", "dot"),
+      keys.agentForYou("o", "dot"),
+      keys.runningRuns("o", "dot"),
+      keys.computer("o", "dot"),
+      keys.agentBrowser("o", "dot"),
+      keys.agentBrowserHandoff("o", "dot"),
+      keys.agentMail("o", "dot"),
+      keys.agentDesktopPicture("o", "dot"),
+      keys.agentPlanUsage("o", "dot"),
+    ];
+    const kept = [keys.agentDetail("o", "dot"), keys.agentAccess("o", "lia"), keys.agentMail("o", "lia")];
+    for (const key of [...mine, ...kept]) qc.setQueryData(key, { seeded: true });
+    forgetAgentWork(qc, "o", "dot");
+    for (const key of mine) expect(qc.getQueryData(key)).toBeUndefined();
+    for (const key of kept) expect(qc.getQueryData(key)).toEqual({ seeded: true });
+  });
+});
+
+describe("Connect an AI's key, for whom the flow is now (ADR 0283 §8)", () => {
+  const admin = { permissions: ["manage_credentials"] };
+  const live = new Map<string, { id: string; scope: "workspace" | "personal"; ownerUserId: string }>([
+    ["ada", { id: "ada", scope: "workspace", ownerUserId: "walter" }],
+    ["dot", { id: "dot", scope: "personal", ownerUserId: "walter" }],
+  ]);
+  const byId = (id: string) => live.get(id);
+
+  test("opened for nobody, a personal agent picked in a plan's steps takes the key away; All agents keeps it", () => {
+    expect(mayAddKeyNow(admin, byId, { asked: [] })).toBe(true);
+    expect(mayAddKeyNow(admin, byId, { asked: [], target: "ada" })).toBe(true);
+    expect(mayAddKeyNow(admin, byId, { asked: [], target: "dot" })).toBe(false);
+    expect(mayAddKeyNow(admin, byId, { asked: [], target: "all" })).toBe(true);
+  });
+
+  test("a link with an id that names no agent offers no key, never the general permission", () => {
+    expect(mayAddKeyNow(admin, byId, { asked: ["gone"] })).toBe(false);
+    expect(mayAddKeyNow(admin, byId, { asked: [undefined, null] })).toBe(true);
+    expect(mayAddKeyNow(admin, byId, { asked: ["ada"], target: "gone" })).toBe(false);
+  });
+
+  test("an agent archived while the flow is open: the next check, on save too, offers no key", () => {
+    const before = mayAddKeyNow(admin, byId, { asked: ["ada"] });
+    const archived = (id: string) => (id === "ada" ? undefined : byId(id));
+    expect(before).toBe(true);
+    expect(mayAddKeyNow(admin, archived, { asked: ["ada"] })).toBe(false);
+  });
+
+  test("the web dialog checks the picked agent at every step and again when it saves", () => {
+    const source = readFileSync(join(import.meta.dir, "../../../apps/web/src/components/ConnectAi.tsx"), "utf8");
+    expect(source).toContain('target: pickedTarget ?? (choice === "key" ? undefined : target)');
+    expect(source).toContain("if (draft.provider === CUSTOM_PROVIDER || !keyHere) return;");
+    expect(source).toContain('const choice = wanted === "key" && !keyForPick ?');
+    expect(source).not.toContain("mayAddKeyFor(");
+  });
+});
+
+describe("each @ of a message by what it stored (ADR 0283 §3, §4)", () => {
+  const bianca = { id: "w2", name: "Bianca", handle: "bia", scope: "workspace" as const };
+  const bia = formerAgent({ id: "a1", name: "Bia", role: "", appearance: null, deleted: false, handle: "bia" });
+  const walter = { userId: "u-walter", name: "Walter", handle: "walter" };
+  const find = {
+    live: (id: string) => (id === bianca.id ? bianca : undefined),
+    any: (id: string) => (id === bianca.id ? bianca : id === bia.id ? bia : undefined),
+    shared: (h: string) => (h === "bia" ? bianca : undefined),
+    person: (h: string) => (h === "walter" ? walter : undefined),
+  };
+
+  test("an archived agent's @ stays its own after another agent took the handle: by name, not live", () => {
+    const hit = mentionAt({ mentionedAgentIds: ["a1"], mentionedUserIds: [] }, "@bia", find);
+    expect(hit?.agent?.name).toBe("Bia");
+    expect(hit?.agent ? hit.live : null).toBe(false);
+  });
+
+  test("one the reader can't see (someone's personal agent, archived) never falls to the agent that has the @ now", () => {
+    const hit = mentionAt({ mentionedAgentIds: ["hidden"], mentionedUserIds: [] }, "bia", find);
+    expect(hit).toBeNull();
+    // Nothing gone stored: the shared agent, live.
+    expect(mentionAt({ mentionedAgentIds: [], mentionedUserIds: [] }, "bia", find)).toEqual({
+      agent: bianca,
+      live: true,
+    });
+  });
+
+  test("a person the message stored is mentioned after their handle changed; one it didn't store isn't", () => {
+    const renamed = { body: "@walter_antigo revisa", mentionedAgentIds: [], mentionedUserIds: ["u-walter"] };
+    expect(mentionsReader(renamed, "walter", find.live, "u-walter")).toBe(true);
+    expect(mentionsReader({ ...renamed, mentionedUserIds: [] }, "walter", find.live, "u-walter")).toBe(false);
+    const historic = { mentionedAgentIds: ["hidden"], mentionedUserIds: [] };
+    expect(mentionAt(historic, "walter", find)).toBeNull();
+    expect(mentionAt({ ...historic, mentionedUserIds: ["u-walter"] }, "walter", find)).toEqual({ person: walter });
   });
 });

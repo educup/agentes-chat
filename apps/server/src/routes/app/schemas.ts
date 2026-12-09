@@ -621,6 +621,17 @@ export const FormerAgent = z
     role: z.string(),
     appearance: AgentAppearance.nullable(),
     deleted: z.boolean().openapi({ description: "Deleted for good; false: archived (an admin may still delete it)." }),
+    handle: z.string().optional().openapi({
+      description:
+        "Its last @handle, so its old messages' mentions still name it after another agent took it (ADR 0283 §3). Absent from older servers.",
+    }),
+    previousHandles: z.array(z.string()).optional().openapi({ description: "Handles it had before a rename." }),
+    cededHandles: z
+      .array(z.string())
+      .optional()
+      .openapi({ description: "A personal agent's handles it gave up to the workspace (ADR 0283 §3)." }),
+    scope: z.enum(["workspace", "personal"]).optional().openapi({ description: "A personal agent's: `personal`." }),
+    ownerUserId: z.string().nullable().optional().openapi({ description: "Its owner, for a personal agent's label." }),
     canManage: z.boolean().optional().openapi({
       description:
         "An archived one: whether the current person manages it (ADR 0085, addendum of 2026-11-17: `manage_agents` where it reaches), so brings it back or deletes it for good. Absent once deleted.",

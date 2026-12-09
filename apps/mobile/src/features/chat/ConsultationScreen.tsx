@@ -114,7 +114,7 @@ function Consultation({
   const picked = consultChoiceOf(choices, items, pick) ?? choices[0];
   // On the chosen agent's own exchange as its asker asked it, so the title and "Falar com" stay on the asker.
   const consultationId = choices.length > 1 && picked ? picked.opens : pick;
-  const nameOf = (id: string) => dir.liveAgentName(id) ?? t("mobile.chat.someone");
+  const nameOf = (id: string) => dir.agentName(id) ?? t("mobile.chat.someone");
   // The question whose two agents' whole conversation was asked for: another choice opens on its own exchange again.
   const [wholeOf, setWholeOf] = useState<string | null>(null);
   const query = useExchangeConversation(

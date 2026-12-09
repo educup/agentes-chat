@@ -38,7 +38,6 @@ import {
   ISSUES_VIEW_PRIORITIES,
   inviteMany,
   isAgentesCloud,
-  isPersonalAgent,
   listAgentChannels,
   listInvitationsWithStatus,
   listMembers,
@@ -80,6 +79,7 @@ import {
   STATUS_EMOJI_MAX,
   STATUS_TEXT_MAX,
   STOP_REASON_MAX,
+  seesAgentActivity,
   seesAgentDetails,
   seesAgentFactsOnly,
   setAgentChannels,
@@ -387,21 +387,41 @@ const AgentDetail = z
     model: z.string(),
     ownerUserId: z.string().nullable(),
     ownerRoleId: z.uuid().nullable().openapi({ description: "A role that answers for it instead of a person." }),
-    credentialId: z.uuid().nullable().openapi({ description: "Null = platform key (Cloud)." }),
-    budgetUsedPercent: z
-      .number()
-      .openapi({ description: "This month's spend over its budget (its own, else the workspace default), in %." }),
+    credentialId: z
+      .uuid()
+      .nullable()
+      .openapi({ description: "Null = platform key (Cloud), and for someone else's personal agent (ADR 0283 §9)." }),
+    budgetUsedPercent: z.number().optional().openapi({
+      description:
+        "This month's spend over its budget (its own, else the workspace default), in %. Absent for someone else's personal agent (ADR 0283 §9: its configuration and last activity only).",
+    }),
     monthlyBudgetUsd: z.number().nullable().optional().openapi({
       description: "Admins only: its own budget; null = the workspace default (`defaultBudgetUsd`).",
     }),
     defaultBudgetUsd: z.number().optional().openapi({ description: "Admins only: the workspace default budget." }),
-    tokensThisMonth: z.number(),
-    runsThisMonth: z.number(),
-    failuresThisMonth: z.number(),
+    tokensThisMonth: z.number().optional().openapi({
+      description:
+        "This month's tokens. Absent for someone else's personal agent (ADR 0283 §9: its configuration and last activity only).",
+    }),
+    runsThisMonth: z.number().optional().openapi({
+      description:
+        "This month's runs. Absent for someone else's personal agent (ADR 0283 §9: its configuration and last activity only).",
+    }),
+    failuresThisMonth: z.number().optional().openapi({
+      description:
+        "This month's failed runs. Absent for someone else's personal agent (ADR 0283 §9: its configuration and last activity only).",
+    }),
     runsByDay: z
       .array(z.object({ day: z.number(), runs: z.number(), failed: z.number() }))
-      .openapi({ description: "This month's runs and failures per day (UTC); only days with runs." }),
-    pendingApprovals: z.number(),
+      .optional()
+      .openapi({
+        description:
+          "This month's runs and failures per day (UTC); only days with runs. Absent for someone else's personal agent (ADR 0283 §9: its configuration and last activity only).",
+      }),
+    pendingApprovals: z.number().optional().openapi({
+      description:
+        "What waits on a person's approval. Absent for someone else's personal agent (ADR 0283 §9: its configuration and last activity only).",
+    }),
     channels: z.array(AgentChannel),
     createdAt: z.string(),
     audience: AgentAudience,
@@ -1721,12 +1741,11 @@ export function managementRoutes(deps: AppDeps) {
       const factsOnly = seesAgentFactsOnly(d.agent, userId, viewer);
       // Someone else's personal agent (ADR 0283 §9): an admin reads its configuration and when it was last active,
       // never its runs, failures, usage, budget or what waits on its owner.
-      const othersPersonal = isPersonalAgent(d.agent) && d.agent.ownerUserId !== userId;
+      const othersPersonal = !seesAgentActivity(d.agent, userId);
       const seesUsage = seesDetails || factsOnly;
-      const month =
-        seesUsage && !othersPersonal
-          ? d.month
-          : { ...d.month, budgetUsedPercent: 0, tokens: 0, runs: 0, failures: 0, byDay: [] };
+      const month = seesUsage
+        ? d.month
+        : { ...d.month, budgetUsedPercent: 0, tokens: 0, runs: 0, failures: 0, byDay: [] };
       return c.json(
         {
           id: v.id,
@@ -1737,19 +1756,25 @@ export function managementRoutes(deps: AppDeps) {
           model: v.model,
           ownerUserId: v.ownerUserId,
           ownerRoleId: v.ownerRoleId ?? null,
-          credentialId: seesDetails ? d.agent.credentialId : null,
-          budgetUsedPercent: month.budgetUsedPercent,
-          ...(seesCost && !othersPersonal
-            ? {
-                monthlyBudgetUsd: usd(v.monthlyBudgetNanoUsd),
-                defaultBudgetUsd: v.monthlyBudgetNanoUsd === null ? nanoUsdToUsd(d.month.budgetNanoUsd) : undefined,
-              }
-            : {}),
-          tokensThisMonth: month.tokens,
-          runsThisMonth: month.runs,
-          failuresThisMonth: month.failures,
-          runsByDay: month.byDay,
-          pendingApprovals: seesDetails && !othersPersonal ? d.pendingApprovals : 0,
+          credentialId: seesDetails && !othersPersonal ? d.agent.credentialId : null,
+          // Someone else's personal agent (ADR 0283 §9): no spend, budget, counters or what waits, absent rather than 0.
+          ...(othersPersonal
+            ? {}
+            : {
+                budgetUsedPercent: month.budgetUsedPercent,
+                ...(seesCost
+                  ? {
+                      monthlyBudgetUsd: usd(v.monthlyBudgetNanoUsd),
+                      defaultBudgetUsd:
+                        v.monthlyBudgetNanoUsd === null ? nanoUsdToUsd(d.month.budgetNanoUsd) : undefined,
+                    }
+                  : {}),
+                tokensThisMonth: month.tokens,
+                runsThisMonth: month.runs,
+                failuresThisMonth: month.failures,
+                runsByDay: month.byDay,
+                pendingApprovals: seesDetails ? d.pendingApprovals : 0,
+              }),
           audience: audienceOf(d.agent),
           audienceMode: d.agent.audienceMode,
           canTalk: canTalkTo(d.agent, userId, speakerOf(viewer)),

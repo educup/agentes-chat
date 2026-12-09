@@ -658,14 +658,28 @@ export function changeBubbleWords(
 /**
  * What an agent's profile shows of its workings to this reader (ADR 0283 §2): someone else's personal agent, to an
  * admin too, shows its configuration and when it was last active, never its memory, its run calendar, the actions
- * approved for good for it, its usage, its runs or its computer (they come from its owner's work).
+ * approved for good for it, its usage, its runs or its computer (they come from its owner's work). Until the agent
+ * and the reader are known nothing private shows or is fetched (`work` false); `forget` (drop what the cache holds of
+ * its work) only once it is known to be someone else's. A personal agent has no "Responsável" row (its "Pessoal" rows
+ * say whose it is) and no budget of its own (§1).
  */
 export function personalProfileParts(
   agent: { scope?: string | null; ownerUserId?: string | null } | null | undefined,
   readerId: string | null | undefined,
 ) {
-  const others = agent?.scope === "personal" && (!readerId || agent.ownerUserId !== readerId);
+  const personal = agent?.scope === "personal";
+  const known = !!agent && (!personal || !!readerId);
+  const others = known && personal && agent?.ownerUserId !== readerId;
+  const mine = known && !others;
   // An admin reads its configuration and when it was last active (ADR 0283 §9): no run, usage, failure or pending
   // counters, nor its computer.
-  return { memory: !others, runCalendar: !others, alwaysApproved: !others, work: !others };
+  return {
+    memory: mine,
+    runCalendar: mine,
+    alwaysApproved: mine,
+    work: mine,
+    forget: others,
+    responsible: known && !personal,
+    budget: known && !personal,
+  };
 }

@@ -498,24 +498,44 @@ export const usePersonalAgentsServed = () => usePersonalAgentsSupport().served;
  * waits for it, and never creates on a server it hasn't confirmed, which would drop `scope` and make a workspace agent.
  */
 /**
- * Forgets what the cache kept of an agent's work (what it uses, its repositories and skills, its runs, memory and what
- * it did for the reader) once the reader may no longer see it (`off`): someone else's personal agent, to an admin, or
- * after the reader's role changed (ADR 0283 §9). Nothing kept from an earlier permission stays on screen.
+ * What the cache keeps of an agent's work, by key prefix: what it uses, its repositories and skills, its runs, memory
+ * (and what it knows of the reader), notebook and rules, what it did for the reader, its computer, browser, desktop and
+ * mailboxes, and its plan's usage. Someone else's personal agent shows none of it (ADR 0283 §2, §9).
+ */
+export const agentWorkKeys = (orgId: string, agentId: string) => [
+  keys.agentAccess(orgId, agentId),
+  keys.agentRepos(orgId, agentId),
+  keys.agentSkills(orgId, agentId),
+  keys.learnedSkills(orgId, agentId),
+  keys.runs(orgId, agentId),
+  keys.memory(orgId, agentId),
+  keys.notebook(orgId, agentId),
+  keys.approvalRules(orgId, agentId),
+  keys.agentForYou(orgId, agentId),
+  keys.computer(orgId, agentId),
+  keys.agentBrowser(orgId, agentId),
+  keys.agentDesktop(orgId, agentId),
+  keys.agentHolds(orgId, agentId),
+  keys.agentMail(orgId, agentId),
+  keys.agentPlanUsage(orgId, agentId),
+  keys.usageQueue(orgId, agentId),
+];
+
+/**
+ * Forgets what the cache kept of an agent's work (`agentWorkKeys`) once the reader may no longer see it (`off`):
+ * someone else's personal agent, to an admin, or after the reader's role changed (ADR 0283 §9). Nothing kept from an
+ * earlier permission, or prefetched, stays on screen.
  */
 export function useForgetAgentWork(orgId: string, agentId: string, off: boolean) {
   const qc = useQueryClient();
   useEffect(() => {
-    if (!off) return;
-    for (const queryKey of [
-      keys.agentAccess(orgId, agentId),
-      keys.agentRepos(orgId, agentId),
-      keys.agentSkills(orgId, agentId),
-      keys.runs(orgId, agentId),
-      keys.memory(orgId, agentId),
-      keys.agentForYou(orgId, agentId),
-    ])
-      qc.removeQueries({ queryKey });
+    if (off) forgetAgentWork(qc, orgId, agentId);
   }, [qc, orgId, agentId, off]);
+}
+
+/** `useForgetAgentWork`'s purge itself: every query under `agentWorkKeys`, fetched or prefetched. */
+export function forgetAgentWork(qc: QueryClient, orgId: string, agentId: string) {
+  for (const queryKey of agentWorkKeys(orgId, agentId)) qc.removeQueries({ queryKey });
 }
 
 export function usePersonalAgentsSupport() {

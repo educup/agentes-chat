@@ -31,15 +31,30 @@ export function agentUsageFacts(
   thinks: string | null,
   now = new Date(),
 ): AgentFact[] {
+  // Someone else's personal agent comes without its activity (ADR 0283 §9): those rows are left out, never shown as 0.
   return [
     ...(thinks ? [{ key: "thinks" as const, label: t("agentSide.thinksWith"), value: thinks }] : []),
-    { key: "runs", label: t("agentPage.activity.runs"), value: String(d.runsThisMonth) },
-    { key: "tokens", label: t("agentPage.activity.tokens"), value: formatTokensShort(t, locale, d.tokensThisMonth) },
-    {
-      key: "budget",
-      label: t("agentPage.facts.budget"),
-      value: t("agentPage.facts.budgetUsed", { percent: formatPercent(locale, d.budgetUsedPercent) }),
-    },
+    ...(d.runsThisMonth === undefined
+      ? []
+      : [{ key: "runs" as const, label: t("agentPage.activity.runs"), value: String(d.runsThisMonth) }]),
+    ...(d.tokensThisMonth === undefined
+      ? []
+      : [
+          {
+            key: "tokens" as const,
+            label: t("agentPage.activity.tokens"),
+            value: formatTokensShort(t, locale, d.tokensThisMonth),
+          },
+        ]),
+    ...(d.budgetUsedPercent === undefined
+      ? []
+      : [
+          {
+            key: "budget" as const,
+            label: t("agentPage.facts.budget"),
+            value: t("agentPage.facts.budgetUsed", { percent: formatPercent(locale, d.budgetUsedPercent) }),
+          },
+        ]),
     {
       key: "last",
       label: t("agentPage.facts.last"),

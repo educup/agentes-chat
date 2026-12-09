@@ -21,7 +21,7 @@ import {
   planTitle,
 } from "@agenteschat/client/lib/no-ai";
 import { makesAgents } from "@agenteschat/client/lib/permissions";
-import { isPersonalAgent, mayAddKeyFor } from "@agenteschat/client/lib/personal-agents";
+import { isPersonalAgent, mayAddKeyNow } from "@agenteschat/client/lib/personal-agents";
 import {
   keyLooksValid,
   type ProviderId,
@@ -282,8 +282,11 @@ function FlowScreen({
   // Opened for one agent: its name in the title.
   const one = named?.length === 1 ? dir.agentById.get(named[0] ?? "") : undefined;
   // An API key is the organization's (admins); a plan thinks only for its owner's agents (ADR 0059 §3); a personal
-  // agent's, never a key (ADR 0283 §8).
-  const mayAddKey = mayAddKeyFor(org, [one]);
+  // agent's, never a key (ADR 0283 §8), nor an agent its address names that isn't known (gone, or archived meanwhile).
+  // Checked for whom the flow is now, at every step (`keyFor`, the agent picked on a plan's page too) and on save.
+  const keyFor = (target?: string | null) =>
+    mayAddKeyNow(org, (id) => dir.agentById.get(id), { asked: [ask.agentId], target: target ?? null });
+  const mayAddKey = keyFor(flow.pickedAgent);
   const rightHand = isRightHand(one);
   // Opened for one agent (the right hand aside): a key saved here goes on it. Else it is for every agent.
   const keyAgent = one && !rightHand ? one : undefined;
@@ -398,10 +401,13 @@ function FlowScreen({
       {...(one && !ownsAgentMe(one, meId) && mayAddKey && !rightHand ? { theirs: { id: one.id, name: one.name } } : {})}
       justReady={ask.ready === "1"}
       mayAddKey={mayAddKey}
+      keyFor={keyFor}
       personal={isPersonalAgent(one)}
       keyForm={form}
       keySaved={keySaved}
       onSaveKey={() =>
+        // Checked again as it is saved: the agent may have been archived, or another picked, since the page showed.
+        keyFor(flow.pickedAgent) &&
         void form.save().then(async (key) => {
           if (!key) return;
           // The right hand asked for a key ("Usar uma chave de API"): the workspace's AI from now on, and the person's

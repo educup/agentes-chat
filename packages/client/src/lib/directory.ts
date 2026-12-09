@@ -4,11 +4,14 @@ import type { Agent, FormerAgent } from "../api/types";
 export const formerAgent = (a: FormerAgent): Agent => ({
   id: a.id,
   name: a.name,
-  handle: "",
+  handle: a.handle ?? "",
+  ...(a.previousHandles ? { previousHandles: a.previousHandles } : {}),
+  ...(a.cededHandles ? { cededHandles: a.cededHandles } : {}),
+  ...(a.scope ? { scope: a.scope } : {}),
   role: a.role,
   instructions: "",
   model: "",
-  ownerUserId: null,
+  ownerUserId: a.ownerUserId ?? null,
   hasCredential: false,
   createdAt: "",
   canTalk: false,
@@ -91,3 +94,61 @@ export function mentionedPerson<P extends { userId: string }>(
   const stored = storedPersonMentions(message, agentById);
   return !stored || stored.includes(p.userId) ? p : undefined;
 }
+
+/** What one `@handle` of a message names (`mentionAt`): an agent (`live` false: no longer in the team), or a person. */
+export type MentionHit<A, P> =
+  | { agent: A; live: boolean; person?: undefined }
+  | { agent?: undefined; person: P }
+  | null;
+
+/**
+ * What one `@handle` of a message names, token by token, by what the message stored first (ADR 0283 §3, §4):
+ * 1. an agent it stored (`mentionedAgentIds`) by any handle it had, still in the team or not (`any`): an archived one
+ *    shows by its name, with no actions (`live` false), and never as the agent that took its handle since;
+ * 2. else the shared namespace's agent (`shared`), unless the message is historic (it stored an agent that is gone,
+ *    unknown to the reader or personal) and didn't store that one: the handle was someone else's then;
+ * 3. else a person by handle, under the same rule for the people it stored (`storedPersonMentions`).
+ * Without a message, the shared agent, then the person.
+ */
+export function mentionAt<A extends MentionAgentLike, P extends { userId: string }>(
+  message: { mentionedAgentIds?: readonly string[]; mentionedUserIds?: readonly string[] } | null | undefined,
+  handle: string,
+  find: {
+    /** An agent still in the team. */
+    live: (id: string) => A | undefined;
+    /** Any agent the reader may know of, those no longer in the team too. */
+    any: (id: string) => A | undefined;
+    /** The shared namespace's live agent by a lower-case handle. */
+    shared: (handle: string) => A | undefined;
+    /** A member by a lower-case handle. */
+    person: (handle: string) => P | undefined;
+  },
+): MentionHit<A, P> {
+  const h = handle.replace(/^@/, "").toLowerCase();
+  if (message) {
+    const stored = mentionTarget(message, h, find.any);
+    if (stored) return { agent: stored, live: !stored.former && find.live(stored.id) !== undefined };
+  }
+  const ids = message?.mentionedAgentIds;
+  const historic =
+    Array.isArray(ids) &&
+    ids.some((id) => {
+      const a = find.live(id);
+      return !a || a.scope === "personal";
+    });
+  const shared = find.shared(h);
+  if (shared && !(historic && !ids?.includes(shared.id))) return { agent: shared, live: true };
+  const p = find.person(h);
+  if (!p) return null;
+  const people = message ? storedPersonMentions(message, find.live) : null;
+  return !people || people.includes(p.userId) ? { person: p } : null;
+}
+
+type MentionAgentLike = {
+  id: string;
+  handle: string;
+  previousHandles?: string[];
+  cededHandles?: string[];
+  scope?: string;
+  former?: unknown;
+};

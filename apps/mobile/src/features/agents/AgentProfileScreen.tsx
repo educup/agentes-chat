@@ -310,7 +310,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
   // Someone else's personal agent (an admin's view): its memory, work, computer and approvals are its owner's (ADR 0283
   // §2, §9), and none of them is fetched.
   const parts = personalProfileParts(agent, meId);
-  useForgetAgentWork(orgId, id, !parts.work);
+  useForgetAgentWork(orgId, id, parts.forget);
   const access = useAgentAccess(orgId, id, details && parts.work);
   // Its browser is on, but its computer has no Google Chrome: said on the browser's row.
   const browserNow = useAgentBrowserSettings(orgId, id, details && parts.work).data;
@@ -320,8 +320,8 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
       : null;
   const usage = useUsage(orgId);
   const forYou = useAgentForYou(orgId, id, parts.work);
-  const knows = useMemoryAboutMe(orgId, id);
-  const mailboxes = useAgentMailboxes(id, details);
+  const knows = useMemoryAboutMe(orgId, id, parts.memory);
+  const mailboxes = useAgentMailboxes(id, details && parts.work);
   const work = useWorkingNow().filter((w) => w.agentId === id);
   const asking = useWaitingApprovals().filter((a) => a.agentId === id);
   // On a billing hold an AI comes after the plan: no row to connect one.
@@ -396,16 +396,18 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
       : null;
   const thinksSpeed = agent?.brain?.speed ? t("agentPage.work.brain.speeds.fast") : null;
   const thinksUnder = [thinksModel, thinksEffort, thinksSpeed].filter(Boolean).join(" · ");
-  const spend = detail.data
-    ? spendOf({
-        budgetUsedPercent: detail.data.budgetUsedPercent,
-        monthlyBudgetUsd: detail.data.monthlyBudgetUsd ?? null,
-        ...(detail.data.defaultBudgetUsd !== undefined ? { defaultBudgetUsd: detail.data.defaultBudgetUsd } : {}),
-        usage: usage.data?.find((u) => u.agentId === id) ?? null,
-      })
-    : null;
+  // Absent on someone else's personal agent (ADR 0283 §9): no spend row at all.
+  const spend =
+    detail.data && detail.data.budgetUsedPercent !== undefined
+      ? spendOf({
+          budgetUsedPercent: detail.data.budgetUsedPercent,
+          monthlyBudgetUsd: detail.data.monthlyBudgetUsd ?? null,
+          ...(detail.data.defaultBudgetUsd !== undefined ? { defaultBudgetUsd: detail.data.defaultBudgetUsd } : {}),
+          usage: usage.data?.find((u) => u.agentId === id) ?? null,
+        })
+      : null;
   // On a plan, its limits first and the budget only once it spent through the API (ADR 0063 §5).
-  const shown = usageShown(agent?.brain, detail.data?.budgetUsedPercent ?? 0);
+  const shown = usageShown(agent?.brain, detail.data?.budgetUsedPercent);
   // Formatters are costly to build: one per language, not one per render.
   const locale = i18n.language || "en";
   const moneyFormat = useMemo(() => new Intl.NumberFormat(locale, { style: "currency", currency: "USD" }), [locale]);
@@ -531,8 +533,9 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
   const meter = planMeterText(t, i18n.language);
   const planNow = shown.plan ? planLine(shown.plan.usage, meter, now) : null;
   // The budget's share as the web says it ("<1%" for a little spent); money only where the API gives it (ADR 0026).
+  // A personal agent has no budget of its own (ADR 0283 §1): its plan's limits only, as on the web.
   const budgetText = () => {
-    if (!spend || !shown.budget) return null;
+    if (!spend || !shown.budget || !parts.budget) return null;
     if (spend.kind === "money")
       return t("settings.usageAgentLine", { spent: money(spend.spentUsd), budget: money(spend.budgetUsd) });
     return `${formatPercent(i18n.language, spend.percent)} ${t("mobile.agent.ofMonthBudget")}`;
@@ -674,7 +677,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
   // line. Its sections keep their place while its data loads the first time (`TabPage`).
   const didView = (
     <TabPage loading={forYou.isLoading} bones={2}>
-      {parts.runCalendar && detail.data && detail.data.runsThisMonth > 0 ? (
+      {parts.runCalendar && detail.data?.runsByDay && (detail.data.runsThisMonth ?? 0) > 0 ? (
         <View style={styles.pixels}>
           <MonthPixels
             perDay={detail.data.runsByDay}
@@ -1125,7 +1128,8 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
             {/* A personal agent talks only to its owner (ADR 0283 §1): whose it is, and an admin's pause and delete. */}
             {agent && isPersonalAgent(agent) ? <PersonalAgentGroup agent={agent} /> : null}
             {agent && !isPersonalAgent(agent) ? <AudienceGroup agent={agent} /> : null}
-            {owner ? (
+            {/* "Responsável" is the owner on a personal agent, already said by its "Pessoal" rows (ADR 0283 §12). */}
+            {owner && parts.responsible ? (
               <View style={styles.apart}>
                 <GroupedList>
                   {/* A role that answers for it shows its mark (ADR 0085, addendum of 2026-11-21). */}

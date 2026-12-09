@@ -129,7 +129,6 @@ import { draftKeyOf } from "@agenteschat/client/lib/composer-drafts";
 import { type ConsultPairItem, consultsForLine } from "@agenteschat/client/lib/consult-group";
 import { consultationsOf } from "@agenteschat/client/lib/consultations";
 import { deviceWaitOf, spilledText } from "@agenteschat/client/lib/devices";
-import { mentionedPerson } from "@agenteschat/client/lib/directory";
 import { clearDraft, peekDraft } from "@agenteschat/client/lib/drafts";
 import { ErrorBoundary } from "@agenteschat/client/lib/error-boundary";
 import {
@@ -5124,22 +5123,22 @@ export const TimelineMessage = memo(function TimelineMessage({
           @{everyoneWord(i18n.language)}
         </Mention>
       );
-    // The agent the message stored for this @ (a personal agent named in its writer's namespace, ADR 0283 §4), else
-    // the shared namespace's.
-    const a = dir.mentionedAgent(handle, m);
-    // A person by their handle, or only one the message stored when it named a personal or archived agent.
-    const p = a
-      ? undefined
-      : mentionedPerson(
-          m,
-          handle,
-          (h) => dir.memberByHandle.get(h),
-          (id) => dir.agentById.get(id),
-        );
+    // Token by token, by what the message stored (`mentionHit`): its agent by id (a personal agent named in its
+    // writer's namespace, or one archived since), else the shared namespace's, else a person (ADR 0283 §3, §4).
+    const hit = dir.mentionHit(handle, m);
+    const a = hit?.agent;
+    const p = hit?.person;
     if (!a && !p) return `@${handle}`;
     const isMe = !!p && p.userId === me.user.id;
-    const actor = a ? { type: "agent" as const, id: a.id } : { type: "person" as const, id: p?.userId ?? "" };
     const shown = (a ? dir.agentLabel(a) : p?.name) ?? handle;
+    const chip = (
+      <Mention tone={mentions.tone(handle)} className={isMe ? "ac-mention--me" : undefined}>
+        @{shown}
+      </Mention>
+    );
+    // An agent no longer in the team: its name, nothing to open.
+    if (a && !hit.live) return <Fragment key={key}>{chip}</Fragment>;
+    const actor = a ? { type: "agent" as const, id: a.id } : { type: "person" as const, id: p?.userId ?? "" };
     return (
       <ProfileTrigger
         key={key}
@@ -5147,9 +5146,7 @@ export const TimelineMessage = memo(function TimelineMessage({
         label={t("profile.of", { name: shown })}
         className="profile-trigger--mention"
       >
-        <Mention tone={mentions.tone(handle)} className={isMe ? "ac-mention--me" : undefined}>
-          @{shown}
-        </Mention>
+        {chip}
       </ProfileTrigger>
     );
   };

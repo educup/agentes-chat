@@ -283,6 +283,53 @@ describe("phase 3, third review", () => {
     expect(row.querySelector(".profile-trigger--mention")).toBeNull();
   });
 
+  test("an archived agent's old @ still names it, by name and with nothing to open, after another agent took it", async () => {
+    const state = world();
+    const ada = state.agents.find((a) => a.name === "Ada") as Agent;
+    const bia = "00000000-0000-4000-8000-0000000000f4";
+    // Bia was archived; Bianca, a new agent, took @bia since.
+    state.former = [{ id: bia, name: "Bia", role: "", appearance: null, deleted: false, handle: "bia" }];
+    state.agents.push({ ...ada, id: "00000000-0000-4000-8000-0000000000f5", name: "Bianca", handle: "bia" });
+    state.messages.push({
+      id: "m-reused",
+      channelId: ENG_ID,
+      threadId: null,
+      author: { type: "person", id: "u-joao" },
+      body: "@bia fecha o relatório",
+      mentionedAgentIds: [bia],
+      mentionedUserIds: [],
+      agentRunId: null,
+      createdAt: new Date().toISOString(),
+    });
+    await go(`c/${ENG_ID}`, state);
+    const row = screen()
+      .getByText(/fecha o relatório/)
+      .closest("[data-message-id]") as HTMLElement;
+    expect(row.textContent).toContain("@Bia");
+    expect(row.textContent).not.toContain("Bianca");
+    expect(row.querySelector(".profile-trigger--mention")).toBeNull();
+  });
+
+  test("a person's stored mention still reaches them after their handle changed", async () => {
+    const state = world();
+    state.messages.push({
+      id: "m-renamed",
+      channelId: ENG_ID,
+      threadId: null,
+      author: { type: "person", id: "u-joao" },
+      body: "@walter_antigo revisa o PR",
+      mentionedAgentIds: [],
+      mentionedUserIds: ["u-walter"],
+      agentRunId: null,
+      createdAt: new Date().toISOString(),
+    });
+    await go(`c/${ENG_ID}`, state);
+    const row = screen()
+      .getByText(/revisa o PR/)
+      .closest(".ac-msg") as HTMLElement;
+    expect(row.className).toContain("ac-msg--mentions-me");
+  });
+
   test("an admin's view fetches nothing of its work", async () => {
     const state = world();
     Object.assign(state.agents.find((a) => a.id === JOAOS) as Agent, { seesDetails: true, listed: true });

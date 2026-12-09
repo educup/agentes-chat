@@ -2,6 +2,7 @@ import { keys, useApi, usePrefetchConversation } from "@agenteschat/client";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { useOrgId } from "@/providers/org";
+import { personalProfileParts } from "../agents/logic";
 import { warmTargetOf } from "./warm-target";
 
 /**
@@ -29,14 +30,15 @@ export function useWarm(): (href: string | null | undefined) => void {
           staleTime: 15_000,
         });
         const forYou = api.agentForYou;
-        // Someone else's personal agent: what it did is its owner's (ADR 0283 §9), never warmed for anyone else.
+        // Someone else's personal agent: what it did is its owner's (ADR 0283 §9), never warmed for anyone else; nor
+        // before the agent and the reader are known (the profile's own rule, `personalProfileParts`).
         const listed = (
           qc.getQueryData(keys.agents(orgId)) as
             | { id: string; scope?: string; ownerUserId?: string | null }[]
             | undefined
         )?.find((a) => a.id === agentId);
         const meId = (qc.getQueryData(keys.me) as { user?: { id?: string } } | undefined)?.user?.id;
-        if (forYou && (listed?.scope !== "personal" || listed.ownerUserId === meId))
+        if (forYou && personalProfileParts(listed, meId).work)
           void qc.prefetchQuery({
             queryKey: keys.agentForYou(orgId, agentId),
             queryFn: () => forYou.get(orgId, agentId),

@@ -2,7 +2,7 @@ import type { Agent, Member, Message, OrgRole } from "@agenteschat/client";
 import { useAllAgents, useFormerAgents, useMe, useMembers, useRoles } from "@agenteschat/client";
 import { type AgentOwnerLike, ownerNameOf } from "@agenteschat/client/lib/agent-owner";
 import { agentDisplayName } from "@agenteschat/client/lib/audience";
-import { agentsByAnyHandle, formerById, mentionedPerson, mentionTarget } from "@agenteschat/client/lib/directory";
+import { agentsByAnyHandle, formerById, mentionAt } from "@agenteschat/client/lib/directory";
 import { memberRoleColor } from "@agenteschat/client/lib/member-groups";
 import { ownPersonalAgents } from "@agenteschat/client/lib/personal-agents";
 import { appAuthor } from "@agenteschat/client/lib/via";
@@ -77,12 +77,24 @@ export function useDirectory(orgId: string) {
     /** The reader's own personal agents (ADR 0283): the picker's and the sidebar's "Seus agentes". */
     const ownAgents = ownPersonalAgents(agents.data ?? [], meId);
     /**
-     * The agent a message's `@handle` names: one it stored when written (`mentionedAgentIds`, a personal agent
-     * included, ADR 0283 §4), else the shared namespace's. Without a message, the shared one only.
+     * What one `@handle` of a message names (`mentionAt`): an agent it stored by id first (a personal agent, or one
+     * archived since, `live` false), else the shared namespace's, else a person; never whoever took the handle since.
      */
-    const mentionedAgent = (handle: string, message?: { mentionedAgentIds?: readonly string[] } | null) =>
-      (message ? mentionTarget(message, handle, (id) => agentById.get(id)) : null) ??
-      agentByHandle.get(handle.replace(/^@/, "").toLowerCase());
+    const mentionHit = (
+      handle: string,
+      message?: { mentionedAgentIds?: readonly string[]; mentionedUserIds?: readonly string[] } | null,
+    ) =>
+      mentionAt(message, handle, {
+        live: (id) => agentById.get(id),
+        any: anyAgent,
+        shared: (h) => agentByHandle.get(h),
+        person: (h) => memberByHandle.get(h),
+      });
+    /** The agent still in the team a message's `@handle` names (`mentionHit`), for what acts on it. */
+    const mentionedAgent = (handle: string, message?: { mentionedAgentIds?: readonly string[] } | null) => {
+      const hit = mentionHit(handle, message);
+      return hit?.agent && hit.live ? hit.agent : undefined;
+    };
     // Agents sharing a first letter get two (Ada "A", Atlas "At").
     const initials = new Map<string, string>();
     const used = new Set<string>();
@@ -109,22 +121,11 @@ export function useDirectory(orgId: string) {
       message: { mentionedAgentIds?: readonly string[]; mentionedUserIds?: readonly string[] } | null | undefined,
     ) => ({
       name: (handle: string) => {
-        const a = mentionedAgent(handle, message);
-        if (a) return agentLabel(a);
-        return (
-          (message
-            ? mentionedPerson(
-                message,
-                handle,
-                (h) => memberByHandle.get(h),
-                (id) => agentById.get(id),
-              )
-            : memberByHandle.get(handle.toLowerCase())
-          )?.name ?? null
-        );
+        const hit = mentionHit(handle, message);
+        return hit?.agent ? agentLabel(hit.agent) : (hit?.person?.name ?? null);
       },
       tone: (handle: string) => {
-        const a = mentionedAgent(handle, message);
+        const a = mentionHit(handle, message)?.agent;
         return a ? (lookOf(a)?.color ?? "sky") : undefined;
       },
     });
@@ -152,6 +153,7 @@ export function useDirectory(orgId: string) {
       liveAgentName,
       ownAgents,
       mentionedAgent,
+      mentionHit,
       mentionsOf,
       mentionName,
       mentionTone,

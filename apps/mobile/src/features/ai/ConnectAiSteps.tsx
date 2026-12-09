@@ -275,6 +275,8 @@ export interface ConnectAiFlowProps {
   theirs?: { id: string; name: string };
   /** Only an admin adds an API key. */
   mayAddKey: boolean;
+  /** Whether a key may be added for this agent (`mayAddKeyNow`): the one the flow is for now, at every step. */
+  keyFor?: (agentId?: string | null) => boolean;
   /** Opened for a personal agent (ADR 0283 §8): no key anywhere in the flow. */
   personal?: boolean;
   /** The key being typed and its save (`useConnectKey`). */
@@ -306,7 +308,7 @@ export function ConnectAiPage(props: ConnectAiFlowProps) {
   const api = useApi();
   const qc = useQueryClient();
   const toast = useToast();
-  const { view, go, flowId, flow, agents, hasAi, startAgentId, locked, theirs, mayAddKey } = props;
+  const { view, go, flowId, flow, agents, hasAi, startAgentId, locked, theirs } = props;
   // Only a pick is kept; else the first agent is worked out on each render (the agents may load after this opens).
   const pickedAgent = flow.pickedAgent ?? undefined;
   const setPickedAgent = useCallback(
@@ -314,6 +316,8 @@ export function ConnectAiPage(props: ConnectAiFlowProps) {
     [flowId],
   );
   const agentId = locked ? undefined : (pickedAgent ?? firstAgent(agents, hasAi, startAgentId)?.id);
+  // For whom the flow is now: an agent picked here, or the first one, counts for the key (ADR 0283 §8).
+  const keyHere = props.keyFor ? props.keyFor(agentId) : props.mayAddKey;
   const forAgent = agents.find((a) => a.id === agentId) ?? theirs;
   const [polls, setPolls] = useState(false);
   const gates = usePlanGates(orgId, forAgent?.id, polls ? PLAN_POLL_MS : false);
@@ -325,7 +329,7 @@ export function ConnectAiPage(props: ConnectAiFlowProps) {
     return machines.data?.find((m) => m.id === id);
   };
   // The workspace's keys, offered for an agent to think with, to who may add them, as on the web.
-  const credentials = useCredentials(orgId, mayAddKey && forAgent !== undefined);
+  const credentials = useCredentials(orgId, keyHere && forAgent !== undefined);
   const agentRows = useAgents(orgId);
   const models = useModels();
   // A plan's page signs in what a row of the first page asked for, as it was when the page was pushed.
@@ -517,6 +521,7 @@ export function ConnectAiPage(props: ConnectAiFlowProps) {
     return (
       <PlanPage
         {...props}
+        mayAddKey={keyHere}
         choice={view.choice}
         gates={gates}
         bareGates={bareGates}
@@ -526,7 +531,7 @@ export function ConnectAiPage(props: ConnectAiFlowProps) {
         {...(login ? { login } : {})}
       />
     );
-  return <KeyPage {...props} onMakers={() => go({ page: "makers" })} />;
+  return <KeyPage {...props} mayAddKey={keyHere} onMakers={() => go({ page: "makers" })} />;
 }
 
 /**

@@ -173,13 +173,17 @@ const toAgent = (
   const v = agentView(a);
   const { monthlyBudgetNanoUsd, ...rest } = v;
   const seesDetails = seesAgentDetails(a, viewerId, viewer);
+  // Someone else's personal agent, to who sees its configuration (an admin, ADR 0283 §9): what it is set up as and
+  // the kind of AI it thinks with, never its plan's usage, whose plan or its opening, its budget or its spend. The one
+  // rule for this list and the agent's detail (`management.ts`).
+  const activity = seesAgentActivity(a, viewerId);
   return {
     ...rest,
     instructions: seesDetails ? rest.instructions : "",
     seesDetails,
-    ...(brain ? { brain } : {}),
-    ...(budgetUsedPercent !== undefined && seesDetails && seesAgentActivity(a, viewerId) ? { budgetUsedPercent } : {}),
-    ...(seesCost
+    ...(brain ? { brain: activity ? brain : { kind: brain.kind, model: null } } : {}),
+    ...(budgetUsedPercent !== undefined && seesDetails && activity ? { budgetUsedPercent } : {}),
+    ...(seesCost && activity
       ? { monthlyBudgetUsd: monthlyBudgetNanoUsd === null ? null : nanoUsdToUsd(monthlyBudgetNanoUsd) }
       : {}),
     createdAt: v.createdAt.toISOString(),

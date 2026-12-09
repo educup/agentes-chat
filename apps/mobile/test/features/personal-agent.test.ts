@@ -46,6 +46,13 @@ describe("a personal workspace's agent", () => {
     expect(editShowsBrakes(true, false)).toBe(false);
     expect(editShowsBrakes(false, false)).toBe(true);
     expect(editShowsBrakes(false, true)).toBe(false);
+    // The screen shows them only where `editShowsBrakes` says, with the workspace's mode and the agent's scope.
+    expect(edit).toMatch(
+      /\{editShowsBrakes\(personal, personalAgent\) \? \(\s*<>\s*<BrakesSection agent=\{agent\} \/>\s*<ReportsToSection agentId=\{id\} \/>/,
+    );
+    expect(edit).toContain("const personal = isPersonal(org);");
+    expect(edit).toMatch(/const personalAgent = isPersonalAgent\(/);
+    expect(edit.match(/<BrakesSection /g)).toHaveLength(1);
     expect(edit).toContain("{admin && !rightHand && !personal ? (");
     expect(edit).toContain("onPress={() => openAgentMore(id)}");
     const profile = read("src/features/agents/AgentProfileScreen.tsx");
@@ -66,6 +73,14 @@ describe("a personal workspace's agent", () => {
       starters: false,
       roles: true,
     });
+    // The screen lists exactly what `startListParts` says, from the workspace's mode, the server and the person.
+    expect(create).toMatch(
+      /const parts = startListParts\(\{\s*personalWorkspace: personal,\s*served: usePersonalAgentsServed\(\),\s*createsAgents: can\(org, "create_agents"\),\s*\}\);/,
+    );
+    expect(create).toContain("{parts.forMe ? (");
+    expect(create).toContain("{parts.starters ? (");
+    expect(create).toContain("{(parts.roles ? ROLE_GROUPS : []).map((group) => (");
+    expect(create).not.toMatch(/\{\(personal \? \[\] : ROLE_GROUPS\)/);
     expect(create).toContain("{PERSONAL_STARTERS.map((s) => (");
     expect(create).toContain("onPress={() => open(s.id)}");
   });

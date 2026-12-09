@@ -1167,6 +1167,9 @@ export async function listFormerAgents(db: Database, actorId: string, orgId: str
       role: agents.role,
       appearance: agents.appearance,
       deletedAt: agents.deletedAt,
+      handle: agents.handle,
+      previousHandles: agents.previousHandles,
+      cededHandles: agents.cededHandles,
       ...REACH_COLUMNS,
     })
     .from(agents)
@@ -1181,6 +1184,13 @@ export async function listFormerAgents(db: Database, actorId: string, orgId: str
       role: a.role,
       appearance: (a.appearance ?? null) as AgentAppearance | null,
       deleted: a.deletedAt !== null,
+      // The @ its old messages wrote, so they still name it after another agent took that handle (ADR 0283 §3), and
+      // whose personal agent it was (its owner and the admins see it here).
+      handle: a.handle,
+      previousHandles: a.previousHandles,
+      cededHandles: a.cededHandles,
+      scope: a.scope,
+      ownerUserId: a.ownerUserId,
       ...(a.deletedAt === null ? { canManage: managesAgent(a, actorId, membership) } : {}),
     }));
 }

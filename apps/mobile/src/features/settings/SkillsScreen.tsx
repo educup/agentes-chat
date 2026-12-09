@@ -99,6 +99,7 @@ import { goBack, successHaptic } from "../shared/parts";
 import { SheetHostProvider, useSheet } from "../shared/SheetHost";
 import { TextArea } from "../shared/TextArea";
 import { useStepText } from "./hooks";
+import { installFor } from "./install-from-card";
 import { isGithubSkillLink, SKILLS_INLINE, searchSkills, skillLine, skillSourceKey } from "./logic";
 import { confirmAction, Gap, NEXT_FIELD, SettingsPage, useUnsavedGuard } from "./parts";
 
@@ -1188,9 +1189,9 @@ function InstallSkill({
   const forName = forAgentId ? dir.liveAgentName(forAgentId) : undefined;
   const cardLink = forAgentId && forName ? initialUrl?.trim() : undefined;
   const forCard = cardLink !== undefined && url.trim() === cardLink;
-  /** The agent what installs from `link` goes on for, when the row shows it and is checked. */
+  /** The agent what installs from `link` goes on for, when the row shows it and is checked (`installFor`). */
   const sendFor = (link: string) =>
-    turnOn && cardLink !== undefined && link.trim() === cardLink ? forAgentId : undefined;
+    installFor({ agentId: forAgentId, live: forName !== undefined, cardLink: initialUrl, turnOn }, link);
   /** The list is the card's .zip (`initialFile`), read on the server: its picks name it again. */
   const [fileListed, setFileListed] = useState(false);
   /** The card's .zip is the one on the zip tab (no other file picked), and the row for its agent shows. */

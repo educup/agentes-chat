@@ -109,3 +109,28 @@ export const mayAddKeyFor = (
   agents: readonly (Partial<Scoped> | null | undefined)[],
   personal = false,
 ) => (org?.permissions?.includes("manage_credentials") ?? false) && !personal && !agents.some(isPersonalAgent);
+
+/** "All agents" in a plan's panel (`no-ai.ts`'s `ALL_AGENTS`): no one agent, so the key would be the workspace's. */
+const EVERY_AGENT = "all";
+
+/**
+ * Whether Connect an AI offers an API key for whom it is for right now (ADR 0283 §8), at every step: the agents it
+ * was opened for (`asked`, by id), the one picked in a plan's steps (`target`; "All agents" names none) and whether an
+ * agent being made is personal. An id that names no agent the reader knows (a link to an unknown or deleted agent, an
+ * agent archived while the flow is open) offers no key: it can't be told it isn't someone's personal agent. Checked
+ * again when the key is saved.
+ */
+export function mayAddKeyNow(
+  org: { permissions?: readonly string[] } | null | undefined,
+  agentById: (id: string) => (Partial<Scoped> & { id: string }) | undefined,
+  {
+    asked,
+    target,
+    personal = false,
+  }: { asked: readonly (string | null | undefined)[]; target?: string | null; personal?: boolean },
+): boolean {
+  const ids = [...asked, target === EVERY_AGENT ? undefined : target].filter((id): id is string => !!id);
+  const agents = ids.map(agentById);
+  if (agents.some((a) => a === undefined)) return false;
+  return mayAddKeyFor(org, agents, personal);
+}

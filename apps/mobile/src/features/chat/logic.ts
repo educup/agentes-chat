@@ -16,7 +16,7 @@ import { actionCardOf, agentProposalOf, costlyProposalOf, stretchCardOf } from "
 import { type ActivityEntry, barEntries, type barWords, markedPieces, markInk } from "@agenteschat/client/lib/activity";
 import { splitChannelRefs } from "@agenteschat/client/lib/channel-refs";
 import type { ChatStyle, ChatTextSize } from "@agenteschat/client/lib/chat-look";
-import { agentsByAnyHandle, mentionTarget } from "@agenteschat/client/lib/directory";
+import { agentsByAnyHandle, mentionAt } from "@agenteschat/client/lib/directory";
 import { loneIdRef, splitIdRefs } from "@agenteschat/client/lib/id-refs";
 import { issueWorkOf } from "@agenteschat/client/lib/issues";
 import { detailsAt, MENTION, type TableAlign, tableAt } from "@agenteschat/client/lib/markdown";
@@ -1049,8 +1049,9 @@ export function agentsByHandleIn<A extends MentionAgent>(agentById: ReadonlyMap<
 }
 
 /**
- * The agent a message's `@handle` names: one of the agents it stored when written (`mentionTarget`, a personal agent
- * included, ADR 0283 §4), else the shared namespace's (`byHandle`, which holds no personal agent).
+ * The agent still in the team a message's `@handle` names (`mentionAt`): one of the agents it stored when written (a
+ * personal agent included, ADR 0283 §4), else the shared namespace's (`byHandle`, which holds no personal agent),
+ * unless the message is historic and didn't store that one (the handle was someone else's then).
  */
 export function mentionedAgentIn<A extends MentionAgent & { id: string }>(
   handle: string,
@@ -1058,10 +1059,14 @@ export function mentionedAgentIn<A extends MentionAgent & { id: string }>(
   agentById: ReadonlyMap<string, A>,
   byHandle: ReadonlyMap<string, A>,
 ): A | undefined {
-  const stored = mentionedAgentIds?.length
-    ? mentionTarget({ mentionedAgentIds }, handle, (id) => agentById.get(id))
-    : null;
-  return stored ?? byHandle.get(handle.replace(/^@/, "").toLowerCase());
+  const live = (id: string) => agentById.get(id);
+  const hit = mentionAt(mentionedAgentIds ? { mentionedAgentIds } : null, handle, {
+    live,
+    any: live,
+    shared: (h) => byHandle.get(h),
+    person: () => undefined,
+  });
+  return hit?.agent;
 }
 
 /**

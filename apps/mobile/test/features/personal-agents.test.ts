@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { editableFields } from "../../src/features/agents/edit";
 import { personalProfileParts } from "../../src/features/agents/logic";
 import { personalFormState } from "../../src/features/agents/new-agent";
@@ -57,6 +59,19 @@ describe("a mention in a message", () => {
     expect(mentionedAgentIn("dot", [], ids, shared)?.id).toBe("w1");
   });
 
+  test("an @ another agent took since an archived one had it is never the new one's (ADR 0283 §3)", () => {
+    const bianca = { id: "w2", name: "Bianca", handle: "bia", scope: "workspace" as const };
+    const live = new Map([[bianca.id, bianca]]);
+    // The message stored Bia (archived since, gone from the live map): Bianca's @bia isn't that mention.
+    expect(mentionedAgentIn("bia", ["gone-bia"], live, new Map([["bia", bianca]]))).toBeUndefined();
+    // A message that stored nothing gone still reads the shared one.
+    expect(mentionedAgentIn("bia", [], live, new Map([["bia", bianca]]))?.id).toBe("w2");
+    // The row shows the archived one by its name, from every agent the reader knows of.
+    const spans = readFileSync(join(import.meta.dir, "../../src/features/chat/MessageSpans.tsx"), "utf8");
+    expect(spans).toContain("any: anyAgent,");
+    expect(spans).toContain("mentionAt({ mentionedAgentIds: ids, mentionedUserIds: people }, handle, {");
+  });
+
   test("names the agent the message stored, else the shared one", () => {
     expect(mentionedAgentIn("dot", ["p1"], byId, shared)?.id).toBe("p1");
     expect(mentionedAgentIn("@dot", [], byId, shared)?.id).toBe("w1");
@@ -103,14 +118,75 @@ describe("someone else's personal agent's profile", () => {
       runCalendar: false,
       alwaysApproved: false,
       work: false,
+      forget: true,
+      responsible: false,
+      budget: false,
     });
     expect(personalProfileParts(dot, "ana")).toEqual({
       memory: true,
       runCalendar: true,
       alwaysApproved: true,
       work: true,
+      forget: false,
+      responsible: false,
+      budget: false,
     });
-    expect(personalProfileParts({ scope: "workspace", ownerUserId: "ana" }, "walter").alwaysApproved).toBe(true);
+    expect(personalProfileParts({ scope: "workspace", ownerUserId: "ana" }, "walter")).toMatchObject({
+      alwaysApproved: true,
+      responsible: true,
+      budget: true,
+    });
+  });
+
+  test("asks nothing private until the agent and the reader are known, and forgets nothing meanwhile", () => {
+    for (const [agent, reader] of [
+      [undefined, "ana"],
+      [null, "ana"],
+      [{ scope: "personal", ownerUserId: "ana" }, undefined],
+      [{ scope: "personal", ownerUserId: "ana" }, null],
+    ] as const) {
+      const parts = personalProfileParts(agent, reader);
+      expect(parts.work).toBe(false);
+      expect(parts.memory).toBe(false);
+      expect(parts.forget).toBe(false);
+    }
+  });
+
+  test("the restricted profile gates every private query on its parts and purges what was prefetched", () => {
+    const screen = readFileSync(join(import.meta.dir, "../../src/features/agents/AgentProfileScreen.tsx"), "utf8");
+    // Each private read takes its gate, so none is asked for on someone else's personal agent.
+    for (const read of [
+      "useAgentAccess(orgId, id, details && parts.work)",
+      "useAgentBrowserSettings(orgId, id, details && parts.work)",
+      "useAgentForYou(orgId, id, parts.work)",
+      "useMemoryAboutMe(orgId, id, parts.memory)",
+      "useAgentMailboxes(id, details && parts.work)",
+    ])
+      expect(screen).toContain(read);
+    expect(screen).toContain("useForgetAgentWork(orgId, id, parts.forget)");
+    // Its computer card and its kept-running list ask for its computer: only under `parts.work`.
+    expect(screen).toMatch(/\{parts\.work \? \(\s*<>\s*<AgentComputerCard/);
+    // The owner's view: no "Responsável" and no budget % on a personal agent.
+    expect(screen).toContain("{owner && parts.responsible ? (");
+    expect(screen).toContain("if (!spend || !shown.budget || !parts.budget) return null;");
+    const warm = readFileSync(join(import.meta.dir, "../../src/features/links/warm.ts"), "utf8");
+    expect(warm).toContain("personalProfileParts(listed, meId).work");
+  });
+});
+
+describe("Connect an AI's key, for whom the flow is now (ADR 0283 §8)", () => {
+  test("the phone checks the agent picked on a plan's page, an unknown address and the save", () => {
+    const flow = readFileSync(join(import.meta.dir, "../../src/features/ai/ConnectAi.tsx"), "utf8");
+    expect(flow).toContain(
+      "mayAddKeyNow(org, (id) => dir.agentById.get(id), { asked: [ask.agentId], target: target ?? null })",
+    );
+    expect(flow).toContain("const mayAddKey = keyFor(flow.pickedAgent);");
+    expect(flow).toMatch(/onSaveKey=\{\(\) =>\s*\/\/[^\n]*\n\s*keyFor\(flow\.pickedAgent\) &&/);
+    expect(flow).not.toContain("mayAddKeyFor(");
+    const steps = readFileSync(join(import.meta.dir, "../../src/features/ai/ConnectAiSteps.tsx"), "utf8");
+    expect(steps).toContain("const keyHere = props.keyFor ? props.keyFor(agentId) : props.mayAddKey;");
+    expect(steps).toMatch(/<PlanPage\s+\{\.\.\.props\}\s+mayAddKey=\{keyHere\}/);
+    expect(steps).toContain("<KeyPage {...props} mayAddKey={keyHere}");
   });
 });
 

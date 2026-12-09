@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { MACHINE_PROTOCOL_VERSION } from "@agenteschat/adapters";
 import { mentionTarget } from "@agenteschat/client/lib/directory";
 import { eq, schema } from "@agenteschat/db";
 import { indexSource, insertMessage, openDm } from "@agenteschat/engine";
 import { provePrivacy } from "../../../packages/engine/test/personal-privacy";
-import { browser, createTestServer, joinByInvitation, seedOrg, signUp, type TestServer } from "./harness";
+import { browser, createTestServer, joinByInvitation, pairComputer, seedOrg, signUp, type TestServer } from "./harness";
 
 const privacy = provePrivacy(import.meta.path);
 
@@ -225,15 +226,17 @@ privacy("personal activity counts and approval rules are owner-only", async (com
   expect((mine.runsByDay as unknown[]).length).toBe(1);
   const administrator = await activity(await w.owner(path));
   compare(mine, administrator, '"tokensThisMonth":420');
-  expect(administrator).toMatchObject({
-    runsThisMonth: 0,
-    failuresThisMonth: 0,
-    runsByDay: [],
-    pendingApprovals: 0,
-    tokensThisMonth: 0,
-    budgetUsedPercent: 0,
-    lastActivityAt: run.createdAt.toISOString(),
-  });
+  // Absent, not zero: an admin's page says nothing of its activity, only when it last worked (ADR 0283 §9).
+  expect(administrator).toMatchObject({ lastActivityAt: run.createdAt.toISOString() });
+  for (const field of [
+    "runsThisMonth",
+    "failuresThisMonth",
+    "runsByDay",
+    "pendingApprovals",
+    "tokensThisMonth",
+    "budgetUsedPercent",
+  ])
+    expect(administrator).not.toHaveProperty(field);
   expect((await agentsOf(await w.bruno("/agents?personal=1"))).find((row) => row.id === dot.id)).toMatchObject({
     budgetUsedPercent: 25,
   });
@@ -503,6 +506,80 @@ test("an admin gets none of its computer, budget or work counters; its owner doe
   const seen = (await (await w.owner(`/agents/${dot.id}`)).json()) as Record<string, unknown>;
   expect(seen).not.toHaveProperty("monthlyBudgetUsd");
   expect(seen).not.toHaveProperty("defaultBudgetUsd");
-  expect(seen).toMatchObject({ runsThisMonth: 0, failuresThisMonth: 0, tokensThisMonth: 0, pendingApprovals: 0 });
+  for (const field of [
+    "runsThisMonth",
+    "failuresThisMonth",
+    "tokensThisMonth",
+    "pendingApprovals",
+    "budgetUsedPercent",
+  ])
+    expect(seen).not.toHaveProperty(field);
   expect(seen).toHaveProperty("lastActivityAt");
+});
+
+test("the directory and the detail give an admin its configuration and kind of AI only: no plan, usage or budget", async () => {
+  const w = await workspace();
+  const dot = (await (
+    await w.bruno("/agents", { json: { name: "Dot", handle: "dot", scope: "personal" } })
+  ).json()) as Row;
+  // Bruno's own plan on his own computer, with its windows reported.
+  const runner = {
+    hostname: "bruno",
+    os: "darwin",
+    arch: "arm64",
+    version: "0.5.0",
+    protocol: MACHINE_PROTOCOL_VERSION,
+  };
+  const mac = await pairComputer(
+    t,
+    w.bruno,
+    { ...runner, workspace: "/Users/b/agentes", exec: true },
+    { name: "bruno" },
+  );
+  await w.bruno(`/agents/${dot.id}/computer/target`, { method: "PUT", json: { machineId: mac.machineId } });
+  await w.bruno(`/agents/${dot.id}/brain`, { method: "PUT", json: { brain: "claude_code" } });
+  const [bruno] = await t.db
+    .select({ id: schema.users.id })
+    .from(schema.users)
+    .where(eq(schema.users.email, "bruno@example.com"));
+  const accountId = crypto.randomUUID();
+  const usage = {
+    windows: [{ kind: "five_hour", usedPercent: 37, resetsAt: "2099-01-01T14:00:00.000Z" }],
+    source: "probe",
+    at: "2026-10-30T12:00:00.000Z",
+  };
+  await t.db.insert(schema.machineAccounts).values({
+    id: accountId,
+    orgId: w.orgId,
+    machineId: mac.machineId,
+    kind: "claude_code",
+    label: "Claude do Bruno",
+    plan: "max",
+    createdBy: bruno?.id ?? null,
+    usage,
+  } as typeof schema.machineAccounts.$inferInsert);
+  await t.db.update(schema.agents).set({ brainAccountId: accountId }).where(eq(schema.agents.id, dot.id));
+
+  const listedTo = async (as: typeof w.owner) =>
+    (await agentsOf(await as("/agents?personal=1"))).find((a) => a.id === dot.id);
+  // Its owner: the plan, its account and its windows.
+  expect((await listedTo(w.bruno))?.brain).toMatchObject({ kind: "claude_code", usage });
+  // An admin who reads costs: what kind of AI, nothing of the plan, its usage, whose it is or its budget.
+  const admin = await listedTo(w.owner);
+  expect(admin?.brain).toEqual({ kind: "claude_code", model: null });
+  expect(admin).not.toHaveProperty("monthlyBudgetUsd");
+  expect(admin).not.toHaveProperty("budgetUsedPercent");
+  const detail = (await (await w.owner(`/agents/${dot.id}`)).json()) as Record<string, unknown>;
+  expect(detail.credentialId).toBeNull();
+  for (const field of [
+    "budgetUsedPercent",
+    "monthlyBudgetUsd",
+    "defaultBudgetUsd",
+    "tokensThisMonth",
+    "runsThisMonth",
+    "failuresThisMonth",
+    "runsByDay",
+    "pendingApprovals",
+  ])
+    expect(detail).not.toHaveProperty(field);
 });

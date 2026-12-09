@@ -72,14 +72,14 @@ export function Ficha() {
   );
 
   /* Its usage: its plan's limits, the budget once it spent through the API (ADR 0063 §5). */
-  const used = detail.data?.budgetUsedPercent ?? 0;
+  const used = detail.data?.budgetUsedPercent;
   const shown = usageShown(agent.brain, used);
   const spent = usage.data?.find((u) => u.agentId === agent.id)?.costUsd;
   const limit = detail.data?.monthlyBudgetUsd ?? detail.data?.defaultBudgetUsd;
   const money = viewer === "admin" && spent !== undefined && limit !== undefined;
   const budgetLine = money
     ? `${formatUsd(locale, spent)} ${t("agentPage.stats.of", { amount: usd(t, locale, limit) })}`
-    : t("agentPage.numbers.budget", { percent: formatPercent(locale, used) });
+    : t("agentPage.numbers.budget", { percent: formatPercent(locale, used ?? 0) });
 
   const owner = agent.ownerUserId ? dir.memberById.get(agent.ownerUserId) : undefined;
   // Or the role that answers for it, whoever holds it at the time (ADR 0085, addendum of 2026-11-21).
@@ -517,7 +517,7 @@ function UsageBody() {
   const { agent, viewer } = useAgentEdit();
   const detail = useAgentDetail(org.id, agent.id);
   const usage = useUsage(org.id);
-  const used = detail.data?.budgetUsedPercent ?? 0;
+  const used = detail.data?.budgetUsedPercent;
   const shown = usageShown(agent.brain, used);
   const spent = usage.data?.find((u) => u.agentId === agent.id)?.costUsd;
   const limit = detail.data?.monthlyBudgetUsd ?? detail.data?.defaultBudgetUsd;
@@ -529,7 +529,7 @@ function UsageBody() {
           month: formatMonth(locale, new Date()),
         })
       : t(detail.data?.monthlyBudgetUsd === null ? "agentPage.overview.percentDefault" : "agentPage.overview.percent", {
-          percent: formatPercent(locale, used),
+          percent: formatPercent(locale, used ?? 0),
         });
   return (
     <div className="agp-budget">

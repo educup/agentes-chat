@@ -1,4 +1,4 @@
-import { mentionedPerson } from "@agenteschat/client/lib/directory";
+import { mentionAt } from "@agenteschat/client/lib/directory";
 import { everyoneWord, isEveryoneMention } from "@agenteschat/client/lib/everyone";
 import { linkPill, sitePill } from "@agenteschat/client/lib/link-pills";
 import { parseFileLink, parseMessageLink } from "@agenteschat/client/lib/message-links";
@@ -43,7 +43,6 @@ import {
   chatCodeOf,
   fitTableColumns,
   type Inline,
-  mentionedAgentIn,
   tableColumnWidths,
   tableKey,
   tableResolvesLate,
@@ -202,23 +201,22 @@ function MentionText({
   const c = useColors();
   const myHandle = useRowMyHandle();
   const { language } = useRowEnv();
-  const { agentById, memberByHandle, agentLabel } = useRowDirectory();
+  const { agentById, anyAgent, memberByHandle, agentLabel } = useRowDirectory();
   const { scheme } = useTheme();
   const handle = text.slice(1);
   const all = isEveryoneMention(mentionMeta, handle);
-  // The agent the message stored for this @ (a personal agent, named in its writer's namespace), else every shared
-  // agent, unlisted ones too, by any handle it had: once per directory.
-  const agent = mentionedAgentIn(handle, ids, agentById, agentsByHandleIn(agentById));
+  // Token by token, by what the message stored (`mentionAt`, ADR 0283 §3, §4): its agent by id (a personal agent named
+  // in its writer's namespace, or one archived since, shown by name), else every shared agent, unlisted ones too, by
+  // any handle it had (once per directory), else a person; never whoever took the handle since.
+  const hit = mentionAt({ mentionedAgentIds: ids, mentionedUserIds: people }, handle, {
+    live: (id) => agentById.get(id),
+    any: anyAgent,
+    shared: (h) => agentsByHandleIn(agentById).get(h),
+    person: (h) => memberByHandle.get(h),
+  });
+  const agent = hit?.agent;
   const tint = agent ? agentMentionTint(agent, scheme) : undefined;
-  // A person by their handle, or only one the message stored when it named a personal or gone agent (ADR 0283 §3).
-  const person = agent
-    ? undefined
-    : mentionedPerson(
-        { mentionedAgentIds: ids, mentionedUserIds: people },
-        handle,
-        (h) => memberByHandle.get(h),
-        (id) => agentById.get(id),
-      );
+  const person = hit?.person;
   if (!all && !tint && !person) return <RNText>{text}</RNText>;
   // Someone else's personal agent reads whose it is: "@Dot (de Ana)" (ADR 0283 §7).
   const label = agent ? agentLabel(agent) : null;
