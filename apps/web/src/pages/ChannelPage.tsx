@@ -2445,8 +2445,14 @@ function ChannelView({
         continue;
       }
       const key = `${file.name}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      const update = (patch: Partial<PendingFile>) =>
-        setFiles((prev) => prev.map((f) => (f.key === key ? { ...f, ...patch } : f)));
+      const update = (patch: Partial<PendingFile>) => {
+        let found = false;
+        setFiles((prev) => {
+          found = prev.some((f) => f.key === key);
+          return found ? prev.map((f) => (f.key === key ? { ...f, ...patch } : f)) : prev;
+        });
+        return found;
+      };
       const preview = previewKind(file.type) === "image" ? (objectUrls.create(file) ?? undefined) : undefined;
       setFiles((prev) => [
         ...prev,
@@ -2456,8 +2462,7 @@ function ChannelView({
         .upload(org.id, file, { channelId: channel.id }, { onProgress: (progress) => update({ progress }) })
         .then((saved) => update({ status: "done", ref: { id: saved.id, version: saved.version, title: saved.title } }))
         .catch((error) => {
-          update({ status: "failed" });
-          uploadFailed(error);
+          if (update({ status: "failed" })) uploadFailed(error);
         });
     }
     composer.current?.focus();
