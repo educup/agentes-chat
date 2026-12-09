@@ -67,7 +67,15 @@ export const providerCredentials = pgTable(
      * address, API style and models (`custom`, ADR 0146). Not secret.
      */
     options: jsonb()
-      .$type<{ organization?: string; project?: string; endpoint?: StoredEndpoint }>()
+      .$type<{
+        organization?: string;
+        project?: string;
+        endpoint?: StoredEndpoint;
+        gateway?: {
+          models?: Record<string, { only?: string[]; fallbacks?: string[] }>;
+          zeroDataRetention?: boolean;
+        };
+      }>()
       .notNull()
       .default({}),
     /** Last 4 characters of the key, so people can tell keys apart. */

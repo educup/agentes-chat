@@ -147,7 +147,7 @@ describe("Anthropic adapter (scripted transport)", () => {
       inputTokens: 321,
       cacheReadTokens: 7,
       cacheWriteTokens: 0,
-      outputTokens: null,
+      outputTokens: 1,
       outputChars: 7,
     });
   });
@@ -163,6 +163,27 @@ test("a stream that fails with no words is the provider's own failure: it's retr
     )
     .catch((e: unknown) => e);
   expect(error).toMatchObject({ message: "provider error", retryable: true });
+});
+
+test("partial usage keeps the initial Anthropic output count until a cumulative update", async () => {
+  for (const cumulative of [undefined, 39]) {
+    const began = start(10);
+    began.message.usage.output_tokens = 12;
+    const events: Record<string, unknown>[] = [began];
+    if (cumulative !== undefined)
+      events.push({
+        type: "message_delta",
+        delta: { stop_reason: "end_turn", stop_sequence: null },
+        usage: { output_tokens: cumulative },
+      });
+    const { fetcher } = scripted(sse(events, "event: error\ndata: {}\n\n"));
+    await expect(
+      createAnthropicProvider({ fetch: fetcher, maxRetries: 0 }).stream(
+        { model: "claude-haiku-5-5", system: "s", messages: [{ role: "user", content: "hi" }], maxTokens: 100 },
+        { apiKey: "k", onDelta() {} },
+      ),
+    ).rejects.toMatchObject({ partial: { inputTokens: 10, outputTokens: cumulative ?? 12 } });
+  }
 });
 
 test("effort none: Haiku 5.5 thinks not at all at low effort; a model that can't stop thinking gets low", async () => {

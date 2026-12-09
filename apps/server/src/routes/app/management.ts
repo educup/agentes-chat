@@ -55,6 +55,7 @@ import {
   orgSettingsFor,
   pickerEndpoint,
   pickerModels,
+  pickerVercel,
   publishWorkspaceMode,
   queueInvitationEmail,
   requirePermission,
@@ -1635,6 +1636,9 @@ export function managementRoutes(deps: AppDeps) {
                 tier: ModelTier.optional().openapi({
                   description: "The size Automático uses it for on its provider's key, by default.",
                 }),
+                images: Model.shape.images,
+                structuredOutput: Model.shape.structuredOutput,
+                maxOutputTokens: Model.shape.maxOutputTokens,
                 endpoint: Model.shape.endpoint,
                 unpriced: Model.shape.unpriced,
               }),
@@ -1668,6 +1672,7 @@ export function managementRoutes(deps: AppDeps) {
             ...(m.pick !== undefined ? { pick: m.pick } : {}),
             ...(m.tier ? { tier: m.tier } : {}),
             ...pickerEndpoint(id, m),
+            ...pickerVercel(m),
           })),
           providers: providerIds.map((id) => ({
             id,

@@ -1,4 +1,4 @@
-import { cheapModelOf } from "./catalog";
+import { cheapModelOf, listedModels } from "./catalog";
 import type { ModelRequest, ProviderError } from "./types";
 
 /** Why a key can't think, as a test call shows: the provider refused it, it has no credit, or it may not make calls. */
@@ -33,7 +33,13 @@ export function endpointKeyCheck(checks: readonly (string | null | undefined)[])
 
 /** The cheapest real call a key can make: enough for the provider to bill it, so no credit shows too. */
 export function keyCheckRequest(provider: string, signal: AbortSignal): ModelRequest | null {
-  const model = cheapModelOf(provider);
+  const model =
+    cheapModelOf(provider) ??
+    (provider === "vercel"
+      ? listedModels()
+          .filter(([, m]) => m.provider === provider)
+          .sort(([, a], [, b]) => a.prices.input + a.prices.output - (b.prices.input + b.prices.output))[0]?.[0]
+      : null);
   if (!model) return null;
   return {
     model,

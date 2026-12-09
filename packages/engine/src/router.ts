@@ -606,7 +606,7 @@ export async function smallModelFor(
     if (keys.has("openrouter")) await ensureOpenRouterModels();
     // Its own model only while it can be priced: one OpenRouter no longer lists (or before its list) is passed over.
     if (settings?.model && isKnownModel(settings.model) && (await reachable(settings.model))) return settings.model;
-    for (const provider of new Set([await orgModelProvider(deps.db, orgId), ...SMALL_MODEL_ORDER])) {
+    for (const provider of new Set([await orgModelProvider(deps.db, orgId, "system"), ...SMALL_MODEL_ORDER])) {
       const model = pick(provider);
       if (keys.has(provider) && (await reachable(model))) return model;
     }
@@ -633,7 +633,7 @@ export async function orgKeyProviders(db: Executor, orgId: string): Promise<Set<
  * Claude (another key).
  */
 export async function cheapModelForOrg(db: Database, orgId: string, perProvider: Record<string, string>) {
-  const provider = await orgModelProvider(db, orgId);
+  const provider = await orgModelProvider(db, orgId, "system");
   if (provider === "openrouter") await ensureOpenRouterModels();
   const model = perProvider[provider] ?? cheapModelOf(provider);
   if (model) return model;
@@ -647,8 +647,18 @@ export async function cheapModelForOrg(db: Database, orgId: string, perProvider:
  * on "Automático" without a key of its own picks from. Cached with the org's
  * default keys (`invalidateDefaults` drops both on any key or settings change).
  */
-export async function orgModelProvider(db: Executor, orgId: string): Promise<string> {
-  return (await caches.credentials.getOrLoad(`${orgId}:default:@provider`, async () => {
+export async function orgModelProvider(
+  db: Executor,
+  orgId: string,
+  purpose: "agent" | "system" = "agent",
+): Promise<string> {
+  const cacheKey = purpose === "system" ? "@system-provider" : "@provider";
+  return (await caches.credentials.getOrLoad(`${orgId}:default:${cacheKey}`, async () => {
+    // A Vercel credential can run agents and explicit calls. System-task defaults are phase 2b (ADR 0285).
+    const eligible = and(
+      isNull(schema.providerCredentials.revokedAt),
+      purpose === "system" ? ne(schema.providerCredentials.provider, "vercel") : undefined,
+    );
     const [settings] = await db
       .select({ provider: schema.providerCredentials.provider })
       .from(organizationSettings)
@@ -656,12 +666,12 @@ export async function orgModelProvider(db: Executor, orgId: string): Promise<str
         schema.providerCredentials,
         eq(schema.providerCredentials.id, organizationSettings.defaultCredentialId),
       )
-      .where(and(eq(organizationSettings.orgId, orgId), isNull(schema.providerCredentials.revokedAt)));
+      .where(and(eq(organizationSettings.orgId, orgId), eligible));
     if (settings?.provider) return settings.provider;
     const [newest] = await db
       .select({ provider: schema.providerCredentials.provider })
       .from(schema.providerCredentials)
-      .where(and(eq(schema.providerCredentials.orgId, orgId), isNull(schema.providerCredentials.revokedAt)))
+      .where(and(eq(schema.providerCredentials.orgId, orgId), eligible))
       .orderBy(desc(schema.providerCredentials.createdAt))
       .limit(1);
     return newest?.provider ?? "anthropic";
