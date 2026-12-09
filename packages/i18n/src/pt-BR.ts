@@ -23173,6 +23173,8 @@ export const ptBR = {
     disconnect: "Desconectar {{name}}",
     plan: "Os planos que você paga param de renovar. Nada é reembolsado.",
     serverOwner: "Você instalou este servidor. As configurações dele vão ficar sem dono aqui, só no ambiente dele.",
+    workspaceCreationRestricted:
+      "Depois que você apagar sua conta, ninguém poderá criar workspaces sem aprovação de acesso antecipado.",
     blockers: "Antes de apagar",
     soleOwner: "Você é a única pessoa dona de {{name}}. Torne outra pessoa dona, ou apague {{name}}.",
     soleOwnerOutside:

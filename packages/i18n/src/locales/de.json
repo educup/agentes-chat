@@ -22014,6 +22014,7 @@
     "disconnect": "{{name}} trennen",
     "plan": "Tarife, die du bezahlst, verlängern sich nicht mehr. Es wird nichts erstattet.",
     "serverOwner": "Du hast diesen Server eingerichtet. Seine eigenen Einstellungen haben hier dann keinen Inhaber mehr, nur noch in seiner Umgebung.",
+    "workspaceCreationRestricted": "Wenn du dein Konto löschst, kann niemand ohne Freigabe für den Vorabzugang Arbeitsbereiche erstellen.",
     "blockers": "Bevor du es löschen kannst",
     "soleOwner": "Du bist der einzige Inhaber von {{name}}. Mach jemand anderen zum Inhaber oder lösch {{name}}.",
     "soleOwnerOutside": "Du bist der einzige Inhaber von {{name}}, und alle anderen dort sind externe Personen, die nicht Inhaber sein können. Lad ein Mitglied ein und mach es zum Inhaber oder lösch {{name}}.",

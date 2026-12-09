@@ -22741,6 +22741,7 @@
     "disconnect": "Scollega {{name}}",
     "plan": "I piani che paghi non si rinnovano più. Nulla viene rimborsato.",
     "serverOwner": "Hai configurato tu questo server. Le sue impostazioni non avranno un proprietario qui, solo nel suo ambiente.",
+    "workspaceCreationRestricted": "Dopo l’eliminazione del tuo account, nessuno potrà creare spazi di lavoro senza l’approvazione per l’accesso anticipato.",
     "blockers": "Prima di poterlo eliminare",
     "soleOwner": "Sei l'unico Proprietario di {{name}}. Rendi Proprietario qualcun altro, oppure elimina {{name}}.",
     "soleOwnerOutside": "Sei l'unico Proprietario di {{name}}, e le altre persone lì sono collaboratori esterni, che non possono essere proprietari. Invita un membro e rendilo Proprietario, oppure elimina {{name}}.",

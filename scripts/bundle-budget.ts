@@ -35,8 +35,9 @@ export const BUDGET = {
    * its conversations, phones and terminals' caps, and its milestones in the chat, ADR 0215 §15–§19; 375: plugins, their
    * store entries, each one's steps and Settings' group, ADR 0280; 376: an agent's own image, its dialog and what an
    * export left out, ADR 0282, and with it external agents' settings and the consent page's "Connect as"
-   * choice, ADR 0281, together on EducUp's next; 377: the upstream support chat, reply errors and MCP approvals'
-   * wording alongside those fork features).
+   * choice, ADR 0281, together on EducUp's next. At 377 KiB the Russian locale also includes upstream's support chat,
+   * reply errors and MCP approval wording, and the workspace creation warning when deleting the installation owner
+   * (ADR 0078).
    */
   locale: 377,
 } as const;

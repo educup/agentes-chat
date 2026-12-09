@@ -23526,6 +23526,8 @@ export const en = {
     /** Where plans are billed: what the person pays for, in the workspaces that close and those they leave. */
     plan: "Plans you pay for stop renewing. Nothing is refunded.",
     serverOwner: "You set up this server. Its own settings will have no owner here, only in its environment.",
+    workspaceCreationRestricted:
+      "After you delete your account, nobody can create workspaces without early-access approval.",
     blockers: "Before you can delete it",
     soleOwner: "You're the only owner of {{name}}. Make someone else an owner, or delete {{name}}.",
     /** Everyone else in it is an outside collaborator, who can't be an owner (ADR 0191). */

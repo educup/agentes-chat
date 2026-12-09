@@ -307,13 +307,14 @@ export function assertInviting(membership: Membership) {
  * `holdForPayment`: the workspace starts on the `payment` hold (ADR 0079), with no audit row or notification.
  * With `onboarding` (the app's), its owner sets it up in the onboarding, already past its first step; while they
  * have one they haven't finished, that one comes back (`existing`) instead of a new one, even one waiting for its
- * first plan. `UnauthorizedError` once their account is gone.
+ * first plan. In owner mode, the retry is allowed even after they lose their workspace allowance. Cloud's default
+ * invitation-only policy checks the allowance before the retry. `UnauthorizedError` once their account is gone.
  */
 export async function createOrganization(
   db: Database,
   userId: string,
   input: { name: string; context?: string; mode?: WorkspaceMode },
-  options: { holdForPayment?: boolean; needsAllowance?: boolean; onboarding?: boolean } = {},
+  options: { holdForPayment?: boolean; needsAllowance?: boolean; onboarding?: boolean; policy?: WorkspacePolicy } = {},
 ) {
   if (input.mode !== undefined && !isWorkspaceMode(input.mode))
     throw new ValidationError(`mode must be one of ${WORKSPACE_MODES.join(", ")}`);
@@ -332,13 +333,20 @@ export async function createOrganization(
       .orderBy(asc(organizations.createdAt));
     if (theirs.some((o) => refusesNewWorkspace(o.standing)) || (await accountClosed(tx, userId)))
       throw new ForbiddenError("You can't create a workspace right now", "org.create_refused", cloudNotice());
-    if (options.needsAllowance && !(await hasWorkspaceAllowance(tx, userId)))
-      throw new ForbiddenError("New workspaces need an invitation for now", "org.create_invite_only");
+    const assertAllowance = async () => {
+      const allowed = options.policy
+        ? await canCreateWorkspace(tx, userId, options.policy)
+        : !options.needsAllowance || (await hasWorkspaceAllowance(tx, userId));
+      if (!allowed) throw new ForbiddenError("New workspaces need an invitation for now", "org.create_invite_only");
+    };
+    const ownerOnly = options.policy?.ownerOnly === true;
+    if (!ownerOnly) await assertAllowance();
     if (options.onboarding) {
       // A second create at the same time (a double submit, another tab) waited on the lock and finds this one.
       const [open] = await unfinishedWorkspaces(tx, userId);
       if (open) return { ...open, existing: true };
     }
+    if (ownerOnly) await assertAllowance();
     const unpaid = theirs.find((o) => o.role === "owner" && waitsForPlan(o.standing));
     if (unpaid)
       throw new ForbiddenError("You already have a workspace waiting for a plan", "org.create_unpaid", {
@@ -497,7 +505,7 @@ export async function countUsers(db: Database): Promise<number> {
 }
 
 /** The installation's first account: the person who set it up. */
-export async function installOwner(db: Database): Promise<string | null> {
+export async function installOwner(db: Executor): Promise<string | null> {
   const [first] = await db.select({ id: users.id }).from(users).orderBy(asc(users.createdAt), asc(users.id)).limit(1);
   return first?.id ?? null;
 }
@@ -509,7 +517,7 @@ export async function installOwner(db: Database): Promise<string | null> {
  * these settings here (the server's environment still does), until no account is left and the next first account
  * is pinned.
  */
-export async function pinnedOwner(db: Database): Promise<string | null> {
+export async function pinnedOwner(db: Executor): Promise<string | null> {
   const [row] = await db
     .select({ owner: instanceTelemetry.ownerUserId })
     .from(instanceTelemetry)
@@ -587,26 +595,29 @@ export async function isSignupAllowed(db: Database, email: string, policy: Signu
   return (await signupAdmission(db, email, policy, { now })) !== null;
 }
 
-/** What decides whether making a workspace needs early access (`needsWorkspaceAllowance`). */
+/** What decides who may create a workspace (ADR 0078). */
 export interface WorkspacePolicy {
+  /** `WORKSPACE_CREATION=owner` requires early-access allowance for everyone except the pinned owner. */
+  ownerOnly?: boolean;
   /** agentes.chat Cloud, whose provisioner gives every workspace a computer that costs money (ADR 0056 §10). */
   paidMachines: boolean;
   /** `ALLOW_SIGNUP`. */
   allowSignup: boolean;
 }
 
-/**
- * Whether making a workspace needs the account allowed by early access (ADR 0078 §4): on agentes.chat Cloud, where
- * every workspace gets a paid computer, while sign-up is by invitation only, for everyone but the installation's owner.
- */
-export async function needsWorkspaceAllowance(db: Database, userId: string, policy: WorkspacePolicy) {
-  if (!policy.paidMachines || policy.allowSignup) return false;
-  if ((await signupMode(db)).mode === "open") return false;
+/** Only the pinned owner is exempt when owner mode or Cloud's invitation-only policy requires early access. */
+export async function needsWorkspaceAllowance(db: Executor, userId: string, policy: WorkspacePolicy) {
+  if (!policy.ownerOnly) {
+    if (!policy.paidMachines || policy.allowSignup || (await signupMode(db)).mode === "open") return false;
+  }
   return userId !== (await pinnedOwner(db));
 }
 
-export async function canCreateWorkspace(db: Database, userId: string, policy: WorkspacePolicy) {
-  return !(await needsWorkspaceAllowance(db, userId, policy)) || (await hasWorkspaceAllowance(db, userId));
+export async function canCreateWorkspace(db: Executor, userId: string, policy: WorkspacePolicy) {
+  return (
+    !(await needsWorkspaceAllowance(db, userId, policy)) ||
+    (await hasWorkspaceAllowance(db, userId, { matchInvitedEmail: policy.ownerOnly === true }))
+  );
 }
 
 export type SignInProvider = "google" | "github" | "apple";

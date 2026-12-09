@@ -23396,6 +23396,7 @@
     "disconnect": "Odłącz {{name}}",
     "plan": "Plany, za które płacisz, nie będą odnawiane. Nic nie zostanie zwrócone.",
     "serverOwner": "To ty skonfigurowałeś ten serwer. Jego własne ustawienia nie będą tu miały właściciela, tylko w jego środowisku.",
+    "workspaceCreationRestricted": "Po usunięciu konta nikt nie będzie mógł tworzyć obszarów roboczych bez zgody na wcześniejszy dostęp.",
     "blockers": "Zanim będziesz mógł je usunąć",
     "soleOwner": "Jesteś jedynym właścicielem {{name}}. Nadaj komuś innemu rolę właściciela albo usuń {{name}}.",
     "soleOwnerOutside": "Jesteś jedynym właścicielem {{name}}, a pozostałe osoby to współpracownicy zewnętrzni, którzy nie mogą być właścicielami. Zaproś członka i nadaj mu rolę właściciela albo usuń {{name}}.",

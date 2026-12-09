@@ -21928,6 +21928,7 @@
     "disconnect": "Bağlantıyı kes: {{name}}",
     "plan": "Ödediğiniz planlar yenilenmez. Para iadesi yapılmaz.",
     "serverOwner": "Bu sunucuyu siz kurdunuz. Kendi ayarlarının burada sahibi olmayacak, yalnızca ortamında olacak.",
+    "workspaceCreationRestricted": "Hesabını sildikten sonra erken erişim onayı olmadan kimse çalışma alanı oluşturamaz.",
     "blockers": "Silebilmeniz için önce",
     "soleOwner": "{{name}} çalışma alanının tek sahibi sizsiniz. Başka birini sahip yapın ya da {{name}} çalışma alanını silin.",
     "soleOwnerOutside": "{{name}} çalışma alanının tek sahibi sizsiniz ve oradaki diğer kişiler sahip olamayan harici çalışanlar. Bir üye davet edip onu sahip yapın ya da {{name}} çalışma alanını silin.",

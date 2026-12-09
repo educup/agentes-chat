@@ -22587,6 +22587,7 @@
     "disconnect": "Desconectar {{name}}",
     "plan": "Los planes que pagas dejan de renovarse. No se reembolsa nada.",
     "serverOwner": "Tú configuraste este servidor. Su configuración propia no tendrá dueño aquí, solo en su entorno.",
+    "workspaceCreationRestricted": "Cuando borres tu cuenta, nadie podrá crear espacios de trabajo sin aprobación de acceso anticipado.",
     "blockers": "Antes de poder eliminarla",
     "soleOwner": "Eres el único propietario de {{name}}. Haz propietario a otra persona o elimina {{name}}.",
     "soleOwnerOutside": "Eres el único propietario de {{name}}, y las demás personas allí son colaboradores externos, que no pueden ser propietarios. Invita a un miembro y hazlo propietario, o elimina {{name}}.",

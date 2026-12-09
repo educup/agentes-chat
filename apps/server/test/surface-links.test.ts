@@ -10,7 +10,7 @@ import {
 } from "@agenteschat/engine";
 import { createLogger } from "../src/logger";
 import { operatorFetch } from "../src/operator/app";
-import { type Browser, browser, createTestServer, signUp, type TestServer } from "./harness";
+import { type Browser, browser, createTestServer, joinByInvitation, signUp, type TestServer } from "./harness";
 
 const OPERATOR = "operator-test-token-".padEnd(48, "x");
 const BRIDGE = "bridge-test-token-".padEnd(48, "y");
@@ -535,6 +535,79 @@ test("a link asked for from the surface: the bridge answers the same whatever th
   expect(rows[0]?.externalHash).toBe(sha256("sender-iris").slice(0, 16));
   expect(rows.map((r) => r.linkId !== null)).toEqual([true, false, false, false, false, false, false, false, false]);
   expect(JSON.stringify(rows)).not.toMatch(/example\.com|sender-iris/);
+});
+
+test("owner-only workspace creation disables new accounts on the surface, even with open sign-up", async () => {
+  const config = { ...t.config, WORKSPACE_CREATION: "owner" as const };
+  const fetch = operatorFetch({
+    db: t.db,
+    config,
+    version: "test",
+    log: createLogger("error"),
+    surface: { ...t.services, config },
+  });
+  if (!fetch) throw new Error("no listener");
+  const email = "surface-owner-only@example.com";
+  const sender = { externalId: "sender-owner-only", display: "+1 555 0199", profileName: "New Person" };
+  const sentCodes = async () =>
+    (await t.db.select().from(schema.outbox).where(eq(schema.outbox.kind, "email.send")))
+      .map((j) => j.payload.template as { kind: string; code: string })
+      .filter((template) => template.kind === "surface_code");
+
+  // A code sent before the setting changed can no longer make an account or a workspace.
+  expect((await call("/link-requests", { ...sender, email })).status).toBe(202);
+  const before = await sentCodes();
+  const code = before.at(-1)?.code;
+  expect(code).toMatch(/^\d{6}$/);
+  const request = (path: string, body: unknown) =>
+    fetch(
+      new Request(`http://127.0.0.1${SURFACE_PREFIX}${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${BRIDGE}` },
+        body: JSON.stringify(body),
+      }),
+    );
+
+  const refused = await request("/link-requests/code", { ...sender, email, code });
+  expect(refused.status).toBe(404);
+  expect(await refused.json()).toMatchObject({ error: { code: "surface.code_gone" } });
+  expect((await request("/link-requests", { ...sender, email: "other-owner-only@example.com" })).status).toBe(202);
+  expect(await sentCodes()).toEqual(before);
+  expect(await t.db.select().from(schema.users).where(eq(schema.users.email, email))).toEqual([]);
+});
+
+test("owner-only workspace creation still lets an existing member link from the surface", async () => {
+  const email = "surface-member@example.com";
+  const member = await joinByInvitation(t, ana, anaOrg, email);
+
+  const config = { ...t.config, WORKSPACE_CREATION: "owner" as const };
+  const fetch = operatorFetch({
+    db: t.db,
+    config,
+    version: "test",
+    log: createLogger("error"),
+    surface: { ...t.services, config },
+  });
+  if (!fetch) throw new Error("no listener");
+  const asked = await fetch(
+    new Request(`http://127.0.0.1${SURFACE_PREFIX}/link-requests`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${BRIDGE}` },
+      body: JSON.stringify({
+        email,
+        externalId: "sender-owner-mode-member",
+        display: "+1 555 0188",
+        profileName: null,
+      }),
+    }),
+  );
+  expect(asked.status).toBe(202);
+  const { digits } = (await asked.json()) as { digits: string };
+  const [link] = (await list(member)).links;
+  expect(link).toMatchObject({ status: "pending", asked: true });
+  const confirmed = await member(`/api/app/me/surface-links/${link?.id}/confirm`, { json: { digits } });
+  expect(confirmed.status).toBe(200);
+  expect(await confirmed.json()).toMatchObject({ status: "active", orgId: anaOrg, asked: false });
 });
 
 test("a new account from the surface: the emailed code makes it as a sign-up does, linked, with a workspace of its own", async () => {

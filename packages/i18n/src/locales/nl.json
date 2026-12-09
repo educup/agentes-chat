@@ -22133,6 +22133,7 @@
     "disconnect": "{{name}} ontkoppelen",
     "plan": "Abonnementen die je betaalt, worden niet meer verlengd. Er wordt niets terugbetaald.",
     "serverOwner": "Jij hebt deze server opgezet. De eigen instellingen ervan hebben hier geen eigenaar meer, alleen in de omgeving van de server.",
+    "workspaceCreationRestricted": "Na het verwijderen van je account kan niemand zonder goedkeuring voor vroege toegang werkruimten maken.",
     "blockers": "Voordat je het kunt verwijderen",
     "soleOwner": "Je bent de enige eigenaar van {{name}}. Maak iemand anders eigenaar, of verwijder {{name}}.",
     "soleOwnerOutside": "Je bent de enige eigenaar van {{name}}, en de andere mensen daar zijn externe medewerkers, die geen eigenaar kunnen zijn. Nodig een lid uit en maak die eigenaar, of verwijder {{name}}.",

@@ -893,6 +893,23 @@ describe("deleting your account (Configurações › Sua conta)", () => {
     expect(links.every((l) => l?.includes("Criado em"))).toBe(true);
   });
 
+  test("the owner sees the workspace creation warning before deleting the account", async () => {
+    const state = seedState({
+      deletionPlan: {
+        closes: [],
+        leaves: [],
+        soleOwner: [],
+        computers: [],
+        staysBehind: [],
+        serverOwner: true,
+        workspaceCreationRestricted: true,
+      },
+    });
+    await open(`/org/${ORG_ID}/issues?account=delete`, { state });
+    const dialog = screen().getByRole("dialog", { name: "Apagar a sua conta inteira?" });
+    expect(dialog.textContent).toContain("ninguém poderá criar workspaces sem aprovação de acesso antecipado");
+  });
+
   test("what closes, what you leave, what stays; the code from the email, then out to the sign-in", async () => {
     const state = seedState({
       deletionPlan: {

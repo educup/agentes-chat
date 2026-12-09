@@ -22726,6 +22726,7 @@
     "disconnect": "Déconnecter {{name}}",
     "plan": "Les abonnements que vous payez ne sont plus renouvelés. Rien n'est remboursé.",
     "serverOwner": "Vous avez installé ce serveur. Ses propres paramètres n'auront plus de propriétaire ici, seulement dans son environnement.",
+    "workspaceCreationRestricted": "Si tu supprimes ton compte, personne ne pourra créer d’espace de travail sans approbation de l’accès anticipé.",
     "blockers": "Avant de pouvoir le supprimer",
     "soleOwner": "Vous êtes l'unique propriétaire de {{name}}. Nommez quelqu'un d'autre propriétaire, ou supprimez {{name}}.",
     "soleOwnerOutside": "Vous êtes l'unique propriétaire de {{name}}, et les autres personnes y sont des collaborateurs externes, qui ne peuvent pas être propriétaires. Invitez un membre et nommez-le propriétaire, ou supprimez {{name}}.",

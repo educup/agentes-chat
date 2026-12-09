@@ -53932,6 +53932,9 @@
   "deleteAccount.serverOwner": {
     "value": "You set up this server. Its own settings will have no owner here, only in its environment."
   },
+  "deleteAccount.workspaceCreationRestricted": {
+    "value": "After you delete your account, nobody can create workspaces without early-access approval."
+  },
   "deleteAccount.blockers": {
     "value": "Before you can delete it"
   },

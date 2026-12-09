@@ -61,7 +61,8 @@ export const Route = createFileRoute("/onboarding")({
     }, [returned]);
     useServerLocale(user);
     // A new account makes its first workspace once its address is confirmed (ADR 0006, addendum 2026-11-22).
-    if (user?.emailConfirmation === "required") return <ConfirmEmailScreen email={user.email} />;
+    if (user?.emailConfirmation === "required" && !user.workspaceCreationBlocked)
+      return <ConfirmEmailScreen email={user.email} />;
     return <OnboardingPage returned={returned} />;
   },
 });
