@@ -589,10 +589,13 @@ mod tests {
         assert!(!good_stack(&drivers(&["i915"]), true));
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
-    fn the_switch_lives_where_tauri_keeps_the_app_config() {
-        let config: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
-        assert_eq!(config["identifier"], IDENTIFIER);
+    fn migration_uses_both_distribution_identifiers() {
+        let legacy: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let educup: serde_json::Value = serde_json::from_str(include_str!("../tauri.educup.conf.json")).unwrap();
+        assert_eq!(legacy["identifier"], LEGACY_IDENTIFIER);
+        assert_eq!(educup["identifier"], crate::servers::EDUCUP_IDENTIFIER);
     }
 
     #[cfg(target_os = "linux")]
