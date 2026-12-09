@@ -287,6 +287,16 @@ Where this ADR left room, the first pull request (`feat(engine): personal agents
 - Workspace duplicate checks, instruction-conflict jobs and the person-name fallback in `send_dm` use workspace agents only.
 - Personal agent IDs, skill use and change records, and run outcomes appear only to the owner in the corresponding activity lists. Shared skill use totals remain aggregate. Skill suggestions for personal agents skip the workspace model because they would read past conversations.
 
+### Personal activity boundaries
+
+- Shared replies follow the conversation's read rules. A personal run's live events, tool output, private cards, run references and message details are only for its owner. The same owner filter applies before reading channel runs, task histories and computer queues. Channel activity and computer queues include anonymous totals for entries others cannot open. Personal background work stays out of task boards and only its owner can stop an individual run.
+- Personal runs use word search and local permission checks. Model requests carry source provenance. The agent cannot choose a named workspace key or an endpoint model that embeds one. Dispatch uses the workspace's default credential for that provider while the workspace switch is on.
+- Browser, desktop and direct computer access check ownership before workspace screen-control roles. Memory reads and mutations, including notebook pages and channel-free lessons, are for the owner even when a reviewer can see the agent's configuration. Changing a personal agent's brain or model does not record the workspace's default setup.
+- A skill produced by a personal agent belongs to the owner even in a one-member workspace. Reads and exports use the creating agent's owner for legacy skills without an explicit owner. Personal skills skip shared automatic rewrites and descriptions. A personal agent can only change its owner's skills.
+- Continuation audit entries carry the run and channel so the existing audit filter applies. Personal runs offer no timed follow-up tool until it has an owner-authorized wake path.
+- Shared approval prompts and the workspace's weekly report use workspace agents only. Shared thread summaries, assessments and reflections can read a posted reply and omit private cards and outcomes. Proposals from personal runs go to their owner for review without auxiliary models.
+- The [privacy inventory](0283-personal-surface-inventory.tsv) records the guard or reason for every enumerated model call, realtime event type and publisher, mounted app route and MCP tool. CI requires an explicit classification for new entries and a matching update when an entry moves or is removed.
+
 ## Phase 3 as built (2026-12-09)
 
 The apps' pull request (`feat(web,mobile): personal agents`), on top of phase 1, chose:
@@ -301,8 +311,8 @@ The apps' pull request (`feat(web,mobile): personal agents`), on top of phase 1,
 
 ### Phase 3 review
 
-- **Memory is its owner's alone.** A personal agent's notes, lessons, rules and playbook are read and changed only by its owner (`readsAgentMemory`): `listAgentMemoryRows` answers 404 to anyone else, `listContextItems`, `listOrgMemoryRows` and search leave its items out (`agentIdsSeen().memory`), `requireEdit` refuses before the reviewer's key, and `makeTeamMemory` makes none of them the team's for anyone else. Admins keep its configuration and facts (§2, §9). The apps hide its Memory page, tab and rows from anyone but its owner (`readsMemoryOf`).
+- **Memory is its owner's alone.** The server side is phase 1's ("Personal activity boundaries" above); the apps hide someone else's personal agent's Memory page, tab, menu entry and rows from anyone but its owner, admins included (`readsMemoryOf`).
 - **A ceded handle is kept for rendering.** `cedePersonalHandles` now keeps the lost handle among the agent's `previous_handles`, and `GET …/agents` sends a personal agent's previous handles whole, so an old `@dot` renders as the personal agent its message stored. It never resolves while the shared namespace holds it (`ownOldHandles`, `loadOldHandles`): this reverses §3's "no previous_handles entry" for rendering only.
-- **Its AI.** Its picker lists its owner's own plans and "A do workspace", never someone else's account; "Quem pensa" offers no "add a key" for it; a plan that fails to set after it is made is said, with "Tentar de novo" setting only its AI. `rememberAgentSetup` never records a personal agent's setup, at creation or later.
+- **Its AI.** Its picker lists its owner's own plans and "A do workspace", never someone else's account; "Quem pensa" offers no "add a key" for it; a plan that fails to set after it is made is said, with "Tentar de novo" setting only its AI. That its setup never becomes the workspace's is phase 1's (`rememberAgentSetup` callers).
 - **Older servers.** The phone's `/new-agent/personal` shows its form only once the server answered `api` 3 or later (`personalFormState`); until then its rows' shape, and on an older server words saying it can't.
 - **Names.** `agentGrammar` reads gender from the name without its "(de Ana)"; the profile card's title and the phone's receipts show the label.

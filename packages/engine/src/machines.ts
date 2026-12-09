@@ -646,7 +646,8 @@ export async function computerDriving(db: Database, userId: string, orgId: strin
     })
     .from(agents)
     .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId)));
-  if (!agent) throw new NotFoundError("Agent not found");
+  if (!agent || (agent.scope === "personal" && agent.ownerUserId !== userId))
+    throw new NotFoundError("Agent not found");
   // The right hand's computer is each person's own seat on the workspace's (ADR 0175): theirs to drive with the role
   // key that gives a person their own agents' computers, and reached only as themselves (`viewerScope`). Where every
   // agent there is one OS user, driving a seat is driving that user, which reads every other seat and agent: the rule

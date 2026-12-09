@@ -15,6 +15,7 @@ import {
 import { appLocale, localeInfo } from "@agenteschat/i18n/locale";
 import { isAutoModel } from "@agenteschat/providers";
 import { hasApp, replaceableGrants, resolveApps } from "./access";
+import { getAgentCached } from "./agents";
 import { editsAgent, personalActivityVisibleSql } from "./audience";
 import { recordAudit } from "./audit";
 import { autoLine, autoModelFor } from "./auto-model";
@@ -39,8 +40,10 @@ import {
   skillDetail,
   skillFolderFiles,
   skillFor,
+  skillOwnerSql,
   skillsOf,
   validateSkill,
+  workspaceSkillSql,
   writeSkillVersion,
 } from "./skills";
 import { zip } from "./zip";
@@ -172,7 +175,7 @@ export async function describeSkill(deps: ContextDeps, orgId: string, skillId: s
     .select()
     .from(skills)
     .where(and(eq(skills.id, skillId), eq(skills.orgId, orgId), isNull(skills.deletedAt)));
-  if (!s) return;
+  if (!s || (s.ownerAgentId && (await getAgentCached(deps.db, orgId, s.ownerAgentId))?.scope === "personal")) return;
   const hash = describedHashOf(s);
   if (s.describedHash === hash && s.summary) return;
   // Without the workspace's summary model (no key for it), nothing is written: the apps show the skill's own name.
@@ -830,6 +833,8 @@ export async function proposeSkillRewrite(
   plans?: Pick<MachineCaller, "call" | "status">,
 ): Promise<SkillProposal> {
   const s = await skillFor(deps.db, actorId, orgId, id, "change");
+  if (s.ownerAgentId && (await getAgentCached(deps.db, orgId, s.ownerAgentId))?.scope === "personal")
+    throw new ForbiddenError("Edit this personal agent's skill directly.");
   const asked = words.trim();
   if (!asked) throw new ValidationError("Say what to change.", "skill.change_empty");
   if (looksLikeSecret(asked))
@@ -1034,10 +1039,10 @@ export async function agentSkillSuggestions(
         name: skills.name,
         title: skills.title,
         description: skills.description,
-        ownerUserId: skills.ownerUserId,
+        ownerUserId: skillOwnerSql,
       })
       .from(skills)
-      .where(and(eq(skills.orgId, orgId), isNull(skills.deletedAt)))
+      .where(and(eq(skills.orgId, orgId), isNull(skills.deletedAt), or(workspaceSkillSql, eq(skillOwnerSql, actorId))))
   ).filter((s) => !have.has(s.id) && (!s.ownerUserId || s.ownerUserId === actorId));
   const offered = new Set(library.map((s) => s.id));
   const kept = agent.skillSuggestions;

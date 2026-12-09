@@ -246,7 +246,8 @@ async function viewOf(db: Database, page: NotebookPage | null): Promise<Notebook
 export async function agentNotebook(db: Database, viewerId: string, orgId: string, agentId: string) {
   const membership = await requirePermission(db, viewerId, orgId, "read");
   const agent = await getAgent(db, orgId, agentId);
-  if (!agent) throw new NotFoundError("Agent not found");
+  if (!agent || (agent.scope === "personal" && agent.ownerUserId !== viewerId))
+    throw new NotFoundError("Agent not found");
   const editsShared = editsAgent(agent, viewerId, membership);
   const [shared, mine] = await Promise.all([
     editsShared ? readNotebook(db, orgId, agentId, null).then((p) => viewOf(db, p)) : null,
@@ -266,7 +267,8 @@ export async function editAgentNotebook(
 ): Promise<NotebookView> {
   const membership = await requirePermission(db, viewerId, orgId, "read");
   const agent = await getAgent(db, orgId, agentId);
-  if (!agent) throw new NotFoundError("Agent not found");
+  if (!agent || (agent.scope === "personal" && agent.ownerUserId !== viewerId))
+    throw new NotFoundError("Agent not found");
   if (page === "shared" && !editsAgent(agent, viewerId, membership))
     throw new ForbiddenError("Only who edits the agent changes its notebook");
   const saved = await writeNotebook(db, {

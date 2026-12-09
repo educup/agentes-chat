@@ -314,14 +314,7 @@ export async function workspaceHomeId(db: Executor, orgId: string): Promise<stri
  * Only whoever creates agents sets it (they start from it), and one on the API only an admin: only admins change an
  * agent's API model and key.
  */
-export async function rememberAgentSetup(
-  db: Executor,
-  membership: Membership,
-  setup: schema.AgentSetup,
-  /** The agent it was saved or used on: a personal agent's never changes the workspace's (ADR 0283 §2). */
-  of: { scope?: string | null },
-) {
-  if (of.scope === "personal") return;
+export async function rememberAgentSetup(db: Executor, membership: Membership, setup: schema.AgentSetup) {
   if (!can(membership, "create_agents") || (setup.brain === "model" && !can(membership, "manage_agents"))) return;
   await db
     .insert(schema.organizationSettings)
@@ -403,6 +396,7 @@ export async function createAgent(
     model: fields.model ?? defaults.model,
     ...(fields.autonomyBrakes !== undefined ? { autonomyBrakes: chosenAutonomy(fields.autonomyBrakes) } : {}),
   });
+  if (own) refusePersonalKey(values);
   await validateAgentFields(db, orgId, values);
   const ownerUserId = own
     ? actorId
@@ -569,7 +563,7 @@ export async function createAgent(
       // A model or key the creator picked is their latest choice; "Automático" with the default key is no choice.
       // A personal agent never changes what the workspace's new agents start with (ADR 0283 §2).
       if (!own && options.remember && (!isAutoModel(made.model) || made.credentialId)) {
-        await rememberAgentSetup(tx, membership, setupOfAgent(made), made);
+        await rememberAgentSetup(tx, membership, setupOfAgent(made));
       }
       // The shared handle wins over a personal agent holding it (ADR 0283 §3): that one moves, its owner told after.
       if (!own) ceded = await cedePersonalHandles(tx, orgId, [made.handle]);
@@ -610,11 +604,15 @@ function refusePersonalFields(
   if ((input.audienceMode !== undefined && input.audienceMode !== "owner") || input.audience || input.editors) {
     throw ownerOnlyRefusal();
   }
-  if (input.credentialId) {
-    throw new ForbiddenError("A personal agent doesn't think on a named workspace key", "personal_agent.workspace_key");
-  }
+  refusePersonalKey(input);
   if (input.monthlyBudgetNanoUsd != null || input.autonomyBrakes !== undefined || input.approvalsLevel != null) {
     throw new ForbiddenError("A personal agent has no admin's settings (budget, brakes, how much it asks)");
+  }
+}
+
+function refusePersonalKey(input: Pick<Partial<AgentInput>, "credentialId" | "model">) {
+  if (input.credentialId || (input.model && parseCustomModel(input.model))) {
+    throw new ForbiddenError("A personal agent doesn't think on a named workspace key", "personal_agent.workspace_key");
   }
 }
 
@@ -805,12 +803,10 @@ export async function updateAgent(
     cleaned.autonomyBrakes === undefined
       ? cleaned
       : { ...cleaned, autonomyBrakes: chosenAutonomy({ ...current.autonomyBrakes, ...cleaned.autonomyBrakes }) };
-  await validateAgentFields(db, orgId, input);
   const handle = input.handle;
   const own = isPersonalAgent(current);
-  if (own && input.credentialId) {
-    throw new ForbiddenError("A personal agent doesn't think on a named workspace key", "personal_agent.workspace_key");
-  }
+  if (own) refusePersonalKey(input);
+  await validateAgentFields(db, orgId, input);
   // A personal agent's handle in its owner's namespace, read under the workspace's handle lock (ADR 0283 §3).
   if (handle !== undefined) await lockHandles(db, orgId);
   const taken =
@@ -918,8 +914,8 @@ export async function updateAgent(
   }
   // Its API model or key is "Quem pensa" only while it thinks through the API.
   const thinking = input.model !== undefined || input.credentialId !== undefined;
-  if (thinking && options.remember !== false && !isComputerBrain(agent.brain)) {
-    await rememberAgentSetup(db, membership, setupOfAgent(agent), agent);
+  if (thinking && options.remember !== false && !isComputerBrain(agent.brain) && agent.scope !== "personal") {
+    await rememberAgentSetup(db, membership, setupOfAgent(agent));
   }
   await tellCededHandles({ db, pubsub: options.pubsub }, orgId, ceded);
   await publishAgentsChanged(options.pubsub, orgId);

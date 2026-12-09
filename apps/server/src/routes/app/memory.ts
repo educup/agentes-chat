@@ -660,7 +660,8 @@ export function memoryRoutes(deps: AppDeps) {
       const userId = c.get("user").id;
       const membership = await requirePermission(db, userId, orgId, "read");
       const agent = await getAgent(db, orgId, agentId);
-      if (!agent) throw new NotFoundError("Agent not found");
+      if (!agent || (agent.scope === "personal" && agent.ownerUserId !== userId))
+        throw new NotFoundError("Agent not found");
       if (!can(membership, "review_memory") && !ownsAgent(agent, userId, membership.roleIds))
         throw new ForbiddenError("Only the agent's owner or who reviews memory sees this");
       return c.json(await memoryScorecard(db, orgId, agentId, c.req.valid("query").days ?? 7), 200);
@@ -789,8 +790,6 @@ export function memoryRoutes(deps: AppDeps) {
     async (c) => {
       const { orgId, agentId } = c.req.valid("param");
       const viewerId = c.get("user").id;
-      await requirePermission(db, viewerId, orgId, "read");
-      if (!(await getAgent(db, orgId, agentId))) throw new NotFoundError("Agent not found");
       // Only what the viewer may see: items learned in a DM or private channel they can't read stay out.
       const { items: rows, visible } = await listAgentMemoryRows(db, viewerId, orgId, agentId, { current: true });
       const current = rows.sort(

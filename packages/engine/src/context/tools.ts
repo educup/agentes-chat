@@ -20,7 +20,7 @@ import {
 import type { ContentBlock, ModelMessage } from "@agenteschat/providers";
 import { resolveApps } from "../access";
 import { recordAgentActions } from "../agent-actions";
-import { agentsByHandle, handleOf } from "../agents";
+import { agentsByHandle, getAgentCached, handleOf } from "../agents";
 import { type AgentsDmReads, agentsDmReads, readerOfMessage, readerOfRun } from "../agents-dm-reads";
 import { runAuthorityById, UUID } from "../authority";
 import { caches } from "../cache";
@@ -248,6 +248,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
                 limit,
                 reach: channels,
                 wordsOnly,
+                source: ctx,
               })
             : searchVisible(deps, {
                 orgId: ctx.orgId,
@@ -256,6 +257,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
                 kinds,
                 limit,
                 wordsOnly,
+                source: ctx,
               })
           ).then(async (found) => wikiHitsForAgent(ctx.db, await wikiActorOfCall(ctx), found)),
           kinds
@@ -407,7 +409,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
               createdByKind: "agent",
               createdById: ctx.agentId,
             },
-            { ...memoryJudging(deps), mayReplace: (old) => old.createdByKind !== "person" },
+            { ...memoryJudging(deps, ctx), mayReplace: (old) => old.createdByKind !== "person" },
           );
           await indexSource(deps, { orgId: ctx.orgId, kind: "context_item", sourceId: res.item.id }).catch(() => {});
           // Quiet: a receipt with Undo, no memory card in the chat.
@@ -684,6 +686,8 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
       async execute(input, ctx) {
         try {
           // What is kept for the whole team holds nothing of one person's: the right hand saves it where it was said.
+          if (input.for === "team" && (await getAgentCached(ctx.db, ctx.orgId, ctx.agentId))?.scope === "personal")
+            return { content: "A personal agent can save memory for itself or its owner.", isError: true };
           const kept = input.for === "team" ? { person: null } : await rightHandKeeps(ctx);
           if ("refused" in kept) return { content: kept.refused, isError: true };
           const content = str(input.content);
@@ -774,10 +778,10 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
             // Only a person's words replace what a person wrote; the agent's own finding stands beside it. A rule
             // replaces only its giver's own.
             rule
-              ? { ...memoryJudging(deps), personsRule: true, mayReplace: (old) => old.createdById === person }
+              ? { ...memoryJudging(deps, ctx), personsRule: true, mayReplace: (old) => old.createdById === person }
               : said && person && author
-                ? { ...memoryJudging(deps), writtenBy: { userId: person, words: author.body } }
-                : { ...memoryJudging(deps), mayReplace: (old) => old.createdByKind !== "person" },
+                ? { ...memoryJudging(deps, ctx), writtenBy: { userId: person, words: author.body } }
+                : { ...memoryJudging(deps, ctx), mayReplace: (old) => old.createdByKind !== "person" },
           );
           await indexSource(deps, { orgId: ctx.orgId, kind: "context_item", sourceId: res.item.id }).catch(() => {});
           // The memory card and the receipt only for what a person said; the agent's own finding stays quiet.
@@ -830,11 +834,17 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
           const asked = requester ? await triggerPerson(ctx) : null;
           // A rule's giver (or owner, admin) on their own message (`changeableItem`): like `remember` kind rule.
           if (item.kind !== "rule")
-            await checkPermissionText(judgeOf(deps), ctx.orgId, str(input.content), {
-              db: ctx.db,
-              userId: asked?.id === requester ? requester : null,
-              words: asked?.body ?? "",
-            });
+            await checkPermissionText(
+              judgeOf(deps),
+              ctx.orgId,
+              str(input.content),
+              {
+                db: ctx.db,
+                userId: asked?.id === requester ? requester : null,
+                words: asked?.body ?? "",
+              },
+              ctx,
+            );
           const trust = requester ? ("high" as const) : learned.trust;
           // Like `remember` (ADR 0167): after outside content, the new text is one the person wrote or agreed to.
           const author = learned.outside ? asked : null;
@@ -1194,6 +1204,7 @@ async function searchHandedFor(
     kinds: ["message"],
     limit: HANDED_SEARCH_POOL,
     wordsOnly,
+    source: ctx,
   });
   const theirs = await Promise.all(
     pool.map((h) =>
@@ -1476,8 +1487,8 @@ async function saveForTeam(
       createdById: input.person,
     },
     kind === "rule"
-      ? { ...memoryJudging(deps), personsRule: true, mayReplace: (old) => old.createdById === input.person }
-      : { ...memoryJudging(deps), writtenBy: { userId: input.person, words: input.words } },
+      ? { ...memoryJudging(deps, ctx), personsRule: true, mayReplace: (old) => old.createdById === input.person }
+      : { ...memoryJudging(deps, ctx), writtenBy: { userId: input.person, words: input.words } },
   );
   await indexSource(deps, { orgId: ctx.orgId, kind: "context_item", sourceId: res.item.id }).catch(() => {});
   await announceMessageMemories({ db: ctx.db, pubsub: deps.pubsub }, ctx.orgId, res.item).catch(() => {});

@@ -25,6 +25,8 @@ import {
   type BrowserLive,
   browserFrameBase64,
   browserFrameBytes,
+  type ChannelEvent,
+  channelActivityForViewers,
   closesWorkspace,
   ForbiddenError,
   fileConversationReaderSql,
@@ -35,6 +37,7 @@ import {
   type LiveWatch,
   NotFoundError,
   type OrgEvent,
+  privateCardAudience,
   profileIdOfKey,
   publishTyping,
   readRefusal,
@@ -379,6 +382,7 @@ export function createRealtime(deps: RealtimeDeps) {
     texts.set(key, text);
     sendText(ws, text);
   };
+  const channelViews = new WeakMap<object, ReturnType<typeof channelActivityForViewers>>();
   // A new message reaches its members' sockets on this replica as `channel.activity`, with the line their
   // conversation lists show of it (`activityLine`): their row is patched without subscribing to every channel or
   // reading the list again. The author's own sockets never hear it.
@@ -390,10 +394,12 @@ export function createRealtime(deps: RealtimeDeps) {
   const tabKey = (data: BrowserSocketData) => (data.tab ? `${data.user.id}:${data.orgId}:${data.tab}` : null);
   deps.pubsub.subscribe(chatActivityTopic, (raw) => {
     if (browsers.size === 0) return;
-    const { channelId, threadId, authorUserId, mentionedUserIds, line } = raw as {
+    const { channelId, threadId, authorUserId, authorAgentId, messageId, mentionedUserIds, line } = raw as {
       channelId?: unknown;
       threadId?: unknown;
       authorUserId?: unknown;
+      authorAgentId?: unknown;
+      messageId?: unknown;
       mentionedUserIds?: unknown;
       line?: unknown;
     };
@@ -404,7 +410,15 @@ export function createRealtime(deps: RealtimeDeps) {
       : [];
     const message = line && typeof line === "object" && typeof (line as { id?: unknown }).id === "string" ? line : null;
     void activityAudience(deps.db, channelId, thread, mentioned)
-      .then(({ orgId, dm, userIds }) => {
+      .then(async ({ orgId, dm, userIds }) => {
+        const onlyOwner =
+          orgId &&
+          typeof authorAgentId === "string" &&
+          UUID.test(authorAgentId) &&
+          typeof messageId === "string" &&
+          UUID.test(messageId)
+            ? await privateCardAudience(deps.db, orgId, authorAgentId, messageId)
+            : undefined;
         const event = { type: "channel.activity", channelId, threadId: thread, dm };
         // Two frames at most, each stringified once: with the line, a socket's person is mentioned in it or not.
         const plain = message ? { ...event, message, mentioned: false } : event;
@@ -414,6 +428,7 @@ export function createRealtime(deps: RealtimeDeps) {
             ws.readyState === 1 &&
             ws.data.orgId === orgId &&
             ws.data.user.id !== authorUserId &&
+            (onlyOwner === undefined || ws.data.user.id === onlyOwner) &&
             userIds.has(ws.data.user.id)
           )
             sendEvent(ws, mentioned.includes(ws.data.user.id) ? ofMentioned : plain, { scope: "user" });
@@ -1106,8 +1121,22 @@ export function createRealtime(deps: RealtimeDeps) {
         // socket and its listener for the life of the process.
         if (ws.readyState !== 1) return;
         if (ws.data.subscriptions.has(channelId)) return send(ws, { type: "subscribed", channelId });
+        let delivery = Promise.resolve();
         const off = deps.pubsub.subscribe(channelTopic(channelId), (event) => {
-          if (ws.readyState === 1) sendEvent(ws, event, { channelId });
+          if (ws.readyState !== 1) return;
+          let prepared = channelViews.get(event);
+          if (!prepared) {
+            prepared = channelActivityForViewers(deps.db, ws.data.orgId, event as ChannelEvent);
+            channelViews.set(event, prepared);
+            void prepared.catch(() => {});
+          }
+          delivery = delivery
+            .then(async () => {
+              const view = (await prepared)(ws.data.user.id);
+              if (view && ws.readyState === 1 && ws.data.subscriptions.has(channelId))
+                sendEvent(ws, view, { channelId });
+            })
+            .catch(() => {});
         });
         ws.data.subscriptions.set(channelId, off);
         send(ws, { type: "subscribed", channelId });

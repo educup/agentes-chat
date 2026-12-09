@@ -401,7 +401,7 @@ async function failInterrupted(deps: RecoveryDeps, run: AgentRun, at: SweepTime)
 }
 
 /** Runs still active in a channel, for the app to reconcile its live rows on load and reconnect. */
-export async function activeRunsIn(db: Database, orgId: string, channelId: string) {
+export async function activeRunsIn(db: Database, orgId: string, channelId: string, viewerId: string | null = null) {
   const rows = rowsOf<{
     id: string;
     agent_id: string;
@@ -422,7 +422,9 @@ export async function activeRunsIn(db: Database, orgId: string, channelId: strin
         r.heartbeat_at, r.working_since, r.created_at, c.kind, array_to_json(r.pending_message_ids || r.after_message_ids) as pending,
         (r.background or r.work_id is not null) as background, r.reply_in_thread
       from ${agentRuns} r join ${channels} c on c.id = r.channel_id
+      join ${schema.agents} a on a.id = r.agent_id and a.org_id = r.org_id
       where r.org_id = ${orgId}::uuid and r.channel_id = ${channelId}::uuid
+        and (a.scope = 'workspace' or a.owner_user_id = ${viewerId})
         and r.status in ('queued', 'running', 'waiting_approval', 'waiting_input')
       order by r.created_at`),
   );
@@ -449,6 +451,18 @@ export async function activeRunsIn(db: Database, orgId: string, channelId: strin
     // It answers in the thread under its trigger (ADR 0214): its own copy, never the channel's setting now.
     replyInThread: r.reply_in_thread === true || r.reply_in_thread === "t",
   }));
+}
+
+/** Anonymous capacity information for personal turns that the channel viewer cannot inspect. */
+export async function hiddenActiveRunsIn(db: Database, orgId: string, channelId: string, viewerId: string) {
+  const [row] = rowsOf<{ total: number }>(
+    await db.execute(sql`select count(*)::int as total
+    from ${agentRuns} r join ${schema.agents} a on a.id = r.agent_id and a.org_id = r.org_id
+    where r.org_id = ${orgId}::uuid and r.channel_id = ${channelId}::uuid
+      and a.scope = 'personal' and a.owner_user_id is distinct from ${viewerId}
+      and r.status in ('queued', 'running', 'waiting_approval', 'waiting_input')`),
+  );
+  return row?.total ?? 0;
 }
 
 /** `array_to_json(uuid[])`: parsed by the driver, or still text. */

@@ -211,6 +211,7 @@ const ownsRunAgent = (row: Pick<StoppableRun, "ownerUserId" | "ownerRoleId">, us
  * the agent (`managesRunAgent`). A caller checking many runs passes each one's `agent`: nothing is read for it then.
  */
 export async function mayStopRun(db: Executor, userId: string, membership: Membership, row: StoppableRun) {
+  if (row.agent?.scope === "personal") return row.ownerUserId === userId;
   if (row.requester === userId || ownsRunAgent(row, userId, membership)) return true;
   if (await managesRunAgent(db, userId, membership, row)) return true;
   return (await personOfMessage(db, row.run.orgId, row.run.triggerMessageId)) === userId;
@@ -284,7 +285,7 @@ export async function cancelRun(
     .leftJoin(messages, and(eq(messages.id, agentRuns.triggerMessageId), eq(messages.orgId, agentRuns.orgId)))
     .leftJoin(channels, eq(channels.id, agentRuns.channelId))
     .where(and(eq(agentRuns.id, runId), eq(agentRuns.orgId, orgId)));
-  if (!row) throw new NotFoundError("Run not found");
+  if (!row || (row.agent.scope === "personal" && row.ownerUserId !== userId)) throw new NotFoundError("Run not found");
   if (!(await mayStopRun(db, userId, membership, row)))
     throw new ForbiddenError("Only who asked, the agent's owner or an admin can stop it", "run.cancel_forbidden");
 

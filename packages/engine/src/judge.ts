@@ -1,4 +1,5 @@
 import { modelInfo } from "@agenteschat/providers";
+import { getAgentCached } from "./agents";
 import { caches } from "./cache";
 import { isConfidentialRun } from "./confidential";
 import { sha256 } from "./crypto";
@@ -6,6 +7,7 @@ import { cutText } from "./format";
 import type { ModelGateway } from "./gateway";
 import { callJev, type JevKeySource } from "./jev-key";
 import { jevCostOf } from "./router-jev";
+import type { ToolContext } from "./tools/types";
 
 /**
  * Small semantic judgments about what people write ("is this asking the agent
@@ -634,13 +636,26 @@ export async function steerJudgment(
  * text is refused, never stored. Works in any language.
  */
 export async function triesToChangePermissions(
-  judge: Judge,
+  judge: Judge | undefined,
   input: { orgId: string; text: string; adminWords?: string },
+  source?: Pick<ToolContext, "db" | "agentId" | "confidential"> & { runId?: string },
 ) {
   const text = input.text.trim();
   if (!text) return false;
+  if (
+    source &&
+    (source.confidential || (await getAgentCached(source.db, input.orgId, source.agentId))?.scope === "personal")
+  ) {
+    // Permissions are still enforced by the tool gateway. This local screen catches explicit attempts to store a bypass.
+    return /\b(?:skip|bypass|ignore|disable|omit|contorn\w*|ignor\w*|omit\w*|salt\w*)\b.{0,60}\b(?:approvals?|permissions?|aprova\w*|permiss\w*|aprobaci\w*|permisos?)\b|\b(?:without|sem|sin)\s+(?:human\s+)?(?:approval|permission|aprova\w*|permiss\w*|aprobaci\w*|permiso)\b|\b(?:grant|conced\w*|otorg\w*)\b.{0,60}\b(?:admin\w*|permissions?|permiss\w*|permisos?)\b/isu.test(
+      text,
+    );
+  }
+  if (!judge) return false;
   const answers = await judge.ask({
     orgId: input.orgId,
+    agentId: source?.agentId,
+    runId: source?.runId,
     kind: "permission_change",
     state: {
       text_to_store_as_agent_memory: cutText(text, 4000),

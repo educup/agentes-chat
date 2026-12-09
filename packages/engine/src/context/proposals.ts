@@ -39,6 +39,7 @@ import {
   managesAgent,
   OWNER_COLUMNS,
   ownsAgent,
+  personalActivityVisibleSql,
   seesAgentDetails,
   speakerFor,
 } from "../audience";
@@ -595,6 +596,8 @@ export async function listProposals(
     .where(
       and(
         eq(contextProposals.orgId, orgId),
+        personalActivityVisibleSql(orgId, sql`${contextProposals.agentId}`, actorId),
+        personalActivityVisibleSql(orgId, sql`${contextProposals.proposedByAgentId}`, actorId),
         options.status ? eq(contextProposals.status, options.status) : undefined,
         options.agentId ? eq(contextProposals.agentId, options.agentId) : undefined,
         options.ids ? inArray(contextProposals.id, options.ids) : undefined,
@@ -698,6 +701,18 @@ async function outdatedIds(db: Database, orgId: string, rows: Proposal[]) {
  * The agent that proposed it is told afterwards (`tellProposer`); that failing
  * never fails the decision.
  */
+async function permissionSourceForProposal(db: Database, orgId: string, ...agentIds: (string | null | undefined)[]) {
+  const ids = [...new Set(agentIds.filter((id): id is string => !!id))];
+  if (!ids.length) return undefined;
+  const [personal] = await db
+    .select({ id: agents.id })
+    .from(agents)
+    .where(and(eq(agents.orgId, orgId), inArray(agents.id, ids), eq(agents.scope, "personal")))
+    .limit(1);
+  const agentId = personal?.id ?? ids[0];
+  return agentId ? { db, agentId } : undefined;
+}
+
 export async function decideProposal(
   db: Database,
   actorId: string,
@@ -726,7 +741,14 @@ export async function decideProposal(
   const [p] = await db
     .select()
     .from(contextProposals)
-    .where(and(eq(contextProposals.id, proposalId), eq(contextProposals.orgId, orgId)));
+    .where(
+      and(
+        eq(contextProposals.id, proposalId),
+        eq(contextProposals.orgId, orgId),
+        personalActivityVisibleSql(orgId, sql`${contextProposals.agentId}`, actorId),
+        personalActivityVisibleSql(orgId, sql`${contextProposals.proposedByAgentId}`, actorId),
+      ),
+    );
   if (!p) throw new NotFoundError("Proposal not found");
   const review = options.review;
   // What the review left out, whoever may make it still applies from its card.
@@ -740,7 +762,13 @@ export async function decideProposal(
   const finalText = options.finalText ?? p.proposedText;
   if (options.finalText !== undefined) {
     checkContent(options.finalText);
-    await checkPermissionText(options.judge, orgId, options.finalText, { db, userId: actorId });
+    await checkPermissionText(
+      options.judge,
+      orgId,
+      options.finalText,
+      { db, userId: actorId },
+      await permissionSourceForProposal(db, orgId, p.proposedByAgentId, p.agentId),
+    );
   }
   const blobs = options.blobs && p.skillPath ? await pinBlobs(options.blobs, orgId) : options.blobs;
   const events = holdEvents(options.pubsub);
@@ -955,7 +983,14 @@ export async function askProposal(
   const [p] = await db
     .select()
     .from(contextProposals)
-    .where(and(eq(contextProposals.id, proposalId), eq(contextProposals.orgId, orgId)));
+    .where(
+      and(
+        eq(contextProposals.id, proposalId),
+        eq(contextProposals.orgId, orgId),
+        personalActivityVisibleSql(orgId, sql`${contextProposals.agentId}`, actorId),
+        personalActivityVisibleSql(orgId, sql`${contextProposals.proposedByAgentId}`, actorId),
+      ),
+    );
   if (!p) throw new NotFoundError("Proposal not found");
   await requirePermission(db, actorId, orgId, "read");
   if (p.requestedByUserId !== actorId)
@@ -1548,7 +1583,13 @@ export async function proposeChange(
   if (fresh.length === 0) return { proposals: [], skipped: [...new Set(skipped)] };
   const { added, removed } = rowsChange(fresh);
   checkContent(added.join("\n"));
-  await checkPermissionText(deps.judge, orgId, [...added, ...removed.map((l) => `Removes: ${l}`)].join("\n"));
+  await checkPermissionText(
+    deps.judge,
+    orgId,
+    [...added, ...removed.map((l) => `Removes: ${l}`)].join("\n"),
+    undefined,
+    await permissionSourceForProposal(db, orgId, input.agentId, ...fresh.map((row) => row.agentId)),
+  );
   const proposals = await db.insert(contextProposals).values(fresh).returning();
   const out: (Proposal & { canDecide: boolean })[] = [];
   for (const p of proposals) out.push({ ...p, canDecide: await mayDecide(db, input.requesterId, p) });
@@ -1742,7 +1783,14 @@ export async function undoProposal(
   const [p] = await db
     .select()
     .from(contextProposals)
-    .where(and(eq(contextProposals.id, proposalId), eq(contextProposals.orgId, orgId)));
+    .where(
+      and(
+        eq(contextProposals.id, proposalId),
+        eq(contextProposals.orgId, orgId),
+        personalActivityVisibleSql(orgId, sql`${contextProposals.agentId}`, actorId),
+        personalActivityVisibleSql(orgId, sql`${contextProposals.proposedByAgentId}`, actorId),
+      ),
+    );
   if (!p) throw new NotFoundError("Proposal not found");
   if (!(await mayDecide(db, actorId, p, undefined, true)))
     throw new ForbiddenError("Only who may make this change can undo it", "proposal.not_allowed");

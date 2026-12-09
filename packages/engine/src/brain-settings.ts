@@ -1719,8 +1719,8 @@ export async function setAgentBrain(
     ...(audience ? { audienceMode: audience.mode } : {}),
   };
   // Never what new agents start with: its plan and its switch are its own.
-  if (thinks && options.remember !== false && !rightHand) {
-    await rememberAgentSetup(deps.db, membership, setupOfAgent(saved), saved);
+  if (thinks && options.remember !== false && !rightHand && saved.scope !== "personal") {
+    await rememberAgentSetup(deps.db, membership, setupOfAgent(saved));
   }
   // Another AI, account or model: what waited on the old one (its plan, budget or computer) goes on now, in its line's
   // order. "Só esta conta" changed: a run waiting on its plan may go on with another account now, or comes back to this.

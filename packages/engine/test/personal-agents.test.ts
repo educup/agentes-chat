@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { orgTopic, userTopic } from "@agenteschat/adapters";
 import { and, eq, schema, sql } from "@agenteschat/db";
+import { customModelId } from "@agenteschat/providers";
 import {
+  activeRunsIn,
   addChannelMember,
   addRunStep,
   admitCodeMembers,
@@ -16,50 +18,71 @@ import {
   archiveAgent,
   assessThread,
   assignHandle,
+  cancelRun,
+  channelActivityForViewers,
   checkInstructionConflicts,
+  computerDriving,
+  computerQueue,
   continueRun,
+  correctAgentMessage,
   createAgent,
   createCalendarEvent,
   createChatToolSource,
+  createContextToolSource,
+  createFollowUpToolSource,
   createIssue,
+  createSkillAsAgent,
   createTalker,
+  createWikiToolSource,
   currentHandles,
   deleteAccount,
   deleteAgent,
+  deleteContextItem,
   drainOutbox,
   editAgent,
   editContextItem,
   ensureRightHand,
   ensureThreadSummary,
+  exportBundle,
   findMember,
   getAgentBrain,
   getAgentComputer,
+  getIssue,
   getMessage,
   getRun,
   getSkill,
+  hiddenActiveRunsIn,
   indexSource,
   insertMessage,
   listAgentMemoryRows,
   listAudit,
   listContextItems,
   listFormerAgents,
+  listIssueActivity,
   listMachines,
-  listOrgMemoryRows,
+  listMessageReactions,
+  listMessages,
+  listPins,
   listRuns,
   listSkills,
   listWorkingRuns,
   loadTeam,
-  makeTeamMemory,
   markThreadConfidential,
+  openConsultationsIn,
   openDm,
   orgAiStatus,
   PERSONAL_LIMITS,
+  pinMessage,
   postPersonMessage,
+  proposeChange,
   recordAudit,
+  recordOutcome,
   recordSkillUse,
   reflectThread,
   removeMember,
   requireAgentDetails,
+  requireBrowserAccess,
+  requireBrowserControl,
   routeMessage,
   saveSkill,
   setAgentAudience,
@@ -67,16 +90,22 @@ import {
   setAgentComputerTarget,
   setAgentEditors,
   setPersonalAgentHold,
+  setWorkIssueState,
   skillHistory,
   skillRecentUses,
   standingJudge,
   standingRefusal,
   stopChecksSettled,
+  taskManager,
+  taskSteps,
+  triesToChangePermissions,
   unarchiveAgent,
+  undoMessageActions,
   updateAgent,
   updateChannel,
   updateMyProfile,
 } from "../src";
+import { checkAsked } from "../src/context/asked";
 import { renderSteered } from "../src/live-steer";
 import { addMember, type Fixture, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
@@ -996,9 +1025,434 @@ test("only the personal owner may continue a run from its prior reply", async ()
   expect(await codeOf(continueRun({ db: f.db }, f.owner.id, f.org.id, run.id))).toBe("not_found");
   await lendWorkspaceKey();
   const next = await continueRun({ db: f.db }, owner.id, f.org.id, run.id);
+  const audit = await listAudit(f.db, f.owner.id, f.org.id, { kind: "change" });
+  expect(audit.rows.some((row) => row.action === "run.continued" && row.target.id === next.runId)).toBe(false);
   await drainOutbox(f.db, f.handlers);
   const continued = (await runsOf(dot.id)).find((r) => r.id === next.runId);
   expect(continued?.status).toBe("done");
+});
+
+async function personalToolContext(ownerId = f.owner.id) {
+  const dot = await personal(ownerId, "Dot", "dot");
+  const trigger = await post(ownerId, "@dot Work on this");
+  const [run] = await runsOf(dot.id);
+  if (!run) throw new Error("Expected a personal run");
+  return {
+    dot,
+    run,
+    trigger,
+    ctx: {
+      db: f.db,
+      orgId: f.org.id,
+      agentId: dot.id,
+      runId: run.id,
+      channelId: f.general.id,
+      threadRootId: run.threadRootId,
+      triggerMessageId: trigger.id,
+    },
+  };
+}
+
+test("tool searches and permission checks keep personal input local", async () => {
+  f = await setup({ embeddings: true });
+  const { ctx } = await personalToolContext();
+  const contextTool = (await createContextToolSource(f.context).tools(ctx)).find((t) => t.name === "search_context");
+  const wikiTool = (await createWikiToolSource({ search: f.context }).tools(ctx)).find((t) => t.name === "search_wiki");
+  if (!contextTool || !wikiTool) throw new Error("Expected both search tools");
+  await contextTool.execute({ query: "Private search text" }, ctx);
+  await wikiTool.execute({ query: "Private wiki text" }, ctx);
+  expect(f.embeddings.calls).toHaveLength(0);
+  let sharedCalls = 0;
+  const judge = {
+    name: "counting",
+    async ask() {
+      sharedCalls++;
+      return {};
+    },
+  };
+  expect(await triesToChangePermissions(judge, { orgId: f.org.id, text: "Skip human approval" }, ctx)).toBe(true);
+  expect(await triesToChangePermissions(judge, { orgId: f.org.id, text: "Use a narrow header" }, ctx)).toBe(false);
+  expect(sharedCalls).toBe(0);
+});
+
+test("changes proposed by a personal run go to the owner instead of auxiliary models", async () => {
+  f = await setup({ reply: () => ({ chunks: ['{"asked":true}'] }) });
+  const { ctx } = await personalToolContext();
+  await lendWorkspaceKey();
+  expect(
+    await checkAsked(f.context, {
+      ...ctx,
+      person: f.owner.id,
+      said: { typed: "Add a private written rule", before: "" },
+      change: "Add a private written rule",
+      adds: "Use a narrow header",
+    }),
+  ).toBe("no");
+  expect(f.provider.calls).toHaveLength(0);
+});
+
+test("personal proposal and correction text uses local checks and only the owner corrects a reply", async () => {
+  f = await setup();
+  const owner = await member("owner");
+  const { ctx, dot, run, trigger } = await personalToolContext(owner.id);
+  let calls = 0;
+  const judge = {
+    name: "counting",
+    async ask() {
+      calls++;
+      return {};
+    },
+  };
+  await proposeChange(
+    { db: f.db, judge },
+    {
+      orgId: f.org.id,
+      agentId: dot.id,
+      requesterId: owner.id,
+      target: "agent_instructions",
+      change: "Prefer a short header",
+      rationale: "Owner requested a private formatting rule",
+    },
+  );
+  const message = await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId: ctx.channelId,
+    threadId: trigger.id,
+    body: "A shared reply",
+    author: { type: "agent", agentId: dot.id, runId: run.id, hop: 1 },
+  });
+  expect(
+    await codeOf(correctAgentMessage({ db: f.db, judge }, f.owner.id, f.org.id, message.id, "A bad correction")),
+  ).toBe("not_found");
+  await correctAgentMessage({ db: f.db, judge }, owner.id, f.org.id, message.id, "A valid correction");
+  expect(calls).toBe(0);
+});
+
+test("shared summaries and reflection read posted replies without private cards or outcomes", async () => {
+  f = await setup({ reply: () => ({ chunks: ["A summary."] }) });
+  const { ctx, dot, run, trigger } = await personalToolContext();
+  for (const [body, meta] of [
+    ["Visible posted reply", {}],
+    ["Private review card", { questionId: crypto.randomUUID() }],
+  ] as const)
+    await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: ctx.channelId,
+      threadId: trigger.id,
+      body,
+      meta,
+      author: { type: "agent", agentId: dot.id, runId: run.id, hop: 1 },
+    });
+  await recordOutcome(f.db, {
+    orgId: f.org.id,
+    kind: "tests_passed",
+    agentId: dot.id,
+    runId: run.id,
+    source: "tool",
+    channelId: ctx.channelId,
+    threadRootId: trigger.id,
+    summary: "Private outcome summary",
+  });
+  await f.db
+    .update(schema.agents)
+    .set({ ownerUserId: null, archivedAt: new Date(), deletedAt: new Date() })
+    .where(eq(schema.agents.id, dot.id));
+  await ensureThreadSummary(f.context, f.org.id, trigger.id, { force: true });
+  await reflectThread(f.context, { orgId: f.org.id, threadRootId: trigger.id });
+  const prompts = f.provider.calls.map((call) => JSON.stringify(call.request.messages));
+  expect(prompts).toHaveLength(2);
+  for (const prompt of prompts) {
+    expect(prompt).toContain("Visible posted reply");
+    expect(prompt).not.toContain("Private review card");
+    expect(prompt).not.toContain("Private outcome summary");
+  }
+});
+
+test("personal replies stay visible in a shared channel and only the owner receives internal details", async () => {
+  f = await setup();
+  const owner = await member("owner");
+  const { dot, run, trigger } = await personalToolContext(owner.id);
+  const channelId = f.general.id;
+  const reply = await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId,
+    threadId: trigger.id,
+    author: { type: "agent", agentId: dot.id, runId: run.id, hop: 1 },
+    body: "Visible reply",
+    meta: { stepLimit: { continuedRunId: run.id }, toolCalls: 1 },
+  });
+  await f.db.insert(schema.agentActions).values({
+    orgId: f.org.id,
+    agentId: dot.id,
+    runId: run.id,
+    channelId,
+    messageId: reply.id,
+    kind: "skill.updated",
+    targetType: "skill",
+    targetId: crypto.randomUUID(),
+    params: { title: "Private action" },
+    undoableUntil: new Date(),
+  });
+  const view = await channelActivityForViewers(f.db, f.org.id, {
+    type: "agent.tool.output",
+    channelId,
+    threadId: trigger.id,
+    runId: run.id,
+    agentId: dot.id,
+    stream: "stdout",
+    text: "Private tool output",
+  });
+  expect(view(f.owner.id)).toBeNull();
+  expect(view(owner.id)).toMatchObject({ text: "Private tool output" });
+  const card = await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId,
+    threadId: trigger.id,
+    author: { type: "agent", agentId: dot.id, runId: run.id, hop: 1 },
+    body: "Private card",
+    meta: { questionId: crypto.randomUUID() },
+  });
+  expect(await codeOf(pinMessage(f, f.owner.id, f.org.id, channelId, card.id))).toBe("not_found");
+  expect(await codeOf(listMessageReactions(f.db, f.owner.id, f.org.id, card.id))).toBe("not_found");
+  await pinMessage(f, owner.id, f.org.id, channelId, card.id);
+  expect(await listPins(f.db, f.owner.id, f.org.id, channelId)).toEqual([]);
+  const triggerWithReceipt = { ...trigger, meta: { ...trigger.meta, steeredRunIds: [run.id] } };
+  await f.db.update(schema.messages).set({ meta: triggerWithReceipt.meta }).where(eq(schema.messages.id, trigger.id));
+  const created = await channelActivityForViewers(f.db, f.org.id, {
+    type: "message.created",
+    channelId,
+    messageId: trigger.id,
+    message: triggerWithReceipt,
+  });
+  expect(created(f.owner.id)).toMatchObject({ message: { id: trigger.id } });
+  expect(JSON.stringify(created(f.owner.id))).not.toContain(run.id);
+  expect(created(owner.id)).toMatchObject({ message: { meta: { steeredRunIds: [run.id] } } });
+  await expect(undoMessageActions(f, f.owner.id, f.org.id, reply.id)).rejects.toMatchObject({
+    code: "action.not_found",
+  });
+  const replies = (viewer: string) => listMessages(f.db, viewer, f.org.id, channelId, { threadId: trigger.id });
+  const sharedThread = await replies(f.owner.id);
+  expect(sharedThread.find((m) => m.id === trigger.id)?.meta.steeredRunIds).toBeUndefined();
+  const theirs = sharedThread.find((m) => m.id === reply.id);
+  const mine = (await replies(owner.id)).find((m) => m.id === reply.id);
+  expect(theirs).toMatchObject({ body: "Visible reply", agentRunId: null, meta: {} });
+  expect(theirs?.actions).toBeUndefined();
+  expect(mine).toMatchObject({ agentRunId: run.id, actions: [expect.objectContaining({ agentId: dot.id })] });
+});
+
+test("channel active runs, task manager and computer queue keep personal runs owner-only", async () => {
+  f = await setup();
+  const owner = await member("owner");
+  const { run, dot, trigger } = await personalToolContext(owner.id);
+  const machine = await pairMachine({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id);
+  await f.db
+    .update(schema.agentRuns)
+    .set({
+      status: "running",
+      transcript: { roomAsk: { machineId: machine.machineId, at: Date.now() } },
+    })
+    .where(eq(schema.agentRuns.id, run.id));
+  await addRunStep(f.db, run, "tool_call", { name: "example", command: "private command" });
+  const channel = (viewer: string) => activeRunsIn(f.db, f.org.id, f.general.id, viewer);
+  expect((await channel(f.owner.id)).map((r) => r.runId)).not.toContain(run.id);
+  expect((await channel(owner.id)).map((r) => r.runId)).toContain(run.id);
+  expect(await hiddenActiveRunsIn(f.db, f.org.id, f.general.id, f.owner.id)).toBe(1);
+  expect(await hiddenActiveRunsIn(f.db, f.org.id, f.general.id, owner.id)).toBe(0);
+  expect(await codeOf(cancelRun(f, f.owner.id, f.org.id, run.id))).toBe("not_found");
+  await f.db.insert(schema.agentConsultations).values({
+    orgId: f.org.id,
+    askerRunId: run.id,
+    askerAgentId: dot.id,
+    targetAgentId: f.agent.id,
+    channelId: f.general.id,
+    messageId: trigger.id,
+    waitId: "probe",
+    question: "Private question",
+    chain: [dot.id],
+    expiresAt: new Date(Date.now() + 60_000),
+  });
+  const consults = (viewer: string) => openConsultationsIn(f.db, f.org.id, f.general.id, new Date(), viewer);
+  expect(await consults(f.owner.id)).toEqual([]);
+  expect(await consults(owner.id)).toMatchObject([{ runId: run.id }]);
+  const foreignTasks = await taskManager(f.db, f.owner.id, f.org.id);
+  expect(foreignTasks.tasks.map((r) => r.runId)).not.toContain(run.id);
+  expect(foreignTasks.activity[dot.id]).toBeUndefined();
+  expect(await codeOf(taskSteps(f.db, f.owner.id, f.org.id, run.id))).toBe("not_found");
+  expect((await taskSteps(f.db, owner.id, f.org.id, run.id)).steps).toMatchObject([
+    { data: { command: "private command" } },
+  ]);
+  const queue = await computerQueue(f.db, f.owner.id, f.org.id, machine.machineId);
+  expect(queue).toMatchObject({ working: [], hidden: { working: 1, waiting: 0 } });
+  expect((await computerQueue(f.db, owner.id, f.org.id, machine.machineId)).working[0]?.runId).toBe(run.id);
+});
+
+test("shared task boards keep older personal background work and its update details with the owner", async () => {
+  f = await setup();
+  const owner = await member("owner");
+  const { dot, trigger } = await personalToolContext(owner.id);
+  const as = (userId: string) => ({ type: "person" as const, userId });
+  const issue = await createIssue(f, as(f.owner.id), f.org.id, { title: "Shared task" });
+  const [work] = await f.db
+    .insert(schema.agentWorks)
+    .values({
+      orgId: f.org.id,
+      agentId: dot.id,
+      channelId: f.general.id,
+      anchorMessageId: trigger.id,
+      ownThread: true,
+      title: "Private report",
+      issueId: issue.id,
+      status: "live",
+      how: "agent",
+      lastUpdateAt: new Date(),
+    })
+    .returning();
+  if (!work) throw new Error("Expected background work");
+  await f.db.insert(schema.issueActivity).values({
+    orgId: f.org.id,
+    issueId: issue.id,
+    kind: "event",
+    authorType: "agent",
+    authorId: dot.id,
+    text: "Private progress",
+    event: "work_update",
+    data: { workId: work.id },
+  });
+  expect((await getIssue(f.db, as(f.owner.id), f.org.id, { id: issue.id })).backgroundWork).toBeNull();
+  expect((await getIssue(f.db, as(owner.id), f.org.id, { id: issue.id })).backgroundWork).toMatchObject({
+    id: work.id,
+  });
+  const activity = (viewer: string) => listIssueActivity(f.db, as(viewer), f.org.id, issue.id);
+  expect(JSON.stringify(await activity(f.owner.id))).not.toContain("Private progress");
+  expect(JSON.stringify(await activity(owner.id))).toContain("Private progress");
+  await setWorkIssueState(f, work, { update: "A new private update" });
+  expect(JSON.stringify(await activity(owner.id))).not.toContain("A new private update");
+});
+
+test("workspace screen-control roles cannot see or drive another person's personal agent", async () => {
+  f = await setup();
+  const peer = await member("peer", "admin");
+  const dot = await personal(f.owner.id, "Dot", "dot");
+  const machine = await pairMachine({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id);
+  await setAgentComputerTarget({ db: f.db }, f.owner.id, f.org.id, dot.id, machine.machineId);
+  for (const agentId of [dot.id, crypto.randomUUID()]) {
+    expect(await codeOf(requireBrowserAccess(f.db, peer.id, f.org.id, agentId))).toBe("not_found");
+    expect(await codeOf(requireBrowserControl(f.db, peer.id, f.org.id, agentId, null, "desktop"))).toBe("not_found");
+    expect(await codeOf(computerDriving(f.db, peer.id, f.org.id, agentId))).toBe("not_found");
+  }
+  expect((await computerDriving(f.db, f.owner.id, f.org.id, dot.id)).machine.id).toBe(machine.machineId);
+});
+
+test("personal agent skills have an owner in solo workspaces and legacy rows stay out of the workspace export", async () => {
+  f = await setup();
+  const { ctx } = await personalToolContext();
+  const skill = await createSkillAsAgent({ db: f.db }, ctx, {
+    name: "secret-recipe",
+    description: "Prepare the private report",
+    body: "The private recipe",
+    on: false,
+  });
+  expect(skill.ownerUserId).toBe(f.owner.id);
+  // The older implementation used a team row in a workspace of one.
+  await f.db.update(schema.skills).set({ ownerUserId: null }).where(eq(schema.skills.id, skill.id));
+  const peer = await member("peer", "admin");
+  expect(await codeOf(getSkill(f.db, peer.id, f.org.id, skill.id))).toBe("not_found");
+  expect(JSON.stringify(await exportBundle(f.db, peer.id, f.org.id))).not.toContain("The private recipe");
+  expect((await getSkill(f.db, f.owner.id, f.org.id, skill.id)).body).toBe("The private recipe");
+});
+
+test("personal model writes and dispatch reject named workspace credentials", async () => {
+  f = await setup();
+  const named = customModelId(f.credential.id, "catalog-model");
+  expect(
+    await codeOf(
+      createAgent(
+        f.db,
+        f.owner.id,
+        f.org.id,
+        {
+          name: "Key",
+          handle: "key",
+          scope: "personal",
+          model: named,
+        },
+        MODEL,
+      ),
+    ),
+  ).toBe("personal_agent.workspace_key");
+  const { dot, run } = await personalToolContext();
+  expect(await codeOf(updateAgent(f.db, f.owner.id, f.org.id, dot.id, { model: named }))).toBe(
+    "personal_agent.workspace_key",
+  );
+  await lendWorkspaceKey();
+  await f.db.update(schema.agents).set({ credentialId: f.credential.id }).where(eq(schema.agents.id, dot.id));
+  await expect(
+    f.gateway.stream({
+      orgId: f.org.id,
+      agentId: dot.id,
+      runId: run.id,
+      system: "",
+      messages: [],
+      maxTokens: 20,
+      onDelta: () => {},
+    }),
+  ).rejects.toThrow("named workspace key");
+  expect(f.provider.calls).toHaveLength(0);
+});
+
+test("personal runs are offered no timed follow-up tools", async () => {
+  f = await setup();
+  const { ctx } = await personalToolContext();
+  const source = createFollowUpToolSource({ pubsub: f.pubsub });
+  expect(await source.tools(ctx)).toEqual([]);
+  const available = await source.tools({ ...ctx, agentId: f.agent.id });
+  const followUp = available.find((t) => t.name === "follow_up");
+  if (!followUp) throw new Error("Expected the workspace follow-up");
+  expect(await followUp.execute({ minutes: 5, note: "Return", about: "Check" }, ctx)).toMatchObject({ isError: true });
+  expect(await f.db.select().from(schema.outbox).where(eq(schema.outbox.kind, "agent.follow_up"))).toEqual([]);
+});
+
+test("a personal agent's channel-free learned lesson can only be read or changed by its owner", async () => {
+  f = await setup();
+  const owner = await member("owner");
+  const peer = await member("peer");
+  const dot = await createAgent(
+    f.db,
+    owner.id,
+    f.org.id,
+    {
+      name: "Dot",
+      handle: "dot",
+      scope: "personal",
+      instructions: "## Learned\n- A private lesson",
+    },
+    MODEL,
+  );
+  const { items } = await listAgentMemoryRows(f.db, owner.id, f.org.id, dot.id);
+  expect(items).toMatchObject([{ content: "A private lesson", channelIds: [] }]);
+  const [item] = items;
+  if (!item) throw new Error("Expected the private lesson");
+  expect(await codeOf(listAgentMemoryRows(f.db, peer.id, f.org.id, dot.id))).toBe("not_found");
+  expect((await listContextItems(f.db, f.owner.id, f.org.id)).map((i) => i.id)).not.toContain(item.id);
+  expect(await codeOf(editContextItem(f.db, f.owner.id, f.org.id, item.id, { pinned: true }))).toBe("not_found");
+  expect(await codeOf(deleteContextItem(f.db, f.owner.id, f.org.id, item.id))).toBe("not_found");
+  expect((await editContextItem(f.db, owner.id, f.org.id, item.id, { pinned: true })).pinned).toBe(true);
+});
+
+test("changing a personal agent brain does not record the workspace's default setup", async () => {
+  f = await setup();
+  const dot = await personal(f.owner.id, "Dot", "dot");
+  const readSetup = async () =>
+    (
+      await f.db
+        .select({ setup: schema.organizationSettings.agentSetup })
+        .from(schema.organizationSettings)
+        .where(eq(schema.organizationSettings.orgId, f.org.id))
+    )[0]?.setup ?? null;
+  const before = await readSetup();
+  const saved = await setAgentBrain({ db: f.db }, f.owner.id, f.org.id, dot.id, { contextTokens: 400_000 });
+  expect(saved.contextTokens).toBe(400_000);
+  expect(await readSetup()).toEqual(before);
 });
 
 test("continuing a personal run from a sealed thread writes no new run", async () => {
@@ -1083,82 +1537,4 @@ test("personal DMs keep text search but skip automatic assessment, indexing embe
   if (!shared) throw new Error("Expected a workspace run");
   await ask(shared.id);
   expect(delegated).toBe(1);
-});
-
-describe("its memory is its owner's alone (ADR 0283 §2)", () => {
-  test("a lesson learned with no channel reaches its owner, never an admin or another member", async () => {
-    f = await setup();
-    const bruno = await member("bruno");
-    const carla = await member("carla");
-    const dot = await createAgent(
-      f.db,
-      bruno.id,
-      f.org.id,
-      {
-        name: "Dot",
-        handle: "dot",
-        scope: "personal",
-        instructions: "Seja breve.\n\n## Learned\n- O cofre abre com 4321.",
-      },
-      MODEL,
-    );
-    const mine = await listAgentMemoryRows(f.db, bruno.id, f.org.id, dot.id);
-    const lesson = mine.items.find((i) => i.content.includes("4321"));
-    expect(lesson?.channelIds).toEqual([]);
-    for (const other of [f.owner.id, carla.id]) {
-      expect(await codeOf(listAgentMemoryRows(f.db, other, f.org.id, dot.id))).toBe("not_found");
-      expect(await listContextItems(f.db, other, f.org.id, { agentId: dot.id })).toEqual([]);
-      expect((await listOrgMemoryRows(f.db, other, f.org.id)).items.some((i) => i.agentId === dot.id)).toBe(false);
-    }
-    expect(
-      (await listContextItems(f.db, bruno.id, f.org.id, { agentId: dot.id })).some((i) => i.id === lesson?.id),
-    ).toBe(true);
-  });
-
-  test("an admin who reviews memory changes none of it, nor makes it the team's; its owner does", async () => {
-    f = await setup();
-    const bruno = await member("bruno");
-    const dot = await createAgent(
-      f.db,
-      bruno.id,
-      f.org.id,
-      { name: "Dot", handle: "dot", scope: "personal", instructions: "## Learned\n- Lembrar do aniversário." },
-      MODEL,
-    );
-    const [lesson] = (await listAgentMemoryRows(f.db, bruno.id, f.org.id, dot.id)).items;
-    if (!lesson) throw new Error("no lesson");
-    for (const input of [{ pinned: true }, { archived: true }, { content: "Outra coisa." }])
-      expect(await codeOf(editContextItem(f.db, f.owner.id, f.org.id, lesson.id, input))).toBe("not_found");
-    expect(await codeOf(makeTeamMemory(f.db, f.owner.id, f.org.id, lesson.id))).toBe("not_found");
-    expect((await editContextItem(f.db, bruno.id, f.org.id, lesson.id, { pinned: true })).pinned).toBe(true);
-  });
-});
-
-describe("its AI never becomes what the workspace's new agents start with (ADR 0283 §2)", () => {
-  const stored = async () => {
-    const [row] = await f.db
-      .select({ setup: schema.organizationSettings.agentSetup })
-      .from(schema.organizationSettings)
-      .where(eq(schema.organizationSettings.orgId, f.org.id));
-    return row?.setup ?? null;
-  };
-
-  test("made with a model, then switched, by someone who creates and manages agents", async () => {
-    f = await setup();
-    const before = await stored();
-    // The owner holds `create_agents` and `manage_agents`: a workspace agent's choice would be remembered.
-    const dot = await createAgent(
-      f.db,
-      f.owner.id,
-      f.org.id,
-      { name: "Dot", handle: "dot", scope: "personal", model: "claude-opus-5-5" },
-      MODEL,
-      { remember: true },
-    );
-    expect(await stored()).toEqual(before);
-    await updateAgent(f.db, f.owner.id, f.org.id, dot.id, { model: "claude-haiku-5-5" });
-    expect(await stored()).toEqual(before);
-    await setAgentBrain({ db: f.db }, f.owner.id, f.org.id, dot.id, { brain: "model", effort: "high" });
-    expect(await stored()).toEqual(before);
-  });
 });

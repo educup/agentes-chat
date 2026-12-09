@@ -1,5 +1,19 @@
 import type { BlobStoreResolver, PubSub } from "@agenteschat/adapters";
-import { and, asc, type Database, eq, gt, inArray, isNull, lte, or, type SQL, schema, sql } from "@agenteschat/db";
+import {
+  and,
+  asc,
+  type Database,
+  eq,
+  getTableColumns,
+  gt,
+  inArray,
+  isNull,
+  lte,
+  or,
+  type SQL,
+  schema,
+  sql,
+} from "@agenteschat/db";
 import { SKILL_ASSET_BYTES, SKILL_TEXT_BYTES, SKILL_ZIP_BYTES } from "@agenteschat/tokens/skills";
 import { getAgent } from "./agents";
 import { type ArtifactActor, fileBytesOf } from "./artifacts";
@@ -462,16 +476,25 @@ export const editedByAgents = (before: SkillRow) => ({
 
 export async function loadSkill(db: Database, orgId: string, id: string) {
   const [s] = await db
-    .select()
+    .select(skillWithOwner)
     .from(skills)
-    .where(and(eq(skills.id, id), eq(skills.orgId, orgId), isNull(skills.deletedAt)));
+    .where(and(eq(skills.id, id), eq(skills.orgId, orgId), isNull(skills.deletedAt), readableSkillOwner));
   if (!s) throw new NotFoundError("Skill not found");
   return s;
 }
 
+/** A skill made by a personal agent before owner assignment was enforced stays in its owner's library. */
+const personalSkillAuthor = sql`from ${schema.agents} sa where sa.org_id = ${skills.orgId}
+  and sa.id = ${skills.ownerAgentId} and sa.scope = 'personal' and ${skills.origin} = 'agent'`;
+export const skillOwnerSql = sql<
+  string | null
+>`coalesce(${skills.ownerUserId}, (select sa.owner_user_id ${personalSkillAuthor}))`;
+export const workspaceSkillSql = sql`(${skills.ownerUserId} is null and not exists (select 1 ${personalSkillAuthor}))`;
+const readableSkillOwner = sql`(${workspaceSkillSql} or ${skillOwnerSql} is not null)`;
+const skillWithOwner = { ...getTableColumns(skills), ownerUserId: skillOwnerSql };
+
 /** The skills of one owner: the team's (`null`), or one person's. Names are unique within each. */
-export const skillsOf = (owner: string | null): SQL =>
-  owner ? eq(skills.ownerUserId, owner) : isNull(skills.ownerUserId);
+export const skillsOf = (owner: string | null): SQL => (owner ? eq(skillOwnerSql, owner) : workspaceSkillSql);
 
 /**
  * Who may do what with a skill (the Vault's split, ADR 0144). A personal skill is its person's alone: only they read
@@ -1899,13 +1922,13 @@ export async function listSkills(db: Database, actorId: string, orgId: string, o
 /** `listSkills`' rows once its caller checked who may see everyone else's personal skills (`others`). */
 async function skillsWithCounts(db: Database, actorId: string, orgId: string, others: boolean) {
   const rows = await db
-    .select()
+    .select(skillWithOwner)
     .from(skills)
     .where(
       and(
         eq(skills.orgId, orgId),
         isNull(skills.deletedAt),
-        others ? undefined : or(isNull(skills.ownerUserId), eq(skills.ownerUserId, actorId)),
+        others ? readableSkillOwner : or(workspaceSkillSql, eq(skillOwnerSql, actorId)),
       ),
     )
     .orderBy(asc(skills.name));
@@ -2197,9 +2220,9 @@ export async function setSkillLocked(db: Database, actorId: string, orgId: strin
 /** Brings back a skill archived for disuse (or deleted), with its agents' assignments. */
 export async function restoreSkill(db: Database, actorId: string, orgId: string, id: string) {
   const [found] = await db
-    .select()
+    .select(skillWithOwner)
     .from(skills)
-    .where(and(eq(skills.id, id), eq(skills.orgId, orgId)));
+    .where(and(eq(skills.id, id), eq(skills.orgId, orgId), readableSkillOwner));
   if (!found) {
     await requirePermission(db, actorId, orgId, "manage_agents");
     throw new NotFoundError("Skill not found");
@@ -2225,14 +2248,14 @@ export async function restoreSkill(db: Database, actorId: string, orgId: string,
 export async function agentMadeSkills(db: Database, actorId: string, orgId: string, agentId: string) {
   const canChange = await mayChangeAgentSkill(db, actorId, orgId, agentId);
   const rows = await db
-    .select()
+    .select(skillWithOwner)
     .from(skills)
     .where(
       and(
         eq(skills.orgId, orgId),
         eq(skills.origin, "agent"),
         eq(skills.ownerAgentId, agentId),
-        or(isNull(skills.ownerUserId), eq(skills.ownerUserId, actorId)),
+        or(workspaceSkillSql, eq(skillOwnerSql, actorId)),
       ),
     )
     .orderBy(sql`${skills.createdAt} desc`);
@@ -2327,10 +2350,10 @@ export async function setAgentSkills(
   const ids = [...new Set(input.map((i) => i.skillId))];
   if (ids.length > 0) {
     const found = await db
-      .select({ id: skills.id, ownerUserId: skills.ownerUserId, enabled: agentSkills.enabled })
+      .select({ id: skills.id, ownerUserId: skillOwnerSql, enabled: agentSkills.enabled })
       .from(skills)
       .leftJoin(agentSkills, and(eq(agentSkills.skillId, skills.id), eq(agentSkills.agentId, agentId)))
-      .where(and(eq(skills.orgId, orgId), inArray(skills.id, ids), isNull(skills.deletedAt)));
+      .where(and(eq(skills.orgId, orgId), inArray(skills.id, ids), isNull(skills.deletedAt), readableSkillOwner));
     if (found.length !== ids.length) throw new ValidationError("Every skill must belong to this organization");
     // Someone else's personal skill may be turned off here, never on: only its person gives it to an agent.
     const others = new Map(found.filter((f) => f.ownerUserId && f.ownerUserId !== actorId).map((f) => [f.id, f]));
@@ -2380,7 +2403,7 @@ export async function enabledSkills(db: Database, orgId: string, agentId: string
       name: skills.name,
       description: skills.description,
       version: skills.version,
-      ownerUserId: skills.ownerUserId,
+      ownerUserId: skillOwnerSql,
     })
     .from(agentSkills)
     .innerJoin(skills, eq(skills.id, agentSkills.skillId))
@@ -2391,6 +2414,7 @@ export async function enabledSkills(db: Database, orgId: string, agentId: string
         eq(agentSkills.enabled, true),
         eq(skills.orgId, orgId),
         isNull(skills.deletedAt),
+        readableSkillOwner,
       ),
     )
     .orderBy(asc(skills.name));
@@ -2406,7 +2430,7 @@ export async function agentSkillByName(
   runId?: string | null,
 ) {
   const rows = await db
-    .select({ skill: skills })
+    .select(skillWithOwner)
     .from(agentSkills)
     .innerJoin(skills, eq(skills.id, agentSkills.skillId))
     .where(
@@ -2417,13 +2441,10 @@ export async function agentSkillByName(
         eq(skills.orgId, orgId),
         eq(skills.slug, name.trim().toLowerCase()),
         isNull(skills.deletedAt),
+        readableSkillOwner,
       ),
     );
-  const [usable] = await usableInRun(
-    db,
-    { orgId, agentId, runId },
-    rows.map((r) => r.skill),
-  );
+  const [usable] = await usableInRun(db, { orgId, agentId, runId }, rows);
   return usable ?? null;
 }
 
@@ -2435,17 +2456,17 @@ export async function skillPersonMayChange(db: Database, orgId: string, name: st
   const membership = await getMembership(db, personId, orgId);
   if (!membership) return null;
   const rows = await db
-    .select()
+    .select(skillWithOwner)
     .from(skills)
     .where(
       and(
         eq(skills.orgId, orgId),
         eq(skills.slug, name.trim().toLowerCase()),
         isNull(skills.deletedAt),
-        or(isNull(skills.ownerUserId), eq(skills.ownerUserId, personId)),
+        or(workspaceSkillSql, eq(skillOwnerSql, personId)),
       ),
     )
-    .orderBy(sql`${skills.ownerUserId} is not null`);
+    .orderBy(sql`${skillOwnerSql} is not null`);
   return rows.find((s) => maySkill(s, personId, membership, "change")) ?? null;
 }
 

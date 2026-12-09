@@ -602,7 +602,7 @@ const SEND_LIMITS = [
 async function resolveAgent(deps: AppsToolDeps, p: AppPrincipal, ref: string) {
   const handle = ref.replace(/^@/, "").toLowerCase();
   const agent = (await listAgents(deps.db, p.userId, p.orgId)).find(
-    (a) => a.id === ref || a.handle.toLowerCase() === handle,
+    (a) => a.scope === "workspace" && (a.id === ref || a.handle.toLowerCase() === handle),
   );
   if (!agent)
     throw new AppToolError(`No agent "${ref}" in this workspace. list_agents returns the valid ids and handles.`);
@@ -774,7 +774,8 @@ export function buildAppsMcpServer(deps: AppsToolDeps, p: AppPrincipal, version:
     async (args) => {
       const membership = await getMembership(deps.db, p.userId, p.orgId);
       const talks = speakerOf(membership);
-      const all = (await listAgents(deps.db, p.userId, p.orgId)).filter(
+      const scoped = (await listAgents(deps.db, p.userId, p.orgId)).filter((a) => a.scope === "workspace");
+      const all = scoped.filter(
         (a) => listsAgentTo(a, p.userId, membership) && matches(args.query, a.name, a.handle, a.role),
       );
       const { slice, next_cursor } = page(all, args.cursor, args.limit, `agents:${args.query ?? ""}`);

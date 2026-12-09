@@ -6,6 +6,7 @@ import { isPersonalDm } from "./dms";
 import { publishChannelEvent } from "./events";
 import { mediaOf } from "./media";
 import { replyExcerpt } from "./messages";
+import { visibleMessageSql } from "./personal-agents/activity";
 import { neutralizeUntrusted } from "./untrusted";
 
 const { messages, threads, users, agents } = schema;
@@ -86,6 +87,7 @@ async function conversationLines(db: ContextDeps["db"], orgId: string, root: Row
           eq(messages.orgId, orgId),
           eq(messages.threadId, root.id),
           isNull(messages.deletedAt),
+          visibleMessageSql(null),
           // An agent's sticker or GIF after its own reply (ADR 0091) is part of that reply, never a newer one.
           sql`${messages.meta}->>'mediaAfter' is null`,
         ),
@@ -105,6 +107,7 @@ async function conversationLines(db: ContextDeps["db"], orgId: string, root: Row
                 eq(messages.channelId, root.channelId),
                 isNull(messages.threadId),
                 isNull(messages.deletedAt),
+                visibleMessageSql(null),
                 lt(messages.createdAt, root.createdAt),
               ),
             )
@@ -182,7 +185,14 @@ export async function nameConversation(
   const [root] = await deps.db
     .select()
     .from(messages)
-    .where(and(eq(messages.orgId, input.orgId), eq(messages.id, input.rootId), isNull(messages.deletedAt)));
+    .where(
+      and(
+        eq(messages.orgId, input.orgId),
+        eq(messages.id, input.rootId),
+        isNull(messages.deletedAt),
+        visibleMessageSql(null),
+      ),
+    );
   // A confidential thread (ADR 0190) gets no name from a model: a title is read outside the thread.
   if (!root || isConfidential(root.meta) || (await isPersonalDm(deps.db, input.orgId, root.channelId))) return null;
   const { text } = await conversationLines(deps.db, input.orgId, root, true);
@@ -199,7 +209,14 @@ export async function assessThread(
   const [root] = await db
     .select()
     .from(messages)
-    .where(and(eq(messages.orgId, orgId), eq(messages.id, threadRootId), isNull(messages.deletedAt)));
+    .where(
+      and(
+        eq(messages.orgId, orgId),
+        eq(messages.id, threadRootId),
+        isNull(messages.deletedAt),
+        visibleMessageSql(null),
+      ),
+    );
   if (!root || root.threadId || isConfidential(root.meta)) return null;
   const channel = await getChannelCached(db, orgId, root.channelId);
   // A task's conversation is titled by its task (ADR 0145), a live file's by its file (ADR 0199).

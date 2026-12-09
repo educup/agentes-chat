@@ -10,6 +10,7 @@ import { deliverLive } from "./live-steer";
 import type { Message } from "./messages";
 import { missionOfThread } from "./missions";
 import { enqueue } from "./outbox";
+import { visibleMessageSql } from "./personal-agents/activity";
 import { holdsMessages } from "./run-hold";
 import { handOnMessages, markTriage, queueAfterRun, releaseFromRun } from "./run-inbox";
 import { type AgentRun, addRunStep, computerWaitOf, outageParkedOf, replyThreadOf, runAtWork } from "./runs";
@@ -386,7 +387,7 @@ async function taskOf(db: Database, run: AgentRun): Promise<string | null> {
   const [trigger] = await db
     .select({ body: messages.body })
     .from(messages)
-    .where(and(eq(messages.orgId, run.orgId), eq(messages.id, run.triggerMessageId)))
+    .where(and(eq(messages.orgId, run.orgId), eq(messages.id, run.triggerMessageId), visibleMessageSql(null)))
     .limit(1);
   return trigger?.body.trim() || null;
 }

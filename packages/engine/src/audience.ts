@@ -398,18 +398,10 @@ export const seesAgentDetails = (a: AgentAccessFields, userId: string, membershi
 export const watchesPersonalAgent = (a: Partial<Pick<Agent, "scope">>, membership: Viewer) =>
   isPersonalAgent(a) && (can(membership, "administrator") || can(membership, "manage_agents"));
 
-/**
- * Who reads and changes an agent's memory (its notes, lessons, rules and playbook): for a personal agent, its owner
- * alone (ADR 0283 §2): what it learned comes from its owner's conversations, and admins see only its configuration and
- * facts. Any other agent: no further rule here (`seesAgentDetails`, `readsPlaybook` and the reviewer's key decide).
- */
-export const readsAgentMemory = (a: Partial<Pick<Agent, "scope" | "ownerUserId">>, userId: string) =>
-  !isPersonalAgent(a) || a.ownerUserId === userId;
-
 /** Conversation activity from a personal agent is only visible to its owner. */
-export const personalActivityVisibleSql = (orgId: string, agentId: SQL, userId: string) =>
+export const personalActivityVisibleSql = (orgId: string, agentId: SQL, userId: string | null) =>
   sql`not exists (select 1 from ${agents} pa where pa.org_id = ${orgId}::uuid and pa.id = ${agentId}
-    and pa.scope = 'personal' and pa.owner_user_id is distinct from ${userId})`;
+    and pa.scope = 'personal' and (${userId === null} or pa.owner_user_id is distinct from ${userId}))`;
 
 /** What a person may do with an agent, as the apps read it beside `canTalk`. */
 export const agentRights = (a: AgentAccessFields, userId: string, membership: Viewer) => ({
@@ -514,13 +506,7 @@ export async function agentIdsSeen(db: Database, userId: string, orgId: string) 
   ]);
   return {
     details: new Set(rows.filter((a) => seesAgentDetails(a, userId, membership)).map((a) => a.id)),
-    playbook: new Set(
-      rows.filter((a) => readsPlaybook(a, userId, membership) && readsAgentMemory(a, userId)).map((a) => a.id),
-    ),
-    /** Whose memory this person reads: whose details they see, a personal agent's only its owner (ADR 0283 §2). */
-    memory: new Set(
-      rows.filter((a) => seesAgentDetails(a, userId, membership) && readsAgentMemory(a, userId)).map((a) => a.id),
-    ),
+    playbook: new Set(rows.filter((a) => readsPlaybook(a, userId, membership)).map((a) => a.id)),
   };
 }
 
