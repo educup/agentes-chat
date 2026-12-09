@@ -122,7 +122,7 @@ import {
   type ScheduleRule,
 } from "./rrule";
 import { runState } from "./run-state";
-import { cliFailureParams, isCliFailure, providerFailure, routineCliInterruption } from "./runs";
+import { classifyRoutineBrainFailure, providerFailure } from "./runs";
 import { describeWhen, parseSchedule, readSchedule, type ScheduleParse } from "./schedule";
 import { assertCanWork, closedRefusal, deletionPending, orgStanding, standingRefusal } from "./standing";
 import { alwaysAsks } from "./tools/gateway";
@@ -751,12 +751,10 @@ function runView(run: RunRow, details: RunDetails, detailed: boolean): RoutineRu
   const cause = failure?.errorParams?.provider ? failure : null;
   const error = agentRun?.error;
   const brain = agentRun?.brain ?? run.brain;
-  // A CLI's failure names its program and gives a safe reason to the same readers.
-  const cli = detailed && status === "failed" && !cause ? cliFailureParams(error, run.code, brain) : null;
-  // Older rows may have kept a runner-specific code or copied the entire interruption into the summary.
-  const interrupted = status === "failed" && routineCliInterruption(error, run.code, brain);
-  const ownCode =
-    status === "failed" && (cli || (run.code && isCliFailure(run.code)) || interrupted) ? "cli_failed" : run.code;
+  // Historical rows can carry runner-specific codes or raw output in their summaries.
+  const diagnosis = status === "failed" ? classifyRoutineBrainFailure(error, run.code, brain) : null;
+  const brainParams = detailed && !cause ? diagnosis?.params : undefined;
+  const ownCode = diagnosis?.code ?? run.code;
   const calls = callCountOf(run.event);
   // In line behind another routine of its agent (`queueBehindAgentRoutine`): which one.
   const behind = status === "queued" && typeof run.event?.waitingFor === "string" ? run.event.waitingFor : null;
@@ -788,17 +786,14 @@ function runView(run: RunRow, details: RunDetails, detailed: boolean): RoutineRu
               ? "waiting_budget"
               : "waiting_plan"
             : ownCode,
-    ...(by ? { codeParams: { by } } : cause ? { codeParams: cause.errorParams } : cli ? { codeParams: cli } : {}),
-    // A failed CLI's old ledger summary can carry raw output. Only the coded reason above leaves the record.
-    summary:
-      detailed &&
-      run.status !== "canceled" &&
-      ownCode !== "cli_failed" &&
-      !interrupted &&
-      run.code !== "brain_interrupted" &&
-      run.code !== "brain_unavailable"
-        ? run.summary
-        : "",
+    ...(by
+      ? { codeParams: { by } }
+      : cause
+        ? { codeParams: cause.errorParams }
+        : brainParams
+          ? { codeParams: brainParams }
+          : {}),
+    summary: detailed && run.status !== "canceled" && !diagnosis ? run.summary : "",
     brain: run.brain,
     link: link && run.messageId ? { ...link, messageId: run.messageId } : null,
     ...(status === "waiting" ? { approvalId } : {}),

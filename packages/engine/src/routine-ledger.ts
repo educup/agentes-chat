@@ -13,7 +13,7 @@ import { lodiFor, lodiSwitches, saidKey, saidOnce } from "./right-hand-proactive
 import { startGatheredRun } from "./routine-events";
 import { releaseHookCalls, WEBHOOK_EVENT } from "./routine-hooks";
 import { pauseRoutine, ROUTINE_FATIGUE_LIMIT, routineJobAlive } from "./routine-state";
-import { type AgentRun, canceledBy, routineCliInterruption, runErrorDetail } from "./runs";
+import { type AgentRun, canceledBy, classifyRoutineBrainFailure, runErrorDetail } from "./runs";
 
 const { routineRuns, routines, agentRuns, outbox } = schema;
 
@@ -70,7 +70,8 @@ export function routineFailureEnd(
   ledger?: { code: string; detail?: string },
 ): { code: string; detail?: string } {
   const code = ledger?.code ?? routineFailureCode(error);
-  if (routineCliInterruption(error, code, brain) || code === "cli_failed") return { code: "cli_failed" };
+  const diagnosis = classifyRoutineBrainFailure(error, code, brain);
+  if (diagnosis) return { code: diagnosis.code };
   const detail = ledger ? ledger.detail : runErrorDetail(error)?.errorParams?.detail;
   return detail ? { code, detail } : { code };
 }

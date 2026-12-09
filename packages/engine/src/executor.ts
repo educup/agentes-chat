@@ -1974,7 +1974,11 @@ async function executeRunInner(
       ...(reason === NO_AI && ledger?.detail ? { code: ledger.detail, ...(model ? { model } : {}) } : {}),
     });
     const failed = await transitionRun(db, run.id, "running", "failed", {
-      error: reason,
+      // Store the stable cause alongside the words so the routine reaper can recover the same ending.
+      error:
+        ledger?.code === "machine_offline" && reason.startsWith("brain_unavailable: ")
+          ? reason.replace("brain_unavailable: ", "brain_unavailable: machine_offline: ")
+          : reason,
       ...(brainFailure ? { failure: brainFailure } : {}),
     });
     if (failed)

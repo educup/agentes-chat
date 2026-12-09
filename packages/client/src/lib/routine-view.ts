@@ -126,6 +126,7 @@ export const RUN_CODES = [
   "computer_busy",
   "computer_failed",
   "computer_timeout",
+  "machine_offline",
   "disk_full",
   "cli_failed",
   "account_missing",
@@ -163,6 +164,12 @@ export function runOutcome(
   // A provider's failure by its cause, in the words the conversation uses for it.
   if (run.code.startsWith("provider_") && run.codeParams?.provider)
     return { key: `agentPage.activity.errors.${run.code}`, values: run.codeParams, fallback };
+  if (run.code === "machine_offline" && run.codeParams?.brain)
+    return {
+      key: "routines.code.machine_offline_brain",
+      values: run.codeParams,
+      fallback: "routines.code.machine_offline",
+    };
   // A CLI's failure names its program and says what it said, in the same words.
   if (run.code === "cli_failed" && run.codeParams?.brain) {
     const key = `agentPage.activity.errors.${run.codeParams.detail ? "cli_failed" : "cli_stopped"}`;

@@ -81,6 +81,7 @@ import {
   postPersonMessage,
   queueOnRun,
   type RunProfileReport,
+  reapRoutineRuns,
   receiptsFor,
   recoverStaleRuns,
   resetAccountFailures,
@@ -3117,6 +3118,41 @@ test("a computer that keeps dropping every turn before it starts: the run ends a
   expect(run?.status).toBe("failed");
   expect(run?.error).toStartWith("brain_unavailable:");
   expect(seen.length).toBe(MAX_EARLY_COMPUTER_DROPS + 1);
+});
+
+test("live and recovered routine endings distinguish an offline computer from a CLI failure", async () => {
+  f = await setup();
+  await computerAgent(f);
+  const { brain } = scriptedComputerBrain(() => [{ ...offline, message: "Connection lost to private-runner." }]);
+  const handlers = createJobHandlers({
+    ...f.jobDeps,
+    brains: { claude_code: () => brain },
+    machines: { status: async (id) => statusOf(id) },
+  });
+  const routine = await channelRoutine(f);
+  const row = await fire(f, routine.id, minutesFromNow(-1));
+  await drainOutbox(f.db, handlers);
+  const agentRun = await agentRunRow(f, row.agentRunId);
+  expect(agentRun.status).toBe("failed");
+  expect(runErrorDetail(agentRun.error)?.errorParams?.detail).toBe("Connection lost to private-runner.");
+  const ledger = { status: "failed", code: "machine_offline", summary: "" };
+  const history = { ...ledger, codeParams: { brain: "Claude Code" } };
+  const read = () => listRoutineRuns(f.db, f.owner.id, f.org.id, routine.id);
+  expect(await routineRunRow(f, row.id)).toMatchObject(ledger);
+  expect((await read())[0]).toMatchObject(history);
+
+  // Recreate a worker exit after persisting the agent run but before closing the routine ledger.
+  await f.db
+    .update(schema.agentRuns)
+    .set({ updatedAt: minutesFromNow(-5) })
+    .where(eq(schema.agentRuns.id, agentRun.id));
+  await f.db
+    .update(schema.routineRuns)
+    .set({ status: "started", finishedAt: null, code: null })
+    .where(eq(schema.routineRuns.id, row.id));
+  expect(await reapRoutineRuns({ db: f.db, pubsub: f.pubsub })).toBe(1);
+  expect(await routineRunRow(f, row.id)).toMatchObject(ledger);
+  expect((await read())[0]).toMatchObject(history);
 });
 
 test("past the early drops' limit with a workspace key: the run ends, the API never standing in", async () => {

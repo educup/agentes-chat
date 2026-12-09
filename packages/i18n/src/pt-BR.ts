@@ -10758,6 +10758,8 @@ export const ptBR = {
       computer_busy: "O computador continuou ocupado com outras tarefas",
       computer_failed: "O computador teve um problema e parou",
       computer_timeout: "O computador demorou demais para responder",
+      machine_offline: "O computador ficou offline",
+      machine_offline_brain: "O computador que roda o {{brain}} ficou offline",
       disk_full: "O disco do computador estava cheio",
       /** The agent's CLI on its computer (Claude Code, Codex…) stopped on an error of its own. */
       cli_failed: "A IA do computador parou com um erro",
