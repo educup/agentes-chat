@@ -134,7 +134,8 @@ describe("S3 client against the fake server", () => {
     const stop = new AbortController();
     const started = Promise.withResolvers<void>();
     let requests = 0;
-    const store = createS3BlobStore(bucket(), {
+    const settings = { ...bucket(), accessKeyId: "AKIATEST", secretAccessKey: SECRET };
+    const store = createS3BlobStore(settings, {
       retryMs: [0, 0],
       fetch: async (_url, { signal }) => {
         requests++;
