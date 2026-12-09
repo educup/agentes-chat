@@ -5,7 +5,7 @@ import {
   type PlanWindow,
   type PlanWindowKind,
 } from "@agenteschat/adapters";
-import { and, type Database, eq, gte, inArray, isNull, or, type SQL, schema, sql } from "@agenteschat/db";
+import { and, type Database, eq, gte, inArray, isNull, lt, or, type SQL, schema, sql } from "@agenteschat/db";
 import { catalogModelOf, nanoUsdToUsd, summedCostNanoUsd } from "@agenteschat/providers";
 import { modelLimitOf } from "@agenteschat/providers/plans";
 import { agentIdsWithDetails, canTalkTo, personalActivityVisibleSql, speakerFor } from "./audience";
@@ -13,7 +13,14 @@ import { sha256 } from "./crypto";
 import { NotFoundError } from "./errors";
 import { isDefaultAccountLabel, LISTED_ACCOUNT_STATUSES, type PlanServes, servesOf } from "./machine-accounts";
 import { requirePermission } from "./organizations";
-import { agentBudgetsThisMonth, budgetPercent, canViewCost, monthStartUtc } from "./usage";
+import {
+  agentBudgetsThisMonth,
+  billingMonth,
+  budgetPercent,
+  canViewCost,
+  monthStartUtc,
+  orgBillingTotals,
+} from "./usage";
 import { WEB_USAGE_PROVIDER } from "./web-tools";
 
 const { usageRecords, agents, agentRuns, agentConsultations, machines, machineAccounts, users } = schema;
@@ -176,7 +183,7 @@ async function readUsage(
   orgId: string,
   since: Date,
   audience: UsageAudience,
-  opts: { agentId?: string; hourly?: boolean; planOnly?: boolean } = {},
+  opts: { agentId?: string; hourly?: boolean; planOnly?: boolean; until?: Date } = {},
 ): Promise<UsageRow[]> {
   // A literal, never a parameter: Postgres must see the same expression in the select and the group by.
   const fmt = sql.raw(opts.hourly ? `'YYYY-MM-DD"T"HH24'` : `'YYYY-MM-DD'`);
@@ -209,6 +216,7 @@ async function readUsage(
       and(
         eq(usageRecords.orgId, orgId),
         gte(usageRecords.createdAt, since),
+        opts.until ? lt(usageRecords.createdAt, opts.until) : undefined,
         sql`${usageRecords.agentId} is not null`,
         // A plan's aggregate and its window's denominator include all its spend. The account view filters agents.
         or(
@@ -585,8 +593,30 @@ function accountUsage(
   hourly: UsageRow[],
   now: Date,
   mayTalk: (agentId: string) => boolean,
+  hideBreakdown = false,
 ): PlanAccountUsage {
   const rows = month.filter((r) => r.key === info.key);
+  if (
+    hideBreakdown ||
+    rows.some((r) => !ctx.agents.has(r.agentId)) ||
+    hourly.some((r) => r.key === info.key && !ctx.agents.has(r.agentId))
+  ) {
+    return {
+      ...info,
+      usage: usage
+        ? {
+            at: usage.at,
+            source: usage.source,
+            limited: usage.limited,
+            windows: usage.windows.map((w) => ({ ...w, agents: null })),
+          }
+        : null,
+      agents: [],
+      monthTokens: 0,
+      kinds: [],
+      hint: null,
+    };
+  }
   const tokens = new Map<string, number>();
   for (const r of rows) tokens.set(r.agentId, (tokens.get(r.agentId) ?? 0) + tokensOf(r));
   const usingNow = [...ctx.agents.keys()].filter((id) => currentKey(ctx, id) === info.key);
@@ -653,6 +683,11 @@ export interface OrgPlanUsageView {
   accounts: PlanAccountUsage[];
   /** The agents that spent through the API this month. */
   api: ApiAgentUsage[];
+  /** Exact monthly bill, for viewers with view_usage. */
+  apiTotalUsd?: number;
+  personalCostUsd?: number;
+  /** Plan tokens from all accounts combined when including any personal plan activity. */
+  unattributedPlanTokens?: number;
 }
 
 export async function orgPlanUsage(
@@ -662,13 +697,15 @@ export async function orgPlanUsage(
   now = new Date(),
 ): Promise<OrgPlanUsageView> {
   await requirePermission(db, userId, orgId, "read");
-  const since = monthStartUtc(now);
-  const audience = { viewerId: userId };
-  const [ctx, money, month, budgets] = await Promise.all([
+  const period = billingMonth(now);
+  const { since } = period;
+  const audience = { viewerId: null };
+  const [ctx, money, month, budgets, billing] = await Promise.all([
     loadContext(db, orgId, audience),
     canViewCost(db, userId, orgId),
-    readUsage(db, orgId, since, audience),
+    readUsage(db, orgId, since, audience, { until: period.until }),
     agentBudgetsThisMonth(db, orgId, now),
+    orgBillingTotals(db, orgId, period),
   ]);
   const keys = new Set<string>();
   for (const { row } of ctx.accounts.values()) keys.add(sourceKeyOf(row.machineId, row.kind, row.id));
@@ -688,8 +725,9 @@ export async function orgPlanUsage(
     ),
     talkableBy(db, orgId, ctx, userId),
   ]);
+  const hasPersonalPlanUsage = [...month, ...hourly].some((r) => r.plan && !ctx.agents.has(r.agentId));
   const accounts = found
-    .map((a) => accountUsage(ctx, a, money, month, hourly, now, mayTalk))
+    .map((a) => accountUsage(ctx, a, money, month, hourly, now, mayTalk, hasPersonalPlanUsage))
     .sort(
       (a, b) =>
         a.machineName.localeCompare(b.machineName) ||
@@ -702,16 +740,30 @@ export async function orgPlanUsage(
   for (const r of month) if (!r.plan) apiTokens.set(r.agentId, (apiTokens.get(r.agentId) ?? 0) + tokensOf(r));
   // Without `view_usage`, only the agents whose details the viewer sees (`seesAgentDetails`).
   const seen = money ? null : await agentIdsWithDetails(db, userId, orgId);
-  const api = [...budgets]
-    .filter(
-      ([id, b]) =>
-        ctx.agents.has(id) && (b.spentNanoUsd > 0 || (apiTokens.get(id) ?? 0) > 0) && (!seen || seen.has(id)),
-    )
-    .map(([agentId, b]) =>
-      apiUsageOf(agentId, ctx.agents.get(agentId)?.name ?? "", apiTokens.get(agentId) ?? 0, b, money),
-    )
-    .sort((a, b) => b.budgetPercent - a.budgetPercent || b.tokens - a.tokens || a.name.localeCompare(b.name));
-  return { month: since.toISOString().slice(0, 7), money, accounts, api };
+  const api = billing.unattributed
+    ? []
+    : [...budgets]
+        .filter(
+          ([id, b]) =>
+            ctx.agents.has(id) && (b.spentNanoUsd > 0 || (apiTokens.get(id) ?? 0) > 0) && (!seen || seen.has(id)),
+        )
+        .map(([agentId, b]) =>
+          apiUsageOf(agentId, ctx.agents.get(agentId)?.name ?? "", apiTokens.get(agentId) ?? 0, b, money),
+        )
+        .sort((a, b) => b.budgetPercent - a.budgetPercent || b.tokens - a.tokens || a.name.localeCompare(b.name));
+  return {
+    month: since.toISOString().slice(0, 7),
+    money,
+    accounts,
+    api,
+    ...(money ? { apiTotalUsd: nanoUsdToUsd(billing.total) } : {}),
+    ...(money && billing.personal !== undefined ? { personalCostUsd: nanoUsdToUsd(billing.personal) } : {}),
+    ...(hasPersonalPlanUsage
+      ? {
+          unattributedPlanTokens: month.reduce((sum, row) => sum + (row.plan ? tokensOf(row) : 0), 0),
+        }
+      : {}),
+  };
 }
 
 // ── The agent's "Uso" tab ────────────────────────────────────────────────────

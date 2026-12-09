@@ -19914,6 +19914,7 @@
     "defaultBudget": "Maandbudget per agent (US$)",
     "defaultBudgetHelp": "Agents zonder eigen budget gebruiken dit. Wijzig het eigen budget van een agent op zijn pagina. Beheerders zien bedragen, leden zien percentages.",
     "usageTotal": "{{amount}} in totaal sinds {{since}}",
+    "usagePersonal": "Persoonlijke agents",
     "kinds": {
       "agent": "Agents",
       "router": "Router",

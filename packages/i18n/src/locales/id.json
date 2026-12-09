@@ -19224,6 +19224,7 @@
     "defaultBudget": "Anggaran bulanan per agen (US$)",
     "defaultBudgetHelp": "Agen yang tidak punya anggaran sendiri memakai yang ini. Ubah anggaran agen di halamannya. Admin melihat jumlahnya, anggota melihat persentasenya.",
     "usageTotal": "Total {{amount}} sejak {{since}}",
+    "usagePersonal": "Agen pribadi",
     "kinds": {
       "agent": "Agen",
       "router": "Router",

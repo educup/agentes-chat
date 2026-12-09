@@ -19164,6 +19164,7 @@
     "defaultBudget": "エージェントごとの月間予算（US$）",
     "defaultBudgetHelp": "独自の予算がないエージェントはこれを使います。エージェント個別の予算は、そのエージェントのページで変更できます。管理者には金額、メンバーには割合が表示されます。",
     "usageTotal": "{{since}}から合計{{amount}}",
+    "usagePersonal": "個人エージェント",
     "kinds": {
       "agent": "エージェント",
       "router": "ルーター",

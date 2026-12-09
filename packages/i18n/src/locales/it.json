@@ -20494,6 +20494,7 @@
     "defaultBudget": "Budget mensile per agente (US$)",
     "defaultBudgetHelp": "Gli agenti senza un budget proprio usano questo. Il budget di un singolo agente si cambia nella sua pagina. Gli admin vedono gli importi, i membri le percentuali.",
     "usageTotal": "{{amount}} in totale dal {{since}}",
+    "usagePersonal": "Agenti personali",
     "kinds": {
       "agent": "Agenti",
       "router": "Smistamento",

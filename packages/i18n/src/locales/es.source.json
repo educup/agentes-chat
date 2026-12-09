@@ -48823,6 +48823,9 @@
   "settings.usageTotal": {
     "value": "{{amount}} in total since {{since}}"
   },
+  "settings.usagePersonal": {
+    "value": "Personal agents"
+  },
   "settings.kinds.agent": {
     "value": "Agents"
   },
