@@ -64,6 +64,7 @@ mark = svg(color)
 for folder in (PUBLIC, ROOT / "apps/desktop/public"):
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "favicon.svg").write_text(mark + "\n")
+    (folder / "vilin-face.svg").write_text(svg() + "\n")
 (ROOT / "branding/name.txt").write_text(BRAND["name"])
 for file, keys in [
     (PUBLIC / "manifest.webmanifest", {"name": "name", "short_name": "shortName"}),

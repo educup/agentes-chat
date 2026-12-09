@@ -7,5 +7,6 @@
   "supportUrl": "https://educup.io",
   "sourceUrl": "https://github.com/educup/agentes-chat",
   "upstreamName": "agentes.chat",
-  "markPath": "/favicon.svg"
+  "markPath": "/favicon.svg",
+  "facePath": "/vilin-face.svg"
 }

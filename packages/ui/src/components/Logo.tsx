@@ -2,23 +2,31 @@ import { brand } from "@agenteschat/i18n/brand";
 import type { CSSProperties } from "react";
 import type { SkyPair } from "../agent/engine.js";
 import { cx } from "../cx";
+import { ditherUrl } from "../sky/dither";
 
 export function LogoMark({
   size,
   className,
   label,
+  sky,
 }: {
   size?: number;
   className?: string;
   label?: string;
   sky?: SkyPair;
 }) {
+  const style: CSSProperties = size ? { width: size, height: size } : {};
+  if (sky) {
+    style.backgroundImage = `url("${ditherUrl(sky, 12)}")`;
+    style.backgroundSize = "100% 100%";
+    style.borderRadius = `${brand.iconRadiusPercent}%`;
+  }
   return (
     <img
-      src={brand.markPath}
+      src={sky ? brand.facePath : brand.markPath}
       alt={label ?? ""}
       className={cx("ac-logo__mark", className)}
-      style={size ? { width: size, height: size } : undefined}
+      style={style}
     />
   );
 }
