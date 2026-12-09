@@ -50,7 +50,7 @@ import { getMessage, insertMessage, type Message, type MessageView, messageView,
 import type { Notice } from "./notices";
 import { notifyAgentUnreached } from "./notification-producers";
 import { runReadOutsideById } from "./outside";
-import { heldMessageSql } from "./personal-agents/admit";
+import { heldMessageSql, runMessage } from "./personal-agents/admit";
 import { ownersAgentByHandle } from "./personal-agents/consult";
 import { audienceFirst } from "./personal-agents/gate";
 import { isPersonalAgentId } from "./personal-agents/reach";
@@ -1609,12 +1609,8 @@ async function goOnBetween(deps: Deps, asker: AgentRun) {
       };
     }),
   );
-  const [reply] = asker.replyMessageId
-    ? await deps.db
-        .select({ body: messages.body })
-        .from(messages)
-        .where(and(eq(messages.orgId, asker.orgId), eq(messages.id, asker.replyMessageId)))
-    : [];
+  // Its own reply, with its words if they are held (ADR 0283 §13).
+  const reply = asker.replyMessageId ? await runMessage(deps.db, asker.orgId, asker.id, asker.replyMessageId) : null;
   const askedBy = [...new Set(await Promise.all(owing.map((r) => handleOf(deps.db, r.orgId, r.askerAgentId))))];
   const request = owing.map((r) => r.question).join("\n\n");
   // No shared judge reads words held to an audience (ADR 0283 §13): the asker's own reply when it is held, or what
@@ -1798,7 +1794,14 @@ async function settleOwed(
           eq(agentConsultations.status, "open"),
         ),
       );
-    return { rows: rows.filter((r) => !ending?.pending.includes(r.messageId)), reply: ending?.reply?.trim() || null };
+    // Its own reply, with its words if they are held (ADR 0283 §13).
+    const [own] = await deps.db
+      .select({ replyId: agentRuns.replyMessageId })
+      .from(agentRuns)
+      .where(eq(agentRuns.id, run.id));
+    const said = own?.replyId ? await runMessage(deps.db, run.orgId, run.id, own.replyId) : null;
+    const reply = (said ? said.body : ending?.reply)?.trim() || null;
+    return { rows: rows.filter((r) => !ending?.pending.includes(r.messageId)), reply };
   };
   const first = await owed();
   if (first.rows.length === 0) return null;
@@ -2233,7 +2236,7 @@ async function noteReply(
     .where(and(eq(agentRuns.id, run.id), eq(agentRuns.orgId, run.orgId)));
   const senderRunId = (row?.noteMeta.agentNote as { runId?: unknown } | undefined)?.runId;
   if (!row?.replyMessageId || typeof senderRunId !== "string" || row.noteMeta.consultation) return null;
-  const reply = (await getMessage(deps.db, run.orgId, row.replyMessageId))?.body.trim() ?? "";
+  const reply = (await runMessage(deps.db, run.orgId, run.id, row.replyMessageId))?.body.trim() ?? "";
   if (!reply) return null;
   // A held run's reply (ADR 0283 §13) reaches no shared judge, and goes back held to its audience: checked where it
   // lands, and kept by the run that reads it.

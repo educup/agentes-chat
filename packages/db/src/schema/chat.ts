@@ -289,6 +289,22 @@ export const messages = pgTable(
   ],
 );
 
+/**
+ * The words of a message held to an audience (ADR 0283 §5, §13), kept apart from `messages` so nothing reads them by
+ * default: its row keeps an empty body and its meta with free text blanked (`personal_audience_gate` moves them here
+ * on every write). Read only by the run accessors of `personal-agents/admit.ts` (a run it was admitted to, or the run
+ * that wrote it) and the people serializers of `personal-agents/held-text.ts` (people who read its conversation).
+ */
+export const messageHeldText = pgTable("message_held_text", {
+  messageId: uuid().primaryKey(),
+  orgId: uuid()
+    .notNull()
+    .references(() => organizations.id, { onDelete: "cascade" }),
+  body: text().notNull().default(""),
+  meta: jsonb().$type<Record<string, unknown>>().notNull().default({}),
+  updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+});
+
 export const threadStateEnum = pgEnum("thread_state", ["open", "closed", "archived"]);
 
 /**

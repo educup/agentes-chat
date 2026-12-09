@@ -5,6 +5,7 @@ import type { SteerMessage, SteerReply } from "./brains/types";
 import { confidentialThread, isConfidential, stubOf, thinksAsThread, unsealed } from "./confidential";
 import { attachedLine, taskNotice } from "./context";
 import { publishChannelEvent } from "./events";
+import { readAsRun } from "./personal-agents/admit";
 import { personalMessageSql } from "./personal-agents/manage";
 import { ACTIVE_RUN_STATUSES, BOUNDARY_IN_FLIGHT, releaseInbox, returnInFlight, stoppedToSend } from "./run-inbox";
 import { type RunRow, runColumns } from "./run-state";
@@ -157,12 +158,14 @@ export async function renderSteered(
   } = {},
 ): Promise<SteeredText[]> {
   if (ids.length === 0) return [];
-  const stored = await db
+  const found = await db
     .select({
       id: messages.id,
       threadId: messages.threadId,
       body: messages.body,
       meta: messages.meta,
+      audience: messages.audience,
+      agentRunId: messages.agentRunId,
       name: sql<string | null>`coalesce(${users.name}, ${agents.name})`,
       createdAt: messages.createdAt,
     })
@@ -180,6 +183,8 @@ export async function renderSteered(
           : undefined,
       ),
     );
+  // Held words (ADR 0283 §13): delivered to the run, it reads them (`readAsRun`); for no run, the empty body stays.
+  const stored = options.runId ? await readAsRun(db, orgId, options.runId, found) : found;
   // A confidential message (ADR 0190): its words only for a run of its own thread that the lock holds and that
   // thinks with what first read the thread. For any other reader the stub, with nothing of its meta (a notice's
   // text is there).

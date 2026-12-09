@@ -85,6 +85,7 @@ const META_COLUMNS = {
   editedByType: liveDocs.editedByType,
   editedById: liveDocs.editedById,
   editedRunId: liveDocs.editedRunId,
+  foldedRunIds: liveDocs.foldedRunIds,
   checkpointAt: liveDocs.checkpointAt,
   checkpointSeq: liveDocs.checkpointSeq,
   createdAt: liveDocs.createdAt,
@@ -315,6 +316,10 @@ export async function writeCompacted(
         compactedSeq: input.seq,
         ...(input.preview ? { preview: input.preview } : {}),
         updatedAt: input.at,
+        // The runs whose changes it folds stay the document's producers (ADR 0283 §13).
+        foldedRunIds: sql`array(select distinct x from unnest(${liveDocs.foldedRunIds} || array(
+          select u.run_id from ${liveDocUpdates} u where u.artifact_id = ${fileId}::uuid and u.seq <= ${input.seq}
+            and u.run_id is not null)) x)`,
       })
       .where(eq(liveDocs.artifactId, fileId));
     await tx

@@ -20,7 +20,7 @@ import { ownTyped } from "./message-origin";
 import { insertMessage, type Message, messageView, replyExcerpt } from "./messages";
 import { missionOfThread } from "./missions";
 import { enqueue } from "./outbox";
-import { heldMessageSql } from "./personal-agents/admit";
+import { heldMessageSql, runMessage } from "./personal-agents/admit";
 import { audienceFirst } from "./personal-agents/gate";
 import { lineLocale } from "./requester";
 import { personCanPost } from "./routine-state";
@@ -1145,12 +1145,8 @@ export async function endWork(
   const { db } = deps;
   const ended = await db.transaction(async (tx) => {
     await audienceFirst(tx, run.id);
-    const [reply] = run.replyMessageId
-      ? await tx
-          .select({ id: messages.id, meta: messages.meta, body: messages.body, channelId: messages.channelId })
-          .from(messages)
-          .where(and(eq(messages.orgId, run.orgId), eq(messages.id, run.replyMessageId)))
-      : [];
+    // Its own report, with its words if they are held (ADR 0283 §13): a copy carries them, through the gate again.
+    const reply = run.replyMessageId ? await runMessage(tx, run.orgId, run.id, run.replyMessageId) : null;
     const posted = reply?.meta.workEnd as { id?: unknown; status?: unknown } | undefined;
     const report = posted?.id === run.workId ? reply : undefined;
     const status = report && runStatus === "done" && posted?.status === "failed" ? "failed" : runStatus;

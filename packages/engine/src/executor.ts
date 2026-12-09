@@ -342,6 +342,7 @@ import { forgetRunReads, holdsRunReads } from "./outbound";
 import { enqueue, PermanentJobError } from "./outbox";
 import { type OutsideMemo, personWords, runReadOutside } from "./outside";
 import { assertPersonUnderLimit } from "./person-usage";
+import { readAsRun, runMessage } from "./personal-agents/admit";
 import {
   deliveryHeld,
   PersonalAudienceChangedError,
@@ -1696,7 +1697,8 @@ async function executeRunInner(
   const topLevel = run.threadRootId === run.triggerMessageId;
   const [firstChannel, topTrigger] = await Promise.all([
     getChannelCached(db, run.orgId, run.channelId),
-    topLevel ? getMessage(db, run.orgId, run.triggerMessageId) : Promise.resolve(null),
+    // The run reads its trigger with any held words delivered to it (ADR 0283 §13).
+    topLevel ? runMessage(db, run.orgId, run.id, run.triggerMessageId) : Promise.resolve(null),
   ]);
   let channelRow = firstChannel;
   // Asked by the root of a confidential thread (ADR 0190): every message of such a thread carries the mark, so the
@@ -2218,7 +2220,7 @@ async function executeRunInner(
     stored?.scope === "personal" && (await threadIsConfidential(db, run.orgId, run.threadRootId));
   if (await personalThreadSealed()) return fail("A personal agent cannot read a confidential thread.");
   if (stored?.scope === "personal") {
-    const source = topTrigger ?? (await getMessage(db, run.orgId, run.triggerMessageId));
+    const source = topTrigger ?? (await runMessage(db, run.orgId, run.id, run.triggerMessageId));
     const fromOwner =
       source?.authorType === "person" &&
       source.authorUserId === stored.ownerUserId &&
@@ -2301,6 +2303,7 @@ async function executeRunInner(
             .select()
             .from(schema.messages)
             .where(and(eq(schema.messages.orgId, run.orgId), eq(schema.messages.id, run.triggerMessageId)))
+            .then((rows) => readAsRun(db, run.orgId, run.id, rows))
             .then(embedEarly),
     deps.tools ? deps.tools.granted(ctx, heldBack) : Promise.resolve([]),
     needsContext && agent && !agent.archivedAt
@@ -2544,7 +2547,7 @@ async function executeRunInner(
 
   // Started by a routine: its answer carries the routine (the app shows a small tag on the
   // agent's message, since the routine's own call isn't shown), and it may end in silence.
-  const triggerMessage = trigger ?? topTrigger ?? (await getMessage(db, run.orgId, run.triggerMessageId));
+  const triggerMessage = trigger ?? topTrigger ?? (await runMessage(db, run.orgId, run.id, run.triggerMessageId));
   const triggerNotice = (triggerMessage?.meta?.notice as { kind?: unknown } | undefined)?.kind;
   const wokenByResult = triggerNotice === "proposal_result" || triggerNotice === "wait_result";
   /** Woken by a person's first delivery (`first-delivery.ts`): its replies carry `meta.firstDelivery`. */
@@ -4207,7 +4210,7 @@ async function executeRunInner(
   } | null = null;
   let triggerText = trigger?.body ?? topTrigger?.body ?? "";
   if (plan.kind !== "model" && !triggerText) {
-    triggerText = (await getMessage(db, run.orgId, run.triggerMessageId))?.body ?? "";
+    triggerText = (await runMessage(db, run.orgId, run.id, run.triggerMessageId))?.body ?? "";
   }
   /** What a computer brain reads next when it isn't the trigger: results after a pause, new messages. */
   // A prompt saved by a claim that parked before its turn already holds the cut turn's words and the trigger.
