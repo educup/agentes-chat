@@ -151,11 +151,17 @@ test("the OpenAPI document lists the app API", async () => {
   await t.close();
 });
 
-test("the API explorer is served off production only; the OpenAPI document stays", async () => {
-  const dev = await createTestServer();
-  const reference = await dev.app.request("/api/reference");
+test("the non-production API explorer links to the deployed server source", async () => {
+  const sourceUrl = "https://git.example.com/fork/tree/abc?format=zip&ref=abc";
+  const dev = await createTestServer({ env: { SOURCE_URL: sourceUrl } });
+  const reference = await dev.app.request("/api/reference", { headers: { "accept-language": "pt-BR" } });
   expect(reference.status).toBe(200);
-  expect(await reference.text()).toContain("EducUp Chat API");
+  const html = await reference.text();
+  expect(html).toContain("EducUp Chat API");
+  expect(html).toContain(
+    '<a href="https://git.example.com/fork/tree/abc?format=zip&#38;ref=abc" target="_blank" rel="noopener noreferrer">Código-fonte</a>',
+  );
+  expect((await (await dev.app.request("/api/instance")).json()).sourceUrl).toBe(sourceUrl);
   const spec = (await (await dev.app.request("/api/openapi.json")).json()) as { info: { title: string } };
   expect(spec.info.title).toBe("EducUp Chat API");
   await dev.close();

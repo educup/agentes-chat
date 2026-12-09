@@ -1,4 +1,5 @@
 import { StorageError } from "@agenteschat/adapters";
+import { escapeHtml } from "@agenteschat/client/lib/text";
 import { supportChatOf } from "@agenteschat/config";
 import {
   hostLook,
@@ -8,6 +9,7 @@ import {
   requestLocale,
   ValidationError,
 } from "@agenteschat/engine";
+import { serverText } from "@agenteschat/i18n";
 import { brand } from "@agenteschat/i18n/brand";
 import { helpDocsUrl } from "@agenteschat/i18n/help";
 import { appLocale } from "@agenteschat/i18n/locale";
@@ -387,7 +389,21 @@ export function createApp(options: AppOptions) {
   // The interactive explorer loads its bundle from a CDN; keep it off the production origin, where a
   // compromised CDN would run on the session's origin. The OpenAPI document itself stays available everywhere.
   if (options.services?.config.NODE_ENV !== "production") {
-    api.get("/reference", Scalar({ url: "/api/openapi.json", pageTitle: `${brand.name} API` }));
+    const renderReference = Scalar({ url: "/api/openapi.json", pageTitle: `${brand.name} API` });
+    const sourceUrl = escapeHtml(options.services?.config.SOURCE_URL ?? brand.sourceUrl);
+    api.get(
+      "/reference",
+      async (c, next) => {
+        const locale = requestLocale(c.req.header("accept-language")) ?? "en";
+        const label = escapeHtml(serverText(locale, "settings.about.source"));
+        const source = `<nav style="padding: .5rem 1rem; text-align: end"><a href="${sourceUrl}" target="_blank" rel="noopener noreferrer">${label}</a></nav>`;
+        c.header("vary", "accept-language", { append: true });
+        await next();
+        const page = await c.res.text();
+        c.res = c.html(page.replace(/<body\b[^>]*>/i, (body) => body + source));
+      },
+      renderReference,
+    );
   }
 
   const app = new OpenAPIHono();

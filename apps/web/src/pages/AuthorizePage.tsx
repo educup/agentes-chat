@@ -46,7 +46,7 @@ export function AuthorizePage({ requestId, error }: { requestId: string; error: 
   const [lang, setLang] = useState<LocaleCode>(isAppLocale(i18n.language) ? i18n.language : DEFAULT_LOCALE);
   const t = usePageT(lang);
   return (
-    <CenteredLayout narrow>
+    <CenteredLayout narrow sourceLabel={t("settings.about.source")}>
       <div lang={lang} className="consent-page">
         {error || !requestId ? (
           <ConsentErrorCard t={t} error={error ?? "expirado"} />

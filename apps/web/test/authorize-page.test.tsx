@@ -9,7 +9,7 @@ import { LEAVE_MS } from "@/pages/AuthorizePage";
 import { createFakeApi, type FakeState, fakeAppsOf, ORG_ID, seedState } from "./fake-api";
 import type { FakeApps } from "./fakes/apps";
 import { pick } from "./new-agent-flow";
-import { renderApp, settle } from "./render";
+import { renderApp, screen, settle } from "./render";
 
 const REQ = "0192f0a0-0000-7000-8000-000000000001";
 let assign: Mock<(url: string | URL) => void>;
@@ -372,9 +372,15 @@ describe("/autorizar: an AI app asks to act as this person (ADR 0119)", () => {
       ["indisponivel", "Não foi possível continuar agora"],
       ["<script>", "Não foi possível continuar agora"],
     ];
+    const sourceUrl = "https://git.example.com/fork/tree/abc";
     for (const [code, says] of cases) {
-      const { router } = await open(undefined, seedState({ me: null }), `/autorizar?erro=${encodeURIComponent(code)}`);
+      const { router } = await open(
+        undefined,
+        seedState({ me: null, instance: { sourceUrl } }),
+        `/autorizar?erro=${encodeURIComponent(code)}`,
+      );
       expect(router.state.location.pathname).toBe("/autorizar");
+      expect(screen().getByRole("link", { name: "Código-fonte" }).getAttribute("href")).toBe(sourceUrl);
       expect(page().textContent).toContain(says);
       expect(page().textContent).not.toContain("<script>");
       cleanup();
@@ -388,6 +394,7 @@ describe("/autorizar: an AI app asks to act as this person (ADR 0119)", () => {
     await pick(within(page()).getByRole("combobox", { name: "Idioma" }), "English");
     await settle(6);
     expect(title().textContent).toBe("Claude wants to access your account");
+    expect(screen().getByRole("link", { name: "Source code" })).toBeTruthy();
     expect(within(page()).getByRole("button", { name: "Allow" })).toBeTruthy();
     expect(localStorage.getItem("agentes.locale")).toBe(kept);
   });

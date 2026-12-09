@@ -86,9 +86,7 @@ test.each(LOCALE_CODES)("%s rendered emails use the fork brand in the subject an
   for (const [sampleId, tpl] of Object.entries(EMAIL_SAMPLES)) {
     const { subject, text, html } = renderEmail({ ...tpl, locale } as EmailTemplate, art);
     const body = html.replace(/<style>[\s\S]*?<\/style>/g, "").replace(/<[^>]+>/g, "");
-    const words = withoutUrls([subject, text, body].join("\n"))
-      .replace(/agentes\.chat Cloud\b/g, "")
-      .replaceAll("help@agentes.chat", "");
+    const words = withoutUrls([subject, text, body].join("\n")).replaceAll("help@agentes.chat", "");
     expect({ sampleId, leak: words.match(/agentes\.chat/i)?.[0] }).toEqual({ sampleId, leak: undefined });
   }
 });

@@ -2,16 +2,20 @@ import { expect, test } from "bun:test";
 import { resources } from "@agenteschat/i18n";
 import { brand } from "@agenteschat/i18n/brand";
 import { LOCALE_CODES } from "@agenteschat/i18n/locale";
-import { upstreamBrandLeaks } from "../../../packages/i18n/test/brand-words";
+import { BRAND_POLICIES, rawBrandSignature, upstreamBrandLeaks } from "../../../packages/i18n/test/brand-words";
+import legacy from "../../../packages/i18n/test/legacy-brand-templates.json";
 import { FEATURES } from "../src/features/i18n/locales";
-import { withMobileKeys } from "../src/i18n/merge";
+import { MOBILE, withMobileKeys } from "../src/i18n/merge";
 
 const merged = withMobileKeys(resources, FEATURES);
 const fallback = merged.en?.translation?.mobile as { me: { addWorkspaceCreateSub: string } };
 
 test.each(LOCALE_CODES)("%s mobile UI names the service that the add-workspace action opens", (locale) => {
   const mobile = merged[locale]?.translation?.mobile as typeof fallback;
-  expect(upstreamBrandLeaks(mobile, [])).toEqual([]);
+  const policy = BRAND_POLICIES.mobile;
+  expect(rawBrandSignature(MOBILE[locale], policy)).toBe(legacy.mobile[locale]);
+  expect(rawBrandSignature(FEATURES[locale], policy)).toBe(legacy.mobileFeatures[locale]);
+  expect(upstreamBrandLeaks(mobile, policy)).toEqual([]);
   expect(mobile.me?.addWorkspaceCreateSub ?? fallback.me.addWorkspaceCreateSub).toContain(brand.upstreamCloudName);
 });
 

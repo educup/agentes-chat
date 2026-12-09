@@ -7,7 +7,7 @@ import { useTranslation } from "react-i18next";
 import { AuthHorizon } from "@/components/Sky";
 import { useWorkspaceAccent } from "@/lib/theme";
 import { LanguageSelect } from "./LanguageSelect";
-import { SourceCodeLink } from "./SourceCodeLink";
+import { SourceCodeFooter } from "./SourceCodeLink";
 import "./auth.css";
 
 /**
@@ -63,11 +63,7 @@ export function AuthFrame({
             </a>
           </p>
         )}
-        {sourceOffer && (
-          <footer className="auth__source">
-            <SourceCodeLink />
-          </footer>
-        )}
+        {sourceOffer && <SourceCodeFooter />}
       </main>
     </div>
   );
@@ -93,12 +89,23 @@ function HostLockup({ host }: { host: HostLook }) {
   );
 }
 
-/** Centered card of the invitation and onboarding pages. */
-export function CenteredLayout({ narrow, children }: { narrow?: boolean; children: ReactNode }) {
+/** Centered card for public connection and authorization pages. */
+export function CenteredLayout({
+  narrow,
+  sourceLabel,
+  children,
+}: {
+  narrow?: boolean;
+  sourceLabel?: string;
+  children: ReactNode;
+}) {
   return (
     <div className="center">
       <Logo size={24} />
-      <main className={narrow ? "center__card center__card--narrow" : "center__card"}>{children}</main>
+      <main className={narrow ? "center__card center__card--narrow" : "center__card"}>
+        {children}
+        <SourceCodeFooter label={sourceLabel} />
+      </main>
     </div>
   );
 }
