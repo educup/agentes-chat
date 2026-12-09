@@ -44,20 +44,16 @@ Fork-only changes that upstream would never take (this file, the sync workflow, 
 
 The server (Lightsail, `/opt/agentes`) keeps its secrets in `.env`; their source of truth is AWS Secrets Manager. When `deploy/fork/agentes-deploy.sh` changes, copy it to `/usr/local/bin/agentes-deploy` on the server.
 
-## Workflows in this fork
-
-Upstream's release, store, benchmark and CLA workflows are disabled here; they need upstream's secrets and accounts. `CI` stays on, so pull requests into `next` (the daily sync included) are checked.
-
 ## EducUp Chat app builds
 
 The installers use the name **EducUp Chat**. Desktop uses `io.educup.chat.desktop`, and mobile uses `io.educup.chat` on Android and iOS. A fresh install connects to `https://chat.educup.io`; the server picker still accepts other servers. The apps keep the existing `agenteschat://` scheme for sign-in handoffs and pairing with compatible servers. If both forks are installed, the operating system chooses which app opens that scheme.
 
-- **Desktop + Android**. Run [EducUp Chat installers](.github/workflows/fork-apps.yml) on `next` or a branch and choose the platforms. Windows x64 builds a per-user NSIS installer. macOS builds a universal DMG and ZIP. Linux x64 builds an AppImage and a Debian package. Select **Build Android APK and AAB** for both Android artifacts. For Android only, set Desktop to `none`. A branch dispatch keeps outputs in that run's **Artifacts**.
+- **Desktop + Android**. Once the workflow is on the default branch, run [EducUp Chat installers](.github/workflows/fork-apps.yml) on `next` or a branch and choose the platforms. Windows x64 builds a per-user NSIS installer. macOS builds a universal DMG and ZIP. Linux x64 builds an AppImage and a Debian package. Select **Build Android APK and AAB** for both Android artifacts. For Android only, set Desktop to `none`. A branch dispatch keeps outputs in that run's **Artifacts**.
 - **GitHub Release**. Push an `educup-v<major>.<minor>.<patch>` tag on a commit already on `next`. The workflow publishes the desktop installers, Android APK and SHA-256 sidecars to [EducUp's GitHub Releases](https://github.com/educup/agentes-chat/releases) after all builds succeed. A suffix such as `-rc.1` marks the release as a prerelease. The AAB stays in Actions. The tag labels the collection; the desktop version comes from `apps/desktop/src-tauri/tauri.conf.json` and the store versions come from `apps/mobile/versions.json`.
 - **macOS opening**. The app has an ad-hoc signature and ships without Developer ID signing or notarization. Move it to Applications, then right-click **EducUp Chat** → **Open**. On macOS versions that require a separate approval, use **System Settings → Privacy & Security → Open Anyway** after the first attempt. After verifying the downloaded file's checksum, you can instead remove quarantine with `xattr -d com.apple.quarantine "/Applications/EducUp Chat.app"` and open it again.
 - **Desktop updates**. Install newer packages from EducUp's GitHub Releases. The desktop app's Updates screen opens that page and the native updater is disabled.
 - **iOS**. Run [EducUp Chat iOS](.github/workflows/fork-ios.yml). With Apple credentials it exports an IPA to Actions, or uploads to TestFlight when selected. Without all four Apple secrets it builds an arm64 simulator ZIP. Use a new dispatch to get a new iOS build number.
-- **Local Linux package**. With the [Tauri Linux prerequisites](apps/desktop/README.md) and Bun dependencies installed, run `bash apps/desktop/scripts/build-educup.sh linux` from the repository root. It leaves the AppImage and Debian package under `apps/desktop/src-tauri/target/release/bundle`. The packaging script runs `apps/desktop/scripts/icons.ts`, which stages the artwork from `branding/desktop` once the visual rebrand lands. Until then the generator stages the existing icons.
+- **Local Linux package**. With the [Linux prerequisites listed in the packaging workflow](.github/workflows/fork-apps.yml) and Bun dependencies installed, run `bash apps/desktop/scripts/build-educup.sh linux` from the repository root. It leaves the AppImage and Debian package under `apps/desktop/src-tauri/target/release/bundle`. The packaging script runs `apps/desktop/scripts/icons.ts`, which stages the artwork from `branding/desktop` once the visual rebrand lands. Until then the generator stages the existing icons.
 
 ### Store and signing checklist
 
@@ -76,3 +72,7 @@ The apps register native device tokens. The public agentes.chat relay holds the 
 - [ ] **FCM**. Create an EducUp Firebase project, enable the Cloud Messaging API and register Android package `io.educup.chat`. Put its base64-encoded `google-services.json` in the GitHub secret `EDUCUP_GOOGLE_SERVICES_JSON_BASE64`. Rebuild the app after changing this file. Create a Firebase service account with permission to send FCM messages in that project and save its JSON key in the server's `FIREBASE_SERVICE_ACCOUNT`. This key differs from both the client JSON and the Play publishing key.
 - [ ] **APNs**. In EducUp's Apple Developer account create an APNs token signing key authorized for `io.educup.chat` and the environments you use. Save the `.p8` contents (or their base64 encoding) in the server's `APNS_KEY`. Set `APNS_KEY_ID`, `APNS_TEAM_ID` and `APNS_APP_IDS=io.educup.chat`. The provisioning profile determines the APNs environment; TestFlight uses production tokens.
 - [ ] **Server**. Store the server credentials in the deployment's AWS Secrets Manager entry and provision them in the server's `.env`. Set `PUSH_SENDER=direct` and keep `PUSH_RELAY_SERVE=off` for this single server. If using a dedicated EducUp relay later, place the APNs/FCM credentials there with `PUSH_RELAY_SERVE=on` and set consuming servers' `PUSH_SENDER=relay` and `PUSH_RELAY_URL=https://<relay-host>/api/push-relay/v1`. Verify receipt on a physical Android and an iPhone running the EducUp build.
+
+## Workflows in this fork
+
+Upstream's release, store, benchmark and CLA workflows are disabled here; they need upstream's secrets and accounts. `CI` stays on, so pull requests into `next` (the daily sync included) are checked.

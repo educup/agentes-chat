@@ -10,6 +10,7 @@
     "updater": null
   },
   "bundle": {
+    "publisher": "EducUp",
     "shortDescription": "EducUp Chat",
     "createUpdaterArtifacts": false,
     "macOS": {
