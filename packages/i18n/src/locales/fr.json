@@ -2109,6 +2109,7 @@
     }
   },
   "desktopNotice": {
+    "issue_assigned": "Une tâche vous a été attribuée",
     "mention": "Quelqu'un vous a mentionné",
     "dm": "Nouveau message direct",
     "agent_reply": "Un agent a répondu",
@@ -2397,6 +2398,8 @@
     }
   },
   "noticePrefs": {
+    "mentionsAndRequestsOnly": "Mentions et demandes uniquement",
+    "mentionsAndRequestsHelp": "Les messages privés de personnes ne vous alertent que si elles vous mentionnent avec @. Les questions des agents et les approbations vous alertent aussi.",
     "whereTitle": "Où elles arrivent",
     "whatTitle": "Ce qui vous notifie",
     "browser": "Ce navigateur",

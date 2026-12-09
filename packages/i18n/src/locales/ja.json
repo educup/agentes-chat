@@ -1950,6 +1950,7 @@
     }
   },
   "desktopNotice": {
+    "issue_assigned": "タスクが割り当てられました",
     "mention": "メンションされました",
     "dm": "新しいダイレクトメッセージ",
     "agent_reply": "エージェントが返信しました",
@@ -2238,6 +2239,8 @@
     }
   },
   "noticePrefs": {
+    "mentionsAndRequestsOnly": "メンションと依頼のみ",
+    "mentionsAndRequestsHelp": "人からのダイレクトメッセージは、@でメンションされた場合のみ通知されます。エージェントからの質問や承認依頼も通知されます。",
     "whereTitle": "届く場所",
     "whatTitle": "通知する内容",
     "browser": "このブラウザ",

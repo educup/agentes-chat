@@ -173,6 +173,24 @@ describe("Configurações do workspace", () => {
     expect(screen().queryByRole("region", { name: "Estatísticas de uso" })).toBeNull();
   });
 
+  test("Notificações: only mentions and requests hides the individual choices until switched off", async () => {
+    await go(seedState(), "settings/notifications");
+    const mode = () => screen().getByRole("switch", { name: "Só menções e pedidos" });
+    expect(mode().getAttribute("aria-checked")).toBe("false");
+    expect(document.getElementById("notice-focus-help")?.textContent).toContain(
+      "Perguntas dos agentes e aprovações também avisam",
+    );
+    expect(document.getElementById("notice-threads-switch")).toBeTruthy();
+    await click(mode());
+    await settle(4);
+    expect(mode().getAttribute("aria-checked")).toBe("true");
+    expect(document.getElementById("notice-threads-switch")).toBeNull();
+    await click(mode());
+    await settle(4);
+    expect(mode().getAttribute("aria-checked")).toBe("false");
+    expect(document.getElementById("notice-threads-switch")).toBeTruthy();
+  });
+
   test("Notificações: no phone gets them yet, so the row opens the phone app with a code", async () => {
     await go(seedState(), "settings/notifications");
     // How to turn them on is the ⓘ's, as on the rows beside it; the button keeps the name's line.

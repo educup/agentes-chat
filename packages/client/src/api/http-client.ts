@@ -2263,6 +2263,11 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       prefs: (orgId) => request<NoticePrefs>(`${org(orgId)}/notification-prefs`),
       setPref: (orgId, category, on) =>
         request<NoticePrefs>(`${org(orgId)}/notification-prefs`, { method: "PUT", json: { category, on } }),
+      setMentionsAndRequestsOnly: (orgId, on) =>
+        request<NoticePrefs>(`${org(orgId)}/notification-prefs`, {
+          method: "PUT",
+          json: { mentionsAndRequestsOnly: on },
+        }),
       askAdmins: (orgId, ask) => request<{ sent: number }>(`${org(orgId)}/admin-asks`, { json: ask }),
       talkAsks: (orgId, channelId) => request<{ asks: TalkAsk[] }>(`${org(orgId)}/channels/${channelId}/talk-asks`),
       askToTalk: (orgId, input) => request<TalkAsk>(`${org(orgId)}/talk-asks`, { json: input }),

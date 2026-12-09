@@ -1950,6 +1950,7 @@
     }
   },
   "desktopNotice": {
+    "issue_assigned": "작업이 할당되었습니다",
     "mention": "나를 멘션했어요",
     "dm": "새 다이렉트 메시지",
     "agent_reply": "에이전트가 답장했어요",
@@ -2238,6 +2239,8 @@
     }
   },
   "noticePrefs": {
+    "mentionsAndRequestsOnly": "멘션과 요청만",
+    "mentionsAndRequestsHelp": "사람이 보낸 다이렉트 메시지는 @로 멘션할 때만 알림이 옵니다. 에이전트의 질문과 승인 요청도 알림이 옵니다.",
     "whereTitle": "받을 곳",
     "whatTitle": "알림 받을 항목",
     "browser": "이 브라우저",

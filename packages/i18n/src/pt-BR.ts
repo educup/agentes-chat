@@ -2165,6 +2165,7 @@ export const ptBR = {
   /** The desktop app's right click (lib/context-menu.ts). */
   // The desktop app's notifications while its window is in the background (lib/desktop.ts `desktopNotice`).
   desktopNotice: {
+    issue_assigned: "Uma tarefa foi atribuída a você",
     mention: "Mencionaram você",
     dm: "Mensagem direta nova",
     agent_reply: "Um agente respondeu",
@@ -2460,6 +2461,9 @@ export const ptBR = {
     },
   },
   noticePrefs: {
+    mentionsAndRequestsOnly: "Só menções e pedidos",
+    mentionsAndRequestsHelp:
+      "Mensagens diretas de pessoas só avisam se mencionarem você com @. Perguntas dos agentes e aprovações também avisam.",
     whereTitle: "Onde chegam",
     whatTitle: "O que avisa",
     browser: "Este navegador",

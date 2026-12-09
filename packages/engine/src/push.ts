@@ -97,11 +97,12 @@ type NotificationRow = typeof notifications.$inferSelect;
 
 /** Whether a notification should be on the person's devices (now), given their choices in its workspace. */
 export function pushWorthy(
-  row: Pick<NotificationRow, "kind" | "waiting" | "readAt" | "doneAt" | "snoozedUntil">,
+  row: Pick<NotificationRow, "kind" | "waiting" | "readAt" | "doneAt" | "snoozedUntil"> &
+    Partial<Pick<NotificationRow, "latest">>,
   now: Date,
   prefs: NoticePrefs = {},
 ): boolean {
-  if (!noticeOn(prefs, row.kind, row.waiting)) return false;
+  if (!noticeOn(prefs, row.kind, row.waiting, row.latest)) return false;
   if (row.readAt || row.doneAt) return false;
   return !(row.snoozedUntil && row.snoozedUntil.getTime() > now.getTime());
 }

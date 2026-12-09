@@ -538,14 +538,9 @@ export function RealtimeProvider({
       if (isNotificationEvent(event)) settleShownPushes(orgId, event, notificationAudience().mine);
       // In the desktop app: what a phone would get pushed, shown by the app while its window is in the background,
       // unless the person turned that kind off (`alert`, ADR 0071 §8).
-      if (
-        isNotificationEvent(event) &&
-        event.type === "notification.upserted" &&
-        event.alert !== false &&
-        inDesktopApp()
-      ) {
+      if (isNotificationEvent(event) && event.type === "notification.upserted" && inDesktopApp()) {
         const agentName = (id: string) => qc.getQueryData<Agent[]>(keys.agents(orgId))?.find((a) => a.id === id)?.name;
-        const notice = desktopNotice(tRef.current, orgId, event.notification, agentName);
+        const notice = desktopNotice(tRef.current, orgId, event.notification, agentName, event);
         if (notice)
           void thisMac
             .notify(

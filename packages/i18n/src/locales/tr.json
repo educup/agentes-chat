@@ -2026,6 +2026,7 @@
     }
   },
   "desktopNotice": {
+    "issue_assigned": "Size bir görev atandı",
     "mention": "Sizden bahsedildi",
     "dm": "Yeni doğrudan mesaj",
     "agent_reply": "Bir ajan yanıt verdi",
@@ -2314,6 +2315,8 @@
     }
   },
   "noticePrefs": {
+    "mentionsAndRequestsOnly": "Yalnızca bahsetmeler ve istekler",
+    "mentionsAndRequestsHelp": "Kişilerden gelen doğrudan mesajlar yalnızca @ ile sizden bahsedildiğinde bildirilir. Ajan soruları ve onay istekleri de bildirilir.",
     "whereTitle": "Nereye gelir",
     "whatTitle": "Neler bildirim gönderir",
     "browser": "Bu tarayıcı",

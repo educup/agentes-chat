@@ -2182,6 +2182,7 @@
     }
   },
   "desktopNotice": {
+    "issue_assigned": "Przypisano Ci zadanie",
     "mention": "Ktoś cię wspomniał",
     "dm": "Nowa wiadomość bezpośrednia",
     "agent_reply": "Agent odpowiedział",
@@ -2470,6 +2471,8 @@
     }
   },
   "noticePrefs": {
+    "mentionsAndRequestsOnly": "Tylko wzmianki i prośby",
+    "mentionsAndRequestsHelp": "Prywatne wiadomości od osób powiadamiają tylko przy wzmiance z @. Pytania agentów i prośby o zatwierdzenie też powiadamiają.",
     "whereTitle": "Gdzie trafiają",
     "whatTitle": "O czym cię powiadamiać",
     "browser": "Ta przeglądarka",

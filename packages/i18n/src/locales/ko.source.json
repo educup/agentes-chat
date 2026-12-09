@@ -4978,6 +4978,9 @@
   "onboarding.member.laterShort": {
     "value": "Not now"
   },
+  "desktopNotice.issue_assigned": {
+    "value": "A task was assigned to you"
+  },
   "desktopNotice.mention": {
     "value": "You were mentioned"
   },
@@ -5733,6 +5736,12 @@
   },
   "rightHandApprovals.card.undoSettings": {
     "value": "Undo puts the settings back. It lasts until {{until}}."
+  },
+  "noticePrefs.mentionsAndRequestsOnly": {
+    "value": "Only mentions and requests"
+  },
+  "noticePrefs.mentionsAndRequestsHelp": {
+    "value": "Direct messages from people alert you only if they @mention you. Agent questions and approvals still alert you."
   },
   "noticePrefs.whereTitle": {
     "value": "Where they arrive"

@@ -2104,6 +2104,7 @@
     }
   },
   "desktopNotice": {
+    "issue_assigned": "Ti è stata assegnata un’attività",
     "mention": "Ti hanno menzionato",
     "dm": "Nuovo messaggio diretto",
     "agent_reply": "Un agente ha risposto",
@@ -2392,6 +2393,8 @@
     }
   },
   "noticePrefs": {
+    "mentionsAndRequestsOnly": "Solo menzioni e richieste",
+    "mentionsAndRequestsHelp": "I messaggi diretti delle persone ti avvisano solo se ti menzionano con @. Ricevi avvisi anche per domande degli agenti e approvazioni.",
     "whereTitle": "Dove arrivano",
     "whatTitle": "Cosa ti notifica",
     "browser": "Questo browser",

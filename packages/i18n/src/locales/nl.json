@@ -2031,6 +2031,7 @@
     }
   },
   "desktopNotice": {
+    "issue_assigned": "Er is een taak aan je toegewezen",
     "mention": "Je bent vermeld",
     "dm": "Nieuw direct bericht",
     "agent_reply": "Een agent heeft geantwoord",
@@ -2319,6 +2320,8 @@
     }
   },
   "noticePrefs": {
+    "mentionsAndRequestsOnly": "Alleen vermeldingen en verzoeken",
+    "mentionsAndRequestsHelp": "Privéberichten van mensen melden zich alleen bij een @vermelding. Vragen van agents en goedkeuringen geven ook een melding.",
     "whereTitle": "Waar ze binnenkomen",
     "whatTitle": "Waarover je meldingen krijgt",
     "browser": "Deze browser",
