@@ -47,6 +47,8 @@ export interface EnvVarDefinition {
 const DSN = /^https?:\/\/[^@/\s]+@[^/\s]+\/(?:[^\s]*\/)?\d+$/;
 const DSN_MESSAGE = "must be a DSN such as https://<key>@errors.example.com/1";
 
+const DEFAULT_RELEASES_REPO = "educup/agentes-chat";
+
 /** `host=secret` pairs: a bare lower-case host name, and a secret of 32 characters or more with no comma or space. */
 const HOST_NAME = "[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*";
 const HOST_SECRET = `${HOST_NAME}=[^\\s,]{32,}`;
@@ -1315,7 +1317,7 @@ export const envVars = {
     schema: z
       .string()
       .regex(/^[\w.-]+\/[\w.-]+$/, "must be owner/repo")
-      .default("agentes-chat/agentes-chat"),
+      .default(DEFAULT_RELEASES_REPO),
     description:
       "GitHub repository (`owner/repo`) whose releases tagged `desktop-v<version>` hold the desktop app, and `v<version>` the packages without Docker.",
     section: "Sandbox",

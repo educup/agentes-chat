@@ -397,13 +397,15 @@ describe("proxied thumbnails", () => {
     });
     try {
       const omitted = await Promise.race(requests);
-      expect(omitted.result).toMatchObject({ title: "A post", image: null });
+      expect(omitted.result).toMatchObject({ title: "A post", image: null, thumbnailPending: true });
       expect(started).toBe(slots);
       hold.resolve();
       const results = await Promise.all(requests);
       expect(results.filter(({ result }) => result?.image)).toHaveLength(slots + queued);
       expect(maxActive).toBe(slots);
-      expect((await omitted.service.preview(omitted.workspace, page))?.image).toBeTruthy();
+      const retried = await omitted.service.preview(omitted.workspace, page);
+      expect(retried?.image).toBeTruthy();
+      expect(retried?.thumbnailPending).toBeUndefined();
     } finally {
       hold.resolve();
       await Promise.allSettled(requests);

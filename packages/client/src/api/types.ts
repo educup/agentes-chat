@@ -3995,6 +3995,8 @@ export interface LinkPreview {
   siteName: string | null;
   /** A local thumbnail path. Clients discard absolute image URLs returned by older servers. */
   image: string | null;
+  /** The server deferred the thumbnail and may have it on a retry. */
+  thumbnailPending?: true;
   /** Legacy field. The apps use their own site icon. */
   icon: string | null;
 }

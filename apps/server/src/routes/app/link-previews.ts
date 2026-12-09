@@ -16,6 +16,10 @@ const LinkPreview = z
     description: z.string().nullable().openapi({ description: "Outside text." }),
     siteName: z.string().nullable().openapi({ description: "`og:site_name`, or the oEmbed provider's name." }),
     image: z.string().nullable().openapi({ description: "A thumbnail path on this server, or null." }),
+    thumbnailPending: z
+      .literal(true)
+      .optional()
+      .openapi({ description: "The thumbnail queue is busy. Retry shortly." }),
     icon: z.string().nullable().openapi({ description: "Reserved for older clients. Always null." }),
   })
   .openapi("LinkPreview");

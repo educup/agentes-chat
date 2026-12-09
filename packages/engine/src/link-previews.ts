@@ -18,6 +18,8 @@ export interface LinkPreview {
   siteName: string | null;
   /** https only, absolute. */
   image: string | null;
+  /** The thumbnail queue was busy. The apps can retry while showing the card. */
+  thumbnailPending?: true;
   /** The page's declared icon (`apple-touch-icon` first, else the largest `icon`): https only, absolute. */
   icon: string | null;
 }
@@ -184,7 +186,8 @@ export function createLinkPreviews(deps: LinkPreviewDeps = {}): LinkPreviews {
               thumbnails.set(image, { workspaceId, url, image: bytes, expires: now() + LINK_PREVIEW_LIMITS.keptMs });
             }
             const preview = { ...value, image, icon: null };
-            if (bytes !== undefined) keep(key, preview);
+            if (bytes === undefined) return { ...preview, thumbnailPending: true as const };
+            keep(key, preview);
             return preview;
           })
           .finally(() => loading.delete(key));

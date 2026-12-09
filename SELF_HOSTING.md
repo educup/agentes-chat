@@ -232,12 +232,7 @@ sign-in. The servers the app opens are also listed in **Settings › This Mac �
 - **Linux, a server or a VM:** **Settings › Devices › Connect a device** shows the command, and
   Agent computers below explains it.
 
-Unless it has builds of its own (`DESKTOP_RELEASES_TOKEN`), the page that offers the app (Settings ›
-Devices, and onboarding's computer step) asks agentes.chat for its newest version as it opens, from
-your browser or the app's window: the request names the system and, like any request a page makes to
-another site, carries this instance's address (its `Origin` header) and the browser's IP. The app asks
-agentes.chat for its own updates when it starts and every 6 hours, naming its system and processor (its
-version too, when it installs one). On Linux the AppImage updates itself; a deb downloads the new deb.
+Download links in **Settings › Devices** and onboarding use this server's release endpoints. To make builds available, set `DESKTOP_RELEASES_TOKEN` to a GitHub token with read-only contents access to the release repository. `DESKTOP_RELEASES_REPO` defaults to `educup/agentes-chat`. Set it explicitly if you publish your own builds elsewhere. The server reads `desktop-v*` releases for desktop downloads and `v*` releases for native server packages. Release downloads are unavailable when the token is unset. The EducUp desktop app's automatic update checks and installs are disabled.
 
 </details>
 

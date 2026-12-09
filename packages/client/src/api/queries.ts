@@ -9970,24 +9970,38 @@ export function useGifSearch(
 /** How long a link's card is kept by the app: the server keeps it a day, and a page's words rarely change. */
 const LINK_PREVIEW_KEPT_MS = 60 * 60_000;
 
-/**
- * The card of an address in a message (ADR 0278), read through our server; null while it comes, when there is nothing
- * to show, and where this server has no previews. Asked once an hour at most per address and message, never again on a
- * refusal.
- */
-export function useLinkPreview(orgId: string | null | undefined, url: string, messageId: string): LinkPreview | null {
-  const api = useApi();
-  const { data } = useQuery({
-    queryKey: keys.linkPreview(orgId ?? "", url, messageId),
-    queryFn: () => part(api, "links").preview(orgId ?? "", url, messageId),
+type LinkPreviewQueryData = { preview: LinkPreview | null; thumbnailRetries: number };
+
+export const linkPreviewQuery = (api: ApiClient, orgId: string, url: string, messageId: string) =>
+  queryOptions({
+    queryKey: keys.linkPreview(orgId, url, messageId),
+    queryFn: async ({ client, queryKey }): Promise<LinkPreviewQueryData> => {
+      const previous = client.getQueryState<LinkPreviewQueryData>(queryKey);
+      const result = await part(api, "links").preview(orgId, url, messageId);
+      const stillPending =
+        result.preview?.thumbnailPending &&
+        previous?.data?.preview?.thumbnailPending &&
+        Date.now() - previous.dataUpdatedAt < LINK_PREVIEW_KEPT_MS;
+      return { ...result, thumbnailRetries: stillPending ? (previous.data.thumbnailRetries ?? 0) + 1 : 0 };
+    },
     enabled: Boolean(orgId && api.links),
     staleTime: LINK_PREVIEW_KEPT_MS,
     gcTime: LINK_PREVIEW_KEPT_MS,
     retry: false,
+    refetchInterval: ({ state }) =>
+      state.data?.preview?.thumbnailPending && !state.error && state.data.thumbnailRetries < 2 ? 3_000 : false,
     refetchOnWindowFocus: false,
     // A card that doesn't come is no error the person needs to see.
     meta: { quiet: true },
   });
+
+/**
+ * The card of an address in a message (ADR 0278), read through our server; null while it comes, when there is nothing
+ * to show, and where this server has no previews. Kept for an hour, with two short retries if the thumbnail queue
+ * is busy.
+ */
+export function useLinkPreview(orgId: string | null | undefined, url: string, messageId: string): LinkPreview | null {
+  const { data } = useQuery(linkPreviewQuery(useApi(), orgId ?? "", url, messageId));
   return data?.preview ?? null;
 }
 
