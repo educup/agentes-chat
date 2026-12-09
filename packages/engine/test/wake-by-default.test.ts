@@ -146,8 +146,9 @@ describe("the judge is asked what must not wake", () => {
   test("a direct address ranks ahead of credits both before and after it", async () => {
     const judge = createFakeJudge(() => 0.5);
     const credits = Array.from({ length: 4 }, (_, i) => `The notes came from @qa, section ${i}.`);
-    const request = "@qa: please verify the inventory.";
-    const body = ["x".repeat(4100), ...credits, request, ...credits].join("\n");
+    const request = "@qa please review the deployment today.";
+    const earlier = "The smoke test results are from @qa.";
+    const body = ["x".repeat(4100), earlier, ...credits, request, ...credits].join("\n");
     await mentionNeedsNothing(judge, {
       orgId: "o",
       body,
@@ -156,6 +157,30 @@ describe("the judge is asked what must not wake", () => {
     });
     const excerpts = judge.calls[0]?.state.named_in as Record<string, string[]>;
     expect(excerpts.nothing_0?.[0]).toBe(request);
+    expect(excerpts.nothing_0).toContain(earlier);
+  });
+
+  test("a report with many targets gives each address room past its handle", async () => {
+    const judge = createFakeJudge(() => 0.5);
+    const targets = Array.from({ length: 80 }, (_, i) => ({
+      agentId: `id-${i}`,
+      handle: `deployment-review-assignee-${i}`,
+      name: `QA ${i}`,
+      role: null,
+    }));
+    const body = [
+      "x".repeat(4100),
+      ...targets.map(
+        ({ handle }) => `@${handle} check the canary against the signed release notes and report the verdict.`,
+      ),
+    ].join("\n");
+    await mentionNeedsNothing(judge, { orgId: "o", body, author: "@dev", targets });
+    const excerpts = judge.calls[0]?.state.named_in as Record<string, string[]>;
+    for (const [i, { handle }] of targets.entries()) {
+      expect(excerpts[`nothing_${i}`]?.[0]).toContain(`@${handle} check the canary`);
+      expect(excerpts[`nothing_${i}`]?.[0]).toContain("report the verdict.");
+    }
+    expect(Object.values(excerpts).flat().join("").length).toBeLessThanOrEqual(80 * 153);
   });
 });
 

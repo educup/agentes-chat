@@ -689,17 +689,19 @@ type ResolvedMention = { agentId: string; at: number };
 const EXCERPT_BEFORE = 64;
 const EXCERPT_AFTER = 216;
 const EXCERPT_BUDGET = 2400;
+const EXCERPT_SHARE_MIN = 153;
 const EXCERPTS_PER_TARGET = 4;
 
 /** A punctuation or line-opening cue moves an occurrence up, without deciding whether it is actually a request. */
 function mentionPriority(body: string, at: number): number {
-  const tail = body.slice(at, at + EXCERPT_AFTER).split("\n", 1)[0] ?? "";
-  if (/^@[\w-]+[:：]/.test(tail)) return 3;
-  if (/^@[\w-]+[,，]/.test(tail)) return 2;
   const before = body.slice(Math.max(0, at - EXCERPT_BEFORE), at);
   const startsLine = at <= EXCERPT_BEFORE || before.includes("\n");
   const lead = before.slice(before.lastIndexOf("\n") + 1);
-  return (startsLine && /^\s*(?:[-*•]\s+)?$/.test(lead)) || /[?？]/.test(tail) ? 1 : 0;
+  if (startsLine && /^\s*(?:[-*•]\s+)?$/.test(lead)) return 4;
+  const tail = body.slice(at, at + EXCERPT_AFTER).split("\n", 1)[0] ?? "";
+  if (/^@[\w-]+[:：]/.test(tail)) return 3;
+  if (/^@[\w-]+[,，]/.test(tail)) return 2;
+  return /[?？]/.test(tail) ? 1 : 0;
 }
 
 function mentionWindow(body: string, at: number, budget: number): string {
@@ -721,12 +723,29 @@ function mentionExcerpts(body: string, targets: { agentId: string }[], mentions:
     byAgent.get(agentId)?.ranked.push({ at, priority: mentionPriority(body, at) });
   const groups = [...byAgent.values()].filter(({ ranked }) => ranked.length > 0);
   if (groups.length === 0) return {};
-  for (const { ranked } of groups) ranked.sort((a, b) => b.priority - a.priority || b.at - a.at);
+  for (const group of groups) {
+    group.ranked.sort((a, b) => b.priority - a.priority || b.at - a.at);
+    const seen = new Set<string>();
+    const distinct = [];
+    for (const candidate of group.ranked) {
+      // Reports often repeat the same credit, changing only a section or issue number.
+      const signature = mentionWindow(body, candidate.at, EXCERPT_BEFORE + EXCERPT_AFTER)
+        .toLowerCase()
+        .replace(/\d+/g, "#")
+        .replace(/\s+/g, " ");
+      if (seen.has(signature)) continue;
+      seen.add(signature);
+      distinct.push(candidate);
+      if (distinct.length === EXCERPTS_PER_TARGET) break;
+    }
+    group.ranked = distinct;
+  }
 
   const excerpts: Record<string, string[]> = {};
-  const firstShare = Math.floor(EXCERPT_BUDGET / groups.length);
-  const extraShares = EXCERPT_BUDGET % groups.length;
-  let remaining = EXCERPT_BUDGET;
+  const budget = Math.max(EXCERPT_BUDGET, EXCERPT_SHARE_MIN * groups.length);
+  const firstShare = Math.floor(budget / groups.length);
+  const extraShares = budget % groups.length;
+  let remaining = budget;
   for (const [i, { ranked, key }] of groups.entries()) {
     const at = ranked[0]?.at;
     if (at === undefined) continue;
