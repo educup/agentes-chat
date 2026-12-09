@@ -208,7 +208,7 @@ export const Job = z
     status: z.enum(schema.outboxStatusEnum.enumValues),
     attempts: Count,
     maxAttempts: Count,
-    nextAttemptAt: Time,
+    nextAttemptAt: Time.nullable().openapi({ description: "An upcoming attempt whose timing is public." }),
     lockedUntil: Time.nullable().openapi({ description: "While `processing`: its worker's lease." }),
     lockedBy: z.string().nullable().openapi({ description: "The worker that last claimed it." }),
     lastError: z
@@ -821,7 +821,7 @@ const askJson = (ask: Found<typeof operatorRunTrace>["asks"][number]) => ({
 
 export const jobJson = (job: Found<typeof operatorRunTrace>["jobs"][number]) => ({
   ...job,
-  nextAttemptAt: job.nextAttemptAt.toISOString(),
+  nextAttemptAt: iso(job.nextAttemptAt),
   lockedUntil: iso(job.lockedUntil),
   createdAt: job.createdAt.toISOString(),
   completedAt: iso(job.completedAt),

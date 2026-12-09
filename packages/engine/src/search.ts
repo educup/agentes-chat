@@ -38,6 +38,7 @@ import { isQuietNotice } from "./notices";
 import { can, requirePermission } from "./organizations";
 import { enqueue } from "./outbox";
 import { personalAgentOwners, visibleMessageSql } from "./personal-agents/activity";
+import { publicUsageBody } from "./personal-agents/plan-quotas";
 import { personalScopeOf } from "./personal-agents/reach";
 import { rightHandId } from "./right-hand";
 import { isRoutineRoomKey, routineInstructionSql } from "./routine-brief";
@@ -84,7 +85,7 @@ registerDocumentBuilder("message", async (db, orgId, id) => {
     kind: "message",
     sourceId: m.id,
     channelIds: [m.channelId],
-    body: m.body,
+    body: publicUsageBody(m.body, m.meta),
     modelAgentId: m.authorAgentId,
     createdAt: m.createdAt,
   };

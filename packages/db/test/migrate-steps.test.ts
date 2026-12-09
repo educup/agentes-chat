@@ -231,3 +231,34 @@ test("the gateway usage column is added on a fresh database and after the fork's
     }
   }
 }, 180_000);
+
+test("existing quota deadlines become durably private when the outbox column is added", async () => {
+  const at = migrations.findIndex((m) => m.sql.some((s) => s.includes('ADD COLUMN "usage_deadline"')));
+  expect(at).toBeGreaterThan(0);
+  const pg = new PGlite({ extensions: { vector } });
+  const db = drizzle(pg);
+  const retimed = crypto.randomUUID();
+  const ordinary = crypto.randomUUID();
+  const scheduled = "2026-12-09T18:30:00.000Z";
+  try {
+    await migrateInSteps(db, migrationsFolder, at);
+    await pg.query(
+      `insert into outbox (id, kind, status, payload, next_attempt_at)
+       values ($1, 'agent_run.execute', 'failed', '{"usageDeadline":{"source":"plan"}}', $3),
+              ($2, 'agent_run.execute', 'pending', '{}', $3)`,
+      [retimed, ordinary, scheduled],
+    );
+    await migrateInSteps(db, migrationsFolder, at + 1);
+    const { rows } = await pg.query(
+      `select id, usage_deadline, next_attempt_at = $3::timestamptz as deadline_kept
+       from outbox where id in ($1, $2) order by id = $1 desc`,
+      [retimed, ordinary, scheduled],
+    );
+    expect(rows).toEqual([
+      { id: retimed, usage_deadline: { protected: true }, deadline_kept: true },
+      { id: ordinary, usage_deadline: null, deadline_kept: true },
+    ]);
+  } finally {
+    await pg.close();
+  }
+}, 180_000);

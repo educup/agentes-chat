@@ -111,8 +111,8 @@ export async function operatorNotifications(db: Database, orgId: string, query: 
     names.length === 0
       ? []
       : await selectJobs(db).where(inArray(outbox.dedupeKey, names)).orderBy(asc(outbox.createdAt), asc(outbox.id));
-  const pushes = new Map<string, ReturnType<typeof jobOf>[]>();
-  for (const job of sent) getOrMake(pushes, job.dedupe?.split(":")[1] ?? "", () => []).push(jobOf(job));
+  const pushes = new Map<string, Awaited<ReturnType<typeof jobOf>>[]>();
+  for (const job of sent) getOrMake(pushes, job.dedupe?.split(":")[1] ?? "", () => []).push(await jobOf(db, job));
 
   return {
     notifications: page.items.map(({ source, actors, ...n }) => ({

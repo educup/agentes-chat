@@ -2,6 +2,7 @@ import { plainLine } from "@agenteschat/ui/markdown";
 import { cutText } from "./format";
 import { appAuthorOf } from "./integrations/author";
 import { type MessageMedia, mediaOf } from "./media";
+import { publicUsageBody, publicUsageMeta } from "./personal-agents/plan-quotas";
 
 /** Length of a channel's last-message preview (plain text). */
 export const CHANNEL_PREVIEW_LENGTH = 140;
@@ -72,7 +73,7 @@ export const readableBody = (body: string, meta: Record<string, unknown> | null 
   if (voice) return voice.text ?? "";
   if (offlineWaitMeta(meta)) return OFFLINE_WAIT_WORDS;
   const notice = meta?.notice as { kind?: unknown; refs?: { answer?: unknown } } | undefined;
-  if (!notice || typeof notice !== "object") return body;
+  if (!notice || typeof notice !== "object") return meta ? publicUsageBody(body, meta) : body;
   if (notice.kind === "routine_handoff" || notice.kind === "talker_reply" || notice.kind === "github_event")
     return body;
   return notice.kind === "consult_reply" && typeof notice.refs?.answer === "string" ? notice.refs.answer : "";
@@ -127,6 +128,7 @@ export function previewMeta(meta: Record<string, unknown> | null | undefined): P
   if (!meta) return null;
   const safeWait = offlineWaitMeta(meta);
   if (safeWait) meta = { ...meta, ...safeWait };
+  meta = publicUsageMeta(meta);
   const out: PreviewMeta = {};
   if (typeof meta.bodyCode === "string") out.bodyCode = meta.bodyCode;
   const media = mediaOf(meta);

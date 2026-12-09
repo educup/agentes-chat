@@ -26,6 +26,7 @@ const { agentRuns, agents, dashboards, dashboardWidgets, routineRuns, routines }
 export interface WidgetRunWait extends WidgetWaitView {
   runId: string;
   waitId: string | null;
+  resetKey: string | null;
   orgId: string;
   agentId: string;
   triggerMessageId: string;
@@ -61,6 +62,7 @@ export async function widgetRunWaits(db: Executor, routineIds: readonly string[]
       code: wait("code"),
       source: wait("source"),
       resetsAt: wait("resetsAt"),
+      resetKey: wait("resetKey"),
       waitId: wait("waitId"),
       scope: wait("scope"),
       plan: wait("plan"),
@@ -108,6 +110,7 @@ export async function widgetRunWaits(db: Executor, routineIds: readonly string[]
         ...view,
         runId: r.runId,
         waitId: r.waitId,
+        resetKey: r.resetKey,
         orgId: r.orgId,
         agentId: r.agentId,
         triggerMessageId: r.triggerMessageId,

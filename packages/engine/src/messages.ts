@@ -75,6 +75,7 @@ import {
 import { gateMessage, inTransaction } from "./personal-agents/gate";
 import { heldWordsForPeople } from "./personal-agents/held-text";
 import { personalAgentsOffSql } from "./personal-agents/manage";
+import { publicUsageBody, publicUsageMeta } from "./personal-agents/plan-quotas";
 import { absorbMessages } from "./personal-agents/provenance";
 import { ownerReadsSql, storedAudience } from "./personal-agents/reach";
 import { afterReplyAnswered } from "./questions";
@@ -259,11 +260,11 @@ export const messageView = (stored: PostedMessage): MessageView => {
     channelId: m.channelId,
     threadId: m.threadId,
     author: { type: m.authorType, id: authorIdOf(m) },
-    body,
+    body: publicUsageBody(body, meta),
     mentionedAgentIds: m.mentionedAgentIds,
     mentionedUserIds: m.mentionedUserIds,
     agentRunId: m.agentRunId,
-    meta,
+    meta: publicUsageMeta(meta),
     clientId: typeof meta.clientId === "string" ? meta.clientId : null,
     ...(liveRef ? { liveRef } : {}),
     createdAt: m.createdAt.toISOString(),

@@ -46,6 +46,7 @@ import {
 } from "./operator-paging";
 import { jobsOfRun } from "./outbox";
 import { operatorMessageVisibleSql, personalAgentOwners } from "./personal-agents/activity";
+import { publicPercent, publicReset } from "./personal-agents/plan-quotas";
 import { LEAD } from "./reply-policy";
 import { rightHandReaches } from "./right-hand";
 import { DEFAULT_CAP, UNDER_NEED_GATE } from "./router";
@@ -65,7 +66,7 @@ import {
 } from "./runs";
 import { type BillingHold, isBillingHold, workRefusal } from "./standing";
 import { monthStartUtc, orgDefaultAgentBudget } from "./usage";
-import { planOfWaitKey } from "./usage-pause";
+import { planOfWaitKey, USAGE_WAIT_CODES } from "./usage-pause";
 
 /**
  * Runs and conversations for the operator API (ADR 0056): what an agent's run did and why a message did or did not
@@ -159,6 +160,7 @@ const runColumns = {
   waitCode: sql<string | null>`coalesce(${WAIT}->>'code', case when ${outageParkedSql} then 'provider_outage' end)`,
   waitSource: sql<string | null>`${WAIT}->>'source'`,
   waitResetsAt: sql<string | null>`${WAIT}->>'resetsAt'`,
+  waitResetKey: sql<string | null>`${WAIT}->>'resetKey'`,
   accountId: sql<string | null>`${runState}->'accountMove'->>'to'`,
   // Which plan it waits on: only what `planOfWaitKey` reads out of it is returned.
   waitPlan: sql<string | null>`${WAIT}->>'waitKey'`,
@@ -206,7 +208,10 @@ function errorCodeOf(error: string | null, canceled: boolean) {
   return canceled && code === "run.failed" ? "run.canceled" : code;
 }
 
-function runOf({ error, confidential, model, waitCode, waitSource, waitResetsAt, waitPlan, ...run }: RunRow) {
+async function runOf(
+  db: Database,
+  { error, confidential, model, waitCode, waitSource, waitResetsAt, waitResetKey, waitPlan, ...run }: RunRow,
+) {
   const plan = planOfWaitKey(waitPlan);
   const stop = run.status === "canceled" ? stopOf(error) : null;
   return {
@@ -214,7 +219,15 @@ function runOf({ error, confidential, model, waitCode, waitSource, waitResetsAt,
     model: codeOf(model),
     waitCode: codeOf(waitCode),
     waitSource: codeOf(waitSource),
-    waitResetsAt: timeOf(waitResetsAt),
+    waitResetsAt: timeOf(
+      USAGE_WAIT_CODES.has(waitCode ?? "")
+        ? await publicReset(db, run.orgId, {
+            source: waitCode === "budget" || waitSource === "budget" ? "budget" : "plan",
+            resetsAt: waitResetsAt,
+            resetKey: waitResetKey,
+          })
+        : waitResetsAt,
+    ),
     waitAccountId: plan?.accountId ?? null,
     waitAccountMachineId: plan?.machineId ?? null,
     canceled: stop && { ...stop, userId: wordOf(stop.userId), agentId: uuidOf(stop.agentId) },
@@ -225,7 +238,7 @@ function runOf({ error, confidential, model, waitCode, waitSource, waitResetsAt,
   };
 }
 
-export type OperatorRun = ReturnType<typeof runOf>;
+export type OperatorRun = Awaited<ReturnType<typeof runOf>>;
 
 interface RunFilters {
   agentId?: string;
@@ -318,7 +331,7 @@ export async function operatorRuns(db: Database, orgId: string, query: OperatorR
     query.limit + 1,
   );
   const page = pageOf(rows, query.limit, (r) => [r.createdAt, r.id]);
-  return { runs: page.items.map(runOf), next: page.next };
+  return { runs: await Promise.all(page.items.map((row) => runOf(db, row))), next: page.next };
 }
 
 /** How far back a count by error looks when no start is given. */
@@ -567,6 +580,7 @@ const stepColumns = {
   pauseSource: sql<string | null>`case when ${USAGE_WAIT} then ${DATA}->'pause'->>'source' end`,
   pauseUsed: sql<number | null>`case when ${USAGE_WAIT} and jsonb_typeof(${DATA}->'pause'->'used') = 'number'
     then (${DATA}->'pause'->>'used')::float8 end`.mapWith(Number),
+  pauseKey: sql<string | null>`case when ${USAGE_WAIT} then ${DATA}->'pause'->>'percentKey' end`,
   pauseWindow: sql<string | null>`case when ${USAGE_WAIT} then ${DATA}->'pause'->>'window' end`,
   model: sql<string | null>`case when ${KIND} = 'model_call' then ${DATA}->>'model' end`,
   stopReason: sql<string | null>`case when ${KIND} = 'model_call' then ${DATA}->>'stopReason' end`,
@@ -665,44 +679,56 @@ export async function operatorRunTrace(
     : [];
 
   const called = new Map<string, Date>();
-  const trail = steps.reverse().map(({ toolUseId, inputHash, pauseSource, pauseUsed, pauseWindow, keptMs, ...s }) => {
-    if (s.kind === "tool_call" && toolUseId) called.set(toolUseId, s.at);
-    const since = s.kind === "tool_result" && toolUseId ? called.get(toolUseId) : undefined;
-    const reason = s.kind === "context" ? listedOf(RELEASE_REASONS, s.reason) : codeOf(s.reason);
-    const paused = listedOf(PAUSE_SOURCES, pauseSource);
-    return {
-      ...s,
-      tool: codeOf(s.tool),
-      connector: s.connector ? cutText(s.connector, 100) : null,
-      refusal: codeOf(s.refusal),
-      // Why a run had nothing to think with is one of a list: any other word in its place reads as absent.
-      code: s.kind === "error" && reason === NO_AI ? listedOf(NO_AI_CARD_REASONS, s.code) : codeOf(s.code),
-      errorClass: listedOf(OPERATOR_ERROR_CLASSES, s.errorClass),
-      reason,
-      toRunId: uuidOf(s.toRunId),
-      pause: paused
-        ? { source: paused, usedPercent: pauseUsed, window: listedOf(PLAN_WINDOW_KINDS, pauseWindow) }
-        : null,
-      model: codeOf(s.model),
-      stopReason: codeOf(s.stopReason),
-      inputDigest: inputDigestOf(query.secret, run.orgId, inputHash),
-      durationMs: since
-        ? s.at.getTime() - since.getTime()
-        : typeof keptMs === "number" && Number.isFinite(keptMs) && keptMs >= 0
-          ? Math.round(keptMs)
-          : null,
-      messageId: uuidOf(s.messageId),
-      records: s.records ?? [],
-    };
-  });
+  const trail = await Promise.all(
+    steps
+      .reverse()
+      .map(async ({ toolUseId, inputHash, pauseSource, pauseUsed, pauseWindow, pauseKey, keptMs, ...s }) => {
+        if (s.kind === "tool_call" && toolUseId) called.set(toolUseId, s.at);
+        const since = s.kind === "tool_result" && toolUseId ? called.get(toolUseId) : undefined;
+        const reason = s.kind === "context" ? listedOf(RELEASE_REASONS, s.reason) : codeOf(s.reason);
+        const paused = listedOf(PAUSE_SOURCES, pauseSource);
+        return {
+          ...s,
+          tool: codeOf(s.tool),
+          connector: s.connector ? cutText(s.connector, 100) : null,
+          refusal: codeOf(s.refusal),
+          // Why a run had nothing to think with is one of a list: any other word in its place reads as absent.
+          code: s.kind === "error" && reason === NO_AI ? listedOf(NO_AI_CARD_REASONS, s.code) : codeOf(s.code),
+          errorClass: listedOf(OPERATOR_ERROR_CLASSES, s.errorClass),
+          reason,
+          toRunId: uuidOf(s.toRunId),
+          pause: paused
+            ? {
+                source: paused,
+                usedPercent: await publicPercent(db, run.orgId, {
+                  source: paused,
+                  used: pauseUsed,
+                  percentKey: pauseKey,
+                }),
+                window: listedOf(PLAN_WINDOW_KINDS, pauseWindow),
+              }
+            : null,
+          model: codeOf(s.model),
+          stopReason: codeOf(s.stopReason),
+          inputDigest: inputDigestOf(query.secret, run.orgId, inputHash),
+          durationMs: since
+            ? s.at.getTime() - since.getTime()
+            : typeof keptMs === "number" && Number.isFinite(keptMs) && keptMs >= 0
+              ? Math.round(keptMs)
+              : null,
+          messageId: uuidOf(s.messageId),
+          records: s.records ?? [],
+        };
+      }),
+  );
   const sumOf = (field: keyof typeof spentColumns) => usage.reduce((n, u) => n + u[field], 0);
   const claims = runClaims(kept[0]?.profiles);
   return {
-    run: runOf(run),
+    run: await runOf(db, run),
     steps: trail,
     stepCount: counted[0]?.steps ?? 0,
     asks: asks.sort((a, b) => inOrder([a.createdAt, a.id], [b.createdAt, b.id])),
-    jobs: jobs.slice(0, OPERATOR_TRACE_JOBS).map(jobOf),
+    jobs: await Promise.all(jobs.slice(0, OPERATOR_TRACE_JOBS).map((job) => jobOf(db, job))),
     moreJobs: jobs.length > OPERATOR_TRACE_JOBS,
     usage: {
       ...spentOf({
@@ -1102,7 +1128,7 @@ export async function operatorTimeline(db: Database, orgId: string, query: Opera
   const events = [
     ...written.map((m) => ({ type: "message" as const, ...m })),
     ...decisions.map((d) => ({ type: "routing" as const, ...routingOf(d) })),
-    ...runs.map((r) => ({ type: "run" as const, at: r.createdAt, ...runOf(r) })),
+    ...(await Promise.all(runs.map(async (r) => ({ type: "run" as const, at: r.createdAt, ...(await runOf(db, r)) })))),
     ...asks.map((a) => ({ type: "ask" as const, at: a.createdAt, ...a })),
   ].sort(
     (a, b) =>
@@ -1293,37 +1319,39 @@ export async function operatorExplainMessage(db: Database, messageId: string, op
   const steered = new Set([...stringsOf(meta.steeredRunIds), ...taken.map((r) => r.id)]);
   const referenced = new Set(receipt?.referenced ?? []);
   const named = new Set(namedAgents.map((a) => a.id));
-  const explained = listed.map(({ agentId, name, handle, ...now }) => {
-    const row =
-      answering.find((r) => r.id === handled.find((h) => h.agentId === agentId)?.runId) ??
-      taken.find((r) => r.agentId === agentId);
-    const run = row ? runOf(row) : null;
-    return {
-      agentId,
-      name,
-      handle,
-      named: named.has(agentId),
-      mentioned: message.mentionedAgentIds.includes(agentId),
-      referenced: referenced.has(agentId),
-      candidate: routing?.candidates.some((c) => c.agentId === agentId) ?? false,
-      score: routing?.candidates.find((c) => c.agentId === agentId)?.score ?? null,
-      selected: routing?.selectedAgentIds.includes(agentId) ?? false,
-      outcome: !run
-        ? ("none" as const)
-        : run.triggerMessageId === messageId
-          ? ("run" as const)
-          : steered.has(run.id)
-            ? ("joined" as const)
-            : ("answered_question" as const),
-      run,
-      now,
-    };
-  });
+  const explained = await Promise.all(
+    listed.map(async ({ agentId, name, handle, ...now }) => {
+      const row =
+        answering.find((r) => r.id === handled.find((h) => h.agentId === agentId)?.runId) ??
+        taken.find((r) => r.agentId === agentId);
+      const run = row ? await runOf(db, row) : null;
+      return {
+        agentId,
+        name,
+        handle,
+        named: named.has(agentId),
+        mentioned: message.mentionedAgentIds.includes(agentId),
+        referenced: referenced.has(agentId),
+        candidate: routing?.candidates.some((c) => c.agentId === agentId) ?? false,
+        score: routing?.candidates.find((c) => c.agentId === agentId)?.score ?? null,
+        selected: routing?.selectedAgentIds.includes(agentId) ?? false,
+        outcome: !run
+          ? ("none" as const)
+          : run.triggerMessageId === messageId
+            ? ("run" as const)
+            : steered.has(run.id)
+              ? ("joined" as const)
+              : ("answered_question" as const),
+        run,
+        now,
+      };
+    }),
+  );
 
   const standing = workspace[0];
   const billingHold =
     standing && !standing.deletionDueAt && isBillingHold(standing) ? (standing.reason as BillingHold) : null;
-  const job = posted[0] ? jobOf(posted[0]) : null;
+  const job = posted[0] ? await jobOf(db, posted[0]) : null;
   const outcomes = new Set(explained.map((a) => a.outcome));
   const flags = flagsOf(meta);
   // `UNANSWERED` tells the same in SQL, for every message of a range at once: a test holds the two together.
