@@ -1,5 +1,6 @@
 import type { TFunction } from "i18next";
 import type { Agent, AppNotification } from "../api/types";
+import { formatShortDate } from "./format";
 
 /*
  * Personal agents in the apps (ADR 0283): which are the reader's own, what its owner changes, its hold, and the words
@@ -134,3 +135,12 @@ export function mayAddKeyNow(
   if (agents.some((a) => a === undefined)) return false;
   return mayAddKeyFor(org, agents, personal);
 }
+
+/**
+ * When someone else's personal agent last worked, as its admins see it (ADR 0283 §9): the server sends only its UTC
+ * day, so a day it says, never a time or "2 h ago": "Ativo em 9 dez".
+ */
+export const personalLastActiveText = (t: TFunction, locale: string, day: string) =>
+  t("members.seen", {
+    when: t("members.when.on", { date: formatShortDate(locale, `${day.slice(0, 10)}T12:00:00.000Z`, false, "UTC") }),
+  });

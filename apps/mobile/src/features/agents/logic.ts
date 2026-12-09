@@ -690,8 +690,14 @@ export function personalProfileParts(
  * its work; nothing private for someone else's personal agent or before the agent and the reader are known. `forget`:
  * drop what the cache held of its work.
  */
-export const profileReads = (parts: ReturnType<typeof personalProfileParts>, details: boolean) => ({
+export const profileReads = (
+  parts: ReturnType<typeof personalProfileParts>,
+  details: boolean,
+  /** Its owner, who manages it, or who manages connectors: they may take others' personal connections off it. */
+  takesOff = false,
+) => ({
   access: details && parts.work,
+  othersAccess: details && parts.work && takesOff,
   browser: details && parts.work,
   mailboxes: details && parts.work,
   forYou: parts.work,

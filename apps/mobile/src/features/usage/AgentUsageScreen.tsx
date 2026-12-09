@@ -1,5 +1,5 @@
 import type { AgentPlanUsage } from "@agenteschat/client";
-import { useAgentPlanUsage, useApi } from "@agenteschat/client";
+import { useAgentPlanUsage, useApi, useForgetAgentWork } from "@agenteschat/client";
 import { managesAgent } from "@agenteschat/client/lib/audience";
 import {
   formatMonth,
@@ -54,6 +54,8 @@ export function AgentUsageScreen({ agentId }: { agentId: string }) {
   const parts = personalProfileParts(agent, useMeId());
   const shows = usageScreenOf(parts);
   const usage = useAgentPlanUsage(orgId, agentId, shows === "usage");
+  // Someone else's: what the cache held of its work goes too, its usage included.
+  useForgetAgentWork(orgId, agentId, shows === "ownerOnly");
   const name = agent?.name ?? "";
   // Its owner (or one who holds the role that answers for it, ADR 0085, addendum of 2026-11-21) and who manages it (the
   // server's `canManage`) change what it thinks with, as on its page (the right hand's is each person's own, on its
@@ -70,13 +72,15 @@ export function AgentUsageScreen({ agentId }: { agentId: string }) {
     </View>
   ) : null;
   // Looking at the plans: their usage is looked up again (it comes back as `machine.updated`).
+  // Only where its usage shows: someone else's personal agent asks its plans nothing.
   useEffect(() => {
-    void api.machines.refreshAccountUsage(orgId).catch(() => undefined);
-  }, [api, orgId]);
+    if (shows === "usage") void api.machines.refreshAccountUsage(orgId).catch(() => undefined);
+  }, [api, orgId, shows]);
   // A pull asks the plans for their usage again and reads the agent's month again.
   const pull = usePullRefresh(() => {
+    if (shows !== "usage") return Promise.resolve();
     void api.machines.refreshAccountUsage(orgId).catch(() => undefined);
-    return shows === "usage" ? usage.refetch() : Promise.resolve();
+    return usage.refetch();
   });
   const data = usage.data;
   // Plan accounts in inks, in the order they come (now first); the API in the agent's own color.

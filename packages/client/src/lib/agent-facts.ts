@@ -23,6 +23,9 @@ export interface AgentFact {
   value: string;
 }
 
+/** A UTC day alone ("2026-12-09"), as the server sends someone else's personal agent's last activity. */
+const DAY_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+
 /** This month's usage on a facts page, web and phone alike: what thinks for it, runs, tokens, budget as a % (never money), last activity. */
 export function agentUsageFacts(
   t: TFunction,
@@ -58,7 +61,12 @@ export function agentUsageFacts(
     {
       key: "last",
       label: t("agentPage.facts.last"),
-      value: d.lastActivityAt ? relativeTime(t, locale, d.lastActivityAt, now) : t("agentPage.facts.never"),
+      // Someone else's personal agent comes with its day alone (ADR 0283 §9): the day, never a time it doesn't have.
+      value: !d.lastActivityAt
+        ? t("agentPage.facts.never")
+        : DAY_ONLY.test(d.lastActivityAt)
+          ? formatShortDate(locale, `${d.lastActivityAt}T12:00:00.000Z`, false, "UTC")
+          : relativeTime(t, locale, d.lastActivityAt, now),
     },
   ];
 }

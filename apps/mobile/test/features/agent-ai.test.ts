@@ -370,6 +370,14 @@ describe("the agent's AI", () => {
       read("NoAiCard.tsx"),
       read("connect-flow.ts"),
     ]);
+    // The key is checked for whom the flow is now through `keyChecker` (ADR 0283 §8), on every page and on save.
+    expect(sheet).toContain("const keyFor = keyChecker(org, (id) => dir.agentById.get(id), ask.agentId);");
+    expect(sheet).toContain("const mayAddKey = keyFor(flow.pickedAgent);");
+    expect(sheet).toMatch(/onSaveKey=\{\(\) =>\s*\/\/[^\n]*\n\s*keyFor\(flow\.pickedAgent\) &&/);
+    expect(sheet).not.toContain("mayAddKeyFor(");
+    expect(connect).toContain("const keyHere = props.keyFor ? props.keyFor(agentId) : props.mayAddKey;");
+    expect(connect).toMatch(/<PlanPage\s+\{\.\.\.props\}\s+mayAddKey=\{keyHere\}/);
+    expect(connect).toContain("<KeyPage {...props} mayAddKey={keyHere}");
     // No sign-in drawn under the list (it never scrolled to it, and the keyboard covered it): its plan's page.
     expect(settings).not.toContain("<AddAccount");
     expect(settings).toContain("plan: planOfAccount(a),");

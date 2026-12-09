@@ -397,6 +397,20 @@ describe("Perfil: o mês, com os limites do plano (ADR 0063 §5)", () => {
     const read = (file: string) => Bun.file(new URL(`../../src/features/${file}`, import.meta.url).pathname).text();
     const [screen, parts] = await Promise.all([read("agents/AgentProfileScreen.tsx"), read("usage/parts.tsx")]);
     expect(screen).toContain("const shown = usageShown(agent?.brain, detail.data?.budgetUsedPercent);");
+    // Every private read goes through `useAgentProfileReads` with `profileReads` (ADR 0283 §9): a screen that asked
+    // for one itself would fetch someone else's personal agent's work.
+    expect(screen).toContain("const reads = profileReads(parts, details,");
+    expect(screen).toContain("const privateReads = useAgentProfileReads(orgId, id, reads);");
+    expect(screen).toContain("useAgentMailboxes(id, reads.mailboxes)");
+    for (const direct of [
+      "useAgentAccess(",
+      "useAgentBrowserSettings(",
+      "useAgentForYou(",
+      "useMemoryAboutMe(",
+      "useForgetAgentWork(",
+    ])
+      expect(screen).not.toContain(direct);
+    expect(screen).toContain("useComputer(orgId, id, decides && details && parts.work)");
     // Its name: the plan's account, else the plan, else its model; its value: the plan's tightest window.
     expect(screen).toContain("shown.plan?.account ?? thinksPlan ?? thinks?.text ?? apiModel");
     expect(screen).toContain("const planNow = shown.plan ? planLine(shown.plan.usage, meter, now) : null;");
@@ -455,6 +469,13 @@ describe("Perfil: o mês, com os limites do plano (ADR 0063 §5)", () => {
     expect(screen).toContain("source: { gap: 6, paddingVertical: 12 },");
     expect(screen).toContain('n: { alignItems: "flex-start" },');
     expect(screen).not.toContain("maxWidth: 110");
+    // Someone else's personal agent (`usageScreenOf`): its usage never asked, its plans never refreshed, its cache gone.
+    expect(screen).toContain("const shows = usageScreenOf(parts);");
+    expect(screen).toContain('useAgentPlanUsage(orgId, agentId, shows === "usage")');
+    expect(screen).toContain('useForgetAgentWork(orgId, agentId, shows === "ownerOnly")');
+    expect(screen.match(/refreshAccountUsage\(/g)).toHaveLength(2);
+    expect(screen).toContain('if (shows === "usage") void api.machines.refreshAccountUsage(orgId)');
+    expect(screen).toContain('if (shows !== "usage") return Promise.resolve();');
   });
 });
 

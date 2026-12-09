@@ -872,11 +872,42 @@ test("the directory and the detail give an admin its configuration and kind of A
     usage,
   } as typeof schema.machineAccounts.$inferInsert);
   await t.db.update(schema.agents).set({ brainAccountId: accountId }).where(eq(schema.agents.id, dot.id));
+  // A budget and a billable run this month: 25% of it spent.
+  const [row] = await t.db.select().from(schema.agents).where(eq(schema.agents.id, dot.id));
+  if (!row?.ownerUserId) throw new Error("Expected the personal agent's owner");
+  const m = await insertMessage(t.db, {
+    orgId: w.orgId,
+    channelId: w.channelId,
+    author: { type: "person", userId: row.ownerUserId },
+    body: "Billable work",
+  });
+  const [run] = await t.db
+    .insert(schema.agentRuns)
+    .values({
+      orgId: w.orgId,
+      agentId: dot.id,
+      channelId: w.channelId,
+      threadRootId: m.id,
+      triggerMessageId: m.id,
+      trigger: "mention",
+      hop: 1,
+      status: "done",
+    })
+    .returning();
+  await seedUsage(w.orgId, dot.id, row.model, run?.id);
 
   const listedTo = async (as: typeof w.owner) =>
     (await agentsOf(await as("/agents?personal=1"))).find((a) => a.id === dot.id);
-  // Its owner: the plan, its account and its windows.
-  expect((await listedTo(w.bruno))?.brain).toMatchObject({ kind: "claude_code", usage });
+  // Its owner first: the plan, its account and its windows, its budget's share; its month in its detail.
+  const own = await listedTo(w.bruno);
+  expect(own?.brain).toMatchObject({ kind: "claude_code", usage });
+  expect(own).toMatchObject({ budgetUsedPercent: 25 });
+  expect((await (await w.bruno(`/agents/${dot.id}`)).json()) as Record<string, unknown>).toMatchObject({
+    budgetUsedPercent: 25,
+    tokensThisMonth: 420,
+    runsThisMonth: 1,
+    failuresThisMonth: 0,
+  });
   // An admin who reads costs: what kind of AI, nothing of the plan, its usage, whose it is or its budget.
   const admin = await listedTo(w.owner);
   expect(admin?.brain).toEqual({ kind: "claude_code", model: null });
@@ -1274,4 +1305,37 @@ privacy("wiki bulk purge audit keeps public titles and strips restricted and leg
   ]);
   compare(before, purges, title);
   expect(mine.rows.filter((row) => row.action === "wiki.pages_purged")).toEqual(purges);
+});
+
+test("an admin reads only the UTC day someone's personal agent last worked, never its time", async () => {
+  const w = await workspace();
+  const dot = (await (
+    await w.bruno("/agents", { json: { name: "Dot", handle: "dot", scope: "personal" } })
+  ).json()) as Row;
+  const [a] = await t.db.select().from(schema.agents).where(eq(schema.agents.id, dot.id));
+  if (!a?.ownerUserId) throw new Error("Expected the personal agent's owner");
+  const m = await insertMessage(t.db, {
+    orgId: w.orgId,
+    channelId: w.channelId,
+    author: { type: "person", userId: a.ownerUserId },
+    body: "Late work",
+  });
+  // A run at 23:47 UTC: a later day in some time zones, the same UTC day here.
+  const at = new Date("2026-03-04T23:47:31.000Z");
+  await t.db.insert(schema.agentRuns).values({
+    orgId: w.orgId,
+    agentId: dot.id,
+    channelId: w.channelId,
+    threadRootId: m.id,
+    triggerMessageId: m.id,
+    trigger: "mention",
+    hop: 1,
+    status: "done",
+    createdAt: at,
+  });
+  const detail = async (as: typeof w.owner) =>
+    ((await (await as(`/agents/${dot.id}`)).json()) as { lastActivityAt: string | null }).lastActivityAt;
+  // Its owner: the instant. An admin: the day alone.
+  expect(await detail(w.bruno)).toBe(at.toISOString());
+  expect(await detail(w.owner)).toBe("2026-03-04");
 });

@@ -297,6 +297,8 @@ export interface FakeState {
   instanceApi?: number;
   /** The workspace's groups of agents (`agentGroups.*`); unset = none. */
   agentGroups?: AgentGroup[];
+  /** An agent's last run (`agents.detail`'s `lastActivityAt`); 2 h ago when unset. */
+  agentLastActivity?: Record<string, string>;
   /** Agents no longer in the team (`agents.former`); a purge moves one here. */
   former?: FormerAgent[];
   /** The archived channels the viewer may bring back (`chat.archived`). */
@@ -3400,32 +3402,54 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           .filter(([, ms]) => ms.some((m) => m.type === "agent" && m.id === agentId))
           .map(([cid]) => ({ id: cid, name: state.channels.find((c) => c.id === cid)?.name ?? "", autoReply: false }));
         const { monthlyBudgetUsd, ...rest } = a;
-        return {
-          ...rest,
-          credentialId: a.hasCredential ? "cred-1" : null,
-          budgetUsedPercent: percentOf(a),
-          ...(seesCost()
-            ? {
-                monthlyBudgetUsd,
-                ...(monthlyBudgetUsd == null ? { defaultBudgetUsd: state.defaultAgentBudgetUsd ?? 50 } : {}),
-              }
-            : {}),
-          tokensThisMonth: agentId === ADA_ID ? 3_100_000 : 210_000,
-          runsThisMonth: agentId === ADA_ID ? 142 : 12,
-          failuresThisMonth: agentId === ADA_ID ? 2 : 0,
-          runsByDay:
-            agentId === ADA_ID
-              ? [
-                  { day: 1, runs: 70, failed: 1 },
-                  { day: 2, runs: 72, failed: 1 },
-                ]
-              : [{ day: 1, runs: 12, failed: 0 }],
-          pendingApprovals: state.approvals.filter((x) => x.agentId === agentId && x.status === "pending").length,
-          channels,
-          editors: a.editors ?? { userIds: [], roleIds: [] },
-          createdByUserId: a.ownerUserId,
-          lastActivityAt: new Date(NOW.getTime() - 2 * 3_600_000).toISOString(),
-        };
+        // Someone else's personal agent, as the server sends it (ADR 0283 §9): its configuration, no activity, no key,
+        // and only the UTC day it last worked.
+        const others = a.scope === "personal" && a.ownerUserId !== state.me?.user.id;
+        const lastActivityAt =
+          state.agentLastActivity?.[agentId] ?? new Date(NOW.getTime() - 2 * 3_600_000).toISOString();
+        if (others) {
+          const {
+            budgetUsedPercent: _b,
+            tokensThisMonth: _tk,
+            runsThisMonth: _r,
+            failuresThisMonth: _f,
+            runsByDay: _d,
+            pendingApprovals: _p,
+            monthlyBudgetUsd: _m,
+            defaultBudgetUsd: _db,
+            ...shown
+          } = await full();
+          return { ...shown, credentialId: null, lastActivityAt: lastActivityAt.slice(0, 10) };
+        }
+        return full();
+        async function full() {
+          return {
+            ...rest,
+            credentialId: a.hasCredential ? "cred-1" : null,
+            budgetUsedPercent: percentOf(a),
+            ...(seesCost()
+              ? {
+                  monthlyBudgetUsd,
+                  ...(monthlyBudgetUsd == null ? { defaultBudgetUsd: state.defaultAgentBudgetUsd ?? 50 } : {}),
+                }
+              : {}),
+            tokensThisMonth: agentId === ADA_ID ? 3_100_000 : 210_000,
+            runsThisMonth: agentId === ADA_ID ? 142 : 12,
+            failuresThisMonth: agentId === ADA_ID ? 2 : 0,
+            runsByDay:
+              agentId === ADA_ID
+                ? [
+                    { day: 1, runs: 70, failed: 1 },
+                    { day: 2, runs: 72, failed: 1 },
+                  ]
+                : [{ day: 1, runs: 12, failed: 0 }],
+            pendingApprovals: state.approvals.filter((x) => x.agentId === agentId && x.status === "pending").length,
+            channels,
+            editors: a.editors ?? { userIds: [], roleIds: [] },
+            createdByUserId: a.ownerUserId,
+            lastActivityAt,
+          };
+        }
       },
       channels: async (_orgId, agentId) =>
         Object.entries(state.channelMembers)

@@ -1,8 +1,13 @@
 import { type Agent, keys, useAgentDetail, useApi } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { firstName, relativeTime } from "@agenteschat/client/lib/format";
+import { firstName } from "@agenteschat/client/lib/format";
 import { can } from "@agenteschat/client/lib/permissions";
-import { adminHoldOf, isPersonalAgent, ownPersonalAgent } from "@agenteschat/client/lib/personal-agents";
+import {
+  adminHoldOf,
+  isPersonalAgent,
+  ownPersonalAgent,
+  personalLastActiveText,
+} from "@agenteschat/client/lib/personal-agents";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/providers/org";
@@ -33,7 +38,7 @@ export function PersonalAgentGroup({ agent }: { agent: Agent }) {
     onError: (e) => toast({ title: errorText(t, e), icon: "x" }),
   });
   const restricted = isPersonalAgent(agent) && !ownPersonalAgent(agent, meId);
-  // To an admin, someone else's personal agent says only when it was last active (ADR 0283 §9).
+  // To an admin, someone else's personal agent says only the day it was last active (ADR 0283 §9).
   const lastActive = useAgentDetail(orgId, agent.id, restricted).data?.lastActivityAt ?? null;
   if (!isPersonalAgent(agent)) return null;
   const own = ownPersonalAgent(agent, meId);
@@ -49,7 +54,7 @@ export function PersonalAgentGroup({ agent }: { agent: Agent }) {
           label={own || !owner ? t("personalAgents.chip") : t("personalAgents.chipOf", { owner: firstName(owner) })}
         />
         {restricted && lastActive ? (
-          <GroupedRow icon="clock" label={t("members.seen", { when: relativeTime(t, i18n.language, lastActive) })} />
+          <GroupedRow icon="clock" label={personalLastActiveText(t, i18n.language, lastActive)} />
         ) : null}
         {held ? (
           <GroupedRow

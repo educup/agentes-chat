@@ -1381,3 +1381,18 @@ export function mentionHitIn<
     person: (h) => memberByHandle.get(h),
   });
 }
+
+/**
+ * What a resolved `@handle` reads (`mentionHitIn`): an agent no longer in the team by its name ("@Beatriz", never the
+ * @bia another agent may hold now), someone else's personal agent with whose it is ("@Dot (de Ana)", ADR 0283 §7), a
+ * live agent or a person as typed.
+ */
+export function mentionShownText<A extends { name: string }>(
+  hit: { agent: A; live: boolean } | { agent?: undefined } | null | undefined,
+  text: string,
+  labelOf: (agent: A) => string,
+): string {
+  if (!hit?.agent) return text;
+  const label = labelOf(hit.agent);
+  return !hit.live || label !== hit.agent.name ? `@${label}` : text;
+}

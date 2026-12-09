@@ -50,9 +50,9 @@ export const mentionsReader = (
   readerId?: string | null,
 ) => {
   if (message.meta?.mentionsEveryone === true) return true;
-  // A person the message stored as mentioned (whom the server told) is mentioned whatever its words say now: a handle
-  // changed since never takes that away.
-  if (readerId && Array.isArray(message.mentionedUserIds) && message.mentionedUserIds.includes(readerId)) return true;
+  // Whenever the message stored people (whom the server told), they decide, whatever its words say now: a handle the
+  // reader changed since never takes the mention away, and one of theirs another person held then never gives it.
+  if (readerId && Array.isArray(message.mentionedUserIds)) return message.mentionedUserIds.includes(readerId);
   if (!handle || !mentionsHandle(message.body, handle)) return false;
   if (agentById && message.mentionedAgentIds?.length && mentionTarget(message, handle, agentById)) return false;
   const stored = agentById ? storedPersonMentions(message, agentById) : null;

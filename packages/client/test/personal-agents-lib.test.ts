@@ -26,6 +26,7 @@ import {
   ownPersonalAgent,
   ownPersonalAgents,
   personalAgentNoticeLine,
+  personalLastActiveText,
   servesPersonalAgents,
   showsAgentPart,
 } from "../src/lib/personal-agents";
@@ -231,13 +232,14 @@ describe("an old message whose personal agent ceded its handle and was archived 
     expect(mentionsReader(message, "dot", gone, "u-dot")).toBe(false);
   });
 
-  test("a person it did name still reads as them; a message with no personal or gone agent reads its words", () => {
+  test("a person it did name still reads as them; one it stored nobody for reads as nobody, an older server's words", () => {
     const named = { ...message, mentionedUserIds: ["u-dot"] };
     expect(mentionedPerson(named, "dot", byHandle, gone)).toBe(person);
     expect(mentionsReader(named, "dot", gone, "u-dot")).toBe(true);
     const plain = { body: "@dot oi", mentionedAgentIds: [], mentionedUserIds: [] };
     expect(storedPersonMentions(plain, gone)).toBeNull();
-    expect(mentionedPerson(plain, "dot", byHandle, gone)).toBe(person);
+    // It stored people, not this one: whoever holds @dot now wasn't the one it named.
+    expect(mentionedPerson(plain, "dot", byHandle, gone)).toBeUndefined();
     // An older server sends no mentionedUserIds: the words, as before.
     expect(mentionedPerson({ mentionedAgentIds: ["p1"] }, "dot", byHandle, gone)).toBe(person);
   });
@@ -337,5 +339,15 @@ describe("each @ of a message by what it stored (ADR 0283 §3, §4)", () => {
     const historic = { mentionedAgentIds: ["hidden"], mentionedUserIds: [] };
     expect(mentionAt(historic, "walter", find)).toBeNull();
     expect(mentionAt({ ...historic, mentionedUserIds: ["u-walter"] }, "walter", find)).toEqual({ person: walter });
+  });
+});
+
+describe("when someone else's personal agent last worked (ADR 0283 §9)", () => {
+  test("its UTC day, as a day: never a time, never shifted by the reader's zone", () => {
+    const words = ((key: string, o?: Record<string, unknown>) =>
+      key === "members.when.on" ? `on ${o?.date}` : `Active ${o?.when}`) as unknown as TFunction;
+    expect(personalLastActiveText(words, "en", "2026-12-09")).toBe("Active on Dec 9");
+    // An instant still reads as its UTC day.
+    expect(personalLastActiveText(words, "en", "2026-12-09T23:59:00.000Z")).toBe("Active on Dec 9");
   });
 });

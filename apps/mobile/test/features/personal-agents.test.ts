@@ -3,7 +3,7 @@ import { editableFields } from "../../src/features/agents/edit";
 import { personalProfileParts, profileReads, usageScreenOf } from "../../src/features/agents/logic";
 import { personalFormState } from "../../src/features/agents/new-agent";
 import { keyChecker, offersKeyNow } from "../../src/features/ai/logic";
-import { mentionedAgentIn, mentionHitIn } from "../../src/features/chat/logic";
+import { mentionedAgentIn, mentionHitIn, mentionShownText } from "../../src/features/chat/logic";
 import { mentionOptions } from "../../src/features/chat/mentions";
 import { mayCreate } from "../../src/features/new/logic";
 
@@ -75,6 +75,41 @@ describe("a mention in a message", () => {
     );
     expect(hit?.agent?.name).toBe("Bia");
     expect(hit?.agent ? hit.live : null).toBe(false);
+  });
+
+  test("an archived agent's @ reads its name, never the token another agent may hold now", () => {
+    const beatriz = { id: "gone-b", name: "Beatriz", handle: "bia", former: "archived" };
+    const hit = mentionHitIn(
+      "bia",
+      { mentionedAgentIds: ["gone-b"], mentionedUserIds: [] },
+      new Map<string, typeof beatriz>(),
+      (id) => (id === beatriz.id ? beatriz : undefined),
+      new Map<string, { userId: string }>(),
+    );
+    expect(mentionShownText(hit, "@bia", (a) => a.name)).toBe("@Beatriz");
+    // A live agent as typed; someone else's personal agent with whose it is.
+    const ada = { id: "a1", name: "Ada", handle: "ada" };
+    expect(mentionShownText({ agent: ada, live: true }, "@ada", (a) => a.name)).toBe("@ada");
+    expect(mentionShownText({ agent: ada, live: true }, "@ada", () => "Ada (de Ana)")).toBe("@Ada (de Ana)");
+    expect(mentionShownText(null, "@x", () => "")).toBe("@x");
+  });
+
+  test("a person's @ is only one the message stored: a handle another person took since stays plain", () => {
+    const joao = { userId: "u-joao", name: "João", handle: "joao" };
+    const people = new Map([["joao", joao]]);
+    const none = new Map<string, { id: string; handle: string }>();
+    const read = (stored?: string[]) =>
+      mentionHitIn(
+        "joao",
+        { mentionedAgentIds: [], ...(stored ? { mentionedUserIds: stored } : {}) },
+        none,
+        () => undefined,
+        people,
+      );
+    expect(read(["u-someone-before"])).toBeNull();
+    expect(read(["u-joao"])).toEqual({ person: joao });
+    // A message from an older server stored nobody: the words, as before.
+    expect(read(undefined)).toEqual({ person: joao });
   });
 
   test("names the agent the message stored, else the shared one", () => {
@@ -158,9 +193,10 @@ describe("someone else's personal agent's profile", () => {
   });
 
   test("the restricted profile asks for nothing private and purges what was prefetched", () => {
-    const others = profileReads(personalProfileParts({ scope: "personal", ownerUserId: "ana" }, "walter"), true);
+    const others = profileReads(personalProfileParts({ scope: "personal", ownerUserId: "ana" }, "walter"), true, true);
     expect(others).toEqual({
       access: false,
+      othersAccess: false,
       browser: false,
       mailboxes: false,
       forYou: false,
@@ -168,8 +204,18 @@ describe("someone else's personal agent's profile", () => {
       forget: true,
     });
     // Its owner, and a workspace agent to who sees its details: everything, nothing forgotten.
-    const mine = profileReads(personalProfileParts({ scope: "personal", ownerUserId: "ana" }, "ana"), true);
-    expect(Object.values(mine)).toEqual([true, true, true, true, true, false]);
+    const mine = profileReads(personalProfileParts({ scope: "personal", ownerUserId: "ana" }, "ana"), true, true);
+    expect(mine).toEqual({
+      access: true,
+      othersAccess: true,
+      browser: true,
+      mailboxes: true,
+      forYou: true,
+      aboutMe: true,
+      forget: false,
+    });
+    // Others' personal connections on it only for who may take them off.
+    expect(profileReads(personalProfileParts({ scope: "workspace" }, "walter"), true, false).othersAccess).toBe(false);
     // Not known yet: nothing asked, nothing forgotten.
     expect(profileReads(personalProfileParts(undefined, "ana"), true)).toMatchObject({ forYou: false, forget: false });
   });

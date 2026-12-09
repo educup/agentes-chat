@@ -3,20 +3,16 @@ import {
   keys,
   type Memory,
   type NotebookPage,
-  useAgentAccess,
   useAgentBrain,
-  useAgentBrowserSettings,
   useAgentDetail,
-  useAgentForYou,
+  useAgentProfileReads,
   useAiStatus,
   useApi,
   useApprovalRules,
   useCatalog,
   useComputer,
   useDms,
-  useForgetAgentWork,
   useMemory,
-  useMemoryAboutMe,
   useMemoryAction,
   useModelLabel,
   useModels,
@@ -311,18 +307,22 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
   // Someone else's personal agent (an admin's view): its memory, work, computer and approvals are its owner's (ADR 0283
   // §2, §9), and none of them is fetched.
   const parts = personalProfileParts(agent, meId);
-  const reads = profileReads(parts, details);
-  useForgetAgentWork(orgId, id, reads.forget);
-  const access = useAgentAccess(orgId, id, reads.access);
+  const owns = useOwnsAgent();
+  const mine = owns(agent);
+  // Other people's personal connections it holds: who manages connectors or agents and its owner may only turn them off.
+  const reads = profileReads(parts, details, mine || managesAgent(agent) || can(org, "manage_connectors"));
+  // Every private read through one hook, each where `reads` allows it, and the purge (`useAgentProfileReads`).
+  const privateReads = useAgentProfileReads(orgId, id, reads);
+  const access = privateReads.access;
   // Its browser is on, but its computer has no Google Chrome: said on the browser's row.
-  const browserNow = useAgentBrowserSettings(orgId, id, reads.browser).data;
+  const browserNow = privateReads.browser.data;
   const noChromeOn =
     browserNow?.chromeMissing && browserNow.machine
       ? computerNameOf(t, org?.name ?? "", browserNow.machine.name, personal)
       : null;
   const usage = useUsage(orgId);
-  const forYou = useAgentForYou(orgId, id, reads.forYou);
-  const knows = useMemoryAboutMe(orgId, id, reads.aboutMe);
+  const forYou = privateReads.forYou;
+  const knows = privateReads.aboutMe;
   const mailboxes = useAgentMailboxes(id, reads.mailboxes);
   const work = useWorkingNow().filter((w) => w.agentId === id);
   const asking = useWaitingApprovals().filter((a) => a.agentId === id);
@@ -343,8 +343,6 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
   const ownerRole = ownerRoleOf(agent, ownerRoles);
   const owner = ownerNameIn(agent, dir.memberById, ownerRoles);
   const myRoleIds = useMyRoleIds();
-  const owns = useOwnsAgent();
-  const mine = owns(agent);
   const memoryOff = !parts.memory;
   const roleName = (agent?.role || detail.data?.role || "").trim();
   const plain = plainRole(agent?.instructions || detail.data?.instructions);
@@ -363,7 +361,8 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
   const learned = byPlaybook(memories);
   const uses = usesOf(access.data);
   // The MCP servers on its person's computer: a setting of their own, apart from Run code (ADR 0252 addendum).
-  const pc = useComputer(orgId, id, decides && details);
+  // Its computer and its week are its work: never asked for someone else's personal agent (ADR 0283 §9).
+  const pc = useComputer(orgId, id, decides && details && parts.work);
   const ownMcp = pc.data?.target.kind === "machine" ? pc.data.ownMcp : null;
   const ownMcpMachine = pc.data?.target.kind === "machine" ? pc.data.target.name : "";
   // Its CLI's own shell and files go with "Run code", its files alone with "Files only", as the web's row says.
@@ -372,9 +371,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
     return note ? { sub: note, subLines: 3 } : {};
   };
   const connected = useConnectedById();
-  // Other people's personal connections it holds: who manages connectors or agents and its owner may only turn them off.
-  const takesOff = details && (decides || can(org, "manage_connectors"));
-  const theirs = othersPersonalOf(useAgentAccess(orgId, id, takesOff, { others: true }).data, meId);
+  const theirs = othersPersonalOf(privateReads.othersAccess.data, meId);
   const catalog = useCatalog();
   const takeOff = useTakeConnectionOffAgent(orgId);
   // A computer brain: its maker's mark and the model by the plan that pays for it ("Sonnet pelo plano do Claude"; its
@@ -710,7 +707,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
         // What didn't load is never "Nothing yet": what happened, and the way to ask again.
         <LoadFailed onRetry={() => void forYou.refetch()} />
       ) : null}
-      <PerformanceSection orgId={orgId} agentId={id} enabled={decides} />
+      <PerformanceSection orgId={orgId} agentId={id} enabled={decides && parts.work} />
     </TabPage>
   );
 

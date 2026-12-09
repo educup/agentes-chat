@@ -160,6 +160,8 @@ describe("phase 3 review", () => {
   test("an admin's view of it is its configuration only: no Memory, runs, approvals or usage", async () => {
     const state = world();
     Object.assign(state.agents.find((a) => a.id === JOAOS) as Agent, { seesDetails: true, listed: true });
+    // Its last run late on a UTC day: the server sends the admin that day alone.
+    state.agentLastActivity = { [JOAOS]: "2026-12-09T23:30:00.000Z" };
     await go(`agents/${JOAOS}?tab=memory`, state);
     expect(screen().queryByRole("tab", { name: /Memória/ })).toBeNull();
     // Its configuration only: no Overview (its runs, approvals waiting), Activity, Access (its rules) or usage.
@@ -168,8 +170,9 @@ describe("phase 3 review", () => {
       .map((t) => t.textContent?.replace(/\d+$/, "") ?? "");
     expect(tabs).toHaveLength(2);
     expect(tabs.some((t) => /Atividade|Visão geral|Acesso|Uso/.test(t))).toBe(false);
-    // When it was last active, and nothing of its work.
-    expect(document.body.textContent).toMatch(/Ativo /);
+    // The day it was last active, never a time or "há 2 h", and nothing of its work.
+    expect(document.body.textContent).toContain("Ativo em 9 dez");
+    expect(document.body.textContent).not.toMatch(/Ativo há/);
     // Read only, and it says its owner alone changes it: never "admins".
     expect(document.body.textContent).toContain("Um agente pessoal só fala com quem o criou");
     expect(document.body.textContent).not.toMatch(/Só admins mudam|Quem edita: admins/);
@@ -328,6 +331,52 @@ describe("phase 3, third review", () => {
       .getByText(/revisa o PR/)
       .closest(".ac-msg") as HTMLElement;
     expect(row.className).toContain("ac-msg--mentions-me");
+    // The old handle names nobody now: plain text, no name and nothing to open.
+    expect(row.textContent).toContain("@walter_antigo");
+    expect(row.querySelector(".profile-trigger--mention")).toBeNull();
+  });
+
+  test("a handle another person took since never takes an old mention: plain, no name, nothing to open", async () => {
+    const state = world();
+    // Written to whoever was @joao then (stored by id); João holds @joao now.
+    state.messages.push({
+      id: "m-handle-taken",
+      channelId: ENG_ID,
+      threadId: null,
+      author: { type: "person", id: "u-walter" },
+      body: "@joao confere o contrato",
+      mentionedAgentIds: [],
+      mentionedUserIds: ["u-someone-before"],
+      agentRunId: null,
+      createdAt: new Date().toISOString(),
+    });
+    await go(`c/${ENG_ID}`, state);
+    const row = screen()
+      .getByText(/confere o contrato/)
+      .closest("[data-message-id]") as HTMLElement;
+    expect(row.textContent).toContain("@joao");
+    expect(row.textContent).not.toContain("@João");
+    expect(row.querySelector(".profile-trigger--mention")).toBeNull();
+    // The same words with João stored: his name, and his card to open.
+    cleanup();
+    const again = world();
+    again.messages.push({
+      id: "m-handle-his",
+      channelId: ENG_ID,
+      threadId: null,
+      author: { type: "person", id: "u-walter" },
+      body: "@joao confere o contrato",
+      mentionedAgentIds: [],
+      mentionedUserIds: ["u-joao"],
+      agentRunId: null,
+      createdAt: new Date().toISOString(),
+    });
+    await go(`c/${ENG_ID}`, again);
+    const his = screen()
+      .getByText(/confere o contrato/)
+      .closest("[data-message-id]") as HTMLElement;
+    expect(his.textContent).toContain("@João");
+    expect(his.querySelector(".profile-trigger--mention")).not.toBeNull();
   });
 
   test("an admin's view fetches nothing of its work", async () => {

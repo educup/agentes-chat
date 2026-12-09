@@ -133,11 +133,11 @@ function Consultation({
   };
   const firstOwn = list.find((m) => own.has(m.id))?.id;
   const lastOwn = list.findLast((m) => own.has(m.id))?.id;
+  // "Falar com" only for an asker still in the team; the words name both by who they were, archived ones too.
   const asker = q ? dir.agentById.get(q.agentId) : undefined;
-  const pivotName = pivot && pivot !== q?.agentId && choices.length > 1 ? dir.liveAgentName(pivot) : undefined;
-  const consulted = q ? dir.agentById.get(q.consultedAgentId) : undefined;
-  const from = agentGrammar(asker?.name ?? t("mobile.chat.someone"));
-  const to = agentGrammar(consulted?.name ?? t("mobile.chat.someone"));
+  const pivotName = pivot && pivot !== q?.agentId && choices.length > 1 ? dir.agentName(pivot) : undefined;
+  const from = agentGrammar((q ? dir.agentName(q.agentId) : undefined) ?? t("mobile.chat.someone"));
+  const to = agentGrammar((q ? dir.agentName(q.consultedAgentId) : undefined) ?? t("mobile.chat.someone"));
   const state = q ? consultLineState(q, Date.now()) : null;
   const reason = q ? consultReasonText(t, q, from.name) : null;
   // The consulted agent's own words came: its last one is the answer. Left out (its run also answers a question

@@ -42,6 +42,7 @@ import {
   fitTableColumns,
   type Inline,
   mentionHitIn,
+  mentionShownText,
   tableColumnWidths,
   tableKey,
   tableResolvesLate,
@@ -218,9 +219,8 @@ function MentionText({
   const tint = agent ? agentMentionTint(agent, scheme) : undefined;
   const person = hit?.person;
   if (!all && !tint && !person) return <RNText>{text}</RNText>;
-  // Someone else's personal agent reads whose it is: "@Dot (de Ana)" (ADR 0283 §7).
-  const label = agent ? agentLabel(agent) : null;
-  const shown = all ? `@${everyoneWord(language)}` : agent && label !== agent.name ? `@${label}` : text;
+  // An archived agent by its name; someone else's personal agent with whose it is (`mentionShownText`).
+  const shown = all ? `@${everyoneWord(language)}` : mentionShownText(hit, text, agentLabel);
   return (
     <RNText
       style={[
