@@ -1,6 +1,7 @@
 import { retryInSeconds } from "@agenteschat/adapters";
 import {
   APP_SCOPES,
+  type AppsAreaDeps,
   appPrincipal,
   appsUrls,
   authenticateAppBearer,
@@ -13,6 +14,7 @@ import {
   type FetchAppDocument,
   grantAgentPrincipal,
   INTEGRATION_RATE,
+  isAgentesCloud,
   isExternalAgentBearer,
   isIntegrationBearer,
   mcpRequestHeaders,
@@ -29,7 +31,14 @@ import type { Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { requestLimitIp } from "../http/client-ip";
-import type { AppDeps } from "./app/context";
+import { actionCardDeps } from "./app/actions";
+import { disconnectConnection } from "./app/connectors";
+import { customDepsOf } from "./app/connectors-custom";
+import { type AppDeps, hookConfig, routineConnectorDeps, routineHookDeps } from "./app/context";
+import { integrationDepsOf } from "./app/integration-apps";
+import { mailDepsOf } from "./app/mail";
+import { pluginDepsOf } from "./app/plugins";
+import { vaultDepsOf } from "./app/vault";
 
 /**
  * agentes.chat as a remote MCP server for AI apps (ADR 0119): the discovery documents, this server's own OAuth 2.1
@@ -307,6 +316,17 @@ function mcpHandler(deps: AppDeps, version: string) {
       gifs: deps.adapters.gifs,
       context: deps.extras?.context,
       blobs: deps.extras?.artifacts?.blobs,
+      routines: {
+        db: deps.db,
+        pubsub: deps.adapters.pubsub,
+        context: deps.extras?.context,
+        mail: deps.adapters.mail,
+        hooks: hookConfig(deps.config),
+        connectors: routineConnectorDeps(deps),
+      },
+      routineHooks: routineHookDeps(deps),
+      artifacts: deps.extras?.artifacts,
+      hub: deps.extras?.sandbox?.machines?.hub ?? null,
       wakeWorkers: deps.wakeWorkers,
       report: (error, context) => deps.log?.error("mcp tool failed", { ...context, error }),
       onRefused: (error) => deps.log?.warn("mcp request refused", { error }),
@@ -317,9 +337,34 @@ function mcpHandler(deps: AppDeps, version: string) {
         rateLimiter: deps.adapters.rateLimiter,
         resolveHost: deps.extras?.resolveHost,
       },
+      areas: appsAreaDeps(deps),
     },
     { version, maxBodyBytes: MCP_MAX_BODY },
   );
+}
+
+/** What the area tools call the engine with, built as each one's app route builds it. */
+function appsAreaDeps(deps: AppDeps): AppsAreaDeps {
+  const custom = customDepsOf(deps);
+  const { adapters, config } = deps;
+  return {
+    custom,
+    catalog: {
+      oauthApps: custom.oauthApps ?? {},
+      mail: adapters.mail,
+      composio: custom.composio,
+      cloud: isAgentesCloud(config.PUBLIC_URL),
+    },
+    composioCallsPerMonth: config.COMPOSIO_CALLS_PER_MONTH,
+    disconnect: (userId, orgId, connectionId) => disconnectConnection(deps, custom, userId, orgId, connectionId),
+    mail: mailDepsOf(deps),
+    vault: vaultDepsOf(deps),
+    plugins: pluginDepsOf(deps),
+    integrations: integrationDepsOf(deps),
+    cards: actionCardDeps(deps),
+    sandbox: deps.extras?.sandbox ?? null,
+    keyWrappers: [adapters.keyWrapper, ...adapters.legacyKeyWrappers],
+  };
 }
 
 /** `/api/oauth/*`: authorize, token, register, revoke. Errors are always OAuth JSON, never an HTML 500. */

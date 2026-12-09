@@ -19,14 +19,15 @@ import {
 } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { type Agent, listAgents } from "../agents";
+import type { ArtifactDeps } from "../artifacts";
 import { audienceError, canTalkTo, listsAgentTo, speakerOf } from "../audience";
 import { recordAudit } from "../audit";
-import { listChannels, requireChannelAccess } from "../channels";
+import { listArchivedChannels, listChannels, requireChannelAccess } from "../channels";
 import { stubOf, threadIsConfidential } from "../confidential";
 import { consultationWait } from "../consultations";
 import type { ContextDeps } from "../context/summaries";
 import { sha256 } from "../crypto";
-import { openDm } from "../dms";
+import { listDms, openDm } from "../dms";
 import { ConflictError, ForbiddenError, NotFoundError, TooManyError, ValidationError } from "../errors";
 import type { EventDeps } from "../external-agents/events";
 import { buildExternalAgentMcpServer } from "../external-agents/mcp";
@@ -34,24 +35,30 @@ import { type ExternalAgentPrincipal, isExternalAgentPrincipal } from "../extern
 import { type IntegrationPrincipal, isIntegrationPrincipal } from "../integrations/apps";
 import { buildIntegrationMcpServer } from "../integrations/mcp";
 import type { Judge } from "../judge";
+import type { MachineCaller } from "../machine-hub";
 import { getMessage, listMessages, type MessageView, postPersonMessage } from "../messages";
 import { getMembership } from "../organizations";
+import type { RoutineHookDeps } from "../routine-hooks";
+import type { RoutineDeps } from "../routines";
 import { outageParkedOf } from "../runs";
 import type { Talker } from "../talker";
 import { listWorkingRuns } from "../working";
+import { type AppsAreaDeps, type AreaToolName, registerAreaTools } from "./areas";
 import { type APP_FIRST_AGENT_TOOL_NAMES, registerFirstAgentTools } from "./first-agents-tool";
 import type { AppPrincipal } from "./grants";
 import { type APP_MANAGE_TOOL_NAMES, registerManageTools } from "./manage-tools";
 import { type AppScope, appsUrls } from "./urls";
 import { type APP_WIKI_TOOL_NAMES, registerWikiTools } from "./wiki-tools";
+import { CURSOR, ID, LIMIT, SEND_LIMITS } from "./writes";
 
 const { agentGroups, agentRuns, appSends, approvals, messages, users, agents, channels } = schema;
 
 /**
- * The tools an AI app gets on `/mcp` (ADR 0119 §3). They act as the person, through the same engine calls the web
- * app makes, so every permission is the person's own. None decides an approval, changes a setting or manages
- * people: approvals stay a human action inside agentes.chat. What they answer is read by the app's model, not by
- * the person, so a confidential message is its stub with nothing attached (`stubOf`, ADR 0190).
+ * The tools an AI app gets on `/mcp` (ADR 0119 §7 and its addendum of 2026-12-08). They act as the person, through the
+ * same engine calls and permission checks the web app makes, so a connection does what the person may do in the app and
+ * nothing more: reads with `read`, conversation acts with `write`, every other change with `manage`. What they answer
+ * is read by the app's model, not by the person, so a confidential message is its stub with nothing attached
+ * (`stubOf`, ADR 0190), and a secret we make is answered once and kept nowhere on our side.
  */
 
 export interface AppsToolDeps {
@@ -66,6 +73,14 @@ export interface AppsToolDeps {
   context?: ContextDeps;
   /** Where skills keep their files (`create_skill`). */
   blobs?: BlobStoreResolver;
+  /** Routines as the app's routes make them (mail watches, webhook addresses, connector events). */
+  routines?: RoutineDeps;
+  /** A webhook routine's address and signing secret. */
+  routineHooks?: RoutineHookDeps;
+  /** Blocks in conversations (polls, choice cards, kept blocks). */
+  artifacts?: ArtifactDeps;
+  /** Connected computers: deleting a channel stops their work in it. */
+  hub?: MachineCaller | null;
   /** Wakes the in-process workers after a send (the agent starts sooner than at the next poll). */
   wakeWorkers?: () => void;
   /** Unknown failures, for the error reporter; their text never reaches the app. */
@@ -74,6 +89,8 @@ export interface AppsToolDeps {
   onRefused?: (error: Error) => void;
   /** MCP events' webhook delivery for external agents (ADR 0281); absent: no events are offered. */
   externalEvents?: Omit<EventDeps, "db">;
+  /** What the app's routes build from the server's configuration, for the area tools (`areas.ts`). */
+  areas?: AppsAreaDeps;
 }
 
 export const APP_TOOL_NAMES = [
@@ -178,11 +195,8 @@ export function errorResult(
 
 // ── Links and lists ──────────────────────────────────────────────────────────
 
-const linkTo = (deps: AppsToolDeps, orgId: string, channelId: string, messageId?: string | null) =>
+export const linkTo = (deps: AppsToolDeps, orgId: string, channelId: string, messageId?: string | null) =>
   `${appsUrls(deps.publicUrl).issuer}/org/${orgId}/c/${channelId}${messageId ? `?m=${messageId}` : ""}`;
-
-const LIMIT = z.number().int().min(1).max(50).optional().describe("Results per page, 1 to 50 (default 25)");
-const CURSOR = z.string().max(200).optional().describe("next_cursor of the previous page");
 
 /** An opaque page cursor tied to the filters it was made with. */
 const encodeCursor = (offset: number, key: string) =>
@@ -198,14 +212,14 @@ function decodeCursor(cursor: string | undefined, key: string): number {
   }
 }
 
-function page<T>(items: T[], cursor: string | undefined, limit: number | undefined, key: string) {
+export function page<T>(items: T[], cursor: string | undefined, limit: number | undefined, key: string) {
   const offset = decodeCursor(cursor, key);
   const size = limit ?? 25;
   const slice = items.slice(offset, offset + size);
   return { slice, next_cursor: offset + size < items.length ? encodeCursor(offset + size, key) : null };
 }
 
-const matches = (query: string | undefined, ...values: (string | null | undefined)[]) => {
+export const matches = (query: string | undefined, ...values: (string | null | undefined)[]) => {
   if (!query) return true;
   const q = query.toLowerCase();
   return values.some((v) => v?.toLowerCase().includes(q));
@@ -325,16 +339,21 @@ async function taskState(deps: AppsToolDeps, p: AppPrincipal, message: Message, 
     }
     case "waiting_approval": {
       const [card] = await deps.db
-        .select({ messageId: approvals.messageId })
+        .select({ id: approvals.id, messageId: approvals.messageId })
         .from(approvals)
         .where(and(eq(approvals.orgId, p.orgId), eq(approvals.runId, run.id)))
         .orderBy(desc(approvals.createdAt))
         .limit(1);
+      // With `manage` the person may decide it here too, with their own permission (ADR 0119 addendum of 2026-12-08).
+      const here = p.scopes.includes("manage") && card;
       return {
         status: "waiting_approval" as TaskStatus,
         run,
         approval_url: linkTo(deps, p.orgId, run.channelId, card?.messageId ?? message.id),
-        detail: "A person decides this approval inside agentes.chat.",
+        ...(here ? { approval_id: card.id } : {}),
+        detail: here
+          ? "A person decides this approval in agentes.chat, or through the approvals tool with approval_ids."
+          : "A person decides this approval inside agentes.chat.",
       };
     }
     case "canceled":
@@ -474,8 +493,9 @@ export function appsInstructions(p: AppPrincipal) {
   return [
     `agentes.chat is a workspace where people and AI agents work together. This connection acts as ${p.personName} in the workspace "${p.orgName}".`,
     `Messages sent here are posted as ${p.personName} and marked as sent through ${p.app.name}.`,
-    "Agents may stop to ask for approval of sensitive actions. Approvals are decided by people inside agentes.chat, and no tool here can approve, deny or change permissions.",
-    "Ids come from list_agents, list_channels and earlier results.",
+    `Tools act with ${p.personName}'s own permissions in agentes.chat: what the app refuses them, a tool refuses too.`,
+    "Agents may stop to ask for approval of sensitive actions: whoever has the right to decide one does so in agentes.chat, or here when an approvals tool is listed.",
+    "Ids come from list_agents, list_channels, list_people and earlier results.",
     // The onboarding asks the person's AI for their first agents (ADR 0264): before its first plan, only that works.
     p.stillOpen?.length
       ? "This workspace waits for its first plan: until then propose_first_agents is the one tool that works."
@@ -523,9 +543,11 @@ export type ToolConfig<S extends z.ZodObject> = {
 
 type AppToolName =
   | (typeof APP_TOOL_NAMES)[number]
+  | AreaToolName
   | (typeof APP_MANAGE_TOOL_NAMES)[number]
   | (typeof APP_WIKI_TOOL_NAMES)[number]
-  | (typeof APP_FIRST_AGENT_TOOL_NAMES)[number];
+  | (typeof APP_FIRST_AGENT_TOOL_NAMES)[number]
+  | AreaToolName;
 
 /** Registers a tool on this request's server when the connection holds its scope. */
 export type RegisterTool = <S extends z.ZodObject>(
@@ -540,11 +562,8 @@ const sendInput = z
   .object({
     agent: AGENT,
     message: z.string().min(1).max(8000).describe("What to ask the agent, in the person's words"),
-    channel_id: z.uuid().optional().describe("Post in this channel (from list_channels) with the agent mentioned"),
-    thread_id: z
-      .uuid()
-      .optional()
-      .describe("Continue this thread (a message id) in the channel or the direct conversation"),
+    channel_id: ID.optional().describe("Post in this channel, the agent mentioned"),
+    thread_id: ID.optional().describe("Continue this thread (its first message id)"),
     wait_seconds: z
       .number()
       .int()
@@ -557,7 +576,7 @@ const sendInput = z
   .strict();
 const waitInput = z
   .object({
-    task_id: z.uuid().describe("task_id from send_to_agent"),
+    task_id: ID.describe("From send_to_agent"),
     timeout_seconds: z
       .number()
       .int()
@@ -575,14 +594,19 @@ const listAgentsInput = z
   })
   .strict();
 const listChannelsInput = z
-  .object({ query: z.string().max(64).optional().describe("Part of a channel name"), limit: LIMIT, cursor: CURSOR })
+  .object({
+    kind: z.enum(["channels", "dms", "archived"]).optional(),
+    query: z.string().max(64).optional().describe("Part of a name"),
+    limit: LIMIT,
+    cursor: CURSOR,
+  })
   .strict();
 const readInput = z
   .object({
-    channel_id: z.uuid().optional().describe("A channel's recent messages"),
-    thread_id: z.uuid().optional().describe("A thread (its first message's id)"),
-    task_id: z.uuid().optional().describe("The conversation of a task from send_to_agent"),
-    before: z.uuid().optional().describe("Only messages older than this message id"),
+    channel_id: ID.optional(),
+    thread_id: ID.optional().describe("A thread's first message id"),
+    task_id: ID.optional().describe("A task from send_to_agent"),
+    before: ID.optional().describe("Only messages older than this id"),
     limit: z.number().int().min(1).max(50).optional().describe("Messages, 1 to 50 (default 20)"),
   })
   .strict();
@@ -597,12 +621,6 @@ const recentInput = z
     cursor: CURSOR,
   })
   .strict();
-
-/** Rate limits of sending (per person and workspace), beyond the connection's own. */
-const SEND_LIMITS = [
-  { limit: 20, windowMs: 60_000 },
-  { limit: 500, windowMs: 86_400_000 },
-];
 
 async function resolveAgent(deps: AppsToolDeps, p: AppPrincipal, ref: string) {
   const handle = ref.replace(/^@/, "").toLowerCase();
@@ -668,7 +686,7 @@ export function buildAppsMcpServer(deps: AppsToolDeps, p: AppPrincipal, version:
     {
       scope: "write",
       title: "Send a task to an agent",
-      description: `Sends a message from ${person} to an agentes.chat agent and returns the agent's reply when it arrives within wait_seconds. Without channel_id the message goes to the private conversation between ${person} and the agent. With channel_id it is posted in that channel with the agent mentioned. The message shows in agentes.chat as sent by ${person} through this app. When the agent is still working, the result has status still_running and a task_id for wait_for_reply. Approvals the agent asks for are decided by people inside agentes.chat.`,
+      description: `Sends a message from ${person} to an agentes.chat agent, marked as sent through this app, and returns the reply when it arrives within wait_seconds. It goes to the direct conversation with the agent, or with channel_id to that channel with the agent mentioned. While the agent works, the result is still_running with a task_id for wait_for_reply.`,
       input: sendInput,
       readOnly: false,
       destructive: true,
@@ -749,7 +767,7 @@ export function buildAppsMcpServer(deps: AppsToolDeps, p: AppPrincipal, version:
       scope: "read",
       title: "Wait for an agent's reply",
       description:
-        "Waits up to timeout_seconds for the agent's reply to a task sent with send_to_agent and returns its status: done (with the reply), waiting_approval (a person decides in agentes.chat, approval_url links there), waiting_input (the agent asked a question, and send_to_agent with the same thread answers it), failed, canceled, no_run, or still_running. Repeating the call with the same task_id continues waiting.",
+        "Waits up to timeout_seconds for the reply to a task from send_to_agent and returns its status: done (with the reply), waiting_approval (approval_url links to it), waiting_input (the agent asked; send_to_agent in the same thread answers), failed, canceled, no_run or still_running. The same task_id again continues waiting.",
       input: waitInput,
       readOnly: true,
       destructive: false,
@@ -769,7 +787,7 @@ export function buildAppsMcpServer(deps: AppsToolDeps, p: AppPrincipal, version:
     {
       scope: "read",
       title: "List agents",
-      description: `Lists the agents in this workspace that ${person} can see, with whether ${person} can message each one, its department (null when it is in none) and its look (color, eyes and accessory, or null).`,
+      description: `The agents ${person} can see, with can_message, department and look (each null when none).`,
       input: listAgentsInput,
       readOnly: true,
       destructive: false,
@@ -815,7 +833,7 @@ export function buildAppsMcpServer(deps: AppsToolDeps, p: AppPrincipal, version:
     {
       scope: "read",
       title: "List channels",
-      description: `Lists the channels ${person} can read in this workspace: public channels, private channels ${person} is in and private channels limited to a department or role ${person} holds (is_member false until they join in the app). Direct conversations are not listed: send_to_agent without channel_id uses the direct conversation with that agent. Reading or posting in a channel needs is_member true.`,
+      description: `Lists what ${person} can read, by kind: channels (default; public ones, private ones ${person} is in or whose role audience ${person} holds, is_member false until joined), dms (${person}'s direct conversations) or archived (channels ${person} may bring back). Reading or posting in a channel needs is_member true.`,
       input: listChannelsInput,
       readOnly: true,
       destructive: false,
@@ -823,14 +841,47 @@ export function buildAppsMcpServer(deps: AppsToolDeps, p: AppPrincipal, version:
       openWorld: false,
     },
     async (args) => {
+      const key = `channels:${args.kind ?? ""}:${args.query ?? ""}`;
+      const topic = (text: string) => (text ? { untrusted_text: cleanUntrusted(text, 250).text } : null);
+      if (args.kind === "dms") {
+        const all = (await listDms(deps.db, p.userId, p.orgId)).filter((d) => matches(args.query, d.with.name));
+        const { slice, next_cursor } = page(all, args.cursor, args.limit, key);
+        return {
+          dms: slice.map((d) => ({
+            id: d.channelId,
+            with: { kind: d.with.type, id: d.with.id, name: d.with.name, handle: d.with.handle },
+            unread: d.unread,
+            url: linkTo(deps, p.orgId, d.channelId),
+          })),
+          next_cursor,
+        };
+      }
+      if (args.kind === "archived") {
+        const all = (await listArchivedChannels(deps.db, p.userId, p.orgId)).filter((c) => matches(args.query, c.name));
+        const { slice, next_cursor } = page(all, args.cursor, args.limit, key);
+        return {
+          channels: slice.map((c) => ({
+            id: c.id,
+            name: c.name,
+            topic: topic(c.topic),
+            visibility: c.visibility,
+            archived_at: c.archivedAt,
+          })),
+          next_cursor,
+        };
+      }
       const all = (await listChannels(deps.db, p.userId, p.orgId)).filter((c) => matches(args.query, c.name, c.topic));
-      const { slice, next_cursor } = page(all, args.cursor, args.limit, `channels:${args.query ?? ""}`);
+      const { slice, next_cursor } = page(all, args.cursor, args.limit, key);
       return {
         channels: slice.map((c) => ({
           id: c.id,
           name: c.name,
+          topic: topic(c.topic),
           visibility: c.visibility,
+          audience_role_ids: c.audienceRoleIds,
+          sector_id: c.groupId,
           is_member: c.isMember,
+          unread: c.unreadCount,
           url: linkTo(deps, p.orgId, c.id),
         })),
         next_cursor,
@@ -844,7 +895,7 @@ export function buildAppsMcpServer(deps: AppsToolDeps, p: AppPrincipal, version:
       scope: "read",
       title: "Read a conversation",
       description:
-        "Returns recent messages of a channel, a thread, or the conversation of a task (exactly one of channel_id, thread_id, task_id), newest last, within a 48,000-character budget: newest messages whole, older ones cut to 2,000 characters with truncated true.",
+        "Recent messages of a channel, a thread or a task's conversation (one of channel_id, thread_id, task_id), newest last: the newest whole, older ones cut to 2,000 characters (truncated true), 48,000 in all.",
       input: readInput,
       readOnly: true,
       destructive: false,
@@ -996,6 +1047,7 @@ export function buildAppsMcpServer(deps: AppsToolDeps, p: AppPrincipal, version:
 
   registerManageTools(deps, p, tool);
   registerWikiTools(deps, p, tool);
+  registerAreaTools(deps, p, tool);
   registerFirstAgentTools(deps, p, tool);
   return server;
 }

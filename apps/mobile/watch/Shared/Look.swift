@@ -57,10 +57,12 @@ struct RGB: Hashable {
   }
 }
 
-/// An agent's look: its color (a preset or "#rrggbb") and eye style.
+/// An agent's look: its color (a preset or "#rrggbb"), eye style and accessory (`AccessoryArt`).
 struct AgentLook: Codable, Hashable {
   var color: String
   var eyes: String
+  /// "none", or the accessory it wears ("hat", "crown"…); absent from a server before it was sent.
+  var accessory: String? = nil
 
   static let sky = AgentLook(color: "sky", eyes: "round")
 }

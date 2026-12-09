@@ -2,9 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { resources } from "@agenteschat/i18n";
 import i18next, { type TFunction } from "i18next";
 import type { Message } from "../src/api/types";
-import { failedRunFix, filesTextOnlyOf, runErrorWords, runFailureLine } from "../src/lib/errors";
+import { failedRunFix, filesTextOnlyOf, runErrorWords, runFailureLine, runFailureParts } from "../src/lib/errors";
 import { serverBody } from "../src/lib/message-body";
-import { applyReceiptEvent, seedReceipt } from "../src/realtime/receipts";
+import { applyReceiptEvent, failureSaidUnder, seedReceipt } from "../src/realtime/receipts";
 
 const handled = {
   type: "message.handled" as const,
@@ -136,6 +136,57 @@ describe("a failed run as one line (runFailureLine)", () => {
     expect(runFailureLine(real, "Ada", { code: "run.failed", params: { detail: "x" } })).toBeNull();
     expect(runFailureLine(real, "Ada", {})).toBeNull();
   });
+});
+
+describe("a failed run on the line under its message (runFailureParts)", () => {
+  const instance = i18next.createInstance();
+  void instance.init({ lng: "pt-BR", fallbackLng: "en", resources, initAsync: false });
+  const real = instance.t.bind(instance) as TFunction;
+
+  test("who, then the reason in a few words where the line's action is the fix", () => {
+    expect(
+      runFailureParts(
+        real,
+        "Iris",
+        { code: "run.provider_model_unavailable", params: { provider: "Gemini" } },
+        "pt-BR",
+      ),
+    ).toEqual({ lead: "Iris não conseguiu responder:", why: "modelo indisponível no Gemini" });
+    expect(
+      runFailureParts(real, "Ada", { code: "run.provider_no_credit", params: { provider: "OpenRouter" } }),
+    ).toEqual({ lead: "Ada não conseguiu responder:", why: "sem crédito no OpenRouter" });
+  });
+
+  test("any other reason as the run's words; a restriction as not answering; no words, only who", () => {
+    expect(runFailureParts(real, "Ada", { code: "run.computer_failed", params: { code: "x" } }, "pt-BR")).toEqual({
+      lead: "Ada não conseguiu responder:",
+      why: "o computador teve um problema e parou",
+    });
+    expect(runFailureParts(real, "Ada", { code: "run.agent_paused" }).lead).toBe("Ada não respondeu:");
+    expect(runFailureParts(real, "Ada", { code: "run.failed", params: { detail: "x" } })).toEqual({
+      lead: "Ada não conseguiu responder",
+      why: null,
+    });
+    expect(runFailureParts(real, "Ada", undefined)).toEqual({ lead: "Ada não conseguiu responder", why: null });
+  });
+});
+
+test("a failed run is said under its message only when that receipt follows the run and it alone failed there", () => {
+  const asked = { type: "message.claimed" as const, channelId: "c1", messageId: "m1", agentId: "ada", runId: "r1" };
+  const following = applyReceiptEvent(applyReceiptEvent({}, asked), handled);
+  expect(failureSaidUnder(following, { runId: "r1", agentId: "ada" })).toBe(true);
+  // Another run of hers (an earlier try), or another agent's run.
+  expect(failureSaidUnder(following, { runId: "r0", agentId: "ada" })).toBe(false);
+  expect(failureSaidUnder(following, { runId: "r1", agentId: "atlas" })).toBe(false);
+  // Still at work there: nothing failed yet.
+  expect(failureSaidUnder(applyReceiptEvent({}, asked), { runId: "r1", agentId: "ada" })).toBe(false);
+  // Two agents failed: the line only names them, so each run's row says its own why.
+  const both = applyReceiptEvent(applyReceiptEvent(following, { ...asked, agentId: "atlas", runId: "r2" }), {
+    ...handled,
+    agentId: "atlas",
+    runId: "r2",
+  });
+  expect(failureSaidUnder(both, { runId: "r1", agentId: "ada" })).toBe(false);
 });
 
 test("a failed run's stored text stands as its reason only when it's words, never a bare code", () => {

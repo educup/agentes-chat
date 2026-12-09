@@ -1,7 +1,7 @@
 import { retryInSeconds } from "@agenteschat/adapters";
 import { isLoopback } from "@agenteschat/client/lib/server";
 import { isWorkAreaAnswer, WORK_AREA_ANSWERS } from "@agenteschat/client/lib/work-area";
-import { productAnalyticsOf } from "@agenteschat/config";
+import { productAnalyticsOf, supportChatOf } from "@agenteschat/config";
 import {
   acceptInvitation,
   accountDeletionPlan,
@@ -495,6 +495,10 @@ export function accountRoutes(deps: AppDeps) {
                 description:
                   "The same for the phone app (`SENTRY_MOBILE_DSN`, else `SENTRY_WEB_DSN`); `release` is the server's, the app files its reports under its own.",
               }),
+            supportChat: z.object({ url: z.string(), websiteToken: z.string() }).nullable().openapi({
+              description:
+                "A Chatwoot-compatible support chat (`SUPPORT_CHAT_*`): the apps offer Chat with us, which opens `{url}/widget` signed in through `GET /api/app/support-chat/identity`. Null: no chat, and nothing loads from it.",
+            }),
             analytics: z
               .object({
                 cookiePrefix: z.string(),
@@ -545,6 +549,7 @@ export function accountRoutes(deps: AppDeps) {
       const host = c.req.header("host");
       const look = await hostLook(db, host);
       const analytics = productAnalyticsOf(config);
+      const chat = supportChatOf(config);
       return c.json(
         {
           // Sign-in by email alone where a provider's return can't land: a registered host, or a native server's
@@ -563,6 +568,7 @@ export function accountRoutes(deps: AppDeps) {
           errorReports: reportsTo(config.SENTRY_WEB_DSN),
           desktopErrorReports: reportsTo(config.SENTRY_DESKTOP_DSN ?? config.SENTRY_WEB_DSN),
           mobileErrorReports: reportsTo(config.SENTRY_MOBILE_DSN ?? config.SENTRY_WEB_DSN),
+          supportChat: chat && { url: chat.url, websiteToken: chat.websiteToken },
           // Whether it is on and the cookies' names, never where it goes nor its key: the apps send to this server alone.
           analytics: analytics && {
             cookiePrefix: analytics.cookiePrefix,

@@ -10,14 +10,9 @@ import type {
   ReactionCount,
   RunConsultation,
   TypingWho,
+  WorkView,
 } from "@agenteschat/client";
-import {
-  actionCardOf,
-  agentProposalOf,
-  cardKeepsWords,
-  costlyProposalOf,
-  stretchCardOf,
-} from "@agenteschat/client/lib/action-cards";
+import { actionCardOf, agentProposalOf, costlyProposalOf, stretchCardOf } from "@agenteschat/client/lib/action-cards";
 import { type ActivityEntry, barEntries, type barWords, markedPieces, markInk } from "@agenteschat/client/lib/activity";
 import { splitChannelRefs } from "@agenteschat/client/lib/channel-refs";
 import type { ChatStyle, ChatTextSize } from "@agenteschat/client/lib/chat-look";
@@ -258,6 +253,10 @@ export type ChatRow =
       above?: Message;
       /** A consulted agent's words no message of its asker quotes: its question's pair row in their place. */
       standIn?: RunConsultation;
+      /** The works its run handed over whose cards it draws (`placeConsults`). */
+      works?: readonly WorkView[];
+      /** Its run's questions drawn elsewhere here, space-joined: its pair row leaves them out. */
+      elsewhere?: string;
       /** Talk rows right after it folded into its one line ("Theo and Iris ⇄ Atlas"): every one it stands for. */
       talk?: TalkNotice[];
     };
@@ -510,10 +509,13 @@ export function questionOf(meta: Message["meta"]): AgentQuestion | null {
   };
 }
 
-/** An Open card or a rule card that says it all itself, as on the web: its message's text is the fallback for pushes. */
+/**
+ * An Open card or a rule card says it all itself, as on the web (an Open card with no line of its own leads with its
+ * message's words): its message's text is the fallback for pushes.
+ */
 function cardSaysItAll(meta: Message["meta"]): boolean {
   const card = actionCardOf(meta);
-  return (card?.kind === "open_page" || card?.kind === "rule_choice") && !cardKeepsWords(card);
+  return card?.kind === "open_page" || card?.kind === "rule_choice";
 }
 
 /** A message the person never needs to read as text (the card says it all; a question's card repeats it). */

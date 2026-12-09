@@ -24,9 +24,9 @@ export const BUDGET = {
   /**
    * Any one script of the app, a page's or a library's (not the diagram frame's own files; 230: the legal pages' text in
    * every language, loaded by `/terms` and `/privacy` alone, with the Privacy Policy's product analytics, ADR 0274; 233:
-   * and its websites' icons, ADR 0278 §9).
+   * and its websites' icons, ADR 0278 §9; 237: and a consumer's right to withdraw, with what the refund page uses).
    */
-  chunk: 233,
+  chunk: 237,
   /**
    * One language's words (loaded with the app, the person's language only; 365: the widgets' six kinds, ADR 0135; 366:
    * an AI account its provider put on hold, a state of its own, and product analytics' note and switch, ADR 0274; 367:

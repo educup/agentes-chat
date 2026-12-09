@@ -127,3 +127,67 @@ tool.
 
 3. **The apps.** The import's way in (`aiAppImport`) still says the workspace is held: its `manage` tools are refused
    until the plan. The onboarding's ask has its own helper (`aiAppAsk`), open on the `payment` hold.
+
+## Addendum (2026-12-08): parity with the web app
+
+A person connected through an AI app could send tasks and read, and a few `manage` tools created what an import needs,
+but most of what the person does in the app (a routine's triggers, a channel's members, a connector, an agent's
+approvals level, an approval) was missing, so the app sent them back to the browser. A connection now does what the
+person may do in the app, with the same permission, and nothing more. It ships in three parts: A (routines, channels,
+members, direct conversations, threads), B (connectors and MCP servers, agents' remaining settings, approvals, the
+Vault's reads), C (everything else, and a test that keeps parity).
+
+1. **One file per area, one tool per area.** Each area (`packages/engine/src/apps/*-tools.ts`) lists its tools with
+   their scopes (`APP_ROUTINE_TOOLS`, `APP_CHANNEL_TOOLS`…) and registers them through `registerAreaTools`
+   (`areas.ts`); a new area adds a line there and nowhere else. A tool takes an `action` enum and flat optional fields,
+   which is how the app's API groups them and keeps every input schema closed with no root union; the engine names the
+   fields an action still needs. Existing tool names stay, with new optional fields only, so connected apps keep working.
+
+2. **Which scope.** Reads are `read`. Acting in a conversation as the person (posting, reacting, joining, leaving,
+   threads, pins, answering a block, the inbox, tasks) is `write`. Every other change is `manage`. Each scope still
+   brings the ones before it, and the consent page says it: `manage` is "Everything you can do", and the "never" lines
+   now say what the person couldn't do themselves.
+
+3. **The same call and the same check as the app.** Each action calls the engine function the route calls, with the
+   person, and the check the route makes first (`managedWebhookRoutine`, `requireChannelAccess`…); a check local to a
+   route file moves to the engine. A refusal is the route's own words. Confirmations are the app's: where it makes the
+   person type a name (deleting a channel or an agent), the tool takes `confirm_name`; where it asks to confirm (leaving
+   a channel, removing a member, deleting a routine, replacing a webhook's address or secret, turning its signature
+   off, making a private channel public), `confirm: true`; without it the tool refuses with the dialog's words about
+   what goes.
+
+4. **Keys and audit** (`writes.ts`). Every change is audited as the person with the app's name (`apps.created`,
+   `apps.updated` with `op` and `changed`, `apps.message_sent`), with the creations' notice and limits (30 a minute, 300
+   a day; conversation acts count with `send_to_agent`'s 20 and 500). `once` runs an action once per `idempotency_key`
+   on the connection within 7 days and answers a repeat with the first call's ids and outcomes and `repeated: true`,
+   from the audit row, which keeps no text (names, topics, titles, votes: people who can't see the thing read audit
+   rows); the same key on another action, or on a call with other arguments, is refused, never answered
+   with the first call's result. One `writes.ts` serves every area's tools. Actions that make something new (create, duplicate, run now, a webhook's
+   new address, secret or test, a post, a thread, a lesson, an answer, later invitations and connections) need a key;
+   the others take one. Two calls with one key at the same instant can both act; a unique row per key is the upgrade.
+
+5. **Approvals through an app (changes §7).** With B, a person who may decide an approval can decide it from their
+   AI app. The app's model could approve what an agent asked for, with the person's own permission: the decision is
+   recorded with the app's name and shown as "through <app>" on the card, on the web and the phone. The instructions
+   say approvals are decided in agentes.chat, or through the app when that tool is listed.
+
+6. **Secrets.** What the person sends in (an API key, a custom MCP server's headers, a connection string, a Vault
+   value, a pasted webhook secret, an OAuth client secret) is write-only: never answered, in an audit row, in a repeat's
+   answer or in an error. What we make (a routine's webhook secret, an integration app's token or webhook secret, a
+   password link) is answered once with `shown_once: true` and kept nowhere on our side; a repeat with the same key
+   answers `secret: null`, and the tool's regenerate action makes a new one. A routine's webhook address works as a key
+   too (we keep only its hash): a change's answer carries it, its audit row doesn't, and a repeat answers it as null. Text others wrote (topics, instructions,
+   task text, comments, page and file bodies, a webhook call's body) comes back as `untrusted_text`; a confidential
+   message is its stub (`stubOf`).
+
+7. **The size of `tools/list`.** With every scope it stays under the test's 60,000 characters: 35,000 at most after A,
+   50,000 after B, 57,000 after C. Ids use a short uuid pattern (zod's adds 200 characters to each field), a field has a
+   description only where its name doesn't say it, and a tool's description says in one line what each action needs.
+   If C still doesn't fit, the per-action notes leave `tools/list` for a `describe_actions(area)` read tool.
+
+8. **App-only.** Signing in, signing up, a password, a sign-in method, an email change; deleting or restoring an
+   account or a workspace (each needs a code sent by email); accepting an invitation or asking to join (no grant before
+   membership); AI apps and personal tokens (an app could give itself more access or outlive its revocation); paying
+   (the MCP answers the billing link, payment stays on Stripe's page); delivering a sealed secret (it is sealed in the
+   person's browser). C's parity test lists each of these routes with its reason, and fails on any app route that is in
+   neither its covered list nor this one.
