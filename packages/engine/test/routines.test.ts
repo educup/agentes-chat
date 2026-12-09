@@ -252,9 +252,10 @@ describe("routines", () => {
       .update(schema.agents)
       .set({ brain: "codex", brainModel: "gpt-custom-example", brainEffort: "max" })
       .where(eq(schema.agents.id, f.agent.id));
+    const prompt = "Review the morning report.";
     const routine = await createRoutine(routineDeps(), f.owner.id, f.org.id, {
       agentId: f.agent.id,
-      prompt: "Review the morning report.",
+      prompt,
       target: { type: "channel", channelId: f.general.id },
       trigger: { type: "schedule", phrase: "dias úteis às 9h" },
     });
@@ -303,7 +304,7 @@ describe("routines", () => {
           system: "",
           messages: [],
           tools: [],
-          trigger: routine.prompt,
+          trigger: prompt,
           ...(plan.model ? { model: plan.model } : {}),
           ...(plan.effort ? { effort: plan.effort } : {}),
         },
