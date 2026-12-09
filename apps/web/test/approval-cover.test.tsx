@@ -113,5 +113,9 @@ describe("Configurações › Você › Aprovações (ADR 0139)", () => {
     expect(decisionOutcome(t, approved, "x", name)).toBe("Aprovado por Bruno, cobrindo Ana");
     expect(decisionOutcome(t, approved, "a", name)).toBe("Aprovado por Bruno, cobrindo você");
     expect(decisionOutcome(t, { ...approved, status: "refused" }, "b", name)).toBe("Recusado por você, cobrindo Ana");
+    // Decided through an AI app: which one, after who.
+    const viaApp = { status: "approved" as const, decidedByUserId: "b", decidedViaApp: "Claude Code" };
+    expect(decisionOutcome(t, viaApp, "b", name)).toBe("Aprovado por você via Claude Code");
+    expect(decisionOutcome(t, viaApp, "x", name)).toBe("Aprovado por Bruno via Claude Code");
   });
 });

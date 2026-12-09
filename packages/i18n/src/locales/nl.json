@@ -3118,6 +3118,7 @@
     "removeFile": "{{name}} verwijderen",
     "dropFileTitle": "Loslaten om bij te voegen",
     "dropFileNote": "De bestanden blijven in het concept van dit gesprek tot je ze verstuurt.",
+    "draftFilesFull": "De bijlagelimiet voor dit tabblad is bereikt. Verzend of verwijder bijlagen uit concepten of wacht tot uploads klaar zijn.",
     "tooManyFiles": "Maximaal {{max}} bestanden per bericht.",
     "reminder": "Herinnering",
     "reactions": "Reacties",
@@ -3304,7 +3305,19 @@
       "passed": "Niet geantwoord",
       "reacted": "Reageerde"
     },
-    "failedShort": "Kon niet antwoorden",
+    "failedWho": "{{agent}} kon niet antwoorden",
+    "failedWhy": "{{agent}} kon niet antwoorden:",
+    "refusedWhy": "{{agent}} antwoordde niet:",
+    "why": {
+      "provider_model_unavailable": "model niet beschikbaar bij {{provider}}",
+      "model_unlisted": "OpenRouter biedt {{model}} niet meer aan",
+      "empty_reply": "de AI stopte zonder een antwoord te schrijven",
+      "empty_reply_limit": "de AI bereikte zijn uitvoerlimiet vóór het antwoord",
+      "account_missing": "het gekozen account staat niet meer op de computer",
+      "provider_no_credit": "geen tegoed meer bij {{provider}}",
+      "provider_invalid_key": "sleutel geweigerd door {{provider}}",
+      "credential_unreadable": "de opgeslagen sleutel gaat niet open"
+    },
     "popoverTitle": "Agents",
     "sentToday": "Vandaag om {{time}} verzonden",
     "sentYesterday": "Gisteren om {{time}} verzonden",
@@ -3587,8 +3600,12 @@
     },
     "open": {
       "open": "Openen",
-      "web": "Openen op de website",
-      "notAllowed": "Je hebt geen toegang tot dit scherm"
+      "notAllowed": "Je hebt geen toegang tot dit scherm",
+      "screen": "“{{screen}}” openen",
+      "screenWeb": "“{{screen}}” openen op de website",
+      "agent": "Pagina van {{name}} openen",
+      "channel": "#{{channel}} openen",
+      "suggests": "{{agent}} stelt voor dat je dit scherm opent."
     },
     "action": {
       "title": "Wijziging in de werkruimte",
@@ -5763,6 +5780,7 @@
     "outcomeRefusedByYouCovering": "Geweigerd door jou, namens {{for}}",
     "outcomeApprovedCoveringYou": "Goedgekeurd door {{name}}, namens jou",
     "outcomeRefusedCoveringYou": "Geweigerd door {{name}}, namens jou",
+    "outcomeViaApp": "{{outcome}} via {{app}}",
     "refusedByYou": "Geweigerd door jou · {{when}}",
     "expiresIn": "Verloopt over {{time}}",
     "expired": "Verlopen",
@@ -19236,18 +19254,18 @@
       "access": "Toegang",
       "write": "Taken lezen en naar agents sturen",
       "writeHelp": "Stuurt berichten namens jou en leest de antwoorden.",
-      "manage": "Agents, routines en skills maken en bewerken",
-      "manageHelp": "Maakt ook agents, routines, skills en herinneringen en schrijft wikipagina's voor je, met jouw rechten.",
+      "manage": "Alles wat jij kunt doen",
+      "manageHelp": "Wijzigt ook agents, routines, kanalen en instellingen voor je, alleen waar jouw rechten het toestaan.",
       "read": "Alleen lezen",
       "readHelp": "Ziet agents, kanalen, wikipagina's en antwoorden, zonder iets te versturen.",
       "can": "Mag",
       "canSee": "De agents, kanalen en wikipagina's zien die jij ziet.",
       "canSend": "Berichten namens jou sturen, gemarkeerd met via {{app}}.",
       "canRead": "De antwoorden lezen en zien wat agents doen.",
-      "canManage": "Agents, routines en skills maken en bewerken namens jou, met een melding van wat het maakt. Wikipagina's schrijven en naar de prullenmand verplaatsen namens jou.",
+      "canManage": "Namens jou de wijzigingen doen die jij in agentes.chat kunt doen: agents, routines, kanalen, connectors en instellingen, elk vastgelegd met de naam van deze app.",
       "never": "Nooit",
-      "neverApprove": "Acties van agents goedkeuren. Goedkeuringen blijven bij mensen in agentes.chat.",
-      "neverSettings": "Instellingen, leden of rechten wijzigen.",
+      "neverApprove": "Een goedkeuring beslissen die jij zelf niet zou kunnen beslissen.",
+      "neverSettings": "Iets wijzigen wat jouw rechten niet toestaan.",
       "neverHidden": "Zien wat jij niet kunt zien.",
       "loopbackWarning": "Elk programma op deze computer kan deze toegang krijgen. Ga alleen door als je dit net in Claude Code of een andere app op deze computer hebt gestart.",
       "startedNow": "Ga alleen door als je deze koppeling net zelf hebt gestart.",
@@ -20524,6 +20542,7 @@
       "helping": "helpt {{name}}",
       "helping_female": "helpt {{name}}",
       "see": "Gesprek bekijken",
+      "whole": "Hele gesprek bekijken",
       "relay": "Antwoord van {{name}}: {{excerpt}}. Gesprek bekijken"
     },
     "unshown": "Dit bericht kon niet getoond worden",
@@ -21021,8 +21040,7 @@
       "usage_wait_anyway": "{{name}} vroeg me om toch te antwoorden.",
       "usage_paused": "{{agent}} heeft dit werk gepauzeerd · {{plan}}-abonnement op {{percent}}% {{window}}",
       "usage_paused_budget": "{{agent}} heeft dit werk gepauzeerd · maandbudget op {{percent}}%",
-      "work_auto_moved": "Dit duurt even, dus ik ga op de achtergrond verder. Ik post hier updates, de volgende over ongeveer {{minutes}} min.",
-      "work_auto_movedOver": "Dit duurt even, dus ik ga op de achtergrond verder. Ik post hier updates.",
+      "work_auto_moved": "Dit duurt even, dus ik ga op de achtergrond verder. Ik post hier updates.",
       "moved_on": "Gaat verder in {{link}}",
       "work_end_done": "Klaar ({{minutes}} min).",
       "work_end_failed": "Dit werk op de achtergrond is niet afgerond ({{minutes}} min).",
@@ -23988,6 +24006,10 @@
       "without": "Zonder AI antwoorden de agents niet.",
       "later": "Niet nu"
     }
+  },
+  "supportChat": {
+    "open": "Chat met ons",
+    "failed": "De chat ging niet open"
   },
   "feedback": {
     "mark": "Beta",

@@ -2995,6 +2995,7 @@
     "removeFile": "移除 {{name}}",
     "dropFileTitle": "松开即可添加附件",
     "dropFileNote": "文件会留在此对话的草稿中，直到你发送。",
+    "draftFilesFull": "此标签页的附件已达上限。请发送或移除草稿中的附件，或等待上传完成。",
     "tooManyFiles": "每条消息最多 {{max}} 个文件。",
     "reminder": "提醒",
     "reactions": "回应",
@@ -3162,7 +3163,19 @@
       "passed": "未回答",
       "reacted": "已回应"
     },
-    "failedShort": "无法回答",
+    "failedWho": "{{agent}} 无法回复",
+    "failedWhy": "{{agent}} 无法回复:",
+    "refusedWhy": "{{agent}} 没有回复:",
+    "why": {
+      "provider_model_unavailable": "{{provider}} 上的这个模型不可用",
+      "model_unlisted": "OpenRouter 不再提供 {{model}}",
+      "empty_reply": "AI 没有写回复就结束了",
+      "empty_reply_limit": "AI 在回复前达到了输出上限",
+      "account_missing": "所选账号已不在电脑上",
+      "provider_no_credit": "{{provider}} 的余额已用完",
+      "provider_invalid_key": "密钥被 {{provider}} 拒绝",
+      "credential_unreadable": "保存的密钥无法打开"
+    },
     "popoverTitle": "智能体",
     "sentToday": "今天 {{time}} 发送",
     "sentYesterday": "昨天 {{time}} 发送",
@@ -3438,8 +3451,12 @@
     },
     "open": {
       "open": "打开",
-      "web": "在网站上打开",
-      "notAllowed": "你无权访问此页面"
+      "notAllowed": "你无权访问此页面",
+      "screen": "打开“{{screen}}”",
+      "screenWeb": "在网站上打开“{{screen}}”",
+      "agent": "打开 {{name}} 的页面",
+      "channel": "打开 #{{channel}}",
+      "suggests": "{{agent}} 建议你打开这个页面。"
     },
     "action": {
       "title": "工作区更改",
@@ -5527,6 +5544,7 @@
     "outcomeRefusedByYouCovering": "由你代 {{for}} 拒绝",
     "outcomeApprovedCoveringYou": "由 {{name}} 代你批准",
     "outcomeRefusedCoveringYou": "由 {{name}} 代你拒绝",
+    "outcomeViaApp": "{{outcome}}（通过 {{app}}）",
     "refusedByYou": "由你拒绝 · {{when}}",
     "expiresIn": "{{time}}后过期",
     "expired": "已过期",
@@ -18565,18 +18583,18 @@
       "access": "权限",
       "write": "查看任务并发送给智能体",
       "writeHelp": "以你的身份发送消息并读取回复。",
-      "manage": "创建和编辑智能体、例行工作和技能",
-      "manageHelp": "还会以你的权限为你创建智能体、例行工作、技能和记忆，并编写 Wiki 页面。",
+      "manage": "你能做的一切",
+      "manageHelp": "也会为你更改智能体、例行工作、频道和设置，但仅限你的权限允许的范围。",
       "read": "只读",
       "readHelp": "查看智能体、频道、Wiki 页面和回复，不发送任何内容。",
       "can": "可以",
       "canSee": "查看你能看到的智能体、频道和 Wiki 页面。",
       "canSend": "以你的身份发送消息，并标注“通过 {{app}}”。",
       "canRead": "读取回复以及智能体正在做的事。",
-      "canManage": "以你的身份创建和编辑智能体、例行工作和技能，它创建的内容会通知你。以你的身份编写 Wiki 页面并将其移到废纸篓。",
+      "canManage": "以你的身份进行你在 agentes.chat 中能做的更改：智能体、例行工作、频道、连接器和设置，每项更改都会以此应用的名称记录。",
       "never": "绝不",
-      "neverApprove": "批准智能体的操作。审批始终由 agentes.chat 中的成员负责。",
-      "neverSettings": "更改设置、成员或权限。",
+      "neverApprove": "决定你自己无法决定的审批。",
+      "neverSettings": "更改你的权限不允许更改的内容。",
       "neverHidden": "查看你看不到的内容。",
       "loopbackWarning": "这台电脑上的任何程序都可能获得这项访问权限。只有当你刚刚在 Claude Code 或这台电脑上的其他应用中发起时，才继续。",
       "startedNow": "只有当你刚刚发起这个连接时，才继续。",
@@ -19828,6 +19846,7 @@
       "helping": "正在协助 {{name}}",
       "helping_female": "正在协助 {{name}}",
       "see": "查看对话",
+      "whole": "查看完整对话",
       "relay": "{{name}} 的回答：{{excerpt}}。查看对话"
     },
     "unshown": "无法显示这条消息",
@@ -20320,8 +20339,7 @@
       "usage_wait_anyway": "{{name}} 请我还是回复一下。",
       "usage_paused": "{{agent}} 暂停了这项工作 · {{plan}} 套餐已用 {{percent}}% {{window}}",
       "usage_paused_budget": "{{agent}} 暂停了这项工作 · 每月预算已用 {{percent}}%",
-      "work_auto_moved": "这需要一些时间，所以我会在后台继续。我会在这里发布进展，下一次大约在 {{minutes}} 分钟后。",
-      "work_auto_movedOver": "这需要一些时间，所以我会在后台继续。我会在这里发布进展。",
+      "work_auto_moved": "这需要一些时间，所以我会在后台继续。我会在这里发布进展。",
       "moved_on": "继续在 {{link}}",
       "work_end_done": "完成（{{minutes}} 分钟）。",
       "work_end_failed": "这项后台工作没有完成（{{minutes}} 分钟）。",
@@ -23234,6 +23252,10 @@
       "without": "没有 AI，智能体不会回复。",
       "later": "暂时不用"
     }
+  },
+  "supportChat": {
+    "open": "在线咨询",
+    "failed": "聊天未能打开"
   },
   "feedback": {
     "mark": "Beta",

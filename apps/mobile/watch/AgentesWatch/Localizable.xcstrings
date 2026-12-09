@@ -202,6 +202,26 @@
         }
       }
     },
+    "Couldn't record.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não deu para gravar."
+          }
+        }
+      }
+    },
+    "Delete": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apagar"
+          }
+        }
+      }
+    },
     "Didn't go through. Try again.": {
       "localizations": {
         "pt-BR": {
@@ -382,6 +402,16 @@
         }
       }
     },
+    "Recording": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gravando"
+          }
+        }
+      }
+    },
     "Refuse": {
       "localizations": {
         "pt-BR": {
@@ -438,6 +468,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Segredo"
+          }
+        }
+      }
+    },
+    "Send": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar"
           }
         }
       }
@@ -522,6 +562,16 @@
         }
       }
     },
+    "Turn on the microphone for agentes.chat in your watch's Settings, under Privacy & Security.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ligue o microfone do agentes.chat nos Ajustes do relógio, em Privacidade e Segurança."
+          }
+        }
+      }
+    },
     "Until %@": {
       "localizations": {
         "pt-BR": {
@@ -578,6 +628,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Trabalhando nisso…"
+          }
+        }
+      }
+    },
+    "Write": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escrever"
           }
         }
       }

@@ -182,7 +182,7 @@ back to another provider's model, or to a program on a computer, ends there with
 - **Learning.** No learning job is queued for a run of a confidential thread, a job queued before the mark does
   nothing, and a refused approval of such a thread leaves no lesson.
 - **Summaries, reflection, the thread's name and assessment** skip a confidential thread whole (`loadThread`,
-  `ensurePeriodSummary`, `nameConversation`, `assessThread`); a summary made before the mark is archived with it,
+  `ensurePeriodSummary`, `nameWork`, `assessThread`); a summary made before the mark is archived with it,
   and deleted by the prune.
 - **The small judge.** No judge answers for a run of a confidential thread (`refuseConfidential`): it fails like a
   judge that is off, which every caller already does without. That covers the turn's end, a held reply, the stuck

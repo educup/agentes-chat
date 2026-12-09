@@ -23,7 +23,7 @@ export function registerFirstAgentTools(deps: AppsToolDeps, p: AppPrincipal, too
     {
       scope: "read",
       title: "Propose first agents",
-      description: `Sends up to 3 options for ${person}'s first agent in agentes.chat, for ${person} to pick one there. Nothing is created here: ${person} picks where to start in agentes.chat. Each option is an agent for one repetitive task of theirs, described like a job opening: a short first name, its role, why you chose that task (one sentence, from what you saw), its responsibilities (what it does alone, when it runs, when it calls them), the apps it needs, its routine (a title, when it runs in their words and as cron in their time zone, what each run does) and what it can deliver on its first day. Order the options by the time each task takes them, the most first. Write everything in ${person}'s language. A newer call replaces the options they see. After calling it, tell ${person} to go back to agentes.chat to pick one.`,
+      description: `Sends up to 3 options for ${person}'s first agent, for ${person} to pick one in agentes.chat; nothing is created here. Each option is an agent for one repetitive task of theirs, described like a job opening: a short first name, its role, why that task (one sentence, from what you saw), what it does alone and when it calls them, the apps it needs, its routine (title, when in their words and as cron in their time zone, what each run does) and what it delivers on its first day. Options go by the time each task takes them, the most first, all in ${person}'s language. A newer call replaces them. After calling it, tell ${person} to go back to agentes.chat to pick one.`,
       input: firstAgentsInput.strict(),
       readOnly: false,
       destructive: false,

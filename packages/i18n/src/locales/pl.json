@@ -3355,6 +3355,7 @@
     "removeFile": "Usuń {{name}}",
     "dropFileTitle": "Upuść, aby załączyć",
     "dropFileNote": "Pliki zostają w wersji roboczej tej rozmowy, dopóki ich nie wyślesz.",
+    "draftFilesFull": "Osiągnięto limit załączników w tej karcie. Wyślij lub usuń załączniki ze szkiców albo poczekaj na zakończenie przesyłania.",
     "tooManyFiles": "Do {{max}} plików na wiadomość.",
     "reminder": "Przypomnienie",
     "reactions": "Reakcje",
@@ -3579,7 +3580,19 @@
       "passed": "Brak odpowiedzi",
       "reacted": "Dodano reakcję"
     },
-    "failedShort": "Nie udało się odpowiedzieć",
+    "failedWho": "{{agent}} nie mógł odpowiedzieć",
+    "failedWhy": "{{agent}} nie mógł odpowiedzieć:",
+    "refusedWhy": "{{agent}} nie odpowiedział:",
+    "why": {
+      "provider_model_unavailable": "model niedostępny w {{provider}}",
+      "model_unlisted": "OpenRouter nie oferuje już {{model}}",
+      "empty_reply": "AI skończyła bez napisania odpowiedzi",
+      "empty_reply_limit": "AI osiągnęła limit wyjścia przed odpowiedzią",
+      "account_missing": "wybranego konta nie ma już na komputerze",
+      "provider_no_credit": "brak środków w {{provider}}",
+      "provider_invalid_key": "klucz odrzucony przez {{provider}}",
+      "credential_unreadable": "zapisanego klucza nie da się otworzyć"
+    },
     "popoverTitle": "Agenci",
     "sentToday": "Wysłano dziś o {{time}}",
     "sentYesterday": "Wysłano wczoraj o {{time}}",
@@ -3876,8 +3889,12 @@
     },
     "open": {
       "open": "Otwórz",
-      "web": "Otwórz w witrynie",
-      "notAllowed": "Nie masz dostępu do tego ekranu"
+      "notAllowed": "Nie masz dostępu do tego ekranu",
+      "screen": "Otwórz „{{screen}}”",
+      "screenWeb": "Otwórz „{{screen}}” w witrynie",
+      "agent": "Otwórz stronę agenta {{name}}",
+      "channel": "Otwórz #{{channel}}",
+      "suggests": "{{agent}} proponuje otwarcie tego ekranu."
     },
     "action": {
       "title": "Zmiana w przestrzeni roboczej",
@@ -6174,6 +6191,7 @@
     "outcomeRefusedByYouCovering": "Odrzucone przez ciebie w zastępstwie: {{for}}",
     "outcomeApprovedCoveringYou": "Zatwierdził(a) {{name}} w twoim zastępstwie",
     "outcomeRefusedCoveringYou": "Odrzucił(a) {{name}} w twoim zastępstwie",
+    "outcomeViaApp": "{{outcome}} przez {{app}}",
     "refusedByYou": "Odrzucone przez ciebie · {{when}}",
     "expiresIn": "Wygasa za {{time}}",
     "expired": "Wygasło",
@@ -20419,18 +20437,18 @@
       "access": "Dostęp",
       "write": "Czytanie i zlecanie zadań agentom",
       "writeHelp": "Wysyła wiadomości w twoim imieniu i czyta odpowiedzi.",
-      "manage": "Tworzenie i edycja agentów, rutyn i umiejętności",
-      "manageHelp": "Tworzy też dla ciebie agentów, rutyny, umiejętności i wspomnienia oraz pisze strony wiki, z twoimi uprawnieniami.",
+      "manage": "Wszystko, co możesz zrobić",
+      "manageHelp": "Zmienia też dla ciebie agentów, rutyny, kanały i ustawienia, tylko tam, gdzie pozwalają twoje uprawnienia.",
       "read": "Tylko odczyt",
       "readHelp": "Widzi agentów, kanały, strony wiki i odpowiedzi, nic nie wysyłając.",
       "can": "Może",
       "canSee": "Widzieć agentów, kanały i strony wiki, które ty widzisz.",
       "canSend": "Wysyłać wiadomości w twoim imieniu, oznaczone jako wysłane przez {{app}}.",
       "canRead": "Czytać odpowiedzi i to, co robią agenci.",
-      "canManage": "Tworzyć i edytować agentów, rutyny i umiejętności w twoim imieniu, z powiadomieniem o tym, co utworzy. Pisać strony wiki i przenosić je do kosza w twoim imieniu.",
+      "canManage": "Wprowadzać w twoim imieniu zmiany, które możesz wprowadzić w agentes.chat: agenci, rutyny, kanały, konektory i ustawienia, każda zapisana z nazwą tej aplikacji.",
       "never": "Nigdy",
-      "neverApprove": "Zatwierdzać akcji agentów. Zatwierdzenia zostają w rękach ludzi w agentes.chat.",
-      "neverSettings": "Zmieniać ustawień, członków ani uprawnień.",
+      "neverApprove": "Rozstrzygać zatwierdzeń, których ty sam nie mógłbyś rozstrzygnąć.",
+      "neverSettings": "Zmieniać tego, na co nie pozwalają twoje uprawnienia.",
       "neverHidden": "Widzieć tego, czego ty nie widzisz.",
       "loopbackWarning": "Każdy program na tym komputerze może otrzymać ten dostęp. Kontynuuj tylko, jeśli przed chwilą uruchomiłeś(-aś) to w Claude Code lub innej aplikacji na tym komputerze.",
       "startedNow": "Kontynuuj tylko, jeśli to połączenie zostało uruchomione przez ciebie przed chwilą.",
@@ -21758,6 +21776,7 @@
       "helping": "pomaga agentowi {{name}}",
       "helping_female": "pomaga agentce {{name}}",
       "see": "Zobacz rozmowę",
+      "whole": "Zobacz całą rozmowę",
       "relay": "Odpowiedź od {{name}}: {{excerpt}}. Zobacz rozmowę"
     },
     "unshown": "Nie udało się wyświetlić tej wiadomości",
@@ -22265,8 +22284,7 @@
       "usage_wait_anyway": "{{name}} poprosił, żebym mimo to odpowiedział.",
       "usage_paused": "{{agent}}: praca wstrzymana · plan {{plan}} na {{percent}}% {{window}}",
       "usage_paused_budget": "{{agent}}: praca wstrzymana · budżet miesięczny na {{percent}}%",
-      "work_auto_moved": "To trochę potrwa, więc będę kontynuować w tle. Będę tu wrzucać aktualizacje, następną za około {{minutes}} min.",
-      "work_auto_movedOver": "To trochę potrwa, więc będę kontynuować w tle. Będę tu wrzucać aktualizacje.",
+      "work_auto_moved": "To trochę potrwa, więc będę kontynuować w tle. Będę tu wrzucać aktualizacje.",
       "moved_on": "Ciąg dalszy w {{link}}",
       "work_end_done": "Gotowe ({{minutes}} min).",
       "work_end_failed": "Ta praca w tle się nie zakończyła ({{minutes}} min).",
@@ -25296,6 +25314,10 @@
       "without": "Bez AI agenci nie odpowiadają.",
       "later": "Nie teraz"
     }
+  },
+  "supportChat": {
+    "open": "Czat z nami",
+    "failed": "Czat się nie otworzył"
   },
   "feedback": {
     "mark": "Beta",

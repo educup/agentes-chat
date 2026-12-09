@@ -7,7 +7,8 @@ const { withDangerousMod, withXcodeProject } = require("expo/config-plugins");
  * extension inside it). Its sources live in apps/mobile/watch and are never generated; `expo prebuild` adds two targets
  * to the iPhone project that point at them:
  * - `AgentesWatch` (`<bundle id>.watchkitapp`): the app, its sources in watch/AgentesWatch and watch/Shared, its
- *   pictures in watch/AgentesWatch/Assets.xcassets, its words in watch/AgentesWatch/Localizable.xcstrings, the two
+ *   pictures in watch/AgentesWatch/Assets.xcassets, its words in watch/AgentesWatch/Localizable.xcstrings (and its
+ *   Info.plist's in InfoPlist.xcstrings), the two
  *   brand fonts from assets/fonts. Embedded in the iPhone app ("Embed Watch Content"), which depends on it.
  * - `AgentesWatchWidgets` (`<bundle id>.watchkitapp.widgets`): the complications and the Smart Stack card, from
  *   watch/AgentesWidgets and watch/Shared, embedded in the watch app.
@@ -98,6 +99,8 @@ const withWatchFiles = (config) =>
           ...BASE_PLIST,
           WKApplication: true,
           WKCompanionAppBundleIdentifier: bundle,
+          // Voice messages recorded on the watch (its words in watch/AgentesWatch/InfoPlist.xcstrings).
+          NSMicrophoneUsageDescription: "To record voice messages to your agents and conversations.",
           // The two brand fonts, bundled (the big count in Doto, the wordmark's Funnel Display).
           UIAppFonts: FONTS,
         }),

@@ -1,7 +1,10 @@
 import type { TFunction } from "i18next";
-import type { ConsultationCloseReason, MessageConsultation, RunConsultation } from "../api/types";
+import type { ConsultationCloseReason, MessageConsultation, RunConsultation, WorkView } from "../api/types";
+import { consultationsOf } from "./consultations";
 import { runErrorText } from "./errors";
+import { isMediaAfterReply } from "./media";
 import { noticeOf } from "./notices";
+import { reachHandoffs } from "./reach";
 
 /**
  * The questions an agent asked other agents in one turn, and the work it handed them, drawn as one slim row right
@@ -116,59 +119,25 @@ export const consultAskedKey = (c: Pick<RunConsultation, "kind">) =>
   isNote(c) ? ("chat.consultation.wrote" as const) : ("chat.consultation.asked" as const);
 
 /**
- * Questions and hand-offs between the same two agents, either way, this close are one exchange: one asked before the
- * last one ended, or within this after it. An exchange draws one row and opens one conversation.
+ * A run's questions as their rows: several agents asked at once share one row, and a second question to the same agent
+ * is a row of its own, so a row opens one exchange with each agent it names.
  */
-export const EXCHANGE_GAP_MS = 5 * 60_000;
-
-type Exchangeable = Pick<
-  RunConsultation,
-  "id" | "runId" | "agentId" | "consultedAgentId" | "status" | "createdAt" | "answeredAt"
->;
-
-/** Each question's exchange, by question id: the exchange's first question. */
-function exchangeRoots(list: readonly Exchangeable[]): Map<string, Exchangeable> {
-  const out = new Map<string, Exchangeable>();
-  const current = new Map<string, { root: Exchangeable; end: number }>();
-  for (const c of [...list].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))) {
-    const pair = [c.agentId, c.consultedAgentId].sort().join(" ");
-    const at = Date.parse(c.createdAt);
-    const end = c.answeredAt ? Date.parse(c.answeredAt) : c.status === "open" ? Number.POSITIVE_INFINITY : at;
-    const open = current.get(pair);
-    if (open && at <= open.end + EXCHANGE_GAP_MS) {
-      open.end = Math.max(open.end, end);
-      out.set(c.id, open.root);
-    } else {
-      current.set(pair, { root: c, end });
-      out.set(c.id, c);
-    }
+export function consultRows<T extends Pick<ConsultPairItem, "agentId" | "consultedAgentId">>(
+  items: readonly T[],
+): T[][] {
+  const rows: T[][] = [];
+  for (const c of items) {
+    const row = rows.find((r) => !r.some((x) => samePair(x, c)));
+    if (row) row.push(c);
+    else rows.push([c]);
   }
-  return out;
+  return rows;
 }
 
-/**
- * The conversation's questions as their rows draw them: each under the run of its exchange's first question, so the
- * reply of that run shows one row for the whole exchange (its time from the first ask to the last answer) and the
- * other runs' replies show none.
- */
-export function asExchanges<T extends Exchangeable>(list: readonly T[]): T[] {
-  const roots = exchangeRoots(list);
-  return list.map((c) => {
-    const runId = roots.get(c.id)?.runId ?? c.runId;
-    return runId === c.runId ? c : { ...c, runId };
-  });
-}
-
-/** The questions of `id`'s exchange, oldest first: the conversation its row opens. */
-export function exchangeIds(list: readonly Exchangeable[], id: string): string[] {
-  const roots = exchangeRoots(list);
-  const root = roots.get(id);
-  if (!root) return [id];
-  return list
-    .filter((c) => roots.get(c.id) === root)
-    .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
-    .map((c) => c.id);
-}
+const samePair = (
+  a: Pick<ConsultPairItem, "agentId" | "consultedAgentId">,
+  b: Pick<ConsultPairItem, "agentId" | "consultedAgentId">,
+) => a.consultedAgentId === b.consultedAgentId && (!a.agentId || !b.agentId || a.agentId === b.agentId);
 
 /** The conversation's questions by the run that asked them, each run's oldest first. */
 export function groupsByRun(list: readonly RunConsultation[]): Map<string, RunConsultation[]> {
@@ -659,6 +628,10 @@ export function consultBlocksNearEnd(
     const last = own.at(-1);
     if (asked.has(runId) && last && count - last.at <= CONSULT_NEAR_ROWS) out.add(runId);
   }
+  // A work's line is under its run's last message, wherever the run's pair row is.
+  const handed = new Set(rows.flatMap((r) => (r.agentRunId && r.handedWorks?.length ? [r.agentRunId] : [])));
+  if (anchor === "first" && handed.size > 0)
+    for (const runId of consultBlocksNearEnd(rows, list, live)) if (handed.has(runId)) out.add(runId);
   return out;
 }
 
@@ -754,7 +727,7 @@ export function relayedAnswers<T extends RelayRow>(
     relayed.add(row.id);
     const asker = rows
       .slice(at + 1, at + 1 + CONSULT_NEAR_ROWS)
-      .find((r) => r.author.type === "agent" && r.author.id === c.agentId && r.body.trim() !== "");
+      .find((r) => r.author.type === "agent" && r.author.id === c.agentId && r.body.trim() !== "" && !noticeOf(r.meta));
     if (asker) {
       // Two in a row before the same message: it quotes the later one, and the conversation holds both.
       relays.set(asker.id, { message: row, consultation: c });
@@ -764,4 +737,100 @@ export function relayedAnswers<T extends RelayRow>(
     }
   }
   return { relays, relayed, standIns };
+}
+
+/** A message as `placeConsults` reads it, with the works the server put on it (the run's last message of its page). */
+export interface PlacedRow extends RelayRow {
+  handedWorks?: readonly WorkView[] | null;
+}
+
+/** Where each question or hand-off draws its one row in a conversation (`placeConsults`). */
+export interface ConsultPlaces {
+  /** By message id, the last of the run that handed them: the works whose lines it draws. */
+  works: ReadonlyMap<string, readonly WorkView[]>;
+  /** Drawn elsewhere than in the asking reply's pair row: on a work's line, a reach line, or where the answer landed. */
+  elsewhere: ReadonlySet<string>;
+  folds: ReadonlyMap<string, ConsultNoticeFold>;
+  relayed: ReadonlySet<string>;
+  standIns: ReadonlyMap<string, RunConsultation>;
+}
+
+/**
+ * One question or hand-off is one row in a conversation, whatever speaks of it there: the asking run's questions, the
+ * long work the asked agent made of it (`handedWorks`), that agent's words posted here, the answer's notice, a reach
+ * line. Its row is the work's line when there is one, else the asking reply's pair row; once it came back more than
+ * `CONSULT_NEAR_ROWS` below, the row is where the answer landed instead; with the asking reply not here, the first
+ * sign of it. `rows`: the messages in order; `list`: the questions as the server lists them; `live`: runs at work,
+ * whose reply is still to come; `anchor`: the run's message that draws its pair row (a work's line: always the last).
+ * `rootId`: a thread's root, drawn as it is whoever wrote it.
+ */
+export function placeConsults(
+  rows: readonly PlacedRow[],
+  list: readonly RunConsultation[],
+  live: ReadonlySet<string> = NO_RUNS,
+  anchor: ConsultAnchor = "last",
+  rootId?: string,
+): ConsultPlaces {
+  const byId = new Map(list.map((c) => [c.id, c] as const));
+  const { relays, relayed, standIns } = relayedAnswers(rootId ? rows.filter((r) => r.id !== rootId) : rows, list);
+  const folds = consultNoticeFolds(
+    rows.filter((r) => !relayed.has(r.id)),
+    list,
+    live,
+    anchor,
+  );
+  const reached = new Set(rows.flatMap((r) => [...reachHandoffs(r.meta)]));
+  /** How many rows people see come before each one: what draws nothing of its own doesn't count. */
+  const before = new Map<string, number>();
+  const firstOf = new Map<string, string>();
+  const lastOf = new Map<string, string>();
+  let count = 0;
+  for (const r of rows) {
+    before.set(r.id, count);
+    if (!relayed.has(r.id) && !folds.has(r.id)) count++;
+    if (!r.agentRunId || isMediaAfterReply(r.meta)) continue;
+    if (!firstOf.has(r.agentRunId)) firstOf.set(r.agentRunId, r.id);
+    lastOf.set(r.agentRunId, r.id);
+  }
+  const far = (home: string, landed: string) =>
+    Math.abs((before.get(landed) ?? 0) - (before.get(home) ?? 0)) > CONSULT_NEAR_ROWS;
+
+  // Two pages of one conversation may each carry a work, on their own last message of its run: the newer one's.
+  const handed = new Map<string, { work: WorkView; home: string }>();
+  for (const r of rows)
+    for (const work of r.handedWorks ?? [])
+      handed.set(work.id, { work, home: (r.agentRunId && lastOf.get(r.agentRunId)) || r.id });
+  const elsewhere = new Set(reached);
+  for (const { work } of handed.values()) if (work.handedBy) elsewhere.add(work.handedBy.consultationId);
+
+  /** Questions whose row is where a sign of them landed. */
+  const landed = new Set<string>();
+  const onLine = new Set([...folds.values()].flatMap((f) => (f.fold === "line" ? [f.consultation.id] : [])));
+  for (const [id, c] of standIns) {
+    const home = (anchor === "first" ? firstOf : lastOf).get(c.runId);
+    if (elsewhere.has(c.id) || live.has(c.runId) || onLine.has(c.id)) standIns.delete(id);
+    else if (home && (c.status === "open" || !far(home, id))) standIns.delete(id);
+    else landed.add(c.id);
+  }
+  const works = new Map<string, WorkView[]>();
+  for (const { work, home } of handed.values()) {
+    const id = work.handedBy?.consultationId;
+    if (id && reached.has(id)) continue;
+    const report = work.status === "done" ? work.resultMessageId : null;
+    const c = id ? list.find((x) => x.id === id) : undefined;
+    const quoted = [...relays.values()].some((x) => x.message.id === report);
+    if (c && report && relayed.has(report) && !quoted && far(home, report)) standIns.set(report, c);
+    else works.set(home, [...(works.get(home) ?? []), work]);
+  }
+  // A reply from before the list goes back that names its own questions (`meta.consulted`) draws them.
+  const named = new Set(rows.flatMap((r) => consultationsOf(r.meta).map((c) => c.consultationId)));
+  for (const r of rows) {
+    const fold = folds.get(r.id);
+    const id = noticeOf(r.meta)?.refs.consultationId;
+    if (!fold || fold.fold === "hide" || !id) continue;
+    if (landed.has(id) || reached.has(id) || (named.has(id) && !byId.has(id))) folds.set(r.id, { fold: "hide" });
+    else landed.add(id);
+  }
+  for (const id of landed) elsewhere.add(id);
+  return { works, elsewhere, folds, relayed, standIns };
 }
