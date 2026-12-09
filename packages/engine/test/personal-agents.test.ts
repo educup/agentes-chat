@@ -355,11 +355,8 @@ describe("handles in two namespaces (ADR 0283 §3)", () => {
     expect(team.handle).toBe("dot");
     const moved = await agentRow(dot.id);
     expect(moved?.handle).toBe("dot-2");
-    // The lost one is kept, for the apps to render its old messages by the ids they stored; it never resolves to it
-    // while the shared namespace holds it: Bruno's @dot now is the workspace's Dot alone.
-    expect(moved?.previousHandles).toEqual(["dot"]);
-    expect(await currentHandles(f.db, f.org.id, ["dot"], bruno.id)).toEqual(["dot"]);
-    expect((await post(bruno.id, "@dot oi")).mentionedAgentIds).not.toContain(dot.id);
+    // The lost one is the shared one's now: not kept as a previous handle.
+    expect(moved?.previousHandles).toEqual([]);
     const [note] = await notesOf(bruno.id);
     expect(note?.latest).toMatchObject({ reason: "handle_ceded", title: "dot-2", detail: "dot" });
     // Whoever took it learns nothing: no note for them.

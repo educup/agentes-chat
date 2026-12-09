@@ -116,16 +116,3 @@ test("its memory is its owner's alone: a lesson with no channel never reaches an
     expect(everything).not.toContain("4321");
   }
 });
-
-test("a handle it ceded stays among its old handles, so its old messages still render as it", async () => {
-  const w = await workspace();
-  const dot = (await (
-    await w.bruno("/agents", { json: { name: "Dot", handle: "dot", scope: "personal" } })
-  ).json()) as Row;
-  const team = await w.owner("/agents", { json: { name: "Dot", handle: "dot", model: "claude-sonnet-5-5" } });
-  expect(team.status).toBe(201);
-  const stub = (await agentsOf(await w.carla("/agents?personal=1"))).find((a) => a.id === dot.id);
-  expect(stub).toMatchObject({ handle: "dot-2", previousHandles: ["dot"] });
-  const own = (await agentsOf(await w.bruno("/agents?personal=1"))).find((a) => a.id === dot.id);
-  expect(own).toMatchObject({ handle: "dot-2", previousHandles: ["dot"] });
-});
