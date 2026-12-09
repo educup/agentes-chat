@@ -704,7 +704,7 @@ export function telemetryOf(content: string | null): OnOff | null {
  * The fork's setup also records its disabled usage reporting in .env, including on upgrades.
  */
 export function decideTelemetry(p: { content: string | null }) {
-  const value = "off";
+  const value = "off" as const;
   const kept = telemetryOf(p.content) === value;
   return { value, kept, entries: kept ? {} : { TELEMETRY: value } };
 }

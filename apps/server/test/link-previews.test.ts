@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { and, eq, schema } from "@agenteschat/db";
+import type { LinkPreview } from "@agenteschat/engine";
 import { browser, createTestServer, joinByInvitation, seedOrg, signUp, type TestServer } from "./harness";
 
 let t: TestServer;
@@ -84,7 +85,7 @@ test("GET /link-preview: a member gets what a page says about itself, read once 
   const res = await ask(owner, PAGE);
   expect(res.status).toBe(200);
   expect(res.headers.get("cache-control")).toBe("private, no-store");
-  const payload = (await res.json()) as { preview: { image: string } };
+  const payload = (await res.json()) as { preview: LinkPreview & { image: string } };
   expect(payload).toEqual({
     preview: {
       url: PAGE,
@@ -151,7 +152,7 @@ test("a suspended workspace or a reader who lost channel access cannot reuse a p
   const { id: messageId } = (await sent.json()) as { id: string };
   const path = `/api/app/organizations/${orgId}/link-preview?${new URLSearchParams({ url: PAGE, messageId })}`;
   const response = await reader(path);
-  const { preview } = (await response.json()) as { preview: { image: string } };
+  const { preview } = (await response.json()) as { preview: LinkPreview & { image: string } };
   expect(response.headers.get("cache-control")).toBe("private, no-store");
   expect((await reader(preview.image)).status).toBe(200);
 

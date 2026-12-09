@@ -9982,7 +9982,8 @@ export const linkPreviewQuery = (api: ApiClient, orgId: string, url: string, mes
         result.preview?.thumbnailPending &&
         previous?.data?.preview?.thumbnailPending &&
         Date.now() - previous.dataUpdatedAt < LINK_PREVIEW_KEPT_MS;
-      return { ...result, thumbnailRetries: stillPending ? (previous.data.thumbnailRetries ?? 0) + 1 : 0 };
+      const retries = previous?.data?.thumbnailRetries ?? 0;
+      return { ...result, thumbnailRetries: stillPending ? retries + 1 : 0 };
     },
     enabled: Boolean(orgId && api.links),
     staleTime: LINK_PREVIEW_KEPT_MS,
