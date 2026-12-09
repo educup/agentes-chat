@@ -1,5 +1,15 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DEFAULT_AGENT_UID_RANGE, pairedConfig, runnerHome, updateConfig } from "./config";
@@ -389,6 +399,47 @@ export function startUserUnit(unit: string, text: string, io: { print: (line: st
     }
   }
   return true;
+}
+
+/**
+ * A pre-upgrade user runner installs the unit with its own bundle after replacing that bundle on disk.
+ * The newly started runner fixes that unit in place before connecting, retaining its other settings and drop-ins.
+ */
+export function migrateUserServiceOomPolicy(io: {
+  manager?: string;
+  home?: string;
+  platform?: NodeJS.Platform;
+  print: (line: string) => void;
+  run?: RunCommand;
+}) {
+  if ((io.platform ?? process.platform) !== "linux" || io.manager !== "systemd") return;
+  const file = systemdUnitPath(io.home);
+  try {
+    if (!existsSync(file)) return;
+    const stat = lstatSync(file);
+    if (!stat.isFile()) return;
+    const before = readFileSync(file, "utf8");
+    if (!/^Environment="AGENTES_RUNNER_SERVICE=systemd"$/m.test(before) || /^\s*OOMPolicy\s*=/m.test(before)) return;
+    const after = before.replace(/^KillMode=process$/m, "KillMode=process\nOOMPolicy=continue");
+    if (after === before) return;
+    const tmp = `${file}.${process.pid}.tmp`;
+    const replace = (text: string) => {
+      writeFileSync(tmp, text, { flag: "wx", mode: stat.mode & 0o777 });
+      try {
+        renameSync(tmp, file);
+      } finally {
+        rmSync(tmp, { force: true });
+      }
+    };
+    replace(after);
+    const reload = (io.run ?? runSync)("systemctl", ["--user", "daemon-reload"]);
+    if (reload.code !== 0) {
+      replace(before);
+      io.print(`Unable to reload the runner's user unit: ${reload.output}`);
+    }
+  } catch (error) {
+    io.print(`Unable to update the runner's user unit: ${error instanceof Error ? error.message : String(error)}`);
+  }
 }
 
 /** Writes the launchd agent (`launchdPlistPath`) and loads it again. Says what failed and returns false. */

@@ -37,9 +37,11 @@ import {
   agentTmpCleanupPath,
   allAgentsLimitsPath,
   installSystemService,
+  migrateUserServiceOomPolicy,
   SYSTEM_UNIT_PATH,
   systemdSystemUnit,
   systemdUnit,
+  systemdUnitPath,
   systemdVersion,
   systemSliceMemoryPath,
 } from "../../runner/service";
@@ -64,6 +66,44 @@ test("systemd's version, which says whether a scope takes OOMPolicy (253 and lat
   expect(systemdVersion("systemd 257 (257.13-1~deb13u1)\n+PAM +AUDIT +BPF_FRAMEWORK")).toBe(257);
   expect(systemdVersion("systemd 252 (252.39-1~deb12u1)")).toBe(252);
   expect(systemdVersion("bash: systemctl: command not found")).toBe(0);
+});
+
+test("the first start after a bundle upgrade adds OOMPolicy to an older user unit", () => {
+  const dir = home();
+  const file = systemdUnitPath(dir);
+  mkdirSync(path.dirname(file), { recursive: true });
+  const old = systemdUnit({ runtime: BUN, script: BUNDLE, home: dir }).replace(
+    "OOMPolicy=continue\n",
+    "MemoryMax=128M\n",
+  );
+  writeFileSync(file, old);
+  const calls: string[][] = [];
+  const logs: string[] = [];
+  let fail = true;
+  const start = () =>
+    migrateUserServiceOomPolicy({
+      platform: "linux",
+      manager: "systemd",
+      home: dir,
+      print: (line) => logs.push(line),
+      run: (file, args) => {
+        calls.push([file, ...args]);
+        expect(readFileSync(systemdUnitPath(dir), "utf8")).toContain("OOMPolicy=continue");
+        return { code: fail ? 1 : 0, output: "test manager" };
+      },
+    });
+
+  start();
+  expect(readFileSync(file, "utf8")).toBe(old);
+  expect(logs).toHaveLength(1);
+  fail = false;
+  start();
+  expect(readFileSync(file, "utf8")).toBe(old.replace("KillMode=process\n", "KillMode=process\nOOMPolicy=continue\n"));
+  start();
+  expect(calls).toEqual([
+    ["systemctl", "--user", "daemon-reload"],
+    ["systemctl", "--user", "daemon-reload"],
+  ]);
 });
 
 test("the system unit: root, from boot, a PATH root owns, and tasks outlive a restart", () => {
