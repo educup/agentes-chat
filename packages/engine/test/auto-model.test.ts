@@ -511,9 +511,10 @@ describe("a run of an agent on Automático", () => {
       await drainOutbox(f.db, f.handlers);
     }
     const usage = await f.db.select().from(schema.usageRecords).where(eq(schema.usageRecords.agentId, f.agent.id));
+    // The judge picks medium, whose OpenAI model is Sol. Luna serves the small tier.
     expect(usage.map(({ model, credentialId }) => [model, credentialId])).toEqual([
-      ["gpt-6-luna", openai.id],
-      ["gpt-6-luna", openai.id],
+      ["gpt-6.2-sol", openai.id],
+      ["gpt-6.2-sol", openai.id],
     ]);
   });
 
