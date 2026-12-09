@@ -299,7 +299,7 @@ describe("/mcp as the agent", () => {
         orgId,
         channelId,
         threadId: root.id,
-        author: { type: "agent", agentId: personalId, runId: null, hop: 1 },
+        author: { type: "agent", agentId: personalId, runId: null, hop: 1, stretchId: null },
         body,
         meta,
       });
