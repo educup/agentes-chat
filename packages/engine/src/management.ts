@@ -225,7 +225,7 @@ export async function updateOrgSettings(
   }
   if (input.defaultCredentialId) {
     const [cred] = await db
-      .select({ id: providerCredentials.id })
+      .select({ provider: providerCredentials.provider })
       .from(providerCredentials)
       .where(
         and(
