@@ -21,7 +21,7 @@ import {
 import { type ActivityEntry, barEntries, type barWords, markedPieces, markInk } from "@agenteschat/client/lib/activity";
 import { splitChannelRefs } from "@agenteschat/client/lib/channel-refs";
 import type { ChatStyle, ChatTextSize } from "@agenteschat/client/lib/chat-look";
-import { agentsByAnyHandle } from "@agenteschat/client/lib/directory";
+import { agentsByAnyHandle, mentionTarget } from "@agenteschat/client/lib/directory";
 import { loneIdRef, splitIdRefs } from "@agenteschat/client/lib/id-refs";
 import { issueWorkOf } from "@agenteschat/client/lib/issues";
 import { detailsAt, MENTION, type TableAlign, tableAt } from "@agenteschat/client/lib/markdown";
@@ -1021,7 +1021,11 @@ export function mentionTint(handle: string, agents: readonly MentionAgent[], sch
 /** `mentionTint` with every agent already found by its handles (`agentsByHandleIn`). */
 export function mentionTintIn(handle: string, byHandle: ReadonlyMap<string, MentionAgent>, scheme: "light" | "dark") {
   const agent = byHandle.get(handle.toLowerCase());
-  if (!agent) return undefined;
+  return agent ? agentMentionTint(agent, scheme) : undefined;
+}
+
+/** An agent's mention chip in its own tone. */
+export function agentMentionTint(agent: MentionAgent, scheme: "light" | "dark") {
   const tone = mentionTone(agentLook(agent).color, scheme === "dark");
   return { color: tone.ink, backgroundColor: tone.background };
 }
@@ -1040,6 +1044,22 @@ export function agentsByHandleIn<A extends MentionAgent>(agentById: ReadonlyMap<
   const made = agentsByAnyHandle([...agentById.values()]);
   byHandleKept.set(agentById, made);
   return made;
+}
+
+/**
+ * The agent a message's `@handle` names: one of the agents it stored when written (`mentionTarget`, a personal agent
+ * included, ADR 0283 §4), else the shared namespace's (`byHandle`, which holds no personal agent).
+ */
+export function mentionedAgentIn<A extends MentionAgent & { id: string }>(
+  handle: string,
+  mentionedAgentIds: readonly string[] | undefined,
+  agentById: ReadonlyMap<string, A>,
+  byHandle: ReadonlyMap<string, A>,
+): A | undefined {
+  const stored = mentionedAgentIds?.length
+    ? mentionTarget({ mentionedAgentIds }, handle, (id) => agentById.get(id))
+    : null;
+  return stored ?? byHandle.get(handle.replace(/^@/, "").toLowerCase());
 }
 
 /**

@@ -8,6 +8,7 @@ import {
   useApprovals,
   useDms,
   useFormerAgents,
+  usePersonalAgentsServed,
   useUnarchiveAgent,
   useWorkingRuns,
 } from "@agenteschat/client";
@@ -299,7 +300,7 @@ function AgentsList() {
   const tasks = useTasksToday({ pollMs: TASKS_POLL_MS });
   const showsManager = total > 0 && !(tasks.isError && !tasks.data);
   // The bar's "+" does what the empty page's button does: a new agent, never the generic New.
-  const creates = mayCreate(org, "agent");
+  const creates = mayCreate(org, "agent", { personalAgents: usePersonalAgentsServed() });
   // "Selecionar": the agents I manage or answer for, picked to change their AI, sector or owner together.
   const pickable = usePickable();
   const [picked, setPicked] = useState<ReadonlySet<string> | null>(null);

@@ -28,8 +28,11 @@ export const MessageText = memo(function MessageText({
   ink,
   small = false,
   card = false,
+  mentionedAgentIds,
 }: {
   body: string;
+  /** The message's `mentionedAgentIds`: its @s name the agents it stored (a personal one too, ADR 0283 §4). */
+  mentionedAgentIds?: readonly string[];
   muted?: boolean;
   /**
    * false in chat rows: a long press there opens the message sheet (which has "Copiar texto"), and native
@@ -62,7 +65,15 @@ export const MessageText = memo(function MessageText({
   const sized = small || card ? null : look.text;
   const line = card ? styles.lineCard : small ? undefined : (sized ?? styles.line);
   const fit = sized ? { maxFontSizeMultiplier: CHAT_TEXT_MAX_SCALE } : {};
-  const spans = (inline: Inline[]) => <Spans inline={inline} channelRefs={channelRefs} everyone={everyone} ink={ink} />;
+  const spans = (inline: Inline[]) => (
+    <Spans
+      inline={inline}
+      channelRefs={channelRefs}
+      everyone={everyone}
+      ink={ink}
+      mentionedAgentIds={mentionedAgentIds}
+    />
+  );
   const tone = muted ? "muted" : "ink";
   // A list's marker stands in the middle of its first line.
   const lineHeight = sized?.lineHeight ?? (card ? CARD_LINE : small ? SMALL_LINE : styles.line.lineHeight);

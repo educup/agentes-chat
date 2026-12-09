@@ -29,6 +29,8 @@ export const roleOf = (pick: NewAgentPick): TeamRole | null =>
 
 /** The card, pushed over the list (`/new-agent`); opened by its address (`?what=`, `?proposal=`), it comes first. */
 export const NEW_AGENT_CARD_HREF = "/new-agent/card";
+/** "Para mim" (ADR 0283 §12): a personal agent's form, over the list. */
+export const NEW_PERSONAL_AGENT_HREF = "/new-agent/personal";
 
 /**
  * Its @ in the chat: from the name, the next free one when that is taken (the card says so). A proposal keeps the @

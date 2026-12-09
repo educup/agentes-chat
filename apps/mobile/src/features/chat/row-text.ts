@@ -9,7 +9,7 @@ import { reminderBody } from "@agenteschat/client/lib/routines";
 import { listedText } from "@agenteschat/client/lib/voice";
 import { splitCanceled } from "@agenteschat/client/lib/work";
 import type { TFunction } from "i18next";
-import { agentsByHandleIn, blocksOf, hidesBody } from "./logic";
+import { agentsByHandleIn, blocksOf, hidesBody, mentionedAgentIn } from "./logic";
 
 /**
  * A message's words as its row shows them, worked out once per message and kept with it (by the message itself: a
@@ -87,7 +87,7 @@ export function rowTalkOf<A extends { id: string; handle: string; previousHandle
   const entry = keptFor(m, t, language, names);
   if (entry.talk?.agentById === agentById) return entry.talk.value;
   const byHandle = agentsByHandleIn(agentById);
-  const value = talksToAgent(m, (handle) => byHandle.get(handle)?.id)
+  const value = talksToAgent(m, (handle) => mentionedAgentIn(handle, m.mentionedAgentIds, agentById, byHandle)?.id)
     ? foldTalk(entry.words.body, TALK_LINE_CHARS.phone)
     : null;
   entry.talk = { agentById, value };

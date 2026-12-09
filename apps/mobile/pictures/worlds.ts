@@ -1,5 +1,14 @@
 import type { ApiClient, Approval, DriveFolder } from "@agenteschat/client";
-import { ADA_ID, ATLAS_ID, ENG_ID, type FakeState, NOW, ORG_ID, seedDm } from "../../web/test/fake-api";
+import {
+  ADA_ID,
+  ATLAS_ID,
+  ENG_ID,
+  type FakeState,
+  NOW,
+  ORG_ID,
+  seedDm,
+  withPersonalAgents,
+} from "../../web/test/fake-api";
 import type { FakeSocket } from "../../web/test/fake-socket";
 import { notification } from "../../web/test/fakes/notifications";
 
@@ -165,6 +174,12 @@ function teamApi(api: ApiClient) {
 
 export const WORLDS: Record<string, World> = {
   team: { signedIn: true, state: team, prepare: teamApi },
+  /** The team on a server with personal agents (ADR 0283): Walter's own Dot, and João's mentioned in #eng. */
+  "personal-agents": {
+    signedIn: true,
+    state: (state) => withPersonalAgents(team(state)),
+    prepare: teamApi,
+  },
   "first-day": {
     signedIn: true,
     samples: false,

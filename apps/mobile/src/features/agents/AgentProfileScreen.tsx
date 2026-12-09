@@ -50,6 +50,7 @@ import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { agentPlan, aiStateOf, planLabel, planOfAccount } from "@agenteschat/client/lib/no-ai";
 import { notebookPages } from "@agenteschat/client/lib/notebook";
 import { can } from "@agenteschat/client/lib/permissions";
+import { isPersonalAgent } from "@agenteschat/client/lib/personal-agents";
 import { planMeterText, usageShown } from "@agenteschat/client/lib/plan-usage";
 import { memoryLine } from "@agenteschat/client/lib/proposals";
 import { apiModelName, autoMakerOf, isAuto } from "@agenteschat/client/lib/providers";
@@ -183,6 +184,7 @@ import { MergeReposSection } from "./MergeReposSection";
 import { MonthPixels } from "./MonthPixels";
 import { openAgentMore } from "./more-link";
 import { PerformanceSection } from "./PerformanceSection";
+import { PersonalAgentGroup } from "./PersonalAgentGroup";
 import { useMemoryOriginText } from "./useMemoryOriginText";
 import { agoShort, workTitle, workWhere } from "./work";
 
@@ -878,6 +880,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
         )
       ) : (
         <>
+          {agent ? <PersonalAgentGroup agent={agent} /> : null}
           <AlwaysApproved agentId={id} name={name} mayRemove={mine || can(org, "approve_actions")} />
           <MergeReposSection agentId={id} mayEdit={decides} />
           {ownerLine ? (
@@ -1096,7 +1099,9 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
                 whoever may watch its computer. */}
             <AgentComputerCard agentId={id} style={styles.computer} />
             <KeptRunningList agentId={id} />
-            {agent ? <AudienceGroup agent={agent} /> : null}
+            {/* A personal agent talks only to its owner (ADR 0283 §1): whose it is, and an admin's pause and delete. */}
+            {agent && isPersonalAgent(agent) ? <PersonalAgentGroup agent={agent} /> : null}
+            {agent && !isPersonalAgent(agent) ? <AudienceGroup agent={agent} /> : null}
             {owner ? (
               <View style={styles.apart}>
                 <GroupedList>

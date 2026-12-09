@@ -55,7 +55,7 @@ export function MentionPicker({
   const toast = useToast();
   const add = useAddChannelMember(orgId);
   const people = useMemo(() => [...dir.memberById.values()], [dir.memberById]);
-  const options = mentionOptions({ query, agents: dir.agents, people, meId, members });
+  const options = mentionOptions({ query, agents: dir.agents, people, meId, members, own: dir.ownAgents });
   const all = everyone ? everyoneSuggestion(query, i18n.language) : null;
   if (options.length === 0 && !all) return null;
 
@@ -109,16 +109,22 @@ export function MentionPicker({
       ) : null}
       {options.map((o, i) => {
         const prev = options[i - 1];
-        const heading = members && (!prev || prev.inChannel !== o.inChannel);
+        // "Seus agentes" heads the writer's own personal agents, with or without the channel's sections.
+        const ownHeading = Boolean(o.own) && !prev?.own;
+        const heading = ownHeading || (members && !o.own && (!prev || prev.inChannel !== o.inChannel));
         const [nb, nm, na] = splitMatch(o.name, o.match?.in === "name" ? o.match : null);
         const [hb, hm, ha] = splitMatch(o.handle, o.match?.in === "handle" ? o.match : null);
         const kind = o.type === "agent" ? o.role || t("mobile.mention.agent") : t("mobile.mention.person");
-        const outside = Boolean(members) && !o.inChannel && o.type === "agent";
+        const outside = Boolean(members) && !o.inChannel && o.type === "agent" && !o.own;
         return (
           <Fragment key={o.key}>
             {heading ? (
               <Text variant="caption" style={[styles.heading, { color: c.faint }]}>
-                {o.inChannel ? t("mobile.mention.inChannel") : t("mobile.mention.outside")}
+                {ownHeading
+                  ? t("personalAgents.yours")
+                  : o.inChannel
+                    ? t("mobile.mention.inChannel")
+                    : t("mobile.mention.outside")}
               </Text>
             ) : null}
             <RowPressable

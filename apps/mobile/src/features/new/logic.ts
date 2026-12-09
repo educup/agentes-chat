@@ -86,12 +86,19 @@ const CREATE_ORDER: readonly CreateItem[] = [
  * (`upload_files`, as any file there, ADR 0196) and invitations (`invite_people`).
  */
 export function mayCreate(
-  org: { permissions?: readonly string[]; deletion?: unknown } | null | undefined,
+  org: { permissions?: readonly string[]; deletion?: unknown; mode?: string } | null | undefined,
   item: CreateItem,
-  { createsRoutines = false }: { createsRoutines?: boolean } = {},
+  {
+    createsRoutines = false,
+    personalAgents = false,
+  }: {
+    createsRoutines?: boolean;
+    /** The server has personal agents (ADR 0283): any member of a team makes their own. */
+    personalAgents?: boolean;
+  } = {},
 ): boolean {
   const allowed: Record<CreateItem, boolean> = {
-    agent: makesAgents(org),
+    agent: makesAgents(org) || (personalAgents && org?.mode !== "personal" && !org?.deletion && !!org),
     channel: can(org, "create_channels"),
     task: can(org, "post"),
     routine: createsRoutines,

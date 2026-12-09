@@ -18,7 +18,9 @@ describe("a text's pieces", () => {
     // Plain words are the paragraph's own text, with no text of their own around them.
     expect(plain).toContain("return s.text;");
     expect(plain).not.toContain("<RNText key={key}>{s.text}</RNText>");
-    expect(plain).toContain("return <MentionText key={key} text={s.text} everyone={everyone} ink={ink} />;");
+    expect(plain).toContain(
+      "return <MentionText key={key} text={s.text} everyone={everyone} ink={ink} ids={mentionedAgentIds} />;",
+    );
     const mention = spans.slice(mentionAt, spans.indexOf("type TableBlock"));
     // In a conversation, the directory and my handle are the ones its rows share (`row-data.tsx`).
     for (const hook of ["useRowDirectory()", "useRowMyHandle()", "useRowEnv()", "useTheme()"])

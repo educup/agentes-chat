@@ -1,4 +1,4 @@
-import { ADA_ID, ENG_ID } from "../../web/test/fake-api";
+import { ADA_ID, ENG_ID, MY_DOT_ID } from "../../web/test/fake-api";
 import { DESIGN_ID, DM_ADA_ID, EMPTY_FOLDER_ID, FIRST_FILE_ID, QUESTION_ID, REPORTS_FOLDER_ID } from "./worlds";
 
 /**
@@ -106,6 +106,38 @@ export const SHOTS: Shot[] = [
     world: "team",
     route: "(app)/(main,sheet)/agent/[id].tsx",
     path: `/agent/${ADA_ID}`,
+  },
+  {
+    area: "Agents",
+    screen: "Agent profile",
+    state: "Personal agent, its owner",
+    world: "personal-agents",
+    route: "(app)/(main,sheet)/agent/[id].tsx",
+    path: `/agent/${MY_DOT_ID}`,
+  },
+  {
+    area: "Agents",
+    screen: "New agent",
+    state: "Just for me first",
+    world: "personal-agents",
+    route: "(app)/(main,sheet)/new-agent/index.tsx",
+    path: "/new-agent",
+  },
+  {
+    area: "Agents",
+    screen: "New agent",
+    state: "Just for me",
+    world: "personal-agents",
+    route: "(app)/(main,sheet)/new-agent/personal.tsx",
+    path: "/new-agent/personal",
+  },
+  {
+    area: "Chat",
+    screen: "Conversation",
+    state: "Someone's personal agent mentioned",
+    world: "personal-agents",
+    route: "(app)/(main,sheet)/chat/[channelId].tsx",
+    path: `/chat/${ENG_ID}`,
   },
   {
     area: "Work",

@@ -1,0 +1,77 @@
+import { describe, expect, test } from "bun:test";
+import { editableFields } from "../../src/features/agents/edit";
+import { mentionedAgentIn } from "../../src/features/chat/logic";
+import { mentionOptions } from "../../src/features/chat/mentions";
+import { mayCreate } from "../../src/features/new/logic";
+
+/* Personal agents on the phone (ADR 0283 §4, §12): the picker's own group, mentions by the ids a message stored, what
+ * its owner edits and who makes one. */
+
+const team = { id: "w1", name: "Dot do time", handle: "dot", scope: "workspace" as const };
+const anas = { id: "p1", name: "Dot", handle: "dot", scope: "personal" as const };
+const brunos = { id: "p2", name: "Lia", handle: "lia", scope: "personal" as const };
+const people = [{ userId: "ana", name: "Ana", handle: "ana" }];
+
+describe("the @ picker", () => {
+  test("the writer's own personal agents come in their group after the shared rows, never someone else's", () => {
+    const options = mentionOptions({
+      query: "",
+      agents: [team, anas, brunos],
+      people,
+      meId: "bruno",
+      members: null,
+      own: [brunos],
+    });
+    expect(options.map((o) => [o.id, o.own === true])).toEqual([
+      ["ana", false],
+      ["w1", false],
+      ["p2", true],
+    ]);
+  });
+
+  test("an own agent is reached anywhere: no 'outside the channel'", () => {
+    const [own] = mentionOptions({
+      query: "li",
+      agents: [],
+      people: [],
+      meId: "bruno",
+      members: new Set(),
+      own: [brunos],
+    });
+    expect(own?.inChannel).toBe(true);
+    expect(own?.own).toBe(true);
+  });
+});
+
+describe("a mention in a message", () => {
+  const byId = new Map([team, anas, brunos].map((a) => [a.id, a]));
+  const shared = new Map([["dot", team]]);
+
+  test("names the agent the message stored, else the shared one", () => {
+    expect(mentionedAgentIn("dot", ["p1"], byId, shared)?.id).toBe("p1");
+    expect(mentionedAgentIn("@dot", [], byId, shared)?.id).toBe("w1");
+    expect(mentionedAgentIn("lia", undefined, byId, shared)).toBeUndefined();
+  });
+});
+
+describe("a personal agent's edit screen", () => {
+  test("its owner edits its name, role, instructions and look; nobody else anything", () => {
+    expect([...editableFields({ admin: false, owner: true, personal: true })]).toEqual([
+      "name",
+      "role",
+      "instructions",
+      "look",
+    ]);
+    expect(editableFields({ admin: true, owner: false, personal: true }).size).toBe(0);
+  });
+});
+
+describe("who makes an agent", () => {
+  const member = { permissions: ["post"] };
+  test("any member of a team, on a server with personal agents", () => {
+    expect(mayCreate(member, "agent")).toBe(false);
+    expect(mayCreate(member, "agent", { personalAgents: true })).toBe(true);
+    expect(mayCreate({ ...member, mode: "personal" }, "agent", { personalAgents: true })).toBe(false);
+    expect(mayCreate({ ...member, deletion: {} }, "agent", { personalAgents: true })).toBe(false);
+  });
+});

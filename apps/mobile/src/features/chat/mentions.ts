@@ -27,6 +27,8 @@ export interface MentionAgent {
   /** The server's `canTalk` (absent = yes): agents that don't answer me aren't offered. */
   canTalk?: boolean;
   builtin?: Agent["builtin"];
+  /** `personal` (ADR 0283): never in the shared rows; the writer's own come in `own`. */
+  scope?: Agent["scope"];
 }
 
 export interface MentionPerson {
@@ -48,7 +50,12 @@ export interface MentionOption {
   inChannel: boolean;
   /** Where the query matched, to underline it: in the name or in the handle, `[start, end)`. */
   match: { in: "name" | "handle"; start: number; end: number } | null;
+  /** One of the writer's own personal agents ("Seus agentes", ADR 0283 §4): reached anywhere, never added. */
+  own?: boolean;
 }
+
+/** How many of the writer's own personal agents follow the shared rows. */
+export const OWN_MENTION_LIMIT = 3;
 
 /** How many rows the picker shows (a phone's card above the keyboard). */
 export const MENTION_LIMIT = 6;
@@ -73,6 +80,8 @@ export function mentionOptions(input: {
   meId: string | null;
   members: ReadonlySet<string> | null;
   limit?: number;
+  /** The writer's own personal agents (`Directory.ownAgents`): their group, under the shared rows. */
+  own?: readonly MentionAgent[];
 }): MentionOption[] {
   const q = fold(input.query);
   const inChannel = (type: "agent" | "person", id: string) => !input.members || input.members.has(`${type}:${id}`);
@@ -111,10 +120,15 @@ export function mentionOptions(input: {
     });
   };
   for (const a of input.agents)
-    if (a.canTalk !== false) push("agent", a.id, a.name, a.handle, a.role || null, "", mentionReaches(a, "channel"));
+    if (a.canTalk !== false && a.scope !== "personal")
+      push("agent", a.id, a.name, a.handle, a.role || null, "", mentionReaches(a, "channel"));
   for (const p of input.people) if (p.userId !== input.meId) push("person", p.userId, p.name, p.handle, null, p.email);
   rows.sort((a, b) => Number(b.inChannel) - Number(a.inChannel) || a.rank - b.rank || a.name.localeCompare(b.name));
-  return rows.slice(0, input.limit ?? MENTION_LIMIT).map(({ rank: _rank, ...o }) => o);
+  const shared = rows.slice(0, input.limit ?? MENTION_LIMIT).map(({ rank: _rank, ...o }) => o);
+  rows.length = 0;
+  for (const a of input.own ?? []) push("agent", a.id, a.name, a.handle, a.role || null, "", true);
+  const own = rows.slice(0, OWN_MENTION_LIMIT).map(({ rank: _rank, ...o }) => ({ ...o, own: true }));
+  return [...shared, ...own];
 }
 
 /** The text with "@handle " in place of the "@que" being typed, and where the caret goes. */

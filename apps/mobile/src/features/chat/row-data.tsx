@@ -61,6 +61,8 @@ const NO_ONE: Directory = {
   memberByHandle: new Map(),
   loading: true,
   nameOf: () => "",
+  agentLabel: (a) => a.name,
+  ownAgents: [],
 };
 const NO_PEOPLE: RowPeople = { meId: null, myHandle: null, roles: undefined, namesComputers: false };
 

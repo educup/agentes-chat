@@ -14,6 +14,7 @@ import { engineOfBrain } from "@agenteschat/client/lib/brain";
 import { FIELD_LIMITS } from "@agenteschat/client/lib/field-limits";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { cleanHandle, handleAfterRename, handleProblemText, takenHandles } from "@agenteschat/client/lib/new-agent";
+import { isPersonalAgent } from "@agenteschat/client/lib/personal-agents";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -81,7 +82,8 @@ export function AgentEditScreen({ id }: { id: string }) {
   // Its owner, or one who holds the role that answers for it (ADR 0085, addendum of 2026-11-21).
   const owns = useOwnsAgent();
   const owner = owns(agent);
-  const fields = editableFields({ admin, editor: editsAgent(agent), owner });
+  const personalAgent = isPersonalAgent(agent);
+  const fields = editableFields({ admin, editor: editsAgent(agent), owner, personal: personalAgent });
   const onPlan = engineOfBrain(agent?.brain?.kind) !== "agent";
   const { personal, others } = usePersonalView();
   const saved = useMemo<AgentDraft | null>(
@@ -107,8 +109,15 @@ export function AgentEditScreen({ id }: { id: string }) {
   const nameMissing = Boolean(draft && fields.has("name") && !draft.name.trim());
   const tooLong = Boolean(draft && fields.has("instructions") && overLimit(draft.instructions, INSTRUCTIONS_LIMIT));
   const taken = useMemo(
-    () => takenHandles([...dir.agentById.values()], [...dir.memberById.values()], id),
-    [dir.agentById, dir.memberById, id],
+    // A personal agent's @ is in its owner's namespace (ADR 0283 §3).
+    () =>
+      takenHandles(
+        [...dir.agentById.values()],
+        [...dir.memberById.values()],
+        id,
+        personalAgent ? agent?.ownerUserId : undefined,
+      ),
+    [dir.agentById, dir.memberById, id, personalAgent, agent?.ownerUserId],
   );
   const moved = Boolean(saved && draft && draft.handle !== saved.handle);
   const handleIssue = moved && draft ? handleProblemText(t, draft.handle, taken) : null;
@@ -278,7 +287,7 @@ export function AgentEditScreen({ id }: { id: string }) {
       ) : null}
 
       {/* Only an audience that leaves someone out has anyone to be consulted for, and says whether it holds for agents. */}
-      {!rightHand && reach ? (
+      {!rightHand && !personalAgent && reach ? (
         <>
           <Gap />
           {offersConsultable(draft.audience, onPlan) ? (
@@ -313,7 +322,7 @@ export function AgentEditScreen({ id }: { id: string }) {
       ) : null}
 
       {/* Who edits how it works, after who talks to it, as on the web (ADR 0085 addendum of 2026-11-17). */}
-      <EditorsSection agent={agent} />
+      {personalAgent ? null : <EditorsSection agent={agent} />}
 
       {rightHand ? (
         <>
@@ -324,8 +333,9 @@ export function AgentEditScreen({ id }: { id: string }) {
       ) : (
         <>
           {admin ? <BudgetSection agent={agent} /> : null}
-          {/* A personal workspace keeps these in Advanced (ADR 0159 §3): each saves on its own, as here. */}
-          {personal ? null : (
+          {/* A personal workspace keeps these in Advanced (ADR 0159 §3): each saves on its own, as here. A personal
+              agent has neither (ADR 0283 §2). */}
+          {personal || personalAgent ? null : (
             <>
               <BrakesSection agent={agent} />
               <ReportsToSection agentId={id} />
