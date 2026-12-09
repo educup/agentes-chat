@@ -10,7 +10,6 @@ import {
   useApi,
   useApprovalRules,
   useCatalog,
-  useComputer,
   useDms,
   useMemory,
   useMemoryAction,
@@ -310,7 +309,10 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
   const owns = useOwnsAgent();
   const mine = owns(agent);
   // Other people's personal connections it holds: who manages connectors or agents and its owner may only turn them off.
-  const reads = profileReads(parts, details, mine || managesAgent(agent) || can(org, "manage_connectors"));
+  const reads = profileReads(parts, details, {
+    decides: mine || managesAgent(agent),
+    managesConnectors: can(org, "manage_connectors"),
+  });
   // Every private read through one hook, each where `reads` allows it, and the purge (`useAgentProfileReads`).
   const privateReads = useAgentProfileReads(orgId, id, reads);
   const access = privateReads.access;
@@ -323,7 +325,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
   const usage = useUsage(orgId);
   const forYou = privateReads.forYou;
   const knows = privateReads.aboutMe;
-  const mailboxes = useAgentMailboxes(id, reads.mailboxes);
+  const mailboxes = useAgentMailboxes(id, privateReads, reads.mailboxes);
   const work = useWorkingNow().filter((w) => w.agentId === id);
   const asking = useWaitingApprovals().filter((a) => a.agentId === id);
   // On a billing hold an AI comes after the plan: no row to connect one.
@@ -362,7 +364,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
   const uses = usesOf(access.data);
   // The MCP servers on its person's computer: a setting of their own, apart from Run code (ADR 0252 addendum).
   // Its computer and its week are its work: never asked for someone else's personal agent (ADR 0283 §9).
-  const pc = useComputer(orgId, id, decides && details && parts.work);
+  const pc = privateReads.computer;
   const ownMcp = pc.data?.target.kind === "machine" ? pc.data.ownMcp : null;
   const ownMcpMachine = pc.data?.target.kind === "machine" ? pc.data.target.name : "";
   // Its CLI's own shell and files go with "Run code", its files alone with "Files only", as the web's row says.
@@ -707,7 +709,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
         // What didn't load is never "Nothing yet": what happened, and the way to ask again.
         <LoadFailed onRetry={() => void forYou.refetch()} />
       ) : null}
-      <PerformanceSection orgId={orgId} agentId={id} enabled={decides && parts.work} />
+      <PerformanceSection perf={privateReads.performance} />
     </TabPage>
   );
 

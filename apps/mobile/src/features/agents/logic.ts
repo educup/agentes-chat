@@ -693,15 +693,21 @@ export function personalProfileParts(
 export const profileReads = (
   parts: ReturnType<typeof personalProfileParts>,
   details: boolean,
-  /** Its owner, who manages it, or who manages connectors: they may take others' personal connections off it. */
-  takesOff = false,
+  who: {
+    /** Its owner or who manages it: its computer, its week, and others' personal connections on it. */
+    decides?: boolean;
+    /** Who manages connectors: others' personal connections on it too. */
+    managesConnectors?: boolean;
+  } = {},
 ) => ({
   access: details && parts.work,
-  othersAccess: details && parts.work && takesOff,
+  othersAccess: details && parts.work && Boolean(who.decides || who.managesConnectors),
   browser: details && parts.work,
   mailboxes: details && parts.work,
   forYou: parts.work,
   aboutMe: parts.memory,
+  computer: details && parts.work && Boolean(who.decides),
+  performance: parts.work && Boolean(who.decides),
   forget: parts.forget,
 });
 

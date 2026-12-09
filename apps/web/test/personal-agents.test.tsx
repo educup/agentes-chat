@@ -365,6 +365,22 @@ describe("phase 3, third review", () => {
     expect(rowOf(/olha o contrato/).closest(".ac-msg")?.className).not.toContain("ac-msg--mentions-me");
   });
 
+  test("a chip of mine is styled as mentioning me only when the message stored me", async () => {
+    const state = world();
+    // My own @ (I'm never stored as mentioned in my message), and João's @walter that stored nobody: my chip, plain.
+    state.messages.push(said("m-mine", "u-walter", "@walter nota pra mim", []));
+    state.messages.push(said("m-unstored", "u-joao", "@walter sem aviso", []));
+    // João's @walter that stored me: my chip, styled as mine.
+    state.messages.push(said("m-stored", "u-joao", "@walter com aviso", ["u-walter"]));
+    await go(`c/${ENG_ID}`, state);
+    for (const words of [/nota pra mim/, /sem aviso/]) {
+      const row = rowOf(words);
+      expect(row.textContent).toContain("@Walter");
+      expect(row.querySelector(".ac-mention--me")).toBeNull();
+    }
+    expect(rowOf(/com aviso/).querySelector(".ac-mention--me")).not.toBeNull();
+  });
+
   test("a handle that changed hands never names its holder now: plain, no name, nothing to open", async () => {
     const plainIn = (row: HTMLElement) => {
       expect(row.textContent).toContain("@joao");
@@ -379,21 +395,22 @@ describe("phase 3, third review", () => {
     await go(`c/${ENG_ID}`, before);
     plainIn(rowOf(/confere o contrato/));
     cleanup();
-    // An archived agent held @joao: the handle changed hands.
-    const held = world();
-    held.former = [
-      {
-        id: "00000000-0000-4000-8000-0000000000f6",
-        name: "Joana",
-        role: "",
-        appearance: null,
-        deleted: false,
-        handle: "joao",
-      },
-    ];
-    held.messages.push(said("m-held", "u-walter", "@joao confere o contrato", ["u-someone-before"]));
-    await go(`c/${ENG_ID}`, held);
-    plainIn(rowOf(/confere o contrato/));
+    // João's personal Dot had @joao until the workspace took it for him (`cededAt`): an @ written before then is
+    // plain; the same @ written after it is his, his own included.
+    // All after João joined (20 days ago here): only the cession decides.
+    const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+    const ceded = world();
+    Object.assign(ceded.agents.find((a) => a.id === JOAOS) as Agent, {
+      cededHandles: ["joao"],
+      cededAt: { joao: daysAgo(10) },
+    });
+    ceded.messages.push(said("m-ceded-before", "u-walter", "@joao antes da troca", [], daysAgo(12)));
+    ceded.messages.push(said("m-ceded-after", "u-joao", "@joao depois da troca", [], daysAgo(5)));
+    await go(`c/${ENG_ID}`, ceded);
+    plainIn(rowOf(/antes da troca/));
+    const after = rowOf(/depois da troca/);
+    expect(after.textContent).toContain("@João");
+    expect(after.querySelector(".profile-trigger--mention")).not.toBeNull();
     cleanup();
     // The same words with João stored: his name, and his card to open.
     const his = world();

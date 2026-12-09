@@ -518,6 +518,7 @@ export const agentWorkKeys = (orgId: string, agentId: string) => [
   keys.agentHolds(orgId, agentId),
   keys.agentMail(orgId, agentId),
   keys.agentPlanUsage(orgId, agentId),
+  keys.agentPerformance(orgId, agentId),
   keys.usageQueue(orgId, agentId),
 ];
 

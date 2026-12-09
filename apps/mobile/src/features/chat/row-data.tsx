@@ -59,7 +59,7 @@ const NO_ONE: Directory = {
   anyAgent: () => undefined,
   memberById: new Map(),
   memberByHandle: new Map(),
-  heldHandles: new Set(),
+  heldHandles: new Map(),
   loading: true,
   nameOf: () => "",
   agentLabel: (a) => a.name,

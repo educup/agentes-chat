@@ -398,19 +398,39 @@ describe("Perfil: o mês, com os limites do plano (ADR 0063 §5)", () => {
     const [screen, parts] = await Promise.all([read("agents/AgentProfileScreen.tsx"), read("usage/parts.tsx")]);
     expect(screen).toContain("const shown = usageShown(agent?.brain, detail.data?.budgetUsedPercent);");
     // Every private read goes through `useAgentProfileReads` with `profileReads` (ADR 0283 §9): a screen that asked
-    // for one itself would fetch someone else's personal agent's work.
-    expect(screen).toContain("const reads = profileReads(parts, details,");
+    // for one itself (a second computer, an unguarded week, its own mailboxes) would fetch someone else's personal
+    // agent's work.
+    expect(screen).toContain("const reads = profileReads(parts, details, {");
     expect(screen).toContain("const privateReads = useAgentProfileReads(orgId, id, reads);");
-    expect(screen).toContain("useAgentMailboxes(id, reads.mailboxes)");
+    expect(screen).toContain("useAgentMailboxes(id, privateReads, reads.mailboxes)");
+    expect(screen).toContain("const pc = privateReads.computer;");
+    expect(screen).toContain("<PerformanceSection perf={privateReads.performance} />");
     for (const direct of [
       "useAgentAccess(",
       "useAgentBrowserSettings(",
       "useAgentForYou(",
       "useMemoryAboutMe(",
       "useForgetAgentWork(",
+      "useComputer(",
+      "useAgentPerformance(",
+      "useMailAccounts(",
+      "useAgentMail(",
     ])
       expect(screen).not.toContain(direct);
-    expect(screen).toContain("useComputer(orgId, id, decides && details && parts.work)");
+    const [performance, mailboxes, tools] = await Promise.all([
+      read("agents/PerformanceSection.tsx"),
+      read("agents/AgentMailSection.tsx"),
+      read("agents/AgentToolServersScreen.tsx"),
+    ]);
+    for (const [file, direct] of [
+      [performance, "useAgentPerformance("],
+      [mailboxes, "useMailAccounts("],
+      [mailboxes, "useAgentMail("],
+    ] as const)
+      expect({ direct, found: file.includes(direct) }).toEqual({ direct, found: false });
+    // Its tool servers, reached by their address, ask for its computer behind the same guard, once.
+    expect(tools).toContain("const pc = useComputer(orgId, agentId, reads.computer);");
+    expect(tools.match(/useComputer\(/g)).toHaveLength(1);
     // Its name: the plan's account, else the plan, else its model; its value: the plan's tightest window.
     expect(screen).toContain("shown.plan?.account ?? thinksPlan ?? thinks?.text ?? apiModel");
     expect(screen).toContain("const planNow = shown.plan ? planLine(shown.plan.usage, meter, now) : null;");
@@ -533,7 +553,7 @@ describe("Perfil: agora, cada coisa uma vez", () => {
     expect(screen).not.toMatch(/<(Section|Card|Row)\b/);
     // Mailboxes are rows of "Can use"; asking for access stands alone under the name, and the computer is the card
     // right under what it is on.
-    expect(mail).toContain("export function useAgentMailboxes(agentId: string, enabled = true): MailboxLine[]");
+    expect(mail).toContain("export function useAgentMailboxes(");
     expect(screen).not.toContain("AgentComputerButton");
     expect(screen.indexOf("{nowBlock}\n            {/* Its computer right under what it is on")).toBeGreaterThan(-1);
     expect(screen).toContain(

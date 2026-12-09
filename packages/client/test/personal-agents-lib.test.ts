@@ -11,8 +11,10 @@ import { agentDisplayName } from "../src/lib/audience";
 import {
   agentsByAnyHandle,
   formerAgent,
+  handleChangedSince,
   heldHandles,
   mentionAt,
+  mentionChipIsReader,
   mentionedPerson,
   mentionTarget,
   storedPersonMentions,
@@ -369,13 +371,37 @@ describe("when someone else's personal agent last worked (ADR 0283 §9)", () => 
 });
 
 describe("handles that changed hands (ADR 0283 §3)", () => {
-  test("an agent's earlier and ceded handles, and those agents no longer in the team still hold", () => {
+  test("only handles personal agents gave up, with when; the latest time wins, an unknown one stays unknown", () => {
     const held = heldHandles([
-      { handle: "ada", previousHandles: ["ana"] },
-      { handle: "dot-2", cededHandles: ["dot"] },
-      formerAgent({ id: "b", name: "Bia", role: "", appearance: null, deleted: false, handle: "Bia" }),
-      { handle: "atlas" },
+      { cededHandles: ["dot"], cededAt: { dot: "2026-06-01T00:00:00.000Z" } },
+      { cededHandles: ["dot", "ana"], cededAt: { dot: "2026-07-01T00:00:00.000Z" } },
+      { cededHandles: [] },
     ]);
-    expect([...held].sort()).toEqual(["ana", "bia", "dot"]);
+    expect([...held]).toEqual([
+      ["dot", "2026-07-01T00:00:00.000Z"],
+      ["ana", null],
+    ]);
+  });
+
+  test("an @ before the handle reached its holder, or of unknown time, changed hands; one after it didn't", () => {
+    const held = new Map<string, string | null>([
+      ["dot", "2026-06-01T00:00:00.000Z"],
+      ["ana", null],
+    ]);
+    expect(handleChangedSince(held, "dot", "2026-05-31T23:59:59.000Z")).toBe(true);
+    expect(handleChangedSince(held, "Dot", "2026-06-02T00:00:00.000Z")).toBe(false);
+    expect(handleChangedSince(held, "dot")).toBe(true);
+    expect(handleChangedSince(held, "ana", "2026-12-01T00:00:00.000Z")).toBe(true);
+    expect(handleChangedSince(held, "walter", "2020-01-01T00:00:00.000Z")).toBe(false);
+  });
+
+  test("a chip is styled as the reader's own only when the message stored them", () => {
+    const walter = { userId: "u-walter" };
+    expect(mentionChipIsReader(walter, { mentionedUserIds: ["u-walter"] }, "u-walter")).toBe(true);
+    expect(mentionChipIsReader(walter, { mentionedUserIds: [] }, "u-walter")).toBe(false);
+    expect(mentionChipIsReader({ userId: "u-joao" }, { mentionedUserIds: ["u-walter"] }, "u-walter")).toBe(false);
+    // An older server stores nobody: the person it reads.
+    expect(mentionChipIsReader(walter, {}, "u-walter")).toBe(true);
+    expect(mentionChipIsReader(null, { mentionedUserIds: ["u-walter"] }, "u-walter")).toBe(false);
   });
 });

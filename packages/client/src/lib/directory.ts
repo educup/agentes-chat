@@ -7,6 +7,7 @@ export const formerAgent = (a: FormerAgent): Agent => ({
   handle: a.handle ?? "",
   ...(a.previousHandles ? { previousHandles: a.previousHandles } : {}),
   ...(a.cededHandles ? { cededHandles: a.cededHandles } : {}),
+  ...(a.cededAt ? { cededAt: a.cededAt } : {}),
   ...(a.scope ? { scope: a.scope } : {}),
   role: a.role,
   instructions: "",
@@ -91,7 +92,7 @@ export function mentionedPerson<P extends { userId: string; joinedAt?: string }>
   handle: string,
   personByHandle: (handle: string) => P | undefined,
   _agentById?: (id: string) => { scope?: string; former?: unknown } | undefined,
-  reassigned?: (handle: string) => boolean,
+  reassigned?: (handle: string, createdAt?: string) => boolean,
 ): P | undefined {
   const hit = mentionAt(message, handle, {
     live: () => undefined,
@@ -117,8 +118,8 @@ export type MentionHit<A, P> =
  *    unknown to the reader or personal) and didn't store that one: the handle was someone else's then;
  * 3. else a person by handle: one it stored (`mentionedUserIds`), or, when it didn't store them (someone outside the
  *    conversation, its own author), the person who holds the handle now, unless that handle changed hands since
- *    (`reassigned`: an agent had it), the person joined after the message, or the message is historic: that one
- *    reads as plain text.
+ *    (`reassigned`: a personal agent gave it up after the message), the person joined after it, or the message is
+ *    historic: that one reads as plain text.
  * Without a message, the shared agent, then the person.
  */
 export function mentionAt<A extends MentionAgentLike, P extends { userId: string; joinedAt?: string }>(
@@ -136,8 +137,8 @@ export function mentionAt<A extends MentionAgentLike, P extends { userId: string
     shared: (handle: string) => A | undefined;
     /** A member by a lower-case handle. */
     person: (handle: string) => P | undefined;
-    /** Whether a lower-case handle was someone else's before (`heldHandles`). */
-    reassigned?: (handle: string) => boolean;
+    /** Whether a lower-case handle reached its holder after a message written at `createdAt` (`handleChangedSince`). */
+    reassigned?: (handle: string, createdAt?: string) => boolean;
   },
 ): MentionHit<A, P> {
   const h = handle.replace(/^@/, "").toLowerCase();
@@ -162,23 +163,38 @@ export function mentionAt<A extends MentionAgentLike, P extends { userId: string
   // message that named a gone or personal agent (whose handle a person may hold now), a handle that changed hands, or a
   // person who joined after it was written.
   const joinedLater = !!message?.createdAt && !!p.joinedAt && p.joinedAt > message.createdAt;
-  return historic || joinedLater || find.reassigned?.(h) ? null : { person: p };
+  return historic || joinedLater || find.reassigned?.(h, message?.createdAt) ? null : { person: p };
 }
 
 /**
- * Every handle that was an agent's before (lower case): the ones agents had before a rename or gave up (ADR 0283
- * §3), and those agents no longer in the team still hold. A person who holds one now may not be whom an old @ named.
+ * Every handle a personal agent gave up to the workspace (ADR 0283 §3), lower case, with when (null: not known). It is
+ * the one way a person comes to hold an agent's handle: a workspace agent's, current or earlier, archived or not, is
+ * never a person's. An @ written before that time named the agent's handle, not its holder now.
  */
 export function heldHandles(
-  agents: Iterable<{ handle: string; previousHandles?: string[]; cededHandles?: string[]; former?: unknown }>,
-): ReadonlySet<string> {
-  const out = new Set<string>();
-  for (const a of agents) {
-    for (const h of [...(a.previousHandles ?? []), ...(a.cededHandles ?? [])]) out.add(h.toLowerCase());
-    if (a.former && a.handle) out.add(a.handle.toLowerCase());
-  }
+  agents: Iterable<{ cededHandles?: string[]; cededAt?: Record<string, string> }>,
+): ReadonlyMap<string, string | null> {
+  const out = new Map<string, string | null>();
+  for (const a of agents)
+    for (const handle of a.cededHandles ?? []) {
+      const h = handle.toLowerCase();
+      const at = a.cededAt?.[handle] ?? a.cededAt?.[h] ?? null;
+      const was = out.get(h);
+      out.set(h, was === undefined ? at : was === null || at === null ? null : was > at ? was : at);
+    }
   return out;
 }
+
+/**
+ * Whether a person's @`handle` in a message written at `createdAt` predates the handle reaching them (`heldHandles`):
+ * a handle never ceded, never; one ceded at a known time, only for a message older than it; one ceded at an unknown
+ * time, or a message whose time isn't known, always.
+ */
+export const handleChangedSince = (held: ReadonlyMap<string, string | null>, handle: string, createdAt?: string) => {
+  const at = held.get(handle.toLowerCase());
+  if (at === undefined) return false;
+  return at === null || !createdAt || createdAt < at;
+};
 
 type MentionAgentLike = {
   id: string;
@@ -188,3 +204,18 @@ type MentionAgentLike = {
   scope?: string;
   former?: unknown;
 };
+
+/**
+ * Whether a resolved person @ is styled as the reader's own mention: only when the message stored the reader among the
+ * people it named (whom the server told). A chip for the reader that it didn't store (their own @, or a handle another
+ * held then) keeps its name, not the highlight. An older server stores nobody: the person it reads.
+ */
+export const mentionChipIsReader = (
+  person: { userId: string } | null | undefined,
+  message: { mentionedUserIds?: readonly string[] },
+  readerId: string | null | undefined,
+) =>
+  !!person &&
+  !!readerId &&
+  person.userId === readerId &&
+  (!Array.isArray(message.mentionedUserIds) || message.mentionedUserIds.includes(readerId));

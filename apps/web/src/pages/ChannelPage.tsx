@@ -129,6 +129,7 @@ import { draftKeyOf } from "@agenteschat/client/lib/composer-drafts";
 import { type ConsultPairItem, consultsForLine } from "@agenteschat/client/lib/consult-group";
 import { consultationsOf } from "@agenteschat/client/lib/consultations";
 import { deviceWaitOf, spilledText } from "@agenteschat/client/lib/devices";
+import { mentionChipIsReader } from "@agenteschat/client/lib/directory";
 import { clearDraft, peekDraft } from "@agenteschat/client/lib/drafts";
 import { ErrorBoundary } from "@agenteschat/client/lib/error-boundary";
 import {
@@ -5129,7 +5130,8 @@ export const TimelineMessage = memo(function TimelineMessage({
     const a = hit?.agent;
     const p = hit?.person;
     if (!a && !p) return `@${handle}`;
-    const isMe = !!p && p.userId === me.user.id;
+    // Styled as the reader's own only when the message stored them (`mentionChipIsReader`); @todos is above.
+    const isMe = mentionChipIsReader(p, m, me.user.id);
     const shown = (a ? dir.agentLabel(a) : p?.name) ?? handle;
     const chip = (
       <Mention tone={mentions.tone(handle)} className={isMe ? "ac-mention--me" : undefined}>

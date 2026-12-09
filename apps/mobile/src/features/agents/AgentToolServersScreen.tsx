@@ -1,4 +1,5 @@
 import { type AgentOwnMcp, type AgentOwnMcpServer, useComputer, useSetAgentOwnMcp } from "@agenteschat/client";
+import { managesAgent, seesDetails } from "@agenteschat/client/lib/audience";
 import {
   ownMcpAddable,
   ownMcpKeyChoices,
@@ -14,10 +15,11 @@ import { useTranslation } from "react-i18next";
 import { EmptyState, GroupedFooter, GroupedHeader, GroupedList, GroupedRow, SkeletonList, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
 import { Gap, SettingsPage } from "../settings/parts";
-import { useDirectory, useOrgId } from "../shared/hooks";
+import { useDirectory, useMeId, useOrgId, useOwnsAgent } from "../shared/hooks";
 import { pickOne } from "../shared/PickerSheet";
 import { errorHaptic } from "../shared/parts";
 import { vaultHref } from "../vault/logic";
+import { personalProfileParts, profileReads } from "./logic";
 
 type Change = { on?: boolean; keys?: string[]; hidden?: string[] };
 
@@ -36,14 +38,20 @@ export function AgentToolServersScreen({ agentId, server }: { agentId: string; s
   const orgId = useOrgId();
   const dir = useDirectory();
   const agent = dir.agentById.get(agentId);
-  const pc = useComputer(orgId, agentId);
+  const owns = useOwnsAgent();
+  // The profile's guard (`profileReads`): reached by its address too, someone else's personal agent's computer is never
+  // asked for, nor one whose details or decisions aren't the reader's.
+  const reads = profileReads(personalProfileParts(agent, useMeId()), seesDetails(agent), {
+    decides: owns(agent) || managesAgent(agent),
+  });
+  const pc = useComputer(orgId, agentId, reads.computer);
   const set = useSetAgentOwnMcp(orgId, agentId);
   const value = pc.data?.ownMcp;
   const target = pc.data?.target;
   if (!agent || !value || target?.kind !== "machine") {
     return (
       <SettingsPage title={t("agentPage.toolServers.add")}>
-        {pc.isLoading || dir.loading ? (
+        {reads.computer && (pc.isLoading || dir.loading) ? (
           <SkeletonList rows={3} />
         ) : (
           <EmptyState icon="plug" title={t("mobile.agentEdit.missing")} />

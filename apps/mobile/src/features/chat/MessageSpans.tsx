@@ -1,3 +1,4 @@
+import { mentionChipIsReader } from "@agenteschat/client/lib/directory";
 import { everyoneWord, isEveryoneMention } from "@agenteschat/client/lib/everyone";
 import { linkPill, sitePill } from "@agenteschat/client/lib/link-pills";
 import { parseFileLink, parseMessageLink } from "@agenteschat/client/lib/message-links";
@@ -49,7 +50,7 @@ import {
 } from "./logic";
 import { useKeptWidth, useLayoutKey, useRowLook } from "./look";
 import { MessageRefText } from "./MessageRefText";
-import { useRowDirectory, useRowMyHandle } from "./row-data";
+import { useRowDirectory, useRowMeId } from "./row-data";
 import { useRowEnv } from "./row-env";
 
 /**
@@ -206,7 +207,7 @@ function MentionText({
   at: string | undefined;
 }) {
   const c = useColors();
-  const myHandle = useRowMyHandle();
+  const meId = useRowMeId();
   const { language } = useRowEnv();
   const { agentById, anyAgent, memberByHandle, agentLabel, heldHandles } = useRowDirectory();
   const { scheme } = useTheme();
@@ -235,7 +236,8 @@ function MentionText({
         styles.bold,
         ink
           ? { color: ink, backgroundColor: "rgba(0,0,0,0.16)" }
-          : all || (!agent && handle.toLowerCase() === myHandle)
+          : // The reader's own only when the message stored them (`mentionChipIsReader`), and @todos.
+            all || mentionChipIsReader(person, { mentionedUserIds: people }, meId)
             ? { color: c.amber, backgroundColor: `${c.amber}2e` }
             : (tint ?? { color: c.ink }),
       ]}

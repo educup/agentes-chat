@@ -1153,6 +1153,25 @@ export async function getAgent(db: Database, orgId: string, agentId: string): Pr
 }
 
 /**
+ * When each personal agent gave up each handle it ceded to the workspace (ADR 0283 §3), by agent: the time the shared
+ * namespace took it, from its `agent.handle_ceded` audit rows. A person who holds one now was named by a message
+ * written after that time, never by one written before. Handles ceded as earlier aliases have no row: absent here.
+ */
+export async function cededHandleTimes(db: Executor, orgId: string): Promise<Map<string, Record<string, string>>> {
+  const rows = rowsOf<{ agent_id: string; handle: string; at: string | Date }>(
+    await db.execute(sql`select target_id as agent_id, details->>'from' as handle, max(created_at) as at
+      from ${schema.auditLog}
+      where org_id = ${orgId}::uuid and action = 'agent.handle_ceded' and target_id is not null
+        and details ? 'from'
+      group by target_id, details->>'from'`),
+  );
+  const out = new Map<string, Record<string, string>>();
+  for (const r of rows)
+    out.set(r.agent_id, { ...(out.get(r.agent_id) ?? {}), [r.handle]: new Date(r.at).toISOString() });
+  return out;
+}
+
+/**
  * Agents no longer in the team (archived or deleted) as what they left behind shows them: name, role and look,
  * so their old messages, threads and reports still say who wrote them. Never offered anywhere an agent is picked.
  * An archived one says whether the viewer manages it (`canManage`: `managesAgent`, ADR 0085 addendum of 2026-11-17), so
@@ -1176,6 +1195,7 @@ export async function listFormerAgents(db: Database, actorId: string, orgId: str
     .where(and(eq(agents.orgId, orgId), isNotNull(agents.archivedAt)))
     .orderBy(asc(agents.createdAt));
   // Someone else's personal agent isn't listed here (ADR 0283 §4): its owner's and the admins' only.
+  const cededAt = await cededHandleTimes(db, orgId);
   return rows
     .filter((a) => seesPersonalAgentInFull(a, actorId, membership))
     .map((a) => ({
@@ -1192,6 +1212,7 @@ export async function listFormerAgents(db: Database, actorId: string, orgId: str
             handle: a.handle,
             previousHandles: a.previousHandles,
             cededHandles: a.cededHandles,
+            ...(cededAt.has(a.id) ? { cededAt: cededAt.get(a.id) } : {}),
             scope: a.scope,
             ownerUserId: a.ownerUserId,
             canManage: managesAgent(a, actorId, membership),

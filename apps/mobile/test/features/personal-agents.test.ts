@@ -98,7 +98,7 @@ describe("a mention in a message", () => {
     const joao = { userId: "u-joao", name: "João", handle: "joao", joinedAt: "2026-06-01T00:00:00.000Z" };
     const people = new Map([["joao", joao]]);
     const none = new Map<string, { id: string; handle: string }>();
-    const read = (stored?: string[], held: ReadonlySet<string> = new Set(), createdAt?: string) =>
+    const read = (stored?: string[], held: ReadonlyMap<string, string | null> = new Map(), createdAt?: string) =>
       mentionHitIn(
         "joao",
         { mentionedAgentIds: [], ...(stored ? { mentionedUserIds: stored } : {}), ...(createdAt ? { createdAt } : {}) },
@@ -110,9 +110,13 @@ describe("a mention in a message", () => {
     expect(read(["u-joao"])).toEqual({ person: joao });
     // Not stored (someone outside the conversation, or the author's own @): its chip stays.
     expect(read([])).toEqual({ person: joao });
-    // The handle changed hands (an agent had it), or João joined after it was written: plain text.
-    expect(read([], new Set(["joao"]))).toBeNull();
-    expect(read([], new Set(), "2026-01-01T00:00:00.000Z")).toBeNull();
+    // The handle reached João when a personal agent gave it up: an @ written before then is plain text, one after it
+    // is his (his own @ included); a cession of unknown time, always plain. João joined after it: plain too.
+    const ceded = new Map([["joao", "2026-09-01T00:00:00.000Z"]]);
+    expect(read([], ceded, "2026-08-01T00:00:00.000Z")).toBeNull();
+    expect(read([], ceded, "2026-10-01T00:00:00.000Z")).toEqual({ person: joao });
+    expect(read([], new Map([["joao", null]]), "2026-10-01T00:00:00.000Z")).toBeNull();
+    expect(read([], new Map(), "2026-01-01T00:00:00.000Z")).toBeNull();
     // A message from an older server stored nobody: the words, as before.
     expect(read(undefined)).toEqual({ person: joao });
   });
@@ -198,7 +202,9 @@ describe("someone else's personal agent's profile", () => {
   });
 
   test("the restricted profile asks for nothing private and purges what was prefetched", () => {
-    const others = profileReads(personalProfileParts({ scope: "personal", ownerUserId: "ana" }, "walter"), true, true);
+    const others = profileReads(personalProfileParts({ scope: "personal", ownerUserId: "ana" }, "walter"), true, {
+      decides: true,
+    });
     expect(others).toEqual({
       access: false,
       othersAccess: false,
@@ -206,10 +212,14 @@ describe("someone else's personal agent's profile", () => {
       mailboxes: false,
       forYou: false,
       aboutMe: false,
+      computer: false,
+      performance: false,
       forget: true,
     });
     // Its owner, and a workspace agent to who sees its details: everything, nothing forgotten.
-    const mine = profileReads(personalProfileParts({ scope: "personal", ownerUserId: "ana" }, "ana"), true, true);
+    const mine = profileReads(personalProfileParts({ scope: "personal", ownerUserId: "ana" }, "ana"), true, {
+      decides: true,
+    });
     expect(mine).toEqual({
       access: true,
       othersAccess: true,
@@ -217,10 +227,12 @@ describe("someone else's personal agent's profile", () => {
       mailboxes: true,
       forYou: true,
       aboutMe: true,
+      computer: true,
+      performance: true,
       forget: false,
     });
     // Others' personal connections on it only for who may take them off.
-    expect(profileReads(personalProfileParts({ scope: "workspace" }, "walter"), true, false).othersAccess).toBe(false);
+    expect(profileReads(personalProfileParts({ scope: "workspace" }, "walter"), true, {}).othersAccess).toBe(false);
     // Not known yet: nothing asked, nothing forgotten.
     expect(profileReads(personalProfileParts(undefined, "ana"), true)).toMatchObject({ forYou: false, forget: false });
   });

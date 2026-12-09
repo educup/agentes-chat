@@ -73,8 +73,8 @@ export interface Directory {
   memberById: Map<string, Member>;
   /** People by lower-cased @handle. */
   memberByHandle: Map<string, Member>;
-  /** Handles that changed hands (`heldHandles`): an old @ names whoever holds one now only if it stored them. */
-  heldHandles: ReadonlySet<string>;
+  /** Handles personal agents gave up, with when (`heldHandles`): an older @ names their holder only if it stored them. */
+  heldHandles: ReadonlyMap<string, string | null>;
   loading: boolean;
   /**
    * A person's or an agent's name ("" when unknown); someone else's personal agent with its owner, "Dot (de Ana)"

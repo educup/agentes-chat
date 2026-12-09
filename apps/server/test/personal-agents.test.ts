@@ -166,11 +166,15 @@ test("the capable directory includes ceded handles for stored mentions", async (
   const dot = (await (
     await w.bruno("/agents", { json: { name: "Dot", handle: "dot", scope: "personal" } })
   ).json()) as Row;
+  const before = new Date().toISOString();
   const team = await w.owner("/agents", { json: { name: "Dot", handle: "dot", model: "claude-sonnet-5-5" } });
   expect(team.status).toBe(201);
   for (const viewer of [w.bruno, w.carla]) {
     const entry = (await agentsOf(await viewer("/agents?personal=1"))).find((a) => a.id === dot.id);
     expect(entry).toMatchObject({ handle: "dot-2", previousHandles: [], cededHandles: ["dot"] });
+    // When @dot went to the workspace: a message written before then never names who holds it now (ADR 0283 §3).
+    const at = (entry?.cededAt as Record<string, string> | undefined)?.dot;
+    expect(at && at >= before && at <= new Date().toISOString()).toBe(true);
     expect(mentionTarget({ mentionedAgentIds: [dot.id] }, "dot", () => entry)?.id).toBe(dot.id);
     expect(mentionTarget({}, "dot", () => entry)).toBeNull();
   }

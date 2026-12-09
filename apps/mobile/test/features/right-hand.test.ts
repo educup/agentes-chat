@@ -277,7 +277,7 @@ test("its DM, cards and profile treat it apart through the one shared helper", (
   expect(profile).toContain("{details ? accessView : null}");
   // Its computer card on its profile, as any agent's.
   expect(profile).toContain("{details ? <AgentComputerCard agentId={id} style={styles.computer} /> : null}");
-  expect(profile).toContain("const mailboxes = useAgentMailboxes(id, reads.mailboxes);");
+  expect(profile).toContain("const mailboxes = useAgentMailboxes(id, privateReads, reads.mailboxes);");
   // The right hand is a workspace agent: to who sees its details, its mailboxes are asked like any agent's.
   expect(profileReads(personalProfileParts({ scope: "workspace", ownerUserId: null }, "u-me"), true).mailboxes).toBe(
     true,

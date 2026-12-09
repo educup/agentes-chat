@@ -47,11 +47,21 @@ const NOTHING: AgentProfileReads = {
   browser: false,
   forYou: false,
   aboutMe: false,
+  computer: false,
+  performance: false,
+  mailboxes: false,
   forget: true,
 };
 
 test("someone else's personal agent: no private request at all, and what was prefetched is dropped", async () => {
-  const kept = [keys.agentAccess("o", "dot"), keys.agentBrowser("o", "dot"), keys.agentForYou("o", "dot")];
+  const kept = [
+    keys.agentAccess("o", "dot"),
+    keys.agentBrowser("o", "dot"),
+    keys.agentForYou("o", "dot"),
+    keys.computer("o", "dot"),
+    keys.agentPerformance("o", "dot"),
+    keys.agentMail("o", "dot"),
+  ];
   const { qc, calls } = mount(NOTHING, (qc) => {
     for (const key of [...kept, keys.memoryAboutMe("o", "dot"), [...keys.agentAccess("o", "dot"), "others"]])
       qc.setQueryData(key, { seeded: true });
@@ -71,11 +81,26 @@ test("its owner's profile asks for each of them", async () => {
     browser: true,
     forYou: true,
     aboutMe: true,
+    computer: true,
+    performance: true,
+    mailboxes: true,
     forget: false,
   });
-  await waitFor(() => expect(calls.length).toBe(5));
-  expect([...calls].sort()).toEqual(["access.get", "access.get", "agentForYou.get", "browser.settings", "memory.list"]);
+  // The mail accounts answer an empty object here (no list): the agent's mailboxes then aren't asked for.
+  await waitFor(() => expect(calls.length).toBe(8));
+  expect([...calls].sort()).toEqual([
+    "access.get",
+    "access.get",
+    "agentForYou.get",
+    "agents.performance",
+    "browser.settings",
+    "mail.accounts",
+    "memory.list",
+    "sandbox.computer",
+  ]);
   // Its own access, and the others tree apart: someone else's connections come only from `{ others: true }`.
   expect(args["access.get"]).toContainEqual(["o", "dot", { others: false }]);
   expect(args["access.get"]).toContainEqual(["o", "dot", { others: true }]);
+  // The mailboxes the agent may hold, others' included.
+  expect(args["mail.accounts"]).toEqual([["o", { others: true }]]);
 });

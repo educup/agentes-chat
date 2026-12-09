@@ -19,6 +19,7 @@ import {
   cancelUsageQueue,
   canTalkTo,
   canViewCost,
+  cededHandleTimes,
   checkCredential,
   checkEndpoint,
   closeSetup,
@@ -739,13 +740,16 @@ export function agentRoutes(deps: AppDeps) {
       const inFull = (a: AgentRow) => seesPersonalAgentInFull(a, actor, viewer);
       const list = all.filter((a) => inFull(a) && (a.scope !== "personal" || a.ownerUserId === actor || withPersonal));
       const others = withPersonal ? all.filter((a) => !inFull(a)) : [];
-      const [seesCost, budgets, brains, old, owners] = await Promise.all([
+      const [seesCost, budgets, brains, old, owners, cededAt] = await Promise.all([
         canViewCost(db, actor, orgId),
         agentBudgetsThisMonth(db, orgId),
         agentBrainLines(db, actor, orgId, list),
         oldHandlesByAgent(db, orgId),
         personalOwnerNames(db, all),
+        withPersonal ? cededHandleTimes(db, orgId) : Promise.resolve(new Map<string, Record<string, string>>()),
       ]);
+      // When each ceded handle went to the workspace (ADR 0283 §3): an old @ before then never names its holder now.
+      const cession = (a: AgentRow) => (cededAt.has(a.id) ? { cededAt: cededAt.get(a.id) } : {});
       const percent = (id: string) => {
         const b = budgets.get(id);
         return b ? budgetPercent(b.spentNanoUsd, b.budgetNanoUsd) : 0;
@@ -759,9 +763,11 @@ export function agentRoutes(deps: AppDeps) {
             ...list.map((a) => ({
               ...toAgent(a, actor, seesCost, percent(a.id), brains.get(a.id), viewer),
               previousHandles: previousOf(a),
-              ...(a.scope === "personal" ? { ownerName: ownerName(a), cededHandles: a.cededHandles } : {}),
+              ...(a.scope === "personal"
+                ? { ownerName: ownerName(a), cededHandles: a.cededHandles, ...cession(a) }
+                : {}),
             })),
-            ...others.map((a) => personalAgentStub(a, ownerName(a), previousOf(a))),
+            ...others.map((a) => ({ ...personalAgentStub(a, ownerName(a), previousOf(a)), ...cession(a) })),
           ],
         },
         200,

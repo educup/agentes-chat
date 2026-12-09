@@ -630,6 +630,10 @@ export const FormerAgent = z
       .array(z.string())
       .optional()
       .openapi({ description: "A personal agent's handles it gave up to the workspace (ADR 0283 §3)." }),
+    cededAt: z
+      .record(z.string(), z.string())
+      .optional()
+      .openapi({ description: "When each ceded handle went to the workspace (`Agent.cededAt`)." }),
     scope: z.enum(["workspace", "personal"]).optional().openapi({ description: "A personal agent's: `personal`." }),
     ownerUserId: z.string().nullable().optional().openapi({ description: "Its owner, for a personal agent's label." }),
     canManage: z.boolean().optional().openapi({
@@ -681,6 +685,10 @@ export const Agent = z
     }),
     cededHandles: z.array(z.string()).optional().openapi({
       description: "Handles ceded to the workspace, used when rendering a mention with a stored agent ID.",
+    }),
+    cededAt: z.record(z.string(), z.string()).optional().openapi({
+      description:
+        "When each ceded handle went to the workspace (ADR 0283 §3): a message written before then never names the person who holds it now. Absent for handles ceded as earlier aliases, and from older servers.",
     }),
     role: z.string(),
     instructions: z.string(),
