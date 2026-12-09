@@ -74,6 +74,8 @@ import {
   refreshNativeTokens,
   refreshPlanModels,
   releaseJobs,
+  removeRoutineSearchInstructions,
+  retryDelayMs,
   type SiteIcons,
   sweepChatReceipts,
   sweepEndedInboxes,
@@ -244,6 +246,22 @@ export async function runBootTasks(
   }
 }
 
+/** A routine index sweep retries in this process without discarding the database checkpoint. */
+export function routineSearchSweep(run: () => Promise<void>, firstAfterMs: number, now = Date.now) {
+  let retryAt = now() + firstAfterMs;
+  let failures = 0;
+  return async () => {
+    if (now() < retryAt) return;
+    try {
+      await run();
+      failures = 0;
+    } catch (error) {
+      retryAt = now() + retryDelayMs(++failures);
+      throw error;
+    }
+  };
+}
+
 /** Pub/sub topic that wakes every instance's outbox worker (cross-replica, over LISTEN/NOTIFY). */
 export const WAKE_TOPIC = "system:outbox-wake";
 
@@ -264,6 +282,7 @@ export const WORKER_INTERVALS_MS = {
   consolidation: 3600_000,
   /** Often enough that the routines of one minute fire as the ramp their offsets make (`fireDueRoutines`). */
   routines: 5_000,
+  routineSearchCleanup: 60_000,
   /** Websites' icons whose daily look is due: a few hundred at a time on a big server. */
   siteIcons: 5 * 60_000,
   /** Websites' icons past their row cap: hourly, so someone naming sites by the thousand can't grow the table for long. */
@@ -693,6 +712,15 @@ export function startWorkers(deps: WorkerDeps) {
     if (!(await sweepsHere(db, deps.role))) return;
     if ((await enqueueFirstDeliveryChecks(db)) > 0) void ticks.get("outbox")?.();
   });
+
+  every(
+    "routineSearchCleanup",
+    WORKER_INTERVALS_MS.routineSearchCleanup,
+    routineSearchSweep(async () => {
+      if (await sweepsHere(db, deps.role)) await removeRoutineSearchInstructions(db, undefined, () => stopped);
+    }, bootDelay),
+    bootDelay,
+  );
 
   every("routines", WORKER_INTERVALS_MS.routines, async () => {
     const fired = await fireDueRoutines({ db, pubsub: deps.pubsub });

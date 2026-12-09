@@ -2892,6 +2892,27 @@
       "when": 1796798282554,
       "tag": "0417_external_agent_webhook_auth",
       "breakpoints": true
+    },
+    {
+      "idx": 418,
+      "version": "7",
+      "when": 1796798282555,
+      "tag": "0418_server_tasks_cursor",
+      "breakpoints": true
+    },
+    {
+      "idx": 419,
+      "version": "7",
+      "when": 1796798282556,
+      "tag": "0419_search_document_indexer_marker",
+      "breakpoints": true
+    },
+    {
+      "idx": 420,
+      "version": "7",
+      "when": 1796798282557,
+      "tag": "0420_search_document_legacy_index",
+      "breakpoints": true
     }
   ]
 }
