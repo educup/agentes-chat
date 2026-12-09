@@ -13,7 +13,12 @@ import { sha256 } from "./crypto";
 import { NotFoundError } from "./errors";
 import { isDefaultAccountLabel, LISTED_ACCOUNT_STATUSES, type PlanServes, servesOf } from "./machine-accounts";
 import { requirePermission } from "./organizations";
-import { canReadPlanQuota, loadPrivatePlanQuotas, type PrivatePlanQuotas } from "./personal-agents/plan-quotas";
+import {
+  canReadPlanQuota,
+  loadPrivatePlanQuotas,
+  ownPlanIdentity,
+  type PrivatePlanQuotas,
+} from "./personal-agents/plan-quotas";
 import {
   agentBudgetsThisMonth,
   billingMonth,
@@ -272,6 +277,7 @@ interface Context {
       own: Partial<Record<AccountKind, PlanUsage>>;
       claudePlan: string | null;
       claudeOut: boolean;
+      executors: (typeof machines.$inferSelect)["executors"];
     }
   >;
   accounts: Map<string, { row: typeof machineAccounts.$inferSelect; ownerName: string | null }>;
@@ -341,6 +347,7 @@ async function loadContext(db: Database, orgId: string, audience: UsageAudience)
           pairer: m.pairer,
           pairerName: m.pairerName,
           own: m.executors?.ownUsage ?? {},
+          executors: m.executors,
           claudePlan: m.executors?.claude?.plan ?? null,
           claudeOut: m.executors?.claude?.loggedIn === false,
         },
@@ -379,6 +386,7 @@ interface FoundAccount {
   usage: PlanUsage | null;
   payerId: string | null;
   loginEmail?: string | null;
+  loginIdentity?: string;
 }
 
 /** An account by its key, as the viewer (null: nobody) may see it, with its last windows; null once it is gone. */
@@ -407,6 +415,7 @@ function accountOf(ctx: Context, key: string, viewerId: string | null): FoundAcc
       },
       usage: machine.own[kind] ?? null,
       payerId: machine.pairer,
+      loginIdentity: ownPlanIdentity(machine.executors, kind),
     };
   }
   const found = ref ? ctx.accounts.get(ref) : undefined;
@@ -592,7 +601,11 @@ async function talkableBy(db: Database, orgId: string, ctx: Context, viewer: str
 }
 
 function visibleAccountQuota(account: FoundAccount, viewerId: string | null, personal: PrivatePlanQuotas) {
-  return canReadPlanQuota(personal, { ...account.info, payerId: account.payerId, email: account.loginEmail }, viewerId)
+  return canReadPlanQuota(
+    personal,
+    { ...account.info, payerId: account.payerId, email: account.loginEmail, identity: account.loginIdentity },
+    viewerId,
+  )
     ? account
     : { ...account, usage: null };
 }

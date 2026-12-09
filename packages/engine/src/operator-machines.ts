@@ -1,9 +1,11 @@
 import { and, asc, type Database, desc, eq, inArray, isNull, type SQL, schema, sql } from "@agenteschat/db";
+import { personalActivityVisibleSql } from "./audience";
 import { provisioningStatus } from "./machine-provisioning";
-import { machineActivity } from "./machine-wake";
+import { operatorMachineActivity } from "./machine-wake";
 import { inStandby, machineOnline } from "./machines";
 import { operatorAccountColumns } from "./operator-lookups";
 import { codeOf } from "./operator-paging";
+import { workspaceAccountSuccessAt } from "./personal-agents/operator";
 
 /**
  * Computers for the operator API (ADR 0056 §10): whether each is there, what runs on it and what waits for it.
@@ -21,6 +23,7 @@ export const OPERATOR_MACHINE_ACCOUNTS = 200;
 // "id" would be the subquery's own: the outer computer is named in full.
 const MACHINE_ID = sql.raw(`"machines"."id"`);
 const MACHINE_ORG = sql.raw(`"machines"."org_id"`);
+const visible = (agentId: SQL) => personalActivityVisibleSql(MACHINE_ORG, agentId, null);
 const counted = (rows: SQL) => sql<number>`(select count(*) from ${rows})`.mapWith(Number);
 
 const machineColumns = {
@@ -39,11 +42,13 @@ const machineColumns = {
     where ${machineAccounts.orgId} = ${MACHINE_ORG} and ${machineAccounts.machineId} = ${MACHINE_ID}`),
   // An interrupted task is open until its end is final: it may still come back or be resumed.
   openTasks: counted(sql`${machineTasks} where ${machineTasks.machineId} = ${MACHINE_ID}
-    and ${machineTasks.endedAt} is null and ${machineTasks.status} in ('queued', 'running', 'interrupted')`),
+    and ${machineTasks.endedAt} is null and ${machineTasks.status} in ('queued', 'running', 'interrupted')
+    and ${visible(sql`${machineTasks.agentId}`)}`),
   holds: counted(sql`${machineHolds} where ${machineHolds.machineId} = ${MACHINE_ID}
-    and ${machineHolds.endedAt} is null and (${machineHolds.until} is null or ${machineHolds.until} > now())`),
+    and ${machineHolds.endedAt} is null and (${machineHolds.until} is null or ${machineHolds.until} > now())
+    and ${visible(sql`${machineHolds.agentId}`)}`),
   waitingRuns: counted(sql`${agentRuns} where ${agentRuns.waitingMachineId} = ${MACHINE_ID}
-    and ${agentRuns.status} = 'waiting_input'`),
+    and ${agentRuns.status} = 'waiting_input' and ${visible(sql`${agentRuns.agentId}`)}`),
 };
 
 // A version line is what a program printed about itself on someone's computer: returned only when it reads as one.
@@ -65,7 +70,7 @@ async function machinesWhere(db: Database, where: SQL | undefined) {
   if (!first) return [];
   const managed = rows.find((m) => m.kind === "managed" && !m.deletedAt);
   const [activity, accounts] = await Promise.all([
-    managed ? machineActivity(db, managed) : null,
+    managed ? operatorMachineActivity(db, managed) : null,
     db
       .select({ machineId: machineAccounts.machineId, ...operatorAccountColumns, shared: machineAccounts.shared })
       .from(machineAccounts)
@@ -78,7 +83,7 @@ async function machinesWhere(db: Database, where: SQL | undefined) {
           ),
         ),
       )
-      .orderBy(sql`${machineAccounts.lastUsedAt} desc nulls last`, desc(machineAccounts.createdAt))
+      .orderBy(sql`${workspaceAccountSuccessAt} desc nulls last`, desc(machineAccounts.createdAt))
       .limit(OPERATOR_MACHINE_ACCOUNTS),
   ]);
   return rows.map(({ standbyAt, executors, ...m }) => ({

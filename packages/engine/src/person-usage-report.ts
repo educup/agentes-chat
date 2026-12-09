@@ -198,23 +198,6 @@ async function creators(db: Database, orgId: string, viewerId: string | null = n
   return rows.filter((r) => r.userId && r.agentId) as { userId: string; agentId: string; at: Date }[];
 }
 
-/** Person budgets still enforce the whole amount. A workspace viewer's display uses their permitted billing totals. */
-async function privateMonthParticipants(db: Database, orgId: string, at: Date) {
-  const { since, until } = billingMonth(at);
-  const rows = await db
-    .selectDistinct({ personId: usageRecords.personId })
-    .from(usageRecords)
-    .where(
-      and(
-        eq(usageRecords.orgId, orgId),
-        gte(usageRecords.createdAt, since),
-        lt(usageRecords.createdAt, until),
-        sql`not ${personalActivityVisibleSql(orgId, sql`${usageRecords.agentId}`, null)}`,
-      ),
-    );
-  return new Set(rows.map((r) => r.personId));
-}
-
 /** A person's limit and where it stands this month. */
 function limitView(
   limits: Awaited<ReturnType<typeof orgPersonLimits>>,
@@ -235,7 +218,7 @@ function limitView(
     raiseToUsd: resolved.limitNanoUsd === null ? null : usd(suggestedRaise(resolved.limitNanoUsd)),
     percent,
     state: state as "none" | "ok" | "near" | "at",
-    requested: visibleSpend === undefined && !!month?.requestedAt,
+    requested: !!month?.requestedAt,
     reachedAt: visibleSpend === undefined ? (month?.reachedAt?.toISOString() ?? null) : null,
   };
 }
@@ -394,7 +377,7 @@ async function peopleUsageInRange(
   at: Date,
   { since, until }: ReturnType<typeof billingMonth>,
 ) {
-  const [members, groups, counts, months, limits, owned, made, live, privatePeople] = await Promise.all([
+  const [members, groups, counts, months, limits, owned, made, live] = await Promise.all([
     membersOf(db, orgId),
     usageGroups(db, orgId, since, until),
     runCounts(db, orgId, since, until),
@@ -406,11 +389,10 @@ async function peopleUsageInRange(
       .where(and(eq(agents.orgId, orgId), isNull(agents.archivedAt), eq(agents.scope, "workspace"))),
     creators(db, orgId),
     liveWork(db, orgId, actorId, null),
-    privateMonthParticipants(db, orgId, at),
   ]);
   const month = billingMonth(at);
   const sameMonth = since.getTime() === month.since.getTime() && until.getTime() === at.getTime();
-  const monthGroups = privatePeople.size ? (sameMonth ? groups : await usageGroups(db, orgId, month.since, at)) : [];
+  const monthGroups = sameMonth ? groups : await usageGroups(db, orgId, month.since, at);
   let total = 0;
   let anyPlan = false;
   let anyApi = false;
@@ -449,9 +431,7 @@ async function peopleUsageInRange(
         limits,
         { ...m, roleIds: m.roleIds ?? [] },
         months.get(m.userId),
-        privatePeople.has(m.userId)
-          ? monthGroups.filter((g) => g.personId === m.userId).reduce((n, g) => n + amountOf(g), 0)
-          : undefined,
+        monthGroups.filter((g) => g.personId === m.userId).reduce((n, g) => n + amountOf(g), 0),
       ),
       // Its owner, or holding its owner role (ADR 0085, addendum of 2026-11-21).
       caresFor: owned.filter((a) => ownsAgent(a, m.userId, m.roleIds)).map((a) => a.id),
@@ -513,13 +493,12 @@ async function personUsageInRange(
   const own = personId === actorId;
   const viewerId = own ? actorId : null;
   const usageVisible = personalActivityVisibleSql(orgId, sql`${usageRecords.agentId}`, viewerId);
-  const privateSpend = !own && (await privateMonthParticipants(db, orgId, at)).has(personId);
-  const monthGroups = privateSpend ? await usageGroups(db, orgId, monthStartUtc(at), at) : [];
+  const monthGroups = own ? [] : await usageGroups(db, orgId, monthStartUtc(at), at);
   const limit = limitView(
     limits,
     { ...member, roleIds: member.roleIds ?? [] },
     month,
-    privateSpend ? monthGroups.filter((g) => g.personId === personId).reduce((n, g) => n + amountOf(g), 0) : undefined,
+    own ? undefined : monthGroups.filter((g) => g.personId === personId).reduce((n, g) => n + amountOf(g), 0),
   );
   // Members see shares: of their limit, else of their own month.
   const daily = rowsOf<{

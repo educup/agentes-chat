@@ -135,9 +135,9 @@ export async function agentStatuses(
 ): Promise<(AgentStatusView & { work: AgentWork | null })[]> {
   await requirePermission(db, actorId, orgId, "read");
   const [list, sees, work, rightHand, returns, hidden] = await Promise.all([
-    caches.orgReads.getOrLoad(`${orgId}:statuses`, () => loadAgentStatuses(db, orgId, now)) as Promise<
-      AgentStatusView[]
-    >,
+    caches.orgReads.getOrLoad(`${orgId}:statuses:${actorId}`, () =>
+      loadAgentStatuses(db, orgId, now, undefined, actorId),
+    ) as Promise<AgentStatusView[]>,
     routineSeer(db, orgId, actorId),
     agentWorkFor(db, actorId, orgId, new Date(now.getTime() - AGENT_HEARTBEAT_FRESH_MS)),
     caches.orgReads.getOrLoad(`${orgId}:right-hand`, () => rightHandId(db, orgId)) as Promise<string | null>,
@@ -216,6 +216,7 @@ export async function loadAgentStatuses(
   orgId: string,
   now = new Date(),
   ids?: string[],
+  viewerId: string | null = null,
 ): Promise<AgentStatusView[]> {
   if (ids?.length === 0) return [];
   const ofAgents = ids ? [inArray(agents.id, ids)] : [];
@@ -281,7 +282,11 @@ export async function loadAgentStatuses(
       .from(agentRuns)
       .where(and(eq(agentRuns.orgId, orgId), inArray(agentRuns.status, [...ACTIVE, ...WAITING]), ...ofRuns)),
   ]);
-  const [works, outs] = await Promise.all([liveWorksByAgent(db, orgId, ids), outOfOffice(db, orgId, list, { now })]);
+  const protectedPlans = new Set<string>();
+  const [works, outs] = await Promise.all([
+    liveWorksByAgent(db, orgId, ids),
+    outOfOffice(db, orgId, list, { now, quotaViewer: viewerId, protectedPlans }),
+  ]);
   const publicIds = await publicChannelIds(
     db,
     orgId,
@@ -318,7 +323,11 @@ export async function loadAgentStatuses(
         : !status && working.length === 0
           ? runs.find((r) => !isWorking(r))
           : undefined;
-    if (waits && !(stored?.line.by === "self" && a.statusUntil)) {
+    if (
+      waits &&
+      !(protectedPlans.has(a.id) && waits.waitCode === "plan_limit") &&
+      !(stored?.line.by === "self" && a.statusUntil)
+    ) {
       // Parked on a provider outage it waits on nobody: its line says the provider is down for as long as it is.
       status = waits.outage || ms - waits.updatedAt.getTime() < AGENT_WAIT_LINE_MS ? waitLine(waits) : null;
     }
@@ -333,7 +342,9 @@ export async function loadAgentStatuses(
     // Out of office (§12) while nothing of its own is thinking: whatever waits, waits for the reset. Its own words
     // stay. A conversation waiting on its plan or budget says so too (nothing could stand in for it), with how many
     // wait: one story for its status, its queue and its notes.
-    const catchUps = runs.filter((r) => r.catchUp !== null && !r.background);
+    const catchUps = runs.filter(
+      (r) => r.catchUp !== null && !r.background && (r.catchUp !== "plan_limit" || !protectedPlans.has(a.id)),
+    );
     const out = outs.get(a.id) ?? catchUpOut(catchUps, now);
     const thinking =
       working.some((r) => r.status === "running") ||

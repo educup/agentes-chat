@@ -2855,6 +2855,8 @@ export type FetchName = (typeof FETCH_NAMES)[number];
 
 /** A coding CLI on the machine, as `hello` reports it (protocol 7). */
 export interface RunnerExecutorInfo {
+  /** One-way provider login identity for comparing subscription quotas across computers. */
+  loginIdentity?: string;
   /** The line of `<cli> --version` that holds its version (else its first line, or `unknown`). */
   version: string;
   /** `codex` only: the copy the runner starts, the newest of those it found. */
@@ -4896,10 +4898,15 @@ export function parseExecutors(v: Record<string, unknown>): NonNullable<RunnerIn
     if (!isObject(e) || !isString(e.version)) continue;
     const authMethod = word(e.authMethod);
     const plan = word(e.plan);
+    const loginIdentity =
+      (name === "claude" || name === "codex") && isString(e.loginIdentity) && /^[a-f0-9]{64}$/.test(e.loginIdentity)
+        ? e.loginIdentity
+        : undefined;
     const path = name === "codex" && isString(e.path) && /^[^\0\r\n]{1,500}$/.test(e.path) ? e.path : undefined;
     out[name] = {
       version: e.version.replace(/\s+/g, " ").trim().slice(0, 80),
       ...(path ? { path } : {}),
+      ...(loginIdentity ? { loginIdentity } : {}),
       ...(name === "codex" && isCodexSandbox(e.sandbox) ? { sandbox: e.sandbox } : {}),
       ...(typeof e.loggedIn === "boolean" ? { loggedIn: e.loggedIn } : {}),
       ...(authMethod ? { authMethod } : {}),

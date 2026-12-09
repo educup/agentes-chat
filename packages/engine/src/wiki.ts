@@ -8,6 +8,7 @@ import {
   eq,
   gte,
   inArray,
+  isNotNull,
   isNull,
   lt,
   or,
@@ -32,6 +33,7 @@ import {
   type QueryEmbedding,
   registerDocumentBuilder,
   registerReindexSource,
+  removeIndexedSources,
   type SearchDeps,
   type SearchModelSource,
   searchVisible,
@@ -1858,44 +1860,60 @@ export async function purgeWikiPages(deps: WikiDeps, userId: string, orgId: stri
   const { db } = deps;
   const { mine, kept } = await pagesToChange(db, userId, orgId, ids ? { ids } : { all: true }, true);
   if (mine.length === 0) return { purged: 0, kept };
-  await db.transaction(async (tx) => {
-    await tx.delete(wikiPages).where(
-      and(
-        inArray(
-          wikiPages.id,
-          mine.map((p) => p.id),
+  const purged = await db.transaction(async (tx) => {
+    const gone = await tx
+      .delete(wikiPages)
+      .where(
+        and(
+          eq(wikiPages.orgId, orgId),
+          inArray(
+            wikiPages.id,
+            mine.map((p) => p.id),
+          ),
+          isNotNull(wikiPages.deletedAt),
         ),
-        sql`${wikiPages.deletedAt} is not null`,
-      ),
-    );
-    await recordAudit(tx, {
+      )
+      .returning({ id: wikiPages.id, title: wikiPages.title });
+    await removeIndexedSources(
+      tx,
       orgId,
-      actor: { type: "person", id: userId },
-      action: "wiki.pages_purged",
-      target: { type: "wiki", id: orgId },
-      details: { count: mine.length, titles: mine.slice(0, 50).map((p) => p.title) },
-    });
+      "wiki",
+      gone.map(({ id }) => id),
+    );
+    if (gone.length > 0)
+      await recordAudit(tx, {
+        orgId,
+        actor: { type: "person", id: userId },
+        action: "wiki.pages_purged",
+        target: { type: "wiki", id: orgId },
+        details: { count: gone.length, titles: gone.slice(0, 50).map((p) => p.title) },
+      });
+    return gone.length;
   });
-  return { purged: mine.length, kept };
+  return { purged, kept };
 }
 
 /** Job: pages in the trash longer than `WIKI_TRASH_DAYS` are removed with their history. */
 export async function purgeDeletedWikiPages(db: Database, now = new Date()) {
-  const cutoff = new Date(now.getTime() - ARTIFACT_TRASH_DAYS * 86_400_000).toISOString();
-  const gone = await db
-    .delete(wikiPages)
-    .where(
-      inArray(
-        wikiPages.id,
-        db
-          .select({ id: wikiPages.id })
-          .from(wikiPages)
-          .where(sql`${wikiPages.deletedAt} is not null and ${wikiPages.deletedAt} < ${cutoff}::timestamptz`)
-          .limit(500),
-      ),
-    )
-    .returning({ id: wikiPages.id });
-  return gone.length;
+  const cutoff = new Date(now.getTime() - ARTIFACT_TRASH_DAYS * 86_400_000);
+  const expired = and(isNotNull(wikiPages.deletedAt), lt(wikiPages.deletedAt, cutoff));
+  return db.transaction(async (tx) => {
+    const batch = tx.select({ id: wikiPages.id }).from(wikiPages).where(expired).limit(500);
+    const gone = await tx
+      .delete(wikiPages)
+      .where(and(expired, inArray(wikiPages.id, batch)))
+      .returning({ id: wikiPages.id, orgId: wikiPages.orgId });
+    for (const [orgId, pages] of Object.entries(Object.groupBy(gone, (page) => page.orgId))) {
+      if (pages)
+        await removeIndexedSources(
+          tx,
+          orgId,
+          "wiki",
+          pages.map(({ id }) => id),
+        );
+    }
+    return gone.length;
+  });
 }
 
 /**

@@ -8,6 +8,7 @@ import {
   getWikiFolderAudience,
   getWikiPage,
   importWikiPages,
+  indexSource,
   listWikiPages,
   purgeDeletedWikiPages,
   purgeWikiPages,
@@ -152,9 +153,16 @@ describe("the trash", () => {
     const a = await page("A");
     const b = await page("B");
     const c = await page("C");
-    for (const p of [a, b, c]) await deleteWikiPage(deps(), person(f.owner.id), f.org.id, p.id);
+    const indexed = (id: string) =>
+      f.db.select().from(schema.searchDocuments).where(eq(schema.searchDocuments.sourceId, id));
+    for (const p of [a, b, c]) {
+      await indexSource(f.context, { orgId: f.org.id, kind: "wiki", sourceId: p.id });
+      expect(await indexed(p.id)).toHaveLength(1);
+      await deleteWikiPage(deps(), person(f.owner.id), f.org.id, p.id);
+    }
     expect(await purgeWikiPages(deps(), f.owner.id, f.org.id, [a.id])).toEqual({ purged: 1, kept: 0 });
     expect(await trash()).toEqual(["B", "C"]);
+    expect(await indexed(a.id)).toEqual([]);
 
     // Past the window: out of the trash at once, and gone at the next purge.
     await f.db
@@ -163,8 +171,10 @@ describe("the trash", () => {
       .where(eq(schema.wikiPages.id, b.id));
     expect(await trash()).toEqual(["C"]);
     expect(await purgeDeletedWikiPages(f.db)).toBe(1);
+    expect(await indexed(b.id)).toEqual([]);
     expect(await purgeWikiPages(deps(), f.owner.id, f.org.id)).toEqual({ purged: 1, kept: 0 });
     expect(await f.db.select().from(schema.wikiPages)).toEqual([]);
+    expect(await indexed(c.id)).toEqual([]);
   });
 });
 

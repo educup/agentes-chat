@@ -91,12 +91,14 @@ export * from "./ai-accounts/name";
 
 import { accountDisplayName, defaultAccountLabel, isDefaultAccountLabel } from "./ai-accounts/name";
 import { accountPersonOf, accountServesSql, loginPermissions, managesAccount } from "./ai-accounts/serves";
+import { personalActivityVisibleSql } from "./audience";
 import { recordAudit } from "./audit";
 import { liveModelLimits } from "./brains/select";
 import { BRAIN_NAMES, brainRunsOn } from "./brains/types";
-import { caches } from "./cache";
+import { caches, forgetOrgReads } from "./cache";
 import { claudeAuthMethodFor, claudeAuthPolicy } from "./claude-auth-policy";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
+import { publishUserEvent } from "./events";
 import { awakeForPerson, type MachineCaller, MachineRequestError } from "./machine-hub";
 import {
   getMachine,
@@ -107,7 +109,14 @@ import {
 } from "./machines";
 import { recordAccountFailure } from "./operator-events";
 import { can, requirePermission } from "./organizations";
-import { canReadPlanQuota, loadPrivatePlanQuotas, type PrivatePlanQuotas } from "./personal-agents/plan-quotas";
+import { type AccountTurnOrigin, workspaceAccountTurn } from "./personal-agents/operator";
+import {
+  canReadPlanQuota,
+  loadPrivatePlanQuotas,
+  ownPlanLogin,
+  type PlanLogin,
+  type PrivatePlanQuotas,
+} from "./personal-agents/plan-quotas";
 import { firstIn, productEvent } from "./product-events";
 import { runState } from "./run-state";
 import { runnerUpdateWay } from "./runner-update";
@@ -399,7 +408,14 @@ export async function listMachineAccounts(
     deps.db
       .select({ id: agents.id, name: agents.name, accountId: agents.brainAccountId })
       .from(agents)
-      .where(and(eq(agents.orgId, orgId), inArray(agents.brainAccountId, ids), isNull(agents.archivedAt)))
+      .where(
+        and(
+          eq(agents.orgId, orgId),
+          inArray(agents.brainAccountId, ids),
+          isNull(agents.archivedAt),
+          personalActivityVisibleSql(orgId, sql`${agents.id}`, viewerId),
+        ),
+      )
       .orderBy(agents.name),
     // People's own AI for the team's right hand (ADR 0137 §11): their plan is its too, shown like any agent's.
     deps.db
@@ -662,6 +678,37 @@ export const forgetAgents = (orgId: string, ids: string[]) => {
 export const publishAccountsChanged = (pubsub: PubSub | undefined, orgId: string, machineId: string) =>
   publishMachineUpdated(pubsub, orgId, machineId, { accounts: true });
 
+/** The account configuration may be shared. A quota-only change reaches the viewers of that reading. */
+export async function publishPlanQuotaChanged(
+  deps: MachineAccountDeps,
+  orgId: string,
+  machineId: string,
+  logins: PlanLogin[],
+) {
+  if (!logins.length) return;
+  await forgetOrgReads(deps.pubsub, orgId);
+  if (!deps.pubsub) return;
+  const privacy = await loadPrivatePlanQuotas(deps.db, orgId);
+  if (logins.some((login) => canReadPlanQuota(privacy, login, null))) {
+    await publishAccountsChanged(deps.pubsub, orgId, machineId);
+    return;
+  }
+  const recipients = new Set(
+    logins.flatMap((login) =>
+      login.payerId && canReadPlanQuota(privacy, login, login.payerId) ? [login.payerId] : [],
+    ),
+  );
+  await Promise.all(
+    [...recipients].map((userId) =>
+      publishUserEvent(deps.pubsub, orgId, userId, { type: "machine.updated", machineId, accounts: true }),
+    ),
+  );
+}
+
+function accountPlanLogin(row: MachineAccountRow): PlanLogin {
+  return { ...row, accountId: row.id, payerId: row.createdBy };
+}
+
 /** These accounts are being removed: their agents are released now, the rows wait for the runner. */
 async function tombstone(db: Executor, orgId: string, ids: string[], now = new Date()) {
   if (ids.length === 0) return [];
@@ -825,6 +872,7 @@ interface Settled {
   released: string[];
   /** Something people see changed. */
   changed: boolean;
+  quotaOnly?: boolean;
 }
 
 /**
@@ -1011,7 +1059,7 @@ async function settleAccount(
   // No reading is room: what paused on the old plan's reading goes on.
   const room = usage.usage ?? (replaced ? { windows: [], source: "turn" as const, at: now.toISOString() } : null);
   if (moved && room) await wakeOnRoom(db, orgId, machine.id, kindOf(row), row.id, room, now.getTime());
-  return { row: fresh ?? row, released, changed: !same || moved };
+  return { row: fresh ?? row, released, changed: !same || moved, quotaOnly: same && moved };
 }
 
 /**
@@ -1070,6 +1118,7 @@ export async function syncMachineAccounts(
       .from(machineAccounts)
       .where(and(eq(machineAccounts.orgId, orgId), eq(machineAccounts.machineId, machineId)));
     let changed = false;
+    const quota: PlanLogin[] = [];
     const released: string[] = [];
     const remove: MachineAccountRef[] = [];
     if (accounts.length < MAX_MACHINE_ACCOUNTS) {
@@ -1101,7 +1150,8 @@ export async function syncMachineAccounts(
       }
       if (row) {
         const settled = await settleAccount(tx, orgId, machine, a, false, now);
-        if (settled.changed) changed = true;
+        if (settled.quotaOnly && settled.row) quota.push(accountPlanLogin(settled.row));
+        else if (settled.changed) changed = true;
         released.push(...settled.released);
         continue;
       }
@@ -1177,12 +1227,13 @@ export async function syncMachineAccounts(
       if (moved?.status === "removing") remove.push({ kind: a.kind, id: a.id });
       else if (moved) changed = true;
     }
-    return { changed, released, remove };
+    return { changed, released, remove, quota };
   });
   if (!out) return [];
   forgetAgents(orgId, out.released);
   await wakeAgentsBrainWaits(deps, orgId, out.released);
   if (out.changed) await publishAccountsChanged(deps.pubsub, orgId, machineId);
+  else await publishPlanQuotaChanged(deps, orgId, machineId, out.quota);
   return out.remove;
 }
 
@@ -1193,7 +1244,10 @@ export async function syncMachineAccounts(
 export async function storeOwnUsage(deps: MachineAccountDeps, orgId: string, machineId: string, own: OwnPlanUsage) {
   if (!ACCOUNT_KINDS.some((k) => own[k])) return;
   const where = and(eq(machines.orgId, orgId), eq(machines.id, machineId));
-  const [row] = await deps.db.select({ executors: machines.executors }).from(machines).where(where);
+  const [row] = await deps.db
+    .select({ id: machines.id, pairedByUserId: machines.pairedByUserId, executors: machines.executors })
+    .from(machines)
+    .where(where);
   if (!row) return;
   const prev = row.executors?.ownUsage ?? {};
   const next = { ...prev, ...own };
@@ -1207,7 +1261,12 @@ export async function storeOwnUsage(deps: MachineAccountDeps, orgId: string, mac
     const usage = own[k];
     if (usage) await wakeOnRoom(deps.db, orgId, machineId, k, undefined, usage).catch(() => []);
   }
-  if (moved.length) await publishAccountsChanged(deps.pubsub, orgId, machineId);
+  await publishPlanQuotaChanged(
+    deps,
+    orgId,
+    machineId,
+    moved.map((kind) => ownPlanLogin(row, kind)),
+  );
 }
 
 /**
@@ -1447,11 +1506,21 @@ async function unshare(db: Executor, orgId: string, row: MachineAccountRow, shar
 }
 
 /** A turn ran and answered with it (best effort, after the turn). */
-export async function touchMachineAccount(db: Executor, orgId: string, accountId: string) {
+export async function touchMachineAccount(db: Executor, orgId: string, accountId: string, origin: AccountTurnOrigin) {
   const now = new Date();
+  const turn = { ...origin, at: now.toISOString() };
+  const activity = {
+    success: turn,
+    ...((await workspaceAccountTurn(db, orgId, origin)) ? { workspaceSuccess: turn } : {}),
+  };
   await db
     .update(machineAccounts)
-    .set({ lastUsedAt: now, lastSuccessAt: now, providerHold: null })
+    .set({
+      lastUsedAt: now,
+      lastSuccessAt: now,
+      providerHold: null,
+      turnActivity: sql`coalesce(${machineAccounts.turnActivity}, '{}'::jsonb) || ${JSON.stringify(activity)}::jsonb`,
+    })
     .where(and(eq(machineAccounts.orgId, orgId), eq(machineAccounts.id, accountId)));
 }
 
@@ -1489,14 +1558,25 @@ export async function noteAccountFailure(
     code: string;
     cause: ProviderFailureCause;
     httpStatus?: number;
+    origin: AccountTurnOrigin;
     /** What the CLI said: the provider's appeal link is read from it. */
     said?: string;
   },
 ): Promise<{ heldOn: string } | undefined> {
   const { said, ...told } = failure;
+  const now = new Date();
+  const turn = { ...failure.origin, at: now.toISOString(), cause: failure.cause };
+  const activity = {
+    failure: turn,
+    ...((await workspaceAccountTurn(db, failure.orgId, failure.origin)) ? { workspaceFailure: turn } : {}),
+  };
   const [row] = await db
     .update(machineAccounts)
-    .set({ lastFailureCause: failure.cause, lastFailureAt: new Date() })
+    .set({
+      lastFailureCause: failure.cause,
+      lastFailureAt: now,
+      turnActivity: sql`coalesce(${machineAccounts.turnActivity}, '{}'::jsonb) || ${JSON.stringify(activity)}::jsonb`,
+    })
     .where(and(eq(machineAccounts.orgId, failure.orgId), eq(machineAccounts.id, failure.accountId)))
     .returning();
   if (!row) return;
@@ -2070,7 +2150,9 @@ export async function accountLoginStatus(
       .set({ usage: sql`${schema.machineAccounts.usage} #- '{models}'` })
       .where(and(eq(schema.machineAccounts.orgId, orgId), eq(schema.machineAccounts.id, settled.row.id)));
   }
-  if (settled.changed || settled.row.usage?.models) await publishAccountsChanged(deps.pubsub, orgId, machine.id);
+  if (settled.changed && !settled.quotaOnly) await publishAccountsChanged(deps.pubsub, orgId, machine.id);
+  else if (settled.quotaOnly || settled.row.usage?.models)
+    await publishPlanQuotaChanged(deps, orgId, machine.id, [accountPlanLogin(settled.row)]);
   return { state, account: await accountViewOf(deps.db, orgId, settled.row, userId) };
 }
 

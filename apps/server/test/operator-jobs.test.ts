@@ -132,8 +132,19 @@ beforeAll(async () => {
       authMethod: "setup_token",
       lastFailureCause: "auth_rejected",
       lastFailureAt: day(21),
+      turnActivity: {
+        workspaceFailure: { agentId: DEV, runId: RUN, at: day(21).toISOString(), cause: "auth_rejected" },
+      },
     },
-    { ...account, id: SHARED, label: "canary shared", shared: true, lastUsedAt: day(20), lastSuccessAt: day(20) },
+    {
+      ...account,
+      id: SHARED,
+      label: "canary shared",
+      shared: true,
+      lastUsedAt: day(20),
+      lastSuccessAt: day(20),
+      turnActivity: { workspaceSuccess: { agentId: DEV, runId: RUN, at: day(20).toISOString() } },
+    },
   ]);
   const task = {
     orgId: ADA,

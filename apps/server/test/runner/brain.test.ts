@@ -177,7 +177,7 @@ test("protocol 8: brain.turn requests and brain frames parse; bad events are dro
   ).toMatchObject({ event: { type: "error", code: "claude_failed", timings: { warm: false, initMs: 9100 } } });
 });
 
-test("hello: Claude Code's login state travels (never anything else from auth status)", async () => {
+test("hello: Claude Code's login state travels with a digest for quota identity", async () => {
   expect(
     parseExecutors({ claude: { version: "2.1", loggedIn: false, authMethod: "claude.ai", plan: "max", email: "a@b" } }),
   ).toEqual({ claude: { version: "2.1", loggedIn: false, authMethod: "claude.ai", plan: "max" } });
@@ -188,7 +188,20 @@ test("hello: Claude Code's login state travels (never anything else from auth st
           stdout: line({ loggedIn: true, authMethod: "claude.ai", subscriptionType: "team", email: "me@x.com" }),
         }
       : { status: 0, stdout: "2.1.300" };
-  expect(await claudeAuth(run)).toEqual({ loggedIn: true, authMethod: "claude.ai", plan: "team" });
+  const auth = await claudeAuth(run);
+  expect(auth).toEqual({
+    loggedIn: true,
+    authMethod: "claude.ai",
+    plan: "team",
+    loginIdentity: expect.stringMatching(/^[a-f0-9]{64}$/),
+  });
+  expect(JSON.stringify(auth)).not.toContain("me@x.com");
+  expect(parseExecutors({ claude: { version: "2.1.300", ...auth } }).claude).toMatchObject({
+    loginIdentity: auth?.loginIdentity,
+  });
+  expect(
+    parseExecutors({ claude: { version: "2.1.300", loginIdentity: "me@x.com" } }).claude?.loginIdentity,
+  ).toBeUndefined();
   // The computer's own sign-in on Ultra: `max` with the 20x tier its `.claude.json` keeps.
   const max = () => ({ status: 0, stdout: line({ loggedIn: true, authMethod: "claude.ai", subscriptionType: "max" }) });
   expect(await claudeAuth(max, () => "default_claude_max_20x")).toMatchObject({ plan: "ultra" });
