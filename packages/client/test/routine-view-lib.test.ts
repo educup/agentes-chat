@@ -20,6 +20,7 @@ import {
   runPixelStatus,
   runPixels,
   runsPerDay,
+  sayRoutineWords,
   stopWordsKey,
   usageContinueBlock,
   usageContinueOffered,
@@ -90,6 +91,13 @@ describe("a routine's runs", () => {
       "agentPage.activity.errors.cli_stopped",
     );
     expect(say(run({ status: "failed", code: "cli_failed" })).key).toBe("routines.code.cli_failed");
+    const offline = run({ status: "failed", code: "machine_offline" });
+    const translated = (key: string) =>
+      key === "notifications.failedCause.machine_offline" ? "the computer went offline" : key;
+    expect(sayRoutineWords(say(offline), translated)).toBe("the computer went offline");
+    expect(sayRoutineWords(say({ ...offline, codeParams: { brain: "Claude Code" } }), translated)).toBe(
+      "the computer went offline · Claude Code",
+    );
     // A run that told people says so, whatever its code (its final text became the report).
     expect(say(run({ status: "reported", code: "auto_report" })).key).toBe("routines.outcome.reported");
     expect(say(run({ status: "silent" })).key).toBe("routines.outcome.silent");
