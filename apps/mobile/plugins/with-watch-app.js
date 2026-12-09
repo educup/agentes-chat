@@ -2,7 +2,7 @@ const shippedLocales = require("../../../packages/i18n/src/shipped-locales.json"
 const brand = require("../../../packages/i18n/src/brand.json");
 const fs = require("node:fs");
 const path = require("node:path");
-const { withDangerousMod, withInfoPlist, withXcodeProject } = require("expo/config-plugins");
+const { withDangerousMod, withXcodeProject } = require("expo/config-plugins");
 
 /**
  * The Apple Watch app (ADR 0279): a SwiftUI watchOS app embedded in the iPhone app, with its complications (a WidgetKit
@@ -439,14 +439,4 @@ const withWatchTargets = (config) =>
     return cfg;
   });
 
-module.exports = (config) =>
-  withWatchTargets(
-    withWatchFiles(
-      withInfoPlist(config, (cfg) => {
-        cfg.modResults.CFBundleDevelopmentRegion = "es";
-        const { ios: spanishPermissions } = require("../assets/locales/es.json");
-        Object.assign(cfg.modResults, spanishPermissions);
-        return cfg;
-      }),
-    ),
-  );
+module.exports = (config) => withWatchTargets(withWatchFiles(config));

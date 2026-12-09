@@ -183,6 +183,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   // (@agenteschat/i18n/locale), here and in `supportedLocales`: the stores list these as the app's languages.
   locales: Object.fromEntries(shippedLocales.map((code) => [code, `./assets/locales/${code}.json`])),
   plugins: [
+    // Mods run in reverse order. Set fallback permission copy after the SDK plugins write their defaults.
+    "./plugins/with-apple-locale",
     ["expo-router", { redirects: LEGACY_REDIRECTS }],
     ["expo-screen-orientation", { initialOrientation: "PORTRAIT_UP" }],
     "expo-secure-store",
