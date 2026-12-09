@@ -361,8 +361,8 @@ const shown = (text: string) =>
   cutText(text.replace(/^<external_data source="[^"]*">\n([\s\S]*)\n<\/external_data>$/, "$1"), 4000);
 
 /**
- * An approved action already claimed (it runs at most once): what it returned, or, with nothing recorded
- * (it still runs elsewhere, or a restart or a dropped connection cut it), that it may not have finished.
+ * The result of an approved action already claimed or closed because its chat sources changed. With nothing recorded
+ * after a claim, it may still be running or may have been cut off before finishing.
  */
 const ranBefore = (approval: { result: unknown }): ToolOutput =>
   (approval.result as ToolOutput | null) ?? {
@@ -370,6 +370,9 @@ const ranBefore = (approval: { result: unknown }): ToolOutput =>
       "This approved action was already started and its result isn't recorded: it may still be running, or it was cut off before finishing. Check its state before doing it again.",
     isError: true,
   };
+
+// Other refusals can leave a result without an execution claim. Only this result closes an unclaimed action.
+const approvalResultCanChange = sql`(${approvals.result}->>'notRunReason') is distinct from 'chat_sources_unavailable'`;
 
 /** The answer to a call that carries a credential (`carriesCredential`) on a run a routine's reading feeds (`fedByRoutine`). */
 export const CREDENTIAL_REFUSAL =
@@ -1224,7 +1227,7 @@ export function createToolGateway(deps: {
    */
   async function runApproved(ctx: ToolContext, approval: Approval, toolUseId: string): Promise<ToolOutput> {
     if (approval.status !== "approved") return { content: "This action was not approved", isError: true };
-    if (approval.executedAt || approval.result) return ranBefore(approval);
+    if (approval.executedAt || approval.result?.notRunReason === "chat_sources_unavailable") return ranBefore(approval);
     const expected = actionHash({
       tool: approval.tool,
       scope: approval.scope,
@@ -1273,7 +1276,7 @@ export function createToolGateway(deps: {
         .update(approvals)
         .set({ executedAt: now() })
         .where(
-          sql`${approvals.id} = ${approval.id} and ${approvals.executedAt} is null and ${approvals.result} is null
+          sql`${approvals.id} = ${approval.id} and ${approvals.executedAt} is null and ${approvalResultCanChange}
             and (${approvals.runAt} is null or ${approvals.status} = 'approved')`,
         )
         .returning({ id: approvals.id });
@@ -1313,7 +1316,7 @@ export function createToolGateway(deps: {
     await ctx.db
       .update(approvals)
       .set({ result: { content: shown(output.content), isError: output.isError === true } })
-      .where(and(eq(approvals.id, approval.id), isNull(approvals.result)));
+      .where(and(eq(approvals.id, approval.id), approvalResultCanChange));
     recordRead(ctx.runId, approval.tool, output.content, output.data, approval.params);
     const confidential = marks !== undefined;
     const step = {
