@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { and, eq, schema } from "@agenteschat/db";
-import { mentionsEveryone } from "@agenteschat/i18n/everyone";
+import { isEveryoneWord } from "@agenteschat/i18n/everyone";
+import { renderedMentionHandles } from "@agenteschat/ui/markdown";
 import {
   addChannelMember,
   answersForEveryone,
@@ -22,6 +23,8 @@ import {
   WHY_ANSWER_FOR_EVERYONE,
 } from "../src";
 import { addMember, type Fixture, setup } from "./fixtures";
+
+const mentionsEveryone = (body: string) => renderedMentionHandles(body).some(isEveryoneWord);
 
 let f: Fixture;
 afterEach(async () => {
@@ -120,6 +123,17 @@ describe("@todos (a mention of everyone)", () => {
     }
   });
 
+  test("rendered prose detects broadcasts while Markdown examples, links and quotes stay inert", () => {
+    for (const body of [
+      "sample `first\n@all\nlast`",
+      "[[Meetings|@all]]",
+      "\u00a0> @all",
+      "[@all](https://example.com)",
+    ])
+      expect(mentionsEveryone(body)).toBe(false);
+    expect(mentionsEveryone("- Item\n  ```ts\n@all visible after the list")).toBe(true);
+  });
+
   test("backticks inside a fenced example cannot end the fence and broadcast", async () => {
     await world();
     const body = ["```ts title=sample.ts", 'const fence = "```";', "@all example", "```"].join("\n");
@@ -156,7 +170,7 @@ describe("@todos (a mention of everyone)", () => {
     if (!question) throw new Error("no question");
     const announcement = await postPersonMessage(withoutJudge, sender, f.org.id, f.general.id, {
       threadId: root.id,
-      body: "@all meeting at 15:00",
+      body: "@all meeting at 15:00, sample: `@dev`",
     });
     const status = async () =>
       (
@@ -165,6 +179,8 @@ describe("@todos (a mention of everyone)", () => {
           .from(schema.agentQuestions)
           .where(eq(schema.agentQuestions.id, question.id))
       )[0]?.status;
+    expect(announcement.mentionedAgentIds).toContain(f.agent.id);
+    expect(announcement.meta.referencedAgentIds).toContain(f.agent.id);
     expect(announcement.meta.answersQuestionId).toBeUndefined();
     expect(await status()).toBe("open");
     const reply = await postPersonMessage(withoutJudge, sender, f.org.id, f.general.id, {

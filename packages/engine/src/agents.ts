@@ -14,7 +14,7 @@ import {
   schema,
   sql,
 } from "@agenteschat/db";
-import { EVERYONE_WORDS, everyoneMentionWords, isEveryoneWord } from "@agenteschat/i18n/everyone";
+import { EVERYONE_WORDS, isEveryoneWord } from "@agenteschat/i18n/everyone";
 import {
   AUTO_MODEL,
   customModelId,
@@ -100,8 +100,8 @@ export async function takenHandles(db: Executor, orgId: string, exceptAgentId?: 
 }
 
 /** A legacy handle keeps its meaning when the same word becomes a broadcast alias. */
-export async function unclaimedBroadcastWords(db: Executor, orgId: string, body: string): Promise<string[]> {
-  const words = everyoneMentionWords(body);
+export async function unclaimedBroadcastWords(db: Executor, orgId: string, handles: string[]): Promise<string[]> {
+  const words = handles.filter(isEveryoneWord);
   if (!words.length) return words;
   const held = rowsOf<{ word: string }>(
     await db.execute(sql`select word from unnest(${`{${words.join(",")}}`}::text[]) as alias(word)

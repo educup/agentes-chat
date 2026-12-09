@@ -1,4 +1,4 @@
-import { CODE_FENCE_CLOSE, CODE_FENCE_OPEN, EVERYONE_WORDS } from "@agenteschat/i18n/everyone";
+import { EVERYONE_WORDS } from "@agenteschat/i18n/everyone";
 
 /**
  * The parsing half of a small, safe Markdown renderer for chat messages and
@@ -142,11 +142,11 @@ export function parseMarkdown(source: string, options: ParseOptions & { ranges?:
     start = i;
     const line = lines[i] as string;
     // An info string may follow the language ("```ts title=a.ts", "```c#", "```ts:src/a.ts"), never a backtick.
-    const fence = line.match(CODE_FENCE_OPEN);
+    const fence = line.match(/^\s*```\s*([\w+#.-]*)[^`]*$/);
     if (fence) {
       const body: string[] = [];
       i++;
-      while (i < lines.length && !CODE_FENCE_CLOSE.test(lines[i] as string)) body.push(lines[i++] as string);
+      while (i < lines.length && !/^\s*```\s*$/.test(lines[i] as string)) body.push(lines[i++] as string);
       i = Math.min(i + 1, lines.length);
       push({ type: "code", lang: fence[1] ?? "", text: body.join("\n") });
       continue;
@@ -291,6 +291,47 @@ export const MENTION = new RegExp(
   `(^|[^\\w@.])@([a-zA-Z0-9][a-zA-Z0-9_-]{1,31}(?![\\w@-])|(?:${OTHER_SCRIPT_EVERYONE.join("|")})(?![\\p{L}\\p{N}_@-]))`,
   "giu",
 );
+
+/** A chat message's active @tokens. Blocks and inline spans follow the renderer, with quotations and links inert. */
+export function renderedMentionHandles(source: string): string[] {
+  if (!source.includes("@")) return [];
+  const found = new Set<string>();
+  const plain = (text: string) => {
+    for (const match of text.matchAll(MENTION)) {
+      const after = text.slice((match.index ?? 0) + match[0].length);
+      if (match[2] && !/^(?:\/|\.[\p{L}\p{N}]|[\p{L}\p{M}\p{N}])/u.test(after)) found.add(match[2].toLowerCase());
+    }
+  };
+  const inline = (text: string) => {
+    let rest = text;
+    while (rest) {
+      const token = rest.match(INLINE);
+      if (token?.index === undefined) {
+        plain(rest);
+        break;
+      }
+      plain(rest.slice(0, token.index));
+      if (token[2] || token[7]) inline(token[0].slice(2, -2));
+      else if (token[3]) inline(token[0].slice(1, -1));
+      rest = rest.slice(token.index + token[0].length);
+    }
+  };
+  const blocks = (body: string) => {
+    for (const block of parseMarkdown(body, { breaks: true, details: true })) {
+      if (block.type === "paragraph" || block.type === "heading") inline(block.text);
+      else if (block.type === "list") block.items.forEach(inline);
+      else if (block.type === "table") {
+        block.header.forEach(inline);
+        for (const row of block.rows) row.forEach(inline);
+      } else if (block.type === "details") {
+        inline(block.summary);
+        blocks(block.body);
+      }
+    }
+  };
+  blocks(source);
+  return [...found];
+}
 
 /** The first of `agents` a text @mentions, ignoring case as the backend does; undefined when it names none of them. */
 export function firstMentioned<A extends { handle: string }>(text: string, agents: readonly A[]): A | undefined {

@@ -1,4 +1,4 @@
-import { everyoneWord, isEveryoneWord } from "@agenteschat/i18n/everyone";
+import { everyoneWord, isEveryoneWord, LEGACY_EVERYONE_WORDS } from "@agenteschat/i18n/everyone";
 import { mentionsHandle } from "./markdown";
 import { can } from "./permissions";
 
@@ -19,14 +19,17 @@ export function everyoneSuggestion(
 ): string | null {
   const word = everyoneWord(locale);
   const typed = query.toLowerCase();
-  if (isHeld(word) || (isEveryoneWord(typed) && isHeld(typed))) return null;
-  return typed === "all" || word.startsWith(typed) ? word : null;
+  if (isEveryoneWord(typed) && isHeld(typed)) return null;
+  if (typed === "all") return isHeld(word) ? typed : word;
+  return !isHeld(word) && word.startsWith(typed) ? word : null;
 }
 
 /** Whether `@handle` in a message is its mention of everyone (a word of any language, with `meta.mentionsEveryone`). */
 export const isEveryoneMention = (meta: Record<string, unknown> | null | undefined, handle: string) =>
   meta?.mentionsEveryone === true &&
-  (Array.isArray(meta.everyoneWords) ? meta.everyoneWords.includes(handle.toLowerCase()) : isEveryoneWord(handle));
+  (Array.isArray(meta.everyoneWords)
+    ? meta.everyoneWords.includes(handle.toLowerCase())
+    : LEGACY_EVERYONE_WORDS.includes(handle.toLowerCase()));
 
 /** Whether a message is a mention of its reader: their `@handle`, or a mention of everyone. */
 export const mentionsReader = (

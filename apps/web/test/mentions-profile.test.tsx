@@ -145,7 +145,7 @@ describe("@mention autocomplete", () => {
       body: "@all deploy às 15h",
       mentionedAgentIds: [],
       agentRunId: null,
-      meta: { mentionsEveryone: true },
+      meta: { mentionsEveryone: true, everyoneWords: ["all"] },
       createdAt: new Date().toISOString(),
     });
     await go(`c/${ENG_ID}`, state);

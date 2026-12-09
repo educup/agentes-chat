@@ -22,38 +22,10 @@ export const EVERYONE_WORD: Record<AppLocale, string> = {
   ru: "все",
 };
 
-export const EVERYONE_WORDS: readonly string[] = [...new Set([...Object.values(EVERYONE_WORD), "all"])];
+export const LEGACY_EVERYONE_WORDS: readonly string[] = [...new Set(Object.values(EVERYONE_WORD))];
+export const EVERYONE_WORDS: readonly string[] = [...LEGACY_EVERYONE_WORDS, "all"];
 
 /** The word a reader of `locale` types and sees (English for a language without one). */
 export const everyoneWord = (locale: string): string => EVERYONE_WORD[locale as AppLocale] ?? EVERYONE_WORD.en;
 
 export const isEveryoneWord = (word: string): boolean => EVERYONE_WORDS.includes(word.toLowerCase());
-
-/** Markdown fence boundaries shared with the chat renderer. A closing fence occupies its own line. */
-export const CODE_FENCE_OPEN = /^\s*```\s*([\w+#.-]*)[^`]*$/;
-export const CODE_FENCE_CLOSE = /^\s*```\s*$/;
-
-/** The broadcast words the author typed in chat, excluding quotes, links, code and package scopes. */
-const EVERYONE_MENTION = new RegExp(
-  `^[ \\t]*>[^\\n]*|\x60[^\x60\\n]+\x60|\\[[^\\]]*\\]\\([^)\\s]*\\)|https?://\\S+|(^|[^\\p{L}\\p{N}_@./])@(${EVERYONE_WORDS.join("|")})(?![\\p{L}\\p{N}_@/\\p{M}-]|\\.[\\p{L}\\p{N}])`,
-  "gimu",
-);
-
-export function everyoneMentionWords(text: string): string[] {
-  const words = new Set<string>();
-  let inFence = false;
-  for (const line of text.split(/\r\n?|\n/)) {
-    if (inFence) {
-      if (CODE_FENCE_CLOSE.test(line)) inFence = false;
-    } else if (CODE_FENCE_OPEN.test(line)) {
-      inFence = true;
-    } else {
-      for (const match of line.matchAll(EVERYONE_MENTION)) {
-        if (match[2]) words.add(match[2].toLowerCase());
-      }
-    }
-  }
-  return [...words];
-}
-
-export const mentionsEveryone = (text: string): boolean => everyoneMentionWords(text).length > 0;

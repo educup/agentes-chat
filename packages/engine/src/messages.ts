@@ -17,11 +17,11 @@ import {
   schema,
   sql,
 } from "@agenteschat/db";
-import { isEveryoneWord, mentionsEveryone } from "@agenteschat/i18n/everyone";
+import { isEveryoneWord } from "@agenteschat/i18n/everyone";
 import { CHANNEL_REF } from "@agenteschat/ui/channel-refs";
-import { plainLine } from "@agenteschat/ui/markdown";
+import { plainLine, renderedMentionHandles } from "@agenteschat/ui/markdown";
 import { type AgentActionView, actionsFor } from "./agent-actions";
-import { currentHandles, unclaimedBroadcastWords } from "./agents";
+import { currentHandles, HANDLE_PATTERN, unclaimedBroadcastWords } from "./agents";
 import { fileFacts, withDeletedArtifacts } from "./artifacts";
 import { audienceSql, notifyBlocked } from "./audience";
 import { postRefusal, requireChannelAccess } from "./channels";
@@ -417,11 +417,7 @@ function decisionOf(strategy: string | undefined, authorUserId: string | null): 
 
 /** `@handle` tokens in a message, lower-cased and de-duplicated. Emails (`a@b.c`) are not mentions. */
 export function parseMentionHandles(body: string): string[] {
-  const found = new Set<string>();
-  for (const match of body.matchAll(/(^|[^\w@.])@([a-zA-Z0-9][a-zA-Z0-9_-]{1,31})(?![\w@-])/g)) {
-    if (match[2]) found.add(match[2].toLowerCase());
-  }
-  return [...found];
+  return renderedMentionHandles(body).filter((handle) => HANDLE_PATTERN.test(handle));
 }
 
 /** Code and links, as the apps show them (a fence nobody closed runs to the end): what stands there stays as written. */
@@ -889,7 +885,12 @@ export async function insertMessageWithRuns(
       length: body.length,
       max: MAX_MESSAGE_LENGTH,
     });
-  const mentions = await currentHandles(tx, input.orgId, parseMentionHandles(body));
+  const writtenMentions = renderedMentionHandles(body);
+  const mentions = await currentHandles(
+    tx,
+    input.orgId,
+    writtenMentions.filter((handle) => HANDLE_PATTERN.test(handle)),
+  );
   const person = input.author.type === "person";
   // An integration app's message (ADR 0251) addresses agents as a person's does (mentions, routing, runs), but it is
   // nobody's: it answers no question, mentions no one for everyone, and joins only the runs answering that same app.
@@ -917,7 +918,7 @@ export async function insertMessageWithRuns(
   // `@todos` (any language's word, `mentionsEveryone`) from a person who may `mention_everyone`: every member of the
   // conversation is mentioned, but in a DM (plain text there). Never an agent's: one mentioning everyone would wake
   // every agent here, and they would answer each other.
-  const everyoneWords = person ? await unclaimedBroadcastWords(tx, input.orgId, body) : [];
+  const everyoneWords = person ? await unclaimedBroadcastWords(tx, input.orgId, writtenMentions) : [];
   const startRuns = options.startRuns && speaker && !mediaOnly;
   const deliver = speaker && options.deliver !== false && !mediaOnly;
   // Only a person's reply answers an agent's question.
@@ -1890,9 +1891,14 @@ export async function classifyEveryone(
   input: { orgId: string; channelId: string; userId: string; body: string; threadId?: string | null },
   options: { timeoutMs?: number } = {},
 ): Promise<(AddresseeDecision & { shape: EveryoneShapeMeta }) | null> {
-  if (!mentionsEveryone(input.body) || !(await unclaimedBroadcastWords(db, input.orgId, input.body)).length)
-    return null;
-  const handles = `{${(await currentHandles(db, input.orgId, parseMentionHandles(input.body))).join(",")}}`;
+  const writtenMentions = renderedMentionHandles(input.body);
+  if (!(await unclaimedBroadcastWords(db, input.orgId, writtenMentions)).length) return null;
+  const namedHandles = await currentHandles(
+    db,
+    input.orgId,
+    writtenMentions.filter((handle) => HANDLE_PATTERN.test(handle)),
+  );
+  const handles = `{${namedHandles.join(",")}}`;
   const inChannel = { channelId: sql`${input.channelId}::uuid` };
   const targets = rowsOf<{ id: string; handle: string; name: string; role: string | null }>(
     await db.execute(sql`select a.id, a.handle, a.name, a.role from ${agents} a
