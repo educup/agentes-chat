@@ -1,6 +1,6 @@
 import { type LocaleState, useLocaleSync } from "@agenteschat/client/lib/locale-sync";
 import { resources } from "@agenteschat/i18n";
-import { brand, brandStrings } from "@agenteschat/i18n/brand";
+import { brand } from "@agenteschat/i18n/brand";
 import { loadStrings } from "@agenteschat/i18n/load";
 import {
   type AppLocale,
@@ -94,7 +94,7 @@ const retryOnce = <T>(load: () => Promise<T>) => load().catch(() => load());
 export function loadLocale(code: LocaleCode, instance: I18n = i18n): Promise<void> {
   if (instance.hasResourceBundle(code, "translation")) return Promise.resolve();
   return retryOnce(loadStrings[code]).then((strings) => {
-    instance.addResourceBundle(code, "translation", brandStrings(strings));
+    instance.addResourceBundle(code, "translation", strings);
   });
 }
 
@@ -179,7 +179,7 @@ export async function loadI18n(lng: LocaleCode): Promise<I18n> {
   const instance = i18n.createInstance();
   void instance.use(initReactI18next).init({
     ...options(lng),
-    resources: Object.fromEntries(codes.map((code, i) => [code, { translation: brandStrings(strings[i] ?? {}) }])),
+    resources: Object.fromEntries(codes.map((code, i) => [code, { translation: strings[i] ?? {} }])),
   });
   return instance;
 }
