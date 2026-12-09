@@ -179,7 +179,7 @@ function routeLoopHandlers(call: ts.CallExpression) {
     if (!ts.isForOfStatement(parent) || !ts.isVariableDeclarationList(parent.initializer)) continue;
     const shape = parent.initializer.declarations[0]?.name;
     if (!shape || !ts.isArrayBindingPattern(shape)) continue;
-    const bindings = shape.elements.map((el) => (ts.isBindingElement(el) ? el.name.getText() : ""));
+    const bindings = shape.elements.map((el) => (ts.isBindingElement(el) ? (el.name?.getText() ?? "") : ""));
     const index = bindings.indexOf(span.expression.text);
     if (index < 0) continue;
     const values = localConstant(parent.expression);
@@ -249,7 +249,7 @@ function callAliases(exportAliases: ReadonlyMap<string, Set<string>>, source: ts
   const aliases = new Map<string, Set<string>>();
   walk(source, (node) => {
     if (ts.isImportSpecifier(node) && node.propertyName) mergeCalls(aliases, node.name.text, [node.propertyName.text]);
-    if (ts.isBindingElement(node) && node.propertyName)
+    if (ts.isBindingElement(node) && node.name && node.propertyName)
       mergeCalls(aliases, node.name.getText(), [literal(node.propertyName) ?? node.propertyName.getText()]);
     if (ts.isForOfStatement(node) && ts.isVariableDeclarationList(node.initializer)) {
       const binding = node.initializer.declarations[0]?.name;
@@ -386,7 +386,7 @@ class InventoryCollector {
   private mcpRegistrations: { scope: string; name: string; calls: string[]; body: string }[] = [];
   private judgeSource = new Set<string>();
   private siteScopes = new Map<string, string>();
-  private sourceProbes = new Map<string, Set<string>>();
+  private sourceProbes = new Map<string, string[]>();
 
   private add(surface: Surface, entry: string, file: string, calls: string[] = [], probe = "") {
     const key = `${surface}\0${entry}`;

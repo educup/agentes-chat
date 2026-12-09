@@ -13,7 +13,7 @@ beforeEach(async () => {
   t = await createTestServer({
     reply: () => ({ chunks: ["It ships tomorrow."] }),
     integrationFetch: Object.assign(
-      async (_input: RequestInfo | URL, init?: RequestInit) => {
+      async (_input: Parameters<typeof fetch>[0], init?: RequestInit) => {
         webhookBodies.push(String(init?.body));
         return new Response(null, { status: 200 });
       },

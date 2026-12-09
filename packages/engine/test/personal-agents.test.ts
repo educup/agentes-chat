@@ -20,6 +20,7 @@ import {
   archiveAgent,
   assessThread,
   assignHandle,
+  type ChannelEvent,
   cancelRun,
   channelActivityForViewers,
   checkInstructionConflicts,
@@ -1255,6 +1256,7 @@ test("personal actions stay out of the team ledger, duplicate checks and legacy 
           actionId: legacy.id,
           agentId: null,
           channelId: null,
+          tool: null,
           summary: null,
           at: new Date().toISOString(),
           targets: action.targets,
@@ -1322,12 +1324,18 @@ test("personal replies retain live pins and reactions for everyone in a shared c
       body: "A reply",
       meta: isCard ? { approvalId: crypto.randomUUID() } : {},
     });
-    for (const event of [
-      { type: "message.pinned", threadId: trigger.id, pinnedByUserId: owner.id, pinnedAt: new Date().toISOString() },
-      { type: "message.unpinned" },
-      { type: "message.reactions", reactions: [] },
-    ] as const) {
-      const frame = { ...event, channelId: ctx.channelId, messageId: message.id };
+    const target = { channelId: ctx.channelId, messageId: message.id };
+    for (const frame of [
+      {
+        ...target,
+        type: "message.pinned",
+        threadId: trigger.id,
+        pinnedByUserId: owner.id,
+        pinnedAt: new Date().toISOString(),
+      },
+      { ...target, type: "message.unpinned" },
+      { ...target, type: "message.reactions", reactions: [] },
+    ] satisfies ChannelEvent[]) {
       const distribute = await channelActivityForViewers(f.db, ctx.orgId, frame);
       expect(distribute(owner.id)).toEqual(frame);
       expect(distribute(f.owner.id)).toEqual(isCard ? null : frame);
