@@ -257,7 +257,7 @@ const wakeWantedAt = new Map<string, number>();
  */
 export async function recordWakeWanted(
   db: Executor,
-  wake: { orgId: string; machineId: string; why: WakeWhy },
+  wake: { orgId: string; machineId: string; why: WakeWhy; workspaceWake: boolean },
   now = Date.now(),
 ) {
   if (!enabled) return;
@@ -267,8 +267,12 @@ export async function recordWakeWanted(
   if (last !== undefined && now - last < WAKE_WANTED_EVERY_MS) return;
   if (wakeWantedAt.size >= 10_000) wakeWantedAt.clear();
   wakeWantedAt.set(key, now);
-  const { orgId, ...data } = wake;
-  await recordOperatorEvent(db, { type: "machine.wake_wanted", orgId, data });
+  const { orgId, workspaceWake, ...data } = wake;
+  await recordOperatorEvent(db, {
+    type: "machine.wake_wanted",
+    orgId,
+    data: { ...data, ...(workspaceWake ? { workspaceWake } : {}) },
+  });
 }
 
 /**
@@ -344,7 +348,11 @@ export async function listOperatorEvents(db: Database, query: { after?: string; 
     );
   }
   return {
-    events: rows.map(({ xactId: _, ...event }) => event),
+    events: rows.map(({ xactId: _, ...event }) => {
+      if (event.type !== "machine.wake_wanted" && event.type !== "machine.wake_overdue") return event;
+      const { workspaceWake: _workspaceWake, ...data } = event.data;
+      return { ...event, data };
+    }),
     // An empty page keeps the caller's place.
     next: last ? encodeCursor([last.xactId, last.id]) : (query.after ?? null),
   };

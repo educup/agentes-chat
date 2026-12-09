@@ -441,10 +441,10 @@ const AgentDetail = z
         "A teammate's private agent seen through \"Editar agentes\" (ADR 0085, addendum of 2026-11-24): its facts and this month's numbers, who edits it, who made it and when, never how it works. A private agent whose page the person may not open is a 404.",
     }),
     createdByUserId: z.string().nullable().openapi({ description: "Who made it, for who sees its details or facts." }),
-    lastActivityAt: z
-      .string()
-      .nullable()
-      .openapi({ description: "When its last run started, for who sees its details or facts." }),
+    lastActivityAt: z.string().nullable().openapi({
+      description:
+        "When its last run started, for who sees its details or facts. Another person's personal agent shows a UTC date.",
+    }),
     appearance: AgentAppearance.nullable(),
     mediaReplies: z.boolean().openapi({
       description:
@@ -1787,7 +1787,7 @@ export function managementRoutes(deps: AppDeps) {
           channels: d.channels,
           createdAt: v.createdAt.toISOString(),
           createdByUserId: seesUsage ? d.createdByUserId : null,
-          lastActivityAt: seesUsage ? (d.lastRunAt?.toISOString() ?? null) : null,
+          lastActivityAt: seesUsage ? d.lastActivityAt : null,
         },
         200,
       );

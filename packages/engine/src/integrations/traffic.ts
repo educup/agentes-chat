@@ -187,6 +187,7 @@ export async function postAsApp(deps: TrafficDeps, p: IntegrationPrincipal, inpu
     deps.db,
     p.orgId,
     runs.map((r) => r.agentId),
+    message.channelId,
   );
   const view = messageView(message);
   await publishMessageCreated(deps.pubsub, view);

@@ -3,6 +3,7 @@ import { and, type Database, eq, isNotNull, isNull, schema, sql } from "@agentes
 import { getAgentCached } from "./agents";
 import { personalActivityVisibleSql } from "./audience";
 import { runBrainOf } from "./brains/select";
+import { isPersonalDm } from "./dms";
 import { type MachineRow, machineOnline, publishMachineUpdated, shownStandby, TASK_OFFLINE_GRACE_MS } from "./machines";
 import { recordWakeWanted } from "./operator-events";
 import { enqueue } from "./outbox";
@@ -58,8 +59,14 @@ const managedRow = (machineId: string) =>
  * Something wants this computer now: the workspace's own computer keeps when (`wanted_at`), and one in standby asks the
  * operator to wake it (`machine.wake_wanted`). Any other computer: nothing.
  */
-export async function wantMachine(db: Database, machineId: string, why: WakeWhy, now = Date.now()) {
-  if (why === "intent") return guessWake(db, machineId, now);
+export async function wantMachine(
+  db: Database,
+  machineId: string,
+  why: WakeWhy,
+  now = Date.now(),
+  workspaceWake = false,
+) {
+  if (why === "intent") return guessWake(db, machineId, now, workspaceWake);
   const last = wantedWrites.get(machineId);
   const write = last === undefined || now - last >= WANTED_WRITE_MS;
   if (write) {
@@ -75,7 +82,7 @@ export async function wantMachine(db: Database, machineId: string, why: WakeWhy,
         .returning(columns)
     : await db.select(columns).from(machines).where(managedRow(machineId));
   if (!row?.standbyAt) return;
-  await recordWakeWanted(db, { orgId: row.orgId, machineId, why }, now);
+  await recordWakeWanted(db, { orgId: row.orgId, machineId, why, workspaceWake }, now);
   // The first want since it slept starts the wake's clock (`shownStandby`): past it, the apps hear it is down.
   const [first] = await db
     .update(machines)
@@ -99,18 +106,24 @@ export const setWakeAtRunStart = (on: boolean) => {
  * agent). Reads go through the per-process caches, so a warm server adds no statement for an API agent. Never throws:
  * callers don't wait for it.
  */
-export function wakeForRuns(db: Database, orgId: string, agentIds: readonly string[]): Promise<void> {
+export function wakeForRuns(
+  db: Database,
+  orgId: string,
+  agentIds: readonly string[],
+  channelId?: string,
+): Promise<void> {
   if (!wakeAtRunStart || agentIds.length === 0) return Promise.resolve();
   // ponytail: the right hand (no computer of its own, a person's plan picks one) wakes where it lines up, as before.
   const wake = async () => {
-    const machineIds = new Set<string>();
+    const machines = new Map<string, boolean>();
+    const personal = channelId ? await isPersonalDm(db, orgId, channelId).catch(() => true) : false;
     for (const agentId of new Set(agentIds)) {
       const agent = await getAgentCached(db, orgId, agentId);
       if (!agent?.machineId || runBrainOf({}, agent) === "model") continue;
       if (await standingRefusal(db, orgId, agentId)) continue;
-      machineIds.add(agent.machineId);
+      machines.set(agent.machineId, !!machines.get(agent.machineId) || (!personal && agent.scope === "workspace"));
     }
-    await Promise.all([...machineIds].map((machineId) => wantMachine(db, machineId, "run")));
+    await Promise.all([...machines].map(([id, visible]) => wantMachine(db, id, "run", Date.now(), visible)));
   };
   return wake().catch(() => {});
 }
@@ -120,7 +133,7 @@ export function wakeForRuns(db: Database, orgId: string, agentIds: readonly stri
  * `why: intent`). Nothing else is written: no `wanted_at`, so the guess never counts as use and never keeps it awake,
  * and no wake's clock, so a guess that fails never shows the computer down.
  */
-async function guessWake(db: Database, machineId: string, now: number) {
+async function guessWake(db: Database, machineId: string, now: number, workspaceWake: boolean) {
   const recent = (intentWakes.get(machineId) ?? []).filter((at) => now - at < 60 * 60_000);
   const last = recent.at(-1);
   if ((last !== undefined && now - last < INTENT_WAKE_EVERY_MS) || recent.length >= INTENT_WAKES_PER_HOUR) return;
@@ -131,7 +144,7 @@ async function guessWake(db: Database, machineId: string, now: number) {
   if (!row?.standbyAt || row.wakeWantedAt) return;
   if (intentWakes.size >= 10_000) intentWakes.clear();
   intentWakes.set(machineId, [...recent, now]);
-  await recordWakeWanted(db, { orgId: row.orgId, machineId, why: "intent" }, now);
+  await recordWakeWanted(db, { orgId: row.orgId, machineId, why: "intent", workspaceWake }, now);
 }
 
 /** Tests: forgets the guesses' wakes. */

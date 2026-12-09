@@ -10,7 +10,7 @@ import {
   waitsOnViewerIn,
   workStateOf,
 } from "./agent-work";
-import { ACCESS_COLUMNS, managesAgentSql, ownsAgent, ownsAgentSql } from "./audience";
+import { ACCESS_COLUMNS, managesAgentSql, ownsAgent, ownsAgentSql, personalActivityVisibleSql } from "./audience";
 import { runAuthorityById } from "./authority";
 import type { ModelScope } from "./brains/select";
 import { caches, TtlCache } from "./cache";
@@ -485,6 +485,7 @@ async function hiddenTasks(db: Database, userId: string, orgId: string): Promise
       join ${channels} c on c.id = r.channel_id and c.org_id = ${orgId}::uuid
       join ${agents} a on a.id = r.agent_id and a.org_id = ${orgId}::uuid
       where r.org_id = ${orgId}::uuid and r.status in ('queued', 'running', 'waiting_approval', 'waiting_input')
+        and ${personalActivityVisibleSql(orgId, sql`r.agent_id`, userId)}
         and (c.archived_at is not null or c.kind not in ('channel', 'dm')
           or not ${seesSql(userId, orgId)})
       group by r.agent_id`),

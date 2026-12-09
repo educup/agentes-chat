@@ -321,7 +321,7 @@ async function agentHold(
         // A personal agent held by an admin, or by the workspace's switch turned off (ADR 0283 §9), computed here.
         adminHeld: sql<boolean>`(${agents.scope} = 'personal' and (${agents.adminHoldAt} is not null
           or coalesce((select (os.personal_agents ->> 'enabled')::boolean = false from ${schema.organizationSettings} os
-            where os.org_id = ${agents.orgId}), false)))`,
+            where os.org_id = ${orgId}::uuid), false)))`,
       })
       .from(agents)
       .where(and(eq(agents.orgId, orgId), sql`(${agents.id} = ${agentId}::uuid or (${seatOfIt}))`));
