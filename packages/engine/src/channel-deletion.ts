@@ -213,10 +213,9 @@ export async function purgeChannel(
       .where(and(eq(notifications.orgId, orgId), sql`${notifications.source}->>'channelId' = ${channelId}`));
     const itsIssues = and(eq(issues.orgId, orgId), eq(issues.channelId, channelId));
     const kept = channel.visibility === "public";
-    const tasks = await (kept
-      ? tx.update(issues).set({ channelId: null }).where(itsIssues)
-      : tx.delete(issues).where(itsIssues)
-    ).returning({ id: issues.id });
+    const tasks = kept
+      ? await tx.update(issues).set({ channelId: null }).where(itsIssues).returning({ id: issues.id })
+      : await tx.delete(issues).where(itsIssues).returning({ id: issues.id });
     // An index writer may have committed while one of these source mutations waited for its row lock.
     // Separate statements see that write. Files and restricted tasks can have scopes other than the channel ID.
     await tx.delete(searchDocuments).where(and(eq(searchDocuments.orgId, orgId), inChannel));

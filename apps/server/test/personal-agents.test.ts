@@ -456,8 +456,8 @@ privacy("account and agent views hide personal quota readings across computers",
     const mine = await own.json();
     const other = await admin.json();
     if (path === `/agents/${w.agentId}/brain`) {
-      expect(mine.ownUsage.claude_code).toMatchObject(quota);
-      expect(other.ownUsage).toEqual({});
+      expect(mine).toMatchObject({ ownUsage: { claude_code: quota } });
+      expect(other).toHaveProperty("ownUsage", {});
     }
     compare(mine, other, resetsAt);
   }
