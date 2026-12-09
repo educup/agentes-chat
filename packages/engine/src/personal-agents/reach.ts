@@ -1,4 +1,4 @@
-import { type Executor, rowsOf, type SQL, schema, sql } from "@agenteschat/db";
+import { type Database, type Executor, rowsOf, type SQL, schema, sql } from "@agenteschat/db";
 import { personAgentDmKey } from "../dms";
 import { ValidationError } from "../errors";
 import { ROUTINE_ROOM_PREFIX } from "../routine-brief";
@@ -254,14 +254,31 @@ export async function ensurePersonalAudience(
   return (await storedAudience(db, run.orgId, run.id)) ?? audience;
 }
 
+/**
+ * What a transaction read of runs' stored audiences, so one delivery reads it once (its lock, its check, its message).
+ * Only within a transaction, and cleared by every absorb in it (`forgetStoredAudiences`). The database checks every held
+ * write against its current rows anyway (`personal_audience_gate`): a reading here only words a refusal sooner.
+ */
+const readInTx = new WeakMap<object, Map<string, string[] | null>>();
+
+/** Drops what `tx` remembered of stored audiences: a run's audience was just narrowed in it. */
+export const forgetStoredAudiences = (tx: Executor) => readInTx.delete(tx as object);
+
 /** A run's stored audience (`ensurePersonalAudience`), or null before it was taken. */
 export async function storedAudience(db: Executor, orgId: string, runId: string): Promise<string[] | null> {
   if (!UUID.test(runId)) return null;
+  const memo = "rollback" in (db as object) ? (readInTx.get(db as object) ?? new Map()) : null;
+  if (memo?.has(runId)) return memo.get(runId) ?? null;
   const [row] = rowsOf<{ audience: string[] | null }>(
     await db.execute(sql`select personal_audience as audience from ${schema.agentRuns}
       where org_id = ${orgId}::uuid and id = ${runId}::uuid`),
   );
-  return row?.audience ?? null;
+  const audience = row?.audience ?? null;
+  if (memo) {
+    memo.set(runId, audience);
+    readInTx.set(db as object, memo);
+  }
+  return audience;
 }
 
 /** A personal agent as the reach reads it. */
@@ -275,6 +292,20 @@ export interface PersonalAgentReachRow {
 }
 
 async function personalAgentRow(db: Executor, orgId: string, agentId: string): Promise<PersonalAgentReachRow | null> {
+  // An agent's scope never changes: a workspace agent is told apart by the process's agent cache, which the run path
+  // holds warm, with no statement. A personal agent's row is read fresh (its owner, its reach, whether it's archived).
+  const { getAgentCached } = await import("../agents");
+  const cached = await getAgentCached(db as Database, orgId, agentId).catch(() => null);
+  if (cached && cached.scope !== "personal") {
+    return {
+      id: cached.id,
+      orgId: cached.orgId,
+      scope: cached.scope,
+      ownerUserId: cached.ownerUserId,
+      archivedAt: cached.archivedAt,
+      reach: cached.reach,
+    };
+  }
   const [row] = rowsOf<{
     id: string;
     org_id: string;

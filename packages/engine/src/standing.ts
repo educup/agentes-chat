@@ -606,6 +606,7 @@ export async function setAgentHold(
   if (!row) return null;
   caches.standing.delete(`${orgId}:${agentId}`);
   caches.agents.delete(`${orgId}:${agentId}`);
+  caches.agents.delete(`${orgId}:personal`);
   const { heldAt, reason, name } = row;
   const deps = { db, pubsub };
   const kind = agentHoldKind(reason);

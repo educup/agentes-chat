@@ -159,6 +159,7 @@ export async function confirmSetupStep(db: Database, actorId: string, orgId: str
     );
   caches.agents.delete(`${orgId}:${agentId}`);
   caches.agents.delete(`${orgId}:team`);
+  caches.agents.delete(`${orgId}:personal`);
 }
 
 /**
@@ -174,6 +175,7 @@ export async function closeSetup(db: Database, actorId: string, orgId: string, a
     .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId), isNotNull(agents.setup)));
   caches.agents.delete(`${orgId}:${agentId}`);
   caches.agents.delete(`${orgId}:team`);
+  caches.agents.delete(`${orgId}:personal`);
 }
 
 /** Agents already marked in use by this process: `used` never turns back, so each costs one statement per process. */
@@ -202,4 +204,5 @@ export async function markSetupUsed(db: Executor, orgId: string, agentId: string
   if (rows.length === 0) return;
   caches.agents.delete(`${orgId}:${agentId}`);
   caches.agents.delete(`${orgId}:team`);
+  caches.agents.delete(`${orgId}:personal`);
 }

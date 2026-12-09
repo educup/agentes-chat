@@ -1,4 +1,5 @@
 import { type Executor, sql } from "@agenteschat/db";
+import { forgetStoredAudiences } from "./reach";
 
 /*
  * A run's provenance (ADR 0283 §13): what it absorbed from the words it read, kept on its row and carried wherever
@@ -36,6 +37,7 @@ const json = (p: Provenance) => JSON.stringify(p.audience ? { audience: p.audien
 
 /** Absorbs `p` into the run `runId` (`run_absorb_into`). */
 export async function absorb(db: Executor, orgId: string, runId: string, p: Provenance) {
+  forgetStoredAudiences(db);
   if (emptyProvenance(p)) return;
   await db.execute(sql`select run_absorb_into(r.id, ${json(p)}::jsonb) from agent_runs r
     where r.org_id = ${orgId}::uuid and r.id = ${runId}::uuid`);
@@ -43,6 +45,7 @@ export async function absorb(db: Executor, orgId: string, runId: string, p: Prov
 
 /** Absorbs what each of these messages carries into the run `runId` (`run_absorb_messages`). */
 export async function absorbMessages(db: Executor, orgId: string, runId: string, messageIds: readonly string[]) {
+  forgetStoredAudiences(db);
   const ids = [...new Set(messageIds)].filter((id) => /^[0-9a-f-]{36}$/i.test(id));
   if (ids.length === 0) return;
   await db.execute(sql`select run_absorb_messages(r.id, ${`{${ids.join(",")}}`}::uuid[]) from agent_runs r
@@ -54,6 +57,7 @@ export async function absorbMessages(db: Executor, orgId: string, runId: string,
  * transcript), or it goes on from one of them.
  */
 export async function absorbRuns(db: Executor, orgId: string, runId: string, fromRunIds: readonly string[]) {
+  forgetStoredAudiences(db);
   const ids = [...new Set(fromRunIds)].filter((id) => id !== runId && /^[0-9a-f-]{36}$/i.test(id));
   if (ids.length === 0) return;
   await db.execute(sql`select run_absorb_runs(r.id, ${`{${ids.join(",")}}`}::uuid[]) from agent_runs r

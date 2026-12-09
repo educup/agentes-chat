@@ -47,8 +47,13 @@ export async function admitHeld(
   sources: readonly HeldSource[],
 ): Promise<Set<string>> {
   const admitted = new Set<string>();
+  // Only what isn't a message is held by its producer's kept audience: a message carries its own.
   const producers = [
-    ...new Set(sources.flatMap((s) => (s.producerRunId && s.producerRunId !== readerRunId ? [s.producerRunId] : []))),
+    ...new Set(
+      sources.flatMap((s) =>
+        !s.messageId && s.producerRunId && s.producerRunId !== readerRunId ? [s.producerRunId] : [],
+      ),
+    ),
   ];
   const kept = new Map<string, string[]>();
   if (producers.length > 0) {
@@ -82,9 +87,10 @@ export async function admitHeld(
       if (readers.every((id) => allowed.has(id))) admitted.add(h.id);
     }
   }
-  // What it reads, it absorbs: every admitted source's message and producing run, in the reader's transaction. Its own
-  // words are its own.
-  const read = sources.filter((s) => admitted.has(s.id) && s.producerRunId !== readerRunId);
+  // What it reads, it absorbs: every admitted source that carries a provenance (today: held words), its message and its
+  // producing run, in the reader's transaction. Its own words are its own; a source that carries nothing costs nothing.
+  const carrying = new Set(held.map((h) => h.id));
+  const read = sources.filter((s) => admitted.has(s.id) && carrying.has(s.id) && s.producerRunId !== readerRunId);
   await absorbMessages(
     db,
     orgId,
@@ -152,36 +158,32 @@ export async function admitHeldItems(
   const admitted = new Set<string>();
   if (items.length === 0) return admitted;
   const named = items.filter((i) => !unverifiable(i));
-  const sources = [...new Set(named.flatMap((i) => i.sourceIds))];
-  const ok = sources.length ? await admitHeldMessages(db, orgId, readerRunId, sources) : new Set<string>();
-  const known = sources.length
-    ? new Set(
-        rowsOf<{ id: string }>(
-          await db.execute(sql`select m.id from ${schema.messages} m where m.org_id = ${orgId}::uuid
-            and m.id = any(${`{${sources.filter((s) => /^[0-9a-f-]{36}$/i.test(s)).join(",")}}`}::uuid[])`),
-        ).map((r) => r.id),
+  const sources = [...new Set(named.flatMap((i) => i.sourceIds))].filter((s) => /^[0-9a-f-]{36}$/i.test(s));
+  // One read for what its sources are: a message (by its own audience), a run (by the audience it kept), or neither.
+  const rows = sources.length
+    ? rowsOf<{ id: string; kind: string; audience: string[] | null; run_id: string | null }>(
+        await db.execute(sql`select m.id, 'message' as kind, m.audience, m.agent_run_id as run_id
+            from ${schema.messages} m where m.org_id = ${orgId}::uuid and m.id = any(${`{${sources.join(",")}}`}::uuid[])
+          union all select r.id, 'run' as kind, r.personal_audience as audience, r.id as run_id
+            from ${schema.agentRuns} r where r.org_id = ${orgId}::uuid and r.id = any(${`{${sources.join(",")}}`}::uuid[])
+              and r.personal_audience is not null`),
       )
-    : new Set<string>();
-  // A source that names a run (a how-to learned from its steps) holds what that run held.
-  const others = sources.filter((s) => !known.has(s) && /^[0-9a-f-]{36}$/i.test(s));
-  const runIds = others.length
-    ? rowsOf<{ id: string }>(
-        await db.execute(sql`select r.id from ${schema.agentRuns} r where r.org_id = ${orgId}::uuid
-          and r.id = any(${`{${others.join(",")}}`}::uuid[])`),
-      ).map((r) => r.id)
     : [];
-  const runsOk = runIds.length
+  const ok = rows.length
     ? await admitHeld(
         db,
         orgId,
         readerRunId,
-        runIds.map((id) => ({ id, producerRunId: id })),
+        rows.map((r) =>
+          r.kind === "message"
+            ? { id: r.id, messageId: r.id, audience: r.audience, producerRunId: r.run_id }
+            : { id: r.id, producerRunId: r.id },
+        ),
       )
     : new Set<string>();
-  const runSet = new Set(runIds);
-  // Any other source (an outcome, a file) carries no held words.
-  for (const i of named)
-    if (i.sourceIds.every((s) => (known.has(s) ? ok.has(s) : runSet.has(s) ? runsOk.has(s) : true))) admitted.add(i.id);
+  const known = new Set(rows.map((r) => r.id));
+  // Any other source (an outcome, a file, a run held to nothing) carries no held words.
+  for (const i of named) if (i.sourceIds.every((s) => !known.has(s) || ok.has(s))) admitted.add(i.id);
   const vague = items.filter(unverifiable);
   const channels = [...new Set(vague.flatMap((i) => i.channelIds))].filter((c) => /^[0-9a-f-]{36}$/i.test(c));
   const heldIn = channels.length

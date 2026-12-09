@@ -1,6 +1,6 @@
 {
-  "id": "108c66ae-c76a-4d9b-84fc-eb4be299c404",
-  "prevId": "e2e493d0-ce1e-43c3-a959-93f4d5499828",
+  "id": "bcd43cbe-dc70-4942-b074-e7fe9be3d90c",
+  "prevId": "bf55dd7c-b134-4262-8995-74fde3d38a92",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -23716,6 +23716,12 @@
         "operator_private": {
           "name": "operator_private",
           "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "usage_deadline": {
+          "name": "usage_deadline",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },

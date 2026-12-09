@@ -388,7 +388,10 @@ export async function applyAgentSetup(
   }
   // The rows changed in the transaction: what was read meanwhile goes too.
   for (const id of applied) caches.agents.delete(`${orgId}:${id}`);
-  if (applied.length) caches.agents.delete(`${orgId}:team`);
+  if (applied.length) {
+    caches.agents.delete(`${orgId}:team`);
+    caches.agents.delete(`${orgId}:personal`);
+  }
   return ids.flatMap((id) => results.get(id) ?? []);
 }
 
