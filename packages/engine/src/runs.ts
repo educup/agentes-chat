@@ -522,7 +522,7 @@ export function classifyRoutineBrainFailure(
     (code && isCliFailure(code)) ||
     (interrupted && storedKind);
   if (!cli) return interrupted ? { code: code ?? "brain_interrupted" } : null;
-  const kind = interrupted ? storedKind : code ? CLI_CODES[code] : undefined;
+  const kind = (interrupted ? storedKind : undefined) ?? (code ? CLI_CODES[code] : undefined);
   const named = parsed?.errorCode.startsWith("run.cli_") && params?.brain;
   const brain = named && Object.values(BRAIN_NAMES).includes(named) ? named : kind && BRAIN_NAMES[kind];
   if (!brain) return { code: "cli_failed" };
