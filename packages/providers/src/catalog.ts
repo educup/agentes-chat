@@ -177,7 +177,13 @@ export function effortWithin(effort: Effort | undefined, info?: ModelInfo): Effo
 export function agentOutputTokens(model: string, effort?: ModelRequest["effort"]): number {
   const info = modelInfo(model);
   const target = effortWithin(effort, info) === "max" ? 128_000 : 64_000;
-  return Math.min(info?.maxOutputTokens ?? target, target, Math.max(16_000, Math.floor(contextWindowOf(model) / 4)));
+  return Math.min(info?.maxOutputTokens ?? target, target, outputLimitFromWindow(model));
+}
+
+/** Endpoint windows can be smaller than the usual output floor. Reserve three quarters for input. */
+export function outputLimitFromWindow(model: string, window = contextWindowOf(model)): number {
+  const quarter = Math.floor(window / 4);
+  return isCustomModel(model) ? quarter : Math.max(16_000, quarter);
 }
 
 /** Context window assumed for a model without one in the catalog: the smallest current one, so runs stay inside it. */

@@ -49,6 +49,8 @@ A model so marked gets a tool result's pictures through either API: on Chat Comp
 
 An explicit off choice prevents pictures from reaching either API. An unset choice on an older model preserves its prior behavior until an admin changes it.
 
+Endpoint calls reserve three quarters of the model window for input, including windows smaller than the normal output floor. Create and edit requests report invalid windows with the same localized error.
+
 ## Consequences
 
 - A workspace with only an endpoint has no model for routing, the judge or summaries: those need a provider that follows a JSON schema.

@@ -80,7 +80,7 @@ describe("an endpoint model's context window", () => {
     expect(contextWindowOf(opus)).toBe(1_000_000);
     expect(contextWindowOf(llama)).toBe(DEFAULT_CONTEXT_WINDOW);
     expect(agentOutputTokens(opus)).toBe(64_000);
-    expect(agentOutputTokens(qwen)).toBe(16_000);
+    expect(agentOutputTokens(qwen)).toBe(8_192);
   });
 });
 
@@ -205,6 +205,23 @@ describe("the credential", () => {
 });
 
 describe("calls", () => {
+  test("a manually set 8K context window caps the actual model request when the provider lists no output limit", async () => {
+    f = await setup();
+    const key = await addEndpoint(f, [{ id: "small", contextWindow: 8192 }]);
+    const model = customModelId(key.id, "small");
+    const agent = await updateAgent(f.db, f.owner.id, f.org.id, f.agent.id, { model, credentialId: key.id });
+    await f.gateway.stream({
+      orgId: f.org.id,
+      agentId: agent.id,
+      system: "Reply to the user.",
+      messages: [{ role: "user", content: "An input still fits." }],
+      maxTokens: 16_000,
+      onDelta() {},
+    });
+    expect(agentOutputTokens(model)).toBe(2048);
+    expect(f.provider.calls.at(-1)?.request.maxTokens).toBe(2048);
+  });
+
   test("an endpoint key alone repairs an Automatic agent; explicit models are preserved", async () => {
     f = await setup();
     const cred = await addEndpoint(f, [{ id: "first" }, { id: "chosen" }]);

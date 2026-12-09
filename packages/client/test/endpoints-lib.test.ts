@@ -131,14 +131,14 @@ describe("the endpoint form", () => {
     expect(d.models.map(assumedWindow)).toEqual([1_000_000, 32_768, undefined]);
     d = { ...d, models: d.models.map((m) => ({ ...m, on: true })) };
     expect(endpointModelsOf(d)).toEqual([
-      { id: "cc/claude-opus-5-5" },
-      { id: "qwen3-32b", contextWindow: 32_768 },
-      { id: "llama-4" },
+      { id: "cc/claude-opus-5-5", images: false },
+      { id: "qwen3-32b", contextWindow: 32_768, images: false },
+      { id: "llama-4", images: false },
     ]);
     d = { ...d, models: d.models.map((m) => (m.id === "llama-4" ? { ...m, context: "128k" } : m)) };
-    expect(endpointModelsOf(d)?.at(-1)).toEqual({ id: "llama-4", contextWindow: 128_000 });
+    expect(endpointModelsOf(d)?.at(-1)).toEqual({ id: "llama-4", contextWindow: 128_000, images: false });
     // A list fetched again keeps what was typed and learns a window it names now.
-    d = withListedModels(d, [{ id: "cc/claude-opus-5-5", contextWindow: 400_000 }]);
+    d = withListedModels(d, [{ id: "cc/claude-opus-5-5", contextWindow: 400_000, images: false }]);
     expect(d.models.map((m) => [m.id, m.context, assumedWindow(m)])).toEqual([
       ["cc/claude-opus-5-5", "", 400_000],
       ["qwen3-32b", "", 32_768],

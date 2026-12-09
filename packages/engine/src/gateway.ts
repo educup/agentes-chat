@@ -42,6 +42,7 @@ import {
   modelProvider,
   openRouterListed,
   outputCapRefusal,
+  outputLimitFromWindow,
   outputTokensWithin,
   PROVIDERS,
   ProviderError,
@@ -531,7 +532,8 @@ export function createModelGateway(deps: ModelGatewayDeps) {
         .catch(() => null);
       await learnLimit(at, key, model, told);
     }
-    return Math.min(maxTokens, info.maxOutputTokens ?? maxTokens, learnedLimits.get(at) ?? maxTokens);
+    const windowCap = info.provider === "custom" ? outputLimitFromWindow(model) : maxTokens;
+    return Math.min(maxTokens, windowCap, info.maxOutputTokens ?? maxTokens, learnedLimits.get(at) ?? maxTokens);
   }
 
   /**

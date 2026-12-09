@@ -112,18 +112,16 @@ test("an endpoint model's context window: typed, as its list names it, or as the
   ]);
 
   const out = { style: "openai", baseURL: "https://gw.example/v1" };
-  expect(
-    (
-      await api("/credentials", {
-        json: {
-          provider: "custom",
-          label: "GW",
-          apiKey: "gw-key-1234567",
-          endpoint: { ...out, models: [{ id: "llama-4", contextWindow: 12 }] },
-        },
-      })
-    ).status,
-  ).toBe(400);
+  const invalid = await api("/credentials", {
+    json: {
+      provider: "custom",
+      label: "GW",
+      apiKey: "gw-key-1234567",
+      endpoint: { ...out, models: [{ id: "llama-4", contextWindow: 12 }] },
+    },
+  });
+  expect(invalid.status).toBe(400);
+  expect(await invalid.json()).toMatchObject({ error: { code: "endpoint.context_window" } });
   const created = await api("/credentials", {
     json: {
       provider: "custom",
@@ -141,6 +139,12 @@ test("an endpoint model's context window: typed, as its list names it, or as the
   });
   expect(created.status).toBe(201);
   const key = (await created.json()) as { id: string; endpoint: { models: { id: string; contextWindow?: number }[] } };
+  const invalidEdit = await api(`/credentials/${key.id}/models`, {
+    method: "PUT",
+    json: { models: [{ id: "llama-4", contextWindow: 10_000_001 }] },
+  });
+  expect(invalidEdit.status).toBe(400);
+  expect(await invalidEdit.json()).toMatchObject({ error: { code: "endpoint.context_window" } });
   expect(key.endpoint.models.map((m) => [m.id, m.contextWindow])).toEqual([
     ["cc/claude-opus-5-5", undefined],
     ["qwen3-32b", 32_768],
