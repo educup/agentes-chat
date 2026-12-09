@@ -1,6 +1,8 @@
 {
   "app": {
     "pt-BR": [
+      "agentPage.work.brain.efforts.ultra",
+      "agentPage.work.brain.effortsLower.ultra",
       "artifacts.versionShort",
       "surface.approval.branch",
       "surface.approval.pullRequest",
@@ -384,6 +386,8 @@
       "routines.chat.emojis"
     ],
     "es": [
+      "agentPage.work.brain.efforts.ultra",
+      "agentPage.work.brain.effortsLower.ultra",
       "artifacts.versionShort",
       "surface.approval.pullRequest",
       "surface.nudge.hours",
@@ -710,6 +714,8 @@
       "routines.chat.emojis"
     ],
     "fr": [
+      "agentPage.work.brain.efforts.ultra",
+      "agentPage.work.brain.effortsLower.ultra",
       "aiHub.detail.agents",
       "artifacts.versionShort",
       "surface.approval.pullRequest",
@@ -1284,6 +1290,8 @@
       "routines.chat.emojis"
     ],
     "de": [
+      "agentPage.work.brain.efforts.ultra",
+      "agentPage.work.brain.effortsLower.ultra",
       "artifacts.versionShort",
       "artifacts.sentIn",
       "surface.approval.text",
@@ -1847,6 +1855,8 @@
       "routines.chat.emojis"
     ],
     "it": [
+      "agentPage.work.brain.efforts.ultra",
+      "agentPage.work.brain.effortsLower.ultra",
       "artifacts.versionShort",
       "artifacts.sentIn",
       "surface.approval.branch",
@@ -2294,6 +2304,8 @@
       "externalAgents.webhook"
     ],
     "nl": [
+      "agentPage.work.brain.efforts.ultra",
+      "agentPage.work.brain.effortsLower.ultra",
       "aiHub.detail.agents",
       "artifacts.versionShort",
       "artifacts.sentIn",
@@ -3615,6 +3627,8 @@
       "externalAgents.webhook"
     ],
     "id": [
+      "agentPage.work.brain.efforts.ultra",
+      "agentPage.work.brain.effortsLower.ultra",
       "artifacts.versionShort",
       "surface.approval.branch",
       "surface.approval.pullRequest",
@@ -3993,6 +4007,8 @@
       "externalAgents.webhook"
     ],
     "tr": [
+      "agentPage.work.brain.efforts.ultra",
+      "agentPage.work.brain.effortsLower.ultra",
       "artifacts.versionShort",
       "surface.approval.pullRequest",
       "live.canvas.inspector.model",
@@ -4236,6 +4252,8 @@
       "externalAgents.webhook"
     ],
     "pl": [
+      "agentPage.work.brain.efforts.ultra",
+      "agentPage.work.brain.effortsLower.ultra",
       "artifacts.versionShort",
       "surface.approval.pullRequest",
       "rightHand.place.online",

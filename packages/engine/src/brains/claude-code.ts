@@ -238,7 +238,7 @@ export function accountFields(
   if (protocol !== undefined && protocol < ACCOUNTS_PROTOCOL) return {};
   return {
     ...(turn.account ? { account: turn.account.id } : {}),
-    ...(turn.effort ? { effort: turn.effort } : {}),
+    ...(turn.effort && turn.effort !== "ultra" ? { effort: turn.effort } : {}),
   };
 }
 

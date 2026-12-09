@@ -6288,7 +6288,8 @@
           "medium": "Sedang",
           "high": "Tinggi",
           "xhigh": "Sangat tinggi",
-          "max": "Maksimum"
+          "max": "Maksimum",
+          "ultra": "Ultra"
         },
         "effortsLower": {
           "auto": "otomatis",
@@ -6296,7 +6297,8 @@
           "medium": "sedang",
           "high": "tinggi",
           "xhigh": "sangat tinggi",
-          "max": "maksimum"
+          "max": "maksimum",
+          "ultra": "Ultra"
         },
         "effortText": {
           "auto": "Model Otomatis memilih upaya tiap tugas. Pilih model untuk menetapkan upayanya.",
@@ -6306,7 +6308,8 @@
           "none": "Model berpikir seperti biasanya. Pilih tingkat untuk menetapkan upaya.",
           "high": "Berpikir lebih banyak untuk tugas sulit. Lebih lambat dan lebih mahal.",
           "xhigh": "Berpikir lebih lama dari tinggi untuk tugas tersulit. Lebih lambat dan lebih mahal lagi.",
-          "max": "Berpikir semaksimal mungkin. Jauh lebih lambat dan lebih mahal."
+          "max": "Berpikir semaksimal mungkin. Jauh lebih lambat dan lebih mahal.",
+          "ultra": "Mendelegasikan bagian tugas yang rumit kepada subagen."
         },
         "speed": "Kecepatan",
         "speeds": {

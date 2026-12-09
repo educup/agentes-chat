@@ -113,6 +113,7 @@ import {
   type BrainSession,
   type BrainTool,
   type BrainTurn,
+  CODEX_EFFORT_UNAVAILABLE,
   isComputerBrain,
   type ToolResult,
 } from "./brains/types";
@@ -6579,6 +6580,7 @@ async function executeRunInner(
           !transcript.cliRetried &&
           !options.finalAttempt &&
           error instanceof BrainFailure &&
+          error.code !== CODEX_EFFORT_UNAVAILABLE &&
           !cliRefusedStart(error)
         ) {
           transcript.cliRetried = true;

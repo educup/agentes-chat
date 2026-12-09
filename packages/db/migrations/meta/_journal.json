@@ -2913,6 +2913,13 @@
       "when": 1796798282557,
       "tag": "0420_search_document_legacy_index",
       "breakpoints": true
+    },
+    {
+      "idx": 421,
+      "version": "7",
+      "when": 1796798282558,
+      "tag": "0421_codex_legacy_effort",
+      "breakpoints": true
     }
   ]
 }

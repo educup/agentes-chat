@@ -6509,7 +6509,8 @@
           "medium": "Orta",
           "high": "Yüksek",
           "xhigh": "Çok yüksek",
-          "max": "En yüksek"
+          "max": "En yüksek",
+          "ultra": "Ultra"
         },
         "effortsLower": {
           "auto": "otomatik",
@@ -6517,7 +6518,8 @@
           "medium": "orta",
           "high": "yüksek",
           "xhigh": "çok yüksek",
-          "max": "en yüksek"
+          "max": "en yüksek",
+          "ultra": "Ultra"
         },
         "effortText": {
           "auto": "Otomatik model her görevin çabasını seçer. Çabayı sabitlemek için bir model seçin.",
@@ -6527,7 +6529,8 @@
           "none": "Model her zamanki kadar düşünür. Çabayı sabitlemek için bir seviye seçin.",
           "high": "Zor görevlerde daha çok düşünür. Daha yavaş ve daha pahalıdır.",
           "xhigh": "En zor görevlerde yüksekten daha uzun düşünür. Daha da yavaş ve pahalı.",
-          "max": "Olabildiğince çok düşünür. Çok daha yavaş ve daha pahalıdır."
+          "max": "Olabildiğince çok düşünür. Çok daha yavaş ve daha pahalıdır.",
+          "ultra": "Karmaşık görevlerin bazı bölümlerini alt ajanlara devreder."
         },
         "speed": "Hız",
         "speeds": {

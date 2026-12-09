@@ -7040,7 +7040,8 @@
           "medium": "Średni",
           "high": "Wysoki",
           "xhigh": "Bardzo wysoki",
-          "max": "Maksymalny"
+          "max": "Maksymalny",
+          "ultra": "Ultra"
         },
         "effortsLower": {
           "auto": "automatyczny",
@@ -7048,7 +7049,8 @@
           "medium": "średni",
           "high": "wysoki",
           "xhigh": "bardzo wysoki",
-          "max": "maksymalny"
+          "max": "maksymalny",
+          "ultra": "Ultra"
         },
         "effortText": {
           "auto": "Model Automatyczny wybiera wysiłek dla każdego zadania. Wybierz model, aby ustawić wysiłek.",
@@ -7058,7 +7060,8 @@
           "none": "Model myśli tyle, ile zwykle. Wybierz poziom, aby ustalić wysiłek.",
           "high": "Myśli więcej przy trudnych zadaniach. Wolniej i drożej.",
           "xhigh": "Przy najtrudniejszych zadaniach myśli dłużej niż przy wysokim. Jeszcze wolniej i drożej.",
-          "max": "Myśli tyle, ile się da. Dużo wolniej i drożej."
+          "max": "Myśli tyle, ile się da. Dużo wolniej i drożej.",
+          "ultra": "Przekazuje części złożonych zadań podagentom."
         },
         "speed": "Szybkość",
         "speeds": {

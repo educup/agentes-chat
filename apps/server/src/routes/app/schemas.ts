@@ -1,4 +1,4 @@
-import { ACCOUNT_KINDS, BRAIN_EFFORTS, BRAIN_SPEEDS } from "@agenteschat/adapters";
+import { ACCOUNT_KINDS, BRAIN_SPEEDS, CODEX_EFFORTS } from "@agenteschat/adapters";
 import { schema } from "@agenteschat/db";
 import {
   AGENT_ACTION_KINDS,
@@ -1257,9 +1257,9 @@ export const BrainOption = z
             "OpenCode: a model of OpenCode's free tier (no key, no cost). Devin: one its plan serves at no cost.",
         }),
         efforts: z
-          .array(z.enum(["low", "medium", "high", "xhigh", "max"]))
+          .array(z.enum(CODEX_EFFORTS))
           .optional()
-          .openapi({ description: "Devin: the effort levels its variants run at (absent: every level)." }),
+          .openapi({ description: "The effort levels supported by this Devin or Codex model." }),
         fast: z
           .boolean()
           .optional()
@@ -1288,8 +1288,8 @@ export const BrainOption = z
   })
   .openapi("BrainOption");
 
-export const BrainEffort = z.enum(BRAIN_EFFORTS).openapi("BrainEffort", {
-  description: "How hard a computer brain thinks (Claude Code `--effort`; Codex maps `xhigh` and `max` to `high`).",
+export const BrainEffort = z.enum(CODEX_EFFORTS).openapi("BrainEffort", {
+  description: "How hard a computer brain thinks. Ultra is a Codex-only effort that can delegate to subagents.",
 });
 
 /** The effort setting: a level, or `auto` (picked per run with the model tier). */
@@ -1297,7 +1297,7 @@ export const BrainSpeed = z.enum(BRAIN_SPEEDS).openapi("BrainSpeed", {
   description:
     "How fast it answers in conversations; `fast` applies on a ChatGPT plan with a model that has Fast mode.",
 });
-export const BrainEffortSetting = z.enum([...BRAIN_EFFORTS, "auto"]).openapi("BrainEffortSetting", {
+export const BrainEffortSetting = z.enum([...CODEX_EFFORTS, "auto"]).openapi("BrainEffortSetting", {
   description: "A `BrainEffort`, or `auto`: the judge picks low, medium or high for each run.",
 });
 
