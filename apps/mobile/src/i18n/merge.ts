@@ -1,3 +1,4 @@
+import { brandStrings } from "@agenteschat/i18n/brand";
 import { type AppLocale, appLocale, DEFAULT_LOCALE, isAppLocale } from "@agenteschat/i18n/locale";
 import type { LocaleStrings } from "@agenteschat/i18n/plurals";
 import { deepMerge } from "@agenteschat/i18n/tree";
@@ -76,7 +77,8 @@ export function withMobileKeys(
     // forms filled in without copying the branches that need none (`withPluralGaps`).
     const mobile = withPluralGaps(code, more ? deepMerge(MOBILE[code], more) : MOBILE[code]);
     const merged: Record<string, Strings> = {};
-    for (const [ns, strings] of Object.entries(namespaces)) merged[ns] = { ...(strings as Strings), mobile };
+    for (const [ns, strings] of Object.entries(namespaces))
+      merged[ns] = brandStrings({ ...(strings as Strings), mobile });
     out[locale] = merged;
   }
   return out;

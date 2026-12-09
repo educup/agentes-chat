@@ -2,6 +2,7 @@
  * The help pages on the docs site (`docsUrl`), in English and the languages that translated them: each holds the
  * background reading that a screen of the app links to once, where it helps.
  */
+import { brandText } from "../brand";
 import { docsUrl } from "../docs";
 import { type LegalInline, legalInline } from "../legal";
 import { type AppLocale, appLocale } from "../locale";
@@ -74,7 +75,24 @@ export const HELP: Record<AppLocale, Partial<Record<HelpSlug, HelpDocument>>> = 
 
 /** The page in `locale` ("pt-PT" reads pt-BR), or in English where that language has none. */
 export function helpDocument(slug: HelpSlug, locale: string): HelpDocument {
-  return HELP[appLocale([locale], true) ?? "en"][slug] ?? helpEn[slug];
+  const doc = HELP[appLocale([locale], true) ?? "en"][slug] ?? helpEn[slug];
+  const prose = (line: string) =>
+    line
+      .split(/(`[^`]+`)/g)
+      .map((part) => (part.startsWith("`") ? part : brandText(part)))
+      .join("");
+  return {
+    ...doc,
+    title: prose(doc.title),
+    summary: prose(doc.summary),
+    sections: doc.sections.map((section) => ({
+      ...section,
+      heading: prose(section.heading),
+      blocks: section.blocks.map((block) =>
+        typeof block === "string" ? prose(block) : "list" in block ? { list: block.list.map(prose) } : block,
+      ),
+    })),
+  };
 }
 
 /**

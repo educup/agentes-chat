@@ -24,6 +24,7 @@ import {
   TooManyError,
   touchGrant,
 } from "@agenteschat/engine";
+import { brand } from "@agenteschat/i18n/brand";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -101,7 +102,7 @@ export function registerAppsRoot(app: OpenAPIHono, deps: AppDeps, options: AppsR
     authorization_servers: [urls.issuer],
     scopes_supported: [...APP_SCOPES],
     bearer_methods_supported: ["header"],
-    resource_name: "agentes.chat",
+    resource_name: brand.name,
     resource_documentation: urls.docs,
   };
   const authorizationServer = {

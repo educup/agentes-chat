@@ -82,12 +82,12 @@
         }
       }
     },
-    "Open agentes.chat on your iPhone": {
+    "Open EducUp Chat on your iPhone": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abra o agentes.chat no iPhone"
+            "value": "Abra o EducUp Chat no iPhone"
           }
         }
       }

@@ -1,0 +1,28 @@
+import brand from "./brand.json";
+
+export { brand };
+
+/** Fork copy for existing upstream translations. Run this on the template before filling dynamic values. */
+export function brandText(text: string, key?: string): string {
+  if (key === "basedOn" || key === "copyright" || /\bagentes\.chat Cloud\b/.test(text)) return text;
+  // Keep actual hostnames, URLs and email addresses. East Asian text can touch the name without a space.
+  return text.replace(/(?<![\w.@/])agentes\.chat(?![\w/-]|\.[a-z])/gi, brand.name);
+}
+
+/** Copy only the branches the fork's brand changes. */
+export function brandStrings<T extends object>(strings: T): T {
+  let branded: Record<string, unknown> | undefined;
+  for (const [key, value] of Object.entries(strings)) {
+    const next =
+      typeof value === "string"
+        ? brandText(value, key)
+        : value && typeof value === "object" && !Array.isArray(value)
+          ? brandStrings(value)
+          : value;
+    if (next !== value) {
+      branded ??= { ...strings };
+      branded[key] = next;
+    }
+  }
+  return (branded ?? strings) as T;
+}

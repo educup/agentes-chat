@@ -14,7 +14,8 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { agent, dither, dottedWordmark, Picture, type RGB, SKY, WHITE } from "./pixel-art";
+import { installerWordmark } from "./brand-art";
+import { agent, dither, Picture, type RGB, SKY, WHITE } from "./pixel-art";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -102,7 +103,7 @@ function background(k: number): Picture {
   agent(p, 590, 128, 16, false, "amber", 8);
   agent(p, 612, 26, 14, false, "green", 8);
   agent(p, 44, 262, 16, false, "rose", 8);
-  dottedWordmark(p, W / 2, 64, 34);
+  installerWordmark(p, W / 2, 29, 272);
   hop(p, WHITE, 0.95);
   return p;
 }

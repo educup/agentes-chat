@@ -1,5 +1,6 @@
 import { ApiError, useUndoGitHubLink, useUndoSurfaceLink } from "@agenteschat/client";
 import { errorCode, errorText } from "@agenteschat/client/lib/errors";
+import { brand } from "@agenteschat/i18n/brand";
 import { formatPhone } from "@agenteschat/i18n/format";
 import { Button, Icon, Locked } from "@agenteschat/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -47,7 +48,8 @@ export function EmailUndoPage({ token }: { token?: string }) {
       <form className="auth__form" onSubmit={submit} noValidate>
         <header className="auth__ask">
           <AgentAvatar
-            name="agentes.chat"
+            name={brand.name}
+            appearance={{ image: brand.markPath }}
             size="lg"
             state={undo.isPending ? "writing" : undefined}
             expression={back ? "happy" : undefined}
@@ -111,7 +113,8 @@ export function SurfaceUndoPage({ token }: { token?: string }) {
       <form className="auth__form" onSubmit={submit} noValidate>
         <header className="auth__ask">
           <AgentAvatar
-            name="agentes.chat"
+            name={brand.name}
+            appearance={{ image: brand.markPath }}
             size="lg"
             state={undo.isPending ? "writing" : undefined}
             expression={done ? "happy" : undefined}
@@ -175,7 +178,8 @@ export function GitHubUndoPage({ token }: { token?: string }) {
       <form className="auth__form" onSubmit={submit} noValidate>
         <header className="auth__ask">
           <AgentAvatar
-            name="agentes.chat"
+            name={brand.name}
+            appearance={{ image: brand.markPath }}
             size="lg"
             state={undo.isPending ? "writing" : undefined}
             expression={done ? "happy" : undefined}

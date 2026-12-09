@@ -3,14 +3,12 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   agentAt,
-  FACES,
   FOUND,
   FOUND_TOTAL,
-  faceAt,
   glassAt,
   jumpAt,
   LAUNCH,
-  LOGO,
+  NATIVE_IMAGE,
   SHARDS,
   shardAt,
   waitLine,
@@ -19,16 +17,14 @@ import {
 const source = (path: string) => readFileSync(join(import.meta.dir, "../..", path), "utf8");
 
 describe("launch splash: hide and seek", () => {
-  test("starts on the native image: the app's agent (its body 400 of 512 px at 120 pt) on the app's background", () => {
-    expect(LOGO).toBeCloseTo(93.75, 5);
+  test("starts with the native Vilin image at its configured size", () => {
+    expect(NATIVE_IMAGE).toBe(120);
     const config = source("app.config.ts");
     expect(config).toContain('image: "./assets/images/splash-icon.png",');
     expect(config).toContain('backgroundColor: "#ffffff",');
     expect(config).toContain('dark: { image: "./assets/images/splash-icon.png", backgroundColor: "#0f0f0e" },');
     const splash = source("src/features/launch/LaunchSplash.tsx");
-    expect(splash).toContain(
-      "drawAgent(asCtx(rec), PAD, PAD, LOGO, { color: LOGO_LOOK.color, eyes: LOGO_LOOK.eyes, pose });",
-    );
+    expect(splash).toContain("assets/images/splash-icon.png");
     expect(splash).toContain(
       "style={[styles.mark, { left: width / 2 - BOX / 2, top: height / 2 - BOX / 2 }, agentStyle]}",
     );
@@ -50,13 +46,7 @@ describe("launch splash: hide and seek", () => {
     expect(waitLine(true, true)).toBe("offline");
   });
 
-  test("it counts with its eyes closed, then finds you: wide eyes, a jump, a smile, and it goes", () => {
-    expect(FACES[0]?.expression).toBe("closed");
-    expect(FACES[1]?.expression).toBe("surprised");
-    expect(FACES[2]?.expression).toBe("happy");
-    expect(faceAt(0.5, false)).toBe(0);
-    expect(faceAt(0, true)).toBe(1);
-    expect(faceAt(FOUND.smileAt + 0.01, true)).toBe(2);
+  test("waits for the app to be ready, then jumps and fades", () => {
     expect(jumpAt(0)).toBe(0);
     expect(jumpAt(FOUND.jump / 2)).toBeCloseTo(FOUND.height, 5);
     expect(jumpAt(FOUND.jump)).toBe(0);

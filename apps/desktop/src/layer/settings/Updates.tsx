@@ -1,4 +1,5 @@
-import { LICENSE_URL, PUBLIC_SOURCE_URL } from "@agenteschat/client/lib/about";
+import { LICENSE_URL } from "@agenteschat/client/lib/about";
+import { brand } from "@agenteschat/i18n/brand";
 import { DOCS_SITE } from "@agenteschat/i18n/docs";
 import { Button, MenuItem, MoreMenu, Section, SettingRow, Switch } from "@agenteschat/ui";
 import { type ReactNode, useEffect, useState } from "react";
@@ -258,7 +259,7 @@ export function About() {
           <Trans i18nKey="settings.about.basedOn" components={{ site: <Out href={DOCS_SITE} /> }} />
           {" · "}
           <Trans i18nKey="settings.about.license" components={{ license: <Out href={LICENSE_URL} /> }} />{" "}
-          <Out href={PUBLIC_SOURCE_URL}>{t("settings.about.source")}</Out>
+          <Out href={brand.sourceUrl}>{t("settings.about.source")}</Out>
           {" · "}
           {t("settings.about.copyright")}
         </p>

@@ -50,6 +50,7 @@ import {
 } from "@agenteschat/adapters/machine-protocol";
 import { cutAtWord, errorLineOf, redactCommon } from "@agenteschat/adapters/redact";
 import { generateSecretKeyPair, openSecret, redactSecrets } from "@agenteschat/adapters/secret-box";
+import { brand } from "@agenteschat/i18n/brand";
 import {
   type CodingPlan,
   GEMINI_ENTERPRISE_PROVIDER,
@@ -3616,7 +3617,7 @@ export class AccountManager {
     this.retryTimer = null;
     this.probeQueue.length = 0;
     const waiting = [...this.logins.values()].filter((l) => l.state === "waiting");
-    for (const l of waiting) this.settle(l, "failed", "agentes.chat stopped on the computer");
+    for (const l of waiting) this.settle(l, "failed", `${brand.name} stopped on the computer`);
     await Promise.all(waiting.map((l) => this.drop(l)));
     for (const l of this.logins.values()) if (l.timer) clearTimeout(l.timer);
     this.logins.clear();

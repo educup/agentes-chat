@@ -1,4 +1,5 @@
 import { resources as shared } from "@agenteschat/i18n";
+import { brandStrings } from "@agenteschat/i18n/brand";
 import { loadStrings } from "@agenteschat/i18n/load";
 import {
   type AppLocale,
@@ -51,7 +52,8 @@ export const DESKTOP_STRINGS: Record<AppLocale, LocaleStrings> = {
 };
 
 /** A language's desktop strings with English under every key it lacks (the cover page reads them without i18next). */
-export const desktopStrings = (lng: AppLocale): DesktopTranslations => deepMerge(desktopEn, DESKTOP_STRINGS[lng]);
+export const desktopStrings = (lng: AppLocale): DesktopTranslations =>
+  brandStrings(deepMerge(desktopEn, DESKTOP_STRINGS[lng]));
 
 /**
  * The shared resources (locale → namespace → strings) with the app's own strings under `desktop`
@@ -60,7 +62,7 @@ export const desktopStrings = (lng: AppLocale): DesktopTranslations => deepMerge
 export function withDesktopKeys(resources: Record<string, Record<string, object>>) {
   const out: Record<string, Record<string, Record<string, unknown>>> = {};
   for (const [locale, namespaces] of Object.entries(resources)) {
-    const desktop = isAppLocale(locale) ? fillPluralGaps(locale, DESKTOP_STRINGS[locale]) : {};
+    const desktop = isAppLocale(locale) ? brandStrings(fillPluralGaps(locale, DESKTOP_STRINGS[locale])) : {};
     const merged: Record<string, Record<string, unknown>> = {};
     for (const [ns, strings] of Object.entries(namespaces)) merged[ns] = { ...(strings as object), desktop };
     out[locale] = merged;
@@ -112,7 +114,9 @@ const options = (lng: AppLocale, platform: Platform): InitOptions => ({
 
 /** One language's shared strings, downloaded, with the desktop's own under `desktop`. */
 const bundleFor = (lng: AppLocale) =>
-  loadStrings[lng]().then((strings) => ({ ...strings, desktop: fillPluralGaps(lng, DESKTOP_STRINGS[lng]) }));
+  loadStrings[lng]().then((strings) =>
+    brandStrings({ ...strings, desktop: fillPluralGaps(lng, DESKTOP_STRINGS[lng]) }),
+  );
 
 /** The app's instance with only `lng` and English (every key's fallback) loaded; English if `lng` can't load. */
 export async function loadDesktopI18n(lng: AppLocale, platform: Platform): Promise<I18n> {

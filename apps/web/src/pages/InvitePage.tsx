@@ -22,6 +22,7 @@ import {
   webmailOf,
 } from "@agenteschat/client/lib/text";
 import { isPersonal, modeKey } from "@agenteschat/client/lib/workspace-mode";
+import { brand } from "@agenteschat/i18n/brand";
 import {
   Button,
   cx,
@@ -185,7 +186,16 @@ function InviteScreen({
 /** The host: the workspace's first agent, as it looks there; the product's own face when it has none. */
 function Host({ agent, expression, busy }: { agent?: Agentish | null; expression?: Expression; busy?: boolean }) {
   const state = busy ? "writing" : undefined;
-  if (!agent) return <AgentAvatar name="agentes.chat" size="lg" expression={expression} state={state} />;
+  if (!agent)
+    return (
+      <AgentAvatar
+        name={brand.name}
+        appearance={{ image: brand.markPath }}
+        size="lg"
+        expression={expression}
+        state={state}
+      />
+    );
   return <AgentAvatar name={agent.name} appearance={lookOf(agent)} size="lg" expression={expression} state={state} />;
 }
 

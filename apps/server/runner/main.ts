@@ -16,6 +16,7 @@ import {
   MACHINE_PROTOCOL_VERSION,
   type RunnerTools,
 } from "@agenteschat/adapters/machine-protocol";
+import { brand } from "@agenteschat/i18n/brand";
 import { createTerm, type Spinner, type Term } from "@agenteschat/setup/src/term";
 import {
   addFolder,
@@ -105,7 +106,7 @@ import { runnerTerminalUser, systemTerminalUser, Terminals, type TerminalsOption
 import { probeToolchains, TOOLCHAINS_FILE } from "./toolchains";
 import { runWorker } from "./worker";
 
-const HELP = `agentes-runner ${RUNNER_VERSION}: connects this computer to agentes.chat
+const HELP = `agentes-runner ${RUNNER_VERSION}: connects this computer to ${brand.name}
 
 Usage:
   agentes-runner pair --server <url> [--dir <workspace>] [--name <name>] [--no-exec] [--new]
@@ -135,7 +136,7 @@ Usage:
       --state    where it keeps each organization's connection (default: the home, or <home>/host on a Mac)
       --no-exec  agents can't run commands here (Claude Code, Codex and the browser stay on)
   agentes-runner host --once --server <url> --token-file <path> [--state <dir>] [--name <name>] [--rotate <orgId>]...
-      One sync for a program that runs the organizations' connections itself (the agentes.chat app):
+      One sync for a program that runs the organizations' connections itself (the ${brand.name} app):
       writes them, every tool off, as this computer's user (Linux included), starts nothing, and prints
       one JSON line: {"status", "homes": [{"orgId", "orgName", "machineId", "home", "new"}], "gone": [orgId]}.
       --state    where it writes them (default: the home, on a Mac too, where the app keeps its own)

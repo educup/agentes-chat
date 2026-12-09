@@ -47,3 +47,11 @@ The server (Lightsail, `/opt/agentes`) keeps its secrets in `.env`; their source
 ## Workflows in this fork
 
 Upstream's release, store, benchmark and CLA workflows are disabled here; they need upstream's secrets and accounts. `CI` stays on, so pull requests into `next` (the daily sync included) are checked.
+
+## EducUp Chat branding
+
+The fork's display name, blue, web address, support link and source URL are configured in [brand.json](packages/i18n/src/brand.json). [brand.ts](packages/i18n/src/brand.ts) applies the display name to existing UI translations before interpolation, so locale files can follow upstream. Web clients load the Vilin SVG as an asset. The server embeds the vector where it must render a standalone error page.
+
+[Vilin's source SVG](branding/vilin.svg) comes from EducUp's promo project (`educup-promo-video-v2/public/brand/sloth.svg`). After editing the source or the brand config, run `uv run --with cairosvg --with pillow python branding/generate.py` and `bun run sync:unavailable` from the root. Commit the generated assets with the source. The existing desktop builds run `bun apps/desktop/scripts/icons.ts` and Tauri's icon generator to produce the platform bundle icons. Custom workspace logos and user-selected agent icons still use the corresponding workspace art.
+
+About and legal credit agentes.chat and retain the upstream notices. The source link respects `SOURCE_URL`, which the fork deploy sets to the deployed commit.

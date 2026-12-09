@@ -1,3 +1,4 @@
+const brand = require("../../../packages/i18n/src/brand.json");
 const fs = require("node:fs");
 const path = require("node:path");
 const { withDangerousMod, withXcodeProject } = require("expo/config-plugins");
@@ -66,7 +67,7 @@ function plist(entries) {
 
 const BASE_PLIST = {
   CFBundleDevelopmentRegion: "$(DEVELOPMENT_LANGUAGE)",
-  CFBundleDisplayName: "agentes",
+  CFBundleDisplayName: brand.shortName,
   CFBundleExecutable: "$(EXECUTABLE_NAME)",
   CFBundleIdentifier: "$(PRODUCT_BUNDLE_IDENTIFIER)",
   CFBundleInfoDictionaryVersion: "6.0",

@@ -1,6 +1,7 @@
 import { type ApiClient, ApiError } from "@agenteschat/client";
 import { formatTime } from "@agenteschat/client/lib/format";
 import { type SurfaceView, type ViewEnd, viewApiOf, viewEnd } from "@agenteschat/client/lib/surface-view";
+import { brand } from "@agenteschat/i18n/brand";
 import { Button } from "@agenteschat/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearch } from "@tanstack/react-router";
@@ -161,7 +162,12 @@ function Said({ title, lead, busy, children }: { title: string; lead?: string; b
     <AuthFrame languages={false}>
       <div className="auth__form">
         <header className="auth__ask">
-          <AgentAvatar name="agentes.chat" size="lg" state={busy ? "writing" : undefined} />
+          <AgentAvatar
+            name={brand.name}
+            appearance={{ image: brand.markPath }}
+            size="lg"
+            state={busy ? "writing" : undefined}
+          />
           <div className="auth__bubble" key={title} aria-live="polite">
             <h1 className="auth__title">{title}</h1>
             {lead && <p className="auth__lead">{lead}</p>}

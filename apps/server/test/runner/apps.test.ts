@@ -134,7 +134,7 @@ describe("the person's apps through agent-desktop (ADR 0258)", () => {
 
   test("agentes.chat is never read or acted on, by name or as a window in a browser", async () => {
     const t = setup();
-    for (const app of ["agentes.chat", "chat.agentes.desktop", "agentes-runner"]) {
+    for (const app of ["EducUp Chat", "agentes.chat", "chat.agentes.desktop", "agentes-runner"]) {
       expect(await errorCode(() => t.apps.run(dev, { command: "snapshot", args: ["--app", app] }))).toBe("not_allowed");
       expect(await errorCode(() => t.apps.run(dev, { command: "launch", args: [app] }))).toBe("not_allowed");
     }

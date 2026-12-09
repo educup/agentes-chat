@@ -140,7 +140,7 @@ private struct Rectangular: View {
         .font(.system(size: 13, weight: .semibold))
         .widgetAccentable()
       if !signedIn {
-        Text("Open agentes.chat on your iPhone")
+        Text("Open EducUp Chat on your iPhone")
           .font(.system(size: 13))
           .lineLimit(2)
       } else if let first = waiting.first {

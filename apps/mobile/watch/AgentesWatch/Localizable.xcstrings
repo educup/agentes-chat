@@ -322,12 +322,12 @@
         }
       }
     },
-    "Open agentes.chat on your iPhone and sign in. The watch comes in with it.": {
+    "Open EducUp Chat on your iPhone and sign in. The watch comes in with it.": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abra o agentes.chat no iPhone e entre na sua conta. O relógio entra junto."
+            "value": "Abra o EducUp Chat no iPhone e entre na sua conta. O relógio entra junto."
           }
         }
       }

@@ -18,6 +18,7 @@ import {
   type RunnerTerminalInfo,
 } from "@agenteschat/adapters/machine-protocol";
 import type { ControlAppUse } from "@agenteschat/adapters/runner-control";
+import { brand } from "@agenteschat/i18n/brand";
 import { unpackCommand } from "./cli-copies";
 import { RunnerError } from "./errors";
 
@@ -96,7 +97,7 @@ const TAKES_TEXT: ReadonlySet<AppsCommand> = new Set(["type", "set-value"]);
 const READS: ReadonlySet<AppsCommand> = new Set(["list-apps", "list-windows", "snapshot", "find", "get", "is"]);
 
 /** agentes.chat itself, by display name, bundle id (`chat.agentes.desktop`) or executable (`agentes-runner`). */
-const OURS = /agentes/i;
+const isOwnApp = (name: string) => /agentes/i.test(name) || name.toLowerCase().includes(brand.name.toLowerCase());
 /**
  * The person's web browsers, by the names `list-apps` and `launch` take (macOS, Windows, Linux) and bundle ids. Our web
  * app runs in them signed in as the person, and its tab titles don't name us ("#general · Acme"), so a window title
@@ -306,7 +307,7 @@ export class AppControl {
   }
 
   private allowedApp(name: string): string {
-    if (OURS.test(name)) throw new RunnerError("not_allowed", "agentes.chat itself is never used by agents");
+    if (isOwnApp(name)) throw new RunnerError("not_allowed", `${brand.name} itself is never used by agents`);
     if (BROWSERS.test(name)) {
       throw new RunnerError(
         "not_allowed",
@@ -335,12 +336,12 @@ export class AppControl {
   private keepSnapshot(s: AgentState, reply: Extract<AppsRunReply, { ok: true }>, asked?: string): AppsRunReply {
     const data = isRecord(reply.data) ? reply.data : {};
     const app = typeof data.app === "string" ? data.app : asked;
-    if ((app && (OURS.test(app) || BROWSERS.test(app))) || windowTitles(data).some((t) => OUR_WINDOW.test(t))) {
+    if ((app && (isOwnApp(app) || BROWSERS.test(app))) || windowTitles(data).some((t) => OUR_WINDOW.test(t))) {
       return {
         ok: false,
         error: {
           code: "NOT_ALLOWED",
-          message: "That window is agentes.chat itself, which agents never use",
+          message: `That window is ${brand.name} itself, which agents never use`,
           retry: "safe",
         },
       };

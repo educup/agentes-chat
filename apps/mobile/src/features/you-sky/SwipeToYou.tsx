@@ -1,5 +1,4 @@
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
-import { eyeShapes } from "@agenteschat/ui/agent/engine";
 import { useIsFocused } from "expo-router";
 import {
   type ComponentRef,
@@ -41,8 +40,6 @@ import {
   bandReach,
   bandState,
   contentShift,
-  EYES_OPEN_MS,
-  EYES_SHUT,
   MARK_SCALE,
   type MarkGeometry,
   type MarkKind,
@@ -64,13 +61,7 @@ import { holdYouSkyOpen } from "./opener";
 import { SkyCanvas, type SkyUniforms, skyBase, youSkyEffect } from "./SkyCanvas";
 
 const ANDROID = Platform.OS === "android";
-/** The engine mark's eyes (`LogoMark`'s), drawn apart from its body so they can open. */
-const EYES = eyeShapes("round");
-/** The engine mark's body in its box (2 to 30 of 32, as `LogoMark`). */
-const BODY_AT = 2 / 32;
-const BODY_SIDE = 28 / 32;
 /** The animations' configs, built once (worklets capture these, not the theme). */
-const EYES_IN = { duration: EYES_OPEN_MS, easing: motion.easeOut };
 const POP_UP = { duration: 90, easing: motion.easeOut };
 const POP_DOWN = { duration: 260, dampingRatio: 0.55 };
 const SNAP_BACK = motion.snap;
@@ -127,7 +118,6 @@ function SwipeHost({ children }: { children: ReactNode }) {
   const start = useSharedValue(0);
   const markY = useSharedValue(0);
   const pop = useSharedValue(0);
-  const eyes = useSharedValue(0);
   const asked = useSharedValue(false);
   // While a row waits open on its panes, a right swipe closes it (as the system's lists do) and pulls nothing.
   const rowOpen = useRowWaitingOpen();
@@ -153,8 +143,7 @@ function SwipeHost({ children }: { children: ReactNode }) {
     sweep.value = 0;
     reach.value = 0;
     pop.value = 0;
-    eyes.value = 0;
-  }, [opening, armed, sweep, reach, pop, eyes]);
+  }, [opening, armed, sweep, reach, pop]);
 
   // The sweep is on its way (`PUSH_AT`): push You. If Chats is still in front a while later, the push didn't happen.
   const go = useCallback(() => {
@@ -186,7 +175,6 @@ function SwipeHost({ children }: { children: ReactNode }) {
       opening.value = true;
       fromReach.value = from;
       fromArmed.value = wasArmed;
-      eyes.value = 0;
       pop.value = 0;
       sweep.value = 0;
       const velocity = Math.max(0, vx) / Math.max(1, full - from);
@@ -231,13 +219,11 @@ function SwipeHost({ children }: { children: ReactNode }) {
         if (next === armed.value) return;
         armed.value = next;
         if (!next) {
-          eyes.value = 0;
           return;
         }
-        // On the frame the line is crossed: the tap, the eyes opening, the swell. Nothing else leaves the UI thread.
+        // On the frame the line is crossed: the tap and the swell. Nothing else leaves the UI thread.
         scheduleOnRN(tap);
         if (reducedMotion) return;
-        eyes.value = withTiming(1, EYES_IN);
         pop.value = withSequence(withTiming(1, POP_UP), withSpring(0, POP_DOWN));
       },
       onDeactivate: (e) => {
@@ -251,7 +237,6 @@ function SwipeHost({ children }: { children: ReactNode }) {
         const wasArmed = armed.value;
         armed.value = false;
         if (e.canceled || !opensOn(x, e.velocityX, wasArmed)) {
-          eyes.value = 0;
           back(e.velocityX);
           return;
         }
@@ -274,7 +259,6 @@ function SwipeHost({ children }: { children: ReactNode }) {
     opening,
     fromReach,
     fromArmed,
-    eyes,
     pop,
     sweep,
     reach,
@@ -350,7 +334,6 @@ function SwipeHost({ children }: { children: ReactNode }) {
             fromArmed={fromArmed}
             markY={markY}
             pop={pop}
-            eyes={eyes}
           />
         ) : null}
       </View>
@@ -374,7 +357,6 @@ function Band({
   fromArmed,
   markY,
   pop,
-  eyes,
 }: {
   box: Box;
   reduced: boolean;
@@ -386,7 +368,6 @@ function Band({
   fromArmed: SharedValue<boolean>;
   markY: SharedValue<number>;
   pop: SharedValue<number>;
-  eyes: SharedValue<number>;
 }) {
   const { colors } = useTheme();
   const { org } = useOrg();
@@ -451,7 +432,7 @@ function Band({
       importantForAccessibility="no-hide-descendants"
     >
       <Animated.View style={[styles.mark, { width: boxW, height: boxH }, place]}>
-        <Faces kind={kind} geo={geo} eyes={eyes} reduced={reduced} />
+        <Faces kind={kind} geo={geo} />
       </Animated.View>
       <SkyCanvas width={box.width} height={box.height} uniforms={uniforms} />
     </Animated.View>
@@ -461,17 +442,7 @@ function Band({
 /**
  * The bar's mark a quarter larger (`tabHeader`): the logo or the engine's agent, your photo in its ring on the corner.
  */
-function Faces({
-  kind,
-  geo,
-  eyes,
-  reduced,
-}: {
-  kind: MarkKind;
-  geo: MarkGeometry;
-  eyes: SharedValue<number>;
-  reduced: boolean;
-}) {
+function Faces({ kind, geo }: { kind: MarkKind; geo: MarkGeometry }) {
   const { colors } = useTheme();
   const { org } = useOrg();
   const face = useMyFace();
@@ -481,11 +452,7 @@ function Faces({
   const mini = geo.photo[2] * 2;
   return (
     <>
-      {kind === "image" ? (
-        <OrgAvatar logo={org?.logo} size={size} />
-      ) : (
-        <EngineMark size={size} eyes={eyes} reduced={reduced} />
-      )}
+      {kind === "image" ? <OrgAvatar logo={org?.logo} size={size} /> : <LogoMark size={size} />}
       <View
         style={[
           styles.ring,
@@ -505,44 +472,8 @@ function Faces({
   );
 }
 
-/**
- * The engine's mark (a workspace with no logo of its own, `LogoMark`) with its eyes apart: shut until the pull is
- * armed, then opening from the engine's blink in a moment, on the UI thread. Reduced motion: open, as the bar has it.
- */
-function EngineMark({ size, eyes, reduced }: { size: number; eyes: SharedValue<number>; reduced: boolean }) {
-  const open = useAnimatedStyle(() => {
-    const k = reduced ? 1 : eyes.value;
-    return { opacity: k > 0 ? 1 : 0, transform: [{ scaleY: EYES_SHUT + (1 - EYES_SHUT) * k }] };
-  });
-  const at = size * BODY_AT;
-  const side = size * BODY_SIDE;
-  return (
-    <View style={{ width: size, height: size }}>
-      <LogoMark size={size} eyes={false} />
-      {EYES.map((e) => (
-        <Animated.View
-          key={e.x}
-          style={[
-            styles.eye,
-            {
-              left: at + e.x * side,
-              top: at + e.y * side,
-              width: e.w * side,
-              height: e.h * side,
-              borderRadius: (e.w * side) / 2,
-            },
-            open,
-          ]}
-        />
-      ))}
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   mark: { position: "absolute", left: 0, top: 0 },
   ring: { position: "absolute", right: 0, bottom: 0 },
-  // The engine's eye color, as `LogoMark` draws it.
-  eye: { position: "absolute", backgroundColor: "#ffffff" },
 });

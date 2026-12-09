@@ -39,8 +39,8 @@ fn tooltip(app: &AppHandle, attention: bool) -> String {
 
 fn tooltip_text(attention: Option<String>) -> String {
     match attention {
-        Some(said) if !said.is_empty() => format!("agentes.chat · {said}"),
-        _ => "agentes.chat".into(),
+        Some(said) if !said.is_empty() => format!("{} · {said}", crate::brand::NAME),
+        _ => crate::brand::NAME.into(),
     }
 }
 
@@ -65,7 +65,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     use tauri::image::Image;
     use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
     let tray = TrayIconBuilder::with_id(TRAY_ID)
-        .tooltip("agentes.chat")
+        .tooltip(crate::brand::NAME)
         .icon(Image::from_bytes(icons::IDLE)?)
         .icon_as_template(true)
         .on_tray_icon_event(|tray, event| {
@@ -90,7 +90,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
     use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
     let mut builder = tauri::tray::TrayIconBuilder::with_id(TRAY_ID)
-        .tooltip("agentes.chat")
+        .tooltip(crate::brand::NAME)
         .menu(&menu(app)?)
         // Windows: a left click opens the app, as Windows' own tray icons do. Linux: its menu on any click.
         .show_menu_on_left_click(cfg!(not(target_os = "windows")))
@@ -230,9 +230,9 @@ mod tests {
     #[test]
     fn the_attention_state_is_known_and_its_tooltip_says_what_needs_the_person() {
         assert!(STATES.contains(&"attention"));
-        assert_eq!(tooltip_text(None), "agentes.chat");
+        assert_eq!(tooltip_text(None), crate::brand::NAME);
         // Before the popover sent its labels: the app's name alone, never a key.
-        assert_eq!(tooltip_text(Some(String::new())), "agentes.chat");
-        assert_eq!(tooltip_text(Some("2 things need you".into())), "agentes.chat · 2 things need you");
+        assert_eq!(tooltip_text(Some(String::new())), crate::brand::NAME);
+        assert_eq!(tooltip_text(Some("2 things need you".into())), "EducUp Chat · 2 things need you");
     }
 }

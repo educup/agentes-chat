@@ -1,3 +1,4 @@
+import { brand } from "@agenteschat/i18n/brand";
 import { type LegalBlock, type LegalKind, legalDocument, legalInline } from "@agenteschat/i18n/legal";
 import { Logo, Select } from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
@@ -21,7 +22,7 @@ export function LegalPage({ kind }: { kind: LegalKind }) {
   const updated = new Intl.DateTimeFormat(lang, { dateStyle: "long", timeZone: "UTC" }).format(
     new Date(`${doc.updated}T00:00:00Z`),
   );
-  useDocumentTitle(`${doc.title} · agentes.chat`);
+  useDocumentTitle(`${doc.title} · ${brand.name}`);
 
   return (
     <div className="legal" lang={lang}>
@@ -87,6 +88,15 @@ export function NoLegalPage({ kind }: { kind: LegalKind }) {
           <h1 className="page-title">{t(`legal.none.${kind}`)}</h1>
           <p className="page-sub">
             <SupportLine />
+          </p>
+          <p className="page-sub">
+            <a className="ac-link" href={brand.supportUrl}>
+              {brand.name}
+            </a>
+            {" · "}
+            <a className="ac-link" href={brand.sourceUrl}>
+              Based on {brand.upstreamName} (AGPL-3.0)
+            </a>
           </p>
         </header>
       </main>

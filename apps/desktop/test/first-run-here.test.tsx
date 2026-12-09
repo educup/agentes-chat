@@ -84,7 +84,7 @@ async function firstRun(scenario: Scenario, check: (screen: Screen) => Promise<v
         </I18nextProvider>,
       ),
     );
-    // Whether this build runs agentes.chat here arrives from the host first.
+    // Whether this build runs EducUp Chat here arrives from the host first.
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
     await check(screenOf(el, { opened, tailscale, signIns, choices, host }));
   } finally {
@@ -164,7 +164,7 @@ async function toSetup(screen: Screen) {
 describe("Sign in first", () => {
   test("Google, Apple or email in this window, the other ways under it, and the install as the last line", () =>
     firstRun("first", async ({ el, press, title, lead, signIns }) => {
-      expect(title()).toBe("Welcome to agentes.chat");
+      expect(title()).toBe("Welcome to EducUp Chat");
       expect(lead()).toBe("Your team of AI agents, working with you in the chat.");
       expect([...el.querySelectorAll(".dk-welcome__signin button")].map((b) => b.textContent)).toEqual([
         "Continue with Google",
@@ -216,7 +216,7 @@ describe("Sign in first", () => {
       async ({ el, press, host }) => {
         await until(() => el.querySelector(".dk-welcome__found"));
         const found = el.querySelector(".dk-welcome__found") as HTMLElement;
-        expect(found.querySelector("b")?.textContent).toBe("agentes.chat is on your network");
+        expect(found.querySelector("b")?.textContent).toBe("EducUp Chat is on your network");
         expect(found.querySelector("small")?.textContent).toBe("agentes.tail1234.ts.net");
         // Tailscale's own mark, bare in the rows' icon column: never a tile (ADR 0265 §6).
         expect(found.querySelector(".dk-first__glyph svg.dk-tailscale")).not.toBeNull();
@@ -249,15 +249,15 @@ describe("Sign in first", () => {
     );
   });
 
-  test("Add a workspace, signed in to agentes.chat here already: making one is the button", () => {
+  test("Add a workspace, signed in to EducUp Chat here already: making one is the button", () => {
     const chosen: (string | undefined)[] = [];
     return firstRun(
       "first",
       async ({ press, button }) => {
-        await until(() => button("Create a workspace on agentes.chat"));
+        await until(() => button("Create a workspace on EducUp Chat"));
         expect(button("Continue with Google")).toBeUndefined();
         expect(button("Create one")).toBeUndefined();
-        await press("Create a workspace on agentes.chat");
+        await press("Create a workspace on EducUp Chat");
         expect(chosen).toEqual(["/onboarding"]);
       },
       { host: adding(true, chosen) },
@@ -301,7 +301,7 @@ describe("Add a workspace: the way back", () => {
 });
 
 /**
- * The first run opened by the site's "Add workspace" over agentes.chat open in the window, with agentes.chat signed in
+ * The first run opened by the site's "Add workspace" over EducUp Chat open in the window, with EducUp Chat signed in
  * here or not. `hides`: each time the layer stepped aside.
  */
 function adding(cloud: boolean, chosen: (string | undefined)[], hides: number[] = []) {
@@ -335,7 +335,7 @@ describe("A server by its address", () => {
         "Check the address, something like agentes.example.com.",
       );
       await press("Back");
-      expect(title()).toBe("Welcome to agentes.chat");
+      expect(title()).toBe("Welcome to EducUp Chat");
     }));
 
   test("installing for the team: two steps with the command, the words to send, and its address after", async () => {
@@ -581,7 +581,7 @@ describe("Run on this Mac, in three steps", () => {
         // It leads here: the phone's code, without Tailscale's step on the phone.
         await until(() => step() === "done");
         expect([...el.querySelectorAll(".dk-first__numbered > li > b")].map((b) => b.textContent)).toEqual([
-          "Install the agentes.chat app",
+          "Install the EducUp Chat app",
           "Point the camera at the code",
         ]);
         await until(() => el.querySelector(".dk-first__addr b")?.textContent === "agentes.example.com");
@@ -644,7 +644,7 @@ describe("Run on this Mac, in three steps", () => {
     );
   });
 
-  test("Do it later: agentes.chat only on this Mac, no access step", () =>
+  test("Do it later: EducUp Chat only on this Mac, no access step", () =>
     firstRun(
       "first",
       async (screen) => {
@@ -718,7 +718,7 @@ describe("Setting everything up", () => {
           ]),
         ).toEqual([
           ["Making room for your data", "done"],
-          ["Turning agentes.chat on", "done"],
+          ["Turning EducUp Chat on", "done"],
           ["Creating your account", "active"],
           ["Calling your agents", "todo"],
           ["Turning on access from anywhere", "todo"],
@@ -736,11 +736,11 @@ describe("Setting everything up", () => {
       async (screen) => {
         const { el, foot } = screen;
         await toSetup(screen);
-        await until(() => stepOf(el, "Turning agentes.chat on")?.dataset.state === "active");
+        await until(() => stepOf(el, "Turning EducUp Chat on")?.dataset.state === "active");
         setSystemTime(new Date(Date.now() + 31_000));
         try {
-          await until(() => stepOf(el, "Turning agentes.chat on")?.querySelector(".dk-fr__steptime"));
-          const step = stepOf(el, "Turning agentes.chat on") as HTMLElement;
+          await until(() => stepOf(el, "Turning EducUp Chat on")?.querySelector(".dk-fr__steptime"));
+          const step = stepOf(el, "Turning EducUp Chat on") as HTMLElement;
           expect(step.querySelector(".dk-fr__steptime")?.textContent).toBe("0:31");
           expect(step.querySelector(".dk-fr__steptime")?.getAttribute("aria-hidden")).toBe("true");
           expect(step.querySelector(".dk-fr__stepline")?.textContent).toBe(
@@ -818,10 +818,10 @@ describe("Setting everything up", () => {
         const { el, button, press, foot, step, title } = screen;
         await toSetup(screen);
         await until(() => button("Try again"));
-        const failed = stepOf(el, "Turning agentes.chat on") as HTMLElement;
+        const failed = stepOf(el, "Turning EducUp Chat on") as HTMLElement;
         expect(failed.dataset.state).toBe("failed");
         expect(failed.querySelector(".dk-honest")?.textContent).toBe(
-          "agentes.chat didn't start on this Mac. Copy details",
+          "EducUp Chat didn't start on this Mac. Copy details",
         );
         // The title says how it ended, never that it is still getting ready.
         expect(title()).toBe("Setup didn't finish");
@@ -940,7 +940,7 @@ describe("Setting everything up", () => {
 });
 
 describe("Done, take it to your phone", () => {
-  test("the code beside its three steps, the address with Copy, and Open agentes.chat the one way on", async () => {
+  test("the code beside its three steps, the address with Copy, and Open EducUp Chat the one way on", async () => {
     const copied: string[] = [];
     const clipboard = Object.getOwnPropertyDescriptor(window.navigator, "clipboard");
     Object.defineProperty(window.navigator, "clipboard", {
@@ -965,7 +965,7 @@ describe("Done, take it to your phone", () => {
             "QR code to sign in on your phone",
           );
           expect([...el.querySelectorAll(".dk-first__numbered > li > b")].map((b) => b.textContent)).toEqual([
-            "Install the agentes.chat app",
+            "Install the EducUp Chat app",
             "Install Tailscale and sign in with the same account",
             "Point the camera at the code",
           ]);
@@ -974,9 +974,9 @@ describe("Done, take it to your phone", () => {
           await press("Copy");
           await until(() => button("Copied"));
           expect(copied).toEqual(["https://ana-mac.tail1234.ts.net"]);
-          // One button: opening agentes.chat is also how the phone is left for later.
-          expect(foot()).toEqual(["Open agentes.chat"]);
-          await press("Open agentes.chat");
+          // One button: opening EducUp Chat is also how the phone is left for later.
+          expect(foot()).toEqual(["Open EducUp Chat"]);
+          await press("Open EducUp Chat");
           await until(() => host.layer.route === null);
         },
         { here: { pace: 10 } },
@@ -1079,7 +1079,7 @@ describe("Run here as it already is", () => {
   test("running here already: one sentence, never its address, and Open it", () =>
     firstRun("here", async ({ press, title, lead, button }) => {
       await press("Run free on this Mac");
-      await until(() => title() === "agentes.chat already runs on this Mac");
+      await until(() => title() === "EducUp Chat already runs on this Mac");
       expect(lead()).toBe("This app runs it. Open it to sign in.");
       expect(button("Open it")).toBeTruthy();
     }));

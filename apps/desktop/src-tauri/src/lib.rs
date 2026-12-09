@@ -11,6 +11,7 @@
 mod address;
 mod always_on;
 mod app_icon;
+mod brand;
 mod app_layer;
 mod background;
 mod bench;

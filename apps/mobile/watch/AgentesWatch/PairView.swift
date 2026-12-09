@@ -10,10 +10,10 @@ struct PairView: View {
       VStack(spacing: 10) {
         AgentFaceView(look: .sky, size: 64, mode: .think, seed: 3, formingSince: since)
           .padding(.top, 8)
-        Text(verbatim: "agentes.chat")
+        Text(verbatim: "EducUp Chat")
           .font(Brand.wordmark(22))
           .foregroundStyle(.white)
-        Text("Open agentes.chat on your iPhone and sign in. The watch comes in with it.")
+        Text("Open EducUp Chat on your iPhone and sign in. The watch comes in with it.")
           .font(Brand.line)
           .foregroundStyle(.secondary)
           .multilineTextAlignment(.center)

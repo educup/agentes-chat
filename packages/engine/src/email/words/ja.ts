@@ -1,3 +1,4 @@
+import { brand } from "@agenteschat/i18n/brand";
 import type { EmailWords } from "./index";
 
 /**
@@ -8,33 +9,33 @@ import type { EmailWords } from "./index";
 export const words: EmailWords = {
   sentBy: (host) =>
     host
-      ? ["このメールは ", { nobr: host }, " の agentes.chat サーバーから送信されました。"]
-      : "このメールは agentes.chat から送信されました。",
+      ? ["このメールは ", { nobr: host }, ` の ${brand.name} サーバーから送信されました。`]
+      : `このメールは ${brand.name} から送信されました。`,
   fallback: "ボタンが動かない場合は、このアドレスをブラウザにコピーしてください:",
   role: { owner: "オーナー", member: "メンバー" },
   anAgent: "エージェント",
   someone: "誰か",
   verify: {
-    subject: "agentes.chat のメールアドレスを確認してください",
+    subject: `${brand.name} のメールアドレスを確認してください`,
     preheader: "ワンクリックでこのアドレスを確認できます。リンクの有効期限は1時間です。",
     headline: "メールアドレスを確認してください",
     body: "あと一歩です。このアドレスがあなたのものか確認してください。",
     button: "メールアドレスを確認",
     small: "リンクの有効期限は1時間です。登録した覚えがない場合は、このメールを無視してください。",
-    why: "このアドレスで agentes.chat に登録があったため、このメールをお送りしています。",
+    why: `このアドレスで ${brand.name} に登録があったため、このメールをお送りしています。`,
   },
   reset: {
-    subject: "agentes.chat のパスワードを再設定してください",
+    subject: `${brand.name} のパスワードを再設定してください`,
     preheader: "新しいパスワードを設定してください。リンクの有効期限は1時間です。",
     headline: "新しいパスワードを設定",
     body: "このアドレスのパスワード再設定のリクエストを受け付けました。",
     button: "新しいパスワードを設定",
     note: "心当たりがない場合は、このメールを無視してください。パスワードは変わりません。",
     small: "リンクの有効期限は1時間です。",
-    why: "agentes.chat でこのアドレスのパスワード再設定がリクエストされたため、このメールをお送りしています。",
+    why: `${brand.name} でこのアドレスのパスワード再設定がリクエストされたため、このメールをお送りしています。`,
   },
   invitation: {
-    subject: "agentes.chat のワークスペースに招待されました",
+    subject: `${brand.name} のワークスペースに招待されました`,
     preheader: "7日以内に、このメールアドレスで承諾してください。",
     headline: "ワークスペースに招待されました",
     body: (inviter, email, org, role) =>
@@ -46,7 +47,7 @@ export const words: EmailWords = {
       ...(agents ? [...agents, " と一緒に働きます。"] : []),
     ],
     more: (n) => `ほか${n}件`,
-    what: "agentes.chat は、人と AI エージェントが一緒に働く場所です。",
+    what: `${brand.name} は、人と AI エージェントが一緒に働く場所です。`,
     arrive:
       "参加すると、自分のエージェントを作ります。あなたの AI が、いちばん時間を取られている作業を見つけて、それを任せるエージェントを提案します。",
     noteFrom: (inviter, note) => [{ b: inviter ? `${inviter}: ` : "メッセージ: " }, `「${note}」`],
@@ -57,8 +58,8 @@ export const words: EmailWords = {
     personal: {
       body: (inviter, email) =>
         inviter
-          ? [{ b: inviter }, `${email ? ` (${email})` : ""} から、agentes.chat の個人ワークスペースに招待されました。`]
-          : "agentes.chat の個人ワークスペースに招待されました。",
+          ? [{ b: inviter }, `${email ? ` (${email})` : ""} から、${brand.name} の個人ワークスペースに招待されました。`]
+          : `${brand.name} の個人ワークスペースに招待されました。`,
       why: () =>
         "誰かがこのアドレスを個人ワークスペースに招待したため、このメールをお送りしています。心当たりがなければ無視してください。承諾するまで何も起こりません。",
     },
@@ -96,29 +97,29 @@ export const words: EmailWords = {
     },
   },
   waitlist: {
-    subject: "agentes.chat の待機リストへの登録を確認してください",
+    subject: `${brand.name} の待機リストへの登録を確認してください`,
     preheader: "ワンクリックで登録が確定します。",
     headline: "待機リストへの登録を確認",
     body: (email) =>
       email
-        ? [{ b: email }, " を agentes.chat の待機リストに追加するリクエストを受け付けました。"]
-        : "このアドレスを agentes.chat の待機リストに追加するリクエストを受け付けました。",
-    approve: "agentes.chat では、大事なことは人が承認するまで何も起こりません。このリクエストも同じです。",
+        ? [{ b: email }, ` を ${brand.name} の待機リストに追加するリクエストを受け付けました。`]
+        : `このアドレスを ${brand.name} の待機リストに追加するリクエストを受け付けました。`,
+    approve: `${brand.name} では、大事なことは人が承認するまで何も起こりません。このリクエストも同じです。`,
     button: "メールアドレスを確認",
     small:
       "リンクの有効期限は48時間です。心当たりがない場合は、このメールを無視してください。クリックしない限り、アドレスがリストに載ることはありません。",
-    why: "このアドレスが agentes.chat の待機リストに入力されたため、このメールをお送りしています。",
+    why: `このアドレスが ${brand.name} の待機リストに入力されたため、このメールをお送りしています。`,
   },
   earlyAccess: {
-    subject: "agentes.chat への招待が届きました",
+    subject: `${brand.name} への招待が届きました`,
     preheader: (days) => `${days}日以内に、このメールアドレスでアカウントを作成してください。`,
     headline: "利用の準備ができました",
-    body: (email) => [{ b: email }, " で agentes.chat のアカウントとワークスペースを作成できるようになりました。"],
-    what: "agentes.chat は、人と AI エージェントが一緒に働く場所です。",
+    body: (email) => [{ b: email }, ` で ${brand.name} のアカウントとワークスペースを作成できるようになりました。`],
+    what: `${brand.name} は、人と AI エージェントが一緒に働く場所です。`,
     button: "アカウントを作成",
     small: (days) =>
       `リンクの有効期限は${days}日間で、このアドレス専用です。パスワードで登録するか、同じアドレスの Google、GitHub、Apple で登録してください。`,
-    why: "このアドレスが agentes.chat の待機リストに登録されているか、agentes.chat に招待されたため、このメールをお送りしています。登録するまで何も起こりません。",
+    why: `このアドレスが ${brand.name} の待機リストに登録されているか、${brand.name} に招待されたため、このメールをお送りしています。登録するまで何も起こりません。`,
   },
   earlyAccessAllowed: {
     subject: "自分のワークスペースを作成できるようになりました",
@@ -127,10 +128,10 @@ export const words: EmailWords = {
     body: (email) => [
       "今お持ちのアカウント ",
       { b: email },
-      " で、agentes.chat に自分のワークスペースを作成できるようになりました。",
+      ` で、${brand.name} に自分のワークスペースを作成できるようになりました。`,
     ],
     button: "ワークスペースを作成",
-    why: "このアカウントに agentes.chat の早期アクセスが付与されたため、このメールをお送りしています。",
+    why: `このアカウントに ${brand.name} の早期アクセスが付与されたため、このメールをお送りしています。`,
   },
   budget: {
     subject: {
@@ -207,7 +208,7 @@ export const words: EmailWords = {
     },
     button: { ai: "AI を接続", task: "最初のタスクを渡す", create: "エージェントを作成" },
     why: (org) =>
-      `agentes.chat で ${org} のオーナーであるため、このメールをお送りしています。このコンピューターについてのメールはこれだけです。`,
+      `${brand.name} で ${org} のオーナーであるため、このメールをお送りしています。このコンピューターについてのメールはこれだけです。`,
     personal: {
       body: () =>
         "お待たせしました。あなたのエージェントのコンピューターは起動済みで設定も完了し、エージェントごとに専用のユーザーがあります。昼も夜も起動したままなので、エージェントはいつでも作業できます。",
@@ -215,7 +216,7 @@ export const words: EmailWords = {
         task: ["最初のタスクを渡す", "どれかのエージェントとの会話を開いて、してほしいことを伝えてください。"],
       },
       why: () =>
-        "agentes.chat のこのワークスペースはあなたのものであるため、このメールをお送りしています。このコンピューターについてのメールはこれだけです。",
+        `${brand.name} のこのワークスペースはあなたのものであるため、このメールをお送りしています。このコンピューターについてのメールはこれだけです。`,
     },
   },
   joinRequest: {
@@ -264,7 +265,7 @@ export const words: EmailWords = {
       small: "間違いだと思う場合は、そのワークスペースの人にメールで招待してもらってください。",
     },
     why: (org) =>
-      `このアドレスから agentes.chat の ${org} への参加がリクエストされたため、このメールをお送りしています。`,
+      `このアドレスから ${brand.name} の ${org} への参加がリクエストされたため、このメールをお送りしています。`,
     personal: {
       joined: { body: (who) => `${who} がリクエストを承認しました。これでワークスペースに参加しています。` },
       invited: { body: (who) => `${who} がワークスペースへの参加リクエストを承認しました。` },
@@ -274,21 +275,21 @@ export const words: EmailWords = {
         small: "間違いだと思う場合は、その人にメールで招待してもらってください。",
       },
       why: () =>
-        "このアドレスから agentes.chat の個人ワークスペースへの参加がリクエストされたため、このメールをお送りしています。",
+        `このアドレスから ${brand.name} の個人ワークスペースへの参加がリクエストされたため、このメールをお送りしています。`,
     },
   },
   joinCode: {
-    subject: (code) => `agentes.chat の確認コード: ${code}`,
+    subject: (code) => `${brand.name} の確認コード: ${code}`,
     preheader: "ページに入力すると参加をリクエストできます。有効期限は10分です。",
     headline: "確認コード",
     body: (org) => ["このコードをページに入力すると、", { b: org }, " への参加をリクエストできます。"],
     small: "有効期限は10分です。心当たりがない場合は、このメールを無視してください。",
     why: (org) =>
-      `agentes.chat の ${org} への参加リクエストでこのアドレスが入力されたため、このメールをお送りしています。`,
+      `${brand.name} の ${org} への参加リクエストでこのアドレスが入力されたため、このメールをお送りしています。`,
     personal: {
       body: () => "このコードをページに入力すると、このワークスペースへの参加をリクエストできます。",
       why: () =>
-        "agentes.chat の個人ワークスペースへの参加リクエストでこのアドレスが入力されたため、このメールをお送りしています。",
+        `${brand.name} の個人ワークスペースへの参加リクエストでこのアドレスが入力されたため、このメールをお送りしています。`,
     },
   },
   deletionCode: {
@@ -301,8 +302,8 @@ export const words: EmailWords = {
       " がリセットされます。エージェント、会話、ファイル、メモリはすぐに完全に消去され、新しいワークスペースとして始まります。",
     ],
     whyReset: (org) =>
-      `このメールは、あなたのアカウントが agentes.chat の ${org} のリセットをリクエストしたため送信されました。`,
-    preheader: "agentes.chat に入力して確定してください。有効期限は10分です。",
+      `このメールは、あなたのアカウントが ${brand.name} の ${org} のリセットをリクエストしたため送信されました。`,
+    preheader: `${brand.name} に入力して確定してください。有効期限は10分です。`,
     headline: "確認コード",
     workspace: (org) => [
       "このコードを入力すると、ワークスペース ",
@@ -322,9 +323,8 @@ export const words: EmailWords = {
     noSupport:
       "有効期限は10分で、このコードがなければ何も削除されません。心当たりがない場合は、コードを誰にも教えず、このサーバーの管理者に知らせてください。",
     whyWorkspace: (org) =>
-      `あなたのアカウントから agentes.chat の ${org} の削除がリクエストされたため、このメールをお送りしています。`,
-    whyAccount:
-      "あなたのアカウントから agentes.chat のアカウント削除がリクエストされたため、このメールをお送りしています。",
+      `あなたのアカウントから ${brand.name} の ${org} の削除がリクエストされたため、このメールをお送りしています。`,
+    whyAccount: `あなたのアカウントから ${brand.name} のアカウント削除がリクエストされたため、このメールをお送りしています。`,
     personal: {
       workspace: (org) => [
         "このコードを入力すると、あなたのワークスペース ",
@@ -336,7 +336,7 @@ export const words: EmailWords = {
   emailChange: {
     code: {
       subject: (code) => `メールアドレス変更の確認コード: ${code}`,
-      preheader: "agentes.chat に入力して確定してください。有効期限は10分です。",
+      preheader: `${brand.name} に入力して確定してください。有効期限は10分です。`,
       headline: "確認コード",
       body: (email, newEmail) => [
         "このコードを入力すると、アカウント ",
@@ -352,19 +352,19 @@ export const words: EmailWords = {
       ],
       noSupport:
         "有効期限は10分で、このコードがなければメールアドレスは変わりません。心当たりがない場合は、コードを誰にも教えず、このサーバーの管理者に知らせてください。",
-      why: "あなたのアカウントから agentes.chat のメールアドレス変更がリクエストされたため、このメールをお送りしています。",
+      why: `あなたのアカウントから ${brand.name} のメールアドレス変更がリクエストされたため、このメールをお送りしています。`,
     },
     link: {
-      subject: "agentes.chat の新しいメールアドレスを確認してください",
+      subject: `${brand.name} の新しいメールアドレスを確認してください`,
       preheader: "クリックすると、これからはこのアドレスでログインします。リンクの有効期限は1時間です。",
       headline: "新しいメールアドレスを確認してください",
       body: "あと一歩です。このアドレスがあなたのものか確認してください。確認後は、このアドレスでアカウントにログインします。",
       button: "新しいメールアドレスを確認",
       small: "リンクの有効期限は1時間です。心当たりがない場合は、このメールを無視してください。",
-      why: "agentes.chat のアカウントでこのアドレスを使うリクエストがあったため、このメールをお送りしています。",
+      why: `${brand.name} のアカウントでこのアドレスを使うリクエストがあったため、このメールをお送りしています。`,
     },
     changed: {
-      subject: "agentes.chat アカウントのメールアドレスが変更されました",
+      subject: `${brand.name} アカウントのメールアドレスが変更されました`,
       preheader: "心当たりがない場合は、7日以内ならこのアドレスに戻せます。",
       headline: "メールアドレスが変更されました",
       body: (email, newEmail) => [
@@ -378,7 +378,7 @@ export const words: EmailWords = {
         "心当たりがない場合は、7日以内にボタンを押してください。このアドレスに戻し、すべてのセッションをログアウトさせ、AIアプリの接続を解除し、その後に追加されたログイン方法を使えなくします。パスワードも消去され、次のパスワードは「パスワードを忘れた場合」から設定します。",
       button: "自分ではありません",
       small: "ご自身で変更した場合は、何もする必要はありません。",
-      why: "このアドレスが agentes.chat アカウントのメールアドレスだったため、このメールをお送りしています。",
+      why: `このアドレスが ${brand.name} アカウントのメールアドレスだったため、このメールをお送りしています。`,
     },
   },
   deleting: {
@@ -394,10 +394,10 @@ export const words: EmailWords = {
     owner: "気が変わりましたか? それまでに復元してください。",
     button: "ワークスペースを復元",
     member: "間違いの場合は、オーナーに復元を頼んでください。",
-    why: (org) => `agentes.chat の ${org} に参加しているため、このメールをお送りしています。`,
+    why: (org) => `${brand.name} の ${org} に参加しているため、このメールをお送りしています。`,
     personal: {
       member: "間違いの場合は、削除した人に復元を頼んでください。",
-      why: () => "agentes.chat のこのワークスペースに参加しているため、このメールをお送りしています。",
+      why: () => `${brand.name} のこのワークスペースに参加しているため、このメールをお送りしています。`,
     },
   },
   restored: {
@@ -406,27 +406,28 @@ export const words: EmailWords = {
     headline: "ワークスペースが復元されました",
     body: (by, org) => [{ b: by }, " が ", { b: org }, " を復元しました。また使えるようになっています。"],
     button: "ワークスペースを開く",
-    why: (org) => `agentes.chat の ${org} に参加しているため、このメールをお送りしています。`,
+    why: (org) => `${brand.name} の ${org} に参加しているため、このメールをお送りしています。`,
     personal: {
-      why: () => "agentes.chat のこのワークスペースに参加しているため、このメールをお送りしています。",
+      why: () => `${brand.name} のこのワークスペースに参加しているため、このメールをお送りしています。`,
     },
   },
   appConnected: {
-    subject: "agentes.chat のアカウントにアプリが接続されました",
+    subject: `${brand.name} のアカウントにアプリが接続されました`,
     preheader: "1つのワークスペースで、あなたとしてエージェントのタスクを閲覧・送信できます。",
     headline: "アプリが接続されました",
     body: (app, org) => [{ b: app }, " が ", { b: org }, " のあなたのアカウントにアクセスできるようになりました。"],
     note: "接続した覚えがない場合は、すぐに接続を解除してパスワードを変更してください。",
     button: "接続中のアプリを見る",
-    why: (org) => `agentes.chat の ${org} であなたのアカウントにアプリが接続されたため、このメールをお送りしています。`,
+    why: (org) =>
+      `${brand.name} の ${org} であなたのアカウントにアプリが接続されたため、このメールをお送りしています。`,
     personal: {
       body: (app) => [{ b: app }, " が、個人ワークスペースのあなたのアカウントにアクセスできるようになりました。"],
       why: () =>
-        "agentes.chat の個人ワークスペースであなたのアカウントにアプリが接続されたため、このメールをお送りしています。",
+        `${brand.name} の個人ワークスペースであなたのアカウントにアプリが接続されたため、このメールをお送りしています。`,
     },
   },
   accountDeleting: {
-    subject: (day) => `agentes.chat のアカウントは ${day}に削除されます`,
+    subject: (day) => `${brand.name} のアカウントは ${day}に削除されます`,
     preheader: "考え直せる期間は7日間です。",
     headline: "アカウントを削除しています",
     body: (email, day, time) => [
@@ -441,10 +442,10 @@ export const words: EmailWords = {
     ],
     undo: "考え直しましたか？その日より前にログインして、「復元」を押してください。",
     button: "ログインして復元",
-    why: "このアドレスに agentes.chat のアカウントがあるため、このメールをお送りしています。",
+    why: `このアドレスに ${brand.name} のアカウントがあるため、このメールをお送りしています。`,
   },
   accountDeleted: {
-    subject: "agentes.chat のアカウントが削除されました",
+    subject: `${brand.name} のアカウントが削除されました`,
     preheader: "すべての端末からログアウトされ、今後ログインすることはできません。",
     headline: "アカウントが削除されました",
     body: (email) => ["アカウント ", { b: email }, " を削除しました。"],
@@ -455,7 +456,7 @@ export const words: EmailWords = {
     ],
     support: (address) => ["心当たりがない場合は、", { mail: address }, " までご連絡ください。"],
     noSupport: "心当たりがない場合は、このサーバーの管理者に知らせてください。",
-    why: "このアドレスで agentes.chat のアカウントが作成されていたため、このメールをお送りしています。",
+    why: `このアドレスで ${brand.name} のアカウントが作成されていたため、このメールをお送りしています。`,
   },
   autonomy: {
     subject: (day, stalls, noise) => `${day} のエージェント: 停滞 ${stalls} 件、空回り ${noise} 件`,
@@ -566,7 +567,7 @@ export const words: EmailWords = {
   },
   planWaiting: {
     subject: "チームが待っています",
-    preheader: "ワークスペースの準備ができました。開始にはagentes.chatのプランが必要です。",
+    preheader: `ワークスペースの準備ができました。開始には${brand.name}のプランが必要です。`,
     headline: "チームが待っています",
     body: (agents, channels, routines) => {
       const a = `エージェント${agents}体`;
@@ -576,7 +577,7 @@ export const words: EmailWords = {
         ? `${a}、${c}、${r}の準備ができています。開始にはagentes.chatのプランが必要です。`
         : `${a}、${c}の準備ができています。開始にはagentes.chatのプランが必要です。`;
     },
-    button: "agentes.chatのプランを見る",
+    button: `${brand.name}のプランを見る`,
     why: (org) => `agentes.chatで${org}を管理しているため、このメールをお送りしています。このお知らせは2回だけです。`,
     personal: {
       subject: "エージェントが待っています",
@@ -587,7 +588,7 @@ export const words: EmailWords = {
         return `${routines > 0 ? `${a}と${r}` : a}の準備ができています。あとはagentes.chatのプランだけです。`;
       },
       why: () =>
-        "agentes.chatのこのワークスペースはあなたのものであるため、このメールをお送りしています。このお知らせは2回だけです。",
+        `${brand.name}のこのワークスペースはあなたのものであるため、このメールをお送りしています。このお知らせは2回だけです。`,
     },
     picked: {
       first: {
@@ -633,7 +634,7 @@ export const words: EmailWords = {
     },
   },
   githubLinked: {
-    subject: "agentes.chat アカウントに GitHub アカウントが連携されました",
+    subject: `${brand.name} アカウントに GitHub アカウントが連携されました`,
     preheader: "心当たりがなければ、7 日間は連携を解除できます。",
     headline: "GitHub アカウントが連携されました",
     body: (login, day, time) => [
@@ -645,11 +646,11 @@ export const words: EmailWords = {
       "心当たりがない場合は、7 日以内にボタンを押してください。GitHub アカウントの連携が解除され、あなたのアカウントのすべてのセッションがサインアウトされます。",
     button: "自分ではありません",
     small: "ご自身で連携した場合は、何もする必要はありません。",
-    why: "agentes.chat アカウントに GitHub アカウントが連携されたため、このメールをお送りしています。",
+    why: `${brand.name} アカウントに GitHub アカウントが連携されたため、このメールをお送りしています。`,
   },
   surface: {
     linked: {
-      subject: (surface) => `${surface} が agentes.chat アカウントに連携されました`,
+      subject: (surface) => `${surface} が ${brand.name} アカウントに連携されました`,
       preheader: "これからはアシスタントがそちらで返信します。心当たりがなければ連携を解除してください。",
       headline: (surface) => `${surface} が連携されました`,
       body: (surface, display, org) => [
@@ -662,20 +663,20 @@ export const words: EmailWords = {
         "心当たりがありませんか？連携を解除してください。そこからのメッセージはすぐにアカウントに届かなくなります。",
       button: "連携を解除",
       small: "ご自身で行った場合は何もする必要はありません。連携はいつでも設定から解除できます。",
-      why: (surface) => `${surface} が agentes.chat アカウントに連携されたため、このメールをお送りしています。`,
+      why: (surface) => `${surface} が ${brand.name} アカウントに連携されたため、このメールをお送りしています。`,
       picture: "スマートフォンでも話せるアシスタント",
     },
     unlinked: {
-      subject: (surface) => `${surface} と agentes.chat アカウントの連携が解除されました`,
+      subject: (surface) => `${surface} と ${brand.name} アカウントの連携が解除されました`,
       preheader: "相手側の ID が変わりました。ご自身なら設定からもう一度連携してください。",
       headline: (surface) => `${surface} の連携が解除されました`,
       body: (surface, display) => [{ b: display }, `（${surface}）は ID が変わったため連携が解除されました。`],
       small: "ご自身なら設定からもう一度連携してください。",
-      why: (surface) => `${surface} が agentes.chat アカウントに連携されていたため、このメールをお送りしています。`,
+      why: (surface) => `${surface} が ${brand.name} アカウントに連携されていたため、このメールをお送りしています。`,
       picture: "スマートフォンからは外れたアシスタント",
     },
     request: {
-      subject: (surface) => `${surface} を agentes.chat アカウントに連携するリクエストが届きました`,
+      subject: (surface) => `${surface} を ${brand.name} アカウントに連携するリクエストが届きました`,
       preheader: "たった今ご自身で依頼した場合にのみ、アプリで確認してください。",
       headline: (surface) => `${surface} をアカウントに連携しますか？`,
       body: (surface, display) => [
@@ -688,7 +689,7 @@ export const words: EmailWords = {
       small:
         "このリクエストは 10 分間有効で、入力できるのは 1 回だけです。心当たりがなければ、このメールは無視してください。何も連携されません。",
       why: (surface) =>
-        `${surface} でどなたかが agentes.chat アカウントの連携を依頼したため、このメールをお送りしています。`,
+        `${surface} でどなたかが ${brand.name} アカウントの連携を依頼したため、このメールをお送りしています。`,
     },
     shared: {
       subject: (surface) => `お使いの ${surface} に別のアカウントが連携されました`,
@@ -696,30 +697,30 @@ export const words: EmailWords = {
       headline: (surface) => `${surface} に別のアカウントが連携されました`,
       body: (surface, display) => [
         { b: display },
-        `（${surface}）はあなたのアシスタントと話せます。たった今、別の agentes.chat アカウントにも連携されました。そこから書く人が、どのアカウントと話すかを選びます。`,
+        `（${surface}）はあなたのアシスタントと話せます。たった今、別の ${brand.name} アカウントにも連携されました。そこから書く人が、どのアカウントと話すかを選びます。`,
       ],
       notYou:
         "心当たりがありませんか？あなたの連携を解除してください。そこからのメッセージはすぐにアカウントに届かなくなります。",
       button: "自分の連携を解除",
       small: "ご自身で行った場合は何もする必要はありません。あなたの連携はこれまでどおり使えます。",
-      why: (surface) => `${surface} が agentes.chat アカウントに連携されているため、このメールをお送りしています。`,
+      why: (surface) => `${surface} が ${brand.name} アカウントに連携されているため、このメールをお送りしています。`,
     },
     code: {
       preheader: "チャットに入力するとアカウントを作成できます。有効期限は10分です。",
       body: (surface, display) => [
         { b: display },
-        `（${surface}）が、このアドレスで agentes.chat アカウントの作成を依頼しました。ご本人であれば、そちらのチャットにこのコードを入力してください。`,
+        `（${surface}）が、このアドレスで ${brand.name} アカウントの作成を依頼しました。ご本人であれば、そちらのチャットにこのコードを入力してください。`,
       ],
       onlyYou:
         "心当たりがない場合は、このコードを誰にも教えないでください。入力した人が、あなたのアドレスのアカウントを手に入れます。",
       small: "有効期限は10分です。心当たりがなければ、このメールは無視してください。アカウントは作成されません。",
       why: (surface) =>
-        `${surface} でどなたかが agentes.chat アカウントを作成するためにこのアドレスを入力したため、このメールをお送りしています。`,
+        `${surface} でどなたかが ${brand.name} アカウントを作成するためにこのアドレスを入力したため、このメールをお送りしています。`,
     },
   },
   supportReply: {
     subject: "お問い合わせへの回答",
-    preheader: "agentes.chat でご依頼いただいた件についてのお知らせです。",
+    preheader: `${brand.name} でご依頼いただいた件についてのお知らせです。`,
     headline: "お問い合わせへの回答",
     answers: {
       received: "ご依頼を受け取りました。現在確認しています。",
@@ -730,10 +731,10 @@ export const words: EmailWords = {
     },
     from: (host) =>
       host
-        ? ["この回答は ", { nobr: host }, " の agentes.chat サーバーの管理者からお送りしています。"]
-        : "この回答は agentes.chat からお送りしています。",
+        ? ["この回答は ", { nobr: host }, ` の ${brand.name} サーバーの管理者からお送りしています。`]
+        : `この回答は ${brand.name} からお送りしています。`,
     ai: "この回答は AI アシスタントが作成しました。",
     reply: (address) => ["返信する場合は、", { mail: address }, " までご連絡ください。"],
-    why: "agentes.chat でお問い合わせいただいたため、このメールをお送りしています。",
+    why: `${brand.name} でお問い合わせいただいたため、このメールをお送りしています。`,
   },
 };

@@ -1,3 +1,4 @@
+import { brand } from "@agenteschat/i18n/brand";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
@@ -5,7 +6,10 @@ import { defineConfig } from "vite";
 // runner (src/dev/fake-runner.ts); inside Tauri the same bundle talks to the real runners through the
 // Rust shell. `tauri build` runs `vite build` and loads `dist/` from the app bundle (never a remote page).
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    { name: "educup-brand", transformIndexHtml: (html) => html.replaceAll("%EDUCUP_CHAT_NAME%", brand.name) },
+  ],
   // Tauri expects a fixed port in development and relative asset paths in the bundle.
   server: { port: 1420, strictPort: true },
   clearScreen: false,

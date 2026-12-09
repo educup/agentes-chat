@@ -1,0 +1,10 @@
+{
+  "name": "EducUp Chat",
+  "shortName": "EducUp Chat",
+  "color": "#0aa0f5",
+  "siteUrl": "https://chat.educup.io",
+  "supportUrl": "https://educup.io",
+  "sourceUrl": "https://github.com/educup/agentes-chat",
+  "upstreamName": "agentes.chat",
+  "markPath": "/favicon.svg"
+}

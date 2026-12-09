@@ -16,7 +16,7 @@ afterEach(() => {
 
 const signedOut = () => createFakeApi(seedState({ me: null }));
 const OWN = { termsUrl: "https://example.com/terms", privacyUrl: "https://example.com/privacy" };
-/** A server that isn't agentes.chat's, with these legal links of its own. */
+/** A server that isn't EducUp Chat's, with these legal links of its own. */
 const ownServer = (authConfig: Partial<typeof OWN> = {}) =>
   createFakeApi(seedState({ me: null, instance: { cloud: false, url: "https://chat.example.com" }, authConfig }));
 /** agentes.chat Cloud, with the legal links its servers set by default: on another address than this browser's. */
@@ -29,11 +29,11 @@ const cloud = () =>
   );
 
 test("the tab reads a legal page's title while it shows, and what it read before once it's left", async () => {
-  document.title = "agentes.chat";
+  document.title = "EducUp Chat";
   await renderPage(<LegalPage kind="terms" />, { api: signedOut() });
-  expect(document.title).toBe(`${legalDocument("terms", "en").title} · agentes.chat`);
+  expect(document.title).toBe(`${legalDocument("terms", "en").title} · EducUp Chat`);
   cleanup();
-  expect(document.title).toBe("agentes.chat");
+  expect(document.title).toBe("EducUp Chat");
 });
 
 describe("the Terms and the Privacy Policy", () => {

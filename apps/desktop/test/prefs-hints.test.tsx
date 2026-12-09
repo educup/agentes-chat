@@ -452,7 +452,7 @@ describe("Settings › This computer › Server on this computer", () => {
         const links = [...(rowEl(el, "ana-mac.tail1234.ts.net")?.querySelectorAll(".dk-sx__rowlinks button") ?? [])];
         expect(links.map((b) => b.textContent)).toEqual(["Change", "Turn off"]);
         expect(row(el, "On your phone")?.line).toBe(
-          "Install the agentes.chat app and Tailscale with the same account, and point the camera. It signs in by itself.",
+          "Install the EducUp Chat app and Tailscale with the same account, and point the camera. It signs in by itself.",
         );
         expect(el.querySelector(".dk-sx__qr svg")?.getAttribute("aria-label")).toBe("QR code to sign in on the phone");
         // The site's invite page, with the layer out of the way.
@@ -472,7 +472,7 @@ describe("Settings › This computer › Server on this computer", () => {
         expect(rowEl(el, "agentes.example.com")?.querySelector(".dk-logo .ac-icon")).not.toBeNull();
         expect(rowEl(el, "agentes.example.com")?.querySelector(".dk-tailscale")).toBeNull();
         expect(row(el, "On your phone")?.line).toBe(
-          "Install the agentes.chat app and point the camera. It signs in by itself.",
+          "Install the EducUp Chat app and point the camera. It signs in by itself.",
         );
         expect(row(el, "Invite someone from the team")?.line).toBe(
           "Invite them to the workspace. They open it at your address.",
@@ -639,7 +639,7 @@ describe("Settings › This computer › Server on this computer", () => {
         await act(async () => items.find((m) => m.textContent === "Erase and start over")?.click());
         await until(() => document.querySelector('[role="dialog"]:not(.dk-sx)'));
         const dialog = document.querySelector('[role="dialog"]:not(.dk-sx)') as HTMLElement;
-        expect(dialog.textContent).toContain("Erase agentes.chat on this Mac?");
+        expect(dialog.textContent).toContain("Erase EducUp Chat on this Mac?");
         // Its date never breaks at a hyphen (U+2011).
         expect(dialog.textContent).toContain("~/agentes.chat erased 2026‑11‑14");
         expect([...dialog.querySelectorAll("button")].map((b) => b.textContent).filter(Boolean)).toEqual([
@@ -717,7 +717,7 @@ describe("Settings › This computer › Server on this computer", () => {
         await until(() => dialog.querySelector('[role="alert"]'));
         expectFailureInDialog(
           dialog,
-          "Another agentes.chat server is using its folder, so nothing was erased. Stop that server, then try again.",
+          "Another EducUp Chat server is using its folder, so nothing was erased. Stop that server, then try again.",
         );
         await act(async () => buttonIn(dialog, "Erase it")?.click());
         await until(() => !document.querySelector('[role="dialog"]:not(.dk-sx)'));
@@ -790,7 +790,7 @@ describe("Settings › This computer › Folders and tools", () => {
           "Devin CLI",
         ]);
         expect(tools[1]?.hint).toBe(
-          "Tests, builds and other Terminal commands. Each one shows in Activity. Commands run as you. They can read anything you can on this Mac, agentes.chat's database and keys included. Turn them on only for workspaces you trust with all of it.",
+          "Tests, builds and other Terminal commands. Each one shows in Activity. Commands run as you. They can read anything you can on this Mac, EducUp Chat's database and keys included. Turn them on only for workspaces you trust with all of it.",
         );
         // The browser's line said what its ⓘ says: gone.
         expect(row(card, "Browser")?.line).toBeNull();
@@ -903,7 +903,7 @@ describe("Settings › This computer › App settings", () => {
       (el) =>
         row(el, "Let me know when an agent asks for a folder") &&
         row(el, "Open at login")?.hint &&
-        row(cardUnder(el, "Servers and accounts") ?? el, "agentes.chat"),
+        row(cardUnder(el, "Servers and accounts") ?? el, "EducUp Chat"),
       (el) => {
         expect(rows(cardUnder(el, "Notifications") as HTMLElement)).toEqual([
           {
@@ -943,17 +943,17 @@ describe("Settings › This computer › App settings", () => {
       },
     ));
 
-  test("the server here: what the usage switch sends and that changing it restarts agentes.chat sit behind its ⓘ", () =>
+  test("the server here: what the usage switch sends and that changing it restarts EducUp Chat sit behind its ⓘ", () =>
     pane(
       "here",
       <Settings section="app" />,
       (el) =>
-        row(el, "Send anonymous usage statistics to agentes.chat") &&
+        row(el, "Send anonymous usage statistics to EducUp Chat") &&
         row(el, "Reach it from your phone and teammates")?.line === null,
       (el) => {
-        expect(row(el, "Send anonymous usage statistics to agentes.chat")).toEqual({
-          title: "Send anonymous usage statistics to agentes.chat",
-          hint: "Counts such as people, agents, machine sizes, AI tokens used, how much data the agents' browsers send and receive, and how fast the apps open and run. Never messages, files, names or sites. Changing it restarts agentes.chat for a moment.",
+        expect(row(el, "Send anonymous usage statistics to EducUp Chat")).toEqual({
+          title: "Send anonymous usage statistics to EducUp Chat",
+          hint: "Counts such as people, agents, machine sizes, AI tokens used, how much data the agents' browsers send and receive, and how fast the apps open and run. Never messages, files, names or sites. Changing it restarts EducUp Chat for a moment.",
           line: null,
         });
         // The server here has its own section: never in the servers' list.
@@ -970,7 +970,7 @@ describe("Settings › This computer › App settings", () => {
         const reach = () => row(el, "Reach it from your phone and teammates");
         const toggle = () => el.querySelector("#here-reach") as HTMLElement;
         expect(reach()?.hint).toBe(
-          "Through Tailscale, a free private network for your devices, or through an address of your own: your phone and the people you invite open agentes.chat from anywhere.",
+          "Through Tailscale, a free private network for your devices, or through an address of your own: your phone and the people you invite open EducUp Chat from anywhere.",
         );
         // On: the picker opens, the switch stays off until reach is on.
         await act(async () => toggle().click());
@@ -1115,7 +1115,7 @@ describe("App settings › Updates", () => {
         (el) => rowEl(el, "Version 0.6.0")?.querySelector('button[aria-label="More options"]'),
         async (el) => {
           const line =
-            "agentes.chat 0.6.0 · Linux · Ubuntu 26.04 LTS · wayland (GNOME) · WebKitGTK 2.50.4 · Intel (i915) · CPU (chosen) · AppImage";
+            "EducUp Chat 0.6.0 · Linux · Ubuntu 26.04 LTS · wayland (GNOME) · WebKitGTK 2.50.4 · Intel (i915) · CPU (chosen) · AppImage";
           // In the version row's ⋯, not a row of its own.
           const more = rowEl(el, "Version 0.6.0")?.querySelector<HTMLButtonElement>(
             'button[aria-label="More options"]',
@@ -1294,7 +1294,7 @@ describe("App settings: Compatibility mode (Linux)", () => {
       { host: (h) => (h.compat = { on: true, fellBack: true, own: false }) },
     ));
 
-  test("the fallback's way back asks first when agentes.chat starts running here after the window opened", () => {
+  test("the fallback's way back asks first when EducUp Chat starts running here after the window opened", () => {
     const listeners: ((status: LocalServerStatus) => void)[] = [];
     return pane(
       "linux",
@@ -1313,8 +1313,8 @@ describe("App settings: Compatibility mode (Linux)", () => {
         await act(async () => buttonIn(toast() as HTMLElement, "Try the graphics card again")?.click());
         await until(() => document.querySelector('[role="dialog"]:not(.dk-sx)'));
         const dialog = document.querySelector('[role="dialog"]:not(.dk-sx)')?.textContent;
-        expect(dialog).toContain("Reopen agentes.chat?");
-        expect(dialog).toContain("agentes.chat stops on this computer: nobody can use it");
+        expect(dialog).toContain("Reopen EducUp Chat?");
+        expect(dialog).toContain("EducUp Chat stops on this computer: nobody can use it");
         expect(reopened).toBe(0);
       },
       {
@@ -1349,7 +1349,7 @@ describe("App settings: Compatibility mode (Linux)", () => {
         await act(async () => buttonIn(toast() as HTMLElement, "Reopen now")?.click());
         await until(() => document.querySelector('[role="dialog"]:not(.dk-sx)'));
         const dialog = document.querySelector('[role="dialog"]:not(.dk-sx)') as HTMLElement;
-        expect(dialog.textContent).toContain("Reopen agentes.chat?");
+        expect(dialog.textContent).toContain("Reopen EducUp Chat?");
         expect(dialog.textContent).toContain("Agents can't use this computer until the app opens again.");
         expect(reopened).toBe(0);
         await act(async () => buttonIn(dialog, "Reopen now")?.click());
@@ -1397,7 +1397,7 @@ describe("Agents use this computer's internet: what goes through it, by server",
     mayManage: true,
     shareInternet: { on: true, inUse: false },
   } as unknown as ComputerDevice;
-  test("all TCP on agentes.chat; what follows proxy settings on a self-hosted server", async () => {
+  test("all TCP on EducUp Chat; what follows proxy settings on a self-hosted server", async () => {
     for (const [server, has] of [
       [CLOUD_SERVER, "websites, git, SSH, databases and other TCP connections"],
       ["https://agents.example.com", "ignore proxy settings use their usual connection"],
