@@ -8,6 +8,7 @@ import {
   retryInSeconds,
 } from "@agenteschat/adapters";
 import { and, type Database, desc, eq, gte, inArray, isNull, lte, or, schema, sql } from "@agenteschat/db";
+import { brand } from "@agenteschat/i18n/brand";
 import {
   type AuthInfo,
   type CallToolResult,
@@ -620,7 +621,7 @@ export function buildAppsMcpServer(deps: AppsToolDeps, p: AppPrincipal, version:
   const server = new McpServer(
     {
       name: "agentes-chat",
-      title: "agentes.chat",
+      title: brand.name,
       version,
       websiteUrl: urls.issuer,
       icons: [

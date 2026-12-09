@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { brandText } from "../src/brand";
 import {
   HELP,
   HELP_PAGES,
@@ -352,7 +353,18 @@ describe("help pages in every language", () => {
           expect(s.blocks.map(shape)).toEqual(english?.sections[i]?.blocks.map(shape) ?? []);
         });
       }
-      for (const slug of SLUGS) expect(helpDocument(slug, code)).toBe(pages[slug] ?? (HELP.en[slug] as HelpDocument));
+      for (const slug of SLUGS) {
+        const resolved = helpDocument(slug, code);
+        const localized = pages[slug];
+        if (localized) {
+          expect(resolved.title).toBe(brandText(localized.title));
+          expect(resolved.sections.map((section) => section.id)).toEqual(
+            localized.sections.map((section) => section.id),
+          );
+        } else {
+          expect(resolved).toBe(helpDocument(slug, "en"));
+        }
+      }
     });
   }
 });

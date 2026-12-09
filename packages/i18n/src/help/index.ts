@@ -73,15 +73,19 @@ export const HELP: Record<AppLocale, Partial<Record<HelpSlug, HelpDocument>>> = 
   ru: helpRu,
 };
 
+const brandedHelp = new WeakMap<HelpDocument, HelpDocument>();
+
 /** The page in `locale` ("pt-PT" reads pt-BR), or in English where that language has none. */
 export function helpDocument(slug: HelpSlug, locale: string): HelpDocument {
   const doc = HELP[appLocale([locale], true) ?? "en"][slug] ?? helpEn[slug];
+  const cached = brandedHelp.get(doc);
+  if (cached) return cached;
   const prose = (line: string) =>
     line
       .split(/(`[^`]+`)/g)
       .map((part) => (part.startsWith("`") ? part : brandText(part)))
       .join("");
-  return {
+  const branded = {
     ...doc,
     title: prose(doc.title),
     summary: prose(doc.summary),
@@ -93,6 +97,8 @@ export function helpDocument(slug: HelpSlug, locale: string): HelpDocument {
       ),
     })),
   };
+  brandedHelp.set(doc, branded);
+  return branded;
 }
 
 /**
