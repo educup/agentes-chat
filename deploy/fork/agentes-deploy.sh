@@ -22,14 +22,76 @@ case $sha in
 esac
 [ "${#sha}" -eq 40 ] || usage
 
-dir=${AGENTES_DIR:-/opt/agentes}
-cd "$dir"
-dir=$(pwd -P)
-exec 9>"${AGENTES_LOCK:-/run/agentes-deploy.lock}"
-flock -n 9 || { echo "agentes-deploy: another deploy is running" >&2; exit 1; }
-
 say() { echo "agentes-deploy: $*"; }
 fail() { say "$*" >&2; exit 1; }
+
+trusted() {
+  if [ -L "$1" ] || ! test "$2" "$1"; then
+    fail "expected a regular file or directory at $1 (no symlinks)"
+  fi
+  metadata=$(stat -c '%u %a' -- "$1") || fail "cannot inspect permissions on $1"
+  if [ "${metadata% *}" != 0 ] || [ "$((0${metadata#* } & 022))" -ne 0 ]; then
+    fail "$1 must be root-owned and must not be group/world-writable"
+  fi
+}
+
+trusted_directory() {
+  [ "$(realpath -e -- "$1")" = "$1" ] || fail "$1 must be an absolute, canonical directory"
+  parent=$1
+  while [ "$parent" != / ]; do
+    trusted "$parent" -d
+    parent=$(dirname -- "$parent")
+  done
+  trusted / -d
+}
+
+dir=${AGENTES_DIR:-/opt/agentes}
+lock=${AGENTES_LOCK:-/run/agentes-deploy.lock}
+trusted_directory "$dir"
+trusted_directory "$(dirname -- "$lock")"
+if [ -e "$lock" ] || [ -L "$lock" ]; then trusted "$lock" -f; fi
+exec 9>>"$lock"
+trusted "$lock" -f
+flock -n 9 || fail "another deploy is running"
+cd "$dir"
+trusted .env -f
+trusted docker-compose.yml -f
+if [ -e docker-compose.override.yml ] || [ -L docker-compose.override.yml ]; then
+  trusted docker-compose.override.yml -f
+fi
+if [ -e .deploys ] || [ -L .deploys ]; then
+  trusted .deploys -d
+  unsafe=$(find .deploys -mindepth 1 \( ! -uid 0 -o -perm /022 -o ! \( -type d -o -type f \) \) -print -quit)
+  [ -z "$unsafe" ] || fail "untrusted recovery archive entry: $unsafe"
+fi
+
+# The existing project takes its name from /opt/agentes. Profiles come from the
+# explicit env file, and only the two explicitly named Compose files are loaded.
+project=${dir##*/}
+unset COMPOSE_FILE COMPOSE_PROFILES COMPOSE_PROJECT_NAME COMPOSE_ENV_FILES COMPOSE_REMOVE_ORPHANS
+compose() {
+  compose_dir=$1
+  shift
+  if [ -f "$compose_dir/docker-compose.override.yml" ]; then
+    set -- -f "$compose_dir/docker-compose.override.yml" "$@"
+  fi
+  docker compose --project-directory "$dir" -p "$project" --env-file "$compose_dir/.env" \
+    -f "$compose_dir/docker-compose.yml" "$@"
+}
+
+state=.deploys/state.json
+if [ -f "$state" ]; then
+  saved_phase=$(jq -er '.phase' "$state") || fail "unreadable $state; inspect before retrying"
+  case "$saved_phase" in
+    preparing) next_step="inspect any scratch restore and confirm the original stack is still running" ;;
+    quiescing|cutover|installing) next_step="check the live and parked OIDs, reopen the intended database and recover the saved files" ;;
+    testing|rollback|recovering) next_step="keep ingress closed; inspect the journal, database OIDs and saved recovery archives" ;;
+    publishing|reopening_previous) next_step="check the recorded app and ingress; clients may already have written, so do not rewind" ;;
+    *) next_step="inspect the database and service state" ;;
+  esac
+  jq . "$state" >&2
+  fail "unfinished deploy ($saved_phase); $next_step; see FORK.md before clearing $state"
+fi
 
 app=ghcr.io/educup/agentes:sha-$sha
 backup=ghcr.io/educup/agentes-backup:sha-$sha
@@ -39,6 +101,7 @@ saved=
 sealed=0
 report=0
 files=previous
+phase=
 trap 'cleanup' EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
@@ -48,6 +111,27 @@ pg_exec() { docker exec -i "$pg" "$@"; }
 sql() { pg_exec psql -U agentes -d "$1" -XqAt -v ON_ERROR_STOP=1 -c "$2"; }
 admin() { sql postgres "$1"; }
 drop_scratch() { admin "DROP DATABASE IF EXISTS $1" >/dev/null; }
+live_oid() { admin "SELECT oid FROM pg_database WHERE datname = 'agentes'"; }
+
+checkpoint() {
+  active_oid=$(live_oid) && [ -n "$active_oid" ] || return 1
+  state_tmp=$(mktemp .deploys/.state.XXXXXX) || return 1
+  if ! jq -n --arg phase "$1" --arg archive "$saved" --arg project "$project" --arg sha "$sha" \
+    --arg original_oid "$original_oid" --arg active_oid "$active_oid" --arg target_oid "${2:-}" \
+    --arg parked "$parked" --arg staged "$stage" --arg failed_db "$failed_db" \
+    '{phase:$phase,archive:$archive,project:$project,sha:$sha,original_oid:$original_oid,
+      active_oid:$active_oid,target_oid:$target_oid,parked:$parked,staged:$staged,failed_db:$failed_db}' >"$state_tmp" ||
+    ! sync -d "$state_tmp" || ! mv -f "$state_tmp" "$state"; then
+    rm -f "$state_tmp"
+    return 1
+  fi
+  phase=$1
+  sync -d .deploys
+}
+
+close_attempt() {
+  rm -f "$saved/incomplete" "$state" && phase=
+}
 
 unseal() {
   admin 'ALTER DATABASE agentes ALLOW_CONNECTIONS true' || return 1
@@ -55,14 +139,24 @@ unseal() {
 }
 
 cleanup() {
+  case "$phase" in
+    quiescing|cutover|installing|testing)
+      recover_unpublished || say "automatic restart was unsafe or failed; inspect $state before retrying" >&2
+      ;;
+  esac
   if [ "$report" = 1 ]; then
     if [ "$sealed" = 1 ]; then
       unseal || say "could not re-enable connections to agentes; check pg_database from postgres" >&2
     fi
     for scratch in "$clone" "$verify" "$stage"; do
-      drop_scratch "$scratch" || say "could not clean up scratch database $scratch" >&2
+      if ! drop_scratch "$scratch"; then
+        say "could not clean up scratch database $scratch" >&2
+        scratch_error=1
+      fi
     done
+    if [ "$phase" = preparing ] && [ "${scratch_error:-0}" = 0 ]; then close_attempt || :; fi
     say "active files: $files; previous files and recovery archives (if complete): $saved" >&2
+    if [ -f "$state" ]; then say "unfinished deploy checkpoint: $state ($phase)" >&2; fi
     say "databases (name, OID, accepts connections):" >&2
     admin "SELECT datname, oid, datallowconn FROM pg_database WHERE datname = 'agentes' OR datname LIKE 'agentes_%' ORDER BY datname" >&2 || :
   fi
@@ -233,23 +327,46 @@ prune() {
   done <"$work/deploys"
 }
 
-compose_config() {
-  if [ -f "$3" ]; then
-    docker compose --project-directory "$dir" --env-file "$1" -f "$2" -f "$3" config "$4"
-  else
-    docker compose --project-directory "$dir" --env-file "$1" -f "$2" config "$4"
-  fi
-}
-
 loopback_port() {
   jq -er '.services.agentes.ports | select(length == 1) | .[0] |
     select(.host_ip == "127.0.0.1" and .target == 3000 and .protocol == "tcp") |
-    .published | select(test("^[0-9]+$"))' "$1"
+    .published | tostring | select(test("^[0-9]+$"))' "$1"
+}
+
+safe_ingress_config() {
+  jq -e '
+    all(.services | to_entries[];
+      .value.network_mode != "host" and
+      (.key == "caddy" or .key == "tailscale" or
+        all(.value.ports[]?; .host_ip == "127.0.0.1" or .host_ip == "::1")))' "$1" >/dev/null
+}
+
+safe_running_ports() (
+  containers=$(docker ps -q --filter "label=com.docker.compose.project=$project") || exit 1
+  for container in $containers; do
+    docker inspect "$container" >"$work/container.json" || exit 1
+    jq -e --slurpfile config "$1" --arg gate "$2" '
+      .[0] | .Config.Labels["com.docker.compose.service"] as $service |
+      ($config[0].services | has($service)) and
+      .HostConfig.NetworkMode != "host" and
+      (if $service == "caddy" or $service == "tailscale" then $gate = "open"
+       else all(.NetworkSettings.Ports[]? | .[]?;
+         .HostIp == "127.0.0.1" or .HostIp == "::1") end)' "$work/container.json" >/dev/null || exit 1
+  done
+)
+
+verify_app() {
+  app_container=$(compose "$dir" ps -q agentes) && [ -n "$app_container" ] || return 1
+  docker inspect "$app_container" >"$work/app.json" &&
+    jq -e --arg ref "$1" --arg id "$2" --arg port "$3" '
+      length == 1 and (.[0] | .State.Running and .Image == $id and .Config.Image == $ref and
+        ([.NetworkSettings.Ports | to_entries[] | select(.value != null)]
+          == [{key:"3000/tcp",value:[{HostIp:"127.0.0.1",HostPort:$port}]}]))' "$work/app.json" >/dev/null
 }
 
 stop_service() {
   if jq -e --arg svc "$1" '.services | has($svc)' "$active_config" >/dev/null; then
-    docker compose stop "$1"
+    compose "$dir" stop "$1"
   fi
 }
 
@@ -260,7 +377,7 @@ stop_writers() {
 start_services() {
   # Service names come from Compose. Word splitting passes each name as an argument.
   # shellcheck disable=SC2086
-  [ -z "$1" ] || docker compose up -d --no-deps $1
+  [ -z "$1" ] || compose "$dir" up -d --no-deps $1
 }
 
 service_lists() {
@@ -269,10 +386,10 @@ service_lists() {
 }
 
 set_env() {
-  if grep -q "^$1=" "$work/new.env"; then
-    sed -i "s|^$1=.*|$1=$2|" "$work/new.env"
+  if grep -q "^$1=" "$staged/.env"; then
+    sed -i "s|^$1=.*|$1=$2|" "$staged/.env"
   else
-    printf '%s=%s\n' "$1" "$2" >>"$work/new.env"
+    printf '%s=%s\n' "$1" "$2" >>"$staged/.env"
   fi
 }
 
@@ -322,8 +439,9 @@ fi
 say "deploying $sha"
 docker pull -q "$app" >/dev/null
 docker pull -q "$backup" >/dev/null
-pg=$(docker compose ps -q postgres)
-[ -n "$pg" ] || fail "postgres is not running"
+app_id=$(docker image inspect --format '{{.Id}}' "$app")
+pg=$(compose "$dir" ps -q postgres)
+[ -n "$pg" ] || fail "postgres is not running in the explicit Compose project $project"
 journal agentes >"$work/applied" || fail "cannot read the database journal"
 image_journal "$app" >"$work/known.tags" || fail "cannot inspect $app"
 cut -d' ' -f1,2 "$work/known.tags" >"$work/known"
@@ -347,28 +465,38 @@ else
 fi
 pending=$(($(count "$work/known") - $(count "$work/base")))
 
-docker compose config -q || fail "invalid current compose configuration"
-docker compose config --format json >"$work/old.config"
+compose "$dir" config --no-env-resolution --format json >"$work/old.config" ||
+  fail "invalid current compose configuration"
 previous=$(jq -er '.services.agentes.image' "$work/old.config")
+previous_id=$(docker image inspect --format '{{.Id}}' "$previous")
 image_journal "$previous" >"$work/old.tags" || fail "cannot inspect the previous image $previous"
 cut -d' ' -f1,2 "$work/old.tags" >"$work/old.known"
 is_prefix "$work/applied" "$work/old.known" || fail "the current journal is incompatible with the previous image $previous"
 old_port=$(loopback_port "$work/old.config") || fail "current app port must publish only on IPv4 loopback"
+if ! safe_ingress_config "$work/old.config" || ! safe_running_ports "$work/old.config" open; then
+  fail "current project has an unexpected container, host networking or public port outside caddy/tailscale"
+fi
 
-cp -p .env "$work/new.env"
+staged=$work/next
+mkdir "$staged"
+cp -p .env "$staged/.env"
 set_env AGENTES_IMAGE "$app"
 set_env AGENTES_BACKUP_IMAGE "$backup"
 set_env SOURCE_URL "https://github.com/educup/agentes-chat/tree/$sha"
 curl -q -fsSL --connect-timeout 5 --max-time 20 \
-  "https://raw.githubusercontent.com/educup/agentes-chat/$sha/docker-compose.yml" -o "$work/compose.new"
+  "https://raw.githubusercontent.com/educup/agentes-chat/$sha/docker-compose.yml" -o "$staged/docker-compose.yml"
 # next now passes BACKUP_AT directly in compose.
-if ! grep -q 'BACKUP_AT' "$work/compose.new" && [ -f docker-compose.override.yml ]; then
-  cp -p docker-compose.override.yml "$work/override.new"
+if ! grep -q 'BACKUP_AT' "$staged/docker-compose.yml" && [ -f docker-compose.override.yml ]; then
+  cp -p docker-compose.override.yml "$staged/"
 fi
-compose_config "$work/new.env" "$work/compose.new" "$work/override.new" -q ||
+compose "$staged" config -q ||
   fail "invalid staged compose configuration"
-compose_config "$work/new.env" "$work/compose.new" "$work/override.new" --format=json >"$work/new.config"
+compose "$staged" config --no-env-resolution --format json >"$work/new.config"
 new_port=$(loopback_port "$work/new.config") || fail "staged app port must publish only on IPv4 loopback"
+safe_ingress_config "$work/new.config" || fail "staged project publishes a non-loopback port outside caddy/tailscale or uses host networking"
+jq -e --arg app "$app" --arg backup "$backup" '
+  .services.agentes.image == $app and (.services.backup == null or .services.backup.image == $backup)
+' "$work/new.config" >/dev/null || fail "staged image references disagree with the requested SHA"
 for config in old new; do
   jq -eS '[.name, .services.postgres, (.volumes // {} | .pgdata)] | select(.[1] != null)' \
     "$work/$config.config" >"$work/$config.postgres"
@@ -390,11 +518,17 @@ stock=$(admin "SELECT d.datacl IS NULL AND d.datconnlimit = -1 AND d.datdba = cu
 [ "$stock" = t ] || fail "agentes has custom database settings; use an operator-planned restore"
 size=$(sql agentes "SELECT pg_database_size(current_database())")
 budget_size=$size
-if [ "$restore" = 1 ] && [ -f "$candidate/pre.bytes" ]; then
+if [ "$restore" = 1 ]; then
+  if [ ! -f "$candidate/pre.verified" ] || [ ! -f "$candidate/pre.bytes" ]; then
+    fail "$candidate/pre.dump has no verified database size; restore and measure it on an operator machine first (FORK.md)"
+  fi
   candidate_size=$(cat "$candidate/pre.bytes")
   case $candidate_size in
     "" | *[!0-9]*) fail "invalid size metadata for $candidate/pre.dump" ;;
   esac
+  if [ "${#candidate_size}" -gt 15 ] || [ "$candidate_size" -le 0 ]; then
+    fail "invalid size metadata for $candidate/pre.dump"
+  fi
   if [ "$candidate_size" -gt "$budget_size" ]; then budget_size=$candidate_size; fi
 fi
 space_available "$budget_size" || fail "not enough disk for staged databases, two dumps and WAL"
@@ -415,21 +549,20 @@ cp -p .env docker-compose.yml "$saved/"
 if [ -f docker-compose.override.yml ]; then cp -p docker-compose.override.yml "$saved/"; fi
 cp "$work/known.tags" "$saved/new.migrations"
 report=1
+checkpoint preparing || fail "cannot record the deploy checkpoint"
 
 if [ "$restore" = 1 ]; then
   say "checking $candidate/pre.dump in $stage before stopping services"
   restore_stage "$candidate/pre.dump" "$stage" "$work/base" ||
     fail "staged restore failed or its journal differs; the live database and services are untouched"
-  : >"$candidate/pre.verified"
   staged_size=$(sql "$stage" "SELECT pg_database_size(current_database())")
-  printf '%s\n' "$staged_size" >"$candidate/pre.bytes"
   if [ "$staged_size" -gt "$size" ]; then size=$staged_size; fi
   space_available "$size" || fail "not enough disk after staging the restore; live services are untouched"
 fi
 
 if jq -e '.services | has("backup")' "$work/old.config" >/dev/null; then
   say "taking the pre-upgrade S3 backup"
-  docker compose run --rm -T --no-deps backup now
+  compose "$dir" run --rm -T --no-deps backup now
 fi
 
 active_config=$work/old.config
@@ -438,16 +571,55 @@ old_gates=$(sed -n '2p' "$work/old.services")
 new_other=$(sed -n '1p' "$work/new.services")
 new_gates=$(sed -n '2p' "$work/new.services")
 
-resume_original() {
-  say "$*" >&2
-  if [ "$sealed" = 1 ]; then unseal || fail "could not reopen the original database"; fi
-  [ "$(admin "SELECT oid FROM pg_database WHERE datname = 'agentes'")" = "$original_oid" ] ||
-    fail "could not confirm the original database is active; inspect before restarting services"
-  if ! start_services agentes || ! healthy "$old_port" || ! start_services "$old_other" || ! start_services "$old_gates"; then
-    fail "the original database is active on the previous files, but restart failed"
+assert_installed() {
+  compose "$dir" config --no-env-resolution --format json >"$work/installed.config" &&
+    cmp -s "$work/installed.config" "$1"
+}
+
+restart_previous() {
+  install_files "$saved/.env" "$saved/docker-compose.yml" "$saved/docker-compose.override.yml" previous &&
+    assert_installed "$work/old.config" &&
+    hold_if_unsupported "$work/old.tags" &&
+    start_services agentes &&
+    verify_app "$previous" "$previous_id" "$old_port" &&
+    safe_running_ports "$work/old.config" closed &&
+    healthy "$old_port" &&
+    release_if_supported "$work/old.tags" &&
+    start_services "$old_other" &&
+    safe_running_ports "$work/old.config" closed &&
+    checkpoint reopening_previous &&
+    start_services "$old_gates"
+}
+
+# Called on an unexpected exit before ingress was opened. During startup the
+# candidate may already have migrated or written, so never rewind it here.
+recover_unpublished() {
+  interrupted_phase=$phase
+  checkpoint recovering || return 1
+  current_oid=$(live_oid) || return 1
+  if [ "$interrupted_phase" = quiescing ]; then
+    stop_service caddy && stop_service tailscale || return 1
   fi
-  rm -f "$saved/incomplete"
-  fail "the original database and previous version are back online"
+  if [ "$interrupted_phase" = testing ]; then
+    stop_writers || return 1
+    [ "$current_oid" = "$original_oid" ] &&
+      journal agentes >"$work/interrupted.journal" &&
+      cmp -s "$work/interrupted.journal" "$saved/pre.journal" &&
+      catalog agentes >"$work/interrupted.catalog" &&
+      cmp -s "$work/interrupted.catalog" "$saved/pre.catalog" || return 1
+  elif [ "$current_oid" != "$original_oid" ]; then
+    # A manual cutover may already have committed, with the original parked.
+    # No candidate process has started yet. PostgreSQL refuses active sessions
+    # and keeps the outgoing staged copy available for inspection.
+    parked_oid=$(admin "SELECT oid FROM pg_database WHERE datname = '$parked' AND NOT datallowconn") || return 1
+    [ "$current_oid" = "${stage_oid:-}" ] && [ "$parked_oid" = "$original_oid" ] || return 1
+    checkpoint recovering "$original_oid" || return 1
+    sealed=1
+    admin 'ALTER DATABASE agentes ALLOW_CONNECTIONS false' && cutover "$parked" "$failed_db" || return 1
+    sealed=0
+  fi
+  unseal && restart_previous && close_attempt || return 1
+  say "the original database and previous version are back online" >&2
 }
 
 take_pre_snapshot() {
@@ -463,12 +635,16 @@ take_pre_snapshot() {
 }
 
 say "closing public ingress and stopping the app and scheduled backup"
+checkpoint quiescing || fail "cannot record the shutdown checkpoint"
 : >"$saved/incomplete"
-stop_writers || resume_original "could not stop services"
-take_pre_snapshot || resume_original "could not take and verify the frozen pre-upgrade dump"
+stop_writers || fail "could not stop services"
+safe_running_ports "$work/old.config" closed || fail "public ingress did not close"
+take_pre_snapshot || fail "could not take and verify the frozen pre-upgrade dump"
 say "verified $saved/pre.dump"
 if [ "$restore" = 1 ]; then
-  cutover "$stage" "$parked" || resume_original "staged cutover failed"
+  stage_oid=$(admin "SELECT oid FROM pg_database WHERE datname = '$stage'")
+  if [ -z "$stage_oid" ] || ! checkpoint cutover "$stage_oid"; then fail "cannot record the staged database OID"; fi
+  cutover "$stage" "$parked" || fail "staged cutover failed"
   sealed=0
 else
   unseal || fail "could not reopen the database for the new version"
@@ -476,9 +652,8 @@ fi
 
 rollback() {
   say "$1; checking whether the previous version can restart" >&2
-  if [ "$attempted" = 1 ]; then
-    stop_writers || fail "could not stop all writers; inspect before restoring"
-  fi
+  checkpoint rollback || fail "cannot record the rollback checkpoint"
+  stop_writers || fail "could not stop all writers; inspect before restoring"
   journal agentes >"$work/after" || fail "cannot read the journal after startup"
   if ! is_prefix "$work/base" "$work/after" || ! is_prefix "$work/after" "$work/known"; then
     fail "the failed deploy does not explain the current journal; app stopped for inspection"
@@ -486,6 +661,9 @@ rollback() {
 
   if [ "$restore" = 1 ] || ! cmp -s "$work/base" "$work/after"; then
     # Keep the failed state readable offline even after the parked databases are removed.
+    failed_size=$(sql agentes "SELECT pg_database_size(current_database())")
+    if [ "$failed_size" -lt "$budget_size" ]; then failed_size=$budget_size; fi
+    space_available "$failed_size" || fail "not enough disk to archive the failed database; no rollback cutover attempted"
     if ! seal || ! journal "$clone" >"$saved/failed.journal" ||
       ! cmp -s "$saved/failed.journal" "$work/after" || ! dump_clone "$saved/failed.dump" ||
       ! drop_scratch "$clone" || ! verify_dump "$saved/failed.dump" "$saved/failed.journal"; then
@@ -493,9 +671,13 @@ rollback() {
     fi
     if [ "$restore" = 1 ]; then
       # The original database was parked intact by the first cutover.
-      cutover "$parked" "$failed_db" || fail "could not bring back the parked original database"
+      if ! checkpoint rollback "$original_oid" || ! cutover "$parked" "$failed_db"; then
+        fail "could not bring back the parked original database"
+      fi
     else
-      if ! restore_stage "$saved/pre.dump" "$stage" "$saved/pre.journal" || ! cutover "$stage" "$failed_db"; then
+      if ! restore_stage "$saved/pre.dump" "$stage" "$saved/pre.journal" ||
+        ! rollback_oid=$(admin "SELECT oid FROM pg_database WHERE datname = '$stage'") ||
+        [ -z "$rollback_oid" ] || ! checkpoint rollback "$rollback_oid" || ! cutover "$stage" "$failed_db"; then
         fail "could not stage or cut over the pre-upgrade dump; app stopped, current database preserved"
       fi
     fi
@@ -506,37 +688,35 @@ rollback() {
     fi
   fi
 
-  install_files "$saved/.env" "$saved/docker-compose.yml" "$saved/docker-compose.override.yml" previous ||
-    fail "could not restore the previous files"
-  if ! hold_if_unsupported "$work/old.tags" || ! start_services agentes ||
-    ! healthy "$old_port" || ! release_if_supported "$work/old.tags" || ! start_services "$old_other"; then
-    fail "previous files restored, but recovery startup failed; public ingress stays closed"
-  fi
-  start_services "$old_gates" || fail "previous app is healthy, but restarting ingress failed"
+  restart_previous || fail "restart of the previous stack did not finish; see the checkpoint"
   drop_scratch "$failed_db" || say "retained $failed_db; see $saved" >&2
-  rm -f "$saved/incomplete"
+  close_attempt
   prune || say "could not finish archive retention" >&2
   fail "rolled back; the previous version is healthy"
 }
 
-attempted=0
-install_files "$work/new.env" "$work/compose.new" "$work/override.new" "$sha" ||
-  rollback "installing the staged files failed"
+checkpoint installing || fail "cannot record the file installation checkpoint"
+install_files "$staged/.env" "$staged/docker-compose.yml" "$staged/docker-compose.override.yml" "$sha" ||
+  fail "installing the staged files failed"
+assert_installed "$work/new.config" || fail "installed Compose configuration differs from the validated configuration"
 active_config=$work/new.config
-attempted=1
-if ! hold_if_unsupported "$work/known.tags" || ! start_services agentes || ! healthy "$new_port" ||
+checkpoint testing || fail "cannot record the startup checkpoint"
+if ! hold_if_unsupported "$work/known.tags" || ! start_services agentes ||
+  ! safe_running_ports "$work/new.config" closed || ! healthy "$new_port" || ! verify_app "$app" "$app_id" "$new_port" ||
   ! journal agentes >"$work/live" || ! cmp -s "$work/live" "$work/known" ||
-  ! release_if_supported "$work/known.tags" || ! start_services "$new_other"; then
+  ! release_if_supported "$work/known.tags" || ! start_services "$new_other" ||
+  ! safe_running_ports "$work/new.config" closed; then
   rollback "new version did not finish startup and validation"
 fi
 
 # Once starting ingress is attempted, clients may have written. Any error from
 # this point leaves the verified new app and database in place.
+checkpoint publishing || fail "cannot record the public ingress checkpoint"
 start_services "$new_gates" || fail "new app is healthy, but opening ingress failed; the new database stays active"
 if [ "$restore" = 1 ]; then
   drop_scratch "$parked" || say "retained $parked; see $saved" >&2
 fi
-rm -f "$saved/incomplete"
+close_attempt
 prune || say "could not finish archive retention" >&2
 say "live: $app"
 report=0

@@ -15,7 +15,7 @@ on:
         required: false
         type: string
       restore_from_dump:
-        description: "Going back past a migration: restore the newest dump on the server that this commit accepts (everything written since is lost; the current database is dumped first)."
+        description: "Restore a compatible older dump. Later writes leave the live database and are preserved in a fresh dump."
         required: false
         type: boolean
         default: false
