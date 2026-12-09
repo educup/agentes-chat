@@ -39,11 +39,11 @@ const behaviors: Record<string, Behavior> = {
     ...coversRoutes({
       [`POST ${externalRoutes}`]: "assertMayCreatePersonalAgent",
       [`GET ${externalRoutes}`]: "managesExternalAgent",
-      [`GET ${externalRoutes}/{agentId}`]: "managed",
-      [`POST ${externalRoutes}/{agentId}/token`]: "managed",
-      [`DELETE ${externalRoutes}/{agentId}/token`]: "managed",
-      [`PUT ${externalRoutes}/{agentId}/webhook`]: "managed",
-      [`DELETE ${externalRoutes}/{agentId}/connections/{grantId}`]: "managed",
+      [`GET ${externalRoutes}/{agentId}`]: "managedExternalAgent",
+      [`POST ${externalRoutes}/{agentId}/token`]: "managedExternalAgent",
+      [`DELETE ${externalRoutes}/{agentId}/token`]: "managedExternalAgent",
+      [`PUT ${externalRoutes}/{agentId}/webhook`]: "managedExternalAgent",
+      [`DELETE ${externalRoutes}/{agentId}/connections/{grantId}`]: "managedExternalAgent",
     }),
   },
   "personal-external-consent": {
@@ -62,8 +62,8 @@ const behaviors: Record<string, Behavior> = {
       surface === "background-delivery" &&
       (entry === "external_agent.webhook" ||
         entry === "mcp_event.deliver" ||
-        entry === "packages/engine/src/external-agents/webhook.ts#res/fetch:1" ||
-        entry === "packages/engine/src/external-agents/events.ts#res/fetch:1"),
+        entry === "packages/engine/src/external-agents/webhook.ts#res/dispatchCallback:1" ||
+        entry === "packages/engine/src/external-agents/events.ts#res/dispatchCallback:1"),
     boundary: () => "personalOwnerActive",
   },
   "external-consultation-reads": {
@@ -144,10 +144,65 @@ const behaviors: Record<string, Behavior> = {
   "plan-accounts": {
     ownerComparison: true,
     file: "packages/engine/test/plan-usage.test.ts",
-    title: "shared plan accounts keep totals and hide personal agent contributions from other viewers",
+    title: "person-funded plans hide personal usage and quota timing from other viewers",
     ...coversRoutes({
       [get("agents/{agentId}/usage")]: "agentPlanUsage",
       [get("usage/plans")]: "orgPlanUsage",
+    }),
+  },
+  "plan-account-views": {
+    file: server,
+    title: "account and agent views hide personal quota readings across computers",
+    ownerComparison: true,
+    ...coversRoutes({
+      [get("agents")]: "agentBrainLines",
+      [get("agent-status")]: "outOfOffice",
+      [get("agents/{agentId}/brain")]: "getAgentBrain",
+      [get("ai-accounts")]: "aiHubView",
+      [get("ai-accounts/order")]: "listAccountOrder",
+      [get("machines/{machineId}/accounts")]: "getMachineAccounts",
+    }),
+  },
+  "protected-quota-events": {
+    ownerComparison: true,
+    file: server,
+    title: "protected quota change notifications reach the owner across known own sign-in identities",
+    covers: ({ surface, entry }) =>
+      surface === "event-publisher" &&
+      /\/machine-accounts\.ts#(?:publishPlanQuotaChanged\/|(?:storeOwnUsage|syncMachineAccounts)\/publishPlanQuotaChanged)/.test(
+        entry,
+      ),
+    boundary: () => "canReadPlanQuota",
+  },
+  "operator-computer-activity": {
+    ownerComparison: true,
+    file: operator,
+    title: "computer and account diagnostics project workspace activity and preserve internal turn state",
+    ...coversRoutes({
+      "operator GET /api/operator/v1/orgs/{orgId}/machines": "operatorMachineActivity",
+      "operator GET /api/operator/v1/machines/{machineId}": "operatorMachineActivity",
+      "operator GET /api/operator/v1/ai-accounts": "canReadPlanQuota",
+      "operator GET /api/operator/v1/analytics/ai-accounts": "operatorEventVisibleSql",
+      "operator GET /api/operator/v1/agents/{agentId}": "operatorAgent",
+      "operator GET /api/operator/v1/events": "operatorEventVisibleSql",
+    }),
+  },
+  "operator-limit-jobs": {
+    ownerComparison: true,
+    file: operator,
+    title: "automatic limit jobs leave their recipients an inbox notice and stay outside operator diagnostics",
+    covers: ({ surface, entry }) =>
+      (surface === "route" && entry === "operator GET /api/operator/v1/jobs") ||
+      (surface === "background-delivery" && entry === "usage.person_limit"),
+    boundary: ({ surface }) => (surface === "route" ? "operatorJobVisibleSql" : "notifyPersonLimit"),
+  },
+  "person-paid-limit": {
+    ownerComparison: true,
+    file: server,
+    title: "person-paid plan activity does not change an administrator's limit display or manual request",
+    ...coversRoutes({
+      [get("usage/people")]: "peopleUsage",
+      [get("usage/people/{userId}")]: "personUsageDetail",
     }),
   },
   "operator-audit": {
@@ -173,21 +228,55 @@ const behaviors: Record<string, Behavior> = {
     file: operator,
     title: "operator diagnostics omit personal inbox and push jobs while the owner receives them",
     covers: ({ surface, entry }) =>
-      (surface === "route" &&
-        ["operator GET /api/operator/v1/orgs/{orgId}/notifications", "operator GET /api/operator/v1/jobs"].includes(
-          entry,
-        )) ||
+      (surface === "route" && entry === "operator GET /api/operator/v1/orgs/{orgId}/notifications") ||
       (surface === "background-delivery" && entry === "push.send"),
+  },
+  "operator-queue": {
+    ownerComparison: true,
+    file: operator,
+    title: "operator job pages and summaries exclude personal work even after payload cleanup",
+    covers: ({ surface, entry }) =>
+      (surface === "route" && entry === "operator GET /api/operator/v1/jobs") ||
+      (surface === "background-delivery" && entry === "search.index"),
+    boundary: ({ surface }) => (surface === "route" ? "operatorJobVisibleSql" : "indexSource"),
+  },
+  "person-limit-notices": {
+    ownerComparison: true,
+    file: server,
+    title: "automatic personal limit notices stay in the inbox and raise pushes omit agent activity",
+    covers: ({ surface, entry }) =>
+      (surface === "route" && entry === `POST ${app}usage/limits/request`) ||
+      (surface === "background-delivery" && ["usage.person_limit", "push.send"].includes(entry)),
+    boundary: ({ surface, entry }) =>
+      surface === "route" ? "requestMoreUsage" : entry === "push.send" ? "deliverPush" : "notifyPersonLimit",
   },
   "person-usage": {
     ownerComparison: true,
     file: server,
-    title: "person usage dashboards and CSV omit personal work for admins",
+    title: "person usage reports disclose only workspace-funded personal totals to admins",
     ...coversRoutes({
       [get("usage/people")]: "peopleUsage",
       [get("usage/people/{userId}")]: "personUsageDetail",
       [get("usage/people.csv")]: "peopleUsageCsv",
     }),
+  },
+  "link-preview": {
+    ownerComparison: true,
+    file: "apps/server/test/link-previews.test.ts",
+    title: "personal card previews and their thumbnails are owner-only",
+    ...coversRoutes({
+      [get("link-preview")]: "mayPreviewLink",
+      [get("link-preview-thumbnail/{messageId}/{imageId}")]: "mayPreviewLink",
+    }),
+  },
+  "chat-routine-source": {
+    ownerComparison: true,
+    file: "packages/engine/test/routine-chat.test.ts",
+    title: "workspace chat routines ignore reactions to personal work cards",
+    covers: ({ surface, entry }) =>
+      (surface === "route" && entry === `POST ${app}routines/chat-preview`) ||
+      (surface === "background-delivery" && entry === "routine.chat_event"),
+    boundary: ({ surface }) => (surface === "route" ? "previewChatTrigger" : "handleChatEvent"),
   },
   "export-and-search": {
     ownerComparison: true,
@@ -359,6 +448,23 @@ const behaviors: Record<string, Behavior> = {
           ? "agentStatuses"
           : "orgAiStatus",
   },
+  "run-computer": {
+    ownerComparison: true,
+    file: "apps/server/test/machine-outages.test.ts",
+    title: "personal run computer details require the owner even in a shared channel",
+    ...coversRoutes({
+      [get("runs/{runId}/computer-outage")]: "personalActivityVisibleSql",
+      [get("machines/outages")]: "listMachineOutages",
+    }),
+  },
+  "computer-notices": {
+    ownerComparison: true,
+    file: "packages/engine/test/computer-down.test.ts",
+    title: "computer down and recovery hide personal counters in diagnostics",
+    covers: ({ surface, entry }) =>
+      surface === "background-delivery" && ["machine.down_notice", "machine.back_notice"].includes(entry),
+    boundary: () => "workVisibleTo",
+  },
   "agent-computer": {
     ownerComparison: true,
     file: engine,
@@ -400,6 +506,12 @@ const behaviors: Record<string, Behavior> = {
  */
 function sensitiveAudience({ surface, entry }: InventoryEntry): string | undefined {
   if (surface === "route") {
+    if (entry === `POST ${app}usage/limits/request`) return "usage-limit decider";
+    if (
+      entry.startsWith("operator GET /api/operator/v1/") &&
+      /(?:\/machines(?:\/\{machineId\})?|\/ai-accounts)$/.test(entry)
+    )
+      return "operator computer diagnostic";
     if (entry === "operator POST /api/operator/v1/reveal/orgs/{orgId}/replies") return;
     if (
       /^operator (?:GET|POST) \/api\/operator\/v1\/(?:analytics(?:\/work(?:\/orgs\/[^/]+)?)?$|events$|jobs$|usage$|resolve$|agents\/[^/]+$|review\/|reveal\/orgs\/|runs\/[^/]+\/trace$|messages\/[^/]+\/explain$|orgs\/[^/]+\/(?:audit|notifications|runs|agents|channels|routines|access)$)/.test(
@@ -407,10 +519,12 @@ function sensitiveAudience({ surface, entry }: InventoryEntry): string | undefin
       )
     )
       return "operator";
+    if (entry === `POST ${app}routines/chat-preview`) return "workspace viewer";
     if (entry.startsWith(`GET ${app}`)) {
       const path = entry.slice(`GET ${app}`.length);
+      if (/^(?:ai-accounts(?:\/order)?|machines\/\{machineId\}\/accounts)$/.test(path)) return "plan account viewer";
       if (
-        /^(?:audit|export|search|agents|agent-status|ai-status|usage\/(?:report|plans|people(?:\.csv|\/\{userId\})?)|runs(?:\/\{runId\})?|active-runs|task-manager(?:\/\{runId\}\/steps)?|agents\/\{agentId\}(?:\/(?:usage(?:-queue)?|approval-rules|computer|brain))?|approvals(?:\/\{approvalId\})?|channels\/\{channelId\}\/(?:active-runs|messages|pins)|machines\/\{machineId\}\/queue|messages\/\{messageId\}\/reactions)$/.test(
+        /^(?:audit|export|search|link-preview(?:-thumbnail\/\{messageId\}\/\{imageId\})?|agents|agent-status|ai-status|usage\/(?:report|plans|people(?:\.csv|\/\{userId\})?)|runs(?:\/\{runId\}(?:\/computer-outage)?)?|active-runs|task-manager(?:\/\{runId\}\/steps)?|agents\/\{agentId\}(?:\/(?:usage(?:-queue)?|approval-rules|computer|brain))?|approvals(?:\/\{approvalId\})?|channels\/\{channelId\}\/(?:active-runs|messages|pins)|machines\/(?:outages|\{machineId\}\/queue)|messages\/\{messageId\}\/reactions)$/.test(
           path,
         )
       )
@@ -425,6 +539,11 @@ function sensitiveAudience({ surface, entry }: InventoryEntry): string | undefin
   )
     return "workspace model";
   if (surface === "background-delivery" && entry === "push.send") return "push recipient";
+  if (surface === "background-delivery" && entry === "routine.chat_event") return "workspace routine";
+  if (surface === "background-delivery" && ["machine.down_notice", "machine.back_notice"].includes(entry))
+    return "computer notice recipient";
+  if (surface === "background-delivery" && entry === "usage.person_limit") return "usage-limit recipient";
+  if (surface === "background-delivery" && entry === "search.index") return "search reader and operator";
   if (surface === "websocket-upgrade" && entry.includes("/ws.ts#upgradeFrames/")) return "frame viewer";
   if (
     surface === "event-publisher" &&
@@ -628,15 +747,15 @@ test("sensitivity still requires behavior when its registration is missing", () 
     calls: ["safeEqual", "listOperatorEvents"],
     fingerprint: "abcd",
   };
-  const behavior = behaviors["operator-event-feed"];
-  if (!behavior) throw new Error("Expected operator event behavior");
-  delete behaviors["operator-event-feed"];
+  const registered = Object.entries(behaviors).filter(([, behavior]) => behavior.covers(entry));
+  expect(registered.length).toBeGreaterThan(0);
+  for (const [id] of registered) delete behaviors[id];
   try {
     const row = `${keyOf(entry)}\tpersonal-safe\tguard:safeEqual\tOperator credentials.`;
     expect(inventoryProblems([entry], [row])).toEqual([
       `Add an owner/third-party comparison for the operator output: ${keyOf(entry)}`,
     ]);
   } finally {
-    behaviors["operator-event-feed"] = behavior;
+    Object.assign(behaviors, Object.fromEntries(registered));
   }
 });

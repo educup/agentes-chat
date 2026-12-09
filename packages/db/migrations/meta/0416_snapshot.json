@@ -1,6 +1,6 @@
 {
-  "id": "5bc78dcc-44ad-4cdd-b61a-fbcc62ebe053",
-  "prevId": "7aa6f124-491f-4cd8-87e6-cf84e0b29513",
+  "id": "47c2fbcc-f3eb-4583-b06a-38438f14a03e",
+  "prevId": "7377d977-d7ef-40d5-b35a-fab260a2f106",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -167,22 +167,8 @@
           "primaryKey": false,
           "notNull": true
         },
-        "scope": {
-          "name": "scope",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'workspace'"
-        },
         "previous_handles": {
           "name": "previous_handles",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::text[]"
-        },
-        "ceded_handles": {
-          "name": "ceded_handles",
           "type": "text[]",
           "primaryKey": false,
           "notNull": true,
@@ -439,18 +425,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "admin_hold_at": {
-          "name": "admin_hold_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "admin_hold_by": {
-          "name": "admin_hold_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "group_id": {
           "name": "group_id",
           "type": "uuid",
@@ -573,56 +547,6 @@
         }
       },
       "indexes": {
-        "agents_workspace_handle": {
-          "name": "agents_workspace_handle",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "handle",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"agents\".\"scope\" = 'workspace'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "agents_personal_handle": {
-          "name": "agents_personal_handle",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "owner_user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "handle",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"agents\".\"scope\" = 'personal'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "agents_one_right_hand": {
           "name": "agents_one_right_hand",
           "columns": [
@@ -752,6 +676,14 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
+        "agents_orgId_handle_unique": {
+          "name": "agents_orgId_handle_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "org_id",
+            "handle"
+          ]
+        },
         "agents_orgId_id_unique": {
           "name": "agents_orgId_id_unique",
           "nullsNotDistinct": false,
@@ -766,14 +698,6 @@
         "agents_one_owner": {
           "name": "agents_one_owner",
           "value": "\"agents\".\"owner_user_id\" is null or \"agents\".\"owner_role_id\" is null"
-        },
-        "agents_scope": {
-          "name": "agents_scope",
-          "value": "\"agents\".\"scope\" in ('workspace', 'personal')"
-        },
-        "agents_personal_shape": {
-          "name": "agents_personal_shape",
-          "value": "\"agents\".\"scope\" <> 'personal' or (\"agents\".\"owner_role_id\" is null and \"agents\".\"builtin\" is null\n        and \"agents\".\"audience_mode\" = 'owner' and cardinality(\"agents\".\"audience_user_ids\") = 0\n        and cardinality(\"agents\".\"audience_role_ids\") = 0 and not \"agents\".\"consultable\" and not \"agents\".\"plan_for_others\"\n        and cardinality(\"agents\".\"editor_user_ids\") = 0 and cardinality(\"agents\".\"editor_role_ids\") = 0\n        and (\"agents\".\"owner_user_id\" is not null or \"agents\".\"archived_at\" is not null))"
         }
       },
       "isRLSEnabled": false
@@ -1052,13 +976,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": true
-        },
-        "personal_agents": {
-          "name": "personal_agents",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
         },
         "updated_at": {
           "name": "updated_at",
@@ -8448,6 +8365,26 @@
       "name": "message_reactions",
       "schema": "",
       "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "run_id": {
+          "name": "run_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "via_router": {
+          "name": "via_router",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "org_id": {
           "name": "org_id",
           "type": "uuid",
@@ -13047,6 +12984,12 @@
         "webhook_kek_id": {
           "name": "webhook_kek_id",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "routine_delivery_until": {
+          "name": "routine_delivery_until",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
@@ -22155,12 +22098,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "decided_via_app": {
-          "name": "decided_via_app",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "superseded_by_id": {
           "name": "superseded_by_id",
           "type": "uuid",
@@ -22180,6 +22117,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "decided_via_app": {
+          "name": "decided_via_app",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -24803,6 +24746,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "gateway_usage": {
+          "name": "gateway_usage",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         },
         "input_tokens": {
           "name": "input_tokens",
@@ -34295,6 +34244,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "chat_started_at": {
+          "name": "chat_started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "finished_at": {
           "name": "finished_at",
           "type": "timestamp with time zone",
@@ -34310,6 +34265,28 @@
         }
       },
       "indexes": {
+        "routine_runs_chat_starts_idx": {
+          "name": "routine_runs_chat_starts_idx",
+          "columns": [
+            {
+              "expression": "routine_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "chat_started_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"routine_runs\".\"chat_started_at\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "routine_runs_routine_id_created_at_index": {
           "name": "routine_runs_routine_id_created_at_index",
           "columns": [
@@ -34772,6 +34749,190 @@
         }
       },
       "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.routine_chat_watches": {
+      "name": "routine_chat_watches",
+      "schema": "",
+      "columns": {
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "routine_id": {
+          "name": "routine_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "channel_id": {
+          "name": "channel_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "routine_chat_watches_org_id_channel_id_kind_index": {
+          "name": "routine_chat_watches_org_id_channel_id_kind_index",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "channel_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "kind",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "routine_chat_watches_routine_id_routines_id_fk": {
+          "name": "routine_chat_watches_routine_id_routines_id_fk",
+          "tableFrom": "routine_chat_watches",
+          "tableTo": "routines",
+          "columnsFrom": [
+            "routine_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "routine_chat_watches_org_id_channel_id_channels_org_id_id_fk": {
+          "name": "routine_chat_watches_org_id_channel_id_channels_org_id_id_fk",
+          "tableFrom": "routine_chat_watches",
+          "tableTo": "channels",
+          "columnsFrom": [
+            "org_id",
+            "channel_id"
+          ],
+          "columnsTo": [
+            "org_id",
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "routine_chat_watches_routine_id_channel_id_pk": {
+          "name": "routine_chat_watches_routine_id_channel_id_pk",
+          "columns": [
+            "routine_id",
+            "channel_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.routine_chat_receipts": {
+      "name": "routine_chat_receipts",
+      "schema": "",
+      "columns": {
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "routine_id": {
+          "name": "routine_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "routine_chat_receipts_expires_at_index": {
+          "name": "routine_chat_receipts_expires_at_index",
+          "columns": [
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "routine_chat_receipts_routine_id_routines_id_fk": {
+          "name": "routine_chat_receipts_routine_id_routines_id_fk",
+          "tableFrom": "routine_chat_receipts",
+          "tableTo": "routines",
+          "columnsFrom": [
+            "routine_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "routine_chat_receipts_routine_id_key_pk": {
+          "name": "routine_chat_receipts_routine_id_key_pk",
+          "columns": [
+            "routine_id",
+            "key"
+          ]
+        }
+      },
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},

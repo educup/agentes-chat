@@ -1,4 +1,4 @@
-import { and, type Database, desc, type Executor, eq, isNull, schema } from "@agenteschat/db";
+import { type Database, type Executor, eq, schema } from "@agenteschat/db";
 import {
   endpointModelId,
   isAutoModel,
@@ -13,12 +13,12 @@ import { agentBrainSummaries, brainOf, CLAUDE_CODE_MODELS } from "./brain-settin
 import type { BrainPlan } from "./brains/select";
 import type { BrainKind } from "./brains/types";
 import { caches } from "./cache";
-import { defaultCredentials, usableCredentialRow } from "./credentials";
+import { usableCredentialRow } from "./credentials";
 import { cutText } from "./format";
 import type { Judge, JudgeGroup } from "./judge";
 import { missionOfThread } from "./missions";
 import { isRightHand } from "./right-hand";
-import { orgModelProvider } from "./router";
+import { orgModelKey } from "./router";
 
 /**
  * "Automático": an agent whose model (or effort) is `auto` gets them
@@ -368,7 +368,7 @@ export interface AutoEndpoint {
  * line's. A workspace endpoint has no line in the catalog (ADR 0146): one of its own models stands for the tier, since
  * only its key can call them and the Anthropic fallback below would be refused as no AI. Null for a `custom` provider
  * with no endpoint, and for OpenRouter before its list is read: its line is the list, and another provider's model
- * would need another key.
+ * would need another key. Vercel requires an explicit model until its tiers are defined (ADR 0285).
  */
 export function autoModelFor(
   provider: string,
@@ -376,6 +376,7 @@ export function autoModelFor(
   tiers?: Partial<Record<ModelTier, string>>,
   endpoint?: AutoEndpoint | null,
 ): string | null {
+  if (provider === "vercel") return null;
   const own = tiers?.[tier];
   // Another provider's (or another endpoint's) model needs another key: only this line's own pick stands.
   const ownHere = own
@@ -442,25 +443,6 @@ const endpointOf = (row: Awaited<ReturnType<typeof usableCredentialRow>>): AutoE
   return row?.provider === "custom" && endpoint ? { credentialId: row.id, models: endpoint.models } : null;
 };
 
-/**
- * The workspace's endpoint key behind `orgModelProvider`'s `custom` answer, in the order that reads the provider from:
- * its default key, else the newest one it has.
- */
-async function orgEndpointKey(db: Executor, orgId: string) {
-  const { legacy } = await defaultCredentials(db, orgId);
-  const def = legacy ? await usableCredentialRow(db, orgId, legacy) : null;
-  // A live default is where `orgModelProvider` read the provider from; a revoked one leaves the newest key.
-  if (def) return def.provider === "custom" ? def : null;
-  const [newest] = await db
-    .select({ id: schema.providerCredentials.id })
-    .from(schema.providerCredentials)
-    .where(and(eq(schema.providerCredentials.orgId, orgId), isNull(schema.providerCredentials.revokedAt)))
-    .orderBy(desc(schema.providerCredentials.createdAt))
-    .limit(1);
-  const row = newest ? await usableCredentialRow(db, orgId, newest.id) : null;
-  return row?.provider === "custom" ? row : null;
-}
-
 /** What an `auto` API model thinks with: the provider of its key, and the endpoint whose own models stand for its tier. */
 export interface AutoLine {
   provider: string;
@@ -481,10 +463,10 @@ export async function autoLine(db: Executor, agent: Pick<Agent, "orgId" | "crede
       return { provider: own.provider, ...(endpoint ? { endpoint } : {}) };
     }
   }
-  const provider = await orgModelProvider(db, agent.orgId);
-  if (provider !== "custom") return { provider };
-  const endpoint = endpointOf(await orgEndpointKey(db, agent.orgId));
-  return { provider, ...(endpoint ? { endpoint } : {}) };
+  const key = await orgModelKey(db, agent.orgId);
+  if (key?.provider !== "custom") return { provider: key?.provider ?? "anthropic" };
+  const endpoint = endpointOf(await usableCredentialRow(db, agent.orgId, key.id));
+  return { provider: key.provider, ...(endpoint ? { endpoint } : {}) };
 }
 
 /**
@@ -511,8 +493,9 @@ export async function agentBrainLines(
     const line = out.get(a.id);
     if (line?.kind !== "model" || !isAutoModel(a.model)) continue;
     const { provider, endpoint } = await autoLine(db, a);
-    // An endpoint key with no model to call fails every run as no AI (`modelReady`): it names no maker.
-    if (provider === "custom" && !autoModelFor(provider, "medium", undefined, endpoint)) continue;
+    // An automatic model without an eligible line names no maker (`modelReady`).
+    if (provider === "vercel" || (provider === "custom" && !autoModelFor(provider, "medium", undefined, endpoint)))
+      continue;
     out.set(a.id, { ...line, maker: provider });
   }
   return out;

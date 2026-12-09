@@ -33,6 +33,8 @@ export const strings: Partial<PushStrings> = {
   machineConnectedTitle: "Ein neuer Computer ist dem Workspace beigetreten",
   computerReadyTitle: "Der Computer deines Workspace ist bereit",
   computerReadyBody: "Öffne die Seite eines Agenten, um ihn live zu sehen.",
+  computerDownTitle: (n) => `${n} antwortet nicht`,
+  computerDownBody: "Die Arbeit deiner Agenten auf diesem Computer wartet. Tippe, um zu sehen, was du tun kannst.",
   browserHandoffTitle: (a) => `${a} braucht dich im Browser`,
   browserHandoffReminderTitle: (a) => `${a} braucht dich noch im Browser`,
   browserHandoffBody: "Tippe, um den Bildschirm zu öffnen.",

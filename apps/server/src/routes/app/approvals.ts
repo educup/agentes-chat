@@ -98,6 +98,7 @@ export const Approval = z
       .object({
         ok: z.boolean(),
         text: z.string(),
+        notRunReason: z.literal("chat_sources_unavailable").optional(),
         notRunAfter: z.string().optional().openapi({
           description:
             "Not run: approved before this request, asked ahead of it on its card, was refused or expired (its id).",

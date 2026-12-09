@@ -107,39 +107,94 @@ test("a CLI's model name is priced by its catalog id", () => {
   expect(catalogModelOf(null)).toBeNull();
 });
 
-privacy(
-  "shared plan accounts keep totals and hide personal agent contributions from other viewers",
-  async (compare) => {
-    const { machineId, spend } = await scene();
-    const peer = await addMember(f.db, f.org.id, "admin", "Peer");
-    const own = await createAgent(
-      f.db,
-      f.owner.id,
-      f.org.id,
-      { name: "Dot", handle: "dot", scope: "personal" },
-      { model: "claude-sonnet-5-5" },
-    );
-    await f.db
-      .update(schema.agents)
-      .set({ brain: "claude_code", machineId, brainAccountId: PESSOAL })
-      .where(eq(schema.agents.id, own.id));
-    await spend(own.id, PESSOAL, "claude-opus-5-5", 27_000);
-    await spend(f.agent.id, PESSOAL, "claude-opus-5-5", 20_000);
-    for (const viewer of [f.owner.id, peer.id]) {
-      const org = await orgPlanUsage(f.db, viewer, f.org.id);
-      expect(org.unattributedPlanTokens).toBe(47_000);
-      for (const account of org.accounts) {
-        expect(account.monthTokens).toBe(0);
-        expect(account.agents).toEqual([]);
-        expect(account.usage?.windows.every((window) => window.agents === null) ?? true).toBe(true);
-      }
-    }
-    const ownAgent = await agentPlanUsage(f.db, f.owner.id, f.org.id, own.id);
-    const sharedAgent = await agentPlanUsage(f.db, peer.id, f.org.id, f.agent.id);
-    compare(ownAgent, sharedAgent, "27000");
-    expect(sharedAgent.current?.agents).toEqual([]);
-  },
-);
+privacy("person-funded plans hide personal usage and quota timing from other viewers", async (compare) => {
+  const { machineId, spend } = await scene();
+  const peer = await addMember(f.db, f.org.id, "admin", "Peer");
+  const own = await createAgent(
+    f.db,
+    f.owner.id,
+    f.org.id,
+    { name: "Dot", handle: "dot", scope: "personal" },
+    { model: "claude-sonnet-5-5" },
+  );
+  await f.db
+    .update(schema.agents)
+    .set({ brain: "claude_code", machineId, brainAccountId: PESSOAL })
+    .where(eq(schema.agents.id, own.id));
+  await spend(own.id, PESSOAL, "claude-opus-5-5", 27_000);
+  await spend(f.agent.id, PESSOAL, "claude-opus-5-5", 20_000);
+  const org = await orgPlanUsage(f.db, peer.id, f.org.id);
+  const account = org.accounts.find((row) => row.accountId === PESSOAL);
+  expect(account).toMatchObject({ monthTokens: 20_000, agents: [{ agentId: f.agent.id }], usage: null });
+  expect(org).not.toHaveProperty("unattributedPlanTokens");
+  const ownerOrg = await orgPlanUsage(f.db, f.owner.id, f.org.id);
+  expect(ownerOrg.accounts.find((row) => row.accountId === PESSOAL)?.usage?.windows.length).toBeGreaterThan(0);
+  const ownAgent = await agentPlanUsage(f.db, f.owner.id, f.org.id, own.id);
+  const sharedAgent = await agentPlanUsage(f.db, peer.id, f.org.id, f.agent.id);
+  compare(ownAgent, sharedAgent, "27000");
+  expect(sharedAgent.current).toMatchObject({ usage: null, monthTokens: 20_000 });
+
+  // The same provider login on a different computer, registered by someone else, still reports the same quota.
+  const second = await pairMachine({ db: f.db, pubsub: f.pubsub }, peer.id, f.org.id, {
+    name: "Other laptop",
+    exec: true,
+  });
+  const alternate = crypto.randomUUID();
+  const unrelated = crypto.randomUUID();
+  const unknown = crypto.randomUUID();
+  const quotaReset = hours(110);
+  const quota = { ...usage([{ kind: "seven_day", usedPercent: 91, resetsAt: quotaReset }]), limited: true };
+  await f.db.insert(schema.machineAccounts).values([
+    {
+      id: alternate,
+      orgId: f.org.id,
+      machineId: second.machineId,
+      kind: "claude_code",
+      label: "Second login",
+      email: "  ANA@example.com  ",
+      createdBy: peer.id,
+      usage: quota,
+    },
+    {
+      id: unrelated,
+      orgId: f.org.id,
+      machineId: second.machineId,
+      kind: "claude_code",
+      label: "Separate login",
+      email: "another@example.com",
+      createdBy: f.owner.id,
+      usage: quota,
+    },
+    {
+      id: unknown,
+      orgId: f.org.id,
+      machineId,
+      kind: "claude_code",
+      label: "Unidentified login",
+      createdBy: f.owner.id,
+      usage: quota,
+    },
+  ]);
+  const getAccount = async (accountId: string, viewer = peer.id) =>
+    (await orgPlanUsage(f.db, viewer, f.org.id)).accounts.find((row) => row.accountId === accountId);
+  expect(await getAccount(alternate)).toMatchObject({ mine: true, usage: null });
+  expect(await getAccount(unknown)).toMatchObject({ usage: null });
+  expect((await getAccount(unrelated))?.usage).toMatchObject({ limited: true });
+
+  await f.db
+    .update(schema.agents)
+    .set({ machineId: second.machineId, brainAccountId: alternate })
+    .where(eq(schema.agents.id, f.agent.id));
+  expect((await agentPlanUsage(f.db, peer.id, f.org.id, f.agent.id)).current).toMatchObject({ usage: null });
+
+  // A personal plan without a reliable identity can be any of its payer's logins.
+  await f.db.update(schema.agents).set({ brainAccountId: unknown }).where(eq(schema.agents.id, own.id));
+  const payerView = await getAccount(unrelated, f.owner.id);
+  const thirdParty = await getAccount(unrelated);
+  expect(payerView?.usage?.limited).toBe(true);
+  expect(thirdParty).toMatchObject({ usage: null });
+  compare(payerView, thirdParty, quotaReset);
+});
 
 test("an account's windows split by agent and its month by agent; the email for its owner, money for admins", async () => {
   const { machineId, atlas, spend } = await scene();

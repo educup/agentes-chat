@@ -67,13 +67,29 @@ export const AddPassword: StoryObj = rowDialog("Add a password", (s) => {
 /** This device's app icon: the icons, then the workspace's agents drawn as one. */
 export const AppIcon: StoryObj = rowDialog("App icon");
 
+const openDeleteAccount = async () => {
+  const fold = await openFold("Delete account");
+  await userEvent.click(await fold.findByRole("button", { name: "Delete account" }, { timeout: 5000 }));
+  await dialogOpen("Delete your whole account?");
+};
+
 /** Delete account, from its fold at the end of Your account. */
-export const DeleteAccount: StoryObj = settingsScreen(ACCOUNT, {
-  play: async () => {
-    const fold = await openFold("Delete account");
-    await userEvent.click(await fold.findByRole("button", { name: "Delete account" }, { timeout: 5000 }));
-    await dialogOpen("Delete your whole account?");
-  },
+export const DeleteAccount: StoryObj = settingsScreen(ACCOUNT, { play: openDeleteAccount });
+
+export const DeleteInstallationOwner: StoryObj = settingsScreen(ACCOUNT, {
+  state: (s) => ({
+    ...s,
+    deletionPlan: {
+      closes: [],
+      leaves: [],
+      soleOwner: [],
+      computers: [],
+      staysBehind: [],
+      serverOwner: true,
+      workspaceCreationRestricted: true,
+    },
+  }),
+  play: openDeleteAccount,
 });
 
 /** General › Reset or delete › Delete workspace: its name typed, then the code. */

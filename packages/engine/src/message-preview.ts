@@ -46,6 +46,19 @@ export function voiceOf(meta: Record<string, unknown> | null | undefined): Messa
     : null;
 }
 
+export const OFFLINE_WAIT_WORDS = "My computer is offline. I'll answer when it's back.";
+
+/** The public parts of a wait note, including notes that predate private snapshots. */
+export function offlineWaitMeta(meta: Record<string, unknown> | null | undefined) {
+  if (meta?.bodyCode !== "brain_unavailable") return null;
+  const wait = meta.brainUnavailable as Record<string, unknown> | undefined;
+  if (wait?.code !== "machine_offline") return null;
+  return {
+    bodyParams: { brain: (meta.bodyParams as { brain?: string } | undefined)?.brain },
+    brainUnavailable: { brain: wait.brain, code: wait.code, agentId: wait.agentId },
+  };
+}
+
 /**
  * A message's text for what lists it (previews, notifications, quotes, snippets): of a voice message only what was
  * typed beside it, never its words (ADR 0100).
@@ -57,6 +70,7 @@ export function voiceOf(meta: Record<string, unknown> | null | undefined): Messa
 export const readableBody = (body: string, meta: Record<string, unknown> | null | undefined) => {
   const voice = voiceOf(meta);
   if (voice) return voice.text ?? "";
+  if (offlineWaitMeta(meta)) return OFFLINE_WAIT_WORDS;
   const notice = meta?.notice as { kind?: unknown; refs?: { answer?: unknown } } | undefined;
   if (!notice || typeof notice !== "object") return body;
   if (notice.kind === "routine_handoff" || notice.kind === "talker_reply" || notice.kind === "github_event")
@@ -111,6 +125,8 @@ export function previewMediaKind(
 
 export function previewMeta(meta: Record<string, unknown> | null | undefined): PreviewMeta | null {
   if (!meta) return null;
+  const safeWait = offlineWaitMeta(meta);
+  if (safeWait) meta = { ...meta, ...safeWait };
   const out: PreviewMeta = {};
   if (typeof meta.bodyCode === "string") out.bodyCode = meta.bodyCode;
   const media = mediaOf(meta);

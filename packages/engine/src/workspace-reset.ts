@@ -241,6 +241,8 @@ export const RESET_ERASES = [
   "poll_votes",
   "polls",
   "right_hand_decisions",
+  "routine_chat_receipts",
+  "routine_chat_watches",
   "routine_hook_calls",
   "routine_hooks",
   "routine_runs",

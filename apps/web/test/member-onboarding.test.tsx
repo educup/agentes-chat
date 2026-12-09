@@ -201,7 +201,7 @@ describe("a member's onboarding (ADR 0264)", () => {
     await click(within(start).getByRole("button", { name: "Claude" }), 12);
     const dialog = screen().getByRole("dialog", { name: "Peça o seu primeiro agente à sua IA" });
     const request = dialog.querySelector(".onb-ask__text")?.textContent ?? "";
-    expect(request).toContain("Acabei de entrar no workspace da Acme no agentes.chat");
+    expect(request).toContain("Acabei de entrar no workspace da Acme no EducUp Chat");
     state.firstAgents = proposal();
     await act(() => r.services.queryClient.invalidateQueries({ queryKey: keys.firstAgents(ORG_ID) }));
     await settle(20);

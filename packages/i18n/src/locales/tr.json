@@ -19,6 +19,7 @@
     "nextMonth": "Sonraki ay",
     "chooseDate": "Bir tarih seçin",
     "cancel": "İptal",
+    "edit": "Düzenle",
     "save": "Kaydet",
     "back": "Geri",
     "continue": "Devam",
@@ -2025,6 +2026,7 @@
     }
   },
   "desktopNotice": {
+    "issue_assigned": "Size bir görev atandı",
     "mention": "Sizden bahsedildi",
     "dm": "Yeni doğrudan mesaj",
     "agent_reply": "Bir ajan yanıt verdi",
@@ -2313,6 +2315,8 @@
     }
   },
   "noticePrefs": {
+    "mentionsAndRequestsOnly": "Yalnızca bahsetmeler ve istekler",
+    "mentionsAndRequestsHelp": "Kişilerden gelen doğrudan mesajlar yalnızca @ ile sizden bahsedildiğinde bildirilir. Ajan soruları ve onay istekleri de bildirilir.",
     "whereTitle": "Nereye gelir",
     "whatTitle": "Neler bildirim gönderir",
     "browser": "Bu tarayıcı",
@@ -6512,7 +6516,8 @@
           "medium": "Orta",
           "high": "Yüksek",
           "xhigh": "Çok yüksek",
-          "max": "En yüksek"
+          "max": "En yüksek",
+          "ultra": "Ultra"
         },
         "effortsLower": {
           "auto": "otomatik",
@@ -6520,7 +6525,8 @@
           "medium": "orta",
           "high": "yüksek",
           "xhigh": "çok yüksek",
-          "max": "en yüksek"
+          "max": "en yüksek",
+          "ultra": "Ultra"
         },
         "effortText": {
           "auto": "Otomatik model her görevin çabasını seçer. Çabayı sabitlemek için bir model seçin.",
@@ -6530,7 +6536,8 @@
           "none": "Model her zamanki kadar düşünür. Çabayı sabitlemek için bir seviye seçin.",
           "high": "Zor görevlerde daha çok düşünür. Daha yavaş ve daha pahalıdır.",
           "xhigh": "En zor görevlerde yüksekten daha uzun düşünür. Daha da yavaş ve pahalı.",
-          "max": "Olabildiğince çok düşünür. Çok daha yavaş ve daha pahalıdır."
+          "max": "Olabildiğince çok düşünür. Çok daha yavaş ve daha pahalıdır.",
+          "ultra": "Karmaşık görevlerin bazı bölümlerini alt ajanlara devreder."
         },
         "speed": "Hız",
         "speeds": {
@@ -7091,7 +7098,7 @@
         "credential_revoked": "Bu ajanın anahtarı iptal edildi.",
         "credential_unreadable": "Kayıtlı API anahtarı açılamıyor. Bunun nedeni genellikle anahtar kaydedildikten sonra sunucunun gizli anahtarının değişmesidir. Anahtarı Yapay zeka anahtarları bölümüne yeniden yapıştırın.",
         "credential_wrong_provider": "Model {{modelProvider}} sağlayıcısına ait, ama anahtar {{keyProvider}} sağlayıcısına ait.",
-        "model_unlisted": "OpenRouter artık {{model}} sunmuyor. Ajanın ayarlarından başka bir model seçin.",
+        "model_unlisted": "Sağlayıcı artık {{model}} modelini sunmuyor. Ajan ayarlarından başka bir model seçin.",
         "no_ai": "Ajanın kullanılabilir bir yapay zekâsı yoktu.",
         "person_limit": "İsteyen kişi bu ayki kullanım limitine ulaştı.",
         "org_paused": "Çalışma alanının ajanları duraklatıldı.",
@@ -9824,6 +9831,10 @@
       },
       "telegram": {
         "message": "Telegram botuna mesaj"
+      },
+      "chat": {
+        "message": "Kanalda mesaj",
+        "reaction": "Kanalda tepki"
       }
     },
     "when": {
@@ -9853,6 +9864,47 @@
       "cap": "Pull request başına günlük çalışma",
       "capExample": "En fazla bu kadar. 1 ile {{max}} arası.",
       "capInvalid": "1 ile {{max}} arasında bir tam sayı seçin."
+    },
+    "chat": {
+      "title": "Sohbetteki hangi mesajlar",
+      "channels": "Kanallar",
+      "channelsHint": "Senin ve ajanın birlikte olduğu kanallar, en çok {{max}}. Asla DM değil.",
+      "authors": "Yazan",
+      "reactedBy": "Tepki veren",
+      "author": {
+        "person": "Kişiler",
+        "agent": "Diğer ajanlar",
+        "app": "Uygulamalar",
+        "any": "Herkes"
+      },
+      "people": "Yalnızca bu kişiler",
+      "peopleSearch": "Üye ara",
+      "peopleHint": "Kimse seçilmezse: yukarıdaki türden herkes.",
+      "contains": "Bu kelimelerden birini içeriyor",
+      "containsExample": "Virgülle ayır. Büyük küçük harf ve aksan fark etmez. Boş: her mesaj.",
+      "containsPlaceholder": "acil, kesinti",
+      "wordInvalid": "Her kelime {{max}} karakterden kısa olsun.",
+      "startsWith": "Şununla başlıyor",
+      "regex": "Düzenli ifade",
+      "regexExample": "İsteğe bağlı. En çok {{max}} karakter.",
+      "regexProblem": {
+        "too_long": "En çok {{max}} karakter.",
+        "invalid": "Bu düzenli ifade geçerli değil.",
+        "unsafe": "İç içe tekrar, ileri veya geri bakış ve geri başvuru olmadan basit tekrarlar kullanın."
+      },
+      "mentions": "Bahsediyor",
+      "mentionsSearch": "Kişi ve ajan ara",
+      "mentionsAgent": "Bu rutinin ajanından bahsediyor",
+      "emojis": "Emojiler",
+      "emojisExample": "Bir veya daha fazla, örneğin 👍 ya da 🚀.",
+      "emojisInvalid": "Emoji yaz, örneğin 👍.",
+      "onAgentMessages": "Yalnızca bu rutinin ajanının mesajlarında",
+      "appsExcluded": "Uygulama mesajları sohbet rutinlerini tetiklemez. Kişileri veya ajanları seçin.",
+      "preview_one": "Geçen hafta bir kez tetiklenirdi.",
+      "preview_other": "Geçen hafta {{count}} kez tetiklenirdi.",
+      "previewNeeds": "Geçen hafta kaç kez tetikleneceğini görmek için kanalları, tepki için de emojileri seç.",
+      "previewCapped": "Tarama sınırına ulaşıldı.",
+      "previewLoading": "Geçen haftanın mesajları sayılıyor."
     },
     "form": {
       "active": "Etkin: zamanlamaya göre çalışır",
@@ -9980,6 +10032,7 @@
       "skipped": "Çalışmadı"
     },
     "code": {
+      "chat_sources_unavailable": "Sohbet kaynakları artık kullanılamıyor.",
       "previous_running": "Atlandı: önceki hâlâ çalışıyordu",
       "previous_waiting": "Atlandı: önceki hâlâ birini bekliyordu",
       "waiting_computer": "Atlandı: ajanın bilgisayarı bekleniyor",
@@ -10015,7 +10068,7 @@
       "credential_revoked": "API anahtarı iptal edildi",
       "credential_unreadable": "Kayıtlı API anahtarı açılamıyor",
       "credential_wrong_provider": "API anahtarı başka bir sağlayıcıya ait",
-      "model_unlisted": "OpenRouter artık bu modeli sunmuyor",
+      "model_unlisted": "Sağlayıcı artık bu modeli sunmuyor",
       "agent_archived": "Ajan arşivlendi",
       "interrupted": "Sunucu yeniden başlatıldığı için kesildi",
       "no_ai": "Ajanın kullanılabilir bir yapay zekâsı yoktu",
@@ -10989,8 +11042,13 @@
     "priceInShort": "Giriş",
     "priceOutShort": "Çıkış",
     "priceUnit": "Milyon token başına US$",
+    "readsImages": "Görselleri okur",
     "priceBoth": "Girişi ve çıkışı doldurun ya da ikisini de boş bırakın.",
     "priceInvalid": "0.50 gibi bir sayı kullanın",
+    "contextFor": "{{model}}: bağlam penceresi, token cinsinden",
+    "contextShort": "Bağlam",
+    "contextHelp": "Bağlam: token cinsinden pencere, ör. 200k veya 1M. Boş bırakılırsa gösterilen kullanılır.",
+    "contextInvalid": "1.024 ile 10M arasında bir token sayısı girin, ör. 128k",
     "unpriced": "Fiyatı olmayan bir model bütçelerde bir şey tutmaz: yalnızca token'ları sayılır.",
     "save": "Kaydet ve test et",
     "saveModels": "Kaydet ve yeniden test et",
@@ -11619,7 +11677,7 @@
   },
   "jev": {
     "title": "Jev",
-    "about": "TypeSafe'in hızlı kararlar için yaptığı hızlı bir model. agentes.chat ona kimin yanıt vereceği gibi küçük sorular sorar. Ücreti doğrudan TypeSafe'e ya da aynı fiyatla OpenRouter üzerinden ödersiniz.",
+    "about": "{{brandName}}, kimin yanıt vereceği gibi küçük sorular için karar modelleri kullanır.",
     "lead": "Ajanlarınızın ekip olarak çalışmasına yardım eder.",
     "how": "Jev nasıl çalışır",
     "why": {
@@ -11685,6 +11743,18 @@
         "no_credit": "OpenRouter'da kredi ekleyin. Jev kendiliğinden devam eder.",
         "envInvalid": "OpenRouter bu anahtarı kabul etmedi. Bu sunucunun ayarlarından değiştirin (`TYPESAFE_API_KEY`)."
       }
+    },
+    "gateway": {
+      "key": "Ağ geçidi anahtarı",
+      "model": "Karar modeli",
+      "fallback": "Yedek model {{position}}",
+      "addFallback": "Yedek model ekle",
+      "invalid": "Vercel AI Gateway bu anahtarı reddetti.",
+      "checkUnavailable": "Anahtar doğrulanamadı. Tekrar dene.",
+      "noCredit": "Vercel AI Gateway’e kredi ekle.",
+      "modelInvalid": "Listeden farklı karar modelleri seç.",
+      "modelRefused": "Ağ geçidi bu karar modelini çalıştıramadı.",
+      "modelsUnavailable": "Karar modelleri yüklenemedi. Tekrar dene."
     },
     "remove": {
       "title": "Jev anahtarı kaldırılsın mı?",
@@ -17150,6 +17220,12 @@
       "serverOwner": "Bu sunucuyu kuran kişi, sunucunun çalıştığı bilgisayardan bağlantısız girer.",
       "otherWorkspace": "Bu kişi senin olmayan bir çalışma alanında da var: bağlantıyı yalnızca hepsinin sahipleri oluşturabilir."
     },
+    "externalAgent": {
+      "noDelivery": "Önce bir webhook ayarlayın veya MCP olaylarıyla bağlayın.",
+      "held": "Bu ajan beklemede ya da çalışma alanı duraklatıldı, bu yüzden hiçbir şey gönderilmiyor.",
+      "testWakeLimit": "Bu dakika içinde zaten 5 test uyandırması gönderildi. Bir dakika sonra tekrar deneyin.",
+      "notHmac": "Değiştirilecek sırrı yalnızca imzalı bir webhook taşır."
+    },
     "said": {
       "gone": "Bu artık burada değil. Sayfayı yenileyip tekrar deneyin.",
       "alreadyDone": "Bu zaten yanıtlandı veya bitti. Durumu görmek için yenileyin.",
@@ -17436,6 +17512,10 @@
       "githubRepoInvalid": "Her depoyu sahip/ad biçiminde yazın ({{repo}} öyle değil).",
       "githubAuthorInvalid": "{{login}} bir GitHub kullanıcı adı değil. Yazılışını kontrol edin.",
       "githubRepoNotAllowed": "Ajan {{repo}} deposunu kullanamaz. Ajanın depolarına ekleyin veya buradan çıkarın.",
+      "chatTakeOver": "Sohbet tetikleyicisini veya teslimatı değiştirmeden önce rutini devralın.",
+      "chatChannelNotAllowed": "Bir rutin yalnızca ajanının ve onu oluşturanın birlikte olduğu kanalları dinler, asla DM değil.",
+      "chatChannelFull": "{{max}} rutin bu kanalı zaten dinliyor. Önce birini duraklat ya da sil.",
+      "chatWorkspaceFull": "Bu çalışma alanı rutinlerde zaten {{max}} kanal dinliyor. Önce birinden bir kanal çıkar.",
       "webhookPaused": "Test etmek için rutini açın.",
       "groupByInvalid": "conversation.id gibi, her noktanın arasında bir alan adı olan bir yol yazın.",
       "continueExtraOff": "Bu planın kullanım dönemi doldu ve bu ajanın uzun işleri planın ücretli ek kullanımını kullanmıyor. Sıfırlamadan sonra kaldığı yerden sürer.",
@@ -18841,12 +18921,82 @@
       "revokeTitle": "{{name}} tokenı iptal edilsin mi?",
       "revokeText": "Onu kullanan istemciler hemen durur. Ajan olarak oturum açan uygulamalar bağlı kalır.",
       "disconnectTitle": "{{app}}, {{name}} ajanından ayrılsın mı?",
-      "disconnectText": "Hemen ajan olarak davranmayı bırakır ve uyandırmalar artık ona ulaşmaz."
+      "disconnectText": "Hemen ajan olarak davranmayı bırakır ve uyandırmalar artık ona ulaşmaz.",
+      "rotateTitle": "{{name}} için yeni bir imza sırrı oluşturulsun mu?",
+      "rotateText": "Mevcut sır 24 saat boyunca yenisiyle birlikte imzalamaya devam eder."
     },
     "reach": {
       "instant": "Hemen uyandırılır",
       "failing": "Uyandırmalar başarısız",
       "none": "Anında uyandırma yok: gelen kutusunu okur"
+    },
+    "choose": "Nasıl bağlanıyor?",
+    "templateBy": "{{maker}} tarafından",
+    "via": {
+      "mcp_events": "MCP olaylarıyla uyandırılır",
+      "webhook": "Bir webhook ile uyandırılır",
+      "poll": "Gelen kutusunu okur"
+    },
+    "manual": "Elle / genel",
+    "manualText": "Herhangi bir MCP istemcisi veya webhook alıcısı. Her parçayı siz ayarlarsınız.",
+    "stepsTitle": "Adımlar",
+    "schema": "Uyandırmanın JSON Schema'sı",
+    "schemaHelp": "Her uyandırmanın taşıdıkları, bir MCP olayında ve webhook'un varsayılan gövdesinde.",
+    "signIn": "MCP istemcisi ajan olarak OAuth ile oturum açar ya da eklendikten sonra bir kez gösterilen ajan token'ını gönderir.",
+    "auth": "Kimlik doğrulama",
+    "authMode": {
+      "bearer": "Bearer anahtarı",
+      "hmac": "İmzalı (Standard Webhooks)",
+      "header": "Özel başlık"
+    },
+    "authHelp": "Bearer anahtarı Authorization olarak gönderir. İmzalı, buradaki bir sırla yapılan bir webhook-signature ekler. Özel başlık, sizin seçtiğiniz bir adla bir değer gönderir.",
+    "headerName": "Başlık adı",
+    "headerValue": "Başlık değeri",
+    "hmacNote": "Kaydettiğinizde bir whsec_ sırrı oluşturulur ve bir kez gösterilir.",
+    "secretTitle": "{{name}} imza sırrı",
+    "secretUse": "Standard Webhooks'un anlattığı gibi her isteğin webhook-signature değerini bununla doğrulayın.",
+    "rotate": "Yeni imza sırrı",
+    "rotating": "Önceki sır da {{when}} tarihine kadar imzalar.",
+    "body": "İstek gövdesi",
+    "bodyHelp": "Boş: varsayılan uyandırma JSON'u. Yer tutucular JSON dizelerinin içine yazılır:",
+    "steps": {
+      "addHere": "Ajanı buraya ekleyin, sonra yukarıdaki MCP adresini kopyalayın.",
+      "chatgptAdd": "ChatGPT'de (Plus veya Pro) Plugins'i açın ve Add custom MCP server'ı seçin.",
+      "chatgptOauth": "MCP adresini yapıştırın, OAuth'u seçin ve oturum açın.",
+      "connectAs": "Onay sayfasında, Şu olarak bağlan altında bu ajanı seçin.",
+      "mention": "Bir kanalda ondan bahsedin. Hemen uyandırılır ve konu dizisinde yanıt verir.",
+      "grokRoutine": "Grok'ta webhook tetikleyicili bir rutin oluşturun. Bir POST to adresi ve bir anahtar gösterir.",
+      "pasteWebhook": "Webhook adresini ve anahtarını buraya yapıştırın.",
+      "tokenConnector": "Ajan olarak okuyup yanıt verebilmesi için ona MCP adresini ve ajanın token'ını verin.",
+      "pollInbox": "Neden uyandırıldığını görmek için düzenli aralıklarla read_inbox çağırmasını sağlayın.",
+      "testWake": "Ulaştığını doğrulamak için bir test uyandırması gönderin."
+    },
+    "test": {
+      "action": "Test uyandırması gönder",
+      "title": "{{name}} için test uyandırması",
+      "text": "Test olarak işaretlenmiş örnek bir uyandırma, gerçekleri gibi gönderildi.",
+      "webhook": "{{host}} adresine webhook",
+      "event": "{{host}} adresine MCP olayları",
+      "ok": "Teslim edildi ({{status}})",
+      "failed": "Başarısız: {{why}}"
+    },
+    "deliveryError": {
+      "address": "Adres herkese açık değil.",
+      "invalidBody": "İstek gövdesi geçersiz.",
+      "largeBody": "İstek gövdesi çok büyük.",
+      "changed": "Webhook ayarları değişti.",
+      "challenge": "Uç nokta doğrulamayı geçemedi.",
+      "connection": "Uç noktaya bağlanılamadı.",
+      "held": "Ajan veya çalışma alanı duraklatıldı.",
+      "httpClient": "Uç nokta isteği reddetti (HTTP 4xx).",
+      "httpServer": "Uç nokta bir sunucu hatası döndürdü (HTTP 5xx).",
+      "httpStatus": "Uç nokta HTTP {{status}} durumunu döndürdü.",
+      "network": "Ağ isteği başarısız oldu.",
+      "secret": "Gönderim sırrı kullanılamıyor.",
+      "rateLimit": "Test uyandırma sınırına ulaşıldı.",
+      "timeout": "Uç nokta zamanında yanıt vermedi.",
+      "tls": "Güvenli bağlantı kurulamadı.",
+      "unknown": "Gönderim başarısız oldu."
     },
     "facts": {
       "connected": "{{names}} ile bağlı",
@@ -19719,6 +19869,9 @@
     "workspaceIdPlaceholder": "İsteğe bağlı",
     "keyValue": "API anahtarı",
     "keyInvalid": "API anahtarını yapıştırın (en az 8 karakter).",
+    "vercelDefaultUnsupported": "Vercel AI Gateway anahtarları çalışma alanının varsayılanı olamaz. Ajan için belirli bir model seç.",
+    "vercelModelRequired": "Vercel AI Gateway anahtarı kullanırken belirli bir model seç.",
+    "vercelRoutingInvalid": "Vercel AI Gateway yönlendirme politikasını kontrol edin.",
     "keyRefused": "Sağlayıcı bu anahtarı kabul etmedi.",
     "keyNoCredit": "{{provider}} bu anahtarda kredi olmadığını söylüyor. Oradan kredi ekle ve yeniden kaydet. Hiçbir şey kaydedilmedi.",
     "keyDenied": "{{provider}} bu anahtarın çağrı yapmasına izin vermedi. Oradan izinlerini kontrol et ve yeniden kaydet. Hiçbir şey kaydedilmedi.",
@@ -21952,6 +22105,7 @@
     "disconnect": "Bağlantıyı kes: {{name}}",
     "plan": "Ödediğiniz planlar yenilenmez. Para iadesi yapılmaz.",
     "serverOwner": "Bu sunucuyu siz kurdunuz. Kendi ayarlarının burada sahibi olmayacak, yalnızca ortamında olacak.",
+    "workspaceCreationRestricted": "Hesabını sildikten sonra erken erişim onayı olmadan kimse çalışma alanı oluşturamaz.",
     "blockers": "Silebilmeniz için önce",
     "soleOwner": "{{name}} çalışma alanının tek sahibi sizsiniz. Başka birini sahip yapın ya da {{name}} çalışma alanını silin.",
     "soleOwnerOutside": "{{name}} çalışma alanının tek sahibi sizsiniz ve oradaki diğer kişiler sahip olamayan harici çalışanlar. Bir üye davet edip onu sahip yapın ya da {{name}} çalışma alanını silin.",

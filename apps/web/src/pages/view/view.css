@@ -45,6 +45,9 @@
   color: var(--muted);
   overflow-wrap: anywhere;
 }
+.sv-bar__source {
+  font-size: var(--text-sm);
+}
 .sv__main {
   flex: 1 0 auto;
   display: flex;

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  agentMovedToAnotherComputer,
   agentWaitingPhrase,
   brainsNeeded,
   brainUnavailableOf,
@@ -80,7 +81,7 @@ describe("offline computers", () => {
     expect(visibleOutages([old, empty, air]).map((o) => o.machineId)).toEqual(["air", "old"]);
     expect(visibleOutages(undefined)).toEqual([]);
     const map = waitingComputerByAgent([air]);
-    expect(map.get("ada")).toEqual({ machineId: "air", name: "MacBook Air" });
+    expect(map.get("ada")).toEqual({ machineId: "air", name: "MacBook Air", offlineSince: air.offlineSince });
     expect(map.has("atlas")).toBe(false);
   });
 
@@ -223,4 +224,12 @@ describe("the switch an agent's message needs (its one-click card)", () => {
     expect(messageToolOff({})).toBeNull();
     expect(messageToolOff(null)).toBeNull();
   });
+});
+
+test("an authorized new assignment ends a wait card when the old outage has no agents left", () => {
+  const old = { name: "Laptop", online: false };
+  const info = { agentId: "ada", machineId: "air" };
+  const moved = agentMovedToAnotherComputer([{ id: "pro", agents: [{ id: "ada" }] }], "ada", "air");
+  expect(waitCardState(info, [], "ada", old, moved).kind).toBe("moved");
+  expect(waitCardState(info, [], "ada", old, false).kind).toBe("waiting");
 });

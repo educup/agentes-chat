@@ -62,6 +62,21 @@ export interface MachineAccountHold {
   appealUrl?: string;
 }
 
+/** Provenance of a computer account's last turns, with the last workspace-visible turn kept separately. */
+export interface MachineAccountTurn {
+  agentId: string;
+  runId: string;
+  at: string;
+  cause?: string;
+}
+
+export interface MachineAccountActivity {
+  success?: MachineAccountTurn;
+  failure?: MachineAccountTurn;
+  workspaceSuccess?: MachineAccountTurn;
+  workspaceFailure?: MachineAccountTurn;
+}
+
 /**
  * What `hello` says about the coding CLIs on the machine (ADR 0025, protocol 7), its browser (protocol 12),
  * its desktops and its terminal (protocol 18), and the agents' use of their desktops (protocol 21).
@@ -73,6 +88,7 @@ export interface MachineExecutors {
    */
   claude?: {
     version: string;
+    loginIdentity?: string;
     loggedIn?: boolean;
     authMethod?: string;
     plan?: string;
@@ -88,11 +104,14 @@ export interface MachineExecutors {
    */
   codex?: {
     version: string;
+    loginIdentity?: string;
     path?: string;
     loggedIn?: boolean;
     authMethod?: string;
     plan?: string;
     sandbox?: "mxc" | "unelevated" | "none";
+    /** Effort levels advertised by the installed CLI's bundled model catalog (protocol 108). */
+    models?: { id: string; efforts?: string[] }[];
     /** As Claude Code's. */
     outSince?: string;
   };
@@ -629,6 +648,7 @@ export const machineAccounts = pgTable(
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     lastUsedAt: timestamp({ withTimezone: true }),
+    turnActivity: jsonb().$type<MachineAccountActivity>(),
   },
   (t) => [
     primaryKey({ columns: [t.orgId, t.id] }),

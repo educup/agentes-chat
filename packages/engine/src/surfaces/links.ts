@@ -404,7 +404,7 @@ export async function confirmSignUp(
   deps: LinkDeps & {
     rateLimiter: RateLimiter;
     warn?: (message: string, data: Record<string, unknown>) => void;
-    signUp: SurfaceSignUp;
+    signUp: SurfaceSignUp | null;
   },
   input: {
     externalId: string;
@@ -427,6 +427,7 @@ export async function confirmSignUp(
   await takeSurfaceCap({ db, rateLimiter, warn: deps.warn }, "claims");
   const email = input.email.trim().toLowerCase();
   const gone = () => new NotFoundError("This code is wrong, used or expired", "surface.code_gone");
+  if (!signUp) throw gone();
   const make = async () => {
     const proven = await db.transaction(async (tx) => {
       const right = await spendSignUpCode(tx, { externalId, email, code: input.code.replace(/\s/g, "") });

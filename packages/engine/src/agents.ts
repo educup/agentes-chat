@@ -15,6 +15,7 @@ import {
   schema,
   sql,
 } from "@agenteschat/db";
+import { EVERYONE_WORDS, isEveryoneWord } from "@agenteschat/i18n/everyone";
 import {
   AUTO_MODEL,
   customModelId,
@@ -103,7 +104,21 @@ export const HANDLE_PATTERN = /^[a-z0-9][a-z0-9_-]{1,31}$/;
  * (`cedePersonalHandles`). A personal agent's own are `personalTakenHandles`.
  */
 export async function takenHandles(db: Executor, orgId: string, exceptAgentId?: string): Promise<Set<string>> {
-  return sharedHandles(db, orgId, exceptAgentId);
+  return new Set([...EVERYONE_WORDS, ...(await sharedHandles(db, orgId, exceptAgentId))]);
+}
+
+/** A legacy handle keeps its meaning when the same word becomes a broadcast alias. */
+export async function unclaimedBroadcastWords(db: Executor, orgId: string, handles: string[]): Promise<string[]> {
+  const words = handles.filter(isEveryoneWord);
+  if (!words.length) return words;
+  const held = rowsOf<{ word: string }>(
+    await db.execute(sql`select word from unnest(${`{${words.join(",")}}`}::text[]) as alias(word)
+      where exists (select 1 from ${agents} a
+        where a.org_id = ${orgId}::uuid and a.scope = 'workspace' and (a.handle = word or word = any(a.previous_handles)))
+        or exists (select 1 from ${organizationMembers} m
+          where m.org_id = ${orgId}::uuid and m.handle = word)`),
+  );
+  return words.filter((word) => !held.some((entry) => entry.word === word));
 }
 
 /** `base` with the first free number after a dash (`scout` → `scout-2`) in 32 characters, as the apps suggest. */
@@ -149,9 +164,14 @@ export interface AgentInput {
  * Endpoints have no catalog tiers: connecting their key on Automatic pins one of their own models (ADR 0146). A model
  * named as the endpoint lists it (`llama-4`, not `custom:<key>:llama-4`) becomes its full id, as the picker sends it.
  */
-async function endpointModel<T extends Partial<AgentInput>>(db: Database, orgId: string, input: T): Promise<T> {
+async function modelForCredential<T extends Partial<AgentInput>>(db: Database, orgId: string, input: T): Promise<T> {
   if (!input.model || !input.credentialId || parseCustomModel(input.model)) return input;
   const credential = await usableCredentialRow(db, orgId, input.credentialId);
+  if (credential?.provider === "vercel" && isAutoModel(input.model))
+    throw new ValidationError(
+      "Choose a specific model when using a Vercel AI Gateway key",
+      "credentials.vercel_model_required",
+    );
   if (credential?.provider !== "custom") return input;
   const models = credential.options?.endpoint?.models ?? [];
   if (!isAutoModel(input.model)) {
@@ -185,13 +205,13 @@ export async function validateAgentFields(db: Database, orgId: string, input: Pa
   if (input.handle !== undefined && isIdHandle(input.handle)) {
     throw new ValidationError("handle can't look like an id. Pick one from the agent's name");
   }
-  // "auto": each run picks the model from the line of the agent's key (any provider).
+  // "auto": each run picks the model from the line of the agent's key.
   const model = input.model && !isAutoModel(input.model) ? await modelInfoFor(db, input.model, orgId) : undefined;
   if (input.model !== undefined && !isAutoModel(input.model) && !model) {
     const onEndpoint = await endpointModelError(db, orgId, input.model, input.credentialId);
     if (onEndpoint) throw onEndpoint;
     throw new ValidationError(
-      `model must be ${AUTO_MODEL}, one of: ${Object.keys(MODEL_CATALOG).join(", ")}, or one OpenRouter lists`,
+      `model must be ${AUTO_MODEL}, one of: ${Object.keys(MODEL_CATALOG).join(", ")}, or one listed by OpenRouter or Vercel AI Gateway`,
     );
   }
   if (input.monthlyBudgetNanoUsd != null && input.monthlyBudgetNanoUsd < 0) {
@@ -402,7 +422,7 @@ export async function createAgent(
   ) {
     throw new ForbiddenError("Only an admin can give an agent more than the workspace's default budget");
   }
-  const values = await endpointModel(db, orgId, {
+  const values = await modelForCredential(db, orgId, {
     ...fields,
     handle: fields.handle.toLowerCase(),
     model: fields.model ?? defaults.model,
@@ -458,7 +478,7 @@ export async function createAgent(
               arrayContains(agents.previousHandles, [values.handle]),
             ),
           );
-        if (held) throw handleTaken(values.handle, await takenHandles(tx, orgId));
+        if (held || isEveryoneWord(values.handle)) throw handleTaken(values.handle, await takenHandles(tx, orgId));
       }
       const [row] = await tx
         .insert(agents)
@@ -732,6 +752,7 @@ async function agentToUpdate(db: Executor, orgId: string, agentId: string) {
   const [row] = await db
     .select({
       id: agents.id,
+      handle: agents.handle,
       orgId: agents.orgId,
       builtin: agents.builtin,
       model: agents.model,
@@ -786,7 +807,7 @@ export async function updateAgent(
     const sentKey = patch.credentialId !== undefined;
     if (sentKey || !(await modelInfoFor(db, patch.model, orgId))) {
       const credentialId = sentKey ? patch.credentialId : current.credentialId;
-      const qualified = await endpointModel(db, orgId, { model: patch.model, credentialId });
+      const qualified = await modelForCredential(db, orgId, { model: patch.model, credentialId });
       if (qualified.model !== patch.model) patch = { ...patch, model: qualified.model };
     }
   }
@@ -803,7 +824,7 @@ export async function updateAgent(
   }
   // The connect flow may send only the key when the agent is already on Automatic.
   if (patch.credentialId !== undefined || isAutoModel(patch.model)) {
-    const selected = await endpointModel(db, orgId, {
+    const selected = await modelForCredential(db, orgId, {
       model: patch.model ?? current.model,
       credentialId: patch.credentialId === undefined ? current.credentialId : patch.credentialId,
     });
@@ -829,7 +850,8 @@ export async function updateAgent(
       : own && current.ownerUserId
         ? await personalTakenHandles(db, orgId, current.ownerUserId, agentId)
         : await takenHandles(db, orgId, agentId);
-  if (handle !== undefined && taken?.has(handle)) throw handleTaken(handle, taken);
+  if (handle !== undefined && taken?.has(handle) && !(isEveryoneWord(handle) && handle === current.handle))
+    throw handleTaken(handle, taken);
   const next = ownerAfter(input);
   const owner = next?.ownerUserId;
   const before = next ? current : null;

@@ -1,3 +1,5 @@
+import { QUOTED_WORDS } from "@agenteschat/ui/markdown";
+
 /**
  * Words in quotation marks in a message. Agents quote often (a message they sent, a page's title, a caption), and
  * straight marks in the run of a sentence read as part of it: a quote alone in its paragraph reads as a quote (the
@@ -8,19 +10,7 @@
 export const OPEN_QUOTE = "“";
 export const CLOSE_QUOTE = "”";
 
-/** A quote's words: no mark of their own, not starting or ending with a space. */
-const WORDS = String.raw`[^"“”\s](?:[^"“”]*[^"“”\s])?`;
-const WHOLE = new RegExp(String.raw`^\s*(?:"(${WORDS})"|“(${WORDS})”)([.!?…]?)\s*$`);
-
-/**
- * The words of a paragraph that is one quotation and nothing else (`"…"` or `“…”`, maybe with the sentence's last
- * mark after it), without its marks; null for anything else, a paragraph with two quotes in it among them.
- */
-export function wholeQuote(text: string): string | null {
-  const m = WHOLE.exec(text);
-  if (!m) return null;
-  return `${m[1] ?? m[2] ?? ""}${m[3] ?? ""}`;
-}
+export { wholeQuote } from "@agenteschat/ui/markdown";
 
 export interface QuotedPart {
   text: string;
@@ -33,7 +23,7 @@ export interface QuotedPart {
  * sentence's marks or the end; between them, words with no mark of their own on one line. An inch mark (`27"`) or a
  * lone mark stays as written.
  */
-const INLINE = new RegExp(String.raw`(^|[\s([{])(?:"(${WORDS})"|“(${WORDS})”)(?=$|[\s)\]}.,;:!?…])`, "g");
+const INLINE = new RegExp(String.raw`(^|[\s([{])(?:"(${QUOTED_WORDS})"|“(${QUOTED_WORDS})”)(?=$|[\s)\]}.,;:!?…])`, "g");
 
 /** The words of `text` with its quotes apart (`quoted`), their marks left out. */
 export function splitQuoted(text: string): QuotedPart[] {

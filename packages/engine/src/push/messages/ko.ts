@@ -32,6 +32,8 @@ export const strings: Partial<PushStrings> = {
   machineConnectedTitle: "새 컴퓨터가 워크스페이스에 연결됐어요",
   computerReadyTitle: "워크스페이스 컴퓨터가 준비됐어요",
   computerReadyBody: "에이전트 페이지를 열어 실시간으로 보세요.",
+  computerDownTitle: (n) => `${n}이(가) 응답하지 않아요`,
+  computerDownBody: "이 컴퓨터에서 에이전트의 작업이 기다리고 있어요. 눌러서 할 일을 확인하세요.",
   browserHandoffTitle: (a) => `${a} 님이 브라우저에서 도움을 기다려요`,
   browserHandoffReminderTitle: (a) => `${a} 님이 아직 브라우저에서 기다려요`,
   browserHandoffBody: "탭해서 화면을 여세요.",

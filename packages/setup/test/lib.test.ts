@@ -30,6 +30,7 @@ import {
   envName,
   envValue,
   hostState,
+  IMAGE,
   installedCommands,
   isComposeFile,
   isTailnetUrl,
@@ -81,7 +82,11 @@ const DIR = "/home/ana/agentes";
 const notRoot = (dir: string) => ({
   check: "computer",
   error: "Making this machine your agents' computer needs root: the setup adds users and a service for them.",
-  fix: `Run it as root, in this folder (curl -fsSL https://agentes.chat/install | sudo sh -s -- --dir ${dir} --computer yes), or connect a computer later in Settings › Devices.`,
+  fix: `Run the local EducUp installer as root with --dir ${dir} --computer yes, or connect a computer later in Settings › Devices.`,
+});
+
+test("setup defaults to the EducUp image", () => {
+  expect(IMAGE).toBe("ghcr.io/educup/agentes:next");
 });
 
 describe("options", () => {
@@ -1052,30 +1057,18 @@ describe("usage statistics", () => {
     expect(envFlag("ALLOW_SIGNUP=n\n", "ALLOW_SIGNUP")).toBe(false);
   });
 
-  test("asked once, yes by default; either answer goes into .env, and a run again keeps it", () => {
-    expect(decideTelemetry({ content: null })).toEqual({
-      ask: true,
-      value: "on",
-      kept: false,
-      entries: { TELEMETRY: "on" },
-    });
-    expect(decideTelemetry({ content: null, answer: false })).toMatchObject({
-      value: "off",
-      entries: { TELEMETRY: "off" },
-    });
-    for (const value of ["on", "off"] as const) {
-      expect(decideTelemetry({ content: `TELEMETRY=${value}\n` })).toEqual({
-        ask: false,
-        value,
-        kept: true,
-        entries: {},
+  test("fork setup keeps usage reporting off even on an existing installation", () => {
+    for (const content of [null, "TELEMETRY=on\n"]) {
+      expect(decideTelemetry({ content })).toEqual({
+        value: "off",
+        kept: false,
+        entries: { TELEMETRY: "off" },
       });
     }
-    expect(decideTelemetry({ flag: "off", content: "TELEMETRY=on\n" })).toEqual({
-      ask: false,
+    expect(decideTelemetry({ content: "TELEMETRY=off\n" })).toEqual({
       value: "off",
-      kept: false,
-      entries: { TELEMETRY: "off" },
+      kept: true,
+      entries: {},
     });
   });
 });
@@ -1269,7 +1262,7 @@ describe("the plan", () => {
     email: "skip",
     computer: { state: "on", mac: false, simple: false, commands: true, install: linux, kept: false },
     requirements: { present: [], install: [] },
-    telemetry: { value: "on", kept: false },
+    telemetry: { value: "off", kept: false },
     jev: "off",
     compose: null,
     start: true,
@@ -1285,8 +1278,8 @@ describe("the plan", () => {
       "Tailscale: show the admin console steps and ask for an auth key",
       "email: none for now (set SMTP_URL or MILLIONSEND_API_KEY later)",
       "agents' computer: this machine, each agent a user of its own with a screen (HOST_COMPUTER_TOKEN, also in host-computer-token)",
-      "usage statistics: sent to agentes.chat (TELEMETRY=on)",
-      "compose: download docker-compose.yml from https://agentes.chat/install/docker-compose.yml",
+      "usage statistics: not sent (TELEMETRY=off)",
+      "compose: copy docker-compose.yml from the EducUp checkout",
       "start: docker compose up -d tailscale, wait until it's on the tailnet with HTTPS",
       "PUBLIC_URL: write the address Tailscale gives it (https://<device>.<tailnet>.ts.net)",
       "start: docker compose up -d, wait for the HTTPS certificate and /api/health",
@@ -1501,6 +1494,7 @@ describe("the compose file the setup drives", () => {
       TS_USERSPACE: "true",
       TS_AUTH_ONCE: "true",
       TS_STATE_DIR: "/var/lib/tailscale",
+      TS_NO_LOGS_NO_SUPPORT: "true",
       TS_SERVE_CONFIG: "/config/serve.json",
     });
     expect(tailscale.configs).toEqual([

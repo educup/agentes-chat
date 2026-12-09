@@ -39,6 +39,11 @@ beforeAll(async () => {
     .returning({ id: schema.machines.id });
   const [box, mac, liaBox, gone] = m.map((r) => r.id);
   const now = Date.now();
+  const workspaceSuccess = (hours: number) => ({
+    agentId: id(101),
+    runId: id(102),
+    at: new Date(now - hours * HOUR).toISOString(),
+  });
   const account = (n: number, over: Partial<typeof schema.machineAccounts.$inferInsert>) => ({
     id: id(n),
     orgId: ada,
@@ -55,6 +60,7 @@ beforeAll(async () => {
       providerOrgId: "org-ada",
       shared: true,
       lastUsedAt: new Date(now - HOUR),
+      turnActivity: { workspaceSuccess: workspaceSuccess(1) },
       // A window's label and the models' own limits are never read out.
       usage: {
         windows: [
@@ -86,11 +92,21 @@ beforeAll(async () => {
       providerOrgId: "org-ada-team",
       createdAt: new Date("2026-10-06T10:00:00Z"),
     }),
-    account(4, { statusUnknown: true, email: "ada@example.com", lastUsedAt: new Date(now - 72 * HOUR) }),
+    account(4, {
+      statusUnknown: true,
+      email: "ada@example.com",
+      lastUsedAt: new Date(now - 72 * HOUR),
+      turnActivity: { workspaceSuccess: workspaceSuccess(72) },
+    }),
     account(5, { authMethod: "setup_token", status: "signing_in", createdAt: new Date("2026-10-05T11:00:00Z") }),
     account(6, { authMethod: "setup_token", status: "removing" }),
     account(7, { authMethod: "api_key", provider: "zai", keyHint: "9xyz" }),
-    account(8, { authMethod: "cli_login", kind: "codex", lastUsedAt: new Date(now - 48 * HOUR) }),
+    account(8, {
+      authMethod: "cli_login",
+      kind: "codex",
+      lastUsedAt: new Date(now - 48 * HOUR),
+      turnActivity: { workspaceSuccess: workspaceSuccess(48) },
+    }),
     account(9, {
       orgId: lia,
       machineId: liaBox ?? "",
@@ -106,6 +122,7 @@ beforeAll(async () => {
       email: "lia@example.com",
       providerOrgId: "org-lia",
       lastUsedAt: new Date(now - HOUR),
+      turnActivity: { workspaceSuccess: workspaceSuccess(1) },
       createdAt: new Date("2026-10-07T10:00:00Z"),
     }),
   ]);
@@ -139,6 +156,8 @@ beforeAll(async () => {
     createdAt: new Date(at),
     data: {
       accountId,
+      agentId: id(101),
+      runId: id(102),
       machineId: box,
       kind: "claude_code",
       authMethod,
@@ -304,7 +323,7 @@ test("the list: keyset pages newest first, agents counted once each, no email or
     agents: 3,
     createdAt: "2026-10-05T09:00:00.000Z",
     lastUsedAt: expect.any(String),
-    lastSuccessAt: null,
+    lastSuccessAt: expect.any(String),
     lastFailureCause: null,
     lastFailureAt: null,
     usageAt: "2026-10-05T10:00:00.000Z",

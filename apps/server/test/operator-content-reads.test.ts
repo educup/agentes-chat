@@ -1,15 +1,22 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import { type Database, eq, rowsOf, schema, sql } from "@agenteschat/db";
+import { and, type Database, eq, inArray, rowsOf, schema, sql } from "@agenteschat/db";
 import {
+  addPersonSpend,
   addRunStep,
   deliverPush,
   enableOperatorEvents,
+  enqueue,
+  indexSource,
   insertMessage,
+  machineActivity,
   markThreadConfidential,
+  noteAccountFailure,
   openDm,
   recordAudit,
   recordRunFinished,
   registerPushDevice,
+  setPersonLimits,
+  touchMachineAccount,
 } from "@agenteschat/engine";
 import { analyticsRange, productDaysQuery } from "../../../packages/engine/src/connector-usage";
 import { provePrivacy } from "../../../packages/engine/test/personal-privacy";
@@ -870,3 +877,238 @@ test("a direct conversation's run: results of tools that read conversations are 
   expect(audit.map((a) => [a.targetType, a.targetId])).toEqual([["run_step", null]]);
   expect(JSON.stringify(audit)).not.toContain(w.dmRunId);
 });
+
+privacy("operator job pages and summaries exclude personal work even after payload cleanup", async (compare) => {
+  const made = await ownerGet("/agents", {
+    json: { name: "Queue personal", handle: "queue-private", scope: "personal" },
+  });
+  expect(made.status).toBe(201);
+  const { id: agentId } = (await made.json()) as { id: string };
+  const dm = await openDm(db, w.ownerId, w.orgId, { agentId });
+  const text = "privatesearchjobfixture";
+  const message = await insertMessage(db, {
+    orgId: w.orgId,
+    channelId: dm.id,
+    author: { type: "person", userId: w.ownerId },
+    body: text,
+  });
+  const source = { orgId: w.orgId, kind: "message" as const, sourceId: message.id };
+  await indexSource({ db, search: t.adapters.search, gateway: t.engine.gateway }, source);
+  const mine = await (await ownerGet(`/search?q=${text}`)).json();
+  const [run] = await db
+    .insert(schema.agentRuns)
+    .values({
+      orgId: w.orgId,
+      agentId,
+      channelId: dm.id,
+      threadRootId: message.id,
+      triggerMessageId: message.id,
+      status: "done",
+      trigger: "mention",
+      hop: 1,
+    })
+    .returning();
+  if (!run) throw new Error("Missing personal run");
+  const owningRun = await (await ownerGet(`/runs/${run.id}`)).json();
+
+  const sharedMessage = await insertMessage(db, {
+    orgId: w.orgId,
+    channelId: w.generalId,
+    author: { type: "person", userId: w.ownerId },
+    body: "sharedsearchjobfixture",
+  });
+  const runKey = (id: string) => `agent_run.execute:${id}:privacy-test`;
+  const searchKey = (id: string) => `search.index:message:${id}`;
+  for (const id of [w.runId, run.id])
+    await enqueue(db, {
+      orgId: w.orgId,
+      kind: "agent_run.execute",
+      payload: { runId: id },
+      dedupeKey: runKey(id),
+    });
+  const keys = [runKey(w.runId), runKey(run.id), searchKey(sharedMessage.id), searchKey(message.id)];
+  const rows = await db.select().from(schema.outbox).where(inArray(schema.outbox.dedupeKey, keys));
+  const privacyByKey = Object.fromEntries(rows.map((row) => [row.dedupeKey, row.operatorPrivate]));
+  expect(privacyByKey).toEqual(Object.fromEntries(keys.map((key, i) => [key, i % 2 === 1])));
+  const before = await (await operatorGet(`/jobs?orgId=${w.orgId}&summary=true`)).json();
+  const hidden = rows.filter((row) => row.operatorPrivate).map((row) => row.id);
+  await db.update(schema.outbox).set({ payload: {}, lastError: text }).where(inArray(schema.outbox.id, hidden));
+  await db.delete(schema.messages).where(and(eq(schema.messages.orgId, w.orgId), eq(schema.messages.id, message.id)));
+  for (const kind of ["agent_run.execute", "search.index"]) {
+    const response = await operatorGet(`/jobs?orgId=${w.orgId}&kind=${kind}&limit=100`);
+    expect(response.status).toBe(200);
+    const output = await response.json();
+    compare(owningRun, output, run.id);
+    compare(mine, output, text);
+    expect(output).toMatchObject({
+      jobs: expect.arrayContaining([
+        expect.objectContaining({ id: rows.find((row) => row.kind === kind && !row.operatorPrivate)?.id }),
+      ]),
+    });
+    expect(hidden.every((id) => !JSON.stringify(output).includes(id))).toBe(true);
+  }
+  const after = (await (await operatorGet(`/jobs?orgId=${w.orgId}&summary=true`)).json()) as { counts: unknown };
+  expect(after.counts).toEqual((before as { counts: unknown }).counts);
+  // Deleting the private rows cannot change the operator's job counts, due times or run-specific job list.
+  await db.delete(schema.outbox).where(inArray(schema.outbox.id, hidden));
+  const withoutPrivate = (await (await operatorGet(`/jobs?orgId=${w.orgId}&summary=true`)).json()) as {
+    counts: unknown;
+  };
+  expect(after.counts).toEqual(withoutPrivate.counts);
+  const filtered = await operatorGet(`/jobs?runId=${run.id}`);
+  expect(await filtered.json()).toEqual({ jobs: [], next: null });
+});
+
+privacy(
+  "computer and account diagnostics project workspace activity and preserve internal turn state",
+  async (compare) => {
+    const made = await ownerGet("/agents", {
+      json: { name: "Private computer", handle: "private-computer", scope: "personal" },
+    });
+    expect(made.status).toBe(201);
+    const { id: agentId } = (await made.json()) as { id: string };
+    const [machine] = await db
+      .insert(schema.machines)
+      .values({ orgId: w.orgId, name: "Diagnostics", kind: "managed" })
+      .returning();
+    if (!machine) throw new Error("Missing computer");
+    const accountId = crypto.randomUUID();
+    await db.insert(schema.machineAccounts).values({
+      orgId: w.orgId,
+      machineId: machine.id,
+      id: accountId,
+      kind: "claude_code",
+      label: "Diagnostic plan",
+    });
+    const read = async (path: string) => {
+      const response = await operatorGet(path);
+      expect(response.status).toBe(200);
+      const payload = (await response.json()) as Record<string, unknown>;
+      const { generatedAt: _, ...diagnostic } = payload;
+      return diagnostic;
+    };
+    const paths = [
+      `/machines/${machine.id}`,
+      `/orgs/${w.orgId}/machines`,
+      `/agents/${w.agentId}`,
+      `/ai-accounts?orgId=${w.orgId}`,
+      `/analytics/ai-accounts?from=${new Date().toISOString().slice(0, 10)}&to=${new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)}`,
+    ];
+    await db
+      .update(schema.agents)
+      .set({ machineId: machine.id, brainAccountId: accountId })
+      .where(eq(schema.agents.id, w.agentId));
+    const shared = { runId: w.runId, agentId: w.agentId };
+    const failure = { orgId: w.orgId, accountId, code: "plan_limit", cause: "quota" as const };
+    enableOperatorEvents();
+    try {
+      await touchMachineAccount(db, w.orgId, accountId, shared);
+      await noteAccountFailure(db, { ...failure, origin: shared });
+      const sharedMachine = await read(`/machines/${machine.id}`);
+      expect(sharedMachine).toMatchObject({
+        accounts: [{ id: accountId, lastSuccessAt: expect.any(String), lastFailureCause: "quota" }],
+      });
+      const before = await Promise.all(paths.map(read));
+      const dm = await openDm(db, w.ownerId, w.orgId, { agentId });
+      const message = await insertMessage(db, {
+        orgId: w.orgId,
+        channelId: dm.id,
+        author: { type: "person", userId: w.ownerId },
+        body: "Private diagnostics",
+      });
+      const [run] = await db
+        .insert(schema.agentRuns)
+        .values({
+          orgId: w.orgId,
+          agentId,
+          channelId: dm.id,
+          threadRootId: message.id,
+          triggerMessageId: message.id,
+          trigger: "mention",
+          hop: 1,
+          status: "waiting_input",
+          waitingMachineId: machine.id,
+        })
+        .returning();
+      if (!run) throw new Error("Missing personal run");
+      await db
+        .update(schema.agents)
+        .set({ machineId: machine.id, brainAccountId: accountId })
+        .where(eq(schema.agents.id, agentId));
+      const origin = { runId: run.id, agentId };
+      await touchMachineAccount(db, w.orgId, accountId, origin);
+      await noteAccountFailure(db, { ...failure, code: "not_logged_in", cause: "auth_rejected", origin });
+      // Both a legacy unclassified event and a previously persisted personal event fail closed.
+      await db.insert(schema.operatorEvents).values([
+        { orgId: w.orgId, type: "account.failure", data: { code: "unclassified-fixture" } },
+        { orgId: w.orgId, type: "account.failure", data: { ...origin, code: "historic-personal-fixture" } },
+      ]);
+      const [raw] = await db.select().from(schema.machineAccounts).where(eq(schema.machineAccounts.id, accountId));
+      expect(raw).toMatchObject({
+        lastFailureCause: "auth_rejected",
+        turnActivity: {
+          success: origin,
+          failure: origin,
+          workspaceSuccess: shared,
+          workspaceFailure: shared,
+        },
+      });
+      expect((await machineActivity(db, machine)).busy).toBe(true);
+      const mine = await (await ownerGet(`/runs/${run.id}`)).json();
+      const after = await Promise.all(paths.map(read));
+      expect(after).toEqual(before);
+      for (const diagnostic of after) compare(mine, diagnostic, run.id);
+      const feed = await read("/events?limit=1000");
+      compare(mine, feed, run.id);
+      expect(feed).toMatchObject({
+        events: expect.arrayContaining([
+          expect.objectContaining({ type: "account.failure", data: expect.objectContaining(shared) }),
+        ]),
+      });
+      expect(JSON.stringify(feed)).not.toContain("unclassified-fixture");
+      expect(
+        (await db.select().from(schema.operatorEvents)).filter(
+          (row) => row.type === "account.failure" && (row.data as { cause?: string }).cause === "auth_rejected",
+        ),
+      ).toEqual([]);
+    } finally {
+      enableOperatorEvents(false);
+    }
+  },
+);
+
+privacy(
+  "automatic limit jobs leave their recipients an inbox notice and stay outside operator diagnostics",
+  async (compare) => {
+    const member = await joinByInvitation(t, owner, w.orgId, "limit-member@example.test");
+    const [recipient] = await db
+      .select({ id: schema.users.id })
+      .from(schema.users)
+      .where(eq(schema.users.email, "limit-member@example.test"));
+    if (!recipient) throw new Error("Missing limit recipient");
+    await setPersonLimits(db, w.ownerId, w.orgId, {
+      default: 20_000_000,
+      roles: {},
+      people: {},
+      onLimit: "notify",
+      warn: true,
+    });
+    const report = async () =>
+      ((await (await operatorGet(`/jobs?orgId=${w.orgId}&summary=true`)).json()) as { counts: unknown }).counts;
+    const before = await report();
+    await addPersonSpend(db, { orgId: w.orgId, personId: recipient.id, amountNanoUsd: 25_000_000 });
+    const [job] = await db
+      .select()
+      .from(schema.outbox)
+      .where(and(eq(schema.outbox.orgId, w.orgId), eq(schema.outbox.kind, "usage.person_limit")));
+    const handler = t.engine.handlers["usage.person_limit"];
+    if (!job || !handler) throw new Error("Missing automatic limit job");
+    await handler(job, { finalAttempt: false });
+    const diagnostic = await operatorGet(`/jobs?orgId=${w.orgId}&kind=usage.person_limit`);
+    expect(diagnostic.status).toBe(200);
+    expect(await diagnostic.json()).toEqual({ jobs: [], next: null });
+    expect(await report()).toEqual(before);
+    const inbox = await (await member(`/api/app/organizations/${w.orgId}/notifications`)).json();
+    compare(inbox, await report(), "usage_limit");
+  },
+);

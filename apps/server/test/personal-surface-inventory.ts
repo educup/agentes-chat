@@ -504,7 +504,10 @@ class InventoryCollector {
         site("event-publisher", scope, `${publisher}(${sent.join(",") || "dynamic"})`, node);
       }
       if (names.includes("upgrade")) site("websocket-upgrade", scope, node.expression.getText(), node);
-      if (names.includes("fetch") && /\/(integrations|external-agents)\//.test(file))
+      if (
+        (names.includes("fetch") || names.includes("dispatchCallback")) &&
+        /\/(integrations|external-agents)\//.test(file)
+      )
         site("background-delivery", scope, method, node);
       // Registration presence and names come from tools/list. This locates the handler's calls for named evidence.
       if (names.includes("tool") || names.includes("registerTool")) {

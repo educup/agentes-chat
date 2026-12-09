@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-12-08
+- Amended: 2026-12-09, §5 (templates, the manual option, the test wake and webhook authentication; ADR 0283 §16)
 - Builds on: ADR 0119 (`/mcp`, this server's OAuth 2.1 with dynamic registration, fenced results), ADR 0251
   (integration apps: their own principal, token and Standard Webhooks delivery), ADR 0008 (agent runs), ADR 0089
   (stretches and hops), ADR 0005 (the Postgres outbox)
@@ -11,15 +12,17 @@
   `oauth_app_requests.agent_id`),
   migration `0412_external_agents`; engine `external-agents/` (`manage.ts` settings and the `agx_` token,
   `wakes.ts` the hand-off, the inbox and the thread wake, `events.ts` SEP-3415 subscriptions and delivery,
-  `webhook.ts` the outgoing bearer webhook, `traffic.ts` reading and posting as the agent, `mcp.ts` its tools and
-  events, `principal.ts` who a request is), `jobs.ts` (`agent_run.execute` hands off, `message.posted` wakes in
+  `webhook.ts` the outgoing webhook and its authentication, `traffic.ts` reading and posting as the agent, `mcp.ts`
+  its tools and events, `principal.ts` who a request is, `templates.ts` the setup templates and body templates,
+  `test-wake.ts` the test wake), migration `0417_external_agent_webhook_auth`, `jobs.ts` (`agent_run.execute` hands off, `message.posted` wakes in
   threads), `router.ts` (never picks one), `apps/oauth.ts` (consent as an agent), `apps/tools.ts` (the handler);
   `apps/urls.ts` (the agent's credential prefixes and hash), `apps/revoke.ts` (a grant's subscriptions end with it, and
   its generation moves on), `net-guard.ts` (`callbackFetch`, `assertPublicCallbackUrl`: globally reachable only,
   `isGlobalAddress`), `standing.ts` (`standingRefusal`'s
   `fresh`); server `routes/oauth.ts` (`/mcp` with `agx_` and agent grants), `routes/app/external-agents.ts` (Settings),
   `routes/app/apps.ts` (`POST /authorize/{req}/agent`, the consent as an agent), `engine.ts` (the two delivery jobs),
-  `workers.ts` (pruning); help page `external-agents`
+  `workers.ts` (pruning), `routes/app/external-agents.ts` (`/api/external-agents/wake.schema.json`); help page
+  `external-agents` (its `manual` section)
 
 ## Context
 
@@ -204,6 +207,79 @@ seal, which a message written while the mark committed, or moved into the thread
     settings, its person leaving, a new password), deletes its subscriptions in the same transaction
     (`revokeAppGrants`).
 
+### 5. Templates, the manual option, the test wake and webhook authentication (amended 2026-12-09)
+
+ADR 0283 §16 makes setup generic in the apps too. Both transports use the public-only fetch of §3.
+
+- **Templates are data.** `EXTERNAL_TEMPLATES` (`external-agents/templates.ts`), one entry per service with no code
+  path of its own: `id`, name, maker, icon, how it is woken (`mcp_events`, `webhook` or `poll`), how it signs in
+  (`oauth` or `token`), its webhook's authentication, an optional body template, a suggested name and handle, its steps
+  as keys of `externalAgents.steps` and its help section. The list route returns the checked ones (`verified`);
+  ChatGPT (§4's flow, checked 2026-12-08) and Grok Bot (a bearer webhook) are listed; Hermes Agent, OpenClaw and Devin
+  are entries not yet checked against their services, never listed, and refused by id (`external_agent.template`). A
+  template only presets the form (`template` is kept on the row): its body is copied, its mode chosen.
+- **A body template** is a JSON object whose placeholders (`{{agent}}`, the handle, `{{wake_id}}`, `{{message_id}}`,
+  `{{snippet}}`, the wake's `untrusted_snippet`, `{{mcp_url}}`, `{{instructions}}`) sit inside its string values. It is
+  parsed first. The renderer edits only string value tokens and encodes each changed value with `JSON.stringify`. A
+  message's words never close a string, add a field or meet an escape half-written around them, and a property name is
+  never filled (it could land on a fixed one). Literal numbers are written with their original JSON tokens, including
+  integers and exponents outside JavaScript's numeric range. Saved only when it is at most 4,096 characters, parses as
+  a JSON object, names only those placeholders (also once its own escapes are read), none in a property name, and, filled
+  with the configured MCP address and the longest values the other placeholders can take, is at most 16,384 bytes
+  (`external_agent.webhook_body`). The catalog's
+  bodies go through the same check. A body past 16,384 bytes once filled, or a template that no longer parses, sends
+  nothing: the delivery is final and its settings show `body_too_large` or `body_invalid`. Without one the body is
+  §3's.
+- **"Manual / generic"**, always offered beside them, shows the raw pieces: the MCP address, how the agent signs in,
+  the wake's JSON Schema (`wakeJsonSchema`, public at `/api/external-agents/wake.schema.json`: the `agent.wake`
+  payload with `test`), and every webhook field (address, mode, key or header, body).
+- **Webhook authentication** (`external_agents.webhook_auth`): `bearer` (§3, the default), `hmac` (Standard Webhooks:
+  the server makes a `whsec_` secret of 32 random bytes, returned once; each request carries `webhook-id` (the wake's
+  id), `webhook-timestamp` and `webhook-signature`; `POST …/webhook/secret` makes a new one, the old one signing beside
+  it for 24 hours, `webhook_previous_*`, one `v1,` signature each, every one over the request's one timestamp, as an
+  MCP event's are), or `header` (a header name and a pasted value: the
+  name an RFC 9110 token of at most 64 characters, never `Host`, `Content-Length`, `Content-Type`,
+  `Transfer-Encoding`, `Connection`, `Cookie`, a hop-by-hop header, `Proxy-Authorization`, `Expect`, a `webhook-`
+  header or any `x-agentes-` one, the server's own prefix, `external_agent.webhook_header`). A key's last four
+  characters are shown only when it is at least 12 long. Every secret is sealed with the
+  workspace's key and bound, in the associated data, to the origin, the mode and (for `header`) the lower-cased header
+  name; a bearer key's associated data is §1's unchanged, so keys saved before this still open. A new origin, mode or
+  header name needs a new key (`bearer`, `header`) or makes a new secret (`hmac`, with no overlap: the old one never
+  signs for the new binding); a new path on the same origin, or a new body, keeps it. Each change is audited
+  (`external_agent.webhook_set` with `auth`, the header's name and whether the key changed, never a secret).
+  A real wake rechecks the prepared endpoint, body, authentication and sealed secrets alongside standing after TLS connects.
+  A replacement or removal committed before dispatch stops the old request. A delivery updates settings only if the
+  configuration it prepared still matches. Before either transport dials for a real wake, it reads standing fresh.
+  A DNS or TLS failure before dispatch is counted only if standing still permits delivery when the failure is recorded.
+  While paused or held, the wake remains in the inbox and the attempt leaves delivery health alone.
+- **"Send test wake"** (`POST …/test-wake`, `sendTestWake`): a sample wake (`test: true`, made-up ids, a snippet that
+  says it is a test, `x-agentes-test: 1`, no inbox row) sent once through the same request building, signing and
+  `callbackFetch` as a real one, to the webhook and to every live, verified, active `agent.wake` subscription. As a
+  real delivery, each request is prepared first (its secret opened, signed) and who may receive it is checked last,
+  after DNS and a fresh, pinned TLS handshake, immediately before giving HTTP headers and body to the established
+  socket. A single fresh read checks workspace and agent standing
+  (`held`), the prepared webhook (`changed`) or the subscription and its authority (§3). Row locks order dispatch
+  with a hold, unsubscribe, credential revocation or configuration change. An OAuth send locks the user before the
+  grant, matching account recovery. Each lock wait is capped at two seconds. The transaction releases the locks after
+  handing the request to the established
+  socket, without waiting for the receiver. A real event uses the same admission and records its outcome only for the
+  sealed subscription version that sent it. A test leaves a subscription untouched and leaves it out of the answer if refused. Refused at
+  once while the workspace is paused or the agent held
+  (`external_agent.held`), with nowhere to send it (`external_agent.no_delivery`), past 5 clicks a minute per agent
+  (`external_agent.test_wake_limit`), and for anyone who can't manage the agent. What a click fans out to is charged
+  per outbound request: at most 30 test requests a minute from one workspace and 10 to one destination host from it,
+  whichever of its agents they are for (a refused one answers `rate_limited`), and at most 4 at once per click
+  (`TEST_WAKE_BUDGET`). Both transports count the same canonical hostname, regardless of port, a DNS root dot or
+  equivalent IPv4 and IPv6 spellings. The address guard also ignores the root dot when checking internal names
+  and retains the original hostname for resolution and TLS. A host refusal refunds only the workspace window originally charged. The answer
+  is each transport's host and status code or failure category, which the apps translate. The test leaves the webhook's
+  and subscriptions' real delivery status untouched.
+- **Older servers.** A server with this ADR but not this section reads only `webhook_key_*` with the bearer associated
+  data: a `hmac` or `header` secret doesn't open there (its associated data names the mode), so its wakes fail without
+  a send and wait in the inbox, and nothing is ever sent to another origin. (ADR 0283 §16 expected the older server to
+  send such a secret as a bearer key to the same origin; binding the mode in the associated data stops even that.) A
+  bearer webhook works on both.
+
 ## Consequences
 
 - A ChatGPT dot connects with one OAuth flow and wakes within seconds of a mention; a Grok Bot with a pasted address
@@ -215,7 +291,7 @@ seal, which a message written while the mark committed, or moved into the thread
   - Poll and push delivery (`events/poll`, `events/stream`) aren't offered: `/mcp` answers JSON, never a stream.
   - A suspended subscription's pending events aren't retried on refresh; the inbox has them.
   - No `terminated` or `gap` envelopes; a subscription ends silently with its connection.
-  - Its settings page shows connection and delivery status; it has no "send a test wake" yet.
+  - Its settings page shows connection and delivery status, and sends a test wake (§5).
 - Rolled back to a server that predates external agents: the agent's own token and its connections are refused (see
   §4), and wakes aren't delivered (an outbox job kind that server has no handler for fails at once; the inbox keeps
   the wakes). That server doesn't know `agents.external`: left alone, it treats an external agent as an ordinary one

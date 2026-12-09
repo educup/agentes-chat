@@ -20,7 +20,7 @@ export interface TokenPrices {
 export interface ProviderInfo {
   label: string;
   /** The API it speaks, which picks its adapter (`createModelProviders`). */
-  protocol: "anthropic" | "openai" | "gemini" | "openrouter" | "commandcode" | "custom";
+  protocol: "anthropic" | "openai" | "gemini" | "openrouter" | "commandcode" | "vercel" | "custom";
   /** Replaces the SDK's default host. */
   baseURL?: string;
   /**
@@ -70,10 +70,14 @@ export const PROVIDERS = {
   // Claude over Anthropic Messages, the rest over Chat Completions (`commandcode.ts`).
   commandcode: { label: "Command Code", protocol: "commandcode" },
   // A workspace's own endpoint (ADR 0146): its address, API style and models live on its credential (`custom.ts`).
+  vercel: { label: "Vercel AI Gateway", protocol: "vercel" },
   custom: { label: "Other provider", protocol: "custom" },
 } as const satisfies Record<string, ProviderInfo>;
 
 export type ProviderId = keyof typeof PROVIDERS;
+
+/** Vercel needs explicit models until ADR 0285 phase 2b defines its automatic tiers. */
+export const canBeWorkspaceDefault = (provider: string) => provider !== "vercel";
 export const PROVIDER_IDS = Object.keys(PROVIDERS) as [ProviderId, ...ProviderId[]];
 
 export const isKnownProvider = (id: string): id is ProviderId => Object.hasOwn(PROVIDERS, id);
@@ -95,6 +99,8 @@ export interface ModelInfo {
   serverSideFallback: boolean;
   /** Takes a reasoning `effort` (OpenAI reasoning models). */
   reasoning?: boolean;
+  /** Aliases published in Vercel's model catalog, used to identify the model that answered. */
+  vercelAliases?: readonly string[];
   /** The provider's small, cheap model (summaries, reflection). */
   cheap?: boolean;
   /**
@@ -129,9 +135,10 @@ export interface ModelInfo {
   structuredOutput?: false;
   /**
    * Reads tool results' pictures (no PDFs) through its provider's Anthropic-compatible endpoint (`ProviderInfo.compat`),
-   * which otherwise gets them left out.
+   * which otherwise gets them left out; on a workspace endpoint (ADR 0146 §7), through either API it speaks, as its
+   * admin marked it.
    */
-  images?: true;
+  images?: boolean;
   /**
    * `false`: the pickers offer it only to a workspace with its provider's key (OpenRouter's long list, Command Code's).
    * `true`: a long list's good pick, shown first, greyed without a key. Absent: a catalog model.
@@ -156,6 +163,16 @@ export const isAutoModel = (model: string | null | undefined) => model === AUTO_
 
 type Effort = NonNullable<ModelRequest["effort"]>;
 
+/** The highest supported effort at or below the request, in a list ordered from lowest to highest. */
+export function effortAtMost<E extends string>(
+  requested: E,
+  supported: readonly E[],
+  order: readonly E[],
+): E | undefined {
+  const ceiling = order.indexOf(requested);
+  return order.filter((level, index) => index <= ceiling && supported.includes(level)).at(-1);
+}
+
 /** The effort a model is sent: `xhigh` and `max` go as `high` unless its row lists them (`efforts`). */
 export function effortWithin<E extends Effort>(effort: E | undefined): Exclude<E, "xhigh" | "max"> | "high" | undefined;
 export function effortWithin<E extends Effort>(
@@ -176,7 +193,13 @@ export function effortWithin(effort: Effort | undefined, info?: ModelInfo): Effo
 export function agentOutputTokens(model: string, effort?: ModelRequest["effort"]): number {
   const info = modelInfo(model);
   const target = effortWithin(effort, info) === "max" ? 128_000 : 64_000;
-  return Math.min(info?.maxOutputTokens ?? target, target, Math.max(16_000, Math.floor(contextWindowOf(model) / 4)));
+  return Math.min(info?.maxOutputTokens ?? target, target, outputLimitFromWindow(model));
+}
+
+/** Endpoint windows can be smaller than the usual output floor. Reserve three quarters for input. */
+export function outputLimitFromWindow(model: string, window = contextWindowOf(model)): number {
+  const quarter = Math.floor(window / 4);
+  return isCustomModel(model) ? quarter : Math.max(16_000, quarter);
 }
 
 /** Context window assumed for a model without one in the catalog: the smallest current one, so runs stay inside it. */
@@ -728,11 +751,13 @@ export const MODEL_CATALOG: Record<string, ModelInfo> = {
 };
 
 /** Models a provider lists at run time (OpenRouter's, `openrouter.ts`), beside the fixed catalog. */
-let listed = new Map<string, ModelInfo>();
+const listed = new Map<string, ModelInfo>();
 
 /** Replaces the models listed at run time. A catalog id is never shadowed. */
-export function setListedModels(models: Record<string, ModelInfo>) {
-  listed = new Map(Object.entries(models).filter(([id]) => !Object.hasOwn(MODEL_CATALOG, id)));
+export function setListedModels(models: Record<string, ModelInfo>, provider: "openrouter" | "vercel" = "openrouter") {
+  for (const [id, info] of listed) if (info.provider === provider) listed.delete(id);
+  for (const [id, info] of Object.entries(models))
+    if (info.provider === provider && !Object.hasOwn(MODEL_CATALOG, id)) listed.set(id, info);
 }
 
 /**
@@ -804,6 +829,9 @@ export function modelInfo(model: string): ModelInfo | undefined {
   return isCustomModel(model) ? lastKnown.get(model) : listed.get(model);
 }
 
+/** The prior image default on Anthropic-compatible endpoints, shown for models without an explicit setting. */
+export const legacyEndpointImages = (model: string) => /claude/i.test(model) || modelInfo(model)?.images === true;
+
 /** Every model: the catalog's, then the listed ones in their list's order. */
 export const listedModels = (): [string, ModelInfo][] => [...Object.entries(MODEL_CATALOG), ...listed];
 
@@ -843,6 +871,43 @@ export function nearestTier<T>(
 export function modelForTier(provider: string, tier: ModelTier): string | null {
   const own = listedModels().filter(([, m]) => m.provider === provider);
   return nearestTier(own, tier, ([, m]) => m.tier)?.[0] ?? null;
+}
+
+/** The smallest and largest context window an endpoint's model may have, in tokens (typed or listed, ADR 0146). */
+export const ENDPOINT_WINDOW_MIN = 1024;
+export const ENDPOINT_WINDOW_MAX = 10_000_000;
+
+/** A window within `ENDPOINT_WINDOW_MIN`..`ENDPOINT_WINDOW_MAX` (a whole number of tokens), else undefined. */
+export const endpointWindowWithin = (v: unknown) =>
+  typeof v === "number" && Number.isSafeInteger(v) && v >= ENDPOINT_WINDOW_MIN && v <= ENDPOINT_WINDOW_MAX
+    ? v
+    : undefined;
+
+/**
+ * The window of the catalog model an endpoint's model id names (ADR 0146): a gateway's `cc/claude-opus-5-5`,
+ * OpenRouter-style `anthropic/claude-sonnet-5-5`, a CLI's `claude-opus-5-5[1m]` or a dated id are the catalog's
+ * `claude-opus-5-5`. Only the last path segment is read, lower case, and only a catalog row of a first-party
+ * provider counts (never a long list's guess). Undefined when no catalog model has that name or it states no window.
+ */
+export function catalogWindowOf(model: string): number | undefined {
+  const last = model.split("/").at(-1)?.trim() ?? "";
+  const base = withoutBracketSuffix(last)
+    .replace(/-\d{8}$/, "")
+    .toLowerCase();
+  if (!base) return undefined;
+  const id = catalogByLowerName().get(base);
+  return id ? MODEL_CATALOG[id]?.contextWindow : undefined;
+}
+
+let lowerNames: Map<string, string> | undefined;
+/** First-party catalog ids by their lower-case name (a reseller's `commandcode:` row is a copy, never a name). */
+function catalogByLowerName() {
+  lowerNames ??= new Map(
+    Object.keys(MODEL_CATALOG)
+      .filter((id) => !id.includes(":"))
+      .map((id) => [id.toLowerCase(), id] as const),
+  );
+  return lowerNames;
 }
 
 /** The model's context window in tokens (`DEFAULT_CONTEXT_WINDOW` when the catalog doesn't say). */
@@ -907,8 +972,8 @@ const atPeak = (hours: readonly (readonly [number, number])[], at: Date) => {
  * Cost in nano-USD of one call made at `at`. Throws for models outside the catalog (we never make a call we
  * can't price).
  */
-export function costNanoUsd(model: string, usage: ModelUsage, at = new Date()): number {
-  const info = infoOf(model);
+export function costNanoUsd(model: string | ModelInfo, usage: ModelUsage, at = new Date()): number {
+  const info = typeof model === "string" ? infoOf(model) : model;
   const prompt = usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens;
   return tokensCost(
     info.longContext && prompt > info.longContext.aboveInputTokens ? info.longContext.prices : pricesAt(info, at),
@@ -930,12 +995,12 @@ export function summedCostNanoUsd(model: string, usage: ModelUsage): number {
  * at the output rate, long-context prices when the prompt may cross the threshold.
  */
 export function maxCostNanoUsd(
-  model: string,
+  model: string | ModelInfo,
   promptTokens: number,
   maxOutputTokens: number,
   longCache = false,
 ): number {
-  const info = infoOf(model);
+  const info = typeof model === "string" ? infoOf(model) : model;
   const p =
     info.longContext && promptTokens > info.longContext.aboveInputTokens ? info.longContext.prices : info.prices;
   const write = longCache ? Math.max(p.cacheWrite, LONG_CACHE_WRITE * p.input) : p.cacheWrite;
@@ -943,8 +1008,13 @@ export function maxCostNanoUsd(
 }
 
 /** Output tokens that fit in `nanoUsd` after paying for the prompt (worst case), or 0. */
-export function outputTokensWithin(model: string, promptTokens: number, nanoUsd: number, longCache = false): number {
-  const info = infoOf(model);
+export function outputTokensWithin(
+  model: string | ModelInfo,
+  promptTokens: number,
+  nanoUsd: number,
+  longCache = false,
+): number {
+  const info = typeof model === "string" ? infoOf(model) : model;
   const p =
     info.longContext && promptTokens > info.longContext.aboveInputTokens ? info.longContext.prices : info.prices;
   const write = longCache ? Math.max(p.cacheWrite, LONG_CACHE_WRITE * p.input) : p.cacheWrite;

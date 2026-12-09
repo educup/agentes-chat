@@ -38,17 +38,11 @@ import {
   type KeyWrapper,
   MAIL_PRESETS,
   type MailAdapters,
+  noErrorReports,
   postgresJsNotifier,
   type WebPushSender,
 } from "@agenteschat/adapters";
-import {
-  type Config,
-  ConfigError,
-  composioAuthConfigs,
-  loadConfig,
-  productAnalyticsOf,
-  redactConfig,
-} from "@agenteschat/config";
+import { type Config, ConfigError, composioAuthConfigs, productAnalyticsOf, redactConfig } from "@agenteschat/config";
 import {
   createDatabase,
   type Database,
@@ -87,6 +81,7 @@ import {
   meterComposio,
   moveIssueComments,
   noticeLendingComputers,
+  openComputerReconnectWindow,
   poolNeededFor,
   publicHostAddress,
   publicHttpsFetch,
@@ -117,13 +112,14 @@ import {
   widenDmHowTos,
 } from "@agenteschat/engine";
 import { type AgentesModule, type Edition, type ModuleContext, resolveAdapters } from "@agenteschat/modules";
-import { createModelProviders, enableOpenRouterModels } from "@agenteschat/providers";
+import { createModelProviders, enableOpenRouterModels, enableVercelModels } from "@agenteschat/providers";
 import { createApp } from "./app";
 import { approvalWording } from "./approval-words";
 import { createAuth } from "./auth";
 import { clientVitals } from "./client-vitals";
 import { buildEngine } from "./engine";
 import { watchEventLoopLag } from "./event-loop-lag";
+import { FORK_PRIVACY, loadServerConfig } from "./fork-privacy";
 import { startFreezeWatch } from "./freeze-watch";
 import { trustPeer } from "./http/client-ip";
 import { checkHumanCheckAtBoot, createHumanCheck } from "./http/human-check";
@@ -199,9 +195,9 @@ export function applyBootSwitches(config: Config, log?: Logger) {
  * that adds public modules (ADR 0002); only `modules` differ.
  */
 export async function startServer(options: StartOptions) {
-  let config: ReturnType<typeof loadConfig>;
+  let config: Config;
   try {
-    config = loadConfig();
+    config = loadServerConfig();
   } catch (error) {
     if (error instanceof ConfigError) {
       console.error(`${error.message}\n\nCopy .env.example to .env and fill in the required values.`);
@@ -211,12 +207,14 @@ export async function startServer(options: StartOptions) {
   }
 
   const release = releaseOf(config);
-  const errors = await createErrorReporter({
-    dsn: config.SENTRY_DSN,
-    environment: config.SENTRY_ENVIRONMENT,
-    release,
-    runtime: { name: "bun", version: Bun.version },
-  });
+  const errors = FORK_PRIVACY
+    ? noErrorReports
+    : await createErrorReporter({
+        dsn: config.SENTRY_DSN,
+        environment: config.SENTRY_ENVIRONMENT,
+        release,
+        runtime: { name: "bun", version: Bun.version },
+      });
   const log = createLogger(config.LOG_LEVEL, errors, config.LOG_FORMAT);
   try {
     const started = await boot(options, config, log, release, errors);
@@ -301,7 +299,7 @@ async function boot(
       ? createRelayPushSender({
           url: config.PUSH_RELAY_URL,
           credentials: relayCredentials(database.db, keyWrappers, config.PUSH_RELAY_URL),
-          version: release,
+          ...(FORK_PRIVACY ? { privatePayload: true } : { version: release }),
         })
       : null;
   const phoneSender = (platform: "android" | "ios") =>
@@ -380,7 +378,9 @@ async function boot(
   if (relayed) {
     // Said at every boot, so whoever runs the server knows what leaves it and how to stop it (ADR 0152).
     log.info(
-      "Phone pushes go through the push relay: each one's phone token, title, text and ids pass through it, which keeps none of them. PUSH_SENDER=off turns them off; FIREBASE_SERVICE_ACCOUNT sends Android's straight to Firebase and APNS_KEY the iPhone's straight to Apple.",
+      FORK_PRIVACY
+        ? "Phone pushes through the relay carry a generic alert, device token, server address and delivery fields. Live Activities need direct APNs. Set PUSH_SENDER=off to stop phone push."
+        : "Phone pushes go through the push relay: each one's phone token, title, text and ids pass through it. Set PUSH_SENDER=off to stop phone push.",
       {
         relay: new URL(config.PUSH_RELAY_URL).host,
         platforms: (["android", "ios"] as const).filter((platform) => pushModes[platform] === "relay"),
@@ -389,8 +389,7 @@ async function boot(
   }
   const unsent = (["android", "ios"] as const).filter((platform) => pushModes[platform] === "off");
   if (config.PUSH_SENDER === "auto" && unsent.length > 0) {
-    // This server is the push relay and holds no credentials for these: there is nowhere to send them (ADR 0178).
-    log.info("phone push: none sent where this server, the push relay itself, has no credentials", {
+    log.info("phone push: no sender on platforms without direct credentials", {
       platforms: unsent,
       needs: unsent.map((platform) => (platform === "ios" ? "APNS_KEY" : "FIREBASE_SERVICE_ACCOUNT")),
     });
@@ -469,6 +468,7 @@ async function boot(
   shareCacheInvalidations(adapters.pubsub);
   // OpenRouter's public model list (ADR 0087): read only while a workspace has an OpenRouter key.
   enableOpenRouterModels(fetch);
+  enableVercelModels(fetch);
   applyBootSwitches(config, log);
   enableAccountContacts(config.PUBLIC_URL, adapters.email);
   // Product analytics: queued only with a collector to send it to.
@@ -498,7 +498,7 @@ async function boot(
     log.warn("emails' pictures not found: they won't show", { dir: join(webDir, "email"), missing });
   }
   // Websites' icons (ADR 0278 §9): one memory for the routes, the messages and the daily look.
-  const siteIcons = createSiteIcons({ db: database.db, log });
+  const siteIcons = createSiteIcons({ db: database.db, log, fetchIcons: !FORK_PRIVACY });
   const engine = buildEngine({
     siteIcons,
     db: database.db,
@@ -623,6 +623,7 @@ async function boot(
   // A worker (`SERVER_ROLE=worker`) runs jobs only: no app, API, sockets or usage report, its health check alone. Its
   // runs reach computers through the process that holds their socket (`machine_rpc`).
   const worker = config.SERVER_ROLE === "worker";
+  if (!worker) await openComputerReconnectWindow(database.db);
   const slots = { quick: config.OUTBOX_QUICK_SLOTS, long: config.OUTBOX_MAX_IN_FLIGHT - config.OUTBOX_QUICK_SLOTS };
   const memoryBytes = memoryBudget({
     limitBytes: process.constrainedMemory() || totalmem(),
@@ -700,7 +701,7 @@ async function boot(
     liveActivityChannels: { push: adapters.push, relay: relayServeSender(direct) },
     log,
   });
-  const telemetry = worker ? null : startTelemetry({ db: database.db, config, log });
+  const telemetry = worker ? null : startTelemetry({ db: database.db, config, log, allowReports: !FORK_PRIVACY });
 
   const auth = createAuth({
     db: database.db,

@@ -354,7 +354,13 @@ test("account failures: one per account and cause every 10 minutes, none while e
   const { db, close: done } = await createTestDatabase();
   close = done;
   resetAccountFailures();
+  const orgId = "0193eeee-0000-4000-8000-000000000001";
+  await db.insert(schema.organizations).values({ id: orgId, name: "Workspace" });
+  const [agent] = await db.insert(schema.agents).values({ orgId, name: "Dev", handle: "dev", model: "x" }).returning();
+  if (!agent) throw new Error("Missing workspace agent");
+  const origin = { agentId: agent.id, runId: crypto.randomUUID() };
   const failure = {
+    origin,
     orgId: "0193eeee-0000-4000-8000-000000000001",
     accountId: "0193eeee-0000-4000-8000-000000000002",
     machineId: "0193eeee-0000-4000-8000-000000000003",
@@ -379,6 +385,7 @@ test("account failures: one per account and cause every 10 minutes, none while e
   ]);
   // An unknown computer: no runner version or protocol, nothing else made up.
   expect(rows[0]?.data).toEqual({
+    ...origin,
     accountId: failure.accountId,
     machineId: failure.machineId,
     kind: "claude_code",

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { sitePill } from "../src/lib/link-pills";
 import { splitPhones, telOf } from "../src/lib/phones";
-import { previewLinks } from "../src/lib/preview-links";
+import { previewLinks, previewThumbnailPath } from "../src/lib/preview-links";
 import { splitQuoted, wholeQuote } from "../src/lib/quoted-words";
 
 describe("phone numbers in a message", () => {
@@ -95,4 +95,13 @@ describe("the links that get a preview card", () => {
     ]);
     expect(previewLinks("sem link")).toEqual([]);
   });
+});
+
+test("link cards only load a local preview thumbnail", () => {
+  const id = "a1bc799e-5619-48c7-a5fe-d0b8d7265187";
+  const path = `/api/app/organizations/${id}/link-preview-thumbnail/${id}/${id}`;
+  expect(previewThumbnailPath(path)).toBe(path);
+  expect(previewThumbnailPath(`https://pictures.example${path}`)).toBeNull();
+  expect(previewThumbnailPath(`//pictures.example${path}`)).toBeNull();
+  expect(previewThumbnailPath(`${path}?redirect=1`)).toBeNull();
 });

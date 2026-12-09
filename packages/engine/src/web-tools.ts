@@ -76,6 +76,8 @@ export interface WebToolDeps {
   braveKey?: string | null;
   searxngUrl?: string | null;
   browser?: BrowserPageReader | null;
+  /** Whether public search providers that need no operator configuration can receive queries. */
+  publicSearchFallback?: boolean;
   fetch?: Fetch;
   resolveHost?: ResolveHost;
   /**
@@ -240,7 +242,8 @@ export function createWebToolSource(deps: WebToolDeps = {}): ToolSource {
     });
   }
   const browser = deps.browser;
-  if (browser) {
+  const publicSearchFallback = deps.publicSearchFallback ?? true;
+  if (browser && publicSearchFallback) {
     providers.push({
       id: "browser",
       async search(query, _limit, ctx) {
@@ -260,19 +263,20 @@ export function createWebToolSource(deps: WebToolDeps = {}): ToolSource {
       },
     });
   }
-  providers.push({
-    id: "duckduckgo",
-    async search(query, _limit, ctx) {
-      const open = await lentFirst(ctx.orgId, http);
-      const res = await open(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, {
-        headers: { "user-agent": USER_AGENT, accept: "text/html" },
-        signal: timeout(ctx.signal),
-      });
-      const html = await res.text();
-      if (!res.ok || blockedPage(html)) throw new Error(res.ok ? "showed a bot check" : `answered ${res.status}`);
-      return { results: parseDuckDuckGoHtml(html) };
-    },
-  });
+  if (publicSearchFallback)
+    providers.push({
+      id: "duckduckgo",
+      async search(query, _limit, ctx) {
+        const open = await lentFirst(ctx.orgId, http);
+        const res = await open(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, {
+          headers: { "user-agent": USER_AGENT, accept: "text/html" },
+          signal: timeout(ctx.signal),
+        });
+        const html = await res.text();
+        if (!res.ok || blockedPage(html)) throw new Error(res.ok ? "showed a bot check" : `answered ${res.status}`);
+        return { results: parseDuckDuckGoHtml(html) };
+      },
+    });
 
   const record = (ctx: ToolContext, model: string) =>
     deps.usage
@@ -447,30 +451,31 @@ export function createWebToolSource(deps: WebToolDeps = {}): ToolSource {
       },
     });
   }
-  imageProviders.push({
-    id: "commons",
-    async search(query, limit, ctx) {
-      const params = new URLSearchParams({
-        action: "query",
-        format: "json",
-        formatversion: "2",
-        generator: "search",
-        gsrsearch: query,
-        gsrnamespace: "6",
-        gsrlimit: String(Math.min(50, limit * 3)),
-        prop: "imageinfo",
-        iiprop: "url|size|mime|extmetadata",
-        iiextmetadatafilter: "Artist|LicenseShortName|ObjectName",
-        iiurlwidth: String(COMMONS_WIDTH),
-      });
-      const data = await getJson(
-        `https://commons.wikimedia.org/w/api.php?${params}`,
-        { "user-agent": USER_AGENT },
-        ctx.signal,
-      );
-      return parseCommonsImages(data);
-    },
-  });
+  if (publicSearchFallback)
+    imageProviders.push({
+      id: "commons",
+      async search(query, limit, ctx) {
+        const params = new URLSearchParams({
+          action: "query",
+          format: "json",
+          formatversion: "2",
+          generator: "search",
+          gsrsearch: query,
+          gsrnamespace: "6",
+          gsrlimit: String(Math.min(50, limit * 3)),
+          prop: "imageinfo",
+          iiprop: "url|size|mime|extmetadata",
+          iiextmetadatafilter: "Artist|LicenseShortName|ObjectName",
+          iiurlwidth: String(COMMONS_WIDTH),
+        });
+        const data = await getJson(
+          `https://commons.wikimedia.org/w/api.php?${params}`,
+          { "user-agent": USER_AGENT },
+          ctx.signal,
+        );
+        return parseCommonsImages(data);
+      },
+    });
 
   /** The first results' thumbnails for the model to look at, as many as fit; a thumbnail that fails is left out. */
   const thumbnails = async (results: readonly ImageSearchResult[], ctx: ToolContext) => {
@@ -658,7 +663,12 @@ export function createWebToolSource(deps: WebToolDeps = {}): ToolSource {
 
   return {
     name: "web",
-    tools: async () => [search, fetchTool, imageSearch, ...(deps.artifacts ? [showImage(deps.artifacts)] : [])],
+    tools: async () => [
+      ...(providers.length ? [search] : []),
+      fetchTool,
+      ...(imageProviders.length ? [imageSearch] : []),
+      ...(deps.artifacts ? [showImage(deps.artifacts)] : []),
+    ],
   };
 }
 

@@ -58,6 +58,7 @@ import {
   type ControlReplies,
   type ControlStatus,
 } from "@agenteschat/adapters/runner-control";
+import { brand } from "@agenteschat/i18n/brand";
 import type { PinCli } from "@agenteschat/providers/cli-pins";
 import {
   AccessRequests,
@@ -1001,7 +1002,7 @@ export class RunnerDaemon implements RequestObserver {
     if (!session) {
       throw new RunnerError(
         "internal",
-        "This computer isn't connected to agentes.chat right now. Try again in a minute.",
+        `This computer isn't connected to ${brand.name} right now. Try again in a minute.`,
       );
     }
     const { tools } = this.access();
@@ -3333,7 +3334,7 @@ export class RunnerDaemon implements RequestObserver {
       const byName = (typeof req.byName === "string" ? req.byName : "").slice(0, 80);
       this.emit({ kind: "access.allowed", tool, byName });
       this.opts.print?.(
-        `${byName || "Its owner"} turned on ${tool} from agentes.chat. To turn it off: agentes-runner tools disable ${tool}`,
+        `${byName || "Its owner"} turned on ${tool} from ${brand.name}. To turn it off: agentes-runner tools disable ${tool}`,
       );
     }
     return { access: this.access() };
@@ -3346,7 +3347,7 @@ export class RunnerDaemon implements RequestObserver {
    */
   async accessPick(req: Extract<MachineRequest, { op: "access.pick" }>): Promise<MachineReplies["access.pick"]> {
     if (this.stored?.managedBy !== "desktop") {
-      throw new RunnerError("bad_request", "no_app: this computer has no agentes.chat app to pick a folder in");
+      throw new RunnerError("bad_request", `no_app: this computer has no ${brand.name} app to pick a folder in`);
     }
     const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
     const requestId = str(req.requestId, 100);

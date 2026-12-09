@@ -25,6 +25,12 @@ export interface Words {
   key: string;
   values: Record<string, string | number>;
   fallback?: string;
+  suffix?: string;
+}
+
+export function sayRoutineWords(w: Words, t: (key: string, options?: Record<string, unknown>) => string): string {
+  const label = t(w.key, { ...w.values, ...(w.fallback ? { defaultValue: t(w.fallback) } : {}) });
+  return w.suffix ? `${label} · ${w.suffix}` : label;
 }
 
 // ── Runs ─────────────────────────────────────────────────────────────────────
@@ -80,6 +86,7 @@ export function runPixels(runs: readonly RoutineRun[]): { status: RunStatus; wei
  * own failure, a plain `error`) falls back to the status.
  */
 export const RUN_CODES = [
+  "chat_sources_unavailable",
   "previous_running",
   "previous_waiting",
   "waiting_computer",
@@ -163,6 +170,13 @@ export function runOutcome(
   // A provider's failure by its cause, in the words the conversation uses for it.
   if (run.code.startsWith("provider_") && run.codeParams?.provider)
     return { key: `agentPage.activity.errors.${run.code}`, values: run.codeParams, fallback };
+  if (run.code === "machine_offline")
+    return { key: "notifications.failedCause.machine_offline", values: {}, suffix: run.codeParams?.brain };
+  // A CLI's failure names its program and says what it said, in the same words.
+  if (run.code === "cli_failed" && run.codeParams?.brain) {
+    const key = `agentPage.activity.errors.${run.codeParams.detail ? "cli_failed" : "cli_stopped"}`;
+    return { key, values: run.codeParams, fallback: "routines.code.cli_failed" };
+  }
   if ((RUN_CODES as readonly string[]).includes(run.code))
     return { key: `routines.code.${run.code}`, values: { ...(run.codeParams ?? {}) }, fallback };
   return { key: fallback, values: {} };

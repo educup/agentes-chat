@@ -1,4 +1,5 @@
 import type { MachineAccountKind } from "@agenteschat/client";
+import { brand } from "@agenteschat/i18n/brand";
 import { Button } from "@agenteschat/ui";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
@@ -14,7 +15,7 @@ export function ConnectingPage({ kind }: { kind?: MachineAccountKind }) {
     <AuthShell>
       <div className="auth__form">
         <header className="auth__ask">
-          <AgentAvatar name="agentes.chat" size="lg" state="writing" />
+          <AgentAvatar name={brand.name} appearance={{ image: brand.markPath }} size="lg" state="writing" />
           <div className="auth__bubble" aria-live="polite">
             <h1 className="auth__title">
               {kind ? t("connectAi.popup.title", { name: t(`aiAccounts.connect.${kind}`) }) : t("connectAi.popup.any")}

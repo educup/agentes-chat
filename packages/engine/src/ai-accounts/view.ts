@@ -8,6 +8,7 @@ import {
   type MachineAccountView,
 } from "../machine-accounts";
 import { can, getMembership } from "../organizations";
+import { loadPrivatePlanQuotas } from "../personal-agents/plan-quotas";
 import { planKeyFallbackOn } from "./fallback";
 import { type AccountRights, accountRights } from "./permissions";
 import { type AccountPermissions, accountPermissionsOf, accountPersonOf } from "./serves";
@@ -49,6 +50,7 @@ export async function aiHubView(db: Database, userId: string, orgId: string): Pr
     return { accounts: [], keys: [], order: [], keyFallback: false, canManageKeys: false, canConfigure: false };
   const viewer = accountPersonOf(userId, membership);
   const canManageKeys = can(membership, "manage_credentials");
+  const privatePlanQuotas = await loadPrivatePlanQuotas(db, orgId);
   const [computers, rows, members, order, keyFallback, keys] = await Promise.all([
     db
       .select({ id: machines.id, name: machines.name })
@@ -63,7 +65,7 @@ export async function aiHubView(db: Database, userId: string, orgId: string): Pr
       .select({ userId: organizationMembers.userId })
       .from(organizationMembers)
       .where(eq(organizationMembers.orgId, orgId)),
-    listAccountOrder({ db }, userId, orgId),
+    listAccountOrder({ db, privatePlanQuotas }, userId, orgId),
     planKeyFallbackOn(db, orgId),
     canManageKeys ? listCredentials(db, userId, orgId) : liveKeys(db, orgId),
   ]);
@@ -71,7 +73,7 @@ export async function aiHubView(db: Database, userId: string, orgId: string): Pr
   const byId = new Map(rows.map((r) => [r.id, r]));
   const accounts: AiHubAccount[] = [];
   for (const m of computers) {
-    for (const v of await listMachineAccounts({ db }, orgId, m.id, userId)) {
+    for (const v of await listMachineAccounts({ db, privatePlanQuotas }, orgId, m.id, userId)) {
       const row = byId.get(v.id);
       if (!row) continue;
       accounts.push({

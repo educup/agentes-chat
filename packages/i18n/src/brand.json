@@ -1,0 +1,13 @@
+{
+  "name": "EducUp Chat",
+  "shortName": "EducUp Chat",
+  "color": "#0aa0f5",
+  "iconRadiusPercent": 21,
+  "siteUrl": "https://chat.educup.io",
+  "supportUrl": "https://educup.io",
+  "sourceUrl": "https://github.com/educup/agentes-chat",
+  "upstreamName": "agentes.chat",
+  "upstreamCloudName": "agentes.chat Cloud",
+  "markPath": "/favicon.svg",
+  "facePath": "/vilin-face.svg"
+}

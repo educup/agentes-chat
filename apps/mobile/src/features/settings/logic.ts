@@ -15,7 +15,7 @@ import type {
 import { type AccessResource, resourcesOf } from "@agenteschat/client/lib/access-levels";
 import { ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
 import { type NoComputer, noComputerChoice, type SetupView, setupPending } from "@agenteschat/client/lib/computer";
-import { clockAt, formatInt, formatPercent, relativeTime } from "@agenteschat/client/lib/format";
+import { clockAt, formatInt, formatPercent } from "@agenteschat/client/lib/format";
 import { folderName, hostDescKey, isPaused } from "@agenteschat/client/lib/machines";
 import { can } from "@agenteschat/client/lib/permissions";
 import { type ModeSwitchLine, personalSettingsHost, personalSettingsNav } from "@agenteschat/client/lib/personal-view";
@@ -330,7 +330,7 @@ export function seenText(t: TFunction, locale: string, m: Pick<Machine, "online"
   return m.online
     ? t("machines.seenNow")
     : m.lastSeenAt
-      ? t("machines.seen", { when: relativeTime(t, locale, m.lastSeenAt, now) })
+      ? t("devices.detail.lastSeen", { time: clockAt(locale, m.lastSeenAt, now) })
       : t("machines.neverSeen");
 }
 

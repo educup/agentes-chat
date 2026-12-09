@@ -50,11 +50,20 @@ export class FakeSocket implements SocketLike {
  */
 export function fakeSockets(options: { live?: FakeLiveServer } = {}) {
   const sockets: FakeSocket[] = [];
+  let nextSocket = Promise.withResolvers<FakeSocket>();
   const plain: SocketFactory = (url) => {
     const s = new FakeSocket(url);
     sockets.push(s);
+    nextSocket.resolve(s);
+    nextSocket = Promise.withResolvers<FakeSocket>();
     return s;
   };
   const factory = options.live ? options.live.socketFactory(plain) : plain;
-  return { sockets, factory, last: () => sockets[sockets.length - 1] as FakeSocket };
+  return {
+    sockets,
+    factory,
+    last: () => sockets[sockets.length - 1] as FakeSocket,
+    /** Wait for the next dial. Call this before triggering a reconnect. */
+    next: () => nextSocket.promise,
+  };
 }

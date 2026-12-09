@@ -72,7 +72,7 @@ test("Full Disk Access an agent's command waits on: what, why, who asked, one bu
     host.mac.disk = false;
     await act(async () => runner?.setPermissions([need("disk", "ls ~/Desktop")]));
     await act(async () => host.showLayer({ screen: "permissionAsk" }));
-    await until(() => el.querySelector("h1")?.textContent === "agentes.chat needs Full Disk Access");
+    await until(() => el.querySelector("h1")?.textContent === "EducUp Chat needs Full Disk Access");
     // In the sheet frame, over the site there (a Mac).
     const sheet = el.querySelector('.dk-shf[data-mode="sheet"] [role="dialog"] [data-screen="permissionAsk"]');
     expect(sheet).toBeTruthy();
@@ -98,7 +98,7 @@ test("Full Disk Access an agent's command waits on: what, why, who asked, one bu
     host.mac.disk = true;
     await act(async () => window.dispatchEvent(new Event("focus")));
     await until(() => runner?.permissions.length === 0);
-    await until(() => el.querySelector("h1")?.textContent !== "agentes.chat needs Full Disk Access");
+    await until(() => el.querySelector("h1")?.textContent !== "EducUp Chat needs Full Disk Access");
   }));
 
 test("Automation, which macOS never tells: its pane, and I allowed it ends the wait", () =>
@@ -106,7 +106,7 @@ test("Automation, which macOS never tells: its pane, and I allowed it ends the w
     const runner = firstRunner(host);
     await act(async () => runner?.setPermissions([need("automation", "osascript -e 'tell app \"Finder\" to quit'")]));
     await act(async () => host.showLayer({ screen: "permissionAsk" }));
-    await until(() => el.querySelector("h1")?.textContent === "agentes.chat needs Automation");
+    await until(() => el.querySelector("h1")?.textContent === "EducUp Chat needs Automation");
     expect(el.querySelector(".dk-sh__lead")?.textContent).toBe("Agents need it to control other apps on this Mac.");
     expect(el.textContent).not.toContain("Quit & Reopen");
     expect(el.querySelector(".dk-sh__help")).toBeNull();
@@ -126,14 +126,14 @@ test("Screen Recording: the app asks before macOS, and its one button raises mac
     const runner = firstRunner(host);
     await act(async () => runner?.setPermissions([need("screen", "screencapture -x a.png")]));
     await act(async () => host.showLayer({ screen: "permissionAsk" }));
-    await until(() => el.querySelector("h1")?.textContent === "agentes.chat needs Screen Recording");
+    await until(() => el.querySelector("h1")?.textContent === "EducUp Chat needs Screen Recording");
     expect(el.textContent).toContain("Agents need it to take screenshots of this Mac.");
     expect(buttons(el.querySelector(".dk-sh") as HTMLElement)).toEqual(["Not now", "Allow"]);
     // macOS 15: the pane's new name, + for an app not in the list, then Quit & Reopen.
     expect([...el.querySelectorAll(".dk-sh__how li")].map((li) => li.textContent)).toEqual([
       "Open System Settings\u00a0›\u00a0Privacy & Security\u00a0›\u00a0Screen & System Audio Recording.",
-      "Turn on agentes.chat. Not in the list? Click +, then choose agentes.chat in Applications.",
-      "When macOS asks, choose Quit & Reopen: agentes.chat opens again here, and the agent goes on by itself.",
+      "Turn on EducUp Chat. Not in the list? Click +, then choose EducUp Chat in Applications.",
+      "When macOS asks, choose Quit & Reopen: EducUp Chat opens again here, and the agent goes on by itself.",
     ]);
     expect(host.mac.screenAsks).toBe(0);
     await act(async () => button(el, "Allow")?.click());

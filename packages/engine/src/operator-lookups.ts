@@ -32,6 +32,12 @@ import { operatorMessageVisibleSql } from "./personal-agents/activity";
  * picked by name. Nothing here writes, because a caller holding only the read token reaches all of it.
  */
 
+import {
+  workspaceAccountFailureAt,
+  workspaceAccountFailureCause,
+  workspaceAccountSuccessAt,
+} from "./personal-agents/operator";
+
 const {
   organizations,
   organizationMembers,
@@ -340,9 +346,9 @@ export const operatorAccountColumns = {
   plan: machineAccounts.plan,
   status: machineAccounts.status,
   statusUnknown: machineAccounts.statusUnknown,
-  lastSuccessAt: machineAccounts.lastSuccessAt,
-  lastFailureCause: machineAccounts.lastFailureCause,
-  lastFailureAt: machineAccounts.lastFailureAt,
+  lastSuccessAt: workspaceAccountSuccessAt,
+  lastFailureCause: workspaceAccountFailureCause,
+  lastFailureAt: workspaceAccountFailureAt,
 };
 
 /**

@@ -1,4 +1,18 @@
-import { and, asc, type Database, desc, eq, gte, inArray, lt, rowsOf, schema, sql } from "@agenteschat/db";
+import {
+  and,
+  asc,
+  type Database,
+  desc,
+  type Executor,
+  eq,
+  gte,
+  inArray,
+  isNull,
+  lt,
+  rowsOf,
+  schema,
+  sql,
+} from "@agenteschat/db";
 import { contentWords } from "./stopwords";
 
 export type SearchKind = "message" | "context_item" | "issue" | "file" | "wiki" | "action";
@@ -9,7 +23,8 @@ export interface SearchDocument {
   sourceId: string;
   /**
    * Visibility travels with the document (ADR 0017): a reader must see EVERY
-   * channel listed (most restrictive of the sources). Empty = whole org.
+   * scope listed (most restrictive of the sources). Files and restricted tasks may use their own ID as a scope.
+   * Empty = whole org.
    */
   channelIds: string[];
   title?: string;
@@ -90,7 +105,7 @@ export interface SearchHit {
 /** A search backend for one organization: Postgres (core) or Turbopuffer (Cloud). */
 export interface SearchIndex {
   readonly backend: string;
-  upsert(docs: SearchDocument[]): Promise<void>;
+  upsert(docs: SearchDocument[], validate?: (tx: Executor, doc: SearchDocument) => Promise<boolean>): Promise<void>;
   delete(refs: { kind: SearchKind; sourceId: string }[]): Promise<void>;
   query(q: SearchQuery): Promise<SearchHit[]>;
 }
@@ -207,7 +222,7 @@ export function createPostgresSearchResolver(db: Database): SearchIndexResolver 
     async forOrg(orgId) {
       return {
         backend: "postgres",
-        async upsert(docs) {
+        async upsert(docs, validate) {
           for (const d of docs) {
             if (d.orgId !== orgId) throw new Error("document belongs to another organization");
             const values = {
@@ -224,11 +239,31 @@ export function createPostgresSearchResolver(db: Database): SearchIndexResolver 
               embeddingModel: d.embedding ? (d.embeddingModel ?? null) : null,
               sourceCreatedAt: d.createdAt,
               updatedAt: new Date(),
+              legacyIndexer: null,
             };
-            await db
-              .insert(t)
-              .values(values)
-              .onConflictDoUpdate({ target: [t.kind, t.sourceId], set: values });
+            const scopedBySource = d.kind === "file" || d.kind === "issue";
+            const channelIds = [...new Set(d.channelIds.filter((id) => !scopedBySource || id !== d.sourceId))];
+            const write = async (tx: Executor) => {
+              if (channelIds.length) {
+                const c = schema.channels;
+                // The channel tombstone takes a conflicting row lock before it queues the purge. Write alongside
+                // live channels, so a job that read its source before deletion cannot recreate its document later.
+                const live = await tx
+                  .select({ id: c.id })
+                  .from(c)
+                  .where(and(eq(c.orgId, orgId), inArray(c.id, channelIds), isNull(c.deletedAt)))
+                  .orderBy(c.id)
+                  .for("share");
+                if (live.length !== channelIds.length) return;
+              }
+              if (validate && !(await validate(tx, d))) return;
+              await tx
+                .insert(t)
+                .values(values)
+                .onConflictDoUpdate({ target: [t.kind, t.sourceId], set: values });
+            };
+            if (channelIds.length || validate) await db.transaction(write);
+            else await write(db);
           }
         },
         async delete(refs) {

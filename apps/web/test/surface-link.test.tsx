@@ -121,7 +121,7 @@ describe("the outside chat app's row in Notificações", () => {
     expect(confirm.querySelector(".surface-sender + p")?.textContent).toBe("Vincule só se for você.");
     const consent = confirm.querySelector(".surface-link > p:last-child")?.textContent;
     expect(consent).toBe(
-      "Seu braço direito do agentes.chat pode mandar mensagens no Example Chat sobre seus workspaces, e ligar só quando for urgente e você permitir. Escreva parar para desativar.",
+      "Seu braço direito do EducUp Chat pode mandar mensagens no Example Chat sobre seus workspaces, e ligar só quando for urgente e você permitir. Escreva parar para desativar.",
     );
     await click(within(confirm).getByRole("button", { name: "Sim, vincular" }));
     expect(calls(state, "surfaces.confirm")).toEqual([["link-1"]]);
@@ -221,7 +221,7 @@ describe("the outside chat app's row in Notificações", () => {
     await settle(6);
     await click(document.querySelector("#notice-surface-status")?.closest(".ac-setrow") as HTMLElement);
     const consent = dialogOf("Este é o seu Example Chat?").querySelector(".surface-link > p:last-child");
-    expect(consent?.textContent).toStartWith("Iris do agentes.chat pode mandar mensagens no Example Chat");
+    expect(consent?.textContent).toStartWith("Iris do EducUp Chat pode mandar mensagens no Example Chat");
   });
 
   test("confirmed on another device while the code shows: the dialog says linked, and makes no other code", async () => {
@@ -242,7 +242,7 @@ describe("the outside chat app's row in Notificações", () => {
     expect([...confirm.querySelectorAll(".surface-link > p")].map((p) => p.textContent)).toEqual([
       "Vincule só se for você.",
       "Este remetente já está vinculado a outra conta. As duas continuam vinculadas, e no Example Chat você escolhe com qual fala.",
-      "Seu braço direito do agentes.chat pode mandar mensagens no Example Chat sobre seus workspaces, e ligar só quando for urgente e você permitir. Escreva parar para desativar.",
+      "Seu braço direito do EducUp Chat pode mandar mensagens no Example Chat sobre seus workspaces, e ligar só quando for urgente e você permitir. Escreva parar para desativar.",
     ]);
     cleanup();
 

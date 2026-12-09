@@ -9,6 +9,7 @@ import { useBuildName } from "@/components/devices/parts";
 import { buildTarget, INSTALL_SYSTEMS, InstallSteps, type InstallSystem } from "@/components/install/guide";
 import { LanguageSelect } from "@/components/LanguageSelect";
 import { DownloadSky } from "@/components/Sky";
+import { SourceCodeFooter } from "@/components/SourceCodeLink";
 import { useDesktopHere } from "@/hooks/useDesktopHere";
 import { useDocumentTitle } from "@/lib/desktop";
 import { usePhoneStores } from "@/lib/phone-apps";
@@ -161,6 +162,7 @@ export function DownloadPage({ initial, initialArm }: { initial?: InstallSystem;
             </div>
           </div>
         </section>
+        <SourceCodeFooter />
       </main>
     </div>
   );

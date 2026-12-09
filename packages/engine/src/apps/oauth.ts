@@ -282,7 +282,7 @@ async function newPersonalAgentFor(deps: OauthDeps, userId: string, orgId: strin
   const taken = await personalTakenHandles(deps.db, orgId, userId);
   const handle = taken.has(base) ? nextFreeHandle(base, taken) : base;
   const made = await createExternalAgent(
-    { db: deps.db, keyWrappers: [] },
+    { db: deps.db, keyWrappers: [], publicUrl: deps.publicUrl },
     userId,
     orgId,
     { name, handle, scope: "personal" },

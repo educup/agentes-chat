@@ -154,8 +154,8 @@ function readSetup(input: AgentSetupInput): Setup {
   const machineId = nullableId(input.machineId, "machineId");
   if (!machineId) throw new ValidationError("A computer brain thinks on a computer", "setup.invalid");
   const effort = input.effort ?? null;
-  if (effort !== null && !isBrainEffortSetting(effort)) {
-    throw new ValidationError("Choose auto, low, medium, high, xhigh or max", "brain.invalid_effort");
+  if (effort !== null && (!isBrainEffortSetting(effort) || (effort === "ultra" && input.brain !== "codex"))) {
+    throw new ValidationError("Choose auto, low, medium, high, xhigh, max or Ultra on Codex", "brain.invalid_effort");
   }
   if (input.speed !== undefined && !isBrainSpeed(input.speed)) {
     throw new ValidationError("Choose standard or fast", "brain.invalid_speed");
@@ -611,6 +611,20 @@ export async function getNewAgentSetup(
     ? (await listMachineAccounts(deps, orgId, machine.id, userId)).find((a) => a.id === s.account)
     : undefined;
   if (s.account && (!listed || listed.kind !== s.brain)) return null;
+  const [occupied] =
+    listed && !listed.shared
+      ? await deps.db
+          .select({ id: schema.agents.id })
+          .from(schema.agents)
+          .where(
+            and(
+              eq(schema.agents.orgId, orgId),
+              eq(schema.agents.brainAccountId, listed.id),
+              isNull(schema.agents.archivedAt),
+            ),
+          )
+          .limit(1)
+      : [];
   return {
     brain: s.brain,
     model: AUTO_MODEL,
@@ -626,7 +640,7 @@ export async function getNewAgentSetup(
           plan: listed.plan,
           provider: listed.provider,
           mine: listed.mine,
-          free: listed.shared || listed.usedByIds.length === 0,
+          free: !occupied,
         }
       : null,
     ownSignIn: machine.pairedByUserId === userId,

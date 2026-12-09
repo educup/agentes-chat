@@ -1,15 +1,22 @@
 import {
   appsUrls,
+  callbackFetch,
   createExternalAgent,
   disconnectExternalConnection,
   EXTERNAL_LIMITS,
   getExternalAgent,
   listExternalAgents,
+  listedTemplates,
   revokeExternalToken,
   rotateExternalToken,
+  rotateExternalWebhookSecret,
+  sendTestWake,
   updateExternalWebhook,
+  WAKE_BODY_MAX,
+  WAKE_BODY_PLACEHOLDERS,
+  wakeJsonSchema,
 } from "@agenteschat/engine";
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import { type AppDeps, body, createAppRouter, errors, json, OrgParams, requireSession, security } from "./context";
 import { Agent } from "./schemas";
 
@@ -51,21 +58,38 @@ const ExternalAgent = z
     webhook: z
       .object({
         url: z.string(),
+        auth: z.enum(["bearer", "hmac", "header"]).openapi({
+          description:
+            "How it authenticates (ADR 0281 §5): `bearer` (the key as Authorization), `hmac` (Standard Webhooks signatures) or `header` (a header of one's own).",
+        }),
+        headerName: z.string().nullable().openapi({ description: "`header` mode's header name." }),
         keyHint: z.string().nullable(),
+        previousUntil: z
+          .string()
+          .nullable()
+          .openapi({ description: "`hmac`: until when the previous secret signs beside the new one." }),
+        body: z.string().nullable().openapi({ description: "Its own body template; null: the default body." }),
         lastAt: z.string().nullable(),
         lastError: z.string().nullable().openapi({ description: "`http_<status>`, `network` or `address_refused`." }),
       })
       .nullable()
       .openapi({ description: "Its outgoing wake webhook (a Grok Bot routine's POST to); null: none." }),
+    template: z.string().nullable().openapi({ description: "The template it was set up from; null: by hand." }),
     lastSeenAt: z.string().nullable(),
     lastWakeAt: z.string().nullable(),
     createdAt: z.string(),
   })
   .openapi("ExternalAgent");
 
+const WebhookSecret = z
+  .string()
+  .optional()
+  .openapi({ description: "`hmac`: the `whsec_` secret the server just made, shown once." });
+
 const WithToken = z.object({
   externalAgent: ExternalAgent,
   token: z.string().openapi({ description: "Its `/mcp` token (`agx_…`), shown once." }),
+  webhookSecret: WebhookSecret,
 });
 
 const Webhook = z.object({
@@ -75,7 +99,15 @@ const Webhook = z.object({
     .max(EXTERNAL_LIMITS.webhookKey)
     .nullable()
     .optional()
-    .openapi({ description: "The bearer key it is called with; stored sealed, never shown again." }),
+    .openapi({ description: "The bearer key or the header's value; stored sealed, never shown again." }),
+  webhookAuth: z.enum(["bearer", "hmac", "header"]).optional(),
+  webhookHeaderName: z.string().max(EXTERNAL_LIMITS.webhookHeaderName).nullable().optional(),
+  webhookBody: z
+    .string()
+    .max(WAKE_BODY_MAX)
+    .nullable()
+    .optional()
+    .openapi({ description: "A body template with `{{placeholders}}` inside JSON strings; empty: the default body." }),
 });
 
 const Fields = z
@@ -83,12 +115,37 @@ const Fields = z
     name: z.string().min(1).max(60),
     handle: z.string().min(2).max(32),
     role: z.string().max(80).optional(),
+    template: z.string().max(40).nullable().optional().openapi({ description: "A listed template's id." }),
     scope: z.enum(["workspace", "personal"]).optional().openapi({
       description:
         "`personal` (ADR 0283 §10): your own, any member, talking only to you, at most 10 of your personal agents. Default `workspace`: needs `manage_agents`.",
     }),
   })
   .extend(Webhook.shape);
+
+const Template = z
+  .object({
+    id: z.string(),
+    name: z.string(),
+    maker: z.string(),
+    icon: z.string(),
+    wake: z.enum(["mcp_events", "webhook", "poll"]),
+    signIn: z.enum(["oauth", "token"]),
+    webhookAuth: z.enum(["bearer", "hmac", "header"]).nullable(),
+    webhookHeader: z.string().optional(),
+    body: z.string().nullable(),
+    suggested: z.object({ name: z.string(), handle: z.string() }),
+    steps: z.array(z.string()).openapi({ description: "Keys of `externalAgents.steps`, in order." }),
+    help: z.object({ slug: z.string(), anchor: z.string().optional() }),
+  })
+  .openapi("ExternalAgentTemplate");
+
+const TestResult = z.object({
+  via: z.enum(["webhook", "event"]),
+  host: z.string(),
+  status: z.number().int().nullable(),
+  error: z.string().nullable().openapi({ description: "A category, never the receiver's answer." }),
+});
 
 /**
  * External agents (ADR 0281): who may `manage_agents` makes one, sets its outgoing webhook, makes or revokes its own
@@ -103,7 +160,16 @@ export function externalAgentRoutes(deps: AppDeps) {
     keyWrappers: [deps.adapters.keyWrapper, ...deps.adapters.legacyKeyWrappers],
     pubsub: deps.adapters.pubsub,
     resolveHost: deps.extras?.resolveHost,
+    publicUrl: deps.config.PUBLIC_URL,
   };
+  // A test wake goes as real ones do: the public-only, pinned fetch (ADR 0281 §3).
+  const testDeps = {
+    ...d,
+    fetch: deps.extras?.eventsFetch ?? callbackFetch({ resolveHost: deps.extras?.resolveHost }),
+    rateLimiter: deps.adapters.rateLimiter,
+  };
+  const templates = listedTemplates().map(({ verified: _, ...t }) => t);
+  const schemaUrl = `${deps.config.PUBLIC_URL.replace(/\/+$/, "")}/api/external-agents/wake.schema.json`;
   const AgentParams = OrgParams.extend({ agentId: z.uuid() });
   const tags = ["External agents"];
   const mcpUrl = appsUrls(deps.config.PUBLIC_URL).resource;
@@ -114,13 +180,34 @@ export function externalAgentRoutes(deps: AppDeps) {
       path: "/organizations/{orgId}/external-agents",
       tags,
       security,
-      summary: "The workspace's external agents its reader manages (their own personal ones too), and the MCP address",
+      summary:
+        "The workspace's external agents its reader manages (their own personal ones too), the MCP address they connect to and the templates",
       request: { params: OrgParams },
-      responses: { 200: json(z.object({ mcpUrl: z.string(), externalAgents: z.array(ExternalAgent) })), ...errors },
+      responses: {
+        200: json(
+          z.object({
+            mcpUrl: z.string(),
+            externalAgents: z.array(ExternalAgent),
+            templates: z.array(Template).openapi({ description: "Guided setups (ADR 0281 §5), checked ones only." }),
+            schemaUrl: z.string().openapi({ description: "The wake's JSON Schema." }),
+            placeholders: z.array(z.string()).openapi({ description: "What a body template may name." }),
+          }),
+        ),
+        ...errors,
+      },
     }),
     async (c) => {
       const { orgId } = c.req.valid("param");
-      return c.json({ mcpUrl, externalAgents: await listExternalAgents(deps.db, c.get("user").id, orgId) }, 200);
+      return c.json(
+        {
+          mcpUrl,
+          externalAgents: await listExternalAgents(deps.db, c.get("user").id, orgId),
+          templates,
+          schemaUrl,
+          placeholders: [...WAKE_BODY_PLACEHOLDERS],
+        },
+        200,
+      );
     },
   );
   app.openapi(
@@ -162,13 +249,46 @@ export function externalAgentRoutes(deps: AppDeps) {
       path: "/organizations/{orgId}/external-agents/{agentId}/webhook",
       tags,
       security,
-      summary: "Set or clear its outgoing webhook (its address and bearer key)",
+      summary: "Set or clear its outgoing webhook: its address, authentication, key and body",
       request: { params: AgentParams, body: body(Webhook) },
-      responses: { 200: json(ExternalAgent), ...errors },
+      responses: { 200: json(ExternalAgent.extend({ webhookSecret: WebhookSecret })), ...errors },
     }),
     async (c) => {
       const { orgId, agentId } = c.req.valid("param");
       return c.json(await updateExternalWebhook(d, c.get("user").id, orgId, agentId, c.req.valid("json")), 200);
+    },
+  );
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/organizations/{orgId}/external-agents/{agentId}/webhook/secret",
+      tags,
+      security,
+      summary: "A new signing secret for its `hmac` webhook, shown once; the old one signs beside it for 24 hours",
+      request: { params: AgentParams },
+      responses: {
+        200: json(z.object({ externalAgent: ExternalAgent, webhookSecret: z.string() })),
+        ...errors,
+      },
+    }),
+    async (c) => {
+      const { orgId, agentId } = c.req.valid("param");
+      return c.json(await rotateExternalWebhookSecret(d, c.get("user").id, orgId, agentId), 200);
+    },
+  );
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/organizations/{orgId}/external-agents/{agentId}/test-wake",
+      tags,
+      security,
+      summary: "Send a test wake through its webhook and event subscriptions (at most 5 a minute)",
+      request: { params: AgentParams },
+      responses: { 200: json(z.object({ results: z.array(TestResult) })), ...errors },
+    }),
+    async (c) => {
+      const { orgId, agentId } = c.req.valid("param");
+      return c.json(await sendTestWake(testDeps, c.get("user").id, orgId, agentId), 200);
     },
   );
   app.openapi(
@@ -217,4 +337,19 @@ export function externalAgentRoutes(deps: AppDeps) {
     },
   );
   return app;
+}
+
+/** The wake's JSON Schema (ADR 0281 §5), public: what "Manual / generic" and the help page point a receiver to. */
+export function registerExternalAgentSchema(api: OpenAPIHono, deps: AppDeps) {
+  const schema = wakeJsonSchema(deps.config.PUBLIC_URL);
+  api.openapi(
+    createRoute({
+      method: "get",
+      path: "/external-agents/wake.schema.json",
+      tags: ["External agents"],
+      summary: "The JSON Schema of an external agent's wake",
+      responses: { 200: json(z.record(z.string(), z.unknown())) },
+    }),
+    (c) => c.json(schema, 200, { "cache-control": "public, max-age=3600" }),
+  );
 }

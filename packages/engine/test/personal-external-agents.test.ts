@@ -67,7 +67,13 @@ afterEach(async () => {
 });
 
 const PUBLIC_DNS = async () => ["93.184.215.14"];
-const deps = () => ({ db: f.db, keyWrappers: [f.keyWrapper], pubsub: f.pubsub, resolveHost: PUBLIC_DNS });
+const deps = () => ({
+  db: f.db,
+  keyWrappers: [f.keyWrapper],
+  pubsub: f.pubsub,
+  resolveHost: PUBLIC_DNS,
+  publicUrl: "https://chat.example.com",
+});
 const traffic = () => ({ db: f.db, pubsub: f.pubsub, rateLimiter: createMemoryRateLimiter() });
 const codeOf = (p: Promise<unknown>) => p.then(() => "none").catch((e: { code?: string }) => e.code ?? "?");
 
@@ -180,7 +186,7 @@ describe("a personal external agent (ADR 0283 §2, §10)", () => {
       webhookUrl: "https://bot.example.com/hook",
       webhookKey: "k-123",
     });
-    expect(hooked.webhook).toMatchObject({ url: "https://bot.example.com/hook", keyHint: "-123" });
+    expect(hooked.webhook).toMatchObject({ url: "https://bot.example.com/hook", auth: "bearer" });
   });
 
   test("at most 10 external among a person's personal agents, apart from the workspace's", async () => {

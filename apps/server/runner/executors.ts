@@ -6,9 +6,11 @@ import {
   CLI_ERROR_MAX,
   CLI_GIT_MISSING,
   CLI_HOME_ONLY,
+  CODEX_EFFORTS,
   CURSOR_MODEL_LIMITS,
   type CursorModelInfo,
   parseExecutors,
+  parseCursorModels as parseReportedModels,
   type RunnerExecutorInfo,
   type RunnerInfo,
 } from "@agenteschat/adapters/machine-protocol";
@@ -19,7 +21,7 @@ import {
   isOpencodeFreeModel,
   OPENCODE_FREE_MODELS,
 } from "@agenteschat/providers/plans";
-import { type CodexSignIn, codexLoginStatusOf } from "./codex-sign-in";
+import { type CodexSignIn, codexLoginStatusOf, providerLoginIdentity } from "./codex-sign-in";
 import { consoleText } from "./console-text";
 import { readSmallJson, writeJson } from "./json-file";
 import { localMcpServers } from "./local-mcp";
@@ -369,7 +371,7 @@ const defaultRun: Run = (command, args) =>
       {
         encoding: "buffer",
         timeout: 8000,
-        maxBuffer: 1024 * 1024,
+        maxBuffer: args[0] === "debug" && args[1] === "models" ? 4 * 1024 * 1024 : 1024 * 1024,
         windowsHide: true,
         env: run.env ? { ...process.env, ...run.env } : process.env,
         windowsVerbatimArguments: run.windowsVerbatimArguments,
@@ -446,13 +448,12 @@ export function claudeKeptPlan(configDir: string): string | undefined {
 /**
  * Protocol 8: whether Claude Code is logged in (`claude auth status --json`:
  * `loggedIn`, `authMethod`, `subscriptionType`, the plan as `claudePlan` names
- * it). Only these three leave the machine (never the email or the
- * organization). Unknown on any failure; null when the CLI couldn't answer (timed out, failed to start).
+ * it). The optional quota identity is a digest of the login. The email and organization stay on the computer. Unknown on any failure; null when the CLI couldn't answer (timed out, failed to start).
  */
 export async function claudeAuth(
   run: Run = defaultRun,
   tier: () => unknown = () => claudeTier(process.env.CLAUDE_CONFIG_DIR || homedir(), true),
-): Promise<{ loggedIn?: boolean; authMethod?: string; plan?: string } | null> {
+): Promise<{ loggedIn?: boolean; authMethod?: string; plan?: string; loginIdentity?: string } | null> {
   try {
     const r = await run("claude", ["auth", "status", "--json"]);
     if (r.error) return missing(r) ? {} : null;
@@ -460,10 +461,15 @@ export async function claudeAuth(
     if (!json || typeof json !== "object") return r.status !== 0 ? { loggedIn: false } : {};
     const authMethod = word(json.authMethod);
     const plan = claudePlan(json.subscriptionType, tier);
+    const loginIdentity =
+      json.loggedIn === true && authMethod === "claude.ai"
+        ? providerLoginIdentity("claude_code", json.email)
+        : undefined;
     return {
       ...(typeof json.loggedIn === "boolean" ? { loggedIn: json.loggedIn } : {}),
       ...(authMethod ? { authMethod } : {}),
       ...(plan ? { plan } : {}),
+      ...(loginIdentity ? { loginIdentity } : {}),
     };
   } catch {
     return {};
@@ -803,6 +809,30 @@ async function detectCodex(run: Run, bins: string[]): Promise<Probe> {
   return looks[0] ? versionFailed(looks[0].r) : detectVersion(run, "codex");
 }
 
+/** The installed binary's bundled catalog, without reading any sign-in or making a model request. */
+function parseCodexModels(stdout: string): CursorModelInfo[] {
+  const { models } = (JSON.parse(stdout) ?? {}) as {
+    models?: { slug?: unknown; supported_reasoning_levels?: { effort?: unknown }[] }[];
+  };
+  if (!Array.isArray(models)) return [];
+  return parseReportedModels(
+    models.slice(0, CURSOR_MODEL_LIMITS.models).flatMap((m) => {
+      if (!Array.isArray(m?.supported_reasoning_levels)) return [];
+      const efforts = CODEX_EFFORTS.filter((effort) => m.supported_reasoning_levels?.some((l) => l?.effort === effort));
+      return efforts.length ? [{ id: m.slug, efforts }] : [];
+    }),
+  );
+}
+
+async function bundledCodexModels(run: Run, bin: string): Promise<CursorModelInfo[]> {
+  try {
+    const r = await run(bin, ["debug", "models", "--bundled"]);
+    return r.status === 0 && !r.error ? parseCodexModels(r.stdout) : [];
+  } catch {
+    return [];
+  }
+}
+
 /**
  * How the computer's own Codex is signed in, asked of its app-server (`readCodexAccount`, given by the daemon: this
  * module can't import the app-server's client); null when it couldn't tell.
@@ -833,6 +863,7 @@ async function withCodexSignIn(run: Run, probe: Probe, ask: CodexSignInProbe): P
       loggedIn: said.loggedIn,
       ...(said.authMethod ? { authMethod: said.authMethod } : {}),
       ...(said.plan ? { plan: said.plan } : {}),
+      ...(said.loginIdentity ? { loginIdentity: said.loginIdentity } : {}),
     },
   };
 }
@@ -912,7 +943,12 @@ export async function detectExecutors(
   const names = ["claude", "codex", "cursor", "opencode", "grok", "antigravity", "devin"] as const;
   const codex = async () => {
     const probe = await detectCodex(run, codexBins());
-    return codexSignIn ? withCodexSignIn(run, probe, codexSignIn) : probe;
+    if (!probe.entry) return probe;
+    const [models, signIn] = await Promise.all([
+      bundledCodexModels(run, probe.entry.path ?? "codex"),
+      codexSignIn ? withCodexSignIn(run, probe, codexSignIn) : probe,
+    ]);
+    return signIn.entry && models.length ? { ...signIn, entry: { ...signIn.entry, models } } : signIn;
   };
   const probes = await Promise.all([
     safe(() => detectVersion(run, "claude")),

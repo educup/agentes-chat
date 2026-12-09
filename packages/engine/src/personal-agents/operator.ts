@@ -1,4 +1,4 @@
-import { type SQL, schema, sql } from "@agenteschat/db";
+import { type Executor, rowsOf, type SQL, schema, sql } from "@agenteschat/db";
 import { personalActivityVisibleSql } from "../audience";
 
 const { agentRuns, agents, channels, messages, notifications, operatorEvents, outbox } = schema;
@@ -90,8 +90,40 @@ export function personalSourceVisibleSql(org: SQL, source: SQL, viewerId: string
   return sql`(${sql.join(checks, sql` and `)})`;
 }
 
-export const operatorEventVisibleSql = () =>
-  personalSourceVisibleSql(sql`${operatorEvents.orgId}`, sql`${operatorEvents.data}`, null);
+export const operatorEventVisibleSql = () => sql`(
+  (${operatorEvents.type} <> 'account.failure'
+    or (${operatorEventResourceId("agentId")} is not null and ${operatorEventResourceId("runId")} is not null))
+  and ${personalSourceVisibleSql(sql`${operatorEvents.orgId}`, sql`${operatorEvents.data}`, null)}
+)`;
+
+export interface AccountTurnOrigin {
+  agentId: string;
+  runId: string;
+}
+
+/** Publish a turn only after establishing its workspace provenance. */
+export async function workspaceAccountTurn(db: Executor, orgId: string, origin: AccountTurnOrigin) {
+  const [row] = rowsOf<{ visible: boolean }>(
+    await db.execute(sql`select exists (
+      select 1 from ${agents}
+      where ${agents.orgId} = ${orgId} and ${agents.id} = ${origin.agentId} and ${agents.scope} = 'workspace'
+    ) and ${personalSourceVisibleSql(sql`${orgId}::uuid`, sql`${JSON.stringify(origin)}::jsonb`, null)} as visible`),
+  );
+  return row?.visible === true;
+}
+
+const { machineAccounts } = schema;
+export const workspaceAccountSuccessAt =
+  sql<Date | null>`(${machineAccounts.turnActivity}->'workspaceSuccess'->>'at')::timestamptz`.mapWith(
+    (v: string | Date) => new Date(v),
+  );
+export const workspaceAccountFailureAt =
+  sql<Date | null>`(${machineAccounts.turnActivity}->'workspaceFailure'->>'at')::timestamptz`.mapWith(
+    (v: string | Date) => new Date(v),
+  );
+export const workspaceAccountFailureCause = sql<
+  string | null
+>`${machineAccounts.turnActivity}->'workspaceFailure'->>'cause'`;
 
 /** Operator telemetry predates typed event payloads. */
 export const operatorEventResourceId = (key: "agentId" | "runId" | "taskId") =>

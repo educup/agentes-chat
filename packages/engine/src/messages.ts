@@ -17,11 +17,11 @@ import {
   schema,
   sql,
 } from "@agenteschat/db";
-import { isEveryoneWord, mentionsEveryone } from "@agenteschat/i18n/everyone";
+import { isEveryoneWord } from "@agenteschat/i18n/everyone";
 import { CHANNEL_REF } from "@agenteschat/ui/channel-refs";
-import { plainLine } from "@agenteschat/ui/markdown";
+import { plainLine, renderedMentionHandles } from "@agenteschat/ui/markdown";
 import { type AgentActionView, actionsFor } from "./agent-actions";
-import { currentHandles } from "./agents";
+import { currentHandles, HANDLE_PATTERN, unclaimedBroadcastWords } from "./agents";
 import { fileFacts, withDeletedArtifacts } from "./artifacts";
 import { audienceSql, notifyBlocked, personalActivityVisibleSql } from "./audience";
 import { postRefusal, requireChannelAccess } from "./channels";
@@ -59,7 +59,7 @@ import {
 import { wakeForRuns } from "./machine-wake";
 import { isMediaAfterReply, isStickerMood, type MessageMedia, mediaOf, mediaSettings, type StickerMood } from "./media";
 import { type MessageMemory, memoriesFor } from "./message-memories";
-import { readableBody, voiceOf } from "./message-preview";
+import { OFFLINE_WAIT_WORDS, offlineWaitMeta, readableBody, voiceOf } from "./message-preview";
 import { agentOnlyNoticeSql, quietNoticeSql, repliesCountSql } from "./notices";
 import { can } from "./organizations";
 import { maySql } from "./permissions";
@@ -75,6 +75,7 @@ import {
 import { personalAgentsOffSql } from "./personal-agents/manage";
 import { afterReplyAnswered } from "./questions";
 import { rightHandReaches } from "./right-hand";
+import { routineInstructionSql } from "./routine-brief";
 import {
   type Arrival,
   askedBy,
@@ -112,6 +113,9 @@ import { type WorkView, workViews } from "./works";
 export { stopChecksSettled } from "./steering";
 
 const { messages, agents, channelMembers, channels, agentRuns, outbox, agentQuestions, threads } = schema;
+
+/** The job that matches a message against the in-chat triggers of its channel (`routine-chat.ts`, ADR 0284). */
+const CHAT_ROUTINE_JOB = "routine.chat_event";
 
 export type Message = typeof messages.$inferSelect;
 
@@ -241,19 +245,22 @@ export interface MessageUsage {
 /** A message as the people who read its conversation see it: a sealed one with its words (`unsealed`, ADR 0190). */
 export const messageView = (stored: PostedMessage): MessageView => {
   const m = unsealed(stored);
-  const liveRef = liveRefOf(m.meta);
+  const wait = m.authorType === "agent" ? offlineWaitMeta(m.meta) : null;
+  const body = wait ? OFFLINE_WAIT_WORDS : m.body;
+  const meta = wait ? { ...m.meta, ...wait } : m.meta;
+  const liveRef = liveRefOf(meta);
   return {
     ...(stored.before?.length ? { before: stored.before.map(messageView) } : {}),
     id: m.id,
     channelId: m.channelId,
     threadId: m.threadId,
     author: { type: m.authorType, id: authorIdOf(m) },
-    body: m.body,
+    body,
     mentionedAgentIds: m.mentionedAgentIds,
     mentionedUserIds: m.mentionedUserIds,
     agentRunId: m.agentRunId,
-    meta: m.meta,
-    clientId: typeof m.meta.clientId === "string" ? m.meta.clientId : null,
+    meta,
+    clientId: typeof meta.clientId === "string" ? meta.clientId : null,
     ...(liveRef ? { liveRef } : {}),
     createdAt: m.createdAt.toISOString(),
   };
@@ -432,11 +439,30 @@ function decisionOf(strategy: string | undefined, authorUserId: string | null): 
 
 /** `@handle` tokens in a message, lower-cased and de-duplicated. Emails (`a@b.c`) are not mentions. */
 export function parseMentionHandles(body: string): string[] {
-  const found = new Set<string>();
-  for (const match of body.matchAll(/(^|[^\w@.])@([a-zA-Z0-9][a-zA-Z0-9_-]{1,31})(?![\w@-])/g)) {
-    if (match[2]) found.add(match[2].toLowerCase());
-  }
-  return [...found];
+  return renderedMentionHandles(body).filter((handle) => HANDLE_PATTERN.test(handle));
+}
+
+interface ActiveMentions {
+  written: string[];
+  current: string[];
+}
+
+async function resolveActiveMentions(
+  db: Executor,
+  orgId: string,
+  body: string,
+  userId?: string | null,
+): Promise<ActiveMentions> {
+  const written = renderedMentionHandles(body.trim());
+  return {
+    written,
+    current: await currentHandles(
+      db,
+      orgId,
+      written.filter((handle) => HANDLE_PATTERN.test(handle)),
+      userId,
+    ),
+  };
 }
 
 /** Code and links, as the apps show them (a fence nobody closed runs to the end): what stands there stays as written. */
@@ -868,7 +894,12 @@ export async function insertMessageWithRuns(
    * `part`: one of an agent's long text's messages (`insertLongAgentMessage`): only the first notifies and only the
    * last is routed and assessed, so the reply rings and routes once; a part's own mentions still do both.
    */
-  options: { startRuns: boolean; deliver?: boolean; part?: { first: boolean; last: boolean } },
+  options: {
+    startRuns: boolean;
+    deliver?: boolean;
+    part?: { first: boolean; last: boolean };
+    mentions?: ActiveMentions;
+  },
 ): Promise<{
   message: PostedMessage;
   /** `replyInThread`: it answers under the message (ADR 0214). */
@@ -906,14 +937,10 @@ export async function insertMessageWithRuns(
       length: body.length,
       max: MAX_MESSAGE_LENGTH,
     });
-  // A person's mentions resolve in the shared namespace, then in their own (ADR 0283 §4); an agent's or an app's in the
-  // shared one alone.
-  const mentions = await currentHandles(
-    tx,
-    input.orgId,
-    parseMentionHandles(body),
-    input.author.type === "person" ? input.author.userId : null,
-  );
+  // People also resolve mentions in their own personal namespace (ADR 0283 §4).
+  const { written: writtenMentions, current: mentions } =
+    options.mentions ??
+    (await resolveActiveMentions(tx, input.orgId, body, input.author.type === "person" ? input.author.userId : null));
   const person = input.author.type === "person";
   // An integration app's message (ADR 0251) addresses agents as a person's does (mentions, routing, runs), but it is
   // nobody's: it answers no question, mentions no one for everyone, and joins only the runs answering that same app.
@@ -941,7 +968,7 @@ export async function insertMessageWithRuns(
   // `@todos` (any language's word, `mentionsEveryone`) from a person who may `mention_everyone`: every member of the
   // conversation is mentioned, but in a DM (plain text there). Never an agent's: one mentioning everyone would wake
   // every agent here, and they would answer each other.
-  const everyone = person && mentionsEveryone(body);
+  const everyoneWords = person ? await unclaimedBroadcastWords(tx, input.orgId, writtenMentions) : [];
   const startRuns = options.startRuns && speaker && !mediaOnly;
   const deliver = speaker && options.deliver !== false && !mediaOnly;
   // Only a person's reply answers an agent's question.
@@ -1008,6 +1035,9 @@ export async function insertMessageWithRuns(
   const runThreadSealed = sql`(sr.id = ${ofRunId}::uuid and sr.org_id = ${org}
     and ${confidentialThreadSql(org, sql`sr.thread_root_id`)})`;
   const sealedWords = ofRunId ? inertLinks(body) : body;
+  const storedMeta = { ...input.meta };
+  delete storedMeta.activeDmMentionUserIds;
+  const activeDmHandles = JSON.stringify(mentions.length ? renderedMentionHandles(body) : []);
   const rows = rowsOf<RawMessage>(
     await tx.execute(sql`with archived as (
         -- An archived thread is read only for people and integration apps (ADR 0029); an agent's run already going
@@ -1048,7 +1078,7 @@ export async function insertMessageWithRuns(
           and not exists (select 1 from ${schema.missionParticipants} mp
             where mp.mission_id = mi.id and mp.user_id = ${userId} and mp.role = 'decide')
       ), everyone as (
-        select 1 where ${everyone}::boolean
+        select 1 where ${everyoneWords.length > 0}::boolean
           and ${maySql(sql`${input.orgId}::uuid`, sql`${userId}::text`, "mention_everyone")}
           and exists (select 1 from ${channels} ec where ec.id = ${input.channelId}::uuid and ec.kind <> 'dm')
       ), named as (
@@ -1104,6 +1134,9 @@ export async function insertMessageWithRuns(
               and exists (select 1 from ${agents} qa where qa.id = oq.agent_id and ${admitsPersonal("qa")}
                 and (qa.scope = 'workspace' or not exists (select 1 from ${agentRuns} qr where qr.id = oq.run_id
                   and ${confidentialThreadSql(org, sql`qr.thread_root_id`)})))
+              -- A broadcast, even in this thread, answers a question only when it addresses the agent directly.
+              and (not exists (select 1 from everyone) or oq.agent_id in (select id from named)
+                or oq.agent_id = ${quotedAgentId}::uuid)
               -- In a channel's main timeline many talk at once: who it is for or who asked the agent answers it,
               -- or whoever addresses it.
               and (${threadId}::uuid is not null or oq.requested_for_user_id = ${userId}
@@ -1300,8 +1333,8 @@ export async function insertMessageWithRuns(
           coalesce((select array_agg(user_id) from (select user_id from mentioned_people
             union select user_id from task_readers_named) mp), '{}'::text[]),
           -- Only this statement says a message mentions everyone.
-          (${JSON.stringify(input.meta ?? {})}::jsonb - 'mentionsEveryone' - 'everyoneAgentIds' - 'everyoneShape')
-            || coalesce((select jsonb_build_object('mentionsEveryone', true)
+          (${JSON.stringify(storedMeta)}::jsonb - 'mentionsEveryone' - 'everyoneWords' - 'everyoneAgentIds' - 'everyoneShape')
+            || coalesce((select jsonb_build_object('mentionsEveryone', true, 'everyoneWords', ${JSON.stringify(everyoneWords)}::jsonb)
                 || jsonb_strip_nulls(jsonb_build_object('everyoneShape',
                   ${JSON.stringify(input.meta ?? {})}::jsonb -> 'everyoneShape')) from everyone), '{}'::jsonb)
             -- The agents only the mention of everyone woke: they may stay quiet (reply-policy.ts).
@@ -1311,6 +1344,14 @@ export async function insertMessageWithRuns(
             || coalesce((select jsonb_build_object('answersQuestionId', id) from answered), '{}'::jsonb)
             -- For an agent's background work, answered by its own reply turn: nobody routes it again.
             || coalesce((select jsonb_build_object('forWork', true) from work_thread limit 1), '{}'::jsonb)
+            -- A DM that matched a handle records which matches were active, even if none were.
+            || coalesce((select jsonb_build_object('activeDmMentionUserIds', coalesce((
+                select jsonb_agg(om.user_id) from ${schema.organizationMembers} om
+                where om.org_id = ${input.orgId}::uuid and om.user_id in (select user_id from mentioned_people)
+                  and ${activeDmHandles}::jsonb ? om.handle
+              ), '[]'::jsonb)) from ${channels} dc
+              where dc.id = ${input.channelId}::uuid and dc.kind = 'dm' and exists (select 1 from mentioned_people)),
+              '{}'::jsonb)
             -- For the task's agent, which answers it as in a DM: nobody routes it again.
             || coalesce((select jsonb_build_object('forTask', true) from task_agent
                 where agent_id in (select agent_id from addressed)), '{}'::jsonb)
@@ -1375,7 +1416,7 @@ export async function insertMessageWithRuns(
         union all
         select gen_random_uuid(), ${input.orgId}::uuid, 'search.index',
           jsonb_build_object('kind', 'message', 'sourceId', m.id), 'search.index:message:' || m.id, 8 from m
-          where not ${mediaOnly}::boolean
+          where not ${mediaOnly}::boolean and not ${routineInstructionSql(sql`m.author_type`, sql`m.meta`)}
         union all
         select gen_random_uuid(), ${input.orgId}::uuid, 'message.posted', jsonb_build_object('messageId', m.id),
           'message.posted:' || m.id, 8 from m
@@ -1392,6 +1433,13 @@ export async function insertMessageWithRuns(
             or m.agent_run_id is not null or m.meta -> 'routine' is not null
             or (m.author_type = 'person' and exists (
               select 1 from ${channels} dc where dc.id = ${input.channelId}::uuid and dc.kind = 'dm')))))
+        union all
+        -- A channel some routine listens to (ADR 0284): its in-chat triggers are matched by their job. Found by the
+        -- watches' index, so a channel nobody watches queues nothing; a long text's last part only, once.
+        select gen_random_uuid(), ${input.orgId}::uuid, ${CHAT_ROUTINE_JOB},
+          jsonb_build_object('kind', 'message', 'messageId', m.id), ${CHAT_ROUTINE_JOB} || ':message:' || m.id, 4
+        from m where not ${notLast}::boolean and exists (select 1 from ${schema.routineChatWatches} w
+          where w.org_id = m.org_id and w.channel_id = m.channel_id and w.kind = 'message')
         union all
         -- An agent's message where an integration app reads, for the app's webhook (ADR 0251). Notices and a
         -- confidential thread's words never leave.
@@ -1592,27 +1640,23 @@ export async function postPersonMessage(
   if (closed) throw closed;
   if (!can(membership, "post")) throw postRefusal(workspace);
   await requireDmWriter(deps.db, orgId, membership, channel);
+  const mentions = await resolveActiveMentions(deps.db, orgId, input.body, userId);
   // A task's conversation (ADR 0145): an agent mentioned there that sees the task joins it, so the mention wakes it,
   // and so does the task's agent, which answers what names nobody there (`taskAgentSql`).
   if (channel.kind === "task") {
     await admitTaskAgents(deps.db, orgId, channelId, {
-      handles: await currentHandles(deps.db, orgId, parseMentionHandles(input.body)),
+      handles: mentions.current,
       taskAgent: true,
     });
   }
   // A code session's conversation (ADR 0215): who is named there (an agent, a person of the workspace) joins it.
   if (channel.kind === "code") {
-    await admitCodeMembers(
-      deps.db,
-      orgId,
-      channelId,
-      await currentHandles(deps.db, orgId, parseMentionHandles(input.body)),
-    );
+    await admitCodeMembers(deps.db, orgId, channelId, mentions.current);
   }
   // A live file's conversation (ADR 0199): an agent mentioned there joins it when it may work on the file.
   if (channel.kind === "file") {
     await admitFileAgents(deps.db, orgId, channelId, {
-      handles: await currentHandles(deps.db, orgId, parseMentionHandles(input.body)),
+      handles: mentions.current,
     });
   }
   if (input.liveRef && channel.kind !== "file") {
@@ -1631,9 +1675,11 @@ export async function postPersonMessage(
     input.attachments?.length ? attachmentRefsFor(deps.db, userId, orgId, channelId, input.attachments) : null,
     input.media ? resolveMedia(deps, orgId, input.media) : null,
     // Several agents mentioned: who is asked to act now, who is only referenced (no run for those).
-    deps.judge ? classifyAddressees(deps.db, deps.judge, judged) : null,
+    deps.judge ? classifyAddressees(deps.db, deps.judge, judged, { mentions }) : null,
     // A mention of everyone: one answer for the room, one each, or none (`classifyEveryone`).
-    deps.judge && channel.kind !== "dm" ? classifyEveryone(deps.db, deps.judge, judged) : null,
+    channel.kind !== "dm" && can(membership, "mention_everyone")
+      ? classifyEveryone(deps.db, deps.judge, judged, { mentions })
+      : null,
   ]);
   const referencedIds = [...new Set([...(addressees?.referenced ?? []), ...(everyone?.referenced ?? [])])];
   const meta =
@@ -1671,7 +1717,7 @@ export async function postPersonMessage(
             }
           : undefined,
     },
-    { startRuns: true },
+    { startRuns: true, mentions },
   );
   if (duplicate) return resendView(deps, orgId, message);
   void wakeForRuns(
@@ -1855,9 +1901,10 @@ export async function classifyAddressees(
   db: Executor,
   judge: Judge,
   input: { orgId: string; channelId: string; userId: string; body: string; threadId?: string | null },
-  options: { timeoutMs?: number } = {},
+  options: { timeoutMs?: number; mentions?: ActiveMentions } = {},
 ): Promise<AddresseeDecision | null> {
-  const handles = await currentHandles(db, input.orgId, parseMentionHandles(input.body));
+  const { current: handles } =
+    options.mentions ?? (await resolveActiveMentions(db, input.orgId, input.body, input.userId));
   if (handles.length < 2) return null;
   const targets = await db
     .select({ id: agents.id, handle: agents.handle, name: agents.name, role: agents.role })
@@ -1953,16 +2000,19 @@ export const everyoneShapeOf = (meta: Record<string, unknown> | null | undefined
  * `everyone_agents`), judged once before the insert. `one`: only the best placed agent runs, as a plain mention it owes
  * an answer to, and the others are referenced (they read it, no run); an agent also named answers instead. `none`:
  * nobody runs. `each`: every one may answer, as before. Fail-open is `one` with the agent that joined the
- * conversation first: five answers to one question are the worse failure. Null when there is nothing to judge.
+ * conversation first: five answers to one question are the worse failure. With no judge, it is an announcement.
+ * Null when there is nothing to judge.
  */
 export async function classifyEveryone(
   db: Executor,
-  judge: Judge,
+  judge: Judge | undefined,
   input: { orgId: string; channelId: string; userId: string; body: string; threadId?: string | null },
-  options: { timeoutMs?: number } = {},
+  options: { timeoutMs?: number; mentions?: ActiveMentions } = {},
 ): Promise<(AddresseeDecision & { shape: EveryoneShapeMeta }) | null> {
-  if (!mentionsEveryone(input.body)) return null;
-  const handles = `{${(await currentHandles(db, input.orgId, parseMentionHandles(input.body))).join(",")}}`;
+  const { written, current } =
+    options.mentions ?? (await resolveActiveMentions(db, input.orgId, input.body, input.userId));
+  if (!(await unclaimedBroadcastWords(db, input.orgId, written)).length) return null;
+  const handles = `{${current.join(",")}}`;
   const inChannel = { channelId: sql`${input.channelId}::uuid` };
   const targets = rowsOf<{ id: string; handle: string; name: string; role: string | null }>(
     await db.execute(sql`select a.id, a.handle, a.name, a.role from ${agents} a
@@ -1997,7 +2047,7 @@ export async function classifyEveryone(
     const by = answer === "one" && !named ? (lead ?? best) : null;
     const runs = answer === "each" ? ids : by ? [by] : [];
     return {
-      strategy: `everyone-${judge.name}`,
+      strategy: `everyone-${judge?.name ?? "unavailable"}`,
       scores: ids.map((agentId) => ({ agentId, score: runs.includes(agentId) ? 1 : 0 })),
       addressees: runs,
       referenced: ids.filter((id) => !runs.includes(id)),
@@ -2006,6 +2056,7 @@ export async function classifyEveryone(
       ...(error ? { error } : {}),
     };
   };
+  if (!judge) return decide("none", first.id);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     await refuseSealedThread(db, input, "everyone");

@@ -133,12 +133,101 @@ test("personal-agent checks validate after the migration that adds the checks co
     );
     return rows.map((row) => row.convalidated);
   };
+  const journal = async () =>
+    (
+      await pg.query<{ hash: string; created_at: string }>(
+        "select hash, created_at::text from drizzle.__drizzle_migrations order by created_at",
+      )
+    ).rows;
+  const expected = migrations.map(({ hash, folderMillis }) => ({ hash, created_at: String(folderMillis) }));
   try {
+    // The deployed fork through 0421 is the baseline immediately before the separate core migrations.
+    await migrateInSteps(db, migrationsFolder, added);
+    expect(await journal()).toEqual(expected.slice(0, added));
+    const orgId = crypto.randomUUID();
+    await pg.query("insert into organizations (id, name) values ($1, 'Existing workspace')", [orgId]);
+    await pg.query(
+      "insert into agents (org_id, name, handle, model) values ($1, 'Existing agent', 'example', 'example')",
+      [orgId],
+    );
+
     await migrateInSteps(db, migrationsFolder, added + 1);
     expect(await checked()).toEqual([false, false]);
-    await migrateInSteps(db, migrationsFolder, added + 2);
+    await migrateInSteps(db, migrationsFolder);
     expect(await checked()).toEqual([true, true]);
+    expect(await journal()).toEqual(expected);
+    expect((await pg.query("select handle, scope, ceded_handles from agents where org_id = $1", [orgId])).rows).toEqual(
+      [{ handle: "example", scope: "workspace", ceded_handles: [] }],
+    );
+    const indexNames = await pg.query<{ name: string }>(
+      `select indexrelid::regclass::text as name from pg_index
+       where indexrelid = any (array['agents_workspace_handle', 'agents_personal_handle']::regclass[]) and indisvalid
+       order by name`,
+    );
+    expect(indexNames.rows.map(({ name }) => name)).toEqual(["agents_personal_handle", "agents_workspace_handle"]);
+    await migrateInSteps(db, migrationsFolder);
+    expect(await journal()).toEqual(expected);
   } finally {
     await pg.close();
+  }
+}, 180_000);
+
+test("the gateway usage column is added on a fresh database and after the fork's production journal", async () => {
+  const gateway = migrations.findIndex(({ sql }) =>
+    sql.some((statement) => statement.includes('ADD COLUMN "gateway_usage"')),
+  );
+  const approvals = migrations.findIndex(({ sql }) =>
+    sql.some((statement) => statement.includes('ADD COLUMN "decided_via_app"')),
+  );
+  expect(approvals).toBeGreaterThan(0);
+  expect(gateway).toBeGreaterThan(approvals);
+  const beforeSync = approvals;
+  for (const upgrade of [false, true]) {
+    const pg = new PGlite({ extensions: { vector } });
+    const db = drizzle(pg);
+    try {
+      const applied = async () =>
+        (
+          await pg.query<{ hash: string; created_at: string }>(
+            "select hash, created_at::text from drizzle.__drizzle_migrations order by created_at",
+          )
+        ).rows;
+      const columns = async () =>
+        (
+          await pg.query<{ column_name: string }>(`
+        select column_name from information_schema.columns where
+          (table_name = 'usage_records' and column_name = 'gateway_usage') or
+          (table_name = 'approvals' and column_name = 'decided_via_app')
+        order by column_name
+      `)
+        ).rows.map(({ column_name }) => column_name);
+      const baseline = migrations.slice(0, beforeSync).map(({ hash, folderMillis }) => ({
+        hash,
+        created_at: String(folderMillis),
+      }));
+      if (upgrade) {
+        // In the fork this includes external agents and precedes the official upstream sync.
+        await migrateInSteps(db, migrationsFolder, beforeSync);
+        expect(await applied()).toEqual(baseline);
+        expect(await columns()).toEqual([]);
+        await pg.exec(`insert into usage_records
+          (id, org_id, provider, model, requested_model, input_tokens, output_tokens, cost_nano_usd)
+          values (gen_random_uuid(), gen_random_uuid(), 'openai', 'example', 'example', 5, 7, 123)`);
+      }
+      await migrateInSteps(db, migrationsFolder);
+      const installed = await applied();
+      expect(installed.slice(0, beforeSync)).toEqual(baseline);
+      expect(installed).toEqual(
+        migrations.map(({ hash, folderMillis }) => ({ hash, created_at: String(folderMillis) })),
+      );
+      expect(await columns()).toEqual(["decided_via_app", "gateway_usage"]);
+      if (upgrade) {
+        expect((await pg.query("select cost_nano_usd::int as cost, gateway_usage from usage_records")).rows).toEqual([
+          { cost: 123, gateway_usage: null },
+        ]);
+      }
+    } finally {
+      await pg.close();
+    }
   }
 }, 180_000);

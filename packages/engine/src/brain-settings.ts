@@ -6,16 +6,20 @@ import {
   ANTIGRAVITY_PROTOCOL,
   ANTIGRAVITY_WINDOWS_PROTOCOL,
   BRAIN_PROTOCOL,
-  type BrainEffort,
   type BrainSpeed,
   CLI_COPIES_PROTOCOL,
+  CODEX_EFFORT_PROTOCOL,
+  CODEX_EFFORTS,
   CODEX_WINDOWS_PROTOCOL,
+  type CodexEffort,
   CURSOR_PROTOCOL,
   DEVIN_PROTOCOL,
   GROK_PROTOCOL,
   GROK_WINDOWS_PROTOCOL,
   isBrainEffort,
   isBrainSpeed,
+  isCodexEffort,
+  LEGACY_CODEX_EFFORTS,
   OPENCODE_ACP_PROTOCOL,
   OPENCODE_PROTOCOL,
   type OwnPlanUsage,
@@ -134,6 +138,7 @@ import {
 import { planLentGroup, planModelDroppedGroup } from "./notification-producers";
 import { resolveNotifications } from "./notifications";
 import { can, getMembership, requirePermission } from "./organizations";
+import { canReadPlanQuota, loadPrivatePlanQuotas, visibleOwnPlanUsage } from "./personal-agents/plan-quotas";
 import { isRightHand, personalBrain, personalModel } from "./right-hand";
 import { orgModelProvider } from "./router";
 import { readRefusal } from "./standing";
@@ -160,9 +165,9 @@ export const BRAIN_KINDS: readonly BrainKind[] = [
 export const isBrainKind = (v: unknown): v is BrainKind =>
   typeof v === "string" && (BRAIN_KINDS as readonly string[]).includes(v);
 /** An effort as stored: a level, or `auto` (the judge picks it per run). */
-export type BrainEffortSetting = BrainEffort | typeof AUTO_MODEL;
+export type BrainEffortSetting = CodexEffort | typeof AUTO_MODEL;
 export const isBrainEffortSetting = (v: unknown): v is BrainEffortSetting =>
-  isBrainEffort(v) || isAutoModel(v as string);
+  isCodexEffort(v) || isAutoModel(v as string);
 
 /** A stored value read back (anything unknown is the model brain). */
 export const brainOf = (v: unknown): BrainKind => (isBrainKind(v) ? v : "model");
@@ -183,8 +188,8 @@ export interface BrainModelOption {
   inPlan?: boolean;
   /** OpenCode (ADR 0132): a model of OpenCode's free tier (no key, no cost). Devin (ADR 0253): one its plan serves at no cost. */
   free?: boolean;
-  /** Devin (ADR 0253): the effort levels its variants run at (absent: every level). */
-  efforts?: BrainEffort[];
+  /** Devin and Codex: advertised levels. Null means the runner's Codex catalog omits this model. */
+  efforts?: readonly CodexEffort[] | null;
   /** Devin: it has a faster variant, which Velocidade's "Rápida" runs. */
   fast?: boolean;
 }
@@ -336,11 +341,44 @@ export const CLAUDE_CODE_MODELS: readonly BrainModelOption[] = (
   ] as const
 ).map((o) => ({ ...o, label: MODEL_CATALOG[o.modelId]?.label.replace(/^Claude /, "") ?? o.value }));
 
+type CodexModels = NonNullable<schema.MachineExecutors["codex"]>["models"];
+
+/** Older runners and the CLI's default model keep the original range. Null marks a fixed model missing from the list. */
+export function codexEfforts(
+  models: CodexModels,
+  model: string | undefined,
+  chat = false,
+): readonly CodexEffort[] | null {
+  if (!models || !model) return LEGACY_CODEX_EFFORTS;
+  const reported = models.find((m) => m.id === model);
+  return reported
+    ? CODEX_EFFORTS.filter((level) => reported.efforts?.includes(level) && (!chat || level !== "ultra"))
+    : null;
+}
+
 /** Codex's models: the OpenAI rows of the catalog (any other name is accepted as typed). */
-export const codexModels = (): BrainModelOption[] =>
+export const codexModels = (models?: CodexModels, chat = false, savedModel?: string | null): BrainModelOption[] =>
   Object.entries(MODEL_CATALOG)
     .filter(([, m]) => m.provider === "openai")
-    .map(([id, m]) => ({ value: id, label: m.label, modelId: id, ...(m.recommended ? { recommended: true } : {}) }));
+    .map(([id, m]) => ({
+      value: id,
+      label: m.label,
+      modelId: id,
+      ...(m.recommended ? { recommended: true } : {}),
+      efforts: codexEfforts(models, id, chat),
+    }))
+    .concat(
+      savedModel && !isAutoModel(savedModel) && MODEL_CATALOG[savedModel]?.provider !== "openai"
+        ? [
+            {
+              value: savedModel,
+              label: savedModel,
+              modelId: savedModel,
+              efforts: codexEfforts(models, savedModel, chat),
+            },
+          ]
+        : [],
+    );
 
 /**
  * The model choices of a brain (none for the model brain: it uses the agent's model). A coding plan's are in its
@@ -348,16 +386,25 @@ export const codexModels = (): BrainModelOption[] =>
  */
 export function brainModelOptions(
   kind: BrainKind,
-  machine?: { executors?: schema.MachineExecutors | null } | null,
+  machine?: { executors?: schema.MachineExecutors | null; protocol?: number } | null,
+  chat = false,
+  savedModel?: string | null,
 ): BrainModelOption[] {
-  return modelChoices(kind, machine).map((o) =>
+  const choices =
+    kind === "codex"
+      ? codexModels(
+          (machine?.protocol ?? 0) >= CODEX_EFFORT_PROTOCOL ? machine?.executors?.codex?.models : undefined,
+          chat,
+          savedModel,
+        )
+      : modelChoices(kind, machine);
+  return choices.map((o) =>
     o.modelId ? { ...o, contextWindow: contextWindowOf(catalogModelOf(o.modelId) ?? o.modelId) } : o,
   );
 }
 
 function modelChoices(kind: BrainKind, machine?: { executors?: schema.MachineExecutors | null } | null) {
   if (kind === "claude_code") return [...CLAUDE_CODE_MODELS];
-  if (kind === "codex") return codexModels();
   if (kind === "cursor") return cursorModels(machine?.executors?.cursor?.models);
   if (kind === "opencode") return opencodeModels(machine?.executors?.opencode?.models);
   if (kind === "grok") return grokModels(machine?.executors?.grok?.models);
@@ -556,7 +603,10 @@ function outdatedCli(machine: MachineLike, cli: FloorCli): NonNullable<BrainOpti
  * (Missions' legacy executor tasks keep their own check, `machineExecutors`.)
  * `chat`: for turns that run no commands (the team's right hand, `RIGHT_HAND_TURN`), which no sandbox has to hold.
  */
-export function brainOptions(machine: MachineLike | null, { chat = false } = {}): BrainOption[] {
+export function brainOptions(
+  machine: MachineLike | null,
+  { chat = false, savedCodexModel }: { chat?: boolean; savedCodexModel?: string | null } = {},
+): BrainOption[] {
   // Only which CLIs are installed: `machineExecutors` lists none with commands off, but commands are judged below.
   const found = machine ? machineExecutors({ ...machine, execAllowed: true }) : null;
   const computer = (kind: "claude_code" | "codex", executor: "claude" | "codex"): BrainOption => {
@@ -584,7 +634,7 @@ export function brainOptions(machine: MachineLike | null, { chat = false } = {})
       ...(reason ? { reason } : {}),
       ...(outdated ? { outdated } : {}),
       ...(!reason && sandbox === "unelevated" ? { sandbox: "partial" as const } : {}),
-      models: brainModelOptions(kind),
+      models: brainModelOptions(kind, machine, chat, savedCodexModel),
       defaultModel: defaultBrainModel(kind),
     };
   };
@@ -760,13 +810,14 @@ export interface AgentBrainView {
 /** The account part of the brain view. */
 interface BrainAccounts {
   accounts: MachineAccountView[];
+  ownUsage: OwnPlanUsage;
   canManageAccounts: boolean;
   accountsSupported: boolean;
   /** The account it thinks with answers only the agent's owner ("Atender todos"), which older apps show as `onlyOwner`. */
   replyOwnerOnly?: boolean;
 }
 
-const NO_ACCOUNTS: BrainAccounts = { accounts: [], canManageAccounts: false, accountsSupported: false };
+const NO_ACCOUNTS: BrainAccounts = { accounts: [], ownUsage: {}, canManageAccounts: false, accountsSupported: false };
 
 /**
  * Whose plans may think for the agent: its owner's, or with no one person as its owner (none, or a role several hold),
@@ -783,13 +834,14 @@ async function brainAccounts(
   userId: string,
   orgId: string,
   agent: Pick<Agent, "ownerUserId" | "ownerRoleId" | "brainAccountId" | "builtin">,
-  machine: Pick<MachineRow, "id" | "protocol" | "pairedByUserId" | "kind"> | null,
+  machine: Pick<MachineRow, "id" | "protocol" | "pairedByUserId" | "kind" | "executors"> | null,
   manages = false,
   roleIds: readonly string[] = [],
 ): Promise<BrainAccounts> {
   if (!machine) return NO_ACCOUNTS;
   const supported = machine.protocol >= ACCOUNTS_PROTOCOL;
-  const accounts = await listMachineAccounts({ db }, orgId, machine.id, userId);
+  const privatePlanQuotas = await loadPrivatePlanQuotas(db, orgId);
+  const accounts = await listMachineAccounts({ db, privatePlanQuotas }, orgId, machine.id, userId);
   const [serving, [current]] = await Promise.all([
     accountsServing(
       db,
@@ -806,6 +858,7 @@ async function brainAccounts(
   ]);
   return {
     replyOwnerOnly: current?.replyMode === "owner",
+    ownUsage: visibleOwnPlanUsage(privatePlanQuotas, machine, userId),
     accounts: accounts
       .filter((a) => serving.has(a.id) || a.id === agent.brainAccountId)
       .map((a) => ({ ...a, usable: serving.has(a.id) })),
@@ -915,7 +968,10 @@ function view(
     computer: machine
       ? { machineId: machine.id, name: machine.name, online: shownOnline(machine), os: machine.os }
       : null,
-    options: brainOptions(machine, { chat: isRightHand(agent) }),
+    options: brainOptions(machine, {
+      chat: isRightHand(agent),
+      savedCodexModel: brain === "codex" ? agent.brainModel : null,
+    }),
     machines,
     canEdit: true,
     account: agent.brainAccountId,
@@ -935,7 +991,6 @@ function view(
     // Every plan that serves the workspace is listed for whoever chooses (ADR 0059 §3): no permission lends one.
     canUseOthersPlans: true,
     ownSignIn: Boolean(machine?.pairedByUserId) && machine?.pairedByUserId === agent.ownerUserId,
-    ownUsage: machine?.executors?.ownUsage ?? {},
     autonomy: agentMissionApproval(agent),
     ...(isRightHand(agent) ? { scope: "workspace" as const } : {}),
   };
@@ -1153,7 +1208,12 @@ async function setPersonalBrain(
     // A login made for one agent thinks for one: the right hand may share it only with nobody else.
     if (!account.shared) {
       const [other] = await db
-        .select({ id: schema.agents.id, name: schema.agents.name })
+        .select({
+          id: schema.agents.id,
+          name: schema.agents.name,
+          scope: schema.agents.scope,
+          ownerUserId: schema.agents.ownerUserId,
+        })
         .from(schema.agents)
         .where(
           and(
@@ -1164,6 +1224,8 @@ async function setPersonalBrain(
           ),
         );
       // Someone else's login stays with the agent that has it: only its owner moves it.
+      if (other?.scope === "personal" && other.ownerUserId !== userId)
+        throw new ConflictError("That account already thinks for another agent", "account.in_use");
       if (other && (input.moveAccount !== true || lent)) {
         throw new ConflictError(`That account already thinks for ${other.name}`, "account.in_use", {
           agent: other.name,
@@ -1181,7 +1243,7 @@ async function setPersonalBrain(
       : kindChanged
         ? carried
         : (current?.brainModel ?? null);
-  if (input.effort !== undefined && input.effort !== null && !isBrainEffortSetting(input.effort)) {
+  if (input.effort === "ultra" || (input.effort != null && !isBrainEffortSetting(input.effort))) {
     throw new ValidationError("Choose auto, low, medium, high, xhigh or max", "brain.invalid_effort");
   }
   const effort =
@@ -1283,7 +1345,7 @@ async function setPersonalSignIn(
     });
   }
   const kindChanged = current?.brain !== brain;
-  if (input.effort !== undefined && input.effort !== null && !isBrainEffortSetting(input.effort)) {
+  if (input.effort === "ultra" || (input.effort != null && !isBrainEffortSetting(input.effort))) {
     throw new ValidationError("Choose auto, low, medium, high, xhigh or max", "brain.invalid_effort");
   }
   const model =
@@ -1518,7 +1580,15 @@ export async function setAgentBrain(
   if (input.effort !== undefined && input.effort !== null && !isBrainEffortSetting(input.effort)) {
     throw new ValidationError("Choose auto, low, medium, high, xhigh or max", "brain.invalid_effort");
   }
-  const effort = input.effort === undefined ? agent.brainEffort : (input.effort as BrainEffortSetting | null);
+  if (input.effort === "ultra" && (brain !== "codex" || rightHand)) {
+    throw new ValidationError("Ultra is available for Codex agents", "brain.invalid_effort");
+  }
+  let storedEffort = agent.brainEffort;
+  if (from !== "codex" && brain === "codex" && (storedEffort === "xhigh" || storedEffort === "max")) {
+    storedEffort = "high";
+  }
+  if (brain !== "codex" && storedEffort === "ultra") storedEffort = null;
+  const effort = input.effort === undefined ? storedEffort : (input.effort as BrainEffortSetting | null);
   if (input.speed !== undefined && !isBrainSpeed(input.speed)) {
     throw new ValidationError("Choose standard or fast", "brain.invalid_speed");
   }
@@ -1799,7 +1869,12 @@ async function nextBrainAccount(
   // Made for all of its owner's agents there (protocol 29): it thinks for this one too.
   if (row.shared) return { id: row.id, lent };
   const [other] = await db
-    .select({ id: schema.agents.id, name: schema.agents.name })
+    .select({
+      id: schema.agents.id,
+      name: schema.agents.name,
+      scope: schema.agents.scope,
+      ownerUserId: schema.agents.ownerUserId,
+    })
     .from(schema.agents)
     .where(
       and(
@@ -1810,6 +1885,8 @@ async function nextBrainAccount(
       ),
     );
   // Someone else's login stays with the agent that has it: only its owner moves it.
+  if (other?.scope === "personal" && other.ownerUserId !== userId)
+    throw new ConflictError("That account already thinks for another agent", "account.in_use");
   if (other && (!options.move || lent)) {
     throw new ConflictError(`That account already thinks for ${other.name}`, "account.in_use", {
       agent: other.name,
@@ -2171,7 +2248,7 @@ export async function agentBrainSummaries(
       agents.filter((a) => brainOf(a.brain) !== "model" && a.brainAccountId).map((a) => a.brainAccountId as string),
     ),
   ];
-  const [membership, machines, accounts] = await Promise.all([
+  const [membership, machines, accounts, privacy] = await Promise.all([
     computerIds.length || accountIds.length ? getMembership(db, viewerId, orgId) : Promise.resolve(null),
     computerIds.length
       ? db
@@ -2190,6 +2267,7 @@ export async function agentBrainSummaries(
           .select({
             id: schema.machineAccounts.id,
             ...accountNameColumns,
+            machineId: schema.machineAccounts.machineId,
             usage: schema.machineAccounts.usage,
             createdBy: schema.machineAccounts.createdBy,
             manageMode: schema.machineAccounts.manageMode,
@@ -2205,6 +2283,7 @@ export async function agentBrainSummaries(
           .from(schema.machineAccounts)
           .where(and(eq(schema.machineAccounts.orgId, orgId), inArray(schema.machineAccounts.id, accountIds)))
       : Promise.resolve([]),
+    computerIds.length || accountIds.length ? loadPrivatePlanQuotas(db, orgId) : Promise.resolve([]),
   ]);
   const live = new Map(machines.filter((m) => !m.deletedAt).map((m) => [m.id, m]));
   const accountById = new Map(accounts.map((r) => [r.id, r]));
@@ -2227,10 +2306,17 @@ export async function agentBrainSummaries(
             account: ownPlan
               ? `${defaultAccountLabel(kind)} ${ownPlan[0]?.toUpperCase()}${ownPlan.slice(1)}`
               : defaultAccountLabel(kind),
-            usage: machine.executors?.ownUsage?.[kind],
+            usage: visibleOwnPlanUsage(privacy, { ...machine, pairedByUserId: machine.pairer }, viewerId)[kind],
           }
         : null;
-    const plan = row ? { account: accountDisplayName(row, viewerId), usage: row.usage ?? undefined } : own;
+    const plan = row
+      ? {
+          account: accountDisplayName(row, viewerId),
+          usage: canReadPlanQuota(privacy, { ...row, accountId: row.id, payerId: row.createdBy }, viewerId)
+            ? (row.usage ?? undefined)
+            : undefined,
+        }
+      : own;
     const keptOut =
       row &&
       person &&
@@ -2330,9 +2416,10 @@ export async function listAiAccounts(deps: BrainDeps, userId: string, orgId: str
     .from(schema.machines)
     .where(and(eq(schema.machines.orgId, orgId), isNull(schema.machines.deletedAt)))
     .orderBy(schema.machines.createdAt);
+  const privatePlanQuotas = rows.length ? await loadPrivatePlanQuotas(deps.db, orgId) : [];
   const accounts = await Promise.all(
     rows.map(async (m) =>
-      (await listMachineAccounts(deps, orgId, m.id, userId))
+      (await listMachineAccounts({ ...deps, privatePlanQuotas }, orgId, m.id, userId))
         .filter((a) => a.mine)
         .map((a) => ({ ...a, machineId: m.id, computer: m.name })),
     ),
@@ -2372,7 +2459,10 @@ export async function listAiAccounts(deps: BrainDeps, userId: string, orgId: str
           antigravity: can("antigravity"),
           devin: can("devin"),
         },
-        own: m.pairedByUserId === userId ? ownSignIns(m.executors, can) : {},
+        own:
+          m.pairedByUserId === userId
+            ? ownSignIns(m.executors, can, visibleOwnPlanUsage(privatePlanQuotas, m, userId))
+            : {},
       };
     }),
   };
@@ -2382,8 +2472,8 @@ export async function listAiAccounts(deps: BrainDeps, userId: string, orgId: str
 function ownSignIns(
   executors: schema.MachineExecutors | null | undefined,
   can: (kind: BrainKind) => boolean,
+  usage: OwnPlanUsage,
 ): Partial<Record<AccountKind, OwnSignIn>> {
-  const usage: OwnPlanUsage = executors?.ownUsage ?? {};
   const out: Partial<Record<AccountKind, OwnSignIn>> = {};
   const claude = executors?.claude;
   // A usage read stays after a sign-out (`ownUsage` is never cleared): `claude auth status` saying signed out wins,

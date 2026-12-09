@@ -14,8 +14,8 @@ export interface RateLimitResult {
  */
 export interface RateLimiter {
   consume(key: string, rule: { limit: number; windowMs: number }): Promise<RateLimitResult>;
-  /** Gives back one take of `key` in its current window, never below none. */
-  release(key: string): Promise<void>;
+  /** Gives back one take in the current window, or only in the window named by a previous take's resetAt. */
+  release(key: string, resetAt?: Date): Promise<void>;
 }
 
 /** Seconds until a rate limit's window opens again, at least 1. */
@@ -48,9 +48,9 @@ export function createMemoryRateLimiter(now: () => number = Date.now): RateLimit
         resetAt: new Date(w.resetAt),
       };
     },
-    async release(key) {
+    async release(key, resetAt) {
       const w = windows.get(key);
-      if (w && w.resetAt > now() && w.count > 0) w.count--;
+      if (w && w.resetAt > now() && w.count > 0 && (!resetAt || w.resetAt === resetAt.getTime())) w.count--;
     },
   };
 }
@@ -98,12 +98,16 @@ export function createPostgresRateLimiter(
       const resetAt = row?.resetAt ?? new Date(Date.now() + rule.windowMs);
       return { allowed: count <= rule.limit, remaining: Math.max(0, rule.limit - count), resetAt };
     },
-    async release(key) {
-      if (SOCKET_KEY.test(key)) return local.release(key);
+    async release(key, resetAt) {
+      if (SOCKET_KEY.test(key)) return local.release(key, resetAt);
+      // Date carries milliseconds, whereas PostgreSQL's now() can retain microseconds.
+      const sameWindow = resetAt
+        ? sql`and date_trunc('milliseconds', ${rows.resetAt}) = ${resetAt.toISOString()}::timestamptz`
+        : sql``;
       await db
         .update(rows)
         .set({ count: sql`${rows.count} - 1` })
-        .where(sql`${rows.key} = ${key} and ${rows.resetAt} > now() and ${rows.count} > 0`);
+        .where(sql`${rows.key} = ${key} and ${rows.resetAt} > now() and ${rows.count} > 0 ${sameWindow}`);
     },
     stop: () => clearInterval(sweep),
   };

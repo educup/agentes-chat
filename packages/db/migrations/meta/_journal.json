@@ -2868,29 +2868,99 @@
     {
       "idx": 414,
       "version": "7",
-      "when": 1796797812937,
-      "tag": "0414_personal_agents",
+      "when": 1796796318775,
+      "tag": "0414_vercel_gateway_usage",
       "breakpoints": true
     },
     {
       "idx": 415,
       "version": "7",
-      "when": 1796797818266,
-      "tag": "0415_personal_agent_handles",
+      "when": 1796798275646,
+      "tag": "0415_routine_chat_watches",
       "breakpoints": true
     },
     {
       "idx": 416,
       "version": "7",
-      "when": 1796805494005,
-      "tag": "0416_personal_agent_ceded_handles",
+      "when": 1796798282553,
+      "tag": "0416_routine_chat_event_safety",
       "breakpoints": true
     },
     {
       "idx": 417,
       "version": "7",
-      "when": 1796830165321,
-      "tag": "0417_personal_external_agents",
+      "when": 1796798282554,
+      "tag": "0417_external_agent_webhook_auth",
+      "breakpoints": true
+    },
+    {
+      "idx": 418,
+      "version": "7",
+      "when": 1796798282555,
+      "tag": "0418_server_tasks_cursor",
+      "breakpoints": true
+    },
+    {
+      "idx": 419,
+      "version": "7",
+      "when": 1796798282556,
+      "tag": "0419_search_document_indexer_marker",
+      "breakpoints": true
+    },
+    {
+      "idx": 420,
+      "version": "7",
+      "when": 1796798282557,
+      "tag": "0420_search_document_legacy_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 421,
+      "version": "7",
+      "when": 1796798282558,
+      "tag": "0421_codex_legacy_effort",
+      "breakpoints": true
+    },
+    {
+      "idx": 422,
+      "version": "7",
+      "when": 1796798282559,
+      "tag": "0422_personal_agents",
+      "breakpoints": true
+    },
+    {
+      "idx": 423,
+      "version": "7",
+      "when": 1796798282560,
+      "tag": "0423_personal_agent_handles",
+      "breakpoints": true
+    },
+    {
+      "idx": 424,
+      "version": "7",
+      "when": 1796805494005,
+      "tag": "0424_personal_agent_ceded_handles",
+      "breakpoints": true
+    },
+    {
+      "idx": 425,
+      "version": "7",
+      "when": 1796818800000,
+      "tag": "0425_personal_outbox_privacy",
+      "breakpoints": true
+    },
+    {
+      "idx": 426,
+      "version": "7",
+      "when": 1796827517098,
+      "tag": "0426_personal_account_diagnostics",
+      "breakpoints": true
+    },
+    {
+      "idx": 429,
+      "version": "7",
+      "when": 1796830449880,
+      "tag": "0429_personal_external_agents",
       "breakpoints": true
     }
   ]

@@ -3,6 +3,8 @@ export * from "./manage";
 export * from "./mcp";
 export * from "./principal";
 export * from "./reach";
+export * from "./templates";
+export * from "./test-wake";
 export * from "./traffic";
 export * from "./wakes";
 export * from "./webhook";

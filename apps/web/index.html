@@ -8,25 +8,25 @@
     <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <!-- iOS names a home-screen shortcut from this, else from the long <title>. -->
-    <meta name="apple-mobile-web-app-title" content="agentes.chat" />
+    <meta name="apple-mobile-web-app-title" content="%EDUCUP_CHAT_NAME%" />
     <!-- viewport-fit=cover: the layout pads itself with env(safe-area-inset-*). interactive-widget: Chrome on Android shrinks the page above the keyboard. Safari on iOS ignores it and only shrinks the visual viewport: lib/keyboard-viewport.ts fits the shell to it. -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
-    <title>agentes.chat · Your team and your agents, in the same conversation</title>
+    <title>%EDUCUP_CHAT_NAME% · Your team and your agents, in the same conversation</title>
     <meta name="description" content="AI agents join the chat as teammates: each with a role, tools, a budget and a person in charge. They work in the open in the channel and ask for your approval before anything sensitive." />
     <!-- Share card (public/og.png). -->
     <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="agentes.chat" />
+    <meta property="og:site_name" content="%EDUCUP_CHAT_NAME%" />
     <meta property="og:title" content="Your team and your agents, in the same conversation." />
     <meta property="og:description" content="AI agents join the chat as teammates, work in the open in the channel and ask for your approval before anything sensitive." />
-    <meta property="og:image" content="https://app.agentes.chat/og.png" />
+    <meta property="og:image" content="/og.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="The agentes.chat agent in a pixel sky, next to the title: Your team and your agents, in the same conversation." />
+    <meta property="og:image:alt" content="Vilin next to the %EDUCUP_CHAT_NAME% wordmark." />
     <meta property="og:locale" content="en_US" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Your team and your agents, in the same conversation." />
     <meta name="twitter:description" content="AI agents join the chat as teammates, work in the open in the channel and ask for your approval before anything sensitive." />
-    <meta name="twitter:image" content="https://app.agentes.chat/og.png" />
+    <meta name="twitter:image" content="/og.png" />
     <meta name="theme-color" content="#f6f6f4" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#131312" media="(prefers-color-scheme: dark)" />
     <!-- The name and icons for an installed web app or a home screen shortcut (ADR 0249). -->
@@ -62,20 +62,20 @@
         };
         // The words in every language of the app (packages/i18n/src/locale.ts), before any of its files loaded.
         const WORDS = {
-          en: ["agentes.chat didn't open", "Part of the app didn't load. Check your connection, then reload.", "Reload"],
-          "pt-BR": ["O agentes.chat não abriu", "Uma parte do app não carregou. Confira a conexão e recarregue.", "Recarregar"],
-          es: ["agentes.chat no se abrió", "Una parte de la app no cargó. Revisa tu conexión y vuelve a cargar.", "Volver a cargar"],
-          fr: ["agentes.chat ne s'est pas ouvert", "Une partie de l'app n'a pas chargé. Vérifiez votre connexion, puis rechargez.", "Recharger"],
-          de: ["agentes.chat hat sich nicht geöffnet", "Ein Teil der App wurde nicht geladen. Prüf deine Verbindung und lade neu.", "Neu laden"],
-          it: ["agentes.chat non si è aperto", "Una parte dell'app non si è caricata. Controlla la connessione e ricarica.", "Ricarica"],
-          nl: ["agentes.chat is niet geopend", "Een deel van de app is niet geladen. Controleer je verbinding en laad opnieuw.", "Opnieuw laden"],
-          ja: ["agentes.chat を開けませんでした", "アプリの一部が読み込まれませんでした。接続を確認して、再読み込みしてください。", "再読み込み"],
-          ko: ["agentes.chat를 열지 못했어요", "앱 일부를 불러오지 못했어요. 연결을 확인한 뒤 다시 불러오세요.", "다시 불러오기"],
-          "zh-Hans": ["agentes.chat 未能打开", "应用的部分内容未能加载。请检查网络连接，然后重新加载。", "重新加载"],
-          id: ["agentes.chat tidak terbuka", "Sebagian aplikasi tidak termuat. Periksa koneksimu, lalu muat ulang.", "Muat ulang"],
-          tr: ["agentes.chat açılmadı", "Uygulamanın bir kısmı yüklenmedi. Bağlantınızı kontrol edip yeniden yükleyin.", "Yeniden yükle"],
-          pl: ["agentes.chat się nie otworzył", "Część aplikacji się nie wczytała. Sprawdź połączenie i odśwież.", "Odśwież"],
-          ru: ["agentes.chat не открылся", "Часть приложения не загрузилась. Проверьте подключение и перезагрузите страницу.", "Перезагрузить"],
+          en: ["%EDUCUP_CHAT_NAME% didn't open", "Part of the app didn't load. Check your connection, then reload.", "Reload"],
+          "pt-BR": ["O %EDUCUP_CHAT_NAME% não abriu", "Uma parte do app não carregou. Confira a conexão e recarregue.", "Recarregar"],
+          es: ["%EDUCUP_CHAT_NAME% no se abrió", "Una parte de la app no cargó. Revisa tu conexión y vuelve a cargar.", "Volver a cargar"],
+          fr: ["%EDUCUP_CHAT_NAME% ne s'est pas ouvert", "Une partie de l'app n'a pas chargé. Vérifiez votre connexion, puis rechargez.", "Recharger"],
+          de: ["%EDUCUP_CHAT_NAME% hat sich nicht geöffnet", "Ein Teil der App wurde nicht geladen. Prüf deine Verbindung und lade neu.", "Neu laden"],
+          it: ["%EDUCUP_CHAT_NAME% non si è aperto", "Una parte dell'app non si è caricata. Controlla la connessione e ricarica.", "Ricarica"],
+          nl: ["%EDUCUP_CHAT_NAME% is niet geopend", "Een deel van de app is niet geladen. Controleer je verbinding en laad opnieuw.", "Opnieuw laden"],
+          ja: ["%EDUCUP_CHAT_NAME% を開けませんでした", "アプリの一部が読み込まれませんでした。接続を確認して、再読み込みしてください。", "再読み込み"],
+          ko: ["%EDUCUP_CHAT_NAME%를 열지 못했어요", "앱 일부를 불러오지 못했어요. 연결을 확인한 뒤 다시 불러오세요.", "다시 불러오기"],
+          "zh-Hans": ["%EDUCUP_CHAT_NAME% 未能打开", "应用的部分内容未能加载。请检查网络连接，然后重新加载。", "重新加载"],
+          id: ["%EDUCUP_CHAT_NAME% tidak terbuka", "Sebagian aplikasi tidak termuat. Periksa koneksimu, lalu muat ulang.", "Muat ulang"],
+          tr: ["%EDUCUP_CHAT_NAME% açılmadı", "Uygulamanın bir kısmı yüklenmedi. Bağlantınızı kontrol edip yeniden yükleyin.", "Yeniden yükle"],
+          pl: ["%EDUCUP_CHAT_NAME% się nie otworzył", "Część aplikacji się nie wczytała. Sprawdź połączenie i odśwież.", "Odśwież"],
+          ru: ["%EDUCUP_CHAT_NAME% не открылся", "Часть приложения не загрузилась. Проверьте подключение и перезагрузите страницу.", "Перезагрузить"],
         };
         /** "pt-PT" → pt-BR, "zh-TW" → zh-Hans, "in" → id, "es-MX" → es; else null (as `appLocale` does). */
         const known = (tag) => {

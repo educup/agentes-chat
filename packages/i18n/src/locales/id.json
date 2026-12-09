@@ -19,6 +19,7 @@
     "nextMonth": "Bulan berikutnya",
     "chooseDate": "Pilih tanggal",
     "cancel": "Batal",
+    "edit": "Ubah",
     "save": "Simpan",
     "back": "Kembali",
     "continue": "Lanjutkan",
@@ -1949,6 +1950,7 @@
     }
   },
   "desktopNotice": {
+    "issue_assigned": "Sebuah tugas diberikan kepada Anda",
     "mention": "Kamu disebut",
     "dm": "Pesan langsung baru",
     "agent_reply": "Agen membalas",
@@ -2237,6 +2239,8 @@
     }
   },
   "noticePrefs": {
+    "mentionsAndRequestsOnly": "Hanya sebutan dan permintaan",
+    "mentionsAndRequestsHelp": "Pesan langsung dari orang hanya memberi notifikasi jika mereka menyebut Anda dengan @. Pertanyaan agen dan permintaan persetujuan tetap memberi notifikasi.",
     "whereTitle": "Ke mana notifikasi dikirim",
     "whatTitle": "Apa yang memberimu notifikasi",
     "browser": "Browser ini",
@@ -6291,7 +6295,8 @@
           "medium": "Sedang",
           "high": "Tinggi",
           "xhigh": "Sangat tinggi",
-          "max": "Maksimum"
+          "max": "Maksimum",
+          "ultra": "Ultra"
         },
         "effortsLower": {
           "auto": "otomatis",
@@ -6299,7 +6304,8 @@
           "medium": "sedang",
           "high": "tinggi",
           "xhigh": "sangat tinggi",
-          "max": "maksimum"
+          "max": "maksimum",
+          "ultra": "Ultra"
         },
         "effortText": {
           "auto": "Model Otomatis memilih upaya tiap tugas. Pilih model untuk menetapkan upayanya.",
@@ -6309,7 +6315,8 @@
           "none": "Model berpikir seperti biasanya. Pilih tingkat untuk menetapkan upaya.",
           "high": "Berpikir lebih banyak untuk tugas sulit. Lebih lambat dan lebih mahal.",
           "xhigh": "Berpikir lebih lama dari tinggi untuk tugas tersulit. Lebih lambat dan lebih mahal lagi.",
-          "max": "Berpikir semaksimal mungkin. Jauh lebih lambat dan lebih mahal."
+          "max": "Berpikir semaksimal mungkin. Jauh lebih lambat dan lebih mahal.",
+          "ultra": "Mendelegasikan bagian tugas yang rumit kepada subagen."
         },
         "speed": "Kecepatan",
         "speeds": {
@@ -6849,7 +6856,7 @@
         "credential_revoked": "Kunci agen ini sudah dicabut.",
         "credential_unreadable": "Kunci API yang disimpan tidak bisa dibuka, biasanya karena rahasia server berubah setelah kunci itu disimpan. Tempel lagi kuncinya di Kunci AI.",
         "credential_wrong_provider": "Modelnya dari {{modelProvider}}, tapi kuncinya dari {{keyProvider}}.",
-        "model_unlisted": "OpenRouter tidak lagi menyediakan {{model}}. Pilih model lain di pengaturan agen.",
+        "model_unlisted": "Penyedia tidak lagi menawarkan {{model}}. Pilih model lain di pengaturan agen.",
         "no_ai": "Agen ini tidak punya AI yang tersedia.",
         "person_limit": "Orang yang meminta sudah mencapai batas pemakaiannya bulan ini.",
         "org_paused": "Agen di ruang kerja ini sedang dijeda.",
@@ -9555,6 +9562,10 @@
       },
       "telegram": {
         "message": "Pesan ke bot Telegram"
+      },
+      "chat": {
+        "message": "Pesan di kanal",
+        "reaction": "Reaksi di kanal"
       }
     },
     "when": {
@@ -9584,6 +9595,46 @@
       "cap": "Jalankan per pull request per hari",
       "capExample": "Paling banyak segini. Dari 1 sampai {{max}}.",
       "capInvalid": "Pilih bilangan bulat dari 1 sampai {{max}}."
+    },
+    "chat": {
+      "title": "Pesan mana di chat",
+      "channels": "Kanal",
+      "channelsHint": "Kanal tempat kamu dan agen sama-sama ada, sampai {{max}}. Tidak pernah DM.",
+      "authors": "Ditulis oleh",
+      "reactedBy": "Reaksi dari",
+      "author": {
+        "person": "Orang",
+        "agent": "Agen lain",
+        "app": "Aplikasi",
+        "any": "Siapa saja"
+      },
+      "people": "Hanya orang-orang ini",
+      "peopleSearch": "Cari anggota",
+      "peopleHint": "Tidak ada yang dipilih: siapa saja dari jenis di atas.",
+      "contains": "Mengandung salah satu kata ini",
+      "containsExample": "Pisahkan dengan koma. Huruf besar dan aksen tidak berpengaruh. Kosong: pesan apa saja.",
+      "containsPlaceholder": "mendesak, gangguan",
+      "wordInvalid": "Setiap kata kurang dari {{max}} karakter.",
+      "startsWith": "Diawali dengan",
+      "regex": "Ekspresi reguler",
+      "regexExample": "Opsional. Paling banyak {{max}} karakter.",
+      "regexProblem": {
+        "too_long": "Paling banyak {{max}} karakter.",
+        "invalid": "Ekspresi reguler ini tidak valid.",
+        "unsafe": "Gunakan pengulangan sederhana tanpa pengulangan bertingkat, lookaround, atau referensi balik."
+      },
+      "mentions": "Menyebut",
+      "mentionsSearch": "Cari orang dan agen",
+      "mentionsAgent": "Menyebut agen rutinitas ini",
+      "emojis": "Emoji",
+      "emojisExample": "Satu atau lebih, seperti 👍 atau 🚀.",
+      "emojisInvalid": "Ketik emoji, seperti 👍.",
+      "onAgentMessages": "Hanya pada pesan agen rutinitas ini",
+      "appsExcluded": "Postingan aplikasi tidak memicu rutinitas chat. Pilih orang atau agen.",
+      "preview_other": "Akan terpicu {{count}} kali minggu lalu.",
+      "previewNeeds": "Pilih kanalnya, dan untuk reaksi emojinya, untuk melihat berapa kali akan terpicu minggu lalu.",
+      "previewCapped": "Batas pemindaian tercapai.",
+      "previewLoading": "Menghitung pesan minggu lalu."
     },
     "form": {
       "active": "Aktif: berjalan sesuai jadwal",
@@ -9705,6 +9756,7 @@
       "skipped": "Tidak jalan"
     },
     "code": {
+      "chat_sources_unavailable": "Sumber chat tidak lagi tersedia.",
       "previous_running": "Dilewati: yang sebelumnya masih berjalan",
       "previous_waiting": "Dilewati: yang sebelumnya masih menunggu seseorang",
       "waiting_computer": "Dilewati: menunggu komputer agen",
@@ -9740,7 +9792,7 @@
       "credential_revoked": "Kunci API dicabut",
       "credential_unreadable": "Kunci API yang disimpan tidak bisa dibuka",
       "credential_wrong_provider": "Kunci API berasal dari penyedia lain",
-      "model_unlisted": "OpenRouter sudah tidak menyediakan model ini",
+      "model_unlisted": "Penyedia tidak lagi menawarkan model ini",
       "agent_archived": "Agennya diarsipkan",
       "interrupted": "Terputus karena server dimulai ulang",
       "no_ai": "Agen ini tidak punya AI yang tersedia",
@@ -10649,8 +10701,13 @@
     "priceInShort": "Input",
     "priceOutShort": "Output",
     "priceUnit": "US$ per juta token",
+    "readsImages": "Membaca gambar",
     "priceBoth": "Isi input dan output, atau tidak keduanya.",
     "priceInvalid": "Gunakan angka, seperti 0.50",
+    "contextFor": "{{model}}: jendela konteks, dalam token",
+    "contextShort": "Konteks",
+    "contextHelp": "Konteks: jendela dalam token, seperti 200k atau 1M. Kosong memakai yang ditampilkan.",
+    "contextInvalid": "Gunakan jumlah token dari 1.024 hingga 10M, seperti 128k",
     "unpriced": "Model tanpa harga tidak menghabiskan anggaran: hanya tokennya yang dihitung.",
     "save": "Simpan dan uji",
     "saveModels": "Simpan dan uji lagi",
@@ -11256,7 +11313,7 @@
   },
   "jev": {
     "title": "Jev",
-    "about": "Model cepat dari TypeSafe, dibuat untuk keputusan cepat. agentes.chat mengajukan pertanyaan kecil padanya, seperti siapa yang sebaiknya menjawab. Kamu membayar langsung ke TypeSafe, atau lewat OpenRouter dengan harga yang sama.",
+    "about": "{{brandName}} memakai model keputusan untuk menjawab pertanyaan singkat, seperti siapa yang perlu membalas.",
     "lead": "Membantu agen-agenmu bekerja sebagai tim.",
     "how": "Cara kerja Jev",
     "why": {
@@ -11321,6 +11378,18 @@
         "no_credit": "Tambahkan saldo di OpenRouter. Jev lanjut dengan sendirinya.",
         "envInvalid": "OpenRouter tidak menerima kunci ini. Ubah di pengaturan server ini (`TYPESAFE_API_KEY`)."
       }
+    },
+    "gateway": {
+      "key": "Kunci gateway",
+      "model": "Model keputusan",
+      "fallback": "Cadangan {{position}}",
+      "addFallback": "Tambah model cadangan",
+      "invalid": "Vercel AI Gateway menolak kunci ini.",
+      "checkUnavailable": "Kunci tidak dapat diverifikasi. Coba lagi.",
+      "noCredit": "Tambahkan kredit di Vercel AI Gateway.",
+      "modelInvalid": "Pilih model keputusan yang berbeda dari daftar.",
+      "modelRefused": "Gateway tidak dapat menjalankan model ini.",
+      "modelsUnavailable": "Model tidak dapat dimuat. Coba lagi."
     },
     "remove": {
       "title": "Hapus kunci Jev?",
@@ -16639,6 +16708,12 @@
       "serverOwner": "Orang yang memasang server ini masuk dari komputer tempat server berjalan, tanpa tautan.",
       "otherWorkspace": "Orang ini juga ada di workspace yang bukan milikmu: hanya pemilik semua workspace itu yang bisa membuat tautan."
     },
+    "externalAgent": {
+      "noDelivery": "Atur webhook atau hubungkan dengan event MCP terlebih dahulu.",
+      "held": "Agen ini sedang ditahan atau workspace sedang dijeda, jadi tidak ada yang dikirim.",
+      "testWakeLimit": "Sudah 5 panggilan uji dalam menit ini. Coba lagi dalam satu menit.",
+      "notHmac": "Hanya webhook bertanda tangan yang punya rahasia untuk diganti."
+    },
     "said": {
       "gone": "Ini sudah tidak ada di sini. Muat ulang halaman dan coba lagi.",
       "alreadyDone": "Ini sudah dijawab atau selesai. Muat ulang untuk melihat statusnya.",
@@ -16925,6 +17000,10 @@
       "githubRepoInvalid": "Tulis setiap repositori sebagai pemilik/nama ({{repo}} bukan).",
       "githubAuthorInvalid": "{{login}} bukan nama pengguna GitHub. Periksa penulisannya.",
       "githubRepoNotAllowed": "Agen tidak boleh memakai {{repo}}. Tambahkan ke repositori agen, atau hapus dari sini.",
+      "chatTakeOver": "Ambil alih rutinitas sebelum mengubah pemicu chat atau tujuan laporannya.",
+      "chatChannelNotAllowed": "Rutinitas hanya mendengarkan kanal tempat agennya dan pembuatnya sama-sama ada, tidak pernah DM.",
+      "chatChannelFull": "{{max}} rutinitas sudah mendengarkan kanal itu. Jeda atau hapus salah satunya dulu.",
+      "chatWorkspaceFull": "Ruang kerja ini sudah mendengarkan {{max}} kanal dalam rutinitas. Keluarkan satu kanal dari salah satunya dulu.",
       "webhookPaused": "Aktifkan rutinitas untuk mengujinya.",
       "groupByInvalid": "Tulis jalur seperti conversation.id, dengan nama kolom di antara setiap titik.",
       "continueExtraOff": "Jatah periode paket ini sudah habis dan pekerjaan panjang agen ini tidak memakai pemakaian tambahan berbayar dari paket. Agen melanjutkan setelah reset.",
@@ -18312,12 +18391,82 @@
       "revokeTitle": "Cabut token {{name}}?",
       "revokeText": "Klien yang memakainya langsung berhenti. Aplikasi yang masuk sebagai agen tetap terhubung.",
       "disconnectTitle": "Putuskan {{app}} dari {{name}}?",
-      "disconnectText": "Aplikasi langsung berhenti bertindak sebagai agen, dan panggilannya tidak lagi sampai."
+      "disconnectText": "Aplikasi langsung berhenti bertindak sebagai agen, dan panggilannya tidak lagi sampai.",
+      "rotateTitle": "Buat rahasia tanda tangan baru untuk {{name}}?",
+      "rotateText": "Rahasia saat ini tetap ikut menandatangani selama 24 jam."
     },
     "reach": {
       "instant": "Langsung dipanggil",
       "failing": "Panggilan gagal",
       "none": "Tanpa panggilan langsung: agen membaca kotak masuknya"
+    },
+    "choose": "Bagaimana ia terhubung?",
+    "templateBy": "Dari {{maker}}",
+    "via": {
+      "mcp_events": "Dipanggil lewat event MCP",
+      "webhook": "Dipanggil lewat webhook",
+      "poll": "Membaca kotak masuknya"
+    },
+    "manual": "Manual / umum",
+    "manualText": "Klien MCP atau penerima webhook apa pun. Anda mengatur setiap bagiannya.",
+    "stepsTitle": "Langkah",
+    "schema": "JSON Schema panggilan",
+    "schemaHelp": "Isi setiap panggilan, dalam event MCP dan dalam body bawaan webhook.",
+    "signIn": "Klien MCP-nya masuk dengan OAuth sebagai agen, atau mengirim token agen, yang ditampilkan sekali setelah ditambahkan.",
+    "auth": "Autentikasi",
+    "authMode": {
+      "bearer": "Kunci Bearer",
+      "hmac": "Bertanda tangan (Standard Webhooks)",
+      "header": "Header sendiri"
+    },
+    "authHelp": "Bearer mengirim kunci sebagai Authorization. Bertanda tangan menambahkan webhook-signature yang dibuat dengan rahasia dari sini. Header sendiri mengirim nilai dengan nama pilihan Anda.",
+    "headerName": "Nama header",
+    "headerValue": "Nilai header",
+    "hmacNote": "Rahasia whsec_ dibuat saat Anda menyimpan dan ditampilkan sekali.",
+    "secretTitle": "Rahasia tanda tangan {{name}}",
+    "secretUse": "Periksa webhook-signature setiap permintaan dengannya, seperti dijelaskan Standard Webhooks.",
+    "rotate": "Rahasia tanda tangan baru",
+    "rotating": "Rahasia sebelumnya juga menandatangani sampai {{when}}.",
+    "body": "Body permintaan",
+    "bodyHelp": "Kosong: JSON panggilan bawaan. Placeholder ditaruh di dalam string JSON:",
+    "steps": {
+      "addHere": "Tambahkan agen di sini, lalu salin alamat MCP di atas.",
+      "chatgptAdd": "Di ChatGPT (Plus atau Pro), buka Plugins dan pilih Add custom MCP server.",
+      "chatgptOauth": "Tempel alamat MCP, pilih OAuth, lalu masuk.",
+      "connectAs": "Di halaman persetujuan, pilih agen ini di Hubungkan sebagai.",
+      "mention": "Sebut ia di sebuah kanal. Ia langsung dipanggil dan menjawab di thread.",
+      "grokRoutine": "Di Grok, buat rutinitas dengan pemicu webhook. Rutinitas itu menampilkan alamat POST to dan sebuah kunci.",
+      "pasteWebhook": "Tempel alamat webhook dan kuncinya di sini.",
+      "tokenConnector": "Berikan alamat MCP dan token agen, agar ia bisa membaca dan menjawab sebagai agen.",
+      "pollInbox": "Minta ia memanggil read_inbox secara berkala untuk melihat alasan ia dipanggil.",
+      "testWake": "Kirim panggilan uji untuk memastikan panggilan sampai."
+    },
+    "test": {
+      "action": "Kirim panggilan uji",
+      "title": "Panggilan uji ke {{name}}",
+      "text": "Contoh panggilan yang ditandai sebagai uji dikirim seperti panggilan sungguhan.",
+      "webhook": "Webhook ke {{host}}",
+      "event": "Event MCP ke {{host}}",
+      "ok": "Terkirim ({{status}})",
+      "failed": "Gagal: {{why}}"
+    },
+    "deliveryError": {
+      "address": "Alamat ini tidak dapat diakses publik.",
+      "invalidBody": "Isi permintaan tidak valid.",
+      "largeBody": "Isi permintaan terlalu besar.",
+      "changed": "Pengaturan webhook telah berubah.",
+      "challenge": "Endpoint tidak lolos verifikasi.",
+      "connection": "Tidak dapat terhubung ke endpoint.",
+      "held": "Agen atau ruang kerja sedang dijeda.",
+      "httpClient": "Endpoint menolak permintaan (HTTP 4xx).",
+      "httpServer": "Endpoint mengembalikan kesalahan server (HTTP 5xx).",
+      "httpStatus": "Endpoint mengembalikan HTTP {{status}}.",
+      "network": "Permintaan jaringan gagal.",
+      "secret": "Rahasia pengiriman tidak tersedia.",
+      "rateLimit": "Batas pengujian pemicu agen telah tercapai.",
+      "timeout": "Endpoint tidak merespons tepat waktu.",
+      "tls": "Tidak dapat membuat koneksi yang aman.",
+      "unknown": "Pengiriman gagal."
     },
     "facts": {
       "connected": "Terhubung lewat {{names}}",
@@ -19178,6 +19327,9 @@
     "workspaceIdPlaceholder": "Opsional",
     "keyValue": "Kunci API",
     "keyInvalid": "Tempel kunci API (minimal 8 karakter).",
+    "vercelDefaultUnsupported": "Kunci Vercel AI Gateway tidak dapat dijadikan kunci default ruang kerja. Pilih model tertentu untuk agen.",
+    "vercelModelRequired": "Pilih model tertentu saat menggunakan kunci Vercel AI Gateway.",
+    "vercelRoutingInvalid": "Periksa kebijakan perutean Vercel AI Gateway.",
     "keyRefused": "Penyedia tidak menerima kunci ini.",
     "keyNoCredit": "{{provider}} mengatakan kunci ini tidak punya kredit. Tambahkan kredit di sana lalu simpan lagi. Tidak ada yang disimpan.",
     "keyDenied": "{{provider}} tidak mengizinkan kunci ini melakukan panggilan. Periksa izinnya di sana lalu simpan lagi. Tidak ada yang disimpan.",
@@ -21383,6 +21535,7 @@
     "disconnect": "Putuskan {{name}}",
     "plan": "Paket yang kamu bayar berhenti diperpanjang. Tidak ada pengembalian dana.",
     "serverOwner": "Kamu yang menyiapkan server ini. Pengaturannya sendiri tidak akan punya Pemilik di sini, hanya di environment-nya.",
+    "workspaceCreationRestricted": "Setelah Anda menghapus akun, tidak ada yang bisa membuat ruang kerja tanpa persetujuan akses awal.",
     "blockers": "Sebelum kamu bisa menghapusnya",
     "soleOwner": "Kamu satu-satunya Pemilik {{name}}. Jadikan orang lain Pemilik, atau hapus {{name}}.",
     "soleOwnerOutside": "Kamu satu-satunya Pemilik {{name}}, dan orang lain di sana kolaborator eksternal yang tidak bisa menjadi Pemilik. Undang anggota lalu jadikan Pemilik, atau hapus {{name}}.",

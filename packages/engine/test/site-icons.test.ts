@@ -78,6 +78,24 @@ test("a host's site is its registrable domain; addresses, inner names and suffix
   for (const site of KNOWN_SITES) expect([site, siteDomain(site)]).toEqual([site, site]);
 });
 
+test("disabled lookups skip new domains and old rows due for a refresh", async () => {
+  const asked: string[] = [];
+  const icons = createSiteIcons({
+    db: f.db,
+    fetchIcons: false,
+    http: (async (url: string) => {
+      asked.push(url);
+      return new Response(null, { status: 404 });
+    }) as unknown as typeof fetch,
+  });
+  await f.db.insert(schema.siteIcons).values({ domain: "github.com", dueAt: new Date(0) });
+  await icons.name(["example.com"]);
+  await icons.runDue();
+  expect(icons.wellKnown("github.com")).toBe(false);
+  expect(await rowOf("example.com")).toBeUndefined();
+  expect(asked).toEqual([]);
+});
+
 describe("finding an icon", () => {
   test("asks only the site's own domain, whatever host was named, and the file its page names", async () => {
     const { icons, asked, name } = iconsOver({

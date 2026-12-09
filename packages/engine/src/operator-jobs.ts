@@ -100,9 +100,18 @@ interface JobFilters {
 
 export interface OperatorJobQuery extends JobFilters, PageQuery {}
 
+/** Legacy rows use the same provenance classifier. Missing sources on sensitive jobs fail closed. */
+export const operatorJobVisibleSql = () =>
+  sql`(case when ${outbox.kind} = 'usage.person_limit' then false
+    when ${outbox.kind} = 'team_watch.check' and split_part(${outbox.dedupeKey}, ':', 3) in ('held', 'refused') then false
+    when ${outbox.kind} in ('agent_run.execute', 'search.index') then
+    not coalesce(${outbox.operatorPrivate},
+      outbox_source_private(${outbox.orgId}, ${outbox.kind}, ${outbox.payload}, ${outbox.dedupeKey}))
+    else ${operatorPushJobVisibleSql()} end)`;
+
 const jobsIn = (q: JobFilters, now: Date) =>
   and(
-    operatorPushJobVisibleSql(),
+    operatorJobVisibleSql(),
     q.orgId ? eq(outbox.orgId, q.orgId) : undefined,
     q.kind ? eq(outbox.kind, q.kind) : undefined,
     q.status ? eq(outbox.status, q.status) : undefined,
