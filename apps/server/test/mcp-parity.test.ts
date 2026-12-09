@@ -400,6 +400,7 @@ const PREVIEW = "the dialog's own preview before saving; the save refuses with t
 const PROVIDER_CONSENT = "the provider's own consent page; the MCP returns the start link";
 const SCREENS = "state of the app's own screens";
 const SEALED = "the secret is sealed in the person's browser";
+const GAP_AGENT_IMAGES = "not in the MCP yet: uploading or removing an agent's own image (ADR 0282)";
 const GAP_AGENT_STEPS = "not in the MCP yet: these agent proposal, memory and run steps";
 const GAP_BROWSER = "not in the MCP yet: starting, restarting or stopping an agent's browser";
 const GAP_CALENDAR = "not in the MCP yet: calendar events";
@@ -427,7 +428,13 @@ const APP_ONLY: Record<string, string> = {
   "POST /api/app/t/i": ANALYTICS,
   // APPS_AND_TOKENS
   "POST /api/app/authorize/:req": APPS_AND_TOKENS,
+  "POST /api/app/authorize/:req/agent": APPS_AND_TOKENS,
   "DELETE /apps/:grantId": APPS_AND_TOKENS,
+  "POST /external-agents": APPS_AND_TOKENS,
+  "DELETE /external-agents/:agentId/connections/:grantId": APPS_AND_TOKENS,
+  "POST /external-agents/:agentId/token": APPS_AND_TOKENS,
+  "DELETE /external-agents/:agentId/token": APPS_AND_TOKENS,
+  "PUT /external-agents/:agentId/webhook": "sets where the agent's wake payload and bearer credential are sent (ADR 0281)",
   "POST /tokens": APPS_AND_TOKENS,
   "DELETE /tokens/:grantId": APPS_AND_TOKENS,
   // AT_THE_DEVICE
@@ -557,6 +564,9 @@ const APP_ONLY: Record<string, string> = {
   // SEALED
   "POST /machines/:machineId/account-logins/:loginId/code": SEALED,
   "POST /secret-requests/:requestId/deliver": SEALED,
+  // GAP_AGENT_IMAGES
+  "PUT /agents/:agentId/image": GAP_AGENT_IMAGES,
+  "DELETE /agents/:agentId/image": GAP_AGENT_IMAGES,
   // GAP_AGENT_STEPS
   "POST /agent-proposals/:messageId/ask": GAP_AGENT_STEPS,
   "POST /agent-proposals/:messageId/routine": GAP_AGENT_STEPS,
