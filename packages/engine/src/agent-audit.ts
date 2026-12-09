@@ -6,13 +6,14 @@ import { othersLabel } from "./connectors/personal";
 import { serverUrlShown } from "./connectors/presets";
 import { cutText } from "./format";
 import { can, requirePermission } from "./organizations";
+import { personalAuditVisibleSql } from "./personal-agents/audit";
 import { MAKE_KEY_TOOL, REQUEST_SECRET_TOOL } from "./secrets";
 import { taskSeenSql } from "./task-access";
 import { redactCredentials as masked } from "./tool-detail";
 import type { ToolOutput } from "./tools/types";
 import { visibleWikiPageIds } from "./wiki-links";
 
-const { auditLog, agents, agentRuns, approvals, channels, issues, secretRequests, users } = schema;
+const { auditLog, agents, approvals, channels, issues, secretRequests, users } = schema;
 
 /**
  * The audit of what agents do: every tool call that matters, written by the
@@ -349,21 +350,7 @@ export async function listAudit(
     .where(
       and(
         eq(auditLog.orgId, orgId),
-        // Personal conversations stay out of workspace audit, including cursor and pagination metadata.
-        sql`not exists (
-          select 1 from ${agents} pa where pa.org_id = ${auditLog.orgId}
-            and pa.scope = 'personal' and pa.owner_user_id is distinct from ${actorId}
-            and (
-              (${auditLog.actorType} = 'agent' and pa.id::text = ${auditLog.actorId})
-              or exists (select 1 from ${agentRuns} ar where ar.org_id = pa.org_id
-                and ar.id = ${auditLog.runId} and ar.agent_id = pa.id)
-              or exists (select 1 from ${channels} dc where dc.org_id = pa.org_id
-                and dc.id = ${auditLog.channelId} and dc.kind = 'dm'
-                and concat('a:', pa.id) = any(string_to_array(dc.dm_key, '|')))
-              or (${auditLog.action} = 'agent.handle_ceded' and pa.id::text = ${auditLog.targetId})
-              or (${auditLog.action} = 'run.continued' and pa.id::text = ${auditLog.details}->>'agentId')
-            )
-        )`,
+        personalAuditVisibleSql(actorId),
         filter.actorType ? eq(auditLog.actorType, filter.actorType) : undefined,
         filter.actorId ? eq(auditLog.actorId, filter.actorId) : undefined,
         filter.via

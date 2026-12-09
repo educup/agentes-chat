@@ -22,8 +22,10 @@ import {
   type MachineStatus,
   NEW_AGENT_DEFAULTS,
   onConsultedRunFinished,
+  openDm,
   postPersonMessage,
   postStretchCard,
+  queueAutonomyEmail,
   REFUSALS,
   renderEmail,
   STRETCH,
@@ -586,6 +588,59 @@ describe("one workspace's day", () => {
     const { text } = renderEmail({ ...template, locale: "en" } as EmailTemplate);
     expect(text).toContain("Runs that could only read");
     expect(text).toContain(f.org.name);
+  });
+
+  test("personal runs, mentions and cards do not change the delivered autonomy report", async () => {
+    const day = "2026-11-09";
+    const time = at("10:00:00", day);
+    const [personal] = await f.db
+      .insert(schema.agents)
+      .values({
+        orgId: f.org.id,
+        name: "Personal",
+        handle: "personal-report-test",
+        model: "claude-sonnet-5-5",
+        scope: "personal",
+        ownerUserId: f.owner.id,
+        audienceMode: "owner",
+        consultable: false,
+        planForOthers: false,
+      })
+      .returning({ id: schema.agents.id });
+    if (!personal) throw new Error("Expected a personal agent");
+    const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: personal.id });
+    const card = { actionCard: { kind: "stretch_paused" } };
+    await run({ at: time, status: "failed", error: "budget_exceeded" });
+    await message({ at: time, by: f.agent.id, meta: card });
+    await message({ at: time, by: f.agent.id, mentions: [ops] });
+    const email = async () => {
+      const action = and(eq(schema.outbox.kind, "email.send"));
+      const before = new Set(
+        (await f.db.select({ id: schema.outbox.id }).from(schema.outbox).where(action)).map((r) => r.id),
+      );
+      await queueAutonomyEmail(f.db, { day, to: ["ops@example.test"] }, { router: false });
+      const [job] = (await f.db.select().from(schema.outbox).where(action)).filter((r) => !before.has(r.id));
+      if (!job) throw new Error("Expected a queued autonomy report");
+      await f.db.delete(schema.outbox).where(eq(schema.outbox.id, job.id));
+      const template = job.payload.template as Extract<EmailTemplate, { kind: "autonomy_report" }>;
+      const { subject, text } = renderEmail(template);
+      return { template, subject, text };
+    };
+    const shared = await email();
+    expect(shared.template.stalls).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ metric: "limitStops", today: 2 }),
+        expect.objectContaining({ metric: "mentionNoRun", today: 1 }),
+      ]),
+    );
+    await run({ at: time, agentId: personal.id, status: "failed", error: "budget_exceeded" });
+    await message({ at: time, by: personal.id, meta: card });
+    await message({ at: time, by: personal.id, mentions: [ops] });
+    await message({ at: time, by: f.agent.id, mentions: [personal.id] });
+    await message({ at: time, mentions: [personal.id] });
+    await message({ at: time, channelId: dm.id, body: "Question in a personal DM" });
+    await message({ at: time, channelId: dm.id, by: f.agent.id, meta: card });
+    expect(await email()).toEqual(shared);
   });
 });
 

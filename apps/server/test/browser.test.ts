@@ -770,6 +770,60 @@ describe("handoff routes", () => {
 });
 
 describe("live view socket", () => {
+  test("a personal browser sends status, inline pictures and frame tickets only to its owner", async () => {
+    const { owner, org, api } = await seeded();
+    const made = await api("/agents", { json: { name: "Dot", handle: "dot", scope: "personal" } });
+    expect(made.status).toBe(201);
+    const { id } = (await made.json()) as { id: string };
+    const peer = await joinByInvitation(t, owner, org.orgId, "peer@example.test", { role: "admin" });
+    const server = listen(t);
+    const stub = stubWatch();
+    try {
+      const mine = await realtimeSocket(server.port, owner.cookie(), org.orgId);
+      const other = await realtimeSocket(server.port, peer.cookie(), org.orgId);
+      const watch = (agentId: string) => JSON.stringify({ type: "browser.watch", agentId, acks: true, frames: true });
+      other.ws.send(watch(id));
+      expect(await other.until((f) => f.agentId === id)).toMatchObject({ type: "error", code: "not_found" });
+      other.ws.send(watch(AGENT));
+      expect(await other.until((f) => f.agentId === AGENT)).toMatchObject({ type: "error", code: "not_found" });
+      mine.ws.send(watch(id));
+      const ticket = (await mine.until((f) => f.type === "browser.frames"))?.ticket;
+      if (typeof ticket !== "string") throw new Error("Expected a frame ticket");
+      const send = stub.viewer()?.send;
+      if (!send) throw new Error("Expected the owner's browser viewer");
+      expect(stub.calls()).toBe(1);
+      send({
+        type: "browser.status",
+        agentId: id,
+        mode: "watch",
+        controllerUserId: null,
+        handoff: null,
+        hidden: false,
+      });
+      send(picture(id, 1));
+      expect(await mine.until((f) => f.type === "browser.status")).toMatchObject({ agentId: id, hidden: false });
+      expect(await mine.until((f) => f.type === "browser.frame")).toMatchObject({
+        agentId: id,
+        seq: 1,
+        data: Buffer.from(JPEG).toString("base64"),
+      });
+      const pictures = frameSocket(server.port, ticket);
+      await opened(pictures.socket);
+      send(picture(id, 2));
+      await pictures.until(1);
+      expect(pictures.seqs()).toEqual([2]);
+      expect(
+        other.frames.filter((f) => ["browser.status", "browser.frames", "browser.frame"].includes(String(f.type))),
+      ).toEqual([]);
+      pictures.socket.close();
+      mine.ws.close();
+      other.ws.close();
+    } finally {
+      stub.restore();
+      await Promise.race([server.stop(true), Bun.sleep(500)]);
+    }
+  });
+
   test("watching an agent whose computer isn't connected here says so; another org's agent is refused", async () => {
     const { owner, org } = await seeded();
     const server = listen(t);

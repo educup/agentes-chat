@@ -4,7 +4,7 @@ import { MODEL_TIERS, type ModelTier } from "@agenteschat/providers";
 import { othersPersonalTools } from "./agent-audit";
 import { getAgent } from "./agents";
 import { decidableBySql } from "./approvals";
-import { listsAgentSql, managesAgent, ownsAgent } from "./audience";
+import { listsAgentSql, managesAgent, ownsAgent, personalActivityVisibleSql, seesAgentActivity } from "./audience";
 import { recordAudit } from "./audit";
 import type { AutoModels } from "./auto-model";
 import { resolveDefaultBudgetPaused } from "./budget-paused-rows";
@@ -380,14 +380,18 @@ export async function agentDetail(db: Database, actorId: string, orgId: string, 
   await requirePermission(db, actorId, orgId, "read");
   const agent = await getAgent(db, orgId, agentId);
   if (!agent) throw new NotFoundError("Agent not found");
-  const seesActivity = agent.scope !== "personal" || agent.ownerUserId === actorId;
+  const seesActivity = seesAgentActivity(agent, actorId);
   const since = monthStartUtc(now);
-  const [usage] = await db
-    .select({
-      tokens: sql<string>`coalesce(sum(${usageRecords.inputTokens} + ${usageRecords.outputTokens} + ${usageRecords.cacheReadTokens} + ${usageRecords.cacheWriteTokens}), 0)`,
-    })
-    .from(usageRecords)
-    .where(and(eq(usageRecords.orgId, orgId), eq(usageRecords.agentId, agentId), gte(usageRecords.createdAt, since)));
+  const [usage] = seesActivity
+    ? await db
+        .select({
+          tokens: sql<string>`coalesce(sum(${usageRecords.inputTokens} + ${usageRecords.outputTokens} + ${usageRecords.cacheReadTokens} + ${usageRecords.cacheWriteTokens}), 0)`,
+        })
+        .from(usageRecords)
+        .where(
+          and(eq(usageRecords.orgId, orgId), eq(usageRecords.agentId, agentId), gte(usageRecords.createdAt, since)),
+        )
+    : [];
   // Runs and failures per day of the month (UTC, like the month itself): the Atividade tab draws them.
   const byDay = seesActivity
     ? await db
@@ -429,7 +433,9 @@ export async function agentDetail(db: Database, actorId: string, orgId: string, 
     : [];
   const channelsOf = await listAgentChannels(db, actorId, orgId, agentId);
   // What its budget paid (its own calls and pictures): the gateway's counter, as `agentBudgetsThisMonth` reads it.
-  const budget = await agentBudgetState(db, orgId, agentId, now);
+  const budget = seesActivity
+    ? await agentBudgetState(db, orgId, agentId, now)
+    : { spentNanoUsd: 0, reservedNanoUsd: 0 };
   const budgetNanoUsd = await effectiveAgentBudget(db, agent);
   const spentNanoUsd = budget.spentNanoUsd;
   return {
@@ -1017,7 +1023,13 @@ export async function usageReport(db: Database, actorId: string, orgId: string, 
       usageRecords,
       and(eq(usageRecords.agentId, agents.id), gte(usageRecords.createdAt, since), eq(usageRecords.orgId, orgId)),
     )
-    .where(and(eq(agents.orgId, orgId), isNull(agents.archivedAt)))
+    .where(
+      and(
+        eq(agents.orgId, orgId),
+        isNull(agents.archivedAt),
+        personalActivityVisibleSql(orgId, sql`${agents.id}`, actorId),
+      ),
+    )
     .groupBy(agents.id, agents.handle, agents.name, agents.monthlyBudgetNanoUsd)
     .orderBy(asc(agents.handle));
   const budgets = await agentBudgetsThisMonth(db, orgId);

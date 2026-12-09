@@ -399,6 +399,9 @@ export const watchesPersonalAgent = (a: Partial<Pick<Agent, "scope">>, membershi
   isPersonalAgent(a) && (can(membership, "administrator") || can(membership, "manage_agents"));
 
 /** Conversation activity from a personal agent is only visible to its owner. */
+export const seesAgentActivity = (agent: Pick<Agent, "scope" | "ownerUserId">, viewerId: string) =>
+  agent.scope !== "personal" || agent.ownerUserId === viewerId;
+
 export const personalActivityVisibleSql = (orgId: string | SQL, agentId: SQL, userId: string | null) =>
   sql`not exists (select 1 from ${agents} pa where pa.org_id = ${orgId}::uuid and pa.id = ${agentId}
     and pa.scope = 'personal' and (${userId === null} or pa.owner_user_id is distinct from ${userId}))`;
