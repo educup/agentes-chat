@@ -356,11 +356,10 @@ const WORK_EVENTS = ["run.finished", "task.finished"];
  */
 export function productDaysQuery(db: Database, r: Range) {
   const e = operatorEvents;
-  // Rows per day, type and workspace first, so the distinct counts below sort a few thousand groups, not the
-  // range. Keep privacy inside the count so the workspaces and calendar days with zero visible events disappear
-  // after aggregation, without reducing the planner's estimate for the input groups. The day must stay this exact expression: the statistics `operator_events_day_type_org` (migration 0297)
-  // give the planner its real group count, so it hashes these groups instead of sorting every row of the range.
-  const g = db
+  // Aggregate the range before computing distinct workspaces and the total. Materializing these few thousand
+  // rows keeps the outer rollup from making the planner sort the whole range to reuse its order. The exact day
+  // expression matches the statistics in operator_events_day_type_org (migration 0297).
+  const grouped = db
     .select({
       day: sql<string>`(${e.createdAt} at time zone 'utc')::date`.as("day"),
       type: e.type,
@@ -375,27 +374,34 @@ export function productDaysQuery(db: Database, r: Range) {
         inArray(e.type, [...WORK_EVENTS, "organization.created", "user.signed_up"]),
       ),
     )
-    .groupBy(sql`1`, e.type, e.orgId)
-    .as("g");
-  const of = (type: string) => sql<number>`coalesce(sum(${g.n}) filter (where ${g.type} = ${type}), 0)`.mapWith(Number);
-  return db
-    .select({
-      day: sql<string | null>`to_char(${g.day}, 'YYYY-MM-DD')`,
-      runs: of("run.finished"),
-      tasks: of("task.finished"),
-      activeWorkspaces: howMany(and(inArray(g.type, WORK_EVENTS), sql`${g.n} > 0`), g.orgId),
-      newWorkspaces: of("organization.created"),
-      signUps: of("user.signed_up"),
-    })
-    .from(g)
-    .groupBy(sql`grouping sets ((${g.day}), ())`)
-    .having(sql`grouping(${g.day}) = 1 or sum(${g.n}) > 0`)
-    .orderBy(g.day);
+    .groupBy(sql`1`, e.type, e.orgId);
+  const of = (type: string) => sql`coalesce(sum(g.n) filter (where g.type = ${type}), 0)::float8`;
+  return sql`
+    with g as materialized (${grouped})
+    select to_char(g.day, 'YYYY-MM-DD') as day,
+      ${of("run.finished")} as runs, ${of("task.finished")} as tasks,
+      (count(distinct g.org_id) filter (
+        where ${inArray(sql`g.type`, WORK_EVENTS)} and g.n > 0
+      ))::float8 as "activeWorkspaces",
+      ${of("organization.created")} as "newWorkspaces", ${of("user.signed_up")} as "signUps"
+    from g
+    group by grouping sets ((g.day), ())
+    having grouping(g.day) = 1 or sum(g.n) > 0
+    order by g.day`;
+}
+
+interface ProductDay {
+  day: string | null;
+  runs: number;
+  tasks: number;
+  activeWorkspaces: number;
+  newWorkspaces: number;
+  signUps: number;
 }
 
 /** The product's days (kept `OPERATOR_EVENTS_KEEP_DAYS`) and the range's active workspaces. */
 async function productDays(db: Database, r: Range) {
-  const rows = await productDaysQuery(db, r);
+  const rows = rowsOf<ProductDay>(await db.execute(productDaysQuery(db, r)));
   const days = rows.filter((d): d is typeof d & { day: string } => d.day !== null);
   const all = rows.find((d) => d.day === null);
   return { days, activeWorkspaces: all?.activeWorkspaces ?? 0, keptDays: OPERATOR_EVENTS_KEEP_DAYS };
