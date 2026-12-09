@@ -78,7 +78,6 @@ import {
   setAgentBrain,
   setPersonalAgentHold,
   setReportsTo,
-  sharedHandles,
   speakerOf,
   summaryModelReady,
   TEAM_TEMPLATES,
@@ -694,21 +693,19 @@ export function agentRoutes(deps: AppDeps) {
       const inFull = (a: AgentRow) => seesPersonalAgentInFull(a, actor, viewer);
       const list = all.filter((a) => inFull(a) && (a.scope !== "personal" || a.ownerUserId === actor || withPersonal));
       const others = withPersonal ? all.filter((a) => !inFull(a)) : [];
-      const [seesCost, budgets, brains, old, owners, shared] = await Promise.all([
+      const [seesCost, budgets, brains, old, owners] = await Promise.all([
         canViewCost(db, actor, orgId),
         agentBudgetsThisMonth(db, orgId),
         agentBrainLines(db, actor, orgId, list),
         oldHandlesByAgent(db, orgId),
         personalOwnerNames(db, all),
-        all.some((a) => a.scope === "personal") ? sharedHandles(db, orgId) : Promise.resolve(new Set<string>()),
       ]);
       const percent = (id: string) => {
         const b = budgets.get(id);
         return b ? budgetPercent(b.spentNanoUsd, b.budgetNanoUsd) : 0;
       };
-      // A personal agent's old handles are its owner's namespace's, while the shared one doesn't hold them.
-      const previousOf = (a: AgentRow) =>
-        a.scope === "personal" ? a.previousHandles.filter((h) => !shared.has(h)) : (old.get(a.id) ?? []);
+      // A ceded handle is part of the history of mentions that store this agent's ID.
+      const previousOf = (a: AgentRow) => (a.scope === "personal" ? a.previousHandles : (old.get(a.id) ?? []));
       const ownerName = (a: AgentRow) => (a.ownerUserId ? (owners.get(a.ownerUserId) ?? null) : null);
       return c.json(
         {
@@ -716,7 +713,7 @@ export function agentRoutes(deps: AppDeps) {
             ...list.map((a) => ({
               ...toAgent(a, actor, seesCost, percent(a.id), brains.get(a.id), viewer),
               previousHandles: previousOf(a),
-              ...(a.scope === "personal" ? { ownerName: ownerName(a) } : {}),
+              ...(a.scope === "personal" ? { ownerName: ownerName(a), cededHandles: a.cededHandles } : {}),
             })),
             ...others.map((a) => personalAgentStub(a, ownerName(a), previousOf(a))),
           ],

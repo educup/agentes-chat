@@ -13,6 +13,7 @@ import {
   AntigravityBrain,
   APP_FAULT_HINT,
   type ArtifactDeps,
+  agentBranchNamespace,
   agentScopeFromDb,
   approvalsLevelOf,
   asksOf,
@@ -781,7 +782,7 @@ export function buildEngine(o: EngineOptions) {
     const agent = await getAgentCached(db, turn.orgId, turn.agentId);
     const lock = await turnLock(db, agent, { ...turn, machineId: turn.session?.machineId, computer: true });
     const asks = () => approvalsLevelOf(db, turn.orgId, turn.agentId).then(asksOf);
-    const ownBranches = async () => `agentes/${(await agentScope(turn)).handle}/`;
+    const branchPrefix = `agentes/${agent ? agentBranchNamespace(agent) : "agent"}/`;
     // A turn in a code session's worktree only reads while another turn or task of the session holds its write
     // (ADR 0215 §15): one indexed read, for those turns alone.
     const placed = turn.session?.codeSession === true;
@@ -794,10 +795,10 @@ export function buildEngine(o: EngineOptions) {
     // The team's right hand on a plan, a run an app's message started, and an agent whose Run code or computer's
     // Commands switch is off: our tools and nothing else (ADR 0137 §4, ADR 0252 and its addendum).
     if (lock) return RIGHT_HAND_TURN;
-    if (reads) return { mode: "plan", branchPrefix: await ownBranches(), ...(await asks()) };
+    if (reads) return { mode: "plan", branchPrefix, ...(await asks()) };
     // A code session's conversation is never a mission's: its turns don't look for one.
     const mission = placed ? null : await missionTurnPermissions(db, turn);
-    return mission ?? { mode: "work", branchPrefix: await ownBranches(), ...(await asks()) };
+    return mission ?? { mode: "work", branchPrefix, ...(await asks()) };
   };
   // Before a chat turn on a connected machine: the agent's checkouts updated through the git proxy, the turn
   // started in the repository it is about, and the "# Your code" block (ADR 0024 addendum).

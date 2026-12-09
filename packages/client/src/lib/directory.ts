@@ -56,7 +56,6 @@ export function mentionTarget<
   return (
     named.find((a) => a.handle.toLowerCase() === h) ??
     named.find((a) => (a.previousHandles ?? []).some((p) => p.toLowerCase() === h)) ??
-    // A handle a personal agent ceded to the shared namespace: its old messages still name it (render only).
     named.find((a) => (a.cededHandles ?? []).some((p) => p.toLowerCase() === h)) ??
     null
   );

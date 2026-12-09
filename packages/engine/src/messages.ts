@@ -23,7 +23,7 @@ import { plainLine } from "@agenteschat/ui/markdown";
 import { type AgentActionView, actionsFor } from "./agent-actions";
 import { currentHandles } from "./agents";
 import { fileFacts, withDeletedArtifacts } from "./artifacts";
-import { audienceSql, notifyBlocked } from "./audience";
+import { audienceSql, notifyBlocked, personalActivityVisibleSql } from "./audience";
 import { postRefusal, requireChannelAccess } from "./channels";
 import { admitCodeMembers, codeAgentSql } from "./code-sessions";
 import { CONFIDENTIAL_STUB, confidentialThreadSql, threadIsConfidential, unsealed } from "./confidential";
@@ -2510,6 +2510,36 @@ async function handedWorksOf(db: Database, orgId: string, list: Message[]): Prom
 export const withMessageDetails = (db: Database, orgId: string, list: Message[], viewerId: string | null = null) =>
   withReceipts(db, orgId, list, viewerId);
 
+/** Older replies copied duplicate-check receipts into their metadata. Hide a receipt if it copied a personal action,
+ * including a match that had already redacted its agent ID for this channel. */
+async function hidePersonalActionChecks(db: Database, orgId: string, list: MessageView[]) {
+  const candidates = list.filter((message) => Array.isArray(message.meta.teamChecks)).map((message) => message.id);
+  if (candidates.length === 0) return list;
+  const { teamActionChecks: checks, teamActions: actions } = schema;
+  const rows = await db
+    .select({ id: checks.id })
+    .from(checks)
+    .where(
+      and(
+        eq(checks.orgId, orgId),
+        inArray(checks.messageId, candidates),
+        sql`exists (
+          select 1 from jsonb_array_elements(${checks.matches}) match
+          join ${actions} a on a.id::text = match->>'actionId' and a.org_id = ${checks.orgId}
+          where not ${personalActivityVisibleSql(orgId, sql`a.agent_id`, null)}
+        )`,
+      ),
+    );
+  const hidden = new Set(rows.map((row) => row.id));
+  if (hidden.size === 0) return list;
+  return list.map((message) => {
+    const { teamChecks, ...meta } = message.meta;
+    if (!Array.isArray(teamChecks)) return message;
+    const visible = teamChecks.filter((check) => !hidden.has(check?.id));
+    return { ...message, meta: { ...meta, ...(visible.length ? { teamChecks: visible } : {}) } };
+  });
+}
+
 async function withReceipts(
   db: Database,
   orgId: string,
@@ -2570,7 +2600,8 @@ async function withReceipts(
       ...(handed.has(m.id) ? { handedWorks: handed.get(m.id)?.filter(visibleWork) } : {}),
     };
   });
-  return withGoneQuotes(db, orgId, await withDeletedArtifacts(db, orgId, await withWikiLinks(db, orgId, views)));
+  const visible = await hidePersonalActionChecks(db, orgId, views);
+  return withGoneQuotes(db, orgId, await withDeletedArtifacts(db, orgId, await withWikiLinks(db, orgId, visible)));
 }
 
 /** A quote of a message deleted since keeps only that: the words saved with it go when the original does. */

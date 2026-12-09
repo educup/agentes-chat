@@ -2864,6 +2864,13 @@
       "when": 1796788355226,
       "tag": "0413_personal_agent_handles",
       "breakpoints": true
+    },
+    {
+      "idx": 414,
+      "version": "7",
+      "when": 1796803897418,
+      "tag": "0414_personal_agent_ceded_handles",
+      "breakpoints": true
     }
   ]
 }

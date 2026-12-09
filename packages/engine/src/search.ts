@@ -43,7 +43,7 @@ import { openOrg } from "./standing";
 import { adminChannelSql, fileSeenSql, fileSharedSql, taskSeenSql } from "./task-access";
 import { visibleWikiPageIds } from "./wiki-links";
 
-const { messages, channelMembers, channels, contextItems, organizationMembers, routines } = schema;
+const { messages, channelMembers, channels, contextItems, organizationMembers, routines, teamActions } = schema;
 
 export interface SearchDeps {
   db: Database;
@@ -239,10 +239,32 @@ export async function reindexOrg(
       if (doc) {
         await upsertWithEmbeddings(deps, orgId, [doc]);
         indexed++;
+      } else {
+        await (await deps.search.forOrg(orgId)).delete([{ kind, sourceId: id }]);
       }
     }
   }
   return indexed;
+}
+
+/** Remove searchable copies made before personal actions were excluded from the team's index. */
+export async function removePersonalActionDocuments(deps: Pick<SearchDeps, "db" | "search">) {
+  const rows = await deps.db
+    .select({ orgId: teamActions.orgId, sourceId: teamActions.id })
+    .from(teamActions)
+    .where(sql`not ${personalActivityVisibleSql(sql`${teamActions.orgId}`, sql`${teamActions.agentId}`, null)}`)
+    .orderBy(teamActions.orgId);
+  const byOrg = new Map<string, { kind: "action"; sourceId: string }[]>();
+  for (const { orgId, sourceId } of rows) {
+    const docs = byOrg.get(orgId) ?? [];
+    docs.push({ kind: "action", sourceId });
+    byOrg.set(orgId, docs);
+  }
+  for (const [orgId, docs] of byOrg) {
+    const index = await deps.search.forOrg(orgId);
+    for (let i = 0; i < docs.length; i += 200) await index.delete(docs.slice(i, i + 200));
+  }
+  return rows.length;
 }
 
 /** Lists the source ids of other kinds for reindexing (registered by their modules). */
@@ -538,8 +560,23 @@ export async function searchVisible(
     messages: input.messages,
     sort: input.sort,
   });
+  const actions = hits.filter((hit) => hit.kind === "action").map((hit) => hit.sourceId);
+  const visibleActions = actions.length
+    ? await deps.db
+        .select({ id: teamActions.id })
+        .from(teamActions)
+        .where(
+          and(
+            eq(teamActions.orgId, input.orgId),
+            inArray(teamActions.id, actions),
+            personalActivityVisibleSql(input.orgId, sql`${teamActions.agentId}`, null),
+          ),
+        )
+    : [];
+  const actionIds = new Set(visibleActions.map((row) => row.id));
+  const visibleHits = hits.filter((hit) => hit.kind !== "action" || actionIds.has(hit.sourceId));
   const sourceAgentId = input.source?.agentId;
-  if (!sourceAgentId) return hits;
+  if (!sourceAgentId) return visibleHits;
   const items = hits.flatMap((hit) => (hit.kind === "context_item" ? [hit.sourceId] : []));
   const messageIds = hits.flatMap((hit) => (hit.kind === "message" ? [hit.sourceId] : []));
   const [privateItems, privateCards] = await Promise.all([
@@ -573,7 +610,7 @@ export async function searchVisible(
   ]);
   const hiddenItems = new Set(privateItems.map((item) => item.id));
   const hiddenCards = new Set(privateCards.map((card) => card.id));
-  return hits.filter(
+  return visibleHits.filter(
     (hit) =>
       (hit.kind !== "context_item" || !hiddenItems.has(hit.sourceId)) &&
       (hit.kind !== "message" || !hiddenCards.has(hit.sourceId)),

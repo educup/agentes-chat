@@ -1,9 +1,10 @@
 import { and, type Database, eq, inArray, schema, sql } from "@agenteschat/db";
+import { personalDmSql } from "../dms";
 import { NotFoundError } from "../errors";
 import type { ChannelEvent } from "../events";
 import { getMessage, type Message, type MessageView, messageView } from "../messages";
 
-const { agents, agentRuns, messages } = schema;
+const { agents, agentRuns, channels, messages } = schema;
 
 /** A private card is work in progress, even when the eventual reply is shared with the conversation. */
 export const PERSONAL_INTERNAL_CARDS = [
@@ -35,6 +36,13 @@ export function visibleMessageSql(viewerId: string | null) {
     or not exists (select 1 from ${agents} pa where pa.org_id = ${messages.orgId}
       and pa.id = ${messages.authorAgentId} and pa.scope = 'personal'
       and (${viewerId === null} or pa.owner_user_id is distinct from ${viewerId})))`;
+}
+
+/** Public replies remain in shared conversations; operator diagnostics have no personal owner identity. */
+export function operatorMessageVisibleSql() {
+  return sql`${visibleMessageSql(null)} and not exists (
+    select 1 from ${channels} where ${channels.id} = ${messages.channelId}
+      and ${channels.orgId} = ${messages.orgId} and ${personalDmSql})`;
 }
 
 export async function personalAgentOwners(db: Database, orgId: string, ids?: readonly string[]) {
@@ -209,7 +217,7 @@ export async function channelActivityForViewers(db: Database, orgId: string, eve
   }
   if (PRIVATE_CARD_EVENTS.has(event.type) && typeof frame.messageId === "string") {
     const message = await getMessage(db, orgId, frame.messageId);
-    if (message?.authorAgentId) direct.push(message.authorAgentId);
+    if (message?.authorAgentId && personalInternalCard(message.meta)) direct.push(message.authorAgentId);
   }
   const owners = await personalAgentOwners(db, orgId, direct);
   return (viewerId: string) => (direct.some((id) => privateAgentFor(owners, id, viewerId)) ? null : event);

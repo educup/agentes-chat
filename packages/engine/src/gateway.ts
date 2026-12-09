@@ -635,8 +635,10 @@ export function createModelGateway(deps: ModelGatewayDeps) {
     request: ModelRequest,
     options: Parameters<ModelProvider["stream"]>[1],
     key: Key,
+    beforeDispatch: () => Promise<unknown>,
   ): Promise<ModelResult> {
     for (let tries = 0; ; tries++) {
+      await beforeDispatch();
       try {
         return await provider.stream(request, options);
       } catch (error) {
@@ -659,13 +661,17 @@ export function createModelGateway(deps: ModelGatewayDeps) {
     provider: ModelProvider,
     request: ModelRequest,
     key: { apiKey: string; workspaceId?: string; organization?: string; project?: string },
+    beforeDispatch: () => Promise<unknown>,
   ): Promise<ModelUsage | null> {
     const p = error.partial;
     if (!p) return null;
     let inputTokens = p.inputTokens;
     if (inputTokens === null) {
       try {
-        inputTokens = provider.countTokens ? await provider.countTokens(request, key) : null;
+        if (provider.countTokens) {
+          await beforeDispatch();
+          inputTokens = await provider.countTokens(request, key);
+        }
       } catch {
         inputTokens = null;
       }
@@ -1130,8 +1136,10 @@ export function createModelGateway(deps: ModelGatewayDeps) {
       request.maxTokens = maxTokens;
 
       let result: ModelResult;
-      try {
+      const beforeDispatch = async () => {
         if (agent.scope === "personal") await checkModelSource(call);
+      };
+      try {
         result = await streamWithinCap(
           provider,
           request,
@@ -1146,9 +1154,11 @@ export function createModelGateway(deps: ModelGatewayDeps) {
             ...(call.onNote ? { onNote: call.onNote } : {}),
           },
           key,
+          beforeDispatch,
         );
       } catch (error) {
-        const usage = error instanceof ProviderError ? await partialUsage(error, provider, request, key) : null;
+        const usage =
+          error instanceof ProviderError ? await partialUsage(error, provider, request, key, beforeDispatch) : null;
         let actual = 0;
         await db.transaction(async (tx) => {
           if (usage) {
@@ -1591,16 +1601,18 @@ export function createModelGateway(deps: ModelGatewayDeps) {
         requestedModel: call.model,
       };
       let result: ModelResult;
+      const beforeDispatch = () => checkOrgModelSource(call);
       try {
-        await checkOrgModelSource(call);
         result = await streamWithinCap(
           provider,
           request,
           { apiKey: key.apiKey, workspaceId: key.workspaceId, endpoint: key.endpoint, onDelta: () => {} },
           key,
+          beforeDispatch,
         );
       } catch (error) {
-        const usage = error instanceof ProviderError ? await partialUsage(error, provider, request, key) : null;
+        const usage =
+          error instanceof ProviderError ? await partialUsage(error, provider, request, key, beforeDispatch) : null;
         if (usage) await recordUsage(db, { ...base, model: call.model, usage, partial: true });
         throw masked(error, label(providerId), key);
       }

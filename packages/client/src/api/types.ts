@@ -1093,11 +1093,7 @@ export interface Agent {
   adminHold?: { at: string; by: string | null } | null;
   /** Handles it had before a rename: mentions still reach it by them, and no one else may take them. */
   previousHandles?: string[];
-  /**
-   * A personal agent's handles the shared namespace took from it (ADR 0283 §3, the server's `ceded_handles`): only to
-   * render its old messages by the ids they stored (`mentionTarget`), never to resolve a handle. Absent: none, or an
-   * older server.
-   */
+  /** Rendering history for mentions that carry this agent's stored ID. */
   cededHandles?: string[];
   role: string;
   instructions: string;
@@ -1394,11 +1390,6 @@ export interface AgentInput {
    * (ADR 0164): how it introduced itself, the personal starter it began as, the apps it will use at their levels.
    */
   setup?: { role: RoleId | null; hello?: string; starter?: string; apps?: Record<string, "read" | "write"> };
-  /**
-   * Creating only: `personal` (ADR 0283), the creator's own agent, talking only to them, its handle in their own
-   * namespace; no audience, editors, budget, brakes or named workspace key. Default `workspace`.
-   */
-  scope?: "workspace" | "personal";
 }
 
 /** A person's answer to an agent's proposal of costly work nobody asked for (ADR 0131 §3). */

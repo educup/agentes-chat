@@ -633,6 +633,9 @@ export const Agent = z
       description:
         "Handles it had before a rename that still reach it (mentions, tools), so an old message's @ shows it (in the agent list and after an edit).",
     }),
+    cededHandles: z.array(z.string()).optional().openapi({
+      description: "Handles ceded to the workspace, used when rendering a mention with a stored agent ID.",
+    }),
     role: z.string(),
     instructions: z.string(),
     model: z.string(),
