@@ -551,6 +551,8 @@ export function publicHttpsFetch(
   const publicOnly = options.publicOnly === true;
   const local = options.localMcp === true && !publicOnly;
   const guarded = async (input: string | URL | Request, init: RequestInit = {}): Promise<Response> => {
+    const signal = init.signal ?? undefined;
+    signal?.throwIfAborted();
     const url = new URL(typeof input === "string" || input instanceof URL ? input : input.url);
     const http = local && url.protocol === "http:";
     if ((url.protocol !== "https:" && !http) || url.username || url.password) {
@@ -567,10 +569,17 @@ export function publicHttpsFetch(
       pinned = { address: host, family };
     } else {
       let addresses: { address: string; family: number }[];
+      const canceled = Promise.withResolvers<never>();
+      const onAbort = () => canceled.reject(signal?.reason);
+      signal?.addEventListener("abort", onAbort, { once: true });
       try {
-        addresses = await resolve(host);
+        // The resolver may finish long after the deadline. Release the caller without opening a socket.
+        addresses = await Promise.race([resolve(host), canceled.promise]);
       } catch {
+        signal?.throwIfAborted();
         throw new TypeError(`Couldn't find ${host}`);
+      } finally {
+        signal?.removeEventListener("abort", onAbort);
       }
       if (addresses.length === 0) throw new TypeError(`Couldn't find ${host}`);
       if (addresses.some((a) => refused(a.address))) throw new OutboundAddressError();
@@ -584,11 +593,10 @@ export function publicHttpsFetch(
       headers[name] = value;
     });
     if (body) headers["content-length"] = String(body.byteLength);
-    const signal = init.signal ?? undefined;
-    if (signal?.aborted) throw signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
     const send =
       options.request ??
       (http ? ((await import("node:http")).request as typeof httpsRequest) : (await import("node:https")).request);
+    signal?.throwIfAborted();
     return new Promise<Response>((resolveResponse, reject) => {
       const req = send(
         {

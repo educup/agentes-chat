@@ -171,6 +171,25 @@ test("publicHttpsFetch connects to the address it checked (IPv4 first), never fo
   expect(await refusal(moved("https://vault.acme.example/api/sync"))).toBeInstanceOf(TypeError);
 });
 
+test("publicHttpsFetch stops waiting for DNS when the request expires", async () => {
+  const https = fakeHttps({ status: 200, body: "ok" });
+  const dns = Promise.withResolvers<{ address: string; family: number }[]>();
+  const guarded = publicHttpsFetch({ resolve: () => dns.promise, request: https.request });
+  const abort = new AbortController();
+  const reason = new Error("request deadline");
+  const result = guarded("https://gateway.example.com/v1/models", { signal: abort.signal }).catch(
+    (error: unknown) => error,
+  );
+  abort.abort(reason);
+  try {
+    expect(await Promise.race([result, Bun.sleep(0).then(() => "DNS still blocking the request")])).toBe(reason);
+  } finally {
+    dns.resolve([{ address: "93.184.216.34", family: 4 }]);
+    await result;
+  }
+  expect(https.sent).toHaveLength(0);
+});
+
 test("publicHttpsFetch hands a redirect back unfollowed when asked with redirect: manual", async () => {
   const https = fakeHttps({ status: 301, headers: { location: "https://169.254.169.254/" }, body: "<Error/>" });
   const guarded = publicHttpsFetch({
