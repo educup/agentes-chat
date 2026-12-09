@@ -29,7 +29,9 @@ test("every workflow that invokes Expo or EAS disables CLI analytics", async () 
       for (const step of job.steps ?? []) {
         const command = /(?:^|[\s;&|])(?:expo|eas)\s+[a-z][\w:-]*/m;
         if (!command.test(step.run ?? "") && !step.uses?.startsWith("expo/expo-github-action@")) continue;
-        expect(env, file).toMatchObject(disabled);
+        for (const [name, value] of Object.entries(disabled)) {
+          expect(env?.[name], `${file}: top-level env must set ${name} to "${value}"`).toBe(value);
+        }
         expect({ ...env, ...job.env, ...step.env }, `${file}:${jobName}`).toMatchObject(disabled);
         checked.push(file);
       }

@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+env:
+  EXPO_NO_TELEMETRY: "1"
+  DISABLE_EAS_ANALYTICS: "1"
+
 jobs:
   build:
     if: >-
@@ -27,8 +31,6 @@ jobs:
       DO_NOT_TRACK: '1'
       BUN_ENABLE_CRASH_REPORTING: '0'
       BUN_CRASH_REPORT_URL: ''
-      EXPO_NO_TELEMETRY: '1'
-      DISABLE_EAS_ANALYTICS: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

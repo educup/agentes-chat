@@ -17,6 +17,10 @@ on:
 permissions:
   contents: read
 
+env:
+  EXPO_NO_TELEMETRY: "1"
+  DISABLE_EAS_ANALYTICS: "1"
+
 jobs:
   build:
     if: >-
@@ -36,8 +40,6 @@ jobs:
       DO_NOT_TRACK: '1'
       BUN_ENABLE_CRASH_REPORTING: '0'
       BUN_CRASH_REPORT_URL: ''
-      EXPO_NO_TELEMETRY: '1'
-      DISABLE_EAS_ANALYTICS: '1'
     steps:
       - name: Check Android signing before setup
         id: signing
