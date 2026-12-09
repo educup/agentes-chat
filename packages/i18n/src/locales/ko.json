@@ -19,6 +19,7 @@
     "nextMonth": "다음 달",
     "chooseDate": "날짜 선택",
     "cancel": "취소",
+    "edit": "편집",
     "save": "저장",
     "back": "뒤로",
     "continue": "계속",
@@ -11169,7 +11170,7 @@
   },
   "jev": {
     "title": "Jev",
-    "about": "TypeSafe가 만든 빠른 모델로, 빠른 결정을 위해 만들어졌어요. agentes.chat은 누가 답할지 같은 작은 질문을 Jev에게 물어요. 비용은 TypeSafe에 직접 결제하거나, 같은 가격으로 OpenRouter를 통해 결제해요.",
+    "about": "agentes.chat은 판단 모델로 누가 답해야 하는지와 같은 간단한 질문에 답합니다.",
     "lead": "에이전트들이 팀으로 일하도록 도와요.",
     "how": "Jev 작동 방식",
     "why": {
@@ -11234,6 +11235,17 @@
         "no_credit": "OpenRouter에서 크레딧을 충전하세요. Jev가 알아서 다시 시작해요.",
         "envInvalid": "OpenRouter가 이 키를 받지 않았어요. 이 서버의 설정(`TYPESAFE_API_KEY`)에서 바꾸세요."
       }
+    },
+    "gateway": {
+      "key": "게이트웨이 키",
+      "model": "판단 모델",
+      "fallback": "대체 모델 {{position}}",
+      "addFallback": "대체 모델 추가",
+      "invalid": "Vercel AI Gateway가 이 키를 거부했습니다.",
+      "noCredit": "Vercel AI Gateway에 크레딧을 추가하세요.",
+      "modelInvalid": "목록에서 서로 다른 판단 모델을 선택하세요.",
+      "modelRefused": "게이트웨이에서 이 판단 모델을 실행하지 못했습니다.",
+      "modelsUnavailable": "판단 모델을 불러오지 못했습니다. 다시 시도하세요."
     },
     "remove": {
       "title": "Jev 키를 삭제할까요?",

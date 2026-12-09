@@ -79,6 +79,7 @@ import { PlanMeter } from "../usage/parts";
 import { openKeyForAll } from "./AgentSetupScreen";
 import { HubList } from "./AiHubScreens";
 import { CliFetchNote } from "./CliFetchNote";
+import { JevCard } from "./JevCard";
 import { orderMoves, ownAccountRows } from "./logic";
 import { openConnectAi } from "./NoAiCard";
 import { alertKeyRefused, Note, openRenameAiAccount, PasteField, PlanHoldNote, usePlanHold } from "./parts";
@@ -142,6 +143,7 @@ function AiAccounts() {
       status.refetch(),
       order.refetch(),
       qc.invalidateQueries({ queryKey: keys.credentials(orgId) }),
+      qc.invalidateQueries({ queryKey: keys.jev }),
     ]);
   });
   // The viewer's logins of one account (one per agent) are one row; disconnecting it removes every one of them.
@@ -339,6 +341,7 @@ function AiAccounts() {
           </>
         ) : null}
         {can(org, "manage_credentials") ? <KeysSection locale={i18n.language} /> : null}
+        <JevCard />
         <PersonalParts />
       </ScrollView>
     </View>

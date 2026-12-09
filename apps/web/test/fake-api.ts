@@ -1665,9 +1665,26 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         return { ...offer, state: decision === "send" ? "sent" : "dismissed", decidedAt: new Date().toISOString() };
       },
       jev: async () => state.jev ?? null,
+      jevDecisionModels: async () => [
+        { id: "openai/gpt-6-luna-decisions", name: "GPT-6 Luna Decisions", images: false },
+        { id: "typesafe-ai/jev", name: "Jev", images: false },
+        { id: "typesafe-ai/jev-1.14.0", name: "Jev 1.14", images: true },
+      ],
       saveJev: async (input) => {
         log("system.saveJev", input);
         if (!state.jev) throw new ApiError(404, "not_found", "Not found");
+        if (typeof input !== "string" && "via" in input) {
+          const { model, fallbacks, apiKey } = input;
+          state.jev = {
+            ...state.jev,
+            source: "settings",
+            via: "vercel",
+            gateway: { model, fallbacks },
+            hint: apiKey ? apiKey.slice(-4) : state.jev.hint,
+            state: "ok",
+          };
+          return state.jev;
+        }
         // The workspace's own OpenRouter key: a key ending like that credential's.
         const apiKey =
           typeof input === "string"
@@ -1683,6 +1700,7 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           ...state.jev,
           source: "settings",
           via: apiKey.startsWith("sk-or-") ? "openrouter" : "typesafe",
+          gateway: undefined,
           hint: apiKey.slice(-4),
           state: verdict ?? "ok",
         };
@@ -1696,7 +1714,7 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
       removeJev: async () => {
         log("system.removeJev");
         if (!state.jev) throw new ApiError(404, "not_found", "Not found");
-        state.jev = { ...state.jev, source: null, via: null, hint: null, state: "off" };
+        state.jev = { ...state.jev, source: null, via: null, gateway: undefined, hint: null, state: "off" };
         return state.jev;
       },
       gifKey: async () => state.gifKey ?? null,

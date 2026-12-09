@@ -517,3 +517,33 @@ describe("Jev through OpenRouter (ADR 0073 §9)", () => {
     expect(within(card()).getByRole("link", { name: "Abrir a TypeSafe" })).toBeTruthy();
   });
 });
+
+test("the gateway picker saves a model and ordered native fallbacks and edits them without pasting the key again", async () => {
+  const { state } = await open({ jev: OFF });
+  await click(within(card()).getByRole("button", { name: "Configurar o Jev" }));
+  await click(within(card()).getByRole("radio", { name: "Vercel AI Gateway" }));
+  await type(within(card()).getByLabelText("Chave do gateway"), "gateway_test_1234");
+  const pick = async (label: string, model: string) => {
+    await click(within(card()).getByRole("combobox", { name: label }));
+    await click(screen().getByRole("option", { name: new RegExp(model) }));
+  };
+  await pick("Modelo de decisão", "GPT-6 Luna Decisions");
+  await pick("Adicionar modelo de reserva", "Jev 1.14");
+  await pick("Adicionar modelo de reserva", "^Jev");
+  await click(within(card()).getByRole("button", { name: "Salvar chave" }), 6);
+  expect(state.jev?.gateway).toEqual({
+    model: "openai/gpt-6-luna-decisions",
+    fallbacks: ["typesafe-ai/jev-1.14.0", "typesafe-ai/jev"],
+  });
+  expect(card().textContent).toContain("1234");
+  await click(within(card()).getByRole("button", { name: "Editar" }));
+  await pick("Reserva 1", "Apagar");
+  await click(within(card()).getByRole("button", { name: "Salvar", exact: true }), 6);
+  expect(calls(state, "system.saveJev").at(-1)).toEqual([
+    {
+      via: "vercel",
+      model: "openai/gpt-6-luna-decisions",
+      fallbacks: ["typesafe-ai/jev"],
+    },
+  ]);
+});

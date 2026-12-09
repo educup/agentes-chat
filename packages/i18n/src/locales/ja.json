@@ -19,6 +19,7 @@
     "nextMonth": "次の月",
     "chooseDate": "日付を選択",
     "cancel": "キャンセル",
+    "edit": "編集",
     "save": "保存",
     "back": "戻る",
     "continue": "続ける",
@@ -11175,7 +11176,7 @@
   },
   "jev": {
     "title": "Jev",
-    "about": "TypeSafeの高速モデルで、すばやい判断のために作られています。agentes.chatは、誰が返信するかといった小さな質問をJevに尋ねます。料金はTypeSafeに直接、またはOpenRouter経由で同じ料金でお支払いください。",
+    "about": "agentes.chat は判定モデルを使って、誰が返信するかなどの小さな判断を行います。",
     "lead": "エージェントがチームとして働けるよう手助けします。",
     "how": "Jevのしくみ",
     "why": {
@@ -11240,6 +11241,17 @@
         "no_credit": "OpenRouterでクレジットを追加してください。Jevは自動で再開します。",
         "envInvalid": "OpenRouterがこのキーを受け付けませんでした。このサーバーの設定（`TYPESAFE_API_KEY`）で変更してください。"
       }
+    },
+    "gateway": {
+      "key": "ゲートウェイのキー",
+      "model": "判定モデル",
+      "fallback": "予備モデル {{position}}",
+      "addFallback": "予備モデルを追加",
+      "invalid": "Vercel AI Gateway がこのキーを拒否しました。",
+      "noCredit": "Vercel AI Gateway にクレジットを追加してください。",
+      "modelInvalid": "一覧から重複しない判定モデルを選んでください。",
+      "modelRefused": "ゲートウェイでこの判定モデルを実行できませんでした。",
+      "modelsUnavailable": "判定モデルを読み込めませんでした。もう一度お試しください。"
     },
     "remove": {
       "title": "Jevのキーを削除しますか？",

@@ -19,6 +19,7 @@
     "nextMonth": "Sonraki ay",
     "chooseDate": "Bir tarih seçin",
     "cancel": "İptal",
+    "edit": "Düzenle",
     "save": "Kaydet",
     "back": "Geri",
     "continue": "Devam",
@@ -11594,7 +11595,7 @@
   },
   "jev": {
     "title": "Jev",
-    "about": "TypeSafe'in hızlı kararlar için yaptığı hızlı bir model. agentes.chat ona kimin yanıt vereceği gibi küçük sorular sorar. Ücreti doğrudan TypeSafe'e ya da aynı fiyatla OpenRouter üzerinden ödersiniz.",
+    "about": "agentes.chat, kimin yanıt vereceği gibi küçük sorular için karar modelleri kullanır.",
     "lead": "Ajanlarınızın ekip olarak çalışmasına yardım eder.",
     "how": "Jev nasıl çalışır",
     "why": {
@@ -11660,6 +11661,17 @@
         "no_credit": "OpenRouter'da kredi ekleyin. Jev kendiliğinden devam eder.",
         "envInvalid": "OpenRouter bu anahtarı kabul etmedi. Bu sunucunun ayarlarından değiştirin (`TYPESAFE_API_KEY`)."
       }
+    },
+    "gateway": {
+      "key": "Ağ geçidi anahtarı",
+      "model": "Karar modeli",
+      "fallback": "Yedek model {{position}}",
+      "addFallback": "Yedek model ekle",
+      "invalid": "Vercel AI Gateway bu anahtarı reddetti.",
+      "noCredit": "Vercel AI Gateway’e kredi ekle.",
+      "modelInvalid": "Listeden farklı karar modelleri seç.",
+      "modelRefused": "Ağ geçidi bu karar modelini çalıştıramadı.",
+      "modelsUnavailable": "Karar modelleri yüklenemedi. Tekrar dene."
     },
     "remove": {
       "title": "Jev anahtarı kaldırılsın mı?",

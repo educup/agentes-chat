@@ -30,6 +30,7 @@ export const ptBR = {
     nextMonth: "Próximo mês",
     chooseDate: "Escolher data",
     cancel: "Cancelar",
+    edit: "Editar",
     save: "Salvar",
     back: "Voltar",
     continue: "Continuar",
@@ -12311,8 +12312,7 @@ export const ptBR = {
   },
   jev: {
     title: "Jev",
-    about:
-      "Um modelo rápido da TypeSafe, feito para decisões rápidas. O agentes.chat faz perguntas pequenas a ele, como quem deve responder. Você paga direto à TypeSafe ou pelo OpenRouter, pelo mesmo preço.",
+    about: "O agentes.chat usa modelos de decisão para responder a perguntas rápidas, como quem deve responder.",
     lead: "Ajuda os agentes a trabalhar em equipe.",
     how: "Como o Jev funciona",
     why: {
@@ -12384,6 +12384,17 @@ export const ptBR = {
         envInvalid:
           "O OpenRouter não aceitou esta chave. Troque nas configurações deste servidor (`TYPESAFE_API_KEY`).",
       },
+    },
+    gateway: {
+      key: "Chave do gateway",
+      model: "Modelo de decisão",
+      fallback: "Reserva {{position}}",
+      addFallback: "Adicionar modelo de reserva",
+      invalid: "O Vercel AI Gateway recusou esta chave.",
+      noCredit: "Adicione créditos ao Vercel AI Gateway.",
+      modelInvalid: "Escolha modelos distintos na lista de decisões.",
+      modelRefused: "O gateway não conseguiu executar esse modelo.",
+      modelsUnavailable: "Não foi possível carregar os modelos de decisão. Tente de novo.",
     },
     remove: {
       title: "Remover a chave do Jev?",

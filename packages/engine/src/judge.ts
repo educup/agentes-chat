@@ -4,7 +4,8 @@ import { isConfidentialRun } from "./confidential";
 import { sha256 } from "./crypto";
 import { cutText } from "./format";
 import type { ModelGateway } from "./gateway";
-import { callJev, type JevKeySource } from "./jev-key";
+import { callJev, type JevKeySource, resolveJevTarget } from "./jev-key";
+import { jevModelRefused } from "./jev-vercel";
 import { jevCostOf } from "./router-jev";
 
 /**
@@ -151,8 +152,18 @@ export function createJevJudge(options: {
   visionTimeoutMs?: number;
   fetch?: typeof fetch;
 }): Judge {
-  const call = async (request: JudgeRequest, vision: boolean): Promise<Record<string, JudgeAnswer>> => {
-    const model = vision ? (options.visionModel ?? "jev-preview") : (options.model ?? "jev-latest");
+  const call = async (
+    request: JudgeRequest,
+    vision: boolean,
+    target: Awaited<ReturnType<typeof resolveJevTarget>>,
+  ): Promise<Record<string, JudgeAnswer>> => {
+    const model =
+      target?.via === "vercel"
+        ? target.gateway.model
+        : vision
+          ? (options.visionModel ?? "jev-preview")
+          : (options.model ?? "jev-latest");
+    const provider = target?.via === "vercel" ? "vercel" : "typesafe";
     const assets = Object.fromEntries(
       Object.entries(request.images ?? {}).map(([key, image]) => [
         key,
@@ -163,22 +174,28 @@ export function createJevJudge(options: {
       model?: string;
       answers?: Record<string, JudgeAnswer>;
       usage?: { input_tokens?: number; output_tokens?: number; cost?: number };
-    }>(options.key, {
-      fetch: options.fetch,
-      baseURL: options.baseURL,
-      // Images and Box questions are off unless asked for on each request.
-      headers: vision ? { "TypeSafe-Danger-Zone-Images": "true" } : undefined,
-      body: {
-        state: request.state,
-        model,
-        questions: request.questions,
-        ...(Object.keys(assets).length > 0 ? { assets } : {}),
+    }>(
+      options.key,
+      {
+        fetch: options.fetch,
+        vision,
+        calibrated: request.calibrated,
+        baseURL: options.baseURL,
+        // Images and Box questions are off unless asked for on each request.
+        headers: vision ? { "TypeSafe-Danger-Zone-Images": "true" } : undefined,
+        body: {
+          state: request.state,
+          model,
+          questions: request.questions,
+          ...(Object.keys(assets).length > 0 ? { assets } : {}),
+        },
+        timeoutMs: vision
+          ? (options.visionTimeoutMs ?? Math.max(6000, options.timeoutMs ?? 0))
+          : (request.timeoutMs ?? options.timeoutMs ?? 2000),
       },
-      timeoutMs: vision
-        ? (options.visionTimeoutMs ?? Math.max(6000, options.timeoutMs ?? 0))
-        : (request.timeoutMs ?? options.timeoutMs ?? 2000),
-    }).catch((error: unknown) => {
-      throw withJudgeCall(error, model, "typesafe");
+      Promise.resolve(target),
+    ).catch((error: unknown) => {
+      throw withJudgeCall(error, model, provider);
     });
     const inputTokens = body.usage?.input_tokens ?? 0;
     request.onUsage?.({ inputTokens, outputTokens: body.usage?.output_tokens ?? 0 });
@@ -188,7 +205,7 @@ export function createJevJudge(options: {
         agentId: request.agentId,
         runId: request.runId,
         kind: "router",
-        provider: "typesafe",
+        provider,
         model: body.model ?? model,
         requestedModel: request.kind,
         inputTokens,
@@ -196,6 +213,7 @@ export function createJevJudge(options: {
         costNanoUsd: jevCostOf(body.usage),
       })
       .catch(() => {});
+    if (body.refused) throw withJudgeCall(jevModelRefused(), body.model ?? model, provider);
     const out: Record<string, JudgeAnswer> = {};
     for (const [id, q] of Object.entries(request.questions)) {
       const a = body.answers?.[id];
@@ -218,16 +236,20 @@ export function createJevJudge(options: {
     }
     return out;
   };
-  const textCall = (request: JudgeRequest) =>
-    caches.jevAnswers.getOrLoad(
-      `${request.orgId}:${sha256(JSON.stringify([options.model ?? "", request.state, request.questions]))}`,
-      () => call(request, false),
+  const textCall = async (request: JudgeRequest) => {
+    const target = await resolveJevTarget(options.key);
+    if (!target) return call(request, false, target);
+    const route = target.via === "vercel" ? target.gateway : target.via;
+    return caches.jevAnswers.getOrLoad(
+      `${request.orgId}:${sha256(JSON.stringify([route, options.model, request.calibrated, request.state, request.questions]))}`,
+      () => call(request, false, target),
     ) as Promise<Record<string, JudgeAnswer>>;
+  };
   return {
     name: "jev",
     async ask(request) {
       refuseConfidential(request);
-      if (judgeSeesImages(request)) return call(request, true);
+      if (judgeSeesImages(request)) return call(request, true, await resolveJevTarget(options.key));
       // Without a key it fails at once (`JevOffError`): nothing waits on a group for that.
       const on = typeof options.key === "string" || options.key.usable();
       return request.group && on ? request.group.join(request, textCall) : textCall(request);
@@ -337,6 +359,7 @@ export class JudgeGroup {
       kind: together.map((m) => m.request.kind).join("+"),
       state,
       questions,
+      calibrated: together.some((m) => m.request.calibrated),
       ...(waits.length > 0 ? { timeoutMs: Math.max(...waits) } : {}),
     }).then(
       (answers) => {

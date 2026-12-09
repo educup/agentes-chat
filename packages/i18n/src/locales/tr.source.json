@@ -50,6 +50,9 @@
   "common.cancel": {
     "value": "Cancel"
   },
+  "common.edit": {
+    "value": "Edit"
+  },
   "common.save": {
     "value": "Save"
   },
@@ -28338,7 +28341,7 @@
     "value": "Jev"
   },
   "jev.about": {
-    "value": "A fast model by TypeSafe, made for quick decisions. agentes.chat asks it small questions, like who should answer. You pay TypeSafe directly, or through OpenRouter at the same price."
+    "value": "agentes.chat uses decision models to answer small questions, like who should reply."
   },
   "jev.lead": {
     "value": "Helps your agents work as a team."
@@ -28495,6 +28498,33 @@
   },
   "jev.openRouter.line.envInvalid": {
     "value": "OpenRouter didn't accept this key. Change it in this server's settings (`TYPESAFE_API_KEY`)."
+  },
+  "jev.gateway.key": {
+    "value": "Gateway key"
+  },
+  "jev.gateway.model": {
+    "value": "Decision model"
+  },
+  "jev.gateway.fallback": {
+    "value": "Fallback {{position}}"
+  },
+  "jev.gateway.addFallback": {
+    "value": "Add fallback"
+  },
+  "jev.gateway.invalid": {
+    "value": "Vercel AI Gateway refused this key."
+  },
+  "jev.gateway.noCredit": {
+    "value": "Add credit at Vercel AI Gateway."
+  },
+  "jev.gateway.modelInvalid": {
+    "value": "Select distinct models from the decision model list."
+  },
+  "jev.gateway.modelRefused": {
+    "value": "The gateway couldn't run this decision model."
+  },
+  "jev.gateway.modelsUnavailable": {
+    "value": "Couldn't load decision models. Try again."
   },
   "jev.remove.title": {
     "value": "Remove the Jev key?"

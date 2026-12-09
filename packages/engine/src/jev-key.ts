@@ -1,8 +1,18 @@
 import type { KeyWrapper } from "@agenteschat/adapters";
-import { and, type Database, type Executor, eq, gte, schema, sql } from "@agenteschat/db";
+import { and, type Database, type Executor, eq, gte, or, schema, sql } from "@agenteschat/db";
 import { type AuditEntry, auditEveryOrg } from "./audit";
 import { openSecret, sealSecret } from "./crypto";
 import { ConflictError, ValidationError } from "./errors";
+import {
+  createJevDecisionCatalog,
+  DECISION_MODEL_ID,
+  JEV_MAX_FALLBACKS,
+  type JevDecisionModel,
+  type JevGatewaySettings,
+  jevModelInvalid,
+  jevModelRefused,
+  VERCEL_DECISIONS_URL,
+} from "./jev-vercel";
 import { monthStartUtc } from "./usage";
 
 const { instanceSecrets, usageRecords } = schema;
@@ -21,10 +31,19 @@ export type JevState = "off" | "unchecked" | "ok" | "invalid" | "no_credit" | "r
 export type JevShownState = "off" | "ok" | "invalid" | "no_credit";
 
 /** Where Jev is called and paid: TypeSafe's own API, or OpenRouter with an OpenRouter key (ADR 0073 §9). */
-export type JevVia = "typesafe" | "openrouter";
+export type JevVia = "typesafe" | "openrouter" | "vercel";
+
+export { JEV_MAX_FALLBACKS, type JevGatewaySettings } from "./jev-vercel";
+
+const VIA = {
+  typesafe: { name: "TypeSafe", url: "https://api.typesafe.ai", path: "/v1/systemone" },
+  openrouter: { name: "OpenRouter", url: "https://openrouter.ai", path: "/api/alpha/decisions" },
+  vercel: { name: "Vercel AI Gateway", url: VERCEL_DECISIONS_URL, path: "/typesafe/v1/systemone" },
+};
 
 /** OpenRouter's keys start with `sk-or-` (`sk-or-v1-…`); any other key is TypeSafe's. */
-export const jevViaOf = (key: string): JevVia => (key.startsWith("sk-or-") ? "openrouter" : "typesafe");
+export const jevViaOf = (key: string): Exclude<JevVia, "vercel"> =>
+  key.startsWith("sk-or-") ? "openrouter" : "typesafe";
 
 /**
  * Jev's name on OpenRouter: the aliases go to `~typesafe/jev-latest`, which also answers images and boxes there
@@ -33,7 +52,6 @@ export const jevViaOf = (key: string): JevVia => (key.startsWith("sk-or-") ? "op
 export const openRouterJevModel = (model: string) =>
   model === "jev-latest" || model === "jev-preview" ? "~typesafe/jev-latest" : `typesafe/${model}`;
 
-const OPENROUTER_URL = "https://openrouter.ai";
 /** OpenRouter's attribution: the product, never a self-hosted server's own address (as for its models, ADR 0087 §5). */
 const OPENROUTER_HEADERS = { "HTTP-Referer": "https://agentes.chat", "X-OpenRouter-Title": "agentes.chat" };
 
@@ -44,6 +62,7 @@ export interface JevKeyView {
   /** The key's last 4 characters. The key itself never leaves the server. */
   hint: string | null;
   state: JevShownState;
+  gateway?: JevGatewaySettings;
 }
 
 export interface JevKey {
@@ -56,16 +75,44 @@ export interface JevKey {
   /** How a call went. `key`: the one it was made with, so an answer for a key replaced since is dropped. */
   report(state: JevState, retryAfterMs?: number, key?: string): void;
   view(): Promise<JevKeyView>;
+  target(): Promise<JevTarget | null>;
+  decisionModels(): Promise<JevDecisionModel[]>;
   /** Checked with TypeSafe or OpenRouter first: a refused key is never stored (`jev_key_invalid`). */
   /** `from`: a workspace's own key it was copied from (§9), named in the audit rows. */
-  save(apiKey: string, userId: string, from?: { orgId: string; credentialId: string }): Promise<JevKeyView>;
+  save(
+    apiKey: string | undefined,
+    userId: string,
+    from?: { orgId: string; credentialId: string },
+    gateway?: JevGatewaySettings,
+  ): Promise<JevKeyView>;
   remove(userId: string): Promise<JevKeyView>;
   /** Asks again. An answer that says nothing about the key leaves its state as it was. */
   check(): Promise<JevKeyView>;
 }
 
 /** A fixed key (evals, tests), or the installation's. */
-export type JevKeySource = string | Pick<JevKey, "key" | "report" | "usable">;
+export type JevKeySource = string | (Pick<JevKey, "key" | "report" | "usable"> & Partial<Pick<JevKey, "target">>);
+
+type DecisionCatalog = ReturnType<typeof createJevDecisionCatalog>;
+type JevTarget =
+  | { apiKey: string; via: "typesafe" | "openrouter" }
+  | {
+      apiKey: string;
+      via: "vercel";
+      gateway: JevGatewaySettings;
+      decisionModels: DecisionCatalog;
+      identity: string;
+    };
+
+export async function resolveJevTarget(source: JevKeySource): Promise<JevTarget | null> {
+  if (typeof source !== "string" && source.target) return source.target();
+  const apiKey = typeof source === "string" ? source : await source.key();
+  return apiKey ? { apiKey, via: jevViaOf(apiKey) } : null;
+}
+
+function targetIdentity(target: JevTarget) {
+  return target.via === "vercel" ? target.identity : target.apiKey;
+}
 
 /** No Jev key to call with now: the next step decides. */
 export class JevOffError extends Error {
@@ -77,6 +124,8 @@ export class JevOffError extends Error {
 
 const NAME = "typesafe";
 const AAD = `instance-secret|${NAME}`;
+// A newline keeps this format apart from old plaintext keys, including if a server rolls back.
+const GATEWAY_PREFIX = "jev-gateway-v1\n";
 const BAD_KEY_SKIP_MS = 30 * 60_000;
 // TypeSafe's errors page says only "retry after a short delay" when `retry-after` is absent.
 const RATE_LIMIT_SKIP_MS = 10_000;
@@ -108,6 +157,7 @@ export function jevStateOf(status: number, body?: unknown, via: JevVia = "typesa
     typeof b?.error?.message === "string" ? b.error.message : ""
   }`;
   if (status === 402 || CREDIT_WORDS.test(words)) return "no_credit";
+  if (via === "vercel" && status === 403 && /flagged|moderation|content.policy/i.test(words)) return null;
   if (via === "openrouter") {
     if (status === 403 && /key limit/i.test(words)) return "no_credit";
     if (status === 403 && /flagged|moderation/i.test(words)) return null;
@@ -128,6 +178,8 @@ export interface JevCall {
   headers?: Record<string, string>;
   fetch?: typeof fetch;
   baseURL?: string;
+  vision?: boolean;
+  calibrated?: boolean;
 }
 
 /**
@@ -135,51 +187,116 @@ export interface JevCall {
  * same request and the same answer (`answers`, `usage`), with OpenRouter's model name. `state` is null when our own
  * deadline passed or the answer is the request's fault.
  */
-async function systemOne(apiKey: string, call: JevCall) {
-  const via = jevViaOf(apiKey);
-  const openRouter = via === "openrouter";
-  const url = openRouter
-    ? `${OPENROUTER_URL}/api/alpha/decisions`
-    : `${(call.baseURL ?? "https://api.typesafe.ai").replace(/\/$/, "")}/v1/systemone`;
+interface JevResponse {
+  model?: string;
+  usage?: { input_tokens?: number; output_tokens?: number; cost?: number };
+  answers?: Record<string, { type?: string; confidence?: number; probabilities?: Record<string, number> }>;
+}
+
+async function systemOne(target: JevTarget, call: JevCall) {
+  const { apiKey, via } = target;
+  const route = VIA[via];
+  const base = via === "typesafe" ? (call.baseURL ?? route.url).replace(/\/$/, "") : route.url;
   const auth = { authorization: `Bearer ${apiKey}`, "content-type": "application/json" };
-  let res: Response;
-  try {
-    res = await (call.fetch ?? fetch)(url, {
-      method: "POST",
-      headers: openRouter ? { ...auth, ...OPENROUTER_HEADERS } : { ...auth, ...call.headers },
-      body: JSON.stringify(openRouter ? { ...call.body, model: openRouterJevModel(call.body.model) } : call.body),
-      signal: AbortSignal.timeout(call.timeoutMs),
+  let headers = via === "openrouter" ? { ...auth, ...OPENROUTER_HEADERS } : { ...auth, ...call.headers };
+  let payload: Record<string, unknown> =
+    via === "openrouter" ? { ...call.body, model: openRouterJevModel(call.body.model) } : call.body;
+  let chain: string[] = [];
+  if (via === "vercel") {
+    const models = new Map((await target.decisionModels()).map((model) => [model.id, model]));
+    const hasBox = Object.values((call.body.questions ?? {}) as Record<string, { type?: string }>).some(
+      (question) => question.type === "box",
+    );
+    chain = [target.gateway.model, ...target.gateway.fallbacks].filter((id) => {
+      const model = models.get(id);
+      return model && (!call.vision || (model.images && (!hasBox || id.startsWith("typesafe-ai/"))));
     });
+    const [model, ...fallbacks] = chain;
+    if (!model) throw jevModelRefused();
+    const { state, questions, assets } = call.body;
+    // Build from an allowlist: even a caller's extra headers or fields cannot enable reporting or reasoning.
+    headers = call.vision ? { ...auth, "TypeSafe-Danger-Zone-Images": "true" } : auth;
+    payload = {
+      model,
+      state,
+      questions,
+      ...(call.vision && assets ? { assets } : {}),
+      providerOptions: {
+        gateway: {
+          only: [...new Set(chain.map((id) => id.split("/")[0]))],
+          ...(fallbacks.length ? { models: fallbacks } : {}),
+        },
+      },
+    };
+  }
+  let res: Response;
+  let body: unknown;
+  try {
+    res = await (call.fetch ?? fetch)(base + route.path, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(call.timeoutMs),
+      ...(via === "vercel" ? { redirect: "error" } : {}),
+    });
+    body = await res.json().catch(() => null);
   } catch (error) {
-    // A deadline we set says the request was slow, not that TypeSafe is down: one server calls for every workspace.
+    // A deadline we set says the request was slow, not that the provider is down.
     const late = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
     return { state: late ? null : ("down" as const), status: 0, body: null };
   }
-  const body: unknown = await res.json().catch(() => null);
-  // Usage rows keep TypeSafe's name for the release that answered (`jev-1.14-…`), never OpenRouter's slash id.
-  const named = body as { model?: unknown } | null;
-  if (openRouter && typeof named?.model === "string") named.model = named.model.replace(/^~?typesafe\//, "");
+  let state = jevStateOf(res.status, body, via);
+  const named = body as JevResponse | null;
+  if (via === "openrouter" && typeof named?.model === "string") named.model = named.model.replace(/^~?typesafe\//, "");
+  let refused = false;
+  if (via === "vercel" && state === "ok") {
+    const meta = (
+      body as { provider_metadata?: { gateway?: { cost?: unknown; routing?: { canonicalSlug?: string } } } } | null
+    )?.provider_metadata?.gateway;
+    const served =
+      res.headers.get("x-ai-gateway-decision-fallback-final-model") ?? meta?.routing?.canonicalSlug ?? named?.model;
+    const cost = typeof meta?.cost === "string" && meta.cost.trim() ? Number(meta.cost) : meta?.cost;
+    if (!named?.answers || typeof named.answers !== "object" || Array.isArray(named.answers)) state = "down";
+    else {
+      named.model = typeof served === "string" && DECISION_MODEL_ID.test(served) ? served : chain[0];
+      // Zero cost is authoritative. A missing cost must not be priced as if TypeSafe answered.
+      named.usage = { ...named.usage, cost: typeof cost === "number" && Number.isFinite(cost) && cost >= 0 ? cost : 0 };
+      const answers = Object.keys((call.body.questions ?? {}) as object).map((id) => named.answers?.[id]);
+      refused =
+        answers.some((answer) => !answer || typeof answer !== "object" || answer.type === "refusal") ||
+        Boolean(
+          call.calibrated &&
+            ((served !== undefined && !chain.includes(served)) || answers.some((answer) => answer?.confidence === 0)),
+        );
+    }
+  }
   const seconds = Number(res.headers.get("retry-after"));
   return {
-    state: jevStateOf(res.status, body, via),
+    state,
     status: res.status,
     body,
+    refused,
     retryAfterMs: seconds > 0 ? seconds * 1000 : undefined,
   };
 }
 
-/** A live call with the installation's key: its outcome reported, its answer returned. Any failure throws. */
-export async function callJev<T>(source: JevKeySource, call: JevCall): Promise<T> {
-  const jev = typeof source === "string" ? { key: async () => source, report: () => {} } : source;
-  const apiKey = await jev.key();
-  if (!apiKey) throw new JevOffError();
-  const r = await systemOne(apiKey, call);
-  if (r.state) jev.report(r.state, r.retryAfterMs, apiKey);
+/** A live call with the installation's key: its outcome reported, its answer returned. */
+export async function callJev<T>(
+  source: JevKeySource,
+  call: JevCall,
+  target = resolveJevTarget(source),
+): Promise<T & { via: JevVia; refused?: boolean }> {
+  const connection = await target;
+  if (!connection) throw new JevOffError();
+  const { via } = connection;
+  const r = await systemOne(connection, call);
+  if (r.state && typeof source !== "string") source.report(r.state, r.retryAfterMs, targetIdentity(connection));
   if (r.state !== "ok" || r.body === null) {
-    const who = jevViaOf(apiKey) === "openrouter" ? "OpenRouter" : "TypeSafe";
+    if (via === "vercel" && r.status >= 400 && r.status < 500 && r.state === null) throw jevModelRefused();
+    const who = VIA[via].name;
     throw new Error(r.status ? `${who} answered ${r.status}` : `${who} didn't answer`);
   }
-  return r.body as T;
+  return { ...(r.body as T), via, refused: r.refused };
 }
 
 /** A tiny real call (about 50 tokens): only a real call can say that a key has no credit. */
@@ -187,17 +304,25 @@ export async function checkJevKey(
   apiKey: string,
   o: { fetch?: typeof fetch; baseURL?: string } = {},
 ): Promise<JevState> {
+  return checkTarget({ apiKey, via: jevViaOf(apiKey) }, o);
+}
+
+async function checkTarget(target: JevTarget, options: Pick<JevCall, "fetch" | "baseURL">) {
   const question = {
     type: "noul",
     instructions: "Is the state the word ok?",
     criteria: { true: "The state is the word ok.", false: "The state is something else." },
   };
-  const r = await systemOne(apiKey, {
-    ...o,
+  const result = await systemOne(target, {
+    ...options,
     timeoutMs: CHECK_TIMEOUT_MS,
     body: { model: "jev-latest", state: "ok", questions: { ok: question } },
+    calibrated: true,
   });
-  return r.state ?? "unchecked";
+  if (target.via === "vercel" && (result.refused || (result.status >= 400 && result.state === null))) {
+    throw jevModelRefused();
+  }
+  return result.state ?? "unchecked";
 }
 
 /** Jev's calls this month (UTC), every workspace together: what the key's account pays for. */
@@ -206,7 +331,15 @@ export async function jevMonth(db: Database, now = new Date()) {
   const [row] = await db
     .select({ decisions: sql<number>`count(*)::int`, cost: sql<string>`coalesce(sum(${usageRecords.costNanoUsd}), 0)` })
     .from(usageRecords)
-    .where(and(eq(usageRecords.provider, "typesafe"), gte(usageRecords.createdAt, monthStartUtc(now))));
+    .where(
+      and(
+        or(
+          eq(usageRecords.provider, "typesafe"),
+          and(eq(usageRecords.provider, "vercel"), eq(usageRecords.kind, "router")),
+        ),
+        gte(usageRecords.createdAt, monthStartUtc(now)),
+      ),
+    );
   return { decisions: row?.decisions ?? 0, costNanoUsd: Number(row?.cost ?? 0) };
 }
 
@@ -221,10 +354,10 @@ export async function deleteJevKey(tx: Executor, actor: AuditEntry["actor"]) {
 
 const envError = () =>
   new ConflictError("The Jev key is set in this server's settings (TYPESAFE_API_KEY).", "jev_key_env");
-const invalidError = (key: string) =>
+const invalidError = (via: JevVia) =>
   new ValidationError(
-    `${jevViaOf(key) === "openrouter" ? "OpenRouter" : "TypeSafe"} didn't accept this key.`,
-    "jev_key_invalid",
+    `${VIA[via].name} didn't accept this key.`,
+    via === "vercel" ? "jev_gateway_key_invalid" : "jev_key_invalid",
   );
 
 /**
@@ -246,7 +379,9 @@ export function createJevKey(deps: {
   const envKey = env && KEY_SHAPE.test(env) ? env : null;
   const tsa = { fetch: deps.fetch, baseURL: deps.baseURL };
   /** The saved row as last read. `key` is null when it doesn't open (another `AGENTES_SECRET`). */
-  let saved: { key: string | null; hint: string; at: number } | null = null;
+  const decisionModels = createJevDecisionCatalog(deps.fetch ?? fetch, now);
+  let saved: { target: JevTarget | null; hint: string; ciphertext: string } | null = null;
+  let generation = 0;
   let readAt = Number.NEGATIVE_INFINITY;
   let reading: Promise<void> | null = null;
   let state: JevState = env ? (envKey ? "unchecked" : "invalid") : "off";
@@ -258,21 +393,33 @@ export function createJevKey(deps: {
     skipUntil = 0;
     downs = 0;
   };
-  const current = () => (env ? envKey : (saved?.key ?? null));
+  const current = (): JevTarget | null =>
+    envKey ? { apiKey: envKey, via: jevViaOf(envKey) } : env ? null : (saved?.target ?? null);
+  const openTarget = (secret: string): JevTarget => {
+    if (!secret.startsWith(GATEWAY_PREFIX)) return { apiKey: secret, via: jevViaOf(secret) };
+    const { apiKey, ...gateway } = JSON.parse(secret.slice(GATEWAY_PREFIX.length)) as JevGatewaySettings & {
+      apiKey: string;
+    };
+    return { apiKey, via: "vercel", gateway, decisionModels, identity: secret };
+  };
 
   async function read() {
+    const before = generation;
     const [row] = await deps.db.select().from(instanceSecrets).where(eq(instanceSecrets.name, NAME));
+    if (before !== generation) return;
     readAt = now();
     if (!row) {
       if (saved) restart("off");
       saved = null;
       return;
     }
-    const at = row.updatedAt.getTime();
-    if (saved?.at === at) return;
-    const key = await openSecret(deps.keyWrappers, row, AAD).catch(() => null);
-    saved = { key, hint: row.keyHint, at };
-    restart(key ? "unchecked" : "invalid");
+    if (saved?.ciphertext === row.ciphertext) return;
+    const target = await openSecret(deps.keyWrappers, row, AAD)
+      .then(openTarget)
+      .catch(() => null);
+    if (before !== generation) return;
+    saved = { target, hint: row.keyHint, ciphertext: row.ciphertext };
+    restart(target ? "unchecked" : "invalid");
   }
   const refresh = () => {
     if (env || now() - readAt < REREAD_MS) return Promise.resolve();
@@ -287,13 +434,15 @@ export function createJevKey(deps: {
 
   const snapshot = (): JevKeyView => ({
     source: env ? "env" : saved ? "settings" : null,
-    via: env ? jevViaOf(env) : saved?.key ? jevViaOf(saved.key) : null,
+    via: env ? jevViaOf(env) : (saved?.target?.via ?? null),
+    ...(!env && saved?.target?.via === "vercel" ? { gateway: saved.target.gateway } : {}),
     hint: env ? env.slice(-4) : (saved?.hint ?? null),
     state: !env && !saved ? "off" : state === "invalid" || state === "no_credit" ? state : "ok",
   });
 
   function report(s: JevState, retryAfterMs?: number, key?: string) {
-    if (key !== undefined && key !== current()) return;
+    const target = current();
+    if (key !== undefined && (!target || key !== targetIdentity(target))) return;
     const t = now();
     if (s === "ok") restart("ok");
     else if (s === "invalid" || s === "no_credit") {
@@ -308,38 +457,73 @@ export function createJevKey(deps: {
     ready: () => initial,
     async key() {
       await refresh();
+      return now() < skipUntil ? null : (current()?.apiKey ?? null);
+    },
+    async target() {
+      await refresh();
       return now() < skipUntil ? null : current();
     },
+    decisionModels,
     usable: () => current() !== null && now() >= skipUntil,
     report,
     async view() {
       await refresh();
       return snapshot();
     },
-    async save(apiKey, userId, from) {
+    async save(apiKey, userId, from, gateway) {
       if (env) throw envError();
-      const key = apiKey.trim();
-      if (!KEY_SHAPE.test(key)) throw invalidError(key);
-      const checked = await checkJevKey(key, tsa);
-      if (checked === "invalid") throw invalidError(key);
+      await refresh();
+      // Model-only edits use the current saved key and fail if another write changes it during the check.
+      if (apiKey === undefined) await read();
+      const previous = saved?.ciphertext;
+      const existing = current();
+      const key = apiKey?.trim() ?? (gateway && existing?.via === "vercel" ? existing.apiKey : "");
+      const via = gateway ? "vercel" : jevViaOf(key);
+      if (!KEY_SHAPE.test(key)) throw invalidError(via);
+      if (gateway) {
+        const chain = [gateway.model, ...gateway.fallbacks];
+        const listed = new Set((await decisionModels()).map((model) => model.id));
+        if (
+          gateway.fallbacks.length > JEV_MAX_FALLBACKS ||
+          new Set(chain).size !== chain.length ||
+          chain.some((id) => !listed.has(id))
+        )
+          throw jevModelInvalid();
+      }
+      const secret = gateway
+        ? GATEWAY_PREFIX + JSON.stringify({ apiKey: key, model: gateway.model, fallbacks: gateway.fallbacks })
+        : key;
+      const target = openTarget(secret);
+      const checked = await checkTarget(target, tsa);
+      if (checked === "invalid") throw invalidError(via);
       const values = {
-        ...(await sealSecret(deps.keyWrapper, key, AAD)),
+        ...(await sealSecret(deps.keyWrapper, secret, AAD)),
         keyHint: key.slice(-4),
         updatedBy: userId,
         updatedAt: new Date(),
       };
       await deps.db.transaction(async (tx) => {
-        await tx
-          .insert(instanceSecrets)
-          .values({ name: NAME, ...values })
-          .onConflictDoUpdate({ target: instanceSecrets.name, set: values });
+        if (apiKey === undefined && previous) {
+          const [updated] = await tx
+            .update(instanceSecrets)
+            .set(values)
+            .where(and(eq(instanceSecrets.name, NAME), eq(instanceSecrets.ciphertext, previous)))
+            .returning({ name: instanceSecrets.name });
+          if (!updated) throw new ConflictError("The Jev key changed. Reload its settings and try again.");
+        } else {
+          await tx
+            .insert(instanceSecrets)
+            .values({ name: NAME, ...values })
+            .onConflictDoUpdate({ target: instanceSecrets.name, set: values });
+        }
         await auditEveryOrg(tx, NAME, { type: "person", id: userId }, "jev.key_saved", {
           hint: values.keyHint,
-          via: jevViaOf(key),
+          via,
           ...(from ? { fromOrgId: from.orgId, fromCredentialId: from.credentialId } : {}),
         });
       });
-      saved = { key, hint: values.keyHint, at: values.updatedAt.getTime() };
+      generation++;
+      saved = { target, hint: values.keyHint, ciphertext: values.ciphertext };
       readAt = now();
       restart("unchecked");
       if (checked === "ok" || checked === "no_credit") report(checked);
@@ -348,6 +532,7 @@ export function createJevKey(deps: {
     async remove(userId) {
       if (env) throw envError();
       await deps.db.transaction((tx) => deleteJevKey(tx, { type: "person", id: userId }));
+      generation++;
       saved = null;
       readAt = now();
       restart("off");
@@ -355,10 +540,11 @@ export function createJevKey(deps: {
     },
     async check() {
       await refresh();
-      const key = current();
-      if (key) {
-        const checked = await checkJevKey(key, tsa);
-        if (checked === "ok" || checked === "invalid" || checked === "no_credit") report(checked, undefined, key);
+      const target = current();
+      if (target) {
+        const checked = await checkTarget(target, tsa);
+        if (checked === "ok" || checked === "invalid" || checked === "no_credit")
+          report(checked, undefined, targetIdentity(target));
       }
       return snapshot();
     },

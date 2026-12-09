@@ -1,6 +1,8 @@
 import type { AiRouting, Credential, JevKey } from "@agenteschat/client";
 import {
   instanceQuery,
+  JEV_GATEWAY_KEYS_URL,
+  JEV_GATEWAY_NAME,
   useAiStatus,
   useCheckJevKey,
   useCredentials,
@@ -41,6 +43,7 @@ import { useApi } from "@/api/context";
 import { HelpLink } from "@/components/HelpLink";
 import { useOrg } from "@/components/org-context";
 import { OpenPage, Step, StepTitle } from "./AddAccountFlow";
+import { JevGatewayForm } from "./JevGatewayForm";
 
 /*
  * Who picks the agents for a message nobody mentioned (ADR 0074), and Jev on a self-hosted server (ADR 0073):
@@ -107,7 +110,7 @@ export function JevSteps({
   onCancel,
   focus,
 }: {
-  via?: JevVia;
+  via?: Exclude<JevVia, "vercel">;
   replace?: boolean;
   value: string;
   onChange: (value: string) => void;
@@ -311,6 +314,7 @@ function JevCard({ routing }: { routing?: AiRouting["by"] }) {
   const env = view.source === "env";
   const chip = CHIP[view.state];
   const openRouter = view.via === "openrouter";
+  const vercel = view.via === "vercel";
   // The workspace's key is offered unless it is the one being replaced (one refused, say).
   const offered = steps === "replace" && workspaceKey?.keyHint === view.hint ? undefined : workspaceKey;
   const open = (kind: "set" | "replace") => {
@@ -341,7 +345,7 @@ function JevCard({ routing }: { routing?: AiRouting["by"] }) {
   };
   const turnOn = (credential: Credential) =>
     save.mutate({ orgId: org.id, credentialId: credential.id }, { onSuccess: close, onError: failed(true) });
-  const stepsOf = (replace: boolean, shown: JevVia) => (
+  const stepsOf = (replace: boolean, shown: Exclude<JevVia, "vercel">) => (
     <JevSteps
       via={shown}
       replace={replace}
@@ -430,11 +434,19 @@ function JevCard({ routing }: { routing?: AiRouting["by"] }) {
           description: t("jev.via.openrouterText"),
           children: offered && !paste ? ready(offered) : stepsOf(replace, "openrouter"),
         },
+        {
+          value: "vercel",
+          leading: <ProviderLogo id="vercel" size="sm" />,
+          title: JEV_GATEWAY_NAME,
+          children: via === "vercel" && <JevGatewayForm view={view} onCancel={close} onSaved={close} save={save} />,
+        },
       ]}
     />
   );
   const site =
-    view.state === "invalid" ? (
+    vercel && (view.state === "invalid" || view.state === "no_credit") ? (
+      <OpenPage href={JEV_GATEWAY_KEYS_URL}>{t("jev.steps.openKeys")}</OpenPage>
+    ) : view.state === "invalid" ? (
       <OpenPage href={openRouter ? OPENROUTER_KEYS : TYPESAFE_KEYS}>
         {t(openRouter ? "jev.openRouter.open" : "jev.steps.openKeys")}
       </OpenPage>
@@ -466,16 +478,19 @@ function JevCard({ routing }: { routing?: AiRouting["by"] }) {
   ) : view.state === "invalid" ? (
     <>
       {site}
-      {ghost(t("settings.rotate"), () => open("replace"), { ref: opener })}
+      {ghost(t(vercel ? "common.edit" : "settings.rotate"), () => open("replace"), { ref: opener })}
+      {vercel && ghost(t("settings.remove"), () => setRemoving(true), { danger: true })}
     </>
   ) : view.state === "no_credit" ? (
     <>
       {site}
       {ghost(t("jev.checkAgain"), () => check.mutate(), { loading: check.isPending })}
+      {vercel && ghost(t("common.edit"), () => open("replace"), { ref: opener })}
+      {vercel && ghost(t("settings.remove"), () => setRemoving(true), { danger: true })}
     </>
   ) : (
     <>
-      {ghost(t("settings.rotate"), () => open("replace"), { ref: opener })}
+      {ghost(t(vercel ? "common.edit" : "settings.rotate"), () => open("replace"), { ref: opener })}
       {ghost(t("settings.remove"), () => setRemoving(true), { danger: true })}
     </>
   );
@@ -484,7 +499,13 @@ function JevCard({ routing }: { routing?: AiRouting["by"] }) {
       ? t(openRouter ? "jev.openRouter.line.envInvalid" : "jev.line.envInvalid")
       : t("jev.line.env")
     : view.state === "invalid" || view.state === "no_credit"
-      ? t(openRouter ? `jev.openRouter.line.${view.state}` : `jev.line.${view.state}`)
+      ? t(
+          vercel
+            ? `jev.gateway.${view.state === "no_credit" ? "noCredit" : "invalid"}`
+            : openRouter
+              ? `jev.openRouter.line.${view.state}`
+              : `jev.line.${view.state}`,
+        )
       : null;
   const facts = [
     view.hint && t("settings.keyEndsIn", { hint: view.hint }),
@@ -529,7 +550,9 @@ function JevCard({ routing }: { routing?: AiRouting["by"] }) {
           <>
             <div className="ac-list__row jev__key">
               <span className="list-col">
-                <span className="ai-accounts__name">{t(openRouter ? "jev.openRouter.keyName" : "jev.keyName")}</span>
+                <span className="ai-accounts__name">
+                  {vercel ? JEV_GATEWAY_NAME : t(openRouter ? "jev.openRouter.keyName" : "jev.keyName")}
+                </span>
                 <span className="small muted">
                   {facts.map((fact, i) => (
                     <Fragment key={String(fact)}>
@@ -538,6 +561,11 @@ function JevCard({ routing }: { routing?: AiRouting["by"] }) {
                     </Fragment>
                   ))}
                 </span>
+                {view.gateway && (
+                  <span className="small muted jev-gateway-models">
+                    {[view.gateway.model, ...view.gateway.fallbacks].join(" → ")}
+                  </span>
+                )}
                 {note && <SettingNote icon={view.state === "ok" ? "info" : "alert"}>{codeAndBold(note)}</SettingNote>}
               </span>
               {actions && <span className="ac-acts ac-captail">{actions}</span>}

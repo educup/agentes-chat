@@ -763,6 +763,16 @@ export const useJevKey = () => {
   return useQuery({ queryKey: keys.jev, queryFn: () => api.system.jev() });
 };
 
+export const useJevDecisionModels = (enabled = true) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.jevDecisionModels,
+    queryFn: () => api.system.jevDecisionModels(),
+    staleTime: 60 * 60_000,
+    enabled,
+  });
+};
+
 function useJevChange<T>(change: (api: ApiClient, input: T) => Promise<JevKey>, silent = false) {
   const api = useApi();
   const qc = useQueryClient();

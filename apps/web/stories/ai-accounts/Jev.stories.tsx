@@ -73,3 +73,14 @@ export const RemoveKey: StoryObj = screen(PATH, {
     await body().findByRole("dialog", { name: "Remove the Jev key?" }, { timeout: 5000 });
   },
 });
+
+export const GatewaySetup: StoryObj = screen(PATH, {
+  state: jev({
+    via: "vercel",
+    gateway: { model: "openai/gpt-6-luna-decisions", fallbacks: ["typesafe-ai/jev-1.14.0", "typesafe-ai/jev"] },
+  }),
+  play: async () => {
+    await userEvent.click(within(await card()).getByRole("button", { name: "Edit", exact: true }));
+    await body().findByRole("combobox", { name: "Decision model" });
+  },
+});
