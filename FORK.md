@@ -50,6 +50,21 @@ The EducUp runtime disables usage reports, product analytics, automatic error re
 
 The default phone relay still delivers generic alerts to installed official apps. Those alerts open Activity on the named server. Direct FCM and APNs still support full notifications with credentials for the corresponding apps. Direct APNs is required for Live Activities on the fork.
 
+## Database restore drill
+
+Run [`deploy/fork/restore-drill.sh`](deploy/fork/restore-drill.sh) weekly from a trusted Linux operator machine with local Docker, Bash, Git, GNU coreutils, OpenSSL, `age`, `jq`, AWS CLI v2, and `gh` signed in for Actions logs. The AWS `educup` profile needs read access to the encrypted backup bucket and the backup identity in Secrets Manager. Refresh the local fork refs so Git has the deployed commit.
+
+```sh
+git fetch origin next
+systemd-run --user --scope -p MemoryMax=6G -- flock /tmp/agentes-heavy.lock deploy/fork/restore-drill.sh
+```
+
+The drill selects the newest encrypted dump by its UTC filename and reads the deployed image SHA from the latest successful Fork deploy log. If the most recent deploy is incomplete, or its log is unavailable, verify the running image SHA from the deployment records and pass `--sha FULL_COMMIT_SHA`. Use `--dump agentes-YYYYMMDD-HHMMSS.dump.age` to replay a specific backup. The drill compares each restored migration's timestamp and SQL hash against the exact source commit copied into that app image.
+
+The report includes backup age, the migration result, pgvector, and counts for users, organizations, channels, messages and agents. Each of those tables must contain rows. A backup older than 26 hours produces a warning even if the restore passes. Check the backup schedule and upload logs if that happens. A nonzero exit means the drill could not establish recoverability for the selected dump and image. Check the failed phase. A pre-deploy backup can have the previous image's journal. Re-run with the SHA that was live when the dump was taken to verify that recovery point. Check the next scheduled dump against the new image.
+
+The age identity and dump files are private to the operator and removed on exit, along with the disposable Postgres container and its volume. The database port is bound to loopback only. This drill covers the PostgreSQL dump. The separate recovery steps for uploaded files and `AGENTES_SECRET` are in [SELF_HOSTING.md](SELF_HOSTING.md#backups-and-restore). Run the drill on the operator machine so the age private key stays outside the production server and GitHub Actions.
+
 ## Workflows in this fork
 
 Upstream's release, store, benchmark and CLA workflows are disabled here; they need upstream's secrets and accounts. `CI` stays on, so pull requests into `next` (the daily sync included) are checked.
