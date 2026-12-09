@@ -548,7 +548,7 @@ function JevCard({ routing }: { routing?: AiRouting["by"] }) {
           </div>
         ) : (
           <>
-            <div className="ac-list__row jev__key">
+            <div className={vercel ? "ac-list__row jev__key jev__body" : "ac-list__row jev__key"}>
               <span className="list-col">
                 <span className="ai-accounts__name">
                   {vercel ? JEV_GATEWAY_NAME : t(openRouter ? "jev.openRouter.keyName" : "jev.keyName")}
@@ -568,7 +568,9 @@ function JevCard({ routing }: { routing?: AiRouting["by"] }) {
                 )}
                 {note && <SettingNote icon={view.state === "ok" ? "info" : "alert"}>{codeAndBold(note)}</SettingNote>}
               </span>
-              {actions && <span className="ac-acts ac-captail">{actions}</span>}
+              {actions && (
+                <span className={vercel ? "ac-acts jev-gateway-actions" : "ac-acts ac-captail"}>{actions}</span>
+              )}
             </div>
             {steps === "replace" && <div className="ac-list__row jev__body">{chooser(true)}</div>}
           </>

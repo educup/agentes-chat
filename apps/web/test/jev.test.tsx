@@ -547,3 +547,14 @@ test("the gateway picker saves a model and ordered native fallbacks and edits th
     },
   ]);
 });
+
+test("an out-of-credit gateway key shows the model chain and recovery actions", async () => {
+  const model = "openai/gpt-6-luna-decisions";
+  const fallback = "typesafe-ai/jev-1.14.0";
+  await open({ jev: { ...ON, via: "vercel", state: "no_credit", gateway: { model, fallbacks: [fallback] } } });
+  const jev = within(card());
+  expect(jev.getByText(`${model} → ${fallback}`)).toBeTruthy();
+  expect(jev.getByRole("button", { name: "Editar" })).toBeTruthy();
+  expect(jev.getByRole("button", { name: "Apagar" })).toBeTruthy();
+  expect(jev.getByRole("button", { name: "Verificar de novo" })).toBeTruthy();
+});
