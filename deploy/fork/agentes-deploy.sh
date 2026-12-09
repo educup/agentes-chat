@@ -7,7 +7,7 @@
 # For that commit it: takes a backup, points .env at its images (ghcr.io/educup/agentes{,-backup}:sha-<commit>)
 # and SOURCE_URL at its source, swaps in its docker-compose.yml, brings the services up (migrations run on boot)
 # and waits for /api/health. When the app doesn't answer, it puts back the previous .env and compose files and
-# brings those up again. The last ten deploys' files stay in .deploys/.
+# brings those up again. A version without external agents never runs them: they are put on hold before it starts. The last ten deploys' files stay in .deploys/.
 set -eu
 
 sha=${1:-}
@@ -67,6 +67,22 @@ if grep -q 'BACKUP_AT' docker-compose.yml && [ -f docker-compose.override.yml ];
   rm docker-compose.override.yml
 fi
 
+# External agents (ADR 0281): a version that predates them would run them with the workspace's model. Before
+# such a version serves traffic, every external agent goes on operator hold; a version that has them lifts only
+# the holds this script set. Each image says whether it has them by shipping the migration.
+has_external_agents() {
+  docker run --rm --entrypoint sh "$1" -c 'ls /app/packages/db/migrations | grep -q _external_agents'
+}
+psql_run() {
+  docker compose exec -T postgres psql -U agentes -d agentes -v ON_ERROR_STOP=1 -q -c "$1"
+}
+hold_external_agents() {
+  psql_run "DO \$\$ BEGIN IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'agents' AND column_name = 'external') THEN UPDATE agents SET operator_hold_at = now(), operator_hold_reason = 'rollback.external_agent' WHERE external AND operator_hold_at IS NULL; END IF; END \$\$;"
+}
+release_external_agents() {
+  psql_run "UPDATE agents SET operator_hold_at = NULL, operator_hold_reason = NULL WHERE external AND operator_hold_reason = 'rollback.external_agent';"
+}
+
 healthy() {
   i=0
   while [ $i -lt 60 ]; do
@@ -79,8 +95,18 @@ healthy() {
   return 1
 }
 
+if has_external_agents "$app"; then
+  new_knows_external=1
+else
+  new_knows_external=0
+  say "this version predates external agents: holding them first"
+  hold_external_agents
+fi
 docker compose up -d --remove-orphans
 if healthy; then
+  if [ "$new_knows_external" = 1 ]; then
+    release_external_agents
+  fi
   say "live: $app"
   ls -1d .deploys/*/ | head -n -10 | xargs -r rm -rf
   docker image prune -f >/dev/null
@@ -88,6 +114,11 @@ if healthy; then
 fi
 
 say "the app didn't answer in 5 minutes: rolling back to $saved" >&2
+previous=$(sed -n 's/^AGENTES_IMAGE=//p' "$saved/.env")
+if [ -z "$previous" ] || ! has_external_agents "$previous"; then
+  say "the previous version predates external agents: holding them first" >&2
+  hold_external_agents
+fi
 cp -p "$saved/.env" .env
 cp -p "$saved/docker-compose.yml" docker-compose.yml
 [ -f "$saved/docker-compose.override.yml" ] && cp -p "$saved/docker-compose.override.yml" .
