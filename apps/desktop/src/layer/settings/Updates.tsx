@@ -29,10 +29,10 @@ export function Updates({ update }: { update: UpdateCheck }) {
       </div>
     );
   }
-  return <UpstreamUpdates update={update} />;
+  return <UpdateControls update={update} />;
 }
 
-function UpstreamUpdates({ update }: { update: UpdateCheck }) {
+export function UpdateControls({ update }: { update: UpdateCheck }) {
   const { t, i18n } = useTranslation();
   const host = useHost();
   const toast = useToast();

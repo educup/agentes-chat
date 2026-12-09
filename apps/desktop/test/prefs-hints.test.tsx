@@ -19,7 +19,7 @@ import { Advanced } from "../src/layer/settings/Advanced";
 import { essentialRows } from "../src/layer/settings/AlwaysOn";
 import { Settings } from "../src/layer/settings/Settings";
 import { sectionFor, sectionsOf } from "../src/layer/settings/sections";
-import { About, Updates } from "../src/layer/settings/Updates";
+import { About, UpdateControls, Updates } from "../src/layer/settings/Updates";
 import { ToastProvider } from "../src/ui/Toast";
 import { InternetRow } from "../src/windows/InternetRow";
 import { until } from "./until";
@@ -1036,10 +1036,21 @@ describe("App settings › Updates", () => {
   });
   const latest = { version: "9.9.9", url: "https://app.agentes.chat/api/desktop/download/9.9.9/agentes.dmg" };
 
-  test("the version's row: its state in words, Update and reopen at its end, and the manual way keeps what stays", () =>
+  test("the fork shows its version without controls for the upstream feed", () =>
     pane(
       "selfhost",
       <Updates update={update({ latest, available: true })} />,
+      (el) => rowEl(el, "Version 0.6.0"),
+      (el) => {
+        expect(cardUnder(el, "Updates")?.querySelectorAll(".ac-setrow").length).toBe(1);
+        expect(cardUnder(el, "Updates")?.querySelector("button")).toBeNull();
+      },
+    ));
+
+  test("the version's row: its state in words, Update and reopen at its end, and the manual way keeps what stays", () =>
+    pane(
+      "selfhost",
+      <UpdateControls update={update({ latest, available: true })} />,
       (el) => rowEl(el, "Version 0.6.0")?.querySelector(".ac-setrow__end button"),
       async (el, host) => {
         const version = rowEl(el, "Version 0.6.0") as HTMLElement;
@@ -1065,7 +1076,7 @@ describe("App settings › Updates", () => {
   test("up to date: said in the ok colour on the version's row, with Check now at its end", () =>
     pane(
       "selfhost",
-      <Updates update={update()} />,
+      <UpdateControls update={update()} />,
       (el) => rowEl(el, "Version 0.6.0")?.querySelector('button[aria-label="More options"]'),
       (el) => {
         // Before any check nothing is known: that alone, never "Up to date".
@@ -1081,7 +1092,7 @@ describe("App settings › Updates", () => {
   test("installing at night: on by default, and a change reaches this computer's essentials", () =>
     pane(
       "selfhost",
-      <Updates update={update()} />,
+      <UpdateControls update={update()} />,
       (el) => el.querySelector("#auto-update"),
       async (el) => {
         const sw = el.querySelector<HTMLButtonElement>("#auto-update") as HTMLButtonElement;
@@ -1111,7 +1122,7 @@ describe("App settings › Updates", () => {
     try {
       await pane(
         "linux",
-        <Updates update={update()} />,
+        <UpdateControls update={update()} />,
         (el) => rowEl(el, "Version 0.6.0")?.querySelector('button[aria-label="More options"]'),
         async (el) => {
           const line =
@@ -1139,7 +1150,7 @@ describe("App settings › Updates", () => {
   test("the download with its bar and Cancel, which drops it; once whole, Installing… with no Cancel", () =>
     pane(
       "selfhost",
-      <Updates update={update({ latest, available: true })} />,
+      <UpdateControls update={update({ latest, available: true })} />,
       (el) => rowEl(el, "Version 0.6.0")?.querySelector(".ac-setrow__end button"),
       async (el) => {
         const end = () => rowEl(el, "Version 0.6.0")?.querySelector(".ac-setrow__end");

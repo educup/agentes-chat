@@ -1,7 +1,6 @@
 import { newReportId } from "@agenteschat/adapters/error-reports";
 import type { ErrorReportsConfig } from "@agenteschat/client";
 import { noAnswer } from "@agenteschat/client/lib/errors";
-import { FORK_PRIVACY } from "@agenteschat/client/lib/fork-privacy";
 import { isNotFound, isRedirect } from "@tanstack/react-router";
 import { buildNumber, loadedBuild, reloadingForNewVersion } from "./app-version";
 import { desktopVersion } from "./desktop";
@@ -124,7 +123,6 @@ export function catchEarlyErrors() {
  * and the errors kept so far are dropped.
  */
 export async function startErrorReports(config: ErrorReportsConfig | null, load = () => import("./error-sdk")) {
-  if (FORK_PRIVACY) config = null;
   sdk = null;
   off = !config;
   release = config?.release || null;
