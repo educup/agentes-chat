@@ -119,7 +119,7 @@ export const DmPill = memo(function DmPill({
     );
     if (!entry) return null;
     return capitalize(activityVerb(t, entry.activity), i18n.language);
-  }, [agentId, says, runs, lineConsults, dir.agentName, t, i18n.language]);
+  }, [agentId, says, runs, lineConsults, dir.liveAgentName, t, i18n.language]);
   const line = useDmStatusLine(says ? { type: withType, id: withId } : null, doing, agentId ? roleLine : undefined);
   const isFar = useValueOf(far);
   const busy = Boolean(doing);
