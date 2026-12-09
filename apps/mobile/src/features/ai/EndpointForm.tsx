@@ -328,6 +328,11 @@ export function EndpointForm({
                           style={input}
                         />
                       </GroupedField>
+                      <GroupedRow
+                        label={t("endpoint.readsImages")}
+                        toggle={m.images}
+                        onPress={() => setModel(m.id, { images: !m.images })}
+                      />
                     </GroupedList>
                     {problem ? (
                       <GroupedFooter>

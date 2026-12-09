@@ -11052,6 +11052,7 @@
     "priceInShort": "Eingabe",
     "priceOutShort": "Ausgabe",
     "priceUnit": "US$ pro Million Tokens",
+    "readsImages": "Liest Bilder",
     "priceBoth": "Fülle Eingabe und Ausgabe aus, oder keins von beiden.",
     "priceInvalid": "Nutze eine Zahl, etwa 0.50",
     "unpriced": "Ein Modell ohne Preise kostet in Budgets nichts: Nur seine Tokens werden gezählt.",

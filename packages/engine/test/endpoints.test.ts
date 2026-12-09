@@ -313,6 +313,27 @@ describe("calls", () => {
     expect([moved.model, moved.credentialId]).toEqual([openai, null]);
   });
 
+  test("a model marked as reading pictures keeps the mark, saved and changed, and its info says so", async () => {
+    f = await setup();
+    const cred = await addEndpoint(f, [{ id: "qwen-vl", images: true }, { id: "llama-4" }]);
+    expect(cred.endpoint?.models.map((m) => [m.id, m.images])).toEqual([
+      ["qwen-vl", true],
+      ["llama-4", undefined],
+    ]);
+    expect((await modelInfoFor(f.db, customModelId(cred.id, "qwen-vl"), f.org.id))?.images).toBe(true);
+    expect((await modelInfoFor(f.db, customModelId(cred.id, "llama-4"), f.org.id))?.images).toBeUndefined();
+    const next = await updateEndpointModels(f.db, f.owner.id, f.org.id, cred.id, [
+      { id: "qwen-vl" },
+      { id: "llama-4", images: true },
+    ]);
+    expect(next.models.map((m) => [m.id, m.images])).toEqual([
+      ["qwen-vl", undefined],
+      ["llama-4", true],
+    ]);
+    expect((await modelInfoFor(f.db, customModelId(cred.id, "qwen-vl"), f.org.id))?.images).toBeUndefined();
+    expect((await modelInfoFor(f.db, customModelId(cred.id, "llama-4"), f.org.id))?.images).toBe(true);
+  });
+
   test("another workspace's endpoint model is unknown here", async () => {
     f = await setup();
     const cred = await addEndpoint(f);

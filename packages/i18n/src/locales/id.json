@@ -10641,6 +10641,7 @@
     "priceInShort": "Input",
     "priceOutShort": "Output",
     "priceUnit": "US$ per juta token",
+    "readsImages": "Membaca gambar",
     "priceBoth": "Isi input dan output, atau tidak keduanya.",
     "priceInvalid": "Gunakan angka, seperti 0.50",
     "unpriced": "Model tanpa harga tidak menghabiskan anggaran: hanya tokennya yang dihitung.",

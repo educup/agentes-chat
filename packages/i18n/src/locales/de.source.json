@@ -26809,6 +26809,9 @@
   "endpoint.priceUnit": {
     "value": "US$ per million tokens"
   },
+  "endpoint.readsImages": {
+    "value": "Reads images"
+  },
   "endpoint.priceBoth": {
     "value": "Fill in input and output, or neither."
   },

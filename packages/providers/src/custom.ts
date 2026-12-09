@@ -1,6 +1,6 @@
 import OpenAI from "openai";
 import { createAnthropicProvider } from "./anthropic";
-import { parseCustomModel } from "./catalog";
+import { modelInfo, parseCustomModel } from "./catalog";
 import { openAIImages } from "./openai";
 import { createOpenRouterProvider } from "./openrouter";
 import { type Endpoint, type ModelProvider, type ModelResult, ProviderError } from "./types";
@@ -18,22 +18,39 @@ type Raw = Record<string, unknown>;
 const obj = (v: unknown): Raw | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Raw) : null);
 
 /**
- * The model ids an endpoint lists: `{ data: [{ id }] }` (OpenAI's and Anthropic's `GET /v1/models`, LiteLLM, vLLM,
- * LM Studio, Ollama's `/v1`), or Ollama's own `{ models: [{ model | name }] }`. Outside data: ids that don't look
- * like one are dropped, repeats too, at most 500.
+ * Whether a list's row says its model reads pictures, where the list says it at all: OpenRouter's shape
+ * (`architecture.input_modalities`, other gateways copy it), Venice's (`model_spec.capabilities.supportsVision`) or a
+ * flat `supports_vision`. Most lists say nothing (OpenAI's, vLLM's, Ollama's): the admin marks the model (ADR 0146 §7).
  */
-export function parseEndpointModels(body: unknown): { id: string; label?: string }[] {
+function listedReadsImages(r: Raw): boolean {
+  const inputs = obj(r.architecture)?.input_modalities;
+  if (Array.isArray(inputs) && inputs.includes("image")) return true;
+  if (obj(obj(r.model_spec)?.capabilities)?.supportsVision === true) return true;
+  return r.supports_vision === true;
+}
+
+/**
+ * The model ids an endpoint lists: `{ data: [{ id }] }` (OpenAI's and Anthropic's `GET /v1/models`, LiteLLM, vLLM,
+ * LM Studio, Ollama's `/v1`), or Ollama's own `{ models: [{ model | name }] }`, with `images` where the row says the
+ * model reads pictures (`listedReadsImages`). Outside data: ids that don't look like one are dropped, repeats too,
+ * at most 500.
+ */
+export function parseEndpointModels(body: unknown): { id: string; label?: string; images?: true }[] {
   const root = obj(body);
   const rows = Array.isArray(root?.data) ? root.data : Array.isArray(root?.models) ? root.models : [];
   const seen = new Set<string>();
-  const out: { id: string; label?: string }[] = [];
+  const out: { id: string; label?: string; images?: true }[] = [];
   for (const row of rows) {
     const r = obj(row);
     const id = r && [r.id, r.model, r.name].find((v): v is string => typeof v === "string");
     if (!id || !MODEL_ID.test(id) || seen.has(id)) continue;
     seen.add(id);
     const name = r.display_name;
-    out.push({ id, ...(typeof name === "string" && name.trim() && name.length <= 120 ? { label: name.trim() } : {}) });
+    out.push({
+      id,
+      ...(typeof name === "string" && name.trim() && name.length <= 120 ? { label: name.trim() } : {}),
+      ...(listedReadsImages(r) ? { images: true as const } : {}),
+    });
     if (out.length >= MAX_LISTED) break;
   }
   return out;
@@ -96,7 +113,7 @@ export async function listEndpointModels(
   endpoint: Endpoint,
   apiKey: string,
   http: typeof fetch,
-): Promise<{ id: string; label?: string }[]> {
+): Promise<{ id: string; label?: string; images?: true }[]> {
   return parseEndpointModels(await endpointModelList(endpoint, apiKey, http));
 }
 
@@ -204,17 +221,19 @@ export function createCustomProvider(
       if (!endpoint || !parsed) throw new ProviderError("this model has no endpoint", false);
       const extra = endpointHeaders(endpoint.baseURL, streamOptions.session ?? crypto.randomUUID(), options.version);
       const http = extra ? withHeaders(bounded, extra) : bounded;
+      // The admin marked this model as one that reads pictures (ADR 0146 §7): a tool result's pictures go to it.
+      const pictures = modelInfo(request.model)?.images === true;
       const inner =
         endpoint.style === "anthropic"
           ? createAnthropicProvider({
               id: "custom",
               baseURL: endpoint.baseURL,
-              compat: { toolChoiceAny: false, images: readsImages(parsed.model) },
+              compat: { toolChoiceAny: false, images: readsImages(parsed.model), pictures },
               fetch: http,
               maxRetries: options.maxRetries,
             })
           : createOpenRouterProvider({
-              compatible: { id: "custom", baseURL: endpoint.baseURL },
+              compatible: { id: "custom", baseURL: endpoint.baseURL, images: pictures },
               fetch: http,
               maxRetries: options.maxRetries,
             });

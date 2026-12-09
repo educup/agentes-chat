@@ -100,6 +100,28 @@ describe("model lists", () => {
     expect(parseEndpointModels("nope")).toEqual([]);
   });
 
+  test("a list that says its model reads pictures: OpenRouter's shape, Venice's, a flat flag; the rest say nothing", () => {
+    expect(
+      parseEndpointModels({
+        data: [
+          { id: "qwen-vl", architecture: { input_modalities: ["text", "image"] } },
+          { id: "text-only", architecture: { input_modalities: ["text"] } },
+          { id: "venice-vision", model_spec: { capabilities: { supportsVision: true } } },
+          { id: "venice-text", model_spec: { capabilities: { supportsVision: false } } },
+          { id: "litellm-vision", supports_vision: true },
+          { id: "plain" },
+        ],
+      }),
+    ).toEqual([
+      { id: "qwen-vl", images: true },
+      { id: "text-only" },
+      { id: "venice-vision", images: true },
+      { id: "venice-text" },
+      { id: "litellm-vision", images: true },
+      { id: "plain" },
+    ]);
+  });
+
   test("a model's output limit as its list tells it: its own field, else a quarter of its window, else none", async () => {
     const body = {
       data: [
@@ -426,6 +448,91 @@ describe("calls", () => {
     expect(other.body).toContain(
       "The picture is not shown to you: this agent's AI (moonshotai.kimi-k2.5) reads text only",
     );
+  });
+
+  test("a model the admin marked as reading pictures gets a tool result's pictures, on Chat Completions and on Messages", async () => {
+    const messages = [
+      { role: "user" as const, content: "what is in the file?" },
+      { role: "assistant" as const, content: [{ type: "tool_use" as const, id: "t1", name: "read_file", input: {} }] },
+      {
+        role: "user" as const,
+        content: [
+          {
+            type: "tool_result" as const,
+            toolUseId: "t1",
+            content: "shot.png",
+            images: [
+              { mediaType: "image/png", data: "UE5H" },
+              { mediaType: "application/pdf", data: "JVBE", name: "a.pdf", text: "the PDF's words" },
+            ],
+          },
+          { type: "text" as const, text: "and say what you see" },
+        ],
+      },
+    ];
+    const vision = customModelId(CRED, "qwen-vl");
+    const text = customModelId(CRED, "plain");
+    setCustomModels(ORG, { [vision]: { ...unpriced, label: "qwen-vl", images: true }, [text]: unpriced });
+    const viaChat = async (model: string) => {
+      const { fetcher, requests } = scripted(
+        chat([{ choices: [{ index: 0, delta: { content: "a cat" }, finish_reason: "stop" }] }]),
+      );
+      const result = await createCustomProvider({ fetch: fetcher, maxRetries: 0 }).stream(
+        { model, system: "s", messages, maxTokens: 100 },
+        {
+          apiKey: "k-123456789",
+          endpoint: { style: "openai", baseURL: "https://api.venice.example/v1" },
+          onDelta() {},
+        },
+      );
+      return { sent: requests[0]?.body.messages as Record<string, unknown>[], leftOut: result.imagesLeftOut };
+    };
+
+    const seen = await viaChat(vision);
+    expect(seen.leftOut).toBeUndefined();
+    expect(seen.sent.map((m) => m.role)).toEqual(["system", "user", "assistant", "tool", "user"]);
+    expect(seen.sent[3]?.content).toContain("the PDF's words");
+    expect(seen.sent[4]?.content).toEqual([
+      { type: "text", text: "and say what you see" },
+      { type: "image_url", image_url: { url: "data:image/png;base64,UE5H" } },
+    ]);
+    expect(JSON.stringify(seen.sent)).not.toContain("JVBE");
+
+    const blind = await viaChat(text);
+    expect(blind.leftOut).toBe(true);
+    expect(JSON.stringify(blind.sent)).not.toContain("image_url");
+    expect(JSON.stringify(blind.sent)).toContain("The picture is not shown to you");
+
+    const { fetcher, requests } = scripted(
+      sse([
+        {
+          type: "message_start",
+          message: {
+            id: "m",
+            type: "message",
+            role: "assistant",
+            model: "x",
+            content: [],
+            stop_reason: null,
+            usage: { input_tokens: 5, output_tokens: 1 },
+          },
+        },
+        { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 1 } },
+        { type: "message_stop" },
+      ]),
+    );
+    const viaMessages = await createCustomProvider({ fetch: fetcher, maxRetries: 0 }).stream(
+      { model: vision, system: "s", messages, maxTokens: 100 },
+      {
+        apiKey: "k-123456789",
+        endpoint: { style: "anthropic", baseURL: "https://gw.example/anthropic" },
+        onDelta() {},
+      },
+    );
+    const body = JSON.stringify(requests[0]?.body.messages);
+    expect(body).toContain('"type":"image"');
+    expect(body).not.toContain("JVBE");
+    expect(viaMessages.imagesLeftOut).toBeUndefined();
   });
 
   test("tool calls without an index, or with object arguments, stay apart and readable", async () => {

@@ -10491,8 +10491,15 @@ html:not([data-pointer]) .agp-cell:focus-visible {
   margin-inline-end: calc((var(--control-h-md) - var(--control-h-sm)) / 2);
 }
 .endpoint-model__prices,
+.endpoint-model__images,
 .endpoint-model__error {
   grid-column: 2 / -1;
+}
+/* Whether the model reads pictures (ADR 0146 §7): a box and its words, under the prices. */
+.endpoint-model__images {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
 }
 .endpoint-model__prices {
   display: grid;

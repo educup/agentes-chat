@@ -566,7 +566,16 @@ export function agentRoutes(deps: AppDeps) {
         200: json(
           z.object({
             baseURL: z.string().openapi({ description: "The address as it will be stored." }),
-            models: z.array(z.object({ id: z.string(), label: z.string().optional() })),
+            models: z.array(
+              z.object({
+                id: z.string(),
+                label: z.string().optional(),
+                images: z
+                  .literal(true)
+                  .optional()
+                  .openapi({ description: "The endpoint's list says the model reads pictures." }),
+              }),
+            ),
             error: z.string().optional(),
           }),
         ),

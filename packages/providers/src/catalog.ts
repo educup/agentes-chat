@@ -129,7 +129,8 @@ export interface ModelInfo {
   structuredOutput?: false;
   /**
    * Reads tool results' pictures (no PDFs) through its provider's Anthropic-compatible endpoint (`ProviderInfo.compat`),
-   * which otherwise gets them left out.
+   * which otherwise gets them left out; on a workspace endpoint (ADR 0146 §7), through either API it speaks, as its
+   * admin marked it.
    */
   images?: true;
   /**

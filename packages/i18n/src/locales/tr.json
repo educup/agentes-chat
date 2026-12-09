@@ -10981,6 +10981,7 @@
     "priceInShort": "Giriş",
     "priceOutShort": "Çıkış",
     "priceUnit": "Milyon token başına US$",
+    "readsImages": "Görselleri okur",
     "priceBoth": "Girişi ve çıkışı doldurun ya da ikisini de boş bırakın.",
     "priceInvalid": "0.50 gibi bir sayı kullanın",
     "unpriced": "Fiyatı olmayan bir model bütçelerde bir şey tutmaz: yalnızca token'ları sayılır.",

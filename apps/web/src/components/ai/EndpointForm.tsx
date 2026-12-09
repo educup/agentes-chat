@@ -340,6 +340,16 @@ export function EndpointForm({
                         />
                       </span>
                     )}
+                    {m.on && (
+                      <span className="endpoint-model__images">
+                        <Checkbox
+                          id={`${ids}-img-${m.id}`}
+                          checked={m.images}
+                          onCheckedChange={(images) => setModel(m.id, { images })}
+                        />
+                        <label htmlFor={`${ids}-img-${m.id}`}>{t("endpoint.readsImages")}</label>
+                      </span>
+                    )}
                     {problem && (
                       <div className="ac-field__error endpoint-model__error" role="alert">
                         {t(problem === "both" ? "endpoint.priceBoth" : "endpoint.priceInvalid")}

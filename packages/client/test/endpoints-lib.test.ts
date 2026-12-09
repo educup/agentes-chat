@@ -66,6 +66,21 @@ describe("the endpoint form", () => {
     expect(endpointReady(d)).toBe(true);
   });
 
+  test("pictures: a list that says so ticks the box, a typed model starts without it, the admin's choice is kept", () => {
+    let d = withListedModels(emptyEndpointDraft(), [{ id: "vl", images: true }, { id: "txt" }]);
+    expect(d.models.map((m) => [m.id, m.images])).toEqual([
+      ["vl", true],
+      ["txt", false],
+    ]);
+    d = withTypedModel(d, "typed") ?? d;
+    expect(d.models.find((m) => m.id === "typed")?.images).toBe(false);
+    d = { ...d, models: d.models.map((m) => (m.id === "vl" ? { ...m, on: true, images: false } : m)) };
+    d = withListedModels(d, [{ id: "vl", images: true }]);
+    expect(d.models.find((m) => m.id === "vl")?.images).toBe(false);
+    d = { ...d, models: d.models.map((m) => (m.id === "txt" ? { ...m, on: true, images: true } : m)) };
+    expect(endpointModelsOf(d)).toEqual([{ id: "vl" }, { id: "txt", images: true }, { id: "typed" }]);
+  });
+
   test("prices: both or neither, a comma reads as a point, junk is refused", () => {
     expect(parsePrice("")).toBeUndefined();
     expect(parsePrice("0,5")).toBe(0.5);
@@ -76,13 +91,13 @@ describe("the endpoint form", () => {
     expect(pricesProblem({ input: "x", output: "1" })).toBe("invalid");
     const d = {
       models: [
-        { id: "a", on: true, input: "1", output: "2" },
-        { id: "b", on: true, input: "", output: "" },
-        { id: "c", on: false, input: "x", output: "" },
+        { id: "a", on: true, input: "1", output: "2", images: false },
+        { id: "b", on: true, input: "", output: "", images: false },
+        { id: "c", on: false, input: "x", output: "", images: false },
       ],
     };
     expect(endpointModelsOf(d)).toEqual([{ id: "a", prices: { input: 1, output: 2 } }, { id: "b" }]);
-    expect(endpointModelsOf({ models: [{ id: "a", on: true, input: "1", output: "" }] })).toBeNull();
+    expect(endpointModelsOf({ models: [{ id: "a", on: true, input: "1", output: "", images: false }] })).toBeNull();
     expect(endpointModelsOf({ models: [] })).toBeNull();
   });
 
@@ -92,11 +107,14 @@ describe("the endpoint form", () => {
     const d = draftOfEndpoint("GW", {
       style: "anthropic",
       baseURL: "https://gw.example/anthropic",
-      models: [{ id: "x", prices: { input: 1, output: 3 } }, { id: "y" }],
+      models: [
+        { id: "x", prices: { input: 1, output: 3 } },
+        { id: "y", images: true },
+      ],
     });
     expect(d.models).toEqual([
-      { id: "x", on: true, input: "1", output: "3" },
-      { id: "y", on: true, input: "", output: "" },
+      { id: "x", on: true, input: "1", output: "3", images: false },
+      { id: "y", on: true, input: "", output: "", images: true },
     ]);
     expect(
       checksInOrder(d, [

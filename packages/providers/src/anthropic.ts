@@ -75,14 +75,15 @@ const INTERRUPTED_NOTE = "This part of the response was interrupted before it fi
  * `structured_output` tool, forced where `tool_choice: any` is honored, and
  * its input comes back as the reply's JSON text. Medium effort is sent as
  * `high`: Kimi and GLM take only low, high and max. Tool results' images are left out too, unless `compat.images`
- * says the model reads them (Claude served by Amazon Bedrock), or pictures alone where the model's row says `images`.
+ * says the model reads them (Claude served by Amazon Bedrock), or pictures alone where the model's row says `images`
+ * or `compat.pictures` does (a workspace endpoint's model the admin marked, ADR 0146 §7).
  */
 export function createAnthropicProvider(
   options: {
     /** The provider's id in `PROVIDERS`. */
     id?: string;
     baseURL?: string;
-    compat?: { toolChoiceAny: boolean; images?: boolean };
+    compat?: { toolChoiceAny: boolean; images?: boolean; pictures?: boolean };
     maxRetries?: number;
     /**
      * Ask models that hide their notes between tool calls for them (`thinking.display: "updates"`), sent to `onNote`.
@@ -142,7 +143,7 @@ export function createAnthropicProvider(
         outputChars: 0,
       };
       const textOnly = Boolean(compat && !compat.images);
-      const pictures = textOnly && info?.images === true;
+      const pictures = textOnly && (compat?.pictures === true || info?.images === true);
       const leftOut = textOnly && hasToolImages(request.messages, lostWithoutImages(pictures));
       const updates = !compat && !thinkingOff && options.progressNotes !== false && info?.thinkingUpdates === true;
       const params = (withThinking: boolean) => {

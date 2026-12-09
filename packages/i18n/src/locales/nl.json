@@ -11093,6 +11093,7 @@
     "priceInShort": "Invoer",
     "priceOutShort": "Uitvoer",
     "priceUnit": "US$ per miljoen tokens",
+    "readsImages": "Leest afbeeldingen",
     "priceBoth": "Vul invoer en uitvoer in, of geen van beide.",
     "priceInvalid": "Gebruik een getal, zoals 0.50",
     "unpriced": "Een model zonder prijzen kost niets in budgetten: alleen de tokens worden geteld.",
