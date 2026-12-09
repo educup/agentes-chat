@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { channelTopic } from "@agenteschat/adapters";
-import { and, eq, schema } from "@agenteschat/db";
+import { and, eq, rowsOf, schema, sql } from "@agenteschat/db";
 import {
   addRunStep,
   cleanDeletedMessage,
@@ -258,6 +258,67 @@ test("only recorded sources redact ended history and live runs retain their sess
   expect(await t.db.select().from(schema.contextItems).where(eq(schema.contextItems.id, item.id))).toEqual([]);
   expect((await learnRun(t.engine.context, { orgId, runId: done.id })).skipped).toBe("deleted");
 });
+
+// The embedded database serves one connection, so run the lock regression on PostgreSQL.
+test.skipIf(!process.env.TEST_DATABASE_URL)(
+  "a concurrent step never deadlocks a reply saving the run transcript",
+  async () => {
+    const owner = browser(t);
+    await signUp(owner, "owner@example.com");
+    const { orgId, channelId, agentId } = await seedOrg(owner);
+    const trigger = await insertMessage(t.db, {
+      orgId,
+      channelId,
+      author: { type: "person", userId: await userId(owner) },
+      body: "start the run",
+    });
+    const [run] = await t.db
+      .insert(schema.agentRuns)
+      .values({
+        orgId,
+        channelId,
+        agentId,
+        triggerMessageId: trigger.id,
+        trigger: "mention",
+        hop: 0,
+        status: "running",
+      })
+      .returning();
+    if (!run) throw new Error("expected a run");
+    const replyHasStep = Promise.withResolvers<void>();
+    const otherSession = Promise.withResolvers<number>();
+    const reply = t.db.transaction(async (tx) => {
+      await addRunStep(tx, run, "context", {});
+      replyHasStep.resolve();
+      const pid = await otherSession.promise;
+      // Wait until the other insert is waiting on this transaction, not just queued in JavaScript.
+      for (let attempt = 0; attempt < 100; attempt++) {
+        const [row] = rowsOf<{ blocked: boolean }>(
+          await tx.execute(sql`select pg_backend_pid() = any(pg_blocking_pids(${pid}::int)) as blocked`),
+        );
+        if (row?.blocked) {
+          await tx
+            .update(schema.agentRuns)
+            .set({ transcript: { messages: [] } })
+            .where(eq(schema.agentRuns.id, run.id));
+          return;
+        }
+        await Bun.sleep(10);
+      }
+      throw new Error("the concurrent step never reached the run lock");
+    });
+    const other = t.db.transaction(async (tx) => {
+      await replyHasStep.promise;
+      const [row] = rowsOf<{ pid: number }>(await tx.execute(sql`select pg_backend_pid() as pid`));
+      if (!row) throw new Error("expected a PostgreSQL session");
+      otherSession.resolve(row.pid);
+      await addRunStep(tx, run, "context", {});
+    });
+    await Promise.all([reply, other]);
+    const steps = await t.db.select().from(schema.agentRunSteps).where(eq(schema.agentRunSteps.runId, run.id));
+    expect(steps.map((step) => step.seq).sort()).toEqual([1, 2]);
+  },
+);
 
 test("surviving inbox rows lose labels from a deleted root and late writes cannot restore the excerpt", async () => {
   const owner = browser(t);
