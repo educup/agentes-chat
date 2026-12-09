@@ -1,10 +1,6 @@
-import { brandStrings } from "./brand";
+import { brandLocale } from "./brand-locale";
 import type { AppLocale } from "./locale";
-import { fillPluralGaps, type LocaleStrings } from "./plurals";
-
-/** Prepare the same translation tree for eager resources and one-language downloads. */
-export const brandLocale = (code: AppLocale, strings: LocaleStrings): LocaleStrings =>
-  brandStrings(fillPluralGaps(code, strings));
+import type { LocaleStrings } from "./plurals";
 
 const json = (code: AppLocale, load: () => Promise<{ default: LocaleStrings }>) => () =>
   load().then((m) => brandLocale(code, m.default));
