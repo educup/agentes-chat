@@ -486,7 +486,16 @@ export const instanceQuery = (api: ApiClient) =>
   queryOptions({ queryKey: keys.instance, queryFn: () => api.system.instance(), staleTime: 60_000 });
 
 /** Whether this server has personal agents (ADR 0283 §11, its `api` 3 or later): "Para mim" shows only then. */
-export const usePersonalAgentsServed = () => servesPersonalAgents(useQuery(instanceQuery(useApi())).data);
+export const usePersonalAgentsServed = () => usePersonalAgentsSupport().served;
+
+/**
+ * The same with whether the server has answered yet (`known`): a screen reached by its address alone (a deep link)
+ * waits for it, and never creates on a server it hasn't confirmed, which would drop `scope` and make a workspace agent.
+ */
+export function usePersonalAgentsSupport() {
+  const instance = useQuery(instanceQuery(useApi()));
+  return { served: servesPersonalAgents(instance.data), known: instance.data !== undefined, failed: instance.isError };
+}
 export const channelsQuery = (api: ApiClient, orgId: string) =>
   queryOptions({
     queryKey: keys.channels(orgId),

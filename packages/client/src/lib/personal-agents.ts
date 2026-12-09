@@ -28,6 +28,13 @@ export const othersPersonalAgent = (a: Partial<Scoped> | null | undefined, reade
   isPersonalAgent(a) && !ownPersonalAgent(a, readerId);
 
 /**
+ * Whether the reader reads (and changes) this agent's memory: a personal agent's is its owner's alone, admins included
+ * (ADR 0283 §2, the server's `readsAgentMemory`); any other agent's as its page allows.
+ */
+export const readsMemoryOf = (a: Partial<Scoped> | null | undefined, readerId: string | null | undefined) =>
+  !othersPersonalAgent(a, readerId);
+
+/**
  * The reader's own personal agents, by name: the picker's "Seus agentes" group and the sidebar's section (ADR 0283
  * §12). Archived ones are not in the agent list.
  */

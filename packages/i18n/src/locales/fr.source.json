@@ -6499,6 +6499,12 @@
   "personalAgents.new.forTeamHint": {
     "value": "The team's agent, under the workspace's rules."
   },
+  "personalAgents.new.setupFailed": {
+    "value": "{{name}} was created, but its AI wasn't set: {{reason}}"
+  },
+  "personalAgents.new.unsupported": {
+    "value": "This server doesn't have personal agents yet."
+  },
   "sidebarFavorites.title": {
     "value": "Favorites"
   },

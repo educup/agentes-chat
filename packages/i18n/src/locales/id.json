@@ -2527,7 +2527,9 @@
       "forMe": "Hanya untukku",
       "forMeHint": "Hanya kamu yang bicara dengannya. Ia membaca yang kamu baca, di tempat yang kamu izinkan.",
       "forTeam": "Untuk workspace",
-      "forTeamHint": "Agen tim, dengan aturan workspace."
+      "forTeamHint": "Agen tim, dengan aturan workspace.",
+      "setupFailed": "{{name}} sudah dibuat, tapi AI-nya belum diatur: {{reason}}",
+      "unsupported": "Server ini belum punya agen pribadi."
     }
   },
   "sidebarFavorites": {

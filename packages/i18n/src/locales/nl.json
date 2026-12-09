@@ -2618,7 +2618,9 @@
       "forMe": "Alleen voor mij",
       "forMeHint": "Alleen jij praat ermee. Hij leest wat jij leest, waar jij het toestaat.",
       "forTeam": "Voor de workspace",
-      "forTeamHint": "De agent van het team, volgens de regels van de workspace."
+      "forTeamHint": "De agent van het team, volgens de regels van de workspace.",
+      "setupFailed": "{{name}} is gemaakt, maar de AI is niet ingesteld: {{reason}}",
+      "unsupported": "Deze server heeft nog geen persoonlijke agents."
     }
   },
   "sidebarFavorites": {

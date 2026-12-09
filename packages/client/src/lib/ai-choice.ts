@@ -197,10 +197,11 @@ export function aiChoiceRows(hub: AiHub | null | undefined, ctx: AiChoiceContext
       usable: true,
       selected: true,
     });
-  // A personal agent (ADR 0283 §8): its owner's plans, or the workspace's key when the admins lend it ("Chave do
-  // workspace", the default of its provider), never a named workspace key.
+  // A personal agent (ADR 0283 §8): its owner's own plans, or the workspace's key when the admins lend it ("Chave do
+  // workspace", the default of its provider); never someone else's account nor a named workspace key.
   if ((target.kind === "newAgent" || target.kind === "agent") && target.personal) {
     const defaultKey = hub?.keys.find((k) => k.isDefault);
+    for (let i = rows.length - 1; i >= 0; i--) if (rows[i]?.group === "others") rows.splice(i, 1);
     rows.push({
       key: "workspace",
       type: "workspace",

@@ -2706,7 +2706,9 @@
       "forMe": "Juste pour moi",
       "forMeHint": "Vous seul lui parlez. Il lit ce que vous lisez, là où vous le permettez.",
       "forTeam": "Pour l'espace",
-      "forTeamHint": "L'agent de l'équipe, selon les règles de l'espace."
+      "forTeamHint": "L'agent de l'équipe, selon les règles de l'espace.",
+      "setupFailed": "{{name}} a été créé, mais son IA n'a pas été configurée : {{reason}}",
+      "unsupported": "Ce serveur n'a pas encore d'agents personnels."
     }
   },
   "sidebarFavorites": {

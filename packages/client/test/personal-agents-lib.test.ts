@@ -4,6 +4,7 @@ import type { AiHub, AppNotification } from "../src/api/types";
 import { aiChoiceRows } from "../src/lib/ai-choice";
 import { agentDisplayName } from "../src/lib/audience";
 import { agentsByAnyHandle, mentionTarget } from "../src/lib/directory";
+import { agentGrammar } from "../src/lib/grammar";
 import { takenHandles } from "../src/lib/new-agent";
 import {
   othersPersonalAgent,
@@ -133,5 +134,31 @@ describe("the apps' personal agents (ADR 0283 phase 3)", () => {
     expect(personal[0]?.apiKey?.id).toBe("k1");
     const team = aiChoiceRows(hub, { ...ctx, target: { kind: "newAgent" } });
     expect(team.map((r) => r.key)).toEqual(["key:k1", "key:k2"]);
+  });
+});
+
+describe("phase 3 review", () => {
+  test("its AI picker lists its owner's own plans and the workspace's key, never someone else's account", () => {
+    const account = (id: string, mine: boolean) =>
+      ({
+        id,
+        kind: "claude_code",
+        mine,
+        status: "active",
+        machineId: "m1",
+        usedBy: [],
+        rights: { canUse: true },
+        permissions: { use: { mode: "everyone" } },
+      }) as unknown as AiHub["accounts"][number];
+    const key = { id: "k1", label: "k1", provider: "anthropic", isDefault: true } as unknown as AiHub["keys"][number];
+    const hub = { accounts: [account("theirs", false), account("mine", true)], keys: [key] } as unknown as AiHub;
+    const rows = aiChoiceRows(hub, { viewerId: "ana", current: null, target: { kind: "newAgent", personal: true } });
+    expect(rows.map((r) => r.key)).toEqual(["mine", "workspace"]);
+  });
+
+  test("a labeled name keeps the agent's own gender, not its owner's", () => {
+    expect(agentGrammar("Lia (de Bruno)").context).toBe("female");
+    expect(agentGrammar("Max (de Ana)").context).toBeUndefined();
+    expect(agentGrammar("Lia", "Lia (de Bruno)")).toEqual({ name: "Lia (de Bruno)", context: "female" });
   });
 });

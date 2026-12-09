@@ -2701,7 +2701,9 @@
       "forMe": "Solo para mí",
       "forMeHint": "Solo tú hablas con él. Lee lo que tú lees, donde lo permitas.",
       "forTeam": "Para el workspace",
-      "forTeamHint": "El agente del equipo, con las reglas del workspace."
+      "forTeamHint": "El agente del equipo, con las reglas del workspace.",
+      "setupFailed": "{{name}} se creó, pero no se configuró su IA: {{reason}}",
+      "unsupported": "Este servidor aún no tiene agentes personales."
     }
   },
   "sidebarFavorites": {

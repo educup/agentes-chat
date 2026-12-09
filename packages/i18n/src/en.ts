@@ -2877,6 +2877,10 @@ export const en = {
       forMeHint: "Only you talk to it. It reads what you read, where you let it.",
       forTeam: "For the workspace",
       forTeamHint: "The team's agent, under the workspace's rules.",
+      /** It was made, but setting its plan failed: "Try again" sets only its AI. */
+      setupFailed: "{{name}} was created, but its AI wasn't set: {{reason}}",
+      /** "Just for me" opened (a link) on a server without personal agents. */
+      unsupported: "This server doesn't have personal agents yet.",
     },
   },
   /** Favoritos (ADR 0260): people, agents and channels the person keeps on top of the sidebar, by name. */

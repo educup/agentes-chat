@@ -2751,6 +2751,8 @@ export const ptBR = {
       forMeHint: "Só você fala com ele. Ele lê o que você lê, onde você deixar.",
       forTeam: "Para o workspace",
       forTeamHint: "O agente da equipe, com as regras do workspace.",
+      setupFailed: "{{name}} foi criado, mas a IA não foi configurada: {{reason}}",
+      unsupported: "Este servidor ainda não tem agentes pessoais.",
     },
   },
   /** Favoritos (ADR 0260): pessoas, agentes e canais que a pessoa deixa no topo da barra lateral, pelo nome. */

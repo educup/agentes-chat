@@ -2527,7 +2527,9 @@
       "forMe": "仅限自己",
       "forMeHint": "只有你能和它对话。它在你允许的地方读取你能读的内容。",
       "forTeam": "用于工作区",
-      "forTeamHint": "团队的智能体，遵循工作区的规则。"
+      "forTeamHint": "团队的智能体，遵循工作区的规则。",
+      "setupFailed": "已创建 {{name}}，但未能设置它的 AI：{{reason}}",
+      "unsupported": "此服务器还没有个人智能体。"
     }
   },
   "sidebarFavorites": {
