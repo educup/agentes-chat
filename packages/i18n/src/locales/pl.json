@@ -18615,7 +18615,6 @@
     },
     "org": {
       "createInviteOnly": "Nowe przestrzenie robocze wymagają na razie zaproszenia.",
-      "createOwnerOnly": "Tylko właściciel serwera może tworzyć obszary robocze. Poproś administratora obszaru roboczego o zaproszenie.",
       "createUnconfirmed": "Najpierw otwórz link, który wysłaliśmy na Twój e-mail. Potem utwórz przestrzeń roboczą.",
       "membersFull": "Wszystkie miejsca w tej przestrzeni roboczej są teraz zajęte. Poproś osobę, która cię zaprosiła, o zwolnienie miejsca.",
       "deleting": "Ta przestrzeń robocza jest usuwana.",
@@ -23379,6 +23378,7 @@
     "disconnect": "Odłącz {{name}}",
     "plan": "Plany, za które płacisz, nie będą odnawiane. Nic nie zostanie zwrócone.",
     "serverOwner": "To ty skonfigurowałeś ten serwer. Jego własne ustawienia nie będą tu miały właściciela, tylko w jego środowisku.",
+    "workspaceCreationRestricted": "Po usunięciu konta nikt nie będzie mógł tworzyć obszarów roboczych bez zgody na wcześniejszy dostęp.",
     "blockers": "Zanim będziesz mógł je usunąć",
     "soleOwner": "Jesteś jedynym właścicielem {{name}}. Nadaj komuś innemu rolę właściciela albo usuń {{name}}.",
     "soleOwnerOutside": "Jesteś jedynym właścicielem {{name}}, a pozostałe osoby to współpracownicy zewnętrzni, którzy nie mogą być właścicielami. Zaproś członka i nadaj mu rolę właściciela albo usuń {{name}}.",

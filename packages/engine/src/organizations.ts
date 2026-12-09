@@ -302,7 +302,6 @@ export function assertInviting(membership: Membership) {
  * Billing holds refuse nobody, but one person
  * owns at most one workspace waiting for its first plan (`org.create_unpaid`, with that workspace's id); one being
  * deleted waits for none, so restoring it is what checks that.
- * An owner-only workspace policy refuses anyone else with `org.create_owner_only` before making anything.
  * With `needsAllowance` (`needsWorkspaceAllowance`) early access must have allowed the account, else
  * `org.create_invite_only` and nothing is made. An allowed account's first workspace is recorded on its invitation.
  * `holdForPayment`: the workspace starts on the `payment` hold (ADR 0079), with no audit row or notification.
@@ -318,10 +317,6 @@ export async function createOrganization(
 ) {
   if (input.mode !== undefined && !isWorkspaceMode(input.mode))
     throw new ValidationError(`mode must be one of ${WORKSPACE_MODES.join(", ")}`);
-  if (options.policy?.ownerOnly) await requireWorkspaceCreationOwner(db, userId);
-  const needsAllowance = options.policy
-    ? await needsWorkspaceAllowance(db, userId, options.policy)
-    : options.needsAllowance;
   const made = await db.transaction(async (tx) => {
     // One create at a time per person, checked after the lock: two at once would both start waiting for a plan. A
     // deletion of the account waits for this workspace, or this finds the account gone (a cached session cookie
@@ -337,13 +332,16 @@ export async function createOrganization(
       .orderBy(asc(organizations.createdAt));
     if (theirs.some((o) => refusesNewWorkspace(o.standing)) || (await accountClosed(tx, userId)))
       throw new ForbiddenError("You can't create a workspace right now", "org.create_refused", cloudNotice());
-    if (needsAllowance && !(await hasWorkspaceAllowance(tx, userId)))
-      throw new ForbiddenError("New workspaces need an invitation for now", "org.create_invite_only");
     if (options.onboarding) {
       // A second create at the same time (a double submit, another tab) waited on the lock and finds this one.
       const [open] = await unfinishedWorkspaces(tx, userId);
       if (open) return { ...open, existing: true };
     }
+    const needsAllowance = options.policy
+      ? await needsWorkspaceAllowance(tx, userId, options.policy)
+      : options.needsAllowance;
+    if (needsAllowance && !(await hasWorkspaceAllowance(tx, userId)))
+      throw new ForbiddenError("New workspaces need an invitation for now", "org.create_invite_only");
     const unpaid = theirs.find((o) => o.role === "owner" && waitsForPlan(o.standing));
     if (unpaid)
       throw new ForbiddenError("You already have a workspace waiting for a plan", "org.create_unpaid", {
@@ -502,7 +500,7 @@ export async function countUsers(db: Database): Promise<number> {
 }
 
 /** The installation's first account: the person who set it up. */
-export async function installOwner(db: Database): Promise<string | null> {
+export async function installOwner(db: Executor): Promise<string | null> {
   const [first] = await db.select({ id: users.id }).from(users).orderBy(asc(users.createdAt), asc(users.id)).limit(1);
   return first?.id ?? null;
 }
@@ -514,7 +512,7 @@ export async function installOwner(db: Database): Promise<string | null> {
  * these settings here (the server's environment still does), until no account is left and the next first account
  * is pinned.
  */
-export async function pinnedOwner(db: Database): Promise<string | null> {
+export async function pinnedOwner(db: Executor): Promise<string | null> {
   const [row] = await db
     .select({ owner: instanceTelemetry.ownerUserId })
     .from(instanceTelemetry)
@@ -594,7 +592,7 @@ export async function isSignupAllowed(db: Database, email: string, policy: Signu
 
 /** What decides who may create a workspace (ADR 0078). */
 export interface WorkspacePolicy {
-  /** `WORKSPACE_CREATION=owner` takes precedence over sign-up mode and early access. */
+  /** `WORKSPACE_CREATION=owner` requires early-access allowance for everyone except the pinned owner. */
   ownerOnly?: boolean;
   /** agentes.chat Cloud, whose provisioner gives every workspace a computer that costs money (ADR 0056 §10). */
   paidMachines: boolean;
@@ -602,23 +600,15 @@ export interface WorkspacePolicy {
   allowSignup: boolean;
 }
 
-/**
- * Whether making a workspace needs the account allowed by early access (ADR 0078 §4): on agentes.chat Cloud, where
- * every workspace gets a paid computer, while sign-up is by invitation only, for everyone but the installation's owner.
- */
-export async function needsWorkspaceAllowance(db: Database, userId: string, policy: WorkspacePolicy) {
-  if (policy.ownerOnly || !policy.paidMachines || policy.allowSignup) return false;
-  if ((await signupMode(db)).mode === "open") return false;
+/** Only the pinned owner is exempt when owner mode or Cloud's invitation-only policy requires early access. */
+export async function needsWorkspaceAllowance(db: Executor, userId: string, policy: WorkspacePolicy) {
+  if (!policy.ownerOnly) {
+    if (!policy.paidMachines || policy.allowSignup || (await signupMode(db)).mode === "open") return false;
+  }
   return userId !== (await pinnedOwner(db));
 }
 
-export async function requireWorkspaceCreationOwner(db: Database, userId: string) {
-  if ((await pinnedOwner(db)) !== userId)
-    throw new ForbiddenError("Only the server owner can create workspaces", "org.create_owner_only");
-}
-
-export async function canCreateWorkspace(db: Database, userId: string, policy: WorkspacePolicy) {
-  if (policy.ownerOnly) return (await pinnedOwner(db)) === userId;
+export async function canCreateWorkspace(db: Executor, userId: string, policy: WorkspacePolicy) {
   return !(await needsWorkspaceAllowance(db, userId, policy)) || (await hasWorkspaceAllowance(db, userId));
 }
 

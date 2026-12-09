@@ -507,7 +507,7 @@ export interface User {
    * This account may create a workspace under the server's workspace policy (ADR 0078). Other checks apply on creation.
    */
   canCreateWorkspace?: boolean;
-  /** The server reserves workspace creation for the installation's owner. */
+  /** The server requires its installation owner or operator-approved early access to create workspaces. */
   workspaceCreationBlocked?: "owner_only";
   /** They deleted this account: the apps show only its waiting screen. `dueAt` is null once the date passed. */
   deletion?: { dueAt: string | null; requestedAt: string | null };
@@ -642,6 +642,8 @@ export interface AccountDeletionPlan {
   staysBehind: { orgId: string; kind: "key" | "connection" | "mailbox"; name: string }[];
   /** I set up this server: its own settings will have no owner here, only in its environment (ADR 0073). */
   serverOwner: boolean;
+  /** The installation owner is deleting their account while owner-only workspace creation is enabled. */
+  workspaceCreationRestricted?: true;
 }
 
 /** Where a workspace's onboarding stands. */

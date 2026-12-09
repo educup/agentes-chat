@@ -367,7 +367,7 @@ function FirstRunStep({ pushed }: { pushed: PushedStep | undefined }) {
       <AuthScaffold
         sky="low"
         title={t("apps.consent.error.noWorkspace")}
-        subtitle={t("errors.org.createOwnerOnly")}
+        subtitle={t("onboarding.workspace.inviteOnly")}
         footer={leaveAccount}
       />
     );

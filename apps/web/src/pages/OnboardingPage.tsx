@@ -687,7 +687,7 @@ export function OnboardingPage({ returned = null }: { returned?: ConnectReturn |
         box: (
           <Box
             title={t(leaveTo ? "shell.newWorkspace" : "apps.consent.error.noWorkspace")}
-            lead={t("errors.org.createOwnerOnly")}
+            lead={t("onboarding.workspace.inviteOnly")}
           />
         ),
       };

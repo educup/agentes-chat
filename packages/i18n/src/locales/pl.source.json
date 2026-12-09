@@ -42647,9 +42647,6 @@
   "errors.org.createInviteOnly": {
     "value": "New workspaces need an invitation for now."
   },
-  "errors.org.createOwnerOnly": {
-    "value": "Only the server owner can create workspaces. Ask a workspace admin to invite you."
-  },
   "errors.org.createUnconfirmed": {
     "value": "Open the link we sent to your email first. Then create the workspace."
   },
@@ -53886,6 +53883,9 @@
   },
   "deleteAccount.serverOwner": {
     "value": "You set up this server. Its own settings will have no owner here, only in its environment."
+  },
+  "deleteAccount.workspaceCreationRestricted": {
+    "value": "After you delete your account, nobody can create workspaces without early-access approval."
   },
   "deleteAccount.blockers": {
     "value": "Before you can delete it"

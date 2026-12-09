@@ -18156,8 +18156,6 @@ export const ptBR = {
     },
     org: {
       createInviteOnly: "Novos workspaces precisam de convite por enquanto.",
-      createOwnerOnly:
-        "Só quem é dono do servidor pode criar workspaces. Peça a um administrador de workspace para convidar você.",
       createUnconfirmed: "Abra primeiro o link que mandamos para seu e-mail. Depois, crie o workspace.",
       membersFull:
         "Todas as vagas deste workspace estão ocupadas agora. Peça a quem convidou você para abrir uma vaga.",
@@ -23148,6 +23146,8 @@ export const ptBR = {
     disconnect: "Desconectar {{name}}",
     plan: "Os planos que você paga param de renovar. Nada é reembolsado.",
     serverOwner: "Você instalou este servidor. As configurações dele vão ficar sem dono aqui, só no ambiente dele.",
+    workspaceCreationRestricted:
+      "Depois que você apagar sua conta, ninguém poderá criar workspaces sem aprovação de acesso antecipado.",
     blockers: "Antes de apagar",
     soleOwner: "Você é a única pessoa dona de {{name}}. Torne outra pessoa dona, ou apague {{name}}.",
     soleOwnerOutside:

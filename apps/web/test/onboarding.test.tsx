@@ -1832,7 +1832,9 @@ describe("the first question's other cases (ADR 0162)", () => {
     });
     await open(state);
     expect(heading()).toBe("Você ainda não está em um workspace");
-    expect(document.querySelector(".onbx__lead")?.textContent).toContain("Peça a um administrador");
+    expect(document.querySelector(".onbx__lead")?.textContent).toContain(
+      "Novos workspaces precisam de convite por enquanto.",
+    );
     expect(screen().queryByRole("button", { name: /^Continuar/ })).toBeNull();
     expect(state.calls.filter((c) => c.method === "orgs.create")).toEqual([]);
   });

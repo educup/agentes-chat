@@ -26,6 +26,7 @@ import {
   githubAppInstallable,
   HOST_LOGO_PATH,
   hasPassword,
+  hasWorkspaceAllowance,
   hostLook,
   INVITE_CHOICES_MAX,
   invitationLogoFile,
@@ -57,7 +58,6 @@ import {
   requestReset,
   requireOwnerToDelete,
   requirePermission,
-  requireWorkspaceCreationOwner,
   resolvePermissions,
   restoreAccount,
   restoreWorkspace,
@@ -230,7 +230,8 @@ const Me = z
           "Whether this account may create a workspace under the server's workspace policy (ADR 0078). A pending account deletion also makes this false. Other checks still apply on creation.",
       }),
       workspaceCreationBlocked: z.literal("owner_only").optional().openapi({
-        description: "This server reserves workspace creation for the installation's owner.",
+        description:
+          "This server requires its installation owner or operator-approved early access to create workspaces.",
       }),
       deletion: z
         .object({
@@ -301,6 +302,16 @@ export function accountRoutes(deps: AppDeps) {
       memberships.flatMap((m) => (m.standing?.deletionDueAt ? [m.orgId] : [])),
     );
     const now = Date.now();
+    const confirmation = emailConfirmation({
+      emailDelivers: deps.adapters.email.delivers === true,
+      verified,
+      workspaces: memberships.length,
+    });
+    const waitingForConfirmation =
+      config.WORKSPACE_CREATION === "owner" &&
+      !creates &&
+      confirmation === "required" &&
+      (await hasWorkspaceAllowance(db, user.id, { requireConfirmed: false }));
     return {
       user: {
         id: user.id,
@@ -309,11 +320,7 @@ export function accountRoutes(deps: AppDeps) {
         image: account.image,
         hasPassword: password,
         emailVerified: verified,
-        emailConfirmation: emailConfirmation({
-          emailDelivers: deps.adapters.email.delivers === true,
-          verified,
-          workspaces: memberships.length,
-        }),
+        emailConfirmation: confirmation,
         emailUndelivered: account.emailUndelivered,
         confirmsOnThisMac: onThisMac,
         locale: account.locale,
@@ -322,7 +329,7 @@ export function accountRoutes(deps: AppDeps) {
         productAnalytics: account.productAnalytics ?? !asks,
         productAnalyticsAsk: account.productAnalytics === null && asks,
         canCreateWorkspace: creates && !account.deletionDueAt,
-        ...(config.WORKSPACE_CREATION === "owner" && !creates
+        ...(config.WORKSPACE_CREATION === "owner" && !creates && !waitingForConfirmation
           ? { workspaceCreationBlocked: "owner_only" as const }
           : {}),
         ...(account.deletionDueAt
@@ -1258,6 +1265,10 @@ export function accountRoutes(deps: AppDeps) {
               description:
                 "They set up this server: its own settings will have no owner here, only in its environment (ADR 0073).",
             }),
+            workspaceCreationRestricted: z.literal(true).optional().openapi({
+              description:
+                "Deleting this installation owner leaves workspace creation restricted to accounts with early-access allowance until the policy changes or a new installation owner is pinned.",
+            }),
           }),
         ),
         401: errors[401],
@@ -1281,6 +1292,9 @@ export function accountRoutes(deps: AppDeps) {
               : { ...org, ...contents.get(org.id) },
           ),
           serverOwner: owner === user.id,
+          ...(owner === user.id && config.WORKSPACE_CREATION === "owner"
+            ? { workspaceCreationRestricted: true as const }
+            : {}),
         },
         200,
       );
@@ -1711,7 +1725,7 @@ export function accountRoutes(deps: AppDeps) {
       security,
       summary: "Create an organization (you become its owner)",
       description:
-        "Its owner sets it up in the onboarding, already past its first step (`onboarding` in `GET /me` until `PATCH …/onboarding` says it's finished, or `finished` here). While they have one they haven't finished, that one comes back (200) instead of a new one, so a stale tab or a second press makes no other, even one waiting for its first plan; `timezone`, `memberTimezone` and `finished` apply to it as they would to a new one. The answer says where it opens (`rightHandId`) and carries `GET /me` as it is now, so an app opens it without asking again. 403 `org.create_refused` while your account is blocked or you are in a workspace suspended or on a hold the billing service didn't set; 403 `org.create_unpaid` (`params.orgId`) while you own a workspace waiting for its first plan; 403 `org.create_owner_only` under `WORKSPACE_CREATION=owner` unless you are the installation’s owner; 403 `org.create_invite_only` on agentes.chat Cloud while sign-up is by invitation, unless early access allowed the person's account and its address is confirmed (ADR 0078). 403 `org.create_unconfirmed` on a server that sends email, for an account in no workspace whose address was never confirmed (`emailConfirmation` `required` in `GET /me`, ADR 0006). With BILLING_HOLD_NEW_WORKSPACES it starts on the `payment` hold (ADR 0079). 429 after 10 tries in a day; 401 once your account is deleted.",
+        "Its owner sets it up in the onboarding, already past its first step (`onboarding` in `GET /me` until `PATCH …/onboarding` says it's finished, or `finished` here). While they have one they haven't finished, that one comes back (200) instead of a new one, so a stale tab or a second press makes no other, even one waiting for its first plan; `timezone`, `memberTimezone` and `finished` apply to it as they would to a new one. The answer says where it opens (`rightHandId`) and carries `GET /me` as it is now, so an app opens it without asking again. 403 `org.create_refused` while your account is blocked or you are in a workspace suspended or on a hold the billing service didn't set; 403 `org.create_unpaid` (`params.orgId`) while you own a workspace waiting for its first plan; 403 `org.create_invite_only` under `WORKSPACE_CREATION=owner` or on agentes.chat Cloud while sign-up is by invitation, unless you are the installation's owner or early access allowed your account and confirmed address (ADR 0078). 403 `org.create_unconfirmed` on a server that sends email, for an account in no workspace whose address was never confirmed (`emailConfirmation` `required` in `GET /me`, ADR 0006). With BILLING_HOLD_NEW_WORKSPACES it starts on the `payment` hold (ADR 0079). 429 after 10 tries in a day; 401 once your account is deleted.",
       request: {
         body: body(
           z.object({
@@ -1752,7 +1766,12 @@ export function accountRoutes(deps: AppDeps) {
           workspaces: memberships.length,
         });
         if (asked === "required") {
-          if (config.WORKSPACE_CREATION === "owner") await requireWorkspaceCreationOwner(db, userId);
+          if (
+            config.WORKSPACE_CREATION === "owner" &&
+            !(await canCreateWorkspace(db, userId, workspacePolicy(config)))
+          ) {
+            return apiError(c, 403, "org.create_invite_only", "New workspaces need an invitation for now");
+          }
           return apiError(c, 403, "org.create_unconfirmed", "Open the link we sent to your email first.");
         }
       }

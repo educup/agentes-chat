@@ -153,6 +153,7 @@ function Consent({ t, requestId }: { t: TFunction; requestId: string }) {
     );
   }
   if (consent.data.workspaces.length === 0) {
+    const ownerOnly = user?.workspaceCreationBlocked === "owner_only";
     return (
       <Card padded as="div" className="consent">
         <EmptyState
@@ -160,21 +161,14 @@ function Consent({ t, requestId }: { t: TFunction; requestId: string }) {
           icon="home"
           title={t("apps.consent.error.noWorkspace")}
           actions={
-            user && user.canCreateWorkspace !== false ? (
+            user && !ownerOnly ? (
               <Button asChild variant="primary">
                 <Link to="/onboarding">{t("apps.consent.error.createWorkspace")}</Link>
               </Button>
             ) : undefined
           }
         >
-          {user &&
-            t(
-              user.workspaceCreationBlocked
-                ? "errors.org.createOwnerOnly"
-                : user.canCreateWorkspace === false
-                  ? "onboarding.workspace.inviteOnly"
-                  : "apps.consent.error.noWorkspaceText",
-            )}
+          {user && t(ownerOnly ? "onboarding.workspace.inviteOnly" : "apps.consent.error.noWorkspaceText")}
         </EmptyState>
       </Card>
     );

@@ -154,14 +154,21 @@ export async function recordFirstWorkspace(tx: Executor, userId: string, orgId: 
 /**
  * Early access allowed the account to make workspaces: an invitation is bound to it (used), not revoked, and its
  * address is confirmed. Anyone can sign up with an address that isn't theirs (a pending workspace invitation or open
- * mode lets it in unconfirmed), and allowing an address binds whichever account holds it.
+ * mode lets it in unconfirmed), and allowing an address binds whichever account holds it. Only the confirmation
+ * screen may check for an invitation before the address is confirmed.
  */
-export async function hasWorkspaceAllowance(db: Executor, userId: string) {
+export async function hasWorkspaceAllowance(db: Executor, userId: string, { requireConfirmed = true } = {}) {
   const [row] = await db
     .select({ id: invitations.id })
     .from(invitations)
     .innerJoin(users, eq(users.id, invitations.userId))
-    .where(and(eq(invitations.userId, userId), isNull(invitations.revokedAt), eq(users.emailVerified, true)))
+    .where(
+      and(
+        eq(invitations.userId, userId),
+        isNull(invitations.revokedAt),
+        requireConfirmed ? eq(users.emailVerified, true) : undefined,
+      ),
+    )
     .limit(1);
   return row !== undefined;
 }
@@ -225,17 +232,12 @@ const noteInvited = (tx: Executor, email: string, now: Date) =>
     .set({ invitedAt: sql`coalesce(${waitlistEntries.invitedAt}, ${now.toISOString()}::timestamptz)` })
     .where(eq(waitlistEntries.email, email));
 
-interface EarlyAccessMail {
-  publicUrl: string;
-  workspaceOwnerOnly?: boolean;
-}
-
 /**
  * Sends the address its link: a new invitation, or the same one again with a new token (the old link stops working
  * at once), 14 more days and no revocation. Claimed by one conditional upsert, so two calls at once send one email;
  * null when it was not claimed (used, or sent in the last 2 minutes). The waiting list notes the first invitation.
  */
-async function claimSend(tx: Executor, email: string, locale: EmailLocale, mail: EarlyAccessMail, now: Date) {
+async function claimSend(tx: Executor, email: string, locale: EmailLocale, publicUrl: string, now: Date) {
   const token = randomToken(32);
   const fresh = { tokenHash: sha256(token), sentAt: now, expiresAt: expiresAfter(now) };
   const [claimed] = await tx
@@ -260,9 +262,8 @@ async function claimSend(tx: Executor, email: string, locale: EmailLocale, mail:
       kind: "early_access",
       locale: emailLocale(claimed.locale),
       email,
-      url: `${mail.publicUrl.replace(/\/$/, "")}/signup?email=${encodeURIComponent(email)}&access=${token}`,
+      url: `${publicUrl.replace(/\/$/, "")}/signup?email=${encodeURIComponent(email)}&access=${token}`,
       days: EARLY_ACCESS_TTL_DAYS,
-      ...(mail.workspaceOwnerOnly ? { accountOnly: true as const } : {}),
     },
   });
   return claimed;
@@ -280,7 +281,7 @@ async function allowAccount(
   email: string,
   account: { id: string; blockedAt: Date | null },
   locale: EmailLocale,
-  mail: EarlyAccessMail,
+  publicUrl: string,
   now: Date,
 ) {
   const used = {
@@ -303,12 +304,12 @@ async function allowAccount(
     .returning({ id: invitations.id, sends: invitations.sends });
   if (!allowed) return null;
   await noteInvited(tx, email, now);
-  if (!account.blockedAt && !mail.workspaceOwnerOnly) {
+  if (!account.blockedAt) {
     await queueEmail(tx, {
       orgId: null,
       key: `early-access:${allowed.id}:${allowed.sends}`,
       to: [email],
-      template: { kind: "early_access_allowed", locale, email, url: `${mail.publicUrl.replace(/\/$/, "")}/onboarding` },
+      template: { kind: "early_access_allowed", locale, email, url: `${publicUrl.replace(/\/$/, "")}/onboarding` },
     });
   }
   return allowed;
@@ -325,7 +326,7 @@ export type EarlyAccessResult = { email: string; outcome: EarlyAccessOutcome; in
  */
 export async function inviteEarlyAccess(
   db: Database,
-  input: { emails: string[]; locale?: EmailLocale; resend: boolean } & EarlyAccessMail,
+  input: { emails: string[]; locale?: EmailLocale; resend: boolean; publicUrl: string },
   now = new Date(),
 ): Promise<EarlyAccessResult[]> {
   if (input.emails.length > EARLY_ACCESS_INVITE_MAX)
@@ -365,10 +366,10 @@ export async function inviteEarlyAccess(
             .where(eq(waitlistEntries.email, email));
       const locale = emailLocale(account?.locale ?? row?.locale ?? entry?.locale ?? input.locale);
       if (account) {
-        const allowed = await allowAccount(tx, email, account, locale, input, now);
+        const allowed = await allowAccount(tx, email, account, locale, input.publicUrl, now);
         return allowed ? { outcome: "allowed", invitationId: allowed.id } : { outcome: "signed_up", ...id };
       }
-      const claimed = await claimSend(tx, email, locale, input, now);
+      const claimed = await claimSend(tx, email, locale, input.publicUrl, now);
       if (!claimed) return { outcome: "recent", ...id };
       return { outcome: row ? "resent" : "invited", invitationId: claimed.id };
     });
@@ -381,16 +382,16 @@ export async function inviteEarlyAccess(
  * Sends one invitation again, unless it went out in the last 2 minutes (`sent: false`). When its address has an
  * account by now, no link goes: the account is allowed instead (`allowed`), also with `sent: false`.
  */
-export async function resendEarlyAccess(db: Database, id: string, mail: EarlyAccessMail, now = new Date()) {
+export async function resendEarlyAccess(db: Database, id: string, publicUrl: string, now = new Date()) {
   return db.transaction(async (tx) => {
     const row = await invitationById(tx, id, now);
     if (row.usedAt) throw new ConflictError("This invitation was used: its account exists", "early_access.used");
     const account = await accountOf(tx, row.email);
     if (account) {
-      await allowAccount(tx, row.email, account, emailLocale(account.locale ?? row.locale), mail, now);
+      await allowAccount(tx, row.email, account, emailLocale(account.locale ?? row.locale), publicUrl, now);
       return { invitation: await invitationById(tx, id, now), sent: false };
     }
-    const sent = !sentLately(row.sentAt, now) && (await claimSend(tx, row.email, row.locale, mail, now)) !== null;
+    const sent = !sentLately(row.sentAt, now) && (await claimSend(tx, row.email, row.locale, publicUrl, now)) !== null;
     return { invitation: sent ? await invitationById(tx, id, now) : row, sent };
   });
 }

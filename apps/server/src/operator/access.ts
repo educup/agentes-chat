@@ -116,8 +116,6 @@ export function registerOperatorAccess(api: OpenAPIHono, { db, config, emails }:
     };
   };
 
-  const inviteMail = { publicUrl: config.PUBLIC_URL, workspaceOwnerOnly: config.WORKSPACE_CREATION === "owner" };
-
   api.openapi(
     createRoute({
       method: "get",
@@ -136,7 +134,7 @@ export function registerOperatorAccess(api: OpenAPIHono, { db, config, emails }:
       tags,
       summary: "Open sign-up to everyone, or back to invitation only",
       description:
-        "Takes effect at once, with no restart. Setting the current mode changes nothing. On agentes.chat Cloud, while it is `invite`, only the accounts early access allowed make workspaces, as many as they like; `open` lets every account make workspaces, each with its own computer. With `WORKSPACE_CREATION=owner`, only the installation’s owner can create workspaces in either sign-up mode. Refused (409 `signup.host_computer`) to open while this server is its agents' computer (`HOST_COMPUTER_TOKEN`).",
+        "Takes effect at once, with no restart. Setting the current mode changes nothing. On agentes.chat Cloud, while it is `invite`, only the accounts early access allowed make workspaces, as many as they like; `open` lets every account make workspaces, each with its own computer. With `WORKSPACE_CREATION=owner`, the pinned owner and accounts allowed by early access with a confirmed address can create workspaces in either sign-up mode. Refused (409 `signup.host_computer`) to open while this server is its agents' computer (`HOST_COMPUTER_TOKEN`).",
       request: { body: body(z.object({ mode: z.enum(SIGNUP_MODES) })) },
       responses: {
         200: json(Signup),
@@ -254,8 +252,8 @@ export function registerOperatorAccess(api: OpenAPIHono, { db, config, emails }:
       method: "post",
       path: "/early-access/invitations",
       tags,
-      summary: "Invite addresses to early access",
-      description: `Each address, up to ${EARLY_ACCESS_INVITE_MAX}, gets an email with a link to sign up with that address only, valid ${EARLY_ACCESS_TTL_DAYS} days, in the language of its invitation, else of its waiting-list entry, else \`locale\`, else English. An address that has an account gets no link: the account is allowed at once, and an email in its language says so (none to a blocked account). An allowed account makes workspaces once its address is confirmed, unless workspace creation is reserved for the installation's owner. In owner-only mode, new invitations offer account creation and no workspace creation email goes to an existing account. One invitation per address: inviting it again sends the same invitation a new link (the old one stops working), unless \`resend\` is false. Answers come in the request's order, once per address. Outcomes: \`invalid_email\`, \`signed_up\` (its invitation made an account or allowed one already, so nothing went out), \`allowed\`, \`already_invited\` (with \`resend: false\`), \`recent\` (sent in the last 2 minutes, so nothing went out), \`resent\`, \`invited\`. Refused (409 \`early_access.no_email\`) on a server that sends no email.`,
+      summary: "Invite addresses to create an account and make workspaces",
+      description: `Each address, up to ${EARLY_ACCESS_INVITE_MAX}, gets an email with a link to sign up with that address only, valid ${EARLY_ACCESS_TTL_DAYS} days, in the language of its invitation, else of its waiting-list entry, else \`locale\`, else English. An address that has an account gets no link: the account is allowed at once, and an email in its language says so (none to a blocked account). An allowed account makes workspaces once its address is confirmed. One invitation per address: inviting it again sends the same invitation a new link (the old one stops working), unless \`resend\` is false. Answers come in the request's order, once per address. Outcomes: \`invalid_email\`, \`signed_up\` (its invitation made an account or allowed one already, so nothing went out), \`allowed\`, \`already_invited\` (with \`resend: false\`), \`recent\` (sent in the last 2 minutes, so nothing went out), \`resent\`, \`invited\`. Refused (409 \`early_access.no_email\`) on a server that sends no email.`,
       request: {
         body: body(
           z.object({
@@ -286,7 +284,7 @@ export function registerOperatorAccess(api: OpenAPIHono, { db, config, emails }:
     async (c) => {
       if (!emails) return noEmail(c);
       const input = c.req.valid("json");
-      return c.json({ results: await inviteEarlyAccess(db, { ...input, ...inviteMail }) }, 200);
+      return c.json({ results: await inviteEarlyAccess(db, { ...input, publicUrl: config.PUBLIC_URL }) }, 200);
     },
   );
 
@@ -336,7 +334,7 @@ export function registerOperatorAccess(api: OpenAPIHono, { db, config, emails }:
       path: "/early-access/invitations/{invitationId}/resend",
       tags,
       summary: "Send an invitation again, with a new link",
-      description: `The old link stops working, the invitation is no longer revoked and runs ${EARLY_ACCESS_TTL_DAYS} days from now. Within 2 minutes of the previous send nothing goes out (\`sent: false\`). When the address has an account by now, no link goes: the account is allowed at once and an email says so (except for blocked accounts or when workspace creation is owner-only), and the answer is the invitation, now \`signed_up\`, with \`sent: false\`. Refused (409) once it was used (\`early_access.used\`), and on a server that sends no email (\`early_access.no_email\`).`,
+      description: `The old link stops working, the invitation is no longer revoked and runs ${EARLY_ACCESS_TTL_DAYS} days from now. Within 2 minutes of the previous send nothing goes out (\`sent: false\`). When the address has an account by now, no link goes: the account is allowed at once and an email says so (none to a blocked account), and the answer is the invitation, now \`signed_up\`, with \`sent: false\`. Refused (409) once it was used (\`early_access.used\`), and on a server that sends no email (\`early_access.no_email\`).`,
       request: { params: InvitationParams },
       responses: {
         200: json(z.object({ invitation: Invitation, sent: z.boolean() }).openapi("OperatorInvitationResend")),
@@ -347,7 +345,7 @@ export function registerOperatorAccess(api: OpenAPIHono, { db, config, emails }:
     }),
     async (c) => {
       if (!emails) return noEmail(c);
-      const { invitation, sent } = await resendEarlyAccess(db, c.req.valid("param").invitationId, inviteMail);
+      const { invitation, sent } = await resendEarlyAccess(db, c.req.valid("param").invitationId, config.PUBLIC_URL);
       return c.json({ invitation: invitationJson(invitation), sent }, 200);
     },
   );
@@ -359,7 +357,7 @@ export function registerOperatorAccess(api: OpenAPIHono, { db, config, emails }:
       tags,
       summary: "Revoke an invitation",
       description:
-        "Its link stops working, and its account can make no more workspaces while sign-up is by invitation. The workspaces it made stay. Revoking again answers the same.",
+        "Its link stops working, and its account can make no more workspaces while sign-up is by invitation on agentes.chat Cloud or `WORKSPACE_CREATION=owner` requires the allowance. The workspaces it made stay. Revoking again answers the same.",
       request: { params: InvitationParams },
       responses: {
         200: json(z.object({ invitation: Invitation }).openapi("OperatorInvitationRevoke")),

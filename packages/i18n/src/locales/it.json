@@ -18027,7 +18027,6 @@
     },
     "org": {
       "createInviteOnly": "Per ora i nuovi spazi di lavoro richiedono un invito.",
-      "createOwnerOnly": "Solo il proprietario del server può creare spazi di lavoro. Chiedi a un amministratore di invitarti in uno spazio.",
       "createUnconfirmed": "Prima apri il link che abbiamo inviato alla tua email. Poi crea lo spazio di lavoro.",
       "membersFull": "Tutti i posti di questo spazio di lavoro sono occupati al momento. Chiedi a chi ti ha invitato di liberare un posto.",
       "deleting": "Questo spazio di lavoro è in eliminazione.",
@@ -22724,6 +22723,7 @@
     "disconnect": "Scollega {{name}}",
     "plan": "I piani che paghi non si rinnovano più. Nulla viene rimborsato.",
     "serverOwner": "Hai configurato tu questo server. Le sue impostazioni non avranno un proprietario qui, solo nel suo ambiente.",
+    "workspaceCreationRestricted": "Dopo l’eliminazione del tuo account, nessuno potrà creare spazi di lavoro senza l’approvazione per l’accesso anticipato.",
     "blockers": "Prima di poterlo eliminare",
     "soleOwner": "Sei l'unico Proprietario di {{name}}. Rendi Proprietario qualcun altro, oppure elimina {{name}}.",
     "soleOwnerOutside": "Sei l'unico Proprietario di {{name}}, e le altre persone lì sono collaboratori esterni, che non possono essere proprietari. Invita un membro e rendilo Proprietario, oppure elimina {{name}}.",

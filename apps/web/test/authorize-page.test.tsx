@@ -333,6 +333,19 @@ describe("/autorizar: an AI app asks to act as this person (ADR 0119)", () => {
     expect(within(page()).getByRole("link", { name: "Criar workspace" }).getAttribute("href")).toBe("/onboarding");
   });
 
+  test("an unconfirmed email can reach onboarding even when creation is unavailable", async () => {
+    const state = seedState();
+    if (!state.me) throw new Error("no me");
+    state.me.organizations = [];
+    state.me.user.canCreateWorkspace = false;
+    state.me.user.emailConfirmation = "required";
+    const { router } = await open((apps) => apps.addConsent(REQ, {}, { workspaces: [] }), state);
+    const link = within(page()).getByRole("link", { name: "Criar workspace" });
+    expect(link.getAttribute("href")).toBe("/onboarding");
+    await click(link);
+    expect(router.state.location.pathname).toBe("/onboarding");
+  });
+
   test("when the server reserves creation for its owner, directs a person with no workspace to an invitation", async () => {
     const state = seedState();
     if (!state.me) throw new Error("no me");
@@ -340,7 +353,7 @@ describe("/autorizar: an AI app asks to act as this person (ADR 0119)", () => {
     state.me.user.canCreateWorkspace = false;
     state.me.user.workspaceCreationBlocked = "owner_only";
     await open((apps) => apps.addConsent(REQ, {}, { workspaces: [] }), state);
-    expect(page().textContent).toContain("Peça a um administrador");
+    expect(page().textContent).toContain("Novos workspaces precisam de convite por enquanto.");
     expect(within(page()).queryByRole("link", { name: "Criar workspace" })).toBeNull();
   });
 

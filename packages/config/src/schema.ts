@@ -292,7 +292,7 @@ export const envVars = {
   WORKSPACE_CREATION: {
     schema: z.enum(["anyone", "owner"]).default("anyone"),
     description:
-      "Who can create a workspace: anyone (default, the server's usual rules) or owner (only the installation's first account, even when sign-up is open).",
+      "Who can create a workspace: anyone (default, the server's usual rules) or owner (the pinned installation owner and confirmed accounts with operator-approved early access, even when sign-up is open).",
     section: "Sign-in",
   },
   OWNER_CLAIM_SHA256: {

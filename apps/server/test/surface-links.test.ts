@@ -576,6 +576,44 @@ test("owner-only workspace creation disables new accounts on the surface, even w
   expect(await t.db.select().from(schema.users).where(eq(schema.users.email, email))).toEqual([]);
 });
 
+test("owner-only workspace creation still lets an existing member link from the surface", async () => {
+  const member = browser(t);
+  const email = "surface-member@example.com";
+  await signUp(member, email);
+  const [account] = await t.db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, email));
+  if (!account) throw new Error("missing member");
+  await t.db.insert(schema.organizationMembers).values({ orgId: anaOrg, userId: account.id, role: "member" });
+
+  const config = { ...t.config, WORKSPACE_CREATION: "owner" as const };
+  const fetch = operatorFetch({
+    db: t.db,
+    config,
+    version: "test",
+    log: createLogger("error"),
+    surface: { ...t.services, config },
+  });
+  if (!fetch) throw new Error("no listener");
+  const asked = await fetch(
+    new Request(`http://127.0.0.1${SURFACE_PREFIX}/link-requests`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${BRIDGE}` },
+      body: JSON.stringify({
+        email,
+        externalId: "sender-owner-mode-member",
+        display: "+1 555 0188",
+        profileName: null,
+      }),
+    }),
+  );
+  expect(asked.status).toBe(202);
+  const { digits } = (await asked.json()) as { digits: string };
+  const [link] = (await list(member)).links;
+  expect(link).toMatchObject({ status: "pending", asked: true });
+  const confirmed = await member(`/api/app/me/surface-links/${link?.id}/confirm`, { json: { digits } });
+  expect(confirmed.status).toBe(200);
+  expect(await confirmed.json()).toMatchObject({ status: "active", orgId: anaOrg, asked: false });
+});
+
 test("a new account from the surface: the emailed code makes it as a sign-up does, linked, with a workspace of its own", async () => {
   const NEW = "nova.conta@example.com";
   const code = async () =>

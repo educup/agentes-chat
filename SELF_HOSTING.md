@@ -928,7 +928,7 @@ ones a self-hosted instance usually touches:
 | `TS_EXTRA_ARGS` | | More `tailscale up` flags. The setup puts `--advertise-tags` here for an OAuth client secret. |
 | `TAILSCALE_FUNNEL` | `false` | `true` opens the instance to the internet at the same address (What needs a public URL). Only `true` or `false`. |
 | `ALLOW_SIGNUP` | `false` | `true` lets anyone create an account. |
-| `WORKSPACE_CREATION` | `anyone` | `owner` reserves workspace creation for the installation's owner, even while sign-up is open. |
+| `WORKSPACE_CREATION` | `anyone` | `owner` limits workspace creation to the pinned installation owner and confirmed accounts with operator-approved early access, even while sign-up is open. |
 | `OWNER_CLAIM_SHA256` | | While no account exists, only the owner link made with it creates the first one (Sign-up, below). `OWNER_KEY_SHA256` is the desktop app's. |
 | `TRUSTED_PROXIES` | | Public proxies in front of your proxy, or of the app, such as Cloudflare's ranges (see nginx above). `X-Forwarded-For` counts only from these, loopback and private networks. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | | "Sign in with Google", redirect URI `{PUBLIC_URL}/api/auth/callback/google`. `GITHUB_*` and `APPLE_*` work the same way. |
@@ -2020,7 +2020,9 @@ only while it does. Taking control of an agent's desktop or opening its terminal
 user: in the default install only the person who paired the computer can, and with `--system` admins
 and the agent's owner can, but only its owner while the agent thinks with their plan.
 
-**Several workspaces on one server, each with its own AI accounts.** One server holds any number of workspaces. With the default `WORKSPACE_CREATION=anyone`, an invited person can make one of their own. Set `WORKSPACE_CREATION=owner` to reserve creation for the installation's pinned owner, the first account that set it up. Everyone else needs a workspace invitation, even if `ALLOW_SIGNUP=true`, the operator opens sign-up live, or an early-access invitation allowed their account. Existing workspaces and memberships stay in place. Keep sign-up invitation-only too if you want every new account to be invited.
+**Several workspaces on one server, each with its own AI accounts.** With the default `WORKSPACE_CREATION=anyone`, an invited person on a self-hosted server can make a workspace. Set `WORKSPACE_CREATION=owner` to limit creation to the installation's pinned owner, the first account that set it up, and people with confirmed addresses approved through the optional operator API's early-access invitations. Opening sign-up with `ALLOW_SIGNUP` or the operator API does not grant workspace creation. Existing memberships and invitations to join workspaces keep working. Keep sign-up invitation-only too if every new account should be invited.
+
+**If the installation owner deletes their account.** Restore the account during the seven-day grace period to keep the same owner. After permanent deletion, workspace roles and the owner claim link cannot assign a new installation owner while other accounts remain. With `WORKSPACE_CREATION=owner`, only accounts with confirmed early-access approval can create workspaces. If you need to restore normal workspace creation, set `WORKSPACE_CREATION=anyone` and restart the server. Keep that setting for as long as members need to create workspaces without early access. Returning to `owner` reinstates the restriction. The pin resets when the last account is deleted, so an empty installation can establish a new owner.
 
 - **API keys are per workspace**: each adds its own in **Settings → AI and usage**. The server's own keys
   (`PLATFORM_ANTHROPIC_API_KEY` and the other `PLATFORM_*_API_KEY`) serve every workspace that has none of its

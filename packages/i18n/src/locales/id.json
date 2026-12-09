@@ -16825,7 +16825,6 @@
     },
     "org": {
       "createInviteOnly": "Untuk saat ini, ruang kerja baru membutuhkan undangan.",
-      "createOwnerOnly": "Hanya pemilik server yang dapat membuat ruang kerja. Minta admin ruang kerja untuk mengundang Anda.",
       "createUnconfirmed": "Buka dulu tautan yang kami kirim ke email. Lalu buat ruang kerjanya.",
       "membersFull": "Semua kursi di ruang kerja ini sedang terisi. Minta orang yang mengundangmu untuk membuka kursi.",
       "deleting": "Ruang kerja ini sedang dihapus.",
@@ -21342,6 +21341,7 @@
     "disconnect": "Putuskan {{name}}",
     "plan": "Paket yang kamu bayar berhenti diperpanjang. Tidak ada pengembalian dana.",
     "serverOwner": "Kamu yang menyiapkan server ini. Pengaturannya sendiri tidak akan punya Pemilik di sini, hanya di environment-nya.",
+    "workspaceCreationRestricted": "Setelah Anda menghapus akun, tidak ada yang bisa membuat ruang kerja tanpa persetujuan akses awal.",
     "blockers": "Sebelum kamu bisa menghapusnya",
     "soleOwner": "Kamu satu-satunya Pemilik {{name}}. Jadikan orang lain Pemilik, atau hapus {{name}}.",
     "soleOwnerOutside": "Kamu satu-satunya Pemilik {{name}}, dan orang lain di sana kolaborator eksternal yang tidak bisa menjadi Pemilik. Undang anggota lalu jadikan Pemilik, atau hapus {{name}}.",

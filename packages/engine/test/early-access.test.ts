@@ -326,11 +326,11 @@ describe("inviting", () => {
   test("within 2 minutes of the last send nothing goes out (recent); after them it does", async () => {
     const first = await invite("ana@acme.com", T0);
     expect(await invite("ana@acme.com", at(2 * MIN - 1))).toEqual({ ...first, outcome: "recent" });
-    const resent = await resendEarlyAccess(db, first.invitationId ?? "", { publicUrl: APP }, at(MIN));
+    const resent = await resendEarlyAccess(db, first.invitationId ?? "", APP, at(MIN));
     expect(resent).toMatchObject({ sent: false, invitation: { sends: 1, state: "sent" } });
     expect(await sent()).toHaveLength(1);
     expect((await invite("ana@acme.com", at(2 * MIN))).outcome).toBe("resent");
-    const later = await resendEarlyAccess(db, first.invitationId ?? "", { publicUrl: APP }, at(5 * MIN));
+    const later = await resendEarlyAccess(db, first.invitationId ?? "", APP, at(5 * MIN));
     expect(later).toMatchObject({ sent: true, invitation: { sends: 3, sentAt: at(5 * MIN) } });
     expect(await sent()).toHaveLength(3);
   });
@@ -381,10 +381,10 @@ describe("inviting", () => {
     await account("owner@acme.com");
     const used = await invite("used@acme.com");
     await signUpWithLink("used@acme.com");
-    await expect(resendEarlyAccess(db, used.invitationId ?? "", { publicUrl: APP }, at(DAY))).rejects.toMatchObject({
+    await expect(resendEarlyAccess(db, used.invitationId ?? "", APP, at(DAY))).rejects.toMatchObject({
       code: "early_access.used",
     });
-    await expect(resendEarlyAccess(db, crypto.randomUUID(), { publicUrl: APP })).rejects.toThrow(NotFoundError);
+    await expect(resendEarlyAccess(db, crypto.randomUUID(), APP)).rejects.toThrow(NotFoundError);
     expect(await sent()).toHaveLength(1);
   });
 
@@ -542,22 +542,6 @@ describe("workspaces while sign-up is by invitation (every workspace with a paid
     for (const who of [bia, cleo]) expect(await canCreateWorkspace(db, who, CLOUD)).toBe(true);
   });
 
-  test("an owner-only policy takes precedence over a confirmed early-access allowance", async () => {
-    const owner = await account("owner@acme.com");
-    const email = "invited@acme.com";
-    await invite(email);
-    const invited = await signUpWithLink(email);
-    const policy = { ...CLOUD, ownerOnly: true };
-    expect(await canCreateWorkspace(db, invited, CLOUD)).toBe(true);
-    expect(await canCreateWorkspace(db, invited, policy)).toBe(false);
-    await expect(createOrganization(db, invited, { name: "Invited" }, { policy })).rejects.toMatchObject({
-      code: "org.create_owner_only",
-    });
-    expect(await canCreateWorkspace(db, owner, policy)).toBe(true);
-    const { organization } = await createOrganization(db, owner, { name: "First" }, { policy });
-    expect(organization.name).toBe("First");
-  });
-
   test("off, the first workspace is still recorded on the invitation", async () => {
     await account("owner@acme.com");
     await invite("ana@acme.com");
@@ -627,7 +611,7 @@ describe("allowing an account that exists", () => {
     const link = await tokenOf("ana@acme.com");
     // Ana got in another way (a workspace's invitation) without the link.
     const ana = await account("ana@acme.com", "en");
-    expect(await resendEarlyAccess(db, invitationId ?? "", { publicUrl: APP }, at(MIN))).toMatchObject({
+    expect(await resendEarlyAccess(db, invitationId ?? "", APP, at(MIN))).toMatchObject({
       sent: false,
       invitation: { id: invitationId, state: "signed_up", userId: ana, usedAt: at(MIN), sends: 2 },
     });
@@ -666,7 +650,7 @@ describe("allowing an account that exists", () => {
     const first = await invite("bia@acme.com");
     expect(first.outcome).toBe("allowed");
     expect(await invite("bia@acme.com", at(DAY))).toEqual({ ...first, outcome: "signed_up" });
-    await expect(resendEarlyAccess(db, first.invitationId ?? "", { publicUrl: APP }, at(DAY))).rejects.toMatchObject({
+    await expect(resendEarlyAccess(db, first.invitationId ?? "", APP, at(DAY))).rejects.toMatchObject({
       code: "early_access.used",
     });
     const both = await Promise.all([invite("cleo@acme.com"), invite("cleo@acme.com")]);

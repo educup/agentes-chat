@@ -18355,7 +18355,6 @@ export const en = {
     },
     org: {
       createInviteOnly: "New workspaces need an invitation for now.",
-      createOwnerOnly: "Only the server owner can create workspaces. Ask a workspace admin to invite you.",
       createUnconfirmed: "Open the link we sent to your email first. Then create the workspace.",
       membersFull: "Every seat in this workspace is taken right now. Ask whoever invited you to open a seat.",
       deleting: "This workspace is being deleted.",
@@ -23491,6 +23490,8 @@ export const en = {
     /** Where plans are billed: what the person pays for, in the workspaces that close and those they leave. */
     plan: "Plans you pay for stop renewing. Nothing is refunded.",
     serverOwner: "You set up this server. Its own settings will have no owner here, only in its environment.",
+    workspaceCreationRestricted:
+      "After you delete your account, nobody can create workspaces without early-access approval.",
     blockers: "Before you can delete it",
     soleOwner: "You're the only owner of {{name}}. Make someone else an owner, or delete {{name}}.",
     /** Everyone else in it is an outside collaborator, who can't be an owner (ADR 0191). */
