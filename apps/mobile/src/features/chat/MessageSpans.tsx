@@ -64,6 +64,7 @@ export function Spans({
   ink,
   mentionedAgentIds,
   mentionedUserIds,
+  mentionedAt,
 }: {
   inline: Inline[];
   channelRefs?: Record<string, string>;
@@ -71,6 +72,8 @@ export function Spans({
   mentionedAgentIds?: readonly string[];
   /** The message's `mentionedUserIds`: the people they named, which decide when it named a personal or gone agent. */
   mentionedUserIds?: readonly string[];
+  /** When it was written: a person who joined later isn't whom its @ named. */
+  mentionedAt?: string;
   /** The message mentions everyone (`meta.mentionsEveryone`): its word shows in the reader's language. */
   mentionMeta?: Record<string, unknown>;
   /** Over a solid bubble: a mention's color and plate in place of its own. */
@@ -165,6 +168,7 @@ export function Spans({
                 ink={ink}
                 ids={mentionedAgentIds}
                 people={mentionedUserIds}
+                at={mentionedAt}
               />
             );
           default:
@@ -189,6 +193,7 @@ function MentionText({
   ink,
   ids,
   people,
+  at,
 }: {
   text: string;
   mentionMeta?: Record<string, unknown>;
@@ -197,11 +202,13 @@ function MentionText({
   ids: readonly string[] | undefined;
   /** The message's `mentionedUserIds`. */
   people: readonly string[] | undefined;
+  /** The message's `createdAt`. */
+  at: string | undefined;
 }) {
   const c = useColors();
   const myHandle = useRowMyHandle();
   const { language } = useRowEnv();
-  const { agentById, anyAgent, memberByHandle, agentLabel } = useRowDirectory();
+  const { agentById, anyAgent, memberByHandle, agentLabel, heldHandles } = useRowDirectory();
   const { scheme } = useTheme();
   const handle = text.slice(1);
   const all = isEveryoneMention(mentionMeta, handle);
@@ -210,10 +217,11 @@ function MentionText({
   // any handle it had (once per directory), else a person; never whoever took the handle since.
   const hit = mentionHitIn(
     handle,
-    { mentionedAgentIds: ids, mentionedUserIds: people },
+    { mentionedAgentIds: ids, mentionedUserIds: people, ...(at ? { createdAt: at } : {}) },
     agentById,
     anyAgent,
     memberByHandle,
+    heldHandles,
   );
   const agent = hit?.agent;
   const tint = agent ? agentMentionTint(agent, scheme) : undefined;

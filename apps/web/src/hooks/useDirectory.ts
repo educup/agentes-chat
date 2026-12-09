@@ -2,7 +2,7 @@ import type { Agent, Member, Message, OrgRole } from "@agenteschat/client";
 import { useAllAgents, useFormerAgents, useMe, useMembers, useRoles } from "@agenteschat/client";
 import { type AgentOwnerLike, ownerNameOf } from "@agenteschat/client/lib/agent-owner";
 import { agentDisplayName } from "@agenteschat/client/lib/audience";
-import { agentsByAnyHandle, formerById, mentionAt } from "@agenteschat/client/lib/directory";
+import { agentsByAnyHandle, formerById, heldHandles, mentionAt } from "@agenteschat/client/lib/directory";
 import { memberRoleColor } from "@agenteschat/client/lib/member-groups";
 import { ownPersonalAgents } from "@agenteschat/client/lib/personal-agents";
 import { appAuthor } from "@agenteschat/client/lib/via";
@@ -80,15 +80,23 @@ export function useDirectory(orgId: string) {
      * What one `@handle` of a message names (`mentionAt`): an agent it stored by id first (a personal agent, or one
      * archived since, `live` false), else the shared namespace's, else a person; never whoever took the handle since.
      */
+    // Handles that changed hands (an agent's before, or one an archived agent holds): an old @ never names whoever
+    // holds one now unless the message stored them.
+    const held = heldHandles([...(agents.data ?? []), ...gone.values()]);
     const mentionHit = (
       handle: string,
-      message?: { mentionedAgentIds?: readonly string[]; mentionedUserIds?: readonly string[] } | null,
+      message?: {
+        mentionedAgentIds?: readonly string[];
+        mentionedUserIds?: readonly string[];
+        createdAt?: string;
+      } | null,
     ) =>
       mentionAt(message, handle, {
         live: (id) => agentById.get(id),
         any: anyAgent,
         shared: (h) => agentByHandle.get(h),
         person: (h) => memberByHandle.get(h),
+        reassigned: (h) => held.has(h),
       });
     /** The agent still in the team a message's `@handle` names (`mentionHit`), for what acts on it. */
     const mentionedAgent = (handle: string, message?: { mentionedAgentIds?: readonly string[] } | null) => {
@@ -118,7 +126,10 @@ export function useDirectory(orgId: string) {
      * `@dot` reads "Dot (de Ana)" on everyone's screen.
      */
     const mentionsOf = (
-      message: { mentionedAgentIds?: readonly string[]; mentionedUserIds?: readonly string[] } | null | undefined,
+      message:
+        | { mentionedAgentIds?: readonly string[]; mentionedUserIds?: readonly string[]; createdAt?: string }
+        | null
+        | undefined,
     ) => ({
       name: (handle: string) => {
         const hit = mentionHit(handle, message);

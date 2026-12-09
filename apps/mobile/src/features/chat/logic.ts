@@ -1366,19 +1366,22 @@ export function arrivalOf(args: {
  */
 export function mentionHitIn<
   A extends MentionAgent & { id: string; scope?: string; former?: unknown },
-  P extends { userId: string },
+  P extends { userId: string; joinedAt?: string },
 >(
   handle: string,
-  message: { mentionedAgentIds?: readonly string[]; mentionedUserIds?: readonly string[] },
+  message: { mentionedAgentIds?: readonly string[]; mentionedUserIds?: readonly string[]; createdAt?: string },
   agentById: ReadonlyMap<string, A>,
   anyAgent: (id: string) => A | undefined,
   memberByHandle: ReadonlyMap<string, P>,
+  /** Handles that changed hands (`heldHandles`): a person who holds one now isn't named unless stored. */
+  held: ReadonlySet<string> = new Set(),
 ) {
   return mentionAt(message, handle, {
     live: (id) => agentById.get(id),
     any: anyAgent,
     shared: (h) => agentsByHandleIn(agentById).get(h),
     person: (h) => memberByHandle.get(h),
+    reassigned: (h) => held.has(h),
   });
 }
 

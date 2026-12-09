@@ -336,47 +336,72 @@ describe("phase 3, third review", () => {
     expect(row.querySelector(".profile-trigger--mention")).toBeNull();
   });
 
-  test("a handle another person took since never takes an old mention: plain, no name, nothing to open", async () => {
+  /** Walter's or João's message with `body`, storing `people` as the ones it named. */
+  const said = (id: string, author: string, body: string, people: string[], createdAt = new Date().toISOString()) => ({
+    id,
+    channelId: ENG_ID,
+    threadId: null,
+    author: { type: "person" as const, id: author },
+    body,
+    mentionedAgentIds: [],
+    mentionedUserIds: people,
+    agentRunId: null,
+    createdAt,
+  });
+  const rowOf = (words: RegExp) => screen().getByText(words).closest("[data-message-id]") as HTMLElement;
+
+  test("someone outside the conversation and the author's own @ keep their chip, though the message stored nobody", async () => {
     const state = world();
-    // Written to whoever was @joao then (stored by id); João holds @joao now.
-    state.messages.push({
-      id: "m-handle-taken",
-      channelId: ENG_ID,
-      threadId: null,
-      author: { type: "person", id: "u-walter" },
-      body: "@joao confere o contrato",
-      mentionedAgentIds: [],
-      mentionedUserIds: ["u-someone-before"],
-      agentRunId: null,
-      createdAt: new Date().toISOString(),
-    });
+    // João isn't told (not stored), Walter wrote his own @: both read as them, with their card.
+    state.messages.push(said("m-outside", "u-walter", "@joao olha o contrato", []));
+    state.messages.push(said("m-self", "u-joao", "@joao lembrete de amanhã", []));
     await go(`c/${ENG_ID}`, state);
-    const row = screen()
-      .getByText(/confere o contrato/)
-      .closest("[data-message-id]") as HTMLElement;
-    expect(row.textContent).toContain("@joao");
-    expect(row.textContent).not.toContain("@João");
-    expect(row.querySelector(".profile-trigger--mention")).toBeNull();
-    // The same words with João stored: his name, and his card to open.
+    for (const words of [/olha o contrato/, /lembrete de amanhã/]) {
+      const row = rowOf(words);
+      expect(row.textContent).toContain("@João");
+      expect(row.querySelector(".profile-trigger--mention")).not.toBeNull();
+    }
+    // "Mentions me" follows only what it stored.
+    expect(rowOf(/olha o contrato/).closest(".ac-msg")?.className).not.toContain("ac-msg--mentions-me");
+  });
+
+  test("a handle that changed hands never names its holder now: plain, no name, nothing to open", async () => {
+    const plainIn = (row: HTMLElement) => {
+      expect(row.textContent).toContain("@joao");
+      expect(row.textContent).not.toContain("@João");
+      expect(row.querySelector(".profile-trigger--mention")).toBeNull();
+    };
+    // Written before João joined, to whoever held @joao then.
+    const before = world();
+    before.messages.push(
+      said("m-before", "u-walter", "@joao confere o contrato", ["u-someone-before"], "2020-01-01T00:00:00.000Z"),
+    );
+    await go(`c/${ENG_ID}`, before);
+    plainIn(rowOf(/confere o contrato/));
     cleanup();
-    const again = world();
-    again.messages.push({
-      id: "m-handle-his",
-      channelId: ENG_ID,
-      threadId: null,
-      author: { type: "person", id: "u-walter" },
-      body: "@joao confere o contrato",
-      mentionedAgentIds: [],
-      mentionedUserIds: ["u-joao"],
-      agentRunId: null,
-      createdAt: new Date().toISOString(),
-    });
-    await go(`c/${ENG_ID}`, again);
-    const his = screen()
-      .getByText(/confere o contrato/)
-      .closest("[data-message-id]") as HTMLElement;
-    expect(his.textContent).toContain("@João");
-    expect(his.querySelector(".profile-trigger--mention")).not.toBeNull();
+    // An archived agent held @joao: the handle changed hands.
+    const held = world();
+    held.former = [
+      {
+        id: "00000000-0000-4000-8000-0000000000f6",
+        name: "Joana",
+        role: "",
+        appearance: null,
+        deleted: false,
+        handle: "joao",
+      },
+    ];
+    held.messages.push(said("m-held", "u-walter", "@joao confere o contrato", ["u-someone-before"]));
+    await go(`c/${ENG_ID}`, held);
+    plainIn(rowOf(/confere o contrato/));
+    cleanup();
+    // The same words with João stored: his name, and his card to open.
+    const his = world();
+    his.messages.push(said("m-his", "u-walter", "@joao confere o contrato", ["u-joao"]));
+    await go(`c/${ENG_ID}`, his);
+    const row = rowOf(/confere o contrato/);
+    expect(row.textContent).toContain("@João");
+    expect(row.querySelector(".profile-trigger--mention")).not.toBeNull();
   });
 
   test("an admin's view fetches nothing of its work", async () => {

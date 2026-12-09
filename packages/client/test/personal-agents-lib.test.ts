@@ -11,6 +11,7 @@ import { agentDisplayName } from "../src/lib/audience";
 import {
   agentsByAnyHandle,
   formerAgent,
+  heldHandles,
   mentionAt,
   mentionedPerson,
   mentionTarget,
@@ -232,14 +233,20 @@ describe("an old message whose personal agent ceded its handle and was archived 
     expect(mentionsReader(message, "dot", gone, "u-dot")).toBe(false);
   });
 
-  test("a person it did name still reads as them; one it stored nobody for reads as nobody, an older server's words", () => {
+  test("a person it did name still reads as them; one it didn't store reads as typed unless the handle changed hands", () => {
     const named = { ...message, mentionedUserIds: ["u-dot"] };
     expect(mentionedPerson(named, "dot", byHandle, gone)).toBe(person);
     expect(mentionsReader(named, "dot", gone, "u-dot")).toBe(true);
     const plain = { body: "@dot oi", mentionedAgentIds: [], mentionedUserIds: [] };
     expect(storedPersonMentions(plain, gone)).toBeNull();
-    // It stored people, not this one: whoever holds @dot now wasn't the one it named.
-    expect(mentionedPerson(plain, "dot", byHandle, gone)).toBeUndefined();
+    // Not stored (outside the conversation, or its author): the holder now, as typed.
+    expect(mentionedPerson(plain, "dot", byHandle, gone)).toBe(person);
+    // Unless @dot changed hands since (an agent had it), or the holder joined after the message.
+    expect(mentionedPerson(plain, "dot", byHandle, gone, (h) => h === "dot")).toBeUndefined();
+    const joined = { ...person, joinedAt: "2026-12-01T00:00:00.000Z" };
+    expect(
+      mentionedPerson({ ...plain, createdAt: "2026-11-01T00:00:00.000Z" }, "dot", () => joined, gone),
+    ).toBeUndefined();
     // An older server sends no mentionedUserIds: the words, as before.
     expect(mentionedPerson({ mentionedAgentIds: ["p1"] }, "dot", byHandle, gone)).toBe(person);
   });
@@ -337,7 +344,16 @@ describe("each @ of a message by what it stored (ADR 0283 §3, §4)", () => {
     expect(mentionsReader(renamed, "walter", find.live, "u-walter")).toBe(true);
     expect(mentionsReader({ ...renamed, mentionedUserIds: [] }, "walter", find.live, "u-walter")).toBe(false);
     const historic = { mentionedAgentIds: ["hidden"], mentionedUserIds: [] };
+    // A message that named a gone or hidden agent can't tell whom a person's @ named: plain.
     expect(mentionAt(historic, "walter", find)).toBeNull();
+    // An ordinary one that didn't store them (outside the conversation, its author): the holder now.
+    expect(mentionAt({ mentionedAgentIds: [], mentionedUserIds: [] }, "walter", find)).toEqual({ person: walter });
+    expect(
+      mentionAt({ mentionedAgentIds: [], mentionedUserIds: [] }, "walter", {
+        ...find,
+        reassigned: (h) => h === "walter",
+      }),
+    ).toBeNull();
     expect(mentionAt({ ...historic, mentionedUserIds: ["u-walter"] }, "walter", find)).toEqual({ person: walter });
   });
 });
@@ -349,5 +365,17 @@ describe("when someone else's personal agent last worked (ADR 0283 §9)", () => 
     expect(personalLastActiveText(words, "en", "2026-12-09")).toBe("Active on Dec 9");
     // An instant still reads as its UTC day.
     expect(personalLastActiveText(words, "en", "2026-12-09T23:59:00.000Z")).toBe("Active on Dec 9");
+  });
+});
+
+describe("handles that changed hands (ADR 0283 §3)", () => {
+  test("an agent's earlier and ceded handles, and those agents no longer in the team still hold", () => {
+    const held = heldHandles([
+      { handle: "ada", previousHandles: ["ana"] },
+      { handle: "dot-2", cededHandles: ["dot"] },
+      formerAgent({ id: "b", name: "Bia", role: "", appearance: null, deleted: false, handle: "Bia" }),
+      { handle: "atlas" },
+    ]);
+    expect([...held].sort()).toEqual(["ana", "bia", "dot"]);
   });
 });

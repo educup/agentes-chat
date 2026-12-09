@@ -17,7 +17,7 @@ import {
 import { type AgentOwnerLike, ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
 import { agentDisplayName } from "@agenteschat/client/lib/audience";
 import { computerEdition } from "@agenteschat/client/lib/computer";
-import { formerById } from "@agenteschat/client/lib/directory";
+import { formerById, heldHandles } from "@agenteschat/client/lib/directory";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { clockHour } from "@agenteschat/client/lib/format";
 import { namesComputers } from "@agenteschat/client/lib/machines";
@@ -73,6 +73,8 @@ export interface Directory {
   memberById: Map<string, Member>;
   /** People by lower-cased @handle. */
   memberByHandle: Map<string, Member>;
+  /** Handles that changed hands (`heldHandles`): an old @ names whoever holds one now only if it stored them. */
+  heldHandles: ReadonlySet<string>;
   loading: boolean;
   /**
    * A person's or an agent's name ("" when unknown); someone else's personal agent with its owner, "Dot (de Ana)"
@@ -124,6 +126,7 @@ function directoryMaps(all: Agent[], former: FormerAgent[], members: Member[]): 
     anyAgent,
     memberById,
     memberByHandle,
+    heldHandles: heldHandles([...all, ...gone.values()]),
     nameOf: (who) => {
       if (!who?.id) return "";
       return who.type === "agent" ? (anyAgent(who.id)?.name ?? "") : (memberById.get(who.id)?.name ?? "");

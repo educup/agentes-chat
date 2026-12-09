@@ -20,7 +20,7 @@ describe("a text's pieces", () => {
     expect(plain).not.toContain("<RNText key={key}>{s.text}</RNText>");
     // A mention is its own piece, given the message's meta and its stored agents and people (ADR 0283 §3, §4).
     expect(plain).toMatch(
-      /<MentionText\s+key=\{key\}\s+text=\{s\.text\}\s+mentionMeta=\{mentionMeta\}\s+ink=\{ink\}\s+ids=\{mentionedAgentIds\}\s+people=\{mentionedUserIds\}\s*\/>/,
+      /<MentionText\s+key=\{key\}\s+text=\{s\.text\}\s+mentionMeta=\{mentionMeta\}\s+ink=\{ink\}\s+ids=\{mentionedAgentIds\}\s+people=\{mentionedUserIds\}\s+at=\{mentionedAt\}\s*\/>/,
     );
     const mention = spans.slice(mentionAt, spans.indexOf("type TableBlock"));
     // In a conversation, the directory and my handle are the ones its rows share (`row-data.tsx`).

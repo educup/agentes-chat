@@ -30,12 +30,15 @@ export const MessageText = memo(function MessageText({
   card = false,
   mentionedAgentIds,
   mentionedUserIds,
+  mentionedAt,
 }: {
   body: string;
   /** The message's `mentionedAgentIds`: its @s name the agents it stored (a personal one too, ADR 0283 §4). */
   mentionedAgentIds?: readonly string[];
   /** The message's `mentionedUserIds`: the people its @s named when written. */
   mentionedUserIds?: readonly string[];
+  /** The message's `createdAt`: a person who joined later isn't whom its @ named. */
+  mentionedAt?: string;
   muted?: boolean;
   /**
    * false in chat rows: a long press there opens the message sheet (which has "Copiar texto"), and native
@@ -76,6 +79,7 @@ export const MessageText = memo(function MessageText({
       ink={ink}
       mentionedAgentIds={mentionedAgentIds}
       mentionedUserIds={mentionedUserIds}
+      mentionedAt={mentionedAt}
     />
   );
   const tone = muted ? "muted" : "ink";

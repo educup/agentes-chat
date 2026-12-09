@@ -94,20 +94,25 @@ describe("a mention in a message", () => {
     expect(mentionShownText(null, "@x", () => "")).toBe("@x");
   });
 
-  test("a person's @ is only one the message stored: a handle another person took since stays plain", () => {
-    const joao = { userId: "u-joao", name: "João", handle: "joao" };
+  test("a person's @: the one it stored, else the holder now (outside the conversation, its author), unless reassigned", () => {
+    const joao = { userId: "u-joao", name: "João", handle: "joao", joinedAt: "2026-06-01T00:00:00.000Z" };
     const people = new Map([["joao", joao]]);
     const none = new Map<string, { id: string; handle: string }>();
-    const read = (stored?: string[]) =>
+    const read = (stored?: string[], held: ReadonlySet<string> = new Set(), createdAt?: string) =>
       mentionHitIn(
         "joao",
-        { mentionedAgentIds: [], ...(stored ? { mentionedUserIds: stored } : {}) },
+        { mentionedAgentIds: [], ...(stored ? { mentionedUserIds: stored } : {}), ...(createdAt ? { createdAt } : {}) },
         none,
         () => undefined,
         people,
+        held,
       );
-    expect(read(["u-someone-before"])).toBeNull();
     expect(read(["u-joao"])).toEqual({ person: joao });
+    // Not stored (someone outside the conversation, or the author's own @): its chip stays.
+    expect(read([])).toEqual({ person: joao });
+    // The handle changed hands (an agent had it), or João joined after it was written: plain text.
+    expect(read([], new Set(["joao"]))).toBeNull();
+    expect(read([], new Set(), "2026-01-01T00:00:00.000Z")).toBeNull();
     // A message from an older server stored nobody: the words, as before.
     expect(read(undefined)).toEqual({ person: joao });
   });
