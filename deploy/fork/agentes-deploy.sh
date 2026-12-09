@@ -1,35 +1,14 @@
 #!/bin/sh
-# EducUp's deploy of one commit of next (FORK.md, .github/workflows/fork-deploy.yml), on the server in
-# /opt/agentes. Installed as /usr/local/bin/agentes-deploy (root, 0755) and reached only through the deploy
-# key's forced command in ~ubuntu/.ssh/authorized_keys:
-#   command="sudo /usr/local/bin/agentes-deploy \"$SSH_ORIGINAL_COMMAND\"",restrict ssh-ed25519 AAAA… fork-deploy
-# The forced command passes the whole request as one argument: "<sha>" or "<sha> --restore-from-dump".
-#
-# For that commit it: compares the database's migrations (drizzle.__drizzle_migrations) with the ones the commit's
-# image knows, takes a backup to S3 and a local dump (.deploys/<stamp>/pre.dump, with the app stopped when the new
-# version will migrate, so nothing written afterwards is lost by a restore), points .env at its images
-# (ghcr.io/educup/agentes{,-backup}:sha-<commit>) and SOURCE_URL at its source, swaps in its docker-compose.yml,
-# brings the services up (migrations run on boot) and waits for /api/health.
-#
-# When the app doesn't answer, it stops it and rolls back. If the database's migrations are as they were, it puts
-# back the previous .env and compose files. If the new version applied migrations (the previous image would refuse
-# that database), it first dumps the failed state (failed.dump), restores pre.dump into an emptied database and
-# checks it has the migrations it had before. Anything else (migrations the new image doesn't know, another client
-# connected to the database, a missing dump) stops it with the app down and a message, rather than guess.
-#
-# A commit whose image knows fewer migrations than the database has (going back by hand past a migration) is
-# refused before anything changes, unless --restore-from-dump asks to restore the newest local dump that image
-# accepts; that dump replaces the database, after a dump of the current one (pre.dump) in case it must come back.
-#
-# A version without external agents (ADR 0281) never runs them: they are put on hold before it starts, after any
-# restore, so the hold matches the database that version gets (a no-op on one from before external agents). The
-# last ten deploys' files stay in .deploys/, and the dumps of the last five.
+# EducUp's fork deploy (FORK.md). The root-owned script receives one forced SSH command:
+# "<full SHA of next>" or "<full SHA of next> --restore-from-dump".
 set -eu
+umask 077
 
 usage() {
   echo "usage: agentes-deploy <full commit SHA of next> [--restore-from-dump]" >&2
   exit 2
 }
+
 [ $# -ge 1 ] && [ $# -le 2 ] || usage
 request="$*"
 sha=${request%% *}
@@ -41,94 +20,137 @@ esac
 case $sha in
   *[!0-9a-f]* | "") usage ;;
 esac
-if [ ${#sha} -ne 40 ]; then
-  echo "agentes-deploy: a full 40-character commit SHA, got ${#sha} characters" >&2
-  exit 2
-fi
+[ "${#sha}" -eq 40 ] || usage
 
 dir=${AGENTES_DIR:-/opt/agentes}
 cd "$dir"
+dir=$(pwd -P)
 exec 9>"${AGENTES_LOCK:-/run/agentes-deploy.lock}"
-flock -n 9 || {
-  echo "agentes-deploy: another deploy is running" >&2
-  exit 1
-}
-
-keep_deploys=10
-keep_dumps=5
-app=ghcr.io/educup/agentes:sha-$sha
-backup=ghcr.io/educup/agentes-backup:sha-$sha
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+flock -n 9 || { echo "agentes-deploy: another deploy is running" >&2; exit 1; }
 
 say() { echo "agentes-deploy: $*"; }
-fail() {
-  say "$*" >&2
-  exit 1
+fail() { say "$*" >&2; exit 1; }
+
+app=ghcr.io/educup/agentes:sha-$sha
+backup=ghcr.io/educup/agentes-backup:sha-$sha
+work=$(mktemp -d .agentes-deploy.XXXXXX)
+work=$dir/$work
+saved=
+sealed=0
+report=0
+files=previous
+trap 'cleanup' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+pg_exec() { docker exec -i "$pg" "$@"; }
+sql() { pg_exec psql -U agentes -d "$1" -XqAt -v ON_ERROR_STOP=1 -c "$2"; }
+admin() { sql postgres "$1"; }
+drop_scratch() { admin "DROP DATABASE IF EXISTS $1" >/dev/null; }
+
+unseal() {
+  admin 'ALTER DATABASE agentes ALLOW_CONNECTIONS true' || return 1
+  sealed=0
 }
 
-psql_q() {
-  docker compose exec -T postgres psql -U agentes -d agentes -X -q -At -v ON_ERROR_STOP=1 -c "$1"
+cleanup() {
+  if [ "$report" = 1 ]; then
+    if [ "$sealed" = 1 ]; then
+      unseal || say "could not re-enable connections to agentes; check pg_database from postgres" >&2
+    fi
+    for scratch in "$clone" "$verify" "$stage"; do
+      drop_scratch "$scratch" || say "could not clean up scratch database $scratch" >&2
+    done
+    say "active files: $files; previous files and recovery archives (if complete): $saved" >&2
+    say "databases (name, OID, accepts connections):" >&2
+    admin "SELECT datname, oid, datallowconn FROM pg_database WHERE datname = 'agentes' OR datname LIKE 'agentes_%' ORDER BY datname" >&2 || :
+  fi
+  rm -rf "$work"
 }
-# The migrations the database has, one "<created_at> <hash>" line each, in the order drizzle and the boot guard
-# (packages/db/src/migration-guard.ts) read them. Nothing on a database that was never migrated.
+
 journal() {
-  t=$(psql_q "SELECT to_regclass('drizzle.__drizzle_migrations') IS NOT NULL") || return 1
-  case $t in
+  exists=$(sql "$1" "SELECT to_regclass('drizzle.__drizzle_migrations') IS NOT NULL") || return 1
+  case $exists in
     f) return 0 ;;
-    t) psql_q "SELECT created_at || ' ' || hash FROM drizzle.__drizzle_migrations ORDER BY created_at, id" ;;
+    t) sql "$1" "SELECT created_at || ' ' || hash FROM drizzle.__drizzle_migrations ORDER BY created_at, id" ;;
     *) return 1 ;;
   esac
 }
-# The migrations an image knows, as "<when> <hash> <tag>": its journal, hashed the way drizzle does (sha256 of the
-# SQL file), so the first two fields compare with journal's lines.
+
+# Use Drizzle's hashes and enforce the same timestamp ordering as the boot guard.
 image_journal() {
   docker run --rm --network none --entrypoint bun "$1" -e '
     const fs = require("fs"), crypto = require("crypto"), dir = "/app/packages/db/migrations";
-    for (const e of JSON.parse(fs.readFileSync(dir + "/meta/_journal.json", "utf8")).entries) {
-      const sql = fs.readFileSync(dir + "/" + e.tag + ".sql").toString();
-      console.log(e.when + " " + crypto.createHash("sha256").update(sql).digest("hex") + " " + e.tag);
+    const { entries } = JSON.parse(fs.readFileSync(dir + "/meta/_journal.json", "utf8"));
+    if (!entries.length) throw new Error("empty migration journal");
+    let previous = -Infinity;
+    for (const { tag, when } of entries) {
+      if (!Number.isSafeInteger(when) || when <= previous) throw new Error("migration timestamp out of order: " + tag);
+      if (!/^[a-z0-9_]+$/i.test(tag)) throw new Error("invalid migration tag: " + tag);
+      previous = when;
+      const sql = fs.readFileSync(dir + "/" + tag + ".sql").toString();
+      console.log(when + " " + crypto.createHash("sha256").update(sql).digest("hex") + " " + tag);
     }'
 }
-# Whether file $1's lines are the first lines of file $2.
+
 is_prefix() {
   n=$(wc -l <"$1")
   head -n "$n" "$2" | cmp -s - "$1"
 }
 count() { wc -l <"$1" | tr -d ' '; }
-# The tag of the image's migration at line $1 of its journal.
-tag_at() { sed -n "${1}p" "$work/known.tags" | cut -d' ' -f3; }
 
-dump_db() {
-  (umask 077 && docker compose exec -T postgres pg_dump -U agentes -Fc agentes >"$1.part") && mv "$1.part" "$1"
-}
-# Only with the app stopped: refuses while anything else (the backup service's dump, a psql) is connected. Returns 3
-# when it refused before touching the database, any other failure after it may have been dropped.
-restore_db() {
-  docker compose exec -T postgres pg_restore --list <"$1" >/dev/null || {
-    say "$1 isn't a readable dump: not restoring" >&2
-    return 3
-  }
-  others=$(psql_q "SELECT count(*) FROM pg_stat_activity WHERE datname = 'agentes' AND pid <> pg_backend_pid()") \
-    || return 3
-  if [ "$others" != 0 ]; then
-    say "$others other connection(s) to the database: not restoring over it" >&2
-    return 3
-  fi
-  docker compose exec -T postgres dropdb -U agentes --force agentes \
-    && docker compose exec -T postgres createdb -U agentes agentes \
-    && docker compose exec -T postgres pg_restore -U agentes -d agentes --exit-on-error --single-transaction <"$1"
+# Stop the app and every known ingress/backup service before sealing. A sealed database
+# accepts no new connections, including from the owner. Cloning requires zero sessions
+# (and zero prepared transactions) and gives pg_dump a private, stable source.
+seal() {
+  sealed=1
+  admin 'ALTER DATABASE agentes ALLOW_CONNECTIONS false' || return 1
+  busy=$(admin "SELECT count(*) FROM pg_stat_activity WHERE datname = 'agentes'") || return 1
+  [ "$busy" = 0 ] || { say "$busy unexpected connection(s) to agentes; refusing cutover" >&2; return 1; }
+  admin "CREATE DATABASE $clone TEMPLATE agentes"
 }
 
-# External agents (ADR 0281): a version that predates them would run them with the workspace's model. Before
-# such a version serves traffic, every external agent goes on operator hold; a version that has them lifts only
-# the holds this script set. Each image says whether it has them by shipping the migration.
-has_external_agents() {
-  docker run --rm --entrypoint sh "$1" -c 'ls /app/packages/db/migrations | grep -q _external_agents'
+dump_clone() {
+  pg_exec pg_dump -U agentes -Fc "$clone" >"$1.part" && mv "$1.part" "$1"
 }
+
+# A TOC listing alone cannot detect a truncated archive. Fill a fresh database in
+# one transaction and verify its actual journal before using the archive.
+restore_stage() {
+  admin "CREATE DATABASE $2 TEMPLATE template0" &&
+    pg_exec pg_restore -U agentes -d "$2" --exit-on-error --single-transaction <"$1" &&
+    journal "$2" >"$work/restored" &&
+    cmp -s "$work/restored" "$3"
+}
+
+verify_dump() {
+  restore_stage "$1" "$verify" "$2" && drop_scratch "$verify"
+}
+
+# The production name never disappears: both renames commit together. PostgreSQL
+# refuses a rename with outstanding sessions. The outgoing DB stays sealed.
+cutover() {
+  pg_exec psql -U agentes -d postgres -Xq -v ON_ERROR_STOP=1 -1 -f - <<SQL
+ALTER DATABASE agentes RENAME TO $2;
+ALTER DATABASE $1 RENAME TO agentes;
+ALTER DATABASE agentes ALLOW_CONNECTIONS true;
+SQL
+}
+
+# pg_dump omits invalid indexes, so track those separately from the SQL definitions.
+catalog() {
+  pg_exec pg_dump -U agentes --schema-only --restrict-key=agentesdeploy "$1" &&
+    sql "$1" "SELECT n.nspname, c.relname, i.indisvalid, i.indisready, i.indislive
+      FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE NOT (i.indisvalid AND i.indisready AND i.indislive)
+      ORDER BY n.nspname, c.relname"
+}
+
 # SQL from stdin, in one transaction (ADR 0281, rollback).
 psql_tx() {
-  docker compose exec -T postgres psql -U agentes -d agentes -v ON_ERROR_STOP=1 -q -1 -f -
+  pg_exec psql -U agentes -d agentes -Xq -v ON_ERROR_STOP=1 -1 -f -
 }
 # Before a version without external agents serves traffic: hold them, and mark their OAuth grants as tokens so the
 # old consent and code exchange (which pick only kind = 'oauth') can't select them. A no-op before migration 0412.
@@ -167,205 +189,354 @@ SQL
 }
 
 healthy() {
-  i=0
-  while [ $i -lt 60 ]; do
-    if curl -fsS -o /dev/null "http://127.0.0.1:${HOST_PORT:-3000}/api/health"; then
+  deadline=$(($(date +%s) + 300))
+  while [ "$(date +%s)" -lt "$deadline" ]; do
+    if status=$(curl -q -fsS --noproxy '*' --connect-timeout 2 --max-time 3 -o /dev/null \
+      -w '%{http_code}' "http://127.0.0.1:$1/api/health") && [ "$status" = 200 ]; then
       return 0
     fi
-    i=$((i + 1))
     sleep 5
   done
   return 1
 }
 
+list_deploys() {
+  if [ -d .deploys ]; then
+    find .deploys -mindepth 1 -maxdepth 1 -type d -name '20*' | LC_ALL=C sort -r
+  fi
+}
+
 prune() {
-  ls -1d .deploys/*/ | head -n -$keep_deploys | xargs -r rm -rf
-  for d in .deploys/*/; do
-    [ -f "$d/pre.dump" ] && echo "$d"
-  done | head -n -$keep_dumps | while read -r d; do rm -f "$d"/*.dump; done
-  docker image prune -f >/dev/null
-}
-
-say "deploying $sha"
-[ "$restore" = 1 ] && say "asked to restore the newest local dump this version accepts"
-docker pull -q "$app" >/dev/null
-docker pull -q "$backup" >/dev/null
-
-# What the database has against what the new image knows. Its boot guard refuses a database with migrations it
-# doesn't know (an older version) or that differ from its files.
-journal >"$work/applied" || fail "can't read the database's migrations (is postgres up?). Nothing was changed."
-image_journal "$app" >"$work/known.tags" || fail "can't read the migrations in $app. Nothing was changed."
-[ -s "$work/known.tags" ] || fail "$app lists no migrations. Nothing was changed."
-cut -d' ' -f1,2 "$work/known.tags" >"$work/known"
-applied_n=$(count "$work/applied")
-known_n=$(count "$work/known")
-
-# The newest local dump whose migrations are where both the database's and the new image's start (so that image
-# accepts it, and it comes from this database's history).
-candidate=
-for d in $(ls -1d .deploys/*/ 2>/dev/null | sort -r); do
-  if [ -f "$d/pre.dump" ] && [ -f "$d/pre.journal" ] \
-    && is_prefix "$d/pre.journal" "$work/known" && is_prefix "$d/pre.journal" "$work/applied"; then
-    candidate=${d%/}
-    break
-  fi
-done
-
-if is_prefix "$work/applied" "$work/known"; then
-  if [ "$restore" = 1 ]; then
-    fail "this version accepts the database as it is ($applied_n migrations, it knows $known_n): there is nothing to restore. Deploy it without restore_from_dump. Nothing was changed."
-  fi
-  pending=$((known_n - applied_n))
-  cp "$work/applied" "$work/base"
-else
-  if [ "$applied_n" -gt "$known_n" ]; then
-    why="the database has $applied_n migrations and this version knows $known_n: a newer version migrated it"
-  else
-    why="the database's migrations differ from this version's files"
-  fi
-  if [ "$restore" = 0 ]; then
-    if [ -n "$candidate" ]; then
-      hint="Deploying it again with restore_from_dump restores $candidate/pre.dump ($(count "$candidate/pre.journal") migrations), losing everything written since that dump."
-    else
-      hint="No local dump here has migrations it accepts: restore an older backup by hand (SELF_HOSTING.md, Backups and restore), or deploy a newer commit."
+  list_deploys >"$work/deploys"
+  : >"$work/boundaries"
+  position=0
+  while IFS= read -r archive; do
+    position=$((position + 1))
+    if [ -f "$archive/pre.verified" ] && [ -f "$archive/pre.dump" ] && [ -f "$archive/pre.journal" ]; then
+      boundary=$(sha256sum <"$archive/pre.journal") || return 1
+      if [ "$(count "$work/boundaries")" -lt 5 ] && ! grep -Fxq "$boundary" "$work/boundaries"; then
+        printf '%s\n' "$boundary" >>"$work/boundaries"
+        continue
+      fi
+    elif [ -f "$archive/pre.dump" ]; then
+      # Keep legacy archives until they can be verified on demand.
+      continue
     fi
-    fail "refusing $sha: $why, and it wouldn't start on it. Going back needs the database as it was before those migrations. $hint Nothing was changed."
-  fi
-  [ -n "$candidate" ] || fail "refusing $sha: $why, and no local dump here has migrations it accepts. Restore an older backup by hand (SELF_HOSTING.md, Backups and restore). Nothing was changed."
-  cp "$candidate/pre.journal" "$work/base"
-  pending=$((known_n - $(count "$work/base")))
-fi
-
-# Room for the dump (or two, with a restore): no more than the database's size each.
-size=$(psql_q "SELECT pg_database_size('agentes')") || fail "can't read the database's size. Nothing was changed."
-free=$(($(df -Pk . | awk 'NR == 2 { print $4 }') * 1024))
-[ "$free" -gt $((size * (1 + restore) + 536870912)) ] \
-  || fail "not enough disk for the dump: the database takes $size bytes and $free are free. Nothing was changed."
-
-stamp=$(date -u +%Y%m%dT%H%M%SZ)
-saved=.deploys/$stamp
-mkdir -p "$saved"
-chmod 700 .deploys "$saved"
-cp -p .env docker-compose.yml "$saved/"
-[ -f docker-compose.override.yml ] && cp -p docker-compose.override.yml "$saved/"
-cp "$work/known.tags" "$saved/new.migrations"
-curl -fsSL "https://raw.githubusercontent.com/educup/agentes-chat/$sha/docker-compose.yml" -o "$saved/compose.new"
-
-if grep -Eq '^COMPOSE_PROFILES=.*backup' .env; then
-  say "backup before the upgrade"
-  docker compose run --rm -T backup now
-fi
-
-# The local dump a failed deploy comes back to. When the new version will migrate, or the database is about to be
-# replaced, nothing may write after it: the app stops first (it was going to restart anyway).
-stopped=0
-if [ "$pending" -gt 0 ] || [ "$restore" = 1 ]; then
-  say "stopping the app for the dump: this version changes the database"
-  docker compose stop agentes
-  stopped=1
-fi
-back_up() {
-  [ "$stopped" = 1 ] && docker compose start agentes
-  fail "$*"
+    if [ -f "$archive/failed.dump" ] || [ -f "$archive/incomplete" ]; then
+      continue
+    fi
+    if [ "$position" -le 10 ]; then
+      rm -f "$archive/pre.dump" "$archive/pre.verified"
+    else
+      rm -rf "$archive"
+    fi
+  done <"$work/deploys"
 }
-say "dumping the database to $saved/pre.dump"
-dump_db "$saved/pre.dump" || back_up "the local dump failed; the previous version runs as before."
-journal >"$work/check" && cmp -s "$work/check" "$work/applied" \
-  || back_up "the database's migrations changed during the dump; the previous version runs as before."
-cp "$work/applied" "$saved/pre.journal"
-chmod 600 "$saved"/*
 
-if [ "$restore" = 1 ]; then
-  say "restoring $candidate/pre.dump ($(count "$work/base") migrations; the current database is in $saved/pre.dump)"
-  rc=0
-  restore_db "$candidate/pre.dump" || rc=$?
-  [ "$rc" = 3 ] && back_up "the database wasn't touched; the previous version runs as before."
-  [ "$rc" = 0 ] && journal >"$work/check" && cmp -s "$work/check" "$work/base" \
-    || fail "the restore of $candidate/pre.dump failed: the database may be empty and the app is stopped, on the previous files. Restore $saved/pre.dump (the database as it was) by hand: SELF_HOSTING.md, Backups and restore."
-fi
+compose_config() {
+  if [ -f "$3" ]; then
+    docker compose --project-directory "$dir" --env-file "$1" -f "$2" -f "$3" config "$4"
+  else
+    docker compose --project-directory "$dir" --env-file "$1" -f "$2" config "$4"
+  fi
+}
 
-if has_external_agents "$app"; then
-  new_knows_external=1
-else
-  new_knows_external=0
-  say "this version predates external agents: holding them first"
-  hold_external_agents
-fi
+loopback_port() {
+  jq -er '.services.agentes.ports | select(length == 1) | .[0] |
+    select(.host_ip == "127.0.0.1" and .target == 3000 and .protocol == "tcp") |
+    .published | select(test("^[0-9]+$"))' "$1"
+}
+
+stop_service() {
+  if jq -e --arg svc "$1" '.services | has($svc)' "$active_config" >/dev/null; then
+    docker compose stop "$1"
+  fi
+}
+
+stop_writers() {
+  stop_service caddy && stop_service tailscale && stop_service agentes && stop_service backup
+}
+
+start_services() {
+  # Service names come from Compose. Word splitting passes each name as an argument.
+  # shellcheck disable=SC2086
+  [ -z "$1" ] || docker compose up -d --no-deps $1
+}
+
+service_lists() {
+  jq -r '[.services | keys[] | select(. != "postgres" and . != "agentes" and . != "caddy" and . != "tailscale")] | join(" ")' "$1"
+  jq -r '[.services | keys[] | select(. == "caddy" or . == "tailscale")] | join(" ")' "$1"
+}
 
 set_env() {
-  if grep -q "^$1=" .env; then
-    sed -i "s|^$1=.*|$1=$2|" .env
+  if grep -q "^$1=" "$work/new.env"; then
+    sed -i "s|^$1=.*|$1=$2|" "$work/new.env"
   else
-    printf '%s=%s\n' "$1" "$2" >>.env
+    printf '%s=%s\n' "$1" "$2" >>"$work/new.env"
   fi
 }
+
+install_files() {
+  files="incomplete file swap"
+  cp -p "$1" "$work/env.install" && cp -p "$2" "$work/compose.install" &&
+    mv "$work/env.install" .env && mv "$work/compose.install" docker-compose.yml || return 1
+  if [ -f "$3" ]; then
+    cp -p "$3" "$work/override.install" && mv "$work/override.install" docker-compose.override.yml || return 1
+  else
+    rm -f docker-compose.override.yml || return 1
+  fi
+  files=$4
+}
+
+release_if_supported() {
+  if grep -Eq ' [0-9]+_external_agents$' "$1"; then
+    release_external_agents
+  fi
+}
+hold_if_unsupported() {
+  if ! grep -Eq ' [0-9]+_external_agents$' "$1"; then
+    hold_external_agents
+  fi
+}
+
+space_available() {
+  # Budget two archives, the scratch clone and staged copies, with room for WAL.
+  # Charge the combined budget on both filesystems, which may share a device.
+  required=$(($1 * 5 + 536870912))
+  host_free=$(df -Pk . | awk 'NR == 2 { print $4 * 1024 }' OFMT=%.0f)
+  # Expand PGDATA in the PostgreSQL container.
+  # shellcheck disable=SC2016
+  pg_free=$(pg_exec sh -c 'df -Pk "$PGDATA"' | awk 'NR == 2 { print $4 * 1024 }' OFMT=%.0f)
+  [ "${host_free:-0}" -gt "$required" ] && [ "${pg_free:-0}" -gt "$required" ]
+}
+
+# Keep the same comparison as the workflow. GitHub calls next "ahead" when it
+# descends from the requested base. Confirm the common ancestor is that base.
+if ! curl -q -fsS --connect-timeout 5 --max-time 15 \
+  "https://api.github.com/repos/educup/agentes-chat/compare/$sha...next?per_page=1" -o "$work/compare.json" ||
+  ! jq -e --arg sha "$sha" '(.status == "identical" or .status == "ahead") and
+    .behind_by == 0 and .base_commit.sha == $sha and .merge_base_commit.sha == $sha' "$work/compare.json" >/dev/null; then
+  fail "cannot verify $sha is reachable from next; no images pulled or services changed"
+fi
+
+say "deploying $sha"
+docker pull -q "$app" >/dev/null
+docker pull -q "$backup" >/dev/null
+pg=$(docker compose ps -q postgres)
+[ -n "$pg" ] || fail "postgres is not running"
+journal agentes >"$work/applied" || fail "cannot read the database journal"
+image_journal "$app" >"$work/known.tags" || fail "cannot inspect $app"
+cut -d' ' -f1,2 "$work/known.tags" >"$work/known"
+
+if is_prefix "$work/applied" "$work/known"; then
+  [ "$restore" = 0 ] || fail "this version already accepts the database; deploy it without restore_from_dump"
+  cp "$work/applied" "$work/base"
+else
+  candidate=
+  list_deploys >"$work/deploys"
+  while IFS= read -r archive; do
+    if [ -f "$archive/pre.dump" ] && [ -f "$archive/pre.journal" ] &&
+      is_prefix "$archive/pre.journal" "$work/known" && is_prefix "$archive/pre.journal" "$work/applied"; then
+      candidate=$archive
+      break
+    fi
+  done <"$work/deploys"
+  [ -n "$candidate" ] || fail "$sha does not accept this journal and no compatible local dump exists; see SELF_HOSTING.md, Backups and restore"
+  [ "$restore" = 1 ] || fail "$sha does not accept this journal; restore_from_dump selects $candidate/pre.dump and moves later writes out of the live database"
+  cp "$candidate/pre.journal" "$work/base"
+fi
+pending=$(($(count "$work/known") - $(count "$work/base")))
+
+docker compose config -q || fail "invalid current compose configuration"
+docker compose config --format json >"$work/old.config"
+previous=$(jq -er '.services.agentes.image' "$work/old.config")
+image_journal "$previous" >"$work/old.tags" || fail "cannot inspect the previous image $previous"
+cut -d' ' -f1,2 "$work/old.tags" >"$work/old.known"
+is_prefix "$work/applied" "$work/old.known" || fail "the current journal is incompatible with the previous image $previous"
+old_port=$(loopback_port "$work/old.config") || fail "current app port must publish only on IPv4 loopback"
+
+cp -p .env "$work/new.env"
 set_env AGENTES_IMAGE "$app"
 set_env AGENTES_BACKUP_IMAGE "$backup"
 set_env SOURCE_URL "https://github.com/educup/agentes-chat/tree/$sha"
-cp "$saved/compose.new" docker-compose.yml
-# next's compose file passes BACKUP_AT itself; the stopgap override only covered upstream's.
-if grep -q 'BACKUP_AT' docker-compose.yml && [ -f docker-compose.override.yml ]; then
-  rm docker-compose.override.yml
+curl -q -fsSL --connect-timeout 5 --max-time 20 \
+  "https://raw.githubusercontent.com/educup/agentes-chat/$sha/docker-compose.yml" -o "$work/compose.new"
+# next now passes BACKUP_AT directly in compose.
+if ! grep -q 'BACKUP_AT' "$work/compose.new" && [ -f docker-compose.override.yml ]; then
+  cp -p docker-compose.override.yml "$work/override.new"
+fi
+compose_config "$work/new.env" "$work/compose.new" "$work/override.new" -q ||
+  fail "invalid staged compose configuration"
+compose_config "$work/new.env" "$work/compose.new" "$work/override.new" --format=json >"$work/new.config"
+new_port=$(loopback_port "$work/new.config") || fail "staged app port must publish only on IPv4 loopback"
+for config in old new; do
+  jq -eS '[.name, .services.postgres, (.volumes // {} | .pgdata)] | select(.[1] != null)' \
+    "$work/$config.config" >"$work/$config.postgres"
+  service_lists "$work/$config.config" >"$work/$config.services"
+done
+cmp -s "$work/old.postgres" "$work/new.postgres" ||
+  fail "staged compose changes the PostgreSQL service or its project/volume; plan that change separately"
+
+original_oid=$(admin "SELECT oid FROM pg_database WHERE datname = 'agentes' AND datallowconn") ||
+  fail "cannot inspect the live database"
+[ -n "$original_oid" ] || fail "agentes is missing or sealed; inspect the previous deploy before retrying"
+# Logical restores use the stock Compose database settings. Custom database-level
+# ACLs or role defaults would otherwise silently disappear on replacement.
+stock=$(admin "SELECT d.datacl IS NULL AND d.datconnlimit = -1 AND d.datdba = current_user::regrole
+    AND ROW(d.encoding, d.datlocprovider, d.datcollate, d.datctype, d.datlocale, d.dattablespace)
+      IS NOT DISTINCT FROM ROW(t.encoding, t.datlocprovider, t.datcollate, t.datctype, t.datlocale, t.dattablespace)
+    AND NOT EXISTS (SELECT 1 FROM pg_db_role_setting WHERE setdatabase = d.oid)
+  FROM pg_database d CROSS JOIN pg_database t WHERE d.datname = 'agentes' AND t.datname = 'template0'")
+[ "$stock" = t ] || fail "agentes has custom database settings; use an operator-planned restore"
+size=$(sql agentes "SELECT pg_database_size(current_database())")
+budget_size=$size
+if [ "$restore" = 1 ] && [ -f "$candidate/pre.bytes" ]; then
+  candidate_size=$(cat "$candidate/pre.bytes")
+  case $candidate_size in
+    "" | *[!0-9]*) fail "invalid size metadata for $candidate/pre.dump" ;;
+  esac
+  if [ "$candidate_size" -gt "$budget_size" ]; then budget_size=$candidate_size; fi
+fi
+space_available "$budget_size" || fail "not enough disk for staged databases, two dumps and WAL"
+
+mkdir -p .deploys
+chmod 700 .deploys
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+saved=$(mktemp -d ".deploys/${stamp}_XXXXXX")
+db_stamp=$(date -u +%Y%m%dt%H%M%Sz)_$$
+clone=agentes_clone_$db_stamp
+stage=agentes_restore_$db_stamp
+verify=agentes_verify_$db_stamp
+parked=agentes_prev_$db_stamp
+failed_db=agentes_failed_$db_stamp
+[ "$(admin "SELECT count(*) FROM pg_database WHERE datname IN ('$clone','$stage','$verify','$parked','$failed_db')")" = 0 ] ||
+  fail "scratch database names already exist; inspect a previous deploy"
+cp -p .env docker-compose.yml "$saved/"
+if [ -f docker-compose.override.yml ]; then cp -p docker-compose.override.yml "$saved/"; fi
+cp "$work/known.tags" "$saved/new.migrations"
+report=1
+
+if [ "$restore" = 1 ]; then
+  say "checking $candidate/pre.dump in $stage before stopping services"
+  restore_stage "$candidate/pre.dump" "$stage" "$work/base" ||
+    fail "staged restore failed or its journal differs; the live database and services are untouched"
+  : >"$candidate/pre.verified"
+  staged_size=$(sql "$stage" "SELECT pg_database_size(current_database())")
+  printf '%s\n' "$staged_size" >"$candidate/pre.bytes"
+  if [ "$staged_size" -gt "$size" ]; then size=$staged_size; fi
+  space_available "$size" || fail "not enough disk after staging the restore; live services are untouched"
 fi
 
-docker compose up -d --remove-orphans
-if healthy; then
-  if [ "$new_knows_external" = 1 ]; then
-    release_external_agents
+if jq -e '.services | has("backup")' "$work/old.config" >/dev/null; then
+  say "taking the pre-upgrade S3 backup"
+  docker compose run --rm -T --no-deps backup now
+fi
+
+active_config=$work/old.config
+old_other=$(sed -n '1p' "$work/old.services")
+old_gates=$(sed -n '2p' "$work/old.services")
+new_other=$(sed -n '1p' "$work/new.services")
+new_gates=$(sed -n '2p' "$work/new.services")
+
+resume_original() {
+  say "$*" >&2
+  if [ "$sealed" = 1 ]; then unseal || fail "could not reopen the original database"; fi
+  [ "$(admin "SELECT oid FROM pg_database WHERE datname = 'agentes'")" = "$original_oid" ] ||
+    fail "could not confirm the original database is active; inspect before restarting services"
+  if ! start_services agentes || ! healthy "$old_port" || ! start_services "$old_other" || ! start_services "$old_gates"; then
+    fail "the original database is active on the previous files, but restart failed"
   fi
-  say "live: $app"
-  prune
-  exit 0
-fi
-
-# The app didn't answer. Stopped, nothing writes while the database is checked.
-say "the app didn't answer in 5 minutes: rolling back to $saved" >&2
-docker compose stop agentes
-stuck() {
-  say "$* The app is stopped, on $sha's files. Before the deploy: $saved (.env, docker-compose.yml, pre.dump)." >&2
-  exit 1
+  rm -f "$saved/incomplete"
+  fail "the original database and previous version are back online"
 }
-journal >"$work/after" || stuck "can't read the database's migrations, so it's unknown whether a restore is needed."
-# Every migration added since must be one of the new image's, in its order: else something else changed it.
-if ! is_prefix "$work/base" "$work/after" || ! is_prefix "$work/after" "$work/known"; then
-  stuck "the database's migrations changed in a way this deploy doesn't explain (it has $(count "$work/after")): not restoring over it."
-fi
-after_n=$(count "$work/after")
-if [ "$after_n" -gt "$(count "$work/base")" ] || [ "$restore" = 1 ]; then
-  if [ "$restore" = 1 ]; then
-    say "putting back the database this deploy replaced" >&2
-  else
-    say "the new version applied migrations up to $(tag_at "$after_n"), which the previous one refuses: restoring $saved/pre.dump" >&2
-  fi
-  dump_db "$saved/failed.dump" || stuck "the dump of the failed state failed: not restoring."
-  chmod 600 "$saved/failed.dump"
-  rc=0
-  restore_db "$saved/pre.dump" || rc=$?
-  [ "$rc" = 3 ] && stuck "the database wasn't touched: it still has the failed version's migrations, which the previous one refuses."
-  [ "$rc" = 0 ] && journal >"$work/check" && cmp -s "$work/check" "$saved/pre.journal" \
-    || stuck "the restore of $saved/pre.dump failed or left other migrations: the database may be empty or partial. Restore $saved/pre.dump by hand (SELF_HOSTING.md, Backups and restore); the failed state is in $saved/failed.dump."
-  say "restored the database as it was before the deploy (the failed version's writes are in $saved/failed.dump)" >&2
+
+take_pre_snapshot() {
+  seal &&
+    journal "$clone" >"$saved/pre.journal" &&
+    cmp -s "$saved/pre.journal" "$work/applied" &&
+    catalog "$clone" >"$saved/pre.catalog" &&
+    sql "$clone" "SELECT pg_database_size(current_database())" >"$saved/pre.bytes" &&
+    dump_clone "$saved/pre.dump" &&
+    drop_scratch "$clone" &&
+    verify_dump "$saved/pre.dump" "$saved/pre.journal" &&
+    touch "$saved/pre.verified"
+}
+
+say "closing public ingress and stopping the app and scheduled backup"
+: >"$saved/incomplete"
+stop_writers || resume_original "could not stop services"
+take_pre_snapshot || resume_original "could not take and verify the frozen pre-upgrade dump"
+say "verified $saved/pre.dump"
+if [ "$restore" = 1 ]; then
+  cutover "$stage" "$parked" || resume_original "staged cutover failed"
+  sealed=0
+else
+  unseal || fail "could not reopen the database for the new version"
 fi
 
-previous=$(sed -n 's/^AGENTES_IMAGE=//p' "$saved/.env")
-if [ -n "$previous" ] && has_external_agents "$previous"; then
-  previous_knows_external=1
-else
-  previous_knows_external=0
-  say "the previous version predates external agents: holding them first" >&2
-  hold_external_agents
-fi
-cp -p "$saved/.env" .env
-cp -p "$saved/docker-compose.yml" docker-compose.yml
-[ -f "$saved/docker-compose.override.yml" ] && cp -p "$saved/docker-compose.override.yml" .
-docker compose up -d --remove-orphans
-if healthy; then
-  if [ "$previous_knows_external" = 1 ]; then
-    release_external_agents
+rollback() {
+  say "$1; checking whether the previous version can restart" >&2
+  if [ "$attempted" = 1 ]; then
+    stop_writers || fail "could not stop all writers; inspect before restoring"
   fi
-  say "rolled back; the previous version answers again" >&2
-  prune
-else
-  say "rolled back, but the app still doesn't answer: check docker compose logs agentes" >&2
+  journal agentes >"$work/after" || fail "cannot read the journal after startup"
+  if ! is_prefix "$work/base" "$work/after" || ! is_prefix "$work/after" "$work/known"; then
+    fail "the failed deploy does not explain the current journal; app stopped for inspection"
+  fi
+
+  if [ "$restore" = 1 ] || ! cmp -s "$work/base" "$work/after"; then
+    # Keep the failed state readable offline even after the parked databases are removed.
+    if ! seal || ! journal "$clone" >"$saved/failed.journal" ||
+      ! cmp -s "$saved/failed.journal" "$work/after" || ! dump_clone "$saved/failed.dump" ||
+      ! drop_scratch "$clone" || ! verify_dump "$saved/failed.dump" "$saved/failed.journal"; then
+      fail "could not take and verify the failed-state dump; app stopped, current database preserved"
+    fi
+    if [ "$restore" = 1 ]; then
+      # The original database was parked intact by the first cutover.
+      cutover "$parked" "$failed_db" || fail "could not bring back the parked original database"
+    else
+      if ! restore_stage "$saved/pre.dump" "$stage" "$saved/pre.journal" || ! cutover "$stage" "$failed_db"; then
+        fail "could not stage or cut over the pre-upgrade dump; app stopped, current database preserved"
+      fi
+    fi
+    sealed=0
+  elif [ "$pending" -gt 0 ]; then
+    if ! catalog agentes >"$saved/failed.catalog" || ! cmp -s "$saved/pre.catalog" "$saved/failed.catalog"; then
+      fail "journal unchanged but the catalog changed or could not be checked; app stopped for inspection"
+    fi
+  fi
+
+  install_files "$saved/.env" "$saved/docker-compose.yml" "$saved/docker-compose.override.yml" previous ||
+    fail "could not restore the previous files"
+  if ! hold_if_unsupported "$work/old.tags" || ! start_services agentes ||
+    ! healthy "$old_port" || ! release_if_supported "$work/old.tags" || ! start_services "$old_other"; then
+    fail "previous files restored, but recovery startup failed; public ingress stays closed"
+  fi
+  start_services "$old_gates" || fail "previous app is healthy, but restarting ingress failed"
+  drop_scratch "$failed_db" || say "retained $failed_db; see $saved" >&2
+  rm -f "$saved/incomplete"
+  prune || say "could not finish archive retention" >&2
+  fail "rolled back; the previous version is healthy"
+}
+
+attempted=0
+install_files "$work/new.env" "$work/compose.new" "$work/override.new" "$sha" ||
+  rollback "installing the staged files failed"
+active_config=$work/new.config
+attempted=1
+if ! hold_if_unsupported "$work/known.tags" || ! start_services agentes || ! healthy "$new_port" ||
+  ! journal agentes >"$work/live" || ! cmp -s "$work/live" "$work/known" ||
+  ! release_if_supported "$work/known.tags" || ! start_services "$new_other"; then
+  rollback "new version did not finish startup and validation"
 fi
-exit 1
+
+# Once starting ingress is attempted, clients may have written. Any error from
+# this point leaves the verified new app and database in place.
+start_services "$new_gates" || fail "new app is healthy, but opening ingress failed; the new database stays active"
+if [ "$restore" = 1 ]; then
+  drop_scratch "$parked" || say "retained $parked; see $saved" >&2
+fi
+rm -f "$saved/incomplete"
+prune || say "could not finish archive retention" >&2
+say "live: $app"
+report=0

@@ -1,8 +1,7 @@
 # Fork deploy (FORK.md): deploys one commit of next to EducUp's server (https://chat.educup.io), by hand only.
 # The server's deploy key may run nothing but deploy/fork/agentes-deploy.sh (a forced SSH command), which takes a
-# backup and a local dump, switches the images and the compose file to that commit, waits for the app to answer
-# and rolls back when it doesn't, restoring the dump when the failed version had migrated the database. A commit
-# whose image knows fewer migrations than the database has is refused unless restore_from_dump is set.
+# verified backup, switches the images and compose file, and opens ingress after app and journal checks. It stages
+# and verifies any database restore before swapping. Older releases that need an older dump require restore_from_dump.
 #
 # Environment `production`: DEPLOY_SSH_KEY (the deploy key's private half), DEPLOY_KNOWN_HOSTS (the server's host
 # key line) and the variable DEPLOY_HOST.
@@ -64,7 +63,7 @@ jobs:
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin >/dev/null
           for image in ghcr.io/educup/agentes ghcr.io/educup/agentes-backup; do
             docker manifest inspect "$image:sha-$SHA" >/dev/null \
-              || { echo "::error::$image:sha-$SHA is missing: run Fork images for that commit first"; exit 1; }
+              || { echo "::error::$image:sha-$SHA is missing: check the Fork images run for that commit"; exit 1; }
           done
 
       - name: Deploy
@@ -88,4 +87,4 @@ jobs:
       - name: Check it from outside
         env:
           HOST: ${{ vars.DEPLOY_HOST }}
-        run: curl -fsS --retry 5 --retry-delay 5 --retry-all-errors "https://$HOST/api/health"
+        run: curl -fsS --connect-timeout 5 --max-time 10 --retry 5 --retry-delay 5 --retry-all-errors "https://$HOST/api/health"
