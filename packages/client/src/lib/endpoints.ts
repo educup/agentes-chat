@@ -1,3 +1,4 @@
+import { legacyEndpointImages } from "@agenteschat/providers/catalog";
 import type { EndpointCheck, EndpointCheckResult, EndpointModel, EndpointStyle } from "../api/types";
 
 /**
@@ -8,12 +9,16 @@ export const CUSTOM_PROVIDER = "custom";
 
 export const ENDPOINT_STYLES: readonly EndpointStyle[] = ["openai", "anthropic"];
 
-/** One model of the form: on or off, with its prices as typed (US dollars per million tokens). */
+/**
+ * One model of the form: on or off, with its prices as typed (US dollars per million tokens) and whether it reads
+ * pictures (ADR 0146 §7).
+ */
 export interface EndpointModelDraft {
   id: string;
   on: boolean;
   input: string;
   output: string;
+  images?: boolean;
 }
 
 export interface EndpointDraft {
@@ -22,6 +27,11 @@ export interface EndpointDraft {
   baseURL: string;
   apiKey: string;
   models: EndpointModelDraft[];
+}
+
+/** Older endpoint models keep their prior setting until the admin changes it. */
+export function endpointImagesOn(style: EndpointStyle, model: Pick<EndpointModelDraft, "id" | "images">) {
+  return model.images ?? (style === "anthropic" && legacyEndpointImages(model.id));
 }
 
 export const emptyEndpointDraft = (): EndpointDraft => ({
@@ -39,10 +49,18 @@ export const endpointBaseExample = (style: EndpointStyle) =>
 const MODEL_ID = /^[\w.:/@+-]{1,200}$/;
 export const MAX_ENDPOINT_MODELS = 100;
 
-/** The models an endpoint listed, merged in: the ones already there keep their choice and prices, new ones start off. */
-export function withListedModels(draft: EndpointDraft, listed: readonly { id: string }[]): EndpointDraft {
+/**
+ * The models an endpoint listed, merged in: the ones already there keep their choice, prices and pictures, new ones
+ * start off, reading pictures where the list says so.
+ */
+export function withListedModels(
+  draft: EndpointDraft,
+  listed: readonly { id: string; images?: boolean }[],
+): EndpointDraft {
   const have = new Set(draft.models.map((m) => m.id));
-  const fresh = listed.filter((m) => !have.has(m.id)).map((m) => ({ id: m.id, on: false, input: "", output: "" }));
+  const fresh = listed
+    .filter((m) => !have.has(m.id))
+    .map((m) => ({ id: m.id, on: false, input: "", output: "", images: m.images === true }));
   return { ...draft, models: [...draft.models, ...fresh] };
 }
 
@@ -52,7 +70,7 @@ export function withTypedModel(draft: EndpointDraft, typed: string): EndpointDra
   if (!MODEL_ID.test(id)) return null;
   if (draft.models.some((m) => m.id === id))
     return { ...draft, models: draft.models.map((m) => (m.id === id ? { ...m, on: true } : m)) };
-  return { ...draft, models: [...draft.models, { id, on: true, input: "", output: "" }] };
+  return { ...draft, models: [...draft.models, { id, on: true, input: "", output: "", images: false }] };
 }
 
 export const withoutModel = (draft: EndpointDraft, id: string): EndpointDraft => ({
@@ -83,7 +101,11 @@ export function endpointModelsOf(draft: Pick<EndpointDraft, "models">): Endpoint
   return on.map((m) => {
     const input = parsePrice(m.input);
     const output = parsePrice(m.output);
-    return { id: m.id, ...(input != null && output != null ? { prices: { input, output } } : {}) };
+    return {
+      id: m.id,
+      ...(input != null && output != null ? { prices: { input, output } } : {}),
+      ...(m.images !== undefined ? { images: m.images } : {}),
+    };
   });
 }
 
@@ -116,6 +138,7 @@ export function draftOfEndpoint(
       on: true,
       input: m.prices ? String(m.prices.input) : "",
       output: m.prices ? String(m.prices.output) : "",
+      ...(m.images !== undefined ? { images: m.images } : {}),
     })),
   };
 }

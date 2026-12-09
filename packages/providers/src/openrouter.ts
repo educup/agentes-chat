@@ -24,6 +24,7 @@ import {
   deniedError,
   estimateTokens,
   hasToolImages,
+  isPdfImage,
   laidOut,
   lostWithoutImages,
   type ModelProvider,
@@ -343,9 +344,12 @@ interface Chunk {
   }[];
 }
 
+/** A part of a user message: words, or a picture as a `data:` address (Chat Completions' `image_url`). */
+type UserPart = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
+
 type Message =
   | { role: "system"; content: { type: "text"; text: string; cache_control?: { type: "ephemeral"; ttl?: "1h" } }[] }
-  | { role: "user"; content: string }
+  | { role: "user"; content: string | UserPart[] }
   | { role: "tool"; tool_call_id: string; content: string }
   | {
       role: "assistant";
@@ -373,7 +377,11 @@ export function reasoningFor(
   return best ? { effort: best } : undefined;
 }
 
-function toMessages(request: ModelRequest, claude: boolean): Message[] {
+/**
+ * `pictures`: the model reads pictures (a workspace endpoint's model the admin marked, ADR 0146 §7). A `tool` message
+ * takes text only, so a tool result's pictures follow its tool messages in one `user` message, with the turn's words.
+ */
+function toMessages(request: ModelRequest, claude: boolean, pictures = false): Message[] {
   const blocks = typeof request.system === "string" ? [{ text: request.system, cache: true }] : request.system;
   const system = blocks
     .filter((b) => b.text.length > 0)
@@ -388,8 +396,8 @@ function toMessages(request: ModelRequest, claude: boolean): Message[] {
         : {}),
     }));
   const out: Message[] = system.length > 0 ? [{ role: "system", content: system }] : [];
-  // ponytail: images left out for every model; send them once the catalog knows which OpenRouter models read images.
-  for (const m of withoutImages(request.messages, request.model)) {
+  // ponytail: OpenRouter's own models get no pictures; send them once the catalog knows which of its models read them.
+  for (const m of withoutImages(request.messages, request.model, pictures)) {
     const parts: ContentBlock[] = typeof m.content === "string" ? [{ type: "text", text: m.content }] : m.content;
     const text = parts.flatMap((b) => (b.type === "text" && b.text ? [b.text] : [])).join("\n\n");
     if (m.role === "assistant") {
@@ -410,11 +418,18 @@ function toMessages(request: ModelRequest, claude: boolean): Message[] {
       });
       continue;
     }
+    const shown: UserPart[] = [];
     for (const b of parts) {
-      if (b.type === "tool_result")
-        out.push({ role: "tool", tool_call_id: b.toolUseId, content: b.isError ? `ERROR: ${b.content}` : b.content });
+      if (b.type !== "tool_result") continue;
+      out.push({ role: "tool", tool_call_id: b.toolUseId, content: b.isError ? `ERROR: ${b.content}` : b.content });
+      for (const i of b.images ?? []) {
+        if (!isPdfImage(i))
+          shown.push({ type: "image_url", image_url: { url: `data:${i.mediaType};base64,${i.data}` } });
+      }
     }
-    if (text) out.push({ role: "user", content: text });
+    if (shown.length > 0)
+      out.push({ role: "user", content: [...(text ? [{ type: "text" as const, text }] : []), ...shown] });
+    else if (text) out.push({ role: "user", content: text });
   }
   return out;
 }
@@ -466,7 +481,7 @@ function effortRefusal(error: unknown): { wanted: string; supported: string[] } 
 /** What each endpoint said it takes, per `${baseURL}|${model}`: learned once, so the refusal costs one turn, not every. */
 const effortSupport = new Map<string, readonly string[]>();
 
-function toBody(request: ModelRequest, compatible: boolean) {
+function toBody(request: ModelRequest, compatible: boolean, pictures = false) {
   const claude = !compatible && isClaude(request.model);
   const reasoning = compatible ? undefined : reasoningFor(request.effort, modelInfo(request.model));
   // A workspace endpoint (#432): Chat Completions' own `reasoning_effort`, which OpenAI, vLLM, LiteLLM and most gateways
@@ -475,7 +490,7 @@ function toBody(request: ModelRequest, compatible: boolean) {
     compatible && request.effort && request.effort !== "none" ? effortWithin(request.effort) : undefined;
   return {
     model: request.model,
-    messages: toMessages(request, claude),
+    messages: toMessages(request, claude, pictures),
     max_tokens: request.maxTokens,
     stream: true as const,
     ...(request.tools && request.tools.length > 0
@@ -594,8 +609,9 @@ export function createOpenRouterProvider(
     /**
      * Another server's Chat Completions (a workspace's own endpoint, ADR 0146): sent to `baseURL` with no
      * OpenRouter attribution, routing, reasoning or cache markers, usage asked for, and its reported cost ignored.
+     * `images`: its model reads pictures, so a tool result's pictures go to it (PDFs still go as their text).
      */
-    compatible?: { id: string; baseURL: string };
+    compatible?: { id: string; baseURL: string; images?: boolean };
   } = {},
 ): ModelProvider {
   const compatible = options.compatible;
@@ -603,6 +619,7 @@ export function createOpenRouterProvider(
     id: compatible?.id ?? "openrouter",
     async stream(input, { apiKey, onDelta }): Promise<ModelResult> {
       const request = laidOut(input);
+      const pictures = compatible?.images === true;
       const partial: PartialUsage = {
         inputTokens: null,
         cacheReadTokens: 0,
@@ -625,7 +642,7 @@ export function createOpenRouterProvider(
           fetch: options.fetch,
         });
         // An effort the endpoint refused before goes out already mapped, so only the first turn pays for learning it.
-        const body = toBody(request, compatible !== undefined) as unknown as Record<string, unknown>;
+        const body = toBody(request, compatible !== undefined, pictures) as unknown as Record<string, unknown>;
         const supportKey = compatible ? `${compatible.baseURL}|${request.model}` : undefined;
         const support = supportKey ? effortSupport.get(supportKey) : undefined;
         const asked = typeof body.reasoning_effort === "string" ? body.reasoning_effort : undefined;
@@ -725,7 +742,7 @@ export function createOpenRouterProvider(
                 cacheWriteTokens: 0,
               },
           ...(cost !== undefined ? { costNanoUsd: cost } : {}),
-          ...(hasToolImages(request.messages, lostWithoutImages()) ? { imagesLeftOut: true as const } : {}),
+          ...(hasToolImages(request.messages, lostWithoutImages(pictures)) ? { imagesLeftOut: true as const } : {}),
         };
       } catch (error) {
         const mapped = request.signal?.aborted

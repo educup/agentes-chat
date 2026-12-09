@@ -11748,6 +11748,7 @@ export const ptBR = {
     priceInShort: "Entrada",
     priceOutShort: "Saída",
     priceUnit: "US$ por milhão de tokens",
+    readsImages: "Lê imagens",
     priceBoth: "Preencha entrada e saída, ou nenhum dos dois.",
     priceInvalid: "Use um número, como 0.50",
     unpriced: "Um modelo sem preço não custa nada nos orçamentos: só os tokens dele são contados.",

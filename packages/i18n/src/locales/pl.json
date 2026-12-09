@@ -11870,6 +11870,7 @@
     "priceInShort": "Wejście",
     "priceOutShort": "Wyjście",
     "priceUnit": "US$ za milion tokenów",
+    "readsImages": "Odczytuje obrazy",
     "priceBoth": "Wpisz wejście i wyjście albo żadne z nich.",
     "priceInvalid": "Użyj liczby, na przykład 0.50",
     "unpriced": "Model bez cen nic nie kosztuje w budżetach: liczone są tylko jego tokeny.",

@@ -391,6 +391,10 @@ export const EndpointModel = z
     prices: EndpointPrices.optional().openapi({
       description: "Absent: unpriced. Its calls are recorded with their tokens and cost 0, so no budget limits them.",
     }),
+    images: z.boolean().optional().openapi({
+      description:
+        "Whether the model receives pictures. Omit to keep the legacy default, including image support for Claude on Anthropic-compatible endpoints.",
+    }),
     check: z
       .enum(["ok", "no_tools", "failed"])
       .optional()

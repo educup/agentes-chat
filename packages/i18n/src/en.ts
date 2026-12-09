@@ -11906,6 +11906,8 @@ export const en = {
     priceInShort: "Input",
     priceOutShort: "Output",
     priceUnit: "US$ per million tokens",
+    /** A model's box: it reads pictures, so pictures and screenshots go to it (ADR 0146 §7). */
+    readsImages: "Reads images",
     priceBoth: "Fill in input and output, or neither.",
     priceInvalid: "Use a number, like 0.50",
     unpriced: "A model without prices costs nothing in budgets: only its tokens are counted.",

@@ -98,7 +98,13 @@ export function cleanEndpointModels(models: EndpointModel[], previous: EndpointM
     if (p && Object.values(p).some((v) => !Number.isSafeInteger(v) || v < 0))
       throw new ValidationError("Prices can't be negative", "endpoint.prices");
     const check = previous.find((o) => o.id === id)?.check;
-    return { id, ...(label ? { label } : {}), ...(p ? { prices: p } : {}), ...(check ? { check } : {}) };
+    return {
+      id,
+      ...(label ? { label } : {}),
+      ...(p ? { prices: p } : {}),
+      ...(m.images !== undefined ? { images: m.images } : {}),
+      ...(check ? { check } : {}),
+    };
   });
 }
 
@@ -111,6 +117,7 @@ const infoOf = (endpointName: string, m: EndpointModel): ModelInfo => ({
   ...(m.prices ? {} : { unpriced: true as const }),
   serverSideFallback: false,
   structuredOutput: false,
+  ...(m.images !== undefined ? { images: m.images } : {}),
 });
 
 /**
@@ -154,7 +161,7 @@ export async function listEndpoint(
   orgId: string,
   input: { style: EndpointStyle; baseURL: string; apiKey?: string },
   net: EndpointNet,
-): Promise<{ baseURL: string; models: { id: string; label?: string }[]; error?: string }> {
+): Promise<{ baseURL: string; models: { id: string; label?: string; images?: true }[]; error?: string }> {
   await requirePermission(db, actorId, orgId, "manage_credentials");
   const baseURL = await endpointAddress(input.baseURL, input.style, net);
   try {

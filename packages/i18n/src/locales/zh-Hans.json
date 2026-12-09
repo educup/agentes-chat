@@ -10629,6 +10629,7 @@
     "priceInShort": "输入",
     "priceOutShort": "输出",
     "priceUnit": "每百万 token 的 US$",
+    "readsImages": "可读取图片",
     "priceBoth": "请同时填写输入和输出，或都不填。",
     "priceInvalid": "请使用数字，例如 0.50",
     "unpriced": "没有价格的模型在预算中不计费用：只统计它的 token。",

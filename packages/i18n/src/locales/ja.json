@@ -10586,6 +10586,7 @@
     "priceInShort": "入力",
     "priceOutShort": "出力",
     "priceUnit": "100 万トークンあたりの US$",
+    "readsImages": "画像を読み取る",
     "priceBoth": "入力と出力の両方を入力するか、どちらも空欄にします。",
     "priceInvalid": "0.50 のような数値を使ってください",
     "unpriced": "料金のないモデルは予算上の費用がかかりません。トークン数だけが数えられます。",

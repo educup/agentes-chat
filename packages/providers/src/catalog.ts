@@ -129,9 +129,10 @@ export interface ModelInfo {
   structuredOutput?: false;
   /**
    * Reads tool results' pictures (no PDFs) through its provider's Anthropic-compatible endpoint (`ProviderInfo.compat`),
-   * which otherwise gets them left out.
+   * which otherwise gets them left out; on a workspace endpoint (ADR 0146 §7), through either API it speaks, as its
+   * admin marked it.
    */
-  images?: true;
+  images?: boolean;
   /**
    * `false`: the pickers offer it only to a workspace with its provider's key (OpenRouter's long list, Command Code's).
    * `true`: a long list's good pick, shown first, greyed without a key. Absent: a catalog model.
@@ -803,6 +804,9 @@ export function modelInfo(model: string): ModelInfo | undefined {
   if (Object.hasOwn(MODEL_CATALOG, model)) return MODEL_CATALOG[model];
   return isCustomModel(model) ? lastKnown.get(model) : listed.get(model);
 }
+
+/** The prior image default on Anthropic-compatible endpoints, shown for models without an explicit setting. */
+export const legacyEndpointImages = (model: string) => /claude/i.test(model) || modelInfo(model)?.images === true;
 
 /** Every model: the catalog's, then the listed ones in their list's order. */
 export const listedModels = (): [string, ModelInfo][] => [...Object.entries(MODEL_CATALOG), ...listed];
