@@ -39,6 +39,9 @@ export interface VercelWireOptions {
   onEvent(value: unknown): void;
 }
 
+// Bun recognizes this option. Browser and mobile consumers of the shared catalog use the standard fetch types.
+const quietFetch: RequestInit & { verbose: false } = { verbose: false };
+
 // Build protocol headers ourselves so SDK and server defaults cannot affect reporting or select another credential.
 export function vercelFetch(http: typeof fetch, apiKey?: string): typeof fetch {
   return (async (input, init) => {
@@ -46,9 +49,9 @@ export function vercelFetch(http: typeof fetch, apiKey?: string): typeof fetch {
     const url = new URL(request.url);
     if (url.origin !== VERCEL_API) throw new Error("Unexpected Vercel AI Gateway origin");
     if (apiKey === undefined)
-      return http(new Request(url.href, { signal: request.signal, redirect: "error" }), { verbose: false });
+      return http(new Request(url.href, { signal: request.signal, redirect: "error" }), quietFetch);
     const headers = new Headers({ authorization: `Bearer ${apiKey}`, "content-type": "application/json" });
     if (url.pathname === "/v1/messages") headers.set("anthropic-version", "2023-06-01");
-    return http(new Request(request, { headers, redirect: "error" }), { verbose: false });
+    return http(new Request(request, { headers, redirect: "error" }), quietFetch);
   }) as typeof fetch;
 }
