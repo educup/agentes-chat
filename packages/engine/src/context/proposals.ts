@@ -704,6 +704,18 @@ async function outdatedIds(db: Database, orgId: string, rows: Proposal[]) {
  * The agent that proposed it is told afterwards (`tellProposer`); that failing
  * never fails the decision.
  */
+async function permissionSourceForProposal(db: Database, orgId: string, ...agentIds: (string | null | undefined)[]) {
+  const ids = [...new Set(agentIds.filter((id): id is string => !!id))];
+  if (!ids.length) return undefined;
+  const [personal] = await db
+    .select({ id: agents.id })
+    .from(agents)
+    .where(and(eq(agents.orgId, orgId), inArray(agents.id, ids), eq(agents.scope, "personal")))
+    .limit(1);
+  const agentId = personal?.id ?? ids[0];
+  return agentId ? { db, agentId } : undefined;
+}
+
 export async function decideProposal(
   db: Database,
   actorId: string,
@@ -753,7 +765,13 @@ export async function decideProposal(
   const finalText = options.finalText ?? p.proposedText;
   if (options.finalText !== undefined) {
     checkContent(options.finalText);
-    await checkPermissionText(options.judge, orgId, options.finalText, { db, userId: actorId });
+    await checkPermissionText(
+      options.judge,
+      orgId,
+      options.finalText,
+      { db, userId: actorId },
+      await permissionSourceForProposal(db, orgId, p.proposedByAgentId, p.agentId),
+    );
   }
   const blobs = options.blobs && p.skillPath ? await pinBlobs(options.blobs, orgId) : options.blobs;
   const events = holdEvents(options.pubsub);
@@ -1569,7 +1587,13 @@ export async function proposeChange(
   if (fresh.length === 0) return { proposals: [], skipped: [...new Set(skipped)] };
   const { added, removed } = rowsChange(fresh);
   checkContent(added.join("\n"));
-  await checkPermissionText(deps.judge, orgId, [...added, ...removed.map((l) => `Removes: ${l}`)].join("\n"));
+  await checkPermissionText(
+    deps.judge,
+    orgId,
+    [...added, ...removed.map((l) => `Removes: ${l}`)].join("\n"),
+    undefined,
+    await permissionSourceForProposal(db, orgId, input.agentId, ...fresh.map((row) => row.agentId)),
+  );
   const proposals = await db.insert(contextProposals).values(fresh).returning();
   const out: (Proposal & { canDecide: boolean })[] = [];
   for (const p of proposals) out.push({ ...p, canDecide: await mayDecide(db, input.requesterId, p) });

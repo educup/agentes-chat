@@ -487,7 +487,9 @@ export async function consolidateItem(
   input: NewContextItem,
   judging: MemoryJudging = {},
 ): Promise<ConsolidateResult> {
-  const { judge, source } = judging;
+  const { judge } = judging;
+  const source: MemoryJudging["source"] =
+    judging.source ?? (input.agentId ? { db, agentId: input.agentId } : undefined);
   if (!judging.personsRule)
     await checkPermissionText(
       judge,

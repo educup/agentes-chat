@@ -1,6 +1,7 @@
 import { and, type Database, eq, inArray, schema, sql } from "@agenteschat/db";
+import { NotFoundError } from "../errors";
 import type { ChannelEvent } from "../events";
-import { getMessage, type MessageView, messageView } from "../messages";
+import { getMessage, type Message, type MessageView, messageView } from "../messages";
 
 const { agents, agentRuns, messages } = schema;
 
@@ -52,6 +53,13 @@ export async function personalAgentOwners(db: Database, orgId: string, ids?: rea
 
 export const privateAgentFor = (owners: ReadonlyMap<string, string | null>, agentId: string, viewerId: string | null) =>
   owners.has(agentId) && (viewerId === null || owners.get(agentId) !== viewerId);
+
+/** Access to a message's ordinary channel is insufficient for a personal agent's private card. */
+export async function requirePersonalCardRead(db: Database, orgId: string, message: Message, viewerId: string) {
+  if (!message.authorAgentId || !personalInternalCard(message.meta)) return;
+  const owners = await personalAgentOwners(db, orgId, [message.authorAgentId]);
+  if (privateAgentFor(owners, message.authorAgentId, viewerId)) throw new NotFoundError("Message not found");
+}
 
 const REPLY_META = new Set([
   "artifacts",
@@ -119,6 +127,7 @@ const PRIVATE_CARD_EVENTS = new Set([
   "device_wait.updated",
   "feedback_offer.updated",
   "message.pinned",
+  "message.reactions",
   "message.unpinned",
   "code.suggestion",
 ]);

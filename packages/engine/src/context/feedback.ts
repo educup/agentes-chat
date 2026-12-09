@@ -1,5 +1,6 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { and, asc, type Database, eq, inArray, schema, sql } from "@agenteschat/db";
+import { getAgentCached } from "../agents";
 import { requireChannelAccess } from "../channels";
 import { threadIsConfidential } from "../confidential";
 import { NotFoundError, ValidationError } from "../errors";
@@ -8,6 +9,7 @@ import type { Judge } from "../judge";
 import { getMessage, groupReactions } from "../messages";
 import { notifyReaction } from "../notification-producers";
 import { enqueue } from "../outbox";
+import { requirePersonalCardRead } from "../personal-agents/activity";
 import { queueSurfaceReaction } from "../surfaces/reactions";
 import type { Approval } from "../tools/gateway";
 import {
@@ -47,7 +49,8 @@ export async function learnFromRefusal(
     threadRootId: approval.threadRootId,
   });
   const reason = approval.reason?.trim();
-  if (reason && (looksLikeSecret(reason) || (await changesPermissions(deps.judge, approval.orgId, reason))))
+  const source = { db: deps.db, agentId: approval.agentId, runId: approval.runId };
+  if (reason && (looksLikeSecret(reason) || (await changesPermissions(deps.judge, approval.orgId, reason, source))))
     return null;
   const at = new Date().toISOString();
   const res = await consolidateItem(
@@ -71,7 +74,7 @@ export async function learnFromRefusal(
       ],
       confidence: 0.9,
     },
-    deps.memory ?? { judge: deps.judge },
+    { ...(deps.memory ?? { judge: deps.judge }), source },
   );
   await proposeFromItem(deps, res.item);
   return res;
@@ -94,6 +97,8 @@ export async function correctAgentMessage(
   await requireChannelAccess(deps.db, userId, orgId, message.channelId);
   if (message.authorType !== "agent" || !message.authorAgentId)
     throw new ValidationError("Only agent replies can be corrected");
+  const agent = await getAgentCached(deps.db, orgId, message.authorAgentId);
+  if (agent?.scope === "personal" && agent.ownerUserId !== userId) throw new NotFoundError("Message not found");
   const text = correction.trim();
   if (!text) throw new ValidationError("The correction is empty");
   const res = await consolidateItem(
@@ -144,6 +149,7 @@ export async function addReaction(
   const message = await getMessage(db, orgId, messageId);
   if (!message || message.deletedAt) throw new NotFoundError("Message not found");
   await requireChannelAccess(db, userId, orgId, message.channelId);
+  await requirePersonalCardRead(db, orgId, message, userId);
   if (!isValidReaction(reaction)) throw new ValidationError("reaction must be +1, -1 or an emoji");
   const added = await db.transaction(async (tx) => {
     const inserted = await tx
@@ -176,6 +182,7 @@ export async function removeReaction(
   const message = await getMessage(db, orgId, messageId);
   if (!message || message.deletedAt) throw new NotFoundError("Message not found");
   await requireChannelAccess(db, userId, orgId, message.channelId);
+  await requirePersonalCardRead(db, orgId, message, userId);
   await db
     .delete(messageReactions)
     .where(
@@ -196,6 +203,7 @@ export async function listMessageReactions(db: Database, userId: string, orgId: 
   const message = await getMessage(db, orgId, messageId);
   if (!message || message.deletedAt) throw new NotFoundError("Message not found");
   await requireChannelAccess(db, userId, orgId, message.channelId);
+  await requirePersonalCardRead(db, orgId, message, userId);
   return listReactions(db, orgId, messageId);
 }
 

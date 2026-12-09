@@ -9,6 +9,7 @@ import { createLlmJudge, type Judge } from "../judge";
 import type { MachineCaller } from "../machine-hub";
 import { ownTyped } from "../message-origin";
 import type { Message } from "../messages";
+import { visibleMessageSql } from "../personal-agents/activity";
 import { cheapModelForOrg } from "../router";
 import { createLlmScheduleReader, type ScheduleReader } from "../schedule-reader";
 import type { ToolLabelWriter } from "../tool-label-words";
@@ -118,7 +119,14 @@ export async function loadThread(
   const [root] = await db
     .select()
     .from(messages)
-    .where(and(eq(messages.orgId, orgId), eq(messages.id, threadRootId), isNull(messages.deletedAt)));
+    .where(
+      and(
+        eq(messages.orgId, orgId),
+        eq(messages.id, threadRootId),
+        isNull(messages.deletedAt),
+        visibleMessageSql(null),
+      ),
+    );
   // A confidential thread (ADR 0190) is nothing to summarize, reflect on or learn from: no other model reads it.
   if (!root || isConfidential(root.meta)) return null;
   // Both consumers use the workspace gateway. Personal DMs need an owner-scoped model path first.
@@ -126,7 +134,14 @@ export async function loadThread(
   const replies = await db
     .select()
     .from(messages)
-    .where(and(eq(messages.orgId, orgId), eq(messages.threadId, threadRootId), isNull(messages.deletedAt)))
+    .where(
+      and(
+        eq(messages.orgId, orgId),
+        eq(messages.threadId, threadRootId),
+        isNull(messages.deletedAt),
+        visibleMessageSql(null),
+      ),
+    )
     // The newest replies: past `limit` a long thread (a routine posting for days) must still end at its last message,
     // or its summary would stay frozen on the oldest ones.
     .orderBy(desc(messages.createdAt), desc(messages.id))
@@ -302,6 +317,7 @@ export async function ensurePeriodSummary(
         eq(messages.orgId, orgId),
         eq(messages.channelId, channelId),
         isNull(messages.deletedAt),
+        visibleMessageSql(null),
         gte(messages.createdAt, period.from),
         lt(messages.createdAt, period.to),
         // A confidential thread's messages (ADR 0190) are in no period's summary.

@@ -24,6 +24,7 @@ import {
   computerDriving,
   computerQueue,
   continueRun,
+  correctAgentMessage,
   createAgent,
   createCalendarEvent,
   createChatToolSource,
@@ -59,6 +60,7 @@ import {
   listFormerAgents,
   listIssueActivity,
   listMachines,
+  listMessageReactions,
   listMessages,
   listPins,
   listRuns,
@@ -72,7 +74,9 @@ import {
   PERSONAL_LIMITS,
   pinMessage,
   postPersonMessage,
+  proposeChange,
   recordAudit,
+  recordOutcome,
   recordSkillUse,
   reflectThread,
   removeMember,
@@ -1078,6 +1082,79 @@ test("changes proposed by a personal run go to the owner instead of auxiliary mo
   expect(f.provider.calls).toHaveLength(0);
 });
 
+test("personal proposal and correction text uses local checks and only the owner corrects a reply", async () => {
+  f = await setup();
+  const owner = await member("owner");
+  const { ctx, dot, run, trigger } = await personalToolContext(owner.id);
+  let calls = 0;
+  const judge = {
+    name: "counting",
+    async ask() {
+      calls++;
+      return {};
+    },
+  };
+  await proposeChange(
+    { db: f.db, judge },
+    {
+      orgId: f.org.id,
+      agentId: dot.id,
+      requesterId: owner.id,
+      target: "agent_instructions",
+      change: "Prefer a short header",
+      rationale: "Owner requested a private formatting rule",
+    },
+  );
+  const message = await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId: ctx.channelId,
+    threadId: trigger.id,
+    body: "A shared reply",
+    author: { type: "agent", agentId: dot.id, runId: run.id, hop: 1 },
+  });
+  expect(
+    await codeOf(correctAgentMessage({ db: f.db, judge }, f.owner.id, f.org.id, message.id, "A bad correction")),
+  ).toBe("not_found");
+  await correctAgentMessage({ db: f.db, judge }, owner.id, f.org.id, message.id, "A valid correction");
+  expect(calls).toBe(0);
+});
+
+test("shared summaries and reflection read posted replies without private cards or outcomes", async () => {
+  f = await setup({ reply: () => ({ chunks: ["A summary."] }) });
+  const { ctx, dot, run, trigger } = await personalToolContext();
+  for (const [body, meta] of [
+    ["Visible posted reply", {}],
+    ["Private review card", { questionId: crypto.randomUUID() }],
+  ] as const)
+    await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: ctx.channelId,
+      threadId: trigger.id,
+      body,
+      meta,
+      author: { type: "agent", agentId: dot.id, runId: run.id, hop: 1 },
+    });
+  await recordOutcome(f.db, {
+    orgId: f.org.id,
+    kind: "tests_passed",
+    agentId: dot.id,
+    runId: run.id,
+    source: "tool",
+    channelId: ctx.channelId,
+    threadRootId: trigger.id,
+    summary: "Private outcome summary",
+  });
+  await ensureThreadSummary(f.context, f.org.id, trigger.id, { force: true });
+  await reflectThread(f.context, { orgId: f.org.id, threadRootId: trigger.id });
+  const prompts = f.provider.calls.map((call) => JSON.stringify(call.request.messages));
+  expect(prompts).toHaveLength(2);
+  for (const prompt of prompts) {
+    expect(prompt).toContain("Visible posted reply");
+    expect(prompt).not.toContain("Private review card");
+    expect(prompt).not.toContain("Private outcome summary");
+  }
+});
+
 test("personal replies stay visible in a shared channel and only the owner receives internal details", async () => {
   f = await setup();
   const owner = await member("owner");
@@ -1123,6 +1200,7 @@ test("personal replies stay visible in a shared channel and only the owner recei
     meta: { questionId: crypto.randomUUID() },
   });
   expect(await codeOf(pinMessage(f, f.owner.id, f.org.id, channelId, card.id))).toBe("not_found");
+  expect(await codeOf(listMessageReactions(f.db, f.owner.id, f.org.id, card.id))).toBe("not_found");
   await pinMessage(f, owner.id, f.org.id, channelId, card.id);
   expect(await listPins(f.db, f.owner.id, f.org.id, channelId)).toEqual([]);
   const triggerWithReceipt = { ...trigger, meta: { ...trigger.meta, steeredRunIds: [run.id] } };

@@ -4,6 +4,7 @@ import { runBrainOf } from "./brains/select";
 import type { SteerHandling } from "./judge";
 import type { Message } from "./messages";
 import { latestPlan, missionOfThread, planMark } from "./missions";
+import { visibleMessageSql } from "./personal-agents/activity";
 import { type AgentRun, replyThreadOf } from "./runs";
 import type { WaitMessageOutcome } from "./waits";
 
@@ -158,7 +159,7 @@ async function namedMessages(db: Database, run: AgentRun, where: ReturnType<type
     .from(messages)
     .leftJoin(users, eq(users.id, messages.authorUserId))
     .leftJoin(agents, eq(agents.id, messages.authorAgentId))
-    .where(and(eq(messages.orgId, run.orgId), isNull(messages.deletedAt), where))
+    .where(and(eq(messages.orgId, run.orgId), isNull(messages.deletedAt), visibleMessageSql(null), where))
     .orderBy(desc(messages.createdAt))
     .limit(limit);
   return rows.reverse();
@@ -187,7 +188,7 @@ export async function loadTalkerSnapshot(
     db
       .select({ body: messages.body })
       .from(messages)
-      .where(and(eq(messages.orgId, run.orgId), eq(messages.id, run.triggerMessageId)))
+      .where(and(eq(messages.orgId, run.orgId), eq(messages.id, run.triggerMessageId), visibleMessageSql(null)))
       .then((r) => r[0]?.body ?? ""),
     db
       .select({ kind: agentRunSteps.kind, data: agentRunSteps.data, createdAt: agentRunSteps.createdAt })

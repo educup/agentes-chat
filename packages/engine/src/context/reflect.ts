@@ -186,7 +186,7 @@ export async function reflectThread(
   const orgAgents = await db
     .select({ id: agents.id, handle: agents.handle, builtin: agents.builtin })
     .from(agents)
-    .where(and(eq(agents.orgId, input.orgId), isNull(agents.archivedAt)));
+    .where(and(eq(agents.orgId, input.orgId), eq(agents.scope, "workspace"), isNull(agents.archivedAt)));
   // What people tell the right hand stays with them (ADR 0137): reflection, which writes for the team, never reads
   // its conversations. What it keeps is what it saves itself, for that person alone (`rightHandKeeps`).
   if (orgAgents.some((a) => isRightHand(a) && agentIds.includes(a.id))) return { ...out, skipped: "right_hand" };

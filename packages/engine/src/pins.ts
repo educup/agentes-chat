@@ -4,9 +4,9 @@ import { requireChannelAccess } from "./channels";
 import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishChannelEvent } from "./events";
 import { inMillisecondOf } from "./message-place";
-import { getMessage, type Message, type MessageView, withMessageDetails } from "./messages";
+import { getMessage, type MessageView, withMessageDetails } from "./messages";
 import { can } from "./organizations";
-import { personalInternalCard, privateCardAudience } from "./personal-agents/activity";
+import { requirePersonalCardRead } from "./personal-agents/activity";
 
 const { messagePins, messages } = schema;
 
@@ -45,15 +45,8 @@ async function requirePinChannel(db: Database, actorId: string, orgId: string, c
 async function requireMessageIn(db: Database, orgId: string, channelId: string, messageId: string, actorId: string) {
   const message = await getMessage(db, orgId, messageId);
   if (!message || message.channelId !== channelId || message.deletedAt) throw new NotFoundError("Message not found");
-  await requirePinCardViewer(db, orgId, message, actorId);
+  await requirePersonalCardRead(db, orgId, message, actorId);
   return message;
-}
-
-async function requirePinCardViewer(db: Database, orgId: string, message: Message, actorId: string) {
-  if (message.authorAgentId && personalInternalCard(message.meta)) {
-    const onlyOwner = await privateCardAudience(db, orgId, message.authorAgentId, message.id);
-    if (onlyOwner !== undefined && onlyOwner !== actorId) throw new NotFoundError("Message not found");
-  }
 }
 
 /** Pins a message (idempotent: pinning it again keeps the first pin). */
@@ -118,7 +111,7 @@ export async function unpinMessage(
 ): Promise<void> {
   await requirePinChannel(deps.db, actorId, orgId, channelId, true);
   const message = await getMessage(deps.db, orgId, messageId);
-  if (message?.channelId === channelId) await requirePinCardViewer(deps.db, orgId, message, actorId);
+  if (message?.channelId === channelId) await requirePersonalCardRead(deps.db, orgId, message, actorId);
   const removed = await deps.db
     .delete(messagePins)
     .where(
