@@ -5,9 +5,10 @@ import { isPersonalAgent, ownsAgent, watchesPersonalAgent } from "../audience";
 import { recordAudit } from "../audit";
 import { autonomySettings } from "../autonomy-settings";
 import { caches } from "../cache";
-import { ForbiddenError, NotFoundError, TooManyError } from "../errors";
+import { ForbiddenError, NotFoundError, TooManyError, ValidationError } from "../errors";
 import { publishAgentsChanged } from "../events";
 import { can, getMembership, type Membership, requireActiveMembership } from "../organizations";
+import { ownerReadsSql, type PersonalReachSettings, parseReachSettings, reachSettingsOf, reachSummary } from "./reach";
 
 const { agents, organizationSettings } = schema;
 type AgentRow = typeof agents.$inferSelect;
@@ -290,4 +291,77 @@ export async function personalOwnerNames(
     .from(schema.users)
     .where(inArray(schema.users.id, ids));
   return new Map(found.map((u) => [u.id, u.name]));
+}
+
+/**
+ * Its owner sets what a personal agent reads of their reach (ADR 0283 §5): channels and DMs, each `mentioned`, `all` or
+ * `some`. Only its owner, never an admin, and not while it is archived. Each listed conversation must be one its owner
+ * reads now and of its half (`some` channels hold no DM, `some` DMs only DMs), so a list can't probe what exists; one
+ * they leave later stays listed and stops matching. Audited `agent.reach_changed` with the modes and how many, never
+ * which. The next run reads it; a computer session started under other settings isn't picked up again (`promptKey`).
+ */
+export async function setPersonalAgentReach(
+  deps: { db: Database; pubsub?: PubSub },
+  actorId: string,
+  orgId: string,
+  agentId: string,
+  input: unknown,
+): Promise<PersonalReachSettings> {
+  const { db } = deps;
+  const membership = await requireActiveMembership(db, actorId, orgId);
+  const agent = await personalAgentRow(db, orgId, agentId);
+  if (!agent || !isPersonalAgent(agent)) throw new NotFoundError("Agent not found");
+  if (!ownsAgent(agent, actorId, membership.roleIds)) throw ownerOnlyRefusal();
+  if (agent.archivedAt) throw new NotFoundError("Agent not found");
+  const settings = parseReachSettings(input);
+  const listed = [
+    ...(settings.channels.mode === "some" ? settings.channels.ids.map((id) => ({ id, dm: false })) : []),
+    ...(settings.dms.mode === "some" ? settings.dms.ids.map((id) => ({ id, dm: true })) : []),
+  ];
+  if (listed.length > 0) {
+    const ids = [...new Set(listed.map((l) => l.id))];
+    const readable = rowsOf<{ id: string; kind: string }>(
+      await db.execute(sql`select ch.id, ch.kind from ${schema.channels} ch
+        where ch.org_id = ${orgId}::uuid and ch.id = any(${`{${ids.join(",")}}`}::uuid[])
+          and ${ownerReadsSql("ch", sql`${actorId}::text`)}`),
+    );
+    const kinds = new Map(readable.map((r) => [r.id, r.kind]));
+    if (listed.some((l) => !kinds.has(l.id) || (kinds.get(l.id) === "dm") !== l.dm)) {
+      throw new ValidationError(
+        "List only conversations you read: channels under channels, direct messages under dms",
+        "personal_agent.reach_conversation",
+      );
+    }
+  }
+  await db.transaction(async (tx) => {
+    await tx
+      .update(agents)
+      .set({ reach: settings, updatedAt: new Date() })
+      .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId)));
+    await recordAudit(tx, {
+      orgId,
+      actor: { type: "person", id: actorId },
+      action: "agent.reach_changed",
+      target: { type: "agent", id: agentId },
+      details: reachSummary(settings),
+    });
+  });
+  caches.agents.delete(`${orgId}:${agentId}`);
+  caches.scopes.deletePrefix(`${orgId}:${agentId}:`);
+  await publishAgentsChanged(deps.pubsub, orgId);
+  return settings;
+}
+
+/**
+ * A personal agent's reach as a viewer gets it (ADR 0283 §5, §9): its owner, the settings with their lists; an admin
+ * who sees its configuration, the modes and how many, never which conversations. Null for a workspace agent.
+ */
+export function reachViewFor(
+  a: Pick<AgentRow, "scope" | "reach" | "ownerUserId" | "ownerRoleId">,
+  viewerId: string,
+  roleIds: readonly string[],
+) {
+  if (!isPersonalAgent(a)) return null;
+  const settings = reachSettingsOf(a.reach);
+  return ownsAgent(a, viewerId, [...roleIds]) ? settings : reachSummary(settings);
 }

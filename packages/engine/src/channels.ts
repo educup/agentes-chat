@@ -54,6 +54,7 @@ import {
   parseOverrides,
   resolvePermissions,
 } from "./permissions";
+import { isPersonalAgentId, noPersonalMembership } from "./personal-agents/reach";
 import { refuseRightHand } from "./right-hand";
 import { isRoutineRoomKey } from "./routine-brief";
 import { accountInUse, readRefusal, STANDING_COLUMNS } from "./standing";
@@ -1032,6 +1033,8 @@ export async function addChannelMember(
   }
   // In no channel: an @mention reaches it anywhere (ADR 0137).
   await refuseRightHand(db, orgId, member.agentId, "added to a channel");
+  // Nor a personal agent: it reads its owner's reach, never its own memberships (ADR 0283 §5).
+  if (await isPersonalAgentId(db, orgId, member.agentId)) throw noPersonalMembership();
   await requirePlacesAgent(db, membership, actorId, channel, member.agentId);
   const autoReply = member.autoReply ?? true;
   // Only a real join is said: turning an agent already here to auto-reply adds no line.

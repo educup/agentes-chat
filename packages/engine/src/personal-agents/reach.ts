@@ -1,0 +1,319 @@
+import { type Executor, rowsOf, type SQL, schema, sql } from "@agenteschat/db";
+import { personAgentDmKey } from "../dms";
+import { ValidationError } from "../errors";
+import { ROUTINE_ROOM_PREFIX } from "../routine-brief";
+import { channelReaderSql, everyReaderSql } from "../task-access";
+
+const { agents, artifacts, channelMembers, channels, issues, organizationMembers, users } = schema;
+
+/*
+ * What a personal agent reads (ADR 0283 §5): its owner's reach (`personReach`: what they read, and the public channels
+ * they may join; never a routine's room), never what they read only as an administrator, narrowed by its own settings
+ * (`agents.reach`) and, where others read its reply, to what every reader there may read (`everyReaderSql`). Resolved
+ * at every call, never stored: a membership the owner loses or a channel archived is out on the next call. Confidential
+ * threads are left out message by message where conversations are read (`isConfidentialMessage`), since a channel in
+ * reach may hold one.
+ */
+
+export type PersonalReachMode = schema.PersonalReachMode;
+export type PersonalReachSettings = schema.PersonalReachSettings;
+
+/** The most conversations one half of the settings lists (ADR 0283 §5). */
+export const REACH_LIST_MAX = 200;
+
+/** Only where its owner called it, for channels and for DMs: what a personal agent starts with. */
+export const DEFAULT_REACH: PersonalReachSettings = { channels: { mode: "mentioned" }, dms: { mode: "mentioned" } };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const modeOf = (raw: unknown): PersonalReachMode | null => {
+  if (!raw || typeof raw !== "object") return null;
+  const { mode, ids } = raw as { mode?: unknown; ids?: unknown };
+  if (mode === "mentioned" || mode === "all") return { mode };
+  if (mode !== "some" || !Array.isArray(ids)) return null;
+  const list = [...new Set(ids.filter((id): id is string => typeof id === "string" && UUID.test(id)))];
+  return list.length === ids.length && list.length <= REACH_LIST_MAX ? { mode, ids: list } : null;
+};
+
+/**
+ * The settings as stored, read leniently: a half that doesn't parse is `mentioned`, the narrowest, so a row written by
+ * hand or by an older server never widens what the agent reads.
+ */
+export function reachSettingsOf(stored: unknown): PersonalReachSettings {
+  const s = (stored ?? {}) as { channels?: unknown; dms?: unknown };
+  return { channels: modeOf(s.channels) ?? DEFAULT_REACH.channels, dms: modeOf(s.dms) ?? DEFAULT_REACH.dms };
+}
+
+/** The settings its owner sends, checked strictly: an unknown mode, a bad id or a list over 200 is refused. */
+export function parseReachSettings(input: unknown): PersonalReachSettings {
+  const s = (input ?? {}) as { channels?: unknown; dms?: unknown };
+  const channels = modeOf(s.channels);
+  const dms = modeOf(s.dms);
+  if (!channels || !dms) {
+    throw new ValidationError(
+      `Reach: channels and dms are each "mentioned", "all" or "some" with up to ${REACH_LIST_MAX} conversations`,
+      "personal_agent.reach_invalid",
+      { max: REACH_LIST_MAX },
+    );
+  }
+  return { channels, dms };
+}
+
+/** The settings as one stable string (`promptKey`): narrowing them starts a fresh computer session (ADR 0283 §5). */
+export const reachKey = (settings: PersonalReachSettings) => {
+  const half = (m: PersonalReachMode) => (m.mode === "some" ? `some:${[...m.ids].sort().join(",")}` : m.mode);
+  return `channels=${half(settings.channels)};dms=${half(settings.dms)}`;
+};
+
+/** What the audit and admins read of the settings (ADR 0283 §5, §9): the modes and how many, never which. */
+export const reachSummary = (settings: PersonalReachSettings) => {
+  const half = (m: PersonalReachMode) => (m.mode === "some" ? { mode: m.mode, count: m.ids.length } : { mode: m.mode });
+  return { channels: half(settings.channels), dms: half(settings.dms) };
+};
+
+const isMember = (channel: SQL, owner: SQL) =>
+  sql`exists (select 1 from ${channelMembers} om_m where om_m.channel_id = ${channel} and om_m.user_id = ${owner})`;
+const isPublic = (channel: SQL) =>
+  sql`exists (select 1 from ${channels} pub where pub.id = ${channel} and pub.kind = 'channel'
+    and pub.visibility = 'public' and pub.archived_at is null)`;
+
+/**
+ * SQL: `owner` reads the channel row `ch` as themselves (ADR 0283 §5, decided on review): a member, a public channel,
+ * a task's conversation whose task they see, a live file's conversation whose file they read. Never as an
+ * administrator of something they aren't in (`adminChannelSql`, and the administrator's view of every task and file),
+ * never a routine's room, an archived or deleted channel, and nothing once they aren't an active member.
+ */
+export function ownerReadsSql(ch: string, owner: SQL): SQL {
+  const c = sql.raw(ch);
+  return sql`(${c}.archived_at is null and ${c}.deleted_at is null
+    and (${c}.dm_key is null or ${c}.dm_key not like ${`${ROUTINE_ROOM_PREFIX}%`})
+    and exists (select 1 from ${organizationMembers} own_m join ${users} own_u on own_u.id = own_m.user_id
+      where own_m.org_id = ${c}.org_id and own_m.user_id = ${owner}
+        and own_u.blocked_at is null and own_u.deletion_due_at is null)
+    and (${isMember(sql`${c}.id`, owner)}
+      or (${c}.kind = 'channel' and ${c}.visibility = 'public')
+      or (${c}.kind = 'task' and exists (select 1 from ${issues} own_t where own_t.conversation_channel_id = ${c}.id
+        and ((own_t.restricted and ${owner} = any(own_t.audience_user_ids))
+          or (not own_t.restricted and (own_t.channel_id is null or ${isMember(sql`own_t.channel_id`, owner)}
+            or ${isPublic(sql`own_t.channel_id`)})))))
+      or (${c}.kind = 'file' and exists (select 1 from ${artifacts} own_f where own_f.conversation_channel_id = ${c}.id
+        and own_f.deleted_at is null
+        and (own_f.share = 'everyone'
+          or (own_f.share = 'people' and (${owner} = any(own_f.share_user_ids)
+            or exists (select 1 from organization_member_roles own_r where own_r.org_id = own_f.org_id
+              and own_r.user_id = ${owner} and own_r.role_id = any(own_f.share_role_ids))))
+          or (own_f.channel_id is null and own_f.created_by_type = 'person' and own_f.created_by_id = ${owner})
+          or (own_f.channel_id is not null and (${isMember(sql`own_f.channel_id`, owner)}
+            or ${isPublic(sql`own_f.channel_id`)})))))))`;
+}
+
+/**
+ * SQL twin of `personalReach` before any narrowing (ADR 0283 §5): the personal agent row `a` may read the channel row
+ * `ch` by its owner's reach and its settings. `called`: the conversations its owner called it in (a `uuid[]`), read
+ * whatever the settings; its own DM with its owner is always in. One rule for the list below and for statements that
+ * read content in the same query (an external personal agent's wakes and `/mcp` reads, ADR 0283 §10, a later phase).
+ */
+export function personalReachSql(a: string, ch: string, called: SQL): SQL {
+  const ag = sql.raw(a);
+  const c = sql.raw(ch);
+  const half = (key: "channels" | "dms") => {
+    const k = sql.raw(`'${key}'`);
+    return sql`(case ${ag}.reach -> ${k} ->> 'mode'
+      when 'all' then true
+      when 'some' then coalesce(jsonb_exists(${ag}.reach -> ${k} -> 'ids', ${c}.id::text), false)
+      else false end)`;
+  };
+  return sql`(${ag}.scope = 'personal' and ${ag}.archived_at is null and ${ag}.owner_user_id is not null
+    and ${c}.org_id = ${ag}.org_id and ${ownerReadsSql(ch, sql`${ag}.owner_user_id`)}
+    and (${c}.id = any(${called})
+      or ${c}.dm_key = ${personalDmKeySql(a)}
+      or (${c}.kind = 'dm' and ${half("dms")})
+      or (${c}.kind <> 'dm' and ${half("channels")})))`;
+}
+
+/** SQL: the DM key of the personal agent row `a` with its owner (`personAgentDmKey`: `a:` sorts before `u:`). */
+const personalDmKeySql = (a: string) => {
+  const ag = sql.raw(a);
+  return sql`('a:' || ${ag}.id::text || '|u:' || ${ag}.owner_user_id)`;
+};
+
+const uuidArray = (ids: readonly string[]) => sql`${`{${ids.join(",")}}`}::uuid[]`;
+
+/**
+ * Of `ids`, the conversations whose content may be repeated in every one of `anchors` (ADR 0017, ADR 0283 §5): a public
+ * channel, which anyone in the workspace may open, or one every person who may read the anchor also reads
+ * (`everyReaderSql`, `channelReaderSql`). No anchor: none.
+ */
+export async function readByEveryReaderOf(
+  db: Executor,
+  orgId: string,
+  ids: readonly string[],
+  anchors: readonly string[],
+): Promise<string[]> {
+  if (ids.length === 0 || anchors.length === 0) return [];
+  const org = sql`${orgId}::uuid`;
+  const each = anchors.map(
+    (anchor) => sql`not exists (select 1 from ${everyReaderSql(org, sql`${anchor}::uuid`)} rd
+      where not ${channelReaderSql(sql`c.id`, sql`rd.user_id`)})`,
+  );
+  const rows = rowsOf<{ id: string }>(
+    await db.execute(sql`select c.id from ${channels} c
+      where c.org_id = ${org} and c.id = any(${uuidArray(ids)})
+        and ((c.kind = 'channel' and c.visibility = 'public') or (${sql.join(each, sql` and `)}))`),
+  );
+  return rows.map((r) => r.id);
+}
+
+/** A personal agent as the reach reads it. */
+export interface PersonalAgentReachRow {
+  id: string;
+  orgId: string;
+  scope: "workspace" | "personal";
+  ownerUserId: string | null;
+  archivedAt: Date | null;
+  reach: unknown;
+}
+
+async function personalAgentRow(db: Executor, orgId: string, agentId: string): Promise<PersonalAgentReachRow | null> {
+  const [row] = rowsOf<{
+    id: string;
+    org_id: string;
+    scope: "workspace" | "personal";
+    owner_user_id: string | null;
+    archived_at: Date | null;
+    reach: unknown;
+  }>(
+    await db.execute(sql`select a.id, a.org_id, a.scope, a.owner_user_id, a.archived_at, a.reach from ${agents} a
+      where a.org_id = ${orgId}::uuid and a.id = ${agentId}::uuid`),
+  );
+  return row
+    ? {
+        id: row.id,
+        orgId: row.org_id,
+        scope: row.scope,
+        ownerUserId: row.owner_user_id,
+        archivedAt: row.archived_at,
+        reach: row.reach,
+      }
+    : null;
+}
+
+/** Whether `agentId` is a personal agent (ADR 0283 §1), read from its row. */
+export async function isPersonalAgentId(db: Executor, orgId: string, agentId: string) {
+  return (await personalAgentRow(db, orgId, agentId))?.scope === "personal";
+}
+
+/** A personal agent's owner (null once its owner's account is gone: it is archived), or null for any other agent. */
+export async function personalOwnerOf(
+  db: Executor,
+  orgId: string,
+  agentId: string,
+): Promise<{ owner: string | null } | null> {
+  const row = await personalAgentRow(db, orgId, agentId);
+  return row?.scope === "personal" ? { owner: row.ownerUserId } : null;
+}
+
+/**
+ * Every conversation a personal agent may read by its owner's reach and its settings, before narrowing (ADR 0283 §5):
+ * `called` are where its owner called it (read whatever the settings, while its owner reads them).
+ */
+export async function personalReach(
+  db: Executor,
+  agent: Pick<PersonalAgentReachRow, "id" | "orgId">,
+  called: readonly string[],
+): Promise<string[]> {
+  const rows = rowsOf<{ id: string }>(
+    await db.execute(sql`select ch.id from ${agents} a join ${channels} ch on ch.org_id = a.org_id
+      where a.org_id = ${agent.orgId}::uuid and a.id = ${agent.id}::uuid
+        and ${personalReachSql("a", "ch", uuidArray(called))}`),
+  );
+  return rows.map((r) => r.id);
+}
+
+/** What a personal agent reads in one run (`personalScopeOf`). */
+export interface PersonalScope {
+  /** Its owner, the only person behind its runs. */
+  owner: string;
+  /** The conversations it may read now, narrowed for where its answer is read. */
+  channels: string[];
+  /** Its owner alone reads where its answer goes (their DM with it): no narrowing applied. */
+  alone: boolean;
+}
+
+/**
+ * What a personal agent reads in a run in `channelId` (ADR 0283 §5, §13), or null for any other agent:
+ * - where its answer is read: the run's conversation, or for a run in the agents' DM (a consultation or a note from
+ *   another agent), where each chain of questions started (`consultationOrigins`). None found: the run's conversation
+ *   alone.
+ * - its owner must be the person behind the run (`personBehindCall`); otherwise (a routine of someone else, nobody
+ *   behind it) it reads the run's conversation alone.
+ * - in its DM with its owner (one person, no other agent: `soleReader`) the whole `personalReach`; anywhere others read,
+ *   what every reader there may read (`readByEveryReaderOf`).
+ */
+export async function personalScopeOf(
+  db: Executor,
+  run: { orgId: string; agentId: string; channelId: string; runId?: string | null },
+): Promise<PersonalScope | null> {
+  const agent = await personalAgentRow(db, run.orgId, run.agentId);
+  if (agent?.scope !== "personal") return null;
+  const owner = agent.ownerUserId;
+  const [here] = await db
+    .select({ id: channels.id, kind: channels.kind, dmKey: channels.dmKey })
+    .from(channels)
+    .where(sql`${channels.orgId} = ${run.orgId}::uuid and ${channels.id} = ${run.channelId}::uuid`);
+  const { isAgentOnlyDm } = await import("../dms");
+  const agentsDm = here ? isAgentOnlyDm(here) : false;
+  const hereOnly = (ownerId: string) => ({ owner: ownerId, channels: agentsDm && here ? [here.id] : [], alone: false });
+  if (!owner || agent.archivedAt || !here) return hereOnly(owner ?? "");
+  const behind = run.runId ? await personBehindRun(db, run.orgId, run.runId) : null;
+  if (behind !== owner) {
+    // Nobody the agent works for read here: at most the conversation it is in, when its owner reads it.
+    const own = agentsDm ? [] : await personalReach(db, agent, [here.id]);
+    return { owner, channels: agentsDm ? [here.id] : own.filter((id) => id === here.id), alone: false };
+  }
+  let anchors: string[] = [here.id];
+  if (agentsDm) {
+    const { consultationOrigins } = await import("../consultations");
+    anchors = run.runId ? await consultationOrigins(db, run.orgId, run.runId) : [];
+    if (anchors.length === 0) return hereOnly(owner);
+  }
+  const reach = await personalReach(db, agent, anchors);
+  const { soleReader } = await import("../right-hand");
+  const alone = anchors.length === 1 && (await soleReader(db, anchors[0] as string, agent.id)) === owner;
+  const readable = alone ? reach : await readByEveryReaderOf(db, run.orgId, reach, anchors);
+  return { owner, channels: [...new Set([...(agentsDm ? [here.id] : []), ...readable])], alone: alone && !agentsDm };
+}
+
+/** The person behind a run (ADR 0053), or null: a routine's, an unattended one's. */
+async function personBehindRun(db: Executor, orgId: string, runId: string) {
+  if (!UUID.test(runId)) return null;
+  const { personBehindCall } = await import("../requester");
+  return personBehindCall({ db, orgId, runId, triggerMessageId: "" });
+}
+
+/**
+ * Of these messages, the ones a personal agent never reads (ADR 0283 §5): marked confidential themselves
+ * (`meta.confidential`) or under a root that is a confidential thread now (`confidential_threads`).
+ */
+export async function confidentialMessageIds(db: Executor, orgId: string, ids: readonly string[]) {
+  const wanted = ids.filter((id) => UUID.test(id));
+  if (wanted.length === 0) return new Set<string>();
+  const rows = rowsOf<{ id: string }>(
+    await db.execute(sql`select m.id from ${schema.messages} m
+      where m.org_id = ${orgId}::uuid and m.id = any(${uuidArray(wanted)})
+        and ((m.meta ->> 'confidential')::boolean is true
+          or exists (select 1 from ${schema.confidentialThreads} ct where ct.org_id = m.org_id
+            and ct.root_message_id = coalesce(m.thread_id, m.id)))`),
+  );
+  return new Set(rows.map((r) => r.id));
+}
+
+/** The DM key of a personal agent with its owner, for callers that hold both. */
+export const ownerDmKey = (ownerUserId: string, agentId: string) => personAgentDmKey(ownerUserId, agentId);
+
+/** Adding a personal agent to a conversation (ADR 0283 §5): it reads its owner's reach, never a membership of its own. */
+export const noPersonalMembership = () =>
+  new ValidationError(
+    "A personal agent is in no channel: it reads what its owner reads, where they let it",
+    "personal_agent.no_membership",
+  );

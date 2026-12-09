@@ -336,6 +336,8 @@ import { forgetRunReads, holdsRunReads } from "./outbound";
 import { enqueue, PermanentJobError } from "./outbox";
 import { type OutsideMemo, personWords, runReadOutside } from "./outside";
 import { assertPersonUnderLimit } from "./person-usage";
+import { personalPostRefusal } from "./personal-agents/posting";
+import { reachKey, reachSettingsOf } from "./personal-agents/reach";
 import { computerTurnParts, createProfiler, type Span, type StageTiming, spanUnionMs } from "./profile";
 import { ASK_USER_TOOL, QUESTION_MAX_CHARS, questionResult } from "./questions";
 import {
@@ -2054,6 +2056,9 @@ async function executeRunInner(
       (await getMessage(db, run.orgId, run.triggerMessageId))?.authorType === "person";
     return kept ? failNoAi("plan_hold") : fail(refusal.message);
   }
+  // A personal agent answers only where its owner may post (ADR 0283 §7).
+  const postRefusal = await personalPostRefusal(db, run);
+  if (postRefusal) return fail(postRefusal.message);
 
   const ctx: ToolContext = {
     db,
@@ -3163,6 +3168,9 @@ async function executeRunInner(
       // A session a person's own connection was offered in holds what it read: only their runs resume it
       // (ADR 0099 addendum). Absent otherwise, so no other session's key changes.
       ["personal", personal, true],
+      // A personal agent's reach settings (ADR 0283 §5): narrowing them starts a fresh session rather than keep what an
+      // older one read. Absent for any other agent, so no other session's key changes.
+      ["reach", agent.scope === "personal" ? [reachKey(reachSettingsOf(agent.reach))] : [], true],
     ];
     transcript = {
       // What doesn't change during the run first (prompt cache), the per-turn blocks last.
@@ -8188,7 +8196,7 @@ async function loneCall(
   };
 }
 
-function postAgentMessage(
+async function postAgentMessage(
   tx: Executor,
   run: AgentRun,
   threadId: string | null,
@@ -8196,6 +8204,9 @@ function postAgentMessage(
   meta?: Record<string, unknown>,
   createdAt?: Date,
 ) {
+  // Fresh at every reply: a channel a personal agent's owner left or was denied in meanwhile gets nothing (ADR 0283 §7).
+  const refusal = await personalPostRefusal(tx, run);
+  if (refusal) throw refusal;
   return insertMessage(tx, {
     orgId: run.orgId,
     channelId: run.channelId,

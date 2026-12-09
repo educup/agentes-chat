@@ -39,6 +39,7 @@ import { ownTyped } from "../message-origin";
 import { quietNoticeSql } from "../notices";
 import { can, getMembership } from "../organizations";
 import { personWords, runReadOutsideById, UNASKED_DESTINATION, unaskedDestination } from "../outside";
+import { confidentialMessageIds, personalScopeOf } from "../personal-agents/reach";
 import {
   personBehindCall,
   relayedRefusal,
@@ -194,15 +195,20 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
    */
   const recallScope = async (ctx: ToolContext) => {
     const reader = await rightHandReader(ctx);
-    if (reader) return { channels: await personReach(ctx.db, ctx.orgId, reader), own: null, asker: null };
+    if (reader)
+      return { channels: await personReach(ctx.db, ctx.orgId, reader), own: null, asker: null, personal: null };
+    // A personal agent reads its owner's reach, narrowed for where its answer is read (ADR 0283 §5): never the asker's
+    // DM from elsewhere, nor code sessions of its own.
+    const personal = await personalScopeOf(ctx.db, ctx);
+    if (personal) return { channels: personal.channels, own: personal.channels, asker: null, personal };
     const [searched, sessions, asker] = await Promise.all([
-      agentSearchChannels(ctx.db, ctx.orgId, ctx.agentId, ctx.channelId),
+      agentSearchChannels(ctx.db, ctx.orgId, ctx.agentId, ctx.channelId, { runId: ctx.runId }),
       ctx.background ? [] : sessionChannelsReadByAll(ctx.db, ctx.orgId, ctx.agentId, ctx.channelId),
       askerDm(ctx),
     ]);
     const own = [...new Set([...searched, ...sessions])];
     const channels = asker && !own.includes(asker.channelId) ? [...own, asker.channelId] : own;
-    return { channels, own, asker };
+    return { channels, own, asker, personal: null };
   };
 
   const tools: ToolDefinition[] = [
@@ -228,15 +234,16 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
         additionalProperties: false,
       },
       async execute(input, ctx) {
-        const [{ channels, own: ownScope, asker }, person, reader] = await Promise.all([
+        const [{ channels, own: ownScope, asker, personal }, person, reader] = await Promise.all([
           recallScope(ctx),
           personRequester(ctx),
           rightHandReader(ctx),
         ]);
         const dm = await agentsDmReads(ctx.db, ctx.orgId, ctx.channelId, () => readerOfCall(ctx));
-        // Only where no person reads the answer: a channel never gets what someone said in their DM.
-        const theirDm = dm ? await dmWithRunPerson(ctx) : null;
-        const handed = !reader && !dm && person ? await handedReach(ctx, person) : [];
+        // Only where no person reads the answer: a channel never gets what someone said in their DM. A personal agent's
+        // reach already holds what it may read for where the chain began (ADR 0283 §13).
+        const theirDm = dm && !personal ? await dmWithRunPerson(ctx) : null;
+        const handed = !reader && !dm && !personal && person ? await handedReach(ctx, person) : [];
         const kinds = Array.isArray(input.kinds) ? (input.kinds as never[]) : undefined;
         const limit = typeof input.limit === "number" ? input.limit : 8;
         const wordsOnly = ctx.confidential === true;
@@ -266,7 +273,16 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
             : [],
         ]);
         const usualIds = new Set(usual.map((h) => h.sourceId));
-        const found = [...usual, ...handedHits.filter((h) => !usualIds.has(h.sourceId))];
+        const all = [...usual, ...handedHits.filter((h) => !usualIds.has(h.sourceId))];
+        // A personal agent never reads a confidential thread, not even its stub (ADR 0283 §5).
+        const sealed = personal
+          ? await confidentialMessageIds(
+              ctx.db,
+              ctx.orgId,
+              all.filter((h) => h.kind === "message").map((h) => h.sourceId),
+            )
+          : null;
+        const found = sealed ? all.filter((h) => !sealed.has(h.sourceId)) : all;
         if (found.length === 0 && steps.length === 0) return { content: "No results." };
         const items = new Map(
           (
@@ -293,7 +309,10 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
           reader || !found.some((h) => h.kind === "file")
             ? null
             : new Set([
-                ...(await agentSearchChannels(ctx.db, ctx.orgId, ctx.agentId, ctx.channelId, { files: true })),
+                ...(await agentSearchChannels(ctx.db, ctx.orgId, ctx.agentId, ctx.channelId, {
+                  files: true,
+                  runId: ctx.runId,
+                })),
                 ...(theirDm ? [theirDm] : []),
               ]);
         const hits = found.filter(
@@ -433,8 +452,11 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
           .select({ channelId: messages.channelId })
           .from(messages)
           .where(and(eq(messages.orgId, ctx.orgId), eq(messages.id, threadId)));
-        const { channels: readable, asker } = await recallScope(ctx);
+        const { channels: readable, asker, personal } = await recallScope(ctx);
         if (!root || !readable.includes(root.channelId)) {
+          return { content: "Thread not found.", isError: true };
+        }
+        if (personal && (await confidentialMessageIds(ctx.db, ctx.orgId, [threadId])).size > 0) {
           return { content: "Thread not found.", isError: true };
         }
         const from = asker?.channelId === root.channelId ? `From ${privateFrom(asker.name)}: ` : "";
@@ -490,7 +512,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
           const text = toolCallText((run?.transcript as { messages?: ModelMessage[] } | null)?.messages ?? [], id);
           if (text !== null) return { content: text };
         }
-        const { channels: allowed, asker } = await recallScope(ctx);
+        const { channels: allowed, asker, personal } = await recallScope(ctx);
         if (!/^[0-9a-f-]{36}$/i.test(id)) return { content: "Not found.", isError: true };
         const from = (channelIds: string[]) =>
           asker && channelIds.includes(asker.channelId) ? `From ${privateFrom(asker.name)}:\n` : "";
@@ -505,7 +527,8 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
           if (
             !message ||
             !allowed.includes(message.channelId) ||
-            (dm && message.channelId === dm.channelId && !(await dm.ofMessages([id])))
+            (dm && message.channelId === dm.channelId && !(await dm.ofMessages([id]))) ||
+            (personal && (await confidentialMessageIds(ctx.db, ctx.orgId, [id])).size > 0)
           ) {
             return { content: "Not found.", isError: true };
           }
@@ -540,11 +563,18 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
               .from(outcomes)
               .where(and(eq(outcomes.orgId, ctx.orgId), inArray(outcomes.id, item.sourceIds)))
           : [];
+        const sealedSources = personal
+          ? await confidentialMessageIds(
+              ctx.db,
+              ctx.orgId,
+              srcMessages.map((m) => m.id),
+            )
+          : null;
         const lines = [
           `${itemLabel(item, (await speakersOf(ctx.db, [item])).get(item.id))} ${itemText(item)}`,
           `status=${item.status}${item.supersededBy ? ` superseded_by=${item.supersededBy}` : ""} confidence=${item.confidence.toFixed(2)} seen=${item.recurrence}`,
           ...srcMessages
-            .filter((m) => allowed.includes(m.channelId))
+            .filter((m) => allowed.includes(m.channelId) && !sealedSources?.has(m.id))
             .map(
               (m) =>
                 `source message ${m.id} (${m.createdAt.toISOString().slice(0, 10)})${asker?.channelId === m.channelId ? ` from ${privateFrom(asker.name)}` : ""}: ${cutText(m.body, 500)}`,
@@ -578,7 +608,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
         const limit = typeof input.limit === "number" ? Math.min(input.limit, CONVERSATION_MAX) : 20;
         const around = str(input.around) ? new Date(str(input.around)) : null;
         if (around && Number.isNaN(around.getTime())) return { content: "around: an ISO date-time.", isError: true };
-        const { channels: allowed, asker } = await recallScope(ctx);
+        const { channels: allowed, asker, personal } = await recallScope(ctx);
         let place: { channelId: string; threadId: string | null } = { channelId: ctx.channelId, threadId: null };
         let pivot = around;
         let focus: string | null = null;
@@ -589,7 +619,8 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
           // The message this conversation's agent message was sent because of, read by the person it answers; the
           // conversation a code session was opened from, read around it by the session's agent (ADR 0215 §11).
           if (!allowed.includes(m.channelId)) {
-            const readable = await originReadable(ctx, m);
+            // A personal agent reads its reach and nothing past it (ADR 0283 §5).
+            const readable = personal ? false : await originReadable(ctx, m);
             if (!readable) return notFound;
             if (readable === "message") return { content: conversationText([m], m.id) };
           }
@@ -616,7 +647,10 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
             ctx.orgId,
             [str(input.thread_id)].filter((v) => UUID.test(v)),
           );
-          if (!root || (!allowed.includes(root.channelId) && (await originReadable(ctx, root)) !== "conversation"))
+          if (
+            !root ||
+            (!allowed.includes(root.channelId) && (personal || (await originReadable(ctx, root)) !== "conversation"))
+          )
             return notFound;
           place = { channelId: root.channelId, threadId: root.threadId ?? root.id };
         } else if (!allowed.includes(ctx.channelId)) return notFound;
@@ -654,6 +688,15 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
         if (dm) {
           const mine = await Promise.all(rows.map((m) => dm.ofMessages([m.id])));
           rows = rows.filter((_, i) => mine[i]);
+        }
+        // A personal agent never reads a confidential thread (ADR 0283 §5): its messages are left out, stubs included.
+        if (personal) {
+          const sealed = await confidentialMessageIds(
+            ctx.db,
+            ctx.orgId,
+            rows.map((m) => m.id),
+          );
+          rows = rows.filter((m) => !sealed.has(m.id));
         }
         // The asker's own DM, read from elsewhere: each line says it is private.
         if (asker && place.channelId === asker.channelId) {
@@ -1640,8 +1683,12 @@ async function injectableChannels(
   orgId: string,
   agentId: string,
   channelId: string,
-  options: { sessions?: boolean } = {},
+  options: { sessions?: boolean; runId?: string } = {},
 ) {
+  // A personal agent's memory comes from its reach narrowed for this run (ADR 0283 §5): no code sessions, nor the run's
+  // conversation unless its owner reads it.
+  const personal = await personalScopeOf(db, { orgId, agentId, channelId, runId: options.runId });
+  if (personal) return personal.channels;
   const [searched, sessions] = await Promise.all([
     agentSearchChannels(db, orgId, agentId, channelId),
     options.sessions ? sessionChannelsReadByAll(db, orgId, agentId, channelId) : [],
@@ -1730,6 +1777,7 @@ export async function retrieveForRun(
   if (!(await orgHasMemory(db, input.orgId))) return { text: "", itemIds: [], matchedIds: [] };
   const allowed = await injectableChannels(db, input.orgId, input.agentId, input.channelId, {
     sessions: input.withSessions === true,
+    runId: input.runId,
   });
   const people = [...new Set(input.personIds ?? [])];
   // In the agents' DM nobody writes in their own name: the one person a run there is for is the one behind it.

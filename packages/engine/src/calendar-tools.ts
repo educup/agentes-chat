@@ -46,7 +46,9 @@ export function createCalendarToolSource(deps: CalendarDeps): ToolSource {
           const days = typeof input.days === "number" ? input.days : 7;
           const from = new Date();
           const to = new Date(from.getTime() + days * 86_400_000);
-          const channels = await agentSearchChannels(ctx.db, ctx.orgId, ctx.agentId, ctx.channelId);
+          const channels = await agentSearchChannels(ctx.db, ctx.orgId, ctx.agentId, ctx.channelId, {
+            runId: ctx.runId,
+          });
           const events = await agentEvents(ctx.db, ctx.orgId, ctx.agentId, channels, from, to);
           if (events.length === 0) return { content: "No events." };
           return {

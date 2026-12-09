@@ -78,6 +78,7 @@ test("removing someone: their agents pass to the remover, their plan leaves the 
   expect(preview).toEqual({
     heir: { userId: f.owner.id, name: f.owner.name },
     agents: [{ id: f.agent.id, name: f.agent.name }],
+    personalAgents: [],
     losePlan: [{ id: f.agent.id, name: f.agent.name }],
     computers: [],
     routines: 0,

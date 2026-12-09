@@ -3097,6 +3097,11 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         return state.mailLoss?.[agentId] ?? [];
       },
       archive: async (orgId, agentId) => log("agents.archive", orgId, agentId),
+      setReach: async (orgId, agentId, reach) => {
+        log("agents.setReach", orgId, agentId, reach);
+        state.agents = state.agents.map((a) => (a.id === agentId ? { ...a, reach } : a));
+        return reach;
+      },
       unarchive: async (orgId, agentId) => {
         log("agents.unarchive", orgId, agentId);
         state.former = (state.former ?? []).filter((a) => a.id !== agentId || a.deleted);

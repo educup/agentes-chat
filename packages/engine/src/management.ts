@@ -4,7 +4,7 @@ import { MODEL_TIERS, type ModelTier } from "@agenteschat/providers";
 import { othersPersonalTools } from "./agent-audit";
 import { getAgent } from "./agents";
 import { decidableBySql } from "./approvals";
-import { listsAgentSql, managesAgent, ownsAgent } from "./audience";
+import { isPersonalAgent, listsAgentSql, managesAgent, ownsAgent } from "./audience";
 import { recordAudit } from "./audit";
 import type { AutoModels } from "./auto-model";
 import { resolveDefaultBudgetPaused } from "./budget-paused-rows";
@@ -35,6 +35,7 @@ import {
   mediaSettingsFrom,
 } from "./media";
 import { can, lockOrgMembers, requireActiveMembership, requirePermission } from "./organizations";
+import { noPersonalMembership } from "./personal-agents/reach";
 import { isRightHand, rightHandPermanent } from "./right-hand";
 import type { AccountSwitch } from "./spill";
 import { type ApprovalsLevel, DEFAULT_APPROVALS_LEVEL } from "./tools/run-policy";
@@ -502,6 +503,8 @@ export async function setAgentChannels(
     throw new ForbiddenError("Only an admin or the agent's owner can change where it works");
   }
   if (input.length > 0 && isRightHand(agent)) throw rightHandPermanent("added to a channel");
+  // A personal agent reads its owner's reach, never its own memberships (ADR 0283 §5).
+  if (input.length > 0 && isPersonalAgent(agent)) throw noPersonalMembership();
   const wanted = new Map(input.map((c) => [c.channelId, c.autoReply]));
   const ids = [...wanted.keys()];
   const columns = {

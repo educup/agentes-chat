@@ -41,6 +41,7 @@ import { getMessage, insertMessage, type Message, type MessageView, messageView,
 import type { Notice } from "./notices";
 import { notifyAgentUnreached } from "./notification-producers";
 import { runReadOutsideById } from "./outside";
+import { ownersAgentByHandle } from "./personal-agents/consult";
 import { actingRoutineOfCall, personBehindCall, routineCreatorOf } from "./requester";
 import { isRoutineRoomKey } from "./routine-brief";
 import { personQuestionOf } from "./run-hold";
@@ -156,22 +157,26 @@ type AiCheck = Omit<AiStatusDeps, "db">;
 async function reachableAgent(ctx: ToolContext, input: unknown, ai?: AiCheck, pubsub?: PubSub) {
   const { db } = ctx;
   const typed = String(input).trim().replace(/^@/, "").toLowerCase();
-  const [handle = ""] = await currentHandles(db, ctx.orgId, [typed]);
-  const [target] = await db
+  const [shared = ""] = await currentHandles(db, ctx.orgId, [typed]);
+  const behind = await personBehindCall(ctx);
+  const [workspaceTarget] = await db
     .select()
     .from(agents)
-    // The shared namespace (ADR 0283 §4): no run asks someone's personal agent by its handle here.
+    // The shared namespace first (ADR 0283 §4): a shared handle always wins.
     .where(
       and(
         eq(agents.orgId, ctx.orgId),
         eq(agents.scope, "workspace"),
-        eq(agents.handle, handle),
+        eq(agents.handle, shared),
         isNull(agents.archivedAt),
       ),
     );
+  // Then the owner's own (§13): only a run whose person behind it is that owner names their personal agent; nobody
+  // else's run, a routine's or an unattended one ever does.
+  const target = workspaceTarget ?? (await ownersAgentByHandle(db, ctx.orgId, typed, behind));
+  const handle = target?.handle ?? shared;
   if (!target) return { refused: refuse(await noAgentText(ctx, [handle], { viaAgent: true })) };
   if (target.id === ctx.agentId) return { refused: refuse("That is you: answer it yourself.") };
-  const behind = await personBehindCall(ctx);
   const routine = behind ? null : await actingRoutineOfCall(ctx);
   const person = behind ?? routine?.creatorUserId ?? null;
   const speaker = viaAgent(await speakerFor(db, ctx.orgId, person));
@@ -2928,6 +2933,47 @@ export async function askerSpeaksIn(db: Executor, orgId: string, runId: string, 
     }
   }
   return false;
+}
+
+/**
+ * Every conversation people read where a chain of questions and notes this run answers passed or began (ADR 0283
+ * §13): each asking run's conversation that isn't an agents' DM, and where a routine's asking run reports. A
+ * personal agent consulted here reads only what every reader of all of them may read (`personalScopeOf`), so a run
+ * that joined several chains is held to the narrowest. Empty when none is found.
+ */
+export async function consultationOrigins(db: Executor, orgId: string, runId: string): Promise<string[]> {
+  const seen = new Set([runId]);
+  const found = new Set<string>();
+  let targets = [runId];
+  for (let depth = 0; depth < MAX_HANDOFF_LINKS && targets.length > 0; depth++) {
+    const askers = await db
+      .select({
+        id: agentRuns.id,
+        orgId: agentRuns.orgId,
+        channelId: agentRuns.channelId,
+        triggerMessageId: agentRuns.triggerMessageId,
+        background: agentRuns.background,
+        kind: channels.kind,
+        dmKey: channels.dmKey,
+      })
+      .from(agentConsultations)
+      .innerJoin(agentRuns, eq(agentRuns.id, agentConsultations.askerRunId))
+      .innerJoin(channels, eq(channels.id, agentRuns.channelId))
+      .where(and(eq(agentConsultations.orgId, orgId), inArray(agentConsultations.targetRunId, targets)));
+    targets = [];
+    for (const asker of askers) {
+      if (seen.has(asker.id)) continue;
+      seen.add(asker.id);
+      const report = asker.background ? (await routineBriefOfRun(db, asker))?.deliverTo : undefined;
+      if (report) {
+        found.add(report.channelId);
+        continue;
+      }
+      if (!isAgentOnlyDm(asker)) found.add(asker.channelId);
+      targets.push(asker.id);
+    }
+  }
+  return [...found];
 }
 
 /** This run answers a question that began in a routine's or long work's run, through any chain of agents. */

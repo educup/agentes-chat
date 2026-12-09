@@ -14,6 +14,7 @@ import { messageLink } from "./message-links";
 import { insertMessage, messageView, unreachedAgents, unreachedNote, unreachedPeople } from "./messages";
 import { enqueue } from "./outbox";
 import { runReadOutsideById } from "./outside";
+import { isPersonalAgentId, personalOwnerOf } from "./personal-agents/reach";
 import { actingRoutineOfCall, personBehindCall, triggerPerson } from "./requester";
 import { isRightHandId } from "./right-hand";
 import { isRoutineRoomKey } from "./routine-brief";
@@ -248,6 +249,14 @@ export async function findMember(
   return people.filter((p) => first(p).startsWith(q));
 }
 
+/** A personal agent's post anywhere but where its owner called it, or a DM to anyone but its owner (ADR 0283 §7). */
+const postsWhereCalled = (): ToolOutput => ({
+  content:
+    "You are your owner's personal agent: you answer only where they called you, or in your DM with them. Say it here instead.",
+  isError: true,
+  data: { code: "personal_agent.posts_where_called" },
+});
+
 /** What `send_dm` does, as the model reads it. */
 const SEND_DM_DESCRIPTION =
   'Send a direct message to a person in the organization, e.g. "avisa a Ana na DM". `person` is their name, @handle or email. It goes in your DM with them (they get a notification); say in the text who asked and why, in their language, unless they asked in a DM: then only what they told you to say. Attach files (a video, a PDF, an image, a document) with `artifact_ids`: from list_artifacts, files you made, or files attached in this conversation; a file from another DM goes as a copy. Never send only a file\'s name when the person should get the file. Only when someone asked you. If several people match, ask which one. Then reply here saying you sent it.';
@@ -354,6 +363,8 @@ export function createChatToolSource(deps: {
             return { content: `No channel #${name} that ${who} in.`, isError: true };
           }
           const here = channel.id === ctx.channelId;
+          // A personal agent posts only where its owner called it (ADR 0283 §7).
+          if (!here && (await isPersonalAgentId(ctx.db, ctx.orgId, ctx.agentId))) return postsWhereCalled();
           if (!here && (await askerSpeaksIn(ctx.db, ctx.orgId, ctx.runId, channel.id))) {
             return { content: askerSpeaksThere(channel.name), isError: true };
           }
@@ -531,6 +542,9 @@ export function createChatToolSource(deps: {
             return { content: `Several people match: ${names}. Ask which one.`, isError: true };
           }
           const to = matches[0] as (typeof matches)[number];
+          // A personal agent writes to its owner alone (ADR 0283 §7), though other agents open a DM with anyone.
+          const personal = await personalOwnerOf(ctx.db, ctx.orgId, ctx.agentId);
+          if (personal && to.userId !== personal.owner) return postsWhereCalled();
           if (creator && to.userId !== creator) {
             return {
               content:

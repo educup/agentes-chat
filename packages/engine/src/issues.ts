@@ -423,7 +423,10 @@ async function agentReaches(db: Database, actor: AgentActor, orgId: string, t: T
     return row?.yes === true || row?.yes === "t";
   }
   const channelId = t.channelId as string;
-  if ((await agentSearchChannels(db, orgId, actor.agentId, actor.channelId)).includes(channelId)) return true;
+  if (
+    (await agentSearchChannels(db, orgId, actor.agentId, actor.channelId, { runId: actor.runId })).includes(channelId)
+  )
+    return true;
   // In a task's conversation, an agent of the place it's tied to reads what's tied there (a step made here). One
   // assigned from outside reaches its own task only.
   const [sibling] = await db

@@ -72,6 +72,8 @@ import { handoffGuidance, noticeForOthers, noticeText } from "./notices";
 import { openRequestsBlock, openRequestsOf } from "./open-requests";
 import { parkedOnBlock } from "./parked-asks";
 import { peopleHere, peoplePrompt } from "./people-here";
+import { ownersAgentsPrompt } from "./personal-agents/consult";
+import { personalScopeOf } from "./personal-agents/reach";
 import { pluginsContext } from "./plugins/context";
 import { reachNote, reachOf } from "./reach";
 import {
@@ -1165,6 +1167,18 @@ export async function buildRunContext(
   const sameConversation = flat ? inChannelRun(sql`r`) : sql`r.thread_root_id = ${run.threadRootId}::uuid`;
   // Each part reads the steps of its latest runs only, found through the runs' own indexes: joined first, the steps
   // of every run of a busy conversation (or of an agent's 14 days) were read and sorted to keep the last few.
+  // A personal agent's work elsewhere only from conversations its reach holds for this run, and never a confidential
+  // thread (ADR 0283 §5): in the agents' DM nobody reads here, so `here_readers` alone would let everything through.
+  const personalScope = await personalScopeOf(db, {
+    orgId: run.orgId,
+    agentId: agent.id,
+    channelId: run.channelId,
+    runId: run.id,
+  });
+  const personalElsewhere = personalScope
+    ? sql`and r.channel_id = any(${`{${personalScope.channels.join(",")}}`}::uuid[])
+          and not ${confidentialThreadSql(sql`r.org_id`, sql`r.thread_root_id`)}`
+    : sql``;
   const actionRows = rowsOf<ActionRow>(
     await db.execute(sql`with here_readers as materialized ${everyReaderSql(sql`${run.orgId}::uuid`, sql`${run.channelId}::uuid`)},
       here_runs as materialized (
@@ -1188,6 +1202,7 @@ export async function buildRunContext(
             ${channel.kind !== "channel" ? sql`` : sql`and ${sameConversation}`})
           and exists (select 1 from channel_members m
             where m.channel_id = r.channel_id and m.user_id = ${workedFor ?? ""})
+          ${personalElsewhere}
           -- Everyone who may read here (the whole workspace in a public channel, administrators outside a channel too)
           -- reads the reply: what stayed in a DM or a private channel shows only if they all read it there too.
           and ((c.kind = 'channel' and c.visibility = 'public') or not exists (
@@ -1353,10 +1368,13 @@ export async function buildRunContext(
   const referenced = others
     .filter((m) => m.agentId && referencedIds.includes(m.agentId))
     .map((m) => `@${m.agentHandle}`);
-  // The rest of the org's agents: channel members are described in "Where you are".
+  // The rest of the org's agents: channel members are described in "Where you are". Then the personal agents of the
+  // person this run works for, which only their runs consult (ADR 0283 §13).
+  const ownersTeam = options.team ? await ownersAgentsPrompt(db, run.orgId, workedFor, agent.id) : "";
   const team = options.team
     ? [
         teamPrompt(teamRows, agent.id, requester, here, talks, personal),
+        ownersTeam,
         linePrompt(
           // Its line as this person may know it: an agent they can't talk to stays out, as in "# Your team".
           teamRows.filter((a) => a.id === agent.id || findsAgent(a, requester, viaAgent(talks))),

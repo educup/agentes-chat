@@ -280,6 +280,8 @@ export async function admitCodeMembers(db: Executor, orgId: string, channelId: s
     .where(
       and(
         eq(schema.agents.orgId, orgId),
+        // The shared namespace (ADR 0283 §4); a personal agent is never a member (§5).
+        eq(schema.agents.scope, "workspace"),
         isNull(schema.agents.archivedAt),
         isNull(schema.agents.deletedAt),
         sql`lower(${schema.agents.handle}) = any(${list}::text[])`,

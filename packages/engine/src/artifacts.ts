@@ -71,6 +71,7 @@ import { can, getMembership, requireActiveMembership } from "./organizations";
 import { runItselfReadOutside } from "./outside";
 import { markdownToPdf } from "./pdf";
 import { maySql } from "./permissions";
+import { isPersonalAgentId } from "./personal-agents/reach";
 import { routineCreatorOf } from "./requester";
 import { agentSearchChannels, enqueueIndex, registerDocumentBuilder } from "./search";
 import { accountInUse, closedRefusal, readRefusal } from "./standing";
@@ -1151,7 +1152,13 @@ async function agentReaches(
 ) {
   if (a.conversationChannelId && a.conversationChannelId === actor.channelId) return true;
   if (!a.channelId) return a.share === "everyone" || (a.createdByType === "agent" && a.createdById === actor.agentId);
-  if (!(await agentSearchChannels(db, orgId, actor.agentId, actor.channelId, { files: true })).includes(a.channelId)) {
+  if (
+    !(
+      await agentSearchChannels(db, orgId, actor.agentId, actor.channelId, { files: true, runId: actor.runId })
+    ).includes(a.channelId)
+  ) {
+    // A personal agent reads its reach and nothing a shared conversation adds (ADR 0283 §5).
+    if (await isPersonalAgentId(db, orgId, actor.agentId)) return ownRoomFile(db, actor, orgId, a.id);
     const person = await runPerson(db, orgId, actor.runId ?? undefined);
     if (person !== null && (await requesterSharedChannels(db, orgId, actor.agentId, person)).includes(a.channelId))
       return true;
@@ -2367,7 +2374,10 @@ async function artifactScope(db: Database, actor: ArtifactActor, orgId: string, 
       sql`not ${named}`,
       or(sql`${artifacts.createdByType} <> 'agent'`, sql`${artifacts.createdById} <> ${actor.agentId}`),
     );
-    widened = runSharedSql(filters.requesterUserId ?? null, actor.channelId);
+    // A personal agent lists what its reach holds and nothing a file's sharing adds (ADR 0283 §5): its reach is
+    // already narrowed for where its answer is read.
+    const personal = await isPersonalAgentId(db, orgId, actor.agentId);
+    widened = personal ? sql`false` : runSharedSql(filters.requesterUserId ?? null, actor.channelId);
     drive = or(
       eq(artifacts.share, "everyone"),
       and(eq(artifacts.createdByType, "agent"), eq(artifacts.createdById, actor.agentId)),
@@ -2375,9 +2385,9 @@ async function artifactScope(db: Database, actor: ArtifactActor, orgId: string, 
       eq(artifacts.conversationChannelId, actor.channelId),
     );
     dm = await agentsDmReads(db, orgId, actor.channelId, () => readerOfRun(db, orgId, actor.runId));
-    visible = await agentSearchChannels(db, orgId, actor.agentId, actor.channelId, { files: true });
+    visible = await agentSearchChannels(db, orgId, actor.agentId, actor.channelId, { files: true, runId: actor.runId });
     if (await agentRoom(db, orgId, actor.channelId)) ownRoom = madeInRoomSql(actor.channelId);
-    if (filters.requesterUserId) {
+    if (filters.requesterUserId && !personal) {
       const shared = await requesterSharedChannels(db, orgId, actor.agentId, filters.requesterUserId);
       // A run where the agent isn't a member (the right hand, called by name) still lists that conversation.
       const here =

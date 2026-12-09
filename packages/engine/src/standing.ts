@@ -304,10 +304,14 @@ async function agentHold(
       .select({
         heldAt: agents.operatorHoldAt,
         reason: agents.operatorHoldReason,
-        // A personal agent held by an admin, or by the workspace's switch turned off (ADR 0283 §9), computed here.
+        // A personal agent held by an admin, or by the workspace's switch turned off (ADR 0283 §9), computed here; or
+        // whose owner is no active member now (held, blocked, gone: ADR 0283 §6), read fresh like an operator's hold.
         adminHeld: sql<boolean>`(${agents.scope} = 'personal' and (${agents.adminHoldAt} is not null
           or coalesce((select (os.personal_agents ->> 'enabled')::boolean = false from ${schema.organizationSettings} os
-            where os.org_id = ${agents.orgId}), false)))`,
+            where os.org_id = ${agents.orgId}), false)
+          or not exists (select 1 from ${organizationMembers} pom join ${users} pu on pu.id = pom.user_id
+            where pom.org_id = ${agents.orgId} and pom.user_id = ${agents.ownerUserId}
+              and pu.blocked_at is null and pu.deletion_due_at is null)))`,
       })
       .from(agents)
       .where(and(eq(agents.orgId, orgId), sql`(${agents.id} = ${agentId}::uuid or (${seatOfIt}))`));

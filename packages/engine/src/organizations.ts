@@ -61,6 +61,7 @@ import { recordOperatorEvent } from "./operator-events";
 import { enqueue } from "./outbox";
 import { memberKeysSql, memberRankSql, type Permission, resolvePermissions } from "./permissions";
 import { cedePersonalHandles, tellCededHandles } from "./personal-agents/handles";
+import { archivePersonalAgentsOf, stopLeftPersonalAgents } from "./personal-agents/leave";
 import { enqueueAnalyticsDelete, firstIn, productEvent } from "./product-events";
 import { ensureRightHand, followOwner } from "./right-hand";
 import { queueWelcome } from "./right-hand-welcome";
@@ -1263,6 +1264,8 @@ export interface RemovalPreview {
   heir: { userId: string; name: string } | null;
   /** The agents they answer for. */
   agents: { id: string; name: string }[];
+  /** Their personal agents (ADR 0283 §6): archived with them, never handed on. */
+  personalAgents: { id: string; name: string }[];
   /** Their agents (or others) that think with a plan they signed in, or on their computer: back to the API. */
   losePlan: { id: string; name: string }[];
   /** The computers they connected here: removed. */
@@ -1290,7 +1293,12 @@ export async function removalPreview(
   const owned = await db
     .select({ id: agents.id, name: agents.name })
     .from(agents)
-    .where(and(live, eq(agents.ownerUserId, targetUserId)))
+    .where(and(live, eq(agents.ownerUserId, targetUserId), eq(agents.scope, "workspace")))
+    .orderBy(asc(agents.name));
+  const personalAgents = await db
+    .select({ id: agents.id, name: agents.name })
+    .from(agents)
+    .where(and(live, eq(agents.ownerUserId, targetUserId), eq(agents.scope, "personal")))
     .orderBy(asc(agents.name));
   const theirAccounts = db
     .select({ id: schema.machineAccounts.id })
@@ -1324,7 +1332,7 @@ export async function removalPreview(
         isNull(schema.routines.deletedAt),
       ),
     );
-  return { heir: heir ?? null, agents: owned, losePlan, computers, routines: routines?.n ?? 0 };
+  return { heir: heir ?? null, agents: owned, personalAgents, losePlan, computers, routines: routines?.n ?? 0 };
 }
 
 /**
@@ -1411,7 +1419,7 @@ async function takeOut(
   const { dropPersonalConnections, forgetConnectionCaches } = await import("./connectors/connections");
   const { removeSeat } = await import("./right-hand-seats");
   const { dropMemberDashboards } = await import("./dashboards/service");
-  const { released, removed, handed, changed, heir, secrets, mailActions, toApi, tasks } = await db.transaction(
+  const { released, removed, handed, changed, heir, secrets, mailActions, toApi, tasks, left } = await db.transaction(
     async (tx) => {
       await lockOrgMembers(tx, orgId);
       const outsideOf = await outsideOfMember(tx, orgId, targetUserId);
@@ -1511,6 +1519,8 @@ async function takeOut(
       // Their agents keep someone answering for them (approvals, budget alerts), before their plans are released: an
       // agent on a computer of theirs then goes back to the API too (`releaseAgents`).
       const heir = await heirOf(tx, actorId, orgId, targetUserId);
+      // Their personal agents are archived, never handed on (ADR 0283 §6).
+      const left = await archivePersonalAgentsOf(tx, [orgId], targetUserId);
       const handed = heir
         ? await tx
             .update(agents)
@@ -1520,7 +1530,7 @@ async function takeOut(
               editorUserIds: sql`array_remove(${schema.agents.editorUserIds}, ${heir}::text)`,
               updatedAt: new Date(),
             })
-            .where(and(eq(agents.orgId, orgId), eq(agents.ownerUserId, targetUserId)))
+            .where(and(eq(agents.orgId, orgId), eq(agents.ownerUserId, targetUserId), eq(agents.scope, "workspace")))
             .returning()
         : [];
       await dropAgentRules(
@@ -1557,11 +1567,12 @@ async function takeOut(
       const toApi = await offPlansNotOwners(tx, orgId, touched);
       const changed = [...new Set([...touched, ...released.agents.flatMap((a) => a.agentIds)])];
       await followOwner(tx, orgId);
-      return { released, removed, handed, changed, heir, secrets, mailActions, toApi, tasks };
+      return { released, removed, handed, changed, heir, secrets, mailActions, toApi, tasks, left };
     },
   );
   forgetConnectionCaches(orgId);
   caches.membership.delete(`${orgId}:${targetUserId}`);
+  await stopLeftPersonalAgents({ db, pubsub: options.pubsub }, left);
   if (tasks.length > 0) {
     const { unassignGone } = await import("./issues");
     await unassignGone({ db, pubsub: options.pubsub }, orgId, { type: "person", id: targetUserId }, tasks).catch(
@@ -1698,6 +1709,12 @@ export async function deleteAccount(
     }
     // Before the user row: `created_by` would turn null, and a null owner is nobody's.
     const released = await releaseMemberAccounts(tx, userId, null);
+    // Their personal agents, in every workspace (ADR 0283 §6): archived before the user row sets their owner null.
+    const left = await archivePersonalAgentsOf(
+      tx,
+      mine.map((m) => m.orgId),
+      userId,
+    );
     // Their mailboxes leave every agent there too (`removeMember`); a mailbox without an owner would be anyone's.
     const mailActions = [];
     for (const m of mine) {
@@ -1782,10 +1799,11 @@ export async function deleteAccount(
       payload: { userId },
       maxAttempts: ORG_FILES_PURGE_ATTEMPTS,
     });
-    return { plan, closed, released, removed, mailActions, ownerless };
+    return { plan, closed, released, removed, mailActions, ownerless, left };
   });
   if (!done) return false;
-  const { plan, closed, released, removed, mailActions, ownerless } = done;
+  const { plan, closed, released, removed, mailActions, ownerless, left } = done;
+  await stopLeftPersonalAgents({ db, pubsub: options.pubsub }, left);
   for (const org of [...plan.leaves, ...plan.closes]) forgetConnectionCaches(org.id);
   for (const row of mailActions) await publishApproval({ db, pubsub: options.pubsub }, row, "approval.decided");
   await announceReleasedAccounts({ db, pubsub: options.pubsub }, released);
