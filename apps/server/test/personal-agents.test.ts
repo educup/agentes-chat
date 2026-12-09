@@ -7,8 +7,11 @@ import {
   deliverPush,
   indexSource,
   insertMessage,
+  noteAccountFailure,
   openDm,
   PERSON_LIMIT_JOB,
+  publishAccountHoldChanged,
+  recordAudit,
   recordPlanUsage,
   registerPushDevice,
   setPersonLimits,
@@ -215,6 +218,7 @@ privacy("personal activity counts and approval rules are owner-only", async (com
     pendingApprovals: 1,
     tokensThisMonth: 420,
     budgetUsedPercent: 25,
+    lastActivityAt: run.createdAt.toISOString(),
   });
   expect((mine.runsByDay as unknown[]).length).toBe(1);
   const administrator = await activity(await w.owner(path));
@@ -226,8 +230,9 @@ privacy("personal activity counts and approval rules are owner-only", async (com
     pendingApprovals: 0,
     tokensThisMonth: 0,
     budgetUsedPercent: 0,
-    lastActivityAt: run.createdAt.toISOString(),
+    lastActivityAt: run.createdAt.toISOString().slice(0, 10),
   });
+  compare(mine, administrator, run.createdAt.toISOString());
   expect((await agentsOf(await w.bruno("/agents?personal=1"))).find((row) => row.id === dot.id)).toMatchObject({
     budgetUsedPercent: 25,
   });
@@ -916,3 +921,243 @@ privacy(
     expect(await memberRow()).toEqual(dashboard);
   },
 );
+
+privacy("task manager hidden counts omit another owner's personal agent", async (compare) => {
+  const w = await workspace();
+  const { id } = (await (
+    await w.bruno("/agents", {
+      json: { scope: "personal", name: "Private tasks", handle: "private-tasks" },
+    })
+  ).json()) as Row;
+  const [personal] = await t.db.select().from(schema.agents).where(eq(schema.agents.id, id));
+  if (!personal?.ownerUserId) throw new Error("Missing personal agent owner");
+  const root = await insertMessage(t.db, {
+    orgId: w.orgId,
+    channelId: w.channelId,
+    author: { type: "person", userId: personal.ownerUserId },
+    body: "Hidden work",
+  });
+  await t.db.insert(schema.agentRuns).values(
+    [id, w.agentId].map((agentId) => ({
+      orgId: w.orgId,
+      agentId,
+      channelId: w.channelId,
+      threadRootId: root.id,
+      triggerMessageId: root.id,
+      trigger: "mention" as const,
+      hop: 1,
+      status: "queued" as const,
+    })),
+  );
+  await t.db.update(schema.channels).set({ archivedAt: new Date() }).where(eq(schema.channels.id, w.channelId));
+  const mine = await (await w.bruno("/task-manager")).json();
+  const other = await (await w.owner("/task-manager")).json();
+  expect(mine).toMatchObject({ hidden: { total: 2, byAgent: { [id]: 1, [w.agentId]: 1 } } });
+  expect(other).toMatchObject({ hidden: { total: 1, byAgent: { [w.agentId]: 1 } } });
+  compare(mine, other, id);
+});
+
+privacy("an account hold from a personal turn exposes details and invalidation only to its owner", async (compare) => {
+  const w = await workspace();
+  const { id } = (await (
+    await w.bruno("/agents", {
+      json: { scope: "personal", name: "Private hold", handle: "private-hold" },
+    })
+  ).json()) as Row;
+  const [agent] = await t.db.select().from(schema.agents).where(eq(schema.agents.id, id));
+  if (!agent?.ownerUserId) throw new Error("Missing personal agent owner");
+  const { machineId } = await pairMachine({ db: t.db }, agent.ownerUserId, w.orgId, {
+    name: "Plan",
+    exec: true,
+    protocol: 50,
+  });
+  const accountId = crypto.randomUUID();
+  await t.db.insert(schema.machineAccounts).values({
+    id: accountId,
+    orgId: w.orgId,
+    machineId,
+    label: "Shared plan",
+    kind: "claude_code",
+    createdBy: agent.ownerUserId,
+  });
+  const root = await insertMessage(t.db, {
+    orgId: w.orgId,
+    channelId: w.channelId,
+    author: { type: "person", userId: agent.ownerUserId },
+    body: "Private hold trigger",
+  });
+  const [run] = await t.db
+    .insert(schema.agentRuns)
+    .values({
+      orgId: w.orgId,
+      agentId: id,
+      channelId: w.channelId,
+      threadRootId: root.id,
+      triggerMessageId: root.id,
+      trigger: "mention",
+      hop: 1,
+      status: "failed",
+    })
+    .returning();
+  if (!run) throw new Error("Missing turn");
+  const appeal = "https://claude.ai/restricted?ref=TS-TEST";
+  const mine: unknown[] = [];
+  const shared: unknown[] = [];
+  const pubsub = t.adapters.pubsub;
+  if (!pubsub) throw new Error("Missing event transport");
+  const unsubs = [
+    pubsub.subscribe(orgTopic(w.orgId), (event) => shared.push(event)),
+    pubsub.subscribe(userTopic(w.orgId, agent.ownerUserId), (event) => mine.push(event)),
+  ];
+  try {
+    const held = await noteAccountFailure(t.db, {
+      orgId: w.orgId,
+      accountId,
+      origin: { agentId: id, runId: run.id },
+      cause: "account_disabled",
+      code: "not_logged_in",
+      said: appeal,
+    });
+    if (!held) throw new Error("Expected to hold the account");
+    await publishAccountHoldChanged(pubsub, w.orgId, held);
+    const path = `/machines/${machineId}/accounts`;
+    const own = await (await w.bruno(path)).json();
+    const other = await (await w.owner(path)).json();
+    compare(own, other, appeal);
+    expect(own).toMatchObject({
+      accounts: [expect.objectContaining({ hold: { at: expect.any(String), appealUrl: appeal } })],
+    });
+    expect(other).toMatchObject({
+      accounts: [expect.objectContaining({ status: "signed_out", hold: null, signedOut: null })],
+    });
+    expect(mine).toContainEqual({ type: "machine.updated", machineId, accounts: true });
+    compare(mine, shared, machineId);
+  } finally {
+    for (const stop of unsubs) stop();
+  }
+});
+
+privacy("shared usage queues hide protected named and own plan readings", async (compare) => {
+  const w = await workspace();
+  const { id } = (await (
+    await w.bruno("/agents", {
+      json: { scope: "personal", name: "Private quota queue", handle: "quota-queue" },
+    })
+  ).json()) as Row;
+  const [agent] = await t.db.select().from(schema.agents).where(eq(schema.agents.id, id));
+  if (!agent?.ownerUserId) throw new Error("Missing personal agent owner");
+  const { machineId } = await pairMachine({ db: t.db }, agent.ownerUserId, w.orgId, {
+    name: "Quota",
+    exec: true,
+    protocol: 50,
+  });
+  const accountId = crypto.randomUUID();
+  const at = "2060-05-27T05:12:34.000Z";
+  const resetsAt = "2060-05-27T22:37:24.000Z";
+  const usage = { at, source: "turn" as const, windows: [], limited: true };
+  await t.db.insert(schema.machineAccounts).values({
+    id: accountId,
+    orgId: w.orgId,
+    machineId,
+    label: "Private quota",
+    kind: "claude_code",
+    usage,
+    createdBy: agent.ownerUserId,
+  });
+  await t.db
+    .update(schema.machines)
+    .set({ executors: { ownUsage: { claude_code: usage } } })
+    .where(eq(schema.machines.id, machineId));
+  const root = await insertMessage(t.db, {
+    orgId: w.orgId,
+    channelId: w.channelId,
+    author: { type: "person", userId: agent.ownerUserId },
+    body: "Queue quota",
+  });
+  const [run] = await t.db
+    .insert(schema.agentRuns)
+    .values({
+      orgId: w.orgId,
+      agentId: w.agentId,
+      channelId: w.channelId,
+      threadRootId: root.id,
+      triggerMessageId: root.id,
+      trigger: "mention",
+      hop: 1,
+      status: "waiting_input",
+    })
+    .returning();
+  if (!run) throw new Error("Missing shared wait");
+  for (const login of [accountId, "own"]) {
+    await recordPlanUsage(t.db, {
+      orgId: w.orgId,
+      agentId: id,
+      provider: "claude_code",
+      model: "sonnet",
+      personId: agent.ownerUserId,
+      machineId,
+      accountId: login === "own" ? null : login,
+      inputTokens: 100,
+      outputTokens: 10,
+    });
+    await t.db
+      .update(schema.agentRuns)
+      .set({
+        transcript: {
+          waitingForBrain: { code: "plan_limit", waitKey: `plan:${machineId}:claude_code:${login}`, resetsAt },
+        },
+      })
+      .where(eq(schema.agentRuns.id, run.id));
+    const path = `/agents/${w.agentId}/usage-queue`;
+    const mine = await (await w.bruno(path)).json();
+    const other = await (await w.owner(path)).json();
+    expect(mine).toMatchObject({ checkedAt: at, resetsAt });
+    expect(other).toMatchObject({ checkedAt: null, resetsAt: null, account: null, rows: [{ runId: run.id }] });
+    compare(mine, other, at);
+    compare(mine, other, resetsAt);
+  }
+});
+
+privacy("wiki bulk purge audit keeps public titles and strips restricted and legacy titles", async (compare) => {
+  const w = await workspace("admin");
+  const title = "Restricted purge title";
+  const [hidden, shared] = await Promise.all(
+    [title, "Workspace purge title"].map(async (title) => {
+      const made = await w.owner("/wiki/pages", { json: { title, body: "Page" } });
+      expect(made.status).toBe(201);
+      return (await made.json()) as { id: string; slug: string };
+    }),
+  );
+  if (!hidden || !shared) throw new Error("Missing wiki pages");
+  const before = await (await w.owner(`/wiki/pages/${hidden.slug}`)).json();
+  const [actor] = await t.db
+    .select({ id: schema.users.id })
+    .from(schema.users)
+    .where(eq(schema.users.email, "owner@example.com"));
+  if (!actor) throw new Error("Missing page owner");
+  await recordAudit(t.db, {
+    orgId: w.orgId,
+    actor: { type: "person", id: actor.id },
+    target: { type: "wiki", id: w.orgId },
+    action: "wiki.pages_purged",
+    details: { count: 1, titles: [title] },
+  });
+  await t.db.update(schema.wikiPages).set({ restricted: true }).where(eq(schema.wikiPages.id, hidden.id));
+  const ids = [hidden.id, shared.id];
+  expect((await w.owner("/wiki/bulk/delete", { json: { ids } })).ok).toBe(true);
+  expect(await (await w.owner("/wiki/trash/purge", { json: { ids } })).json()).toEqual({ purged: 2, kept: 0 });
+  const mine = (await (await w.owner("/audit?kind=change")).json()) as { rows: { action: string; details: unknown }[] };
+  const other = (await (await w.bruno("/audit?kind=change")).json()) as typeof mine;
+  const purges = other.rows.filter((row) => row.action === "wiki.pages_purged");
+  const stored = await t.db
+    .select({ details: schema.auditLog.details })
+    .from(schema.auditLog)
+    .where(and(eq(schema.auditLog.orgId, w.orgId), eq(schema.auditLog.action, "wiki.pages_purged")));
+  expect(stored.map((row) => row.details)).toContainEqual({ count: 2, workspaceTitles: ["Workspace purge title"] });
+  expect(purges.map((row) => row.details)).toEqual([
+    { count: 2, titles: ["Workspace purge title"] },
+    { count: 1, titles: [] },
+  ]);
+  compare(before, purges, title);
+  expect(mine.rows.filter((row) => row.action === "wiki.pages_purged")).toEqual(purges);
+});

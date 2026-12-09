@@ -1724,6 +1724,7 @@ export async function postPersonMessage(
     deps.db,
     orgId,
     runs.map((r) => r.agentId),
+    channelId,
   );
   const [view] = (await withWikiLinks(deps.db, orgId, [messageView(message)])) as [MessageView];
   // Right after the commit, before any routing: the sender's optimistic copy reconciles by `clientId`.

@@ -9,6 +9,7 @@ import { ANSWER_ANYWAY_MS, type ClosedNote } from "./catch-up-triage";
 import { readableChannelIds } from "./channels";
 import { ForbiddenError, NotFoundError } from "./errors";
 import { requirePermission } from "./organizations";
+import { canReadPlanQuota, loadPrivatePlanQuotas, ownPlanLogin } from "./personal-agents/plan-quotas";
 import { runState } from "./run-state";
 import { replyThreadOf } from "./runs";
 
@@ -229,13 +230,18 @@ export async function usageQueue(db: Database, viewerId: string, orgId: string, 
     : [];
   const budget = head?.code === "budget" || head?.source === "budget";
   const read = !budget && head?.waitKey ? await planKeyRead(db, orgId, head.waitKey, viewerId) : null;
+  const reset = ordered.find((r) => r.resetsAt);
+  const resetRead =
+    !budget && reset?.waitKey && reset.waitKey !== head?.waitKey
+      ? await planKeyRead(db, orgId, reset.waitKey, viewerId)
+      : read;
   // Its owner and who manages it (`managesAgent`, ADR 0085 addendum of 2026-11-17) stop all of it.
   const mayAll = ownsAgent(agent, viewerId, membership.roleIds) || managesAgent(agent, viewerId, membership);
   return {
     agentId,
     reason: head ? (budget ? "budget" : "plan") : null,
     plan: head?.plan ?? null,
-    resetsAt: ordered.find((r) => r.resetsAt)?.resetsAt ?? null,
+    resetsAt: resetRead?.visible === false ? null : (reset?.resetsAt ?? null),
     checkedAt: read?.checkedAt ?? null,
     account: read?.account ?? null,
     chain: (!budget && head?.chain) || null,
@@ -256,25 +262,39 @@ async function planKeyRead(
   orgId: string,
   key: string,
   viewerId: string,
-): Promise<{ checkedAt: string | null; account: { id: string; label: string } | null } | null> {
+): Promise<{ visible: boolean; checkedAt: string | null; account: { id: string; label: string } | null }> {
   const [, machineId, kind, account] = key.split(":");
-  if (!machineId || !kind || !account) return null;
+  const hidden = { visible: false, checkedAt: null, account: null };
+  if (!machineId || !kind || !account) return hidden;
+  const personal = await loadPrivatePlanQuotas(db, orgId);
   if (account !== "own") {
+    const { machineAccounts } = schema;
     const [row] = await db
-      .select({ usage: schema.machineAccounts.usage, ...accountNameColumns })
-      .from(schema.machineAccounts)
-      .where(and(eq(schema.machineAccounts.orgId, orgId), eq(schema.machineAccounts.id, account)));
+      .select({ usage: machineAccounts.usage, payerId: machineAccounts.createdBy, ...accountNameColumns })
+      .from(machineAccounts)
+      .where(
+        and(
+          eq(machineAccounts.orgId, orgId),
+          eq(machineAccounts.machineId, machineId),
+          eq(machineAccounts.id, account),
+        ),
+      );
+    if (!row || row.kind !== kind || !canReadPlanQuota(personal, { ...row, machineId, accountId: account }, viewerId))
+      return hidden;
     return {
-      checkedAt: planCheckedAt(row?.usage as { at?: string; checkedAt?: string } | null | undefined),
-      account: row ? { id: account, label: accountDisplayName(row, viewerId) } : null,
+      visible: true,
+      checkedAt: planCheckedAt(row.usage),
+      account: { id: account, label: accountDisplayName(row, viewerId) },
     };
   }
+  const { machines } = schema;
   const [row] = await db
-    .select({ executors: schema.machines.executors })
-    .from(schema.machines)
-    .where(and(eq(schema.machines.orgId, orgId), eq(schema.machines.id, machineId)));
+    .select({ id: machines.id, executors: machines.executors, pairedByUserId: machines.pairedByUserId })
+    .from(machines)
+    .where(and(eq(machines.orgId, orgId), eq(machines.id, machineId)));
+  if (!row || !canReadPlanQuota(personal, ownPlanLogin(row, kind), viewerId)) return hidden;
   const own = row?.executors.ownUsage as Record<string, { at?: string }> | undefined;
-  return { checkedAt: planCheckedAt(own?.[kind]), account: null };
+  return { visible: true, checkedAt: planCheckedAt(own?.[kind]), account: null };
 }
 
 const CLOSED_SHOWN_MS = 24 * 3600_000;

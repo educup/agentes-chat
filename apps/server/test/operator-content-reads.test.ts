@@ -6,17 +6,24 @@ import {
   deliverPush,
   enableOperatorEvents,
   enqueue,
+  forgetAgents,
+  getAgentCached,
   indexSource,
   insertMessage,
   machineActivity,
   markThreadConfidential,
   noteAccountFailure,
+  noteWakeIntent,
   openDm,
   recordAudit,
   recordRunFinished,
   registerPushDevice,
   setPersonLimits,
+  setWakeAtRunStart,
+  standingRefusal,
   touchMachineAccount,
+  wakeForRuns,
+  wantMachine,
 } from "@agenteschat/engine";
 import { analyticsRange, productDaysQuery } from "../../../packages/engine/src/connector-usage";
 import { provePrivacy } from "../../../packages/engine/test/personal-privacy";
@@ -1112,3 +1119,180 @@ privacy(
     compare(inbox, await report(), "usage_limit");
   },
 );
+
+privacy("automatic limit notices and their push jobs stay outside operator diagnostics", async (compare) => {
+  const member = await joinByInvitation(t, owner, w.orgId, "auto-limit-member@example.test");
+  const [person] = await db
+    .select({ id: schema.users.id })
+    .from(schema.users)
+    .where(eq(schema.users.email, "auto-limit-member@example.test"));
+  if (!person) throw new Error("Missing limit recipient");
+  await setPersonLimits(db, w.ownerId, w.orgId, {
+    default: 20_000_000,
+    roles: {},
+    people: {},
+    onLimit: "notify",
+    warn: true,
+  });
+  await addPersonSpend(db, { orgId: w.orgId, personId: person.id, amountNanoUsd: 25_000_000 });
+  const [job] = await db
+    .select()
+    .from(schema.outbox)
+    .where(
+      and(
+        eq(schema.outbox.orgId, w.orgId),
+        eq(schema.outbox.kind, "usage.person_limit"),
+        sql`${schema.outbox.payload}->>'personId' = ${person.id}`,
+      ),
+    );
+  const handler = t.engine.handlers["usage.person_limit"];
+  if (!job || !handler) throw new Error("Missing automatic limit worker");
+  await handler(job, { finalAttempt: false });
+  const memberRoute = (path: string) => `/api/app/organizations/${w.orgId}${path}`;
+  const [mineInbox, adminInbox] = await Promise.all([
+    member(memberRoute("/notifications")),
+    ownerGet("/notifications"),
+  ]);
+  expect((await member(memberRoute("/usage/limits/request"), { method: "POST", json: {} })).ok).toBe(true);
+  const notices = await db
+    .select()
+    .from(schema.notifications)
+    .where(and(eq(schema.notifications.orgId, w.orgId), eq(schema.notifications.kind, "usage_limit")));
+  const own = notices.find((n) => n.groupKey.startsWith(`usage_limit:mine:${person.id}:`));
+  const reached = notices.find(
+    (n) => n.groupKey.startsWith(`usage_limit:reached:${person.id}:`) && n.userId === w.ownerId,
+  );
+  const manual = notices.find(
+    (n) => n.groupKey.startsWith(`usage_limit:request:${person.id}:`) && n.userId === w.ownerId,
+  );
+  if (!own || !reached || !manual) throw new Error("Missing usage notices");
+  // Automatic notices are silent. Also check a legacy or already queued push for each notice.
+  const pushes = await db
+    .insert(schema.outbox)
+    .values(
+      [own, reached, manual].map((n) => ({
+        orgId: w.orgId,
+        kind: "push.send",
+        dedupeKey: `push.send:${n.id}:held`,
+        payload: {},
+      })),
+    )
+    .returning({ id: schema.outbox.id });
+  const diagnostic = (userId: string) =>
+    operatorGet(`/orgs/${w.orgId}/notifications?userId=${userId}&kind=usage_limit&limit=1`);
+  const [mineDiagnostic, adminDiagnostic, jobs] = await Promise.all([
+    diagnostic(person.id),
+    diagnostic(w.ownerId),
+    operatorGet(`/jobs?orgId=${w.orgId}&kind=push.send&limit=200`),
+  ]);
+  for (const response of [mineInbox, adminInbox, mineDiagnostic, adminDiagnostic, jobs])
+    expect(response.status).toBe(200);
+  const jobList = await jobs.json();
+  compare(await mineInbox.json(), [await mineDiagnostic.json(), jobList], own.id);
+  compare(await adminInbox.json(), [await adminDiagnostic.clone().json(), jobList], reached.id);
+  expect(await adminDiagnostic.json()).toMatchObject({ notifications: [{ id: manual.id }], next: null });
+  expect(jobList).toMatchObject({ jobs: expect.arrayContaining([expect.objectContaining({ id: pushes[2]?.id })]) });
+});
+
+privacy("operator wake events require visible provenance while personal wakes still operate", async (compare) => {
+  const made = await ownerGet("/agents", {
+    json: { scope: "personal", name: "Private wake", handle: "private-wake" },
+  });
+  expect(made.status).toBe(201);
+  const personal = (await made.json()) as { id: string };
+  await db
+    .update(schema.machines)
+    .set({ kind: "connected" })
+    .where(and(eq(schema.machines.orgId, w.orgId), eq(schema.machines.kind, "managed")));
+  const standby = async (name: string) => {
+    const [machine] = await db
+      .insert(schema.machines)
+      .values({ orgId: w.orgId, name, kind: "managed", standbyAt: new Date() })
+      .returning();
+    if (!machine) throw new Error("Missing standby computer");
+    return machine;
+  };
+  const privateMachine = await standby("Private wake");
+  await db
+    .update(schema.agents)
+    .set({ machineId: privateMachine.id, brain: "claude_code" })
+    .where(eq(schema.agents.id, personal.id));
+  forgetAgents(w.orgId, [personal.id]);
+  const dm = await openDm(db, w.ownerId, w.orgId, { agentId: personal.id });
+  enableOperatorEvents();
+  setWakeAtRunStart(true);
+  try {
+    const wake = (id: string, why: "intent" | "run", visible?: boolean) =>
+      wantMachine(db, id, why, Date.now(), visible);
+    expect(
+      await noteWakeIntent({ db, machines: { wake } }, "mention", {
+        orgId: w.orgId,
+        userId: w.ownerId,
+        channelId: dm.id,
+        agentId: personal.id,
+      }),
+    ).toEqual([privateMachine.id]);
+    expect(await getAgentCached(db, w.orgId, personal.id)).toMatchObject({
+      machineId: privateMachine.id,
+      brain: "claude_code",
+    });
+    expect(await standingRefusal(db, w.orgId, personal.id)).toBeNull();
+    await wakeForRuns(db, w.orgId, [personal.id], dm.id);
+    const [state] = await db.select().from(schema.machines).where(eq(schema.machines.id, privateMachine.id));
+    expect(state?.wakeWantedAt).toBeInstanceOf(Date);
+    const ownerView = await ownerGet(`/agents/${personal.id}/computer`);
+    expect(ownerView.status).toBe(200);
+    const ownerComputer = await ownerView.json();
+    await db.update(schema.machines).set({ kind: "connected" }).where(eq(schema.machines.id, privateMachine.id));
+    const sharedMachine = await standby("Shared wake");
+    await db
+      .update(schema.agents)
+      .set({ machineId: sharedMachine.id, brain: "claude_code" })
+      .where(eq(schema.agents.id, w.agentId));
+    forgetAgents(w.orgId, [w.agentId]);
+    expect(
+      await noteWakeIntent({ db, machines: { wake } }, "mention", {
+        orgId: w.orgId,
+        userId: w.ownerId,
+        channelId: w.generalId,
+        agentId: w.agentId,
+      }),
+    ).toEqual([sharedMachine.id]);
+    await wakeForRuns(db, w.orgId, [w.agentId], w.generalId);
+    const raw = await db
+      .select()
+      .from(schema.operatorEvents)
+      .where(and(eq(schema.operatorEvents.orgId, w.orgId), eq(schema.operatorEvents.type, "machine.wake_wanted")));
+    const [legacy, visible] = await db
+      .insert(schema.operatorEvents)
+      .values([
+        { orgId: w.orgId, type: "machine.wake_overdue", data: { machineId: privateMachine.id } },
+        { orgId: w.orgId, type: "machine.wake_overdue", data: { machineId: sharedMachine.id, workspaceWake: true } },
+      ])
+      .returning();
+    const response = await operatorGet("/events?limit=1000");
+    expect(response.status).toBe(200);
+    const feed = await response.json();
+    compare(ownerComputer, feed, privateMachine.id);
+    expect(raw.map((event) => event.data)).toEqual(
+      expect.arrayContaining([
+        { why: "intent", machineId: privateMachine.id },
+        { why: "run", machineId: privateMachine.id },
+        { why: "intent", machineId: sharedMachine.id, workspaceWake: true },
+        { why: "run", machineId: sharedMachine.id, workspaceWake: true },
+      ]),
+    );
+    expect(JSON.stringify(feed)).not.toContain(legacy?.id);
+    expect(feed).toMatchObject({
+      events: expect.arrayContaining([
+        expect.objectContaining({ type: "machine.wake_wanted", data: { why: "run", machineId: sharedMachine.id } }),
+        expect.objectContaining({ type: "machine.wake_wanted", data: { why: "intent", machineId: sharedMachine.id } }),
+        expect.objectContaining({ id: visible?.id, type: "machine.wake_overdue" }),
+      ]),
+    });
+    expect(JSON.stringify(feed)).not.toContain("workspaceWake");
+  } finally {
+    setWakeAtRunStart(false);
+    enableOperatorEvents(false);
+  }
+});

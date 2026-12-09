@@ -60,6 +60,7 @@ export interface MachineAccountSignOut {
 export interface MachineAccountHold {
   at: string;
   appealUrl?: string;
+  visibility?: "workspace" | { ownerId: string | null };
 }
 
 /** Provenance of a computer account's last turns, with the last workspace-visible turn kept separately. */

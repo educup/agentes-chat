@@ -1873,7 +1873,7 @@ export async function purgeWikiPages(deps: WikiDeps, userId: string, orgId: stri
           isNotNull(wikiPages.deletedAt),
         ),
       )
-      .returning({ id: wikiPages.id, title: wikiPages.title });
+      .returning({ id: wikiPages.id, title: wikiPages.title, restricted: wikiPages.restricted });
     await removeIndexedSources(
       tx,
       orgId,
@@ -1886,7 +1886,13 @@ export async function purgeWikiPages(deps: WikiDeps, userId: string, orgId: stri
         actor: { type: "person", id: userId },
         action: "wiki.pages_purged",
         target: { type: "wiki", id: orgId },
-        details: { count: gone.length, titles: gone.slice(0, 50).map((p) => p.title) },
+        details: {
+          count: gone.length,
+          workspaceTitles: gone
+            .filter((p) => !p.restricted)
+            .slice(0, 50)
+            .map((p) => p.title),
+        },
       });
     return gone.length;
   });

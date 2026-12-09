@@ -93,6 +93,9 @@ export function personalSourceVisibleSql(org: SQL, source: SQL, viewerId: string
 export const operatorEventVisibleSql = () => sql`(
   (${operatorEvents.type} <> 'account.failure'
     or (${operatorEventResourceId("agentId")} is not null and ${operatorEventResourceId("runId")} is not null))
+  and (${operatorEvents.type} not in ('machine.wake_wanted', 'machine.wake_overdue')
+    or (${operatorEvents.type} = 'machine.wake_wanted' and ${operatorEvents.data}->>'why' in ('view', 'call'))
+    or ${operatorEvents.data}->'workspaceWake' = 'true'::jsonb)
   and ${personalSourceVisibleSql(sql`${operatorEvents.orgId}`, sql`${operatorEvents.data}`, null)}
 )`;
 
@@ -133,6 +136,9 @@ export function personalNotificationVisibleSql(viewerId: string | SQL | null = n
   const org = sql`${notifications.orgId}`;
   return sql`(
     (${viewerId !== null} or ${notifications.kind} <> 'personal_agent')
+    and (${viewerId !== null} or ${notifications.kind} <> 'usage_limit'
+      or (not starts_with(${notifications.groupKey}, 'usage_limit:mine:')
+        and not starts_with(${notifications.groupKey}, 'usage_limit:reached:')))
     and ${personalSourceVisibleSql(org, sql`${notifications.source}`, viewerId)}
     and not exists (select 1 from jsonb_array_elements(${notifications.actors}) actor
       where actor->>'type' = 'agent' and not ${personalActivityVisibleSql(org, uuid(sql`actor->>'id'`), viewerId)})

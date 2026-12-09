@@ -259,7 +259,7 @@ import { WIDGET_FAILURES } from "./dashboards/types";
 import { publishDelivery } from "./delivery";
 import { personalComputer } from "./devices";
 import { kickParkedWakes } from "./dispatch";
-import { isAgentOnlyDm } from "./dms";
+import { isAgentOnlyDm, isPersonalDm } from "./dms";
 import {
   BudgetExceededError,
   codedErrorMessage,
@@ -306,7 +306,9 @@ import { answerNoTurn, deliverLive, listenLiveSteering, renderSteered } from "./
 import {
   accountEverWorked,
   accountFailureCause,
+  canReadAccountHold,
   noteAccountFailure,
+  publishAccountHoldChanged,
   publishAccountsChanged,
   touchMachineAccount,
 } from "./machine-accounts";
@@ -4617,6 +4619,11 @@ async function executeRunInner(
           ? await moveToNextAccount("signed_out", (await longNow()) ? underTheLine : undefined)
           : null;
     if (next?.plan) return "moved";
+    if (
+      u.code === "account_on_hold" &&
+      !canReadAccountHold(plan.account?.hold, agent.scope === "personal" ? agent.ownerUserId : null)
+    )
+      u = { ...u, code: "not_logged_in", message: "The selected AI account is unavailable." };
     // No internet for its computer (`lent_offline`): the run waits for the computer lent "only", whose coming back
     // resumes it as its own computer's would (`resumeRunsWaitingForMachine`).
     const machineId = u.lent?.machineId ?? plan.session?.machineId ?? agent.machineId ?? null;
@@ -4625,6 +4632,8 @@ async function executeRunInner(
         waitMs: deps.computerBlipWaitMs,
         wakeWaitMs: deps.computerWakeWaitMs,
         justGone: look === "first",
+        workspaceWake:
+          agent.scope === "workspace" && !(await isPersonalDm(db, run.orgId, run.channelId).catch(() => true)),
         signal,
         canceled: isCanceled,
       });
@@ -5896,7 +5905,13 @@ async function executeRunInner(
       let admitted: { machineId: string; fromLine: boolean } | null = null;
       if (roomMachine && computerTurns === 0) {
         // A computer in standby wakes while the run lines up (ADR 0161).
-        void deps.machines?.wake?.(roomMachine, "run").catch(() => {});
+        void deps.machines
+          ?.wake?.(
+            roomMachine,
+            "run",
+            agent.scope === "workspace" && !(await isPersonalDm(db, run.orgId, run.channelId).catch(() => true)),
+          )
+          .catch(() => {});
         // Background work is asked work, never a person's turn: it neither holds their reserved slot nor goes ahead of
         // their reply turn in the line, whatever its first turn was before it moved (ADR 0032).
         if (run.workId) {
@@ -6397,7 +6412,7 @@ async function executeRunInner(
             };
             later(async () => {
               const held = await noteAccountFailure(db, httpStatus ? { ...failure, httpStatus } : failure);
-              if (held) await publishAccountsChanged(deps.pubsub, run.orgId, held.heldOn);
+              if (held) await publishAccountHoldChanged(deps.pubsub, run.orgId, held);
             });
           }
         }
