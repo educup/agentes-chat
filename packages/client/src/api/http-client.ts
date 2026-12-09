@@ -1079,10 +1079,11 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       addCredential: (orgId, input) =>
         request<Credential & { checks?: EndpointCheck[] }>(`${org(orgId)}/credentials`, { json: input }),
       endpointModels: (orgId, input) =>
-        request<{ baseURL: string; models: { id: string; label?: string; images?: true }[]; error?: string }>(
-          `${org(orgId)}/credentials/endpoint-models`,
-          { json: input },
-        ),
+        request<{
+          baseURL: string;
+          models: { id: string; label?: string; images?: true; contextWindow?: number }[];
+          error?: string;
+        }>(`${org(orgId)}/credentials/endpoint-models`, { json: input }),
       setEndpointModels: (orgId, id, models) =>
         request<{ models: EndpointModel[]; checks: EndpointCheck[] }>(`${org(orgId)}/credentials/${enc(id)}/models`, {
           method: "PUT",
