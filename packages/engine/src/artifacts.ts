@@ -21,6 +21,7 @@ import {
   type SQL,
   schema,
   sql,
+  tryXactLock,
 } from "@agenteschat/db";
 import type { LiveMode } from "@agenteschat/live/protocol";
 import {
@@ -68,6 +69,7 @@ export { tableToCsv };
 
 import { assertStorageRoom } from "./limits";
 import { can, getMembership, requireActiveMembership } from "./organizations";
+import { enqueue } from "./outbox";
 import { runItselfReadOutside } from "./outside";
 import { markdownToPdf } from "./pdf";
 import { maySql } from "./permissions";
@@ -1453,6 +1455,39 @@ async function placeFile(
 }
 
 /** Version 1 of a new artifact: blob, rows, index, audit and the channel event. */
+export const ARTIFACT_BLOB_CLEANUP_JOB = "artifact.blob.cleanup";
+const ARTIFACT_BLOB_CLEANUP_DELAY_MS = 10 * 60_000;
+const artifactCommitLock = (artifactId: string) => `artifact-commit:${artifactId}`;
+
+/** Check a uniquely named upload after the registration transaction has finished. */
+export async function cleanUnreferencedArtifactBlob(
+  deps: ArtifactDeps,
+  orgId: string,
+  input: { artifactId: string; key: string; storageConfigId: string | null },
+) {
+  const referenced = await deps.db.transaction(
+    async (tx) => {
+      // Ten minutes is a grace period, not proof that the original COMMIT has finished.
+      if (!(await tryXactLock(tx, artifactCommitLock(input.artifactId))))
+        throw new Error("The artifact registration is still in progress");
+      const [version] = await tx
+        .select({ artifactId: artifactVersions.artifactId })
+        .from(artifactVersions)
+        .where(
+          and(
+            eq(artifactVersions.orgId, orgId),
+            eq(artifactVersions.artifactId, input.artifactId),
+            eq(artifactVersions.blobKey, input.key),
+          ),
+        )
+        .limit(1);
+      return Boolean(version);
+    },
+    { isolationLevel: "read committed" },
+  );
+  if (!referenced) await (await deps.blobs.forConfig(orgId, input.storageConfigId)).delete(input.key);
+}
+
 async function insertArtifact(
   deps: ArtifactDeps,
   actor: ArtifactActor,
@@ -1543,25 +1578,25 @@ async function insertArtifact(
       target: { type: "artifact", id },
       details: { kind: input.kind, version: 1, size: blob.size },
     });
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${artifactCommitLock(id)}))`);
     signal?.throwIfAborted();
     committing = true;
     return a;
   });
   const row = await inserting.catch(async (error: unknown) => {
-    // A disconnect during COMMIT can hide a successful insert. Preserve the file when its reference
-    // exists or we cannot check whether it was committed.
-    const referenced =
-      committing &&
-      (await db
-        .select({ artifactId: artifactVersions.artifactId })
-        .from(artifactVersions)
-        .where(and(eq(artifactVersions.artifactId, id), eq(artifactVersions.blobKey, blob.key)))
-        .limit(1)
-        .then(
-          (versions) => versions.length > 0,
-          () => true,
-        ));
-    if (!referenced) await discard().catch(() => {});
+    if (committing) {
+      // A lost COMMIT acknowledgement leaves the transaction's outcome unknown. Let the delayed job
+      // check behind the same lock before it decides whether the object is safe to delete.
+      await enqueue(db, {
+        orgId,
+        kind: ARTIFACT_BLOB_CLEANUP_JOB,
+        payload: { artifactId: id, key: blob.key, storageConfigId: blob.storageConfigId },
+        dedupeKey: `${ARTIFACT_BLOB_CLEANUP_JOB}:${id}:${blob.key}`,
+        runAt: new Date(Date.now() + ARTIFACT_BLOB_CLEANUP_DELAY_MS),
+      }).catch(() => {});
+    } else {
+      await discard().catch(() => {});
+    }
     throw error;
   });
   const artifact = view(row, editableKind(row.kind));

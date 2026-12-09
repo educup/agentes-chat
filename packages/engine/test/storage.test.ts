@@ -11,6 +11,7 @@ import {
 } from "@agenteschat/adapters";
 import { eq, rowsOf, schema, sql } from "@agenteschat/db";
 import {
+  ARTIFACT_BLOB_CLEANUP_JOB,
   type ArtifactDeps,
   acceptVoiceClip,
   addFileVersion,
@@ -193,8 +194,11 @@ describe("S3 client against the fake server", () => {
   });
 });
 
-test.each(["cancelled", "failed", "committed"] as const)(
-  "Drive creation preserves the blob only when its artifact record was committed (%s)",
+const artifactCleanupJobs = (db: Fixture["db"]) =>
+  db.select().from(schema.outbox).where(eq(schema.outbox.kind, ARTIFACT_BLOB_CLEANUP_JOB));
+
+test.each(["cancelled", "failed"] as const)(
+  "Drive creation deletes the blob immediately when registration is %s before COMMIT",
   async (outcome) => {
     f = await setup();
     const { db, owner, org, artifactDeps } = f;
@@ -204,10 +208,9 @@ test.each(["cancelled", "failed", "committed"] as const)(
     const reason = new Error(`artifact registration ${outcome}`);
     const intercepted = spyOn(db, "transaction").mockImplementation(async (run, config) => {
       expect(await location.store.list(location.prefix)).toHaveLength(1);
-      if (outcome === "cancelled") controller.abort(reason);
       if (outcome === "failed") throw reason;
-      await transaction(run, config);
-      throw reason; // The record committed, but the caller did not get its acknowledgement.
+      controller.abort(reason);
+      return transaction(run, config);
     });
     try {
       const saved = await createFileArtifact(artifactDeps, person(owner.id), org.id, {
@@ -217,12 +220,62 @@ test.each(["cancelled", "failed", "committed"] as const)(
         signal: controller.signal,
       }).catch((error: unknown) => error);
       expect(saved).toBe(reason);
-      const count = outcome === "committed" ? 1 : 0;
-      expect(await location.store.list(location.prefix)).toHaveLength(count);
-      expect(await db.select().from(schema.artifacts).where(eq(schema.artifacts.orgId, org.id))).toHaveLength(count);
+      expect(await location.store.list(location.prefix)).toEqual([]);
+      expect(await artifactCleanupJobs(db)).toEqual([]);
     } finally {
       intercepted.mockRestore();
     }
+  },
+);
+
+test.each(["committed", "rolled back"] as const)(
+  "a lost COMMIT reply defers checking the blob until the artifact is %s",
+  async (outcome) => {
+    f = await setup();
+    const { db, owner, org, artifactDeps, handlers } = f;
+    const location = await artifactDeps.blobs.forOrg(org.id);
+    const transaction = db.transaction.bind(db);
+    const reason = new Error("COMMIT acknowledgement lost");
+    let makeCommitVisible: (() => Promise<unknown>) | undefined;
+    const intercepted = spyOn(db, "transaction").mockImplementation(async (run, config) => {
+      // PGlite has one connection. Discard the staged rows so the caller observes the lost reply before
+      // any rows are visible. Replay the staged transaction to simulate the server settling it later.
+      makeCommitVisible = () => transaction(run, config);
+      await transaction(async (tx) => {
+        await run(tx);
+        throw reason;
+      }, config);
+      throw reason;
+    });
+    const now = new Date();
+    try {
+      const saved = await createFileArtifact(artifactDeps, person(owner.id), org.id, {
+        title: "Report",
+        name: "report.pdf",
+        bytes: new Uint8Array([1, 2, 3]),
+      }).catch((error: unknown) => error);
+      expect(saved).toBe(reason);
+    } finally {
+      intercepted.mockRestore();
+    }
+
+    const keys = await location.store.list(location.prefix);
+    expect(keys).toHaveLength(1);
+    expect(await db.select().from(schema.artifacts).where(eq(schema.artifacts.orgId, org.id))).toEqual([]);
+    const [cleanup] = await artifactCleanupJobs(db);
+    if (!cleanup) throw new Error("expected a cleanup job");
+    expect(cleanup.payload).toMatchObject({ key: keys[0], storageConfigId: location.storageConfigId });
+    expect(cleanup.nextAttemptAt.getTime() - now.getTime()).toBeGreaterThanOrEqual(10 * 60_000);
+    await drainOutbox(db, handlers, { now });
+    expect(await location.store.list(location.prefix)).toEqual(keys);
+
+    if (outcome === "committed") {
+      if (!makeCommitVisible) throw new Error("expected a staged transaction");
+      await makeCommitVisible();
+    }
+    await drainOutbox(db, handlers, { now: cleanup.nextAttemptAt });
+    expect(await location.store.list(location.prefix)).toEqual(outcome === "committed" ? keys : []);
+    expect((await artifactCleanupJobs(db))[0]?.status).toBe("done");
   },
 );
 
