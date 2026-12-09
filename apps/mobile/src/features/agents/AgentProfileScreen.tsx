@@ -592,7 +592,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
           </GroupedList>
         </View>
       ) : null}
-      {waitingNow ? (
+      {parts.work && waitingNow ? (
         <View style={styles.block}>
           <WaitingCard
             agentId={id}
@@ -616,7 +616,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
           />
         </View>
       ) : null}
-      {status?.waiting ? (
+      {parts.work && status?.waiting ? (
         // Its place in the line, a row of the page as everything else here (it opens the line's sheet).
         <View style={styles.block}>
           <GroupedList>
@@ -629,7 +629,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
           </GroupedList>
         </View>
       ) : null}
-      {work.length > 0 ? (
+      {parts.work && work.length > 0 ? (
         <>
           <GroupedHeader>{t("mobile.home.workingNow")}</GroupedHeader>
           {/* Each piece of its work led by its face in its aura (ADR 0084 §26), not a spinner in its colour. */}

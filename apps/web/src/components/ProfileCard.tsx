@@ -32,6 +32,7 @@ import { errorText } from "@agenteschat/client/lib/errors";
 import { clockHour, formatMonthYear, formatPercent, relativeTime, shortModel } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { can } from "@agenteschat/client/lib/permissions";
+import { seesWorkOf } from "@agenteschat/client/lib/personal-agents";
 import { agentFaceWord, agentWhyKey, isOutOfOffice, statusEndNote } from "@agenteschat/client/lib/presence";
 import { apiModelName, autoMakerOf } from "@agenteschat/client/lib/providers";
 import { isRightHand, tellsNameStory } from "@agenteschat/client/lib/right-hand";
@@ -604,7 +605,9 @@ function AgentCardBody({ agent, onDone }: { agent: Agent; onDone: () => void }) 
   const openComputer = useOpenComputer();
   const opensComputer = useOpensComputer(agent);
   const myRoleIds = dir.rolesOf(me.user.id);
-  const seesSpend = can(org, "view_usage") || ownsAgentAs(agent, me.user.id, myRoleIds);
+  // Someone else's personal agent: its budget, usage and queue are its owner's (ADR 0283 §9).
+  const work = seesWorkOf(agent, me.user.id);
+  const seesSpend = work && (can(org, "view_usage") || ownsAgentAs(agent, me.user.id, myRoleIds));
   const details = seesDetails(agent);
   const g = agentGrammar(agent.name);
   // A person, or the role that answers for it (ADR 0085, addendum of 2026-11-21).
@@ -700,7 +703,7 @@ function AgentCardBody({ agent, onDone }: { agent: Agent; onDone: () => void }) 
                     : t("presence.byAuto")}
             </small>
             {/* Out of office with conversations waiting (ADR 0118): what it picks up when it is back, in order. */}
-            {isOutOfOffice(shown.line) && shown.line.count ? <SeeUsageQueue agentId={agent.id} /> : null}
+            {work && isOutOfOffice(shown.line) && shown.line.count ? <SeeUsageQueue agentId={agent.id} /> : null}
             {/* Where it works, when the reader reads that conversation: the thread or the message it works from. */}
             {workPlace && (
               <TextAction

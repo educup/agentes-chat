@@ -2711,7 +2711,7 @@ function ChannelView({
   const myHandle = dir.memberById.get(me.user.id)?.handle?.toLowerCase();
   const unseenSummary = useMemo(
     () => unseenOf(timeline, unseenFrom, me.user.id, myHandle, (id) => dir.agentById.get(id)),
-    [timeline, unseenFrom, me.user.id, myHandle],
+    [timeline, unseenFrom, me.user.id, myHandle, dir.agentById],
   );
   const writingAgents = useStreams((s) =>
     scopedRuns(s)

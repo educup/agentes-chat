@@ -1390,6 +1390,11 @@ export interface AgentInput {
    * (ADR 0164): how it introduced itself, the personal starter it began as, the apps it will use at their levels.
    */
   setup?: { role: RoleId | null; hello?: string; starter?: string; apps?: Record<string, "read" | "write"> };
+  /**
+   * Creating only: `personal` (ADR 0283), the creator's own agent, talking only to them, its handle in their own
+   * namespace; no audience, editors, budget, brakes or named workspace key. Default `workspace`.
+   */
+  scope?: "workspace" | "personal";
 }
 
 /** A person's answer to an agent's proposal of costly work nobody asked for (ADR 0131 §3). */

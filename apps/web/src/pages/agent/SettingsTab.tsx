@@ -13,7 +13,7 @@ import { engineOfBrain } from "@agenteschat/client/lib/brain";
 import { modelUnpriced } from "@agenteschat/client/lib/endpoints";
 import { formatMonth, formatPercent, formatTokensShort, formatUsd } from "@agenteschat/client/lib/format";
 import { addsAgentsTo } from "@agenteschat/client/lib/permissions";
-import { isPersonalAgent, ownPersonalAgent } from "@agenteschat/client/lib/personal-agents";
+import { isPersonalAgent, ownPersonalAgent, seesWorkOf } from "@agenteschat/client/lib/personal-agents";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import {
   type AgentAppearance,
@@ -259,6 +259,8 @@ export function SettingsTab({
       (s !== "danger" || admin || ownPersonal) &&
       (s !== "editors" || !isRightHand(agent)) &&
       (!personalAgent || !PERSONAL_HIDDEN_SECTIONS.has(s)) &&
+      // Someone else's personal agent: its computer and secrets are its owner's (ADR 0283 §9).
+      (s !== "computer" || seesWorkOf(agent, me.user.id)) &&
       (part === "all" || ADVANCED_SECTIONS.includes(s) === (part === "advanced")),
   );
   const has = (s: AgentSection) => sections.includes(s);

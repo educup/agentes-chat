@@ -222,7 +222,7 @@ const Results = memo(function Results({ q }: { q: string }) {
           onWarm: () => warm(chatHref(channelId)),
         };
       }),
-    [found.team, channelNames, terms, t, when, warm],
+    [found.team, channelNames, terms, t, when, warm, dir.agentName],
   );
   const messageItems = useMemo<ActionItem[]>(
     () =>
@@ -251,7 +251,7 @@ const Results = memo(function Results({ q }: { q: string }) {
           onWarm: () => warm(hitHref(h)),
         };
       }),
-    [found.messages, channelNames, terms, t, when, warm],
+    [found.messages, channelNames, terms, t, when, warm, dir.agentName],
   );
   const fileItems = useMemo<ActionItem[]>(
     () =>

@@ -35,6 +35,13 @@ export const readsMemoryOf = (a: Partial<Scoped> | null | undefined, readerId: s
   !othersPersonalAgent(a, readerId);
 
 /**
+ * Whether the reader sees an agent's work (its runs, queue, usage and budget, its computer and secrets, its approvals
+ * and audit rows): a personal agent's are its owner's alone (ADR 0283 §2, §9); an admin reads its configuration and
+ * when it was last active.
+ */
+export const seesWorkOf = readsMemoryOf;
+
+/**
  * The reader's own personal agents, by name: the picker's "Seus agentes" group and the sidebar's section (ADR 0283
  * §12). Archived ones are not in the agent list.
  */

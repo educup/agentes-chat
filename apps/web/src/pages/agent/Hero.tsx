@@ -1,7 +1,7 @@
 import { useAgentDetail } from "@agenteschat/client";
 import { startsDm } from "@agenteschat/client/lib/audience";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { ownPersonalAgent, readsMemoryOf } from "@agenteschat/client/lib/personal-agents";
+import { ownPersonalAgent, readsMemoryOf, seesWorkOf } from "@agenteschat/client/lib/personal-agents";
 import { type AgentColor, Button, Icon, MenuItem, MoreMenu } from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useRef } from "react";
@@ -170,7 +170,7 @@ export function AgentHero({
             </span>
             <PersonalAgentChips agent={agent} />
             <NoAiChip agentId={agent.id} />
-            <UsageQueueChip agentId={agent.id} />
+            {seesWorkOf(agent, me.user.id) && <UsageQueueChip agentId={agent.id} />}
           </div>
         </div>
       </section>
