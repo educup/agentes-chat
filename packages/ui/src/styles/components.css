@@ -1529,6 +1529,12 @@ html:not([data-pointer]) .ac-face-edit:focus-visible {
      last row in the list would scroll the list by what hangs. */
   content-visibility: hidden;
 }
+/* A row that mentions the reader takes a wider plate (the app's list sets it). Inside a group, a row of the same
+   author's above or under it, its neighbour is only a part's gap away: the plate reaches half of that, so it never
+   covers the next row. */
+.ac-msg.ac-msg--mentions-me:not([data-look="bubbles"]):is(.ac-msg--grouped, :has(+ .ac-msg--grouped)) {
+  --msg-block: calc(var(--msg-part-gap) / 2);
+}
 .ac-msg--grouped:hover .ac-msg__gutter-time,
 html:not([data-pointer]) .ac-msg--grouped:focus-within .ac-msg__gutter-time {
   visibility: visible;
