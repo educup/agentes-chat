@@ -42,3 +42,15 @@ describe("what lists a notice never shows the words written for the agent", () =
     expect(pushQuote({ text: body, meta: meta ?? undefined })).toBeNull();
   });
 });
+
+test("old runner wait notes do not name the computer in message previews", () => {
+  const meta = {
+    bodyCode: "brain_unavailable",
+    bodyParams: { brain: "Claude Code", computer: "Laptop" },
+    brainUnavailable: { code: "machine_offline", machineId: "private-runner", brain: "claude_code" },
+  };
+  expect(readableBody("Laptop was offline", meta)).toBe("My computer is offline. I'll answer when it's back.");
+  const preview = JSON.stringify(previewMeta(meta));
+  expect(preview).not.toContain("Laptop");
+  expect(preview).not.toContain("private-runner");
+});

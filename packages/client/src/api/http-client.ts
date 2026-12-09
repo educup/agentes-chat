@@ -1514,6 +1514,7 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         request<void>(`${org(orgId)}/devices/requests/${enc(requestId)}/deny`, { json: {} }),
       decideAccess: (orgId, requestId, decision) =>
         request<void>(`${org(orgId)}/devices/access-requests/${enc(requestId)}/decide`, { json: { decision } }),
+      runComputerOutage: (orgId, runId) => request(`${org(orgId)}/runs/${enc(runId)}/computer-outage`),
       deviceWait: (orgId, runId, action) =>
         request<void>(`${org(orgId)}/runs/${enc(runId)}/device-wait`, { json: { action } }),
       startWifiPairing: (orgId, machineId, input) =>

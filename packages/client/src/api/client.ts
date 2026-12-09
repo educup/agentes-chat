@@ -1461,6 +1461,10 @@ export interface ApiClient {
     ): Promise<{ machineId: string }>;
     denyRequest(orgId: string, requestId: string): Promise<void>;
     decideAccess(orgId: string, requestId: string, decision: "once" | "always" | "no"): Promise<void>;
+    runComputerOutage(
+      orgId: string,
+      runId: string,
+    ): Promise<{ computer: { id: string; name: string; lastSeenAt: string | null } | null }>;
     deviceWait(orgId: string, runId: string, action: "retry" | "stop"): Promise<void>;
     /** Pairs an Android phone with the computer over Wi-Fi: the QR way, or the six-digit `code` and its `address`. */
     startWifiPairing(

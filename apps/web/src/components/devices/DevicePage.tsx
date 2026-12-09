@@ -6,7 +6,7 @@ import type {
   PermissionNeed,
   PhoneDevice,
 } from "@agenteschat/client";
-import { useAuthConfig, useMachinePause, useMachines } from "@agenteschat/client";
+import { useAuthConfig, useMachineOutages, useMachinePause, useMachines } from "@agenteschat/client";
 import {
   deviceName,
   doctorShown,
@@ -37,7 +37,7 @@ import {
   terminalInstall,
 } from "@agenteschat/client/lib/devices";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { clockAt } from "@agenteschat/client/lib/format";
+import { clockAt, joinNames } from "@agenteschat/client/lib/format";
 import {
   isPaused,
   PAUSE_CHOICES,
@@ -358,6 +358,7 @@ function ComputerPage({ machineId }: { machineId: string }) {
   const toast = useToast();
   const devices = useDevices(org.id);
   const machines = useMachines(org.id);
+  const outage = useMachineOutages(org.id).data?.outages.find((o) => o.machineId === machineId);
   const auth = useAuthConfig();
   const update = useUpdateComputer(org.id);
   const back = useBackToList();
@@ -474,6 +475,17 @@ function ComputerPage({ machineId }: { machineId: string }) {
           maintenance={d.maintenance}
           cli={terminalInstall(machine)}
         />
+        {!machine?.online && outage && !outage.maintenance?.away && (
+          <span className="small muted">
+            {t("outage.waitFor", {
+              count: outage.agents.length,
+              names: joinNames(
+                outage.agents.map((a) => a.name),
+                t,
+              ),
+            })}
+          </span>
+        )}
         {(d.permissions ?? []).map((need) => (
           <PermissionWait key={need.permission} need={need} computer={d.name} />
         ))}

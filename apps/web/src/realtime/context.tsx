@@ -540,7 +540,7 @@ export function RealtimeProvider({
       // unless the person turned that kind off (`alert`, ADR 0071 §8).
       if (isNotificationEvent(event) && event.type === "notification.upserted" && inDesktopApp()) {
         const agentName = (id: string) => qc.getQueryData<Agent[]>(keys.agents(orgId))?.find((a) => a.id === id)?.name;
-        const notice = desktopNotice(tRef.current, orgId, event.notification, agentName, event);
+        const notice = desktopNotice(tRef.current, orgId, event.notification, agentName, event, i18n.language);
         if (notice)
           void thisMac
             .notify(

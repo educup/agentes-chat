@@ -12,7 +12,13 @@ import { approvalTitleIn, approvalWordingOn } from "./approval-wording";
 import { errorNumber } from "./errors";
 import { mediaOf } from "./media";
 import { voiceOf } from "./message-preview";
-import { type NoticeCategory, type NoticePrefs, noticeCategoryOf, noticeOn, readNoticePrefs } from "./notice-prefs";
+import {
+  type NoticeCategory,
+  type NoticePrefs,
+  noticeCategoryOf,
+  notificationAlertsOn,
+  readNoticePrefs,
+} from "./notice-prefs";
 import type { NotificationActor, NotificationLatest, NotificationSource } from "./notifications";
 import { enqueue } from "./outbox";
 import { type PushTextInput, pushLocale, renderPush } from "./push-messages";
@@ -102,7 +108,7 @@ export function pushWorthy(
   now: Date,
   prefs: NoticePrefs = {},
 ): boolean {
-  if (!noticeOn(prefs, row.kind, row.waiting, row.latest)) return false;
+  if (!notificationAlertsOn(prefs, row)) return false;
   if (row.readAt || row.doneAt) return false;
   return !(row.snoozedUntil && row.snoozedUntil.getTime() > now.getTime());
 }

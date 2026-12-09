@@ -31,6 +31,8 @@ export const ptBR: PushStrings = {
   machineConnectedTitle: "Um computador novo entrou no workspace",
   computerReadyTitle: "O computador do seu workspace está pronto",
   computerReadyBody: "Abra a página de um agente para ver ao vivo.",
+  computerDownTitle: (n) => `${n} não está respondendo`,
+  computerDownBody: "O trabalho dos seus agentes nele está esperando. Toque para ver o que fazer.",
   browserHandoffTitle: (a) => `${a} precisa de você no navegador`,
   browserHandoffReminderTitle: (a) => `${a} ainda precisa de você no navegador`,
   browserHandoffBody: "Toque para abrir a tela.",

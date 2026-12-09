@@ -78,6 +78,7 @@ import {
   retryDelayMs,
   type SiteIcons,
   sweepChatReceipts,
+  sweepConnectedComputerOutages,
   sweepEndedInboxes,
   sweepEventSubscriptions,
   sweepExpiredVoice,
@@ -289,6 +290,7 @@ export const WORKER_INTERVALS_MS = {
   siteIconsPrune: 3600_000,
   /** Snoozed notifications whose time came back to the inbox. */
   notifications: 30_000,
+  computerOutages: 60_000,
   /** Runs whose worker died (deploy, crash): also once at boot. */
   recovery: 60_000,
   /** Ended runs still holding unread messages (safety net: they get a run of their own); routine runs left open. */
@@ -698,6 +700,13 @@ export function startWorkers(deps: WorkerDeps) {
     const pruned = await pruneConfidential({ db, pubsub: deps.pubsub, blobs: voice?.blobs });
     if (pruned.sealed + pruned.messages + pruned.runs > 0) log.info("confidential threads pruned", pruned);
   });
+
+  let computerOutagesAfter: string | null = null;
+  if (machines)
+    every("computerOutages", WORKER_INTERVALS_MS.computerOutages, async () => {
+      if (await claimSweep(db, "computerOutages", WORKER_INTERVALS_MS.computerOutages))
+        computerOutagesAfter = await sweepConnectedComputerOutages({ db, pubsub: deps.pubsub }, computerOutagesAfter);
+    });
 
   every("notifications", WORKER_INTERVALS_MS.notifications, async () => {
     const woke = await wakeSnoozedNotifications({ db, pubsub: deps.pubsub });

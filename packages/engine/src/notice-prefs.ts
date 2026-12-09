@@ -64,6 +64,18 @@ export function noticeCategoryOf(kind: string, waiting: boolean): NoticeCategory
   return NOTICE_CATEGORIES.find((c) => (NOTICE_KINDS[c] as readonly string[]).includes(kind)) ?? null;
 }
 
+/** The outage of a runner a person connected, where someone can act on the notice. */
+export const CONNECTED_COMPUTER_OUTAGE = "machine_offline";
+
+export function notificationAlertsOn(
+  prefs: NoticePrefs,
+  row: { kind: string; waiting: boolean; latest?: Record<string, unknown> },
+): boolean {
+  if (!prefs.mentionsAndRequestsOnly && row.kind === "computer_down" && row.latest?.reason === CONNECTED_COMPUTER_OUTAGE)
+    return prefs.computers ?? NOTICE_DEFAULTS.computers;
+  return noticeOn(prefs, row.kind, row.waiting, row.latest);
+}
+
 /** Whether this notification reaches the person's devices, given their choices. */
 export function noticeOn(
   prefs: NoticePrefs,
