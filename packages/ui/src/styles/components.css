@@ -4712,6 +4712,14 @@ html:not([data-pointer]) .ac-msg:focus-within .ac-msg__actions,
   gap: 4px;
   white-space: nowrap;
 }
+/* Two actions in a row ("Change model · Try again"): the next dot 4px after the action before it, as after the words. */
+.ac-receipt__then + .ac-receipt__then {
+  margin-inline-start: var(--space-1);
+}
+/* Who couldn't answer, in the failure's color: the line's only mark of it, no icon before it. */
+.ac-receipt__failed {
+  color: var(--danger);
+}
 /* "5 agentes viram · Ada respondeu por todos": the 18px faces centre on the first 16px line, also when the words
    wrap under it. */
 .ac-receipt--everyone {
@@ -4731,19 +4739,27 @@ html:not([data-pointer]) .ac-msg:focus-within .ac-msg__actions,
 .ac-receipt[data-done="true"]:focus-within .ac-receipt__text {
   display: inline;
 }
+/* An action in the line reads by its ink against the muted words; underlined only under the pointer. */
 .ac-receipt__action {
   padding: 0;
   border: 0;
   background: none;
   font: inherit;
   color: var(--ink);
-  text-decoration: underline;
+  text-decoration: none;
   cursor: pointer;
+}
+.ac-receipt__action:hover:not(:disabled) {
+  text-decoration: underline;
+}
+/* A kit link in the line ("Use an API key", "Report a problem") is sized like the line's other actions ("Try again"):
+   its press area doesn't grow past the line, where under the last message it would reach out of the list's end. */
+.ac-receipt__action.ac-link--action::after {
+  content: none;
 }
 /* On its way (a retry, opening the plans): muted words, and its spinner (which sits on the capitals) before them. */
 .ac-receipt__action:disabled {
   color: var(--ink-muted);
-  text-decoration: none;
   cursor: default;
 }
 .ac-receipt__action > .ac-pixspin {
@@ -4908,21 +4924,9 @@ html:not([data-pointer]) .ac-color__hue:focus-visible {
 .ac-typing__tok + .ac-typing__tok {
   margin-left: -5px;
 }
-/* Dev → Infra: the arrow between the one asking and the one asked */
-.ac-typing__to {
-  display: inline-flex;
-  color: var(--faint);
-  margin: 0 1px;
-}
 .ac-typing__text b {
   color: var(--ink);
   font-weight: 650;
-}
-/* How long the question has been out (tabular figures, like every count) */
-.ac-typing__clock {
-  flex: none;
-  font-size: 12px;
-  color: var(--muted);
 }
 @media (prefers-reduced-motion: no-preference) {
   .ac-typing__tok {
@@ -6402,6 +6406,28 @@ html:not([data-pointer]) .ac-btn--primary:focus-visible {
 .ac-btn--lg .ac-icon {
   width: var(--control-icon-lg);
   height: var(--control-icon-lg);
+}
+/*
+ * A label that carries a name someone set (`wrap`: an agent's, a channel's) wraps inside the button instead of running
+ * out of it, never cut: the button grows down from its size's height, its lines centred and balanced, a word broken
+ * only when it can't fit a line of its own.
+ */
+.ac-btn--wrap {
+  height: auto;
+  min-height: var(--control-h-md);
+  max-width: 100%;
+  padding-block: var(--space-2);
+  white-space: normal;
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.ac-btn--wrap.ac-btn--sm {
+  min-height: var(--control-h-sm);
+  padding-block: var(--space-1);
+}
+.ac-btn--wrap.ac-btn--lg {
+  min-height: var(--control-h-lg);
 }
 /*
  * A leading icon by its ink. A button that says how much air its icon's drawing leaves before it (`--lead-air`) and

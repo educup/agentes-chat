@@ -1,5 +1,6 @@
 import type { BlobStoreResolver, PubSub } from "@agenteschat/adapters";
 import { and, type Database, desc, eq, gte, inArray, isNull, lt, or, schema, sql } from "@agenteschat/db";
+import { accessLevelNote } from "../access";
 import { type ActionRecord, linkRunActions, publishMessageActions, recordAgentActions } from "../agent-actions";
 import { getAgent } from "../agents";
 import { runChain } from "../authority";
@@ -348,7 +349,9 @@ async function changeOf(db: Database, orgId: string, selfId: string, rows: Propo
       }
       what = lines.join("\n");
     } else if (p.target === "agent_access")
-      what = (p.access ?? []).map((l) => `${l.on ? "Turn on" : "Turn off"} the app ${l.label}`).join("\n");
+      what = (p.access ?? [])
+        .map((l) => `${l.on ? "Turn on" : "Turn off"} the app ${l.label}${accessLevelNote(l)}`)
+        .join("\n");
     else {
       const before = beforeOf(p.diff);
       const kind = p.target === "agent_role" ? "Its role" : p.target === "org_context" ? "What they all know" : "Text";

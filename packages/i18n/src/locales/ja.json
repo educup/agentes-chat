@@ -3160,7 +3160,19 @@
       "passed": "回答しませんでした",
       "reacted": "リアクションしました"
     },
-    "failedShort": "回答できませんでした",
+    "failedWho": "{{agent}}は返信できませんでした",
+    "failedWhy": "{{agent}}は返信できませんでした:",
+    "refusedWhy": "{{agent}}は返信しませんでした:",
+    "why": {
+      "provider_model_unavailable": "{{provider}}でこのモデルは利用できません",
+      "model_unlisted": "OpenRouterは{{model}}の提供を終了しました",
+      "empty_reply": "AIが返信を書かずに終了しました",
+      "empty_reply_limit": "AIが返信の前に出力上限に達しました",
+      "account_missing": "選んだアカウントがコンピューターにありません",
+      "provider_no_credit": "{{provider}}のクレジットがありません",
+      "provider_invalid_key": "{{provider}}にキーを拒否されました",
+      "credential_unreadable": "保存したキーを開けません"
+    },
     "popoverTitle": "エージェント",
     "sentToday": "今日 {{time}} に送信",
     "sentYesterday": "昨日 {{time}} に送信",
@@ -3440,8 +3452,12 @@
     },
     "open": {
       "open": "開く",
-      "web": "サイトで開く",
-      "notAllowed": "この画面へのアクセス権がありません"
+      "notAllowed": "この画面へのアクセス権がありません",
+      "screen": "「{{screen}}」を開く",
+      "screenWeb": "「{{screen}}」をサイトで開く",
+      "agent": "{{name}}のページを開く",
+      "channel": "#{{channel}}を開く",
+      "suggests": "{{agent}}がこの画面を開くことをおすすめしています。"
     },
     "action": {
       "title": "ワークスペースの変更",
@@ -5528,6 +5544,7 @@
     "outcomeRefusedByYouCovering": "あなたが{{for}}の代わりに却下",
     "outcomeApprovedCoveringYou": "{{name}}があなたの代わりに承認",
     "outcomeRefusedCoveringYou": "{{name}}があなたの代わりに却下",
+    "outcomeViaApp": "{{outcome}}（{{app}} 経由）",
     "refusedByYou": "あなたが却下 · {{when}}",
     "expiresIn": "あと{{time}}で期限切れ",
     "expired": "期限切れ",
@@ -18497,18 +18514,18 @@
       "access": "アクセス",
       "write": "エージェントへのタスクの閲覧と送信",
       "writeHelp": "あなたとしてメッセージを送り、返信を読みます。",
-      "manage": "エージェント、ルーティン、スキルの作成と編集",
-      "manageHelp": "あなたの権限で、エージェント、ルーティン、スキル、メモリの作成とWikiページの作成も行います。",
+      "manage": "あなたができることすべて",
+      "manageHelp": "あなたの権限が許す範囲でのみ、エージェント、ルーティン、チャンネル、設定もあなたのために変更します。",
       "read": "読み取りのみ",
       "readHelp": "何も送信せずに、エージェント、チャンネル、Wikiページ、返信を閲覧します。",
       "can": "できること",
       "canSee": "あなたが見られるエージェント、チャンネル、Wikiページの閲覧。",
       "canSend": "あなたとしてのメッセージ送信（{{app}}経由と表示されます）。",
       "canRead": "返信とエージェントの作業内容の閲覧。",
-      "canManage": "あなたとしてエージェント、ルーティン、スキルを作成・編集します。作成されたものは通知されます。あなたとしてWikiページを書き、ゴミ箱に移します。",
+      "canManage": "agentes.chatであなたができる変更をあなたとして行います：エージェント、ルーティン、チャンネル、コネクタ、設定。それぞれこのアプリの名前で記録されます。",
       "never": "できないこと",
-      "neverApprove": "エージェントの操作の承認。承認はagentes.chatで人が行います。",
-      "neverSettings": "設定、メンバー、権限の変更。",
+      "neverApprove": "あなた自身が決められない承認の判断。",
+      "neverSettings": "あなたの権限で許されていない変更。",
       "neverHidden": "あなたが見られないものの閲覧。",
       "loopbackWarning": "このコンピューター上のどのプログラムでもこのアクセスを受け取れます。Claude Codeなど、このコンピューターのアプリで今まさに開始した場合にのみ続けてください。",
       "startedNow": "この接続を今開始した場合にのみ続けてください。",
@@ -19754,6 +19771,7 @@
       "missing": "この会話はもうありません。",
       "helping": "{{name}}を手伝っています",
       "see": "会話を見る",
+      "whole": "会話全体を見る",
       "relay": "{{name}}の回答：{{excerpt}}。会話を見る"
     },
     "unshown": "このメッセージを表示できませんでした",
@@ -20245,8 +20263,7 @@
       "usage_wait_anyway": "{{name}}から、それでも返信するよう頼まれました。",
       "usage_paused": "{{agent}}がこの作業を一時停止しました · {{plan}}プラン {{window}} {{percent}}%",
       "usage_paused_budget": "{{agent}}がこの作業を一時停止しました · 月間予算 {{percent}}%",
-      "work_auto_moved": "時間がかかりそうなので、バックグラウンドで続けます。ここに進捗を投稿します。次回は約{{minutes}}分後です。",
-      "work_auto_movedOver": "時間がかかりそうなので、バックグラウンドで続けます。ここに進捗を投稿します。",
+      "work_auto_moved": "時間がかかりそうなので、バックグラウンドで続けます。ここに進捗を投稿します。",
       "moved_on": "続きは {{link}}",
       "work_end_done": "完了しました（{{minutes}}分）。",
       "work_end_failed": "このバックグラウンド作業は完了しませんでした（{{minutes}}分）。",
@@ -23052,6 +23069,10 @@
       "without": "AIがないと、エージェントは返信しません。",
       "later": "あとで"
     }
+  },
+  "supportChat": {
+    "open": "チャットで相談",
+    "failed": "チャットを開けませんでした"
   },
   "feedback": {
     "mark": "Beta",

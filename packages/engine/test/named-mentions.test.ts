@@ -6,6 +6,7 @@ import {
   insertMessage,
   listMembers,
   listNotifications,
+  mentionsAsNames,
   mentionsByName,
   postPersonMessage,
 } from "../src";
@@ -124,4 +125,40 @@ test("a person's own message keeps today's reading", async () => {
   expect(message.body).toBe(body);
   const [row] = await f.db.select().from(schema.messages).where(eq(schema.messages.id, message.id));
   expect(row?.body).toBe(body);
+});
+
+test("outside chats: a handle becomes its holder's name, with the @ kept where a name would mislead", () => {
+  const nick = person("Nick", "nick");
+  const ops = agent("Operações", "ops");
+  const members = [nick, ops, JOAO];
+  expect(mentionsAsNames("Pedi ao @nick para abrir o example.com", members)).toBe(
+    "Pedi ao Nick para abrir o example.com",
+  );
+  expect(mentionsAsNames("@ops e @joao, oi", members)).toBe("Operações e João Vitor Araújo, oi");
+  expect(mentionsAsNames("(@NICK), @nick's e @nick.", members)).toBe("(Nick), Nick's e Nick.");
+  // Two holders of one name, in any case: the @ tells them apart.
+  expect(mentionsAsNames("@nick e @nico", [nick, person("nick", "nico")])).toBe("@nick e @nico");
+  expect(mentionsAsNames("@ghost viu", members)).toBe("@ghost viu");
+  expect(mentionsAsNames("@nick", [person("", "nick")])).toBe("@nick");
+  expect(mentionsAsNames("nick@example.com", members)).toBe("nick@example.com");
+  expect(mentionsAsNames("`@nick` e\n```\n@nick\n```", members)).toBe("`@nick` e\n```\n@nick\n```");
+  expect(mentionsAsNames("https://example.com/@nick e example.com/@nick", members)).toBe(
+    "https://example.com/@nick e example.com/@nick",
+  );
+  expect(mentionsAsNames("@everyone @todos", [...members, person("Todos", "todos")])).toBe("@everyone @todos");
+  // A person's handle is theirs over an agent's.
+  expect(mentionsAsNames("@nick", [nick, agent("Bot", "nick")])).toBe("Nick");
+  // Accents written either way are one name.
+  expect(mentionsAsNames("@erica", [person("Érica", "erica"), person("érica".normalize("NFD"), "erica-2")])).toBe(
+    "@erica",
+  );
+  // Markdown's characters in a name would turn into formatting or a link.
+  for (const name of ["Bot *x*", "Bot`", "Nick [QA]", "a_b"])
+    expect(mentionsAsNames("@bot", [agent(name, "bot")])).toBe("@bot");
+  // A name that would pass as another handle, a second line, a link or a heading.
+  expect(mentionsAsNames("ask @xy", [nick, person("@nick", "xy")])).toBe("ask @xy");
+  expect(mentionsAsNames("@ana", [person("Ana\nApproved: yes", "ana")])).toBe("@ana");
+  expect(mentionsAsNames("@ev", [person("evil.example.com/login", "ev")])).toBe("@ev");
+  expect(mentionsAsNames("@boss", [person("# Boss", "boss")])).toBe("@boss");
+  expect(mentionsAsNames("@js", [person("J. Smith", "js")])).toBe("J. Smith");
 });

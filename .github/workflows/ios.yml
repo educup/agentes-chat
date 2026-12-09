@@ -536,7 +536,7 @@ jobs:
             xcrun simctl install "$udid" "$WATCH_APP"
             for lang in pt-BR en; do
               locale=$(echo "$lang" | tr '-' '_')
-              for scene in now swiped person workspace waiting chats chat working team request holding approved agent talk thinking pair empty; do
+              for scene in now swiped person workspace waiting chats chat working team request holding approved agent talk record thinking pair empty; do
                 xcrun simctl terminate "$udid" "$bundle" 2> /dev/null || true
                 xcrun simctl launch "$udid" "$bundle" -demo "$scene" -AppleLanguages "($lang)" -AppleLocale "$locale" > /dev/null
                 sleep 5

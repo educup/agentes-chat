@@ -3305,7 +3305,19 @@
       "passed": "Nicht geantwortet",
       "reacted": "Hat reagiert"
     },
-    "failedShort": "Konnte nicht antworten",
+    "failedWho": "{{agent}} konnte nicht antworten",
+    "failedWhy": "{{agent}} konnte nicht antworten:",
+    "refusedWhy": "{{agent}} hat nicht geantwortet:",
+    "why": {
+      "provider_model_unavailable": "Modell bei {{provider}} nicht verfügbar",
+      "model_unlisted": "OpenRouter bietet {{model}} nicht mehr an",
+      "empty_reply": "die KI hat ohne Antwort aufgehört",
+      "empty_reply_limit": "die KI hat ihr Ausgabelimit vor der Antwort erreicht",
+      "account_missing": "das gewählte Konto ist nicht mehr auf dem Computer",
+      "provider_no_credit": "kein Guthaben mehr bei {{provider}}",
+      "provider_invalid_key": "Schlüssel von {{provider}} abgelehnt",
+      "credential_unreadable": "der gespeicherte Schlüssel lässt sich nicht öffnen"
+    },
     "popoverTitle": "Agenten",
     "sentToday": "Heute um {{time}} gesendet",
     "sentYesterday": "Gestern um {{time}} gesendet",
@@ -3592,8 +3604,12 @@
     },
     "open": {
       "open": "Öffnen",
-      "web": "Auf der Website öffnen",
-      "notAllowed": "Du hast keinen Zugriff auf diese Seite"
+      "notAllowed": "Du hast keinen Zugriff auf diese Seite",
+      "screen": "„{{screen}}“ öffnen",
+      "screenWeb": "„{{screen}}“ auf der Website öffnen",
+      "agent": "Seite von {{name}} öffnen",
+      "channel": "#{{channel}} öffnen",
+      "suggests": "{{agent}} schlägt vor, dass du diese Seite öffnest."
     },
     "action": {
       "title": "Änderung im Workspace",
@@ -5767,6 +5783,7 @@
     "outcomeRefusedByYouCovering": "Von dir abgelehnt in Vertretung von {{for}}",
     "outcomeApprovedCoveringYou": "Freigegeben von {{name}} in deiner Vertretung",
     "outcomeRefusedCoveringYou": "Abgelehnt von {{name}} in deiner Vertretung",
+    "outcomeViaApp": "{{outcome}} über {{app}}",
     "refusedByYou": "Von dir abgelehnt · {{when}}",
     "expiresIn": "Läuft ab in {{time}}",
     "expired": "Abgelaufen",
@@ -19172,18 +19189,18 @@
       "access": "Zugriff",
       "write": "Lesen und Agenten Aufgaben schicken",
       "writeHelp": "Sendet Nachrichten in deinem Namen und liest die Antworten.",
-      "manage": "Agenten, Routinen und Skills erstellen und bearbeiten",
-      "manageHelp": "Erstellt auch Agenten, Routinen, Skills und Erinnerungen und schreibt Wiki-Seiten für dich, mit deinen Berechtigungen.",
+      "manage": "Alles, was du tun kannst",
+      "manageHelp": "Ändert auch Agenten, Routinen, Kanäle und Einstellungen für dich, nur wo deine Berechtigungen es erlauben.",
       "read": "Nur lesen",
       "readHelp": "Sieht Agenten, Kanäle, Wiki-Seiten und Antworten, ohne etwas zu senden.",
       "can": "Darf",
       "canSee": "Die Agenten, Kanäle und Wiki-Seiten sehen, die du siehst.",
       "canSend": "Nachrichten in deinem Namen senden, markiert mit „via {{app}}“.",
       "canRead": "Die Antworten lesen und sehen, was Agenten tun.",
-      "canManage": "Agenten, Routinen und Skills in deinem Namen erstellen und bearbeiten, mit einem Hinweis, was erstellt wurde. Wiki-Seiten in deinem Namen schreiben und in den Papierkorb legen.",
+      "canManage": "Die Änderungen in deinem Namen vornehmen, die du in agentes.chat vornehmen kannst: Agenten, Routinen, Kanäle, Konnektoren und Einstellungen, jeweils mit dem Namen dieser App protokolliert.",
       "never": "Niemals",
-      "neverApprove": "Aktionen von Agenten freigeben. Freigaben bleiben bei Personen in agentes.chat.",
-      "neverSettings": "Einstellungen, Mitglieder oder Berechtigungen ändern.",
+      "neverApprove": "Eine Freigabe entscheiden, die du selbst nicht entscheiden könntest.",
+      "neverSettings": "Etwas ändern, das deine Berechtigungen nicht erlauben.",
       "neverHidden": "Sehen, was du nicht sehen kannst.",
       "loopbackWarning": "Jedes Programm auf diesem Computer kann diesen Zugriff erhalten. Mach nur weiter, wenn du das gerade in Claude Code oder einer anderen App auf diesem Computer gestartet hast.",
       "startedNow": "Mach nur weiter, wenn du diese Verbindung gerade eben gestartet hast.",
@@ -20454,6 +20471,7 @@
       "missing": "Diese Unterhaltung ist nicht mehr da.",
       "helping": "hilft {{name}}",
       "see": "Unterhaltung ansehen",
+      "whole": "Ganze Unterhaltung ansehen",
       "relay": "Antwort von {{name}}: {{excerpt}}. Unterhaltung ansehen"
     },
     "unshown": "Diese Nachricht konnte nicht angezeigt werden",
@@ -20950,8 +20968,7 @@
       "usage_wait_anyway": "{{name}} hat mich gebeten, trotzdem zu antworten.",
       "usage_paused": "{{agent}} hat diese Arbeit pausiert · {{plan}}-Abo bei {{percent}} % {{window}}",
       "usage_paused_budget": "{{agent}} hat diese Arbeit pausiert · Monatsbudget bei {{percent}} %",
-      "work_auto_moved": "Das dauert eine Weile, also mache ich im Hintergrund weiter. Ich poste hier Updates, das nächste in etwa {{minutes}} Min.",
-      "work_auto_movedOver": "Das dauert eine Weile, also mache ich im Hintergrund weiter. Ich poste hier Updates.",
+      "work_auto_moved": "Das dauert eine Weile, also mache ich im Hintergrund weiter. Ich poste hier Updates.",
       "moved_on": "Geht weiter in {{link}}",
       "work_end_done": "Fertig ({{minutes}} Min.).",
       "work_end_failed": "Diese Arbeit im Hintergrund wurde nicht abgeschlossen ({{minutes}} Min.).",
@@ -23810,6 +23827,10 @@
       "without": "Ohne KI antworten die Agenten nicht.",
       "later": "Nicht jetzt"
     }
+  },
+  "supportChat": {
+    "open": "Chat mit uns",
+    "failed": "Der Chat hat sich nicht geöffnet"
   },
   "feedback": {
     "mark": "Beta",
