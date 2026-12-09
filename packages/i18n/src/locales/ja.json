@@ -9505,6 +9505,10 @@
       },
       "telegram": {
         "message": "Telegramボットへのメッセージ"
+      },
+      "chat": {
+        "message": "チャンネルのメッセージ",
+        "reaction": "チャンネルのリアクション"
       }
     },
     "when": {
@@ -9534,6 +9538,46 @@
       "cap": "プルリクエストごとの1日の実行回数",
       "capExample": "この回数まで。1から{{max}}まで。",
       "capInvalid": "1から{{max}}までの整数を選んでください。"
+    },
+    "chat": {
+      "title": "チャットのどのメッセージか",
+      "channels": "チャンネル",
+      "channelsHint": "あなたとエージェントの両方がいるチャンネル、{{max}}件まで。DMは対象外です。",
+      "authors": "投稿者",
+      "reactedBy": "リアクションした人",
+      "author": {
+        "person": "人",
+        "agent": "ほかのエージェント",
+        "app": "アプリ",
+        "any": "誰でも"
+      },
+      "people": "この人たちだけ",
+      "peopleSearch": "メンバーを検索",
+      "peopleHint": "誰も選ばないと、上の種類の誰でも対象です。",
+      "contains": "次の語のどれかを含む",
+      "containsExample": "カンマで区切ります。大文字小文字やアクセントは区別しません。空欄ならどのメッセージでも。",
+      "containsPlaceholder": "緊急, 障害",
+      "wordInvalid": "各語は{{max}}文字未満にしてください。",
+      "startsWith": "次で始まる",
+      "regex": "正規表現",
+      "regexExample": "任意。{{max}}文字まで。",
+      "regexProblem": {
+        "too_long": "{{max}}文字までにしてください。",
+        "invalid": "この正規表現は正しくありません。",
+        "unsafe": "繰り返しは単純にし、入れ子、先読み・後読み、後方参照は使わないでください。"
+      },
+      "mentions": "メンション",
+      "mentionsSearch": "人とエージェントを検索",
+      "mentionsAgent": "このルーティンのエージェントへのメンション",
+      "emojis": "絵文字",
+      "emojisExample": "1つ以上。例: 👍 や 🚀。",
+      "emojisInvalid": "絵文字を入力してください。例: 👍。",
+      "onAgentMessages": "このルーティンのエージェントのメッセージだけ",
+      "appsExcluded": "アプリの投稿ではチャットのルーティンは起動しません。ユーザーかエージェントを選んでください。",
+      "preview_other": "先週なら{{count}}回動いていました。",
+      "previewNeeds": "チャンネルと、リアクションなら絵文字を選ぶと、先週何回動いたかがわかります。",
+      "previewCapped": "検索上限に達しました。",
+      "previewLoading": "先週のメッセージを数えています。"
     },
     "form": {
       "active": "有効: スケジュールどおりに実行",
@@ -9655,6 +9699,7 @@
       "skipped": "実行されませんでした"
     },
     "code": {
+      "chat_sources_unavailable": "チャットの参照元は利用できなくなりました。",
       "previous_running": "スキップ: 前回の実行がまだ続いていました",
       "previous_waiting": "スキップ: 前回の実行がまだ回答を待っていました",
       "waiting_computer": "スキップ: エージェントのコンピューターを待機中でした",
@@ -16876,6 +16921,10 @@
       "githubRepoInvalid": "各リポジトリを owner/name の形で書いてください ({{repo}} は違います)。",
       "githubAuthorInvalid": "{{login}} はGitHubのユーザー名ではありません。表記を確認してください。",
       "githubRepoNotAllowed": "エージェントは {{repo}} を使えません。エージェントのリポジトリに追加するか、ここから外してください。",
+      "chatTakeOver": "チャットのトリガーや配信先を変更する前に、ルーチンを引き継いでください。",
+      "chatChannelNotAllowed": "ルーティンが聞けるのは、エージェントと作成者の両方がいるチャンネルだけです。DMは対象外です。",
+      "chatChannelFull": "このチャンネルはすでに{{max}}件のルーティンが聞いています。先にどれかを一時停止するか削除してください。",
+      "chatWorkspaceFull": "このワークスペースはすでに{{max}}件のチャンネルをルーティンで聞いています。先にどれかからチャンネルを外してください。",
       "webhookPaused": "テストするにはルーティンをオンにしてください。",
       "groupByInvalid": "conversation.id のように、各ドットの間にフィールド名があるパスを入力してください。",
       "continueExtraOff": "このプランの利用枠を使い切りました。このエージェントの長い作業にはプランの有料の追加利用が使われません。リセット後に再開します。",

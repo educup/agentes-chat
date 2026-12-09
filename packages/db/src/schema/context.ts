@@ -365,6 +365,11 @@ export const agentQualityWeeks = pgTable(
 export const messageReactions = pgTable(
   "message_reactions",
   {
+    id: uuid().defaultRandom().primaryKey(),
+    /** The agent run that added this reaction, when it was a tool call. */
+    runId: uuid(),
+    /** A known automatic reaction, with no tool run. Older unclassified agent reactions default to false. */
+    viaRouter: boolean().notNull().default(false),
     orgId: uuid().notNull(),
     messageId: uuid().notNull(),
     userId: text().references(() => users.id, { onDelete: "cascade" }),

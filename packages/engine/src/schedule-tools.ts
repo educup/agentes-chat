@@ -19,6 +19,7 @@ import { relayedRefusal, relayedRequest } from "./requester";
 import { isRightHand } from "./right-hand";
 import { readLodiPrefs } from "./right-hand-prefs";
 import { ROUTINE_REPORT, routineReportOf } from "./routine-brief";
+import { type ChatTriggerFilter, chatChannelRefusal, checkChatSources, isChatEvent } from "./routine-chat";
 import { HOOK_METHODS, routineHookKeys } from "./routine-hooks";
 import { vaultAction, vaultKeyOf } from "./routine-keys";
 import {
@@ -241,6 +242,8 @@ const EVENT_WORDS: Record<RoutineEvent, string> = {
   "webhook.received": "its webhook address is called",
   "telegram.message":
     "someone writes to the workspace's Telegram bot (a private chat, or a mention or reply in a group)",
+  "chat.message": "a message is posted in chosen channels here (with its filters)",
+  "chat.reaction": "a reaction is added in chosen channels here (with its emojis)",
 };
 
 /** The zone a routine's times are read in (schedules and one-offs have their own). */
@@ -253,6 +256,7 @@ function whenText(t: RoutineTrigger) {
     return t.description.includes(zone) ? t.description : `${t.description} ${zone}`;
   }
   if (t.type === "once") return `once, ${t.description}`;
+  if (t.type === "event" && t.chat) return chatWhenText(t.event, t.chat);
   if (t.type === "event") return `when ${EVENT_WORDS[t.event]}`;
   // Never the address itself: it is a secret, shown only in Routines.
   if (t.type === "webhook")
@@ -453,7 +457,12 @@ async function mailboxOf(ctx: ToolContext, raw: string) {
 }
 
 /** A tool's `trigger` (an email filter, a webhook or an event) as the routine's trigger. */
-async function triggerOf(ctx: ToolContext, raw: Record<string, unknown>): Promise<RoutineTriggerInput> {
+async function triggerOf(
+  ctx: ToolContext,
+  raw: Record<string, unknown>,
+  requester: string,
+  agentId: string,
+): Promise<RoutineTriggerInput> {
   if (raw.type === "webhook") {
     const methods = Array.isArray(raw.methods) ? raw.methods.filter((m): m is string => typeof m === "string") : [];
     return {
@@ -477,7 +486,116 @@ async function triggerOf(ctx: ToolContext, raw: Record<string, unknown>): Promis
   }
   const event = str(raw.event) as RoutineEvent;
   if (!TOOL_EVENTS.includes(event)) throw new Error(`Say which event (event): one of ${TOOL_EVENTS.join(", ")}.`);
+  if (isChatEvent(event)) return { type: "event", event, chat: await chatOf(ctx, raw, requester, agentId) };
   return { type: "event", event };
+}
+
+/** An in-chat trigger in words for the model (channel ids, never names it can't read back: Rotinas shows them). */
+function chatWhenText(event: RoutineEvent, f: ChatTriggerFilter) {
+  const where = `${f.channelIds.length} channel${f.channelIds.length === 1 ? "" : "s"}`;
+  const who = { person: "people", agent: "other agents", app: "apps", any: "anyone" }[f.authors];
+  if (event === "chat.reaction")
+    return `when ${who} react${f.emojis.length ? ` with ${f.emojis.join(" ")}` : ""} in ${where}${f.onMessagesOf === "own_agent" ? " on your messages" : ""}`;
+  const parts = [
+    f.contains.length ? `containing ${f.contains.map((w) => `"${w}"`).join(" or ")}` : "",
+    f.startsWith ? `starting with "${f.startsWith}"` : "",
+    f.regex ? `matching /${f.regex}/` : "",
+    f.mentions.ownAgent ? "mentioning you" : "",
+  ].filter(Boolean);
+  return `when ${who} post in ${where}${parts.length ? ` ${parts.join(", ")}` : ""}`;
+}
+
+/**
+ * A tool's in-chat filters (ADR 0284) as the trigger's: channels by name, people and mentions by @handle (a person's,
+ * an agent's or a role's), the rest as written. The routine checks the channels and the limits when it is saved.
+ */
+async function chatOf(
+  ctx: ToolContext,
+  raw: Record<string, unknown>,
+  requester: string,
+  agentId: string,
+): Promise<Partial<ChatTriggerFilter>> {
+  const names = stringsOf(raw.channels);
+  if (names.length === 0) throw new Error("Say which channels to listen to (channels): their names, as #name.");
+  const { channels, channelMembers } = schema;
+  const found = await ctx.db
+    .select({ id: channels.id, name: channels.name })
+    .from(channels)
+    .where(
+      and(
+        eq(channels.orgId, ctx.orgId),
+        eq(channels.kind, "channel"),
+        isNull(channels.archivedAt),
+        isNull(channels.deletedAt),
+        or(...names.map((n) => channelNameIs(n))),
+        sql`exists (select 1 from ${channelMembers} a where a.org_id = ${channels.orgId}
+          and a.channel_id = ${channels.id} and a.agent_id = ${agentId}::uuid)`,
+        sql`(${channels.visibility} <> 'private' or exists (
+          select 1 from ${channelMembers} u where u.org_id = ${channels.orgId}
+            and u.channel_id = ${channels.id} and u.user_id = ${requester}
+        ))`,
+      ),
+    );
+  if (names.some((n) => !found.some((c) => c.name.toLowerCase() === typedChannelName(n).toLowerCase())))
+    throw chatChannelRefusal();
+  const channelIds = found.map((c) => c.id);
+  await checkChatSources(ctx.db, ctx.orgId, { agentId, creatorId: requester, channelIds });
+
+  const handles = (v: unknown) => stringsOf(v).map((h) => h.replace(/^@/, "").toLowerCase());
+  const people = handles(raw.people);
+  const mentions = handles(raw.mentions);
+  const all = [...new Set([...people, ...mentions])];
+  const members =
+    all.length === 0
+      ? []
+      : await ctx.db
+          .select({ userId: schema.organizationMembers.userId, handle: schema.organizationMembers.handle })
+          .from(schema.organizationMembers)
+          .where(
+            and(
+              eq(schema.organizationMembers.orgId, ctx.orgId),
+              inArray(sql`lower(${schema.organizationMembers.handle})`, all),
+            ),
+          );
+  const personOf = (h: string) => members.find((m) => m.handle?.toLowerCase() === h)?.userId;
+  const unknownPeople = people.filter((h) => !personOf(h));
+  if (unknownPeople.length > 0)
+    throw new Error(`No person with the handle ${unknownPeople.map((h) => `@${h}`).join(", ")} here.`);
+  const agentRows = (
+    await agentsByHandle(
+      ctx.db,
+      ctx.orgId,
+      mentions.filter((h) => !personOf(h)),
+    )
+  ).rows;
+  const roles =
+    mentions.length === 0
+      ? []
+      : await ctx.db
+          .select({ id: schema.orgRoles.id, name: schema.orgRoles.name })
+          .from(schema.orgRoles)
+          .where(and(eq(schema.orgRoles.orgId, ctx.orgId), inArray(sql`lower(${schema.orgRoles.name})`, mentions)));
+  const mention = { userIds: [] as string[], agentIds: [] as string[], roleIds: [] as string[] };
+  for (const h of mentions) {
+    const person = personOf(h);
+    const agent = agentRows.find((a) => a.handle.toLowerCase() === h);
+    const role = roles.find((r) => r.name.toLowerCase() === h);
+    if (person) mention.userIds.push(person);
+    else if (agent) mention.agentIds.push(agent.id);
+    else if (role) mention.roleIds.push(role.id);
+    else throw new Error(`Nobody, no agent and no role is @${h} here.`);
+  }
+  return {
+    channelIds,
+    ...(typeof raw.authors === "string" ? { authors: raw.authors as ChatTriggerFilter["authors"] } : {}),
+    people: people.map((h) => personOf(h) as string),
+    contains: stringsOf(raw.contains),
+    startsWith: str(raw.starts_with).trim(),
+    regex: str(raw.regex),
+    mentions: { ...mention, ownAgent: raw.mentions_you === true },
+    emojis: stringsOf(raw.emojis),
+    onMessagesOf: raw.on_your_messages === true ? "own_agent" : "anyone",
+  };
 }
 
 /**
@@ -548,7 +666,7 @@ export const SCHEDULE_INPUT = {
 const TRIGGER_SCHEMA = {
   type: "object",
   description:
-    'Instead of a schedule: run when something happens. `type: "email"` with `mailbox` (its address; left out, the only one you can read), `folder` (default the inbox) and optional filters `from` (addresses or @domains), `subject` and `text` (words). `type: "webhook"`: the routine gets an address of its own that another service calls to start it, with what it sends as the run\'s data; `methods` the HTTP methods it answers (default POST; with GET the query string is the data); `group_by` a dot path into each call\'s data (`conversation.id`, `contact.id`) when calls are about separate conversations: calls with the same value there run one after another, in order, and different ones run side by side ("" turns it off: every call waits in one line). Set it only from what the calls really carry, a value every call about one conversation has. `type: "event"` with `event`.',
+    'Instead of a schedule: run when something happens. `type: "email"` with `mailbox` (its address; left out, the only one you can read), `folder` (default the inbox) and optional filters `from` (addresses or @domains), `subject` and `text` (words). `type: "webhook"`: the routine gets an address of its own that another service calls to start it, with what it sends as the run\'s data; `methods` the HTTP methods it answers (default POST; with GET the query string is the data); `group_by` a dot path into each call\'s data (`conversation.id`, `contact.id`) when calls are about separate conversations: calls with the same value there run one after another, in order, and different ones run side by side ("" turns it off: every call waits in one line). Set it only from what the calls really carry, a value every call about one conversation has. `type: "event"` with `event`. For `chat.message`/`chat.reaction` (something said or reacted here): `channels` (1 to 20 channel names; never a DM; the routine hears only channels you and the person who asked are both in), `authors` (whose: "person" by default, "agent", "app" or "any"; agents only when asked, and never you), `people` (@handles: only theirs), and for messages `contains` (words, any of them), `starts_with`, `regex` (at most 200 characters, no repeat inside a repeat), `mentions` (@handles of people, agents or roles) and `mentions_you`; for reactions `emojis` (one at least) and `on_your_messages`. At most 60 runs an hour: what comes faster is gathered into the next run.',
   properties: {
     type: { type: "string", enum: ["email", "webhook", "event"] },
     event: {
@@ -568,6 +686,16 @@ const TRIGGER_SCHEMA = {
       maxItems: HOOK_METHODS.length,
     },
     group_by: { type: "string", maxLength: 200 },
+    channels: { type: "array", items: { type: "string", maxLength: 100 }, minItems: 1, maxItems: 20 },
+    authors: { type: "string", enum: ["person", "agent", "any"] },
+    people: { type: "array", items: { type: "string", maxLength: 100 }, maxItems: 20 },
+    contains: { type: "array", items: { type: "string", maxLength: 100 }, maxItems: 20 },
+    starts_with: { type: "string", maxLength: 100 },
+    regex: { type: "string", maxLength: 200 },
+    mentions: { type: "array", items: { type: "string", maxLength: 100 }, maxItems: 20 },
+    mentions_you: { type: "boolean" },
+    emojis: { type: "array", items: { type: "string", maxLength: 16 }, maxItems: 20 },
+    on_your_messages: { type: "boolean" },
   },
   required: ["type"],
   additionalProperties: false,
@@ -763,13 +891,13 @@ export function createScheduleToolSource(deps: Omit<RoutineDeps, "db">): ToolSou
               isError: true,
             };
           }
+          const performer = await performerOf(ctx, input.agent);
+          if ("content" in performer) return performer;
           const trigger: RoutineTriggerInput = rawTrigger
-            ? await triggerOf(ctx, rawTrigger)
+            ? await triggerOf(ctx, rawTrigger, requester, performer.id)
             : { type: "schedule", phrase: str(input.schedule) };
           const never = await neverFires(ctx, trigger, "Not created");
           if (never) return never;
-          const performer = await performerOf(ctx, input.agent);
-          if ("content" in performer) return performer;
           const channel = str(input.channel).trim() ? await channelTarget(ctx, requester, str(input.channel)) : null;
           const conv =
             channel && channel.target.channelId !== ctx.channelId
@@ -972,7 +1100,7 @@ export function createScheduleToolSource(deps: Omit<RoutineDeps, "db">): ToolSou
             return { content: "Give either `schedule` or `trigger`, not both.", isError: true };
           }
           const trigger: RoutineTriggerInput | undefined = rawTrigger
-            ? await triggerOf(ctx, rawTrigger)
+            ? await triggerOf(ctx, rawTrigger, requester, str(input.agent).trim() ? performer.id : own.row.agentId)
             : str(input.schedule)
               ? { type: "schedule", phrase: str(input.schedule) }
               : undefined;

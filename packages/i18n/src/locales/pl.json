@@ -10540,6 +10540,10 @@
       },
       "telegram": {
         "message": "Wiadomość do bota w Telegramie"
+      },
+      "chat": {
+        "message": "Wiadomość na kanale",
+        "reaction": "Reakcja na kanale"
       }
     },
     "when": {
@@ -10569,6 +10573,49 @@
       "cap": "Uruchomienia na pull request dziennie",
       "capExample": "Najwyżej tyle. Od 1 do {{max}}.",
       "capInvalid": "Wybierz liczbę całkowitą od 1 do {{max}}."
+    },
+    "chat": {
+      "title": "Które wiadomości na czacie",
+      "channels": "Kanały",
+      "channelsHint": "Kanały, w których jesteś ty i agent, do {{max}}. Nigdy DM.",
+      "authors": "Napisane przez",
+      "reactedBy": "Reakcje od",
+      "author": {
+        "person": "Ludzie",
+        "agent": "Inni agenci",
+        "app": "Aplikacje",
+        "any": "Każdy"
+      },
+      "people": "Tylko te osoby",
+      "peopleSearch": "Szukaj członków",
+      "peopleHint": "Nikt nie wybrany: każdy z rodzaju powyżej.",
+      "contains": "Zawiera jedno z tych słów",
+      "containsExample": "Oddziel przecinkami. Wielkość liter i akcenty nie mają znaczenia. Puste: każda wiadomość.",
+      "containsPlaceholder": "pilne, awaria",
+      "wordInvalid": "Każde słowo krótsze niż {{max}} znaków.",
+      "startsWith": "Zaczyna się od",
+      "regex": "Wyrażenie regularne",
+      "regexExample": "Opcjonalne. Najwyżej {{max}} znaków.",
+      "regexProblem": {
+        "too_long": "Najwyżej {{max}} znaków.",
+        "invalid": "To wyrażenie regularne jest nieprawidłowe.",
+        "unsafe": "Stosuj proste powtórzenia bez zagnieżdżeń, asercji kontekstu i odwołań wstecznych."
+      },
+      "mentions": "Wspomina",
+      "mentionsSearch": "Szukaj osób i agentów",
+      "mentionsAgent": "Wspomina agenta tej rutyny",
+      "emojis": "Emoji",
+      "emojisExample": "Jedno lub więcej, np. 👍 albo 🚀.",
+      "emojisInvalid": "Wpisz emoji, np. 👍.",
+      "onAgentMessages": "Tylko na wiadomościach agenta tej rutyny",
+      "appsExcluded": "Wiadomości aplikacji nie uruchamiają procedur czatu. Wybierz osoby lub agentów.",
+      "preview_one": "W zeszłym tygodniu uruchomiłaby się raz.",
+      "preview_few": "W zeszłym tygodniu uruchomiłaby się {{count}} razy.",
+      "preview_many": "W zeszłym tygodniu uruchomiłaby się {{count}} razy.",
+      "preview_other": "W zeszłym tygodniu uruchomiłaby się {{count}} razy.",
+      "previewNeeds": "Wybierz kanały, a dla reakcji emoji, żeby zobaczyć, ile razy uruchomiłaby się w zeszłym tygodniu.",
+      "previewCapped": "Osiągnięto limit wyszukiwania.",
+      "previewLoading": "Liczę wiadomości z zeszłego tygodnia."
     },
     "form": {
       "active": "Aktywna: działa według harmonogramu",
@@ -10708,6 +10755,7 @@
       "skipped": "Nie uruchomiono"
     },
     "code": {
+      "chat_sources_unavailable": "Źródła czatu nie są już dostępne.",
       "previous_running": "Pominięto: poprzednie uruchomienie wciąż trwało",
       "previous_waiting": "Pominięto: poprzednie uruchomienie wciąż czekało na kogoś",
       "waiting_computer": "Pominięto: czeka na komputer agenta",
@@ -18726,6 +18774,10 @@
       "githubRepoInvalid": "Wpisz każde repozytorium jako właściciel/nazwa ({{repo}} nim nie jest).",
       "githubAuthorInvalid": "{{login}} to nie nazwa użytkownika GitHub. Sprawdź pisownię.",
       "githubRepoNotAllowed": "Agent nie może używać {{repo}}. Dodaj je do repozytoriów agenta albo usuń stąd.",
+      "chatTakeOver": "Przejmij procedurę przed zmianą wyzwalacza czatu lub miejsca dostarczenia.",
+      "chatChannelNotAllowed": "Rutyna słucha tylko kanałów, w których są jej agent i jej twórca, nigdy DM.",
+      "chatChannelFull": "{{max}} rutyn już słucha tego kanału. Najpierw wstrzymaj albo usuń jedną z nich.",
+      "chatWorkspaceFull": "Ta przestrzeń robocza słucha już {{max}} kanałów w rutynach. Najpierw usuń kanał z jednej z nich.",
       "webhookPaused": "Włącz rutynę, żeby ją przetestować.",
       "groupByInvalid": "Wpisz ścieżkę taką jak conversation.id, z nazwą pola między każdą kropką.",
       "continueExtraOff": "Okno tego planu jest wykorzystane, a długa praca tego agenta nie korzysta z płatnego dodatkowego użycia planu. Agent wznowi pracę po resecie.",

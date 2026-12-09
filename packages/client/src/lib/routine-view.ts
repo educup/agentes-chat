@@ -80,6 +80,7 @@ export function runPixels(runs: readonly RoutineRun[]): { status: RunStatus; wei
  * own failure, a plain `error`) falls back to the status.
  */
 export const RUN_CODES = [
+  "chat_sources_unavailable",
   "previous_running",
   "previous_waiting",
   "waiting_computer",

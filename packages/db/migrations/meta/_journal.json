@@ -2871,6 +2871,20 @@
       "when": 1796796318775,
       "tag": "0414_vercel_gateway_usage",
       "breakpoints": true
+    },
+    {
+      "idx": 415,
+      "version": "7",
+      "when": 1796798275646,
+      "tag": "0415_routine_chat_watches",
+      "breakpoints": true
+    },
+    {
+      "idx": 416,
+      "version": "7",
+      "when": 1796798282553,
+      "tag": "0416_routine_chat_event_safety",
+      "breakpoints": true
     }
   ]
 }

@@ -202,8 +202,10 @@ import {
   agentSystemParts,
   agentSystemText,
   buildRunContext,
+  ChatSourcesUnavailable,
   type ContextBlock,
   changedForSession,
+  chatSourceBlock,
   conversationText,
   getChannelCached,
   isComputerTurnBlock,
@@ -705,6 +707,8 @@ export interface Transcript {
   notPickedUp?: string[];
   /** What its conversation said of the tools and lines here (`sessionPartsKey`): the next run in its session compares. */
   sessionParts?: string;
+  /** Digest of the chat sources given to the run before its first turn. */
+  chatSourceFingerprint?: string;
   /** "Automático": the model tier and effort chosen for this run; a resume thinks with the same. */
   autoModel?: AutoModelRecord;
   /** Assistant text before this index was already posted to the chat (or was history, or a reply held unposted). */
@@ -2874,12 +2878,59 @@ async function executeRunInner(
       .set({ transcript: storedTranscript(t), updatedAt: new Date(), ...worked() })
       .where(eq(agentRuns.id, run.id));
 
+  const skipChatRun = async () => {
+    const closed = await db.transaction(async (tx) => {
+      if (!(await transitionRun(tx, run.id, "running", "canceled"))) return null;
+      return tx
+        .update(approvals)
+        .set({
+          result: {
+            content: "This action did not run because the routine's chat sources changed or are no longer available.",
+            isError: true,
+            notRunReason: "chat_sources_unavailable",
+          },
+        })
+        .where(
+          and(
+            eq(approvals.orgId, run.orgId),
+            eq(approvals.runId, run.id),
+            eq(approvals.status, "approved"),
+            isNull(approvals.executedAt),
+            isNull(approvals.result),
+            isNull(approvals.runAt),
+          ),
+        )
+        .returning();
+    });
+    if (!closed) return;
+    for (const approval of closed) {
+      await publishApproval({ db, pubsub: deps.pubsub }, approval, "approval.decided").catch(() => {});
+    }
+    await closeRoutine({ status: "skipped", code: "chat_sources_unavailable" });
+    await finished("canceled");
+  };
   // What the bridge kept stays on the row until taken (`takeBridgeResult`); this copy never carries it.
   if (transcript) delete (transcript as unknown as Record<string, unknown>).bridgeEffects;
   // Resumed (its computer back, a decision, an answer): its teammates as they are after the wait.
   if (transcript) {
     const ai = { db, gateway: deps.gateway, machines: deps.machines };
     transcript.system = await teammatesNowAgain(ai, run.orgId, transcript.system);
+    const brief = run.background && triggerMessage && routineBriefOf(triggerMessage.meta);
+    if (brief) {
+      try {
+        const chat = await chatSourceBlock(db, run, brief);
+        // A CLI session and the model's previous turns can still hold an older version of these sources.
+        if (
+          chat?.chatSourceFingerprint !== transcript.chatSourceFingerprint ||
+          (chat && !transcript.chatSourceFingerprint)
+        )
+          return skipChatRun();
+        if (chat) transcript.system.push(chat);
+      } catch (error) {
+        if (error instanceof ChatSourcesUnavailable) return skipChatRun();
+        throw error;
+      }
+    }
   }
   if (!transcript) {
     const contextDeps = deps.context;
@@ -2975,6 +3026,9 @@ async function executeRunInner(
         workspaceComputer: deps.workspaceComputer,
         voice: voiceNow,
         unseal: brainOf(agent.brain) === "model",
+      }).catch((error) => {
+        if (error instanceof ChatSourcesUnavailable) return null;
+        throw error;
       }),
       contextDeps && !appRun
         ? // A person's own message already names who is behind the run: no read for it. A routine's brief names its
@@ -3023,6 +3077,7 @@ async function executeRunInner(
         : Promise.resolve({ text: "", pageIds: [] as string[], held: false }),
       rulesForRun(db, run, agent).catch(() => ({ text: "", itemIds: [] as string[] })),
     ]);
+    if (!context) return skipChatRun();
     prof.part("build");
     if (judging) {
       await judging;
@@ -3164,9 +3219,11 @@ async function executeRunInner(
       // (ADR 0099 addendum). Absent otherwise, so no other session's key changes.
       ["personal", personal, true],
     ];
+    const chatSourceFingerprint = system.find((block) => block.chatEvent)?.chatSourceFingerprint;
     transcript = {
       // What doesn't change during the run first (prompt cache), the per-turn blocks last.
       system: stableFirst(system),
+      ...(chatSourceFingerprint ? { chatSourceFingerprint } : {}),
       messages: context.messages,
       notesAt: context.messages.length - 1,
       ...(toolChoice ? { toolGroups: toolChoice.groups } : every ? { toolGroups: [EVERY_TOOL] } : {}),
@@ -3181,9 +3238,9 @@ async function executeRunInner(
       postedCount: 0,
     };
     const t0 = transcript;
-    if (serverNotes) {
-      // On the row before any model call, written here so a failed write stops the run: a tool's check by run id
-      // (`runReadOutsideById`) reads it there. What was queued before lands first, so it can't overwrite it.
+    if (serverNotes || chatSourceFingerprint) {
+      // Persist before the first turn: both the tool check and a resumed chat run rely on these values.
+      // What was queued before lands first, so it can't overwrite them.
       await deferred;
       await saveTranscript(db, t0);
     } else later(() => saveTranscript(db, t0));

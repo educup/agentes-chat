@@ -1224,7 +1224,7 @@ export function createToolGateway(deps: {
    */
   async function runApproved(ctx: ToolContext, approval: Approval, toolUseId: string): Promise<ToolOutput> {
     if (approval.status !== "approved") return { content: "This action was not approved", isError: true };
-    if (approval.executedAt) return ranBefore(approval);
+    if (approval.executedAt || approval.result) return ranBefore(approval);
     const expected = actionHash({
       tool: approval.tool,
       scope: approval.scope,
@@ -1273,7 +1273,7 @@ export function createToolGateway(deps: {
         .update(approvals)
         .set({ executedAt: now() })
         .where(
-          sql`${approvals.id} = ${approval.id} and ${approvals.executedAt} is null
+          sql`${approvals.id} = ${approval.id} and ${approvals.executedAt} is null and ${approvals.result} is null
             and (${approvals.runAt} is null or ${approvals.status} = 'approved')`,
         )
         .returning({ id: approvals.id });
@@ -1313,7 +1313,7 @@ export function createToolGateway(deps: {
     await ctx.db
       .update(approvals)
       .set({ result: { content: shown(output.content), isError: output.isError === true } })
-      .where(sql`${approvals.id} = ${approval.id}`);
+      .where(and(eq(approvals.id, approval.id), isNull(approvals.result)));
     recordRead(ctx.runId, approval.tool, output.content, output.data, approval.params);
     const confidential = marks !== undefined;
     const step = {

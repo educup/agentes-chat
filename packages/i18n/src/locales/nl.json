@@ -9918,6 +9918,10 @@
       },
       "telegram": {
         "message": "Bericht aan de Telegram-bot"
+      },
+      "chat": {
+        "message": "Bericht in een kanaal",
+        "reaction": "Reactie in een kanaal"
       }
     },
     "when": {
@@ -9947,6 +9951,47 @@
       "cap": "Runs per pull request per dag",
       "capExample": "Hooguit zoveel. Van 1 tot {{max}}.",
       "capInvalid": "Kies een geheel getal van 1 tot {{max}}."
+    },
+    "chat": {
+      "title": "Welke berichten in de chat",
+      "channels": "Kanalen",
+      "channelsHint": "Kanalen waarin jij en de agent zitten, tot {{max}}. Nooit een DM.",
+      "authors": "Geschreven door",
+      "reactedBy": "Reacties van",
+      "author": {
+        "person": "Mensen",
+        "agent": "Andere agents",
+        "app": "Apps",
+        "any": "Iedereen"
+      },
+      "people": "Alleen deze mensen",
+      "peopleSearch": "Leden zoeken",
+      "peopleHint": "Niemand gekozen: iedereen van het soort hierboven.",
+      "contains": "Bevat een van deze woorden",
+      "containsExample": "Scheid ze met komma's. Hoofdletters en accenten maken niet uit. Leeg: elk bericht.",
+      "containsPlaceholder": "dringend, storing",
+      "wordInvalid": "Elk woord korter dan {{max}} tekens.",
+      "startsWith": "Begint met",
+      "regex": "Reguliere expressie",
+      "regexExample": "Optioneel. Hoogstens {{max}} tekens.",
+      "regexProblem": {
+        "too_long": "Hoogstens {{max}} tekens.",
+        "invalid": "Deze reguliere expressie is niet geldig.",
+        "unsafe": "Gebruik eenvoudige herhalingen zonder nesting, lookarounds of terugverwijzingen."
+      },
+      "mentions": "Noemt",
+      "mentionsSearch": "Mensen en agents zoeken",
+      "mentionsAgent": "Noemt de agent van deze routine",
+      "emojis": "Emoji's",
+      "emojisExample": "Eén of meer, zoals 👍 of 🚀.",
+      "emojisInvalid": "Typ emoji's, zoals 👍.",
+      "onAgentMessages": "Alleen op berichten van de agent van deze routine",
+      "appsExcluded": "Appberichten starten geen chatroutines. Kies personen of agenten.",
+      "preview_one": "Zou vorige week één keer zijn afgegaan.",
+      "preview_other": "Zou vorige week {{count}} keer zijn afgegaan.",
+      "previewNeeds": "Kies de kanalen, en voor een reactie de emoji's, om te zien hoe vaak hij vorige week zou zijn afgegaan.",
+      "previewCapped": "Zoeklimiet bereikt.",
+      "previewLoading": "Berichten van vorige week tellen."
     },
     "form": {
       "active": "Actief: draait volgens schema",
@@ -10074,6 +10119,7 @@
       "skipped": "Niet gedraaid"
     },
     "code": {
+      "chat_sources_unavailable": "De chatbronnen zijn niet meer beschikbaar.",
       "previous_running": "Overgeslagen: de vorige draaide nog",
       "previous_waiting": "Overgeslagen: de vorige wachtte nog op iemand",
       "waiting_computer": "Overgeslagen: wacht op de computer van de agent",
@@ -17592,6 +17638,10 @@
       "githubRepoInvalid": "Schrijf elke repository als eigenaar/naam ({{repo}} is er geen).",
       "githubAuthorInvalid": "{{login}} is geen GitHub-gebruikersnaam. Controleer hoe het geschreven is.",
       "githubRepoNotAllowed": "De agent mag {{repo}} niet gebruiken. Voeg het toe aan de repository's van de agent, of haal het hier weg.",
+      "chatTakeOver": "Neem de routine over voordat je de chattrigger of bezorging wijzigt.",
+      "chatChannelNotAllowed": "Een routine luistert alleen naar kanalen waarin zijn agent en wie hem maakte zitten, nooit een DM.",
+      "chatChannelFull": "{{max}} routines luisteren al naar dat kanaal. Pauzeer of verwijder er eerst een.",
+      "chatWorkspaceFull": "Deze workspace luistert al naar {{max}} kanalen in routines. Haal eerst een kanaal uit een ervan.",
       "webhookPaused": "Zet de routine aan om hem te testen.",
       "groupByInvalid": "Typ een pad zoals conversation.id, met een veldnaam tussen elke punt.",
       "continueExtraOff": "Het venster van dit abonnement is op en het lange werk van deze agent gebruikt geen betaald extra gebruik van het abonnement. Hij gaat verder na de reset.",

@@ -147,6 +147,7 @@ import {
 } from "./router";
 import { createJevRouterStrategy, routeChain } from "./router-jev";
 import { createPlanRouterStrategy } from "./router-plan";
+import { CHAT_ROUTINE_JOB, handleChatEvent } from "./routine-chat";
 import { executeRoutineRun } from "./routines";
 import { type AgentRun, NO_AI } from "./runs";
 import type { SandboxDeps } from "./sandbox";
@@ -1456,6 +1457,10 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
     // What happened on GitHub to an item an agent worked on, or naming the app (ADR 0156).
     [GITHUB_EVENT_JOB]: async (job) => {
       await handleGitHubAppEvent({ db: deps.db, pubsub: deps.pubsub }, orgOf(job), job.payload.event as GitHubAppEvent);
+    },
+    // A message or a reaction in a channel some routine listens to (ADR 0284).
+    [CHAT_ROUTINE_JOB]: async (job) => {
+      await handleChatEvent(deps.db, orgOf(job), job.payload);
     },
     // A pull request event for the workspace's GitHub routines, from a webhook or the poller.
     [GITHUB_ROUTINE_JOB]: async (job) => {

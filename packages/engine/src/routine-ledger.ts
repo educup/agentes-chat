@@ -27,7 +27,7 @@ export type RoutineRunEnd =
   /** It failed: `code` is the coded reason the app translates (a run error code, `no_report`…). */
   | { status: "failed"; code: string; detail?: string }
   /** A person stopped it, or the next slot replaced it (`superseded`), or it gave way (`missed`). */
-  | { status: "canceled" | "superseded" | "missed"; code: string; byUserId?: string | null };
+  | { status: "canceled" | "superseded" | "missed" | "skipped"; code: string; byUserId?: string | null };
 
 /** A routine run's end state (`routine_runs.status`); `skipped` when its report could no longer be delivered. */
 export type RoutineRunEndStatus = "reported" | "silent" | "failed" | "canceled" | "superseded" | "missed" | "skipped";
