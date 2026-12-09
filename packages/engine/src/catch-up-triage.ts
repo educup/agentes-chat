@@ -1,8 +1,10 @@
 import { and, desc, type Executor, eq, gt, inArray, isNull, ne, or, type SQL, schema, sql } from "@agenteschat/db";
+import { personalActivityVisibleSql } from "./audience";
 import { ago } from "./context";
 import { andList, cutText, possessive } from "./format";
 import type { Judge, JudgeAnswer, JudgeQuestion } from "./judge";
 import { landedAfterSql } from "./message-place";
+import { visibleMessageSql } from "./personal-agents/activity";
 import { stripSentinel } from "./reply-policy";
 import { inChannelRun } from "./run-scope";
 import { runState } from "./run-state";
@@ -202,6 +204,7 @@ export async function triageSnapshot(
   const skip = [...askIds, ...releasedAsksOf({ transcript: run.transcript ?? null })];
   const news = and(
     isNull(messages.deletedAt),
+    visibleMessageSql(null),
     sql`not (${messages.id} = any(${`{${skip.join(",")}}`}::uuid[]))`,
     sql`${messages.authorAgentId} is distinct from ${run.agentId}::uuid`,
     // A promise ("I'll answer when it resets") is no answer, nor is a notice.
@@ -234,7 +237,14 @@ export async function triageSnapshot(
       .from(messages)
       .leftJoin(users, eq(users.id, messages.authorUserId))
       .leftJoin(agents, eq(agents.id, messages.authorAgentId))
-      .where(and(eq(messages.orgId, run.orgId), inArray(messages.id, askIds), isNull(messages.deletedAt))),
+      .where(
+        and(
+          eq(messages.orgId, run.orgId),
+          inArray(messages.id, askIds),
+          isNull(messages.deletedAt),
+          visibleMessageSql(null),
+        ),
+      ),
     postedWhere(conversation(run)),
     postedWhere(
       and(eq(messages.orgId, run.orgId), eq(messages.channelId, run.channelId), inArray(messages.threadId, askIds)),
@@ -256,6 +266,7 @@ export async function triageSnapshot(
         and(
           eq(messageReactions.orgId, run.orgId),
           inArray(messageReactions.messageId, askIds),
+          personalActivityVisibleSql(run.orgId, sql`${messageReactions.agentId}`, null),
           sql`${messageReactions.agentId} is distinct from ${run.agentId}::uuid`,
         ),
       ),

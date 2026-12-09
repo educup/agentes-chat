@@ -1,5 +1,5 @@
 import type { PubSub } from "@agenteschat/adapters";
-import { type Database, type Executor, rowsOf, schema, sql } from "@agenteschat/db";
+import { type Database, type Executor, eq, rowsOf, schema, sql } from "@agenteschat/db";
 import { EVERYONE_WORDS } from "@agenteschat/i18n/everyone";
 import { recordAudit } from "../audit";
 import { caches } from "../cache";
@@ -85,8 +85,8 @@ export interface CededHandle {
 /**
  * A shared handle was just taken (a workspace agent created or renamed, an import, a person's handle, the right
  * hand): every live or archived personal agent whose current handle it is moves to the next free one in its owner's
- * namespace (`dot` → `dot-2`), with no previous-handle entry for the one it lost, which now names the shared one, and an
- * `agent.handle_ceded` audit row. Called inside the transaction that took the handle; the lock makes a personal agent
+ * namespace (`dot` → `dot-2`). A lost current handle or previous alias is kept for rendering stored mentions.
+ * Record an `agent.handle_ceded` audit row when a current handle moves. Called inside the transaction that took the handle; the lock makes a personal agent
  * made meanwhile either see the shared one or be found here. The people making the shared handle learn nothing: the
  * owners are told afterwards (`tellCededHandles`).
  */
@@ -94,19 +94,40 @@ export async function cedePersonalHandles(db: Executor, orgId: string, handles: 
   const wanted = [...new Set(handles.filter(Boolean))];
   if (wanted.length === 0) return [];
   await lockHandles(db, orgId);
-  const holders = rowsOf<{ id: string; owner_user_id: string | null; name: string; handle: string }>(
-    await db.execute(sql`select a.id, a.owner_user_id, a.name, a.handle from ${agents} a
+  const holders = rowsOf<{
+    id: string;
+    owner_user_id: string | null;
+    name: string;
+    handle: string;
+    previous_handles: string[];
+    ceded_handles: string[];
+  }>(
+    await db.execute(sql`select a.id, a.owner_user_id, a.name, a.handle, a.previous_handles, a.ceded_handles from ${agents} a
       where a.org_id = ${orgId}::uuid and a.scope = 'personal' and a.deleted_at is null
-        and a.handle = any(${`{${wanted.join(",")}}`}::text[])
+        and (a.handle = any(${`{${wanted.join(",")}}`}::text[]) or a.previous_handles && ${`{${wanted.join(",")}}`}::text[])
       order by a.created_at, a.id`),
   );
   const ceded: CededHandle[] = [];
   for (const h of holders) {
     if (!h.owner_user_id) continue;
-    const taken = await personalTakenHandles(db, orgId, h.owner_user_id, h.id);
-    taken.add(h.handle);
-    const to = nextFreeHandle(h.handle, taken);
-    await db.execute(sql`update ${agents} set handle = ${to}, updated_at = now() where id = ${h.id}::uuid`);
+    const aliases = h.previous_handles.filter((handle) => wanted.includes(handle));
+    let to = h.handle;
+    if (wanted.includes(h.handle)) {
+      const taken = await personalTakenHandles(db, orgId, h.owner_user_id, h.id);
+      taken.add(h.handle);
+      to = nextFreeHandle(h.handle, taken);
+      aliases.push(h.handle);
+    }
+    await db
+      .update(agents)
+      .set({
+        handle: to,
+        previousHandles: h.previous_handles.filter((handle) => !wanted.includes(handle)),
+        cededHandles: [...new Set([...h.ceded_handles, ...aliases])],
+        updatedAt: new Date(),
+      })
+      .where(eq(agents.id, h.id));
+    if (to === h.handle) continue;
     await recordAudit(db, {
       orgId,
       actor: { type: "system", id: null },
@@ -116,10 +137,10 @@ export async function cedePersonalHandles(db: Executor, orgId: string, handles: 
     });
     ceded.push({ agentId: h.id, ownerUserId: h.owner_user_id, name: h.name, from: h.handle, to });
   }
-  if (ceded.length > 0) {
+  if (holders.length > 0) {
     caches.agents.delete(`${orgId}:old-handles`);
     caches.agents.delete(`${orgId}:team`);
-    for (const c of ceded) caches.agents.delete(`${orgId}:${c.agentId}`);
+    for (const h of holders) caches.agents.delete(`${orgId}:${h.id}`);
   }
   return ceded;
 }

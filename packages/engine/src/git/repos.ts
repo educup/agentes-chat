@@ -386,6 +386,11 @@ export interface CodeCheckout {
  * code (its own branch, a push through our proxy, a pull request), and the
  * granted repositories not cloned yet. Empty when there is nothing to say.
  */
+/** Personal agents share handle spellings, so only their immutable IDs can identify their branch namespaces. */
+export function agentBranchNamespace(agent: { id: string; handle: string; scope: "workspace" | "personal" }) {
+  return agent.scope === "personal" ? agent.id : agent.handle;
+}
+
 export function codePrompt(input: {
   handle: string;
   checkouts: readonly CodeCheckout[];

@@ -1,19 +1,30 @@
-import { readdirSync } from "node:fs";
-import { dirname, posix, relative, resolve } from "node:path";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { relative, resolve } from "node:path";
 import * as ts from "typescript/unstable/ast";
 import { API } from "typescript/unstable/async";
+import type { RegisteredSurface } from "./personal-surface-runtime";
 
 export const repo = resolve(import.meta.dir, "../../..");
-export type Surface = "model" | "event-type" | "event-publisher" | "route" | "mcp";
+export type Surface =
+  | "model"
+  | "event-type"
+  | "event-publisher"
+  | "route"
+  | "mcp"
+  | "websocket-upgrade"
+  | "background-delivery";
 export interface InventoryEntry {
   surface: Surface;
   entry: string;
   file: string;
+  calls: string[];
+  direct?: string[];
+  fingerprint: string;
 }
 
 const runtimeTrees = ["apps/server/src", "packages/engine/src"];
-const routesModule = "apps/server/src/app.ts";
-const httpMethods = new Set(["get", "post", "put", "patch", "delete", "head", "options", "all"]);
 const gatewayMethods = new Set([
   "complete",
   "stream",
@@ -23,7 +34,19 @@ const gatewayMethods = new Set([
   "countTokens",
   "verifyKey",
 ]);
-const modelHelpers = new Set(["answerOnPlan", "callJev", "embedCall", "streamWithinCap", "sharedQueryEmbedding"]);
+const modelHelpers = new Set([
+  "answerOnPlan",
+  "callJev",
+  "embedCall",
+  "streamWithinCap",
+  "sharedQueryEmbedding",
+  "steerHandling",
+  "steerJudgment",
+  "triesToChangePermissions",
+  "mentionNeedsNothing",
+  "personMentionAddressees",
+  "everyoneShape",
+]);
 const isPublisher = (method: string) => method === "publish" || /^(?:publish|broadcast)[A-Z]/.test(method);
 const socketPublishers = new Set(["send", "sendEvent", "sendText", "sendJson", "sendFrame"]);
 
@@ -58,8 +81,12 @@ function prop(node: ts.ObjectLiteralExpression, name: string): ts.Expression | u
   return undefined;
 }
 
-const callee = (node: ts.CallExpression) =>
-  ts.isPropertyAccessExpression(node.expression) ? node.expression.name.text : node.expression.getText();
+const callee = ({ expression }: ts.CallExpression) =>
+  ts.isPropertyAccessExpression(expression)
+    ? expression.name.text
+    : ts.isElementAccessExpression(expression)
+      ? (literal(expression.argumentExpression) ?? expression.getText())
+      : expression.getText();
 
 function anchor(node: ts.Node): string {
   for (let cursor = node.parent; cursor && !ts.isSourceFile(cursor); cursor = cursor.parent) {
@@ -76,37 +103,18 @@ function anchor(node: ts.Node): string {
   return "(module)";
 }
 
-function appRoutes(source: ts.SourceFile) {
-  const imports = new Map<string, string>();
-  const mounted = new Map<string, Set<string>>();
-  for (const node of source.statements) {
-    if (!ts.isImportDeclaration(node)) continue;
-    const path = literal(node.moduleSpecifier);
-    if (!path?.startsWith(".")) continue;
-    const bindings = node.importClause?.namedBindings;
-    if (!bindings || !ts.isNamedImports(bindings)) continue;
-    const file = `${posix.join(dirname(routesModule), path)}.ts`;
-    for (const item of bindings.elements) imports.set(item.name.text, file);
+function functionScope(node: ts.Node): string {
+  for (let parent = node.parent; parent && !ts.isSourceFile(parent); parent = parent.parent) {
+    if ((ts.isFunctionDeclaration(parent) || ts.isMethodDeclaration(parent)) && parent.name)
+      return parent.name.getText();
+    if (
+      (ts.isArrowFunction(parent) || ts.isFunctionExpression(parent)) &&
+      parent.parent &&
+      ts.isVariableDeclaration(parent.parent)
+    )
+      return parent.parent.name.getText();
   }
-  walk(source, (node) => {
-    if (!ts.isCallExpression(node) || callee(node) !== "route" || literal(node.arguments[0]) !== "/app") return;
-    const handler = node.arguments[1];
-    if (!handler || !ts.isCallExpression(handler))
-      throw new Error(`Extend the privacy inventory to discover this app router: ${node.getText()}`);
-    const name = callee(handler);
-    const file = imports.get(name);
-    if (!file) throw new Error(`Unable to resolve the mounted app router ${name}`);
-    if (!mounted.has(file)) mounted.set(file, new Set());
-    mounted.get(file)?.add(name);
-  });
-  return mounted;
-}
-
-function inAppRouter(node: ts.Node, registrations: ReadonlySet<string> | undefined) {
-  for (let cursor = node.parent; cursor && !ts.isSourceFile(cursor); cursor = cursor.parent) {
-    if (ts.isFunctionDeclaration(cursor) && cursor.name && registrations?.has(cursor.name.text)) return true;
-  }
-  return false;
+  return anchor(node);
 }
 
 function typeValues(node: ts.TypeNode): string[] {
@@ -155,6 +163,45 @@ function loopValues(expr: ts.Node): string[] {
   return [];
 }
 
+/** Connect a mounted route to a handler chosen by a literal loop, such as thread close/reopen. */
+function routeLoopHandlers(call: ts.CallExpression) {
+  const route = call.arguments[0];
+  if (!route || !ts.isObjectLiteralExpression(route)) return [];
+  const method = literal(prop(route, "method"));
+  const path = prop(route, "path");
+  if (!method || !path || !ts.isTemplateExpression(path) || path.templateSpans.length !== 1) return [];
+  const span = path.templateSpans[0];
+  if (!span || !ts.isIdentifier(span.expression)) return [];
+  const callback = ts.isCallExpression(call.parent) ? call.parent.arguments.at(-1) : undefined;
+  if (!callback) return [];
+  const calls = invokedNames(callback);
+  for (let parent = call.parent; parent; parent = parent.parent) {
+    if (!ts.isForOfStatement(parent) || !ts.isVariableDeclarationList(parent.initializer)) continue;
+    const shape = parent.initializer.declarations[0]?.name;
+    if (!shape || !ts.isArrayBindingPattern(shape)) continue;
+    const bindings = shape.elements.map((el) => (ts.isBindingElement(el) ? el.name.getText() : ""));
+    const index = bindings.indexOf(span.expression.text);
+    if (index < 0) continue;
+    const values = localConstant(parent.expression);
+    if (!ts.isArrayLiteralExpression(values)) return [];
+    return values.elements.flatMap((value) => {
+      if (!ts.isArrayLiteralExpression(value)) return [];
+      const part = literal(value.elements[index]);
+      if (!part) return [];
+      return [
+        {
+          method: method.toUpperCase(),
+          path: `${path.head.text}${part}${span.literal.text}`,
+          calls: value.elements.flatMap((item, i) =>
+            ts.isIdentifier(item) && calls.includes(bindings[i] ?? "") ? [item.text] : [],
+          ),
+        },
+      ];
+    });
+  }
+  return [];
+}
+
 function templateTypes(template: ts.TemplateExpression): string[] {
   let variants = [template.head.text];
   for (const span of template.templateSpans) {
@@ -176,144 +223,347 @@ function templateTypes(template: ts.TemplateExpression): string[] {
   return variants;
 }
 
-function routeValues(node: ts.Expression | undefined): string[] {
-  const value = literal(node);
-  if (value !== undefined) return [value];
-  if (node && ts.isTemplateExpression(node)) return templateTypes(node).filter((path) => path.startsWith("/"));
-  return node ? loopValues(node) : [];
+function invokedNames(node: ts.Node, aliases: (call: ts.CallExpression) => string[] = (call) => [callee(call)]) {
+  const calls = new Set<string>();
+  walk(node, (part) => {
+    if (ts.isCallExpression(part)) for (const name of aliases(part)) calls.add(name);
+  });
+  return [...calls];
 }
 
-function mcpSurface(file: string) {
-  if (file.startsWith("packages/engine/src/apps/")) return "person";
-  if (file.endsWith("/external-agents/mcp.ts")) return "external-agent";
-  if (file.endsWith("/integrations/mcp.ts")) return "integration";
-  return null;
+/** Follow imports, re-exports and local bindings to their original call names. */
+function callAliases(exportAliases: ReadonlyMap<string, Set<string>>, source: ts.SourceFile) {
+  const resolve = (name: string, aliases: ReadonlyMap<string, Set<string>>): string[] => {
+    const seen = new Set([name]);
+    const queue = [name];
+    for (const current of queue) {
+      for (const next of [...(aliases.get(current) ?? []), ...(exportAliases.get(current) ?? [])]) {
+        if (!seen.has(next)) {
+          seen.add(next);
+          queue.push(next);
+        }
+      }
+    }
+    return queue;
+  };
+  const aliases = new Map<string, Set<string>>();
+  walk(source, (node) => {
+    if (ts.isImportSpecifier(node) && node.propertyName) mergeCalls(aliases, node.name.text, [node.propertyName.text]);
+    if (ts.isBindingElement(node) && node.propertyName)
+      mergeCalls(aliases, node.name.getText(), [literal(node.propertyName) ?? node.propertyName.getText()]);
+    if (ts.isVariableDeclaration(node) && node.initializer && ts.isIdentifier(node.name)) {
+      const value = withoutAssertion(node.initializer);
+      const member = ts.isPropertyAccessExpression(value)
+        ? value.name.text
+        : ts.isElementAccessExpression(value)
+          ? literal(value.argumentExpression)
+          : ts.isIdentifier(value)
+            ? value.text
+            : undefined;
+      if (member) mergeCalls(aliases, node.name.text, [member]);
+    }
+  });
+  return (call: ts.CallExpression) => resolve(callee(call), aliases);
 }
 
-/** Read runtime source, so new declarations and registrations require an explicit privacy review. */
+function mergeCalls(index: Map<string, Set<string>>, scope: string, calls: Iterable<string>) {
+  const current = index.get(scope) ?? new Set<string>();
+  for (const name of calls) current.add(name);
+  index.set(scope, current);
+}
+
+/** Follow named calls from the recorded entry point. Only single-definition helpers can extend the chain. */
+function reachableCalls(roots: readonly string[], graph: Map<string, Set<string>>, duplicate: ReadonlySet<string>) {
+  const visited = new Set(roots);
+  const queue = [...visited];
+  for (const name of queue) {
+    if (duplicate.has(name)) continue;
+    for (const next of graph.get(name) ?? []) {
+      if (visited.has(next)) continue;
+      visited.add(next);
+      queue.push(next);
+    }
+  }
+  return [...visited].sort();
+}
+
+async function runtimeSurfaces(): Promise<RegisteredSurface[]> {
+  // Exit the database harness before the AST scan so the two memory peaks do not overlap in CI.
+  const child = Bun.spawn([process.execPath, resolve(import.meta.dir, "personal-surface-runtime.ts")], {
+    stdout: "pipe",
+    stderr: "inherit",
+  });
+  const [output, status] = await Promise.all([new Response(child.stdout).text(), child.exited]);
+  if (status !== 0) throw new Error(`Could not inventory registered runtime surfaces (exit ${status})`);
+  return JSON.parse(output) as RegisteredSurface[];
+}
+
 export async function personalSurfaceInventory(): Promise<InventoryEntry[]> {
+  const mounted = await runtimeSurfaces();
   const api = new API({ cwd: repo });
-  const configs = runtimeTrees.map((dir) => resolve(repo, dir, "../tsconfig.json"));
+  const scratch = mkdtempSync(resolve(tmpdir(), "agentes-privacy-inventory-"));
+  const sourcePaths = runtimeTrees.flatMap(runtimeSources).sort();
   try {
-    const snapshot = await api.updateSnapshot({ openProjects: configs });
-    const sources = runtimeTrees.map((dir) => {
-      const config = resolve(repo, dir, "../tsconfig.json");
-      const project = snapshot.getProject(config);
-      if (!project) throw new Error(`Missing TypeScript project: ${config}`);
-      return { files: runtimeSources(dir), program: project.program };
-    });
-    return await collectInventory(sources, async (file) => {
-      const project = sources.find(({ files }) => files.includes(file));
-      const source = await project?.program.getSourceFile(resolve(repo, file));
+    const functions = [...new Set(mounted.flatMap((row) => (row.handler ? [row.handler] : [])))];
+    const runtimeFile = resolve(scratch, "handlers.js");
+    // Parse actual mounted functions, including Hono middleware. Comments or strings mentioning
+    // a guard must never count as a call.
+    writeFileSync(
+      runtimeFile,
+      functions
+        .map((source, i) => {
+          const body = /^(?:async )?[$\w]+\s*\([^)]*\)\s*\{/.test(source) ? `{${source}}` : source;
+          return `const handler${i} = (${body});`;
+        })
+        .join("\n"),
+    );
+    // This inventory uses syntax and explicit aliases. Avoid resolving the whole monorepo's libraries.
+    const config = resolve(scratch, "tsconfig.json");
+    writeFileSync(
+      config,
+      JSON.stringify({
+        compilerOptions: { noResolve: true, noLib: true, allowJs: true, types: [] },
+        files: [runtimeFile, ...sourcePaths.map((file) => resolve(repo, file))],
+      }),
+    );
+    const snapshot = await api.updateSnapshot({ openProjects: [config] });
+    const project = snapshot.getProject(config);
+    if (!project) throw new Error("Could not load the privacy inventory's source project");
+    const handlers = await project.program.getSourceFile(runtimeFile);
+    if (!handlers || handlers.statements.length !== functions.length)
+      throw new Error("Could not parse all registered runtime handlers");
+    const handlerCalls = new Map(
+      functions.map((source, i) => [source, invokedNames(handlers.statements[i] as ts.Statement)]),
+    );
+    const exportAliases = new Map<string, Set<string>>();
+    const exportedStrings = new Map<string, Set<string>>();
+    for (const file of sourcePaths) {
+      const text = readFileSync(resolve(repo, file), "utf8");
+      for (const match of text.matchAll(/\bexport\s+const\s+([\w$]+)\s*=\s*(["'])([^"'\n]+)\2\s*;/g)) {
+        const [, name, , value] = match;
+        if (name && value) mergeCalls(exportedStrings, name, [value]);
+      }
+      for (const statement of text.matchAll(/\bexport\s*\{([^{}]*)\}/gs)) {
+        for (const renamed of (statement[1] ?? "").matchAll(/\b([\w$]+)\s+as\s+([\w$]+)\b/g)) {
+          const [, original, alias] = renamed;
+          if (original && alias) mergeCalls(exportAliases, alias, [original]);
+        }
+      }
+    }
+    const collector = new InventoryCollector();
+    for (const [i, file] of sourcePaths.entries()) {
+      const source = await project.program.getSourceFile(resolve(repo, file));
       if (!source) throw new Error(`Missing runtime source from TypeScript project: ${file}`);
-      return source;
-    });
+      collector.scan(source, callAliases(exportAliases, source), exportedStrings);
+      if (i % 64 === 63) {
+        api.clearSourceFileCache();
+        Bun.gc(true);
+      }
+    }
+    for (const row of mounted)
+      collector.register(row.surface, row.entry, row.handler, (row.handler && handlerCalls.get(row.handler)) || []);
+    return collector.entries();
   } finally {
     await api.close();
+    rmSync(scratch, { recursive: true, force: true });
   }
 }
 
-async function collectInventory(sources: { files: string[] }[], sourceFor: (file: string) => Promise<ts.SourceFile>) {
-  const entries = new Map<string, InventoryEntry>();
-  const add = (surface: Surface, entry: string, file: string) => {
+class InventoryCollector {
+  private rows = new Map<string, InventoryEntry>();
+  private scopes = new Map<string, Set<string>>();
+  private definitions = new Map<string, Set<string>>();
+  private routeDelegates: ReturnType<typeof routeLoopHandlers> = [];
+  private jobBodies = new Map<string, { calls: string[]; body: string }>();
+  private mcpRegistrations: { scope: string; name: string; calls: string[]; body: string }[] = [];
+  private judgeSource = new Set<string>();
+  private siteScopes = new Map<string, string>();
+  private sourceProbes = new Map<string, Set<string>>();
+
+  private add(surface: Surface, entry: string, file: string, calls: string[] = [], probe = "") {
     const key = `${surface}\0${entry}`;
-    if (!entries.has(key)) entries.set(key, { surface, entry, file });
-  };
-  const registrations = appRoutes(await sourceFor(routesModule));
-  const judges = await sourceFor("packages/engine/src/judge.ts");
-  const judgeHelpers = judges.statements.flatMap((stmt) =>
-    ts.isFunctionDeclaration(stmt) &&
-    stmt.name &&
-    stmt.modifiers?.some((mod) => mod.kind === ts.SyntaxKind.AsyncKeyword)
-      ? [stmt.name.text]
-      : [],
-  );
-  for (const runtimeFile of sources.flatMap((group) => group.files)) {
-    const source = await sourceFor(runtimeFile);
+    const previous = this.rows.get(key);
+    if (previous) previous.calls = [...new Set([...previous.calls, ...calls])];
+    else this.rows.set(key, { surface, entry, file, calls: [...calls], fingerprint: "" });
+    if (probe) {
+      const probes = this.sourceProbes.get(key) ?? [];
+      probes.push(probe.replace(/\s+/g, " "));
+      this.sourceProbes.set(key, probes);
+    }
+    return key;
+  }
+
+  register(
+    surface: "route" | "mcp" | "background-delivery" | "websocket-upgrade",
+    entry: string,
+    handler: string | undefined,
+    invoked: string[],
+  ) {
+    const registered = surface === "background-delivery" ? this.jobBodies.get(entry) : undefined;
+    const delegated =
+      surface === "route"
+        ? this.routeDelegates.filter((route) => entry.includes(`${route.method} `) && entry.endsWith(route.path))
+        : [];
+    this.add(surface, entry, "(registered)", [...invoked, ...delegated.flatMap((route) => route.calls)], handler);
+    if (registered) this.add(surface, entry, "(registered)", registered.calls, registered.body);
+  }
+
+  scan(
+    source: ts.SourceFile,
+    namesOf: (call: ts.CallExpression) => string[],
+    exportedStrings: ReadonlyMap<string, Set<string>>,
+  ) {
     const file = relative(repo, source.fileName);
     const socket = file.includes("/realtime/") || file.endsWith("/events.ts");
-    const seenCalls = new Map<string, number>();
-    const localHelpers = new Map([...modelHelpers, ...judgeHelpers].map((name) => [name, name]));
+    const calls: ts.CallExpression[] = [];
     walk(source, (node) => {
-      if (ts.isImportSpecifier(node) && node.propertyName && localHelpers.has(node.propertyName.text))
-        localHelpers.set(node.name.text, node.propertyName.text);
-      if (ts.isCallExpression(node)) {
-        const method = callee(node);
-        const called = node.expression.getText();
-        const gateway = gatewayMethods.has(method) && /(?:gateway|provider|fallback|^this\.)/i.test(called);
-        if (gateway || localHelpers.has(method) || method === "ask") {
-          const key = `${file}#${anchor(node)}/${localHelpers.get(method) ?? method}`;
-          const number = (seenCalls.get(key) ?? 0) + 1;
-          seenCalls.set(key, number);
-          add("model", `${key}:${number}`, file);
-        }
-        if (method === "createRoute" && inAppRouter(node, registrations.get(file))) {
-          const config = node.arguments[0];
-          const paths = config && ts.isObjectLiteralExpression(config) ? routeValues(prop(config, "path")) : [];
-          const methods = config && ts.isObjectLiteralExpression(config) ? routeValues(prop(config, "method")) : [];
-          if (paths.length && methods.length) {
-            for (const path of paths)
-              for (const method of methods) add("route", `${method.toUpperCase()} /api/app${path}`, file);
-          } else {
-            add(
-              "route",
-              `${file}#${anchor(node)}/dynamic-route:${config?.getText().slice(0, 110).replace(/\s+/g, " ")}`,
-              file,
-            );
-          }
-        } else if (httpMethods.has(method) && /^(?:app|api|router)\./.test(called)) {
-          const paths = routeValues(node.arguments[0]);
-          if (inAppRouter(node, registrations.get(file))) {
-            if (!paths.length)
-              add("route", `${file}#${anchor(node)}/dynamic-route:${node.arguments[0]?.getText()}`, file);
-            for (const path of paths.filter((path) => path.startsWith("/")))
-              add("route", `${method.toUpperCase()} /api/app${path}`, file);
-          } else if (file === routesModule) {
-            for (const path of paths.filter((path) => path.startsWith("/app/")))
-              add("route", `${method.toUpperCase()} /api${path}`, file);
-          }
-        }
-        if (isPublisher(method) || (socket && socketPublishers.has(method))) {
-          const sent: string[] = [];
-          for (const arg of node.arguments) {
-            const frame =
-              ts.isCallExpression(arg) && arg.expression.getText() === "JSON.stringify" ? arg.arguments[0] : arg;
-            if (!frame || !ts.isObjectLiteralExpression(frame)) continue;
-            const type = literal(prop(frame, "type"));
-            if (type) {
-              sent.push(type);
-              add("event-type", type, file);
-            }
-          }
-          const key = `${file}#${anchor(node)}/${method}(${sent.join(",") || "dynamic"})`;
-          const number = (seenCalls.get(key) ?? 0) + 1;
-          seenCalls.set(key, number);
-          add("event-publisher", `${key}:${number}`, file);
-        }
-        const mcp = mcpSurface(file);
-        if (mcp && (method === "tool" || method === "registerTool")) {
-          const name = literal(node.arguments[0]);
-          if (name) add("mcp", `${mcp}.${name}`, file);
-          else {
-            const key = `${mcp}.${file}#${anchor(node)}/${method}:${node.arguments[0]?.getText()}`;
-            const number = (seenCalls.get(key) ?? 0) + 1;
-            seenCalls.set(key, number);
-            add("mcp", `${key}:${number}`, file);
-          }
+      if (
+        ts.isPropertyAssignment(node) &&
+        node.name.getText() === "jobs" &&
+        ts.isObjectLiteralExpression(node.initializer)
+      ) {
+        for (const candidate of node.initializer.properties) {
+          if (!ts.isPropertyAssignment(candidate)) continue;
+          const key = ts.isComputedPropertyName(candidate.name) ? candidate.name.expression : candidate.name;
+          const original = ts.isComputedPropertyName(candidate.name) ? localConstant(candidate.name.expression) : key;
+          const exported = exportedStrings.get(key.getText());
+          const name = literal(original) ?? (exported?.size === 1 ? [...exported][0] : undefined);
+          if (name)
+            this.jobBodies.set(name, {
+              calls: ts.isIdentifier(candidate.initializer)
+                ? [candidate.initializer.text]
+                : invokedNames(candidate.initializer, namesOf),
+              body: candidate.initializer.getText(),
+            });
         }
       }
+      if (ts.isCallExpression(node)) calls.push(node);
       if (ts.isPropertyAssignment(node) && node.name.getText() === "type") {
         const type = literal(node.initializer);
-        if (type && (socket || /^[a-z_-]+\.[a-z0-9_.-]+$/i.test(type))) add("event-type", type, file);
-        if (ts.isTemplateExpression(node.initializer) && (socket || /\./.test(node.initializer.getText()))) {
-          for (const type of templateTypes(node.initializer)) add("event-type", type, file);
-        }
+        if (type && (socket || /^[a-z_-]+\.[a-z0-9_.-]+$/i.test(type))) this.add("event-type", type, file);
+        if (ts.isTemplateExpression(node.initializer) && (socket || /\./.test(node.initializer.getText())))
+          for (const type of templateTypes(node.initializer)) this.add("event-type", type, file);
       }
       if (socket && ts.isPropertySignatureDeclaration(node) && node.name.getText() === "type" && node.type)
-        for (const type of typeValues(node.type)) add("event-type", type, file);
+        for (const type of typeValues(node.type)) this.add("event-type", type, file);
     });
+    const counters = new Map<string, number>();
+    const site = (surface: Surface, scope: string, method: string, node: ts.CallExpression) => {
+      const prefix = `${file}#${scope}/${method}`;
+      const number = (counters.get(prefix) ?? 0) + 1;
+      counters.set(prefix, number);
+      const key = this.add(surface, `${prefix}:${number}`, file, [method.split("(")[0] ?? method], node.getText());
+      this.siteScopes.set(key, `${file}#${functionScope(node)}`);
+    };
+    for (const node of calls) {
+      const names = namesOf(node);
+      const method = names[0] ?? callee(node);
+      if (names.includes("createRoute")) this.routeDelegates.push(...routeLoopHandlers(node));
+      const scope = anchor(node);
+      const functionName = functionScope(node);
+      const key = `${file}#${functionName}`;
+      mergeCalls(this.scopes, key, names);
+      mergeCalls(this.definitions, functionName, [key]);
+      const model = names.find((name) => gatewayMethods.has(name) || modelHelpers.has(name) || name === "ask");
+      if (model) {
+        site("model", scope, model, node);
+        const input = node.arguments[0];
+        if (
+          model === "ask" &&
+          input &&
+          ts.isObjectLiteralExpression(input) &&
+          (prop(input, "agentId") || prop(input, "runId"))
+        ) {
+          const number = counters.get(`${file}#${scope}/ask`);
+          this.judgeSource.add(`model\0${file}#${scope}/ask:${number}`);
+        }
+      }
+      const publisher = names.find((name) => isPublisher(name) || (socket && socketPublishers.has(name)));
+      if (publisher) {
+        const sent: string[] = [];
+        for (const arg of node.arguments) {
+          const frame =
+            ts.isCallExpression(arg) && arg.expression.getText() === "JSON.stringify"
+              ? arg.arguments[0]
+              : withoutAssertion(arg);
+          if (!frame || !ts.isObjectLiteralExpression(frame)) continue;
+          const type = literal(prop(frame, "type"));
+          if (type) {
+            sent.push(type);
+            this.add("event-type", type, file);
+          }
+        }
+        site("event-publisher", scope, `${publisher}(${sent.join(",") || "dynamic"})`, node);
+      }
+      if (names.includes("upgrade")) site("websocket-upgrade", scope, node.expression.getText(), node);
+      if (names.includes("fetch") && /\/(integrations|external-agents)\//.test(file))
+        site("background-delivery", scope, method, node);
+      // Registration presence and names come from tools/list. This locates the handler's calls for named evidence.
+      if (names.includes("tool") || names.includes("registerTool")) {
+        const name = literal(node.arguments[0]);
+        const handler = node.arguments.at(-1);
+        if (name && handler)
+          this.mcpRegistrations.push({
+            scope: functionName,
+            name,
+            calls: invokedNames(handler, namesOf),
+            body: handler.getText(),
+          });
+      }
+    }
   }
-  return [...entries.values()].sort((a, b) => a.surface.localeCompare(b.surface) || a.entry.localeCompare(b.entry));
+
+  entries() {
+    const graph = new Map<string, Set<string>>();
+    const duplicate = new Set<string>();
+    for (const [name, paths] of this.definitions) {
+      if (paths.size !== 1) {
+        duplicate.add(name);
+        continue;
+      }
+      const [key] = paths;
+      const calls = key ? this.scopes.get(key) : undefined;
+      if (calls) graph.set(name, calls);
+    }
+    const mcpBuilders = {
+      person: "buildAppsMcpServer",
+      integration: "buildIntegrationMcpServer",
+      "external-agent": "buildExternalAgentMcpServer",
+    };
+    for (const [principal, builder] of Object.entries(mcpBuilders)) {
+      const registryScopes = new Set(reachableCalls([builder], graph, duplicate));
+      for (const registration of this.mcpRegistrations) {
+        const entry = `${principal}.${registration.name}`;
+        if (registryScopes.has(registration.scope) && this.rows.has(`mcp\0${entry}`))
+          this.add("mcp", entry, "(registered)", registration.calls, registration.body);
+      }
+    }
+    const standingJudgeInstalled = this.scopes.get("apps/server/src/engine.ts#buildEngine")?.has("standingJudge");
+    const channelProjectionCalled = [...this.scopes].some(
+      ([path, calls]) =>
+        path.startsWith("apps/server/src/realtime/ws.ts#") &&
+        calls.has("channelActivityForViewers") &&
+        calls.has("subscribe"),
+    );
+    const operatorTokenChecked = this.rows.get("route\0operator ALL /api/operator/v1/*")?.calls.includes("safeEqual");
+    return [...this.rows.entries()]
+      .map(([key, row]) => {
+        const scope = this.siteScopes.get(key);
+        const direct = [...new Set([...(scope ? (this.scopes.get(scope) ?? []) : []), ...row.calls])].sort();
+        const fingerprint = createHash("sha256")
+          .update(JSON.stringify([direct, [...(this.sourceProbes.get(key) ?? [])].sort()]))
+          .digest("hex")
+          .slice(0, 12);
+        const calls = reachableCalls(direct, graph, duplicate);
+        // Channel publisher privacy is enforced at the shared subscription fanout, not on the PubSub transport.
+        if (channelProjectionCalled && calls.includes("publishChannelEvent")) calls.push("channelActivityForViewers");
+        if (standingJudgeInstalled && this.judgeSource.has(key)) calls.push("standingJudge");
+        if (operatorTokenChecked && row.surface === "route" && row.entry.startsWith("operator "))
+          calls.push("safeEqual");
+        return { ...row, direct, calls, fingerprint };
+      })
+      .sort((a, b) => a.surface.localeCompare(b.surface) || a.entry.localeCompare(b.entry));
+  }
 }
 
 if (import.meta.main) console.log(JSON.stringify(await personalSurfaceInventory()));

@@ -1,10 +1,12 @@
 import { maskSecretFields } from "@agenteschat/adapters";
 import { and, asc, type Database, eq, gt, inArray, isNull, type SQL, schema, sql } from "@agenteschat/db";
 import { z } from "zod";
+import { personalActivityVisibleSql } from "./audience";
 import { recordAudit } from "./audit";
 import { confidentialThreadSql } from "./confidential";
 import { EXPAND_TOOL, READ_CONVERSATION_TOOL } from "./context/tools";
 import { decodeCursor, encodeCursor } from "./cursor";
+import { personalDmSql } from "./dms";
 import { TooManyError, ValidationError } from "./errors";
 import { cutText, pgSafeText } from "./format";
 import { recordContentViewed } from "./operator-events";
@@ -17,6 +19,7 @@ import {
   revealsToday,
 } from "./operator-reveal";
 import { inputLines, keptText } from "./operator-review";
+import { visibleMessageSql } from "./personal-agents/activity";
 import { cloudNotice } from "./standing";
 import { redactCredentials } from "./tool-detail";
 import { neutralizeUntrusted } from "./untrusted";
@@ -174,7 +177,9 @@ export async function operatorConversationRead(
   const [channel] = await db
     .select({ kind: channels.kind })
     .from(channels)
-    .where(and(eq(channels.id, channelId), eq(channels.orgId, orgId), isNull(channels.deletedAt)));
+    .where(
+      and(eq(channels.id, channelId), eq(channels.orgId, orgId), isNull(channels.deletedAt), sql`not ${personalDmSql}`),
+    );
   if (!channel) throw noSuchRecord();
   const direct = channel.kind === "dm";
 
@@ -216,6 +221,7 @@ export async function operatorConversationRead(
       and(
         eq(messages.orgId, orgId),
         eq(messages.channelId, channelId),
+        visibleMessageSql(null),
         // On the stored time itself, never an expression of it: `messages` is partitioned by it.
         sql`${messages.createdAt} >= ${from.toISOString()}::timestamptz`,
         sql`${messages.createdAt} < ${to.toISOString()}::timestamptz`,
@@ -299,7 +305,14 @@ export async function operatorRunTranscript(db: Database, orgId: string, input: 
       confidential: confidentialThreadSql(sql`${agentRuns.orgId}`, sql`${agentRuns.threadRootId}`).mapWith(Boolean),
     })
     .from(agentRuns)
-    .where(and(eq(agentRuns.id, input.runId), eq(agentRuns.orgId, orgId), standing(sql`${agentRuns.channelId}`)));
+    .where(
+      and(
+        eq(agentRuns.id, input.runId),
+        eq(agentRuns.orgId, orgId),
+        standing(sql`${agentRuns.channelId}`),
+        personalActivityVisibleSql(orgId, sql`${agentRuns.agentId}`, null),
+      ),
+    );
   if (!run) throw noSuchRecord();
   if (run.confidential) {
     throw revealRefused("confidential", "What a run of a confidential thread holds is read only in that thread");
@@ -365,7 +378,12 @@ export async function operatorAgentSettings(
   now = new Date(),
 ) {
   await checkRead(db, orgId, input, now);
-  const where = and(eq(agents.id, input.agentId), eq(agents.orgId, orgId), isNull(agents.deletedAt));
+  const where = and(
+    eq(agents.id, input.agentId),
+    eq(agents.orgId, orgId),
+    isNull(agents.deletedAt),
+    eq(agents.scope, "workspace"),
+  );
   const [found] = await db.select({ id: agents.id }).from(agents).where(where);
   if (!found) throw noSuchRecord();
   await onRecord(db, orgId, input, {
@@ -500,7 +518,14 @@ export async function operatorApprovalRules(
   const [found] = await db
     .select({ id: agents.id })
     .from(agents)
-    .where(and(eq(agents.id, input.agentId), eq(agents.orgId, orgId), isNull(agents.deletedAt)));
+    .where(
+      and(
+        eq(agents.id, input.agentId),
+        eq(agents.orgId, orgId),
+        isNull(agents.deletedAt),
+        eq(agents.scope, "workspace"),
+      ),
+    );
   if (!found) throw noSuchRecord();
   await onRecord(db, orgId, input, {
     ref: `reveal:agent:${found.id}`,

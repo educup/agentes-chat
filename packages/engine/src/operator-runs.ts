@@ -18,10 +18,11 @@ import {
   sql,
 } from "@agenteschat/db";
 import { z } from "zod";
-import { audienceSql } from "./audience";
+import { audienceSql, personalActivityVisibleSql } from "./audience";
 import { confidentialThreadSql } from "./confidential";
 import { operatorInputDigest } from "./crypto";
 import { decodeCursor, encodeCursor } from "./cursor";
+import { personalDmSql } from "./dms";
 import { ValidationError } from "./errors";
 import { cutText, stringsOf } from "./format";
 import { PLATFORM_CAP } from "./limits";
@@ -44,6 +45,7 @@ import {
   wordOf,
 } from "./operator-paging";
 import { jobsOfRun } from "./outbox";
+import { operatorMessageVisibleSql, personalAgentOwners } from "./personal-agents/activity";
 import { LEAD } from "./reply-policy";
 import { rightHandReaches } from "./right-hand";
 import { DEFAULT_CAP, UNDER_NEED_GATE } from "./router";
@@ -170,6 +172,7 @@ const runColumns = {
   heartbeatAt: agentRuns.heartbeatAt,
 };
 
+const operationalRun = () => personalActivityVisibleSql(sql`${agentRuns.orgId}`, sql`${agentRuns.agentId}`, null);
 const selectRuns = (db: Database) => db.select(runColumns).from(agentRuns);
 type RunRow = Awaited<ReturnType<typeof selectRuns>>[number];
 
@@ -244,6 +247,7 @@ export interface OperatorRunQuery extends RunFilters, PageQuery {
 const runsIn = (orgId: string, q: RunFilters) =>
   and(
     eq(agentRuns.orgId, orgId),
+    operationalRun(),
     q.agentId ? eq(agentRuns.agentId, q.agentId) : undefined,
     q.channelId ? eq(agentRuns.channelId, q.channelId) : undefined,
     q.threadRootId ? eq(agentRuns.threadRootId, q.threadRootId) : undefined,
@@ -374,7 +378,12 @@ async function asksWhere(db: Database, where: (t: AskTable, at: SQL<Date>) => SQ
         byUserId: approvals.decidedByUserId,
       })
       .from(approvals)
-      .where(where(approvals, approvalAt))
+      .where(
+        and(
+          where(approvals, approvalAt),
+          personalActivityVisibleSql(sql`${approvals.orgId}`, sql`${approvals.agentId}`, null),
+        ),
+      )
       .orderBy(asc(approvalAt), asc(approvals.id))
       .limit(limit),
     db
@@ -391,7 +400,12 @@ async function asksWhere(db: Database, where: (t: AskTable, at: SQL<Date>) => SQ
         byUserId: agentQuestions.answeredByUserId,
       })
       .from(agentQuestions)
-      .where(where(agentQuestions, questionAt))
+      .where(
+        and(
+          where(agentQuestions, questionAt),
+          personalActivityVisibleSql(sql`${agentQuestions.orgId}`, sql`${agentQuestions.agentId}`, null),
+        ),
+      )
       .orderBy(asc(questionAt), asc(agentQuestions.id))
       .limit(limit),
     db
@@ -408,7 +422,12 @@ async function asksWhere(db: Database, where: (t: AskTable, at: SQL<Date>) => SQ
         byUserId: sql<string | null>`null`,
       })
       .from(secretRequests)
-      .where(where(secretRequests, secretAt))
+      .where(
+        and(
+          where(secretRequests, secretAt),
+          personalActivityVisibleSql(sql`${secretRequests.orgId}`, sql`${secretRequests.agentId}`, null),
+        ),
+      )
       .orderBy(asc(secretAt), asc(secretRequests.id))
       .limit(limit),
   ]);
@@ -577,7 +596,7 @@ export async function operatorRunTrace(
   /** `secret`: the server's, which keys each tool call's `inputDigest`. */
   query: { limit: number; beforeSeq?: number; secret: string },
 ) {
-  const [run] = await selectRuns(db).where(eq(agentRuns.id, runId));
+  const [run] = await selectRuns(db).where(and(eq(agentRuns.id, runId), operationalRun()));
   if (!run) return null;
   // No index is on the run: the agent's rows since it began are (org, agent, created_at).
   const spent = and(
@@ -785,7 +804,7 @@ async function toolCallsIn(db: Database, orgId: string, q: ToolCallFilters, now:
     const [run] = await db
       .select({ createdAt: agentRuns.createdAt })
       .from(agentRuns)
-      .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.id, q.runId)));
+      .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.id, q.runId), operationalRun()));
     if (!run) return null;
     began = run.createdAt;
   } else if (!(await orgExists(db, orgId))) return null;
@@ -801,6 +820,7 @@ async function toolCallsIn(db: Database, orgId: string, q: ToolCallFilters, now:
     // The step's own workspace, which is its run's: `agent_run_steps_tool_calls_idx` starts with it.
     eq(agentRunSteps.orgId, orgId),
     eq(agentRuns.orgId, orgId),
+    operationalRun(),
     eq(KIND, "tool_call"),
     gte(agentRunSteps.createdAt, from),
     lt(agentRunSteps.createdAt, to),
@@ -1027,7 +1047,7 @@ export async function operatorTimeline(db: Database, orgId: string, query: Opera
     const [message] = await db
       .select({ channelId: messages.channelId, createdAt: messages.createdAt })
       .from(messages)
-      .where(and(eq(messages.orgId, orgId), eq(messages.id, query.messageId)));
+      .where(and(eq(messages.orgId, orgId), eq(messages.id, query.messageId), operatorMessageVisibleSql()));
     if (!message) return null;
     around = message.createdAt;
     channelId = message.channelId;
@@ -1036,7 +1056,7 @@ export async function operatorTimeline(db: Database, orgId: string, query: Opera
   const [channel] = await db
     .select({ id: channels.id })
     .from(channels)
-    .where(and(eq(channels.orgId, orgId), eq(channels.id, channelId)));
+    .where(and(eq(channels.orgId, orgId), eq(channels.id, channelId), sql`not ${personalDmSql}`));
   if (!channel) return null;
 
   const to = query.to ?? new Date((around ?? new Date()).getTime() + (around ? TIMELINE_AROUND_MS : 0));
@@ -1069,14 +1089,14 @@ export async function operatorTimeline(db: Database, orgId: string, query: Opera
     db
       .select(messageColumns)
       .from(messages)
-      .where(within("message")(messages, messageColumns.at))
+      .where(and(within("message")(messages, messageColumns.at), operatorMessageVisibleSql()))
       .orderBy(asc(messageColumns.at), asc(messages.id))
       .limit(more),
     selectRouting(db)
       .where(within("routing")(routingDecisions, routingColumns.at))
       .orderBy(asc(routingColumns.at), asc(routingDecisions.id))
       .limit(more),
-    runsInOrder(db, within("run")(agentRuns, runColumns.createdAt), asc, more),
+    runsInOrder(db, and(within("run")(agentRuns, runColumns.createdAt), operationalRun()), asc, more),
     asksWhere(db, within("ask"), more),
   ]);
   const events = [
@@ -1139,13 +1159,18 @@ export const OPERATOR_EXPLAIN_SKIPS = [
  */
 export async function operatorExplainMessage(db: Database, messageId: string, options: { maxHops: number }) {
   // Every partition's primary key: a message can be stored at another time than its id says.
-  const [message]: Message[] = await db.select().from(messages).where(eq(messages.id, messageId)).limit(1);
+  const [message]: Message[] = await db
+    .select()
+    .from(messages)
+    .where(and(eq(messages.id, messageId), operatorMessageVisibleSql()))
+    .limit(1);
   if (!message) return null;
   const { orgId, channelId, meta } = message;
+  const peopleOwned = await personalAgentOwners(db, orgId);
   const person = message.authorType === "person" ? message.authorUserId : null;
   const typed = parseMentionHandles(message.body);
   const [receipts, taken, decisions, channel, workspace, posted, namedAgents, namedPeople, budget] = await Promise.all([
-    receiptsFor(db, orgId, [message]),
+    receiptsFor(db, orgId, [message], (agentId) => !peopleOwned.has(agentId)),
     // A run already at work that took it, whoever sent it there (the router, an agent's mention): it still waits in
     // the run's inbox, or a step says the run read it. Only the insert's own steering is on the message.
     selectRuns(db)
@@ -1153,6 +1178,7 @@ export async function operatorExplainMessage(db: Database, messageId: string, op
         and(
           eq(agentRuns.orgId, orgId),
           eq(agentRuns.channelId, channelId),
+          operationalRun(),
           gte(agentRuns.createdAt, new Date(message.createdAt.getTime() - 86_400_000)),
           lt(agentRuns.createdAt, message.createdAt),
           sql`(${messageId}::uuid = any(${agentRuns.pendingMessageIds}) or exists (
@@ -1239,7 +1265,11 @@ export async function operatorExplainMessage(db: Database, messageId: string, op
       })
       .from(agents)
       .where(
-        and(eq(agents.orgId, orgId), or(concerned.length ? inArray(agents.id, concerned) : undefined, inConversation)),
+        and(
+          eq(agents.orgId, orgId),
+          eq(agents.scope, "workspace"),
+          or(concerned.length ? inArray(agents.id, concerned) : undefined, inConversation),
+        ),
       )
       .orderBy(
         concerned.length ? desc(sql`${agents.id} = any(${`{${concerned.join(",")}}`}::uuid[])`) : asc(agents.id),
@@ -1251,6 +1281,7 @@ export async function operatorExplainMessage(db: Database, messageId: string, op
       : selectRuns(db).where(
           and(
             eq(agentRuns.orgId, orgId),
+            operationalRun(),
             inArray(
               agentRuns.id,
               handled.map((h) => h.runId),

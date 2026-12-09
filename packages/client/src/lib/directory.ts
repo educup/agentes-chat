@@ -41,7 +41,9 @@ export function agentsByAnyHandle<A extends { handle: string; previousHandles?: 
  * (`agentsByAnyHandle`, then people) decide as before. So Ana's `@dot` is Ana's Dot on every screen, and a plain `@dot`
  * written before anyone had one never turns into someone's personal agent.
  */
-export function mentionTarget<A extends { id: string; handle: string; previousHandles?: string[] }>(
+export function mentionTarget<
+  A extends { id: string; handle: string; previousHandles?: string[]; cededHandles?: string[] },
+>(
   message: { mentionedAgentIds?: readonly string[] },
   handle: string,
   agentById: (id: string) => A | undefined,
@@ -54,6 +56,7 @@ export function mentionTarget<A extends { id: string; handle: string; previousHa
   return (
     named.find((a) => a.handle.toLowerCase() === h) ??
     named.find((a) => (a.previousHandles ?? []).some((p) => p.toLowerCase() === h)) ??
+    named.find((a) => (a.cededHandles ?? []).some((p) => p.toLowerCase() === h)) ??
     null
   );
 }

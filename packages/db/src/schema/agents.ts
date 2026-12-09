@@ -156,6 +156,8 @@ export const agents = pgTable(
      * in code, not by a constraint. Emptied when it is deleted, so they are free again.
      */
     previousHandles: text().array().notNull().default(sql`'{}'::text[]`),
+    /** Handles ceded to the workspace, for rendering mentions by their stored agent IDs. */
+    cededHandles: text().array().notNull().default(sql`'{}'::text[]`),
     /** Short job title, e.g. "Developer" or "Support". */
     role: text().notNull().default(""),
     /** Standing instructions, part of the system prompt. */

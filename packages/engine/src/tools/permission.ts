@@ -1,4 +1,5 @@
 import { and, eq, isNull, schema, sql } from "@agenteschat/db";
+import { getAgentCached } from "../agents";
 import { grantBrowserProfile, onSingleModeMachine } from "../browser/profiles";
 import {
   ALL_TOOLS,
@@ -98,6 +99,7 @@ export function createPermissionToolSource(): ToolSource {
   return {
     name: "permissions",
     async tools(ctx) {
+      if ((await getAgentCached(ctx.db, ctx.orgId, ctx.agentId))?.scope === "personal") return [];
       const missing = await missingPermissions(ctx).catch(() => []);
       const labels = new Map(missing.map((m) => [m.id, m.label]));
       const tool: ToolDefinition = {

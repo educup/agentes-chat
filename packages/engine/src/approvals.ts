@@ -32,6 +32,7 @@ import {
   managesRoutinesOf,
   ownsAgent,
   ownsAgentSql,
+  personalActivityVisibleSql,
   REACH_COLUMNS,
 } from "./audience";
 import { recordAudit } from "./audit";
@@ -51,6 +52,7 @@ import { can, type Membership, requirePermission } from "./organizations";
 import { enqueue } from "./outbox";
 import { quietEnd, withMootRequest } from "./parked-asks";
 import { maySql, type RolePermission } from "./permissions";
+import { personalAgentOwners } from "./personal-agents/activity";
 import { accountInUse } from "./standing";
 import { fileConversationReaderSql, taskReaderSql } from "./task-access";
 import { AHEAD_GRACE_MS, type Approval, asksByChoice, isSensitive, readsSqlOnly, routineCall } from "./tools/gateway";
@@ -630,6 +632,10 @@ export function decides(
   agent: AskingAgent | null,
 ) {
   const named = approval.approvers;
+  if (agent?.scope === "personal")
+    return (
+      agent.ownerUserId === actorId && !adminsDecide(approval) && (!named?.required || named.userIds.includes(actorId))
+    );
   if (named?.required) return named.userIds.includes(actorId);
   if (
     decidingKeys(approval).every((key) => can(membership, key)) &&
@@ -651,9 +657,9 @@ const ownerOfApproval = (
   ownerRoleId: a.ownerRoleId ?? null,
 });
 
-/** The agents the access requests among `rows` ask for (`adminsDecide`), by id: what `decides` reads of each. */
-async function askingAgents(db: Executor, orgId: string, rows: readonly Pick<Approval, "agentId" | "tool">[]) {
-  const ids = [...new Set(rows.filter((r) => adminsDecide(r)).map((r) => r.agentId))];
+/** The agents behind these requests, including ownership for personal approvals. */
+async function askingAgents(db: Executor, orgId: string, rows: readonly Pick<Approval, "agentId">[]) {
+  const ids = [...new Set(rows.map((r) => r.agentId))];
   const found = ids.length
     ? await db
         .select({ id: agents.id, ...REACH_COLUMNS })
@@ -663,8 +669,22 @@ async function askingAgents(db: Executor, orgId: string, rows: readonly Pick<App
   return new Map<string, AskingAgent>(found.map((a) => [a.id, a]));
 }
 
+const personalApprovalVisibleSql = (actorId: string) =>
+  personalActivityVisibleSql(sql`${approvals.orgId}`, sql`${approvals.agentId}`, actorId);
+
+const approvalDecisionSql = (actorId: string, workspaceDecision: SQL) => sql`coalesce((
+  select coalesce(pa.owner_user_id = ${actorId}, false)
+    and ${approvals.tool} <> ${REQUEST_PERMISSION_TOOL}
+    and (not coalesce((${approvals.approvers} ->> 'required')::boolean, false)
+      or ${approvals.approvers} -> 'userIds' @> to_jsonb(${actorId}::text))
+  from ${agents} pa where pa.id = ${approvals.agentId} and pa.org_id = ${approvals.orgId} and pa.scope = 'personal'
+), ${workspaceDecision})`;
+
 /** `decides` as SQL over `approvals` (the sidebar's count). */
-export const decidableBySql = (actorId: string) => sql`(case
+export const decidableBySql = (actorId: string) =>
+  approvalDecisionSql(
+    actorId,
+    sql`(case
   when coalesce((${approvals.approvers} ->> 'required')::boolean, false)
     then ${approvals.approvers} -> 'userIds' @> to_jsonb(${actorId}::text)
   when ${approvals.tool} = ${REQUEST_PERMISSION_TOOL}
@@ -677,7 +697,8 @@ export const decidableBySql = (actorId: string) => sql`(case
     and not coalesce((${approvals.approvers} ->> 'requesterDecides')::boolean, false) then false
   when jsonb_array_length(coalesce(${approvals.approvers} -> 'userIds', '[]'::jsonb)) > 0
     then ${approvals.approvers} -> 'userIds' @> to_jsonb(${actorId}::text)
-  else coalesce(${ownsAgentSql("approvals", sql`${actorId}::text`)}, false) end or ${coveredBySql(actorId)})`;
+  else coalesce(${ownsAgentSql("approvals", sql`${actorId}::text`)}, false) end or ${coveredBySql(actorId)})`,
+  );
 
 /** `coveredFor` as SQL: someone `actorId` covers now is asked this approval personally (ADR 0139). */
 const coveredBySql = (actorId: string) => sql`(not coalesce((${approvals.approvers} ->> 'required')::boolean, false)
@@ -720,13 +741,16 @@ export const askedOfSql = (actorId: string) => {
       else coalesce(${ownsAgentSql("approvals", who)}, false) end)
     and (coalesce(${approvals.approvers} ->> 'requestedBy', '') <> ${who}
       or coalesce((${approvals.approvers} ->> 'requesterDecides')::boolean, false) or ${holds(who)}))`;
-  return sql`((case
+  return approvalDecisionSql(
+    actorId,
+    sql`((case
     when coalesce((${approvals.approvers} ->> 'required')::boolean, false)
       then ${approvals.approvers} -> 'userIds' @> to_jsonb(${actor})
     when exists (select 1 from organization_members am join ${users} on ${users.id} = am.user_id
         where am.org_id = ${approvals.orgId} and ${accountInUse} and ${first(sql`am.user_id`)})
       then ${first(actor)}
-    else ${holds(actor)} end) or ${coveredBySql(actorId)})`;
+    else ${holds(actor)} end) or ${coveredBySql(actorId)})`,
+  );
 };
 
 type Coverable = Pick<Approval, "ownerUserId" | "tool"> &
@@ -760,6 +784,11 @@ type Askable = Pick<Approval, "orgId" | "ownerUserId"> &
     Pick<Approval, "ownerRoleId" | "agentId" | "tool" | "approvers" | "params" | "requestedByUserId" | "highRisk">
   >;
 
+async function personalApprovalOwner(db: Database, approval: Askable) {
+  if (!approval.agentId) return undefined;
+  return (await personalAgentOwners(db, approval.orgId, [approval.agentId])).get(approval.agentId);
+}
+
 /**
  * The people asked to decide (the card's badge, the live Aprovações list): whoever holds its `decidingKeys` (ADR 0085)
  * and the agent's owner (`adminsDecide` aside); for one asked with `request_approval`, the people it names instead,
@@ -767,6 +796,23 @@ type Askable = Pick<Approval, "orgId" | "ownerUserId"> &
  * `required` its people: only them. `notified`: who is told (inbox, push, email), `notifiedIds`.
  */
 export async function approverIds(db: Database, approval: Askable, notified = false) {
+  const personalOwner = await personalApprovalOwner(db, approval);
+  if (personalOwner !== undefined) {
+    if (
+      !personalOwner ||
+      approval.tool === REQUEST_PERMISSION_TOOL ||
+      (approval.approvers?.required && !approval.approvers.userIds.includes(personalOwner))
+    )
+      return [];
+    const [member] = await db
+      .select({ userId: organizationMembers.userId })
+      .from(organizationMembers)
+      .innerJoin(users, eq(users.id, organizationMembers.userId))
+      .where(
+        and(eq(organizationMembers.orgId, approval.orgId), eq(organizationMembers.userId, personalOwner), accountInUse),
+      );
+    return member ? [member.userId] : [];
+  }
   const keys = decidingKeys({ tool: approval.tool ?? "", params: approval.params ?? {} });
   // An access request's `manage_agents` counts on its own agent only (`managesAgentSql`, ADR 0085 addendum of
   // 2026-11-17): a private agent's request never goes to who merely holds the key.
@@ -1018,7 +1064,8 @@ export async function publishApproval(
   type: "approval.created" | "approval.decided",
 ) {
   const [view = approvalView(approval)] = await viewsOf(deps.db, [approval], () => false);
-  await publishChannelEvent(deps.pubsub, { type, channelId: approval.channelId, approval: view });
+  if ((await personalApprovalOwner(deps.db, approval)) === undefined)
+    await publishChannelEvent(deps.pubsub, { type, channelId: approval.channelId, approval: view });
   const deciders = await approverIds(deps.db, approval);
   for (const userId of deciders) {
     const [theirs = view] = approval.approvers?.personal
@@ -1084,12 +1131,15 @@ export async function decideApproval(
   const [current] = await db
     .select()
     .from(approvals)
-    .where(and(eq(approvals.id, approvalId), eq(approvals.orgId, orgId)));
+    .where(and(eq(approvals.id, approvalId), eq(approvals.orgId, orgId), personalApprovalVisibleSql(actorId)));
   if (!current) throw new NotFoundError("Approval not found");
   const membership = await requirePermission(db, actorId, current.orgId, "read");
   const asking = await askingAgents(db, orgId, [current]);
   const direct = decides(current, actorId, membership, asking.get(current.agentId) ?? null);
-  const forUserId = direct ? null : coveredFor(current, actorId, await activeCoversTo(db, orgId, actorId, at));
+  const forUserId =
+    direct || asking.get(current.agentId)?.scope === "personal"
+      ? null
+      : coveredFor(current, actorId, await activeCoversTo(db, orgId, actorId, at));
   if (!direct && !forUserId) {
     throw new ForbiddenError(
       current.approvers?.required
@@ -1114,7 +1164,12 @@ export async function decideApproval(
   }
 
   const outcome = await db.transaction(async (tx) => {
-    const [row] = await tx.select().from(approvals).where(eq(approvals.id, approvalId)).for("update");
+    const [row] = await tx
+      .select()
+      .from(approvals)
+      .where(and(eq(approvals.id, approvalId), personalApprovalVisibleSql(actorId)))
+      .for("update");
+    if (!row) throw new NotFoundError("Approval not found");
     if (row?.status !== "pending") return { error: "This request was already decided" as const };
     const expired = row.expiresAt <= at;
     const [updated] = await tx
@@ -1203,7 +1258,8 @@ export async function decideApprovals(
   // The agents of the access requests among them, once their rows are read (`decides`).
   let asking = new Map<string, AskingAgent>();
   const direct = (r: Approval) => decides(r, actorId, membership, asking.get(r.agentId) ?? null);
-  const forUserOf = (r: Approval) => (direct(r) ? null : coveredFor(r, actorId, covers));
+  const forUserOf = (r: Approval) =>
+    direct(r) || asking.get(r.agentId)?.scope === "personal" ? null : coveredFor(r, actorId, covers);
   const allowed = (r: Approval) => direct(r) || forUserOf(r) !== null;
   /** Some still wait and none is this person's to decide. */
   let theirs = false;
@@ -1212,7 +1268,14 @@ export async function decideApprovals(
       ? await tx
           .select()
           .from(approvals)
-          .where(and(eq(approvals.orgId, orgId), inArray(approvals.id, ids), eq(approvals.status, "pending")))
+          .where(
+            and(
+              eq(approvals.orgId, orgId),
+              inArray(approvals.id, ids),
+              eq(approvals.status, "pending"),
+              personalApprovalVisibleSql(actorId),
+            ),
+          )
           .orderBy(asc(approvals.createdAt))
           .for("update")
       : [];
@@ -1279,12 +1342,16 @@ export async function runApprovalNow(
   const [current] = await db
     .select()
     .from(approvals)
-    .where(and(eq(approvals.id, approvalId), eq(approvals.orgId, orgId)));
+    .where(and(eq(approvals.id, approvalId), eq(approvals.orgId, orgId), personalApprovalVisibleSql(actorId)));
   if (!current) throw new NotFoundError("Approval not found");
   const membership = await requirePermission(db, actorId, orgId, "read");
   const asking = await askingAgents(db, orgId, [current]);
   const direct = decides(current, actorId, membership, asking.get(current.agentId) ?? null);
-  if (!direct && !coveredFor(current, actorId, await activeCoversTo(db, orgId, actorId))) {
+  if (
+    !direct &&
+    (asking.get(current.agentId)?.scope === "personal" ||
+      !coveredFor(current, actorId, await activeCoversTo(db, orgId, actorId)))
+  ) {
     throw new ForbiddenError("Only the agent's owner or an admin can decide this");
   }
   const runId = current.runId;
@@ -1600,6 +1667,7 @@ export async function cancelableAhead(db: Database, actorId: string, orgId: stri
         eq(approvals.id, approvalId),
         eq(approvals.orgId, orgId),
         can(membership, "approve_actions") ? undefined : seenBy(db, orgId, actorId),
+        personalApprovalVisibleSql(actorId),
       ),
     );
   if (!current) throw new NotFoundError("Approval not found");
@@ -1684,6 +1752,7 @@ export async function routinesAhead(
         inArray(approvals.status, ["pending", "approved"]),
         gte(approvals.runAt, new Date(now.getTime() - AHEAD_GRACE_MS)),
         viewerId ? or(maySql(orgId, viewerId, "approve_actions"), seenBy(db, orgId, viewerId)) : undefined,
+        viewerId ? personalApprovalVisibleSql(viewerId) : undefined,
       ),
     )
     .orderBy(approvals.runAt, approvals.createdAt);
@@ -1783,6 +1852,7 @@ export async function listApprovals(
         options.messageId ? eq(approvals.messageId, options.messageId) : undefined,
         options.ids ? inArray(approvals.id, options.ids) : undefined,
         admin ? undefined : seenBy(db, orgId, actorId),
+        personalApprovalVisibleSql(actorId),
         personalSeenBy(db, orgId, actorId),
       ),
     )
@@ -1792,25 +1862,18 @@ export async function listApprovals(
   return viewsOf(
     db,
     rows,
-    (r) => decides(r, actorId, membership, asking.get(r.agentId) ?? null) || coveredFor(r, actorId, covers) !== null,
+    (r) =>
+      decides(r, actorId, membership, asking.get(r.agentId) ?? null) ||
+      (asking.get(r.agentId)?.scope !== "personal" && coveredFor(r, actorId, covers) !== null),
     options.ids !== undefined,
     actorId,
   );
 }
 
 export async function getApproval(db: Database, actorId: string, orgId: string, approvalId: string) {
-  const list = await db
-    .select()
-    .from(approvals)
-    .where(and(eq(approvals.id, approvalId), eq(approvals.orgId, orgId)));
-  const row = list[0];
-  if (!row) throw new NotFoundError("Approval not found");
-  const visible = (await listApprovals(db, actorId, orgId, { agentId: row.agentId, limit: 500 })).find(
-    (a) => a.id === row.id,
-  );
+  const [visible] = await listApprovals(db, actorId, orgId, { ids: [approvalId] });
   if (!visible) throw new NotFoundError("Approval not found");
-  const [detailed] = await viewsOf(db, [row], () => visible.canDecide, true);
-  return { ...visible, trail: detailed?.trail ?? [] };
+  return visible;
 }
 
 /** Pending approvals per agent, for badges. */

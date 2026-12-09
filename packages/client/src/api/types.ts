@@ -1115,6 +1115,8 @@ export interface Agent {
   reach?: PersonalReachSettings | PersonalReachSummary | null;
   /** Handles it had before a rename: mentions still reach it by them, and no one else may take them. */
   previousHandles?: string[];
+  /** Rendering history for mentions that carry this agent's stored ID. */
+  cededHandles?: string[];
   role: string;
   instructions: string;
   model: string;

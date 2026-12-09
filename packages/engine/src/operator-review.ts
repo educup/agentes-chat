@@ -1,8 +1,10 @@
 import { maskSecretFields } from "@agenteschat/adapters";
 import { and, asc, type Database, eq, inArray, type SQL, schema, sql } from "@agenteschat/db";
+import { personalActivityVisibleSql } from "./audience";
 import { CONFIDENTIAL_NOT_SHOWN, CONFIDENTIAL_STUB, confidentialThreadSql, threadIsConfidential } from "./confidential";
 import { getMessage, type Message } from "./messages";
 import { recordContentViewed } from "./operator-events";
+import { personalAgentOwners } from "./personal-agents/activity";
 import { runErrorDetail } from "./runs";
 import type { SessionScreening, SessionSegment } from "./session-screening";
 import { redactCredentials } from "./tool-detail";
@@ -135,7 +137,12 @@ async function runReview(db: Database, runId: string): Promise<OperatorReview | 
       confidential: sql<boolean>`${confidentialThreadSql(sql`${agentRuns.orgId}`, sql`${agentRuns.threadRootId}`)}`,
     })
     .from(agentRuns)
-    .where(eq(agentRuns.id, runId));
+    .where(
+      and(
+        eq(agentRuns.id, runId),
+        personalActivityVisibleSql(sql`${agentRuns.orgId}`, sql`${agentRuns.agentId}`, null),
+      ),
+    );
   if (!run) return null;
   const [trigger, reply, steps] = await Promise.all([
     messageOf(db, run.orgId, run.triggerMessageId),
@@ -197,7 +204,15 @@ export const taskRunSql = (taskId: SQL): SQL => sql`(
   select run_id from chain where run_id is not null)`;
 
 async function taskReview(db: Database, taskId: string): Promise<OperatorReview | null> {
-  const [task] = await db.select().from(machineTasks).where(eq(machineTasks.id, taskId));
+  const [task] = await db
+    .select()
+    .from(machineTasks)
+    .where(
+      and(
+        eq(machineTasks.id, taskId),
+        personalActivityVisibleSql(sql`${machineTasks.orgId}`, sql`${machineTasks.agentId}`, null),
+      ),
+    );
   if (!task) return null;
   const [origin] = await db
     .select({
@@ -275,6 +290,12 @@ export async function operatorReview(
       : kind === "task"
         ? await taskReview(db, id)
         : sessionReview(sessions?.segment(id) ?? null);
+  if (
+    review &&
+    kind === "session" &&
+    (await personalAgentOwners(db, review.orgId, [review.agentId])).has(review.agentId)
+  )
+    return null;
   if (review) await recordContentViewed(db, { orgId: review.orgId, ref: `${kind}:${id}`, ...viewer });
   return review;
 }

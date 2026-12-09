@@ -1,5 +1,5 @@
 {
-  "id": "45eb0062-838a-4a31-9995-eb9fc24b215d",
+  "id": "bb3a0cc6-5681-4b57-a540-7682442eb416",
   "prevId": "fcb09247-91d3-421d-af51-b5783150cabc",
   "version": "7",
   "dialect": "postgresql",
@@ -176,6 +176,13 @@
         },
         "previous_handles": {
           "name": "previous_handles",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "ceded_handles": {
+          "name": "ceded_handles",
           "type": "text[]",
           "primaryKey": false,
           "notNull": true,
@@ -443,13 +450,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
-        },
-        "reach": {
-          "name": "reach",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{\"channels\":{\"mode\":\"mentioned\"},\"dms\":{\"mode\":\"mentioned\"}}'::jsonb"
         },
         "group_id": {
           "name": "group_id",

@@ -75,6 +75,8 @@ export async function createTestServer(
     toolSources?: ToolSource[];
     /** In-process MCP servers for the connector tool source. */
     mcpConnect?: McpConnect;
+    /** Fake destination for integration app webhooks. */
+    integrationFetch?: typeof fetch;
     /** Fake outbound HTTP (OAuth token endpoints). */
     http?: typeof fetch;
     /** Use fake embeddings (hybrid search). Off by default: full-text only, and no embedding usage rows. */
@@ -204,6 +206,7 @@ export async function createTestServer(
     appleRevoke: options.appleRevoke,
     mcpConnect: options.mcpConnect,
     http: options.http,
+    integrationFetch: options.integrationFetch,
     embeddings: options.embeddings ? { provider: embeddings, apiKey: "test" } : undefined,
     s3Fetch: options.s3Fetch,
     speechFetch: options.speechFetch,

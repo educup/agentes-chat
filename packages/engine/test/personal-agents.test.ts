@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { orgTopic, userTopic } from "@agenteschat/adapters";
 import { and, eq, schema, sql } from "@agenteschat/db";
-import { customModelId } from "@agenteschat/providers";
+import { runMigration } from "@agenteschat/db/testing";
+import { customModelId, ProviderError } from "@agenteschat/providers";
 import {
   activeRunsIn,
   addChannelMember,
@@ -15,12 +16,14 @@ import {
   announceAgentStatus,
   announceRemovedMachine,
   answerQuestion,
+  approverIds,
   archiveAgent,
   assessThread,
   assignHandle,
   cancelRun,
   channelActivityForViewers,
   checkInstructionConflicts,
+  checkTeamAction,
   computerDriving,
   computerQueue,
   continueRun,
@@ -35,6 +38,8 @@ import {
   createTalker,
   createWikiToolSource,
   currentHandles,
+  decideApproval,
+  decideApprovals,
   deleteAccount,
   deleteAgent,
   deleteContextItem,
@@ -47,6 +52,7 @@ import {
   findMember,
   getAgentBrain,
   getAgentComputer,
+  getApproval,
   getIssue,
   getMessage,
   getRun,
@@ -55,6 +61,7 @@ import {
   indexSource,
   insertMessage,
   listAgentMemoryRows,
+  listApprovals,
   listAudit,
   listContextItems,
   listFormerAgents,
@@ -75,9 +82,11 @@ import {
   pinMessage,
   postPersonMessage,
   proposeChange,
+  publishApproval,
   recordAudit,
   recordOutcome,
   recordSkillUse,
+  recordTeamAction,
   reflectThread,
   removeMember,
   requireAgentDetails,
@@ -85,6 +94,7 @@ import {
   requireBrowserControl,
   routeMessage,
   saveSkill,
+  searchVisible,
   setAgentAudience,
   setAgentBrain,
   setAgentComputerTarget,
@@ -98,12 +108,15 @@ import {
   stopChecksSettled,
   taskManager,
   taskSteps,
+  triageSnapshot,
   triesToChangePermissions,
   unarchiveAgent,
   undoMessageActions,
   updateAgent,
   updateChannel,
   updateMyProfile,
+  updateOrgSettings,
+  withMessageDetails,
 } from "../src";
 import { checkAsked } from "../src/context/asked";
 import { renderSteered } from "../src/live-steer";
@@ -345,12 +358,16 @@ describe("handles in two namespaces (ADR 0283 §3)", () => {
     f = await setup();
     const bruno = await member("bruno");
     const dot = await personal(bruno.id, "Dot", "dot");
+    const before = await post(bruno.id, "@dot before ceding");
     const team = await workspaceAgent("Dot", "dot");
     expect(team.handle).toBe("dot");
     const moved = await agentRow(dot.id);
     expect(moved?.handle).toBe("dot-2");
-    // The lost one is the shared one's now: not kept as a previous handle.
     expect(moved?.previousHandles).toEqual([]);
+    expect(moved?.cededHandles).toEqual(["dot"]);
+    expect((await getMessage(f.db, f.org.id, before.id))?.mentionedAgentIds).toEqual([dot.id]);
+    expect(await currentHandles(f.db, f.org.id, ["dot"], bruno.id)).toEqual(["dot"]);
+    expect((await post(bruno.id, "@dot after ceding")).mentionedAgentIds).toEqual([team.id]);
     const [note] = await notesOf(bruno.id);
     expect(note?.latest).toMatchObject({ reason: "handle_ceded", title: "dot-2", detail: "dot" });
     // Whoever took it learns nothing: no note for them.
@@ -360,6 +377,43 @@ describe("handles in two namespaces (ADR 0283 §3)", () => {
       .from(schema.auditLog)
       .where(and(eq(schema.auditLog.action, "agent.handle_ceded"), eq(schema.auditLog.targetId, dot.id)));
     expect(audit?.details).toEqual({ from: "dot", to: "dot-2" });
+  });
+
+  test("a ceded handle stays historical after a person releases it", async () => {
+    f = await setup();
+    const owner = await member("owner");
+    const person = await member("person");
+    const dot = await personal(owner.id, "Dot", "dot");
+    await updateAgent(f.db, owner.id, f.org.id, dot.id, { handle: "dot-now" });
+    expect((await post(owner.id, "@dot before ceding")).mentionedAgentIds).toEqual([dot.id]);
+    await updateMyProfile(f.db, person.id, f.org.id, { handle: "dot" });
+    await updateMyProfile(f.db, person.id, f.org.id, { handle: "person-new" });
+    const moved = await agentRow(dot.id);
+    expect(moved?.previousHandles).toEqual([]);
+    expect(moved?.cededHandles).toEqual(["dot"]);
+    expect((await post(owner.id, "@dot after release")).mentionedAgentIds).toEqual([]);
+  });
+
+  test("the ceded-handle migration recovers history and removes legacy aliases", async () => {
+    f = await setup();
+    const owner = await member("owner");
+    const agent = await personal(owner.id, "Dot", "dot-now");
+    await f.db
+      .update(schema.agents)
+      .set({ previousHandles: ["dot", "dot-other"] })
+      .where(eq(schema.agents.id, agent.id));
+    await recordAudit(f.db, {
+      orgId: f.org.id,
+      actor: { type: "system", id: null },
+      action: "agent.handle_ceded",
+      target: { type: "agent", id: agent.id },
+      details: { from: "dot", to: "dot-now" },
+    });
+    await f.db.execute(sql`alter table agents drop column ceded_handles`);
+    await runMigration(f.db, "personal_agent_ceded_handles");
+    const updated = await agentRow(agent.id);
+    expect(updated?.previousHandles).toEqual(["dot-other"]);
+    expect(updated?.cededHandles).toEqual(["dot"]);
   });
 
   test("a workspace agent renamed onto it, a person's new handle and a newcomer's handle move it too", async () => {
@@ -922,6 +976,76 @@ test("the model gateway enforces the key policy and rereads thread confidentiali
   expect(f.provider.calls).toHaveLength(1);
 });
 
+test("partial usage counts locally when a personal thread is sealed during the provider call", async () => {
+  f = await setup();
+  const owner = await member("owner");
+  const agent = await personal(owner.id, "Dot", "dot");
+  const root = await post(owner.id, "@dot start");
+  const [run] = await runsOf(agent.id);
+  if (!run) throw new Error("Expected a personal run");
+  await lendWorkspaceKey();
+  f.provider.stream = async () => {
+    await f.db.transaction((tx) =>
+      markThreadConfidential(tx, {
+        orgId: f.org.id,
+        channelId: f.general.id,
+        rootId: root.id,
+      }),
+    );
+    throw new ProviderError("interrupted", false, 500, {
+      inputTokens: null,
+      outputTokens: null,
+      outputChars: 4,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+    });
+  };
+  let counted = 0;
+  f.provider.countTokens = async () => {
+    counted++;
+    return 12;
+  };
+  await expect(
+    f.gateway.complete({
+      orgId: f.org.id,
+      runId: run.id,
+      kind: "summary",
+      model: MODEL.model,
+      maxTokens: 30,
+      system: "",
+      messages: [{ role: "user", content: "Private words" }],
+    }),
+  ).rejects.toThrow("interrupted");
+  expect(counted).toBe(0);
+});
+
+test("catch-up snapshots include shared replies and exclude private personal cards", async () => {
+  f = await setup();
+  const owner = await member("owner");
+  const agent = await personal(owner.id, "Dot", "dot");
+  const trigger = await post(owner.id, "@dev start");
+  const [run] = await runsOf(f.agent.id);
+  if (!run) throw new Error("Expected a workspace run");
+  const author = { type: "agent", agentId: agent.id, hop: 1, runId: null, stretchId: null } as const;
+  const at = new Date(trigger.createdAt);
+  const common = {
+    orgId: f.org.id,
+    channelId: f.general.id,
+    threadId: trigger.id,
+    author,
+    createdAt: new Date(at.getTime() + 1000),
+  };
+  const reply = await insertMessage(f.db, { ...common, body: "Visible reply" });
+  const card = await insertMessage(f.db, {
+    ...common,
+    body: "Private card",
+    meta: { approvalId: crypto.randomUUID() },
+  });
+  const snapshot = await triageSnapshot(f.db, run, { createdAt: at }, f.agent.name, at.getTime());
+  expect(snapshot.posts.map((p) => p.id)).toContain(reply.id);
+  expect(snapshot.posts.map((p) => p.id)).not.toContain(card.id);
+});
+
 test("run history filters before paging and only the personal owner can open the trace", async () => {
   f = await setup();
   const owner = await member("member-owner");
@@ -1043,6 +1167,173 @@ async function personalToolContext(ownerId = f.owner.id) {
     },
   };
 }
+
+test("personal approvals stay on the owner's access and notification paths", async () => {
+  f = await setup();
+  const owner = await member("owner");
+  const reader = await member("reader");
+  const { ctx, dot, run } = await personalToolContext(owner.id);
+  const [ask] = await f.db
+    .insert(schema.approvals)
+    .values({
+      orgId: ctx.orgId,
+      agentId: dot.id,
+      runId: run.id,
+      channelId: ctx.channelId,
+      threadRootId: ctx.threadRootId,
+      ownerUserId: owner.id,
+      toolUseId: "private-request",
+      tool: "mail_send",
+      scope: "mail:send",
+      params: { to: "private@example.test" },
+      actionHash: "private",
+      title: "Private request",
+      why: "Private reason",
+      expiresAt: new Date(Date.now() + 60_000),
+    })
+    .returning();
+  if (!ask) throw new Error("Expected the approval");
+  const ownerEvents: unknown[] = [];
+  const adminEvents: unknown[] = [];
+  const offOwner = f.pubsub.subscribe(userTopic(ctx.orgId, owner.id), (event) => ownerEvents.push(event));
+  const offAdmin = f.pubsub.subscribe(userTopic(ctx.orgId, f.owner.id), (event) => adminEvents.push(event));
+  try {
+    await publishApproval(f, ask, "approval.created");
+    expect(ownerEvents).toContainEqual(expect.objectContaining({ type: "approval.created" }));
+    expect(adminEvents).toEqual([]);
+  } finally {
+    offOwner();
+    offAdmin();
+  }
+  expect(await approverIds(f.db, ask)).toEqual([owner.id]);
+  for (const userId of [reader.id, f.owner.id]) {
+    expect(await listApprovals(f.db, userId, ctx.orgId, { ids: [ask.id] })).toEqual([]);
+    expect(await codeOf(getApproval(f.db, userId, ctx.orgId, ask.id))).toBe("not_found");
+    expect(await codeOf(decideApproval(f, userId, ctx.orgId, ask.id, { decision: "approve" }))).toBe("not_found");
+    expect(await decideApprovals(f, userId, ctx.orgId, { ids: [ask.id], decision: "approve" })).toEqual({
+      approvals: [],
+      skipped: [ask.id],
+    });
+  }
+  expect(await getApproval(f.db, owner.id, ctx.orgId, ask.id)).toMatchObject({
+    runId: run.id,
+    canDecide: true,
+    params: ask.params,
+  });
+  expect((await decideApproval(f, owner.id, ctx.orgId, ask.id, { decision: "approve" })).status).toBe("approved");
+});
+
+test("personal actions stay out of the team ledger, duplicate checks and legacy search documents", async () => {
+  f = await setup({ embeddings: true });
+  const owner = await member("owner");
+  const { ctx, dot, run } = await personalToolContext(owner.id);
+  await updateOrgSettings(f.db, f.owner.id, ctx.orgId, { actionCheck: true });
+  const action = {
+    orgId: ctx.orgId,
+    agentId: dot.id,
+    runId: run.id,
+    channelId: ctx.channelId,
+    source: "command" as const,
+    tool: "test-command",
+    summary: "private canary",
+    targets: ["url:example.test/private-canary"],
+  };
+  await recordTeamAction(f.db, action);
+  expect(await f.db.select().from(schema.teamActions)).toEqual([]);
+  const [legacy] = await f.db.insert(schema.teamActions).values(action).returning();
+  if (!legacy) throw new Error("Expected legacy action");
+  const [check] = await f.db
+    .insert(schema.teamActionChecks)
+    .values({
+      orgId: ctx.orgId,
+      agentId: f.agent.id,
+      runId: crypto.randomUUID(),
+      tool: "same-target",
+      targets: action.targets,
+      matches: [
+        {
+          actionId: legacy.id,
+          agentId: null,
+          channelId: null,
+          summary: null,
+          at: new Date().toISOString(),
+          targets: action.targets,
+        },
+      ],
+    })
+    .returning();
+  if (!check) throw new Error("Expected a legacy check");
+  const previous = await insertMessage(f.db, {
+    orgId: ctx.orgId,
+    channelId: ctx.channelId,
+    author: { type: "agent", agentId: f.agent.id, hop: 1, runId: null, stretchId: null },
+    body: "Here is my reply",
+    meta: { teamChecks: [{ id: check.id, targets: action.targets }] },
+  });
+  await f.db
+    .update(schema.teamActionChecks)
+    .set({ messageId: previous.id })
+    .where(eq(schema.teamActionChecks.id, check.id));
+  const [visible] = await withMessageDetails(f.db, ctx.orgId, [previous], f.owner.id);
+  expect(visible?.meta.teamChecks).toBeUndefined();
+  const index = await f.context.search.forOrg(ctx.orgId);
+  await index.upsert([
+    {
+      orgId: ctx.orgId,
+      sourceId: legacy.id,
+      kind: "action",
+      channelIds: [ctx.channelId],
+      title: "private canary",
+      body: "private canary",
+      createdAt: new Date(),
+    },
+  ]);
+  expect(
+    await searchVisible(f.context, {
+      orgId: ctx.orgId,
+      visibleChannelIds: [ctx.channelId],
+      text: "private canary",
+      kinds: ["action"],
+      wordsOnly: true,
+    }),
+  ).toEqual([]);
+  const workspace = { ...ctx, agentId: f.agent.id, runId: crypto.randomUUID() };
+  expect(await checkTeamAction(f.db, workspace, action)).toMatchObject({ proceed: true });
+  expect(await checkTeamAction(f.db, ctx, action)).toMatchObject({ proceed: true });
+  await indexSource(f.context, { orgId: ctx.orgId, kind: "action", sourceId: legacy.id });
+  expect(await index.query({ visibleChannelIds: [ctx.channelId], text: "private canary", kinds: ["action"] })).toEqual(
+    [],
+  );
+  expect(f.embeddings.calls).toHaveLength(0);
+  await recordTeamAction(f.db, { ...action, agentId: f.agent.id, runId: null });
+  expect(await f.db.select().from(schema.teamActions)).toHaveLength(2);
+});
+
+test("personal replies retain live pins and reactions for everyone in a shared channel", async () => {
+  f = await setup();
+  const owner = await member("owner");
+  const { ctx, dot, run, trigger } = await personalToolContext(owner.id);
+  for (const isCard of [true, false]) {
+    const message = await insertMessage(f.db, {
+      orgId: ctx.orgId,
+      channelId: ctx.channelId,
+      threadId: trigger.id,
+      author: { type: "agent", agentId: dot.id, runId: run.id, hop: 1 },
+      body: "A reply",
+      meta: isCard ? { approvalId: crypto.randomUUID() } : {},
+    });
+    for (const event of [
+      { type: "message.pinned", threadId: trigger.id, pinnedByUserId: owner.id, pinnedAt: new Date().toISOString() },
+      { type: "message.unpinned" },
+      { type: "message.reactions", reactions: [] },
+    ] as const) {
+      const frame = { ...event, channelId: ctx.channelId, messageId: message.id };
+      const distribute = await channelActivityForViewers(f.db, ctx.orgId, frame);
+      expect(distribute(owner.id)).toEqual(frame);
+      expect(distribute(f.owner.id)).toEqual(isCard ? null : frame);
+    }
+  }
+});
 
 test("tool searches and permission checks keep personal input local", async () => {
   f = await setup({ embeddings: true });

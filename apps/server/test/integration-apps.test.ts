@@ -1,14 +1,24 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { eq, schema } from "@agenteschat/db";
+import { insertMessage } from "@agenteschat/engine";
 import { callTool, mcp } from "./ai-apps";
 import { browser, createTestServer, joinByInvitation, seedOrg, signUp, type TestServer } from "./harness";
 
 /** Integration apps (ADR 0251): Settings › Integrations, the public API and `/mcp`, as the app itself. */
 
 let t: TestServer;
+let webhookBodies: string[];
 beforeEach(async () => {
+  webhookBodies = [];
   t = await createTestServer({
     reply: () => ({ chunks: ["It ships tomorrow."] }),
+    integrationFetch: Object.assign(
+      async (_input: RequestInfo | URL, init?: RequestInit) => {
+        webhookBodies.push(String(init?.body));
+        return new Response(null, { status: 200 });
+      },
+      { preconnect: () => {} },
+    ),
     resolveHost: async () => ["93.184.215.14"],
   });
 });
@@ -37,6 +47,64 @@ const api = (path: string, token: string | null, init: { method?: string; json?:
     },
     ...(init.json ? { body: JSON.stringify(init.json) } : {}),
   });
+
+test("integration polling, posting and webhooks exclude personal cards", async () => {
+  const { b, orgId, channelId } = await setup();
+  const org = `/api/app/organizations/${orgId}`;
+  const res = await b(`${org}/agents`, { json: { name: "Personal", handle: "personal", scope: "personal" } });
+  expect(res.status).toBe(201);
+  const { id: agentId } = (await res.json()) as { id: string };
+  const webhook = await b(`${org}/integration-apps`, {
+    json: {
+      name: "Webhook inventory",
+      color: "teal",
+      channels: [{ channelId, canPost: true }],
+      webhookUrl: "https://inventory.example.test/receive",
+    },
+  });
+  expect(webhook.status).toBe(201);
+  const connected = (await webhook.json()) as Made;
+  const author = { type: "agent", agentId, runId: null, hop: 1, stretchId: null } as const;
+  const visible = await insertMessage(t.db, { orgId, channelId, author, body: "Shared reply" });
+  const card = await insertMessage(t.db, {
+    orgId,
+    channelId,
+    author,
+    body: "Private approval",
+    meta: { approvalId: crypto.randomUUID() },
+  });
+  const inbox = await api("/messages", connected.token);
+  const payload = await inbox.text();
+  expect(inbox.status).toBe(200);
+  expect(payload).toContain(visible.id);
+  expect(payload).not.toContain(card.id);
+  const reply = (thread_id: string) =>
+    api("/messages", connected.token, {
+      json: { channel_id: channelId, thread_id, text: "Integration reply" },
+    });
+  expect((await reply(card.id)).status).toBe(404);
+  expect((await reply(visible.id)).status).toBe(201);
+
+  const listed = await callTool(t, connected.token, "read_messages", {});
+  expect(JSON.stringify(listed)).toContain(visible.id);
+  expect(JSON.stringify(listed)).not.toContain(card.id);
+  const mcpReply = (thread_id: string) =>
+    callTool(t, connected.token, "post_message", { channel_id: channelId, thread_id, text: "Integration reply" });
+  expect((await mcpReply(card.id)).isError).toBe(true);
+  expect((await mcpReply(visible.id)).isError).not.toBe(true);
+
+  // Use the registered outbox handler with both messages, including a legacy queued private delivery.
+  for (const message of [card, visible]) {
+    await t.db.insert(schema.outbox).values({
+      orgId,
+      kind: "integration_app.deliver",
+      payload: { appId: connected.app.id, messageId: message.id },
+    });
+  }
+  await t.drain();
+  expect(webhookBodies.some((body) => body.includes(visible.id))).toBe(true);
+  expect(webhookBodies.every((body) => !body.includes(card.id))).toBe(true);
+});
 
 describe("Settings › Integrations", () => {
   test("an admin makes an app and sees its token once; the list never shows it again", async () => {
