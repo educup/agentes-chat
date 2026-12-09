@@ -28,7 +28,7 @@ def svg(background=None, width=80, radius=21):
     left = (100 - width) / 2
     top = (100 - width * view_height / view_width) / 2
     return (
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="Vilin">'
         f'{plate}<g transform="translate({left:.4f} {top:.4f}) scale({width / view_width:.8f})">{ART}</g></svg>'
     )
 
@@ -76,7 +76,7 @@ worker = PUBLIC / "sw.js"
 worker.write_text(re.sub(r'(data.title : )"[^"]+"', lambda m: m[1] + json.dumps(BRAND["name"]), worker.read_text()))
 (ROOT / "packages/i18n/src/vilin.ts").write_text(
     "// Generated from branding/vilin.svg by branding/generate.py.\n"
-    + "export const vilinSvg = " + json.dumps(mark) + ";\n"
+    + "export const vilinSvg =\n  " + repr(mark) + ";\n"
 )
 web = raster(512, color)
 save(web, PUBLIC / "icon-512.png", opaque=True)

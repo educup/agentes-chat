@@ -123,10 +123,10 @@ describe("Configurações → Armazenamento", () => {
     fakeMachinesOf.get(api)?.setSetup({ state: "ready", machineId: "machine_1" });
     await renderApp(`/org/${ORG_ID}/settings/storage`, { api });
     await settle(5);
-    const ours = within(section()).getByRole("radio", { name: /Armazenamento do agentes/ });
+    const ours = within(section()).getByRole("radio", { name: /Armazenamento do EducUp Chat/ });
     expect(ours.getAttribute("aria-checked")).toBe("true");
     expect(text(ours.closest("label"))).toBe(
-      "Armazenamento do agentes.chatSeus arquivos ficam no nosso armazenamento, separados por workspace.Nenhum arquivo",
+      "Armazenamento do EducUp ChatSeus arquivos ficam no nosso armazenamento, separados por workspace.Nenhum arquivo",
     );
     expect(section().textContent).not.toContain("Este servidor");
   });
