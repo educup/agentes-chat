@@ -96,6 +96,7 @@ import {
   createSkillToolSource,
   createSpeechSettings,
   createStreamBroker,
+  createSurfaceUndoToolSource,
   createSurfaceViewToolSource,
   createTalker,
   createTeamStatusToolSource,
@@ -575,6 +576,8 @@ export function buildEngine(o: EngineOptions) {
       }),
       // A link to a page of ours with the right hand's reply on an outside chat (ADR 0187 §12).
       createSurfaceViewToolSource(),
+      // Undo by words of what the right hand made at once for the person on an outside chat (ADR 0187).
+      createSurfaceUndoToolSource({ pubsub: adapters.pubsub }),
       createIssueToolSource(artifacts),
       // Dashboards and widgets (ADR 0135 §10): boards for the person, and a widget run's only voice (`update_widget`).
       createDashboardToolSource({ db, pubsub: adapters.pubsub, context, ai: { gateway, machines: machineHub } }),

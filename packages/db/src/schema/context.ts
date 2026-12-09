@@ -193,6 +193,12 @@ export interface ProposedAccessLine {
   /** Its name when proposed (the connection's label, the scope's English label). */
   label: string;
   on: boolean;
+  /** A connection turned on at a level: "read" grants `scopes`, "write" the whole connection. None: as "write". */
+  level?: "read" | "write";
+  /** With level "read": the connection's read scopes when proposed. */
+  scopes?: string[];
+  /** A connection's grants before the change (denials aside), so Undo puts back exactly those. */
+  before?: string[];
 }
 
 /**

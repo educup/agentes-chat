@@ -105,6 +105,7 @@ describe("failed hand-offs, said once (handedRows, handedReportsShown)", () => {
   const failed = (id: string, errorCode: string | null = "run.no_ai") =>
     work({
       id,
+      agentId: `agent-${id}`,
       status: "failed",
       state: null,
       errorCode,
@@ -126,6 +127,11 @@ describe("failed hand-offs, said once (handedRows, handedReportsShown)", () => {
       "c",
     ]);
     expect(rows[1]).toMatchObject({ kind: "failed", text: "3 agents didn't finish: no AI available" });
+    // A second hand-off to one of them keeps its own row.
+    expect(handedRows(en, [failed("a"), { ...failed("e"), agentId: "agent-a" }]).map((r) => r.kind)).toEqual([
+      "one",
+      "one",
+    ]);
   });
 
   test("one failed alone: its line says why", () => {

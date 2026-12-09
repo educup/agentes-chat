@@ -1,13 +1,20 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { and, eq, schema } from "@agenteschat/db";
+import { and, eq, schema, sql } from "@agenteschat/db";
 import { systemText } from "@agenteschat/providers";
 import {
   buildRunContext,
   createOrganization,
+  createRole,
+  createSetupToolSource,
+  createSurfaceUndoToolSource,
   createToolGateway,
   insertMessage,
+  linkRunActions,
   lodiFor,
+  MAX_ACTIONS_PER_RUN,
+  memberRoleIds,
   openPersonAgentDm,
+  queueSurfaceDelivery,
   setSurface,
   surfaceRefuses,
   type ToolContext,
@@ -15,7 +22,7 @@ import {
 } from "../src";
 import { runReadOutsideById } from "../src/outside";
 import { addRunStep } from "../src/runs";
-import { addMember, addUser, type Fixture, setup } from "./fixtures";
+import { addMember, addUser, everyoneWithout, type Fixture, setup } from "./fixtures";
 
 const { agentRuns, approvals, auditLog } = schema;
 
@@ -38,15 +45,16 @@ const LINK = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
 const ON_SURFACE = "reads this conversation on Example Chat right now, not in agentes.chat";
 
 describe("surfaceRefuses: only what the surface can't carry, a card", () => {
-  test.each(["show_block", "start_poll", "ask_choices", "propose_agent", "offer_answers", "propose_team"])(
-    "%s is refused",
-    (name) => {
-      expect(surfaceRefuses({ name })).toBe(true);
-    },
-  );
+  test.each(["show_block", "propose_agent", "offer_answers", "propose_team"])("%s is refused", (name) => {
+    expect(surfaceRefuses({ name })).toBe(true);
+  });
 
   // What the app does at once or asks about by its own rules: no class of its own on a surface turn.
   test.each([
+    // Their options go out to tap (`surfaces/questions.ts`).
+    "ask_choices",
+    "start_poll",
+    "propose_event",
     "send_dm",
     "send_email",
     "vault_delete",
@@ -137,6 +145,7 @@ describe("through the gateway: a surface turn refuses a card and otherwise does 
     tools: async () =>
       [
         "show_block",
+        "propose_agent",
         "github_merge_pull_request",
         "vault_delete",
         "send_dm",
@@ -182,6 +191,10 @@ describe("through the gateway: a surface turn refuses a card and otherwise does 
     expect(audit).toMatchObject({ outcome: "refused" });
     expect(audit?.details).toMatchObject({ refusal: "surface" });
     expect(ran).toEqual([]);
+    // Setting up by words reaches its tool, which makes it at once on the person's own words.
+    const setUp = await gateway.invoke(ctxOf(run), { toolUseId: "tu_agent", name: "propose_agent", input: {} });
+    expect(setUp.type === "result" && setUp.output.data?.code).not.toBe("tool.surface");
+    expect(ran).toEqual(["propose_agent"]);
   });
 
   /** How each call ends on a turn that came from `from`: run at once, or asked of whom. */
@@ -259,6 +272,9 @@ describe("through the gateway: a surface turn refuses a card and otherwise does 
     });
     const after = await gateway.invoke(ctxOf(target), { ...call, toolUseId: "tu_told_2" });
     expect(after.type === "result" && after.output.data?.code).toBe("tool.surface");
+    // Only the surface's own turn sets things up by words: an agent it told answers in words.
+    const setUp = await gateway.invoke(ctxOf(target), { toolUseId: "tu_told_agent", name: "propose_agent", input: {} });
+    expect(setUp.type === "result" && setUp.output.data?.code).toBe("tool.surface");
     const acts = await gateway.invoke(ctxOf(target), { toolUseId: "tu_told_3", name: "vault_delete", input: {} });
     expect(acts.type === "result" && acts.output.data?.code).not.toBe("tool.surface");
     expect(ran).toContain("vault_delete");
@@ -284,6 +300,278 @@ describe("through the gateway: a surface turn refuses a card and otherwise does 
   });
 });
 
+describe("setting things up by words: made at once as the person, and undone by replying undo", () => {
+  const gatewayOf = () =>
+    createToolGateway({
+      sources: [
+        createSetupToolSource({ pubsub: f.pubsub, server: { publicUrl: "https://app.example.com" } }),
+        createSurfaceUndoToolSource({ pubsub: f.pubsub }),
+      ],
+    });
+  async function use(run: Parameters<typeof ctxOf>[0], name: string, input: Record<string, unknown>) {
+    const res = await gatewayOf().invoke(ctxOf(run), { toolUseId: `tu_${crypto.randomUUID()}`, name, input });
+    if (res.type !== "result") throw new Error(`not a result: ${res.type}`);
+    return res.output;
+  }
+  /** The right hand's reply to `run`, carrying the run's receipts as a posted reply does. */
+  async function replied(run: { id: string; agentId: string; channelId: string }) {
+    const message = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: run.channelId,
+      author: { type: "agent", agentId: run.agentId, runId: run.id, hop: 1 },
+      body: "Pronto.",
+    });
+    await linkRunActions(f.db, f.org.id, run.id, message.id);
+    return message;
+  }
+  /** As the bridge marks what the person typed (`surfaceWordsMeta`). */
+  const OWN = { ownWords: true };
+  const UNDO_LINE = 'that replying "undo" within 5 minutes takes it back.';
+  const agentNamed = async (handle: string) =>
+    (
+      await f.db
+        .select()
+        .from(schema.agents)
+        .where(and(eq(schema.agents.orgId, f.org.id), eq(schema.agents.handle, handle)))
+    )[0];
+  const VERA = { name: "Vera", handle: "vera", instructions: "Cuida das vendas.", why: "Para cuidar das vendas." };
+
+  test("a new agent: created by the person, its card kept off the chat, and undo archives it", async () => {
+    const run = await runOn(await said("cria uma agente de vendas, a Vera", "surface", OWN));
+    const out = await use(run, "propose_agent", VERA);
+    expect(out.isError).toBeFalsy();
+    expect(out.content).toContain("Made at once, as they asked: @vera (Vera).");
+    expect(out.content).toContain(UNDO_LINE);
+    const vera = await agentNamed("vera");
+    expect(vera?.archivedAt).toBeNull();
+    // Its card is the record of the person's "Criar", never sent to the chat nor notified in the app.
+    const [card] = await f.db
+      .select()
+      .from(schema.messages)
+      .where(
+        and(
+          eq(schema.messages.orgId, f.org.id),
+          sql`${schema.messages.meta}->'actionCard'->>'kind' = 'agent_proposal'`,
+        ),
+      );
+    expect(card?.meta).toMatchObject({
+      doneOnSurface: true,
+      actionCard: { state: "created", agentId: vera?.id, decidedByUserId: f.owner.id },
+    });
+    expect(await queueSurfaceDelivery(f.db, f.org.id, card?.id ?? "")).toBe(true);
+    expect(await f.db.select().from(schema.surfaceDeliveries)).toEqual([]);
+
+    await replied(run);
+    const undo = await use(await runOn(await said("desfaz", "surface", OWN)), "undo_last_change", {});
+    expect(undo.content).toBe("Undone: did create_agent on Vera. Tell them in one line.");
+    expect((await agentNamed("vera"))?.archivedAt).not.toBeNull();
+    // Undo works once.
+    const again = await use(await runOn(await said("desfaz de novo", "surface", OWN)), "undo_last_change", {});
+    expect(again.content).toStartWith("Nothing is left to undo: Undo lasts 5 minutes after a change, once.");
+  });
+
+  test("not in the person's own words (a forwarded message): nothing is made, the person is asked", async () => {
+    const run = await runOn(await said("cria uma agente de vendas, a Vera", "forwarded"));
+    const out = await use(run, "propose_agent", VERA);
+    expect(out).toMatchObject({ isError: true });
+    expect(out.content).toBe(
+      "Nothing was done: on Example Chat a new agent is made at once only when the person asks for it in their own words. Ask them in one line whether to go ahead, and call this again once they say yes.",
+    );
+    expect(await agentNamed("vera")).toBeUndefined();
+  });
+
+  test("a person who may not create agents: the proposal goes to whoever may, nothing is made", async () => {
+    const bea = await addMember(f.db, f.org.id, "member", "bea");
+    await everyoneWithout(f.db, f.org.id, "create_agents");
+    const lodiDm = await openPersonAgentDm(f.db, f.org.id, bea.id, (await lodi()).id);
+    const trigger = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: lodiDm.id,
+      author: { type: "person", userId: bea.id },
+      body: "cria uma agente de vendas, a Vera",
+      origin: "surface",
+      meta: { via: { kind: "surface", surface: "example chat", linkId: LINK }, ownWords: true },
+    });
+    const out = await use(await runOn(trigger), "propose_agent", VERA);
+    expect(out.content).toContain("they may not create agents here, so it went to whoever may");
+    expect(await agentNamed("vera")).toBeUndefined();
+    const [card] = await f.db
+      .select({ meta: schema.messages.meta })
+      .from(schema.messages)
+      .where(
+        and(
+          eq(schema.messages.orgId, f.org.id),
+          sql`${schema.messages.meta}->'actionCard'->>'kind' = 'agent_proposal'`,
+        ),
+      );
+    expect(card?.meta).toMatchObject({ doneOnSurface: true, actionCard: { state: "pending", forUserId: bea.id } });
+    expect((card?.meta.actionCard as { askedAt?: string } | undefined)?.askedAt).toBeString();
+  });
+
+  test("invitations: sent at once under the app's own rules, and undo cancels them", async () => {
+    const run = await runOn(await said("convida a nina@example.com", "surface", OWN));
+    const out = await use(run, "offer_invites", { emails: ["Nina@example.com"], why: "Para ajudar." });
+    expect(out.content).toBe(
+      `Invited at once, as they asked: nina@example.com. Each gets an email to join. Tell them in one line what was done, and ${UNDO_LINE}`,
+    );
+    const invited = () =>
+      f.db
+        .select({ email: schema.organizationInvitations.email })
+        .from(schema.organizationInvitations)
+        .where(eq(schema.organizationInvitations.orgId, f.org.id));
+    expect(await invited()).toEqual([{ email: "nina@example.com" }]);
+    // The same address again: the app's rule says she is invited already, and nothing new goes out.
+    const twice = await use(
+      await runOn(await said("convida a nina@example.com de novo", "surface", OWN)),
+      "offer_invites",
+      {
+        emails: ["nina@example.com"],
+        why: "Para ajudar.",
+      },
+    );
+    expect(twice.isError).toBe(true);
+    expect(twice.content).toContain("already invited");
+
+    await replied(run);
+    const undo = await use(await runOn(await said("undo", "surface", OWN)), "undo_last_change", {});
+    expect(undo.content).toBe("Undone: did invite_people on nina@example.com. Tell them in one line.");
+    expect(await invited()).toEqual([]);
+  });
+
+  test("undo of a quoted message undoes that one, not the newest", async () => {
+    const first = await runOn(await said("convida a nina@example.com", "surface", OWN));
+    await use(first, "offer_invites", { emails: ["nina@example.com"], why: "Ajuda." });
+    const quoted = await replied(first);
+    const second = await runOn(await said("convida o caio@example.com", "surface", OWN));
+    await use(second, "offer_invites", { emails: ["caio@example.com"], why: "Ajuda." });
+    await replied(second);
+    const lodiAgent = await lodi();
+    const undo = await runOn(
+      await said("desfaz isso", "surface", {
+        ...OWN,
+        replyTo: {
+          messageId: quoted.id,
+          threadId: null,
+          author: { type: "agent", id: lodiAgent.id },
+          authorName: lodiAgent.name,
+          excerpt: "Pronto.",
+        },
+      }),
+    );
+    expect((await use(undo, "undo_last_change", {})).content).toContain("on nina@example.com");
+    const left = await f.db
+      .select({ email: schema.organizationInvitations.email })
+      .from(schema.organizationInvitations)
+      .where(eq(schema.organizationInvitations.orgId, f.org.id));
+    expect(left).toEqual([{ email: "caio@example.com" }]);
+  });
+
+  test("invitations count toward the turn's cap on changes made at once", async () => {
+    const run = await runOn(await said("convida a nina@example.com", "surface", OWN));
+    await f.db.insert(schema.agentActions).values(
+      Array.from({ length: MAX_ACTIONS_PER_RUN }, () => ({
+        orgId: f.org.id,
+        runId: run.id,
+        agentId: run.agentId,
+        channelId: run.channelId,
+        kind: "workspace.changed",
+        targetType: "person",
+        targetId: f.owner.id,
+        undoableUntil: new Date(),
+      })),
+    );
+    const out = await use(run, "offer_invites", { emails: ["nina@example.com"], why: "Para ajudar." });
+    expect(out).toMatchObject({
+      isError: true,
+      content: `You already made ${MAX_ACTIONS_PER_RUN} changes in this turn.`,
+    });
+    expect(await f.db.select().from(schema.organizationInvitations)).toEqual([]);
+  });
+
+  test("invitations the app refuses them go to whoever may invite, and the card stays off the chat", async () => {
+    const bea = await addMember(f.db, f.org.id, "member", "bea");
+    await everyoneWithout(f.db, f.org.id, "invite_people");
+    const lodiDm = await openPersonAgentDm(f.db, f.org.id, bea.id, (await lodi()).id);
+    const trigger = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: lodiDm.id,
+      author: { type: "person", userId: bea.id },
+      body: "convida a nina@example.com",
+      origin: "surface",
+      meta: { via: { kind: "surface", surface: "example chat", linkId: LINK }, ownWords: true },
+    });
+    const out = await use(await runOn(trigger), "offer_invites", { emails: ["nina@example.com"], why: "Ajuda." });
+    expect(out.content).toStartWith("Nobody was invited yet:");
+    expect(out.content).toContain("It went to whoever may invite (an admin or an owner)");
+    expect(await f.db.select().from(schema.organizationInvitations)).toEqual([]);
+    const [card] = await f.db
+      .select()
+      .from(schema.messages)
+      .where(
+        and(
+          eq(schema.messages.orgId, f.org.id),
+          sql`${schema.messages.meta}->'actionCard'->>'kind' = 'workspace_action'`,
+        ),
+      );
+    expect(card?.meta).toMatchObject({
+      doneOnSurface: true,
+      actionCard: { state: "pending", forUserId: bea.id, params: { refused: true } },
+    });
+    expect((card?.meta.actionCard as { askedAt?: string } | undefined)?.askedAt).toBeString();
+    expect(await queueSurfaceDelivery(f.db, f.org.id, card?.id ?? "")).toBe(true);
+    expect(await f.db.select().from(schema.surfaceDeliveries)).toEqual([]);
+  });
+
+  test("a team: created by the person, and undo is the card's own", async () => {
+    const run = await runOn(await said("monta um time de atendimento", "surface", OWN));
+    const out = await use(run, "propose_team", {
+      lead: "O time.",
+      agents: [
+        { name: "Iara", handle: "iara", role: "Atendimento", line: "Responde os clientes.", channel: "atendimento" },
+      ],
+    });
+    expect(out.content).toStartWith("Made at once, as they asked: Iara in #atendimento (new: #atendimento)");
+    expect(out.content).toContain(UNDO_LINE);
+    expect((await agentNamed("iara"))?.archivedAt).toBeNull();
+    await replied(run);
+    const undo = await use(await runOn(await said("desfaz", "surface", OWN)), "undo_last_change", {});
+    expect(undo.content).toBe("Undone: did create_team on Iara. Tell them in one line.");
+    expect((await agentNamed("iara"))?.archivedAt).not.toBeNull();
+  });
+
+  test("people: roles given at once with undo; ownership stays with the People screen, and no card is posted", async () => {
+    const bea = await addMember(f.db, f.org.id, "member", "bea");
+    const sales = await createRole(f.db, f.owner.id, f.org.id, { name: "Vendas" });
+    const run = await runOn(await said("coloca a bea em Vendas e faz ela dona", "surface", OWN));
+    const cards = async () =>
+      (await f.db.select().from(schema.messages).where(eq(schema.messages.orgId, f.org.id))).filter(
+        (m) => m.meta.actionCard,
+      );
+    const before = (await cards()).length;
+    const out = await use(run, "propose_member_changes", {
+      changes: [{ person: bea.name, add_roles: ["Vendas"], owner: true }],
+      why: "Pediu.",
+    });
+    expect(out.content).toContain(`Applied at once: ${bea.name} (+ Vendas).`);
+    expect(out.content).toContain(`Not changed: ${bea.name} as an owner.`);
+    expect(out.content).toContain("confirmed in the agentes.chat app's People screen");
+    expect(out.content).toContain(UNDO_LINE);
+    expect((await cards()).length).toBe(before);
+    expect(await memberRoleIds(f.db, f.org.id, bea.id)).toContain(sales.id);
+    await replied(run);
+    await use(await runOn(await said("desfaz", "surface", OWN)), "undo_last_change", {});
+    expect(await memberRoleIds(f.db, f.org.id, bea.id)).not.toContain(sales.id);
+  });
+
+  test("undo: nothing to undo, and nothing outside a surface turn", async () => {
+    const none = await use(await runOn(await said("desfaz", "surface", OWN)), "undo_last_change", {});
+    expect(none.content).toStartWith("Nothing is left to undo");
+    const inApp = await use(await runOn(await said("desfaz", "app")), "undo_last_change", {});
+    expect(inApp).toMatchObject({ isError: true });
+    expect(inApp.content).toContain("in the app, Undo is under your reply");
+  });
+});
+
 test("a forwarded message steered into a running turn makes the run one that read outside content", async () => {
   const run = await runOn(await said("um segundo", "surface"));
   expect(await runReadOutsideById(f.db, f.org.id, run.id)).toBe(false);
@@ -303,7 +591,9 @@ describe("the turn's context", () => {
     const line = onSurface.system.find((b) => b.text.includes(ON_SURFACE));
     expect(line?.turn).toBe(true);
     expect(line?.text).toContain(`${f.owner.name} reads this conversation on Example Chat right now`);
-    expect(line?.text).toContain("No cards, blocks, polls or choices: ask in words.");
+    expect(line?.text).toContain(
+      `No cards or blocks. A question with 2 to 10 options (ask_choices with one question, or ask_user with choices), a vote of one pick each (start_poll) and an event to confirm (propose_event) arrive with options ${f.owner.name} taps. A choice card of several questions can't be tapped: ask one at a time.`,
+    );
     expect(line?.text).toContain(
       "asks in so many words to reach a teammate on Example Chat, send_dm with outside_chat sends it to their linked Example Chat chat too",
     );
@@ -322,6 +612,9 @@ describe("the turn's context", () => {
     }
     expect(line?.text).toContain(
       `Everything else you may do in the app you may do from there, the same way: what you would do at once you do at once, with no extra confirmation because the message came from Example Chat. When an act asks for an approval, call the tool as usual: a request you make in this turn that ${f.owner.name} may decide reaches them there. Most arrive as a link to decide in the app, and a few simple ones, asked one at a time, with buttons to approve or refuse. Never promise buttons. Any other waits in the app: one that someone else decides, one an agent you handed work makes, one you make later by yourself. Say which in one line, and never ask ${f.owner.name} for a code, a password or a link to confirm anything.`,
+    );
+    expect(line?.text).toContain(
+      `Setting things up has no card there either: when they ask in their own words for a new agent or a team, to invite people, to install a skill or to change someone's roles, the tool makes it at once as them, under their own rights. Then say in one line what was done and that replying "undo" within 5 minutes takes it back. When they say undo, in any language, call undo_last_change.`,
     );
     expect(line?.text).not.toMatch(/\bPIN\b/);
     expect(systemText(inApp.system)).not.toContain(ON_SURFACE);

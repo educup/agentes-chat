@@ -60,8 +60,9 @@ describe("the place a conversation is read at", () => {
 describe("the conversation screen hands its place over (ADR 0212)", () => {
   test("it opens where the other display left it when no message was asked for, as a pin opens, without the light", () => {
     const chat = chatScreenSource();
-    expect(chat).toContain(
-      "const [handed] = useState(() => (focusId ? null : takeHandedPlace(placeKey(channelId, threadId ?? null))));",
+    // Nor when it was asked for its latest message (a tapped push).
+    expect(chat).toMatch(
+      /const \[handed\] = useState\(\(\) =>\s*focusId \|\| openAtEnd \? null : takeHandedPlace\(placeKey\(channelId, threadId \?\? null\)\),?\s*\);/,
     );
     expect(chat).toContain("focusId={focusId ?? handed}");
     expect(chat).toContain("quietFocus={!focusId && handed !== null}");

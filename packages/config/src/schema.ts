@@ -1429,6 +1429,26 @@ export const envVars = {
     description: "Where `FEEDBACK_RELAY` sends a feedback (as JSON in a POST).",
     section: "Operator",
   },
+  SUPPORT_CHAT_URL: {
+    schema: z.url().optional(),
+    description:
+      "A Chatwoot-compatible support chat (optional): the address of its server. With `SUPPORT_CHAT_WEBSITE_TOKEN` and `SUPPORT_CHAT_HMAC_TOKEN`, the apps show Chat with us, which opens that server's chat page (`/widget`) in a panel, signed in as the person (their id, name and email, the workspace's id, their role and the app's version). Any of the three unset (default): no chat, and no page loads anything from it.",
+    section: "Operator",
+    example: "https://chat.example.com",
+  },
+  SUPPORT_CHAT_WEBSITE_TOKEN: {
+    schema: z.string().min(1).optional(),
+    description:
+      "The support chat's website inbox token (`SUPPORT_CHAT_URL`). Public: every signed-in browser and phone gets it.",
+    section: "Operator",
+  },
+  SUPPORT_CHAT_HMAC_TOKEN: {
+    schema: z.string().min(1).optional(),
+    description:
+      "The support chat's identity validation key (`SUPPORT_CHAT_URL`): this server signs each person's id with it (HMAC-SHA256), so the chat knows who they are and nobody can open another person's conversations. Never sent to an app.",
+    section: "Operator",
+    secret: true,
+  },
   OPS_REPORT_EMAIL: {
     schema: z
       .string()

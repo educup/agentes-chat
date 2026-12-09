@@ -332,7 +332,7 @@ describe("Configurações → Importar e exportar", () => {
     expect(steps()).toEqual([
       "Na conversa com o seu bot, mande:",
       "Clique em Add it e depois em Authorize.",
-      "Entre com sua conta do EducUp Chat na página que abrir e escolha Criar e editar agentes, rotinas e skills.",
+      "Entre com sua conta do EducUp Chat na página que abrir e escolha Tudo o que você pode fazer.",
       "Na conversa, digite @ e escolha agentes.",
       "Cole este pedido no app:",
     ]);
@@ -389,7 +389,7 @@ describe("Configurações → Importar e exportar", () => {
     expect(within(sheet).getByText(SERVER_URL)).toBeTruthy();
     expect(sheet.textContent).toContain("Não dá para adicionar pelo app do celular.");
     expect(sheet.textContent).toContain(
-      "Entre com sua conta do EducUp Chat na página que abrir e escolha Criar e editar agentes, rotinas e skills.",
+      "Entre com sua conta do EducUp Chat na página que abrir e escolha Tudo o que você pode fazer.",
     );
   });
 

@@ -11,6 +11,8 @@ import {
   useMailAccounts,
   useMailAction,
   useMembers,
+  usePluginCatalog,
+  usePlugins,
   useTakeConnectionOffAgent,
 } from "@agenteschat/client";
 import { composioOffText, composioUsageText, nearComposioLimit } from "@agenteschat/client/lib/composio";
@@ -29,6 +31,7 @@ import { settingsFrozen } from "@agenteschat/client/lib/deletion";
 import { serverAppToSetUp } from "@agenteschat/client/lib/github-app";
 import { choiceOf, MAIL_BRANDS, mailboxName } from "@agenteschat/client/lib/mail";
 import { can } from "@agenteschat/client/lib/permissions";
+import { pluginName, pluginWords } from "@agenteschat/client/lib/plugins";
 import { connectorDescription, connectorName } from "@agenteschat/client/lib/scopes";
 import { modeKey } from "@agenteschat/client/lib/workspace-mode";
 import { useLocalSearchParams } from "expo-router";
@@ -70,6 +73,7 @@ import { ConnectorIcon } from "./ConnectorIcon";
 import { AddressSheet, ConnectSheet, ServerSheet } from "./ConnectSheet";
 import { FeaturedCards } from "./FeaturedCards";
 import { ServerAppStep } from "./GitHubApp";
+import { KindTag, type StoreKind, useKindWord } from "./KindTag";
 import {
   type ConnectionTab,
   catalogShelves,
@@ -85,7 +89,12 @@ import {
 } from "./logic";
 import { MailboxSheet } from "./MailboxSheet";
 import { connectorsHref } from "./nav";
+import { InstalledPlugins } from "./PluginRows";
+import { isPluginTile, type PluginTile, pluginTiles, type StoreDef, searchPlugins } from "./plugins";
 import { openTools } from "./ToolsScreen";
+
+/** What a store row draws of a service or a plugin: its key, its mark. */
+type StoreMark = Pick<ConnectorDef, "id" | "iconUrl" | "brandColor">;
 
 /** A catalog row's mark; the text column starts after it, where its hairline does. */
 const LOCKUP_MARK = 44;
@@ -107,6 +116,25 @@ export const openService = (id: string, personal: boolean) =>
 /** A category's every service, from its shelf's "See all". */
 export const openCategory = (category: string, personal: boolean) =>
   router.push(connectorsHref("/category", { c: category, personal: personal ? "1" : undefined }) as never);
+
+/** A plugin's own page (`PluginPage`, ADR 0280), by its id. */
+export const openPlugin = (id: string) => router.push(connectorsHref(`/plugin/${encodeURIComponent(id)}`) as never);
+
+/** What a store row is beside its name: a plugin, or MCP (the web's store says it of every row). */
+export const kindOf = (d: StoreDef): StoreKind => (isPluginTile(d) ? "plugin" : "mcp");
+
+/** A store row's name and its line in the app's language: a catalog service's, or a plugin's. */
+export function useStoreWords() {
+  const { t } = useTranslation();
+  return useMemo(
+    () => ({
+      name: (d: StoreDef) => (isPluginTile(d) ? pluginName(t, d.recipe.id) : connectorName(t, d)),
+      text: (d: StoreDef) =>
+        isPluginTile(d) ? t(`plugins.${pluginWords(d.recipe.id)}.text`) : connectorDescription(t, d),
+    }),
+    [t],
+  );
+}
 
 /**
  * Conectores on the phone, the large title and the search of the system with "+" in the bar, on the grouped gray of
@@ -167,7 +195,14 @@ export function useGallery(picked: ConnectionTab | null) {
     () => (catalog.data?.connectors ?? []).filter((d) => !personal || personalAllowed(d.id)),
     [catalog.data, personal],
   );
-  const open = (def: ConnectorDef) => openService(def.id, personal);
+  // Plugins (ADR 0280): who manages connectors installs them on the team's agents, on the team's side.
+  const pluginCatalog = usePluginCatalog(orgId, manages);
+  const installs = usePlugins(orgId, manages);
+  const plugins: PluginTile[] = useMemo(
+    () => (manages && !personal && !frozen ? pluginTiles(pluginCatalog.data?.plugins ?? [], installs.data ?? []) : []),
+    [manages, personal, frozen, pluginCatalog.data, installs.data],
+  );
+  const open = (def: StoreDef) => (isPluginTile(def) ? openPlugin(def.recipe.id) : openService(def.id, personal));
   return {
     org,
     sheet,
@@ -183,6 +218,9 @@ export function useGallery(picked: ConnectionTab | null) {
     frozen,
     manages,
     open,
+    pluginCatalog,
+    installs,
+    plugins,
   };
 }
 
@@ -207,6 +245,9 @@ function Gallery() {
     frozen,
     manages,
     open,
+    pluginCatalog,
+    installs,
+    plugins,
   } = useGallery(picked);
   const pull = usePullRefresh(async () => {
     await Promise.all([
@@ -215,6 +256,8 @@ function Gallery() {
       servers.refetch(),
       mailAccounts.refetch(),
       serverApp.refetch(),
+      // A refetch asks even where the query is off: plugins only for who manages connectors.
+      ...(manages ? [pluginCatalog.refetch(), installs.refetch()] : []),
     ]);
   });
   const [q, setQ] = useState("");
@@ -225,36 +268,48 @@ function Gallery() {
   const apps = items.filter((i) => !isMcpItem(i));
   const mcps = items.filter(isMcpItem);
   const rowMail = personal ? [] : mailboxes;
+  // The team's installed plugins are a group of their own, as the web's Settings › Connectors has them.
+  const installed = !personal && manages ? (installs.data ?? []) : [];
   const connectedCount = items.length + rowMail.length;
-  const name = (d: ConnectorDef) => connectorName(t, d);
+  const words = useStoreWords();
+  const { name } = words;
   const searching = q.trim().length > 0;
   // What can be connected (not yet connected, open here): what isn't open yet isn't listed, a dead row teaches nothing.
-  const offered = useMemo(
-    () =>
-      galleryTiles(list, items)
+  // A plugin stays on its shelf once an agent has it: it goes on another agent too (the check says it is on one).
+  const offered: StoreDef[] = useMemo(
+    () => [
+      ...galleryTiles(list, items)
         .filter((x) => x.opens && !x.connected)
         .map((x) => x.def),
-    [list, items],
+      ...plugins,
+    ],
+    [list, items, plugins],
   );
   // The suggested services are the featured cards above what is connected (each opens its page); the shelves under
   // them are the catalog by category.
   const featured = useMemo(() => {
     const opens = new Set(offered.map((d) => d.id));
-    return suggestionsOf(list, items, FEATURED * 2)
+    return suggestionsOf(list, items, FEATURED * 2, plugins)
       .filter((d) => opens.has(d.id))
       .slice(0, FEATURED);
-  }, [offered, list, items]);
+  }, [offered, list, items, plugins]);
   const shelves = useMemo(() => catalogShelves(offered), [offered]);
-  // A search finds what is connected too (it opens its connection).
-  const results = useMemo(
+  // A search finds what is connected too (it opens its connection), and the plugins.
+  const results: { def: StoreDef; connected: boolean }[] = useMemo(
     () =>
       searching
-        ? galleryTiles(
-            searchConnectors(list, q, (d) => `${connectorName(t, d)} ${connectorDescription(t, d)}`),
-            items,
-          ).filter((x) => x.opens)
+        ? [
+            ...galleryTiles(
+              searchConnectors(list, q, (d) => `${connectorName(t, d)} ${connectorDescription(t, d)}`),
+              items,
+            ).filter((x) => x.opens),
+            ...searchPlugins(plugins, q, (p) => `${words.name(p)} ${words.text(p)}`).map((p) => ({
+              def: p,
+              connected: p.on.size > 0,
+            })),
+          ]
         : [],
-    [searching, list, q, items, t],
+    [searching, list, q, items, t, plugins, words],
   );
   // Without Composio here, the services that connect only through it are left out: admins read why.
   const composioOff = admin ? composioOffText(t, list, SUGGESTED) : null;
@@ -311,7 +366,7 @@ function Gallery() {
       ),
     );
   }, [connected, connections.data, servers.data, catalog.data, everything, me, manages, frozen, sheet]);
-  const shelfTitle = (shelf: Shelf) => t(`connectors.category.${shelf.key}`);
+  const shelfTitle = (shelf: Shelf<StoreDef>) => t(`connectors.category.${shelf.key}`);
   // As a section sheet's first screen (the iPhone's toolbar) the sheet's close leads the bar (`SheetClose`).
   const bar: HeaderAction[] = mayAdd
     ? [{ icon: "plus", sf: "plus", label: t("connectors.otherConnect"), onPress: openAddress }]
@@ -383,7 +438,8 @@ function Gallery() {
                   key={d.id}
                   def={d}
                   name={name(d)}
-                  text={connectorDescription(t, d)}
+                  text={words.text(d)}
+                  kind={kindOf(d)}
                   connected={isConnected}
                   divider={i > 0}
                   onPress={() => open(d)}
@@ -395,7 +451,7 @@ function Gallery() {
       ) : (
         <>
           <Locked when={frozen} readable keepKeyboard>
-            <FeaturedCards defs={featured} name={name} text={(d) => connectorDescription(t, d)} onOpen={open} />
+            <FeaturedCards defs={featured} name={name} text={words.text} kind={kindOf} onOpen={open} />
           </Locked>
           {/* On Personal a person's mailboxes are a group of their own: they keep their own rule (ADR 0038), said
               under them as the group's footer, in the header's column. */}
@@ -432,7 +488,7 @@ function Gallery() {
               {/* Personal's rule under its connections, as the mailboxes' is under theirs. */}
               {personal ? <GroupedFooter>{t("connectors.personal.note")}</GroupedFooter> : null}
             </View>
-          ) : (
+          ) : installed.length > 0 ? null : (
             // Nothing connected yet: what connecting gives, as every empty place says it, its words starting where the
             // groups' headers and footers do. No button: the catalog right under it is the next step (who can't
             // connect is told who does).
@@ -446,6 +502,11 @@ function Gallery() {
               />
             </View>
           )}
+          {installed.length > 0 ? (
+            <View style={styles.group}>
+              <InstalledPlugins installs={installed} recipes={pluginCatalog.data?.plugins ?? []} />
+            </View>
+          ) : null}
           {tabs.others.length + tabs.othersMail.length > 0 ? (
             <OthersPersonal items={tabs.others} mailboxes={tabs.othersMail} />
           ) : null}
@@ -456,7 +517,9 @@ function Gallery() {
                 title={shelfTitle(shelf)}
                 defs={shelf.defs}
                 name={name}
-                text={(d) => connectorDescription(t, d)}
+                text={words.text}
+                kind={kindOf}
+                connected={(d) => isPluginTile(d) && d.on.size > 0}
                 onOpen={open}
                 // The whole category on a screen of its own, when the shelf has more than its first column.
                 {...(shelf.defs.length > SHELF_ROWS
@@ -493,11 +556,17 @@ export function ConnectorCategoryScreen({ category, personal }: { category: stri
 
 function Category({ category, personal }: { category: string; personal: boolean }) {
   const { t } = useTranslation();
-  const { catalog, connections, servers, tabs, list, frozen, open } = useGallery(personal ? "personal" : "team");
-  const rows = galleryTiles(
-    list.filter((d) => d.category === category),
-    tabs.items,
-  ).filter((x) => x.opens);
+  const { catalog, connections, servers, tabs, list, frozen, open, plugins } = useGallery(
+    personal ? "personal" : "team",
+  );
+  const words = useStoreWords();
+  const rows: { def: StoreDef; connected: boolean }[] = [
+    ...galleryTiles(
+      list.filter((d) => d.category === category),
+      tabs.items,
+    ).filter((x) => x.opens),
+    ...plugins.filter((p) => p.category === category).map((p) => ({ def: p, connected: p.on.size > 0 })),
+  ];
   return (
     <PushedLargeTitle title={t(`connectors.category.${category}`)} grouped>
       {catalog.isLoading || connections.isLoading || servers.isLoading ? (
@@ -512,8 +581,9 @@ function Category({ category, personal }: { category: string; personal: boolean 
             <Lockup
               key={d.id}
               def={d}
-              name={connectorName(t, d)}
-              text={connectorDescription(t, d)}
+              name={words.name(d)}
+              text={words.text(d)}
+              kind={kindOf(d)}
               connected={connected}
               divider={i > 0}
               onPress={() => open(d)}
@@ -750,20 +820,26 @@ function ConnectedRow({
  * column), then its columns of three sliding sideways, each snapping to the screen's side with the next one's edge in
  * sight, so the shelf reads as going on.
  */
-export function ShelfRow({
+export function ShelfRow<T extends StoreMark>({
   title,
   defs,
   name,
   text,
+  kind,
+  connected,
   onOpen,
   onAll,
   grouped = false,
 }: {
   title: string;
-  defs: readonly ConnectorDef[];
-  name: (d: ConnectorDef) => string;
-  text: (d: ConnectorDef) => string;
-  onOpen: (d: ConnectorDef) => void;
+  defs: readonly T[];
+  name: (d: T) => string;
+  text: (d: T) => string;
+  /** What each one is, beside its name (a plugin, or MCP). */
+  kind?: (d: T) => StoreKind;
+  /** The check on its mark: a plugin some agent has already (it stays on the shelf, for another agent). */
+  connected?: (d: T) => boolean;
+  onOpen: (d: T) => void;
   onAll?: () => void;
   /** Under the grouped lists' own header (a service's page, where every section has it). */
   grouped?: boolean;
@@ -811,7 +887,8 @@ export function ShelfRow({
                 def={d}
                 name={name(d)}
                 text={text(d)}
-                connected={false}
+                {...(kind ? { kind: kind(d) } : {})}
+                connected={connected?.(d) ?? false}
                 divider={i > 0}
                 onPress={() => onOpen(d)}
               />
@@ -831,32 +908,38 @@ function Lockup({
   def,
   name,
   text,
+  kind,
   connected,
   divider,
   onPress,
 }: {
-  def: ConnectorDef;
+  def: StoreMark;
   name: string;
   text: string;
+  kind?: StoreKind;
   connected: boolean;
   divider: boolean;
   onPress: () => void;
 }) {
   const c = useColors();
+  const word = useKindWord();
   return (
     // A row of a list: it lights as the settings' rows do, a beat late so a scroll never flashes it.
     <RowPressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${name}. ${text}`}
+      accessibilityLabel={kind ? `${name}, ${word(kind)}. ${text}` : `${name}. ${text}`}
       style={styles.lockup}
     >
       {divider ? <View style={[styles.lockupLine, { backgroundColor: c.separator }]} /> : null}
       <ConnectorIcon def={def} label={name} size={LOCKUP_MARK} check={connected} />
       <View style={styles.grow}>
-        <Text variant="body" numberOfLines={1} style={styles.bold}>
-          {name}
-        </Text>
+        <View style={styles.nameRow}>
+          <Text variant="body" numberOfLines={1} style={[styles.bold, styles.name]}>
+            {name}
+          </Text>
+          {kind ? <KindTag kind={kind} /> : null}
+        </View>
         <Text variant="footnote" tone="faint" numberOfLines={1}>
           {text}
         </Text>
@@ -875,6 +958,9 @@ const styles = StyleSheet.create({
   usage: { paddingHorizontal: 16, paddingBottom: 8 },
   grow: { flex: 1, minWidth: 0 },
   bold: { fontWeight: "600" },
+  // A name and its kind on one line, the kind centered on it; a long name gives way first.
+  nameRow: { flexDirection: "row", alignItems: "center", gap: 4 },
+  name: { flexShrink: 1 },
   // A grouped header over a shelf: at the screen's sides, as the grouped lists over it.
   groupedHead: { paddingHorizontal: 16 },
   // The app's card with its cut corner (no hairline box), as every card standing on the page.
