@@ -488,6 +488,18 @@ const ROUTINE_CLI_DETAILS = [
   [/\bENOENT\b/i, "A required file or program was not found"],
 ] as const;
 
+/** Stored interruptions may keep the runner's code in the ledger while the agent run holds the outcome. */
+export function routineCliInterruption(
+  error: string | null | undefined,
+  code: string | null | undefined,
+  brain: string | null | undefined,
+): brain is ComputerBrainKind {
+  return (
+    isComputerBrain(brain) &&
+    (code === "brain_interrupted" || code === "brain_unavailable" || /^brain_interrupted(?::|$)/.test(error ?? ""))
+  );
+}
+
 /** The CLI and a fixed explanation of its stored error, safe for routine readers and agents. */
 export function cliFailureParams(
   error: string | null | undefined,
@@ -497,9 +509,11 @@ export function cliFailureParams(
   const parsed = runErrorDetail(error);
   const params = parsed?.errorParams;
   const interrupted = parsed?.errorCode === "run.brain_interrupted" || parsed?.errorCode === "run.brain_unavailable";
-  const recovered = code === "brain_interrupted" || code === "brain_unavailable";
-  const kind =
-    code && isCliFailure(code) ? CLI_CODES[code] : recovered && isComputerBrain(storedBrain) ? storedBrain : undefined;
+  const kind = routineCliInterruption(error, code, storedBrain)
+    ? storedBrain
+    : code && isCliFailure(code)
+      ? CLI_CODES[code]
+      : undefined;
   const named = parsed?.errorCode.startsWith("run.cli_") && params?.brain;
   const brain = named && Object.values(BRAIN_NAMES).includes(named) ? named : kind && BRAIN_NAMES[kind];
   if (!brain) return null;

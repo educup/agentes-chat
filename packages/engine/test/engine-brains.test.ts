@@ -63,6 +63,7 @@ import {
   listChannels,
   listMachineOutages,
   listMessages,
+  listRoutineRuns,
   listThreads,
   listWorkingRuns,
   loadAgentStatuses,
@@ -107,6 +108,7 @@ import type { StageTiming } from "../src/profile";
 import { afterSteered } from "../src/steering";
 import { addMember, type Fixture, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
+import { agentRunRow, channelRoutine, fire, minutesFromNow, routineRunRow } from "./routine-fixtures";
 import { ALL_GITHUB_SCOPES, fakeGithub } from "./tool-fixtures";
 
 /**
@@ -3069,6 +3071,33 @@ test("drops after the turn ran something still count: past the limit the run end
   await drainOutbox(f.db, handlers);
   expect(seen.length).toBe(MAX_COMPUTER_DROPS + 1);
   expect((await timeline(f)).at(-1)?.meta.brainInterrupted).toMatchObject({ code: "machine_offline" });
+});
+
+test("a routine interrupted after its CLI ran a tool writes a safe failure to history", async () => {
+  f = await setup();
+  await computerAgent(f);
+  const { brain } = scriptedComputerBrain(() => [
+    { type: "tool_call", id: "read", name: "Bash", input: { command: "step" }, executed: { content: "ok" } },
+    { type: "error", code: "runner_failed", message: "Cannot fork /private/example/worker", retryable: false },
+  ]);
+  const handlers = createJobHandlers({
+    ...f.jobDeps,
+    brains: { claude_code: () => brain },
+    machines: { status: async (id) => statusOf(id) },
+  });
+  const routine = await channelRoutine(f);
+  const row = await fire(f, routine.id, minutesFromNow(-1));
+  await drainOutbox(f.db, handlers);
+  const agentRun = await agentRunRow(f, row.agentRunId);
+  expect(agentRun.status).toBe("failed");
+  expect(agentRun.error).toStartWith("brain_interrupted: Cannot fork");
+  expect(await routineRunRow(f, row.id)).toMatchObject({ status: "failed", code: "cli_failed", summary: "" });
+  const [history] = await listRoutineRuns(f.db, f.owner.id, f.org.id, routine.id);
+  expect(history).toMatchObject({
+    code: "cli_failed",
+    codeParams: { brain: "Claude Code", detail: "The program could not start a child process" },
+    summary: "",
+  });
 });
 
 test("a computer that keeps dropping every turn before it starts: the run ends after the early drops' limit", async () => {

@@ -504,42 +504,45 @@ describe("schedule tools: routines", () => {
     expect(listed.content).not.toContain("token=example");
   });
 
-  test("list_routines with no requester hides CLI details outside the report conversation", async () => {
-    f = await setup();
-    const qa = await createAgent(
-      f.db,
-      f.owner.id,
-      f.org.id,
-      { name: "QA", handle: "qa", credentialId: f.credential.id },
-      { model: "claude-sonnet-5-5" },
-    );
-    const channel = await createChannel(f.db, f.owner.id, f.org.id, { name: "private", visibility: "private" });
-    await addChannelMember(f.db, f.owner.id, f.org.id, channel.id, { agentId: qa.id });
-    const routine = await channelRoutine(f, {
-      agentId: qa.id,
-      target: { type: "channel", channelId: channel.id },
-    });
-    const run = await fire(f, routine.id, minutesFromNow(-20));
-    await f.db
-      .update(schema.agentRuns)
-      .set({ status: "failed", error: "cli_failed: Codex: ENOSPC" })
-      .where(eq(schema.agentRuns.id, run.agentRunId ?? ""));
-    await f.db
-      .update(schema.routineRuns)
-      .set({ status: "failed", code: "cli_failed" })
-      .where(eq(schema.routineRuns.id, run.id));
+  test.each(["private", "public"] as const)(
+    "list_routines with no requester requires membership for %s records",
+    async (visibility) => {
+      f = await setup();
+      const qa = await createAgent(
+        f.db,
+        f.owner.id,
+        f.org.id,
+        { name: "QA", handle: "qa", credentialId: f.credential.id },
+        { model: "claude-sonnet-5-5" },
+      );
+      const channel = await createChannel(f.db, f.owner.id, f.org.id, { name: "reports", visibility });
+      await addChannelMember(f.db, f.owner.id, f.org.id, channel.id, { agentId: qa.id });
+      const routine = await channelRoutine(f, {
+        agentId: qa.id,
+        target: { type: "channel", channelId: channel.id },
+      });
+      const run = await fire(f, routine.id, minutesFromNow(-20));
+      await f.db
+        .update(schema.agentRuns)
+        .set({ status: "failed", error: "cli_failed: Codex: ENOSPC" })
+        .where(eq(schema.agentRuns.id, run.agentRunId ?? ""));
+      await f.db
+        .update(schema.routineRuns)
+        .set({ status: "failed", code: "cli_failed" })
+        .where(eq(schema.routineRuns.id, run.id));
 
-    const call = await tools(f, await runContext(f, "agent"));
-    const outside = await call("list_routines", { agent: "all", id: routine.id });
-    expect(outside.content).toContain("instructions private");
-    expect(outside.content).toContain("failed (cli_failed)");
-    expect(outside.content).not.toContain("Codex");
-    expect(outside.content).not.toContain("ENOSPC");
-    await addChannelMember(f.db, f.owner.id, f.org.id, channel.id, { agentId: f.agent.id });
-    const inside = await call("list_routines", { agent: "all", id: routine.id });
-    expect(inside.content).toContain("Codex");
-    expect(inside.content).toContain("ENOSPC: no space left on device");
-  });
+      const call = await tools(f, await runContext(f, "agent"));
+      const outside = await call("list_routines", { agent: "all", id: routine.id });
+      expect(outside.content.includes("instructions private")).toBe(visibility === "private");
+      expect(outside.content).toContain("failed (cli_failed)");
+      expect(outside.content).not.toContain("Codex");
+      expect(outside.content).not.toContain("ENOSPC");
+      await addChannelMember(f.db, f.owner.id, f.org.id, channel.id, { agentId: f.agent.id });
+      const inside = await call("list_routines", { agent: "all", id: routine.id });
+      expect(inside.content).toContain("Codex");
+      expect(inside.content).toContain("ENOSPC: no space left on device");
+    },
+  );
 
   test("nobody behind the run (an agent's own message): nothing is scheduled", async () => {
     f = await setup();

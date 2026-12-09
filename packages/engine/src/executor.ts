@@ -1977,7 +1977,8 @@ async function executeRunInner(
       error: reason,
       ...(brainFailure ? { failure: brainFailure } : {}),
     });
-    if (failed) await closeRoutine({ status: "failed", ...(ledger ?? routineFailureEnd(reason)) });
+    if (failed)
+      await closeRoutine({ status: "failed", ...routineFailureEnd(reason, brainPlan?.kind ?? run.brain, ledger) });
     await publishChannelEvent(deps.pubsub, event("failed", reason));
     await finished("failed", reason);
     // An archived agent answers nobody, nor does a paused workspace or agent; any other failure leaves the

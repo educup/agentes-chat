@@ -122,7 +122,7 @@ import {
   type ScheduleRule,
 } from "./rrule";
 import { runState } from "./run-state";
-import { cliFailureParams, isCliFailure, providerFailure } from "./runs";
+import { cliFailureParams, isCliFailure, providerFailure, routineCliInterruption } from "./runs";
 import { describeWhen, parseSchedule, readSchedule, type ScheduleParse } from "./schedule";
 import { assertCanWork, closedRefusal, deletionPending, orgStanding, standingRefusal } from "./standing";
 import { alwaysAsks } from "./tools/gateway";
@@ -575,6 +575,7 @@ type AgentRunInfo = {
   id: string;
   status: string;
   error: string | null;
+  brain: string | null;
   waitingMachineId: string | null;
   /** What it waits on when that's its plan's limit or its budget (`USAGE_WAIT_CODES`). */
   waitingCode: string | null;
@@ -658,6 +659,7 @@ async function runDetails(db: Database, orgId: string, runs: RunRow[]): Promise<
           id: agentRuns.id,
           status: agentRuns.status,
           error: agentRuns.error,
+          brain: agentRuns.brain,
           waitingMachineId: agentRuns.waitingMachineId,
           // The transcript is a large TOASTed jsonb: only a waiting_input run's wait is read from it (all that the
           // views use it for), as one value, so other rows never detoast it.
@@ -747,14 +749,14 @@ function runView(run: RunRow, details: RunDetails, detailed: boolean): RoutineRu
   // A provider's failure says its cause and its words, for who reads the records: the code alone says only "an error".
   const failure = detailed && status === "failed" ? providerFailure(agentRun?.error) : null;
   const cause = failure?.errorParams?.provider ? failure : null;
+  const error = agentRun?.error;
+  const brain = agentRun?.brain ?? run.brain;
   // A CLI's failure names its program and gives a safe reason to the same readers.
-  const cli = detailed && status === "failed" && !cause ? cliFailureParams(agentRun?.error, run.code, run.brain) : null;
-  // Older rows kept the brain's own code (`claude_failed`), which the apps have no words for.
-  const interrupted = run.code === "brain_interrupted" || run.code === "brain_unavailable";
+  const cli = detailed && status === "failed" && !cause ? cliFailureParams(error, run.code, brain) : null;
+  // Older rows may have kept a runner-specific code or copied the entire interruption into the summary.
+  const interrupted = status === "failed" && routineCliInterruption(error, run.code, brain);
   const ownCode =
-    status === "failed" && (cli || (run.code && isCliFailure(run.code)) || (interrupted && isComputerBrain(run.brain)))
-      ? "cli_failed"
-      : run.code;
+    status === "failed" && (cli || (run.code && isCliFailure(run.code)) || interrupted) ? "cli_failed" : run.code;
   const calls = callCountOf(run.event);
   // In line behind another routine of its agent (`queueBehindAgentRoutine`): which one.
   const behind = status === "queued" && typeof run.event?.waitingFor === "string" ? run.event.waitingFor : null;
@@ -788,7 +790,15 @@ function runView(run: RunRow, details: RunDetails, detailed: boolean): RoutineRu
             : ownCode,
     ...(by ? { codeParams: { by } } : cause ? { codeParams: cause.errorParams } : cli ? { codeParams: cli } : {}),
     // A failed CLI's old ledger summary can carry raw output. Only the coded reason above leaves the record.
-    summary: detailed && run.status !== "canceled" && ownCode !== "cli_failed" && !interrupted ? run.summary : "",
+    summary:
+      detailed &&
+      run.status !== "canceled" &&
+      ownCode !== "cli_failed" &&
+      !interrupted &&
+      run.code !== "brain_interrupted" &&
+      run.code !== "brain_unavailable"
+        ? run.summary
+        : "",
     brain: run.brain,
     link: link && run.messageId ? { ...link, messageId: run.messageId } : null,
     ...(status === "waiting" ? { approvalId } : {}),

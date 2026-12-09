@@ -135,12 +135,15 @@ test("recovered and historical CLI interruptions keep subprocess output out of r
   expect(await reapRoutineRuns(ledger())).toBe(1);
   expect(await routineRunRow(f, run.id)).toMatchObject({
     status: "failed",
-    code: "brain_interrupted",
+    code: "cli_failed",
     brain: "codex",
     summary: "",
   });
   // An older row can also have copied the error to the summary.
-  await f.db.update(schema.routineRuns).set({ summary: error }).where(eq(schema.routineRuns.id, run.id));
+  await f.db
+    .update(schema.routineRuns)
+    .set({ code: "runner_failed", summary: error, brain: null })
+    .where(eq(schema.routineRuns.id, run.id));
   const expected = {
     code: "cli_failed",
     codeParams: { brain: "Codex", detail: "The program could not start a child process" },

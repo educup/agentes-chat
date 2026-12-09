@@ -1,7 +1,6 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { and, type Database, type Executor, eq, inArray, isNull, lt, schema, sql } from "@agenteschat/db";
 import { routineBriefOfRun, routineOfRun } from "./background";
-import { isComputerBrain } from "./brains/types";
 import { confidentialThreadSql } from "./confidential";
 import { widgetRoutineEnded } from "./dashboards/refresh-ledger";
 import { publishDelivery } from "./delivery";
@@ -14,7 +13,7 @@ import { lodiFor, lodiSwitches, saidKey, saidOnce } from "./right-hand-proactive
 import { startGatheredRun } from "./routine-events";
 import { releaseHookCalls, WEBHOOK_EVENT } from "./routine-hooks";
 import { pauseRoutine, ROUTINE_FATIGUE_LIMIT, routineJobAlive } from "./routine-state";
-import { type AgentRun, canceledBy, runErrorDetail } from "./runs";
+import { type AgentRun, canceledBy, routineCliInterruption, runErrorDetail } from "./runs";
 
 const { routineRuns, routines, agentRuns, outbox } = schema;
 
@@ -65,9 +64,15 @@ export function routineFailureCode(error: string | null | undefined): string {
 }
 
 /** A failed run's end for its routine's ledger: the coded reason, with the run error's detail when it has one. */
-export function routineFailureEnd(error: string): { code: string; detail?: string } {
-  const detail = runErrorDetail(error)?.errorParams?.detail;
-  return detail ? { code: routineFailureCode(error), detail } : { code: routineFailureCode(error) };
+export function routineFailureEnd(
+  error: string | null,
+  brain?: string | null,
+  ledger?: { code: string; detail?: string },
+): { code: string; detail?: string } {
+  const code = ledger?.code ?? routineFailureCode(error);
+  if (routineCliInterruption(error, code, brain) || code === "cli_failed") return { code: "cli_failed" };
+  const detail = ledger ? ledger.detail : runErrorDetail(error)?.errorParams?.detail;
+  return detail ? { code, detail } : { code };
 }
 
 /**
@@ -448,11 +453,11 @@ export async function recordRoutineReportMessage(
 /** An ended agent run's ending, as the ledger reads it. */
 function endOfAgentRun(status: string, error: string | null, brain: string | null): RoutineRunEnd {
   if (status === "done") return { status: "done", text: "" };
-  if (status === "failed") {
-    const code = routineFailureCode(error);
-    const interrupted = isComputerBrain(brain) && (code === "brain_interrupted" || code === "brain_unavailable");
-    return { status: "failed", code, detail: interrupted ? undefined : (error ?? undefined) };
-  }
+  if (status === "failed")
+    return {
+      status: "failed",
+      ...routineFailureEnd(error, brain, { code: routineFailureCode(error), detail: error ?? undefined }),
+    };
   return { status: "canceled", code: "stopped", byUserId: canceledBy(error) };
 }
 
