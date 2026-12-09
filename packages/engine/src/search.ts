@@ -31,7 +31,7 @@ import { personAgentDmKey } from "./dms";
 import { cutText } from "./format";
 import type { ModelGateway } from "./gateway";
 import { mediaOf } from "./media";
-import { readableBody, voiceOf } from "./message-preview";
+import { readableBody, snippetOf, voiceOf } from "./message-preview";
 import { replyExcerpt } from "./messages";
 import { isQuietNotice } from "./notices";
 import { can, requirePermission } from "./organizations";
@@ -54,6 +54,10 @@ export interface SearchDeps {
 export type DocumentBuilder = (db: Database, orgId: string, sourceId: string) => Promise<SearchDocument | null>;
 
 const builders = new Map<SearchKind, DocumentBuilder>();
+const searchableMessage = and(
+  isNull(messages.deletedAt),
+  sql`(${messages.body} <> '' or not (${messages.meta} ? 'threadStart'))`,
+);
 
 /** Registers how a kind of source becomes a search document (messages, context items, issues, files). */
 export function registerDocumentBuilder(kind: SearchKind, builder: DocumentBuilder) {
@@ -64,10 +68,10 @@ registerDocumentBuilder("message", async (db, orgId, id) => {
   const [m] = await db
     .select()
     .from(messages)
-    .where(and(eq(messages.id, id), eq(messages.orgId, orgId)));
+    .where(and(eq(messages.id, id), eq(messages.orgId, orgId), searchableMessage));
   // A notice only its agent reads, or one written for the agent that is never news, is nobody's to find. Nor is a
   // message of a confidential thread (ADR 0190): the job that asks for it deletes what was indexed before the mark.
-  if (!m || m.deletedAt || isQuietNotice(m.meta) || isConfidential(m.meta)) return null;
+  if (!m || isQuietNotice(m.meta) || isConfidential(m.meta)) return null;
   return { orgId, kind: "message", sourceId: m.id, channelIds: [m.channelId], body: m.body, createdAt: m.createdAt };
 });
 
@@ -122,11 +126,14 @@ export async function indexSource(deps: SearchDeps, input: { orgId: string; kind
  */
 async function upsertWithEmbeddings(deps: SearchDeps, orgId: string, docs: SearchDocument[]) {
   if (docs.length === 0) return;
+  const stale = new Set((await deletedSources(deps.db, orgId, docs)).map(indexedRef));
+  const live = docs.filter((doc) => !stale.has(indexedRef(doc)));
+  if (live.length === 0) return;
   const withVectors: SearchDocument[] = [];
   let failed = false;
   let failure: unknown;
-  for (const kind of new Set(docs.map((d) => d.kind))) {
-    const group = docs.filter((d) => d.kind === kind);
+  for (const kind of new Set(live.map((doc) => doc.kind))) {
+    const group = live.filter((doc) => doc.kind === kind);
     let embedded: EmbeddingResult | null = null;
     try {
       embedded = await deps.gateway.embed({
@@ -145,7 +152,17 @@ async function upsertWithEmbeddings(deps: SearchDeps, orgId: string, docs: Searc
       withVectors.push({ ...d, embedding: embedded?.vectors[i] ?? null, embeddingModel: embedded?.model ?? null });
     }
   }
-  await (await deps.search.forOrg(orgId)).upsert(withVectors);
+  const index = await deps.search.forOrg(orgId);
+  const beforeWrite = new Set((await deletedSources(deps.db, orgId, withVectors)).map(indexedRef));
+  const current = withVectors.filter((doc) => !beforeWrite.has(indexedRef(doc)));
+  if (current.length) await index.upsert(current);
+  // An embedding call may finish after the deletion has already removed its old index row.
+  const obsolete = await deletedSources(deps.db, orgId, current);
+  if (obsolete.length) {
+    await index.delete(obsolete);
+    // A quote redaction changes an otherwise live source. Its replacement may have raced this delete.
+    for (const ref of obsolete.filter((ref) => ref.kind === "message")) await enqueueIndex(deps.db, { orgId, ...ref });
+  }
   if (failed) throw failure;
 }
 
@@ -471,7 +488,7 @@ export async function searchVisible(
             .catch(() => null))
       : null;
   const index = await deps.search.forOrg(input.orgId);
-  return index.query({
+  const hits = await index.query({
     text: input.text,
     embedding: embedded?.vectors[0] ?? null,
     embeddingModel: embedded?.model,
@@ -487,6 +504,63 @@ export async function searchVisible(
     messages: input.messages,
     sort: input.sort,
   });
+  // The source decides what leaves search, even when the index still holds a deleted document.
+  const hidden = new Set((await deletedSources(deps.db, input.orgId, hits)).map(indexedRef));
+  const redacted = new Map((await redactedSearchMessages(deps.db, input.orgId, hits)).map((m) => [m.id, m.body]));
+  return hits
+    .filter((hit) => !hidden.has(indexedRef(hit)))
+    .map((hit) =>
+      hit.kind === "message" && redacted.has(hit.sourceId)
+        ? { ...hit, snippet: snippetOf(redacted.get(hit.sourceId), 240) }
+        : hit,
+    );
+}
+
+type SearchRef = Pick<SearchDocument, "kind" | "sourceId"> & { body?: string };
+const indexedRef = (ref: SearchRef) => `${ref.kind}:${ref.sourceId}`;
+
+function redactedSearchMessages(db: Database, orgId: string, refs: SearchRef[]) {
+  const ids = refs.filter((ref) => ref.kind === "message").map((ref) => ref.sourceId);
+  return ids.length
+    ? db
+        .select({ id: messages.id, body: messages.body })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.orgId, orgId),
+            inArray(messages.id, ids),
+            sql`${messages.meta}->'quotesRedacted' = 'true'::jsonb`,
+          ),
+        )
+    : Promise.resolve([]);
+}
+
+async function deletedSources(db: Database, orgId: string, refs: SearchRef[]) {
+  const sources = [
+    { kind: "message", table: messages, live: searchableMessage },
+    { kind: "file", table: schema.artifacts, live: isNull(schema.artifacts.deletedAt) },
+    { kind: "context_item", table: contextItems, live: eq(contextItems.status, "active") },
+  ] as const;
+  const hidden = await Promise.all(
+    sources.map(async ({ kind, table, live }) => {
+      const ids = refs.filter((ref) => ref.kind === kind).map((ref) => ref.sourceId);
+      if (!ids.length) return [];
+      const rows = await db
+        .select({ id: table.id })
+        .from(table)
+        .where(and(eq(table.orgId, orgId), inArray(table.id, ids), live));
+      const visible = new Set(rows.map((row) => row.id));
+      return ids.filter((id) => !visible.has(id)).map((sourceId) => ({ kind, sourceId }));
+    }),
+  );
+  const docs = refs.filter((ref) => ref.body !== undefined);
+  const changed = new Map((await redactedSearchMessages(db, orgId, docs)).map((m) => [m.id, m.body]));
+  return [
+    ...hidden.flat(),
+    ...docs
+      .filter((ref) => ref.kind === "message" && changed.has(ref.sourceId) && changed.get(ref.sourceId) !== ref.body)
+      .map(({ kind, sourceId }) => ({ kind, sourceId })),
+  ];
 }
 
 /** A person's search filters (ADR 0123): what `searchForUser` takes besides the words. */

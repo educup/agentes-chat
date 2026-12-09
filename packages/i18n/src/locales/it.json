@@ -3146,6 +3146,9 @@
     "working_other": "{{count}} agenti al lavoro"
   },
   "channel": {
+    "deleteMessage": "Elimina messaggio",
+    "deleteMessageConfirm": "Eliminare per tutti questo messaggio e i suoi allegati non condivisi? L’archiviazione con versioni può conservare copie di file, trascrizioni e registrazioni per 30 giorni.",
+    "messageDeleted": "Messaggio eliminato",
     "teamStalled": "Team fermo",
     "settingsNav": {
       "permissions": "Permessi",

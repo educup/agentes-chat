@@ -21,6 +21,14 @@ test("the removed event leaves Concluídas alone; a drop the page asks for (answ
   expect(doneIds(qc)).toEqual([]);
 });
 
+test("a hard deletion evicts the cached row from Concluídas", () => {
+  const qc = new QueryClient();
+  qc.setQueryData(keys.notificationList("o1", "done"), pages());
+  applyNotificationEvent(qc, "o1", { type: "notification.removed", id: item.id, deleted: true });
+  applyNotificationEvent(qc, "o1", { type: "notification.upserted", notification: item });
+  expect(doneIds(qc)).toEqual([]);
+});
+
 test("a burst of removed events (Concluir todas) reads what waits on me and Concluídas once each", async () => {
   const qc = new QueryClient();
   const fetches: string[] = [];

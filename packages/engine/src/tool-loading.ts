@@ -296,6 +296,7 @@ export async function previousRunHere(
         eq(r.orgId, run.orgId),
         eq(r.agentId, run.agentId),
         eq(r.channelId, run.channelId),
+        isNull(r.contextRedactedAt),
         replyThreadOf(run) ? eq(r.threadRootId, run.threadRootId) : inChannelRun(sql`${r}`),
         ne(r.id, run.id),
       ),

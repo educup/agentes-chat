@@ -2910,6 +2910,9 @@
     "working_other": "{{count}}体のエージェントが作業中"
   },
   "channel": {
+    "deleteMessage": "メッセージを削除",
+    "deleteMessageConfirm": "このメッセージと共有されていない添付ファイルを全員から削除しますか？バージョン管理されたストレージには、ファイル、文字起こし、録音のコピーが30日間残る場合があります。",
+    "messageDeleted": "メッセージを削除しました",
     "teamStalled": "チームが停止中",
     "settingsNav": {
       "permissions": "権限",

@@ -3891,6 +3891,26 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
       },
     },
     chat: {
+      deleteMessage: async (orgId, messageId) => {
+        log("chat.deleteMessage", orgId, messageId);
+        const at = state.messages.findIndex((message) => message.id === messageId);
+        const message = state.messages[at];
+        if (!message) throw new ApiError(404, "not_found", "Message not found");
+        const deleted: Message = {
+          id: message.id,
+          channelId: message.channelId,
+          threadId: message.threadId,
+          createdAt: message.createdAt,
+          author: { type: message.author.type, id: null },
+          body: "",
+          meta: {},
+          agentRunId: null,
+          mentionedAgentIds: [],
+          deletedAt: new Date().toISOString(),
+        };
+        state.messages[at] = deleted;
+        return deleted;
+      },
       // Each with its first agents and how many it has, as the server lists them (a group conversation's face).
       channels: async () =>
         state.channels.map((c) => {

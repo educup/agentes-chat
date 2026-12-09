@@ -18,6 +18,7 @@ import {
   useJoinChannel,
   useMessages,
   usePins,
+  useRedactedPages,
   useRightHandWave,
   useRoster,
   useThreadInfo,
@@ -146,7 +147,8 @@ export function useChatData({
       ),
     [channelThreads.data],
   );
-  const [older, setOlder] = useState<Message[]>([]);
+  const [olderPages, setOlder] = useState<Message[]>([]);
+  const older = useRedactedPages(orgId, channelId, olderPages);
   const [olderDone, setOlderDone] = useState(false);
   // A page restored from the snapshot holds fewer messages than a page (`SNAPSHOT_MESSAGES`): asked for older ones
   // before the server's page lands, that short page read as the conversation's start, for good. A full page since says

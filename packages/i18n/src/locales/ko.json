@@ -2910,6 +2910,9 @@
     "working_other": "에이전트 {{count}}명 작업 중"
   },
   "channel": {
+    "deleteMessage": "메시지 삭제",
+    "deleteMessageConfirm": "이 메시지와 공유되지 않은 첨부 파일을 모두에게서 삭제할까요? 버전 관리가 설정된 저장소에는 파일, 녹취록, 녹음 사본이 30일 동안 남을 수 있습니다.",
+    "messageDeleted": "삭제된 메시지",
     "teamStalled": "팀 작업 중단",
     "settingsNav": {
       "permissions": "권한",

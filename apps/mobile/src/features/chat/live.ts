@@ -17,6 +17,7 @@ import {
   cacheApproval,
   cacheCardDelegate,
   cacheCodeSuggestion,
+  cacheDeletedMessage,
   cacheDmRead,
   cacheMessage,
   cacheMessageActions,
@@ -312,6 +313,9 @@ function applyToCache(qc: QueryClient, orgId: string, channelId: string, event: 
     case "agent.consultation":
       void qc.invalidateQueries({ queryKey: keys.consultations(orgId, channelId) });
       void qc.invalidateQueries({ queryKey: keys.channelThreads(orgId, channelId, "all") });
+      break;
+    case "message.deleted":
+      cacheDeletedMessage(qc, orgId, event.message);
       break;
     case "message.created": {
       if (event.message) cacheMessage(qc, orgId, event.message);

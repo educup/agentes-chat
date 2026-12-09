@@ -2910,6 +2910,9 @@
     "working_other": "{{count}} agen bekerja"
   },
   "channel": {
+    "deleteMessage": "Hapus pesan",
+    "deleteMessageConfirm": "Hapus pesan ini dan lampiran yang tidak dibagikan untuk semua orang? Penyimpanan berversi dapat menyimpan salinan file, transkrip, dan rekaman selama 30 hari.",
+    "messageDeleted": "Pesan dihapus",
     "teamStalled": "Tim terhenti",
     "settingsNav": {
       "permissions": "Izin",

@@ -99,7 +99,25 @@ describe("message action bars", () => {
       "Copiar link da mensagem",
       "Fixar mensagem",
       "Salvar na wiki",
+      "Apagar mensagem",
     ]);
+  });
+
+  test("deleting a message asks first and replaces its row after confirmation", async () => {
+    const state = seedState();
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
+    await settle(8);
+    const bar = screen().getByRole("toolbar", { name: "Ações da mensagem de João" });
+    const menu = await openMenu(within(bar).getByRole("button", { name: "Mais ações da mensagem" }));
+    await click(within(menu).getByRole("menuitem", { name: "Apagar mensagem" }));
+    const confirmation = await screen().findByRole("dialog", { name: "Apagar mensagem" });
+    expect(within(confirmation).getByText(/gravações por 30 dias/)).toBeTruthy();
+    expect(state.calls.some((c) => c.method === "chat.deleteMessage")).toBe(false);
+    await click(within(confirmation).getByRole("button", { name: "Apagar mensagem" }));
+    const deleted = await screen().findByText("Mensagem apagada");
+    expect(deleted.closest("[data-message-id]")?.querySelector("time")?.dateTime).toBeTruthy();
+    expect(state.calls.find((c) => c.method === "chat.deleteMessage")?.args).toEqual([ORG_ID, "m-1"]);
+    expect(screen().queryByText(/o login está devolvendo 401/)).toBeNull();
   });
 
   test("agents keep 👍 👎 ✏️, get Reagir and Responder, and the same '…'", async () => {
@@ -305,6 +323,7 @@ describe("message action bars", () => {
         "Copiar link da mensagem",
         "Fixar mensagem",
         "Salvar na wiki",
+        "Apagar mensagem",
       ]);
       expect(document.querySelector('article[data-message-id="m-1"]')?.getAttribute("data-menu-open")).toBe("true");
       await click(within(reactions).getByRole("menuitem", { name: "Adicionar reação" }));
@@ -321,6 +340,7 @@ describe("message action bars", () => {
         "Responder",
         "Copiar link da mensagem",
         "Fixar mensagem",
+        "Apagar mensagem",
       ]);
       await act(async () => fireEvent.keyDown(screen().getByRole("menu"), { key: "Escape" }));
       expect(screen().queryByRole("menu")).toBeNull();
@@ -334,6 +354,7 @@ describe("message action bars", () => {
         "Copiar link da mensagem",
         "Fixar mensagem",
         "Salvar na wiki",
+        "Apagar mensagem",
       ]);
       await click(within(agent).getByRole("menuitem", { name: "Corrigir resposta" }));
       await settle(2);

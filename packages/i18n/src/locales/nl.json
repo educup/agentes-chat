@@ -3032,6 +3032,9 @@
     "working_other": "{{count}} agents aan het werk"
   },
   "channel": {
+    "deleteMessage": "Bericht verwijderen",
+    "deleteMessageConfirm": "Dit bericht en de niet-gedeelde bijlagen voor iedereen verwijderen? Opslag met versiebeheer kan kopieën van bestanden, transcripties en opnamen 30 dagen bewaren.",
+    "messageDeleted": "Bericht verwijderd",
     "teamStalled": "Team staat stil",
     "settingsNav": {
       "permissions": "Rechten",

@@ -75,6 +75,7 @@ import {
   useModels,
   usePlaceChannel,
   usePostMessage,
+  useRedactedPages,
   useRoster,
   useSendVoice,
   useSettings,
@@ -1479,7 +1480,8 @@ function ChannelView({
   // Older pages, loaded on scroll-up. Kept in the query cache, so they belong to this session: signing
   // out clears them, and they never show to whoever signs in next in the same tab.
   const olderKey = keys.olderPages(org.id, channel.id);
-  const [older, setOlder] = useState<MessageType[]>(() => qc.getQueryData<OlderPages>(olderKey)?.pages ?? []);
+  const [olderPages, setOlder] = useState<MessageType[]>(() => qc.getQueryData<OlderPages>(olderKey)?.pages ?? []);
+  const older = useRedactedPages(org.id, channel.id, olderPages);
   const [olderState, setOlderState] = useState<"idle" | "loading" | "done">(() =>
     qc.getQueryData<OlderPages>(olderKey)?.done ? "done" : "idle",
   );
@@ -5236,7 +5238,7 @@ export const TimelineMessage = memo(function TimelineMessage({
   });
   // A row with a bar has the same actions in a menu a long press opens on touch (an agent's sticker gets a person's).
   const personBar = (m.author.type === "person" || mediaAfter) && !m.local;
-  const barred = !readOnly && (feedback || personBar);
+  const barred = !readOnly && (feedback || personBar || menu.deletable);
   // Watched live here: the steps it took stay in the block, folded ("3 passos"), instead of the summary.
   const keptAll = seenLive?.work?.length ? seenLive.work : null;
   const keptSteps =
@@ -5352,6 +5354,24 @@ export const TimelineMessage = memo(function TimelineMessage({
     [approvalId, question, secretRequest].filter(Boolean).length === 1;
   const bubbled = rowLook?.style === "bubbles";
   const requestHead = askOnly ? { who: bubbled && rowLook?.names !== false ? authorNode : null } : null;
+  if (m.deletedAt) {
+    return (
+      <Message data-message-id={m.id} author={null} time={null} grouped>
+        <MessageText>
+          <em>{t("channel.messageDeleted")}</em>{" "}
+          <time dateTime={m.createdAt} className="ac-msg__time">
+            {formatTime(i18n.language, m.createdAt)}
+          </time>
+        </MessageText>
+        {threadLine &&
+          (closedByItself(threadLine.thread) ? (
+            <ClosedThreadLine thread={threadLine.thread} under />
+          ) : (
+            <ThreadReplyLine thread={threadLine.thread} count={threadLine.count} />
+          ))}
+      </Message>
+    );
+  }
   const row = (
     <>
       {pair}
@@ -5736,6 +5756,11 @@ export const TimelineMessage = memo(function TimelineMessage({
               {feedback && <CorrectionAsk message={m} agentName={agent?.name ?? t("channel.unknownAgent")} />}
               {personBar && !(mediaAfter && readOnly) && (
                 <PersonMessageActions message={m} authorName={name} more={menu.more} />
+              )}
+              {menu.deletable && !personBar && !feedback && !live && (
+                <div className="ac-msg__actions">
+                  <MessageMoreMenu entries={menu.more} />
+                </div>
               )}
               {menu.dialog}
             </Parts>

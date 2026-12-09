@@ -123,6 +123,7 @@ export interface MessageView {
   /** An app's id is its `meta.app.id` (ADR 0251): its name, color and sender are in `meta.app`. */
   author: { type: "person" | "agent" | "app"; id: string | null };
   body: string;
+  deletedAt?: string;
   mentionedAgentIds: string[];
   /** People mentioned by handle (`@ana`) who are in the channel. */
   mentionedUserIds: string[];
@@ -230,6 +231,22 @@ export interface MessageUsage {
 
 /** A message as the people who read its conversation see it: a sealed one with its words (`unsealed`, ADR 0190). */
 export const messageView = (stored: PostedMessage): MessageView => {
+  if (stored.deletedAt) {
+    return {
+      id: stored.id,
+      channelId: stored.channelId,
+      threadId: stored.threadId,
+      author: { type: stored.authorType, id: null },
+      body: "",
+      meta: {},
+      mentionedAgentIds: [],
+      mentionedUserIds: [],
+      agentRunId: null,
+      clientId: null,
+      createdAt: stored.createdAt.toISOString(),
+      deletedAt: stored.deletedAt.toISOString(),
+    };
+  }
   const m = unsealed(stored);
   const liveRef = liveRefOf(m.meta);
   return {
@@ -975,8 +992,47 @@ export async function insertMessageWithRuns(
   const runThreadSealed = sql`(sr.id = ${ofRunId}::uuid and sr.org_id = ${org}
     and ${confidentialThreadSql(org, sql`sr.thread_root_id`)})`;
   const sealedWords = ofRunId ? inertLinks(body) : body;
+  const fileIds = [...new Set(fileIdsOf(input.meta ?? {}).filter((id) => UUID.test(id)))];
+  const filesLive = fileIds.length ? sql`(select count(*) from live_attachments) = ${fileIds.length}` : sql`true`;
+  const sources = [
+    ...new Set(
+      [
+        (input.meta?.replyTo as Partial<ReplyRef> | undefined)?.messageId,
+        ...(Array.isArray(input.meta?.quotes)
+          ? (input.meta.quotes as QuoteRef[]).map((q) =>
+              q?.source?.kind === "message" ? q.source.messageId : undefined,
+            )
+          : []),
+      ].filter((id): id is string => typeof id === "string" && UUID.test(id)),
+    ),
+  ];
+  const sourcesLive = sources.length ? sql`(select count(*) from live_sources) = ${sources.length}` : sql`true`;
   const rows = rowsOf<RawMessage>(
-    await tx.execute(sql`with archived as (
+    await tx.execute(sql`with ${
+      fileIds.length
+        ? sql`live_attachments as (
+        select a.id from ${schema.artifacts} a
+        where a.org_id = ${org} and a.deleted_at is null
+          and a.id in (${sql.join(
+            fileIds.map((id) => sql`${id}::uuid`),
+            sql`, `,
+          )})
+        order by a.id for share
+      ),`
+        : sql``
+    } ${
+      sources.length
+        ? sql`live_sources as (
+        select q.id from ${messages} q
+        where ${filesLive} and q.org_id = ${org} and q.deleted_at is null
+          and q.id in (${sql.join(
+            sources.map((id) => sql`${id}::uuid`),
+            sql`, `,
+          )})
+        order by q.id for share
+      ),`
+        : sql``
+    } archived as (
         -- An archived thread is read only for people and integration apps (ADR 0029); an agent's run already going
         -- still lands.
         select 1 from ${threads} th
@@ -987,7 +1043,8 @@ export async function insertMessageWithRuns(
         -- Taken already (a resend, or the same send racing): no row, so nothing below writes anything.
         insert into ${schema.messageClientIds} (org_id, user_id, client_id, message_id)
         select ${input.orgId}::uuid, ${userId}::text, ${clientId}::text, ${id}::uuid
-        where ${clientId}::text is not null and ${threadOk} and not exists (select 1 from archived)
+        where ${clientId}::text is not null and ${threadOk} and ${filesLive} and ${sourcesLive}
+          and not exists (select 1 from archived)
         on conflict do nothing
         returning message_id
       ), fresh as (
@@ -1260,7 +1317,7 @@ export async function insertMessageWithRuns(
                   else '{}'::jsonb end
               else '{}'::jsonb end,
           ${origin}
-        where ${threadOk}
+        where ${threadOk} and ${filesLive} and ${sourcesLive}
           -- An archived thread is read only for people (ADR 0029); an agent's run already going still lands.
           and not exists (select 1 from archived)
           -- A resend (its client id already claimed) writes nothing.
@@ -1368,6 +1425,28 @@ export async function insertMessageWithRuns(
         const none = { runs: [], blocked: [], steered: [], answered: null, reopened: false };
         return { message: sent, ...none, duplicate: true };
       }
+    }
+    if (fileIds.length) {
+      const live = await tx
+        .select({ id: schema.artifacts.id })
+        .from(schema.artifacts)
+        .where(
+          and(
+            eq(schema.artifacts.orgId, input.orgId),
+            inArray(schema.artifacts.id, fileIds),
+            isNull(schema.artifacts.deletedAt),
+          ),
+        );
+      if (live.length !== fileIds.length)
+        throw new ValidationError("Attachment no longer exists", "message.attachment_not_found");
+    }
+    if (sources.length) {
+      const live = await tx
+        .select({ id: messages.id })
+        .from(messages)
+        .where(and(eq(messages.orgId, input.orgId), inArray(messages.id, sources), isNull(messages.deletedAt)));
+      if (live.length !== sources.length)
+        throw new ValidationError("Message no longer exists", "message.reply_not_found");
     }
     // Only on the failure path: tell an archived thread from a wrong thread id.
     if (threadId && speaker && (await isThreadArchived(tx, input.orgId, threadId))) {
@@ -1583,28 +1662,30 @@ export async function postPersonMessage(
       : input.meta;
   // One statement: the message, its jobs, and the runs of agents that will surely answer.
   // A resend with the same `clientId` (the first response was lost) gets the message already written.
-  const { message, runs, blocked, steered, answered, reopened, duplicate } = await insertMessageWithRuns(
-    deps.db,
-    {
-      orgId,
-      channelId,
-      threadId: input.threadId,
-      author: { type: "person", userId },
-      body: input.body,
-      origin: input.origin ?? "app",
-      clientId,
-      meta:
-        clientId || meta || input.steer === "now"
-          ? {
-              ...(meta ?? {}),
-              ...(clientId ? { clientId } : {}),
-              // A computer brain can't drop a turn halfway: its task stops and starts again from this message.
-              ...(input.steer === "now" ? { steerNow: true } : {}),
-            }
-          : undefined,
-    },
-    { startRuns: true },
-  );
+  const save = (db: Executor) =>
+    insertMessageWithRuns(
+      db,
+      {
+        orgId,
+        channelId,
+        threadId: input.threadId,
+        author: { type: "person", userId },
+        body: input.body,
+        origin: input.origin ?? "app",
+        clientId,
+        meta:
+          clientId || meta || input.steer === "now"
+            ? {
+                ...(meta ?? {}),
+                ...(clientId ? { clientId } : {}),
+                // A computer brain can't drop a turn halfway: its task stops and starts again from this message.
+                ...(input.steer === "now" ? { steerNow: true } : {}),
+              }
+            : undefined,
+      },
+      { startRuns: true },
+    );
+  const { message, runs, blocked, steered, answered, reopened, duplicate } = await save(deps.db);
   if (duplicate) return resendView(deps, orgId, message);
   void wakeForRuns(
     deps.db,
@@ -2233,11 +2314,35 @@ export async function listMessages(
     around?: string;
     limit?: number;
     includeReplies?: boolean;
+    includeDeleted?: boolean;
+    deletedIds?: string[];
   } = {},
 ): Promise<MessageView[]> {
   await requireChannelAccess(db, userId, orgId, channelId);
+  if (options.deletedIds) {
+    const rows = await db
+      .select()
+      .from(messages)
+      .where(
+        and(
+          eq(messages.orgId, orgId),
+          eq(messages.channelId, channelId),
+          inArray(messages.id, options.deletedIds),
+          sql`${messages.deletedAt} is not null and ${messages.meta}->'messageDeleted' = 'true'::jsonb`,
+        ),
+      );
+    return rows.map(messageView);
+  }
   const limit = Math.min(options.limit ?? 50, 200);
-  const scope = and(eq(messages.orgId, orgId), eq(messages.channelId, channelId), isNull(messages.deletedAt));
+  const scope = and(
+    eq(messages.orgId, orgId),
+    eq(messages.channelId, channelId),
+    options.includeDeleted
+      ? sql`(${messages.deletedAt} is null or ${messages.meta}->'messageDeleted' = 'true'::jsonb)`
+      : isNull(messages.deletedAt),
+  );
+  const shows = (message: Message) =>
+    !message.deletedAt || (options.includeDeleted && message.meta.messageDeleted === true);
   if (options.threadId) {
     const root = await getMessage(db, orgId, options.threadId);
     if (!root || root.channelId !== channelId) throw new NotFoundError("Thread not found");
@@ -2254,13 +2359,13 @@ export async function listMessages(
       )
       .orderBy(desc(messages.createdAt), desc(messages.id))
       .limit(limit);
-    return withReceipts(db, orgId, [root, ...replies.reverse()]);
+    return withReceipts(db, orgId, [...(shows(root) ? [root] : []), ...replies.reverse()]);
   }
   const top = and(scope, isNull(messages.threadId));
   let rows: Message[];
   if (options.around) {
     const target = await getMessage(db, orgId, options.around);
-    if (!target || target.channelId !== channelId || target.threadId || target.deletedAt)
+    if (!target || target.channelId !== channelId || target.threadId || !shows(target))
       throw new NotFoundError("Message not found");
     const at = target.createdAt;
     const half = Math.floor(limit / 2);
@@ -2484,6 +2589,7 @@ async function withReceipts(db: Database, orgId: string, list: Message[]): Promi
     handedWorksOf(db, orgId, list),
   ]);
   const views = list.map((m) => {
+    if (m.deletedAt) return messageView(m);
     const runUsage = m.agentRunId ? usage.get(m.agentRunId) : undefined;
     const reacted = reactions.get(m.id);
     return {

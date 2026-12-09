@@ -521,6 +521,7 @@ export function personStopOf(error: string | null | undefined) {
 export const SYSTEM_STOP_REASONS = [
   "agent_archived",
   "channel_deleted",
+  "message_deleted",
   "consultation_expired",
   "rerouted",
   "mission_stopped",

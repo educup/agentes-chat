@@ -40,8 +40,8 @@ describe("swiping a message to answer it", () => {
     expect(swipe).toContain("{marked ? <ReplyMark x={x} armed={armed} /> : null}");
     const chat = chatScreenSource();
     // A row whose words are open to select (`SelectingWords`) has no swipe nor menu while the handles move on them.
-    expect(chat).toContain("<SwipeReply enabled={canReply && !m.local && !selecting} onReply={reply}>");
-    expect(chat).toMatch(/\{NATIVE_MENU && !selecting \? \(?\s*<MessageMenuFor/);
+    expect(chat).toContain("<SwipeReply enabled={canReply && !m.local && !m.deletedAt && !selecting} onReply={reply}>");
+    expect(chat).toMatch(/\{NATIVE_MENU && !m\.deletedAt && !selecting \? \(?\s*<MessageMenuFor/);
     expect(chat).not.toContain("NATIVE_MENU && !m.local");
     // Its menu then holds what works before the server has it: no reactions, no empty palette.
     const menu = src("features/chat/MessageMenu.tsx");
@@ -51,7 +51,7 @@ describe("swiping a message to answer it", () => {
     // Built once a finger lands on the row (or with a screen reader on), never for every row a scroll mounts: until
     // then the row has the menu's frame and none of its views, nor what they read.
     expect(menu).toContain("onArm={armed ? undefined : arm}");
-    expect(menu).toContain("actions={armed ? <BuiltMenu context={menuContext} /> : null}");
+    expect(menu).toContain("actions={armed ? <BuiltMenu context={menuContext} afterMenu={afterMenu} /> : null}");
     const shell = menu.slice(menu.indexOf("export function MessageMenuFor("), menu.indexOf("function BuiltMenu("));
     for (const read of ["useRowEnv()", "useQueryClient()", "useToast()", "useRowDirectory()"])
       expect({ read, beforeTouch: shell.includes(read) }).toEqual({ read, beforeTouch: false });

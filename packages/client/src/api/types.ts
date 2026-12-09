@@ -1915,6 +1915,7 @@ export interface ChannelMember {
 
 export interface Message {
   id: string;
+  deletedAt?: string;
   channelId: string;
   threadId: string | null;
   /** `app`: an integration app (ADR 0251); `appAuthor(meta)` reads its name, color and sender. */
@@ -1928,6 +1929,8 @@ export interface Message {
   clientId?: string | null;
   /** Agent receipts on a person's message (expected from the backend). */
   receipts?: MessageReceipts;
+  /** Thread summary on a top-level message, when requested. */
+  replies?: { count: number; lastAt: string | null; latest: Message[] };
   /** Reaction counts (expected from the backend in the message list; else loaded on hover). */
   reactions?: ReactionCount[];
   /** In lists: true when pinned in its channel (absent: not pinned); live via `message.pinned` / `message.unpinned`. */
@@ -2233,6 +2236,7 @@ export type ChannelEvent =
       /** With `message` left out: the person who wrote it (null for an agent), so their typing line ends with it. */
       authorUserId?: string | null;
     }
+  | { type: "message.deleted"; channelId: string; message: Message }
   /** Someone joined or left, or an agent's way of replying changed (agents carry `autoReply`). */
   | {
       type: "channel.member_added" | "channel.member_removed" | "channel.member_updated";
@@ -8821,7 +8825,7 @@ export type NotificationEvent =
       /** Whether it reaches my devices as a notification, by my choices (ADR 0071 §8); absent from older servers. */
       alert?: boolean;
     }
-  | { type: "notification.removed"; id: string }
+  | { type: "notification.removed"; id: string; deleted?: boolean }
   | ({ type: "notification.counts" } & NotificationCount);
 
 // ── Phone app: pins, following threads, working now, reminders ─────────────────
@@ -8870,6 +8874,7 @@ export type UnreadEvent =
     }
   | { type: "channel.read"; channelId: string; userId: string; lastReadAt: string }
   | { type: "channel.muted"; channelId: string; muted: boolean }
+  | { type: "channel.message_deleted"; message: Message }
   | { type: "thread.read"; threadId: string; channelId: string; lastReadAt: string }
   /** I read or wrote somewhere, on any device: "Continuar de onde parou" reads again. */
   | { type: "place.visited"; channelId: string; threadId: string | null; at: string }

@@ -1252,6 +1252,8 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       leave: (orgId, channelId) => request<void>(`${org(orgId)}/channels/${enc(channelId)}/leave`, { json: {} }),
       card: (orgId, channelId) => request<ChannelCard>(`${org(orgId)}/channels/${enc(channelId)}/card`),
       messageCard: (orgId, messageId) => request<MessageCard>(`${org(orgId)}/messages/${enc(messageId)}/card`),
+      deleteMessage: (orgId, messageId) =>
+        request<Message>(`${org(orgId)}/messages/${enc(messageId)}`, { method: "DELETE" }),
       idRef: (orgId, id) => request<IdRef>(`${org(orgId)}/refs/${enc(id)}`),
       update: (orgId, channelId, input) =>
         request<Channel>(`${org(orgId)}/channels/${enc(channelId)}`, { method: "PATCH", json: input }),
@@ -1324,10 +1326,18 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         })) ?? null,
       messages: async (orgId, channelId, options = {}) => {
         const path = `${org(orgId)}/channels/${enc(channelId)}/messages`;
-        const { threadId, before, after, around, limit, onCards } = options;
-        const query = { threadId, before, after, around, limit, include: onCards ? "cards" : undefined };
+        const { threadId, before, after, around, deletedIds, limit, onCards } = options;
+        const query = {
+          threadId,
+          before,
+          after,
+          around,
+          deletedIds: deletedIds?.join(","),
+          limit,
+          include: onCards ? "cards" : undefined,
+        };
         const { messages, cards } = await request<{ messages: Message[]; cards?: MessageCards }>(path, { query });
-        steerStore.seed(channelId, messages);
+        if (!deletedIds) steerStore.seed(channelId, messages);
         if (cards) onCards?.(cards);
         return messages;
       },

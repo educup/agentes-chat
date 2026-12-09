@@ -1,10 +1,18 @@
-import { type Message, usePinMessage, useResolveComment, useToggleReaction } from "@agenteschat/client";
+import {
+  type Message,
+  mayDeleteMessage,
+  useApi,
+  usePinMessage,
+  useResolveComment,
+  useToggleReaction,
+} from "@agenteschat/client";
 import { textOrMedia } from "@agenteschat/client/lib/media";
 import { plainLines } from "@agenteschat/ui/markdown";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, type RefObject, useCallback, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { useScreenReaderOn } from "@/lib/screen-reader";
+import { useOrg } from "@/providers/org";
 import { Text, useTheme, useToast } from "@/ui";
 import { type MenuItem, SystemMenu, SystemMenuActions, SystemMenuPreview } from "@/ui/SystemMenu";
 import { useColors, useOrgId } from "../shared/hooks";
@@ -13,7 +21,13 @@ import { CHAT_TEXT_MAX_SCALE, nameInk, QUICK_REACTIONS } from "./logic";
 import { useRowLook } from "./look";
 import { useRowDirectory, useRowMeId } from "./row-data";
 import { useRowEnv } from "./row-env";
-import { type MessageAction, type MessageActionHands, type MessageActionsContext, messageActionsOf } from "./sheets";
+import {
+  confirmMessageDeletion,
+  type MessageAction,
+  type MessageActionHands,
+  type MessageActionsContext,
+  messageActionsOf,
+} from "./sheets";
 
 const noop = () => {};
 /** The system closes its menu by itself: what runs once it is gone runs now (`MessageMenuFor` waits for it). */
@@ -67,6 +81,13 @@ export function MessageMenuFor({ context, children }: { context: MessageActionsC
     afterClose.current = null;
     run?.();
   }, []);
+  const afterMenu = useCallback(
+    (run: () => void) => {
+      afterClose.current = run;
+      setTimeout(closed, CLOSE_FALLBACK_MS);
+    },
+    [closed],
+  );
   const menuContext = useMemo<MessageActionsContext>(() => {
     const select = context.onSelectText;
     if (!select) return context;
@@ -90,7 +111,7 @@ export function MessageMenuFor({ context, children }: { context: MessageActionsC
   const previewWidth = Math.min(screen.width - 2 * PREVIEW_SIDE, PREVIEW_MAX);
   return (
     <SystemMenu
-      actions={armed ? <BuiltMenu context={menuContext} /> : null}
+      actions={armed ? <BuiltMenu context={menuContext} afterMenu={afterMenu} /> : null}
       preview={armed && tall ? <MessagePreview message={context.message} width={previewWidth} /> : null}
       onArm={armed ? undefined : arm}
       onSize={sized}
@@ -102,13 +123,15 @@ export function MessageMenuFor({ context, children }: { context: MessageActionsC
 }
 
 /** The menu's actions and their writes, once a finger landed on the row (`MessageMenuFor`). */
-function BuiltMenu({ context }: { context: MessageActionsContext }) {
+function BuiltMenu({ context, afterMenu }: { context: MessageActionsContext; afterMenu: (run: () => void) => void }) {
   const { t } = useRowEnv();
   const orgId = useOrgId();
   const meId = useRowMeId();
   const dir = useRowDirectory();
   const toast = useToast();
   const qc = useQueryClient();
+  const api = useApi();
+  const { org } = useOrg();
   const writes = useRef<Writes | null>(null);
   const actions = messageActionsOf(context, runNow, {
     t,
@@ -120,6 +143,11 @@ function BuiltMenu({ context }: { context: MessageActionsContext }) {
     toggle: (input, options) => writes.current?.toggle(input, options),
     pin: (input, options) => writes.current?.pin(input, options),
     resolve: (input, options) => writes.current?.resolve(input, options),
+    ...(mayDeleteMessage(qc, org, meId, context.message)
+      ? {
+          confirmDelete: (message) => afterMenu(() => confirmMessageDeletion({ t, toast, qc, orgId }, api, message)),
+        }
+      : {}),
   });
   return (
     <>

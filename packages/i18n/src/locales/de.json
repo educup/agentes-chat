@@ -3035,6 +3035,9 @@
     "working_other": "{{count}} Agenten arbeiten"
   },
   "channel": {
+    "deleteMessage": "Nachricht löschen",
+    "deleteMessageConfirm": "Diese Nachricht und ihre nicht geteilten Anhänge für alle löschen? Versionsspeicher kann Kopien von Dateien, Transkripten und Aufnahmen 30 Tage lang aufbewahren.",
+    "messageDeleted": "Nachricht gelöscht",
     "teamStalled": "Team steht still",
     "settingsNav": {
       "permissions": "Berechtigungen",

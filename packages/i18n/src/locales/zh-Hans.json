@@ -2910,6 +2910,9 @@
     "working_other": "{{count}} 个智能体正在工作"
   },
   "channel": {
+    "deleteMessage": "删除消息",
+    "deleteMessageConfirm": "要为所有人删除此消息及其未共享的附件吗？启用版本控制的存储可能会将文件、转录文本和录音的副本保留 30 天。",
+    "messageDeleted": "消息已删除",
     "teamStalled": "团队停滞",
     "settingsNav": {
       "permissions": "权限",

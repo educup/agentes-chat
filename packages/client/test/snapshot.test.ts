@@ -1,11 +1,12 @@
 import { expect, test } from "bun:test";
 import { MutationObserver, onlineManager, QueryClient, QueryObserver } from "@tanstack/react-query";
-import type { Me, Message, SnapshotStorage } from "../src/index";
+import type { ApiClient, Me, Message, SnapshotStorage } from "../src/index";
 import {
   createSnapshot,
   keys,
   MISSIONS_WAITING_COUNT,
   readSnapshot,
+  reconcileMessageDeletions,
   SNAPSHOT_MAX_AGE_MS,
   SNAPSHOT_VERSION,
 } from "../src/index";
@@ -42,6 +43,39 @@ const msg = (id: string, over: Partial<Message> = {}): Message => ({
 });
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
+
+test("reconnect scrubs a missed deletion in an older page and immediately rewrites the saved snapshot", async () => {
+  const qc = new QueryClient();
+  const store = memory();
+  qc.setQueryData(keys.me, me("u1"));
+  qc.setQueryData(keys.channels("o1"), [{ id: "c1" }]);
+  const dead = msg("deleted", { body: "redact this copy" });
+  const quoted = msg("reply", {
+    body: "> redact this copy\nKeep this comment",
+    meta: { quotes: [{ text: "redact this copy", source: { kind: "message", messageId: dead.id } }] },
+  });
+  qc.setQueryData(keys.messages("o1", "c1"), [quoted]);
+  qc.setQueryData(keys.olderPages("o1", "c1"), { pages: [dead], done: true });
+  const snapshot = createSnapshot(qc, store, { saveAfterMs: 60_000 });
+  const stop = snapshot.start();
+  await snapshot.flush();
+  expect(store.value()).toContain("redact this copy");
+  const tombstone = { ...dead, body: "", deletedAt: "2026-10-22T10:00:00.000Z" };
+  const api = {
+    chat: {
+      messages: async (_org, _channel, options) => {
+        expect(options?.deletedIds).toEqual([quoted.id, dead.id]);
+        return [tombstone];
+      },
+    },
+  } as ApiClient;
+  await reconcileMessageDeletions(api, qc, "o1", "c1");
+  await tick();
+  expect(qc.getQueryData(keys.olderPages("o1", "c1"))).toMatchObject({ pages: [tombstone] });
+  expect(qc.getQueryData(keys.messages("o1", "c1"))).toMatchObject([{ body: "Keep this comment" }]);
+  expect(store.value()).not.toContain("redact this copy");
+  stop();
+});
 
 test("keeps the lists and the latest messages of a chat, without anything off the list or still sending", async () => {
   const qc = new QueryClient();

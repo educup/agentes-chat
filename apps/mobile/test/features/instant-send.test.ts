@@ -16,6 +16,11 @@ describe("a message I send reads as sent at once", () => {
     expect(row).toContain('{m.local !== "failed" && (run === "end" || run === "solo") && !bubbled ? (');
   });
 
+  test("a deleted row shows its original sent time", () => {
+    expect(row).toContain("createdAt={props.message.createdAt}");
+    expect(row.match(/function DeletedRow[\s\S]+?interface RowProps/)?.[0]).toContain("when.time(createdAt)");
+  });
+
   test('"Sending" only when the server is really slow; offline it still says when it will go', () => {
     expect(row).toContain("const SLOW_SEND_MS = 2000;");
     expect(row).toContain("const timer = setTimeout(() => setSlow(true), SLOW_SEND_MS);");

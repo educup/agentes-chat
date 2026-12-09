@@ -139,6 +139,7 @@ async function sealMessages(tx: Executor, which: SQL): Promise<string[]> {
       from ${confidentialThreads} ct
       where m.org_id = ct.org_id and m.channel_id = ct.channel_id
         and (m.id = ct.root_message_id or m.thread_id = ct.root_message_id)
+        and not (m.deleted_at is not null and m.meta @> '{"messageDeleted":true}'::jsonb)
         and (coalesce(m.meta->>'confidential', '') <> 'true' or m.body not in ('', ${CONFIDENTIAL_STUB}))
         and ${which}
       returning m.id, m.org_id`),

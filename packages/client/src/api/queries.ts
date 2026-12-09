@@ -1,4 +1,5 @@
 import { BoundedMap } from "@agenteschat/ui/bounded-map";
+import { stripQuotedPassages } from "@agenteschat/ui/markdown";
 import {
   hashKey,
   type InfiniteData,
@@ -2539,9 +2540,11 @@ export function useAddChannelMember(orgId: string) {
  * from there too, or it would stay "sending…" next to the real one.
  */
 export function cacheMessage(qc: ReturnType<typeof useQueryClient>, orgId: string, landed: Message) {
+  const deleted = qc.getQueryData<Record<string, Message>>(deletionsKey(orgId, landed.channelId));
+  const latest = scrubDeletedMessages([landed], deleted)[0] ?? landed;
   // A run that handed work over before this message of it came: its lines go under it.
-  const handed = landed.agentRunId ? handedByRun.get(`${orgId}:${landed.agentRunId}`) : undefined;
-  const message = handed && !landed.handedWorks ? { ...landed, handedWorks: handed } : landed;
+  const handed = latest.agentRunId ? handedByRun.get(`${orgId}:${latest.agentRunId}`) : undefined;
+  const message = handed && !latest.handedWorks ? { ...latest, handedWorks: handed } : latest;
   const channelKey = keys.messages(orgId, message.channelId);
   const key = message.threadId ? keys.thread(orgId, message.channelId, message.threadId) : channelKey;
   const withoutLocal = (list: Message[] | undefined) =>
@@ -2567,6 +2570,155 @@ export function cacheMessage(qc: ReturnType<typeof useQueryClient>, orgId: strin
             : m,
         )
       : next;
+  });
+}
+
+/** The server makes the authorization decision using the permissions of the conversation. */
+export function mayDeleteMessage(
+  qc: QueryClient,
+  org: { id: string; permissions?: readonly string[] } | null | undefined,
+  meId: string | null,
+  message: Message,
+) {
+  if (!org || !meId || message.local || message.deletedAt) return false;
+  if (message.author.type === "person" && message.author.id === meId) return true;
+  if (org.permissions?.includes("administrator")) return true;
+  const channel = qc.getQueryData<Channel[]>(keys.channels(org.id))?.find((c) => c.id === message.channelId);
+  if (channel && (channel.can?.manage ?? org.permissions?.includes("manage_channels"))) return true;
+  return (
+    message.author.type === "agent" &&
+    qc
+      .getQueryData<DirectMessage[]>(keys.dms(org.id))
+      ?.some(
+        (dm) => dm.channelId === message.channelId && dm.with.type === "agent" && dm.with.id === message.author.id,
+      ) === true
+  );
+}
+
+/** Replaces every loaded copy, including a root shown in its own thread and replies previewed under a root. */
+export function cacheDeletedMessage(qc: QueryClient, orgId: string, deleted: Message) {
+  cacheDeletedMessages(qc, orgId, deleted.channelId, [deleted]);
+}
+
+function cacheDeletedMessages(qc: QueryClient, orgId: string, channelId: string, deleted: readonly Message[]) {
+  if (!deleted.length) return;
+  const ids = new Set(deleted.map((m) => m.id));
+  const tombstones = qc.setQueryData<Record<string, Message>>(deletionsKey(orgId, channelId), (previous) => ({
+    ...previous,
+    ...Object.fromEntries(deleted.map((m) => [m.id, m])),
+  }));
+  const scrub = (list: Message[]) => scrubDeletedMessages(list, tombstones);
+  const channelKey = ["org", orgId, "channel", channelId];
+  void qc.cancelQueries({ queryKey: channelKey, predicate: (q) => isMessageList(q.queryKey) });
+  qc.setQueriesData<Message[]>({ queryKey: channelKey, predicate: (q) => isMessageList(q.queryKey) }, (list) =>
+    Array.isArray(list) ? scrub(list) : list,
+  );
+  qc.setQueryData<{ pages: Message[]; done: boolean }>(keys.olderPages(orgId, channelId), (older) =>
+    older ? { ...older, pages: scrub(older.pages) } : older,
+  );
+  qc.setQueryData<MessagePin[]>(keys.pins(orgId, channelId), (pins) => pins?.filter((pin) => !ids.has(pin.messageId)));
+  for (const queryKey of [
+    channelKey,
+    keys.channels(orgId),
+    keys.dms(orgId),
+    keys.threads(orgId),
+    ["org", orgId, "search"],
+  ])
+    void qc.invalidateQueries({ queryKey });
+  for (const id of ids) {
+    qc.removeQueries({ queryKey: keys.messageCard(orgId, id) });
+  }
+}
+
+const deletionsKey = (orgId: string, channelId: string) => ["org", orgId, "message-deletions", channelId] as const;
+
+/** Older pages can arrive after the event or be held separately from the main query. */
+export function useRedactedPages(orgId: string, channelId: string, list: Message[]) {
+  const { data } = useQuery({
+    queryKey: deletionsKey(orgId, channelId),
+    queryFn: () => ({}) as Record<string, Message>,
+    enabled: false,
+  });
+  return useMemo(() => scrubDeletedMessages(list, data), [list, data]);
+}
+
+function scrubDeletedMessages(list: Message[], deleted: Record<string, Message> | undefined): Message[] {
+  if (!deleted) return list;
+  const scrub = (m: Message): Message => {
+    const latest = m.replies?.latest.map(scrub);
+    const replies = m.replies && latest ? { ...m.replies, latest } : undefined;
+    const tombstone = deleted[m.id];
+    if (tombstone) return replies ? { ...tombstone, replies } : tombstone;
+    if (!m.meta) return replies ? { ...m, replies } : m;
+    const { replyTo, quotes, ...rest } = m.meta;
+    const quotedId = (replyTo as { messageId?: string } | undefined)?.messageId;
+    const passages = Array.isArray(quotes)
+      ? quotes
+          .filter((q) => deleted[q?.source?.messageId])
+          .map((q) => q.text)
+          .filter((text) => typeof text === "string")
+      : [];
+    return {
+      ...m,
+      body: stripQuotedPassages(m.body, passages),
+      ...(replies ? { replies } : {}),
+      meta: {
+        ...rest,
+        ...((quotedId && deleted[quotedId]) || replyTo === undefined ? {} : { replyTo }),
+        ...(Array.isArray(quotes) ? { quotes: quotes.filter((q) => !deleted[q?.source?.messageId]) } : {}),
+      },
+    };
+  };
+  return list.map(scrub);
+}
+
+/** Revalidate every held ID, including older pages and the sources of quoted passages. */
+export async function reconcileMessageDeletions(api: ApiClient, qc: QueryClient, orgId: string, channelId: string) {
+  const prefix = ["org", orgId, "channel", channelId];
+  const ids = new Set<string>();
+  const add = (m: Message) => {
+    if (!m.local && !m.deletedAt) ids.add(m.id);
+    const reply = m.meta?.replyTo as { messageId?: string } | undefined;
+    if (reply?.messageId) ids.add(reply.messageId);
+    if (Array.isArray(m.meta?.quotes))
+      for (const quote of m.meta.quotes)
+        if (quote?.source?.kind === "message" && typeof quote.source.messageId === "string")
+          ids.add(quote.source.messageId);
+    m.replies?.latest.forEach(add);
+  };
+  for (const [, messages] of qc.getQueriesData<Message[]>({
+    queryKey: prefix,
+    predicate: (q) => isMessageList(q.queryKey),
+  }))
+    if (Array.isArray(messages)) messages.forEach(add);
+  qc.getQueryData<{ pages: Message[] }>(keys.olderPages(orgId, channelId))?.pages.forEach(add);
+  const pending = [...ids];
+  const pages: Promise<Message[]>[] = [];
+  for (let i = 0; i < pending.length; i += 100)
+    pages.push(api.chat.messages(orgId, channelId, { deletedIds: pending.slice(i, i + 100) }));
+  const settled = await Promise.allSettled(pages);
+  const deleted = settled.flatMap((page) => (page.status === "fulfilled" ? page.value.filter((m) => m.deletedAt) : []));
+  cacheDeletedMessages(qc, orgId, channelId, deleted);
+  if (settled.some((page) => page.status === "rejected"))
+    void qc.invalidateQueries({ queryKey: prefix, predicate: (q) => isMessageList(q.queryKey) });
+}
+
+export function reconcileWorkspaceDeletions(api: ApiClient, qc: QueryClient, orgId: string) {
+  const channels = new Set(
+    qc
+      .getQueryCache()
+      .findAll({ queryKey: ["org", orgId, "channel"] })
+      .flatMap(({ queryKey }) => (typeof queryKey[3] === "string" ? [queryKey[3]] : [])),
+  );
+  return Promise.all([...channels].map((channelId) => reconcileMessageDeletions(api, qc, orgId, channelId)));
+}
+
+export function useDeleteMessage(orgId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.chat.deleteMessage(orgId, id),
+    onSuccess: (deleted) => cacheDeletedMessage(qc, orgId, deleted),
   });
 }
 
@@ -2706,6 +2858,12 @@ export async function catchUpChannel(
   if (settled.some((r) => r.status === "rejected"))
     void qc.invalidateQueries({ queryKey: prefix, predicate: (q) => isMessageList(q.queryKey) });
   const got = settled.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
+  cacheDeletedMessages(
+    qc,
+    orgId,
+    channelId,
+    got.filter((m) => m.deletedAt),
+  );
   const known = idsInLists(qc, prefix);
   const added = got.filter((m) => !known.has(m.id));
   for (const m of added) cacheMessage(qc, orgId, m);
@@ -2773,6 +2931,7 @@ export function catchUpWorkspace(qc: QueryClient, full: boolean): Promise<unknow
   );
   return Promise.all([
     lists,
+    reconcileWorkspaceDeletions(api, qc, orgId),
     qc.refetchQueries(
       { type: "active", predicate: (q) => q.queryHash === ME_HASH || conversation(q.queryKey) || tabs(q.queryKey) },
       options,
@@ -8894,7 +9053,14 @@ export function dropNotification(qc: QC, orgId: string, id: string, keepDone = f
 }
 
 /** `notification.upserted` / `removed` / `counts` (user scope). */
+const deletedNotifications = new WeakMap<QC, BoundedMap<string, true>>();
+
 export function applyNotificationEvent(qc: QC, orgId: string, event: NotificationEvent) {
+  if (event.type === "notification.upserted") {
+    if (deletedNotifications.get(qc)?.has(`${orgId}:${event.notification.id}`)) return;
+    const before = knownNotification(qc, orgId, event.notification.id);
+    if (before && before.updatedAt > event.notification.updatedAt) return;
+  }
   if (event.type === "notification.upserted" && event.notification.kind === "join_request")
     void qc.invalidateQueries({ queryKey: keys.joinRequests(orgId) });
   // What waits on me changes with a waiting row coming or any row leaving (a count alone says nothing new).
@@ -8904,7 +9070,13 @@ export function applyNotificationEvent(qc: QC, orgId: string, event: Notificatio
     void qc.invalidateQueries({ queryKey: keys.waiting(orgId) }, { cancelRefetch: false });
   if (event.type === "notification.upserted") cacheNotification(qc, orgId, event.notification);
   else if (event.type === "notification.removed") {
-    dropNotification(qc, orgId, event.id, true);
+    if (event.deleted) {
+      const deleted = deletedNotifications.get(qc) ?? new BoundedMap<string, true>(500);
+      deleted.set(`${orgId}:${event.id}`, true);
+      deletedNotifications.set(qc, deleted);
+      void qc.cancelQueries({ queryKey: [...keys.notifications(orgId), "list"] });
+    }
+    dropNotification(qc, orgId, event.id, !event.deleted);
     // Marked done on another device: "Concluídas" gains it (one auto-resolved changes nothing there).
     void qc.invalidateQueries({ queryKey: keys.notificationList(orgId, "done") }, { cancelRefetch: false });
   } else {
@@ -9600,7 +9772,9 @@ const fileNoticeOf = (event: { type: string }) => {
  */
 export function applyUnreadEvent(qc: QueryClient, orgId: string, event: { type: string }) {
   const e = event as UnreadEvent;
-  if (e.type === "channel.activity") {
+  if (e.type === "channel.message_deleted") {
+    cacheDeletedMessage(qc, orgId, e.message);
+  } else if (e.type === "channel.activity") {
     // Said where no screen of this app listens (a list loaded ahead, on hover or at start, counts as fresh): that
     // conversation reads again when it is shown.
     if (!openScreens.get(qc)?.has(`${orgId}:${e.channelId}`))

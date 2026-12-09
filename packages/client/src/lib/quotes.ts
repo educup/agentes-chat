@@ -1,3 +1,7 @@
+import { quoteLines } from "@agenteschat/ui/markdown";
+
+export { quoteLines };
+
 /**
  * "Citar": a passage selected in a message or a document goes into the draft as Markdown quote lines at the caret,
  * with the caret on the line under it for the comment, and several accumulate in one draft. Where each passage came
@@ -26,13 +30,6 @@ export function quotePassage(raw: string): string {
     .trim();
   return text.length > QUOTE_CHARS ? `${text.slice(0, QUOTE_CHARS - 1).trimEnd()}…` : text;
 }
-
-/** Markdown quote lines: each line after "> ", a blank one as ">". */
-export const quoteLines = (passage: string) =>
-  passage
-    .split("\n")
-    .map((line) => (line.trim() ? `> ${line}` : ">"))
-    .join("\n");
 
 /**
  * The draft with the passage quoted at `caret`, on lines of its own (a blank line before it after other words), and

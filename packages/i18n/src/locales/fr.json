@@ -3152,6 +3152,9 @@
     "working_other": "{{count}} agents au travail"
   },
   "channel": {
+    "deleteMessage": "Supprimer le message",
+    "deleteMessageConfirm": "Supprimer ce message et ses pièces jointes non partagées pour tout le monde ? Le stockage versionné peut conserver les copies des fichiers, transcriptions et enregistrements pendant 30 jours.",
+    "messageDeleted": "Message supprimé",
     "teamStalled": "Équipe bloquée",
     "settingsNav": {
       "permissions": "Autorisations",

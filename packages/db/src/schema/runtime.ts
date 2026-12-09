@@ -167,6 +167,8 @@ export const agentRuns = pgTable(
      * prompt caches stay valid). See docs/adr/0015-tool-gateway-and-approvals.md.
      */
     transcript: jsonb().$type<Record<string, unknown>>(),
+    /** A deleted message could have entered this run's context. Its operational history is still available. */
+    contextRedactedAt: timestamp({ withTimezone: true }),
     /**
      * The transcript's small keys that say where the run stands, copied by the `agent_runs_state` trigger on every write
      * of the transcript (`RUN_STATE_KEYS` in the engine), so status reads never decompress it. Null on a run whose

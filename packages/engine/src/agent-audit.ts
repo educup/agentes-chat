@@ -7,7 +7,7 @@ import { serverUrlShown } from "./connectors/presets";
 import { cutText } from "./format";
 import { can, requirePermission } from "./organizations";
 import { MAKE_KEY_TOOL, REQUEST_SECRET_TOOL } from "./secrets";
-import { taskSeenSql } from "./task-access";
+import { channelReaderSql, taskSeenSql } from "./task-access";
 import { redactCredentials as masked } from "./tool-detail";
 import type { ToolOutput } from "./tools/types";
 import { visibleWikiPageIds } from "./wiki-links";
@@ -349,6 +349,8 @@ export async function listAudit(
     .where(
       and(
         eq(auditLog.orgId, orgId),
+        sql`(${auditLog.action} <> 'message.deleted' or ${auditLog.actorId} = ${actorId}
+          or ${channelReaderSql(sql`${auditLog.channelId}`, sql`${actorId}::text`)})`,
         filter.actorType ? eq(auditLog.actorType, filter.actorType) : undefined,
         filter.actorId ? eq(auditLog.actorId, filter.actorId) : undefined,
         filter.via

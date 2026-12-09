@@ -7489,6 +7489,15 @@
       "other": "{{count}} agents working"
     }
   },
+  "channel.deleteMessage": {
+    "value": "Delete message"
+  },
+  "channel.deleteMessageConfirm": {
+    "value": "Delete this message and its unshared attachments for everyone? Versioned storage may keep copies of files, transcripts and recordings for 30 days."
+  },
+  "channel.messageDeleted": {
+    "value": "Message deleted"
+  },
   "channel.teamStalled": {
     "value": "Team stalled"
   },

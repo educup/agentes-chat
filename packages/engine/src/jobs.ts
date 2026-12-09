@@ -111,6 +111,7 @@ import {
 } from "./machine-tasks";
 import { WAKE_OVERDUE_JOB, wakeOverdue } from "./machine-wake";
 import { isMediaAfterReply, isMediaOnly } from "./media";
+import { cleanDeletedMessage, MESSAGE_CLEANUP_JOB } from "./message-deletion";
 import { getMessage, type Message, referencedOf } from "./messages";
 import { checkMissionDone } from "./mission-delivery";
 import { onMissionTaskEnded, syncMissionFiles } from "./mission-sync";
@@ -993,6 +994,18 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
     "secret.discard": async (job) => {
       if (!deps.sandbox) throw new Error("Computer secret cleanup is unavailable");
       await discardClosedSecret(deps.sandbox, orgOf(job), String(job.payload.requestId));
+    },
+    [MESSAGE_CLEANUP_JOB]: async (job) => {
+      const { id, files, clipId } = job.payload;
+      await cleanDeletedMessage(
+        { db: deps.db, pubsub: deps.pubsub, blobs: deps.artifacts?.blobs ?? deps.voice?.blobs },
+        orgOf(job),
+        {
+          id: String(id),
+          files: Array.isArray(files) ? files.filter((file): file is string => typeof file === "string") : [],
+          ...(typeof clipId === "string" ? { clipId } : {}),
+        },
+      );
     },
     "search.index": async (job) => {
       if (!deps.search) return;

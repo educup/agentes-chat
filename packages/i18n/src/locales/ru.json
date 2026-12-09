@@ -3267,6 +3267,9 @@
     "working_other": "{{count}} агента работают"
   },
   "channel": {
+    "deleteMessage": "Удалить сообщение",
+    "deleteMessageConfirm": "Удалить сообщение и необщие вложения у всех? Хранилище версий может сохранять копии файлов, расшифровок и записей 30 дней.",
+    "messageDeleted": "Сообщение удалено",
     "teamStalled": "Команда стоит",
     "settingsNav": {
       "permissions": "Права",

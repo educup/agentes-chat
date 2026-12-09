@@ -3,6 +3,7 @@ import {
   and,
   type Database,
   desc,
+  type Executor,
   eq,
   gt,
   gte,
@@ -17,10 +18,12 @@ import {
   sql,
 } from "@agenteschat/db";
 import { decidableBySql } from "./approvals";
+import { UUID } from "./authority";
+import { isConfidential } from "./confidential";
 import { NotFoundError, ValidationError } from "./errors";
 import { publishUserEvent } from "./events";
 import { queueLiveActivity } from "./live-activity-queue";
-import { type PreviewMeta, snippetOf } from "./message-preview";
+import { type PreviewMeta, readableBody, snippetOf } from "./message-preview";
 import { noticeOn, noticePrefsOf, readNoticePrefs } from "./notice-prefs";
 import { listMemberships, requirePermission } from "./organizations";
 import { enqueuePush } from "./push";
@@ -405,6 +408,10 @@ export interface NotificationSource {
   codeSessionId?: string;
   /** Channel name, thread title, issue title, topic title, mission or routine name, widget or board title. */
   label?: string;
+  /** Root whose title or excerpt supplies the label. The write resolves it under the message lock. */
+  labelMessageId?: string;
+  /** Revision from which a message producer computed the latest text. Checked before publishing the row. */
+  messageEditedAt?: string | null;
 }
 
 export interface NotificationLatest {
@@ -659,7 +666,7 @@ export async function notify(deps: NotificationDeps, input: NotifyInput): Promis
   const out: NotificationView[] = [];
   for (const member of members) {
     const { userId } = member;
-    const row = await upsertOne(deps, input, userId);
+    const row = await storeNotification(deps, input, userId);
     if (!row) continue;
     const view = notificationView(row);
     out.push(view);
@@ -680,9 +687,41 @@ export async function notify(deps: NotificationDeps, input: NotifyInput): Promis
   return out;
 }
 
-async function upsertOne(deps: NotificationDeps, input: NotifyInput, userId: string): Promise<Row | null> {
-  const { db } = deps;
-  const now = nowOf(deps);
+async function storeNotification(deps: NotificationDeps, input: NotifyInput, userId: string): Promise<Row | null> {
+  const { messageId, labelMessageId, messageEditedAt } = input.source;
+  const ids = [...new Set([messageId, labelMessageId].filter((id): id is string => !!id && UUID.test(id)))];
+  if (!ids.length) return upsertOne(deps.db, input, userId, nowOf(deps));
+  return deps.db.transaction(async (tx) => {
+    const { messages, threads } = schema;
+    const locked = await tx
+      .select()
+      .from(messages)
+      .where(and(eq(messages.orgId, input.orgId), inArray(messages.id, ids)))
+      .orderBy(messages.id)
+      .for("share");
+    const message = locked.find((row) => row.id === messageId);
+    if (
+      messageId &&
+      UUID.test(messageId) &&
+      (!message ||
+        message.deletedAt ||
+        (messageEditedAt !== undefined && (message.editedAt?.toISOString() ?? null) !== messageEditedAt))
+    )
+      return null;
+    const root = locked.find((row) => row.id === labelMessageId);
+    let label = input.source.label;
+    if (root && !root.deletedAt && !isConfidential(root.meta)) {
+      const [thread] = await tx
+        .select({ title: threads.title })
+        .from(threads)
+        .where(and(eq(threads.orgId, input.orgId), eq(threads.rootMessageId, root.id)));
+      label = thread?.title || notificationSnippet(readableBody(root.body, root.meta), 80) || label;
+    }
+    return upsertOne(tx, { ...input, source: { ...input.source, label } }, userId, nowOf(deps));
+  });
+}
+
+async function upsertOne(db: Executor, input: NotifyInput, userId: string, now: Date): Promise<Row | null> {
   const source = compact(input.source) as Record<string, unknown>;
   const latest = compact(input.latest ?? {}) as Record<string, unknown>;
   const fresh = () =>

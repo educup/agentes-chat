@@ -1,6 +1,8 @@
 import {
+  type ApiClient,
   ApiError,
   type Channel,
+  cacheDeletedMessage,
   cachePinned,
   channelsQuery,
   type DirectMessage,
@@ -9,6 +11,7 @@ import {
   keys,
   type Message,
   type Mission,
+  mayDeleteMessage,
   messageLiveRef,
   type ReactionCount,
   resolvedOf,
@@ -39,7 +42,7 @@ import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tansta
 import type { TFunction } from "i18next";
 import { type ReactNode, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { StyleSheet, View } from "react-native";
+import { Alert, StyleSheet, View } from "react-native";
 import { serverUrl } from "@/lib/server";
 import { useOrg } from "@/providers/org";
 import {
@@ -113,6 +116,28 @@ export interface MessageActionHands {
   pin: ReturnType<typeof usePinMessage>["mutate"];
   /** Resolves a comment on a picture, a video or a PDF, or opens it again (`useResolveComment`, ADR 0208). */
   resolve: ReturnType<typeof useResolveComment>["mutate"];
+  confirmDelete?: (message: Message) => void;
+}
+
+export function confirmMessageDeletion(
+  hands: Pick<MessageActionHands, "t" | "toast" | "qc" | "orgId">,
+  api: ApiClient,
+  message: Message,
+) {
+  const { t, toast, qc, orgId } = hands;
+  Alert.alert(t("channel.deleteMessage"), t("channel.deleteMessageConfirm"), [
+    { text: t("common.cancel"), style: "cancel" },
+    {
+      text: t("channel.deleteMessage"),
+      style: "destructive",
+      onPress: () => {
+        void api.chat
+          .deleteMessage(orgId, message.id)
+          .then((deleted) => cacheDeletedMessage(qc, orgId, deleted))
+          .catch((error: unknown) => toast({ title: errorText(t, error), icon: "x" }));
+      },
+    },
+  ]);
 }
 
 /**
@@ -129,10 +154,27 @@ export function useMessageActions(context: MessageActionsContext, close: (then?:
   const dir = useRowDirectory();
   const toast = useToast();
   const qc = useQueryClient();
+  const api = useApi();
+  const { org } = useOrg();
   const toggle = useToggleReaction(orgId, context.message.id).mutate;
   const pin = usePinMessage(orgId).mutate;
   const resolve = useResolveComment(orgId).mutate;
-  return messageActionsOf(context, close, { t, orgId, meId, dir, toast, qc, toggle, pin, resolve });
+  return messageActionsOf(context, close, {
+    t,
+    orgId,
+    meId,
+    dir,
+    toast,
+    qc,
+    toggle,
+    pin,
+    resolve,
+    ...(mayDeleteMessage(qc, org, meId, context.message)
+      ? {
+          confirmDelete: (message) => close(() => confirmMessageDeletion({ t, toast, qc, orgId }, api, message)),
+        }
+      : {}),
+  });
 }
 
 /**
@@ -339,7 +381,19 @@ export function messageActionsOf(
         ]
       : []),
   ];
-  const groups = [answer, keep, rest].filter((g) => g.length > 0);
+  const remove: MessageAction[] = hands.confirmDelete
+    ? [
+        {
+          key: "delete",
+          icon: "trash",
+          symbol: "trash",
+          danger: true,
+          label: t("channel.deleteMessage"),
+          onPress: () => hands.confirmDelete?.(m),
+        },
+      ]
+    : [];
+  const groups = [answer, keep, rest, remove].filter((g) => g.length > 0);
   return { text, react, groups };
 }
 

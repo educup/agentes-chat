@@ -14,6 +14,7 @@ import {
   eq,
   gte,
   inArray,
+  isNotNull,
   isNull,
   not,
   or,
@@ -3438,14 +3439,36 @@ export async function restoreArtifact(deps: ArtifactDeps, userId: string, orgId:
 }
 
 /** Removes these versions' blobs and rows (the artifact row stays as a tombstone). */
-async function dropVersions(deps: ArtifactDeps, list: { version: VersionRow; orgId: string }[]) {
+async function dropVersions(
+  deps: Pick<ArtifactDeps, "db" | "blobs">,
+  list: { version: VersionRow; orgId: string }[],
+  retry = false,
+) {
+  let dropped = 0;
   for (const { version: v, orgId } of list) {
-    const store = await deps.blobs.forConfig(orgId, v.storageConfigId).catch(() => null);
-    await store?.delete(v.blobKey).catch(() => undefined);
-    await store?.delete(transcriptKey(v.blobKey)).catch(() => undefined);
-    await deps.db.delete(artifactVersions).where(eq(artifactVersions.id, v.id));
+    try {
+      const store = await deps.blobs.forConfig(orgId, v.storageConfigId);
+      await store.delete(v.blobKey);
+      await store.delete(transcriptKey(v.blobKey));
+      await deps.db.delete(artifactVersions).where(eq(artifactVersions.id, v.id));
+      dropped++;
+    } catch (error) {
+      // Keep the key for the next sweep, or let the message cleanup job retry sooner.
+      if (retry) throw error;
+    }
   }
-  return list.length;
+  return dropped;
+}
+
+/** Only files already removed by message deletion. Each version stays recorded until storage confirms removal. */
+export async function purgeMessageArtifacts(deps: Pick<ArtifactDeps, "db" | "blobs">, orgId: string, ids: string[]) {
+  if (!ids.length) return;
+  const versions = await deps.db
+    .select({ version: artifactVersions, orgId: artifacts.orgId })
+    .from(artifactVersions)
+    .innerJoin(artifacts, eq(artifacts.id, artifactVersions.artifactId))
+    .where(and(eq(artifacts.orgId, orgId), inArray(artifacts.id, ids), isNotNull(artifacts.deletedAt)));
+  await dropVersions(deps, versions, true);
 }
 
 /**

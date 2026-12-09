@@ -3267,6 +3267,9 @@
     "working_other": "{{count}} agentów pracuje"
   },
   "channel": {
+    "deleteMessage": "Usuń wiadomość",
+    "deleteMessageConfirm": "Usunąć tę wiadomość i jej nieudostępnione załączniki u wszystkich? Magazyn z wersjonowaniem może przechowywać kopie plików, transkrypcji i nagrań przez 30 dni.",
+    "messageDeleted": "Wiadomość usunięta",
     "teamStalled": "Zespół stoi",
     "settingsNav": {
       "permissions": "Uprawnienia",

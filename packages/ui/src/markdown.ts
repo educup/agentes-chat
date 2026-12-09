@@ -1,5 +1,30 @@
 import { EVERYONE_WORDS } from "@agenteschat/i18n/everyone";
 
+/** A passage copied by the chat composer, including the marker on an empty quote line. */
+export const quoteLines = (passage: string) =>
+  passage
+    .split("\n")
+    .map((line) => (line.trim() ? `> ${line}` : ">"))
+    .join("\n");
+
+/** Remove only complete Markdown quote lines that match a recorded passage. */
+export function stripQuotedPassages(body: string, passages: readonly string[]): string {
+  for (const passage of passages) {
+    if (!passage) continue;
+    const quote = quoteLines(passage);
+    for (let at = body.indexOf(quote); at >= 0; ) {
+      const end = at + quote.length;
+      if ((at === 0 || body[at - 1] === "\n") && (end === body.length || body[end] === "\n")) {
+        body = body.slice(0, at) + body.slice(end + 1);
+        at = body.indexOf(quote, at);
+      } else {
+        at = body.indexOf(quote, at + 1);
+      }
+    }
+  }
+  return body;
+}
+
 /**
  * The parsing half of a small, safe Markdown renderer for chat messages and
  * artifact documents: headings, paragraphs, lists, quotes, rules, GFM tables,

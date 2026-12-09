@@ -973,6 +973,7 @@ const MessageBase = z.object({
     .object({ type: z.enum(["person", "agent", "app"]), id: z.string().nullable() })
     .openapi({ description: "`app`: an integration app (ADR 0251); its name, color and sender are in `meta.app`." }),
   body: z.string(),
+  deletedAt: z.string().optional(),
   mentionedAgentIds: z.array(z.uuid()),
   mentionedUserIds: z.array(z.string()).openapi({ description: "People mentioned by handle who are in the channel." }),
   agentRunId: z.uuid().nullable(),

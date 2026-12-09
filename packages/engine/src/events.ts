@@ -142,6 +142,7 @@ export type ChannelEvent =
       /** With `message` left out: the person who wrote it (null for an agent), so their typing line ends with it. */
       authorUserId?: string | null;
     }
+  | { type: "message.deleted"; channelId: string; message: MessageView }
   /** An agent run changed state (`running` = typing indicator). */
   | {
       type: "agent.run";

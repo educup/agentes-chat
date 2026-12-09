@@ -70,6 +70,7 @@ export function auditActorName(t: TFunction, row: AuditRow): string | null {
 
 /** "Usou o Gmail", "Criou uma tarefa", "Aprovou um pedido", "Criou uma rotina". */
 export function auditPhrase(t: TFunction, row: AuditRow, locale?: string): string {
+  if (row.action === "message.deleted") return t("channel.messageDeleted");
   if (row.action === TOOL_CALL) {
     const kind = auditStr(row.details.kind);
     const connector = auditStr(row.details.connector);

@@ -15,6 +15,7 @@ const meta = {
       route: "/org/$orgId/c/$channelId",
       files: [
         "components/MessageFeedback.tsx",
+        "components/MessageMore.tsx",
         "components/SaveToWiki.tsx",
         "components/TableCard.tsx",
         "components/MessageReceipts.tsx",
@@ -60,6 +61,35 @@ export const SaveToWiki: StoryObj = filesScreen(ENG, {
     });
     await userEvent.click(await page().findByRole("menuitem", { name: "Save to wiki" }, { timeout: 5000 }));
     await dialogOpen();
+  },
+});
+
+/** Confirmation for removing a message and its unshared attachments from everyone's view. */
+export const DeleteMessage: StoryObj = screen(ENG, {
+  play: async () => {
+    const row = await hoverMessage(/login has been answering/);
+    await userEvent.click(await row.findByRole("button", { name: "More message actions", exact: true }), {
+      pointerEventsCheck: 0,
+    });
+    await userEvent.click(await page().findByRole("menuitem", { name: "Delete message" }));
+    await dialogOpen("Delete message");
+  },
+});
+
+const withDeletedMessage = edited((s) => {
+  const message = s.messages.find((m) => m.id === "m-1");
+  if (message) {
+    message.deletedAt = NOW.toISOString();
+    message.body = "";
+    message.meta = {};
+    message.author.id = null;
+  }
+});
+
+export const DeletedMessage: StoryObj = screen(ENG, {
+  state: withDeletedMessage,
+  play: async () => {
+    await expect(await page().findByText("Message deleted")).toBeVisible();
   },
 });
 

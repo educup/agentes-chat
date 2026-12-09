@@ -130,6 +130,7 @@ import {
   registerRunAbort,
   registerTurnAbort,
   rerouteBurst,
+  stopRun,
   unregisterRunAbort,
   unregisterTurnAbort,
 } from "./cancel";
@@ -259,6 +260,7 @@ import { kickParkedWakes } from "./dispatch";
 import { isAgentOnlyDm } from "./dms";
 import {
   BudgetExceededError,
+  ConflictError,
   codedErrorMessage,
   dataExceptionMessage,
   MissingCredentialError,
@@ -1668,6 +1670,10 @@ async function executeRunInner(
     getChannelCached(db, run.orgId, run.channelId),
     topLevel ? getMessage(db, run.orgId, run.triggerMessageId) : Promise.resolve(null),
   ]);
+  if (run.contextRedactedAt || topTrigger?.deletedAt) {
+    await stopRun(deps, run.orgId, run, firstChannel?.kind ?? null, { type: "system", reason: "message_deleted" });
+    return;
+  }
   let channelRow = firstChannel;
   // Asked by the root of a confidential thread (ADR 0190): every message of such a thread carries the mark, so the
   // thread's row is read only for a message that carries it (a marked message can also sit outside such a thread).
@@ -2216,7 +2222,7 @@ async function executeRunInner(
             .select()
             .from(schema.messages)
             .where(and(eq(schema.messages.orgId, run.orgId), eq(schema.messages.id, run.triggerMessageId)))
-            .then(embedEarly),
+            .then((rows) => (rows[0]?.deletedAt ? rows : embedEarly(rows))),
     deps.tools ? deps.tools.granted(ctx, heldBack) : Promise.resolve([]),
     needsContext && agent && !agent.archivedAt
       ? agentAiState({ db, gateway: deps.gateway, machines: deps.machines }, agent, run)
@@ -2235,6 +2241,10 @@ async function executeRunInner(
     tools = welcomeOnly(presentTools(granted, isSensitive, ctx.loadedGroups));
   };
   const trigger = triggerRows[0];
+  if (trigger?.deletedAt) {
+    await stopRun(deps, run.orgId, run, channelRow?.kind ?? null, { type: "system", reason: "message_deleted" });
+    return;
+  }
   // A welcome to a newcomer (`member_joined`): a light turn, words or a pass, no tools.
   const welcoming =
     (trigger?.meta as { notice?: { kind?: unknown } } | null | undefined)?.notice?.kind === "member_joined";
@@ -2460,6 +2470,10 @@ async function executeRunInner(
   // Started by a routine: its answer carries the routine (the app shows a small tag on the
   // agent's message, since the routine's own call isn't shown), and it may end in silence.
   const triggerMessage = trigger ?? topTrigger ?? (await getMessage(db, run.orgId, run.triggerMessageId));
+  if (triggerMessage?.deletedAt) {
+    await stopRun(deps, run.orgId, run, channelRow?.kind ?? null, { type: "system", reason: "message_deleted" });
+    return;
+  }
   const triggerNotice = (triggerMessage?.meta?.notice as { kind?: unknown } | undefined)?.kind;
   const wokenByResult = triggerNotice === "proposal_result" || triggerNotice === "wait_result";
   /** Woken by a person's first delivery (`first-delivery.ts`): its replies carry `meta.firstDelivery`. */
@@ -3450,8 +3464,23 @@ async function executeRunInner(
   const shuttingDown = () => signal.aborted && isShutdown(signal.reason);
   const isCanceled = async () => {
     if (aborted()) return true;
-    const [row] = await db.select({ status: agentRuns.status }).from(agentRuns).where(eq(agentRuns.id, run.id));
-    return row?.status === "canceled";
+    const [row] = await db
+      .select({
+        status: agentRuns.status,
+        contextRedactedAt: agentRuns.contextRedactedAt,
+        deletedTrigger: sql<boolean>`exists (select 1 from ${schema.messages} m
+        where m.org_id = ${agentRuns.orgId} and m.id = ${agentRuns.triggerMessageId} and m.deleted_at is not null)`,
+      })
+      .from(agentRuns)
+      .where(eq(agentRuns.id, run.id));
+    if (row?.status === "canceled") return true;
+    if (!row?.deletedTrigger && !row?.contextRedactedAt) return false;
+    await stopRun(deps, run.orgId, run, channelRow?.kind ?? null, { type: "system", reason: "message_deleted" }).catch(
+      (error: unknown) => {
+        if (!(error instanceof ConflictError) || error.code !== "run_finished") throw error;
+      },
+    );
+    return true;
   };
   /**
    * The run was canceled (the row is already `canceled`): post what the agent
@@ -3469,6 +3498,13 @@ async function executeRunInner(
     const stop = personStopOf(row?.error);
     const by = stop?.userId ?? null;
     const stopStep = { reason: "canceled", byUserId: by, ...(stop?.agentId ? { byAgentId: stop.agentId } : {}) };
+    if (row?.error === "message_deleted") {
+      await addRunStep(db, run, "error", stopStep);
+      await publishChannelEvent(deps.pubsub, event("canceled"));
+      await finished("canceled");
+      await redispatchPending("canceled");
+      return;
+    }
     if (run.background) {
       if (partial.trim() && t.messages.at(-1)?.role !== "assistant")
         t.messages.push({ role: "assistant", content: [{ type: "text", text: partial.trim() }] });

@@ -263,37 +263,49 @@ export async function assessThread(
   const resolved = answer.resolved === true;
   const mayTitle = !row || row.title === null || row.titleAuto;
 
-  // The row is created on first need; the update re-checks state and a person's title in the same statement.
-  await db
-    .insert(threads)
-    .values({ orgId, channelId: root.channelId, rootMessageId: root.id })
-    .onConflictDoNothing({ target: [threads.orgId, threads.rootMessageId] });
-  const lastAt = sql`(select x.created_at from ${messages} x where x.id = ${last.id}::uuid and x.org_id = ${orgId}::uuid)`;
-  const updated = await db
-    .update(threads)
-    .set({
-      ...(title && mayTitle
-        ? {
-            title: sql`case when ${threads.title} is null or ${threads.titleAuto} then ${title} else ${threads.title} end`,
-            titleAuto: sql`${threads.title} is null or ${threads.titleAuto}`,
-          }
-        : {}),
-      resolvedSuggestedAt: resolved ? lastAt : null,
-      updatedAt: new Date(),
-    })
-    .where(and(eq(threads.orgId, orgId), eq(threads.rootMessageId, root.id), eq(threads.state, "open")))
-    .returning({ title: threads.title, titleAuto: threads.titleAuto });
-  const saved = updated[0];
-  if (!saved) return null;
-  // A range thread's root shows its title in the channel: kept in step.
-  if (title && saved.titleAuto && saved.title === title && root.meta.threadStart) {
-    await db
-      .update(messages)
+  const saved = await db.transaction(async (tx) => {
+    const ids = [root.id, ...replies.map((reply) => reply.id)];
+    const sources = await tx
+      .select({ id: messages.id, body: messages.body, deletedAt: messages.deletedAt })
+      .from(messages)
+      .where(and(eq(messages.orgId, orgId), inArray(messages.id, ids)))
+      .orderBy(messages.id)
+      .for("update");
+    // An assessment already sent to the model must not replace a title after one of its sources was removed.
+    if (
+      sources.length !== ids.length ||
+      sources.some((m) => m.deletedAt) ||
+      sources.find((m) => m.id === root.id)?.body !== root.body
+    )
+      return null;
+    await tx
+      .insert(threads)
+      .values({ orgId, channelId: root.channelId, rootMessageId: root.id })
+      .onConflictDoNothing({ target: [threads.orgId, threads.rootMessageId] });
+    const [updated] = await tx
+      .update(threads)
       .set({
-        meta: sql`jsonb_set(${messages.meta}, '{threadStart,title}', ${JSON.stringify(title)}::jsonb)`,
+        ...(title && mayTitle
+          ? {
+              title: sql`case when ${threads.title} is null or ${threads.titleAuto} then ${title} else ${threads.title} end`,
+              titleAuto: sql`${threads.title} is null or ${threads.titleAuto}`,
+            }
+          : {}),
+        resolvedSuggestedAt: resolved ? last.createdAt : null,
+        updatedAt: new Date(),
       })
-      .where(and(eq(messages.id, root.id), eq(messages.orgId, orgId)));
-  }
+      .where(and(eq(threads.orgId, orgId), eq(threads.rootMessageId, root.id), eq(threads.state, "open")))
+      .returning({ title: threads.title, titleAuto: threads.titleAuto });
+    // A range thread's root shows its title in the channel.
+    if (title && updated?.titleAuto && updated.title === title && root.meta.threadStart) {
+      await tx
+        .update(messages)
+        .set({ meta: sql`jsonb_set(${messages.meta}, '{threadStart,title}', ${JSON.stringify(title)}::jsonb)` })
+        .where(and(eq(messages.id, root.id), eq(messages.orgId, orgId)));
+    }
+    return updated;
+  });
+  if (!saved) return null;
   const changed = (title && saved.title === title && title !== row?.title) || resolved !== !!row?.resolvedSuggestedAt;
   if (changed) {
     await publishChannelEvent(deps.pubsub, {
