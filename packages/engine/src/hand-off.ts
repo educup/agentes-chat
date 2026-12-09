@@ -176,24 +176,39 @@ export async function deliverRoutineReport(
       // Its words join a post no run of today's names (ADR 0283 §5): checked like a new message, the post keeps who it
       // was checked for, and the database verifies the edit as this run's (`asEditingRun`).
       const checked = await gateMessage(tx, { orgId: run.orgId, channelId: brief.deliverTo.channelId, runId: run.id });
-      const [message] = await asEditingRun(tx, run.id, () =>
-        tx
-          .update(messages)
-          .set({
-            body: `${today.body}\n\n${text.trim()}`,
-            meta: {
-              ...today.meta,
-              ...(artifacts.length > 0 ? { artifacts } : {}),
-              ...(relays ? { readOutside: true } : {}),
-            },
-            ...(checked
-              ? { audience: sql`personal_audience_both(${messages.audience}, ${`{${checked.join(",")}}`}::text[])` }
-              : {}),
-            editedAt: new Date(),
-          })
-          .where(and(eq(messages.orgId, run.orgId), eq(messages.id, today.id), eq(messages.createdAt, today.createdAt)))
-          .returning(),
-      );
+      // A post already holding words (ADR 0283 §5) keeps them out of its row: the new words are appended to its held
+      // body by the same write that checks its audience and its size (`heldAppend`); past the size, a post of its own.
+      const heldPost = Boolean(today.audience);
+      const addToToday = () =>
+        asEditingRun(tx, run.id, () =>
+          tx
+            .update(messages)
+            .set({
+              ...(heldPost ? {} : { body: `${today.body}\n\n${text.trim()}` }),
+              meta: {
+                ...today.meta,
+                ...(artifacts.length > 0 ? { artifacts } : {}),
+                ...(relays ? { readOutside: true } : {}),
+                ...(heldPost ? { heldAppend: text.trim(), heldAppendMax: ROUTINE_POST_MAX } : {}),
+              },
+              ...(checked
+                ? { audience: sql`personal_audience_both(${messages.audience}, ${`{${checked.join(",")}}`}::text[])` }
+                : {}),
+              editedAt: new Date(),
+            })
+            .where(
+              and(eq(messages.orgId, run.orgId), eq(messages.id, today.id), eq(messages.createdAt, today.createdAt)),
+            )
+            .returning(),
+        );
+      const [message] = heldPost
+        ? await tx
+            .transaction(() => addToToday())
+            .catch((error: unknown) => {
+              if (String((error as { cause?: Error })?.cause?.message ?? error).includes("held_too_long")) return [];
+              throw error;
+            })
+        : await addToToday();
       if (message) {
         await enqueueIndex(tx, { orgId: run.orgId, kind: "message", sourceId: message.id });
         await tx.update(routineRuns).set({ messageId: message.id }).where(eq(routineRuns.id, brief.routineRunId));

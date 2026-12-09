@@ -89,3 +89,14 @@ CREATE OR REPLACE FUNCTION run_absorb_into(p_run uuid, p jsonb) RETURNS void LAN
   where r.id = p_run and ((run_absorb(r, p)).personal_audience is distinct from r.personal_audience
     or (run_absorb(r, p)).absorbed_origins is distinct from r.absorbed_origins)
 $$;
+--> statement-breakpoint
+-- ADR 0283 §13: a held message's sources stay on its row, as ids (phase 2's allowlist, `held_meta_rule`, extended:
+-- the paths of a question's or note's sources and of an answer's, each a uuid or `unknown`), so the run that takes it
+-- still absorbs them (`run_provenance_of`) and an external agent's read still checks them. Phase 2's rule is kept
+-- whole under another name and asked for every other path.
+-- deploy-safe: renamed and replaced in the same migration; only the database's own redaction calls it, by name
+ALTER FUNCTION held_meta_rule(text) RENAME TO held_meta_rule_core;--> statement-breakpoint
+CREATE OR REPLACE FUNCTION held_meta_rule(p text) RETURNS text LANGUAGE sql IMMUTABLE AS $$
+  select coalesce('{"consultation.origins[].channelId":"uuid","consultation.origins[].messageId":"uuid","consultation.origins[].unknown":"bool","origins[].channelId":"uuid","origins[].messageId":"uuid","origins[].unknown":"bool"}'::jsonb ->> p,
+    held_meta_rule_core(p))
+$$;

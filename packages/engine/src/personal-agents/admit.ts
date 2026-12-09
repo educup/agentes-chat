@@ -1,7 +1,7 @@
 import { type Executor, rowsOf, type SQL, schema, sql } from "@agenteschat/db";
 import { anchorsOfRun } from "./consultation-audience";
 import { heldWordsForRun } from "./held-text";
-import { absorbMessages, absorbRuns } from "./provenance";
+import { absorbMessages, absorbRuns, messageCarriesMoreSql, runCarriesMoreSql } from "./provenance";
 import { audienceOfAnchors } from "./reach";
 
 /*
@@ -64,11 +64,12 @@ export async function admitHeld(
   // Producers that kept other conversations' sources (ADR 0283 §13): read, they are absorbed too. The same statement.
   const sourced = new Set<string>();
   if (producers.length > 0) {
+    const more = runCarriesMoreSql(sql.raw("r"));
     const rows = rowsOf<{ id: string; audience: string[] | null; sourced: boolean | string }>(
-      await db.execute(sql`select r.id, r.personal_audience as audience, r.absorbed_origins is not null as sourced
+      await db.execute(sql`select r.id, r.personal_audience as audience, ${more} as sourced
         from ${schema.agentRuns} r
         where r.org_id = ${orgId}::uuid and r.id = any(${`{${producers.join(",")}}`}::uuid[])
-          and (r.personal_audience is not null or r.absorbed_origins is not null)`),
+          and (r.personal_audience is not null or ${more})`),
     );
     for (const r of rows) {
       if (r.audience) kept.set(r.id, r.audience);
@@ -99,8 +100,8 @@ export async function admitHeld(
     }
   }
   // What it reads, it absorbs: every admitted source that carries a provenance (held words, or other conversations'
-  // sources: ADR 0283 §13), its message and its
-  // producing run, in the reader's transaction. Its own words are its own; a source that carries nothing costs nothing.
+  // sources: ADR 0283 §13), its message and its producing run, in the reader's transaction. Its own words are its own;
+  // a source that carries nothing costs nothing.
   const carrying = new Set([
     ...held.map((h) => h.id),
     ...sources.flatMap((s) =>
@@ -134,7 +135,7 @@ export async function admitHeldMessages(
   if (wanted.length === 0) return new Set();
   const rows = rowsOf<{ id: string; audience: string[] | null; run_id: string | null; sourced: boolean | string }>(
     await db.execute(sql`select m.id, m.audience, m.agent_run_id as run_id,
-        (m.meta ? 'consultation' or m.meta ? 'origins') as sourced from ${schema.messages} m
+        ${messageCarriesMoreSql(sql.raw("m"))} as sourced from ${schema.messages} m
       where m.org_id = ${orgId}::uuid and m.id = any(${`{${wanted.join(",")}}`}::uuid[])`),
   );
   const admitted = await admitHeld(

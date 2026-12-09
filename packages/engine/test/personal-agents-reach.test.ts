@@ -39,6 +39,7 @@ import {
   type ToolContext,
   type ToolSource,
 } from "../src";
+import { createSetStatusToolSource } from "../src/agent-status";
 import { agentsDmReads } from "../src/agents-dm-reads";
 import { insertVersion, personalAgentReadsFiles } from "../src/artifacts";
 import { findFreeTime } from "../src/calendar";
@@ -1866,7 +1867,6 @@ describe("round 6: held words are stored out of band, read through two doors (AD
     expect(stored?.body).toBe("");
     expect(JSON.stringify(stored?.meta)).not.toContain("segredo-42");
     expect(stored?.audience).not.toBeNull();
-    expect((stored?.meta.card as { kind?: string } | undefined)?.kind).toBe("summary");
     const listed = await listMessages(f.db, w.carla.id, f.org.id, w.finance.id);
     const shown = listed.find((m) => m.id === reply.id);
     expect(shown?.body).toBe("o segredo-42 do orçamento");
@@ -2016,9 +2016,7 @@ describe("round 7 (ADR 0283 §13)", () => {
     });
     const stored = await getMessage(f.db, f.org.id, held.id);
     expect(stored?.meta).toEqual({
-      card: { kind: "summary" },
       artifacts: [{ id: fileId, version: 2 }],
-      tool: { args: {} },
       notice: { kind: "agent_note", refs: { runId: fileId } },
       readOutside: true,
     });
@@ -2093,5 +2091,76 @@ describe("round 7 (ADR 0283 §13)", () => {
     expect(await outcome(set([...readers, w.dora.id]))).toContain("personal_agent.audience_kept");
     const [kept] = await f.db.select().from(schema.messages).where(eq(schema.messages.id, held.id));
     expect(kept?.audience).toEqual(readers);
+  });
+});
+
+describe("round 8 (ADR 0283 §13)", () => {
+  const everyoneIn = (channelId: string) => audienceOfAnchors(f.db, f.org.id, [channelId]);
+
+  test("a held run's tool that would write its words elsewhere is refused with a typed error; reading still works", async () => {
+    f = await setup();
+    const w = await world();
+    const ctx = await runOf(f.agent.id, w.bruno.id, w.finance.id, "@dev");
+    await absorb(f.db, f.org.id, ctx.runId, { audience: await everyoneIn(w.finance.id) });
+    const status = await use([createSetStatusToolSource()], ctx, "set_status", {
+      text: "o segredo do mês",
+      emoji: "🔒",
+    });
+    expect(status.isError).toBe(true);
+    expect(status.data?.code).toBe("personal_agent.tool_refused");
+    const read = await use(contextTools(), ctx, "read_conversation", {});
+    expect(read.data?.code).not.toBe("personal_agent.tool_refused");
+  });
+
+  test("another run's work brief leaves out a work a held run is part of", async () => {
+    f = await setup();
+    const w = await world();
+    const held = await runOf(f.agent.id, w.bruno.id, w.finance.id, "@dev trabalhe");
+    const anchor = await say(w.bruno.id, w.finance.id, "trabalho");
+    const [work] = await f.db
+      .insert(schema.agentWorks)
+      .values({
+        orgId: f.org.id,
+        agentId: f.agent.id,
+        channelId: w.finance.id,
+        anchorMessageId: anchor.id,
+        ownThread: false,
+        title: "segredo-55 do trimestre",
+        status: "live",
+        how: "auto",
+        lastUpdateAt: new Date(),
+      })
+      .returning();
+    await f.db
+      .update(schema.agentRuns)
+      .set({ workId: work?.id, personalAudience: await everyoneIn(w.finance.id) })
+      .where(eq(schema.agentRuns.id, held.runId));
+    const other = await runOf(f.agent.id, w.bruno.id, w.finance.id, "@dev e aí?");
+    const run = (await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, other.runId)))[0];
+    if (!run) throw new Error("no run");
+    const { workBrief } = await import("../src/works");
+    expect(JSON.stringify(await workBrief(f.db, run))).not.toContain("segredo-55");
+  });
+
+  test("a held row's meta keeps allowlisted paths with known values only: no free branch, no free leaf", async () => {
+    f = await setup();
+    const w = await world();
+    const runId = crypto.randomUUID();
+    const held = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.finance.id,
+      author: { type: "agent", agentId: w.dot.id, runId: null, hop: 1, stretchId: null },
+      body: "x",
+      audience: await everyoneIn(w.finance.id),
+      meta: {
+        tool: { args: { reason: "cliente-reservado" } },
+        items: [{ id: runId, label: "cliente-reservado" }],
+        notice: { kind: "cliente-reservado", refs: { runId, status: "cliente-reservado", note: "cliente-reservado" } },
+        workEnd: { id: runId, status: "done" },
+      },
+    });
+    const stored = await getMessage(f.db, f.org.id, held.id);
+    expect(stored?.meta).toEqual({ notice: { refs: { runId } }, workEnd: { id: runId, status: "done" } });
+    expect(JSON.stringify(stored)).not.toContain("cliente-reservado");
   });
 });

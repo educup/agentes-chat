@@ -388,3 +388,93 @@ test("a held routine run that hands off with wake_me wakes it with a notice held
   expect(notice?.body).toBe("");
   expect(JSON.stringify(notice?.meta)).not.toContain("checkout");
 });
+
+test("a held routine run that fails keeps only its error code in the record, closed normally or reconciled", async () => {
+  f = await setup({ handOff: true, reply: () => ({ chunks: ["Nada novo."] }) });
+  const routine = await channelRoutine(f, { prompt: "Vigie os erros." });
+  await runRoutineNow(routineDeps(f), f.owner.id, f.org.id, routine.id);
+  await drainOutbox(f.db, f.handlers);
+  const [done] = await f.db.select().from(schema.routineRuns);
+  const [agentRun] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.background, true));
+  if (!done || !agentRun) throw new Error("no routine run");
+  const base = done;
+  const source = agentRun;
+  const { audienceOfAnchors } = await import("../src/personal-agents/reach");
+  const readers = await audienceOfAnchors(f.db, f.org.id, [f.general.id]);
+  const { endRoutineRun, reapRoutineRuns } = await import("../src/routine-ledger");
+  let opened = 0;
+  /** A routine run still open, on a held agent run that failed with words in its error. */
+  async function openHeld() {
+    const [run] = await f.db
+      .insert(schema.agentRuns)
+      .values({
+        orgId: f.org.id,
+        agentId: source.agentId,
+        channelId: source.channelId,
+        threadRootId: source.threadRootId,
+        triggerMessageId: crypto.randomUUID(),
+        trigger: source.trigger,
+        hop: 0,
+        background: true,
+        status: "failed",
+        error: "provider said: o segredo-91 do cliente",
+        personalAudience: readers,
+        updatedAt: new Date(Date.now() - 3_600_000),
+      })
+      .returning();
+    const [rr] = await f.db
+      .insert(schema.routineRuns)
+      .values({
+        ...base,
+        id: crypto.randomUUID(),
+        at: new Date(base.at.getTime() + ++opened * 60_000),
+        status: "started",
+        finishedAt: null,
+        summary: "",
+        agentRunId: run?.id,
+      })
+      .returning();
+    if (!rr) throw new Error("no routine run");
+    return rr;
+  }
+  const normal = await openHeld();
+  await endRoutineRun(
+    { db: f.db },
+    { orgId: f.org.id, routineId: routine.id, routineRunId: normal.id },
+    { status: "failed", code: "provider_error", detail: "o segredo-91 do cliente" },
+  );
+  const reconciled = await openHeld();
+  await reapRoutineRuns({ db: f.db });
+  const rows = await f.db.select().from(schema.routineRuns);
+  const summaryOf = (id: string) => rows.find((r) => r.id === id)?.summary ?? null;
+  expect(summaryOf(normal.id)).toBe("provider_error");
+  expect(rows.find((r) => r.id === reconciled.id)?.status).toBe("failed");
+  expect(summaryOf(reconciled.id)).not.toContain("segredo");
+});
+
+test("two held reports the same day: the second adds to the first's held words, never replaces them", async () => {
+  holding = null;
+  const said = ["Primeiro: 41 testes passaram.", "Segundo: 43 testes passaram."];
+  let n = 0;
+  f = await setup({
+    handOff: true,
+    reply: (req) => {
+      if (!isRoutine(req)) return { chunks: ["Não devia rodar."] };
+      if (seen(req).includes("Posted.") || seen(req).includes("Added")) return { chunks: ["Ok."] };
+      void holdRoutineRun(f.general.id);
+      return { chunks: [], toolUses: [{ name: "hand_off", input: { message: said[n++] } }] };
+    },
+  });
+  const routine = await channelRoutine(f, { prompt: "Rode os testes." });
+  for (const _ of said) {
+    holding = null;
+    await runRoutineNow(routineDeps(f), f.owner.id, f.org.id, routine.id);
+    await drainOutbox(f.db, f.handlers);
+  }
+  const posts = (await messagesIn(f, f.general.id)).filter((m) => m.meta.routine);
+  expect(posts).toHaveLength(1);
+  const { listMessages } = await import("../src");
+  const shown = (await listMessages(f.db, f.owner.id, f.org.id, f.general.id)).find((m) => m.id === posts[0]?.id);
+  expect(shown?.body).toContain("Primeiro: 41");
+  expect(shown?.body).toContain("Segundo: 43");
+});

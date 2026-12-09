@@ -217,46 +217,54 @@ $$;--> statement-breakpoint
 CREATE OR REPLACE FUNCTION personal_audience_both(a text[], b text[]) RETURNS text[] LANGUAGE sql IMMUTABLE AS $$
   select case when a is null then b when b is null then a else array(select k from unnest(a) k where k = any(b)) end
 $$;--> statement-breakpoint
--- ADR 0283 §5: what of a held message's meta stays in its row, by an explicit allowlist of structural fields with
--- validated values: its shape (objects and arrays), ids under `id`, `…Id` and `…Ids` keys (letters, digits, `_` and `-`
--- only), enums under the keys below (lower-case codes), numbers under the counters below, and booleans. Every other
--- value (a notice's words, a title, a file name, a URL, a tool's arguments) is dropped here and kept only in
--- `message_held_text`.
-CREATE OR REPLACE FUNCTION held_meta_redacted(m jsonb, field text DEFAULT NULL) RETURNS jsonb
+-- ADR 0283 §5: what of a held message's meta stays in its row: an explicit allowlist of paths, each with the only
+-- values it takes (a uuid, an id of letters, digits, `_` and `-`, a whole number, a boolean, or one of a known set of
+-- codes). `notice.refs` keeps its `…Id` and `…Ids` keys; `[]` is an array's elements. Every other path is dropped from
+-- the row, whole branches with it (a tool's arguments, a card's text, a title, a file name, a URL), and kept only in
+-- `message_held_text`. The migration's backfill uses the same function.
+CREATE OR REPLACE FUNCTION held_meta_rule(p text) RETURNS text LANGUAGE sql IMMUTABLE AS $$
+  select coalesce(
+    '{"consultation.id":"uuid","agentNote.runId":"uuid","agentNote.mention":"bool","agentNote.headsUp":"bool","notice.kind":"enum:agent_note|channel_work|code_session|consult_reply|first_delivery|follow_up|github_check|github_event|hand_off|joined|left|member_joined|poll_result|proposal_result|routine_handoff|run_stopped|talker_reply|wait_result|wake_skipped|work_check_in|work_follow_up","notice.refs.*Id":"id","notice.refs.*Ids[]":"id","notice.refs.status":"enum:answered|failed|expired|canceled|done|open|withheld|stopped|live|queued","notice.refs.kind":"enum:question|note","workEnd.id":"uuid","workEnd.status":"enum:done|failed|canceled","workUpdate.id":"uuid","workUpdate.seq":"int","longWork.id":"uuid","longWork.auto":"bool","routine.id":"uuid","routine.runId":"uuid","replyTo.messageId":"uuid","handedReport.fromMessageId":"uuid","stoppedRunIds[]":"uuid","continuedRunId":"uuid","continuedFromRunId":"uuid","continuedByUserId":"id","canceled.byUserId":"id","canceled.continuedRunId":"uuid","canceled.continuedByUserId":"id","artifacts[].id":"uuid","artifacts[].version":"int","questionId":"uuid","approvalId":"uuid","bodyCode":"enum:action_approvals|autonomy_digest|autonomy_loop|autonomy_proposal|issue_taken|issue_work_start|machine_access_requested|mission_auto_approved|mission_command|mission_inbox|mission_plan|mission_plan_changed|mission_review|moved_on|rule_conflict|rule_spread|work_auto_moved|work_auto_update","readOutside":"bool","confidential":"bool","talker":"bool","silent":"bool","movedOn":"bool"}'::jsonb ->> p,
+    case when p ~ '^notice\.refs\.[A-Za-z]+Id$' then '{"consultation.id":"uuid","agentNote.runId":"uuid","agentNote.mention":"bool","agentNote.headsUp":"bool","notice.kind":"enum:agent_note|channel_work|code_session|consult_reply|first_delivery|follow_up|github_check|github_event|hand_off|joined|left|member_joined|poll_result|proposal_result|routine_handoff|run_stopped|talker_reply|wait_result|wake_skipped|work_check_in|work_follow_up","notice.refs.*Id":"id","notice.refs.*Ids[]":"id","notice.refs.status":"enum:answered|failed|expired|canceled|done|open|withheld|stopped|live|queued","notice.refs.kind":"enum:question|note","workEnd.id":"uuid","workEnd.status":"enum:done|failed|canceled","workUpdate.id":"uuid","workUpdate.seq":"int","longWork.id":"uuid","longWork.auto":"bool","routine.id":"uuid","routine.runId":"uuid","replyTo.messageId":"uuid","handedReport.fromMessageId":"uuid","stoppedRunIds[]":"uuid","continuedRunId":"uuid","continuedFromRunId":"uuid","continuedByUserId":"id","canceled.byUserId":"id","canceled.continuedRunId":"uuid","canceled.continuedByUserId":"id","artifacts[].id":"uuid","artifacts[].version":"int","questionId":"uuid","approvalId":"uuid","bodyCode":"enum:action_approvals|autonomy_digest|autonomy_loop|autonomy_proposal|issue_taken|issue_work_start|machine_access_requested|mission_auto_approved|mission_command|mission_inbox|mission_plan|mission_plan_changed|mission_review|moved_on|rule_conflict|rule_spread|work_auto_moved|work_auto_update","readOutside":"bool","confidential":"bool","talker":"bool","silent":"bool","movedOn":"bool"}'::jsonb ->> 'notice.refs.*Id'
+      when p ~ '^notice\.refs\.[A-Za-z]+Ids\[\]$' then '{"consultation.id":"uuid","agentNote.runId":"uuid","agentNote.mention":"bool","agentNote.headsUp":"bool","notice.kind":"enum:agent_note|channel_work|code_session|consult_reply|first_delivery|follow_up|github_check|github_event|hand_off|joined|left|member_joined|poll_result|proposal_result|routine_handoff|run_stopped|talker_reply|wait_result|wake_skipped|work_check_in|work_follow_up","notice.refs.*Id":"id","notice.refs.*Ids[]":"id","notice.refs.status":"enum:answered|failed|expired|canceled|done|open|withheld|stopped|live|queued","notice.refs.kind":"enum:question|note","workEnd.id":"uuid","workEnd.status":"enum:done|failed|canceled","workUpdate.id":"uuid","workUpdate.seq":"int","longWork.id":"uuid","longWork.auto":"bool","routine.id":"uuid","routine.runId":"uuid","replyTo.messageId":"uuid","handedReport.fromMessageId":"uuid","stoppedRunIds[]":"uuid","continuedRunId":"uuid","continuedFromRunId":"uuid","continuedByUserId":"id","canceled.byUserId":"id","canceled.continuedRunId":"uuid","canceled.continuedByUserId":"id","artifacts[].id":"uuid","artifacts[].version":"int","questionId":"uuid","approvalId":"uuid","bodyCode":"enum:action_approvals|autonomy_digest|autonomy_loop|autonomy_proposal|issue_taken|issue_work_start|machine_access_requested|mission_auto_approved|mission_command|mission_inbox|mission_plan|mission_plan_changed|mission_review|moved_on|rule_conflict|rule_spread|work_auto_moved|work_auto_update","readOutside":"bool","confidential":"bool","talker":"bool","silent":"bool","movedOn":"bool"}'::jsonb ->> 'notice.refs.*Ids[]' end)
+$$;--> statement-breakpoint
+CREATE OR REPLACE FUNCTION held_meta_redacted(m jsonb, path text DEFAULT '') RETURNS jsonb
   LANGUAGE plpgsql IMMUTABLE AS $$
 DECLARE
   out jsonb;
   k text;
   v jsonb;
   kept jsonb;
+  rule text;
+  s text;
 BEGIN
   IF m IS NULL THEN RETURN NULL; END IF;
   CASE jsonb_typeof(m)
     WHEN 'object' THEN
       out := '{}'::jsonb;
       FOR k, v IN SELECT * FROM jsonb_each(m) LOOP
-        kept := held_meta_redacted(v, k);
+        kept := held_meta_redacted(v, CASE WHEN path = '' THEN k ELSE path || '.' || k END);
         IF kept IS NOT NULL THEN out := out || jsonb_build_object(k, kept); END IF;
       END LOOP;
+      -- A branch with nothing allowed in it goes whole; the row's own meta stays an object.
+      IF out = '{}'::jsonb AND path <> '' THEN RETURN NULL; END IF;
       RETURN out;
     WHEN 'array' THEN
-      RETURN coalesce((SELECT jsonb_agg(x) FROM (SELECT held_meta_redacted(e, field) x FROM jsonb_array_elements(m) e) a
-        WHERE x IS NOT NULL), '[]'::jsonb);
-    WHEN 'string' THEN
-      IF field IS NULL THEN RETURN NULL; END IF;
-      IF (field = 'id' OR field ~ '[a-z](Id|Ids)$') AND (m #>> '{}') ~ '^[A-Za-z0-9_-]{1,64}$' THEN RETURN m; END IF;
-      IF field = ANY (ARRAY['kind', 'status', 'code', 'type', 'reason', 'mode', 'how', 'state', 'phase', 'role', 'via',
-          'origin', 'level', 'outcome', 'rule', 'bodyCode', 'polarity', 'decision', 'signal'])
-        AND (m #>> '{}') ~ '^[a-z0-9_.:-]{1,64}$' THEN
-        RETURN m;
-      END IF;
-      RETURN NULL;
-    WHEN 'number' THEN
-      RETURN CASE WHEN field = ANY (ARRAY['seq', 'count', 'version', 'hop', 'n', 'index', 'total', 'look'])
-        THEN m ELSE NULL END;
-    WHEN 'boolean' THEN
-      RETURN m;
+      out := coalesce((SELECT jsonb_agg(x) FROM (SELECT held_meta_redacted(e, path || '[]') x
+        FROM jsonb_array_elements(m) e) a WHERE x IS NOT NULL), '[]'::jsonb);
+      RETURN CASE WHEN out = '[]'::jsonb THEN NULL ELSE out END;
     ELSE
+      rule := held_meta_rule(path);
+      IF rule IS NULL THEN RETURN NULL; END IF;
+      s := m #>> '{}';
+      IF rule = 'bool' THEN RETURN CASE WHEN jsonb_typeof(m) = 'boolean' THEN m END; END IF;
+      IF rule = 'int' THEN RETURN CASE WHEN jsonb_typeof(m) = 'number' AND s ~ '^[0-9]{1,9}$' THEN m END; END IF;
+      IF jsonb_typeof(m) <> 'string' THEN RETURN NULL; END IF;
+      IF rule = 'uuid' THEN
+        RETURN CASE WHEN s ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN m END;
+      END IF;
+      IF rule = 'id' THEN RETURN CASE WHEN s ~ '^[A-Za-z0-9_-]{1,64}$' THEN m END; END IF;
+      IF rule LIKE 'enum:%' THEN RETURN CASE WHEN s = ANY (string_to_array(substr(rule, 6), '|')) THEN m END; END IF;
       RETURN NULL;
   END CASE;
 END $$;--> statement-breakpoint
@@ -336,6 +344,15 @@ BEGIN
         full_meta := CASE WHEN NEW.meta ? k THEN full_meta || jsonb_build_object(k, NEW.meta -> k) ELSE full_meta - k END;
       END IF;
     END LOOP;
+  END IF;
+  -- Words added to a held post (a routine's report of the day, `heldAppend`): appended to its held body in this write,
+  -- within `heldAppendMax`, never rebuilt from the row's empty body.
+  IF full_meta ? 'heldAppend' THEN
+    full_body := concat_ws(E'\n\n', nullif(full_body, ''), full_meta ->> 'heldAppend');
+    IF full_meta ? 'heldAppendMax' AND length(full_body) > (full_meta ->> 'heldAppendMax')::int THEN
+      RAISE EXCEPTION 'personal_agent.held_too_long' USING ERRCODE = 'P0001';
+    END IF;
+    full_meta := full_meta - 'heldAppend' - 'heldAppendMax';
   END IF;
   INSERT INTO message_held_text (message_id, org_id, body, meta, updated_at)
     VALUES (NEW.id, NEW.org_id, full_body, full_meta, now())

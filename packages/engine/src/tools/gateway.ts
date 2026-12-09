@@ -55,6 +55,8 @@ import { cutMarked, cutText, inertJson, inertLinks, pgSafeJson, pgSafeText } fro
 import { gitVerbOf } from "../git/hosts/refs";
 import { mergeReposOfCall, recordMergeDone, reposOfGithubCall } from "../git/repos";
 import { recordRead } from "../outbound";
+import { storedAudience } from "../personal-agents/reach";
+import { BOUNDED_TOOL_REFUSAL, boundedPolicyOf } from "../personal-agents/tool-policy";
 import { ownerOnlyPerson, personalLostNote } from "../personal-use";
 import { relayedRefusal, routineCreatorOf } from "../requester";
 import { isRightHand, RIGHT_HAND_NOT_OFFERED } from "../right-hand";
@@ -1573,6 +1575,18 @@ export function createToolGateway(deps: {
       // asks would have lifted.
       if (sealed?.connectionIds && !lockAllows(tool, sealed.connectionIds, asksOut)) {
         return finish(confidentialRefusal(), "refused");
+      }
+      // A run held to an audience (ADR 0283 §13): a tool that would write its words where that audience isn't kept is
+      // refused before anything runs or asks a person (`boundedPolicyOf`; unlisted and connected apps' tools too).
+      if (
+        ctx.runId &&
+        boundedPolicyOf(tool) === "refuse-when-bounded" &&
+        (await storedAudience(ctx.db, ctx.orgId, ctx.runId))
+      ) {
+        return finish(
+          { content: BOUNDED_TOOL_REFUSAL, isError: true, data: { code: "personal_agent.tool_refused" } },
+          "refused",
+        );
       }
       // What a run of such a thread types on a card (a question, a poll, an approval's reason and detail) is shown
       // as formatted text: no address in it may be a link, since a click on one could carry the words out.

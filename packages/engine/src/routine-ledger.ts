@@ -327,12 +327,14 @@ async function finishRoutineRow(deps: LedgerDeps, ref: RoutineRunRef, end: Routi
       summary: record ? record : sql`case when ${reported} then ${routineRuns.summary} else '' end`,
     };
   } else {
-    // A failure keeps its detail; a stop keeps who stopped it (the app shows "Stopped by …").
+    // A failure keeps its detail; a stop keeps who stopped it (the app shows "Stopped by …"). A held run's failure keeps
+    // only its code (ADR 0283 §13): its detail may repeat what it read. Normal and reconciled closes both end here.
     const note = end.status === "failed" ? end.detail?.slice(0, 500) : (end.byUserId ?? undefined);
+    const kept = end.status === "failed" ? sql`case when ${held} then ${end.code ?? ""} else ${note ?? ""} end` : note;
     set = {
       status: sql`case when ${reported} then 'reported' else ${end.status} end`,
       code: sql`case when ${reported} then ${routineRuns.code} else ${end.code} end`,
-      ...(note ? { summary: sql`case when ${reported} then ${routineRuns.summary} else ${note} end` } : {}),
+      ...(note ? { summary: sql`case when ${reported} then ${routineRuns.summary} else ${kept} end` } : {}),
     };
   }
   const [row] = await deps.db

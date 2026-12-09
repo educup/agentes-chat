@@ -1,5 +1,18 @@
 import type { PubSub } from "@agenteschat/adapters";
-import { and, asc, type Database, desc, type Executor, eq, gte, inArray, isNull, schema, sql } from "@agenteschat/db";
+import {
+  and,
+  asc,
+  type Database,
+  desc,
+  type Executor,
+  eq,
+  gte,
+  inArray,
+  isNull,
+  rowsOf,
+  schema,
+  sql,
+} from "@agenteschat/db";
 import { serverText } from "@agenteschat/i18n";
 import type { AppLocale } from "@agenteschat/i18n/locale";
 import { plainLines } from "@agenteschat/ui/markdown";
@@ -1640,7 +1653,17 @@ export const WORK_BRIEF_HEADING = "# Your background work here";
  * answer a person about one at once (its title, plan, updates and latest steps) and to pass a change on.
  */
 export async function workBrief(db: Executor, run: Pick<AgentRun, "orgId" | "agentId" | "channelId" | "id">) {
-  const list = await liveWorksHere(db, run);
+  const live = await liveWorksHere(db, run);
+  if (live.length === 0) return null;
+  // A work a held run is part of (ADR 0283 §13): its title, plan, updates and steps are its words, handed to no other
+  // run this way.
+  const heldWorks = new Set(
+    rowsOf<{ work_id: string }>(
+      await db.execute(sql`select distinct r.work_id from agent_runs r
+        where r.work_id = any(${`{${live.map((w) => w.id).join(",")}}`}::uuid[]) and r.personal_audience is not null`),
+    ).map((r) => r.work_id),
+  );
+  const list = live.filter((w) => !heldWorks.has(w.id));
   if (list.length === 0) return null;
   const now = new Date();
   const lines = await Promise.all(
