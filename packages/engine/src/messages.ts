@@ -58,6 +58,7 @@ import {
 } from "./live/conversation";
 import { wakeForRuns } from "./machine-wake";
 import { isMediaAfterReply, isStickerMood, type MessageMedia, mediaOf, mediaSettings, type StickerMood } from "./media";
+import { mentionTokens } from "./mention-tokens";
 import { type MessageMemory, memoriesFor } from "./message-memories";
 import { readableBody, voiceOf } from "./message-preview";
 import { agentOnlyNoticeSql, quietNoticeSql } from "./notices";
@@ -417,11 +418,7 @@ function decisionOf(strategy: string | undefined, authorUserId: string | null): 
 
 /** `@handle` tokens in a message, lower-cased and de-duplicated. Emails (`a@b.c`) are not mentions. */
 export function parseMentionHandles(body: string): string[] {
-  const found = new Set<string>();
-  for (const match of body.matchAll(/(^|[^\w@.])@([a-zA-Z0-9][a-zA-Z0-9_-]{1,31})(?![\w@-])/g)) {
-    if (match[2]) found.add(match[2].toLowerCase());
-  }
-  return [...found];
+  return [...new Set(mentionTokens(body).map((mention) => mention.handle))];
 }
 
 /** Code and links, as the apps show them (a fence nobody closed runs to the end): what stands there stays as written. */

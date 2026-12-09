@@ -15,6 +15,7 @@ import { ACCOUNT_CONTACT_JOB, saveAccountContact } from "./account-contacts";
 import { AGENT_IMAGES_CLEAN_JOB, cleanAgentImages } from "./agent-image";
 import { AGENT_MEDIA_JOB, enqueueAgentMedia, maybeSendAgentMedia } from "./agent-media";
 import { AGENT_QUALITY_JOB, measureAgentQuality } from "./agent-quality";
+import { currentHandles } from "./agents";
 import { ACCOUNT_OPENED_JOB } from "./ai-accounts/serves";
 import { aiConnectIntent, type ConnectIntent } from "./ai-intent";
 import { orgHasAi } from "./ai-status";
@@ -111,6 +112,7 @@ import {
 } from "./machine-tasks";
 import { WAKE_OVERDUE_JOB, wakeOverdue } from "./machine-wake";
 import { isMediaAfterReply, isMediaOnly } from "./media";
+import { mentionTokens } from "./mention-tokens";
 import { getMessage, type Message, referencedOf } from "./messages";
 import { checkMissionDone } from "./mission-delivery";
 import { onMissionTaskEnded, syncMissionFiles } from "./mission-sync";
@@ -420,10 +422,21 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
         answeredBy(message),
       ]);
       try {
+        const tokens = mentionTokens(message.body);
+        const written = [...new Set(tokens.map((token) => token.handle))];
+        const current = await currentHandles(deps.db, message.orgId, written);
+        // The message already selected the target IDs. Resolve the spelling once, then attach offsets to those IDs.
+        const idsByHandle = new Map(others.map((target) => [target.handle, target.id]));
+        const idsBySpelling = new Map(written.map((handle, i) => [handle, idsByHandle.get(current[i] ?? handle)]));
+        const mentions = tokens.flatMap((token) => {
+          const agentId = idsBySpelling.get(token.handle);
+          return agentId ? [{ agentId, at: token.at }] : [];
+        });
         const out = await mentionNeedsNothing(judge, {
           orgId: message.orgId,
           agentId: message.authorAgentId,
           body: message.body,
+          mentions,
           author: author ? `@${author.handle}` : "agent",
           answering,
           targets: others.map((t) => ({ agentId: t.id, handle: t.handle, name: t.name, role: t.role || null })),
