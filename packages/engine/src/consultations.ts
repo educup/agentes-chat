@@ -52,6 +52,7 @@ import { messageLink } from "./message-links";
 import { getMessage, insertMessage, type Message, type MessageView, messageView, withMessageDetails } from "./messages";
 import type { Notice } from "./notices";
 import { notifyAgentUnreached } from "./notification-producers";
+import { BusyJobError } from "./outbox";
 import { runReadOutsideById } from "./outside";
 import { heldMessageSql } from "./personal-agents/admit";
 import { ownersAgentByHandle } from "./personal-agents/consult";
@@ -1770,6 +1771,9 @@ async function handBack(
       );
     // It goes back inside that answer: reported (I3), whether or not this run reads it too.
     await tx.update(agentConsultations).set({ reportedAt: new Date() }).where(eq(agentConsultations.id, closed.id));
+    // The answer is now part of what this run owes: it keeps the audience it was checked for (ADR 0283 §13), so
+    // what goes on from it is held to that audience as the answer is, read or not.
+    if (audience) await absorb(tx, asker.orgId, asker.id, { audience });
   }
   const notice = consultationNotice(closed, handle, {
     hidden: await keptFromPeople(tx, closed),
@@ -1918,6 +1922,9 @@ async function goOnBetween(deps: Deps, asker: AgentRun) {
       forRunId: asker.id,
       after: asker,
       wake: false,
+      // The run that goes on carries where the earlier run's words and every result it brings came from (ADR 0283
+      // §13): the run it starts or joins keeps them, with what the notice says.
+      origins: await originsOfRuns(tx, asker.orgId, [asker.id, ...back.map((r) => r.targetRunId)]),
     });
     const out = await startOrJoinRun(tx, written.message, asker.agentId, "dm", { after: asker });
     if (!out) return null;
@@ -2542,7 +2549,27 @@ export async function settleExternalAnswer(
   if (now.kind === "note" && !onTime) return null;
   // The late window by the post's own time too, never by when this job ran.
   if (post.createdAt.getTime() > now.expiresAt.getTime() + EXTERNAL_LATE_ANSWER_MS) return null;
-  return answerLate(deps, now, answer);
+  return answerLate(deps, now, answer, input.messageId);
+}
+
+/** A late answer waits this long for an on-time one still being settled (`onTimeAnswerQueued`). */
+const ON_TIME_FIRST_MS = 5_000;
+
+/**
+ * Whether another post of the consulted agent, made by the deadline, is still queued to settle this question
+ * (ADR 0283 §13): it is the answer, whichever job the worker took first.
+ */
+async function onTimeAnswerQueued(tx: Executor, row: AgentConsultationRow, exceptMessageId: string) {
+  const [found] = rowsOf<{ id: string }>(
+    await tx.execute(sql`select o.id from ${outbox} o
+      join ${messages} m on m.org_id = o.org_id and m.id = (o.payload ->> 'messageId')::uuid
+      where o.org_id = ${row.orgId}::uuid and o.kind = ${EXTERNAL_ANSWER_JOB}
+        and o.status in ('pending', 'processing') and o.payload ->> 'consultationId' = ${row.id}
+        and o.payload ->> 'messageId' <> ${exceptMessageId} and m.deleted_at is null
+        and m.created_at <= ${row.expiresAt.toISOString()}::timestamptz
+      limit 1`),
+  );
+  return found !== undefined;
 }
 
 /**
@@ -2550,10 +2577,19 @@ export async function settleExternalAnswer(
  * compare-and-set), and told to the asking agent as a `consult_reply` notice where it asked, which wakes it there for
  * the same person; asked from an agents' DM, whose answer already went back, it is only written there.
  */
-async function answerLate(deps: Deps, row: AgentConsultationRow, answer: string) {
+async function answerLate(deps: Deps, row: AgentConsultationRow, answer: string, messageId: string) {
   const out = await deps.db.transaction(async (tx) => {
     // The audience lock first, then the row (ADR 0283 §5).
     await lockAudience(tx, row.orgId);
+    // An on-time answer still being settled is the answer: this one waits for it, and then finds the question answered
+    // (the job handed back, its tries kept).
+    await tx
+      .select({ id: agentConsultations.id })
+      .from(agentConsultations)
+      .where(eq(agentConsultations.id, row.id))
+      .for("update");
+    if (await onTimeAnswerQueued(tx, row, messageId))
+      throw new BusyJobError("an on-time answer to this question settles first", ON_TIME_FIRST_MS);
     const [late] = await tx
       .update(agentConsultations)
       .set({

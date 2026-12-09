@@ -80,10 +80,12 @@ CREATE OR REPLACE FUNCTION run_provenance_combine(a jsonb, b jsonb) RETURNS json
     || (case when a ? 'origins' or b ? 'origins'
       then jsonb_build_object('origins', run_origins_union(a->'origins', b->'origins')) else '{}'::jsonb end)
 $$;--> statement-breakpoint
--- Absorbs `p` into the run `p_run`: one statement, written only when it changes something.
+-- Absorbs `p` into the run `p_run`: one statement, written only when it changes something. Both properties are
+-- computed from the row the UPDATE locks (`r`, re-read after a concurrent writer commits), never from a second read:
+-- two absorptions at once each keep the other's narrowing and sources.
 CREATE OR REPLACE FUNCTION run_absorb_into(p_run uuid, p jsonb) RETURNS void LANGUAGE sql AS $$
-  update agent_runs r set personal_audience = n.personal_audience, absorbed_origins = n.absorbed_origins
-  from (select (run_absorb(x, p)).* from agent_runs x where x.id = p_run) n
-  where r.id = p_run and (n.personal_audience is distinct from r.personal_audience
-    or n.absorbed_origins is distinct from r.absorbed_origins)
+  update agent_runs r set personal_audience = (run_absorb(r, p)).personal_audience,
+    absorbed_origins = (run_absorb(r, p)).absorbed_origins
+  where r.id = p_run and ((run_absorb(r, p)).personal_audience is distinct from r.personal_audience
+    or (run_absorb(r, p)).absorbed_origins is distinct from r.absorbed_origins)
 $$;

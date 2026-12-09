@@ -94,6 +94,18 @@ const behaviors: Record<string, Behavior> = {
       (entry === "packages/engine/src/consultations.ts#afterClose/publishDelivery(dynamic):1" ||
         entry === "packages/engine/src/consultations.ts#afterClose/publishChannelEvent(agent.consulted):1"),
   },
+  "personal-external-parked-worker": {
+    file: external,
+    title: "a parked delivery waits through the worker without spending its tries, and goes once restored",
+    covers: ({ surface, entry }) => surface === "background-delivery" && entry === "mcp_event.deliver",
+  },
+  "external-consultation-late": {
+    file: external,
+    title: "unanswered in 15 minutes the asker is told so; a late answer within a day reaches it, once",
+    covers: ({ surface, entry }) =>
+      surface === "event-publisher" && entry.startsWith("packages/engine/src/consultations.ts#answerLate/"),
+    boundary: () => "deliverNoticeToRun",
+  },
   "personal-external-deliveries": {
     file: external,
     title:
@@ -101,7 +113,6 @@ const behaviors: Record<string, Behavior> = {
     covers: ({ surface, entry }) =>
       surface === "background-delivery" &&
       (entry === "external_agent.webhook" ||
-        entry === "mcp_event.deliver" ||
         entry === "packages/engine/src/external-agents/webhook.ts#res/dispatchCallback:1"),
     boundary: () => "personalOwnerActive",
   },
@@ -121,18 +132,12 @@ const behaviors: Record<string, Behavior> = {
   "external-consultation-expiry": {
     file: external,
     title: "an answer posted in time is the answer: the sweep waits for it and never turns it into a late one",
-    covers: ({ surface, entry }) =>
-      (surface === "background-delivery" && entry === "external_agent.answer") ||
-      (surface === "event-publisher" && entry.startsWith("packages/engine/src/consultations.ts#answerLate/")),
-    boundary: () => "deliverNoticeToRun",
+    covers: ({ surface, entry }) => surface === "background-delivery" && entry === "external_agent.answer",
   },
   "external-consultation-answers": {
     file: external,
     title: "an explicit reply answers exactly the question it names; a plain post only the one open question",
-    covers: ({ surface, entry }) =>
-      (surface === "background-delivery" && entry === "external_agent.answer") ||
-      (surface === "event-publisher" && entry.startsWith("packages/engine/src/consultations.ts#answerLate/")),
-    boundary: () => "deliverNoticeToRun",
+    covers: ({ surface, entry }) => surface === "background-delivery" && entry === "external_agent.answer",
   },
   "integration-messages": {
     file: "apps/server/test/integration-apps.test.ts",

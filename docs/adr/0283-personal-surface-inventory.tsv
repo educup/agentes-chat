@@ -49,7 +49,7 @@ background-delivery	machine.task_done	personal-safe	guard:channelActivityForView
 background-delivery	machine.task_start_check	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
 background-delivery	machine.tasks_offline	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
 background-delivery	machine.wake_overdue	not-personal-reachable	source:f37f411829fa	Refreshes machine heartbeat state.
-background-delivery	mcp_event.deliver	personal-safe	test:personal-external-deliveries	A personal external agent's wakes leave only while its owner is a member and never from a confidential thread.
+background-delivery	mcp_event.deliver	personal-safe	test:personal-external-parked-worker	A personal external agent's MCP event leaves only while its owner is an active member, carries ids only, and waits through the worker without spending its tries while parked (ADR 0283 §10, §11).
 background-delivery	memory.move_learned	personal-safe	guard:publishListChanged	publishListChanged is called on this path.
 background-delivery	mention.report_once	personal-safe	guard:ownsAgentSql	ownsAgentSql is called on this path.
 background-delivery	message.posted	personal-safe	guard:posted	Delegates to message admission and the per-recipient publishers inventoried at their own sites.
@@ -357,8 +357,8 @@ event-publisher	packages/engine/src/connectors/native/threads.ts#createPost/publ
 event-publisher	packages/engine/src/connectors/native/threads.ts#createPost/publish(dynamic):2	personal-safe	guard:publish	Uses the named recipient or typed state notification publisher.
 event-publisher	packages/engine/src/connectors/native/threads.ts#createPost/publish(dynamic):3	personal-safe	guard:publish	Uses the named recipient or typed state notification publisher.
 event-publisher	packages/engine/src/consultations.ts#announceConsultationChange/publishChannelEvent(agent.consultation):1	personal-safe	test:live-work-details	The tested output boundary applies the owner and other-viewer privacy rules.
-event-publisher	packages/engine/src/consultations.ts#answerLate/publishChannelEvent(agent.consulted):1	personal-safe	test:external-consultation-answers,external-consultation-expiry,live-work-details	A late answer's consulted event names only the asking run, in its own conversation.
-event-publisher	packages/engine/src/consultations.ts#answerLate/publishDelivery(dynamic):1	personal-safe	test:external-consultation-answers,external-consultation-expiry	The late consult_reply notice goes only to the asking run's own conversation.
+event-publisher	packages/engine/src/consultations.ts#answerLate/publishChannelEvent(agent.consulted):1	personal-safe	test:external-consultation-late,live-work-details	A late answer's consulted event names only the asking run, in its own conversation.
+event-publisher	packages/engine/src/consultations.ts#answerLate/publishDelivery(dynamic):1	personal-safe	test:external-consultation-late	The late consult_reply notice goes only to the asking run's own conversation.
 event-publisher	packages/engine/src/consultations.ts#afterClose/publishChannelEvent(agent.consulted):1	personal-safe	test:external-consultation-close,external-consultation-handback,live-work-details	The close of a consultation is published once it commits, to the asking conversation's viewers (channelActivityForViewers).
 event-publisher	packages/engine/src/consultations.ts#afterClose/publishDelivery(dynamic):1	personal-safe	test:external-consultation-handback	What came back goes to the asking run in its agents' DM, published once the close commits.
 event-publisher	packages/engine/src/consultations.ts#afterClose/publishDelivery(dynamic):2	personal-safe	test:external-consultation-close	A question's notice goes to the asking run in its person's conversation, published once the close commits.

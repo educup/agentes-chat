@@ -65,6 +65,7 @@ import { lockAudience } from "../src/consultation-origins";
 import { enqueueRunJob } from "../src/mission-runs";
 import type { OutboxJob } from "../src/outbox";
 import { absorb } from "../src/personal-agents/provenance";
+import { audienceOfAnchors } from "../src/personal-agents/reach";
 import { settleReach } from "../src/reach";
 import { handOnMessages } from "../src/run-inbox";
 import { addMember, type Fixture, setup } from "./fixtures";
@@ -2133,5 +2134,232 @@ describe("absorbed sources ride on phase 2's provenance (ADR 0283 §13, round 5)
     const { run } = await f.db.transaction((tx) => enqueueRunJob(tx, { ...notice, stretchId: null }, f.agent.id));
     if (!run) throw new Error("no run");
     await carriesFinance(run.id, financeId, grok);
+  });
+});
+
+describe("review fixes, round 6 (ADR 0283 phase 4)", () => {
+  const runRow = async (id: string) =>
+    (
+      await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, id))
+    )[0] as typeof schema.agentRuns.$inferSelect;
+  const channelIdsOf = (run: typeof schema.agentRuns.$inferSelect) =>
+    (run.absorbedOrigins ?? []).map((o) => o.channelId).sort();
+
+  // Locks between connections: a real server only (`TEST_DATABASE_URL`).
+  test.skipIf(!process.env.TEST_DATABASE_URL)(
+    "two absorptions at once each keep the other's: the audience narrowed by both, the sources of both",
+    async () => {
+      f = await setup();
+      await post(f.owner.id, "@dev hello");
+      const [run] = await runsOf(f.agent.id);
+      if (!run) throw new Error("no run");
+      const [privateId, sharedId] = [Bun.randomUUIDv7(), Bun.randomUUIDv7()].sort();
+      let release = () => {};
+      const go = new Promise<void>((r) => {
+        release = r;
+      });
+      let taken = () => {};
+      const held = new Promise<void>((r) => {
+        taken = r;
+      });
+      // One absorbs and holds the row; the other, on another connection, waits for it.
+      const first = f.db.transaction(async (tx) => {
+        await absorb(tx, f.org.id, run.id, {
+          audience: ["a", "b"],
+          origins: [{ channelId: privateId, messageId: null }],
+        });
+        taken();
+        await go;
+      });
+      await held;
+      const second = absorb(f.db, f.org.id, run.id, {
+        audience: ["b", "c"],
+        origins: [{ channelId: sharedId, messageId: null }],
+      });
+      await Bun.sleep(300);
+      release();
+      await Promise.all([first, second]);
+      const after = await runRow(run.id);
+      expect(after.personalAudience).toEqual(["b"]);
+      expect(channelIdsOf(after)).toEqual([privateId, sharedId].sort());
+    },
+  );
+
+  /** #finance (the owner and @dev), where @grok isn't; @grok reads #general. */
+  async function financeWorld() {
+    const { agentId: grok, principal } = await workspaceExternal();
+    const [finance] = await f.db
+      .insert(schema.channels)
+      .values({ orgId: f.org.id, name: "finance", visibility: "private", kind: "channel" })
+      .returning();
+    const financeId = finance?.id as string;
+    await f.db.insert(schema.channelMembers).values([
+      { orgId: f.org.id, channelId: financeId, userId: f.owner.id },
+      { orgId: f.org.id, channelId: financeId, agentId: f.agent.id },
+    ]);
+    return { grok, principal, financeId };
+  }
+  const agentNamed = (name: string) =>
+    createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name, handle: name.toLowerCase(), credentialId: f.credential.id },
+      { model: "claude-sonnet-5-5" },
+    );
+
+  /**
+   * Dev (in #general) handed work to Ivo (note C0, open, answered by Ivo's run in their DM); Ivo's run handed part to
+   * Kim (C1, closed with an answer by Kim's run, which worked from `kimFrom`). Returns the rows to close C1 with.
+   */
+  async function chain(kimFrom: { origins?: ConsultationOrigin[]; audience?: string[] }) {
+    await post(f.owner.id, "@dev hand this on");
+    const [devRun] = await runsOf(f.agent.id);
+    if (!devRun) throw new Error("no run");
+    await f.db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.id, devRun.id));
+    const ivo = await agentNamed("Ivo");
+    const kim = await agentNamed("Kim");
+    const devIvo = await openAgentDm(f.db, f.org.id, f.agent.id, ivo.id);
+    const note = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: devIvo.id,
+      author: { type: "agent", agentId: f.agent.id, runId: devRun.id, hop: 1 },
+      body: "check staging",
+      meta: { consultation: { id: Bun.randomUUIDv7(), origins: [{ channelId: f.general.id, messageId: null }] } },
+    });
+    const [ivoRun] = await f.db
+      .insert(schema.agentRuns)
+      .values({
+        orgId: f.org.id,
+        agentId: ivo.id,
+        channelId: devIvo.id,
+        threadRootId: note.id,
+        triggerMessageId: note.id,
+        trigger: "dm",
+        hop: 2,
+        status: "done",
+      })
+      .returning();
+    if (!ivoRun) throw new Error("no run");
+    await f.db.insert(schema.agentConsultations).values({
+      orgId: f.org.id,
+      kind: "note",
+      askerRunId: devRun.id,
+      askerAgentId: f.agent.id,
+      targetAgentId: ivo.id,
+      targetRunId: ivoRun.id,
+      channelId: devIvo.id,
+      messageId: note.id,
+      waitId: `async:${Bun.randomUUIDv7()}`,
+      question: "check staging",
+      chain: [f.agent.id],
+      expiresAt: new Date(Date.now() + 3600_000),
+    });
+    const ivoKim = await openAgentDm(f.db, f.org.id, ivo.id, kim.id);
+    const handed = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: ivoKim.id,
+      author: { type: "agent", agentId: ivo.id, runId: ivoRun.id, hop: 2 },
+      body: "check the queue",
+      meta: { consultation: { id: Bun.randomUUIDv7(), origins: [{ channelId: f.general.id, messageId: null }] } },
+    });
+    const [kimRun] = await f.db
+      .insert(schema.agentRuns)
+      .values({
+        orgId: f.org.id,
+        agentId: kim.id,
+        channelId: ivoKim.id,
+        threadRootId: handed.id,
+        triggerMessageId: handed.id,
+        trigger: "dm",
+        hop: 3,
+        status: "done",
+      })
+      .returning();
+    if (!kimRun) throw new Error("no run");
+    await absorb(f.db, f.org.id, kimRun.id, kimFrom);
+    await f.db.insert(schema.agentConsultations).values({
+      orgId: f.org.id,
+      kind: "note",
+      askerRunId: ivoRun.id,
+      askerAgentId: ivo.id,
+      targetAgentId: kim.id,
+      targetRunId: kimRun.id,
+      channelId: ivoKim.id,
+      messageId: handed.id,
+      waitId: `async:${Bun.randomUUIDv7()}`,
+      question: "check the queue",
+      answer: "3 jobs stuck in the queue",
+      chain: [f.agent.id, ivo.id],
+      expiresAt: new Date(Date.now() - 1000),
+    });
+    return { ivo, ivoRun };
+  }
+
+  test("a run that goes on with what came back keeps the earlier run's sources and every result's", async () => {
+    f = await setup({ judge: (kind) => (kind === "handed_back_next" ? 0.9 : undefined) });
+    const { grok, financeId } = await financeWorld();
+    const { ivo, ivoRun } = await chain({ origins: [{ channelId: financeId, messageId: null }] });
+    await expireConsultations({ db: f.db, pubsub: f.pubsub, judge: f.context.judge });
+    const next = (await runsOf(ivo.id)).find((r) => r.id !== ivoRun.id);
+    if (!next) throw new Error("it didn't go on");
+    // Where the earlier run worked from (#general) and what Kim's result came from (#finance).
+    expect(channelIdsOf(next)).toEqual([f.general.id, financeId].sort());
+    // Grok reads #general, where Ivo's work began, but not #finance: Ivo's next run can't consult it.
+    expect((await externalOrigins(f.db, next, grok)).readable).toBe(false);
+  });
+
+  test("an answer folded into what a run owes holds that run to the audience it was checked for", async () => {
+    f = await setup();
+    const everyone = await audienceOfAnchors(f.db, f.org.id, [f.general.id]);
+    // Kim's run kept an audience (it read words held to #general's readers and someone more).
+    const { ivoRun } = await chain({ audience: [...everyone, "someone-else"] });
+    expect((await runRow(ivoRun.id)).personalAudience).toBeNull();
+    await expireConsultations({ db: f.db, pubsub: f.pubsub });
+    // Ivo's run owes Dev an answer that now holds Kim's: it is held to the audience the relay checked.
+    expect([...((await runRow(ivoRun.id)).personalAudience ?? [])].sort()).toEqual([...everyone].sort());
+  });
+
+  test("an on-time answer is the answer even when the worker takes a late one first", async () => {
+    f = await setup({ askAgent: true, reply: devAsks });
+    const { principal } = await workspaceExternal();
+    await post(f.owner.id, "@dev ask grok");
+    await drainOutbox(f.db, f.handlers);
+    const [row] = await consultations();
+    if (!row) throw new Error("no question");
+    await postAsExternalAgent(traffic(), principal, { replyTo: row.messageId, text: "On time: staging is up." });
+    // Its deadline passes between the two posts.
+    await f.db
+      .update(schema.agentConsultations)
+      .set({ expiresAt: new Date() })
+      .where(eq(schema.agentConsultations.id, row.id));
+    await Bun.sleep(5);
+    await postAsExternalAgent(traffic(), principal, { replyTo: row.messageId, text: "Late: staging is down." });
+    const jobs = async () =>
+      f.db
+        .select()
+        .from(schema.outbox)
+        .where(eq(schema.outbox.kind, "external_agent.answer"))
+        .orderBy(asc(schema.outbox.createdAt));
+    const [onTime, late] = await jobs();
+    if (!onTime || !late) throw new Error("two answers expected");
+    const due = (id: string, when: Date) =>
+      f.db.update(schema.outbox).set({ nextAttemptAt: when }).where(eq(schema.outbox.id, id));
+    // The late one first: it waits for the on-time one, its tries kept.
+    await due(onTime.id, new Date(Date.now() + 3600_000));
+    await drainOutbox(f.db, f.handlers);
+    const [, waiting] = await jobs();
+    expect(waiting).toMatchObject({ status: "pending", attempts: 0 });
+    expect((await consultations())[0]?.status).toBe("open");
+    // The on-time one answers; the late one then finds it answered.
+    await due(onTime.id, new Date());
+    await due(late.id, new Date(Date.now() + 3600_000));
+    await drainOutbox(f.db, f.handlers);
+    await due(late.id, new Date());
+    await drainOutbox(f.db, f.handlers);
+    const [settled] = await consultations();
+    expect(settled).toMatchObject({ status: "answered", answer: "On time: staging is up." });
+    expect(settled?.closeReason).not.toBe("answered_late");
+    expect((await jobs()).map((j) => j.status)).toEqual(["done", "done"]);
   });
 });
