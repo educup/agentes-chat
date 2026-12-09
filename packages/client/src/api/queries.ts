@@ -156,6 +156,7 @@ import type {
   ChannelEvent,
   ChannelInput,
   ChannelOverride,
+  ChatRoutineFilter,
   ComputerSetup,
   Connection,
   CustomServer,
@@ -238,6 +239,7 @@ import type {
   Role,
   RoleInput,
   Routine,
+  RoutineEvent,
   RoutineHook,
   RoutineInput,
   RoutinePatch,
@@ -6939,6 +6941,26 @@ export const useRuleParse = (orgId: string, phrase: string, enabled: boolean, ti
     staleTime: Number.POSITIVE_INFINITY,
     // Each keystroke's phrase keeps the last rule shown until its own comes.
     placeholderData: (prev) => prev,
+  });
+};
+
+/**
+ * `POST …/routines/chat-preview`: "would have fired N times last week" for an in-chat trigger (ADR 0284); off until it
+ * names a channel (and, for a reaction, an emoji).
+ */
+export const useChatPreview = (
+  orgId: string,
+  input: { agentId: string; event: RoutineEvent; chat: Partial<ChatRoutineFilter> } | null,
+) => {
+  const api = useApi();
+  const key = input ? JSON.stringify(input) : "";
+  return useQuery({
+    queryKey: ["org", orgId, "routines", "chat-preview", key] as const,
+    queryFn: () => api.routines.chatPreview(orgId, input as NonNullable<typeof input>),
+    enabled: Boolean(input),
+    placeholderData: (prev) => prev,
+    staleTime: 60_000,
+    retry: false,
   });
 };
 

@@ -9875,6 +9875,10 @@
       },
       "telegram": {
         "message": "Nachricht an den Telegram-Bot"
+      },
+      "chat": {
+        "message": "Nachricht in einem Kanal",
+        "reaction": "Reaktion in einem Kanal"
       }
     },
     "when": {
@@ -9904,6 +9908,47 @@
       "cap": "Läufe pro Pull Request und Tag",
       "capExample": "Höchstens so viele. Von 1 bis {{max}}.",
       "capInvalid": "Wähle eine ganze Zahl von 1 bis {{max}}."
+    },
+    "chat": {
+      "title": "Welche Nachrichten im Chat",
+      "channels": "Kanäle",
+      "channelsHint": "Kanäle, in denen du und der Agent seid, bis zu {{max}}. Nie eine DM.",
+      "authors": "Geschrieben von",
+      "reactedBy": "Reaktionen von",
+      "author": {
+        "person": "Personen",
+        "agent": "Andere Agenten",
+        "app": "Apps",
+        "any": "Alle"
+      },
+      "people": "Nur diese Personen",
+      "peopleSearch": "Mitglieder suchen",
+      "peopleHint": "Niemand gewählt: alle der Art oben.",
+      "contains": "Enthält eines dieser Wörter",
+      "containsExample": "Mit Kommas trennen. Groß- und Kleinschreibung und Akzente egal. Leer: jede Nachricht.",
+      "containsPlaceholder": "dringend, Ausfall",
+      "wordInvalid": "Jedes Wort unter {{max}} Zeichen.",
+      "startsWith": "Beginnt mit",
+      "regex": "Regulärer Ausdruck",
+      "regexExample": "Optional. Höchstens {{max}} Zeichen.",
+      "regexProblem": {
+        "too_long": "Höchstens {{max}} Zeichen.",
+        "invalid": "Dieser reguläre Ausdruck ist ungültig.",
+        "unsafe": "Einfache Wiederholungen verwenden, ohne Verschachtelung, Lookarounds oder Rückverweise."
+      },
+      "mentions": "Erwähnt",
+      "mentionsSearch": "Personen und Agenten suchen",
+      "mentionsAgent": "Erwähnt den Agenten dieser Routine",
+      "emojis": "Emojis",
+      "emojisExample": "Eins oder mehrere, etwa 👍 oder 🚀.",
+      "emojisInvalid": "Gib Emojis ein, etwa 👍.",
+      "onAgentMessages": "Nur bei Nachrichten des Agenten dieser Routine",
+      "appsExcluded": "Beiträge von Apps lösen keine Chat-Routinen aus. Wähle Personen oder Agenten.",
+      "preview_one": "Wäre letzte Woche einmal ausgelöst worden.",
+      "preview_other": "Wäre letzte Woche {{count}}-mal ausgelöst worden.",
+      "previewNeeds": "Wähle die Kanäle und bei einer Reaktion die Emojis, um zu sehen, wie oft sie letzte Woche ausgelöst worden wäre.",
+      "previewCapped": "Suchlimit erreicht.",
+      "previewLoading": "Nachrichten der letzten Woche werden gezählt."
     },
     "form": {
       "active": "Aktiv: läuft nach Zeitplan",
@@ -10031,6 +10076,7 @@
       "skipped": "Nicht gelaufen"
     },
     "code": {
+      "chat_sources_unavailable": "Die Chat-Quellen sind nicht mehr verfügbar.",
       "previous_running": "Übersprungen: Die vorherige lief noch",
       "previous_waiting": "Übersprungen: Die vorherige wartete noch auf jemanden",
       "waiting_computer": "Übersprungen: wartet auf den Computer des Agenten",
@@ -17508,6 +17554,10 @@
       "githubRepoInvalid": "Schreib jedes Repository als inhaber/name ({{repo}} ist keins).",
       "githubAuthorInvalid": "{{login}} ist kein GitHub-Benutzername. Prüf die Schreibweise.",
       "githubRepoNotAllowed": "Der Agent darf {{repo}} nicht nutzen. Füg es zu den Repositorys des Agenten hinzu oder nimm es hier heraus.",
+      "chatTakeOver": "Übernimm die Routine, bevor du ihren Chat-Auslöser oder die Zustellung änderst.",
+      "chatChannelNotAllowed": "Eine Routine hört nur Kanäle, in denen ihr Agent und wer sie erstellt hat sind, nie eine DM.",
+      "chatChannelFull": "{{max}} Routinen hören diesen Kanal schon. Pausiere oder lösche zuerst eine davon.",
+      "chatWorkspaceFull": "Dieser Workspace hört schon {{max}} Kanäle in Routinen. Nimm zuerst einen Kanal aus einer heraus.",
       "webhookPaused": "Schalte die Routine ein, um sie zu testen.",
       "groupByInvalid": "Gib einen Pfad wie conversation.id ein, mit einem Feldnamen zwischen jedem Punkt.",
       "continueExtraOff": "Das Zeitfenster dieses Abos ist aufgebraucht, und die lange Arbeit dieses Agenten nutzt keine bezahlte Zusatznutzung des Abos. Sie geht nach dem Zurücksetzen weiter.",

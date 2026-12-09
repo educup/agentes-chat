@@ -90,6 +90,7 @@ import type {
   ChannelCard,
   ChannelMember,
   ChannelOverride,
+  ChatRoutinePreview,
   Choices,
   CliFetch,
   CliInstall,
@@ -2155,6 +2156,8 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       parseRule: (orgId, phrase, timezone) =>
         request<RuleInfo>(`${org(orgId)}/routines/parse-rule`, { json: { phrase, ...(timezone ? { timezone } : {}) } }),
       describeRule: (orgId, rule) => request<RuleInfo>(`${org(orgId)}/routines/describe-rule`, { json: { rule } }),
+      chatPreview: (orgId, input) =>
+        request<ChatRoutinePreview>(`${org(orgId)}/routines/chat-preview`, { json: input }),
       update: (orgId, id, patch) =>
         request<Routine>(`${org(orgId)}/routines/${enc(id)}`, { method: "PATCH", json: patch }),
       remove: (orgId, id) => request<void>(`${org(orgId)}/routines/${enc(id)}`, { method: "DELETE" }),

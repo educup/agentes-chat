@@ -10216,6 +10216,10 @@
       },
       "telegram": {
         "message": "Message au bot Telegram"
+      },
+      "chat": {
+        "message": "Message dans un canal",
+        "reaction": "Réaction dans un canal"
       }
     },
     "when": {
@@ -10245,6 +10249,48 @@
       "cap": "Exécutions par pull request et par jour",
       "capExample": "Au plus ce nombre. De 1 à {{max}}.",
       "capInvalid": "Choisissez un nombre entier de 1 à {{max}}."
+    },
+    "chat": {
+      "title": "Quels messages du chat",
+      "channels": "Canaux",
+      "channelsHint": "Les canaux où vous êtes, toi et l'agent, jusqu'à {{max}}. Jamais un DM.",
+      "authors": "Écrits par",
+      "reactedBy": "Réactions de",
+      "author": {
+        "person": "Personnes",
+        "agent": "Autres agents",
+        "app": "Apps",
+        "any": "N'importe qui"
+      },
+      "people": "Seulement ces personnes",
+      "peopleSearch": "Chercher des membres",
+      "peopleHint": "Personne choisi : n'importe qui du type ci-dessus.",
+      "contains": "Contient un de ces mots",
+      "containsExample": "Sépare-les par des virgules. Majuscules et accents ignorés. Vide : tout message.",
+      "containsPlaceholder": "urgent, panne",
+      "wordInvalid": "Chaque mot en moins de {{max}} caractères.",
+      "startsWith": "Commence par",
+      "regex": "Expression régulière",
+      "regexExample": "Facultatif. Au plus {{max}} caractères.",
+      "regexProblem": {
+        "too_long": "Au plus {{max}} caractères.",
+        "invalid": "Cette expression régulière n'est pas valide.",
+        "unsafe": "Utilisez des répétitions simples, sans imbrication, assertion de contexte ni référence arrière."
+      },
+      "mentions": "Mentionne",
+      "mentionsSearch": "Chercher des personnes et des agents",
+      "mentionsAgent": "Mentionne l'agent de cette routine",
+      "emojis": "Emojis",
+      "emojisExample": "Un ou plusieurs, comme 👍 ou 🚀.",
+      "emojisInvalid": "Tape des emojis, comme 👍.",
+      "onAgentMessages": "Seulement sur les messages de l'agent de cette routine",
+      "appsExcluded": "Les publications des apps ne déclenchent pas les routines de chat. Choisissez des personnes ou des agents.",
+      "preview_one": "Se serait déclenchée une fois la semaine dernière.",
+      "preview_many": "Se serait déclenchée {{count}} fois la semaine dernière.",
+      "preview_other": "Se serait déclenchée {{count}} fois la semaine dernière.",
+      "previewNeeds": "Choisis les canaux, et pour une réaction les emojis, pour voir combien de fois elle se serait déclenchée la semaine dernière.",
+      "previewCapped": "Limite de recherche atteinte.",
+      "previewLoading": "Comptage des messages de la semaine dernière."
     },
     "form": {
       "active": "Active : s'exécute selon l'horaire",
@@ -10378,6 +10424,7 @@
       "skipped": "Ne s'est pas exécutée"
     },
     "code": {
+      "chat_sources_unavailable": "Les sources de chat ne sont plus disponibles.",
       "previous_running": "Sautée : la précédente était encore en cours",
       "previous_waiting": "Sautée : la précédente attendait encore quelqu'un",
       "waiting_computer": "Sautée : en attente de l'ordinateur de l'agent",
@@ -18098,6 +18145,10 @@
       "githubRepoInvalid": "Écrivez chaque dépôt sous la forme propriétaire/nom ({{repo}} n'en est pas un).",
       "githubAuthorInvalid": "{{login}} n'est pas un nom d'utilisateur GitHub. Vérifiez l'orthographe.",
       "githubRepoNotAllowed": "L'agent ne peut pas utiliser {{repo}}. Ajoutez-le aux dépôts de l'agent, ou retirez-le d'ici.",
+      "chatTakeOver": "Reprenez la routine avant de modifier son déclencheur de chat ou sa diffusion.",
+      "chatChannelNotAllowed": "Une routine n'écoute que les canaux où sont son agent et la personne qui l'a créée, jamais un DM.",
+      "chatChannelFull": "{{max}} routines écoutent déjà ce canal. Mets-en une en pause ou supprime-la d'abord.",
+      "chatWorkspaceFull": "Cet espace de travail écoute déjà {{max}} canaux dans des routines. Retire d'abord un canal de l'une d'elles.",
       "webhookPaused": "Activez la routine pour la tester.",
       "groupByInvalid": "Saisissez un chemin comme conversation.id, avec un nom de champ entre chaque point.",
       "continueExtraOff": "La fenêtre de cet abonnement est épuisée et le travail long de cet agent n'utilise pas l'usage supplémentaire payant de l'abonnement. Il reprendra après la réinitialisation.",

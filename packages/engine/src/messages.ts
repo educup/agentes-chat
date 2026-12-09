@@ -103,6 +103,9 @@ export { stopChecksSettled } from "./steering";
 
 const { messages, agents, channelMembers, channels, agentRuns, outbox, agentQuestions, threads } = schema;
 
+/** The job that matches a message against the in-chat triggers of its channel (`routine-chat.ts`, ADR 0284). */
+const CHAT_ROUTINE_JOB = "routine.chat_event";
+
 export type Message = typeof messages.$inferSelect;
 
 /** A message just written: an agent's text longer than one message also wrote `before` ahead of it (`insertLongAgentMessage`). */
@@ -1324,6 +1327,13 @@ export async function insertMessageWithRuns(
             or m.agent_run_id is not null or m.meta -> 'routine' is not null
             or (m.author_type = 'person' and exists (
               select 1 from ${channels} dc where dc.id = ${input.channelId}::uuid and dc.kind = 'dm')))))
+        union all
+        -- A channel some routine listens to (ADR 0284): its in-chat triggers are matched by their job. Found by the
+        -- watches' index, so a channel nobody watches queues nothing; a long text's last part only, once.
+        select gen_random_uuid(), ${input.orgId}::uuid, ${CHAT_ROUTINE_JOB},
+          jsonb_build_object('kind', 'message', 'messageId', m.id), ${CHAT_ROUTINE_JOB} || ':message:' || m.id, 4
+        from m where not ${notLast}::boolean and exists (select 1 from ${schema.routineChatWatches} w
+          where w.org_id = m.org_id and w.channel_id = m.channel_id and w.kind = 'message')
         union all
         -- An agent's message where an integration app reads, for the app's webhook (ADR 0251). Notices and a
         -- confidential thread's words never leave.

@@ -9500,6 +9500,10 @@
       },
       "telegram": {
         "message": "텔레그램 봇에게 온 메시지"
+      },
+      "chat": {
+        "message": "채널의 메시지",
+        "reaction": "채널의 반응"
       }
     },
     "when": {
@@ -9529,6 +9533,46 @@
       "cap": "풀 리퀘스트당 하루 실행 횟수",
       "capExample": "최대 이 횟수까지. 1부터 {{max}}까지.",
       "capInvalid": "1부터 {{max}}까지의 정수를 고르세요."
+    },
+    "chat": {
+      "title": "채팅의 어떤 메시지",
+      "channels": "채널",
+      "channelsHint": "나와 에이전트가 모두 있는 채널, 최대 {{max}}개. DM은 제외예요.",
+      "authors": "작성자",
+      "reactedBy": "반응한 사람",
+      "author": {
+        "person": "사람",
+        "agent": "다른 에이전트",
+        "app": "앱",
+        "any": "누구나"
+      },
+      "people": "이 사람들만",
+      "peopleSearch": "멤버 검색",
+      "peopleHint": "아무도 고르지 않으면 위 종류의 누구나예요.",
+      "contains": "다음 단어 중 하나 포함",
+      "containsExample": "쉼표로 구분해요. 대소문자와 악센트는 상관없어요. 비우면 모든 메시지.",
+      "containsPlaceholder": "긴급, 장애",
+      "wordInvalid": "단어마다 {{max}}자 미만으로 써 주세요.",
+      "startsWith": "시작 문구",
+      "regex": "정규 표현식",
+      "regexExample": "선택 사항. 최대 {{max}}자.",
+      "regexProblem": {
+        "too_long": "최대 {{max}}자로 써 주세요.",
+        "invalid": "올바른 정규 표현식이 아니에요.",
+        "unsafe": "반복은 단순하게 쓰고, 중첩, 전후방 탐색, 역참조는 사용하지 마세요."
+      },
+      "mentions": "멘션",
+      "mentionsSearch": "사람과 에이전트 검색",
+      "mentionsAgent": "이 루틴의 에이전트를 멘션",
+      "emojis": "이모지",
+      "emojisExample": "하나 이상. 예: 👍, 🚀.",
+      "emojisInvalid": "이모지를 입력해 주세요. 예: 👍.",
+      "onAgentMessages": "이 루틴 에이전트의 메시지에만",
+      "appsExcluded": "앱 메시지는 채팅 루틴을 실행하지 않습니다. 사람 또는 에이전트를 선택하세요.",
+      "preview_other": "지난주라면 {{count}}번 실행됐을 거예요.",
+      "previewNeeds": "채널과, 반응이면 이모지를 고르면 지난주에 몇 번 실행됐을지 보여요.",
+      "previewCapped": "검색 한도에 도달했습니다.",
+      "previewLoading": "지난주 메시지를 세는 중이에요."
     },
     "form": {
       "active": "활성: 일정에 따라 실행",
@@ -9650,6 +9694,7 @@
       "skipped": "실행 안 됨"
     },
     "code": {
+      "chat_sources_unavailable": "채팅 원본을 더 이상 사용할 수 없습니다.",
       "previous_running": "건너뜀: 이전 실행이 아직 진행 중이었어요",
       "previous_waiting": "건너뜀: 이전 실행이 아직 누군가를 기다리고 있었어요",
       "waiting_computer": "건너뜀: 에이전트의 컴퓨터를 기다리는 중",
@@ -16851,6 +16896,10 @@
       "githubRepoInvalid": "각 저장소를 owner/name 형식으로 쓰세요({{repo}}는 아니에요).",
       "githubAuthorInvalid": "{{login}}은 GitHub 사용자 이름이 아니에요. 철자를 확인하세요.",
       "githubRepoNotAllowed": "에이전트는 {{repo}}를 쓸 수 없어요. 에이전트의 저장소에 추가하거나 여기서 빼세요.",
+      "chatTakeOver": "채팅 트리거나 전달 대상을 변경하려면 먼저 루틴을 인수하세요.",
+      "chatChannelNotAllowed": "루틴은 에이전트와 만든 사람이 모두 있는 채널만 들어요. DM은 제외예요.",
+      "chatChannelFull": "이 채널은 이미 루틴 {{max}}개가 듣고 있어요. 먼저 하나를 일시 정지하거나 삭제해 주세요.",
+      "chatWorkspaceFull": "이 워크스페이스는 이미 루틴에서 채널 {{max}}개를 듣고 있어요. 먼저 하나에서 채널을 빼 주세요.",
       "webhookPaused": "테스트하려면 루틴을 켜세요.",
       "groupByInvalid": "conversation.id처럼 점 사이마다 필드 이름이 있는 경로를 입력하세요.",
       "continueExtraOff": "이 요금제의 사용 기간 한도를 다 썼고, 이 에이전트의 긴 작업은 요금제의 유료 추가 사용량을 쓰지 않아요. 초기화 후에 이어서 해요.",

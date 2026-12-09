@@ -10163,6 +10163,10 @@
       },
       "telegram": {
         "message": "Mensaje al bot de Telegram"
+      },
+      "chat": {
+        "message": "Mensaje en un canal",
+        "reaction": "Reacción en un canal"
       }
     },
     "when": {
@@ -10192,6 +10196,48 @@
       "cap": "Ejecuciones por pull request al día",
       "capExample": "Como máximo este número. De 1 a {{max}}.",
       "capInvalid": "Elige un número entero de 1 a {{max}}."
+    },
+    "chat": {
+      "title": "Qué mensajes del chat",
+      "channels": "Canales",
+      "channelsHint": "Canales en los que estáis tú y el agente, hasta {{max}}. Nunca un DM.",
+      "authors": "Escritos por",
+      "reactedBy": "Reacciones de",
+      "author": {
+        "person": "Personas",
+        "agent": "Otros agentes",
+        "app": "Apps",
+        "any": "Cualquiera"
+      },
+      "people": "Solo de estas personas",
+      "peopleSearch": "Buscar miembros",
+      "peopleHint": "Nadie elegido: cualquiera del tipo de arriba.",
+      "contains": "Tiene una de estas palabras",
+      "containsExample": "Sepáralas con comas. Mayúsculas y acentos no importan. Vacío: cualquier mensaje.",
+      "containsPlaceholder": "urgente, caída",
+      "wordInvalid": "Cada palabra con menos de {{max}} caracteres.",
+      "startsWith": "Empieza por",
+      "regex": "Expresión regular",
+      "regexExample": "Opcional. Como mucho {{max}} caracteres.",
+      "regexProblem": {
+        "too_long": "Como mucho {{max}} caracteres.",
+        "invalid": "Esta expresión regular no es válida.",
+        "unsafe": "Usa repeticiones simples, sin anidamiento, aserciones de contexto ni referencias hacia atrás."
+      },
+      "mentions": "Menciona",
+      "mentionsSearch": "Buscar personas y agentes",
+      "mentionsAgent": "Menciona al agente de esta rutina",
+      "emojis": "Emojis",
+      "emojisExample": "Uno o más, como 👍 o 🚀.",
+      "emojisInvalid": "Escribe emojis, como 👍.",
+      "onAgentMessages": "Solo en los mensajes del agente de esta rutina",
+      "appsExcluded": "Las publicaciones de apps no activan rutinas de chat. Elige personas o agentes.",
+      "preview_one": "Habría saltado una vez la semana pasada.",
+      "preview_many": "Habría saltado {{count}} veces la semana pasada.",
+      "preview_other": "Habría saltado {{count}} veces la semana pasada.",
+      "previewNeeds": "Elige los canales, y para una reacción los emojis, para ver cuántas veces habría saltado la semana pasada.",
+      "previewCapped": "Se alcanzó el límite de búsqueda.",
+      "previewLoading": "Contando los mensajes de la semana pasada."
     },
     "form": {
       "active": "Activa: se ejecuta según el horario",
@@ -10325,6 +10371,7 @@
       "skipped": "No se ejecutó"
     },
     "code": {
+      "chat_sources_unavailable": "Las fuentes del chat ya no están disponibles.",
       "previous_running": "Omitida: la anterior seguía ejecutándose",
       "previous_waiting": "Omitida: la anterior seguía esperando a alguien",
       "waiting_computer": "Omitida: esperando la computadora del agente",
@@ -18019,6 +18066,10 @@
       "githubRepoInvalid": "Escribe cada repositorio como propietario/nombre ({{repo}} no lo es).",
       "githubAuthorInvalid": "{{login}} no es un usuario de GitHub. Revisa cómo está escrito.",
       "githubRepoNotAllowed": "El agente no puede usar {{repo}}. Añádelo a los repositorios del agente o quítalo de aquí.",
+      "chatTakeOver": "Asume la rutina antes de cambiar su disparador de chat o su entrega.",
+      "chatChannelNotAllowed": "Una rutina solo escucha canales en los que están su agente y quien la creó, nunca un DM.",
+      "chatChannelFull": "{{max}} rutinas ya escuchan ese canal. Pausa o borra una de ellas antes.",
+      "chatWorkspaceFull": "Este espacio de trabajo ya escucha {{max}} canales en rutinas. Quita un canal de una de ellas antes.",
       "webhookPaused": "Activa la rutina para probarla.",
       "groupByInvalid": "Escribe una ruta como conversation.id, con un nombre de campo entre cada punto.",
       "continueExtraOff": "La ventana de este plan se agotó y el trabajo largo de este agente no usa el uso extra pagado del plan. Seguirá después del reinicio.",

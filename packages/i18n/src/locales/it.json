@@ -10229,6 +10229,10 @@
       },
       "telegram": {
         "message": "Messaggio al bot di Telegram"
+      },
+      "chat": {
+        "message": "Messaggio in un canale",
+        "reaction": "Reazione in un canale"
       }
     },
     "when": {
@@ -10258,6 +10262,48 @@
       "cap": "Esecuzioni per pull request al giorno",
       "capExample": "Al massimo questo numero. Da 1 a {{max}}.",
       "capInvalid": "Scegli un numero intero da 1 a {{max}}."
+    },
+    "chat": {
+      "title": "Quali messaggi della chat",
+      "channels": "Canali",
+      "channelsHint": "Canali in cui siete tu e l'agente, fino a {{max}}. Mai un DM.",
+      "authors": "Scritti da",
+      "reactedBy": "Reazioni di",
+      "author": {
+        "person": "Persone",
+        "agent": "Altri agenti",
+        "app": "App",
+        "any": "Chiunque"
+      },
+      "people": "Solo da queste persone",
+      "peopleSearch": "Cerca membri",
+      "peopleHint": "Nessuno scelto: chiunque del tipo sopra.",
+      "contains": "Contiene una di queste parole",
+      "containsExample": "Separale con virgole. Maiuscole e accenti non contano. Vuoto: qualsiasi messaggio.",
+      "containsPlaceholder": "urgente, guasto",
+      "wordInvalid": "Ogni parola sotto i {{max}} caratteri.",
+      "startsWith": "Inizia con",
+      "regex": "Espressione regolare",
+      "regexExample": "Facoltativa. Al massimo {{max}} caratteri.",
+      "regexProblem": {
+        "too_long": "Al massimo {{max}} caratteri.",
+        "invalid": "Questa espressione regolare non è valida.",
+        "unsafe": "Usa ripetizioni semplici, senza annidamenti, lookaround o riferimenti all'indietro."
+      },
+      "mentions": "Menziona",
+      "mentionsSearch": "Cerca persone e agenti",
+      "mentionsAgent": "Menziona l'agente di questa routine",
+      "emojis": "Emoji",
+      "emojisExample": "Una o più, come 👍 o 🚀.",
+      "emojisInvalid": "Scrivi delle emoji, come 👍.",
+      "onAgentMessages": "Solo sui messaggi dell'agente di questa routine",
+      "appsExcluded": "I messaggi delle app non attivano le routine della chat. Scegli persone o agenti.",
+      "preview_one": "Sarebbe scattata una volta la settimana scorsa.",
+      "preview_many": "Sarebbe scattata {{count}} volte la settimana scorsa.",
+      "preview_other": "Sarebbe scattata {{count}} volte la settimana scorsa.",
+      "previewNeeds": "Scegli i canali, e per una reazione le emoji, per vedere quante volte sarebbe scattata la settimana scorsa.",
+      "previewCapped": "Limite di ricerca raggiunto.",
+      "previewLoading": "Conto i messaggi della settimana scorsa."
     },
     "form": {
       "active": "Attiva: parte secondo il programma",
@@ -10391,6 +10437,7 @@
       "skipped": "Non eseguita"
     },
     "code": {
+      "chat_sources_unavailable": "Le fonti della chat non sono più disponibili.",
       "previous_running": "Saltata: la precedente era ancora in esecuzione",
       "previous_waiting": "Saltata: la precedente aspettava ancora qualcuno",
       "waiting_computer": "Saltata: in attesa del computer dell'agente",
@@ -18119,6 +18166,10 @@
       "githubRepoInvalid": "Scrivi ogni repository come proprietario/nome ({{repo}} non lo è).",
       "githubAuthorInvalid": "{{login}} non è un nome utente GitHub. Controlla come è scritto.",
       "githubRepoNotAllowed": "L'agente non può usare {{repo}}. Aggiungilo ai repository dell'agente o toglilo da qui.",
+      "chatTakeOver": "Prendi in carico la routine prima di cambiare l'attivazione in chat o la consegna.",
+      "chatChannelNotAllowed": "Una routine ascolta solo i canali in cui ci sono il suo agente e chi l'ha creata, mai un DM.",
+      "chatChannelFull": "{{max}} routine ascoltano già quel canale. Metti in pausa o elimina prima una di esse.",
+      "chatWorkspaceFull": "Questo workspace ascolta già {{max}} canali nelle routine. Togli prima un canale da una di esse.",
       "webhookPaused": "Attiva la routine per testarla.",
       "groupByInvalid": "Scrivi un percorso come conversation.id, con un nome di campo tra ogni punto.",
       "continueExtraOff": "La finestra di questo piano è esaurita e il lavoro lungo di questo agente non usa l'utilizzo extra a pagamento del piano. Riprende dopo il reset.",

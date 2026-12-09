@@ -9547,6 +9547,10 @@
       },
       "telegram": {
         "message": "Pesan ke bot Telegram"
+      },
+      "chat": {
+        "message": "Pesan di kanal",
+        "reaction": "Reaksi di kanal"
       }
     },
     "when": {
@@ -9576,6 +9580,46 @@
       "cap": "Jalankan per pull request per hari",
       "capExample": "Paling banyak segini. Dari 1 sampai {{max}}.",
       "capInvalid": "Pilih bilangan bulat dari 1 sampai {{max}}."
+    },
+    "chat": {
+      "title": "Pesan mana di chat",
+      "channels": "Kanal",
+      "channelsHint": "Kanal tempat kamu dan agen sama-sama ada, sampai {{max}}. Tidak pernah DM.",
+      "authors": "Ditulis oleh",
+      "reactedBy": "Reaksi dari",
+      "author": {
+        "person": "Orang",
+        "agent": "Agen lain",
+        "app": "Aplikasi",
+        "any": "Siapa saja"
+      },
+      "people": "Hanya orang-orang ini",
+      "peopleSearch": "Cari anggota",
+      "peopleHint": "Tidak ada yang dipilih: siapa saja dari jenis di atas.",
+      "contains": "Mengandung salah satu kata ini",
+      "containsExample": "Pisahkan dengan koma. Huruf besar dan aksen tidak berpengaruh. Kosong: pesan apa saja.",
+      "containsPlaceholder": "mendesak, gangguan",
+      "wordInvalid": "Setiap kata kurang dari {{max}} karakter.",
+      "startsWith": "Diawali dengan",
+      "regex": "Ekspresi reguler",
+      "regexExample": "Opsional. Paling banyak {{max}} karakter.",
+      "regexProblem": {
+        "too_long": "Paling banyak {{max}} karakter.",
+        "invalid": "Ekspresi reguler ini tidak valid.",
+        "unsafe": "Gunakan pengulangan sederhana tanpa pengulangan bertingkat, lookaround, atau referensi balik."
+      },
+      "mentions": "Menyebut",
+      "mentionsSearch": "Cari orang dan agen",
+      "mentionsAgent": "Menyebut agen rutinitas ini",
+      "emojis": "Emoji",
+      "emojisExample": "Satu atau lebih, seperti 👍 atau 🚀.",
+      "emojisInvalid": "Ketik emoji, seperti 👍.",
+      "onAgentMessages": "Hanya pada pesan agen rutinitas ini",
+      "appsExcluded": "Postingan aplikasi tidak memicu rutinitas chat. Pilih orang atau agen.",
+      "preview_other": "Akan terpicu {{count}} kali minggu lalu.",
+      "previewNeeds": "Pilih kanalnya, dan untuk reaksi emojinya, untuk melihat berapa kali akan terpicu minggu lalu.",
+      "previewCapped": "Batas pemindaian tercapai.",
+      "previewLoading": "Menghitung pesan minggu lalu."
     },
     "form": {
       "active": "Aktif: berjalan sesuai jadwal",
@@ -9697,6 +9741,7 @@
       "skipped": "Tidak jalan"
     },
     "code": {
+      "chat_sources_unavailable": "Sumber chat tidak lagi tersedia.",
       "previous_running": "Dilewati: yang sebelumnya masih berjalan",
       "previous_waiting": "Dilewati: yang sebelumnya masih menunggu seseorang",
       "waiting_computer": "Dilewati: menunggu komputer agen",
@@ -16917,6 +16962,10 @@
       "githubRepoInvalid": "Tulis setiap repositori sebagai pemilik/nama ({{repo}} bukan).",
       "githubAuthorInvalid": "{{login}} bukan nama pengguna GitHub. Periksa penulisannya.",
       "githubRepoNotAllowed": "Agen tidak boleh memakai {{repo}}. Tambahkan ke repositori agen, atau hapus dari sini.",
+      "chatTakeOver": "Ambil alih rutinitas sebelum mengubah pemicu chat atau tujuan laporannya.",
+      "chatChannelNotAllowed": "Rutinitas hanya mendengarkan kanal tempat agennya dan pembuatnya sama-sama ada, tidak pernah DM.",
+      "chatChannelFull": "{{max}} rutinitas sudah mendengarkan kanal itu. Jeda atau hapus salah satunya dulu.",
+      "chatWorkspaceFull": "Ruang kerja ini sudah mendengarkan {{max}} kanal dalam rutinitas. Keluarkan satu kanal dari salah satunya dulu.",
       "webhookPaused": "Aktifkan rutinitas untuk mengujinya.",
       "groupByInvalid": "Tulis jalur seperti conversation.id, dengan nama kolom di antara setiap titik.",
       "continueExtraOff": "Jatah periode paket ini sudah habis dan pekerjaan panjang agen ini tidak memakai pemakaian tambahan berbayar dari paket. Agen melanjutkan setelah reset.",

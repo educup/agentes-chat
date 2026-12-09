@@ -23862,6 +23862,12 @@
   "routines.event.telegram.message": {
     "value": "Message to the Telegram bot"
   },
+  "routines.event.chat.message": {
+    "value": "Message in a channel"
+  },
+  "routines.event.chat.reaction": {
+    "value": "Reaction in a channel"
+  },
   "routines.when.event": {
     "value": "When: {{event}}"
   },
@@ -23933,6 +23939,111 @@
   },
   "routines.github.capInvalid": {
     "value": "Pick a whole number from 1 to {{max}}."
+  },
+  "routines.chat.title": {
+    "value": "Which messages in the chat"
+  },
+  "routines.chat.channels": {
+    "value": "Channels"
+  },
+  "routines.chat.channelsHint": {
+    "value": "Channels you and the agent are both in, up to {{max}}. Never a DM."
+  },
+  "routines.chat.authors": {
+    "value": "Posted by"
+  },
+  "routines.chat.reactedBy": {
+    "value": "Reacted by"
+  },
+  "routines.chat.author.person": {
+    "value": "People"
+  },
+  "routines.chat.author.agent": {
+    "value": "Other agents"
+  },
+  "routines.chat.author.app": {
+    "value": "Apps"
+  },
+  "routines.chat.author.any": {
+    "value": "Anyone"
+  },
+  "routines.chat.people": {
+    "value": "Only these people"
+  },
+  "routines.chat.peopleSearch": {
+    "value": "Search members"
+  },
+  "routines.chat.peopleHint": {
+    "value": "Nobody picked: anyone of the kind above."
+  },
+  "routines.chat.contains": {
+    "value": "Has one of these words"
+  },
+  "routines.chat.containsExample": {
+    "value": "Separate them with commas. Any case or accent. Empty: any message."
+  },
+  "routines.chat.containsPlaceholder": {
+    "value": "urgent, outage"
+  },
+  "routines.chat.wordInvalid": {
+    "value": "Keep each word under {{max}} characters."
+  },
+  "routines.chat.startsWith": {
+    "value": "Starts with"
+  },
+  "routines.chat.regex": {
+    "value": "Regular expression"
+  },
+  "routines.chat.regexExample": {
+    "value": "Optional. At most {{max}} characters."
+  },
+  "routines.chat.regexProblem.too_long": {
+    "value": "Keep it to {{max}} characters."
+  },
+  "routines.chat.regexProblem.invalid": {
+    "value": "This regular expression isn't valid."
+  },
+  "routines.chat.regexProblem.unsafe": {
+    "value": "Use simple repeats without nesting, lookarounds or backreferences."
+  },
+  "routines.chat.mentions": {
+    "value": "Mentions"
+  },
+  "routines.chat.mentionsSearch": {
+    "value": "Search people and agents"
+  },
+  "routines.chat.mentionsAgent": {
+    "value": "Mentions this routine's agent"
+  },
+  "routines.chat.emojis": {
+    "value": "Emojis"
+  },
+  "routines.chat.emojisExample": {
+    "value": "One or more, such as 👍 or 🚀."
+  },
+  "routines.chat.emojisInvalid": {
+    "value": "Type emojis, such as 👍."
+  },
+  "routines.chat.onAgentMessages": {
+    "value": "Only on this routine's agent's messages"
+  },
+  "routines.chat.appsExcluded": {
+    "value": "App posts cannot trigger chat routines. Choose people or agents."
+  },
+  "routines.chat.preview": {
+    "value": {
+      "one": "Would have fired once last week.",
+      "other": "Would have fired {{count}} times last week."
+    }
+  },
+  "routines.chat.previewNeeds": {
+    "value": "Pick its channels, and for a reaction its emojis, to see how often it would have fired last week."
+  },
+  "routines.chat.previewCapped": {
+    "value": "Scan limit reached."
+  },
+  "routines.chat.previewLoading": {
+    "value": "Counting last week's messages."
   },
   "routines.form.active": {
     "value": "Active: runs on schedule"
@@ -24240,6 +24351,9 @@
   },
   "routines.outcome.skipped": {
     "value": "Didn't run"
+  },
+  "routines.code.chat_sources_unavailable": {
+    "value": "The chat sources are no longer available."
   },
   "routines.code.previous_running": {
     "value": "Skipped: the previous one was still running"
@@ -42886,6 +43000,18 @@
   },
   "errors.routine.githubRepoNotAllowed": {
     "value": "The agent can't use {{repo}}. Add it to the agent's repositories, or take it out here."
+  },
+  "errors.routine.chatTakeOver": {
+    "value": "Take the routine over before changing its chat trigger or delivery."
+  },
+  "errors.routine.chatChannelNotAllowed": {
+    "value": "A routine listens only to channels that both its agent and its creator are in, never a DM."
+  },
+  "errors.routine.chatChannelFull": {
+    "value": "{{max}} routines already listen to that channel. Pause or delete one of them first."
+  },
+  "errors.routine.chatWorkspaceFull": {
+    "value": "This workspace already listens to {{max}} channels in routines. Take a channel out of one first."
   },
   "errors.routine.webhookPaused": {
     "value": "Turn the routine on to test it."

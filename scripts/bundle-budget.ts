@@ -36,9 +36,9 @@ export const BUDGET = {
    * store entries, each one's steps and Settings' group, ADR 0280; 376: an agent's own image, its dialog and what an
    * export left out, ADR 0282, and with it external agents' settings and the consent page's "Connect as"
    * choice, ADR 0281, together on EducUp's next; 377: the upstream support chat, reply errors and MCP approvals'
-   * wording alongside those fork features).
+   * wording alongside those fork features; 378: the in-chat routine editor and its validation messages, ADR 0284).
    */
-  locale: 377,
+  locale: 378,
 } as const;
 
 const kib = (bytes: number) => Math.round(bytes / 1024);

@@ -2711,7 +2711,7 @@ export interface Approval {
    * What the action returned once it ran (raw tool output, short). `notRunAfter`: it didn't run, because the request
    * asked before it on its card (that id) was refused or expired after it was approved.
    */
-  result?: { ok: boolean; text: string; notRunAfter?: string } | null;
+  result?: { ok: boolean; text: string; notRunAfter?: string; notRunReason?: "chat_sources_unavailable" } | null;
   /** The connector it goes through ("github") and its account. */
   connector?: string | null;
   connectorAccount?: string | null;
@@ -5075,7 +5075,42 @@ export type RoutineEvent =
   | "github.pr_closed"
   | "issue.created"
   | "deploy.succeeded"
-  | "telegram.message";
+  | "telegram.message"
+  /** A message posted in channels the routine listens to (ADR 0284, `chat`). */
+  | "chat.message"
+  /** A reaction added in channels the routine listens to (ADR 0284, `chat`). */
+  | "chat.reaction";
+
+/** Whose messages or reactions fire an in-chat trigger. */
+export type ChatAuthorKind = "person" | "agent" | "app" | "any";
+
+/** An in-chat trigger's filters (the engine's `ChatTriggerFilter`, ADR 0284). */
+export interface ChatRoutineFilter {
+  /** The channels it listens to (1 to 20): both its agent and its creator read them; never a DM. */
+  channelIds: string[];
+  authors: ChatAuthorKind;
+  /** Only these people (user ids); empty: anyone of `authors`. */
+  people: string[];
+  /** `chat.message`: one of these words (any case and accent). */
+  contains: string[];
+  /** `chat.message`: how the text starts ('' : no matter). */
+  startsWith: string;
+  /** `chat.message`: a regular expression ('' : none). */
+  regex: string;
+  /** `chat.message`: it mentions one of these. */
+  mentions: { userIds: string[]; agentIds: string[]; roleIds: string[]; ownAgent: boolean };
+  /** `chat.reaction`: the emojis that fire it. */
+  emojis: string[];
+  /** `chat.reaction`: on anyone's message, or only on the routine's agent's. */
+  onMessagesOf: "anyone" | "own_agent";
+}
+
+/** `POST …/routines/chat-preview`: how many times it would have fired over the last week. */
+export interface ChatRoutinePreview {
+  count: number;
+  scanned: number;
+  truncated: boolean;
+}
 
 /** Which pull requests and comments fire a GitHub pull request routine (the engine's `GitHubRoutineFilter`). */
 export interface GitHubRoutineFilter {
@@ -5131,8 +5166,8 @@ export type RoutineTrigger =
       timezone: string;
       description: string;
     }
-  /** `github`: a pull request event's filters, the defaults filled in. */
-  | { type: "event"; event: RoutineEvent; github?: GitHubRoutineFilter }
+  /** `github`: a pull request event's filters, the defaults filled in. `chat`: an in-chat event's. */
+  | { type: "event"; event: RoutineEvent; github?: GitHubRoutineFilter; chat?: ChatRoutineFilter }
   /** A one-off (reminders, "amanhã às 9h"): fires once at `at`, then the routine is inactive. */
   | { type: "once"; at: string; timezone: string; description: string }
   | RoutineEmailTrigger
@@ -5426,7 +5461,7 @@ export interface RoutineInput {
   trigger:
     | { type: "schedule"; phrase: string; timezone?: string }
     | { type: "schedule"; rule: ApiRule }
-    | { type: "event"; event: RoutineEvent; github?: GitHubRoutineFilter }
+    | { type: "event"; event: RoutineEvent; github?: GitHubRoutineFilter; chat?: ChatRoutineFilter }
     | { type: "once"; at: string; timezone?: string }
     | Omit<RoutineEmailTrigger, "status">
     | { type: "webhook"; methods?: RoutineHookMethod[]; groupBy?: string | null }
