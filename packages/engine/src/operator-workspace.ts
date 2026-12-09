@@ -35,6 +35,7 @@ import {
   uuidOf,
   wordOf,
 } from "./operator-paging";
+import { personalAuditVisibleSql } from "./personal-agents/audit";
 import { systemStopReason } from "./runs";
 
 /**
@@ -328,11 +329,7 @@ export async function operatorAudit(db: Database, orgId: string, query: Operator
         query.targetType ? eq(auditLog.targetType, query.targetType) : undefined,
         query.targetId ? eq(auditLog.targetId, query.targetId) : undefined,
         query.runId ? eq(auditLog.runId, query.runId) : undefined,
-        sql`not exists (
-          select 1 from ${schema.agentRuns} r where r.id = ${auditLog.runId}
-            and r.org_id = ${auditLog.orgId}
-            and not ${personalActivityVisibleSql(orgId, sql`r.agent_id`, null)}
-        )`,
+        personalAuditVisibleSql(null),
         olderThan(auditLog.createdAt, auditLog.id, after),
       ),
     )

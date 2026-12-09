@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { orgTopic, userTopic } from "@agenteschat/adapters";
+import { channelTopic, orgTopic, userTopic } from "@agenteschat/adapters";
 import { and, eq, schema, sql } from "@agenteschat/db";
 import { runMigration } from "@agenteschat/db/testing";
 import { customModelId, ProviderError } from "@agenteschat/providers";
@@ -70,6 +70,7 @@ import {
   listMachines,
   listMessageReactions,
   listMessages,
+  listOrgMemoryRows,
   listPins,
   listRuns,
   listSkills,
@@ -699,11 +700,15 @@ test("personal status reads and events go to the owner only", async () => {
   expect(
     (await orgAiStatus({ db: f.db, gateway: f.gateway }, f.org.id, f.owner.id)).agents.map((a) => a.agentId),
   ).not.toContain(dot.id);
+  expect(
+    (await orgAiStatus({ db: f.db, gateway: f.gateway }, f.org.id, memberOwner.id)).agents.map((a) => a.agentId),
+  ).toContain(dot.id);
   expect(await codeOf(requireAgentDetails(f.db, (await member("peer")).id, f.org.id, dot.id))).toBe("not_found");
   const events: string[] = [];
   const listen = (topic: string, recipient: string) =>
     f.pubsub.subscribe(topic, (e) => {
-      if (e.type === "agent.status") events.push(recipient);
+      const status = (e.type === "org.broadcast" ? e.event : e) as { type?: string; agentId?: string };
+      if (status.type === "agent.status" && status.agentId === dot.id) events.push(recipient);
     });
   const off = listen(orgTopic(f.org.id), "workspace");
   const offOwner = listen(userTopic(f.org.id, memberOwner.id), "owner");
@@ -1060,6 +1065,7 @@ test("run history filters before paging and only the personal owner can open the
   await addRunStep(f.db, run, "tool_call", { name: "example", input: { text: "private" } });
   const seen = await listRuns(f.db, f.owner.id, f.org.id, { limit: 1 });
   expect(seen.map((r) => r.id)).toEqual([shared.id]);
+  expect((await listRuns(f.db, owner.id, f.org.id, { limit: 1 })).map((r) => r.id)).toEqual([run.id]);
   expect((await listWorkingRuns(f.db, f.owner.id, f.org.id)).map((r) => r.runId)).not.toContain(run.id);
   expect((await listWorkingRuns(f.db, owner.id, f.org.id)).map((r) => r.runId)).toContain(run.id);
   expect(await codeOf(getRun(f.db, f.owner.id, f.org.id, run.id))).toBe("not_found");
@@ -1084,6 +1090,10 @@ test("computer events for personal agents stay on the owner's topic and foreign 
   });
   try {
     await setAgentComputerTarget({ db: f.db, pubsub: f.pubsub }, owner.id, f.org.id, dot.id, machine.machineId);
+    expect(await getAgentComputer(f.db, owner.id, f.org.id, dot.id)).toMatchObject({
+      target: { machineId: machine.machineId },
+    });
+    expect(await getAgentBrain({ db: f.db }, owner.id, f.org.id, dot.id)).toBeDefined();
     const ours = await listMachines(f.db, owner.id, f.org.id);
     const others = await listMachines(f.db, peer.id, f.org.id);
     expect(ours.find((m) => m.id === machine.machineId)?.agents.map((a) => a.id)).toContain(dot.id);
@@ -1197,16 +1207,28 @@ test("personal approvals stay on the owner's access and notification paths", asy
   if (!ask) throw new Error("Expected the approval");
   const ownerEvents: unknown[] = [];
   const adminEvents: unknown[] = [];
+  const channelEvents: unknown[] = [];
   const offOwner = f.pubsub.subscribe(userTopic(ctx.orgId, owner.id), (event) => ownerEvents.push(event));
   const offAdmin = f.pubsub.subscribe(userTopic(ctx.orgId, f.owner.id), (event) => adminEvents.push(event));
+  const offChannel = f.pubsub.subscribe(channelTopic(ctx.channelId), (event) => channelEvents.push(event));
   try {
     await publishApproval(f, ask, "approval.created");
-    expect(ownerEvents).toContainEqual(expect.objectContaining({ type: "approval.created" }));
+    expect(ownerEvents).toContainEqual(
+      expect.objectContaining({
+        type: "approval.created",
+        approval: expect.objectContaining({ id: ask.id, params: ask.params }),
+      }),
+    );
     expect(adminEvents).toEqual([]);
+    expect(channelEvents).toEqual([]);
   } finally {
     offOwner();
     offAdmin();
+    offChannel();
   }
+  expect(await listApprovals(f.db, owner.id, ctx.orgId, { ids: [ask.id] })).toMatchObject([
+    { id: ask.id, params: ask.params },
+  ]);
   expect(await approverIds(f.db, ask)).toEqual([owner.id]);
   for (const userId of [reader.id, f.owner.id]) {
     expect(await listApprovals(f.db, userId, ctx.orgId, { ids: [ask.id] })).toEqual([]);
@@ -1223,6 +1245,18 @@ test("personal approvals stay on the owner's access and notification paths", asy
     params: ask.params,
   });
   expect((await decideApproval(f, owner.id, ctx.orgId, ask.id, { decision: "approve" })).status).toBe("approved");
+  const [batch] = await f.db
+    .insert(schema.approvals)
+    .values({
+      ...ask,
+      id: Bun.randomUUIDv7(),
+      toolUseId: "private-batch",
+      actionHash: "private-batch",
+    })
+    .returning();
+  if (!batch) throw new Error("Expected the second approval");
+  const decided = await decideApprovals(f, owner.id, ctx.orgId, { ids: [batch.id], decision: "approve" });
+  expect(decided).toMatchObject({ approvals: [{ id: batch.id, status: "approved" }], skipped: [] });
 });
 
 test("personal actions stay out of the team ledger, duplicate checks and legacy search documents", async () => {
@@ -1507,6 +1541,7 @@ test("personal replies stay visible in a shared channel and only the owner recei
   expect(await codeOf(listMessageReactions(f.db, f.owner.id, f.org.id, card.id))).toBe("not_found");
   await pinMessage(f, owner.id, f.org.id, channelId, card.id);
   expect(await listPins(f.db, f.owner.id, f.org.id, channelId)).toEqual([]);
+  expect(await listPins(f.db, owner.id, f.org.id, channelId)).not.toHaveLength(0);
   const triggerWithReceipt = { ...trigger, meta: { ...trigger.meta, steeredRunIds: [run.id] } };
   await f.db.update(schema.messages).set({ meta: triggerWithReceipt.meta }).where(eq(schema.messages.id, trigger.id));
   const created = await channelActivityForViewers(f.db, f.org.id, {
@@ -1568,6 +1603,7 @@ test("channel active runs, task manager and computer queue keep personal runs ow
   const foreignTasks = await taskManager(f.db, f.owner.id, f.org.id);
   expect(foreignTasks.tasks.map((r) => r.runId)).not.toContain(run.id);
   expect(foreignTasks.activity[dot.id]).toBeUndefined();
+  expect((await taskManager(f.db, owner.id, f.org.id)).tasks.map((r) => r.runId)).toContain(run.id);
   expect(await codeOf(taskSteps(f.db, f.owner.id, f.org.id, run.id))).toBe("not_found");
   expect((await taskSteps(f.db, owner.id, f.org.id, run.id)).steps).toMatchObject([
     { data: { command: "private command" } },
@@ -1648,6 +1684,9 @@ test("personal agent skills have an owner in solo workspaces and legacy rows sta
   await f.db.update(schema.skills).set({ ownerUserId: null }).where(eq(schema.skills.id, skill.id));
   const peer = await member("peer", "admin");
   expect(await codeOf(getSkill(f.db, peer.id, f.org.id, skill.id))).toBe("not_found");
+  const skillsFor = (userId: string) => listSkills(f.db, userId, f.org.id, { others: true });
+  expect((await skillsFor(f.owner.id)).find((s) => s.id === skill.id)?.description).toBe("Prepare the private report");
+  expect(JSON.stringify(await skillsFor(peer.id))).not.toContain("Prepare the private report");
   expect(JSON.stringify(await exportBundle(f.db, peer.id, f.org.id))).not.toContain("The private recipe");
   expect((await getSkill(f.db, f.owner.id, f.org.id, skill.id)).body).toBe("The private recipe");
 });
@@ -1724,6 +1763,9 @@ test("a personal agent's channel-free learned lesson can only be read or changed
   const [item] = items;
   if (!item) throw new Error("Expected the private lesson");
   expect(await codeOf(listAgentMemoryRows(f.db, peer.id, f.org.id, dot.id))).toBe("not_found");
+  expect((await listOrgMemoryRows(f.db, owner.id, f.org.id)).items.map((i) => i.id)).toContain(item.id);
+  expect((await listOrgMemoryRows(f.db, f.owner.id, f.org.id)).items.map((i) => i.id)).not.toContain(item.id);
+  expect((await listContextItems(f.db, owner.id, f.org.id)).map((i) => i.id)).toContain(item.id);
   expect((await listContextItems(f.db, f.owner.id, f.org.id)).map((i) => i.id)).not.toContain(item.id);
   expect(await codeOf(editContextItem(f.db, f.owner.id, f.org.id, item.id, { pinned: true }))).toBe("not_found");
   expect(await codeOf(deleteContextItem(f.db, f.owner.id, f.org.id, item.id))).toBe("not_found");

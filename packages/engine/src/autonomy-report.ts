@@ -1,5 +1,7 @@
 import { type Executor, inArray, rowsOf, schema, sql } from "@agenteschat/db";
 import { nanoUsdToUsd } from "@agenteschat/providers";
+import { personalActivityVisibleSql } from "./audience";
+import { personalDmSql } from "./dms";
 import { emailLocale, emailsByLocale, queueEmail } from "./email";
 import { enqueue } from "./outbox";
 import { ACK_MAX_WORDS, DEFAULT_NEED } from "./router";
@@ -10,7 +12,7 @@ import { REFUSALS } from "./tools/run-policy";
 /**
  * The daily stall-and-noise report (ADR 0089, addendum 2026-10-31): where agents stopped although someone was
  * waiting on them, and where they acted for nothing, per workspace and UTC day, from what the server already
- * stores. Counts and workspace names only: nothing anyone wrote leaves the database.
+ * stores. Counts and workspace names only, from workspace agents and conversations outside personal DMs.
  *
  * Stalls:
  * - `mentionNoRun`: an agent @mentioned another agent and that agent got no run and never read the message in
@@ -170,8 +172,17 @@ export function autonomySql(range: AutonomyRange) {
     sql`, `,
   );
   const orgs = range.orgId ? sql`${schema.organizations.id} = ${range.orgId}::uuid` : openOrg;
+  const workspaceAgent = (org: string, agent: string) => personalActivityVisibleSql(sql.raw(org), sql.raw(agent), null);
+  const workspaceConversation = (org: string, channel: string) => sql`not exists (
+    select 1 from ${schema.channels} where ${schema.channels.orgId} = ${sql.raw(org)}
+      and ${schema.channels.id} = ${sql.raw(channel)} and ${personalDmSql}
+  )`;
   return sql`with orgs as (
       select ${schema.organizations.id} as id, ${schema.organizations.name} as name from ${schema.organizations} where ${orgs}
+    ),
+    workspace_messages as not materialized (
+      select m.* from messages m where ${workspaceAgent("m.org_id", "m.author_agent_id")}
+        and ${workspaceConversation("m.org_id", "m.channel_id")}
     ),
     runs as (
       select r.id, r.org_id, r.agent_id, r.trigger_message_id, r.trigger, r.status, r.error, r.background,
@@ -180,7 +191,7 @@ export function autonomySql(range: AutonomyRange) {
         r.status = 'done' and not f.posted and not r.background as quiet, f.*
       from agent_runs r
       join orgs o on o.id = r.org_id
-      left join messages rm on rm.org_id = r.org_id and rm.id = r.reply_message_id
+      left join workspace_messages rm on rm.org_id = r.org_id and rm.id = r.reply_message_id
       left join routing_decisions rd on rd.message_id = r.reply_message_id
       cross join lateral (
         select coalesce(bool_or(s.kind = 'message'), false) as posted,
@@ -192,6 +203,7 @@ export function autonomySql(range: AutonomyRange) {
         from agent_run_steps s where s.run_id = r.id
       ) f
       where r.created_at >= ${start}::timestamptz and r.created_at < ${end}::timestamptz
+        and ${workspaceAgent("r.org_id", "r.agent_id")} and ${workspaceConversation("r.org_id", "r.channel_id")}
     ),
     refused as (
       select distinct l.run_id from audit_log l
@@ -206,7 +218,7 @@ export function autonomySql(range: AutonomyRange) {
         r.status = 'done' and r.trigger = 'mention' and t.author_type = 'agent' and not r.acted
           and (not r.posted or ${isAck("r.reply_body", "r.reply_need")}) as idle
       from runs r
-      left join messages t on t.org_id = r.org_id and t.id = r.trigger_message_id
+      left join workspace_messages t on t.org_id = r.org_id and t.id = r.trigger_message_id
       left join routing_decisions td on td.message_id = t.id
       where not r.background
     ),
@@ -222,17 +234,18 @@ export function autonomySql(range: AutonomyRange) {
         exists (select 1 from routing_decisions d
           where d.message_id = m.id and d.error is null and not (a.agent_id = any(d.selected_agent_ids))) as referenced,
         -- Held by its stretch's limit: that pause card counts it (limitStops). A card stays open for 7 days.
-        exists (select 1 from messages k where k.org_id = m.org_id and k.channel_id = m.channel_id
+        exists (select 1 from workspace_messages k where k.org_id = m.org_id and k.channel_id = m.channel_id
           and k.created_at > m.created_at - interval '7 days' and k.created_at < ${end}::timestamptz + interval '1 day'
           and k.author_type = 'agent' and k.meta->'actionCard'->>'kind' = 'stretch_paused'
           and k.meta->'actionCard'->'held' @> jsonb_build_array(jsonb_build_object('messageId', m.id, 'agentId', a.agent_id))
         ) as held
-      from messages m
+      from workspace_messages m
       join orgs o on o.id = m.org_id
       join channels c on c.org_id = m.org_id and c.id = m.channel_id
       cross join lateral unnest(m.mentioned_agent_ids) as a(agent_id)
       where m.created_at >= ${start}::timestamptz and m.created_at < ${end}::timestamptz
         and m.author_type = 'agent' and m.deleted_at is null and a.agent_id is distinct from m.author_agent_id
+        and ${workspaceAgent("m.org_id", "a.agent_id")}
         and not (m.meta ?| array['notice', 'noAi', 'actionCard', 'talker', 'background', 'missionSuggestion',
           'issueWork', 'issueWorkStart', 'issueTaken'])
         and (c.kind = 'channel' or (c.kind = 'dm' and c.dm_key like '%u:%'))
@@ -240,24 +253,30 @@ export function autonomySql(range: AutonomyRange) {
     people as (
       select m.org_id, m.id, m.channel_id, m.thread_id, m.created_at, (m.created_at at time zone 'UTC')::date as day,
         case when cardinality(t.addressed) > 0 then t.addressed
-          when c.kind = 'channel' and cardinality(d.selected_agent_ids) > 0 then d.selected_agent_ids end as targets,
+          when c.kind = 'channel' and cardinality(t.routed) > 0 then t.routed end as targets,
         cardinality(t.addressed) > 0
           or (c.kind = 'dm' and c.dm_key like '%a:%')
-          or cardinality(d.selected_agent_ids) > 0
+          or cardinality(t.routed) > 0
           or (${range.router ?? true}::boolean and c.kind = 'channel' and d.id is null and not (m.meta ? 'background')
+            and cardinality(t.mentioned) = 0
             and exists (select 1 from channel_members cm join agents g on g.id = cm.agent_id
-              where cm.channel_id = m.channel_id and cm.auto_reply and g.archived_at is null)
+              where cm.channel_id = m.channel_id and cm.auto_reply and g.archived_at is null and g.scope = 'workspace')
             and not exists (select 1 from messages n
               where n.org_id = m.org_id and n.channel_id = m.channel_id and n.thread_id is not distinct from m.thread_id
                 and n.author_user_id = m.author_user_id and n.id <> m.id
                 and n.created_at > m.created_at and n.created_at <= m.created_at + interval '5 seconds')) as meant
-      from messages m
+      from workspace_messages m
       join orgs o on o.id = m.org_id
       join channels c on c.org_id = m.org_id and c.id = m.channel_id
       left join routing_decisions d on d.message_id = m.id
       cross join lateral (
         select array(select x from unnest(m.mentioned_agent_ids) x
-          where not coalesce(m.meta->'referencedAgentIds', '[]'::jsonb) ? x::text) as addressed
+          where not coalesce(m.meta->'referencedAgentIds', '[]'::jsonb) ? x::text) as mentioned
+      ) addresses
+      cross join lateral (
+        select addresses.mentioned,
+          array(select x from unnest(addresses.mentioned) x where ${workspaceAgent("m.org_id", "x")}) as addressed,
+          array(select x from unnest(d.selected_agent_ids) x where ${workspaceAgent("m.org_id", "x")}) as routed
       ) t
       where m.created_at >= ${start}::timestamptz and m.created_at < ${end}::timestamptz
         and m.author_type = 'person' and m.deleted_at is null and c.kind in ('channel', 'dm')
@@ -285,7 +304,7 @@ export function autonomySql(range: AutonomyRange) {
           or (status = 'failed' and error in ('too_many_tool_calls', 'budget_exceeded', ${STUCK_ERROR}))
         group by 1, 2
       union all
-      select (m.created_at at time zone 'UTC')::date, m.org_id, 'limitStops', count(*) from messages m
+      select (m.created_at at time zone 'UTC')::date, m.org_id, 'limitStops', count(*) from workspace_messages m
         join orgs o on o.id = m.org_id
         where m.created_at >= ${start}::timestamptz and m.created_at < ${end}::timestamptz
           and m.author_type = 'agent' and (m.meta->'actionCard'->>'kind' = 'stretch_paused' or m.meta ? 'missionStuck')
@@ -295,19 +314,19 @@ export function autonomySql(range: AutonomyRange) {
         group by 1, 2
       union all
       select m.day, m.org_id, 'handoffUnanswered', count(*) from mentions m
-        where m.reached and not exists (select 1 from messages a where ${SAME_CONVERSATION} and ${SPOKE}
+        where m.reached and not exists (select 1 from workspace_messages a where ${SAME_CONVERSATION} and ${SPOKE}
           and a.author_agent_id = m.agent_id and a.created_at > m.created_at
           and a.created_at <= m.created_at + ${ANSWER_WITHIN.handoff}::interval)
           and not ${wokeQuiet("w.trigger_message_id = m.id and w.agent_id = m.agent_id")}
         group by 1, 2
       union all
-      select (m.created_at at time zone 'UTC')::date, m.org_id, 'handoffUnanswered', count(*) from messages m
+      select (m.created_at at time zone 'UTC')::date, m.org_id, 'handoffUnanswered', count(*) from workspace_messages m
         join orgs o on o.id = m.org_id
         where m.created_at >= ${start}::timestamptz and m.created_at < ${end}::timestamptz
           and m.author_type = 'agent' and m.deleted_at is null and m.meta ? 'agentNote'
           -- A note that carries its consultation row is counted with the questions below.
           and not (m.meta ? 'consultation')
-          and not exists (select 1 from messages a where a.org_id = m.org_id and a.channel_id = m.channel_id
+          and not exists (select 1 from workspace_messages a where a.org_id = m.org_id and a.channel_id = m.channel_id
             and ${SPOKE} and a.author_agent_id is distinct from m.author_agent_id and a.created_at > m.created_at
             and a.created_at <= m.created_at + ${ANSWER_WITHIN.handoff}::interval)
           and not ${wokeQuiet("w.trigger_message_id = m.id")}
@@ -317,13 +336,15 @@ export function autonomySql(range: AutonomyRange) {
         from agent_consultations q
         join orgs o on o.id = q.org_id
         where q.created_at >= ${start}::timestamptz and q.created_at < ${end}::timestamptz
+          and ${workspaceAgent("q.org_id", "q.asker_agent_id")} and ${workspaceAgent("q.org_id", "q.target_agent_id")}
+          and ${workspaceConversation("q.org_id", "q.channel_id")}
           -- Closing stamps answered_at whatever the outcome: an expired or failed question has one too.
           and (q.status <> 'answered' or q.answered_at > q.created_at + ${ANSWER_WITHIN.handoff}::interval)
           and not ${wokeQuiet("w.id = q.target_run_id")}
         group by 1, 2
       union all
       select m.day, m.org_id, 'personUnanswered', count(*) from people m
-        where m.meant and not exists (select 1 from messages a where ${SAME_CONVERSATION} and ${SPOKE}
+        where m.meant and not exists (select 1 from workspace_messages a where ${SAME_CONVERSATION} and ${SPOKE}
           and (m.targets is null or a.author_agent_id = any(m.targets))
           and a.created_at > m.created_at and a.created_at <= m.created_at + ${ANSWER_WITHIN.person}::interval)
           and not ${wokeQuiet("w.trigger_message_id = m.id and (m.targets is null or w.agent_id = any(m.targets))")}
@@ -332,6 +353,7 @@ export function autonomySql(range: AutonomyRange) {
       select (t.created_at at time zone 'UTC')::date, t.org_id, 'taskStartFailed', count(*) from machine_tasks t
         join orgs o on o.id = t.org_id
         where t.created_at >= ${start}::timestamptz and t.created_at < ${end}::timestamptz and t.status = 'failed'
+          and ${workspaceAgent("t.org_id", "t.agent_id")} and ${workspaceConversation("t.org_id", "t.channel_id")}
           and coalesce(t.seconds, extract(epoch from coalesce(t.ended_at, t.updated_at) - coalesce(t.started_at, t.created_at)))
             < ${TASK_START_SECONDS}
         group by 1, 2

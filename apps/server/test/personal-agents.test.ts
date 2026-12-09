@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mentionTarget } from "@agenteschat/client/lib/directory";
 import { eq, schema } from "@agenteschat/db";
 import { insertMessage } from "@agenteschat/engine";
-import { browser, createTestServer, seedOrg, signUp, type TestServer } from "./harness";
+import { browser, createTestServer, joinByInvitation, seedOrg, signUp, type TestServer } from "./harness";
 
 let t: TestServer;
 beforeEach(async () => {
@@ -13,27 +13,47 @@ afterEach(() => t.close());
 type Row = Record<string, unknown> & { id: string; handle: string; cededHandles?: string[] };
 
 /** The owner (an admin) with @dev, and two members who joined by invitation: Bruno and Carla. */
-async function workspace() {
+async function workspace(brunoRole: "admin" | "member" = "member") {
   const owner = browser(t);
   await signUp(owner, "owner@example.com");
   const seeded = await seedOrg(owner);
-  const join = async (email: string) => {
-    const b = browser(t);
-    await signUp(b, email);
-    const { url } = (await (
-      await owner(`/api/app/organizations/${seeded.orgId}/invitations`, { json: { email, role: "member" } })
-    ).json()) as { url: string };
-    await b(`/api/app/invitations/${url.split("/invite/")[1]}/accept`, { json: {} });
-    return b;
-  };
-  const bruno = await join("bruno@example.com");
-  const carla = await join("carla@example.com");
+  const bruno = await joinByInvitation(t, owner, seeded.orgId, "bruno@example.com", { role: brunoRole });
+  const carla = await joinByInvitation(t, owner, seeded.orgId, "carla@example.com");
   const api = (b: typeof owner) => (path: string, init?: Parameters<typeof owner>[1]) =>
     b(`/api/app/organizations/${seeded.orgId}${path}`, init);
   return { ...seeded, owner: api(owner), bruno: api(bruno), carla: api(carla) };
 }
 
 const agentsOf = async (res: Response) => ((await res.json()) as { agents: Row[] }).agents;
+
+async function seedUsage(orgId: string, agentId: string, model: string, runId?: string) {
+  const createdAt = new Date();
+  await t.db.update(schema.agents).set({ monthlyBudgetNanoUsd: 100_000_000 }).where(eq(schema.agents.id, agentId));
+  await t.db.insert(schema.usageRecords).values({
+    orgId,
+    agentId,
+    runId,
+    provider: "anthropic",
+    model,
+    requestedModel: model,
+    inputTokens: 400,
+    outputTokens: 20,
+    costNanoUsd: 25_000_000,
+    createdAt,
+  });
+  await t.db
+    .insert(schema.agentBudgetPeriods)
+    .values({
+      orgId,
+      agentId,
+      periodStart: `${createdAt.toISOString().slice(0, 7)}-01`,
+      spentNanoUsd: 25_000_000,
+    })
+    .onConflictDoUpdate({
+      target: [schema.agentBudgetPeriods.agentId, schema.agentBudgetPeriods.periodStart],
+      set: { spentNanoUsd: 25_000_000 },
+    });
+}
 
 test("a member makes a personal agent; nobody else learns its settings, and older apps don't list it", async () => {
   const w = await workspace();
@@ -140,6 +160,7 @@ test("personal activity counts and approval rules are owner-only", async () => {
     })
     .returning();
   if (!run) throw new Error("Expected a personal run");
+  await seedUsage(w.orgId, dot.id, a.model, run.id);
   await t.db.insert(schema.approvals).values({
     orgId: w.orgId,
     agentId: dot.id,
@@ -170,19 +191,169 @@ test("personal activity counts and approval rules are owner-only", async () => {
   const path = `/agents/${dot.id}`;
   const activity = (res: Response) => res.json() as Promise<Record<string, unknown>>;
   const mine = await activity(await w.bruno(path));
-  expect(mine).toMatchObject({ runsThisMonth: 1, failuresThisMonth: 1, pendingApprovals: 1 });
+  expect(mine).toMatchObject({
+    runsThisMonth: 1,
+    failuresThisMonth: 1,
+    pendingApprovals: 1,
+    tokensThisMonth: 420,
+    budgetUsedPercent: 25,
+  });
   expect((mine.runsByDay as unknown[]).length).toBe(1);
   expect(await activity(await w.owner(path))).toMatchObject({
     runsThisMonth: 0,
     failuresThisMonth: 0,
     runsByDay: [],
     pendingApprovals: 0,
+    tokensThisMonth: 0,
+    budgetUsedPercent: 0,
     lastActivityAt: run.createdAt.toISOString(),
   });
+  expect((await agentsOf(await w.bruno("/agents?personal=1"))).find((row) => row.id === dot.id)).toMatchObject({
+    budgetUsedPercent: 25,
+  });
+  expect(
+    (await agentsOf(await w.owner("/agents?personal=1"))).find((row) => row.id === dot.id)?.budgetUsedPercent,
+  ).toBeUndefined();
   expect((await w.carla(path)).status).toBe(404);
   const rules = `${path}/approval-rules`;
   expect((await w.owner(rules)).status).toBe(404);
   expect((await w.owner(`${rules}/${rule.id}`, { method: "DELETE" })).status).toBe(404);
   expect(await activity(await w.bruno(rules))).toMatchObject({ rules: [{ id: rule.id }] });
   expect((await w.bruno(`${rules}/${rule.id}`, { method: "DELETE" })).ok).toBe(true);
+});
+
+test("usage reports show personal month details only to the owner and preserve workspace totals", async () => {
+  const w = await workspace("admin");
+  const made = await w.bruno("/agents", { json: { name: "Dot", handle: "dot", scope: "personal" } });
+  expect(made.status).toBe(201);
+  const { id } = (await made.json()) as Row;
+  for (const agentId of [w.agentId, id]) await seedUsage(w.orgId, agentId, "claude-sonnet-5-5");
+
+  const report = async (viewer: typeof w.owner) => {
+    const res = await viewer("/usage/report");
+    expect(res.status).toBe(200);
+    return res.json() as Promise<{ totalUsd: number; agents: { agentId: string }[] }>;
+  };
+  const mine = await report(w.bruno);
+  const other = await report(w.owner);
+  expect(mine.agents).toEqual(expect.arrayContaining([expect.objectContaining({ agentId: id, inputTokens: 400 })]));
+  expect(other.agents.map((a) => a.agentId)).not.toContain(id);
+  expect(other.agents.map((a) => a.agentId)).toContain(w.agentId);
+  expect(other.totalUsd).toBe(mine.totalUsd);
+  expect(other.totalUsd).toBe(0.05);
+
+  const plans = async (viewer: typeof w.owner) => {
+    const res = await viewer("/usage/plans");
+    expect(res.status).toBe(200);
+    return res.json() as Promise<{ api: { agentId: string }[] }>;
+  };
+  expect((await plans(w.bruno)).api).toEqual(
+    expect.arrayContaining([expect.objectContaining({ agentId: id, tokens: 420, budgetPercent: 25 })]),
+  );
+  expect((await plans(w.owner)).api.map((a) => a.agentId)).not.toContain(id);
+  const owned = await w.bruno(`/agents/${id}/usage`);
+  expect(owned.status).toBe(200);
+  expect(await owned.json()).toMatchObject({ tokens: 420, sources: [{ type: "api", budgetPercent: 25 }] });
+  const foreign = await w.owner(`/agents/${id}/usage`);
+  const missing = await w.owner(`/agents/${crypto.randomUUID()}/usage`);
+  expect(foreign.status).toBe(404);
+  expect(await foreign.json()).toEqual(await missing.json());
+});
+
+test("personal usage queues and shared plan peers only reveal runs to the personal owner", async () => {
+  const w = await workspace();
+  const made = await w.bruno("/agents", { json: { name: "Dot", handle: "dot", scope: "personal" } });
+  expect(made.status).toBe(201);
+  const { id } = (await made.json()) as Row;
+  const [agent] = await t.db.select().from(schema.agents).where(eq(schema.agents.id, id));
+  if (!agent?.ownerUserId) throw new Error("Expected a personal agent");
+  const root = await insertMessage(t.db, {
+    orgId: w.orgId,
+    channelId: w.channelId,
+    author: { type: "person", userId: agent.ownerUserId },
+    body: "Waiting",
+  });
+  const waitingForBrain = { code: "plan_limit", waitKey: `plan:${crypto.randomUUID()}:claude_code:own` };
+  const [personal] = await t.db
+    .insert(schema.agentRuns)
+    .values(
+      [id, w.agentId].map((agentId) => ({
+        orgId: w.orgId,
+        agentId,
+        channelId: w.channelId,
+        threadRootId: root.id,
+        triggerMessageId: root.id,
+        trigger: "mention" as const,
+        hop: 1,
+        status: "waiting_input" as const,
+        transcript: { waitingForBrain },
+      })),
+    )
+    .returning();
+  if (!personal) throw new Error("Expected the personal run");
+  const path = `/agents/${id}/usage-queue`;
+  const mine = await w.bruno(path);
+  expect(mine.status).toBe(200);
+  expect(await mine.json()).toMatchObject({ rows: [{ runId: personal.id }] });
+  expect((await w.owner(path)).status).toBe(404);
+  expect((await w.owner(`${path}/cancel`, { json: {} })).status).toBe(404);
+  const shared = `/agents/${w.agentId}/usage-queue`;
+  expect(await (await w.bruno(shared)).json()).toMatchObject({ sharedWith: [id] });
+  expect(await (await w.owner(shared)).json()).toMatchObject({ sharedWith: [] });
+});
+
+test("workspace audit only shows the owner removed personal approval rules", async () => {
+  const w = await workspace("admin");
+  const dot = (await (
+    await w.bruno("/agents", { json: { name: "Dot", handle: "dot", scope: "personal" } })
+  ).json()) as Row;
+  const [a] = await t.db.select().from(schema.agents).where(eq(schema.agents.id, dot.id));
+  if (!a?.ownerUserId) throw new Error("Expected the personal agent's owner");
+  const [connection] = await t.db
+    .insert(schema.connectorConnections)
+    .values({
+      orgId: w.orgId,
+      connector: "custom",
+      label: "Shared service",
+      serverUrl: "https://service.example.test/mcp",
+      authType: "none",
+      toolPrefix: "shared_service",
+    })
+    .returning({ id: schema.connectorConnections.id });
+  if (!connection) throw new Error("Expected a connection");
+  const remove = async (agentId: string, tool: string, action: string, connectionId: string | null) => {
+    const [rule] = await t.db
+      .insert(schema.approvalRules)
+      .values({
+        orgId: w.orgId,
+        agentId,
+        tool,
+        action,
+        connectionId,
+        createdByUserId: a.ownerUserId,
+      })
+      .returning({ id: schema.approvalRules.id });
+    if (!rule) throw new Error("Expected an approval rule");
+    expect((await w.bruno(`/agents/${agentId}/approval-rules/${rule.id}`, { method: "DELETE" })).status).toBe(204);
+  };
+  await remove(w.agentId, "command", "shared-command", null);
+  await remove(dot.id, "command", "private-command", null);
+  await remove(dot.id, "shared_service_write", "private-connected-action", connection.id);
+
+  const path = `/audit?kind=change&actorId=${a.ownerUserId}`;
+  const rows = (res: Response) => {
+    expect(res.status).toBe(200);
+    return res.json() as Promise<{ rows: { action: string; details: Record<string, unknown> }[]; next: string | null }>;
+  };
+  const mine = await rows(await w.bruno(path));
+  expect(mine.rows.filter((r) => r.action === "agent.approval_rule_removed").map((r) => r.details)).toEqual([
+    { tool: "shared_service_write", action: "private-connected-action", connectionId: connection.id },
+    { tool: "command", action: "private-command", connectionId: null },
+    { tool: "command", action: "shared-command", connectionId: null },
+  ]);
+  const other = await rows(await w.owner(`${path}&limit=1`));
+  expect(other.rows[0]?.details.action).toBe("shared-command");
+  expect(other.next).toBeTruthy();
+  const rest = await rows(await w.owner(`${path}&before=${other.next}`));
+  expect(rest.rows.map((r) => r.action)).not.toContain("agent.approval_rule_removed");
 });
