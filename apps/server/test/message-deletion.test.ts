@@ -9,6 +9,8 @@ import {
   learnRun,
   listMessages,
   notify,
+  recordRunMessageSources,
+  transitionRun,
 } from "@agenteschat/engine";
 import { browser, createTestServer, joinByInvitation, seedOrg, signUp, type TestServer } from "./harness";
 
@@ -109,23 +111,94 @@ test("deletion strips the quoted Markdown and reindexes the surviving author's w
   expect(index?.body).toBe(row?.body);
 });
 
-test("tainted runs redact existing and late steps and lose memory supported only by that run", async () => {
+test("deletion only removes the recorded occurrence, and legacy matching skips fenced code", async () => {
   const owner = browser(t);
   await signUp(owner, "owner@example.com");
   const { orgId, channelId } = await seedOrg(owner);
   const base = `/api/app/organizations/${orgId}`;
-  const post = async (body: string) =>
-    (await (await owner(`${base}/channels/${channelId}/messages`, { json: { body } })).json()) as { id: string };
-  const source = await post("deleted prior conversation context");
-  const trigger = await post("@dev write a response");
-  const [run] = await t.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.triggerMessageId, trigger.id));
-  if (!run) throw new Error("expected a run");
-  const secret = "read the deleted context";
-  await addRunStep(t.db, run, "tool_call", { name: "read_thread", input: { secret }, toolUseId: "step" });
+  const post = async (json: object) =>
+    (await (await owner(`${base}/channels/${channelId}/messages`, { json })).json()) as { id: string };
+  const removed = await post({ body: "identical passage" });
+  const kept = await post({ body: "identical passage" });
+  const twice = await post({
+    body: "notes\r\n\r\n   > identical passage\r\n\r\n> identical passage\r\n\r\n```text\r\n> identical passage\r\n```",
+    quotes: [
+      { text: "identical passage", messageId: removed.id, line: 2 },
+      { text: "identical passage", messageId: kept.id, line: 4 },
+    ],
+  });
+  const legacy = await post({ body: "legacy" });
   await t.db
-    .update(schema.agentRuns)
-    .set({ status: "done", transcript: { messages: [secret] } })
-    .where(eq(schema.agentRuns.id, run.id));
+    .update(schema.messages)
+    .set({
+      body: "```text\r\n> identical passage\r\n```\r\n\r\n   > identical passage\r\nmy words",
+      meta: { quotes: [{ text: "identical passage", source: { kind: "message", messageId: removed.id } }] },
+    })
+    .where(eq(schema.messages.id, legacy.id));
+  expect((await owner(`${base}/messages/${removed.id}`, { method: "DELETE" })).status).toBe(200);
+  const read = async (id: string) => (await t.db.select().from(schema.messages).where(eq(schema.messages.id, id)))[0];
+  expect((await read(twice.id))?.meta.quotes).toMatchObject([{ source: { messageId: kept.id }, line: 3 }]);
+  expect((await read(legacy.id))?.body).toBe("```text\n> identical passage\n```\n\nmy words");
+  expect((await owner(`${base}/messages/${kept.id}`, { method: "DELETE" })).status).toBe(200);
+  expect((await read(twice.id))?.body).toMatch(/notes\s+```text\n> identical passage\n```$/);
+});
+
+test("only recorded sources redact ended history and live runs retain their session until they finish", async () => {
+  const owner = browser(t);
+  await signUp(owner, "owner@example.com");
+  const { orgId, channelId, agentId } = await seedOrg(owner);
+  const base = `/api/app/organizations/${orgId}`;
+  const send = async (body: string) =>
+    (await (await owner(`${base}/channels/${channelId}/messages`, { json: { body } })).json()) as { id: string };
+  const first = await send("first removed source");
+  const second = await send("second removed source");
+  const channel = await owner(`${base}/channels`, { json: { name: "other-context" } });
+  expect(channel.status).toBe(201);
+  const elsewhere = (await channel.json()) as { id: string };
+  const secret = "stored tool content";
+  const make = async (fields: Partial<typeof schema.agentRuns.$inferInsert> = {}) => {
+    const anchor = await send("another run's trigger");
+    const [row] = await t.db
+      .insert(schema.agentRuns)
+      .values({
+        orgId,
+        channelId: elsewhere.id,
+        agentId,
+        triggerMessageId: anchor.id,
+        threadRootId: anchor.id,
+        trigger: "mention",
+        hop: 0,
+        status: "done",
+        transcript: { messages: [secret] },
+        brainSessionId: "session",
+        ...fields,
+      })
+      .returning();
+    if (!row) throw new Error("expected a run");
+    return row;
+  };
+  const done = await make();
+  const active = await make({ status: "running" });
+  const unrelated = await make({ channelId });
+  const legacy = await make({ channelId, contextMessageIds: null });
+  await recordRunMessageSources(t.db, { orgId, runId: done.id }, [first.id, first.id]);
+  await t.db.insert(schema.agentScopes).values({ orgId, agentId, scope: "context:read" }).onConflictDoNothing();
+  const toolRead = await t.engine.tools.invoke(
+    {
+      db: t.db,
+      orgId,
+      agentId,
+      runId: active.id,
+      channelId: elsewhere.id,
+      threadRootId: active.threadRootId,
+      triggerMessageId: active.triggerMessageId,
+    },
+    { toolUseId: "cross-channel", name: "expand", input: { item_id: second.id } },
+  );
+  expect(toolRead).toMatchObject({ type: "result", output: { content: "second removed source" } });
+  await recordRunMessageSources(t.db, { orgId, runId: legacy.id }, [first.id]);
+  await addRunStep(t.db, done, "tool_call", { name: "read_conversation", input: { secret } });
+  await addRunStep(t.db, active, "tool_result", { name: "read_conversation", content: secret });
   const [item] = await t.db
     .insert(schema.contextItems)
     .values({
@@ -134,34 +207,56 @@ test("tainted runs redact existing and late steps and lose memory supported only
       scopeType: "channel",
       scopeId: channelId,
       content: secret,
-      evidence: [{ type: "self", ref: run.id, agentId: run.agentId, at: new Date().toISOString() }],
+      evidence: [done, active].map((r) => ({
+        type: "self" as const,
+        ref: r.id,
+        agentId,
+        at: new Date().toISOString(),
+      })),
     })
     .returning();
   if (!item) throw new Error("expected an item");
-  expect((await owner(`${base}/messages/${source.id}`, { method: "DELETE" })).status).toBe(200);
-  await addRunStep(t.db, run, "tool_result", {
-    name: "read_thread",
-    content: secret,
-    toolUseId: "step",
-    isError: false,
-  });
-  await t.db
-    .update(schema.agentRuns)
-    .set({ transcript: { messages: [secret] }, brainSessionId: "old-session" })
-    .where(eq(schema.agentRuns.id, run.id));
-  const [redacted] = await t.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, run.id));
-  expect(redacted).toMatchObject({
+  const read = async (id: string) => (await t.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, id)))[0];
+  const remove = async (id: string) => {
+    expect((await owner(`${base}/messages/${id}`, { method: "DELETE" })).status).toBe(200);
+    await cleanDeletedMessage({ db: t.db }, orgId, { id, files: [] });
+  };
+  await remove(first.id);
+  await addRunStep(t.db, done, "tool_result", { name: "read_conversation", content: secret });
+  expect(await read(done.id)).toMatchObject({
     status: "done",
+    contextMessageIds: [first.id],
     contextRedactedAt: expect.any(Date),
     transcript: null,
     brainSessionId: null,
   });
-  const steps = await t.db.select().from(schema.agentRunSteps).where(eq(schema.agentRunSteps.runId, run.id));
+  expect(await read(unrelated.id)).toMatchObject({ contextRedactedAt: null, brainSessionId: "session" });
+  expect(await read(legacy.id)).toMatchObject({
+    contextMessageIds: null,
+    contextRedactedAt: null,
+    transcript: { messages: [secret] },
+  });
+  expect(await t.db.select().from(schema.contextItems).where(eq(schema.contextItems.id, item.id))).toHaveLength(1);
+  await remove(second.id);
+  expect(await read(active.id)).toMatchObject({
+    status: "running",
+    contextMessageIds: [second.id],
+    contextRedactedAt: null,
+    transcript: { messages: [secret] },
+    brainSessionId: "session",
+  });
+  await transitionRun(t.db, active.id, "running", "done");
+  expect(await read(active.id)).toMatchObject({
+    status: "done",
+    contextRedactedAt: expect.any(Date),
+    transcript: null,
+  });
+  const steps = await t.db.select().from(schema.agentRunSteps).where(eq(schema.agentRunSteps.runId, done.id));
   expect(steps).toHaveLength(2);
-  expect(steps.every((step) => step.data.name === "read_thread" && step.data.pruned)).toBe(true);
+  expect(steps.every((step) => step.data.name === "read_conversation" && step.data.pruned)).toBe(true);
   expect(JSON.stringify(steps)).not.toContain(secret);
   expect(await t.db.select().from(schema.contextItems).where(eq(schema.contextItems.id, item.id))).toEqual([]);
-  expect((await learnRun(t.engine.context, { orgId, runId: run.id })).skipped).toBe("deleted");
+  expect((await learnRun(t.engine.context, { orgId, runId: done.id })).skipped).toBe("deleted");
 });
 
 test("surviving inbox rows lose labels from a deleted root and late writes cannot restore the excerpt", async () => {
@@ -170,12 +265,22 @@ test("surviving inbox rows lose labels from a deleted root and late writes canno
   const { orgId, channelId } = await seedOrg(owner);
   const personId = await userId(owner);
   const base = `/api/app/organizations/${orgId}`;
-  const post = async (body: string, threadId?: string) =>
-    (await (await owner(`${base}/channels/${channelId}/messages`, { json: { body, threadId } })).json()) as {
+  const post = async (body: string, threadId?: string, quote = false) =>
+    (await (
+      await owner(`${base}/channels/${channelId}/messages`, {
+        json: {
+          body,
+          threadId,
+          replyTo: threadId,
+          ...(quote ? { quotes: [{ text: "private inbox label", messageId: threadId }] } : {}),
+        },
+      })
+    ).json()) as {
       id: string;
     };
   const root = await post("private inbox label");
   const reply = await post("a visible reply", root.id);
+  const quoting = await post("> private inbox label\nA separate reply", root.id, true);
   const deps = { db: t.db, pubsub: t.adapters.pubsub };
   const input = {
     orgId,
@@ -186,11 +291,25 @@ test("surviving inbox rows lose labels from a deleted root and late writes canno
     latest: { text: "a visible reply" },
   };
   expect((await notify(deps, input))[0]?.source.label).toBe("private inbox label");
+  const taskNotice = {
+    ...input,
+    kind: "issue_comment" as const,
+    groupKey: "task-quote",
+    source: { messageId: quoting.id, messageEditedAt: null },
+    latest: { text: "private inbox label A separate reply" },
+  };
+  const [initial] = await notify(deps, taskNotice);
   expect((await owner(`${base}/messages/${root.id}`, { method: "DELETE" })).status).toBe(200);
   const rows = await t.db.select().from(schema.notifications).where(eq(schema.notifications.groupKey, input.groupKey));
   expect(rows).toHaveLength(1);
   expect(rows[0]?.source.label).toBeUndefined();
   expect(rows[0]?.latest.text).toBe("a visible reply");
+  const [survivor] = await t.db
+    .select()
+    .from(schema.notifications)
+    .where(eq(schema.notifications.groupKey, taskNotice.groupKey));
+  expect(survivor).toMatchObject({ id: initial?.id, latest: { text: "A separate reply" } });
+  expect(await notify(deps, { ...taskNotice, groupKey: "stale-task-quote" })).toEqual([]);
   expect(
     await notify(deps, {
       ...input,
@@ -373,7 +492,7 @@ test("a DM reader can remove their agent's delivery but an administrator outside
   expect((await member(`${base}/messages/${visitor.id}`, { method: "DELETE" })).status).toBe(403);
 });
 
-test("a deleted trigger stops queued execution and cannot be used for learning", async () => {
+test("a deleted trigger supplies no content to a waiting run or learning", async () => {
   const owner = browser(t);
   await signUp(owner, "owner@example.com");
   const { orgId, channelId } = await seedOrg(owner);
@@ -388,7 +507,8 @@ test("a deleted trigger stops queued execution and cannot be used for learning",
   const calls = t.provider.calls.length;
   await t.drain();
   const [ended] = await t.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, run.id));
-  expect(ended).toMatchObject({ status: "canceled", error: "message_deleted" });
+  expect(ended?.status).not.toBe("canceled");
+  expect(ended?.contextMessageIds).not.toContain(id);
   expect((await learnRun(t.engine.context, { orgId, runId: run.id })).skipped).toBe("deleted");
   expect(JSON.stringify(t.provider.calls.slice(calls))).not.toContain(marker);
 });

@@ -767,11 +767,14 @@ export async function notifyIssueComment(
   activityId: string,
   text: string,
   /** The reply in the task's conversation (ADR 0145): the apps open the task at it. */
-  options: { messageId?: string } = {},
+  options: { messageId?: string; messageEditedAt?: string | null } = {},
 ) {
   const [issue] = await deps.db.select().from(issues).where(eq(issues.id, issueId));
   if (!issue) return;
-  const source = { ...issueSource(issue), ...(options.messageId ? { messageId: options.messageId } : {}) };
+  const source = {
+    ...issueSource(issue),
+    ...(options.messageId ? { messageId: options.messageId, messageEditedAt: options.messageEditedAt } : {}),
+  };
   const snippet = notificationSnippet(text);
   const handles = handlesIn(text);
   const named = handles.length
@@ -830,6 +833,7 @@ async function notifyTaskMessage(deps: NotificationDeps, message: typeof message
   if (!text.trim() && !sealed) return;
   await notifyIssueComment(deps, { type: message.authorType, id: author }, issue.id, message.id, text, {
     messageId: message.id,
+    messageEditedAt: message.editedAt?.toISOString() ?? null,
   });
 }
 

@@ -1,5 +1,5 @@
 import { BoundedMap } from "@agenteschat/ui/bounded-map";
-import { stripQuotedPassages } from "@agenteschat/ui/markdown";
+import { redactQuotedPassages } from "@agenteschat/ui/markdown";
 import {
   hashKey,
   type InfiniteData,
@@ -2632,8 +2632,22 @@ function cacheDeletedMessages(qc: QueryClient, orgId: string, channelId: string,
 
 const deletionsKey = (orgId: string, channelId: string) => ["org", orgId, "message-deletions", channelId] as const;
 
+const displayedMessagePages = new WeakMap<QueryClient, Set<{ orgId: string; channelId: string; list: Message[] }>>();
+
+export function trackDisplayedMessagePage(qc: QueryClient, orgId: string, channelId: string, list: Message[]) {
+  const pages = displayedMessagePages.get(qc) ?? new Set();
+  displayedMessagePages.set(qc, pages);
+  const page = { orgId, channelId, list };
+  pages.add(page);
+  return () => {
+    pages.delete(page);
+  };
+}
+
 /** Older pages can arrive after the event or be held separately from the main query. */
 export function useRedactedPages(orgId: string, channelId: string, list: Message[]) {
+  const qc = useQueryClient();
+  useEffect(() => trackDisplayedMessagePage(qc, orgId, channelId, list), [qc, orgId, channelId, list]);
   const { data } = useQuery({
     queryKey: deletionsKey(orgId, channelId),
     queryFn: () => ({}) as Record<string, Message>,
@@ -2652,20 +2666,19 @@ function scrubDeletedMessages(list: Message[], deleted: Record<string, Message> 
     if (!m.meta) return replies ? { ...m, replies } : m;
     const { replyTo, quotes, ...rest } = m.meta;
     const quotedId = (replyTo as { messageId?: string } | undefined)?.messageId;
-    const passages = Array.isArray(quotes)
-      ? quotes
-          .filter((q) => deleted[q?.source?.messageId])
-          .map((q) => q.text)
-          .filter((text) => typeof text === "string")
-      : [];
+    const redacted = redactQuotedPassages(
+      m.body,
+      Array.isArray(quotes) ? quotes : [],
+      (q) => !deleted[q?.source?.messageId],
+    );
     return {
       ...m,
-      body: stripQuotedPassages(m.body, passages),
+      body: redacted.body,
       ...(replies ? { replies } : {}),
       meta: {
         ...rest,
         ...((quotedId && deleted[quotedId]) || replyTo === undefined ? {} : { replyTo }),
-        ...(Array.isArray(quotes) ? { quotes: quotes.filter((q) => !deleted[q?.source?.messageId]) } : {}),
+        ...(Array.isArray(quotes) ? { quotes: redacted.quotes } : {}),
       },
     };
   };
@@ -2692,6 +2705,9 @@ export async function reconcileMessageDeletions(api: ApiClient, qc: QueryClient,
   }))
     if (Array.isArray(messages)) messages.forEach(add);
   qc.getQueryData<{ pages: Message[] }>(keys.olderPages(orgId, channelId))?.pages.forEach(add);
+  for (const page of displayedMessagePages.get(qc) ?? []) {
+    if (page.orgId === orgId && page.channelId === channelId) page.list.forEach(add);
+  }
   const pending = [...ids];
   const pages: Promise<Message[]>[] = [];
   for (let i = 0; i < pending.length; i += 100)
@@ -2710,6 +2726,9 @@ export function reconcileWorkspaceDeletions(api: ApiClient, qc: QueryClient, org
       .findAll({ queryKey: ["org", orgId, "channel"] })
       .flatMap(({ queryKey }) => (typeof queryKey[3] === "string" ? [queryKey[3]] : [])),
   );
+  for (const page of displayedMessagePages.get(qc) ?? []) {
+    if (page.orgId === orgId) channels.add(page.channelId);
+  }
   return Promise.all([...channels].map((channelId) => reconcileMessageDeletions(api, qc, orgId, channelId)));
 }
 

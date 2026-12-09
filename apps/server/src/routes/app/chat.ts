@@ -766,6 +766,7 @@ export function chatRoutes(deps: AppDeps) {
               .array(
                 z.object({
                   text: z.string().max(QUOTE_TEXT_CHARS * 2),
+                  line: z.number().int().nonnegative().optional(),
                   messageId: z.uuid().optional(),
                   artifactId: z.uuid().optional(),
                 }),

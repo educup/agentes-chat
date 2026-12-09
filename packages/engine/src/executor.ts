@@ -130,7 +130,6 @@ import {
   registerRunAbort,
   registerTurnAbort,
   rerouteBurst,
-  stopRun,
   unregisterRunAbort,
   unregisterTurnAbort,
 } from "./cancel";
@@ -260,7 +259,6 @@ import { kickParkedWakes } from "./dispatch";
 import { isAgentOnlyDm } from "./dms";
 import {
   BudgetExceededError,
-  ConflictError,
   codedErrorMessage,
   dataExceptionMessage,
   MissingCredentialError,
@@ -378,6 +376,7 @@ import {
   unreadNow,
   whileHeld,
 } from "./run-inbox";
+import { recordRunMessageSources } from "./run-message-sources";
 import { deliverNoticeToRun } from "./run-resume";
 import { runState } from "./run-state";
 import { issueRunToolToken, revokeRunToolTokens } from "./run-tool-tokens";
@@ -1670,10 +1669,6 @@ async function executeRunInner(
     getChannelCached(db, run.orgId, run.channelId),
     topLevel ? getMessage(db, run.orgId, run.triggerMessageId) : Promise.resolve(null),
   ]);
-  if (run.contextRedactedAt || topTrigger?.deletedAt) {
-    await stopRun(deps, run.orgId, run, firstChannel?.kind ?? null, { type: "system", reason: "message_deleted" });
-    return;
-  }
   let channelRow = firstChannel;
   // Asked by the root of a confidential thread (ADR 0190): every message of such a thread carries the mark, so the
   // thread's row is read only for a message that carries it (a marked message can also sit outside such a thread).
@@ -2241,10 +2236,6 @@ async function executeRunInner(
     tools = welcomeOnly(presentTools(granted, isSensitive, ctx.loadedGroups));
   };
   const trigger = triggerRows[0];
-  if (trigger?.deletedAt) {
-    await stopRun(deps, run.orgId, run, channelRow?.kind ?? null, { type: "system", reason: "message_deleted" });
-    return;
-  }
   // A welcome to a newcomer (`member_joined`): a light turn, words or a pass, no tools.
   const welcoming =
     (trigger?.meta as { notice?: { kind?: unknown } } | null | undefined)?.notice?.kind === "member_joined";
@@ -2470,10 +2461,6 @@ async function executeRunInner(
   // Started by a routine: its answer carries the routine (the app shows a small tag on the
   // agent's message, since the routine's own call isn't shown), and it may end in silence.
   const triggerMessage = trigger ?? topTrigger ?? (await getMessage(db, run.orgId, run.triggerMessageId));
-  if (triggerMessage?.deletedAt) {
-    await stopRun(deps, run.orgId, run, channelRow?.kind ?? null, { type: "system", reason: "message_deleted" });
-    return;
-  }
   const triggerNotice = (triggerMessage?.meta?.notice as { kind?: unknown } | undefined)?.kind;
   const wokenByResult = triggerNotice === "proposal_result" || triggerNotice === "wait_result";
   /** Woken by a person's first delivery (`first-delivery.ts`): its replies carry `meta.firstDelivery`. */
@@ -3050,6 +3037,15 @@ async function executeRunInner(
     const issueId = context.issueId;
     if (issueId) later(() => linkRunToIssue({ db, pubsub: deps.pubsub }, run, issueId));
     const system: ContextBlock[] = [...context.system];
+    const messageSources = [...context.messageSources];
+    const knowledgeIds = [...new Set([...memory.itemIds, ...rules.itemIds])];
+    if (knowledgeIds.length) {
+      const items = await db
+        .select({ sourceIds: schema.contextItems.sourceIds })
+        .from(schema.contextItems)
+        .where(and(eq(schema.contextItems.orgId, run.orgId), inArray(schema.contextItems.id, knowledgeIds)));
+      for (const item of items) messageSources.push(...item.sourceIds);
+    }
     if (contextDeps && context.stats.truncated) {
       // Long thread: the summary kept stands in for what didn't fit, at once; one covering the newest messages is
       // written beside the turn, for the next (`get_summary` waits for it when this turn needs it). An agent that
@@ -3063,12 +3059,13 @@ async function executeRunInner(
         ? await agentsDmReads(db, run.orgId, run.channelId, () => readerOfRun(db, run.orgId, run.id))
         : null;
       const summary = found && (!dm || (await dm.item(found))) ? found : null;
-      if (summary)
+      if (summary) {
+        messageSources.push(...summary.sourceIds);
         system.push({
           conversation: true,
           text: `# Earlier in this thread (summary)\n${itemLabel(summary)} ${summary.content}`,
         });
-      else if (asks) system.push({ conversation: true, text: SUMMARY_COMING_NOTE });
+      } else if (asks) system.push({ conversation: true, text: SUMMARY_COMING_NOTE });
       prof.part("summary");
     }
     // Per turn like memory: who the run acts for picks the rules, so they never move the cached prompt.
@@ -3153,6 +3150,7 @@ async function executeRunInner(
       // The daily report counts these runs as read-only (`autonomy-report.ts`).
       ...(heldBack.length > 0 ? { heldBack } : {}),
     };
+    await recordRunMessageSources(db, { orgId: run.orgId, runId: run.id }, messageSources);
     later(() => addRunStep(db, run, "context", stats));
     const promptNames = ["rules", "org", "agent", "team", "skills"];
     const personal = [...new Set(granted.flatMap((t) => (t.ownerUserId ? [`personal:${t.ownerUserId}`] : [])))];
@@ -3464,23 +3462,8 @@ async function executeRunInner(
   const shuttingDown = () => signal.aborted && isShutdown(signal.reason);
   const isCanceled = async () => {
     if (aborted()) return true;
-    const [row] = await db
-      .select({
-        status: agentRuns.status,
-        contextRedactedAt: agentRuns.contextRedactedAt,
-        deletedTrigger: sql<boolean>`exists (select 1 from ${schema.messages} m
-        where m.org_id = ${agentRuns.orgId} and m.id = ${agentRuns.triggerMessageId} and m.deleted_at is not null)`,
-      })
-      .from(agentRuns)
-      .where(eq(agentRuns.id, run.id));
-    if (row?.status === "canceled") return true;
-    if (!row?.deletedTrigger && !row?.contextRedactedAt) return false;
-    await stopRun(deps, run.orgId, run, channelRow?.kind ?? null, { type: "system", reason: "message_deleted" }).catch(
-      (error: unknown) => {
-        if (!(error instanceof ConflictError) || error.code !== "run_finished") throw error;
-      },
-    );
-    return true;
+    const [row] = await db.select({ status: agentRuns.status }).from(agentRuns).where(eq(agentRuns.id, run.id));
+    return row?.status === "canceled";
   };
   /**
    * The run was canceled (the row is already `canceled`): post what the agent
@@ -3498,13 +3481,6 @@ async function executeRunInner(
     const stop = personStopOf(row?.error);
     const by = stop?.userId ?? null;
     const stopStep = { reason: "canceled", byUserId: by, ...(stop?.agentId ? { byAgentId: stop.agentId } : {}) };
-    if (row?.error === "message_deleted") {
-      await addRunStep(db, run, "error", stopStep);
-      await publishChannelEvent(deps.pubsub, event("canceled"));
-      await finished("canceled");
-      await redispatchPending("canceled");
-      return;
-    }
     if (run.background) {
       if (partial.trim() && t.messages.at(-1)?.role !== "assistant")
         t.messages.push({ role: "assistant", content: [{ type: "text", text: partial.trim() }] });
@@ -3664,6 +3640,11 @@ async function executeRunInner(
     );
     await saveTranscript(db, t);
     // Awaited, not `later`: the Tool Gateway reads it to take a routine's own actions from the run (`readJoined`).
+    await recordRunMessageSources(
+      db,
+      { orgId: run.orgId, runId: run.id },
+      rows.map((m) => m.id),
+    );
     await addRunStep(db, run, "context", { steeredMessageIds: rows.map((m) => m.id) });
     await publishChannelEvent(deps.pubsub, {
       type: "agent.run.read",
@@ -5583,6 +5564,11 @@ async function executeRunInner(
       appendUserText(t, read.map((m) => m.text).join("\n\n"));
       widenRequest(t, read.map((m) => m.text).join("\n\n"));
       // Awaited, not queued behind slower writes: the brain's next tool call may come before the queue drains.
+      await recordRunMessageSources(
+        db,
+        { orgId: run.orgId, runId: run.id },
+        read.map((m) => m.id),
+      );
       await addRunStep(db, run, "context", { steeredMessageIds: read.map((m) => m.id), live: true }).catch(() => {});
       // Read mid-turn: owed now (a `pass` later in this turn is refused), written without the rest of
       // the transcript (the bridge may be writing it).

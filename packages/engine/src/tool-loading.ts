@@ -5,6 +5,7 @@ import { isConfidentialRun } from "./confidential";
 import { cutText } from "./format";
 import { JevOffError } from "./jev-key";
 import type { Judge, JudgeGroup } from "./judge";
+import { runHasDeletedMessage } from "./run-message-sources";
 import { inChannelRun } from "./run-scope";
 import { replyThreadOf } from "./runs";
 import { deferrableGroups, type ToolGroup, toolGroupKey } from "./tools/directory";
@@ -297,6 +298,7 @@ export async function previousRunHere(
         eq(r.agentId, run.agentId),
         eq(r.channelId, run.channelId),
         isNull(r.contextRedactedAt),
+        sql`not ${runHasDeletedMessage}`,
         replyThreadOf(run) ? eq(r.threadRootId, run.threadRootId) : inChannelRun(sql`${r}`),
         ne(r.id, run.id),
       ),

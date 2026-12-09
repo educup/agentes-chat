@@ -19,7 +19,7 @@ import {
 } from "@agenteschat/db";
 import { isEveryoneWord, mentionsEveryone } from "@agenteschat/i18n/everyone";
 import { CHANNEL_REF } from "@agenteschat/ui/channel-refs";
-import { plainLine } from "@agenteschat/ui/markdown";
+import { locateQuotedPassages, plainLine } from "@agenteschat/ui/markdown";
 import { type AgentActionView, actionsFor } from "./agent-actions";
 import { currentHandles } from "./agents";
 import { fileFacts, withDeletedArtifacts } from "./artifacts";
@@ -1591,7 +1591,7 @@ export async function postPersonMessage(
      * "Citar": the passages quoted in `body`, in order, each with the message (of this conversation, as `replyTo`) or
      * this conversation's file it came from. Stored as `meta.quotes` (`quoteRefsFor`).
      */
-    quotes?: { text: string; messageId?: string | null; artifactId?: string | null }[];
+    quotes?: { text: string; line?: number; messageId?: string | null; artifactId?: string | null }[];
     /** How it reached the server (ADR 0250): `app` by default, for what the person typed in our own apps. */
     origin?: "app" | "mcp" | "surface";
   },
@@ -1638,7 +1638,7 @@ export async function postPersonMessage(
   const [replyTo, quotes, files, media, addressees, everyone] = await Promise.all([
     // Quotes, files and media: checked and resolved here, so the run's context reads them from the meta (no query there).
     input.replyTo ? replyRefFor(deps.db, orgId, channelId, input.replyTo, input.threadId) : null,
-    input.quotes?.length ? quoteRefsFor(deps.db, orgId, channel, input.quotes, input.threadId) : null,
+    input.quotes?.length ? quoteRefsFor(deps.db, orgId, channel, input.body, input.quotes, input.threadId) : null,
     input.attachments?.length ? attachmentRefsFor(deps.db, userId, orgId, channelId, input.attachments) : null,
     input.media ? resolveMedia(deps, orgId, input.media) : null,
     // Several agents mentioned: who is asked to act now, who is only referenced (no run for those).
@@ -2143,6 +2143,7 @@ async function replyRefFor(
 /** `meta.quotes` ("Citar"): the passages a message quotes, in order, each with where it came from. */
 export interface QuoteRef {
   text: string;
+  line?: number;
   source:
     | {
         kind: "message";
@@ -2170,7 +2171,8 @@ async function quoteRefsFor(
   db: Database,
   orgId: string,
   channel: { id: string; kind: string },
-  raw: { text: string; messageId?: string | null; artifactId?: string | null }[],
+  body: string,
+  raw: { text: string; line?: number; messageId?: string | null; artifactId?: string | null }[],
   threadId?: string | null,
 ): Promise<QuoteRef[]> {
   const asked = raw
@@ -2183,7 +2185,7 @@ async function quoteRefsFor(
     channel.kind === "file" && asked.some((q) => q.artifactId) ? fileOfConversation(db, orgId, channel.id) : null,
   ]);
   const byId = new Map(rows.map((r) => [r.id, r]));
-  return asked.flatMap((q): QuoteRef[] => {
+  const refs = asked.flatMap((q): QuoteRef[] => {
     if (q.messageId) {
       const row = byId.get(q.messageId);
       if (!quotableHere(row, channel.id, threadId)) return [];
@@ -2192,14 +2194,19 @@ async function quoteRefsFor(
       const said = bareWords(q.text);
       if (![plainLine(words), words].some((w) => bareWords(w).includes(said))) return [];
       return [
-        { text: q.text, source: { kind: "message", messageId: row.id, threadId: row.threadId, ...quotedAuthor(row) } },
+        {
+          text: q.text,
+          line: q.line,
+          source: { kind: "message", messageId: row.id, threadId: row.threadId, ...quotedAuthor(row) },
+        },
       ];
     }
     if (q.artifactId && file && file.id === q.artifactId) {
-      return [{ text: q.text, source: { kind: "file", artifactId: file.id, title: file.title } }];
+      return [{ text: q.text, line: q.line, source: { kind: "file", artifactId: file.id, title: file.title } }];
     }
     return [];
   });
+  return locateQuotedPassages(body, refs);
 }
 
 /**

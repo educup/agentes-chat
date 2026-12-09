@@ -48,6 +48,7 @@ import {
   wikiActorOfCall,
 } from "../requester";
 import { isRightHandId, readsAlone, rightHandReader } from "../right-hand";
+import { runHasDeletedMessage } from "../run-message-sources";
 import {
   agentSearchChannels,
   agentVisibleChannels,
@@ -330,15 +331,18 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
             // Only what came from outside stays in the envelope (ADR 0167): the team's trusted memory, its messages
             // that relay nothing from outside and the wiki read as the team's.
             const inside = item ? item.trust === "low" : m ? m.meta?.readOutside === true : h.kind !== "wiki";
-            return { text, inside };
+            return { text, inside, id: h.sourceId, sources: m ? [m.id] : (item?.sourceIds ?? []) };
           });
         if (shown.length === 0 && steps.length === 0) return { content: "No results." };
         const own = shown.filter((l) => !l.inside).map((l) => neutralizeUntrusted(l.text));
         const outside = [...shown.filter((l) => l.inside).map((l) => l.text), ...steps];
+        const content = [
+          ...own,
+          ...(outside.length ? [untrustedBlock("workspace search", outside.join("\n"))] : []),
+        ].join("\n");
         return {
-          content: [...own, ...(outside.length ? [untrustedBlock("workspace search", outside.join("\n"))] : [])].join(
-            "\n",
-          ),
+          content,
+          messageSourceIds: shown.filter((line) => content.includes(`id=${line.id} `)).flatMap((line) => line.sources),
           data: { hits: hits.length + steps.length },
         };
       },
@@ -448,7 +452,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
         }
         const summary = await ensureThreadSummary(deps, ctx.orgId, threadId, { force: true });
         return summary
-          ? { content: `${from}${itemLabel(summary)} ${summary.content}` }
+          ? { content: `${from}${itemLabel(summary)} ${summary.content}`, messageSourceIds: summary.sourceIds }
           : { content: "Nothing to summarize yet." };
       },
     },
@@ -473,12 +477,13 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
             .from(agentRuns)
             .where(and(eq(agentRuns.orgId, ctx.orgId), eq(agentRuns.id, ctx.runId)));
           const [run] = await ctx.db
-            .select({ transcript: agentRuns.transcript })
+            .select({ id: agentRuns.id, transcript: agentRuns.transcript })
             .from(agentRuns)
             .where(
               and(
                 eq(agentRuns.orgId, ctx.orgId),
                 isNull(agentRuns.contextRedactedAt),
+                sql`not ${runHasDeletedMessage}`,
                 or(
                   eq(agentRuns.id, ctx.runId),
                   and(eq(agentRuns.agentId, ctx.agentId), eq(agentRuns.brainSessionId, sql`(${session})`)),
@@ -491,7 +496,28 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
             .orderBy(desc(agentRuns.createdAt))
             .limit(1);
           const text = toolCallText((run?.transcript as { messages?: ModelMessage[] } | null)?.messages ?? [], id);
-          if (text !== null) return { content: text };
+          if (run && text !== null) {
+            const steps = schema.agentRunSteps;
+            const [step] = await ctx.db
+              .select({ data: steps.data })
+              .from(steps)
+              .where(
+                and(
+                  eq(steps.orgId, ctx.orgId),
+                  eq(steps.runId, run.id),
+                  eq(steps.kind, "tool_result"),
+                  sql`${steps.data}->>'toolUseId' = ${id}`,
+                ),
+              )
+              .limit(1);
+            const sources = step?.data.messageSourceIds;
+            return {
+              content: text,
+              messageSourceIds: Array.isArray(sources)
+                ? sources.filter((source): source is string => typeof source === "string")
+                : [],
+            };
+          }
         }
         const { channels: allowed, asker } = await recallScope(ctx);
         if (!/^[0-9a-f-]{36}$/i.test(id)) return { content: "Not found.", isError: true };
@@ -514,6 +540,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
           }
           return {
             content: `${from([message.channelId])}${message.meta?.readOutside === true ? neutralizeUntrusted(message.body) : message.body}`,
+            messageSourceIds: [id],
           };
         }
         const person = await personRequester(ctx);
@@ -554,7 +581,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
             ),
           ...srcOutcomes.map((o) => `source outcome ${o.id}: ${o.polarity} ${o.kind} ${o.subject} ${o.summary}`),
         ];
-        return { content: lines.join("\n") };
+        return { content: lines.join("\n"), messageSourceIds: item.sourceIds };
       },
     },
     {
@@ -594,7 +621,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
           if (!allowed.includes(m.channelId)) {
             const readable = await originReadable(ctx, m);
             if (!readable) return notFound;
-            if (readable === "message") return { content: conversationText([m], m.id) };
+            if (readable === "message") return conversationText([m], m.id);
           }
           place = { channelId: m.channelId, threadId: m.threadId };
           pivot = m.createdAt;
@@ -662,7 +689,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
         if (asker && place.channelId === asker.channelId) {
           rows = rows.map((m) => ({ ...m, where: privateFrom(asker.name) }));
         }
-        return rows.length ? { content: conversationText(rows, focus) } : { content: "No messages there." };
+        return rows.length ? conversationText(rows, focus) : { content: "No messages there." };
       },
     },
     {
@@ -1106,7 +1133,8 @@ function conversationText(rows: DescribedMessage[], focus: string | null) {
     const at = `${m.createdAt.toISOString().slice(0, 16).replace("T", " ")} UTC`;
     return `${m.id === focus ? "→ " : ""}${m.who} in ${m.where}${reply}, ${at} ${m.link}\n${cutText(m.body, CONVERSATION_MESSAGE_CHARS)}`;
   });
-  return untrustedBlock("workspace messages", lines.join("\n\n"), 16_000);
+  const content = untrustedBlock("workspace messages", lines.join("\n\n"), 16_000);
+  return { content, messageSourceIds: rows.filter((row) => content.includes(row.link)).map((row) => row.id) };
 }
 
 /**
@@ -2087,6 +2115,7 @@ async function ownPastSteps(
         -- What a run of a confidential thread called may repeat what it read there (ADR 0190).
         and not ${confidentialThreadSql(sql`r.org_id`, sql`r.thread_root_id`)}
         and r.context_redacted_at is null
+        and not run_context_has_deleted_message(r.org_id, r.context_message_ids)
         and not exists (select 1 from ${messages} deleted where deleted.org_id = r.org_id
           and deleted.id in (r.trigger_message_id, r.reply_message_id) and deleted.deleted_at is not null)
         and ((s.kind = 'tool_call'

@@ -169,6 +169,8 @@ export const agentRuns = pgTable(
     transcript: jsonb().$type<Record<string, unknown>>(),
     /** A deleted message could have entered this run's context. Its operational history is still available. */
     contextRedactedAt: timestamp({ withTimezone: true }),
+    /** Exact message sources delivered to the run, including conversation reads in other channels. */
+    contextMessageIds: uuid().array().default(sql`'{}'::uuid[]`),
     /**
      * The transcript's small keys that say where the run stands, copied by the `agent_runs_state` trigger on every write
      * of the transcript (`RUN_STATE_KEYS` in the engine), so status reads never decompress it. Null on a run whose

@@ -717,7 +717,30 @@ async function storeNotification(deps: NotificationDeps, input: NotifyInput, use
         .where(and(eq(threads.orgId, input.orgId), eq(threads.rootMessageId, root.id)));
       label = thread?.title || notificationSnippet(readableBody(root.body, root.meta), 80) || label;
     }
-    return upsertOne(tx, { ...input, source: { ...input.source, label } }, userId, nowOf(deps));
+    // Some producers attach a message for navigation without a revision. If its quoted text changed, derive the
+    // snippet from the locked row instead of allowing a delayed producer to bring back the older copy.
+    const latest =
+      messageEditedAt === undefined && message?.meta.quotesRedacted === true && input.latest
+        ? {
+            ...input.latest,
+            meta: undefined,
+            ...(input.latest.text !== undefined
+              ? {
+                  text: isConfidential(message.meta)
+                    ? ""
+                    : notificationSnippet(readableBody(message.body, message.meta)),
+                }
+              : {}),
+            ...(input.latest.quote !== undefined
+              ? {
+                  quote: isConfidential(message.meta)
+                    ? ""
+                    : notificationSnippet(readableBody(message.body, message.meta), 140),
+                }
+              : {}),
+          }
+        : input.latest;
+    return upsertOne(tx, { ...input, latest, source: { ...input.source, label } }, userId, nowOf(deps));
   });
 }
 

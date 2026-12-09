@@ -29,6 +29,7 @@ import { conversationHasOthers, runItselfReadOutside, runReadOutsideById } from 
 import { lineLocale, personBehindCall, typedPersonBehindCall } from "../requester";
 import { isRightHand } from "../right-hand";
 import { lodiPrefsOf } from "../right-hand-prefs";
+import { runHasDeletedMessage } from "../run-message-sources";
 import { addRunStep } from "../runs";
 import type { ToolContext } from "../tools/types";
 import { agentBudgetState } from "../usage";
@@ -505,6 +506,13 @@ export async function learnRun(
     .where(and(eq(agentRuns.orgId, input.orgId), eq(agentRuns.id, input.runId)));
   if (!run) return { ...out, skipped: "missing" };
   if (run.contextRedactedAt) return { ...out, skipped: "deleted" };
+  if (run.contextMessageIds?.length) {
+    const [redacted] = await db
+      .select({ id: agentRuns.id })
+      .from(agentRuns)
+      .where(and(eq(agentRuns.id, run.id), runHasDeletedMessage));
+    if (redacted) return { ...out, skipped: "deleted" };
+  }
   // Learning reads the run's tool calls as well as its messages. Either can carry words from the deleted turn.
   const [deleted] = await db
     .select({ id: messages.id })

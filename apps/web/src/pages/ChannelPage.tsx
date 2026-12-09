@@ -172,7 +172,7 @@ import { isTalkerReply, noticeOf, routineReportText, talkerWaited } from "@agent
 import { brainUnavailableOf, isOfflineNotice } from "@agenteschat/client/lib/outages";
 import { can, leavesChannel, makesAgents, managesChannel, setsAutoReply } from "@agenteschat/client/lib/permissions";
 import { modelStandInText } from "@agenteschat/client/lib/plan-usage";
-import { draftQuotes, forgetQuotes, insertQuote, MAX_QUOTES, rememberQuote } from "@agenteschat/client/lib/quotes";
+import { draftQuotes, forgetQuotes, insertRememberedQuote, MAX_QUOTES } from "@agenteschat/client/lib/quotes";
 import { localMeta, replyOf } from "@agenteschat/client/lib/reply";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import {
@@ -2845,8 +2845,7 @@ function ChannelView({
       }
       // At the caret the box kept; a box never typed in (its caret at 0 with words) takes it at the end.
       const caret = box.selectionEnd === 0 && now ? now.length : box.selectionEnd;
-      const next = insertQuote(now, caret, passage);
-      rememberQuote(quoteKey, passage, source);
+      const next = insertRememberedQuote(quoteKey, now, caret, passage, source);
       setDraft(next.text);
       requestAnimationFrame(() => {
         box.focus({ preventScroll: true });

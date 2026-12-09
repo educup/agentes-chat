@@ -4,6 +4,7 @@ import {
   draftQuotes,
   forgetQuotes,
   insertQuote,
+  insertRememberedQuote,
   MAX_QUOTES,
   postedQuotes,
   QUOTE_CHARS,
@@ -59,6 +60,19 @@ test("only the quotes still in the draft go, in the order they appear, at most M
   expect(draftQuotes(key, many)).toHaveLength(MAX_QUOTES);
   forgetQuotes(key);
   expect(draftQuotes(key, body)).toEqual([]);
+});
+
+test("the order of identical quotes follows their insertion positions, not their insertion times", () => {
+  const key = "thread:two-identical-quotes";
+  const first = { kind: "message" as const, messageId: ID };
+  const second = { kind: "file" as const, artifactId: ID };
+  const draft = insertRememberedQuote(key, "", 0, "same words", first).text;
+  const both = insertRememberedQuote(key, draft, 0, "same words", second).text;
+  expect(draftQuotes(key, both)).toEqual([
+    { text: "same words", source: second, line: 0 },
+    { text: "same words", source: first, line: 1 },
+  ]);
+  forgetQuotes(key);
 });
 
 test("what the post carries: each passage with its source's id; a message still on its way is left out", () => {

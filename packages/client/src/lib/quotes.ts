@@ -1,4 +1,4 @@
-import { quoteLines } from "@agenteschat/ui/markdown";
+import { locateQuotedPassages, quoteLines } from "@agenteschat/ui/markdown";
 
 export { quoteLines };
 
@@ -18,6 +18,7 @@ export type QuoteSource = { kind: "message"; messageId: string } | { kind: "file
 
 export interface DraftQuote {
   text: string;
+  line?: number;
   source: QuoteSource;
 }
 
@@ -49,15 +50,10 @@ export function insertQuote(draft: string, caret: number, raw: string): { text: 
 
 /** The remembered quotes whose lines are still in `body`, in the order they appear, at most `MAX_QUOTES`. */
 export function quotesIn(body: string, remembered: readonly DraftQuote[]): DraftQuote[] {
-  const found = new Map<number, DraftQuote>();
-  for (const q of remembered) {
-    const at = body.indexOf(quoteLines(q.text));
-    if (at >= 0 && !found.has(at)) found.set(at, q);
-  }
-  return [...found.entries()]
-    .sort((a, b) => a[0] - b[0])
-    .slice(0, MAX_QUOTES)
-    .map(([, q]) => q);
+  return locateQuotedPassages(body, remembered, true)
+    .filter((quote): quote is DraftQuote & { line: number } => quote.line !== undefined)
+    .sort((a, b) => a.line - b.line)
+    .slice(0, MAX_QUOTES);
 }
 
 const remembered = new Map<string, DraftQuote[]>();
@@ -71,6 +67,22 @@ export function rememberQuote(key: string, text: string, source: QuoteSource) {
   remembered.set(key, [...list.filter((q) => q.text !== passage), { text: passage, source }].slice(-100));
 }
 
+/** Insert a quote and keep its exact position, including when identical text came from a different source. */
+export function insertRememberedQuote(key: string, draft: string, caret: number, raw: string, source: QuoteSource) {
+  const next = insertQuote(draft, caret, raw);
+  const text = quotePassage(raw);
+  if (!text) return next;
+  const count = (value: string) => value.replace(/\r\n?/g, "\n").split("\n").length;
+  const line = count(next.text.slice(0, next.caret).trimStart()) - count(text) - 1;
+  const added = count(next.text.trim()) - count(draft.trim());
+  const previous = draftQuotes(key, draft).map((q) => ({
+    ...q,
+    line: q.line !== undefined && q.line >= line ? q.line + added : q.line,
+  }));
+  remembered.set(key, [...previous, { text, source, line }]);
+  return next;
+}
+
 /** The quotes the draft `key`'s words still hold, with their sources. */
 export const draftQuotes = (key: string, body: string) => quotesIn(body, remembered.get(key) ?? []);
 
@@ -82,7 +94,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** `meta.quotes` of a message being sent, as `chat.post` takes it: the passage and its source's id. */
 export function postedQuotes(
   meta: Record<string, unknown> | undefined,
-): { text: string; messageId?: string; artifactId?: string }[] {
+): { text: string; line?: number; messageId?: string; artifactId?: string }[] {
   const list = meta?.quotes;
   if (!Array.isArray(list)) return [];
   return list.flatMap((q: Partial<DraftQuote>) => {
@@ -90,6 +102,10 @@ export function postedQuotes(
     const id = q.source.kind === "message" ? q.source.messageId : q.source.artifactId;
     // A message still on its way has no id the server knows.
     if (typeof id !== "string" || !UUID.test(id)) return [];
-    return [q.source.kind === "message" ? { text: q.text, messageId: id } : { text: q.text, artifactId: id }];
+    return [
+      q.source.kind === "message"
+        ? { text: q.text, line: q.line, messageId: id }
+        : { text: q.text, line: q.line, artifactId: id },
+    ];
   });
 }

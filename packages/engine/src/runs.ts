@@ -7,6 +7,7 @@ import { kickSignInLine } from "./computer-queue";
 import { UNREADABLE_KEY } from "./errors";
 import { cutText, pgSafeJson } from "./format";
 import { recordRunFinished } from "./operator-events";
+import { pruneRedactedRunMemory } from "./run-message-sources";
 import { runState } from "./run-state";
 import { markSetupUsed } from "./setup-checklist";
 import { standingErrorDetail } from "./standing";
@@ -686,6 +687,7 @@ export async function transitionRun(
   if (row && from === "running" && ask?.machineId && ask.signIn)
     await kickSignInLine(db, ask.machineId, ask.signIn).catch(() => {});
   if (row && isTerminal(to)) {
+    if (row.contextRedactedAt) await pruneRedactedRunMemory(db, row.orgId, [row.id]);
     await recordRunFinished(
       db,
       row,

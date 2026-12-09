@@ -9,6 +9,7 @@ import {
   reconcileMessageDeletions,
   SNAPSHOT_MAX_AGE_MS,
   SNAPSHOT_VERSION,
+  trackDisplayedMessagePage,
 } from "../src/index";
 import { recentConversations } from "../src/lib/recent";
 
@@ -56,6 +57,8 @@ test("reconnect scrubs a missed deletion in an older page and immediately rewrit
   });
   qc.setQueryData(keys.messages("o1", "c1"), [quoted]);
   qc.setQueryData(keys.olderPages("o1", "c1"), { pages: [dead], done: true });
+  const detached = msg("only-on-screen");
+  const untrack = trackDisplayedMessagePage(qc, "o1", "c1", [detached]);
   const snapshot = createSnapshot(qc, store, { saveAfterMs: 60_000 });
   const stop = snapshot.start();
   await snapshot.flush();
@@ -64,7 +67,7 @@ test("reconnect scrubs a missed deletion in an older page and immediately rewrit
   const api = {
     chat: {
       messages: async (_org, _channel, options) => {
-        expect(options?.deletedIds).toEqual([quoted.id, dead.id]);
+        expect(options?.deletedIds).toEqual([quoted.id, dead.id, detached.id]);
         return [tombstone];
       },
     },
@@ -74,6 +77,7 @@ test("reconnect scrubs a missed deletion in an older page and immediately rewrit
   expect(qc.getQueryData(keys.olderPages("o1", "c1"))).toMatchObject({ pages: [tombstone] });
   expect(qc.getQueryData(keys.messages("o1", "c1"))).toMatchObject([{ body: "Keep this comment" }]);
   expect(store.value()).not.toContain("redact this copy");
+  untrack();
   stop();
 });
 
