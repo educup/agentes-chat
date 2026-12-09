@@ -3233,6 +3233,7 @@
     "removeFile": "Rimuovi {{name}}",
     "dropFileTitle": "Rilascia per allegare",
     "dropFileNote": "I file restano nella bozza di questa conversazione finché non li invii.",
+    "draftFilesFull": "Limite degli allegati raggiunto per questa scheda. Invia o rimuovi allegati dalle bozze oppure attendi la fine dei caricamenti.",
     "tooManyFiles": "Fino a {{max}} file per messaggio.",
     "reminder": "Promemoria",
     "reactions": "Reazioni",
