@@ -11304,6 +11304,7 @@
       "fallback": "Cadangan {{position}}",
       "addFallback": "Tambah model cadangan",
       "invalid": "Vercel AI Gateway menolak kunci ini.",
+      "checkUnavailable": "Kunci tidak dapat diverifikasi. Coba lagi.",
       "noCredit": "Tambahkan kredit di Vercel AI Gateway.",
       "modelInvalid": "Pilih model keputusan yang berbeda dari daftar.",
       "modelRefused": "Gateway tidak dapat menjalankan model ini.",

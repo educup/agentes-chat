@@ -11,6 +11,7 @@ import {
   useSaveJevKey,
 } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
+import { jevMonthText } from "@agenteschat/client/lib/format";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, Linking } from "react-native";
@@ -51,7 +52,8 @@ export function JevCard() {
 }
 
 function OwnerCard({ view }: { view: JevKey }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const month = jevMonthText(t, i18n.language, view.month);
   const [editing, setEditing] = useState(false);
   const check = useCheckJevKey();
   const remove = useRemoveJevKey();
@@ -90,6 +92,7 @@ function OwnerCard({ view }: { view: JevKey }) {
           />
         )}
       </GroupedList>
+      {month && <GroupedFooter>{month}</GroupedFooter>}
       {editing && <JevForm view={view} close={() => setEditing(false)} />}
     </>
   );

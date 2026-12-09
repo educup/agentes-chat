@@ -11739,6 +11739,7 @@
       "fallback": "Ersatzmodell {{position}}",
       "addFallback": "Ersatzmodell hinzufügen",
       "invalid": "Vercel AI Gateway hat diesen Schlüssel abgelehnt.",
+      "checkUnavailable": "Der Schlüssel konnte nicht geprüft werden. Versuche es erneut.",
       "noCredit": "Lade Guthaben bei Vercel AI Gateway auf.",
       "modelInvalid": "Wähle unterschiedliche Entscheidungsmodelle aus der Liste.",
       "modelRefused": "Das Gateway konnte dieses Modell nicht ausführen.",

@@ -11291,6 +11291,7 @@
       "fallback": "备用模型 {{position}}",
       "addFallback": "添加备用模型",
       "invalid": "Vercel AI Gateway 拒绝了此密钥。",
+      "checkUnavailable": "无法验证密钥，请重试。",
       "noCredit": "请在 Vercel AI Gateway 中充值。",
       "modelInvalid": "请从列表中选择不同的决策模型。",
       "modelRefused": "网关无法运行此决策模型。",

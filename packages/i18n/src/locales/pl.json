@@ -12604,6 +12604,7 @@
       "fallback": "Model zapasowy {{position}}",
       "addFallback": "Dodaj model zapasowy",
       "invalid": "Vercel AI Gateway odrzucił ten klucz.",
+      "checkUnavailable": "Nie udało się sprawdzić klucza. Spróbuj ponownie.",
       "noCredit": "Doładuj saldo w Vercel AI Gateway.",
       "modelInvalid": "Wybierz różne modele decyzyjne z listy.",
       "modelRefused": "Brama nie mogła uruchomić tego modelu.",

@@ -12391,6 +12391,7 @@ export const ptBR = {
       fallback: "Reserva {{position}}",
       addFallback: "Adicionar modelo de reserva",
       invalid: "O Vercel AI Gateway recusou esta chave.",
+      checkUnavailable: "Não foi possível verificar a chave. Tente de novo.",
       noCredit: "Adicione créditos ao Vercel AI Gateway.",
       modelInvalid: "Escolha modelos distintos na lista de decisões.",
       modelRefused: "O gateway não conseguiu executar esse modelo.",

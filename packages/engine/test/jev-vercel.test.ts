@@ -7,6 +7,7 @@ import {
   createJevRouterStrategy,
   createLocalKeyWrapper,
   type JudgeRequest,
+  routeChain,
 } from "../src";
 import { type Fixture, SECRET, setup } from "./fixtures";
 
@@ -16,6 +17,15 @@ const VISION = "typesafe-ai/jev-1.14.0";
 const LANGUAGE = "openai/gpt-6-luna";
 const KEY = "gateway_fake_secret_1234";
 const HOST = "https://ai-gateway.vercel.sh";
+const CATALOG = [
+  { id: PRIMARY, name: "GPT-6 Luna Decisions", type: "evaluation", modalities: { input: ["text"] } },
+  { id: JEV, type: "evaluation" },
+  { id: VISION, type: "evaluation", modalities: { input: ["text", "image"] } },
+  { id: LANGUAGE, type: "language", modalities: { input: ["text", "image"] } },
+  { id: false, type: "evaluation" },
+];
+const TEXT_HEADERS = { authorization: `Bearer ${KEY}`, "content-type": "application/json" };
+const TEXT_FIELDS = ["model", "providerOptions", "questions", "state"];
 
 let fixture: Fixture | undefined;
 afterEach(async () => {
@@ -24,61 +34,71 @@ afterEach(async () => {
 });
 
 function fakeGateway() {
-  const data = [
-    { id: PRIMARY, name: "GPT-6 Luna Decisions", type: "evaluation", modalities: { input: ["text"] } },
-    { id: JEV, type: "evaluation" },
-    { id: VISION, type: "evaluation", modalities: { input: ["text", "image"] } },
-    { id: LANGUAGE, type: "language", modalities: { input: ["text", "image"] } },
-    { id: false, type: "evaluation" },
-  ];
   const fake = {
     reads: 0,
     posts: [] as { model: string; state: unknown; questions: object; providerOptions: { gateway: object } }[],
     listStatus: 200,
-    status: 200,
+    status: 200 as number | "timeout",
+    answerOverrides: {} as Record<string, unknown>,
     noConfidence: false,
     served: undefined as string | undefined,
   };
-  const handle = async (url: string, init?: RequestInit) => {
+  const handle = async (url: string, init?: BunFetchRequestInit) => {
     const headers = new Headers(init?.headers);
+    expect(init?.verbose).toBe(false);
     if (url === `${HOST}/v1/models`) {
       fake.reads++;
       expect([...headers]).toEqual([]);
-      return Response.json({ data }, { status: fake.listStatus });
+      return Response.json({ data: CATALOG }, { status: fake.listStatus });
     }
 
     expect(url).toBe(`${HOST}/typesafe/v1/systemone`);
     expect(init?.method).toBe("POST");
     expect(init?.redirect).toBe("error");
 
-    // Every outgoing request is checked here, including the probes, vision, router and judge.
-    expect(headers.get("authorization")).toBe(`Bearer ${KEY}`);
-    expect(headers.get("content-type")).toBe("application/json");
-    for (const [header] of headers) {
-      expect(["authorization", "content-type", "typesafe-danger-zone-images"]).toContain(header);
-    }
+    // Identify the request by its questions, then inspect exact field and header sets.
     const body = JSON.parse(String(init?.body));
-    for (const field of Object.keys(body)) {
-      expect(["model", "state", "questions", "assets", "providerOptions"]).toContain(field);
-    }
+    const questions = Object.entries(body.questions ?? {}) as [
+      string,
+      { type: string; criteria?: Record<string, string> | string[] },
+    ][];
+    const vision = questions.some(([, question]) => question.type === "box");
+    expect(Object.fromEntries(headers)).toEqual(
+      vision ? { ...TEXT_HEADERS, "typesafe-danger-zone-images": "true" } : TEXT_HEADERS,
+    );
+    expect(Object.keys(body).sort()).toEqual(vision ? ["assets", ...TEXT_FIELDS] : TEXT_FIELDS);
     expect(Object.keys(body.providerOptions)).toEqual(["gateway"]);
-    for (const field of Object.keys(body.providerOptions.gateway)) expect(["only", "models"]).toContain(field);
+    expect(Object.keys(body.providerOptions.gateway).sort()).toEqual(
+      Array.isArray(body.providerOptions.gateway.models) ? ["models", "only"] : ["only"],
+    );
     fake.posts.push(body);
-    if (fake.status !== 200) return Response.json({ error: { type: "fake_failure" } }, { status: fake.status });
-    const questions = Object.entries(body.questions ?? {}) as [string, { type: string }][];
+    if (fake.status === "timeout") throw new DOMException("Test timeout", "TimeoutError");
+    // A provider might mention billing during an outage without having rejected the key for credit.
+    if (fake.status !== 200)
+      return Response.json(
+        {
+          error: {
+            message: fake.status >= 500 || fake.status === 429 ? "Billing service temporarily unavailable" : "Refused",
+          },
+        },
+        { status: fake.status },
+      );
     return Response.json({
       answers: Object.fromEntries(
         questions.map(([id, q]) => [
           id,
-          q.type === "noul"
-            ? { noul: 0.91 }
-            : q.type === "box"
-              ? { box: { top: 0.1, left: 0.2, bottom: 0.3, right: 0.4 }, confidence: 0.9 }
-              : {
-                  choice: "yes",
-                  confidence: fake.noConfidence ? 0 : 0.9,
-                  probabilities: fake.noConfidence ? {} : { yes: 0.9 },
-                },
+          fake.answerOverrides[id] ??
+            (q.type === "noul"
+              ? { noul: 0.91 }
+              : q.type === "box"
+                ? { box: { top: 0.1, left: 0.2, bottom: 0.3, right: 0.4 }, confidence: 0.9 }
+                : q.type === "score"
+                  ? { score: 0.5, confidence: 0.9, probabilities: { "0": 0.5, "1": 0.5 } }
+                  : {
+                      choice: Object.keys(q.criteria ?? {})[0],
+                      confidence: fake.noConfidence ? 0 : 0.9,
+                      probabilities: fake.noConfidence ? {} : { [Object.keys(q.criteria ?? {})[0] ?? ""]: 0.9 },
+                    }),
         ]),
       ),
       usage: { input_tokens: 30, output_tokens: 2 },
@@ -92,6 +112,14 @@ function makeKey(f: Fixture, fetch: typeof globalThis.fetch, now?: () => number)
   const keyWrapper = createLocalKeyWrapper(SECRET);
   return createJevKey({ db: f.db, keyWrapper, keyWrappers: [keyWrapper], fetch, now });
 }
+
+const routingInput = (f: Fixture) => ({
+  orgId: f.org.id,
+  channel: { id: f.general.id, name: "general", topic: "" },
+  message: { id: "message", author: "Example", body: "Who can help?" },
+  candidates: [{ agentId: f.agent.id, handle: "helper", name: "Helper", role: "Help", about: "" }],
+  thread: [],
+});
 
 test("every gateway request uses a decision-only chain and excludes reporting and reasoning", async () => {
   const f = await setup();
@@ -151,26 +179,23 @@ test("every gateway request uses a decision-only chain and excludes reporting an
   const routerUsage: unknown[] = [];
   const strategy = createJevRouterStrategy({ key, fetch: gateway.fetch, recordUsage });
   gateway.served = JEV;
-  const scored = await strategy.decide({
-    orgId: f.org.id,
-    channel: { id: f.general.id, name: "general", topic: "" },
-    message: { id: "message", author: "Example", body: "Who can help?" },
-    candidates: [{ agentId: f.agent.id, handle: "helper", name: "Helper", role: "Help", about: "" }],
-    thread: [],
-  });
+  const scored = await strategy.decide(routingInput(f));
   expect(scored.needsAgent).toBe(0.91);
   expect(routerUsage).toMatchObject([{ model: JEV, provider: "vercel", costNanoUsd: 10_000 }]);
   expect(gateway.posts).toHaveLength(8);
-  expect(gateway.posts[0]).toMatchObject({
-    model: PRIMARY,
-    providerOptions: { gateway: { only: ["openai", "typesafe-ai"], models: [VISION, JEV] } },
-  });
-  expect(gateway.posts.at(-2)).toMatchObject({
-    model: VISION,
-    assets: { screen: { data_base64: "ZmFrZQ==", format: "png" } },
-    providerOptions: { gateway: { only: ["typesafe-ai"] } },
-  });
-  expect(gateway.posts.at(-2)?.providerOptions.gateway).not.toHaveProperty("models");
+  const routing = { only: ["openai", "typesafe-ai"], models: [VISION, JEV] };
+  for (const [index, request] of gateway.posts.entries()) {
+    if (index === 6) {
+      expect(request).toMatchObject({
+        model: VISION,
+        assets: { screen: { data_base64: "ZmFrZQ==", format: "png" } },
+      });
+      expect(request.providerOptions.gateway).toEqual({ only: ["typesafe-ai"] });
+    } else {
+      expect(request.model).toBe(PRIMARY);
+      expect(request.providerOptions.gateway).toEqual(routing);
+    }
+  }
   expect(gateway.reads).toBe(1);
 });
 
@@ -228,4 +253,183 @@ test("gateway model refusals and invalid keys leave the previous settings in pla
   expect((await key.check()).state).toBe("no_credit");
   expect(await key.key()).toBeNull();
   expect(gateway.posts[0]?.providerOptions.gateway).toEqual({ only: ["openai"] });
+});
+
+test("a cold catalog warms off the routing path and the next step decides immediately", async () => {
+  const f = await setup();
+  fixture = f;
+  const gateway = fakeGateway();
+  const saved = makeKey(f, gateway.fetch);
+  await saved.save(KEY, f.owner.id, undefined, { model: PRIMARY, fallbacks: [] });
+
+  const list = Promise.withResolvers<Response>();
+  let loads = 0;
+  const fetchCold = ((url: string, options?: BunFetchRequestInit) => {
+    if (url.endsWith("/v1/models")) {
+      loads++;
+      return list.promise;
+    }
+    return gateway.fetch(url, options);
+  }) as unknown as typeof fetch;
+  const key = makeKey(f, fetchCold);
+  await key.ready();
+  const jev = createJevRouterStrategy({ key, fetch: fetchCold, recordUsage: async () => {} });
+  const chain = routeChain([jev, { name: "next", decide: async () => ({ agents: [] }) }]);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const result = await Promise.race([
+      chain.decide(routingInput(f)),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("routing waited for the catalog")), 250);
+      }),
+    ]);
+    expect(result.strategy).toBe("next");
+    expect(loads).toBe(1);
+    expect(gateway.posts).toHaveLength(1);
+  } finally {
+    clearTimeout(timer);
+    list.resolve(Response.json({ data: CATALOG }));
+  }
+  await key.decisionModels();
+  expect((await chain.decide(routingInput(f))).strategy).toBe("jev");
+});
+
+test("an inconclusive gateway probe preserves the working key and models", async () => {
+  const f = await setup();
+  fixture = f;
+  const gateway = fakeGateway();
+  const key = makeKey(f, gateway.fetch);
+  const original = await key.save(KEY, f.owner.id, undefined, { model: PRIMARY, fallbacks: [] });
+  const originalRows = await f.db.select().from(schema.instanceSecrets);
+  for (const status of ["timeout", 408, 429, 503] as const) {
+    gateway.status = status;
+    await expect(
+      key.save(undefined, f.owner.id, undefined, { model: JEV, fallbacks: [PRIMARY] }),
+    ).rejects.toMatchObject({
+      code: "jev_gateway_check_unavailable",
+    });
+    expect(await key.view()).toEqual(original);
+    expect(await f.db.select().from(schema.instanceSecrets)).toEqual(originalRows);
+    expect(key.usable()).toBe(true);
+  }
+  gateway.status = 402;
+  expect((await key.save(undefined, f.owner.id, undefined, { model: JEV, fallbacks: [] })).state).toBe("no_credit");
+});
+
+test("a malformed 200 lets the next router step decide and is absent for each judgment type", async () => {
+  const f = await setup();
+  fixture = f;
+  const gateway = fakeGateway();
+  const key = makeKey(f, gateway.fetch);
+  await key.save(KEY, f.owner.id, undefined, { model: VISION, fallbacks: [] });
+  const jev = createJevRouterStrategy({ key, fetch: gateway.fetch, recordUsage: async () => {} });
+  const chain = routeChain([jev, { name: "next", decide: async () => ({ agents: [] }) }]);
+  gateway.answerOverrides = { needs_agent: {} };
+  expect(await chain.decide(routingInput(f))).toMatchObject({ strategy: "next" });
+
+  const judge = createJevJudge({ key, gateway: f.gateway, fetch: gateway.fetch });
+  const questions = [
+    { type: "noul", instructions: "", criteria: { true: "Yes", false: "No" } },
+    { type: "choice", instructions: "", criteria: { yes: "Yes", no: "No" } },
+    { type: "score", instructions: "", criteria: ["Low", "High"] },
+    { type: "box", instructions: "" },
+  ] satisfies JudgeRequest["questions"][string][];
+  const malformed = [
+    { noul: "0.91" },
+    { choice: "unknown", probabilities: { yes: 0.9 } },
+    { score: 9, probabilities: { "0": 0.5, "1": 0.5 } },
+    { box: { top: 0.8, left: 0.2, bottom: 0.3, right: 0.4 } },
+  ];
+  for (const [index, question] of questions.entries()) {
+    const request: JudgeRequest = {
+      orgId: f.org.id,
+      kind: "typed",
+      state: { image: "screen" },
+      questions: { result: question },
+      ...(question.type === "box" ? { images: { screen: { data: "ZmFrZQ==", format: "png" } } } : {}),
+    };
+    gateway.answerOverrides = {};
+    // An accepted answer resets the consecutive-outage counter.
+    expect(await judge.ask(request)).toHaveProperty("result");
+    gateway.answerOverrides = { result: malformed[index] };
+    await expect(judge.ask(request)).rejects.toThrow("Vercel AI Gateway returned invalid decision answers");
+  }
+});
+
+test("Bun's wire headers are exact and its verbose mode cannot log gateway requests", async () => {
+  const requests: Record<string, string>[] = [];
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      const path = new URL(request.url).pathname;
+      if (path === "/logging-control") return new Response("ok");
+      requests.push(Object.fromEntries(request.headers));
+      if (path === "/v1/models") return Response.json({ data: CATALOG });
+      if (path === "/typesafe/v1/systemone") {
+        const body = await request.json();
+        expect(body).toEqual({
+          model: PRIMARY,
+          questions: { ok: { type: "noul" } },
+          state: "ok",
+          providerOptions: { gateway: { only: ["openai"] } },
+        });
+        return Response.json({ answers: { ok: { noul: 1 } } });
+      }
+      return new Response(null, { status: 404 });
+    },
+  });
+  try {
+    const script = `
+      import { callJev } from "./src/jev-key";
+      import { createJevDecisionCatalog, VERCEL_DECISIONS_URL } from "./src/jev-vercel";
+      const origin = ${JSON.stringify(server.url.origin)};
+      const apiKey = ${JSON.stringify(KEY)};
+      const model = ${JSON.stringify(PRIMARY)};
+      const redirectToFixture = (url, options) => {
+        if (new URL(url).origin !== VERCEL_DECISIONS_URL) throw new Error("unexpected gateway origin");
+        return fetch(origin + new URL(url).pathname, options);
+      };
+      // Control proves that verbose logging was actually enabled in this process.
+      await (await fetch(origin + "/logging-control")).text();
+      const decisionModels = createJevDecisionCatalog(redirectToFixture, Date.now);
+      await decisionModels();
+      await callJev("unused", {
+        body: { model, state: "ok", questions: { ok: { type: "noul" } } },
+        timeoutMs: 2000, fetch: redirectToFixture,
+      }, Promise.resolve({
+        via: "vercel", apiKey, gateway: { model, fallbacks: [] }, decisionModels, identity: "fixture",
+      }));
+    `;
+    const child = Bun.spawn([process.execPath, "-e", script], {
+      cwd: `${import.meta.dir}/..`,
+      env: { ...process.env, BUN_CONFIG_VERBOSE_FETCH: "curl", NO_PROXY: "127.0.0.1", no_proxy: "127.0.0.1" },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [stdout, stderr, code] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ]);
+    const logs = stdout + stderr;
+    expect(code).toBe(0);
+    expect(logs).toContain("/logging-control");
+    expect(logs).not.toContain(KEY);
+    expect(logs).not.toContain("/v1/models");
+    expect(logs).not.toContain("/typesafe/v1/systemone");
+    const runtime = {
+      accept: "*/*",
+      "accept-encoding": "gzip, deflate, br, zstd",
+      connection: "keep-alive",
+      host: server.url.host,
+      "user-agent": `Bun/${Bun.version}`,
+    };
+    expect(requests).toEqual([
+      runtime,
+      { ...runtime, ...TEXT_HEADERS, "content-length": expect.stringMatching(/^\d+$/) },
+    ]);
+  } finally {
+    server.stop(true);
+  }
 });

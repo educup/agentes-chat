@@ -12199,6 +12199,7 @@
       "fallback": "Modello di riserva {{position}}",
       "addFallback": "Aggiungi modello di riserva",
       "invalid": "Vercel AI Gateway ha rifiutato questa chiave.",
+      "checkUnavailable": "Impossibile verificare la chiave. Riprova.",
       "noCredit": "Aggiungi credito su Vercel AI Gateway.",
       "modelInvalid": "Scegli modelli decisionali distinti dall’elenco.",
       "modelRefused": "Il gateway non ha potuto eseguire questo modello.",

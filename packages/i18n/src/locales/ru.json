@@ -12573,6 +12573,7 @@
       "fallback": "Резерв {{position}}",
       "addFallback": "Добавить резерв",
       "invalid": "Vercel AI Gateway отклонил ключ.",
+      "checkUnavailable": "Не удалось проверить ключ. Повторите попытку.",
       "noCredit": "Пополните баланс Vercel AI Gateway.",
       "modelInvalid": "Выберите разные модели из списка.",
       "modelRefused": "Шлюз не смог запустить эту модель.",

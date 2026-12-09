@@ -12,7 +12,7 @@ import {
   useSaveJevKey,
 } from "@agenteschat/client";
 import { errorCode, errorText } from "@agenteschat/client/lib/errors";
-import { formatDecimal, formatUsd } from "@agenteschat/client/lib/format";
+import { formatDecimal, jevMonthText } from "@agenteschat/client/lib/format";
 import { can } from "@agenteschat/client/lib/permissions";
 import { keyLooksValid } from "@agenteschat/client/lib/providers";
 import { routingLineOf } from "@agenteschat/client/lib/routing";
@@ -509,8 +509,7 @@ function JevCard({ routing }: { routing?: AiRouting["by"] }) {
       : null;
   const facts = [
     view.hint && t("settings.keyEndsIn", { hint: view.hint }),
-    view.month.decisions > 0 &&
-      t("jev.month", { count: view.month.decisions, cost: formatUsd(i18n.language, view.month.costUsd) }),
+    jevMonthText(t, i18n.language, view.month),
   ].filter(Boolean);
 
   return (

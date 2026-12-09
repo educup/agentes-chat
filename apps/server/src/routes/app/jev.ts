@@ -151,7 +151,9 @@ export function jevRoutes(deps: AppDeps) {
         200: json(Jev),
         ...errors,
         422: errorResponse("The key or the gateway decision models were refused"),
-        503: errorResponse("Decision model list unavailable (`jev_models_unavailable`)"),
+        503: errorResponse(
+          "Model list or key check unavailable (`jev_models_unavailable`, `jev_gateway_check_unavailable`)",
+        ),
         ...tooMany,
       },
     }),
@@ -180,7 +182,8 @@ export function jevRoutes(deps: AppDeps) {
         return c.json(await withMonth(await jev.save(apiKey, user.id, from, gateway)), 200);
       } catch (error) {
         if (error instanceof ValidationError) {
-          const status = error.code === "jev_models_unavailable" ? 503 : 422;
+          const status =
+            error.code === "jev_models_unavailable" || error.code === "jev_gateway_check_unavailable" ? 503 : 422;
           return apiError(c, status, error.code, error.message);
         }
         throw error;

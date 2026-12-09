@@ -12528,6 +12528,7 @@ export const en = {
       fallback: "Fallback {{position}}",
       addFallback: "Add fallback",
       invalid: "Vercel AI Gateway refused this key.",
+      checkUnavailable: "Couldn't verify the gateway key. Try again.",
       noCredit: "Add credit at Vercel AI Gateway.",
       modelInvalid: "Select distinct models from the decision model list.",
       modelRefused: "The gateway couldn't run this decision model.",

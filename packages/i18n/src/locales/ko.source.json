@@ -28514,6 +28514,9 @@
   "jev.gateway.invalid": {
     "value": "Vercel AI Gateway refused this key."
   },
+  "jev.gateway.checkUnavailable": {
+    "value": "Couldn't verify the gateway key. Try again."
+  },
   "jev.gateway.noCredit": {
     "value": "Add credit at Vercel AI Gateway."
   },

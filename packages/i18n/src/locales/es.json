@@ -12121,6 +12121,7 @@
       "fallback": "Alternativa {{position}}",
       "addFallback": "Añadir alternativa",
       "invalid": "Vercel AI Gateway rechazó esta clave.",
+      "checkUnavailable": "No se pudo verificar la clave. Inténtalo de nuevo.",
       "noCredit": "Añade saldo en Vercel AI Gateway.",
       "modelInvalid": "Elige modelos distintos de la lista de decisiones.",
       "modelRefused": "La pasarela no pudo ejecutar este modelo de decisión.",

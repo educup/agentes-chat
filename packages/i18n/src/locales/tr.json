@@ -11668,6 +11668,7 @@
       "fallback": "Yedek model {{position}}",
       "addFallback": "Yedek model ekle",
       "invalid": "Vercel AI Gateway bu anahtarı reddetti.",
+      "checkUnavailable": "Anahtar doğrulanamadı. Tekrar dene.",
       "noCredit": "Vercel AI Gateway’e kredi ekle.",
       "modelInvalid": "Listeden farklı karar modelleri seç.",
       "modelRefused": "Ağ geçidi bu karar modelini çalıştıramadı.",

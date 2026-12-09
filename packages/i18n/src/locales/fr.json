@@ -12174,6 +12174,7 @@
       "fallback": "Modèle de secours {{position}}",
       "addFallback": "Ajouter un modèle de secours",
       "invalid": "Vercel AI Gateway a refusé cette clé.",
+      "checkUnavailable": "Impossible de vérifier la clé. Réessayez.",
       "noCredit": "Ajoutez du crédit dans Vercel AI Gateway.",
       "modelInvalid": "Choisissez des modèles différents dans la liste.",
       "modelRefused": "La passerelle n’a pas pu exécuter ce modèle.",

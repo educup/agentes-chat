@@ -11248,6 +11248,7 @@
       "fallback": "予備モデル {{position}}",
       "addFallback": "予備モデルを追加",
       "invalid": "Vercel AI Gateway がこのキーを拒否しました。",
+      "checkUnavailable": "キーを確認できませんでした。もう一度お試しください。",
       "noCredit": "Vercel AI Gateway にクレジットを追加してください。",
       "modelInvalid": "一覧から重複しない判定モデルを選んでください。",
       "modelRefused": "ゲートウェイでこの判定モデルを実行できませんでした。",

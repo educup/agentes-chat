@@ -258,6 +258,7 @@ test("the owner can list native gateway models and save or edit an ordered chain
   const fallback = "typesafe-ai/jev";
   const language = "openai/gpt-6-luna";
   let reads = 0;
+  let probeStatus = 200;
   const posted: unknown[] = [];
   const fetchGateway = (async (url: string, init?: RequestInit) => {
     if (url.endsWith("/v1/models")) {
@@ -274,7 +275,7 @@ test("the owner can list native gateway models and save or edit an ordered chain
     expect(url).toBe("https://ai-gateway.vercel.sh/typesafe/v1/systemone");
     expect(new Headers(init?.headers).get("authorization")).toBe(`Bearer ${SECRET_KEY}`);
     posted.push(JSON.parse(String(init?.body)));
-    return Response.json({ answers: { ok: { noul: 1 } } });
+    return Response.json({ answers: { ok: { noul: 1 } } }, { status: probeStatus });
   }) as unknown as typeof fetch;
   t = await createTestServer({ env: { ALLOW_SIGNUP: "true" }, jevFetch: fetchGateway });
   const owner = browser(t);
@@ -316,4 +317,14 @@ test("the owner can list native gateway models and save or edit an ordered chain
     { model: fallback, providerOptions: { gateway: { models: [model] } } },
   ]);
   expect(reads).toBe(1);
+
+  probeStatus = 503;
+  const retry = await put({ via: "vercel", model, fallbacks: [] });
+  expect(retry.status).toBe(503);
+  expect(await retry.json()).toMatchObject({ error: { code: "jev_gateway_check_unavailable" } });
+  expect(await (await owner("/api/app/jev")).json()).toMatchObject({
+    via: "vercel",
+    gateway: { model: fallback, fallbacks: [model] },
+    state: "ok",
+  });
 });

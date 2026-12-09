@@ -398,6 +398,7 @@ const KNOWN = {
   human_check_blocked: "errors.humanCheckBlocked",
   // TypeSafe refused the key pasted for Jev: said under its field, nothing kept.
   jev_key_invalid: "jev.steps.invalid",
+  jev_gateway_check_unavailable: "jev.gateway.checkUnavailable",
   jev_gateway_key_invalid: "jev.gateway.invalid",
   jev_model_invalid: "jev.gateway.modelInvalid",
   jev_model_refused: "jev.gateway.modelRefused",

@@ -6,13 +6,16 @@ import { ConflictError, ValidationError } from "./errors";
 import {
   createJevDecisionCatalog,
   DECISION_MODEL_ID,
+  gatewayAnswersOf,
   JEV_MAX_FALLBACKS,
   type JevDecisionModel,
   type JevGatewaySettings,
+  jevGatewayCheckUnavailable,
   jevModelInvalid,
   jevModelRefused,
   VERCEL_DECISIONS_URL,
 } from "./jev-vercel";
+import type { JudgeQuestion } from "./judge";
 import { monthStartUtc } from "./usage";
 
 const { instanceSecrets, usageRecords } = schema;
@@ -156,6 +159,11 @@ export function jevStateOf(status: number, body?: unknown, via: JevVia = "typesa
   const words = `${typeof detail === "string" ? detail : `${detail?.error_type ?? ""} ${detail?.message ?? ""}`} ${
     typeof b?.error?.message === "string" ? b.error.message : ""
   }`;
+  if (via === "vercel") {
+    if (status === 408) return null;
+    if (status === 429) return "rate_limited";
+    if (status >= 500) return "down";
+  }
   if (status === 402 || CREDIT_WORDS.test(words)) return "no_credit";
   if (via === "vercel" && status === 403 && /flagged|moderation|content.policy/i.test(words)) return null;
   if (via === "openrouter") {
@@ -180,6 +188,7 @@ export interface JevCall {
   baseURL?: string;
   vision?: boolean;
   calibrated?: boolean;
+  waitForCatalog?: boolean;
 }
 
 /**
@@ -190,7 +199,7 @@ export interface JevCall {
 interface JevResponse {
   model?: string;
   usage?: { input_tokens?: number; output_tokens?: number; cost?: number };
-  answers?: Record<string, { type?: string; confidence?: number; probabilities?: Record<string, number> }>;
+  answers?: unknown;
 }
 
 async function systemOne(target: JevTarget, call: JevCall) {
@@ -203,18 +212,19 @@ async function systemOne(target: JevTarget, call: JevCall) {
   let payload: Record<string, unknown> =
     via === "openrouter" ? { ...call.body, model: openRouterJevModel(call.body.model) } : call.body;
   let chain: string[] = [];
+  const questions = (call.body.questions ?? {}) as Record<string, JudgeQuestion>;
   if (via === "vercel") {
-    const models = new Map((await target.decisionModels()).map((model) => [model.id, model]));
-    const hasBox = Object.values((call.body.questions ?? {}) as Record<string, { type?: string }>).some(
-      (question) => question.type === "box",
+    const models = new Map(
+      (await target.decisionModels(call.waitForCatalog === true)).map((model) => [model.id, model]),
     );
+    const hasBox = Object.values(questions).some((question) => question.type === "box");
     chain = [target.gateway.model, ...target.gateway.fallbacks].filter((id) => {
       const model = models.get(id);
       return model && (!call.vision || (model.images && (!hasBox || id.startsWith("typesafe-ai/"))));
     });
     const [model, ...fallbacks] = chain;
     if (!model) throw jevModelRefused();
-    const { state, questions, assets } = call.body;
+    const { state, assets } = call.body;
     // Build from an allowlist: even a caller's extra headers or fields cannot enable reporting or reasoning.
     headers = call.vision ? { ...auth, "TypeSafe-Danger-Zone-Images": "true" } : auth;
     payload = {
@@ -238,7 +248,7 @@ async function systemOne(target: JevTarget, call: JevCall) {
       headers,
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(call.timeoutMs),
-      ...(via === "vercel" ? { redirect: "error" } : {}),
+      ...(via === "vercel" ? { redirect: "error", verbose: false } : {}),
     });
     body = await res.json().catch(() => null);
   } catch (error) {
@@ -257,17 +267,17 @@ async function systemOne(target: JevTarget, call: JevCall) {
     const served =
       res.headers.get("x-ai-gateway-decision-fallback-final-model") ?? meta?.routing?.canonicalSlug ?? named?.model;
     const cost = typeof meta?.cost === "string" && meta.cost.trim() ? Number(meta.cost) : meta?.cost;
-    if (!named?.answers || typeof named.answers !== "object" || Array.isArray(named.answers)) state = "down";
+    const answers = gatewayAnswersOf(questions, named?.answers);
+    if (!named || !answers) state = "down";
     else {
       named.model = typeof served === "string" && DECISION_MODEL_ID.test(served) ? served : chain[0];
       // Zero cost is authoritative. A missing cost must not be priced as if TypeSafe answered.
       named.usage = { ...named.usage, cost: typeof cost === "number" && Number.isFinite(cost) && cost >= 0 ? cost : 0 };
-      const answers = Object.keys((call.body.questions ?? {}) as object).map((id) => named.answers?.[id]);
       refused =
-        answers.some((answer) => !answer || typeof answer !== "object" || answer.type === "refusal") ||
+        answers.some((answer) => answer.type === "refusal") ||
         Boolean(
           call.calibrated &&
-            ((served !== undefined && !chain.includes(served)) || answers.some((answer) => answer?.confidence === 0)),
+            ((served !== undefined && !chain.includes(served)) || answers.some((answer) => answer.confidence === 0)),
         );
     }
   }
@@ -293,7 +303,10 @@ export async function callJev<T>(
   const r = await systemOne(connection, call);
   if (r.state && typeof source !== "string") source.report(r.state, r.retryAfterMs, targetIdentity(connection));
   if (r.state !== "ok" || r.body === null) {
-    if (via === "vercel" && r.status >= 400 && r.status < 500 && r.state === null) throw jevModelRefused();
+    if (via === "vercel" && r.status >= 200 && r.status < 300)
+      throw new Error("Vercel AI Gateway returned invalid decision answers");
+    if (via === "vercel" && r.status >= 400 && r.status < 500 && r.status !== 408 && r.state === null)
+      throw jevModelRefused();
     const who = VIA[via].name;
     throw new Error(r.status ? `${who} answered ${r.status}` : `${who} didn't answer`);
   }
@@ -319,8 +332,12 @@ async function checkTarget(target: JevTarget, options: Pick<JevCall, "fetch" | "
     timeoutMs: CHECK_TIMEOUT_MS,
     body: { model: "jev-latest", state: "ok", questions: { ok: question } },
     calibrated: true,
+    waitForCatalog: true,
   });
-  if (target.via === "vercel" && (result.refused || (result.status >= 400 && result.state === null))) {
+  if (
+    target.via === "vercel" &&
+    (result.refused || (result.status >= 400 && result.status !== 408 && result.state === null))
+  ) {
     throw jevModelRefused();
   }
   return result.state ?? "unchecked";
@@ -501,6 +518,7 @@ export function createJevKey(deps: {
       const target = openTarget(secret);
       const checked = await checkTarget(target, tsa);
       if (checked === "invalid") throw invalidError(via);
+      if (gateway && checked !== "ok" && checked !== "no_credit") throw jevGatewayCheckUnavailable();
       const values = {
         ...(await sealSecret(deps.keyWrapper, secret, AAD)),
         keyHint: key.slice(-4),
