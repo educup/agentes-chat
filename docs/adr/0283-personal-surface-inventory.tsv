@@ -1171,14 +1171,14 @@ event-type	verification	personal-safe	events emits scoped notifications, shared 
 event-type	voice.dropped	personal-safe	voice emits scoped notifications, shared facts or workspace invalidation
 event-type	wake	personal-safe	engine emits scoped notifications, shared facts or workspace invalidation
 event-type	wiki.page.updated	personal-safe	wiki emits scoped notifications, shared facts or workspace invalidation
-mcp	external-agent.get_identity	personal-safe	assertExternalMayWork and the connection agent's admitted channels
-mcp	external-agent.list_channels	personal-safe	assertExternalMayWork and the connection agent's admitted channels
+mcp	external-agent.get_identity	personal-safe	authenticated external agent principal and assertExternalMayWork
+mcp	external-agent.list_channels	personal-safe	assertExternalMayWork and externalChannels selects only the agent’s memberships
 mcp	external-agent.packages/engine/src/external-agents/mcp.ts#tool/registerTool:name:1	personal-safe	assertExternalMayWork and the connection agent's admitted channels
-mcp	external-agent.post_message	personal-safe	assertExternalMayWork and the connection agent's admitted channels
-mcp	external-agent.read_conversation	personal-safe	assertExternalMayWork and the connection agent's admitted channels
-mcp	external-agent.read_inbox	personal-safe	assertExternalMayWork and the connection agent's admitted channels
-mcp	external-agent.read_thread	personal-safe	assertExternalMayWork and the connection agent's admitted channels
-mcp	external-agent.reply_to_message	personal-safe	assertExternalMayWork and the connection agent's admitted channels
+mcp	external-agent.post_message	personal-safe	memberChannel and readable validate an explicitly selected thread root before posting
+mcp	external-agent.read_conversation	personal-safe	memberChannel and readable include visibleMessageSql before selecting messages and counts
+mcp	external-agent.read_inbox	personal-safe	readableWakes rechecks membership and visibleMessageSql before selecting inbox data or publishing a wake
+mcp	external-agent.read_thread	personal-safe	memberChannel and readable include visibleMessageSql for the selected message, root and replies
+mcp	external-agent.reply_to_message	personal-safe	readable checks visibleMessageSql for the reply target before memberChannel and the write
 mcp	integration.list_channels	personal-safe	assertAppMayWork, channel allowlist and public message projection
 mcp	integration.packages/engine/src/integrations/mcp.ts#tool/registerTool:name:1	personal-safe	assertAppMayWork, channel allowlist and public message projection
 mcp	integration.post_message	personal-safe	assertAppMayWork, channel allowlist and public message projection

@@ -319,8 +319,19 @@ describe("/mcp as the agent", () => {
     expect((await call(made.token, "read_inbox")).data.wakes).toEqual([]);
     expect((await call(made.token, "read_thread", { message_id: card.id })).isError).toBe(true);
     expect((await call(made.token, "reply_to_message", { message_id: card.id, text: "Got it." })).isError).toBe(true);
+    const hiddenRoot = await insertMessage(t.db, {
+      orgId,
+      channelId,
+      author: { type: "agent", agentId: personalId, runId: null, hop: 1, stretchId: null },
+      body: "Private top-level card",
+      meta: { questionId: crypto.randomUUID() },
+    });
+    const after = (thread_root_id: string) =>
+      call(made.token, "post_message", { conversation_id: channelId, thread_root_id, text: "Got it." });
+    expect((await after(hiddenRoot.id)).isError).toBe(true);
     const visible = await call(made.token, "read_thread", { message_id: root.id });
     expect(visible.data.replies.map((m: { id: string }) => m.id)).toEqual([answer.id]);
+    expect((await after(root.id)).isError).toBe(false);
   });
 
   test("it reads and posts only where it is a member", async () => {

@@ -303,6 +303,23 @@ export async function postAsExternalAgent(
   }
   if (!channelId) throw new ValidationError("Name the conversation or the message you answer", "external_agent.where");
   await memberChannel(deps.db, p, channelId);
+  if (threadId && !input.replyTo) {
+    const [root] = UUID.test(threadId)
+      ? await deps.db
+          .select({ id: messages.id })
+          .from(messages)
+          .where(
+            and(
+              eq(messages.orgId, p.orgId),
+              eq(messages.channelId, channelId),
+              eq(messages.id, threadId),
+              isNull(messages.threadId),
+              readable,
+            ),
+          )
+      : [];
+    if (!root) throw new NotFoundError("Message not found", "external_agent.message");
+  }
   const key = input.idempotencyKey?.trim().slice(0, 64) || null;
   const target = targetOf({ channelId, threadId });
   // Asked again with a key already used: its message, without spending a post (`duplicateOf` checks it).
