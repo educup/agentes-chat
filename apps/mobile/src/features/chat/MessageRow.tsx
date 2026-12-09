@@ -733,6 +733,7 @@ function RowBody({
               mentionedAgentIds={m.mentionedAgentIds}
               mentionedUserIds={m.mentionedUserIds}
               mentionedAt={m.createdAt}
+              plainMentions={m.plainMentions}
               {...(solidInk ? { ink: solidInk } : {})}
             />
           )}
@@ -964,6 +965,7 @@ function RowBody({
       mentionedAgentIds={m.mentionedAgentIds}
       mentionedUserIds={m.mentionedUserIds}
       mentionedAt={m.createdAt}
+      plainMentions={m.plainMentions}
     />
   ) : null;
   const saying = (text: string) => (
@@ -977,6 +979,7 @@ function RowBody({
       mentionedAgentIds={m.mentionedAgentIds}
       mentionedUserIds={m.mentionedUserIds}
       mentionedAt={m.createdAt}
+      plainMentions={m.plainMentions}
     />
   );
   const words = deviceWait ? (

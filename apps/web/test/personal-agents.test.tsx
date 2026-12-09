@@ -381,6 +381,21 @@ describe("phase 3, third review", () => {
     expect(rowOf(/com aviso/).querySelector(".ac-mention--me")).not.toBeNull();
   });
 
+  test("a row that @s a handle of mine a personal agent held then isn't a mention of me: the row, not only the chip", async () => {
+    const legacy = (state: ReturnType<typeof world>, id: string, words: string, plain?: string[]) => {
+      const { mentionedUserIds: _none, ...old } = said(id, "u-joao", `@walter ${words}`, []);
+      state.messages.push({ ...old, ...(plain ? { plainMentions: plain } : {}) });
+    };
+    const state = world();
+    legacy(state, "m-row-mine", "linha minha");
+    legacy(state, "m-row-plain", "linha do agente", ["walter"]);
+    await go(`c/${ENG_ID}`, state);
+    const row = (words: RegExp) => screen().getByText(words).closest(".ac-msg") as HTMLElement;
+    expect(row(/linha minha/).className).toContain("ac-msg--mentions-me");
+    expect(row(/linha do agente/).className).not.toContain("ac-msg--mentions-me");
+    expect(row(/linha do agente/).querySelector(".profile-trigger--mention")).toBeNull();
+  });
+
   test("a legacy message that stored nobody: my chip is mine, unless my handle is one a personal agent gave up", async () => {
     const legacy = (state: ReturnType<typeof world>, id: string, words: string) => {
       const { mentionedUserIds: _none, ...old } = said(id, "u-joao", `@walter ${words}`, []);
@@ -416,13 +431,13 @@ describe("phase 3, third review", () => {
     plainIn(rowOf(/confere o contrato/));
     cleanup();
     // João's personal Dot gave @joao up to the workspace: the server marks the messages written before then
-    // (`meta.plainMentions`); the same @ written after it is his, his own included. No time ever reaches the app.
+    // (`plainMentions`); the same @ written after it is his, his own included. No time ever reaches the app.
     const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
     const ceded = world();
     Object.assign(ceded.agents.find((a) => a.id === JOAOS) as Agent, { cededHandles: ["joao"] });
     ceded.messages.push({
       ...said("m-ceded-before", "u-walter", "@joao antes da troca", [], daysAgo(12)),
-      meta: { plainMentions: ["joao"] },
+      plainMentions: ["joao"],
     });
     ceded.messages.push(said("m-ceded-after", "u-joao", "@joao depois da troca", [], daysAgo(5)));
     await go(`c/${ENG_ID}`, ceded);

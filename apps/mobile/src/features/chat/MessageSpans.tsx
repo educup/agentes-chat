@@ -66,6 +66,7 @@ export function Spans({
   mentionedAgentIds,
   mentionedUserIds,
   mentionedAt,
+  plainMentions,
 }: {
   inline: Inline[];
   channelRefs?: Record<string, string>;
@@ -75,6 +76,8 @@ export function Spans({
   mentionedUserIds?: readonly string[];
   /** When it was written: a person who joined later isn't whom its @ named. */
   mentionedAt?: string;
+  /** The @s the server says read as plain text (`plainMentions`, ADR 0283 §3). */
+  plainMentions?: readonly string[] | undefined;
   /** The message mentions everyone (`meta.mentionsEveryone`): its word shows in the reader's language. */
   mentionMeta?: Record<string, unknown>;
   /** Over a solid bubble: a mention's color and plate in place of its own. */
@@ -170,6 +173,7 @@ export function Spans({
                 ids={mentionedAgentIds}
                 people={mentionedUserIds}
                 at={mentionedAt}
+                plain={plainMentions}
               />
             );
           default:
@@ -195,6 +199,7 @@ function MentionText({
   ids,
   people,
   at,
+  plain,
 }: {
   text: string;
   mentionMeta?: Record<string, unknown>;
@@ -205,6 +210,8 @@ function MentionText({
   people: readonly string[] | undefined;
   /** The message's `createdAt`. */
   at: string | undefined;
+  /** The message's `plainMentions`. */
+  plain: readonly string[] | undefined;
 }) {
   const c = useColors();
   const meId = useRowMeId();
@@ -222,7 +229,7 @@ function MentionText({
       mentionedAgentIds: ids,
       mentionedUserIds: people,
       ...(at ? { createdAt: at } : {}),
-      ...(mentionMeta ? { meta: mentionMeta } : {}),
+      ...(plain ? { plainMentions: plain } : {}),
     },
     agentById,
     anyAgent,

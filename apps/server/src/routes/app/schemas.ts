@@ -1032,6 +1032,10 @@ const MessageBase = z.object({
   body: z.string(),
   mentionedAgentIds: z.array(z.uuid()),
   mentionedUserIds: z.array(z.string()).openapi({ description: "People mentioned by handle who are in the channel." }),
+  plainMentions: z.array(z.string()).optional().openapi({
+    description:
+      "Its @s written before a personal agent gave that handle up (ADR 0283 §3), lower case: rendered as plain text unless it stored whom it named. Never when the handle changed hands. Absent when none.",
+  }),
   agentRunId: z.uuid().nullable(),
   clientId: z.string().nullable().openapi({ description: "Echo of the sender's `clientId`." }),
   liveRef: LiveRef.optional().openapi({

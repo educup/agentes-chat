@@ -1373,8 +1373,8 @@ export function mentionHitIn<
     mentionedAgentIds?: readonly string[];
     mentionedUserIds?: readonly string[];
     createdAt?: string;
-    /** Its meta: `plainMentions`, the tokens the server says read as plain text. */
-    meta?: Record<string, unknown> | null;
+    /** The tokens the server says read as plain text (`plainMentions`). */
+    plainMentions?: readonly string[];
   },
   agentById: ReadonlyMap<string, A>,
   anyAgent: (id: string) => A | undefined,

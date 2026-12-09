@@ -5110,7 +5110,13 @@ export const TimelineMessage = memo(function TimelineMessage({
   const mentionsMe =
     !(m.author.type === "person" && m.author.id === me.user.id) &&
     mentionsReader(
-      { body, meta: m.meta, mentionedAgentIds: m.mentionedAgentIds, mentionedUserIds: m.mentionedUserIds },
+      {
+        body,
+        meta: m.meta,
+        mentionedAgentIds: m.mentionedAgentIds,
+        mentionedUserIds: m.mentionedUserIds,
+        ...(m.plainMentions ? { plainMentions: m.plainMentions } : {}),
+      },
       myHandle,
       (id) => dir.agentById.get(id),
       me.user.id,

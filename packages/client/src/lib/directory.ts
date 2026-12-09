@@ -82,24 +82,22 @@ export function storedPersonMentions(
   return strict ? message.mentionedUserIds : null;
 }
 
-/** A message as `mentionAt` reads it: the ids it stored, when it was written and its `meta.plainMentions`. */
+/** A message as `mentionAt` reads it: the ids it stored, when it was written and its `plainMentions`. */
 type MentionMessage = {
   mentionedAgentIds?: readonly string[];
   mentionedUserIds?: readonly string[];
   createdAt?: string;
-  meta?: Record<string, unknown> | null;
+  plainMentions?: readonly string[];
 };
 
 /**
- * The tokens the server says read as plain text in a message (`meta.plainMentions`, lower case): handles a personal
- * agent gave up after it was written (ADR 0283 §3). It sends only that outcome, never when a handle changed hands.
+ * The tokens the server says read as plain text in a message (`plainMentions`, lower case): handles a personal agent
+ * gave up after it was written (ADR 0283 §3). It sends only that outcome, never when a handle changed hands.
  */
-export const plainMentionsOf = (message: MentionMessage | null | undefined): ReadonlySet<string> => {
-  const list = message?.meta?.plainMentions;
-  return new Set(
-    Array.isArray(list) ? list.filter((h): h is string => typeof h === "string").map((h) => h.toLowerCase()) : [],
-  );
-};
+export const plainMentionsOf = (
+  message: { plainMentions?: readonly string[] } | null | undefined,
+): ReadonlySet<string> =>
+  new Set((message?.plainMentions ?? []).filter((h) => typeof h === "string").map((h) => h.toLowerCase()));
 
 /**
  * The person a message's `@handle` names, as `mentionAt` reads it: one it stored, or the handle's holder now unless
@@ -169,7 +167,10 @@ export function mentionAt<A extends MentionAgentLike, P extends { userId: string
   const p = find.person(h);
   if (!p) return null;
   const people = message?.mentionedUserIds;
-  if (!Array.isArray(people) || people.includes(p.userId)) return { person: p };
+  if (Array.isArray(people) && people.includes(p.userId)) return { person: p };
+  // A token the server marked plain never falls back to whoever holds the handle now, an older message's included.
+  if (plain) return null;
+  if (!Array.isArray(people)) return { person: p };
   // Not one it stored: someone outside the conversation, or its author, as typed. Never when that can't be told: a
   // message that named a gone or personal agent (whose handle a person may hold now), a token the server marked plain,
   // or a person who joined after it was written.

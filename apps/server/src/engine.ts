@@ -134,6 +134,7 @@ import {
   type JobDeps,
   type Judge,
   type LiveDeps,
+  loadCessions,
   type MailDeps,
   MCP_EVENT_DELIVERY_JOB,
   type McpConnect,
@@ -255,6 +256,9 @@ export interface EngineOptions {
  */
 export function buildEngine(o: EngineOptions) {
   const { db, config, adapters } = o;
+  // When handles personal agents gave up reached the workspace, for each message's `plainMentions` (ADR 0283 §3):
+  // loaded once, in the background; the message lists wait for it.
+  void loadCessions(db).catch(() => undefined);
   const keyWrappers = [adapters.keyWrapper, ...adapters.legacyKeyWrappers];
   const tuning = { kinds: config.EMBEDDINGS_KINDS, queryTimeoutMs: config.EMBEDDINGS_QUERY_TIMEOUT_MS };
   const embeddings: GatewayEmbeddings | undefined =

@@ -3,6 +3,7 @@ import { type Database, type Executor, eq, rowsOf, schema, sql } from "@agentesc
 import { EVERYONE_WORDS } from "@agenteschat/i18n/everyone";
 import { recordAudit } from "../audit";
 import { caches } from "../cache";
+import { noteCessions } from "./cessions";
 
 const { agents, organizationMembers } = schema;
 
@@ -108,7 +109,7 @@ export async function cedePersonalHandles(db: Executor, orgId: string, handles: 
       order by a.created_at, a.id`),
   );
   const ceded: CededHandle[] = [];
-  // Every handle a personal agent gives up here: the messages already written with it get it as plain text.
+  // Every handle a personal agent gives up here: the messages already written with it read it as plain text.
   const given = new Set<string>();
   for (const h of holders) {
     if (!h.owner_user_id) continue;
@@ -130,6 +131,16 @@ export async function cedePersonalHandles(db: Executor, orgId: string, handles: 
         updatedAt: new Date(),
       })
       .where(eq(agents.id, h.id));
+    // An earlier handle given up (no move of the current one): recorded as the current one's is, so when it went to
+    // the workspace survives a restart (`loadCessions`) under the same private audit action.
+    for (const alias of aliases.filter((a) => a !== h.handle))
+      await recordAudit(db, {
+        orgId,
+        actor: { type: "system", id: null },
+        action: "agent.handle_ceded",
+        target: { type: "agent", id: h.id },
+        details: { from: alias, to, alias: true },
+      });
     if (to === h.handle) continue;
     await recordAudit(db, {
       orgId,
@@ -140,7 +151,8 @@ export async function cedePersonalHandles(db: Executor, orgId: string, handles: 
     });
     ceded.push({ agentId: h.id, ownerUserId: h.owner_user_id, name: h.name, from: h.handle, to });
   }
-  await markPlainMentions(db, orgId, [...given]);
+  // A message written before now with one of them reads it as plain text (`plainMentionsFor`).
+  noteCessions(orgId, [...given]);
   if (holders.length > 0) {
     caches.agents.delete(`${orgId}:old-handles`);
     caches.agents.delete(`${orgId}:team`);
@@ -179,26 +191,4 @@ export async function tellCededHandles(deps: { db: Database; pubsub?: PubSub }, 
       },
     }).catch(() => null);
   }
-}
-
-/**
- * The messages already written with a handle a personal agent just gave up (ADR 0283 §3): each gets the handle in
- * `meta.plainMentions`, so an @ written before the shared namespace took it never names whoever holds it now (a person
- * who took it, or a workspace agent), and no reader learns when it changed hands. Run in the transaction that took the
- * handle: a message committed concurrently, right around it, may miss the mark (accepted).
- */
-export async function markPlainMentions(db: Executor, orgId: string, handles: string[]) {
-  const wanted = [...new Set(handles.map((h) => h.toLowerCase()).filter((h) => /^[a-z0-9][a-z0-9_-]*$/.test(h)))];
-  if (wanted.length === 0) return;
-  const list = `{${wanted.join(",")}}`;
-  const any = `@(${wanted.join("|")})`;
-  await db.execute(sql`update ${schema.messages} m set meta = jsonb_set(m.meta, '{plainMentions}',
-      (select coalesce(jsonb_agg(distinct x), '[]'::jsonb) from (
-        select jsonb_array_elements_text(coalesce(m.meta->'plainMentions', '[]'::jsonb)) as x
-        union select h from unnest(${list}::text[]) h
-          where m.body ~* ('(^|[^a-z0-9_.-])@' || h || '($|[^a-z0-9_-])')
-      ) u))
-    where m.org_id = ${orgId}::uuid and m.body ~* ${any}
-      and exists (select 1 from unnest(${list}::text[]) h
-        where m.body ~* ('(^|[^a-z0-9_.-])@' || h || '($|[^a-z0-9_-])'))`);
 }

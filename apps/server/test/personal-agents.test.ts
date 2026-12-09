@@ -1,16 +1,19 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { MACHINE_PROTOCOL_VERSION, orgTopic, userTopic } from "@agenteschat/adapters";
+import { channelTopic, MACHINE_PROTOCOL_VERSION, orgTopic, userTopic } from "@agenteschat/adapters";
 import { mentionTarget } from "@agenteschat/client/lib/directory";
 import { and, eq, schema } from "@agenteschat/db";
 import {
   addPersonSpend,
   deliverPush,
+  getMessage,
   indexSource,
   insertMessage,
+  messageView,
   noteAccountFailure,
   openDm,
   PERSON_LIMIT_JOB,
   publishAccountHoldChanged,
+  publishMessageCreated,
   recordAudit,
   recordPlanUsage,
   registerPushDevice,
@@ -1372,26 +1375,44 @@ test("an admin reads only the UTC day someone's personal agent last worked, neve
   expect(await detail(w.owner)).toBe("2026-03-04");
 });
 
-test("an @ written before a personal agent gave its handle up reads as plain text; the server says only that, never when", async () => {
+test("an @ written before a personal agent gave its handle up reads as plain text in lists, around a hit and live", async () => {
   const w = await workspace();
   await w.bruno("/agents", { json: { name: "Dot", handle: "dot", scope: "personal" } });
-  const post = (body: string) => w.carla(`/channels/${w.channelId}/messages`, { json: { body } });
-  expect((await post("@dot antes da troca")).ok).toBe(true);
+  const post = async (body: string) =>
+    (await (await w.carla(`/channels/${w.channelId}/messages`, { json: { body } })).json()) as { id: string };
+  const before = await post("@dot antes da troca");
   // The workspace takes @dot: Bruno's Dot gives it up.
   expect((await w.owner("/agents", { json: { name: "Dot", handle: "dot", model: "claude-sonnet-5-5" } })).status).toBe(
     201,
   );
-  expect((await post("@dot depois da troca")).ok).toBe(true);
-  const listed = (await (await w.carla(`/channels/${w.channelId}/messages`)).json()) as {
-    messages: { body: string; meta?: Record<string, unknown> }[];
-  };
-  const said = (words: string) => listed.messages.find((m) => m.body.includes(words));
-  expect(said("antes da troca")?.meta?.plainMentions).toEqual(["dot"]);
-  expect(said("depois da troca")?.meta).not.toHaveProperty("plainMentions");
-  // No member, agent or former-agent payload carries when a handle changed hands.
+  const live: { type: string; message?: { body: string; plainMentions?: string[] } }[] = [];
+  await t.adapters.pubsub.subscribe(channelTopic(w.channelId), (e) => live.push(e as (typeof live)[number]));
+  await post("@dot depois da troca");
+  type Listed = { messages: { id: string; body: string; plainMentions?: string[] }[] };
+  const said = (listed: Listed, words: string) => listed.messages.find((m) => m.body.includes(words));
+  // The channel's list.
+  const listed = (await (await w.carla(`/channels/${w.channelId}/messages`)).json()) as Listed;
+  expect(said(listed, "antes da troca")?.plainMentions).toEqual(["dot"]);
+  expect(said(listed, "depois da troca")).not.toHaveProperty("plainMentions");
+  // Around a search hit (what opening one loads).
+  const around = (await (await w.carla(`/channels/${w.channelId}/messages?around=${before.id}`)).json()) as Listed;
+  expect(said(around, "antes da troca")?.plainMentions).toEqual(["dot"]);
+  // Live: a new message has none; an old one sent again (a card updated) carries the outcome.
+  expect(live.find((e) => e.message?.body.includes("depois da troca"))?.message).not.toHaveProperty("plainMentions");
+  const old = await getMessage(t.db, w.orgId, before.id);
+  if (!old) throw new Error("Expected the earlier message");
+  await publishMessageCreated(t.adapters.pubsub, messageView(old));
+  expect(live.find((e) => e.message?.body.includes("antes da troca"))?.message?.plainMentions).toEqual(["dot"]);
+  // No payload carries when a handle changed hands.
   for (const as of [w.owner, w.bruno, w.carla])
-    for (const path of ["/agents?personal=1", "/agents", "/members", "/former-agents"]) {
+    for (const path of [
+      "/agents?personal=1",
+      "/agents",
+      "/members",
+      "/former-agents",
+      `/channels/${w.channelId}/messages`,
+    ]) {
       const text = await (await as(path)).text();
-      expect({ path, cededAt: text.includes("cededAt") }).toEqual({ path, cededAt: false });
+      expect({ path, cededAt: /ceded_?at/i.test(text) }).toEqual({ path, cededAt: false });
     }
 });

@@ -88,7 +88,7 @@ export function useDirectory(orgId: string) {
         mentionedAgentIds?: readonly string[];
         mentionedUserIds?: readonly string[];
         createdAt?: string;
-        meta?: Record<string, unknown> | null;
+        plainMentions?: readonly string[];
       } | null,
     ) =>
       mentionAt(message, handle, {
@@ -130,7 +130,7 @@ export function useDirectory(orgId: string) {
             mentionedAgentIds?: readonly string[];
             mentionedUserIds?: readonly string[];
             createdAt?: string;
-            meta?: Record<string, unknown> | null;
+            plainMentions?: readonly string[];
           }
         | null
         | undefined,

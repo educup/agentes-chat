@@ -98,13 +98,13 @@ describe("a mention in a message", () => {
     const joao = { userId: "u-joao", name: "João", handle: "joao", joinedAt: "2026-06-01T00:00:00.000Z" };
     const people = new Map([["joao", joao]]);
     const none = new Map<string, { id: string; handle: string }>();
-    const read = (stored?: string[], meta?: Record<string, unknown>, createdAt?: string) =>
+    const read = (stored?: string[], plain?: string[], createdAt?: string) =>
       mentionHitIn(
         "joao",
         {
           mentionedAgentIds: [],
           ...(stored ? { mentionedUserIds: stored } : {}),
-          ...(meta ? { meta } : {}),
+          ...(plain ? { plainMentions: plain } : {}),
           ...(createdAt ? { createdAt } : {}),
         },
         none,
@@ -115,8 +115,8 @@ describe("a mention in a message", () => {
     // Not stored (someone outside the conversation, or the author's own @): its chip stays.
     expect(read([])).toEqual({ person: joao });
     // The server marked @joao plain (a personal agent gave it up after the message): plain text, no name.
-    expect(read([], { plainMentions: ["joao"] })).toBeNull();
-    expect(read(["u-joao"], { plainMentions: ["joao"] })).toEqual({ person: joao });
+    expect(read([], ["joao"])).toBeNull();
+    expect(read(["u-joao"], ["joao"])).toEqual({ person: joao });
     // João joined after it was written: plain too.
     expect(read([], undefined, "2026-01-01T00:00:00.000Z")).toBeNull();
     // A message from an older server stored nobody: the words, as before.

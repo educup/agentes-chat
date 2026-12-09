@@ -99,6 +99,7 @@ import {
   unmarkStopping,
   useIssueLive,
   useSendWaiting,
+  watchCessions,
 } from "@agenteschat/client";
 import { type AgentUnavailableEvent, isAgentUnavailable } from "@agenteschat/client/lib/audience";
 import { newerBlockState } from "@agenteschat/client/lib/blocks";
@@ -453,6 +454,8 @@ export function RealtimeProvider({
   const streams = useMemo(() => createStreamsStore(), []);
   // Questions agents asked that are still out, as the server lists them with the active runs.
   useEffect(() => consultSeeds.subscribe(streams.reconcileConsults), [streams]);
+  // A handle a personal agent gave up: the conversations already loaded read again (`watchCessions`, ADR 0283 §3).
+  useEffect(() => watchCessions(qc, orgId), [qc, orgId]);
   const [connection, setConnection] = useState<RealtimeConnection | null>(null);
   // Latest `t` without reconnecting when the language changes.
   const tRef = useRef(t);

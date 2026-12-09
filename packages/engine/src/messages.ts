@@ -72,6 +72,7 @@ import {
   sharedPersonalReply,
   visibleMessageSql,
 } from "./personal-agents/activity";
+import { loadCessions, plainMentionsFor } from "./personal-agents/cessions";
 import { personalAgentsOffSql } from "./personal-agents/manage";
 import { publicUsageBody, publicUsageMeta } from "./personal-agents/plan-quotas";
 import { afterReplyAnswered } from "./questions";
@@ -141,6 +142,11 @@ export interface MessageView {
   mentionedAgentIds: string[];
   /** People mentioned by handle (`@ana`) who are in the channel. */
   mentionedUserIds: string[];
+  /**
+   * Its @s written before a personal agent gave that handle up (ADR 0283 §3): rendered as plain text unless it stored
+   * whom it named. Only the outcome, never when the handle changed hands. Absent when none.
+   */
+  plainMentions?: string[];
   agentRunId: string | null;
   /** Structured attachments: `{ approvalId }`, `{ memoryUpdates }`, `{ clientId }`. */
   meta: Record<string, unknown>;
@@ -250,6 +256,7 @@ export const messageView = (stored: PostedMessage): MessageView => {
   const body = wait ? OFFLINE_WAIT_WORDS : m.body;
   const meta = wait ? { ...m.meta, ...wait } : m.meta;
   const liveRef = liveRefOf(meta);
+  const plain = plainMentionsFor(m.orgId, body, m.createdAt);
   return {
     ...(stored.before?.length ? { before: stored.before.map(messageView) } : {}),
     id: m.id,
@@ -259,6 +266,7 @@ export const messageView = (stored: PostedMessage): MessageView => {
     body: publicUsageBody(body, meta),
     mentionedAgentIds: m.mentionedAgentIds,
     mentionedUserIds: m.mentionedUserIds,
+    ...(plain.length > 0 ? { plainMentions: plain } : {}),
     agentRunId: m.agentRunId,
     meta: publicUsageMeta(meta),
     clientId: typeof meta.clientId === "string" ? meta.clientId : null,
@@ -2364,7 +2372,8 @@ export async function listMessages(
     includeReplies?: boolean;
   } = {},
 ): Promise<MessageView[]> {
-  await requireChannelAccess(db, userId, orgId, channelId);
+  // Which @s read as plain text (`plainMentionsFor`) needs the cessions loaded: once per process.
+  await Promise.all([requireChannelAccess(db, userId, orgId, channelId), loadCessions(db)]);
   const limit = Math.min(options.limit ?? 50, 200);
   const scope = and(
     eq(messages.orgId, orgId),

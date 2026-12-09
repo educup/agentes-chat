@@ -18,6 +18,7 @@ import {
   refreshProposals,
   type ThreadFollowEvent,
   type ThreadInfo,
+  watchCessions,
 } from "@agenteschat/client";
 import { playSound, soundForEvent } from "@agenteschat/client/lib/sounds";
 import { useQueryClient } from "@tanstack/react-query";
@@ -37,6 +38,8 @@ export function useUserEvents() {
   const connection = useConnection();
   const orgId = useOrgId();
   const qc = useQueryClient();
+  // A handle a personal agent gave up: the conversations already loaded read again (`watchCessions`, ADR 0283 §3).
+  useEffect(() => watchCessions(qc, orgId), [qc, orgId]);
   useEffect(() => {
     if (!connection) return;
     const offUser = connection.onUserEvent((event) => {

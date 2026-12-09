@@ -244,7 +244,7 @@ describe("an old message whose personal agent ceded its handle and was archived 
     // Not stored (outside the conversation, or its author): the holder now, as typed.
     expect(mentionedPerson(plain, "dot", byHandle)).toBe(person);
     // Unless the server marked @dot plain (a personal agent gave it up after the message), or its holder joined later.
-    expect(mentionedPerson({ ...plain, meta: { plainMentions: ["Dot"] } }, "dot", byHandle)).toBeUndefined();
+    expect(mentionedPerson({ ...plain, plainMentions: ["Dot"] }, "dot", byHandle)).toBeUndefined();
     const joined = { ...person, joinedAt: "2026-12-01T00:00:00.000Z" };
     expect(mentionedPerson({ ...plain, createdAt: "2026-11-01T00:00:00.000Z" }, "dot", () => joined)).toBeUndefined();
     // An older server sends no mentionedUserIds: the words, as before.
@@ -343,13 +343,17 @@ describe("each @ of a message by what it stored (ADR 0283 §3, §4)", () => {
     const renamed = { body: "@walter_antigo revisa", mentionedAgentIds: [], mentionedUserIds: ["u-walter"] };
     expect(mentionsReader(renamed, "walter", find.live, "u-walter")).toBe(true);
     expect(mentionsReader({ ...renamed, mentionedUserIds: [] }, "walter", find.live, "u-walter")).toBe(false);
+    // A legacy message (no stored people) whose @walter the server marked plain: never the reader's mention.
+    const legacy = { body: "@walter revisa", mentionedAgentIds: [] };
+    expect(mentionsReader(legacy, "walter", find.live, "u-walter")).toBe(true);
+    expect(mentionsReader({ ...legacy, plainMentions: ["walter"] }, "walter", find.live, "u-walter")).toBe(false);
     const historic = { mentionedAgentIds: ["hidden"], mentionedUserIds: [] };
     // A message that named a gone or hidden agent can't tell whom a person's @ named: plain.
     expect(mentionAt(historic, "walter", find)).toBeNull();
     // An ordinary one that didn't store them (outside the conversation, its author): the holder now.
     expect(mentionAt({ mentionedAgentIds: [], mentionedUserIds: [] }, "walter", find)).toEqual({ person: walter });
     // Marked plain by the server: neither the person nor a workspace agent that holds the handle now.
-    const marked = { mentionedAgentIds: [], mentionedUserIds: [], meta: { plainMentions: ["walter", "bia"] } };
+    const marked = { mentionedAgentIds: [], mentionedUserIds: [], plainMentions: ["walter", "bia"] };
     expect(mentionAt(marked, "walter", find)).toBeNull();
     expect(mentionAt(marked, "bia", find)).toBeNull();
     // Unless the message stored that agent.
@@ -377,8 +381,8 @@ describe("handles that changed hands (ADR 0283 §3)", () => {
   });
 
   test("the plain tokens the server marked on a message, never a time", () => {
-    expect([...plainMentionsOf({ meta: { plainMentions: ["Dot", 3, "ana"] } })]).toEqual(["dot", "ana"]);
-    expect(plainMentionsOf({ meta: {} }).size).toBe(0);
+    expect([...plainMentionsOf({ plainMentions: ["Dot", 3 as unknown as string, "ana"] })]).toEqual(["dot", "ana"]);
+    expect(plainMentionsOf({}).size).toBe(0);
     expect(plainMentionsOf(null).size).toBe(0);
   });
 
