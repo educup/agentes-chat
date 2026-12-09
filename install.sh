@@ -1,15 +1,14 @@
 #!/bin/sh
 # agentes.chat installer: a self-hosted agentes.chat on this computer, in one command.
 #
-#   curl -fsSL https://agentes.chat/install | sh
-#   curl -fsSL https://agentes.chat/install | sh -s -- --plan      prints what it would do, does nothing
+#   AGENTES_INSTALL_SETUP=/path/to/packages/setup/dist/index.js sh install.sh
+#   Add --plan to print what it would do.
 #
 # --plan (--dry-run too) is this installer's own plan: it runs nothing, the setup included. The setup
 # writes and starts nothing until its last question is answered: for its plan, stop it at its first
 # question (Ctrl-C), then run the setup command this printed again with --dry-run (with sudo if this
 # ran itself again with sudo).
 #
-# To read it before it runs: curl -fsSLo install.sh https://agentes.chat/install, then sh install.sh.
 #
 # It gets this computer ready, then hands over to the setup (@agenteschat/setup), which asks its few
 # questions, writes .env and starts everything. On Linux it makes sure of Docker and its Compose
@@ -22,14 +21,13 @@
 
 main() {
   set -eu
+  export DO_NOT_TRACK=1 BUN_ENABLE_CRASH_REPORTING=0 BUN_CRASH_REPORT_URL=
 
   # The setup this installer hands over to, the Bun it runs on, and the Compose plugin it installs
   # when Docker has none (or one older than the 2.23.1 the compose file needs).
-  SETUP_VERSION=0.1.1
   BUN_VERSION=1.4.4
   COMPOSE_VERSION=5.5.1
   MIN_COMPOSE=2.23.1
-  INSTALL_URL=https://agentes.chat/install
   GUIDE=https://agentes.chat/docs/install-on-a-server
   DOCKER_DOCS=https://docs.docker.com/engine/install/
   BREW_INSTALL=https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh
@@ -73,6 +71,12 @@ main() {
     esac
   done
   t_init "$OUT"
+
+  SETUP=${AGENTES_INSTALL_SETUP:-}
+  [ -n "$SETUP" ] ||
+    die "This installer needs a local build of the EducUp setup." "Build @agenteschat/setup and set AGENTES_INSTALL_SETUP to packages/setup/dist/index.js."
+  case $SETUP in /*) ;; *) SETUP=$PWD/$SETUP ;; esac
+  [ -f "$SETUP" ] || die "The setup file $SETUP does not exist."
 
   OS=$(uname -s)
   ARCH=$(uname -m)
@@ -191,22 +195,8 @@ main() {
   fi
   case $DIR in /*) ;; *) DIR=$PWD/$DIR ;; esac
 
-  SETUP="@agenteschat/setup@$SETUP_VERSION"
-  if [ -n "${AGENTES_INSTALL_SETUP:-}" ]; then
-    case $AGENTES_INSTALL_SETUP in /*) ;; *) AGENTES_INSTALL_SETUP=$PWD/$AGENTES_INSTALL_SETUP ;; esac
-    [ -f "$AGENTES_INSTALL_SETUP" ] ||
-      die "AGENTES_INSTALL_SETUP is $AGENTES_INSTALL_SETUP, which isn't a file." \
-        "Point it at a build of the setup (packages/setup/dist/index.js), or unset it."
-    SETUP=$AGENTES_INSTALL_SETUP
-  fi
-
   get_bun
-
-  if [ -n "${AGENTES_INSTALL_SETUP:-}" ]; then
-    set -- "$BUN" "$SETUP" "$@"
-  else
-    set -- "$BUN" x --bun "$SETUP" "$@"
-  fi
+  set -- "$BUN" "$SETUP" "$@"
   if [ "$PLAN" = 1 ]; then
     t_step "The setup, in $DIR:"
     t_shell "mkdir -p $DIR"
@@ -233,8 +223,7 @@ main() {
 usage() {
   printf '%s\n' "agentes.chat installer: a self-hosted agentes.chat on this computer, in one command.
 
-Usage: curl -fsSL https://agentes.chat/install | sh -s -- [options] [setup options]
-       sh install.sh [options] [setup options]
+Usage: AGENTES_INSTALL_SETUP=<file> sh install.sh [options] [setup options]
 
   --dir <folder>      Where agentes.chat lives: /opt/agentes as root, ~/agentes otherwise.
   --yes               Start or install Docker without asking first: on Linux with Docker's own
@@ -250,7 +239,7 @@ Every other option goes to the setup, like --network local or --email skip (the 
 --help lists them). On Linux, --computer yes (this machine as your agents' computer) needs root:
 without it, this runs itself again with sudo. The guide: $GUIDE
 
-AGENTES_INSTALL_SETUP=<file> runs that build of the setup instead of the published one."
+AGENTES_INSTALL_SETUP=<file> points to the locally built setup."
 }
 
 die() {
@@ -460,6 +449,7 @@ mac_start() {
 
 # No Docker at all: Colima, its docker command and Compose with Homebrew (Homebrew first), then Colima started.
 mac_colima() {
+  export HOMEBREW_NO_ANALYTICS=1
   agree "This Mac has no Docker. Install Colima (Docker's engine, open source, no window) with Homebrew and start it?" \
     "This installer runs agentes.chat on Docker, and this Mac doesn't have it." \
     "Install Docker Desktop, OrbStack or Colima, start it, and run this again (--yes installs Colima with Homebrew). Or, with no Docker, open the agentes.chat app: Use your own server, then Run agentes.chat on this Mac."
@@ -548,29 +538,27 @@ compose_version() {
 }
 
 # Docker, or the agents' computer, needs root (ROOT_WHY, and ROOT_FIX without sudo): the same install again, as
-# root. Under curl | sh, $0 is the shell and there is no file to run again, so it downloads the published installer.
+# root. Use the local script and keep the caller's selected setup when sudo clears the environment.
 as_root() {
   command -v sudo >/dev/null 2>&1 || die "$ROOT_WHY, and this computer has no sudo." "$ROOT_FIX"
   script=$0
   if is_installer "$script"; then
     t_info "$ROOT_WHY: running this installer again as root"
   else
-    script=$WORK/install.sh
-    t_info "$ROOT_WHY: downloading this installer to run it again as root"
-    fetch "$INSTALL_URL" "$script" "Downloading this installer"
+    die "$ROOT_WHY, and this installer is being read from a pipe." "Run the local install.sh file."
   fi
   # An install this user has keeps its folder: as root, the default folder is another one.
   if [ -z "$DIR_FLAG" ] && [ -f "${HOME:-}/agentes/.env" ]; then DIR_FLAG=$HOME/agentes; fi
   if [ -n "$DIR_FLAG" ]; then set -- --dir "$DIR_FLAG" "$@"; fi
   if [ "$YES" = 1 ]; then set -- --yes "$@"; fi
-  t_shell "sudo sh $script $*"
+  t_shell "sudo env AGENTES_INSTALL_SETUP=$SETUP sh $script $*"
   if [ "$PLAN" = 1 ]; then
     t_gap
     t_end "With --plan it stops here. As root, --plan shows the rest."
     exit 0
   fi
-  if [ "$script" = "$0" ]; then rm -rf "$WORK"; fi
-  exec sudo sh "$script" "$@"
+  rm -rf "$WORK"
+  exec sudo env AGENTES_INSTALL_SETUP="$SETUP" sh "$script" "$@"
 }
 
 # Whether $1 is this file (sh install.sh) rather than the shell reading it from a pipe.

@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { within } from "storybook/test";
 import type { LayerSection } from "../src/host/types";
-import { desktopWindow, NEW_RELEASE, press, routeAt, scrollToEnd, type WindowOptions, words } from "./window";
+import { desktopWindow, routeAt, scrollToEnd, type WindowOptions, words } from "./window";
 
 // Settings › This computer (`src/layer/settings`): the kit's dialog over the site in the main window (a stand-in of
 // the site behind it), on a Mac where agentes.chat runs and Acme's agents work.
@@ -79,43 +79,9 @@ export const AccountSigningIn: StoryObj = settings("folders", "", {
   },
 });
 
-/** App settings › Updates, the app's own update. */
-const updates = (options: WindowOptions) =>
-  desktopWindow(
-    `window=app&scenario=here&mac=ready&requests=0&${routeAt({ screen: "settings", section: "app", focus: "updates" })}`,
-    { answers: { "/api/desktop/latest": NEW_RELEASE }, ...options },
-  );
-
-/** Check now found a newer version. */
-export const UpdateAvailable: StoryObj = updates({ play: () => press(words().prefs.updates.checkNow) });
-
-/** Update and reopen, downloading: its progress and Cancel. */
-export const UpdateDownloading: StoryObj = updates({
-  setup: (host) => {
-    // Held at 40%: the fake's own download ends in a second and a half.
-    const heard = new Set<(got: number, total: number | null) => void>();
-    host.onUpdateProgress = (cb) => {
-      heard.add(cb);
-      return () => heard.delete(cb);
-    };
-    host.installUpdate = () => {
-      for (const cb of heard) cb(19_200_000, 48_000_000);
-      return new Promise(() => {});
-    };
-  },
-  play: async () => {
-    await press(words().prefs.updates.checkNow);
-    await press(words().prefs.updates.install);
-  },
-});
-
-/** An update that couldn't install itself: the download and the steps by hand. */
-export const UpdateByHand: StoryObj = updates({
-  play: async () => {
-    await press(words().prefs.updates.checkNow);
-    await press(words().prefs.updates.install);
-  },
-});
+export const InstalledVersion: StoryObj = desktopWindow(
+  `window=app&scenario=here&mac=ready&requests=0&${routeAt({ screen: "settings", section: "app", focus: "updates" })}`,
+);
 
 /** agentes.chat no longer runs here; its data is kept. */
 export const ServerNotRunHere: StoryObj = settings("server", "&run=0");

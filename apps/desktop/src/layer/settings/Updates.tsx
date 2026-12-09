@@ -1,4 +1,5 @@
 import { LICENSE_URL, PUBLIC_SOURCE_URL } from "@agenteschat/client/lib/about";
+import { FORK_PRIVACY } from "@agenteschat/client/lib/fork-privacy";
 import { DOCS_SITE } from "@agenteschat/i18n/docs";
 import { Button, MenuItem, MoreMenu, Section, SettingRow, Switch } from "@agenteschat/ui";
 import { type ReactNode, useEffect, useState } from "react";
@@ -18,6 +19,20 @@ import { writeAutoUpdate } from "./fixes";
  * Linux package) the download and, on a Mac, the manual steps come back.
  */
 export function Updates({ update }: { update: UpdateCheck }) {
+  const { t } = useTranslation();
+  if (FORK_PRIVACY) {
+    return (
+      <div className="dk-group" data-focus="updates">
+        <Section title={t("desktop.prefs.updates.title")}>
+          <SettingRow title={t("desktop.settings.app.version", { version: update.version ?? "…" })} />
+        </Section>
+      </div>
+    );
+  }
+  return <UpdateControls update={update} />;
+}
+
+export function UpdateControls({ update }: { update: UpdateCheck }) {
   const { t, i18n } = useTranslation();
   const host = useHost();
   const toast = useToast();

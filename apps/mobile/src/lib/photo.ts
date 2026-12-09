@@ -6,9 +6,8 @@ export interface PhotoSource {
 
 /**
  * Where a person's photo loads from. Photos uploaded here are backend paths (`/api/app/avatars/…`) behind
- * the session: they get the API's origin and the app's headers (cookie + `X-Agentes-Client`). Photos from
- * a sign-in provider (Google, GitHub…) are absolute and load as they are, without our cookie. Anything
- * else (empty, `data:`, other schemes) gives null, and the avatar keeps the initial.
+ * the session: they get the API's origin and the app's headers (cookie + `X-Agentes-Client`). A provider photo on
+ * another origin gives null, and the avatar keeps the initial.
  */
 export function photoSource(
   url: string | null | undefined,
@@ -20,7 +19,7 @@ export function photoSource(
   if (value.startsWith("/") && !value.startsWith("//")) return { uri: `${apiBase}${value}`, headers };
   if (!/^https?:\/\//i.test(value)) return null;
   const sameOrigin = originOf(value) === originOf(apiBase);
-  return sameOrigin ? { uri: value, headers } : { uri: value };
+  return sameOrigin ? { uri: value, headers } : null;
 }
 
 function originOf(url: string): string {

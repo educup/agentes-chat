@@ -47,6 +47,8 @@ export interface EnvVarDefinition {
 const DSN = /^https?:\/\/[^@/\s]+@[^/\s]+\/(?:[^\s]*\/)?\d+$/;
 const DSN_MESSAGE = "must be a DSN such as https://<key>@errors.example.com/1";
 
+const DEFAULT_RELEASES_REPO = "educup/agentes-chat";
+
 /** `host=secret` pairs: a bare lower-case host name, and a secret of 32 characters or more with no comma or space. */
 const HOST_NAME = "[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*";
 const HOST_SECRET = `${HOST_NAME}=[^\\s,]{32,}`;
@@ -727,6 +729,12 @@ export const envVars = {
       "Base URL of a SearXNG instance with the JSON format turned on (`search.formats: [html, json]`), optional. Agents' `web_search` uses it when `BRAVE_SEARCH_API_KEY` isn't set. It may be on your own network: only this server calls it.",
     section: "Search",
   },
+  LINK_PREVIEWS: {
+    schema: z.stringbool().default(false),
+    description:
+      "Fetch link previews for authorized messages. The server requests the posted URL, including its query string, and can fetch that page's thumbnail. The apps load thumbnails from this server. Off by default.",
+    section: "Chat",
+  },
   GIPHY_API_KEY: {
     schema: z.string().optional(),
     description:
@@ -1195,7 +1203,7 @@ export const envVars = {
   PUSH_SENDER: {
     schema: z.enum(["auto", "direct", "relay", "off"]).default("auto"),
     description:
-      "How pushes to the phone app are sent, each platform on its own. `auto` (default): Android straight to Firebase when `FIREBASE_SERVICE_ACCOUNT` is set and iPhones straight to Apple when `APNS_KEY` is, else through the push relay (the server that is the relay itself sends none for a platform without its credentials). `relay`: through the agentes.chat push relay (`PUSH_RELAY_URL`), which is what lets the app from the stores get this server's pushes; the server registers itself there on its first push, no account needed, and each push's text passes through it. `direct`: straight to Firebase with `FIREBASE_SERVICE_ACCOUNT` and to Apple with `APNS_KEY`, for an app built with your own Firebase project and Apple team. `off`: no phone pushes.",
+      "How pushes to the phone app are sent, each platform on its own. `auto` (default): Android straight to Firebase with `FIREBASE_SERVICE_ACCOUNT` and iPhone straight to Apple with `APNS_KEY`. A platform without its own credentials sends no push. `relay`: explicitly sends generic alerts through `PUSH_RELAY_URL`, including device tokens, delivery fields and this server's address. `direct`: uses the credentials configured for the Android and iOS apps. `off`: no phone pushes.",
     section: "Push",
   },
   PUSH_RELAY_URL: {
@@ -1203,8 +1211,7 @@ export const envVars = {
       .url()
       .refine((u) => u.startsWith("https://"), "must be an https URL")
       .default("https://app.agentes.chat/api/push-relay/v1"),
-    description:
-      "The push relay phone pushes go through with `PUSH_SENDER=relay` (or `auto` without the platform's own credentials).",
+    description: "The push relay phone pushes go through with `PUSH_SENDER=relay` only.",
     section: "Push",
   },
   PUSH_RELAY_SERVE: {
@@ -1316,7 +1323,7 @@ export const envVars = {
     schema: z
       .string()
       .regex(/^[\w.-]+\/[\w.-]+$/, "must be owner/repo")
-      .default("agentes-chat/agentes-chat"),
+      .default(DEFAULT_RELEASES_REPO),
     description:
       "GitHub repository (`owner/repo`) whose releases tagged `desktop-v<version>` hold the desktop app, and `v<version>` the packages without Docker.",
     section: "Sandbox",

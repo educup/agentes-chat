@@ -1,6 +1,7 @@
 import type { ControlAgent } from "@agenteschat/adapters/runner-control";
 import type { WifiIphone } from "@agenteschat/client";
 import { WIFI_IPHONES_POLL_MS } from "@agenteschat/client/lib/devices";
+import { FORK_PRIVACY } from "@agenteschat/client/lib/fork-privacy";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useHost } from "./app";
 import { prefKey, readPref, writePref } from "./prefs";
@@ -108,7 +109,7 @@ export function useUpdateCheck(auto: boolean): UpdateCheck {
   const os = info?.os ?? null;
 
   const check = useCallback(async (): Promise<UpdateState | null> => {
-    if (!version || !arch || !os) return null;
+    if (FORK_PRIVACY || !version || !arch || !os) return null;
     setChecking(true);
     setFailed(false);
     // A check that hasn't answered in 15 s failed. A timer, not `AbortSignal.timeout`, which macOS 11's WebKit lacks.
@@ -132,7 +133,7 @@ export function useUpdateCheck(auto: boolean): UpdateCheck {
   }, [version, arch, os]);
 
   useEffect(() => {
-    if (!auto || !version) return;
+    if (FORK_PRIVACY || !auto || !version) return;
     void check();
     const timer = setInterval(() => void check(), CHECK_EVERY_MS);
     return () => clearInterval(timer);

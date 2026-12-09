@@ -26,8 +26,15 @@ export type FirstScreen = "welcome" | "company" | "install" | "here" | "link";
 export const escapeAction = (screensBack: number, busy: boolean): "stay" | "back" | "close" =>
   busy ? "stay" : screensBack > 0 ? "back" : "close";
 
-/** The one-command setup, for a server without a screen. */
-export const INSTALL_COMMAND = "curl -fsSL https://agentes.chat/install | sh";
+/** Setup for a server without a screen, using the checked-out fork and its locally built setup. */
+export const INSTALL_COMMAND = [
+  "git clone --branch next https://github.com/educup/agentes-chat.git",
+  "cd agentes-chat",
+  "bun install --frozen-lockfile",
+  "bun run --filter '@agenteschat/setup' build",
+  "curl -fsSLo install-educup.sh https://chat.educup.io/install",
+  'AGENTES_INSTALL_SETUP=packages/setup/dist/index.js sh install-educup.sh --dir "$PWD"',
+].join(" &&\n");
 
 /**
  * Discovery: how long the app may take to list the candidates (this computer's ports, and `tailscale status`, which

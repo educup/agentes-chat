@@ -151,9 +151,11 @@ test("the OpenAPI document lists the app API", async () => {
   await t.close();
 });
 
-test("the API explorer is served off production only; the OpenAPI document stays", async () => {
+test("the developer API reference uses only the local OpenAPI document", async () => {
   const dev = await createTestServer();
-  expect((await dev.app.request("/api/reference")).status).toBe(200);
+  const reference = await dev.app.request("/api/reference");
+  expect(reference.status).toBe(302);
+  expect(reference.headers.get("location")).toBe("/api/openapi.json");
   await dev.close();
   const prod = await createTestServer({ env: { NODE_ENV: "production" } });
   expect((await prod.app.request("/api/reference")).status).toBe(404);

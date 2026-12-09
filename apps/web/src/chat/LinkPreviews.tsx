@@ -1,5 +1,5 @@
 import { useLinkPreview } from "@agenteschat/client";
-import { previewLinks } from "@agenteschat/client/lib/preview-links";
+import { previewLinks, previewThumbnailPath } from "@agenteschat/client/lib/preview-links";
 import { siteName } from "@agenteschat/client/lib/sites";
 import { useMemo, useState } from "react";
 import { SiteIcon } from "@/components/browser/SiteIcon";
@@ -37,7 +37,8 @@ function LinkPreviewCard({ href, messageId }: { href: string; messageId: string 
   const host = hostOf(href);
   if (!preview?.title || !host) return null;
   const site = preview.siteName || siteName(host);
-  const image = preview.image && preview.image !== broken ? preview.image : null;
+  const local = previewThumbnailPath(preview.image);
+  const image = local !== broken ? local : null;
   return (
     <a className="link-preview" href={href} target="_blank" rel="noopener noreferrer" title={href}>
       <span className="link-preview__words">

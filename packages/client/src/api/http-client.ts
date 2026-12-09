@@ -5,8 +5,7 @@ import { humanCheckHeaders } from "../lib/human-check";
 import type { OnboardingStepId } from "../lib/onboarding";
 import { type LodiPrefs, lodiPrefsOf } from "../lib/right-hand-prefs";
 import { browserTimezone } from "../lib/routines";
-import { CLOUD_SERVER, withoutTrailingSlashes } from "../lib/server";
-import { fetchServerRelease } from "../lib/server-release";
+import { withoutTrailingSlashes } from "../lib/server";
 import type { SurfaceView, ViewBoard, ViewScreen, ViewTask } from "../lib/surface-view";
 import { type UnreadThreads, unreadThreadsOf } from "../lib/unread";
 import { createLiveApi } from "../live/api";
@@ -378,7 +377,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
   const request = createRequester(options);
   const files = createFileRequester(options);
   // agentes.chat itself, for its public answers (the desktop app's newest build): another origin, no cookie.
-  const cloud = createRequester({ baseUrl: CLOUD_SERVER, ...(options.fetch ? { fetch: options.fetch } : {}) });
   /** Prefix for URLs the platform opens itself (file links); "" on the web. */
   const base = withoutTrailingSlashes(options.baseUrl ?? "");
   const nullOn = async <T>(status: number, run: () => Promise<T>): Promise<T | null> => {
@@ -670,7 +668,8 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         }
       },
       instance: () => request<Instance>("/api/instance"),
-      serverRelease: () => fetchServerRelease(options.fetch ?? ((input, init) => fetch(input, init))),
+      // The fork publishes from next through CI. Browsing Settings does not query GitHub for releases.
+      serverRelease: async () => null,
       telemetry: () => nullOn(404, () => request<ServerTelemetry>("/api/app/telemetry")),
       setTelemetry: (enabled) => request<ServerTelemetry>("/api/app/telemetry", { method: "PUT", json: { enabled } }),
       reportVitals: (report) => request<void>("/api/app/client-vitals", { json: report }),
@@ -1606,10 +1605,9 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
             { json: input === "resume" ? {} : input },
           )
         ).paused,
-      // A self-hosted server has no builds of its own (no `DESKTOP_RELEASES_TOKEN`): agentes.chat's, then.
+      // Only releases published by the server the person is using.
       desktopLatest: async (target, arch) =>
-        (await nullOn(404, () => request<DesktopRelease>("/api/desktop/latest", { query: { target, arch } }))) ??
-        (await nullOn(404, () => cloud<DesktopRelease>("/api/desktop/latest", { query: { target, arch } }))),
+        nullOn(404, () => request<DesktopRelease>("/api/desktop/latest", { query: { target, arch } })),
       outages: (orgId) => request<MachineOutages>(`${org(orgId)}/machines/outages`),
       queue: (orgId, machineId) => request<ComputerQueue>(`${org(orgId)}/machines/${enc(machineId)}/queue`),
       moveAgents: (orgId, machineId, input) =>

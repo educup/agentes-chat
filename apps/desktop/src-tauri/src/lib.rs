@@ -54,6 +54,12 @@ use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_positioner::{Position, WindowExt};
 use tauri_plugin_updater::UpdaterExt;
 
+// Native commands must refuse external reporting and updates even when called directly.
+const FORK_PRIVACY: bool = true;
+// A nonempty override re-enables uploads before Bun checks its telemetry setting.
+const BUN_CRASH_ENV: [(&str, &str); 3] =
+    [("DO_NOT_TRACK", "1"), ("BUN_ENABLE_CRASH_REPORTING", "0"), ("BUN_CRASH_REPORT_URL", "")];
+
 use runners::{RunnerInfo, Runners};
 
 /// The app's windows besides the main one (the notch is its own, `notch.rs`): only the menu bar's popover. Everything
@@ -608,6 +614,9 @@ const UPDATE_PROGRESS_EVENT: &str = "update://progress";
 /// Err "cancelled": Cancel dropped the check or the download.
 #[tauri::command]
 async fn update_install(app: AppHandle) -> Result<bool, String> {
+    if FORK_PRIVACY {
+        return Ok(false);
+    }
     // Windows runs the installer and ends the app at once, and the installer can't replace the files of a
     // runner or a server still running: they stop first there (then the plugin's own cleanup, which this
     // replaces).

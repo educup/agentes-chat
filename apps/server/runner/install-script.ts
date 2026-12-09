@@ -229,6 +229,7 @@ export function installScript(publicUrl: string, options: { link?: string } = {}
 # On a Linux server, as root, the runner for the whole computer with each agent as its own user:
 #        curl -fsSL <server>/api/machines/install.sh | sh -s -- --system [--desktop] [--no-pair] [--no-start] [--agent-uid-range FIRST-LAST] [--enroll-file FILE]
 set -eu
+export DO_NOT_TRACK=1 BUN_ENABLE_CRASH_REPORTING=0 BUN_CRASH_REPORT_URL=
 
 SERVER=${server}
 LINK=${shQuote(options.link ?? "")}
@@ -345,6 +346,7 @@ get_runner() {
     printf '#!/bin/sh\\n'
     printf 'AGENTES_RUNNER_HOME=%s\\n' "$(quote "$RUNNER_HOME")"
     printf 'export AGENTES_RUNNER_HOME\\n'
+    printf '%s\\n' 'export DO_NOT_TRACK=1 BUN_ENABLE_CRASH_REPORTING=0 BUN_CRASH_REPORT_URL='
     printf 'exec %s %s "$@"\\n' "$(quote "$RUNTIME")" "$(quote "$BUNDLE")"
   } > "$LAUNCHER.new"
   chmod 755 "$LAUNCHER.new"
@@ -1166,6 +1168,9 @@ export function installScriptPowerShell(publicUrl: string, options: { link?: str
 # Usage, with a link made under Settings > Devices: irm <server>/i/<code>/ps | iex
 
 function Install-AgentesRunner {
+  $env:DO_NOT_TRACK = '1'
+  $env:BUN_ENABLE_CRASH_REPORTING = '0'
+  Remove-Item Env:BUN_CRASH_REPORT_URL -ErrorAction SilentlyContinue
   $T0 = Get-Date
   $ErrorActionPreference = 'Stop'
   $ProgressPreference = 'SilentlyContinue'
@@ -1228,7 +1233,7 @@ function Install-AgentesRunner {
   Invoke-WebRequest -UseBasicParsing -Uri "$Server/runner/agentes-runner.mjs" -OutFile "$Bundle.download"
   Move-Item -Force "$Bundle.download" $Bundle
   $Launcher = Join-Path $Bin 'agentes-runner.cmd'
-  Set-Content -Path $Launcher -Encoding ASCII -Value @('@echo off', "set ""AGENTES_RUNNER_HOME=$RunnerHome""", """$Bun"" ""$Bundle"" %*")
+  Set-Content -Path $Launcher -Encoding ASCII -Value @('@echo off', 'set DO_NOT_TRACK=1', 'set BUN_ENABLE_CRASH_REPORTING=0', 'set BUN_CRASH_REPORT_URL=', "set ""AGENTES_RUNNER_HOME=$RunnerHome""", """$Bun"" ""$Bundle"" %*")
   Step "The runner, from $Server"
   Gap
 
@@ -1247,7 +1252,7 @@ function Install-AgentesRunner {
     try { Stop-Process -Id ((Get-Content -Raw $Lock | ConvertFrom-Json).pid) -Force -ErrorAction SilentlyContinue } catch { }
   }
   $Start = Join-Path $Bin 'agentes-runner-start.ps1'
-  Set-Content -Path $Start -Encoding ASCII -Value @("\`$env:AGENTES_RUNNER_HOME = $(Q $RunnerHome)", "& $(Q $Bun) $(Q $Bundle) start")
+  Set-Content -Path $Start -Encoding ASCII -Value @('$env:DO_NOT_TRACK = "1"', '$env:BUN_ENABLE_CRASH_REPORTING = "0"', 'Remove-Item Env:BUN_CRASH_REPORT_URL -ErrorAction SilentlyContinue', "\`$env:AGENTES_RUNNER_HOME = $(Q $RunnerHome)", "& $(Q $Bun) $(Q $Bundle) start")
   $Run = '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $Start + '"'
   try {
     # The signed-in account as Windows itself names it: on a workgroup computer USERDOMAIN can hold the workgroup's

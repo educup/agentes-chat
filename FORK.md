@@ -62,6 +62,12 @@ Before a version without external agents (ADR 0281) serves traffic, the script h
 
 **Install after merge.** The Lightsail server keeps secrets in `/opt/agentes/.env` with AWS Secrets Manager as their source of truth. Verify `jq`, `curl`, `flock` and Docker Compose are available, and that `BIND_ADDRESS` is unset or `127.0.0.1`. The project directory, its ancestors, `.env`, Compose files, recovery archives and the lock path must be root-owned, free of symlinks and protected from group and world writes. The deploy requires `.env` to have mode `0600` and preserves that mode when replacing it. As root, stage the verified script in a root-owned private directory on the same filesystem as `/usr/local/bin` and save the currently installed copy. Run `install -o root -g root -m 0755` to create the staged executable, check it with `sh -n` and match its checksum to the merged copy. Use `mv -fT` to atomically rename it over `/usr/local/bin/agentes-deploy` and verify the installed checksum. The existing forced command passes one argument, either `<sha>` or `<sha> --restore-from-dump`. Installation does not trigger a deploy.
 
+## Outbound traffic
+
+The EducUp runtime disables usage reports, product analytics, automatic error reports, external problem-report uploads, upstream feedback and desktop update checks. A configured desktop release token reads downloads from the EducUp repository by default. Problem reports can still be copied locally. Feedback is available when the operator sets `FEEDBACK_EMAIL`. The fork serves its own fonts, scripts and preview image. Link previews are off by default. When enabled with `LINK_PREVIEWS=true`, the server fetches the posted address and serves validated thumbnails from its own origin. The workspace-scoped cache rechecks conversation access on every HTTP request, and thumbnail reads and decoding share a bounded process-wide queue. Clients retry up to twice while showing a card with a pending thumbnail. The optional Compose Tailscale service disables client log uploads. Setup uses the fork's Compose file and a locally built setup package. See [SELF_HOSTING.md](SELF_HOSTING.md#educup-fork) for settings that control functional outbound requests.
+
+EducUp runs without the upstream push relay. `PUSH_SENDER=auto` uses direct FCM or APNs for each platform with configured credentials. Platforms without credentials receive no phone push. Web and desktop notifications use their own paths. Other operators can explicitly select `PUSH_SENDER=relay` for generic alerts. Direct APNs is required for Live Activities.
+
 ## Database restore drill
 
 Run [`deploy/fork/restore-drill.sh`](deploy/fork/restore-drill.sh) weekly from a trusted Linux operator machine with local Docker, Bash, Git, GNU coreutils, OpenSSL, `age`, `jq`, AWS CLI v2, and `gh` signed in for Actions logs. The AWS `educup` profile needs read access to the encrypted backup bucket and the backup identity in Secrets Manager. Refresh the local fork refs so Git has the deployed commit.
@@ -80,3 +86,5 @@ The age identity and dump files are private to the operator and removed on exit,
 ## Workflows in this fork
 
 Upstream's release, store, benchmark and CLA workflows are disabled here; they need upstream's secrets and accounts. `CI` stays on, so pull requests into `next` (the daily sync included) are checked.
+
+The `main` mirror carries upstream's image publishing configuration verbatim. A denied push to `ghcr.io/agentes-chat/*` from that branch is expected and harmless to EducUp. On `next`, publishing to upstream namespaces is gated to the upstream repository. The Fork images workflow publishes to EducUp's registry.

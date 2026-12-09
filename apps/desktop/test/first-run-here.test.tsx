@@ -1,5 +1,6 @@
 import { describe, expect, setSystemTime, test } from "bun:test";
 import { setupDom } from "@agenteschat/ui/testing/dom";
+import { INSTALL_COMMAND } from "../src/control/first-run";
 
 setupDom();
 
@@ -358,12 +359,10 @@ describe("A server by its address", () => {
           "On the server, open the Terminal (or connect over SSH) and paste this",
           "At the end a link shows up. Open it here and that's it.",
         ]);
-        expect(el.querySelector(".dk-first__numbered code")?.textContent).toBe(
-          "curl -fsSL https://agentes.chat/install | sh",
-        );
+        expect(el.querySelector(".dk-first__numbered code")?.textContent).toBe(INSTALL_COMMAND);
         await press("Copy the instructions");
         await until(() => button("Instructions copied"));
-        expect(copied[0]).toContain("curl -fsSL https://agentes.chat/install | sh");
+        expect(copied[0]).toContain(INSTALL_COMMAND);
         await press("Sign in by its address");
         expect(title()).toBe("Sign in to a workspace that already exists");
         // Back retraces the way: the install, then the welcome.

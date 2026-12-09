@@ -273,6 +273,9 @@ function runnerService(
     env: [
       ["AGENTES_RUNNER_HOME", launch.home],
       ["AGENTES_RUNNER_SERVICE", o.manager],
+      ["DO_NOT_TRACK", "1"],
+      ["BUN_ENABLE_CRASH_REPORTING", "0"],
+      ["BUN_CRASH_REPORT_URL", ""],
       ["PATH", o.path],
     ],
     finalExits: [0, 2, 3],
@@ -322,9 +325,27 @@ export function launchdPlist(launch: Launch, args: readonly string[] = ["start"]
   );
 }
 
-/** cmd.exe quoting for one argument inside `/TR "…"`. */
+function windowsServicePath(launch: Launch) {
+  return path.win32.join(launch.home, "bin", "agentes-runner-start.ps1");
+}
+
+export function windowsServiceScript(launch: Launch): string {
+  const quote = (value: string) => `'${value.replaceAll("'", "''")}'`;
+  const command = [launch.runtime, ...(launch.script ? [launch.script] : [])].map(quote).join(" ");
+  return [
+    `$env:AGENTES_RUNNER_HOME = ${quote(launch.home)}`,
+    "$env:DO_NOT_TRACK = '1'",
+    "$env:BUN_ENABLE_CRASH_REPORTING = '0'",
+    "Remove-Item Env:BUN_CRASH_REPORT_URL -ErrorAction SilentlyContinue",
+    `& ${command} start`,
+    "exit $LASTEXITCODE",
+    "",
+  ].join("\r\n");
+}
+
+/** Quotes the launcher path inside the scheduled task action. */
 export function windowsTaskCommand(launch: Launch): { install: string; run: string; uninstall: string } {
-  const tr = `${[launch.runtime, ...(launch.script ? [launch.script] : [])].map((a) => `\\"${a}\\"`).join(" ")} start`;
+  const tr = `powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \\"${windowsServicePath(launch)}\\"`;
   return {
     install: `schtasks /Create /TN ${WINDOWS_TASK} /SC ONLOGON /RL LIMITED /F /TR "${tr}"`,
     run: `schtasks /Run /TN ${WINDOWS_TASK}`,
@@ -591,6 +612,9 @@ export function installService(io: ServiceIo): number {
     return 0;
   }
   if (process.platform === "win32") {
+    const script = windowsServicePath(launch);
+    mkdirSync(path.win32.dirname(script), { recursive: true });
+    writeFileSync(script, `\uFEFF${windowsServiceScript(launch)}`);
     const cmd = windowsTaskCommand(launch);
     print("On Windows, register the runner with Task Scheduler (run in a Command Prompt):");
     print(`  ${cmd.install}`);

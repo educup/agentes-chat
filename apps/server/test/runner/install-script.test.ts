@@ -1130,7 +1130,7 @@ test("service files: systemd unit, launchd plist and the Windows task command", 
     home: "C:\\Users\\me\\.agentes-runner",
   });
   expect(win.install).toBe(
-    'schtasks /Create /TN agentes-runner /SC ONLOGON /RL LIMITED /F /TR "\\"C:\\Program Files\\nodejs\\node.exe\\" \\"C:\\Users\\me\\.agentes-runner\\agentes-runner.mjs\\" start"',
+    'schtasks /Create /TN agentes-runner /SC ONLOGON /RL LIMITED /F /TR "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \\"C:\\Users\\me\\.agentes-runner\\bin\\agentes-runner-start.ps1\\""',
   );
 });
 
@@ -1188,6 +1188,14 @@ test("the PowerShell installer: the link and server baked in, Bun pinned by SHA-
   const ps = installScriptPowerShell("https://agentes.test/", { link: "7KQ2-M9XD" });
   // `irm` reads a script without a charset as Latin-1: anything past ASCII would arrive garbled.
   expect([...ps].every((c) => c.charCodeAt(0) < 128)).toBe(true);
+  expect(ps).toContain(
+    [
+      "function Install-AgentesRunner {",
+      "  $env:DO_NOT_TRACK = '1'",
+      "  $env:BUN_ENABLE_CRASH_REPORTING = '0'",
+      "  Remove-Item Env:BUN_CRASH_REPORT_URL -ErrorAction SilentlyContinue",
+    ].join("\n"),
+  );
   expect(ps).toContain("$Server = 'https://agentes.test'");
   expect(ps).toContain("$Link = '7KQ2-M9XD'");
   expect(ps).toContain(`$BunVersion = '${RUNNER_BUN_VERSION}'`);
@@ -1324,7 +1332,7 @@ const WINDOWS_CMDLETS: Record<string, string[] | "builtin"> = {
 };
 /** Variables Windows sets for every signed-in user, and the installer's own. */
 const WINDOWS_ENV = ["PROCESSOR_ARCHITECTURE", "PROCESSOR_ARCHITEW6432", "USERPROFILE"];
-const OWN_ENV = ["AGENTES_RUNNER_HOME", "AGENTES_FRAME"];
+const OWN_ENV = ["AGENTES_RUNNER_HOME", "AGENTES_FRAME", "DO_NOT_TRACK", "BUN_ENABLE_CRASH_REPORTING"];
 /** .NET Framework 4.x types (what Windows PowerShell 5.1 runs on) the installer uses. */
 const FRAMEWORK_TYPES = [
   "Net.ServicePointManager",
