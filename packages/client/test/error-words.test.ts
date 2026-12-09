@@ -465,6 +465,8 @@ const PLAIN_LINE = new Set([
   "external_agent.idempotency_target",
   "external_agent.message",
   "external_agent.not_managed",
+  // A note to an external agent from a run whose sources it can't read (ADR 0283 §13): refused to that agent's run.
+  "external_agent.origin",
   "external_agent.read_only",
   "external_agent.where",
   // A code session (ADR 0215): the apps start one only with words in the field and rename one only to a name, build
