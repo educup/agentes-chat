@@ -273,6 +273,7 @@ export async function checkAsked(
       const result = await deps.gateway.complete({
         orgId: q.orgId,
         agentId: q.agentId,
+        runId: q.runId,
         kind: "summary",
         model,
         system: CHECK_SYSTEM,

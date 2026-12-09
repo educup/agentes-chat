@@ -57,13 +57,19 @@ test("a member makes a personal agent; nobody else learns its settings, and olde
     seesDetails: false,
     instructions: "",
     model: "",
+    createdAt: new Date(0).toISOString(),
   });
   expect(JSON.stringify(stub)).not.toContain("Resuma");
   // Its page opens nothing for them.
   expect((await w.carla(`/agents/${dot.id}`)).status).toBe(404);
+  const hidden = await w.carla(`/agents/${dot.id}/skills`);
+  const missing = await w.carla(`/agents/${crypto.randomUUID()}/skills`);
+  expect(hidden.status).toBe(404);
+  expect(await hidden.json()).toEqual(await missing.json());
 
   // An admin sees its configuration, as a private agent's.
-  const seen = (await agentsOf(await w.owner("/agents"))).find((a) => a.id === dot.id);
+  expect((await agentsOf(await w.owner("/agents"))).map((a) => a.id)).not.toContain(dot.id);
+  const seen = (await agentsOf(await w.owner("/agents?personal=1"))).find((a) => a.id === dot.id);
   expect(seen).toMatchObject({ seesDetails: true, canManage: false, canEdit: false, ownerName: expect.any(String) });
 });
 
@@ -72,7 +78,7 @@ test("only admins hold it, and its owner can't lift the hold", async () => {
   const dot = (await (
     await w.bruno("/agents", { json: { name: "Dot", handle: "dot", scope: "personal" } })
   ).json()) as Row;
-  expect((await w.carla(`/agents/${dot.id}/admin-hold`, { method: "PUT", json: { held: true } })).status).toBe(403);
+  expect((await w.carla(`/agents/${dot.id}/admin-hold`, { method: "PUT", json: { held: true } })).status).toBe(404);
   const held = await w.owner(`/agents/${dot.id}/admin-hold`, { method: "PUT", json: { held: true } });
   expect(held.status).toBe(200);
   expect(((await held.json()) as { heldAt: string | null }).heldAt).not.toBeNull();

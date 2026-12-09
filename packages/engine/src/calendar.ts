@@ -293,7 +293,14 @@ async function checkParticipants(db: Database, orgId: string, participants: Cale
     const found = await db
       .select({ id: agents.id })
       .from(agents)
-      .where(and(eq(agents.orgId, orgId), inArray(agents.id, bots), isNull(agents.archivedAt)));
+      .where(
+        and(
+          eq(agents.orgId, orgId),
+          inArray(agents.id, bots),
+          isNull(agents.archivedAt),
+          eq(agents.scope, "workspace"),
+        ),
+      );
     if (found.length !== new Set(bots).size) throw new ValidationError("Every agent must be in the organization");
   }
 }

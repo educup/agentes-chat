@@ -468,9 +468,10 @@ export async function admitFileAgents(
       select a.org_id, ${channelId}::uuid, a.id from ${agents} a
       join ${artifacts} f on f.conversation_channel_id = ${channelId}::uuid and f.org_id = a.org_id
       where a.org_id = ${orgId}::uuid and a.archived_at is null and a.deleted_at is null
+        and a.scope = 'workspace'
         and (a.id = any(${`{${ids.join(",")}}`}::uuid[])
           or (${maker}::boolean and f.created_by_type = 'agent' and f.created_by_id = a.id::text)
-          or (a.scope = 'workspace' and a.handle = any(${`{${handles.join(",")}}`}::text[]) and (f.channel_id is null or f.share <> 'conversation'
+          or (a.handle = any(${`{${handles.join(",")}}`}::text[]) and (f.channel_id is null or f.share <> 'conversation'
             or exists (select 1 from ${channelMembers} am where am.channel_id = f.channel_id and am.agent_id = a.id)
             or exists (select 1 from ${channels} ac where ac.id = f.channel_id and ac.visibility = 'public'
               and ac.kind = 'channel'))))

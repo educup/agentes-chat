@@ -1,5 +1,6 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { and, count, desc, eq, isNull, or, schema, sql } from "@agenteschat/db";
+import { getAgent } from "./agents";
 import { type ArtifactDeps, shareArtifact } from "./artifacts";
 import { recordAudit } from "./audit";
 import { channelNameIs, typedChannelName } from "./channels";
@@ -14,7 +15,6 @@ import { messageLink } from "./message-links";
 import { insertMessage, messageView, unreachedAgents, unreachedNote, unreachedPeople } from "./messages";
 import { enqueue } from "./outbox";
 import { runReadOutsideById } from "./outside";
-import { isPersonalAgentId, personalOwnerOf } from "./personal-agents/reach";
 import { actingRoutineOfCall, personBehindCall, triggerPerson } from "./requester";
 import { isRightHandId } from "./right-hand";
 import { isRoutineRoomKey } from "./routine-brief";
@@ -242,7 +242,7 @@ export async function findMember(
   const agents = await ctx.db
     .select({ name: schema.agents.name, handle: schema.agents.handle })
     .from(schema.agents)
-    .where(eq(schema.agents.orgId, ctx.orgId));
+    .where(and(eq(schema.agents.orgId, ctx.orgId), eq(schema.agents.scope, "workspace")));
   if (agents.some((a) => plainName(a.handle) === q || plainName(firstName(a.name)) === q)) return [];
   const sounds = people.filter((p) => looseName(firstName(p.name)) === loose);
   if (sounds.length > 0 || q.length < 4) return sounds;
@@ -252,7 +252,7 @@ export async function findMember(
 /** A personal agent's post anywhere but where its owner called it, or a DM to anyone but its owner (ADR 0283 §7). */
 const postsWhereCalled = (): ToolOutput => ({
   content:
-    "You are your owner's personal agent: you answer only where they called you, or in your DM with them. Say it here instead.",
+    "You are your owner's personal agent: you answer only as a reply where they called you, or in your DM with them. Say it here instead.",
   isError: true,
   data: { code: "personal_agent.posts_where_called" },
 });
@@ -340,6 +340,9 @@ export function createChatToolSource(deps: {
             );
           // A routine's room is never a place to post in (nor named to anyone).
           const channel = found && !isRoutineRoomKey(found.dmKey) ? found : undefined;
+          const agent = await getAgent(ctx.db, ctx.orgId, ctx.agentId);
+          // This tool posts to a channel's main timeline. The run's reply is how a personal agent posts here.
+          if (agent?.scope === "personal") return postsWhereCalled();
           const members = channel
             ? await ctx.db
                 .select({ userId: channelMembers.userId, agentId: channelMembers.agentId })
@@ -363,8 +366,6 @@ export function createChatToolSource(deps: {
             return { content: `No channel #${name} that ${who} in.`, isError: true };
           }
           const here = channel.id === ctx.channelId;
-          // A personal agent posts only where its owner called it (ADR 0283 §7).
-          if (!here && (await isPersonalAgentId(ctx.db, ctx.orgId, ctx.agentId))) return postsWhereCalled();
           if (!here && (await askerSpeaksIn(ctx.db, ctx.orgId, ctx.runId, channel.id))) {
             return { content: askerSpeaksThere(channel.name), isError: true };
           }
@@ -543,8 +544,8 @@ export function createChatToolSource(deps: {
           }
           const to = matches[0] as (typeof matches)[number];
           // A personal agent writes to its owner alone (ADR 0283 §7), though other agents open a DM with anyone.
-          const personal = await personalOwnerOf(ctx.db, ctx.orgId, ctx.agentId);
-          if (personal && to.userId !== personal.owner) return postsWhereCalled();
+          const agent = await getAgent(ctx.db, ctx.orgId, ctx.agentId);
+          if (agent?.scope === "personal" && to.userId !== agent.ownerUserId) return postsWhereCalled();
           if (creator && to.userId !== creator) {
             return {
               content:

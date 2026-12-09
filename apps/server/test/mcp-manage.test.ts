@@ -173,6 +173,21 @@ describe("create_agent", () => {
     expect(notice?.source).toEqual({ agentId: made.id });
   });
 
+  test("a personal agent with the same name is never an existing workspace agent", async () => {
+    const { b, orgId } = await setup();
+    const member = await joinByInvitation(t, b, orgId, "member@example.com");
+    const created = await member(`/api/app/organizations/${orgId}/agents`, {
+      json: { name: "Dot", handle: "dot", scope: "personal", instructions: "Private instructions" },
+    });
+    expect(created.status).toBe(201);
+    const personal = (await created.json()) as { id: string };
+    const app = await connectApp(t, b, orgId, MANAGE);
+    const made = data(await callTool(t, app.access, "create_agent", { name: "Dot" }));
+    expect(made).toMatchObject({ existing: false, handle: "dot" });
+    expect(made.id).not.toBe(personal.id);
+    expect(JSON.stringify(made)).not.toContain("Private instructions");
+  });
+
   test("a taken handle gets the next free one", async () => {
     const { b, orgId } = await setup();
     const app = await connectApp(t, b, orgId, MANAGE);

@@ -1,7 +1,7 @@
-import { and, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
+import { and, eq, inArray, isNull, schema } from "@agenteschat/db";
 import { type ActionRecord, type AgentActionParams, actWithUndo } from "./agent-actions";
 import { issueDiff, issueSnapshot } from "./agent-undo";
-import { currentHandles } from "./agents";
+import { agentsByHandle } from "./agents";
 import { type ArtifactDeps, fileRefOf, shareArtifact } from "./artifacts";
 import { canTalkTo, speakerFor } from "./audience";
 import { UUID } from "./authority";
@@ -187,18 +187,13 @@ async function assigneesFrom(deps: IssueDeps, ctx: ToolContext, input: unknown):
  * name or email.
  */
 async function assigneeOf(deps: IssueDeps, ctx: ToolContext, ref: string): Promise<WorkActor> {
-  const [value = ""] = await currentHandles(deps.db, ctx.orgId, [ref.trim().replace(/^@/, "").toLowerCase()]);
-  if (value === "me") return { type: "agent", id: ctx.agentId };
-  const [agent] = await deps.db
-    .select({ id: schema.agents.id })
-    .from(schema.agents)
-    .where(
-      and(
-        eq(schema.agents.orgId, ctx.orgId),
-        isNull(schema.agents.archivedAt),
-        sql`lower(${schema.agents.handle}) = ${value}`,
-      ),
-    );
+  const normalized = ref.trim().replace(/^@/, "").toLowerCase();
+  if (normalized === "me") return { type: "agent", id: ctx.agentId };
+  const {
+    rows: [agent],
+    handles,
+  } = await agentsByHandle(deps.db, ctx.orgId, [ref]);
+  const value = handles[0] ?? normalized;
   if (agent) return { type: "agent", id: agent.id };
   const people = (await listMembers(deps.db, ctx.orgId)).filter((m) =>
     [m.handle, m.email, m.name].some((v) => v?.toLowerCase() === value),

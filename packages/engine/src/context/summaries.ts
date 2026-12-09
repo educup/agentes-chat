@@ -1,6 +1,7 @@
 import type { ErrorReporter, PubSub, SearchIndexResolver } from "@agenteschat/adapters";
 import { and, type Database, desc, eq, gte, inArray, isNull, lt, schema, sql } from "@agenteschat/db";
 import { isConfidential } from "../confidential";
+import { isPersonalDm } from "../dms";
 import { cutText, cutTextEnd } from "../format";
 import type { ModelGateway } from "../gateway";
 import type { IntentWriter } from "../intent-line";
@@ -120,6 +121,8 @@ export async function loadThread(
     .where(and(eq(messages.orgId, orgId), eq(messages.id, threadRootId), isNull(messages.deletedAt)));
   // A confidential thread (ADR 0190) is nothing to summarize, reflect on or learn from: no other model reads it.
   if (!root || isConfidential(root.meta)) return null;
+  // Both consumers use the workspace gateway. Personal DMs need an owner-scoped model path first.
+  if (await isPersonalDm(db, orgId, root.channelId)) return null;
   const replies = await db
     .select()
     .from(messages)
@@ -238,6 +241,8 @@ async function summarizeThread(
       .join("\n");
     const result = await deps.gateway.complete({
       orgId,
+      threadRootId,
+      channelId: thread.root.channelId,
       kind: "summary",
       model: await resolveSummaryModel(deps, orgId),
       system: await summarySystem(deps.db, orgId),
@@ -276,6 +281,7 @@ export async function ensurePeriodSummary(
   period: { from: Date; to: Date },
   options: { minMessages?: number } = {},
 ): Promise<ContextItem | null> {
+  if (await isPersonalDm(deps.db, orgId, channelId)) return null;
   const scopeId = channelId;
   const [existing] = await deps.db
     .select()
@@ -311,6 +317,7 @@ export async function ensurePeriodSummary(
   if (existing?.coversUntil && existing.coversUntil >= last.createdAt) return existing;
   const result = await deps.gateway.complete({
     orgId,
+    channelId,
     kind: "summary",
     model: await resolveSummaryModel(deps, orgId),
     system: await summarySystem(deps.db, orgId),

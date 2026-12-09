@@ -87,6 +87,8 @@ export async function afterSteered(deps: SteeringDeps, input: SteeredInput) {
     const active = runs.find((r) => r.id === runId);
     if (!active) continue;
     const threadId = replyThreadOf(active);
+    const agent = await getAgentCached(deps.db, orgId, active.agentId);
+    const judge = agent?.scope === "personal" ? null : deps.judge;
     /** Parked waiting for its computer brain, its plan or its budget (`waitingForBrain`). */
     const parked =
       active.status === "waiting_input"
@@ -137,9 +139,7 @@ export async function afterSteered(deps: SteeringDeps, input: SteeredInput) {
     // (`restartAfterStopAndSend`). Who may not stop it just leaves the message for its next step.
     // The brain this run thinks with (its own, which may differ from the agent's current one). A model-brain run
     // reads its inbox at every step: asking it live would only hold the send while its executor is still starting.
-    const computer =
-      active.status === "running" &&
-      (await getAgentCached(deps.db, orgId, active.agentId).then((a) => !!a && runBrainOf(active, a) !== "model"));
+    const computer = active.status === "running" && Boolean(agent && runBrainOf(active, agent) !== "model");
     // The task stops for the message to be read. A plain "stop" sent this way is a stop, not a message to start again
     // from, so with a judge the task is stopped only once it has said which (`judgeSteer`).
     // The judge may take a moment, and the run moves on meanwhile. One that read the message (its next step, or its
@@ -155,11 +155,11 @@ export async function afterSteered(deps: SteeringDeps, input: SteeredInput) {
     let toSend: (() => Promise<unknown>) | undefined;
     // With a judge, a computer brain mid-turn gets the message once the triage said how (`judgeSteer`), a moment
     // after the send: urgent for a correction, never a separate request left for after the task.
-    const handAfterTriage = Boolean(deps.judge) && !now && computer;
+    const handAfterTriage = Boolean(judge) && !now && computer;
     if (now && active.status === "running") {
       if (computer) {
         live = await deliverLive(deps, active, { messageId: message.id, urgent: true }).catch(() => false);
-        if (!live && deps.judge) toSend = stopToSend;
+        if (!live && judge) toSend = stopToSend;
         else if (!live) await stopToSend();
       } else await interruptRun(deps.pubsub, runId, message.id);
     } else if (computer) {
@@ -193,7 +193,7 @@ export async function afterSteered(deps: SteeringDeps, input: SteeredInput) {
     const holds = waiting && (await holdsMessages(deps.db, active, userId));
     // In a channel others share, the triage first says whether it is for this agent at all: a run of its own for a
     // line to someone else would answer it.
-    const shared = deps.judge ? await sharedConversation(deps.db, input, active).catch(() => null) : null;
+    const shared = judge ? await sharedConversation(deps.db, input, active).catch(() => null) : null;
     const handOn = () => handOnMessages(deps.db, deps.pubsub, active, [message.id]).catch(() => null);
     if (holds && !shared) await handOn();
     // At work (it called a tool), or only talking so far: a run that only talks answers the person itself in a moment,
@@ -219,7 +219,6 @@ export async function afterSteered(deps: SteeringDeps, input: SteeredInput) {
       }
       if (deps.talker && !now) await deps.talker.consider({ run: active, message, live, waited, handling, ownLine });
     };
-    const judge = deps.judge;
     if (!judge) {
       if (talks) trackStopCheck(followUp(null));
       continue;

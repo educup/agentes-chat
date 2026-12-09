@@ -22,4 +22,8 @@ CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "agents_workspace_handle" ON "age
 CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "agents_personal_handle" ON "agents" USING btree ("org_id","owner_user_id","handle") WHERE "agents"."scope" = 'personal';--> statement-breakpoint
 -- deploy-safe: the running version has no personal agents, so every row is `workspace` and the index above holds what
 -- this constraint held; its inserts catch either one's unique violation the same way.
-ALTER TABLE "agents" DROP CONSTRAINT IF EXISTS "agents_orgId_handle_unique";
+ALTER TABLE "agents" DROP CONSTRAINT IF EXISTS "agents_orgId_handle_unique";--> statement-breakpoint
+-- This concurrent-index migration runs outside a transaction. Validation scans the table after the
+-- previous migration's ACCESS EXCLUSIVE lock has been released.
+ALTER TABLE "agents" VALIDATE CONSTRAINT "agents_scope";--> statement-breakpoint
+ALTER TABLE "agents" VALIDATE CONSTRAINT "agents_personal_shape";

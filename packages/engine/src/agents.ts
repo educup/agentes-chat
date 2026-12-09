@@ -7,6 +7,7 @@ import {
   type Executor,
   eq,
   inArray,
+  inTransaction,
   isNotNull,
   isNull,
   or,
@@ -45,6 +46,7 @@ import {
   setAgentAudience,
   setAgentEditors,
   speakerFor,
+  watchesPersonalAgent,
 } from "./audience";
 import { recordAudit } from "./audit";
 import { type AutonomySettings, autonomySettings, chosenAutonomy } from "./autonomy-settings";
@@ -67,6 +69,7 @@ import {
 } from "./personal-agents/handles";
 import {
   assertMayCreatePersonalAgent,
+  assertPersonalAgentCapacity,
   ownerOnlyRefusal,
   PERSONAL_OWNER_FIELDS,
   personalAgentRemover,
@@ -359,7 +362,7 @@ export async function createAgent(
   // to them, with no admin's settings (budget, brakes, how much it asks) and no named workspace key.
   const own = scope === "personal";
   const membership = own
-    ? await assertMayCreatePersonalAgent(db, actorId, orgId)
+    ? await requireActiveMembership(db, actorId, orgId)
     : await requirePermission(db, actorId, orgId, "create_agents");
   if (own) refusePersonalFields(actorId, input);
   // `create_agents` makes the creator's own agent (ADR 0085 §5): another owner, or none, is for who edits any agent.
@@ -407,20 +410,6 @@ export async function createAgent(
   // elsewhere, answers everyone. With no owner nobody would be answered: everyone, as in a team's.
   const personal = await isPersonalWorkspace(db, orgId);
   const mode = own ? ("owner" as const) : (audienceMode ?? (ownerUserId && personal ? ("owner" as const) : undefined));
-  // Another workspace agent's old handle still names that agent (a personal agent's are checked in its transaction).
-  const [held] = own
-    ? []
-    : await db
-        .select({ id: agents.id })
-        .from(agents)
-        .where(
-          and(
-            eq(agents.orgId, orgId),
-            eq(agents.scope, "workspace"),
-            arrayContains(agents.previousHandles, [values.handle]),
-          ),
-        );
-  if (held) throw handleTaken(values.handle, await takenHandles(db, orgId));
   // An agent born on "Automático" is automatic on every brain: switched to Claude Code or Codex later, it
   // starts with the model and effort picked per run (written here, so agents made before Automático keep theirs).
   const brainAuto = isAutoModel(values.model) ? { brainModel: AUTO_MODEL, brainEffort: AUTO_MODEL } : {};
@@ -438,10 +427,25 @@ export async function createAgent(
       const tx = raw as unknown as Database;
       // Its owner's namespace and the shared one, read under the workspace's handle lock (ADR 0283 §3): a shared
       // handle taken meanwhile is either seen here or moves this agent once it is made.
+      await lockHandles(tx, orgId);
       if (own) {
-        await lockHandles(tx, orgId);
+        await assertMayCreatePersonalAgent(tx, actorId, orgId);
         const taken = await personalTakenHandles(tx, orgId, actorId);
         if (taken.has(values.handle)) throw handleTaken(values.handle, taken);
+      } else {
+        // Preserve the workspace creation contract: current agent handles are checked by the index.
+        // A former workspace handle is reserved here, under the same lock as ceding a personal handle.
+        const [held] = await tx
+          .select({ id: agents.id })
+          .from(agents)
+          .where(
+            and(
+              eq(agents.orgId, orgId),
+              eq(agents.scope, "workspace"),
+              arrayContains(agents.previousHandles, [values.handle]),
+            ),
+          );
+        if (held) throw handleTaken(values.handle, await takenHandles(tx, orgId));
       }
       const [row] = await tx
         .insert(agents)
@@ -740,8 +744,20 @@ export async function updateAgent(
   /** `checked`: the caller already decided who may (`mayUpdateFields`), against the agent as it was (`editAgent`). */
   options: { remember?: boolean; pubsub?: PubSub; checked?: boolean } = {},
 ): Promise<Agent> {
+  if (patch.handle !== undefined && !inTransaction()) {
+    const events = holdEvents(options.pubsub);
+    const saved = await db.transaction((tx) =>
+      updateAgent(tx, actorId, orgId, agentId, patch, { ...options, pubsub: events.pubsub }),
+    );
+    forgetAgentCaches(orgId, agentId);
+    await events.flush();
+    return saved;
+  }
   const membership = await requireActiveMembership(db, actorId, orgId);
   const current = await agentToUpdate(db, orgId, agentId);
+  if (isPersonalAgent(current) && current.ownerUserId !== actorId && !watchesPersonalAgent(current, membership)) {
+    throw new NotFoundError("Agent not found");
+  }
   if (!options.checked && !mayUpdateFields(current, actorId, membership, patch)) throw new ForbiddenError();
   refuseRightHandFields(current, patch);
   // A model named as its endpoint lists it, on the agent's endpoint key (or the one sent with it): its full id. A known
@@ -789,7 +805,7 @@ export async function updateAgent(
     throw new ForbiddenError("A personal agent doesn't think on a named workspace key", "personal_agent.workspace_key");
   }
   // A personal agent's handle in its owner's namespace, read under the workspace's handle lock (ADR 0283 §3).
-  if (own && handle !== undefined) await lockHandles(db, orgId);
+  if (handle !== undefined) await lockHandles(db, orgId);
   const taken =
     handle === undefined
       ? null
@@ -955,7 +971,9 @@ export async function editAgent(
     .select({ archivedAt: agents.archivedAt, ...ACCESS_COLUMNS })
     .from(agents)
     .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId), isNull(agents.deletedAt)));
-  if (!agent) throw new NotFoundError("Agent not found");
+  if (!agent || (isPersonalAgent(agent) && agent.ownerUserId !== actorId && !watchesPersonalAgent(agent, membership))) {
+    throw new NotFoundError("Agent not found");
+  }
   if (fields && !mayUpdateFields(agent, actorId, membership, fields)) throw new ForbiddenError();
   // Who talks to an archived agent, who edits it and its look stay as they were (`setAgentAudience`).
   if (theirs && agent.archivedAt) throw new NotFoundError("Agent not found");
@@ -1052,14 +1070,21 @@ export async function unarchiveAgent(
   options: { pubsub?: PubSub } = {},
 ) {
   // Its owner brings a personal agent back, while still a member (ADR 0283 §6).
-  if (!(await personalAgentRemover(db, actorId, orgId, agentId, "unarchive"))) {
-    await requireAgentManager(db, actorId, orgId, agentId);
-  }
-  const [back] = await db
-    .update(agents)
-    .set({ archivedAt: null, updatedAt: new Date() })
-    .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId), isNull(agents.deletedAt)))
-    .returning({ name: agents.name, handle: agents.handle });
+  const back = await db.transaction(async (tx) => {
+    await lockHandles(tx, orgId);
+    if (await personalAgentRemover(tx, actorId, orgId, agentId, "unarchive")) {
+      const agent = await getAgent(tx, orgId, agentId);
+      if (agent?.archivedAt) await assertPersonalAgentCapacity(tx, actorId, orgId, false);
+    } else {
+      await requireAgentManager(tx, actorId, orgId, agentId);
+    }
+    const [row] = await tx
+      .update(agents)
+      .set({ archivedAt: null, updatedAt: new Date() })
+      .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId), isNull(agents.deletedAt)))
+      .returning({ name: agents.name, handle: agents.handle });
+    return row;
+  });
   if (!back) throw new NotFoundError("Agent not found");
   await recordAudit(db, {
     orgId,
@@ -1167,7 +1192,7 @@ export const agentView = (a: Agent) => ({
 });
 
 /** A handle as a tool's input names it ("@Ada ") → as stored ("ada"). */
-export const handleOf = (raw: unknown) => String(raw).replace(/^@/, "").trim().toLowerCase();
+export const handleOf = (raw: unknown) => String(raw).trim().replace(/^@/, "").trim().toLowerCase();
 
 /**
  * `handles` with the import ids they were written as read as their agents' handles now. An import gave an agent the other app's id

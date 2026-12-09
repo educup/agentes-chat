@@ -213,6 +213,7 @@ function loadArchived(db: Database, orgId: string): Promise<string[]> {
         .where(
           and(
             eq(agents.orgId, orgId),
+            eq(agents.scope, "workspace"),
             isNotNull(agents.archivedAt),
             // A person may hold that handle now (people's handles don't check agents'): the @ is theirs.
             sql`not exists (select 1 from ${organizationMembers} om

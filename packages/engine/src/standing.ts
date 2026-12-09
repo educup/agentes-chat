@@ -5,6 +5,7 @@ import { enqueueAccountContact } from "./account-contacts";
 import { recordAudit } from "./audit";
 import { profileIdOfKey } from "./browser/profiles";
 import { caches } from "./cache";
+import { confidentialThreadSql } from "./confidential";
 import { ForbiddenError } from "./errors";
 import { publishOrgEvent } from "./events";
 import type { Judge } from "./judge";
@@ -353,6 +354,31 @@ export function standingJudge(db: Database, judge: Judge): Judge {
     },
     async ask(request) {
       await assertCanWork(db, request.orgId);
+      if (request.agentId || request.runId) {
+        const { agentRuns } = schema;
+        const [privateSource] = await db
+          .select({ id: agents.id })
+          .from(agents)
+          .leftJoin(
+            agentRuns,
+            and(
+              eq(agentRuns.orgId, agents.orgId),
+              eq(agentRuns.agentId, agents.id),
+              sql`${agentRuns.id} = ${request.runId ?? null}::uuid`,
+            ),
+          )
+          .where(
+            and(
+              eq(agents.orgId, request.orgId),
+              sql`(
+            (${agents.scope} = 'personal' and (${agents.id} = ${request.agentId ?? null}::uuid or ${agentRuns.id} is not null))
+            or ${confidentialThreadSql(sql`${agentRuns.orgId}`, sql`${agentRuns.threadRootId}`)}
+          )`,
+            ),
+          )
+          .limit(1);
+        if (privateSource) throw new ForbiddenError("This judge cannot read a private run");
+      }
       return judge.ask(request);
     },
   };

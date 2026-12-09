@@ -304,12 +304,13 @@ export async function moveAgentsFromMachine(
 
   const waiting = await waitingRunsFor(db, orgId, [from.id], agentIds);
   const moved: string[] = [];
+  const sharedMoved: string[] = [];
   const skipped: MoveAgentsResult["skipped"] = [];
   const planDropped: MoveAgentsResult["planDropped"] = [];
   for (const agentId of agentIds) {
     const agent = await getAgent(db, orgId, agentId);
     const related = agent?.machineId === from.id || waiting.some((r) => r.agentId === agentId);
-    if (!agent || agent.archivedAt || !related) {
+    if (!agent || agent.archivedAt || !related || (agent.scope === "personal" && agent.ownerUserId !== actorId)) {
       skipped.push({ agentId, reason: "not_found" });
       continue;
     }
@@ -325,6 +326,7 @@ export async function moveAgentsFromMachine(
     try {
       const set = await setAgentComputerTarget(deps, actorId, orgId, agentId, to.id, { wakeWaits: false });
       moved.push(agentId);
+      if (agent.scope === "workspace") sharedMoved.push(agentId);
       if (set.planDropped) planDropped.push({ agentId, ...set.planDropped });
     } catch (error) {
       if (error instanceof ForbiddenError) skipped.push({ agentId, reason: "forbidden" });
@@ -361,22 +363,21 @@ export async function moveAgentsFromMachine(
     target: { type: "machine", id: from.id },
     details: {
       to: { kind: "machine", machineId: to.id, name: to.name },
-      moved,
-      skipped,
-      resumed,
-      stillWaiting,
-      planDropped,
+      moved: sharedMoved,
+      skipped: skipped.filter((a) => a.reason !== "not_found"),
+      ...(moved.length === sharedMoved.length ? { resumed, stillWaiting } : {}),
+      planDropped: planDropped.filter((a) => sharedMoved.includes(a.agentId)),
     },
   });
   if (resumed > 0) await publishQueueChanged(deps.pubsub, orgId, from.id);
-  if (moved.length > 0) {
+  if (sharedMoved.length > 0) {
     await publishOrgEvent(deps.pubsub, {
       type: "org.broadcast",
       orgId,
       event: {
         type: "machine.agents_moved",
         machineId: from.id,
-        agentIds: moved,
+        agentIds: sharedMoved,
         target: { kind: "machine", machineId: to.id },
       },
     });

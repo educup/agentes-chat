@@ -875,7 +875,7 @@ export function createScheduleToolSource(deps: Omit<RoutineDeps, "db">): ToolSou
               ...OWNER_COLUMNS,
             })
             .from(agents)
-            .where(and(eq(agents.orgId, ctx.orgId), isNull(agents.archivedAt)));
+            .where(and(eq(agents.orgId, ctx.orgId), eq(agents.scope, "workspace"), isNull(agents.archivedAt)));
           const byId = new Map(team.map((a) => [a.id, a]));
           let agentId: string | undefined = ctx.agentId;
           if (handle === "all") agentId = undefined;

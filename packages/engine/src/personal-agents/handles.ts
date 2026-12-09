@@ -139,7 +139,6 @@ export function nextFreeHandle(base: string, taken: Set<string>) {
 export async function tellCededHandles(deps: { db: Database; pubsub?: PubSub }, orgId: string, ceded: CededHandle[]) {
   if (ceded.length === 0) return;
   const { notify } = await import("../notifications");
-  const { publishAgentsChanged } = await import("../events");
   for (const c of ceded) {
     await notify(deps, {
       orgId,
@@ -155,5 +154,4 @@ export async function tellCededHandles(deps: { db: Database; pubsub?: PubSub }, 
       },
     }).catch(() => null);
   }
-  await publishAgentsChanged(deps.pubsub, orgId);
 }

@@ -67,6 +67,7 @@ export function hitLink(
 export function useWorkspaceSearch(lazy = false) {
   const { t } = useTranslation();
   const { org, me } = useOrg();
+  const viewerId = me.user.id;
   const channels = useChannels(org.id);
   const dms = useDms(org.id);
   const dir = useDirectory(org.id);
@@ -80,13 +81,20 @@ export function useWorkspaceSearch(lazy = false) {
   );
   const directory = useMemo<SearchDirectory>(
     () => ({
+      viewerId,
       actors: [
         ...dir.members.map((m) => ({ type: "person" as const, id: m.userId, name: m.name, handle: m.handle })),
-        ...dir.agents.map((a) => ({ type: "agent" as const, id: a.id, name: a.name, handle: a.handle })),
+        ...dir.agents.map((a) => ({
+          type: "agent" as const,
+          id: a.id,
+          name: a.name,
+          handle: a.handle,
+          ...(a.scope === "personal" ? { personalOwnerId: a.ownerUserId ?? null } : {}),
+        })),
       ],
       places,
     }),
-    [dir.members, dir.agents, places],
+    [dir.members, dir.agents, places, viewerId],
   );
 
   const recentKey = `${STORAGE_KEYS.searchRecent}.${me.user.id}.${org.id}`;

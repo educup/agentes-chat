@@ -785,7 +785,9 @@ export async function agentOwnMcp(
 export async function requireComputerManager(db: Database, actorId: string, orgId: string, agentId: string) {
   const membership = await requirePermission(db, actorId, orgId, "read");
   const agent = await getAgent(db, orgId, agentId);
-  if (!agent || agent.archivedAt) throw new NotFoundError("Agent not found");
+  if (!agent || agent.archivedAt || (agent.scope === "personal" && agent.ownerUserId !== actorId)) {
+    throw new NotFoundError("Agent not found");
+  }
   if (!managesAgent(agent, actorId, membership) && !ownsAgent(agent, actorId, membership.roleIds)) {
     throw new ForbiddenError("Only an admin or the agent's owner can manage its computer");
   }

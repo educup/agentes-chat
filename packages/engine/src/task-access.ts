@@ -194,11 +194,12 @@ export async function admitTaskAgents(
       select a.org_id, ${channelId}::uuid, a.id from ${agents} a
       join ${issues} i on i.conversation_channel_id = ${channelId}::uuid and i.org_id = a.org_id
       where a.org_id = ${orgId}::uuid and a.archived_at is null
+        and a.scope = 'workspace'
         and (a.id = any(${`{${ids.join(",")}}`}::uuid[])
           or (${taskAgent}::boolean and a.id = ${taskAgentSql(sql`${channelId}::uuid`)})
           or (${assigned}::boolean and exists (select 1 from ${issueAssignees} ia where ia.issue_id = i.id
             and ia.assignee_type = 'agent' and ia.assignee_id = a.id::text))
-          or (a.scope = 'workspace' and a.handle = any(${`{${handles.join(",")}}`}::text[]) and (i.restricted or i.channel_id is null
+          or (a.handle = any(${`{${handles.join(",")}}`}::text[]) and (i.restricted or i.channel_id is null
             or exists (select 1 from ${channelMembers} am where am.channel_id = i.channel_id and am.agent_id = a.id)
             or exists (select 1 from ${channels} ac where ac.id = i.channel_id and ac.visibility = 'public'
               and ac.kind = 'channel'))))

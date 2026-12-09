@@ -270,6 +270,23 @@ Where this ADR left room, the first pull request (`feat(engine): personal agents
 8. **Runs' teams.** In phase 1 no run names, finds or asks a personal agent (`findsAgent` false, `loadTeam`, `agentsByHandle` and `reachableAgent` read the shared namespace): the owner's namespace for the person behind a run comes with consultations among one's own agents (§13, phase 2).
 9. **`api: 3`** (`PERSONAL_AGENTS_API` in `routes/instance.ts`) on `main` too, leaving 2 to ADR 0281.
 
+### Phase 1 review fixes
+
+- Workspace audit filters out another owner's personal-agent activity and personal-DM events before applying its page size and cursor. The agent's configuration audit and aggregate usage remain available to administrators. Presence, AI status and status notifications for a personal agent go to its owner. A directory request needs `personal=1` to return a colleague's personal agent, including for administrators. The stub has no real creation time, and hidden agent IDs return the same 404 as missing agents.
+- Removing a member archives their personal agents and cancels outstanding work. It transfers only workspace agents. Account deletion uses the agent deletion path for the member's personal agents before deleting the account, including agents archived in workspaces they previously left.
+- The admission rule applies to mentions, follow-ups, question answers and continuations of held runs. Delivery checks the message and the thread again, so an inbox entry that becomes confidential after admission never reaches the run. The live quota and daily creation quota are checked under the same transaction lock as the write, with the live limit also enforced on restore.
+- Personal agents have no channel membership or leadership, task assignments or calendar attendance. In phase 1, tools and code-session membership resolve handles in the shared namespace. A personal agent replies where it was called, and its only direct-message destination is its owner. Summaries and reflection skip personal DMs until they can use an owner-scoped model path.
+- Shared handle allocation and ceding commit together. The normal directory event describes the shared write, while the owner alone receives the ceding notice. Search resolves typed handles in the shared and viewer namespaces, while a picker selection already identifies the agent by ID.
+- The schema migration adds both checks with `NOT VALID`. The subsequent concurrent-index migration validates them after the earlier transaction commits, so validation scans without its `ACCESS EXCLUSIVE` lock.
+
+### Follow-up review
+
+- Personal runs skip the fast reply and shared steering judge. The Model Gateway checks the workspace-key switch for any call attributable to a personal agent and reads the run's and trigger's current confidentiality before dispatch. Shared judges also refuse personal runs. Personal DMs retain full-text search and skip automatic thread assessment and indexing embeddings.
+- Per-run history, traces and computer or brain details belong to the personal agent's owner. Workspace usage keeps aggregate counts and costs. Run history applies the owner filter before pagination, and computer changes send personal details on the owner's topic.
+- An owner's reply to their personal agent in an unsealed thread wakes it even if the previous run ended. An explicit **Continue** uses the previous reply as its trigger. The server verifies the owner, the previous and destination threads, the agent's standing and the owner's right to post before it writes the continuation. The executor accepts an agent-authored trigger only with the server's matching continuation record and rechecks confidentiality.
+- Workspace duplicate checks, instruction-conflict jobs and the person-name fallback in `send_dm` use workspace agents only.
+- Personal agent IDs, skill use and change records, and run outcomes appear only to the owner in the corresponding activity lists. Shared skill use totals remain aggregate. Skill suggestions for personal agents skip the workspace model because they would read past conversations.
+
 ## Phase 2 as built (2026-12-09)
 
 Where this ADR left room, the second pull request (`feat(engine): personal agents read with their owner's reach`) chose:

@@ -121,3 +121,24 @@ test("the open jobs' key index: one built by hand is kept, one a cut-short build
     await close();
   }
 });
+
+test("personal-agent checks validate after the migration that adds the checks commits", async () => {
+  const added = migrations.findIndex((m) => m.sql.some((s) => s.includes('ADD CONSTRAINT "agents_personal_shape"')));
+  expect(added).toBeGreaterThan(0);
+  const pg = new PGlite({ extensions: { vector } });
+  const db = drizzle(pg);
+  const checked = async () => {
+    const { rows } = await pg.query<{ convalidated: boolean }>(
+      "select convalidated from pg_constraint where conname in ('agents_scope', 'agents_personal_shape') order by conname",
+    );
+    return rows.map((row) => row.convalidated);
+  };
+  try {
+    await migrateInSteps(db, migrationsFolder, added + 1);
+    expect(await checked()).toEqual([false, false]);
+    await migrateInSteps(db, migrationsFolder, added + 2);
+    expect(await checked()).toEqual([true, true]);
+  } finally {
+    await pg.close();
+  }
+}, 180_000);

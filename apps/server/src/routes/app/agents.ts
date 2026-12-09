@@ -697,7 +697,7 @@ export function agentRoutes(deps: AppDeps) {
       const actor = c.get("user").id;
       const [all, viewer] = await Promise.all([listAgents(db, actor, orgId), getMembership(db, actor, orgId)]);
       const inFull = (a: AgentRow) => seesPersonalAgentInFull(a, actor, viewer);
-      const list = all.filter(inFull);
+      const list = all.filter((a) => inFull(a) && (a.scope !== "personal" || a.ownerUserId === actor || withPersonal));
       const others = withPersonal ? all.filter((a) => !inFull(a)) : [];
       const [seesCost, budgets, brains, old, owners, shared] = await Promise.all([
         canViewCost(db, actor, orgId),

@@ -193,7 +193,7 @@ export function registerManageTools(deps: AppsToolDeps, p: AppPrincipal, tool: R
       openWorld: false,
     },
     async (args) => {
-      const agents = await listAgents(deps.db, p.userId, p.orgId);
+      const agents = (await listAgents(deps.db, p.userId, p.orgId)).filter((a) => a.scope === "workspace");
       const keyed = await madeWith(args.idempotency_key, "agent");
       const same = agents.find((a) => a.id === keyed) ?? agents.find((a) => sameName(a.name, args.name));
       if (same) return agentOut(same, true);

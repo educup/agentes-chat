@@ -1284,7 +1284,7 @@ export async function suspendRunForTool(
     });
     // It parked mid-turn: its face and lists say so now, and so does the conversation that handed it the work (its
     // own events reach only the agents' DM, which nobody has open). The turn's end says it again.
-    await announceAgentStatus(deps.pubsub, run.orgId, run.agentId).catch(() => {});
+    await announceAgentStatus(deps.db, deps.pubsub, run.orgId, run.agentId).catch(() => {});
     await queueLiveActivityRun(deps.db, run).catch(() => {});
     await announceConsultationChange(deps, run).catch(() => {});
   }

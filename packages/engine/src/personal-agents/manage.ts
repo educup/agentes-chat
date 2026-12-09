@@ -1,10 +1,11 @@
 import type { PubSub } from "@agenteschat/adapters";
-import { and, type Database, type Executor, eq, inArray, isNull, rowsOf, schema, sql } from "@agenteschat/db";
+import { and, type Database, type Executor, eq, inArray, isNull, rowsOf, type SQL, schema, sql } from "@agenteschat/db";
 import type { AgentAppearance } from "../appearance";
 import { isPersonalAgent, ownsAgent, watchesPersonalAgent } from "../audience";
 import { recordAudit } from "../audit";
 import { autonomySettings } from "../autonomy-settings";
 import { caches } from "../cache";
+import { confidentialThreadSql } from "../confidential";
 import { ForbiddenError, NotFoundError, TooManyError, ValidationError } from "../errors";
 import { publishAgentsChanged } from "../events";
 import { can, getMembership, type Membership, requireActiveMembership } from "../organizations";
@@ -65,6 +66,12 @@ export async function assertMayCreatePersonalAgent(db: Executor, actorId: string
   if (!(await personalAgentSettings(db, orgId)).enabled) {
     throw new ForbiddenError("Personal agents are off in this workspace", "personal_agent.disabled");
   }
+  await assertPersonalAgentCapacity(db, actorId, orgId, true);
+  return membership;
+}
+
+/** The caller holds the workspace handle lock through the create or restore. */
+export async function assertPersonalAgentCapacity(db: Executor, actorId: string, orgId: string, creating: boolean) {
   const [counts] = rowsOf<{ live: number; today: number }>(
     await db.execute(sql`select
         count(*) filter (where a.archived_at is null and a.deleted_at is null)::int as live,
@@ -79,15 +86,32 @@ export async function assertMayCreatePersonalAgent(db: Executor, actorId: string
       { limit: PERSONAL_LIMITS.perPerson },
     );
   }
-  if ((counts?.today ?? 0) >= PERSONAL_LIMITS.perDay) {
+  if (creating && (counts?.today ?? 0) >= PERSONAL_LIMITS.perDay) {
     throw new TooManyError(
       `You made ${PERSONAL_LIMITS.perDay} personal agents in the last day: try again tomorrow`,
       "personal_agent.daily_limit",
       { limit: PERSONAL_LIMITS.perDay },
     );
   }
-  return membership;
 }
+
+/**
+ * Workspace runs keep their ordinary admission. A personal run takes only its owner's unsealed messages.
+ * Read at delivery time as well as admission: a thread may have been sealed after enqueueing.
+ */
+export const personalMessageSql = (agentId: SQL, org: SQL, id: SQL, runRoot?: SQL) =>
+  sql`not exists (
+    select 1 from ${agents} pa where pa.id = ${agentId} and pa.org_id = ${org} and pa.scope = 'personal'
+    and not exists (
+      select 1 from ${schema.messages} pm where pm.id = ${id} and pm.org_id = pa.org_id
+        and pm.author_type = 'person' and pm.author_user_id = pa.owner_user_id
+        and pa.archived_at is null and pa.admin_hold_at is null and pa.operator_hold_at is null
+        and not ${personalAgentsOffSql(org)}
+        and pm.deleted_at is null and not coalesce(pm.meta->'confidential' = 'true'::jsonb, false)
+        and not ${confidentialThreadSql(org, sql`coalesce(pm.thread_id, pm.id)`)}
+        and not ${runRoot ? confidentialThreadSql(org, runRoot) : sql`false`}
+    )
+  )`;
 
 /** Who talks to a personal agent, who edits it and whether others consult it are fixed (ADR 0283 §1). */
 export const ownerOnlyRefusal = () =>
@@ -133,7 +157,10 @@ async function requirePersonalAgentAdmin(db: Database, actorId: string, orgId: s
   const membership = await requireActiveMembership(db, actorId, orgId);
   const agent = await personalAgentRow(db, orgId, agentId);
   if (!agent || !isPersonalAgent(agent)) throw new NotFoundError("Agent not found");
-  if (!watchesPersonalAgent(agent, membership)) throw new ForbiddenError();
+  if (!watchesPersonalAgent(agent, membership)) {
+    if (agent.ownerUserId !== actorId) throw new NotFoundError("Agent not found");
+    throw new ForbiddenError();
+  }
   return agent;
 }
 
@@ -191,7 +218,8 @@ export async function personalAgentRemover(
   if (what === "delete" && watchesPersonalAgent(agent, membership)) {
     return { byAdmin: true, name: agent.name, ownerUserId: agent.ownerUserId };
   }
-  // Someone else's personal agent is nobody else's to archive or restore: admins hold it instead.
+  if (!watchesPersonalAgent(agent, membership)) throw new NotFoundError("Agent not found");
+  // Admins can hold a personal agent, while only its owner can archive or restore it.
   throw new ForbiddenError();
 }
 
@@ -240,7 +268,7 @@ export const seesPersonalAgentInFull = (
  * draws it as one it may not talk to.
  */
 export function personalAgentStub(
-  a: Pick<AgentRow, "id" | "name" | "handle" | "ownerUserId" | "appearance" | "createdAt">,
+  a: Pick<AgentRow, "id" | "name" | "handle" | "ownerUserId" | "appearance">,
   ownerName: string | null,
   previousHandles: string[],
 ) {
@@ -257,7 +285,7 @@ export function personalAgentStub(
     instructions: "",
     model: "",
     hasCredential: false,
-    createdAt: a.createdAt.toISOString(),
+    createdAt: new Date(0).toISOString(),
     audience: { mode: "owner" as const, userIds: [], roleIds: [] },
     audienceMode: "owner" as const,
     canTalk: false,

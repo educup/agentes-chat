@@ -555,7 +555,7 @@ export function skillRoutes(deps: AppDeps) {
           agentIds: listed?.agentIds ?? [],
           weekUses: listed?.weekUses ?? 0,
           uses: await skillRecentUses(db, actor, orgId, skillId),
-          history: await skillHistory(db, detail, orgId),
+          history: await skillHistory(db, detail, orgId, actor),
         },
         200,
       );

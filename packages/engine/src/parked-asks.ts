@@ -312,7 +312,7 @@ async function closeParked(deps: ParkedDeps, run: AgentRun, r: Release): Promise
       status: "done",
       passed: true,
     });
-  await announceAgentStatus(deps.pubsub, run.orgId, run.agentId).catch(() => {});
+  await announceAgentStatus(deps.db, deps.pubsub, run.orgId, run.agentId).catch(() => {});
   await queueLiveActivityRun(db, run).catch(() => {});
   const line = lineMachineOf(run);
   if (line) await publishQueueChanged(deps.pubsub, run.orgId, line);

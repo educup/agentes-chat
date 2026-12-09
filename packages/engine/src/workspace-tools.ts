@@ -1,7 +1,7 @@
 import { holdEvents, type PubSub } from "@agenteschat/adapters";
-import { and, eq, isNull, schema, sql } from "@agenteschat/db";
+import { and, eq, isNull, schema } from "@agenteschat/db";
 import { type ActionRecord, actWithUndo } from "./agent-actions";
-import { currentHandles } from "./agents";
+import { agentsByHandle } from "./agents";
 import { invalidateOrg } from "./cache";
 import { addChannelMember, channelNameIs, typedChannelName } from "./channels";
 import { getChannelCached } from "./context";
@@ -34,18 +34,11 @@ type NamedAgent = { id: string; name: string; handle: string };
 
 /** An agent that isn't archived, by its handle (an old one still names it); what to tell the model when none. */
 async function agentNamed(ctx: ToolContext, raw: string): Promise<NamedAgent | string> {
-  const [handle = ""] = await currentHandles(ctx.db, ctx.orgId, [raw.trim().replace(/^@/, "").toLowerCase()]);
-  const [agent] = await ctx.db
-    .select({ id: schema.agents.id, name: schema.agents.name, handle: schema.agents.handle })
-    .from(schema.agents)
-    .where(
-      and(
-        eq(schema.agents.orgId, ctx.orgId),
-        isNull(schema.agents.archivedAt),
-        sql`lower(${schema.agents.handle}) = ${handle}`,
-      ),
-    );
-  return agent ?? (await noAgentText(ctx, [handle]));
+  const {
+    rows: [agent],
+    handles,
+  } = await agentsByHandle(ctx.db, ctx.orgId, [raw]);
+  return agent ?? (await noAgentText(ctx, handles));
 }
 
 /**
