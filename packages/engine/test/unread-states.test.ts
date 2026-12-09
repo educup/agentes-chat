@@ -394,6 +394,7 @@ describe("live", () => {
         channelId: f.general.id,
         threadId: null,
         authorUserId: f.owner.id,
+        messageId: m.id,
         mentionedUserIds: [],
         line: {
           id: m.id,

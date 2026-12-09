@@ -5,10 +5,10 @@ import {
   type PlanWindow,
   type PlanWindowKind,
 } from "@agenteschat/adapters";
-import { and, type Database, eq, gte, inArray, isNull, or, schema, sql } from "@agenteschat/db";
+import { and, type Database, eq, gte, inArray, isNull, or, type SQL, schema, sql } from "@agenteschat/db";
 import { catalogModelOf, nanoUsdToUsd, summedCostNanoUsd } from "@agenteschat/providers";
 import { modelLimitOf } from "@agenteschat/providers/plans";
-import { agentIdsWithDetails, canTalkTo, speakerFor } from "./audience";
+import { agentIdsWithDetails, canTalkTo, personalActivityVisibleSql, speakerFor } from "./audience";
 import { sha256 } from "./crypto";
 import { NotFoundError } from "./errors";
 import { isDefaultAccountLabel, LISTED_ACCOUNT_STATUSES, type PlanServes, servesOf } from "./machine-accounts";
@@ -162,10 +162,20 @@ interface UsageRow extends Counts {
   bucket: string;
 }
 
+type UsageAudience = { viewerId: string | null; internalAgentId?: string };
+
+function visibleUsageAgent(orgId: string, agentId: SQL, audience: UsageAudience) {
+  return or(
+    personalActivityVisibleSql(orgId, agentId, audience.viewerId),
+    audience.internalAgentId ? sql`${agentId} = ${audience.internalAgentId}::uuid` : undefined,
+  );
+}
+
 async function readUsage(
   db: Database,
   orgId: string,
   since: Date,
+  audience: UsageAudience,
   opts: { agentId?: string; hourly?: boolean; planOnly?: boolean } = {},
 ): Promise<UsageRow[]> {
   // A literal, never a parameter: Postgres must see the same expression in the select and the group by.
@@ -200,6 +210,11 @@ async function readUsage(
         eq(usageRecords.orgId, orgId),
         gte(usageRecords.createdAt, since),
         sql`${usageRecords.agentId} is not null`,
+        // A plan's aggregate and its window's denominator include all its spend. The account view filters agents.
+        or(
+          opts.agentId ? undefined : eq(usageRecords.billedTo, "plan"),
+          visibleUsageAgent(orgId, sql`${usageRecords.agentId}`, audience),
+        ),
         // A plan's rows, the router's too (they spend its limits), and the agent's own calls: Jev's and the router's
         // on a key are recorded with its id but are no API use of its own (`agentBudgetsThisMonth`).
         or(eq(usageRecords.billedTo, "plan"), eq(usageRecords.kind, "agent")),
@@ -268,7 +283,7 @@ interface Context {
   >;
 }
 
-async function loadContext(db: Database, orgId: string): Promise<Context> {
+async function loadContext(db: Database, orgId: string, audience: UsageAudience): Promise<Context> {
   const [machineRows, accountRows, agentRows] = await Promise.all([
     db
       .select({
@@ -306,7 +321,7 @@ async function loadContext(db: Database, orgId: string): Promise<Context> {
         },
       })
       .from(agents)
-      .where(eq(agents.orgId, orgId)),
+      .where(and(eq(agents.orgId, orgId), visibleUsageAgent(orgId, sql`${agents.id}`, audience))),
   ]);
   return {
     machines: new Map(
@@ -469,11 +484,17 @@ function partsOf(
 }
 
 /** Plan rows by hour since the earliest of these windows started (at most a month back); none without windows. */
-async function hourlySince(db: Database, orgId: string, usages: (PlanUsage | null)[], now: Date) {
+async function hourlySince(
+  db: Database,
+  orgId: string,
+  usages: (PlanUsage | null)[],
+  now: Date,
+  audience: UsageAudience,
+) {
   const starts = usages.flatMap((u) => u?.windows.map((w) => windowStart(w, now.getTime()) ?? Infinity) ?? []);
   const earliest = Math.max(Math.min(...starts), now.getTime() - 32 * 86_400_000);
   if (!Number.isFinite(earliest)) return [];
-  return readUsage(db, orgId, new Date(earliest), { hourly: true, planOnly: true });
+  return readUsage(db, orgId, new Date(earliest), audience, { hourly: true, planOnly: true });
 }
 
 /**
@@ -495,12 +516,14 @@ function usageForView(
     windows: usage.windows.map((w) => ({
       ...w,
       agents:
-        partsOf(w, key, hourly, now.getTime(), (r) => r.agentId)?.map((p) => ({
-          agentId: p.id,
-          // Archived agents too: their use still counts, and the app no longer lists them.
-          name: ctx.agents.get(p.id)?.name ?? "",
-          percent: p.percent,
-        })) ?? null,
+        partsOf(w, key, hourly, now.getTime(), (r) => r.agentId)
+          ?.filter((p) => ctx.agents.has(p.id))
+          .map((p) => ({
+            agentId: p.id,
+            // Archived agents too: their use still counts, and the app no longer lists them.
+            name: ctx.agents.get(p.id)?.name ?? "",
+            percent: p.percent,
+          })) ?? null,
     })),
     ...(held.length > 0 ? { models: Object.fromEntries(held) } : {}),
   };
@@ -569,6 +592,7 @@ function accountUsage(
   const usingNow = [...ctx.agents.keys()].filter((id) => currentKey(ctx, id) === info.key);
   for (const id of usingNow) if (!tokens.has(id)) tokens.set(id, 0);
   const list = [...tokens]
+    .filter(([id]) => ctx.agents.has(id))
     .map(([agentId, n]) => ({
       agentId,
       name: ctx.agents.get(agentId)?.name ?? "",
@@ -582,7 +606,7 @@ function accountUsage(
     ...info,
     usage: shown,
     agents: list,
-    monthTokens: list.reduce((s, a) => s + a.tokens, 0),
+    monthTokens: rows.reduce((s, row) => s + tokensOf(row), 0),
     ...kindsOf(usage, info.key, rows, hourly, now.getTime(), mayTalk),
     ...(money ? { equivalentUsd: equivalent === null ? null : nanoUsdToUsd(equivalent) } : {}),
   };
@@ -639,15 +663,16 @@ export async function orgPlanUsage(
 ): Promise<OrgPlanUsageView> {
   await requirePermission(db, userId, orgId, "read");
   const since = monthStartUtc(now);
+  const audience = { viewerId: userId };
   const [ctx, money, month, budgets] = await Promise.all([
-    loadContext(db, orgId),
+    loadContext(db, orgId, audience),
     canViewCost(db, userId, orgId),
-    readUsage(db, orgId, since),
+    readUsage(db, orgId, since, audience),
     agentBudgetsThisMonth(db, orgId, now),
   ]);
   const keys = new Set<string>();
   for (const { row } of ctx.accounts.values()) keys.add(sourceKeyOf(row.machineId, row.kind, row.id));
-  for (const r of month) if (r.machineId) keys.add(r.key);
+  for (const r of month) if (r.machineId && ctx.agents.has(r.agentId)) keys.add(r.key);
   for (const id of ctx.agents.keys()) {
     const key = currentKey(ctx, id);
     if (key) keys.add(key);
@@ -659,6 +684,7 @@ export async function orgPlanUsage(
       orgId,
       found.map((a) => a.usage),
       now,
+      audience,
     ),
     talkableBy(db, orgId, ctx, userId),
   ]);
@@ -677,7 +703,10 @@ export async function orgPlanUsage(
   // Without `view_usage`, only the agents whose details the viewer sees (`seesAgentDetails`).
   const seen = money ? null : await agentIdsWithDetails(db, userId, orgId);
   const api = [...budgets]
-    .filter(([id, b]) => (b.spentNanoUsd > 0 || (apiTokens.get(id) ?? 0) > 0) && (!seen || seen.has(id)))
+    .filter(
+      ([id, b]) =>
+        ctx.agents.has(id) && (b.spentNanoUsd > 0 || (apiTokens.get(id) ?? 0) > 0) && (!seen || seen.has(id)),
+    )
     .map(([agentId, b]) =>
       apiUsageOf(agentId, ctx.agents.get(agentId)?.name ?? "", apiTokens.get(agentId) ?? 0, b, money),
     )
@@ -747,10 +776,11 @@ export async function agentUsageFor(
   now = new Date(),
 ): Promise<{ view: AgentPlanUsageView; brain: string; api: ApiAgentUsage | null }> {
   const since = monthStartUtc(now);
+  const audience: UsageAudience = viewer === null ? { viewerId: null, internalAgentId: agentId } : { viewerId: viewer };
   const [ctx, money, rows, budgets] = await Promise.all([
-    loadContext(db, orgId),
+    loadContext(db, orgId, audience),
     viewer ? canViewCost(db, viewer, orgId) : false,
-    readUsage(db, orgId, since, { agentId }),
+    readUsage(db, orgId, since, audience, { agentId }),
     agentBudgetsThisMonth(db, orgId, now),
   ]);
   if (!ctx.agents.has(agentId)) throw new NotFoundError("Agent not found");
@@ -825,8 +855,8 @@ export async function agentUsageFor(
   let current: PlanAccountUsage | null = null;
   if (found) {
     const [month, hourly, mayTalk] = await Promise.all([
-      readUsage(db, orgId, since, { planOnly: true }),
-      hourlySince(db, orgId, [found.usage], now),
+      readUsage(db, orgId, since, audience, { planOnly: true }),
+      hourlySince(db, orgId, [found.usage], now, audience),
       talkableBy(db, orgId, ctx, viewer),
     ]);
     current = accountUsage(ctx, found, money, month, hourly, now, mayTalk);

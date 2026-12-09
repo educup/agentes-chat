@@ -14,6 +14,7 @@ import {
   consentView,
   consultationsIn,
   createExternalAgent,
+  deliverExternalWebhook,
   drainOutbox,
   EXTERNAL_LATE_ANSWER_MS,
   EXTERNAL_NOTE_WAIT_MS,
@@ -929,5 +930,55 @@ describe("review fixes, round 2 (ADR 0283 phase 4)", () => {
     const properties = wake?.payloadSchema.properties;
     expect([...(properties?.reason.enum ?? [])]).toEqual(expect.arrayContaining(["consultation", "note"]));
     expect(properties?.consultation).toBeDefined();
+  });
+});
+
+describe("deliveries of a personal external agent's wakes (ADR 0283 §10)", () => {
+  test("its wakes leave by webhook only to its owner's endpoint, only while its owner is a member, never from a confidential thread", async () => {
+    f = await setup();
+    const bruno = await member("bruno");
+    const { agentId } = await personalExternal(bruno.id);
+    await updateExternalWebhook(deps(), bruno.id, f.org.id, agentId, {
+      webhookUrl: "https://bot.example.com/hook",
+      webhookKey: "k-owner",
+    });
+    const hits: { url: string; body: string }[] = [];
+    const fetchFake = Object.assign(
+      async (input: string | URL | Request, init: RequestInit = {}) => {
+        hits.push({ url: String(input), body: String(init.body ?? "") });
+        return new Response("ok");
+      },
+      { preconnect: () => {} },
+    ) as typeof globalThis.fetch;
+    const hook = { db: f.db, keyWrappers: [f.keyWrapper], fetch: fetchFake, publicUrl: "https://chat.example.com" };
+    const dm = await openDm(f.db, bruno.id, f.org.id, { agentId });
+    const secret = await post(bruno.id, "my private plan", dm.id);
+    const [wakeId] = await f.db.transaction((tx) =>
+      recordWakes(tx, {
+        orgId: f.org.id,
+        agentId,
+        wakes: [{ messageId: secret.id, channelId: dm.id, threadRootId: null, reason: "dm" }],
+        hop: 1,
+        stretchId: null,
+      }),
+    );
+    await deliverExternalWebhook(hook, agentId, wakeId as string);
+    expect(hits.map((h) => h.url)).toEqual(["https://bot.example.com/hook"]);
+    // Its owner gone: nothing of theirs leaves any more.
+    await f.db
+      .delete(schema.organizationMembers)
+      .where(and(eq(schema.organizationMembers.orgId, f.org.id), eq(schema.organizationMembers.userId, bruno.id)));
+    clearCaches();
+    await deliverExternalWebhook(hook, agentId, wakeId as string);
+    expect(hits).toHaveLength(1);
+    // A confidential thread's wake is never even shown.
+    await f.db.insert(schema.organizationMembers).values({ orgId: f.org.id, userId: bruno.id, role: "member" });
+    clearCaches();
+    await f.db.transaction((tx) =>
+      markThreadConfidential(tx, { orgId: f.org.id, channelId: dm.id, rootId: secret.id }),
+    );
+    await deliverExternalWebhook(hook, agentId, wakeId as string);
+    expect(hits).toHaveLength(1);
+    expect(hits.every((h) => !h.body.includes("private plan") || h.url === "https://bot.example.com/hook")).toBe(true);
   });
 });

@@ -104,6 +104,36 @@ test("a CLI's model name is priced by its catalog id", () => {
   expect(catalogModelOf(null)).toBeNull();
 });
 
+test("shared plan accounts keep totals and hide personal agent contributions from other viewers", async () => {
+  const { machineId, spend } = await scene();
+  const peer = await addMember(f.db, f.org.id, "admin", "Peer");
+  const own = await createAgent(
+    f.db,
+    f.owner.id,
+    f.org.id,
+    { name: "Dot", handle: "dot", scope: "personal" },
+    { model: "claude-sonnet-5-5" },
+  );
+  await f.db
+    .update(schema.agents)
+    .set({ brain: "claude_code", machineId, brainAccountId: PESSOAL })
+    .where(eq(schema.agents.id, own.id));
+  for (const id of [own.id, f.agent.id]) await spend(id, PESSOAL, "claude-opus-5-5", 20_000);
+  const account = async (viewer: string) =>
+    (await orgPlanUsage(f.db, viewer, f.org.id)).accounts.find((row) => row.accountId === PESSOAL);
+  const mine = await account(f.owner.id);
+  const other = await account(peer.id);
+  expect(mine?.agents.map((row) => row.agentId)).toContain(own.id);
+  expect(JSON.stringify(other)).not.toContain(own.id);
+  expect(other?.monthTokens).toBe(mine?.monthTokens);
+  expect(other?.monthTokens).toBe(40_000);
+  expect(other?.usage?.windows[0]?.agents).toEqual([expect.objectContaining({ agentId: f.agent.id, percent: 30 })]);
+  const ownAgent = await agentPlanUsage(f.db, f.owner.id, f.org.id, f.agent.id);
+  const sharedAgent = await agentPlanUsage(f.db, peer.id, f.org.id, f.agent.id);
+  expect(ownAgent.current?.agents.map((a) => a.agentId)).toContain(own.id);
+  expect(JSON.stringify(sharedAgent)).not.toContain(own.id);
+});
+
 test("an account's windows split by agent and its month by agent; the email for its owner, money for admins", async () => {
   const { machineId, atlas, spend } = await scene();
   // The same tokens, but Opus weighs more against a plan than Haiku. Atlas used Pessoal before moving.

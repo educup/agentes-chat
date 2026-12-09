@@ -74,6 +74,7 @@ import {
   revokeCredential,
   rightHandWidgetsReady,
   SETUP_AGENTS_MAX,
+  seesAgentActivity,
   seesAgentDetails,
   seesAgentFactsOnly,
   seesPersonalAgentInFull,
@@ -174,7 +175,7 @@ const toAgent = (
     instructions: seesDetails ? rest.instructions : "",
     seesDetails,
     ...(brain ? { brain } : {}),
-    ...(budgetUsedPercent !== undefined && seesDetails ? { budgetUsedPercent } : {}),
+    ...(budgetUsedPercent !== undefined && seesDetails && seesAgentActivity(a, viewerId) ? { budgetUsedPercent } : {}),
     ...(seesCost
       ? { monthlyBudgetUsd: monthlyBudgetNanoUsd === null ? null : nanoUsdToUsd(monthlyBudgetNanoUsd) }
       : {}),
