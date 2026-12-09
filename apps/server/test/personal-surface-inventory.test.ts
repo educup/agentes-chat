@@ -54,6 +54,46 @@ const behaviors: Record<string, Behavior> = {
       "POST /api/app/authorize/{req}/agent": "managesExternalAgent",
     }),
   },
+  "personal-external-event-deliveries": {
+    file: external,
+    title: "a personal agent's MCP event carries ids only, as its webhook does",
+    covers: ({ surface, entry }) =>
+      surface === "background-delivery" &&
+      entry === "packages/engine/src/external-agents/events.ts#res/dispatchCallback:1",
+    boundary: () => "personalOwnerActive",
+  },
+  "personal-external-test-wakes": {
+    file: external,
+    title: "a personal agent's test wake carries ids only on both transports, a template's {{agent}} too",
+    covers: ({ surface, entry }) =>
+      surface === "background-delivery" &&
+      entry === "packages/engine/src/external-agents/events.ts#res/dispatchCallback:2",
+    boundary: () => "eventData",
+  },
+  "personal-external-test-wake-route": {
+    file: externalServer,
+    title: "only its owner sends it a test wake or rotates its signing secret; the wake carries ids only",
+    ...coversRoutes({
+      [`POST ${externalRoutes}/{agentId}/test-wake`]: "managedExternalAgent",
+      [`POST ${externalRoutes}/{agentId}/webhook/secret`]: "managedExternalAgent",
+    }),
+  },
+  "external-consultation-close": {
+    file: external,
+    title: "unanswered in 15 minutes the asker is told so; a late answer within a day reaches it, once",
+    covers: ({ surface, entry }) =>
+      surface === "event-publisher" &&
+      (entry === "packages/engine/src/consultations.ts#afterClose/publishChannelEvent(agent.consulted):1" ||
+        entry === "packages/engine/src/consultations.ts#afterClose/publishDelivery(dynamic):2"),
+  },
+  "external-consultation-handback": {
+    file: external,
+    title: "a question an agents' DM run asked an external agent goes back to that run when it expires",
+    covers: ({ surface, entry }) =>
+      surface === "event-publisher" &&
+      (entry === "packages/engine/src/consultations.ts#afterClose/publishDelivery(dynamic):1" ||
+        entry === "packages/engine/src/consultations.ts#afterClose/publishChannelEvent(agent.consulted):1"),
+  },
   "personal-external-deliveries": {
     file: external,
     title:
@@ -62,8 +102,7 @@ const behaviors: Record<string, Behavior> = {
       surface === "background-delivery" &&
       (entry === "external_agent.webhook" ||
         entry === "mcp_event.deliver" ||
-        entry === "packages/engine/src/external-agents/webhook.ts#res/dispatchCallback:1" ||
-        entry === "packages/engine/src/external-agents/events.ts#res/dispatchCallback:1"),
+        entry === "packages/engine/src/external-agents/webhook.ts#res/dispatchCallback:1"),
     boundary: () => "personalOwnerActive",
   },
   "external-consultation-reads": {

@@ -232,7 +232,9 @@ ADR 0283 §16 makes setup generic in the apps too. Both transports use the publi
   §3's.
 - **"Manual / generic"**, always offered beside them, shows the raw pieces: the MCP address, how the agent signs in,
   the wake's JSON Schema (`wakeJsonSchema`, public at `/api/external-agents/wake.schema.json`: the `agent.wake`
-  payload with `test`), and every webhook field (address, mode, key or header, body).
+  payload with `test`, in two variants (`oneOf`): a workspace agent's, with `untrusted_snippet` and the author's name
+  required; a personal agent's (ADR 0283 §10), ids only, without `conversation_name`, `untrusted_snippet`, the
+  author's name or `consultation.from`), and every webhook field (address, mode, key or header, body).
 - **Webhook authentication** (`external_agents.webhook_auth`): `bearer` (§3, the default), `hmac` (Standard Webhooks:
   the server makes a `whsec_` secret of 32 random bytes, returned once; each request carries `webhook-id` (the wake's
   id), `webhook-timestamp` and `webhook-signature`; `POST …/webhook/secret` makes a new one, the old one signing beside

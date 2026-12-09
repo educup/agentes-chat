@@ -47,6 +47,11 @@ export const MCP_EVENT_DELIVERY_JOB = "mcp_event.deliver";
 export const EXTERNAL_WEBHOOK_JOB = "external_agent.webhook";
 /** Tries of each delivery, with the outbox's backoff (5 s, 30 s, 2 min, 10 min: about 13 minutes). */
 export const WAKE_DELIVERY_ATTEMPTS = 5;
+/**
+ * How long a delivery to a connection a rollback parked waits before it looks again (ADR 0283 §11): handed back to the
+ * outbox without spending an attempt, until the restore sends it or the wake is pruned (`WAKE_KEEP_MS`).
+ */
+export const WAKE_PARKED_RETRY_MS = 5 * 60_000;
 /** How long a wake stays in the inbox. */
 export const WAKE_KEEP_MS = 30 * 86_400_000;
 /** The words of the waking message a wake carries; the tools read the rest. */

@@ -28,6 +28,7 @@ import {
   grantAgent,
   insertMessage,
   listExternalAgents,
+  MCP_EVENT_DELIVERY_JOB,
   type Message,
   markThreadConfidential,
   openAgentDm,
@@ -43,13 +44,18 @@ import {
   revokeGrant,
   rotateExternalToken,
   sendNote,
+  sendTestWake,
   setPersonalAgentHold,
   subscribeEvent,
   unarchiveAgent,
   updateExternalWebhook,
+  WAKE_DELIVERY_ATTEMPTS,
+  WAKE_PARKED_RETRY_MS,
   wakeExternalInThread,
+  wakeJsonSchema,
 } from "../src";
 import { lockAudience } from "../src/consultation-origins";
+import type { OutboxJob } from "../src/outbox";
 import { settleReach } from "../src/reach";
 import { addMember, type Fixture, setup } from "./fixtures";
 
@@ -1646,4 +1652,238 @@ describe("review fixes, round 4 (ADR 0283 phase 4)", () => {
       expect(after?.status).toBe("expired");
     },
   );
+});
+
+describe("review fixes, round 5 (ADR 0283 phase 4)", () => {
+  const hookFetch = (bodies: { url: string; body: string; headers: Headers }[]) =>
+    Object.assign(
+      async (input: string | URL | Request, init: RequestInit = {}) => {
+        const parsed = JSON.parse(String(init.body ?? "{}")) as { type?: string; challenge?: string };
+        if (parsed.type === "verification") return Response.json({ challenge: parsed.challenge });
+        bodies.push({ url: String(input), body: String(init.body ?? ""), headers: new Headers(init.headers) });
+        return new Response("ok");
+      },
+      { preconnect: () => {} },
+    ) as typeof globalThis.fetch;
+  const secret = () => `whsec_${Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64")}`;
+
+  test("a parked delivery waits through the worker without spending its tries, and goes once restored", async () => {
+    f = await setup();
+    const bruno = await member("bruno");
+    const { agentId, out } = await personalExternal(bruno.id);
+    const principal = (await authenticateExternalAgent(f.db, `Bearer ${out.token}`)) as ExternalAgentPrincipal;
+    const bodies: { url: string; body: string; headers: Headers }[] = [];
+    const eventDeps = {
+      db: f.db,
+      keyWrappers: [f.keyWrapper],
+      fetch: hookFetch(bodies),
+      rateLimiter: createMemoryRateLimiter(),
+      resolveHost: PUBLIC_DNS,
+    };
+    const sub = await subscribeEvent(eventDeps, principal, {
+      name: "agent.wake",
+      arguments: {},
+      delivery: { mode: "webhook", url: "https://hooks.example.com/mcp-events/1", secret: secret() },
+    });
+    // The worker, wired as the server wires it.
+    const handlers = {
+      ...f.handlers,
+      [MCP_EVENT_DELIVERY_JOB]: async (job: OutboxJob) => {
+        await deliverWakeEvent(eventDeps, String(job.payload.subscriptionId), String(job.payload.wakeId));
+      },
+    };
+    const dm = await openDm(f.db, bruno.id, f.org.id, { agentId });
+    const said = await post(bruno.id, "ping", dm.id);
+    await f.db.transaction((tx) =>
+      recordWakes(tx, {
+        orgId: f.org.id,
+        agentId,
+        wakes: [{ messageId: said.id, channelId: dm.id, threadRootId: null, reason: "dm" }],
+        hop: 1,
+        stretchId: null,
+      }),
+    );
+    // Its delivery is queued; then a rollback parks the agent before the worker gets to it.
+    const { rollback, restore } = parkingBlocks();
+    await f.db.transaction(async (tx) => {
+      for (const statement of rollback) await tx.execute(sql.raw(statement));
+    });
+    const job = async () => {
+      const [row] = await f.db
+        .select()
+        .from(schema.outbox)
+        .where(
+          and(
+            eq(schema.outbox.kind, MCP_EVENT_DELIVERY_JOB),
+            sql`${schema.outbox.payload} ->> 'subscriptionId' = ${sub.id}`,
+          ),
+        );
+      return row as typeof schema.outbox.$inferSelect;
+    };
+    // More turns than its tries: each one handed back, none spent.
+    for (let i = 0; i < WAKE_DELIVERY_ATTEMPTS + 2; i++) {
+      await f.db
+        .update(schema.outbox)
+        .set({ nextAttemptAt: new Date() })
+        .where(eq(schema.outbox.id, (await job()).id));
+      await drainOutbox(f.db, handlers);
+      const now = await job();
+      expect(now).toMatchObject({ status: "pending", attempts: 0 });
+      expect(now.lastError).toContain("parked");
+      expect(now.nextAttemptAt.getTime()).toBeGreaterThan(Date.now() + WAKE_PARKED_RETRY_MS - 60_000);
+    }
+    expect(bodies).toHaveLength(0);
+    await f.db.transaction(async (tx) => {
+      for (const statement of restore) await tx.execute(sql.raw(statement));
+    });
+    await f.db
+      .update(schema.outbox)
+      .set({ nextAttemptAt: new Date() })
+      .where(eq(schema.outbox.id, (await job()).id));
+    await drainOutbox(f.db, handlers);
+    expect((await job()).status).toBe("done");
+    expect(bodies).toHaveLength(1);
+    expect(JSON.parse(bodies[0]?.body ?? "{}").data.message_id).toBe(said.id);
+  });
+
+  test("a personal agent's test wake carries ids only on both transports, a template's {{agent}} too", async () => {
+    f = await setup();
+    const bruno = await member("bruno");
+    const { agentId, out } = await personalExternal(bruno.id);
+    const principal = (await authenticateExternalAgent(f.db, `Bearer ${out.token}`)) as ExternalAgentPrincipal;
+    const bodies: { url: string; body: string; headers: Headers }[] = [];
+    const fetchFake = hookFetch(bodies);
+    await updateExternalWebhook(deps(), bruno.id, f.org.id, agentId, {
+      webhookUrl: "https://bot.example.com/hook",
+      webhookKey: "k-owner",
+      webhookBody: '{"who": "{{agent}}", "text": "{{snippet}}", "id": "{{wake_id}}"}',
+    });
+    await subscribeEvent(
+      {
+        db: f.db,
+        keyWrappers: [f.keyWrapper],
+        fetch: fetchFake,
+        rateLimiter: createMemoryRateLimiter(),
+        resolveHost: PUBLIC_DNS,
+      },
+      principal,
+      {
+        name: "agent.wake",
+        arguments: {},
+        delivery: { mode: "webhook", url: "https://hooks.example.com/mcp-events/1", secret: secret() },
+      },
+    );
+    const testDeps = { ...deps(), fetch: fetchFake, rateLimiter: createMemoryRateLimiter() };
+    const { results } = await sendTestWake(testDeps, bruno.id, f.org.id, agentId);
+    expect(results.map((r) => [r.via, r.status])).toEqual([
+      ["webhook", 200],
+      ["event", 200],
+    ]);
+    const hook = bodies.find((b) => b.url === "https://bot.example.com/hook");
+    expect(JSON.parse(hook?.body ?? "{}")).toMatchObject({ who: "", text: "" });
+    const event = JSON.parse(bodies.find((b) => b.url.includes("mcp-events"))?.body ?? "{}") as {
+      data: Record<string, unknown>;
+    };
+    expect(event.data.test).toBe(true);
+    expect(event.data.untrusted_snippet).toBeUndefined();
+    expect(event.data.conversation_name).toBeUndefined();
+    expect(event.data.author).toEqual({ type: "person", id: null });
+    // The default body: the agent by id only, the wake by ids, still a test.
+    await f.db
+      .update(schema.externalAgents)
+      .set({ webhookBody: null })
+      .where(eq(schema.externalAgents.agentId, agentId));
+    bodies.length = 0;
+    await sendTestWake(testDeps, bruno.id, f.org.id, agentId);
+    const plain = JSON.parse(bodies.find((b) => b.url === "https://bot.example.com/hook")?.body ?? "{}") as {
+      agent: Record<string, unknown>;
+      wake: Record<string, unknown>;
+    };
+    expect(plain.agent).toEqual({ id: agentId });
+    expect(plain.wake.test).toBe(true);
+    expect(plain.wake.untrusted_snippet).toBeUndefined();
+    for (const b of bodies) {
+      expect(b.body).not.toContain('"dot"');
+      expect(b.body).not.toContain("Dot");
+    }
+  });
+
+  test("the wake's schema has two variants: a workspace agent's with its words, a personal one's ids only", () => {
+    const s = wakeJsonSchema("https://chat.example.com");
+    const [workspace, personal] = s.oneOf;
+    expect(workspace?.required).toContain("untrusted_snippet");
+    expect(workspace?.properties.author.required).toEqual(["type", "id", "name"]);
+    expect(personal?.required).not.toContain("untrusted_snippet");
+    expect(personal?.not).toEqual({
+      anyOf: [{ required: ["untrusted_snippet"] }, { required: ["conversation_name"] }],
+    });
+    expect(personal?.properties.author).toEqual({ required: ["type", "id"], not: { required: ["name"] } });
+  });
+
+  test("a question an agents' DM run asked an external agent goes back to that run when it expires", async () => {
+    f = await setup();
+    const { agentId: grok } = await workspaceExternal();
+    const ivo = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Ivo", handle: "ivo", credentialId: f.credential.id },
+      { model: "claude-sonnet-5-5" },
+    );
+    await post(f.owner.id, "@dev hello");
+    await drainOutbox(f.db, f.handlers);
+    const [devRun] = await runsOf(f.agent.id);
+    await sendNote(f.db, {
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      runId: devRun?.id as string,
+      hop: 1,
+      targetAgentId: ivo.id,
+      body: "check staging",
+      chain: [f.agent.id],
+    });
+    const [ivoRun] = await runsOf(ivo.id);
+    if (!ivoRun) throw new Error("no run");
+    // Ivo's run, answering Dev in their DM, asked Grok in turn; Grok never answered.
+    const dm = await openAgentDm(f.db, f.org.id, ivo.id, grok);
+    const asked = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: dm.id,
+      author: { type: "agent", agentId: ivo.id, runId: ivoRun.id, hop: 2 },
+      body: "is staging up?",
+      meta: { consultation: { id: Bun.randomUUIDv7(), origins: [{ channelId: f.general.id, messageId: null }] } },
+    });
+    const [row] = await f.db
+      .insert(schema.agentConsultations)
+      .values({
+        orgId: f.org.id,
+        askerRunId: ivoRun.id,
+        askerAgentId: ivo.id,
+        targetAgentId: grok,
+        channelId: dm.id,
+        messageId: asked.id,
+        waitId: `async:${Bun.randomUUIDv7()}`,
+        question: "is staging up?",
+        chain: [f.agent.id, ivo.id],
+        expiresAt: new Date(Date.now() - 1000),
+      })
+      .returning();
+    const published: string[] = [];
+    const pubsub: typeof f.pubsub = {
+      subscribe: (topic, handler) => f.pubsub.subscribe(topic, handler),
+      publish: async (topic, event) => {
+        published.push(`${topic} ${JSON.stringify(event)}`);
+        return f.pubsub.publish(topic, event);
+      },
+    };
+    expect(await expireConsultations({ db: f.db, pubsub })).toBe(1);
+    const [closed] = await f.db
+      .select()
+      .from(schema.agentConsultations)
+      .where(eq(schema.agentConsultations.id, row?.id as string));
+    expect(closed?.status).toBe("expired");
+    // What came back reached Ivo's run, published once its close committed.
+    expect(published.some((p) => p.includes(ivoRun.channelId))).toBe(true);
+    expect(published.some((p) => p.includes("agent.consulted"))).toBe(true);
+  });
 });

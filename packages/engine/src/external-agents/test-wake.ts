@@ -126,7 +126,10 @@ export async function sendTestWake(
         results.push({ via: "webhook", host, status, error });
       let request: Awaited<ReturnType<typeof webhookRequest>>;
       try {
-        request = await webhookRequest(deps, row, { id: agent.id, handle: agent.handle, name: agent.name }, wake);
+        // As a real wake is sent: a personal one's ids only, its name and handle too (ADR 0283 §10).
+        request = await webhookRequest(deps, row, { id: agent.id, handle: agent.handle, name: agent.name }, wake, {
+          personal: agent.scope === "personal",
+        });
       } catch (error) {
         // A body that can't be filled says why; a secret that doesn't open (sealed for another origin, mode or
         // header) sends nothing.

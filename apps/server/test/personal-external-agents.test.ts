@@ -11,10 +11,11 @@ afterEach(() => t?.close());
 
 type Made = { externalAgent: { agent: { id: string; handle: string; scope?: string } }; token: string };
 
-async function setup() {
+async function setup(externalFetch?: typeof fetch) {
   t = await createTestServer({
     reply: () => ({ chunks: ["A model answered."] }),
     resolveHost: async () => ["93.184.215.14"],
+    ...(externalFetch ? { externalFetch } : {}),
   });
   const admin = browser(t);
   await signUp(admin, "owner@example.com");
@@ -316,5 +317,49 @@ describe("a personal agent's connection while a rollback parks it (ADR 0283 §11
     expect(replayed.res.status).toBe(400);
     expect(replayed.json.error).toBe("invalid_grant");
     expect((await family()).every((row) => row.revokedAt !== null)).toBe(true);
+  });
+});
+
+describe("a personal agent's test wake and signing secret (ADR 0283 §10)", () => {
+  test("only its owner sends it a test wake or rotates its signing secret; the wake carries ids only", async () => {
+    const bodies: { url: string; body: string }[] = [];
+    const outside = Object.assign(
+      async (input: string | URL | Request, init: RequestInit = {}) => {
+        bodies.push({ url: String(input instanceof Request ? input.url : input), body: String(init.body ?? "") });
+        return new Response("ok");
+      },
+      { preconnect: () => {} },
+    ) as typeof globalThis.fetch;
+    const { admin, bia, caio, orgId } = await setup(outside);
+    const made = (await (
+      await makeOne(bia, orgId, {
+        name: "Dot",
+        handle: "dot",
+        scope: "personal",
+        webhookUrl: "https://bot.example.com/hook",
+        webhookAuth: "hmac",
+      })
+    ).json()) as Made & { webhookSecret?: string };
+    expect(made.webhookSecret).toMatch(/^whsec_/);
+    const agentId = made.externalAgent.agent.id;
+    const base = `/api/app/organizations/${orgId}/external-agents/${agentId}`;
+    // An admin and another member: neither, and nothing is sent.
+    for (const other of [admin, caio]) {
+      expect((await other(`${base}/webhook/secret`, { json: {} })).status).toBeGreaterThanOrEqual(403);
+      expect((await other(`${base}/test-wake`, { json: {} })).status).toBeGreaterThanOrEqual(403);
+    }
+    expect(bodies).toHaveLength(0);
+    const rotated = await bia(`${base}/webhook/secret`, { json: {} });
+    expect(rotated.status).toBe(200);
+    expect(((await rotated.json()) as { webhookSecret?: string }).webhookSecret).toMatch(/^whsec_/);
+    const tested = await bia(`${base}/test-wake`, { json: {} });
+    expect(tested.status).toBe(200);
+    expect(await tested.json()).toEqual({
+      results: [{ via: "webhook", host: "bot.example.com", status: 200, error: null }],
+    });
+    const sent = JSON.parse(bodies.at(-1)?.body ?? "{}") as { agent: unknown; wake: Record<string, unknown> };
+    expect(sent.agent).toEqual({ id: agentId });
+    expect(sent.wake.test).toBe(true);
+    expect(sent.wake.untrusted_snippet).toBeUndefined();
   });
 });

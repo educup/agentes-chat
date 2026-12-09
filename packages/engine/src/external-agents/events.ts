@@ -22,7 +22,7 @@ import { isLockTimeout } from "../errors";
 import { signWebhook } from "../integrations/webhook";
 import { assertPublicCallbackUrl, dispatchCallback, type ResolveHost } from "../net-guard";
 import { lockOrgMembers } from "../organizations";
-import { PermanentJobError } from "../outbox";
+import { BusyJobError, PermanentJobError } from "../outbox";
 import { accountInUse, standingRefusal } from "../standing";
 import { canonicalJson } from "../tools/json-schema";
 import {
@@ -34,7 +34,7 @@ import {
   wakeAgentRefusal,
 } from "./admission";
 import { type ExternalAgentPrincipal, personalOwnerActive, tokenPrincipal } from "./principal";
-import { AGENT_WAKE_EVENT, idsOnlyWake, type WakeView, wakeById } from "./wakes";
+import { AGENT_WAKE_EVENT, idsOnlyWake, WAKE_PARKED_RETRY_MS, type WakeView, wakeById } from "./wakes";
 
 const {
   agents,
@@ -572,6 +572,16 @@ export async function unsubscribeEvent(
   return { resultType: "complete" as const };
 }
 
+/**
+ * What an MCP event's `data` carries: the wake, or for a personal one ids only, as its webhook does (ADR 0283 §10): no
+ * words or names leave by POST. A test wake keeps `test`.
+ */
+async function eventData(db: Executor, agentId: string, view: WakeView & { test?: true }) {
+  const [agent] = await db.select({ scope: agents.scope }).from(agents).where(eq(agents.id, agentId));
+  if (agent?.scope !== "personal") return view;
+  return { ...idsOnlyWake(view), ...(view.test ? { test: true as const } : {}) };
+}
+
 /** A personal external agent whose credentials a rollback parked (`personal_agent_parked_credentials`, ADR 0283 §11). */
 async function parkedAgent(db: Executor, agentId: string) {
   const [row] = await db
@@ -599,13 +609,11 @@ export async function deliverWakeEvent(deps: EventDeps, subscriptionId: string, 
   const wake = await wakeById(deps.db, wakeId);
   if (!wake || wake.agentId !== found.agentId) return;
   const eventId = deliveryIdOf(found.id, wakeId);
-  // A personal one's event carries ids only, as its webhook does (ADR 0283 §10): no words or names leave by POST.
-  const [owner] = await deps.db.select({ scope: agents.scope }).from(agents).where(eq(agents.id, found.agentId));
   const body = JSON.stringify({
     eventId,
     name: found.name,
     timestamp: wake.view.created_at,
-    data: owner?.scope === "personal" ? idsOnlyWake(wake.view) : wake.view,
+    data: await eventData(deps.db, found.agentId, wake.view),
     cursor: null,
   });
   const secrets = await secretsOf(deps, found);
@@ -662,7 +670,8 @@ export async function deliverWakeEvent(deps: EventDeps, subscriptionId: string, 
     if (error instanceof WakeDispatchRefused) {
       if (error.reason === "changed") throw new Error("subscription refreshed while delivering");
       // Parked by a rollback (ADR 0283 §11): kept, and sent once its connection is back (the wake waits in its inbox).
-      if (error.reason === "parked") throw new Error("connection parked by a rollback");
+      // Handed back, no attempt spent: a rollback lasts as long as it lasts, until the wake itself is pruned.
+      if (error.reason === "parked") throw new BusyJobError("connection parked by a rollback", WAKE_PARKED_RETRY_MS);
       return;
     }
     if (isLockTimeout(error)) throw error;
@@ -826,7 +835,13 @@ export async function sendTestEvent(
     .where(eq(mcpEventSubscriptions.id, subscriptionId));
   if (!found || found.expiresAt <= new Date() || !found.active || !found.verifiedAt) return null;
   const eventId = `evt_${randomBytes(16).toString("base64url").slice(0, 22)}`;
-  const body = JSON.stringify({ eventId, name: found.name, timestamp: view.created_at, data: view, cursor: null });
+  const body = JSON.stringify({
+    eventId,
+    name: found.name,
+    timestamp: view.created_at,
+    data: await eventData(deps.db, found.agentId, view),
+    cursor: null,
+  });
   const secrets = await secretsOf(deps, found).catch(() => null);
   const url = new URL(found.url);
   const host = url.host;
@@ -878,18 +893,36 @@ export async function liveSubscriptionIds(db: Database, agentId: string): Promis
  * what an MCP event's `data` and the default webhook body's `wake` carry, with `test` on a test wake.
  */
 export function wakeJsonSchema(publicUrl: string) {
+  const common = ["wake_id", "reason", "message_id", "conversation_id", "conversation_kind", "author", "created_at"];
   return {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: `${publicUrl.replace(/\/+$/, "")}/api/external-agents/wake.schema.json`,
     title: "agent.wake",
     ...WAKE_PAYLOAD_SCHEMA,
     description:
-      "Why an external agent was woken: the data of an agent.wake MCP event, and the wake of its webhook's default body. A personal agent's carries ids only: no conversation_name, untrusted_snippet, author name or consultation.from.",
+      "Why an external agent was woken: the data of an agent.wake MCP event, and the wake of its webhook's default body. Two variants: a workspace agent's wake, with the words and names; a personal agent's (ADR 0283), ids only.",
     properties: {
       ...WAKE_PAYLOAD_SCHEMA.properties,
       test: { type: "boolean", description: "A test wake sent from its settings: no message to answer" },
     },
-    required: ["wake_id", "reason", "message_id", "conversation_id", "conversation_kind", "author", "created_at"],
+    oneOf: [
+      {
+        title: "A workspace agent's wake",
+        required: [...common, "untrusted_snippet"],
+        properties: { author: { required: ["type", "id", "name"] } },
+      },
+      {
+        title: "A personal agent's wake: ids only",
+        description:
+          "No conversation_name, untrusted_snippet, author name or consultation.from: read them through /mcp (read_thread), which checks again.",
+        required: common,
+        not: { anyOf: [{ required: ["untrusted_snippet"] }, { required: ["conversation_name"] }] },
+        properties: {
+          author: { required: ["type", "id"], not: { required: ["name"] } },
+          consultation: { not: { required: ["from"] } },
+        },
+      },
+    ],
   };
 }
 
