@@ -74,7 +74,13 @@ function OwnerCard({ view }: { view: JevKey }) {
             <GroupedRow key={id} label={t("jev.gateway.fallback", { position: index + 1 })} sub={id} subLines={2} />
           ))}
         {!editing && view.source !== "env" && (
-          <GroupedRow label={t(view.source ? "common.edit" : "jev.setUp")} onPress={() => setEditing(true)} />
+          <GroupedRow
+            label={t(view.source ? "common.edit" : "jev.setUp")}
+            onPress={() => {
+              check.reset();
+              setEditing(true);
+            }}
+          />
         )}
         {!editing && fromSettings && view.state === "no_credit" && (
           <GroupedRow label={t("jev.checkAgain")} disabled={check.isPending} onPress={() => check.mutate()} />
@@ -92,6 +98,13 @@ function OwnerCard({ view }: { view: JevKey }) {
           />
         )}
       </GroupedList>
+      {view.source && check.error && (
+        <GroupedFooter>
+          <Text variant="footnote" tone="danger" accessibilityLiveRegion="polite">
+            {errorText(t, check.error)}
+          </Text>
+        </GroupedFooter>
+      )}
       {month && <GroupedFooter>{month}</GroupedFooter>}
       {editing && <JevForm view={view} close={() => setEditing(false)} />}
     </>

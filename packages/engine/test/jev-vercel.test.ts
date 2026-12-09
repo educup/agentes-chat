@@ -7,6 +7,7 @@ import {
   createJevRouterStrategy,
   createLocalKeyWrapper,
   type JudgeRequest,
+  jevStateOf,
   routeChain,
 } from "../src";
 import { type Fixture, SECRET, setup } from "./fixtures";
@@ -42,6 +43,8 @@ function fakeGateway() {
     answerOverrides: {} as Record<string, unknown>,
     noConfidence: false,
     served: undefined as string | undefined,
+    servedHeader: undefined as string | undefined,
+    servedBody: undefined as string | undefined,
   };
   const handle = async (url: string, init?: BunFetchRequestInit) => {
     const headers = new Headers(init?.headers);
@@ -83,27 +86,31 @@ function fakeGateway() {
         },
         { status: fake.status },
       );
-    return Response.json({
-      answers: Object.fromEntries(
-        questions.map(([id, q]) => [
-          id,
-          fake.answerOverrides[id] ??
-            (q.type === "noul"
-              ? { noul: 0.91 }
-              : q.type === "box"
-                ? { box: { top: 0.1, left: 0.2, bottom: 0.3, right: 0.4 }, confidence: 0.9 }
-                : q.type === "score"
-                  ? { score: 0.5, confidence: 0.9, probabilities: { "0": 0.5, "1": 0.5 } }
-                  : {
-                      choice: Object.keys(q.criteria ?? {})[0],
-                      confidence: fake.noConfidence ? 0 : 0.9,
-                      probabilities: fake.noConfidence ? {} : { [Object.keys(q.criteria ?? {})[0] ?? ""]: 0.9 },
-                    }),
-        ]),
-      ),
-      usage: { input_tokens: 30, output_tokens: 2 },
-      provider_metadata: { gateway: { routing: { canonicalSlug: fake.served ?? body.model }, cost: "0.000010" } },
-    });
+    return Response.json(
+      {
+        ...(fake.servedBody ? { model: fake.servedBody } : {}),
+        answers: Object.fromEntries(
+          questions.map(([id, q]) => [
+            id,
+            fake.answerOverrides[id] ??
+              (q.type === "noul"
+                ? { noul: 0.91 }
+                : q.type === "box"
+                  ? { box: { top: 0.1, left: 0.2, bottom: 0.3, right: 0.4 }, confidence: 0.9 }
+                  : q.type === "score"
+                    ? { score: 0.5, confidence: 0.9, probabilities: { "0": 0.5, "1": 0.5 } }
+                    : {
+                        choice: Object.keys(q.criteria ?? {})[0],
+                        confidence: fake.noConfidence ? 0 : 0.9,
+                        probabilities: { [Object.keys(q.criteria ?? {})[0] ?? ""]: 0.9 },
+                      }),
+          ]),
+        ),
+        usage: { input_tokens: 30, output_tokens: 2 },
+        provider_metadata: { gateway: { routing: { canonicalSlug: fake.served ?? body.model }, cost: "0.000010" } },
+      },
+      fake.servedHeader ? { headers: { "x-ai-gateway-decision-fallback-final-model": fake.servedHeader } } : {},
+    );
   };
   return Object.assign(fake, { fetch: handle as unknown as typeof fetch });
 }
@@ -252,6 +259,12 @@ test("gateway model refusals and invalid keys leave the previous settings in pla
   gateway.status = 402;
   expect((await key.check()).state).toBe("no_credit");
   expect(await key.key()).toBeNull();
+  gateway.status = 503;
+  await expect(key.check()).rejects.toMatchObject({ code: "jev_gateway_check_unavailable" });
+  expect((await key.view()).state).toBe("no_credit");
+  expect(await key.key()).toBeNull();
+  gateway.status = 200;
+  expect((await key.check()).state).toBe("ok");
   expect(gateway.posts[0]?.providerOptions.gateway).toEqual({ only: ["openai"] });
 });
 
@@ -432,4 +445,94 @@ test("Bun's wire headers are exact and its verbose mode cannot log gateway reque
   } finally {
     server.stop(true);
   }
+});
+
+test("routing falls through on empty or incomplete probabilities and accepts zero", async () => {
+  const f = await setup();
+  fixture = f;
+  const gateway = fakeGateway();
+  const key = makeKey(f, gateway.fetch);
+  await key.save(KEY, f.owner.id, undefined, { model: JEV, fallbacks: [] });
+  const jev = createJevRouterStrategy({ key, fetch: gateway.fetch, recordUsage: async () => {} });
+  const chain = routeChain([jev, { name: "next", decide: async () => ({ agents: [] }) }]);
+
+  gateway.answerOverrides = { social: { choice: "none", confidence: 0.9, probabilities: {} } };
+  expect((await chain.decide(routingInput(f))).strategy).toBe("next");
+  // The other probability belongs to a real choice, but the selected choice must also have a value.
+  const input = routingInput(f);
+  input.candidates.push({ agentId: "another", handle: "other", name: "Other", role: "Help", about: "" });
+  gateway.answerOverrides = {
+    best_agent: { choice: "helper", confidence: 0.9, probabilities: { other: 1 } },
+  };
+  expect((await chain.decide(input)).strategy).toBe("next");
+
+  gateway.answerOverrides = {
+    best_agent: { choice: "helper", confidence: 0.9, probabilities: { helper: 0, other: 1 } },
+  };
+  expect((await chain.decide(input)).strategy).toBe("jev");
+
+  const judge = createJevJudge({ key, gateway: f.gateway, fetch: gateway.fetch });
+  const request = {
+    orgId: f.org.id,
+    kind: "typed",
+    state: {},
+    questions: { result: { type: "score", instructions: "", criteria: ["None", "Some", "All"] } },
+  } satisfies JudgeRequest;
+  gateway.answerOverrides = { result: { score: 0.5, probabilities: {} } };
+  await expect(judge.ask(request)).rejects.toThrow("invalid decision answers");
+  gateway.answerOverrides = { result: { score: 0.5, probabilities: { "0": 0.5, "1": 0.5, "2": 0 } } };
+  expect((await judge.ask(request)).result).toMatchObject({ score: 0.5, probabilities: { "2": 0 } });
+});
+
+test("a model outside the eligible chain is refused even for an uncalibrated or vision judgment", async () => {
+  const f = await setup();
+  fixture = f;
+  const gateway = fakeGateway();
+  const key = makeKey(f, gateway.fetch);
+  await key.save(KEY, f.owner.id, undefined, { model: JEV, fallbacks: [PRIMARY, VISION] });
+
+  const judge = createJevJudge({ key, gateway: f.gateway, fetch: gateway.fetch });
+  const request = {
+    orgId: f.org.id,
+    kind: "typed",
+    state: {},
+    questions: { result: { type: "noul", instructions: "", criteria: { true: "Yes", false: "No" } } },
+  } satisfies JudgeRequest;
+  gateway.served = LANGUAGE;
+  await expect(judge.ask(request)).rejects.toMatchObject({ code: "jev_model_refused" });
+  gateway.served = undefined;
+  gateway.servedHeader = JEV;
+  gateway.servedBody = LANGUAGE;
+  await expect(judge.ask(request)).rejects.toMatchObject({ code: "jev_model_refused" });
+  gateway.servedBody = undefined;
+  gateway.servedHeader = undefined;
+
+  const vision = {
+    ...request,
+    state: { image: "screen" },
+    questions: { result: { type: "box", instructions: "" } },
+    images: { screen: { data: "ZmFrZQ==", format: "png" } },
+  } satisfies JudgeRequest;
+  gateway.served = PRIMARY;
+  await expect(judge.ask(vision)).rejects.toMatchObject({ code: "jev_model_refused" });
+  gateway.served = VISION;
+  expect((await judge.ask(vision)).result?.box).toEqual({ top: 0.1, left: 0.2, bottom: 0.3, right: 0.4 });
+});
+
+test("only explicit credit and authentication errors change the gateway key's health", () => {
+  expect(
+    jevStateOf(400, { error_type: "validation_error", message: "Question asks about billing" }, "vercel"),
+  ).toBeNull();
+  expect(jevStateOf(403, { error: { type: "model_not_allowed", message: "Model restricted" } }, "vercel")).toBeNull();
+  expect(jevStateOf(403, { error: { message: "Forbidden" } }, "vercel")).toBeNull();
+  expect(jevStateOf(403, { error_type: "authentication_error", message: "Authentication failed" }, "vercel")).toBe(
+    "invalid",
+  );
+  expect(jevStateOf(403, { error: { type: "invalid_api_key" } }, "vercel")).toBe("invalid");
+  expect(jevStateOf(401, undefined, "vercel")).toBe("invalid");
+  expect(jevStateOf(402, undefined, "vercel")).toBe("no_credit");
+  expect(jevStateOf(403, { error: { type: "quota_for_entity_exceeded" } }, "vercel")).toBe("no_credit");
+  expect(jevStateOf(400, { error_type: "insufficient_credits" }, "vercel")).toBe("no_credit");
+  expect(jevStateOf(429, { error: { type: "quota_for_entity_exceeded" } }, "vercel")).toBe("rate_limited");
+  expect(jevStateOf(503, { error: { type: "authentication_error" } }, "vercel")).toBe("down");
 });

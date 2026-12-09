@@ -147,10 +147,23 @@ const KEY_SHAPE = /^[\x21-\x7E]+$/;
  * for an account out of credit, so both 402 and credit words in the body count: TypeSafe's `detail`, OpenRouter's
  * `error.message`. Through OpenRouter (`via`), a 403 is also a key past its own spending limit (out of credit) or input
  * its moderation flagged (the request's fault), and a 404 an outage: its alpha route or Jev's name there moved, and
- * every call would fail the same way.
+ * every call would fail the same way. Vercel uses the HTTP status and structured error types for key health.
  */
 export function jevStateOf(status: number, body?: unknown, via: JevVia = "typesafe"): JevState | null {
   if (status >= 200 && status < 300) return "ok";
+  if (via === "vercel") {
+    if (status === 429) return "rate_limited";
+    if (status >= 500) return "down";
+    if (status === 401) return "invalid";
+    if (status === 402) return "no_credit";
+    if (status < 400 || status === 408) return null;
+
+    const error = body as { error_type?: unknown; error?: { type?: unknown } } | null;
+    const code = error?.error?.type ?? error?.error_type;
+    if (code === "insufficient_credits" || code === "quota_for_entity_exceeded") return "no_credit";
+    if (status === 403 && (code === "authentication_error" || code === "invalid_api_key")) return "invalid";
+    return null;
+  }
   const b = body as
     | { detail?: { error_type?: unknown; message?: unknown } | string; error?: { message?: unknown } }
     | null
@@ -159,13 +172,7 @@ export function jevStateOf(status: number, body?: unknown, via: JevVia = "typesa
   const words = `${typeof detail === "string" ? detail : `${detail?.error_type ?? ""} ${detail?.message ?? ""}`} ${
     typeof b?.error?.message === "string" ? b.error.message : ""
   }`;
-  if (via === "vercel") {
-    if (status === 408) return null;
-    if (status === 429) return "rate_limited";
-    if (status >= 500) return "down";
-  }
   if (status === 402 || CREDIT_WORDS.test(words)) return "no_credit";
-  if (via === "vercel" && status === 403 && /flagged|moderation|content.policy/i.test(words)) return null;
   if (via === "openrouter") {
     if (status === 403 && /key limit/i.test(words)) return "no_credit";
     if (status === 403 && /flagged|moderation/i.test(words)) return null;
@@ -264,21 +271,23 @@ async function systemOne(target: JevTarget, call: JevCall) {
     const meta = (
       body as { provider_metadata?: { gateway?: { cost?: unknown; routing?: { canonicalSlug?: string } } } } | null
     )?.provider_metadata?.gateway;
-    const served =
-      res.headers.get("x-ai-gateway-decision-fallback-final-model") ?? meta?.routing?.canonicalSlug ?? named?.model;
+    const reportedModels = [
+      res.headers.get("x-ai-gateway-decision-fallback-final-model"),
+      meta?.routing?.canonicalSlug,
+      named?.model,
+    ].filter((id) => id !== null && id !== undefined);
+    const served = reportedModels[0];
+    const outsideChain = reportedModels.some((id) => !chain.includes(id));
     const cost = typeof meta?.cost === "string" && meta.cost.trim() ? Number(meta.cost) : meta?.cost;
-    const answers = gatewayAnswersOf(questions, named?.answers);
+    const answers = outsideChain ? [] : gatewayAnswersOf(questions, named?.answers);
     if (!named || !answers) state = "down";
     else {
       named.model = typeof served === "string" && DECISION_MODEL_ID.test(served) ? served : chain[0];
       // Zero cost is authoritative. A missing cost must not be priced as if TypeSafe answered.
       named.usage = { ...named.usage, cost: typeof cost === "number" && Number.isFinite(cost) && cost >= 0 ? cost : 0 };
       refused =
-        answers.some((answer) => answer.type === "refusal") ||
-        Boolean(
-          call.calibrated &&
-            ((served !== undefined && !chain.includes(served)) || answers.some((answer) => answer.confidence === 0)),
-        );
+        outsideChain ||
+        answers.some((answer) => answer.type === "refusal" || (call.calibrated && answer.confidence === 0));
     }
   }
   const seconds = Number(res.headers.get("retry-after"));
@@ -334,11 +343,11 @@ async function checkTarget(target: JevTarget, options: Pick<JevCall, "fetch" | "
     calibrated: true,
     waitForCatalog: true,
   });
-  if (
-    target.via === "vercel" &&
-    (result.refused || (result.status >= 400 && result.status !== 408 && result.state === null))
-  ) {
-    throw jevModelRefused();
+  if (target.via === "vercel") {
+    if (result.refused || (result.status >= 400 && result.status !== 408 && result.state === null))
+      throw jevModelRefused();
+    if (result.state !== "ok" && result.state !== "invalid" && result.state !== "no_credit")
+      throw jevGatewayCheckUnavailable();
   }
   return result.state ?? "unchecked";
 }
@@ -518,7 +527,6 @@ export function createJevKey(deps: {
       const target = openTarget(secret);
       const checked = await checkTarget(target, tsa);
       if (checked === "invalid") throw invalidError(via);
-      if (gateway && checked !== "ok" && checked !== "no_credit") throw jevGatewayCheckUnavailable();
       const values = {
         ...(await sealSecret(deps.keyWrapper, secret, AAD)),
         keyHint: key.slice(-4),

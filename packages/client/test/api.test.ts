@@ -858,3 +858,19 @@ describe("the first agents my own AI proposed (ADR 0264)", () => {
     expect(JSON.parse(String(calls[0]?.init.body))).toEqual({ agentId: "a2", replace: "a1" });
   });
 });
+
+test("rechecking Jev uses a JSON write and keeps the retryable server error", async () => {
+  const { fetch, calls } = fakeFetch({
+    "POST /api/app/jev/check": {
+      status: 503,
+      body: { error: { code: "jev_gateway_check_unavailable", message: "Try again" } },
+    },
+  });
+
+  await expect(createHttpApi({ fetch }).system.checkJev()).rejects.toMatchObject({
+    status: 503,
+    code: "jev_gateway_check_unavailable",
+  });
+  expect(calls[0]?.init.body).toBe("{}");
+  expect(new Headers(calls[0]?.init.headers).get("content-type")).toBe("application/json");
+});

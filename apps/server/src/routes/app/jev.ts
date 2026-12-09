@@ -77,6 +77,13 @@ const WRITES = { limit: 10, windowMs: 60_000 };
 const notFound = "404 for everyone but the installation's pinned owner (ADR 0073), and on agentes.chat itself.";
 const tooMany = { 429: errorResponse("Too many tries (`rate_limited`)") };
 
+const jevUnavailable = errorResponse(
+  "Model list or key check unavailable (`jev_models_unavailable`, `jev_gateway_check_unavailable`)",
+);
+
+const jevErrorStatus = (code: string) =>
+  code === "jev_models_unavailable" || code === "jev_gateway_check_unavailable" ? 503 : 422;
+
 /** The installation's Jev key (ADR 0073): only its pinned owner, and never on agentes.chat's own servers. */
 export function jevRoutes(deps: AppDeps) {
   const { db, config } = deps;
@@ -182,9 +189,7 @@ export function jevRoutes(deps: AppDeps) {
         return c.json(await withMonth(await jev.save(apiKey, user.id, from, gateway)), 200);
       } catch (error) {
         if (error instanceof ValidationError) {
-          const status =
-            error.code === "jev_models_unavailable" || error.code === "jev_gateway_check_unavailable" ? 503 : 422;
-          return apiError(c, status, error.code, error.message);
+          return apiError(c, jevErrorStatus(error.code), error.code, error.message);
         }
         throw error;
       }
@@ -197,15 +202,27 @@ export function jevRoutes(deps: AppDeps) {
       path: "/jev/check",
       tags,
       summary: "Check the Jev key again, with its decision provider",
-      description: `${notFound} An answer that says nothing about the key (a limit, an outage) leaves its state as it was.`,
+      description: `${notFound} An inconclusive gateway probe returns a retryable error and leaves the key and its state as they were.`,
       security,
-      responses: { 200: json(Jev), 401: errors[401], 404: errors[404], ...tooMany },
+      responses: {
+        200: json(Jev),
+        401: errors[401],
+        404: errors[404],
+        422: errorResponse("The gateway decision model was refused"),
+        503: jevUnavailable,
+        ...tooMany,
+      },
     }),
     async (c) => {
       const user = c.get("user");
       const jev = await ownerOnly(user.id);
       if (!(await allowed(user.id))) return apiError(c, 429, "rate_limited", "Too many tries. Wait a minute.");
-      return c.json(await withMonth(await jev.check()), 200);
+      try {
+        return c.json(await withMonth(await jev.check()), 200);
+      } catch (error) {
+        if (error instanceof ValidationError) return apiError(c, jevErrorStatus(error.code), error.code, error.message);
+        throw error;
+      }
     },
   );
 

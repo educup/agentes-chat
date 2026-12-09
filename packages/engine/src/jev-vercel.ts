@@ -95,10 +95,10 @@ function inRange(value: unknown, min: number, max: number): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= min && value <= max;
 }
 
-function probabilitiesOf(value: unknown, choices: ReadonlySet<string>) {
-  return (
-    record(value) && Object.entries(value).every(([key, probability]) => choices.has(key) && inRange(probability, 0, 1))
-  );
+function probabilitiesOf(value: unknown, choices: ReadonlySet<string>): value is DecisionAnswer {
+  if (!record(value)) return false;
+  const entries = Object.entries(value);
+  return entries.length > 0 && entries.every(([key, probability]) => choices.has(key) && inRange(probability, 0, 1));
 }
 
 /** Check the fields that the router and judge use before either can interpret missing numbers as zero. */
@@ -125,7 +125,8 @@ function matchesQuestion(question: JudgeQuestion, answer: DecisionAnswer) {
       return (
         typeof answer.choice === "string" &&
         choices.has(answer.choice) &&
-        probabilitiesOf(answer.probabilities, choices)
+        probabilitiesOf(answer.probabilities, choices) &&
+        Object.hasOwn(answer.probabilities, answer.choice)
       );
     }
     case "score": {

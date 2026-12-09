@@ -798,7 +798,7 @@ function useJevChange<T>(change: (api: ApiClient, input: T) => Promise<JevKey>, 
   });
 }
 export const useSaveJevKey = () => useJevChange((api, input: JevKeyInput) => api.system.saveJev(input), true);
-export const useCheckJevKey = () => useJevChange<void>((api) => api.system.checkJev());
+export const useCheckJevKey = () => useJevChange<void>((api) => api.system.checkJev(), true);
 export const useRemoveJevKey = () => useJevChange<void>((api) => api.system.removeJev());
 
 /** The installation's GIPHY key (ADR 0091): `null` for everyone but its owner on a self-hosted server. */

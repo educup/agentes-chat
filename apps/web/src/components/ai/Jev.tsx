@@ -318,6 +318,7 @@ function JevCard({ routing }: { routing?: AiRouting["by"] }) {
   // The workspace's key is offered unless it is the one being replaced (one refused, say).
   const offered = steps === "replace" && workspaceKey?.keyHint === view.hint ? undefined : workspaceKey;
   const open = (kind: "set" | "replace") => {
+    check.reset();
     // Replacing keeps where it is paid; a first key starts where a key is ready.
     setVia(kind === "replace" ? (view.via ?? "typesafe") : workspaceKey ? "openrouter" : "typesafe");
     setPaste(false);
@@ -566,6 +567,11 @@ function JevCard({ routing }: { routing?: AiRouting["by"] }) {
                   </span>
                 )}
                 {note && <SettingNote icon={view.state === "ok" ? "info" : "alert"}>{codeAndBold(note)}</SettingNote>}
+                {check.error && (
+                  <SettingNote icon="alert" live>
+                    {errorText(t, check.error)}
+                  </SettingNote>
+                )}
               </span>
               {actions && (
                 <span className={vercel ? "ac-acts jev-gateway-actions" : "ac-acts ac-captail"}>{actions}</span>

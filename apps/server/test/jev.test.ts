@@ -327,4 +327,17 @@ test("the owner can list native gateway models and save or edit an ordered chain
     gateway: { model: fallback, fallbacks: [model] },
     state: "ok",
   });
+  const check = () => owner("/api/app/jev/check", { json: {} });
+  probeStatus = 402;
+  expect(await (await check()).json()).toMatchObject({ state: "no_credit" });
+  probeStatus = 503;
+  const unavailable = await check();
+  expect(unavailable.status).toBe(503);
+  expect(await unavailable.json()).toMatchObject({ error: { code: "jev_gateway_check_unavailable" } });
+  expect(await (await owner("/api/app/jev")).json()).toMatchObject({
+    gateway: { model: fallback, fallbacks: [model] },
+    state: "no_credit",
+  });
+  probeStatus = 200;
+  expect(await (await check()).json()).toMatchObject({ state: "ok" });
 });

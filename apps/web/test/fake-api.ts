@@ -500,6 +500,7 @@ export interface FakeState {
    * `rate_limited`: the server's limit answers the first try (429), and the next one goes through.
    */
   jevVerdicts?: Record<string, "invalid" | "no_credit" | "rate_limited">;
+  jevCheckError?: ApiError;
   /**
    * `system.gifKey`: the installation's GIPHY key (ADR 0091); unset = I'm not its owner on a self-hosted server
    * (null). Saving one makes GIFs available here (`media.gifsAvailable`), removing it takes them away.
@@ -1712,6 +1713,7 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
       },
       checkJev: async () => {
         log("system.checkJev");
+        if (state.jevCheckError) throw state.jevCheckError;
         if (!state.jev) throw new ApiError(404, "not_found", "Not found");
         return state.jev;
       },

@@ -3,7 +3,7 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import type { AiStatus, JevKey } from "@agenteschat/client";
+import { type AiStatus, ApiError, type JevKey } from "@agenteschat/client";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { createFakeApi, OPENROUTER_KEY, ORG_ID, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
@@ -557,4 +557,23 @@ test("an out-of-credit gateway key shows the model chain and recovery actions", 
   expect(jev.getByRole("button", { name: "Editar" })).toBeTruthy();
   expect(jev.getByRole("button", { name: "Apagar" })).toBeTruthy();
   expect(jev.getByRole("button", { name: "Verificar de novo" })).toBeTruthy();
+});
+
+test("a failed gateway recheck explains that it can be retried and keeps the key and its current health", async () => {
+  const gateway = { model: "openai/gpt-6-luna-decisions", fallbacks: [] };
+  const { state } = await open({
+    jev: { ...ON, via: "vercel", state: "no_credit", gateway },
+    jevCheckError: new ApiError(503, "jev_gateway_check_unavailable", "Unavailable"),
+  });
+
+  const check = () => within(card()).getByRole("button", { name: "Verificar de novo" });
+  await click(check(), 6);
+  const error = "Não foi possível verificar a chave. Tente de novo.";
+  expect(within(card()).getByText(error)).toBeTruthy();
+  expect(state.jev).toMatchObject({ gateway, state: "no_credit", hint: ON.hint });
+
+  state.jevCheckError = undefined;
+  await click(check(), 6);
+  expect(within(card()).queryByText(error)).toBeNull();
+  expect(calls(state, "system.checkJev")).toHaveLength(2);
 });
