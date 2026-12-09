@@ -152,6 +152,10 @@ describe("a personal agent's scope (ADR 0283 §1, §2)", () => {
     expect(await codeOf(updateAgent(f.db, bruno.id, f.org.id, dot.id, { ownerUserId: f.owner.id }))).toBe("forbidden");
     // Its owner renames it.
     expect((await updateAgent(f.db, bruno.id, f.org.id, dot.id, { name: "Dottie" })).name).toBe("Dottie");
+    // And changes its look (ADR 0283 §2); an admin doesn't.
+    const look = { color: "teal" as const };
+    expect((await updateAgent(f.db, bruno.id, f.org.id, dot.id, { appearance: look })).appearance).toMatchObject(look);
+    expect(await codeOf(updateAgent(f.db, f.owner.id, f.org.id, dot.id, { appearance: look }))).toBe("forbidden");
     // The check constraint holds even a write that skips the code.
     const widened = f.db.execute(sql`update agents set audience_mode = 'everyone' where id = ${dot.id}::uuid`);
     expect(await widened.then(() => "saved").catch(() => "refused")).toBe("refused");
