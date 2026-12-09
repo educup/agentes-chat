@@ -164,7 +164,7 @@ test("the owner takes back the plan a person gave the right hand: that person's 
 });
 
 test("a line retimed to its plan's reset keeps a run's wake for its agent's new account where it was", async () => {
-  const { fx, bia, lodi, parkedIn } = await world();
+  const { fx, machineId, bia, lodi, parkedIn } = await world();
   const parked = await parkedIn(bia.id, ANAS);
   const [run] = await fx.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, parked));
   const waitId = String((run?.transcript as { waitingForBrain?: { waitId: string } } | null)?.waitingForBrain?.waitId);
@@ -178,11 +178,20 @@ test("a line retimed to its plan's reset keeps a run's wake for its agent's new 
   await wakeAgentUsageWaits(fx.db, fx.org.id, lodi.id);
   const [woken] = await switchedWakes(fx, parked);
   const reset = new Date(Date.now() + 4 * 24 * 3600_000);
-  await retimeLine(fx.db, [parked], () => reset, reset.toISOString());
+  const resetKey = usageWaitKey({ code: "plan_limit", machineId, kind: "claude_code", accountId: BIAS });
+  await retimeLine(fx.db, [parked], () => reset, { at: reset.toISOString(), key: resetKey });
   const jobs = await fx.db.select().from(schema.outbox);
   const timer = jobs.find((j) => j.dedupeKey === `agent_run.execute:${parked}:usage:${waitId}`);
   expect(timer?.nextAttemptAt.getTime()).toBe(reset.getTime());
   expect((await switchedWakes(fx, parked))[0]?.nextAttemptAt.getTime()).toBe(woken?.nextAttemptAt.getTime());
+  const waiting = async () => {
+    const [row] = await fx.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, parked));
+    return row?.transcript as { waitingForBrain?: Record<string, unknown> } | null | undefined;
+  };
+  expect((await waiting())?.waitingForBrain).toMatchObject({ resetsAt: reset.toISOString(), resetKey });
+  await retimeLine(fx.db, [parked], () => reset);
+  expect((await waiting())?.waitingForBrain).not.toHaveProperty("resetKey");
+  expect((await waiting())?.waitingForBrain).not.toHaveProperty("resetsAt");
 });
 
 test("the migration: a brain-change wake a retime pushed to a reset is due now; one queued for now stays", async () => {

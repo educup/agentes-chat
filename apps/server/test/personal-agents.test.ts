@@ -1089,6 +1089,7 @@ privacy("shared usage queues hide protected named and own plan readings", async 
     .returning();
   if (!run) throw new Error("Missing shared wait");
   for (const login of [accountId, "own"]) {
+    const waitKey = `plan:${machineId}:claude_code:${login}`;
     await recordPlanUsage(t.db, {
       orgId: w.orgId,
       agentId: id,
@@ -1104,7 +1105,7 @@ privacy("shared usage queues hide protected named and own plan readings", async 
       .update(schema.agentRuns)
       .set({
         transcript: {
-          waitingForBrain: { code: "plan_limit", waitKey: `plan:${machineId}:claude_code:${login}`, resetsAt },
+          waitingForBrain: { code: "plan_limit", waitKey, resetKey: waitKey, resetsAt, since: 2 },
         },
       })
       .where(eq(schema.agentRuns.id, run.id));
@@ -1116,6 +1117,37 @@ privacy("shared usage queues hide protected named and own plan readings", async 
     compare(mine, other, at);
     compare(mine, other, resetsAt);
   }
+
+  // The head is a budget wait without a date. A protected plan is next, followed by a visible budget date.
+  const visibleReset = "2060-06-01T00:00:00.000Z";
+  for (const [since, end] of [
+    [1, undefined],
+    [3, visibleReset],
+  ] as const) {
+    const message = await insertMessage(t.db, {
+      orgId: w.orgId,
+      channelId: w.channelId,
+      author: { type: "person", userId: agent.ownerUserId },
+      body: "Budget wait",
+    });
+    await t.db.insert(schema.agentRuns).values({
+      orgId: w.orgId,
+      agentId: w.agentId,
+      channelId: w.channelId,
+      threadRootId: message.id,
+      triggerMessageId: message.id,
+      trigger: "mention",
+      hop: 1,
+      status: "waiting_input",
+      transcript: { waitingForBrain: { code: "budget", waitKey: `budget:${w.agentId}`, since, resetsAt: end } },
+    });
+  }
+  const path = `/agents/${w.agentId}/usage-queue`;
+  const mine = await (await w.bruno(path)).json();
+  const other = await (await w.owner(path)).json();
+  expect(mine).toMatchObject({ reason: "budget", resetsAt });
+  expect(other).toMatchObject({ reason: "budget", resetsAt: visibleReset });
+  compare(mine, other, resetsAt);
 });
 
 privacy("wiki bulk purge audit keeps public titles and strips restricted and legacy titles", async (compare) => {

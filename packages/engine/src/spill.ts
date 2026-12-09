@@ -126,7 +126,7 @@ export interface AccountSwitch {
 /** Where `nextAccountPlan` landed: the plan on the next account, else how many accounts are all limited and the first reset. */
 export type NextAccount =
   | { plan: BrainPlan; lentBy: string | null; lenderName?: string }
-  | { plan: null; chain: number; resetsAt?: string };
+  | { plan: null; chain: number; resetsAt?: string; resetAccountId?: string };
 
 type SeatRow = { id: string; email: string | null; providerOrgId: string | null };
 /** Two logins of one seat share its limits (`sameAccountWhere`): one email, in the same Claude organization when both know it. */
@@ -216,7 +216,7 @@ export async function nextAccountPlan(
   const triedRows = rows.filter((r) => tried.includes(r.id));
   const now = Date.now();
   const chain: SeatRow[] = [];
-  let earliest: number | null = null;
+  let earliest: { at: number; accountId: string } | null = null;
   for (const r of rows) {
     const account: BrainAccount = { id: r.id, label: accountDisplayName(r), status: "active" };
     const usage = (r.usage as PlanUsage | null) ?? null;
@@ -226,7 +226,7 @@ export async function nextAccountPlan(
     if (limited || tried.includes(r.id)) {
       if (!chain.some((c) => sameSeat(c, r))) chain.push(r);
       const at = Date.parse(why?.resetsAt ?? "");
-      if (limited && at > now && (earliest === null || at < earliest)) earliest = at;
+      if (limited && at > now && (!earliest || at < earliest.at)) earliest = { at, accountId: r.id };
     }
     if (why || tried.includes(r.id) || triedRows.some((t) => sameSeat(t, r))) continue;
     if (options.room && !options.room(usage, r.id)) continue;
@@ -246,7 +246,7 @@ export async function nextAccountPlan(
   return {
     plan: null,
     chain: chain.length,
-    ...(earliest !== null ? { resetsAt: new Date(earliest).toISOString() } : {}),
+    ...(earliest ? { resetsAt: new Date(earliest.at).toISOString(), resetAccountId: earliest.accountId } : {}),
   };
 }
 

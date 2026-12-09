@@ -150,6 +150,12 @@ const behaviors: Record<string, Behavior> = {
     title: "shared usage queues hide protected named and own plan readings",
     ...coversRoutes({ [get("agents/{agentId}/usage-queue")]: "canReadPlanQuota" }),
   },
+  "queue-chain-reset": {
+    ownerComparison: true,
+    file: "packages/engine/test/next-account.test.ts",
+    title: "a chain reset is visible only to readers of the account that supplied it",
+    ...coversRoutes({ [get("agents/{agentId}/usage-queue")]: "canReadPlanQuota" }),
+  },
   "wiki-purge-audit": {
     ownerComparison: true,
     file: server,

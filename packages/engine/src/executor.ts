@@ -868,6 +868,8 @@ export interface Transcript {
     source?: "plan" | "budget";
     /** When the limit resets, when known (Rotinas says "Pausada até…"; `until` is later by the stagger). */
     resetsAt?: string;
+    /** The plan sign-in whose quota supplied `resetsAt`. It can differ from the sign-in this run queues on. */
+    resetKey?: string;
     /** A usage wait's: when its conversation first paused (`usageWait.since`), its place in line (`usageWaitPlace`). */
     since?: number;
     /** When this wait began (ms): the claim that resumes it profiles the wait from here (`room_wait` for room, else `waits`). */
@@ -4746,13 +4748,13 @@ async function executeRunInner(
     if (u.code === "plan_limit") {
       const all = next && !next.plan && next.chain > 1 ? next : null;
       if (all && t.accountMove && !onlyThisComputer) await leaveMovedAccount();
-      const resetsAt = [u.resetsAt, all?.resetsAt]
-        .filter((at): at is string => Boolean(at))
-        .sort((a, b) => Date.parse(a) - Date.parse(b))[0];
+      const chainReset = all?.resetsAt && (!u.resetsAt || Date.parse(all.resetsAt) < Date.parse(u.resetsAt));
+      const resetsAt = chainReset ? all?.resetsAt : u.resetsAt;
       await waitForUsage({
         code: "plan_limit",
         message: u.message,
         ...(resetsAt ? { resetsAt } : {}),
+        ...(chainReset && all?.resetAccountId ? { resetAccountId: all.resetAccountId } : {}),
         ...(u.scope ? { scope: u.scope } : {}),
         ...(all ? { chain: all.chain } : {}),
       });
@@ -5301,6 +5303,8 @@ async function executeRunInner(
     code: "plan_limit" | "budget" | "usage_pause";
     message: string;
     resetsAt?: string;
+    /** When the reset came from another account on this computer. */
+    resetAccountId?: string;
     /** A budget wall made only of other runs' reservations: looked at again soon (the ladder), quietly. */
     soon?: boolean;
     /** Long work paused near a limit (ADR 0118): on what, how far along, and the plan's window. */
@@ -5324,10 +5328,16 @@ async function executeRunInner(
     // Its place in line: by when its conversation first paused, so parking again never moves it back.
     const line = await usageWaitPlace(db, run, key, wait.since, budget ? null : (plan.model ?? ""));
     let at = budget ? (u.soon ? Number.NaN : nextMonthStart(now)) : u.resetsAt ? Date.parse(u.resetsAt) : Number.NaN;
+    let resetKey = budget
+      ? undefined
+      : u.resetAccountId
+        ? usageWaitKey({ code: "plan_limit", machineId, kind: plan.kind, accountId: u.resetAccountId })
+        : key;
     // The account's windows say nothing about when a model's own limit resets.
     if (!budget && !scope && !(at > now) && machineId) {
       const stored = await storedPlanUsage(db, run.orgId, machineId, plan.kind, plan.account?.id).catch(() => null);
       at = bindingReset(stored, now) ?? Number.NaN;
+      resetKey = key;
     }
     const known = at > now;
     // An unknown reset: only the head of the line asks the plan again (one re-check an hour per plan, not one per
@@ -5475,6 +5485,7 @@ async function executeRunInner(
       until: runAt.toISOString(),
       since: wait.since,
       ...(resetsAt ? { resetsAt } : {}),
+      ...(resetsAt && resetKey ? { resetKey } : {}),
       ...(budget ? {} : { plan: name, model: plan.model ?? null }),
       ...(scope ? { scope } : {}),
       ...(steady ? { steady: true as const } : {}),
@@ -5516,7 +5527,7 @@ async function executeRunInner(
         db,
         line.behind,
         (i) => new Date(base + RESUME_AFTER_MS + RESUME_GAP_MS * (line.place + 1 + i)),
-        resetsAt,
+        resetsAt ? { at: resetsAt, key: resetKey } : undefined,
       );
     }
     const moved = await transitionRun(db, run.id, "running", "waiting_input", {
@@ -5856,16 +5867,16 @@ async function executeRunInner(
       }
       if (pause) {
         const pauseReset = "resetsAt" in pause && pause.resetsAt ? Date.parse(pause.resetsAt) : null;
-        const resetsAt =
+        const earlierOwnReset =
           ownReset !== null && (pauseReset === null || ownReset < pauseReset)
             ? new Date(ownReset).toISOString()
-            : "resetsAt" in pause
-              ? pause.resetsAt
-              : undefined;
+            : undefined;
+        const resetsAt = earlierOwnReset ?? ("resetsAt" in pause ? pause.resetsAt : undefined);
         return waitForUsage({
           code: "usage_pause",
           message: `Long work paused at ${pause.used}% of the ${pause.source}.`,
           ...(resetsAt ? { resetsAt } : {}),
+          ...(earlierOwnReset && moved ? { resetAccountId: moved.from } : {}),
           ...("soon" in pause ? { soon: true } : {}),
           pause: { source: pause.source, used: pause.used, ...("window" in pause ? { window: pause.window } : {}) },
         });

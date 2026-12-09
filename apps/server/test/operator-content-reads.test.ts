@@ -1191,6 +1191,7 @@ privacy("automatic limit notices and their push jobs stay outside operator diagn
   compare(await mineInbox.json(), [await mineDiagnostic.json(), jobList], own.id);
   compare(await adminInbox.json(), [await adminDiagnostic.clone().json(), jobList], reached.id);
   expect(await adminDiagnostic.json()).toMatchObject({ notifications: [{ id: manual.id }], next: null });
+  for (const push of pushes.slice(0, 2)) expect(JSON.stringify(jobList)).not.toContain(push.id);
   expect(jobList).toMatchObject({ jobs: expect.arrayContaining([expect.objectContaining({ id: pushes[2]?.id })]) });
 });
 
