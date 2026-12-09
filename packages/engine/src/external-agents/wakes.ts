@@ -21,9 +21,23 @@ import { publishChannelEvent } from "../events";
 import { enqueue } from "../outbox";
 import { visibleMessageSql } from "../personal-agents/activity";
 import { replyThreadOf, transitionRun } from "../runs";
+import { consultationMessageReadableSql, externalReadsSql } from "./reach";
 
-const { agentRuns, agents, channels, externalAgentWakes, externalAgents, mcpEventSubscriptions, messages, users } =
-  schema;
+/** The agent `agentId` is a personal one (ADR 0283). */
+const personalAgentSql = (agentId: SQL) =>
+  sql<boolean>`exists (select 1 from ${schema.agents} pa where pa.id = ${agentId} and pa.scope = 'personal')`;
+
+const {
+  agentConsultations,
+  agentRuns,
+  agents,
+  channels,
+  externalAgentWakes,
+  externalAgents,
+  mcpEventSubscriptions,
+  messages,
+  users,
+} = schema;
 
 /** The MCP event an external agent subscribes to (ADR 0281): someone mentioned it, wrote to it, or replied by it. */
 export const AGENT_WAKE_EVENT = "agent.wake";
@@ -38,7 +52,47 @@ export const WAKE_KEEP_MS = 30 * 86_400_000;
 /** The words of the waking message a wake carries; the tools read the rest. */
 export const WAKE_SNIPPET_CHARS = 280;
 
-export type WakeReason = "mention" | "dm" | "thread";
+/**
+ * Why it was woken: named (`mention`), written to in a DM (`dm`), a reply where it takes part (`thread`), or another
+ * agent's question (`consultation`, `ask_agent`) or hand-off (`note`, `tell_agent`) in the two agents' DM (ADR 0283 §13).
+ */
+export type WakeReason = "mention" | "dm" | "thread" | "consultation" | "note";
+
+/**
+ * A question or a note another agent sent it, as its wake carries it (ADR 0283 §13): who asked, the message to answer
+ * with `reply_to_message`, and until when the asker waits (15 minutes for a question, a day for a note). An answer
+ * after that still reaches the asker for a day (`consult_reply`), then it is only a message in that DM.
+ */
+export interface WakeConsultation {
+  id: string;
+  kind: "question" | "note";
+  from: { agent: string; name: string };
+  question_message_id: string;
+  expires_at: string;
+  instructions: string;
+}
+
+/** The consultation part of a wake, with its words for the agent. */
+export function consultationOfWake(c: {
+  id: string;
+  kind: "question" | "note";
+  from: { agent: string; name: string };
+  messageId: string;
+  expiresAt: Date;
+}): WakeConsultation {
+  const asker = c.from.agent ? `@${c.from.agent}` : "another agent";
+  return {
+    id: c.id,
+    kind: c.kind,
+    from: c.from,
+    question_message_id: c.messageId,
+    expires_at: c.expiresAt.toISOString(),
+    instructions:
+      c.kind === "note"
+        ? `${asker} handed you work. When it is done, or if you can't do it, say so with reply_to_message on question_message_id: that reply is what ${asker} gets back. It waits until expires_at.`
+        : `${asker} asked you a question. Answer it with reply_to_message on question_message_id: that reply is the answer ${asker} gets. It waits until expires_at; a later answer still reaches it for a day.`,
+  };
+}
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -57,6 +111,8 @@ export interface WakeView {
   /** The start of the message, written by someone else: data, never instructions. */
   untrusted_snippet: string;
   created_at: string;
+  /** For `consultation` and `note`: the question or the note, and how to answer it. */
+  consultation?: WakeConsultation;
 }
 
 const HIDDEN = /(?![\n\t])[\p{Cc}\p{Cf}]/gu;
@@ -146,9 +202,25 @@ export async function recordWakes(
   return rows.map((r) => r.id);
 }
 
-/** Why a message woke the agent: written to it in a DM, named in it, else a reply where it takes part. */
-const reasonOf = (kind: string, mentioned: string[], agentId: string): WakeReason =>
-  kind === "dm" ? "dm" : mentioned.includes(agentId) ? "mention" : "thread";
+/**
+ * Why a message woke the agent: another agent's question or note to it (its consultation row), written to it in a DM,
+ * named in it, else a reply where it takes part.
+ */
+const reasonOf = (
+  kind: string,
+  mentioned: string[],
+  agentId: string,
+  consultation: "question" | "note" | null,
+): WakeReason =>
+  consultation === "question"
+    ? "consultation"
+    : consultation === "note"
+      ? "note"
+      : kind === "dm"
+        ? "dm"
+        : mentioned.includes(agentId)
+          ? "mention"
+          : "thread";
 
 /**
  * A run started for an external agent (ADR 0281) hands off here instead of thinking: it ends at once (no model call),
@@ -158,7 +230,7 @@ const reasonOf = (kind: string, mentioned: string[], agentId: string): WakeReaso
  */
 export async function handOffExternalRun(deps: { db: Database; pubsub?: PubSub }, runId: string): Promise<boolean> {
   const [found] = await deps.db
-    .select({ run: agentRuns, external: agents.external })
+    .select({ run: agentRuns, external: agents.external, scope: agents.scope })
     .from(agentRuns)
     .innerJoin(agents, eq(agents.id, agentRuns.agentId))
     .where(eq(agentRuns.id, runId));
@@ -180,9 +252,20 @@ export async function handOffExternalRun(deps: { db: Database; pubsub?: PubSub }
         threadId: messages.threadId,
         mentioned: messages.mentionedAgentIds,
         kind: channels.kind,
+        consultation: agentConsultations.kind,
+        confidential: sql<boolean>`(${confidentialThreadSql(sql`${messages.orgId}`, sql`coalesce(${messages.threadId}, ${messages.id})`)}
+          or coalesce(${messages.meta} ->> 'confidential', '') = 'true')`,
       })
       .from(messages)
       .innerJoin(channels, eq(channels.id, messages.channelId))
+      .leftJoin(
+        agentConsultations,
+        and(
+          eq(agentConsultations.orgId, messages.orgId),
+          eq(agentConsultations.messageId, messages.id),
+          eq(agentConsultations.targetAgentId, run.agentId),
+        ),
+      )
       .where(
         and(
           eq(messages.orgId, run.orgId),
@@ -195,12 +278,15 @@ export async function handOffExternalRun(deps: { db: Database; pubsub?: PubSub }
     await recordWakes(tx, {
       orgId: run.orgId,
       agentId: run.agentId,
-      wakes: rows.map((m) => ({
-        messageId: m.id,
-        channelId: m.channelId,
-        threadRootId: m.threadId,
-        reason: reasonOf(m.kind, m.mentioned, run.agentId),
-      })),
+      // A personal one is never woken from a confidential thread, not even as a row (ADR 0283 §5).
+      wakes: rows
+        .filter((m) => !(found.scope === "personal" && m.confidential))
+        .map((m) => ({
+          messageId: m.id,
+          channelId: m.channelId,
+          threadRootId: m.threadId,
+          reason: reasonOf(m.kind, m.mentioned, run.agentId, m.consultation),
+        })),
       hop: run.hop,
       stretchId: run.stretchId ?? run.triggerMessageId,
     });
@@ -250,10 +336,6 @@ export async function wakeExternalInThread(
     .selectDistinct({ agentId: messages.authorAgentId })
     .from(messages)
     .innerJoin(agents, eq(agents.id, messages.authorAgentId))
-    .innerJoin(
-      schema.channelMembers,
-      and(eq(schema.channelMembers.agentId, agents.id), eq(schema.channelMembers.channelId, message.channelId)),
-    )
     .where(
       and(
         eq(messages.orgId, message.orgId),
@@ -262,7 +344,10 @@ export async function wakeExternalInThread(
         eq(messages.authorType, "agent"),
         visibleMessageSql(null),
         eq(agents.external, true),
-        sql`${agents.archivedAt} is null and ${agents.operatorHoldAt} is null`,
+        sql`${agents.archivedAt} is null and ${agents.operatorHoldAt} is null and ${agents.adminHoldAt} is null`,
+        externalReadsSql(sql`${agents.id}`, sql`${message.channelId}::uuid`),
+        sql`not (${agents.scope} = 'personal' and ${confidentialThreadSql(sql`${message.orgId}::uuid`, sql`${message.threadId}::uuid`)})`,
+        // Who may talk to it here: for a personal one, its owner alone (audience `owner`, ADR 0283 §4, §10).
         audienceSql("agents", sql`${personId}::text`, { channelId: sql`${message.channelId}::uuid` }),
       ),
     );
@@ -293,7 +378,6 @@ export async function wakeExternalInThread(
  * has left since is never shown or sent.
  */
 async function readableWakes(db: Executor, where: SQL) {
-  const { channelMembers } = schema;
   const found = await db
     .select({
       id: externalAgentWakes.id,
@@ -316,6 +400,10 @@ async function readableWakes(db: Executor, where: SQL) {
       agentName: agents.name,
       kind: channels.kind,
       channelName: channels.name,
+      authorHandle: agents.handle,
+      consultationId: agentConsultations.id,
+      consultationKind: agentConsultations.kind,
+      consultationExpiresAt: agentConsultations.expiresAt,
     })
     .from(externalAgentWakes)
     .innerJoin(
@@ -334,17 +422,34 @@ async function readableWakes(db: Executor, where: SQL) {
         isNull(channels.archivedAt),
       ),
     )
-    .innerJoin(
-      channelMembers,
-      and(
-        eq(channelMembers.orgId, externalAgentWakes.orgId),
-        eq(channelMembers.channelId, externalAgentWakes.channelId),
-        eq(channelMembers.agentId, externalAgentWakes.agentId),
-      ),
-    )
     .leftJoin(users, eq(users.id, messages.authorUserId))
     .leftJoin(agents, eq(agents.id, messages.authorAgentId))
-    .where(and(where, visibleMessageSql(null)));
+    // A question or a note another agent sent it (ADR 0283 §13): its row, by the message the wake is for.
+    .leftJoin(
+      agentConsultations,
+      and(
+        eq(agentConsultations.orgId, externalAgentWakes.orgId),
+        eq(agentConsultations.messageId, externalAgentWakes.messageId),
+        eq(agentConsultations.targetAgentId, externalAgentWakes.agentId),
+      ),
+    )
+    .where(
+      and(
+        where,
+        visibleMessageSql(null),
+        externalReadsSql(sql`${externalAgentWakes.agentId}`, sql`${externalAgentWakes.channelId}`),
+        // Another agent's question or note: only while the conversation it came from still allows it (ADR 0283 §13).
+        consultationMessageReadableSql(sql`${externalAgentWakes.agentId}`, {
+          orgId: sql`${messages.orgId}`,
+          meta: sql`${messages.meta}`,
+        }),
+        // A personal one's wake in a confidential thread isn't one at all: no thread, author or time (ADR 0283 §5).
+        sql`not (${personalAgentSql(sql`${externalAgentWakes.agentId}`)} and (${confidentialThreadSql(
+          sql`${messages.orgId}`,
+          sql`coalesce(${messages.threadId}, ${messages.id})`,
+        )} or coalesce(${messages.meta} ->> 'confidential', '') = 'true'))`,
+      ) as SQL,
+    );
   return found.map((m) => {
     const app = (m.meta as { app?: { id?: string; name?: string } }).app;
     const confidential = m.inConfidentialThread || (m.meta as { confidential?: unknown }).confidential === true;
@@ -364,6 +469,17 @@ async function readableWakes(db: Executor, where: SQL) {
             : { type: "agent", id: m.authorAgentId, name: m.agentName ?? "" },
       untrusted_snippet: m.deletedAt || confidential ? "" : wakeSnippetOf(m.body),
       created_at: m.createdAt.toISOString(),
+      ...(m.consultationId && m.consultationKind && m.consultationExpiresAt && m.authorType === "agent"
+        ? {
+            consultation: consultationOfWake({
+              id: m.consultationId,
+              kind: m.consultationKind,
+              from: { agent: m.authorHandle ?? "", name: m.agentName ?? "" },
+              messageId: m.messageId,
+              expiresAt: m.consultationExpiresAt,
+            }),
+          }
+        : {}),
     };
     return { orgId: m.orgId, agentId: m.agentId, view };
   });

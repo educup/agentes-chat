@@ -69,6 +69,8 @@ export function consultLineState(
 ): ConsultLineState {
   // An answer kept from people (its run answers agents only) is still an answer.
   if (c.status === "answered") return c.closeReason === "delivered" ? "delivered" : "answered";
+  // An external agent's answer after the wait ran out (ADR 0283 §13): the answer it is.
+  if (c.closeReason === "answered_late") return "answered";
   if (c.status === "failed" || c.status === "expired") return endedState(c.closeReason) ?? c.status;
   // Past its deadline the worker closes it within a minute: show it as it will be.
   if (Date.parse(c.expiresAt) < now) return "expired";
@@ -88,7 +90,9 @@ export function consultLineKey(state: ConsultLineState, c: Pick<RunConsultation,
     case "waiting":
       return c.waiting === "approval"
         ? ("chat.consultGroup.waitingApproval" as const)
-        : ("chat.consultGroup.waitingInput" as const);
+        : c.waiting === "external"
+          ? ("chat.consultGroup.waitingExternal" as const)
+          : ("chat.consultGroup.waitingInput" as const);
     case "offline":
       return c.waiting === "outage"
         ? ("chat.consultGroup.waitingProvider" as const)

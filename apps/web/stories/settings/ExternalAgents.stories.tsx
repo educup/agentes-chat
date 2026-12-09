@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { ORG_ID } from "../app";
 import { dialogOpen, openMenu, press } from "../plays";
-import { settingsScreen } from "./page";
+import { asMember, settingsScreen } from "./page";
 
 const meta = {
   title: "Web/Settings/External agents",
@@ -30,8 +30,25 @@ export const WithAgent: StoryObj = {
   tags: ["long-text"],
 };
 
-/** Add an external agent: its name, handle and optional webhook with its key. */
+/** A person's own personal external agent (ADR 0283 §10) beside the workspace's: tagged Personal. */
+export const WithPersonalAgent: StoryObj = settingsScreen(path, {
+  prepare: async (api) => {
+    await api.externalAgents.create(ORG_ID, { name: "Grok Bot", handle: "grok-bot" });
+    await api.externalAgents.create(ORG_ID, { name: "Dot", handle: "dot", scope: "personal" });
+  },
+});
+
+/** Add an external agent: for the workspace or for me, its name, handle and optional webhook with its key. */
 export const AddAgent: StoryObj = settingsScreen(path, {
+  play: async () => {
+    await press("Add an external agent");
+    await dialogOpen();
+  },
+});
+
+/** A member without "manage agents" adds one: always their own personal agent, and the dialog says so (ADR 0283 §10). */
+export const AddPersonalAgentAsMember: StoryObj = settingsScreen(path, {
+  state: asMember,
   play: async () => {
     await press("Add an external agent");
     await dialogOpen();

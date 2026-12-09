@@ -842,6 +842,7 @@ const WAIT_PHRASE = {
   outage: "chat.consultGroup.waitingProvider",
   agents: "chat.consultGroup.waitingAgents",
   queued: "chat.consultGroup.queued",
+  external: "chat.consultGroup.waitingExternal",
 } as const satisfies Record<ConsultationWait, string>;
 
 /**
@@ -905,6 +906,7 @@ const LINE_WAIT = {
   outage: "chat.consultLine.waitingProvider",
   agents: "chat.consultLine.waitingAgents",
   queued: "chat.consultLine.queued",
+  external: "chat.consultLine.waitingExternal",
 } as const satisfies Record<ConsultationWait, string>;
 
 /** One agent's question or hand-off told in two lines: whoever does the work now, then its step under its name. */

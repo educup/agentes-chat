@@ -1,15 +1,15 @@
 import { and, type Database, eq, isNull, lt, or, schema } from "@agenteschat/db";
 import type { AppScope } from "../apps/urls";
-import { managesAgent } from "../audience";
 import { sha256 } from "../crypto";
 import { getMembership } from "../organizations";
-import { EXTERNAL_TOKEN_PREFIX } from "./manage";
+import { EXTERNAL_TOKEN_PREFIX, managesExternalAgent } from "./manage";
 
 const { agents, externalAgents, organizations } = schema;
 
 /**
  * Who an MCP request acts as when it is an external agent (ADR 0281): through its own token (`agx_`), or through an
- * OAuth connection a person who manages it made "as this agent" on the consent screen. Never a person.
+ * OAuth connection a person who manages it (for a personal one, its owner) made "as this agent" on the consent screen.
+ * Never a person.
  */
 export interface ExternalAgentPrincipal {
   kind: "external_agent";
@@ -86,6 +86,20 @@ async function principalOf(
 const usable = (agent: typeof agents.$inferSelect | undefined): agent is typeof agents.$inferSelect =>
   !!agent && agent.external && !agent.archivedAt && !agent.deletedAt;
 
+/**
+ * A personal external agent acts only while its owner is still a member, not blocked, and no admin holds it (ADR 0283
+ * §6, §10): read fresh, never from the membership cache, by its token, every connection's call and every delivery. True
+ * for a workspace agent (its own rules apply).
+ */
+export async function personalOwnerActive(
+  db: Database,
+  agent: Pick<typeof agents.$inferSelect, "scope" | "ownerUserId" | "orgId" | "adminHoldAt">,
+): Promise<boolean> {
+  if (agent.scope !== "personal") return true;
+  if (!agent.ownerUserId || agent.adminHoldAt) return false;
+  return (await getMembership(db, agent.ownerUserId, agent.orgId, { fresh: true })) !== null;
+}
+
 /** The external agent an `agx_` bearer names, still an external agent here; null: a 401. Never reads cookies. */
 export async function authenticateExternalAgent(
   db: Database,
@@ -99,6 +113,7 @@ export async function authenticateExternalAgent(
     .innerJoin(agents, eq(agents.id, externalAgents.agentId))
     .where(eq(externalAgents.tokenHash, sha256(raw)));
   if (!found?.tokenHash || !usable(found.agent)) return null;
+  if (!(await personalOwnerActive(db, found.agent))) return null;
   return principalOf(db, found.agent, {
     principal: tokenPrincipal(found.agent.id, found.tokenHash),
     grantId: null,
@@ -132,7 +147,8 @@ export async function grantAgentPrincipal(
 
 /**
  * The external agent a connection made as it still acts as: the agent is still an external agent here, and the person
- * who connected it is still a member who manages it. Null otherwise: `/mcp` answers 401, and its event deliveries stop
+ * who connected it is still a member who manages it (`managesExternalAgent`: for a personal one, its owner, and the
+ * agent not held by an admin, ADR 0283 §10). Null otherwise: `/mcp` answers 401, and its event deliveries stop
  * (`deliverWakeEvent` checks this before every one).
  */
 export async function grantAgent(
@@ -148,6 +164,7 @@ export async function grantAgent(
   if (!usable(agent)) return null;
   // `fresh` (a delivery): their rights as they are now, never a cached membership another process already changed.
   const membership = await getMembership(db, grant.userId, grant.orgId, { fresh: options.fresh === true });
-  if (!membership || !managesAgent(agent, grant.userId, membership)) return null;
+  if (!membership || !managesExternalAgent(agent, grant.userId, membership)) return null;
+  if (!(await personalOwnerActive(db, agent))) return null;
   return agent;
 }

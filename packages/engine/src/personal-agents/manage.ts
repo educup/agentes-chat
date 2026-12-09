@@ -60,20 +60,33 @@ export const personalAgentsOffSql = (org: ReturnType<typeof sql>) =>
  * switch is on, under their limits: 25 live ones and 20 made in the last 24 hours. Throws the refusal; the membership
  * otherwise.
  */
-export async function assertMayCreatePersonalAgent(db: Executor, actorId: string, orgId: string): Promise<Membership> {
+export async function assertMayCreatePersonalAgent(
+  db: Executor,
+  actorId: string,
+  orgId: string,
+  options: { external?: boolean } = {},
+): Promise<Membership> {
   const membership = await requireActiveMembership(db as Database, actorId, orgId);
   if (!(await personalAgentSettings(db, orgId)).enabled) {
     throw new ForbiddenError("Personal agents are off in this workspace", "personal_agent.disabled");
   }
-  await assertPersonalAgentCapacity(db, actorId, orgId, true);
+  await assertPersonalAgentCapacity(db, actorId, orgId, true, options);
   return membership;
 }
 
 /** The caller holds the workspace handle lock through the create or restore. */
-export async function assertPersonalAgentCapacity(db: Executor, actorId: string, orgId: string, creating: boolean) {
-  const [counts] = rowsOf<{ live: number; today: number }>(
+export async function assertPersonalAgentCapacity(
+  db: Executor,
+  actorId: string,
+  orgId: string,
+  creating: boolean,
+  /** An external one (ADR 0283 §10): at most `PERSONAL_LIMITS.external` of the live ones are external. */
+  options: { external?: boolean } = {},
+) {
+  const [counts] = rowsOf<{ live: number; today: number; external: number }>(
     await db.execute(sql`select
         count(*) filter (where a.archived_at is null and a.deleted_at is null)::int as live,
+        count(*) filter (where a.archived_at is null and a.deleted_at is null and a.external)::int as external,
         count(*) filter (where a.created_at > now() - interval '24 hours')::int as today
       from ${agents} a
       where a.org_id = ${orgId}::uuid and a.scope = 'personal' and a.owner_user_id = ${actorId}`),
@@ -83,6 +96,13 @@ export async function assertPersonalAgentCapacity(db: Executor, actorId: string,
       `You already have ${PERSONAL_LIMITS.perPerson} personal agents: archive one to make another`,
       "personal_agent.limit",
       { limit: PERSONAL_LIMITS.perPerson },
+    );
+  }
+  if (options.external && (counts?.external ?? 0) >= PERSONAL_LIMITS.external) {
+    throw new TooManyError(
+      `You already have ${PERSONAL_LIMITS.external} personal external agents: archive one to add another`,
+      "personal_agent.external_limit",
+      { limit: PERSONAL_LIMITS.external },
     );
   }
   if (creating && (counts?.today ?? 0) >= PERSONAL_LIMITS.perDay) {

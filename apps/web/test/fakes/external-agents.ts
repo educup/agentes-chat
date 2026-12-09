@@ -39,6 +39,8 @@ export function createFakeExternalAgents(
           name: input.name,
           handle: input.handle,
           external: true,
+          // A person's own (ADR 0283 §10): the fake's signed-in person owns it.
+          ...(input.scope === "personal" ? { scope: "personal" as const, ownerUserId: "u-walter" } : {}),
         },
         tokenHint: value.slice(-4),
         tokenCreatedAt: now().toISOString(),

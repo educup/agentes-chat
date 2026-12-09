@@ -27,6 +27,7 @@ background-delivery	context.reflect	personal-safe	guard:publishListChanged	publi
 background-delivery	device.wait_expired	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
 background-delivery	email.send	not-personal-reachable	source:4b7efbbec62c	Delivers previously queued mail to its recorded recipient.
 background-delivery	external_agent.webhook	personal-safe	guard:visibleMessageSql	visibleMessageSql is called on this path.
+background-delivery	external_agent.answer	personal-safe	guard:deliverNoticeToRun	An external agent's answer (ADR 0283 §13) closes only its own consultation and its notice goes to the asking run's conversation.
 background-delivery	feedback.file.purge	not-personal-reachable	source:deb36d6b6cde	Purges an expired feedback file.
 background-delivery	feedback.send	not-personal-reachable	source:66790ea5d98b	Delivers a feedback submission sent by the person.
 background-delivery	first_delivery.check	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
@@ -349,6 +350,8 @@ event-publisher	packages/engine/src/connectors/native/threads.ts#createPost/publ
 event-publisher	packages/engine/src/connectors/native/threads.ts#createPost/publish(dynamic):2	personal-safe	guard:publish	Uses the named recipient or typed state notification publisher.
 event-publisher	packages/engine/src/connectors/native/threads.ts#createPost/publish(dynamic):3	personal-safe	guard:publish	Uses the named recipient or typed state notification publisher.
 event-publisher	packages/engine/src/consultations.ts#announceConsultationChange/publishChannelEvent(agent.consultation):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers checks ownership and projects shared replies; private cards stay on the owner's view
+event-publisher	packages/engine/src/consultations.ts#answerLate/publishChannelEvent(agent.consulted):1	personal-safe	guard:deliverNoticeToRun	A late answer's consulted event names the asking run in its own conversation, as closeConsultation's.
+event-publisher	packages/engine/src/consultations.ts#answerLate/publishDelivery(dynamic):1	personal-safe	guard:deliverNoticeToRun	The late consult_reply notice goes to the asking run's own conversation through deliverNoticeToRun.
 event-publisher	packages/engine/src/consultations.ts#closeConsultation/publishChannelEvent(agent.consulted):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers checks ownership and projects shared replies; private cards stay on the owner's view
 event-publisher	packages/engine/src/consultations.ts#closeConsultation/publishDelivery(dynamic):1	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
 event-publisher	packages/engine/src/consultations.ts#closeConsultation/publishDelivery(dynamic):2	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
@@ -1564,8 +1567,8 @@ route	DELETE /api/app/organizations/{orgId}/devices/computers/{machineId}/wifi-p
 route	DELETE /api/app/organizations/{orgId}/devices/computers/{machineId}/xcode-fix	personal-safe	guard:getMembership	getMembership is called on this path.
 route	DELETE /api/app/organizations/{orgId}/devices/phones/{phoneId}	personal-safe	guard:getMembership	getMembership is called on this path.
 route	DELETE /api/app/organizations/{orgId}/drive-folders/{folderId}	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
-route	DELETE /api/app/organizations/{orgId}/external-agents/{agentId}/connections/{grantId}	not-personal-reachable	source:263b07103541	external-agents serves its own account, integration or system resource under its route permissions
-route	DELETE /api/app/organizations/{orgId}/external-agents/{agentId}/token	not-personal-reachable	source:4de4591f58ab	external-agents serves its own account, integration or system resource under its route permissions
+route	DELETE /api/app/organizations/{orgId}/external-agents/{agentId}/connections/{grantId}	personal-safe	guard:managed	Personal external agents (ADR 0283 §10): managesExternalAgent lets only the owner (workspace ones: who manages agents) see or change the token, webhook and connections.
+route	DELETE /api/app/organizations/{orgId}/external-agents/{agentId}/token	personal-safe	guard:managed	Personal external agents (ADR 0283 §10): managesExternalAgent lets only the owner (workspace ones: who manages agents) see or change the token, webhook and connections.
 route	DELETE /api/app/organizations/{orgId}/first-agents/rest	personal-safe	guard:getMembership	getMembership is called on this path.
 route	DELETE /api/app/organizations/{orgId}/github-app/installations/{installationId}	not-personal-reachable	source:1f4de585d4a9	github-app serves its own account, integration or system resource under its route permissions
 route	DELETE /api/app/organizations/{orgId}/integration-apps/{appId}	not-personal-reachable	source:9e0809400b4b	integration-apps serves its own account, integration or system resource under its route permissions
@@ -1755,8 +1758,8 @@ route	GET /api/app/organizations/{orgId}/devices/connect-links/{linkId}	personal
 route	GET /api/app/organizations/{orgId}/dms	personal-safe	guard:getMembership	getMembership is called on this path.
 route	GET /api/app/organizations/{orgId}/drive-folders	personal-safe	guard:getMembership	getMembership is called on this path.
 route	GET /api/app/organizations/{orgId}/export	personal-safe	guard:exportBundle	workspace import permission and exportBundle's workspace agents and workspaceSkillSql predicates
-route	GET /api/app/organizations/{orgId}/external-agents	not-personal-reachable	source:f84db2805914	external-agents serves its own account, integration or system resource under its route permissions
-route	GET /api/app/organizations/{orgId}/external-agents/{agentId}	not-personal-reachable	source:388d0eb1b13a	external-agents serves its own account, integration or system resource under its route permissions
+route	GET /api/app/organizations/{orgId}/external-agents	personal-safe	guard:managesExternalAgent	Personal external agents (ADR 0283 §10): managesExternalAgent lets only the owner (workspace ones: who manages agents) see or change the token, webhook and connections.
+route	GET /api/app/organizations/{orgId}/external-agents/{agentId}	personal-safe	guard:managed	Personal external agents (ADR 0283 §10): managesExternalAgent lets only the owner (workspace ones: who manages agents) see or change the token, webhook and connections.
 route	GET /api/app/organizations/{orgId}/first-agents	personal-safe	guard:getMembership	getMembership is called on this path.
 route	GET /api/app/organizations/{orgId}/first-agents/rest	personal-safe	guard:getMembership	getMembership is called on this path.
 route	GET /api/app/organizations/{orgId}/first-delivery	personal-safe	guard:requireActiveMembership	requireActiveMembership is called on this path.
@@ -2233,8 +2236,8 @@ route	POST /api/app/organizations/{orgId}/devices/requests/{requestId}/approve	p
 route	POST /api/app/organizations/{orgId}/devices/requests/{requestId}/deny	personal-safe	guard:getMembership	getMembership is called on this path.
 route	POST /api/app/organizations/{orgId}/dms	personal-safe	guard:openDm	openDm is called on this path.
 route	POST /api/app/organizations/{orgId}/drive-folders	personal-safe	guard:getMembership	getMembership is called on this path.
-route	POST /api/app/organizations/{orgId}/external-agents	not-personal-reachable	source:239cea35d7ae	external-agents serves its own account, integration or system resource under its route permissions
-route	POST /api/app/organizations/{orgId}/external-agents/{agentId}/token	not-personal-reachable	source:4b96f2d42e82	external-agents serves its own account, integration or system resource under its route permissions
+route	POST /api/app/organizations/{orgId}/external-agents	personal-safe	guard:assertMayCreatePersonalAgent	Any member makes only their own personal external agent, under the switch and caps counted in the creating transaction.
+route	POST /api/app/organizations/{orgId}/external-agents/{agentId}/token	personal-safe	guard:managed	Personal external agents (ADR 0283 §10): managesExternalAgent lets only the owner (workspace ones: who manages agents) see or change the token, webhook and connections.
 route	POST /api/app/organizations/{orgId}/first-agents	personal-safe	guard:getMembership	getMembership is called on this path.
 route	POST /api/app/organizations/{orgId}/first-agents/{id}/pick	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
 route	POST /api/app/organizations/{orgId}/first-agents/adopt	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
@@ -2512,7 +2515,7 @@ route	PUT /api/app/organizations/{orgId}/dashboards/{dashboardId}/share	personal
 route	PUT /api/app/organizations/{orgId}/dashboards/home-choice	personal-safe	guard:getMembership	getMembership is called on this path.
 route	PUT /api/app/organizations/{orgId}/devices/computers/{machineId}/wifi-iphones/{serial}	personal-safe	guard:getMembership	getMembership is called on this path.
 route	PUT /api/app/organizations/{orgId}/devices/help	personal-safe	guard:getMembership	getMembership is called on this path.
-route	PUT /api/app/organizations/{orgId}/external-agents/{agentId}/webhook	not-personal-reachable	source:039041b7d1c1	external-agents serves its own account, integration or system resource under its route permissions
+route	PUT /api/app/organizations/{orgId}/external-agents/{agentId}/webhook	personal-safe	guard:managed	Personal external agents (ADR 0283 §10): managesExternalAgent lets only the owner (workspace ones: who manages agents) see or change the token, webhook and connections.
 route	PUT /api/app/organizations/{orgId}/first-delivery	personal-safe	guard:ownsAgentSql	ownsAgentSql is called on this path.
 route	PUT /api/app/organizations/{orgId}/issues/{issueId}/audience	personal-safe	guard:getMembership	getMembership is called on this path.
 route	PUT /api/app/organizations/{orgId}/issues/{issueId}/criteria/{criterionId}	personal-safe	guard:getMembership	getMembership is called on this path.

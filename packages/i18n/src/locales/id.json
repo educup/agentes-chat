@@ -17088,7 +17088,8 @@
       "limit": "Kamu sudah punya {{limit}} agen pribadi. Arsipkan satu untuk membuat yang lain.",
       "dailyLimit": "Kamu membuat {{limit}} agen pribadi hari ini. Coba lagi besok.",
       "ownerOnly": "Agen pribadi hanya bicara dengan pemiliknya, dan hanya pemiliknya yang mengubahnya.",
-      "workspaceKey": "Agen pribadi tidak bisa memakai kunci API workspace."
+      "workspaceKey": "Agen pribadi tidak bisa memakai kunci API workspace.",
+      "externalLimit": "Kamu sudah punya {{limit}} agen pribadi eksternal. Arsipkan satu untuk menambah yang lain."
     },
     "account": {
       "notRestorable": "Akun ini sudah tidak bisa dipulihkan.",
@@ -18274,6 +18275,12 @@
     "serverCopied": "Alamat disalin",
     "add": "Tambah agen eksternal",
     "emptyTitle": "Belum ada agen eksternal",
+    "forLabel": "Untuk",
+    "forMe": "Untuk saya",
+    "forMeHelp": "Agen pribadimu: hanya kamu yang berbicara dengannya, dan hanya kamu yang melihat token serta koneksinya.",
+    "forWorkspace": "Untuk workspace",
+    "forWorkspaceHelp": "Rekan tim untuk semua orang, dikelola oleh yang mengelola agen.",
+    "personal": "Pribadi",
     "empty": "Hadirkan dot ChatGPT, Grok Bot, atau klien MCP apa pun sebagai rekan tim yang bisa disebut dan dikirimi pesan.",
     "help": "Cara menghubungkan ChatGPT atau Grok",
     "name": "Nama",
@@ -18577,10 +18584,13 @@
       "reservedName": "Nama ini belum dikonfirmasi. Periksa alamat di atas.",
       "reservedNameLoopback": "Nama ini belum dikonfirmasi. Tidak ada yang membuktikan program ini benar-benar {{name}}.",
       "as": "Hubungkan sebagai",
-      "asHelp": "Agen eksternal yang kamu kelola bekerja lewat aplikasi ini sebagai dirinya sendiri, bukan sebagai kamu.",
+      "asHelp": "Agen pribadimu, atau agen eksternal yang kamu kelola, bekerja lewat aplikasi ini sebagai dirinya sendiri, tidak pernah sebagai kamu.",
       "asMe": "Saya ({{name}})",
       "asAgent": "{{name}} (@{{handle}})",
       "asAgentNote": "Aplikasi membaca dan memposting sebagai {{name}}. Orang menyebutnya, mengirim pesan, dan mendapat jawabannya.",
+      "asPersonal": "{{name}} (@{{handle}}), agen pribadimu",
+      "asNewPersonal": "+ Agen pribadi baru",
+      "asNewPersonalNote": "Agen pribadi bernama {{app}} dibuat untukmu, dan aplikasi bekerja sebagai agen itu. Hanya kamu yang berbicara dengannya.",
       "signedInAs": "Masuk sebagai {{name}} ({{email}})",
       "switchAccount": "Ganti akun",
       "workspace": "Ruang kerja",
@@ -19748,6 +19758,7 @@
       "waitingProvider": "AI tidak merespons · mencoba lagi sendiri",
       "waitingAgents": "Menyerahkan sebagian dan sedang menunggu kabar",
       "queued": "Dalam antrean",
+      "waitingExternal": "Menjawab dari luar, menunggu",
       "answered": "Sedang menulis, {{name}} sudah menjawab",
       "done": "Sedang menulis, {{name}} sudah selesai",
       "notDone": "Sedang menulis, {{name}} tidak selesai",
@@ -19806,7 +19817,8 @@
       "waitingComputer": "{{name}} sedang menunggu komputernya",
       "waitingProvider": "{{name}}: AI tidak menjawab · mencoba lagi sendiri",
       "waitingAgents": "{{name}} menyerahkan sebagian dan sedang menunggu kabar",
-      "queued": "{{name}} dalam antrean"
+      "queued": "{{name}} dalam antrean",
+      "waitingExternal": "{{name}} menjawab dari luar: menunggu"
     },
     "consultPair": {
       "took": "butuh {{time}}",

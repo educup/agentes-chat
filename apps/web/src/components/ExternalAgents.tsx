@@ -6,10 +6,12 @@ import {
   EXTERNAL_WEBHOOK_URL_MAX,
   externalAgentFacts,
 } from "@agenteschat/client/lib/external-agents";
+import { can } from "@agenteschat/client/lib/permissions";
 import {
   Alert,
   Button,
   Card,
+  Chip,
   Dialog,
   DialogBody,
   DialogFooter,
@@ -20,6 +22,7 @@ import {
   Locked,
   MenuItem,
   MoreMenu,
+  OptionList,
   SettingNote,
 } from "@agenteschat/ui";
 import { useState } from "react";
@@ -53,6 +56,8 @@ const handleOf = (name: string) =>
  * Settings › Connectors › External agents (ADR 0281): agents whose brain lives outside (a ChatGPT dot, a Grok Bot,
  * any MCP client). Each connects to `/mcp` as itself, with its own token or by signing in "as this agent"; its wakes go
  * to its MCP event subscriptions and its outgoing webhook. Its token shows once; a webhook's key never comes back.
+ * Every member sees it: their own personal external agents (ADR 0283 §10) are theirs to make and manage here, and who
+ * manages agents also sees the workspace's.
  */
 export function ExternalAgentsSection() {
   const { t, i18n } = useTranslation();
@@ -113,6 +118,7 @@ export function ExternalAgentsSection() {
                 <span className="list-title">
                   <span className="app-row__name">{x.agent.name}</span>
                   <span className="small muted">@{x.agent.handle}</span>
+                  {x.agent.scope === "personal" && <Chip>{t("externalAgents.personal")}</Chip>}
                 </span>
               </span>
               <span className="ac-mediarow__end">
@@ -186,6 +192,9 @@ function CreateDialog({ onClose, onMade }: { onClose: () => void; onMade: (out: 
   const { t } = useTranslation();
   const { org } = useOrg();
   const { create } = useExternalAgentActions(org.id);
+  // Who manages agents picks whose it is; everyone else makes their own (ADR 0283 §10).
+  const picks = can(org, "manage_agents");
+  const [scope, setScope] = useState<"personal" | "workspace">(picks ? "workspace" : "personal");
   const [name, setName] = useState("");
   const [handle, setHandle] = useState<string | null>(null);
   const [url, setUrl] = useState("");
@@ -201,6 +210,7 @@ function CreateDialog({ onClose, onMade }: { onClose: () => void; onMade: (out: 
       {
         name: clean,
         handle: at,
+        ...(scope === "personal" ? { scope } : {}),
         ...(url.trim() ? { webhookUrl: url.trim(), webhookKey: key.trim() || null } : {}),
       },
       { onSuccess: onMade, onError: (err: unknown) => setError(errorText(t, err)) },
@@ -216,6 +226,34 @@ function CreateDialog({ onClose, onMade }: { onClose: () => void; onMade: (out: 
       >
         <Locked when={pending}>
           <DialogBody className="apps-token">
+            {picks ? (
+              <div className="apps-field" style={{ gap: 6 }}>
+                <span className="newag__label" id="external-for">
+                  {t("externalAgents.forLabel")}
+                </span>
+                <OptionList
+                  aria-labelledby="external-for"
+                  value={scope}
+                  onValueChange={setScope}
+                  options={[
+                    {
+                      value: "workspace" as const,
+                      title: t("externalAgents.forWorkspace"),
+                      description: t("externalAgents.forWorkspaceHelp"),
+                    },
+                    {
+                      value: "personal" as const,
+                      title: t("externalAgents.forMe"),
+                      description: t("externalAgents.forMeHelp"),
+                    },
+                  ]}
+                />
+              </div>
+            ) : (
+              <SettingNote icon="info" quiet>
+                {t("externalAgents.forMeHelp")}
+              </SettingNote>
+            )}
             <Field label={t("externalAgents.name")} id="external-name">
               <Input
                 value={name}

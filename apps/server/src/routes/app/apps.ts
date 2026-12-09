@@ -64,12 +64,23 @@ const ConsentView = z.object({
       deletion: z.object({ dueAt: z.string() }).optional(),
       current: z.boolean(),
       externalAgents: z
-        .array(z.object({ id: z.uuid(), name: z.string(), handle: z.string() }))
+        .array(
+          z.object({
+            id: z.uuid(),
+            name: z.string(),
+            handle: z.string(),
+            personal: z.literal(true).optional().openapi({ description: "The person's own (ADR 0283 §10)." }),
+          }),
+        )
         .optional()
         .openapi({
           description:
-            "The external agents here the person manages (ADR 0281): the app may connect as one of them instead of as the person. Absent: none.",
+            "The external agents here the person may connect as (ADR 0281), instead of as the person: their own personal ones first (`personal`, ADR 0283 §10), then the workspace's they manage. Absent: none.",
         }),
+      newPersonalAgent: z.literal(true).optional().openapi({
+        description:
+          "The person may make a personal external agent here, named after the app, and connect as it in one step (`newPersonalAgent` on `POST /authorize/{req}/agent`). Absent: personal agents are off here.",
+      }),
     }),
   ),
 });
@@ -200,10 +211,21 @@ export function appRoutes(deps: AppDeps) {
       security,
       summary: "Allow the app as an external agent",
       description:
-        "Answers once, connecting the app as `agentId` (one of the workspace's `externalAgents`, ADR 0281), never as the person: the agent's own tools and events, at most `write` (`manage` is taken as `write`). Its own route, so a server that predates external agents answers 404 and never makes it a connection as the person. To deny, use `POST /authorize/{req}`. 403 `not_member` or `external_agent.not_managed`, 409 `workspace_paused` or `request_used`, 410 `request_expired`.",
+        "Answers once, connecting the app as `agentId` (one of the workspace's `externalAgents`, ADR 0281), or as a personal external agent made now for the person and named after the app (`newPersonalAgent`, ADR 0283 §10), never as the person: the agent's own tools and events, at most `write` (`manage` is taken as `write`). Its own route, so a server that predates external agents answers 404 and never makes it a connection as the person. To deny, use `POST /authorize/{req}`. 403 `not_member`, `external_agent.not_managed` or `personal_agent.disabled`, 409 `workspace_paused` or `request_used`, 410 `request_expired`, 429 `personal_agent.limit`, `personal_agent.daily_limit` or `personal_agent.external_limit`.",
       request: {
         params: RequestParams,
-        body: body(z.strictObject({ orgId: z.uuid(), agentId: z.uuid(), access: Access.optional() })),
+        body: body(
+          z
+            .strictObject({
+              orgId: z.uuid(),
+              agentId: z.uuid().optional(),
+              newPersonalAgent: z.literal(true).optional(),
+              access: Access.optional(),
+            })
+            .refine((b) => (b.agentId ? 1 : 0) + (b.newPersonalAgent ? 1 : 0) === 1, {
+              message: "Name the agent (agentId) or ask for a new personal one (newPersonalAgent)",
+            }),
+        ),
       },
       responses: { 200: json(z.object({ redirectTo: z.string() })), 410: errorResponse("Expired"), ...errors },
     }),

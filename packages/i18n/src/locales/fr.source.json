@@ -43316,6 +43316,9 @@
   "errors.personalAgent.workspaceKey": {
     "value": "A personal agent can't use one of the workspace's API keys."
   },
+  "errors.personalAgent.externalLimit": {
+    "value": "You already have {{limit}} external personal agents. Archive one to add another."
+  },
   "errors.account.notRestorable": {
     "value": "This account can't be restored anymore."
   },
@@ -46363,6 +46366,24 @@
   "externalAgents.emptyTitle": {
     "value": "No external agents yet"
   },
+  "externalAgents.forLabel": {
+    "value": "For"
+  },
+  "externalAgents.forMe": {
+    "value": "For me"
+  },
+  "externalAgents.forMeHelp": {
+    "value": "Your personal agent: only you talk to it, and only you see its token and connections."
+  },
+  "externalAgents.forWorkspace": {
+    "value": "For the workspace"
+  },
+  "externalAgents.forWorkspaceHelp": {
+    "value": "A teammate for everyone, managed by who manages agents."
+  },
+  "externalAgents.personal": {
+    "value": "Personal"
+  },
   "externalAgents.empty": {
     "value": "Bring a ChatGPT dot, a Grok Bot or any MCP client in as a teammate people mention and write to."
   },
@@ -47126,7 +47147,7 @@
     "value": "Connect as"
   },
   "apps.consent.asHelp": {
-    "value": "An external agent you manage works through this app as itself, never as you."
+    "value": "Your personal agent, or an external agent you manage, works through this app as itself, never as you."
   },
   "apps.consent.asMe": {
     "value": "Me ({{name}})"
@@ -47136,6 +47157,15 @@
   },
   "apps.consent.asAgentNote": {
     "value": "The app reads and posts as {{name}}. People mention it, write to it and get its answers."
+  },
+  "apps.consent.asPersonal": {
+    "value": "{{name}} (@{{handle}}), your personal agent"
+  },
+  "apps.consent.asNewPersonal": {
+    "value": "+ New personal agent"
+  },
+  "apps.consent.asNewPersonalNote": {
+    "value": "A personal agent named {{app}} is made for you, and the app works as it. Only you talk to it."
   },
   "apps.consent.signedInAs": {
     "value": "Signed in as {{name}} ({{email}})"
@@ -50062,6 +50092,9 @@
   "chat.consultLine.queued": {
     "value": "In line"
   },
+  "chat.consultLine.waitingExternal": {
+    "value": "Answers from outside, waiting for it"
+  },
   "chat.consultLine.answered": {
     "value": "Writing, {{name}} answered"
   },
@@ -50208,6 +50241,9 @@
   },
   "chat.consultGroup.queued": {
     "value": "{{name}} is in line"
+  },
+  "chat.consultGroup.waitingExternal": {
+    "value": "{{name}} answers from outside: waiting for it"
   },
   "chat.consultPair.took": {
     "value": "took {{time}}"

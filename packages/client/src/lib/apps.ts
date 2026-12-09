@@ -134,7 +134,9 @@ export type ConsentError =
   | "indisponivel"
   | "muitas_tentativas"
   | "workspace_paused"
-  | "not_member";
+  | "not_member"
+  /** Connecting as an agent was refused for a reason of its own (a personal agent's cap, its switch, ADR 0283): said inline. */
+  | "agent_refused";
 
 const SPA_ERRORS = [
   "app_desconhecido",
@@ -151,6 +153,7 @@ export const consentErrorParam = (value: unknown) => SPA_ERRORS.find((e) => e ==
 /** Which state a failed call is: unknown, used or expired requests read as expired (back to the app). */
 export function consentErrorOf(error: unknown): ConsentError {
   if (!(error instanceof ApiError)) return "indisponivel";
+  if (error.code?.startsWith("personal_agent.") || error.code?.startsWith("external_agent.")) return "agent_refused";
   if (error.status === 429) return "muitas_tentativas";
   if (error.code === "workspace_paused") return "workspace_paused";
   if (error.code === "not_member") return "not_member";

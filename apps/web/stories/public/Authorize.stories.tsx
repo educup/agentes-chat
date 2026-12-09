@@ -115,6 +115,33 @@ export const WorkspacePicker: StoryObj = screen(path, {
   },
 });
 
+/**
+ * Connect as (ADR 0281, ADR 0283 §10): the person's own personal external agent first, the workspace's they manage, and
+ * "+ New personal agent", picked: the note says one named after the app is made for them.
+ */
+export const ConnectAsNewPersonalAgent: StoryObj = screen(path, {
+  prepare: asking(
+    {},
+    {
+      workspaces: [
+        {
+          ...ACME,
+          externalAgents: [
+            { id: "00000000-0000-4000-9100-000000000001", name: "Dot", handle: "dot", personal: true },
+            { id: "00000000-0000-4000-9100-000000000002", name: "Grok Bot", handle: "grok-bot" },
+          ],
+          newPersonalAgent: true,
+        },
+      ],
+    },
+  ),
+  play: async () => {
+    await userEvent.click(await page().findByRole("combobox", { name: "Connect as" }, { timeout: 5000 }));
+    await userEvent.click(await page().findByRole("option", { name: "+ New personal agent" }, { timeout: 5000 }));
+    await expect(await page().findByText(/A personal agent named Claude is made for you/)).toBeVisible();
+  },
+});
+
 /** The chosen workspace was paused while the page was open: Allow says so under the picker. */
 export const WorkspacePausedMeanwhile: StoryObj = screen(path, {
   prepare: (api) => {

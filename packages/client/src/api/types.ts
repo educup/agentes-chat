@@ -1985,7 +1985,9 @@ export type ConsultationCloseReason =
   | "waited_computer"
   | "waited_plan"
   | "waited_ai"
-  | "waited_work";
+  | "waited_work"
+  /** An external agent's answer after the question expired (ADR 0283 §13): the row stays `expired`, with it. */
+  | "answered_late";
 
 /** `message.meta.consulted` on the asking agent's reply: one entry per agent it asked. */
 export interface MessageConsultation {
@@ -2155,7 +2157,7 @@ export interface OpenConsult {
  * `computer`: its computer coming back (no one to ask); `agents`: its part done, what it handed on to other agents;
  * `queued`: a worker to take its run.
  */
-export type ConsultationWait = "approval" | "input" | "computer" | "agents" | "outage" | "queued";
+export type ConsultationWait = "approval" | "input" | "computer" | "agents" | "outage" | "queued" | "external";
 
 /**
  * A question an agent asked another agent from a conversation, or work it handed one (`GET
@@ -9678,8 +9680,13 @@ export interface AppConsent {
     createdAt?: string;
     /** While it's being deleted, when it goes. Absent from older servers. */
     deletion?: { dueAt: string };
-    /** The external agents here the person manages (ADR 0281): the app may connect as one of them. Absent: none. */
-    externalAgents?: { id: string; name: string; handle: string }[];
+    /**
+     * The external agents here the person may connect as (ADR 0281): their own personal ones first (`personal`, ADR
+     * 0283 §10), then the workspace's they manage. Absent: none.
+     */
+    externalAgents?: { id: string; name: string; handle: string; personal?: true }[];
+    /** They may make a personal external agent here and connect as it at once (ADR 0283 §10). Absent: no. */
+    newPersonalAgent?: true;
   }[];
 }
 
@@ -9689,6 +9696,8 @@ export interface AppConsentDecision {
   access?: AppAccess;
   /** Connect as this external agent (ADR 0281), never as the person: at most `write`. */
   agentId?: string;
+  /** Make a personal external agent named after the app and connect as it (ADR 0283 §10). Not with `agentId`. */
+  newPersonalAgent?: true;
 }
 
 export interface ConnectedApp {
@@ -10180,6 +10189,8 @@ export interface ExternalAgentInput {
   role?: string;
   webhookUrl?: string | null;
   webhookKey?: string | null;
+  /** `personal` (ADR 0283 §10): the maker's own, any member. Default `workspace`, for who manages agents. */
+  scope?: "workspace" | "personal";
 }
 
 /** What shows once: its `/mcp` token (`agx_…`). */

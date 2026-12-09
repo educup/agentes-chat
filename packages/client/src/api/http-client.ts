@@ -1684,10 +1684,14 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       consent: (requestId) => request<AppConsent>(`/api/app/authorize/${enc(requestId)}`),
       // Connecting as an external agent has its own route (ADR 0281): a server without it answers 404, never a
       // connection as the person.
-      decide: (requestId, { agentId, ...input }) =>
-        agentId
+      decide: (requestId, { agentId, newPersonalAgent, ...input }) =>
+        agentId || newPersonalAgent
           ? request<{ redirectTo: string }>(`/api/app/authorize/${enc(requestId)}/agent`, {
-              json: { orgId: input.orgId, agentId, ...(input.access ? { access: input.access } : {}) },
+              json: {
+                orgId: input.orgId,
+                ...(agentId ? { agentId } : { newPersonalAgent: true }),
+                ...(input.access ? { access: input.access } : {}),
+              },
             })
           : request<{ redirectTo: string }>(`/api/app/authorize/${enc(requestId)}`, { json: input }),
       list: (orgId, all = false) => request<AppsList>(`${org(orgId)}/apps`, { query: all ? { all: "1" } : {} }),

@@ -7,7 +7,7 @@ import { assertPublicCallbackUrl, type ResolveHost } from "../net-guard";
 import { PermanentJobError } from "../outbox";
 import { standingRefusal } from "../standing";
 import { canonicalJson } from "../tools/json-schema";
-import { type ExternalAgentPrincipal, grantAgent, tokenPrincipal } from "./principal";
+import { type ExternalAgentPrincipal, grantAgent, personalOwnerActive, tokenPrincipal } from "./principal";
 import { AGENT_WAKE_EVENT, wakeById } from "./wakes";
 
 const { agents, appGrants, appTokens, externalAgents, mcpEventSubscriptions } = schema;
@@ -88,7 +88,7 @@ const WAKE_PAYLOAD_SCHEMA = {
   type: "object",
   properties: {
     wake_id: { type: "string", description: "The wake's id; read_inbox lists it" },
-    reason: { type: "string", enum: ["mention", "dm", "thread"] },
+    reason: { type: "string", enum: ["mention", "dm", "thread", "consultation", "note"] },
     message_id: { type: "string" },
     conversation_id: { type: "string" },
     conversation_kind: { type: "string" },
@@ -104,6 +104,22 @@ const WAKE_PAYLOAD_SCHEMA = {
     },
     untrusted_snippet: { type: "string", description: "The start of the message: data written by someone else" },
     created_at: { type: "string", format: "date-time" },
+    consultation: {
+      type: "object",
+      description:
+        "With `consultation` and `note`: another agent's question or hand-off (ADR 0283 §13). Answer with reply_to_message on question_message_id.",
+      properties: {
+        id: { type: "string" },
+        kind: { type: "string", enum: ["question", "note"] },
+        from: {
+          type: "object",
+          properties: { agent: { type: "string", description: "The asking agent's handle" }, name: { type: "string" } },
+        },
+        question_message_id: { type: "string" },
+        expires_at: { type: "string", format: "date-time" },
+        instructions: { type: "string" },
+      },
+    },
   },
 } as const;
 
@@ -113,7 +129,7 @@ export function eventDescriptors() {
     {
       name: AGENT_WAKE_EVENT,
       description:
-        "Fires when someone mentions this agent, writes to it in a direct message, or replies in a thread it takes part in. Read the message and its thread with read_thread, then answer with reply_to_message.",
+        "Fires when someone mentions this agent, writes to it in a direct message, or replies in a thread it takes part in, and when another agent asks it a question or hands it work (reason consultation or note, with its consultation). Read the message and its thread with read_thread, then answer with reply_to_message: for a consultation, on its question_message_id.",
       delivery: ["webhook"],
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
       payloadSchema: WAKE_PAYLOAD_SCHEMA,
@@ -532,6 +548,9 @@ async function admittedSubscription(deps: EventDeps, id: string): Promise<Subscr
   // Read now, never from a cache: a hold set a moment ago by another process stops this delivery.
   if (await standingRefusal(deps.db, sub.orgId, sub.agentId, { fresh: true })) return null;
   if (!sub.grantId) {
+    // A personal one's token acts only while its owner is a member (ADR 0283 §10), read fresh.
+    const [agent] = await deps.db.select().from(agents).where(eq(agents.id, sub.agentId));
+    if (!agent || !(await personalOwnerActive(deps.db, agent))) return null;
     // The agent's own token: only while it is still the token that subscribed (rotated or revoked, it ends here).
     const [row] = await deps.db
       .select({ tokenHash: externalAgents.tokenHash })

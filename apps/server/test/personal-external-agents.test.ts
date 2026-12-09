@@ -1,0 +1,180 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { and, eq, schema } from "@agenteschat/db";
+import { authorize, mcp, pkce, registerClient, requestIdOf, token } from "./ai-apps";
+import { browser, createTestServer, joinByInvitation, ORIGIN, seedOrg, signUp, type TestServer } from "./harness";
+
+/** Personal external agents (ADR 0283 §10): a member's own, made in Settings or on the consent page, theirs alone. */
+
+let t: TestServer;
+afterEach(() => t?.close());
+
+type Made = { externalAgent: { agent: { id: string; handle: string; scope?: string } }; token: string };
+
+async function setup() {
+  t = await createTestServer({
+    reply: () => ({ chunks: ["A model answered."] }),
+    resolveHost: async () => ["93.184.215.14"],
+  });
+  const admin = browser(t);
+  await signUp(admin, "owner@example.com");
+  const { orgId } = await seedOrg(admin);
+  const bia = await joinByInvitation(t, admin, orgId, "bia@example.com");
+  const caio = await joinByInvitation(t, admin, orgId, "caio@example.com");
+  return { admin, bia, caio, orgId };
+}
+
+const makeOne = async (b: ReturnType<typeof browser>, orgId: string, body: Record<string, unknown>) =>
+  b(`/api/app/organizations/${orgId}/external-agents`, { json: body });
+
+let rpc = 0;
+async function identity(bearer: string) {
+  const res = await mcp(t, bearer, {
+    jsonrpc: "2.0",
+    id: ++rpc,
+    method: "tools/call",
+    params: { name: "get_identity", arguments: {} },
+  });
+  const json = (await res.json()) as { result?: { structuredContent?: { agent?: Record<string, unknown> } } };
+  return json.result?.structuredContent?.agent ?? null;
+}
+
+async function consent(b: ReturnType<typeof browser>) {
+  const redirectUri = "https://chatgpt.com/connector_platform_oauth_redirect";
+  const reg = await registerClient(t, { client_name: "ChatGPT", redirect_uris: [redirectUri] });
+  const clientId = ((await reg.json()) as { client_id: string }).client_id;
+  const { verifier, challenge } = pkce();
+  const { location } = await authorize(t, {
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    response_type: "code",
+    code_challenge: challenge,
+    code_challenge_method: "S256",
+    state: "s",
+    resource: `${ORIGIN}/mcp`,
+  });
+  const req = requestIdOf(location);
+  const view = (await (await b(`/api/app/authorize/${req}`)).json()) as {
+    workspaces: {
+      id: string;
+      externalAgents?: { id: string; personal?: boolean }[];
+      newPersonalAgent?: boolean;
+    }[];
+  };
+  const exchange = async (redirectTo: string) => {
+    const code = new URL(redirectTo).searchParams.get("code") ?? "";
+    const { json } = await token(t, {
+      grant_type: "authorization_code",
+      code,
+      code_verifier: verifier,
+      client_id: clientId,
+      redirect_uri: redirectUri,
+    });
+    return String(json.access_token);
+  };
+  return { req, view, exchange };
+}
+
+describe("Settings › External agents, for a member's own", () => {
+  test("any member makes one for themselves, and only they see and manage it", async () => {
+    const { admin, bia, caio, orgId } = await setup();
+    // Without `scope` it is the workspace's: still for who manages agents.
+    expect((await makeOne(bia, orgId, { name: "Grok", handle: "grok" })).status).toBe(403);
+    const res = await makeOne(bia, orgId, { name: "Dot", handle: "dot", scope: "personal" });
+    expect(res.status).toBe(201);
+    const made = (await res.json()) as Made;
+    const id = made.externalAgent.agent.id;
+    expect(made.externalAgent.agent.scope).toBe("personal");
+    const listOf = async (b: ReturnType<typeof browser>) =>
+      (
+        (await (await b(`/api/app/organizations/${orgId}/external-agents`)).json()) as {
+          externalAgents: { agent: { id: string } }[];
+        }
+      ).externalAgents.map((x) => x.agent.id);
+    expect(await listOf(bia)).toEqual([id]);
+    expect(await listOf(caio)).not.toContain(id);
+    expect(await listOf(admin)).not.toContain(id);
+    for (const other of [admin, caio]) {
+      expect((await other(`/api/app/organizations/${orgId}/external-agents/${id}`)).status).toBe(403);
+      expect((await other(`/api/app/organizations/${orgId}/external-agents/${id}/token`, { json: {} })).status).toBe(
+        403,
+      );
+    }
+    const rotated = await bia(`/api/app/organizations/${orgId}/external-agents/${id}/token`, { json: {} });
+    expect(rotated.status).toBe(200);
+    const { token: fresh } = (await rotated.json()) as { token: string };
+    expect(await identity(fresh)).toMatchObject({ id, handle: "dot" });
+  });
+});
+
+describe("the consent screen, for a member's own (ADR 0283 §10)", () => {
+  test("Connect as lists their own personal agents and offers a new one; nobody else's", async () => {
+    const { admin, bia, orgId } = await setup();
+    const made = (await (await makeOne(bia, orgId, { name: "Dot", handle: "dot", scope: "personal" })).json()) as Made;
+    const id = made.externalAgent.agent.id;
+    const mine = await consent(bia);
+    const here = mine.view.workspaces.find((w) => w.id === orgId);
+    expect(here?.externalAgents).toEqual([expect.objectContaining({ id, personal: true })]);
+    expect(here?.newPersonalAgent).toBe(true);
+    const theirs = await consent(admin);
+    expect(theirs.view.workspaces.find((w) => w.id === orgId)?.externalAgents ?? []).not.toContainEqual(
+      expect.objectContaining({ id }),
+    );
+    // An admin can't connect an app as someone's personal agent.
+    const refused = await admin(`/api/app/authorize/${theirs.req}/agent`, { json: { orgId, agentId: id } });
+    expect(refused.status).toBe(403);
+    // Its owner can.
+    const allowed = await bia(`/api/app/authorize/${mine.req}/agent`, { json: { orgId, agentId: id } });
+    expect(allowed.status).toBe(200);
+    const access = await mine.exchange(((await allowed.json()) as { redirectTo: string }).redirectTo);
+    expect(await identity(access)).toMatchObject({ id, handle: "dot" });
+  });
+
+  test("+ new personal agent makes one named after the app and connects as it, in one step", async () => {
+    const { bia, orgId } = await setup();
+    const { req, exchange } = await consent(bia);
+    // Both, or neither, is a 400.
+    expect((await bia(`/api/app/authorize/${req}/agent`, { json: { orgId } })).status).toBe(400);
+    const res = await bia(`/api/app/authorize/${req}/agent`, { json: { orgId, newPersonalAgent: true } });
+    expect(res.status).toBe(200);
+    const access = await exchange(((await res.json()) as { redirectTo: string }).redirectTo);
+    const agent = await identity(access);
+    expect(agent).toMatchObject({ handle: "chatgpt" });
+    const [row] = await t.db
+      .select()
+      .from(schema.agents)
+      .where(and(eq(schema.agents.orgId, orgId), eq(schema.agents.handle, "chatgpt")));
+    expect(row).toMatchObject({ scope: "personal", external: true, audienceMode: "owner" });
+    // No token of its own: the app connected by OAuth.
+    const [ext] = await t.db
+      .select()
+      .from(schema.externalAgents)
+      .where(eq(schema.externalAgents.agentId, row?.id as string));
+    expect(ext?.tokenHash).toBeNull();
+    // A second one takes the next free handle in their namespace.
+    const again = await consent(bia);
+    expect(
+      (await bia(`/api/app/authorize/${again.req}/agent`, { json: { orgId, newPersonalAgent: true } })).status,
+    ).toBe(200);
+    const handles = (
+      await t.db.select({ handle: schema.agents.handle }).from(schema.agents).where(eq(schema.agents.orgId, orgId))
+    ).map((a) => a.handle);
+    expect(handles).toContain("chatgpt-2");
+  });
+
+  test("a refused new personal agent leaves no agent and the request unused", async () => {
+    const { bia, orgId } = await setup();
+    for (let i = 0; i < 10; i++)
+      expect((await makeOne(bia, orgId, { name: `Dot ${i}`, handle: `dot-${i}`, scope: "personal" })).status).toBe(201);
+    const { req } = await consent(bia);
+    const refused = await bia(`/api/app/authorize/${req}/agent`, { json: { orgId, newPersonalAgent: true } });
+    expect(refused.status).toBe(429);
+    expect(((await refused.json()) as { error: { code: string } }).error.code).toBe("personal_agent.external_limit");
+    const made = await t.db
+      .select()
+      .from(schema.agents)
+      .where(and(eq(schema.agents.orgId, orgId), eq(schema.agents.handle, "chatgpt")));
+    expect(made).toHaveLength(0);
+    const [request] = await t.db.select().from(schema.oauthAppRequests).where(eq(schema.oauthAppRequests.id, req));
+    expect(request?.decidedAt).toBeNull();
+  });
+});

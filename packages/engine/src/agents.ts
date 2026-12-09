@@ -362,6 +362,11 @@ export async function createAgent(
     asksAlways?: boolean;
     /** An external agent (ADR 0281): its brain lives outside, so no model runs for it. Made by `createExternalAgent`. */
     external?: boolean;
+    /**
+     * Runs in the agent's own transaction, under the workspace's handle lock, once its row is written: what must commit
+     * with it or not at all (an external agent's own row and the caps counted under that lock, ADR 0283 §10).
+     */
+    alongside?: (tx: Database, agent: Agent) => Promise<void>;
   } = {},
 ): Promise<Agent> {
   const { autonomy, audienceMode, audience, editors, appearance, setup, approvalsLevel, scope, ...fields } = input;
@@ -437,7 +442,7 @@ export async function createAgent(
       // handle taken meanwhile is either seen here or moves this agent once it is made.
       await lockHandles(tx, orgId);
       if (own) {
-        await assertMayCreatePersonalAgent(tx, actorId, orgId);
+        await assertMayCreatePersonalAgent(tx, actorId, orgId, { external: options.external === true });
         const taken = await personalTakenHandles(tx, orgId, actorId);
         if (taken.has(values.handle)) throw handleTaken(values.handle, taken);
       } else {
@@ -575,6 +580,7 @@ export async function createAgent(
       }
       // The shared handle wins over a personal agent holding it (ADR 0283 §3): that one moves, its owner told after.
       if (!own) ceded = await cedePersonalHandles(tx, orgId, [made.handle]);
+      if (options.alongside) await options.alongside(tx, made);
       return made;
     });
   } catch (error) {
@@ -1085,7 +1091,7 @@ export async function unarchiveAgent(
     await lockHandles(tx, orgId);
     if (await personalAgentRemover(tx, actorId, orgId, agentId, "unarchive")) {
       const agent = await getAgent(tx, orgId, agentId);
-      if (agent?.archivedAt) await assertPersonalAgentCapacity(tx, actorId, orgId, false);
+      if (agent?.archivedAt) await assertPersonalAgentCapacity(tx, actorId, orgId, false, { external: agent.external });
     } else {
       await requireAgentManager(tx, actorId, orgId, agentId);
     }

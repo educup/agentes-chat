@@ -703,7 +703,8 @@
       "plugins.googlePlay.name",
       "plugins.kind.plugin",
       "plugins.settings.title",
-      "externalAgents.webhook"
+      "externalAgents.webhook",
+      "externalAgents.personal"
     ],
     "fr": [
       "aiHub.detail.agents",

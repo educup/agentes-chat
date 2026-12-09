@@ -1,6 +1,6 @@
 # 0283. Personal agents: an agent of one person, in their own namespace, reading with their access
 
-- Status: Accepted (2026-12-09; not built yet: the pull requests below)
+- Status: Accepted (2026-12-09; being built in the pull requests below: phases 1 and 4 so far)
 - Date: 2026-12-09
 - Builds on: ADR 0281 (external agents: their credentials, wakes and `/mcp` as the agent), ADR 0085 (roles, an agent's audience, its owner, who edits it, private agents), ADR 0059 (a plan serves its owner), ADR 0137 (the right hand: reaching a channel it isn't in, `personReach`), ADR 0053 (who is behind a run), ADR 0017 (search and what an agent recalls), ADR 0111 (files by the person behind the run), ADR 0141 (usage per person), ADR 0007 and 0018 (provider credentials), ADR 0034 and 0095 (consultations and hand-offs), ADR 0106 and 0130 (webhook and connector-event routines)
 - Amends: ADR 0281 §1 and §3 (§16 here: setup templates as data, a manual option, a test wake, and webhook authentication besides Bearer). Written here rather than as an amendment section inside 0281 because this branch starts from `main`, where 0281 doesn't exist yet (it lives on this fork's `next`); once both are upstream, §16 can move into 0281 as its own amendment, as ADR 0137 keeps its amendments
@@ -123,7 +123,7 @@ The right hand (ADR 0137) is the nearest precedent: it is in no channel, an @men
 
 - **Migration** `personal_agents`: adds `agents.scope` (default `workspace`, so every existing agent stays a workspace agent with its handle and membership), `agents.reach`, `agents.admin_hold_at`, `agents.admin_hold_by`, `provider_credentials.owner_user_id`, `organization_settings.personal_agents`, `person_usage_months.personal_nano_usd`, the check constraints, and swaps `unique(org_id, handle)` for the two partial indexes (built `concurrently` in their own statements before the constraint is dropped, so the swap is deploy-safe). On this fork the migration number follows `next`'s (after `0412_external_agents`); FORK.md's branch from `main` gets it renumbered when upstream's own migrations land first.
 - **Older phone and desktop apps.** `GET /api/instance` answers `api: 3` (`PERSONAL_AGENTS_API`). An app that doesn't send `personal=1` on `GET …/agents` gets its own personal agents (as ordinary private agents: they work, its DM works, its picker inserts `@dot`, which the server resolves in its namespace) and none of anyone else's, so no two rows of its list share a handle and its handle-only rendering can't pick the wrong owner. Others' personal agents' messages show with the author's name and face from the message (as an agent it doesn't list) without "(de …)", and their mentions as plain `@dot`. Creating a personal agent needs a newer app; an older one sees "Atualize o app" where the choice would be.
-- **Rollback**, as ADR 0281's. A server that predates this one doesn't know `scope`: it would read a personal agent as an ordinary private agent, reach only its (absent) memberships, and pick keys by "newest active of the provider", which may be a person's key. Before the previous image takes traffic, the deploy holds every personal agent and parks every personal key, with markers of their own:
+- **Rollback**, as ADR 0281's. A server that predates this one doesn't know `scope`: it would read a personal agent as an ordinary private agent, reach only its (absent) memberships, pick keys by "newest active of the provider", which may be a person's key, and let an admin who manages agents rotate a personal external agent's `agx_` token or re-point its webhook (its owner rule is unknown there), which, once back, would read its owner's DM and receive its wakes. Before the previous image takes traffic, the deploy holds every personal agent, parks every personal external agent's credentials (its whole `external_agents` row, token, webhook and inbox position, and its live OAuth grants as they were, in `personal_agent_parked_credentials`, and marks those grants revoked by the rollback, so the older server finds nothing to use, widen or mint tokens from) and parks every personal key, with markers of their own:
 
   ```sql
   DO $$
@@ -133,6 +133,24 @@ The right hand (ADR 0137) is the nearest precedent: it is in no channel, an @men
       UPDATE agents
          SET operator_hold_at = now(), operator_hold_reason = 'rollback.personal_agent'
        WHERE scope = 'personal' AND operator_hold_at IS NULL;
+    END IF;
+    IF to_regclass('public.personal_agent_parked_credentials') IS NOT NULL THEN
+      INSERT INTO personal_agent_parked_credentials (agent_id, org_id, external, grants)
+      SELECT e.agent_id, e.org_id, to_jsonb(e),
+             coalesce((SELECT jsonb_agg(jsonb_build_object('id', g.id, 'generation', g.generation, 'scopes', g.scopes))
+                         FROM app_grants g WHERE g.agent_id = e.agent_id AND g.revoked_at IS NULL), '[]'::jsonb)
+        FROM external_agents e JOIN agents a ON a.id = e.agent_id
+       WHERE a.scope = 'personal'
+      ON CONFLICT (agent_id) DO NOTHING;
+      DELETE FROM external_agents e USING agents a
+       WHERE a.id = e.agent_id AND a.scope = 'personal';
+      UPDATE app_grants g SET revoked_at = now(), revoked_by = 'rollback.personal_agent'
+        FROM personal_agent_parked_credentials p
+       WHERE g.agent_id = p.agent_id AND g.revoked_at IS NULL;
+    END IF;
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public' AND table_name = 'provider_credentials'
+                 AND column_name = 'owner_user_id') THEN
       UPDATE provider_credentials
          SET revoked_at = now(), options = options || '{"rollback":"personal_key"}'::jsonb
        WHERE owner_user_id IS NOT NULL AND revoked_at IS NULL;
@@ -140,17 +158,55 @@ The right hand (ADR 0137) is the nearest precedent: it is in no channel, an @men
   END $$;
   ```
 
-  and, once a server with personal agents is back and healthy, in one transaction:
+  and, once a server with personal agents is back and healthy, in one transaction: every grant of a parked agent made or changed meanwhile (not among the parked ones, or of another generation) ends as a disconnect ends one, with its tokens and event subscriptions; the parked ones come back with the access they had; any token minted and any code issued meanwhile ends; the parked row comes back as it was, replacing anything written meanwhile; the keys come back; then the holds this block set lift:
 
   ```sql
-  UPDATE provider_credentials
-     SET revoked_at = NULL, options = options - 'rollback'
-   WHERE owner_user_id IS NOT NULL AND options->>'rollback' = 'personal_key';
+  DO $$
+  BEGIN
+    IF to_regclass('public.personal_agent_parked_credentials') IS NOT NULL THEN
+      UPDATE app_grants g SET revoked_at = now(), revoked_by = NULL, generation = g.generation + 1
+        FROM personal_agent_parked_credentials p
+       WHERE g.agent_id = p.agent_id
+         AND (g.revoked_at IS NULL OR g.revoked_by = 'rollback.personal_agent')
+         AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p.grants) k
+                          WHERE (k->>'id')::uuid = g.id AND (k->>'generation')::int = g.generation);
+      UPDATE app_grants g
+         SET revoked_at = NULL, revoked_by = NULL,
+             scopes = ARRAY(SELECT jsonb_array_elements_text(k->'scopes'))
+        FROM personal_agent_parked_credentials p, jsonb_array_elements(p.grants) k
+       WHERE g.agent_id = p.agent_id AND (k->>'id')::uuid = g.id AND (k->>'generation')::int = g.generation
+         AND g.revoked_by = 'rollback.personal_agent';
+      UPDATE app_tokens t SET revoked_at = now()
+        FROM app_grants g, personal_agent_parked_credentials p
+       WHERE t.grant_id = g.id AND g.agent_id = p.agent_id AND t.revoked_at IS NULL
+         AND (g.revoked_at IS NOT NULL OR t.created_at > p.parked_at);
+      DELETE FROM mcp_event_subscriptions s USING app_grants g, personal_agent_parked_credentials p
+       WHERE s.grant_id = g.id AND g.agent_id = p.agent_id AND g.revoked_at IS NOT NULL;
+      UPDATE oauth_app_requests r SET code_expires_at = now()
+        FROM personal_agent_parked_credentials p
+       WHERE r.agent_id = p.agent_id AND r.decided_at > p.parked_at
+         AND (r.code_expires_at IS NULL OR r.code_expires_at > now());
+      DELETE FROM external_agents e USING personal_agent_parked_credentials p WHERE e.agent_id = p.agent_id;
+      INSERT INTO external_agents
+      SELECT (jsonb_populate_record(NULL::external_agents, p.external ||
+               CASE WHEN EXISTS (SELECT 1 FROM users u WHERE u.id = p.external->>'created_by_user_id')
+                    THEN '{}'::jsonb ELSE '{"created_by_user_id": null}'::jsonb END)).*
+        FROM personal_agent_parked_credentials p JOIN agents a ON a.id = p.agent_id;
+      DELETE FROM personal_agent_parked_credentials;
+    END IF;
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public' AND table_name = 'provider_credentials'
+                 AND column_name = 'owner_user_id') THEN
+      UPDATE provider_credentials
+         SET revoked_at = NULL, options = options - 'rollback'
+       WHERE owner_user_id IS NOT NULL AND options->>'rollback' = 'personal_key';
+    END IF;
+  END $$;
   UPDATE agents SET operator_hold_at = NULL, operator_hold_reason = NULL
    WHERE scope = 'personal' AND operator_hold_reason = 'rollback.personal_agent';
   ```
 
-  External personal agents are also covered by ADR 0281's block (it holds every `external` agent; its restore lifts only its own reason). The older server's unique index is gone: it may let a workspace agent take a handle a personal agent holds (its code checks current handles across all agents, so it refuses instead, which is safe). Keep the window short; the restore block is run by the deploy script beside 0281's, and a test runs both blocks as written here.
+  Each part checks for its column or table first, so both blocks run on a database at any phase (the personal keys' column comes with phase 5, the parking table with phase 4; PL/pgSQL reads a statement's columns only when it runs). External personal agents are also covered by ADR 0281's block (it holds every `external` agent; its restore lifts only its own reason): whichever block runs first holds one, with its reason, and the other leaves it (`operator_hold_at IS NULL`), so either restore lifts it. The older server's unique index is gone: it may let a workspace agent take a handle a personal agent holds (its code checks current handles across all agents, so it refuses instead, which is safe). With EducUp's journal-aware deploy (`deploy/fork/agentes-deploy.sh`) an image never runs on a database whose migrations it doesn't know, so these blocks are its second line: it runs the hold against the database each image will use when that image predates personal agents, and the restore once an image that has them is healthy, on the way up and after a rollback alike. Keep the window short; a test runs both blocks as written here, the deploy script's copies are checked to be these, and a rollback to a server with ADR 0281 but not this one and back is simulated.
 
 ### 12. The apps (described, built from the kit)
 
@@ -299,3 +355,38 @@ Where this ADR left room, the first pull request (`feat(engine): personal agents
 - A personal agent's approvals go to its active owner. Channel access, workspace approval roles and covers do not grant access or decision rights. The owner alone can list or revoke remembered approval rules, and the agent page shows its run count, daily failures and pending approvals only to the owner. Admins retain the last-active date and aggregate cost. Explicit approval requests ask the owner, and personal agents do not request new workspace permissions through approval cards.
 - Personal tools and commands stay out of team-action search and duplicate-action checks. Queries filter legacy rows, and boot maintenance removes their indexed documents and embeddings. Shared replies still receive live pin and reaction updates under the channel's rules. A private card's updates go to the owner.
 - The [privacy inventory](0283-personal-surface-inventory.tsv) covers model calls, realtime event types and individual publishers, WebSocket upgrades, registered delivery jobs, mounted Hono routes on each listener and tools listed by the person, integration and external-agent MCP servers. CI checks each personal-safe row for a call to its named guard or a behavior test for its entry point. Rows classified as unreachable require a source fingerprint and a reason.
+
+
+## Phase 4 as built (2026-12-09)
+
+Where this ADR left room, the fourth pull request (`feat(engine): personal external agents`, on this fork's `next` through `merge/personal-agents-core`) chose:
+
+1. **One migration**, `0417_personal_external_agents` (after the upstream sync's `0413` and phase 1's `0414` to `0416`): `external_agent_wakes_reason` widened to `consultation` and `note`, added back `NOT VALID` (every older row holds the narrower rule, so the table isn't scanned under its lock). Migrations of other branches still open (`feat/external-agent-templates`) take the numbers after it when they land, as FORK.md says.
+2. **Who manages one.** `managesExternalAgent` (`external-agents/manage.ts`) is the one rule: a workspace external agent, `managesAgent`; a personal one, its owner alone. Settings, the token, the webhook, disconnecting (`requireChange`: `manage_agents` for a workspace one, an open workspace for a personal one), the consent's lists and `connectableAgent`, and `grantAgent` (so `/mcp` and every delivery, `admittedSubscription`) all read it; a personal one held by an admin is refused there too (`admin_hold_at`), besides `standingRefusal`.
+3. **Making one.** `createExternalAgent` takes `scope: "personal"` (any member, through `createAgent`'s switch and limits), counts `PERSONAL_LIMITS.external` (10) among the owner's live personal agents (`personal_agent.external_limit`, 429), and leaves members' personal ones out of the workspace's `EXTERNAL_LIMITS.perOrg`. The settings routes are `routes/app/external-agents.ts`'s, not a `personal-agents.ts` of their own: the engine's owner rule is the difference, so one set of routes, screens and phone screen serves both, and Settings › External agents is every member's (web and phone), tagged "Pessoal", with "Para mim" / "Para o workspace" for who manages agents.
+4. **"+ Novo agente pessoal"** is `newPersonalAgent: true` on `POST /authorize/{req}/agent` (one of it and `agentId`): the agent is named after the app (`identity.name`), its handle the app's name made a handle, or the next free one in the owner's namespace, with no `agx_` token of its own (`createExternalAgent(…, { token: false })`), then connected as in ADR 0281. The consent view says per workspace whether a person may (`newPersonalAgent`) and lists their own first (`personal`).
+5. **Its reach, for now.** Every read of an external agent (`readableWakes`, `memberChannel`, `externalChannels`, a key's duplicate, the thread wake) goes through `externalReadsSql` (`external-agents/reach.ts`), which is still membership: its DM with its owner and the agents' DMs are memberships, so a personal external agent reads those, and a wake for its owner's mention in a channel it isn't in is recorded but neither shown nor sent. Phase 2 (`personalReachSql`) replaces that one expression for `scope = 'personal'`.
+6. **`waiting_external` is a state, not a status.** More than a hundred reads take `status = 'open'` as "still out" (reports, chains, stops, the asker's owed answer), so the row stays `open`, and the apps read `waiting: "external"` (`ConsultationWait`) for an open consultation whose consulted agent is external ("O Dot responde de fora: aguardando"). `onConsultedRunFinished` leaves an external agent's run alone, as `handOffExternalRun` already never closed anything.
+7. **The answer.** `postAsExternalAgent` queues `external_agent.answer` in its post's own transaction, and its worker (`settleExternalAnswer`) closes the question or note with the post's text, once (every close is a compare-and-set), so a saved reply is never lost as an answer. The asker reads it as outside content (`answerReadOutside` is true for an external agent). Which one it answers is one rule (`pendingConsultationFor`), for the answer and for the hop the post carries: a `reply_to_message` exactly the question or note it names, in its own agents' DM; a plain post only when exactly one of it is open there, never a heads-up; anything else answers nothing.
+8. **Late answers** keep the row `expired` with `close_reason = 'answered_late'` (compare-and-set, once) and its answer, for 24 hours after it expired (`EXTERNAL_LATE_ANSWER_MS`), and reach the asker as a `consult_reply` notice (`refs.late`, `refs.status` `answered`) where it asked; asked from an agents' DM, whose answer already went back, the notice is only written there. Rejected: a new status value, for the reason in 6. Questions only: a note waits its whole 24 hours (`EXTERNAL_NOTE_WAIT_MS`) instead, and a note still out to an external agent holds up no report of the turn's other notes (`reportHandOffs` names it as pending), as one waiting on a person.
+9. **The words.** The expired question's: "@dot didn't answer within 15 minutes; its answer, if it comes, will reach you here." A note's: "@dot said nothing of it within 24 hours". `ask_agent` no longer refuses an external agent for having "no AI" (it thinks outside). The wake's `consultation` is `{ id, kind, from: { agent: <handle>, name }, question_message_id, expires_at, instructions }`, and `/mcp`'s and the webhook's instructions say to answer with `reply_to_message` on `question_message_id`.
+10. **Rollback.** Nothing new is stored that an older server misreads: wake reasons and `answered_late` are text it passes through. The 0283 blocks above now check each column before touching it (`provider_credentials.owner_user_id` comes with phase 5), and EducUp's `deploy/fork/agentes-deploy.sh` runs them beside 0281's: `has_personal_agents` (the image ships `_personal_agents.sql`), `hold_personal_agents` before a version without them serves traffic (on the way up and on a rollback), `release_personal_agents` once a version with them is healthy. A test runs both ADRs' blocks as written, in either order.
+11. **Not yet.** Consultations reach a personal external agent only once phase 2 lets a run name its owner's personal agents (`reachableAgent` reads the shared namespace in phase 1); the engine path is the same as for a workspace external agent, tested on one.
+
+### Phase 4 review fixes
+
+- **Rollback to a server with ADR 0281 but not this one.** Holding was not enough: that server knows external agents but not their owner rule, so an admin could rotate a personal external agent's `agx_` token or re-point its webhook while it was held, and the new credentials would work once this server was back. The hold block now parks each personal external agent's whole `external_agents` row and its live grants in `personal_agent_parked_credentials` (migration `0417`); the restore block ends every grant made or changed meanwhile and puts the row back as it was (§11). EducUp's deploy runs them through `hold_if_unsupported` and `release_if_supported` of the journal-aware script (PR "deploy rollback migrations"), so the blocks apply to the database each image will use, on the way up and after a rollback alike; a test checks the script's copies are §11's.
+- **Where a consultation comes from.** A question or note to an external agent leaves agentes.chat, so it goes only when that agent may read the conversation the chain started in (`externalOrigin`: `consultationOrigin`, the routine's report, or the run's own), outside a confidential thread; `ask_agent`, `tell_agent` and a mention's note refuse otherwise, with the reason. The origin is kept on every copy (`meta.consultation.origin`, see round 2) and checked again, in the same statement as the content, by its wake (`readableWakes`) and by every `/mcp` read of the question (`consultationMessageReadableSql`).
+- **Deadlines.** An external agent's question or note ends at its own deadline (15 minutes, 24 hours) whatever its hand-off run did: `expireConsultations` never extends or hangs one.
+- **Connections and owners.** The generic AI-app revocation (`revokeGrant`) no longer takes a connection made as an agent. A personal external agent's token, its connections, its token's subscriptions and its webhook all check its owner fresh (`personalOwnerActive`: a member, not blocked, and no admin hold).
+- **Caps and the consent.** A personal external agent's 10 are counted by `assertPersonalAgentCapacity` under the workspace's handle lock, in the transaction that writes the agent, its external row (`createAgent`'s `alongside`) and, from the consent page, the used request and the connection: two made at once count one after the other, a restore counts the 10 too, and a refusal leaves no agent and the request unused, said on the page in the person's words. The consent page no longer offers a personal agent an admin holds.
+- **Confidential threads.** A personal external agent gets no wake at all from a confidential thread: none recorded at the hand-off, none from a thread reply, and none shown or sent from its inbox.
+- **Migration numbering.** Rebuilt on the final base: the upstream sync's `0413_approval_decided_via_app`, phase 1's `0414_personal_agents` and `0415_personal_agent_handles`, then this phase's `0417_personal_external_agents` (`bun run db:generate`, after phase 1's `0416_personal_agent_ceded_handles` too), which also holds `personal_agent_parked_credentials`.
+
+### Phase 4 review fixes, round 2
+
+- **Provenance on every copy.** The source of a question or note to an external agent is written on each message that carries it (`meta.consultation.origin`: the conversation and the message the asking chain started from), a mention's note that joins an open one included, instead of on the consultation row: a message marked as a consultation without a source is never read by an external agent (fail closed).
+- **The source is resolved when read.** `originReadableSql` reads the source message now, in the same statement as the content: still in that conversation, not deleted, and outside a confidential thread by its current root, so a message moved into a confidential thread since is out. The origin columns of round 1 are gone from the migration.
+- **Answer and expiry.** Settlement decides by the post's own time against the deadline (`settleExternalAnswer`): in time, it closes the question; after the deadline, or when the sweep closed it first, it is a late answer the asker still hears (`answerLate` takes an open or expired row, compare-and-set). The sweep leaves an external question alone while its answer's job is queued. A question's notice from a person's conversation commits in the close's own transaction (`closeConsultation`), never after it.
+- **OAuth while parked.** The hold also marks every live grant of a parked agent revoked (`revoked_by = 'rollback.personal_agent'`), so the older server can't use one, widen it or mint tokens from it; the restore brings back only the grants of the same id and generation with the access they had, ends any made, reconnected or widened meanwhile, revokes tokens minted meanwhile and expires codes issued meanwhile.
+- **`events/list`** describes the `consultation` and `note` reasons and the consultation's payload; **a mention's note** to an external agent no longer meets the "no AI" refusal (`settleReach`), as `ask_agent` and `tell_agent` don't.

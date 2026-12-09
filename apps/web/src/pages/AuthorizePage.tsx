@@ -8,6 +8,7 @@ import {
   requestedAccess,
 } from "@agenteschat/client/lib/apps";
 import { workspaceLabel, workspaceNotes } from "@agenteschat/client/lib/deletion";
+import { errorText } from "@agenteschat/client/lib/errors";
 import { signInPath } from "@agenteschat/client/lib/guards";
 import { visibleText } from "@agenteschat/client/lib/text";
 import { isAppLocale } from "@agenteschat/i18n/locale";
@@ -29,8 +30,9 @@ import "@/components/ai-apps.css";
 export const LEAVE_MS = 1_100;
 
 /** The states that take the whole card; a paused or lost workspace is said under the picker instead. */
-type PageError = Exclude<ConsentError, "workspace_paused" | "not_member">;
-const isPageError = (e: ConsentError): e is PageError => e !== "workspace_paused" && e !== "not_member";
+type PageError = Exclude<ConsentError, "workspace_paused" | "not_member" | "agent_refused">;
+const isPageError = (e: ConsentError): e is PageError =>
+  e !== "workspace_paused" && e !== "not_member" && e !== "agent_refused";
 
 type Outcome = { kind: "allowed"; app: string; to: string } | { kind: "denied"; to: string } | null;
 
@@ -99,6 +101,8 @@ function Consent({ t, requestId }: { t: TFunction; requestId: string }) {
   const decide = useDecideAppConsent(requestId);
   const [outcome, setOutcome] = useState<Outcome>(null);
   const [failed, setFailed] = useState<ConsentError | null>(null);
+  // Why connecting as an agent was refused, in the person's words (a personal agent's cap, ADR 0283 §10).
+  const [refusal, setRefusal] = useState<string | null>(null);
   const left = useRef(false);
   // Once, whatever renders after: an app's own scheme leaves this page loaded, and a second go would open it again.
   useEffect(() => {
@@ -175,6 +179,7 @@ function Consent({ t, requestId }: { t: TFunction; requestId: string }) {
       consent={consent.data}
       busy={decide.isPending}
       inlineError={failed === "workspace_paused" || failed === "not_member" ? failed : null}
+      refusal={failed === "agent_refused" ? refusal : null}
       onDecide={(input, app) =>
         decide.mutate(input, {
           onSuccess: ({ redirectTo }) =>
@@ -183,13 +188,22 @@ function Consent({ t, requestId }: { t: TFunction; requestId: string }) {
                 ? { kind: "allowed", app, to: redirectTo }
                 : { kind: "denied", to: redirectTo },
             ),
-          onError: (err) => setFailed(consentErrorOf(err)),
+          onError: (err) => {
+            setFailed(consentErrorOf(err));
+            setRefusal(errorText(t, err));
+          },
         })
       }
-      onPick={() => setFailed(null)}
+      onPick={() => {
+        setFailed(null);
+        setRefusal(null);
+      }}
     />
   );
 }
+
+/** "Connect as" a personal external agent made now (ADR 0283 §10): never an agent's id. */
+const NEW = "new";
 
 /** What the app calls itself, for "Pode voltar ao {app}" and "via {app}": Cursor and a program are named so. */
 const shownName = (t: TFunction, c: AppConsent["request"]["client"]) =>
@@ -200,6 +214,7 @@ function ConsentForm({
   consent,
   busy,
   inlineError,
+  refusal,
   onDecide,
   onPick,
 }: {
@@ -207,8 +222,15 @@ function ConsentForm({
   consent: AppConsent;
   busy: boolean;
   inlineError: "workspace_paused" | "not_member" | null;
+  refusal: string | null;
   onDecide: (
-    input: { decision: "allow" | "deny"; orgId?: string; access?: AppAccess; agentId?: string },
+    input: {
+      decision: "allow" | "deny";
+      orgId?: string;
+      access?: AppAccess;
+      agentId?: string;
+      newPersonalAgent?: true;
+    },
     app: string,
   ) => void;
   onPick: () => void;
@@ -219,7 +241,8 @@ function ConsentForm({
   const client = consent.request.client;
   const [orgId, setOrgId] = useState(() => defaultWorkspace(consent));
   const [access, setAccess] = useState<AppAccess>(() => requestedAccess(consent));
-  // Connect as an external agent of the workspace (ADR 0281) instead of as the person: "" is the person.
+  // Connect as an external agent of the workspace (ADR 0281) instead of as the person: "" is the person, `NEW` a
+  // personal agent made now and named after the app (ADR 0283 §10).
   const [asAgent, setAsAgent] = useState("");
   const name = appName(client.name);
   const app = shownName(t, client);
@@ -232,11 +255,15 @@ function ConsentForm({
           ? t("apps.consent.thisComputer")
           : "Cursor";
   const canWrite = consent.request.access.requested.includes("write");
-  const externals = consent.workspaces.find((w) => w.id === orgId)?.externalAgents ?? [];
+  const picked = consent.workspaces.find((w) => w.id === orgId);
+  const externals = picked?.externalAgents ?? [];
+  const mayMake = picked?.newPersonalAgent === true;
   const agent = externals.find((a) => a.id === asAgent) ?? null;
+  const making = mayMake && asAgent === NEW;
   // An agent's connection reads and posts as it, never more (the server caps it at write too).
-  const canManage = consent.request.access.requested.includes("manage") && !agent;
-  const shownAccess: AppAccess = agent && access === "manage" ? "write" : access;
+  const asAnAgent = Boolean(agent) || making;
+  const canManage = consent.request.access.requested.includes("manage") && !asAnAgent;
+  const shownAccess: AppAccess = asAnAgent && access === "manage" ? "write" : access;
   const only = consent.workspaces.length === 1 ? consent.workspaces[0] : null;
   // Every workspace paused (on hold until billing is paid, say): Permitir can't be pressed, so the page says why.
   const nonePickable = !defaultWorkspace(consent);
@@ -251,7 +278,15 @@ function ConsentForm({
         onSubmit={(e) => {
           e.preventDefault();
           if (orgId && !busy)
-            onDecide({ decision: "allow", orgId, access: shownAccess, ...(agent ? { agentId: agent.id } : {}) }, app);
+            onDecide(
+              {
+                decision: "allow",
+                orgId,
+                access: shownAccess,
+                ...(agent ? { agentId: agent.id } : making ? { newPersonalAgent: true as const } : {}),
+              },
+              app,
+            );
         }}
       >
         <Locked when={busy}>
@@ -326,7 +361,7 @@ function ConsentForm({
               />
             </Field>
           )}
-          {externals.length > 0 && (
+          {(externals.length > 0 || mayMake) && (
             <Field
               label={t("apps.consent.as")}
               id="consent-as"
@@ -334,19 +369,28 @@ function ConsentForm({
             >
               <Select
                 value={asAgent || "me"}
-                onValueChange={(v) => setAsAgent(v === "me" ? "" : v)}
+                onValueChange={(v) => {
+                  setAsAgent(v === "me" ? "" : v);
+                  onPick();
+                }}
                 options={[
                   { value: "me", label: t("apps.consent.asMe", { name: consent.account.name }) },
                   ...externals.map((a) => ({
                     value: a.id,
-                    label: t("apps.consent.asAgent", { name: a.name, handle: a.handle }),
+                    label: t(a.personal ? "apps.consent.asPersonal" : "apps.consent.asAgent", {
+                      name: a.name,
+                      handle: a.handle,
+                    }),
                   })),
+                  ...(mayMake ? [{ value: NEW, label: t("apps.consent.asNewPersonal") }] : []),
                 ]}
               />
             </Field>
           )}
           {agent && <Alert tone="neutral">{t("apps.consent.asAgentNote", { name: agent.name })}</Alert>}
+          {making && <Alert tone="neutral">{t("apps.consent.asNewPersonalNote", { app })}</Alert>}
           {inlineError && <Alert>{t(`apps.consent.error.${inlineError}`)}</Alert>}
+          {refusal && <Alert>{refusal}</Alert>}
           {!inlineError && nonePickable && (
             <Alert>
               {t(only ? "apps.consent.error.onlyPaused" : "apps.consent.error.allPaused")}{" "}

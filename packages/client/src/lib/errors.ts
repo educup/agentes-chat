@@ -77,6 +77,7 @@ const KNOWN = {
   "personal_agent.daily_limit": "errors.personalAgent.dailyLimit",
   "personal_agent.owner_only": "errors.personalAgent.ownerOnly",
   "personal_agent.workspace_key": "errors.personalAgent.workspaceKey",
+  "personal_agent.external_limit": "errors.personalAgent.externalLimit",
   "action.not_allowed": "errors.agent.undoForbidden",
   "action.skills_admins": "errors.agent.undoSkillsAdmins",
   "account.not_owner": "errors.account.notOwner",

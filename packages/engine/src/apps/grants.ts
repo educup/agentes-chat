@@ -250,7 +250,15 @@ export async function revokeGrant(
     .select()
     .from(appGrants)
     .where(
-      and(eq(appGrants.id, grantId), eq(appGrants.orgId, orgId), eq(appGrants.kind, kind), isNull(appGrants.revokedAt)),
+      and(
+        eq(appGrants.id, grantId),
+        eq(appGrants.orgId, orgId),
+        eq(appGrants.kind, kind),
+        isNull(appGrants.revokedAt),
+        // A connection made as an external agent (ADR 0281) is the agent's, ended on its own settings by who manages it
+        // (for a personal one, its owner alone, ADR 0283 §10), never here by its id.
+        isNull(appGrants.agentId),
+      ),
     );
   if (!grant) throw new NotFoundError(kind === "oauth" ? "App not found" : "Token not found");
   if (grant.userId !== actorId && !can(membership, "manage_members")) throw new NotFoundError();

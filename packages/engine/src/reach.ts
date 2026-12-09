@@ -3,7 +3,7 @@ import { and, type Database, desc, eq, gt, inArray, isNull, schema, sql } from "
 import { type AiStatusDeps, agentAiState } from "./ai-status";
 import { canTalkTo, speakerFor, viaAgent } from "./audience";
 import { fedByRoutine, personOfMessage, routinePostRun, runAuthorityById } from "./authority";
-import { chainOfRun, NOTE_DEDUPE_MS, sendNote } from "./consultations";
+import { chainOfRun, externalOrigin, NOTE_DEDUPE_MS, sendNote } from "./consultations";
 import { publishChannelEvent, publishMessageCreated } from "./events";
 import { getMessage, type Message, messageView } from "./messages";
 import { notifyAgentUnreached } from "./notification-producers";
@@ -150,8 +150,21 @@ export async function settleReach(
         entries.push(blockedOf(a));
         continue;
       }
+      // An external agent gets the words only from a conversation it may read itself (ADR 0283 §13).
+      if (a.external) {
+        const [run] = await db
+          .select()
+          .from(schema.agentRuns)
+          .where(eq(schema.agentRuns.id, runId as string));
+        if (!run || !(await externalOrigin(db, run, a.id)).readable) {
+          entries.push(blockedOf(a));
+          continue;
+        }
+      }
+      // An external agent (ADR 0281) thinks outside: it answers through `/mcp`, whatever AI this workspace has.
       if (
         deps.gateway &&
+        !a.external &&
         (await agentAiState({ db, gateway: deps.gateway, machines: deps.machines }, a, undefined, person ?? undefined))
           .state === "no_ai"
       ) {

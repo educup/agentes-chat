@@ -34,7 +34,7 @@ import { COMPUTER_DOWN_JOB, noticeComputerDown } from "./computer-down";
 import { crowdedAgents, publishQueueChanged } from "./computer-queue";
 import { forgetComposioAccount } from "./connectors/composio";
 import { CONNECTOR_FORGET_JOB, type ConnectorDeps } from "./connectors/connections";
-import { startNoteRun } from "./consultations";
+import { EXTERNAL_ANSWER_JOB, settleExternalAnswer, startNoteRun } from "./consultations";
 import { getChannelCached } from "./context";
 import { ASKED_JOB, settleAskedLater } from "./context/asked";
 import { consolidateOrg } from "./context/consolidate";
@@ -897,6 +897,17 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
       // Never back to the agent whose task it left, and no agent by a rule: only one the router's step picks.
       const except = typeof job.payload.agentId === "string" ? [job.payload.agentId] : [];
       await routePersonMessage(message, await getChannelCached(deps.db, message.orgId, message.channelId), { except });
+    },
+    // An external agent's post that answers another agent's question or note (ADR 0283 §13), queued with the post.
+    [EXTERNAL_ANSWER_JOB]: async (job) => {
+      await settleExternalAnswer(
+        { db: deps.db, pubsub: deps.pubsub, judge: deps.context?.judge ?? null },
+        {
+          orgId: orgOf(job),
+          consultationId: String(job.payload.consultationId),
+          messageId: String(job.payload.messageId),
+        },
+      );
     },
     "agent_run.execute": async (job, ctx) => {
       // An external agent (ADR 0281) thinks outside: its run hands off to a wake at once, no model call.

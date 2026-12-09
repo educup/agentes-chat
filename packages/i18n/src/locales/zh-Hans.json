@@ -17097,7 +17097,8 @@
       "limit": "你已有 {{limit}} 个个人智能体。归档一个后才能再创建。",
       "dailyLimit": "你今天已创建 {{limit}} 个个人智能体。请明天再试。",
       "ownerOnly": "个人智能体只与其主人对话，也只有主人能修改它。",
-      "workspaceKey": "个人智能体不能使用工作区的 API 密钥。"
+      "workspaceKey": "个人智能体不能使用工作区的 API 密钥。",
+      "externalLimit": "你已有 {{limit}} 个外部个人智能体。归档一个后才能再添加。"
     },
     "account": {
       "notRestorable": "这个账号已无法恢复。",
@@ -18283,6 +18284,12 @@
     "serverCopied": "地址已复制",
     "add": "添加外部代理",
     "emptyTitle": "还没有外部代理",
+    "forLabel": "用于",
+    "forMe": "给我自己",
+    "forMeHelp": "你的个人智能体：只有你能和它对话，也只有你能看到它的令牌和连接。",
+    "forWorkspace": "给工作区",
+    "forWorkspaceHelp": "面向所有人的队友，由管理智能体的人管理。",
+    "personal": "个人",
     "empty": "把 ChatGPT dot、Grok Bot 或任何 MCP 客户端作为大家可以提及和发消息的队友加入。",
     "help": "如何连接 ChatGPT 或 Grok",
     "name": "名称",
@@ -18586,10 +18593,13 @@
       "reservedName": "这个名称未经确认。请检查上方的地址。",
       "reservedNameLoopback": "这个名称未经确认。无法证明这个程序真的是 {{name}}。",
       "as": "连接身份",
-      "asHelp": "你管理的外部代理以它自己的身份通过此应用工作,而不是以你的身份。",
+      "asHelp": "你的个人智能体，或你管理的外部智能体，会以它自己的身份通过此应用工作，绝不会以你的身份。",
       "asMe": "我({{name}})",
       "asAgent": "{{name}} (@{{handle}})",
       "asAgentNote": "应用以 {{name}} 的身份读取和发布。大家可以提及它、给它发消息并得到它的回复。",
+      "asPersonal": "{{name}} (@{{handle}})，你的个人智能体",
+      "asNewPersonal": "+ 新建个人智能体",
+      "asNewPersonalNote": "会为你创建一个名为 {{app}} 的个人智能体，应用以它的身份工作。只有你能和它对话。",
       "signedInAs": "已登录为 {{name}}（{{email}}）",
       "switchAccount": "切换账号",
       "workspace": "工作区",
@@ -19752,6 +19762,7 @@
       "waitingProvider": "AI 没有响应 · 会自动重试",
       "waitingAgents": "把部分工作交了出去，正在等待回复",
       "queued": "正在排队",
+      "waitingExternal": "从外部回答，等待中",
       "answered": "正在撰写，{{name}} 已回答",
       "done": "正在撰写，{{name}} 已完成",
       "notDone": "正在撰写，{{name}} 没有完成",
@@ -19818,7 +19829,8 @@
       "waitingProvider": "{{name}}：AI 没有响应 · 会自动重试",
       "waitingAgents": "{{name}} 把部分工作交了出去，正在等待回复",
       "waitingAgents_female": "{{name}} 把部分工作交了出去，正在等待回复",
-      "queued": "{{name}} 正在排队"
+      "queued": "{{name}} 正在排队",
+      "waitingExternal": "{{name}} 从外部回答：等待中"
     },
     "consultPair": {
       "took": "用了 {{time}}",

@@ -17,7 +17,7 @@ import { CommandBlock, chooseAction, confirmAction, SettingsPage } from "./parts
 /**
  * Configurações › Agentes externos (ADR 0281), as the web's: where they connect, each one with how it is reached, a new
  * token shown once here and revoking it from each row's actions. Adding one and its webhook open the web, where the key
- * is typed.
+ * is typed. Every member's: their own personal external agents (ADR 0283 §10) are listed and managed here, tagged.
  */
 export function ExternalAgentsScreen() {
   const { t, i18n } = useTranslation();
@@ -120,7 +120,11 @@ export function ExternalAgentsScreen() {
                 <GroupedRow
                   key={x.agent.id}
                   label={x.agent.name}
-                  belowText={externalAgentFacts(t, i18n.language, x)}
+                  belowText={
+                    x.agent.scope === "personal"
+                      ? `${t("externalAgents.personal")} · ${externalAgentFacts(t, i18n.language, x)}`
+                      : externalAgentFacts(t, i18n.language, x)
+                  }
                   leading={<AgentAvatar agent={{ ...agentLook(x.agent), id: x.agent.id }} size={28} live={false} />}
                   more
                   onPress={() => act(x)}

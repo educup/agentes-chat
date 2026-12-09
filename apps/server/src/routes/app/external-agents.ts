@@ -83,12 +83,17 @@ const Fields = z
     name: z.string().min(1).max(60),
     handle: z.string().min(2).max(32),
     role: z.string().max(80).optional(),
+    scope: z.enum(["workspace", "personal"]).optional().openapi({
+      description:
+        "`personal` (ADR 0283 §10): your own, any member, talking only to you, at most 10 of your personal agents. Default `workspace`: needs `manage_agents`.",
+    }),
   })
   .extend(Webhook.shape);
 
 /**
  * External agents (ADR 0281): who may `manage_agents` makes one, sets its outgoing webhook, makes or revokes its own
- * `/mcp` token and disconnects the apps connected as it.
+ * `/mcp` token and disconnects the apps connected as it. A personal one (ADR 0283 §10) is its owner's alone to do all of
+ * that, any member, through the same routes.
  */
 export function externalAgentRoutes(deps: AppDeps) {
   const app = createAppRouter(deps);
@@ -109,7 +114,7 @@ export function externalAgentRoutes(deps: AppDeps) {
       path: "/organizations/{orgId}/external-agents",
       tags,
       security,
-      summary: "The workspace's external agents its reader manages, and the MCP address they connect to",
+      summary: "The workspace's external agents its reader manages (their own personal ones too), and the MCP address",
       request: { params: OrgParams },
       responses: { 200: json(z.object({ mcpUrl: z.string(), externalAgents: z.array(ExternalAgent) })), ...errors },
     }),
@@ -130,7 +135,10 @@ export function externalAgentRoutes(deps: AppDeps) {
     }),
     async (c) => {
       const { orgId } = c.req.valid("param");
-      return c.json(await createExternalAgent(d, c.get("user").id, orgId, c.req.valid("json")), 201);
+      const made = await createExternalAgent(d, c.get("user").id, orgId, c.req.valid("json"));
+      // Settings always makes its token (only the consent page's new personal agent goes without).
+      if (!made.token) throw new Error("external agent made without its token");
+      return c.json({ ...made, token: made.token }, 201);
     },
   );
   app.openapi(

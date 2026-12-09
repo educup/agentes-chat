@@ -68,6 +68,23 @@ export const externalAgents = pgTable(
 );
 
 /**
+ * A personal external agent's credentials, parked by the deploy before a server that predates personal agents serves
+ * this database (ADR 0283 §11): its whole `external_agents` row (token, webhook, seq) and its OAuth grants as they were.
+ * Parked, the older server finds no row to rotate or re-point; once a server with personal agents is back, the row
+ * comes back as it was and every grant made or changed meanwhile is ended. Written and read only by the deploy's SQL.
+ */
+export const personalAgentParkedCredentials = pgTable("personal_agent_parked_credentials", {
+  /** No foreign key: an agent deleted meanwhile simply isn't restored. */
+  agentId: uuid().primaryKey(),
+  orgId: uuid().notNull(),
+  /** `to_jsonb(external_agents)` when it was parked. */
+  external: jsonb().notNull(),
+  /** Its live grants then: `[{ id, generation }]`. */
+  grants: jsonb().notNull().default([]),
+  parkedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
  * Its inbox: one row per message that woke it (a mention, a DM, a reply in a thread it is in), in the order they were
  * committed (`seq`, the cursor). A wake carries the hop and stretch of the run that handed off to it, so what the agent
  * posts in answer stays within the agents' chain limits. Kept 30 days (`pruneExternalWakes`).
@@ -89,7 +106,8 @@ export const externalAgentWakes = pgTable(
     channelId: uuid().notNull(),
     /** The thread it was in; null: the conversation's main timeline. */
     threadRootId: uuid(),
-    reason: text().$type<"mention" | "dm" | "thread">().notNull(),
+    /** `consultation` and `note`: another agent's question or hand-off in the two agents' DM (ADR 0283 §13). */
+    reason: text().$type<"mention" | "dm" | "thread" | "consultation" | "note">().notNull(),
     /** Hop of a reply to it (the waking run's), and that run's stretch (ADR 0089). */
     hop: integer().notNull().default(1),
     stretchId: uuid(),
@@ -98,7 +116,7 @@ export const externalAgentWakes = pgTable(
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    check("external_agent_wakes_reason", sql`${t.reason} in ('mention', 'dm', 'thread')`),
+    check("external_agent_wakes_reason", sql`${t.reason} in ('mention', 'dm', 'thread', 'consultation', 'note')`),
     unique().on(t.agentId, t.messageId),
     unique().on(t.agentId, t.seq),
     index().on(t.createdAt),
