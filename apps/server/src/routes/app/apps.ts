@@ -63,6 +63,13 @@ const ConsentView = z.object({
       createdAt: z.string().optional(),
       deletion: z.object({ dueAt: z.string() }).optional(),
       current: z.boolean(),
+      externalAgents: z
+        .array(z.object({ id: z.uuid(), name: z.string(), handle: z.string() }))
+        .optional()
+        .openapi({
+          description:
+            "The external agents here the person manages (ADR 0281): the app may connect as one of them instead of as the person. Absent: none.",
+        }),
     }),
   ),
 });
@@ -154,11 +161,16 @@ export function appRoutes(deps: AppDeps) {
       security,
       summary: "Allow or deny the app",
       description:
-        "Answers once. `allow` needs `orgId` (a workspace of yours that isn't paused) and `access` (`write` by default: reads and sends tasks; `read`: only reads; `manage`: also creates and edits agents, routines and skills and writes wiki pages, when the app asked for it). Either way `redirectTo` is where the browser goes, back in the app (with `error=access_denied` on deny); go there once. 403 `not_member`, 409 `workspace_paused` or `request_used`, 410 `request_expired`.",
+        "Answers once, as the person. `allow` needs `orgId` (a workspace of yours that isn't paused) and `access` (`write` by default: reads and sends tasks; `read`: only reads; `manage`: also creates and edits agents, routines and skills and writes wiki pages, when the app asked for it). Either way `redirectTo` is where the browser goes, back in the app (with `error=access_denied` on deny); go there once. Connecting as an external agent is `POST /authorize/{req}/agent`: a body with `agentId` is refused here (400), so a page that meant the agent never connects the person. 403 `not_member`, 409 `workspace_paused` or `request_used`, 410 `request_expired`.",
       request: {
         params: RequestParams,
         body: body(
-          z.object({ decision: z.enum(["allow", "deny"]), orgId: z.uuid().optional(), access: Access.optional() }),
+          // Strict: an `agentId` (or anything else) is a 400, never dropped into a person's connection.
+          z.strictObject({
+            decision: z.enum(["allow", "deny"]),
+            orgId: z.uuid().optional(),
+            access: Access.optional(),
+          }),
         ),
       },
       responses: { 200: json(z.object({ redirectTo: z.string() })), 410: errorResponse("Expired"), ...errors },
@@ -171,6 +183,36 @@ export function appRoutes(deps: AppDeps) {
           c.req.valid("param").req,
           c.req.valid("json"),
         );
+        deps.wakeWorkers?.();
+        return c.json({ redirectTo }, 200);
+      } catch (error) {
+        if (expired(error)) return apiError(c, 410, "request_expired", "This request expired");
+        throw error;
+      }
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/authorize/{req}/agent",
+      tags,
+      security,
+      summary: "Allow the app as an external agent",
+      description:
+        "Answers once, connecting the app as `agentId` (one of the workspace's `externalAgents`, ADR 0281), never as the person: the agent's own tools and events, at most `write` (`manage` is taken as `write`). Its own route, so a server that predates external agents answers 404 and never makes it a connection as the person. To deny, use `POST /authorize/{req}`. 403 `not_member` or `external_agent.not_managed`, 409 `workspace_paused` or `request_used`, 410 `request_expired`.",
+      request: {
+        params: RequestParams,
+        body: body(z.strictObject({ orgId: z.uuid(), agentId: z.uuid(), access: Access.optional() })),
+      },
+      responses: { 200: json(z.object({ redirectTo: z.string() })), 410: errorResponse("Expired"), ...errors },
+    }),
+    async (c) => {
+      try {
+        const { redirectTo } = await decideConsent(oauth, c.get("user").id, c.req.valid("param").req, {
+          decision: "allow",
+          ...c.req.valid("json"),
+        });
         deps.wakeWorkers?.();
         return c.json({ redirectTo }, 200);
       } catch (error) {

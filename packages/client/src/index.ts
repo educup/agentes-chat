@@ -516,6 +516,7 @@ export {
 } from "./live/types";
 export {
   PLUGIN_POLL_MS,
+  useFinishXSignIn,
   useInstallPlugin,
   usePlugin,
   usePluginCatalog,

@@ -815,6 +815,16 @@
     "sectorBackup": "{{name}} jadi pengganti",
     "mapHint": "Untuk memindahkan agen ke kanal lain, pakai peta di web atau bicara dengan {{name}}."
   },
+  "agentImage": {
+    "use": "Gunakan gambar",
+    "change": "Ganti gambar",
+    "sheet": "Gambar untuk {{name}}",
+    "useDrawing": "Gunakan gambar ilustrasi",
+    "sending": "Mengirim",
+    "failed": "Gambar tidak dapat diunggah",
+    "tooBig": "Gambar itu terlalu besar. Coba yang lain.",
+    "unsupported": "Server ini belum menerima gambar agen. Minta pengelolanya untuk memperbaruinya."
+  },
   "agentEdit": {
     "missing": "Agen ini sudah tidak ada.",
     "saved": "Perubahan disimpan",
@@ -1044,6 +1054,7 @@
       "vault": "kata sandi, kunci, login, rahasia",
       "access": "izin, akses agen",
       "apps": "aplikasi AI, MCP",
+      "external": "agen eksternal, ChatGPT, Grok, webhook",
       "computers": "perangkat, mesin, komputer, ponsel",
       "storage": "file, S3, penyimpanan",
       "import": "ekspor, impor, migrasi",

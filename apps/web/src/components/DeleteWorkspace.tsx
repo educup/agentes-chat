@@ -35,6 +35,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { AddPasswordDialog } from "@/components/AddPassword";
 import { PlanMoveLine } from "@/components/PlanMove";
 import { useLocalServerHere } from "@/components/ThisMac";
+import { ExportOutcome, useWorkspaceExport } from "@/components/WorkspaceExport";
 import { useNow } from "@/hooks/useNow";
 import { thisMac } from "@/lib/desktop";
 import {
@@ -43,13 +44,13 @@ import {
   signedInOnThisMacLately,
   takeReturnOnThisMac,
 } from "@/lib/this-mac-proof";
-import { saveExport } from "@/lib/workspace-export";
 import "./deletion.css";
 
 /**
  * Deleting a workspace (owners): what goes, until when any owner can restore it, its export, its name typed to
  * confirm, then the code emailed to them (or their password, where no email goes). It turns read-only for everyone at
- * once and goes for good 7 days later; `onDeleted` follows (the line on top of the workspace shows by itself).
+ * once and goes for good 7 days later; `onDeleted` follows (the line on top of the workspace shows by itself). What the
+ * export left out shows under it as it is saved, and the deletion waits while the export is read.
  */
 export function DeleteWorkspaceDialog({
   org,
@@ -63,19 +64,21 @@ export function DeleteWorkspaceDialog({
   onDeleted?: () => void;
 }) {
   const { t, i18n } = useTranslation();
-  const api = useApi();
   const config = useAuthConfig().data;
   const del = useDeleteWorkspace(org.id);
   const plan = usePlanMove(org.id);
   const proof = useDeletionProof(open, org.id, del.error);
+  const exp = useWorkspaceExport(org.id);
   const pending = del.isPending || proof.thisMac.pending;
   const [name, setName] = useState("");
   const { reset } = del;
+  const { reset: resetExport } = exp;
   useEffect(() => {
     if (!open) return;
     setName("");
     reset();
-  }, [open, reset]);
+    resetExport();
+  }, [open, reset, resetExport]);
   const edition = computerEdition(undefined, config?.workspaceComputer);
   const due = deletionDueFrom();
   const named = matchesName(name, org.name);
@@ -96,7 +99,7 @@ export function DeleteWorkspaceDialog({
         style={{ display: "contents" }}
         onSubmit={(e) => {
           e.preventDefault();
-          if (named && proof.ready && !del.isPending) submit();
+          if (named && proof.ready && !del.isPending && !exp.pending) submit();
         }}
       >
         <Locked when={pending}>
@@ -131,11 +134,17 @@ export function DeleteWorkspaceDialog({
                 i18nKey="deleteOrg.export"
                 components={{
                   export: (
-                    <button type="button" className="ac-link ac-link--muted" onClick={() => saveExport(api, org.id)} />
+                    <button
+                      type="button"
+                      className="ac-link ac-link--muted"
+                      onClick={exp.save}
+                      disabled={exp.pending}
+                    />
                   ),
                 }}
               />
             </p>
+            <ExportOutcome exp={exp} />
             <Field label={t("deleteOrg.type", { name: org.name })}>
               <Input value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" spellCheck={false} />
             </Field>
@@ -147,7 +156,7 @@ export function DeleteWorkspaceDialog({
           <Button type="button" onClick={onClose} disabled={pending}>
             {t("common.cancel")}
           </Button>
-          <ProofButton proof={proof} enabled={named} busy={del.isPending}>
+          <ProofButton proof={proof} enabled={named && !exp.pending} busy={del.isPending}>
             {t("deleteOrg.submit")}
           </ProofButton>
         </DialogFooter>

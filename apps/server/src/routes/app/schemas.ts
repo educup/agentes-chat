@@ -537,6 +537,10 @@ export const AgentAppearance = z
       "flower",
       "scarf",
     ]),
+    image: z.string().optional().openapi({
+      description:
+        "Its own image's address (`/api/app/agent-images/…`, ADR 0282): shown instead of the drawn look. Read only: `PUT …/agents/{agentId}/image` sets it.",
+    }),
   })
   .openapi("AgentAppearance");
 
@@ -721,6 +725,10 @@ export const Agent = z
     approvalsLevelOwn: z.boolean().optional().openapi({
       description:
         "Whether `approvalsLevel` is the agent's own choice. False: it follows the workspace's (`approvalsLevel` in the workspace's settings) and changes with it.",
+    }),
+    external: z.boolean().optional().openapi({
+      description:
+        "An external agent (ADR 0281): its brain lives outside agentes.chat (a ChatGPT dot, a Grok Bot, any MCP client), no model runs for it here, and it is woken by its MCP event subscriptions or its outgoing webhook. Absent (older servers): false.",
     }),
     builtin: z.enum(["right_hand"]).nullable().openapi({
       description:

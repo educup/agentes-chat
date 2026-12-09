@@ -53,6 +53,7 @@ import {
   pruneDeletionCodes,
   pruneDoneJobs,
   pruneEmailChanges,
+  pruneExternalWakes,
   pruneJoinRequests,
   pruneMessageClientIds,
   pruneOperatorEvents,
@@ -75,6 +76,7 @@ import {
   releaseJobs,
   type SiteIcons,
   sweepEndedInboxes,
+  sweepEventSubscriptions,
   sweepExpiredVoice,
   sweepFeedbackFiles,
   sweepLiveActivityChannels,
@@ -504,6 +506,11 @@ export function startWorkers(deps: WorkerDeps) {
     // Old send ids (idempotent resends) are no longer needed.
     const pruned = await pruneMessageClientIds(db);
     if (pruned > 0) log.info("pruned message client ids", { pruned });
+    // External agents' wakes past their keeping, and event subscriptions past their lifetime (ADR 0281).
+    const wakes = await pruneExternalWakes(db);
+    if (wakes > 0) log.info("pruned external agent wakes", { pruned: wakes });
+    const subscriptions = await sweepEventSubscriptions(db);
+    if (subscriptions > 0) log.info("swept event subscriptions", { swept: subscriptions });
     const surfaceRows = await pruneSurfaceRows(db);
     if (surfaceRows > 0) log.info("pruned surface rows", { pruned: surfaceRows });
     const events = await pruneOperatorEvents(db);

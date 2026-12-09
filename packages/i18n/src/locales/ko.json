@@ -1280,6 +1280,14 @@
         "dropped": "그곳에서는 전체 권한이 있었어요. 여기서는 워크스페이스 설정대로 물어봐요. 에이전트가 절대 묻지 않게 하는 건 에이전트를 관리하는 사람만 할 수 있어요."
       },
       "trimmed": "길이에 맞게 줄였어요: {{fields}}.",
+      "imageLeftOut": "이미지는 가져오지 못했어요. 에이전트는 그림 모습을 유지해요.",
+      "imageRetry": "이번에는 이미지가 오지 않았습니다. 다시 시도하면 가져옵니다.",
+      "picturesLeft": {
+        "too_large": "너무 커서 가져올 수 없는 이미지입니다. 이 에이전트들은 그림을 그대로 씁니다: {{names}}.",
+        "missing": "파일이 없어진 이미지입니다. 이 에이전트들은 그림을 그대로 씁니다: {{names}}.",
+        "unreadable": "읽을 수 없는 이미지입니다. 이 에이전트들은 그림을 그대로 씁니다: {{names}}."
+      },
+      "sizeLeft": "파일이 가져오기에 맞도록 뺐습니다: {{list}}.",
       "fields": {
         "name": "이름",
         "role": "역할",
@@ -1452,6 +1460,7 @@
       "report": {
         "title": "모두 도착했어요",
         "partial": "{{total}}개 중 {{done}}개 도착",
+        "imagesRetry_other": "이번에는 이미지 {{count}}개가 오지 않았습니다. 같은 파일을 다시 가져오면 옵니다.",
         "kinds": {
           "agent_other": "에이전트 {{count}}개",
           "skill_other": "스킬 {{count}}개",
@@ -2987,6 +2996,7 @@
     "removeFile": "{{name}} 삭제",
     "dropFileTitle": "놓아서 첨부",
     "dropFileNote": "보내기 전까지 파일은 이 대화의 임시 저장 메시지에 남아 있어요.",
+    "draftFilesFull": "이 탭의 첨부 한도에 도달했습니다. 초안에서 첨부 파일을 보내거나 제거하거나 업로드가 끝날 때까지 기다리세요.",
     "tooManyFiles": "메시지당 파일은 최대 {{max}}개예요.",
     "reminder": "리마인더",
     "reactions": "반응",
@@ -3151,7 +3161,19 @@
       "passed": "답하지 않음",
       "reacted": "반응함"
     },
-    "failedShort": "답하지 못했어요",
+    "failedWho": "{{agent}}이(가) 답하지 못했어요",
+    "failedWhy": "{{agent}}이(가) 답하지 못했어요:",
+    "refusedWhy": "{{agent}}이(가) 답하지 않았어요:",
+    "why": {
+      "provider_model_unavailable": "{{provider}}에서 이 모델을 쓸 수 없어요",
+      "model_unlisted": "OpenRouter가 더 이상 {{model}}을(를) 제공하지 않아요",
+      "empty_reply": "AI가 답을 쓰지 않고 끝냈어요",
+      "empty_reply_limit": "AI가 답하기 전에 출력 한도에 닿았어요",
+      "account_missing": "고른 계정이 더 이상 컴퓨터에 없어요",
+      "provider_no_credit": "{{provider}}에 크레딧이 없어요",
+      "provider_invalid_key": "{{provider}}이(가) 키를 거부했어요",
+      "credential_unreadable": "저장된 키를 열 수 없어요"
+    },
     "popoverTitle": "에이전트",
     "sentToday": "오늘 {{time}}에 보냄",
     "sentYesterday": "어제 {{time}}에 보냄",
@@ -3431,8 +3453,12 @@
     },
     "open": {
       "open": "열기",
-      "web": "사이트에서 열기",
-      "notAllowed": "이 화면에 접근할 수 없어요"
+      "notAllowed": "이 화면에 접근할 수 없어요",
+      "screen": "“{{screen}}” 열기",
+      "screenWeb": "사이트에서 “{{screen}}” 열기",
+      "agent": "{{name}} 페이지 열기",
+      "channel": "#{{channel}} 열기",
+      "suggests": "{{agent}}이(가) 이 화면을 열어 보라고 제안해요."
     },
     "action": {
       "title": "워크스페이스 변경",
@@ -5517,6 +5543,7 @@
     "outcomeRefusedByYouCovering": "내가 {{for}}님 대신 거절함",
     "outcomeApprovedCoveringYou": "{{name}}님이 나 대신 승인함",
     "outcomeRefusedCoveringYou": "{{name}}님이 나 대신 거절함",
+    "outcomeViaApp": "{{outcome}} ({{app}} 통해)",
     "refusedByYou": "내가 거절함 · {{when}}",
     "expiresIn": "{{time}} 후 만료",
     "expired": "만료됨",
@@ -12468,6 +12495,13 @@
       }
     }
   },
+  "agentImage": {
+    "use": "이미지 사용",
+    "change": "이미지 변경",
+    "title": "{{name}}의 이미지",
+    "help": "드래그해서 위치를 맞추세요. 에이전트가 보이는 모든 곳에 이 정사각형이 표시됩니다. 로고라면 배경이 투명한 PNG가 가장 좋습니다.",
+    "remove": "그림 사용"
+  },
   "orgLogo": {
     "label": "로고",
     "add": "로고 업로드",
@@ -16503,6 +16537,9 @@
     }
   },
   "errors": {
+    "agentImage": {
+      "unreadable": "이 이미지를 읽을 수 없습니다. PNG, JPEG 또는 WebP 이미지를 사용해 보세요."
+    },
     "planMove": {
       "notPayer": "요금제를 결제하는 사람만 옮길 수 있어요.",
       "same": "요금제를 옮길 다른 워크스페이스를 골라 주세요.",
@@ -16520,6 +16557,9 @@
       "codeGone": "이 코드는 틀렸거나, 이미 사용됐거나, 10분이 지나 만료됐어요. 새 코드를 만들어 다시 보내세요.",
       "digitsWrong": "숫자가 맞지 않아 요청이 취소됐어요. 채팅 앱에서 다시 요청하거나 여기서 코드를 만드세요.",
       "digitsNeeded": "채팅 앱에 표시된 두 자리 숫자를 입력한 다음 확인하세요."
+    },
+    "export": {
+      "tooLarge": "이 워크스페이스는 메모리, 스킬, 루틴을 빼도 내보내기 파일 하나(최대 {{maxMb}}MB)에 들어가지 않아요. 더 이상 쓰지 않는 에이전트를 보관하거나 지침을 줄인 뒤 다시 내보내세요."
     },
     "wallpaper": {
       "notYours": "내 사진이 아니에요.",
@@ -18166,6 +18206,63 @@
     "denied": "컴퓨터를 연결하지 않았어요. 직접 연 게 아니라면 아무도 접근 권한을 얻지 못했어요.",
     "home": "agentes로 가기"
   },
+  "externalAgents": {
+    "server": "연결 위치",
+    "serverHelp": "에이전트의 앱에 이 MCP 주소를 추가하세요. 에이전트로 로그인하거나 에이전트의 토큰을 사용합니다.",
+    "serverCopied": "주소를 복사했습니다",
+    "add": "외부 에이전트 추가",
+    "emptyTitle": "아직 외부 에이전트가 없습니다",
+    "empty": "ChatGPT 닷, Grok Bot 또는 어떤 MCP 클라이언트든 사람들이 멘션하고 메시지를 보내는 팀원으로 데려오세요.",
+    "help": "ChatGPT나 Grok 연결 방법",
+    "name": "이름",
+    "handle": "핸들",
+    "handleHelp": "사람들은 @와 이 핸들로 멘션합니다.",
+    "create": "추가",
+    "save": "저장",
+    "actions": "{{name}} 작업",
+    "webhook": "Webhook",
+    "webhookOf": "{{name}}의 Webhook",
+    "webhookText": "누군가 멘션하거나 메시지를 보내거나 스레드에 답하면 작은 JSON이 이 주소로 전송됩니다.",
+    "webhookUrl": "Webhook 주소",
+    "webhookUrlHelp": "호출이 전송되는 곳으로, Grok Bot 루틴의 POST to 주소 같은 것입니다. 비워 두면 Webhook 없음.",
+    "webhookKey": "키",
+    "webhookKeyHelp": "Authorization: Bearer로 전송됩니다. 암호화되어 저장되며 다시 표시되지 않습니다.",
+    "keyKept": "{{hint}}로 끝나는 키가 저장되어 있습니다. 비워 두면 그대로 유지됩니다.",
+    "webhookRemove": "Webhook 제거",
+    "webhookSaved": "Webhook을 저장했습니다",
+    "webhookRemoved": "Webhook을 제거했습니다",
+    "newToken": "새 토큰",
+    "revoke": "토큰 취소",
+    "revoked": "토큰을 취소했습니다",
+    "disconnect": "{{app}} 연결 해제",
+    "disconnectAction": "연결 해제",
+    "disconnected": "{{app}} 연결을 해제했습니다",
+    "tokenTitle": "{{name}}의 토큰",
+    "tokenUse": "로그인하지 않는 클라이언트는 이것을 Authorization: Bearer로 MCP 주소에 보냅니다.",
+    "confirm": {
+      "newTokenTitle": "{{name}}의 새 토큰을 만들까요?",
+      "newTokenText": "현재 토큰은 즉시 작동을 멈춥니다.",
+      "revokeTitle": "{{name}}의 토큰을 취소할까요?",
+      "revokeText": "이를 쓰는 클라이언트는 즉시 멈춥니다. 에이전트로 로그인한 앱은 계속 연결됩니다.",
+      "disconnectTitle": "{{app}}을(를) {{name}}에서 연결 해제할까요?",
+      "disconnectText": "즉시 에이전트로 동작하지 않으며 호출도 더 이상 전달되지 않습니다."
+    },
+    "reach": {
+      "instant": "즉시 호출됨",
+      "failing": "호출 실패 중",
+      "none": "즉시 호출 없음: 받은편지함을 읽습니다"
+    },
+    "facts": {
+      "connected": "{{names}}(으)로 연결됨",
+      "token": "{{hint}}로 끝나는 토큰",
+      "notConnected": "아직 연결되지 않음",
+      "events": "{{hosts}}(으)로 이벤트",
+      "webhook": "{{host}}(으)로 Webhook",
+      "failing": "마지막 실패: {{why}}",
+      "seen": "확인 {{when}}",
+      "woken": "호출 {{when}}"
+    }
+  },
   "integrations": {
     "badge": "앱",
     "unknownApp": "앱",
@@ -18417,6 +18514,11 @@
       },
       "reservedName": "이 이름은 확인되지 않았어요. 위의 주소를 확인하세요.",
       "reservedNameLoopback": "이 이름은 확인되지 않았어요. 이 프로그램이 정말 {{name}}인지 증명할 수 없어요.",
+      "as": "연결 주체",
+      "asHelp": "관리하는 외부 에이전트가 당신이 아닌 에이전트 자신으로 이 앱을 통해 일합니다.",
+      "asMe": "나 ({{name}})",
+      "asAgent": "{{name}} (@{{handle}})",
+      "asAgentNote": "앱은 {{name}}(으)로 읽고 게시합니다. 사람들이 멘션하고 메시지를 보내면 답을 받습니다.",
       "signedInAs": "{{name}}({{email}})(으)로 로그인됨",
       "switchAccount": "계정 전환",
       "workspace": "워크스페이스",
@@ -18424,18 +18526,18 @@
       "access": "접근 권한",
       "write": "에이전트에게 작업 읽기 및 보내기",
       "writeHelp": "나를 대신해 메시지를 보내고 답장을 읽어요.",
-      "manage": "에이전트, 루틴, 스킬 만들기 및 편집",
-      "manageHelp": "내 권한으로 에이전트, 루틴, 스킬, 메모리를 만들고 Wiki 페이지도 작성해요.",
+      "manage": "내가 할 수 있는 모든 것",
+      "manageHelp": "내 권한이 허용하는 곳에서만 나를 대신해 에이전트, 루틴, 채널, 설정도 바꿔요.",
       "read": "읽기 전용",
       "readHelp": "아무것도 보내지 않고 에이전트, 채널, Wiki 페이지, 답장을 확인해요.",
       "can": "할 수 있는 일",
       "canSee": "내가 볼 수 있는 에이전트, 채널, Wiki 페이지 보기.",
       "canSend": "{{app}} 경유 표시와 함께 나를 대신해 메시지 보내기.",
       "canRead": "답장과 에이전트가 하는 일 읽기.",
-      "canManage": "나를 대신해 에이전트, 루틴, 스킬 만들기 및 편집. 무엇을 만들었는지 알림을 받아요. 나를 대신해 Wiki 페이지를 작성하고 휴지통으로 이동.",
+      "canManage": "agentes.chat에서 내가 할 수 있는 변경을 나로서 하기: 에이전트, 루틴, 채널, 커넥터, 설정. 각 변경은 이 앱의 이름으로 기록돼요.",
       "never": "할 수 없는 일",
-      "neverApprove": "에이전트의 작업 승인. 승인은 agentes.chat에서 사람이 해요.",
-      "neverSettings": "설정, 멤버, 권한 변경.",
+      "neverApprove": "내가 직접 결정할 수 없는 승인 결정.",
+      "neverSettings": "내 권한이 허용하지 않는 것 변경.",
       "neverHidden": "내가 볼 수 없는 것 보기.",
       "loopbackWarning": "이 컴퓨터의 어떤 프로그램이든 이 접근 권한을 받을 수 있어요. 방금 Claude Code나 이 컴퓨터의 다른 앱에서 시작한 경우에만 계속하세요.",
       "startedNow": "방금 이 연결을 시작한 경우에만 계속하세요.",
@@ -18755,6 +18857,7 @@
       "media": "GIF와 스티커",
       "voice": "음성",
       "integrations": "통합",
+      "external": "외부 에이전트",
       "apps": "AI 앱",
       "approvals": "승인",
       "about": "agentes.chat 정보",
@@ -18787,6 +18890,7 @@
       "media": "대화에서 보낼 수 있는 것과 에이전트의 GIF, 스티커예요.",
       "voice": "대화의 음성 메시지와, 음성을 텍스트로 바꾸는 곳.",
       "integrations": "지원 봇처럼 앱 자신으로 채널에 게시하는 앱.",
+      "external": "ChatGPT 닷이나 Grok Bot처럼 두뇌가 다른 곳에 있는 에이전트.",
       "apps": "Claude, Cursor 같은 앱에서 에이전트에게 작업을 맡겨요.",
       "approvals": "에이전트가 승인을 요청할 때 대신 결정하는 사람이에요.",
       "about": "만든 곳, 라이선스, 소스 코드 위치.",
@@ -19051,6 +19155,7 @@
     "defaultBudget": "에이전트별 월 예산(US$)",
     "defaultBudgetHelp": "자체 예산이 없는 에이전트는 이 예산을 사용해요. 에이전트별 예산은 각 에이전트 페이지에서 바꾸세요. 관리자는 금액을, 멤버는 비율을 봐요.",
     "usageTotal": "{{since}} 이후 총 {{amount}}",
+    "usagePersonal": "개인 에이전트",
     "kinds": {
       "agent": "에이전트",
       "router": "라우터",
@@ -19679,6 +19784,7 @@
       "missing": "이 대화는 더 이상 여기에 없어요.",
       "helping": "{{name}} 돕는 중",
       "see": "대화 보기",
+      "whole": "전체 대화 보기",
       "relay": "{{name}}의 답변: {{excerpt}}. 대화 보기"
     },
     "unshown": "이 메시지를 표시할 수 없어요",
@@ -20170,8 +20276,7 @@
       "usage_wait_anyway": "{{name}}님이 그래도 답해 달라고 했어요.",
       "usage_paused": "{{agent}}이(가) 이 작업을 일시 중지했어요 · {{plan}} 요금제 {{percent}}% {{window}}",
       "usage_paused_budget": "{{agent}}이(가) 이 작업을 일시 중지했어요 · 월 예산 {{percent}}%",
-      "work_auto_moved": "시간이 좀 걸릴 것 같아 백그라운드에서 계속할게요. 여기에 진행 상황을 올릴게요. 다음 소식은 약 {{minutes}}분 후예요.",
-      "work_auto_movedOver": "시간이 좀 걸릴 것 같아 백그라운드에서 계속할게요. 여기에 진행 상황을 올릴게요.",
+      "work_auto_moved": "시간이 좀 걸릴 것 같아 백그라운드에서 계속할게요. 여기에 진행 상황을 올릴게요.",
       "moved_on": "{{link}} 에서 계속됩니다",
       "work_end_done": "완료했어요({{minutes}}분).",
       "work_end_failed": "이 백그라운드 작업을 끝내지 못했어요({{minutes}}분).",
@@ -22977,6 +23082,10 @@
       "without": "AI가 없으면 에이전트가 답하지 않아요.",
       "later": "나중에"
     }
+  },
+  "supportChat": {
+    "open": "채팅으로 문의",
+    "failed": "채팅을 열지 못했어요"
   },
   "feedback": {
     "mark": "Beta",

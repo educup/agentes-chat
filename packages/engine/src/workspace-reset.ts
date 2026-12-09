@@ -140,6 +140,12 @@ export const RESET_TOMBSTONES = ["agents", "right_hand_seats"] as const;
  */
 export const RESET_ERASES = [
   "integration_app_channels",
+  // An external agent's settings, inbox, posts' idempotency keys and event subscriptions go with it (ADR 0281); its
+  // agent row is a tombstone.
+  "external_agent_posts",
+  "external_agent_wakes",
+  "mcp_event_subscriptions",
+  "external_agents",
   "agent_actions",
   "agent_budget_periods",
   "agent_checkouts",
@@ -437,7 +443,7 @@ export async function resetWorkspace(deps: ResetDeps, orgId: string, { messageBa
   }
   invalidateOrg(orgId);
   await publishOrgEvent(deps.pubsub, { type: "org.broadcast", orgId, event: { type: "org.reset", orgId } });
-  await publishAgentsChanged(deps.pubsub, orgId);
+  await publishAgentsChanged(deps.pubsub, orgId, "workspace");
   await publishChannelsChanged(deps.pubsub, orgId);
   await publishListChanged(deps.pubsub, orgId, "artifacts");
   await publishMachineAgentsChanged(deps.pubsub, orgId);

@@ -1000,8 +1000,16 @@ export const publishVaultChanged = (pubsub: PubSub | undefined, orgId: string) =
  * The team changed (an agent made, renamed, given a look, archived, back or deleted): the apps read their lists again.
  * Nothing else goes out: what each person may see of it stays behind the agents' own endpoints.
  */
-export const publishAgentsChanged = (pubsub: PubSub | undefined, orgId: string) =>
-  publishOrgEvent(pubsub, { type: "org.broadcast", orgId, event: { type: "agents.changed" } });
+export const publishAgentsChanged = (
+  pubsub: PubSub | undefined,
+  orgId: string,
+  change: "workspace" | { scope: "workspace" | "personal"; ownerUserId: string | null },
+) => {
+  const event = { type: "agents.changed" };
+  if (change !== "workspace" && change.scope === "personal")
+    return change.ownerUserId ? publishUserEvent(pubsub, orgId, change.ownerUserId, event) : Promise.resolve();
+  return publishOrgEvent(pubsub, { type: "org.broadcast", orgId, event });
+};
 
 /**
  * A channel was made, renamed, archived, back or deleted, or its members changed. On the org's topic, unlike

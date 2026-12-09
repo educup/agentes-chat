@@ -7,13 +7,17 @@ import {
   APP_WIKI_TOOL_NAMES,
   appAccessOf,
   appScopesFor,
+  areaToolNames,
   isPromotable,
   MACHINE_CONTROL_TOPIC,
   parseScopes,
   reachableFromInternet,
 } from "@agenteschat/engine";
+import { provePrivacy } from "../../../packages/engine/test/personal-privacy";
 import { callTool, connectApp, mcp } from "./ai-apps";
 import { browser, createTestServer, joinByInvitation, seedOrg, signUp, type TestServer } from "./harness";
+
+const privacy = provePrivacy(import.meta.path);
 
 let t: TestServer;
 beforeEach(async () => {
@@ -66,7 +70,13 @@ describe("scopes", () => {
     const { b, orgId } = await setup();
     const write = await connectApp(t, b, orgId, { name: "Writer", scope: "read write manage", access: "write" });
     // The wiki's reads come with read access; its writes are managing. Proposing first agents comes with any access.
-    const reads = ["list_wiki_pages", "read_wiki_page", "propose_first_agents"];
+    const reads = [
+      "list_skills",
+      "list_wiki_pages",
+      "read_wiki_page",
+      ...areaToolNames(["read", "write"]),
+      "propose_first_agents",
+    ];
     expect(await toolNames(write.access)).toEqual([...APP_TOOL_NAMES, ...reads]);
     const refused = (await (
       await mcp(t, write.access, {
@@ -84,6 +94,7 @@ describe("scopes", () => {
       ...APP_TOOL_NAMES,
       ...APP_MANAGE_TOOL_NAMES,
       ...APP_WIKI_TOOL_NAMES,
+      ...areaToolNames(["read", "write", "manage"]),
       ...APP_FIRST_AGENT_TOOL_NAMES,
     ]);
     const [grant] = await t.db.select().from(schema.appGrants).where(eq(schema.appGrants.displayName, "Claude"));
@@ -532,6 +543,24 @@ describe("add_memory and create_channel", () => {
 });
 
 describe("import_summary", () => {
+  privacy("MCP import summary only lists a personal skill for its owner", async (compare) => {
+    const { b, ownerId, orgId } = await setup();
+    const peer = await joinByInvitation(t, b, orgId, "peer@example.com", { role: "admin" });
+    const mine = await connectApp(t, b, orgId, MANAGE);
+    const other = await connectApp(t, peer, orgId, MANAGE);
+    await callTool(t, mine.access, "create_skill", {
+      markdown: "---\nname: owner-only-playbook\ndescription: Sorts owner tasks\n---\nSteps",
+    });
+    await t.db
+      .update(schema.skills)
+      .set({ ownerUserId: ownerId })
+      .where(and(eq(schema.skills.orgId, orgId), eq(schema.skills.name, "owner-only-playbook")));
+    const ownerOutput = data(await callTool(t, mine.access, "import_summary", {}));
+    const peerOutput = data(await callTool(t, other.access, "import_summary", {}));
+    expect(peerOutput.channels).toContainEqual(expect.objectContaining({ name: "general" }));
+    compare(ownerOutput, peerOutput, "owner-only-playbook");
+  });
+
   test("what exists, by name", async () => {
     const { b, orgId } = await setup();
     const app = await connectApp(t, b, orgId, MANAGE);

@@ -39,7 +39,15 @@ export interface AgentAppearance {
   color: (typeof AGENT_LOOK.colors)[number] | `#${string}`;
   eyes: (typeof AGENT_LOOK.eyes)[number];
   accessory: (typeof AGENT_LOOK.accessories)[number];
+  /**
+   * Its own image's address (ADR 0282), set and removed only by `setAgentImage`/`removeAgentImage`: the apps show it
+   * instead of the drawn look, which stays for what draws only one (its stickers, the emails).
+   */
+  image?: string;
 }
+
+/** The look of an agent that never picked one, as the apps draw it: what an image is kept beside when it has none. */
+export const DEFAULT_LOOK: AgentAppearance = { color: "sky", eyes: "round", accessory: "none" };
 
 /** A look as it is sent, checked by `validateAppearance`. */
 export interface AppearanceInput {
@@ -66,9 +74,10 @@ export function validateAppearance(input: AppearanceInput): AgentAppearance {
 }
 
 /**
- * Changes an agent's look (`appearance` on PATCH/POST …/agents). Its owner or who manages it (`ownsOrManagesAgent`,
- * ADR 0085 addendum of 2026-11-17); `checked`: the caller already decided that (`editAgent`, `createAgent`). Audited.
- * `null` goes back to the default look.
+ * Changes an agent's drawn look (`appearance` on PATCH/POST …/agents). Its image, when it has one, stays: only its own
+ * calls change it (`setAgentImage`, ADR 0282), so an image sent here is ignored. Its owner or who manages it
+ * (`ownsOrManagesAgent`, ADR 0085 addendum of 2026-11-17); `checked`: the caller already decided that (`editAgent`,
+ * `createAgent`). Audited. `null` goes back to the default drawn look.
  */
 export async function setAgentAppearance(
   db: Database,
@@ -87,21 +96,34 @@ export async function setAgentAppearance(
   if (!options.checked && !ownsOrManagesAgent(agent, actorId, membership)) {
     throw new ForbiddenError("Only the agent's owner or an admin can change its look");
   }
-  const look = appearance === null ? null : validateAppearance(appearance);
-  const [updated] = await db
-    .update(agents)
-    .set({ appearance: look, updatedAt: new Date() })
-    .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId)))
-    .returning();
-  if (!updated) throw new NotFoundError("Agent not found");
-  caches.agents.delete(`${orgId}:${agentId}`);
-  await recordAudit(db, {
-    orgId,
-    actor: { type: "person", id: actorId },
-    action: "agent.appearance_changed",
-    target: { type: "agent", id: agentId },
-    details: { from: agent.appearance, to: look },
+  const drawn = appearance === null ? null : validateAppearance(appearance);
+  // Under the look's lock, with its audit, as the image's own calls write it (ADR 0282): a change of the drawn look
+  // never writes back an image removed or replaced meanwhile.
+  const updated = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({ appearance: agents.appearance })
+      .from(agents)
+      .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId), isNull(agents.deletedAt), isNull(agents.archivedAt)))
+      .for("update");
+    if (!row) throw new NotFoundError("Agent not found");
+    const image = row.appearance?.image;
+    const look = image ? { ...(drawn ?? DEFAULT_LOOK), image } : drawn;
+    const [saved] = await tx
+      .update(agents)
+      .set({ appearance: look, updatedAt: new Date() })
+      .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId)))
+      .returning();
+    if (!saved) throw new NotFoundError("Agent not found");
+    await recordAudit(tx, {
+      orgId,
+      actor: { type: "person", id: actorId },
+      action: "agent.appearance_changed",
+      target: { type: "agent", id: agentId },
+      details: { from: row.appearance, to: look },
+    });
+    return saved;
   });
-  await publishAgentsChanged(options.pubsub, orgId);
+  caches.agents.delete(`${orgId}:${agentId}`);
+  await publishAgentsChanged(options.pubsub, orgId, updated);
   return updated;
 }

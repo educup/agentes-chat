@@ -36,6 +36,7 @@ import type { IconName } from "@/ui";
 export type SettingsSection =
   | "apps"
   | "integrations"
+  | "external"
   | "general"
   | "members"
   | "invites"
@@ -117,6 +118,14 @@ export const SETTINGS_SECTIONS: readonly SettingsEntry[] = [
     icon: "bolt",
     href: "/settings/integrations",
     allowed: (o) => can(o, "manage_connectors"),
+  },
+  // External agents (ADR 0281): who manages agents, as on the web.
+  {
+    id: "external",
+    group: "connectors",
+    icon: "agent",
+    href: "/settings/external",
+    allowed: (o) => can(o, "manage_agents"),
   },
   // Dispositivos: every member sees the computers and the phones they reach, and connects their own (ADR 0025).
   { id: "computers", group: "advanced", icon: "laptop", href: "/settings/devices", allowed: (o) => can(o, "read") },

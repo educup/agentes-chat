@@ -839,6 +839,16 @@
     "sectorBackup": "{{name}} yedekte",
     "mapHint": "Bir ajanı başka bir kanala taşımak için web'deki haritayı kullanın veya {{name}} ile konuşun."
   },
+  "agentImage": {
+    "use": "Görsel kullan",
+    "change": "Görseli değiştir",
+    "sheet": "{{name}} görseli",
+    "useDrawing": "Çizimi kullan",
+    "sending": "Gönderiliyor",
+    "failed": "Görsel yüklenemedi",
+    "tooBig": "Bu görsel çok büyük. Başka birini deneyin.",
+    "unsupported": "Bu sunucu henüz ajan görsellerini kabul etmiyor. Yöneten kişiden güncellemesini isteyin."
+  },
   "agentEdit": {
     "missing": "Bu ajan artık yok.",
     "saved": "Değişiklikler kaydedildi",
@@ -1122,6 +1132,7 @@
       "vault": "şifreler, anahtarlar, girişler, sırlar",
       "access": "izinler, ajan erişimi",
       "apps": "yapay zekâ uygulamaları, MCP",
+      "external": "harici ajanlar, ChatGPT, Grok, webhook",
       "computers": "cihazlar, makineler, bilgisayar, telefon",
       "storage": "dosyalar, S3, depolama",
       "import": "dışa aktar, içe aktar, taşı",

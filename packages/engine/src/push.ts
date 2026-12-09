@@ -7,7 +7,7 @@ import {
   type WebPushResult,
   type WebPushSender,
 } from "@agenteschat/adapters";
-import { and, asc, type Database, eq, gt, inArray, isNull, lte, notInArray, or, schema } from "@agenteschat/db";
+import { and, asc, type Database, eq, gt, inArray, isNull, lte, notInArray, or, schema, sql } from "@agenteschat/db";
 import { approvalTitleIn, approvalWordingOn } from "./approval-wording";
 import { errorNumber } from "./errors";
 import { mediaOf } from "./media";
@@ -15,6 +15,7 @@ import { voiceOf } from "./message-preview";
 import { type NoticeCategory, type NoticePrefs, noticeCategoryOf, noticeOn, readNoticePrefs } from "./notice-prefs";
 import type { NotificationActor, NotificationLatest, NotificationSource } from "./notifications";
 import { enqueue } from "./outbox";
+import { personalNotificationVisibleSql } from "./personal-agents/operator";
 import { type PushTextInput, pushLocale, renderPush } from "./push-messages";
 import { accountClosed } from "./standing";
 import { isPersonalWorkspace } from "./workspace-mode";
@@ -471,7 +472,10 @@ export async function deliverPush(
   if (!deps.push && !deps.webPush) return none;
   const { db } = deps;
   const now = deps.now?.() ?? new Date();
-  const [row] = await db.select().from(notifications).where(eq(notifications.id, notificationId));
+  const [row] = await db
+    .select()
+    .from(notifications)
+    .where(and(eq(notifications.id, notificationId), personalNotificationVisibleSql(sql`${notifications.userId}`)));
   if (!row || !pushWorthy(row, now, await readNoticePrefs(db, row.orgId, row.userId))) return none;
   const targets = await pushTargets(db, row.userId, now);
   // A browser whose session is over hears nothing more (ADR 0071); signing in there again subscribes it anew.

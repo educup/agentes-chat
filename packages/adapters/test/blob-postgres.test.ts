@@ -53,6 +53,41 @@ test("a feedback's file belongs to no org and is listed under feedback/", async 
   expect(await store.list("feedback/")).toEqual([]);
 });
 
+test("an agent's own image carries its org and goes with it", async () => {
+  const [org] = await db.insert(schema.organizations).values({ name: "Acme" }).returning();
+  if (!org) throw new Error("no org");
+  const store = createPostgresBlobStore(db);
+  const key = `agent-images/${org.id}/0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b/0123456789abcdef.webp`;
+  await store.put(key, bytes("face"), { contentType: "image/webp" });
+
+  expect(await store.get(key)).toEqual({ body: bytes("face"), contentType: "image/webp" });
+  expect(await db.select({ orgId: schema.blobs.orgId }).from(schema.blobs)).toEqual([{ orgId: org.id }]);
+  await db.delete(schema.organizations).where(eq(schema.organizations.id, org.id));
+  expect(await store.list("agent-images/")).toEqual([]);
+});
+
+test("bound to a transaction: on its connection, kept or undone with it", async () => {
+  const [org] = await db.insert(schema.organizations).values({ name: "Acme" }).returning();
+  if (!org) throw new Error("no org");
+  const store = createPostgresBlobStore(db);
+  const kept = `orgs/${org.id}/kept`;
+  const undone = `orgs/${org.id}/undone`;
+  await db.transaction(async (tx) => {
+    const bound = store.bound?.(tx);
+    if (!bound) throw new Error("not bound");
+    await bound.put(kept, bytes("kept"), png);
+    expect(await bound.list(`orgs/${org.id}/`)).toEqual([kept]);
+  });
+  await db
+    .transaction(async (tx) => {
+      await store.bound?.(tx).put(undone, bytes("undone"), png);
+      throw new Error("rolled back");
+    })
+    .catch(() => undefined);
+
+  expect(await store.list(`orgs/${org.id}/`)).toEqual([kept]);
+});
+
 test("any other key is refused", async () => {
   const store = createPostgresBlobStore(db);
   const keys = ["skills/s1/v1/a.md", "orgs/acme/a", "org-logos/acme/a.png", "avatars//a.png", "avatars/u1", ""];

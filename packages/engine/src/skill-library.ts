@@ -174,13 +174,13 @@ export async function describeSkill(deps: ContextDeps, orgId: string, skillId: s
   const [s] = await deps.db
     .select()
     .from(skills)
-    .where(and(eq(skills.id, skillId), eq(skills.orgId, orgId), isNull(skills.deletedAt)));
-  if (!s || (s.ownerAgentId && (await getAgentCached(deps.db, orgId, s.ownerAgentId))?.scope === "personal")) return;
+    .where(and(eq(skills.id, skillId), eq(skills.orgId, orgId), isNull(skills.deletedAt), workspaceSkillSql));
+  if (!s) return false;
   const hash = describedHashOf(s);
-  if (s.describedHash === hash && s.summary) return;
+  if (s.describedHash === hash && s.summary) return false;
   // Without the workspace's summary model (no key for it), nothing is written: the apps show the skill's own name.
   const model = await resolveSummaryModel(deps, orgId).catch(() => null);
-  if (!model || !(await deps.gateway.hasModelCredential({ orgId, model, credentialId: null }))) return;
+  if (!model || !(await deps.gateway.hasModelCredential({ orgId, model, credentialId: null }))) return false;
   const language = await languageOf(deps.db, s.ownerUserId ?? s.createdByUserId);
   const result = await deps.gateway.complete({
     orgId,
@@ -202,10 +202,10 @@ export async function describeSkill(deps: ContextDeps, orgId: string, skillId: s
   try {
     raw = JSON.parse(result.text) as typeof raw;
   } catch {
-    return;
+    return false;
   }
   const summary = oneLine(raw.summary, 120);
-  if (!summary) return;
+  if (!summary) return false;
   await deps.db
     .update(skills)
     .set({
@@ -214,6 +214,7 @@ export async function describeSkill(deps: ContextDeps, orgId: string, skillId: s
       describedHash: hash,
     })
     .where(and(eq(skills.id, s.id), eq(skills.orgId, orgId)));
+  return true;
 }
 
 /** A person names a skill (its page): kept through new versions. Empty gives it back its own name. */

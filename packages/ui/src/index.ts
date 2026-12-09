@@ -90,6 +90,8 @@ export {
   type AgentEyes,
   agentGradient,
   appearanceStyle,
+  type DrawnLook,
+  isAgentImage,
   normalizeAppearance,
   randomAppearance,
 } from "./components/AgentLook";

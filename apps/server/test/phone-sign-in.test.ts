@@ -236,6 +236,7 @@ describe("GET /api/instance", () => {
     expect(await first.json()).toEqual({
       name: "agentes.chat",
       version: "test",
+      // 2: agents' own images (ADR 0282); 3: personal agents (ADR 0283).
       api: 3,
       minApi: 1,
       url: ORIGIN,

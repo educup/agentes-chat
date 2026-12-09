@@ -44,6 +44,7 @@ import type {
   AgentGroup,
   AgentHolds,
   AgentLineChange,
+  AgentLookInput,
   AgentMailbox,
   AgentOwnMcp,
   AgentPerformance,
@@ -124,6 +125,8 @@ import type {
   EmailChange,
   EndpointCheck,
   EndpointModel,
+  ExternalAgent,
+  ExternalAgentWithToken,
   FeedbackFile,
   FeedbackOffer,
   FileConversationRef,
@@ -189,6 +192,7 @@ import type {
   MessageCard,
   MessageCards,
   MessagePin,
+  MigrationBundle,
   Mission,
   MissionBrain,
   MissionCommand,
@@ -275,6 +279,7 @@ import type {
   StorageMigration,
   StorageTestResult,
   SuggestedAi,
+  SupportChatIdentity,
   SurfaceLink,
   SurfaceLinkCode,
   SurfaceLinks,
@@ -605,6 +610,8 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       restart: async (orgId, id, input = {}) =>
         (await request<{ plugin: PluginInstall }>(`${org(orgId)}/plugins/${enc(id)}/restart`, { json: input })).plugin,
       remove: (orgId, id) => request<void>(`${org(orgId)}/plugins/${enc(id)}`, { method: "DELETE" }),
+      finishXSignIn: async (orgId, search) =>
+        (await request<{ plugin: PluginInstall }>(`${org(orgId)}/plugins/x-api/return`, { json: { search } })).plugin,
     },
     vault: {
       overview: (orgId) => request<VaultOverview>(`${org(orgId)}/vault`),
@@ -703,6 +710,7 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       authConfig: () => request<AuthConfig>("/api/app/auth-config"),
       referralsLink: (returnTo) =>
         request<{ url: string; expiresAt: string }>("/api/app/referrals-link", { json: { returnTo } }),
+      supportChatIdentity: () => request<SupportChatIdentity>("/api/app/support-chat/identity"),
       signInOptions: (input, humanCheck) =>
         request<SignInOptions>("/api/app/sign-in-options", { json: input, headers: humanCheckHeaders(humanCheck) }),
       me: () => nullOn(401, () => request<Me>("/api/app/me")),
@@ -1042,6 +1050,15 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
           method: "PATCH",
           json: input,
         }),
+      setImage: (orgId, agentId, input) =>
+        request<{ appearance: AgentLookInput | null }>(`${org(orgId)}/agents/${enc(agentId)}/image`, {
+          method: "PUT",
+          json: input,
+        }),
+      removeImage: (orgId, agentId) =>
+        request<{ appearance: AgentLookInput | null }>(`${org(orgId)}/agents/${enc(agentId)}/image`, {
+          method: "DELETE",
+        }),
       confirmSetup: (orgId, agentId, step) =>
         request<Agent>(`${org(orgId)}/agents/${enc(agentId)}/setup/${enc(step)}`, { json: {} }),
       closeSetup: (orgId, agentId) =>
@@ -1161,10 +1178,10 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
             request<{ consultations: RunConsultation[] }>(`${org(orgId)}/channels/${enc(channelId)}/consultations`),
           )) ?? { consultations: [] }
         ).consultations,
-      consultation: (orgId, channelId, consultationId) =>
+      consultation: (orgId, channelId, consultationId, whole) =>
         nullOn(404, () =>
           request<ConsultationConversation>(
-            `${org(orgId)}/channels/${enc(channelId)}/consultations/${enc(consultationId)}`,
+            `${org(orgId)}/channels/${enc(channelId)}/consultations/${enc(consultationId)}${whole ? "?whole=1" : ""}`,
           ),
         ),
       usage: async (orgId) => {
@@ -1184,6 +1201,7 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         return files.upload<ImportedFile>(`${org(orgId)}/imports/files`, form);
       },
       exportUrl: (orgId) => `${base}${org(orgId)}/export`,
+      exportBundle: (orgId) => request<MigrationBundle>(`${org(orgId)}/export`),
     },
     firstAgents: {
       latest: async (orgId) => (await request<{ proposal: FirstAgents | null }>(`${org(orgId)}/first-agents`)).proposal,
@@ -1667,8 +1685,14 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
     },
     apps: {
       consent: (requestId) => request<AppConsent>(`/api/app/authorize/${enc(requestId)}`),
-      decide: (requestId, input) =>
-        request<{ redirectTo: string }>(`/api/app/authorize/${enc(requestId)}`, { json: input }),
+      // Connecting as an external agent has its own route (ADR 0281): a server without it answers 404, never a
+      // connection as the person.
+      decide: (requestId, { agentId, ...input }) =>
+        agentId
+          ? request<{ redirectTo: string }>(`/api/app/authorize/${enc(requestId)}/agent`, {
+              json: { orgId: input.orgId, agentId, ...(input.access ? { access: input.access } : {}) },
+            })
+          : request<{ redirectTo: string }>(`/api/app/authorize/${enc(requestId)}`, { json: input }),
       list: (orgId, all = false) => request<AppsList>(`${org(orgId)}/apps`, { query: all ? { all: "1" } : {} }),
       disconnect: (orgId, grantId) => request<void>(`${org(orgId)}/apps/${enc(grantId)}`, { method: "DELETE" }),
       createToken: (orgId, input) => request<CreatedPersonalToken>(`${org(orgId)}/tokens`, { json: input }),
@@ -1693,6 +1717,20 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       newWebhookSecret: (orgId, appId) =>
         request<IntegrationAppSecrets>(`${org(orgId)}/integration-apps/${enc(appId)}/webhook-secret`, { json: {} }),
       remove: (orgId, appId) => request<void>(`${org(orgId)}/integration-apps/${enc(appId)}`, { method: "DELETE" }),
+    },
+    externalAgents: {
+      list: (orgId) => request<{ mcpUrl: string; externalAgents: ExternalAgent[] }>(`${org(orgId)}/external-agents`),
+      create: (orgId, input) => request<ExternalAgentWithToken>(`${org(orgId)}/external-agents`, { json: input }),
+      setWebhook: (orgId, agentId, input) =>
+        request<ExternalAgent>(`${org(orgId)}/external-agents/${enc(agentId)}/webhook`, { method: "PUT", json: input }),
+      newToken: (orgId, agentId) =>
+        request<ExternalAgentWithToken>(`${org(orgId)}/external-agents/${enc(agentId)}/token`, { json: {} }),
+      revokeToken: (orgId, agentId) =>
+        request<ExternalAgent>(`${org(orgId)}/external-agents/${enc(agentId)}/token`, { method: "DELETE" }),
+      disconnect: (orgId, agentId, grantId) =>
+        request<ExternalAgent>(`${org(orgId)}/external-agents/${enc(agentId)}/connections/${enc(grantId)}`, {
+          method: "DELETE",
+        }),
     },
     skills: {
       list: async (orgId) => (await request<{ skills: Skill[] }>(`${org(orgId)}/skills`)).skills,

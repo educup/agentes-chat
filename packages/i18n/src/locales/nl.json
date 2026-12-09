@@ -1317,6 +1317,14 @@
         "dropped": "Had daar volledige toegang. Hier vraagt hij zoals de werkruimte: alleen wie agents beheert, kan een agent nooit laten vragen."
       },
       "trimmed": "Ingekort om te passen: {{fields}}.",
+      "imageLeftOut": "De afbeelding kwam niet mee: de agent houdt zijn tekening.",
+      "imageRetry": "De afbeelding kwam deze keer niet mee: opnieuw proberen brengt hem.",
+      "picturesLeft": {
+        "too_large": "Afbeeldingen te groot om mee te komen, dus deze agents houden hun tekening: {{names}}.",
+        "missing": "Afbeeldingen waarvan het bestand weg is, dus deze agents houden hun tekening: {{names}}.",
+        "unreadable": "Afbeeldingen die niet gelezen konden worden, dus deze agents houden hun tekening: {{names}}."
+      },
+      "sizeLeft": "Weggelaten zodat het bestand in een import past: {{list}}.",
       "fields": {
         "name": "naam",
         "role": "rol",
@@ -1515,6 +1523,8 @@
       "report": {
         "title": "Alles is aangekomen",
         "partial": "{{done}} van {{total}} aangekomen",
+        "imagesRetry_one": "{{count}} afbeelding kwam deze keer niet mee: hetzelfde bestand opnieuw importeren brengt hem.",
+        "imagesRetry_other": "{{count}} afbeeldingen kwamen deze keer niet mee: hetzelfde bestand opnieuw importeren brengt ze.",
         "kinds": {
           "agent_one": "{{count}} agent",
           "agent_other": "{{count}} agents",
@@ -3109,6 +3119,7 @@
     "removeFile": "{{name}} verwijderen",
     "dropFileTitle": "Loslaten om bij te voegen",
     "dropFileNote": "De bestanden blijven in het concept van dit gesprek tot je ze verstuurt.",
+    "draftFilesFull": "De bijlagelimiet voor dit tabblad is bereikt. Verzend of verwijder bijlagen uit concepten of wacht tot uploads klaar zijn.",
     "tooManyFiles": "Maximaal {{max}} bestanden per bericht.",
     "reminder": "Herinnering",
     "reactions": "Reacties",
@@ -3295,7 +3306,19 @@
       "passed": "Niet geantwoord",
       "reacted": "Reageerde"
     },
-    "failedShort": "Kon niet antwoorden",
+    "failedWho": "{{agent}} kon niet antwoorden",
+    "failedWhy": "{{agent}} kon niet antwoorden:",
+    "refusedWhy": "{{agent}} antwoordde niet:",
+    "why": {
+      "provider_model_unavailable": "model niet beschikbaar bij {{provider}}",
+      "model_unlisted": "OpenRouter biedt {{model}} niet meer aan",
+      "empty_reply": "de AI stopte zonder een antwoord te schrijven",
+      "empty_reply_limit": "de AI bereikte zijn uitvoerlimiet vóór het antwoord",
+      "account_missing": "het gekozen account staat niet meer op de computer",
+      "provider_no_credit": "geen tegoed meer bij {{provider}}",
+      "provider_invalid_key": "sleutel geweigerd door {{provider}}",
+      "credential_unreadable": "de opgeslagen sleutel gaat niet open"
+    },
     "popoverTitle": "Agents",
     "sentToday": "Vandaag om {{time}} verzonden",
     "sentYesterday": "Gisteren om {{time}} verzonden",
@@ -3578,8 +3601,12 @@
     },
     "open": {
       "open": "Openen",
-      "web": "Openen op de website",
-      "notAllowed": "Je hebt geen toegang tot dit scherm"
+      "notAllowed": "Je hebt geen toegang tot dit scherm",
+      "screen": "“{{screen}}” openen",
+      "screenWeb": "“{{screen}}” openen op de website",
+      "agent": "Pagina van {{name}} openen",
+      "channel": "#{{channel}} openen",
+      "suggests": "{{agent}} stelt voor dat je dit scherm opent."
     },
     "action": {
       "title": "Wijziging in de werkruimte",
@@ -5754,6 +5781,7 @@
     "outcomeRefusedByYouCovering": "Geweigerd door jou, namens {{for}}",
     "outcomeApprovedCoveringYou": "Goedgekeurd door {{name}}, namens jou",
     "outcomeRefusedCoveringYou": "Geweigerd door {{name}}, namens jou",
+    "outcomeViaApp": "{{outcome}} via {{app}}",
     "refusedByYou": "Geweigerd door jou · {{when}}",
     "expiresIn": "Verloopt over {{time}}",
     "expired": "Verlopen",
@@ -13061,6 +13089,13 @@
       }
     }
   },
+  "agentImage": {
+    "use": "Een afbeelding gebruiken",
+    "change": "Afbeelding wijzigen",
+    "title": "Afbeelding van {{name}}",
+    "help": "Sleep om bij te snijden. Het vierkant verschijnt overal waar de agent verschijnt. Voor een logo werkt een PNG met transparante achtergrond het best.",
+    "remove": "De tekening gebruiken"
+  },
   "orgLogo": {
     "label": "Logo",
     "add": "Logo uploaden",
@@ -17224,6 +17259,9 @@
     }
   },
   "errors": {
+    "agentImage": {
+      "unreadable": "Deze afbeelding kan niet worden gelezen. Probeer een PNG-, JPEG- of WebP-afbeelding."
+    },
     "planMove": {
       "notPayer": "Alleen wie het abonnement betaalt, kan het verplaatsen.",
       "same": "Kies een andere werkruimte om het abonnement naartoe te verplaatsen.",
@@ -17241,6 +17279,9 @@
       "codeGone": "Deze code is fout, al gebruikt of na 10 minuten verlopen. Maak een nieuwe code en stuur hem opnieuw.",
       "digitsWrong": "Dat waren niet de juiste cijfers, dus het verzoek is geannuleerd. Vraag het opnieuw vanuit de chat-app of maak hier een code.",
       "digitsNeeded": "Typ de twee cijfers die de chat-app je toont en bevestig daarna."
+    },
+    "export": {
+      "tooLarge": "Deze workspace past niet in één exportbestand (tot {{maxMb}} MB), zelfs niet zonder zijn geheugen, skills en routines. Archiveer de agents die je niet meer gebruikt of maak hun instructies korter en exporteer dan opnieuw."
     },
     "wallpaper": {
       "notYours": "Die foto is niet van jou.",
@@ -18907,6 +18948,63 @@
     "denied": "De computer is niet gekoppeld. Als jij hem niet hebt geopend, heeft niemand toegang gekregen.",
     "home": "Naar agentes"
   },
+  "externalAgents": {
+    "server": "Waar ze verbinden",
+    "serverHelp": "Voeg dit MCP-adres toe in de app van de agent. Die meldt zich aan als de agent, of gebruikt het token van de agent.",
+    "serverCopied": "Adres gekopieerd",
+    "add": "Externe agent toevoegen",
+    "emptyTitle": "Nog geen externe agents",
+    "empty": "Haal een ChatGPT-dot, een Grok Bot of een MCP-client binnen als teamgenoot die mensen noemen en schrijven.",
+    "help": "Zo verbind je ChatGPT of Grok",
+    "name": "Naam",
+    "handle": "Handle",
+    "handleHelp": "Mensen noemen hem met @ en deze handle.",
+    "create": "Toevoegen",
+    "save": "Opslaan",
+    "actions": "Acties voor {{name}}",
+    "webhook": "Webhook",
+    "webhookOf": "Webhook van {{name}}",
+    "webhookText": "Als iemand hem noemt, hem schrijft of in zijn thread antwoordt, gaat er een kleine JSON naar dit adres.",
+    "webhookUrl": "Webhookadres",
+    "webhookUrlHelp": "Waar zijn wekoproepen heen gaan, zoals het POST to-adres van een Grok Bot-routine. Leeg: geen webhook.",
+    "webhookKey": "Sleutel",
+    "webhookKeyHelp": "Verstuurd als Authorization: Bearer. Hij wordt versleuteld bewaard en nooit meer getoond.",
+    "keyKept": "Er is een sleutel bewaard die eindigt op {{hint}}. Laat leeg om hem te houden.",
+    "webhookRemove": "Webhook verwijderen",
+    "webhookSaved": "Webhook opgeslagen",
+    "webhookRemoved": "Webhook verwijderd",
+    "newToken": "Nieuw token",
+    "revoke": "Token intrekken",
+    "revoked": "Token ingetrokken",
+    "disconnect": "{{app}} loskoppelen",
+    "disconnectAction": "Loskoppelen",
+    "disconnected": "{{app}} losgekoppeld",
+    "tokenTitle": "Token van {{name}}",
+    "tokenUse": "Een client zonder aanmelding stuurt het als Authorization: Bearer naar het MCP-adres.",
+    "confirm": {
+      "newTokenTitle": "Een nieuw token maken voor {{name}}?",
+      "newTokenText": "Het huidige token werkt meteen niet meer.",
+      "revokeTitle": "Het token van {{name}} intrekken?",
+      "revokeText": "Clients die het gebruiken stoppen meteen. Apps die zich als de agent aanmeldden blijven verbonden.",
+      "disconnectTitle": "{{app}} loskoppelen van {{name}}?",
+      "disconnectText": "Die handelt meteen niet meer als de agent, en zijn wekoproepen komen er niet meer aan."
+    },
+    "reach": {
+      "instant": "Meteen gewekt",
+      "failing": "Wekoproepen mislukken",
+      "none": "Geen directe wekoproepen: hij leest zijn inbox"
+    },
+    "facts": {
+      "connected": "Verbonden via {{names}}",
+      "token": "Token eindigt op {{hint}}",
+      "notConnected": "Nog niet verbonden",
+      "events": "Events naar {{hosts}}",
+      "webhook": "Webhook naar {{host}}",
+      "failing": "Laatste fout: {{why}}",
+      "seen": "Gezien {{when}}",
+      "woken": "Gewekt {{when}}"
+    }
+  },
   "integrations": {
     "badge": "App",
     "unknownApp": "Een app",
@@ -19164,6 +19262,11 @@
       },
       "reservedName": "Deze naam is niet bevestigd. Controleer het adres hierboven.",
       "reservedNameLoopback": "Deze naam is niet bevestigd. Niets bewijst dat dit programma echt {{name}} is.",
+      "as": "Verbinden als",
+      "asHelp": "Een externe agent die jij beheert werkt via deze app als zichzelf, nooit als jij.",
+      "asMe": "Ik ({{name}})",
+      "asAgent": "{{name}} (@{{handle}})",
+      "asAgentNote": "De app leest en post als {{name}}. Mensen noemen hem, schrijven hem en krijgen zijn antwoorden.",
       "signedInAs": "Ingelogd als {{name}} ({{email}})",
       "switchAccount": "Ander account",
       "workspace": "Werkruimte",
@@ -19171,18 +19274,18 @@
       "access": "Toegang",
       "write": "Taken lezen en naar agents sturen",
       "writeHelp": "Stuurt berichten namens jou en leest de antwoorden.",
-      "manage": "Agents, routines en skills maken en bewerken",
-      "manageHelp": "Maakt ook agents, routines, skills en herinneringen en schrijft wikipagina's voor je, met jouw rechten.",
+      "manage": "Alles wat jij kunt doen",
+      "manageHelp": "Wijzigt ook agents, routines, kanalen en instellingen voor je, alleen waar jouw rechten het toestaan.",
       "read": "Alleen lezen",
       "readHelp": "Ziet agents, kanalen, wikipagina's en antwoorden, zonder iets te versturen.",
       "can": "Mag",
       "canSee": "De agents, kanalen en wikipagina's zien die jij ziet.",
       "canSend": "Berichten namens jou sturen, gemarkeerd met via {{app}}.",
       "canRead": "De antwoorden lezen en zien wat agents doen.",
-      "canManage": "Agents, routines en skills maken en bewerken namens jou, met een melding van wat het maakt. Wikipagina's schrijven en naar de prullenmand verplaatsen namens jou.",
+      "canManage": "Namens jou de wijzigingen doen die jij in agentes.chat kunt doen: agents, routines, kanalen, connectors en instellingen, elk vastgelegd met de naam van deze app.",
       "never": "Nooit",
-      "neverApprove": "Acties van agents goedkeuren. Goedkeuringen blijven bij mensen in agentes.chat.",
-      "neverSettings": "Instellingen, leden of rechten wijzigen.",
+      "neverApprove": "Een goedkeuring beslissen die jij zelf niet zou kunnen beslissen.",
+      "neverSettings": "Iets wijzigen wat jouw rechten niet toestaan.",
       "neverHidden": "Zien wat jij niet kunt zien.",
       "loopbackWarning": "Elk programma op deze computer kan deze toegang krijgen. Ga alleen door als je dit net in Claude Code of een andere app op deze computer hebt gestart.",
       "startedNow": "Ga alleen door als je deze koppeling net zelf hebt gestart.",
@@ -19506,6 +19609,7 @@
       "media": "GIF's en stickers",
       "voice": "Spraak",
       "integrations": "Integraties",
+      "external": "Externe agents",
       "apps": "AI-apps",
       "approvals": "Goedkeuringen",
       "about": "Over agentes.chat",
@@ -19538,6 +19642,7 @@
       "media": "Wat je in een gesprek kunt sturen, en de gifs en stickers van de agents.",
       "voice": "Spraakberichten in gesprekken, en wie spraak omzet in tekst.",
       "integrations": "Apps die als zichzelf in kanalen posten, zoals een supportbot.",
+      "external": "Agents waarvan het brein ergens anders woont, zoals een ChatGPT-dot of een Grok Bot.",
       "apps": "Geef de agents taken vanuit Claude, Cursor en andere apps.",
       "approvals": "Wie voor je beslist als een agent om je goedkeuring vraagt.",
       "about": "Wie het maakt, de licentie en waar de broncode staat.",
@@ -19808,6 +19913,7 @@
     "defaultBudget": "Maandbudget per agent (US$)",
     "defaultBudgetHelp": "Agents zonder eigen budget gebruiken dit. Wijzig het eigen budget van een agent op zijn pagina. Beheerders zien bedragen, leden zien percentages.",
     "usageTotal": "{{amount}} in totaal sinds {{since}}",
+    "usagePersonal": "Persoonlijke agents",
     "kinds": {
       "agent": "Agents",
       "router": "Router",
@@ -20457,6 +20563,7 @@
       "helping": "helpt {{name}}",
       "helping_female": "helpt {{name}}",
       "see": "Gesprek bekijken",
+      "whole": "Hele gesprek bekijken",
       "relay": "Antwoord van {{name}}: {{excerpt}}. Gesprek bekijken"
     },
     "unshown": "Dit bericht kon niet getoond worden",
@@ -20954,8 +21061,7 @@
       "usage_wait_anyway": "{{name}} vroeg me om toch te antwoorden.",
       "usage_paused": "{{agent}} heeft dit werk gepauzeerd · {{plan}}-abonnement op {{percent}}% {{window}}",
       "usage_paused_budget": "{{agent}} heeft dit werk gepauzeerd · maandbudget op {{percent}}%",
-      "work_auto_moved": "Dit duurt even, dus ik ga op de achtergrond verder. Ik post hier updates, de volgende over ongeveer {{minutes}} min.",
-      "work_auto_movedOver": "Dit duurt even, dus ik ga op de achtergrond verder. Ik post hier updates.",
+      "work_auto_moved": "Dit duurt even, dus ik ga op de achtergrond verder. Ik post hier updates.",
       "moved_on": "Gaat verder in {{link}}",
       "work_end_done": "Klaar ({{minutes}} min).",
       "work_end_failed": "Dit werk op de achtergrond is niet afgerond ({{minutes}} min).",
@@ -23921,6 +24027,10 @@
       "without": "Zonder AI antwoorden de agents niet.",
       "later": "Niet nu"
     }
+  },
+  "supportChat": {
+    "open": "Chat met ons",
+    "failed": "De chat ging niet open"
   },
   "feedback": {
     "mark": "Beta",

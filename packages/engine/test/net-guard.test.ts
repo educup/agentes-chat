@@ -5,8 +5,11 @@ import { OutboundAddressError } from "@agenteschat/adapters";
 import {
   allowOutbound,
   allowPrivateOutbound,
+  assertPublicCallbackUrl,
   assertPublicHttpsUrl,
+  callbackFetch,
   isBlockedAddress,
+  isGlobalAddress,
   outboundFetch,
   publicHostAddress,
   publicHttpsFetch,
@@ -475,5 +478,46 @@ test("the guarded fetch reaches a listed http:// MCP server over plain http, pin
     expect(http.sent).toHaveLength(2);
   } finally {
     allowOutbound();
+  }
+});
+
+/** Third review of PR 3 (ADR 0281): a callback reaches only globally reachable addresses, by the IANA registries. */
+test("a callback address must be globally reachable: site-local, documentation and translated private addresses aren't", async () => {
+  const notGlobal = [
+    "fec0::1", // deprecated site-local fec0::/10, which the general block list let through
+    "feff::1",
+    "2001:db8::1",
+    "3fff::1",
+    "2001::1", // Teredo
+    "2001:2::1", // benchmarking
+    "2001:10::1", // deprecated ORCHID
+    "100::1", // discard-only
+    "5f00::1", // SRv6 SIDs
+    "64:ff9b::a00:1", // NAT64 of 10.0.0.1
+    "64:ff9b:1::1", // local-use translation
+    "2002:a00:1::1", // 6to4 of 10.0.0.1
+    "::102:304", // IPv4-compatible
+    "198.51.100.7",
+    "203.0.113.7",
+    "192.88.99.1",
+    "192.0.0.8",
+    "255.255.255.255",
+  ];
+  const global = [
+    "8.8.8.8",
+    "2606:4700:4700::1111",
+    "64:ff9b::808:808",
+    "2002:808:808::1",
+    "192.0.0.9",
+    "2001:4:112::1",
+  ];
+  for (const ip of notGlobal) expect([ip, isGlobalAddress(ip)]).toEqual([ip, false]);
+  for (const ip of global) expect([ip, isGlobalAddress(ip)]).toEqual([ip, true]);
+  for (const ip of ["fec0::1", "2001:db8::1", "198.51.100.7"]) {
+    await expect(assertPublicCallbackUrl("https://hooks.example.com/x", async () => [ip])).rejects.toThrow();
+    const callback = callbackFetch({ resolveHost: async () => [ip] });
+    await expect(callback("https://hooks.example.com/x", { method: "POST", body: "{}" })).rejects.toBeInstanceOf(
+      OutboundAddressError,
+    );
   }
 });

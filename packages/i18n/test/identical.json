@@ -378,7 +378,8 @@
       "plugins.googlePlay.name",
       "plugins.kind.plugin",
       "plugins.settings.title",
-      "codeSessions.summary.offline"
+      "codeSessions.summary.offline",
+      "externalAgents.webhook"
     ],
     "es": [
       "artifacts.versionShort",
@@ -701,7 +702,8 @@
       "plugins.appStoreConnect.name",
       "plugins.googlePlay.name",
       "plugins.kind.plugin",
-      "plugins.settings.title"
+      "plugins.settings.title",
+      "externalAgents.webhook"
     ],
     "fr": [
       "aiHub.detail.agents",
@@ -1272,7 +1274,8 @@
       "plugins.agentLabel",
       "plugins.settings.versionLabel",
       "codeSessions.tabs.conversationN",
-      "codeSessions.tabs.newConversation"
+      "codeSessions.tabs.newConversation",
+      "externalAgents.webhook"
     ],
     "de": [
       "artifacts.versionShort",
@@ -1830,7 +1833,10 @@
       "plugins.settings.versionLabel",
       "codeSessions.summary.offline",
       "codeSessions.tabs.screenshot",
-      "live.conversation.what.element"
+      "live.conversation.what.element",
+      "externalAgents.name",
+      "externalAgents.handle",
+      "externalAgents.webhook"
     ],
     "it": [
       "artifacts.versionShort",
@@ -2275,7 +2281,9 @@
       "plugins.kind.plugin",
       "plugins.settings.computerLabel",
       "codeSessions.summary.offline",
-      "codeSessions.tabs.screenshot"
+      "codeSessions.tabs.screenshot",
+      "externalAgents.handle",
+      "externalAgents.webhook"
     ],
     "nl": [
       "aiHub.detail.agents",
@@ -3008,7 +3016,9 @@
       "plugins.settings.computerLabel",
       "codeSessions.summary.offline",
       "codeSessions.tabs.screenshot",
-      "live.conversation.what.element"
+      "live.conversation.what.element",
+      "externalAgents.handle",
+      "externalAgents.webhook"
     ],
     "ja": [
       "artifacts.versionShort",
@@ -3210,7 +3220,8 @@
       "plugins.xApi.name",
       "plugins.telegram.name",
       "plugins.appStoreConnect.name",
-      "plugins.googlePlay.name"
+      "plugins.googlePlay.name",
+      "externalAgents.webhook"
     ],
     "ko": [
       "artifacts.versionShort",
@@ -3405,7 +3416,8 @@
       "plugins.xApi.name",
       "plugins.telegram.name",
       "plugins.appStoreConnect.name",
-      "plugins.googlePlay.name"
+      "plugins.googlePlay.name",
+      "externalAgents.webhook"
     ],
     "zh-Hans": [
       "artifacts.versionShort",
@@ -3589,7 +3601,8 @@
       "plugins.xApi.name",
       "plugins.telegram.name",
       "plugins.appStoreConnect.name",
-      "plugins.googlePlay.name"
+      "plugins.googlePlay.name",
+      "externalAgents.webhook"
     ],
     "id": [
       "artifacts.versionShort",
@@ -3965,7 +3978,9 @@
       "plugins.appStoreConnect.name",
       "plugins.googlePlay.name",
       "plugins.kind.plugin",
-      "codeSessions.summary.offline"
+      "codeSessions.summary.offline",
+      "externalAgents.handle",
+      "externalAgents.webhook"
     ],
     "tr": [
       "artifacts.versionShort",
@@ -4207,7 +4222,8 @@
       "plugins.xApi.name",
       "plugins.telegram.name",
       "plugins.appStoreConnect.name",
-      "plugins.googlePlay.name"
+      "plugins.googlePlay.name",
+      "externalAgents.webhook"
     ],
     "pl": [
       "artifacts.versionShort",
@@ -4580,7 +4596,8 @@
       "plugins.googlePlay.name",
       "plugins.agentLabel",
       "codeSessions.summary.offline",
-      "live.conversation.what.element"
+      "live.conversation.what.element",
+      "externalAgents.webhook"
     ],
     "ru": [
       "artifacts.versionShort",

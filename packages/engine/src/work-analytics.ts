@@ -1,5 +1,6 @@
 import { type Database, rowsOf, type SQL, sql } from "@agenteschat/db";
 import { nanoUsdToUsd } from "@agenteschat/providers";
+import { personalActivityVisibleSql } from "./audience";
 import { ANALYTICS_ROWS_MAX, analyticsRange } from "./connector-usage";
 import { getOrMake } from "./format";
 import { heavyRead } from "./operator-paging";
@@ -99,9 +100,10 @@ async function workAnalytics(db: Database, query: { from: string; to: string }, 
   const fmt = sql.raw(hourly ? `'YYYY-MM-DD"T"HH24'` : `'YYYY-MM-DD'`);
   const bucket = (column: SQL) => sql`to_char(${column} at time zone 'utc', ${fmt})`;
   const [start, end] = [r.start.toISOString(), r.end.toISOString()];
-  const runsIn = sql`ar.created_at >= ${start}::timestamptz and ar.created_at < ${end}::timestamptz${
-    orgId ? sql` and ar.org_id = ${orgId}` : sql``
-  }`;
+  const runsIn = sql`ar.created_at >= ${start}::timestamptz and ar.created_at < ${end}::timestamptz
+    and ${personalActivityVisibleSql(sql`ar.org_id`, sql`ar.agent_id`, null)}${
+      orgId ? sql` and ar.org_id = ${orgId}` : sql``
+    }`;
   const runKey = orgId ? sql`ar.agent_id` : sql`ar.org_id`;
   // Waits for room are steps (`brain_unavailable`, `busy`), written once per wait; it lasts until the run's next step
   // (`roomFound` when the computer takes the turn), its end or now.
@@ -199,10 +201,11 @@ async function workAnalytics(db: Database, query: { from: string; to: string }, 
           input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_nano_usd, run_id,
           case when billed_to = 'org' then case when credential_id is null then 'platform_key' else 'workspace_key' end
             else billed_to end as payer
-        from usage_records
-        where created_at >= ${start}::timestamptz and created_at < ${end}::timestamptz${
-          orgId ? sql` and org_id = ${orgId}` : sql``
-        }
+        from usage_records ur
+        where created_at >= ${start}::timestamptz and created_at < ${end}::timestamptz
+          and ${personalActivityVisibleSql(sql`ur.org_id`, sql`ur.agent_id`, null)}${
+            orgId ? sql` and org_id = ${orgId}` : sql``
+          }
       ) u group by grouping sets ((at, payer, model), (key, payer, model), (payer, model), ())`),
     // A reason is read by its own equality: each of `agent_run_steps`'s partial indexes on `run_id` holds one reason,
     // and the planner reads the waits through an index only when the statement repeats its condition word for word.

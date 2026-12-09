@@ -313,7 +313,6 @@ export function ImageCropDialog({
             {removeLabel}
           </Button>
         )}
-        <span style={{ flex: 1 }} />
         <Button onClick={onClose}>{t("common.cancel")}</Button>
         <Button
           variant="primary"

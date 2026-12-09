@@ -23,6 +23,8 @@ export const REAUTH_PASSWORD = "reauth.password";
 const KNOWN = {
   // A saved provider key this server can't open: saved under another AGENTES_SECRET.
   credential_unreadable: "agentPage.activity.errors.credential_unreadable",
+  // An agent's own image the server can't decode (ADR 0282).
+  "agent_image.unreadable": "errors.agentImage.unreadable",
   // Moving a plan to another workspace (ADR 0079).
   "plan_move.not_payer": "errors.planMove.notPayer",
   "plan_move.same": "errors.planMove.same",
@@ -43,6 +45,8 @@ const KNOWN = {
   "password_link.email": "errors.passwordLink.email",
   "password_link.server_owner": "errors.passwordLink.serverOwner",
   "password_link.other_workspace": "errors.passwordLink.otherWorkspace",
+  // The workspace's export (ADR 0282): past what an import takes even without its memory, skills and routines.
+  "export.too_large": "errors.export.tooLarge",
   "wallpaper.photo_not_yours": "errors.wallpaper.notYours",
   "wallpaper.invalid": "errors.wallpaper.invalid",
   "wallpaper.too_large": "errors.wallpaper.tooLarge",
@@ -545,6 +549,12 @@ const KNOWN = {
   "agent_proposal.not_found": "errors.said.gone",
   "approval_cover.not_found": "errors.said.gone",
   "database.not_found": "errors.said.gone",
+  // External agents' settings (ADR 0281): one removed, or a connection ended, meanwhile; a webhook's key.
+  "external_agent.not_found": "errors.said.gone",
+  "external_agent.connection_not_found": "errors.said.gone",
+  "external_agent.webhook_key": "errors.said.input",
+  "external_agent.webhook_key_required": "errors.said.fillIn",
+  "external_agent.too_many": "errors.said.tooMany",
   "first_agents.no_option": "errors.said.gone",
   "first_agents.not_found": "errors.said.gone",
   "first_delivery.no_agent": "errors.said.gone",
@@ -1418,4 +1428,28 @@ export function runFailureLine(
   if (failure.code === "run.computer_busy") return t("channel.runBusy", { agent });
   const why = runErrorText(t, failure.code, failure.params);
   return why ? t("channel.runFailed", { agent, reason: lowerFirst(why.replace(/\.$/, ""), locale) }) : null;
+}
+
+/**
+ * A failed run on the line under the message it answers, in two parts: who couldn't answer (the line says it in the
+ * failure's color) and why, in a few words. The line's actions are the fix ("Change model", "Try again"), so `why`
+ * takes the short reason (`receipts.why`) where there is one, never the long one's "choose another model". `why` is
+ * null when no reason has words.
+ */
+export function runFailureParts(
+  t: TFunction,
+  agent: string,
+  failure: { code?: string | null; params?: Record<string, unknown> } | undefined,
+  locale?: string,
+): { lead: string; why: string | null } {
+  const refusal = failure ? restrictionLine(t, failure.code, failure.params) : null;
+  const key = failure?.code?.replace(/^run\./, "");
+  const say = t as unknown as (key: string, options: Record<string, unknown>) => string;
+  const short = key ? say(`receipts.why.${key}`, { ...failure?.params, defaultValue: "" }) : "";
+  const why = refusal ?? (short || (failure ? runErrorText(t, failure.code, failure.params) : null));
+  if (!why) return { lead: t("receipts.failedWho", { agent }), why: null };
+  return {
+    lead: t(refusal ? "receipts.refusedWhy" : "receipts.failedWhy", { agent }),
+    why: lowerFirst(why.replace(/\.$/, ""), locale),
+  };
 }

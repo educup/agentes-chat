@@ -1,11 +1,12 @@
 import { retryInSeconds } from "@agenteschat/adapters";
 import { isLoopback } from "@agenteschat/client/lib/server";
 import { isWorkAreaAnswer, WORK_AREA_ANSWERS } from "@agenteschat/client/lib/work-area";
-import { productAnalyticsOf } from "@agenteschat/config";
+import { productAnalyticsOf, supportChatOf } from "@agenteschat/config";
 import {
   acceptInvitation,
   accountDeletionPlan,
   adoptDeviceZone,
+  agentImageAccess,
   announceMembers,
   announceProfile,
   avatarFile,
@@ -111,6 +112,7 @@ import {
   switchDeviceAccount,
   workspacePolicy,
 } from "../../auth";
+import { etagMatches } from "../../http/byte-range";
 import { requestLimitIp } from "../../http/client-ip";
 import { asksFirst } from "../../http/consent-region";
 import { apiError, errorResponse } from "../../http/errors";
@@ -403,6 +405,7 @@ export function accountRoutes(deps: AppDeps) {
     "/avatars/*",
     "/wallpapers/*",
     "/org-logos/*",
+    "/agent-images/*",
     "/organizations",
     "/organizations/*",
     "/invitations/:token/accept",
@@ -492,6 +495,10 @@ export function accountRoutes(deps: AppDeps) {
                 description:
                   "The same for the phone app (`SENTRY_MOBILE_DSN`, else `SENTRY_WEB_DSN`); `release` is the server's, the app files its reports under its own.",
               }),
+            supportChat: z.object({ url: z.string(), websiteToken: z.string() }).nullable().openapi({
+              description:
+                "A Chatwoot-compatible support chat (`SUPPORT_CHAT_*`): the apps offer Chat with us, which opens `{url}/widget` signed in through `GET /api/app/support-chat/identity`. Null: no chat, and nothing loads from it.",
+            }),
             analytics: z
               .object({
                 cookiePrefix: z.string(),
@@ -542,6 +549,7 @@ export function accountRoutes(deps: AppDeps) {
       const host = c.req.header("host");
       const look = await hostLook(db, host);
       const analytics = productAnalyticsOf(config);
+      const chat = supportChatOf(config);
       return c.json(
         {
           // Sign-in by email alone where a provider's return can't land: a registered host, or a native server's
@@ -560,6 +568,7 @@ export function accountRoutes(deps: AppDeps) {
           errorReports: reportsTo(config.SENTRY_WEB_DSN),
           desktopErrorReports: reportsTo(config.SENTRY_DESKTOP_DSN ?? config.SENTRY_WEB_DSN),
           mobileErrorReports: reportsTo(config.SENTRY_MOBILE_DSN ?? config.SENTRY_WEB_DSN),
+          supportChat: chat && { url: chat.url, websiteToken: chat.websiteToken },
           // Whether it is on and the cookies' names, never where it goes nor its key: the apps send to this server alone.
           analytics: analytics && {
             cookiePrefix: analytics.cookiePrefix,
@@ -1650,6 +1659,23 @@ export function accountRoutes(deps: AppDeps) {
       ),
     ),
   );
+
+  // An agent's own image (ADR 0282), for its workspace's members. Asked again each time it shows (`no-cache`), with
+  // its hash as the ETag: a member who left stops getting it from a cache, and one who stays gets a 304.
+  app.get("/agent-images/:orgId/:agentId/:file", async (c) => {
+    const { key, etag } = await agentImageAccess(
+      db,
+      c.get("user").id,
+      c.req.param("orgId"),
+      c.req.param("agentId"),
+      c.req.param("file"),
+    );
+    const headers = { etag, "cache-control": "private, no-cache" };
+    if (etagMatches(c.req.header("if-none-match"), etag)) return new Response(null, { status: 304, headers });
+    const object = await deps.adapters.platformBlobs.get(key);
+    if (!object) return apiError(c, 404, "not_found", "Not found");
+    return imageFile(object, headers);
+  });
 
   // A background's photo, for its owner only.
   app.get("/wallpapers/:userId/:file", async (c) =>

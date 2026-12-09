@@ -97,6 +97,10 @@ const Bundle = z
             color: z.string().max(40).optional(),
             eyes: z.string().max(40).optional(),
             accessory: z.string().max(40).optional(),
+            image: z.string().max(3_000_000).optional().openapi({
+              description:
+                "Its own image (ADR 0282) as a `data:image/png|jpeg|webp;base64,` URL, up to 2 MB: set as the agent's image, drawn again as an upload is.",
+            }),
           }),
           skills: z.array(Key).max(IMPORT_LIMITS.skills),
           approvals: z.enum(["always", "never"]).optional().openapi({
@@ -158,7 +162,14 @@ const Bundle = z
       )
       .max(1000),
     leftOut: z
-      .array(z.object({ kind: z.string().max(40), label: z.string().max(500), reason: z.string().max(40).optional() }))
+      .array(
+        z.object({
+          kind: z.string().max(40),
+          key: z.string().max(500).optional(),
+          label: z.string().max(500),
+          reason: z.string().max(40).optional(),
+        }),
+      )
       .max(100_000),
   })
   .openapi("MigrationBundle");
@@ -196,6 +207,10 @@ const ImportPlan = z
         targetId: z.string().optional(),
         approvals: z.enum(["always", "never"]).optional().openapi({
           description: "A new agent's own approvals level from the bundle; none: it follows the workspace's.",
+        }),
+        retry: z.array(z.string()).optional().openapi({
+          description:
+            "What didn't get in this time and may on another try (`appearance.image`, ADR 0282): the rest of the item is in, and the same import again brings only this.",
         }),
       }),
     ),
@@ -345,6 +360,8 @@ export function agentImportRoutes(deps: AppDeps) {
         {
           db: deps.db,
           blobs,
+          images: deps.adapters.platformBlobs,
+          limiter: deps.adapters.rateLimiter,
           pubsub: deps.adapters.pubsub,
           connectors: routineConnectorDeps(deps),
           hooks: hookConfig(deps.config),
@@ -440,7 +457,8 @@ export function agentImportRoutes(deps: AppDeps) {
       responses: { 200: json(Bundle), ...errors },
     }),
     async (c) => {
-      const bundle = await exportBundle(deps.db, c.get("user").id, c.req.valid("param").orgId);
+      const { orgId } = c.req.valid("param");
+      const bundle = await exportBundle(deps.db, c.get("user").id, orgId, deps.adapters.platformBlobs);
       const day = new Date().toISOString().slice(0, 10);
       return c.json(bundle, 200, { "content-disposition": attachmentDisposition(`agentes-chat-${day}.json`) });
     },

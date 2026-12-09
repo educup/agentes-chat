@@ -1,4 +1,5 @@
 import {
+  AGENT_IMAGE,
   type AgentBrainSummary,
   type Agent as AgentRow,
   adjustTeamAgent,
@@ -68,6 +69,7 @@ import {
   publishAgentsChanged,
   publishMachineAgentsChanged,
   reachViewFor,
+  removeAgentImage,
   removeCredentialCopies,
   requirePermission,
   revokeCredential,
@@ -78,6 +80,7 @@ import {
   seesAgentFactsOnly,
   seesPersonalAgentInFull,
   setAgentBrain,
+  setAgentImage,
   setPersonalAgentHold,
   setPersonalAgentReach,
   setReportsTo,
@@ -95,6 +98,7 @@ import {
 import { contextWindowOf, nanoUsdToUsd, pricesAt, usdToNanoUsd } from "@agenteschat/providers";
 import { learnedPlanModels } from "@agenteschat/providers/plans";
 import { createRoute, z } from "@hono/zod-openapi";
+import { errorResponse } from "../../http/errors";
 import {
   type AppDeps,
   aiStatusDeps,
@@ -144,7 +148,7 @@ import {
 const tags = ["Agents"];
 
 /** How this server reaches endpoints people type (ADR 0146). */
-const endpointNet = (deps: AppDeps): EndpointNet => ({
+export const endpointNet = (deps: AppDeps): EndpointNet => ({
   allowPrivate: allowsPrivateEndpoints(deps.config),
   fetch: deps.extras?.http,
   resolveHost: deps.extras?.resolveHost,
@@ -221,7 +225,8 @@ const AgentFields = z.object({
       '"Quem pode editar": who edits its instructions, role, skills and routines besides its owner and who manages it. The agent\'s owner or who manages it can change it. Audited as `agent.editors_changed`.',
   }),
   appearance: AgentAppearance.nullable().optional().openapi({
-    description: "Its look (fixed allow-list). The agent's owner or admins can change it; null = the default.",
+    description:
+      "Its drawn look (fixed allow-list). The agent's owner or admins can change it; null = the default. Its `image` is ignored here and kept: `PUT …/agents/{agentId}/image` sets it.",
   }),
   mediaReplies: z.boolean().optional().openapi({
     description:
@@ -1800,9 +1805,9 @@ export function agentRoutes(deps: AppDeps) {
 
   /** After its checklist changed: tells the other devices and admins at once, and answers with the agent as it is now. */
   async function afterSetupChange(actor: string, orgId: string, agentId: string) {
-    await publishAgentsChanged(adapters.pubsub, orgId);
     const agent = await getAgent(db, orgId, agentId);
     if (!agent) throw new NotFoundError("Agent not found");
+    await publishAgentsChanged(adapters.pubsub, orgId, agent);
     const [seesCost, brains, viewer, old] = await Promise.all([
       canViewCost(db, actor, orgId),
       agentBrainLines(db, actor, orgId, [agent]),
@@ -1845,6 +1850,65 @@ export function agentRoutes(deps: AppDeps) {
       const { orgId, agentId } = c.req.valid("param");
       const { audience } = c.req.valid("json");
       return c.json({ mailboxes: await audienceMailLoss(db, c.get("user").id, orgId, agentId, audience) }, 200);
+    },
+  );
+
+  const ImageBody = z.object({
+    imageBase64: z
+      .string()
+      .min(1)
+      .max(AGENT_IMAGE.base64Chars)
+      .openapi({ description: "The image bytes in base64 (a data: URL prefix is accepted)." }),
+    contentType: z.enum(["image/jpeg", "image/png", "image/webp"]),
+  });
+
+  app.openapi(
+    createRoute({
+      method: "put",
+      path: "/organizations/{orgId}/agents/{agentId}/image",
+      tags,
+      security,
+      summary: "Set an agent's own image (JPEG, PNG or WebP up to 2 MB)",
+      description:
+        "ADR 0282: the apps show it wherever the agent's face shows, instead of its drawn look, which it keeps for its stickers and the emails. Checked by its bytes, drawn again as WebP no larger than 512 px (nothing but its pixels kept) and stored in the platform's blob store; its address is `appearance.image` (`/api/app/agent-images/…`). The agent's owner or who manages it, the workspace's right hand included. Audited as `agent.appearance_changed`. 429 after 20 changes of one agent's image in an hour (set, removed or imported), counted once the caller may make them.",
+      request: { params: AgentParams, body: body(ImageBody) },
+      responses: {
+        200: json(z.object({ appearance: AgentAppearance.nullable() })),
+        429: errorResponse("Too many image changes"),
+        ...errors,
+      },
+    }),
+    async (c) => {
+      const { orgId, agentId } = c.req.valid("param");
+      // The hourly budget is the agent's, spent in `setAgentImage` once the caller may change it.
+      const imageDeps = { db, blobs: adapters.platformBlobs, pubsub: adapters.pubsub, limiter: adapters.rateLimiter };
+      const agent = await setAgentImage(imageDeps, c.get("user").id, orgId, agentId, c.req.valid("json"));
+      if (agent.machineId) await publishMachineAgentsChanged(adapters.pubsub, orgId);
+      return c.json({ appearance: agent.appearance as z.infer<typeof AgentAppearance> | null }, 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "delete",
+      path: "/organizations/{orgId}/agents/{agentId}/image",
+      tags,
+      security,
+      summary: "Remove an agent's own image: back to its drawn look",
+      description: "ADR 0282. Counted in the same hourly budget as a new image: 429 past it.",
+      request: { params: AgentParams },
+      responses: {
+        200: json(z.object({ appearance: AgentAppearance.nullable() })),
+        429: errorResponse("Too many image changes"),
+        ...errors,
+      },
+    }),
+    async (c) => {
+      const { orgId, agentId } = c.req.valid("param");
+      const imageDeps = { db, blobs: adapters.platformBlobs, pubsub: adapters.pubsub, limiter: adapters.rateLimiter };
+      const agent = await removeAgentImage(imageDeps, c.get("user").id, orgId, agentId);
+      if (agent.machineId) await publishMachineAgentsChanged(adapters.pubsub, orgId);
+      return c.json({ appearance: agent.appearance as z.infer<typeof AgentAppearance> | null }, 200);
     },
   );
 
@@ -2189,7 +2253,8 @@ export function agentRoutes(deps: AppDeps) {
       // Its computers hear which account each agent thinks with (system mode lends the folders by it), on every save:
       // the one an old plan was on may be none the view shows (the team's right hand, which is on no computer).
       await publishMachineAgentsChanged(adapters.pubsub, orgId);
-      await publishAgentsChanged(adapters.pubsub, orgId);
+      const agent = await getAgent(db, orgId, agentId);
+      if (agent) await publishAgentsChanged(adapters.pubsub, orgId, agent);
       return c.json(view, 200);
     },
   );
@@ -2239,9 +2304,14 @@ export function agentRoutes(deps: AppDeps) {
       const input = c.req.valid("json");
       const results = await applyAgentSetup({ db }, c.get("user").id, orgId, input);
       // Their computers hear which account each agent thinks with now (system mode lends the folders by it).
-      if (!input.preview && results.some((r) => r.status === "applied")) {
+      const changed = input.preview ? [] : results.filter((r) => r.status === "applied" || r.autonomy);
+      if (changed.length) {
         await publishMachineAgentsChanged(adapters.pubsub, orgId);
-        await publishAgentsChanged(adapters.pubsub, orgId);
+        const agents = await Promise.all(changed.map((r) => getAgent(db, orgId, r.agentId)));
+        if (agents.some((a) => a?.scope === "workspace"))
+          await publishAgentsChanged(adapters.pubsub, orgId, "workspace");
+        const personal = agents.find((a) => a?.scope === "personal");
+        if (personal) await publishAgentsChanged(adapters.pubsub, orgId, personal);
       }
       return c.json({ results }, 200);
     },

@@ -1,4 +1,12 @@
-import { createContext, type HTMLAttributes, type ReactNode, useContext, useLayoutEffect, useRef } from "react";
+import {
+  createContext,
+  type HTMLAttributes,
+  type ReactNode,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { Expression } from "../agent/engine.js";
 import { addLiveAgent, drawLive, type LiveAgent, wakeLiveAgents } from "../agent/live";
 import { cx } from "../cx";
@@ -30,7 +38,10 @@ export interface AvatarProps extends HTMLAttributes<HTMLSpanElement> {
   running?: boolean;
   /** The living agent symbol's state (agents only). */
   state?: AgentState;
-  /** The agent's look: color, eyes and an accessory (agents only). */
+  /**
+   * The agent's look: color, eyes and an accessory (agents only). With its own `image` (ADR 0282) the image shows in
+   * the tile instead, in every size; its aura and badge stay.
+   */
   appearance?: AgentAppearance;
   /**
    * The presence badge on the corner (ADR 0084): a person's (online, away, busy, hidden to themselves, offline) or
@@ -161,7 +172,11 @@ export function Avatar({
   // In a stack an agent is its own body, as large as a person's tile and solid: its sky inside a tile drew it smaller
   // than the face beside it, and the sky's dither read as the faces showing through each other.
   const stacked = useContext(InStack);
-  const tile = kind === "agent" && stacked ? false : (framed ?? (size !== "xs" && size !== "xl"));
+  // An agent's own image has no shape of its own: always in its tile, like a person's photo. One that can't load
+  // (an invitation's page, before its reader is a member) gives way to the drawn look.
+  const [failed, setFailed] = useState<string | null>(null);
+  const picture = kind === "agent" && appearance?.image !== failed ? appearance?.image : undefined;
+  const tile = picture ? true : kind === "agent" && stacked ? false : (framed ?? (size !== "xs" && size !== "xl"));
   const a11y = labelled ? ({ role: "img", "aria-label": name } as const) : ({ "aria-hidden": true } as const);
   const agent = kind === "agent";
   const mood: AgentState = state ?? (running ? "thinking" : "idle");
@@ -176,6 +191,7 @@ export function Avatar({
         kind === "agent" && "ac-avatar--agent",
         size !== "md" && `ac-avatar--${size}`,
         tile && "ac-avatar--framed",
+        picture && "ac-avatar--image",
         working && "ac-avatar--running",
         agent && mood !== "idle" && `ac-avatar--${mood}`,
         className,
@@ -184,14 +200,16 @@ export function Avatar({
       data-kind={kind}
       data-state={agent ? mood : undefined}
       data-accessory={
-        agent && appearance?.accessory && appearance.accessory !== "none" ? appearance.accessory : undefined
+        agent && !picture && appearance?.accessory && appearance.accessory !== "none" ? appearance.accessory : undefined
       }
-      data-eyes={agent && appearance?.eyes && appearance.eyes !== "round" ? appearance.eyes : undefined}
+      data-eyes={agent && !picture && appearance?.eyes && appearance.eyes !== "round" ? appearance.eyes : undefined}
       style={agent ? { ...appearanceStyle(appearance), ...style } : style}
       {...rest}
     >
       {working && <AgentAura color={appearance?.color} />}
-      {agent ? (
+      {picture ? (
+        <img src={picture} alt="" onError={() => setFailed(picture)} />
+      ) : agent ? (
         <AgentBody
           appearance={appearance}
           state={mood}

@@ -1,3 +1,5 @@
+import type { Executor } from "@agenteschat/db";
+
 /**
  * Object storage for files (artifact versions, uploads). Objects are private:
  * the app hands out short-lived signed URLs after its own org and visibility
@@ -33,6 +35,12 @@ export interface BlobStore {
     key: string,
     options: { expiresInSeconds: number; filename?: string; contentType?: string },
   ): Promise<string | null>;
+  /**
+   * The same store on a transaction's own connection, for a store that keeps its bytes in the database (Postgres):
+   * what it writes commits or rolls back with the transaction, and it never waits for another connection while the
+   * transaction holds one. Absent: the store is outside the database, and a transaction changes nothing for it.
+   */
+  bound?(tx: Executor): BlobStore;
 }
 
 /** Bytes `start` to `end` of an object, both included (`Range: bytes=start-end`). */

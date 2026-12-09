@@ -1280,6 +1280,14 @@
         "dropped": "它在那边有完全访问权限。在这里它按工作区的设置询问：只有管理智能体的人才能让智能体从不询问。"
       },
       "trimmed": "已截短以适应长度：{{fields}}。",
+      "imageLeftOut": "图片没有导入：智能体保留原来的绘制形象。",
+      "imageRetry": "这次它的图片没有过来：再试一次就会带过来。",
+      "picturesLeft": {
+        "too_large": "图片太大无法带过来，这些智能体保留原来的绘图：{{names}}。",
+        "missing": "图片文件已不在，这些智能体保留原来的绘图：{{names}}。",
+        "unreadable": "图片无法读取，这些智能体保留原来的绘图：{{names}}。"
+      },
+      "sizeLeft": "为了让文件能被导入而省略：{{list}}。",
       "fields": {
         "name": "名称",
         "role": "角色",
@@ -1452,6 +1460,7 @@
       "report": {
         "title": "全部导入完成",
         "partial": "已导入 {{done}}/{{total}}",
+        "imagesRetry_other": "这次有 {{count}} 张图片没有过来：再次导入同一个文件就会带过来。",
         "kinds": {
           "agent_other": "{{count}} 个智能体",
           "skill_other": "{{count}} 个技能",
@@ -2987,6 +2996,7 @@
     "removeFile": "移除 {{name}}",
     "dropFileTitle": "松开即可添加附件",
     "dropFileNote": "文件会留在此对话的草稿中，直到你发送。",
+    "draftFilesFull": "此标签页的附件已达上限。请发送或移除草稿中的附件，或等待上传完成。",
     "tooManyFiles": "每条消息最多 {{max}} 个文件。",
     "reminder": "提醒",
     "reactions": "回应",
@@ -3154,7 +3164,19 @@
       "passed": "未回答",
       "reacted": "已回应"
     },
-    "failedShort": "无法回答",
+    "failedWho": "{{agent}} 无法回复",
+    "failedWhy": "{{agent}} 无法回复:",
+    "refusedWhy": "{{agent}} 没有回复:",
+    "why": {
+      "provider_model_unavailable": "{{provider}} 上的这个模型不可用",
+      "model_unlisted": "OpenRouter 不再提供 {{model}}",
+      "empty_reply": "AI 没有写回复就结束了",
+      "empty_reply_limit": "AI 在回复前达到了输出上限",
+      "account_missing": "所选账号已不在电脑上",
+      "provider_no_credit": "{{provider}} 的余额已用完",
+      "provider_invalid_key": "密钥被 {{provider}} 拒绝",
+      "credential_unreadable": "保存的密钥无法打开"
+    },
     "popoverTitle": "智能体",
     "sentToday": "今天 {{time}} 发送",
     "sentYesterday": "昨天 {{time}} 发送",
@@ -3430,8 +3452,12 @@
     },
     "open": {
       "open": "打开",
-      "web": "在网站上打开",
-      "notAllowed": "你无权访问此页面"
+      "notAllowed": "你无权访问此页面",
+      "screen": "打开“{{screen}}”",
+      "screenWeb": "在网站上打开“{{screen}}”",
+      "agent": "打开 {{name}} 的页面",
+      "channel": "打开 #{{channel}}",
+      "suggests": "{{agent}} 建议你打开这个页面。"
     },
     "action": {
       "title": "工作区更改",
@@ -5519,6 +5545,7 @@
     "outcomeRefusedByYouCovering": "由你代 {{for}} 拒绝",
     "outcomeApprovedCoveringYou": "由 {{name}} 代你批准",
     "outcomeRefusedCoveringYou": "由 {{name}} 代你拒绝",
+    "outcomeViaApp": "{{outcome}}（通过 {{app}}）",
     "refusedByYou": "由你拒绝 · {{when}}",
     "expiresIn": "{{time}}后过期",
     "expired": "已过期",
@@ -12546,6 +12573,13 @@
       }
     }
   },
+  "agentImage": {
+    "use": "使用图片",
+    "change": "更换图片",
+    "title": "{{name}} 的图片",
+    "help": "拖动以调整取景。智能体出现的地方都会显示这个方形。如果是标志，透明背景的 PNG 效果最好。",
+    "remove": "使用绘制形象"
+  },
   "orgLogo": {
     "label": "徽标",
     "add": "上传徽标",
@@ -16578,6 +16612,9 @@
     }
   },
   "errors": {
+    "agentImage": {
+      "unreadable": "无法读取这张图片。请试试 PNG、JPEG 或 WebP 图片。"
+    },
     "planMove": {
       "notPayer": "只有支付套餐的人可以移动它。",
       "same": "请选择另一个工作区来接收套餐。",
@@ -16595,6 +16632,9 @@
       "codeGone": "此代码错误、已被使用或已在 10 分钟后过期。请生成新代码并重新发送。",
       "digitsWrong": "数字不正确，请求已取消。请在聊天应用中重新发起请求，或在这里生成代码。",
       "digitsNeeded": "输入聊天应用显示的两位数字，然后确认。"
+    },
+    "export": {
+      "tooLarge": "即使不含记忆、技能和例行工作，这个工作区也放不进一个导出文件（最多 {{maxMb}} MB）。请归档不再使用的智能体或缩短它们的指令，然后重新导出。"
     },
     "wallpaper": {
       "notYours": "这张照片不是你的。",
@@ -18243,6 +18283,63 @@
     "denied": "电脑没有连接。如果不是你打开的，也没有人获得访问权限。",
     "home": "前往 agentes"
   },
+  "externalAgents": {
+    "server": "连接位置",
+    "serverHelp": "在代理的应用中添加此 MCP 地址。它以代理身份登录,或使用代理的令牌。",
+    "serverCopied": "地址已复制",
+    "add": "添加外部代理",
+    "emptyTitle": "还没有外部代理",
+    "empty": "把 ChatGPT dot、Grok Bot 或任何 MCP 客户端作为大家可以提及和发消息的队友加入。",
+    "help": "如何连接 ChatGPT 或 Grok",
+    "name": "名称",
+    "handle": "标识",
+    "handleHelp": "大家用 @ 加这个标识提及它。",
+    "create": "添加",
+    "save": "保存",
+    "actions": "{{name}} 的操作",
+    "webhook": "Webhook",
+    "webhookOf": "{{name}} 的 Webhook",
+    "webhookText": "有人提及它、给它发消息或在它的话题里回复时,会向此地址发送一个小的 JSON。",
+    "webhookUrl": "Webhook 地址",
+    "webhookUrlHelp": "唤醒发送到的位置,例如 Grok Bot 例程的 POST to 地址。留空:不使用 Webhook。",
+    "webhookKey": "密钥",
+    "webhookKeyHelp": "以 Authorization: Bearer 发送。加密保存,不会再次显示。",
+    "keyKept": "已保存一个以 {{hint}} 结尾的密钥。留空即可保留。",
+    "webhookRemove": "移除 Webhook",
+    "webhookSaved": "Webhook 已保存",
+    "webhookRemoved": "Webhook 已移除",
+    "newToken": "新令牌",
+    "revoke": "撤销令牌",
+    "revoked": "令牌已撤销",
+    "disconnect": "断开 {{app}}",
+    "disconnectAction": "断开",
+    "disconnected": "{{app}} 已断开",
+    "tokenTitle": "{{name}} 的令牌",
+    "tokenUse": "不登录的客户端将其作为 Authorization: Bearer 发送到 MCP 地址。",
+    "confirm": {
+      "newTokenTitle": "为 {{name}} 创建新令牌?",
+      "newTokenText": "当前令牌会立即失效。",
+      "revokeTitle": "撤销 {{name}} 的令牌?",
+      "revokeText": "使用它的客户端会立即停止。以代理身份登录的应用保持连接。",
+      "disconnectTitle": "将 {{app}} 与 {{name}} 断开?",
+      "disconnectText": "它会立即停止以代理身份行事,唤醒也不再送达。"
+    },
+    "reach": {
+      "instant": "即时唤醒",
+      "failing": "唤醒失败",
+      "none": "没有即时唤醒:它会读取收件箱"
+    },
+    "facts": {
+      "connected": "通过 {{names}} 连接",
+      "token": "以 {{hint}} 结尾的令牌",
+      "notConnected": "尚未连接",
+      "events": "事件发往 {{hosts}}",
+      "webhook": "Webhook 发往 {{host}}",
+      "failing": "最近失败:{{why}}",
+      "seen": "上次在线 {{when}}",
+      "woken": "上次唤醒 {{when}}"
+    }
+  },
   "integrations": {
     "badge": "应用",
     "unknownApp": "某个应用",
@@ -18494,6 +18591,11 @@
       },
       "reservedName": "这个名称未经确认。请检查上方的地址。",
       "reservedNameLoopback": "这个名称未经确认。无法证明这个程序真的是 {{name}}。",
+      "as": "连接身份",
+      "asHelp": "你管理的外部代理以它自己的身份通过此应用工作,而不是以你的身份。",
+      "asMe": "我({{name}})",
+      "asAgent": "{{name}} (@{{handle}})",
+      "asAgentNote": "应用以 {{name}} 的身份读取和发布。大家可以提及它、给它发消息并得到它的回复。",
       "signedInAs": "已登录为 {{name}}（{{email}}）",
       "switchAccount": "切换账号",
       "workspace": "工作区",
@@ -18501,18 +18603,18 @@
       "access": "权限",
       "write": "查看任务并发送给智能体",
       "writeHelp": "以你的身份发送消息并读取回复。",
-      "manage": "创建和编辑智能体、例行工作和技能",
-      "manageHelp": "还会以你的权限为你创建智能体、例行工作、技能和记忆，并编写 Wiki 页面。",
+      "manage": "你能做的一切",
+      "manageHelp": "也会为你更改智能体、例行工作、频道和设置，但仅限你的权限允许的范围。",
       "read": "只读",
       "readHelp": "查看智能体、频道、Wiki 页面和回复，不发送任何内容。",
       "can": "可以",
       "canSee": "查看你能看到的智能体、频道和 Wiki 页面。",
       "canSend": "以你的身份发送消息，并标注“通过 {{app}}”。",
       "canRead": "读取回复以及智能体正在做的事。",
-      "canManage": "以你的身份创建和编辑智能体、例行工作和技能，它创建的内容会通知你。以你的身份编写 Wiki 页面并将其移到废纸篓。",
+      "canManage": "以你的身份进行你在 agentes.chat 中能做的更改：智能体、例行工作、频道、连接器和设置，每项更改都会以此应用的名称记录。",
       "never": "绝不",
-      "neverApprove": "批准智能体的操作。审批始终由 agentes.chat 中的成员负责。",
-      "neverSettings": "更改设置、成员或权限。",
+      "neverApprove": "决定你自己无法决定的审批。",
+      "neverSettings": "更改你的权限不允许更改的内容。",
       "neverHidden": "查看你看不到的内容。",
       "loopbackWarning": "这台电脑上的任何程序都可能获得这项访问权限。只有当你刚刚在 Claude Code 或这台电脑上的其他应用中发起时，才继续。",
       "startedNow": "只有当你刚刚发起这个连接时，才继续。",
@@ -18832,6 +18934,7 @@
       "media": "GIF 和贴纸",
       "voice": "语音",
       "integrations": "集成",
+      "external": "外部代理",
       "apps": "AI 应用",
       "approvals": "审批",
       "about": "关于 agentes.chat",
@@ -18864,6 +18967,7 @@
       "media": "对话中可以发送的内容，以及智能体的 GIF 和贴纸。",
       "voice": "对话中的语音消息，以及由谁把语音转成文字。",
       "integrations": "像客服机器人一样，以自己的身份在频道里发帖的应用。",
+      "external": "大脑在别处的代理,例如 ChatGPT dot 或 Grok Bot。",
       "apps": "从 Claude、Cursor 等应用给智能体分配任务。",
       "approvals": "当智能体请求你的批准时，替你做决定的人。",
       "about": "开发者、许可证以及源代码的位置。",
@@ -19128,6 +19232,7 @@
     "defaultBudget": "每个智能体的月预算（美元）",
     "defaultBudgetHelp": "没有单独预算的智能体使用这个预算。智能体自己的预算在它的页面上修改。管理员看到金额，成员看到百分比。",
     "usageTotal": "自 {{since}} 起共 {{amount}}",
+    "usagePersonal": "个人智能体",
     "kinds": {
       "agent": "智能体",
       "router": "路由器",
@@ -19762,6 +19867,7 @@
       "helping": "正在协助 {{name}}",
       "helping_female": "正在协助 {{name}}",
       "see": "查看对话",
+      "whole": "查看完整对话",
       "relay": "{{name}} 的回答：{{excerpt}}。查看对话"
     },
     "unshown": "无法显示这条消息",
@@ -20254,8 +20360,7 @@
       "usage_wait_anyway": "{{name}} 请我还是回复一下。",
       "usage_paused": "{{agent}} 暂停了这项工作 · {{plan}} 套餐已用 {{percent}}% {{window}}",
       "usage_paused_budget": "{{agent}} 暂停了这项工作 · 每月预算已用 {{percent}}%",
-      "work_auto_moved": "这需要一些时间，所以我会在后台继续。我会在这里发布进展，下一次大约在 {{minutes}} 分钟后。",
-      "work_auto_movedOver": "这需要一些时间，所以我会在后台继续。我会在这里发布进展。",
+      "work_auto_moved": "这需要一些时间，所以我会在后台继续。我会在这里发布进展。",
       "moved_on": "继续在 {{link}}",
       "work_end_done": "完成（{{minutes}} 分钟）。",
       "work_end_failed": "这项后台工作没有完成（{{minutes}} 分钟）。",
@@ -23168,6 +23273,10 @@
       "without": "没有 AI，智能体不会回复。",
       "later": "暂时不用"
     }
+  },
+  "supportChat": {
+    "open": "在线咨询",
+    "failed": "聊天未能打开"
   },
   "feedback": {
     "mark": "Beta",

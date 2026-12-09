@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { check, index, integer, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { agents } from "./agents";
 import { users } from "./auth";
 import { organizations } from "./tenancy";
 
@@ -53,6 +54,8 @@ export const oauthAppRequests = pgTable(
     scopes: text().array().notNull(),
     resource: text(),
     userId: text().references(() => users.id, { onDelete: "cascade" }),
+    /** The external agent the person connected the app as (ADR 0281); null: as the person themselves. */
+    agentId: uuid().references(() => agents.id, { onDelete: "cascade" }),
     decidedAt: timestamp({ withTimezone: true }),
     codeHash: text().unique(),
     codeExpiresAt: timestamp({ withTimezone: true }),
@@ -90,6 +93,17 @@ export const appGrants = pgTable(
     brand: text(),
     /** `read`, `write`. */
     scopes: text().array().notNull(),
+    /**
+     * Connected as this external agent (ADR 0281), never as the person: its `/mcp` acts as the agent, with the agent's
+     * tools and events. The person who consented holds it (it goes when they leave or stop managing the agent).
+     */
+    agentId: uuid().references(() => agents.id, { onDelete: "cascade" }),
+    /**
+     * Its generation: one more each time it ends (`revokeAppGrants`) and when a person connects it again, which keeps
+     * its id. What a request authenticated through it writes or sends carries the generation it was made in (ADR 0281):
+     * a request in flight across a disconnect and a reconnect never brings anything of the old connection back.
+     */
+    generation: integer().notNull().default(0),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     consentedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     lastUsedAt: timestamp({ withTimezone: true }),
@@ -99,7 +113,13 @@ export const appGrants = pgTable(
   },
   (t) => [
     check("app_grants_kind", sql`${t.kind} in ('oauth', 'token')`),
-    uniqueIndex("app_grants_oauth_unique").on(t.userId, t.orgId, t.clientId).where(sql`${t.kind} = 'oauth'`),
+    uniqueIndex("app_grants_oauth_unique")
+      .on(t.userId, t.orgId, t.clientId)
+      .where(sql`${t.kind} = 'oauth' and ${t.agentId} is null`),
+    // One connection of an app as each external agent, per person who connected it (ADR 0281).
+    uniqueIndex("app_grants_agent_unique")
+      .on(t.userId, t.orgId, t.clientId, t.agentId)
+      .where(sql`${t.kind} = 'oauth' and ${t.agentId} is not null`),
     index("app_grants_active_idx").on(t.orgId, t.userId).where(sql`${t.revokedAt} is null`),
   ],
 );

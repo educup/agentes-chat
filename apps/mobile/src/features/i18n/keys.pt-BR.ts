@@ -881,6 +881,17 @@ export const featureKeysPtBR = {
     sectorBackup: "{{name}} substitui",
     mapHint: "Para mudar um agente de canal, use o mapa na web ou fale com {{name}}.",
   },
+  /** An agent's own image (ADR 0282), shown instead of its drawn look. */
+  agentImage: {
+    use: "Usar uma imagem",
+    change: "Trocar imagem",
+    sheet: "Imagem de {{name}}",
+    useDrawing: "Usar o desenho",
+    sending: "Enviando",
+    failed: "Não deu para enviar a imagem",
+    tooBig: "Essa imagem é grande demais. Tente outra.",
+    unsupported: "Este servidor ainda não aceita imagens de agentes. Peça a quem cuida dele para atualizá-lo.",
+  },
   agentEdit: {
     missing: "Este agente não existe mais.",
     saved: "Alterações salvas",
@@ -1180,6 +1191,7 @@ export const featureKeysPtBR = {
       vault: "senhas, chaves, logins, segredos",
       access: "permissões, acesso dos agentes",
       apps: "apps de IA, MCP",
+      external: "agentes externos, ChatGPT, Grok, webhook",
       computers: "dispositivos, máquinas, computador, celular",
       storage: "arquivos, S3, armazenamento",
       import: "exportar, importar, migrar",

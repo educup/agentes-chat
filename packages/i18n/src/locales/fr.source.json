@@ -3207,6 +3207,24 @@
   "onboarding.import.trimmed": {
     "value": "Cut to fit: {{fields}}."
   },
+  "onboarding.import.imageLeftOut": {
+    "value": "The image didn't come in: the agent keeps its drawing."
+  },
+  "onboarding.import.imageRetry": {
+    "value": "Its image didn't come in this time: trying again brings it."
+  },
+  "onboarding.import.picturesLeft.too_large": {
+    "value": "Images too large to come along, so these agents keep their drawing: {{names}}."
+  },
+  "onboarding.import.picturesLeft.missing": {
+    "value": "Images whose file is gone, so these agents keep their drawing: {{names}}."
+  },
+  "onboarding.import.picturesLeft.unreadable": {
+    "value": "Images that couldn't be read, so these agents keep their drawing: {{names}}."
+  },
+  "onboarding.import.sizeLeft": {
+    "value": "Left out so the file fits an import: {{list}}."
+  },
   "onboarding.import.fields.name": {
     "value": "name"
   },
@@ -3725,6 +3743,12 @@
   },
   "onboarding.import.report.partial": {
     "value": "{{done}} of {{total}} arrived"
+  },
+  "onboarding.import.report.imagesRetry": {
+    "value": {
+      "one": "{{count}} image didn't come in this time: importing the same file again brings it.",
+      "other": "{{count}} images didn't come in this time: importing the same file again brings them."
+    }
   },
   "onboarding.import.report.kinds.agent": {
     "value": {
@@ -7660,6 +7684,9 @@
   "channel.dropFileNote": {
     "value": "Files stay in this conversation’s draft until you send them."
   },
+  "channel.draftFilesFull": {
+    "value": "Attachment limit reached for this tab. Send or remove some draft attachments, or wait for uploads to finish."
+  },
   "channel.tooManyFiles": {
     "value": "Up to {{max}} files per message."
   },
@@ -8173,8 +8200,38 @@
   "receipts.status.reacted": {
     "value": "Reacted"
   },
-  "receipts.failedShort": {
-    "value": "Couldn't answer"
+  "receipts.failedWho": {
+    "value": "{{agent}} couldn't answer"
+  },
+  "receipts.failedWhy": {
+    "value": "{{agent}} couldn't answer:"
+  },
+  "receipts.refusedWhy": {
+    "value": "{{agent}} didn't answer:"
+  },
+  "receipts.why.provider_model_unavailable": {
+    "value": "model unavailable at {{provider}}"
+  },
+  "receipts.why.model_unlisted": {
+    "value": "OpenRouter no longer offers {{model}}"
+  },
+  "receipts.why.empty_reply": {
+    "value": "the AI ended without writing a reply"
+  },
+  "receipts.why.empty_reply_limit": {
+    "value": "the AI hit its output limit before replying"
+  },
+  "receipts.why.account_missing": {
+    "value": "the chosen account isn't on the computer anymore"
+  },
+  "receipts.why.provider_no_credit": {
+    "value": "no credit left at {{provider}}"
+  },
+  "receipts.why.provider_invalid_key": {
+    "value": "key refused by {{provider}}"
+  },
+  "receipts.why.credential_unreadable": {
+    "value": "the saved key can't be opened"
   },
   "receipts.popoverTitle": {
     "value": "Agents"
@@ -8875,11 +8932,23 @@
   "rightHand.open.open": {
     "value": "Open"
   },
-  "rightHand.open.web": {
-    "value": "Open on the website"
-  },
   "rightHand.open.notAllowed": {
     "value": "You don't have access to this screen"
+  },
+  "rightHand.open.screen": {
+    "value": "Open “{{screen}}”"
+  },
+  "rightHand.open.screenWeb": {
+    "value": "Open “{{screen}}” on the website"
+  },
+  "rightHand.open.agent": {
+    "value": "Open {{name}}'s page"
+  },
+  "rightHand.open.channel": {
+    "value": "Open #{{channel}}"
+  },
+  "rightHand.open.suggests": {
+    "value": "{{agent}} suggests you open this screen."
   },
   "rightHand.action.title": {
     "value": "Change in the workspace"
@@ -14078,6 +14147,9 @@
   },
   "approval.outcomeRefusedCoveringYou": {
     "value": "Refused by {{name}}, covering for you"
+  },
+  "approval.outcomeViaApp": {
+    "value": "{{outcome}} through {{app}}"
   },
   "approval.refusedByYou": {
     "value": "Refused by you · {{when}}"
@@ -31558,6 +31630,21 @@
   "portrait.options.clothes.dress": {
     "value": "Dress"
   },
+  "agentImage.use": {
+    "value": "Use an image"
+  },
+  "agentImage.change": {
+    "value": "Change image"
+  },
+  "agentImage.title": {
+    "value": "Image for {{name}}"
+  },
+  "agentImage.help": {
+    "value": "Drag to frame it. The square shows wherever the agent shows. A PNG with a transparent background works best for a logo."
+  },
+  "agentImage.remove": {
+    "value": "Use the drawing"
+  },
   "orgLogo.label": {
     "value": "Logo"
   },
@@ -42029,6 +42116,9 @@
   "files.nav.place": {
     "value": "{{index}} of {{count}}"
   },
+  "errors.agentImage.unreadable": {
+    "value": "That image can't be read. Try a PNG, JPEG or WebP picture."
+  },
   "errors.planMove.notPayer": {
     "value": "Only the person who pays for the plan can move it."
   },
@@ -42070,6 +42160,9 @@
   },
   "errors.surface.digitsNeeded": {
     "value": "Type the two digits the chat app shows you, then confirm."
+  },
+  "errors.export.tooLarge": {
+    "value": "This workspace doesn't fit in one export file (up to {{maxMb}} MB), even without its memory, skills and routines. Archive the agents you no longer use or shorten their instructions, then export again."
   },
   "errors.wallpaper.notYours": {
     "value": "That photo isn't yours."
@@ -46273,6 +46366,153 @@
   "connect.home": {
     "value": "Go to agentes"
   },
+  "externalAgents.server": {
+    "value": "Where they connect"
+  },
+  "externalAgents.serverHelp": {
+    "value": "Add this MCP address in the agent's app. It signs in as the agent, or uses the agent's token."
+  },
+  "externalAgents.serverCopied": {
+    "value": "Address copied"
+  },
+  "externalAgents.add": {
+    "value": "Add an external agent"
+  },
+  "externalAgents.emptyTitle": {
+    "value": "No external agents yet"
+  },
+  "externalAgents.empty": {
+    "value": "Bring a ChatGPT dot, a Grok Bot or any MCP client in as a teammate people mention and write to."
+  },
+  "externalAgents.help": {
+    "value": "How to connect ChatGPT or Grok"
+  },
+  "externalAgents.name": {
+    "value": "Name"
+  },
+  "externalAgents.handle": {
+    "value": "Handle"
+  },
+  "externalAgents.handleHelp": {
+    "value": "People mention it with @ and this handle."
+  },
+  "externalAgents.create": {
+    "value": "Add"
+  },
+  "externalAgents.save": {
+    "value": "Save"
+  },
+  "externalAgents.actions": {
+    "value": "Actions for {{name}}"
+  },
+  "externalAgents.webhook": {
+    "value": "Webhook"
+  },
+  "externalAgents.webhookOf": {
+    "value": "Webhook of {{name}}"
+  },
+  "externalAgents.webhookText": {
+    "value": "When someone mentions it, writes to it or replies in its thread, a small JSON goes to this address."
+  },
+  "externalAgents.webhookUrl": {
+    "value": "Webhook address"
+  },
+  "externalAgents.webhookUrlHelp": {
+    "value": "Where its wakes are sent, like a Grok Bot routine's POST to address. Empty: no webhook."
+  },
+  "externalAgents.webhookKey": {
+    "value": "Key"
+  },
+  "externalAgents.webhookKeyHelp": {
+    "value": "Sent as Authorization: Bearer. It is stored encrypted and never shown again."
+  },
+  "externalAgents.keyKept": {
+    "value": "A key ending in {{hint}} is kept. Leave empty to keep it."
+  },
+  "externalAgents.webhookRemove": {
+    "value": "Remove webhook"
+  },
+  "externalAgents.webhookSaved": {
+    "value": "Webhook saved"
+  },
+  "externalAgents.webhookRemoved": {
+    "value": "Webhook removed"
+  },
+  "externalAgents.newToken": {
+    "value": "New token"
+  },
+  "externalAgents.revoke": {
+    "value": "Revoke token"
+  },
+  "externalAgents.revoked": {
+    "value": "Token revoked"
+  },
+  "externalAgents.disconnect": {
+    "value": "Disconnect {{app}}"
+  },
+  "externalAgents.disconnectAction": {
+    "value": "Disconnect"
+  },
+  "externalAgents.disconnected": {
+    "value": "{{app}} disconnected"
+  },
+  "externalAgents.tokenTitle": {
+    "value": "Token of {{name}}"
+  },
+  "externalAgents.tokenUse": {
+    "value": "A client without sign-in sends it as Authorization: Bearer to the MCP address."
+  },
+  "externalAgents.confirm.newTokenTitle": {
+    "value": "Make a new token for {{name}}?"
+  },
+  "externalAgents.confirm.newTokenText": {
+    "value": "The current token stops working at once."
+  },
+  "externalAgents.confirm.revokeTitle": {
+    "value": "Revoke the token of {{name}}?"
+  },
+  "externalAgents.confirm.revokeText": {
+    "value": "Clients using it stop at once. Apps that signed in as the agent stay connected."
+  },
+  "externalAgents.confirm.disconnectTitle": {
+    "value": "Disconnect {{app}} from {{name}}?"
+  },
+  "externalAgents.confirm.disconnectText": {
+    "value": "It stops acting as the agent at once, and its wakes stop reaching it."
+  },
+  "externalAgents.reach.instant": {
+    "value": "Woken at once"
+  },
+  "externalAgents.reach.failing": {
+    "value": "Wakes failing"
+  },
+  "externalAgents.reach.none": {
+    "value": "No instant wakes: it reads its inbox"
+  },
+  "externalAgents.facts.connected": {
+    "value": "Connected through {{names}}"
+  },
+  "externalAgents.facts.token": {
+    "value": "Token ending in {{hint}}"
+  },
+  "externalAgents.facts.notConnected": {
+    "value": "Not connected yet"
+  },
+  "externalAgents.facts.events": {
+    "value": "Events to {{hosts}}"
+  },
+  "externalAgents.facts.webhook": {
+    "value": "Webhook to {{host}}"
+  },
+  "externalAgents.facts.failing": {
+    "value": "Last failure: {{why}}"
+  },
+  "externalAgents.facts.seen": {
+    "value": "Seen {{when}}"
+  },
+  "externalAgents.facts.woken": {
+    "value": "Woken {{when}}"
+  },
   "integrations.badge": {
     "value": "App"
   },
@@ -46900,6 +47140,21 @@
   "apps.consent.reservedNameLoopback": {
     "value": "This name wasn't confirmed. Nothing proves this program is really {{name}}."
   },
+  "apps.consent.as": {
+    "value": "Connect as"
+  },
+  "apps.consent.asHelp": {
+    "value": "An external agent you manage works through this app as itself, never as you."
+  },
+  "apps.consent.asMe": {
+    "value": "Me ({{name}})"
+  },
+  "apps.consent.asAgent": {
+    "value": "{{name}} (@{{handle}})"
+  },
+  "apps.consent.asAgentNote": {
+    "value": "The app reads and posts as {{name}}. People mention it, write to it and get its answers."
+  },
   "apps.consent.signedInAs": {
     "value": "Signed in as {{name}} ({{email}})"
   },
@@ -46922,10 +47177,10 @@
     "value": "Sends messages as you and reads the replies."
   },
   "apps.consent.manage": {
-    "value": "Create and edit agents, routines and skills"
+    "value": "Everything you can do"
   },
   "apps.consent.manageHelp": {
-    "value": "Also creates agents, routines, skills and memories and writes wiki pages for you, with your permissions."
+    "value": "Also changes agents, routines, channels and settings for you, only where your own permissions allow."
   },
   "apps.consent.read": {
     "value": "Read only"
@@ -46946,16 +47201,16 @@
     "value": "Read the replies and what agents are doing."
   },
   "apps.consent.canManage": {
-    "value": "Create and edit agents, routines and skills as you, with a notice of what it creates. Write wiki pages and move them to the trash as you."
+    "value": "Make the changes you can make in agentes.chat, as you: agents, routines, channels, connectors and settings, each recorded with this app's name."
   },
   "apps.consent.never": {
     "value": "Never"
   },
   "apps.consent.neverApprove": {
-    "value": "Approve agents' actions. Approvals stay with people in agentes.chat."
+    "value": "Decide an approval you couldn't decide yourself."
   },
   "apps.consent.neverSettings": {
-    "value": "Change settings, members or permissions."
+    "value": "Change anything your own permissions don't allow."
   },
   "apps.consent.neverHidden": {
     "value": "See what you can't see."
@@ -47752,6 +48007,9 @@
   "settings.section.integrations": {
     "value": "Integrations"
   },
+  "settings.section.external": {
+    "value": "External agents"
+  },
   "settings.section.apps": {
     "value": "AI apps"
   },
@@ -47835,6 +48093,9 @@
   },
   "settings.sectionText.integrations": {
     "value": "Apps that post in channels as themselves, like a support bot."
+  },
+  "settings.sectionText.external": {
+    "value": "Agents whose brain lives elsewhere, like a ChatGPT dot or a Grok Bot."
   },
   "settings.sectionText.apps": {
     "value": "Ask the agents for tasks from Claude, Cursor and other apps."
@@ -48558,6 +48819,9 @@
   },
   "settings.usageTotal": {
     "value": "{{amount}} in total since {{since}}"
+  },
+  "settings.usagePersonal": {
+    "value": "Personal agents"
   },
   "settings.kinds.agent": {
     "value": "Agents"
@@ -50071,6 +50335,9 @@
   "chat.consultPanel.see": {
     "value": "See conversation"
   },
+  "chat.consultPanel.whole": {
+    "value": "See the whole conversation"
+  },
   "chat.consultPanel.relay": {
     "value": "{{name}}'s answer: {{excerpt}}. See the conversation"
   },
@@ -51466,9 +51733,6 @@
     "value": "{{agent}} paused this work · monthly budget at {{percent}}%"
   },
   "chat.body.work_auto_moved": {
-    "value": "This will take a while, so I'll keep going in the background. I'll post updates here, the next one in about {{minutes}} min."
-  },
-  "chat.body.work_auto_movedOver": {
     "value": "This will take a while, so I'll keep going in the background. I'll post updates here."
   },
   "chat.body.moved_on": {
@@ -57848,6 +58112,12 @@
   },
   "arrival.connect.later": {
     "value": "Not now"
+  },
+  "supportChat.open": {
+    "value": "Chat with us"
+  },
+  "supportChat.failed": {
+    "value": "The chat didn't open"
   },
   "feedback.mark": {
     "value": "Beta"

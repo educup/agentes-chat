@@ -1,10 +1,11 @@
 import { and, eq, inArray, isNull, like, ne, or, schema, sql } from "@agenteschat/db";
+import { appearanceWithoutImage, queueImagesClean } from "./agent-image";
 import { deletedHandle, requireAgentManager } from "./agents";
 import { recordAudit } from "./audit";
 import { invalidateOrg } from "./cache";
 import { stopOrgWork } from "./cancel";
 import { NotFoundError } from "./errors";
-import { publishAgentsChanged, publishChannelsChanged, publishOrgEvent } from "./events";
+import { publishAgentsChanged, publishChannelsChanged, publishOrgEvent, publishUserEvent } from "./events";
 import { unassignGone } from "./issues";
 import { announceReleasedAccounts, releaseAgentLogin } from "./machine-accounts";
 import { publishMachineAgentsChanged } from "./machines";
@@ -45,8 +46,9 @@ export type AgentDeletionDeps = MissionDeps & Pick<RoutineDeps, "pubsub" | "mail
 /**
  * Deletes an agent for good (ADR 0082): who manages it (`requireAgentManager`, ADR 0085 addendum of 2026-11-17),
  * archived or not. It is archived first, so nothing new starts while its missions close, its routines go and its work
- * stops; then, in one transaction, what it had goes and its row stays as a tombstone (name, role and look; its handle
- * freed) for its messages, runs, usage and audit.
+ * stops; then, in one transaction, what it had goes and its row stays as a tombstone (name, role and drawn look; its
+ * handle freed) for its messages, runs, usage and audit. Its own image (ADR 0282) goes: the tombstone keeps the drawn
+ * look, and the image's files leave the store (`AGENT_IMAGES_CLEAN_JOB`, queued in that transaction).
  */
 export async function deleteAgent(deps: AgentDeletionDeps, actorId: string, orgId: string, agentId: string) {
   // A personal agent (ADR 0283 §9): its owner deletes it, or an admin, who never manages it otherwise; its owner is told.
@@ -75,7 +77,7 @@ export async function eraseAgent(deps: AgentDeletionDeps, actorId: string, orgId
     .update(agents)
     .set({ archivedAt: sql`coalesce(${agents.archivedAt}, now())` })
     .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId), isNull(agents.deletedAt)))
-    .returning({ name: agents.name, handle: agents.handle });
+    .returning({ name: agents.name, handle: agents.handle, scope: agents.scope, ownerUserId: agents.ownerUserId });
   if (!agent) throw new NotFoundError("Agent not found");
   invalidateOrg(orgId);
   // Archived here or before, it is on no task from now on (ADR 0188).
@@ -111,11 +113,12 @@ export async function eraseAgent(deps: AgentDeletionDeps, actorId: string, orgId
   const now = new Date();
   const { released, dms } = await db.transaction(async (tx) => {
     const released = await releaseAgentLogin(tx, orgId, agentId);
-    // Only its name, role and look stay: every other setting goes back to its default.
+    // Only its name, role and drawn look stay: every other setting goes back to its default, its image too.
     const [gone] = await tx
       .update(agents)
       .set({
         deletedAt: now,
+        appearance: appearanceWithoutImage,
         builtin: null,
         handle: deletedHandle(agentId),
         previousHandles: [],
@@ -149,6 +152,8 @@ export async function eraseAgent(deps: AgentDeletionDeps, actorId: string, orgId
       .where(and(eq(agents.id, agentId), isNull(agents.deletedAt)))
       .returning({ id: agents.id });
     if (!gone) throw new NotFoundError("Agent not found");
+    // The row's own id: the request's may be spelled in capitals, which the clean never takes.
+    await queueImagesClean(tx, orgId, gone.id);
     const memory = tx
       .select({ id: contextItems.id })
       .from(contextItems)
@@ -234,9 +239,12 @@ export async function eraseAgent(deps: AgentDeletionDeps, actorId: string, orgId
     );
   for (const { groupKey } of waiting) await resolveNotifications(deps, orgId, { groupKey });
   await announceReleasedAccounts(deps, released, { wakeWaits: false });
-  for (const dm of dms) await publishOrgEvent(deps.pubsub, { type: "channel.archived", orgId, channelId: dm.id });
-  await publishAgentsChanged(deps.pubsub, orgId);
-  await publishChannelsChanged(deps.pubsub, orgId);
+  if (agent.scope === "workspace")
+    for (const dm of dms) await publishOrgEvent(deps.pubsub, { type: "channel.archived", orgId, channelId: dm.id });
+  await publishAgentsChanged(deps.pubsub, orgId, agent);
+  if (agent.scope === "workspace") await publishChannelsChanged(deps.pubsub, orgId);
+  else if (dms.length && agent.ownerUserId)
+    await publishUserEvent(deps.pubsub, orgId, agent.ownerUserId, { type: "channels.changed" });
   // Its computer lists its agents again without it: the runner stops its desktop and takes back lent folders.
   await publishMachineAgentsChanged(deps.pubsub, orgId);
 }

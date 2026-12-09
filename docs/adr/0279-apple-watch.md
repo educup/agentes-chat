@@ -104,3 +104,24 @@ waits on the person) and the approval routes. The watch should read those, not a
   center on the device.
 - The read now holds each workspace's members, channels and DMs too: heavier than before, still one read every few
   seconds while the app is in front.
+
+## Amendment of 2026-12-08: accessories and voice messages
+
+- **Accessories.** An agent's look in `GET /api/app/watch` carries its `accessory` ("none", or the one it wears), and
+  the watch draws it as the apps do: the engine's pixel art on the body's 16×16 grid (`ACCESSORIES`,
+  `ACCESSORY_PALETTE`, `ACCESSORY_CHECK`, `drawAccessory`), copied into `apps/mobile/watch/Shared/Accessories.swift`,
+  with the head's lean as the body turns and breathes and the antenna's light blinking while the agent works. The body
+  stands smaller with one, as on the phone (`agentLayout`, `framedLayout`), so it has room above. A test in
+  `packages/ui` compares the Swift copy with the engine, so the two can't drift; an accessory a build doesn't know
+  draws as none.
+- **Voice messages.** The microphone records a voice message on the watch (AAC in an .m4a, the phone's format; its
+  level read every 50 ms for the live wave, on the wave's grid of ADR 0100) and sends it through the phone's route
+  (`POST …/channels/{id}/voice`, with its duration, wave and a `clientId`); the agent hears it as it hears the
+  phone's. The system's text input opened the keyboard first on the larger watches, with dictation behind a small
+  button, so it stays as writing, a second button beside the microphone, and alone where the workspace takes no voice
+  messages (`GET …/voice/allowed`, or the route's 409). Recording opens at once with the time and the wave; Send stops
+  and sends it, the bin or closing the screen throws it away, and leaving the app stops it and keeps it to send. A
+  blip is tried again with the same `clientId`. Talking to an agent shows the take until its words are in (the
+  message carrying its `clientId`; `WatchMessage.clientId` is the person's own message's), then follows the answer as
+  for a written one; a take whose message doesn't come within 90 seconds and its own length (nothing was heard) says it didn't go. The
+  watch asks for the microphone the first time (`NSMicrophoneUsageDescription`, worded in `InfoPlist.xcstrings`).

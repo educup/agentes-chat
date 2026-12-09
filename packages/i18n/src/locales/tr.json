@@ -1316,6 +1316,14 @@
         "dropped": "Orada tam erişimi vardı. Burada çalışma alanının ayarına göre sorar: bir ajanın hiç sormamasını yalnızca ajanları yöneten biri sağlayabilir."
       },
       "trimmed": "Sığması için kısaltıldı: {{fields}}.",
+      "imageLeftOut": "Görsel aktarılamadı: ajan çizimini korur.",
+      "imageRetry": "Görseli bu sefer gelmedi: yeniden denemek onu getirir.",
+      "picturesLeft": {
+        "too_large": "Gelemeyecek kadar büyük görseller, bu yüzden bu ajanlar çizimleriyle kalır: {{names}}.",
+        "missing": "Dosyası artık olmayan görseller, bu yüzden bu ajanlar çizimleriyle kalır: {{names}}.",
+        "unreadable": "Okunamayan görseller, bu yüzden bu ajanlar çizimleriyle kalır: {{names}}."
+      },
+      "sizeLeft": "Dosya bir içe aktarmaya sığsın diye dışarıda bırakıldı: {{list}}.",
       "fields": {
         "name": "ad",
         "role": "rol",
@@ -1514,6 +1522,8 @@
       "report": {
         "title": "Her şey geldi",
         "partial": "{{total}} öğeden {{done}} tanesi geldi",
+        "imagesRetry_one": "{{count}} görsel bu sefer gelmedi: aynı dosyayı yeniden içe aktarmak onu getirir.",
+        "imagesRetry_other": "{{count}} görsel bu sefer gelmedi: aynı dosyayı yeniden içe aktarmak onları getirir.",
         "kinds": {
           "agent_one": "{{count}} ajan",
           "agent_other": "{{count}} ajan",
@@ -3104,6 +3114,7 @@
     "removeFile": "{{name}} kaldır",
     "dropFileTitle": "Eklemek için bırakın",
     "dropFileNote": "Dosyalar siz gönderene kadar bu konuşmanın taslağında kalır.",
+    "draftFilesFull": "Bu sekmenin ek sınırına ulaşıldı. Taslak eklerini gönderin ya da kaldırın veya yüklemelerin tamamlanmasını bekleyin.",
     "tooManyFiles": "Mesaj başına en fazla {{max}} dosya.",
     "reminder": "Hatırlatıcı",
     "reactions": "Tepkiler",
@@ -3287,7 +3298,19 @@
       "passed": "Yanıtlamadı",
       "reacted": "Tepki verdi"
     },
-    "failedShort": "Yanıtlayamadı",
+    "failedWho": "{{agent}} yanıt veremedi",
+    "failedWhy": "{{agent}} yanıt veremedi:",
+    "refusedWhy": "{{agent}} yanıt vermedi:",
+    "why": {
+      "provider_model_unavailable": "model {{provider}} üzerinde kullanılamıyor",
+      "model_unlisted": "OpenRouter artık {{model}} sunmuyor",
+      "empty_reply": "yapay zekâ yanıt yazmadan bitirdi",
+      "empty_reply_limit": "yapay zekâ yanıt vermeden çıktı sınırına ulaştı",
+      "account_missing": "seçilen hesap artık bilgisayarda değil",
+      "provider_no_credit": "{{provider}} hesabında kredi kalmadı",
+      "provider_invalid_key": "anahtar {{provider}} tarafından reddedildi",
+      "credential_unreadable": "kayıtlı anahtar açılamıyor"
+    },
     "popoverTitle": "Ajanlar",
     "sentToday": "Gönderildi: bugün {{time}}",
     "sentYesterday": "Gönderildi: dün {{time}}",
@@ -3570,8 +3593,12 @@
     },
     "open": {
       "open": "Aç",
-      "web": "Sitede aç",
-      "notAllowed": "Bu ekrana erişiminiz yok"
+      "notAllowed": "Bu ekrana erişiminiz yok",
+      "screen": "“{{screen}}” ekranını aç",
+      "screenWeb": "“{{screen}}” ekranını sitede aç",
+      "agent": "{{name}} ajanının sayfasını aç",
+      "channel": "#{{channel}} kanalını aç",
+      "suggests": "{{agent}} bu ekranı açmanızı öneriyor."
     },
     "action": {
       "title": "Çalışma alanında değişiklik",
@@ -5725,6 +5752,7 @@
     "outcomeRefusedByYouCovering": "{{for}} yerine siz reddettiniz",
     "outcomeApprovedCoveringYou": "{{name}} sizin yerinize onayladı",
     "outcomeRefusedCoveringYou": "{{name}} sizin yerinize reddetti",
+    "outcomeViaApp": "{{outcome}} ({{app}} üzerinden)",
     "refusedByYou": "Siz reddettiniz · {{when}}",
     "expiresIn": "{{time}} içinde sona erer",
     "expired": "Süresi doldu",
@@ -12919,6 +12947,13 @@
       }
     }
   },
+  "agentImage": {
+    "use": "Görsel kullan",
+    "change": "Görseli değiştir",
+    "title": "{{name}} görseli",
+    "help": "Çerçevelemek için sürükleyin. Kare, ajanın göründüğü her yerde görünür. Logo için şeffaf arka planlı bir PNG en iyisidir.",
+    "remove": "Çizimi kullan"
+  },
   "orgLogo": {
     "label": "Logo",
     "add": "Logo yükle",
@@ -17079,6 +17114,9 @@
     }
   },
   "errors": {
+    "agentImage": {
+      "unreadable": "Bu görsel okunamıyor. PNG, JPEG veya WebP bir görsel deneyin."
+    },
     "planMove": {
       "notPayer": "Planı yalnızca planın ödemesini yapan kişi taşıyabilir.",
       "same": "Planı taşımak için başka bir çalışma alanı seç.",
@@ -17096,6 +17134,9 @@
       "codeGone": "Bu kod yanlış, kullanılmış ya da 10 dakika sonra süresi dolmuş. Yeni bir kod oluşturup tekrar gönderin.",
       "digitsWrong": "Rakamlar doğru değildi, bu yüzden istek iptal edildi. Sohbet uygulamasından yeniden isteyin ya da burada bir kod oluşturun.",
       "digitsNeeded": "Sohbet uygulamasının gösterdiği iki rakamı yazın, sonra onaylayın."
+    },
+    "export": {
+      "tooLarge": "Bu çalışma alanı, belleği, becerileri ve rutinleri olmadan bile tek bir dışa aktarma dosyasına sığmıyor (en fazla {{maxMb}} MB). Artık kullanmadığınız ajanları arşivleyin veya talimatlarını kısaltın, sonra yeniden dışa aktarın."
     },
     "wallpaper": {
       "notYours": "Bu fotoğraf sizin değil.",
@@ -18762,6 +18803,63 @@
     "denied": "Bilgisayar bağlanmadı. Onu açan siz değilseniz kimse erişim almadı.",
     "home": "agentes'e git"
   },
+  "externalAgents": {
+    "server": "Nereye bağlanırlar",
+    "serverHelp": "Bu MCP adresini ajanın uygulamasına ekle. Uygulama ajan olarak oturum açar ya da ajanın tokenını kullanır.",
+    "serverCopied": "Adres kopyalandı",
+    "add": "Harici ajan ekle",
+    "emptyTitle": "Henüz harici ajan yok",
+    "empty": "Bir ChatGPT dot'unu, bir Grok Bot'u ya da herhangi bir MCP istemcisini, insanların andığı ve yazdığı bir takım arkadaşı olarak getir.",
+    "help": "ChatGPT veya Grok nasıl bağlanır",
+    "name": "Ad",
+    "handle": "Kullanıcı adı",
+    "handleHelp": "İnsanlar onu @ ve bu kullanıcı adıyla anar.",
+    "create": "Ekle",
+    "save": "Kaydet",
+    "actions": "{{name}} için işlemler",
+    "webhook": "Webhook",
+    "webhookOf": "{{name}} webhook'u",
+    "webhookText": "Biri onu andığında, ona yazdığında veya iş parçacığında yanıtladığında bu adrese küçük bir JSON gider.",
+    "webhookUrl": "Webhook adresi",
+    "webhookUrlHelp": "Uyandırmalarının gittiği yer, örneğin bir Grok Bot rutininin POST to adresi. Boş: webhook yok.",
+    "webhookKey": "Anahtar",
+    "webhookKeyHelp": "Authorization: Bearer olarak gönderilir. Şifreli saklanır ve bir daha gösterilmez.",
+    "keyKept": "Sonu {{hint}} olan bir anahtar saklı. Korumak için boş bırak.",
+    "webhookRemove": "Webhook'u kaldır",
+    "webhookSaved": "Webhook kaydedildi",
+    "webhookRemoved": "Webhook kaldırıldı",
+    "newToken": "Yeni token",
+    "revoke": "Tokenı iptal et",
+    "revoked": "Token iptal edildi",
+    "disconnect": "{{app}} bağlantısını kes",
+    "disconnectAction": "Bağlantıyı kes",
+    "disconnected": "{{app}} bağlantısı kesildi",
+    "tokenTitle": "{{name}} tokenı",
+    "tokenUse": "Oturum açmayan bir istemci bunu Authorization: Bearer olarak MCP adresine gönderir.",
+    "confirm": {
+      "newTokenTitle": "{{name}} için yeni token oluşturulsun mu?",
+      "newTokenText": "Mevcut token hemen çalışmayı bırakır.",
+      "revokeTitle": "{{name}} tokenı iptal edilsin mi?",
+      "revokeText": "Onu kullanan istemciler hemen durur. Ajan olarak oturum açan uygulamalar bağlı kalır.",
+      "disconnectTitle": "{{app}}, {{name}} ajanından ayrılsın mı?",
+      "disconnectText": "Hemen ajan olarak davranmayı bırakır ve uyandırmalar artık ona ulaşmaz."
+    },
+    "reach": {
+      "instant": "Hemen uyandırılır",
+      "failing": "Uyandırmalar başarısız",
+      "none": "Anında uyandırma yok: gelen kutusunu okur"
+    },
+    "facts": {
+      "connected": "{{names}} ile bağlı",
+      "token": "Sonu {{hint}} olan token",
+      "notConnected": "Henüz bağlı değil",
+      "events": "Olaylar {{hosts}} adresine",
+      "webhook": "Webhook {{host}} adresine",
+      "failing": "Son hata: {{why}}",
+      "seen": "Görüldü {{when}}",
+      "woken": "Uyandırıldı {{when}}"
+    }
+  },
   "integrations": {
     "badge": "Uygulama",
     "unknownApp": "Bir uygulama",
@@ -19019,6 +19117,11 @@
       },
       "reservedName": "Bu ad doğrulanmadı. Yukarıdaki adresi kontrol edin.",
       "reservedNameLoopback": "Bu ad doğrulanmadı. Bu programın gerçekten {{name}} olduğunu kanıtlayan bir şey yok.",
+      "as": "Şu olarak bağlan",
+      "asHelp": "Yönettiğin bir harici ajan bu uygulama üzerinden kendisi olarak çalışır, asla sen olarak değil.",
+      "asMe": "Ben ({{name}})",
+      "asAgent": "{{name}} (@{{handle}})",
+      "asAgentNote": "Uygulama {{name}} olarak okur ve gönderir. İnsanlar onu anar, ona yazar ve yanıtlarını alır.",
       "signedInAs": "{{name}} ({{email}}) olarak giriş yapıldı",
       "switchAccount": "Hesap değiştir",
       "workspace": "Çalışma alanı",
@@ -19026,18 +19129,18 @@
       "access": "Erişim",
       "write": "Ajanlara görev gönderme ve okuma",
       "writeHelp": "Sizin adınıza mesaj gönderir ve yanıtları okur.",
-      "manage": "Ajan, rutin ve beceri oluşturma ve düzenleme",
-      "manageHelp": "Ayrıca sizin izinlerinizle sizin için ajanlar, rutinler, beceriler ve bellek kayıtları oluşturur ve wiki sayfaları yazar.",
+      "manage": "Yapabileceğiniz her şey",
+      "manageHelp": "Ayrıca yalnızca izinlerinizin izin verdiği yerlerde sizin için ajanları, rutinleri, kanalları ve ayarları değiştirir.",
       "read": "Yalnızca okuma",
       "readHelp": "Hiçbir şey göndermeden ajanları, kanalları, wiki sayfalarını ve yanıtları görür.",
       "can": "Yapabilecekleri",
       "canSee": "Sizin gördüğünüz ajanları, kanalları ve wiki sayfalarını görme.",
       "canSend": "{{app}} üzerinden gönderildiği belirtilerek sizin adınıza mesaj gönderme.",
       "canRead": "Yanıtları ve ajanların ne yaptığını okuma.",
-      "canManage": "Sizin adınıza ajan, rutin ve beceri oluşturma ve düzenleme, oluşturduğu her şey için bir bildirimle. Sizin adınıza wiki sayfaları yazma ve onları çöp kutusuna taşıma.",
+      "canManage": "agentes.chat'te yapabileceğiniz değişiklikleri sizin adınıza yapma: ajanlar, rutinler, kanallar, bağlayıcılar ve ayarlar. Her biri bu uygulamanın adıyla kaydedilir.",
       "never": "Asla",
-      "neverApprove": "Ajanların işlemlerini onaylamaz. Onaylar agentes.chat içinde kişilerde kalır.",
-      "neverSettings": "Ayarları, üyeleri veya izinleri değiştirmez.",
+      "neverApprove": "Sizin karar veremeyeceğiniz bir onaya karar vermez.",
+      "neverSettings": "İzinlerinizin izin vermediği hiçbir şeyi değiştirmez.",
       "neverHidden": "Sizin göremediğinizi göremez.",
       "loopbackWarning": "Bu bilgisayardaki herhangi bir program bu erişimi alabilir. Yalnızca bunu az önce bu bilgisayarda Claude Code'da veya başka bir uygulamada başlattıysanız devam edin.",
       "startedNow": "Yalnızca bu bağlantıyı az önce siz başlattıysanız devam edin.",
@@ -19361,6 +19464,7 @@
       "media": "GIF'ler ve çıkartmalar",
       "voice": "Ses",
       "integrations": "Entegrasyonlar",
+      "external": "Harici ajanlar",
       "apps": "Yapay zeka uygulamaları",
       "approvals": "Onaylar",
       "about": "agentes.chat hakkında",
@@ -19393,6 +19497,7 @@
       "media": "Konuşmada neler gönderilebildiği ve ajanların GIF'leri ile çıkartmaları.",
       "voice": "Konuşmalardaki sesli mesajlar ve sesi metne kimin dönüştürdüğü.",
       "integrations": "Destek botu gibi kanallarda kendisi olarak paylaşan uygulamalar.",
+      "external": "Beyni başka bir yerde yaşayan ajanlar, örneğin bir ChatGPT dot'u veya bir Grok Bot.",
       "apps": "Claude, Cursor ve diğer uygulamalardan ajanlara görev verin.",
       "approvals": "Bir ajan onayınızı istediğinde sizin yerinize kimin karar verdiği.",
       "about": "Kimin yaptığı, lisansı ve kaynak kodunun yeri.",
@@ -19663,6 +19768,7 @@
     "defaultBudget": "Ajan başına aylık bütçe (US$)",
     "defaultBudgetHelp": "Kendi bütçesi olmayan ajanlar bunu kullanır. Bir ajanın kendi bütçesini onun sayfasından değiştirin. Yöneticiler tutarları, üyeler yüzdeleri görür.",
     "usageTotal": "{{since}} tarihinden bu yana toplam {{amount}}",
+    "usagePersonal": "Kişisel ajanlar",
     "kinds": {
       "agent": "Ajanlar",
       "router": "Yönlendirici",
@@ -20300,6 +20406,7 @@
       "missing": "Bu konuşma artık burada değil.",
       "helping": "{{name}} ajanına yardım ediyor",
       "see": "Konuşmayı gör",
+      "whole": "Konuşmanın tamamını gör",
       "relay": "Yanıt ({{name}}): {{excerpt}}. Konuşmayı gör"
     },
     "unshown": "Bu mesaj gösterilemedi",
@@ -20796,8 +20903,7 @@
       "usage_wait_anyway": "{{name}} yine de yanıt vermemi istedi.",
       "usage_paused": "{{agent}} bu işi duraklattı · {{plan}} planı %{{percent}} {{window}}",
       "usage_paused_budget": "{{agent}} bu işi duraklattı · aylık bütçe %{{percent}}",
-      "work_auto_moved": "Bu biraz sürecek, o yüzden arka planda devam ediyorum. Güncellemeleri buraya yazacağım, bir sonraki yaklaşık {{minutes}} dk içinde.",
-      "work_auto_movedOver": "Bu biraz sürecek, o yüzden arka planda devam ediyorum. Güncellemeleri buraya yazacağım.",
+      "work_auto_moved": "Bu biraz sürecek, o yüzden arka planda devam ediyorum. Güncellemeleri buraya yazacağım.",
       "moved_on": "{{link}} içinde devam ediyor",
       "work_end_done": "Bitti ({{minutes}} dk).",
       "work_end_failed": "Bu arka plan işi tamamlanmadı ({{minutes}} dk).",
@@ -23655,6 +23761,10 @@
       "without": "Yapay zeka olmadan ajanlar yanıt vermez.",
       "later": "Şimdi değil"
     }
+  },
+  "supportChat": {
+    "open": "Bizimle sohbet et",
+    "failed": "Sohbet açılmadı"
   },
   "feedback": {
     "mark": "Beta",

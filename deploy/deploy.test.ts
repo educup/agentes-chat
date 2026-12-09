@@ -303,7 +303,7 @@ describe("deploy/backup/backup.sh", () => {
     stub(bin, "sleep", `#!/bin/sh\necho "$1" >"$STUB_STATE/sleep"\nkill -TERM "$PPID"\n`);
   });
 
-  function schedule(hours?: string) {
+  function schedule(hours?: string, at?: string) {
     const state = mkdtempSync(join(dir, "backup-"));
     const run = Bun.spawnSync(["sh", join(dir, "backup.sh")], {
       env: {
@@ -311,6 +311,7 @@ describe("deploy/backup/backup.sh", () => {
         STUB_STATE: state,
         S3_BACKUP_BUCKET: "backups",
         ...(hours === undefined ? {} : { BACKUP_INTERVAL_HOURS: hours }),
+        ...(at === undefined ? {} : { BACKUP_AT: at }),
       },
       timeout: 10_000,
     });
@@ -328,6 +329,25 @@ describe("deploy/backup/backup.sh", () => {
     expect(schedule("1")).toMatchObject({ maxAge: "3h", sleep: 40 * 60 });
     // 03:00, 09:00, 15:00, 21:00: until 15:00.
     expect(schedule("6")).toMatchObject({ maxAge: "8h", sleep: 4 * 3600 + 40 * 60 });
+  });
+
+  test("BACKUP_AT moves the daily dump, and the interval counts from it", () => {
+    // Until today 18:30.
+    expect(schedule(undefined, "18:30")).toMatchObject({ maxAge: "26h", sleep: 8 * 3600 + 10 * 60 });
+    // Until tomorrow 08:00, read as decimal, not octal.
+    expect(schedule(undefined, "08:00")).toMatchObject({ maxAge: "26h", sleep: 21 * 3600 + 40 * 60 });
+    // Until tomorrow 00:00.
+    expect(schedule(undefined, "00:00")).toMatchObject({ maxAge: "26h", sleep: 13 * 3600 + 40 * 60 });
+    // 08:09, 14:09, 20:09, 02:09: until 14:09.
+    expect(schedule("6", "08:09")).toMatchObject({ maxAge: "8h", sleep: 3 * 3600 + 49 * 60 });
+  });
+
+  test("a BACKUP_AT that isn't HH:MM says so and keeps 03:00 UTC", () => {
+    for (const at of ["8:00", "24:00", "12:60", "noon", "0800"]) {
+      const run = schedule(undefined, at);
+      expect(run.err).toContain(`BACKUP_AT=${at} is not a UTC time of day as HH:MM`);
+      expect(run).toMatchObject({ maxAge: "26h", sleep: 16 * 3600 + 40 * 60 });
+    }
   });
 
   test("an interval that isn't a whole number of hours says so and keeps a dump a day", () => {

@@ -2,6 +2,7 @@ import {
   createIntegrationApp,
   deleteIntegrationApp,
   INTEGRATION_LIMITS,
+  type IntegrationDeps,
   listIntegrationApps,
   revokeIntegrationToken,
   rotateIntegrationToken,
@@ -59,15 +60,18 @@ const Secrets = z.object({
   webhookSecret: z.string().nullable().optional(),
 });
 
+/** What integration apps need from the server: their routes' and the MCP tools' (`connect`). */
+export const integrationDepsOf = (deps: AppDeps): IntegrationDeps => ({
+  db: deps.db,
+  keyWrappers: [deps.adapters.keyWrapper, ...deps.adapters.legacyKeyWrappers],
+  resolveHost: deps.extras?.resolveHost,
+});
+
 /** Settings › Integrations (ADR 0251): who may `manage_connectors` makes, changes and revokes integration apps. */
 export function integrationAppRoutes(deps: AppDeps) {
   const app = createAppRouter(deps);
   app.use("/organizations/*", requireSession(deps.auth));
-  const d = {
-    db: deps.db,
-    keyWrappers: [deps.adapters.keyWrapper, ...deps.adapters.legacyKeyWrappers],
-    resolveHost: deps.extras?.resolveHost,
-  };
+  const d = integrationDepsOf(deps);
   const AppParams = OrgParams.extend({ appId: z.uuid() });
   const tags = ["Integration apps"];
 

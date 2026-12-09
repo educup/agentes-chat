@@ -52,6 +52,7 @@ import {
   mySidebarView,
   NotFoundError,
   orgOverview,
+  orgSettingsFor,
   pickerEndpoint,
   pickerModels,
   publishWorkspaceMode,
@@ -300,16 +301,6 @@ const personView = (
     status: memberStatus({ statusText, statusEmoji, statusUntil }),
     ...(m.userId === viewerId ? { availability: availabilityNow({ availability, statusUntil }) } : {}),
   };
-};
-
-/**
- * Settings as this person may see them: the default budget is money, so admins only; what the agents know of the
- * workspace (`context`) only for who configures it (empty for everyone else).
- */
-const settingsFor = (s: Awaited<ReturnType<typeof getOrgSettings>>, seesCost: boolean, configures: boolean) => {
-  const { defaultAgentBudgetNanoUsd, ...rest } = s;
-  const shown = configures ? rest : { ...rest, context: "" };
-  return seesCost ? { ...shown, defaultAgentBudgetUsd: nanoUsdToUsd(defaultAgentBudgetNanoUsd) } : shown;
 };
 
 const MemberStatus = z
@@ -702,7 +693,7 @@ export function managementRoutes(deps: AppDeps) {
       const settings = await getOrgSettings(db, actor, orgId);
       const [seesCost, viewer] = await Promise.all([canViewCost(db, actor, orgId), getMembership(db, actor, orgId)]);
       return c.json(
-        { ...settingsFor(settings, seesCost, can(viewer, "configure")), ...(await mediaAvailable(orgId)) },
+        { ...orgSettingsFor(settings, seesCost, can(viewer, "configure")), ...(await mediaAvailable(orgId)) },
         200,
       );
     },
@@ -769,7 +760,7 @@ export function managementRoutes(deps: AppDeps) {
       if (input.mode !== undefined) await publishWorkspaceMode(adapters.pubsub, orgId, settings.mode);
       const seesCost = await canViewCost(db, actor, orgId);
       // Only who configures the workspace gets here (`updateOrgSettings`).
-      return c.json({ ...settingsFor(settings, seesCost, true), ...(await mediaAvailable(orgId)) }, 200);
+      return c.json({ ...orgSettingsFor(settings, seesCost, true), ...(await mediaAvailable(orgId)) }, 200);
     },
   );
 
@@ -2076,7 +2067,7 @@ export function managementRoutes(deps: AppDeps) {
       path: "/organizations/{orgId}/usage/report",
       tags: ["Usage"],
       security,
-      summary: "Spend by kind (agent, router, embedding, summary) and per agent with budgets (admins)",
+      summary: "Billing for the UTC month containing since, with eligible spend breakdowns (admins)",
       request: { params: OrgParams, query: z.object({ since: z.iso.datetime().optional() }) },
       responses: {
         200: json(
@@ -2084,6 +2075,7 @@ export function managementRoutes(deps: AppDeps) {
             since: z.string(),
             defaultAgentBudgetUsd: z.number().openapi({ description: "Budget of agents without their own." }),
             totalUsd: z.number(),
+            personalCostUsd: z.number().optional(),
             platformBilled: z
               .object({ calls: z.number(), costUsd: z.number() })
               .openapi({ description: "Calls the server pays for (Jev), not in the total." }),
@@ -2126,6 +2118,7 @@ export function managementRoutes(deps: AppDeps) {
           since: r.since.toISOString(),
           defaultAgentBudgetUsd: nanoUsdToUsd(r.defaultAgentBudgetNanoUsd),
           totalUsd: nanoUsdToUsd(r.totalNanoUsd),
+          ...(r.personalNanoUsd === undefined ? {} : { personalCostUsd: nanoUsdToUsd(r.personalNanoUsd) }),
           platformBilled: { calls: r.platformBilled.calls, costUsd: nanoUsdToUsd(r.platformBilled.costNanoUsd) },
           byKind: r.byKind.map(({ costNanoUsd, ...k }) => ({ ...k, costUsd: nanoUsdToUsd(costNanoUsd) })),
           agents: r.agents.map(({ costNanoUsd, monthlyBudgetNanoUsd, ...a }) => ({

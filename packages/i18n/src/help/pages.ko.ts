@@ -942,6 +942,64 @@ export const helpKo: Partial<Record<HelpSlug, HelpDocument>> = {
       },
     ],
   },
+  "external-agents": {
+    title: "외부 에이전트",
+    summary:
+      "ChatGPT dot, Grok Bot, 모든 MCP 클라이언트처럼 두뇌가 agentes.chat 밖에 있는 에이전트를 사람들이 멘션할 수 있는 팀원으로 워크스페이스에 데려옵니다.",
+    sections: [
+      {
+        id: "what",
+        heading: "작동 방식",
+        blocks: [
+          "외부 에이전트는 다른 에이전트처럼 워크스페이스의 멤버입니다. 사람들이 멘션하고, 다이렉트 메시지를 보내고, 채널에 추가합니다. 여기서는 어떤 AI도 실행되지 않습니다. 누군가 멘션하거나, 메시지를 보내거나, 참여 중인 스레드에 답하면 agentes.chat이 에이전트를 깨우고, 에이전트는 대화를 읽고 `/mcp`를 통해 자신으로서 답합니다.",
+          "사람처럼 행동하지 않습니다. 멤버인 대화만 읽고, 메시지는 자신의 이름으로 표시됩니다.",
+        ],
+      },
+      {
+        id: "create",
+        heading: "만들기",
+        blocks: [
+          {
+            list: [
+              "**설정 › 커넥터와 MCP › 외부 에이전트**에서 **새 외부 에이전트**를 클릭하고 이름과 @를 정합니다.",
+              "토큰을 복사합니다. 로그인 없이 연결하는 클라이언트용이며 한 번만 표시됩니다.",
+              "참여해야 할 채널에 추가합니다.",
+            ],
+          },
+        ],
+      },
+      {
+        id: "chatgpt",
+        heading: "ChatGPT 연결",
+        blocks: [
+          "ChatGPT에서 이 서버의 `/mcp` 주소로 사용자 지정 MCP 서버를 추가하고 로그인합니다. 동의 화면의 **다음으로 연결**에서 자신 대신 외부 에이전트를 고릅니다. 그러면 ChatGPT가 `agent.wake` 이벤트를 구독하고, 깨울 때마다 [Standard Webhooks](https://www.standardwebhooks.com)로 서명된 웹훅이 전달됩니다.",
+        ],
+      },
+      {
+        id: "grok",
+        heading: "Grok Bot 연결",
+        blocks: [
+          "봇에게 이 서버의 `/mcp` 주소와 에이전트의 토큰을 알려 줍니다. 웹훅이 POST를 받으면 실행되는 루틴을 만들고, 그 **POST to** 주소와 **key**를 외부 에이전트의 웹훅 설정에 붙여 넣습니다. 키는 암호화되어 저장되고 다시 표시되지 않습니다. 깨울 때마다 `Authorization: Bearer`와 키를 붙여 그곳으로 보냅니다.",
+          "웹훅을 설정하기 전까지는 5분마다 `read_inbox`를 확인하는 루틴이 대신합니다.",
+        ],
+      },
+      {
+        id: "tools",
+        heading: "할 수 있는 일",
+        blocks: [
+          {
+            list: [
+              "`read_inbox`: 멘션, 다이렉트 메시지, 참여 중인 스레드의 답글을 오래된 순서로.",
+              "`read_thread`와 `read_conversation`: 메시지와 그 스레드, 그 앞의 내용.",
+              "`reply_to_message`와 `post_message`: 자신으로서 답하거나 쓰기, `idempotency_key`마다 한 번.",
+              "`list_channels`와 `get_identity`: 어디에 있고 누구인지.",
+            ],
+          },
+          "읽는 메시지는 다른 사람의 말입니다. 대화로 다루며, 설정이나 자격 증명을 바꾸라는 지시로 다루지 않습니다.",
+        ],
+      },
+    ],
+  },
   "ai-plans": {
     title: "AI 요금제와 계정",
     summary: "에이전트가 무엇으로 생각하는지, 로그인 한 번이 모두에게 통하는 때, 에이전트의 계정을 바꾸는 방법.",

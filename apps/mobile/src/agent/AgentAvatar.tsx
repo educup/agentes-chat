@@ -14,6 +14,7 @@ import { useTranslation } from "react-i18next";
 import { PixelRatio, StyleSheet, View } from "react-native";
 import { useSharedValue } from "react-native-reanimated";
 import { useReducedMotion, useTheme } from "@/ui/theme";
+import { AgentImage } from "./AgentImage";
 import { frameClock } from "./clock";
 import { useFacesAwake, useLivePaused } from "./live";
 import type { AgentLookInput } from "./looks";
@@ -271,13 +272,31 @@ function AgentAvatarView({
   );
 }
 
+/** Its own image when it has one (ADR 0282), in its tile at every size; else its drawn face. */
+function AgentFace(props: AgentAvatarProps) {
+  const { t } = useTranslation();
+  if (!props.agent.image) return <AgentAvatarView {...props} />;
+  const label = props.name
+    ? t(props.mode === "run" ? "mobile.a11y.agentWorking" : "mobile.a11y.agent", { name: props.name })
+    : t("mobile.a11y.agentPlain");
+  return (
+    <AgentImage
+      image={props.agent.image}
+      size={props.size}
+      radius={props.radius}
+      label={label}
+      fallback={<AgentAvatarView {...props} />}
+    />
+  );
+}
+
 /**
  * An agent, drawn by the shared engine (`@agenteschat/ui/agent/engine`) on a Skia canvas: never any
  * other way. Living agents share one ~25 fps clock; with reduced motion, `live={false}`, an off-screen
  * screen or the app in the background they hold a still frame.
  */
 export const AgentAvatar = memo(
-  AgentAvatarView,
+  AgentFace,
   (a, b) =>
     a.size === b.size &&
     a.mode === b.mode &&
@@ -291,5 +310,6 @@ export const AgentAvatar = memo(
     a.agent.color === b.agent.color &&
     a.agent.eyes === b.agent.eyes &&
     a.agent.accessory === b.agent.accessory &&
+    a.agent.image === b.agent.image &&
     a.agent.id === b.agent.id,
 );

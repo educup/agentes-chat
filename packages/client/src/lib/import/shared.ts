@@ -4,6 +4,7 @@ import {
   AGENT_EYES,
   type AgentAppearance,
   type AgentColor,
+  type DrawnLook,
 } from "@agenteschat/tokens/look";
 import { isSecretPath, setsCredential } from "@agenteschat/tokens/names";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
@@ -145,9 +146,13 @@ export const IMPORT_MAX_BYTES = 4 * 1024 * 1024;
 export const IMPORT_TEXT_MAX_BYTES = 32 * 1024 * 1024;
 /** The name the import gives pasted text. */
 export const PASTED = "pasted";
-/** One JSON with a whole team in it (OpenBot.run's, OpenMausBot's, ours): its memories can run past `IMPORT_MAX_BYTES`. */
+/**
+ * One JSON with a whole team in it (OpenBot.run's, OpenMausBot's, ours): its memories, and our agents' own images, can
+ * run past `IMPORT_MAX_BYTES`. Ours downloads as `agentes-chat-{day}.json` (the export's `content-disposition`), and a
+ * browser that already has one adds " (1)".
+ */
 const MANIFEST_PATH =
-  /(^|\/)(openbot-import\.json|openbot-transfer\.json|agentes-chat-export\.json|[^/]*\.openmaus\.json)$/i;
+  /(^|\/)(openbot-import\.json|openbot-transfer\.json|agentes-chat-export\.json|agentes-chat-\d{4}-\d{2}-\d{2}( ?\(\d+\))?\.json|[^/]*\.openmaus\.json)$/i;
 /** The most of one file the import reads. */
 export const importFileCap = (path: string) =>
   path === PASTED || MANIFEST_PATH.test(path) ? IMPORT_TEXT_MAX_BYTES : IMPORT_MAX_BYTES;
@@ -176,6 +181,10 @@ export interface LeftOut {
   kind: LeftOutKind;
   /** What it is, in the source's words (a name, a key, a file). */
   label: string;
+  /** Why, when the source says (our own export: `too_large`, `missing`, `unreadable`, `skill_file`…). */
+  reason?: string;
+  /** The id of what it names, when the source has one (our own export): two of the same name stay two. */
+  key?: string;
 }
 
 export type Trigger = BundleRoutine["trigger"];
@@ -493,7 +502,7 @@ export function uniqueHandle(base: string, used: Set<string>): string {
 }
 
 /** A stable look from a seed: the source's color when it has one; eyes and accessory from the seed. */
-export function lookFor(seed: string, color?: AgentColor): Required<AgentAppearance> {
+export function lookFor(seed: string, color?: AgentColor): DrawnLook {
   let h = 2166136261;
   for (const ch of seed) h = Math.imul(h ^ (ch.codePointAt(0) ?? 0), 16777619) >>> 0;
   const at = <T>(items: readonly T[], shift: number) => items[(h >>> shift) % items.length] as T;
@@ -718,8 +727,9 @@ export class Draft {
     return this.files.filter((f) => f.name.startsWith(prefix));
   }
 
-  left(kind: LeftOutKind, label: string) {
-    if (label.trim()) this.leftOut.push({ kind, label: label.trim() });
+  left(kind: LeftOutKind, label: string, reason?: string, key?: string) {
+    if (label.trim())
+      this.leftOut.push({ kind, label: label.trim(), ...(reason ? { reason } : {}), ...(key ? { key } : {}) });
   }
 
   /** Words for the person, in their language (`ParseOptions.say`); without them, the values alone. */

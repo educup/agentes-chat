@@ -717,7 +717,8 @@ export async function startMigration(deps: StorageDeps, actorId: string, orgId: 
 
 /**
  * Job `org.files.purge` (ADR 0019): a deleted workspace's files leave platform storage, its Drive, skills and
- * connector icons (`orgs/{orgId}/`) and its logo (`org-logos/{orgId}/`), each folder at once where the store can
+ * connector icons (`orgs/{orgId}/`), its logo (`org-logos/{orgId}/`) and its agents' own images
+ * (`agent-images/{orgId}/`, ADR 0282), each folder at once where the store can
  * (`FILES_DIR`), else up to `limit` keys of each per run. True when a page came back full, so more may be left. A
  * bucket the workspace brought is its own and stays as it is.
  */
@@ -728,7 +729,7 @@ export async function purgeOrgFiles(deps: StorageDeps, orgId: string, limit = 10
     .from(schema.organizations)
     .where(eq(schema.organizations.id, orgId));
   if (alive) return false;
-  return purgePrefixes(deps.platform, [`orgs/${orgId}/`, `org-logos/${orgId}/`], limit);
+  return purgePrefixes(deps.platform, [`orgs/${orgId}/`, `org-logos/${orgId}/`, `agent-images/${orgId}/`], limit);
 }
 
 /**

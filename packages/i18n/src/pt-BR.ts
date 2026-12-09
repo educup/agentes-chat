@@ -1378,6 +1378,14 @@ export const ptBR = {
           "Lá tinha acesso total. Aqui pergunta como o workspace: só quem gerencia agentes pode fazer um agente nunca perguntar.",
       },
       trimmed: "Cortado para caber: {{fields}}.",
+      imageLeftOut: "A imagem não veio: o agente fica com o desenho.",
+      imageRetry: "A imagem não veio desta vez: tentar de novo a traz.",
+      picturesLeft: {
+        too_large: "Imagens grandes demais para vir, então estes agentes ficam com o desenho: {{names}}.",
+        missing: "Imagens cujo arquivo sumiu, então estes agentes ficam com o desenho: {{names}}.",
+        unreadable: "Imagens que não deu para ler, então estes agentes ficam com o desenho: {{names}}.",
+      },
+      sizeLeft: "Ficou de fora para o arquivo caber numa importação: {{list}}.",
       fields: {
         name: "nome",
         role: "função",
@@ -1591,6 +1599,8 @@ export const ptBR = {
       report: {
         title: "Chegou tudo",
         partial: "Chegaram {{done}} de {{total}}",
+        imagesRetry_one: "{{count}} imagem não veio desta vez: importar o mesmo arquivo de novo a traz.",
+        imagesRetry_other: "{{count}} imagens não vieram desta vez: importar o mesmo arquivo de novo as traz.",
         kinds: {
           agent_one: "{{count}} agente",
           agent_other: "{{count}} agentes",
@@ -3265,6 +3275,8 @@ export const ptBR = {
     removeFile: "Remover {{name}}",
     dropFileTitle: "Solte para anexar",
     dropFileNote: "Os arquivos ficam no rascunho desta conversa até você enviar.",
+    draftFilesFull:
+      "Limite de anexos desta aba atingido. Envie ou remova alguns anexos de rascunho ou aguarde o fim dos envios.",
     tooManyFiles: "Até {{max}} arquivos por mensagem.",
     reminder: "Lembrete",
     reactions: "Reações",
@@ -3462,7 +3474,21 @@ export const ptBR = {
       passed: "Não respondeu",
       reacted: "Reagiu",
     },
-    failedShort: "Não conseguiu responder",
+    /** A failed run on the line under the message (`runFailureParts`): who, in the failure's color, then why. */
+    failedWho: "{{agent}} não conseguiu responder",
+    failedWhy: "{{agent}} não conseguiu responder:",
+    refusedWhy: "{{agent}} não respondeu:",
+    /** The reason in a few words where the line's action is the fix ("Change model", "Use an API key"). */
+    why: {
+      provider_model_unavailable: "modelo indisponível no {{provider}}",
+      model_unlisted: "a OpenRouter não oferece mais {{model}}",
+      empty_reply: "a IA terminou sem escrever uma resposta",
+      empty_reply_limit: "a IA chegou ao limite de saída antes de responder",
+      account_missing: "a conta escolhida não está mais no computador",
+      provider_no_credit: "sem crédito no {{provider}}",
+      provider_invalid_key: "chave recusada pelo {{provider}}",
+      credential_unreadable: "a chave salva não abre",
+    },
     popoverTitle: "Agentes",
     /** The receipt popover's last line: when the message went out (touch screens have no hover time). */
     sentToday: "Enviada hoje às {{time}}",
@@ -3827,7 +3853,16 @@ export const ptBR = {
       each: "Um por um",
     },
     /** Its "Abrir" card (`offer_open_page`): one of the app's screens. */
-    open: { open: "Abrir", web: "Abrir no site", notAllowed: "Você não tem acesso a esta tela" },
+    open: {
+      open: "Abrir",
+      notAllowed: "Você não tem acesso a esta tela",
+      screen: "Abrir “{{screen}}”",
+      screenWeb: "Abrir “{{screen}}” no site",
+      agent: "Abrir a página do {{name}}",
+      agent_female: "Abrir a página da {{name}}",
+      channel: "Abrir #{{channel}}",
+      suggests: "{{agent}} sugere que você abra esta tela.",
+    },
     action: {
       title: "Mudança no workspace",
       only: "Só quem pode fazer essa mudança aplica",
@@ -5235,7 +5270,10 @@ export const ptBR = {
     offline: "Offline",
     /** An agent out of office (ADR 0084 §12): its plan or budget ran out until a reset. */
     out: "Fora do escritório",
-    /** An agent's face (ADR 0084 addendum of 2026-11-13): free, at work, or waiting on you. Never a person's. */
+    /**
+     * An agent's face (ADR 0084 addendum of 2026-11-13): free, at work, or waiting on you. Never a person's face, but
+     * `available` is also the line under the name of a person online who wrote none (§30).
+     */
     available: "Disponível",
     working: "Trabalhando",
     waiting: "Esperando você",
@@ -6224,6 +6262,7 @@ export const ptBR = {
     outcomeRefusedByYouCovering: "Recusado por você, cobrindo {{for}}",
     outcomeApprovedCoveringYou: "Aprovado por {{name}}, cobrindo você",
     outcomeRefusedCoveringYou: "Recusado por {{name}}, cobrindo você",
+    outcomeViaApp: "{{outcome}} via {{app}}",
     refusedByYou: "Recusado por você · {{when}}",
     expiresIn: "Expira em {{time}}",
     expired: "Expirou",
@@ -13855,6 +13894,14 @@ export const ptBR = {
       },
     },
   },
+  /** An agent's own image (ADR 0282), shown instead of its drawn look. */
+  agentImage: {
+    use: "Usar uma imagem",
+    change: "Trocar imagem",
+    title: "Imagem de {{name}}",
+    help: "Arraste para enquadrar. O quadrado aparece onde o agente aparece. Para um logo, PNG com fundo transparente fica melhor.",
+    remove: "Usar o desenho",
+  },
   orgLogo: {
     label: "Logo",
     add: "Enviar logo",
@@ -17855,6 +17902,10 @@ export const ptBR = {
   },
   errors: {
     /** Moving a plan to another workspace (ADR 0079). */
+    /** An agent's own image (ADR 0282) that the server can't decode or that has more pixels than it draws. */
+    agentImage: {
+      unreadable: "Não deu para ler essa imagem. Tente uma foto PNG, JPEG ou WebP.",
+    },
     planMove: {
       notPayer: "Só quem paga o plano pode mover.",
       same: "Escolha outro workspace para onde mover o plano.",
@@ -17877,6 +17928,10 @@ export const ptBR = {
       digitsWrong:
         "Esses não eram os dígitos certos, então o pedido foi cancelado. Peça de novo pelo app de chat ou gere um código aqui.",
       digitsNeeded: "Digite os dois dígitos que o app de chat mostra e confirme.",
+    },
+    export: {
+      tooLarge:
+        "Este workspace não cabe num arquivo de exportação (até {{maxMb}} MB), nem sem a memória, as skills e as rotinas. Arquive os agentes que não usa mais ou encurte as instruções deles e exporte de novo.",
     },
     wallpaper: {
       notYours: "Essa foto não é sua.",
@@ -19667,6 +19722,66 @@ export const ptBR = {
     home: "Ir para o agentes",
   },
   /** Integration apps (ADR 0251): programs an admin connects that post in channels as themselves, never as a person. */
+  externalAgents: {
+    server: "Onde eles se conectam",
+    serverHelp: "Adicione este endereço MCP no app do agente. Ele entra como o agente, ou usa o token do agente.",
+    serverCopied: "Endereço copiado",
+    add: "Adicionar agente externo",
+    emptyTitle: "Nenhum agente externo ainda",
+    empty:
+      "Traga um dot do ChatGPT, um Grok Bot ou qualquer cliente MCP como um colega que as pessoas mencionam e chamam.",
+    help: "Como conectar o ChatGPT ou o Grok",
+    name: "Nome",
+    handle: "Identificador",
+    handleHelp: "As pessoas o mencionam com @ e este identificador.",
+    create: "Adicionar",
+    save: "Salvar",
+    actions: "Ações de {{name}}",
+    webhook: "Webhook",
+    webhookOf: "Webhook de {{name}}",
+    webhookText:
+      "Quando alguém o menciona, escreve para ele ou responde na thread dele, um JSON pequeno vai para este endereço.",
+    webhookUrl: "Endereço do webhook",
+    webhookUrlHelp:
+      "Para onde vão os chamados dele, como o endereço POST to de uma rotina do Grok Bot. Vazio: sem webhook.",
+    webhookKey: "Chave",
+    webhookKeyHelp: "Enviada como Authorization: Bearer. Fica guardada criptografada e nunca é mostrada de novo.",
+    keyKept: "Uma chave terminada em {{hint}} está guardada. Deixe vazio para mantê-la.",
+    webhookRemove: "Remover webhook",
+    webhookSaved: "Webhook salvo",
+    webhookRemoved: "Webhook removido",
+    newToken: "Novo token",
+    revoke: "Revogar token",
+    revoked: "Token revogado",
+    disconnect: "Desconectar {{app}}",
+    disconnectAction: "Desconectar",
+    disconnected: "{{app}} desconectado",
+    tokenTitle: "Token de {{name}}",
+    tokenUse: "Um cliente sem login o envia como Authorization: Bearer para o endereço MCP.",
+    confirm: {
+      newTokenTitle: "Criar um novo token para {{name}}?",
+      newTokenText: "O token atual para de funcionar na hora.",
+      revokeTitle: "Revogar o token de {{name}}?",
+      revokeText: "Os clientes que o usam param na hora. Apps que entraram como o agente continuam conectados.",
+      disconnectTitle: "Desconectar {{app}} de {{name}}?",
+      disconnectText: "Ele deixa de agir como o agente na hora, e os chamados param de chegar nele.",
+    },
+    reach: {
+      instant: "Chamado na hora",
+      failing: "Chamados falhando",
+      none: "Sem chamados na hora: ele lê a caixa de entrada",
+    },
+    facts: {
+      connected: "Conectado pelo {{names}}",
+      token: "Token terminado em {{hint}}",
+      notConnected: "Ainda não conectado",
+      events: "Eventos para {{hosts}}",
+      webhook: "Webhook para {{host}}",
+      failing: "Última falha: {{why}}",
+      seen: "Visto {{when}}",
+      woken: "Chamado {{when}}",
+    },
+  },
   integrations: {
     /** The tag beside an app's name on its messages. */
     badge: "App",
@@ -19929,6 +20044,11 @@ export const ptBR = {
       },
       reservedName: "Este nome não foi confirmado. Confira o endereço acima.",
       reservedNameLoopback: "Este nome não foi confirmado. Nada prova que este programa é mesmo {{name}}.",
+      as: "Conectar como",
+      asHelp: "Um agente externo que você gerencia trabalha por este app como ele mesmo, nunca como você.",
+      asMe: "Eu ({{name}})",
+      asAgent: "{{name}} (@{{handle}})",
+      asAgentNote: "O app lê e posta como {{name}}. As pessoas mencionam, escrevem e recebem as respostas dele.",
       signedInAs: "Entrando como {{name}} ({{email}})",
       switchAccount: "Trocar de conta",
       workspace: "Workspace",
@@ -19936,9 +20056,8 @@ export const ptBR = {
       access: "Acesso",
       write: "Ler e mandar tarefas aos agentes",
       writeHelp: "Manda mensagens em seu nome e lê as respostas.",
-      manage: "Criar e editar agentes, rotinas e skills",
-      manageHelp:
-        "Também cria agentes, rotinas, skills e memórias e escreve páginas da wiki em seu nome, com as suas permissões.",
+      manage: "Tudo o que você pode fazer",
+      manageHelp: "Também muda agentes, rotinas, canais e configurações por você, só onde as suas permissões deixam.",
       read: "Só ler",
       readHelp: "Vê agentes, canais, páginas da wiki e respostas, sem mandar nada.",
       can: "Pode",
@@ -19946,10 +20065,10 @@ export const ptBR = {
       canSend: "Mandar mensagens como você, marcadas com via {{app}}.",
       canRead: "Ler as respostas e o que os agentes estão fazendo.",
       canManage:
-        "Criar e editar agentes, rotinas e skills como você, com um aviso do que ele criar. Escrever páginas da wiki e mandá-las para a lixeira como você.",
+        "Fazer as mudanças que você pode fazer no agentes.chat, como você: agentes, rotinas, canais, conectores e configurações, cada uma registrada com o nome deste app.",
       never: "Nunca",
-      neverApprove: "Aprovar ações dos agentes. Aprovações ficam com pessoas no agentes.chat.",
-      neverSettings: "Mudar configurações, membros ou permissões.",
+      neverApprove: "Decidir uma aprovação que você não poderia decidir.",
+      neverSettings: "Mudar o que as suas permissões não deixam.",
       neverHidden: "Ver o que você não vê.",
       loopbackWarning:
         "Qualquer programa neste computador pode receber este acesso. Continue só se acabou de pedir isto no Claude Code ou em outro app neste computador.",
@@ -20280,6 +20399,7 @@ export const ptBR = {
       media: "GIFs e figurinhas",
       voice: "Voz",
       integrations: "Integrações",
+      external: "Agentes externos",
       apps: "Apps de IA",
       approvals: "Aprovações",
       about: "Sobre o agentes.chat",
@@ -20310,6 +20430,7 @@ export const ptBR = {
       media: "O que dá para mandar na conversa, e os GIFs e figurinhas dos agentes.",
       voice: "Mensagens de voz nas conversas, e quem transforma a voz em texto.",
       integrations: "Apps que postam nos canais como eles mesmos, como um bot de atendimento.",
+      external: "Agentes cujo cérebro mora em outro lugar, como um dot do ChatGPT ou um Grok Bot.",
       apps: "Peça tarefas aos agentes pelo Claude, Cursor e outros apps.",
       approvals: "Quem decide por você quando um agente pede a sua aprovação.",
       about: "Quem faz, a licença e onde está o código-fonte.",
@@ -20603,6 +20724,7 @@ export const ptBR = {
     defaultBudgetHelp:
       "Agentes sem orçamento próprio usam este. O de cada agente muda na página dele. Admins veem valores e membros veem porcentagens.",
     usageTotal: "{{amount}} no total desde {{since}}",
+    usagePersonal: "Agentes pessoais",
     kinds: { agent: "Agentes", router: "Roteador", embedding: "Busca", summary: "Resumos", image: "Imagens" },
     usageCalls_one: "{{count}} chamada",
     usageCalls_other: "{{count}} chamadas",
@@ -21314,6 +21436,8 @@ export const ptBR = {
       helping: "ajudando o {{name}}",
       helping_female: "ajudando a {{name}}",
       see: "Ver conversa",
+      /** Over one exchange: everything the two agents said to each other from this conversation. */
+      whole: "Ver a conversa inteira",
       /** The quote of another agent's answer at the top of the message that passes it on; opens the conversation. */
       relay: "Resposta de {{name}}: {{excerpt}}. Ver a conversa",
     },
@@ -21882,10 +22006,7 @@ export const ptBR = {
       usage_wait_anyway: "{{name}} pediu para eu responder mesmo assim.",
       usage_paused: "{{agent}} pausou este trabalho · plano do {{plan}} em {{percent}}% {{window}}",
       usage_paused_budget: "{{agent}} pausou este trabalho · orçamento do mês em {{percent}}%",
-      work_auto_moved:
-        "Isso vai levar um tempo, então sigo em segundo plano. Te aviso aqui. O próximo update deve sair em ~{{minutes}} min.",
-      /** O mesmo depois que o trabalho acabou: a linha embaixo diz como terminou, então não sobra promessa (ADR 0121). */
-      work_auto_movedOver: "Isso vai levar um tempo, então sigo em segundo plano. Te aviso aqui.",
+      work_auto_moved: "Isso vai levar um tempo, então sigo em segundo plano. Te aviso aqui.",
       moved_on: "Continua em {{link}}",
       work_end_done: "Concluído ({{minutes}} min).",
       work_end_failed: "Esse trabalho em segundo plano não terminou ({{minutes}} min).",
@@ -24994,6 +25115,11 @@ export const ptBR = {
       without: "Sem uma IA, os agentes não respondem.",
       later: "Agora não",
     },
+  },
+  /** Chat with us: the support chat a server may offer (`AuthConfig.supportChat`). */
+  supportChat: {
+    open: "Fale com a gente",
+    failed: "O chat não abriu",
   },
   /** The feedback form behind the Beta mark (ADR 0160): what the person writes goes by email. */
   feedback: {

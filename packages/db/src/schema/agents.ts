@@ -210,8 +210,11 @@ export const agents = pgTable(
      * audited and with a receipt. Its owner or an admin sets it; every other sensitive kind still asks.
      */
     mergeRepos: jsonb().$type<string[]>().notNull().default([]),
-    /** Its look in the app (color, eyes, accessory from a fixed allow-list). Null = the default look. */
-    appearance: jsonb().$type<{ color: string; eyes: string; accessory: string }>(),
+    /**
+     * Its look in the app (color, eyes, accessory from a fixed allow-list). Null = the default look. `image`: the address
+     * of its own image (ADR 0282), whose bytes are in the platform's blob store, never here. No migration (jsonb).
+     */
+    appearance: jsonb().$type<{ color: string; eyes: string; accessory: string; image?: string }>(),
     /**
      * The setup checklist at the top of its chat (ADR 0155 §2): the ready-made role it started from (null: from
      * scratch or made elsewhere) and the steps a person confirmed. Null = made before the checklist: none shows.
@@ -363,6 +366,12 @@ export const agents = pgTable(
      * index below), never archived, deleted, exported or imported. Null = an agent people made.
      */
     builtin: text().$type<"right_hand">(),
+    /**
+     * An external agent (ADR 0281): its brain lives outside agentes.chat (a ChatGPT dot, a Grok Bot, any MCP client)
+     * and no model runs for it here. A run started for it hands off at once to a wake (`external_agent_wakes`), which
+     * reaches it by its MCP event subscriptions and its outgoing webhook; it reads and posts through `/mcp` as itself.
+     */
+    external: boolean().notNull().default(false),
     /**
      * The right hand on a person's plan (ADR 0137 §1, amended 2026-11-04): "Atende outras pessoas", whether other
      * people's DMs with it think with that plan too. Off: only the plan's owner's. Read for the right hand only (every

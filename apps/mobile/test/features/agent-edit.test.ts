@@ -29,7 +29,13 @@ import {
   roleOf,
   starterOf,
 } from "../../src/features/agents/new-agent";
-import { AGENT_ACCESSORIES, AGENT_COLORS, AGENT_EYES, agentLook } from "../../src/features/shared/logic";
+import {
+  AGENT_ACCESSORIES,
+  AGENT_COLORS,
+  AGENT_EYES,
+  agentImageRefusal,
+  agentLook,
+} from "../../src/features/shared/logic";
 import { translator } from "./fixtures";
 
 describe("an agent's look", () => {
@@ -48,6 +54,35 @@ describe("an agent's look", () => {
     expect(agentLook({ appearance: { color: "#123abc", eyes: "dots" } }).color).toBe("#123abc");
     expect(fullLook({ color: "#abc", eyes: "round" }).color).toBe("sky");
     expect(agentLook({ appearance: { color: "#12345g" } }).color).toBe("sky");
+  });
+
+  test("its own image (ADR 0282): only the server's address is a face; the drawn look stays beside it", () => {
+    const image =
+      "/api/app/agent-images/0b6f1c2e-6f3a-4a8e-9d3b-2f1e5c7a9b10/5d2e8f41-3c7b-4e2a-8f6d-9a1b3c5e7d20/0123456789abcdef.webp";
+    expect(agentLook({ appearance: { color: "rose", eyes: "dots", image } })).toEqual({
+      color: "rose",
+      eyes: "dots",
+      image,
+    });
+    for (const other of [
+      "https://example.com/a.png",
+      "data:image/png;base64,iVBORw0KGgo=",
+      `${image}#x`,
+      "/api/app/agent-images/org-1/agent-1/0123456789abcdef.webp",
+    ])
+      expect(agentLook({ appearance: { image: other } }).image).toBeUndefined();
+    // The editor's draft is the drawn look only: the image has its own calls.
+    expect(fullLook({ color: "rose", image })).toEqual({ color: "rose", eyes: "round", accessory: "none" });
+  });
+
+  test("a server from before agents had images says so, not a bare failure", () => {
+    // What an older server answers a call it has no route for, as the client reads it (`ApiError`).
+    expect(agentImageRefusal({ status: 404, code: "not_found", message: "Route not found" })).toBe("unsupported");
+    // The agent gone, a refusal or no network: a plain failure.
+    expect(agentImageRefusal({ status: 404, code: "not_found", message: "Agent not found" })).toBe("failed");
+    expect(agentImageRefusal({ status: 403, code: "forbidden", message: "Route not found" })).toBe("failed");
+    expect(agentImageRefusal(new TypeError("Network request failed"))).toBe("failed");
+    expect(agentImageRefusal(null)).toBe("failed");
   });
 
   test("Sortear always lands on a different look", () => {

@@ -29,7 +29,13 @@ import { useOrg } from "@/components/org-context";
 import { StatusLine } from "@/components/Presence";
 import { useEmojiLabels } from "@/components/Reactions";
 import { useDirectory } from "@/hooks/useDirectory";
-import { availabilityOf, type PersonPresence, STATUS_EMOJI, usePersonPresence } from "@/hooks/usePresence";
+import {
+  availabilityOf,
+  type PersonPresence,
+  presenceLine,
+  STATUS_EMOJI,
+  usePersonPresence,
+} from "@/hooks/usePresence";
 import { useToast } from "@/lib/toast";
 import "./presence.css";
 
@@ -148,7 +154,11 @@ function StatusForm({
               <b className="status-preview__name">{me.user.name}</b>
             </span>
             <span className="ac-mediarow__body">
-              {text ? <StatusLine emoji={draft.emoji ?? STATUS_EMOJI} text={text} /> : <StatusLine text={word} empty />}
+              {text ? (
+                <StatusLine emoji={draft.emoji ?? STATUS_EMOJI} text={text} />
+              ) : (
+                <StatusLine text={presenceLine(t, presence)} empty />
+              )}
             </span>
           </div>
         </div>

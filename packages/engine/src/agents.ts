@@ -355,7 +355,14 @@ export async function createAgent(
    * `via`: the agent whose card it was created from (the audit's "via"). `asksAlways`: it asks a person before every
    * tool call, whoever creates it: asking more is never wider, so this needs no `manage_agents` (an import's own level).
    */
-  options: { remember?: boolean; via?: string; pubsub?: PubSub; asksAlways?: boolean } = {},
+  options: {
+    remember?: boolean;
+    via?: string;
+    pubsub?: PubSub;
+    asksAlways?: boolean;
+    /** An external agent (ADR 0281): its brain lives outside, so no model runs for it. Made by `createExternalAgent`. */
+    external?: boolean;
+  } = {},
 ): Promise<Agent> {
   const { autonomy, audienceMode, audience, editors, appearance, setup, approvalsLevel, scope, ...fields } = input;
   // A personal agent (ADR 0283 §1, §2): any member makes one for themselves while the workspace allows it, talking only
@@ -462,6 +469,7 @@ export async function createAgent(
           setup: newSetup(setup?.role, setup),
           ...(autonomy ? { missionCommandApproval: autonomy } : {}),
           ...(mode ? { audienceMode: mode } : {}),
+          ...(options.external ? { external: true } : {}),
           // The moment of this insert, not its transaction's start (`now()`): agents made together (a template team)
           // keep the order they were made in, which the agents' list and every screen after it follow.
           createdAt: sql`clock_timestamp()`,
@@ -581,7 +589,7 @@ export async function createAgent(
   await tellCededHandles({ db, pubsub: options.pubsub }, orgId, ceded);
   caches.agents.delete(`${orgId}:team`);
   agent = await moveOwnLearned(db, actorId, agent, options.pubsub);
-  await publishAgentsChanged(options.pubsub, orgId);
+  await publishAgentsChanged(options.pubsub, orgId, agent);
   // Product analytics: from an agent's card or by a person, and the ready-made role it started from, if any.
   await productEvent(db, {
     orgId,
@@ -918,7 +926,7 @@ export async function updateAgent(
     await rememberAgentSetup(db, membership, setupOfAgent(agent));
   }
   await tellCededHandles({ db, pubsub: options.pubsub }, orgId, ceded);
-  await publishAgentsChanged(options.pubsub, orgId);
+  await publishAgentsChanged(options.pubsub, orgId, agent);
   return agent;
 }
 
@@ -1005,7 +1013,7 @@ export async function editAgent(
     forgetAgentCaches(orgId, agentId);
   }
   if (!saved) throw new NotFoundError("Agent not found");
-  if (audience || editors) await publishAgentsChanged(events.pubsub, orgId);
+  if (audience || editors) await publishAgentsChanged(events.pubsub, orgId, saved);
   await events.flush();
   return saved;
 }
@@ -1037,7 +1045,7 @@ export async function archiveAgent(
     .update(agents)
     .set({ archivedAt: new Date() })
     .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId), isNull(agents.archivedAt)))
-    .returning({ name: agents.name, handle: agents.handle });
+    .returning({ name: agents.name, handle: agents.handle, scope: agents.scope, ownerUserId: agents.ownerUserId });
   if (gone) {
     await recordAudit(db, {
       orgId,
@@ -1058,7 +1066,7 @@ export async function archiveAgent(
   }
   // Its channel memberships stay: what runs read of a channel's members leaves it out from now on.
   forgetAgentCaches(orgId, agentId);
-  if (gone) await publishAgentsChanged(pubsub, orgId);
+  if (gone) await publishAgentsChanged(pubsub, orgId, gone);
 }
 
 /**
@@ -1085,7 +1093,7 @@ export async function unarchiveAgent(
       .update(agents)
       .set({ archivedAt: null, updatedAt: new Date() })
       .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId), isNull(agents.deletedAt)))
-      .returning({ name: agents.name, handle: agents.handle });
+      .returning({ name: agents.name, handle: agents.handle, scope: agents.scope, ownerUserId: agents.ownerUserId });
     return row;
   });
   if (!back) throw new NotFoundError("Agent not found");
@@ -1100,7 +1108,7 @@ export async function unarchiveAgent(
   // Its archive paused its routines: they come back with it. Loaded here: routines builds on this module.
   const { resumeArchivedAgentRoutines } = await import("./routines");
   await resumeArchivedAgentRoutines({ db, pubsub: options.pubsub }, orgId, agentId, actorId).catch(() => 0);
-  await publishAgentsChanged(options.pubsub, orgId);
+  await publishAgentsChanged(options.pubsub, orgId, back);
 }
 
 export async function listAgents(db: Database, actorId: string, orgId: string): Promise<Agent[]> {
@@ -1181,6 +1189,8 @@ export const agentView = (a: Agent) => ({
   mediaReplies: a.mediaReplies,
   /** A built-in agent the product ships (ADR 0137): `right_hand`, the team's right hand. Null for the others. */
   builtin: a.builtin ?? null,
+  /** An external agent (ADR 0281): its brain lives outside agentes.chat and connects through `/mcp`. */
+  external: a.external,
   /** "Responde a" (ADR 0148 addendum): the agent it reports to; null = its owner, else its setor's lead. */
   reportsToAgentId: a.reportsToAgentId ?? null,
   /** Its setup checklist (ADR 0155 §2): the role it started from and the steps confirmed; null = none. */

@@ -375,6 +375,8 @@ const BUILTIN: Record<string, ActivityKind> = {
   propose_remove_agents: "proposingChange",
   // The right hand's catalog of what a person can do: a look for the action, the change at once, or its card.
   workspace_action: "workingOnWorkspace",
+  // "Undo" said on an outside chat: the right hand reverts the person's last change made there.
+  undo_last_change: "workingOnWorkspace",
   update_thread: "updatingThread",
   add_agent_to_channel: "addingAgent",
   set_channel_lead: "settingChannelLead",

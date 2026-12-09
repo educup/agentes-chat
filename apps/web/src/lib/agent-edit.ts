@@ -13,7 +13,7 @@ import {
 import type { EditorsValue } from "@agenteschat/client/lib/audience";
 import { handleAfterRename } from "@agenteschat/client/lib/new-agent";
 import { type RepoChoice, sameRepoChoice } from "@agenteschat/client/lib/repos";
-import type { AgentAppearance } from "@agenteschat/ui";
+import type { DrawnLook } from "@agenteschat/ui";
 
 export * from "@agenteschat/client/lib/agent-edit";
 
@@ -24,7 +24,7 @@ export * from "@agenteschat/client/lib/agent-edit";
  * parts that load later (access, skills, the computer) never reset a draft.
  */
 
-export type Look = Required<AgentAppearance>;
+export type Look = DrawnLook;
 
 /** What can be edited, as the server has it now. Parts not loaded yet are absent. */
 export interface Saved {

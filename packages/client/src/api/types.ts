@@ -302,6 +302,11 @@ export interface AuthConfig {
   /** The same for the phone app; null or absent (a server from before it): nowhere. */
   mobileErrorReports?: ErrorReportsConfig | null;
   /**
+   * A Chatwoot-compatible support chat (`lib/support-chat.ts`): the apps offer Chat with us, signed in through
+   * `account.supportChatIdentity`. Null or absent: none.
+   */
+  supportChat?: { url: string; websiteToken: string } | null;
+  /**
    * The server collects product analytics (ADR 0274): the app runs its tracker (`@agenteschat/analytics`, through
    * `account.track`) with these cookie names and domain, and shows the person's switch (`User.productAnalytics`). Null
    * or absent: nothing goes, and the app shows neither. Not `productAnalytics`, the name apps from before `asks` read:
@@ -322,6 +327,15 @@ export interface AuthConfig {
    * is by email alone. Null or absent on any other address.
    */
   host?: HostLook | null;
+}
+
+/** Who I am to the support chat: my id, signed by the server for the chat to trust it. */
+export interface SupportChatIdentity {
+  identifier: string;
+  identifierHash: string;
+  name: string;
+  /** Absent until the address is confirmed: the chat would merge someone else's earlier contact with that email. */
+  email?: string;
 }
 
 /**
@@ -1170,6 +1184,11 @@ export interface Agent {
   brain?: AgentBrainLine;
   /** A built-in agent the product ships (ADR 0137): `right_hand`, the team's right hand. Null or absent for the others. */
   builtin?: "right_hand" | null;
+  /**
+   * An external agent (ADR 0281): its brain lives outside agentes.chat (a ChatGPT dot, a Grok Bot, any MCP client) and
+   * it is woken by its MCP event subscriptions or its outgoing webhook. Absent from older servers: false.
+   */
+  external?: boolean;
   /** Responde a (ADR 0148 addendum): the agent it reports to; null or absent = its owner, else its setor's lead. */
   reportsToAgentId?: string | null;
   /** No longer in the team (ADR 0082): only its name, role and look, from `FormerAgent`. */
@@ -1375,7 +1394,12 @@ export interface AgentLookInput {
   color?: string;
   eyes?: string;
   accessory?: string;
+  /** Its own image's address (ADR 0282), shown instead of the drawn look; read only (`agents.setImage`). */
+  image?: string;
 }
+
+/** A look with all three drawn parts, and its image when it has one. */
+export type AgentLookFull = Required<Omit<AgentLookInput, "image">> & Pick<AgentLookInput, "image">;
 
 export interface AgentInput {
   name: string;
@@ -1438,7 +1462,7 @@ export interface AgentDraft {
   handle: string;
   role: string;
   instructions: string;
-  appearance: Required<AgentLookInput> | null;
+  appearance: AgentLookFull | null;
   /** Channels it joins: public ones, and private ones everyone who reads the card is in. */
   channelIds: string[];
   /** Its level on the workspace's connections (the connected apps' ids). */
@@ -1485,7 +1509,7 @@ export interface TeamAgentDraft {
   role: string;
   line: string;
   instructions: string;
-  appearance: Required<AgentLookInput> | null;
+  appearance: AgentLookFull | null;
   /** The channel it lives in, by name; empty: it lives in its DM with the person (a personal template, ADR 0159). */
   channel: string;
   routines: ProposedRoutine[];
@@ -1577,7 +1601,7 @@ export interface FirstAgentOption {
   today: string[];
   instructions: string;
   /** Picked by the server: a different color for each option. */
-  appearance: Required<AgentLookInput>;
+  appearance: AgentLookFull;
 }
 
 /** The person's newest first-agent proposal (`GET …/first-agents`): sent through `propose_first_agents` or pasted. */
@@ -1631,7 +1655,7 @@ export interface FirstAgentStartInput {
   role?: string;
   /** Up to 4000 characters. */
   instructions?: string;
-  appearance?: Required<AgentLookInput> | null;
+  appearance?: AgentLookFull | null;
   /** What it delivers first when it has no routine of mine, up to 500 characters. */
   task?: string;
   /** Catalog ids of the apps its job needs, up to 8: its checklist asks for those not connected yet. */
@@ -2196,6 +2220,8 @@ export interface RunConsultation {
 export interface ConsultationConversation {
   consultation: RunConsultation;
   messages: Message[];
+  /** How many other questions the two agents have from this conversation. Older servers send none. */
+  others?: number;
 }
 
 export interface ActiveRun {
@@ -2694,6 +2720,8 @@ export interface Approval {
   decidedByUserId: string | null;
   /** Decided by someone covering this person (ADR 0139): "Aprovado por Bruno, cobrindo Ana". */
   decidedForUserId?: string | null;
+  /** Decided through an AI app (`/mcp`): its name, shown after the outcome ("Approved by you through Claude Code"). */
+  decidedViaApp?: string | null;
   decidedAt: string | null;
   /** Canceled because the agent asked for the same action again in a later turn: that newer request. */
   supersededById?: string | null;
@@ -3061,6 +3089,8 @@ export interface ProposalAccessLine {
   id: string;
   label: string;
   on: boolean;
+  /** A connection turned on at a level ("read" reads only, "write" reads and writes); none on older proposals. */
+  level?: "read" | "write";
 }
 
 /** A setting the right hand's card changes on an agent (ADR 0137). */
@@ -3647,6 +3677,7 @@ export interface UsageReport {
   /** Budget of agents without their own. */
   defaultAgentBudgetUsd: number;
   totalUsd: number;
+  personalCostUsd?: number;
   byKind: {
     kind: "agent" | "router" | "embedding" | "summary" | "image";
     calls: number;
@@ -6736,8 +6767,11 @@ export interface MigrationBundle {
   notes: BundleNote[];
   /** What the person does afterwards: connect an app, add a key, sign in. */
   todo: BundleTodo[];
-  /** What doesn't come along: labels, with why when our export knows (`reason`, a code such as `private_or_archived_channel`). */
-  leftOut: { kind: string; label: string; reason?: string }[];
+  /**
+   * What doesn't come along: labels, with why when our export knows (`reason`, a code such as
+   * `private_or_archived_channel`) and the id of what each names (`key`), so two of the same name stay two.
+   */
+  leftOut: { kind: string; key?: string; label: string; reason?: string }[];
 }
 
 export interface BundleAgent {
@@ -6849,6 +6883,11 @@ export interface ImportItemResult {
   targetId?: string;
   /** A new agent's own approvals level from the bundle; none: it follows the workspace's. */
   approvals?: "always" | "never";
+  /**
+   * What didn't get in this time and may on another try (`appearance.image`, ADR 0282): the rest of the item is in,
+   * and the same import again brings only this.
+   */
+  retry?: string[];
 }
 
 export interface ImportInput {
@@ -9546,6 +9585,9 @@ export interface OrgPlanUsage {
   /** The viewer sees money. */
   money: boolean;
   accounts: PlanAccountUsage[];
+  apiTotalUsd?: number;
+  personalCostUsd?: number;
+  unattributedPlanTokens?: number;
   api: {
     agentId: string;
     name: string;
@@ -9662,6 +9704,8 @@ export interface AppConsent {
     createdAt?: string;
     /** While it's being deleted, when it goes. Absent from older servers. */
     deletion?: { dueAt: string };
+    /** The external agents here the person manages (ADR 0281): the app may connect as one of them. Absent: none. */
+    externalAgents?: { id: string; name: string; handle: string }[];
   }[];
 }
 
@@ -9669,6 +9713,8 @@ export interface AppConsentDecision {
   decision: "allow" | "deny";
   orgId?: string;
   access?: AppAccess;
+  /** Connect as this external agent (ADR 0281), never as the person: at most `write`. */
+  agentId?: string;
 }
 
 export interface ConnectedApp {
@@ -10125,6 +10171,47 @@ export interface ComputerDeviceInput {
 export interface PhoneDeviceInput {
   name?: string;
   audience?: DeviceAudience;
+}
+
+/**
+ * An external agent (ADR 0281) as Settings › External agents shows it: how it connects (its own token, the apps
+ * connected as it, its MCP event subscriptions) and how its wakes leave (its outgoing webhook). Secrets never come back.
+ */
+export interface ExternalAgent {
+  agent: Pick<Agent, "id" | "name" | "handle"> & Partial<Agent>;
+  /** Its own `/mcp` token's last four characters; null: none. */
+  tokenHint: string | null;
+  tokenCreatedAt: string | null;
+  connections: { id: string; name: string; brand: string | null; connectedBy: string; lastUsedAt: string | null }[];
+  subscriptions: {
+    id: string;
+    name: string;
+    host: string;
+    expiresAt: string;
+    active: boolean;
+    verified: boolean;
+    lastDeliveryAt: string | null;
+    /** `connection_refused`, `timeout`, `tls_error`, `http_4xx`, `http_5xx` or `challenge_failed`. */
+    lastError: string | null;
+  }[];
+  webhook: { url: string; keyHint: string | null; lastAt: string | null; lastError: string | null } | null;
+  lastSeenAt: string | null;
+  lastWakeAt: string | null;
+  createdAt: string;
+}
+
+export interface ExternalAgentInput {
+  name: string;
+  handle: string;
+  role?: string;
+  webhookUrl?: string | null;
+  webhookKey?: string | null;
+}
+
+/** What shows once: its `/mcp` token (`agx_…`). */
+export interface ExternalAgentWithToken {
+  externalAgent: ExternalAgent;
+  token: string;
 }
 
 /** An integration app (ADR 0251) as Settings › Integrations lists it. Its token is never shown again. */

@@ -1,5 +1,5 @@
 import { can } from "@agenteschat/client/lib/permissions";
-import { type AgentAppearance, Button } from "@agenteschat/ui";
+import { Button, type DrawnLook } from "@agenteschat/ui";
 import { useNavigate } from "@tanstack/react-router";
 import { createContext, type ReactNode, Suspense, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -18,7 +18,7 @@ import type { ProposalReview } from "./ProposalReview";
 const LazyNewAgentDialog = lazyDialog(() => import("./NewAgentDialog").then((m) => m.NewAgentDialog));
 const LazyAgentFlight = lazyDialog(() => import("./NewAgentDialog").then((m) => m.AgentFlight));
 
-type Look = Required<AgentAppearance>;
+type Look = DrawnLook;
 
 export interface NewAgentRequest {
   /** A channel's "Criar agente": it starts in that channel too. */

@@ -863,6 +863,16 @@
     "sectorBackup": "{{name}} supplée",
     "mapHint": "Pour changer un agent de canal, utilisez la carte sur le web ou parlez à {{name}}."
   },
+  "agentImage": {
+    "use": "Utiliser une image",
+    "change": "Changer l’image",
+    "sheet": "Image de {{name}}",
+    "useDrawing": "Utiliser le dessin",
+    "sending": "Envoi",
+    "failed": "Impossible d’envoyer l’image",
+    "tooBig": "Cette image est trop lourde. Essayez-en une autre.",
+    "unsupported": "Ce serveur n’accepte pas encore les images d’agents. Demandez à la personne qui le gère de le mettre à jour."
+  },
   "agentEdit": {
     "missing": "Cet agent n'existe plus.",
     "saved": "Modifications enregistrées",
@@ -1200,6 +1210,7 @@
       "vault": "mots de passe, clés, identifiants, secrets",
       "access": "autorisations, accès des agents",
       "apps": "apps d'IA, MCP",
+      "external": "agents externes, ChatGPT, Grok, webhook",
       "computers": "appareils, machines, ordinateur, téléphone",
       "storage": "fichiers, S3, stockage",
       "import": "exporter, importer, migrer",

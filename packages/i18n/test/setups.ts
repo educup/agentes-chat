@@ -141,6 +141,8 @@ export const SHOWN_ONLY: Record<Condition, readonly string[]> = {
     "feedback.goesServer",
     "feedback.offer.goesServer",
     "feedback.offer.sentServer",
+    // Only a server from before agents had images (ADR 0282): the Cloud always runs the current one.
+    "mobile.agentImage.unsupported",
     // Only a server that set PROBLEM_REPORT_URL=off, which the Cloud never does.
     "problemReport.off",
     "machines.download.title",

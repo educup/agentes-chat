@@ -12,6 +12,7 @@ import type {
 } from "@agenteschat/adapters";
 import { and, count, eq, inArray, isNull, ne, queryTrace, schema, sql } from "@agenteschat/db";
 import { ACCOUNT_CONTACT_JOB, saveAccountContact } from "./account-contacts";
+import { AGENT_IMAGES_CLEAN_JOB, cleanAgentImages } from "./agent-image";
 import { AGENT_MEDIA_JOB, enqueueAgentMedia, maybeSendAgentMedia } from "./agent-media";
 import { AGENT_QUALITY_JOB, measureAgentQuality } from "./agent-quality";
 import { ACCOUNT_OPENED_JOB } from "./ai-accounts/serves";
@@ -72,6 +73,7 @@ import {
 import { forgetCodeEmail } from "./email-codes";
 import { type DecidedBy, publishAgentsChanged, publishListChanged, publishRouted } from "./events";
 import { executeRun, type RunExecutorDeps } from "./executor";
+import { handOffExternalRun, wakeExternalInThread } from "./external-agents/wakes";
 import {
   FEEDBACK_FILE_PURGE_JOB,
   FEEDBACK_JOB,
@@ -604,6 +606,18 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
     };
   }
 
+  /**
+   * In a live mission's thread only its owner and deciders make an agent work (the router, and an external agent's
+   * thread wake, ADR 0281, included); an integration app is neither (ADR 0251). True: this message is read-only there.
+   */
+  async function readOnlyInMission(message: Message) {
+    if (!message.threadId || !(message.authorUserId || message.authorType === "app")) return false;
+    const mission = await missionOfThread(deps.db, message.orgId, message.threadId);
+    if (!mission || !["proposed", "active", "paused", "awaiting_close"].includes(mission.status)) return false;
+    const role = message.authorUserId ? await missionRole(deps.db, mission, message.authorUserId) : "none";
+    return role !== "owner" && role !== "decide";
+  }
+
   const missions: MissionDeps = {
     db: deps.db,
     pubsub: deps.pubsub,
@@ -648,15 +662,7 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
     // time once its worktree was ready (`codeAgentSql`) or gets it when the worktree becomes ready; never the router's.
     if (where?.kind === "code") return;
     if (!routing) return routed("none", [], []);
-    // In a mission's thread only its owner and deciders make the agent work (the router included); an integration
-    // app is neither (ADR 0251).
-    if (message.threadId && (message.authorUserId || message.authorType === "app")) {
-      const mission = await missionOfThread(deps.db, message.orgId, message.threadId);
-      if (mission && ["proposed", "active", "paused", "awaiting_close"].includes(mission.status)) {
-        const role = message.authorUserId ? await missionRole(deps.db, mission, message.authorUserId) : "none";
-        if (role !== "owner" && role !== "decide") return routed("none", [], [], "mission_read_only");
-      }
-    }
+    if (await readOnlyInMission(message)) return routed("none", [], [], "mission_read_only");
     const res = await routeMessage(routing, input, released ? { ...released, forSomeoneElse: true } : {});
     // Continued: the person's next message carries the decision, and its receipt.
     if (res.skipped === "already_routed" || res.skipped === "continued") return;
@@ -711,6 +717,10 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
       if (isMediaAfterReply(message.meta) || isMediaOnly(message)) return;
       // A routine's trigger: its background run is already started; nobody else is routed (routines.ts).
       if (message.meta.background) return;
+      // A reply in a thread an external agent takes part in wakes it (ADR 0281); the router never picks one. In a
+      // mission's thread only who may make its agents work wakes it, as for every agent.
+      if (!message.meta.missionSuggestion && !(await readOnlyInMission(message)))
+        await wakeExternalInThread(deps.db, message);
       const routed = (
         strategy: "mention" | "dm" | "router" | "none",
         seenBy: string[],
@@ -889,6 +899,8 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
       await routePersonMessage(message, await getChannelCached(deps.db, message.orgId, message.channelId), { except });
     },
     "agent_run.execute": async (job, ctx) => {
+      // An external agent (ADR 0281) thinks outside: its run hands off to a wake at once, no model call.
+      if (await handOffExternalRun({ db: deps.db, pubsub: deps.pubsub }, String(job.payload.runId))) return;
       // Counted per run (statements per stage go into the run profile).
       const wait = typeof job.payload.wait === "string" ? job.payload.wait : undefined;
       // It went to the front of its computer's line (`frontOfLine`): told here, once its move is committed.
@@ -1097,6 +1109,11 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
     [USER_FILES_PURGE_JOB]: async (job) => {
       if (!deps.storage) throw new PermanentJobError("no storage configured");
       await purgeUserFiles(deps.storage, String(job.payload.userId));
+    },
+    // The files an agent's look no longer names (ADR 0282): the image it replaced or removed, a deleted agent's.
+    [AGENT_IMAGES_CLEAN_JOB]: async (job) => {
+      if (!deps.storage) throw new PermanentJobError("no storage configured");
+      await cleanAgentImages({ db: deps.db, blobs: deps.storage.platform }, orgOf(job), String(job.payload.agentId));
     },
     // A deleted channel's contents (`purgeChannel`): a no-op for one that isn't deleted.
     [CHANNEL_DELETE_JOB]: async (job) => {
@@ -1388,8 +1405,8 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
     // A skill's name, line and icon for people, after it is installed or made (or its name or "when to use" changed).
     [SKILL_DESCRIBE_JOB]: async (job) => {
       if (!deps.context) return;
-      await describeSkill(deps.context, orgOf(job), String(job.payload.skillId));
-      await publishAgentsChanged(deps.pubsub, orgOf(job));
+      if (await describeSkill(deps.context, orgOf(job), String(job.payload.skillId)))
+        await publishAgentsChanged(deps.pubsub, orgOf(job), "workspace");
     },
     // A workspace's skills that update by themselves from their links, once a day.
     [SKILL_UPDATES_JOB]: async (job) => {

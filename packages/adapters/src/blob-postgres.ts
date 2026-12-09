@@ -1,9 +1,9 @@
-import { type Database, eq, like, schema } from "@agenteschat/db";
+import { type Executor, eq, like, schema } from "@agenteschat/db";
 import type { BlobStore } from "./blob";
 
 const { blobs } = schema;
-/** An org's files (`orgs/{orgId}/…`) and its logo (`org-logos/{orgId}/…`). */
-const ORG_KEY = /^(?:orgs|org-logos)\/([0-9a-f-]{36})\//i;
+/** An org's files (`orgs/{orgId}/…`), its logo (`org-logos/{orgId}/…`) and its agents' own images (`agent-images/{orgId}/…`). */
+const ORG_KEY = /^(?:orgs|org-logos|agent-images)\/([0-9a-f-]{36})\//i;
 /** A person's photo (`avatars/{userId}/…`): theirs in every org, so it belongs to none. */
 const PERSON_KEY = /^avatars\/[^/]+\//;
 /**
@@ -14,12 +14,14 @@ const FEEDBACK_KEY = /^feedback\/[0-9a-f-]{36}$/i;
 
 /**
  * Platform storage in Postgres, for deployments without a bucket. A key
- * starts with `orgs/{orgId}/` or `org-logos/{orgId}/` (the row carries that
- * org and is deleted with it), `avatars/{userId}/` or is `feedback/{fileId}`
- * (no org); any other key is refused. Can't sign URLs: downloads are streamed
- * by the server after its checks.
+ * starts with `orgs/{orgId}/`, `org-logos/{orgId}/` or `agent-images/{orgId}/`
+ * (the row carries that org and is deleted with it), `avatars/{userId}/` or is
+ * `feedback/{fileId}` (no org); any other key is refused. Can't sign URLs:
+ * downloads are streamed by the server after its checks. `bound(tx)` is the same
+ * store on a transaction's connection: its writes commit or roll back with it,
+ * and it never waits for a second connection the transaction's pool may not have.
  */
-export function createPostgresBlobStore(db: Database): BlobStore {
+export function createPostgresBlobStore(db: Executor): BlobStore {
   const orgOf = (key: string) => {
     const orgId = ORG_KEY.exec(key)?.[1];
     if (orgId) return orgId;
@@ -66,6 +68,9 @@ export function createPostgresBlobStore(db: Database): BlobStore {
     },
     async signedUrl() {
       return null;
+    },
+    bound(tx) {
+      return createPostgresBlobStore(tx);
     },
   };
 }

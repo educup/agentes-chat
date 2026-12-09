@@ -12,6 +12,7 @@ import { AccessScreen } from "./AccessScreen";
 import { AdvancedScreen } from "./AdvancedScreen";
 import { AppsScreen } from "./AppsScreen";
 import { AuditScreen } from "./AuditScreen";
+import { ExternalAgentsScreen } from "./ExternalAgentsScreen";
 import { GeneralScreen } from "./GeneralScreen";
 import { usePersonalView } from "./hooks";
 import { ImportScreen } from "./ImportScreen";
@@ -39,6 +40,7 @@ const SETTINGS_PAGE_VIEWS = {
   "/settings/access": () => <AccessScreen />,
   "/settings/apps": () => <AppsScreen />,
   "/settings/integrations": () => <IntegrationsScreen />,
+  "/settings/external": () => <ExternalAgentsScreen />,
   "/settings/devices": () => <DevicesScreen />,
   "/settings/storage": () => <StorageScreen />,
   "/settings/import": () => <ImportScreen />,

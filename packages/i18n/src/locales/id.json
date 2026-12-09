@@ -1280,6 +1280,14 @@
         "dropped": "Di sana ia punya akses penuh. Di sini ia bertanya seperti ruang kerja: hanya orang yang mengelola agen yang bisa membuat agen tidak pernah bertanya."
       },
       "trimmed": "Dipotong agar muat: {{fields}}.",
+      "imageLeftOut": "Gambar tidak ikut diimpor: agen tetap memakai wajah gambarnya.",
+      "imageRetry": "Gambarnya belum masuk kali ini: coba lagi untuk membawanya.",
+      "picturesLeft": {
+        "too_large": "Gambar terlalu besar untuk ikut, jadi agen-agen ini tetap memakai gambarnya sendiri: {{names}}.",
+        "missing": "Gambar yang filenya hilang, jadi agen-agen ini tetap memakai gambarnya sendiri: {{names}}.",
+        "unreadable": "Gambar yang tidak bisa dibaca, jadi agen-agen ini tetap memakai gambarnya sendiri: {{names}}."
+      },
+      "sizeLeft": "Ditinggalkan agar file muat dalam satu impor: {{list}}.",
       "fields": {
         "name": "nama",
         "role": "peran",
@@ -1452,6 +1460,7 @@
       "report": {
         "title": "Semuanya sudah tiba",
         "partial": "{{done}} dari {{total}} sudah tiba",
+        "imagesRetry_other": "{{count}} gambar belum masuk kali ini: impor file yang sama lagi untuk membawanya.",
         "kinds": {
           "agent_other": "{{count}} agen",
           "skill_other": "{{count}} skill",
@@ -2987,6 +2996,7 @@
     "removeFile": "Hapus {{name}}",
     "dropFileTitle": "Lepas untuk melampirkan",
     "dropFileNote": "File tetap di draf percakapan ini sampai kamu mengirimnya.",
+    "draftFilesFull": "Batas lampiran di tab ini tercapai. Kirim atau hapus lampiran dari draf, atau tunggu hingga unggahan selesai.",
     "tooManyFiles": "Maksimal {{max}} file per pesan.",
     "reminder": "Pengingat",
     "reactions": "Reaksi",
@@ -3151,7 +3161,19 @@
       "passed": "Tidak menjawab",
       "reacted": "Bereaksi"
     },
-    "failedShort": "Tidak bisa menjawab",
+    "failedWho": "{{agent}} tidak bisa menjawab",
+    "failedWhy": "{{agent}} tidak bisa menjawab:",
+    "refusedWhy": "{{agent}} tidak menjawab:",
+    "why": {
+      "provider_model_unavailable": "model tidak tersedia di {{provider}}",
+      "model_unlisted": "OpenRouter tidak lagi menyediakan {{model}}",
+      "empty_reply": "AI selesai tanpa menulis jawaban",
+      "empty_reply_limit": "AI mencapai batas output sebelum menjawab",
+      "account_missing": "akun yang dipilih sudah tidak ada di komputer",
+      "provider_no_credit": "kredit di {{provider}} habis",
+      "provider_invalid_key": "kunci ditolak oleh {{provider}}",
+      "credential_unreadable": "kunci yang tersimpan tidak bisa dibuka"
+    },
     "popoverTitle": "Agen",
     "sentToday": "Dikirim hari ini pukul {{time}}",
     "sentYesterday": "Dikirim kemarin pukul {{time}}",
@@ -3431,8 +3453,12 @@
     },
     "open": {
       "open": "Buka",
-      "web": "Buka di situs",
-      "notAllowed": "Kamu tidak punya akses ke layar ini"
+      "notAllowed": "Kamu tidak punya akses ke layar ini",
+      "screen": "Buka “{{screen}}”",
+      "screenWeb": "Buka “{{screen}}” di situs",
+      "agent": "Buka halaman {{name}}",
+      "channel": "Buka #{{channel}}",
+      "suggests": "{{agent}} menyarankan kamu membuka layar ini."
     },
     "action": {
       "title": "Perubahan di ruang kerja",
@@ -5537,6 +5563,7 @@
     "outcomeRefusedByYouCovering": "Ditolak olehmu, menggantikan {{for}}",
     "outcomeApprovedCoveringYou": "Disetujui oleh {{name}}, menggantikanmu",
     "outcomeRefusedCoveringYou": "Ditolak oleh {{name}}, menggantikanmu",
+    "outcomeViaApp": "{{outcome}} melalui {{app}}",
     "refusedByYou": "Ditolak olehmu · {{when}}",
     "expiresIn": "Kedaluwarsa dalam {{time}}",
     "expired": "Kedaluwarsa",
@@ -12533,6 +12560,13 @@
       }
     }
   },
+  "agentImage": {
+    "use": "Gunakan gambar",
+    "change": "Ganti gambar",
+    "title": "Gambar untuk {{name}}",
+    "help": "Seret untuk membingkainya. Kotak ini tampil di mana pun agen tampil. Untuk logo, PNG dengan latar transparan paling bagus.",
+    "remove": "Gunakan gambar ilustrasi"
+  },
   "orgLogo": {
     "label": "Logo",
     "add": "Unggah logo",
@@ -16569,6 +16603,9 @@
     }
   },
   "errors": {
+    "agentImage": {
+      "unreadable": "Gambar itu tidak bisa dibaca. Coba gambar PNG, JPEG, atau WebP."
+    },
     "planMove": {
       "notPayer": "Hanya orang yang membayar paket yang bisa memindahkannya.",
       "same": "Pilih ruang kerja lain untuk tujuan paket.",
@@ -16586,6 +16623,9 @@
       "codeGone": "Kode ini salah, sudah dipakai, atau kedaluwarsa setelah 10 menit. Buat kode baru dan kirim lagi.",
       "digitsWrong": "Angkanya tidak tepat, jadi permintaan dibatalkan. Minta lagi dari aplikasi chat, atau buat kode di sini.",
       "digitsNeeded": "Ketik dua angka yang ditampilkan aplikasi chat, lalu konfirmasi."
+    },
+    "export": {
+      "tooLarge": "Workspace ini tidak muat dalam satu file ekspor (hingga {{maxMb}} MB), bahkan tanpa memori, skill, dan rutinnya. Arsipkan agen yang tidak lagi kamu pakai atau persingkat instruksinya, lalu ekspor lagi."
     },
     "wallpaper": {
       "notYours": "Foto itu bukan milikmu.",
@@ -18234,6 +18274,63 @@
     "denied": "Komputer tidak dihubungkan. Kalau bukan kamu yang membukanya, tidak ada yang mendapat akses.",
     "home": "Ke agentes"
   },
+  "externalAgents": {
+    "server": "Tempat mereka terhubung",
+    "serverHelp": "Tambahkan alamat MCP ini di aplikasi agen. Aplikasi masuk sebagai agen, atau memakai token agen.",
+    "serverCopied": "Alamat disalin",
+    "add": "Tambah agen eksternal",
+    "emptyTitle": "Belum ada agen eksternal",
+    "empty": "Hadirkan dot ChatGPT, Grok Bot, atau klien MCP apa pun sebagai rekan tim yang bisa disebut dan dikirimi pesan.",
+    "help": "Cara menghubungkan ChatGPT atau Grok",
+    "name": "Nama",
+    "handle": "Handle",
+    "handleHelp": "Orang menyebutnya dengan @ dan handle ini.",
+    "create": "Tambah",
+    "save": "Simpan",
+    "actions": "Tindakan untuk {{name}}",
+    "webhook": "Webhook",
+    "webhookOf": "Webhook {{name}}",
+    "webhookText": "Saat seseorang menyebutnya, mengirim pesan, atau membalas di threadnya, JSON kecil dikirim ke alamat ini.",
+    "webhookUrl": "Alamat webhook",
+    "webhookUrlHelp": "Ke mana panggilannya dikirim, seperti alamat POST to rutinitas Grok Bot. Kosong: tanpa webhook.",
+    "webhookKey": "Kunci",
+    "webhookKeyHelp": "Dikirim sebagai Authorization: Bearer. Disimpan terenkripsi dan tidak pernah ditampilkan lagi.",
+    "keyKept": "Kunci yang berakhiran {{hint}} tersimpan. Biarkan kosong untuk mempertahankannya.",
+    "webhookRemove": "Hapus webhook",
+    "webhookSaved": "Webhook disimpan",
+    "webhookRemoved": "Webhook dihapus",
+    "newToken": "Token baru",
+    "revoke": "Cabut token",
+    "revoked": "Token dicabut",
+    "disconnect": "Putuskan {{app}}",
+    "disconnectAction": "Putuskan",
+    "disconnected": "{{app}} diputus",
+    "tokenTitle": "Token {{name}}",
+    "tokenUse": "Klien tanpa login mengirimnya sebagai Authorization: Bearer ke alamat MCP.",
+    "confirm": {
+      "newTokenTitle": "Buat token baru untuk {{name}}?",
+      "newTokenText": "Token saat ini langsung berhenti berfungsi.",
+      "revokeTitle": "Cabut token {{name}}?",
+      "revokeText": "Klien yang memakainya langsung berhenti. Aplikasi yang masuk sebagai agen tetap terhubung.",
+      "disconnectTitle": "Putuskan {{app}} dari {{name}}?",
+      "disconnectText": "Aplikasi langsung berhenti bertindak sebagai agen, dan panggilannya tidak lagi sampai."
+    },
+    "reach": {
+      "instant": "Langsung dipanggil",
+      "failing": "Panggilan gagal",
+      "none": "Tanpa panggilan langsung: agen membaca kotak masuknya"
+    },
+    "facts": {
+      "connected": "Terhubung lewat {{names}}",
+      "token": "Token berakhiran {{hint}}",
+      "notConnected": "Belum terhubung",
+      "events": "Event ke {{hosts}}",
+      "webhook": "Webhook ke {{host}}",
+      "failing": "Kegagalan terakhir: {{why}}",
+      "seen": "Terlihat {{when}}",
+      "woken": "Dipanggil {{when}}"
+    }
+  },
   "integrations": {
     "badge": "App",
     "unknownApp": "Sebuah app",
@@ -18485,6 +18582,11 @@
       },
       "reservedName": "Nama ini belum dikonfirmasi. Periksa alamat di atas.",
       "reservedNameLoopback": "Nama ini belum dikonfirmasi. Tidak ada yang membuktikan program ini benar-benar {{name}}.",
+      "as": "Hubungkan sebagai",
+      "asHelp": "Agen eksternal yang kamu kelola bekerja lewat aplikasi ini sebagai dirinya sendiri, bukan sebagai kamu.",
+      "asMe": "Saya ({{name}})",
+      "asAgent": "{{name}} (@{{handle}})",
+      "asAgentNote": "Aplikasi membaca dan memposting sebagai {{name}}. Orang menyebutnya, mengirim pesan, dan mendapat jawabannya.",
       "signedInAs": "Masuk sebagai {{name}} ({{email}})",
       "switchAccount": "Ganti akun",
       "workspace": "Ruang kerja",
@@ -18492,18 +18594,18 @@
       "access": "Akses",
       "write": "Membaca dan mengirim tugas ke agen",
       "writeHelp": "Mengirim pesan atas namamu dan membaca balasannya.",
-      "manage": "Membuat dan mengedit agen, rutinitas, dan skill",
-      "manageHelp": "Juga membuat agen, rutinitas, skill, dan memori serta menulis halaman wiki untukmu, dengan izinmu.",
+      "manage": "Semua yang bisa kamu lakukan",
+      "manageHelp": "Juga mengubah agen, rutinitas, kanal, dan pengaturan untukmu, hanya di mana izinmu mengizinkan.",
       "read": "Hanya baca",
       "readHelp": "Melihat agen, kanal, halaman wiki, dan balasan, tanpa mengirim apa pun.",
       "can": "Bisa",
       "canSee": "Melihat agen, kanal, dan halaman wiki yang kamu lihat.",
       "canSend": "Mengirim pesan atas namamu, ditandai via {{app}}.",
       "canRead": "Membaca balasan dan apa yang sedang dikerjakan agen.",
-      "canManage": "Membuat dan mengedit agen, rutinitas, dan skill atas namamu, dengan pemberitahuan tentang apa yang dibuatnya. Menulis halaman wiki dan memindahkannya ke tempat sampah atas namamu.",
+      "canManage": "Membuat perubahan yang bisa kamu buat di agentes.chat atas namamu: agen, rutinitas, kanal, konektor, dan pengaturan, masing-masing dicatat dengan nama aplikasi ini.",
       "never": "Tidak pernah",
-      "neverApprove": "Menyetujui tindakan agen. Persetujuan tetap di tangan orang di agentes.chat.",
-      "neverSettings": "Mengubah pengaturan, anggota, atau izin.",
+      "neverApprove": "Memutuskan persetujuan yang tidak bisa kamu putuskan sendiri.",
+      "neverSettings": "Mengubah apa pun yang tidak diizinkan oleh izinmu.",
       "neverHidden": "Melihat yang tidak bisa kamu lihat.",
       "loopbackWarning": "Program apa pun di komputer ini bisa menerima akses ini. Lanjutkan hanya jika kamu baru saja memulainya di Claude Code atau aplikasi lain di komputer ini.",
       "startedNow": "Lanjutkan hanya jika kamu baru saja memulai koneksi ini.",
@@ -18823,6 +18925,7 @@
       "media": "GIF dan stiker",
       "voice": "Suara",
       "integrations": "Integrasi",
+      "external": "Agen eksternal",
       "apps": "Aplikasi AI",
       "approvals": "Persetujuan",
       "about": "Tentang agentes.chat",
@@ -18855,6 +18958,7 @@
       "media": "Apa yang bisa dikirim di percakapan, serta GIF dan stiker agen.",
       "voice": "Pesan suara di percakapan, dan siapa yang mengubah suara menjadi teks.",
       "integrations": "App yang memposting di kanal sebagai dirinya sendiri, seperti bot dukungan.",
+      "external": "Agen yang otaknya ada di tempat lain, seperti dot ChatGPT atau Grok Bot.",
       "apps": "Minta tugas ke agen dari Claude, Cursor, dan aplikasi lain.",
       "approvals": "Siapa yang memutuskan untukmu saat agen meminta persetujuanmu.",
       "about": "Siapa pembuatnya, lisensinya, dan letak kode sumbernya.",
@@ -19119,6 +19223,7 @@
     "defaultBudget": "Anggaran bulanan per agen (US$)",
     "defaultBudgetHelp": "Agen yang tidak punya anggaran sendiri memakai yang ini. Ubah anggaran agen di halamannya. Admin melihat jumlahnya, anggota melihat persentasenya.",
     "usageTotal": "Total {{amount}} sejak {{since}}",
+    "usagePersonal": "Agen pribadi",
     "kinds": {
       "agent": "Agen",
       "router": "Router",
@@ -19747,6 +19852,7 @@
       "missing": "Percakapan ini sudah tidak ada di sini.",
       "helping": "membantu {{name}}",
       "see": "Lihat percakapan",
+      "whole": "Lihat seluruh percakapan",
       "relay": "Jawaban {{name}}: {{excerpt}}. Lihat percakapan"
     },
     "unshown": "Pesan ini tidak bisa ditampilkan",
@@ -20238,8 +20344,7 @@
       "usage_wait_anyway": "{{name}} memintaku tetap menjawab.",
       "usage_paused": "{{agent}} menjeda pekerjaan ini · paket {{plan}} di {{percent}}% {{window}}",
       "usage_paused_budget": "{{agent}} menjeda pekerjaan ini · anggaran bulanan di {{percent}}%",
-      "work_auto_moved": "Ini akan makan waktu, jadi aku lanjutkan di latar belakang. Aku akan memposting kabar di sini, berikutnya sekitar {{minutes}} menit lagi.",
-      "work_auto_movedOver": "Ini akan makan waktu, jadi aku lanjutkan di latar belakang. Aku akan memposting kabar di sini.",
+      "work_auto_moved": "Ini akan makan waktu, jadi aku lanjutkan di latar belakang. Aku akan memposting kabar di sini.",
       "moved_on": "Berlanjut di {{link}}",
       "work_end_done": "Selesai ({{minutes}} menit).",
       "work_end_failed": "Pekerjaan latar belakang ini tidak selesai ({{minutes}} menit).",
@@ -23091,6 +23196,10 @@
       "without": "Tanpa AI, agen tidak menjawab.",
       "later": "Nanti saja"
     }
+  },
+  "supportChat": {
+    "open": "Chat dengan kami",
+    "failed": "Chat tidak terbuka"
   },
   "feedback": {
     "mark": "Beta",

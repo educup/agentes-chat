@@ -1,4 +1,6 @@
-import { useApi } from "@agenteschat/client";
+import { ApiError, useApi } from "@agenteschat/client";
+import { errorText } from "@agenteschat/client/lib/errors";
+import { exportLeftOutLines } from "@agenteschat/client/lib/import/index";
 import { can, makesAgents } from "@agenteschat/client/lib/permissions";
 import { helpUrl } from "@agenteschat/client/lib/server";
 import { Directory, File, Paths } from "expo-file-system";
@@ -6,7 +8,6 @@ import * as Sharing from "expo-sharing";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, StyleSheet, View } from "react-native";
-import { appHeaders, readCookie } from "@/lib/auth";
 import { useOrg } from "@/providers/org";
 import { GroupedFooter, GroupedHeader, GroupedList, GroupedRow, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
@@ -19,7 +20,9 @@ import { SettingsPage } from "./parts";
 /**
  * Importar e exportar (who creates agents; the export, who manages them), as the web's, as far as a phone goes: this
  * workspace as a file (the share sheet saves it to Arquivos or sends it on), with what it never carries and what goes
- * in it. Bringing agents from another app opens Criar agente on that step, never in a workspace being deleted.
+ * in it. Read whole first, so what the file left out (`leftOut`: images, and what didn't fit an import) shows under it
+ * as it is shared, as the web says it; a workspace too large for one file says why and saves nothing. Bringing agents
+ * from another app opens Criar agente on that step, never in a workspace being deleted.
  */
 export function ImportScreen() {
   const { t, i18n } = useTranslation();
@@ -30,29 +33,33 @@ export function ImportScreen() {
   const allowed = can(org, "create_agents");
   const mayExport = can(org, "manage_agents");
   const [busy, setBusy] = useState(false);
+  // What the file just shared left out, or why there is none.
+  const [said, setSaid] = useState<{ lines: string[] } | { refused: string } | null>(null);
 
   const download = async () => {
     if (busy) return;
     setBusy(true);
+    setSaid(null);
     try {
       if (!(await Sharing.isAvailableAsync())) throw new Error("sharing unavailable");
+      const bundle = await api.imports.exportBundle(orgId);
       const name = exportFileName(new Date());
       const dir = new Directory(Paths.cache, "export");
       dir.create({ intermediates: true, idempotent: true });
       const file = new File(dir, name);
       if (file.exists) file.delete();
-      const done = await File.downloadFileAsync(api.imports.exportUrl(orgId), file, {
-        headers: appHeaders(await readCookie()),
-        idempotent: true,
-      });
+      file.write(JSON.stringify(bundle));
       successHaptic();
+      // Said before the share sheet covers the screen: there when it closes.
+      setSaid({ lines: exportLeftOutLines(t, bundle.leftOut) });
       // On iOS the name already carries the extension; a MIME type there would add a second one.
       await Sharing.shareAsync(
-        done.uri,
+        file.uri,
         Platform.OS === "android" ? { mimeType: "application/json", dialogTitle: name } : {},
       );
-    } catch {
-      toast({ title: t("mobile.settings.import.failed"), icon: "x" });
+    } catch (error) {
+      if (error instanceof ApiError && error.code === "export.too_large") setSaid({ refused: errorText(t, error) });
+      else toast({ title: t("mobile.settings.import.failed"), icon: "x" });
     } finally {
       setBusy(false);
     }
@@ -85,6 +92,21 @@ export function ImportScreen() {
                 />
               </GroupedList>
               <GroupedFooter>{t("settings.import.neverLine")}</GroupedFooter>
+              {said ? (
+                <View style={styles.note}>
+                  {"refused" in said ? (
+                    <Note icon="info" live>
+                      {said.refused}
+                    </Note>
+                  ) : (
+                    said.lines.map((line) => (
+                      <Note key={line} icon="image" live>
+                        {line}
+                      </Note>
+                    ))
+                  )}
+                </View>
+              ) : null}
             </>
           ) : null}
           {makesAgents(org) ? (

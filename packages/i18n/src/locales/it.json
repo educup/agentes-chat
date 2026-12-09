@@ -1352,6 +1352,14 @@
         "dropped": "Là aveva accesso completo. Qui chiede come lo spazio di lavoro: solo chi gestisce gli agenti può fare in modo che un agente non chieda mai."
       },
       "trimmed": "Accorciato per starci: {{fields}}.",
+      "imageLeftOut": "L’immagine non è arrivata: l’agente tiene il suo disegno.",
+      "imageRetry": "La sua immagine non è arrivata questa volta: riprovando arriva.",
+      "picturesLeft": {
+        "too_large": "Immagini troppo grandi per venire, quindi questi agenti tengono il loro disegno: {{names}}.",
+        "missing": "Immagini il cui file non c'è più, quindi questi agenti tengono il loro disegno: {{names}}.",
+        "unreadable": "Immagini che non è stato possibile leggere, quindi questi agenti tengono il loro disegno: {{names}}."
+      },
+      "sizeLeft": "Lasciato fuori perché il file entri in un'importazione: {{list}}.",
       "fields": {
         "name": "nome",
         "role": "ruolo",
@@ -1575,6 +1583,9 @@
       "report": {
         "title": "È arrivato tutto",
         "partial": "Arrivati {{done}} di {{total}}",
+        "imagesRetry_one": "{{count}} immagine non è arrivata questa volta: importare di nuovo lo stesso file la porta.",
+        "imagesRetry_many": "{{count}} immagini non sono arrivate questa volta: importare di nuovo lo stesso file le porta.",
+        "imagesRetry_other": "{{count}} immagini non sono arrivate questa volta: importare di nuovo lo stesso file le porta.",
         "kinds": {
           "agent_one": "{{count}} agente",
           "agent_many": "{{count}} agenti",
@@ -3223,6 +3234,7 @@
     "removeFile": "Rimuovi {{name}}",
     "dropFileTitle": "Rilascia per allegare",
     "dropFileNote": "I file restano nella bozza di questa conversazione finché non li invii.",
+    "draftFilesFull": "Limite degli allegati raggiunto per questa scheda. Invia o rimuovi allegati dalle bozze oppure attendi la fine dei caricamenti.",
     "tooManyFiles": "Fino a {{max}} file per messaggio.",
     "reminder": "Promemoria",
     "reactions": "Reazioni",
@@ -3427,7 +3439,19 @@
       "passed": "Non ha risposto",
       "reacted": "Ha reagito"
     },
-    "failedShort": "Non ha potuto rispondere",
+    "failedWho": "{{agent}} non è riuscito a rispondere",
+    "failedWhy": "{{agent}} non è riuscito a rispondere:",
+    "refusedWhy": "{{agent}} non ha risposto:",
+    "why": {
+      "provider_model_unavailable": "modello non disponibile su {{provider}}",
+      "model_unlisted": "OpenRouter non offre più {{model}}",
+      "empty_reply": "l'IA ha finito senza scrivere una risposta",
+      "empty_reply_limit": "l'IA ha raggiunto il limite di output prima di rispondere",
+      "account_missing": "l'account scelto non è più sul computer",
+      "provider_no_credit": "credito esaurito su {{provider}}",
+      "provider_invalid_key": "chiave rifiutata da {{provider}}",
+      "credential_unreadable": "la chiave salvata non si apre"
+    },
     "popoverTitle": "Agenti",
     "sentToday": "Inviato oggi alle {{time}}",
     "sentYesterday": "Inviato ieri alle {{time}}",
@@ -3717,8 +3741,12 @@
     },
     "open": {
       "open": "Apri",
-      "web": "Apri sul sito",
-      "notAllowed": "Non hai accesso a questa schermata"
+      "notAllowed": "Non hai accesso a questa schermata",
+      "screen": "Apri “{{screen}}”",
+      "screenWeb": "Apri “{{screen}}” sul sito",
+      "agent": "Apri la pagina di {{name}}",
+      "channel": "Apri #{{channel}}",
+      "suggests": "{{agent}} ti suggerisce di aprire questa schermata."
     },
     "action": {
       "title": "Modifica nello spazio di lavoro",
@@ -5945,6 +5973,7 @@
     "outcomeRefusedByYouCovering": "Rifiutata da te, al posto di {{for}}",
     "outcomeApprovedCoveringYou": "Approvata da {{name}}, al posto tuo",
     "outcomeRefusedCoveringYou": "Rifiutata da {{name}}, al posto tuo",
+    "outcomeViaApp": "{{outcome}} tramite {{app}}",
     "refusedByYou": "Rifiutata da te · {{when}}",
     "expiresIn": "Scade tra {{time}}",
     "expired": "Scaduta",
@@ -13505,6 +13534,13 @@
       }
     }
   },
+  "agentImage": {
+    "use": "Usa un’immagine",
+    "change": "Cambia immagine",
+    "title": "Immagine di {{name}}",
+    "help": "Trascina per inquadrarla. Il quadrato appare ovunque appaia l’agente. Per un logo, un PNG con sfondo trasparente rende meglio.",
+    "remove": "Usa il disegno"
+  },
   "orgLogo": {
     "label": "Logo",
     "add": "Carica logo",
@@ -17769,6 +17805,9 @@
     }
   },
   "errors": {
+    "agentImage": {
+      "unreadable": "Non è possibile leggere questa immagine. Prova con un'immagine PNG, JPEG o WebP."
+    },
     "planMove": {
       "notPayer": "Solo chi paga il piano può spostarlo.",
       "same": "Scegli un altro spazio di lavoro in cui spostare il piano.",
@@ -17786,6 +17825,9 @@
       "codeGone": "Questo codice è sbagliato, già usato o scaduto dopo 10 minuti. Crea un nuovo codice e invialo di nuovo.",
       "digitsWrong": "Non erano le cifre giuste, quindi la richiesta è stata annullata. Chiedilo di nuovo dall'app di chat oppure crea un codice qui.",
       "digitsNeeded": "Scrivi le due cifre che l'app di chat ti mostra, poi conferma."
+    },
+    "export": {
+      "tooLarge": "Questo workspace non entra in un solo file di esportazione (fino a {{maxMb}} MB), nemmeno senza la sua memoria, le skill e le routine. Archivia gli agenti che non usi più o accorcia le loro istruzioni, poi esporta di nuovo."
     },
     "wallpaper": {
       "notYours": "Quella foto non è tua.",
@@ -19470,6 +19512,63 @@
     "denied": "Il computer non è stato collegato. Se non l'hai aperto tu, nessuno ha avuto accesso.",
     "home": "Vai ad agentes"
   },
+  "externalAgents": {
+    "server": "Dove si collegano",
+    "serverHelp": "Aggiungi questo indirizzo MCP nell'app dell'agente. Accede come l'agente, oppure usa il token dell'agente.",
+    "serverCopied": "Indirizzo copiato",
+    "add": "Aggiungi un agente esterno",
+    "emptyTitle": "Ancora nessun agente esterno",
+    "empty": "Porta un dot di ChatGPT, un Grok Bot o qualsiasi client MCP come un collega che le persone menzionano e a cui scrivono.",
+    "help": "Come collegare ChatGPT o Grok",
+    "name": "Nome",
+    "handle": "Handle",
+    "handleHelp": "Le persone lo menzionano con @ e questo handle.",
+    "create": "Aggiungi",
+    "save": "Salva",
+    "actions": "Azioni per {{name}}",
+    "webhook": "Webhook",
+    "webhookOf": "Webhook di {{name}}",
+    "webhookText": "Quando qualcuno lo menziona, gli scrive o risponde nel suo thread, un piccolo JSON va a questo indirizzo.",
+    "webhookUrl": "Indirizzo del webhook",
+    "webhookUrlHelp": "Dove vengono inviati i suoi risvegli, come l'indirizzo POST to di una routine di Grok Bot. Vuoto: nessun webhook.",
+    "webhookKey": "Chiave",
+    "webhookKeyHelp": "Inviata come Authorization: Bearer. Viene salvata cifrata e non viene più mostrata.",
+    "keyKept": "È salvata una chiave che termina con {{hint}}. Lascia vuoto per tenerla.",
+    "webhookRemove": "Rimuovi webhook",
+    "webhookSaved": "Webhook salvato",
+    "webhookRemoved": "Webhook rimosso",
+    "newToken": "Nuovo token",
+    "revoke": "Revoca token",
+    "revoked": "Token revocato",
+    "disconnect": "Disconnetti {{app}}",
+    "disconnectAction": "Disconnetti",
+    "disconnected": "{{app}} disconnesso",
+    "tokenTitle": "Token di {{name}}",
+    "tokenUse": "Un client senza accesso lo invia come Authorization: Bearer all'indirizzo MCP.",
+    "confirm": {
+      "newTokenTitle": "Creare un nuovo token per {{name}}?",
+      "newTokenText": "Il token attuale smette subito di funzionare.",
+      "revokeTitle": "Revocare il token di {{name}}?",
+      "revokeText": "I client che lo usano si fermano subito. Le app che hanno fatto accesso come l'agente restano collegate.",
+      "disconnectTitle": "Disconnettere {{app}} da {{name}}?",
+      "disconnectText": "Smette subito di agire come l'agente e i suoi risvegli non gli arrivano più."
+    },
+    "reach": {
+      "instant": "Svegliato subito",
+      "failing": "Risvegli in errore",
+      "none": "Nessun risveglio immediato: legge la sua casella"
+    },
+    "facts": {
+      "connected": "Collegato tramite {{names}}",
+      "token": "Token che termina con {{hint}}",
+      "notConnected": "Non ancora collegato",
+      "events": "Eventi verso {{hosts}}",
+      "webhook": "Webhook verso {{host}}",
+      "failing": "Ultimo errore: {{why}}",
+      "seen": "Visto {{when}}",
+      "woken": "Svegliato {{when}}"
+    }
+  },
   "integrations": {
     "badge": "App",
     "unknownApp": "Un'app",
@@ -19733,6 +19832,11 @@
       },
       "reservedName": "Questo nome non è stato confermato. Controlla l'indirizzo qui sopra.",
       "reservedNameLoopback": "Questo nome non è stato confermato. Niente prova che questo programma sia davvero {{name}}.",
+      "as": "Collega come",
+      "asHelp": "Un agente esterno che gestisci lavora tramite questa app come se stesso, mai come te.",
+      "asMe": "Io ({{name}})",
+      "asAgent": "{{name}} (@{{handle}})",
+      "asAgentNote": "L'app legge e pubblica come {{name}}. Le persone lo menzionano, gli scrivono e ricevono le sue risposte.",
       "signedInAs": "Accesso effettuato come {{name}} ({{email}})",
       "switchAccount": "Cambia account",
       "workspace": "Spazio di lavoro",
@@ -19740,18 +19844,18 @@
       "access": "Accesso",
       "write": "Leggere e inviare attività agli agenti",
       "writeHelp": "Invia messaggi a tuo nome e legge le risposte.",
-      "manage": "Creare e modificare agenti, routine e skill",
-      "manageHelp": "Crea anche agenti, routine, skill e ricordi e scrive pagine della wiki per te, con i tuoi permessi.",
+      "manage": "Tutto ciò che puoi fare",
+      "manageHelp": "Cambia anche agenti, routine, canali e impostazioni per te, solo dove i tuoi permessi lo consentono.",
       "read": "Sola lettura",
       "readHelp": "Vede agenti, canali, pagine della wiki e risposte, senza inviare nulla.",
       "can": "Può",
       "canSee": "Vedere gli agenti, i canali e le pagine della wiki che vedi tu.",
       "canSend": "Inviare messaggi a tuo nome, con l'indicazione tramite {{app}}.",
       "canRead": "Leggere le risposte e cosa stanno facendo gli agenti.",
-      "canManage": "Creare e modificare agenti, routine e skill a tuo nome, con un avviso di ciò che crea. Scrivere pagine della wiki e spostarle nel cestino a tuo nome.",
+      "canManage": "Fare a tuo nome le modifiche che puoi fare in agentes.chat: agenti, routine, canali, connettori e impostazioni, ognuna registrata con il nome di questa app.",
       "never": "Mai",
-      "neverApprove": "Approvare le azioni degli agenti. Le approvazioni restano alle persone in agentes.chat.",
-      "neverSettings": "Cambiare impostazioni, membri o permessi.",
+      "neverApprove": "Decidere un'approvazione che non potresti decidere tu.",
+      "neverSettings": "Cambiare ciò che i tuoi permessi non consentono.",
       "neverHidden": "Vedere ciò che non puoi vedere tu.",
       "loopbackWarning": "Qualsiasi programma su questo computer può ricevere questo accesso. Continua solo se l'hai appena avviato in Claude Code o in un'altra app su questo computer.",
       "startedNow": "Continua solo se hai avviato questo collegamento proprio ora.",
@@ -20079,6 +20183,7 @@
       "media": "GIF e sticker",
       "voice": "Voce",
       "integrations": "Integrazioni",
+      "external": "Agenti esterni",
       "apps": "App IA",
       "approvals": "Approvazioni",
       "about": "Informazioni su agentes.chat",
@@ -20111,6 +20216,7 @@
       "media": "Cosa si può inviare in conversazione, e le GIF e gli sticker degli agenti.",
       "voice": "Messaggi vocali nelle conversazioni, e chi trasforma la voce in testo.",
       "integrations": "App che pubblicano nei canali come se stesse, come un bot di assistenza.",
+      "external": "Agenti il cui cervello vive altrove, come un dot di ChatGPT o un Grok Bot.",
       "apps": "Chiedi compiti agli agenti da Claude, Cursor e altre app.",
       "approvals": "Chi decide per te quando un agente chiede la tua approvazione.",
       "about": "Chi lo fa, la sua licenza e dove si trova il codice sorgente.",
@@ -20387,6 +20493,7 @@
     "defaultBudget": "Budget mensile per agente (US$)",
     "defaultBudgetHelp": "Gli agenti senza un budget proprio usano questo. Il budget di un singolo agente si cambia nella sua pagina. Gli admin vedono gli importi, i membri le percentuali.",
     "usageTotal": "{{amount}} in totale dal {{since}}",
+    "usagePersonal": "Agenti personali",
     "kinds": {
       "agent": "Agenti",
       "router": "Smistamento",
@@ -21049,6 +21156,7 @@
       "helping": "aiuta {{name}}",
       "helping_female": "aiuta {{name}}",
       "see": "Vedi conversazione",
+      "whole": "Vedi l'intera conversazione",
       "relay": "Risposta di {{name}}: {{excerpt}}. Vedi la conversazione"
     },
     "unshown": "Questo messaggio non si può mostrare",
@@ -21551,8 +21659,7 @@
       "usage_wait_anyway": "{{name}} mi ha chiesto di rispondere comunque.",
       "usage_paused": "{{agent}} ha messo in pausa questo lavoro · piano {{plan}} al {{percent}}% {{window}}",
       "usage_paused_budget": "{{agent}} ha messo in pausa questo lavoro · budget mensile al {{percent}}%",
-      "work_auto_moved": "Ci vorrà un po', quindi continuo in background. Pubblicherò aggiornamenti qui, il prossimo tra circa {{minutes}} min.",
-      "work_auto_movedOver": "Ci vorrà un po', quindi continuo in background. Pubblicherò aggiornamenti qui.",
+      "work_auto_moved": "Ci vorrà un po', quindi continuo in background. Pubblicherò aggiornamenti qui.",
       "moved_on": "Continua in {{link}}",
       "work_end_done": "Fatto ({{minutes}} min).",
       "work_end_failed": "Questo lavoro in background non è terminato ({{minutes}} min).",
@@ -24560,6 +24667,10 @@
       "without": "Senza un'IA, gli agenti non rispondono.",
       "later": "Non ora"
     }
+  },
+  "supportChat": {
+    "open": "Chatta con noi",
+    "failed": "La chat non si è aperta"
   },
   "feedback": {
     "mark": "Beta",

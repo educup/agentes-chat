@@ -1280,6 +1280,14 @@
         "dropped": "以前はフルアクセスでした。ここではワークスペースの設定どおりに確認します。エージェントを確認なしにできるのは、エージェントを管理する人だけです。"
       },
       "trimmed": "収まるように短縮: {{fields}}。",
+      "imageLeftOut": "画像は取り込まれませんでした。エージェントは描かれた姿のままです。",
+      "imageRetry": "今回は画像が届きませんでした。もう一度試すと届きます。",
+      "picturesLeft": {
+        "too_large": "大きすぎて持ってこられない画像です。これらのエージェントはイラストのままです：{{names}}。",
+        "missing": "ファイルがなくなった画像です。これらのエージェントはイラストのままです：{{names}}。",
+        "unreadable": "読み込めなかった画像です。これらのエージェントはイラストのままです：{{names}}。"
+      },
+      "sizeLeft": "ファイルがインポートに収まるよう除外しました：{{list}}。",
       "fields": {
         "name": "名前",
         "role": "役割",
@@ -1452,6 +1460,7 @@
       "report": {
         "title": "すべて届きました",
         "partial": "{{total}}件中{{done}}件が届きました",
+        "imagesRetry_other": "今回は{{count}}枚の画像が届きませんでした。同じファイルをもう一度インポートすると届きます。",
         "kinds": {
           "agent_other": "エージェント{{count}}体",
           "skill_other": "スキル{{count}}件",
@@ -2987,6 +2996,7 @@
     "removeFile": "{{name}}を削除",
     "dropFileTitle": "ドロップして添付",
     "dropFileNote": "送信するまで、ファイルはこの会話の下書きに残ります。",
+    "draftFilesFull": "このタブの添付ファイル数が上限に達しました。下書きの添付ファイルを送信または削除するか、アップロードの完了をお待ちください。",
     "tooManyFiles": "1つのメッセージに添付できるファイルは{{max}}個までです。",
     "reminder": "リマインダー",
     "reactions": "リアクション",
@@ -3151,7 +3161,19 @@
       "passed": "回答しませんでした",
       "reacted": "リアクションしました"
     },
-    "failedShort": "回答できませんでした",
+    "failedWho": "{{agent}}は返信できませんでした",
+    "failedWhy": "{{agent}}は返信できませんでした:",
+    "refusedWhy": "{{agent}}は返信しませんでした:",
+    "why": {
+      "provider_model_unavailable": "{{provider}}でこのモデルは利用できません",
+      "model_unlisted": "OpenRouterは{{model}}の提供を終了しました",
+      "empty_reply": "AIが返信を書かずに終了しました",
+      "empty_reply_limit": "AIが返信の前に出力上限に達しました",
+      "account_missing": "選んだアカウントがコンピューターにありません",
+      "provider_no_credit": "{{provider}}のクレジットがありません",
+      "provider_invalid_key": "{{provider}}にキーを拒否されました",
+      "credential_unreadable": "保存したキーを開けません"
+    },
     "popoverTitle": "エージェント",
     "sentToday": "今日 {{time}} に送信",
     "sentYesterday": "昨日 {{time}} に送信",
@@ -3431,8 +3453,12 @@
     },
     "open": {
       "open": "開く",
-      "web": "サイトで開く",
-      "notAllowed": "この画面へのアクセス権がありません"
+      "notAllowed": "この画面へのアクセス権がありません",
+      "screen": "「{{screen}}」を開く",
+      "screenWeb": "「{{screen}}」をサイトで開く",
+      "agent": "{{name}}のページを開く",
+      "channel": "#{{channel}}を開く",
+      "suggests": "{{agent}}がこの画面を開くことをおすすめしています。"
     },
     "action": {
       "title": "ワークスペースの変更",
@@ -5519,6 +5545,7 @@
     "outcomeRefusedByYouCovering": "あなたが{{for}}の代わりに却下",
     "outcomeApprovedCoveringYou": "{{name}}があなたの代わりに承認",
     "outcomeRefusedCoveringYou": "{{name}}があなたの代わりに却下",
+    "outcomeViaApp": "{{outcome}}（{{app}} 経由）",
     "refusedByYou": "あなたが却下 · {{when}}",
     "expiresIn": "あと{{time}}で期限切れ",
     "expired": "期限切れ",
@@ -12474,6 +12501,13 @@
       }
     }
   },
+  "agentImage": {
+    "use": "画像を使う",
+    "change": "画像を変更",
+    "title": "{{name}} の画像",
+    "help": "ドラッグして位置を調整します。エージェントが表示される場所にこの正方形が表示されます。ロゴには背景が透明な PNG がおすすめです。",
+    "remove": "イラストを使う"
+  },
   "orgLogo": {
     "label": "ロゴ",
     "add": "ロゴをアップロード",
@@ -16509,6 +16543,9 @@
     }
   },
   "errors": {
+    "agentImage": {
+      "unreadable": "この画像を読み込めません。PNG、JPEG、WebP の画像をお試しください。"
+    },
     "planMove": {
       "notPayer": "プランを移せるのは支払っている人だけです。",
       "same": "プランの移動先にほかのワークスペースを選んでください。",
@@ -16526,6 +16563,9 @@
       "codeGone": "このコードは間違っているか、使用済みか、10分で期限切れになりました。新しいコードを作って、もう一度送ってください。",
       "digitsWrong": "数字が正しくなかったため、依頼は取り消されました。チャットアプリからもう一度依頼するか、ここでコードを作成してください。",
       "digitsNeeded": "チャットアプリに表示された2桁の数字を入力してから、確認してください。"
+    },
+    "export": {
+      "tooLarge": "このワークスペースは、メモリ・スキル・ルーティンを除いても 1 つのエクスポートファイル（最大 {{maxMb}} MB）に収まりません。使っていないエージェントをアーカイブするか、指示を短くしてから、もう一度エクスポートしてください。"
     },
     "wallpaper": {
       "notYours": "その写真はあなたのものではありません。",
@@ -18174,6 +18214,63 @@
     "denied": "コンピューターは接続されませんでした。開いたのがあなたでなければ、誰もアクセスしていません。",
     "home": "agentesへ移動"
   },
+  "externalAgents": {
+    "server": "接続先",
+    "serverHelp": "このMCPアドレスをエージェントのアプリに追加します。エージェントとしてサインインするか、エージェントのトークンを使います。",
+    "serverCopied": "アドレスをコピーしました",
+    "add": "外部エージェントを追加",
+    "emptyTitle": "外部エージェントはまだいません",
+    "empty": "ChatGPTのドット、Grok Bot、任意のMCPクライアントを、メンションやメッセージを送れるチームメイトとして迎えます。",
+    "help": "ChatGPTやGrokの接続方法",
+    "name": "名前",
+    "handle": "ハンドル",
+    "handleHelp": "@とこのハンドルでメンションされます。",
+    "create": "追加",
+    "save": "保存",
+    "actions": "{{name}}の操作",
+    "webhook": "Webhook",
+    "webhookOf": "{{name}}のWebhook",
+    "webhookText": "誰かがメンションしたり、メッセージを送ったり、スレッドで返信したりすると、小さなJSONがこのアドレスに送られます。",
+    "webhookUrl": "Webhookアドレス",
+    "webhookUrlHelp": "呼び出しの送り先。Grok BotルーティンのPOST toアドレスなど。空欄ならWebhookなし。",
+    "webhookKey": "キー",
+    "webhookKeyHelp": "Authorization: Bearerとして送られます。暗号化して保存され、再表示されません。",
+    "keyKept": "末尾が{{hint}}のキーが保存されています。空欄のままにすると維持されます。",
+    "webhookRemove": "Webhookを削除",
+    "webhookSaved": "Webhookを保存しました",
+    "webhookRemoved": "Webhookを削除しました",
+    "newToken": "新しいトークン",
+    "revoke": "トークンを無効化",
+    "revoked": "トークンを無効化しました",
+    "disconnect": "{{app}}を切断",
+    "disconnectAction": "切断",
+    "disconnected": "{{app}}を切断しました",
+    "tokenTitle": "{{name}}のトークン",
+    "tokenUse": "サインインしないクライアントは、これをAuthorization: BearerとしてMCPアドレスに送ります。",
+    "confirm": {
+      "newTokenTitle": "{{name}}の新しいトークンを作成しますか?",
+      "newTokenText": "現在のトークンはすぐに使えなくなります。",
+      "revokeTitle": "{{name}}のトークンを無効化しますか?",
+      "revokeText": "これを使うクライアントはすぐに止まります。エージェントとしてサインインしたアプリは接続されたままです。",
+      "disconnectTitle": "{{app}}を{{name}}から切断しますか?",
+      "disconnectText": "すぐにエージェントとして動かなくなり、呼び出しも届かなくなります。"
+    },
+    "reach": {
+      "instant": "すぐに呼び出し",
+      "failing": "呼び出しに失敗",
+      "none": "即時の呼び出しなし: 受信箱を読みます"
+    },
+    "facts": {
+      "connected": "{{names}}で接続",
+      "token": "末尾が{{hint}}のトークン",
+      "notConnected": "未接続",
+      "events": "{{hosts}}へのイベント",
+      "webhook": "{{host}}へのWebhook",
+      "failing": "最後の失敗: {{why}}",
+      "seen": "最終確認 {{when}}",
+      "woken": "最終呼び出し {{when}}"
+    }
+  },
   "integrations": {
     "badge": "アプリ",
     "unknownApp": "アプリ",
@@ -18425,6 +18522,11 @@
       },
       "reservedName": "この名前は確認されていません。上のアドレスを確認してください。",
       "reservedNameLoopback": "この名前は確認されていません。このプログラムが本当に{{name}}である保証はありません。",
+      "as": "接続するID",
+      "asHelp": "あなたが管理する外部エージェントが、あなたではなくエージェント自身としてこのアプリで動きます。",
+      "asMe": "自分({{name}})",
+      "asAgent": "{{name}} (@{{handle}})",
+      "asAgentNote": "アプリは{{name}}として読み取りと投稿をします。メンションやメッセージに応え、返信します。",
       "signedInAs": "{{name}}（{{email}}）としてログイン中",
       "switchAccount": "アカウントを切り替え",
       "workspace": "ワークスペース",
@@ -18432,18 +18534,18 @@
       "access": "アクセス",
       "write": "エージェントへのタスクの閲覧と送信",
       "writeHelp": "あなたとしてメッセージを送り、返信を読みます。",
-      "manage": "エージェント、ルーティン、スキルの作成と編集",
-      "manageHelp": "あなたの権限で、エージェント、ルーティン、スキル、メモリの作成とWikiページの作成も行います。",
+      "manage": "あなたができることすべて",
+      "manageHelp": "あなたの権限が許す範囲でのみ、エージェント、ルーティン、チャンネル、設定もあなたのために変更します。",
       "read": "読み取りのみ",
       "readHelp": "何も送信せずに、エージェント、チャンネル、Wikiページ、返信を閲覧します。",
       "can": "できること",
       "canSee": "あなたが見られるエージェント、チャンネル、Wikiページの閲覧。",
       "canSend": "あなたとしてのメッセージ送信（{{app}}経由と表示されます）。",
       "canRead": "返信とエージェントの作業内容の閲覧。",
-      "canManage": "あなたとしてエージェント、ルーティン、スキルを作成・編集します。作成されたものは通知されます。あなたとしてWikiページを書き、ゴミ箱に移します。",
+      "canManage": "agentes.chatであなたができる変更をあなたとして行います：エージェント、ルーティン、チャンネル、コネクタ、設定。それぞれこのアプリの名前で記録されます。",
       "never": "できないこと",
-      "neverApprove": "エージェントの操作の承認。承認はagentes.chatで人が行います。",
-      "neverSettings": "設定、メンバー、権限の変更。",
+      "neverApprove": "あなた自身が決められない承認の判断。",
+      "neverSettings": "あなたの権限で許されていない変更。",
       "neverHidden": "あなたが見られないものの閲覧。",
       "loopbackWarning": "このコンピューター上のどのプログラムでもこのアクセスを受け取れます。Claude Codeなど、このコンピューターのアプリで今まさに開始した場合にのみ続けてください。",
       "startedNow": "この接続を今開始した場合にのみ続けてください。",
@@ -18763,6 +18865,7 @@
       "media": "GIFとステッカー",
       "voice": "音声",
       "integrations": "連携",
+      "external": "外部エージェント",
       "apps": "AIアプリ",
       "approvals": "承認",
       "about": "agentes.chat について",
@@ -18795,6 +18898,7 @@
       "media": "会話で送れるものと、エージェントのGIFやステッカー。",
       "voice": "会話でのボイスメッセージと、音声をテキストにするサービス。",
       "integrations": "サポートボットのように、アプリ自身としてチャンネルに投稿するアプリ。",
+      "external": "ChatGPTのドットやGrok Botのように、頭脳が別の場所にあるエージェント。",
       "apps": "Claude、Cursor などのアプリからエージェントにタスクを頼めます。",
       "approvals": "エージェントがあなたの承認を求めたとき、代わりに決める人。",
       "about": "開発元、ライセンス、ソースコードの場所。",
@@ -19059,6 +19163,7 @@
     "defaultBudget": "エージェントごとの月間予算（US$）",
     "defaultBudgetHelp": "独自の予算がないエージェントはこれを使います。エージェント個別の予算は、そのエージェントのページで変更できます。管理者には金額、メンバーには割合が表示されます。",
     "usageTotal": "{{since}}から合計{{amount}}",
+    "usagePersonal": "個人エージェント",
     "kinds": {
       "agent": "エージェント",
       "router": "ルーター",
@@ -19687,6 +19792,7 @@
       "missing": "この会話はもうありません。",
       "helping": "{{name}}を手伝っています",
       "see": "会話を見る",
+      "whole": "会話全体を見る",
       "relay": "{{name}}の回答：{{excerpt}}。会話を見る"
     },
     "unshown": "このメッセージを表示できませんでした",
@@ -20178,8 +20284,7 @@
       "usage_wait_anyway": "{{name}}から、それでも返信するよう頼まれました。",
       "usage_paused": "{{agent}}がこの作業を一時停止しました · {{plan}}プラン {{window}} {{percent}}%",
       "usage_paused_budget": "{{agent}}がこの作業を一時停止しました · 月間予算 {{percent}}%",
-      "work_auto_moved": "時間がかかりそうなので、バックグラウンドで続けます。ここに進捗を投稿します。次回は約{{minutes}}分後です。",
-      "work_auto_movedOver": "時間がかかりそうなので、バックグラウンドで続けます。ここに進捗を投稿します。",
+      "work_auto_moved": "時間がかかりそうなので、バックグラウンドで続けます。ここに進捗を投稿します。",
       "moved_on": "続きは {{link}}",
       "work_end_done": "完了しました（{{minutes}}分）。",
       "work_end_failed": "このバックグラウンド作業は完了しませんでした（{{minutes}}分）。",
@@ -22985,6 +23090,10 @@
       "without": "AIがないと、エージェントは返信しません。",
       "later": "あとで"
     }
+  },
+  "supportChat": {
+    "open": "チャットで相談",
+    "failed": "チャットを開けませんでした"
   },
   "feedback": {
     "mark": "Beta",

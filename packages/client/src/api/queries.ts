@@ -34,7 +34,7 @@ import { newerBlockState, stateChanges, stateForPage } from "../lib/blocks";
 import type { ChatPrefs } from "../lib/chat-look";
 import type { ChoiceAnswer } from "../lib/choices";
 import { newerSetup } from "../lib/computer";
-import { CONSULT_CONVERSATION_POLL_MS, CONSULT_GROUP_POLL_MS, exchangeIds } from "../lib/consult-group";
+import { CONSULT_CONVERSATION_POLL_MS, CONSULT_GROUP_POLL_MS } from "../lib/consult-group";
 import { forPeople } from "../lib/consultations";
 import {
   PHONE_LOOK_MS,
@@ -117,6 +117,7 @@ import type {
   AgentGroupPatch,
   AgentInput,
   AgentLineChange,
+  AgentLookInput,
   AgentMailbox,
   AgentMailboxInput,
   AgentOwnMcpChange,
@@ -166,6 +167,7 @@ import type {
   DmTarget,
   DriveFolder,
   EndpointModel,
+  ExternalAgentInput,
   FileConversation,
   FileConversationRef,
   FirstAgentStartInput,
@@ -593,6 +595,16 @@ function onQueryEvent(cache: QueryCache, hash: string, types: readonly QueryEven
   };
 }
 export const useAuthConfig = () => useQuery(authConfigQuery(useApi()));
+
+/** Who I am to the support chat (`AuthConfig.supportChat`), read once per session: it only changes with who I am. */
+export function useSupportChatIdentity() {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.supportChatIdentity,
+    queryFn: () => api.account.supportChatIdentity(),
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+}
 
 /** When this app started: a `me` from before it is the device's snapshot (`snapshot.ts`), not the server's answer. */
 const STARTED_AT = Date.now();
@@ -1719,6 +1731,27 @@ export function useUpdateAgent(orgId: string, agentId: string) {
       agentChanged(qc, orgId, agentId);
     },
   });
+}
+
+/**
+ * An agent's own image (ADR 0282): `set` sends one (`{ imageBase64, contentType }`), `remove` goes back to its drawn
+ * look. The lists show the saved look at once.
+ */
+export function useAgentImage(orgId: string, agentId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  const saved = ({ appearance }: { appearance: AgentLookInput | null }) => {
+    qc.setQueryData<Agent[]>(keys.agents(orgId), (list) =>
+      list?.map((a) => (a.id === agentId ? { ...a, appearance: appearance ?? undefined } : a)),
+    );
+    agentChanged(qc, orgId, agentId);
+  };
+  const set = useMutation({
+    mutationFn: (image: { imageBase64: string; contentType: string }) => api.agents.setImage(orgId, agentId, image),
+    onSuccess: saved,
+  });
+  const remove = useMutation({ mutationFn: () => api.agents.removeImage(orgId, agentId), onSuccess: saved });
+  return { set, remove };
 }
 
 /** Confirms a step of a new agent's setup checklist (ADR 0155 §2); the agent lists show it at once. */
@@ -5083,11 +5116,12 @@ const consultationQuery = (
   orgId: string,
   channelId: string,
   consultationId: string | null,
+  whole = false,
 ) => ({
-  queryKey: keys.consultation(orgId, channelId, consultationId ?? ""),
+  queryKey: [...keys.consultation(orgId, channelId, consultationId ?? ""), ...(whole ? ["whole"] : [])],
   // The relay line the server opens a mention to an agent outside the conversation with is the agent's, not people's.
   queryFn: async () => {
-    const talk = await api.agents.consultation(orgId, channelId, consultationId ?? "");
+    const talk = await api.agents.consultation(orgId, channelId, consultationId ?? "", whole);
     return talk && { ...talk, ...forPeople(talk) };
   },
   enabled: consultationId !== null,
@@ -5100,36 +5134,25 @@ export const useConsultationConversation = (orgId: string, channelId: string, co
   return useQuery(consultationQuery(api, orgId, channelId, consultationId));
 };
 
-/** Stable, so `useQueries` keeps the same list while no conversation changed. */
-const messagesOfTalks = (results: { data?: { messages: Message[] } | null }[]) =>
-  results.flatMap((r) => r.data?.messages ?? []);
-
 /**
- * What a pair row opens: the question's own conversation (`useConsultationConversation`) with the rest of its
- * exchange (`exchangeIds`: the other questions and hand-offs between the same two agents its row stands for), one
- * conversation, oldest first.
+ * What a talk row opens: its own exchange (`useConsultationConversation`), and, once asked for (`whole`), the two
+ * agents' other questions from this conversation around it. `own`: the ids of the exchange's messages among them.
  */
-export const useExchangeConversation = (orgId: string, channelId: string, consultationId: string | null) => {
+export const useExchangeConversation = (
+  orgId: string,
+  channelId: string,
+  consultationId: string | null,
+  whole = false,
+) => {
   const api = useApi();
-  const own = useConsultationConversation(orgId, channelId, consultationId);
-  const list = useConsultations(orgId, channelId, consultationId !== null);
-  const others = useMemo(
-    () => (consultationId ? exchangeIds(list.data ?? [], consultationId).filter((id) => id !== consultationId) : []),
-    [list.data, consultationId],
-  );
-  const rest = useQueries({
-    queries: others.map((id) => consultationQuery(api, orgId, channelId, id)),
-    combine: messagesOfTalks,
+  const exchange = useConsultationConversation(orgId, channelId, consultationId);
+  const all = useQuery({
+    ...consultationQuery(api, orgId, channelId, consultationId, true),
+    enabled: whole && consultationId !== null,
   });
-  const data = useMemo(() => {
-    if (!own.data || rest.length === 0) return own.data;
-    const byId = new Map([...own.data.messages, ...rest].map((m) => [m.id, m]));
-    return {
-      ...own.data,
-      messages: [...byId.values()].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)),
-    };
-  }, [own.data, rest]);
-  return { ...own, data };
+  const own = useMemo(() => new Set(exchange.data?.messages.map((m) => m.id)), [exchange.data]);
+  const messages = (whole && all.data?.messages) || exchange.data?.messages;
+  return { ...exchange, messages, own, all };
 };
 
 export const useRoster = (orgId: string, channelId: string, enabled = true) => {
@@ -10150,6 +10173,51 @@ export function useIntegrationAppActions(orgId: string) {
       ...silent,
     }),
     remove: useMutation({ mutationFn: (appId: string) => api.integrationApps.remove(orgId, appId), ...silent }),
+  };
+}
+
+/** Settings › External agents (ADR 0281): the ones the person manages, and the MCP address they connect to. */
+export const useExternalAgents = (orgId: string, enabled = true) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.externalAgents(orgId),
+    queryFn: () => api.externalAgents.list(orgId),
+    enabled,
+  });
+};
+
+/** Make an external agent, set its webhook, make or revoke its token, disconnect an app: the list and agents refresh. */
+export function useExternalAgentActions(orgId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  const done = () => {
+    void qc.invalidateQueries({ queryKey: keys.externalAgents(orgId) });
+    void qc.invalidateQueries({ queryKey: keys.agents(orgId) });
+  };
+  const silent = { meta: { silent: true }, onSuccess: done };
+  return {
+    create: useMutation({
+      mutationFn: (input: ExternalAgentInput) => api.externalAgents.create(orgId, input),
+      ...silent,
+    }),
+    setWebhook: useMutation({
+      mutationFn: (v: { agentId: string; webhookUrl: string | null; webhookKey?: string | null }) =>
+        api.externalAgents.setWebhook(orgId, v.agentId, {
+          webhookUrl: v.webhookUrl,
+          ...(v.webhookKey ? { webhookKey: v.webhookKey } : {}),
+        }),
+      ...silent,
+    }),
+    newToken: useMutation({ mutationFn: (agentId: string) => api.externalAgents.newToken(orgId, agentId), ...silent }),
+    revokeToken: useMutation({
+      mutationFn: (agentId: string) => api.externalAgents.revokeToken(orgId, agentId),
+      ...silent,
+    }),
+    disconnect: useMutation({
+      mutationFn: (v: { agentId: string; grantId: string }) =>
+        api.externalAgents.disconnect(orgId, v.agentId, v.grantId),
+      ...silent,
+    }),
   };
 }
 

@@ -1,0 +1,589 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { createHash, createHmac, randomBytes } from "node:crypto";
+import { and, eq, schema } from "@agenteschat/db";
+import { insertMessage } from "@agenteschat/engine";
+import { authorize, mcp, pkce, registerClient, requestIdOf, token } from "./ai-apps";
+import { browser, createTestServer, joinByInvitation, ORIGIN, seedOrg, signUp, type TestServer } from "./harness";
+
+/** External agents (ADR 0281): made in Settings, woken by mentions, DMs and thread replies, working through `/mcp`. */
+
+interface Hit {
+  url: string;
+  headers: Record<string, string>;
+  body: string;
+}
+
+/** A fake outside world: every POST recorded; a verification echoed unless told otherwise. */
+function fakeOutside() {
+  const hits: Hit[] = [];
+  const state = { echo: true, status: 200 };
+  const fetchFake = Object.assign(
+    async (input: string | URL | Request, init: RequestInit = {}) => {
+      const url = String(input instanceof Request ? input.url : input);
+      const headers = Object.fromEntries(new Headers(init.headers).entries());
+      const body = String(init.body ?? "");
+      hits.push({ url, headers, body });
+      const parsed = JSON.parse(body) as { type?: string; challenge?: string };
+      if (parsed.type === "verification")
+        return Response.json(state.echo ? { challenge: parsed.challenge } : { ok: true }, { status: 200 });
+      return new Response("ok", { status: state.status });
+    },
+    { preconnect: () => {} },
+  ) as typeof globalThis.fetch;
+  return { fetch: fetchFake, hits, state };
+}
+
+let t: TestServer;
+let outside: ReturnType<typeof fakeOutside>;
+afterEach(() => t?.close());
+
+async function start() {
+  outside = fakeOutside();
+  t = await createTestServer({
+    reply: () => ({ chunks: ["A model answered."] }),
+    resolveHost: async () => ["93.184.215.14"],
+    externalFetch: outside.fetch,
+  });
+}
+
+type Made = {
+  externalAgent: { agent: { id: string; handle: string; external?: boolean }; tokenHint: string | null };
+  token: string;
+};
+
+async function setup(webhook?: { webhookUrl: string; webhookKey: string }) {
+  await start();
+  const b = browser(t);
+  await signUp(b, "owner@example.com");
+  const seeded = await seedOrg(b);
+  const res = await b(`/api/app/organizations/${seeded.orgId}/external-agents`, {
+    json: { name: "Grok", handle: "grok", ...webhook },
+  });
+  expect(res.status).toBe(201);
+  const made = (await res.json()) as Made;
+  const agentId = made.externalAgent.agent.id;
+  await b(`/api/app/organizations/${seeded.orgId}/channels/${seeded.channelId}/members`, { json: { agentId } });
+  const post = async (body: string, threadId?: string) => {
+    const r = await b(`/api/app/organizations/${seeded.orgId}/channels/${seeded.channelId}/messages`, {
+      json: { body, ...(threadId ? { threadId } : {}) },
+    });
+    expect(r.status).toBe(201);
+    return (await r.json()) as { id: string };
+  };
+  return { b, ...seeded, made, agentId, post };
+}
+
+let rpc = 0;
+async function call(bearer: string, name: string, args: Record<string, unknown> = {}) {
+  const res = await mcp(t, bearer, {
+    jsonrpc: "2.0",
+    id: ++rpc,
+    method: "tools/call",
+    params: { name, arguments: args },
+  });
+  const json = (await res.json()) as {
+    // biome-ignore lint/suspicious/noExplicitAny: a tool's data, read loosely in tests
+    result?: { isError?: boolean; content: { text: string }[]; structuredContent?: Record<string, any> };
+  };
+  if (!json.result) throw new Error(`${name}: ${res.status} ${JSON.stringify(json)}`);
+  const text = json.result.content.map((c) => c.text).join("\n");
+  return { isError: json.result.isError === true, text, data: json.result.structuredContent ?? {} };
+}
+
+const META = {
+  "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+  "io.modelcontextprotocol/clientInfo": { name: "openai-mcp", version: "1.0.0" },
+  "io.modelcontextprotocol/clientCapabilities": {},
+};
+
+/** A 2026 request as ChatGPT sends it: the protocol header, no `Mcp-Name`. */
+async function modern(bearer: string, method: string, params: Record<string, unknown> = {}) {
+  const res = await mcp(
+    t,
+    bearer,
+    { jsonrpc: "2.0", id: ++rpc, method, params: { ...params, _meta: META } },
+    { "mcp-protocol-version": "2026-07-28", "mcp-method": method, "user-agent": "openai-mcp/1.0.0" },
+  );
+  return (await res.json()) as {
+    result?: Record<string, unknown>;
+    error?: { code: number; data?: { reason?: string } };
+  };
+}
+
+const newSecret = () => `whsec_${randomBytes(32).toString("base64")}`;
+const HOOK = "https://hooks.example.com/webhook/mcp-events/abc";
+
+const verifies = (hit: Hit, secret: string) => {
+  const key = Buffer.from(secret.slice(6), "base64");
+  const expected = createHmac("sha256", key)
+    .update(`${hit.headers["webhook-id"]}.${hit.headers["webhook-timestamp"]}.${hit.body}`)
+    .digest("base64");
+  return (hit.headers["webhook-signature"] ?? "").split(" ").includes(`v1,${expected}`);
+};
+
+describe("Settings › External agents", () => {
+  test("an admin makes one: an agent like any other, its token shown once", async () => {
+    const { b, orgId, made, agentId } = await setup();
+    expect(made.token).toMatch(/^agx_/);
+    expect(made.externalAgent.agent.external).toBe(true);
+    const list = await (await b(`/api/app/organizations/${orgId}/external-agents`)).json();
+    expect(JSON.stringify(list)).not.toContain(made.token);
+    expect(list).toMatchObject({ mcpUrl: `${ORIGIN}/mcp`, externalAgents: [{ agent: { id: agentId } }] });
+    const agents = (await (await b(`/api/app/organizations/${orgId}/agents`)).json()) as {
+      agents: { id: string; external?: boolean }[];
+    };
+    expect(agents.agents.find((a) => a.id === agentId)?.external).toBe(true);
+  });
+
+  test("a member who doesn't manage agents can't make or see one", async () => {
+    const { b, orgId } = await setup();
+    const other = await joinByInvitation(t, b, orgId, "bia@example.com");
+    const made = await other(`/api/app/organizations/${orgId}/external-agents`, {
+      json: { name: "X", handle: "xbot" },
+    });
+    expect(made.status).toBe(403);
+    const list = (await (await other(`/api/app/organizations/${orgId}/external-agents`)).json()) as {
+      externalAgents: unknown[];
+    };
+    expect(list.externalAgents).toEqual([]);
+  });
+
+  test("the webhook key is stored sealed and never shown; a webhook without a key is refused", async () => {
+    const { b, orgId, agentId } = await setup();
+    const bare = await b(`/api/app/organizations/${orgId}/external-agents/${agentId}/webhook`, {
+      method: "PUT",
+      json: { webhookUrl: "https://bot.example.com/routines/1" },
+    });
+    expect(bare.status).toBe(400);
+    const res = await b(`/api/app/organizations/${orgId}/external-agents/${agentId}/webhook`, {
+      method: "PUT",
+      json: { webhookUrl: "https://bot.example.com/routines/1", webhookKey: "Bearer key-that-is-secret-1234" },
+    });
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).not.toContain("key-that-is-secret");
+    expect(JSON.parse(text).webhook).toMatchObject({ url: "https://bot.example.com/routines/1", keyHint: "1234" });
+    const [row] = await t.db.select().from(schema.externalAgents).where(eq(schema.externalAgents.agentId, agentId));
+    expect(row?.webhookKeyCiphertext).not.toContain("key-that-is-secret");
+  });
+
+  test("revoking its token stops it at once", async () => {
+    const { b, orgId, agentId, made } = await setup();
+    expect((await call(made.token, "get_identity")).isError).toBe(false);
+    await b(`/api/app/organizations/${orgId}/external-agents/${agentId}/token`, { method: "DELETE" });
+    const res = await mcp(t, made.token, { jsonrpc: "2.0", id: 1, method: "tools/list" });
+    expect(res.status).toBe(401);
+  });
+});
+
+describe("wakes", () => {
+  test("a mention hands off at once: no model runs, the wake goes to its webhook with the bearer key", async () => {
+    const { post, agentId, orgId } = await setup({
+      webhookUrl: "https://bot.example.com/routines/1",
+      webhookKey: "grok-key-0001",
+    });
+    const asked = await post("@grok what ships today?");
+    await t.drain();
+    const [run] = await t.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.agentId, agentId));
+    expect(run?.status).toBe("done");
+    expect(run?.turns).toBe(0);
+    const replies = await t.db.select().from(schema.messages).where(eq(schema.messages.authorAgentId, agentId));
+    expect(replies).toHaveLength(0);
+    const [wake] = await t.db
+      .select()
+      .from(schema.externalAgentWakes)
+      .where(eq(schema.externalAgentWakes.agentId, agentId));
+    expect(wake).toMatchObject({ messageId: asked.id, reason: "mention", orgId });
+    const hit = outside.hits.find((h) => h.url === "https://bot.example.com/routines/1");
+    expect(hit?.headers.authorization).toBe("Bearer grok-key-0001");
+    const body = JSON.parse(hit?.body ?? "{}");
+    expect(body).toMatchObject({
+      type: "agent.wake",
+      agent: { id: agentId, handle: "grok" },
+      wake: { message_id: asked.id, reason: "mention", untrusted_snippet: "@grok what ships today?" },
+      mcp_url: `${ORIGIN}/mcp`,
+    });
+  });
+
+  test("a message nobody mentions is never routed to it", async () => {
+    const { post, agentId } = await setup();
+    await post("good morning everyone");
+    await t.drain();
+    const wakes = await t.db
+      .select()
+      .from(schema.externalAgentWakes)
+      .where(eq(schema.externalAgentWakes.agentId, agentId));
+    expect(wakes).toHaveLength(0);
+  });
+
+  test("a DM wakes it; a person's reply in a thread it answered in wakes it again", async () => {
+    const { b, orgId, agentId, made, post } = await setup();
+    const dm = (await (await b(`/api/app/organizations/${orgId}/dms`, { json: { agentId } })).json()) as {
+      channelId: string;
+    };
+    const hi = (await (
+      await b(`/api/app/organizations/${orgId}/channels/${dm.channelId}/messages`, { json: { body: "hi there" } })
+    ).json()) as { id: string };
+    const asked = await post("@grok can you check the build?");
+    await t.drain();
+    const answered = await call(made.token, "reply_to_message", { message_id: asked.id, text: "Looking now." });
+    expect(answered.isError).toBe(false);
+    const thanks = await post("thanks, and the tests?", asked.id);
+    await t.drain();
+    const wakes = await t.db
+      .select({ messageId: schema.externalAgentWakes.messageId, reason: schema.externalAgentWakes.reason })
+      .from(schema.externalAgentWakes)
+      .where(eq(schema.externalAgentWakes.agentId, agentId));
+    // Each by its message: the DM and the channel are handed off by separate runs, in no set order.
+    const reasonOf = new Map(wakes.map((w) => [w.messageId, w.reason]));
+    expect(wakes).toHaveLength(3);
+    expect(reasonOf.get(hi.id)).toBe("dm");
+    expect(reasonOf.get(asked.id)).toBe("mention");
+    expect(reasonOf.get(thanks.id)).toBe("thread");
+  });
+});
+
+describe("/mcp as the agent", () => {
+  test("its own tools: the inbox, the thread, a reply in the thread as itself, once per key", async () => {
+    const { made, post, agentId } = await setup();
+    const list = (await (await mcp(t, made.token, { jsonrpc: "2.0", id: 1, method: "tools/list" })).json()) as {
+      result: { tools: { name: string }[] };
+    };
+    expect(list.result.tools.map((x) => x.name).sort()).toEqual(
+      [
+        "get_identity",
+        "list_channels",
+        "post_message",
+        "read_conversation",
+        "read_inbox",
+        "read_thread",
+        "reply_to_message",
+      ].sort(),
+    );
+    const asked = await post("@grok summarize the launch plan");
+    await t.drain();
+    const inbox = await call(made.token, "read_inbox");
+    expect(inbox.data.wakes).toHaveLength(1);
+    expect(inbox.data.wakes[0]).toMatchObject({ message_id: asked.id, reason: "mention" });
+    // Someone else's words come back fenced, never as the tool's own text.
+    expect(inbox.text).toContain("BEGIN MESSAGE");
+    const thread = await call(made.token, "read_thread", { message_id: asked.id });
+    expect(thread.data.message.id).toBe(asked.id);
+    const key = inbox.data.wakes[0].wake_id;
+    await call(made.token, "reply_to_message", {
+      message_id: asked.id,
+      text: "Plan: ship Friday.",
+      idempotency_key: key,
+    });
+    const again = await call(made.token, "reply_to_message", {
+      message_id: asked.id,
+      text: "Plan: ship Friday.",
+      idempotency_key: key,
+    });
+    expect(again.data.duplicate).toBe(true);
+    const mine = await t.db.select().from(schema.messages).where(eq(schema.messages.authorAgentId, agentId));
+    expect(mine).toHaveLength(1);
+    expect(mine[0]).toMatchObject({ threadId: asked.id, authorType: "agent", body: "Plan: ship Friday." });
+  });
+
+  test("a personal agent's cards stay out of external threads, inboxes and replies", async () => {
+    const { b, orgId, channelId, agentId, made, post } = await setup();
+    const res = await b(`/api/app/organizations/${orgId}/agents`, {
+      json: { name: "Private Research", handle: "private-research", scope: "personal" },
+    });
+    expect(res.status).toBe(201);
+    const { id: personalId } = (await res.json()) as { id: string };
+    const root = await post("Starting the shared discussion.");
+    const add = (body: string, meta?: Record<string, unknown>) =>
+      insertMessage(t.db, {
+        orgId,
+        channelId,
+        threadId: root.id,
+        author: { type: "agent", agentId: personalId, runId: null, hop: 1, stretchId: null },
+        body,
+        meta,
+      });
+    const card = await add("Private action details", { questionId: crypto.randomUUID() });
+    const answer = await add("A visible reply");
+    await t.db.insert(schema.externalAgentWakes).values({
+      orgId,
+      agentId,
+      messageId: card.id,
+      channelId,
+      threadRootId: root.id,
+      reason: "mention",
+      seq: 1,
+      hop: 1,
+      stretchId: root.id,
+    });
+    expect((await call(made.token, "read_inbox")).data.wakes).toEqual([]);
+    expect((await call(made.token, "read_thread", { message_id: card.id })).isError).toBe(true);
+    expect((await call(made.token, "reply_to_message", { message_id: card.id, text: "Got it." })).isError).toBe(true);
+    const hiddenRoot = await insertMessage(t.db, {
+      orgId,
+      channelId,
+      author: { type: "agent", agentId: personalId, runId: null, hop: 1, stretchId: null },
+      body: "Private top-level card",
+      meta: { questionId: crypto.randomUUID() },
+    });
+    const after = (thread_root_id: string) =>
+      call(made.token, "post_message", { conversation_id: channelId, thread_root_id, text: "Got it." });
+    expect((await after(hiddenRoot.id)).isError).toBe(true);
+    const visible = await call(made.token, "read_thread", { message_id: root.id });
+    expect(visible.data.replies.map((m: { id: string }) => m.id)).toEqual([answer.id]);
+    expect((await after(root.id)).isError).toBe(false);
+  });
+
+  test("it reads and posts only where it is a member", async () => {
+    const { b, orgId, made } = await setup();
+    const other = (await (
+      await b(`/api/app/organizations/${orgId}/channels`, { json: { name: "secret-plans" } })
+    ).json()) as { id: string };
+    const read = await call(made.token, "read_conversation", { conversation_id: other.id });
+    expect(read.isError).toBe(true);
+    const posted = await call(made.token, "post_message", { conversation_id: other.id, text: "hello" });
+    expect(posted.isError).toBe(true);
+  });
+});
+
+describe("MCP events (SEP-3415), as ChatGPT uses them", () => {
+  test("discover declares both capabilities; events/list has agent.wake by webhook", async () => {
+    const { made } = await setup();
+    const discover = await modern(made.token, "server/discover");
+    const caps = (discover.result as { capabilities: Record<string, unknown> }).capabilities;
+    expect(caps.events).toEqual({});
+    expect(caps.extensions).toMatchObject({ "io.modelcontextprotocol/events": {} });
+    const listed = await modern(made.token, "events/list");
+    expect(listed.result).toMatchObject({ events: [{ name: "agent.wake", delivery: ["webhook"] }] });
+  });
+
+  test("subscribe verifies the endpoint, a mention is delivered signed, and the eventId is the webhook-id", async () => {
+    const { made, post } = await setup();
+    const secret = newSecret();
+    const params = {
+      name: "agent.wake",
+      arguments: {},
+      delivery: { mode: "webhook", url: HOOK, secret },
+      cursor: null,
+    };
+    const sub = await modern(made.token, "events/subscribe", params);
+    expect(sub.error).toBeUndefined();
+    const result = sub.result as { id: string; refreshBefore: string; cursor: null };
+    expect(result.id).toMatch(/^sub_[0-9a-f]{32}$/);
+    // No ttlMs: an hour.
+    expect(new Date(result.refreshBefore).getTime() - Date.now()).toBeGreaterThan(59 * 60_000);
+    const verification = outside.hits.find((h) => JSON.parse(h.body).type === "verification");
+    expect(verification && verifies(verification, secret)).toBe(true);
+    // Idempotent: the same key is the same subscription, refreshed, with no new challenge.
+    const again = await modern(made.token, "events/subscribe", params);
+    expect((again.result as { id: string }).id).toBe(result.id);
+    expect(outside.hits.filter((h) => JSON.parse(h.body).type === "verification")).toHaveLength(1);
+
+    const asked = await post("@grok are you there?");
+    await t.drain();
+    const delivered = outside.hits.find((h) => h.url === HOOK && JSON.parse(h.body).name === "agent.wake");
+    expect(delivered).toBeDefined();
+    const hit = delivered as Hit;
+    const body = JSON.parse(hit.body);
+    expect(body.eventId).toMatch(/^evt_[A-Za-z0-9_-]+$/);
+    expect(hit.headers["webhook-id"]).toBe(body.eventId);
+    expect(hit.headers["x-mcp-subscription-id"]).toBe(result.id);
+    expect(verifies(hit, secret)).toBe(true);
+    expect(body.data).toMatchObject({ message_id: asked.id, reason: "mention" });
+  });
+
+  test("an endpoint that doesn't echo the challenge, a bad secret or plain http are refused", async () => {
+    const { made } = await setup();
+    outside.state.echo = false;
+    const failed = await modern(made.token, "events/subscribe", {
+      name: "agent.wake",
+      arguments: {},
+      delivery: { mode: "webhook", url: HOOK, secret: newSecret() },
+    });
+    expect(failed.error).toMatchObject({ code: -32027, data: { reason: "challenge_failed" } });
+    const badSecret = await modern(made.token, "events/subscribe", {
+      name: "agent.wake",
+      arguments: {},
+      delivery: { url: HOOK, secret: "whsec_short" },
+    });
+    expect(badSecret.error?.code).toBe(-32602);
+    const http = await modern(made.token, "events/subscribe", {
+      name: "agent.wake",
+      arguments: {},
+      delivery: { url: "http://hooks.example.com/x", secret: newSecret() },
+    });
+    expect(http.error?.code).toBe(-32602);
+    const unknown = await modern(made.token, "events/subscribe", {
+      name: "message.created",
+      arguments: {},
+      delivery: { url: HOOK, secret: newSecret() },
+    });
+    expect(unknown.error?.code).toBe(-32023);
+    expect(await t.db.select().from(schema.mcpEventSubscriptions)).toHaveLength(0);
+  });
+
+  test("a 410 is not tried again; unsubscribe ends delivery", async () => {
+    const { made, post } = await setup();
+    const params = { name: "agent.wake", arguments: {}, delivery: { url: HOOK, secret: newSecret() } };
+    await modern(made.token, "events/subscribe", params);
+    outside.state.status = 410;
+    await post("@grok one");
+    await t.drain();
+    const jobs = await t.db
+      .select({ status: schema.outbox.status })
+      .from(schema.outbox)
+      .where(eq(schema.outbox.kind, "mcp_event.deliver"));
+    expect(jobs.map((j) => j.status)).toEqual(["failed"]);
+    const gone = await modern(made.token, "events/unsubscribe", { ...params, delivery: { url: HOOK } });
+    expect(gone.error).toBeUndefined();
+    const before = outside.hits.length;
+    outside.state.status = 200;
+    await post("@grok two");
+    await t.drain();
+    expect(outside.hits.length).toBe(before);
+  });
+});
+
+describe("the consent screen, as an external agent", () => {
+  async function connectAs(b: ReturnType<typeof browser>, orgId: string, agentId: string) {
+    const redirectUri = "https://chatgpt.com/connector_platform_oauth_redirect";
+    const reg = await registerClient(t, { client_name: "ChatGPT", redirect_uris: [redirectUri] });
+    const clientId = ((await reg.json()) as { client_id: string }).client_id;
+    const { verifier, challenge } = pkce();
+    const { location } = await authorize(t, {
+      client_id: clientId,
+      redirect_uri: redirectUri,
+      response_type: "code",
+      code_challenge: challenge,
+      code_challenge_method: "S256",
+      state: "s",
+      resource: `${ORIGIN}/mcp`,
+    });
+    const req = requestIdOf(location);
+    const view = (await (await b(`/api/app/authorize/${req}`)).json()) as {
+      workspaces: { id: string; externalAgents?: { id: string }[] }[];
+    };
+    // Its own route: a server that predates external agents has none, so it can never connect the person instead.
+    const decided = await b(`/api/app/authorize/${req}/agent`, { json: { orgId, access: "manage", agentId } });
+    return { view, decided, clientId, verifier, redirectUri, req };
+  }
+
+  test("a person who manages it connects an app as the agent: the agent's tools, not the person's", async () => {
+    const { b, orgId, agentId } = await setup();
+    const { view, decided, clientId, verifier, redirectUri } = await connectAs(b, orgId, agentId);
+    expect(view.workspaces.find((w) => w.id === orgId)?.externalAgents?.map((a) => a.id)).toEqual([agentId]);
+    expect(decided.status).toBe(200);
+    const code = new URL(((await decided.json()) as { redirectTo: string }).redirectTo).searchParams.get("code") ?? "";
+    const { json } = await token(t, {
+      grant_type: "authorization_code",
+      code,
+      code_verifier: verifier,
+      client_id: clientId,
+      redirect_uri: redirectUri,
+    });
+    const access = String(json.access_token);
+    // Never `manage` for an agent's connection.
+    expect(String(json.scope)).toBe("read write");
+    const me = await call(access, "get_identity");
+    expect(me.data.agent).toMatchObject({ id: agentId, handle: "grok" });
+    const tools = (await (await mcp(t, access, { jsonrpc: "2.0", id: 1, method: "tools/list" })).json()) as {
+      result: { tools: { name: string }[] };
+    };
+    expect(tools.result.tools.map((x) => x.name)).not.toContain("send_to_agent");
+    // It is the agent's connection, not one of the person's AI apps.
+    const apps = (await (await b(`/api/app/organizations/${orgId}/apps`)).json()) as { apps: unknown[] };
+    expect(apps.apps).toHaveLength(0);
+    const ext = (await (await b(`/api/app/organizations/${orgId}/external-agents/${agentId}`)).json()) as {
+      connections: { name: string }[];
+    };
+    expect(ext.connections).toHaveLength(1);
+  });
+
+  test("its codes and tokens are the agent's own: a server without external agents can't take them as the person's", async () => {
+    const { b, orgId, agentId } = await setup();
+    const { decided, clientId, verifier, redirectUri } = await connectAs(b, orgId, agentId);
+    const code = new URL(((await decided.json()) as { redirectTo: string }).redirectTo).searchParams.get("code") ?? "";
+    const { json } = await token(t, {
+      grant_type: "authorization_code",
+      code,
+      code_verifier: verifier,
+      client_id: clientId,
+      redirect_uri: redirectUri,
+    });
+    const access = String(json.access_token);
+    const refresh = String(json.refresh_token);
+    expect(code.startsWith("agxc_")).toBe(true);
+    expect(access.startsWith("agxa_")).toBe(true);
+    expect(refresh.startsWith("agxf_")).toBe(true);
+    // A rolled-back server checks the person's prefixes and looks codes and tokens up by the plain sha256 of whatever
+    // string it is sent: 64 hex characters, which an agent's stored hash never is, so no input finds them (not the
+    // code itself, nor any transformation of it a client could send).
+    const plain = (raw: string) => createHash("sha256").update(raw).digest("hex");
+    for (const raw of [access, refresh]) {
+      expect(raw.startsWith("aga_") || raw.startsWith("agf_") || raw.startsWith("agp_")).toBe(false);
+      for (const sent of [raw, `external-agent\0${raw}`]) {
+        const found = await t.db
+          .select()
+          .from(schema.appTokens)
+          .where(eq(schema.appTokens.tokenHash, plain(sent)));
+        expect(found).toHaveLength(0);
+      }
+    }
+    for (const sent of [code, `external-agent\0${code}`]) {
+      const byCode = await t.db
+        .select()
+        .from(schema.oauthAppRequests)
+        .where(eq(schema.oauthAppRequests.codeHash, plain(sent)));
+      expect(byCode).toHaveLength(0);
+    }
+    const stored = [
+      ...(await t.db.select({ h: schema.oauthAppRequests.codeHash }).from(schema.oauthAppRequests)).map((r) => r.h),
+      ...(await t.db.select({ h: schema.appTokens.tokenHash }).from(schema.appTokens)).map((r) => r.h),
+    ].filter((h): h is string => !!h);
+    expect(stored.length).toBeGreaterThanOrEqual(3);
+    for (const h of stored) expect(h).not.toMatch(/^[0-9a-f]{64}$/);
+    // This server still takes them, as the agent; a refresh keeps the agent's prefixes.
+    expect((await call(access, "get_identity")).data.agent).toMatchObject({ id: agentId });
+    const refreshed = await token(t, { grant_type: "refresh_token", refresh_token: refresh, client_id: clientId });
+    expect(String(refreshed.json.access_token).startsWith("agxa_")).toBe(true);
+    expect(String(refreshed.json.refresh_token).startsWith("agxf_")).toBe(true);
+    // A person's prefix on an agent's token is no token at all.
+    const disguised = `aga_${access.slice("agxa_".length)}`;
+    expect((await mcp(t, disguised, { jsonrpc: "2.0", id: 1, method: "tools/list" })).status).toBe(401);
+  });
+
+  test("the person's route never takes an agent: a stale page that names one is refused, not connected as the person", async () => {
+    const { b, orgId, agentId } = await setup();
+    const redirectUri = "https://chatgpt.com/connector_platform_oauth_redirect";
+    const reg = await registerClient(t, { client_name: "ChatGPT", redirect_uris: [redirectUri] });
+    const clientId = ((await reg.json()) as { client_id: string }).client_id;
+    const { challenge } = pkce();
+    const { location } = await authorize(t, {
+      client_id: clientId,
+      redirect_uri: redirectUri,
+      response_type: "code",
+      code_challenge: challenge,
+      code_challenge_method: "S256",
+      state: "s",
+      resource: `${ORIGIN}/mcp`,
+    });
+    const req = requestIdOf(location);
+    const stale = await b(`/api/app/authorize/${req}`, { json: { decision: "allow", orgId, agentId } });
+    expect(stale.status).toBe(400);
+    const grants = await t.db.select().from(schema.appGrants).where(eq(schema.appGrants.orgId, orgId));
+    expect(grants).toHaveLength(0);
+  });
+
+  test("a member who doesn't manage it can't connect as it", async () => {
+    const { b, orgId, agentId } = await setup();
+    const other = await joinByInvitation(t, b, orgId, "bia@example.com");
+    const { view, decided } = await connectAs(other, orgId, agentId);
+    expect(view.workspaces.find((w) => w.id === orgId)?.externalAgents).toBeUndefined();
+    expect(decided.status).toBe(403);
+    const grants = await t.db
+      .select()
+      .from(schema.appGrants)
+      .where(and(eq(schema.appGrants.orgId, orgId), eq(schema.appGrants.agentId, agentId)));
+    expect(grants).toHaveLength(0);
+  });
+});
