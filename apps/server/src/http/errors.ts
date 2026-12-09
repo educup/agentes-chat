@@ -75,6 +75,16 @@ export function issueParams(
 export function validationHook<E extends Env>(): Hook<unknown, E, string, unknown> {
   return (result, c) => {
     if (!result.success) {
+      if (
+        result.target === "json" &&
+        result.error.issues.some(({ path }) => {
+          const field = path[0] === "endpoint" ? path.slice(1) : path;
+          return (
+            field.length === 3 && field[0] === "models" && typeof field[1] === "number" && field[2] === "contextWindow"
+          );
+        })
+      )
+        return apiError(c, 400, "endpoint.context_window", "Use a valid context window in tokens.");
       const message = result.error.issues
         .map((i) => `${i.path.length > 0 ? i.path.join(".") : "body"}: ${i.message}`)
         .join(". ");

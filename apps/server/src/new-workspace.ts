@@ -1,6 +1,6 @@
 import type { Config } from "@agenteschat/config";
 import type { Database } from "@agenteschat/db";
-import { addHostComputer, createOrganization, needsWorkspaceAllowance } from "@agenteschat/engine";
+import { addHostComputer, createOrganization } from "@agenteschat/engine";
 import { workspacePolicy } from "./auth";
 
 /**
@@ -15,7 +15,7 @@ export async function newWorkspace(
 ) {
   const made = await createOrganization(db, userId, input, {
     holdForPayment: config.BILLING_HOLD_NEW_WORKSPACES,
-    needsAllowance: await needsWorkspaceAllowance(db, userId, workspacePolicy(config)),
+    policy: workspacePolicy(config),
     onboarding: true,
   });
   if (!made.existing && config.HOST_COMPUTER_TOKEN) await addHostComputer(db, made.organization.id);

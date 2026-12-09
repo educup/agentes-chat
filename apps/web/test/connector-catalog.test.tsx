@@ -576,7 +576,7 @@ describe("the connect flow: conectar → conectado; Ajustar → o que faz → qu
     await settle(4);
     // An admin: their own app is the way in, opened with the refusal on top.
     expect(flow.textContent).toContain(
-      "Linear só deixa entrar apps que aprovou, e o agentes.chat ainda não foi aprovado. Dá para conectar com um app seu lá.",
+      "Linear só deixa entrar apps que aprovou, e o EducUp Chat ainda não foi aprovado. Dá para conectar com um app seu lá.",
     );
     // Under our words, the server's: which one refused and why.
     expect(flow.querySelector(".cflow__said")?.textContent).toBe(

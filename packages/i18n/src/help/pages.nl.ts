@@ -988,6 +988,21 @@ export const helpNl: Partial<Record<HelpSlug, HelpDocument>> = {
         ],
       },
       {
+        id: "manual",
+        heading: "Handmatige instelling, webhook-authenticatie en testwekoproepen",
+        blocks: [
+          "**Handmatig / algemeen** werkt met elke MCP-client of webhook-ontvanger. Het toont het `/mcp`-adres, hoe de agent inlogt (OAuth als de agent, of zijn token) en het JSON Schema van de wekoproep op `/api/external-agents/wake.schema.json`. Een webhook stuurt de standaard-JSON van de wekoproep, of een eigen body met `{{agent}}`, `{{wake_id}}`, `{{message_id}}`, `{{snippet}}`, `{{mcp_url}}`, `{{instructions}}` binnen de JSON-strings.",
+          {
+            list: [
+              "**Bearer-sleutel**: de sleutel die je plakt gaat mee als `Authorization: Bearer`.",
+              "**Ondertekend (Standard Webhooks)**: agentes.chat maakt een `whsec_`-geheim, dat één keer wordt getoond, en ondertekent elk verzoek met `webhook-id`, `webhook-timestamp` en `webhook-signature`. Een nieuw geheim ondertekent 24 uur lang naast het oude.",
+              "**Eigen header**: een waarde die je plakt, verstuurd onder een headernaam van jou.",
+            ],
+          },
+          "Een sleutel of geheim geldt alleen voor de oorsprong van het adres, de modus en de header waarvoor het gegeven is: de webhook naar een andere oorsprong of modus verplaatsen vraagt om een nieuw. **Testwekoproep sturen**, in het menu van de agent, stuurt een voorbeeldwekoproep met `test: true` via de webhook en elk MCP-eventabonnement, hooguit 5 per minuut, en toont hoe elk hem ontving.",
+        ],
+      },
+      {
         id: "tools",
         heading: "Wat hij kan",
         blocks: [

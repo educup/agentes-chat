@@ -2,8 +2,10 @@ import {
   type ContentBlock,
   contextWindowOf,
   contextWindowWithin,
+  isCustomModel,
   type ModelMessage,
   modelProvider,
+  outputLimitFromWindow,
   type SystemBlock,
   type ToolSpec,
   textOf,
@@ -469,7 +471,9 @@ export async function fitContextWindow(
   // The agent's limit caps what it reads; the output is held back from the model's window, not from that limit.
   const budgetTokens = contextBudgetTokens(
     modelWindow,
-    input.maxOutputTokens,
+    isCustomModel(input.model)
+      ? Math.min(input.maxOutputTokens, outputLimitFromWindow(input.model, modelWindow))
+      : input.maxOutputTokens,
     input.limitTokens && input.limitTokens > 0 ? input.limitTokens : MAX_CONTEXT_TOKENS,
   );
   const estimatedTokens = estimateRequestTokens(input);

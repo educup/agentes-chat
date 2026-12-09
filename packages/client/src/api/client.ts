@@ -124,6 +124,8 @@ import type {
   ChannelInput,
   ChannelMember,
   ChannelOverride,
+  ChatRoutineFilter,
+  ChatRoutinePreview,
   Choices,
   ClientVitalsReport,
   CliFetch,
@@ -169,7 +171,10 @@ import type {
   EndpointStyle,
   ExternalAgent,
   ExternalAgentInput,
+  ExternalAgentsList,
   ExternalAgentWithToken,
+  ExternalTestWakeResult,
+  ExternalWebhookInput,
   FeedbackFile,
   FeedbackInput,
   FeedbackOffer,
@@ -226,6 +231,7 @@ import type {
   IssueProjects,
   IssueStatus,
   IssuesView,
+  JevDecisionModel,
   JevKey,
   JevKeyInput,
   JoinApproval,
@@ -329,6 +335,7 @@ import type {
   RoleMailLoss,
   RosterMember,
   Routine,
+  RoutineEvent,
   RoutineHook,
   RoutineInput,
   RoutinePatch,
@@ -474,6 +481,7 @@ export interface ApiClient {
     decideFeedbackOffer(orgId: string, messageId: string, decision: "send" | "dismiss"): Promise<FeedbackOffer>;
     /** `null` unless I am the installation's owner on a self-hosted server. */
     jev(): Promise<JevKey | null>;
+    jevDecisionModels(): Promise<JevDecisionModel[]>;
     /**
      * A pasted key (TypeSafe's, or OpenRouter's), or the workspace's own OpenRouter key. Checked first:
      * `jev_key_invalid` (422) when it is refused, `jev_key_env` (409) with an env key.
@@ -1026,7 +1034,11 @@ export interface ApiClient {
     endpointModels(
       orgId: string,
       input: { style: EndpointStyle; baseURL: string; apiKey?: string },
-    ): Promise<{ baseURL: string; models: { id: string; label?: string }[]; error?: string }>;
+    ): Promise<{
+      baseURL: string;
+      models: { id: string; label?: string; images?: true; contextWindow?: number }[];
+      error?: string;
+    }>;
     /** Changes an endpoint's models and prices, then tests each again. */
     setEndpointModels(
       orgId: string,
@@ -1449,6 +1461,10 @@ export interface ApiClient {
     ): Promise<{ machineId: string }>;
     denyRequest(orgId: string, requestId: string): Promise<void>;
     decideAccess(orgId: string, requestId: string, decision: "once" | "always" | "no"): Promise<void>;
+    runComputerOutage(
+      orgId: string,
+      runId: string,
+    ): Promise<{ computer: { id: string; name: string; lastSeenAt: string | null } | null }>;
     deviceWait(orgId: string, runId: string, action: "retry" | "stop"): Promise<void>;
     /** Pairs an Android phone with the computer over Wi-Fi: the QR way, or the six-digit `code` and its `address`. */
     startWifiPairing(
@@ -2082,6 +2098,11 @@ export interface ApiClient {
     parseRule(orgId: string, phrase: string, timezone?: string): Promise<RuleInfo>;
     /** A rule → its description, cron and next 5 runs (the picker's sentence). */
     describeRule(orgId: string, rule: ApiRule): Promise<RuleInfo>;
+    /** How many times an in-chat trigger would have fired over the last week (ADR 0284). */
+    chatPreview(
+      orgId: string,
+      input: { agentId: string; event: RoutineEvent; chat: Partial<ChatRoutineFilter> },
+    ): Promise<ChatRoutinePreview>;
     /** Only the changed fields; the answer has the new `nextRunAt`. */
     update(orgId: string, id: string, patch: RoutinePatch): Promise<Routine>;
     /** Soft delete: it stops running and leaves the list. */
@@ -2197,6 +2218,7 @@ export interface ApiClient {
     /** What reaches my devices as a notification in this workspace (ADR 0071 §8). */
     prefs(orgId: string): Promise<NoticePrefs>;
     setPref(orgId: string, category: NoticeCategory, on: boolean): Promise<NoticePrefs>;
+    setMentionsAndRequestsOnly(orgId: string, on: boolean): Promise<NoticePrefs>;
     /** "Pedir a um admin": an inbox row for whoever may do it (`admin_ask`); how many it reached. */
     askAdmins(orgId: string, ask: AdminAsk): Promise<{ sent: number }>;
     /** "Pedir para falar" in a conversation: my own asks and the waiting ones I may decide. */
@@ -2714,13 +2736,21 @@ export interface ApiClient {
    * Their own token (`agx_…`) shows once, in the answer that made it; a webhook's key never comes back.
    */
   externalAgents: {
-    list(orgId: string): Promise<{ mcpUrl: string; externalAgents: ExternalAgent[] }>;
+    list(orgId: string): Promise<ExternalAgentsList>;
     create(orgId: string, input: ExternalAgentInput): Promise<ExternalAgentWithToken>;
+    /** With `webhookSecret` once when the server made a new `hmac` secret (ADR 0281 §5). */
     setWebhook(
       orgId: string,
       agentId: string,
-      input: { webhookUrl?: string | null; webhookKey?: string | null },
-    ): Promise<ExternalAgent>;
+      input: ExternalWebhookInput,
+    ): Promise<ExternalAgent & { webhookSecret?: string }>;
+    /** A new `hmac` signing secret, shown once; the old one signs beside it for 24 hours. */
+    rotateWebhookSecret(
+      orgId: string,
+      agentId: string,
+    ): Promise<{ externalAgent: ExternalAgent; webhookSecret: string }>;
+    /** A test wake through its webhook and event subscriptions (ADR 0281 §5). */
+    testWake(orgId: string, agentId: string): Promise<{ results: ExternalTestWakeResult[] }>;
     newToken(orgId: string, agentId: string): Promise<ExternalAgentWithToken>;
     revokeToken(orgId: string, agentId: string): Promise<ExternalAgent>;
     disconnect(orgId: string, agentId: string, grantId: string): Promise<ExternalAgent>;

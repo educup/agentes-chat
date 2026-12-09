@@ -1,13 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { brandHtml } from "@agenteschat/i18n/brand";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
 import { STORAGE_KEYS } from "../src/lib/storage";
 
-const INDEX = readFileSync(join(import.meta.dir, "../index.html"), "utf8");
+const INDEX = brandHtml(readFileSync(join(import.meta.dir, "../index.html"), "utf8"));
 const NOW = 1_000_000;
 
 /**
@@ -100,7 +101,7 @@ describe("a boot whose files didn't load (index.html)", () => {
     expect(page.reloads()).toBe(0);
     expect(page.alert()?.className).toBe("boot__box");
     expect(page.words()).toEqual([
-      "O agentes.chat não abriu",
+      "O EducUp Chat não abriu",
       "Uma parte do app não carregou. Confira a conexão e recarregue.",
       "Recarregar",
     ]);
@@ -117,7 +118,7 @@ describe("a boot whose files didn't load (index.html)", () => {
       const page = boot({ retried: NOW - 1000, ...env });
       page.fail("script", "src", "/assets/index-4f2a.js");
       expect(page.words()).toEqual([
-        "agentes.chat didn't open",
+        "EducUp Chat didn't open",
         "Part of the app didn't load. Check your connection, then reload.",
         "Reload",
       ]);

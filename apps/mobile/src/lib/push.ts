@@ -120,18 +120,6 @@ export async function iosPushTarget(): Promise<{ appId: string | null; sandbox: 
   return pushTarget(Platform.OS, await provisioningProfile(), Constants.expoConfig);
 }
 
-let tokenUploadOff = false;
-
-/**
- * Builds that asked for an Expo push token left expo-notifications' own token upload on: with it, each launch and
- * each new token would still go to Expo's servers. Turned off once per launch (ADR 0178: nothing goes to Expo).
- */
-async function stopTokenUpload() {
-  if (tokenUploadOff) return;
-  tokenUploadOff = true;
-  await Notifications.setAutoServerRegistrationEnabledAsync(false).catch(() => {});
-}
-
 interface Registration {
   ask: boolean;
   locale: string;
@@ -179,7 +167,6 @@ async function register({ ask, locale, token: given }: Registration): Promise<bo
     permission = s?.granted ? "granted" : "denied";
   }
   if (permission !== "granted") return false;
-  void stopTokenUpload();
   const token = given ?? (await phoneToken());
   if (!token) return false;
   const target = pushTarget(Platform.OS, await provisioningProfile(), Constants.expoConfig);

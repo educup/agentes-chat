@@ -14,6 +14,7 @@ import {
 import { seesFactsOnly } from "@agenteschat/client/lib/agent-facts";
 import { type WorkLine, workLine, workLineText } from "@agenteschat/client/lib/agent-work";
 import { listsAgent, startsDm } from "@agenteschat/client/lib/audience";
+import { computerLastSeen, waitingComputerText } from "@agenteschat/client/lib/computer-outage";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { waitingComputerByAgent } from "@agenteschat/client/lib/machine-outages";
@@ -645,6 +646,7 @@ interface RowLine {
   previewMeta: TeamLine["previewMeta"];
   previewMedia: TeamLine["previewMedia"];
   computer: string | undefined;
+  computerLastSeenAt: string | undefined;
 }
 
 const lineProps = (l: TeamLine): RowLine => ({
@@ -657,6 +659,7 @@ const lineProps = (l: TeamLine): RowLine => ({
   previewMeta: l.previewMeta,
   previewMedia: l.previewMedia,
   computer: l.computer,
+  computerLastSeenAt: l.computerLastSeenAt,
 });
 
 /** What a row shows of its agent's presence (`usePresenceOf`) and its work for me, as the screen reads them. */
@@ -700,6 +703,7 @@ const AgentRow = memo(function AgentRow({
   previewMeta,
   previewMedia,
   computer,
+  computerLastSeenAt,
   atWork,
   aiMissing,
   outOfOffice,
@@ -722,7 +726,7 @@ const AgentRow = memo(function AgentRow({
   /** Where its face looks while a newcomer arrives (up or down at the newcomer's row). */
   gaze?: Gaze | undefined;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const c = useColors();
   const reduced = useReducedMotion();
@@ -740,7 +744,7 @@ const AgentRow = memo(function AgentRow({
   const warm = useWarm();
   const approval = approvalTitle !== null;
   // At work also where I don't read: its face is at work, so is its row.
-  const works = Boolean(w) || atWork;
+  const works = computer === undefined && (Boolean(w) || atWork);
   const onRoutineNow = !approval && !works && routine !== undefined;
   const noAi = !approval && !works && !onRoutineNow && computer === undefined && aiMissing;
   // Out of office (its plan or budget ran out, ADR 0084): the server's line says when it is back.
@@ -752,10 +756,10 @@ const AgentRow = memo(function AgentRow({
     ? "asks"
     : works
       ? "works"
-      : onRoutineNow
-        ? "routine"
-        : computer !== undefined
-          ? "away"
+      : computer !== undefined
+        ? "away"
+        : onRoutineNow
+          ? "routine"
           : noAi
             ? "noAi"
             : out
@@ -782,7 +786,12 @@ const AgentRow = memo(function AgentRow({
       : state === "works"
         ? t("mobile.agents.workingLabel", { name: a.name })
         : state === "away"
-          ? t("mobile.outage.rowWaitingLabel", { name: a.name, computer })
+          ? [
+              t("mobile.outage.rowWaitingLabel", { name: a.name, computer }),
+              computerLastSeen(t, i18n.language, computerLastSeenAt),
+            ]
+              .filter(Boolean)
+              .join(", ")
           : state === "routine"
             ? [a.name, t("mobile.agents.state.routineShort")].join(", ")
             : a.name;
@@ -805,7 +814,7 @@ const AgentRow = memo(function AgentRow({
         </Text>
       ) : state === "away" ? (
         <Text variant="small" tone="faint" numberOfLines={1} style={[LIST_PREVIEW, styles.shrink]}>
-          {t("mobile.outage.rowWaiting", { computer })}
+          {waitingComputerText(t, i18n.language, { name: computer ?? "", offlineSince: computerLastSeenAt })}
         </Text>
       ) : state === "noAi" ? (
         <Text variant="small" tone="faint" numberOfLines={1} style={[LIST_PREVIEW, styles.shrink]}>

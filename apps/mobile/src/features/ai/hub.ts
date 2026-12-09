@@ -14,12 +14,11 @@ import {
   runMayMoveTo,
   shownLabel,
 } from "@agenteschat/client/lib/ai-accounts";
-import type { AiChoice, AiChoiceRow } from "@agenteschat/client/lib/ai-choice";
-import { effortWithModel } from "@agenteschat/client/lib/brain-advanced";
+import type { AiChoiceRow } from "@agenteschat/client/lib/ai-choice";
 import { firstName } from "@agenteschat/client/lib/format";
 import { planMeterText } from "@agenteschat/client/lib/plan-usage";
 import { planName } from "@agenteschat/client/lib/plans";
-import { AUTO, isAuto, providerLabel } from "@agenteschat/client/lib/providers";
+import { providerLabel } from "@agenteschat/client/lib/providers";
 import { planOwn, planState, planWindows } from "@agenteschat/ui/plan-state";
 import type { TFunction } from "i18next";
 
@@ -216,11 +215,7 @@ export function choiceText(t: TFunction, row: AiChoiceRow, locale: string, now =
   };
 }
 
-/** A choice with another model: Automático picks the effort too; a fixed model keeps the effort, Automático included. */
-export function withModel(choice: AiChoice, model: string): AiChoice {
-  const effort = effortWithModel(model, choice.effort);
-  return { ...choice, model: isAuto(model) ? AUTO : model, ...(effort !== undefined ? { effort } : {}) };
-}
+export { withModel } from "@agenteschat/client/lib/ai-choice";
 
 const kindRank = (kind: string) => {
   const i = (ACCOUNT_KINDS as readonly string[]).indexOf(kind);

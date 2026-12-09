@@ -32,6 +32,8 @@ export const strings: Partial<PushStrings> = {
   machineConnectedTitle: "一台新电脑加入了工作区",
   computerReadyTitle: "你的工作区的电脑已就绪",
   computerReadyBody: "打开智能体页面即可实时查看。",
+  computerDownTitle: (n) => `${n} 没有响应`,
+  computerDownBody: "智能体在这台电脑上的工作正在等待。点按查看该怎么做。",
   browserHandoffTitle: (a) => `${a} 需要你在浏览器中帮忙`,
   browserHandoffReminderTitle: (a) => `${a} 仍在等你到浏览器中帮忙`,
   browserHandoffBody: "点按打开画面。",

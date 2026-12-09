@@ -14,11 +14,14 @@ afterEach(() => {
   localStorage.clear();
 });
 
+const SOURCE = "https://github.com/educup/agentes-chat/tree/example-revision";
 const signedOut = () => createFakeApi(seedState({ me: null }));
 const OWN = { termsUrl: "https://example.com/terms", privacyUrl: "https://example.com/privacy" };
-/** A server that isn't agentes.chat's, with these legal links of its own. */
+/** A server that isn't EducUp Chat's, with these legal links of its own. */
 const ownServer = (authConfig: Partial<typeof OWN> = {}) =>
-  createFakeApi(seedState({ me: null, instance: { cloud: false, url: "https://chat.example.com" }, authConfig }));
+  createFakeApi(
+    seedState({ me: null, instance: { cloud: false, url: "https://chat.example.com", sourceUrl: SOURCE }, authConfig }),
+  );
 /** agentes.chat Cloud, with the legal links its servers set by default: on another address than this browser's. */
 const cloud = () =>
   createFakeApi(
@@ -29,11 +32,18 @@ const cloud = () =>
   );
 
 test("the tab reads a legal page's title while it shows, and what it read before once it's left", async () => {
-  document.title = "agentes.chat";
+  document.title = "EducUp Chat";
   await renderPage(<LegalPage kind="terms" />, { api: signedOut() });
-  expect(document.title).toBe(`${legalDocument("terms", "en").title} · agentes.chat`);
+  expect(document.title).toBe(`${legalDocument("terms", "en").title} · EducUp Chat`);
   cleanup();
-  expect(document.title).toBe("agentes.chat");
+  expect(document.title).toBe("EducUp Chat");
+});
+
+test("sign-in offers the source of the deployed server before signing in", async () => {
+  await renderApp("/login", { api: ownServer() });
+  const link = screen().getByRole("link", { name: "Código-fonte" });
+  expect(link.getAttribute("href")).toBe(SOURCE);
+  expect(link.getAttribute("rel")).toContain("noreferrer");
 });
 
 describe("the Terms and the Privacy Policy", () => {
@@ -76,6 +86,7 @@ describe("the Terms and the Privacy Policy", () => {
       await renderApp("/terms", { api: ownServer({ privacyUrl: OWN.privacyUrl }) });
       expect(screen().getByRole("heading", { level: 1 }).textContent).toBe("Este servidor não tem página de termos");
       expect(screen().getByText("Precisa de ajuda? Fale com quem cuida deste servidor.")).toBeTruthy();
+      expect(screen().getByRole("link", { name: "Código-fonte" }).getAttribute("href")).toBe(SOURCE);
       cleanup();
       await renderApp("/privacy", { api: ownServer({ termsUrl: OWN.termsUrl }) });
       expect(screen().getByRole("heading", { level: 1 }).textContent).toBe(

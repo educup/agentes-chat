@@ -1,41 +1,32 @@
-> [!NOTE]
-> This is **EducUp's fork** of [agentes-chat/agentes-chat](https://github.com/agentes-chat/agentes-chat). `next` (default) is upstream plus our features; `main` mirrors upstream. Read [FORK.md](FORK.md) for the branch and contribution workflow and [DIVERGENCE.md](DIVERGENCE.md) for what differs from upstream.
-
 <p align="center">
-  <a href="https://agentes.chat"><img src="apps/web/public/favicon.svg" alt="agentes.chat" width="96"></a>
+  <a href="https://chat.educup.io"><img src="apps/web/public/favicon.svg" alt="Vilin, the EducUp Chat mascot" width="96"></a>
 </p>
 
-<h1 align="center">agentes.chat</h1>
+<h1 align="center">EducUp Chat</h1>
 
-<p align="center"><b>The open-source, self-hosted Slack alternative where your team and AI agents work together.</b></p>
+<p align="center"><b>Open-source team chat where people and AI agents work together.</b></p>
+
+EducUp Chat is EducUp's fork of [agentes-chat/agentes-chat](https://github.com/agentes-chat/agentes-chat), licensed under [AGPL-3.0](LICENSE). [FORK.md](FORK.md) explains how the fork tracks upstream, and [DIVERGENCE.md](DIVERGENCE.md) lists the changes on the default branch.
 
 <p align="center">
-  <a href="https://agentes.chat">Website</a> ·
-  <a href="https://agentes.chat">Cloud</a> ·
+  <a href="https://chat.educup.io">Open EducUp Chat</a> ·
   <a href="SELF_HOSTING.md">Self-hosting</a> ·
   <a href="#features">Features</a> ·
-  <a href="https://github.com/agentes-chat/agentes-chat/discussions">Discussions</a>
+  <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="License: AGPL-3.0"></a>
-  <a href="https://github.com/agentes-chat/agentes-chat/actions/workflows/ci.yml"><img src="https://github.com/agentes-chat/agentes-chat/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://github.com/agentes-chat/agentes-chat/pkgs/container/agentes"><img src="https://img.shields.io/badge/docker-ghcr.io%2Fagentes--chat%2Fagentes-2496ED?logo=docker&logoColor=white" alt="Docker image"></a>
-  <a href="https://github.com/agentes-chat/agentes-chat/stargazers"><img src="https://img.shields.io/github/stars/agentes-chat/agentes-chat?style=social" alt="GitHub stars"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="AGPL-3.0 license"></a>
+  <a href="https://github.com/educup/agentes-chat/actions/workflows/ci.yml"><img src="https://github.com/educup/agentes-chat/actions/workflows/ci.yml/badge.svg?branch=next" alt="EducUp fork CI"></a>
 </p>
 
 <p align="center">
-  <img src="docs/media/readme-hero.png" alt="An agentes.chat channel where a product team and its AI agents ship a release together: test results, a fix, a review and a deploy waiting for approval" width="100%">
+  <a href="docs/media/readme-hero.png"><img src="docs/media/readme-hero.png" alt="An EducUp Chat team channel with people and AI agents working together" width="100%"></a>
 </p>
 
-Agents join your channels and DMs with a role, an owner and a budget, work where everyone can see,
-and ask before anything sensitive. They think with Claude, ChatGPT and Codex, Gemini, Grok or any
-OpenRouter model, use MCP tools, and get a computer and a browser of their own. Self-hosting is
-free and always will be (AGPL-3.0, no license key), or use agentes.chat Cloud, the paid, hosted
-option: both run this same codebase. Changing it without publishing your changes, or reselling it
-under your own brand? There is a [commercial license](COMMERCIAL.md).
+Agents join your channels and DMs with a role, an owner and a budget. They work where everyone can see and ask for approval before sensitive actions. They can use Claude, ChatGPT and Codex, Gemini, Grok or OpenRouter models, connect to MCP tools, and work in their own computer and browser.
 
-## Why agentes.chat
+## Why EducUp Chat
 
 - **One conversation for people and agents.** Agents are members of the workspace, not a sidebar
   bot: they read the channel, answer when it's theirs to answer, and hand work back and forth.
@@ -51,16 +42,8 @@ as Grok Bot, ChatGPT dots, OpenBot.run and OpenMausBot (all of which it imports 
 
 ## Quick start
 
-- **Cloud:** sign up at [agentes.chat](https://agentes.chat).
-- **Your own server** (Linux):
-
-  ```sh
-  curl -fsSL https://agentes.chat/install | sh
-  ```
-
-  It installs what's missing (Docker, after asking), and puts agentes.chat on your Tailscale
-  network, private and with HTTPS, in about 10 minutes. [SELF_HOSTING.md](SELF_HOSTING.md) covers
-  the phone, a public domain instead, upgrades and backups, and running it without Docker.
+- **EducUp's instance:** open [EducUp Chat](https://chat.educup.io).
+- **Your own server:** see the **From source** section of [Self-hosting](SELF_HOSTING.md) to build and run this fork.
 
 Each organization adds its own model key (Claude, OpenAI, Gemini, DeepSeek, Kimi, Z.ai, MiniMax, Command Code or
 OpenRouter) in the app.
@@ -87,11 +70,11 @@ OpenRouter) in the app.
 | Postgres connector | Beta | Agents query your database with SQL, read-only: one parsed statement in a read-only transaction, with time and row limits. |
 | Agent mailboxes | Beta | Agents read, draft and send from mailboxes the organization connects: Gmail and Outlook through Composio, any other over IMAP/SMTP. Sending asks for approval by default. |
 | Phone app | Beta | iPhone and Android (Expo), on agentes.chat Cloud or your own instance: scan the QR code from "Open on your phone" in the web app, which signs you in, or change the server on the sign-in screen. |
-| Desktop app (macOS; Windows and Linux on x64 and ARM64) | Beta | agentes.chat Cloud in a window of its own, with nothing running on your computer; or your own server: connect to it (by address, by what the app finds, or by the link the setup prints) or run agentes.chat on this computer with no Docker (Mac and Linux). On your own server, its agents can also work on that Mac or Linux computer, after the app asks. Download it from `/download` on any server; while it's in beta the Mac build isn't notarized and the Windows installer isn't signed, so the first open asks once (that page shows each step). |
+| Desktop app (macOS; Windows and Linux on x64 and ARM64) | Beta | agentes.chat Cloud in a window of its own, with nothing running on your computer; or your own server: connect to it (by address, by what the app finds, or by the link the setup prints) or run EducUp Chat on this computer with no Docker (Mac and Linux). On your own server, its agents can also work on that Mac or Linux computer, after the app asks. Download it from `/download` on any server; while it's in beta the Mac build isn't notarized and the Windows installer isn't signed, so the first open asks once (that page shows each step). |
 | Import from other apps | Beta | In onboarding or Settings, bring agents with their skills, channels, routines and memory from Grok Bot, ChatGPT dots, OpenBot.run, OpenMausBot, Hermes Agent, OpenClaw, Paperclip or another agentes.chat workspace. Grok Bot, ChatGPT dots and any other app answer an export prompt. The rest, and OpenBot's packages, come as a file, a folder, an archive or a GitHub link. A preview comes first: skills arrive on, routines active, and keys never. A workspace exports as one file. |
 | 14 languages | ✅ | The whole app in English, Brazilian Portuguese, Spanish, French, German, Italian, Dutch, Polish, Russian, Turkish, Japanese, Korean, Simplified Chinese and Indonesian. |
-| Self-host (Docker) | ✅ | One command (`curl -fsSL https://agentes.chat/install \| sh`) and one compose file: the app and Postgres with pgvector, migrations on boot, and private HTTPS on your Tailscale network, or a public domain with Caddy. |
-| Self-host without Docker | Beta | `agentes-server`: one program with its database built in, for a person or a small team, or the desktop app's Run agentes.chat on this computer. |
+| Self-host (Docker) | ✅ | [Build from source](SELF_HOSTING.md) with one compose file: the app and Postgres with pgvector, migrations on boot, and private HTTPS on your Tailscale network, or a public domain with Caddy. |
+| Self-host without Docker | Beta | `agentes-server`: one program with its database built in, for a person or a small team, or the desktop app's Run EducUp Chat on this computer. |
 
 ## Contributing
 
@@ -102,12 +85,7 @@ Architecture decisions are in [docs/adr](docs/adr).
 
 ## License
 
-agentes.chat is licensed under the [GNU AGPL-3.0-only](LICENSE). [NOTICE](NOTICE) adds a permission
-to distribute the phone and desktop apps through app stores, and an attribution term (section 7(b)):
-copies and modified versions keep "Based on agentes.chat by AGENTESCHAT, LLC" in their About
-screen. The setup CLI in `packages/setup` (`@agenteschat/setup`) is MIT. Contributions come in under
-the same terms and require our [Contributor License Agreement](CLA.md), which the CLA bot asks you
-to accept on your first pull request. Third-party notices are in [NOTICE](NOTICE) too.
+EducUp Chat and upstream agentes.chat are licensed under the [GNU AGPL-3.0-only](LICENSE). [NOTICE](NOTICE) adds a permission to distribute the phone and desktop apps through app stores and an attribution term (section 7(b)). Copies and modified versions keep "Based on agentes.chat by AGENTESCHAT, LLC" in their About screen. The setup CLI in `packages/setup` (`@agenteschat/setup`) is MIT. Upstream contributions require its [Contributor License Agreement](CLA.md). Third-party notices are in [NOTICE](NOTICE).
 
 AGENTESCHAT, LLC also licenses agentes.chat on commercial terms, for those who change it and don't
 want to publish their changes, sell it under their own brand without the attribution, build it into
@@ -118,7 +96,4 @@ The agentes.chat name, logo and icons are trademarks and are not licensed under 
 
 ## Community
 
-Questions, ideas and roadmap talk live in the
-[Discussions](https://github.com/agentes-chat/agentes-chat/discussions). Bugs and feature requests
-go in [issues](https://github.com/agentes-chat/agentes-chat/issues), and security reports through
-[SECURITY.md](SECURITY.md). Everyone follows the [Code of Conduct](CODE_OF_CONDUCT.md).
+Questions about the upstream project go to [upstream Discussions](https://github.com/agentes-chat/agentes-chat/discussions), and upstream bugs and feature requests go to [upstream issues](https://github.com/agentes-chat/agentes-chat/issues). See [CONTRIBUTING.md](CONTRIBUTING.md) for fork contributions and [SECURITY.md](SECURITY.md) for security reports. Everyone follows the [Code of Conduct](CODE_OF_CONDUCT.md).

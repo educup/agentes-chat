@@ -6,6 +6,7 @@ import {
   type NativeStorage,
 } from "@agenteschat/analytics/native";
 import { type ApiClient, useAnalyticsPerson, useApi, useAuthConfig } from "@agenteschat/client";
+import { FORK_PRIVACY } from "@agenteschat/client/lib/fork-privacy";
 import Constants from "expo-constants";
 import * as Device from "expo-device";
 import { useGlobalSearchParams, useSegments } from "expo-router";
@@ -62,7 +63,7 @@ export function useAnalytics() {
     api = current;
   }, [current]);
   const config = useAuthConfig().data;
-  const collects = config ? Boolean(config.analytics) : undefined;
+  const collects = FORK_PRIVACY ? false : config ? Boolean(config.analytics) : undefined;
   const asks = config?.analytics?.asks === true;
   const { personId, allows, unasked } = useAnalyticsPerson();
   useEffect(() => {

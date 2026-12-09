@@ -7,14 +7,10 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { renderUnicodeCompact } from "uqr";
 
-/** The one-line installer (install.sh at the repository's root, which calls it INSTALL_URL too). */
-export const INSTALL_URL = "https://agentes.chat/install";
-/** Every instance serves its own build's compose file there; agentes.chat's follows main, so it can be ahead of `:latest`. */
-export const COMPOSE_URL = `${INSTALL_URL}/docker-compose.yml`;
 /** `INSTALL_DOCS_URL` in @agenteschat/i18n, as text: this MIT package bundles none of the AGPL workspace. */
 export const GUIDE_URL = "https://agentes.chat/docs/install-on-a-server";
 export const ISSUES_URL = "https://github.com/agentes-chat/agentes-chat/issues";
-export const IMAGE = "ghcr.io/agentes-chat/agentes:latest";
+export const IMAGE = "ghcr.io/educup/agentes:next";
 /** The compose file's Tailscale serve config is inline (`configs.content`), which Compose reads from 2.23.1 on. */
 export const MIN_COMPOSE = "2.23.1";
 export const DEFAULT_HOSTNAME = "agentes";
@@ -699,27 +695,18 @@ export function diagnoseAppLogs(logs: string): Problem | null {
 
 // ── Usage statistics ────────────────────────────────────────────────────────
 
-/** The question's words are the web app's switch's (Settings → General), so every place says the same. */
-export const TELEMETRY_TEXT = [
-  "Send anonymous usage statistics to agentes.chat: counts such as people, agents,",
-  "machine sizes, AI tokens used, how much data the agents' browsers send and receive,",
-  "and how fast the apps open and run. Never messages, files, names or sites.",
-];
-
 export function telemetryOf(content: string | null): OnOff | null {
   const on = envFlag(content, "TELEMETRY");
   return on === null ? null : on ? "on" : "off";
 }
 
 /**
- * The usage statistics: the flag, else what .env says, else the person's answer, yes by default (`ask`:
- * no flag and nothing in .env, so a terminal asks). Either answer goes into .env, so a run again keeps
- * it and asks nothing.
+ * The fork's setup also records its disabled usage reporting in .env, including on upgrades.
  */
-export function decideTelemetry(p: { flag?: OnOff; content: string | null; answer?: boolean }) {
-  const now = telemetryOf(p.content);
-  const value: OnOff = p.flag ?? now ?? (p.answer === false ? "off" : "on");
-  return { ask: !p.flag && !now, value, kept: value === now, entries: value === now ? {} : { TELEMETRY: value } };
+export function decideTelemetry(p: { content: string | null }) {
+  const value = "off" as const;
+  const kept = telemetryOf(p.content) === value;
+  return { value, kept, entries: kept ? {} : { TELEMETRY: value } };
 }
 
 // ── Jev ─────────────────────────────────────────────────────────────────────
@@ -935,7 +922,7 @@ export function computerOffer(
   if (!mac && !machine.root) {
     return no(
       "Making this machine your agents' computer needs root: the setup adds users and a service for them.",
-      `Run it as root, in this folder (curl -fsSL ${INSTALL_URL} | sudo sh -s -- --dir ${quoteEnvValue(dir)} --computer yes), or ${later}.`,
+      `Run the local EducUp installer as root with --dir ${quoteEnvValue(dir)} --computer yes, or ${later}.`,
     );
   }
   if (!mac && !machine.systemd) {
@@ -1472,9 +1459,7 @@ function computerStep(c: ComputerPlan): string {
 
 function telemetryStep(t: PlanInput["telemetry"]): string {
   if (t.kept) return `usage statistics: keep what .env has (TELEMETRY=${t.value})`;
-  return t.value === "on"
-    ? "usage statistics: sent to agentes.chat (TELEMETRY=on)"
-    : "usage statistics: not sent (TELEMETRY=off)";
+  return "usage statistics: not sent (TELEMETRY=off)";
 }
 
 /** What the setup is about to do, step by step: the --dry-run output and the live run say the same. */
@@ -1522,7 +1507,7 @@ export function planSteps(p: PlanInput): string[] {
   steps.push(telemetryStep(p.telemetry));
   if (p.jev === "kept") steps.push("Jev: keep what .env has (TYPESAFE_API_KEY)");
   else if (p.jev !== "off") steps.push("Jev: TYPESAFE_API_KEY from --typesafe-key, checked when the setup runs");
-  steps.push(p.compose ? `compose: use ${p.compose}` : `compose: download docker-compose.yml from ${COMPOSE_URL}`);
+  steps.push(p.compose ? `compose: use ${p.compose}` : "compose: copy docker-compose.yml from the EducUp checkout");
   if (p.image || !p.start) {
     steps.push("start: print the commands to run (docker compose up -d) and how to finish");
     return steps;

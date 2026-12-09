@@ -20,21 +20,14 @@ import { CodeBlock } from "@/components/CodeBlock";
 import { OfficePreview } from "@/components/live/office/OfficePreview";
 import { useOrg } from "@/components/org-context";
 import { Markdown } from "@/lib/markdown";
+import { objectUrls } from "@/lib/object-urls";
 import { FileAudio } from "./FileAudio";
 import { fileSaver } from "./fileSaver";
 import { PageView } from "./HtmlFrame";
 import { ImageZoom } from "./ImageZoom";
 import { markColor } from "./kind-mark";
 
-/** Object URLs for blobs (swappable: test DOMs may lack `URL.createObjectURL`). */
-export const objectUrls = {
-  create(blob: Blob): string | null {
-    return typeof URL.createObjectURL === "function" ? URL.createObjectURL(blob) : null;
-  },
-  revoke(url: string) {
-    if (typeof URL.revokeObjectURL === "function") URL.revokeObjectURL(url);
-  },
-};
+export { objectUrls } from "@/lib/object-urls";
 
 /** "relatorio.pdf · 1,2 MB" with the type's icon. */
 export function FileSummary({ content }: { content: ArtifactFileContent }) {

@@ -224,6 +224,7 @@ export function createPostgresSearchResolver(db: Database): SearchIndexResolver 
               embeddingModel: d.embedding ? (d.embeddingModel ?? null) : null,
               sourceCreatedAt: d.createdAt,
               updatedAt: new Date(),
+              legacyIndexer: null,
             };
             await db
               .insert(t)

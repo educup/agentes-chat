@@ -173,7 +173,11 @@ describe("Computador desconectado (phone)", () => {
         since: "2026-10-18T20:00:00.000Z",
       } as WorkItem,
     ];
-    expect(agentRowState("ada", "d1", work, [], offline)).toEqual({ kind: "computer", computer: "MacBook Air" });
+    expect(agentRowState("ada", "d1", work, [], offline)).toEqual({
+      kind: "computer",
+      computer: "MacBook Air",
+      lastSeenAt: air.offlineSince,
+    });
     // Waiting on your ok still wins.
     expect(
       agentRowState("ada", "d1", work, [{ agentId: "ada", kind: "approval", title: "Merge" }], offline),

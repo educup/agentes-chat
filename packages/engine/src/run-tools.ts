@@ -474,6 +474,9 @@ export function storedTranscript(t: object): SQL {
     [BOUNDARY_IN_FLIGHT]: _inFlight,
     ...rest
   } = t as Record<string, unknown>;
+  if (Array.isArray(rest.system)) {
+    rest.system = rest.system.filter((block) => block?.chatEvent !== true);
+  }
   return sql`(${pgSafeStringify(rest)}::jsonb || jsonb_strip_nulls(jsonb_build_object(
     ${BRIDGE_EFFECTS}::text, ${agentRuns.transcript} -> ${BRIDGE_EFFECTS}::text,
     ${BRIDGE_CALLS}::text, ${agentRuns.transcript} -> ${BRIDGE_CALLS}::text,

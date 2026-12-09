@@ -2,6 +2,7 @@
 import "@/lib/pictures";
 import { keys, type Me, meQuery, useApi, useAuthConfig } from "@agenteschat/client";
 import { ErrorBoundary } from "@agenteschat/client/lib/error-boundary";
+import { FORK_PRIVACY } from "@agenteschat/client/lib/fork-privacy";
 import { joinInstead } from "@agenteschat/client/lib/guards";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -308,7 +309,11 @@ function Gate() {
  */
 function ErrorReports() {
   const authConfig = useAuthConfig();
-  const reportsTo = authConfig.isSuccess ? (authConfig.data.mobileErrorReports ?? null) : undefined;
+  const reportsTo = FORK_PRIVACY
+    ? null
+    : authConfig.isSuccess
+      ? (authConfig.data.mobileErrorReports ?? null)
+      : undefined;
   useEffect(() => {
     if (reportsTo !== undefined) void startErrorReports(reportsTo);
   }, [reportsTo]);

@@ -984,6 +984,21 @@ export const helpKo: Partial<Record<HelpSlug, HelpDocument>> = {
         ],
       },
       {
+        id: "manual",
+        heading: "수동 설정, 웹훅 인증, 테스트 호출",
+        blocks: [
+          "**수동 / 일반**은 모든 MCP 클라이언트나 웹훅 수신기에 쓸 수 있습니다. `/mcp` 주소, 에이전트의 로그인 방식(에이전트로서 OAuth 또는 토큰), `/api/external-agents/wake.schema.json`의 호출 JSON Schema를 보여 줍니다. 웹훅은 기본 호출 JSON을 보내거나, JSON 문자열 안에 `{{agent}}`, `{{wake_id}}`, `{{message_id}}`, `{{snippet}}`, `{{mcp_url}}`, `{{instructions}}`를 넣은 자체 본문을 보냅니다.",
+          {
+            list: [
+              "**Bearer 키**: 붙여 넣은 키를 `Authorization: Bearer`로 보냅니다.",
+              "**서명됨 (Standard Webhooks)**: agentes.chat이 `whsec_` 시크릿을 만들어 한 번 보여 주고, 각 요청에 `webhook-id`, `webhook-timestamp`, `webhook-signature`로 서명합니다. 새 시크릿은 24시간 동안 이전 시크릿과 함께 서명합니다.",
+              "**사용자 지정 헤더**: 붙여 넣은 값을 원하는 헤더 이름으로 보냅니다.",
+            ],
+          },
+          "키나 시크릿은 받은 주소의 오리진, 모드, 헤더에서만 쓰입니다. 웹훅을 다른 오리진이나 모드로 옮기면 새로 요청합니다. 에이전트 메뉴의 **테스트 호출 보내기**는 `test: true`로 표시한 예시 호출을 웹훅과 각 MCP 이벤트 구독으로 보내고(1분에 최대 5번), 각각 어떻게 받았는지 보여 줍니다.",
+        ],
+      },
+      {
         id: "tools",
         heading: "할 수 있는 일",
         blocks: [

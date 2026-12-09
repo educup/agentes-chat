@@ -1,5 +1,5 @@
 import type { Run } from "@agenteschat/client";
-import { useAgentDetail, useChannels, useRoutines, useRuns, useUsage } from "@agenteschat/client";
+import { useAgentDetail, useChannels, useRoutines, useRunComputerOutage, useRuns, useUsage } from "@agenteschat/client";
 import type { BrainScreen } from "@agenteschat/client/lib/agent-edit";
 import { FIX_BRAIN_SCREEN, failedRunFix, runErrorText, runErrorWords } from "@agenteschat/client/lib/errors";
 import {
@@ -30,7 +30,6 @@ import {
   Segmented,
   Toolbar,
 } from "@agenteschat/ui";
-import type { TFunction } from "i18next";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AccountSwitchLine } from "@/chat/AccountRef";
@@ -51,11 +50,18 @@ import { RunChip, runWhere } from "./pieces";
 export const RUNS_PAGE = 20;
 
 /** Why a run failed, in the person's language (the server's code), else its own words. */
-const failure = (t: TFunction, run: Run) =>
-  runErrorText(t, run.errorCode, run.errorParams) ??
-  runErrorWords(run.errorParams?.detail) ??
-  runErrorWords(run.error) ??
-  t("agentPage.activity.errors.unknown");
+function RunFailureText({ orgId, run }: { orgId: string; run: Run }) {
+  const { t, i18n } = useTranslation();
+  const where = useRunComputerOutage(orgId, run.errorCode === "run.machine_offline" ? run.id : null);
+  return (
+    <span title={run.errorParams?.code}>
+      {runErrorText(t, run.errorCode, run.errorParams, i18n.language, where.data?.computer) ??
+        runErrorWords(run.errorParams?.detail) ??
+        runErrorWords(run.error) ??
+        t("agentPage.activity.errors.unknown")}
+    </span>
+  );
+}
 
 /**
  * The month on top of Atividade (NumerosAgente C): its runs per day in pixels, in the agent's tones, failures
@@ -354,7 +360,7 @@ export function ActivityTab() {
                             <span className="agp-run__fail ac-iconline">
                               <Icon name="alert" size={14} />
                               {/* A computer's own code, worded generically, only on hover (as in the chat). */}
-                              <span title={r.errorParams?.code}>{failure(t, r)}</span>
+                              <RunFailureText orgId={org.id} run={r} />
                             </span>
                           )}
                           {fix && r.id === fixRun?.id && (

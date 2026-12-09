@@ -1,4 +1,4 @@
-import { CLOUD_SERVER } from "@agenteschat/client/lib/server";
+import { EDUCUP_SERVER } from "@agenteschat/client/lib/fork-privacy";
 import Constants from "expo-constants";
 
 /** Removes trailing slashes: "https://app.agentes.chat/" → "https://app.agentes.chat". */
@@ -10,7 +10,7 @@ const extra = (Constants.expoConfig?.extra ?? {}) as { apiUrl?: string; variant?
  * The build's server: `extra.apiUrl` from app.config.ts (env `EXPO_PUBLIC_API_URL` at build time). The person
  * can choose another one ("Seu servidor"); read the current one with `serverUrl()` (src/lib/server.ts).
  */
-export const API_URL = trimBase(extra.apiUrl ?? process.env.EXPO_PUBLIC_API_URL ?? CLOUD_SERVER);
+export const API_URL = trimBase(extra.apiUrl ?? process.env.EXPO_PUBLIC_API_URL ?? EDUCUP_SERVER);
 
 /** "development" | "preview" | "production". */
 export const APP_VARIANT = extra.variant ?? "production";

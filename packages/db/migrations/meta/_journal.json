@@ -2864,6 +2864,62 @@
       "when": 1796776498796,
       "tag": "0413_approval_decided_via_app",
       "breakpoints": true
+    },
+    {
+      "idx": 414,
+      "version": "7",
+      "when": 1796796318775,
+      "tag": "0414_vercel_gateway_usage",
+      "breakpoints": true
+    },
+    {
+      "idx": 415,
+      "version": "7",
+      "when": 1796798275646,
+      "tag": "0415_routine_chat_watches",
+      "breakpoints": true
+    },
+    {
+      "idx": 416,
+      "version": "7",
+      "when": 1796798282553,
+      "tag": "0416_routine_chat_event_safety",
+      "breakpoints": true
+    },
+    {
+      "idx": 417,
+      "version": "7",
+      "when": 1796798282554,
+      "tag": "0417_external_agent_webhook_auth",
+      "breakpoints": true
+    },
+    {
+      "idx": 418,
+      "version": "7",
+      "when": 1796798282555,
+      "tag": "0418_server_tasks_cursor",
+      "breakpoints": true
+    },
+    {
+      "idx": 419,
+      "version": "7",
+      "when": 1796798282556,
+      "tag": "0419_search_document_indexer_marker",
+      "breakpoints": true
+    },
+    {
+      "idx": 420,
+      "version": "7",
+      "when": 1796798282557,
+      "tag": "0420_search_document_legacy_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 421,
+      "version": "7",
+      "when": 1796798282558,
+      "tag": "0421_codex_legacy_effort",
+      "breakpoints": true
     }
   ]
 }

@@ -326,6 +326,10 @@ label.imp-row__text {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+/* The explanation for an unavailable choice must fit in the row in full. */
+.imp-row__line--reason {
+  display: block;
+}
 .imp-row__note {
   color: var(--ink2);
   font-size: 12.5px;

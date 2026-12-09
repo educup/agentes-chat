@@ -9,6 +9,7 @@ import {
   removeOwnService,
   systemdUnit,
   systemdUnitPath,
+  windowsServiceScript,
   windowsTaskCommand,
 } from "../../runner/service";
 import { removeDirs, tempDir } from "./helpers";
@@ -54,10 +55,20 @@ test("service files for a compiled runner name the executable alone", () => {
   expect(plist).toContain(
     "<array>\n    <string>/opt/agentes/agentes-runner</string>\n    <string>start</string>\n  </array>",
   );
-  expect(plist).not.toContain("<string></string>");
-  expect(windowsTaskCommand({ ...launch, runtime: "C:\\agentes\\agentes-runner.exe" }).install).toContain(
-    '/TR "\\"C:\\agentes\\agentes-runner.exe\\" start"',
-  );
+  expect(plist).toContain("<key>DO_NOT_TRACK</key>\n    <string>1</string>");
+  expect(plist).toContain("<key>BUN_ENABLE_CRASH_REPORTING</key>\n    <string>0</string>");
+  expect(plist).toContain("<key>BUN_CRASH_REPORT_URL</key>\n    <string></string>");
+  const unit = systemdUnit(launch);
+  expect(unit).toContain('Environment="DO_NOT_TRACK=1"');
+  expect(unit).toContain('Environment="BUN_ENABLE_CRASH_REPORTING=0"');
+  expect(unit).toContain('Environment="BUN_CRASH_REPORT_URL="');
+  const windows = { runtime: "C:/agentes/agentes-runner.exe", home: "C:/User Profile/.agentes-runner" };
+  expect(windowsTaskCommand(windows).install).toContain("agentes-runner-start.ps1");
+  const script = windowsServiceScript(windows);
+  expect(script).toContain("$env:DO_NOT_TRACK = '1'");
+  expect(script).toContain("$env:BUN_ENABLE_CRASH_REPORTING = '0'");
+  expect(script).toContain("Remove-Item Env:BUN_CRASH_REPORT_URL");
+  expect(script).toContain("& 'C:/agentes/agentes-runner.exe' start");
 });
 
 test("lock: one runner per home; a second one is refused, a stale lock is taken over", () => {

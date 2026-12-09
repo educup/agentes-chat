@@ -32,6 +32,16 @@ const click = async (name: string | RegExp) =>
 /** Step 1: who the workspace is for. */
 export const WhoIsItFor: StoryObj = screen("/onboarding", { state: () => newcomer() });
 export const WhoIsItForOnCloud: StoryObj = screen("/onboarding", { state: () => newcomer(true) });
+export const WaitingForInvitation: StoryObj = screen("/onboarding", {
+  state: () => {
+    const state = newcomer();
+    if (state.me) {
+      state.me.user.canCreateWorkspace = false;
+      state.me.user.workspaceCreationBlocked = "owner_only";
+    }
+    return state;
+  },
+});
 /** Product analytics, on from the start, and the question where the law asks first. */
 export const UsageDataOn: StoryObj = screen("/onboarding", { state: () => usageNoted(false) });
 export const UsageDataAsked: StoryObj = screen("/onboarding", { state: () => usageNoted(true) });

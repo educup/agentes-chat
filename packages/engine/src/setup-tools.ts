@@ -2032,9 +2032,9 @@ const CHANGE_PROPERTIES = {
   },
   effort: {
     type: "string",
-    enum: ["auto", "low", "medium", "high", "xhigh", "max", "default"],
+    enum: ["auto", "low", "medium", "high", "xhigh", "max", "ultra", "default"],
     description:
-      'How hard it thinks: "auto" picks per task (as the Automático model does), "default" leaves it to its model. A fixed model takes a level; on an API key low to high.',
+      'How hard it thinks: "auto" picks per task (as the Automático model does), "default" leaves it to its model. A fixed model takes a level it supports. Ultra is available on compatible Codex models.',
   },
   ai_account: {
     type: "string",

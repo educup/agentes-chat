@@ -86,6 +86,7 @@ const Notification = z
     count: z.number().int(),
     source: NotificationSource,
     latest: z.object({
+      mentioned: z.boolean().optional(),
       text: z.string().optional(),
       title: z.string().optional(),
       emojis: z.array(z.string()).optional(),
@@ -203,6 +204,7 @@ const NoticeCategory = z.enum(NOTICE_CATEGORIES).openapi({
     "`waiting` (approvals, questions, help in the browser, anything waiting on you), `replies` (an agent's answer to you), `mentions` (mentions and DMs), `threads`, `tasks`, `routines` (missions and routines that stopped or failed), `computers`, `reactions`.",
 });
 const NoticePrefs = z.object({
+  mentionsAndRequestsOnly: z.boolean(),
   categories: z.array(z.object({ id: NoticeCategory, on: z.boolean() })),
   phones: z.number().int().openapi({ description: "Your phones that get pushes (the phone app)." }),
 });
@@ -363,7 +365,7 @@ export function notificationRoutes(deps: AppDeps) {
       security,
       summary: "What reaches my devices as a notification in this workspace",
       description:
-        "Per category, on or off (ADR 0071 §8): pushes to the phone app and browsers, and the desktop app's banners. The inbox keeps everything either way.",
+        "Choose alerts by category or receive only mentions and requests. Applies to phone and browser pushes and desktop banners. The inbox keeps everything.",
       request: { params: OrgParams },
       responses: { 200: json(NoticePrefs), ...errors },
     }),
@@ -379,14 +381,26 @@ export function notificationRoutes(deps: AppDeps) {
       path: "/organizations/{orgId}/notification-prefs",
       tags,
       security,
-      summary: "Turn one category of notifications on or off for me in this workspace",
-      request: { params: OrgParams, body: body(z.object({ category: NoticeCategory, on: z.boolean() })) },
+      summary: "Set a notification preference for me in this workspace",
+      request: {
+        params: OrgParams,
+        body: body(
+          z.union([
+            z.object({ category: NoticeCategory, on: z.boolean() }),
+            z.object({ mentionsAndRequestsOnly: z.boolean() }),
+          ]),
+        ),
+      },
       responses: { 200: json(NoticePrefs), ...errors },
     }),
     async (c) => {
       const { orgId } = c.req.valid("param");
-      const { category, on } = c.req.valid("json");
-      return c.json(await setNoticePref(db, orgId, c.get("user").id, category, on), 200);
+      const preference = c.req.valid("json");
+      const [key, on] =
+        "category" in preference
+          ? ([preference.category, preference.on] as const)
+          : (["mentionsAndRequestsOnly", preference.mentionsAndRequestsOnly] as const);
+      return c.json(await setNoticePref(db, orgId, c.get("user").id, key, on), 200);
     },
   );
 

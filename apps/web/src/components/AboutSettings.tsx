@@ -1,7 +1,8 @@
 import { instanceQuery } from "@agenteschat/client";
-import { LICENSE_URL, PUBLIC_SOURCE_URL } from "@agenteschat/client/lib/about";
+import { LICENSE_URL } from "@agenteschat/client/lib/about";
 import { dockerUpgrade, nativeUpgrade, type ServerRelease } from "@agenteschat/client/lib/server-release";
 import { shownAddress } from "@agenteschat/client/lib/sites";
+import { brand } from "@agenteschat/i18n/brand";
 import { DOCS_SITE } from "@agenteschat/i18n/docs";
 import { Card, CardHeader, codeAndBold, Icon, SettingRow, SettingRows } from "@agenteschat/ui";
 import { useQuery } from "@tanstack/react-query";
@@ -32,18 +33,26 @@ function Out({ href, children }: { href: string; children?: ReactNode }) {
 export function AboutSection() {
   const { t } = useTranslation();
   const instance = useQuery(instanceQuery(useApi()));
-  const source = instance.data?.sourceUrl ?? PUBLIC_SOURCE_URL;
+  const source = instance.data?.sourceUrl ?? brand.sourceUrl;
   const server = useServerUpdate();
   return (
     <>
       {server.update && <UpdateCard release={server.update} />}
+      {server.admin && (
+        <Card aria-labelledby="about-compose">
+          <CardHeader id="about-compose" title={t("settings.about.update.docker")} />
+          <div className="about-update">
+            <CommandBlock command={dockerUpgrade()} labelled />
+          </div>
+        </Card>
+      )}
       <Card aria-labelledby="about-made">
         <CardHeader
           id="about-made"
           title={
             // One inline run: the heading lays its children out with a gap, which would part the link from its words.
             <span>
-              <Trans i18nKey="settings.about.basedOn" components={{ site: <Out href={DOCS_SITE} /> }} />
+              {brand.name} · <Trans i18nKey="settings.about.basedOn" components={{ site: <Out href={DOCS_SITE} /> }} />
             </span>
           }
           subtitle={<Trans i18nKey="settings.about.license" components={{ license: <Out href={LICENSE_URL} /> }} />}
@@ -84,7 +93,7 @@ export function AboutSection() {
   );
 }
 
-/** The newer release, for who configures the workspace: SELF_HOSTING.md's upgrade with Docker and without. */
+/** A newer release, when the configured client supplies one. */
 function UpdateCard({ release }: { release: ServerRelease }) {
   const { t } = useTranslation();
   return (
@@ -95,10 +104,6 @@ function UpdateCard({ release }: { release: ServerRelease }) {
         subtitle={<Out href={release.url}>{t("settings.about.notes")}</Out>}
       />
       <div className="about-update">
-        <div className="about-update__way">
-          <h3 className="about-update__name">{t("settings.about.update.docker")}</h3>
-          <CommandBlock command={dockerUpgrade(release.version)} />
-        </div>
         <div className="about-update__way">
           <h3 className="about-update__name">{t("settings.about.update.native")}</h3>
           <p className="about-update__help">{codeAndBold(t("settings.about.update.nativeHelp"))}</p>

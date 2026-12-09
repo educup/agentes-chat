@@ -612,13 +612,13 @@ describe("an invitation link asks to join", () => {
     }
   });
 
-  test("the workspace's logo, on a link and an invitation alike; the pixel mark without one", async () => {
+  test("the workspace's logo, on a link and an invitation alike; Vilin without one", async () => {
     const mark = () => document.querySelector<HTMLImageElement>(".invite__org img.org-mark");
-    const pixels = () => document.querySelector(".invite__org svg.ac-logo__mark");
+    const vilin = () => document.querySelector(".invite__org svg.ac-logo__mark image");
     const logo = "/api/app/invitations/lnk/logo/0123456789abcdef.png";
     await openLink({ ...LINK, logo });
     expect(mark()?.getAttribute("src")).toBe(logo);
-    expect(pixels()).toBeNull();
+    expect(vilin()).toBeNull();
     cleanup();
 
     const invitation: InvitationPreview = { orgName: "Acme", email: "ana@acme.com.br", role: "member", kind: "email" };
@@ -629,12 +629,12 @@ describe("an invitation link asks to join", () => {
     await renderApp("/invite/inv", { api: createFakeApi(state) });
     await settle(4);
     expect(mark()?.getAttribute("src")).toBe("/api/app/invitations/inv/logo/a.png");
-    expect(pixels()).toBeNull();
+    expect(vilin()).toBeNull();
     cleanup();
 
     await openLink(LINK);
     expect(mark()).toBeNull();
-    expect(pixels()).not.toBeNull();
+    expect(vilin()?.getAttribute("href")).toBe("/favicon.svg");
   });
 
   test("at phone width the step bars take the column; wider, they start where the bubble does", async () => {

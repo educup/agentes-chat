@@ -1,3 +1,4 @@
+import { brand } from "@agenteschat/i18n/brand";
 import { useLocation } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
@@ -18,7 +19,12 @@ export function DesktopBackPage() {
     <AuthShell>
       <div className="auth__form">
         <header className="auth__ask">
-          <AgentAvatar name="agentes.chat" size="lg" expression={link ? "happy" : undefined} />
+          <AgentAvatar
+            name={brand.name}
+            appearance={{ image: brand.markPath }}
+            size="lg"
+            expression={link ? "happy" : undefined}
+          />
           <div className="auth__bubble" aria-live="polite">
             <h1 className="auth__title">{t(link ? "auth.desktop.back" : "auth.desktop.expired")}</h1>
           </div>

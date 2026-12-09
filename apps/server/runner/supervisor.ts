@@ -41,6 +41,7 @@ import {
   type TurnContext,
 } from "@agenteschat/adapters/machine-protocol";
 import { saysDiskFull } from "@agenteschat/adapters/redact";
+import { brand } from "@agenteschat/i18n/brand";
 import type { AccountGrant } from "./accounts";
 import { type AgentUser, keepContainers, readAgentUsers, rootlessContainers, systemLauncher } from "./agent-users";
 import { type BindPolicyOptions, ensureBrowserBindPolicy } from "./browser-bind-policy";
@@ -817,7 +818,7 @@ export class Supervisor {
       if (!w.ready) continue;
       this.send(w, { type: "worker.close" });
       w.ready = false;
-      this.endSession(w, "The computer lost its connection to agentes.chat");
+      this.endSession(w, `The computer lost its connection to ${brand.name}`);
     }
   }
 

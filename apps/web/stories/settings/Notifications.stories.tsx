@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, within } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import { ORG_ID } from "../app";
 import { settingsScreen } from "./page";
 
@@ -14,6 +14,19 @@ export const Notifications: StoryObj = {
   ...settingsScreen(`/org/${ORG_ID}/settings/notifications`),
   tags: ["long-text"],
 };
+
+/** What the section shows while only mentions and requests can alert this workspace member. */
+export const MentionsAndRequests: StoryObj = settingsScreen(`/org/${ORG_ID}/settings/notifications`, {
+  play: async ({ canvasElement }) => {
+    const only = await waitFor(() => {
+      const toggle = canvasElement.querySelector("#notice-focus-switch");
+      if (!toggle) throw new Error("Notification preference is missing");
+      return toggle;
+    });
+    await userEvent.click(only);
+    await expect(only).toBeChecked();
+  },
+});
 
 /** The outside chat app's link dialog, opened by the page's search parameter, on a server that bridges one. */
 export const LinkDialog: StoryObj = settingsScreen(`/org/${ORG_ID}/settings/notifications?link=1`, {

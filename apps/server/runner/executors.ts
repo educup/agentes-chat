@@ -6,9 +6,11 @@ import {
   CLI_ERROR_MAX,
   CLI_GIT_MISSING,
   CLI_HOME_ONLY,
+  CODEX_EFFORTS,
   CURSOR_MODEL_LIMITS,
   type CursorModelInfo,
   parseExecutors,
+  parseCursorModels as parseReportedModels,
   type RunnerExecutorInfo,
   type RunnerInfo,
 } from "@agenteschat/adapters/machine-protocol";
@@ -369,7 +371,7 @@ const defaultRun: Run = (command, args) =>
       {
         encoding: "buffer",
         timeout: 8000,
-        maxBuffer: 1024 * 1024,
+        maxBuffer: args[0] === "debug" && args[1] === "models" ? 4 * 1024 * 1024 : 1024 * 1024,
         windowsHide: true,
         env: run.env ? { ...process.env, ...run.env } : process.env,
         windowsVerbatimArguments: run.windowsVerbatimArguments,
@@ -803,6 +805,30 @@ async function detectCodex(run: Run, bins: string[]): Promise<Probe> {
   return looks[0] ? versionFailed(looks[0].r) : detectVersion(run, "codex");
 }
 
+/** The installed binary's bundled catalog, without reading any sign-in or making a model request. */
+function parseCodexModels(stdout: string): CursorModelInfo[] {
+  const { models } = (JSON.parse(stdout) ?? {}) as {
+    models?: { slug?: unknown; supported_reasoning_levels?: { effort?: unknown }[] }[];
+  };
+  if (!Array.isArray(models)) return [];
+  return parseReportedModels(
+    models.slice(0, CURSOR_MODEL_LIMITS.models).flatMap((m) => {
+      if (!Array.isArray(m?.supported_reasoning_levels)) return [];
+      const efforts = CODEX_EFFORTS.filter((effort) => m.supported_reasoning_levels?.some((l) => l?.effort === effort));
+      return efforts.length ? [{ id: m.slug, efforts }] : [];
+    }),
+  );
+}
+
+async function bundledCodexModels(run: Run, bin: string): Promise<CursorModelInfo[]> {
+  try {
+    const r = await run(bin, ["debug", "models", "--bundled"]);
+    return r.status === 0 && !r.error ? parseCodexModels(r.stdout) : [];
+  } catch {
+    return [];
+  }
+}
+
 /**
  * How the computer's own Codex is signed in, asked of its app-server (`readCodexAccount`, given by the daemon: this
  * module can't import the app-server's client); null when it couldn't tell.
@@ -912,7 +938,12 @@ export async function detectExecutors(
   const names = ["claude", "codex", "cursor", "opencode", "grok", "antigravity", "devin"] as const;
   const codex = async () => {
     const probe = await detectCodex(run, codexBins());
-    return codexSignIn ? withCodexSignIn(run, probe, codexSignIn) : probe;
+    if (!probe.entry) return probe;
+    const [models, signIn] = await Promise.all([
+      bundledCodexModels(run, probe.entry.path ?? "codex"),
+      codexSignIn ? withCodexSignIn(run, probe, codexSignIn) : probe,
+    ]);
+    return signIn.entry && models.length ? { ...signIn, entry: { ...signIn.entry, models } } : signIn;
   };
   const probes = await Promise.all([
     safe(() => detectVersion(run, "claude")),

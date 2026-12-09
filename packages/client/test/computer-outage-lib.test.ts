@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { resources } from "@agenteschat/i18n";
 import i18next, { type TFunction } from "i18next";
 import type { AppNotification } from "../src/api/types";
-import { computerOutageLine, isComputerOutage } from "../src/lib/computer-outage";
+import { computerOutageLine, isComputerOutage, offlineRunComputerText } from "../src/lib/computer-outage";
 import { openTarget, workspaceHeadline } from "../src/lib/notifications";
 
 const tFor = (lng: string) => {
@@ -51,4 +51,11 @@ test("without Intl.ListFormat (the phone's Hermes), what waits is still a list i
   } finally {
     Object.defineProperty(Intl, "ListFormat", listFormat);
   }
+});
+
+test("a failed run names its computer only when the viewer can see it", () => {
+  const t = tFor("en");
+  expect(offlineRunComputerText(t, "en", null)).toBeNull();
+  const text = offlineRunComputerText(t, "en", { name: "Laptop", lastSeenAt: "2026-11-23T22:00:00.000Z" });
+  expect(text).toMatch(/^Laptop went offline\. · last seen /);
 });

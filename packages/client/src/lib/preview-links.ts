@@ -14,6 +14,13 @@ const CODE_SPAN = /`[^`\n]*`/g;
 /** A Markdown link's address (an image's, `![…](…)`, is left out) or a bare address, ending as the renderer's do. */
 const LINK = /(!?)\[[^\]\n]*\]\((https:\/\/[^)\s]+)\)|(https:\/\/[^\s<>()]*[^\s<>().,;:!?'"`*_~])/gi;
 const TABLE_ROW = /^\s*\|/;
+const UUID = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
+const THUMBNAIL_PATH = new RegExp(`^/api/app/organizations/${UUID}/link-preview-thumbnail/${UUID}/${UUID}$`, "i");
+
+/** Ignore image URLs returned by older servers. Only a local preview endpoint may supply images. */
+export function previewThumbnailPath(image: string | null | undefined): string | null {
+  return image && THUMBNAIL_PATH.test(image) ? image : null;
+}
 
 /** The links of `body` that get a preview, `own`'s origins (this server's addresses) left out. */
 export function previewLinks(body: string, own: readonly string[] = []): string[] {

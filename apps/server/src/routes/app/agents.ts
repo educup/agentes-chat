@@ -63,6 +63,7 @@ import {
   orgRouting,
   pickerEndpoint,
   pickerModels,
+  pickerVercel,
   proposeChannelMove,
   publishAgentsChanged,
   publishMachineAgentsChanged,
@@ -77,6 +78,7 @@ import {
   setAgentBrain,
   setAgentImage,
   setReportsTo,
+  setVercelRouting,
   speakerOf,
   summaryModelReady,
   TEAM_TEMPLATES,
@@ -134,6 +136,7 @@ import {
   ProviderId,
   SetupStep,
   Usage,
+  VercelRouting,
   WorkState,
 } from "./schemas";
 
@@ -430,7 +433,7 @@ export function agentRoutes(deps: AppDeps) {
       security,
       summary: "Models agents can use, with prices",
       description:
-        "The catalog's models, then OpenRouter's (ADR 0087) while a workspace on this server has an OpenRouter key: its good picks first (`pick: true`), then the rest of its list (`pick: false`). Then the models of the signed-in person's workspaces' own endpoints (ADR 0146, `endpoint`).",
+        "The catalog's models, then OpenRouter's (ADR 0087) while a workspace on this server has an OpenRouter key: its good picks first (`pick: true`), then the rest of its list (`pick: false`). Then Vercel AI Gateway's (ADR 0285) while a workspace has its key, and the models of the signed-in person's workspaces' own endpoints (ADR 0146, `endpoint`).",
       responses: {
         200: json(
           z.object({
@@ -460,6 +463,7 @@ export function agentRoutes(deps: AppDeps) {
             ...(m.pick !== undefined ? { pick: m.pick } : {}),
             ...(m.tier ? { tier: m.tier } : {}),
             ...pickerEndpoint(id, m),
+            ...pickerVercel(m),
           })),
         },
         200,
@@ -509,6 +513,7 @@ export function agentRoutes(deps: AppDeps) {
               .boolean()
               .optional()
               .openapi({ description: "Make it the workspace's default key in the same call (onboarding)." }),
+            gateway: VercelRouting.optional(),
             endpoint: z
               .object({ style: EndpointStyle, baseURL: z.string().min(1).max(500), models: z.array(EndpointModel) })
               .optional()
@@ -545,6 +550,23 @@ export function agentRoutes(deps: AppDeps) {
 
   app.openapi(
     createRoute({
+      method: "put",
+      path: "/organizations/{orgId}/credentials/{credentialId}/gateway",
+      tags,
+      security,
+      summary: "Replace a Vercel AI Gateway credential's routing policy (admins)",
+      request: { params: OrgParams.extend({ credentialId: z.uuid() }), body: body(VercelRouting) },
+      responses: { 200: json(Credential), ...errors },
+    }),
+    async (c) => {
+      const { orgId, credentialId } = c.req.valid("param");
+      const row = await setVercelRouting(db, c.get("user").id, orgId, credentialId, c.req.valid("json"));
+      return c.json(credentialOut(row), 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
       method: "post",
       path: "/organizations/{orgId}/credentials/endpoint-models",
       tags,
@@ -566,7 +588,21 @@ export function agentRoutes(deps: AppDeps) {
         200: json(
           z.object({
             baseURL: z.string().openapi({ description: "The address as it will be stored." }),
-            models: z.array(z.object({ id: z.string(), label: z.string().optional() })),
+            models: z.array(
+              z.object({
+                id: z.string(),
+                label: z.string().optional(),
+                images: z
+                  .literal(true)
+                  .optional()
+                  .openapi({ description: "The endpoint's list says the model reads pictures." }),
+                contextWindow: z
+                  .number()
+                  .int()
+                  .optional()
+                  .openapi({ description: "Its context window in tokens, when the list names one." }),
+              }),
+            ),
             error: z.string().optional(),
           }),
         ),

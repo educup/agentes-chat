@@ -1,3 +1,4 @@
+import { FORK_PRIVACY } from "@agenteschat/client/lib/fork-privacy";
 import { createRouter, RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
@@ -88,14 +89,17 @@ const earlyInstance = api.system.instance();
 // Handled here too: a failure before the cache takes them (offline) is the queries' to show, not an unhandled error.
 earlyMe?.catch(() => undefined);
 earlyInstance.catch(() => undefined);
-void authConfig.then(
-  (config) =>
-    startErrorReports(
-      (inDesktopApp() && config.desktopErrorReports !== undefined ? config.desktopErrorReports : config.errorReports) ??
-        null,
-    ),
-  () => startErrorReports(null),
-);
+if (FORK_PRIVACY) void startErrorReports(null);
+else
+  void authConfig.then(
+    (config) =>
+      startErrorReports(
+        (inDesktopApp() && config.desktopErrorReports !== undefined
+          ? config.desktopErrorReports
+          : config.errorReports) ?? null,
+      ),
+    () => startErrorReports(null),
+  );
 // The address people open, for the links this page hands out (ADR 0265 §5: the desktop app's own server opens here at
 // its loopback address).
 void authConfig.then(

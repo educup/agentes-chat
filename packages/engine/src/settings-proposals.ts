@@ -602,7 +602,9 @@ async function refusal(db: Database, orgId: string, requesterId: string, agent: 
       }
       return null;
     case "effort":
-      return w.to === null || isBrainEffortSetting(w.to) ? null : "an effort is auto, low, medium, high, xhigh or max.";
+      return w.to === null || isBrainEffortSetting(w.to)
+        ? null
+        : "an effort is auto, low, medium, high, xhigh, max or ultra on Codex.";
     case "budget": {
       if (w.to !== null && !(typeof w.to === "number" && Number.isFinite(w.to) && w.to >= 0))
         return "a budget is 0 or more, or the workspace's default.";

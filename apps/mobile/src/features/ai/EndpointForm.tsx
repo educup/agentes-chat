@@ -1,5 +1,6 @@
 import { type Credential, type EndpointCheck, keys, useApi } from "@agenteschat/client";
 import {
+  assumedWindow,
   CHECK_VIEW,
   CUSTOM_PROVIDER,
   checksInOrder,
@@ -9,15 +10,19 @@ import {
   emptyEndpointDraft,
   endpointAddressLooksValid,
   endpointBaseExample,
+  endpointImagesOn,
   endpointModelsOf,
   endpointReady,
   modelsShown,
+  parseContextWindow,
   pricesProblem,
+  updateEndpointDraft,
   withChecks,
   withListedModels,
   withoutModel,
   withTypedModel,
 } from "@agenteschat/client/lib/endpoints";
+import { formatTokensShort } from "@agenteschat/client/lib/format";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -51,7 +56,7 @@ export function EndpointForm({
   orgId: string;
   onDone: (saved: Credential) => void | Promise<void>;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { colors: c } = useTheme();
   const api = useApi();
   const qc = useQueryClient();
@@ -72,7 +77,7 @@ export function EndpointForm({
   };
   const searching = draft.models.length > ENDPOINT_SEARCH_FROM;
   const shown = searching ? modelsShown(draft.models, query, pinned) : draft.models;
-  const set = (patch: Partial<EndpointDraft>) => setDraft((d) => ({ ...d, ...patch }));
+  const set = (patch: Partial<EndpointDraft>) => setDraft((d) => updateEndpointDraft(d, patch));
   const setModel = (id: string, patch: Partial<EndpointDraft["models"][number]>) =>
     setDraft((d) => ({ ...d, models: d.models.map((m) => (m.id === id ? { ...m, ...patch } : m)) }));
   const input = [fieldText("callout"), styles.input, { color: c.ink }];
@@ -87,7 +92,11 @@ export function EndpointForm({
         baseURL: draft.baseURL.trim(),
         apiKey: draft.apiKey.trim() || undefined,
       });
-      setDraft((d) => ({ ...withListedModels(d, r.models), baseURL: r.baseURL }));
+      setDraft((d) =>
+        d.style === draft.style && d.baseURL.trim() === draft.baseURL.trim()
+          ? { ...withListedModels(d, r.models), baseURL: r.baseURL }
+          : d,
+      );
       setListError(r.error ?? null);
     } catch (error) {
       setListError(error instanceof Error ? error.message : String(error));
@@ -306,6 +315,8 @@ export function EndpointForm({
               .filter((m) => m.on)
               .map((m) => {
                 const problem = pricesProblem(m);
+                const badWindow = parseContextWindow(m.context) === null;
+                const assumed = assumedWindow(m);
                 return (
                   <View key={m.id} style={styles.gap}>
                     <GroupedHeader>{`${m.id} · ${t("endpoint.priceUnit")}`}</GroupedHeader>
@@ -328,7 +339,30 @@ export function EndpointForm({
                           style={input}
                         />
                       </GroupedField>
+                      <GroupedField label={t("endpoint.contextShort")}>
+                        <TextInput
+                          value={m.context}
+                          onChangeText={(v) => setModel(m.id, { context: v })}
+                          placeholder={assumed ? formatTokensShort(t, i18n.language, assumed) : undefined}
+                          placeholderTextColor={c.faint}
+                          autoCapitalize="none"
+                          accessibilityLabel={t("endpoint.contextFor", { model: m.id })}
+                          style={input}
+                        />
+                      </GroupedField>
+                      <GroupedRow
+                        label={t("endpoint.readsImages")}
+                        toggle={endpointImagesOn(draft.style, m)}
+                        onPress={() => setModel(m.id, { images: !endpointImagesOn(draft.style, m) })}
+                      />
                     </GroupedList>
+                    {badWindow ? (
+                      <GroupedFooter>
+                        <Text variant="footnote" tone="danger" accessibilityLiveRegion="polite">
+                          {t("endpoint.contextInvalid")}
+                        </Text>
+                      </GroupedFooter>
+                    ) : null}
                     {problem ? (
                       <GroupedFooter>
                         <Text variant="footnote" tone="danger" accessibilityLiveRegion="polite">

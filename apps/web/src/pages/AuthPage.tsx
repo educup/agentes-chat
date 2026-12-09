@@ -28,6 +28,7 @@ import {
   passwordState,
   webmailOf,
 } from "@agenteschat/client/lib/text";
+import { brand } from "@agenteschat/i18n/brand";
 import { Button, Icon, Input, Locked } from "@agenteschat/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -703,7 +704,8 @@ export function AuthPage({
       <form className="auth__form" onSubmit={submit} noValidate>
         <header className="auth__ask" ref={header} data-burst>
           <AgentAvatar
-            name="agentes.chat"
+            name={brand.name}
+            appearance={{ image: brand.markPath }}
             size="lg"
             state={pending || (step === "browser" && !browserExpired) ? "writing" : undefined}
             expression={expression}

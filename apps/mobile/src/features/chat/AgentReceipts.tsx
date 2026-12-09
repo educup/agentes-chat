@@ -6,6 +6,7 @@ import {
   useAiStatus,
   useApi,
   useReactions,
+  useRunComputerOutage,
   useSteerState,
 } from "@agenteschat/client";
 import { listNames } from "@agenteschat/client/lib/activity";
@@ -115,6 +116,13 @@ export const AgentReceiptLine = memo(function AgentReceiptLine({
   const held = usePlanHold(orgId, org) !== null;
   const line = held ? keptLine(receiptLine(receipt)) : receiptLine(receipt);
   const aiStatus = useAiStatus(orgId, line?.words?.key === "noAi.receipt").data;
+  const failedAgent =
+    line?.words?.key === "receipts.failed" && line.words.agents.length === 1 ? line.words.agents[0] : null;
+  const failure = failedAgent ? receipt?.failures?.[failedAgent] : undefined;
+  const where = useRunComputerOutage(
+    orgId,
+    failedAgent && failure?.code === "run.machine_offline" ? receipt?.runOf?.[failedAgent] : null,
+  );
   if (!receiptShows(line, Boolean(steer))) return null;
   const name = (id: string) => dir.agentById.get(id)?.name ?? t("channel.unknownAgent");
   const say = (w: ReceiptLine["label"]) =>
@@ -132,10 +140,8 @@ export const AgentReceiptLine = memo(function AgentReceiptLine({
       : null;
   const label = noAiText ?? say(line.label);
   // One agent failed: why, in place of only saying that it did (the web's line on its failed run).
-  const failedAgent =
-    line.words?.key === "receipts.failed" && line.words.agents.length === 1 ? line.words.agents[0] : null;
-  const failure = failedAgent ? receipt?.failures?.[failedAgent] : undefined;
-  const why = failedAgent && failure ? runFailureLine(t, name(failedAgent), failure, language) : null;
+  const why =
+    failedAgent && failure ? runFailureLine(t, name(failedAgent), failure, language, where.data?.computer) : null;
   const fix =
     failedAgent && failure
       ? failedRunFix(failure.code, {

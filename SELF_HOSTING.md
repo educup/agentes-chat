@@ -1,13 +1,20 @@
-# Self-hosting agentes.chat
+# Self-hosting EducUp Chat
+
+EducUp Chat is the [AGPL-3.0](LICENSE) fork of [agentes-chat/agentes-chat](https://github.com/agentes-chat/agentes-chat) maintained by EducUp. The **Quick start** example describes upstream. For the fork’s Compose images and installer, follow the EducUp instructions below. See [COMMERCIAL.md](COMMERCIAL.md) for upstream's commercial licensing terms.
+
+## EducUp fork
+
+Follow [FORK.md](FORK.md) for deployment and upgrades. The upstream examples below also describe upstream's hosted distribution. For a fresh EducUp install, use the fork's `docker-compose.yml`, build `@agenteschat/setup` from the checkout and pass its entry file with `AGENTES_INSTALL_SETUP` when running the local `install.sh`. The Compose app and backup images are published by EducUp. An operator can pin either image to a specific build.
+
+This build ignores `TELEMETRY`, `ANALYTICS_*`, reporting `SENTRY_*_DSN` settings, `PROBLEM_REPORT_URL` and `FEEDBACK_RELAY` for external reporting. The local telemetry command and report previews are available for inspection. Set `FEEDBACK_EMAIL` and an email sender to receive feedback. Configure `BRAVE_SEARCH_API_KEY` or `SEARXNG_URL` to offer agent search. Set `LINK_PREVIEWS=true` to let the server request posted HTTPS URLs, including query strings, and serve validated thumbnails locally. The default is off.
+
+`PUSH_SENDER=auto` sends via direct FCM or APNs when the corresponding platform credentials are configured. EducUp leaves the upstream relay off. Phone push is unavailable for platforms without direct credentials. When EducUp app credentials are ready, set `PUSH_SENDER=direct` with the matching `FIREBASE_SERVICE_ACCOUNT` and `APNS_KEY`, `APNS_KEY_ID`, `APNS_TEAM_ID` and `APNS_APP_IDS`. To disable all native phone push, set `PUSH_SENDER=off`. Web Push is a separate channel and can be disabled with `WEB_PUSH=off`.
 
 Self-hosting is free and always will be: AGPL-3.0, no license key. agentes.chat Cloud is the paid,
 hosted option. Changing it without publishing your changes, or reselling it under your own brand,
 takes a [commercial license](COMMERCIAL.md).
 
-agentes.chat runs as two containers: Postgres 18 with the pgvector extension, and the app, one Bun
-process that serves the web app, the API and the WebSockets and runs the background workers. A
-third, Tailscale, puts it on your private network with HTTPS. Migrations run when the app starts.
-Everything it keeps is in Postgres, except uploaded files, which the compose file stores in a volume.
+The standard deployment runs as two containers: Postgres 18 with the pgvector extension, and the app, one Bun process that serves the web app, the API and the WebSockets and runs the background workers. A third, Tailscale, puts it on your private network with HTTPS. Migrations run when the app starts. Everything it keeps is in Postgres, except uploaded files, which the compose file stores in a volume.
 
 `PUBLIC_URL` must be the exact address people open, scheme, host and port included
 (`https://agentes.tail1234.ts.net`, `https://chat.example.com`, or `http://localhost:3000` on your
@@ -32,8 +39,7 @@ never sent to browsers.
   after asking): on Linux with Docker's own script, on a Mac Colima with Homebrew.
   Without Docker, it also runs as one program with its database built in (On this computer, without
   Docker).
-- Nothing else: the installer fetches the Bun it runs the setup on. With Node.js 18 or newer,
-  `npx @agenteschat/setup` is the same setup, and it also runs from the app's image.
+- A local checkout of the fork and Bun to build its setup package. Setup also runs from the EducUp app image.
 - Sizing has not been measured yet. As a starting point for a small team: 2 vCPUs, 4 GB of RAM and
   20 GB of disk. The image is large (about 2 GB of dependencies), and the database and the files
   volume grow with use.
@@ -62,16 +68,18 @@ tailnet can open it: no domain, no open port, nothing on the public internet.
 4. **Install.** On the server:
 
    ```sh
-   curl -fsSL https://agentes.chat/install | sh
+   git clone --branch next https://github.com/educup/agentes-chat.git
+   cd agentes-chat
+   bun install --frozen-lockfile
+   bun run --filter '@agenteschat/setup' build
+   AGENTES_INSTALL_SETUP="$PWD/packages/setup/dist/index.js" sh install.sh --dir "$PWD"
    ```
 
-   It installs what's missing, then runs the setup in `/opt/agentes` (`~/agentes` for a user who
-   can already use Docker). Press Enter for **Tailscale**, paste the key, and press Enter to skip
+   Sign in to GHCR with package read access before pulling the EducUp images. The command uses the checkout's Compose file and installs what's missing. Press Enter for **Tailscale**, paste the key, and press Enter to skip
    email, or set it up (Email, under Configuration). Then Enter once more to make this server your
-   agents' computer (This server as the agents' computer, under Agent computers), and once more for
-   the usage statistics question (Optional services and what they receive). The setup checks
-   Docker, writes `.env` with generated secrets (readable by you only), downloads
-   `docker-compose.yml`, starts Tailscale, writes `PUBLIC_URL` from the address Tailscale gives the
+   agents' computer (This server as the agents' computer, under Agent computers). The setup checks
+   Docker, writes `.env` with generated secrets (readable by you only), starts Tailscale using the local
+   Compose file, writes `PUBLIC_URL` from the address Tailscale gives the
    server, starts the app, waits for the certificate and `/api/health`, and sets up the agents'
    computer. The first time, it downloads about 2 GB, and the agents' computer takes a few minutes
    more. Done when it prints:
@@ -110,17 +118,17 @@ it runs itself again with `sudo` before anything else when it has no access to D
 nothing. To read it before it runs:
 
 ```sh
-curl -fsSLo install.sh https://agentes.chat/install
-less install.sh
-sh install.sh
+curl -fsSLo install-educup.sh https://chat.educup.io/install
+less install-educup.sh
+AGENTES_INSTALL_SETUP="$PWD/packages/setup/dist/index.js" sh install-educup.sh --dir "$PWD"
 ```
 
-Options go after `sh -s --`, or after `sh install.sh`: `--plan` prints what it would do and does
+Options go after `sh install.sh`: `--plan` prints what it would do and does
 nothing, `--yes` installs Docker without asking, `--dir <folder>` installs elsewhere, and every
 option of the setup passes through (`--network local`, `--email skip`):
 
 ```sh
-curl -fsSL https://agentes.chat/install | sh -s -- --plan
+AGENTES_INSTALL_SETUP="$PWD/packages/setup/dist/index.js" sh install.sh --dir "$PWD" --plan
 ```
 
 That's the installer's own plan: it runs nothing, not even the setup, so it can't show what the setup
@@ -131,11 +139,10 @@ it at its first question (Ctrl-C), then run the setup command the installer prin
 Without a terminal (cloud-init, a CI job) nothing is asked: the setup takes its defaults and the
 options given, and Docker is installed only with `--yes`.
 
-Without the installer, the same setup runs with `npx @agenteschat/setup` in an empty directory
-(Node.js 18 or newer), or from the app's image, on the current directory:
+Without the installer, run setup from the EducUp image with the fork's Compose file in the current directory:
 
 ```sh
-docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD":/work -w /work ghcr.io/agentes-chat/agentes:latest setup
+docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD":/work -w /work ghcr.io/educup/agentes:next setup
 ```
 
 Inside a container it can't start the others, so it ends with the three commands to run; the second
@@ -224,12 +231,7 @@ sign-in. The servers the app opens are also listed in **Settings › This Mac �
 - **Linux, a server or a VM:** **Settings › Devices › Connect a device** shows the command, and
   Agent computers below explains it.
 
-Unless it has builds of its own (`DESKTOP_RELEASES_TOKEN`), the page that offers the app (Settings ›
-Devices, and onboarding's computer step) asks agentes.chat for its newest version as it opens, from
-your browser or the app's window: the request names the system and, like any request a page makes to
-another site, carries this instance's address (its `Origin` header) and the browser's IP. The app asks
-agentes.chat for its own updates when it starts and every 6 hours, naming its system and processor (its
-version too, when it installs one). On Linux the AppImage updates itself; a deb downloads the new deb.
+Download links in **Settings › Devices** and onboarding use this server's release endpoints. To make builds available, set `DESKTOP_RELEASES_TOKEN` to a GitHub token with read-only contents access to the release repository. `DESKTOP_RELEASES_REPO` defaults to `educup/agentes-chat`. Set it explicitly if you publish your own builds elsewhere. The server reads `desktop-v*` releases for desktop downloads and `v*` releases for native server packages. Release downloads are unavailable when the token is unset. The EducUp desktop app's automatic update checks and installs are disabled.
 
 </details>
 
@@ -360,21 +362,19 @@ commands.
 A server added with it joins as `tag:agentes`, approved, with a key that never expires. If your
 tailnet policy file limits who reaches what, let your people reach `tag:agentes` on port 443.
 
-**The command**, in an empty directory on the server:
+**The command**, from the fork checkout with the setup built as in Quick start:
 
 ```sh
-AGENTES_SETUP_TAILSCALE_KEY='tskey-client-…' npx -y @agenteschat/setup --network tailscale --email skip --json
+AGENTES_SETUP_TAILSCALE_KEY='tskey-client-…' bun packages/setup/dist/index.js --network tailscale --email skip --json
 ```
 
-No Node.js or Docker on the server? As root, the installer gets what's missing and then runs the
-same setup: give it `--yes` and the same options. Its own lines go to stderr, so stdout is still
+If Docker is missing, run the local installer with the built setup and give it `--yes` and the same options. Its own lines go to stderr, so stdout is still
 the setup's JSON; a failure before the setup starts is a line on stderr and exit code 1. Its
 `--plan` (`--dry-run` too) prints the installer's plan and runs nothing, not even the setup. The
-setup's plan as JSON comes from the setup itself, with `--dry-run --json`: through `npx`, or on a
-server the installer set up, the setup command it printed, with `--dry-run --json`.
+setup's plan as JSON comes from the setup itself, with `--dry-run --json`: with the built setup, or the setup command the installer printed, with `--dry-run --json`.
 
 ```sh
-curl -fsSL https://agentes.chat/install | AGENTES_SETUP_TAILSCALE_KEY='tskey-client-…' sh -s -- --yes --network tailscale --email skip --json
+AGENTES_INSTALL_SETUP="$PWD/packages/setup/dist/index.js" AGENTES_SETUP_TAILSCALE_KEY='tskey-client-…' sh install.sh --dir "$PWD" --yes --network tailscale --email skip --json
 ```
 
 - Every answer is a flag or an `AGENTES_SETUP_<OPTION>` variable; `--help` lists them, and a flag
@@ -382,8 +382,7 @@ curl -fsSL https://agentes.chat/install | AGENTES_SETUP_TAILSCALE_KEY='tskey-cli
   two yes/no questions take their defaults. The server becomes its agents' computer where it can be
   (on Linux as root, with systemd built with `BPF_FRAMEWORK`, apt-get and 4 GB of memory or more, in simple
   mode where systemd lacks `BPF_FRAMEWORK`, and on a Mac; `--computer no` says otherwise), what the agents
-  need there is installed when missing (`--requirements none` says otherwise), and the usage statistics are
-  on (`--telemetry off` says otherwise).
+  need there is installed when missing (`--requirements none` says otherwise). Usage reporting is disabled.
 - stdout is one JSON object, and progress goes to stderr. Exit code 0: done; 1: a check failed;
   2: a wrong option.
 - `--dry-run --json` returns the plan and changes nothing.
@@ -404,7 +403,7 @@ Done:
   "appLink": "agenteschat://connect?server=https%3A%2F%2Fagentes.tail1234.ts.net",
   "phoneLink": "agenteschat://connect?server=https%3A%2F%2Fagentes.tail1234.ts.net",
   "computer": "on",
-  "telemetry": "on",
+  "telemetry": "off",
   "nextSteps": ["On a computer or phone signed in to your tailnet, open https://agentes.tail1234.ts.net and create your account: the first one owns this instance.", "…"]
 }
 ```
@@ -440,7 +439,7 @@ A failure names the check, what happened and the fix:
 
 | `check` | What happened | Fix |
 | --- | --- | --- |
-| `docker`, `docker.compose` | Docker, or Compose v2 2.23.1 or newer, is missing | Linux: the installer installs both (`curl -fsSL https://agentes.chat/install \| sh -s -- --yes`). Mac and Windows: Docker Desktop. |
+| `docker`, `docker.compose` | Docker, or Compose v2 2.23.1 or newer, is missing | Linux: the installer installs both (use the local installer from Quick start with `--yes`). Mac and Windows: Docker Desktop. |
 | `docker.daemon`, `docker.permission` | Docker isn't running, or this user can't use it | `sudo systemctl start docker`; `sudo usermod -aG docker $USER`, then log in again. |
 | `tailscale.key` | No key, or Tailscale refused it: expired, revoked, or a one-off key already used | A new auth key, or the OAuth client secret. |
 | `tailscale.approval` | The server waits for device approval | Machines page: the server marked **Needs approval**, its **⋯** menu, **Approve**. A pre-approved key or an OAuth client secret skips this. |
@@ -581,7 +580,7 @@ The setup's **This machine only** choice runs agentes.chat at http://localhost:3
 laptop. By hand, in an empty directory:
 
 ```sh
-curl -fsSLO https://agentes.chat/install/docker-compose.yml
+curl -fsSLO https://chat.educup.io/install/docker-compose.yml
 (umask 077 && printf 'AGENTES_SECRET=%s\nPOSTGRES_PASSWORD=%s\nPUBLIC_URL=http://localhost:3000\n' "$(openssl rand -base64 48)" "$(openssl rand -hex 24)" > .env)
 docker compose up -d
 ```
@@ -918,7 +917,7 @@ ones a self-hosted instance usually touches:
 | `EXTRA_TRUSTED_ORIGINS` | | Other addresses this instance is opened at, comma-separated, each an origin such as `http://192.168.0.10:3000` or `https://agentes.tail1234.ts.net`. Sign-in and saving work from them too; `PUBLIC_URL` is always trusted. |
 | `AGENTES_SECRET` | required | Master secret, at least 32 characters. Never change it on an instance in use. |
 | `POSTGRES_PASSWORD` | required | Database password. Read by the compose file only. |
-| `AGENTES_IMAGE` | `ghcr.io/agentes-chat/agentes:latest` | The image to run. A version tag or a digest holds a version. |
+| `AGENTES_IMAGE` | `ghcr.io/educup/agentes:next` | The image to run. A version tag or a digest holds a version. |
 | `BIND_ADDRESS`, `HOST_PORT` | `127.0.0.1`, `3000` | Where the compose file publishes the app. |
 | `AGENTES_MEMORY` | `8g` | The most memory the app's container may take, swap included. Over it, the kernel stops the app alone and Docker restarts it, instead of the machine swapping until something else is killed. Before that the app brakes on its own: past 70% of it its job slots stop growing, past 85% it sheds long jobs. On a machine with less than 10 GiB of memory, the setup writes three quarters of it here instead: a limit above the machine's memory never fires. With worker processes taking the runs, `4g` (More at once: worker processes). The speech server's is `SPEECH_MEMORY` (Voice messages). |
 | `COMPOSE_PROFILES` | | How people reach it: `tailscale` (the setup's default), `https` (Caddy for `DOMAIN`), or neither (this machine only). Comma-separated, with other optional services: `backup` (Backups and restore), `speech` (Voice messages), `embeddings` (Search across languages). |
@@ -928,6 +927,7 @@ ones a self-hosted instance usually touches:
 | `TS_EXTRA_ARGS` | | More `tailscale up` flags. The setup puts `--advertise-tags` here for an OAuth client secret. |
 | `TAILSCALE_FUNNEL` | `false` | `true` opens the instance to the internet at the same address (What needs a public URL). Only `true` or `false`. |
 | `ALLOW_SIGNUP` | `false` | `true` lets anyone create an account. |
+| `WORKSPACE_CREATION` | `anyone` | `owner` limits workspace creation to the pinned installation owner and confirmed accounts with operator-approved early access, even while sign-up is open. |
 | `OWNER_CLAIM_SHA256` | | While no account exists, only the owner link made with it creates the first one (Sign-up, below). `OWNER_KEY_SHA256` is the desktop app's. |
 | `TRUSTED_PROXIES` | | Public proxies in front of your proxy, or of the app, such as Cloudflare's ranges (see nginx above). `X-Forwarded-For` counts only from these, loopback and private networks. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | | "Sign in with Google", redirect URI `{PUBLIC_URL}/api/auth/callback/google`. `GITHUB_*` and `APPLE_*` work the same way. |
@@ -1268,14 +1268,7 @@ for another day, `--org <workspace id>` for one workspace).
 <details>
 <summary><b>Optional services and what they receive</b></summary>
 
-**The usage report.** The instance sends agentes.chat anonymous usage statistics: counts such as people,
-agents, machine sizes, AI tokens used, how much data the agents' browsers send and receive, and how fast
-the apps open and run, never messages, files, names or sites. The first goes about an hour after the server first starts, then one a
-day at that time, restarts or not (one that came due while the server was off goes about 10 minutes
-after it starts again), as JSON in a POST to `TELEMETRY_URL` (`https://telemetry.agentes.chat/v1/report`).
-It passes through Cloudflare, which sits in front of agentes.chat and decrypts it on the way.
-A send that fails is tried again three times within about 2.5 hours, then dropped: the next day's
-report replaces it. These are all its fields:
+**The usage report.** EducUp disables uploads regardless of environment settings. The local report has these fields:
 
 | Field | What it is |
 | --- | --- |
@@ -1299,21 +1292,9 @@ It never holds messages, files, names, emails, hostnames, paths, prompts, IP add
 browsers visit, or ids of workspaces, people or computers (the request itself comes from your server's
 address, as any request does). `docker compose run --rm agentes telemetry` (without Docker,
 `agentes-server telemetry`) prints exactly the next report, whether it is on or off, and sends nothing.
-In the app, **Settings → General → Usage statistics → See what is sent** shows the same. Turn it off
-either way:
+The same report is available for local inspection in **Settings → General → Usage statistics**.
 
-- `TELEMETRY=off` in `.env`, then `docker compose up -d` (the server reads it when it starts); without
-  Docker, in `~/.agentes/.env`, then start it again. This wins over the switch below.
-- The switch in **Settings → General → Usage statistics**. Only the installation's first account (the
-  person who set it up) sees it.
-
-**Send a report.** Where something fails (an agent's browser that doesn't open, a computer that stopped
-answering, an agent's run that failed, the desktop app's server that won't start) and in **Settings → General**,
-**Send a report** shows a report in full, then sends it to the agentes.chat team only when someone presses **Send**,
-so it goes even with `TELEMETRY=off`. The server posts it as JSON to `PROBLEM_REPORT_URL`
-(`https://telemetry.agentes.chat/v1/problem-report`); the desktop app posts its own (its cover and Settings →
-This Mac → Activity) when the server is down or out of reach. Set `PROBLEM_REPORT_URL=off` and the button only copies the
-report. A report holds:
+**Send a report.** The report is available to inspect and copy locally. The server and desktop app disable uploads. A report holds:
 
 | Field | What it is |
 | --- | --- |
@@ -1326,41 +1307,13 @@ report. A report holds:
 | `logs` | The last lines of the computer's `runner.log` (up to 300, from its app when it answers within 5 seconds), and the server's own last log lines from the last 30 minutes (only when the installation's owner sends it); the desktop app's server log and setup steps. Every line is scrubbed first: emails, IP addresses, keys, tokens and cookie headers masked, links cut to their origin (with any user and password in them), home folders as `~`, and the names of the server, its workspaces, computers, agents and the sender replaced by `[server]`, `[workspace]`, `[computer]`, `[agent]`, `[person]`. Lines over 1,000 characters are cut. |
 | `note`, `replyTo` | What the person wrote (credentials masked) and an email for a reply, both optional and empty unless filled in. |
 
-Never messages, prompts, tool calls, pages or files. Each person can send 5 reports an hour, and the server 20.
+Never messages, prompts, tool calls, pages or files.
 
-**Feedback.** The apps have a feedback form (**Send feedback**, at the bottom of the sidebar), and an
-agent can send one when a person asks it to or agrees to its offer. Each one
-goes to the agentes.chat team, who make the app, and the form says so before the person sends it.
-Nothing goes by itself: only when someone presses **Send**, and only that message, as JSON in a POST to
-`FEEDBACK_URL` (`https://app.agentes.chat/api/feedback/inbox`), through Cloudflare like the usage
-report. It holds what the person wrote; their name and email address, to answer them; the workspace's
-name and their role in it; the thing they reported and its words, when they right-clicked one and left
-it in; the screen they were on (its path, with its ids), the agent open and what it thinks with, the
-language, the browser, the window, the app's build and its last errors; the server's version; and up
-to three pictures they added (a video isn't offered). Never a conversation, and nothing that says which
-server it came from beyond the request's own address. agentes.chat mails it to its team and keeps no
-copy on the server that received it. To turn it off, set `FEEDBACK_RELAY=false` in `.env` and start the
-server again: the apps show no form and agents can't send any.
+**Feedback.** Configure `FEEDBACK_EMAIL` and an email transport to send feedback to the instance operator. When someone submits feedback, the email includes their text, name and address, workspace details, context, and any images they attach. The fork disables the upstream feedback relay, including queued jobs that name it.
 
-**Downloads and updates.** Installing and updating fetch files from agentes.chat, and those requests
-carry nothing about the instance beyond what any download does: the installer
-(`curl -fsSL https://agentes.chat/install`), the compose file the setup fetches into a folder that has
-none (`https://agentes.chat/install/docker-compose.yml`), the packages that run it without Docker
-(`https://app.agentes.chat/api/native/latest` names them, `/api/native/download/…` serves them), and
-the desktop app's own updates: a check at start and every 6 hours
-(`https://app.agentes.chat/api/desktop/latest`, naming its system and processor) and, when it installs
-one, `https://app.agentes.chat/api/desktop/update` (its version and package type too) and
-`/api/desktop/download/…`. The page that offers the app asks
-for its newest version from the browser (Connect a computer, above, says what that request carries).
-The instance itself downloads nothing from agentes.chat.
+**Downloads and updates.** The EducUp server serves the installer and the Compose file for its deployed build at `https://chat.educup.io/install` and `/install/docker-compose.yml`. Setup uses local files from the checkout and the images published by EducUp. It downloads runtime dependencies only as needed. The desktop fork does not poll the upstream update feed.
 
-**Newer releases.** For whoever configures a workspace, **Settings › About** (and the phone's About screen)
-asks GitHub for this repository's releases (`https://api.github.com/repos/agentes-chat/agentes-chat/releases`)
-from the browser or the phone, never from the instance, at most every 6 hours. It carries no cookie and no
-referrer, but, like any request a page makes to another site, it carries this instance's address (its
-`Origin` header) and the browser's IP. A newer release shows there with the upgrade commands (Upgrades, below)
-and, once per release, as a notice. It also says when the program on some of the workspace's computers is
-newer than the instance: those computers keep working, and what's new in them comes with the instance's update.
+**Newer releases.** Settings › About keeps the local version and flags connected computers that speak a newer protocol. It makes no GitHub release request. See Upgrades and [FORK.md](FORK.md) for the fork's release workflow.
 
 **Help pages.** The app's help links ("How computers work", "About this computer") open the public docs at
 `https://agentes.chat/docs`, in the reader's language (`/pt/docs`, `/zh/docs`, `/fr/docs`…), the same pages for
@@ -1388,13 +1341,13 @@ party only when you turn that service on:
 | Websites' icons | Always on | Each website whose icon the apps show beside a link, a login or a browser: by its registrable domain alone (`example.com`, never the page), once and then about once a day while people look at it, its own front page and icon files, from this server. Only for a site a person typed or saved, one an agent's search found or its browser opened, or a well-known one (a list built in). For a well-known site that turns the server away, DuckDuckGo's icon service (`icons.duckduckgo.com`) gets its domain instead. The apps load the icons from this server only. Offline, the apps show the site's letter. |
 | Composio | `COMPOSIO_API_KEY` | Gmail and Outlook mailboxes for agents, and the services connected through it (Google Drive, Calendar, Sheets and Docs, Slack, Microsoft Teams, OneDrive, HubSpot, Salesforce, Zendesk, Asana, Figma, Canva, Intercom, Dropbox, Square, Instagram, Facebook, LinkedIn, YouTube, Pinterest, Reddit and WhatsApp Business): Composio holds those connections, and what agents read or write there passes through it, files included. IMAP mailboxes and the other connectors connect directly. |
 | MillionSend or Resend | `MILLIONSEND_API_KEY` | Each email the app sends: recipients, subject and body, links included. `SMTP_URL` uses your own mail server instead. |
-| agentes.chat push relay | A phone signed in to the instance: an Android phone unless `FIREBASE_SERVICE_ACCOUNT` is set, an iPhone unless `APNS_KEY` is, neither when `PUSH_SENDER` is `direct` or `off` | Once, to register the instance: its version. Then, for each push to that phone: its push token (FCM's or Apple's; for an iPhone also the app's bundle id), a title (up to 80 characters), a line of text (up to 180) and what the notification opens (ids of the workspace, conversation or request), which the relay passes to Firebase Cloud Messaging or to Apple without keeping them. |
+| agentes.chat push relay | Explicit `PUSH_SENDER=relay` | Registration and installation credentials, then device token, platform and delivery fields, generic alert, and this server's address. Direct push is required for full notification content and Live Activities. |
 | Firebase Cloud Messaging (Google) | An Android phone signed in to the instance (through the relay above, or directly with `FIREBASE_SERVICE_ACCOUNT`) | For each push to that phone: its FCM token, the title, the line of text and what the notification opens. Directly, also a request signed with the service account's key, for an access token. |
 | Apple Push Notification service | An iPhone signed in to the instance (through the relay above, or directly with `APNS_KEY`) | For each push to that iPhone: its device token, the app's bundle id, the title, the line of text and what the notification opens. Directly, each request also carries a token signed with the APNs key. |
 | Your browser's push service (Google, Mozilla, Apple, Microsoft) | Someone turns on **Notifications in this browser** (`WEB_PUSH=off` hides it) | For each push to that browser: the notification encrypted to that browser (RFC 8291), which the push service can't read, the instance's public key, and a contact for the instance: `PUBLIC_URL` when it is a public https address, else the `EMAIL_FROM` address, else agentes.chat's site. |
 | A Sentry-compatible server you choose | `SENTRY_DSN`, `SENTRY_WEB_DSN`, `SENTRY_DESKTOP_DSN`, `SENTRY_MOBILE_DSN` | Error reports, below. |
 | A Chatwoot-compatible support chat you choose | `SUPPORT_CHAT_URL`, `SUPPORT_CHAT_WEBSITE_TOKEN` and `SUPPORT_CHAT_HMAC_TOKEN`, all three | When a signed-in person opens **Chat with us**, their browser or phone loads that server's chat page and sends it their id (signed with `SUPPORT_CHAT_HMAC_TOKEN` by this server), name and email, the workspace's id, their role and the app's version, then what they write there. Nothing before they open it. |
-| Tailscale | `COMPOSE_PROFILES=tailscale`, or the desktop app's **Reach it from your phone and teammates** | Its coordination server keeps the server's name, tailnet addresses and public keys, as for any device in your tailnet. Connections are encrypted end to end (WireGuard), through Tailscale's relays when no direct path exists; with Funnel, visitors' connections pass through Tailscale's servers, still encrypted to this server. The HTTPS certificate comes from Let's Encrypt, which publishes the server's name in the public Certificate Transparency log. |
+| Tailscale | `COMPOSE_PROFILES=tailscale`, or the desktop app's **Reach it from your phone and teammates** | The Compose client disables operational log uploads. Its coordination server keeps the server's name, tailnet addresses and public keys, as for any device in your tailnet. Connections are encrypted end to end (WireGuard), through Tailscale's relays when no direct path exists; with Funnel, visitors' connections pass through Tailscale's servers, still encrypted to this server. The HTTPS certificate comes from Let's Encrypt, which publishes the server's name in the public Certificate Transparency log. |
 
 **Error reports (optional).** With `SENTRY_DSN` (a project's DSN on a Sentry-compatible server), the
 server reports its unexpected errors: crashes, requests that fail with a 500, background jobs that fail,
@@ -2020,8 +1973,9 @@ only while it does. Taking control of an agent's desktop or opening its terminal
 user: in the default install only the person who paired the computer can, and with `--system` admins
 and the agent's owner can, but only its owner while the agent thinks with their plan.
 
-**Several workspaces on one server, each with its own AI accounts.** One server holds any number of
-workspaces: a person you invite (Sign-up, under Configuration) can make one of their own.
+**Several workspaces on one server, each with its own AI accounts.** With the default `WORKSPACE_CREATION=anyone`, an invited person on a self-hosted server can make a workspace. Set `WORKSPACE_CREATION=owner` to limit creation to the installation's pinned owner, the first account that set it up, and accounts whose current confirmed email address was approved through the optional operator API's early-access invitations. If someone changes their email, the operator must approve the new address before they can use early access to create more workspaces. Opening sign-up with `ALLOW_SIGNUP` or the operator API does not grant workspace creation. Existing memberships and invitations to join workspaces keep working. Keep sign-up invitation-only too if every new account should be invited.
+
+**If the installation owner deletes their account.** The owner can sign in and restore their account during the seven-day grace period. After permanent deletion, workspace roles and the owner claim link cannot assign a new installation owner while other accounts remain. With `WORKSPACE_CREATION=owner`, only accounts with confirmed early-access approval can create workspaces. If you need to restore normal workspace creation, set `WORKSPACE_CREATION=anyone` in `.env` and apply it with `docker compose up -d`. Keep that setting for as long as members need to create workspaces without early access. Returning to `owner` reinstates the restriction. The pin resets when the last account is deleted, so an empty installation can establish a new owner.
 
 - **API keys are per workspace**: each adds its own in **Settings → AI and usage**. The server's own keys
   (`PLATFORM_ANTHROPIC_API_KEY` and the other `PLATFORM_*_API_KEY`) serve every workspace that has none of its
@@ -2046,31 +2000,22 @@ computer's backups: they hold sign-ins. The server's database never has them.
 <details>
 <summary><b>Upgrades</b></summary>
 
-Download the compose file again with each release, since a release can change it, then pull and
-restart. Take it from the release's tag (here `v1.2.3`, the newest on the
-[releases page](https://github.com/agentes-chat/agentes-chat/releases)), so it matches the image:
+For EducUp production, use the Fork deploy workflow in [FORK.md](FORK.md). On a separate instance tracking the moving `next` image, download the current fork Compose file before pulling and restarting.
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/agentes-chat/agentes-chat/v1.2.3/docker-compose.yml
+curl -fsSLO https://raw.githubusercontent.com/educup/agentes-chat/next/docker-compose.yml
 docker compose pull
 docker compose up -d
 ```
-
-`https://agentes.chat/install/docker-compose.yml`, the one the setup downloads, is the file of the
-build agentes.chat runs, which follows `main` and can be ahead of the latest release.
 
 Keep your settings in `.env` and never edit `docker-compose.yml`, so replacing it loses nothing.
 Anything a variable can't set goes in a `docker-compose.override.yml` beside it, which Compose merges
 on its own.
 
-Migrations run when the new version starts, so that is the whole upgrade for a small instance. The
-compose file runs `ghcr.io/agentes-chat/agentes:latest`, the latest release, for amd64 and arm64;
-`:1.2.3` and `:1.2` tags exist alongside it, and `:edge` is built from every push to `main` that
-passes CI, which also tags it `:sha-<full commit>`. To hold a version, set `AGENTES_IMAGE` in `.env`
-to a version tag or a digest (`ghcr.io/agentes-chat/agentes@sha256:…`), and keep that version's compose file. This prints the digest you have:
+Migrations run when the new version starts. The fork publishes `:next` and `:sha-<full commit>`. To hold a version, set `AGENTES_IMAGE` in .env to the image for a commit or digest and use the Compose file of that commit. This prints the digest you have:
 
 ```sh
-docker image inspect --format '{{index .RepoDigests 0}}' ghcr.io/agentes-chat/agentes:latest
+docker image inspect --format '{{index .RepoDigests 0}}' ghcr.io/educup/agentes:next
 ```
 
 For a big jump, migrate first from a throwaway container. If a migration fails, the running version
@@ -2149,7 +2094,7 @@ app is up:
 
 ```yaml
   agentes-worker:
-    image: "${AGENTES_IMAGE:-ghcr.io/agentes-chat/agentes:latest}"
+    image: "${AGENTES_IMAGE:-ghcr.io/educup/agentes:next}"
     env_file: .env
     environment:
       DATABASE_URL: "postgres://agentes:${POSTGRES_PASSWORD}@postgres:5432/agentes"
@@ -2214,22 +2159,22 @@ setup from a checkout. You need Git, Docker and [Bun](https://bun.sh) (`packageM
 package.json names the version):
 
 ```sh
-git clone https://github.com/agentes-chat/agentes-chat.git
+git clone --branch next https://github.com/educup/agentes-chat.git
 cd agentes-chat
 bun install
 bun run --filter '@agenteschat/setup' build
-docker build -t ghcr.io/agentes-chat/agentes:latest .
+docker build -t ghcr.io/educup/agentes:next .
 mkdir -p ~/agentes && cp docker-compose.yml ~/agentes/
 AGENTES_INSTALL_SETUP=$PWD/packages/setup/dist/index.js sh install.sh --dir ~/agentes
 ```
 
 The image gets the tag the compose file runs, so Compose finds it on this machine and pulls nothing
 for it. The compose file copied from the checkout matches the image you built; the setup keeps a
-compose file it finds and downloads one only when the folder has none. `AGENTES_INSTALL_SETUP` makes
+compose file it finds and requires it to be present. `AGENTES_INSTALL_SETUP` makes
 install.sh run your build of the setup with its pinned Bun instead of the published package. When
 Docker needs root on Linux, run that line as `sudo env AGENTES_INSTALL_SETUP=… sh install.sh …`:
 sudo drops the variable otherwise. For the backup profile, build its image too:
-`docker build -t ghcr.io/agentes-chat/backup:latest deploy/backup`.
+`docker build -t ghcr.io/educup/agentes-backup:next deploy/backup`.
 
 To upgrade, `git pull`, build the image again, copy `docker-compose.yml` again, then
 `docker compose up -d` in `~/agentes`. Skip `docker compose pull` with a local image: it replaces it

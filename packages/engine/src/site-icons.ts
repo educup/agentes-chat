@@ -56,6 +56,7 @@ export interface SiteIcons {
 
 export interface SiteIconDeps extends SiteIconNet {
   db: Database;
+  fetchIcons?: boolean;
   now?: () => number;
   random?: () => number;
   log?: { warn(message: string, data?: Record<string, unknown>): void };
@@ -136,12 +137,13 @@ export function createSiteIcons(deps: SiteIconDeps): SiteIcons {
   };
 
   const runDue = async (running: number = limits.running) => {
+    if (deps.fetchIcons === false) return;
     const free = Math.min(running, limits.running - active);
     await Promise.all(Array.from({ length: Math.max(0, free) }, worker));
   };
 
   return {
-    wellKnown: (domain) => KNOWN_SITES.has(domain),
+    wellKnown: (domain) => deps.fetchIcons !== false && KNOWN_SITES.has(domain),
     async icon(domain) {
       const hit = kept.get(domain);
       if (hit && hit.until > now()) {
@@ -165,6 +167,7 @@ export function createSiteIcons(deps: SiteIconDeps): SiteIcons {
       return answer;
     },
     async name(hosts) {
+      if (deps.fetchIcons === false) return;
       const since = now() - limits.namedMs;
       const domains = [...new Set(hosts.flatMap((h) => siteDomain(h) ?? []))]
         .filter((d) => (named.get(d) ?? 0) <= since)

@@ -274,9 +274,10 @@ test("done-all moves my inbox to Done but what waits on me; undo is each one's d
 test("notification prefs: every category with its default, one switched per call, mine only", async () => {
   t = await createTestServer({ reply: () => ({ chunks: ["ok"] }) });
   const { owner, api, orgId } = await signedIn();
-  type Prefs = { categories: { id: string; on: boolean }[]; phones: number };
+  type Prefs = { categories: { id: string; on: boolean }[]; phones: number; mentionsAndRequestsOnly: boolean };
   const first = (await (await api("/notification-prefs")).json()) as Prefs;
   expect(first.phones).toBe(0);
+  expect(first.mentionsAndRequestsOnly).toBe(false);
   expect(first.categories.map((c) => [c.id, c.on])).toEqual([
     ["waiting", true],
     ["replies", true],
@@ -292,6 +293,15 @@ test("notification prefs: every category with its default, one switched per call
   expect(((await res.json()) as Prefs).categories.find((c) => c.id === "threads")?.on).toBe(true);
   const again = (await (await api("/notification-prefs")).json()) as Prefs;
   expect(again.categories.find((c) => c.id === "threads")?.on).toBe(true);
+  const setMode = (on: boolean) => api("/notification-prefs", { method: "PUT", json: { mentionsAndRequestsOnly: on } });
+  expect(await (await setMode(true)).json()).toMatchObject({ mentionsAndRequestsOnly: true });
+  expect(await (await api("/notification-prefs")).json()).toMatchObject({ mentionsAndRequestsOnly: true });
+  expect(await (await setMode(false)).json()).toMatchObject({
+    mentionsAndRequestsOnly: false,
+    categories: again.categories,
+  });
+  const badMode = await api("/notification-prefs", { method: "PUT", json: { mentionsAndRequestsOnly: "true" } });
+  expect(badMode.status).toBe(400);
   const bad = await api("/notification-prefs", { method: "PUT", json: { category: "everything", on: true } });
   expect(bad.status).toBe(400);
   // Not a member: refused, as for the inbox.

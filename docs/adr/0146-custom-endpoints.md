@@ -1,6 +1,6 @@
 # 0146. A workspace's own model endpoint ("Outro provedor")
 
-- Status: Accepted (built)
+- Status: Accepted (built). Amended 2026-12-07: §7 (models that read pictures).
 - Date: 2026-11-04
 - Extends: ADR 0007 (provider keys sealed per org), 0012 (budget reservations), 0087 (OpenRouter's Chat Completions adapter)
 - Code: providers `custom.ts` (`createCustomProvider`, `listEndpointModels`, `parseEndpointModels`), `catalog.ts` (`custom` in `PROVIDERS`, `customModelId`, `parseCustomModel`, `setCustomModels`, `customModelOf`, `ModelInfo.unpriced` and `endpoint`), `openrouter.ts` (`compatible`), `types.ts` (`StreamOptions.endpoint`); engine `endpoints.ts` (`endpointAddress`, `cleanEndpointModels`, `loadEndpointModels`, `listEndpoint`, `checkEndpoint`, `updateEndpointModels`, `allowsPrivateEndpoints`, `endpointOrgsOf`, `pickerEndpoint`), `credentials.ts` (`createCredential` with `endpoint`, `modelInfoFor` and `pickerModels` by organization), `gateway.ts` (the model's own credential, `OrgCall.tools`), `agents.ts`; db `schema/agents.ts` (`StoredEndpoint` in `provider_credentials.options`, no migration); config `MODEL_ENDPOINTS_PRIVATE`; server `routes/app/agents.ts` (`POST …/credentials` with `endpoint` and `checks`, `POST …/credentials/endpoint-models`, `PUT …/credentials/{id}/models`, endpoint models on `GET /models`), `credential-view.ts`, `management.ts`, `start.ts`; client `lib/endpoints.ts`, `lib/providers.ts` (`modelChoices` by endpoint); web `components/ai/EndpointForm.tsx`, `ConnectAiSteps.tsx` (`KeyPanel`), `ConnectAi.tsx`, `pages/SettingsPage.tsx`, `pages/agent/SettingsTab.tsx`; phone `features/ai/EndpointForm.tsx`, `ConnectAiSteps.tsx`, `features/agents/AgentProfileScreen.tsx`
@@ -41,7 +41,27 @@ Prices are optional, per model, in US$ per million tokens (input and output; cac
 
 On agentes.chat Cloud the address must be https and every address its host resolves to public (`assertPublicHttpsUrl` when saved or listed), and every call goes through `publicHttpsFetch` (the guarded fetch, checked again at connect time, pinned to the checked address so DNS rebinding can't move it, no redirects). A self-hosted server allows private addresses and http by default, for an Ollama next to it; `MODEL_ENDPOINTS_PRIVATE` sets it either way (unset: allowed except on the Cloud and with `ALLOW_SIGNUP=true`, where strangers' workspaces would reach the server's network). The SDKs' timeouts stop at the response's headers and a server may ignore the output cap, so each exchange with an endpoint is bounded on its own (`boundedFetch`): 20 minutes and 32 MB, the streamed body included. An endpoint model removed while a call runs keeps its prices in memory for that call's cost (`modelInfo`), while only the workspace's current models may be called (`customModelOf`).
 
+### 7. Models that read pictures
+
+*Amendment (2026-12-07):* an endpoint's model may read pictures (Venice, a vision model on vLLM or Ollama, a gateway in front of GPT or Gemini), and until now each call left a tool result's pictures out of it, with a note telling the agent its AI reads text only. Most model lists don't say what a model reads (OpenAI's, vLLM's, Ollama's), so the admin says it: each chosen model has a "Reads images" box, stored as `images: true` on the model in `options.endpoint` (no migration) and carried into its `ModelInfo` (`infoOf`). Where the list does say it (OpenRouter's `architecture.input_modalities`, which other gateways copy, Venice's `model_spec.capabilities.supportsVision`, a flat `supports_vision`), the box starts ticked (`parseEndpointModels`); the admin can still change it.
+
+A model so marked gets a tool result's pictures through either API: on Chat Completions (`compatible.images`) as `image_url` parts with `data:` addresses in one `user` message after the turn's `tool` messages, which take text only; on Anthropic's in its compatible mode (`compat.pictures`) as image blocks in the tool result. PDFs still go as their text, with the note where none was read. A model left unmarked keeps today's behaviour. A model marked by mistake gets the endpoint's refusal in its own words, as any failed call does (§4), and the admin clears the box.
+
+An explicit off choice prevents pictures from reaching either API. An unset choice on an older model preserves its prior behavior until an admin changes it.
+
+Endpoint calls reserve three quarters of the model window for input, including windows smaller than the normal output floor. Create and edit requests report invalid windows with the same localized error.
+
 ## Consequences
 
 - A workspace with only an endpoint has no model for routing, the judge or summaries: those need a provider that follows a JSON schema.
 - Telemetry counts endpoint models as `other`; their names never leave the server.
+
+## Addendum (2026-12-04): each model's context window
+
+Every endpoint model read as `DEFAULT_CONTEXT_WINDOW` (200k): `infoOf` set no window. A gateway's `cc/claude-opus-5-5` was trimmed at 200k though the model takes 1M, an agent's context limit could not raise it (the smaller one wins), and the output cap followed it down (a quarter of the window); a local 32k model went the other way, past its real window. Each endpoint model now has a window, the first of:
+
+1. **Typed or listed.** `StoredEndpoint.models[].contextWindow` (1,024 to 10M tokens, `ENDPOINT_WINDOW_MIN`/`MAX`, checked in `cleanEndpointModels`), in the credential's options JSON, so no migration. The admin types it beside the model's prices (web and phone: `200k`, `1M` or a number); an empty field sends the window the endpoint's list named, which `parseEndpointModels` reads from `context_length`, `context_window`, `max_model_len`, `max_context_length`, `inputTokenLimit`, `max_input_tokens` or `top_provider.context_length`.
+2. **The catalog's, by name.** `catalogWindowOf`: the id's last path segment, without a `[…]` suffix or a date, in any case, matched to a first-party catalog row (never a reseller's copy, never a long list's). Prices still never come from the catalog (§3); a window is only how much the model reads.
+3. Else the default, as before.
+
+The field shows the window used when empty (its placeholder), so the admin sees what will apply before typing anything.

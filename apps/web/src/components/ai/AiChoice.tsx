@@ -10,14 +10,16 @@ import {
   aiChoiceOf,
   keyChosen,
   reasonText,
+  withModel,
 } from "@agenteschat/client/lib/ai-choice";
 import {
+  EFFORT_UNAVAILABLE,
   type EffortChoice,
   effortChoiceOf,
   effortChoices,
   effortToSave,
-  effortWithModel,
 } from "@agenteschat/client/lib/brain-advanced";
+import { CODEX_DEFAULT_MODEL } from "@agenteschat/client/lib/brain-picker";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { firstName } from "@agenteschat/client/lib/format";
 import { planMeterText } from "@agenteschat/client/lib/plan-usage";
@@ -342,7 +344,8 @@ export function AiChoiceFields({
     shown?.model && !known(shown.model) && !isAuto(shown.model) && (!known(checked) || planModelById(shown.model))
       ? shown.model
       : null;
-  const model = known(shown?.model) ? (shown?.model as string) : (kept ?? checked ?? AUTO);
+  const selectedModel = shown?.model ?? (row?.brain === "codex" ? CODEX_DEFAULT_MODEL : null);
+  const model = selectedModel && known(selectedModel) ? selectedModel : (kept ?? checked ?? AUTO);
   // One line each, by maker where a plan has several; what each is for stays out of the list.
   const modelOptions: SelectOption[] = [
     ...(kept ? [{ value: kept, label: planModelById(kept)?.label ?? kept }] : []),
@@ -355,19 +358,18 @@ export function AiChoiceFields({
   ];
   const pickModel = (v: string) => {
     if (!row || !shown || v === model) return;
-    const effort = effortWithModel(v, shown.effort);
-    commit({ ...shown, model: v, ...(effort !== undefined ? { effort } : {}) }, row);
+    commit(withModel(shown, v), row);
   };
 
   const autoModel = isAuto(model);
   const levels = row ? state.efforts(row, autoModel ? null : (shown?.model ?? null)) : [];
-  const choices = effortChoices(row?.brain, autoModel, levels);
+  const choices = effortChoices(row?.brain, autoModel, levels, shown?.effort);
   const effort = row ? effortChoiceOf(row.brain, autoModel, levels, shown?.effort) : state.loading ? null : AUTO;
   const effortName = (c: EffortChoice) => t(`agentPage.work.brain.efforts.${c || "none"}`);
   const effortOptions: SelectOption<string>[] = choices.map((c) => ({ value: c, label: effortName(c) }));
   const pickEffort = (v: string) => {
     if (!row || !shown || v === effort) return;
-    commit({ ...shown, effort: effortToSave(v as EffortChoice) }, row);
+    commit({ ...shown, effort: effortToSave(v as EffortChoice, row.brain) }, row);
   };
 
   const showAccount = parts.includes("account");
@@ -375,7 +377,7 @@ export function AiChoiceFields({
   // grows under the pointer.
   const showModel = parts.includes("model") && (models.length > 0 || !row);
   // Esforço stays beside Modelo whatever the model takes, so switching models never moves the fields.
-  const showEffort = parts.includes("effort") && (showModel || levels.length > 0);
+  const showEffort = parts.includes("effort") && (showModel || levels === null || levels.length > 0);
   // Nothing to show (a model of its own on a plan without a list, no levels): no empty block in the dialog's rhythm.
   if (!showAccount && !showModel && !showEffort) return null;
   // Codex on a Windows computer without MXC: what its own sandbox holds there, behind Conta's ⓘ.
@@ -502,8 +504,14 @@ export function AiChoiceFields({
                 value={effort ?? undefined}
                 onValueChange={pickEffort}
                 options={effortOptions}
-                placeholder={state.loading ? t("common.loading") : t("agentPage.work.brain.efforts.none")}
-                disabled={locked || choices.length < 2}
+                placeholder={
+                  state.loading
+                    ? t("common.loading")
+                    : effort === EFFORT_UNAVAILABLE
+                      ? t("brain.foot.unavailable")
+                      : t("agentPage.work.brain.efforts.none")
+                }
+                disabled={locked || (choices.length < 2 && effort !== EFFORT_UNAVAILABLE)}
               />
             </Field>
           )}

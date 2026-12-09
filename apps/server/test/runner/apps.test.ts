@@ -134,7 +134,7 @@ describe("the person's apps through agent-desktop (ADR 0258)", () => {
 
   test("agentes.chat is never read or acted on, by name or as a window in a browser", async () => {
     const t = setup();
-    for (const app of ["agentes.chat", "chat.agentes.desktop", "agentes-runner"]) {
+    for (const app of ["EducUp Chat", "agentes.chat", "chat.agentes.desktop", "agentes-runner"]) {
       expect(await errorCode(() => t.apps.run(dev, { command: "snapshot", args: ["--app", app] }))).toBe("not_allowed");
       expect(await errorCode(() => t.apps.run(dev, { command: "launch", args: [app] }))).toBe("not_allowed");
     }
@@ -158,7 +158,7 @@ describe("the person's apps through agent-desktop (ADR 0258)", () => {
     // A browser we don't know, showing a page of ours that names us: dropped, by its window, its tree or a find's path.
     for (const state of [
       { window: "Settings · agentes.chat", snapshot: "s2abc" },
-      { window: "Settings · agentes.chat", snapshot: "s3abc", noWindowField: true },
+      { window: "Settings · EducUp Chat", snapshot: "s3abc", noWindowField: true },
     ]) {
       t.setState(state);
       const shot = await t.apps.run(dev, { command: "snapshot", args: ["--app", "Some Browser"] });
@@ -167,7 +167,7 @@ describe("the person's apps through agent-desktop (ADR 0258)", () => {
       const ref = `@${state.snapshot}:e1`;
       expect(await errorCode(() => t.apps.run(dev, { command: "click", args: [ref] }))).toBe("not_allowed");
     }
-    t.setState({ window: "Settings · agentes.chat", snapshot: "s4abc" });
+    t.setState({ window: "Settings · EducUp Chat", snapshot: "s4abc" });
     const found = await t.apps.run(dev, { command: "find", args: ["--app", "Some Browser", "--text", "Approve"] });
     expect(found.ok).toBe(false);
     expect(await errorCode(() => t.apps.run(dev, { command: "click", args: ["@s4abc:e1"] }))).toBe("not_allowed");

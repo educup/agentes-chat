@@ -59,6 +59,10 @@ defaults:
   run:
     shell: bash
 
+env:
+  EXPO_NO_TELEMETRY: "1"
+  DISABLE_EAS_ANALYTICS: "1"
+
 jobs:
   # Before any build, so a failed bump costs no build minutes. On main with `release` = fix/feature/major the version
   # goes up (apps/mobile/versions.json's android, the other store's untouched), committed and tagged android-v<version>

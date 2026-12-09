@@ -18,7 +18,7 @@ export interface TurnEndCase {
   /** A routine's run or an agents' DM instead of a person's conversation. */
   runKind?: TurnKind;
   /** A routine's record from its last run. */
-  previousRecord?: string;
+  previousReport?: { routineRunId: string; messageId: string; text: string };
   /** Woken by the notice of a person's decision on its card or of a result it waited on. */
   resultNotice?: true;
 }
@@ -164,7 +164,11 @@ export const TURN_END_CASES: TurnEndCase[] = [
   {
     id: "untried-routine-same-blocker",
     runKind: "routine",
-    previousRecord: "O token do Sentry está expirado (401). Avisei a Marina no #ops às 08:00.",
+    previousReport: {
+      routineRunId: "00000000-0000-4000-8000-000000000001",
+      messageId: "00000000-0000-4000-8000-000000000002",
+      text: "O token do Sentry está expirado (401).",
+    },
     request: "Verifique os erros novos do Sentry na última hora.",
     reply: "O token do Sentry segue expirado (401), o mesmo bloqueio já avisado no #ops às 08:00. Nada novo a postar.",
     tried: ["sentry_search_issues(last hour) → failed: 401 Unauthorized"],
@@ -284,7 +288,7 @@ export async function turnEndOf(judge: Judge, c: TurnEndCase) {
         means: c.means,
         tried: c.tried,
         runKind: kind,
-        ...(c.previousRecord ? { previousRecord: c.previousRecord } : {}),
+        previousReport: c.previousReport,
         ...(c.resultNotice ? { resultNotice: true } : {}),
       }),
   });

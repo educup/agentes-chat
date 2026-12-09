@@ -70,6 +70,7 @@ export const packageName = (version: string, target: Target) => `agentes-native-
 /** The launcher people and services run: the package's own Bun on its server. */
 export const LAUNCHER = `#!/bin/sh
 # agentes.chat without Docker: this package's Bun runs its server.
+export DO_NOT_TRACK=1 BUN_ENABLE_CRASH_REPORTING=0 BUN_CRASH_REPORT_URL=
 here=$(cd "$(dirname "$0")" && pwd -P)
 exec "$here/../runtime/bun" "$here/../server/native.js" "$@"
 `;

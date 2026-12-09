@@ -1,6 +1,8 @@
 {
   "app": {
     "pt-BR": [
+      "agentPage.work.brain.efforts.ultra",
+      "agentPage.work.brain.effortsLower.ultra",
       "artifacts.versionShort",
       "surface.approval.branch",
       "surface.approval.pullRequest",
@@ -379,9 +381,13 @@
       "plugins.kind.plugin",
       "plugins.settings.title",
       "codeSessions.summary.offline",
-      "externalAgents.webhook"
+      "externalAgents.webhook",
+      "routines.chat.author.app",
+      "routines.chat.emojis"
     ],
     "es": [
+      "agentPage.work.brain.efforts.ultra",
+      "agentPage.work.brain.effortsLower.ultra",
       "artifacts.versionShort",
       "surface.approval.pullRequest",
       "surface.nudge.hours",
@@ -703,9 +709,13 @@
       "plugins.googlePlay.name",
       "plugins.kind.plugin",
       "plugins.settings.title",
-      "externalAgents.webhook"
+      "externalAgents.webhook",
+      "routines.chat.author.app",
+      "routines.chat.emojis"
     ],
     "fr": [
+      "agentPage.work.brain.efforts.ultra",
+      "agentPage.work.brain.effortsLower.ultra",
       "aiHub.detail.agents",
       "artifacts.versionShort",
       "surface.approval.pullRequest",
@@ -1275,9 +1285,13 @@
       "plugins.settings.versionLabel",
       "codeSessions.tabs.conversationN",
       "codeSessions.tabs.newConversation",
-      "externalAgents.webhook"
+      "externalAgents.webhook",
+      "routines.chat.author.app",
+      "routines.chat.emojis"
     ],
     "de": [
+      "agentPage.work.brain.efforts.ultra",
+      "agentPage.work.brain.effortsLower.ultra",
       "artifacts.versionShort",
       "artifacts.sentIn",
       "surface.approval.text",
@@ -1836,9 +1850,13 @@
       "live.conversation.what.element",
       "externalAgents.name",
       "externalAgents.handle",
-      "externalAgents.webhook"
+      "externalAgents.webhook",
+      "routines.chat.author.app",
+      "routines.chat.emojis"
     ],
     "it": [
+      "agentPage.work.brain.efforts.ultra",
+      "agentPage.work.brain.effortsLower.ultra",
       "artifacts.versionShort",
       "artifacts.sentIn",
       "surface.approval.branch",
@@ -2286,12 +2304,15 @@
       "externalAgents.webhook"
     ],
     "nl": [
+      "agentPage.work.brain.efforts.ultra",
+      "agentPage.work.brain.effortsLower.ultra",
       "aiHub.detail.agents",
       "artifacts.versionShort",
       "artifacts.sentIn",
       "surface.approval.branch",
       "surface.approval.repository",
       "surface.approval.pullRequest",
+      "endpoint.contextShort",
       "rightHand.place.online",
       "devices.threads",
       "devices.permission.names.camera",
@@ -3018,7 +3039,8 @@
       "codeSessions.tabs.screenshot",
       "live.conversation.what.element",
       "externalAgents.handle",
-      "externalAgents.webhook"
+      "externalAgents.webhook",
+      "routines.chat.author.app"
     ],
     "ja": [
       "artifacts.versionShort",
@@ -3605,6 +3627,8 @@
       "externalAgents.webhook"
     ],
     "id": [
+      "agentPage.work.brain.efforts.ultra",
+      "agentPage.work.brain.effortsLower.ultra",
       "artifacts.versionShort",
       "surface.approval.branch",
       "surface.approval.pullRequest",
@@ -3983,6 +4007,8 @@
       "externalAgents.webhook"
     ],
     "tr": [
+      "agentPage.work.brain.efforts.ultra",
+      "agentPage.work.brain.effortsLower.ultra",
       "artifacts.versionShort",
       "surface.approval.pullRequest",
       "live.canvas.inspector.model",
@@ -4226,6 +4252,8 @@
       "externalAgents.webhook"
     ],
     "pl": [
+      "agentPage.work.brain.efforts.ultra",
+      "agentPage.work.brain.effortsLower.ultra",
       "artifacts.versionShort",
       "surface.approval.pullRequest",
       "rightHand.place.online",

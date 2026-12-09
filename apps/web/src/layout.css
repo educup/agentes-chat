@@ -4999,6 +4999,16 @@ html:not([data-pointer]) .settings__link:focus-visible {
 .cflow__title:has(> .ac-captop) > :first-child {
   translate: none;
 }
+/* Give a title the full width when its text and the tile cannot fit side by side. */
+.cflow .cflow__title {
+  flex-wrap: wrap;
+  row-gap: var(--space-2);
+}
+.cflow .cflow__title > :last-child {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
 .cflow__steps {
   display: flex;
   gap: 6px;
@@ -10491,12 +10501,19 @@ html:not([data-pointer]) .agp-cell:focus-visible {
   margin-inline-end: calc((var(--control-h-md) - var(--control-h-sm)) / 2);
 }
 .endpoint-model__prices,
+.endpoint-model__images,
 .endpoint-model__error {
   grid-column: 2 / -1;
 }
+/* Whether the model reads pictures (ADR 0146 §7): a box and its words, under the prices. */
+.endpoint-model__images {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
 .endpoint-model__prices {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr 1fr 1fr;
   gap: var(--space-2);
 }
 .endpoint-checks {
@@ -15562,4 +15579,12 @@ html:not([data-pointer]) .sidebar__section-name:focus-visible,
     width: min(368px, calc(100vw - 56px));
     padding: 0;
   }
+}
+
+.jev-gateway-actions {
+  flex-wrap: wrap;
+  row-gap: var(--space-2);
+}
+.jev-gateway-models {
+  overflow-wrap: anywhere;
 }

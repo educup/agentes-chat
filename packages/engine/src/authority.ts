@@ -153,6 +153,9 @@ async function walkRoot(db: Executor, orgId: string, messageId: string, walked: 
         ? { kind: "person", personId: m.authorUserId }
         : { kind: "person", personId: m.authorUserId, relayed: true };
     }
+    // A plain reminder is routine output sent without a backing agent run.
+    if (m.meta.reminder === true && m.meta.routine && !m.agentRunId)
+      return { kind: "routine_report", backgroundRunId: null };
     const notice = noticeOf(m.meta);
     if (notice?.kind === "routine_handoff") {
       const runId = notice.refs?.runId;

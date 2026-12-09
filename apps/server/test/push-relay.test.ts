@@ -159,6 +159,89 @@ describe("push relay routes", () => {
     expect(await db.select().from(schema.pushRelayInstances)).toHaveLength(1);
   });
 
+  test("private relay delivers ordinary alerts without message content, action IDs or Live Activities", async () => {
+    const fcm = createFakePushSender();
+    const apns = createFakePushSender();
+    const { app } = relay(createPhonePushSender({ android: fcm, ios: apns }));
+    let saved: { instanceId: string; secret: string } | null = null;
+    const base = "https://relay.example";
+    const calls: { path: string; body: unknown }[] = [];
+    const sender = createRelayPushSender({
+      url: base,
+      privatePayload: true,
+      credentials: {
+        get: async () => saved,
+        save: async (credentials) => {
+          saved = credentials;
+        },
+        clear: async () => {
+          saved = null;
+        },
+      },
+      fetch: (async (url: string, init: RequestInit) => {
+        const path = url.slice(base.length);
+        calls.push({ path, body: JSON.parse(String(init.body)) });
+        return app.request(path, init);
+      }) as unknown as typeof fetch,
+    });
+    const server = "https://chat.example.com";
+    const android: PushMessage = {
+      ...msg(1),
+      data: { ...msg(1).data, server, channelId: "channel", user: "user" },
+      priority: "high",
+    };
+    const ios: PushMessage = {
+      ...android,
+      to: "ab".repeat(32),
+      platform: "ios",
+      apns: { topic: "chat.agentes.app" },
+      quiet: true,
+      thread: "private-thread",
+      collapseId: "private-collapse",
+      category: "device.join",
+    };
+    expect((await sender.send([android, ios])).map((result) => result.ok)).toEqual([true, true]);
+    expect(fcm.sent).toEqual([
+      {
+        to: android.to,
+        platform: "android",
+        title: "EducUp Chat",
+        body: "You have a new notification",
+        data: { server },
+        priority: "high",
+      },
+    ]);
+    expect(apns.sent).toEqual([
+      {
+        to: ios.to,
+        platform: "ios",
+        title: "EducUp Chat",
+        body: "You have a new notification",
+        data: { server },
+        priority: "high",
+        quiet: true,
+        apns: ios.apns,
+      },
+    ]);
+    expect(await sender.openLiveActivityChannel?.()).toMatchObject({ ok: false, retryable: false });
+    expect(await sender.closeLiveActivityChannel?.("old-channel")).toMatchObject({ skipped: true });
+    expect(
+      await sender.sendLiveActivity?.([
+        {
+          to: ios.to,
+          event: "update",
+          contentState: { name: "private", props: "private activity" },
+          timestamp: 1,
+          priority: 10,
+        },
+      ]),
+    ).toMatchObject([{ skipped: true }]);
+    expect(calls).toEqual([
+      { path: "/instances", body: {} },
+      { path: "/send", body: { messages: [...fcm.sent, ...apns.sent] } },
+    ]);
+  });
+
   test("a relay with no Apple key answers iPhones as skipped: one call, the Android ones still go", async () => {
     const fcm = createFakePushSender();
     const { app } = relay(createPhonePushSender({ android: fcm, ios: null }));

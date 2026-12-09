@@ -1,6 +1,7 @@
 import { meQuery } from "@agenteschat/client";
 import { landingFor } from "@agenteschat/client/lib/guards";
 import { createFileRoute, redirect } from "@tanstack/react-router";
+import { signedOutLocation } from "@/app/unauthorized";
 import { showWorkspace } from "@/lib/start";
 import { STORAGE_KEYS, storage } from "@/lib/storage";
 
@@ -17,8 +18,7 @@ export const Route = createFileRoute("/")({
     search.open === "jev" || search.open === "password" || search.open === "devices" ? { open: search.open } : {},
   beforeLoad: async ({ context, search, preload }) => {
     const me = await context.queryClient.ensureQueryData(meQuery(context.api));
-    if (!me)
-      throw redirect({ to: "/login", ...(search.open ? { search: { redirect: `/?open=${search.open}` } } : {}) });
+    if (!me) throw redirect(signedOutLocation(search.open ? `/?open=${search.open}` : undefined));
     const landing = landingFor(me, storage.get(STORAGE_KEYS.lastOrg));
     if ("to" in landing) throw redirect({ to: landing.to });
     if ("invitation" in landing) throw redirect({ to: "/invite/$token", params: { token: landing.invitation } });

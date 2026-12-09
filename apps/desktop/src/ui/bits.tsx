@@ -1,5 +1,6 @@
 import type { ControlAgent, ControlStatus } from "@agenteschat/adapters/runner-control";
 import { helpUrl } from "@agenteschat/client/lib/server";
+import { brand } from "@agenteschat/i18n/brand";
 import type { HelpSlug } from "@agenteschat/i18n/help";
 import {
   type AgentState,
@@ -140,7 +141,7 @@ export function AgentFace({
 
 /** The app's own mark (the sky agent). */
 export function BrandFace({ size = "sm", state }: { size?: "xs" | "sm" | "md" | "lg" | "xl"; state?: AgentState }) {
-  return <Avatar kind="agent" name="agentes" size={size} appearance={{ color: "sky" }} state={state} />;
+  return <Avatar kind="agent" name={brand.name} size={size} appearance={{ image: brand.markPath }} state={state} />;
 }
 
 /** This Mac's portrait: the screen lit, dimmed (paused) or dark (offline). */

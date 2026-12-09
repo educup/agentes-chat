@@ -1,8 +1,11 @@
+import { brand } from "@agenteschat/i18n/brand";
+import { DOCS_SITE } from "@agenteschat/i18n/docs";
 import { type LegalBlock, type LegalKind, legalDocument, legalInline } from "@agenteschat/i18n/legal";
 import { Logo, Select } from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
+import { SourceCodeLink } from "@/components/SourceCodeLink";
 import { SupportLine } from "@/components/Standing";
 import { type LocaleCode, locales, usePageT } from "@/i18n";
 import { useDocumentTitle } from "@/lib/desktop";
@@ -21,13 +24,13 @@ export function LegalPage({ kind }: { kind: LegalKind }) {
   const updated = new Intl.DateTimeFormat(lang, { dateStyle: "long", timeZone: "UTC" }).format(
     new Date(`${doc.updated}T00:00:00Z`),
   );
-  useDocumentTitle(`${doc.title} · agentes.chat`);
+  useDocumentTitle(`${doc.title} · ${brand.name}`);
 
   return (
     <div className="legal" lang={lang}>
       <header className="legal__bar">
         <Link to="/" aria-label={t("legal.home")}>
-          <Logo size={24} />
+          <Logo size={24} compact />
         </Link>
         <Select
           size="sm"
@@ -79,7 +82,7 @@ export function NoLegalPage({ kind }: { kind: LegalKind }) {
     <div className="legal">
       <header className="legal__bar">
         <Link to="/" aria-label={t("legal.home")}>
-          <Logo size={24} />
+          <Logo size={24} compact />
         </Link>
       </header>
       <main className="page page--narrow">
@@ -87,6 +90,25 @@ export function NoLegalPage({ kind }: { kind: LegalKind }) {
           <h1 className="page-title">{t(`legal.none.${kind}`)}</h1>
           <p className="page-sub">
             <SupportLine />
+          </p>
+          <p className="page-sub">
+            <a className="ac-link" href={brand.supportUrl}>
+              {brand.name}
+            </a>
+            {" · "}
+            <SourceCodeLink />
+            {" · "}
+            <Trans
+              i18nKey="settings.about.basedOn"
+              components={{
+                site: (
+                  <a className="ac-link" href={DOCS_SITE}>
+                    {brand.upstreamName}
+                  </a>
+                ),
+              }}
+            />
+            {" (AGPL-3.0)"}
           </p>
         </header>
       </main>

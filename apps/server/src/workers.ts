@@ -74,7 +74,11 @@ import {
   refreshNativeTokens,
   refreshPlanModels,
   releaseJobs,
+  removeRoutineSearchInstructions,
+  retryDelayMs,
   type SiteIcons,
+  sweepChatReceipts,
+  sweepConnectedComputerOutages,
   sweepEndedInboxes,
   sweepEventSubscriptions,
   sweepExpiredVoice,
@@ -243,6 +247,22 @@ export async function runBootTasks(
   }
 }
 
+/** A routine index sweep retries in this process without discarding the database checkpoint. */
+export function routineSearchSweep(run: () => Promise<void>, firstAfterMs: number, now = Date.now) {
+  let retryAt = now() + firstAfterMs;
+  let failures = 0;
+  return async () => {
+    if (now() < retryAt) return;
+    try {
+      await run();
+      failures = 0;
+    } catch (error) {
+      retryAt = now() + retryDelayMs(++failures);
+      throw error;
+    }
+  };
+}
+
 /** Pub/sub topic that wakes every instance's outbox worker (cross-replica, over LISTEN/NOTIFY). */
 export const WAKE_TOPIC = "system:outbox-wake";
 
@@ -263,12 +283,14 @@ export const WORKER_INTERVALS_MS = {
   consolidation: 3600_000,
   /** Often enough that the routines of one minute fire as the ramp their offsets make (`fireDueRoutines`). */
   routines: 5_000,
+  routineSearchCleanup: 60_000,
   /** Websites' icons whose daily look is due: a few hundred at a time on a big server. */
   siteIcons: 5 * 60_000,
   /** Websites' icons past their row cap: hourly, so someone naming sites by the thousand can't grow the table for long. */
   siteIconsPrune: 3600_000,
   /** Snoozed notifications whose time came back to the inbox. */
   notifications: 30_000,
+  computerOutages: 60_000,
   /** Runs whose worker died (deploy, crash): also once at boot. */
   recovery: 60_000,
   /** Ended runs still holding unread messages (safety net: they get a run of their own); routine runs left open. */
@@ -671,11 +693,20 @@ export function startWorkers(deps: WorkerDeps) {
     if (blanked + deleted > 0) log.info("old support requests swept", { blanked, deleted });
   });
 
+  daily("routineChatReceipts", () => sweepChatReceipts(db));
+
   // Confidential threads past their time lose their words (ADR 0190).
   daily("confidentialPrune", async () => {
     const pruned = await pruneConfidential({ db, pubsub: deps.pubsub, blobs: voice?.blobs });
     if (pruned.sealed + pruned.messages + pruned.runs > 0) log.info("confidential threads pruned", pruned);
   });
+
+  let computerOutagesAfter: string | null = null;
+  if (machines)
+    every("computerOutages", WORKER_INTERVALS_MS.computerOutages, async () => {
+      if (await claimSweep(db, "computerOutages", WORKER_INTERVALS_MS.computerOutages))
+        computerOutagesAfter = await sweepConnectedComputerOutages({ db, pubsub: deps.pubsub }, computerOutagesAfter);
+    });
 
   every("notifications", WORKER_INTERVALS_MS.notifications, async () => {
     const woke = await wakeSnoozedNotifications({ db, pubsub: deps.pubsub });
@@ -690,6 +721,15 @@ export function startWorkers(deps: WorkerDeps) {
     if (!(await sweepsHere(db, deps.role))) return;
     if ((await enqueueFirstDeliveryChecks(db)) > 0) void ticks.get("outbox")?.();
   });
+
+  every(
+    "routineSearchCleanup",
+    WORKER_INTERVALS_MS.routineSearchCleanup,
+    routineSearchSweep(async () => {
+      if (await sweepsHere(db, deps.role)) await removeRoutineSearchInstructions(db, undefined, () => stopped);
+    }, bootDelay),
+    bootDelay,
+  );
 
   every("routines", WORKER_INTERVALS_MS.routines, async () => {
     const fired = await fireDueRoutines({ db, pubsub: deps.pubsub });

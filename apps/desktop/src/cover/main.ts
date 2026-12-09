@@ -13,13 +13,13 @@
  */
 
 import { checkServer, isTailnet, serverHost } from "@agenteschat/client/lib/server";
-import { drawAgent, idlePose } from "@agenteschat/ui/agent/engine";
 import { startSky } from "@agenteschat/ui/sky/engine";
 import { SKY_TONES } from "@agenteschat/ui/sky/math";
 import { invoke } from "@tauri-apps/api/core";
 import "@fontsource-variable/source-sans-3/index.css";
 import "../fonts.css";
 import "./cover.css";
+import { EDUCUP_SERVER, FORK_PRIVACY } from "@agenteschat/client/lib/fork-privacy";
 import {
   coverHere,
   isHereServer,
@@ -31,7 +31,6 @@ import {
 } from "../control/local-server";
 import { platformOf } from "../control/platform";
 import { type ServerWorkspaces, serverName, type VersionProblem, versionProblem } from "../control/server";
-import { SITE_URL } from "../control/version";
 import { desktopStrings, systemLocale } from "../i18n";
 import { mountReportPanel } from "../report/panel";
 import { type CoverParts, coverReport, knownServers, type ReportFacts } from "../report/report";
@@ -56,7 +55,6 @@ const heading = document.querySelector<HTMLElement>(".cover__title");
 const line = document.querySelector<HTMLElement>(".cover__line");
 const time = document.querySelector<HTMLElement>(".cover__time");
 const sky = document.querySelector<HTMLCanvasElement>(".cover__sky");
-const agent = document.querySelector<HTMLCanvasElement>(".cover__agent");
 const acts = document.querySelector<HTMLElement>(".cover__acts");
 const moreAct = document.querySelector<HTMLElement>(".cover__more");
 const tile = document.querySelector<HTMLElement>(".cover__tile");
@@ -107,33 +105,6 @@ if (sky) {
       return -0.3 + 1.15 * fill * (0.35 + 0.65 * v) + 0.05 * Math.sin(u * 6 + t);
     },
   }));
-}
-
-if (agent) {
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
-  const size = 72;
-  agent.width = agent.height = Math.round(size * dpr);
-  const ctx = agent.getContext("2d");
-  const seed = Math.random() * 9;
-  // With reduced motion the agent is drawn still (the sky does the same, packages/ui sky engine).
-  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const frame = (now: number) => {
-    if (ctx) {
-      const s = agent.width;
-      const inner = s * 0.84;
-      ctx.clearRect(0, 0, s, s);
-      // Calm faces only: a cross or a spiral would read as something broken while it waits.
-      const pose = idlePose(now / 1000, seed, { every: 10, expressions: ["happy", "wink"] });
-      drawAgent(ctx, (s - inner) / 2, s - inner + s * 0.04, inner, {
-        color: "sky",
-        eyes: "round",
-        cells: 12,
-        pose: unreachable ? { ...pose, blink: false, expression: "closed" } : pose,
-      });
-    }
-    if (!still) requestAnimationFrame(frame);
-  };
-  requestAnimationFrame(frame);
 }
 
 function say(text: string) {
@@ -233,11 +204,11 @@ const w = window as { __coverShown?: () => void; __coverFade?: () => void };
 w.__coverShown = shown;
 w.__coverFade = fade;
 
-/** The server the main window opens (servers.json, through Rust); agentes.chat before one is chosen. */
+/** The server the main window opens (servers.json, through Rust); EducUp's server before one is chosen. */
 const currentServer = () =>
   invoke<string | null>("cover_server").then(
-    (s) => s ?? SITE_URL,
-    () => SITE_URL,
+    (s) => s ?? EDUCUP_SERVER,
+    () => EDUCUP_SERVER,
   );
 
 /** Whether the server answers at all (any answer: the cover can't read it, only that it came). */
@@ -448,7 +419,7 @@ async function checkVersion() {
         () => {},
       ),
   ];
-  if (problem === "app-too-old") buttons([another], updates, showAnyway);
+  if (problem === "app-too-old" && !FORK_PRIVACY) buttons([another], updates, showAnyway);
   else buttons([], another, showAnyway);
 }
 

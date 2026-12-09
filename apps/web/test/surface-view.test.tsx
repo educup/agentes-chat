@@ -67,11 +67,12 @@ afterEach(() => {
   window.location.hash = "";
 });
 
+const SOURCE = "https://github.com/educup/agentes-chat/tree/example-revision";
 const calls = (state: FakeState, method: string) => state.calls.filter((c) => c.method === method).map((c) => c.args);
 
 /** The page as the chat app's browser opens it: signed out, the link's token after the `#`. */
 async function open(view: FakeState["view"], options: { token?: string | null; search?: string } = {}) {
-  const state = seedState({ me: null, ...(view ? { view } : {}) });
+  const state = seedState({ me: null, instance: { sourceUrl: SOURCE }, ...(view ? { view } : {}) });
   const token = options.token === undefined ? VIEW_TOKEN : options.token;
   window.location.hash = token ? `#t=${token}` : "";
   const screens: ScreenSocket[] = [];
@@ -105,11 +106,18 @@ test("the token after the # is traded once, taken out of the address, and the se
   expect(text()).toContain("Acme");
   expect(text()).toMatch(/Fecha às \d{1,2}:\d{2}/);
   expect(document.querySelector("nav, .sidebar, .shell")).toBeNull();
-  expect([...document.querySelectorAll("a")].every((a) => a.getAttribute("href")?.startsWith("/v"))).toBe(true);
+  expect(
+    [...document.querySelectorAll("a")]
+      .map((a) => a.getAttribute("href"))
+      .every((href) => href === SOURCE || href?.startsWith("/v")),
+  ).toBe(true);
 });
 
 test("the board shows each column with its tasks, and a card opens its task", async () => {
   const { state } = await open(viewState("board", { view: viewOf("board", { locale: "pt-BR", title: "Tarefas" }) }));
+  const source = screen().getByRole("link", { name: "Código-fonte" });
+  expect(source.getAttribute("href")).toBe(SOURCE);
+  expect(source.getAttribute("rel")).toContain("noreferrer");
   const columns = [...document.querySelectorAll(".sv-col")].map((c) => c.getAttribute("aria-label"));
   expect(columns).toEqual(["A fazer", "Em andamento", "Waiting on the client", "Feito"]);
   const card = screen().getByText("Fix the sign-in on Safari").closest("a");

@@ -160,7 +160,7 @@ export class ModelBrain implements Brain {
  * limit cuts replies.
  */
 export function turnEffort(model: string, effort: BrainTurn["effort"]): ModelRequest["effort"] {
-  if (effort) return effort;
+  if (effort && effort !== "ultra") return effort;
   const info = modelInfo(model);
   return info?.maxOutputTokens && (info.efforts || info.reasoning) ? "high" : undefined;
 }

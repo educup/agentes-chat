@@ -165,6 +165,7 @@ export const taskAgentSql = (channelId: SQL) => sql`(select coalesce(
       join ${agents} ta on ta.id = tm.author_agent_id and ta.archived_at is null
       where tm.org_id = ti.org_id and tm.channel_id = ti.conversation_channel_id and tm.author_type = 'agent'
         and tm.deleted_at is null
+        and coalesce(tm.meta->>'routineScopedComment', '') <> 'true'
       order by tm.created_at desc limit 1))
   from ${issues} ti where ti.conversation_channel_id = ${channelId})`;
 
@@ -182,7 +183,7 @@ export async function admitTaskAgents(
    * `taskAgent`: the task's agent too (`taskAgentSql`), whoever created or took the task before. `assigned`: every
    * agent that has the task.
    */
-  who: { handles?: string[]; ids?: string[]; taskAgent?: boolean; assigned?: boolean },
+  who: { handles?: string[]; ids?: string[]; taskAgent?: boolean; assigned?: boolean; excludeAgentId?: string },
 ): Promise<string[]> {
   const handles = (who.handles ?? []).filter((h) => /^[a-z0-9_-]+$/.test(h));
   const ids = (who.ids ?? []).filter((v) => /^[0-9a-f-]{36}$/i.test(v));
@@ -194,6 +195,7 @@ export async function admitTaskAgents(
       select a.org_id, ${channelId}::uuid, a.id from ${agents} a
       join ${issues} i on i.conversation_channel_id = ${channelId}::uuid and i.org_id = a.org_id
       where a.org_id = ${orgId}::uuid and a.archived_at is null
+        ${who.excludeAgentId ? sql`and a.id <> ${who.excludeAgentId}::uuid` : sql``}
         and (a.id = any(${`{${ids.join(",")}}`}::uuid[])
           or (${taskAgent}::boolean and a.id = ${taskAgentSql(sql`${channelId}::uuid`)})
           or (${assigned}::boolean and exists (select 1 from ${issueAssignees} ia where ia.issue_id = i.id

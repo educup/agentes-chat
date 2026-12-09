@@ -182,10 +182,12 @@ test("the month: Jev's calls since the 1st (UTC), every workspace together, and 
       row(beta, "typesafe", new Date()),
       row(acme, "typesafe", new Date(start.getTime() - 3600_000)),
       row(acme, "anthropic", new Date()),
+      { ...row(acme, "vercel", new Date()), model: "openai/gpt-6-luna-decisions" },
+      { ...row(acme, "vercel", new Date()), model: "vercel:openai/gpt-6-luna", billedTo: "org" },
     ]);
   const view = (await (await owner("/api/app/jev")).json()) as { month: { decisions: number; costUsd: number } };
-  expect(view.month.decisions).toBe(2);
-  expect(view.month.costUsd).toBeCloseTo(0.000084, 9);
+  expect(view.month.decisions).toBe(3);
+  expect(view.month.costUsd).toBeCloseTo(0.000126, 9);
 });
 
 test("once the first account deletes itself, its key goes with it and nobody inherits the card", async () => {
@@ -249,4 +251,94 @@ test("an OpenRouter key, pasted or the workspace's own, calls Jev through OpenRo
     403,
   );
   expect(await (await owner("/api/app/jev")).json()).toMatchObject({ via: "openrouter", hint: "3c4d" });
+});
+
+test("the owner can list native gateway models and save or edit an ordered chain without exposing the key", async () => {
+  const model = "openai/gpt-6-luna-decisions";
+  const fallback = "typesafe-ai/jev";
+  const language = "openai/gpt-6-luna";
+  let reads = 0;
+  let probeStatus = 200;
+  const posted: unknown[] = [];
+  const fetchGateway = (async (url: string, init?: RequestInit) => {
+    if (url.endsWith("/v1/models")) {
+      reads++;
+      expect(new Headers(init?.headers).has("authorization")).toBe(false);
+      return Response.json({
+        data: [
+          { id: model, type: "evaluation" },
+          { id: fallback, type: "evaluation" },
+          { id: language, type: "language" },
+        ],
+      });
+    }
+    expect(url).toBe("https://ai-gateway.vercel.sh/typesafe/v1/systemone");
+    expect(new Headers(init?.headers).get("authorization")).toBe(`Bearer ${SECRET_KEY}`);
+    const payload = JSON.parse(String(init?.body)) as { model: string };
+    posted.push(payload);
+    return Response.json({ model: payload.model, answers: { ok: { noul: 1 } } }, { status: probeStatus });
+  }) as unknown as typeof fetch;
+  t = await createTestServer({ env: { ALLOW_SIGNUP: "true" }, jevFetch: fetchGateway });
+  const owner = browser(t);
+  await signUp(owner, "owner@example.com");
+  const other = browser(t);
+  await signUp(other, "other@example.com");
+  expect((await other("/api/app/jev/models")).status).toBe(404);
+  expect(reads).toBe(0);
+  const list = await owner("/api/app/jev/models");
+  expect(list.status).toBe(200);
+  expect(((await list.json()) as { id: string }[]).map(({ id }) => id)).toEqual([model, fallback]);
+
+  const input = { via: "vercel", apiKey: SECRET_KEY, model, fallbacks: [fallback] };
+  const put = (json: object) => owner("/api/app/jev", { method: "PUT", json });
+  const unknown = await put({ ...input, fallbacks: [language] });
+  expect(unknown.status).toBe(422);
+  expect(await unknown.json()).toMatchObject({ error: { code: "jev_model_invalid" } });
+  expect((await put({ ...input, providerOptions: { gateway: { tags: ["x"] } } })).status).toBe(400);
+  expect(posted).toEqual([]);
+
+  const saved = await put(input);
+  expect(saved.status).toBe(200);
+  const body = await saved.text();
+  expect(body).not.toContain(SECRET_KEY);
+  expect(JSON.parse(body)).toMatchObject({
+    via: "vercel",
+    hint: "9f2c",
+    gateway: { model, fallbacks: [fallback] },
+  });
+  const edited = await put({ via: "vercel", model: fallback, fallbacks: [model] });
+  expect(edited.status).toBe(200);
+  expect(await edited.json()).toMatchObject({
+    via: "vercel",
+    hint: "9f2c",
+    gateway: { model: fallback, fallbacks: [model] },
+  });
+  expect(posted).toMatchObject([
+    { model, providerOptions: { gateway: { models: [fallback] } } },
+    { model: fallback, providerOptions: { gateway: { models: [model] } } },
+  ]);
+  expect(reads).toBe(1);
+
+  probeStatus = 503;
+  const retry = await put({ via: "vercel", model, fallbacks: [] });
+  expect(retry.status).toBe(503);
+  expect(await retry.json()).toMatchObject({ error: { code: "jev_gateway_check_unavailable" } });
+  expect(await (await owner("/api/app/jev")).json()).toMatchObject({
+    via: "vercel",
+    gateway: { model: fallback, fallbacks: [model] },
+    state: "ok",
+  });
+  const check = () => owner("/api/app/jev/check", { json: {} });
+  probeStatus = 402;
+  expect(await (await check()).json()).toMatchObject({ state: "no_credit" });
+  probeStatus = 503;
+  const unavailable = await check();
+  expect(unavailable.status).toBe(503);
+  expect(await unavailable.json()).toMatchObject({ error: { code: "jev_gateway_check_unavailable" } });
+  expect(await (await owner("/api/app/jev")).json()).toMatchObject({
+    gateway: { model: fallback, fallbacks: [model] },
+    state: "no_credit",
+  });
+  probeStatus = 200;
+  expect(await (await check()).json()).toMatchObject({ state: "ok" });
 });

@@ -311,10 +311,8 @@ describe("person photo", () => {
     });
     expect(photoSource("https://app.agentes.chat/api/app/avatars/u1/a.png", base, headers)?.headers).toEqual(headers);
   });
-  test("a provider's photo loads without our cookie", () => {
-    expect(photoSource("https://lh3.googleusercontent.com/a/x", base, headers)).toEqual({
-      uri: "https://lh3.googleusercontent.com/a/x",
-    });
+  test("a provider's photo stays off the reader's network", () => {
+    expect(photoSource("https://lh3.googleusercontent.com/a/x", base, headers)).toBeNull();
   });
   test("nothing usable keeps the initial", () => {
     expect(photoSource(null, base, headers)).toBeNull();

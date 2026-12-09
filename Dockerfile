@@ -10,6 +10,7 @@ RUN python -I /fonts-src/build.py /fonts-src/fonts.lock.json /fonts
 
 FROM oven/bun:1.4.4
 WORKDIR /app
+ENV DO_NOT_TRACK=1 BUN_ENABLE_CRASH_REPORTING=0 BUN_CRASH_REPORT_URL=""
 # A named volume mounted on an empty image directory takes its owner: FILES_DIR in docker-compose.yml.
 RUN install -d -o bun -g bun /data/files /data/speech
 COPY . .
@@ -26,7 +27,7 @@ ENV NODE_ENV=production \
 USER bun
 EXPOSE 3000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=120s \
-  CMD ["bun", "-e", "fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + '/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+  CMD ["env", "DO_NOT_TRACK=1", "BUN_ENABLE_CRASH_REPORTING=0", "BUN_CRASH_REPORT_URL=", "bun", "-e", "fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + '/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
 # ENTRYPOINT, not CMD, so `docker compose run --rm agentes migrate` reaches main.ts as argv. An
 # absolute path: `docker run -w /work … setup` runs it from the directory being set up.
-ENTRYPOINT ["bun", "/app/apps/server/src/main.ts"]
+ENTRYPOINT ["env", "DO_NOT_TRACK=1", "BUN_ENABLE_CRASH_REPORTING=0", "BUN_CRASH_REPORT_URL=", "bun", "/app/apps/server/src/main.ts"]

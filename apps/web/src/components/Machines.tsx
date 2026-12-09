@@ -13,7 +13,7 @@ import {
 } from "@agenteschat/client";
 import { maintenanceOf } from "@agenteschat/client/lib/computer-maintenance";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { clockAt, joinNames, newName, relativeTime } from "@agenteschat/client/lib/format";
+import { clockAt, joinNames, newName } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import {
   allowedFolders,
@@ -100,7 +100,7 @@ function seenText(t: TFunction, locale: string, m: Machine) {
   return m.online
     ? t("machines.seenNow")
     : m.lastSeenAt
-      ? t("machines.seen", { when: relativeTime(t, locale, m.lastSeenAt) })
+      ? t("devices.detail.lastSeen", { time: clockAt(locale, m.lastSeenAt) })
       : t("machines.neverSeen");
 }
 

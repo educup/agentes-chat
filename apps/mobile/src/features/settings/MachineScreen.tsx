@@ -106,6 +106,7 @@ import { openProxy, useProxyWord } from "../devices/ProxySection";
 import { PermissionWaits } from "../devices/parts";
 import { useDevices } from "../devices/queries";
 import { MachineToolButton } from "../devices/ToolOneClick";
+import { useMachineOutages } from "../outages/queries";
 import { AgentFace } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { useColors, useDirectory, useMeId, useOrgId, useWhen } from "../shared/hooks";
@@ -146,6 +147,7 @@ function MachinePage({ machineId }: { machineId: string }) {
   const when = useWhen();
   const { orgId, org } = useOrg();
   const machines = useMachines(orgId);
+  const outage = useMachineOutages().data?.outages.find((o) => o.machineId === machineId);
   const action = useMachineAction(orgId);
   const pause = useMachinePause(orgId);
   const meId = useMeId();
@@ -291,6 +293,15 @@ function MachinePage({ machineId }: { machineId: string }) {
           : null;
   const notes = [
     causeLine,
+    !m.online && outage && !outage.maintenance?.away
+      ? t("outage.waitFor", {
+          count: outage.agents.length,
+          names: joinNames(
+            outage.agents.map((a) => a.name),
+            t,
+          ),
+        })
+      : null,
     why ?? null,
     pausedNow ? (pausedByText(t, i18n.language, m.paused, meId ?? "") ?? t("machines.pausedHint")) : null,
     told && (away || m.online)

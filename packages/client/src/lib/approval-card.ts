@@ -308,7 +308,7 @@ export type ApprovalPhase =
 export function approvalPhase(a: Approval, now = Date.now(), place?: LinePlace): ApprovalPhase {
   if (a.status === "pending") return "waiting";
   if (a.status === "approved") {
-    if (a.result?.notRunAfter) return "notRun";
+    if (a.result?.notRunAfter || a.result?.notRunReason) return "notRun";
     if (a.result) return a.result.ok ? "done" : "failed";
     if (a.executedAt) return "done";
     // Approved ahead: it waits for its time, when its routine's run does it.

@@ -1,18 +1,18 @@
 import { queryOptions } from "@tanstack/react-query";
 import type { ApiClient } from "../api/client";
 import type { FetchLike } from "../api/http";
-import { PUBLIC_SOURCE_URL } from "./about";
 import { compareVersions, isNewer } from "./versions";
 
 /**
- * Settings › About on a self-hosted server: whether a newer server release is out. The person's browser asks the
- * public repository's releases on GitHub, never the server, so a self-hosted server makes no call of its own for it.
+ * Settings › About on a self-hosted server. The fork ships commit-based images and its default API client disables
+ * release polling. The helpers also support clients that supply release information.
  */
 
-const REPO = PUBLIC_SOURCE_URL.replace("https://github.com/", "");
+const REPO = "educup/agentes-chat";
+const SOURCE = `https://github.com/${REPO}`;
 /** The newest releases first; the desktop app's (`desktop-v…`) and the helpers' tags are among them. */
 export const SERVER_RELEASES_API = `https://api.github.com/repos/${REPO}/releases?per_page=30`;
-export const SERVER_RELEASES_PAGE = `${PUBLIC_SOURCE_URL}/releases`;
+export const SERVER_RELEASES_PAGE = `${SOURCE}/releases`;
 /** A server release's tag: `v0.1.18`. */
 const SERVER_TAG = /^v(\d+\.\d+\.\d+)$/;
 /** How often a page asks again: GitHub serves 60 unauthenticated requests an hour per address. */
@@ -39,7 +39,7 @@ export function latestServerRelease(body: unknown): ServerRelease | null {
     const version = typeof r.tag_name === "string" ? SERVER_TAG.exec(r.tag_name)?.[1] : undefined;
     if (!version || r.draft === true || r.prerelease === true) continue;
     if (latest && compareVersions(version, latest.version) <= 0) continue;
-    const url = typeof r.html_url === "string" && r.html_url.startsWith(`${PUBLIC_SOURCE_URL}/`) ? r.html_url : null;
+    const url = typeof r.html_url === "string" && r.html_url.startsWith(`${SOURCE}/`) ? r.html_url : null;
     latest = { version, url: url ?? SERVER_RELEASES_PAGE };
   }
   return latest;
@@ -68,10 +68,10 @@ export const serverReleaseQuery = (api: ApiClient) =>
     refetchOnWindowFocus: false,
   });
 
-/** SELF_HOSTING.md's upgrades, for `version`: the compose file of its tag, then pull and restart. */
-export const dockerUpgrade = (version: string) =>
+/** The fork's Compose file and images track the next branch. */
+export const dockerUpgrade = () =>
   [
-    `curl -fsSLO https://raw.githubusercontent.com/${REPO}/v${version}/docker-compose.yml`,
+    `curl -fsSLO https://raw.githubusercontent.com/${REPO}/next/docker-compose.yml`,
     "docker compose pull",
     "docker compose up -d",
   ].join("\n");

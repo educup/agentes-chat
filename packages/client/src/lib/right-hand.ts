@@ -15,7 +15,7 @@ import type {
 } from "../api/types";
 import { upperFirst } from "./format";
 import { agentGrammar } from "./grammar";
-import { keyName, keyThinks, modelOnKey, providerLabel, savedKeyReach } from "./providers";
+import { canBeWorkspaceDefault, keyName, keyThinks, modelOnKey, providerLabel, savedKeyReach } from "./providers";
 import { answerAfter } from "./team-plan";
 
 /** The workspace's right hand (ADR 0137): every surface that treats it apart asks here. */
@@ -161,9 +161,13 @@ export async function agentOnKey(
 /**
  * What saving a key came to. `agent`: it was put on the one agent the flow was for. `all`: the agents without an AI of
  * their own think with it. `made`: it became the workspace's default instead of `other`, which couldn't think. `other`:
- * they still think with `other` (a button may make this one the default).
+ * they still think with `other` (a button may make this one the default). `explicit`: saved for explicit model use.
  */
-export type SavedKey = { kind: "agent"; agent: string } | { kind: "all" } | { kind: "made" | "other"; other: string };
+export type SavedKey =
+  | { kind: "agent"; agent: string }
+  | { kind: "all" }
+  | { kind: "explicit" }
+  | { kind: "made" | "other"; other: string };
 
 /**
  * After a key is saved in a connect flow, web and phone: for one agent, the key goes on it; for every agent, it becomes
@@ -180,6 +184,7 @@ export async function settleSavedKey(
     await agentOnKey(api, orgId, agent, key, models);
     return { kind: "agent", agent: agent.name };
   }
+  if (!canBeWorkspaceDefault(key.provider)) return { kind: "explicit" };
   const [keys, settings] = await Promise.all([api.agents.credentials(orgId), api.orgs.settings(orgId)]);
   const reach = savedKeyReach(key, keys, settings.defaultCredentialId);
   if (reach.kind !== "make") return reach;
@@ -192,6 +197,7 @@ export function savedKeyLine(t: TFunction, saved: SavedKey, key: Credential) {
   if (!keyThinks(key)) return t("connectAi.key.untested", { name: keyName(key) });
   if (saved.kind === "agent") return t("connectAi.key.savedFor", { agent: saved.agent, label: key.label });
   if (saved.kind === "all") return t("connectAi.key.savedAll");
+  if (saved.kind === "explicit") return t("common.saved");
   return t(saved.kind === "made" ? "connectAi.key.savedMade" : "connectAi.key.savedOther", { other: saved.other });
 }
 

@@ -1280,11 +1280,13 @@ function Outcome({ approval: a, agent }: { approval: Approval; agent: Agent | un
       : (dir.memberById.get(a.decidedByUserId ?? "")?.name ?? "");
   const when = a.decidedAt ? relativeTime(t, i18n.language, a.decidedAt) : "";
   const approvedBy = t("approvals.panel.approvedBy", { name: who, when });
-  const notRunLine = !earlier
-    ? t("approvals.notRunEarlier")
-    : earlier.status === "refused"
-      ? t("approvals.notRunRefused", { title: titleOnCard(t, earlier, earlierPlace) })
-      : t("approvals.notRunExpired", { title: titleOnCard(t, earlier, earlierPlace) });
+  const notRunLine = a.result?.notRunReason
+    ? t("routines.code.chat_sources_unavailable")
+    : !earlier
+      ? t("approvals.notRunEarlier")
+      : earlier.status === "refused"
+        ? t("approvals.notRunRefused", { title: titleOnCard(t, earlier, earlierPlace) })
+        : t("approvals.notRunExpired", { title: titleOnCard(t, earlier, earlierPlace) });
   const [icon, title, subtitle]: [IconName, string, string | undefined] =
     // In line: the bar under the request says what it runs after.
     p === "queued"

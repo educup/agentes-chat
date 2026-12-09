@@ -15,8 +15,12 @@ const LinkPreview = z
     title: z.string().nullable().openapi({ description: "The page's own title (outside text)." }),
     description: z.string().nullable().openapi({ description: "Outside text." }),
     siteName: z.string().nullable().openapi({ description: "`og:site_name`, or the oEmbed provider's name." }),
-    image: z.string().nullable().openapi({ description: "An https picture the page names, loaded from its site." }),
-    icon: z.string().nullable().openapi({ description: "The page's declared icon (https); null: none declared." }),
+    image: z.string().nullable().openapi({ description: "A thumbnail path on this server, or null." }),
+    thumbnailPending: z
+      .literal(true)
+      .optional()
+      .openapi({ description: "The thumbnail queue is busy. Retry shortly." }),
+    icon: z.string().nullable().openapi({ description: "Reserved for older clients. Always null." }),
   })
   .openapi("LinkPreview");
 
@@ -28,7 +32,28 @@ const LinkPreview = z
 export function linkPreviewRoutes(deps: AppDeps) {
   const app = createAppRouter(deps);
   app.use("/organizations/*", requireSession(deps.auth));
-  const previews = createLinkPreviews({ http: deps.extras?.http, resolveHost: deps.extras?.resolveHost });
+  const previews = createLinkPreviews({
+    http: deps.extras?.http,
+    resolveHost: deps.extras?.resolveHost,
+    proxyImages: true,
+  });
+
+  const ThumbnailParams = OrgParams.extend({ messageId: z.uuid(), imageId: z.uuid() });
+  app.get("/organizations/:orgId/link-preview-thumbnail/:messageId/:imageId", async (c) => {
+    const params = ThumbnailParams.safeParse(c.req.param());
+    const notFound = () => apiError(c, 404, "not_found", "No link preview thumbnail");
+    if (!deps.config.LINK_PREVIEWS || !params.success) return notFound();
+    const { orgId, messageId, imageId } = params.data;
+    const { id: userId } = c.get("user");
+    const cached = previews.thumbnail(orgId, imageId);
+    if (!cached || !(await mayPreviewLink(deps.db, userId, orgId, messageId, cached.url))) return notFound();
+    return c.body(cached.image as Uint8Array<ArrayBuffer>, 200, {
+      "content-type": "image/webp",
+      "cache-control": "private, no-store",
+      "cross-origin-resource-policy": "same-origin",
+      "x-content-type-options": "nosniff",
+    });
+  });
 
   app.openapi(
     createRoute({
@@ -38,7 +63,7 @@ export function linkPreviewRoutes(deps: AppDeps) {
       security,
       summary: "What a page says about itself (Open Graph, oEmbed), for the card under a link in a message (members)",
       description:
-        "`preview` is null when there is nothing to show: no `messageId` (a message the person reads, with this address in it), an address in an agent's message that neither a person typed there nor its run found by a web search or opened, not an https address, an address on a private network, a page that didn't answer in 5 s or has no title. Kept by the server for a day (an hour when empty). 429 past 120 a minute.",
+        "`preview` is null when previews are off or there is nothing to show: no `messageId` (a message the person reads, with this address in it), an address in an agent's message that neither a person typed there nor its run found by a web search or opened, not an https address, an address on a private network, a page that didn't answer in 5 s or has no title. Kept by the server for a day (an hour when empty). 429 past 120 a minute.",
       request: {
         params: OrgParams,
         query: z.object({
@@ -59,16 +84,17 @@ export function linkPreviewRoutes(deps: AppDeps) {
       if (!(await getMembership(deps.db, user.id, orgId))) {
         return apiError(c, 403, "forbidden", "You are not a member of this organization");
       }
+      if (!deps.config.LINK_PREVIEWS) return c.json({ preview: null }, 200);
       if (!(await deps.adapters.rateLimiter.consume(`link-previews:${user.id}`, LINK_PREVIEWS_PER_PERSON)).allowed) {
         return apiError(c, 429, "rate_limited", "Slow down");
       }
       // An app from before `messageId` gets no card: only a message's own link is ever read.
       const allowed = messageId ? await mayPreviewLink(deps.db, user.id, orgId, messageId, url) : false;
-      const preview = allowed ? await previews.preview(url) : null;
-      // A link no agent made up: its site's icon is kept too (ADR 0278 §9).
-      if (allowed) void deps.extras?.siteIcons?.name([new URL(url).hostname]);
-      // The app keeps it for as long: a conversation scrolled back and forth asks once.
-      c.header("Cache-Control", "private, max-age=3600");
+      const preview = allowed && messageId ? await previews.preview(orgId, url) : null;
+      if (preview?.image && messageId) {
+        preview.image = `/api/app/organizations/${orgId}/link-preview-thumbnail/${messageId}/${preview.image}`;
+      }
+      c.header("Cache-Control", "private, no-store");
       return c.json({ preview }, 200);
     },
   );

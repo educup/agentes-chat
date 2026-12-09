@@ -1,6 +1,6 @@
-# agentes (phone app)
+# EducUp Chat phone app
 
-Expo + React Native app for agentes.chat (ADR 0035).
+Expo + React Native app for EducUp Chat (ADR 0035).
 
 Code is checked in CI (`.github/workflows/ci.yml`: lint, typecheck,
 unit tests of the pure logic in `apps/mobile/test`). Android builds on the **Android build** workflow
@@ -83,8 +83,8 @@ run's artifact (`watch-screens-<run>`).
 
 ## Get a build on a phone with EAS
 
-1. One time, on expo.dev: create an access token (Account settings → Access tokens). The EAS project
-   already exists; its ID is in `app.config.ts` (`EAS_PROJECT_ID` overrides it).
+1. One time, on expo.dev: create an access token (Account settings → Access tokens). Set the app's EAS project ID with
+   `EAS_PROJECT_ID`.
 2. In GitHub → Settings → Secrets and variables → Actions: secret `EXPO_TOKEN` = the access token.
 3. Run the workflow **Mobile build (EAS)** (Actions → Run workflow), profile `preview`, platform `all`.
    Builds run only by hand, so the EAS quota is spent on purpose. The button appears once this workflow is on `main`.
@@ -93,7 +93,7 @@ run's artifact (`watch-screens-<run>`).
    - iOS: `preview` is an internal (ad hoc) build. Register the iPhone once on expo.dev
      (Devices → Register, a link to open on the phone), then build again. iOS builds need an Apple
      Developer account connected to EAS (credentials are managed by EAS on the first build).
-5. `development` builds include the dev client; `production` builds go to the stores (`eas submit`).
+5. `development` builds include the dev client; `production` builds go to the stores (`EXPO_NO_TELEMETRY=1 DISABLE_EAS_ANALYTICS=1 eas submit`).
 
 ## Environment
 

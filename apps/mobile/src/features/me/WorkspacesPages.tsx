@@ -270,13 +270,15 @@ export function AddWorkspacePage() {
             }}
           />
         ) : null}
-        <GroupedRow
-          icon="plus"
-          label={t("mobile.me.addWorkspaceCreate")}
-          sub={t("mobile.me.addWorkspaceCreateSub")}
-          chevron
-          onPress={create}
-        />
+        {server !== CLOUD_SERVER || me?.user.workspaceCreationBlocked !== "owner_only" ? (
+          <GroupedRow
+            icon="plus"
+            label={t("mobile.me.addWorkspaceCreate")}
+            sub={t("mobile.me.addWorkspaceCreateSub")}
+            chevron
+            onPress={create}
+          />
+        ) : null}
         <GroupedRow
           icon="person"
           label={t("mobile.me.addAccount")}

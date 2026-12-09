@@ -93,7 +93,8 @@ test("Connect is everyone's for Lodi, and its own AI has no Atende outras pessoa
 test("another AI answered for its plan: a quiet pill with Change, and its dimmed plans with why (ADR 0137 §7, amended)", () => {
   const card = source("NoAiCard.tsx");
   // The stand-in line: neutral (never `waiting`), its words in the reader's language, Change opens its settings.
-  expect(card).toContain("if (card.standIn) return <StandInLine standIn={card.standIn} />;");
+  expect(card).toContain("if (card.standIn) return <StandInLine standIn={card.standIn} runId={m.agentRunId} />;");
+  expect(card).toContain('useRunComputerOutage(useOrgId(), standIn.why === "away" ? runId : null)');
   expect(card).toContain("t(standInKey(standIn.why), { via: standIn.via, plan: standIn.plan })");
   expect(card).toContain('router.push("/settings/right-hand" as never)');
   // The row's words, worked out once per message (`row-text.ts`): none above the stand-in line's pill.

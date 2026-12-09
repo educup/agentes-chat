@@ -92,6 +92,18 @@ describe("web_search", () => {
     expect(performance.now() - started).toBeLessThan(1000);
   });
 
+  test("configured search never falls through to public defaults when they are disabled", async () => {
+    const w = web(
+      { "https://api.search.brave.com/": () => new Response("", { status: 500 }) },
+      { braveKey: "k", publicSearchFallback: false },
+    );
+    await w.run("web_search", { query: "example" });
+    await w.run("image_search", { query: "example" });
+    expect(w.asked.map((url) => new URL(url).hostname)).toEqual(["api.search.brave.com", "api.search.brave.com"]);
+    const unconfigured = createWebToolSource({ publicSearchFallback: false });
+    expect((await unconfigured.tools(ctx)).map((tool) => tool.name)).toEqual(["web_fetch"]);
+  });
+
   test("Brave first when its key is set; on its failure, the next provider", async () => {
     const brave = { web: { results: [{ title: "B", url: "https://b.example.com", description: "d" }] } };
     const ok = web({ "https://api.search.brave.com/": () => Response.json(brave) }, { braveKey: "k" });

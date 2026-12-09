@@ -1,5 +1,6 @@
 import type {
   Agent,
+  ChatRoutineFilter,
   GitHubRoutineFilter,
   MailFolder,
   Routine,
@@ -13,6 +14,7 @@ import type {
   RoutineTargetInput,
 } from "@agenteschat/client";
 import { createsRoutinesFor } from "@agenteschat/client/lib/audience";
+import { chatFilterOf, isChatEvent, sameChatFilter } from "@agenteschat/client/lib/routine-chat";
 import { githubFilterOf, isGitHubPrEvent, sameGitHubFilter } from "@agenteschat/client/lib/routine-github";
 import { pausedFix, type RoutineFix, type RunStatus, runPixels } from "@agenteschat/client/lib/routine-view";
 import { zoneOf } from "@agenteschat/client/lib/routines";
@@ -35,6 +37,8 @@ export const ROUTINE_EVENTS: RoutineEvent[] = [
   "issue.created",
   "deploy.succeeded",
   "telegram.message",
+  "chat.message",
+  "chat.reaction",
 ];
 
 /** Started by something happening (an event, an email, a webhook call), not by the clock. */
@@ -509,6 +513,8 @@ export interface RoutineDraft {
   event: RoutineEvent;
   /** A GitHub pull request event's filters. */
   github: GitHubRoutineFilter;
+  /** An in-chat event's channels and filters (ADR 0284). */
+  chat: ChatRoutineFilter;
   email: EmailDraft;
   connector: ConnectorDraft;
   rule: RecurrenceRule;
@@ -526,6 +532,7 @@ export function draftOf(r: Routine | undefined, zone: string, today = new Date()
     kind: r && isEventDriven(r) ? (r.trigger.type as TriggerKind) : "schedule",
     event: r?.trigger.type === "event" ? r.trigger.event : "sentry.issue_created",
     github: githubFilterOf(r?.trigger.type === "event" ? r.trigger.github : null),
+    chat: chatFilterOf(r?.trigger.type === "event" ? r.trigger.chat : null),
     email: emailDraftOf(r),
     connector:
       r?.trigger.type === "connector"
@@ -552,13 +559,18 @@ const emailTrigger = (e: EmailDraft) => ({
 
 /** What starts it, as the API takes it: a webhook call, an email, an event, a one-off (its instant) or the rule. */
 export function draftTrigger(
-  d: Pick<RoutineDraft, "kind" | "event" | "github" | "email" | "connector" | "rule">,
+  d: Pick<RoutineDraft, "kind" | "event" | "github" | "email" | "connector" | "rule"> & { chat?: ChatRoutineFilter },
 ): RoutineInput["trigger"] {
   if (d.kind === "connector") return connectorTrigger(d.connector);
   if (d.kind === "webhook") return { type: "webhook" };
   if (d.kind === "email") return emailTrigger(d.email);
   if (d.kind === "event")
-    return { type: "event", event: d.event, ...(isGitHubPrEvent(d.event) ? { github: d.github } : {}) };
+    return {
+      type: "event",
+      event: d.event,
+      ...(isGitHubPrEvent(d.event) ? { github: d.github } : {}),
+      ...(isChatEvent(d.event) && d.chat ? { chat: d.chat } : {}),
+    };
   if (d.rule.freq === "once") return { type: "once", at: onceAt(d.rule), timezone: d.rule.timezone };
   return { type: "schedule", rule: toApiRule(d.rule) };
 }
@@ -610,7 +622,8 @@ export function draftChanges(r: Routine, d: RoutineDraft, savedRule: string, rul
           : d.kind === "event"
             ? r.trigger.type !== "event" ||
               r.trigger.event !== d.event ||
-              (isGitHubPrEvent(d.event) && !sameGitHubFilter(d.github, githubFilterOf(r.trigger.github)))
+              (isGitHubPrEvent(d.event) && !sameGitHubFilter(d.github, githubFilterOf(r.trigger.github))) ||
+              (isChatEvent(d.event) && !sameChatFilter(d.chat, chatFilterOf(r.trigger.chat)))
             : once
               ? // To the minute, as the form shows it: the server's instant has seconds ("em 10 minutos"), and a
                 // one-off that already ran would be sent again as a time in the past.

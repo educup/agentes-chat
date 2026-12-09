@@ -12,6 +12,9 @@ const TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Where reports go: the app process's `PROBLEM_REPORT_URL` when set (`off` turns sending off), else agentes.chat's.
 fn target() -> Option<String> {
+    if crate::FORK_PRIVACY {
+        return None;
+    }
     match std::env::var("PROBLEM_REPORT_URL") {
         Ok(url) if url.trim() == "off" => None,
         Ok(url) if url.trim().is_empty() => Some(DEFAULT_URL.into()),

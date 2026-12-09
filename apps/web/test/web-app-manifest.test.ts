@@ -49,8 +49,8 @@ describe("web app manifest", () => {
   });
 
   test("names the app and opens it standalone at the root", () => {
-    expect(manifest.name).toBe("agentes.chat");
-    expect(manifest.short_name).toBe("agentes.chat");
+    expect(manifest.name).toBe("EducUp Chat");
+    expect(manifest.short_name).toBe("EducUp Chat");
     expect(manifest.description.length).toBeGreaterThan(0);
     expect(manifest.id).toBe("/");
     expect(manifest.start_url).toBe("/");

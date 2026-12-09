@@ -154,8 +154,8 @@ function readSetup(input: AgentSetupInput): Setup {
   const machineId = nullableId(input.machineId, "machineId");
   if (!machineId) throw new ValidationError("A computer brain thinks on a computer", "setup.invalid");
   const effort = input.effort ?? null;
-  if (effort !== null && !isBrainEffortSetting(effort)) {
-    throw new ValidationError("Choose auto, low, medium, high, xhigh or max", "brain.invalid_effort");
+  if (effort !== null && (!isBrainEffortSetting(effort) || (effort === "ultra" && input.brain !== "codex"))) {
+    throw new ValidationError("Choose auto, low, medium, high, xhigh, max or Ultra on Codex", "brain.invalid_effort");
   }
   if (input.speed !== undefined && !isBrainSpeed(input.speed)) {
     throw new ValidationError("Choose standard or fast", "brain.invalid_speed");

@@ -1220,6 +1220,7 @@ html:not([data-pointer]) .issues-dest:focus-visible {
 }
 .issue-description {
   margin: 0;
+  white-space: pre-wrap;
 }
 .issue-criterion {
   display: flex;

@@ -49,6 +49,7 @@
     "./chart-block": "./src/chart-block.ts",
     "./diff": "./src/diff.ts",
     "./format": "./src/format.ts",
+    "./image-size": "./src/image-size.ts",
     "./markdown": "./src/markdown.ts",
     "./media-grid": "./src/media-grid.ts",
     "./names": "./src/names.ts",

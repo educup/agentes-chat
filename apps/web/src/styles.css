@@ -58,3 +58,9 @@
 :lang(zh-Hans) {
   --font-size-adjust: none;
 }
+
+.public-source {
+  margin-top: var(--space-6);
+  text-align: center;
+  font-size: var(--text-sm);
+}

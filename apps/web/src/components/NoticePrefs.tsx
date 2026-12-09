@@ -1,4 +1,9 @@
-import { type NoticeCategory, useNoticePrefs, useSetNoticePref } from "@agenteschat/client";
+import {
+  type NoticeCategory,
+  useNoticePrefs,
+  useSetMentionsAndRequestsOnly,
+  useSetNoticePref,
+} from "@agenteschat/client";
 import { Button, Card, CardHeader, Chip, Icon, SettingRow, SettingRows, Switch } from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -25,6 +30,8 @@ export function NoticePrefsSection() {
   const toast = useToast();
   const prefs = useNoticePrefs(org.id);
   const set = useSetNoticePref(org.id);
+  const setOnly = useSetMentionsAndRequestsOnly(org.id);
+  const only = prefs.data?.mentionsAndRequestsOnly;
   const browser = useBrowserNotices();
   const phones = prefs.data?.phones ?? 0;
   const [phoneCode, setPhoneCode] = useState(false);
@@ -84,22 +91,42 @@ export function NoticePrefsSection() {
         <CardHeader id="notice-what" title={t("noticePrefs.whatTitle")} />
         {prefs.data ? (
           <SettingRows>
-            {prefs.data.categories.map((c) => (
+            {only !== undefined && (
               <SettingRow
-                key={c.id}
-                id={`notice-${c.id}`}
-                title={t(`noticePrefs.category.${c.id}.title`)}
-                hint={PLAIN.has(c.id) ? undefined : t(`noticePrefs.category.${c.id}.help`)}
+                id="notice-focus"
+                title={t("noticePrefs.mentionsAndRequestsOnly")}
+                hint={t("noticePrefs.mentionsAndRequestsHelp")}
               >
                 <Switch
-                  checked={c.on}
+                  checked={only}
+                  disabled={setOnly.isPending || set.isPending}
                   onCheckedChange={(on) =>
-                    set.mutate({ category: c.id, on }, { onError: () => toast.show(t("noticePrefs.failed"), "error") })
+                    setOnly.mutate(on, { onError: () => toast.show(t("noticePrefs.failed"), "error") })
                   }
-                  aria-label={t(`noticePrefs.category.${c.id}.title`)}
+                  aria-label={t("noticePrefs.mentionsAndRequestsOnly")}
                 />
               </SettingRow>
-            ))}
+            )}
+            {!only &&
+              prefs.data.categories.map((c) => (
+                <SettingRow
+                  key={c.id}
+                  id={`notice-${c.id}`}
+                  title={t(`noticePrefs.category.${c.id}.title`)}
+                  hint={PLAIN.has(c.id) ? undefined : t(`noticePrefs.category.${c.id}.help`)}
+                >
+                  <Switch
+                    checked={c.on}
+                    onCheckedChange={(on) =>
+                      set.mutate(
+                        { category: c.id, on },
+                        { onError: () => toast.show(t("noticePrefs.failed"), "error") },
+                      )
+                    }
+                    aria-label={t(`noticePrefs.category.${c.id}.title`)}
+                  />
+                </SettingRow>
+              ))}
           </SettingRows>
         ) : prefs.isError ? (
           <p className="muted">{t("noticePrefs.loadFailed")}</p>

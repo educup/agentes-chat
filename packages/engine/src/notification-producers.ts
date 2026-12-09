@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray, isNotNull, isNull, rowsOf, schema, sql } from "@agenteschat/db";
 import { appLocale } from "@agenteschat/i18n/locale";
 import type { PlanModel } from "@agenteschat/providers/plans";
+import { renderedMentionHandles } from "@agenteschat/ui/markdown";
 import { approvalCardThreads, approvalOriginOf, notifiedIds } from "./approvals";
 import { agentManagerIds, agentOwnerIds, OWNER_COLUMNS } from "./audience";
 import { recordAudit } from "./audit";
@@ -271,21 +272,41 @@ export async function notifyMessage(deps: NotificationDeps, orgId: string, messa
   // answered above for the person behind them, except what nobody is waiting on: a message the agent started there on
   // someone's behalf, `send_dm`, and a reminder or a routine's report, which come while the app may be closed).
   if (channel.kind === "dm") {
-    if (message.authorType !== "person" && !meta.agentDm && !meta.routine && !meta.viaRoutine && !unasked) return;
+    const news = message.authorType === "person" || meta.agentDm || meta.routine || meta.viaRoutine || unasked;
+    if (!news && !message.mentionedUserIds.length) return;
     const others = await db
-      .select({ userId: channelMembers.userId })
+      .select({ userId: organizationMembers.userId, handle: organizationMembers.handle })
       .from(channelMembers)
-      .where(and(eq(channelMembers.channelId, message.channelId), isNotNull(channelMembers.userId)));
-    const to = others.flatMap((o) => (o.userId && o.userId !== authorUser ? [o.userId] : []));
-    await notify(deps, {
+      .innerJoin(
+        organizationMembers,
+        and(eq(organizationMembers.orgId, orgId), eq(organizationMembers.userId, channelMembers.userId)),
+      )
+      .where(eq(channelMembers.channelId, message.channelId));
+    const recipients = others.filter((member) => member.userId !== authorUser);
+    const activeDmIds = meta.activeDmMentionUserIds;
+    // Older rows do not have the send-time IDs. Check the rendered body for those rows alone.
+    const active = Array.isArray(activeDmIds) ? null : new Set(renderedMentionHandles(message.body));
+    const mentioned = new Set(
+      Array.isArray(activeDmIds)
+        ? activeDmIds
+        : recipients.flatMap(({ userId, handle }) =>
+            handle && active?.has(handle) && message.mentionedUserIds.includes(userId) ? [userId] : [],
+          ),
+    );
+    const to = recipients.map(({ userId }) => userId);
+    const notice = {
       orgId,
-      userIds: to,
-      kind: "dm",
+      kind: "dm" as const,
       groupKey: unasked ? `${unaskedGroup(message.channelId)}${message.id}` : `dm:${message.id}`,
       actor,
       source: where,
-      latest,
+    };
+    await notify(deps, {
+      ...notice,
+      userIds: to.filter((id) => mentioned.has(id)),
+      latest: { ...latest, mentioned: true, ...(!news ? { focusOnly: true } : {}) },
     });
+    if (news) await notify(deps, { ...notice, userIds: to.filter((id) => !mentioned.has(id)), latest });
     return;
   }
 

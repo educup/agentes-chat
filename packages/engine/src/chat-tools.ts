@@ -864,6 +864,7 @@ export function createReactToolSource(deps: { pubsub?: PubSub }): ToolSource {
           ctx.db,
           { orgId: ctx.orgId, agentId: ctx.agentId, messageId: target.id, reaction },
           deps.pubsub,
+          { runId: ctx.runId },
         );
         const which = target.id === ctx.triggerMessageId ? "the message you are answering, " : "";
         return {

@@ -1,6 +1,7 @@
 import { usdToNanoUsd } from "@agenteschat/providers";
 import { cutText } from "./format";
 import { callJev, type JevKeySource, JevOffError } from "./jev-key";
+import { jevModelRefused } from "./jev-vercel";
 import {
   asksAddressee,
   ROUTER_MESSAGE_CHARS,
@@ -33,6 +34,7 @@ import {
  */
 export interface JevUsage {
   orgId: string;
+  provider: "typesafe" | "vercel";
   model: string;
   inputTokens: number;
   outputTokens: number;
@@ -198,18 +200,21 @@ export function createJevRouterStrategy(options: {
       }>(options.key, {
         fetch: options.fetch,
         baseURL: options.baseURL,
+        calibrated: true,
         body: { state, model: options.model ?? "jev-latest", questions },
         timeoutMs: options.timeoutMs ?? 2000,
       });
       await options
         .recordUsage({
           orgId: input.orgId,
+          provider: body.via === "vercel" ? "vercel" : "typesafe",
           model: body.model ?? options.model ?? "jev-latest",
           inputTokens: body.usage?.input_tokens ?? 0,
           outputTokens: body.usage?.output_tokens ?? 0,
           costNanoUsd: jevCostOf(body.usage),
         })
         .catch(() => {});
+      if (body.refused) throw jevModelRefused();
       const answers = body.answers ?? {};
       const best = answers.best_agent?.probabilities ?? {};
       const to = answers.addressee?.probabilities ?? {};

@@ -918,8 +918,14 @@ async function tellProblems(deps: NotificationDeps, orgId: string, lodi: Agent |
     const row = open.find((r) => r.userId === g.userId && causeOf(r) === g.cause);
     if (row) {
       // It lists everything of that cause at once, and comes back unread only for what is wrong for long enough.
-      if (fresh.length > 0 || row.count !== names.length || row.latest.text !== latest.text)
-        await rewriteNotification(deps, row.id, { count: names.length, source, latest, unread: fresh.length > 0 });
+      const arrived = fresh[0];
+      if (arrived || row.count !== names.length || row.latest.text !== latest.text)
+        await rewriteNotification(deps, row.id, {
+          count: names.length,
+          source,
+          latest,
+          ...(arrived ? { freshKey: toldKey(g.userId, arrived) } : {}),
+        });
       await markTold(g.userId, fresh);
       continue;
     }

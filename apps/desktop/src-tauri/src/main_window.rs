@@ -279,7 +279,7 @@ fn build(app: &AppHandle, page: Option<Url>) -> Result<(), String> {
         .and_then(|w| w.theme().ok())
         .unwrap_or(Theme::Light);
     let builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::External(start))
-        .title("agentes.chat")
+        .title(crate::brand::NAME)
         .min_inner_size(960.0, 600.0)
         // As the person left it (window_state.rs), on a screen that is still there.
         .inner_size(place.map_or(size.0, |p| p.width), place.map_or(size.1, |p| p.height))
@@ -502,8 +502,9 @@ fn reload_when_renderer_ends(app: AppHandle, view: &tauri::webview::PlatformWebv
 /// The window's name for the page's title: the site's own long title (sign-in, the landing) is just the app's.
 pub fn window_title(title: &str) -> &str {
     let title = title.trim();
-    if title.is_empty() || title.starts_with("agentes.chat ·") {
-        "agentes.chat"
+    if title.is_empty() || title.strip_prefix(crate::brand::NAME).is_some_and(|suffix| suffix.starts_with(" ·"))
+        || title.starts_with("agentes.chat ·") {
+        crate::brand::NAME
     } else {
         title
     }
@@ -1748,8 +1749,8 @@ mod tests {
             Some(r#"(window.__agentesNavigate || ((p) => location.assign(p)))("/org/o1/c/c1?m=9#x")"#)
         );
         assert_eq!(window_title("#loja · Acme"), "#loja · Acme");
-        assert_eq!(window_title("agentes.chat · Your team and your agents"), "agentes.chat");
-        assert_eq!(window_title("  "), "agentes.chat");
+        assert_eq!(window_title("EducUp Chat · Your team and your agents"), crate::brand::NAME);
+        assert_eq!(window_title("  "), crate::brand::NAME);
     }
 
     #[test]

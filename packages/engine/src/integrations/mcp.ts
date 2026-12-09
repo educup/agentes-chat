@@ -1,3 +1,4 @@
+import { brand } from "@agenteschat/i18n/brand";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { errorResult, listed, toolError, toolResult } from "../apps/tools";
@@ -45,7 +46,7 @@ const fenced = (m: AppMessage) => {
 export function buildIntegrationMcpServer(deps: IntegrationMcpDeps, p: IntegrationPrincipal, version: string) {
   const urls = appsUrls(deps.publicUrl);
   const server = new McpServer(
-    { name: "agentes-chat", title: "agentes.chat", version, websiteUrl: urls.issuer },
+    { name: "agentes-chat", title: brand.name, version, websiteUrl: urls.issuer },
     {
       instructions: `This connection is the integration app "${p.name.slice(0, 64)}" in an agentes.chat workspace. It posts as itself in the channels list_channels returns, never as a person; agents there answer what it posts. read_messages returns what was written since a cursor.`,
       maxToolInputElements: 1_000,
