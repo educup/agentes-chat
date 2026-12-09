@@ -1,5 +1,5 @@
 > [!NOTE]
-> This is **EducUp's fork** of [agentes-chat/agentes-chat](https://github.com/agentes-chat/agentes-chat). `next` (default) is upstream plus our features; `main` mirrors upstream. Read [FORK.md](FORK.md) for the branch and contribution workflow.
+> This is **EducUp's fork** of [agentes-chat/agentes-chat](https://github.com/agentes-chat/agentes-chat). `next` (default) is upstream plus our features; `main` mirrors upstream. Read [FORK.md](FORK.md) for the branch and contribution workflow and [DIVERGENCE.md](DIVERGENCE.md) for what differs from upstream.
 
 <p align="center">
   <a href="https://agentes.chat"><img src="apps/web/public/favicon.svg" alt="agentes.chat" width="96"></a>

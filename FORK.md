@@ -32,6 +32,8 @@ Every change we want is offered upstream first, and reaches `next` at the same t
 
 Fork-only changes that upstream would never take (this file, the sync workflow, EducUp's deployment settings) go straight to `next` through a pull request, never to `main`.
 
+[DIVERGENCE.md](DIVERGENCE.md) lists every way `next` differs from upstream, with what upstream does by default and why we changed it. A pull request into `next` that adds, changes or removes a divergence updates it.
+
 ## Images and deploy
 
 `next` is what runs at https://chat.educup.io.
