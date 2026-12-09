@@ -93,21 +93,9 @@ export function personalSourceVisibleSql(org: SQL, source: SQL, viewerId: string
 export const operatorEventVisibleSql = () =>
   personalSourceVisibleSql(sql`${operatorEvents.orgId}`, sql`${operatorEvents.data}`, null);
 
-/** The product rollup only reads the two work event shapes. Keep their checks inside the streaming aggregate. */
-export function operatorWorkEventVisibleSql() {
-  const event = operatorEvents;
-  const org = sql`${event.orgId}`;
-  const agentVisible = personalActivityVisibleSql(org, uuid(sql`${event.data}->>'agentId'`), null);
-  const { machineTasks } = schema;
-  return sql`case
-    when ${event.type} = 'run.finished' then ${agentVisible}
-      and ${visibleRun(org, uuid(sql`${event.data}->>'runId'`), null)}
-    when ${event.type} = 'task.finished' then ${agentVisible}
-      and not exists (select 1 from ${machineTasks}
-        where ${machineTasks.orgId} = ${org} and ${machineTasks.id} = ${uuid(sql`${event.data}->>'taskId'`)}
-          and not ${personalActivityVisibleSql(org, sql`${machineTasks.agentId}`, null)})
-    else true end`;
-}
+/** Operator telemetry predates typed event payloads. */
+export const operatorEventResourceId = (key: "agentId" | "runId" | "taskId") =>
+  uuid(sql`${operatorEvents.data}->>${key}::text`);
 
 export function personalNotificationVisibleSql(viewerId: string | SQL | null = null) {
   const org = sql`${notifications.orgId}`;
