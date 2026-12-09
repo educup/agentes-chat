@@ -2864,6 +2864,27 @@
       "when": 1796776498796,
       "tag": "0413_approval_decided_via_app",
       "breakpoints": true
+    },
+    {
+      "idx": 414,
+      "version": "7",
+      "when": 1796794723241,
+      "tag": "0414_server_tasks_cursor",
+      "breakpoints": true
+    },
+    {
+      "idx": 415,
+      "version": "7",
+      "when": 1796797855907,
+      "tag": "0415_search_document_indexer_marker",
+      "breakpoints": true
+    },
+    {
+      "idx": 416,
+      "version": "7",
+      "when": 1796797861191,
+      "tag": "0416_search_document_legacy_index",
+      "breakpoints": true
     }
   ]
 }

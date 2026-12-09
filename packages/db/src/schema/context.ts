@@ -51,12 +51,18 @@ export const searchDocuments = pgTable(
     /** When the source was created (recency ranking). */
     sourceCreatedAt: timestamp({ withTimezone: true }).notNull(),
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    /** Older indexers omit this column. A fixed indexer or the cleanup clears their marker. */
+    legacyIndexer: boolean().default(true),
   },
   (t) => [
     unique().on(t.kind, t.sourceId),
     index().on(t.orgId, t.kind),
     // Searches listed by date (ADR 0123): a filter with no words, or newest/oldest first.
     index().on(t.orgId, t.kind, t.sourceCreatedAt),
+    index("search_documents_legacy_messages_idx")
+      .on(t.sourceId)
+      .where(sql`${t.kind} = 'message' and ${t.legacyIndexer} is true`)
+      .concurrently(),
     index("search_documents_tsv_idx").using("gin", t.tsv),
     index("search_documents_embedding_idx").using("hnsw", t.embedding.op("vector_cosine_ops")),
   ],

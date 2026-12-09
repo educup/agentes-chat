@@ -65,6 +65,7 @@ import { can } from "./organizations";
 import { maySql } from "./permissions";
 import { afterReplyAnswered } from "./questions";
 import { rightHandReaches } from "./right-hand";
+import { routineInstructionSql } from "./routine-brief";
 import {
   type Arrival,
   askedBy,
@@ -1307,7 +1308,7 @@ export async function insertMessageWithRuns(
         union all
         select gen_random_uuid(), ${input.orgId}::uuid, 'search.index',
           jsonb_build_object('kind', 'message', 'sourceId', m.id), 'search.index:message:' || m.id, 8 from m
-          where not ${mediaOnly}::boolean
+          where not ${mediaOnly}::boolean and not ${routineInstructionSql(sql`m.author_type`, sql`m.meta`)}
         union all
         select gen_random_uuid(), ${input.orgId}::uuid, 'message.posted', jsonb_build_object('messageId', m.id),
           'message.posted:' || m.id, 8 from m
