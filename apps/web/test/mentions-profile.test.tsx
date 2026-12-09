@@ -4,7 +4,9 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 setupDom();
 
 import { HOVER_CLOSE_MS, mentionQuery } from "@agenteschat/ui";
-import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
+import { Markdown } from "@/lib/markdown";
+import { MENTION_FIXTURES } from "../../../packages/ui/testing/mention-fixtures";
 import {
   ADA_ID,
   ATLAS_ID,
@@ -41,6 +43,23 @@ const openMore = async (card: HTMLElement) => {
   await settle(2);
   return screen().getByRole("menu", { name: "Mais" });
 };
+
+test("the web renders the same active mentions as the engine fixture", () => {
+  for (const item of MENTION_FIXTURES) {
+    const view = render(
+      <Markdown
+        source={item.text}
+        variant="message"
+        mention={(handle, key) => <span key={key} data-mention={handle} />}
+      />,
+    );
+    expect(
+      Array.from(view.container.querySelectorAll("[data-mention]"), (node) => node.getAttribute("data-mention")),
+      item.text,
+    ).toEqual(item.active);
+    view.unmount();
+  }
+});
 
 describe("@mention autocomplete", () => {
   test("query right before the caret", () => {

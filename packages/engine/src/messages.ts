@@ -420,6 +420,23 @@ export function parseMentionHandles(body: string): string[] {
   return renderedMentionHandles(body).filter((handle) => HANDLE_PATTERN.test(handle));
 }
 
+interface ActiveMentions {
+  written: string[];
+  current: string[];
+}
+
+async function resolveActiveMentions(db: Executor, orgId: string, body: string): Promise<ActiveMentions> {
+  const written = renderedMentionHandles(body.trim());
+  return {
+    written,
+    current: await currentHandles(
+      db,
+      orgId,
+      written.filter((handle) => HANDLE_PATTERN.test(handle)),
+    ),
+  };
+}
+
 /** Code and links, as the apps show them (a fence nobody closed runs to the end): what stands there stays as written. */
 const CODE_OR_LINK = /```[\s\S]*?(?:```|$)|`[^`\n]+`|\[[^\]]*\]\([^)\s]*\)|https?:\/\/\S+/;
 
@@ -847,7 +864,12 @@ export async function insertMessageWithRuns(
    * `part`: one of an agent's long text's messages (`insertLongAgentMessage`): only the first notifies and only the
    * last is routed and assessed, so the reply rings and routes once; a part's own mentions still do both.
    */
-  options: { startRuns: boolean; deliver?: boolean; part?: { first: boolean; last: boolean } },
+  options: {
+    startRuns: boolean;
+    deliver?: boolean;
+    part?: { first: boolean; last: boolean };
+    mentions?: ActiveMentions;
+  },
 ): Promise<{
   message: PostedMessage;
   /** `replyInThread`: it answers under the message (ADR 0214). */
@@ -885,12 +907,8 @@ export async function insertMessageWithRuns(
       length: body.length,
       max: MAX_MESSAGE_LENGTH,
     });
-  const writtenMentions = renderedMentionHandles(body);
-  const mentions = await currentHandles(
-    tx,
-    input.orgId,
-    writtenMentions.filter((handle) => HANDLE_PATTERN.test(handle)),
-  );
+  const { written: writtenMentions, current: mentions } =
+    options.mentions ?? (await resolveActiveMentions(tx, input.orgId, body));
   const person = input.author.type === "person";
   // An integration app's message (ADR 0251) addresses agents as a person's does (mentions, routing, runs), but it is
   // nobody's: it answers no question, mentions no one for everyone, and joins only the runs answering that same app.
@@ -1528,27 +1546,23 @@ export async function postPersonMessage(
   if (closed) throw closed;
   if (!can(membership, "post")) throw postRefusal(workspace);
   await requireDmWriter(deps.db, orgId, membership, channel);
+  const mentions = await resolveActiveMentions(deps.db, orgId, input.body);
   // A task's conversation (ADR 0145): an agent mentioned there that sees the task joins it, so the mention wakes it,
   // and so does the task's agent, which answers what names nobody there (`taskAgentSql`).
   if (channel.kind === "task") {
     await admitTaskAgents(deps.db, orgId, channelId, {
-      handles: await currentHandles(deps.db, orgId, parseMentionHandles(input.body)),
+      handles: mentions.current,
       taskAgent: true,
     });
   }
   // A code session's conversation (ADR 0215): who is named there (an agent, a person of the workspace) joins it.
   if (channel.kind === "code") {
-    await admitCodeMembers(
-      deps.db,
-      orgId,
-      channelId,
-      await currentHandles(deps.db, orgId, parseMentionHandles(input.body)),
-    );
+    await admitCodeMembers(deps.db, orgId, channelId, mentions.current);
   }
   // A live file's conversation (ADR 0199): an agent mentioned there joins it when it may work on the file.
   if (channel.kind === "file") {
     await admitFileAgents(deps.db, orgId, channelId, {
-      handles: await currentHandles(deps.db, orgId, parseMentionHandles(input.body)),
+      handles: mentions.current,
     });
   }
   if (input.liveRef && channel.kind !== "file") {
@@ -1567,9 +1581,11 @@ export async function postPersonMessage(
     input.attachments?.length ? attachmentRefsFor(deps.db, userId, orgId, channelId, input.attachments) : null,
     input.media ? resolveMedia(deps, orgId, input.media) : null,
     // Several agents mentioned: who is asked to act now, who is only referenced (no run for those).
-    deps.judge ? classifyAddressees(deps.db, deps.judge, judged) : null,
+    deps.judge ? classifyAddressees(deps.db, deps.judge, judged, { mentions }) : null,
     // A mention of everyone: one answer for the room, one each, or none (`classifyEveryone`).
-    channel.kind !== "dm" && can(membership, "mention_everyone") ? classifyEveryone(deps.db, deps.judge, judged) : null,
+    channel.kind !== "dm" && can(membership, "mention_everyone")
+      ? classifyEveryone(deps.db, deps.judge, judged, { mentions })
+      : null,
   ]);
   const referencedIds = [...new Set([...(addressees?.referenced ?? []), ...(everyone?.referenced ?? [])])];
   const meta =
@@ -1607,7 +1623,7 @@ export async function postPersonMessage(
             }
           : undefined,
     },
-    { startRuns: true },
+    { startRuns: true, mentions },
   );
   if (duplicate) return resendView(deps, orgId, message);
   void wakeForRuns(
@@ -1791,9 +1807,9 @@ export async function classifyAddressees(
   db: Executor,
   judge: Judge,
   input: { orgId: string; channelId: string; userId: string; body: string; threadId?: string | null },
-  options: { timeoutMs?: number } = {},
+  options: { timeoutMs?: number; mentions?: ActiveMentions } = {},
 ): Promise<AddresseeDecision | null> {
-  const handles = await currentHandles(db, input.orgId, parseMentionHandles(input.body));
+  const { current: handles } = options.mentions ?? (await resolveActiveMentions(db, input.orgId, input.body));
   if (handles.length < 2) return null;
   const targets = await db
     .select({ id: agents.id, handle: agents.handle, name: agents.name, role: agents.role })
@@ -1889,16 +1905,11 @@ export async function classifyEveryone(
   db: Executor,
   judge: Judge | undefined,
   input: { orgId: string; channelId: string; userId: string; body: string; threadId?: string | null },
-  options: { timeoutMs?: number } = {},
+  options: { timeoutMs?: number; mentions?: ActiveMentions } = {},
 ): Promise<(AddresseeDecision & { shape: EveryoneShapeMeta }) | null> {
-  const writtenMentions = renderedMentionHandles(input.body);
-  if (!(await unclaimedBroadcastWords(db, input.orgId, writtenMentions)).length) return null;
-  const namedHandles = await currentHandles(
-    db,
-    input.orgId,
-    writtenMentions.filter((handle) => HANDLE_PATTERN.test(handle)),
-  );
-  const handles = `{${namedHandles.join(",")}}`;
+  const { written, current } = options.mentions ?? (await resolveActiveMentions(db, input.orgId, input.body));
+  if (!(await unclaimedBroadcastWords(db, input.orgId, written)).length) return null;
+  const handles = `{${current.join(",")}}`;
   const inChannel = { channelId: sql`${input.channelId}::uuid` };
   const targets = rowsOf<{ id: string; handle: string; name: string; role: string | null }>(
     await db.execute(sql`select a.id, a.handle, a.name, a.role from ${agents} a

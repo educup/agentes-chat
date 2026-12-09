@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { and, eq, schema } from "@agenteschat/db";
 import { isEveryoneWord } from "@agenteschat/i18n/everyone";
 import { renderedMentionHandles } from "@agenteschat/ui/markdown";
+import { MENTION_FIXTURES } from "../../ui/testing/mention-fixtures";
 import {
   addChannelMember,
   answersForEveryone,
@@ -14,6 +15,7 @@ import {
   listMembers,
   listNotifications,
   openDm,
+  parseMentionHandles,
   postPersonMessage,
   receiptsFor,
   replyPolicyFor,
@@ -123,15 +125,15 @@ describe("@todos (a mention of everyone)", () => {
     }
   });
 
-  test("rendered prose detects broadcasts while Markdown examples, links and quotes stay inert", () => {
-    for (const body of [
-      "sample `first\n@all\nlast`",
-      "[[Meetings|@all]]",
-      "\u00a0> @all",
-      "[@all](https://example.com)",
-    ])
-      expect(mentionsEveryone(body)).toBe(false);
-    expect(mentionsEveryone("- Item\n  ```ts\n@all visible after the list")).toBe(true);
+  test("the engine reads the same active mentions as the web fixture", () => {
+    for (const item of MENTION_FIXTURES) expect(parseMentionHandles(item.text), item.text).toEqual(item.active);
+  });
+
+  test("malformed 100,000-character Markdown cannot hold the mention scanner", () => {
+    const text = `${"[".repeat(99_996)}@all`;
+    const start = performance.now();
+    expect(renderedMentionHandles(text)).toEqual([]);
+    expect(performance.now() - start).toBeLessThan(50);
   });
 
   test("backticks inside a fenced example cannot end the fence and broadcast", async () => {
