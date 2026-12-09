@@ -1,8 +1,13 @@
-import type { ExternalAgent } from "@agenteschat/client";
+import type { ExternalAgent, ExternalTestWakeResult } from "@agenteschat/client";
 import { useExternalAgentActions, useExternalAgents } from "@agenteschat/client";
 import { settingsFrozen } from "@agenteschat/client/lib/deletion";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { externalAgentFacts, externalAgentsSettingsUrl } from "@agenteschat/client/lib/external-agents";
+import {
+  externalAgentActions,
+  externalAgentFacts,
+  externalAgentsSettingsUrl,
+  testWakeLine,
+} from "@agenteschat/client/lib/external-agents";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { serverUrl } from "@/lib/server";
@@ -16,8 +21,9 @@ import { CommandBlock, chooseAction, confirmAction, SettingsPage } from "./parts
 
 /**
  * Configurações › Agentes externos (ADR 0281), as the web's: where they connect, each one with how it is reached, a new
- * token shown once here and revoking it from each row's actions. Adding one and its webhook open the web, where the key
- * is typed.
+ * token or signing secret shown once here, a test wake with how each transport took it (ADR 0281 §5), and revoking
+ * its token from each row's actions. Adding one (its templates and the manual option) and its webhook open the web,
+ * where the key is typed.
  */
 export function ExternalAgentsScreen() {
   const { t, i18n } = useTranslation();
@@ -25,7 +31,8 @@ export function ExternalAgentsScreen() {
   const { orgId, org } = useOrg();
   const list = useExternalAgents(orgId);
   const actions = useExternalAgentActions(orgId);
-  const [shown, setShown] = useState<{ name: string; token: string } | null>(null);
+  const [shown, setShown] = useState<{ name: string; token: string; secret?: boolean } | null>(null);
+  const [tested, setTested] = useState<{ name: string; results: ExternalTestWakeResult[] } | null>(null);
   const title = t("settings.section.external");
   const onWeb = () => openPage(externalAgentsSettingsUrl(serverUrl(), orgId));
   if (!list.data) {
@@ -39,11 +46,50 @@ export function ExternalAgentsScreen() {
     errorHaptic();
     toast({ title: errorText(t, err), icon: "x" });
   };
+  const can = (x: ExternalAgent) => externalAgentActions(x);
   const act = (x: ExternalAgent) =>
     chooseAction(
       x.agent.name,
       [
         { label: t("externalAgents.webhook"), onPress: onWeb },
+        ...(can(x).includes("testWake")
+          ? [
+              {
+                label: t("externalAgents.test.action"),
+                onPress: () =>
+                  actions.testWake.mutate(x.agent.id, {
+                    onSuccess: (out) => {
+                      successHaptic();
+                      setTested({ name: x.agent.name, results: out.results });
+                    },
+                    onError: failed,
+                  }),
+              },
+            ]
+          : []),
+        ...(can(x).includes("rotateSecret")
+          ? [
+              {
+                label: t("externalAgents.rotate"),
+                onPress: () =>
+                  confirmAction({
+                    title: t("externalAgents.confirm.rotateTitle", { name: x.agent.name }),
+                    text: t("externalAgents.confirm.rotateText"),
+                    action: t("externalAgents.rotate"),
+                    cancel: t("common.cancel"),
+                    destructive: false,
+                    onConfirm: () =>
+                      actions.rotateSecret.mutate(x.agent.id, {
+                        onSuccess: (out) => {
+                          successHaptic();
+                          setShown({ name: x.agent.name, token: out.webhookSecret, secret: true });
+                        },
+                        onError: failed,
+                      }),
+                  }),
+              },
+            ]
+          : []),
         {
           label: t("externalAgents.newToken"),
           onPress: () =>
@@ -63,7 +109,7 @@ export function ExternalAgentsScreen() {
                 }),
             }),
         },
-        ...(x.tokenHint
+        ...(can(x).includes("revoke")
           ? [
               {
                 label: t("externalAgents.revoke"),
@@ -96,12 +142,33 @@ export function ExternalAgentsScreen() {
         <GroupedFooter>{t("settings.sectionText.external")}</GroupedFooter>
         {shown ? (
           <>
-            <GroupedHeader>{t("externalAgents.tokenTitle", { name: shown.name })}</GroupedHeader>
+            <GroupedHeader>
+              {shown.secret
+                ? t("externalAgents.secretTitle", { name: shown.name })
+                : t("externalAgents.tokenTitle", { name: shown.name })}
+            </GroupedHeader>
             <CommandBlock command={shown.token} copiedTitle={t("apps.tokens.copied")} sensitive />
             <GroupedFooter>{t("apps.tokens.once")}</GroupedFooter>
             <GroupedList>
               <GroupedRow icon="check" label={t("apps.tokens.done")} onPress={() => setShown(null)} />
             </GroupedList>
+          </>
+        ) : null}
+        {tested ? (
+          <>
+            <GroupedHeader>{t("externalAgents.test.title", { name: tested.name })}</GroupedHeader>
+            <GroupedList>
+              {tested.results.map((r) => (
+                <GroupedRow
+                  key={`${r.via}:${r.host}`}
+                  icon={r.error ? "info" : "check"}
+                  label={testWakeLine(t, r)}
+                  labelLines={2}
+                />
+              ))}
+              <GroupedRow icon="x" label={t("common.close")} onPress={() => setTested(null)} />
+            </GroupedList>
+            <GroupedFooter>{t("externalAgents.test.text")}</GroupedFooter>
           </>
         ) : null}
         <GroupedHeader>{t("externalAgents.server")}</GroupedHeader>

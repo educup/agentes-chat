@@ -204,6 +204,7 @@ export function createFakeDevices(
     decideAccess: async (orgId, id, decision) => {
       record("devices.decideAccess", orgId, id, decision);
     },
+    runComputerOutage: async () => ({ computer: null }),
     deviceWait: async (orgId, runId, action) => {
       record("devices.deviceWait", orgId, runId, action);
     },

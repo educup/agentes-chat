@@ -112,7 +112,8 @@ export interface JevKey {
   /** `env`: `TYPESAFE_API_KEY`, read-only here. `settings`: added in Settings. Null: none. */
   source: "env" | "settings" | null;
   /** Who the key is from: Jev called and paid through TypeSafe, or through OpenRouter. Null: no key. */
-  via: "typesafe" | "openrouter" | null;
+  via: "typesafe" | "openrouter" | "vercel" | null;
+  gateway?: { model: string; fallbacks: string[] };
   /** The key's last 4 characters (the key itself is never returned). */
   hint: string | null;
   /** What its owner can fix: TypeSafe or OpenRouter refused the key, or its account is out of credit. Else `ok`. */
@@ -122,7 +123,21 @@ export interface JevKey {
 }
 
 /** Jev's key to save: one pasted (TypeSafe's or OpenRouter's), or the workspace's own OpenRouter key. */
-export type JevKeyInput = string | { orgId: string; credentialId: string };
+export type JevKeyInput =
+  | string
+  | { orgId: string; credentialId: string }
+  | { via: "vercel"; apiKey?: string; model: string; fallbacks: string[] };
+
+export const JEV_GATEWAY_NAME = "Vercel AI Gateway";
+export const JEV_GATEWAY_KEYS_URL =
+  "https://vercel.com/d?title=AI+Gateway+API+Keys&to=/%5Bteam%5D/~/ai-gateway/api-keys";
+export const JEV_GATEWAY_MAX_FALLBACKS = 8;
+
+export interface JevDecisionModel {
+  id: string;
+  name: string;
+  images: boolean;
+}
 
 /**
  * The installation's GIPHY key, for its pinned owner on a server that isn't agentes.chat's own (`GET
@@ -518,10 +533,11 @@ export interface User {
    */
   confirmsOnThisMac?: boolean;
   /**
-   * A new workspace would be made for them (false on agentes.chat Cloud while sign-up is by invitation, unless early
-   * access allowed them; `org.create_refused` and `org.create_unpaid` can still refuse it).
+   * This account may create a workspace under the server's workspace policy (ADR 0078). Other checks apply on creation.
    */
   canCreateWorkspace?: boolean;
+  /** The server requires its installation owner or operator-approved early access to create workspaces. */
+  workspaceCreationBlocked?: "owner_only";
   /** They deleted this account: the apps show only its waiting screen. `dueAt` is null once the date passed. */
   deletion?: { dueAt: string | null; requestedAt: string | null };
   /**
@@ -655,6 +671,8 @@ export interface AccountDeletionPlan {
   staysBehind: { orgId: string; kind: "key" | "connection" | "mailbox"; name: string }[];
   /** I set up this server: its own settings will have no owner here, only in its environment (ADR 0073). */
   serverOwner: boolean;
+  /** The installation owner is deleting their account while owner-only workspace creation is enabled. */
+  workspaceCreationRestricted?: true;
 }
 
 /** Where a workspace's onboarding stands. */
@@ -1055,6 +1073,10 @@ export interface EndpointModel {
   label?: string;
   /** Absent: unpriced (its calls cost 0, so no budget limits them). */
   prices?: EndpointPrices;
+  /** It reads pictures: a tool result's pictures go to it (ADR 0146 §7). Absent: the endpoint's legacy behavior. */
+  images?: boolean;
+  /** Its context window in tokens. Absent: the catalog model's its id names, else 200k. */
+  contextWindow?: number;
   check?: EndpointCheckResult;
 }
 
@@ -2722,7 +2744,7 @@ export interface Approval {
    * What the action returned once it ran (raw tool output, short). `notRunAfter`: it didn't run, because the request
    * asked before it on its card (that id) was refused or expired after it was approved.
    */
-  result?: { ok: boolean; text: string; notRunAfter?: string } | null;
+  result?: { ok: boolean; text: string; notRunAfter?: string; notRunReason?: "chat_sources_unavailable" } | null;
   /** The connector it goes through ("github") and its account. */
   connector?: string | null;
   connectorAccount?: string | null;
@@ -4005,9 +4027,11 @@ export interface LinkPreview {
   description: string | null;
   /** `og:site_name`, or the oEmbed provider's name. */
   siteName: string | null;
-  /** https only, absolute: loaded from its site (ADR 0278 §7). */
+  /** A local thumbnail path. Clients discard absolute image URLs returned by older servers. */
   image: string | null;
-  /** The page's declared icon, https only, absolute; null: none declared. The apps show `SiteIcon` (§9), never this. */
+  /** The server deferred the thumbnail and may have it on a retry. */
+  thumbnailPending?: true;
+  /** Legacy field. The apps use their own site icon. */
   icon: string | null;
 }
 
@@ -5087,7 +5111,42 @@ export type RoutineEvent =
   | "github.pr_closed"
   | "issue.created"
   | "deploy.succeeded"
-  | "telegram.message";
+  | "telegram.message"
+  /** A message posted in channels the routine listens to (ADR 0284, `chat`). */
+  | "chat.message"
+  /** A reaction added in channels the routine listens to (ADR 0284, `chat`). */
+  | "chat.reaction";
+
+/** Whose messages or reactions fire an in-chat trigger. */
+export type ChatAuthorKind = "person" | "agent" | "app" | "any";
+
+/** An in-chat trigger's filters (the engine's `ChatTriggerFilter`, ADR 0284). */
+export interface ChatRoutineFilter {
+  /** The channels it listens to (1 to 20): both its agent and its creator read them; never a DM. */
+  channelIds: string[];
+  authors: ChatAuthorKind;
+  /** Only these people (user ids); empty: anyone of `authors`. */
+  people: string[];
+  /** `chat.message`: one of these words (any case and accent). */
+  contains: string[];
+  /** `chat.message`: how the text starts ('' : no matter). */
+  startsWith: string;
+  /** `chat.message`: a regular expression ('' : none). */
+  regex: string;
+  /** `chat.message`: it mentions one of these. */
+  mentions: { userIds: string[]; agentIds: string[]; roleIds: string[]; ownAgent: boolean };
+  /** `chat.reaction`: the emojis that fire it. */
+  emojis: string[];
+  /** `chat.reaction`: on anyone's message, or only on the routine's agent's. */
+  onMessagesOf: "anyone" | "own_agent";
+}
+
+/** `POST …/routines/chat-preview`: how many times it would have fired over the last week. */
+export interface ChatRoutinePreview {
+  count: number;
+  scanned: number;
+  truncated: boolean;
+}
 
 /** Which pull requests and comments fire a GitHub pull request routine (the engine's `GitHubRoutineFilter`). */
 export interface GitHubRoutineFilter {
@@ -5143,8 +5202,8 @@ export type RoutineTrigger =
       timezone: string;
       description: string;
     }
-  /** `github`: a pull request event's filters, the defaults filled in. */
-  | { type: "event"; event: RoutineEvent; github?: GitHubRoutineFilter }
+  /** `github`: a pull request event's filters, the defaults filled in. `chat`: an in-chat event's. */
+  | { type: "event"; event: RoutineEvent; github?: GitHubRoutineFilter; chat?: ChatRoutineFilter }
   /** A one-off (reminders, "amanhã às 9h"): fires once at `at`, then the routine is inactive. */
   | { type: "once"; at: string; timezone: string; description: string }
   | RoutineEmailTrigger
@@ -5438,7 +5497,7 @@ export interface RoutineInput {
   trigger:
     | { type: "schedule"; phrase: string; timezone?: string }
     | { type: "schedule"; rule: ApiRule }
-    | { type: "event"; event: RoutineEvent; github?: GitHubRoutineFilter }
+    | { type: "event"; event: RoutineEvent; github?: GitHubRoutineFilter; chat?: ChatRoutineFilter }
     | { type: "once"; at: string; timezone?: string }
     | Omit<RoutineEmailTrigger, "status">
     | { type: "webhook"; methods?: RoutineHookMethod[]; groupBy?: string | null }
@@ -7394,8 +7453,8 @@ export interface BrainModelOption {
   inPlan?: boolean;
   /** OpenCode (ADR 0132): a model of OpenCode's free tier (no key, no cost). Devin (ADR 0253): one the plan serves at no cost. */
   free?: boolean;
-  /** Devin (ADR 0253): the effort levels its variants run at (absent: every level the apps offer). */
-  efforts?: BrainEffort[];
+  /** Devin and Codex: advertised levels. Null means the runner's Codex catalog omits this model. */
+  efforts?: readonly BrainEffort[] | null;
   /** Devin: it has a faster variant, which Velocidade's "Rápida" runs. */
   fast?: boolean;
 }
@@ -7505,7 +7564,7 @@ export interface AgentBrain {
 export type BrainScope = "mine" | "workspace";
 
 /** ADR 0041 §5: `xhigh` may be stored; the page offers low, medium, high and max. */
-export type BrainEffort = "low" | "medium" | "high" | "xhigh" | "max";
+export type BrainEffort = "low" | "medium" | "high" | "xhigh" | "max" | "ultra";
 /** A level, or "Automático" (each run picks low, medium or high with the model). */
 export type BrainEffortSetting = BrainEffort | "auto";
 
@@ -8538,6 +8597,8 @@ export interface NotificationSource {
 
 /** What the card shows (plain text; only @mentions are highlighted). */
 export interface NotificationLatest {
+  /** The recipient was explicitly mentioned in this DM. */
+  mentioned?: boolean;
   /** Snippet of the latest message, comment, question or summary (≤ 280 chars); an approval's why. */
   text?: string;
   /** The latest message was a GIF or a sticker (ADR 0091): with no `text`, the card names what it was. */
@@ -8734,6 +8795,8 @@ export type NoticeCategory =
   | "reactions";
 
 export interface NoticePrefs {
+  /** Absent on servers that do not offer this option. */
+  mentionsAndRequestsOnly?: boolean;
   /** Every category, in the order the settings show them. */
   categories: { id: NoticeCategory; on: boolean }[];
   /** My phones that get pushes (the phone app). */
@@ -8839,6 +8902,8 @@ export type NotificationEvent =
       notification: AppNotification;
       /** Whether it reaches my devices as a notification, by my choices (ADR 0071 §8); absent from older servers. */
       alert?: boolean;
+      /** A new event in a grouped row that warrants a new device alert. */
+      fresh?: boolean;
     }
   | { type: "notification.removed"; id: string }
   | ({ type: "notification.counts" } & NotificationCount);
@@ -10172,24 +10237,93 @@ export interface ExternalAgent {
     /** `connection_refused`, `timeout`, `tls_error`, `http_4xx`, `http_5xx` or `challenge_failed`. */
     lastError: string | null;
   }[];
-  webhook: { url: string; keyHint: string | null; lastAt: string | null; lastError: string | null } | null;
+  webhook: {
+    url: string;
+    /** How it authenticates (ADR 0281 §5). Absent from older servers: `bearer`. */
+    auth?: ExternalWebhookAuth;
+    /** `header` mode's header name. */
+    headerName?: string | null;
+    keyHint: string | null;
+    /** `hmac`: until when the previous secret signs beside the new one. */
+    previousUntil?: string | null;
+    /** Its own body template; null or absent: the default body. */
+    body?: string | null;
+    lastAt: string | null;
+    lastError: string | null;
+  } | null;
+  /** The template it was set up from (ADR 0281 §5); null or absent: by hand. */
+  template?: string | null;
   lastSeenAt: string | null;
   lastWakeAt: string | null;
   createdAt: string;
 }
 
-export interface ExternalAgentInput {
+/** How an external agent's webhook authenticates (ADR 0281 §5). */
+export type ExternalWebhookAuth = "bearer" | "hmac" | "header";
+
+/** A webhook's settings; each field absent keeps what is stored. */
+export interface ExternalWebhookInput {
+  webhookUrl?: string | null;
+  /** `bearer`: the key; `header`: its value. Ignored for `hmac`, whose secret the server makes. */
+  webhookKey?: string | null;
+  webhookAuth?: ExternalWebhookAuth;
+  webhookHeaderName?: string | null;
+  /** A body template; null or empty: the default body. */
+  webhookBody?: string | null;
+}
+
+export interface ExternalAgentInput extends ExternalWebhookInput {
   name: string;
   handle: string;
   role?: string;
-  webhookUrl?: string | null;
-  webhookKey?: string | null;
+  /** A listed template's id. */
+  template?: string | null;
 }
 
-/** What shows once: its `/mcp` token (`agx_…`). */
+/** What shows once: its `/mcp` token (`agx_…`), and for a signed webhook the `whsec_` secret the server made. */
 export interface ExternalAgentWithToken {
   externalAgent: ExternalAgent;
   token: string;
+  webhookSecret?: string;
+}
+
+/**
+ * A guided setup for one outside service (ADR 0281 §5), from the engine's `EXTERNAL_TEMPLATES`: the apps draw its
+ * steps (keys of `externalAgents.steps`) and preset the form from it.
+ */
+export interface ExternalAgentTemplate {
+  id: string;
+  name: string;
+  maker: string;
+  icon: string;
+  wake: "mcp_events" | "webhook" | "poll";
+  signIn: "oauth" | "token";
+  webhookAuth: ExternalWebhookAuth | null;
+  webhookHeader?: string;
+  body: string | null;
+  suggested: { name: string; handle: string };
+  steps: string[];
+  help: { slug: string; anchor?: string };
+}
+
+/** Settings › External agents: the agents, where they connect and how to set one up. */
+export interface ExternalAgentsList {
+  mcpUrl: string;
+  externalAgents: ExternalAgent[];
+  /** Absent from older servers: no templates, only the manual option. */
+  templates?: ExternalAgentTemplate[];
+  /** The wake's JSON Schema. Absent from older servers. */
+  schemaUrl?: string;
+  /** What a body template may name. Absent from older servers. */
+  placeholders?: string[];
+}
+
+/** How one transport took a test wake: its status, or a category of why none came; never the receiver's answer. */
+export interface ExternalTestWakeResult {
+  via: "webhook" | "event";
+  host: string;
+  status: number | null;
+  error: string | null;
 }
 
 /** An integration app (ADR 0251) as Settings › Integrations lists it. Its token is never shown again. */

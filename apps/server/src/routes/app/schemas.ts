@@ -1,4 +1,4 @@
-import { ACCOUNT_KINDS, BRAIN_EFFORTS, BRAIN_SPEEDS } from "@agenteschat/adapters";
+import { ACCOUNT_KINDS, BRAIN_SPEEDS, CODEX_EFFORTS } from "@agenteschat/adapters";
 import { schema } from "@agenteschat/db";
 import {
   AGENT_ACTION_KINDS,
@@ -19,7 +19,14 @@ import {
   WALLPAPER_PHOTO_PATH,
   WORKSPACE_MODES,
 } from "@agenteschat/engine";
-import { CONTEXT_LIMITS, ENDPOINT_STYLES, MODEL_TIERS, PROVIDER_IDS } from "@agenteschat/providers";
+import {
+  CONTEXT_LIMITS,
+  ENDPOINT_STYLES,
+  ENDPOINT_WINDOW_MAX,
+  ENDPOINT_WINDOW_MIN,
+  MODEL_TIERS,
+  PROVIDER_IDS,
+} from "@agenteschat/providers";
 import { z } from "@hono/zod-openapi";
 
 /** What we do to the workspace's own computer (`shownMaintenance`, ADR 0257), which the apps say instead of offline. */
@@ -391,6 +398,13 @@ export const EndpointModel = z
     prices: EndpointPrices.optional().openapi({
       description: "Absent: unpriced. Its calls are recorded with their tokens and cost 0, so no budget limits them.",
     }),
+    images: z.boolean().optional().openapi({
+      description:
+        "Whether the model receives pictures. Omit to keep the legacy default, including image support for Claude on Anthropic-compatible endpoints.",
+    }),
+    contextWindow: z.number().int().min(ENDPOINT_WINDOW_MIN).max(ENDPOINT_WINDOW_MAX).optional().openapi({
+      description: "Its context window in tokens. Absent: the catalog window by model name, else 200k.",
+    }),
     check: z
       .enum(["ok", "no_tools", "failed"])
       .optional()
@@ -410,6 +424,22 @@ export const EndpointCheck = z
   })
   .openapi("EndpointCheck");
 
+export const VercelRouting = z
+  .strictObject({
+    models: z
+      .record(
+        z.string().max(193),
+        z.strictObject({
+          only: z.array(z.string().max(64)).min(1).max(20).optional(),
+          fallbacks: z.array(z.string().max(193)).max(10).optional(),
+        }),
+      )
+      .optional()
+      .openapi({ description: "By unprefixed gateway model id. The default allowlist is the primary model's maker." }),
+    zeroDataRetention: z.boolean().optional(),
+  })
+  .openapi("VercelRouting");
+
 export const Credential = z
   .object({
     id: z.uuid(),
@@ -419,6 +449,7 @@ export const Credential = z
       .object({ style: EndpointStyle, baseURL: z.string(), models: z.array(EndpointModel) })
       .optional()
       .openapi({ description: "A workspace's own endpoint (`custom`, ADR 0146): its address, API and models." }),
+    gateway: VercelRouting.optional(),
     keyHint: z.string().openapi({ description: "Last 4 characters of the key. The key itself is never returned." }),
     workspaceIdHint: z
       .string()
@@ -1170,6 +1201,13 @@ export const Model = z
     contextWindow: z.number().int().openapi({ description: "Its context window in tokens." }),
     inputUsdPerMTok: z.number(),
     outputUsdPerMTok: z.number(),
+    images: z.boolean().optional().openapi({ description: "Vercel catalog: accepts image input." }),
+    structuredOutput: z.boolean().optional().openapi({ description: "Vercel catalog: supports JSON Schema output." }),
+    maxOutputTokens: z
+      .number()
+      .int()
+      .optional()
+      .openapi({ description: "Output cap published by Vercel, when available." }),
     pick: z.boolean().optional().openapi({
       description: "In OpenRouter's long list (ADR 0087): a good pick, shown first. Absent: a catalog model.",
     }),
@@ -1234,9 +1272,9 @@ export const BrainOption = z
             "OpenCode: a model of OpenCode's free tier (no key, no cost). Devin: one its plan serves at no cost.",
         }),
         efforts: z
-          .array(z.enum(["low", "medium", "high", "xhigh", "max"]))
+          .array(z.enum(CODEX_EFFORTS))
           .optional()
-          .openapi({ description: "Devin: the effort levels its variants run at (absent: every level)." }),
+          .openapi({ description: "The effort levels supported by this Devin or Codex model." }),
         fast: z
           .boolean()
           .optional()
@@ -1265,8 +1303,8 @@ export const BrainOption = z
   })
   .openapi("BrainOption");
 
-export const BrainEffort = z.enum(BRAIN_EFFORTS).openapi("BrainEffort", {
-  description: "How hard a computer brain thinks (Claude Code `--effort`; Codex maps `xhigh` and `max` to `high`).",
+export const BrainEffort = z.enum(CODEX_EFFORTS).openapi("BrainEffort", {
+  description: "How hard a computer brain thinks. Ultra is a Codex-only effort that can delegate to subagents.",
 });
 
 /** The effort setting: a level, or `auto` (picked per run with the model tier). */
@@ -1274,7 +1312,7 @@ export const BrainSpeed = z.enum(BRAIN_SPEEDS).openapi("BrainSpeed", {
   description:
     "How fast it answers in conversations; `fast` applies on a ChatGPT plan with a model that has Fast mode.",
 });
-export const BrainEffortSetting = z.enum([...BRAIN_EFFORTS, "auto"]).openapi("BrainEffortSetting", {
+export const BrainEffortSetting = z.enum([...CODEX_EFFORTS, "auto"]).openapi("BrainEffortSetting", {
   description: "A `BrainEffort`, or `auto`: the judge picks low, medium or high for each run.",
 });
 

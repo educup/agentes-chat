@@ -30,6 +30,7 @@ export const ptBR = {
     nextMonth: "Próximo mês",
     chooseDate: "Escolher data",
     cancel: "Cancelar",
+    edit: "Editar",
     save: "Salvar",
     back: "Voltar",
     continue: "Continuar",
@@ -2164,6 +2165,7 @@ export const ptBR = {
   /** The desktop app's right click (lib/context-menu.ts). */
   // The desktop app's notifications while its window is in the background (lib/desktop.ts `desktopNotice`).
   desktopNotice: {
+    issue_assigned: "Uma tarefa foi atribuída a você",
     mention: "Mencionaram você",
     dm: "Mensagem direta nova",
     agent_reply: "Um agente respondeu",
@@ -2459,6 +2461,9 @@ export const ptBR = {
     },
   },
   noticePrefs: {
+    mentionsAndRequestsOnly: "Só menções e pedidos",
+    mentionsAndRequestsHelp:
+      "Mensagens diretas de pessoas só avisam se mencionarem você com @. Perguntas dos agentes e aprovações também avisam.",
     whereTitle: "Onde chegam",
     whatTitle: "O que avisa",
     browser: "Este navegador",
@@ -7063,6 +7068,7 @@ export const ptBR = {
           high: "Alto",
           xhigh: "Muito alto",
           max: "Máximo",
+          ultra: "Ultra",
         },
         effortsLower: {
           auto: "automático",
@@ -7071,6 +7077,7 @@ export const ptBR = {
           high: "alto",
           xhigh: "muito alto",
           max: "máximo",
+          ultra: "Ultra",
         },
         effortText: {
           auto: "O modelo Automático escolhe o esforço de cada tarefa. Escolha um modelo para fixar o esforço.",
@@ -7081,6 +7088,7 @@ export const ptBR = {
           high: "Pensa mais em tarefas difíceis. Demora e gasta mais.",
           xhigh: "Pensa mais que o alto nas tarefas mais difíceis. Demora e gasta ainda mais.",
           max: "Pensa o máximo que puder. Bem mais lento e caro.",
+          ultra: "Delega partes de tarefas complexas a subagentes.",
         },
         /** Velocidade (ADR 0149): shown on a ChatGPT plan with a model that has Fast mode. `2,5×` is OpenAI's rate. */
         speed: "Velocidade",
@@ -7748,7 +7756,7 @@ export const ptBR = {
         credential_unreadable:
           "A chave de API salva não abre, geralmente porque o segredo do servidor mudou depois que ela foi salva. Cole a chave de novo em Chaves de IA.",
         credential_wrong_provider: "O modelo usa {{modelProvider}}, mas a chave é para {{keyProvider}}.",
-        model_unlisted: "A OpenRouter não oferece mais {{model}}. Escolha outro modelo nas configurações do agente.",
+        model_unlisted: "O provedor não oferece mais {{model}}. Escolha outro modelo nas configurações do agente.",
         no_ai: "O agente estava sem uma IA disponível.",
         person_limit: "Quem pediu chegou ao limite de uso deste mês.",
         org_paused: "Os agentes do workspace estão pausados.",
@@ -10589,6 +10597,8 @@ export const ptBR = {
       "issue.created": "Tarefa criada no agentes",
       "deploy.succeeded": "Deploy concluído",
       "telegram.message": "Mensagem para o bot do Telegram",
+      "chat.message": "Mensagem num canal",
+      "chat.reaction": "Reação num canal",
     },
     when: { event: "Quando: {{event}}" },
     /** A GitHub pull request routine's filters, under its event in the form. */
@@ -10617,6 +10627,44 @@ export const ptBR = {
       cap: "Execuções por pull request por dia",
       capExample: "No máximo isto. De 1 a {{max}}.",
       capInvalid: "Escolha um número inteiro de 1 a {{max}}.",
+    },
+    /** An in-chat trigger's filters (ADR 0284), under its event in the form. */
+    chat: {
+      title: "Quais mensagens no chat",
+      channels: "Canais",
+      channelsHint: "Canais em que você e o agente estão, até {{max}}. Nunca uma DM.",
+      authors: "Escritas por",
+      reactedBy: "Reações de",
+      author: { person: "Pessoas", agent: "Outros agentes", app: "Apps", any: "Qualquer um" },
+      people: "Só destas pessoas",
+      peopleSearch: "Buscar membros",
+      peopleHint: "Ninguém escolhido: qualquer um do tipo acima.",
+      contains: "Tem uma destas palavras",
+      containsExample: "Separe com vírgulas. Maiúsculas e acentos não importam. Vazio: qualquer mensagem.",
+      containsPlaceholder: "urgente, fora do ar",
+      wordInvalid: "Cada palavra com menos de {{max}} caracteres.",
+      startsWith: "Começa com",
+      regex: "Expressão regular",
+      regexExample: "Opcional. No máximo {{max}} caracteres.",
+      regexProblem: {
+        too_long: "No máximo {{max}} caracteres.",
+        invalid: "Esta expressão regular não é válida.",
+        unsafe: "Use repetições simples, sem aninhamento, lookaround ou retroreferências.",
+      },
+      mentions: "Menciona",
+      mentionsSearch: "Buscar pessoas e agentes",
+      mentionsAgent: "Menciona o agente desta rotina",
+      emojis: "Emojis",
+      emojisExample: "Um ou mais, como 👍 ou 🚀.",
+      emojisInvalid: "Digite emojis, como 👍.",
+      onAgentMessages: "Só nas mensagens do agente desta rotina",
+      appsExcluded: "Publicações de apps não disparam rotinas no chat. Escolha pessoas ou agentes.",
+      preview_one: "Teria disparado uma vez na semana passada.",
+      preview_other: "Teria disparado {{count}} vezes na semana passada.",
+      previewNeeds:
+        "Escolha os canais, e para uma reação os emojis, para ver quantas vezes teria disparado na semana passada.",
+      previewCapped: "Limite da busca atingido.",
+      previewLoading: "Contando as mensagens da semana passada.",
     },
     form: {
       active: "Ativa: dispara nos horários",
@@ -10747,6 +10795,7 @@ export const ptBR = {
       skipped: "Não rodou",
     },
     code: {
+      chat_sources_unavailable: "As fontes do chat não estão mais disponíveis.",
       previous_running: "Pulada: a anterior ainda estava rodando",
       previous_waiting: "Pulada: a anterior ainda esperava alguém",
       waiting_computer: "Pulada: esperando o computador do agente",
@@ -10782,7 +10831,7 @@ export const ptBR = {
       credential_revoked: "A chave de API foi revogada",
       credential_unreadable: "A chave de API salva não abre",
       credential_wrong_provider: "A chave de API é de outro provedor",
-      model_unlisted: "A OpenRouter não oferece mais o modelo",
+      model_unlisted: "O provedor não oferece mais o modelo",
       agent_archived: "O agente foi arquivado",
       interrupted: "Interrompida porque o servidor reiniciou",
       no_ai: "O agente estava sem uma IA disponível",
@@ -11755,8 +11804,13 @@ export const ptBR = {
     priceInShort: "Entrada",
     priceOutShort: "Saída",
     priceUnit: "US$ por milhão de tokens",
+    readsImages: "Lê imagens",
     priceBoth: "Preencha entrada e saída, ou nenhum dos dois.",
     priceInvalid: "Use um número, como 0.50",
+    contextFor: "{{model}}: janela de contexto, em tokens",
+    contextShort: "Contexto",
+    contextHelp: "Contexto: a janela em tokens, como 200k ou 1M. Vazio usa a mostrada.",
+    contextInvalid: "Use um número de tokens de 1.024 a 10M, como 128k",
     unpriced: "Um modelo sem preço não custa nada nos orçamentos: só os tokens dele são contados.",
     save: "Salvar e testar",
     saveModels: "Salvar e testar de novo",
@@ -12347,8 +12401,7 @@ export const ptBR = {
   },
   jev: {
     title: "Jev",
-    about:
-      "Um modelo rápido da TypeSafe, feito para decisões rápidas. O agentes.chat faz perguntas pequenas a ele, como quem deve responder. Você paga direto à TypeSafe ou pelo OpenRouter, pelo mesmo preço.",
+    about: "O {{brandName}} usa modelos de decisão para responder a perguntas rápidas, como quem deve responder.",
     lead: "Ajuda os agentes a trabalhar em equipe.",
     how: "Como o Jev funciona",
     why: {
@@ -12420,6 +12473,18 @@ export const ptBR = {
         envInvalid:
           "O OpenRouter não aceitou esta chave. Troque nas configurações deste servidor (`TYPESAFE_API_KEY`).",
       },
+    },
+    gateway: {
+      key: "Chave do gateway",
+      model: "Modelo de decisão",
+      fallback: "Reserva {{position}}",
+      addFallback: "Adicionar modelo de reserva",
+      invalid: "O Vercel AI Gateway recusou esta chave.",
+      checkUnavailable: "Não foi possível verificar a chave. Tente de novo.",
+      noCredit: "Adicione créditos ao Vercel AI Gateway.",
+      modelInvalid: "Escolha modelos distintos na lista de decisões.",
+      modelRefused: "O gateway não conseguiu executar esse modelo.",
+      modelsUnavailable: "Não foi possível carregar os modelos de decisão. Tente de novo.",
     },
     remove: {
       title: "Remover a chave do Jev?",
@@ -17950,6 +18015,13 @@ export const ptBR = {
         "Essa pessoa também está num workspace que não é seu: só os donos de todos eles podem gerar o link.",
     },
     /** Refusals in plain words: each server code that needs no line of its own shares one of these. */
+    /** External agents' settings (ADR 0281 §5). */
+    externalAgent: {
+      noDelivery: "Defina um webhook ou conecte-o com eventos MCP primeiro.",
+      held: "Este agente está suspenso ou o workspace está pausado, então nada é enviado.",
+      testWakeLimit: "Já foram 5 chamados de teste neste minuto. Tente de novo daqui a um minuto.",
+      notHmac: "Só um webhook assinado tem um segredo para trocar.",
+    },
     said: {
       gone: "Isso não está mais aqui. Atualize a página e tente de novo.",
       alreadyDone: "Isso já foi respondido ou encerrado. Atualize para ver como ficou.",
@@ -18272,6 +18344,10 @@ export const ptBR = {
       githubRepoInvalid: "Escreva cada repositório como dono/nome ({{repo}} não é um).",
       githubAuthorInvalid: "{{login}} não é um usuário do GitHub. Confira como está escrito.",
       githubRepoNotAllowed: "O agente não pode usar {{repo}}. Adicione-o aos repositórios do agente, ou tire daqui.",
+      chatTakeOver: "Assuma a rotina antes de mudar seu gatilho de chat ou sua entrega.",
+      chatChannelNotAllowed: "Uma rotina só escuta canais em que o agente e quem a criou estão, nunca uma DM.",
+      chatChannelFull: "{{max}} rotinas já escutam esse canal. Pause ou apague uma delas antes.",
+      chatWorkspaceFull: "Este workspace já escuta {{max}} canais em rotinas. Tire um canal de uma delas antes.",
       webhookPaused: "Ligue a rotina para testar.",
       groupByInvalid: "Escreva um caminho como conversation.id, com um nome de campo entre cada ponto.",
       continueExtraOff:
@@ -19759,11 +19835,85 @@ export const ptBR = {
       revokeText: "Os clientes que o usam param na hora. Apps que entraram como o agente continuam conectados.",
       disconnectTitle: "Desconectar {{app}} de {{name}}?",
       disconnectText: "Ele deixa de agir como o agente na hora, e os chamados param de chegar nele.",
+      rotateTitle: "Criar um novo segredo de assinatura para {{name}}?",
+      rotateText: "O segredo atual continua assinando junto com ele por 24 horas.",
     },
     reach: {
       instant: "Chamado na hora",
       failing: "Chamados falhando",
       none: "Sem chamados na hora: ele lê a caixa de entrada",
+    },
+    /** Setup from a template or by hand, webhook authentication and the test wake (ADR 0281 §5). */
+    choose: "Como ele se conecta?",
+    templateBy: "Da {{maker}}",
+    via: {
+      mcp_events: "Chamado por eventos MCP",
+      webhook: "Chamado por um webhook",
+      poll: "Lê a caixa de entrada",
+    },
+    manual: "Manual / genérico",
+    manualText: "Qualquer cliente MCP ou receptor de webhook. Você define cada peça.",
+    stepsTitle: "Passos",
+    schema: "JSON Schema do chamado",
+    schemaHelp: "O que cada chamado traz, num evento MCP e no corpo padrão do webhook.",
+    signIn:
+      "O cliente MCP dele entra com OAuth como o agente, ou envia o token do agente, mostrado uma vez depois de adicioná-lo.",
+    auth: "Autenticação",
+    authMode: {
+      bearer: "Chave Bearer",
+      hmac: "Assinado (Standard Webhooks)",
+      header: "Cabeçalho próprio",
+    },
+    authHelp:
+      "Bearer envia a chave como Authorization. Assinado adiciona um webhook-signature feito com um segredo daqui. Cabeçalho próprio envia um valor com um nome seu.",
+    headerName: "Nome do cabeçalho",
+    headerValue: "Valor do cabeçalho",
+    hmacNote: "Um segredo whsec_ é criado ao salvar e mostrado uma vez.",
+    secretTitle: "Segredo de assinatura de {{name}}",
+    secretUse: "Confira com ele o webhook-signature de cada pedido, como descreve o Standard Webhooks.",
+    rotate: "Novo segredo de assinatura",
+    rotating: "O segredo anterior também assina até {{when}}.",
+    body: "Corpo do pedido",
+    bodyHelp: "Vazio: o JSON padrão do chamado. Os marcadores vão dentro de textos JSON:",
+    /** A template's guided steps (`EXTERNAL_TEMPLATES` in the engine). */
+    steps: {
+      addHere: "Adicione o agente aqui e copie o endereço MCP acima.",
+      chatgptAdd: "No ChatGPT (Plus ou Pro), abra Plugins e escolha Add custom MCP server.",
+      chatgptOauth: "Cole o endereço MCP, escolha OAuth e entre.",
+      connectAs: "Na página de consentimento, escolha este agente em Conectar como.",
+      mention: "Mencione-o num canal. Ele é chamado na hora e responde na thread.",
+      grokRoutine: "No Grok, crie uma rotina com gatilho de webhook. Ela mostra um endereço POST to e uma chave.",
+      pasteWebhook: "Cole aqui o endereço do webhook e a chave dele.",
+      tokenConnector: "Dê a ele o endereço MCP e o token do agente, para ler e responder como o agente.",
+      pollInbox: "Faça-o chamar read_inbox de tempos em tempos para ver por que foi chamado.",
+      testWake: "Envie um chamado de teste para conferir que chega.",
+    },
+    test: {
+      action: "Enviar chamado de teste",
+      title: "Chamado de teste para {{name}}",
+      text: "Um chamado de exemplo, marcado como teste, saiu como saem os reais.",
+      webhook: "Webhook para {{host}}",
+      event: "Eventos MCP para {{host}}",
+      ok: "Entregue ({{status}})",
+      failed: "Falhou: {{why}}",
+    },
+    deliveryError: {
+      address: "O endereço não é público.",
+      invalidBody: "O corpo da requisição é inválido.",
+      largeBody: "O corpo da requisição é grande demais.",
+      changed: "As configurações do webhook mudaram.",
+      challenge: "O destino não passou na verificação.",
+      connection: "Não foi possível conectar ao destino.",
+      held: "O agente ou o espaço de trabalho está pausado.",
+      httpClient: "O destino rejeitou a requisição (HTTP 4xx).",
+      httpServer: "O destino retornou um erro de servidor (HTTP 5xx).",
+      httpStatus: "O destino retornou HTTP {{status}}.",
+      network: "A requisição falhou por um erro de rede.",
+      secret: "O segredo de envio está indisponível.",
+      rateLimit: "O limite de despertares de teste foi atingido.",
+      timeout: "O destino não respondeu a tempo.",
+      tls: "Não foi possível estabelecer uma conexão segura.",
+      unknown: "O envio falhou.",
     },
     facts: {
       connected: "Conectado pelo {{names}}",
@@ -20658,6 +20808,10 @@ export const ptBR = {
     workspaceIdPlaceholder: "Opcional",
     keyValue: "Chave da API",
     keyInvalid: "Cole a chave da API (pelo menos 8 caracteres).",
+    vercelDefaultUnsupported:
+      "Chaves do Vercel AI Gateway não podem ser o padrão do workspace. Escolha um modelo específico para um agente.",
+    vercelModelRequired: "Escolha um modelo específico ao usar uma chave do Vercel AI Gateway.",
+    vercelRoutingInvalid: "Confira a política de roteamento do Vercel AI Gateway.",
     keyRefused: "O provedor não aceitou esta chave.",
     keyNoCredit:
       "{{provider}} diz que esta chave está sem crédito. Coloque crédito lá e salve de novo. Nada foi salvo.",
@@ -23188,6 +23342,8 @@ export const ptBR = {
     disconnect: "Desconectar {{name}}",
     plan: "Os planos que você paga param de renovar. Nada é reembolsado.",
     serverOwner: "Você instalou este servidor. As configurações dele vão ficar sem dono aqui, só no ambiente dele.",
+    workspaceCreationRestricted:
+      "Depois que você apagar sua conta, ninguém poderá criar workspaces sem aprovação de acesso antecipado.",
     blockers: "Antes de apagar",
     soleOwner: "Você é a única pessoa dona de {{name}}. Torne outra pessoa dona, ou apague {{name}}.",
     soleOwnerOutside:

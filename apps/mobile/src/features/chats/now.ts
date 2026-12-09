@@ -17,7 +17,7 @@ import type { WaitingItem, WaitingKind } from "./waiting";
 export type AgentRowState =
   | { kind: "waiting"; wait: WaitingKind; title: string }
   | { kind: "working"; work: WorkItem }
-  | { kind: "computer"; computer: string }
+  | { kind: "computer"; computer: string; lastSeenAt?: string }
   | null;
 
 /**
@@ -30,12 +30,17 @@ export function agentRowState(
   work: readonly WorkItem[],
   waiting: readonly Pick<WaitingItem, "agentId" | "kind" | "title">[],
   /** Agents waiting for an offline computer (`waitingComputerByAgent`): "Esperando o MacBook Air", never working. */
-  offline: ReadonlyMap<string, { name: string }> = new Map(),
+  offline: ReadonlyMap<string, { name: string; offlineSince?: string }> = new Map(),
 ): AgentRowState {
   const wait = waiting.find((w) => w.agentId === agentId);
   if (wait) return { kind: "waiting", wait: wait.kind, title: wait.title };
   const computer = offline.get(agentId);
-  if (computer) return { kind: "computer", computer: computer.name };
+  if (computer)
+    return {
+      kind: "computer",
+      computer: computer.name,
+      ...(computer.offlineSince ? { lastSeenAt: computer.offlineSince } : {}),
+    };
   const mine = work.filter((w) => w.agentId === agentId);
   const here = mine.find((w) => w.channelId === channelId) ?? mine[0];
   return here ? { kind: "working", work: here } : null;

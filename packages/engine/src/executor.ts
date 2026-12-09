@@ -113,6 +113,7 @@ import {
   type BrainSession,
   type BrainTool,
   type BrainTurn,
+  CODEX_EFFORT_UNAVAILABLE,
   isComputerBrain,
   type ToolResult,
 } from "./brains/types";
@@ -202,12 +203,14 @@ import {
   agentSystemParts,
   agentSystemText,
   buildRunContext,
+  ChatSourcesUnavailable,
   type ContextBlock,
   changedForSession,
+  chatSourceBlock,
   conversationText,
   getChannelCached,
   isComputerTurnBlock,
-  lastRoutineRun,
+  previousRoutineReport,
   restatesReaction,
   sessionPartsKey,
   stableFirst,
@@ -312,6 +315,7 @@ import { TASK_OFFLINE_GRACE_MS } from "./machine-tasks";
 import { getMachine, platformRecovering, reconnectEnds, reconnectedWithin } from "./machines";
 import { ownTypedSql } from "./message-origin";
 import { PLACE_KEPT_MS } from "./message-place";
+import { OFFLINE_WAIT_WORDS } from "./message-preview";
 import {
   getMessage,
   insertMessage,
@@ -417,7 +421,9 @@ import {
   keyRefused,
   NO_AI,
   noAiDetail,
+  OFFLINE_RUN,
   OUR_ERROR,
+  offlineComputerTranscript,
   PERSON_LIMIT,
   personStopOf,
   providerFailureOf,
@@ -694,6 +700,7 @@ export interface Transcript {
   messages: ModelMessage[];
   /** Tools on demand (ADR 0043): the tool groups this run listed up front; absent = every tool. */
   toolGroups?: string[];
+  offlineComputer?: { id: string; lastSeenAt: string | null };
   /** What thinks for the run, as its last claim found it: `model:<provider>`, or a computer brain's kind. */
   thinksWith?: string;
   /** The trigger's message: the model brain reads the per-turn notes after it (`turnNotes`, token-trim B8). */
@@ -706,6 +713,8 @@ export interface Transcript {
   notPickedUp?: string[];
   /** What its conversation said of the tools and lines here (`sessionPartsKey`): the next run in its session compares. */
   sessionParts?: string;
+  /** Digest of the chat sources given to the run before its first turn. */
+  chatSourceFingerprint?: string;
   /** "Automático": the model tier and effort chosen for this run; a resume thinks with the same. */
   autoModel?: AutoModelRecord;
   /** Assistant text before this index was already posted to the chat (or was history, or a reply held unposted). */
@@ -1955,6 +1964,9 @@ async function executeRunInner(
   let postCutReply: (() => Promise<void>) | null = null;
   /** `ledger`: the routine run's coded reason when the run error's own code isn't the right one. */
   const fail = async (reason: string, ledger?: { code: string; detail?: string }, model?: string) => {
+    const machineId = ledger?.code === OFFLINE_RUN ? (brainPlan?.session?.machineId ?? agent?.machineId) : null;
+    const machine = machineId ? await getMachine(db, run.orgId, machineId).catch(() => null) : null;
+    if (ledger?.code === OFFLINE_RUN) reason = OFFLINE_RUN;
     // A reply its output limit cut whose next call failed: what it wrote so far goes out, then the failure shows.
     if (postCutReply && transcript?.cutReply?.trim() && reason !== "agent_archived" && !standingErrorDetail(reason))
       await postCutReply();
@@ -1974,11 +1986,21 @@ async function executeRunInner(
       reason,
       ...(reason === NO_AI && ledger?.detail ? { code: ledger.detail, ...(model ? { model } : {}) } : {}),
     });
+    // Keep the cause separate from the words so a recovered ledger closes with the same diagnosis.
+    const cause = ledger?.code;
+    const storedError =
+      cause && /^[a-z][a-z0-9_]{0,63}$/.test(cause)
+        ? reason.replace(/^brain_interrupted: /, `brain_interrupted: cause=${cause}: `)
+        : reason;
     const failed = await transitionRun(db, run.id, "running", "failed", {
-      error: reason,
+      error: storedError,
+      ...(machine
+        ? { transcript: offlineComputerTranscript({ id: machine.id, lastSeenAt: machine.lastSeenAt?.toISOString() }) }
+        : {}),
       ...(brainFailure ? { failure: brainFailure } : {}),
     });
-    if (failed) await closeRoutine({ status: "failed", ...(ledger ?? routineFailureEnd(reason)) });
+    if (failed)
+      await closeRoutine({ status: "failed", ...routineFailureEnd(storedError, brainPlan?.kind ?? run.brain, ledger) });
     await publishChannelEvent(deps.pubsub, event("failed", reason));
     await finished("failed", reason);
     // An archived agent answers nobody, nor does a paused workspace or agent; any other failure leaves the
@@ -2904,12 +2926,59 @@ async function executeRunInner(
       .set({ transcript: storedTranscript(t), updatedAt: new Date(), ...worked() })
       .where(eq(agentRuns.id, run.id));
 
+  const skipChatRun = async () => {
+    const closed = await db.transaction(async (tx) => {
+      if (!(await transitionRun(tx, run.id, "running", "canceled"))) return null;
+      return tx
+        .update(approvals)
+        .set({
+          result: {
+            content: "This action did not run because the routine's chat sources changed or are no longer available.",
+            isError: true,
+            notRunReason: "chat_sources_unavailable",
+          },
+        })
+        .where(
+          and(
+            eq(approvals.orgId, run.orgId),
+            eq(approvals.runId, run.id),
+            eq(approvals.status, "approved"),
+            isNull(approvals.executedAt),
+            isNull(approvals.result),
+            isNull(approvals.runAt),
+          ),
+        )
+        .returning();
+    });
+    if (!closed) return;
+    for (const approval of closed) {
+      await publishApproval({ db, pubsub: deps.pubsub }, approval, "approval.decided").catch(() => {});
+    }
+    await closeRoutine({ status: "skipped", code: "chat_sources_unavailable" });
+    await finished("canceled");
+  };
   // What the bridge kept stays on the row until taken (`takeBridgeResult`); this copy never carries it.
   if (transcript) delete (transcript as unknown as Record<string, unknown>).bridgeEffects;
   // Resumed (its computer back, a decision, an answer): its teammates as they are after the wait.
   if (transcript) {
     const ai = { db, gateway: deps.gateway, machines: deps.machines };
     transcript.system = await teammatesNowAgain(ai, run.orgId, transcript.system);
+    const brief = run.background && triggerMessage && routineBriefOf(triggerMessage.meta);
+    if (brief) {
+      try {
+        const chat = await chatSourceBlock(db, run, brief);
+        // A CLI session and the model's previous turns can still hold an older version of these sources.
+        if (
+          chat?.chatSourceFingerprint !== transcript.chatSourceFingerprint ||
+          (chat && !transcript.chatSourceFingerprint)
+        )
+          return skipChatRun();
+        if (chat) transcript.system.push(chat);
+      } catch (error) {
+        if (error instanceof ChatSourcesUnavailable) return skipChatRun();
+        throw error;
+      }
+    }
   }
   if (!transcript) {
     const contextDeps = deps.context;
@@ -3009,6 +3078,9 @@ async function executeRunInner(
         workspaceComputer: deps.workspaceComputer,
         voice: voiceNow,
         unseal: brainOf(agent.brain) === "model",
+      }).catch((error) => {
+        if (error instanceof ChatSourcesUnavailable) return null;
+        throw error;
       }),
       contextDeps && !appRun
         ? // A person's own message already names who is behind the run: no read for it. A routine's brief names its
@@ -3057,6 +3129,7 @@ async function executeRunInner(
         : Promise.resolve({ text: "", pageIds: [] as string[], held: false }),
       rulesForRun(db, run, agent).catch(() => ({ text: "", itemIds: [] as string[] })),
     ]);
+    if (!context) return skipChatRun();
     prof.part("build");
     if (judging) {
       await judging;
@@ -3200,9 +3273,11 @@ async function executeRunInner(
       // (ADR 0099 addendum). Absent otherwise, so no other session's key changes.
       ["personal", personal, true],
     ];
+    const chatSourceFingerprint = system.find((block) => block.chatEvent)?.chatSourceFingerprint;
     transcript = {
       // What doesn't change during the run first (prompt cache), the per-turn blocks last.
       system: stableFirst(system),
+      ...(chatSourceFingerprint ? { chatSourceFingerprint } : {}),
       messages: context.messages,
       notesAt: context.messages.length - 1,
       ...(toolChoice ? { toolGroups: toolChoice.groups } : every ? { toolGroups: [EVERY_TOOL] } : {}),
@@ -3217,9 +3292,9 @@ async function executeRunInner(
       postedCount: 0,
     };
     const t0 = transcript;
-    if (serverNotes) {
-      // On the row before any model call, written here so a failed write stops the run: a tool's check by run id
-      // (`runReadOutsideById`) reads it there. What was queued before lands first, so it can't overwrite it.
+    if (serverNotes || chatSourceFingerprint) {
+      // Persist before the first turn: both the tool check and a resumed chat run rely on these values.
+      // What was queued before lands first, so it can't overwrite them.
       await deferred;
       await saveTranscript(db, t0);
     } else later(() => saveTranscript(db, t0));
@@ -3739,7 +3814,9 @@ async function executeRunInner(
     };
     // On the key it keeps the key when it resumes, as a fallback does: its transcript is the model's.
     if (brainPlan.kind === "model") transcript.fallback = fallback;
-    await addRunStep(db, run, "context", { brainFallback: fallback });
+    await addRunStep(db, run, "context", {
+      brainFallback: fallback.code === OFFLINE_RUN ? { from: fallback.from, code: fallback.code } : fallback,
+    });
   }
   // The agent's model left its plan's live list, so this turn runs another: its owner hears it, never silently.
   const dropped =
@@ -4556,6 +4633,8 @@ async function executeRunInner(
     }
     // Only the computer that cut the turn may finish it, so the run waits for it.
     const onlyThisComputer = turnStaysOnItsComputer(t.interruptedTurn?.executed.length ?? 0, t.interruptedTurn?.cause);
+    const offline = u.code === OFFLINE_RUN;
+    const detail = offline ? {} : { message: u.message };
     // The team's right hand on a plan (ADR 0137 §7, amended 2026-11-15): with no next account of the person it answers
     // (above), the workspace's key takes the turn over when it can (its reply gets one line saying so); else one line
     // says why. Only waiting its turn for room stays a wait.
@@ -4595,7 +4674,7 @@ async function executeRunInner(
       // What the plan's CLI or its computer said is kept in the run and reported, as any agent's CLI failure is, and the
       // line names what the CLI said. Otherwise a CLI that can't start there fails every turn with nothing saying why.
       if (line === "cli_failed" || line === "computer_failed") {
-        await addRunStep(db, run, "error", { reason: "brain_unavailable", code: u.code, message: u.message });
+        await addRunStep(db, run, "error", { reason: "brain_unavailable", code: u.code, ...detail });
         options.failed?.(new BrainFailure(u.code, u.message, true));
       }
       const said = line === "cli_failed" ? cliWords({ code: u.code, message: u.message }) : "";
@@ -4610,7 +4689,7 @@ async function executeRunInner(
       t.fallback = {
         from,
         code: u.code,
-        message: u.message,
+        message: offline ? OFFLINE_RUN : u.message,
         ...(u.resetsAt ? { resetsAt: u.resetsAt } : {}),
         quiet: true,
       };
@@ -4627,8 +4706,19 @@ async function executeRunInner(
       await recordRunBrain(db, run.id, "model");
       run = { ...run, brain: "model" };
       thinksAs("model");
-      await addRunStep(db, run, "context", { brainFallback: { from, code: u.code, message: u.message } });
-      standInUsed = rightHandKey;
+      await addRunStep(db, run, "context", { brainFallback: { from, code: u.code, ...detail } });
+      const offlineMachine =
+        rightHandKey && u.code === "machine_offline" && machineId
+          ? await deps.machines?.status(machineId).catch(() => null)
+          : null;
+      standInUsed = rightHandKey
+        ? {
+            ...rightHandKey,
+            ...(machineId && u.code === "machine_offline"
+              ? { offlineMachine: { id: machineId, lastSeenAt: offlineMachine?.lastSeenAt } }
+              : {}),
+          }
+        : null;
       return "fallback";
     }
     // "Atender todos" keeps the person who asked out of the plan: nothing they wait for would change it.
@@ -4711,22 +4801,34 @@ async function executeRunInner(
       (viaRoutine !== null && run.pendingMessageIds.length === 0 && !carried) ||
       quietUntil !== null ||
       (busy && Date.now() - (t.roomWaitSince ?? Date.now()) < COMPUTER_QUEUE_NOTE_MS);
+    if (offline) {
+      const machine = await getMachine(db, run.orgId, machineId);
+      t.offlineComputer = { id: machineId, lastSeenAt: machine?.lastSeenAt?.toISOString() ?? null };
+    }
     const note = quiet
       ? null
       : await db.transaction(async (tx) => {
           // One note per agent and conversation until it answers; an outage's, one per computer and conversation.
-          if (await waitNoteSaid(tx, run, machineId, replyThreadId, u.code === "machine_offline")) return null;
+          if (await waitNoteSaid(tx, run, machineId, replyThreadId, offline)) return null;
+          if (offline && t.offlineComputer)
+            await tx
+              .update(agentRuns)
+              .set({ transcript: offlineComputerTranscript(t.offlineComputer) })
+              .where(eq(agentRuns.id, run.id));
           const m = await post(
             tx,
             replyThreadId,
-            busy ? "Still in line. I'll answer as soon as my turn comes." : `${u.message} I'll answer when it's back.`,
+            busy
+              ? "Still in line. I'll answer as soon as my turn comes."
+              : offline
+                ? OFFLINE_WAIT_WORDS
+                : `${u.message} I'll answer when it's back.`,
             {
               ...bodyCode("brain_unavailable", { brain: name, ...(u.lent ? { computer: u.lent.name } : {}) }),
-              // `machineId` and `agentId`: the app shows the note as a live "waiting" card tied to the computer's outage.
               brainUnavailable: {
                 brain: from,
                 code: u.code,
-                machineId,
+                ...(offline ? {} : { machineId }),
                 agentId: agent.id,
                 ...(busy ? { long: true } : {}),
                 ...(u.resetsAt ? { resetsAt: u.resetsAt } : {}),
@@ -4757,7 +4859,7 @@ async function executeRunInner(
       await addRunStep(db, run, "error", {
         reason: "brain_unavailable",
         code: u.code,
-        message: u.message,
+        ...detail,
         ...(busy && u.room ? { room: u.room } : {}),
       });
     // Online and full, it sends no "back" signal: ask again soon. Just gone: look again when the grace is over (back
@@ -6559,6 +6661,7 @@ async function executeRunInner(
           !transcript.cliRetried &&
           !options.finalAttempt &&
           error instanceof BrainFailure &&
+          error.code !== CODEX_EFFORT_UNAVAILABLE &&
           !cliRefusedStart(error)
         ) {
           transcript.cliRetried = true;
@@ -6995,13 +7098,10 @@ async function executeRunInner(
           prepare: () => void judging.gather().catch(() => {}),
           verdict: checker
             ? async () => {
-                const routineId = routineBriefOf(triggerMessage?.meta)?.routineId;
-                const [gathered, personal, [last]] = await Promise.all([
+                const [gathered, personal, previousReport] = await Promise.all([
                   judging.gather(),
                   isPersonalWorkspace(db, run.orgId),
-                  routineId
-                    ? lastRoutineRun(db, run.orgId, routineId, routineRunId ?? null).catch(() => [])
-                    : Promise.resolve([]),
+                  previousRoutineReport(db, run, routineBriefOf(triggerMessage?.meta)),
                 ]);
                 return continuationVerdict(checker, {
                   orgId: run.orgId,
@@ -7011,10 +7111,7 @@ async function executeRunInner(
                   reply: record,
                   ...gathered,
                   runKind: "routine",
-                  // Another agent's record is not this one's (`routineContext`).
-                  ...(last?.summary && (last.agentId === null || last.agentId === run.agentId)
-                    ? { previousRecord: last.summary }
-                    : {}),
+                  previousReport,
                   personal,
                   onLearn: (signal) => {
                     learned = signal;
@@ -8590,7 +8687,9 @@ async function waitNoteSaid(
       .from(messages)
       .where(
         sql`${place} and ${messages.meta}->>'bodyCode' = 'brain_unavailable'
-          and ${messages.meta}->'brainUnavailable'->>'machineId' = ${machineId}
+          and (${messages.meta}->'brainUnavailable'->>'machineId' = ${machineId}
+            or exists (select 1 from ${agentRuns} where ${agentRuns.id} = ${messages.agentRunId}
+              and ${agentRuns.transcript}->'offlineComputer'->>'id' = ${machineId}))
           and ${messages.createdAt} >= coalesce((select last_seen_at from ${machines} where id = ${machineId}::uuid), 'epoch')`,
       )
       .limit(1);

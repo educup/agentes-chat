@@ -8,7 +8,7 @@ import type { PageLayout, PageLayoutRequest, PageSnapshot } from "./page-layout"
  */
 
 /** Bumped on breaking changes; the server refuses runners older than `MIN_RUNNER_PROTOCOL`. */
-export const MACHINE_PROTOCOL_VERSION = 107;
+export const MACHINE_PROTOCOL_VERSION = 108;
 export const MIN_RUNNER_PROTOCOL = 1;
 /** From this protocol on, requests carry `agent` and each agent works in its own folder. */
 export const AGENT_FOLDERS_PROTOCOL = 2;
@@ -1009,6 +1009,8 @@ export const WORKTREE_SAVE_PROTOCOL = 107;
  * counts terminals by agent alone.
  */
 export const TERMINAL_GROUP_PROTOCOL = 107;
+/** Codex reports its model's effort levels and accepts a negotiated Codex effort on brain turns (ADR 0032). */
+export const CODEX_EFFORT_PROTOCOL = 108;
 /** Most servers a computer reports, most Vault keys one server takes, and most tools reported or hidden per server. */
 export const LOCAL_MCP_LIMITS = { servers: 40, keys: 10, needs: 20, tools: 200 } as const;
 /** A server's name as `claude mcp add` takes it, and a variable's name. */
@@ -1634,11 +1636,17 @@ export const USAGE_PROBE_KINDS: readonly AccountKind[] = ["claude_code", "codex"
 export const isAccountId = (v: unknown): v is string =>
   typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 
-/** How hard a computer brain thinks (Claude Code `--effort`; Codex maps `xhigh`/`max` to `high`). */
+/** The effort levels originally shared by the computer brains. */
 export type BrainEffort = "low" | "medium" | "high" | "xhigh" | "max";
 export const BRAIN_EFFORTS: readonly BrainEffort[] = ["low", "medium", "high", "xhigh", "max"];
 export const isBrainEffort = (v: unknown): v is BrainEffort =>
   typeof v === "string" && (BRAIN_EFFORTS as readonly string[]).includes(v);
+
+/** Codex Ultra also lets the CLI delegate to subagents. */
+export type CodexEffort = BrainEffort | "ultra";
+export const CODEX_EFFORTS: readonly CodexEffort[] = [...BRAIN_EFFORTS, "ultra"];
+export const isCodexEffort = (v: unknown): v is CodexEffort => isBrainEffort(v) || v === "ultra";
+export const LEGACY_CODEX_EFFORTS = ["low", "medium", "high"] as const;
 
 /** How fast an agent answers in conversations (ADR 0149): `fast` is the provider's Fast mode. */
 export type BrainSpeed = "standard" | "fast";
@@ -2870,6 +2878,7 @@ export interface RunnerExecutorInfo {
    * says. Protocol 39, `opencode`: the models `opencode models` lists (`provider/model`), `free` on OpenCode's free tier.
    * Protocol 43, `grok`: the models `grok models` lists. Protocol 44, `antigravity`: the models `agy models` lists.
    * Protocol 89, `devin`: the model families `devin models list` lists to the accounts signed in here.
+   * Protocol 108, `codex`: its bundled model catalog's effort levels. Only model ids and effort names travel.
    */
   models?: CursorModelInfo[];
   /** `LOCAL_MCP_PROTOCOL`, `claude`: the owner's user-scope MCP servers (`~/.claude.json`), names only. */
@@ -2887,7 +2896,7 @@ export interface CursorModelInfo {
    * at no cost (`cost_tier` "Free").
    */
   free?: boolean;
-  /** Devin (protocol 89): the levels its variants name (`DEVIN_LEVELS`), least thinking first. */
+  /** Devin and Codex: advertised effort levels, lowest first. */
   efforts?: string[];
   /** Devin: it has a faster variant (Fast mode, priority, Lightning) for Velocidade. */
   fast?: boolean;
@@ -3239,6 +3248,8 @@ export interface BrainTurnRequest {
   account?: string;
   /** Protocol 13: how hard it thinks; absent: the CLI's default. */
   effort?: BrainEffort;
+  /** Protocol 108, Codex only: the requested level negotiated against the selected model's catalog. */
+  codexEffort?: CodexEffort;
   /** Protocol 46: `fast` asks for the provider's Fast mode on this turn; absent: standard speed. */
   speed?: BrainSpeed;
   /**
@@ -4894,7 +4905,7 @@ export function parseExecutors(v: Record<string, unknown>): NonNullable<RunnerIn
       ...(authMethod ? { authMethod } : {}),
       ...(plan ? { plan } : {}),
     };
-    const models = name === "claude" || name === "codex" ? [] : parseCursorModels(e.models);
+    const models = name === "claude" ? [] : parseCursorModels(e.models);
     if (models.length) out[name] = { ...out[name], models } as RunnerExecutorInfo;
     const mcpServers = name === "claude" ? parseLocalMcpServers(e.mcpServers) : [];
     if (mcpServers.length) out[name] = { ...out[name], mcpServers } as RunnerExecutorInfo;

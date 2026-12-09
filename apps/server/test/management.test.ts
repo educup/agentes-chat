@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { enableVercelModels, setVercelModels } from "@agenteschat/providers";
+import { checkedVercelFetch, fakeVercelEndpoints } from "../../../packages/providers/test/fixtures/vercel-gateway";
 import { type Browser, browser, createTestServer, joinByInvitation, seedOrg, signUp, type TestServer } from "./harness";
 
 let t: TestServer;
@@ -227,4 +229,91 @@ test("onboarding keeps the team size and time zone; settings change them", async
     teamSize: "medium",
   });
   expect((await api("/settings", { method: "PATCH", json: { teamSize: "huge" } })).status).toBe(400);
+});
+
+test("admins configure Vercel routing separately from rotation of the sealed key", async () => {
+  const owner = browser(t);
+  await signUp(owner, "owner@example.com");
+  const { orgId, credentialId: anthropicId } = await seedOrg(owner);
+  const endpoint = `/api/app/organizations/${orgId}/credentials`;
+  const settings = `/api/app/organizations/${orgId}/settings`;
+  const apiKey = "fake-vercel-key-original";
+  expect((await owner(settings, { method: "PATCH", json: { defaultCredentialId: anthropicId } })).status).toBe(200);
+  const key = { provider: "vercel", label: "Gateway", apiKey };
+  const defaultError = { error: { code: "credentials.vercel_default_unsupported" } };
+  const failedCreation = await owner(endpoint, { json: { ...key, makeDefault: true } });
+  expect(failedCreation.status).toBe(400);
+  expect(await failedCreation.json()).toMatchObject(defaultError);
+  const created = await owner(endpoint, { json: key });
+  expect(created.status).toBe(201);
+  const { id } = (await created.json()) as { id: string };
+  const failedPromotion = await owner(`${endpoint}/${id}/make-default`, { json: {} });
+  expect(failedPromotion.status).toBe(400);
+  expect(await failedPromotion.json()).toMatchObject(defaultError);
+  const failedSettings = await owner(settings, { method: "PATCH", json: { defaultCredentialId: id } });
+  expect(failedSettings.status).toBe(400);
+  expect(await failedSettings.json()).toMatchObject(defaultError);
+  const scopedDefault = await owner(settings, { method: "PATCH", json: { defaultCredentialIds: { vercel: id } } });
+  expect(scopedDefault.status).toBe(200);
+  expect(await scopedDefault.json()).toMatchObject({
+    defaultCredentialId: anthropicId,
+    defaultCredentialIds: { vercel: id },
+  });
+  const policyPath = `${endpoint}/${id}/gateway`;
+  const policy = {
+    models: { "openai/example": { only: ["openai", "anthropic"], fallbacks: ["anthropic/example"] } },
+    zeroDataRetention: true,
+  };
+  const rejected = await owner(policyPath, { method: "PUT", json: { ...policy, tags: ["reporting"] } });
+  expect(rejected.status).toBe(400);
+  expect((await owner(`${endpoint}/${anthropicId}/gateway`, { method: "PUT", json: {} })).status).toBe(400);
+
+  const row = {
+    provider: "vercel" as const,
+    label: "Example",
+    prices: { input: 10, output: 20, cacheRead: 10, cacheWrite: 10 },
+    serverSideFallback: false,
+    contextWindow: 32_000,
+  };
+  setVercelModels({ "vercel:openai/example": row, "vercel:anthropic/example": row });
+  enableVercelModels(checkedVercelFetch(apiKey, (path) => fakeVercelEndpoints(path.slice(11, -10))));
+  try {
+    const invalid = await owner(policyPath, {
+      method: "PUT",
+      json: { models: { "openai/example": { fallbacks: ["openai/example"] } } },
+    });
+    expect(invalid.status).toBe(400);
+    expect(await invalid.json()).toMatchObject({ error: { code: "credentials.vercel_routing_invalid" } });
+
+    for (const only of [["openai"], ["anthropic"], ["openai", "anthropic", "unknown-provider"], undefined]) {
+      const refused = await owner(policyPath, {
+        method: "PUT",
+        json: { models: { "openai/example": { only, fallbacks: ["anthropic/example"] } } },
+      });
+      expect(refused.status).toBe(400);
+      expect(await refused.json()).toMatchObject({ error: { code: "credentials.vercel_routing_invalid" } });
+    }
+
+    const configured = await owner(policyPath, { method: "PUT", json: policy });
+    expect(configured.status).toBe(200);
+    expect(await configured.json()).toMatchObject({ id, gateway: policy });
+
+    const replacement = "fake-vercel-key-replacement";
+    const rotated = await owner(`${endpoint}/${id}/rotate`, { json: { apiKey: replacement } });
+    expect(rotated.status).toBe(200);
+    expect(await rotated.json()).toMatchObject({ id, gateway: policy, keyHint: "ment" });
+
+    const list = await (await owner(endpoint)).text();
+    expect(list).not.toContain(apiKey);
+    expect(list).not.toContain(replacement);
+    expect(JSON.parse(list).credentials).toContainEqual(
+      expect.objectContaining({ id, gateway: policy, isDefault: true }),
+    );
+
+    const reset = await owner(policyPath, { method: "PUT", json: {} });
+    expect(await reset.json()).toMatchObject({ id, gateway: {} });
+  } finally {
+    enableVercelModels(null);
+    setVercelModels({}, 0);
+  }
 });

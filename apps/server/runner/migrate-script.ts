@@ -1,3 +1,4 @@
+import { brand } from "@agenteschat/i18n/brand";
 import { psQuote, RUNNER_BUN_SHA256, RUNNER_BUN_VERSION, RUNNER_BUN_WINDOWS_SHA256, shQuote } from "./install-script";
 
 /** This server's address without the slashes it may end in (a loop: a pattern for it is slow on many slashes). */
@@ -25,6 +26,7 @@ export function migrateScript(publicUrl: string): string {
 # It only reads, and it sends nothing. Nothing is installed: what it downloads is removed when it ends.
 # Usage: curl -fsSL ${server}/migrate.sh | sh -s -- [--from openbot|openmausbot|hermes|openclaw|paperclip] [--out FOLDER] [--json] [--no-files]
 set -eu
+export DO_NOT_TRACK=1 BUN_ENABLE_CRASH_REPORTING=0 BUN_CRASH_REPORT_URL=
 
 SERVER=${shQuote(server)}
 BUN_VERSION=${shQuote(RUNNER_BUN_VERSION)}
@@ -122,7 +124,7 @@ main "$@"
 export function migrateScriptPowerShell(publicUrl: string): string {
   const server = serverOf(publicUrl);
   const sha = RUNNER_BUN_WINDOWS_SHA256;
-  return `# agentes.chat: reads the agents another app keeps on this computer and writes one .zip for the import screen.
+  return `# ${brand.name}: reads the agents another app keeps on this computer and writes one .zip for the import screen.
 # It only reads, and it sends nothing. Nothing is installed: what it downloads is removed when it ends.
 # Usage: & ([scriptblock]::Create((irm ${server}/migrate.ps1))) -From openbot -Out "$HOME\\Downloads"
 param(
@@ -141,6 +143,9 @@ $Work = Join-Path ([IO.Path]::GetTempPath()) ('agentes-migrate-' + [guid]::NewGu
 New-Item -ItemType Directory -Path $Work | Out-Null
 $Code = 1
 try {
+  $env:DO_NOT_TRACK = '1'
+  $env:BUN_ENABLE_CRASH_REPORTING = '0'
+  Remove-Item Env:BUN_CRASH_REPORT_URL -ErrorAction SilentlyContinue
   $Runtime = $null
   $Bun = Get-Command bun -ErrorAction SilentlyContinue
   $Node = Get-Command node -ErrorAction SilentlyContinue

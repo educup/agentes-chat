@@ -6,6 +6,7 @@
 
 import type { Agent } from "@agenteschat/client";
 import { channelQuery, insertChannelRef } from "@agenteschat/client/lib/channel-refs";
+import { isEveryoneWord } from "@agenteschat/client/lib/everyone";
 import { mentionReaches } from "@agenteschat/client/lib/right-hand";
 
 /** Lowercase, accent-free: "João" → "joao" (same length for composed text). */
@@ -113,7 +114,15 @@ export function mentionOptions(input: {
   for (const a of input.agents)
     if (a.canTalk !== false) push("agent", a.id, a.name, a.handle, a.role || null, "", mentionReaches(a, "channel"));
   for (const p of input.people) if (p.userId !== input.meId) push("person", p.userId, p.name, p.handle, null, p.email);
-  rows.sort((a, b) => Number(b.inChannel) - Number(a.inChannel) || a.rank - b.rank || a.name.localeCompare(b.name));
+  const exactAlias = isEveryoneWord(q);
+  const exact = (row: Ranked) => Number(exactAlias && row.handle === q);
+  rows.sort(
+    (a, b) =>
+      exact(b) - exact(a) ||
+      Number(b.inChannel) - Number(a.inChannel) ||
+      a.rank - b.rank ||
+      a.name.localeCompare(b.name),
+  );
   return rows.slice(0, input.limit ?? MENTION_LIMIT).map(({ rank: _rank, ...o }) => o);
 }
 

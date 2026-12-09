@@ -157,6 +157,19 @@ html:not([data-pointer]) .apps-client:focus-visible {
   gap: var(--form-gap);
 }
 
+.external-agent-test-results {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  color: var(--ink2);
+}
+.external-agent-test-results > li > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 /* The consent page. */
 .consent-page {
   display: flex;

@@ -4,19 +4,23 @@ import {
   desc,
   type Executor,
   eq,
+  gt,
   inArray,
   isNotNull,
   isNull,
+  lte,
   or,
   schema,
   sql,
 } from "@agenteschat/db";
+import { CHAT_LIMITS } from "@agenteschat/tokens/routines";
 import { isLockTimeout } from "./errors";
 import { cutText } from "./format";
 import { BusyJobError, enqueue } from "./outbox";
 import { routineJobAlive } from "./routine-state";
 
-const { routines, routineRuns, agentRuns, routineHookCalls, routineHooks, agents, machines } = schema;
+const { routines, routineRuns, agentRuns, routineHookCalls, routineHooks, agents, machines, routineChatReceipts } =
+  schema;
 
 type RoutineRow = typeof routines.$inferSelect;
 
@@ -131,6 +135,36 @@ const lockRoutineBriefly = (tx: Executor, routineId: string) => lockBriefly(tx, 
 const lockRoutine = (tx: Executor, routineId: string) =>
   tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`routine-event:${routineId}`}, 0))`);
 
+const CHAT_HOUR_MS = 3_600_000;
+export const CHAT_RECEIPT_MS = 7 * 24 * CHAT_HOUR_MS;
+const chatType = (type: unknown) => type === "chat.message" || type === "chat.reaction";
+
+async function chatStartWait(tx: Executor, routineId: string, now: Date) {
+  const [oldest] = await tx
+    .select({ at: routineRuns.chatStartedAt })
+    .from(routineRuns)
+    .where(
+      and(eq(routineRuns.routineId, routineId), gt(routineRuns.chatStartedAt, new Date(now.getTime() - CHAT_HOUR_MS))),
+    )
+    .orderBy(desc(routineRuns.chatStartedAt))
+    .offset(CHAT_LIMITS.runsPerHour - 1)
+    .limit(1);
+  return oldest?.at ? new Date(oldest.at.getTime() + CHAT_HOUR_MS) : null;
+}
+
+/** Check again in the transaction that starts the work and records its start. */
+export async function admitChatStart(tx: Executor, routineId: string) {
+  await lockRoutineBriefly(tx, routineId);
+  const now = new Date();
+  const retry = await chatStartWait(tx, routineId, now);
+  if (retry) throw new BusyJobError("The routine reached its hourly start limit", retry.getTime() - now.getTime());
+  return now;
+}
+
+export async function sweepChatReceipts(db: Database, now = new Date()) {
+  await db.delete(routineChatReceipts).where(lte(routineChatReceipts.expiresAt, now));
+}
+
 /** The job that runs a routine run (one per row). */
 export const enqueueRoutineJob = (tx: Executor, row: { id: string; orgId: string; retryAt?: string | null }) =>
   enqueue(tx, {
@@ -204,6 +238,7 @@ async function startWaiting(tx: Executor, routineId: string): Promise<string[]> 
       orgId: routineRuns.orgId,
       line: lineSql,
       retryAt: sql<string | null>`${routineRuns.event}->>'retryAt'`,
+      eventType: sql<string | null>`${routineRuns.event}->>'type'`,
     })
     .from(routineRuns)
     .where(
@@ -224,7 +259,8 @@ async function startWaiting(tx: Executor, routineId: string): Promise<string[]> 
       .update(routineRuns)
       .set({ event: sql`${routineRuns.event} - 'gathered' - 'retryAt'` })
       .where(eq(routineRuns.id, g.id));
-    await enqueueRoutineJob(tx, g);
+    const retryAt = chatType(g.eventType) ? (await chatStartWait(tx, routineId, new Date()))?.toISOString() : g.retryAt;
+    await enqueueRoutineJob(tx, { ...g, retryAt });
     started.push(g.id);
   }
   return started;
@@ -293,7 +329,13 @@ export async function queueEventRun(
   input: {
     event: RoutineEventPayload;
     dedupeKey?: string | null;
-    merge?: EventMerge;
+    merge?: (
+      current: Record<string, unknown>,
+      incoming: Record<string, unknown>,
+      tx: Executor,
+    ) => Record<string, unknown> | Promise<Record<string, unknown>>;
+    /** Chat stores accepted identities separately from the bounded payload. */
+    chat?: boolean;
     at?: Date;
     line?: string;
     /** A run's event can take no more (the next event waits in a run of its own, behind it). */
@@ -311,7 +353,24 @@ export async function queueEventRun(
   const line = input.line ?? "";
   return deps.db.transaction(async (tx) => {
     await (input.refuseWhenBusy ? lockRoutineBriefly : lockRoutine)(tx, routine.id);
-    if (key) {
+    if (key && input.chat) {
+      const now = new Date();
+      const [receipt] = await tx
+        .insert(routineChatReceipts)
+        .values({
+          orgId: routine.orgId,
+          routineId: routine.id,
+          key,
+          expiresAt: new Date(now.getTime() + CHAT_RECEIPT_MS),
+        })
+        .onConflictDoUpdate({
+          target: [routineChatReceipts.routineId, routineChatReceipts.key],
+          set: { expiresAt: new Date(now.getTime() + CHAT_RECEIPT_MS) },
+          setWhere: lte(routineChatReceipts.expiresAt, now),
+        })
+        .returning({ key: routineChatReceipts.key });
+      if (!receipt) return { outcome: "duplicate" as const, runId: null };
+    } else if (key) {
       const [seen] = await tx
         .select({ id: routineRuns.id })
         .from(routineRuns)
@@ -340,13 +399,14 @@ export async function queueEventRun(
       .for("update");
     const newest = waiting.find((w) => w.alive || waitingToStart(w.event));
     let runId: string;
-    if (newest && !input.full?.(newest.event ?? {})) {
+    const compatible = !(input.chat || chatType(newest?.event?.type)) || newest?.event?.type === input.event.type;
+    if (newest && compatible && !input.full?.(newest.event ?? {})) {
       const current = newest.event ?? {};
       const pending = waitingToStart(current);
-      const keys = [...keysOf(current), ...(key ? [key] : [])];
+      const keys = input.chat ? [] : [...keysOf(current), ...(key ? [key] : [])];
       await tx
         .update(routineRuns)
-        .set({ event: withState(merge(current, input.event), keys, { gathered: pending, line }) })
+        .set({ event: withState(await merge(current, input.event, tx), keys, { gathered: pending, line }) })
         .where(eq(routineRuns.id, newest.id));
       if (!pending) return { outcome: "merged" as const, runId: newest.id };
       runId = newest.id;
@@ -380,8 +440,8 @@ export async function queueEventRun(
       const row = await insertRun(tx, routine, {
         at: input.at ?? new Date(),
         trigger: "event",
-        event: withState(input.event, key ? [key] : [], { gathered: true, line }),
-        dedupeKey: key,
+        event: withState(input.event, key && !input.chat ? [key] : [], { gathered: true, line }),
+        dedupeKey: input.chat ? null : key,
       });
       if (!row) return { outcome: "duplicate" as const, runId: null };
       runId = row.id;

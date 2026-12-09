@@ -32,6 +32,8 @@ export const strings: Partial<PushStrings> = {
   machineConnectedTitle: "Çalışma alanına yeni bir bilgisayar katıldı",
   computerReadyTitle: "Çalışma alanınızın bilgisayarı hazır",
   computerReadyBody: "Canlı görmek için bir ajanın sayfasını açın.",
+  computerDownTitle: (n) => `${n} yanıt vermiyor`,
+  computerDownBody: "Ajanlarınızın bu bilgisayardaki işi bekliyor. Ne yapabileceğinizi görmek için dokunun.",
   browserHandoffTitle: (a) => `${a} tarayıcıda size ihtiyaç duyuyor`,
   browserHandoffReminderTitle: (a) => `${a} tarayıcıda hâlâ size ihtiyaç duyuyor`,
   browserHandoffBody: "Ekranı açmak için dokunun.",

@@ -183,6 +183,7 @@ import {
 } from "@agenteschat/engine";
 import { createOpenAIEmbeddings, createVoyageEmbeddings, type ModelProvider } from "@agenteschat/providers";
 import { type AppleTokenRevoker, appleTokenRevoker } from "./auth";
+import { FORK_PRIVACY } from "./fork-privacy";
 import { hookConfig } from "./routes/app/context";
 import { version } from "./version";
 import { WAKE_TOPIC } from "./workers";
@@ -654,12 +655,12 @@ export function buildEngine(o: EngineOptions) {
         rateLimiter: adapters.rateLimiter,
       }),
       browserTools,
-      // Reading the web, for every agent and run (ADR 0109): a search service when configured, else the agent's
-      // own browser, else DuckDuckGo's HTML page.
+      // Reading addresses and searching with an operator-configured provider (ADR 0109).
       createWebToolSource({
         braveKey: config.BRAVE_SEARCH_API_KEY,
         searxngUrl: config.SEARXNG_URL,
         browser: browserTools.readPage,
+        publicSearchFallback: !FORK_PRIVACY,
         resolveHost: o.resolveHost,
         // ADR 0237 on a self-hosted server: pages through the computer that lends the workspace its internet.
         lent: (orgId) => egressFetch.lentFetch(orgId),
@@ -948,6 +949,7 @@ export function buildEngine(o: EngineOptions) {
   const jobDeps: JobDeps = {
     feedbackBlobs: adapters.platformBlobs,
     feedbackFetch: o.http,
+    feedbackRelay: config.FEEDBACK_RELAY,
     accountEmails: adapters.email.delivers ? { publicUrl: config.PUBLIC_URL, support: config.SUPPORT_EMAIL } : null,
     appleRevoke: o.appleRevoke ?? appleTokenRevoker(config),
     voice,

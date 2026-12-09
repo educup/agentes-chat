@@ -215,7 +215,7 @@ test("A server by its address: what it finds on the Tailscale network by Tailsca
       found.querySelector(".dk-first__glyph svg")?.classList[0],
     ]);
     expect(rows).toEqual([
-      ["agentes.chat is running here", "ac-icon"],
+      ["EducUp Chat is running here", "ac-icon"],
       ["On your Tailscale network", "dk-tailscale"],
     ]);
     expect(el.querySelector(".dk-first__foundrow .dk-logo")).toBeNull();

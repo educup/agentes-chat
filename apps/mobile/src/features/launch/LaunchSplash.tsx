@@ -1,10 +1,10 @@
-import { drawAgent, type Pose } from "@agenteschat/ui/agent/engine";
-import { Canvas, createPicture, Path, Picture, type SkPicture, usePathValue } from "@shopify/react-native-skia";
+import { brand } from "@agenteschat/i18n/brand";
+import { Canvas, Path, usePathValue } from "@shopify/react-native-skia";
 import { BlurView } from "expo-blur";
 import { useNetworkState } from "expo-network";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Image, Platform, StyleSheet, useWindowDimensions, View } from "react-native";
 import Animated, {
   Easing,
   type SharedValue,
@@ -16,45 +16,21 @@ import Animated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
-import { asCtx, compile, RecordingContext } from "@/agent/recorder";
-import { replay } from "@/agent/skia-ctx";
 import { markFirstFrame } from "@/lib/perf";
 import { withAlpha } from "@/ui/palette";
 import { Text } from "@/ui/Text";
 import { useReducedMotion, useTheme } from "@/ui/theme";
 import { markRevealed } from "./launched";
-import {
-  agentAt,
-  FACES,
-  FOUND_TOTAL,
-  faceAt,
-  glassAt,
-  jumpAt,
-  LAUNCH,
-  LOGO,
-  LOGO_LOOK,
-  SHARDS,
-  shardAt,
-  waitLine,
-} from "./logic";
+import { agentAt, FOUND_TOTAL, glassAt, jumpAt, LAUNCH, NATIVE_IMAGE, SHARDS, shardAt, waitLine } from "./logic";
 
 /** The agent's canvas: room around the body, as the native image has. */
-const BOX = Math.ceil(LOGO * 1.5);
-const PAD = (BOX - LOGO) / 2;
+const BOX = NATIVE_IMAGE;
 const EASE_IN_OUT = Easing.bezier(0.77, 0, 0.175, 1);
 /** The burst glass's two tones: a light pane and the sky's. */
 const SHARD_TONES = ["#cfe6ff", "#78b4ff"] as const;
 /** How much of the screen's own color the fogged glass carries over the app (with the blur on iOS; alone elsewhere). */
 const FOG_BLURRED = 0.55;
 const FOG_PLAIN = 0.86;
-
-/** The logo agent in `pose`, drawn once by the shared engine. */
-function logoPicture(pose: Pose): SkPicture {
-  const rec = new RecordingContext();
-  drawAgent(asCtx(rec), PAD, PAD, LOGO, { color: LOGO_LOOK.color, eyes: LOGO_LOOK.eyes, pose });
-  const ops = compile(rec.commands);
-  return createPicture((canvas) => replay(canvas, ops), { width: BOX, height: BOX });
-}
 
 export interface LaunchSplashProps {
   /** The session and the organization are known: it may find you (once it has counted, `LAUNCH.counting`). */
@@ -71,13 +47,8 @@ export interface LaunchSplashProps {
 }
 
 /**
- * Opening the app: hide and seek (./logic.ts). It starts exactly on the native launch image (the app's agent in the
- * middle of the screen's own color); the glass fogs in and the app shows faintly behind it (the home is drawn under the
- * splash, a real blur on iOS), while the agent counts with its eyes closed, breathing. Once the app is ready and it
- * has counted a moment, it finds you: wide eyes and a jump, the glass bursts into pixels and the app is there, the
- * agent smiling as it goes. Everything after the first frame runs on the UI thread. Slow: one line says it's
- * connecting; no network: one line says so. Waiting on the person (`waiting`) the agent goes up and the panel comes in.
- * Reduced motion: no breath, jump or burst; the glass and the agent fade.
+ * Vilin starts over the native launch image, then breathes while the app loads behind fogged glass. On exit the
+ * mascot hops and the glass bursts. A slow or offline server can show a message and actions. Reduced motion fades.
  */
 export function LaunchSplash({ ready, onShown, onDone, waiting }: LaunchSplashProps) {
   const { t } = useTranslation();
@@ -106,10 +77,6 @@ export function LaunchSplash({ ready, onShown, onDone, waiting }: LaunchSplashPr
   if (ready && counted && !found) setFound(true);
   const asking = Boolean(waiting) && !found;
   const line = found || asking ? null : waitLine(late, offline);
-
-  // Its faces, drawn once and handed to the UI thread, which picks one as the game goes.
-  const faces = useMemo(() => FACES.map(logoPicture), []);
-  const pictures = useSharedValue<SkPicture[]>(faces);
 
   const exit = useSharedValue(0);
   const exiting = useSharedValue(0);
@@ -166,10 +133,6 @@ export function LaunchSplash({ ready, onShown, onDone, waiting }: LaunchSplashPr
 
   const raise = height * (0.5 - LAUNCH.waitingAgent);
   const agentY = useDerivedValue(() => height / 2 - raise * up.value);
-  const face = useDerivedValue(() => {
-    const list = pictures.value;
-    return list[faceAt(exit.value, exiting.value === 1)] ?? (list[0] as SkPicture);
-  });
   const overlay = useAnimatedStyle(() => ({ opacity: shown.value }));
   const glass = useAnimatedStyle(() => ({ opacity: exiting.value ? glassAt(exit.value) : 1 }));
   const plainStyle = useAnimatedStyle(() => ({ opacity: plain.value * (exiting.value ? glassAt(exit.value) : 1) }));
@@ -200,7 +163,7 @@ export function LaunchSplash({ ready, onShown, onDone, waiting }: LaunchSplashPr
       onLayout={onLayout}
       // One element for screen readers, except while it waits on the person: then its buttons are reachable.
       accessible={!asking}
-      accessibilityLabel={lineText ? `agentes.chat. ${lineText}` : "agentes.chat"}
+      accessibilityLabel={lineText ? `${brand.name}. ${lineText}` : brand.name}
       accessibilityLiveRegion="polite"
     >
       {/* The fogged glass over the app. */}
@@ -228,9 +191,7 @@ export function LaunchSplash({ ready, onShown, onDone, waiting }: LaunchSplashPr
         style={[styles.mark, { left: width / 2 - BOX / 2, top: height / 2 - BOX / 2 }, agentStyle]}
         pointerEvents="none"
       >
-        <Canvas style={styles.agent}>
-          <Picture picture={face} />
-        </Canvas>
+        <Image source={require("../../../assets/images/splash-icon.png")} style={styles.agent} />
         <Animated.View style={[styles.line, lineStyle]}>
           <Text variant="callout" tone="muted" style={styles.center}>
             {lineText}
@@ -281,8 +242,8 @@ function Burst({
 const styles = StyleSheet.create({
   mark: { position: "absolute", width: BOX, height: BOX },
   agent: { width: BOX, height: BOX },
-  // Under the body (the canvas has room around it), centered on the agent.
-  line: { position: "absolute", top: PAD + LOGO + 18, left: BOX / 2 - 160, width: 320, alignItems: "center" },
+  // Center the status under the mascot.
+  line: { position: "absolute", top: BOX + 18, left: BOX / 2 - 160, width: 320, alignItems: "center" },
   center: { textAlign: "center" },
   panel: { position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: 24 },
 });

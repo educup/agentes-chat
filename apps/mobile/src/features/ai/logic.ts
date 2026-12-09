@@ -166,6 +166,11 @@ export const takenFrom = (account: Pick<MachineAccount, "usedBy" | "shared">, ag
 
 export { type ModelRow, modelInput, modelRows };
 
+/** The fixed model the brain receives. A computer's CLI default stays null. */
+export function agentEffortModel(view: Pick<AgentBrain, "brain" | "model">, apiModel?: string | null) {
+  return view.brain === "model" ? apiModel : view.model;
+}
+
 /** The model page's lists: one, or on a plan of several makers' models Automático's and one per maker. */
 export function modelSections(rows: ModelRow[]): { maker?: string; rows: ModelRow[] }[] {
   const sections: { maker?: string; rows: ModelRow[] }[] = [];

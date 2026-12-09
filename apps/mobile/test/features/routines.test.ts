@@ -319,6 +319,26 @@ describe("the form", () => {
     });
   });
 
+  test("an in-chat trigger carries its channels and filters, and a change of them is a change", () => {
+    const d = draftOf(undefined, SP, today);
+    const chat = { ...d.chat, channelIds: ["c1"], contains: ["incidente"] };
+    expect(draftTrigger({ ...d, kind: "event", event: "chat.message", chat })).toEqual({
+      type: "event",
+      event: "chat.message",
+      chat,
+    });
+    const r = routine({ id: "r", trigger: { type: "event", event: "chat.message", chat } });
+    const saved = JSON.stringify(toApiRule(ruleOf(r, SP, today)));
+    const mine = draftOf(r, SP, today);
+    expect(mine.chat.contains).toEqual(["incidente"]);
+    expect(draftChanges(r, mine, saved)).toEqual({});
+    expect(draftChanges(r, { ...mine, chat: { ...chat, contains: ["queda"] } }, saved).trigger).toEqual({
+      type: "event",
+      event: "chat.message",
+      chat: { ...chat, contains: ["queda"] },
+    });
+  });
+
   test("editing sends only what changed", () => {
     const r = routine({ id: "r" });
     const saved = JSON.stringify(toApiRule(ruleOf(r, SP, today)));

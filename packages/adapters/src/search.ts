@@ -238,6 +238,7 @@ export function createPostgresSearchResolver(db: Database): SearchIndexResolver 
               embeddingModel: d.embedding ? (d.embeddingModel ?? null) : null,
               sourceCreatedAt: d.createdAt,
               updatedAt: new Date(),
+              legacyIndexer: null,
             };
             const channelIds = [...new Set(d.channelIds)];
             const write = async (tx: Executor) => {

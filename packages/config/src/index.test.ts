@@ -29,11 +29,20 @@ function vapidPair() {
 }
 
 describe("loadConfig", () => {
+  test("a release token selects EducUp by default and accepts an explicit release repository", () => {
+    const env = { ...valid, DESKTOP_RELEASES_TOKEN: "ghp_test" };
+    expect(loadConfig(env).DESKTOP_RELEASES_REPO).toBe("educup/agentes-chat");
+    expect(loadConfig({ ...env, DESKTOP_RELEASES_REPO: "selfhost/builds" }).DESKTOP_RELEASES_REPO).toBe(
+      "selfhost/builds",
+    );
+  });
+
   test("applies defaults", () => {
     const config = loadConfig(valid);
     expect(config.PORT).toBe(3000);
     expect(config.RUN_MIGRATIONS_ON_BOOT).toBe(true);
     expect(config.ALLOW_SIGNUP).toBe(false);
+    expect(config.WORKSPACE_CREATION).toBe("anyone");
     expect(config.AGENT_DEFAULT_MODEL).toBe("claude-sonnet-5-5");
     expect(config.ROUTER_MODEL).toBe("claude-haiku-5-5");
     expect(config.AGENT_MAX_HOPS).toBe(100);
@@ -41,6 +50,11 @@ describe("loadConfig", () => {
     expect(config.MILLIONSEND_API_URL).toBe("https://api.millionsend.com");
     // Unset: the email senders use ping@ on the host of PUBLIC_URL.
     expect(config.EMAIL_FROM).toBeUndefined();
+  });
+
+  test("workspace creation can be reserved for the installation's owner", () => {
+    expect(loadConfig({ ...valid, WORKSPACE_CREATION: "owner" }).WORKSPACE_CREATION).toBe("owner");
+    expect(() => loadConfig({ ...valid, WORKSPACE_CREATION: "admin" })).toThrow(/WORKSPACE_CREATION/);
   });
 
   test("OUTBOUND_ALLOW_HOSTS and OUTBOUND_ALLOW_CIDRS are lists of names and ranges", () => {
@@ -502,7 +516,7 @@ describe("GITHUB_APP_PRIVATE_KEY", () => {
 });
 
 describe("phone push settings", () => {
-  test("auto by default, through agentes.chat's relay unless told otherwise; the relay only over https", () => {
+  test("auto by default, relay service opt-in, and relay URLs require https", () => {
     const config = loadConfig(valid);
     expect(config.PUSH_SENDER).toBe("auto");
     expect(config.PUSH_RELAY_URL).toBe("https://app.agentes.chat/api/push-relay/v1");

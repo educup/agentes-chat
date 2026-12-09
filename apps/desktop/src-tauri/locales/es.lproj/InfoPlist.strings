@@ -1,4 +1,4 @@
-"NSMicrophoneUsageDescription" = "agentes.chat usa el micrófono para grabar mensajes de voz.";
+"NSMicrophoneUsageDescription" = "EducUp Chat usa el micrófono para grabar mensajes de voz.";
 "NSDesktopFolderUsageDescription" = "Permite que los agentes que trabajan en esta Mac abran archivos de tu Escritorio.";
 "NSDocumentsFolderUsageDescription" = "Permite que los agentes que trabajan en esta Mac abran archivos de tu carpeta Documentos.";
 "NSDownloadsFolderUsageDescription" = "Permite que los agentes que trabajan en esta Mac abran archivos de tu carpeta Descargas.";

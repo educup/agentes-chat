@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { and, eq, schema } from "@agenteschat/db";
-import type { ModelRequest } from "@agenteschat/providers";
+import { type ModelRequest, systemText } from "@agenteschat/providers";
 import {
   addChannelMember,
   agentSearchChannels,
@@ -9,14 +9,20 @@ import {
   createIssue,
   createRoutine,
   drainOutbox,
+  executeRun,
   FOLLOW_UP_JOB,
   FOLLOW_UP_TOOL,
+  grantScopes,
+  insertMessage,
   openDm,
   routineRoomKey,
   runAuthority,
   runRoutineNow,
+  takeOverRoutine,
+  updateRoutine,
 } from "../src";
-import { type Fixture, setup } from "./fixtures";
+import { buildRunContext } from "../src/context";
+import { addMember, type Fixture, setup } from "./fixtures";
 import {
   agentRunRow,
   briefs,
@@ -38,6 +44,149 @@ afterEach(async () => {
 /** A routine's background run is the one offered `hand_off`. */
 const isRoutine = (req: ModelRequest) => (req.tools ?? []).some((t) => t.name === "hand_off");
 const seen = (req: ModelRequest) => JSON.stringify(req.messages);
+
+test("a routine's next firing reads its earlier actions as dated history and gets fresh tool results", async () => {
+  const yesterday = new Date(Date.now() - 24 * 60 * 60_000);
+  const oldTitle = "Previous inventory check";
+  const newTitle = "Current inventory check";
+  let title = oldTitle;
+  const echoes: { system: string; result: string }[] = [];
+  f = await setup({
+    handOff: true,
+    issueTools: true,
+    reply: (req) => {
+      const result = JSON.stringify(req.messages.at(-1)?.content);
+      const system = systemText(req.system);
+      if (result.includes('"type":"tool_result"')) {
+        echoes.push({ system, result });
+        return { chunks: [result] };
+      }
+      const completed = system.split("\n").find((line) => line.includes(`list_issues → #1 [todo] ${oldTitle}`));
+      if (system.includes("# Recent actions") && completed) return { chunks: [completed] };
+      return { chunks: [], toolUses: [{ name: "list_issues", input: { query: title } }] };
+    },
+  });
+  for (const taskTitle of [oldTitle, newTitle]) {
+    await createIssue(routineDeps(f), { type: "person", userId: f.owner.id }, f.org.id, { title: taskTitle });
+  }
+  const routine = await channelRoutine(f);
+  const first = await fire(f, routine.id, new Date(), "schedule");
+  await executeRun(f.jobDeps, (await agentRunRow(f, first.agentRunId)).id, { finalAttempt: true });
+  await f.db
+    .update(schema.agentRunSteps)
+    .set({ createdAt: yesterday })
+    .where(eq(schema.agentRunSteps.runId, first.agentRunId ?? ""));
+
+  title = newTitle;
+  const second = await fire(f, routine.id, new Date(), "schedule");
+  await executeRun(f.jobDeps, (await agentRunRow(f, second.agentRunId)).id, { finalAttempt: true });
+
+  expect(echoes).toHaveLength(2);
+  expect(echoes[0]?.result).toContain(oldTitle);
+  expect(echoes[0]?.system).not.toContain("# Routine history");
+  expect(echoes[1]?.system).not.toContain("# Recent actions");
+  expect(echoes[1]?.system).toContain("# Routine history");
+  expect(echoes[1]?.system).toContain(`${yesterday.toISOString()} (agent run ${first.agentRunId})`);
+  expect(echoes[1]?.system).toContain("list_issues (ok)");
+  expect(echoes[1]?.system).not.toContain(oldTitle);
+  expect(echoes[1]?.result).toContain(newTitle);
+  expect(echoes[1]?.result).not.toContain(oldTitle);
+});
+
+test("a routine retargeted from a DM to a channel replays neither private actions nor the previous record", async () => {
+  const title = "Private inventory notes";
+  const record = "Private inventory record";
+  let first = true;
+  f = await setup({
+    handOff: true,
+    issueTools: true,
+    reply: (req) =>
+      first && !seen(req).includes('"type":"tool_result"')
+        ? { chunks: [], toolUses: [{ name: "create_issue", input: { title, visible_to: "requester" } }] }
+        : { chunks: [first ? record : "Current check complete."] },
+  });
+  const { db, org, owner, agent } = f;
+  await grantScopes(db, org.id, agent.id, [{ connectionId: null, scope: "issues:write" }]);
+  const routine = await channelRoutine(f, { target: { type: "dm" } });
+  const previous = await fire(f, routine.id, new Date(), "schedule");
+  const previousRun = await agentRunRow(f, previous.agentRunId);
+  await executeRun(f.jobDeps, previousRun.id, { finalAttempt: true });
+  const steps = await db.select().from(schema.agentRunSteps).where(eq(schema.agentRunSteps.runId, previousRun.id));
+  expect(steps.find((step) => step.kind === "tool_result")?.data.content).toContain(title);
+  expect((await routineRunRow(f, previous.id)).summary).toBe(record);
+
+  first = false;
+  await updateRoutine(routineDeps(f), owner.id, org.id, routine.id, {
+    target: { type: "channel", channelId: f.general.id },
+  });
+  const current = await fire(f, routine.id, new Date(), "schedule");
+  await executeRun(f.jobDeps, (await agentRunRow(f, current.agentRunId)).id, { finalAttempt: true });
+  const prompt = systemText(f.provider.calls.at(-1)?.request.system ?? "");
+  expect(prompt).toContain(`Previous routine run ${previous.id} at`);
+  expect(prompt).toContain(`(agent run ${previousRun.id}): create_issue (ok)`);
+  expect(prompt).not.toContain(title);
+  expect(prompt).not.toContain(record);
+});
+
+test("a queued routine no longer reads the former creator's DM after takeover", async () => {
+  f = await setup();
+  const { db, org, agent, owner } = f;
+  const creator = await addMember(db, org.id, "admin", "Sasha");
+  const routine = await channelRoutine(f, { target: { type: "dm" } }, creator.id);
+  const queued = await fire(f, routine.id, new Date());
+  const run = await agentRunRow(f, queued.agentRunId);
+  const dm = await openDm(db, creator.id, org.id, { agentId: agent.id });
+  const privateText = "My private report notes";
+  await insertMessage(db, {
+    orgId: org.id,
+    channelId: dm.id,
+    author: { type: "person", userId: creator.id },
+    body: privateText,
+  });
+  const prompt = async () =>
+    systemText((await buildRunContext(db, run, agent, { maxMessages: 20, routine: true })).system);
+  expect(run.status).toBe("queued");
+  expect(await prompt()).toContain(privateText);
+  await takeOverRoutine(routineDeps(f), owner.id, org.id, routine.id);
+  expect(await prompt()).not.toContain(privateText);
+});
+
+test("the routine continuation checker receives only the prior report it can still read", async () => {
+  const blocker = "The monitoring account needs a new sign-in.";
+  let report = true;
+  const evidence: unknown[] = [];
+  f = await setup({
+    handOff: true,
+    judge: (kind, question, state) => {
+      if (kind !== "follow_through" || question !== "verdict") return undefined;
+      evidence.push(state.previous_report);
+      return "done";
+    },
+    reply: (req) =>
+      report && !seen(req).includes('"type":"tool_result"')
+        ? { chunks: [], toolUses: [{ name: "hand_off", input: { message: blocker } }] }
+        : { chunks: [report ? "Report delivered." : "The same blocker still stands."] },
+  });
+  const routine = await channelRoutine(f, { target: { type: "dm" } });
+  const execute = async () => {
+    const firing = await fire(f, routine.id, new Date(), "schedule");
+    await executeRun(f.jobDeps, (await agentRunRow(f, firing.agentRunId)).id, { finalAttempt: true });
+    return routineRunRow(f, firing.id);
+  };
+  const previous = await execute();
+  if (!previous.messageId) throw new Error("a report was not posted");
+  report = false;
+  const current = await execute();
+  expect(current.status).toBe("silent");
+  expect(evidence.at(-1)).toMatchObject({
+    routineRunId: previous.id,
+    messageId: previous.messageId,
+    text: expect.stringContaining(blocker),
+  });
+  await f.db.update(schema.messages).set({ deletedAt: new Date() }).where(eq(schema.messages.id, previous.messageId));
+  await execute();
+  expect(evidence.at(-1)).toBeUndefined();
+});
 
 test("a routine fires in its own room: the brief by its creator, the agent alone, nothing in the conversation", async () => {
   f = await setup({ reply: () => ({ chunks: ["Nada novo: 0 avaliações."] }) });

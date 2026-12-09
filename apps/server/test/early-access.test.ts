@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { eq, schema, sql } from "@agenteschat/db";
-import { setSignupMode } from "@agenteschat/engine";
+import { createOrganization, deleteAccount, pinnedOwner, setSignupMode } from "@agenteschat/engine";
 import { createLogger } from "../src/logger";
 import { createOperatorApp } from "../src/operator/app";
 import {
@@ -10,6 +10,7 @@ import {
   GOOGLE_BACK,
   GOOGLE_ENV,
   googleSignIn,
+  joinByInvitation,
   signUp,
   type TestServer,
   unconfirm,
@@ -104,7 +105,7 @@ const userId = async (t: TestServer, email: string) =>
 async function me(b: Browser) {
   const res = await b("/api/app/me");
   expect(res.status).toBe(200);
-  return ((await res.json()) as { user: { canCreateWorkspace: boolean; emailVerified: boolean } }).user;
+  return ((await res.json()) as { user: { id: string; canCreateWorkspace: boolean; emailVerified: boolean } }).user;
 }
 
 /** The link that confirms `email`, from the latest confirmation email sent to it. */
@@ -338,6 +339,206 @@ test("sign-ups that don't carry the link leave the invitation alone, and a self-
   expect((await me(ana)).canCreateWorkspace).toBe(true);
   expect((await ana("/api/app/organizations", { json: { name: "Ana's" } })).status).toBe(201);
 });
+
+test("owner-only creation lets the first account create, and an invited member only join", async () => {
+  const t = await server({ WORKSPACE_CREATION: "owner" });
+  const owner = browser(t);
+  await signUp(owner, "owner@acme.test");
+  expect((await me(owner)).canCreateWorkspace).toBe(true);
+  const created = await makeWorkspace(owner, "Acme");
+  expect(created.status).toBe(201);
+  const { organization } = (await created.json()) as { organization: { id: string } };
+
+  const email = "member@acme.test";
+  const sent = await owner(`/api/app/organizations/${organization.id}/invitations`, {
+    json: { email, role: "member" },
+  });
+  expect(sent.status).toBe(201);
+  const token = ((await sent.json()) as { url: string }).url.split("/invite/")[1] ?? "";
+  const member = browser(t);
+  expect((await signUpWith(member, email)).status).toBe(200);
+  expect((await member(`/api/app/invitations/${token}/accept`, { json: {} })).status).toBe(200);
+
+  const refused = async () => {
+    expect(await me(member)).toMatchObject({ canCreateWorkspace: false, workspaceCreationBlocked: "owner_only" });
+    const res = await member("/api/app/organizations", { json: { name: "Another", mode: "personal" } });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ error: { code: "org.create_invite_only" } });
+  };
+  await refused();
+
+  const id = await userId(t, email);
+  expect((await owner(`/api/app/organizations/${organization.id}/members/${id}`, { method: "DELETE" })).status).toBe(
+    204,
+  );
+  const mine = await member("/api/app/me");
+  expect(await mine.json()).toMatchObject({ organizations: [] });
+  await unconfirm(t, email);
+  await refused();
+  expect(await t.db.select().from(schema.organizations)).toHaveLength(1);
+  expect((await makeWorkspace(owner, "Second")).status).toBe(201);
+});
+
+test("early access on an owner-only server allows confirmed accounts until revoked", async () => {
+  const t = await server({ WORKSPACE_CREATION: "owner", ALLOW_SIGNUP: "true" });
+  await signUp(browser(t), "owner@acme.test");
+  const email = "invited@acme.test";
+  const access = await invite(t, email);
+  const invited = browser(t);
+  expect((await signUpWith(invited, email, access)).status).toBe(200);
+  expect(await me(invited)).toMatchObject({ emailVerified: true, canCreateWorkspace: true });
+  expect((await makeWorkspace(invited, "Invited")).status).toBe(201);
+  const allowed = await invitation(t, email);
+  expect(allowed?.workspaceId).toBeTruthy();
+  expect((await operator(t)("POST", `/early-access/invitations/${allowed?.id}/revoke`)).status).toBe(200);
+  expect(await me(invited)).toMatchObject({ canCreateWorkspace: false, workspaceCreationBlocked: "owner_only" });
+
+  const other = browser(t);
+  const otherEmail = "allowed@acme.test";
+  expect((await signUpWith(other, otherEmail)).status).toBe(200);
+  await unconfirm(t, otherEmail);
+  const existing = await operator(t)("POST", "/early-access/invitations", { emails: [otherEmail] });
+  expect(await existing.json()).toMatchObject({ results: [{ outcome: "allowed" }] });
+  expect(await mailed(t, otherEmail)).toEqual([
+    { kind: "early_access_allowed", url: `${t.config.PUBLIC_URL}/onboarding` },
+  ]);
+  const waiting = await me(other);
+  expect(waiting).toMatchObject({ emailVerified: false, canCreateWorkspace: false, emailConfirmation: "required" });
+  expect(waiting).not.toHaveProperty("workspaceCreationBlocked");
+  const unverified = await makeWorkspace(other, "Unverified");
+  expect(unverified.status).toBe(403);
+  expect(await unverified.json()).toMatchObject({ error: { code: "org.create_invite_only" } });
+  await t.db.update(schema.users).set({ emailVerified: true }).where(eq(schema.users.email, otherEmail));
+  expect(await me(other)).toMatchObject({ emailVerified: true, canCreateWorkspace: true });
+  expect((await makeWorkspace(other, "Confirmed")).status).toBe(201);
+});
+
+test("owner-only early access requires the confirmed address the operator approved", async () => {
+  const t = await server({ WORKSPACE_CREATION: "owner", ALLOW_SIGNUP: "true" }, { unconfirmedSignUps: true });
+  await signUp(browser(t), "owner@acme.test");
+  const account = browser(t);
+  const approvedEmail = "approved@acme.test";
+  const newEmail = "replacement@acme.test";
+  await signUp(account, approvedEmail);
+  const approval = await operator(t)("POST", "/early-access/invitations", { emails: [approvedEmail] });
+  expect(await approval.json()).toMatchObject({ results: [{ outcome: "allowed" }] });
+  const approved = await me(account);
+  expect(approved).toMatchObject({ emailVerified: false, emailConfirmation: "required", canCreateWorkspace: false });
+  expect(approved).not.toHaveProperty("workspaceCreationBlocked");
+
+  const changed = await account("/api/app/account/email", { json: { newEmail } });
+  expect(await changed.json()).toEqual({ status: "changed", email: newEmail });
+  const unconfirmed = await me(account);
+  expect((await browser(t)(await confirmationLink(t, newEmail))).status).toBe(302);
+  const confirmed = await me(account);
+  const creation = await makeWorkspace(account, "Replacement address");
+
+  expect(creation.status).toBe(403);
+  expect(await creation.json()).toMatchObject({ error: { code: "org.create_invite_only" } });
+  expect(confirmed).toMatchObject({
+    id: approved.id,
+    email: newEmail,
+    emailVerified: true,
+    canCreateWorkspace: false,
+    workspaceCreationBlocked: "owner_only",
+  });
+  expect(unconfirmed).toMatchObject({
+    email: newEmail,
+    emailVerified: false,
+    emailConfirmation: "required",
+    canCreateWorkspace: false,
+    workspaceCreationBlocked: "owner_only",
+  });
+  expect(await t.db.select().from(schema.organizations)).toHaveLength(0);
+});
+
+test("default Cloud creation rejects an unfinished workspace retry after early access is revoked", async () => {
+  const t = await server({ MACHINE_PROVISIONING: "external", PUBLIC_URL: CLOUD });
+  await signUp(cloudBrowser(t), "owner@acme.test");
+  const email = "revoked@acme.test";
+  const access = await invite(t, email);
+  const account = cloudBrowser(t);
+  expect((await signUpWith(account, email, access)).status).toBe(200);
+  const create = (finished?: true) => account("/api/app/organizations", { json: { name: "Workspace", finished } });
+  const made = await create();
+  expect(made.status).toBe(201);
+  expect((await create()).status).toBe(200);
+
+  const allowed = await invitation(t, email);
+  expect((await operator(t)("POST", `/early-access/invitations/${allowed?.id}/revoke`)).status).toBe(200);
+  expect((await me(account)).canCreateWorkspace).toBe(false);
+  const retry = await create(true);
+  expect(retry.status).toBe(403);
+  expect(await retry.json()).toMatchObject({ error: { code: "org.create_invite_only" } });
+  expect(await t.db.select({ onboardedAt: schema.organizations.onboardedAt }).from(schema.organizations)).toEqual([
+    { onboardedAt: null },
+  ]);
+});
+
+test("owner-only creation lets an existing unfinished workspace resume", async () => {
+  const t = await server({ WORKSPACE_CREATION: "owner", ALLOW_SIGNUP: "true" });
+  await signUp(browser(t), "owner@acme.test");
+  const member = browser(t);
+  await signUp(member, "setting-up@acme.test");
+  const { organization } = await createOrganization(
+    t.db,
+    (await me(member)).id,
+    { name: "Unfinished" },
+    {
+      onboarding: true,
+    },
+  );
+  expect((await me(member)).canCreateWorkspace).toBe(false);
+  const retry = await member("/api/app/organizations", { json: { name: "Duplicate" } });
+  expect(retry.status).toBe(200);
+  expect(await retry.json()).toMatchObject({ organization: { id: organization.id } });
+  expect(await t.db.select().from(schema.organizations)).toHaveLength(1);
+});
+
+test("owner deletion warns before confirmation and workspace ownership does not confer installation ownership", async () => {
+  const t = await server({ WORKSPACE_CREATION: "owner", ALLOW_SIGNUP: "true" });
+  const owner = browser(t);
+  await signUp(owner, "owner@acme.test");
+  const ownerId = (await me(owner)).id;
+  const made = await makeWorkspace(owner, "Shared");
+  expect(made.status).toBe(201);
+  const { organization } = (await made.json()) as { organization: { id: string } };
+  const successor = await joinByInvitation(t, owner, organization.id, "successor@acme.test");
+  const successorId = (await me(successor)).id;
+  const promoted = await owner(`/api/app/organizations/${organization.id}/members/${successorId}`, {
+    method: "PATCH",
+    json: { role: "owner" },
+  });
+  expect(promoted.status).toBe(204);
+  expect((await me(successor)).canCreateWorkspace).toBe(false);
+  const preview = await owner("/api/app/account/deletion");
+  expect(preview.status).toBe(200);
+  expect(await preview.json()).toMatchObject({ serverOwner: true, workspaceCreationRestricted: true, soleOwner: [] });
+  expect(await (await successor("/api/app/account/deletion")).json()).not.toHaveProperty("workspaceCreationRestricted");
+  expect(await deleteAccount(t.db, ownerId)).toBe(true);
+  expect(await pinnedOwner(t.db)).toBe(ownerId);
+  expect(await me(successor)).toMatchObject({ canCreateWorkspace: false, workspaceCreationBlocked: "owner_only" });
+  expect((await makeWorkspace(successor, "Another")).status).toBe(403);
+  expect(await deleteAccount(t.db, successorId)).toBe(true);
+  const next = browser(t);
+  await signUp(next, "new-owner@acme.test");
+  expect(await pinnedOwner(t.db)).toBe((await me(next)).id);
+  expect((await makeWorkspace(next, "New installation workspace")).status).toBe(201);
+});
+
+for (const open of ["env", "live"] as const) {
+  test(`owner-only workspace creation while sign-up is open via ${open}`, async () => {
+    const t = await server({ WORKSPACE_CREATION: "owner", ...(open === "env" ? { ALLOW_SIGNUP: "true" } : {}) });
+    await signUp(browser(t), "owner@acme.test");
+    if (open === "live") expect((await operator(t)("PUT", "/signup", { mode: "open" })).status).toBe(200);
+    const member = browser(t);
+    expect((await signUpWith(member, "member@acme.test")).status).toBe(200);
+    expect((await me(member)).canCreateWorkspace).toBe(false);
+    const res = await makeWorkspace(member, "Another");
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ error: { code: "org.create_invite_only" } });
+  });
+}
 
 /** GitHub as the provider: its token and its user, with the address `email`, verified or not. */
 function fakeGithub(email: string, verified: boolean): typeof fetch {

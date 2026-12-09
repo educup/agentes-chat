@@ -1,0 +1,3 @@
+-- deploy-safe: only this migration builds the index, so this drops an invalid build left after an interrupted migration
+DROP INDEX CONCURRENTLY IF EXISTS "search_documents_legacy_messages_idx";--> statement-breakpoint
+CREATE INDEX CONCURRENTLY "search_documents_legacy_messages_idx" ON "search_documents" USING btree ("source_id") WHERE "search_documents"."kind" = 'message' and "search_documents"."legacy_indexer" is true;

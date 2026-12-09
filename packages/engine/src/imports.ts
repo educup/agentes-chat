@@ -1,5 +1,6 @@
 import type { BlobStore, BlobStoreResolver, PubSub, RateLimiter } from "@agenteschat/adapters";
 import { and, type Database, eq, inArray, isNull, like, or, schema, sql } from "@agenteschat/db";
+import { EVERYONE_WORDS } from "@agenteschat/i18n/everyone";
 import { isCustomModel, isKnownModel, isOpenRouterModel } from "@agenteschat/providers";
 import { ROUTINE_PROMPT_MAX } from "@agenteschat/tokens/routines";
 import { driveFolder, isIdHandle, isSecretFile } from "@agenteschat/ui/names";
@@ -740,6 +741,7 @@ export async function loadImportState(
       }),
     ),
     handles: new Set([
+      ...EVERYONE_WORDS,
       ...agentRows.flatMap((a) => [a.handle, ...a.previousHandles]),
       ...people.flatMap((p) => (p.handle ? [p.handle] : [])),
     ]),

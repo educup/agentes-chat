@@ -16,6 +16,7 @@ import {
   type ControlReplies,
   type ControlRequest,
 } from "@agenteschat/adapters/runner-control";
+import { brand } from "@agenteschat/i18n/brand";
 
 export type HelloLine = Extract<ControlOut, { type: "hello" }>;
 
@@ -156,7 +157,7 @@ export class ControlClient {
       if (p.homeId !== homeId) continue;
       this.pending.delete(id);
       this.clearTimer(p.timer);
-      p.reject(new ControlError("closed", "agentes.chat stopped on this computer"));
+      p.reject(new ControlError("closed", `${brand.name} stopped on this computer`));
     }
   }
 

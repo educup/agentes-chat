@@ -1,11 +1,13 @@
 import { type AgentBrainInput, type BrainKind, type BrainScope, keys, useApi } from "@agenteschat/client";
 import {
+  EFFORT_UNAVAILABLE,
   type EffortChoice,
   type EffortLevel,
   effortChoiceOf,
   effortChoices,
   effortTextOf,
   effortToSave,
+  type ModelEfforts,
 } from "@agenteschat/client/lib/brain-advanced";
 import { AUTO } from "@agenteschat/client/lib/providers";
 import { useQueryClient } from "@tanstack/react-query";
@@ -18,8 +20,8 @@ import { pickOne } from "../shared/PickerSheet";
 /**
  * Esforço, the same control in every place that sets it (the one AI choice, the model list's dock, the advanced
  * screen), as the web's select: one row at one height whatever the model takes, opening its choices in the app's
- * sheet. Automático leads on a plan whatever the model, the model's own default on a key; a model that takes no level
- * and an automatic model leave it in place, read-only. What the choice means is behind its ⓘ.
+ * sheet. The model's own default is available on a key or Codex. An automatic model leaves it read-only.
+ * What the choice means is behind its ⓘ.
  */
 export function EffortRow({
   value,
@@ -31,41 +33,43 @@ export function EffortRow({
 }: {
   /** As stored: a level, `auto`, or null. */
   value: string | null | undefined;
-  onChange: (effort: EffortLevel | typeof AUTO) => void;
+  onChange: (effort: EffortLevel | typeof AUTO | null) => void;
   /** The levels the model takes (`effortLevelsFor`), lowest first. */
-  levels: readonly EffortLevel[];
+  levels: ModelEfforts;
   kind?: BrainKind | undefined;
   autoModel?: boolean;
   disabled?: boolean;
 }) {
   const { t } = useTranslation();
   const label = t("agentPage.work.brain.effort");
-  const choices = effortChoices(kind, autoModel, levels);
+  const choices = effortChoices(kind, autoModel, levels, value);
   const shown = effortChoiceOf(kind, autoModel, levels, value);
   const name = (c: EffortChoice | null) => t(`agentPage.work.brain.efforts.${c || "none"}`);
-  const help =
-    shown === AUTO && !autoModel
+  const unavailable = shown === EFFORT_UNAVAILABLE;
+  const help = unavailable
+    ? undefined
+    : shown === AUTO && !autoModel
       ? t("aiChoice.autoEffort")
       : t(`agentPage.work.brain.effortText.${shown === AUTO ? "auto" : effortTextOf(kind, shown || null)}`);
   const open = async () => {
     const picked = await pickOne({
       title: label,
       options: choices.map((c) => ({ key: c || NONE, label: name(c) })),
-      value: shown === null ? null : shown || NONE,
+      value: unavailable || shown === null ? null : shown || NONE,
       lit: true,
     });
     if (picked === null) return;
     const c = (picked === NONE ? "" : picked) as EffortChoice;
     // Against what shows: a stored level the model doesn't take shows as the one under it, which then saves.
-    if (c !== shown) onChange(effortToSave(c));
+    if (c !== shown) onChange(effortToSave(c, kind));
   };
   return (
     <GroupedRow
       label={label}
-      value={name(shown)}
-      hint={{ name: t("common.about", { label }), text: help }}
+      value={unavailable ? t("brain.foot.unavailable") : name(shown)}
+      {...(help ? { hint: { name: t("common.about", { label }), text: help } } : {})}
       menu
-      disabled={disabled || choices.length < 2}
+      disabled={disabled || (choices.length < 2 && !unavailable)}
       onPress={() => void open()}
     />
   );
@@ -91,9 +95,9 @@ export function useBrainChoice<V>(agentId: string, saved: V, input: (value: V) =
   const api = useApi();
   const qc = useQueryClient();
   const toast = useToast();
-  const [draft, setDraft] = useState<V | null>(null);
+  const [draft, setDraft] = useState<{ value: V } | null>(null);
   const sending = useRef(false);
-  const next = useRef<V | null>(null);
+  const next = useRef<{ value: V } | null>(null);
   const send = async (value: V) => {
     sending.current = true;
     try {
@@ -107,15 +111,16 @@ export function useBrainChoice<V>(agentId: string, saved: V, input: (value: V) =
     sending.current = false;
     const queued = next.current;
     next.current = null;
-    if (queued !== null) return void send(queued);
+    if (queued !== null) return void send(queued.value);
     setDraft(null);
     for (const key of [keys.agentBrain(orgId, agentId), keys.agents(orgId)])
       void qc.invalidateQueries({ queryKey: key });
   };
   const change = (value: V) => {
-    setDraft(value);
-    if (sending.current) next.current = value;
+    const pending = { value };
+    setDraft(pending);
+    if (sending.current) next.current = pending;
     else void send(value);
   };
-  return { value: draft ?? saved, change };
+  return { value: draft ? draft.value : saved, change };
 }
