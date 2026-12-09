@@ -401,6 +401,11 @@ const KNOWN = {
   human_check_blocked: "errors.humanCheckBlocked",
   // TypeSafe refused the key pasted for Jev: said under its field, nothing kept.
   jev_key_invalid: "jev.steps.invalid",
+  jev_gateway_check_unavailable: "jev.gateway.checkUnavailable",
+  jev_gateway_key_invalid: "jev.gateway.invalid",
+  jev_model_invalid: "jev.gateway.modelInvalid",
+  jev_model_refused: "jev.gateway.modelRefused",
+  jev_models_unavailable: "jev.gateway.modelsUnavailable",
   // GIPHY refused the key pasted for GIFs (ADR 0091): said under its field, nothing kept.
   gif_key_invalid: "settings.media.giphy.invalid",
   // A key's test call on save: nothing kept (`keyRefusal` adds the provider's words and where to fix it).

@@ -773,6 +773,16 @@ export const useJevKey = () => {
   return useQuery({ queryKey: keys.jev, queryFn: () => api.system.jev() });
 };
 
+export const useJevDecisionModels = (enabled = true) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.jevDecisionModels,
+    queryFn: () => api.system.jevDecisionModels(),
+    staleTime: 60 * 60_000,
+    enabled,
+  });
+};
+
 function useJevChange<T>(change: (api: ApiClient, input: T) => Promise<JevKey>, silent = false) {
   const api = useApi();
   const qc = useQueryClient();
@@ -788,7 +798,7 @@ function useJevChange<T>(change: (api: ApiClient, input: T) => Promise<JevKey>, 
   });
 }
 export const useSaveJevKey = () => useJevChange((api, input: JevKeyInput) => api.system.saveJev(input), true);
-export const useCheckJevKey = () => useJevChange<void>((api) => api.system.checkJev());
+export const useCheckJevKey = () => useJevChange<void>((api) => api.system.checkJev(), true);
 export const useRemoveJevKey = () => useJevChange<void>((api) => api.system.removeJev());
 
 /** The installation's GIPHY key (ADR 0091): `null` for everyone but its owner on a self-hosted server. */

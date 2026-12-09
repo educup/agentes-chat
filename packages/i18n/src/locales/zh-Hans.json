@@ -19,6 +19,7 @@
     "nextMonth": "下个月",
     "chooseDate": "选择日期",
     "cancel": "取消",
+    "edit": "编辑",
     "save": "保存",
     "back": "返回",
     "continue": "继续",
@@ -11241,7 +11242,7 @@
   },
   "jev": {
     "title": "Jev",
-    "about": "TypeSafe 推出的快速模型，专为快速决策而生。agentes.chat 会问它一些小问题，比如该由谁来回复。费用直接付给 TypeSafe，或以同样的价格通过 OpenRouter 支付。",
+    "about": "agentes.chat 使用决策模型处理简单问题，例如判断该由谁回复。",
     "lead": "帮你的智能体像团队一样协作。",
     "how": "Jev 如何工作",
     "why": {
@@ -11306,6 +11307,18 @@
         "no_credit": "在 OpenRouter 充值后，Jev 会自动恢复。",
         "envInvalid": "OpenRouter 不接受这个密钥。请在此服务器的设置中更改（`TYPESAFE_API_KEY`）。"
       }
+    },
+    "gateway": {
+      "key": "网关密钥",
+      "model": "决策模型",
+      "fallback": "备用模型 {{position}}",
+      "addFallback": "添加备用模型",
+      "invalid": "Vercel AI Gateway 拒绝了此密钥。",
+      "checkUnavailable": "无法验证密钥，请重试。",
+      "noCredit": "请在 Vercel AI Gateway 中充值。",
+      "modelInvalid": "请从列表中选择不同的决策模型。",
+      "modelRefused": "网关无法运行此决策模型。",
+      "modelsUnavailable": "无法加载决策模型，请重试。"
     },
     "remove": {
       "title": "移除 Jev 密钥？",

@@ -42,6 +42,13 @@ export function formatUsd(locale: string, value: number) {
   return formatMoneyUsd(locale, value);
 }
 
+/** Shared by the web and phone Jev cards. An empty month has no usage line. */
+export function jevMonthText(t: TFunction, locale: string, month: { decisions: number; costUsd: number }) {
+  return month.decisions > 0
+    ? t("jev.month", { count: month.decisions, cost: formatUsd(locale, month.costUsd) })
+    : null;
+}
+
 /** "$10", "US$ 12,50": a budget's dollars, whole amounts without cents, as the language writes them. */
 export const formatBudgetUsd = (locale: string, n: number) =>
   numberFormat(locale, {

@@ -19,6 +19,7 @@
     "nextMonth": "Volgende maand",
     "chooseDate": "Kies een datum",
     "cancel": "Annuleren",
+    "edit": "Bewerken",
     "save": "Opslaan",
     "back": "Terug",
     "continue": "Doorgaan",
@@ -11729,7 +11730,7 @@
   },
   "jev": {
     "title": "Jev",
-    "about": "Een snel model van TypeSafe, gemaakt voor snelle beslissingen. agentes.chat stelt het kleine vragen, zoals wie moet antwoorden. Je betaalt TypeSafe rechtstreeks, of via OpenRouter voor dezelfde prijs.",
+    "about": "agentes.chat gebruikt beslismodellen voor korte vragen, zoals wie er moet antwoorden.",
     "lead": "Helpt je agents samen te werken als team.",
     "how": "Hoe Jev werkt",
     "why": {
@@ -11795,6 +11796,18 @@
         "no_credit": "Voeg tegoed toe bij OpenRouter. Jev gaat vanzelf weer verder.",
         "envInvalid": "OpenRouter heeft deze sleutel niet geaccepteerd. Wijzig hem in de instellingen van deze server (`TYPESAFE_API_KEY`)."
       }
+    },
+    "gateway": {
+      "key": "Gatewaysleutel",
+      "model": "Beslismodel",
+      "fallback": "Reservemodel {{position}}",
+      "addFallback": "Reservemodel toevoegen",
+      "invalid": "Vercel AI Gateway heeft deze sleutel geweigerd.",
+      "checkUnavailable": "De sleutel kon niet worden gecontroleerd. Probeer het opnieuw.",
+      "noCredit": "Voeg tegoed toe bij Vercel AI Gateway.",
+      "modelInvalid": "Kies verschillende beslismodellen uit de lijst.",
+      "modelRefused": "De gateway kon dit model niet uitvoeren.",
+      "modelsUnavailable": "De modellen zijn niet geladen. Probeer het opnieuw."
     },
     "remove": {
       "title": "De Jev-sleutel verwijderen?",

@@ -30,6 +30,7 @@ export const en = {
     nextMonth: "Next month",
     chooseDate: "Choose a date",
     cancel: "Cancel",
+    edit: "Edit",
     save: "Save",
     back: "Back",
     continue: "Continue",
@@ -12494,8 +12495,7 @@ export const en = {
   },
   jev: {
     title: "Jev",
-    about:
-      "A fast model by TypeSafe, made for quick decisions. agentes.chat asks it small questions, like who should answer. You pay TypeSafe directly, or through OpenRouter at the same price.",
+    about: "agentes.chat uses decision models to answer small questions, like who should reply.",
     lead: "Helps your agents work as a team.",
     how: "How Jev works",
     why: {
@@ -12565,6 +12565,18 @@ export const en = {
         no_credit: "Add credit at OpenRouter. Jev resumes by itself.",
         envInvalid: "OpenRouter didn't accept this key. Change it in this server's settings (`TYPESAFE_API_KEY`).",
       },
+    },
+    gateway: {
+      key: "Gateway key",
+      model: "Decision model",
+      fallback: "Fallback {{position}}",
+      addFallback: "Add fallback",
+      invalid: "Vercel AI Gateway refused this key.",
+      checkUnavailable: "Couldn't verify the gateway key. Try again.",
+      noCredit: "Add credit at Vercel AI Gateway.",
+      modelInvalid: "Select distinct models from the decision model list.",
+      modelRefused: "The gateway couldn't run this decision model.",
+      modelsUnavailable: "Couldn't load decision models. Try again.",
     },
     remove: {
       title: "Remove the Jev key?",

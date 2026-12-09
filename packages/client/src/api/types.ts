@@ -112,7 +112,8 @@ export interface JevKey {
   /** `env`: `TYPESAFE_API_KEY`, read-only here. `settings`: added in Settings. Null: none. */
   source: "env" | "settings" | null;
   /** Who the key is from: Jev called and paid through TypeSafe, or through OpenRouter. Null: no key. */
-  via: "typesafe" | "openrouter" | null;
+  via: "typesafe" | "openrouter" | "vercel" | null;
+  gateway?: { model: string; fallbacks: string[] };
   /** The key's last 4 characters (the key itself is never returned). */
   hint: string | null;
   /** What its owner can fix: TypeSafe or OpenRouter refused the key, or its account is out of credit. Else `ok`. */
@@ -122,7 +123,21 @@ export interface JevKey {
 }
 
 /** Jev's key to save: one pasted (TypeSafe's or OpenRouter's), or the workspace's own OpenRouter key. */
-export type JevKeyInput = string | { orgId: string; credentialId: string };
+export type JevKeyInput =
+  | string
+  | { orgId: string; credentialId: string }
+  | { via: "vercel"; apiKey?: string; model: string; fallbacks: string[] };
+
+export const JEV_GATEWAY_NAME = "Vercel AI Gateway";
+export const JEV_GATEWAY_KEYS_URL =
+  "https://vercel.com/d?title=AI+Gateway+API+Keys&to=/%5Bteam%5D/~/ai-gateway/api-keys";
+export const JEV_GATEWAY_MAX_FALLBACKS = 8;
+
+export interface JevDecisionModel {
+  id: string;
+  name: string;
+  images: boolean;
+}
 
 /**
  * The installation's GIPHY key, for its pinned owner on a server that isn't agentes.chat's own (`GET

@@ -19,6 +19,7 @@
     "nextMonth": "Bulan berikutnya",
     "chooseDate": "Pilih tanggal",
     "cancel": "Batal",
+    "edit": "Ubah",
     "save": "Simpan",
     "back": "Kembali",
     "continue": "Lanjutkan",
@@ -11254,7 +11255,7 @@
   },
   "jev": {
     "title": "Jev",
-    "about": "Model cepat dari TypeSafe, dibuat untuk keputusan cepat. agentes.chat mengajukan pertanyaan kecil padanya, seperti siapa yang sebaiknya menjawab. Kamu membayar langsung ke TypeSafe, atau lewat OpenRouter dengan harga yang sama.",
+    "about": "agentes.chat memakai model keputusan untuk menjawab pertanyaan singkat, seperti siapa yang perlu membalas.",
     "lead": "Membantu agen-agenmu bekerja sebagai tim.",
     "how": "Cara kerja Jev",
     "why": {
@@ -11319,6 +11320,18 @@
         "no_credit": "Tambahkan saldo di OpenRouter. Jev lanjut dengan sendirinya.",
         "envInvalid": "OpenRouter tidak menerima kunci ini. Ubah di pengaturan server ini (`TYPESAFE_API_KEY`)."
       }
+    },
+    "gateway": {
+      "key": "Kunci gateway",
+      "model": "Model keputusan",
+      "fallback": "Cadangan {{position}}",
+      "addFallback": "Tambah model cadangan",
+      "invalid": "Vercel AI Gateway menolak kunci ini.",
+      "checkUnavailable": "Kunci tidak dapat diverifikasi. Coba lagi.",
+      "noCredit": "Tambahkan kredit di Vercel AI Gateway.",
+      "modelInvalid": "Pilih model keputusan yang berbeda dari daftar.",
+      "modelRefused": "Gateway tidak dapat menjalankan model ini.",
+      "modelsUnavailable": "Model tidak dapat dimuat. Coba lagi."
     },
     "remove": {
       "title": "Hapus kunci Jev?",

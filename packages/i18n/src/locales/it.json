@@ -19,6 +19,7 @@
     "nextMonth": "Mese successivo",
     "chooseDate": "Scegli una data",
     "cancel": "Annulla",
+    "edit": "Modifica",
     "save": "Salva",
     "back": "Indietro",
     "continue": "Continua",
@@ -12147,7 +12148,7 @@
   },
   "jev": {
     "title": "Jev",
-    "about": "Un modello veloce di TypeSafe, pensato per decisioni rapide. agentes.chat gli fa piccole domande, come chi deve rispondere. Paghi TypeSafe direttamente, oppure tramite OpenRouter allo stesso prezzo.",
+    "about": "agentes.chat usa modelli decisionali per rispondere a piccole domande, per esempio chi deve rispondere.",
     "lead": "Aiuta i tuoi agenti a lavorare in team.",
     "how": "Come funziona Jev",
     "why": {
@@ -12214,6 +12215,18 @@
         "no_credit": "Aggiungi credito su OpenRouter. Jev riparte da solo.",
         "envInvalid": "OpenRouter non ha accettato questa chiave. Cambiala nelle impostazioni di questo server (`TYPESAFE_API_KEY`)."
       }
+    },
+    "gateway": {
+      "key": "Chiave del gateway",
+      "model": "Modello decisionale",
+      "fallback": "Modello di riserva {{position}}",
+      "addFallback": "Aggiungi modello di riserva",
+      "invalid": "Vercel AI Gateway ha rifiutato questa chiave.",
+      "checkUnavailable": "Impossibile verificare la chiave. Riprova.",
+      "noCredit": "Aggiungi credito su Vercel AI Gateway.",
+      "modelInvalid": "Scegli modelli decisionali distinti dall’elenco.",
+      "modelRefused": "Il gateway non ha potuto eseguire questo modello.",
+      "modelsUnavailable": "Impossibile caricare i modelli. Riprova."
     },
     "remove": {
       "title": "Rimuovere la chiave di Jev?",
