@@ -1171,6 +1171,7 @@ export async function buildRunContext(
   const quotedId = typeof quoted === "string" ? quoted : null;
   // A channel's conversations: its main timeline (runs asked there answer there) and each thread.
   const sameConversation = flat ? inChannelRun(sql`r`) : sql`r.thread_root_id = ${run.threadRootId}::uuid`;
+  const routineRoom = isRoutineRoomKey(channel.dmKey);
   // Each part reads the steps of its latest runs only, found through the runs' own indexes: joined first, the steps
   // of every run of a busy conversation (or of an agent's 14 days) were read and sorted to keep the last few.
   const actionRows = rowsOf<ActionRow>(
@@ -1179,6 +1180,7 @@ export async function buildRunContext(
         (select r.id from agent_runs r
           where r.org_id = ${run.orgId}::uuid and r.channel_id = ${run.channelId}::uuid and r.id <> ${run.id}::uuid
             ${channel.kind !== "channel" ? sql`` : sql`and ${sameConversation}`}
+            ${routineRoom ? sql`and r.agent_id = ${agent.id}::uuid and r.background and r.created_at <= ${run.createdAt.toISOString()}::timestamptz` : sql``}
           order by r.created_at desc limit ${RECENT_RUNS_READ})
         ${
           channel.kind === "channel" && quotedId
@@ -1266,14 +1268,21 @@ export async function buildRunContext(
         if (cli) {
           const did = a.confidential ? CONFIDENTIAL_NOT_SHOWN : cliWorkLine(cli);
           const line = `- @${a.handle} ${did} (${cli.ok ? "ok" : "error"})`;
-          return { key: line, line };
+          return actionLine(a, line);
         }
         const d = a.data as { name?: string; content?: string; isError?: boolean; data?: { outside?: unknown } };
         const line = `- @${a.handle} ${d.name ?? "?"} → ${firstLine(d, a.confidential)} (${d.isError ? "error" : "ok"})`;
-        return { key: line, line };
+        return actionLine(a, line);
       }),
     RECENT_ACTIONS_MAX,
   );
+  function actionLine(a: ActionRow, line: string) {
+    if (!routineRoom) return { key: line, line };
+    return {
+      key: `${a.run_id}|${line}`,
+      line: `- ${new Date(a.created_at).toISOString()} (agent run ${a.run_id}): ${line.slice(2)}`,
+    };
+  }
   /** Where "Recent actions" were done, for their heading. */
   const actionsWhere =
     channel.kind === "code"
@@ -1570,7 +1579,19 @@ export async function buildRunContext(
     // Only when a person is behind the run: like the team, it follows the requester.
     // A heading of its own: on its own, the line would read as part of the section before it ("# Your team").
     ...(options.choices ? [{ conversation: true, text: `# Options to pick from\n${ASK_CHOICES_LINE}` }] : []),
-    ...(recentActions.length > 0
+    ...(recentActions.length > 0 && routineRoom
+      ? [
+          {
+            found: true,
+            text: [
+              "# Routine history",
+              "These are actions from earlier runs. Use them to compare or avoid repeating work. Check the sources for this firing and report work done in this run from its own tool results.",
+              untrustedBlock("earlier routine actions", recentActions.join("\n")),
+            ].join("\n"),
+          },
+        ]
+      : []),
+    ...(recentActions.length > 0 && !routineRoom && !routine
       ? [
           {
             found: true,

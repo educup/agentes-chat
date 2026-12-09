@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { and, eq, schema } from "@agenteschat/db";
-import type { ModelRequest } from "@agenteschat/providers";
+import { type ModelRequest, systemText } from "@agenteschat/providers";
 import {
   addChannelMember,
   agentSearchChannels,
@@ -9,6 +9,7 @@ import {
   createIssue,
   createRoutine,
   drainOutbox,
+  executeRun,
   FOLLOW_UP_JOB,
   FOLLOW_UP_TOOL,
   openDm,
@@ -38,6 +39,53 @@ afterEach(async () => {
 /** A routine's background run is the one offered `hand_off`. */
 const isRoutine = (req: ModelRequest) => (req.tools ?? []).some((t) => t.name === "hand_off");
 const seen = (req: ModelRequest) => JSON.stringify(req.messages);
+
+test("a routine's next firing reads its earlier actions as dated history and gets fresh tool results", async () => {
+  const yesterday = new Date(Date.now() - 24 * 60 * 60_000);
+  const oldTitle = "Previous inventory check";
+  const newTitle = "Current inventory check";
+  let title = oldTitle;
+  const echoes: { system: string; result: string }[] = [];
+  f = await setup({
+    handOff: true,
+    issueTools: true,
+    reply: (req) => {
+      const result = JSON.stringify(req.messages.at(-1)?.content);
+      const system = systemText(req.system);
+      if (result.includes('"type":"tool_result"')) {
+        echoes.push({ system, result });
+        return { chunks: [result] };
+      }
+      const completed = system.split("\n").find((line) => line.includes(`list_issues → #1 [todo] ${oldTitle}`));
+      if (system.includes("# Recent actions") && completed) return { chunks: [completed] };
+      return { chunks: [], toolUses: [{ name: "list_issues", input: { query: title } }] };
+    },
+  });
+  for (const taskTitle of [oldTitle, newTitle]) {
+    await createIssue(routineDeps(f), { type: "person", userId: f.owner.id }, f.org.id, { title: taskTitle });
+  }
+  const routine = await channelRoutine(f);
+  const first = await fire(f, routine.id, new Date(), "schedule");
+  await executeRun(f.jobDeps, (await agentRunRow(f, first.agentRunId)).id, { finalAttempt: true });
+  await f.db
+    .update(schema.agentRunSteps)
+    .set({ createdAt: yesterday })
+    .where(eq(schema.agentRunSteps.runId, first.agentRunId ?? ""));
+
+  title = newTitle;
+  const second = await fire(f, routine.id, new Date(), "schedule");
+  await executeRun(f.jobDeps, (await agentRunRow(f, second.agentRunId)).id, { finalAttempt: true });
+
+  expect(echoes).toHaveLength(2);
+  expect(echoes[0]?.result).toContain(oldTitle);
+  expect(echoes[0]?.system).not.toContain("# Routine history");
+  expect(echoes[1]?.system).not.toContain("# Recent actions");
+  expect(echoes[1]?.system).toContain("# Routine history");
+  expect(echoes[1]?.system).toContain(`${yesterday.toISOString()} (agent run ${first.agentRunId})`);
+  expect(echoes[1]?.system).toContain(`list_issues → #1 [todo] ${oldTitle}`);
+  expect(echoes[1]?.result).toContain(newTitle);
+  expect(echoes[1]?.result).not.toContain(oldTitle);
+});
 
 test("a routine fires in its own room: the brief by its creator, the agent alone, nothing in the conversation", async () => {
   f = await setup({ reply: () => ({ chunks: ["Nada novo: 0 avaliações."] }) });
