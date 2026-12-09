@@ -2,7 +2,7 @@ import type { PubSub } from "@agenteschat/adapters";
 import { and, type Database, desc, eq, gt, gte, inArray, ne, schema, sql } from "@agenteschat/db";
 import { planCheckedAt } from "@agenteschat/ui/plan-state";
 import { accountDisplayName, accountNameColumns } from "./ai-accounts/name";
-import { managesAgent, ownsAgent, REACH_COLUMNS } from "./audience";
+import { managesAgent, ownsAgent, personalActivityVisibleSql, REACH_COLUMNS, seesAgentActivity } from "./audience";
 import { cancelRun, mayStopRun, runRequester } from "./cancel";
 import { writtenSince } from "./catch-up";
 import { ANSWER_ANYWAY_MS, type ClosedNote } from "./catch-up-triage";
@@ -94,7 +94,7 @@ export async function usageQueue(db: Database, viewerId: string, orgId: string, 
     .select({ id: agents.id, ...REACH_COLUMNS })
     .from(agents)
     .where(and(eq(agents.orgId, orgId), eq(agents.id, agentId)));
-  if (!agent) throw new NotFoundError("Agent not found");
+  if (!agent || !seesAgentActivity(agent, viewerId)) throw new NotFoundError("Agent not found");
   const runs = await db
     .select({
       run: agentRuns,
@@ -222,6 +222,7 @@ export async function usageQueue(db: Database, viewerId: string, orgId: string, 
             eq(agentRuns.orgId, orgId),
             eq(agentRuns.status, "waiting_input"),
             ne(agentRuns.agentId, agentId),
+            personalActivityVisibleSql(orgId, sql`${agentRuns.agentId}`, viewerId),
             inArray(sql<string>`${runState}->'waitingForBrain'->>'waitKey'`, keys),
           ),
         )

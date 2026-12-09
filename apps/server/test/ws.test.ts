@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { listenResumedTopic, orgTopic } from "@agenteschat/adapters";
-import { schema } from "@agenteschat/db";
+import { eq, schema } from "@agenteschat/db";
+import {
+  type ChannelEvent,
+  insertMessage,
+  messageView,
+  publishChannelEvent,
+  publishMessageCreated,
+} from "@agenteschat/engine";
 import { createLogger } from "../src/logger";
 import {
   authorizeSubscription,
@@ -96,6 +103,95 @@ test("upgrade requires a session, our Origin and org membership", async () => {
   const stranger = browser(t);
   await signUp(stranger, "stranger@example.com");
   expect(await upgradeStatus(wsUrl(orgId), { origin: ORIGIN, cookie: stranger.cookie() })).toBe(403);
+});
+
+test("channel sockets deliver personal work details only to the owner and still deliver the shared reply", async () => {
+  const owner = browser(t);
+  await signUp(owner, "owner@example.com");
+  const { orgId, channelId, agentId } = await seedOrg(owner);
+  const peer = await joinByInvitation(t, owner, orgId, "peer@example.com", { role: "admin" });
+  const path = `/api/app/organizations/${orgId}`;
+  const made = await owner(`${path}/agents`, { json: { name: "Dot", handle: "dot", scope: "personal" } });
+  expect(made.status).toBe(201);
+  const { id } = (await made.json()) as { id: string };
+  const [agent] = await t.db.select().from(schema.agents).where(eq(schema.agents.id, id));
+  if (!agent?.ownerUserId) throw new Error("Expected a personal agent");
+  const root = await insertMessage(t.db, {
+    orgId,
+    channelId,
+    author: { type: "person", userId: agent.ownerUserId },
+    body: "Try it",
+  });
+  const [run] = await t.db
+    .insert(schema.agentRuns)
+    .values({
+      orgId,
+      channelId,
+      agentId: id,
+      threadRootId: root.id,
+      triggerMessageId: root.id,
+      trigger: "mention",
+      hop: 1,
+    })
+    .returning({ id: schema.agentRuns.id });
+  if (!run) throw new Error("Expected a personal run");
+  const p = { channelId, threadId: root.id, agentId: id, runId: run.id };
+  const details: ChannelEvent[] = [
+    { ...p, type: "agent.run", status: "failed", error: "private run error" },
+    { ...p, type: "agent.run.read", messageIds: [root.id] },
+    { ...p, type: "agent.run.delivered", messageIds: [root.id] },
+    { ...p, type: "agent.run.redispatched", messageIds: [root.id], newRunId: crypto.randomUUID() },
+    { ...p, type: "agent.run.released", messageId: root.id },
+    { ...p, type: "agent.run.steered", messageId: root.id, now: true },
+    { ...p, type: "agent.run.wait_message", messageId: root.id, waitKind: "approval", outcome: "held" },
+    { ...p, type: "agent.passed" },
+    { ...p, type: "agent.thinking", runId: null },
+    { ...p, type: "agent.tool", tool: "command", said: "private narration", command: "private command" },
+    { ...p, type: "agent.tool.output", stream: "stdout", text: "private output" },
+    { ...p, type: "agent.tool.progress", toolUseId: "private-tool", progress: { kind: "agent", calls: 2 } },
+    { ...p, type: "agent.step", tool: "command", said: "private step" },
+    { ...p, type: "agent.intent", text: "private intent" },
+    { ...p, type: "agent.phase", phase: "code" },
+    { ...p, type: "agent.consulting", consultedAgentId: agentId },
+    { ...p, type: "agent.consulted", consultedAgentId: agentId, status: "answered" },
+    { ...p, type: "agent.consulted", agentId, consultedAgentId: id, status: "answered", goesOn: false },
+    { channelId, threadId: root.id, runId: run.id, type: "agent.consultation", consultationId: crypto.randomUUID() },
+  ];
+  const reply = await insertMessage(t.db, {
+    orgId,
+    channelId,
+    threadId: root.id,
+    author: { type: "agent", agentId: id, runId: run.id, hop: 1 },
+    body: "Visible reply",
+  });
+  const mine = connect(wsUrl(orgId), { origin: ORIGIN, cookie: owner.cookie() });
+  const other = connect(wsUrl(orgId), { origin: ORIGIN, cookie: peer.cookie() });
+  try {
+    await Promise.all(
+      [mine, other].map(async (client) => {
+        await client.next((frame) => frame.type === "ready");
+        client.send({ type: "subscribe", channelId });
+        await client.next((frame) => frame.type === "subscribed");
+      }),
+    );
+    for (const detail of details) await publishChannelEvent(t.adapters.pubsub, detail);
+    // This arrives after the work events on each subscribed socket.
+    await publishMessageCreated(t.adapters.pubsub, messageView(reply));
+    const received = (client: typeof mine) =>
+      client.next((frame) => (frame.event as { messageId?: string } | undefined)?.messageId === reply.id);
+    expect(await received(mine)).toMatchObject({ event: { message: { body: "Visible reply", agentRunId: run.id } } });
+    expect(await received(other)).toMatchObject({ event: { message: { body: "Visible reply", agentRunId: null } } });
+    for (const detail of details) {
+      expect(mine.frames).toContainEqual(expect.objectContaining({ event: expect.objectContaining(detail) }));
+      expect(other.frames).not.toContainEqual(expect.objectContaining({ event: expect.objectContaining(detail) }));
+    }
+    expect(JSON.stringify(other.frames)).not.toContain(run.id);
+    for (const datum of ["private narration", "private command", "private output", "private step", "private intent"])
+      expect(JSON.stringify(other.frames)).not.toContain(datum);
+  } finally {
+    mine.ws.close();
+    other.ws.close();
+  }
 });
 
 test("revoked signed cookies cannot open a new realtime socket", async () => {

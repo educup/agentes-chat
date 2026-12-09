@@ -1,4 +1,5 @@
 import { COMPOSED_HANDLER } from "hono/utils/constants";
+import { createLogger } from "../src/logger";
 import { createOperatorApp } from "../src/operator/app";
 import { createSurfaceApp } from "../src/surface/app";
 import { connectApp, mcp } from "./ai-apps";
@@ -46,7 +47,7 @@ export async function registeredPersonalSurfaces(): Promise<RegisteredSurface[]>
   const t = await createTestServer();
   try {
     const operator = createOperatorApp(
-      { db: t.db, config: t.config, version: "test", log: t.services.log },
+      { db: t.db, config: t.config, version: "test", log: t.services.log ?? createLogger("error") },
       "operator-inventory",
     );
     const bridge = createSurfaceApp(t.services, "surface-inventory", "test");

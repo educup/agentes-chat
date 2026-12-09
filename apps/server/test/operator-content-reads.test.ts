@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { type Database, eq, schema, sql } from "@agenteschat/db";
-import { addRunStep, insertMessage, markThreadConfidential, openDm } from "@agenteschat/engine";
+import { addRunStep, insertMessage, markThreadConfidential, openDm, recordAudit } from "@agenteschat/engine";
 import { createLogger } from "../src/logger";
 import { createOperatorApp } from "../src/operator/app";
 import { browser, createTestServer, seedOrg, signUp, type TestServer } from "./harness";
@@ -22,6 +22,7 @@ const HOUR = 3600_000;
 let t: TestServer;
 let db: Database;
 let app: ReturnType<typeof createOperatorApp>;
+let owner: ReturnType<typeof browser>;
 const w = {} as Record<
   "orgId" | "generalId" | "agentId" | "dmId" | "runId" | "dmRunId" | "sealedRunId" | "otherOrgId" | "ownerId",
   string
@@ -65,7 +66,7 @@ beforeAll(async () => {
     READ,
     REVEAL,
   );
-  const owner = browser(t);
+  owner = browser(t);
   await signUp(owner, "owner@example.com");
   const org = await seedOrg(owner);
   const other = browser(t);
@@ -212,6 +213,70 @@ test("operator lists, review and reveal keep personal run details and DMs privat
   ).toBe(404);
   expect((await get(`/runs/${w.runId}/trace`)).status).toBe(200);
   expect((await post(`/runs/${w.runId}/transcript`, {})).status).toBe(200);
+});
+
+test("operator audit omits personal targets, actors and conversations without a run", async () => {
+  const make = await owner(`/api/app/organizations/${w.orgId}/agents`, {
+    json: { name: "Ceded", handle: "ceded", scope: "personal" },
+  });
+  expect(make.status).toBe(201);
+  const { id } = (await make.json()) as { id: string };
+  const dm = await openDm(db, w.ownerId, w.orgId, { agentId: id });
+  await recordAudit(db, {
+    orgId: w.orgId,
+    actor: { type: "person", id: w.ownerId },
+    action: "agent.audit_shared_test",
+    target: { type: "agent", id: w.agentId },
+  });
+  const team = await owner(`/api/app/organizations/${w.orgId}/agents`, {
+    json: { name: "Ceded", handle: "ceded", model: "claude-sonnet-5-5" },
+  });
+  expect(team.status).toBe(201);
+  await recordAudit(db, {
+    orgId: w.orgId,
+    actor: { type: "agent", id },
+    action: "agent.audit_actor_test",
+    target: { type: "tool", id: "non-uuid" },
+  });
+  await recordAudit(db, {
+    orgId: w.orgId,
+    actor: { type: "person", id: w.ownerId },
+    action: "agent.audit_conversation_test",
+    target: { type: "conversation", id: dm.id },
+  });
+  await recordAudit(db, {
+    orgId: w.orgId,
+    actor: { type: "person", id: w.ownerId },
+    action: "agent.audit_channel_test",
+    target: { type: "setting", id: "non-uuid" },
+    channelId: dm.id,
+  });
+
+  const path = `/api/app/organizations/${w.orgId}/audit`;
+  const visible = await owner(path);
+  expect(visible.status).toBe(200);
+  const { rows } = (await visible.json()) as { rows: { action: string; id: string }[] };
+  const privateActions = [
+    "agent.handle_ceded",
+    "agent.audit_actor_test",
+    "agent.audit_conversation_test",
+    "agent.audit_channel_test",
+  ];
+  const privateIds = rows.filter((r) => privateActions.includes(r.action)).map((r) => r.id);
+  expect(privateIds).toHaveLength(privateActions.length);
+
+  const read = async (limit: number) => {
+    const query = new URLSearchParams({ action: "agent.", limit: String(limit), ...window() });
+    const res = await app.request(`/api/operator/v1/orgs/${w.orgId}/audit?${query}`, {
+      headers: { authorization: `Bearer ${READ}` },
+    });
+    expect(res.status).toBe(200);
+    return res.json() as Promise<{ events: { action: string; id: string }[]; next: string | null }>;
+  };
+  const full = await read(100);
+  expect(full.events.map((r) => r.action)).toContain("agent.audit_shared_test");
+  expect(full.events.some((r) => privateIds.includes(r.id))).toBe(false);
+  expect((await read(1)).events).toEqual(full.events.slice(0, 1));
 });
 
 afterAll(() => t.close());
