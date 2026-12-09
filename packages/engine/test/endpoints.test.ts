@@ -323,14 +323,14 @@ describe("calls", () => {
     expect((await modelInfoFor(f.db, customModelId(cred.id, "qwen-vl"), f.org.id))?.images).toBe(true);
     expect((await modelInfoFor(f.db, customModelId(cred.id, "llama-4"), f.org.id))?.images).toBeUndefined();
     const next = await updateEndpointModels(f.db, f.owner.id, f.org.id, cred.id, [
-      { id: "qwen-vl" },
+      { id: "qwen-vl", images: false },
       { id: "llama-4", images: true },
     ]);
     expect(next.models.map((m) => [m.id, m.images])).toEqual([
-      ["qwen-vl", undefined],
+      ["qwen-vl", false],
       ["llama-4", true],
     ]);
-    expect((await modelInfoFor(f.db, customModelId(cred.id, "qwen-vl"), f.org.id))?.images).toBeUndefined();
+    expect((await modelInfoFor(f.db, customModelId(cred.id, "qwen-vl"), f.org.id))?.images).toBe(false);
     expect((await modelInfoFor(f.db, customModelId(cred.id, "llama-4"), f.org.id))?.images).toBe(true);
   });
 

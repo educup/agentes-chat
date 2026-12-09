@@ -39,7 +39,7 @@ export interface StoredEndpoint {
     /** The last test call: answered and called a tool, answered without calling it, or failed. */
     check?: "ok" | "no_tools" | "failed";
     /** The admin marked it as reading pictures: a tool result's pictures go to it (ADR 0146 §7). */
-    images?: true;
+    images?: boolean;
   }[];
 }
 

@@ -1,3 +1,4 @@
+import { legacyEndpointImages } from "@agenteschat/providers";
 import type { EndpointCheck, EndpointCheckResult, EndpointModel, EndpointStyle } from "../api/types";
 
 /**
@@ -17,7 +18,7 @@ export interface EndpointModelDraft {
   on: boolean;
   input: string;
   output: string;
-  images: boolean;
+  images?: boolean;
 }
 
 export interface EndpointDraft {
@@ -26,6 +27,11 @@ export interface EndpointDraft {
   baseURL: string;
   apiKey: string;
   models: EndpointModelDraft[];
+}
+
+/** Older endpoint models keep their prior setting until the admin changes it. */
+export function endpointImagesOn(style: EndpointStyle, model: Pick<EndpointModelDraft, "id" | "images">) {
+  return model.images ?? (style === "anthropic" && legacyEndpointImages(model.id));
 }
 
 export const emptyEndpointDraft = (): EndpointDraft => ({
@@ -98,7 +104,7 @@ export function endpointModelsOf(draft: Pick<EndpointDraft, "models">): Endpoint
     return {
       id: m.id,
       ...(input != null && output != null ? { prices: { input, output } } : {}),
-      ...(m.images ? { images: true as const } : {}),
+      ...(m.images !== undefined ? { images: m.images } : {}),
     };
   });
 }
@@ -132,7 +138,7 @@ export function draftOfEndpoint(
       on: true,
       input: m.prices ? String(m.prices.input) : "",
       output: m.prices ? String(m.prices.output) : "",
-      images: m.images === true,
+      ...(m.images !== undefined ? { images: m.images } : {}),
     })),
   };
 }

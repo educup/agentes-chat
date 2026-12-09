@@ -11,6 +11,7 @@ import {
   emptyEndpointDraft,
   endpointAddressLooksValid,
   endpointBaseExample,
+  endpointImagesOn,
   endpointModelsOf,
   endpointReady,
   modelsShown,
@@ -344,7 +345,7 @@ export function EndpointForm({
                       <span className="endpoint-model__images">
                         <Checkbox
                           id={`${ids}-img-${m.id}`}
-                          checked={m.images}
+                          checked={endpointImagesOn(draft.style, m)}
                           onCheckedChange={(images) => setModel(m.id, { images })}
                         />
                         <label htmlFor={`${ids}-img-${m.id}`}>{t("endpoint.readsImages")}</label>

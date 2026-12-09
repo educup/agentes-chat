@@ -132,7 +132,7 @@ export interface ModelInfo {
    * which otherwise gets them left out; on a workspace endpoint (ADR 0146 §7), through either API it speaks, as its
    * admin marked it.
    */
-  images?: true;
+  images?: boolean;
   /**
    * `false`: the pickers offer it only to a workspace with its provider's key (OpenRouter's long list, Command Code's).
    * `true`: a long list's good pick, shown first, greyed without a key. Absent: a catalog model.

@@ -9,6 +9,7 @@ import {
   emptyEndpointDraft,
   endpointAddressLooksValid,
   endpointBaseExample,
+  endpointImagesOn,
   endpointModelsOf,
   endpointReady,
   modelsShown,
@@ -330,8 +331,8 @@ export function EndpointForm({
                       </GroupedField>
                       <GroupedRow
                         label={t("endpoint.readsImages")}
-                        toggle={m.images}
-                        onPress={() => setModel(m.id, { images: !m.images })}
+                        toggle={endpointImagesOn(draft.style, m)}
+                        onPress={() => setModel(m.id, { images: !endpointImagesOn(draft.style, m) })}
                       />
                     </GroupedList>
                     {problem ? (

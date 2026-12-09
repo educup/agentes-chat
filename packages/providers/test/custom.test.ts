@@ -442,6 +442,12 @@ describe("calls", () => {
     const claude = await send("global.anthropic.claude-sonnet-5-5");
     expect(claude.body).toContain('"type":"image"');
     expect(claude.leftOut).toBeUndefined();
+    const disabled = "global.anthropic.claude-sonnet-5-5";
+    setCustomModels(ORG, { [customModelId(CRED, disabled)]: { ...unpriced, images: false } });
+    const unchecked = await send(disabled);
+    expect(unchecked.body).not.toContain('"type":"image"');
+    expect(unchecked.leftOut).toBe(true);
+
     const other = await send("moonshotai.kimi-k2.5");
     expect(other.leftOut).toBe(true);
     expect(other.body).not.toContain('"type":"image"');
@@ -497,6 +503,12 @@ describe("calls", () => {
       { type: "image_url", image_url: { url: "data:image/png;base64,UE5H" } },
     ]);
     expect(JSON.stringify(seen.sent)).not.toContain("JVBE");
+
+    setCustomModels(ORG, { [vision]: { ...unpriced, images: false }, [text]: unpriced });
+    const unchecked = await viaChat(vision);
+    expect(JSON.stringify(unchecked.sent)).not.toContain("image_url");
+    expect(unchecked.leftOut).toBe(true);
+    setCustomModels(ORG, { [vision]: { ...unpriced, images: true }, [text]: unpriced });
 
     const blind = await viaChat(text);
     expect(blind.leftOut).toBe(true);

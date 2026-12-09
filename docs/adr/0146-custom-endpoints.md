@@ -47,6 +47,8 @@ On agentes.chat Cloud the address must be https and every address its host resol
 
 A model so marked gets a tool result's pictures through either API: on Chat Completions (`compatible.images`) as `image_url` parts with `data:` addresses in one `user` message after the turn's `tool` messages, which take text only; on Anthropic's in its compatible mode (`compat.pictures`) as image blocks in the tool result. PDFs still go as their text, with the note where none was read. A model left unmarked keeps today's behaviour. A model marked by mistake gets the endpoint's refusal in its own words, as any failed call does (§4), and the admin clears the box.
 
+An explicit off choice prevents pictures from reaching either API. An unset choice on an older model preserves its prior behavior until an admin changes it.
+
 ## Consequences
 
 - A workspace with only an endpoint has no model for routing, the judge or summaries: those need a provider that follows a JSON schema.

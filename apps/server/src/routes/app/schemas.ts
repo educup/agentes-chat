@@ -391,7 +391,7 @@ export const EndpointModel = z
     prices: EndpointPrices.optional().openapi({
       description: "Absent: unpriced. Its calls are recorded with their tokens and cost 0, so no budget limits them.",
     }),
-    images: z.literal(true).optional().openapi({
+    images: z.boolean().optional().openapi({
       description: "It reads pictures: a tool result's pictures go to it (PDFs as their text). Absent: text only.",
     }),
     check: z

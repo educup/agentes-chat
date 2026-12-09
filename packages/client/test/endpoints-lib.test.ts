@@ -5,6 +5,7 @@ import {
   draftOfEndpoint,
   emptyEndpointDraft,
   endpointAddressLooksValid,
+  endpointImagesOn,
   endpointModelsOf,
   endpointReady,
   modelsShown,
@@ -78,7 +79,13 @@ describe("the endpoint form", () => {
     d = withListedModels(d, [{ id: "vl", images: true }]);
     expect(d.models.find((m) => m.id === "vl")?.images).toBe(false);
     d = { ...d, models: d.models.map((m) => (m.id === "txt" ? { ...m, on: true, images: true } : m)) };
-    expect(endpointModelsOf(d)).toEqual([{ id: "vl" }, { id: "txt", images: true }, { id: "typed" }]);
+    expect(endpointModelsOf(d)).toEqual([
+      { id: "vl", images: false },
+      { id: "txt", images: true },
+      { id: "typed", images: false },
+    ]);
+    expect(endpointImagesOn("anthropic", { id: "claude-sonnet-5-5" })).toBe(true);
+    expect(endpointImagesOn("anthropic", { id: "claude-sonnet-5-5", images: false })).toBe(false);
   });
 
   test("prices: both or neither, a comma reads as a point, junk is refused", () => {
@@ -96,7 +103,10 @@ describe("the endpoint form", () => {
         { id: "c", on: false, input: "x", output: "", images: false },
       ],
     };
-    expect(endpointModelsOf(d)).toEqual([{ id: "a", prices: { input: 1, output: 2 } }, { id: "b" }]);
+    expect(endpointModelsOf(d)).toEqual([
+      { id: "a", prices: { input: 1, output: 2 }, images: false },
+      { id: "b", images: false },
+    ]);
     expect(endpointModelsOf({ models: [{ id: "a", on: true, input: "1", output: "", images: false }] })).toBeNull();
     expect(endpointModelsOf({ models: [] })).toBeNull();
   });
@@ -113,7 +123,7 @@ describe("the endpoint form", () => {
       ],
     });
     expect(d.models).toEqual([
-      { id: "x", on: true, input: "1", output: "3", images: false },
+      { id: "x", on: true, input: "1", output: "3" },
       { id: "y", on: true, input: "", output: "", images: true },
     ]);
     expect(

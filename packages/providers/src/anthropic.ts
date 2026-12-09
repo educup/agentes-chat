@@ -143,7 +143,7 @@ export function createAnthropicProvider(
         outputChars: 0,
       };
       const textOnly = Boolean(compat && !compat.images);
-      const pictures = textOnly && (compat?.pictures === true || info?.images === true);
+      const pictures = textOnly && (compat?.pictures ?? info?.images === true);
       const leftOut = textOnly && hasToolImages(request.messages, lostWithoutImages(pictures));
       const updates = !compat && !thinkingOff && options.progressNotes !== false && info?.thinkingUpdates === true;
       const params = (withThinking: boolean) => {

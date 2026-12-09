@@ -199,7 +199,7 @@ export function endpointHeaders(baseURL: string, session: string, version = "dev
  * Claude reads images wherever it is served (Amazon Bedrock's runtime and Mantle, a gateway): its ids all name it
  * (`global.anthropic.claude-sonnet-5-5`). Another company's model on an Anthropic-compatible endpoint isn't trusted to.
  */
-const readsImages = (model: string) => /claude/i.test(model);
+export const legacyEndpointImages = (model: string) => /claude/i.test(model) || modelInfo(model)?.images === true;
 
 /**
  * The adapter for every workspace endpoint, registered once as `custom`: each call names its endpoint
@@ -222,13 +222,17 @@ export function createCustomProvider(
       const extra = endpointHeaders(endpoint.baseURL, streamOptions.session ?? crypto.randomUUID(), options.version);
       const http = extra ? withHeaders(bounded, extra) : bounded;
       // The admin marked this model as one that reads pictures (ADR 0146 §7): a tool result's pictures go to it.
-      const pictures = modelInfo(request.model)?.images === true;
+      const pictures = modelInfo(request.model)?.images;
       const inner =
         endpoint.style === "anthropic"
           ? createAnthropicProvider({
               id: "custom",
               baseURL: endpoint.baseURL,
-              compat: { toolChoiceAny: false, images: readsImages(parsed.model), pictures },
+              compat: {
+                toolChoiceAny: false,
+                images: pictures === undefined && /claude/i.test(parsed.model),
+                pictures,
+              },
               fetch: http,
               maxRetries: options.maxRetries,
             })

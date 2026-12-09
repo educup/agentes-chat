@@ -102,7 +102,7 @@ export function cleanEndpointModels(models: EndpointModel[], previous: EndpointM
       id,
       ...(label ? { label } : {}),
       ...(p ? { prices: p } : {}),
-      ...(m.images === true ? { images: true as const } : {}),
+      ...(m.images !== undefined ? { images: m.images } : {}),
       ...(check ? { check } : {}),
     };
   });
@@ -117,7 +117,7 @@ const infoOf = (endpointName: string, m: EndpointModel): ModelInfo => ({
   ...(m.prices ? {} : { unpriced: true as const }),
   serverSideFallback: false,
   structuredOutput: false,
-  ...(m.images ? { images: true as const } : {}),
+  ...(m.images !== undefined ? { images: m.images } : {}),
 });
 
 /**
