@@ -89,7 +89,7 @@ export const readyLocales = (): LocaleInfo[] => LOCALES.filter((l) => l.ready &&
  * One tag's language: pt-PT → pt-BR, es-MX → es, the old Android `in` → id, every Chinese tag → zh-Hans (Traditional
  * Chinese has no translation of its own, and Simplified reads closer than English).
  */
-function tagLocale(tag: string): AppLocale | null {
+export function registryLocale(tag: string): AppLocale | null {
   const base = tag.trim().replace(/_/g, "-").toLowerCase().split("-")[0] ?? "";
   if (base === "pt") return "pt-BR";
   if (base === "zh") return "zh-Hans";
@@ -100,7 +100,7 @@ function tagLocale(tag: string): AppLocale | null {
 /** The first tag (most preferred first) that matches a language people can pick, or any registry language with `all`. */
 export function appLocale(tags: readonly (string | null | undefined)[], all = false): AppLocale | null {
   for (const tag of tags) {
-    const code = tag ? tagLocale(tag) : null;
+    const code = tag ? registryLocale(tag) : null;
     if (code && activeLocaleCodes.includes(code) && (all || localeInfo(code).ready)) return code;
   }
   return null;
@@ -111,7 +111,7 @@ export function appLocale(tags: readonly (string | null | undefined)[], all = fa
  * day-first dates), else the registry's.
  */
 export function intlLocale(code: AppLocale, browserTags: readonly string[] = []): string {
-  const own = browserTags.find((tag) => tagLocale(tag) === code);
+  const own = browserTags.find((tag) => registryLocale(tag) === code);
   if (!own) return localeInfo(code).intl;
   try {
     return Intl.getCanonicalLocales(own.replace(/_/g, "-"))[0] ?? localeInfo(code).intl;

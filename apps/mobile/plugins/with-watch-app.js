@@ -2,7 +2,7 @@ const shippedLocales = require("../../../packages/i18n/src/shipped-locales.json"
 const brand = require("../../../packages/i18n/src/brand.json");
 const fs = require("node:fs");
 const path = require("node:path");
-const { withDangerousMod, withXcodeProject } = require("expo/config-plugins");
+const { withDangerousMod, withInfoPlist, withXcodeProject } = require("expo/config-plugins");
 
 /**
  * The Apple Watch app (ADR 0279): a SwiftUI watchOS app embedded in the iPhone app, with its complications (a WidgetKit
@@ -21,6 +21,7 @@ const { withDangerousMod, withXcodeProject } = require("expo/config-plugins");
  */
 const APP = "AgentesWatch";
 const WIDGETS = "AgentesWatchWidgets";
+const WIDGET_SOURCES = "AgentesWidgets";
 /** The oldest watchOS the app runs on: vertical pages, Observation and the widgets' container background. */
 const WATCHOS = "10.0";
 const FONTS = ["FunnelDisplay-Light.ttf", "Doto-Rond100-SemiBold.ttf"];
@@ -68,7 +69,7 @@ function plist(entries) {
 }
 
 const BASE_PLIST = {
-  CFBundleDevelopmentRegion: "$(DEVELOPMENT_LANGUAGE)",
+  CFBundleDevelopmentRegion: "es",
   CFBundleDisplayName: brand.shortName,
   CFBundleExecutable: "$(EXECUTABLE_NAME)",
   CFBundleIdentifier: "$(PRODUCT_BUNDLE_IDENTIFIER)",
@@ -88,9 +89,12 @@ const withWatchFiles = (config) =>
     "ios",
     async (cfg) => {
       const ios = cfg.modRequest.platformProjectRoot;
-      for (const file of listFiles(path.join(cfg.modRequest.projectRoot, "watch"), APP)) {
-        if (!file.endsWith(".xcstrings")) continue;
-        const source = path.join(cfg.modRequest.projectRoot, "watch", file);
+      const root = path.join(cfg.modRequest.projectRoot, "watch");
+      const catalogs = [APP, WIDGET_SOURCES]
+        .flatMap((target) => listFiles(root, target))
+        .filter((file) => file.endsWith(".xcstrings"));
+      for (const file of catalogs) {
+        const source = path.join(root, file);
         const catalog = JSON.parse(fs.readFileSync(source, "utf8"));
         for (const entry of Object.values(catalog.strings)) {
           if (entry.localizations) {
@@ -117,7 +121,7 @@ const withWatchFiles = (config) =>
           WKApplication: true,
           WKCompanionAppBundleIdentifier: bundle,
           // Voice messages recorded on the watch (its words in watch/AgentesWatch/InfoPlist.xcstrings).
-          NSMicrophoneUsageDescription: "To record voice messages to your agents and conversations.",
+          NSMicrophoneUsageDescription: "Para grabar mensajes de voz para tus agentes y conversaciones.",
           // The two brand fonts, bundled (the big count in Doto, the wordmark's Funnel Display).
           UIAppFonts: FONTS,
         }),
@@ -142,6 +146,8 @@ const withWatchTargets = (config) =>
   withXcodeProject(config, (cfg) => {
     const project = cfg.modResults;
     const objects = project.hash.project.objects;
+    const project0 = project.getFirstProject().firstProject;
+    project0.developmentRegion = "es";
     for (const section of [
       "PBXGroup",
       "PBXFileReference",
@@ -172,7 +178,6 @@ const withWatchTargets = (config) =>
     const id = () => project.generateUuid();
 
     // The iPhone app: the project's first target (the watch's two are added after it).
-    const project0 = project.getFirstProject().firstProject;
     const mainTarget = project.getFirstTarget();
     const mainUuid = mainTarget.uuid;
 
@@ -194,11 +199,17 @@ const withWatchTargets = (config) =>
       if (refs.has(rel)) return refs.get(rel);
       const key = id();
       const name = path.basename(rel);
+      const reference = rel.endsWith(".xcstrings")
+        ? path.relative(watchRoot, path.join(cfg.modRequest.platformProjectRoot, rel))
+        : rel;
+      if (!fs.existsSync(path.resolve(watchRoot, reference))) {
+        throw new Error(`Missing Watch project resource: ${reference}`);
+      }
       objects.PBXFileReference[key] = {
         isa: "PBXFileReference",
         lastKnownFileType: FILE_TYPES[path.extname(rel)] ?? "text",
         name: quote(name),
-        path: quote(rel.endsWith(".xcstrings") ? `../ios/${rel}` : rel),
+        path: quote(reference),
         sourceTree: quote("<group>"),
       };
       objects.PBXFileReference[`${key}_comment`] = name;
@@ -250,6 +261,7 @@ const withWatchTargets = (config) =>
         CODE_SIGN_STYLE: "Automatic",
         CURRENT_PROJECT_VERSION: quote(build),
         ...(team ? { DEVELOPMENT_TEAM: team } : {}),
+        DEVELOPMENT_LANGUAGE: "es",
         GENERATE_INFOPLIST_FILE: "NO",
         INFOPLIST_FILE: quote(`${dir}/Info.plist`),
         LOCALIZATION_PREFERS_STRING_CATALOGS: "YES",
@@ -344,7 +356,7 @@ const withWatchTargets = (config) =>
     const fonts = FONTS.map((f) => `../assets/fonts/${f}`);
 
     // The complications.
-    const widgetFiles = listFiles(watchRoot, "AgentesWidgets");
+    const widgetFiles = listFiles(watchRoot, WIDGET_SOURCES);
     const widgetSources = [...shared, ...widgetFiles.filter((f) => f.endsWith(".swift"))];
     const widgetResources = [...widgetFiles.filter((f) => !f.endsWith(".swift")), ...fonts];
     const widgetProduct = product(`${WIDGETS}.appex`, "wrapper.app-extension");
@@ -427,4 +439,14 @@ const withWatchTargets = (config) =>
     return cfg;
   });
 
-module.exports = (config) => withWatchTargets(withWatchFiles(config));
+module.exports = (config) =>
+  withWatchTargets(
+    withWatchFiles(
+      withInfoPlist(config, (cfg) => {
+        cfg.modResults.CFBundleDevelopmentRegion = "es";
+        const { ios: spanishPermissions } = require("../assets/locales/es.json");
+        Object.assign(cfg.modResults, spanishPermissions);
+        return cfg;
+      }),
+    ),
+  );

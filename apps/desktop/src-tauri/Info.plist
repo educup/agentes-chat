@@ -5,7 +5,7 @@
   <!-- The shipped languages of @agenteschat/i18n/locale (the Mac App Store lists them): the system's own menus (text fields, sharing, dialogs) follow
        the Mac's language instead of staying in English. -->
   <key>CFBundleDevelopmentRegion</key>
-  <string>en</string>
+  <string>es</string>
   <key>CFBundleLocalizations</key>
   <array>
     <string>en</string>
@@ -13,23 +13,23 @@
   </array>
   <key>CFBundleAllowMixedLocalizations</key>
   <true/>
-  <!-- The usage descriptions below are English; every other language's are in locales/<lang>.lproj/InfoPlist.strings,
+  <!-- The usage descriptions below use the Spanish fallback. Localizations are in locales/<lang>.lproj/InfoPlist.strings,
        copied into the bundle by tauri.macos.conf.json. A change here goes there too. -->
   <!-- Voice messages: what the Mac says when the site first asks for the microphone. -->
   <key>NSMicrophoneUsageDescription</key>
-  <string>EducUp Chat uses the microphone to record voice messages.</string>
+  <string>EducUp Chat usa el micrófono para grabar mensajes de voz.</string>
   <!-- What the Mac says if something the app runs opens one of these folders while Full Disk Access is off
        (ADR 0165): the agents on this Mac, the app's children, ask in the app's name. -->
   <key>NSDesktopFolderUsageDescription</key>
-  <string>Lets the agents working on this Mac open files on your Desktop.</string>
+  <string>Permite que los agentes que trabajan en esta Mac abran archivos de tu Escritorio.</string>
   <key>NSDocumentsFolderUsageDescription</key>
-  <string>Lets the agents working on this Mac open files in your Documents folder.</string>
+  <string>Permite que los agentes que trabajan en esta Mac abran archivos de tu carpeta Documentos.</string>
   <key>NSDownloadsFolderUsageDescription</key>
-  <string>Lets the agents working on this Mac open files in your Downloads folder.</string>
+  <string>Permite que los agentes que trabajan en esta Mac abran archivos de tu carpeta Descargas.</string>
   <!-- Local Network (macOS 15 and later): adb, run by the agents' runner, finds and connects Android phones over
        Wi-Fi in the app's name. Prepare this Mac raises the prompt with a browse of one of these types (prepare.rs). -->
   <key>NSLocalNetworkUsageDescription</key>
-  <string>Lets the agents working on this Mac find and connect to Android phones on your Wi-Fi.</string>
+  <string>Permite que los agentes que trabajan en esta Mac encuentren teléfonos Android en tu Wi-Fi y se conecten a ellos.</string>
   <key>NSBonjourServices</key>
   <array>
     <string>_adb-tls-pairing._tcp</string>

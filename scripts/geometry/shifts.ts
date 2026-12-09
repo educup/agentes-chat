@@ -601,7 +601,7 @@ async function screens(
   // seed's server has no computer: the key), never on the plan's first and then the key's.
   await tab.navigate(`${app}/org/${ids.orgId}/settings/usage`);
   await tab.settle();
-  await measure("connect-ai", () => press("button", "Adicionar conta"), shots);
+  await measure("connect-ai", () => press("[data-add-ai-account]"), shots);
   if (!(await tab.run<boolean>("Boolean(document.querySelector('.ac-dialog'))")))
     throw new Error("connect-ai: Add account opened no dialog");
   await press(".ac-dialog .ac-close");

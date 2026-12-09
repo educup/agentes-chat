@@ -1,4 +1,5 @@
 import { and, type Database, eq, isNull, schema, sql } from "@agenteschat/db";
+import { resolveLocale } from "@agenteschat/i18n/locale";
 import { isWidgetKind, WIDGET_KINDS } from "@agenteschat/ui/widgets/spec";
 import { cachesEnabled, TtlCache } from "../cache";
 import { resolveSummaryModel } from "../context/summaries";
@@ -130,7 +131,7 @@ export async function widgetSuggestions(
   const context = deps.context;
   if (!context) return { agentId: agent.id, sources, suggestions: [] };
   const [person] = await deps.db.select({ locale: users.locale }).from(users).where(eq(users.id, actorId));
-  const language = person?.locale ?? "en";
+  const language = resolveLocale(person?.locale);
   const key = `${orgId}:${agent.id}:${language}`;
   const kept = cachesEnabled() ? suggestionCache.get(key) : undefined;
   if (kept) return { agentId: agent.id, sources, suggestions: kept };

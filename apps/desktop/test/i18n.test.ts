@@ -106,12 +106,13 @@ describe("desktop strings", () => {
     const plist = await Bun.file(join(tauri, "Info.plist")).text();
     const prompts = [...plist.matchAll(/<key>(NS\w+UsageDescription)<\/key>/g)].map((m) => m[1]).sort();
     expect(prompts.length).toBe(5);
+    expect(plist).toMatch(/<key>CFBundleDevelopmentRegion<\/key>\s*<string>es<\/string>/);
     const config = await Bun.file(join(tauri, "tauri.macos.conf.json")).json();
     const files: Record<string, string> = config.bundle.macOS.files;
     expect(Object.keys(files).filter((path) => path.endsWith(".lproj/InfoPlist.strings"))).toEqual(
-      SHIPPED_LOCALES.filter((code) => code !== "en").map((code) => `Resources/${code}.lproj/InfoPlist.strings`),
+      SHIPPED_LOCALES.map((code) => `Resources/${code}.lproj/InfoPlist.strings`),
     );
-    for (const code of SHIPPED_LOCALES.filter((code) => code !== "en")) {
+    for (const code of SHIPPED_LOCALES) {
       const path = `locales/${code}.lproj/InfoPlist.strings`;
       expect({ code, mapped: files[`Resources/${code}.lproj/InfoPlist.strings`] }).toEqual({ code, mapped: path });
       const strings = [...(await Bun.file(join(tauri, path)).text()).matchAll(/^"(\w+)" = "([^"]+)";$/gm)];

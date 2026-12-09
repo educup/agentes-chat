@@ -17,7 +17,7 @@ import {
 } from "@agenteschat/db";
 import { brand } from "@agenteschat/i18n/brand";
 import { formatMoneyUsd, isFeminineName } from "@agenteschat/i18n/format";
-import { localeInfo, resolveLocale } from "@agenteschat/i18n/locale";
+import { localeInfo, registryLocale, resolveLocale } from "@agenteschat/i18n/locale";
 import { deepMerge } from "@agenteschat/i18n/tree";
 import { nanoUsdToUsd } from "@agenteschat/providers";
 import { z } from "zod";
@@ -1404,13 +1404,27 @@ export function renderEmail(
 }
 
 /**
- * Recipients grouped by language, one email per group. The pt-BR group keeps
- * `key` as is (jobs queued before locales existed dedupe the same); others add ":en".
+ * Keep the original locale groups and their outbox/provider keys across a locale retirement.
+ * Resolve the locale only for the rendered template.
  */
-export function emailsByLocale(recipients: { email: string; locale: EmailLocale }[], key: string) {
-  const groups = new Map<EmailLocale, string[]>();
-  for (const r of recipients) groups.set(r.locale, [...(groups.get(r.locale) ?? []), r.email]);
-  return [...groups].map(([locale, to]) => ({ locale, to, key: locale === "pt-BR" ? key : `${key}:${locale}` }));
+export function emailsByLocale(recipients: { email: string; locale?: string | null }[], key: string) {
+  const groups = new Map<EmailLocale, { to: string[]; locale: EmailLocale }>();
+  for (const { email, locale } of recipients) {
+    const legacy = (locale && registryLocale(locale)) || "en";
+    const rendered = emailLocale(locale);
+    const group = groups.get(legacy);
+    if (group) {
+      group.to.push(email);
+      // Unknown tags historically shared the English job. Honor anyone who explicitly chose English in that group.
+      if (rendered === "en") group.locale = rendered;
+    } else {
+      groups.set(legacy, { to: [email], locale: rendered });
+    }
+  }
+  return [...groups].map(([legacy, group]) => ({
+    ...group,
+    key: legacy === "pt-BR" ? key : `${key}:${legacy}`,
+  }));
 }
 
 /** What an account waiting for its deletion still gets: what it asked for, and what it must be told. */
@@ -1557,10 +1571,7 @@ export async function sendPlanWaitingEmail(db: Database, publicUrl: string, orgI
     pickedFirstAgent(db, orgId),
   ]);
   const mode = await modeStamp(db, orgId);
-  const groups = emailsByLocale(
-    people.map((p) => ({ email: p.email, locale: emailLocale(p.locale) })),
-    `plan-waiting:${orgId}:${String(step)}`,
-  );
+  const groups = emailsByLocale(people, `plan-waiting:${orgId}:${String(step)}`);
   const later = Number(step) > 0;
   for (const group of groups) {
     await queueEmail(db, {
@@ -1724,10 +1735,7 @@ export async function queueBudgetEmail(
   const [look] = await db.select({ appearance: agents.appearance }).from(agents).where(eq(agents.id, e.agent.id));
   const month = new Date().toISOString().slice(0, 7);
   const mode = await modeStamp(db, e.agent.orgId);
-  const groups = emailsByLocale(
-    recipients.map((r) => ({ email: r.email, locale: emailLocale(r.locale) })),
-    `budget:${e.agent.id}:${month}:${e.level}`,
-  );
+  const groups = emailsByLocale(recipients, `budget:${e.agent.id}:${month}:${e.level}`);
   for (const group of groups) {
     await queueEmail(db, {
       orgId: e.agent.orgId,

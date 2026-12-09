@@ -15,6 +15,7 @@
         "applicationFolderPosition": { "x": 480, "y": 170 }
       },
       "files": {
+        "Resources/en.lproj/InfoPlist.strings": "locales/en.lproj/InfoPlist.strings",
         "Resources/es.lproj/InfoPlist.strings": "locales/es.lproj/InfoPlist.strings"
       }
     }

@@ -9,6 +9,12 @@
             "state": "translated",
             "value": "%@ pede aprovação"
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ solicita una aprobación"
+          }
         }
       }
     },
@@ -18,6 +24,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ te fez uma pergunta"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ te hace una pregunta"
           }
         }
       }
@@ -29,6 +41,12 @@
             "state": "translated",
             "value": "%@ precisa de um segredo"
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ necesita un secreto"
+          }
         }
       }
     },
@@ -38,6 +56,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld esperando você"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld esperando tu respuesta"
           }
         }
       }
@@ -49,6 +73,12 @@
             "state": "translated",
             "value": "%1$lld esperando · %2$lld trabalhando"
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld en espera · %2$lld trabajando"
+          }
         }
       }
     },
@@ -59,12 +89,24 @@
             "state": "translated",
             "value": "%lld trabalhando"
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld trabajando"
+          }
         }
       }
     },
     "Agents": {
       "localizations": {
         "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agentes"
+          }
+        },
+        "es": {
           "stringUnit": {
             "state": "translated",
             "value": "Agentes"
@@ -79,6 +121,12 @@
             "state": "translated",
             "value": "Tudo em dia"
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todo al día"
+          }
         }
       }
     },
@@ -89,6 +137,12 @@
             "state": "translated",
             "value": "Abra o %@ no iPhone"
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre %@ en tu iPhone"
+          }
         }
       }
     },
@@ -98,6 +152,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Os agentes trabalhando e o que espera você."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los agentes que trabajan y lo que espera tu respuesta."
           }
         }
       }

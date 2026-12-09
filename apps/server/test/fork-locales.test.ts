@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 import { resources, serverText } from "@agenteschat/i18n";
 import { loadStrings } from "@agenteschat/i18n/load";
 import { readyLocales, resolveLocale } from "@agenteschat/i18n/locale";
-import { emailLocale, renderEmail } from "../../../packages/engine/src/email";
+import { emailLocale, emailsByLocale, renderEmail } from "../../../packages/engine/src/email";
 import { requestLocale } from "../../../packages/engine/src/organizations";
 import { pushLocale, renderPush } from "../../../packages/engine/src/push-messages";
 
@@ -26,6 +26,17 @@ assert.equal(requestLocale("ru"), "es");
 assert.equal(emailLocale(null), "es");
 assert.equal(emailLocale("pt-BR"), "es");
 assert.equal(emailLocale("en-US"), "en");
+assert.deepEqual(emailsByLocale([
+  { email: "a@example.com", locale: "pt-BR" },
+  { email: "b@example.com", locale: "ru" },
+  { email: "c@example.com", locale: "en-GB" },
+  { email: "d@example.com", locale: "es" },
+], "plan-waiting:example:0"), [
+  { locale: "es", to: ["a@example.com"], key: "plan-waiting:example:0" },
+  { locale: "es", to: ["b@example.com"], key: "plan-waiting:example:0:ru" },
+  { locale: "en", to: ["c@example.com"], key: "plan-waiting:example:0:en" },
+  { locale: "es", to: ["d@example.com"], key: "plan-waiting:example:0:es" },
+]);
 assert.equal(serverText("ru", "common.close"), "Cerrar");
 const signature = "githubApp.signature.alone";
 assert.equal(serverText("pt-BR", signature), serverText("es", signature));
