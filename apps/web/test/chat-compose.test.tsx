@@ -7,7 +7,7 @@ import { localMeta, quoteExcerpt, replyOf } from "@agenteschat/client/lib/reply"
 import { installTitleTips, TITLE_TIP_ID, TITLE_TIP_OPEN_MS } from "@agenteschat/ui";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { objectUrls } from "@/components/artifacts/FileView";
-import { ADA_ID, createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
+import { ADA_ID, createFakeApi, ENG_ID, GENERAL_ID, ORG_ID, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
 afterEach(() => {
@@ -348,6 +348,45 @@ describe("attachments", () => {
     await settle(2);
     expect(uploads()).toHaveLength(2);
     expect(state.calls.some((call) => call.method === "chat.post")).toBe(false);
+  });
+
+  test("a pasted picture still waits in its conversation's box after going to another one and back", async () => {
+    const state = seedState();
+    // The upload ends only once the person has left: it lands in its own conversation's box all the same.
+    const api = createFakeApi(state);
+    const upload = api.artifacts.upload;
+    let finish: () => void = () => {};
+    api.artifacts.upload = (...args) =>
+      new Promise((resolve, reject) => {
+        finish = () => void upload(...args).then(resolve, reject);
+      });
+    const { router } = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(6);
+    const shot = new File(["png"], "image.png", { type: "image/png" });
+    await act(async () => fireEvent.paste(composer(), { clipboardData: { files: [shot] } }));
+    await settle(2);
+    expect(screen().getByRole("button", { name: "Remover image.png" })).toBeTruthy();
+    await act(async () =>
+      router.navigate({ to: "/org/$orgId/c/$channelId", params: { orgId: ORG_ID, channelId: GENERAL_ID } }),
+    );
+    await settle(6);
+    // Not in the other conversation's box.
+    expect(screen().queryByRole("button", { name: "Remover image.png" })).toBeNull();
+    await act(async () => finish());
+    await settle(2);
+    await act(async () =>
+      router.navigate({ to: "/org/$orgId/c/$channelId", params: { orgId: ORG_ID, channelId: ENG_ID } }),
+    );
+    await settle(6);
+    expect(screen().getByRole("button", { name: "Remover image.png" })).toBeTruthy();
+    // Done uploading, it goes with the next message, and the box is empty after.
+    await act(async () => fireEvent.change(composer(), { target: { value: "olha o print" } }));
+    await act(async () => fireEvent.click(screen().getByRole("button", { name: "Enviar" })));
+    await settle(4);
+    const post = state.calls.find((call) => call.method === "chat.post");
+    expect(post?.args[1]).toBe(ENG_ID);
+    expect(post?.args[2]).toMatchObject({ attachments: [expect.any(String)] });
+    expect(screen().queryByRole("button", { name: "Remover image.png" })).toBeNull();
   });
 
   test("a picture the engine lists only among the items joins the draft; cells from a sheet stay text", async () => {
