@@ -59,7 +59,10 @@ describe("Outro provedor in Settings › Chaves de IA", () => {
       endpoint: {
         style: "openai",
         baseURL: "https://gw.example/v1",
-        models: [{ id: "llama-4", prices: { input: 1, output: 2.5 } }, { id: "qwen-3" }],
+        models: [
+          { id: "llama-4", prices: { input: 1, output: 2.5 }, images: false },
+          { id: "qwen-3", images: false },
+        ],
       },
     });
     expect(add.textContent).toContain("llama-4 · Funciona, com ferramentas");

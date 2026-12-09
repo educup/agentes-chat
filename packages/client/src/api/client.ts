@@ -1026,7 +1026,11 @@ export interface ApiClient {
     endpointModels(
       orgId: string,
       input: { style: EndpointStyle; baseURL: string; apiKey?: string },
-    ): Promise<{ baseURL: string; models: { id: string; label?: string; images?: true }[]; error?: string }>;
+    ): Promise<{
+      baseURL: string;
+      models: { id: string; label?: string; images?: true; contextWindow?: number }[];
+      error?: string;
+    }>;
     /** Changes an endpoint's models and prices, then tests each again. */
     setEndpointModels(
       orgId: string,
