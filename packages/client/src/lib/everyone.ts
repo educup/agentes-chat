@@ -1,5 +1,5 @@
 import { everyoneWord, isEveryoneWord, LEGACY_EVERYONE_WORDS } from "@agenteschat/i18n/everyone";
-import { type MentionFind, mentionTarget } from "./directory";
+import { type MentionFind, mentionAt } from "./directory";
 import { mentionsHandle } from "./markdown";
 import { can } from "./permissions";
 
@@ -54,9 +54,10 @@ export const mentionsReader = (
   if (readerId && Array.isArray(message.mentionedUserIds)) return message.mentionedUserIds.includes(readerId);
   if (!handle || !mentionsHandle(message.body, handle)) return false;
   if (!find) return true;
-  if (message.mentionedAgentIds?.length && mentionTarget(message, handle, find.any)) return false;
-  if (find.ceded.has(handle.replace(/^@/, "").toLowerCase())) return false;
-  return true;
+  // The chip's own answer (`mentionAt`): the agent it stored, a ceded handle or a person who joined later is never the
+  // reader, so the row, unread and the chip agree.
+  const hit = mentionAt(message, handle, find);
+  return !!readerId && hit?.person?.userId === readerId;
 };
 
 type MentionedAgent = {

@@ -440,6 +440,27 @@ describe("phase 3, third review", () => {
     ).not.toContain("ac-msg--mentions-me");
   });
 
+  test("a legacy @ written before its holder joined: no chip, no row highlight, alike", async () => {
+    const state = world();
+    // An older server's message (no stored people) from before Walter (me) joined.
+    const { mentionedUserIds: _none, ...old } = said(
+      "m-legacy-before-me",
+      "u-joao",
+      "@walter recado antigo",
+      [],
+      "2020-01-01T00:00:00.000Z",
+    );
+    state.messages.push(old);
+    await go(`c/${ENG_ID}`, state);
+    const row = screen()
+      .getByText(/recado antigo/)
+      .closest(".ac-msg") as HTMLElement;
+    expect(row.textContent).toContain("@walter");
+    expect(row.textContent).not.toContain("@Walter");
+    expect(row.querySelector(".ac-mention--me")).toBeNull();
+    expect(row.className).not.toContain("ac-msg--mentions-me");
+  });
+
   test("two agents a message stored swap a handle: the one that had it when written keeps it", async () => {
     const state = world();
     const ada = state.agents.find((a) => a.name === "Ada") as Agent;

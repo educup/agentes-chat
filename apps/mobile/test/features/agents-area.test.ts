@@ -35,7 +35,7 @@ describe("Agents", () => {
     expect(src("chat/EventLine.tsx")).toContain("agentsByAnyHandle([...dir.agentById.values()])");
     // A row's fold of a message between agents finds them among every agent, once per directory.
     expect(src("chat/MessageRow.tsx")).toContain("rowTalkOf(m, t, language, names, dir.mentionFind)");
-    expect(src("chat/row-text.ts")).toContain("mentionedAgentIn(handle, m.mentionedAgentIds, find)");
+    expect(src("chat/row-text.ts")).toContain("mentionedAgentIn(handle, m, find)");
     // A text's mention finds every agent by its handles once per directory (`agentsByHandleIn`), unlisted ones too.
     expect(src("chat/MessageSpans.tsx")).toContain("const hit = mentionHitIn(");
     // The one resolver input, every agent by every handle it had, unlisted ones too, once per directory.

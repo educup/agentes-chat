@@ -88,9 +88,9 @@ describe("a mention in a message: one resolver, one directory (chip, fold, row, 
     const message = { mentionedAgentIds: ["p1", "w2"], mentionedUserIds: [] };
     expect(mentionHitIn("dot", message, find)?.agent?.id).toBe("p1");
     expect(mentionHitIn("helper", message, find)?.agent?.id).toBe("w2");
-    expect(mentionedAgentIn("dot", ["p1", "w2"], find)?.id).toBe("p1");
+    expect(mentionedAgentIn("dot", { mentionedAgentIds: ["p1", "w2"] }, find)?.id).toBe("p1");
     // A later @dot stored Helper alone: Helper.
-    expect(mentionedAgentIn("dot", ["w2"], find)?.id).toBe("w2");
+    expect(mentionedAgentIn("dot", { mentionedAgentIds: ["w2"] }, find)?.id).toBe("w2");
   });
 
   test("someone else's archived personal agent, as a member saw it: by its name, with nothing to open", () => {
@@ -101,7 +101,7 @@ describe("a mention in a message: one resolver, one directory (chip, fold, row, 
     expect(hit?.agent ? hit.live : null).toBe(false);
     expect(mentionShownText(hit, "@lia", (a) => a.name)).toBe("@Lia");
     // Nothing to fold toward either.
-    expect(mentionedAgentIn("lia", ["p9"], find)).toBeUndefined();
+    expect(mentionedAgentIn("lia", { mentionedAgentIds: ["p9"] }, find)).toBeUndefined();
   });
 
   test("per token: a personal agent it stored and someone outside the conversation in one message keep their chips", () => {
@@ -144,11 +144,40 @@ describe("a mention in a message: one resolver, one directory (chip, fold, row, 
     expect(read(undefined)).toEqual({ person: joao });
   });
 
+  test("a legacy @ whose holder joined later: no chip, no row and no unread mention, alike", () => {
+    // An older server's message (no stored people), written before Walter (me) joined: @walter named someone else.
+    const walter = { userId: "u-walter", name: "Walter", handle: "walter", joinedAt: "2026-06-01T00:00:00.000Z" };
+    const find = directory([], [], [walter]);
+    const legacy = { body: "@walter oi", createdAt: "2026-01-01T00:00:00.000Z" };
+    expect(mentionHitIn("walter", legacy, find)).toBeNull();
+    expect(mentionsReader(legacy, "walter", find, "u-walter")).toBe(false);
+    // Written after he joined: chip, row and unread agree it's his.
+    const later = { ...legacy, createdAt: "2026-07-01T00:00:00.000Z" };
+    expect(mentionHitIn("walter", later, find)).toEqual({ person: walter });
+    expect(mentionsReader(later, "walter", find, "u-walter")).toBe(true);
+  });
+
+  test("the fold reads the whole message as the chip does, and only a live agent folds", () => {
+    const ada = { id: "w1", name: "Ada", handle: "ada", scope: "workspace" as const };
+    const lia = { id: "p9", name: "Lia", handle: "lia", listed: false, former: "archived" };
+    const find = directory([ada], [lia]);
+    for (const [handle, message] of [
+      ["ada", { mentionedAgentIds: ["w1"], mentionedUserIds: [], createdAt: "2026-07-01T00:00:00.000Z" }],
+      ["ada", { mentionedAgentIds: [], mentionedUserIds: [] }],
+      ["lia", { mentionedAgentIds: ["p9"], mentionedUserIds: [] }],
+    ] as const) {
+      const chip = mentionHitIn(handle, message, find);
+      const fold = mentionedAgentIn(handle, message, find);
+      expect(fold?.id).toBe(chip?.agent && "live" in chip && chip.live ? chip.agent.id : undefined);
+    }
+    expect(mentionedAgentIn("lia", { mentionedAgentIds: ["p9"] }, find)).toBeUndefined();
+  });
+
   test("names the agent the message stored, else the shared one", () => {
     const find = directory([team, anas, brunos]);
-    expect(mentionedAgentIn("dot", ["p1"], find)?.id).toBe("p1");
-    expect(mentionedAgentIn("@dot", [], find)?.id).toBe("w1");
-    expect(mentionedAgentIn("lia", undefined, find)).toBeUndefined();
+    expect(mentionedAgentIn("dot", { mentionedAgentIds: ["p1"] }, find)?.id).toBe("p1");
+    expect(mentionedAgentIn("@dot", { mentionedAgentIds: [] }, find)?.id).toBe("w1");
+    expect(mentionedAgentIn("lia", null, find)).toBeUndefined();
   });
 
   test("an archived agent's @ reads its name, never the token another agent may hold now", () => {
@@ -157,8 +186,8 @@ describe("a mention in a message: one resolver, one directory (chip, fold, row, 
     const find = directory([bianca], [beatriz]);
     const hit = mentionHitIn("bia", { mentionedAgentIds: ["gone-b"], mentionedUserIds: [] }, find);
     expect(mentionShownText(hit, "@bia", (a) => a.name)).toBe("@Beatriz");
-    expect(mentionedAgentIn("bia", ["gone-b"], find)).toBeUndefined();
-    expect(mentionedAgentIn("bia", [], find)?.id).toBe("w2");
+    expect(mentionedAgentIn("bia", { mentionedAgentIds: ["gone-b"] }, find)).toBeUndefined();
+    expect(mentionedAgentIn("bia", { mentionedAgentIds: [] }, find)?.id).toBe("w2");
     const ada = { id: "a1", name: "Ada", handle: "ada" };
     expect(mentionShownText({ agent: ada, live: true }, "@ada", (a) => a.name)).toBe("@ada");
     expect(mentionShownText({ agent: ada, live: true }, "@ada", () => "Ada (de Ana)")).toBe("@Ada (de Ana)");

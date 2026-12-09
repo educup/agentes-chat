@@ -1050,15 +1050,15 @@ export function agentsByHandleIn<A extends MentionAgent>(agentById: ReadonlyMap<
 
 /**
  * The agent still in the team a message's `@handle` names, for what acts on it (its fold, ADR 0034): the one resolver
- * (`mentionAt`) on the whole directory, so a handle an agent it stored had (given up, renamed, or archived since) is
- * never its holder now.
+ * (`mentionAt`) on the whole message and the whole directory, as its chip reads it, so a handle an agent it stored had
+ * (given up, renamed, or archived since) is never its holder now.
  */
 export function mentionedAgentIn<A extends MentionAgent & { id: string }, P extends { userId: string }>(
   handle: string,
-  mentionedAgentIds: readonly string[] | undefined,
+  message: { mentionedAgentIds?: readonly string[]; mentionedUserIds?: readonly string[]; createdAt?: string } | null,
   find: MentionFind<A, P>,
 ): A | undefined {
-  const hit = mentionAt(mentionedAgentIds ? { mentionedAgentIds } : null, handle, find);
+  const hit = mentionAt(message, handle, find);
   return hit && "live" in hit && hit.live ? hit.agent : undefined;
 }
 

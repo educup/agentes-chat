@@ -88,7 +88,7 @@ export function rowTalkOf(
 ): ReturnType<typeof foldTalk> | null {
   const entry = keptFor(m, t, language, names);
   if (entry.talk?.find === find) return entry.talk.value;
-  const value = talksToAgent(m, (handle) => mentionedAgentIn(handle, m.mentionedAgentIds, find)?.id)
+  const value = talksToAgent(m, (handle) => mentionedAgentIn(handle, m, find)?.id)
     ? foldTalk(entry.words.body, TALK_LINE_CHARS.phone)
     : null;
   entry.talk = { find, value };

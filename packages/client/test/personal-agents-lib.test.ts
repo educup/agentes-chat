@@ -206,21 +206,27 @@ describe("phase 3, second review", () => {
   test("an @ the message stored as an agent's is never a mention of the reader", () => {
     const dot = { id: "p1", handle: "dot-2", cededHandles: ["walter"] };
     const byId = (id: string) => (id === "p1" ? dot : undefined);
+    const walter = { userId: "u-walter", handle: "walter" };
     const find = {
       live: byId,
       any: byId,
       shared: () => undefined,
-      person: () => undefined,
+      person: (h: string) => (h === "walter" ? walter : undefined),
       ceded: new Set(["walter"]),
     };
     const message = { body: "@walter resume", mentionedAgentIds: ["p1"] };
     expect(mentionsReader(message, "walter")).toBe(true);
-    expect(mentionsReader(message, "walter", find)).toBe(false);
+    expect(mentionsReader(message, "walter", find, "u-walter")).toBe(false);
     // An older server's message that stored no agent: a handle a personal agent gave up is never the reader's either.
-    expect(mentionsReader({ body: "@walter oi", mentionedAgentIds: [] }, "walter", find)).toBe(false);
-    expect(mentionsReader({ body: "@walter oi", mentionedAgentIds: [] }, "walter", { ...find, ceded: new Set() })).toBe(
-      true,
-    );
+    expect(mentionsReader({ body: "@walter oi", mentionedAgentIds: [] }, "walter", find, "u-walter")).toBe(false);
+    expect(
+      mentionsReader(
+        { body: "@walter oi", mentionedAgentIds: [] },
+        "walter",
+        { ...find, ceded: new Set() },
+        "u-walter",
+      ),
+    ).toBe(true);
   });
 
   test("a search hit's agent author reads as the directory names it", () => {
