@@ -36,7 +36,7 @@ import { ownsAgentSql } from "./audience";
 import { recordAudit } from "./audit";
 import { runAuthorityById, runPerson, UUID } from "./authority";
 import { routineBriefOfRun } from "./background";
-import { threadIsConfidential } from "./confidential";
+import { confidentialThreadSql, threadIsConfidential } from "./confidential";
 import { answersAgentsOnly, peopleSee } from "./consultations";
 import { isAgentOnlyDm, openDm } from "./dms";
 import { markdownToDocx } from "./docx";
@@ -71,6 +71,8 @@ import { can, getMembership, requireActiveMembership } from "./organizations";
 import { runItselfReadOutside } from "./outside";
 import { markdownToPdf } from "./pdf";
 import { maySql } from "./permissions";
+import { fileDeliveryRefusal, heldFileWriteRefusal } from "./personal-agents/files";
+import { isPersonalAgentId, type PersonalScope, personalScopeOf } from "./personal-agents/reach";
 import { routineCreatorOf } from "./requester";
 import { agentSearchChannels, enqueueIndex, registerDocumentBuilder, removeIndexedSources } from "./search";
 import { accountInUse, closedRefusal, readRefusal } from "./standing";
@@ -1131,7 +1133,7 @@ async function madeInRoom(db: Database, artifactId: string, roomId: string) {
 /** A file this agent's room saved elsewhere (`placeFile`); in the agents' DM, only one made for the same person. */
 async function ownRoomFile(db: Database, actor: Extract<ArtifactActor, { type: "agent" }>, orgId: string, id: string) {
   if (!(await agentRoom(db, orgId, actor.channelId)) || !(await madeInRoom(db, id, actor.channelId))) return false;
-  const dm = await agentsDmReads(db, orgId, actor.channelId, () => readerOfRun(db, orgId, actor.runId));
+  const dm = await agentsDmReads(db, orgId, actor.channelId, () => readerOfRun(db, orgId, actor.runId), actor.runId);
   return !dm || madeForSamePerson(db, dm, id);
 }
 
@@ -1151,14 +1153,85 @@ async function agentReaches(
 ) {
   if (a.conversationChannelId && a.conversationChannelId === actor.channelId) return true;
   if (!a.channelId) return a.share === "everyone" || (a.createdByType === "agent" && a.createdById === actor.agentId);
-  if (!(await agentSearchChannels(db, orgId, actor.agentId, actor.channelId, { files: true })).includes(a.channelId)) {
+  if (
+    !(
+      await agentSearchChannels(db, orgId, actor.agentId, actor.channelId, { files: true, runId: actor.runId })
+    ).includes(a.channelId)
+  ) {
+    // A personal agent reads its reach and nothing a shared conversation adds (ADR 0283 §5).
+    if (await isPersonalAgentId(db, orgId, actor.agentId)) return ownRoomFile(db, actor, orgId, a.id);
     const person = await runPerson(db, orgId, actor.runId ?? undefined);
     if (person !== null && (await requesterSharedChannels(db, orgId, actor.agentId, person)).includes(a.channelId))
       return true;
     return ownRoomFile(db, actor, orgId, a.id);
   }
-  const dm = await agentsDmReads(db, orgId, a.channelId, () => readerOfRun(db, orgId, actor.runId));
+  const dm = await agentsDmReads(db, orgId, a.channelId, () => readerOfRun(db, orgId, actor.runId), actor.runId);
   return !dm || madeForSamePerson(db, dm, a.id);
+}
+
+/**
+ * Whether a personal agent reaches a file (ADR 0283 §5): one shared with the whole workspace or that it made; one in a
+ * conversation of its reach for this run (`personalScopeOf`, narrowed for where its answer is read), in the agents' DM
+ * only what was made for the same person; a file of the Drive not shared with everyone only in its owner's DM with it,
+ * when its owner made it or it is shared with them by name or role. Never what its owner reads only as an
+ * administrator.
+ */
+async function personalReachesFile(
+  db: Database,
+  actor: Extract<ArtifactActor, { type: "agent" }>,
+  orgId: string,
+  scope: PersonalScope,
+  a: Pick<ArtifactRow, "id" | "channelId" | "share" | "createdByType" | "createdById"> &
+    Partial<Pick<ArtifactRow, "conversationChannelId">>,
+) {
+  // Every version must fit who reads where this run answers, by the audience each producing run kept
+  // (`producerFits`, ADR 0283 §13), before anything else lets it through, its own authorship included: a file it made
+  // in its owner's DM is no file for #general.
+  if (!(await versionsFitRun(db, orgId, a.id, actor.runId))) return false;
+  if (a.share === "everyone" || (a.createdByType === "agent" && a.createdById === actor.agentId)) return true;
+  if (!a.channelId) {
+    if (!scope.alone) return false;
+    if (a.createdByType === "person" && a.createdById === scope.owner) return true;
+    const [shared] = await db
+      .select({ id: artifacts.id })
+      .from(artifacts)
+      .where(
+        and(
+          eq(artifacts.id, a.id),
+          eq(artifacts.share, "people"),
+          sql`(${scope.owner} = any(${artifacts.shareUserIds}) or exists (select 1 from organization_member_roles pr
+            where pr.org_id = ${artifacts.orgId} and pr.user_id = ${scope.owner}
+              and pr.role_id = any(${artifacts.shareRoleIds})))`,
+        ),
+      );
+    return shared !== undefined;
+  }
+  if (!scope.channels.includes(a.channelId)) return false;
+  const dm = await agentsDmReads(db, orgId, a.channelId, () => readerOfRun(db, orgId, actor.runId), actor.runId);
+  return !dm || madeForSamePerson(db, dm, a.id);
+}
+
+/**
+ * Whether every version of a file fits the run `runId` (ADR 0283 §13): one a run made is read only by a run every
+ * reader of whose answer was in the audience that run kept (`producerFits`); its own versions always; one no run made
+ * (a person's) is the file's own rules'. No reading run: only files no held run made.
+ */
+async function versionsFitRun(db: Database, orgId: string, artifactId: string, runId: string | null | undefined) {
+  const rows = await db
+    .select({ runId: artifactVersions.runId })
+    .from(artifactVersions)
+    .where(eq(artifactVersions.artifactId, artifactId));
+  const others = [...new Set(rows.flatMap((v) => (v.runId && v.runId !== runId ? [v.runId] : [])))];
+  if (others.length === 0) return true;
+  const { producerFits, readersOfRun } = await import("./personal-agents/consultation-audience");
+  const { storedAudience } = await import("./personal-agents/reach");
+  const readers = runId ? await readersOfRun(db, orgId, runId) : [];
+  for (const producer of others) {
+    // A version of a run held to no audience is the file's own rules'.
+    if (!(await storedAudience(db, orgId, producer))) continue;
+    if (!(await producerFits(db, orgId, producer, readers))) return false;
+  }
+  return true;
 }
 
 /** Whether a run reaches a file through its sharing, by the wiki's rule (`runSharedSql`). */
@@ -1195,8 +1268,18 @@ async function agentLevel(
   orgId: string,
   a: Pick<ArtifactRow, "id"> & Readable,
 ): Promise<AccessLevel> {
-  const reaches = await agentReaches(db, actor, orgId, a);
-  if (!reaches && !(await readsForItsPerson(db, actor, orgId, a))) return "none";
+  // A personal agent's reach is authoritative (ADR 0283 §5): nothing the person behind the run reads past it. The
+  // file's own restrictions below still apply.
+  const personal = await personalScopeOf(db, {
+    orgId,
+    agentId: actor.agentId,
+    channelId: actor.channelId,
+    runId: actor.runId,
+  });
+  const reaches = personal
+    ? await personalReachesFile(db, actor, orgId, personal, a)
+    : await agentReaches(db, actor, orgId, a);
+  if (!reaches && (personal || !(await readsForItsPerson(db, actor, orgId, a)))) return "none";
   if (a.createdByType === "agent" && a.createdById === actor.agentId) return "edit";
   if (a.agentEditIds.includes(actor.agentId)) return "edit";
   if (a.agentViewIds.includes(actor.agentId)) return "view";
@@ -1216,7 +1299,7 @@ async function readsForItsPerson(
   if (person !== null && (await readsItThere(db, person, orgId, a))) return true;
   if (await runReachesShared(db, actor.channelId, person, a.id)) return true;
   if (person === null || !a.channelId) return false;
-  const dm = await agentsDmReads(db, orgId, a.channelId, () => Promise.resolve(person));
+  const dm = await agentsDmReads(db, orgId, a.channelId, () => Promise.resolve(person), actor.runId);
   return dm !== null && madeForSamePerson(db, dm, a.id);
 }
 
@@ -1287,6 +1370,32 @@ async function agentRefusal(db: Database, actor: Extract<ArtifactActor, { type: 
   );
 }
 
+/**
+ * Of these files, the ones a personal agent's run reads now (ADR 0283 §5), for what a search found: the live file by
+ * its level (`agentLevel`: its reach, the file's level for agents, never `none`), and never one made in a thread that
+ * is confidential now. A search hit's title and excerpt go back only for these.
+ */
+export async function personalAgentReadsFiles(
+  db: Database,
+  actor: Extract<ArtifactActor, { type: "agent" }>,
+  orgId: string,
+  ids: readonly string[],
+): Promise<Set<string>> {
+  const kept = new Set<string>();
+  for (const id of new Set(ids)) {
+    const a = await loadArtifact(db, orgId, id);
+    if (!a || a.deletedAt) continue;
+    if (a.threadId) {
+      const [sealed] = rowsOf<{ yes: boolean | string }>(
+        await db.execute(sql`select ${confidentialThreadSql(sql`${orgId}::uuid`, sql`${a.threadId}::uuid`)} as yes`),
+      );
+      if (sealed?.yes === true || sealed?.yes === "t") continue;
+    }
+    if ((await agentLevel(db, actor, orgId, a)) !== "none") kept.add(id);
+  }
+  return kept;
+}
+
 async function readable(deps: ArtifactDeps, actor: ArtifactActor, orgId: string, id: string) {
   await requireMember(deps.db, actor, orgId);
   const a = await loadArtifact(deps.db, orgId, id);
@@ -1336,6 +1445,12 @@ interface Stored {
   body: Uint8Array;
   contentType: string;
   fileName?: string | null;
+}
+
+/** Removes bytes a write stored but never saved (its transaction failed). */
+async function dropBlob(deps: ArtifactDeps, orgId: string, blob: { storageConfigId: string | null; key: string }) {
+  const store = await deps.blobs.forConfig(orgId, blob.storageConfigId);
+  await store.delete(blob.key);
 }
 
 async function writeBlob(deps: ArtifactDeps, orgId: string, artifactId: string, version: number, stored: Stored) {
@@ -1451,61 +1566,83 @@ async function insertArtifact(
   const { db } = deps;
   const id = input.id ?? Bun.randomUUIDv7();
   const sharing = input.sharing ?? (input.channelId ? CONVERSATION_ALONE : SHARED_WITH_EVERYONE);
+  const place = {
+    channelId: input.channelId,
+    mode: sharing.mode,
+    userIds: sharing.userIds,
+    roleIds: sharing.roleIds,
+  };
+  // A held run's file is refused before any byte is stored (ADR 0283 §5); checked again under the lock below.
+  if (actor.type === "agent") {
+    const early = await fileDeliveryRefusal(db, actor, orgId, place);
+    if (early) throw early;
+  }
   const blob = await writeBlob(deps, orgId, id, 1, input.stored);
   const author = input.author ?? authorOf(actor);
-  const row = await db.transaction(async (tx) => {
-    const [a] = await tx
-      .insert(artifacts)
-      .values({
-        id,
+  const row = await db
+    .transaction(async (tx) => {
+      // A file is a delivery (ADR 0283 §5): its readers stay within the audience a held run kept. First statement.
+      if (actor.type === "agent") {
+        const refusal = await fileDeliveryRefusal(tx, actor, orgId, place);
+        if (refusal) throw refusal;
+      }
+      const [a] = await tx
+        .insert(artifacts)
+        .values({
+          id,
+          orgId,
+          kind: input.kind,
+          title: input.title,
+          channelId: input.channelId,
+          threadId: input.threadId,
+          folderId: input.folderId ?? null,
+          untrusted: input.untrusted,
+          inDrive: input.inDrive ?? true,
+          excerpt: input.excerpt,
+          share: sharing.mode,
+          shareUserIds: sharing.userIds,
+          shareRoleIds: sharing.roleIds,
+          currentVersion: 1,
+          createdByType: author.type,
+          createdById: author.id,
+          updatedByType: author.type,
+          updatedById: author.id,
+        })
+        .returning();
+      if (!a) throw new Error("artifact insert returned nothing");
+      await tx.insert(artifactVersions).values({
         orgId,
-        kind: input.kind,
-        title: input.title,
-        channelId: input.channelId,
-        threadId: input.threadId,
-        folderId: input.folderId ?? null,
-        untrusted: input.untrusted,
-        inDrive: input.inDrive ?? true,
-        excerpt: input.excerpt,
-        share: sharing.mode,
-        shareUserIds: sharing.userIds,
-        shareRoleIds: sharing.roleIds,
-        currentVersion: 1,
-        createdByType: author.type,
-        createdById: author.id,
-        updatedByType: author.type,
-        updatedById: author.id,
-      })
-      .returning();
-    if (!a) throw new Error("artifact insert returned nothing");
-    await tx.insert(artifactVersions).values({
-      orgId,
-      artifactId: id,
-      version: 1,
-      storageConfigId: blob.storageConfigId,
-      blobKey: blob.key,
-      contentType: blob.contentType,
-      size: blob.size,
-      sha256: blob.sha,
-      fileName: input.stored.fileName ?? null,
-      width: blob.width,
-      height: blob.height,
-      note: input.note?.trim().slice(0, 500) || null,
-      authorType: author.type,
-      authorId: author.id,
-      runId: actor.type === "agent" ? (actor.runId ?? null) : null,
+        artifactId: id,
+        version: 1,
+        storageConfigId: blob.storageConfigId,
+        blobKey: blob.key,
+        contentType: blob.contentType,
+        size: blob.size,
+        sha256: blob.sha,
+        fileName: input.stored.fileName ?? null,
+        width: blob.width,
+        height: blob.height,
+        note: input.note?.trim().slice(0, 500) || null,
+        authorType: author.type,
+        authorId: author.id,
+        runId: actor.type === "agent" ? (actor.runId ?? null) : null,
+      });
+      await input.inTx?.(tx, a);
+      if (input.inDrive !== false) await enqueueIndex(tx, { orgId, kind: "file", sourceId: id });
+      await recordAudit(tx, {
+        orgId,
+        actor: authorOf(actor),
+        action: "artifact.created",
+        target: { type: "artifact", id },
+        details: { kind: input.kind, version: 1, size: blob.size },
+      });
+      return a;
+    })
+    .catch(async (error: unknown) => {
+      // Nothing was saved: its bytes go too.
+      await dropBlob(deps, orgId, blob).catch(() => {});
+      throw error;
     });
-    await input.inTx?.(tx, a);
-    if (input.inDrive !== false) await enqueueIndex(tx, { orgId, kind: "file", sourceId: id });
-    await recordAudit(tx, {
-      orgId,
-      actor: authorOf(actor),
-      action: "artifact.created",
-      target: { type: "artifact", id },
-      details: { kind: input.kind, version: 1, size: blob.size },
-    });
-    return a;
-  });
   const artifact = view(row, editableKind(row.kind));
   if (row.channelId) {
     await publishChannelEvent(deps.pubsub, { type: "artifact.created", channelId: row.channelId, artifact });
@@ -1532,52 +1669,69 @@ export async function insertVersion(
   const { db } = deps;
   const artifactId = current.id;
   const version = current.currentVersion + 1;
+  // A held run's version is refused before any byte is stored (ADR 0283 §5); checked again under the lock below.
+  if (actor.type === "agent") {
+    const early = await fileDeliveryRefusal(db, actor, orgId, { channelId: current.channelId, ...sharingOf(current) });
+    if (early) throw early;
+  }
   const blob = await writeBlob(deps, orgId, artifactId, version, input.stored);
   const author = authorOf(actor);
   const title = input.title?.trim().slice(0, ARTIFACT_LIMITS.titleChars) || current.title;
   const note = input.note?.trim().slice(0, 500) || null;
-  const row = await db.transaction(async (tx) => {
-    const [a] = await tx
-      .update(artifacts)
-      .set({
-        currentVersion: version,
-        title,
-        excerpt: input.excerpt,
-        updatedByType: author.type,
-        updatedById: author.id,
-        updatedAt: new Date(),
-      })
-      .where(and(eq(artifacts.id, artifactId), eq(artifacts.currentVersion, current.currentVersion)))
-      .returning();
-    if (!a) throw new ConflictError("Someone saved a newer version. Reload and try again.");
-    await tx.insert(artifactVersions).values({
-      orgId,
-      artifactId,
-      version,
-      storageConfigId: blob.storageConfigId,
-      blobKey: blob.key,
-      contentType: blob.contentType,
-      size: blob.size,
-      sha256: blob.sha,
-      fileName: input.stored.fileName ?? null,
-      width: blob.width,
-      height: blob.height,
-      note,
-      authorType: author.type,
-      authorId: author.id,
-      runId: actor.type === "agent" ? (actor.runId ?? null) : null,
+  const row = await db
+    .transaction(async (tx) => {
+      // A new version reaches the file's readers (ADR 0283 §5): the audience lock first, then the file's row as it is
+      // now (locked), whose place and sharing are what the check reads.
+      if (actor.type === "agent") {
+        const refusal = await heldFileWriteRefusal(tx, actor, orgId, artifactId);
+        if (refusal) throw refusal;
+      }
+      const [a] = await tx
+        .update(artifacts)
+        .set({
+          currentVersion: version,
+          title,
+          excerpt: input.excerpt,
+          updatedByType: author.type,
+          updatedById: author.id,
+          updatedAt: new Date(),
+        })
+        .where(and(eq(artifacts.id, artifactId), eq(artifacts.currentVersion, current.currentVersion)))
+        .returning();
+      if (!a) throw new ConflictError("Someone saved a newer version. Reload and try again.");
+      await tx.insert(artifactVersions).values({
+        orgId,
+        artifactId,
+        version,
+        storageConfigId: blob.storageConfigId,
+        blobKey: blob.key,
+        contentType: blob.contentType,
+        size: blob.size,
+        sha256: blob.sha,
+        fileName: input.stored.fileName ?? null,
+        width: blob.width,
+        height: blob.height,
+        note,
+        authorType: author.type,
+        authorId: author.id,
+        runId: actor.type === "agent" ? (actor.runId ?? null) : null,
+      });
+      await input.inTx?.(tx);
+      await enqueueIndex(tx, { orgId, kind: "file", sourceId: artifactId });
+      await recordAudit(tx, {
+        orgId,
+        actor: author,
+        action: "artifact.version_created",
+        target: { type: "artifact", id: artifactId },
+        details: { version, size: blob.size, note },
+      });
+      return a;
+    })
+    .catch(async (error: unknown) => {
+      // Nothing was saved: its bytes go too.
+      await dropBlob(deps, orgId, blob).catch(() => {});
+      throw error;
     });
-    await input.inTx?.(tx);
-    await enqueueIndex(tx, { orgId, kind: "file", sourceId: artifactId });
-    await recordAudit(tx, {
-      orgId,
-      actor: author,
-      action: "artifact.version_created",
-      target: { type: "artifact", id: artifactId },
-      details: { version, size: blob.size, note },
-    });
-    return a;
-  });
   const artifact = view(row, editableKind(row.kind));
   if (row.channelId) {
     await publishChannelEvent(deps.pubsub, { type: "artifact.updated", channelId: row.channelId, artifact });
@@ -1899,6 +2053,14 @@ export async function moveToSharedDrive(
   const refusal = await sharedDriveRefusal(deps.db, actor, orgId, a);
   if (refusal) throw new ForbiddenError(refusal);
   const row = await deps.db.transaction(async (tx) => {
+    // Moved to the shared Drive, it reaches the whole workspace (ADR 0283 §5): within a held run's audience only.
+    const refusal = await fileDeliveryRefusal(tx, actor, orgId, {
+      channelId: null,
+      mode: "everyone",
+      userIds: [],
+      roleIds: [],
+    });
+    if (refusal) throw refusal;
     const [moved] = await tx
       .update(artifacts)
       .set({ channelId: null, threadId: null, share: "everyone", shareUserIds: [], shareRoleIds: [] })
@@ -2367,17 +2529,20 @@ async function artifactScope(db: Database, actor: ArtifactActor, orgId: string, 
       sql`not ${named}`,
       or(sql`${artifacts.createdByType} <> 'agent'`, sql`${artifacts.createdById} <> ${actor.agentId}`),
     );
-    widened = runSharedSql(filters.requesterUserId ?? null, actor.channelId);
+    // A personal agent lists what its reach holds and nothing a file's sharing adds (ADR 0283 §5): its reach is
+    // already narrowed for where its answer is read.
+    const personal = await isPersonalAgentId(db, orgId, actor.agentId);
+    widened = personal ? sql`false` : runSharedSql(filters.requesterUserId ?? null, actor.channelId);
     drive = or(
       eq(artifacts.share, "everyone"),
       and(eq(artifacts.createdByType, "agent"), eq(artifacts.createdById, actor.agentId)),
       // The live file whose own conversation the run is in (`agentReaches`).
       eq(artifacts.conversationChannelId, actor.channelId),
     );
-    dm = await agentsDmReads(db, orgId, actor.channelId, () => readerOfRun(db, orgId, actor.runId));
-    visible = await agentSearchChannels(db, orgId, actor.agentId, actor.channelId, { files: true });
+    dm = await agentsDmReads(db, orgId, actor.channelId, () => readerOfRun(db, orgId, actor.runId), actor.runId);
+    visible = await agentSearchChannels(db, orgId, actor.agentId, actor.channelId, { files: true, runId: actor.runId });
     if (await agentRoom(db, orgId, actor.channelId)) ownRoom = madeInRoomSql(actor.channelId);
-    if (filters.requesterUserId) {
+    if (filters.requesterUserId && !personal) {
       const shared = await requesterSharedChannels(db, orgId, actor.agentId, filters.requesterUserId);
       // A run where the agent isn't a member (the right hand, called by name) still lists that conversation.
       const here =
@@ -2612,7 +2777,7 @@ export async function shareArtifact(
     // (ADR 0157, amendment 2026-11-17).
     const requester = input.requesterUserId;
     const where = a.channelId;
-    const dm = requester && where ? await agentsDmReads(db, orgId, where, async () => requester) : null;
+    const dm = requester && where ? await agentsDmReads(db, orgId, where, async () => requester, actor.runId) : null;
     const theirs =
       requester !== null &&
       (where

@@ -1,0 +1,120 @@
+import { type Executor, rowsOf, type SQL, sql } from "@agenteschat/db";
+import { ForbiddenError } from "../errors";
+import { maySql } from "../permissions";
+import { deliveryHeld } from "./posting";
+import { anchorReadersSql, lockAudience, storedAudience } from "./reach";
+
+/*
+ * A file is a delivery too (ADR 0283 §5, §13): what a personal agent saves, or a run that took in a personal agent's
+ * words, becomes visible to whoever reads the file, as its reply would be to whoever reads the conversation. Before a
+ * file is created, gets a new version or moves to the shared Drive, everyone who will read it must be in the audience
+ * the run kept; checked under the audience lock in the transaction that writes it, so nobody is added meanwhile.
+ */
+
+/** Where a file is and who its sharing adds, as the check reads it. */
+export interface FilePlace {
+  channelId: string | null;
+  mode: "conversation" | "people" | "everyone";
+  userIds: readonly string[];
+  roleIds: readonly string[];
+}
+
+/** A file a run held to an audience may not show to someone outside it. */
+export const fileAudienceError = () =>
+  new ForbiddenError(
+    "This file would be seen by people outside who reads where you answer: keep it where you were asked",
+    "personal_agent.file_audience",
+  );
+
+/** A file's place as SQL expressions: a row's columns (`personal_file_readers`) or parameters (`fileReaders`). */
+export interface FilePlaceSql {
+  channelId: SQL;
+  share: SQL;
+  userIds: SQL;
+  roleIds: SQL;
+}
+
+/**
+ * Everyone of `org` who reads a file at `a` (ADR 0157, 0199), as a subquery of `user_id`: the whole workspace when
+ * shared with everyone; else who reads (or may join) its conversation, who its sharing names by person or role, and
+ * administrators, who see a file shared with some people and a Drive file of their workspace. The database's
+ * `personal_file_readers` is this, rendered (`personal-audience-sql.test.ts` keeps them the same).
+ */
+export const fileReadersSql = (org: SQL, a: FilePlaceSql): SQL => sql`(select om.user_id from organization_members om
+  where om.org_id = ${org} and (${a.share} = 'everyone'
+    or (${a.channelId} is not null and om.user_id in (select user_id from ${anchorReadersSql(org, a.channelId)} fr))
+    or (${a.share} = 'people' and om.user_id = any(${a.userIds}))
+    or (${a.share} = 'people' and exists (select 1 from organization_member_roles fr_r where fr_r.org_id = ${org}
+      and fr_r.user_id = om.user_id and fr_r.role_id = any(${a.roleIds})))
+    or ((${a.share} = 'people' or ${a.channelId} is null) and ${maySql(org, sql`om.user_id`, "administrator")})))`;
+
+/** Everyone of `orgId` who reads a file at `place` (`fileReadersSql`). */
+async function fileReaders(db: Executor, orgId: string, place: FilePlace): Promise<string[]> {
+  const rows = rowsOf<{ user_id: string }>(
+    await db.execute(
+      sql`select distinct fx.user_id from ${fileReadersSql(sql`${orgId}::uuid`, {
+        channelId: sql`${place.channelId}::uuid`,
+        share: sql`${place.mode}::text`,
+        userIds: sql`${`{${place.userIds.join(",")}}`}::text[]`,
+        roleIds: sql`${`{${place.roleIds.join(",")}}`}::uuid[]`,
+      })} fx`,
+    ),
+  );
+  return rows.map((r) => r.user_id);
+}
+
+/**
+ * Why a run may not write a file at `place` now (`fileAudienceError`), or null: null at once for any run that isn't
+ * held to an audience (`deliveryHeld`). Takes the audience lock first: call it as the first statement of the
+ * transaction that writes the file.
+ */
+export async function fileDeliveryRefusal(
+  tx: Executor,
+  actor: { agentId: string; runId?: string | null },
+  orgId: string,
+  place: FilePlace,
+): Promise<ForbiddenError | null> {
+  if (!(await fileHeldBy(tx, actor, orgId))) return null;
+  await lockAudience(tx, orgId);
+  const kept = actor.runId ? await storedAudience(tx, orgId, actor.runId) : null;
+  if (!kept) return fileAudienceError();
+  const allowed = new Set(kept);
+  if (!(await fileReaders(tx, orgId, place)).every((id) => allowed.has(id))) return fileAudienceError();
+  return null;
+}
+
+/** Whether what this actor writes is held to an audience (`deliveryHeld`): a personal agent's run, or a held one. */
+export const fileHeldBy = (db: Executor, actor: { agentId: string; runId?: string | null }, orgId: string) =>
+  deliveryHeld(db, { orgId, agentId: actor.agentId, ...(actor.runId ? { id: actor.runId } : {}) });
+
+/**
+ * The refusal for a held run writing into file `artifactId` in `tx` (a new version, a live document's change): the
+ * audience lock first, then the file's row as it is now (locked), whose place and sharing are what the check reads,
+ * so a share or a move that commits meanwhile is either seen or waits. Null at once for any run not held.
+ */
+export async function heldFileWriteRefusal(
+  tx: Executor,
+  actor: { agentId: string; runId?: string | null },
+  orgId: string,
+  artifactId: string,
+): Promise<ForbiddenError | null> {
+  if (!(await fileHeldBy(tx, actor, orgId))) return null;
+  await lockAudience(tx, orgId);
+  const [now] = rowsOf<{
+    channel_id: string | null;
+    share: FilePlace["mode"];
+    share_user_ids: string[];
+    share_role_ids: string[];
+  }>(
+    await tx.execute(sql`select channel_id, share, share_user_ids, share_role_ids from artifacts
+      where org_id = ${orgId}::uuid and id = ${artifactId}::uuid for update`),
+  );
+  if (!now) return fileAudienceError();
+  const people = now.share === "people";
+  return fileDeliveryRefusal(tx, actor, orgId, {
+    channelId: now.channel_id,
+    mode: now.share,
+    userIds: people ? now.share_user_ids : [],
+    roleIds: people ? now.share_role_ids : [],
+  });
+}

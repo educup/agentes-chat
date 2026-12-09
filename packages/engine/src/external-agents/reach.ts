@@ -39,17 +39,21 @@ export const originReadableSql = (agentId: SQL, origin: { orgId: SQL; channelId:
 /**
  * A message the agent reads only while every conversation it may carry words from allows it (ADR 0283 §13): each copy
  * another agent made for it (`meta.consultation`, a question, a note or a mention's note) carries all its sources
- * (`meta.consultation.origins`: the chains its sending run answered, each with where it started), and is readable only
- * while `originReadableSql` holds for every one. One marked as a consultation without sources is never read (fail
- * closed). Any other message: true.
+ * (`meta.consultation.origins`), and an answer delivered as a notice carries its answering run's (`meta.origins`); it
+ * is readable only while `originReadableSql` holds for every one. One marked as a consultation without sources is
+ * never read (fail closed). Any other message: true.
  */
-export const consultationMessageReadableSql = (agentId: SQL, message: { orgId: SQL; meta: SQL }): SQL<boolean> =>
-  sql<boolean>`(not (${message.meta} ? 'consultation') or (
-    jsonb_typeof(${message.meta} -> 'consultation' -> 'origins') = 'array'
-    and jsonb_array_length(${message.meta} -> 'consultation' -> 'origins') > 0
-    and not exists (select 1 from jsonb_array_elements(${message.meta} -> 'consultation' -> 'origins') xo
+export const consultationMessageReadableSql = (agentId: SQL, message: { orgId: SQL; meta: SQL }): SQL<boolean> => {
+  const allReadable = (origins: SQL) => sql`not exists (select 1 from jsonb_array_elements(${origins}) xo
       where not ${originReadableSql(agentId, {
         orgId: message.orgId,
         channelId: sql`nullif(xo ->> 'channelId', '')::uuid`,
         messageId: sql`nullif(xo ->> 'messageId', '')::uuid`,
-      })})))`;
+      })})`;
+  return sql<boolean>`((not (${message.meta} ? 'consultation') or (
+      jsonb_typeof(${message.meta} -> 'consultation' -> 'origins') = 'array'
+      and jsonb_array_length(${message.meta} -> 'consultation' -> 'origins') > 0
+      and ${allReadable(sql`${message.meta} -> 'consultation' -> 'origins'`)}))
+    and (not (${message.meta} ? 'origins') or (jsonb_typeof(${message.meta} -> 'origins') = 'array'
+      and ${allReadable(sql`${message.meta} -> 'origins'`)})))`;
+};

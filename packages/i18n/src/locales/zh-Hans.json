@@ -6839,6 +6839,7 @@
       "hidden": "只有管理员和 {{owner}} 能看到运行记录。",
       "errors": {
         "budget_exceeded": "每月预算已用完。",
+        "personal_audience_changed": "它工作期间有人加入了它回复的地方，所以它停下了。请再问一次。",
         "too_many_tool_calls": "单次运行超出了工具调用上限。",
         "stuck": "因卡住而停止。",
         "brain_interrupted": "AI 在完成前停止了。",
@@ -17177,7 +17178,13 @@
       "dailyLimit": "你今天已创建 {{limit}} 个个人智能体。请明天再试。",
       "ownerOnly": "个人智能体只与其主人对话，也只有主人能修改它。",
       "workspaceKey": "个人智能体不能使用工作区的 API 密钥。",
-      "externalLimit": "你已有 {{limit}} 个外部个人智能体。"
+      "externalLimit": "你已有 {{limit}} 个外部个人智能体。",
+      "reachInvalid": "选择它读取的范围：仅在你呼叫它的地方、全部，或最多 {{max}} 个对话。",
+      "reachConversation": "只选择你所在的对话：频道放在频道下，私信放在消息下。",
+      "noMembership": "个人智能体不会被加入频道：它读取你能读的内容，在你允许的地方。",
+      "postsWhereCalled": "个人智能体只在其所有者呼叫它且可以发言的地方回复。",
+      "audienceChanged": "它工作期间有人加入了这个对话，所以它停下了。请再问一次。",
+      "fileAudience": "个人智能体不能把文件保存或移动到比你提问处更多人能看到的地方。"
     },
     "account": {
       "notRestorable": "这个账号已无法恢复。",

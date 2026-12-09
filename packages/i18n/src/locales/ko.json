@@ -6805,6 +6805,7 @@
       "hidden": "실행 내역은 관리자와 {{owner}}님만 볼 수 있어요.",
       "errors": {
         "budget_exceeded": "월 예산을 다 썼어요.",
+        "personal_audience_changed": "작업 중에 답하는 곳에 누군가 들어와서 멈췄어요. 다시 요청해 주세요.",
         "too_many_tool_calls": "한 번의 실행에서 도구 사용 한도를 넘었어요.",
         "stuck": "막혀서 중지했어요.",
         "brain_interrupted": "AI가 끝내기 전에 멈췄어요.",
@@ -17102,7 +17103,13 @@
       "dailyLimit": "오늘 개인 에이전트를 {{limit}}개 만들었어요. 내일 다시 시도하세요.",
       "ownerOnly": "개인 에이전트는 주인하고만 대화하며, 주인만 바꿀 수 있어요.",
       "workspaceKey": "개인 에이전트는 워크스페이스의 API 키를 쓸 수 없어요.",
-      "externalLimit": "외부 개인 에이전트가 이미 {{limit}}개 있습니다."
+      "externalLimit": "외부 개인 에이전트가 이미 {{limit}}개 있습니다.",
+      "reachInvalid": "읽을 범위를 고르세요: 부른 곳만, 전부, 또는 최대 {{max}}개 대화.",
+      "reachConversation": "참여 중인 대화만 고르세요: 채널은 채널에, DM은 메시지에.",
+      "noMembership": "개인 에이전트는 채널에 추가되지 않아요. 내가 읽는 것을 내가 허용한 곳에서 읽어요.",
+      "postsWhereCalled": "개인 에이전트는 주인이 부르고 글을 쓸 수 있는 곳에서만 답해요.",
+      "audienceChanged": "작업 중에 누군가 이 대화에 들어와서 멈췄어요. 다시 요청해 주세요.",
+      "fileAudience": "개인 에이전트는 요청한 곳보다 더 많은 사람이 보는 곳에 파일을 저장하거나 옮길 수 없어요."
     },
     "account": {
       "notRestorable": "이 계정은 더 이상 복원할 수 없어요.",

@@ -7658,6 +7658,7 @@
       "hidden": "Uruchomienia widzą tylko administratorzy i {{owner}}.",
       "errors": {
         "budget_exceeded": "Skończył się miesięczny budżet.",
+        "personal_audience_changed": "Ktoś dołączył tam, gdzie odpowiada, gdy pracował, więc się zatrzymał. Poproś ponownie.",
         "too_many_tool_calls": "Przekroczono limit narzędzi w jednym uruchomieniu.",
         "stuck": "Zatrzymano, bo się zawiesiło.",
         "brain_interrupted": "AI przerwało przed zakończeniem.",
@@ -18964,7 +18965,13 @@
       "dailyLimit": "Dziś utworzono już {{limit}} agentów osobistych. Spróbuj jutro.",
       "ownerOnly": "Agent osobisty rozmawia tylko ze swoim właścicielem i tylko on go zmienia.",
       "workspaceKey": "Agent osobisty nie może używać klucza API workspace.",
-      "externalLimit": "Masz już {{limit}} zewnętrznych agentów osobistych."
+      "externalLimit": "Masz już {{limit}} zewnętrznych agentów osobistych.",
+      "reachInvalid": "Wybierz, gdzie czyta: tylko tam, gdzie go wołasz, wszędzie lub do {{max}} rozmów.",
+      "reachConversation": "Wybieraj tylko rozmowy, w których jesteś: kanały w kanałach, wiadomości prywatne w wiadomościach.",
+      "noMembership": "Osobistego agenta nie dodaje się do kanałów: czyta to, co ty, tam, gdzie pozwolisz.",
+      "postsWhereCalled": "Osobisty agent odpowiada tylko tam, gdzie wezwał go właściciel i może pisać.",
+      "audienceChanged": "Ktoś dołączył do tej rozmowy, gdy pracował, więc się zatrzymał. Poproś go ponownie.",
+      "fileAudience": "Osobisty agent nie może zapisać ani przenieść pliku tam, gdzie widzi go więcej osób niż tam, gdzie pytałeś."
     },
     "account": {
       "notRestorable": "Tego konta nie da się już przywrócić.",

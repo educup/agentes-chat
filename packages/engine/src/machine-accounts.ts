@@ -296,8 +296,13 @@ export interface AccountHoldView {
   appealUrl: string | null;
 }
 
-const holdView = (row: MachineAccountRow): AccountHoldView | null =>
-  row.providerHold ? { at: row.providerHold.at, appealUrl: row.providerHold.appealUrl ?? null } : null;
+export function canReadAccountHold(
+  hold: Pick<schema.MachineAccountHold, "visibility"> | null | undefined,
+  viewerId: string | null,
+) {
+  const visibility = hold?.visibility;
+  return visibility === "workspace" || (!!viewerId && visibility?.ownerId === viewerId);
+}
 
 const signOutView = (row: MachineAccountRow, mine: boolean): AccountSignOutView | null =>
   row.status === "signed_out" && row.signedOut
@@ -318,6 +323,8 @@ function accountView(
 ): MachineAccountView {
   const mine = viewerId !== null && row.createdBy === viewerId;
   const seesQuota = canReadPlanQuota(privacy, { ...row, accountId: row.id, payerId: row.createdBy }, viewerId);
+  const hold = row.providerHold;
+  const seesHold = canReadAccountHold(hold, viewerId);
   return {
     id: row.id,
     kind: kindOf(row),
@@ -325,10 +332,10 @@ function accountView(
     named: !isDefaultAccountLabel(kindOf(row), row.label, row.provider),
     email: mine ? row.email : null,
     plan: row.plan,
-    status: statusOf(row.status),
+    status: hold && !seesHold ? "signed_out" : statusOf(row.status),
     statusKnown: !row.statusUnknown,
-    signedOut: signOutView(row, mine),
-    hold: holdView(row),
+    signedOut: hold && !seesHold ? null : signOutView(row, mine),
+    hold: hold && seesHold ? { at: hold.at, appealUrl: hold.appealUrl ?? null } : null,
     ownerId: row.createdBy,
     ownerName,
     mine,
@@ -677,6 +684,22 @@ export const forgetAgents = (orgId: string, ids: string[]) => {
 /** The page that shows a machine's accounts refetches them (no emails in the event). */
 export const publishAccountsChanged = (pubsub: PubSub | undefined, orgId: string, machineId: string) =>
   publishMachineUpdated(pubsub, orgId, machineId, { accounts: true });
+
+/** A private provider refusal invalidates the originating owner's account view. */
+export async function publishAccountHoldChanged(
+  pubsub: PubSub | undefined,
+  orgId: string,
+  change: { heldOn: string; visibility: NonNullable<schema.MachineAccountHold["visibility"]> },
+) {
+  if (change.visibility === "workspace") return publishAccountsChanged(pubsub, orgId, change.heldOn);
+  await forgetOrgReads(pubsub, orgId);
+  if (change.visibility.ownerId)
+    await publishUserEvent(pubsub, orgId, change.visibility.ownerId, {
+      type: "machine.updated",
+      machineId: change.heldOn,
+      accounts: true,
+    });
+}
 
 /** The account configuration may be shared. A quota-only change reaches the viewers of that reading. */
 export async function publishPlanQuotaChanged(
@@ -1562,13 +1585,14 @@ export async function noteAccountFailure(
     /** What the CLI said: the provider's appeal link is read from it. */
     said?: string;
   },
-): Promise<{ heldOn: string } | undefined> {
+) {
   const { said, ...told } = failure;
   const now = new Date();
   const turn = { ...failure.origin, at: now.toISOString(), cause: failure.cause };
+  const workspace = await workspaceAccountTurn(db, failure.orgId, failure.origin);
   const activity = {
     failure: turn,
-    ...((await workspaceAccountTurn(db, failure.orgId, failure.origin)) ? { workspaceFailure: turn } : {}),
+    ...(workspace ? { workspaceFailure: turn } : {}),
   };
   const [row] = await db
     .update(machineAccounts)
@@ -1586,8 +1610,18 @@ export async function noteAccountFailure(
     kind: row.kind,
     authMethod: row.authMethod,
   });
-  if (failure.cause === "account_disabled" && row.kind === "claude_code" && (await holdAccount(db, row, said)))
-    return { heldOn: row.machineId };
+  if (failure.cause === "account_disabled" && row.kind === "claude_code") {
+    const [personal] = workspace
+      ? []
+      : await db
+          .select({ ownerId: agents.ownerUserId })
+          .from(agents)
+          .where(
+            and(eq(agents.orgId, failure.orgId), eq(agents.id, failure.origin.agentId), eq(agents.scope, "personal")),
+          );
+    const visibility = workspace ? ("workspace" as const) : { ownerId: personal?.ownerId ?? null };
+    if (await holdAccount(db, row, visibility, said)) return { heldOn: row.machineId, visibility };
+  }
   // A refusal while its status can't be read may be a sign-in that ended: looked at now, once in 10 minutes.
   if (failure.cause === "auth_rejected")
     await queueTeamWatch(db, failure.orgId, `refused:${failure.accountId}:${Math.floor(Date.now() / 600_000)}`);
@@ -1597,9 +1631,14 @@ export async function noteAccountFailure(
  * Its provider holds the account: every login of it is held now, with the appeal link `said` carries, and its
  * people are told (`team_watch`). True when it wasn't held before.
  */
-async function holdAccount(db: Executor, row: MachineAccountRow, said = "") {
+async function holdAccount(
+  db: Executor,
+  row: MachineAccountRow,
+  visibility: NonNullable<schema.MachineAccountHold["visibility"]>,
+  said = "",
+) {
   const appealUrl = providerAppealUrl(said);
-  const hold = { at: new Date().toISOString(), ...(appealUrl ? { appealUrl } : {}) };
+  const hold = { at: new Date().toISOString(), visibility, ...(appealUrl ? { appealUrl } : {}) };
   const ids = (await sameLogins(db, row)).map((r) => r.id);
   const held = await db
     .update(machineAccounts)
@@ -1609,7 +1648,7 @@ async function holdAccount(db: Executor, row: MachineAccountRow, said = "") {
     )
     .returning({ id: machineAccounts.id });
   if (held.length === 0) return false;
-  await queueTeamWatch(db, row.orgId, `held:${row.id}:${hold.at}`);
+  if (visibility === "workspace") await queueTeamWatch(db, row.orgId, `held:${row.id}:${hold.at}`);
   return true;
 }
 

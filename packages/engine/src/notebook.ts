@@ -156,6 +156,21 @@ export const NOTEBOOK_GUIDANCE =
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
+/** Whether a run may not write its agent's shared page (`notebook_write`, ADR 0283 §5, §13). */
+async function sharedPageClosed(ctx: { db: Executor; orgId: string; agentId: string; channelId: string }) {
+  const { isPersonalAgentId } = await import("./personal-agents/reach");
+  if (await isPersonalAgentId(ctx.db, ctx.orgId, ctx.agentId)) return true;
+  const [here] = await ctx.db
+    .select({ kind: schema.channels.kind, dmKey: schema.channels.dmKey })
+    .from(schema.channels)
+    .where(and(eq(schema.channels.orgId, ctx.orgId), eq(schema.channels.id, ctx.channelId)));
+  if (!here) return false;
+  const { isAgentOnlyDm } = await import("./dms");
+  if (!isAgentOnlyDm(here)) return false;
+  const { dmHasPersonalAgent } = await import("./personal-agents/consultation-audience");
+  return dmHasPersonalAgent(ctx.db, ctx.orgId, here.dmKey);
+}
+
 /** `notebook_read` and `notebook_write` (ADR 0167, addendum of 2026-12-02): always the run's own agent's notebook. */
 export function createNotebookToolSource(): ToolSource {
   const tools: ToolDefinition[] = [
@@ -185,6 +200,16 @@ export function createNotebookToolSource(): ToolSource {
       describe: () => ({ title: "Update its notebook" }),
       async execute(input, ctx) {
         const userId = await notebookPersonOf(ctx.db, ctx.channelId, ctx.agentId);
+        // The shared page is read in all its conversations (ADR 0283 §5, §13): a personal agent never writes it (what
+        // it read was narrowed for one audience), nor does any run in an agents' DM with a personal agent, whose words
+        // carry a consultation's private answer. A personal agent writes its owner's page, in their DM.
+        if (!userId && (await sharedPageClosed(ctx))) {
+          return {
+            content:
+              "Not saved: your shared notebook is read in all your conversations, and what you read here is for some people only.",
+            isError: true,
+          };
+        }
         // A confidential thread's words never leave it (ADR 0190): the shared page is read everywhere.
         if (!userId && ctx.confidential)
           return {

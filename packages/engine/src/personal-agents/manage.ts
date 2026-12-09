@@ -6,9 +6,10 @@ import { recordAudit } from "../audit";
 import { autonomySettings } from "../autonomy-settings";
 import { caches } from "../cache";
 import { confidentialThreadSql } from "../confidential";
-import { ForbiddenError, NotFoundError, TooManyError } from "../errors";
+import { ForbiddenError, NotFoundError, TooManyError, ValidationError } from "../errors";
 import { publishAgentsChanged } from "../events";
 import { can, getMembership, type Membership, requireActiveMembership } from "../organizations";
+import { ownerReadsSql, type PersonalReachSettings, parseReachSettings, reachSettingsOf, reachSummary } from "./reach";
 
 const { agents, organizationSettings } = schema;
 type AgentRow = typeof agents.$inferSelect;
@@ -115,22 +116,42 @@ export async function assertPersonalAgentCapacity(
 }
 
 /**
- * Workspace runs keep their ordinary admission. A personal run takes only its owner's unsealed messages.
- * Read at delivery time as well as admission: a thread may have been sealed after enqueueing.
+ * Workspace runs keep their ordinary admission. A personal run takes only its owner's unsealed messages, or a question
+ * or note another agent asked it for its owner (ADR 0283 §13, `personalConsultationSql`). Read at delivery time as
+ * well as admission: a thread may have been sealed after enqueueing.
  */
 export const personalMessageSql = (agentId: SQL, org: SQL, id: SQL, runRoot?: SQL) =>
   sql`not exists (
     select 1 from ${agents} pa where pa.id = ${agentId} and pa.org_id = ${org} and pa.scope = 'personal'
     and not exists (
       select 1 from ${schema.messages} pm where pm.id = ${id} and pm.org_id = pa.org_id
-        and pm.author_type = 'person' and pm.author_user_id = pa.owner_user_id
         and pa.archived_at is null and pa.admin_hold_at is null and pa.operator_hold_at is null
         and not ${personalAgentsOffSql(org)}
         and pm.deleted_at is null and not coalesce(pm.meta->'confidential' = 'true'::jsonb, false)
         and not ${confidentialThreadSql(org, sql`coalesce(pm.thread_id, pm.id)`)}
         and not ${runRoot ? confidentialThreadSql(org, runRoot) : sql`false`}
+        and ((pm.author_type = 'person' and pm.author_user_id = pa.owner_user_id)
+          or ${personalConsultationSql("pa", "pm")})
     )
   )`;
+
+/**
+ * SQL: the message row `pm` is a question or a note (`ask_agent`, `tell_agent`) to the personal agent row `pa`, asked
+ * for its owner (ADR 0283 §13): its consultation row names it as the target and its owner as the person behind the
+ * asking run (`forUserId`, persisted when it was asked), the message is in their two agents' DM, written by the asker,
+ * and the asking run's thread isn't confidential. Nothing else another agent writes admits a personal run.
+ */
+export const personalConsultationSql = (pa: string, pm: string) => {
+  const a = sql.raw(pa);
+  const m = sql.raw(pm);
+  return sql`(${m}.author_type = 'agent' and exists (
+    select 1 from ${schema.agentConsultations} pq join ${schema.agentRuns} pr on pr.id = pq.asker_run_id
+      join ${schema.channels} pc on pc.id = ${m}.channel_id
+    where pq.org_id = ${a}.org_id and pq.message_id = ${m}.id and pq.target_agent_id = ${a}.id
+      and pq.for_user_id = ${a}.owner_user_id and pq.asker_agent_id = ${m}.author_agent_id
+      and pq.channel_id = ${m}.channel_id and pc.kind = 'dm' and pc.dm_key not like '%u:%'
+      and not ${confidentialThreadSql(sql`${a}.org_id`, sql`pr.thread_root_id`)}))`;
+};
 
 /** Who talks to a personal agent, who edits it and whether others consult it are fixed (ADR 0283 §1). */
 export const ownerOnlyRefusal = () =>
@@ -339,4 +360,77 @@ export async function personalOwnerNames(
     .from(schema.users)
     .where(inArray(schema.users.id, ids));
   return new Map(found.map((u) => [u.id, u.name]));
+}
+
+/**
+ * Its owner sets what a personal agent reads of their reach (ADR 0283 §5): channels and DMs, each `mentioned`, `all` or
+ * `some`. Only its owner, never an admin, and not while it is archived. Each listed conversation must be one its owner
+ * reads now and of its half (`some` channels hold no DM, `some` DMs only DMs), so a list can't probe what exists; one
+ * they leave later stays listed and stops matching. Audited `agent.reach_changed` with the modes and how many, never
+ * which. The next run reads it; a computer session started under other settings isn't picked up again (`promptKey`).
+ */
+export async function setPersonalAgentReach(
+  deps: { db: Database; pubsub?: PubSub },
+  actorId: string,
+  orgId: string,
+  agentId: string,
+  input: unknown,
+): Promise<PersonalReachSettings> {
+  const { db } = deps;
+  const membership = await requireActiveMembership(db, actorId, orgId);
+  const agent = await personalAgentRow(db, orgId, agentId);
+  if (!agent || !isPersonalAgent(agent)) throw new NotFoundError("Agent not found");
+  if (!ownsAgent(agent, actorId, membership.roleIds)) throw ownerOnlyRefusal();
+  if (agent.archivedAt) throw new NotFoundError("Agent not found");
+  const settings = parseReachSettings(input);
+  const listed = [
+    ...(settings.channels.mode === "some" ? settings.channels.ids.map((id) => ({ id, dm: false })) : []),
+    ...(settings.dms.mode === "some" ? settings.dms.ids.map((id) => ({ id, dm: true })) : []),
+  ];
+  if (listed.length > 0) {
+    const ids = [...new Set(listed.map((l) => l.id))];
+    const readable = rowsOf<{ id: string; kind: string }>(
+      await db.execute(sql`select ch.id, ch.kind from ${schema.channels} ch
+        where ch.org_id = ${orgId}::uuid and ch.id = any(${`{${ids.join(",")}}`}::uuid[])
+          and ${ownerReadsSql("ch", sql`${actorId}::text`)}`),
+    );
+    const kinds = new Map(readable.map((r) => [r.id, r.kind]));
+    if (listed.some((l) => !kinds.has(l.id) || (kinds.get(l.id) === "dm") !== l.dm)) {
+      throw new ValidationError(
+        "List only conversations you read: channels under channels, direct messages under dms",
+        "personal_agent.reach_conversation",
+      );
+    }
+  }
+  await db.transaction(async (tx) => {
+    await tx
+      .update(agents)
+      .set({ reach: settings, updatedAt: new Date() })
+      .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId)));
+    await recordAudit(tx, {
+      orgId,
+      actor: { type: "person", id: actorId },
+      action: "agent.reach_changed",
+      target: { type: "agent", id: agentId },
+      details: reachSummary(settings),
+    });
+  });
+  caches.agents.delete(`${orgId}:${agentId}`);
+  caches.scopes.deletePrefix(`${orgId}:${agentId}:`);
+  await publishAgentsChanged(deps.pubsub, orgId, { scope: "personal", ownerUserId: agent.ownerUserId });
+  return settings;
+}
+
+/**
+ * A personal agent's reach as a viewer gets it (ADR 0283 §5, §9): its owner, the settings with their lists; an admin
+ * who sees its configuration, the modes and how many, never which conversations. Null for a workspace agent.
+ */
+export function reachViewFor(
+  a: Pick<AgentRow, "scope" | "reach" | "ownerUserId" | "ownerRoleId">,
+  viewerId: string,
+  roleIds: readonly string[],
+) {
+  if (!isPersonalAgent(a)) return null;
+  const settings = reachSettingsOf(a.reach);
+  return ownsAgent(a, viewerId, [...roleIds]) ? settings : reachSummary(settings);
 }

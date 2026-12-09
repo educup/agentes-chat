@@ -216,6 +216,17 @@ export async function notifyMessage(deps: NotificationDeps, orgId: string, messa
     ...(file ? { artifactId: file.id } : {}),
     ...(codeSession ? { codeSessionId: codeSession.id } : {}),
   };
+  // A message held to an audience (`messages.audience`: a personal agent's, a relayed answer or notice, `say_now`)
+  // tells only the people it was checked for (ADR 0283 §5): nobody who joined after it was written hears it, nor gets
+  // its preview in a push.
+  const audience = message.audience ? new Set(message.audience) : null;
+  const tell = (input: Parameters<typeof notify>[1]) =>
+    notify(
+      deps,
+      audience
+        ? { ...input, userIds: [...input.userIds].filter((id): id is string => !!id && audience.has(id)) }
+        : input,
+    );
   const done = new Set<string>(authorUser ? [authorUser] : []);
 
   // An agent's answer: the person behind its run hears it (ADR 0071), once per conversation until read, so they
@@ -255,7 +266,7 @@ export async function notifyMessage(deps: NotificationDeps, orgId: string, messa
       !(ownerSees || (await inChannel(deps, message.channelId, [asker])).length > 0)
     )
       continue;
-    await notify(deps, {
+    await tell({
       orgId,
       userIds: [asker],
       kind: "agent_reply",
@@ -301,12 +312,12 @@ export async function notifyMessage(deps: NotificationDeps, orgId: string, messa
       actor,
       source: where,
     };
-    await notify(deps, {
+    await tell({
       ...notice,
       userIds: to.filter((id) => mentioned.has(id)),
       latest: { ...latest, mentioned: true, ...(!news ? { focusOnly: true } : {}) },
     });
-    if (news) await notify(deps, { ...notice, userIds: to.filter((id) => !mentioned.has(id)), latest });
+    if (news) await tell({ ...notice, userIds: to.filter((id) => !mentioned.has(id)), latest });
     return;
   }
 
@@ -318,7 +329,7 @@ export async function notifyMessage(deps: NotificationDeps, orgId: string, messa
   let threadLabel: string | undefined;
   if (message.threadId && !file) threadLabel = await threadTitle(deps, orgId, message.threadId);
   if (mentioned.length > 0) {
-    await notify(deps, {
+    await tell({
       orgId,
       userIds: mentioned,
       kind: "mention",
@@ -356,7 +367,7 @@ export async function notifyMessage(deps: NotificationDeps, orgId: string, messa
   );
   const to = await inChannel(deps, message.channelId, inThread);
   if (to.length === 0) return;
-  await notify(deps, {
+  await tell({
     orgId,
     userIds: to,
     kind: "thread_reply",

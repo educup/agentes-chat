@@ -607,6 +607,7 @@ export function chatRoutes(deps: AppDeps) {
       const found =
         (await consultationConversation(db, orgId, channelId, consultationId, {
           whole: c.req.valid("query").whole === "1",
+          viewerId: userId,
         })) ?? (await handedConversation(db, orgId, channelId, consultationId, userId));
       if (!found) return apiError(c, 404, "not_found", "Question not found");
       const q = found.consultation;

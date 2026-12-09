@@ -234,7 +234,7 @@ export interface MachineCaller {
   ): Promise<MachineReplies[Op]>;
   status(machineId: string): Promise<MachineStatus | null>;
   /** Something wants the computer now (`wantMachine`): one in standby is asked to wake. */
-  wake?(machineId: string, why: WakeWhy): Promise<void>;
+  wake?(machineId: string, why: WakeWhy, workspaceWake?: boolean): Promise<void>;
   /** Who a workspace's computers serve changed (a new seat of the right hand): they are told before this resolves. */
   agentsChanged?(orgId: string): Promise<void>;
 }
@@ -268,6 +268,7 @@ export async function computerBackSoon(
     signal?: AbortSignal;
     canceled?: () => boolean | Promise<boolean>;
     why?: WakeWhy;
+    workspaceWake?: boolean;
   } = {},
 ): Promise<boolean | null> {
   let until = Date.now() + (options.waitMs ?? COMPUTER_BLIP_WAIT_MS);
@@ -280,7 +281,7 @@ export async function computerBackSoon(
       waking = true;
       wokeAt = Date.now();
       until = Date.now() + (options.wakeWaitMs ?? COMPUTER_WAKE_WAIT_MS);
-      void machines?.wake?.(machineId, options.why ?? "run").catch(() => {});
+      void machines?.wake?.(machineId, options.why ?? "run", options.workspaceWake).catch(() => {});
     }
     const justGone = status ? Date.now() < reconnectEnds(status) : false;
     if (!waking && (options.justGone === false || !justGone)) return false;
@@ -1989,7 +1990,8 @@ export function createMachineHub(deps: MachineHubDeps) {
     },
 
     /** Something wants the computer now: the workspace's own one keeps when, and asks to wake from standby. */
-    wake: (machineId: string, why: WakeWhy) => wantMachine(db, machineId, why),
+    wake: (machineId: string, why: WakeWhy, workspaceWake?: boolean) =>
+      wantMachine(db, machineId, why, Date.now(), workspaceWake),
 
     /** Missions plug in their MCP tools and their reconnect follow-up (set once the engine is built). */
     setMissionHooks(next: MachineMissionHooks) {

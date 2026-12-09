@@ -7,6 +7,7 @@ import {
   proposeCalendarEvent,
   resolveParticipants,
 } from "./calendar";
+import { personalScopeOf } from "./personal-agents/reach";
 import { agentSearchChannels } from "./search";
 import type { ToolDefinition, ToolOutput, ToolSource } from "./tools/types";
 
@@ -46,7 +47,9 @@ export function createCalendarToolSource(deps: CalendarDeps): ToolSource {
           const days = typeof input.days === "number" ? input.days : 7;
           const from = new Date();
           const to = new Date(from.getTime() + days * 86_400_000);
-          const channels = await agentSearchChannels(ctx.db, ctx.orgId, ctx.agentId, ctx.channelId);
+          const channels = await agentSearchChannels(ctx.db, ctx.orgId, ctx.agentId, ctx.channelId, {
+            runId: ctx.runId,
+          });
           const events = await agentEvents(ctx.db, ctx.orgId, ctx.agentId, channels, from, to);
           if (events.length === 0) return { content: "No events." };
           return {
@@ -85,11 +88,18 @@ export function createCalendarToolSource(deps: CalendarDeps): ToolSource {
         try {
           const who = await resolveParticipants(ctx.db, ctx.orgId, handles(input.participants));
           const timezone = await orgTimezone(deps, ctx.orgId);
+          // A personal agent knows only the time its reach shows (ADR 0283 §5).
+          const personal = await personalScopeOf(ctx.db, ctx);
           const slots = await findFreeTime(ctx.db, ctx.orgId, who, {
             durationMinutes: Number(input.duration_minutes),
             from: new Date(),
             days: typeof input.days === "number" ? input.days : 7,
             timezone,
+            // Its owner's own events only in their DM with it; anywhere else, only what the conversations read for
+            // everyone there show.
+            ...(personal
+              ? { reach: { owner: personal.alone ? personal.owner : null, channels: personal.channels } }
+              : {}),
           });
           if (slots.length === 0) return { content: "No common free slot in that period." };
           return {

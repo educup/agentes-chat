@@ -7725,6 +7725,8 @@ export const ptBR = {
       hidden: "Só admins e {{owner}} veem as execuções.",
       errors: {
         budget_exceeded: "O orçamento do mês acabou.",
+        personal_audience_changed:
+          "Alguém entrou onde ele responde enquanto trabalhava, então ele parou. Peça de novo.",
         too_many_tool_calls: "Passou do limite de ferramentas numa execução.",
         stuck: "Parou porque travou.",
         brain_interrupted: "A IA parou antes de terminar.",
@@ -18535,6 +18537,12 @@ export const ptBR = {
       ownerOnly: "Um agente pessoal só fala com quem o criou, e só essa pessoa o muda.",
       workspaceKey: "Um agente pessoal não pode usar uma chave de API do workspace.",
       externalLimit: "Você já tem {{limit}} agentes pessoais externos.",
+      reachInvalid: "Escolha onde ele lê: só onde você chamar, todos, ou até {{max}} conversas.",
+      reachConversation: "Escolha só conversas em que você está: canais em canais, mensagens diretas em mensagens.",
+      noMembership: "Um agente pessoal não entra em canais: ele lê o que você lê, onde você deixar.",
+      postsWhereCalled: "Um agente pessoal só responde onde quem o criou o chamou e pode escrever.",
+      audienceChanged: "Alguém entrou nesta conversa enquanto ele trabalhava, então ele parou. Peça de novo.",
+      fileAudience: "Um agente pessoal não salva nem move um arquivo onde mais gente o vê do que onde você pediu.",
     },
     account: {
       notRestorable: "Esta conta não pode mais ser restaurada.",

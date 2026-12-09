@@ -20,6 +20,8 @@ import { ownTyped } from "./message-origin";
 import { insertMessage, type Message, messageView, replyExcerpt } from "./messages";
 import { missionOfThread } from "./missions";
 import { enqueue } from "./outbox";
+import { heldMessageSql } from "./personal-agents/admit";
+import { audienceFirst } from "./personal-agents/gate";
 import { lineLocale } from "./requester";
 import { personCanPost } from "./routine-state";
 import { ACTIVE_RUN_STATUSES, passedOnTo } from "./run-inbox";
@@ -512,6 +514,7 @@ export async function moveToBackground(
   const words = await workWords(deps, runId, input.title, input.how === "auto" && !input.say);
   const title = words.title;
   const moved = await db.transaction(async (tx) => {
+    await audienceFirst(tx, runId);
     const [run] = await tx.select().from(agentRuns).where(eq(agentRuns.id, runId)).for("update");
     if (!run || run.workId || isTerminal(run.status)) return null;
     // A run of a confidential thread (ADR 0190) answers there and nowhere else: an anchor of its own would be a
@@ -733,6 +736,7 @@ export async function moveRun(
   const link = messageLink(run.orgId, to);
   const now = new Date();
   const line = await deps.db.transaction(async (tx) => {
+    await audienceFirst(tx, run.id);
     await tx
       .update(agentRuns)
       .set({ channelId: to.channelId, threadRootId: run.triggerMessageId, replyInThread: false, updatedAt: now })
@@ -867,6 +871,7 @@ export async function postWorkUpdate(
   const title = plainText(input.title, WORK_LIMITS.titleMax);
   if (!text) return { ok: false, reason: "Write the update: one plain line." };
   const out = await deps.db.transaction(async (tx) => {
+    await audienceFirst(tx, runId);
     const work = await workOfRun(tx, runId);
     if (!work || (work.status !== "live" && work.status !== "queued"))
       return {
@@ -1039,6 +1044,7 @@ async function postFallbackUpdate(
   const minutes = Math.max(1, Math.round((now.getTime() - work.startedAt.getTime()) / 60_000));
   const locale = await lineLocale(deps.db, work.orgId, work.requestedByUserId, run.id);
   const posted = await deps.db.transaction(async (tx) => {
+    await audienceFirst(tx, run.id);
     const seq = work.updateSeq + 1;
     const [updated] = await tx
       .update(agentWorks)
@@ -1138,6 +1144,7 @@ export async function endWork(
   if (!run.workId) return null;
   const { db } = deps;
   const ended = await db.transaction(async (tx) => {
+    await audienceFirst(tx, run.id);
     const [reply] = run.replyMessageId
       ? await tx
           .select({ id: messages.id, meta: messages.meta, body: messages.body, channelId: messages.channelId })
@@ -1347,6 +1354,7 @@ export async function followUpWork(
 ): Promise<Message[]> {
   if (input.messageIds.length === 0) return [];
   const delivered = await deps.db.transaction(async (tx) => {
+    await audienceFirst(tx, input.runId);
     const [work] = await tx
       .select()
       .from(agentWorks)
@@ -1647,6 +1655,8 @@ export async function workBrief(db: Executor, run: Pick<AgentRun, "orgId" | "age
               eq(messages.channelId, w.channelId),
               gte(messages.createdAt, w.startedAt),
               sql`${messages.meta}->'workUpdate'->>'id' = ${w.id}`,
+              // Handed to the agent's other runs: never held words (ADR 0283 §13).
+              sql`not ${heldMessageSql(sql`${messages}`)}`,
             ),
           )
           .orderBy(desc(messages.createdAt))
@@ -1659,6 +1669,8 @@ export async function workBrief(db: Executor, run: Pick<AgentRun, "orgId" | "age
             and(
               eq(agentRuns.workId, w.id),
               eq(agentRuns.orgId, w.orgId),
+              // A held run's steps stay with it (ADR 0283 §13).
+              isNull(agentRuns.personalAudience),
               // What a run of a confidential thread said between its calls may repeat what it read (ADR 0190), and
               // this is handed to the agent's other runs in the conversation.
               sql`not ${confidentialThreadSql(sql`${agentRuns.orgId}`, sql`${agentRuns.threadRootId}`)}`,

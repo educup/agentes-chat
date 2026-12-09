@@ -17,6 +17,7 @@ import {
   unreachedPeople,
 } from "./messages";
 import { runReadOutsideById } from "./outside";
+import { asEditingRun, audienceFirst, gateMessage } from "./personal-agents/gate";
 import { locksTurn } from "./right-hand";
 import type { RoutineBrief } from "./routine-brief";
 import { personCanPost } from "./routine-state";
@@ -168,19 +169,27 @@ export async function deliverRoutineReport(
     if (today) {
       const before = Array.isArray(today.meta.artifacts) ? (today.meta.artifacts as { id: string }[]) : [];
       const artifacts = [...before, ...files.filter((f) => !before.some((b) => b.id === f.id))];
-      const [message] = await tx
-        .update(messages)
-        .set({
-          body: `${today.body}\n\n${text.trim()}`,
-          meta: {
-            ...today.meta,
-            ...(artifacts.length > 0 ? { artifacts } : {}),
-            ...(relays ? { readOutside: true } : {}),
-          },
-          editedAt: new Date(),
-        })
-        .where(and(eq(messages.orgId, run.orgId), eq(messages.id, today.id), eq(messages.createdAt, today.createdAt)))
-        .returning();
+      // Its words join a post no run of today's names (ADR 0283 §5): checked like a new message, the post keeps who it
+      // was checked for, and the database verifies the edit as this run's (`asEditingRun`).
+      const checked = await gateMessage(tx, { orgId: run.orgId, channelId: brief.deliverTo.channelId, runId: run.id });
+      const [message] = await asEditingRun(tx, run.id, () =>
+        tx
+          .update(messages)
+          .set({
+            body: `${today.body}\n\n${text.trim()}`,
+            meta: {
+              ...today.meta,
+              ...(artifacts.length > 0 ? { artifacts } : {}),
+              ...(relays ? { readOutside: true } : {}),
+            },
+            ...(checked
+              ? { audience: sql`personal_audience_both(${messages.audience}, ${`{${checked.join(",")}}`}::text[])` }
+              : {}),
+            editedAt: new Date(),
+          })
+          .where(and(eq(messages.orgId, run.orgId), eq(messages.id, today.id), eq(messages.createdAt, today.createdAt)))
+          .returning(),
+      );
       if (message) {
         await enqueueIndex(tx, { orgId: run.orgId, kind: "message", sourceId: message.id });
         await tx.update(routineRuns).set({ messageId: message.id }).where(eq(routineRuns.id, brief.routineRunId));
@@ -644,6 +653,8 @@ export function createHandOffToolSource(deps: HandOffDeps): ToolSource {
         gif = found.gif;
       }
       const handed = await ctx.db.transaction(async (tx) => {
+        // A held run's report: the audience lock before the run's row (ADR 0283 §5).
+        await audienceFirst(tx, ctx.runId);
         // Locked: two calls in one turn hand off once.
         const [run] = await tx
           .select()

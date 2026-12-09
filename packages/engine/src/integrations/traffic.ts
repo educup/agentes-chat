@@ -6,6 +6,7 @@ import { publishChannelEvent, publishMessageCreated } from "../events";
 import { wakeForRuns } from "../machine-wake";
 import { insertMessageWithRuns, messageView } from "../messages";
 import { visibleMessageSql } from "../personal-agents/activity";
+import { heldMessageSql } from "../personal-agents/admit";
 import { standingRefusal } from "../standing";
 import { cleanName, INTEGRATION_LIMITS, type IntegrationPrincipal } from "./apps";
 import { appAuthorOf } from "./author";
@@ -187,6 +188,7 @@ export async function postAsApp(deps: TrafficDeps, p: IntegrationPrincipal, inpu
     deps.db,
     p.orgId,
     runs.map((r) => r.agentId),
+    message.channelId,
   );
   const view = messageView(message);
   await publishMessageCreated(deps.pubsub, view);
@@ -274,7 +276,7 @@ async function toAppMessages(db: Database, orgId: string, list: StoredMessage[])
 /** What a list may not show an app: a notice for an agent, a confidential thread's words, a deleted message. */
 const readable = sql`${messages.deletedAt} is null and ${messages.meta} -> 'notice' is null
   and coalesce(${messages.meta} ->> 'confidential', '') <> 'true' and ${messages.body} <> ''
-  and ${visibleMessageSql(null)}`;
+  and ${visibleMessageSql(null)} and not ${heldMessageSql(sql`${messages}`)}`;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

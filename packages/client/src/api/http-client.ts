@@ -230,6 +230,7 @@ import type {
   PendingReturn,
   PeopleUsage,
   Person,
+  PersonalReachSettings,
   PersonLimits,
   PersonUsage,
   PhoneDevice,
@@ -1076,6 +1077,8 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       unarchive: (orgId, agentId) => request<void>(`${org(orgId)}/agents/${enc(agentId)}/unarchive`, { json: {} }),
       purge: (orgId, agentId) =>
         request<void>(`${org(orgId)}/agents/${enc(agentId)}`, { method: "DELETE", query: { purge: "true" } }),
+      setReach: (orgId, agentId, reach) =>
+        request<PersonalReachSettings>(`${org(orgId)}/agents/${enc(agentId)}/reach`, { method: "PUT", json: reach }),
       former: async (orgId) => (await request<{ agents: FormerAgent[] }>(`${org(orgId)}/former-agents`)).agents,
       models: () => request<{ models: Model[]; defaultModel: string }>("/api/app/models"),
       credentials: async (orgId) =>

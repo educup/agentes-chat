@@ -7926,6 +7926,7 @@ export const en = {
       hidden: "Only admins and {{owner}} see the runs.",
       errors: {
         budget_exceeded: "The monthly budget ran out.",
+        personal_audience_changed: "Someone joined where it answers while it worked, so it stopped. Ask it again.",
         too_many_tool_calls: "Went over the tool limit for one run.",
         stuck: "Stopped because it got stuck.",
         brain_interrupted: "The AI stopped before finishing.",
@@ -18771,6 +18772,18 @@ export const en = {
       workspaceKey: "A personal agent can't use one of the workspace's API keys.",
       /** `personal_agent.external_limit`: a person has as many external personal agents as allowed. */
       externalLimit: "You already have {{limit}} external personal agents.",
+      /** `personal_agent.reach_invalid`: its reach settings don't parse ({{max}}: the most conversations a list holds). */
+      reachInvalid: "Choose where it reads: only where you call it, all, or up to {{max}} conversations.",
+      /** `personal_agent.reach_conversation`: a listed conversation isn't one its owner reads, or is in the wrong list. */
+      reachConversation: "Pick only conversations you're in: channels under channels, direct messages under messages.",
+      /** `personal_agent.no_membership`: a personal agent can't be added to a channel; it reads what its owner reads. */
+      noMembership: "A personal agent isn't added to channels: it reads what you read, where you let it.",
+      /** `personal_agent.posts_where_called`: it answers only where its owner called it and may post. */
+      postsWhereCalled: "A personal agent answers only where its owner called it and can post.",
+      /** `personal_agent.audience_changed`: more people read where it answers than when it started; it stopped. */
+      audienceChanged: "Someone joined this conversation while it worked, so it stopped. Ask it again.",
+      /** `personal_agent.file_audience`: a file it would save or move reaches people its answer isn't for. */
+      fileAudience: "A personal agent can't save or move a file where more people see it than where you asked.",
     },
     account: {
       notRestorable: "This account can't be restored anymore.",

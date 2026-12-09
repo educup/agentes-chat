@@ -1,6 +1,6 @@
 {
-  "id": "34046867-0c11-41e7-90df-65f40c5fdce8",
-  "prevId": "02b741b3-9a4c-47ea-8979-7f2fa5f4d080",
+  "id": "69dd6c59-cd4a-445d-9ace-a6b29248c404",
+  "prevId": "b2acdbc1-b120-4cbe-a051-62417c8cd744",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -450,6 +450,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "reach": {
+          "name": "reach",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{\"channels\":{\"mode\":\"mentioned\"},\"dms\":{\"mode\":\"mentioned\"}}'::jsonb"
         },
         "group_id": {
           "name": "group_id",
@@ -4488,6 +4495,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'{}'::jsonb"
+        },
+        "audience": {
+          "name": "audience",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false
         },
         "origin": {
           "name": "origin",
@@ -20861,6 +20874,12 @@
         "transcript": {
           "name": "transcript",
           "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "personal_audience": {
+          "name": "personal_audience",
+          "type": "text[]",
           "primaryKey": false,
           "notNull": false
         },

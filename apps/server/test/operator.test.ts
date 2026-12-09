@@ -833,7 +833,7 @@ test("the workspace's computer in standby: said and taken back, its wake in the 
     expect(await body(await standby(machineId, { standby: true }))).toEqual({ standby: true });
     expect((await own())?.standby).toBe(true);
     // A run wants it asleep: the feed says so, for the operator to wake it.
-    await wantMachine(t.db, machineId, "run");
+    await wantMachine(t.db, machineId, "run", Date.now(), true);
     const { events } = await body<{ events: { type: string; orgId: string | null; data: unknown }[] }>(
       await op("/events?limit=1000"),
     );

@@ -7071,6 +7071,7 @@
       "hidden": "Çalıştırmaları yalnızca yöneticiler ve {{owner}} görür.",
       "errors": {
         "budget_exceeded": "Aylık bütçe bitti.",
+        "personal_audience_changed": "Çalışırken yanıt verdiği yere biri katıldı, bu yüzden durdu. Tekrar iste.",
         "too_many_tool_calls": "Tek bir çalıştırmadaki araç sınırını aştı.",
         "stuck": "Takıldığı için durdu.",
         "brain_interrupted": "Yapay zeka bitirmeden durdu.",
@@ -17681,7 +17682,13 @@
       "dailyLimit": "Bugün {{limit}} kişisel ajan oluşturdun. Yarın tekrar dene.",
       "ownerOnly": "Kişisel ajan yalnızca sahibiyle konuşur ve onu yalnızca sahibi değiştirir.",
       "workspaceKey": "Kişisel ajan çalışma alanının API anahtarını kullanamaz.",
-      "externalLimit": "Zaten {{limit}} harici kişisel ajanın var."
+      "externalLimit": "Zaten {{limit}} harici kişisel ajanın var.",
+      "reachInvalid": "Nerede okuyacağını seç: yalnızca çağırdığın yerde, hepsinde veya en fazla {{max}} konuşmada.",
+      "reachConversation": "Yalnızca içinde olduğun konuşmaları seç: kanalları kanallara, doğrudan mesajları mesajlara.",
+      "noMembership": "Kişisel ajan kanallara eklenmez: senin okuduğunu, izin verdiğin yerde okur.",
+      "postsWhereCalled": "Kişisel ajan yalnızca sahibinin onu çağırdığı ve yazabildiği yerde yanıt verir.",
+      "audienceChanged": "Çalışırken biri bu konuşmaya katıldı, bu yüzden durdu. Tekrar iste.",
+      "fileAudience": "Kişisel ajan, bir dosyayı sorduğun yerden daha fazla kişinin gördüğü bir yere kaydedemez veya taşıyamaz."
     },
     "account": {
       "notRestorable": "Bu hesap artık geri yüklenemez.",

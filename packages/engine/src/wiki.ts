@@ -75,7 +75,16 @@ type PageRow = typeof wikiPages.$inferSelect;
  */
 export type WikiActor =
   | { type: "person"; userId: string }
-  | { type: "agent"; agentId: string; requestedByUserId: string | null; channelId?: string | null };
+  | {
+      type: "agent";
+      agentId: string;
+      requestedByUserId: string | null;
+      channelId?: string | null;
+      /** Where its answer is read instead of `channelId` (`wikiAudienceOf`, ADR 0283 §13). */
+      channelIds?: string[];
+      /** The people its answer reaches, a personal agent's audience (`wikiAudienceOf`, ADR 0283 §5). */
+      readers?: string[];
+    };
 
 export interface WikiDeps {
   db: Database;
@@ -335,6 +344,8 @@ const visibleTo = (actor: WikiActor) =>
         agentId: actor.agentId,
         personId: actor.requestedByUserId,
         channelId: actor.channelId ?? null,
+        ...(actor.channelIds ? { channelIds: actor.channelIds } : {}),
+        ...(actor.readers ? { readers: actor.readers } : {}),
       });
 
 /** Of these page ids, the ones `actor` sees. */
@@ -1873,7 +1884,7 @@ export async function purgeWikiPages(deps: WikiDeps, userId: string, orgId: stri
           isNotNull(wikiPages.deletedAt),
         ),
       )
-      .returning({ id: wikiPages.id, title: wikiPages.title });
+      .returning({ id: wikiPages.id, title: wikiPages.title, restricted: wikiPages.restricted });
     await removeIndexedSources(
       tx,
       orgId,
@@ -1886,7 +1897,13 @@ export async function purgeWikiPages(deps: WikiDeps, userId: string, orgId: stri
         actor: { type: "person", id: userId },
         action: "wiki.pages_purged",
         target: { type: "wiki", id: orgId },
-        details: { count: gone.length, titles: gone.slice(0, 50).map((p) => p.title) },
+        details: {
+          count: gone.length,
+          workspaceTitles: gone
+            .filter((p) => !p.restricted)
+            .slice(0, 50)
+            .map((p) => p.title),
+        },
       });
     return gone.length;
   });

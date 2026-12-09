@@ -1,11 +1,13 @@
-import { and, type Executor, eq, schema, sql } from "@agenteschat/db";
-
-const { agentRuns, messages } = schema;
+import { type Executor, rowsOf, sql } from "@agenteschat/db";
 
 /**
  * Where words handed between agents came from (ADR 0283 §13): a conversation, and the message the asking chain started
  * from there (null: none, a routine reporting to a conversation). `unknown`: a hand-over with no sources recorded (made
  * before they were), which no external agent may read (fail closed).
+ *
+ * A run keeps the sources of everything it read as a property of its provenance (`Provenance.origins`, stored as
+ * `agent_runs.absorbed_origins`, kept: ∪), absorbed on every path that hands it words, in the transaction that hands
+ * them (`personal-agents/provenance.ts`; the database's `run_absorb`).
  */
 export interface ConsultationOrigin {
   channelId?: string;
@@ -29,44 +31,24 @@ export function mergeOrigins(...lists: (readonly ConsultationOrigin[] | null | u
 }
 
 /**
- * A message handed to a run (`startOrJoinRun`: a run made for it, or one at work that takes it): when it is a question
- * or note another agent's run sent (`meta.consultation`), its sources join the run's own set (`absorbed_origins`), in
- * the caller's transaction, the one that hands it over. A coalesced note joining a run already at work adds its sources
- * as much as the note that started it. A note without sources adds `unknown`.
+ * Every source the words these runs produced may carry (`run_origins_of_run`: what each absorbed, and where it works
+ * unless that is an agents' DM): what an answer, a report or a result carries to whoever reads it.
  */
-export async function absorbOrigins(
-  tx: Executor,
-  message: { id: string; orgId: string; authorAgentId: string | null },
-  runId: string,
-) {
-  if (!message.authorAgentId) return;
-  const [found] = await tx
-    .select({ meta: messages.meta })
-    .from(messages)
-    .where(and(eq(messages.orgId, message.orgId), eq(messages.id, message.id)));
-  const consultation = (found?.meta as { consultation?: { origins?: unknown } } | undefined)?.consultation;
-  if (!consultation) return;
-  const origins = Array.isArray(consultation.origins)
-    ? (consultation.origins as ConsultationOrigin[])
-    : [{ unknown: true as const }];
-  const [run] = await tx
-    .select({ absorbed: agentRuns.absorbedOrigins })
-    .from(agentRuns)
-    .where(eq(agentRuns.id, runId))
-    .for("update");
-  if (!run) return;
-  const merged = mergeOrigins(run.absorbed, origins);
-  await tx
-    .update(agentRuns)
-    .set({ absorbedOrigins: sql`${JSON.stringify(merged)}::jsonb` })
-    .where(eq(agentRuns.id, runId));
+export async function originsOfRuns(db: Executor, orgId: string, runIds: readonly (string | null | undefined)[]) {
+  const ids = [...new Set(runIds.filter((id): id is string => !!id && /^[0-9a-f-]{36}$/i.test(id)))];
+  if (ids.length === 0) return [];
+  const rows = rowsOf<{ origins: ConsultationOrigin[] | null }>(
+    await db.execute(sql`select run_origins_of_run(r) as origins from agent_runs r
+      where r.org_id = ${orgId}::uuid and r.id = any(${`{${ids.join(",")}}`}::uuid[])`),
+  );
+  return mergeOrigins(...rows.map((r) => r.origins));
 }
 
 /**
- * The workspace's audience lock (ADR 0283 §5): the same key personal agents' reach takes first when it relays their
- * words (`lockAudience`), taken here first too by every write that settles what an external agent was sent, so one order
- * holds for both: the audience lock, then rows. Until the transaction ends.
+ * The workspace's audience lock (ADR 0283 §5), phase 2's (`personal-agents/reach`): every write that settles what an
+ * external agent was sent takes it first, then rows, the order personal agents' relays keep.
  */
 export async function lockAudience(tx: Executor, orgId: string) {
-  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`audience:${orgId}`}, 0))`);
+  const { lockAudience: lock } = await import("./personal-agents/reach");
+  await lock(tx, orgId);
 }

@@ -12,6 +12,7 @@ import {
   isComputerBrain,
 } from "./brains/types";
 import type { ModelGateway } from "./gateway";
+import { canReadAccountHold } from "./machine-accounts";
 import type { MachineStatus } from "./machine-hub";
 import { reconnectEnds } from "./machines";
 import { missionTurnFor } from "./missions-engine";
@@ -199,20 +200,22 @@ export async function agentAiState(
   const unavailable =
     machineId && !deps.machines ? null : computerBrainUnavailable(kind, machineId, status, Date.now(), account);
   if (!unavailable) return READY;
+  const seesHold = canReadAccountHold(account?.hold, person);
+  const code = unavailable.code === "account_on_hold" && !seesHold ? "not_logged_in" : unavailable.code;
   const signedOut =
     (unavailable.code === "not_logged_in" || unavailable.code === "account_on_hold") &&
     account &&
     machineId &&
     isComputerBrain(kind)
-      ? await accountSignedOut(deps, agent, kind, machineId, account)
+      ? await accountSignedOut(deps, agent, kind, machineId, account, seesHold)
       : undefined;
   if (signedOut?.via) return { state: "ready", signedOut };
   if (NO_AI_CODES.has(unavailable.code))
     return (
-      (await standIn(unavailable.code)) ?? {
+      (await standIn(code)) ?? {
         state: "no_ai",
-        reason: noAiReasonOf(unavailable.code),
-        ...ownNotSignedIn(unavailable.code, kind, account),
+        reason: noAiReasonOf(code),
+        ...ownNotSignedIn(code, kind, account),
         ...(signedOut ? { signedOut } : {}),
       }
     );
@@ -241,6 +244,7 @@ async function accountSignedOut(
   kind: ComputerBrainKind,
   machineId: string,
   account: BrainAccount,
+  seesHold: boolean,
 ): Promise<NonNullable<AgentAi["signedOut"]>> {
   const [row] = await deps.db
     .select({ ownerUserId: schema.machineAccounts.createdBy })
@@ -251,7 +255,7 @@ async function accountSignedOut(
     label: account.label,
     machineId,
     ownerUserId: row?.ownerUserId ?? null,
-    ...(account.hold ? { hold: account.hold } : {}),
+    ...(account.hold && seesHold ? { hold: { appealUrl: account.hold.appealUrl } } : {}),
   };
   if (isRightHand(agent) || !agent.ownerUserId) return out;
   const next = await nextAccountPlan(

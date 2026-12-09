@@ -7378,6 +7378,7 @@
       "hidden": "Seuls les admins et {{owner}} voient les exécutions.",
       "errors": {
         "budget_exceeded": "Le budget mensuel est épuisé.",
+        "personal_audience_changed": "Quelqu'un a rejoint l'endroit où il répond pendant qu'il travaillait, il s'est donc arrêté. Redemandez-lui.",
         "too_many_tool_calls": "A dépassé la limite d'outils pour une exécution.",
         "stuck": "Arrêtée car bloquée.",
         "brain_interrupted": "L'IA s'est arrêtée avant de terminer.",
@@ -18353,7 +18354,13 @@
       "dailyLimit": "Vous avez créé {{limit}} agents personnels aujourd'hui. Réessayez demain.",
       "ownerOnly": "Un agent personnel ne parle qu'à son propriétaire, qui seul le modifie.",
       "workspaceKey": "Un agent personnel ne peut pas utiliser une clé d'API de l'espace.",
-      "externalLimit": "Vous avez déjà {{limit}} agents personnels externes."
+      "externalLimit": "Vous avez déjà {{limit}} agents personnels externes.",
+      "reachInvalid": "Choisissez où il lit : seulement là où vous l'appelez, partout, ou jusqu'à {{max}} conversations.",
+      "reachConversation": "Choisissez seulement des conversations dont vous faites partie : les canaux sous canaux, les messages directs sous messages.",
+      "noMembership": "Un agent personnel n'est ajouté à aucun canal : il lit ce que vous lisez, là où vous le permettez.",
+      "postsWhereCalled": "Un agent personnel ne répond que là où son propriétaire l'a appelé et peut écrire.",
+      "audienceChanged": "Quelqu'un a rejoint cette conversation pendant qu'il travaillait, il s'est donc arrêté. Redemandez-lui.",
+      "fileAudience": "Un agent personnel ne peut pas enregistrer ou déplacer un fichier là où plus de personnes le voient que là où vous l'avez demandé."
     },
     "account": {
       "notRestorable": "Ce compte ne peut plus être restauré.",

@@ -235,6 +235,57 @@ const behaviors: Record<string, Behavior> = {
       (surface === "background-delivery" && entry === "usage.person_limit"),
     boundary: ({ surface }) => (surface === "route" ? "operatorJobVisibleSql" : "notifyPersonLimit"),
   },
+  "hidden-task-counts": {
+    ownerComparison: true,
+    file: server,
+    title: "task manager hidden counts omit another owner's personal agent",
+    ...coversRoutes({ [get("task-manager")]: "hiddenTasks" }),
+  },
+  "personal-account-hold": {
+    ownerComparison: true,
+    file: server,
+    title: "an account hold from a personal turn exposes details and invalidation only to its owner",
+    covers: ({ surface, entry }) =>
+      (surface === "route" && entry === get("machines/{machineId}/accounts")) ||
+      (surface === "event-publisher" && /(?:#publishAccountHoldChanged\/|\/publishAccountHoldChanged\()/.test(entry)),
+    boundary: ({ surface }) => (surface === "route" ? "canReadAccountHold" : "publishUserEvent"),
+  },
+  "protected-queue-quota": {
+    ownerComparison: true,
+    file: server,
+    title: "shared usage queues hide protected named and own plan readings",
+    ...coversRoutes({ [get("agents/{agentId}/usage-queue")]: "canReadPlanQuota" }),
+  },
+  "wiki-purge-audit": {
+    ownerComparison: true,
+    file: server,
+    title: "wiki bulk purge audit keeps public titles and strips restricted and legacy titles",
+    ...coversRoutes({
+      [get("audit")]: "wikiPurgeDetails",
+      [`POST ${app}wiki/trash/purge`]: "purgeWikiPages",
+    }),
+  },
+  "automatic-limit-diagnostics": {
+    ownerComparison: true,
+    file: operator,
+    title: "automatic limit notices and their push jobs stay outside operator diagnostics",
+    covers: ({ surface, entry }) =>
+      (surface === "route" &&
+        ["operator GET /api/operator/v1/orgs/{orgId}/notifications", "operator GET /api/operator/v1/jobs"].includes(
+          entry,
+        )) ||
+      (surface === "background-delivery" && entry === "push.send"),
+    boundary: ({ surface, entry }) =>
+      surface === "background-delivery" || !entry.endsWith("/jobs")
+        ? "personalNotificationVisibleSql"
+        : "operatorPushJobVisibleSql",
+  },
+  "operator-wake-events": {
+    ownerComparison: true,
+    file: operator,
+    title: "operator wake events require visible provenance while personal wakes still operate",
+    ...coversRoutes({ "operator GET /api/operator/v1/events": "operatorEventVisibleSql" }),
+  },
   "person-paid-limit": {
     ownerComparison: true,
     file: server,
@@ -337,6 +388,11 @@ const behaviors: Record<string, Behavior> = {
     file: "apps/server/test/mcp-manage.test.ts",
     title: "MCP import summary only lists a personal skill for its owner",
     covers: ({ surface, entry }) => surface === "mcp" && entry === "person.import_summary",
+  },
+  "reach-settings": {
+    file: server,
+    title: "its owner sets its reach; an admin reads the modes only, and nobody else sets it",
+    ...coversRoutes({ [`PUT ${app}agents/{agentId}/reach`]: "setPersonalAgentReach" }),
   },
   "agent-directory-socket": {
     ownerComparison: true,
@@ -546,6 +602,7 @@ const behaviors: Record<string, Behavior> = {
 function sensitiveAudience({ surface, entry }: InventoryEntry): string | undefined {
   if (surface === "route") {
     if (entry === `POST ${app}usage/limits/request`) return "usage-limit decider";
+    if (entry === `POST ${app}wiki/trash/purge`) return "wiki audit reader";
     if (
       entry.startsWith("operator GET /api/operator/v1/") &&
       /(?:\/machines(?:\/\{machineId\})?|\/ai-accounts)$/.test(entry)
@@ -584,6 +641,8 @@ function sensitiveAudience({ surface, entry }: InventoryEntry): string | undefin
   if (surface === "background-delivery" && entry === "usage.person_limit") return "usage-limit recipient";
   if (surface === "background-delivery" && entry === "search.index") return "search reader and operator";
   if (surface === "websocket-upgrade" && entry.includes("/ws.ts#upgradeFrames/")) return "frame viewer";
+  if (surface === "event-publisher" && /(?:#publishAccountHoldChanged\/|\/publishAccountHoldChanged\()/.test(entry))
+    return "provider hold viewer";
   if (
     surface === "event-publisher" &&
     /(?:\/ws\.ts#(?:deliver\/send|open\/sendEvent|off\/sendEvent)\(dynamic\)|#publishAgentsChanged\/publish(?:Org|User)Event\(|\/publishAgentsChanged\(dynamic\)|\/routes\/app\/skills\.ts#skillRoutes\/publishUserEvent\(agents\.changed\)|\/agent-deletion\.ts#eraseAgent\/publishUserEvent\(channels\.changed\)|\/publishApproval\(dynamic\)|\/approvals\.ts#publishApproval\/|\/agent-status\.ts#announceAgentStatus\/|\/machines\.ts#publishAgentComputer\/|\/publishAgentComputer\(dynamic\)|\/publishChannelEvent\((?:agent\.(?:run(?:\.[a-z_]+)?|passed|thinking|tool(?:\.(?:output|progress))?|step|intent|phase|consulting|consulted|consultation)|message\.created)\):)/.test(
@@ -751,12 +810,12 @@ test("sensitive audit evidence requires the executed owner comparison and its bo
     surface: "route",
     entry: get("audit"),
     file: "(registered)",
-    calls: ["listAudit"],
+    calls: ["listAudit", "wikiPurgeDetails"],
     fingerprint: "abcd",
   };
   const row = (classification: string, evidence: string) =>
     `${keyOf(entry)}\t${classification}\t${evidence}\tPrivacy policy.`;
-  const proof = row("personal-safe", "test:workspace-audit");
+  const proof = row("personal-safe", "test:wiki-purge-audit,workspace-audit");
   expect(inventoryProblems([entry], [row("personal-safe", "guard:listAudit")])).toHaveLength(1);
   expect(inventoryProblems([entry], [row("not-personal-reachable", "source:abcd")])).toHaveLength(1);
   expect(inventoryProblems([{ ...entry, calls: [] }], [proof])).toHaveLength(1);

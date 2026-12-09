@@ -29,6 +29,7 @@ import {
   type WakeKind,
 } from "./missions";
 import { enqueue } from "./outbox";
+import { heldMessageSql } from "./personal-agents/admit";
 import { resumeRunWithResult } from "./run-resume";
 import { revokeRunToolTokens } from "./run-tool-tokens";
 import { isTerminal, type RunStatus, stopError, transitionRun } from "./runs";
@@ -530,6 +531,8 @@ export async function missionReportSince(
         eq(messages.authorAgentId, run.agentId),
         gte(messages.createdAt, run.createdAt),
         sql`${messages.meta}->'missionReport' is not null`,
+        // Read by a shared judge: never held words (ADR 0283 §13).
+        sql`not ${heldMessageSql(sql`${messages}`)}`,
       ),
     )
     .orderBy(desc(messages.createdAt))

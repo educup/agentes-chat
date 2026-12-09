@@ -18,11 +18,11 @@ import {
 import { audienceSql } from "./audience";
 import { feedingBrief, messageRoot, personOfMessage, routinePostRun, runAuthorityById } from "./authority";
 import { agentLineRank, frontOfLine } from "./computer-queue";
-import { absorbOrigins } from "./consultation-origins";
 import { dmAgents, isAgentOnlyDm } from "./dms";
 import { getMessage, type Message } from "./messages";
 import { enqueue } from "./outbox";
 import { personalMessageSql } from "./personal-agents/manage";
+import { absorbMessages } from "./personal-agents/provenance";
 import { routineCreatorOf } from "./requester";
 import { rightHandReaches } from "./right-hand";
 import { holdsMessages } from "./run-hold";
@@ -150,6 +150,22 @@ export async function startOrJoinRun(
   trigger: RunTrigger,
   options: StartRunOptions = {},
 ): Promise<{ created: AgentRun } | { joined: string } | null> {
+  const started = await startOrJoinOnce(tx, message, agentId, trigger, options);
+  // The run that reads a message keeps what it carries, in this transaction (ADR 0283 §13): the audience its words are
+  // held to, and the sources of another agent's question or note (`absorbed_origins`). Every way a message wakes or
+  // reaches a run passes here.
+  const runId = started ? ("created" in started ? started.created.id : started.joined) : null;
+  if (runId) await absorbMessages(tx, message.orgId, runId, [message.id]);
+  return started;
+}
+
+async function startOrJoinOnce(
+  tx: Executor,
+  message: Trigger,
+  agentId: string,
+  trigger: RunTrigger,
+  options: StartRunOptions,
+): Promise<{ created: AgentRun } | { joined: string } | null> {
   const place = options.after ? placeAfter(options.after, message) : null;
   const threadRootId = place?.threadRootId ?? message.threadId ?? message.id;
   const [eligible] = await tx
@@ -245,8 +261,6 @@ export async function startOrJoinRun(
       // A person's message the router or a hand-on brought here (no steering after it): a person waits on it now.
       if (run.inLine && !message.authorAgentId && message.hop === 0 && (await byPerson(tx, message)))
         await frontOfLine(tx, run, message.id);
-      // Another agent's question or note joins this run: its sources join the run's (ADR 0283 §13).
-      await absorbOrigins(tx, message, run.id);
       return { joined: run.id };
     }
   }
@@ -296,8 +310,6 @@ export async function startOrJoinRun(
     .onConflictDoNothing()
     .returning();
   if (!run) return null;
-  // Made for another agent's question or note: its sources are the run's from the start (ADR 0283 §13).
-  await absorbOrigins(tx, message, run.id);
   await enqueue(tx, {
     orgId: message.orgId,
     kind: "agent_run.execute",

@@ -84,9 +84,27 @@ export function createWikiToolSource(deps: Omit<WikiDeps, "db">): ToolSource {
     // A run stays its person's for good: someone who left asks for nothing.
     const membership = userId ? await getMembership(ctx.db, userId, ctx.orgId) : null;
     if (!userId || !membership) return null;
+    // A workspace agent's run held to an audience (ADR 0283 §5, §13): what it writes in the wiki would reach everyone
+    // the page does, which nothing bounds to that audience. It writes nothing there. A personal agent's own writes keep
+    // their rules (`wikiAudienceOf`).
+    const { isPersonalAgentId, storedAudience } = await import("./personal-agents/reach");
+    if (
+      ctx.runId &&
+      !(await isPersonalAgentId(ctx.db, ctx.orgId, ctx.agentId)) &&
+      (await storedAudience(ctx.db, ctx.orgId, ctx.runId))
+    )
+      return null;
     // The right hand writes as its person could (ADR 0137 amendment of 2026-11-07): never past their `edit_wiki`.
     if (!can(membership, "edit_wiki") && isRightHand(await getAgentCached(ctx.db, ctx.orgId, ctx.agentId))) return null;
-    return { type: "agent", agentId: ctx.agentId, requestedByUserId: userId, channelId: ctx.channelId };
+    const { wikiAudienceOf } = await import("./personal-agents/consultation-audience");
+    const audience = await wikiAudienceOf(ctx.db, ctx);
+    return {
+      type: "agent",
+      agentId: ctx.agentId,
+      requestedByUserId: userId,
+      channelId: ctx.channelId,
+      ...audience,
+    };
   }
 
   const tools: ToolDefinition[] = [

@@ -24,6 +24,7 @@ import { publishChannelEvent } from "./events";
 import { cutText } from "./format";
 import type { Message } from "./messages";
 import { personalMessageSql } from "./personal-agents/manage";
+import { absorbMessages } from "./personal-agents/provenance";
 import { stripSentinel } from "./reply-policy";
 import { holdsMessages } from "./run-hold";
 import { inChannelRun } from "./run-scope";
@@ -646,6 +647,8 @@ async function handOn(
       taken.push(m.id);
     }
     await adopt(taker, taken);
+    // Every message it takes reaches it, not only the one it starts on: it keeps each one's audience (ADR 0283 §13).
+    await absorbMessages(tx, run.orgId, taker, taken);
     return out;
   });
   if (!started) return null;

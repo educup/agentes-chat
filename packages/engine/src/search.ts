@@ -38,6 +38,7 @@ import { isQuietNotice } from "./notices";
 import { can, requirePermission } from "./organizations";
 import { enqueue } from "./outbox";
 import { personalAgentOwners, visibleMessageSql } from "./personal-agents/activity";
+import { personalScopeOf } from "./personal-agents/reach";
 import { rightHandId } from "./right-hand";
 import { isRoutineRoomKey, routineInstructionSql } from "./routine-brief";
 import { openOrg } from "./standing";
@@ -395,8 +396,21 @@ export async function agentSearchChannels(
   orgId: string,
   agentId: string,
   currentChannelId: string,
-  { files = false }: { files?: boolean } = {},
+  {
+    files = false,
+    runId,
+  }: {
+    files?: boolean;
+    /**
+     * The run reading: a personal agent consulted in the agents' DM reads for where its chain began
+     * (`personalScopeOf`). Without it, there it reads that DM alone.
+     */
+    runId?: string | null;
+  } = {},
 ) {
+  // A personal agent reads its owner's reach, never its own memberships (ADR 0283 §5), resolved at every call.
+  const personal = await personalScopeOf(db, { orgId, agentId, channelId: currentChannelId, runId });
+  if (personal) return personal.channels;
   const rows = (await caches.scopes.getOrLoad(`${orgId}:${agentId}:visible-kind`, async () =>
     db
       .select({

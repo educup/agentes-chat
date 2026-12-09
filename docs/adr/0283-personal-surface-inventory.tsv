@@ -74,7 +74,7 @@ background-delivery	product_analytics.delete	not-personal-reachable	source:cf0d2
 background-delivery	product_analytics.track	not-personal-reachable	source:60ece9f181e6	Delivers product analytics facts.
 background-delivery	proposals.asked	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
 background-delivery	proposals.settle	personal-safe	guard:publishListChanged	publishListChanged is called on this path.
-background-delivery	push.send	personal-safe	test:operator-notifications,person-limit-notices	Executed comparisons verify private pushes go to their recipient. A manual limit raise sends an administrator push with budget figures only.
+background-delivery	push.send	personal-safe	test:automatic-limit-diagnostics,operator-notifications,person-limit-notices	Executed owner and third-party comparisons cover this privacy boundary.
 background-delivery	right_hand.decide	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
 background-delivery	right_hand.instruction_conflicts	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
 background-delivery	right_hand.rule_spread	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
@@ -485,8 +485,8 @@ event-publisher	packages/engine/src/executor.ts#deliverSteering/publishChannelEv
 event-publisher	packages/engine/src/executor.ts#deltas/publishQueueChanged(dynamic):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers checks ownership and projects shared replies; private cards stay on the owner's view
 event-publisher	packages/engine/src/executor.ts#endQuietly/publishChannelEvent(agent.passed):1	personal-safe	test:live-work-details	The tested output boundary applies the owner and other-viewer privacy rules.
 event-publisher	packages/engine/src/executor.ts#endQuietly/publishChannelEvent(dynamic):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers checks ownership and projects shared replies; private cards stay on the owner's view
+event-publisher	packages/engine/src/executor.ts#executeRunInner/publishAccountHoldChanged(dynamic):1	personal-safe	test:personal-account-hold	A provider hold refreshes the authorized account view.
 event-publisher	packages/engine/src/executor.ts#executeRunInner/publishAccountsChanged(dynamic):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers checks ownership and projects shared replies; private cards stay on the owner's view
-event-publisher	packages/engine/src/executor.ts#executeRunInner/publishAccountsChanged(dynamic):2	personal-safe	guard:channelActivityForViewers	channelActivityForViewers checks ownership and projects shared replies; private cards stay on the owner's view
 event-publisher	packages/engine/src/executor.ts#executeRunInner/publishApproval(dynamic):1	personal-safe	test:owner-approvals	The tested output boundary applies the owner and other-viewer privacy rules.
 event-publisher	packages/engine/src/executor.ts#executeRunInner/publishApproval(dynamic):2	personal-safe	test:owner-approvals	The tested output boundary applies the owner and other-viewer privacy rules.
 event-publisher	packages/engine/src/executor.ts#executeRunInner/publishChannelEvent(agent.passed):1	personal-safe	test:live-work-details	The tested output boundary applies the owner and other-viewer privacy rules.
@@ -635,6 +635,8 @@ event-publisher	packages/engine/src/machine-accounts.ts#announceReleasedAccounts
 event-publisher	packages/engine/src/machine-accounts.ts#announceReleasedAccounts/publishAccountsChanged(dynamic):1	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
 event-publisher	packages/engine/src/machine-accounts.ts#keepSignedInAccount/publishAccountsChanged(dynamic):1	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
 event-publisher	packages/engine/src/machine-accounts.ts#moveAccountInOrder/publishAccountsChanged(dynamic):1	personal-safe	guard:getMembership	getMembership is called on this path.
+event-publisher	packages/engine/src/machine-accounts.ts#publishAccountHoldChanged/publishAccountsChanged(dynamic):1	personal-safe	test:personal-account-hold	Wake account views workspace-wide for a workspace-originated hold.
+event-publisher	packages/engine/src/machine-accounts.ts#publishAccountHoldChanged/publishUserEvent(machine.updated):1	personal-safe	test:personal-account-hold	A private hold refreshes only the originating owner's account view.
 event-publisher	packages/engine/src/machine-accounts.ts#publishAccountsChanged/publishMachineUpdated(dynamic):1	personal-safe	guard:publishMachineUpdated	Uses the named recipient or typed state notification publisher.
 event-publisher	packages/engine/src/machine-accounts.ts#publishPlanQuotaChanged/publishAccountsChanged(dynamic):1	personal-safe	test:protected-quota-events	The owner receives a protected quota invalidation and other workspace viewers do not.
 event-publisher	packages/engine/src/machine-accounts.ts#publishPlanQuotaChanged/publishUserEvent(machine.updated):1	personal-safe	test:protected-quota-events	The owner receives a protected quota invalidation and other workspace viewers do not.
@@ -1696,7 +1698,7 @@ route	GET /api/app/organizations/{orgId}/agents/{agentId}/secrets	personal-safe	
 route	GET /api/app/organizations/{orgId}/agents/{agentId}/skill-suggestions	personal-safe	guard:personalWorkspaceKey	personalWorkspaceKey is called on this path.
 route	GET /api/app/organizations/{orgId}/agents/{agentId}/skills	personal-safe	guard:canTalkTo	canTalkTo is called on this path.
 route	GET /api/app/organizations/{orgId}/agents/{agentId}/usage	personal-safe	test:plan-accounts,usage-reports	The tested output boundary applies the owner and other-viewer privacy rules.
-route	GET /api/app/organizations/{orgId}/agents/{agentId}/usage-queue	personal-safe	test:usage-queues	The tested output boundary applies the owner and other-viewer privacy rules.
+route	GET /api/app/organizations/{orgId}/agents/{agentId}/usage-queue	personal-safe	test:protected-queue-quota,usage-queues	Executed owner and third-party comparisons cover this privacy boundary.
 route	GET /api/app/organizations/{orgId}/ai-accounts	personal-safe	test:plan-account-views	Executed owner and third-party comparisons protect personal quota readings across computers.
 route	GET /api/app/organizations/{orgId}/ai-accounts/order	personal-safe	test:plan-account-views	Executed owner and third-party comparisons protect personal quota readings across computers.
 route	GET /api/app/organizations/{orgId}/ai-status	personal-safe	test:agent-status	The tested output boundary applies the owner and other-viewer privacy rules.
@@ -1716,7 +1718,7 @@ route	GET /api/app/organizations/{orgId}/artifacts/{artifactId}/preview	personal
 route	GET /api/app/organizations/{orgId}/artifacts/{artifactId}/preview/media/{name}	personal-safe	guard:officePreview	Uses the resource’s permission gate.
 route	GET /api/app/organizations/{orgId}/artifacts/{artifactId}/thumb	personal-safe	guard:storedFileOfArtifact	Uses the resource’s permission gate.
 route	GET /api/app/organizations/{orgId}/artifacts/{artifactId}/versions	personal-safe	guard:listArtifactVersions	artifact and conversation access, or a file explicitly shared by its owner
-route	GET /api/app/organizations/{orgId}/audit	personal-safe	test:workspace-audit	The agent owner sees removed personal rules, and workspace viewers receive shared rules only.
+route	GET /api/app/organizations/{orgId}/audit	personal-safe	test:wiki-purge-audit,workspace-audit	Executed owner and third-party comparisons cover this privacy boundary.
 route	GET /api/app/organizations/{orgId}/billing-offer	not-personal-reachable	source:b1bdacb02dc6	billing serves its own account, integration or system resource under its route permissions
 route	GET /api/app/organizations/{orgId}/blocks/{artifactId}/state	personal-safe	guard:getArtifact	getArtifact is called on this path.
 route	GET /api/app/organizations/{orgId}/boot	not-personal-reachable	source:b0e65bf2be10	boot serves its own account, integration or system resource under its route permissions
@@ -1804,7 +1806,7 @@ route	GET /api/app/organizations/{orgId}/link-preview-thumbnail/{messageId}/{ima
 route	GET /api/app/organizations/{orgId}/live/presence	personal-safe	guard:requireActiveMembership	requireActiveMembership is called on this path.
 route	GET /api/app/organizations/{orgId}/machines	personal-safe	guard:ownsAgentSql	ownsAgentSql is called on this path.
 route	GET /api/app/organizations/{orgId}/machines/{machineId}/account-logins/{loginId}	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
-route	GET /api/app/organizations/{orgId}/machines/{machineId}/accounts	personal-safe	test:plan-account-views	Executed owner and third-party comparisons protect personal quota readings across computers.
+route	GET /api/app/organizations/{orgId}/machines/{machineId}/accounts	personal-safe	test:personal-account-hold,plan-account-views	Executed owner and third-party comparisons cover this privacy boundary.
 route	GET /api/app/organizations/{orgId}/machines/{machineId}/cli-install	personal-safe	guard:getMembership	getMembership is called on this path.
 route	GET /api/app/organizations/{orgId}/machines/{machineId}/queue	personal-safe	test:active-work	The tested output boundary applies the owner and other-viewer privacy rules.
 route	GET /api/app/organizations/{orgId}/machines/host	personal-safe	guard:getMembership	getMembership is called on this path.
@@ -1875,7 +1877,7 @@ route	GET /api/app/organizations/{orgId}/skills/{skillId}/download	personal-safe
 route	GET /api/app/organizations/{orgId}/skills/{skillId}/files/{path}	personal-safe	guard:skillFor	skillFor, skillOwnerSql and ownership-filtered skill lists, metadata and history
 route	GET /api/app/organizations/{orgId}/storage	not-personal-reachable	source:9fc81dbe92ef	storage serves its own account, integration or system resource under its route permissions
 route	GET /api/app/organizations/{orgId}/storage/migration	not-personal-reachable	source:f376c0d032de	storage serves its own account, integration or system resource under its route permissions
-route	GET /api/app/organizations/{orgId}/task-manager	personal-safe	test:active-work	The tested output boundary applies the owner and other-viewer privacy rules.
+route	GET /api/app/organizations/{orgId}/task-manager	personal-safe	test:active-work,hidden-task-counts	Executed owner and third-party comparisons cover this privacy boundary.
 route	GET /api/app/organizations/{orgId}/task-manager/{runId}/steps	personal-safe	test:active-work	The tested output boundary applies the owner and other-viewer privacy rules.
 route	GET /api/app/organizations/{orgId}/tasks/{taskId}/output	personal-safe	guard:requireChannelAccess	requireChannelAccess is called on this path.
 route	GET /api/app/organizations/{orgId}/team	personal-safe	guard:seesAgentDetails	seesAgentDetails is called on this path.
@@ -1992,10 +1994,10 @@ route	operator GET /api/operator/v1/claude-auth	personal-safe	guard:safeEqual	sa
 route	operator GET /api/operator/v1/cli-runs	personal-safe	guard:safeEqual	safeEqual is called on this path.
 route	operator GET /api/operator/v1/early-access/invitations	personal-safe	guard:safeEqual	safeEqual is called on this path.
 route	operator GET /api/operator/v1/email-jobs	personal-safe	guard:safeEqual	safeEqual is called on this path.
-route	operator GET /api/operator/v1/events	personal-safe	test:operator-computer-activity,operator-event-feed	Executed owner and third-party comparisons cover this privacy projection.
+route	operator GET /api/operator/v1/events	personal-safe	test:operator-computer-activity,operator-event-feed,operator-wake-events	Executed owner and third-party comparisons cover this privacy boundary.
 route	operator GET /api/operator/v1/health	not-personal-reachable	source:9762a95297ba	Publishes service metadata, protocol discovery or a health response.
 route	operator GET /api/operator/v1/hosts	personal-safe	guard:safeEqual	safeEqual is called on this path.
-route	operator GET /api/operator/v1/jobs	personal-safe	test:operator-limit-jobs,operator-queue	Executed owner and third-party comparisons cover this privacy projection.
+route	operator GET /api/operator/v1/jobs	personal-safe	test:automatic-limit-diagnostics,operator-limit-jobs,operator-queue	Executed owner and third-party comparisons cover this privacy boundary.
 route	operator GET /api/operator/v1/machine-requests	personal-safe	guard:safeEqual	safeEqual is called on this path.
 route	operator GET /api/operator/v1/machines/{machineId}	personal-safe	test:operator-computer-activity	Executed owner and third-party comparisons cover this privacy projection.
 route	operator GET /api/operator/v1/messages/{messageId}/explain	personal-safe	test:operator-activity	Operator tests exercise the detail, listing, review and reveal routes with personal and workspace runs.
@@ -2011,7 +2013,7 @@ route	operator GET /api/operator/v1/orgs/{orgId}/claude-auth	personal-safe	guard
 route	operator GET /api/operator/v1/orgs/{orgId}/connections	personal-safe	guard:safeEqual	safeEqual is called on this path.
 route	operator GET /api/operator/v1/orgs/{orgId}/machines	personal-safe	test:operator-computer-activity	Executed owner and third-party comparisons cover this privacy projection.
 route	operator GET /api/operator/v1/orgs/{orgId}/members	personal-safe	guard:safeEqual	safeEqual is called on this path.
-route	operator GET /api/operator/v1/orgs/{orgId}/notifications	personal-safe	test:operator-notifications	Executed owner and other-recipient outputs are checked at this boundary.
+route	operator GET /api/operator/v1/orgs/{orgId}/notifications	personal-safe	test:automatic-limit-diagnostics,operator-notifications	Executed owner and third-party comparisons cover this privacy boundary.
 route	operator GET /api/operator/v1/orgs/{orgId}/outside-access	personal-safe	guard:safeEqual	safeEqual is called on this path.
 route	operator GET /api/operator/v1/orgs/{orgId}/routines	personal-safe	test:personal-routine-calls	Executed owner and other-recipient outputs are checked at this boundary.
 route	operator GET /api/operator/v1/orgs/{orgId}/runs	personal-safe	test:operator-activity	Operator tests exercise the detail, listing, review and reveal routes with personal and workspace runs.
@@ -2448,7 +2450,7 @@ route	POST /api/app/organizations/{orgId}/wiki/pages/{slug}/rename	personal-safe
 route	POST /api/app/organizations/{orgId}/wiki/pages/{slug}/restore	personal-safe	guard:getMembership	getMembership is called on this path.
 route	POST /api/app/organizations/{orgId}/wiki/resolve	personal-safe	guard:getMembership	getMembership is called on this path.
 route	POST /api/app/organizations/{orgId}/wiki/save	personal-safe	guard:requireChannelAccess	requireChannelAccess is called on this path.
-route	POST /api/app/organizations/{orgId}/wiki/trash/purge	personal-safe	guard:getMembership	getMembership is called on this path.
+route	POST /api/app/organizations/{orgId}/wiki/trash/purge	personal-safe	test:wiki-purge-audit	Executed owner and third-party comparisons cover this privacy boundary.
 route	POST /api/app/organizations/{orgId}/wiki/trash/restore	personal-safe	guard:getMembership	getMembership is called on this path.
 route	POST /api/app/phone-sign-in	not-personal-reachable	source:4f8054fa6225	account serves its own account, integration or system resource under its route permissions
 route	POST /api/app/problem-reports/preview	not-personal-reachable	source:28d9b3b63ab0	problem-reports serves its own account, integration or system resource under its route permissions
@@ -2617,3 +2619,6 @@ websocket-upgrade	apps/server/src/realtime/ws.ts#fetch/realtime.upgrade:1	not-pe
 websocket-upgrade	apps/server/src/realtime/ws.ts#upgrade/server.upgrade:1	personal-safe	guard:personUpgrade	personUpgrade is called on this path.
 websocket-upgrade	apps/server/src/realtime/ws.ts#upgradeFrames/server.upgrade:1	personal-safe	test:live-browser	The tested output boundary applies the owner and other-viewer privacy rules.
 websocket-upgrade	Bun realtime.fetch	not-personal-reachable	source:bc499a8ead11	Path dispatcher hands the request to the independently inventoried protocol upgrades.
+event-publisher	packages/engine/src/personal-agents/manage.ts#setPersonalAgentReach/publishAgentsChanged(dynamic):1	personal-safe	test:agent-directory-socket	Executed owner and other-recipient outputs are checked at the owner-topic boundary: a personal agent's directory change goes to its owner's socket only.
+event-publisher	packages/engine/src/personal-agents/leave.ts#stopLeftPersonalAgents/publishAgentsChanged(dynamic):1	personal-safe	test:agent-directory-socket	Executed owner and other-recipient outputs are checked at the owner-topic boundary: a personal agent's directory change goes to its owner's socket only.
+route	PUT /api/app/organizations/{orgId}/agents/{agentId}/reach	personal-safe	test:reach-settings	setPersonalAgentReach lets only the owner set it, checks every listed conversation is the owner's, and audits modes and counts only.

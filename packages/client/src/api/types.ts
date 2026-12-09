@@ -718,6 +718,8 @@ export interface RemovalPreview {
   heir: { userId: string; name: string } | null;
   /** The agents they answer for. */
   agents: { id: string; name: string }[];
+  /** Their personal agents (ADR 0283 §6): archived with them, never handed on. Absent from older servers. */
+  personalAgents?: { id: string; name: string }[];
   /** Agents that think with a plan they signed in (or on their computer): they lose it. */
   losePlan: { id: string; name: string }[];
   /** The computers they connected here: removed. */
@@ -1114,6 +1116,21 @@ export interface ForeignMailbox {
   ownerName: string | null;
 }
 
+/** One half of a personal agent's reach (ADR 0283 §5): where its owner calls it, all, or the conversations listed. */
+export type PersonalReachMode = { mode: "mentioned" } | { mode: "all" } | { mode: "some"; ids: string[] };
+
+/** What a personal agent reads of its owner's reach: their channels and their DMs, each by its own mode. */
+export interface PersonalReachSettings {
+  channels: PersonalReachMode;
+  dms: PersonalReachMode;
+}
+
+/** A personal agent's reach as an admin reads it: the modes and, for `some`, how many conversations, never which. */
+export interface PersonalReachSummary {
+  channels: { mode: PersonalReachMode["mode"]; count?: number };
+  dms: { mode: PersonalReachMode["mode"]; count?: number };
+}
+
 export interface Agent {
   id: string;
   name: string;
@@ -1127,6 +1144,11 @@ export interface Agent {
   ownerName?: string | null;
   /** A personal agent paused by a workspace admin (ADR 0283 §9): when and who; null or absent when it isn't. */
   adminHold?: { at: string; by: string | null } | null;
+  /**
+   * A personal agent's reach (ADR 0283 §5): its owner reads the settings with their lists, an admin the modes and how
+   * many (`PersonalReachSummary`). Absent for workspace agents and for anyone else.
+   */
+  reach?: PersonalReachSettings | PersonalReachSummary | null;
   /** Handles it had before a rename: mentions still reach it by them, and no one else may take them. */
   previousHandles?: string[];
   /** Rendering history for mentions that carry this agent's stored ID. */

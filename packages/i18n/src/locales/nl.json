@@ -7134,6 +7134,7 @@
       "hidden": "Alleen beheerders en {{owner}} zien de runs.",
       "errors": {
         "budget_exceeded": "Het maandbudget is op.",
+        "personal_audience_changed": "Iemand kwam erbij waar hij antwoordt terwijl hij werkte, dus hij is gestopt. Vraag het opnieuw.",
         "too_many_tool_calls": "Over de toollimiet voor één run gegaan.",
         "stuck": "Gestopt omdat hij vastliep.",
         "brain_interrupted": "De AI stopte voordat hij klaar was.",
@@ -17826,7 +17827,13 @@
       "dailyLimit": "Je hebt vandaag {{limit}} persoonlijke agents gemaakt. Probeer het morgen opnieuw.",
       "ownerOnly": "Een persoonlijke agent praat alleen met zijn eigenaar, en alleen die past hem aan.",
       "workspaceKey": "Een persoonlijke agent kan geen API-sleutel van de workspace gebruiken.",
-      "externalLimit": "Je hebt al {{limit}} externe persoonlijke agents."
+      "externalLimit": "Je hebt al {{limit}} externe persoonlijke agents.",
+      "reachInvalid": "Kies waar hij leest: alleen waar je hem roept, overal, of tot {{max}} gesprekken.",
+      "reachConversation": "Kies alleen gesprekken waarin je zit: kanalen onder kanalen, directe berichten onder berichten.",
+      "noMembership": "Een persoonlijke agent wordt niet aan kanalen toegevoegd: hij leest wat jij leest, waar je het toestaat.",
+      "postsWhereCalled": "Een persoonlijke agent antwoordt alleen waar zijn eigenaar hem riep en mag schrijven.",
+      "audienceChanged": "Iemand kwam bij dit gesprek terwijl hij werkte, dus hij is gestopt. Vraag het hem opnieuw.",
+      "fileAudience": "Een persoonlijke agent kan een bestand niet opslaan of verplaatsen waar meer mensen het zien dan waar je het vroeg."
     },
     "account": {
       "notRestorable": "Dit account kan niet meer hersteld worden.",

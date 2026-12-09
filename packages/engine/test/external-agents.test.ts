@@ -1393,3 +1393,35 @@ describe("a rollback to a server without external agents, and back", () => {
     expect(lifted?.operatorHoldAt).toBeNull();
   });
 });
+
+describe("held words (ADR 0283 §13)", () => {
+  test("a held message wakes the external agent as a signal only, and it reads none of its words", async () => {
+    const { agentId, principal } = await made();
+    const { audienceOfAnchors } = await import("../src/personal-agents/reach");
+    const everyone = await audienceOfAnchors(f.db, f.org.id, [f.general.id]);
+    // Words held to an audience (a relayed personal agent's answer, here in #general, which they fit).
+    const { insertMessage } = await import("../src/messages");
+    const held = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "agent", agentId: f.agent.id, runId: null, hop: 1, stretchId: null },
+      body: "o orçamento fecha em 42",
+      audience: everyone,
+    });
+    await f.db.transaction((tx) =>
+      recordWakes(tx, {
+        orgId: f.org.id,
+        agentId,
+        wakes: [{ messageId: held.id, channelId: f.general.id, threadRootId: null, reason: "thread" }],
+        hop: 1,
+        stretchId: null,
+      }),
+    );
+    const inbox = await readInbox(f.db, f.org.id, agentId, {});
+    const wake = inbox.items.find((w) => w.message_id === held.id);
+    expect(wake).toBeDefined();
+    expect(wake?.untrusted_snippet).toBe("");
+    const read = await readExternalThread(f.db, principal, { messageId: held.id });
+    expect(JSON.stringify(read)).not.toContain("orçamento");
+  });
+});

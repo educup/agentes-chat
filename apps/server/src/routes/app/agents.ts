@@ -69,6 +69,7 @@ import {
   proposeChannelMove,
   publishAgentsChanged,
   publishMachineAgentsChanged,
+  reachViewFor,
   removeAgentImage,
   removeCredentialCopies,
   requirePermission,
@@ -82,6 +83,7 @@ import {
   setAgentBrain,
   setAgentImage,
   setPersonalAgentHold,
+  setPersonalAgentReach,
   setReportsTo,
   setVercelRouting,
   speakerOf,
@@ -137,6 +139,7 @@ import {
   FormerAgent,
   Model,
   NewAgentSetup,
+  PersonalReachSettings,
   PlanModelOut,
   ProviderId,
   SetupStep,
@@ -190,6 +193,8 @@ const toAgent = (
     editors: seesDetails ? editorsOf(a) : { userIds: [], roleIds: [] },
     factsOnly: seesAgentFactsOnly(a, viewerId, viewer),
     listed: listsAgentTo(a, viewerId, viewer),
+    // A personal agent's reach (ADR 0283 §5): its owner reads the settings, an admin the modes only.
+    ...(a.scope === "personal" && seesDetails ? { reach: reachViewFor(a, viewerId, viewer?.roleIds ?? []) } : {}),
   };
 };
 
@@ -785,6 +790,31 @@ export function agentRoutes(deps: AppDeps) {
       const { held } = c.req.valid("json");
       const out = await setPersonalAgentHold({ db, pubsub: adapters.pubsub }, c.get("user").id, orgId, agentId, held);
       return c.json({ heldAt: out.heldAt ? new Date(out.heldAt).toISOString() : null, heldBy: out.heldBy }, 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "put",
+      path: "/organizations/{orgId}/agents/{agentId}/reach",
+      tags,
+      security,
+      summary: "Set what your personal agent reads of your reach (its owner)",
+      description:
+        "ADR 0283 §5: channels and DMs, each `mentioned` (only where you call it, the default), `all` (every one you read, never one you read only as an administrator) or `some` (`ids`, at most 200 conversations you read now). Resolved at every call against what you read then; confidential threads are never read, and where others read its reply it reads only what all of them may. Its owner only (`personal_agent.owner_only`); 404 for an agent that isn't personal. Audited `agent.reach_changed` with the modes and counts.",
+      request: { params: OrgParams.extend({ agentId: z.uuid() }), body: body(PersonalReachSettings) },
+      responses: { 200: json(PersonalReachSettings), ...errors },
+    }),
+    async (c) => {
+      const { orgId, agentId } = c.req.valid("param");
+      const settings = await setPersonalAgentReach(
+        { db, pubsub: adapters.pubsub },
+        c.get("user").id,
+        orgId,
+        agentId,
+        c.req.valid("json"),
+      );
+      return c.json(settings, 200);
     },
   );
 

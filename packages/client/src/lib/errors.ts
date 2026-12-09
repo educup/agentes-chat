@@ -79,6 +79,13 @@ const KNOWN = {
   "personal_agent.owner_only": "errors.personalAgent.ownerOnly",
   "personal_agent.workspace_key": "errors.personalAgent.workspaceKey",
   "personal_agent.external_limit": "errors.personalAgent.externalLimit",
+  // What it reads and where it posts (ADR 0283 §5, §7).
+  "personal_agent.reach_invalid": "errors.personalAgent.reachInvalid",
+  "personal_agent.reach_conversation": "errors.personalAgent.reachConversation",
+  "personal_agent.no_membership": "errors.personalAgent.noMembership",
+  "personal_agent.posts_where_called": "errors.personalAgent.postsWhereCalled",
+  "personal_agent.audience_changed": "errors.personalAgent.audienceChanged",
+  "personal_agent.file_audience": "errors.personalAgent.fileAudience",
   "action.not_allowed": "errors.agent.undoForbidden",
   "action.skills_admins": "errors.agent.undoSkillsAdmins",
   "account.not_owner": "errors.account.notOwner",

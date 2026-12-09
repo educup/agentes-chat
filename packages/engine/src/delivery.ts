@@ -1,5 +1,6 @@
 import type { PubSub } from "@agenteschat/adapters";
 import type { Executor } from "@agenteschat/db";
+import { type ConsultationOrigin, mergeOrigins } from "./consultation-origins";
 import { createAgentRuns, type RunTrigger } from "./dispatch";
 import { publishChannelEvent, publishMessageCreated } from "./events";
 import { insertMessage, type Message, messageView } from "./messages";
@@ -28,6 +29,17 @@ export interface DeliverNoticeInput {
   forRunId?: string;
   /** The run the agent goes on from, the notice coming back where it answered: its run answers there (`placeAfter`). */
   after?: Pick<AgentRun, "threadRootId" | "replyInThread">;
+  /**
+   * The audience the words it carries are held to (a relayed personal agent's answer, ADR 0283 §13): checked where it
+   * lands (`gateMessage`) and kept by every run it starts.
+   */
+  audience?: readonly string[] | null;
+  /**
+   * The conversations the words it carries may come from (another agent's answer: what its run absorbed, ADR 0283
+   * §13): stored with it (`meta.origins`), kept by every run that reads it, and read by an external agent only while it
+   * may read them all.
+   */
+  origins?: readonly ConsultationOrigin[] | null;
 }
 
 /**
@@ -56,7 +68,12 @@ export async function deliverNotice(
       ...(input.forRunId ? { forRunId: input.forRunId } : {}),
     },
     body: input.body ?? input.notice.text,
-    meta: { notice: input.notice, ...(input.readOutside ? { readOutside: true } : {}) },
+    meta: {
+      notice: input.notice,
+      ...(input.readOutside ? { readOutside: true } : {}),
+      ...(input.origins?.length ? { origins: mergeOrigins(input.origins) } : {}),
+    },
+    ...(input.audience ? { audience: input.audience } : {}),
   });
   const wake = input.wake !== false && !SELF_REPORT_NOTICES.includes(input.notice.kind);
   // What came of work handed off, and work ended in a channel it is responsible for, join its turn open in a
@@ -70,6 +87,8 @@ export async function deliverNotice(
         ...(joinChannelRun ? { joinChannelRun } : {}),
       })
     : [];
+  // A run it starts or joins keeps the audience its words are held to and their sources (`startOrJoinRun`, ADR 0283
+  // §13).
   return { message, runs };
 }
 

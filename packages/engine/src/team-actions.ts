@@ -366,7 +366,7 @@ export async function checkTeamAction(
     .orderBy(desc(teamActions.createdAt))
     .limit(MAX_MATCHES);
   if (rows.length === 0) return GO;
-  const visible = new Set(await agentSearchChannels(db, ctx.orgId, ctx.agentId, ctx.channelId));
+  const visible = new Set(await agentSearchChannels(db, ctx.orgId, ctx.agentId, ctx.channelId, { runId: ctx.runId }));
   const matches: TeamActionMatch[] = rows.map((r) => {
     const shown = r.agentId === ctx.agentId || (r.channelId !== null && visible.has(r.channelId));
     return {

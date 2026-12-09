@@ -306,6 +306,7 @@ import type {
   PendingReturn,
   PeopleUsage,
   Person,
+  PersonalReachSettings,
   PersonalTokenInput,
   PersonLimits,
   PersonUsage,
@@ -1006,6 +1007,8 @@ export interface ApiClient {
     unarchive(orgId: string, agentId: string): Promise<void>;
     /** Deletes it for good (ADR 0082): owners and admins, archived or not. */
     purge(orgId: string, agentId: string): Promise<void>;
+    /** What a personal agent reads of its owner's reach (ADR 0283 §5): its owner only. */
+    setReach(orgId: string, agentId: string, reach: PersonalReachSettings): Promise<PersonalReachSettings>;
     /** Agents no longer in the team (archived or deleted), for the names and faces of what they left. */
     former(orgId: string): Promise<FormerAgent[]>;
     models(): Promise<{

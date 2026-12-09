@@ -6829,6 +6829,7 @@
       "hidden": "Hanya admin dan {{owner}} yang melihat proses.",
       "errors": {
         "budget_exceeded": "Anggaran bulanan sudah habis.",
+        "personal_audience_changed": "Seseorang bergabung di tempat ia menjawab saat ia bekerja, jadi ia berhenti. Minta lagi.",
         "too_many_tool_calls": "Melewati batas alat untuk satu proses.",
         "stuck": "Berhenti karena macet.",
         "brain_interrupted": "AI berhenti sebelum selesai.",
@@ -17168,7 +17169,13 @@
       "dailyLimit": "Kamu membuat {{limit}} agen pribadi hari ini. Coba lagi besok.",
       "ownerOnly": "Agen pribadi hanya bicara dengan pemiliknya, dan hanya pemiliknya yang mengubahnya.",
       "workspaceKey": "Agen pribadi tidak bisa memakai kunci API workspace.",
-      "externalLimit": "Kamu sudah punya {{limit}} agen pribadi eksternal."
+      "externalLimit": "Kamu sudah punya {{limit}} agen pribadi eksternal.",
+      "reachInvalid": "Pilih di mana ia membaca: hanya di tempat Anda memanggilnya, semua, atau hingga {{max}} percakapan.",
+      "reachConversation": "Pilih hanya percakapan yang Anda ikuti: kanal di kanal, pesan langsung di pesan.",
+      "noMembership": "Agen pribadi tidak ditambahkan ke kanal: ia membaca yang Anda baca, di tempat yang Anda izinkan.",
+      "postsWhereCalled": "Agen pribadi hanya menjawab di tempat pemiliknya memanggilnya dan boleh menulis.",
+      "audienceChanged": "Seseorang bergabung ke percakapan ini saat ia bekerja, jadi ia berhenti. Minta lagi.",
+      "fileAudience": "Agen pribadi tidak bisa menyimpan atau memindahkan file ke tempat yang dilihat lebih banyak orang daripada tempat Anda meminta."
     },
     "account": {
       "notRestorable": "Akun ini sudah tidak bisa dipulihkan.",

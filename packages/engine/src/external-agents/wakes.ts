@@ -20,6 +20,7 @@ import { ValidationError } from "../errors";
 import { publishChannelEvent } from "../events";
 import { enqueue } from "../outbox";
 import { visibleMessageSql } from "../personal-agents/activity";
+import { heldMessageSql } from "../personal-agents/admit";
 import { replyThreadOf, transitionRun } from "../runs";
 import { consultationMessageReadableSql, externalReadsSql } from "./reach";
 
@@ -420,6 +421,8 @@ async function readableWakes(db: Executor, where: SQL) {
       threadRootId: externalAgentWakes.threadRootId,
       createdAt: externalAgentWakes.createdAt,
       body: messages.body,
+      // Held words (ADR 0283 §13): the wake is a signal only, its snippet empty; the message keeps where they came from.
+      held: sql<boolean>`${heldMessageSql(sql`${messages}`)}`,
       authorType: messages.authorType,
       authorUserId: messages.authorUserId,
       authorAgentId: messages.authorAgentId,
@@ -500,7 +503,7 @@ async function readableWakes(db: Executor, where: SQL) {
           : m.authorType === "person"
             ? { type: "person", id: m.authorUserId, name: m.userName ?? "" }
             : { type: "agent", id: m.authorAgentId, name: m.agentName ?? "" },
-      untrusted_snippet: m.deletedAt || confidential ? "" : wakeSnippetOf(m.body),
+      untrusted_snippet: m.deletedAt || confidential || m.held ? "" : wakeSnippetOf(m.body),
       created_at: m.createdAt.toISOString(),
       ...(m.consultationId && m.consultationKind && m.consultationExpiresAt && m.authorType === "agent"
         ? {

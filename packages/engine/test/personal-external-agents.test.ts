@@ -7,14 +7,17 @@ import { systemText } from "@agenteschat/providers";
 import {
   addChannelMember,
   archiveAgent,
+  askAgentToImplement,
   assignHandle,
   authenticateExternalAgent,
   CONSULTATION_TTL_MS,
   clearCaches,
   consentView,
   consultationsIn,
+  continueRun,
   createAgent,
   createExternalAgent,
+  createIssue,
   deliverExternalWebhook,
   deliverWakeEvent,
   drainOutbox,
@@ -41,12 +44,15 @@ import {
   readExternalThread,
   readInbox,
   recordWakes,
+  replyThreadOf,
+  restartAfterStopAndSend,
   revokeGrant,
   rotateExternalToken,
   sendNote,
   sendTestWake,
   setPersonalAgentHold,
   subscribeEvent,
+  type Transcript,
   unarchiveAgent,
   updateExternalWebhook,
   WAKE_DELIVERY_ATTEMPTS,
@@ -54,9 +60,13 @@ import {
   wakeExternalInThread,
   wakeJsonSchema,
 } from "../src";
+import type { ConsultationOrigin } from "../src/consultation-origins";
 import { lockAudience } from "../src/consultation-origins";
+import { enqueueRunJob } from "../src/mission-runs";
 import type { OutboxJob } from "../src/outbox";
+import { absorb } from "../src/personal-agents/provenance";
 import { settleReach } from "../src/reach";
+import { handOnMessages } from "../src/run-inbox";
 import { addMember, type Fixture, setup } from "./fixtures";
 
 /**
@@ -1885,5 +1895,243 @@ describe("review fixes, round 5 (ADR 0283 phase 4)", () => {
     // What came back reached Ivo's run, published once its close committed.
     expect(published.some((p) => p.includes(ivoRun.channelId))).toBe(true);
     expect(published.some((p) => p.includes("agent.consulted"))).toBe(true);
+  });
+});
+
+describe("absorbed sources ride on phase 2's provenance (ADR 0283 §13, round 5)", () => {
+  /** #finance (the owner and @dev), where @grok isn't; @grok reads #general. */
+  async function financeWorld() {
+    const { agentId: grok, principal } = await workspaceExternal();
+    const [finance] = await f.db
+      .insert(schema.channels)
+      .values({ orgId: f.org.id, name: "finance", visibility: "private", kind: "channel" })
+      .returning();
+    const financeId = finance?.id as string;
+    await f.db.insert(schema.channelMembers).values([
+      { orgId: f.org.id, channelId: financeId, userId: f.owner.id },
+      { orgId: f.org.id, channelId: financeId, agentId: f.agent.id },
+    ]);
+    const fromFinance: ConsultationOrigin = { channelId: financeId, messageId: null };
+    return { grok, principal, financeId, fromFinance };
+  }
+  const runRow = async (id: string) =>
+    (
+      await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, id))
+    )[0] as typeof schema.agentRuns.$inferSelect;
+  /** The run kept #finance among its sources, and so can't consult @grok. */
+  async function carriesFinance(runId: string, financeId: string, grok: string) {
+    const run = await runRow(runId);
+    expect((run.absorbedOrigins ?? []).map((o) => o.channelId)).toContain(financeId);
+    expect((await externalOrigins(f.db, run, grok)).readable).toBe(false);
+  }
+
+  test("a continued run carries the stopped run's sources", async () => {
+    f = await setup({ reply: () => ({ chunks: ["Continued."] }) });
+    const { grok, financeId, fromFinance } = await financeWorld();
+    const root = await post(f.owner.id, "@dev start");
+    const [run] = await runsOf(f.agent.id);
+    if (!run) throw new Error("no run");
+    const reply = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      threadId: root.id,
+      author: { type: "agent", agentId: f.agent.id, runId: run.id, hop: 1 },
+      body: "Part one",
+      meta: { stepLimit: true },
+    });
+    await f.db
+      .update(schema.agentRuns)
+      .set({
+        status: "done",
+        replyMessageId: reply.id,
+        replyInThread: true,
+        transcript: { messages: [{ role: "user", content: "Start" }], system: [{ type: "text", text: "Test" }] },
+      })
+      .where(eq(schema.agentRuns.id, run.id));
+    await absorb(f.db, f.org.id, run.id, { origins: [fromFinance] });
+    const next = await continueRun({ db: f.db }, f.owner.id, f.org.id, run.id);
+    await carriesFinance(next.runId, financeId, grok);
+  });
+
+  test("a run restarted by Stop and send carries the stopped run's sources", async () => {
+    f = await setup();
+    const { grok, financeId, fromFinance } = await financeWorld();
+    await post(f.owner.id, "@dev analyse the logs");
+    const [run] = await runsOf(f.agent.id);
+    if (!run) throw new Error("no run");
+    await f.db
+      .update(schema.agentRuns)
+      .set({ status: "running", brain: "claude_code" })
+      .where(eq(schema.agentRuns.id, run.id));
+    await absorb(f.db, f.org.id, run.id, { origins: [fromFinance] });
+    await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+      body: "only the first three",
+      steer: "now",
+    });
+    const stopped = await runRow(run.id);
+    expect(stopped.status).toBe("canceled");
+    const next = await restartAfterStopAndSend(
+      { db: f.db, pubsub: f.pubsub },
+      stopped.id,
+      { id: null, threadId: replyThreadOf(stopped) },
+      { system: "", messages: [], postedUpTo: 0, postedCount: 0 } as unknown as Transcript,
+    );
+    await carriesFinance(next as string, financeId, grok);
+  });
+
+  test("an external agent's late answer reaches the asker's next run with the asker's sources", async () => {
+    f = await setup({ askAgent: true, reply: devAsks });
+    const { grok, principal, financeId, fromFinance } = await financeWorld();
+    await post(f.owner.id, "@dev ask grok");
+    await drainOutbox(f.db, f.handlers);
+    const [row] = await consultations();
+    const asker = row?.askerRunId as string;
+    expect(await expireConsultations({ db: f.db, pubsub: f.pubsub }, new Date(Date.now() + 16 * 60_000))).toBe(1);
+    await absorb(f.db, f.org.id, asker, { origins: [fromFinance] });
+    await postAsExternalAgent(traffic(), principal, { replyTo: row?.messageId, text: "Sorry, staging is up." });
+    await drainOutbox(f.db, f.handlers, { maxBatches: 1 });
+    const [late] = (await noticesIn(f.general.id)).filter((n) => n.text.includes("A late answer"));
+    expect(late).toBeDefined();
+    const [notice] = await f.db
+      .select()
+      .from(schema.messages)
+      .where(
+        sql`${schema.messages.meta} -> 'notice' ->> 'kind' = 'consult_reply' and ${schema.messages.meta} -> 'notice' -> 'refs' ->> 'late' = '1'`,
+      );
+    expect(((notice?.meta.origins ?? []) as ConsultationOrigin[]).map((o) => o.channelId)).toContain(financeId);
+    // The run that reads it (the one the first notice started, which it joined and which has read it by now) keeps
+    // the asker's sources: before the late answer none of the asker's other runs had them.
+    const next = (await runsOf(f.agent.id)).find((r) => r.id !== asker);
+    if (!next) throw new Error("the late answer reached no run");
+    await carriesFinance(next.id, financeId, grok);
+    expect(grok).toBeString();
+  });
+
+  test("an answer delivered as a notice carries the answering run's sources to the asker", async () => {
+    f = await setup();
+    const { grok, financeId, fromFinance } = await financeWorld();
+    const ivo = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Ivo", handle: "ivo", credentialId: f.credential.id },
+      { model: "claude-sonnet-5-5" },
+    );
+    await post(f.owner.id, "@dev hello");
+    await drainOutbox(f.db, f.handlers);
+    const [devRun] = await runsOf(f.agent.id);
+    if (!devRun) throw new Error("no run");
+    // Ivo's run answered from #finance's words; Dev asked from #general.
+    const dm = await openAgentDm(f.db, f.org.id, f.agent.id, ivo.id);
+    const asked = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: dm.id,
+      author: { type: "agent", agentId: f.agent.id, runId: devRun.id, hop: 1 },
+      body: "what does the sheet say?",
+      meta: { consultation: { id: Bun.randomUUIDv7(), origins: [{ channelId: f.general.id, messageId: null }] } },
+    });
+    const [ivoRun] = await f.db
+      .insert(schema.agentRuns)
+      .values({
+        orgId: f.org.id,
+        agentId: ivo.id,
+        channelId: dm.id,
+        threadRootId: asked.id,
+        triggerMessageId: asked.id,
+        trigger: "dm",
+        hop: 2,
+        status: "done",
+      })
+      .returning();
+    await absorb(f.db, f.org.id, ivoRun?.id as string, { origins: [fromFinance] });
+    await f.db.insert(schema.agentConsultations).values({
+      orgId: f.org.id,
+      askerRunId: devRun.id,
+      askerAgentId: f.agent.id,
+      targetAgentId: ivo.id,
+      targetRunId: ivoRun?.id as string,
+      channelId: dm.id,
+      messageId: asked.id,
+      waitId: `async:${Bun.randomUUIDv7()}`,
+      question: "what does the sheet say?",
+      answer: "42",
+      chain: [f.agent.id],
+      expiresAt: new Date(Date.now() - 1000),
+    });
+    await expireConsultations({ db: f.db, pubsub: f.pubsub });
+    await carriesFinance(devRun.id, financeId, grok);
+    const notices = await f.db
+      .select()
+      .from(schema.messages)
+      .where(sql`${schema.messages.meta} -> 'notice' ->> 'kind' = 'consult_reply'`);
+    expect(
+      notices.some((n) => ((n.meta.origins ?? []) as ConsultationOrigin[]).some((o) => o.channelId === financeId)),
+    ).toBe(true);
+  });
+
+  test("an inbox handed on in one batch: the run that takes it keeps every message's sources", async () => {
+    f = await setup();
+    const { grok, financeId } = await financeWorld();
+    const copy = (body: string, origins: ConsultationOrigin[]) =>
+      insertMessage(f.db, {
+        orgId: f.org.id,
+        channelId: f.general.id,
+        author: { type: "agent", agentId: f.agent.id, runId: null, hop: 1, stretchId: null },
+        body,
+        meta: { consultation: { id: Bun.randomUUIDv7(), origins } },
+      });
+    const first = await copy("first", [{ channelId: f.general.id, messageId: null }]);
+    const second = await copy("second", [{ channelId: financeId, messageId: null }]);
+    await post(f.owner.id, "@dev look at this");
+    const [from] = await runsOf(f.agent.id);
+    if (!from) throw new Error("no run");
+    await f.db
+      .update(schema.agentRuns)
+      .set({ status: "done", pendingMessageIds: [first.id, second.id] })
+      .where(eq(schema.agentRuns.id, from.id));
+    const out = await handOnMessages(f.db, f.pubsub, await runRow(from.id), [first.id, second.id]);
+    if (!out) throw new Error("nothing handed on");
+    await carriesFinance(out.runId, financeId, grok);
+  });
+
+  test("a task handed on by an agent's run: the run that does it keeps the handing run's sources", async () => {
+    f = await setup();
+    const { grok, financeId, fromFinance } = await financeWorld();
+    const ivo = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Ivo", handle: "ivo", credentialId: f.credential.id },
+      { model: "claude-sonnet-5-5" },
+    );
+    await post(f.owner.id, "@dev hand this on");
+    const [devRun] = await runsOf(f.agent.id);
+    if (!devRun) throw new Error("no run");
+    await absorb(f.db, f.org.id, devRun.id, { origins: [fromFinance] });
+    const deps = { db: f.db, pubsub: f.pubsub };
+    const issue = await createIssue(deps, { type: "person", userId: f.owner.id }, f.org.id, { title: "Fix login" });
+    await askAgentToImplement(deps, f.owner.id, f.org.id, issue.id, ivo.id, {
+      agentId: f.agent.id,
+      runId: devRun.id,
+      hop: 1,
+    });
+    const [ivoRun] = await runsOf(ivo.id);
+    if (!ivoRun) throw new Error("no task run");
+    await carriesFinance(ivoRun.id, financeId, grok);
+  });
+
+  test("a mission's message that starts a run: the run keeps its sources (the run-taint trigger)", async () => {
+    f = await setup();
+    const { grok, financeId } = await financeWorld();
+    const notice = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "agent", agentId: f.agent.id, runId: null, hop: 1, stretchId: null },
+      body: "the mission's report",
+      meta: { consultation: { id: Bun.randomUUIDv7(), origins: [{ channelId: financeId, messageId: null }] } },
+    });
+    const { run } = await f.db.transaction((tx) => enqueueRunJob(tx, { ...notice, stretchId: null }, f.agent.id));
+    if (!run) throw new Error("no run");
+    await carriesFinance(run.id, financeId, grok);
   });
 });

@@ -1,0 +1,1836 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { and, eq, rowsOf, schema, sql } from "@agenteschat/db";
+import {
+  addChannelMember,
+  agentSearchChannels,
+  assignHandle,
+  canSee,
+  confidentialMessageIds,
+  createAgent,
+  createArtifact,
+  createAskAgentToolSource,
+  createChannel,
+  createChatToolSource,
+  createContextToolSource,
+  createIssue,
+  createToolGateway,
+  deleteAccount,
+  getArtifact,
+  indexSource,
+  insertMessage,
+  listIssues,
+  markThreadConfidential,
+  moveToSharedDrive,
+  openDm,
+  openPersonAgentDm,
+  openTasksBrief,
+  parseReachSettings,
+  personalReach,
+  personalScopeOf,
+  reachKey,
+  reachSettingsOf,
+  removalPreview,
+  removeChannelMember,
+  removeMember,
+  retrieveForRun,
+  setPersonalAgentReach,
+  standingRefusal,
+  type ToolContext,
+  type ToolSource,
+} from "../src";
+import { agentsDmReads } from "../src/agents-dm-reads";
+import { insertVersion, personalAgentReadsFiles } from "../src/artifacts";
+import { findFreeTime } from "../src/calendar";
+import { triageSnapshot } from "../src/catch-up-triage";
+import { consultationConversation, onConsultedRunFinished, personalAnswerRelays } from "../src/consultations";
+import { buildRunContext } from "../src/context";
+import { howToScope } from "../src/context/tools";
+import { deliverNotice } from "../src/delivery";
+import { getMessage } from "../src/messages";
+import { enqueueRunJob } from "../src/mission-runs";
+import { createNotebookToolSource } from "../src/notebook";
+import { notifyMessage } from "../src/notification-producers";
+import { channelActivityForViewers } from "../src/personal-agents/activity";
+import { allowsPersonalConsultation, ownersAgentsPrompt } from "../src/personal-agents/consult";
+import { anchorsOfRun, producerFits, wikiAudienceOf } from "../src/personal-agents/consultation-audience";
+import {
+  asEditingRun,
+  channelReadersFunctionSql,
+  fileReadersFunctionSql,
+  gateMessage,
+} from "../src/personal-agents/gate";
+import {
+  PersonalAudienceChangedError,
+  personalDeliveryRefusal,
+  personalPostRefusal,
+} from "../src/personal-agents/posting";
+import { absorb, absorbMessages, absorbRun } from "../src/personal-agents/provenance";
+import {
+  audienceOfAnchors,
+  deliveredAudience,
+  ensurePersonalAudience,
+  sealedItemIds,
+} from "../src/personal-agents/reach";
+import { personCanPost } from "../src/routine-state";
+import { handOnMessages } from "../src/run-inbox";
+import { runErrorDetail } from "../src/runs";
+import { createSayNowToolSource } from "../src/say-now";
+import { standingJudge } from "../src/standing";
+import { wikiPageRunVisibleSql } from "../src/wiki-links";
+import { addMember, type Fixture, setup } from "./fixtures";
+
+let f: Fixture;
+afterEach(() => f?.close());
+
+const MODEL = { model: "claude-sonnet-5-5" };
+
+/** A member with a handle, in #general. */
+async function member(name: string, role: "member" | "admin" = "member") {
+  const user = await addMember(f.db, f.org.id, role, name);
+  await assignHandle(f.db, f.org.id, user.id);
+  await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { userId: user.id });
+  return user;
+}
+
+const personal = (userId: string, name: string, handle: string) =>
+  createAgent(f.db, userId, f.org.id, { name, handle, scope: "personal" }, MODEL);
+
+const setReach = (userId: string, agentId: string, reach: unknown) =>
+  setPersonalAgentReach({ db: f.db }, userId, f.org.id, agentId, reach);
+
+const codeOf = (p: Promise<unknown>) => p.then(() => "none").catch((e: { code?: string }) => e.code ?? "?");
+
+/** A message `userId` writes in `channelId`, indexed for search. */
+async function say(userId: string, channelId: string, body: string, threadId?: string) {
+  const m = await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId,
+    threadId: threadId ?? null,
+    author: { type: "person", userId },
+    body,
+  });
+  await indexSource(f.context, { orgId: f.org.id, kind: "message", sourceId: m.id });
+  return m;
+}
+
+/** A run of `agentId` on what `userId` wrote in `channelId`: the person behind it is them. */
+/** A consulted run answers (its reply, as the executor posts it) and ends: what it owes goes back to its asker. */
+async function answers(runId: string, agentId: string, body: string) {
+  const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, runId));
+  if (!run) throw new Error("no run");
+  const said = await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId: run.channelId,
+    author: { type: "agent", agentId, runId, hop: run.hop },
+    body,
+  });
+  await f.db
+    .update(schema.agentRuns)
+    .set({ status: "done", replyMessageId: said.id })
+    .where(eq(schema.agentRuns.id, runId));
+  await onConsultedRunFinished({ db: f.db, pubsub: f.pubsub }, run, "done");
+  return said;
+}
+
+async function runOf(agentId: string, userId: string, channelId: string, body = "o que eu perdi?") {
+  const trigger = await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId,
+    author: { type: "person", userId },
+    body,
+  });
+  const [run] = await f.db
+    .insert(schema.agentRuns)
+    .values({
+      orgId: f.org.id,
+      agentId,
+      channelId,
+      threadRootId: trigger.id,
+      triggerMessageId: trigger.id,
+      trigger: "mention",
+      hop: 1,
+      status: "running",
+    })
+    .returning();
+  if (!run) throw new Error("no run");
+  const ctx: ToolContext = {
+    db: f.db,
+    orgId: f.org.id,
+    agentId,
+    runId: run.id,
+    channelId,
+    threadRootId: trigger.id,
+    triggerMessageId: trigger.id,
+  };
+  return ctx;
+}
+
+const gateway = (...sources: ToolSource[]) => createToolGateway({ sources });
+async function use(sources: ToolSource[], ctx: ToolContext, name: string, input: Record<string, unknown> = {}) {
+  const res = await gateway(...sources).invoke(ctx, { toolUseId: `tu_${crypto.randomUUID()}`, name, input });
+  if (res.type !== "result") throw new Error(`not a result: ${res.type}`);
+  return res.output as { content: string; isError?: boolean; data?: { code?: string } };
+}
+const contextTools = () => [createContextToolSource(f.context)];
+
+/**
+ * Bruno (a member) with a personal agent Dot, a private #finance only he and Carla read, a public #random he isn't in,
+ * a private #board only the owner (an admin) reads, his DM with Carla, and his DM with Dot.
+ */
+async function world(brunoRole: "member" | "admin" = "member") {
+  const bruno = await member("bruno", brunoRole);
+  const carla = await member("carla");
+  const dora = await member("dora");
+  const dot = await personal(bruno.id, "Dot", "dot");
+  const finance = await createChannel(f.db, bruno.id, f.org.id, { name: "finance", visibility: "private" });
+  await addChannelMember(f.db, bruno.id, f.org.id, finance.id, { userId: carla.id });
+  const random = await createChannel(f.db, f.owner.id, f.org.id, { name: "random", visibility: "public" });
+  const board = await createChannel(f.db, f.owner.id, f.org.id, { name: "board", visibility: "private" });
+  const withCarla = await openDm(f.db, bruno.id, f.org.id, { userId: carla.id });
+  const withDot = await openPersonAgentDm(f.db, f.org.id, bruno.id, dot.id);
+  return { bruno, carla, dora, dot, finance, random, board, withCarla, withDot };
+}
+
+const sorted = (ids: string[]) => [...ids].sort();
+
+describe("what a personal agent reads (ADR 0283 §5)", () => {
+  test("by default only where its owner called it, and its DM with them", async () => {
+    f = await setup();
+    const w = await world();
+    const ctx = await runOf(w.dot.id, w.bruno.id, w.withDot.id);
+    const scope = await personalScopeOf(f.db, ctx);
+    expect(scope?.alone).toBe(true);
+    expect(scope?.channels).toEqual([w.withDot.id]);
+    // In #general, the same: that channel and nothing else (its DM with its owner, read alone, isn't for #general).
+    const here = await runOf(w.dot.id, w.bruno.id, f.general.id, "@dot oi");
+    expect((await personalScopeOf(f.db, here))?.channels).toEqual([f.general.id]);
+  });
+
+  test("`all` channels: what its owner reads and public channels, never a DM, nor a channel they read only as admin", async () => {
+    f = await setup();
+    const w = await world("admin");
+    await setReach(w.bruno.id, w.dot.id, { channels: { mode: "all" }, dms: { mode: "mentioned" } });
+    const ctx = await runOf(w.dot.id, w.bruno.id, w.withDot.id);
+    const reach = (await personalScopeOf(f.db, ctx))?.channels ?? [];
+    expect(reach).toContain(f.general.id);
+    expect(reach).toContain(w.finance.id);
+    expect(reach).toContain(w.random.id);
+    expect(reach).toContain(w.withDot.id);
+    // Bruno is an admin, but #board is a private channel he isn't in (decided on review, §5).
+    expect(reach).not.toContain(w.board.id);
+    expect(reach).not.toContain(w.withCarla.id);
+  });
+
+  test("`all` DMs and `some`: the lists as set, each still read by its owner at call time", async () => {
+    f = await setup();
+    const w = await world();
+    await setReach(w.bruno.id, w.dot.id, { channels: { mode: "some", ids: [w.finance.id] }, dms: { mode: "all" } });
+    const ctx = await runOf(w.dot.id, w.bruno.id, w.withDot.id);
+    expect(sorted((await personalScopeOf(f.db, ctx))?.channels ?? [])).toEqual(
+      sorted([w.finance.id, w.withCarla.id, w.withDot.id]),
+    );
+    // Bruno leaves #finance mid-run: the next call no longer reads it, though it stays listed.
+    await removeChannelMember(f.db, w.bruno.id, f.org.id, w.finance.id, { userId: w.bruno.id });
+    expect(await personalScopeOf(f.db, ctx).then((s) => s?.channels)).not.toContain(w.finance.id);
+    expect(reachSettingsOf((await agentRow(w.dot.id))?.reach).channels).toEqual({ mode: "some", ids: [w.finance.id] });
+  });
+
+  test("where others read the reply: only what every reader there may read", async () => {
+    f = await setup();
+    const w = await world();
+    await setReach(w.bruno.id, w.dot.id, { channels: { mode: "all" }, dms: { mode: "all" } });
+    // In #general (everyone reads it): public channels, never #finance nor a DM.
+    const general = await runOf(w.dot.id, w.bruno.id, f.general.id, "@dot resuma o #finance");
+    const there = await personalScopeOf(f.db, general);
+    expect(there?.alone).toBe(false);
+    expect(there?.channels).toContain(f.general.id);
+    expect(there?.channels).toContain(w.random.id);
+    expect(there?.channels).not.toContain(w.finance.id);
+    expect(there?.channels).not.toContain(w.withDot.id);
+    expect(there?.channels).not.toContain(w.withCarla.id);
+    // In Bruno's DM with Carla, called by Bruno: #finance too, which Carla reads; never Bruno's DM with Dot.
+    const dm = await runOf(w.dot.id, w.bruno.id, w.withCarla.id, "@dot resuma o #finance");
+    const both = (await personalScopeOf(f.db, dm))?.channels ?? [];
+    expect(both).toContain(w.finance.id);
+    expect(both).toContain(w.withCarla.id);
+    expect(both).not.toContain(w.withDot.id);
+  });
+
+  test("nobody but its owner behind the run: the run's conversation alone", async () => {
+    f = await setup();
+    const w = await world();
+    await setReach(w.bruno.id, w.dot.id, { channels: { mode: "all" }, dms: { mode: "all" } });
+    const other = await runOf(w.dot.id, w.carla.id, w.finance.id);
+    expect((await personalScopeOf(f.db, other))?.channels).toEqual([w.finance.id]);
+  });
+
+  test("search_context in #general never repeats a private channel, read_conversation refuses it", async () => {
+    f = await setup();
+    const w = await world();
+    await setReach(w.bruno.id, w.dot.id, { channels: { mode: "all" }, dms: { mode: "all" } });
+    await say(w.bruno.id, w.finance.id, "the budget closes at 42 thousand");
+    await say(w.bruno.id, w.withCarla.id, "the budget is a secret between us");
+    const alone = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "budget?");
+    const found = await use(contextTools(), alone, "search_context", { query: "budget" });
+    expect(found.content).toContain("42 thousand");
+    expect(found.content).toContain("secret between us");
+    const general = await runOf(w.dot.id, w.bruno.id, f.general.id, "@dot budget?");
+    const shared = await use(contextTools(), general, "search_context", { query: "budget" });
+    expect(shared.content).not.toContain("42 thousand");
+    expect(shared.content).not.toContain("secret between us");
+    const read = await use(contextTools(), general, "read_conversation", { channel: "finance" });
+    expect(read.isError).toBe(true);
+    expect((await use(contextTools(), alone, "read_conversation", { channel: "finance" })).content).toContain(
+      "42 thousand",
+    );
+  });
+
+  test("a confidential thread is never read, not even its stub", async () => {
+    f = await setup();
+    const w = await world();
+    await setReach(w.bruno.id, w.dot.id, { channels: { mode: "all" }, dms: { mode: "mentioned" } });
+    const root = await say(w.bruno.id, w.finance.id, "payroll numbers below");
+    const inside = await say(w.bruno.id, w.finance.id, "payroll is 99 thousand", root.id);
+    await f.db.transaction((tx) =>
+      markThreadConfidential(tx, { orgId: f.org.id, channelId: w.finance.id, rootId: root.id }),
+    );
+    expect(await confidentialMessageIds(f.db, f.org.id, [root.id, inside.id])).toEqual(new Set([root.id, inside.id]));
+    const alone = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "payroll?");
+    const thread = await use(contextTools(), alone, "read_conversation", { thread_id: root.id });
+    expect(thread.content).not.toContain("payroll");
+    const found = await use(contextTools(), alone, "search_context", { query: "payroll" });
+    expect(found.content).not.toContain("payroll");
+    expect((await use(contextTools(), alone, "get_summary", { thread_id: root.id })).isError).toBe(true);
+    expect((await use(contextTools(), alone, "expand", { item_id: inside.id })).isError).toBe(true);
+  });
+
+  test("every other reader goes through the same reach: search channels, memory", async () => {
+    f = await setup();
+    const w = await world();
+    await setReach(w.bruno.id, w.dot.id, { channels: { mode: "all" }, dms: { mode: "all" } });
+    const general = await runOf(w.dot.id, w.bruno.id, f.general.id);
+    const searched = await agentSearchChannels(f.db, f.org.id, w.dot.id, f.general.id, { runId: general.runId });
+    expect(searched).not.toContain(w.finance.id);
+    const alone = await runOf(w.dot.id, w.bruno.id, w.withDot.id);
+    expect(await agentSearchChannels(f.db, f.org.id, w.dot.id, w.withDot.id, { runId: alone.runId })).toContain(
+      w.finance.id,
+    );
+    // Memory: an item only #finance grounds comes in from Bruno's DM, never into #general.
+    await f.db.insert(schema.contextItems).values({
+      orgId: f.org.id,
+      kind: "fact",
+      scopeType: "org",
+      title: "Finance budget",
+      content: "The finance budget closes at 42 thousand.",
+      channelIds: [w.finance.id],
+      pinned: true,
+      createdByKind: "person",
+      createdById: w.bruno.id,
+    });
+    const run = (ctx: ToolContext) =>
+      retrieveForRun(f.context, {
+        orgId: f.org.id,
+        agentId: w.dot.id,
+        channelId: ctx.channelId,
+        text: "budget",
+        runId: ctx.runId,
+      });
+    expect((await run(alone)).text).toContain("42 thousand");
+    expect((await run(general)).text).not.toContain("42 thousand");
+  });
+
+  test("every tool that reads conversations has its personal case above (the coverage list)", async () => {
+    f = await setup();
+    const w = await world();
+    // Each one is tested above for a personal agent; a new reading tool fails here until it is.
+    const covered = new Set(["search_context", "read_conversation", "get_summary", "expand"]);
+    const ctx = await runOf(w.dot.id, w.bruno.id, w.withDot.id);
+    const reading = (await createContextToolSource(f.context).tools(ctx))
+      .filter((t) => t.scope === "context:read")
+      .map((t) => t.name);
+    expect(reading.filter((name) => !covered.has(name))).toEqual([]);
+    expect([...covered].filter((name) => !reading.includes(name))).toEqual([]);
+  });
+
+  test("the SQL twin and the list agree, and the settings key changes when they narrow", async () => {
+    f = await setup();
+    const w = await world();
+    await setReach(w.bruno.id, w.dot.id, { channels: { mode: "all" }, dms: { mode: "mentioned" } });
+    const listed = await personalReach(f.db, { id: w.dot.id, orgId: f.org.id }, []);
+    expect(listed).toContain(w.finance.id);
+    expect(listed).not.toContain(w.withCarla.id);
+    const all = reachKey(reachSettingsOf({ channels: { mode: "all" }, dms: { mode: "mentioned" } }));
+    const some = reachKey(
+      reachSettingsOf({ channels: { mode: "some", ids: [w.finance.id] }, dms: { mode: "mentioned" } }),
+    );
+    expect(all).not.toBe(some);
+    // A row written by hand that doesn't parse reads as the narrowest.
+    expect(reachSettingsOf({ channels: { mode: "everything" } })).toEqual({
+      channels: { mode: "mentioned" },
+      dms: { mode: "mentioned" },
+    });
+  });
+});
+
+const agentRow = async (id: string) => (await f.db.select().from(schema.agents).where(eq(schema.agents.id, id)))[0];
+
+describe("its reach settings (ADR 0283 §5)", () => {
+  test("its owner alone sets them, within what they read, audited without the conversations", async () => {
+    f = await setup();
+    const w = await world();
+    expect(await codeOf(setReach(f.owner.id, w.dot.id, { channels: { mode: "all" }, dms: { mode: "all" } }))).toBe(
+      "personal_agent.owner_only",
+    );
+    expect(await codeOf(setReach(w.bruno.id, w.dot.id, { channels: { mode: "every" }, dms: { mode: "all" } }))).toBe(
+      "personal_agent.reach_invalid",
+    );
+    // #board isn't Bruno's, and a DM is listed under DMs only.
+    for (const bad of [
+      { channels: { mode: "some", ids: [w.board.id] }, dms: { mode: "mentioned" } },
+      { channels: { mode: "some", ids: [w.withCarla.id] }, dms: { mode: "mentioned" } },
+      { channels: { mode: "mentioned" }, dms: { mode: "some", ids: [w.finance.id] } },
+    ]) {
+      expect(await codeOf(setReach(w.bruno.id, w.dot.id, bad))).toBe("personal_agent.reach_conversation");
+    }
+    const many = Array.from({ length: 201 }, () => crypto.randomUUID());
+    expect(() => parseReachSettings({ channels: { mode: "some", ids: many }, dms: { mode: "all" } })).toThrow();
+    const saved = await setReach(w.bruno.id, w.dot.id, {
+      channels: { mode: "some", ids: [w.finance.id] },
+      dms: { mode: "all" },
+    });
+    expect(saved).toEqual({ channels: { mode: "some", ids: [w.finance.id] }, dms: { mode: "all" } });
+    const [audit] = await f.db
+      .select()
+      .from(schema.auditLog)
+      .where(and(eq(schema.auditLog.action, "agent.reach_changed"), eq(schema.auditLog.targetId, w.dot.id)));
+    expect(audit?.details).toEqual({ channels: { mode: "some", count: 1 }, dms: { mode: "all" } });
+    expect(JSON.stringify(audit?.details)).not.toContain(w.finance.id);
+  });
+
+  test("it is never a member of a channel", async () => {
+    f = await setup();
+    const w = await world();
+    expect(await codeOf(addChannelMember(f.db, w.bruno.id, f.org.id, w.finance.id, { agentId: w.dot.id }))).toBe(
+      "personal_agent.no_membership",
+    );
+  });
+});
+
+describe("where it posts (ADR 0283 §7)", () => {
+  test("only where its owner may post, and DMs to its owner alone", async () => {
+    f = await setup();
+    const w = await world();
+    const run = { orgId: f.org.id, agentId: w.dot.id };
+    expect(await personalPostRefusal(f.db, { ...run, channelId: w.withCarla.id })).toBeNull();
+    expect((await personalPostRefusal(f.db, { ...run, channelId: w.board.id }))?.code).toBe(
+      "personal_agent.posts_where_called",
+    );
+    const chat = [createChatToolSource({ artifacts: f.artifactDeps, relayWaitMs: 0 })];
+    const general = await runOf(w.dot.id, w.bruno.id, f.general.id, "@dot avise o time");
+    const elsewhere = await use(chat, general, "post_message", { channel: "finance", text: "oi" });
+    expect(elsewhere.data?.code).toBe("personal_agent.posts_where_called");
+    const toCarla = await use(chat, general, "send_dm", { person: "carla", text: "oi" });
+    expect(toCarla.data?.code).toBe("personal_agent.posts_where_called");
+  });
+});
+
+describe("its owner leaving (ADR 0283 §6)", () => {
+  test("removed: archived with them, never handed to the heir; the preview says so", async () => {
+    f = await setup();
+    const w = await world();
+    const preview = await removalPreview(f.db, f.owner.id, f.org.id, w.bruno.id);
+    expect(preview?.personalAgents).toEqual([{ id: w.dot.id, name: "Dot" }]);
+    expect(preview?.agents).toEqual([]);
+    await removeMember(f.db, f.owner.id, f.org.id, w.bruno.id);
+    const dot = await agentRow(w.dot.id);
+    expect(dot?.archivedAt).not.toBeNull();
+    expect(dot?.ownerUserId).toBe(w.bruno.id);
+    expect((await standingRefusal(f.db, f.org.id, w.dot.id))?.code).toBe("agent.paused");
+  });
+
+  test("blocked: it starts nothing", async () => {
+    f = await setup();
+    const w = await world();
+    expect(await standingRefusal(f.db, f.org.id, w.dot.id)).toBeNull();
+    await f.db.update(schema.users).set({ blockedAt: new Date() }).where(eq(schema.users.id, w.bruno.id));
+    expect((await standingRefusal(f.db, f.org.id, w.dot.id))?.code).toBe("agent.paused");
+  });
+
+  test("an account deleted: its personal agents are deleted with it (core's path), never left with no owner", async () => {
+    f = await setup();
+    const w = await world();
+    expect(await deleteAccount(f.db, w.bruno.id)).toBe(true);
+    const dot = await agentRow(w.dot.id);
+    expect(dot?.deletedAt).not.toBeNull();
+    expect(dot?.ownerUserId).toBeNull();
+  });
+});
+
+describe("its owner's agents consult it (ADR 0283 §13)", () => {
+  /** A workspace agent in #general and in Bruno's DM. */
+  const scout = () =>
+    createAgent(f.db, f.owner.id, f.org.id, { name: "Scout", handle: "scout", credentialId: f.credential.id }, MODEL);
+
+  test("a run working for its owner asks it; the consulted run reads only what the chain's origin may", async () => {
+    f = await setup();
+    const w = await world();
+    await setReach(w.bruno.id, w.dot.id, { channels: { mode: "all" }, dms: { mode: "all" } });
+    const s = await scout();
+    const ask = [createAskAgentToolSource()];
+    const general = await runOf(s.id, w.bruno.id, f.general.id, "@scout pergunte ao meu dot");
+    const asked = await use(ask, general, "ask_agent", { agent: "dot", question: "o que há no #finance?" });
+    expect(asked.isError).toBeFalsy();
+    const [consulted] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.agentId, w.dot.id));
+    expect(consulted).toBeDefined();
+    const scope = await personalScopeOf(f.db, {
+      orgId: f.org.id,
+      agentId: w.dot.id,
+      channelId: consulted?.channelId as string,
+      runId: consulted?.id,
+    });
+    // The question began in #general: #finance and Bruno's DMs stay out.
+    expect(scope?.channels).not.toContain(w.finance.id);
+    expect(scope?.channels).not.toContain(w.withCarla.id);
+    expect(scope?.channels).toContain(w.random.id);
+  });
+
+  test("started in its owner's DM with the asker: its whole reach", async () => {
+    f = await setup();
+    const w = await world();
+    await setReach(w.bruno.id, w.dot.id, { channels: { mode: "all" }, dms: { mode: "all" } });
+    const s = await scout();
+    const brunoScout = await openPersonAgentDm(f.db, f.org.id, w.bruno.id, s.id);
+    const ctx = await runOf(s.id, w.bruno.id, brunoScout.id, "pergunte ao dot");
+    expect(
+      (await use([createAskAgentToolSource()], ctx, "ask_agent", { agent: "dot", question: "#finance?" })).isError,
+    ).toBeFalsy();
+    const [consulted] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.agentId, w.dot.id));
+    const scope = await personalScopeOf(f.db, {
+      orgId: f.org.id,
+      agentId: w.dot.id,
+      channelId: consulted?.channelId as string,
+      runId: consulted?.id,
+    });
+    expect(scope?.channels).toContain(w.finance.id);
+  });
+
+  test("never for anyone else's run, nor one with nobody behind it", async () => {
+    f = await setup();
+    const w = await world();
+    const s = await scout();
+    const ask = [createAskAgentToolSource()];
+    const carlas = await runOf(s.id, w.carla.id, f.general.id, "@scout pergunte ao dot do bruno");
+    const refused = await use(ask, carlas, "ask_agent", { agent: "dot", question: "oi" });
+    expect(refused.isError).toBe(true);
+    // The refusal names no personal agent: as a handle nobody has.
+    expect(refused.content).not.toContain("Dot");
+    expect((await use(ask, carlas, "tell_agent", { agent: "dot", message: "faça isto" })).isError).toBe(true);
+    // Unattended: an agent's own message, with no person behind the run.
+    const [own] = await f.db
+      .insert(schema.messages)
+      .values({ orgId: f.org.id, channelId: f.general.id, authorType: "agent", authorAgentId: s.id, body: "checagem" })
+      .returning();
+    if (!own) throw new Error("no message");
+    const [unattended] = await f.db
+      .insert(schema.agentRuns)
+      .values({
+        orgId: f.org.id,
+        agentId: s.id,
+        channelId: f.general.id,
+        threadRootId: own.id,
+        triggerMessageId: own.id,
+        trigger: "router",
+        hop: 1,
+        status: "running",
+        background: true,
+      })
+      .returning();
+    const nobody = {
+      ...carlas,
+      runId: unattended?.id as string,
+      threadRootId: own.id,
+      triggerMessageId: own.id,
+      background: true,
+    };
+    expect((await use(ask, nobody, "ask_agent", { agent: "dot", question: "oi" })).isError).toBe(true);
+    expect(await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.agentId, w.dot.id))).toHaveLength(0);
+  });
+
+  test("one personal agent asks another of the same owner, and the team prompt names only theirs", async () => {
+    f = await setup();
+    const w = await world();
+    const echo = await personal(w.bruno.id, "Echo", "echo");
+    await personal(w.carla.id, "Pip", "pip");
+    const ctx = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "pergunte ao echo");
+    expect(
+      (await use([createAskAgentToolSource()], ctx, "ask_agent", { agent: "echo", question: "oi" })).isError,
+    ).toBeFalsy();
+    expect(await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.agentId, echo.id))).toHaveLength(1);
+    const prompt = await ownersAgentsPrompt(f.db, f.org.id, w.bruno.id, w.dot.id);
+    expect(prompt).toContain("@echo");
+    expect(prompt).not.toContain("@pip");
+    expect(prompt).not.toContain("@dot");
+  });
+});
+
+describe("review fixes (ADR 0283 phase 2)", () => {
+  const agentActor = (ctx: ToolContext) => ({
+    type: "agent" as const,
+    agentId: ctx.agentId,
+    channelId: ctx.channelId,
+    runId: ctx.runId,
+  });
+
+  test("a task or file only its owner may read never reaches a reply where others read, by id or in a list", async () => {
+    f = await setup();
+    const w = await world("admin");
+    await setReach(w.bruno.id, w.dot.id, { channels: { mode: "all" }, dms: { mode: "all" } });
+    const brunoP = { type: "person" as const, userId: w.bruno.id };
+    const task = await createIssue({ db: f.db }, brunoP, f.org.id, { title: "Orçamento", channelId: w.finance.id });
+    // Restricted to Carla: Bruno sees it only as an admin.
+    const hers = await createIssue({ db: f.db }, brunoP, f.org.id, { title: "Só da Carla" });
+    await f.db
+      .update(schema.issues)
+      .set({ restricted: true, audienceUserIds: [w.carla.id] })
+      .where(eq(schema.issues.id, hers.id));
+    const file = await createArtifact(f.artifactDeps, brunoP, f.org.id, {
+      title: "Planilha",
+      channelId: w.finance.id,
+      content: { kind: "document", markdown: "# orçamento 42" },
+    });
+    const general = agentActor(await runOf(w.dot.id, w.bruno.id, f.general.id, "@dot o orçamento?"));
+    const alone = agentActor(await runOf(w.dot.id, w.bruno.id, w.withDot.id, "o orçamento?"));
+    const scopeOf = (id: string) => ({ channelId: w.finance.id, restricted: false, audienceUserIds: [], id });
+    // By id: Bruno himself reads it, but #general's readers don't.
+    expect(await canSee(f.db, general, f.org.id, scopeOf(task.id))).toBe(false);
+    expect(await canSee(f.db, alone, f.org.id, scopeOf(task.id))).toBe(true);
+    // Admin-only visibility never counts, even alone.
+    expect(
+      await canSee(f.db, alone, f.org.id, {
+        channelId: null,
+        restricted: true,
+        audienceUserIds: [w.carla.id],
+        id: hers.id,
+      }),
+    ).toBe(false);
+    // In a list.
+    expect((await listIssues(f.db, general, f.org.id, {})).map((t) => t.id)).not.toContain(task.id);
+    expect((await listIssues(f.db, alone, f.org.id, {})).map((t) => t.id)).toContain(task.id);
+    // Its open tasks in the prompt: none, ever.
+    expect(await openTasksBrief(f.db, f.org.id, w.dot.id, w.withDot.id, true)).toBeNull();
+    // A file by id: refused in #general, read alone.
+    expect(await codeOf(getArtifact(f.artifactDeps, general, f.org.id, file.id))).not.toBe("none");
+    expect(await codeOf(getArtifact(f.artifactDeps, alone, f.org.id, file.id))).toBe("none");
+  });
+
+  test("a consultation begun in #general never reads an exchange begun in its owner's DM", async () => {
+    f = await setup();
+    const w = await world();
+    await setReach(w.bruno.id, w.dot.id, { channels: { mode: "all" }, dms: { mode: "all" } });
+    const s = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Scout", handle: "scout", credentialId: f.credential.id },
+      MODEL,
+    );
+    const ask = [createAskAgentToolSource()];
+    const brunoScout = await openPersonAgentDm(f.db, f.org.id, w.bruno.id, s.id);
+    const first = await runOf(s.id, w.bruno.id, brunoScout.id, "pergunte ao dot");
+    expect(
+      (await use(ask, first, "ask_agent", { agent: "dot", question: "o que há no #finance?" })).isError,
+    ).toBeFalsy();
+    const [dotFirst] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.agentId, w.dot.id));
+    if (!dotFirst) throw new Error("no consulted run");
+    // It may: the consultation came from its owner (admission by the persisted row, not by the author).
+    expect(await allowsPersonalConsultation(f.db, dotFirst, dotFirst.triggerMessageId)).toBe(true);
+    await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: dotFirst.channelId,
+      author: { type: "agent", agentId: w.dot.id, runId: dotFirst.id, hop: 2 },
+      body: "No #finance o orçamento fecha em 42 mil.",
+    });
+    await f.db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.id, dotFirst.id));
+    const second = await runOf(s.id, w.bruno.id, f.general.id, "@scout pergunte ao dot de novo");
+    expect((await use(ask, second, "ask_agent", { agent: "dot", question: "e o orçamento?" })).isError).toBeFalsy();
+    const [dotSecond] = await f.db
+      .select()
+      .from(schema.agentRuns)
+      .where(and(eq(schema.agentRuns.agentId, w.dot.id), eq(schema.agentRuns.status, "queued")));
+    if (!dotSecond) throw new Error("no second consulted run");
+    expect(await anchorsOfRun(f.db, f.org.id, dotSecond.id)).toEqual([f.general.id]);
+    const ctx: ToolContext = {
+      db: f.db,
+      orgId: f.org.id,
+      agentId: w.dot.id,
+      runId: dotSecond.id,
+      channelId: dotSecond.channelId,
+      threadRootId: dotSecond.threadRootId,
+      triggerMessageId: dotSecond.triggerMessageId,
+    };
+    const read = await use(contextTools(), ctx, "read_conversation");
+    expect(read.content).not.toContain("42 mil");
+    // Its wiki reads fit #general, not the agents' DM nobody reads.
+    expect((await wikiAudienceOf(f.db, ctx)).channelIds).toEqual([f.general.id]);
+  });
+
+  test("a summary sealed after it was made, or memory made of sealed text, is never read", async () => {
+    f = await setup();
+    const w = await world();
+    await setReach(w.bruno.id, w.dot.id, { channels: { mode: "all" }, dms: { mode: "mentioned" } });
+    const root = await say(w.bruno.id, w.finance.id, "folha de pagamento");
+    const [summary] = await f.db
+      .insert(schema.contextItems)
+      .values({
+        orgId: f.org.id,
+        kind: "thread_summary",
+        scopeType: "thread",
+        scopeId: root.id,
+        title: "Resumo",
+        content: "A folha é 99 mil.",
+        channelIds: [w.finance.id],
+        sourceIds: [root.id],
+        createdByKind: "agent",
+        createdById: w.dot.id,
+      })
+      .returning();
+    if (!summary) throw new Error("no summary");
+    const alone = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "a folha?");
+    expect((await use(contextTools(), alone, "expand", { item_id: summary.id })).content).toContain("99 mil");
+    await f.db.transaction((tx) =>
+      markThreadConfidential(tx, { orgId: f.org.id, channelId: w.finance.id, rootId: root.id }),
+    );
+    expect(await sealedItemIds(f.db, f.org.id, [summary.id])).toEqual(new Set([summary.id]));
+    expect((await use(contextTools(), alone, "expand", { item_id: summary.id })).isError).toBe(true);
+    // Memory grounded in the sealed thread stays out of the prompt too.
+    await f.db.insert(schema.contextItems).values({
+      orgId: f.org.id,
+      kind: "fact",
+      scopeType: "org",
+      title: "Folha",
+      content: "A folha é 99 mil.",
+      channelIds: [w.finance.id],
+      sourceIds: [root.id],
+      pinned: true,
+      createdByKind: "person",
+      createdById: w.bruno.id,
+    });
+    const memory = await retrieveForRun(f.context, {
+      orgId: f.org.id,
+      agentId: w.dot.id,
+      channelId: w.withDot.id,
+      text: "folha",
+      runId: alone.runId,
+    });
+    expect(memory.text).not.toContain("99 mil");
+  });
+
+  test("more readers than when its context was read stops its delivery; a role that may join counts", async () => {
+    f = await setup();
+    const w = await world();
+    const ctx = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot resuma");
+    const then = await audienceOfAnchors(f.db, f.org.id, [w.finance.id]);
+    // Its members, and the workspace's administrator, who reads every channel.
+    expect(then).toEqual([f.owner.id, w.bruno.id, w.carla.id].sort());
+    await f.db.update(schema.agentRuns).set({ personalAudience: then }).where(eq(schema.agentRuns.id, ctx.runId));
+    const run = { orgId: f.org.id, agentId: w.dot.id, channelId: w.finance.id, id: ctx.runId };
+    expect(await personalPostRefusal(f.db, run)).toBeNull();
+    await addChannelMember(f.db, w.bruno.id, f.org.id, w.finance.id, { userId: w.dora.id });
+    expect((await personalPostRefusal(f.db, run))?.code).toBe("personal_agent.audience_changed");
+    // A private channel limited to a role: whoever holds it may join and read its history, so they read it.
+    const [role] = await f.db.insert(schema.orgRoles).values({ orgId: f.org.id, name: "Ops" }).returning();
+    if (!role) throw new Error("no role");
+    const ops = await createChannel(f.db, w.bruno.id, f.org.id, { name: "ops", visibility: "private" });
+    await f.db
+      .update(schema.channels)
+      .set({ audienceRoleIds: [role.id] })
+      .where(eq(schema.channels.id, ops.id));
+    await f.db.insert(schema.organizationMemberRoles).values({ orgId: f.org.id, userId: w.dora.id, roleId: role.id });
+    expect(await audienceOfAnchors(f.db, f.org.id, [ops.id])).toContain(w.dora.id);
+    // A blocked owner posts nowhere.
+    await f.db.update(schema.users).set({ blockedAt: new Date() }).where(eq(schema.users.id, w.bruno.id));
+    expect(await personCanPost(f.db, f.org.id, w.bruno.id, w.finance.id)).toBe(false);
+  });
+
+  test("a stored `some` list reads the same in SQL as in code, malformed ones as `mentioned`", async () => {
+    f = await setup();
+    const w = await world();
+    const cases: { reach: unknown; expected: string[] }[] = [
+      {
+        reach: { channels: { mode: "some", ids: [w.finance.id] }, dms: { mode: "mentioned" } },
+        expected: [w.finance.id],
+      },
+      // Duplicates and upper case are normalized first, the same in both.
+      {
+        reach: {
+          channels: { mode: "some", ids: [w.finance.id, w.finance.id.toUpperCase()] },
+          dms: { mode: "mentioned" },
+        },
+        expected: [w.finance.id],
+      },
+      // A non-id, a non-array, over 200: all `mentioned`, nothing past where it was called.
+      { reach: { channels: { mode: "some", ids: [w.finance.id, "nope"] }, dms: { mode: "mentioned" } }, expected: [] },
+      {
+        reach: { channels: { mode: "some", ids: { [w.finance.id]: true } }, dms: { mode: "mentioned" } },
+        expected: [],
+      },
+      {
+        reach: {
+          channels: { mode: "some", ids: [w.finance.id, ...Array.from({ length: 200 }, () => crypto.randomUUID())] },
+          dms: { mode: "mentioned" },
+        },
+        expected: [],
+      },
+      { reach: { channels: { mode: "all ", ids: [] }, dms: "all" }, expected: [] },
+    ];
+    for (const c of cases) {
+      await f.db
+        .update(schema.agents)
+        .set({ reach: c.reach as never })
+        .where(eq(schema.agents.id, w.dot.id));
+      // The agent's own DM with its owner is always in.
+      const sqlSide = (await personalReach(f.db, { id: w.dot.id, orgId: f.org.id }, [])).sort();
+      expect(sqlSide).toEqual([...c.expected, w.withDot.id].sort());
+      // And code reads the same row the same way.
+      const settings = reachSettingsOf(c.reach);
+      const codeSide = settings.channels.mode === "some" ? settings.channels.ids : [];
+      expect([...codeSide].sort()).toEqual([...c.expected].sort());
+    }
+  });
+});
+
+describe("round 2 review fixes (ADR 0283 phase 2)", () => {
+  /** Bruno asks Scout from `channelId`, Scout asks Dot: the consulted run of Dot, its audience taken. */
+  async function consulted(w: Awaited<ReturnType<typeof world>>, channelId: string) {
+    const scout =
+      (await f.db.select().from(schema.agents).where(eq(schema.agents.handle, "scout")))[0] ??
+      (await createAgent(
+        f.db,
+        f.owner.id,
+        f.org.id,
+        { name: "Scout", handle: "scout", credentialId: f.credential.id },
+        MODEL,
+      ));
+    const asking = await runOf(scout.id, w.bruno.id, channelId, "pergunte ao dot");
+    const asked = await use([createAskAgentToolSource()], asking, "ask_agent", { agent: "dot", question: "#finance?" });
+    expect(asked.isError).toBeFalsy();
+    const [row] = await f.db
+      .select()
+      .from(schema.agentConsultations)
+      .where(eq(schema.agentConsultations.askerRunId, asking.runId));
+    if (!row?.targetRunId) throw new Error("no consulted run");
+    const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, row.targetRunId));
+    if (!run) throw new Error("no consulted run");
+    await ensurePersonalAudience(f.db, run);
+    await f.db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.id, run.id));
+    return { scout, asking, row, run };
+  }
+
+  test("one audience, taken before its context is read, is kept; a public channel's is its people by name", async () => {
+    f = await setup();
+    const w = await world();
+    await setReach(w.bruno.id, w.dot.id, { channels: { mode: "all" }, dms: { mode: "all" } });
+    // A private channel every member is in now.
+    const everyone = await createChannel(f.db, f.owner.id, f.org.id, { name: "todos", visibility: "private" });
+    for (const u of [w.bruno, w.carla, w.dora])
+      await addChannelMember(f.db, f.owner.id, f.org.id, everyone.id, { userId: u.id });
+    const ctx = await runOf(w.dot.id, w.bruno.id, f.general.id, "@dot resuma o #todos");
+    const kept = await ensurePersonalAudience(f.db, { orgId: f.org.id, id: ctx.runId, agentId: w.dot.id });
+    expect(kept).toEqual([f.owner.id, w.bruno.id, w.carla.id, w.dora.id].sort());
+    expect((await personalScopeOf(f.db, ctx))?.channels).toContain(everyone.id);
+    // Someone joins the workspace (and #general): not in the audience its context was read for.
+    const eve = await member("eve");
+    expect(await ensurePersonalAudience(f.db, { orgId: f.org.id, id: ctx.runId, agentId: w.dot.id })).toEqual(kept);
+    const run = { orgId: f.org.id, agentId: w.dot.id, channelId: f.general.id, id: ctx.runId };
+    const refused = await personalPostRefusal(f.db, run);
+    expect(refused).toBeInstanceOf(PersonalAudienceChangedError);
+    expect(refused && "retryable" in refused ? refused.retryable : true).toBe(false);
+    expect(runErrorDetail("personal_audience_changed")?.errorCode).toBe("run.personal_audience_changed");
+    expect(eve.id).toBeTruthy();
+    // Every write that may widen an audience takes the delivery's lock (shared), in its own transaction.
+    const [triggers] = rowsOf<{ n: number }>(
+      await f.db.execute(
+        sql`select count(*)::int as n from pg_trigger where tgname like '%_audience_lock' and not tgisinternal`,
+      ),
+    );
+    expect(triggers?.n).toBe(8);
+  });
+
+  test("a consultation's saved answer is withheld where its audience grew, and its detail shows only to its readers", async () => {
+    f = await setup();
+    const w = await world();
+    const { asking, row } = await consulted(w, w.finance.id);
+    const [asker] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, asking.runId));
+    if (!asker) throw new Error("no asker");
+    expect(await personalAnswerRelays(f.db, row, asker)).not.toBe(false);
+    const detailFor = async (userId: string) =>
+      consultationConversation(f.db, f.org.id, w.finance.id, row.id, { viewerId: userId }).then(
+        (c) => c?.messages ?? null,
+      );
+    expect(await detailFor(w.dora.id)).toEqual([]);
+    await addChannelMember(f.db, w.bruno.id, f.org.id, w.finance.id, { userId: w.dora.id });
+    expect(await personalAnswerRelays(f.db, row, asker)).toBe(false);
+  });
+
+  test("its owner calling it where they read only as an admin starts nothing", async () => {
+    f = await setup();
+    const w = await world("admin");
+    const said = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.board.id,
+      author: { type: "person", userId: w.bruno.id },
+      body: "@dot o que tem aqui?",
+    });
+    expect(said.mentionedAgentIds ?? []).not.toContain(w.dot.id);
+    expect(await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.agentId, w.dot.id))).toHaveLength(0);
+  });
+
+  test("memory found by search, or from a summary that can't name all its sources, is never read", async () => {
+    f = await setup();
+    const w = await world();
+    await setReach(w.bruno.id, w.dot.id, { channels: { mode: "all" }, dms: { mode: "mentioned" } });
+    const root = await say(w.bruno.id, w.finance.id, "folha de pagamento");
+    await f.db.transaction((tx) =>
+      markThreadConfidential(tx, { orgId: f.org.id, channelId: w.finance.id, rootId: root.id }),
+    );
+    const [found] = await f.db
+      .insert(schema.contextItems)
+      .values({
+        orgId: f.org.id,
+        kind: "fact",
+        scopeType: "org",
+        title: "Folha de pagamento",
+        content: "A folha de pagamento fecha em 77 mil.",
+        channelIds: [w.finance.id],
+        sourceIds: [root.id],
+        createdByKind: "person",
+        createdById: w.bruno.id,
+      })
+      .returning();
+    if (!found) throw new Error("no item");
+    await indexSource(f.context, { orgId: f.org.id, kind: "context_item", sourceId: found.id });
+    await f.db.insert(schema.contextItems).values({
+      orgId: f.org.id,
+      kind: "period_summary",
+      scopeType: "channel",
+      scopeId: w.finance.id,
+      title: "Semana",
+      content: "Na semana, a folha de pagamento foi 88 mil.",
+      channelIds: [w.finance.id],
+      pinned: true,
+      createdByKind: "agent",
+      createdById: w.dot.id,
+    });
+    const alone = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "folha de pagamento?");
+    const memory = await retrieveForRun(f.context, {
+      orgId: f.org.id,
+      agentId: w.dot.id,
+      channelId: w.withDot.id,
+      text: "folha de pagamento",
+      runId: alone.runId,
+    });
+    expect(memory.text).not.toContain("77 mil");
+    expect(memory.text).not.toContain("88 mil");
+  });
+
+  test("a tool call or file version an earlier, narrower consultation made stays out of a later one", async () => {
+    f = await setup();
+    const w = await world();
+    const s = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Scout", handle: "scout", credentialId: f.credential.id },
+      MODEL,
+    );
+    const brunoScout = await openPersonAgentDm(f.db, f.org.id, w.bruno.id, s.id);
+    const first = await consulted(w, brunoScout.id);
+    const second = await consulted(w, f.general.id);
+    expect(first.run.channelId).toBe(second.run.channelId);
+    // The first read for Bruno alone; #general's readers aren't all in that.
+    const readers = await audienceOfAnchors(f.db, f.org.id, [f.general.id]);
+    expect(await producerFits(f.db, f.org.id, first.run.id, readers)).toBe(false);
+    expect(await producerFits(f.db, f.org.id, second.run.id, readers)).toBe(true);
+    const dm = await agentsDmReads(f.db, f.org.id, second.run.channelId, async () => w.bruno.id, second.run.id);
+    expect(await dm?.ofRun(first.run.id)).toBe(false);
+    expect(await dm?.ofRun(second.run.id)).toBe(true);
+  });
+
+  test("a wiki page limited to some people stays out where a role lets others join", async () => {
+    f = await setup();
+    const w = await world();
+    const [role] = await f.db.insert(schema.orgRoles).values({ orgId: f.org.id, name: "Ops" }).returning();
+    if (!role) throw new Error("no role");
+    const ops = await createChannel(f.db, w.bruno.id, f.org.id, { name: "ops", visibility: "private" });
+    await f.db
+      .update(schema.channels)
+      .set({ audienceRoleIds: [role.id] })
+      .where(eq(schema.channels.id, ops.id));
+    await f.db.insert(schema.organizationMemberRoles).values({ orgId: f.org.id, userId: w.dora.id, roleId: role.id });
+    const [page] = await f.db
+      .insert(schema.wikiPages)
+      .values({
+        orgId: f.org.id,
+        slug: "salarios",
+        title: "Salários",
+        restricted: true,
+        audienceUserIds: [w.bruno.id],
+        createdByType: "person",
+        createdById: w.bruno.id,
+        updatedByType: "person",
+        updatedById: w.bruno.id,
+      } as never)
+      .returning();
+    if (!page) throw new Error("no page");
+    const seen = await f.db
+      .select({ id: schema.wikiPages.id })
+      .from(schema.wikiPages)
+      .where(
+        and(
+          eq(schema.wikiPages.id, page.id),
+          wikiPageRunVisibleSql({ agentId: w.dot.id, personId: w.bruno.id, channelId: ops.id }),
+        ),
+      );
+    expect(seen).toEqual([]);
+  });
+
+  test("files by the live file, the shared notebook and how-tos keep a consultation's audience, free time its reach", async () => {
+    f = await setup();
+    const w = await world();
+    await setReach(w.bruno.id, w.dot.id, { channels: { mode: "all" }, dms: { mode: "all" } });
+    const brunoP = { type: "person" as const, userId: w.bruno.id };
+    const closed = await createArtifact(f.artifactDeps, brunoP, f.org.id, {
+      title: "Fechado",
+      channelId: w.finance.id,
+      content: { kind: "document", markdown: "# fechado" },
+    });
+    const open = await createArtifact(f.artifactDeps, brunoP, f.org.id, {
+      title: "Aberto",
+      channelId: w.finance.id,
+      content: { kind: "document", markdown: "# aberto" },
+    });
+    await f.db.update(schema.artifacts).set({ agentBase: "none" }).where(eq(schema.artifacts.id, closed.id));
+    const alone = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "os arquivos?");
+    const actor = { type: "agent" as const, agentId: w.dot.id, channelId: w.withDot.id, runId: alone.runId };
+    expect(await personalAgentReadsFiles(f.db, actor, f.org.id, [closed.id, open.id])).toEqual(new Set([open.id]));
+    // The shared notebook: never a personal agent's, nor from a consultation's DM; its owner's page in their DM.
+    const notebook = [createNotebookToolSource()];
+    const general = await runOf(w.dot.id, w.bruno.id, f.general.id, "@dot anote");
+    expect((await use(notebook, general, "notebook_write", { content: "o orçamento é 42" })).isError).toBe(true);
+    expect((await use(notebook, alone, "notebook_write", { content: "o orçamento é 42" })).isError).toBeFalsy();
+    const { run } = await consulted(w, f.general.id);
+    const inDm: ToolContext = {
+      db: f.db,
+      orgId: f.org.id,
+      agentId: w.dot.id,
+      runId: run.id,
+      channelId: run.channelId,
+      threadRootId: run.threadRootId,
+      triggerMessageId: run.triggerMessageId,
+    };
+    const [dmRow] = await f.db.select().from(schema.channels).where(eq(schema.channels.id, run.channelId));
+    if (!dmRow) throw new Error("no dm");
+    expect(await howToScope(inDm, dmRow, "como listar os modelos")).toEqual([f.general.id]);
+    // Free time: Carla's event in #board (Bruno isn't in it) is no busy block for Bruno's agent.
+    const from = new Date(Date.UTC(2030, 0, 7, 0, 0));
+    const [event] = await f.db
+      .insert(schema.calendarEvents)
+      .values({
+        orgId: f.org.id,
+        title: "Reunião",
+        startAt: new Date(Date.UTC(2030, 0, 7, 0, 0)),
+        endAt: new Date(Date.UTC(2030, 0, 8, 0, 0)),
+        channelId: w.board.id,
+        createdByType: "person",
+        createdById: w.carla.id,
+      })
+      .returning();
+    if (!event) throw new Error("no event");
+    await f.db.insert(schema.calendarAttendees).values({
+      orgId: f.org.id,
+      eventId: event.id,
+      attendeeType: "person",
+      attendeeId: w.carla.id,
+      status: "accepted",
+    });
+    const carla = [{ type: "person" as const, id: w.carla.id }];
+    const options = { durationMinutes: 60, from, days: 1, timezone: "UTC" };
+    expect(await findFreeTime(f.db, f.org.id, carla, options)).toEqual([]);
+    expect(
+      (await findFreeTime(f.db, f.org.id, carla, { ...options, reach: { owner: w.bruno.id, channels: [] } })).length,
+    ).toBeGreaterThan(0);
+  });
+});
+
+describe("round 3 review fixes (ADR 0283 phase 2)", () => {
+  /** Dot's reply in #finance, delivered for its members: the run's audience taken, the message written by it. */
+  async function delivered(w: Awaited<ReturnType<typeof world>>, body = "o orçamento fecha em 42") {
+    const ctx = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot resuma");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: ctx.runId, agentId: w.dot.id });
+    const reply = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.finance.id,
+      author: { type: "agent", agentId: w.dot.id, runId: ctx.runId, hop: 1 },
+      body,
+    });
+    return { ctx, reply };
+  }
+
+  test("what goes out after a reply is written (live event, notification) reaches only its checked audience", async () => {
+    f = await setup();
+    const w = await world();
+    const { reply } = await delivered(w, "@dora o orçamento fecha em 42");
+    expect(await deliveredAudience(f.db, f.org.id, reply.id)).toEqual(new Set([f.owner.id, w.bruno.id, w.carla.id]));
+    // Dora joins after it was written: she gets neither the live body nor a notification of it.
+    await addChannelMember(f.db, w.bruno.id, f.org.id, w.finance.id, { userId: w.dora.id });
+    const event = {
+      type: "message.created" as const,
+      channelId: w.finance.id,
+      messageId: reply.id,
+      agentRunId: reply.agentRunId,
+    };
+    const view = await channelActivityForViewers(f.db, f.org.id, event);
+    expect(view(w.dora.id)).toBeNull();
+    expect(view(w.carla.id)).not.toBeNull();
+    await notifyMessage({ db: f.db }, f.org.id, reply.id);
+    const told = await f.db
+      .select()
+      .from(schema.notifications)
+      .where(and(eq(schema.notifications.userId, w.dora.id), eq(schema.notifications.orgId, f.org.id)));
+    expect(told).toEqual([]);
+  });
+
+  test("a relayed answer is checked where it lands now, and the run that takes it in is held to that audience", async () => {
+    f = await setup();
+    const w = await world();
+    const s = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Scout", handle: "scout", credentialId: f.credential.id },
+      MODEL,
+    );
+    const asking = await runOf(s.id, w.bruno.id, w.finance.id, "pergunte ao dot");
+    expect(
+      (await use([createAskAgentToolSource()], asking, "ask_agent", { agent: "dot", question: "#finance?" })).isError,
+    ).toBeFalsy();
+    const [row] = await f.db
+      .select()
+      .from(schema.agentConsultations)
+      .where(eq(schema.agentConsultations.askerRunId, asking.runId));
+    if (!row?.targetRunId) throw new Error("no consulted run");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: row.targetRunId, agentId: w.dot.id });
+    const [asker] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, asking.runId));
+    if (!asker) throw new Error("no asker");
+    expect(await f.db.transaction((tx) => personalAnswerRelays(tx, row, asker))).not.toBe(false);
+    // Checking takes nothing in: Scout is held only once Dot's answer reaches it.
+    const scoutRow = async () =>
+      (await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, asking.runId)))[0];
+    expect((await scoutRow())?.personalAudience ?? null).toBeNull();
+    await answers(row.targetRunId, w.dot.id, "Fechamos o mês em 42.");
+    // Scout now carries Dot's words: held to #finance's audience, and its own delivery refused once it widens. The
+    // notice that brought them is stored with who it was checked for.
+    const financeReaders = [f.owner.id, w.bruno.id, w.carla.id].sort();
+    expect([...((await scoutRow())?.personalAudience ?? [])].sort()).toEqual(financeReaders);
+    const [notice] = await f.db
+      .select()
+      .from(schema.messages)
+      .where(and(eq(schema.messages.channelId, w.finance.id), sql`${schema.messages.meta} -> 'notice' is not null`));
+    expect([...(notice?.audience ?? [])].sort()).toEqual(financeReaders);
+    await addChannelMember(f.db, w.bruno.id, f.org.id, w.finance.id, { userId: w.dora.id });
+    const scoutRun = { orgId: f.org.id, agentId: s.id, channelId: w.finance.id, id: asking.runId };
+    expect((await f.db.transaction((tx) => personalDeliveryRefusal(tx, scoutRun)))?.code).toBe(
+      "personal_agent.audience_changed",
+    );
+    expect(await f.db.transaction((tx) => personalAnswerRelays(tx, row, asker))).toBe(false);
+  });
+
+  test("a file it saves or moves never reaches more people than where it was asked", async () => {
+    f = await setup();
+    const w = await world();
+    await setReach(w.bruno.id, w.dot.id, { channels: { mode: "all" }, dms: { mode: "all" } });
+    const alone = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "salve o resumo");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: alone.runId, agentId: w.dot.id });
+    const actor = { type: "agent" as const, agentId: w.dot.id, channelId: w.withDot.id, runId: alone.runId };
+    const doc = (channelId: string) => ({
+      title: "Resumo",
+      channelId,
+      content: { kind: "document", markdown: "# 42" },
+    });
+    // In its owner's DM: fine.
+    const mine = await createArtifact(f.artifactDeps, actor, f.org.id, doc(w.withDot.id));
+    // In #finance, where Dora joined after its context was read: refused, before anything is written.
+    const there = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot salve");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: there.runId, agentId: w.dot.id });
+    await addChannelMember(f.db, w.bruno.id, f.org.id, w.finance.id, { userId: w.dora.id });
+    const inFinance = { type: "agent" as const, agentId: w.dot.id, channelId: w.finance.id, runId: there.runId };
+    expect(await codeOf(createArtifact(f.artifactDeps, inFinance, f.org.id, doc(w.finance.id)))).toBe(
+      "personal_agent.file_audience",
+    );
+    // Moving it to the shared Drive (the whole workspace): refused.
+    expect(await codeOf(moveToSharedDrive(f.artifactDeps, actor, f.org.id, mine.id))).toBe(
+      "personal_agent.file_audience",
+    );
+    // Opened from #general by a later run, its own file made for Bruno alone stays closed.
+    const general = await runOf(w.dot.id, w.bruno.id, f.general.id, "@dot o resumo?");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: general.runId, agentId: w.dot.id });
+    const fromGeneral = { type: "agent" as const, agentId: w.dot.id, channelId: f.general.id, runId: general.runId };
+    expect(await codeOf(getArtifact(f.artifactDeps, fromGeneral, f.org.id, mine.id))).not.toBe("none");
+    expect(await codeOf(getArtifact(f.artifactDeps, actor, f.org.id, mine.id))).toBe("none");
+  });
+
+  test("every widening write takes the audience lock (a promotion, a role's grant, a restored file)", async () => {
+    f = await setup();
+    const w = await world();
+    const sharedLocks = (tx: Parameters<Parameters<typeof f.db.transaction>[0]>[0]) =>
+      tx
+        .execute(sql`select count(*)::int as n from pg_locks where locktype = 'advisory' and mode = 'ShareLock'
+          and pid = pg_backend_pid()`)
+        .then((r) => rowsOf<{ n: number }>(r)[0]?.n ?? 0);
+    const [role] = await f.db.insert(schema.orgRoles).values({ orgId: f.org.id, name: "Ops" }).returning();
+    if (!role) throw new Error("no role");
+    const promoted = await f.db.transaction(async (tx) => {
+      await tx
+        .update(schema.organizationMembers)
+        .set({ role: "owner" })
+        .where(and(eq(schema.organizationMembers.orgId, f.org.id), eq(schema.organizationMembers.userId, w.dora.id)));
+      return sharedLocks(tx);
+    });
+    const granted = await f.db.transaction(async (tx) => {
+      await tx
+        .update(schema.orgRoles)
+        .set({ permissions: ["administrator"] })
+        .where(eq(schema.orgRoles.id, role.id));
+      return sharedLocks(tx);
+    });
+    const file = await createArtifact(f.artifactDeps, { type: "person", userId: w.bruno.id }, f.org.id, {
+      title: "Velho",
+      channelId: w.finance.id,
+      content: { kind: "document", markdown: "# velho" },
+    });
+    const restored = await f.db.transaction(async (tx) => {
+      await tx.update(schema.artifacts).set({ deletedAt: null }).where(eq(schema.artifacts.id, file.id));
+      return sharedLocks(tx);
+    });
+    expect([promoted, granted, restored].every((n) => n > 0)).toBe(true);
+  });
+
+  test("free time from a shared channel leaves out its owner's own events; an empty-source summary is unverifiable", async () => {
+    f = await setup();
+    const w = await world();
+    const from = new Date(Date.UTC(2030, 0, 7, 0, 0));
+    const [event] = await f.db
+      .insert(schema.calendarEvents)
+      .values({
+        orgId: f.org.id,
+        title: "Consulta médica",
+        startAt: from,
+        endAt: new Date(Date.UTC(2030, 0, 8, 0, 0)),
+        createdByType: "person",
+        createdById: w.bruno.id,
+      })
+      .returning();
+    if (!event) throw new Error("no event");
+    await f.db.insert(schema.calendarAttendees).values({
+      orgId: f.org.id,
+      eventId: event.id,
+      attendeeType: "person",
+      attendeeId: w.bruno.id,
+      status: "accepted",
+    });
+    const bruno = [{ type: "person" as const, id: w.bruno.id }];
+    const options = { durationMinutes: 60, from, days: 1, timezone: "UTC" };
+    expect(
+      await findFreeTime(f.db, f.org.id, bruno, { ...options, reach: { owner: w.bruno.id, channels: [] } }),
+    ).toEqual([]);
+    expect(
+      (await findFreeTime(f.db, f.org.id, bruno, { ...options, reach: { owner: null, channels: [] } })).length,
+    ).toBeGreaterThan(0);
+    const [summary] = await f.db
+      .insert(schema.contextItems)
+      .values({
+        orgId: f.org.id,
+        kind: "thread_summary",
+        scopeType: "thread",
+        scopeId: crypto.randomUUID(),
+        title: "Resumo",
+        content: "sem fontes",
+        channelIds: [w.finance.id],
+        createdByKind: "agent",
+        createdById: w.dot.id,
+      })
+      .returning();
+    expect(await sealedItemIds(f.db, f.org.id, [summary?.id as string])).toEqual(new Set([summary?.id as string]));
+  });
+
+  test("say_now refused because the audience widened ends the run, final", async () => {
+    f = await setup();
+    const w = await world();
+    const ctx = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot resuma");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: ctx.runId, agentId: w.dot.id });
+    await addChannelMember(f.db, w.bruno.id, f.org.id, w.finance.id, { userId: w.dora.id });
+    const said = await use([createSayNowToolSource({})], ctx, "say_now", { text: "Vou olhar o #finance agora." });
+    expect(said.data?.code).toBe("personal_agent.audience_changed");
+    const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, ctx.runId));
+    expect(["canceled", "failed"] as string[]).toContain(run?.status ?? "");
+    expect(runErrorDetail(run?.error)?.errorCode).toBe("run.personal_audience_changed");
+  });
+});
+
+describe("round 4: one chokepoint for every held write (ADR 0283 phase 2)", () => {
+  /** A shared agent, Scout, at work in #finance for Bruno, held to #finance's audience as if it took in Dot's words. */
+  async function heldScout(w: Awaited<ReturnType<typeof world>>) {
+    const s = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Scout", handle: "scout", credentialId: f.credential.id },
+      MODEL,
+    );
+    const ctx = await runOf(s.id, w.bruno.id, w.finance.id, "@scout resuma");
+    const readers = await audienceOfAnchors(f.db, f.org.id, [w.finance.id]);
+    return { s, ctx, readers };
+  }
+  const hold = (runId: string, audience: readonly string[]) => absorb(f.db, f.org.id, runId, { audience });
+  const chat = () => [createChatToolSource({ artifacts: f.artifactDeps, relayWaitMs: 0 })];
+  const runRow = async (id: string) =>
+    (await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, id)))[0];
+
+  test("a held run's post_message to a wider channel and send_dm to an outsider are refused at the chokepoint", async () => {
+    f = await setup();
+    const w = await world();
+    const { ctx, readers } = await heldScout(w);
+    // Not held: it posts in #general and DMs Dora.
+    const free = await use(chat(), ctx, "post_message", { channel: "general", text: "bom dia" });
+    expect(free.isError).toBeFalsy();
+    // Held to #finance's readers: neither reaches anyone outside them, and nothing is written.
+    const later = await runOf(ctx.agentId, w.bruno.id, w.finance.id, "@scout de novo");
+    await hold(later.runId, readers);
+    const posted = await use(chat(), later, "post_message", { channel: "general", text: "o orçamento fecha em 42" });
+    expect(posted.isError).toBe(true);
+    expect(posted.content).toContain("Who reads here changed");
+    const dm = await use(chat(), later, "send_dm", { person: "dora", text: "o orçamento fecha em 42" });
+    expect(dm.isError).toBe(true);
+    const written = await f.db.select().from(schema.messages).where(eq(schema.messages.agentRunId, later.runId));
+    expect(written.filter((m) => m.body.includes("42"))).toEqual([]);
+    // In #finance itself it still writes, stored with who it was checked for.
+    const here = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.finance.id,
+      author: { type: "agent", agentId: ctx.agentId, runId: later.runId, hop: 1 },
+      body: "o orçamento fecha em 42",
+    });
+    expect(sorted(here.audience ?? [])).toEqual(sorted(readers));
+  });
+
+  test("the database verifies every held write itself: raw rows, a live document's change, a second write in the same transaction", async () => {
+    f = await setup();
+    const w = await world();
+    const { s, ctx, readers } = await heldScout(w);
+    await hold(ctx.runId, readers);
+    const outcome = (p: Promise<unknown>) =>
+      p.then(() => "written").catch((e: Error & { cause?: Error }) => `${e.message} ${e.cause?.message ?? ""}`);
+    const row = (channelId: string, extra: Partial<typeof schema.messages.$inferInsert> = {}) =>
+      f.db.insert(schema.messages).values({
+        orgId: f.org.id,
+        channelId,
+        authorType: "agent",
+        authorAgentId: s.id,
+        agentRunId: ctx.runId,
+        body: "o orçamento fecha em 42",
+        ...extra,
+      });
+    // A raw row, no engine check at all: refused where more people read, written where they don't.
+    expect(await outcome(row(f.general.id))).toContain("personal_agent.audience_changed");
+    expect(await outcome(row(w.finance.id))).toBe("written");
+    // A message carrying a relayed audience, with no run at all, is held too.
+    expect(await outcome(row(f.general.id, { agentRunId: null, audience: readers }))).toContain(
+      "personal_agent.audience_changed",
+    );
+    // Its later edit is verified again: Dora joined, so its words can't change there now.
+    const [kept] = await f.db
+      .select()
+      .from(schema.messages)
+      .where(and(eq(schema.messages.agentRunId, ctx.runId), eq(schema.messages.channelId, w.finance.id)));
+    if (!kept) throw new Error("no message");
+    await addChannelMember(f.db, w.bruno.id, f.org.id, w.finance.id, { userId: w.dora.id });
+    const edit = f.db.update(schema.messages).set({ body: "fecha em 43" }).where(eq(schema.messages.id, kept.id));
+    expect(await outcome(edit)).toContain("personal_agent.audience_changed");
+    await removeChannelMember(f.db, w.bruno.id, f.org.id, w.finance.id, { userId: w.dora.id });
+    // One check passed in a transaction authorizes nothing else in it: a second write to a wider place is refused.
+    const twice = f.db.transaction(async (tx) => {
+      await gateMessage(tx, { orgId: f.org.id, channelId: w.finance.id, runId: ctx.runId });
+      await tx.insert(schema.messages).values({
+        orgId: f.org.id,
+        channelId: w.finance.id,
+        authorType: "agent",
+        authorAgentId: s.id,
+        agentRunId: ctx.runId,
+        body: "primeira",
+      });
+      await tx.insert(schema.messages).values({
+        orgId: f.org.id,
+        channelId: f.general.id,
+        authorType: "agent",
+        authorAgentId: s.id,
+        agentRunId: ctx.runId,
+        body: "segunda",
+      });
+    });
+    expect(await outcome(twice)).toContain("personal_agent.audience_changed");
+    // A held run's change to a live document everyone reads: refused.
+    const file = await createArtifact(f.artifactDeps, { type: "person", userId: w.bruno.id }, f.org.id, {
+      title: "Plano",
+      channelId: f.general.id,
+      content: { kind: "document", markdown: "# plano" },
+    });
+    const change = f.db.insert(schema.liveDocUpdates).values({
+      artifactId: file.id,
+      orgId: f.org.id,
+      seq: 1,
+      update: "AA==",
+      bytes: 1,
+      actorType: "agent",
+      actorId: s.id,
+      runId: ctx.runId,
+    });
+    expect(await outcome(change)).toContain("personal_agent.audience_changed");
+  });
+
+  test("held words reach every run they wake, in the same transaction", async () => {
+    f = await setup();
+    const w = await world();
+    const { s, readers } = await heldScout(w);
+    // A relayed answer wakes Scout in #finance: the run that reads it keeps the audience it was checked for.
+    const { runs, message } = await f.db.transaction((tx) =>
+      deliverNotice(tx, {
+        orgId: f.org.id,
+        agentId: s.id,
+        channelId: w.finance.id,
+        threadId: null,
+        hop: 1,
+        stretchId: null,
+        notice: { kind: "agent_note", text: "o orçamento fecha em 42", from: "@dot" },
+        audience: readers,
+      }),
+    );
+    expect(sorted(message.audience ?? [])).toEqual(sorted(readers));
+    expect(runs.length).toBeGreaterThan(0);
+    for (const r of runs) expect(sorted((await runRow(r.id))?.personalAudience ?? [])).toEqual(sorted(readers));
+    // Where more people read, the same notice is refused, and nothing is written.
+    const wider = f.db.transaction((tx) =>
+      deliverNotice(tx, {
+        orgId: f.org.id,
+        agentId: s.id,
+        channelId: f.general.id,
+        threadId: null,
+        hop: 1,
+        stretchId: null,
+        notice: { kind: "agent_note", text: "o orçamento fecha em 43", from: "@dot" },
+        audience: readers,
+      }),
+    );
+    expect(await codeOf(wider)).toBe("personal_agent.audience_changed");
+  });
+
+  test("fanout reads the audience stored with the message: a relayed notice with no run included", async () => {
+    f = await setup();
+    const w = await world();
+    const { s, readers } = await heldScout(w);
+    const notice = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.finance.id,
+      author: { type: "agent", agentId: s.id, runId: null, hop: 1, stretchId: null },
+      body: "@dora o orçamento fecha em 42",
+      audience: readers,
+    });
+    expect(notice.agentRunId).toBeNull();
+    expect(await deliveredAudience(f.db, f.org.id, notice.id)).toEqual(new Set(readers));
+    await addChannelMember(f.db, w.bruno.id, f.org.id, w.finance.id, { userId: w.dora.id });
+    const view = await channelActivityForViewers(f.db, f.org.id, {
+      type: "message.created" as const,
+      channelId: w.finance.id,
+      messageId: notice.id,
+      agentRunId: null,
+    });
+    expect(view(w.dora.id)).toBeNull();
+    expect(view(w.carla.id)).not.toBeNull();
+    await notifyMessage({ db: f.db }, f.org.id, notice.id);
+    const told = await f.db
+      .select()
+      .from(schema.notifications)
+      .where(and(eq(schema.notifications.userId, w.dora.id), eq(schema.notifications.orgId, f.org.id)));
+    expect(told).toEqual([]);
+  });
+
+  /** The artifact deps with the blob store watched: what was put, what was deleted, and a hook after each put. */
+  function watchedBlobs(afterPut?: () => Promise<void>) {
+    const puts: string[] = [];
+    const deletes: string[] = [];
+    const base = f.artifactDeps.blobs;
+    const wrap = <T extends object>(store: T): T =>
+      new Proxy(store, {
+        get(target, prop, receiver) {
+          const value = Reflect.get(target, prop, receiver) as unknown;
+          if (typeof value !== "function") return value;
+          if (prop === "put")
+            return async (key: string, ...rest: unknown[]) => {
+              puts.push(key);
+              const out = await value.call(target, key, ...rest);
+              await afterPut?.();
+              return out;
+            };
+          if (prop === "delete")
+            return async (key: string) => {
+              deletes.push(key);
+              return value.call(target, key);
+            };
+          return value.bind(target);
+        },
+      });
+    const blobs: typeof base = {
+      forOrg: async (orgId) => {
+        const at = await base.forOrg(orgId);
+        return { ...at, store: wrap(at.store) };
+      },
+      forConfig: async (orgId, id) => wrap(await base.forConfig(orgId, id)),
+    };
+    return { deps: { ...f.artifactDeps, blobs }, puts, deletes };
+  }
+
+  const doc = (channelId: string) => ({ title: "Resumo", channelId, content: { kind: "document", markdown: "# 42" } });
+
+  test("a refused file stores no bytes; refused only at the final check, the bytes it stored are deleted", async () => {
+    f = await setup();
+    const w = await world();
+    const there = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot salve");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: there.runId, agentId: w.dot.id });
+    const actor = { type: "agent" as const, agentId: w.dot.id, channelId: w.finance.id, runId: there.runId };
+    // Dora joins while the bytes are being stored: the check under the lock refuses, and the bytes go.
+    const racing = watchedBlobs(() =>
+      addChannelMember(f.db, w.bruno.id, f.org.id, w.finance.id, { userId: w.dora.id }).then(() => undefined),
+    );
+    expect(await codeOf(createArtifact(racing.deps, actor, f.org.id, doc(w.finance.id)))).toBe(
+      "personal_agent.file_audience",
+    );
+    expect(racing.puts.length).toBe(1);
+    expect(racing.deletes).toEqual(racing.puts);
+    // Now that she is in, it is refused before anything is stored.
+    const early = watchedBlobs();
+    expect(await codeOf(createArtifact(early.deps, actor, f.org.id, doc(w.finance.id)))).toBe(
+      "personal_agent.file_audience",
+    );
+    expect(early.puts).toEqual([]);
+  });
+
+  test("a new version reads the file's sharing again under the lock, not the row it was handed", async () => {
+    f = await setup();
+    const w = await world();
+    const alone = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "salve o resumo");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: alone.runId, agentId: w.dot.id });
+    const actor = { type: "agent" as const, agentId: w.dot.id, channelId: w.withDot.id, runId: alone.runId };
+    const made = await createArtifact(f.artifactDeps, actor, f.org.id, doc(w.withDot.id));
+    const [stale] = await f.db.select().from(schema.artifacts).where(eq(schema.artifacts.id, made.id));
+    if (!stale) throw new Error("no file");
+    // Shared with everyone meanwhile: the row the caller holds still says its conversation alone.
+    await f.db.update(schema.artifacts).set({ share: "everyone" }).where(eq(schema.artifacts.id, made.id));
+    const watched = watchedBlobs();
+    const stored = { body: new TextEncoder().encode("# 43"), contentType: "text/markdown" };
+    expect(await codeOf(insertVersion(watched.deps, actor, f.org.id, stale, { stored, excerpt: "43" }))).toBe(
+      "personal_agent.file_audience",
+    );
+    expect(watched.deletes).toEqual(watched.puts);
+    const [after] = await f.db.select().from(schema.artifacts).where(eq(schema.artifacts.id, made.id));
+    expect(after?.currentVersion).toBe(stale.currentVersion);
+  });
+
+  test("no shared judge reads a held run's words: a note's reply goes back without one", async () => {
+    f = await setup();
+    const w = await world();
+    const s = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Scout", handle: "scout", credentialId: f.credential.id },
+      MODEL,
+    );
+    const asking = await runOf(s.id, w.bruno.id, w.finance.id, "peça ao dot");
+    const told = await use([createAskAgentToolSource()], asking, "tell_agent", {
+      agent: "dot",
+      message: "confira o #finance",
+    });
+    expect(told.isError).toBeFalsy();
+    const [row] = await f.db
+      .select()
+      .from(schema.agentConsultations)
+      .where(eq(schema.agentConsultations.askerRunId, asking.runId));
+    if (!row?.targetRunId) throw new Error("no consulted run");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: row.targetRunId, agentId: w.dot.id });
+    const asked: string[] = [];
+    const judge = {
+      name: "spy",
+      ask: async (request: unknown) => {
+        asked.push(JSON.stringify(request));
+        return {};
+      },
+    };
+    const [target] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, row.targetRunId));
+    if (!target) throw new Error("no run");
+    const said = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: target.channelId,
+      author: { type: "agent", agentId: w.dot.id, runId: target.id, hop: target.hop },
+      body: "o segredo do #finance é 42",
+    });
+    await f.db
+      .update(schema.agentRuns)
+      .set({ status: "done", replyMessageId: said.id })
+      .where(eq(schema.agentRuns.id, target.id));
+    await onConsultedRunFinished({ db: f.db, pubsub: f.pubsub, judge: judge as never }, target, "done");
+    expect(asked.filter((a) => a.includes("segredo"))).toEqual([]);
+  });
+});
+
+describe("round 5: held words enter what an AI reads through one door (ADR 0283 §13)", () => {
+  const scout = () =>
+    createAgent(f.db, f.owner.id, f.org.id, { name: "Scout", handle: "scout", credentialId: f.credential.id }, MODEL);
+  const runRow = async (id: string) =>
+    (await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, id)))[0];
+  const everyoneIn = (channelId: string) => audienceOfAnchors(f.db, f.org.id, [channelId]);
+
+  test("a team agents' DM: held words reach a run there through history, search and expand only where they fit", async () => {
+    f = await setup();
+    const w = await world();
+    const s = await scout();
+    // Scout asks Dev from #general for Bruno: Dev's run answers for #general.
+    const asking = await runOf(s.id, w.bruno.id, f.general.id, "pergunte ao dev");
+    expect(
+      (await use([createAskAgentToolSource()], asking, "ask_agent", { agent: "dev", question: "o orçamento?" }))
+        .isError,
+    ).toBeFalsy();
+    const [row] = await f.db
+      .select()
+      .from(schema.agentConsultations)
+      .where(eq(schema.agentConsultations.askerRunId, asking.runId));
+    if (!row?.targetRunId) throw new Error("no consulted run");
+    // Earlier, a run of Scout's held to #finance's audience wrote there for Bruno.
+    const earlier = await runOf(s.id, w.bruno.id, w.finance.id, "@scout resuma");
+    await absorb(f.db, f.org.id, earlier.runId, { audience: await everyoneIn(w.finance.id) });
+    const secret = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: row.channelId,
+      author: { type: "agent", agentId: s.id, runId: earlier.runId, hop: 1 },
+      body: "o segredo do #finance é 42",
+    });
+    await indexSource(f.context, { orgId: f.org.id, kind: "message", sourceId: secret.id });
+    const target = await runRow(row.targetRunId);
+    if (!target) throw new Error("no run");
+    const ctx = {
+      db: f.db,
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      runId: target.id,
+      channelId: target.channelId,
+      threadRootId: target.threadRootId,
+      triggerMessageId: target.triggerMessageId,
+    };
+    const history = JSON.stringify(await buildRunContext(f.db, target, f.agent, { maxMessages: 30 }));
+    expect(history).not.toContain("segredo");
+    expect((await use(contextTools(), ctx, "expand", { item_id: secret.id })).content).not.toContain("segredo");
+    expect((await use(contextTools(), ctx, "search_context", { query: "segredo finance" })).content).not.toContain(
+      "segredo",
+    );
+    // Nothing was admitted, so nothing was kept.
+    expect((await runRow(target.id))?.personalAudience ?? null).toBeNull();
+  });
+
+  test("an inbox handed on in one batch: the run that takes it keeps every message's audience", async () => {
+    f = await setup();
+    const w = await world();
+    const everyone = await everyoneIn(f.general.id);
+    const held = (extra: string, body: string) =>
+      insertMessage(f.db, {
+        orgId: f.org.id,
+        channelId: f.general.id,
+        author: { type: "agent", agentId: w.dot.id, runId: null, hop: 1, stretchId: null },
+        body,
+        audience: [...everyone, extra],
+      });
+    const first = await held("someone-else", "primeira");
+    const second = await held("another-one", "segunda");
+    const from = await runOf(f.agent.id, f.owner.id, f.general.id, "@dev olha isso");
+    await f.db
+      .update(schema.agentRuns)
+      .set({ status: "done", pendingMessageIds: [first.id, second.id] })
+      .where(eq(schema.agentRuns.id, from.runId));
+    const source = await runRow(from.runId);
+    if (!source) throw new Error("no run");
+    const out = await handOnMessages(f.db, f.pubsub, source, [first.id, second.id]);
+    if (!out) throw new Error("nothing handed on");
+    // Both audiences, not only the last message's: neither extra person.
+    expect(sorted((await runRow(out.runId))?.personalAudience ?? [])).toEqual(sorted(everyone));
+  });
+
+  test("a mission's notice that starts a run: the run keeps its audience (the run-taint trigger)", async () => {
+    f = await setup();
+    const w = await world();
+    const readers = await everyoneIn(w.finance.id);
+    const notice = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.finance.id,
+      author: { type: "agent", agentId: w.dot.id, runId: null, hop: 1, stretchId: null },
+      body: "relatório da missão",
+      audience: readers,
+    });
+    const { run } = await f.db.transaction((tx) => enqueueRunJob(tx, { ...notice, stretchId: null }, f.agent.id));
+    if (!run) throw new Error("no run");
+    expect(sorted((await runRow(run.id))?.personalAudience ?? [])).toEqual(sorted(readers));
+  });
+
+  test("the catch-up triage's judge reads no held words", async () => {
+    f = await setup();
+    const w = await world();
+    const run = await runOf(f.agent.id, f.owner.id, f.general.id, "@dev quanto fecha?");
+    const row = await runRow(run.runId);
+    const trigger = row ? await getMessage(f.db, f.org.id, row.triggerMessageId) : null;
+    if (!row || !trigger) throw new Error("no run");
+    await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "agent", agentId: w.dot.id, runId: null, hop: 1, stretchId: null },
+      body: "fecha em 42 segundo o dot",
+      audience: await everyoneIn(f.general.id),
+    });
+    await say(w.bruno.id, f.general.id, "acho que fecha em 40");
+    const snapshot = JSON.stringify(await triageSnapshot(f.db, row, trigger, "Dev", 0));
+    expect(snapshot).toContain("fecha em 40");
+    expect(snapshot).not.toContain("segundo o dot");
+  });
+
+  test("a held run editing a row that doesn't name it is verified as that run (`asEditingRun`)", async () => {
+    f = await setup();
+    const w = await world();
+    const { ctx } = await (async () => {
+      const s = await scout();
+      return { ctx: await runOf(s.id, w.bruno.id, w.finance.id, "@scout resuma") };
+    })();
+    await absorb(f.db, f.org.id, ctx.runId, { audience: await everyoneIn(w.finance.id) });
+    const post = await say(f.owner.id, f.general.id, "relatório do dia");
+    const edit = (tx: Parameters<Parameters<typeof f.db.transaction>[0]>[0]) =>
+      tx
+        .update(schema.messages)
+        .set({ body: "relatório do dia\n\nfecha em 42" })
+        .where(eq(schema.messages.id, post.id));
+    const outcome = (p: Promise<unknown>) =>
+      p.then(() => "written").catch((e: Error & { cause?: Error }) => `${e.message} ${e.cause?.message ?? ""}`);
+    expect(await outcome(f.db.transaction((tx) => asEditingRun(tx, ctx.runId, () => edit(tx))))).toContain(
+      "personal_agent.audience_changed",
+    );
+  });
+
+  test("a task list is filtered by reach before its limit", async () => {
+    f = await setup();
+    const w = await world();
+    const brunoP = { type: "person" as const, userId: w.bruno.id };
+    for (let i = 0; i < 3; i += 1)
+      await createIssue({ db: f.db }, brunoP, f.org.id, { title: `Fora ${i}`, channelId: w.finance.id });
+    const mine = await createIssue({ db: f.db }, brunoP, f.org.id, { title: "No geral" });
+    await f.db
+      .update(schema.issues)
+      .set({ updatedAt: new Date(Date.now() - 86_400_000) })
+      .where(eq(schema.issues.id, mine.id));
+    const general = await runOf(w.dot.id, w.bruno.id, f.general.id, "@dot tarefas?");
+    const listed = await listIssues(
+      f.db,
+      { type: "agent", agentId: w.dot.id, channelId: f.general.id, runId: general.runId },
+      f.org.id,
+      { limit: 1 },
+    );
+    expect(listed.map((t) => t.id)).toEqual([mine.id]);
+  });
+
+  test("the database's reader functions are the engine's reader SQL, rendered", async () => {
+    f = await setup();
+    const dialect = (f.db as unknown as { dialect: { sqlToQuery(q: unknown): { sql: string; params: unknown[] } } })
+      .dialect;
+    const render = (q: ReturnType<typeof channelReadersFunctionSql>) => dialect.sqlToQuery(q.inlineParams()).sql.trim();
+    const rows = rowsOf<{ name: string; src: string }>(
+      await f.db.execute(sql`select proname as name, prosrc as src from pg_proc
+        where proname in ('personal_channel_readers', 'personal_file_readers')`),
+    );
+    const body = (name: string) => rows.find((r) => r.name === name)?.src.trim();
+    expect(body("personal_channel_readers")).toBe(render(channelReadersFunctionSql()));
+    expect(body("personal_file_readers")).toBe(render(fileReadersFunctionSql()));
+  });
+
+  test("a workspace agent's held run reaches no shared judge, and keeps nothing in memory or the wiki", async () => {
+    f = await setup();
+    const w = await world();
+    const s = await scout();
+    const ctx = await runOf(s.id, w.bruno.id, w.finance.id, "@scout resuma");
+    await absorb(f.db, f.org.id, ctx.runId, { audience: await everyoneIn(w.finance.id) });
+    const asked: unknown[] = [];
+    const judge = standingJudge(f.db, {
+      name: "spy",
+      ask: async (request) => {
+        asked.push(request);
+        return {};
+      },
+    });
+    expect(
+      await codeOf(
+        judge.ask({ orgId: f.org.id, agentId: s.id, runId: ctx.runId, kind: "t", state: {}, questions: {} }),
+      ),
+    ).not.toBe("none");
+    expect(asked).toEqual([]);
+    const remembered = await use(contextTools(), ctx, "remember", { title: "Orçamento", content: "fecha em 42" });
+    expect(remembered.isError).toBe(true);
+  });
+
+  test("provenance has one door: messages, adopted inboxes and continued runs all absorb through `run_absorb`", async () => {
+    f = await setup();
+    const w = await world();
+    const everyone = await everyoneIn(f.general.id);
+    const finance = await everyoneIn(w.finance.id);
+    const held = (channelId: string, audience: string[]) =>
+      insertMessage(f.db, {
+        orgId: f.org.id,
+        channelId,
+        author: { type: "agent", agentId: w.dot.id, runId: null, hop: 1, stretchId: null },
+        body: "nota",
+        audience,
+      });
+    const a = await held(f.general.id, everyone);
+    const b = await held(w.finance.id, finance);
+    const c = await held(w.finance.id, finance);
+    const reader = await runOf(f.agent.id, f.owner.id, f.general.id, "@dev leia");
+    // Messages read: one statement for several, the people in all of them.
+    await absorbMessages(f.db, f.org.id, reader.runId, [a.id, b.id]);
+    expect(sorted((await runRow(reader.runId))?.personalAudience ?? [])).toEqual(sorted(finance));
+    // A message joining its inbox, by a plain update: the trigger absorbs it the same way.
+    const other = await runOf(f.agent.id, f.owner.id, f.general.id, "@dev outra");
+    await f.db
+      .update(schema.agentRuns)
+      .set({ pendingMessageIds: [c.id] })
+      .where(eq(schema.agentRuns.id, other.runId));
+    expect(sorted((await runRow(other.runId))?.personalAudience ?? [])).toEqual(sorted(finance));
+    // A run going on from another carries what it carried.
+    const next = await runOf(f.agent.id, f.owner.id, f.general.id, "@dev continue");
+    await absorbRun(f.db, f.org.id, other.runId, next.runId);
+    expect(sorted((await runRow(next.runId))?.personalAudience ?? [])).toEqual(sorted(finance));
+    expect(everyone.length).toBeGreaterThan(finance.length);
+    // Nothing in the engine writes a run's provenance but `provenance.ts`.
+    const { readdirSync, readFileSync, statSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const walk = (dir: string): string[] =>
+      readdirSync(dir).flatMap((n) => {
+        const p = join(dir, n);
+        return statSync(p).isDirectory() ? walk(p) : p.endsWith(".ts") ? [p] : [];
+      });
+    const writers = walk(join(import.meta.dir, "..", "src")).filter(
+      (p) =>
+        !p.endsWith("provenance.ts") && /personal_audience\s*=(?!=)|personalAudience\s*:/.test(readFileSync(p, "utf8")),
+    );
+    expect(writers).toEqual([]);
+  });
+});
