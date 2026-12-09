@@ -25,7 +25,7 @@ import { enqueue } from "./outbox";
 import { lockChatWatches } from "./routine-chat";
 import { deleteChannelRoutines } from "./routines";
 import { ACTIVE_RUN_STATUSES } from "./run-inbox";
-import { enqueueIndex } from "./search";
+import { enqueueIndex, removeIndexedSources } from "./search";
 import { dropChannelVoice } from "./voice";
 
 const {
@@ -191,23 +191,19 @@ export async function purgeChannel(
     await tx
       .delete(messageReactions)
       .where(and(eq(messageReactions.orgId, orgId), inArray(messageReactions.messageId, ids)));
-    const memory = tx
-      .select({ id: contextItems.id })
-      .from(contextItems)
-      .where(and(eq(contextItems.orgId, orgId), sql`${channelId}::uuid = any(${contextItems.channelIds})`));
-    await tx
-      .delete(searchDocuments)
-      .where(and(eq(searchDocuments.kind, "context_item"), inArray(searchDocuments.sourceId, memory)));
-    await tx.delete(searchDocuments).where(and(eq(searchDocuments.orgId, orgId), inChannel));
-    await tx
+    // Lock messages first. File indexers lock their thread root before the file itself.
+    await tx.delete(messages).where(and(eq(messages.orgId, orgId), eq(messages.channelId, channelId)));
+    const memory = await tx
       .delete(contextItems)
-      .where(and(eq(contextItems.orgId, orgId), sql`${channelId}::uuid = any(${contextItems.channelIds})`));
-    // Its files: tombstones as if deleted longer ago than the trash keeps them, so the files' purge takes their contents.
+      .where(and(eq(contextItems.orgId, orgId), sql`${channelId}::uuid = any(${contextItems.channelIds})`))
+      .returning({ id: contextItems.id });
+    // These tombstones are older than the trash window, so the file purge takes their contents.
     const gone = new Date(Date.now() - ARTIFACT_TRASH_DAYS * 86_400_000 - 1000).toISOString();
-    await tx
+    const files = await tx
       .update(artifacts)
       .set({ deletedAt: sql`least(coalesce(${artifacts.deletedAt}, ${gone}::timestamptz), ${gone}::timestamptz)` })
-      .where(and(eq(artifacts.orgId, orgId), eq(artifacts.channelId, channelId)));
+      .where(and(eq(artifacts.orgId, orgId), eq(artifacts.channelId, channelId)))
+      .returning({ id: artifacts.id });
     await tx
       .update(approvals)
       .set({ status: "canceled", decidedAt: new Date() })
@@ -216,14 +212,33 @@ export async function purgeChannel(
       .delete(notifications)
       .where(and(eq(notifications.orgId, orgId), sql`${notifications.source}->>'channelId' = ${channelId}`));
     const itsIssues = and(eq(issues.orgId, orgId), eq(issues.channelId, channelId));
-    if (channel.visibility === "public") {
-      const kept = await tx.update(issues).set({ channelId: null }).where(itsIssues).returning({ id: issues.id });
-      for (const issue of kept) await enqueueIndex(tx, { orgId, kind: "issue", sourceId: issue.id });
-    } else {
-      await tx.delete(issues).where(itsIssues);
-    }
+    const kept = channel.visibility === "public";
+    const tasks = kept
+      ? await tx.update(issues).set({ channelId: null }).where(itsIssues).returning({ id: issues.id })
+      : await tx.delete(issues).where(itsIssues).returning({ id: issues.id });
+    // An index writer may have committed while one of these source mutations waited for its row lock.
+    // Separate statements see that write. Files and restricted tasks can have scopes other than the channel ID.
+    await tx.delete(searchDocuments).where(and(eq(searchDocuments.orgId, orgId), inChannel));
+    await removeIndexedSources(
+      tx,
+      orgId,
+      "context_item",
+      memory.map(({ id }) => id),
+    );
+    await removeIndexedSources(
+      tx,
+      orgId,
+      "file",
+      files.map(({ id }) => id),
+    );
+    await removeIndexedSources(
+      tx,
+      orgId,
+      "issue",
+      tasks.map(({ id }) => id),
+    );
+    if (kept) for (const { id } of tasks) await enqueueIndex(tx, { orgId, kind: "issue", sourceId: id });
     for (const table of [
-      messages,
       threads,
       threadReflections,
       messagePins,

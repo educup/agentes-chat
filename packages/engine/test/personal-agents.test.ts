@@ -1806,6 +1806,11 @@ test("a personal agent's channel-free learned lesson can only be read or changed
   expect(await codeOf(editContextItem(f.db, f.owner.id, f.org.id, item.id, { pinned: true }))).toBe("not_found");
   expect(await codeOf(deleteContextItem(f.db, f.owner.id, f.org.id, item.id))).toBe("not_found");
   expect((await editContextItem(f.db, owner.id, f.org.id, item.id, { pinned: true })).pinned).toBe(true);
+  await indexSource(f.context, { orgId: f.org.id, kind: "context_item", sourceId: item.id });
+  const indexed = () => f.db.select().from(schema.searchDocuments).where(eq(schema.searchDocuments.sourceId, item.id));
+  expect(await indexed()).toHaveLength(1);
+  await deleteContextItem(f.db, owner.id, f.org.id, item.id);
+  expect(await indexed()).toEqual([]);
 });
 
 test("changing a personal agent brain does not record the workspace's default setup", async () => {

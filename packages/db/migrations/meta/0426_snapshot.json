@@ -1,5 +1,5 @@
 {
-  "id": "4766d608-503f-44b6-91c2-d45483d99552",
+  "id": "02b741b3-9a4c-47ea-8979-7f2fa5f4d080",
   "prevId": "8ba06999-2045-49d2-a771-8e7b289d258f",
   "version": "7",
   "dialect": "postgresql",
@@ -450,13 +450,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
-        },
-        "reach": {
-          "name": "reach",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{\"channels\":{\"mode\":\"mentioned\"},\"dms\":{\"mode\":\"mentioned\"}}'::jsonb"
         },
         "group_id": {
           "name": "group_id",
@@ -4489,12 +4482,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'{}'::jsonb"
-        },
-        "audience": {
-          "name": "audience",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": false
         },
         "origin": {
           "name": "origin",
@@ -14616,6 +14603,12 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "turn_activity": {
+          "name": "turn_activity",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -20797,12 +20790,6 @@
         "transcript": {
           "name": "transcript",
           "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "personal_audience": {
-          "name": "personal_audience",
-          "type": "text[]",
           "primaryKey": false,
           "notNull": false
         },

@@ -4,7 +4,12 @@ import { z } from "zod";
 import { decodeCursor, encodeCursor } from "./cursor";
 import { ValidationError } from "./errors";
 import type { WakeWhy } from "./machine-wake";
-import { operatorEventVisibleSql, personalSourceVisibleSql } from "./personal-agents/operator";
+import {
+  type AccountTurnOrigin,
+  operatorEventVisibleSql,
+  personalSourceVisibleSql,
+  workspaceAccountTurn,
+} from "./personal-agents/operator";
 import { productEvent, productEventsOn } from "./product-events";
 
 /**
@@ -210,10 +215,11 @@ export async function recordAccountFailure(
     cause: string;
     code: string;
     httpStatus?: number;
+    origin: AccountTurnOrigin;
   },
   now = Date.now(),
 ) {
-  if (!enabled) return;
+  if (!enabled || !(await workspaceAccountTurn(db, failure.orgId, failure.origin))) return;
   const key = `${failure.accountId}:${failure.cause}`;
   const last = accountFailureAt.get(key);
   if (last !== undefined && now - last < ACCOUNT_FAILURE_EVERY_MS) return;
@@ -223,12 +229,13 @@ export async function recordAccountFailure(
     .select({ runnerVersion: schema.machines.runnerVersion, protocol: schema.machines.protocol })
     .from(schema.machines)
     .where(eq(schema.machines.id, failure.machineId));
-  const { orgId, httpStatus, ...data } = failure;
+  const { orgId, httpStatus, origin, ...data } = failure;
   await recordOperatorEvent(db, {
     type: "account.failure",
     orgId,
     data: {
       ...data,
+      ...origin,
       ...(httpStatus ? { httpStatus } : {}),
       ...(machine?.runnerVersion ? { runnerVersion: machine.runnerVersion } : {}),
       ...(machine ? { protocol: machine.protocol } : {}),

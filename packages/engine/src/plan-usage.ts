@@ -14,6 +14,12 @@ import { NotFoundError } from "./errors";
 import { isDefaultAccountLabel, LISTED_ACCOUNT_STATUSES, type PlanServes, servesOf } from "./machine-accounts";
 import { requirePermission } from "./organizations";
 import {
+  canReadPlanQuota,
+  loadPrivatePlanQuotas,
+  ownPlanIdentity,
+  type PrivatePlanQuotas,
+} from "./personal-agents/plan-quotas";
+import {
   agentBudgetsThisMonth,
   billingMonth,
   budgetPercent,
@@ -271,6 +277,7 @@ interface Context {
       own: Partial<Record<AccountKind, PlanUsage>>;
       claudePlan: string | null;
       claudeOut: boolean;
+      executors: (typeof machines.$inferSelect)["executors"];
     }
   >;
   accounts: Map<string, { row: typeof machineAccounts.$inferSelect; ownerName: string | null }>;
@@ -340,6 +347,7 @@ async function loadContext(db: Database, orgId: string, audience: UsageAudience)
           pairer: m.pairer,
           pairerName: m.pairerName,
           own: m.executors?.ownUsage ?? {},
+          executors: m.executors,
           claudePlan: m.executors?.claude?.plan ?? null,
           claudeOut: m.executors?.claude?.loggedIn === false,
         },
@@ -376,6 +384,9 @@ function currentKey(ctx: Context, agentId: string): string | null {
 interface FoundAccount {
   info: PlanAccountInfo;
   usage: PlanUsage | null;
+  payerId: string | null;
+  loginEmail?: string | null;
+  loginIdentity?: string;
 }
 
 /** An account by its key, as the viewer (null: nobody) may see it, with its last windows; null once it is gone. */
@@ -403,6 +414,8 @@ function accountOf(ctx: Context, key: string, viewerId: string | null): FoundAcc
         seat: null,
       },
       usage: machine.own[kind] ?? null,
+      payerId: machine.pairer,
+      loginIdentity: ownPlanIdentity(machine.executors, kind),
     };
   }
   const found = ref ? ctx.accounts.get(ref) : undefined;
@@ -433,6 +446,8 @@ function accountOf(ctx: Context, key: string, viewerId: string | null): FoundAcc
           : null,
     },
     usage: row.usage ?? null,
+    payerId: row.createdBy,
+    loginEmail: row.email,
   };
 }
 
@@ -585,38 +600,14 @@ async function talkableBy(db: Database, orgId: string, ctx: Context, viewer: str
   };
 }
 
-/** Computer plan usage belongs to the person who connected the account, even when they lend it. */
-async function privatePlanKeys(db: Database, orgId: string) {
-  const [used, configured] = await Promise.all([
-    db
-      .selectDistinct({
-        machineId: usageRecords.machineId,
-        accountId: usageRecords.brainAccountId,
-        provider: usageRecords.provider,
-      })
-      .from(usageRecords)
-      .innerJoin(
-        agents,
-        and(eq(agents.orgId, orgId), eq(agents.id, usageRecords.agentId), eq(agents.scope, "personal")),
-      )
-      .where(and(eq(usageRecords.orgId, orgId), eq(usageRecords.billedTo, "plan"))),
-    db
-      .select({ machineId: agents.machineId, accountId: agents.brainAccountId, provider: agents.brain })
-      .from(agents)
-      .where(and(eq(agents.orgId, orgId), eq(agents.scope, "personal"))),
-  ]);
-  return new Set(
-    [...used, ...configured].flatMap((r) =>
-      r.machineId && isAccountKind(r.provider) ? [sourceKeyOf(r.machineId, r.provider, r.accountId)] : [],
-    ),
-  );
-}
-
-function hasPersonalPlan(ctx: Context, info: PlanAccountInfo, privatePlans: ReadonlySet<string>) {
-  return (
-    privatePlans.has(info.key) ||
-    (!!info.seat && [...privatePlans].some((key) => accountOf(ctx, key, null)?.info.seat === info.seat))
-  );
+function visibleAccountQuota(account: FoundAccount, viewerId: string | null, personal: PrivatePlanQuotas) {
+  return canReadPlanQuota(
+    personal,
+    { ...account.info, payerId: account.payerId, email: account.loginEmail, identity: account.loginIdentity },
+    viewerId,
+  )
+    ? account
+    : { ...account, usage: null };
 }
 
 function accountUsage(
@@ -627,11 +618,9 @@ function accountUsage(
   hourly: UsageRow[],
   now: Date,
   mayTalk: (agentId: string) => boolean,
-  hideBreakdown = false,
 ): PlanAccountUsage {
   const rows = month.filter((r) => r.key === info.key && ctx.agents.has(r.agentId));
   hourly = hourly.filter((r) => r.key === info.key && ctx.agents.has(r.agentId));
-  if (hideBreakdown && !info.mine) usage = null;
   const tokens = new Map<string, number>();
   for (const r of rows) tokens.set(r.agentId, (tokens.get(r.agentId) ?? 0) + tokensOf(r));
   const usingNow = [...ctx.agents.keys()].filter((id) => currentKey(ctx, id) === info.key);
@@ -719,7 +708,7 @@ export async function orgPlanUsage(
     readUsage(db, orgId, since, audience, { until: period.until }),
     agentBudgetsThisMonth(db, orgId, now),
     orgBillingTotals(db, orgId, period),
-    privatePlanKeys(db, orgId),
+    loadPrivatePlanQuotas(db, orgId),
   ]);
   const keys = new Set<string>();
   for (const { row } of ctx.accounts.values()) keys.add(sourceKeyOf(row.machineId, row.kind, row.id));
@@ -728,7 +717,10 @@ export async function orgPlanUsage(
     const key = currentKey(ctx, id);
     if (key) keys.add(key);
   }
-  const found = [...keys].flatMap((k) => accountOf(ctx, k, userId) ?? []);
+  const found = [...keys].flatMap((key) => {
+    const account = accountOf(ctx, key, userId);
+    return account ? [visibleAccountQuota(account, userId, privatePlans)] : [];
+  });
   const [hourly, mayTalk] = await Promise.all([
     hourlySince(
       db,
@@ -740,7 +732,7 @@ export async function orgPlanUsage(
     talkableBy(db, orgId, ctx, userId),
   ]);
   const accounts = found
-    .map((a) => accountUsage(ctx, a, money, month, hourly, now, mayTalk, hasPersonalPlan(ctx, a.info, privatePlans)))
+    .map((a) => accountUsage(ctx, a, money, month, hourly, now, mayTalk))
     .sort(
       (a, b) =>
         a.machineName.localeCompare(b.machineName) ||
@@ -913,22 +905,14 @@ export async function agentUsageFor(
   const found = curKey ? accountOf(ctx, curKey, viewer) : null;
   let current: PlanAccountUsage | null = null;
   if (found) {
-    const [month, hourly, mayTalk, privatePlans] = await Promise.all([
+    const [month, mayTalk, privatePlans] = await Promise.all([
       readUsage(db, orgId, since, audience, { planOnly: true }),
-      hourlySince(db, orgId, [found.usage], now, audience),
       talkableBy(db, orgId, ctx, viewer),
-      privatePlanKeys(db, orgId),
+      loadPrivatePlanQuotas(db, orgId),
     ]);
-    current = accountUsage(
-      ctx,
-      found,
-      money,
-      month,
-      hourly,
-      now,
-      mayTalk,
-      hasPersonalPlan(ctx, found.info, privatePlans),
-    );
+    const shown = visibleAccountQuota(found, viewer, privatePlans);
+    const hourly = await hourlySince(db, orgId, [shown.usage], now, audience);
+    current = accountUsage(ctx, shown, money, month, hourly, now, mayTalk);
   }
   const view: AgentPlanUsageView = {
     month: since.toISOString().slice(0, 7),

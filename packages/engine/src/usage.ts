@@ -97,6 +97,52 @@ export function billingMonth(at: Date) {
   return { since: monthStartUtc(at), until: new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 1)) };
 }
 
+type BillingRange = ReturnType<typeof billingMonth>;
+
+function startOfBillingDay(date: Date) {
+  const midnight = new Date(date);
+  midnight.setUTCHours(0, 0, 0, 0);
+  return midnight;
+}
+
+/** Choose the public range and read its totals from one snapshot, even while new usage is being recorded. */
+export function withPublicBillingRange<T>(
+  db: Database,
+  orgId: string,
+  requested: BillingRange,
+  read: (db: Database, range: BillingRange) => Promise<T>,
+  personId?: string,
+): Promise<T> {
+  const since = startOfBillingDay(requested.since);
+  const until = startOfBillingDay(requested.until);
+  if (until.getTime() < requested.until.getTime()) until.setUTCDate(until.getUTCDate() + 1);
+  if (
+    requested.until <= requested.since ||
+    (since.getTime() === requested.since.getTime() && until.getTime() === requested.until.getTime())
+  )
+    return read(db, requested);
+
+  return db.transaction(
+    async (tx) => {
+      // Probe the whole boundary days too. Otherwise a query ending just before a call could reveal its exact time.
+      const [personal] = await tx
+        .select({ id: usageRecords.id })
+        .from(usageRecords)
+        .innerJoin(agents, and(eq(agents.orgId, usageRecords.orgId), eq(agents.id, usageRecords.agentId)))
+        .where(
+          and(
+            orgBilledInMonth(orgId, { since, until }),
+            eq(agents.scope, "personal"),
+            personId === undefined ? undefined : eq(usageRecords.personId, personId),
+          ),
+        )
+        .limit(1);
+      return read(tx, personal ? { since, until } : requested);
+    },
+    { isolationLevel: "repeatable read", accessMode: "read only" },
+  );
+}
+
 export function orgBilledInMonth(orgId: string, month: ReturnType<typeof billingMonth>) {
   return and(
     eq(usageRecords.orgId, orgId),

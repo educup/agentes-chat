@@ -21,7 +21,7 @@ import {
   isOpencodeFreeModel,
   OPENCODE_FREE_MODELS,
 } from "@agenteschat/providers/plans";
-import { type CodexSignIn, codexLoginStatusOf } from "./codex-sign-in";
+import { type CodexSignIn, codexLoginStatusOf, providerLoginIdentity } from "./codex-sign-in";
 import { consoleText } from "./console-text";
 import { readSmallJson, writeJson } from "./json-file";
 import { localMcpServers } from "./local-mcp";
@@ -448,13 +448,12 @@ export function claudeKeptPlan(configDir: string): string | undefined {
 /**
  * Protocol 8: whether Claude Code is logged in (`claude auth status --json`:
  * `loggedIn`, `authMethod`, `subscriptionType`, the plan as `claudePlan` names
- * it). Only these three leave the machine (never the email or the
- * organization). Unknown on any failure; null when the CLI couldn't answer (timed out, failed to start).
+ * it). The optional quota identity is a digest of the login. The email and organization stay on the computer. Unknown on any failure; null when the CLI couldn't answer (timed out, failed to start).
  */
 export async function claudeAuth(
   run: Run = defaultRun,
   tier: () => unknown = () => claudeTier(process.env.CLAUDE_CONFIG_DIR || homedir(), true),
-): Promise<{ loggedIn?: boolean; authMethod?: string; plan?: string } | null> {
+): Promise<{ loggedIn?: boolean; authMethod?: string; plan?: string; loginIdentity?: string } | null> {
   try {
     const r = await run("claude", ["auth", "status", "--json"]);
     if (r.error) return missing(r) ? {} : null;
@@ -462,10 +461,15 @@ export async function claudeAuth(
     if (!json || typeof json !== "object") return r.status !== 0 ? { loggedIn: false } : {};
     const authMethod = word(json.authMethod);
     const plan = claudePlan(json.subscriptionType, tier);
+    const loginIdentity =
+      json.loggedIn === true && authMethod === "claude.ai"
+        ? providerLoginIdentity("claude_code", json.email)
+        : undefined;
     return {
       ...(typeof json.loggedIn === "boolean" ? { loggedIn: json.loggedIn } : {}),
       ...(authMethod ? { authMethod } : {}),
       ...(plan ? { plan } : {}),
+      ...(loginIdentity ? { loginIdentity } : {}),
     };
   } catch {
     return {};
@@ -859,6 +863,7 @@ async function withCodexSignIn(run: Run, probe: Probe, ask: CodexSignInProbe): P
       loggedIn: said.loggedIn,
       ...(said.authMethod ? { authMethod: said.authMethod } : {}),
       ...(said.plan ? { plan: said.plan } : {}),
+      ...(said.loginIdentity ? { loginIdentity: said.loginIdentity } : {}),
     },
   };
 }

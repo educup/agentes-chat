@@ -32,7 +32,7 @@ import { can, getMembership, type Membership, requirePermission } from "../organ
 import { enqueue } from "../outbox";
 import { hasContact } from "../outside";
 import { isRightHandId, rightHandId } from "../right-hand";
-import { enqueueIndex, userVisibleChannels } from "../search";
+import { enqueueIndex, removeIndexedSources, userVisibleChannels } from "../search";
 import { type Plan, planConsolidation } from "./judgments";
 
 const { agentActions, agents, contextItems, messages } = schema;
@@ -978,8 +978,16 @@ export async function deleteContextItem(db: Database, actorId: string, orgId: st
   const item = await loadItem(db, orgId, itemId, actorId);
   await requireEdit(db, actorId, item);
   await db.transaction(async (tx) => {
-    await tx.delete(contextItems).where(eq(contextItems.id, itemId));
-    await enqueueIndex(tx, { orgId, kind: "context_item", sourceId: itemId });
+    const gone = await tx
+      .delete(contextItems)
+      .where(and(eq(contextItems.orgId, orgId), eq(contextItems.id, itemId)))
+      .returning({ id: contextItems.id });
+    await removeIndexedSources(
+      tx,
+      orgId,
+      "context_item",
+      gone.map(({ id }) => id),
+    );
   });
 }
 
@@ -1011,7 +1019,12 @@ export async function forgetRightHandLearned(db: Database, actorId: string, orgI
         ),
       )
       .returning({ id: contextItems.id });
-    for (const { id } of gone) await enqueueIndex(tx, { orgId, kind: "context_item", sourceId: id });
+    await removeIndexedSources(
+      tx,
+      orgId,
+      "context_item",
+      gone.map(({ id }) => id),
+    );
     return gone.length;
   });
 }

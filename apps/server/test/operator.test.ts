@@ -6,6 +6,7 @@ import {
   countComposio,
   countToolCall,
   enableOperatorEvents,
+  machineActivity,
   purgeWorkspace,
   setRestrictionNotices,
   wantMachine,
@@ -821,11 +822,13 @@ test("the workspace's computer in standby: said and taken back, its wake in the 
   try {
     expect(await own()).toMatchObject({ standby: false });
 
-    // Someone opened its view: in use, and used just now.
+    // Receiving a wake still keeps the live computer busy for provisioning. Diagnostics cannot attribute it.
+    const beforeWake = await own();
     await wantMachine(t.db, machineId, "view");
-    const wanted = await own();
-    expect(wanted?.busy).toBe(true);
-    expect(Date.now() - Date.parse(wanted?.lastUsedAt ?? "")).toBeLessThan(60_000);
+    const activity = await machineActivity(t.db, { id: machineId, orgId });
+    expect(activity.busy).toBe(true);
+    expect(Date.now() - (activity.lastUsedAt?.getTime() ?? 0)).toBeLessThan(60_000);
+    expect(await own()).toEqual(beforeWake);
 
     expect(await body(await standby(machineId, { standby: true }))).toEqual({ standby: true });
     expect((await own())?.standby).toBe(true);

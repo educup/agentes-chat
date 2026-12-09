@@ -57,6 +57,7 @@ import {
   orgBilledInMonth,
   orgBillingTotals,
   orgDefaultAgentBudget,
+  withPublicBillingRange,
   workspaceBudgetPercent,
 } from "./usage";
 import { resumeBudgetWaits } from "./usage-pause";
@@ -1011,6 +1012,10 @@ export async function getRun(db: Database, actorId: string, orgId: string, runId
 export async function usageReport(db: Database, actorId: string, orgId: string, options: { since?: Date } = {}) {
   await requirePermission(db, actorId, orgId, "view_usage");
   const month = { ...billingMonth(new Date()), ...(options.since ? { since: options.since } : {}) };
+  return withPublicBillingRange(db, orgId, month, (tx, range) => usageReportInRange(tx, orgId, range));
+}
+
+async function usageReportInRange(db: Database, orgId: string, month: ReturnType<typeof billingMonth>) {
   const { since, until } = month;
   const billing = await orgBillingTotals(db, orgId, month);
   const byKind = await db

@@ -74,7 +74,7 @@ import { maySql } from "./permissions";
 import { fileDeliveryRefusal, heldFileWriteRefusal } from "./personal-agents/files";
 import { isPersonalAgentId, type PersonalScope, personalScopeOf } from "./personal-agents/reach";
 import { routineCreatorOf } from "./requester";
-import { agentSearchChannels, enqueueIndex, registerDocumentBuilder } from "./search";
+import { agentSearchChannels, enqueueIndex, registerDocumentBuilder, removeIndexedSources } from "./search";
 import { accountInUse, closedRefusal, readRefusal } from "./standing";
 import {
   AUDIENCE_MAX,
@@ -3481,6 +3481,7 @@ export async function deleteArtifact(deps: ArtifactDeps, userId: string, orgId: 
   }
   await deps.db.transaction(async (tx) => {
     await tx.update(artifacts).set({ deletedAt: new Date() }).where(eq(artifacts.id, a.id));
+    await removeIndexedSources(tx, orgId, "file", [a.id]);
     await enqueueIndex(tx, { orgId, kind: "file", sourceId: a.id });
     await recordAudit(tx, {
       orgId,
@@ -3674,6 +3675,7 @@ export async function purgeArtifactNow(deps: ArtifactDeps, userId: string, orgId
       .where(and(eq(artifacts.id, a.id), inTrash()))
       .returning({ id: artifacts.id });
     if (updated.length === 0) throw new NotFoundError("Artifact not found", "artifact.not_found");
+    await removeIndexedSources(tx, orgId, "file", [a.id]);
     await recordAudit(tx, {
       orgId,
       actor: { type: "person", id: userId },

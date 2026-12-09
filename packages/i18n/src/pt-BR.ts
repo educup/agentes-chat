@@ -7725,7 +7725,8 @@ export const ptBR = {
       hidden: "Só admins e {{owner}} veem as execuções.",
       errors: {
         budget_exceeded: "O orçamento do mês acabou.",
-        personal_audience_changed: "Alguém entrou onde ele responde enquanto trabalhava, então ele parou. Peça de novo.",
+        personal_audience_changed:
+          "Alguém entrou onde ele responde enquanto trabalhava, então ele parou. Peça de novo.",
         too_many_tool_calls: "Passou do limite de ferramentas numa execução.",
         stuck: "Parou porque travou.",
         brain_interrupted: "A IA parou antes de terminar.",

@@ -138,6 +138,7 @@ import {
 import { planLentGroup, planModelDroppedGroup } from "./notification-producers";
 import { resolveNotifications } from "./notifications";
 import { can, getMembership, requirePermission } from "./organizations";
+import { canReadPlanQuota, loadPrivatePlanQuotas, visibleOwnPlanUsage } from "./personal-agents/plan-quotas";
 import { isRightHand, personalBrain, personalModel } from "./right-hand";
 import { orgModelProvider } from "./router";
 import { readRefusal } from "./standing";
@@ -809,13 +810,14 @@ export interface AgentBrainView {
 /** The account part of the brain view. */
 interface BrainAccounts {
   accounts: MachineAccountView[];
+  ownUsage: OwnPlanUsage;
   canManageAccounts: boolean;
   accountsSupported: boolean;
   /** The account it thinks with answers only the agent's owner ("Atender todos"), which older apps show as `onlyOwner`. */
   replyOwnerOnly?: boolean;
 }
 
-const NO_ACCOUNTS: BrainAccounts = { accounts: [], canManageAccounts: false, accountsSupported: false };
+const NO_ACCOUNTS: BrainAccounts = { accounts: [], ownUsage: {}, canManageAccounts: false, accountsSupported: false };
 
 /**
  * Whose plans may think for the agent: its owner's, or with no one person as its owner (none, or a role several hold),
@@ -832,13 +834,14 @@ async function brainAccounts(
   userId: string,
   orgId: string,
   agent: Pick<Agent, "ownerUserId" | "ownerRoleId" | "brainAccountId" | "builtin">,
-  machine: Pick<MachineRow, "id" | "protocol" | "pairedByUserId" | "kind"> | null,
+  machine: Pick<MachineRow, "id" | "protocol" | "pairedByUserId" | "kind" | "executors"> | null,
   manages = false,
   roleIds: readonly string[] = [],
 ): Promise<BrainAccounts> {
   if (!machine) return NO_ACCOUNTS;
   const supported = machine.protocol >= ACCOUNTS_PROTOCOL;
-  const accounts = await listMachineAccounts({ db }, orgId, machine.id, userId);
+  const privatePlanQuotas = await loadPrivatePlanQuotas(db, orgId);
+  const accounts = await listMachineAccounts({ db, privatePlanQuotas }, orgId, machine.id, userId);
   const [serving, [current]] = await Promise.all([
     accountsServing(
       db,
@@ -855,6 +858,7 @@ async function brainAccounts(
   ]);
   return {
     replyOwnerOnly: current?.replyMode === "owner",
+    ownUsage: visibleOwnPlanUsage(privatePlanQuotas, machine, userId),
     accounts: accounts
       .filter((a) => serving.has(a.id) || a.id === agent.brainAccountId)
       .map((a) => ({ ...a, usable: serving.has(a.id) })),
@@ -987,7 +991,6 @@ function view(
     // Every plan that serves the workspace is listed for whoever chooses (ADR 0059 §3): no permission lends one.
     canUseOthersPlans: true,
     ownSignIn: Boolean(machine?.pairedByUserId) && machine?.pairedByUserId === agent.ownerUserId,
-    ownUsage: machine?.executors?.ownUsage ?? {},
     autonomy: agentMissionApproval(agent),
     ...(isRightHand(agent) ? { scope: "workspace" as const } : {}),
   };
@@ -1205,7 +1208,12 @@ async function setPersonalBrain(
     // A login made for one agent thinks for one: the right hand may share it only with nobody else.
     if (!account.shared) {
       const [other] = await db
-        .select({ id: schema.agents.id, name: schema.agents.name })
+        .select({
+          id: schema.agents.id,
+          name: schema.agents.name,
+          scope: schema.agents.scope,
+          ownerUserId: schema.agents.ownerUserId,
+        })
         .from(schema.agents)
         .where(
           and(
@@ -1216,6 +1224,8 @@ async function setPersonalBrain(
           ),
         );
       // Someone else's login stays with the agent that has it: only its owner moves it.
+      if (other?.scope === "personal" && other.ownerUserId !== userId)
+        throw new ConflictError("That account already thinks for another agent", "account.in_use");
       if (other && (input.moveAccount !== true || lent)) {
         throw new ConflictError(`That account already thinks for ${other.name}`, "account.in_use", {
           agent: other.name,
@@ -1859,7 +1869,12 @@ async function nextBrainAccount(
   // Made for all of its owner's agents there (protocol 29): it thinks for this one too.
   if (row.shared) return { id: row.id, lent };
   const [other] = await db
-    .select({ id: schema.agents.id, name: schema.agents.name })
+    .select({
+      id: schema.agents.id,
+      name: schema.agents.name,
+      scope: schema.agents.scope,
+      ownerUserId: schema.agents.ownerUserId,
+    })
     .from(schema.agents)
     .where(
       and(
@@ -1870,6 +1885,8 @@ async function nextBrainAccount(
       ),
     );
   // Someone else's login stays with the agent that has it: only its owner moves it.
+  if (other?.scope === "personal" && other.ownerUserId !== userId)
+    throw new ConflictError("That account already thinks for another agent", "account.in_use");
   if (other && (!options.move || lent)) {
     throw new ConflictError(`That account already thinks for ${other.name}`, "account.in_use", {
       agent: other.name,
@@ -2231,7 +2248,7 @@ export async function agentBrainSummaries(
       agents.filter((a) => brainOf(a.brain) !== "model" && a.brainAccountId).map((a) => a.brainAccountId as string),
     ),
   ];
-  const [membership, machines, accounts] = await Promise.all([
+  const [membership, machines, accounts, privacy] = await Promise.all([
     computerIds.length || accountIds.length ? getMembership(db, viewerId, orgId) : Promise.resolve(null),
     computerIds.length
       ? db
@@ -2250,6 +2267,7 @@ export async function agentBrainSummaries(
           .select({
             id: schema.machineAccounts.id,
             ...accountNameColumns,
+            machineId: schema.machineAccounts.machineId,
             usage: schema.machineAccounts.usage,
             createdBy: schema.machineAccounts.createdBy,
             manageMode: schema.machineAccounts.manageMode,
@@ -2265,6 +2283,7 @@ export async function agentBrainSummaries(
           .from(schema.machineAccounts)
           .where(and(eq(schema.machineAccounts.orgId, orgId), inArray(schema.machineAccounts.id, accountIds)))
       : Promise.resolve([]),
+    computerIds.length || accountIds.length ? loadPrivatePlanQuotas(db, orgId) : Promise.resolve([]),
   ]);
   const live = new Map(machines.filter((m) => !m.deletedAt).map((m) => [m.id, m]));
   const accountById = new Map(accounts.map((r) => [r.id, r]));
@@ -2287,10 +2306,17 @@ export async function agentBrainSummaries(
             account: ownPlan
               ? `${defaultAccountLabel(kind)} ${ownPlan[0]?.toUpperCase()}${ownPlan.slice(1)}`
               : defaultAccountLabel(kind),
-            usage: machine.executors?.ownUsage?.[kind],
+            usage: visibleOwnPlanUsage(privacy, { ...machine, pairedByUserId: machine.pairer }, viewerId)[kind],
           }
         : null;
-    const plan = row ? { account: accountDisplayName(row, viewerId), usage: row.usage ?? undefined } : own;
+    const plan = row
+      ? {
+          account: accountDisplayName(row, viewerId),
+          usage: canReadPlanQuota(privacy, { ...row, accountId: row.id, payerId: row.createdBy }, viewerId)
+            ? (row.usage ?? undefined)
+            : undefined,
+        }
+      : own;
     const keptOut =
       row &&
       person &&
@@ -2390,9 +2416,10 @@ export async function listAiAccounts(deps: BrainDeps, userId: string, orgId: str
     .from(schema.machines)
     .where(and(eq(schema.machines.orgId, orgId), isNull(schema.machines.deletedAt)))
     .orderBy(schema.machines.createdAt);
+  const privatePlanQuotas = rows.length ? await loadPrivatePlanQuotas(deps.db, orgId) : [];
   const accounts = await Promise.all(
     rows.map(async (m) =>
-      (await listMachineAccounts(deps, orgId, m.id, userId))
+      (await listMachineAccounts({ ...deps, privatePlanQuotas }, orgId, m.id, userId))
         .filter((a) => a.mine)
         .map((a) => ({ ...a, machineId: m.id, computer: m.name })),
     ),
@@ -2432,7 +2459,10 @@ export async function listAiAccounts(deps: BrainDeps, userId: string, orgId: str
           antigravity: can("antigravity"),
           devin: can("devin"),
         },
-        own: m.pairedByUserId === userId ? ownSignIns(m.executors, can) : {},
+        own:
+          m.pairedByUserId === userId
+            ? ownSignIns(m.executors, can, visibleOwnPlanUsage(privatePlanQuotas, m, userId))
+            : {},
       };
     }),
   };
@@ -2442,8 +2472,8 @@ export async function listAiAccounts(deps: BrainDeps, userId: string, orgId: str
 function ownSignIns(
   executors: schema.MachineExecutors | null | undefined,
   can: (kind: BrainKind) => boolean,
+  usage: OwnPlanUsage,
 ): Partial<Record<AccountKind, OwnSignIn>> {
-  const usage: OwnPlanUsage = executors?.ownUsage ?? {};
   const out: Partial<Record<AccountKind, OwnSignIn>> = {};
   const claude = executors?.claude;
   // A usage read stays after a sign-out (`ownUsage` is never cleared): `claude auth status` saying signed out wins,

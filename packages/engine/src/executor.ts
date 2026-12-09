@@ -6406,7 +6406,7 @@ async function executeRunInner(
           const account = turnPlan.account;
           if (account && account.id !== touchedAccount) {
             touchedAccount = account.id;
-            later(() => touchMachineAccount(db, run.orgId, account.id));
+            later(() => touchMachineAccount(db, run.orgId, account.id, { runId: run.id, agentId: run.agentId }));
           }
           // A turn cut off by its computer is finished now, and one that found room ends that wait; its computer is
           // awake, so a later sleep's wait starts its own clock.
@@ -6450,7 +6450,14 @@ async function executeRunInner(
           const account = turnPlan.kind === "claude_code" ? turnPlan.account : undefined;
           if (account && cause) {
             const { httpStatus } = error.provider;
-            const failure = { orgId: run.orgId, accountId: account.id, code: error.code, cause, said: error.message };
+            const failure = {
+              orgId: run.orgId,
+              accountId: account.id,
+              code: error.code,
+              cause,
+              said: error.message,
+              origin: { runId: run.id, agentId: run.agentId },
+            };
             later(async () => {
               const held = await noteAccountFailure(db, httpStatus ? { ...failure, httpStatus } : failure);
               if (held) await publishAccountsChanged(deps.pubsub, run.orgId, held.heldOn);
@@ -6703,6 +6710,7 @@ async function executeRunInner(
           const failure = {
             orgId: run.orgId,
             accountId: signIn.id,
+            origin: { runId: run.id, agentId: run.agentId },
             code: error.code,
             cause: brainFailure?.cause ?? "unknown",
           };
