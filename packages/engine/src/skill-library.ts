@@ -598,6 +598,7 @@ async function answerSkillAsk(
     const result = await deps.gateway.complete({
       orgId,
       agentId: who.agentId,
+      interactive: true,
       kind: "summary",
       model,
       system: ask.system,

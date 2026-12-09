@@ -179,6 +179,8 @@ export interface OrgCall {
   orgId: string;
   /** An administrator is testing this endpoint with a fixed, synthetic prompt. */
   endpointCheck?: true;
+  /** A person explicitly invoked this operation with the content it sends. */
+  interactive?: true;
   kind: "router" | "summary";
   model: string;
   system: SystemPrompt;
@@ -1509,7 +1511,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
       const signal = timeout && call.signal ? AbortSignal.any([timeout, call.signal]) : (timeout ?? call.signal);
       const provider = providerFor(providerId);
       const key = await orgKey(call.orgId, providerId, call.model);
-      const background = isEndpoint && !call.endpointCheck;
+      const background = isEndpoint && !call.endpointCheck && !call.interactive;
       const parsed = parseCustomModel(call.model);
       if (background && (!parsed || !systemEndpointAllows(key.endpointSettings, parsed.model)))
         throw new MissingCredentialError("This endpoint is not ready for workspace background tasks");

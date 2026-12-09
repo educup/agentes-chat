@@ -57,6 +57,8 @@ An endpoint background call shares its deadline across model discovery and infer
 
 Workspace endpoint jobs skip direct conversations before composing prompts for period and thread summaries, assessment, work naming and reflection. For summaries and assessments in channels, the gateway keeps the newest history that fits after allowing for instructions, schemas, formatting and the actual output allowance. It keeps the prompt's enclosing tags.
 
+An explicit request to draft or rewrite a skill still uses the selected agent's endpoint when it has no workspace model. It sends the skill and the person's instructions for that request.
+
 The permission covers the saved configuration, including the order of the models. A change to the models, protocol or address on a saved endpoint clears permission and every background-task probe even when the edit requests permission. A subsequent opt-in on the saved configuration runs new probes.
 
 ## Consequences
