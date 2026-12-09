@@ -53,6 +53,8 @@ test("an endpoint: its list, saved with a test per model, its models in the pick
   ]);
   expect(key.endpoint.models[0]?.prices?.input).toBe(1);
 
+  expect(await (await api("/ai-status")).json()).toMatchObject({ reflection: false, reflectionReason: "endpoint" });
+
   const models = (await (await owner("/api/app/models")).json()) as {
     models: { id: string; provider: string; endpoint?: { credentialId: string; name: string }; unpriced?: boolean }[];
   };

@@ -3679,6 +3679,7 @@
   "routing": {
     "title": "Siapa yang memilih agen",
     "reflectionOff": "Memori belum belajar dari percakapan yang selesai: untuk itu perlu kunci penyedia, di atas.",
+    "endpointUnavailable": "Tugas latar belakang dijeda. Uji model yang dapat menggunakan alat di endpoint Anda.",
     "how": "Cara agen dipilih",
     "by": {
       "jev": "Jev memilih siapa yang menjawab tiap pesan tanpa sebutan.",
@@ -10635,6 +10636,7 @@
     "addModel": "Tambahkan model",
     "add": "Tambah",
     "modelPlaceholder": "Id model, seperti llama-4",
+    "systemModel": "Model endpoint ini harus lulus uji alat terlebih dahulu.",
     "modelInvalid": "Itu tidak terlihat seperti id model.",
     "priceIn": "{{model}}: harga input",
     "priceOut": "{{model}}: harga output",

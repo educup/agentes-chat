@@ -3679,6 +3679,7 @@
   "routing": {
     "title": "에이전트를 고르는 주체",
     "reflectionOff": "메모리는 아직 끝난 대화에서 배우지 않습니다: 그러려면 위에서 제공업체 키를 추가하세요.",
+    "endpointUnavailable": "백그라운드 작업이 일시 중지되었습니다. 엔드포인트에서 도구를 사용할 수 있는 모델을 테스트하세요.",
     "how": "에이전트를 고르는 방식",
     "by": {
       "jev": "멘션 없는 메시지마다 Jev가 답할 에이전트를 골라요.",
@@ -10573,6 +10574,7 @@
     "addModel": "모델 추가",
     "add": "추가",
     "modelPlaceholder": "모델 ID, 예: llama-4",
+    "systemModel": "이 엔드포인트 모델은 먼저 도구 테스트를 통과해야 합니다.",
     "modelInvalid": "모델 ID로 보이지 않습니다.",
     "priceIn": "{{model}}: 입력 가격",
     "priceOut": "{{model}}: 출력 가격",

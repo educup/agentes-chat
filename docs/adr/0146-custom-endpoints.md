@@ -53,7 +53,7 @@ Endpoint calls reserve three quarters of the model window for input, including w
 
 ## Consequences
 
-- A workspace with only an endpoint has no model for routing, the judge or summaries: those need a provider that follows a JSON schema.
+- Routing and background tasks, including summaries and the judge, can use an endpoint model whose saved test called the tool. The default endpoint supplies the first model that passed, in the workspace's chosen order. Both APIs send structured answers as a tool call. If no endpoint model is available for background tasks, AI status tells the workspace to test one.
 - Telemetry counts endpoint models as `other`; their names never leave the server.
 
 ## Addendum (2026-12-04): each model's context window

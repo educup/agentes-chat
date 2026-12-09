@@ -3845,6 +3845,7 @@
   "routing": {
     "title": "Wie de agents kiest",
     "reflectionOff": "Het geheugen leert nog niet van afgeronde gesprekken: daarvoor is een sleutel van een aanbieder nodig, hierboven.",
+    "endpointUnavailable": "Achtergrondtaken zijn gepauzeerd. Test op je endpoint een model dat tools kan gebruiken.",
     "how": "Hoe agents worden gekozen",
     "by": {
       "jev": "Jev kiest wie elk bericht zonder vermelding beantwoordt.",
@@ -11087,6 +11088,7 @@
     "addModel": "Een model toevoegen",
     "add": "Toevoegen",
     "modelPlaceholder": "Model-id, zoals llama-4",
+    "systemModel": "Dit endpointmodel moet eerst slagen voor de tooltest.",
     "modelInvalid": "Dat lijkt geen model-id.",
     "priceIn": "{{model}}: invoerprijs",
     "priceOut": "{{model}}: uitvoerprijs",

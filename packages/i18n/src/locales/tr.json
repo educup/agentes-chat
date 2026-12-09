@@ -3837,6 +3837,7 @@
   "routing": {
     "title": "Ajanları kim seçer",
     "reflectionOff": "Hafıza henüz biten konuşmalardan öğrenmiyor: bunun için yukarıda bir sağlayıcı anahtarı gerekir.",
+    "endpointUnavailable": "Arka plan görevleri duraklatıldı. Uç noktanızda araç kullanabilen bir modeli test edin.",
     "how": "Ajanlar nasıl seçilir",
     "by": {
       "jev": "Bahsetme olmayan her mesajı kimin yanıtlayacağını Jev seçer.",
@@ -10975,6 +10976,7 @@
     "addModel": "Model ekle",
     "add": "Ekle",
     "modelPlaceholder": "Model kimliği, örneğin llama-4",
+    "systemModel": "Bu uç nokta modeli önce araç testini geçmelidir.",
     "modelInvalid": "Bu bir model kimliğine benzemiyor.",
     "priceIn": "{{model}}: giriş fiyatı",
     "priceOut": "{{model}}: çıkış fiyatı",

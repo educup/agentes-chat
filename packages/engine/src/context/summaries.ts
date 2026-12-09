@@ -1,5 +1,6 @@
 import type { ErrorReporter, PubSub, SearchIndexResolver } from "@agenteschat/adapters";
 import { and, type Database, desc, eq, gte, inArray, isNull, lt, schema, sql } from "@agenteschat/db";
+import { parseCustomModel } from "@agenteschat/providers";
 import { isConfidential } from "../confidential";
 import { cutText, cutTextEnd } from "../format";
 import type { ModelGateway } from "../gateway";
@@ -8,7 +9,7 @@ import { createLlmJudge, type Judge } from "../judge";
 import type { MachineCaller } from "../machine-hub";
 import { ownTyped } from "../message-origin";
 import type { Message } from "../messages";
-import { cheapModelForOrg } from "../router";
+import { cheapModelForOrg, checkedEndpointModel, EndpointSystemModelError } from "../router";
 import { createLlmScheduleReader, type ScheduleReader } from "../schedule-reader";
 import type { ToolLabelWriter } from "../tool-label-words";
 import { neutralizeUntrusted } from "../untrusted";
@@ -64,15 +65,26 @@ export function schedulesOf(deps: ContextDeps): ScheduleReader {
 }
 
 export async function resolveSummaryModel(
-  deps: Pick<ContextDeps, "db" | "summaryModel" | "cheapModels">,
+  deps: Pick<ContextDeps, "db" | "gateway" | "summaryModel" | "cheapModels">,
   orgId: string,
 ) {
   const [row] = await deps.db
     .select({ model: organizationSettings.summaryModel })
     .from(organizationSettings)
     .where(eq(organizationSettings.orgId, orgId));
-  if (row?.model) return row.model;
-  return cheapModelForOrg(deps.db, orgId, { anthropic: deps.summaryModel, ...deps.cheapModels });
+  if (row?.model && (!parseCustomModel(row.model) || (await checkedEndpointModel(deps.db, orgId, row.model))))
+    return row.model;
+  const models = { anthropic: deps.summaryModel, ...deps.cheapModels };
+  try {
+    return await cheapModelForOrg(deps.db, orgId, models);
+  } catch (error) {
+    if (
+      error instanceof EndpointSystemModelError &&
+      (await deps.gateway.hasModelCredential({ orgId, model: models.anthropic, credentialId: null }))
+    )
+      return models.anthropic;
+    throw error;
+  }
 }
 
 /**
@@ -83,11 +95,22 @@ export async function summaryModelReady(
   deps: Pick<ContextDeps, "db" | "gateway" | "summaryModel" | "cheapModels">,
   orgId: string,
 ): Promise<boolean> {
+  return (await summaryModelStatus(deps, orgId)).reflection;
+}
+
+export async function summaryModelStatus(
+  deps: Pick<ContextDeps, "db" | "gateway" | "summaryModel" | "cheapModels">,
+  orgId: string,
+): Promise<{ reflection: boolean; reflectionReason?: "endpoint" }> {
   try {
     const model = await resolveSummaryModel(deps, orgId);
-    return await deps.gateway.hasModelCredential({ orgId, model, credentialId: null });
-  } catch {
-    return false;
+    const reflection = await deps.gateway.hasModelCredential({ orgId, model, credentialId: null });
+    return { reflection, ...(!reflection && parseCustomModel(model) ? { reflectionReason: "endpoint" } : {}) };
+  } catch (error) {
+    return {
+      reflection: false,
+      ...(error instanceof EndpointSystemModelError ? { reflectionReason: "endpoint" } : {}),
+    };
   }
 }
 
