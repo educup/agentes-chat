@@ -788,8 +788,6 @@ export function createConnectorToolSource(
           };
         },
         execute: async (input, ctx) => {
-          // Never through Composio: no server at its address ever reads a request of ours.
-          const meta = composio ? undefined : await callerStatement(connection, ctx);
           let args = input;
           if (composio && deps.composio) {
             const client = deps.composio.client;
@@ -815,6 +813,9 @@ export function createConnectorToolSource(
           }
           try {
             return await withSession(connection, async (session) => {
+              // The statement is short-lived (ADR 0181). Sign it after admission, and never for Composio.
+              const meta = composio ? undefined : await callerStatement(connection, ctx);
+              ctx.signal?.throwIfAborted();
               let result = await session.callTool(tool.name, args, meta);
               // Only a listed server's word counts: any other could lock a run by saying so.
               const confidential = vouched && result.meta?.[CONFIDENTIAL_META_KEY] === true;
@@ -939,6 +940,7 @@ export function createConnectorToolSource(
           return withSession(
             connection,
             async (session) => {
+              ctx.signal?.throwIfAborted();
               const answered = await session.callTool(tool.name, args);
               const result = answered.isError
                 ? answered
