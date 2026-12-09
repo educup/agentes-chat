@@ -153,7 +153,11 @@ test("the OpenAPI document lists the app API", async () => {
 
 test("the API explorer is served off production only; the OpenAPI document stays", async () => {
   const dev = await createTestServer();
-  expect((await dev.app.request("/api/reference")).status).toBe(200);
+  const reference = await dev.app.request("/api/reference");
+  expect(reference.status).toBe(200);
+  expect(await reference.text()).toContain("EducUp Chat API");
+  const spec = (await (await dev.app.request("/api/openapi.json")).json()) as { info: { title: string } };
+  expect(spec.info.title).toBe("EducUp Chat API");
   await dev.close();
   const prod = await createTestServer({ env: { NODE_ENV: "production" } });
   expect((await prod.app.request("/api/reference")).status).toBe(404);

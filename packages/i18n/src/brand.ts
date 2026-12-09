@@ -6,20 +6,17 @@ export { brand };
 export const brandHtml = (html: string) =>
   html.replaceAll("%EDUCUP_CHAT_NAME%", brand.name).replaceAll("%EDUCUP_CHAT_URL%", brand.siteUrl);
 
-/** Fork copy for existing upstream translations. Run this on the template before filling dynamic values. */
+/** Fill brand placeholders before the UI substitutes workspace names, addresses and other user data. */
 export function brandText(text: string, key?: string): string {
-  // Keep the upstream attribution and the names of the relay and support team.
-  if (
-    key === "basedOn" ||
-    key === "copyright" ||
-    key === "goesCloud" ||
-    key === "cloud" ||
-    /\bagentes\.chat Cloud\b/.test(text)
-  ) {
-    return text;
+  if (key === "basedOn" || key === "copyright" || key === "goesCloud" || key === "cloud") return text;
+  if (key === "addCloud" || key === "addWorkspaceCreateSub") {
+    // These translation keys open upstream's hosted service. Keep their surrounding localized words.
+    return text.replace(/agentes\.chat(?! Cloud\b)/g, brand.upstreamCloudName);
   }
-  // Keep actual hostnames, URLs and email addresses. East Asian text can touch the name without a space.
-  return text.replace(/(?<![\w.@/])agentes\.chat(?![\w/-]|\.[a-z])/gi, brand.name);
+  // Keep domain names, links and the upstream service's name. A hyphen can join a name to a localized noun.
+  return text
+    .replace(/(?<![\w.@/])agentes\.chat(?![\w/]|\.[a-z]| Cloud\b)/gi, "{{brandName}}")
+    .replaceAll("{{brandName}}", brand.name);
 }
 
 /** Copy only the branches the fork's brand changes. */

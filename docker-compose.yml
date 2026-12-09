@@ -378,28 +378,29 @@ configs:
       // redirect is the server's answer, never followed (to the apps' links or another site, fetch would fail).
       (() => {
         // title, text, paid, retry. The markup is the English.
+        const productName = "EducUp Chat";
         const WORDS = {
-          "pt-BR": ["O EducUp Chat já volta", "O servidor não está respondendo agora. Esta página abre sozinha assim que ele voltar.", "Se você acabou de pagar, não precisa pagar de novo.", "Tentar agora"],
-          es: ["EducUp Chat vuelve enseguida", "El servidor no responde ahora. Esta página se abre sola en cuanto vuelva.", "Si acabas de pagar, no hace falta pagar de nuevo.", "Intentar ahora"],
-          fr: ["EducUp Chat revient tout de suite", "Le serveur ne répond pas pour le moment. Cette page s'ouvre d'elle-même dès qu'il revient.", "Si vous venez de payer, inutile de payer à nouveau.", "Réessayer"],
-          de: ["EducUp Chat ist gleich wieder da", "Der Server antwortet gerade nicht. Diese Seite öffnet sich von selbst, sobald er wieder da ist.", "Wenn du gerade bezahlt hast, musst du nicht noch einmal bezahlen.", "Jetzt versuchen"],
-          it: ["EducUp Chat torna subito", "Il server non risponde in questo momento. Questa pagina si apre da sola appena torna.", "Se hai appena pagato, non serve pagare di nuovo.", "Riprova ora"],
-          nl: ["EducUp Chat is zo terug", "De server reageert nu niet. Deze pagina opent vanzelf zodra hij terug is.", "Heb je net betaald? Dan hoef je niet opnieuw te betalen.", "Nu proberen"],
-          ja: ["EducUp Chat はまもなく戻ります", "サーバーが現在応答していません。復旧するとこのページは自動で開きます。", "お支払いが済んでいれば、もう一度支払う必要はありません。", "今すぐ試す"],
-          ko: ["EducUp Chat가 곧 돌아와요", "지금 서버가 응답하지 않아요. 서버가 돌아오면 이 페이지가 자동으로 열려요.", "방금 결제했다면 다시 결제할 필요 없어요.", "지금 시도"],
-          "zh-Hans": ["EducUp Chat 马上回来", "服务器暂时没有响应。服务器恢复后，此页面会自动打开。", "如果你刚刚付过款，无需再次付款。", "立即重试"],
-          id: ["EducUp Chat segera kembali", "Server sedang tidak merespons. Halaman ini akan terbuka sendiri begitu server kembali.", "Kalau kamu baru saja membayar, tidak perlu membayar lagi.", "Coba sekarang"],
-          tr: ["EducUp Chat birazdan geri dönecek", "Sunucu şu anda yanıt vermiyor. Bu sayfa, sunucu geri döner dönmez kendiliğinden açılır.", "Ödemeyi az önce yaptıysanız tekrar ödemenize gerek yok.", "Şimdi dene"],
-          pl: ["EducUp Chat zaraz wróci", "Serwer teraz nie odpowiada. Ta strona otworzy się sama, gdy tylko wróci.", "Jeśli płatność właśnie została zrealizowana, nie trzeba płacić ponownie.", "Spróbuj teraz"],
-          ru: ["EducUp Chat скоро вернётся", "Сервер сейчас не отвечает. Эта страница откроется сама, как только он вернётся.", "Если вы только что оплатили, платить ещё раз не нужно.", "Попробовать сейчас"],
+          "pt-BR": ["O %PRODUCT% já volta", "O servidor não está respondendo agora. Esta página abre sozinha assim que ele voltar.", "Se você acabou de pagar, não precisa pagar de novo.", "Tentar agora"],
+          es: ["%PRODUCT% vuelve enseguida", "El servidor no responde ahora. Esta página se abre sola en cuanto vuelva.", "Si acabas de pagar, no hace falta pagar de nuevo.", "Intentar ahora"],
+          fr: ["%PRODUCT% revient tout de suite", "Le serveur ne répond pas pour le moment. Cette page s'ouvre d'elle-même dès qu'il revient.", "Si vous venez de payer, inutile de payer à nouveau.", "Réessayer"],
+          de: ["%PRODUCT% ist gleich wieder da", "Der Server antwortet gerade nicht. Diese Seite öffnet sich von selbst, sobald er wieder da ist.", "Wenn du gerade bezahlt hast, musst du nicht noch einmal bezahlen.", "Jetzt versuchen"],
+          it: ["%PRODUCT% torna subito", "Il server non risponde in questo momento. Questa pagina si apre da sola appena torna.", "Se hai appena pagato, non serve pagare di nuovo.", "Riprova ora"],
+          nl: ["%PRODUCT% is zo terug", "De server reageert nu niet. Deze pagina opent vanzelf zodra hij terug is.", "Heb je net betaald? Dan hoef je niet opnieuw te betalen.", "Nu proberen"],
+          ja: ["%PRODUCT% はまもなく戻ります", "サーバーが現在応答していません。復旧するとこのページは自動で開きます。", "お支払いが済んでいれば、もう一度支払う必要はありません。", "今すぐ試す"],
+          ko: ["%PRODUCT%가 곧 돌아와요", "지금 서버가 응답하지 않아요. 서버가 돌아오면 이 페이지가 자동으로 열려요.", "방금 결제했다면 다시 결제할 필요 없어요.", "지금 시도"],
+          "zh-Hans": ["%PRODUCT% 马上回来", "服务器暂时没有响应。服务器恢复后，此页面会自动打开。", "如果你刚刚付过款，无需再次付款。", "立即重试"],
+          id: ["%PRODUCT% segera kembali", "Server sedang tidak merespons. Halaman ini akan terbuka sendiri begitu server kembali.", "Kalau kamu baru saja membayar, tidak perlu membayar lagi.", "Coba sekarang"],
+          tr: ["%PRODUCT% birazdan geri dönecek", "Sunucu şu anda yanıt vermiyor. Bu sayfa, sunucu geri döner dönmez kendiliğinden açılır.", "Ödemeyi az önce yaptıysanız tekrar ödemenize gerek yok.", "Şimdi dene"],
+          pl: ["%PRODUCT% zaraz wróci", "Serwer teraz nie odpowiada. Ta strona otworzy się sama, gdy tylko wróci.", "Jeśli płatność właśnie została zrealizowana, nie trzeba płacić ponownie.", "Spróbuj teraz"],
+          ru: ["%PRODUCT% скоро вернётся", "Сервер сейчас не отвечает. Эта страница откроется сама, как только он вернётся.", "Если вы только что оплатили, платить ещё раз не нужно.", "Попробовать сейчас"],
         };
         const MISS = [502, 503, 504, 520, 521, 522, 523, 524, 525, 526, 527, 530];
         const byId = (id) => document.getElementById(id);
         const words = WORDS[document.documentElement.lang];
         if (words) {
-          document.title = words[0];
+          document.title = words[0].replace("%PRODUCT%", productName);
           ["title", "text", "paid", "retry"].forEach((id, i) => {
-            byId(id).textContent = words[i];
+            byId(id).textContent = words[i].replace("%PRODUCT%", productName);
           });
         }
         if (location.pathname === "/done") byId("paid").hidden = false;

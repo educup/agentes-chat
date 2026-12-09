@@ -1,9 +1,11 @@
 import { brand } from "@agenteschat/i18n/brand";
+import { DOCS_SITE } from "@agenteschat/i18n/docs";
 import { type LegalBlock, type LegalKind, legalDocument, legalInline } from "@agenteschat/i18n/legal";
 import { Logo, Select } from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
+import { SourceCodeLink } from "@/components/SourceCodeLink";
 import { SupportLine } from "@/components/Standing";
 import { type LocaleCode, locales, usePageT } from "@/i18n";
 import { useDocumentTitle } from "@/lib/desktop";
@@ -94,9 +96,19 @@ export function NoLegalPage({ kind }: { kind: LegalKind }) {
               {brand.name}
             </a>
             {" · "}
-            <a className="ac-link" href={brand.sourceUrl}>
-              Based on {brand.upstreamName} (AGPL-3.0)
-            </a>
+            <SourceCodeLink />
+            {" · "}
+            <Trans
+              i18nKey="settings.about.basedOn"
+              components={{
+                site: (
+                  <a className="ac-link" href={DOCS_SITE}>
+                    {brand.upstreamName}
+                  </a>
+                ),
+              }}
+            />
+            {" (AGPL-3.0)"}
           </p>
         </header>
       </main>

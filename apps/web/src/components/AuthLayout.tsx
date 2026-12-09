@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { AuthHorizon } from "@/components/Sky";
 import { useWorkspaceAccent } from "@/lib/theme";
 import { LanguageSelect } from "./LanguageSelect";
+import { SourceCodeLink } from "./SourceCodeLink";
 import "./auth.css";
 
 /**
@@ -18,20 +19,22 @@ export function AuthShell({ children, languages = true }: { children: ReactNode;
   // A registered host (ADR 0194): its look in place of the product's, here only.
   const host = useAuthConfig().data?.host ?? null;
   return (
-    <AuthFrame host={host} languages={languages}>
+    <AuthFrame host={host} languages={languages} sourceOffer>
       {children}
     </AuthFrame>
   );
 }
 
-/** `AuthShell`'s look for a known `host` (null: the product's own), asking the server nothing. */
+/** `AuthShell`'s look for a known `host` (null: the product's own), usable without providers when sourceOffer is off. */
 export function AuthFrame({
   host = null,
   languages = true,
+  sourceOffer = false,
   children,
 }: {
   host?: HostLook | null;
   languages?: boolean;
+  sourceOffer?: boolean;
   children: ReactNode;
 }) {
   const col = useRef<HTMLElement>(null);
@@ -59,6 +62,11 @@ export function AuthFrame({
               {t("auth.poweredBy")}
             </a>
           </p>
+        )}
+        {sourceOffer && (
+          <footer className="auth__source">
+            <SourceCodeLink />
+          </footer>
         )}
       </main>
     </div>

@@ -102,12 +102,13 @@ const isOwnApp = (name: string) => /agentes/i.test(name) || name.toLowerCase().i
  * The person's web browsers, by the names `list-apps` and `launch` take (macOS, Windows, Linux) and bundle ids. Our web
  * app runs in them signed in as the person, and its tab titles don't name us ("#general · Acme"), so a window title
  * can't tell it apart.
- * ponytail: a list of names; an unlisted browser still falls to `OUR_WINDOW` only. Upgrade: read the address bar.
+ * ponytail: a list of names; an unlisted browser still falls to the title check only. Upgrade: read the address bar.
  */
 const BROWSERS =
   /chrome|chromium|safari|firefox|microsoft edge|msedge|edgemac|\bbrave\b|\bopera\b|vivaldi|\barc\b|thebrowser|\borion\b|zen browser|app\.zen|duckduckgo|yandex|tor browser|waterfox|librewolf|floorp|thorium|sidekick|sigmaos|epiphany|falkon|midori|konqueror|\bcomet\b|chatgpt atlas|iexplore|internet explorer/i;
 /** A window showing our web app where its title still names us (the default tab title, a page's own). */
-const OUR_WINDOW = /agentes\.chat/i;
+const ownWindowNames = [brand.upstreamName, brand.name].map((name) => name.toLowerCase());
+const isOwnWindow = (title: string) => ownWindowNames.some((name) => title.toLowerCase().includes(name));
 const REF = /^@([a-z0-9]{1,40}):e\d{1,6}$/;
 const ACT_TIMEOUT_MS = 60_000;
 /** `launch` waits up to 30 s for the app on its own. */
@@ -336,7 +337,7 @@ export class AppControl {
   private keepSnapshot(s: AgentState, reply: Extract<AppsRunReply, { ok: true }>, asked?: string): AppsRunReply {
     const data = isRecord(reply.data) ? reply.data : {};
     const app = typeof data.app === "string" ? data.app : asked;
-    if ((app && (isOwnApp(app) || BROWSERS.test(app))) || windowTitles(data).some((t) => OUR_WINDOW.test(t))) {
+    if ((app && (isOwnApp(app) || BROWSERS.test(app))) || windowTitles(data).some(isOwnWindow)) {
       return {
         ok: false,
         error: {

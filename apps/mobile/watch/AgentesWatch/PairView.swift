@@ -1,19 +1,22 @@
 import SwiftUI
 
-/// Before the iPhone has handed its session over: a face forming out of the night sky, and how to bring the watch in.
+/// Shows Vilin and the pairing instructions until the iPhone hands over its session.
 struct PairView: View {
-  @State private var since = Date()
   @State private var asked = false
 
   var body: some View {
     ScrollView {
       VStack(spacing: 10) {
-        AgentFaceView(look: .sky, size: 64, mode: .think, seed: 3, formingSince: since)
+        Image("Vilin")
+          .resizable()
+          .scaledToFit()
+          .frame(width: 64, height: 64)
+          .accessibilityHidden(true)
           .padding(.top, 8)
-        Text(verbatim: "EducUp Chat")
+        Text(verbatim: WatchBrand.name)
           .font(Brand.wordmark(22))
           .foregroundStyle(.white)
-        Text("Open EducUp Chat on your iPhone and sign in. The watch comes in with it.")
+        Text("Open \(WatchBrand.name) on your iPhone and sign in. The watch comes in with it.")
           .font(Brand.line)
           .foregroundStyle(.secondary)
           .multilineTextAlignment(.center)

@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createFakeEmailSender, EmailError } from "@agenteschat/adapters";
 import { eq, schema } from "@agenteschat/db";
+import { LOCALE_CODES } from "@agenteschat/i18n/locale";
 import {
   createJobHandlers,
   defaultEmailFrom,
@@ -80,6 +81,17 @@ function poisoned(t: EmailTemplate, value = SENTINEL): EmailTemplate {
   if (o.picked) o.picked = { ...(o.picked as object), agentName: value, role: value, today: [value] };
   return o as EmailTemplate;
 }
+
+test.each(LOCALE_CODES)("%s rendered emails use the fork brand in the subject and visible copy", (locale) => {
+  for (const [sampleId, tpl] of Object.entries(EMAIL_SAMPLES)) {
+    const { subject, text, html } = renderEmail({ ...tpl, locale } as EmailTemplate, art);
+    const body = html.replace(/<style>[\s\S]*?<\/style>/g, "").replace(/<[^>]+>/g, "");
+    const words = withoutUrls([subject, text, body].join("\n"))
+      .replace(/agentes\.chat Cloud\b/g, "")
+      .replaceAll("help@agentes.chat", "");
+    expect({ sampleId, leak: words.match(/agentes\.chat/i)?.[0] }).toEqual({ sampleId, leak: undefined });
+  }
+});
 
 describe("every email, in both languages", () => {
   for (const [id, sample] of Object.entries(EMAIL_SAMPLES)) {

@@ -9,7 +9,7 @@ import type { EmailWords } from "./index";
  */
 export const words: EmailWords = {
   sentBy: (host) =>
-    host ? atHost("Verstuurd door de agentes.chat-server", "op", host) : `Verstuurd door ${brand.name}.`,
+    host ? atHost(`Verstuurd door de ${brand.name}-server`, "op", host) : `Verstuurd door ${brand.name}.`,
   fallback: "Werkt de knop niet? Kopieer dit adres naar je browser:",
   role: { owner: "eigenaar", member: "lid" },
   anAgent: "Een agent",
@@ -381,10 +381,10 @@ export const words: EmailWords = {
       body: "Nog één stap: bevestig dat dit adres van jou is. Daarna logt je account ermee in.",
       button: "Nieuw e-mailadres bevestigen",
       small: "De link werkt een uur. Heb je hier niet om gevraagd? Dan kun je deze e-mail negeren.",
-      why: "Je krijgt deze e-mail omdat iemand dit adres wil gebruiken voor een agentes.chat-account.",
+      why: `Je krijgt deze e-mail omdat iemand dit adres wil gebruiken voor een ${brand.name}-account.`,
     },
     changed: {
-      subject: "Het e-mailadres van je agentes.chat-account is gewijzigd",
+      subject: `Het e-mailadres van je ${brand.name}-account is gewijzigd`,
       preheader: "Was jij het niet? Dan kun je dit adres 7 dagen lang terugzetten.",
       headline: "Je e-mailadres is gewijzigd",
       body: (email, newEmail) => ["Het account ", { b: email }, " logt nu in met ", { b: newEmail }, "."],
@@ -392,7 +392,7 @@ export const words: EmailWords = {
         "Was jij het niet? Druk binnen 7 dagen op de knop. Dit adres komt terug, alle sessies worden uitgelogd, de AI-apps worden ontkoppeld en inlogmethoden die sindsdien zijn toegevoegd, werken niet meer. Ook het wachtwoord wordt gewist, en met “Wachtwoord vergeten” stel je het volgende in.",
       button: "Dit was ik niet",
       small: "Was jij het wel? Dan hoef je niets te doen.",
-      why: "Je krijgt deze e-mail omdat dit adres het e-mailadres van een agentes.chat-account was.",
+      why: `Je krijgt deze e-mail omdat dit adres het e-mailadres van een ${brand.name}-account was.`,
     },
   },
   deleting: {
@@ -426,7 +426,7 @@ export const words: EmailWords = {
     },
   },
   appConnected: {
-    subject: "Er is een app gekoppeld aan je agentes.chat-account",
+    subject: `Er is een app gekoppeld aan je ${brand.name}-account`,
     preheader: "Hij kan in één werkruimte namens jou lezen en taken naar agents sturen.",
     headline: "Er is een app gekoppeld",
     body: (app, org) => [{ b: app }, " heeft nu toegang tot je account in ", { b: org }, "."],
@@ -440,7 +440,7 @@ export const words: EmailWords = {
     },
   },
   accountDeleting: {
-    subject: (day) => `Je agentes.chat-account wordt op ${day} verwijderd`,
+    subject: (day) => `Je ${brand.name}-account wordt op ${day} verwijderd`,
     preheader: "Je hebt 7 dagen om van gedachten te veranderen.",
     headline: "Je account wordt verwijderd",
     body: (email, day, time) => [
@@ -461,7 +461,7 @@ export const words: EmailWords = {
     why: `Je krijgt deze e-mail omdat dit adres een account heeft op ${brand.name}.`,
   },
   accountDeleted: {
-    subject: "Je agentes.chat-account is verwijderd",
+    subject: `Je ${brand.name}-account is verwijderd`,
     preheader: "Het is overal uitgelogd en kan niet meer inloggen.",
     headline: "Je account is verwijderd",
     body: (email) => ["We hebben het account ", { b: email }, " verwijderd."],
@@ -586,17 +586,17 @@ export const words: EmailWords = {
   },
   planWaiting: {
     subject: "Je team wacht",
-    preheader: "Je werkruimte is klaar. Er is een agentes.chat-abonnement nodig om te beginnen.",
+    preheader: `Je werkruimte is klaar. Er is een ${brand.name}-abonnement nodig om te beginnen.`,
     headline: "Je team wacht",
     body: (agents, channels, routines) => {
       const a = plural("nl", agents, { one: `1 agent`, other: `${agents} agents` });
       const c = plural("nl", channels, { one: `1 kanaal`, other: `${channels} kanalen` });
       const r = plural("nl", routines, { one: `1 routine`, other: `${routines} routines` });
       return routines > 0
-        ? `${a}, ${c} en ${r} staan klaar. Er is een agentes.chat-abonnement nodig om te beginnen.`
-        : `${a} en ${c} staan klaar. Er is een agentes.chat-abonnement nodig om te beginnen.`;
+        ? `${a}, ${c} en ${r} staan klaar. Er is een ${brand.name}-abonnement nodig om te beginnen.`
+        : `${a} en ${c} staan klaar. Er is een ${brand.name}-abonnement nodig om te beginnen.`;
     },
-    button: "agentes.chat-abonnementen bekijken",
+    button: `${brand.name}-abonnementen bekijken`,
     why: (org) =>
       `Je krijgt deze e-mail omdat je ${org} beheert op ${brand.name}. We sturen maar twee van deze berichten.`,
     personal: {
@@ -605,7 +605,7 @@ export const words: EmailWords = {
       body: (agents, _channels, routines) => {
         const a = plural("nl", agents, { one: `1 agent`, other: `${agents} agents` });
         const r = plural("nl", routines, { one: `1 routine`, other: `${routines} routines` });
-        return `Klaar: ${routines > 0 ? `${a} en ${r}` : a}. Alleen een agentes.chat-abonnement ontbreekt nog.`;
+        return `Klaar: ${routines > 0 ? `${a} en ${r}` : a}. Alleen een ${brand.name}-abonnement ontbreekt nog.`;
       },
       why: () =>
         `Je krijgt deze e-mail omdat deze werkruimte op ${brand.name} van jou is. We sturen maar twee van deze berichten.`,
@@ -663,7 +663,7 @@ export const words: EmailWords = {
     },
   },
   githubLinked: {
-    subject: "Er is een GitHub-account aan je agentes.chat-account gekoppeld",
+    subject: `Er is een GitHub-account aan je ${brand.name}-account gekoppeld`,
     preheader: "Was jij het niet? Je kunt het 7 dagen lang ontkoppelen.",
     headline: "Er is een GitHub-account gekoppeld",
     body: (login, day, time) => [
@@ -675,11 +675,11 @@ export const words: EmailWords = {
       "Was jij het niet? Druk binnen 7 dagen op de knop. Het GitHub-account wordt ontkoppeld en elke sessie van je account wordt afgemeld.",
     button: "Dit was ik niet",
     small: "Was jij het wel? Dan hoef je niets te doen.",
-    why: "Je krijgt deze e-mail omdat er een GitHub-account aan je agentes.chat-account is gekoppeld.",
+    why: `Je krijgt deze e-mail omdat er een GitHub-account aan je ${brand.name}-account is gekoppeld.`,
   },
   surface: {
     linked: {
-      subject: (surface) => `${surface} is gekoppeld aan je agentes.chat-account`,
+      subject: (surface) => `${surface} is gekoppeld aan je ${brand.name}-account`,
       preheader: "Je assistent antwoordt je daar nu. Was jij het niet? Ontkoppel het.",
       headline: (surface) => `${surface} is gekoppeld`,
       body: (surface, display, org) => [
@@ -691,20 +691,20 @@ export const words: EmailWords = {
       notYou: "Was jij het niet? Ontkoppel het. Berichten van daar bereiken je account dan meteen niet meer.",
       button: "Ontkoppelen",
       small: "Was jij het wel? Dan hoef je niets te doen. Je kunt het altijd ontkoppelen in Instellingen.",
-      why: (surface) => `Je krijgt deze e-mail omdat ${surface} aan je agentes.chat-account is gekoppeld.`,
+      why: (surface) => `Je krijgt deze e-mail omdat ${surface} aan je ${brand.name}-account is gekoppeld.`,
       picture: "Je assistent, nu ook op je telefoon",
     },
     unlinked: {
-      subject: (surface) => `${surface} is ontkoppeld van je agentes.chat-account`,
+      subject: (surface) => `${surface} is ontkoppeld van je ${brand.name}-account`,
       preheader: "De identiteit is veranderd. Koppel het opnieuw in Instellingen als jij het was.",
       headline: (surface) => `${surface} is ontkoppeld`,
       body: (surface, display) => [{ b: display }, ` op ${surface} is ontkoppeld omdat de identiteit is veranderd.`],
       small: "Koppel het opnieuw in Instellingen als jij het was.",
-      why: (surface) => `Je krijgt deze e-mail omdat ${surface} aan je agentes.chat-account gekoppeld was.`,
+      why: (surface) => `Je krijgt deze e-mail omdat ${surface} aan je ${brand.name}-account gekoppeld was.`,
       picture: "Je assistent, niet meer op je telefoon",
     },
     request: {
-      subject: (surface) => `Iemand vroeg om ${surface} te koppelen aan je agentes.chat-account`,
+      subject: (surface) => `Iemand vroeg om ${surface} te koppelen aan je ${brand.name}-account`,
       preheader: "Bevestig het in de app alleen als je er zojuist zelf om vroeg.",
       headline: (surface) => `${surface} koppelen aan je account?`,
       body: (surface, display) => [{ b: display }, ` op ${surface} vroeg om namens jou met je assistent te praten.`],
@@ -714,7 +714,7 @@ export const words: EmailWords = {
       small:
         "Het verzoek werkt 10 minuten, met één poging. Was jij het niet? Negeer deze e-mail. Er wordt niets gekoppeld.",
       why: (surface) =>
-        `Je krijgt deze e-mail omdat iemand op ${surface} vroeg om je agentes.chat-account te koppelen.`,
+        `Je krijgt deze e-mail omdat iemand op ${surface} vroeg om je ${brand.name}-account te koppelen.`,
     },
     shared: {
       subject: (surface) => `Er is nog een account gekoppeld aan je ${surface}`,
@@ -722,23 +722,23 @@ export const words: EmailWords = {
       headline: (surface) => `Nog een account op je ${surface}`,
       body: (surface, display) => [
         { b: display },
-        ` op ${surface} praat met je assistent en is zojuist ook aan een ander agentes.chat-account gekoppeld. Wie van daaruit schrijft, kiest met welk account er wordt gepraat.`,
+        ` op ${surface} praat met je assistent en is zojuist ook aan een ander ${brand.name}-account gekoppeld. Wie van daaruit schrijft, kiest met welk account er wordt gepraat.`,
       ],
       notYou: "Was jij het niet? Ontkoppel die van jou. Berichten van daar bereiken je account dan meteen niet meer.",
       button: "Mijn koppeling verbreken",
       small: "Was jij het wel? Dan hoef je niets te doen. Je koppeling werkt zoals voorheen.",
-      why: (surface) => `Je krijgt deze e-mail omdat ${surface} aan je agentes.chat-account is gekoppeld.`,
+      why: (surface) => `Je krijgt deze e-mail omdat ${surface} aan je ${brand.name}-account is gekoppeld.`,
     },
     code: {
       preheader: "Typ hem in de chat om je account te maken. Hij werkt 10 minuten.",
       body: (surface, display) => [
         { b: display },
-        ` op ${surface} vroeg om een agentes.chat-account te maken met dit adres. Ben jij dat? Typ deze code dan daar in de chat.`,
+        ` op ${surface} vroeg om een ${brand.name}-account te maken met dit adres. Ben jij dat? Typ deze code dan daar in de chat.`,
       ],
       onlyYou: "Ben jij dit niet? Geef deze code aan niemand. Wie hem typt, krijgt een account met jouw adres.",
       small: "Hij werkt 10 minuten. Was jij het niet? Negeer deze e-mail. Er wordt geen account gemaakt.",
       why: (surface) =>
-        `Je krijgt deze e-mail omdat iemand op ${surface} dit adres heeft ingevuld om een agentes.chat-account te maken.`,
+        `Je krijgt deze e-mail omdat iemand op ${surface} dit adres heeft ingevuld om een ${brand.name}-account te maken.`,
     },
   },
   supportReply: {
@@ -753,7 +753,7 @@ export const words: EmailWords = {
     },
     from: (host) =>
       host
-        ? atHost("Beantwoord door de beheerders van de agentes.chat-server", "op", host)
+        ? atHost(`Beantwoord door de beheerders van de ${brand.name}-server`, "op", host)
         : `Beantwoord door ${brand.name}.`,
     ai: "Een AI-assistent schreef dit antwoord.",
     reply: (address) => ["Wil je antwoorden? Schrijf naar ", { mail: address }, "."],

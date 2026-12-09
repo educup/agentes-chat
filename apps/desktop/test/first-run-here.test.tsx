@@ -254,10 +254,10 @@ describe("Sign in first", () => {
     return firstRun(
       "first",
       async ({ press, button }) => {
-        await until(() => button("Create a workspace on EducUp Chat"));
+        await until(() => button("Create a workspace on agentes.chat Cloud"));
         expect(button("Continue with Google")).toBeUndefined();
         expect(button("Create one")).toBeUndefined();
-        await press("Create a workspace on EducUp Chat");
+        await press("Create a workspace on agentes.chat Cloud");
         expect(chosen).toEqual(["/onboarding"]);
       },
       { host: adding(true, chosen) },

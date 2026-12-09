@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { brand } from "@agenteschat/i18n/brand";
 import { LOCALE_CODES } from "@agenteschat/i18n/locale";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
@@ -341,7 +342,13 @@ describe("the page Caddy serves while the app is down", () => {
   });
 
   test("every language of the app is in it: the markup in English, the script in the other 13", () => {
-    for (const words of [EN, PT]) for (const line of Object.values(words)) expect(PAGE).toContain(line);
+    for (const line of Object.values(EN)) expect(PAGE).toContain(line);
+    for (const locale of LOCALE_CODES) {
+      const page = open({ locale });
+      expect(page.doc.title).toContain(brand.name);
+      expect(page.text("title")).toBe(page.doc.title);
+      expect(page.doc.title).not.toMatch(/agentes\.chat|%PRODUCT%/);
+    }
     const script = PAGE.slice(PAGE.indexOf("const WORDS"));
     for (const code of LOCALE_CODES.filter((c) => c !== "en")) {
       const line = new RegExp(`\\n\\s*"?${code}"?: \\[("[^"]+", ){3}"[^"]+"\\],`).test(script);

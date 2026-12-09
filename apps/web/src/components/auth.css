@@ -33,6 +33,14 @@
   max-width: 460px;
   margin: auto 0;
 }
+.auth__source {
+  margin-top: var(--space-6);
+  text-align: center;
+  font-size: var(--text-sm);
+}
+.auth__source .ac-link {
+  color: var(--muted);
+}
 .auth__form {
   display: flex;
   flex-direction: column;

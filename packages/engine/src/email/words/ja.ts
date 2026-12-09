@@ -574,18 +574,18 @@ export const words: EmailWords = {
       const c = `チャンネル${channels}件`;
       const r = `ルーティン${routines}件`;
       return routines > 0
-        ? `${a}、${c}、${r}の準備ができています。開始にはagentes.chatのプランが必要です。`
-        : `${a}、${c}の準備ができています。開始にはagentes.chatのプランが必要です。`;
+        ? `${a}、${c}、${r}の準備ができています。開始には${brand.name}のプランが必要です。`
+        : `${a}、${c}の準備ができています。開始には${brand.name}のプランが必要です。`;
     },
     button: `${brand.name}のプランを見る`,
-    why: (org) => `agentes.chatで${org}を管理しているため、このメールをお送りしています。このお知らせは2回だけです。`,
+    why: (org) => `${brand.name}で${org}を管理しているため、このメールをお送りしています。このお知らせは2回だけです。`,
     personal: {
       subject: "エージェントが待っています",
       headline: "エージェントが待っています",
       body: (agents, _channels, routines) => {
         const a = `エージェント${agents}体`;
         const r = `ルーティン${routines}件`;
-        return `${routines > 0 ? `${a}と${r}` : a}の準備ができています。あとはagentes.chatのプランだけです。`;
+        return `${routines > 0 ? `${a}と${r}` : a}の準備ができています。あとは${brand.name}のプランだけです。`;
       },
       why: () =>
         `${brand.name}のこのワークスペースはあなたのものであるため、このメールをお送りしています。このお知らせは2回だけです。`,

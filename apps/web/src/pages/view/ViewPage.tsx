@@ -10,6 +10,7 @@ import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { AuthFrame } from "@/components/AuthLayout";
+import { SourceCodeLink } from "@/components/SourceCodeLink";
 import { type LocaleCode, setLocale } from "@/i18n";
 import { takeFragmentParam } from "@/lib/fragment";
 // In this page's chunk, not one of its own: a chunk that reaches only part of a shared chunk splits it and grows the
@@ -70,7 +71,7 @@ export function ViewRoutePage() {
 
 /**
  * A page of ours opened from a link in the outside chat (ADR 0187 §12), in the chat app's own browser: one view, a
- * slim bar that says whose it is and when it closes, and nothing that leads anywhere else. No sign-in: the link's
+ * slim bar that says whose it is and when it closes, and a source code link. No sign-in: the link's
  * token, read from after the `#` and taken out of the address at once, is traded for the session this tab keeps.
  */
 export function ViewPage({ task }: { task?: string }) {
@@ -152,6 +153,9 @@ function ViewBar({ view }: { view: SurfaceView }) {
           {t("surface.view.closes", { time: formatTime(i18n.language, view.expiresAt) })}
         </span>
       </p>
+      <div className="sv-bar__source">
+        <SourceCodeLink />
+      </div>
     </header>
   );
 }
@@ -159,7 +163,7 @@ function ViewBar({ view }: { view: SurfaceView }) {
 /** A plain line in the sign-in screen's calm look: opening, ended, or a load that failed. */
 function Said({ title, lead, busy, children }: { title: string; lead?: string; busy?: boolean; children?: ReactNode }) {
   return (
-    <AuthFrame languages={false}>
+    <AuthFrame languages={false} sourceOffer>
       <div className="auth__form">
         <header className="auth__ask">
           <AgentAvatar

@@ -8,7 +8,7 @@ import type { EmailWords } from "./index";
  * forms with `plural("de", n, { one, few, many, other })` from `@agenteschat/i18n/format`.
  */
 export const words: EmailWords = {
-  sentBy: (host) => (host ? atHost("Gesendet vom agentes.chat-Server", "auf", host) : `Gesendet von ${brand.name}.`),
+  sentBy: (host) => (host ? atHost(`Gesendet vom ${brand.name}-Server`, "auf", host) : `Gesendet von ${brand.name}.`),
   fallback: "Der Button funktioniert nicht? Kopiere diese Adresse in deinen Browser:",
   role: { owner: "Inhaber", member: "Mitglied" },
   anAgent: "Ein Agent",
@@ -383,10 +383,10 @@ export const words: EmailWords = {
       body: "Nur noch ein Schritt: Bestätige, dass diese Adresse dir gehört. Danach meldet sich dein Konto mit ihr an.",
       button: "Neue E-Mail-Adresse bestätigen",
       small: "Der Link gilt eine Stunde lang. Wenn du das nicht angefragt hast, kannst du diese E-Mail ignorieren.",
-      why: "Du erhältst diese E-Mail, weil jemand diese Adresse für ein agentes.chat-Konto verwenden möchte.",
+      why: `Du erhältst diese E-Mail, weil jemand diese Adresse für ein ${brand.name}-Konto verwenden möchte.`,
     },
     changed: {
-      subject: "Die E-Mail-Adresse deines agentes.chat-Kontos wurde geändert",
+      subject: `Die E-Mail-Adresse deines ${brand.name}-Kontos wurde geändert`,
       preheader: "Wenn du das nicht warst, kannst du diese Adresse 7 Tage lang zurückholen.",
       headline: "Deine E-Mail-Adresse wurde geändert",
       body: (email, newEmail) => ["Das Konto ", { b: email }, " meldet sich jetzt mit ", { b: newEmail }, " an."],
@@ -394,7 +394,7 @@ export const words: EmailWords = {
         "Das warst nicht du? Drück innerhalb von 7 Tagen auf den Button. Diese Adresse kommt zurück, alle Sitzungen werden abgemeldet, die KI-Apps getrennt, und Anmeldewege, die seitdem hinzugekommen sind, funktionieren nicht mehr. Auch das Passwort wird gelöscht: Mit „Passwort vergessen“ legst du das nächste fest.",
       button: "Das war ich nicht",
       small: "Wenn du das warst, musst du nichts tun.",
-      why: "Du erhältst diese E-Mail, weil diese Adresse die E-Mail-Adresse eines agentes.chat-Kontos war.",
+      why: `Du erhältst diese E-Mail, weil diese Adresse die E-Mail-Adresse eines ${brand.name}-Kontos war.`,
     },
   },
   deleting: {
@@ -428,7 +428,7 @@ export const words: EmailWords = {
     },
   },
   appConnected: {
-    subject: "Eine App wurde mit deinem agentes.chat-Konto verbunden",
+    subject: `Eine App wurde mit deinem ${brand.name}-Konto verbunden`,
     preheader: "Sie kann in einem Workspace in deinem Namen lesen und Agenten Aufgaben schicken.",
     headline: "Eine App wurde verbunden",
     body: (app, org) => [{ b: app }, " hat jetzt Zugriff auf dein Konto in ", { b: org }, "."],
@@ -443,7 +443,7 @@ export const words: EmailWords = {
     },
   },
   accountDeleting: {
-    subject: (day) => `Dein agentes.chat-Konto wird am ${day} gelöscht`,
+    subject: (day) => `Dein ${brand.name}-Konto wird am ${day} gelöscht`,
     preheader: "Du hast 7 Tage Zeit, es dir anders zu überlegen.",
     headline: "Dein Konto wird gelöscht",
     body: (email, day, time) => [
@@ -464,7 +464,7 @@ export const words: EmailWords = {
     why: `Du erhältst diese E-Mail, weil diese Adresse ein Konto auf ${brand.name} hat.`,
   },
   accountDeleted: {
-    subject: "Dein agentes.chat-Konto wurde gelöscht",
+    subject: `Dein ${brand.name}-Konto wurde gelöscht`,
     preheader: "Es ist überall abgemeldet und kann sich nicht mehr anmelden.",
     headline: "Dein Konto wurde gelöscht",
     body: (email) => ["Wir haben das Konto ", { b: email }, " gelöscht."],
@@ -588,17 +588,17 @@ export const words: EmailWords = {
   },
   planWaiting: {
     subject: "Dein Team wartet",
-    preheader: "Dein Workspace ist bereit. Zum Start fehlt ein agentes.chat-Tarif.",
+    preheader: `Dein Workspace ist bereit. Zum Start fehlt ein ${brand.name}-Tarif.`,
     headline: "Dein Team wartet",
     body: (agents, channels, routines) => {
       const a = plural("de", agents, { one: `1 Agent`, other: `${agents} Agenten` });
       const c = plural("de", channels, { one: `1 Kanal`, other: `${channels} Kanäle` });
       const r = plural("de", routines, { one: `1 Routine`, other: `${routines} Routinen` });
       return routines > 0
-        ? `${a}, ${c} und ${r} sind bereit. Zum Start fehlt ein agentes.chat-Tarif.`
-        : `${a} und ${c} sind bereit. Zum Start fehlt ein agentes.chat-Tarif.`;
+        ? `${a}, ${c} und ${r} sind bereit. Zum Start fehlt ein ${brand.name}-Tarif.`
+        : `${a} und ${c} sind bereit. Zum Start fehlt ein ${brand.name}-Tarif.`;
     },
-    button: "agentes.chat-Tarife ansehen",
+    button: `${brand.name}-Tarife ansehen`,
     why: (org) =>
       `Du bekommst diese E-Mail, weil du ${org} auf ${brand.name} leitest. Wir senden nur zwei solche Hinweise.`,
     personal: {
@@ -607,7 +607,7 @@ export const words: EmailWords = {
       body: (agents, _channels, routines) => {
         const a = plural("de", agents, { one: `1 Agent`, other: `${agents} Agenten` });
         const r = plural("de", routines, { one: `1 Routine`, other: `${routines} Routinen` });
-        return `Alles bereit: ${routines > 0 ? `${a} und ${r}` : a}. Es fehlt nur noch ein agentes.chat-Tarif.`;
+        return `Alles bereit: ${routines > 0 ? `${a} und ${r}` : a}. Es fehlt nur noch ein ${brand.name}-Tarif.`;
       },
       why: () =>
         `Du bekommst diese E-Mail, weil dieser Workspace auf ${brand.name} dir gehört. Wir senden nur zwei solche Hinweise.`,
@@ -665,7 +665,7 @@ export const words: EmailWords = {
     },
   },
   githubLinked: {
-    subject: "Ein GitHub-Konto wurde mit deinem agentes.chat-Konto verknüpft",
+    subject: `Ein GitHub-Konto wurde mit deinem ${brand.name}-Konto verknüpft`,
     preheader: "Warst du das nicht, kannst du es 7 Tage lang trennen.",
     headline: "Ein GitHub-Konto wurde verknüpft",
     body: (login, day, time) => [
@@ -677,11 +677,11 @@ export const words: EmailWords = {
       "Warst du das nicht? Drück den Button innerhalb von 7 Tagen. Das GitHub-Konto wird getrennt und jede Sitzung deines Kontos wird abgemeldet.",
     button: "Das war ich nicht",
     small: "Wenn du das warst, musst du nichts tun.",
-    why: "Du erhältst diese E-Mail, weil ein GitHub-Konto mit deinem agentes.chat-Konto verknüpft wurde.",
+    why: `Du erhältst diese E-Mail, weil ein GitHub-Konto mit deinem ${brand.name}-Konto verknüpft wurde.`,
   },
   surface: {
     linked: {
-      subject: (surface) => `${surface} wurde mit deinem agentes.chat-Konto verknüpft`,
+      subject: (surface) => `${surface} wurde mit deinem ${brand.name}-Konto verknüpft`,
       preheader: "Dein Assistent antwortet dir jetzt dort. Wenn du das nicht warst, heb die Verknüpfung auf.",
       headline: (surface) => `${surface} wurde verknüpft`,
       body: (surface, display, org) => [
@@ -695,11 +695,11 @@ export const words: EmailWords = {
       button: "Verknüpfung aufheben",
       small:
         "Wenn du das warst, musst du nichts tun. Du kannst die Verknüpfung jederzeit in den Einstellungen aufheben.",
-      why: (surface) => `Du erhältst diese E-Mail, weil ${surface} mit deinem agentes.chat-Konto verknüpft wurde.`,
+      why: (surface) => `Du erhältst diese E-Mail, weil ${surface} mit deinem ${brand.name}-Konto verknüpft wurde.`,
       picture: "Dein Assistent, jetzt auch auf deinem Handy",
     },
     unlinked: {
-      subject: (surface) => `${surface} wurde von deinem agentes.chat-Konto getrennt`,
+      subject: (surface) => `${surface} wurde von deinem ${brand.name}-Konto getrennt`,
       preheader: "Die Identität hat sich geändert. Verknüpfe es in den Einstellungen neu, wenn du das warst.",
       headline: (surface) => `${surface} wurde getrennt`,
       body: (surface, display) => [
@@ -707,11 +707,11 @@ export const words: EmailWords = {
         ` auf ${surface} wurde getrennt, weil sich die Identität geändert hat.`,
       ],
       small: "Verknüpfe es in den Einstellungen neu, wenn du das warst.",
-      why: (surface) => `Du erhältst diese E-Mail, weil ${surface} mit deinem agentes.chat-Konto verknüpft war.`,
+      why: (surface) => `Du erhältst diese E-Mail, weil ${surface} mit deinem ${brand.name}-Konto verknüpft war.`,
       picture: "Dein Assistent, nicht mehr auf deinem Handy",
     },
     request: {
-      subject: (surface) => `Jemand möchte ${surface} mit deinem agentes.chat-Konto verknüpfen`,
+      subject: (surface) => `Jemand möchte ${surface} mit deinem ${brand.name}-Konto verknüpfen`,
       preheader: "Bestätige es in der App nur, wenn du gerade selbst darum gebeten hast.",
       headline: (surface) => `${surface} mit deinem Konto verknüpfen?`,
       body: (surface, display) => [
@@ -724,7 +724,7 @@ export const words: EmailWords = {
       small:
         "Die Anfrage gilt 10 Minuten, mit einem Versuch. Wenn du das nicht warst, ignoriere diese E-Mail. Nichts wird verknüpft.",
       why: (surface) =>
-        `Du erhältst diese E-Mail, weil jemand auf ${surface} darum gebeten hat, dein agentes.chat-Konto zu verknüpfen.`,
+        `Du erhältst diese E-Mail, weil jemand auf ${surface} darum gebeten hat, dein ${brand.name}-Konto zu verknüpfen.`,
     },
     shared: {
       subject: (surface) => `Ein weiteres Konto wurde mit deinem ${surface} verknüpft`,
@@ -732,24 +732,24 @@ export const words: EmailWords = {
       headline: (surface) => `Ein weiteres Konto auf deinem ${surface}`,
       body: (surface, display) => [
         { b: display },
-        ` auf ${surface} spricht mit deinem Assistenten und wurde gerade auch mit einem anderen agentes.chat-Konto verknüpft. Wer von dort schreibt, wählt, mit welchem Konto gesprochen wird.`,
+        ` auf ${surface} spricht mit deinem Assistenten und wurde gerade auch mit einem anderen ${brand.name}-Konto verknüpft. Wer von dort schreibt, wählt, mit welchem Konto gesprochen wird.`,
       ],
       notYou:
         "Das warst nicht du? Heb deine Verknüpfung auf. Nachrichten von dort erreichen dein Konto dann sofort nicht mehr.",
       button: "Meine Verknüpfung aufheben",
       small: "Wenn du das warst, musst du nichts tun. Deine Verknüpfung funktioniert wie bisher.",
-      why: (surface) => `Du erhältst diese E-Mail, weil ${surface} mit deinem agentes.chat-Konto verknüpft ist.`,
+      why: (surface) => `Du erhältst diese E-Mail, weil ${surface} mit deinem ${brand.name}-Konto verknüpft ist.`,
     },
     code: {
       preheader: "Gib ihn im Chat ein, um dein Konto zu erstellen. Er gilt 10 Minuten lang.",
       body: (surface, display) => [
         { b: display },
-        ` auf ${surface} möchte mit dieser Adresse ein agentes.chat-Konto erstellen. Wenn du das bist, gib diesen Code dort im Chat ein.`,
+        ` auf ${surface} möchte mit dieser Adresse ein ${brand.name}-Konto erstellen. Wenn du das bist, gib diesen Code dort im Chat ein.`,
       ],
       onlyYou: "Das bist nicht du? Gib diesen Code niemandem. Wer ihn eingibt, bekommt ein Konto mit deiner Adresse.",
       small: "Er gilt 10 Minuten lang. Wenn du das nicht warst, ignoriere diese E-Mail. Es wird kein Konto erstellt.",
       why: (surface) =>
-        `Du erhältst diese E-Mail, weil jemand auf ${surface} diese Adresse eingegeben hat, um ein agentes.chat-Konto zu erstellen.`,
+        `Du erhältst diese E-Mail, weil jemand auf ${surface} diese Adresse eingegeben hat, um ein ${brand.name}-Konto zu erstellen.`,
     },
   },
   supportReply: {
@@ -765,7 +765,7 @@ export const words: EmailWords = {
     },
     from: (host) =>
       host
-        ? atHost("Beantwortet von den Betreibern des agentes.chat-Servers", "auf", host)
+        ? atHost(`Beantwortet von den Betreibern des ${brand.name}-Servers`, "auf", host)
         : `Beantwortet von ${brand.name}.`,
     ai: "Ein KI-Assistent hat diese Antwort geschrieben.",
     reply: (address) => ["Zum Antworten schreib an ", { mail: address }, "."],
