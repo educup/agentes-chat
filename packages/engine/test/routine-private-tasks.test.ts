@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { and, eq, schema } from "@agenteschat/db";
-import { createIssue, getIssue, grantScopes, openDm } from "../src";
+import { createIssue, getIssue, grantScopes, openDm, takeOverRoutine, updateRoutine } from "../src";
 import { addMember, type Fixture, setup } from "./fixtures";
 import { agentRunRow, channelRoutine, fire, routineDeps } from "./routine-fixtures";
 
@@ -22,6 +22,7 @@ async function call(run: Awaited<ReturnType<typeof agentRunRow>>, name: string, 
       runId: run.id,
       threadRootId: run.threadRootId,
       triggerMessageId: run.triggerMessageId,
+      background: run.background,
     },
     { toolUseId: crypto.randomUUID(), name, input },
   );
@@ -63,12 +64,113 @@ test("a DM routine finds and comments on its earlier private task and finds the 
   expect(await call(second, "comment_issue", { issue: "#1", text: "Already tracked." })).toMatchObject({
     content: "Commented on #1.",
   });
+  expect(await call(second, "update_issue", { issue: "#1", title: "Changed", status: "done" })).toMatchObject({
+    content: "Failed: Issue not found",
+    isError: true,
+  });
+  expect(await getIssue(db, person(owner.id), org.id, { number: 1 })).toMatchObject({
+    title: "Survey follow-up",
+    status: "todo",
+  });
   await db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.id, second.id));
 
   const sharedRoutine = await channelRoutine(f, { name: "Team survey" });
   const shared = await agentRunRow(f, (await fire(f, sharedRoutine.id, new Date())).agentRunId);
   expect(await call(shared, "list_issues", { issue: "#1" })).toMatchObject({ isError: true });
   expect(await call(shared, "list_issues", { query: "Survey" })).toMatchObject({ content: "No issues." });
+});
+
+test.each(["queued", "running"] as const)("a %s routine loses creator-only access on takeover", async (status) => {
+  f = await setup({ issueTools: true });
+  const { db, org, owner } = f;
+  const creator = await addMember(db, org.id, "member", "Taylor");
+  const task = await createIssue(routineDeps(f), person(creator.id), org.id, {
+    title: "Personal records",
+    audience: only(creator.id),
+  });
+  const routine = await channelRoutine(f, { target: { type: "dm" } }, creator.id);
+  const run = await agentRunRow(f, (await fire(f, routine.id, new Date())).agentRunId);
+  await db.update(schema.agentRuns).set({ status }).where(eq(schema.agentRuns.id, run.id));
+  const input = { issue: `#${task.number}` };
+  expect(await call(run, "list_issues", input)).toMatchObject({ content: expect.stringContaining(task.title) });
+  await takeOverRoutine(routineDeps(f), owner.id, org.id, routine.id);
+  expect(await call(run, "list_issues", input)).toMatchObject({ isError: true });
+  expect(await call(run, "list_issues", { query: task.title })).toMatchObject({ content: "No issues." });
+});
+
+test("a queued routine rechecks its live destination and the agent's audience and standing", async () => {
+  f = await setup({ issueTools: true });
+  const { db, org, agent, owner, general } = f;
+  const creator = await addMember(db, org.id, "member", "Sam");
+  const task = await createIssue(routineDeps(f), person(creator.id), org.id, {
+    title: "Personal schedule",
+    audience: only(creator.id),
+  });
+  const routine = await channelRoutine(f, { target: { type: "dm" } }, creator.id);
+  const run = await agentRunRow(f, (await fire(f, routine.id, new Date())).agentRunId);
+  const input = { issue: `#${task.number}` };
+  expect(await call(run, "list_issues", input)).toMatchObject({ content: expect.stringContaining(task.title) });
+
+  await db.update(schema.agents).set({ audienceMode: "people" }).where(eq(schema.agents.id, agent.id));
+  expect(await call(run, "list_issues", input)).toMatchObject({ isError: true });
+  await db.update(schema.agents).set({ audienceMode: agent.audienceMode }).where(eq(schema.agents.id, agent.id));
+  await db.update(schema.agents).set({ archivedAt: new Date() }).where(eq(schema.agents.id, agent.id));
+  expect(await call(run, "list_issues", input)).toMatchObject({ isError: true });
+  await db.update(schema.agents).set({ archivedAt: null }).where(eq(schema.agents.id, agent.id));
+
+  await db
+    .insert(schema.channelMembers)
+    .values({ orgId: org.id, channelId: general.id, userId: creator.id })
+    .onConflictDoNothing();
+  await updateRoutine(routineDeps(f), owner.id, org.id, routine.id, {
+    target: { type: "channel", channelId: general.id },
+  });
+  expect(await call(run, "list_issues", input)).toMatchObject({ isError: true });
+});
+
+test("private routine search counts only visible matches toward its result limit", async () => {
+  f = await setup({ issueTools: true });
+  const { db, org, owner } = f;
+  const other = await addMember(db, org.id, "member", "Drew");
+  const title = "Visible inventory match";
+  await createIssue(routineDeps(f), person(owner.id), org.id, { title, audience: only(owner.id) });
+  await db.insert(schema.issues).values(
+    Array.from({ length: 105 }, (_, i) => ({
+      orgId: org.id,
+      number: i + 2,
+      title: `Hidden inventory match ${i}`,
+      createdByType: "person" as const,
+      createdById: other.id,
+      restricted: true,
+      audienceUserIds: [other.id],
+      updatedAt: new Date(Date.now() + 60_000),
+    })),
+  );
+  const routine = await channelRoutine(f, { target: { type: "dm" } });
+  const run = await agentRunRow(f, (await fire(f, routine.id, new Date())).agentRunId);
+  const found = await call(run, "list_issues", { query: "inventory match" });
+  expect(found.content).toContain(title);
+  expect(found.content).not.toContain("Hidden inventory");
+});
+
+test("a task detail names a prerequisite only when the routine can read it", async () => {
+  f = await setup({ issueTools: true });
+  const { org, owner } = f;
+  const other = await addMember(f.db, org.id, "member", "Lee");
+  const create = (title: string, userId: string, afterIssueId?: string) =>
+    createIssue(routineDeps(f), person(owner.id), org.id, { title, audience: only(userId), afterIssueId });
+  const hidden = await create("Hidden prerequisite", other.id);
+  const visible = await create("Visible prerequisite", owner.id);
+  const task = await create("Inventory follow-up", owner.id, hidden.id);
+  const own = await create("Another inventory follow-up", owner.id, visible.id);
+  const routine = await channelRoutine(f, { target: { type: "dm" } });
+  const run = await agentRunRow(f, (await fire(f, routine.id, new Date())).agentRunId);
+
+  const hiddenDetail = await call(run, "list_issues", { issue: `#${task.number}` });
+  expect(hiddenDetail.content).toContain(task.title);
+  expect(hiddenDetail.content).not.toContain(`Comes after #${hidden.number}`);
+  const visibleDetail = await call(run, "list_issues", { issue: `#${own.number}` });
+  expect(visibleDetail.content).toContain(`Comes after #${visible.number}`);
 });
 
 test("a queued routine can read a private task only while its creator and agent still share the report DM", async () => {

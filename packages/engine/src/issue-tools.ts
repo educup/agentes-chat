@@ -6,11 +6,13 @@ import { type ArtifactDeps, fileRefOf, shareArtifact } from "./artifacts";
 import { canTalkTo, speakerFor } from "./audience";
 import { UUID } from "./authority";
 import { callableAgents, notCallableText } from "./brakes";
+import { NotFoundError } from "./errors";
 import { projectByName } from "./issue-projects";
 import {
   askAgentToImplement,
   commentIssue,
   createIssue,
+  findVisible,
   getIssue,
   type IssueActor,
   type IssueDeps,
@@ -134,6 +136,14 @@ async function handOverLine(deps: IssueDeps, ctx: ToolContext, i: IssueView, add
 
 async function describeIssue(deps: IssueDeps, ctx: ToolContext, i: IssueView) {
   const criteria = i.criteria.map((c, k) => `${k + 1}. [${c.done ? "x" : " "}] ${c.text}`).join("\n");
+  const after = i.after
+    ? await findVisible(deps.db, actorOf(ctx), ctx.orgId, { id: i.after.id }, "routine_lookup_or_comment").catch(
+        (error: unknown) => {
+          if (error instanceof NotFoundError) return null;
+          throw error;
+        },
+      )
+    : null;
   return [
     await lineOf(deps, ctx, i),
     `Priority: ${i.priority}${i.dueDate ? ` · due ${i.dueDate}` : ""}${i.labels.length ? ` · ${i.labels.join(", ")}` : ""}${i.project ? ` · project ${i.project.name}` : ""}`,
@@ -143,9 +153,7 @@ async function describeIssue(deps: IssueDeps, ctx: ToolContext, i: IssueView) {
     criteria ? `Acceptance criteria:\n${criteria}` : "",
     i.pullRequests.length ? `PRs: ${i.pullRequests.map((p) => p.url).join(", ")}` : "",
     i.githubUrl ? `GitHub: ${i.githubUrl}` : "",
-    i.after
-      ? `Comes after #${i.after.number} (${i.after.status}): its agent starts on its own when that one is done.`
-      : "",
+    after ? `Comes after #${after.number} (${after.status}): its agent starts on its own when that one is done.` : "",
   ]
     .filter(Boolean)
     .join("\n");
@@ -170,8 +178,8 @@ const issueKey = (ref: string) => {
   return n ? { number: Number(n[1]) } : { id: ref.trim() };
 };
 
-async function find(deps: IssueDeps, ctx: ToolContext, ref: string) {
-  return getIssue(deps.db, actorOf(ctx), ctx.orgId, issueKey(ref));
+async function find(deps: IssueDeps, ctx: ToolContext, ref: string, access?: "routine_lookup_or_comment") {
+  return getIssue(deps.db, actorOf(ctx), ctx.orgId, issueKey(ref), access);
 }
 
 /** `assignees` as given: the whole list in its order, or undefined when left out. An empty list is nobody. */
@@ -492,7 +500,13 @@ export function createIssueToolSource(deps: ArtifactDeps): ToolSource {
         try {
           if (await rightHandAway(ctx)) return ONLY_IN_DM;
           if (str(input.issue))
-            return { content: await describeIssue(deps, ctx, await find(deps, ctx, str(input.issue))) };
+            return {
+              content: await describeIssue(
+                deps,
+                ctx,
+                await find(deps, ctx, str(input.issue), "routine_lookup_or_comment"),
+              ),
+            };
           const reader = await rightHandReader(ctx);
           const list = await listIssues(
             deps.db,
@@ -778,13 +792,15 @@ export function createIssueToolSource(deps: ArtifactDeps): ToolSource {
           const reader = await rightHandReader(ctx);
           if (reader)
             await getIssue(deps.db, { type: "person", userId: reader }, ctx.orgId, issueKey(str(input.issue)));
-          const current = await find(deps, ctx, str(input.issue));
+          const current = await find(deps, ctx, str(input.issue), "routine_lookup_or_comment");
           const files = await bringToTask(deps, ctx, current.id, givenFiles(input) ?? []);
           await commentIssue(deps, actorOf(ctx), ctx.orgId, current.id, str(input.text), {
             linkFileIds: files.brought,
           });
           const note =
-            files.brought.length || files.refused.length ? filesNote(await find(deps, ctx, current.id), files) : "";
+            files.brought.length || files.refused.length
+              ? filesNote(await find(deps, ctx, current.id, "routine_lookup_or_comment"), files)
+              : "";
           return {
             content: `Commented on #${current.number}.${note}`,
             data: { issue: { id: current.id, number: current.number } },
