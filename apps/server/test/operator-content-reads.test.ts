@@ -1100,9 +1100,16 @@ privacy(
       onLimit: "notify",
       warn: true,
     });
-    const report = async () =>
-      ((await (await operatorGet(`/jobs?orgId=${w.orgId}&summary=true`)).json()) as { counts: unknown }).counts;
-    const before = await report();
+    const limitJobCounts = async () => {
+      const response = await operatorGet(`/jobs?orgId=${w.orgId}&summary=true`);
+      expect(response.status).toBe(200);
+      const { counts } = (await response.json()) as { counts: { kind: string; status: string; jobs: number }[] };
+      // A pending job can become due between reads without changing the visible job counts.
+      return counts
+        .filter(({ kind }) => kind === "usage.person_limit" || kind === "push.send")
+        .map(({ kind, status, jobs }) => ({ kind, status, jobs }));
+    };
+    const before = await limitJobCounts();
     await addPersonSpend(db, { orgId: w.orgId, personId: recipient.id, amountNanoUsd: 25_000_000 });
     const [job] = await db
       .select()
@@ -1114,9 +1121,10 @@ privacy(
     const diagnostic = await operatorGet(`/jobs?orgId=${w.orgId}&kind=usage.person_limit`);
     expect(diagnostic.status).toBe(200);
     expect(await diagnostic.json()).toEqual({ jobs: [], next: null });
-    expect(await report()).toEqual(before);
+    const after = await limitJobCounts();
+    expect(after).toEqual(before);
     const inbox = await (await member(`/api/app/organizations/${w.orgId}/notifications`)).json();
-    compare(inbox, await report(), "usage_limit");
+    compare(inbox, after, "usage_limit");
   },
 );
 

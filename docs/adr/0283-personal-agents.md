@@ -470,6 +470,14 @@ The fifth round enumerated readers and gated each. Some readers are hard to enum
 - **One door for files.** `admitFile` admits a file to any agent's run, personal or shared, only where every run that produced it (versions, live document changes, and changes a compaction folded, kept in `live_docs.folded_run_ids`) fits, and absorbs what they carry. It replaces the personal-only version check.
 - **Learning.** A held run queues no learning and a queued one is refused when it runs. A memory made from a held run's steps (a source that names the run) reaches only a run it fits (`admitHeldItems`, `heldItemSql`).
 
+### Phase 2 review fixes, seventh round
+
+- **A held routine run's reports.** Its first report, an addition to the day's post, and the notice `wake_me` sends all carry the run's audience (`deliverRoutineReport`, audience lock first). The routine's record keeps none of its words: the summary stored with its report, a blocked report's, and its final text at the end are left empty. Its hand-off judgment is skipped.
+- **An allowlist for what stays in the row.** `held_meta_redacted` keeps a held message's meta structure and only allowlisted values: ids under `id`, `…Id` and `…Ids`, lower-case codes under a fixed set of enum keys, numbers under a fixed set of counters, and booleans. Everything else is dropped from the row and kept only in `message_held_text`: words, titles, file names, URLs and tool arguments, one word or many. The migration's backfill uses the same rule.
+- **MCP clients.** An app a person authorized, acting as that person (the apps MCP server, built only for a person's grant), reads held words as that person does: it is the person's own tool, and they read the conversation. An agent's identity never does: an external agent through `/mcp`, as itself, gets the empty body. A test covers each side.
+- **File search, for every agent.** `search_context` returns a file's title or excerpt only after `admitFile`, for shared agents as for personal ones, and the reading run absorbs it.
+- **What reached a run, as it reads now.** A message delivered to a run (its trigger, its inbox) is absorbed again as loaded when the run reads it, so a message extended with held words after it was queued narrows the run. A stored audience is never removed nor widened (`personal_agent.audience_kept`), which keeps a held message's storage consistent.
+
 ## Phase 4 as built (2026-12-09)
 
 Where this ADR left room, the fourth pull request (`feat(engine): personal external agents`, on this fork's `next` through `merge/personal-agents-core`) chose:
@@ -550,6 +558,6 @@ Where this ADR left room, the fourth pull request (`feat(engine): personal exter
 ### Phase 4 on phase 2's held-text store
 
 - **Held words come only through `admit.ts`.** On phase 2's sixth round a held message keeps no words on its row (`message_held_text`, its meta's free text blanked): an external agent's reads and wakes get none of them (a signal only, `admitHeld` with no reader), and phase 4 copies and relays nothing from a message's stored text (an answer is the consulted agent's own post, a question or note the asking run's own words).
-- **Sources survive the redaction.** `meta.consultation.origins` and `meta.origins` are ids, which the redaction keeps, so the run that takes a held copy still absorbs its sources (`run_provenance_of`), and a file's producers hand theirs to whoever reads it through `admitFile` (`absorbRuns` → `run_provenance_of_run`).
-- **Migration.** `0429_personal_external_agents` is generated again after phase 2's updated `0428`; phase 2's `0427` and `0428` snapshots lack core's `outbox.usage_deadline` (added by `0426`), which `0429`'s snapshot carries without adding the column again.
+- **Sources survive the redaction.** `meta.consultation.origins` and `meta.origins` hold ids under `channelId` and `messageId` (and `unknown: true`), which phase 2's allowlist (`held_meta_redacted`: ids under `…Id` keys, booleans) keeps, so the run that takes a held copy still absorbs its sources (`run_provenance_of`; a null `messageId` is dropped, which reads the same), and a file's producers hand theirs to whoever reads it through `admitFile` (`absorbRuns` → `run_provenance_of_run`).
+- **Migration.** `0429_personal_external_agents` is generated again on phase 2's regenerated `0427` and `0428` snapshots; it replaces only the provenance functions, none of which phase 2's later rounds changed.
 - **Locales.** EducUp Chat ships Spanish and English only (a separate change stops bundling the others), so phase 4 keeps its own wording in every locale, consistent with upstream, instead of trading clarity for the Russian bundle's bytes.

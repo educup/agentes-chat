@@ -1521,7 +1521,10 @@ async function takeOut(
         )
         .returning({ id: schema.agents.id });
       for (const a of unlisted) caches.agents.delete(`${orgId}:${a.id}`);
-      if (unlisted.length > 0) caches.agents.delete(`${orgId}:team`);
+      if (unlisted.length > 0) {
+        caches.agents.delete(`${orgId}:team`);
+        caches.agents.delete(`${orgId}:personal`);
+      }
       // Their AI apps and personal tokens here stop now (ADR 0119).
       await revokeMemberApps(tx, orgId, targetUserId);
       // Their personal Vault goes with them, and they leave the team items' audiences (ADR 0144 §2). A personal
@@ -1628,7 +1631,10 @@ async function takeOut(
     handed.map((a) => a.id),
   );
   await wakeAgentsBrainWaits({ db, pubsub: options.pubsub }, orgId, toApi);
-  if (handed.length) caches.agents.delete(`${orgId}:team`);
+  if (handed.length) {
+    caches.agents.delete(`${orgId}:team`);
+    caches.agents.delete(`${orgId}:personal`);
+  }
   if (heir && handed.length) {
     const { handOver } = await import("./agents");
     for (const agent of handed) {

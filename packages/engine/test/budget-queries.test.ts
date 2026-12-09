@@ -79,7 +79,7 @@ async function mentionRun(options: { askAgent?: boolean; sayNow?: boolean } = {}
   return { beforeModel, total: p.total.queries, runId: p.runId };
 }
 
-test("claim → model request stays within 20 statements; a whole mention run within 42", async () => {
+test("claim → model request stays within 20 statements; a whole mention run within 43", async () => {
   const run = await mentionRun();
   // 11 since every agent has a budget (ADR 0026): the call always reserves (one statement on the fast path).
   // 12 since the run stores the brain it runs with (ADR 0053 §10).
@@ -110,10 +110,12 @@ test("claim → model request stays within 20 statements; a whole mention run wi
   // statement, so a message read mid-turn is never lost.
   // 41 with the notebook read before the model call above.
   // 42 with the code sessions read before the model call above.
-  expect(run.total).toBeLessThanOrEqual(42);
+  // 43 since the reply's delivery reads the run's kept audience once (ADR 0283 §5): the engine's own check at the
+  // chokepoint, shared by its lock, its refusal and the audience stored with the message.
+  expect(run.total).toBeLessThanOrEqual(43);
 });
 
-test("with tools, as every production run has them (find_agent among them): within 27 before the model call, 49 in all", async () => {
+test("with tools, as every production run has them (find_agent among them): within 27 before the model call, 50 in all", async () => {
   const run = await mentionRun({ askAgent: true, sayNow: true });
   // 4 more, all for the tool list and the prompt: who is behind the run (2, the Tool Gateway's policy), the connectors
   // it lacks (1) and whether the person may talk to agents ("# Your team", 1, beside the context's other reads).
@@ -140,7 +142,8 @@ test("with tools, as every production run has them (find_agent among them): with
   // 47 with the notebook read before the model call above.
   // 48 with the code sessions read before the model call above.
   // 49 with the plugins read before the model call above.
-  expect(run.total).toBeLessThanOrEqual(49);
+  // 50 with the reply's one read of the run's kept audience (ADR 0283 §5), as above.
+  expect(run.total).toBeLessThanOrEqual(50);
 });
 
 test("the run keeps its stage profile in its own column, for the operator's analytics, and adds no step", async () => {
@@ -183,7 +186,7 @@ test("WAKE_AT_RUN_START: the mention run keeps its budget, and an agent on the A
   setWakeAtRunStart(true);
   const run = await mentionRun();
   expect(run.beforeModel).toBeLessThanOrEqual(20);
-  expect(run.total).toBeLessThanOrEqual(42);
+  expect(run.total).toBeLessThanOrEqual(43);
   // The posts above left the agent and the standing in the caches: its run asks no computer, and reads nothing.
   const { queries } = await countQueries(() => wakeForRuns(f.db, f.org.id, [f.agent.id]));
   expect(queries).toBe(0);

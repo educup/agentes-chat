@@ -614,6 +614,7 @@ export async function createAgent(
   }
   await tellCededHandles({ db, pubsub: options.pubsub }, orgId, ceded);
   caches.agents.delete(`${orgId}:team`);
+  caches.agents.delete(`${orgId}:personal`);
   agent = await moveOwnLearned(db, actorId, agent, options.pubsub);
   await publishAgentsChanged(options.pubsub, orgId, agent);
   // Product analytics: from an agent's card or by a person, and the ready-made role it started from, if any.
@@ -901,6 +902,7 @@ export async function updateAgent(
   if (input.instructions !== undefined) agent = await moveOwnLearned(db, actorId, agent, options.pubsub);
   caches.agents.delete(`${orgId}:${agentId}`);
   caches.agents.delete(`${orgId}:team`);
+  caches.agents.delete(`${orgId}:personal`);
   if (before && (before.ownerUserId !== agent.ownerUserId || before.ownerRoleId !== agent.ownerRoleId)) {
     // What its old owner approved for good was theirs to decide: the new owner is asked again.
     await dropAgentRules(db, orgId, [agentId], { type: "person", id: actorId });
@@ -1050,6 +1052,7 @@ export async function editAgent(
 function forgetAgentCaches(orgId: string, agentId: string) {
   caches.agents.delete(`${orgId}:${agentId}`);
   caches.agents.delete(`${orgId}:team`);
+  caches.agents.delete(`${orgId}:personal`);
   caches.agents.delete(`${orgId}:archived`);
   caches.agents.delete(`${orgId}:old-handles`);
   caches.channelMembers.deletePrefix(`${orgId}:`);

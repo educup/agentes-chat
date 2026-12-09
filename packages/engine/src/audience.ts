@@ -981,6 +981,7 @@ export async function setAgentAudience(
   if (!updated) throw new NotFoundError("Agent not found");
   caches.agents.delete(`${orgId}:${agentId}`);
   caches.agents.delete(`${orgId}:team`);
+  caches.agents.delete(`${orgId}:personal`);
   return updated;
 }
 
@@ -1071,5 +1072,6 @@ export async function setAgentEditors(
   if (!updated) throw new NotFoundError("Agent not found");
   caches.agents.delete(`${orgId}:${agentId}`);
   caches.agents.delete(`${orgId}:team`);
+  caches.agents.delete(`${orgId}:personal`);
   return updated;
 }

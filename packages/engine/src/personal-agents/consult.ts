@@ -1,5 +1,6 @@
 import { and, type Executor, eq, isNull, ne, rowsOf, schema, sql } from "@agenteschat/db";
 import { currentHandles } from "../agents";
+import { caches } from "../cache";
 
 const { agents } = schema;
 
@@ -65,10 +66,38 @@ export async function ownersAgents(db: Executor, orgId: string, owner: string, e
     .orderBy(agents.createdAt);
 }
 
+/**
+ * The workspace's active personal agents, through the per-process agent cache like `loadTeam` (its key is dropped with
+ * the team's, `forgetTeam`): a run's prompt names its person's own agents without a statement of its own. What they may
+ * be asked is checked fresh when they are (`ownersAgentByHandle`).
+ */
+const personalRoster = (db: Executor, orgId: string) =>
+  caches.agents.getOrLoad(`${orgId}:personal`, () =>
+    db
+      .select({
+        id: agents.id,
+        name: agents.name,
+        handle: agents.handle,
+        role: agents.role,
+        ownerUserId: agents.ownerUserId,
+      })
+      .from(agents)
+      .where(
+        and(
+          eq(agents.orgId, orgId),
+          eq(agents.scope, "personal"),
+          isNull(agents.archivedAt),
+          isNull(agents.deletedAt),
+          isNull(agents.adminHoldAt),
+        ),
+      )
+      .orderBy(agents.createdAt),
+  ) as Promise<{ id: string; name: string; handle: string; role: string; ownerUserId: string | null }[]>;
+
 /** The team prompt's lines for the person's own agents (`ownersAgents`), or "" when they have none. */
 export async function ownersAgentsPrompt(db: Executor, orgId: string, owner: string | null, agentId: string) {
   if (!owner) return "";
-  const own = await ownersAgents(db, orgId, owner, agentId);
+  const own = (await personalRoster(db, orgId)).filter((a) => a.ownerUserId === owner && a.id !== agentId);
   if (own.length === 0) return "";
   return [
     "# The personal agents of the person you work for",

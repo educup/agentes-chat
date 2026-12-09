@@ -1720,7 +1720,10 @@ export async function setAgentBrain(
     return { row, released };
   });
   caches.agents.delete(`${orgId}:${agentId}`);
-  if (audience) caches.agents.delete(`${orgId}:team`);
+  if (audience) {
+    caches.agents.delete(`${orgId}:team`);
+    caches.agents.delete(`${orgId}:personal`);
+  }
   forgetAgents(orgId, released);
   await wakeAgentsBrainWaits(deps, orgId, released);
   // Another model chosen: the note that its model left its plan's list is done.

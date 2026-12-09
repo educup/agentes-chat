@@ -65,7 +65,7 @@ import type { ConsultationOrigin } from "../src/consultation-origins";
 import { lockAudience } from "../src/consultation-origins";
 import { enqueueRunJob } from "../src/mission-runs";
 import type { OutboxJob } from "../src/outbox";
-import { admitFile } from "../src/personal-agents/admit";
+import { admitFile, admitHeldMessages } from "../src/personal-agents/admit";
 import { absorb } from "../src/personal-agents/provenance";
 import { audienceOfAnchors } from "../src/personal-agents/reach";
 import { settleReach } from "../src/reach";
@@ -2491,6 +2491,24 @@ describe("sources on phase 2's held-text store (ADR 0283 §13, phase 2 round 6)"
     });
     const reader = await runIn(f.general.id, "@dev what does the plan say?");
     expect(await admitFile(f.db, f.org.id, reader.id, file.id)).toBe(true);
+    const after = await runRow(reader.id);
+    expect((after.absorbedOrigins ?? []).map((o) => o.channelId)).toContain(financeId);
+    expect((await externalOrigins(f.db, after, grok)).readable).toBe(false);
+  });
+
+  test("a message read from a conversation's history hands its sources to the run that reads it (`admitHeld`)", async () => {
+    f = await setup();
+    const { grok, financeId } = await financeWorld();
+    // An answer delivered as a notice in #general, carrying where its words came from (#finance); held to nobody.
+    const notice = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "agent", agentId: f.agent.id, runId: null, hop: 1, stretchId: null },
+      body: "the sheet says 42",
+      meta: { origins: [{ channelId: financeId, messageId: null }] },
+    });
+    const reader = await runIn(f.general.id, "@dev what did it say?");
+    expect((await admitHeldMessages(f.db, f.org.id, reader.id, [notice.id])).has(notice.id)).toBe(true);
     const after = await runRow(reader.id);
     expect((after.absorbedOrigins ?? []).map((o) => o.channelId)).toContain(financeId);
     expect((await externalOrigins(f.db, after, grok)).readable).toBe(false);

@@ -2102,8 +2102,10 @@ async function executeRunInner(
   }
   // A personal agent's audience is taken as it starts, before anything is read for it, never wider than what it kept
   // (ADR 0283 §5), and it answers only where its owner may post, to that audience (§7).
-  await ensurePersonalAudience(db, run);
-  const postRefusal = await personalPostRefusal(db, run);
+  // Read from the process's agent cache, which the run reads below anyway: a workspace agent's run pays nothing here.
+  const personalRun = (await getAgentCached(db, run.orgId, run.agentId))?.scope === "personal";
+  if (personalRun) await ensurePersonalAudience(db, run);
+  const postRefusal = personalRun ? await personalPostRefusal(db, run) : null;
   if (postRefusal) {
     return fail(postRefusal instanceof PersonalAudienceChangedError ? PERSONAL_AUDIENCE_CHANGED : postRefusal.message);
   }

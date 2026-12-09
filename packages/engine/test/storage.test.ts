@@ -463,9 +463,15 @@ describe("org storage", () => {
     expect((await purges()).find((j) => j.status === "done")?.attempts).toBe(9);
     expect(filesOf(f.org.id)).toEqual([]);
 
-    // An agent's upload under way: the file is stored, then its row is refused (the workspace is gone).
+    // An agent's upload under way: the file is stored, then its row is refused (the workspace is gone). Its write
+    // deletes the bytes it stored (ADR 0283 §5); when that fails too, the purge's next pass takes them.
     const agent = { type: "agent" as const, agentId: f.agent.id, channelId: f.general.id };
+    const working = f.platformBlobs.delete;
+    f.platformBlobs.delete = async () => {
+      throw new Error("storage unreachable");
+    };
     await expect(createArtifact(f.artifactDeps, agent, f.org.id, doc("Late"))).rejects.toThrow();
+    f.platformBlobs.delete = working;
     expect(filesOf(f.org.id)).toHaveLength(1);
     await runUntil(t0 + 2 * DAY);
     expect(filesOf(f.org.id)).toEqual([]);
