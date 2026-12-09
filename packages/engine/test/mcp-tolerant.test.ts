@@ -175,8 +175,7 @@ test("the process reserves response memory before opening sessions and releases 
   const failed = openMcpSession(() => {
     opened.push("failed");
     throw new Error("could not initialize");
-  });
-  const failedCheck = expect(failed).rejects.toThrow("could not initialize");
+  }).catch((error: unknown) => error);
   const next = openMcpSession(async () => {
     opened.push("next");
     return over(chattyServer());
@@ -184,7 +183,7 @@ test("the process reserves response memory before opening sessions and releases 
   try {
     expect(opened).toEqual([]);
     await first.close();
-    await failedCheck;
+    expect(await failed).toHaveProperty("message", "could not initialize");
     const admitted = await next;
     expect(opened).toEqual(["failed", "next"]);
     expect(await admitted.listTools()).toHaveLength(2);
