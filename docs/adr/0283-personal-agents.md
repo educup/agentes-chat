@@ -312,7 +312,10 @@ The apps' pull request (`feat(web,mobile): personal agents`), on top of phase 1,
 ### Phase 3 review
 
 - **Memory is its owner's alone.** The server side is phase 1's ("Personal activity boundaries" above); the apps hide someone else's personal agent's Memory page, tab, menu entry and rows from anyone but its owner, admins included (`readsMemoryOf`).
-- **A ceded handle is kept for rendering.** `cedePersonalHandles` now keeps the lost handle among the agent's `previous_handles`, and `GET …/agents` sends a personal agent's previous handles whole, so an old `@dot` renders as the personal agent its message stored. It never resolves while the shared namespace holds it (`ownOldHandles`, `loadOldHandles`): this reverses §3's "no previous_handles entry" for rendering only.
+- **A ceded handle renders as its old owner.** The apps read a personal agent's `cededHandles` (the server's `ceded_handles`, phase 1's to send, never in `previous_handles`, which the Git proxy and live lookup read as authority) only through a message's stored ids (`mentionTarget`); an `@` a message stored as an agent's is never a mention of its reader (`mentionsReader` with the directory, the phone's chip colour).
 - **Its AI.** Its picker lists its owner's own plans and "A do workspace", never someone else's account; "Quem pensa" offers no "add a key" for it; a plan that fails to set after it is made is said, with "Tentar de novo" setting only its AI. That its setup never becomes the workspace's is phase 1's (`rememberAgentSetup` callers).
 - **Older servers.** The phone's `/new-agent/personal` shows its form only once the server answered `api` 3 or later (`personalFormState`); until then its rows' shape, and on an older server words saying it can't.
 - **Names.** `agentGrammar` reads gender from the name without its "(de Ana)"; the profile card's title and the phone's receipts show the label.
+- **What an admin doesn't see on someone else's personal agent (phone).** Its run calendar and its approvals for good stay its owner's, as its memory (`personalProfileParts`).
+- **No workspace key for a personal agent anywhere.** Connect an AI, opened while making one (`personal: true`) or for one, offers no API key on web or phone (`mayAddKeyFor`).
+- **Search** names an agent author by the directory (`searchAuthorName`), so someone else's personal agent reads "Dot (de Ana)".
