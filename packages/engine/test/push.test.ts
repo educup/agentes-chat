@@ -26,6 +26,7 @@ import {
   listPushDevices,
   markChannelRead,
   markNotificationRead,
+  type NotificationView,
   noticeCategoryOf,
   noticePrefsOf,
   noticePrefsView,
@@ -471,11 +472,17 @@ describe("push delivery", () => {
     await setNoticePref(f.db, f.org.id, bia.id, "mentionsAndRequestsOnly", true);
 
     const dm = await openDm(f.db, f.owner.id, f.org.id, { userId: bia.id });
-    await postPersonMessage(deps(), f.owner.id, f.org.id, dm.id, { body: "Daily update" });
-    await postPersonMessage(deps(), f.owner.id, f.org.id, dm.id, { body: "Example `@bia`" });
-    await postPersonMessage(deps(), f.owner.id, f.org.id, dm.id, { body: "> @bia quoted" });
-    await postPersonMessage(deps(), f.owner.id, f.org.id, dm.id, { body: "“@bia”" });
-    await postPersonMessage(deps(), f.owner.id, f.org.id, dm.id, { body: "@bia could you review?" });
+    const dmAlerts: [string, boolean][] = [];
+    for (const [body, alert] of [
+      ["Daily update", false],
+      ["Example `@bia`", false],
+      ["> @bia quoted", false],
+      ["“@bia”", false],
+      ["@bia could you review?", true],
+    ] as const) {
+      const message = await postPersonMessage(deps(), f.owner.id, f.org.id, dm.id, { body });
+      dmAlerts.push([message.id, alert]);
+    }
     await postPersonMessage(deps(), f.owner.id, f.org.id, f.general.id, { body: "@bia please review" });
     await notify(deps(), { ...base, kind: "agent_question", waiting: true, groupKey: "question:one" });
     await notify(deps(), { ...base, kind: "routine_failed", groupKey: "routine:one" });
@@ -485,17 +492,17 @@ describe("push delivery", () => {
     expect(push.sent.map((notice) => notice.data?.kind).sort()).toEqual(["agent_question", "dm", "mention"]);
     const live = events
       .filter((e) => e.type === "notification.upserted")
-      .map((e) => [(e.notification as { kind: string }).kind, e.alert] as const);
-    expect(live).toContainEqual(["routine_failed", false]);
-    expect(live.filter(([kind]) => kind === "dm")).toEqual([
-      ["dm", false],
-      ["dm", false],
-      ["dm", false],
-      ["dm", false],
-      ["dm", true],
-    ]);
-    expect(live).toContainEqual(["agent_question", true]);
-    expect(live).toContainEqual(["mention", true]);
+      .map((e) => [e.notification as NotificationView, e.alert] as const);
+    const kinds = live.map(([notice, alert]) => [notice.kind, alert]);
+    expect(kinds).toContainEqual(["routine_failed", false]);
+    expect(kinds).toContainEqual(["agent_question", true]);
+    expect(kinds).toContainEqual(["mention", true]);
+    expect(
+      live
+        .filter(([notice]) => notice.kind === "dm")
+        .map(([notice, alert]) => [notice.source.messageId, alert])
+        .sort(),
+    ).toEqual(dmAlerts.sort());
     const rows = await f.db.select().from(schema.notifications).where(eq(schema.notifications.userId, bia.id));
     expect(rows.map((row) => row.kind).sort()).toEqual([
       "agent_question",
