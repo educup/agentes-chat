@@ -980,6 +980,34 @@ export const NETWORK_ENV = [
   "NODE_TLS_REJECT_UNAUTHORIZED",
 ] as const;
 
+/** The system's bundle of trusted certificates, first one found (where Go's crypto/x509 looks on Linux and macOS). */
+const SYSTEM_CA_FILES = [
+  "/etc/ssl/certs/ca-certificates.crt", // Debian, Ubuntu, Arch, Gentoo
+  "/etc/pki/tls/certs/ca-bundle.crt", // Fedora, RHEL
+  "/etc/ssl/ca-bundle.pem", // openSUSE
+  "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem", // CentOS, RHEL 7+
+  "/etc/ssl/cert.pem", // Alpine, macOS
+];
+
+/** The system's folder of hashed certificates, first one found. */
+const SYSTEM_CA_DIRS = ["/etc/ssl/certs", "/etc/pki/tls/certs"];
+
+/**
+ * `SSL_CERT_FILE` and `SSL_CERT_DIR` naming the system's own trusted certificates, for a pinned env without the
+ * runner's own. Not "": OpenSSL takes an empty value as a file or folder to load, finds no certificate there and trusts
+ * nothing, so every Python (urllib, requests' fallback) or other OpenSSL client in the agent's shell failed
+ * verification. "" only where the system has none of these (Windows). `exists`: for tests.
+ */
+export function systemCaEnv(exists: (file: string) => boolean = existsSync) {
+  if (process.platform === "win32") return { SSL_CERT_FILE: "", SSL_CERT_DIR: "" };
+  return {
+    SSL_CERT_FILE: SYSTEM_CA_FILES.find((f) => exists(f)) ?? "",
+    SSL_CERT_DIR: SYSTEM_CA_DIRS.find((d) => exists(d)) ?? "",
+  };
+}
+
+let systemCa: ReturnType<typeof systemCaEnv> | undefined;
+
 /** Claude Code's switches to another company's cloud. */
 const CLOUD_ENV = ["CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"] as const;
 
@@ -994,7 +1022,7 @@ export const ACCOUNT_TRANSCRIPT_DAYS = 14;
 /**
  * The `env` of a Claude Code turn's or task's own `--settings`, which outranks the project's settings (the agent
  * can write those, and a cloned repo can bring them): the endpoint (the plan's, else Anthropic's), no other
- * cloud, and the runner's own proxies and certificates (or none), so the sign-in or key goes nowhere else;
+ * cloud, and the runner's own proxies and certificates (or none; system CAs), so the sign-in or key goes nowhere else;
  * for a plan, what each model alias runs. The key itself stays in the process env (the CLI doesn't sign in
  * with one given only here). `own` (the computer's own sign-in): the endpoint and cloud the runner itself
  * runs with, whatever its owner set there, still out of a project's reach.
@@ -1011,8 +1039,9 @@ export function accountSettingsEnv(
   for (const k of CLOUD_ENV) env[k] = own ? (runner[k] ?? "") : "";
   // ADR 0237: a borrowing computer's proxy, for the CLI's own commands; its endpoint keeps the computer's own way.
   const endpoint = URL.parse(env.ANTHROPIC_BASE_URL ?? "")?.hostname;
-  const proxy = egressProxyEnv(endpoint ? [endpoint] : []);
-  for (const k of NETWORK_ENV) env[k] = runner[k] ?? proxy[k] ?? "";
+  systemCa ??= systemCaEnv();
+  const network: Record<string, string> = { ...systemCa, ...egressProxyEnv(endpoint ? [endpoint] : []) };
+  for (const k of NETWORK_ENV) env[k] = runner[k] ?? network[k] ?? "";
   if (!plan) {
     // The computer's own API key on Anthropic's API: its conversation stays cached for an hour between messages, as a
     // subscription's does by default (Claude Code 2.1.242 and later read it), unless its owner chose a TTL.
