@@ -1191,6 +1191,7 @@ export const featureKeysPtBR = {
       vault: "senhas, chaves, logins, segredos",
       access: "permissões, acesso dos agentes",
       apps: "apps de IA, MCP",
+      external: "agentes externos, ChatGPT, Grok, webhook",
       computers: "dispositivos, máquinas, computador, celular",
       storage: "arquivos, S3, armazenamento",
       import: "exportar, importar, migrar",

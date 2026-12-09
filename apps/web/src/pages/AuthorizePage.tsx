@@ -207,7 +207,10 @@ function ConsentForm({
   consent: AppConsent;
   busy: boolean;
   inlineError: "workspace_paused" | "not_member" | null;
-  onDecide: (input: { decision: "allow" | "deny"; orgId?: string; access?: AppAccess }, app: string) => void;
+  onDecide: (
+    input: { decision: "allow" | "deny"; orgId?: string; access?: AppAccess; agentId?: string },
+    app: string,
+  ) => void;
   onPick: () => void;
 }) {
   const auth = useAuth();
@@ -216,6 +219,8 @@ function ConsentForm({
   const client = consent.request.client;
   const [orgId, setOrgId] = useState(() => defaultWorkspace(consent));
   const [access, setAccess] = useState<AppAccess>(() => requestedAccess(consent));
+  // Connect as an external agent of the workspace (ADR 0281) instead of as the person: "" is the person.
+  const [asAgent, setAsAgent] = useState("");
   const name = appName(client.name);
   const app = shownName(t, client);
   const bold =
@@ -227,7 +232,11 @@ function ConsentForm({
           ? t("apps.consent.thisComputer")
           : "Cursor";
   const canWrite = consent.request.access.requested.includes("write");
-  const canManage = consent.request.access.requested.includes("manage");
+  const externals = consent.workspaces.find((w) => w.id === orgId)?.externalAgents ?? [];
+  const agent = externals.find((a) => a.id === asAgent) ?? null;
+  // An agent's connection reads and posts as it, never more (the server caps it at write too).
+  const canManage = consent.request.access.requested.includes("manage") && !agent;
+  const shownAccess: AppAccess = agent && access === "manage" ? "write" : access;
   const only = consent.workspaces.length === 1 ? consent.workspaces[0] : null;
   // Every workspace paused (on hold until billing is paid, say): Permitir can't be pressed, so the page says why.
   const nonePickable = !defaultWorkspace(consent);
@@ -241,7 +250,8 @@ function ConsentForm({
         className="consent"
         onSubmit={(e) => {
           e.preventDefault();
-          if (orgId && !busy) onDecide({ decision: "allow", orgId, access }, app);
+          if (orgId && !busy)
+            onDecide({ decision: "allow", orgId, access: shownAccess, ...(agent ? { agentId: agent.id } : {}) }, app);
         }}
       >
         <Locked when={busy}>
@@ -303,6 +313,7 @@ function ConsentForm({
                 value={orgId}
                 onValueChange={(v) => {
                   setOrgId(v);
+                  setAsAgent("");
                   onPick();
                 }}
                 options={consent.workspaces.map((w) => ({
@@ -315,6 +326,26 @@ function ConsentForm({
               />
             </Field>
           )}
+          {externals.length > 0 && (
+            <Field
+              label={t("apps.consent.as")}
+              id="consent-as"
+              hint={{ name: t("apps.consent.as"), text: t("apps.consent.asHelp") }}
+            >
+              <Select
+                value={asAgent || "me"}
+                onValueChange={(v) => setAsAgent(v === "me" ? "" : v)}
+                options={[
+                  { value: "me", label: t("apps.consent.asMe", { name: consent.account.name }) },
+                  ...externals.map((a) => ({
+                    value: a.id,
+                    label: t("apps.consent.asAgent", { name: a.name, handle: a.handle }),
+                  })),
+                ]}
+              />
+            </Field>
+          )}
+          {agent && <Alert tone="neutral">{t("apps.consent.asAgentNote", { name: agent.name })}</Alert>}
           {inlineError && <Alert>{t(`apps.consent.error.${inlineError}`)}</Alert>}
           {!inlineError && nonePickable && (
             <Alert>
@@ -334,7 +365,7 @@ function ConsentForm({
             </span>
             <OptionList
               aria-labelledby="consent-access"
-              value={access}
+              value={shownAccess}
               onValueChange={setAccess}
               options={[
                 ...(canManage
@@ -367,13 +398,13 @@ function ConsentForm({
                   <Icon name="check" size={16} />
                   <span>{t("apps.consent.canSee")}</span>
                 </li>
-                {access !== "read" && (
+                {shownAccess !== "read" && (
                   <li className="ac-iconline">
                     <Icon name="check" size={16} />
                     <span>{t("apps.consent.canSend", { app })}</span>
                   </li>
                 )}
-                {access === "manage" && (
+                {shownAccess === "manage" && (
                   <li className="ac-iconline">
                     <Icon name="check" size={16} />
                     <span>{t("apps.consent.canManage")}</span>

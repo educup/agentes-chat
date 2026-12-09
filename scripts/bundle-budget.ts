@@ -34,7 +34,8 @@ export const BUDGET = {
    * agent's week against its usual, its card row and its page's Desempenho, ADR 0177; 370: a code session's overview,
    * its conversations, phones and terminals' caps, and its milestones in the chat, ADR 0215 §15–§19; 375: plugins, their
    * store entries, each one's steps and Settings' group, ADR 0280; 376: an agent's own image, its dialog and what an
-   * export left out, ADR 0282).
+   * export left out, ADR 0282, and with it external agents' settings and the consent page's "Connect as"
+   * choice, ADR 0281, together on EducUp's next).
    */
   locale: 376,
 } as const;

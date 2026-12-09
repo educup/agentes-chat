@@ -64,6 +64,14 @@ export const TEST_SCHEDULES: FakeScheduleAnswers = {
   },
 };
 
+/** Tests never reach the network: an outside endpoint nobody faked is unreachable. */
+const noExternalFetch: typeof fetch = Object.assign(
+  async () => {
+    throw new TypeError("fetch failed: no network in tests");
+  },
+  { preconnect: () => {} },
+);
+
 /**
  * The whole server wired like `start.ts`, but on PGlite, in-memory adapters
  * and the fake model provider. No `.env`, no network.
@@ -124,6 +132,8 @@ export async function createTestServer(
     speechFetch?: typeof fetch;
     /** AI apps (ADR 0119): a fake fetch of apps' metadata documents (CIMD); absent = none answers. */
     appsFetchDocument?: FetchAppDocument;
+    /** External agents (ADR 0281): where MCP event webhooks and outgoing wakes go; absent = nowhere answers. */
+    externalFetch?: typeof fetch;
     /**
      * `false`: a server that sends no email from its start, as Better Auth reads it then (no confirmation links, no
      * password reset). Flipping `t.email.delivers` later reaches only the routes that read it on each request.
@@ -216,6 +226,7 @@ export async function createTestServer(
     emailArt: options.emailArt,
     jevFetch: options.jevFetch,
     routerQuietMs: 0,
+    externalFetch: options.externalFetch ?? noExternalFetch,
   });
   // As at boot: the saved Jev and GIPHY keys and GitHub App are read before anything serves.
   await engine.jevKey.ready();
@@ -240,6 +251,7 @@ export async function createTestServer(
       http: options.http,
       mcpConnect: options.mcpConnect,
       resolveHost: options.resolveHost,
+      eventsFetch: options.externalFetch ?? noExternalFetch,
       embed: engine.gateway.embed,
       storage: engine.storage,
       artifacts: engine.artifacts,

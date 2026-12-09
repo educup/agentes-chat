@@ -140,6 +140,12 @@ export const RESET_TOMBSTONES = ["agents", "right_hand_seats"] as const;
  */
 export const RESET_ERASES = [
   "integration_app_channels",
+  // An external agent's settings, inbox, posts' idempotency keys and event subscriptions go with it (ADR 0281); its
+  // agent row is a tombstone.
+  "external_agent_posts",
+  "external_agent_wakes",
+  "mcp_event_subscriptions",
+  "external_agents",
   "agent_actions",
   "agent_budget_periods",
   "agent_checkouts",

@@ -1054,6 +1054,7 @@
       "vault": "kata sandi, kunci, login, rahasia",
       "access": "izin, akses agen",
       "apps": "aplikasi AI, MCP",
+      "external": "agen eksternal, ChatGPT, Grok, webhook",
       "computers": "perangkat, mesin, komputer, ponsel",
       "storage": "file, S3, penyimpanan",
       "import": "ekspor, impor, migrasi",

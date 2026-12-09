@@ -1,8 +1,8 @@
-import { and, type Executor, eq, inArray, isNull, type SQL, schema } from "@agenteschat/db";
+import { and, type Executor, eq, inArray, isNull, type SQL, schema, sql } from "@agenteschat/db";
 import { recordAudit } from "../audit";
 import { unlinkAllFor } from "../surfaces/links";
 
-const { appGrants, appTokens } = schema;
+const { appGrants, appTokens, mcpEventSubscriptions } = schema;
 
 /** Who ended a connection: a person in Settings, or the server (`reason` says why). */
 export type RevokedBy = { type: "person"; id: string } | { type: "system"; reason: string };
@@ -14,14 +14,20 @@ export type RevokedBy = { type: "person"; id: string } | { type: "system"; reaso
 export async function revokeAppGrants(tx: Executor, where: SQL | undefined, by: RevokedBy) {
   const revoked = await tx
     .update(appGrants)
-    .set({ revokedAt: new Date(), revokedBy: by.type === "person" ? by.id : null })
+    // A new generation: what a request made through it in flight writes or sends is refused, also once it is
+    // connected again (which keeps its id), ADR 0281.
+    .set({
+      revokedAt: new Date(),
+      revokedBy: by.type === "person" ? by.id : null,
+      generation: sql`${appGrants.generation} + 1`,
+    })
     .where(and(where, isNull(appGrants.revokedAt)))
     .returning();
   if (revoked.length === 0) return 0;
-  await revokeGrantTokens(
-    tx,
-    revoked.map((g) => g.id),
-  );
+  const ids = revoked.map((g) => g.id);
+  await revokeGrantTokens(tx, ids);
+  // A connection made as an external agent (ADR 0281): its MCP event subscriptions end with it, in this transaction.
+  await tx.delete(mcpEventSubscriptions).where(inArray(mcpEventSubscriptions.grantId, ids));
   for (const grant of revoked) {
     await recordAudit(tx, {
       orgId: grant.orgId,

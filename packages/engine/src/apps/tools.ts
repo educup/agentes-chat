@@ -28,6 +28,9 @@ import type { ContextDeps } from "../context/summaries";
 import { sha256 } from "../crypto";
 import { openDm } from "../dms";
 import { ConflictError, ForbiddenError, NotFoundError, TooManyError, ValidationError } from "../errors";
+import type { EventDeps } from "../external-agents/events";
+import { buildExternalAgentMcpServer } from "../external-agents/mcp";
+import { type ExternalAgentPrincipal, isExternalAgentPrincipal } from "../external-agents/principal";
 import { type IntegrationPrincipal, isIntegrationPrincipal } from "../integrations/apps";
 import { buildIntegrationMcpServer } from "../integrations/mcp";
 import type { Judge } from "../judge";
@@ -69,6 +72,8 @@ export interface AppsToolDeps {
   report?: (error: unknown, context: Record<string, unknown>) => void;
   /** Requests the protocol layer refused (malformed, wrong version): logged only. */
   onRefused?: (error: Error) => void;
+  /** MCP events' webhook delivery for external agents (ADR 0281); absent: no events are offered. */
+  externalEvents?: Omit<EventDeps, "db">;
 }
 
 export const APP_TOOL_NAMES = [
@@ -1041,10 +1046,17 @@ export function mcpRequestHeaders(headers: Headers, body: unknown): Headers {
  */
 export function createAppsMcpHandler(deps: AppsToolDeps, options: { version: string; maxBodyBytes: number }) {
   const build = (authInfo: AuthInfo | undefined) => {
-    const principal = authInfo?.extra?.principal as AppPrincipal | IntegrationPrincipal | undefined;
+    const principal = authInfo?.extra?.principal as
+      | AppPrincipal
+      | IntegrationPrincipal
+      | ExternalAgentPrincipal
+      | undefined;
     if (!principal) throw new Error("mcp handler without a principal");
     // An integration app (ADR 0251) gets its own three tools, never a person's.
     if (isIntegrationPrincipal(principal)) return buildIntegrationMcpServer(deps, principal, options.version);
+    // An external agent (ADR 0281) gets its own tools and events, as itself.
+    if (isExternalAgentPrincipal(principal))
+      return buildExternalAgentMcpServer({ ...deps, events: deps.externalEvents }, principal, options.version);
     return buildAppsMcpServer(deps, principal, options.version);
   };
   const modern = createMcpHandler(({ authInfo }) => build(authInfo), {
@@ -1053,10 +1065,15 @@ export function createAppsMcpHandler(deps: AppsToolDeps, options: { version: str
     maxRequestBodySize: options.maxBodyBytes,
     onerror: (error) => deps.onRefused?.(error),
   });
-  return async (request: Request, principal: AppPrincipal | IntegrationPrincipal): Promise<Response> => {
+  return async (
+    request: Request,
+    principal: AppPrincipal | IntegrationPrincipal | ExternalAgentPrincipal,
+  ): Promise<Response> => {
     const authInfo: AuthInfo = isIntegrationPrincipal(principal)
       ? { token: principal.appId, clientId: principal.appId, scopes: [], extra: { principal } }
-      : { token: principal.grantId, clientId: principal.grantId, scopes: principal.scopes, extra: { principal } };
+      : isExternalAgentPrincipal(principal)
+        ? { token: principal.principal, clientId: principal.agentId, scopes: principal.scopes, extra: { principal } }
+        : { token: principal.grantId, clientId: principal.grantId, scopes: principal.scopes, extra: { principal } };
     if (!(await isLegacyRequest(request, undefined, { maxRequestBodySize: options.maxBodyBytes })))
       return modern.fetch(request, { authInfo });
     const server = build(authInfo);

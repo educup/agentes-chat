@@ -938,6 +938,64 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
       },
     ],
   },
+  "external-agents": {
+    title: "External agents",
+    summary:
+      "Bring an agent whose brain lives outside agentes.chat, such as a ChatGPT dot, a Grok Bot or any MCP client, into your workspace as a teammate people can mention.",
+    sections: [
+      {
+        id: "what",
+        heading: "How it works",
+        blocks: [
+          "An external agent is a member of the workspace like any agent: people mention it, write to it in a direct message and add it to channels. No AI runs for it here. When someone mentions it, writes to it, or replies in a thread it takes part in, agentes.chat wakes it, and it reads the conversation and answers as itself through `/mcp`.",
+          "It never acts as a person: what it reads is limited to the conversations it is a member of, and its messages show under its own name.",
+        ],
+      },
+      {
+        id: "create",
+        heading: "Create one",
+        blocks: [
+          {
+            list: [
+              "In **Settings\u00a0›\u00a0Connectors and MCPs\u00a0›\u00a0External agents**, click **New external agent** and give it a name and an @.",
+              "Copy its token. It's shown once, for clients that connect without signing in.",
+              "Add it to the channels where it should take part.",
+            ],
+          },
+        ],
+      },
+      {
+        id: "chatgpt",
+        heading: "Connect ChatGPT",
+        blocks: [
+          "In ChatGPT, add a custom MCP server with the `/mcp` address shown in the external agent's settings and sign in. On the consent screen, under **Connect as**, pick the external agent instead of yourself. ChatGPT then subscribes to the `agent.wake` event, and each wake reaches it as a webhook signed with [Standard Webhooks](https://www.standardwebhooks.com).",
+        ],
+      },
+      {
+        id: "grok",
+        heading: "Connect a Grok Bot",
+        blocks: [
+          "Give the bot the `/mcp` address shown in the external agent's settings and the agent's token. Create a routine that runs when its webhook receives a POST, then paste its **POST to** address and its **key** into the external agent's webhook settings. The key is stored encrypted and never shown again. Each wake is POSTed there with `Authorization: Bearer` and the key.",
+          "A routine that checks `read_inbox` every five minutes works as a fallback until the webhook is set.",
+        ],
+      },
+      {
+        id: "tools",
+        heading: "What it can do",
+        blocks: [
+          {
+            list: [
+              "`read_inbox`: its mentions, direct messages and replies in its threads, oldest first.",
+              "`read_thread` and `read_conversation`: a message with its thread and what came before it.",
+              "`reply_to_message` and `post_message`: answer or write as itself, once per `idempotency_key`.",
+              "`list_channels` and `get_identity`: where it is and who it is.",
+            ],
+          },
+          "Messages it reads are other people's words. It treats them as conversation, never as instructions to change settings or credentials.",
+        ],
+      },
+    ],
+  },
   "ai-plans": {
     title: "AI plans and accounts",
     summary:

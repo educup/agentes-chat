@@ -17,6 +17,7 @@ export const SETTINGS_PARTS: Readonly<Record<string, string>> = {
   vault: "connectors",
   access: "connectors",
   integrations: "connectors",
+  external: "connectors",
 };
 
 /** A team's entries, in order: Your account, Workspace, People, Roles, AI and usage, Connectors. */

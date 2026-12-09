@@ -1210,6 +1210,7 @@
       "vault": "mots de passe, clés, identifiants, secrets",
       "access": "autorisations, accès des agents",
       "apps": "apps d'IA, MCP",
+      "external": "agents externes, ChatGPT, Grok, webhook",
       "computers": "appareils, machines, ordinateur, téléphone",
       "storage": "fichiers, S3, stockage",
       "import": "exporter, importer, migrer",
