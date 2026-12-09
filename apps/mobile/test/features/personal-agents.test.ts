@@ -94,29 +94,31 @@ describe("a mention in a message", () => {
     expect(mentionShownText(null, "@x", () => "")).toBe("@x");
   });
 
-  test("a person's @: the one it stored, else the holder now (outside the conversation, its author), unless reassigned", () => {
+  test("a person's @: the one it stored, else the holder now (outside the conversation, its author), unless marked plain", () => {
     const joao = { userId: "u-joao", name: "João", handle: "joao", joinedAt: "2026-06-01T00:00:00.000Z" };
     const people = new Map([["joao", joao]]);
     const none = new Map<string, { id: string; handle: string }>();
-    const read = (stored?: string[], held: ReadonlyMap<string, string | null> = new Map(), createdAt?: string) =>
+    const read = (stored?: string[], meta?: Record<string, unknown>, createdAt?: string) =>
       mentionHitIn(
         "joao",
-        { mentionedAgentIds: [], ...(stored ? { mentionedUserIds: stored } : {}), ...(createdAt ? { createdAt } : {}) },
+        {
+          mentionedAgentIds: [],
+          ...(stored ? { mentionedUserIds: stored } : {}),
+          ...(meta ? { meta } : {}),
+          ...(createdAt ? { createdAt } : {}),
+        },
         none,
         () => undefined,
         people,
-        held,
       );
     expect(read(["u-joao"])).toEqual({ person: joao });
     // Not stored (someone outside the conversation, or the author's own @): its chip stays.
     expect(read([])).toEqual({ person: joao });
-    // The handle reached João when a personal agent gave it up: an @ written before then is plain text, one after it
-    // is his (his own @ included); a cession of unknown time, always plain. João joined after it: plain too.
-    const ceded = new Map([["joao", "2026-09-01T00:00:00.000Z"]]);
-    expect(read([], ceded, "2026-08-01T00:00:00.000Z")).toBeNull();
-    expect(read([], ceded, "2026-10-01T00:00:00.000Z")).toEqual({ person: joao });
-    expect(read([], new Map([["joao", null]]), "2026-10-01T00:00:00.000Z")).toBeNull();
-    expect(read([], new Map(), "2026-01-01T00:00:00.000Z")).toBeNull();
+    // The server marked @joao plain (a personal agent gave it up after the message): plain text, no name.
+    expect(read([], { plainMentions: ["joao"] })).toBeNull();
+    expect(read(["u-joao"], { plainMentions: ["joao"] })).toEqual({ person: joao });
+    // João joined after it was written: plain too.
+    expect(read([], undefined, "2026-01-01T00:00:00.000Z")).toBeNull();
     // A message from an older server stored nobody: the words, as before.
     expect(read(undefined)).toEqual({ person: joao });
   });

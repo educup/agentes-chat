@@ -16,7 +16,7 @@ import { actionCardOf, agentProposalOf, costlyProposalOf, stretchCardOf } from "
 import { type ActivityEntry, barEntries, type barWords, markedPieces, markInk } from "@agenteschat/client/lib/activity";
 import { splitChannelRefs } from "@agenteschat/client/lib/channel-refs";
 import type { ChatStyle, ChatTextSize } from "@agenteschat/client/lib/chat-look";
-import { agentsByAnyHandle, handleChangedSince, mentionAt } from "@agenteschat/client/lib/directory";
+import { agentsByAnyHandle, mentionAt } from "@agenteschat/client/lib/directory";
 import { loneIdRef, splitIdRefs } from "@agenteschat/client/lib/id-refs";
 import { issueWorkOf } from "@agenteschat/client/lib/issues";
 import { detailsAt, MENTION, type TableAlign, tableAt } from "@agenteschat/client/lib/markdown";
@@ -1369,19 +1369,22 @@ export function mentionHitIn<
   P extends { userId: string; joinedAt?: string },
 >(
   handle: string,
-  message: { mentionedAgentIds?: readonly string[]; mentionedUserIds?: readonly string[]; createdAt?: string },
+  message: {
+    mentionedAgentIds?: readonly string[];
+    mentionedUserIds?: readonly string[];
+    createdAt?: string;
+    /** Its meta: `plainMentions`, the tokens the server says read as plain text. */
+    meta?: Record<string, unknown> | null;
+  },
   agentById: ReadonlyMap<string, A>,
   anyAgent: (id: string) => A | undefined,
   memberByHandle: ReadonlyMap<string, P>,
-  /** Handles personal agents gave up, with when (`heldHandles`): an older @ doesn't name their holder unless stored. */
-  held: ReadonlyMap<string, string | null> = new Map(),
 ) {
   return mentionAt(message, handle, {
     live: (id) => agentById.get(id),
     any: anyAgent,
     shared: (h) => agentsByHandleIn(agentById).get(h),
     person: (h) => memberByHandle.get(h),
-    reassigned: (h, at) => handleChangedSince(held, h, at),
   });
 }
 

@@ -27,7 +27,9 @@ describe("a text's pieces", () => {
     // mention is the one the message stored, never a handle compared as text.
     for (const hook of ["useRowDirectory()", "useRowMeId()", "useRowEnv()", "useTheme()"])
       expect({ hook, inMention: mention.includes(hook) }).toEqual({ hook, inMention: true });
-    expect(mention).toContain("mentionChipIsReader(person, { mentionedUserIds: people }, meId)");
+    expect(mention).toContain(
+      "mentionChipIsReader(person, { mentionedUserIds: people }, meId, { handle, ceded: cededHandles })",
+    );
     expect(mention).not.toContain("useRowMyHandle()");
   });
 

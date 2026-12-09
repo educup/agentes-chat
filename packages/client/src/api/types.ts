@@ -1131,8 +1131,6 @@ export interface Agent {
   previousHandles?: string[];
   /** Rendering history for mentions that carry this agent's stored ID. */
   cededHandles?: string[];
-  /** When each ceded handle went to the workspace (ADR 0283 §3); absent for earlier aliases and older servers. */
-  cededAt?: Record<string, string>;
   role: string;
   instructions: string;
   model: string;
@@ -1287,8 +1285,6 @@ export interface FormerAgent {
   handle?: string;
   previousHandles?: string[];
   cededHandles?: string[];
-  /** When each ceded handle went to the workspace (`Agent.cededAt`). */
-  cededAt?: Record<string, string>;
   /** A personal agent's (`personal`) and whose, for its label "Dot (de Ana)". */
   scope?: "workspace" | "personal";
   ownerUserId?: string | null;

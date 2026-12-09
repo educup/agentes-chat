@@ -166,15 +166,11 @@ test("the capable directory includes ceded handles for stored mentions", async (
   const dot = (await (
     await w.bruno("/agents", { json: { name: "Dot", handle: "dot", scope: "personal" } })
   ).json()) as Row;
-  const before = new Date().toISOString();
   const team = await w.owner("/agents", { json: { name: "Dot", handle: "dot", model: "claude-sonnet-5-5" } });
   expect(team.status).toBe(201);
   for (const viewer of [w.bruno, w.carla]) {
     const entry = (await agentsOf(await viewer("/agents?personal=1"))).find((a) => a.id === dot.id);
     expect(entry).toMatchObject({ handle: "dot-2", previousHandles: [], cededHandles: ["dot"] });
-    // When @dot went to the workspace: a message written before then never names who holds it now (ADR 0283 §3).
-    const at = (entry?.cededAt as Record<string, string> | undefined)?.dot;
-    expect(at && at >= before && at <= new Date().toISOString()).toBe(true);
     expect(mentionTarget({ mentionedAgentIds: [dot.id] }, "dot", () => entry)?.id).toBe(dot.id);
     expect(mentionTarget({}, "dot", () => entry)).toBeNull();
   }
@@ -1342,4 +1338,28 @@ test("an admin reads only the UTC day someone's personal agent last worked, neve
   // Its owner: the instant. An admin: the day alone.
   expect(await detail(w.bruno)).toBe(at.toISOString());
   expect(await detail(w.owner)).toBe("2026-03-04");
+});
+
+test("an @ written before a personal agent gave its handle up reads as plain text; the server says only that, never when", async () => {
+  const w = await workspace();
+  await w.bruno("/agents", { json: { name: "Dot", handle: "dot", scope: "personal" } });
+  const post = (body: string) => w.carla(`/channels/${w.channelId}/messages`, { json: { body } });
+  expect((await post("@dot antes da troca")).ok).toBe(true);
+  // The workspace takes @dot: Bruno's Dot gives it up.
+  expect((await w.owner("/agents", { json: { name: "Dot", handle: "dot", model: "claude-sonnet-5-5" } })).status).toBe(
+    201,
+  );
+  expect((await post("@dot depois da troca")).ok).toBe(true);
+  const listed = (await (await w.carla(`/channels/${w.channelId}/messages`)).json()) as {
+    messages: { body: string; meta?: Record<string, unknown> }[];
+  };
+  const said = (words: string) => listed.messages.find((m) => m.body.includes(words));
+  expect(said("antes da troca")?.meta?.plainMentions).toEqual(["dot"]);
+  expect(said("depois da troca")?.meta).not.toHaveProperty("plainMentions");
+  // No member, agent or former-agent payload carries when a handle changed hands.
+  for (const as of [w.owner, w.bruno, w.carla])
+    for (const path of ["/agents?personal=1", "/agents", "/members", "/former-agents"]) {
+      const text = await (await as(path)).text();
+      expect({ path, cededAt: text.includes("cededAt") }).toEqual({ path, cededAt: false });
+    }
 });

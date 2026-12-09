@@ -381,6 +381,26 @@ describe("phase 3, third review", () => {
     expect(rowOf(/com aviso/).querySelector(".ac-mention--me")).not.toBeNull();
   });
 
+  test("a legacy message that stored nobody: my chip is mine, unless my handle is one a personal agent gave up", async () => {
+    const legacy = (state: ReturnType<typeof world>, id: string, words: string) => {
+      const { mentionedUserIds: _none, ...old } = said(id, "u-joao", `@walter ${words}`, []);
+      state.messages.push(old);
+    };
+    const plain = world();
+    legacy(plain, "m-legacy", "mensagem antiga");
+    await go(`c/${ENG_ID}`, plain);
+    expect(rowOf(/mensagem antiga/).querySelector(".ac-mention--me")).not.toBeNull();
+    cleanup();
+    // João's personal agent once had @walter: whose it named can't be told, so it isn't styled as mine.
+    const ceded = world();
+    Object.assign(ceded.agents.find((a) => a.id === JOAOS) as Agent, { cededHandles: ["walter"] });
+    legacy(ceded, "m-legacy-ceded", "mensagem antiga");
+    await go(`c/${ENG_ID}`, ceded);
+    const row = rowOf(/mensagem antiga/);
+    expect(row.textContent).toContain("@Walter");
+    expect(row.querySelector(".ac-mention--me")).toBeNull();
+  });
+
   test("a handle that changed hands never names its holder now: plain, no name, nothing to open", async () => {
     const plainIn = (row: HTMLElement) => {
       expect(row.textContent).toContain("@joao");
@@ -395,16 +415,15 @@ describe("phase 3, third review", () => {
     await go(`c/${ENG_ID}`, before);
     plainIn(rowOf(/confere o contrato/));
     cleanup();
-    // João's personal Dot had @joao until the workspace took it for him (`cededAt`): an @ written before then is
-    // plain; the same @ written after it is his, his own included.
-    // All after João joined (20 days ago here): only the cession decides.
+    // João's personal Dot gave @joao up to the workspace: the server marks the messages written before then
+    // (`meta.plainMentions`); the same @ written after it is his, his own included. No time ever reaches the app.
     const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
     const ceded = world();
-    Object.assign(ceded.agents.find((a) => a.id === JOAOS) as Agent, {
-      cededHandles: ["joao"],
-      cededAt: { joao: daysAgo(10) },
+    Object.assign(ceded.agents.find((a) => a.id === JOAOS) as Agent, { cededHandles: ["joao"] });
+    ceded.messages.push({
+      ...said("m-ceded-before", "u-walter", "@joao antes da troca", [], daysAgo(12)),
+      meta: { plainMentions: ["joao"] },
     });
-    ceded.messages.push(said("m-ceded-before", "u-walter", "@joao antes da troca", [], daysAgo(12)));
     ceded.messages.push(said("m-ceded-after", "u-joao", "@joao depois da troca", [], daysAgo(5)));
     await go(`c/${ENG_ID}`, ceded);
     plainIn(rowOf(/antes da troca/));

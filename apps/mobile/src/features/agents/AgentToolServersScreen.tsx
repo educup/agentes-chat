@@ -1,4 +1,4 @@
-import { type AgentOwnMcp, type AgentOwnMcpServer, useComputer, useSetAgentOwnMcp } from "@agenteschat/client";
+import { type AgentOwnMcp, type AgentOwnMcpServer, useAgentComputerRead, useSetAgentOwnMcp } from "@agenteschat/client";
 import { managesAgent, seesDetails } from "@agenteschat/client/lib/audience";
 import {
   ownMcpAddable,
@@ -44,14 +44,14 @@ export function AgentToolServersScreen({ agentId, server }: { agentId: string; s
   const reads = profileReads(personalProfileParts(agent, useMeId()), seesDetails(agent), {
     decides: owns(agent) || managesAgent(agent),
   });
-  const pc = useComputer(orgId, agentId, reads.computer);
+  const pc = useAgentComputerRead(orgId, agentId, reads);
   const set = useSetAgentOwnMcp(orgId, agentId);
   const value = pc.data?.ownMcp;
   const target = pc.data?.target;
   if (!agent || !value || target?.kind !== "machine") {
     return (
       <SettingsPage title={t("agentPage.toolServers.add")}>
-        {reads.computer && (pc.isLoading || dir.loading) ? (
+        {pc.isLoading || (reads.computer && dir.loading) ? (
           <SkeletonList rows={3} />
         ) : (
           <EmptyState icon="plug" title={t("mobile.agentEdit.missing")} />

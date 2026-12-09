@@ -51,3 +51,21 @@ export function useAgentProfileReads(orgId: string, agentId: string, reads: Agen
     agentMail: useAgentMail(orgId, agentId, reads.mailboxes && (mailAccounts.data?.length ?? 0) > 0),
   };
 }
+
+/**
+ * An agent's computer on a screen of its own reached by its address (its tool servers), behind the profile's guard
+ * (`profileReads`): asked for only where `reads.computer` allows it, its cached answer ignored where it doesn't (a
+ * disabled query still hands back what the cache held), and the agent's work purged as on its profile.
+ */
+export function useAgentComputerRead(
+  orgId: string,
+  agentId: string,
+  reads: Pick<AgentProfileReads, "computer" | "forget">,
+) {
+  useForgetAgentWork(orgId, agentId, reads.forget);
+  const computer = useComputer(orgId, agentId, reads.computer);
+  return {
+    data: reads.computer ? computer.data : undefined,
+    isLoading: reads.computer && computer.isLoading,
+  };
+}

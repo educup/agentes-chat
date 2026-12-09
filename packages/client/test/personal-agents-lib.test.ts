@@ -10,13 +10,13 @@ import { aiChoiceRows } from "../src/lib/ai-choice";
 import { agentDisplayName } from "../src/lib/audience";
 import {
   agentsByAnyHandle,
+  cededHandles,
   formerAgent,
-  handleChangedSince,
-  heldHandles,
   mentionAt,
   mentionChipIsReader,
   mentionedPerson,
   mentionTarget,
+  plainMentionsOf,
   storedPersonMentions,
 } from "../src/lib/directory";
 import { mentionsReader } from "../src/lib/everyone";
@@ -231,26 +231,24 @@ describe("an old message whose personal agent ceded its handle and was archived 
 
   test("its @dot never turns into the person who has @dot now", () => {
     expect(storedPersonMentions(message, gone)).toEqual([]);
-    expect(mentionedPerson(message, "@dot", byHandle, gone)).toBeUndefined();
+    expect(mentionedPerson(message, "@dot", byHandle)).toBeUndefined();
     expect(mentionsReader(message, "dot", gone, "u-dot")).toBe(false);
   });
 
-  test("a person it did name still reads as them; one it didn't store reads as typed unless the handle changed hands", () => {
+  test("a person it did name still reads as them; one it didn't store reads as typed unless the server marked it plain", () => {
     const named = { ...message, mentionedUserIds: ["u-dot"] };
-    expect(mentionedPerson(named, "dot", byHandle, gone)).toBe(person);
+    expect(mentionedPerson(named, "dot", byHandle)).toBe(person);
     expect(mentionsReader(named, "dot", gone, "u-dot")).toBe(true);
     const plain = { body: "@dot oi", mentionedAgentIds: [], mentionedUserIds: [] };
     expect(storedPersonMentions(plain, gone)).toBeNull();
     // Not stored (outside the conversation, or its author): the holder now, as typed.
-    expect(mentionedPerson(plain, "dot", byHandle, gone)).toBe(person);
-    // Unless @dot changed hands since (an agent had it), or the holder joined after the message.
-    expect(mentionedPerson(plain, "dot", byHandle, gone, (h) => h === "dot")).toBeUndefined();
+    expect(mentionedPerson(plain, "dot", byHandle)).toBe(person);
+    // Unless the server marked @dot plain (a personal agent gave it up after the message), or its holder joined later.
+    expect(mentionedPerson({ ...plain, meta: { plainMentions: ["Dot"] } }, "dot", byHandle)).toBeUndefined();
     const joined = { ...person, joinedAt: "2026-12-01T00:00:00.000Z" };
-    expect(
-      mentionedPerson({ ...plain, createdAt: "2026-11-01T00:00:00.000Z" }, "dot", () => joined, gone),
-    ).toBeUndefined();
+    expect(mentionedPerson({ ...plain, createdAt: "2026-11-01T00:00:00.000Z" }, "dot", () => joined)).toBeUndefined();
     // An older server sends no mentionedUserIds: the words, as before.
-    expect(mentionedPerson({ mentionedAgentIds: ["p1"] }, "dot", byHandle, gone)).toBe(person);
+    expect(mentionedPerson({ mentionedAgentIds: ["p1"] }, "dot", byHandle)).toBe(person);
   });
 });
 
@@ -350,12 +348,12 @@ describe("each @ of a message by what it stored (ADR 0283 §3, §4)", () => {
     expect(mentionAt(historic, "walter", find)).toBeNull();
     // An ordinary one that didn't store them (outside the conversation, its author): the holder now.
     expect(mentionAt({ mentionedAgentIds: [], mentionedUserIds: [] }, "walter", find)).toEqual({ person: walter });
-    expect(
-      mentionAt({ mentionedAgentIds: [], mentionedUserIds: [] }, "walter", {
-        ...find,
-        reassigned: (h) => h === "walter",
-      }),
-    ).toBeNull();
+    // Marked plain by the server: neither the person nor a workspace agent that holds the handle now.
+    const marked = { mentionedAgentIds: [], mentionedUserIds: [], meta: { plainMentions: ["walter", "bia"] } };
+    expect(mentionAt(marked, "walter", find)).toBeNull();
+    expect(mentionAt(marked, "bia", find)).toBeNull();
+    // Unless the message stored that agent.
+    expect(mentionAt({ ...marked, mentionedAgentIds: ["w2"] }, "bia", find)).toEqual({ agent: bianca, live: true });
     expect(mentionAt({ ...historic, mentionedUserIds: ["u-walter"] }, "walter", find)).toEqual({ person: walter });
   });
 });
@@ -371,28 +369,17 @@ describe("when someone else's personal agent last worked (ADR 0283 §9)", () => 
 });
 
 describe("handles that changed hands (ADR 0283 §3)", () => {
-  test("only handles personal agents gave up, with when; the latest time wins, an unknown one stays unknown", () => {
-    const held = heldHandles([
-      { cededHandles: ["dot"], cededAt: { dot: "2026-06-01T00:00:00.000Z" } },
-      { cededHandles: ["dot", "ana"], cededAt: { dot: "2026-07-01T00:00:00.000Z" } },
-      { cededHandles: [] },
-    ]);
-    expect([...held]).toEqual([
-      ["dot", "2026-07-01T00:00:00.000Z"],
-      ["ana", null],
+  test("the handles personal agents gave up, lower case", () => {
+    expect([...cededHandles([{ cededHandles: ["Dot"] }, { cededHandles: ["dot", "ana"] }, {}])]).toEqual([
+      "dot",
+      "ana",
     ]);
   });
 
-  test("an @ before the handle reached its holder, or of unknown time, changed hands; one after it didn't", () => {
-    const held = new Map<string, string | null>([
-      ["dot", "2026-06-01T00:00:00.000Z"],
-      ["ana", null],
-    ]);
-    expect(handleChangedSince(held, "dot", "2026-05-31T23:59:59.000Z")).toBe(true);
-    expect(handleChangedSince(held, "Dot", "2026-06-02T00:00:00.000Z")).toBe(false);
-    expect(handleChangedSince(held, "dot")).toBe(true);
-    expect(handleChangedSince(held, "ana", "2026-12-01T00:00:00.000Z")).toBe(true);
-    expect(handleChangedSince(held, "walter", "2020-01-01T00:00:00.000Z")).toBe(false);
+  test("the plain tokens the server marked on a message, never a time", () => {
+    expect([...plainMentionsOf({ meta: { plainMentions: ["Dot", 3, "ana"] } })]).toEqual(["dot", "ana"]);
+    expect(plainMentionsOf({ meta: {} }).size).toBe(0);
+    expect(plainMentionsOf(null).size).toBe(0);
   });
 
   test("a chip is styled as the reader's own only when the message stored them", () => {
@@ -400,8 +387,10 @@ describe("handles that changed hands (ADR 0283 §3)", () => {
     expect(mentionChipIsReader(walter, { mentionedUserIds: ["u-walter"] }, "u-walter")).toBe(true);
     expect(mentionChipIsReader(walter, { mentionedUserIds: [] }, "u-walter")).toBe(false);
     expect(mentionChipIsReader({ userId: "u-joao" }, { mentionedUserIds: ["u-walter"] }, "u-walter")).toBe(false);
-    // An older server stores nobody: the person it reads.
+    // An older server stores nobody: the reader's chip, unless its token is a handle a personal agent gave up.
     expect(mentionChipIsReader(walter, {}, "u-walter")).toBe(true);
+    expect(mentionChipIsReader(walter, {}, "u-walter", { handle: "walter", ceded: new Set(["dot"]) })).toBe(true);
+    expect(mentionChipIsReader(walter, {}, "u-walter", { handle: "@Walter", ceded: new Set(["walter"]) })).toBe(false);
     expect(mentionChipIsReader(null, { mentionedUserIds: ["u-walter"] }, "u-walter")).toBe(false);
   });
 });

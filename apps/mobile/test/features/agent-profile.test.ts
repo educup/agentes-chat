@@ -429,8 +429,9 @@ describe("Perfil: o mês, com os limites do plano (ADR 0063 §5)", () => {
     ] as const)
       expect({ direct, found: file.includes(direct) }).toEqual({ direct, found: false });
     // Its tool servers, reached by their address, ask for its computer behind the same guard, once.
-    expect(tools).toContain("const pc = useComputer(orgId, agentId, reads.computer);");
-    expect(tools.match(/useComputer\(/g)).toHaveLength(1);
+    // Its cached answer too is ignored where the guard is off, and the agent's work purged (`useAgentComputerRead`).
+    expect(tools).toContain("const pc = useAgentComputerRead(orgId, agentId, reads);");
+    expect(tools).not.toContain("useComputer(");
     // Its name: the plan's account, else the plan, else its model; its value: the plan's tightest window.
     expect(screen).toContain("shown.plan?.account ?? thinksPlan ?? thinks?.text ?? apiModel");
     expect(screen).toContain("const planNow = shown.plan ? planLine(shown.plan.usage, meter, now) : null;");

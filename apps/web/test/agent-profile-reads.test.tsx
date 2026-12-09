@@ -3,7 +3,14 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import { type AgentProfileReads, type ApiClient, ApiProvider, keys, useAgentProfileReads } from "@agenteschat/client";
+import {
+  type AgentProfileReads,
+  type ApiClient,
+  ApiProvider,
+  keys,
+  useAgentComputerRead,
+  useAgentProfileReads,
+} from "@agenteschat/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
@@ -15,7 +22,12 @@ import { createElement, type ReactNode } from "react";
 
 afterEach(() => cleanup());
 
-/** Any call on the client is recorded by its path ("access.get") and answers an empty object. */
+/** What a path answers when it isn't an empty object: a mailbox the agent may hold. */
+const ANSWERS: Record<string, unknown> = {
+  "mail.accounts": [{ id: "m1", address: "ana@acme.com", status: "connected", ownerUserId: null, agents: [] }],
+};
+
+/** Any call on the client is recorded by its path ("access.get") and answers `ANSWERS`' or an empty object. */
 function recordingClient() {
   const calls: string[] = [];
   const args: Record<string, unknown[][]> = {};
@@ -25,7 +37,7 @@ function recordingClient() {
       apply: (_f, _this, given: unknown[]) => {
         calls.push(path.join("."));
         args[path.join(".")] = [...(args[path.join(".")] ?? []), given];
-        return Promise.resolve({});
+        return Promise.resolve(ANSWERS[path.join(".")] ?? {});
       },
     });
   return { client: at([]) as ApiClient, calls, args };
@@ -86,8 +98,8 @@ test("its owner's profile asks for each of them", async () => {
     mailboxes: true,
     forget: false,
   });
-  // The mail accounts answer an empty object here (no list): the agent's mailboxes then aren't asked for.
-  await waitFor(() => expect(calls.length).toBe(8));
+  // A mailbox comes back: the agent's access to it is asked for too.
+  await waitFor(() => expect(calls.length).toBe(9));
   expect([...calls].sort()).toEqual([
     "access.get",
     "access.get",
@@ -95,12 +107,39 @@ test("its owner's profile asks for each of them", async () => {
     "agents.performance",
     "browser.settings",
     "mail.accounts",
+    "mail.agent",
     "memory.list",
     "sandbox.computer",
   ]);
+  expect(args["mail.agent"]).toEqual([["o", "dot"]]);
   // Its own access, and the others tree apart: someone else's connections come only from `{ others: true }`.
   expect(args["access.get"]).toContainEqual(["o", "dot", { others: false }]);
   expect(args["access.get"]).toContainEqual(["o", "dot", { others: true }]);
   // The mailboxes the agent may hold, others' included.
   expect(args["mail.accounts"]).toEqual([["o", { others: true }]]);
+});
+
+test("its tool servers by their address: someone else's personal agent's cached computer is neither asked for nor shown", async () => {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  // Seeded by an earlier visit: its machine's name and tool servers.
+  qc.setQueryData(keys.computer("o", "dot"), { target: { kind: "machine", name: "MacBook" }, ownMcp: { servers: [] } });
+  const { client, calls } = recordingClient();
+  const wrapper = ({ children }: { children?: ReactNode }) =>
+    createElement(QueryClientProvider, { client: qc }, createElement(ApiProvider, { client }, children));
+  const { result } = renderHook(() => useAgentComputerRead("o", "dot", { computer: false, forget: true }), { wrapper });
+  expect(result.current.data).toBeUndefined();
+  expect(result.current.isLoading).toBe(false);
+  await waitFor(() => expect(qc.getQueryData(keys.computer("o", "dot"))).toBeUndefined());
+  await new Promise((r) => setTimeout(r, 20));
+  expect(calls).toEqual([]);
+});
+
+test("its own tool servers: the computer is asked for and shown", async () => {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { client, calls } = recordingClient();
+  const wrapper = ({ children }: { children?: ReactNode }) =>
+    createElement(QueryClientProvider, { client: qc }, createElement(ApiProvider, { client }, children));
+  const { result } = renderHook(() => useAgentComputerRead("o", "dot", { computer: true, forget: false }), { wrapper });
+  await waitFor(() => expect(result.current.data).toEqual({}));
+  expect(calls).toEqual(["sandbox.computer"]);
 });

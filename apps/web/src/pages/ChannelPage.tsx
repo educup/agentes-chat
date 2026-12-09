@@ -5131,7 +5131,7 @@ export const TimelineMessage = memo(function TimelineMessage({
     const p = hit?.person;
     if (!a && !p) return `@${handle}`;
     // Styled as the reader's own only when the message stored them (`mentionChipIsReader`); @todos is above.
-    const isMe = mentionChipIsReader(p, m, me.user.id);
+    const isMe = mentionChipIsReader(p, m, me.user.id, { handle, ceded: dir.cededHandles });
     const shown = (a ? dir.agentLabel(a) : p?.name) ?? handle;
     const chip = (
       <Mention tone={mentions.tone(handle)} className={isMe ? "ac-mention--me" : undefined}>

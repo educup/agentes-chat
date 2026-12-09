@@ -2,13 +2,7 @@ import type { Agent, Member, Message, OrgRole } from "@agenteschat/client";
 import { useAllAgents, useFormerAgents, useMe, useMembers, useRoles } from "@agenteschat/client";
 import { type AgentOwnerLike, ownerNameOf } from "@agenteschat/client/lib/agent-owner";
 import { agentDisplayName } from "@agenteschat/client/lib/audience";
-import {
-  agentsByAnyHandle,
-  formerById,
-  handleChangedSince,
-  heldHandles,
-  mentionAt,
-} from "@agenteschat/client/lib/directory";
+import { agentsByAnyHandle, cededHandles, formerById, mentionAt } from "@agenteschat/client/lib/directory";
 import { memberRoleColor } from "@agenteschat/client/lib/member-groups";
 import { ownPersonalAgents } from "@agenteschat/client/lib/personal-agents";
 import { appAuthor } from "@agenteschat/client/lib/via";
@@ -86,15 +80,15 @@ export function useDirectory(orgId: string) {
      * What one `@handle` of a message names (`mentionAt`): an agent it stored by id first (a personal agent, or one
      * archived since, `live` false), else the shared namespace's, else a person; never whoever took the handle since.
      */
-    // Handles personal agents gave up, with when: an @ written before then never names whoever holds one now unless the
-    // message stored them.
-    const held = heldHandles([...(agents.data ?? []), ...gone.values()]);
+    // Handles personal agents gave up: a legacy message's @ of one isn't styled as the reader's own.
+    const ceded = cededHandles([...(agents.data ?? []), ...gone.values()]);
     const mentionHit = (
       handle: string,
       message?: {
         mentionedAgentIds?: readonly string[];
         mentionedUserIds?: readonly string[];
         createdAt?: string;
+        meta?: Record<string, unknown> | null;
       } | null,
     ) =>
       mentionAt(message, handle, {
@@ -102,7 +96,6 @@ export function useDirectory(orgId: string) {
         any: anyAgent,
         shared: (h) => agentByHandle.get(h),
         person: (h) => memberByHandle.get(h),
-        reassigned: (h, at) => handleChangedSince(held, h, at),
       });
     /** The agent still in the team a message's `@handle` names (`mentionHit`), for what acts on it. */
     const mentionedAgent = (handle: string, message?: { mentionedAgentIds?: readonly string[] } | null) => {
@@ -133,7 +126,12 @@ export function useDirectory(orgId: string) {
      */
     const mentionsOf = (
       message:
-        | { mentionedAgentIds?: readonly string[]; mentionedUserIds?: readonly string[]; createdAt?: string }
+        | {
+            mentionedAgentIds?: readonly string[];
+            mentionedUserIds?: readonly string[];
+            createdAt?: string;
+            meta?: Record<string, unknown> | null;
+          }
         | null
         | undefined,
     ) => ({
@@ -171,6 +169,7 @@ export function useDirectory(orgId: string) {
       ownAgents,
       mentionedAgent,
       mentionHit,
+      cededHandles: ceded,
       mentionsOf,
       mentionName,
       mentionTone,
