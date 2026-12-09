@@ -223,7 +223,7 @@ test("agent attachment references participate in both orders of deletion and sen
     insertMessage(t.db, {
       orgId,
       channelId,
-      author: { type: "agent", agentId, runId: null, hop: 0 },
+      author: { type: "agent", agentId, runId: null, hop: 0, stretchId: null },
       body: "attachment",
       meta: { artifacts: [{ id, version: 1 }] },
     });
