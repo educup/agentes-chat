@@ -27,6 +27,7 @@ import {
   TASK_LIMIT_BOUNDS,
 } from "@agenteschat/adapters/machine-protocol";
 import { redactSecrets } from "@agenteschat/adapters/secret-box";
+import { brand } from "@agenteschat/i18n/brand";
 import { realFoldersFor } from "./access";
 import type { AccountBrains } from "./account-brains";
 import type { AccountFolders, AccountGrant, AccountManager, RefusalSeen } from "./accounts";
@@ -525,7 +526,7 @@ function requireTool(ctx: HandlerContext, tool: keyof RunnerTools) {
     );
   }
   // The apps match "<Tool> is turned off" (`browserOffMessage`) to offer the one-click switch: keep those words.
-  const how = "its owner can turn it on from agentes.chat";
+  const how = `its owner can turn it on from ${brand.name}`;
   if (tool === "commands") throw new RunnerError("exec_disabled", `Commands are turned off on this computer (${how})`);
   throw new RunnerError("not_allowed", `${TOOL_LABEL[tool]} is turned off on this computer (${how})`);
 }
@@ -1503,7 +1504,7 @@ async function handleAccess(ctx: HandlerContext, req: AccessRequestOp | AccessRe
   }
   if (req.op === "access.pick") {
     if (!ctx.accessOps.pick)
-      throw new RunnerError("bad_request", "no_app: this computer has no agentes.chat app to pick a folder in");
+      throw new RunnerError("bad_request", `no_app: this computer has no ${brand.name} app to pick a folder in`);
     return ctx.accessOps.pick(req);
   }
   return ctx.accessOps.reduce(req);

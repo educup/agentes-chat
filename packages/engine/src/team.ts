@@ -1,4 +1,5 @@
 import { and, asc, type Database, desc, eq, gte, inArray, isNotNull, isNull, or, schema, sql } from "@agenteschat/db";
+import { agentAppLevels } from "./access";
 import { type AgentStatusView, lineInEnglish, loadAgentStatuses } from "./agent-status";
 import { currentHandles, handleOf } from "./agents";
 import { type AiStatusDeps, agentAiStates } from "./ai-status";
@@ -139,6 +140,10 @@ export async function rosterScopeNames(
 
 export const FIND_AGENT_TOOL = "find_agent";
 export const READ_AGENT_TOOL = "read_agent";
+
+/** An app's level in `read_agent`, as `agentAppLevels` names it. */
+const APP_LEVEL_WORDS = { read: "reads only", write: "reads and writes", some: "some tools" } as const;
+
 /** Up to this many teammates are named in every prompt; above it, only a hint to use `find_agent`. */
 export const TEAM_IN_PROMPT = 15;
 
@@ -461,7 +466,7 @@ export function createFindAgentToolSource(deps: { machines?: Pick<MachineCaller,
   const read: ToolDefinition = {
     name: READ_AGENT_TOOL,
     description:
-      "Read a teammate's whole setup before you change it for the person who asked (or for the routine's creator): its role, its full instructions with their sha256 and the skills it has on. Only an agent that person may see the details of. Then change its instructions with propose_instruction_change (replaces with the exact text, or instructions to rewrite them whole), its skills with propose_settings_change (add_skills, remove_skills), and a skill's text with load_skill then update_skill.",
+      "Read a teammate's whole setup before you change it for the person who asked (or for the routine's creator): its role, its full instructions with their sha256, the skills it has on and its apps with their levels (check here before you say what it can use). Only an agent that person may see the details of. Then change its instructions with propose_instruction_change (replaces with the exact text, or instructions to rewrite them whole), its skills with propose_settings_change (add_skills, remove_skills), and a skill's text with load_skill then update_skill.",
     scope: "",
     inputSchema: {
       type: "object",
@@ -486,7 +491,10 @@ export function createFindAgentToolSource(deps: { machines?: Pick<MachineCaller,
       if (!agent || !seesAgentDetails(agent, person, membership)) {
         return { content: `No agent @${handle} whose setup the person who asked may see.`, isError: true };
       }
-      const on = await enabledSkills(ctx.db, ctx.orgId, agent.id);
+      const [on, apps] = await Promise.all([
+        enabledSkills(ctx.db, ctx.orgId, agent.id),
+        agentAppLevels(ctx.db, ctx.orgId, agent.id),
+      ]);
       const text = agent.instructions.trim();
       // Under the gateway's own cut, with room for the lines around them. The app saves up to 50,000, so the last
       // 2,000 can be cut: the sha256 below is still of the whole text. Read here, not at load: the gateway imports this
@@ -503,6 +511,11 @@ export function createFindAgentToolSource(deps: { machines?: Pick<MachineCaller,
           `@${agent.handle}: ${agent.name}${agent.role ? `, ${agent.role}` : ""}`,
           agent.groupName ? `Department: ${agent.groupName}` : "",
           `Skills on: ${on.length ? on.map((s) => s.name).join(", ") : "none"}`,
+          `Apps (its own, as its Access tab shows them): ${
+            apps.length
+              ? apps.map((a) => `${a.label} (${APP_LEVEL_WORDS[a.level]})`).join(", ")
+              : "none of the team's connected apps"
+          }`,
           !asker
             ? "A routine's run only reads this: a change to this agent is for a person to ask for in chat."
             : atOnce

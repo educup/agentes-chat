@@ -583,9 +583,15 @@ export function chatRoutes(deps: AppDeps) {
       security,
       summary: "One question asked from here, opened: what the two agents said for it (read only)",
       description:
-        "The question as it went into the agents' DM, the consulted agent's messages there and the cards it posted here (approvals, questions, secret requests), oldest first. Only this question's part of their DM. Also from the DM of the agent it was asked of, where it left its trace, for a person who reads where it was asked. 404 otherwise.",
-      request: { params: ChannelParams.extend({ consultationId: z.uuid() }) },
-      responses: { 200: json(z.object({ consultation: Consultation, messages: z.array(Message) })), ...errors },
+        "The question as it went into the agents' DM, the consulted agent's messages there and the cards it posted here (approvals, questions, secret requests), oldest first. Only this question's part of their DM; `whole=1` adds the other questions between the two agents asked from here (`others` counts them). Also from the DM of the agent it was asked of, where it left its trace, for a person who reads where it was asked. 404 otherwise.",
+      request: {
+        params: ChannelParams.extend({ consultationId: z.uuid() }),
+        query: z.object({ whole: z.literal("1").optional() }),
+      },
+      responses: {
+        200: json(z.object({ consultation: Consultation, messages: z.array(Message), others: z.number().int() })),
+        ...errors,
+      },
     }),
     async (c) => {
       const { orgId, channelId, consultationId } = c.req.valid("param");
@@ -593,8 +599,9 @@ export function chatRoutes(deps: AppDeps) {
       await requireChannelAccess(db, userId, orgId, channelId);
       // Asked from here, or handed to the agent of this DM for the person who reads it (its trace here).
       const found =
-        (await consultationConversation(db, orgId, channelId, consultationId)) ??
-        (await handedConversation(db, orgId, channelId, consultationId, userId));
+        (await consultationConversation(db, orgId, channelId, consultationId, {
+          whole: c.req.valid("query").whole === "1",
+        })) ?? (await handedConversation(db, orgId, channelId, consultationId, userId));
       if (!found) return apiError(c, 404, "not_found", "Question not found");
       const q = found.consultation;
       return c.json(
@@ -608,6 +615,7 @@ export function chatRoutes(deps: AppDeps) {
             expiresAt: q.expiresAt.toISOString(),
           },
           messages: found.messages,
+          others: found.others,
         },
         200,
       );

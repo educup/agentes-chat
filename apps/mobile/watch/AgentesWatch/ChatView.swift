@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// A conversation on the wrist: its latest messages, the newest at the bottom (who wrote each over their first one,
-/// yours on the right), read while it is open, and an answer by voice, Scribble or the keyboard (the system's text
-/// input). It reads again every few seconds while open, so an answer shows as it lands.
+/// yours on the right), read while it is open, and an answer in a voice message or written (dictation, Scribble or the
+/// keyboard: the system's text input). It reads again every few seconds while open, so an answer shows as it lands.
 struct ChatView: View {
   @Environment(WatchStore.self) private var store
   var orgId: String
@@ -19,7 +19,7 @@ struct ChatView: View {
     ScrollView {
       LazyVStack(alignment: .leading, spacing: 6) {
         if let thread {
-          if thread.messages.isEmpty && state.sending.isEmpty {
+          if thread.messages.isEmpty && state.sending.isEmpty && state.voices.isEmpty {
             Empty(person: person, summary: summary)
           }
           ForEach(Array(thread.messages.enumerated()), id: \.element.id) { index, message in
@@ -44,15 +44,20 @@ struct ChatView: View {
         ForEach(Array(state.sending.enumerated()), id: \.offset) { _, text in
           Mine(text: text, pending: true)
         }
+        ForEach(state.voices, id: \.clientId) { _ in
+          Mine(text: "", pending: true, media: "voice")
+        }
         if state.sendFailed {
           Text("Didn't go through. Try again.")
             .font(Brand.small)
             .foregroundStyle(Palette.waiting)
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
-        ReplyButton(
-          orgId: orgId, channelId: channelId, to: title,
-          tint: agentLook.map { Palette.action($0.color) } ?? Palette.action("sky")
+        AnswerButtons(
+          orgId: orgId, to: title, first: false,
+          tint: agentLook.map { Palette.action($0.color) } ?? Palette.action("sky"),
+          onVoice: { take in Task { await store.replyVoice(take, orgId: orgId, channelId: channelId) } },
+          onText: { text in Task { await store.reply(text, orgId: orgId, channelId: channelId) } }
         )
         .padding(.top, 4)
       }
@@ -241,31 +246,6 @@ private struct AuthorFace: View {
         look: author.look ?? .sky, size: size, framed: true, live: false, seed: AgentEngine.seed(author.id ?? ""))
     } else {
       PersonFace(name: author.name, photo: author.photo, size: size)
-    }
-  }
-}
-
-/// Opens the system's text input (dictation first) and sends what comes back to the conversation.
-private struct ReplyButton: View {
-  @Environment(WatchStore.self) private var store
-  var orgId: String
-  var channelId: String
-  var to: String
-  var tint: RGB
-
-  var body: some View {
-    let link = TextFieldLink(prompt: Text("Message \(to)")) {
-      Label("Reply", systemImage: "mic.fill")
-        .foregroundStyle(.white)
-        .frame(maxWidth: .infinity)
-    } onSubmit: { text in
-      Task { await store.reply(text, orgId: orgId, channelId: channelId) }
-    }
-    .tint(tint.color)
-    if #available(watchOS 11.0, *) {
-      link.handGestureShortcut(.primaryAction)
-    } else {
-      link
     }
   }
 }

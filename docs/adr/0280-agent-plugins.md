@@ -5,11 +5,13 @@
 - Code: `packages/engine/src/plugins/*` (`catalog.ts` recipes, `scripts.ts` the computer's scripts, `installs.ts` the
   driver, `context.ts` what the agent is taught), `packages/db/src/schema/plugins.ts` (`agent_plugins`, migration
   0411), `apps/server/src/routes/app/plugins.ts` (`/api/app/organizations/{orgId}/plugins*`,
-  `/api/app/plugins/x-api/callback`), `apps/server/src/routes/plugin-tokens.ts` (`/api/plugins/token`,
+  `/api/app/plugins/x-api/callback`, `…/plugins/x-api/return`), `apps/server/src/routes/plugin-tokens.ts` (`/api/plugins/token`,
   `plugins/tokens.ts`), the `plugins` sweep in `apps/server/src/workers.ts`, the plugin rules in
-  `packages/adapters/src/command-policy.ts`; apps: `packages/client/src/plugins/*`,
-  `apps/web/src/components/plugins/*` (`PluginFlow`, `PluginsSection`, `plugin-store`), the store's entries in
-  `apps/web/src/components/ConnectorCatalog.tsx`
+  `packages/adapters/src/command-policy.ts`; apps: `packages/client/src/plugins/*` and
+  `packages/client/src/lib/plugins.ts` (the words and steps both apps share), `apps/web/src/components/plugins/*`
+  (`PluginFlow`, `PluginsSection`, `plugin-store`), the store's entries in `apps/web/src/components/ConnectorCatalog.tsx`;
+  the phone: `apps/mobile/src/features/connectors/` (`plugins.ts`, `PluginPage.tsx`, `PluginFlow.tsx`,
+  `PluginRows.tsx`, `PluginReturn.tsx`, `KindTag.tsx`)
 
 ## Context
 
@@ -61,7 +63,11 @@ goes on one agent, runs on that agent's computer, and asks only for what the per
 6. **The person's part.** `scan`: the code the program prints becomes a QR to scan, or, by the phone's number, a code
    to type on the phone; it runs out after 5 minutes and a new one is a click. `signIn`: the program's sign-in page
    comes back to `/api/app/plugins/x-api/callback`, which finds the install by the page's `state`, only for who
-   started it, hands the address to the program and sends the browser back to the store. `ask`: Google Play reaches
+   started it, hands the address to the program and sends the browser back to the store. A sign-in the phone app
+   opened (its install or restart carried the app's header, kept as `detail.app`) goes on from the callback to the
+   app's link, `agenteschat://connectors/plugin-return`, with X's query: the system's sign-in browser has no session
+   of ours, so the app sends that query to `POST …/plugins/x-api/return` with its own, and the same rule applies (only
+   who started it, only while it waits), as a connector's sign-in comes back to the app (ADR 0035). `ask`: Google Play reaches
    no app until the service account is invited in Play Console; the flow shows the address to invite and checks every
    20 s for 15 minutes, the sweep every 10 minutes after that, and says when the reporting API must be turned on.
 7. **Telegram is the native connector.** Its token makes a Telegram connection (ADR 0170) granted to that agent alone,
@@ -82,6 +88,12 @@ goes on one agent, runs on that agent's computer, and asks only for what the per
     the person will need, and installs on the agent its footer picks.
     The flow shows the agent at work with the service's mark and the steps as bars until the person's part comes.
     Settings › Connectors lists the workspace's plugins with their account, state and agent.
+11. **On the phone.** Conectores has the same store for who manages connectors, on the team's side: plugins on the
+    shelves of their categories and among the featured (X API first while no agent has it), each row with its kind
+    beside its name; a plugin's page over its brand's art (the agent picked on the agents' own screen, then "Install on
+    <agent>"); the install in a sheet with the same steps, where WhatsApp asks for the number first (the phone that would
+    scan a code is this one, so it gets a code to type in WhatsApp) and a key file is read as text on the phone; the
+    installed ones a group of Conectores, each opening its install where it is, or its own screen with Remove.
 
 ## Consequences
 
@@ -93,5 +105,5 @@ goes on one agent, runs on that agent's computer, and asks only for what the per
 ## Not in this version
 
 - WhatsApp messages starting an agent's run (they are read when the agent looks).
-- Windows computers, and the plugins in the phone app.
+- Windows computers.
 - A routine offered when an install is done, other than Telegram's.

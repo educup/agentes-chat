@@ -1,8 +1,8 @@
 import {
   ANTIGRAVITY_PROTOCOL,
   BRAIN_PROTOCOL,
-  type BrainEffort,
   CODEX_WINDOWS_PROTOCOL,
+  type CodexEffort,
   CURSOR_PROTOCOL,
   DEVIN_PROTOCOL,
   GROK_PROTOCOL,
@@ -585,7 +585,7 @@ export interface BrainPlan {
   /** The agent's account for this brain on this computer (ADR 0041); absent: the computer's own sign-in. */
   account?: BrainAccount;
   /** How hard the computer brain thinks; absent: the CLI's default. */
-  effort?: BrainEffort;
+  effort?: CodexEffort;
   /** What the runner last said about the plan it thinks with (`storedPlanUsage`). */
   usage?: PlanUsage;
   /** A mission's main session goes on although the agent's `promptKey` changed since its last run there. */
@@ -679,8 +679,9 @@ export async function planIsOwners(
  * The agent's effort when it thinks with its own brain (a mission's other brain: the CLI's default). On an API key it
  * holds for a fixed model; "Automático" picks its own (`autoApplied`), and a brain other than the agent's own sends none.
  */
-export function brainEffortFor(agent: Pick<Agent, "brain" | "brainEffort">, kind: BrainKind): BrainEffort | undefined {
+export function brainEffortFor(agent: Pick<Agent, "brain" | "brainEffort">, kind: BrainKind): CodexEffort | undefined {
   if (kindOf(agent.brain) !== kind) return undefined;
+  if (kind === "codex" && agent.brainEffort === "ultra") return "ultra";
   return isBrainEffort(agent.brainEffort) ? agent.brainEffort : undefined;
 }
 
@@ -969,6 +970,10 @@ export async function resolveBrain(
       ).plan,
     );
   if (unavailable && isRightHand(agent) && !mission && !options.thinker && !backSoon && !movesOn) {
+    const offline =
+      unavailable.code === "machine_offline" && machineId
+        ? { offlineMachine: { id: machineId, lastSeenAt: status?.lastSeenAt } }
+        : {};
     let standIn = await rightHandStandIn(deps, agent, person, unavailable.code).catch(() => null);
     if (standIn?.brainAccountId) {
       const thinker: Agent = {
@@ -983,11 +988,11 @@ export async function resolveBrain(
         planForOthers: true,
       };
       const there = await resolveBrain(deps, given, run, conversation, { ...options, thinker });
-      if (!there.unavailable) return { ...there, standIn };
+      if (!there.unavailable) return { ...there, standIn: { ...standIn, ...offline } };
       // That plan can't think either (a runner too old there, say): only the key is left.
       standIn = await rightHandStandIn(deps, agent, person, unavailable.code, { keyOnly: true }).catch(() => null);
     }
-    if (standIn?.brain === "model") return { kind: "model", standIn };
+    if (standIn?.brain === "model") return { kind: "model", standIn: { ...standIn, ...offline } };
   }
   // A mission's main session stays (its decisions, inbox and items point at it): `settingsChanged` brings the edit.
   const settingsChanged =

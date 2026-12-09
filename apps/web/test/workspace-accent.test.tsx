@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { brand } from "@agenteschat/i18n/brand";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
@@ -75,14 +76,18 @@ describe("the workspace shell paints its accent", () => {
     await renderApp(`/org/${ORG_ID}/home`, { api: createFakeApi(state) });
     await settle(6);
     await click(screen().getByRole("button", { name: "Menu do workspace Acme" }));
-    const dither = (name: string) =>
+    const mark = (name: string) =>
       screen()
         .getByRole("menuitem", { name: new RegExp(name) })
-        .querySelector(".ac-logo__dither")
-        ?.getAttribute("href");
-    expect(dither("Acme")).toBe(ditherUrl(accentSky(PURPLE), 12));
-    expect(dither("Globex")).toBe(ditherUrl(DEFAULT_SKY, 12));
-    expect(dither("Initech")).toBe(ditherUrl(accentSky("#f97316"), 12));
+        .querySelector<SVGSVGElement>("svg.ac-logo__mark");
+    for (const [name, sky] of [
+      ["Acme", accentSky(PURPLE)],
+      ["Globex", DEFAULT_SKY],
+      ["Initech", accentSky("#f97316")],
+    ] as const) {
+      expect(mark(name)?.querySelector("image")?.getAttribute("href")).toBe(brand.facePath);
+      expect(mark(name)?.style.backgroundImage).toContain(ditherUrl(sky, 12));
+    }
   });
 
   test("it follows the theme as it switches", async () => {

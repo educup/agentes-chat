@@ -6,6 +6,7 @@ import {
   CHROMIUM_LINUX,
   CHROMIUM_NEEDED,
 } from "@agenteschat/adapters/machine-protocol";
+import { brand } from "@agenteschat/i18n/brand";
 import { TERM_SH } from "@agenteschat/setup/src/term-sh";
 import { DEFAULT_AGENT_UID_RANGE, SYSTEM_RUNNER_HOME } from "./config";
 import { WINDOWS_TASK } from "./service";
@@ -223,7 +224,7 @@ export function installScript(publicUrl: string, options: { link?: string } = {}
     .map(([target, sha]) => `    ${target}) BUN_SHA256=${shQuote(sha)} ;;`)
     .join("\n");
   return `#!/bin/sh
-# agentes.chat runner installer: connects this computer to your organization.
+# ${brand.name} runner installer: connects this computer to your organization.
 # Usage: curl -fsSL <server>/api/machines/install.sh | sh -s -- [--dir DIR] [--no-exec] [--name NAME] [--no-service] [--enroll-file FILE | --link CODE]
 # With a link made under Settings › Devices (the link's maker lets this computer join): curl -fsSL <server>/i/<code> | sh
 # On a Linux server, as root, the runner for the whole computer with each agent as its own user:
@@ -325,7 +326,7 @@ download() {
 
 # The frame from here on, its runner commands drawing in it (AGENTES_FRAME=1): what the refusals above leave out.
 start_frame() {
-  t_intro "connect this computer"
+  t_intro "connect this computer" ${shQuote(brand.name)}
   AGENTES_FRAME=1
   export AGENTES_FRAME
 }
@@ -862,7 +863,7 @@ forget_testing_chrome() { rm -rf "$BROWSER_DIR"/chrome-* "$BROWSER_DIR"/.chrome-
 # or the launchd agent's label), which would leave that connection's server without this computer.
 not_connected_for_host() {
   if [ -n "$HOST_TOKEN_FILE" ] && [ -f "$RUNNER_HOME/config.json" ] && grep -q '"token"' "$RUNNER_HOME/config.json" 2>/dev/null; then
-    die "this computer is already connected to agentes.chat as a computer, so it can't also be this server's own"
+    die "this computer is already connected to ${brand.name} as a computer, so it can't also be this server's own"
   fi
 }
 
@@ -923,7 +924,7 @@ install_user() {
   BUNDLE="$RUNNER_HOME/agentes-runner.mjs"
   LAUNCHER="$RUNNER_HOME/bin/agentes-runner"
   if [ -f "$RUNNER_HOME/config.json" ] && grep -q '"managedBy": *"desktop"' "$RUNNER_HOME/config.json" 2>/dev/null; then
-    die "this computer is connected by the agentes app, so manage it there (or set AGENTES_RUNNER_HOME to another folder)"
+    die "this computer is connected by the ${brand.name} app, so manage it there (or set AGENTES_RUNNER_HOME to another folder)"
   fi
   not_connected_for_host
   start_frame
@@ -1164,7 +1165,7 @@ export const RUNNER_BUN_WINDOWS_SHA256 = {
 export function installScriptPowerShell(publicUrl: string, options: { link?: string } = {}): string {
   const server = psQuote(withoutTrailingSlashes(publicUrl.trim()));
   const sha = RUNNER_BUN_WINDOWS_SHA256;
-  return `# agentes.chat runner installer for Windows: connects this computer to your organization.
+  return `# ${brand.name} runner installer for Windows: connects this computer to your organization.
 # Usage, with a link made under Settings > Devices: irm <server>/i/<code>/ps | iex
 
 function Install-AgentesRunner {
@@ -1198,10 +1199,10 @@ function Install-AgentesRunner {
   $RunnerHome = if ($env:AGENTES_RUNNER_HOME) { $env:AGENTES_RUNNER_HOME } else { Join-Path $env:USERPROFILE '.agentes-runner' }
   $Config = Join-Path $RunnerHome 'config.json'
   if ((Test-Path $Config) -and ((Get-Content -Raw $Config) -match '"managedBy":\\s*"desktop"')) {
-    throw 'This computer is connected by the agentes app, so manage it there.'
+    throw 'This computer is connected by the ${brand.name} app, so manage it there.'
   }
   Write-Host ''
-  Write-Host "$([char]0x250C)  agentes.chat: connect this computer" -ForegroundColor White
+  Write-Host "$([char]0x250C)  ${brand.name}: connect this computer" -ForegroundColor White
   Gap
   $Runtime = Join-Path $RunnerHome 'runtime'
   $Bin = Join-Path $RunnerHome 'bin'

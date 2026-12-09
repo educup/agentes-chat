@@ -56,7 +56,10 @@ export function MentionPicker({
   const add = useAddChannelMember(orgId);
   const people = useMemo(() => [...dir.memberById.values()], [dir.memberById]);
   const options = mentionOptions({ query, agents: dir.agents, people, meId, members });
-  const all = everyone ? everyoneSuggestion(query, i18n.language) : null;
+  const isHeld = (handle: string) =>
+    dir.memberByHandle.has(handle) ||
+    [...dir.agentById.values()].some((agent) => agent.handle === handle || agent.previousHandles?.includes(handle));
+  const all = everyone ? everyoneSuggestion(query, i18n.language, isHeld) : null;
   if (options.length === 0 && !all) return null;
 
   const addAndPick = (o: MentionOption) =>

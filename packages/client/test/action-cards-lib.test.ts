@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { TFunction } from "i18next";
+import { resources } from "@agenteschat/i18n";
+import i18next, { type TFunction } from "i18next";
 import type { AgentProposalCard, CalendarProposal, WorkspaceActionCard } from "../src/api/types";
 import {
   actionCardApplyKey,
@@ -29,6 +30,8 @@ import {
   memberRowNeeds,
   memberRowsBlocked,
   memberRowText,
+  type OpenPageCard,
+  openPageWords,
   proposalLines,
   proposalStatus,
   type RuleChoiceCard,
@@ -769,10 +772,10 @@ describe("the right hand's rule card", () => {
 });
 
 describe("cards whose message words carry their meaning", () => {
-  test("an Open card with no line of its own keeps its words; the others don't", () => {
+  test("only the week's card keeps its message's words: an Open card says it all, with a line of its own or not", () => {
     const open = (why: string) =>
       actionCardOf({ actionCard: { kind: "open_page", forUserId: null, params: { page: "roles", why } } });
-    expect(cardKeepsWords(open(""))).toBe(true);
+    expect(cardKeepsWords(open(""))).toBe(false);
     expect(cardKeepsWords(open("Os cargos."))).toBe(false);
     const rule = (key: string) =>
       actionCardOf({
@@ -789,5 +792,59 @@ describe("cards whose message words carry their meaning", () => {
     expect(cardKeepsWords(rule("all"))).toBe(false);
     expect(cardKeepsWords(rule("line"))).toBe(false);
     expect(cardKeepsWords(null)).toBe(false);
+  });
+});
+
+describe("an Open card's words (`offer_open_page`)", () => {
+  const i18n = i18next.createInstance();
+  void i18n.init({ lng: "pt-BR", fallbackLng: "en", resources, initAsync: false });
+  const pt = i18n.getFixedT("pt-BR") as unknown as TFunction;
+  const en = i18n.getFixedT("en") as unknown as TFunction;
+  const open = (page: string, why: string, ids: Record<string, string> = {}) =>
+    actionCardOf({ actionCard: { kind: "open_page", forUserId: null, params: { page, why, ...ids } } }) as OpenPageCard;
+  /** What the tool posts with every card, for pushes and the conversation list. */
+  const offer = { body: "Open vault: …", meta: { bodyCode: "action_open_page" } };
+  const why = "Compartilhe o token do GitHub com a Ada para ela abrir pull requests.";
+
+  test("it leads with the step the person takes there, and its button names where it goes", () => {
+    expect(openPageWords(pt, open("vault", why), offer, { by: "Lodi", screen: "Cofre" })).toEqual({
+      lead: why,
+      button: "Abrir “Cofre”",
+    });
+    expect(openPageWords(en, open("vault", "Share the token."), offer, { by: "Lodi", screen: "Vault" }).button).toBe(
+      "Open “Vault”",
+    );
+    // A name that is itself a verb reads as the screen it is, never as a click that deletes.
+    expect(
+      openPageWords(en, open("delete_workspace", why), offer, { by: "Lodi", screen: "Delete workspace" }).button,
+    ).toBe("Open “Delete workspace”");
+    // On the phone, a screen only the website has.
+    expect(
+      openPageWords(pt, open("billing", why), offer, { by: "Lodi", screen: "Plano e cobrança", web: true }).button,
+    ).toBe("Abrir “Plano e cobrança” no site");
+    // An agent's page by its name, in its gender; a channel by its own.
+    const agent = open("agent", why, { agentId: "a" });
+    expect(openPageWords(pt, agent, offer, { by: "Lodi", screen: "Ada" }).button).toBe("Abrir a página da Ada");
+    expect(openPageWords(pt, agent, offer, { by: "Lodi", screen: "Atlas" }).button).toBe("Abrir a página do Atlas");
+    expect(openPageWords(en, agent, offer, { by: "Lodi", screen: "Ada" }).button).toBe("Open Ada's page");
+    const channel = open("channel", why, { channelId: "c" });
+    expect(openPageWords(en, channel, offer, { by: "Lodi", screen: "support" }).button).toBe("Open #support");
+  });
+
+  test("with no reason it still reads as the agent's offer, never a bare name", () => {
+    expect(openPageWords(pt, open("vault", " "), offer, { by: "Lodi", screen: "Cofre" }).lead).toBe(
+      "Lodi sugere que você abra esta tela.",
+    );
+    expect(openPageWords(en, open("vault", ""), { body: "" }, { by: "Lodi", screen: "Vault" }).lead).toBe(
+      "Lodi suggests you open this screen.",
+    );
+    // The right hand's note on messages nobody answered: its words lead the card.
+    const note = {
+      body: "Your messages got no answer today.",
+      meta: { bodyCode: "no_reply_mention_only", bodyParams: { agent: "Ada", channel: "support" } },
+    };
+    expect(openPageWords(en, open("agent", "", { agentId: "a" }), note, { by: "Lodi", screen: "Ada" }).lead).toContain(
+      "Your messages in #support got no answer today.",
+    );
   });
 });

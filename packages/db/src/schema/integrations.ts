@@ -33,6 +33,8 @@ export const integrationApps = pgTable(
     webhookWrappedDataKey: text(),
     webhookKekId: text(),
     /** The last delivery's outcome, for the settings page. */
+    /** Reserved by the original time-window implementation of ADR 0284. */
+    routineDeliveryUntil: timestamp({ withTimezone: true }),
     webhookLastAt: timestamp({ withTimezone: true }),
     webhookLastError: text(),
     createdByUserId: text().references(() => users.id, { onDelete: "set null" }),

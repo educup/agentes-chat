@@ -261,6 +261,11 @@ html:not([data-pointer]) .pins-pop__item:has(> .thread-pop__row:focus-visible) {
   flex: none;
   margin: 0 var(--dialog-pad) var(--space-1);
 }
+/* Over one exchange, the way to the rest of what the two agents said. */
+.consult-dialog__whole {
+  display: flex;
+  justify-content: center;
+}
 /* The answer on its own, when the consulted agent's words in the DM are left out: under the messages, at their text. */
 .consult-answer {
   margin: 4px 12px 8px var(--thread-indent, calc(16px + var(--name-face) + var(--space-3)));

@@ -14,7 +14,7 @@ import {
 } from "@agenteschat/db";
 import { AUTO_MODEL } from "@agenteschat/providers";
 import { ROUTINE_PROMPT_MAX } from "@agenteschat/tokens/routines";
-import { orgToolCatalog, setAgentAccess } from "./access";
+import { orgToolCatalog, readScopesOf, setAgentAccess } from "./access";
 import { type Agent, createAgent, getAgent, HANDLE_PATTERN, NEW_AGENT_DEFAULTS, takenHandles } from "./agents";
 import { accountDisplayName, accountNameColumns } from "./ai-accounts/name";
 import { type AiStatusDeps, agentAiState } from "./ai-status";
@@ -24,7 +24,7 @@ import { setAgentBrain } from "./brain-settings";
 import { namesChannel, requireChannelAccess, typedChannelName } from "./channels";
 import { CONNECTOR_CATALOG } from "./connectors/catalog";
 import { prefixService, toolPrefixOf, toolPrefixOfConnection } from "./connectors/connections";
-import { customScope, isCustom } from "./connectors/custom";
+import { isCustom } from "./connectors/custom";
 import { MCP_PRESETS } from "./connectors/presets";
 import { normalizeNote } from "./consultations";
 import { type ContextDeps, schedulesOf } from "./context/summaries";
@@ -987,12 +987,6 @@ async function makeRoutine(
     report: r.report,
   });
 }
-
-/** A connection's read level: its read scopes no sensitive tool needs (as `connectorResource` in the apps' access levels). */
-const readScopesOf = (c: Awaited<ReturnType<typeof orgToolCatalog>>[number]) =>
-  c.custom
-    ? [customScope(c.connectionId, "read")]
-    : c.scopes.filter((s) => /[.:]read$/.test(s.scope) && !s.tools.some((t) => t.sensitive)).map((s) => s.scope);
 
 /**
  * The new agent's apps at their levels, in one save through the access API's own rule (giving access: an admin). An

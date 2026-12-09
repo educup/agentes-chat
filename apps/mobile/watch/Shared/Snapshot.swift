@@ -114,6 +114,8 @@ struct WatchMessage: Codable, Equatable, Hashable, Identifiable {
   var id: String
   var author: Author
   var mine: Bool
+  /// Yours: the id it was sent with, so a voice message sent from the wrist knows when it has arrived.
+  var clientId: String? = nil
   /// Markdown.
   var text: String
   var media: String?
@@ -196,6 +198,8 @@ struct ChatMessage: Codable, Equatable, Identifiable {
   var body: String
   var createdAt: String
   var receipts: Receipts?
+  /// The id its sender gave it: a voice message from the wrist is found by it once its words are in.
+  var clientId: String? = nil
 }
 
 enum WatchError: Error, Equatable {
@@ -219,7 +223,10 @@ struct WatchAPI {
     return URLSession(configuration: config)
   }()
 
-  private func request(_ path: String, method: String = "GET", body: [String: Any]? = nil) async throws -> Data {
+  /// `body` goes as JSON; `form` as it is, with its content type (a recording's multipart form).
+  private func request(
+    _ path: String, method: String = "GET", body: [String: Any]? = nil, form: (Data, String)? = nil
+  ) async throws -> Data {
     guard let url = URL(string: session.server + "/api/app" + path) else { throw WatchError.server(0) }
     var req = URLRequest(url: url)
     req.httpMethod = method
@@ -230,6 +237,9 @@ struct WatchAPI {
     if let body {
       req.setValue("application/json", forHTTPHeaderField: "Content-Type")
       req.httpBody = try JSONSerialization.data(withJSONObject: body)
+    } else if let form {
+      req.setValue(form.1, forHTTPHeaderField: "Content-Type")
+      req.httpBody = form.0
     }
     let data: Data
     let response: URLResponse
@@ -309,6 +319,39 @@ struct WatchAPI {
   func send(orgId: String, channelId: String, text: String) async throws -> ChatMessage {
     let data = try await request("/organizations/\(orgId)/channels/\(channelId)/messages", method: "POST", body: ["body": text])
     return try JSONDecoder().decode(ChatMessage.self, from: data)
+  }
+
+  /// Whether the workspace takes voice messages from you (`GET …/voice/allowed`).
+  func voiceAllowed(orgId: String) async throws -> Bool {
+    struct Allowed: Decodable { var allowed: Bool }
+    return try JSONDecoder().decode(Allowed.self, from: try await request("/organizations/\(orgId)/voice/allowed")).allowed
+  }
+
+  /// Sends a voice message (`POST …/channels/{id}/voice`, ADR 0100), as the phone does: the recording, how long it
+  /// lasts, its wave and the id it is sent with (a resend with the same id is the same message). The message follows
+  /// once its words are in.
+  func sendVoice(
+    orgId: String, channelId: String, audio: Data, durationMs: Int, peaks: [Double], clientId: String,
+    language: String?
+  ) async throws {
+    let boundary = "agentes-\(UUID().uuidString)"
+    var form = Data()
+    func part(_ name: String, _ value: String) {
+      form.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n".utf8))
+    }
+    let wave =
+      (try? JSONSerialization.data(withJSONObject: peaks)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
+    part("durationMs", String(durationMs))
+    part("peaks", wave)
+    part("clientId", clientId)
+    if let language, !language.isEmpty { part("language", String(language.prefix(8))) }
+    let file = "Content-Disposition: form-data; name=\"file\"; filename=\"voice.m4a\"\r\nContent-Type: audio/mp4"
+    form.append(Data("--\(boundary)\r\n\(file)\r\n\r\n".utf8))
+    form.append(audio)
+    form.append(Data("\r\n--\(boundary)--\r\n".utf8))
+    _ = try await request(
+      "/organizations/\(orgId)/channels/\(channelId)/voice", method: "POST",
+      form: (form, "multipart/form-data; boundary=\(boundary)"))
   }
 
   func messages(orgId: String, channelId: String, limit: Int = 12) async throws -> [ChatMessage] {

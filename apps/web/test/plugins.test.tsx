@@ -186,6 +186,9 @@ function withPlugins(installs: PluginInstall[] = []) {
       find(id);
       fake.installs = fake.installs.filter((p) => p.id !== id);
     },
+    finishXSignIn: async () => {
+      throw new ApiError(409, "plugin.not_waiting", "No sign-in waits on that state here");
+    },
   };
   return { api, fake };
 }

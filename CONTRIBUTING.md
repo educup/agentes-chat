@@ -1,12 +1,11 @@
-# Contributing to agentes.chat
+# Contributing to EducUp Chat
 
-Thanks for your interest. This document covers running the code, the checks a pull request must
-pass, the conventions that matter, and how contributions are licensed.
+EducUp Chat is EducUp's AGPL-3.0 fork of [agentes-chat/agentes-chat](https://github.com/agentes-chat/agentes-chat). See [FORK.md](FORK.md) for where to open your pull request and [DIVERGENCE.md](DIVERGENCE.md) for fork-specific changes.
 
 ## Where things happen
 
-- **Questions and ideas:** [GitHub Discussions](https://github.com/agentes-chat/agentes-chat/discussions).
-- **Bugs and concrete feature requests:** issues (please use the issue forms).
+- **Upstream questions and ideas:** [GitHub Discussions](https://github.com/agentes-chat/agentes-chat/discussions).
+- **Upstream bugs and feature requests:** [GitHub Issues](https://github.com/agentes-chat/agentes-chat/issues) (please use the issue forms).
 - **Security problems:** never a public issue. See [SECURITY.md](SECURITY.md).
 
 ## Run it for development
@@ -32,7 +31,7 @@ desktop app (macOS, Windows and Linux) in the Desktop workflow (`.github/workflo
 
 ## Checks
 
-CI does not start by itself on a pull request: a maintainer runs it on the branch before merging. These must pass:
+CI runs on pull requests into `next`. These checks must pass:
 
 | Check | Command |
 | --- | --- |

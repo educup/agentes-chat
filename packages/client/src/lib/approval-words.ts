@@ -614,6 +614,20 @@ export function aheadEndLine(t: TFunction, a: Pick<Approval, "runAt" | "status" 
  */
 export function decisionOutcome(
   t: TFunction,
+  a: Pick<Approval, "status" | "decidedByUserId" | "decidedForUserId"> &
+    Partial<Pick<Approval, "supersededById" | "decidedViaApp">>,
+  meId: string | null,
+  nameOf: (userId: string) => string | undefined,
+): string {
+  const outcome = decidedBy(t, a, meId, nameOf);
+  // Decided through an AI app (`/mcp`): which one, after who.
+  return a.decidedViaApp && (a.status === "approved" || a.status === "refused")
+    ? t("approval.outcomeViaApp", { outcome, app: a.decidedViaApp })
+    : outcome;
+}
+
+function decidedBy(
+  t: TFunction,
   a: Pick<Approval, "status" | "decidedByUserId" | "decidedForUserId"> & Partial<Pick<Approval, "supersededById">>,
   meId: string | null,
   nameOf: (userId: string) => string | undefined,

@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { chmodSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { parseExecutors } from "@agenteschat/adapters/machine-protocol";
 import { readCodexAccount } from "../../runner/codex-account";
 import { codexAccountOf, codexLoginStatusOf } from "../../runner/codex-sign-in";
 import { detectExecutors } from "../../runner/executors";
@@ -93,6 +94,38 @@ test.if(posix)("readCodexAccount asks the app-server, and says nothing where it 
   // No app-server (an older CLI that says otherwise): no answer, not "signed out".
   process.env.FAKE_CODEX_NO_APP = "1";
   expect(await readCodexAccount({ bin, version: "codex-cli 0.169.0", timeoutMs: 3000 })).toBeNull();
+});
+
+test("detection reports only model ids and supported efforts from Codex's bundled catalog", async () => {
+  const bundled = {
+    models: [
+      {
+        slug: "gpt-6.2-sol",
+        supported_reasoning_levels: ["ultra", "medium", "xhigh", "max", "ultra", "unknown"].map((effort) => ({
+          effort,
+          description: "Do not send it",
+        })),
+        base_instructions: "Do not send it either",
+      },
+      { slug: "gpt-6-luna", supported_reasoning_levels: [{ effort: "max" }] },
+      { slug: "not a model", supported_reasoning_levels: [{ effort: "max" }] },
+    ],
+  };
+  const found = (
+    await detectExecutors((command, args) => {
+      if (command !== "codex") return NOT_FOUND;
+      if (args[0] === "--version") return { status: 0, stdout: "codex-cli 0.174.0" };
+      expect(args).toEqual(["debug", "models", "--bundled"]);
+      return { status: 0, stdout: JSON.stringify(bundled) };
+    })
+  ).found;
+  expect(parseExecutors(found).codex).toEqual({
+    version: "codex-cli 0.174.0",
+    models: [
+      { id: "gpt-6.2-sol", efforts: ["medium", "xhigh", "max", "ultra"] },
+      { id: "gpt-6-luna", efforts: ["max"] },
+    ],
+  });
 });
 
 test("detection: the computer's own Codex says how it is signed in, only when asked", async () => {

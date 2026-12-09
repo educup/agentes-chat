@@ -1,4 +1,6 @@
-# Self-hosting agentes.chat
+# Self-hosting EducUp Chat
+
+EducUp Chat is the [AGPL-3.0](LICENSE) fork of [agentes-chat/agentes-chat](https://github.com/agentes-chat/agentes-chat) maintained by EducUp. The **Quick start** example describes upstream. For the fork’s Compose images and installer, follow the EducUp instructions below. See [COMMERCIAL.md](COMMERCIAL.md) for upstream's commercial licensing terms.
 
 ## EducUp fork
 
@@ -6,16 +8,13 @@ Follow [FORK.md](FORK.md) for deployment and upgrades. The upstream examples bel
 
 This build ignores `TELEMETRY`, `ANALYTICS_*`, reporting `SENTRY_*_DSN` settings, `PROBLEM_REPORT_URL` and `FEEDBACK_RELAY` for external reporting. The local telemetry command and report previews are available for inspection. Set `FEEDBACK_EMAIL` and an email sender to receive feedback. Configure `BRAVE_SEARCH_API_KEY` or `SEARXNG_URL` to offer agent search. Set `LINK_PREVIEWS=true` to let the server request posted HTTPS URLs, including query strings, and serve validated thumbnails locally. The default is off.
 
-`PUSH_SENDER=auto` keeps generic phone alerts for official apps through the relay when direct credentials are unavailable. When EducUp app credentials are ready, set `PUSH_SENDER=direct` with the matching `FIREBASE_SERVICE_ACCOUNT` and `APNS_KEY`, `APNS_KEY_ID`, `APNS_TEAM_ID` and `APNS_APP_IDS`. To disable all native phone push, set `PUSH_SENDER=off`. Web Push is a separate channel and can be disabled with `WEB_PUSH=off`.
+`PUSH_SENDER=auto` sends via direct FCM or APNs when the corresponding platform credentials are configured. EducUp leaves the upstream relay off. Phone push is unavailable for platforms without direct credentials. When EducUp app credentials are ready, set `PUSH_SENDER=direct` with the matching `FIREBASE_SERVICE_ACCOUNT` and `APNS_KEY`, `APNS_KEY_ID`, `APNS_TEAM_ID` and `APNS_APP_IDS`. To disable all native phone push, set `PUSH_SENDER=off`. Web Push is a separate channel and can be disabled with `WEB_PUSH=off`.
 
 Self-hosting is free and always will be: AGPL-3.0, no license key. agentes.chat Cloud is the paid,
 hosted option. Changing it without publishing your changes, or reselling it under your own brand,
 takes a [commercial license](COMMERCIAL.md).
 
-agentes.chat runs as two containers: Postgres 18 with the pgvector extension, and the app, one Bun
-process that serves the web app, the API and the WebSockets and runs the background workers. A
-third, Tailscale, puts it on your private network with HTTPS. Migrations run when the app starts.
-Everything it keeps is in Postgres, except uploaded files, which the compose file stores in a volume.
+The standard deployment runs as two containers: Postgres 18 with the pgvector extension, and the app, one Bun process that serves the web app, the API and the WebSockets and runs the background workers. A third, Tailscale, puts it on your private network with HTTPS. Migrations run when the app starts. Everything it keeps is in Postgres, except uploaded files, which the compose file stores in a volume.
 
 `PUBLIC_URL` must be the exact address people open, scheme, host and port included
 (`https://agentes.tail1234.ts.net`, `https://chat.example.com`, or `http://localhost:3000` on your
@@ -232,12 +231,7 @@ sign-in. The servers the app opens are also listed in **Settings › This Mac �
 - **Linux, a server or a VM:** **Settings › Devices › Connect a device** shows the command, and
   Agent computers below explains it.
 
-Unless it has builds of its own (`DESKTOP_RELEASES_TOKEN`), the page that offers the app (Settings ›
-Devices, and onboarding's computer step) asks agentes.chat for its newest version as it opens, from
-your browser or the app's window: the request names the system and, like any request a page makes to
-another site, carries this instance's address (its `Origin` header) and the browser's IP. The app asks
-agentes.chat for its own updates when it starts and every 6 hours, naming its system and processor (its
-version too, when it installs one). On Linux the AppImage updates itself; a deb downloads the new deb.
+Download links in **Settings › Devices** and onboarding use this server's release endpoints. To make builds available, set `DESKTOP_RELEASES_TOKEN` to a GitHub token with read-only contents access to the release repository. `DESKTOP_RELEASES_REPO` defaults to `educup/agentes-chat`. Set it explicitly if you publish your own builds elsewhere. The server reads `desktop-v*` releases for desktop downloads and `v*` releases for native server packages. Release downloads are unavailable when the token is unset. The EducUp desktop app's automatic update checks and installs are disabled.
 
 </details>
 
@@ -933,6 +927,7 @@ ones a self-hosted instance usually touches:
 | `TS_EXTRA_ARGS` | | More `tailscale up` flags. The setup puts `--advertise-tags` here for an OAuth client secret. |
 | `TAILSCALE_FUNNEL` | `false` | `true` opens the instance to the internet at the same address (What needs a public URL). Only `true` or `false`. |
 | `ALLOW_SIGNUP` | `false` | `true` lets anyone create an account. |
+| `WORKSPACE_CREATION` | `anyone` | `owner` limits workspace creation to the pinned installation owner and confirmed accounts with operator-approved early access, even while sign-up is open. |
 | `OWNER_CLAIM_SHA256` | | While no account exists, only the owner link made with it creates the first one (Sign-up, below). `OWNER_KEY_SHA256` is the desktop app's. |
 | `TRUSTED_PROXIES` | | Public proxies in front of your proxy, or of the app, such as Cloudflare's ranges (see nginx above). `X-Forwarded-For` counts only from these, loopback and private networks. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | | "Sign in with Google", redirect URI `{PUBLIC_URL}/api/auth/callback/google`. `GITHUB_*` and `APPLE_*` work the same way. |
@@ -1346,12 +1341,13 @@ party only when you turn that service on:
 | Websites' icons | Always on | Each website whose icon the apps show beside a link, a login or a browser: by its registrable domain alone (`example.com`, never the page), once and then about once a day while people look at it, its own front page and icon files, from this server. Only for a site a person typed or saved, one an agent's search found or its browser opened, or a well-known one (a list built in). For a well-known site that turns the server away, DuckDuckGo's icon service (`icons.duckduckgo.com`) gets its domain instead. The apps load the icons from this server only. Offline, the apps show the site's letter. |
 | Composio | `COMPOSIO_API_KEY` | Gmail and Outlook mailboxes for agents, and the services connected through it (Google Drive, Calendar, Sheets and Docs, Slack, Microsoft Teams, OneDrive, HubSpot, Salesforce, Zendesk, Asana, Figma, Canva, Intercom, Dropbox, Square, Instagram, Facebook, LinkedIn, YouTube, Pinterest, Reddit and WhatsApp Business): Composio holds those connections, and what agents read or write there passes through it, files included. IMAP mailboxes and the other connectors connect directly. |
 | MillionSend or Resend | `MILLIONSEND_API_KEY` | Each email the app sends: recipients, subject and body, links included. `SMTP_URL` uses your own mail server instead. |
-| agentes.chat push relay | A phone signed in to the instance: an Android phone unless `FIREBASE_SERVICE_ACCOUNT` is set, an iPhone unless `APNS_KEY` is, neither when `PUSH_SENDER` is `direct` or `off` | Once, to register the instance: its version. Then, for each push to that phone: its push token (FCM's or Apple's; for an iPhone also the app's bundle id), a title (up to 80 characters), a line of text (up to 180) and what the notification opens (ids of the workspace, conversation or request), which the relay passes to Firebase Cloud Messaging or to Apple without keeping them. |
+| agentes.chat push relay | Explicit `PUSH_SENDER=relay` | Registration and installation credentials, then device token, platform and delivery fields, generic alert, and this server's address. Direct push is required for full notification content and Live Activities. |
 | Firebase Cloud Messaging (Google) | An Android phone signed in to the instance (through the relay above, or directly with `FIREBASE_SERVICE_ACCOUNT`) | For each push to that phone: its FCM token, the title, the line of text and what the notification opens. Directly, also a request signed with the service account's key, for an access token. |
 | Apple Push Notification service | An iPhone signed in to the instance (through the relay above, or directly with `APNS_KEY`) | For each push to that iPhone: its device token, the app's bundle id, the title, the line of text and what the notification opens. Directly, each request also carries a token signed with the APNs key. |
 | Your browser's push service (Google, Mozilla, Apple, Microsoft) | Someone turns on **Notifications in this browser** (`WEB_PUSH=off` hides it) | For each push to that browser: the notification encrypted to that browser (RFC 8291), which the push service can't read, the instance's public key, and a contact for the instance: `PUBLIC_URL` when it is a public https address, else the `EMAIL_FROM` address, else agentes.chat's site. |
 | A Sentry-compatible server you choose | `SENTRY_DSN`, `SENTRY_WEB_DSN`, `SENTRY_DESKTOP_DSN`, `SENTRY_MOBILE_DSN` | Error reports, below. |
-| Tailscale | `COMPOSE_PROFILES=tailscale`, or the desktop app's **Reach it from your phone and teammates** | Its coordination server keeps the server's name, tailnet addresses and public keys, as for any device in your tailnet. Connections are encrypted end to end (WireGuard), through Tailscale's relays when no direct path exists; with Funnel, visitors' connections pass through Tailscale's servers, still encrypted to this server. The HTTPS certificate comes from Let's Encrypt, which publishes the server's name in the public Certificate Transparency log. |
+| A Chatwoot-compatible support chat you choose | `SUPPORT_CHAT_URL`, `SUPPORT_CHAT_WEBSITE_TOKEN` and `SUPPORT_CHAT_HMAC_TOKEN`, all three | When a signed-in person opens **Chat with us**, their browser or phone loads that server's chat page and sends it their id (signed with `SUPPORT_CHAT_HMAC_TOKEN` by this server), name and email, the workspace's id, their role and the app's version, then what they write there. Nothing before they open it. |
+| Tailscale | `COMPOSE_PROFILES=tailscale`, or the desktop app's **Reach it from your phone and teammates** | The Compose client disables operational log uploads. Its coordination server keeps the server's name, tailnet addresses and public keys, as for any device in your tailnet. Connections are encrypted end to end (WireGuard), through Tailscale's relays when no direct path exists; with Funnel, visitors' connections pass through Tailscale's servers, still encrypted to this server. The HTTPS certificate comes from Let's Encrypt, which publishes the server's name in the public Certificate Transparency log. |
 
 **Error reports (optional).** With `SENTRY_DSN` (a project's DSN on a Sentry-compatible server), the
 server reports its unexpected errors: crashes, requests that fail with a 500, background jobs that fail,
@@ -1977,8 +1973,9 @@ only while it does. Taking control of an agent's desktop or opening its terminal
 user: in the default install only the person who paired the computer can, and with `--system` admins
 and the agent's owner can, but only its owner while the agent thinks with their plan.
 
-**Several workspaces on one server, each with its own AI accounts.** One server holds any number of
-workspaces: a person you invite (Sign-up, under Configuration) can make one of their own.
+**Several workspaces on one server, each with its own AI accounts.** With the default `WORKSPACE_CREATION=anyone`, an invited person on a self-hosted server can make a workspace. Set `WORKSPACE_CREATION=owner` to limit creation to the installation's pinned owner, the first account that set it up, and accounts whose current confirmed email address was approved through the optional operator API's early-access invitations. If someone changes their email, the operator must approve the new address before they can use early access to create more workspaces. Opening sign-up with `ALLOW_SIGNUP` or the operator API does not grant workspace creation. Existing memberships and invitations to join workspaces keep working. Keep sign-up invitation-only too if every new account should be invited.
+
+**If the installation owner deletes their account.** The owner can sign in and restore their account during the seven-day grace period. After permanent deletion, workspace roles and the owner claim link cannot assign a new installation owner while other accounts remain. With `WORKSPACE_CREATION=owner`, only accounts with confirmed early-access approval can create workspaces. If you need to restore normal workspace creation, set `WORKSPACE_CREATION=anyone` in `.env` and apply it with `docker compose up -d`. Keep that setting for as long as members need to create workspaces without early access. Returning to `owner` reinstates the restriction. The pin resets when the last account is deleted, so an empty installation can establish a new owner.
 
 - **API keys are per workspace**: each adds its own in **Settings → AI and usage**. The server's own keys
   (`PLATFORM_ANTHROPIC_API_KEY` and the other `PLATFORM_*_API_KEY`) serve every workspace that has none of its

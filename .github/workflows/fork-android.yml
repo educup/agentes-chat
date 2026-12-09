@@ -27,13 +27,14 @@ jobs:
     timeout-minutes: 90
     env:
       APP_ID: io.educup.chat
-      APP_DISPLAY_NAME: EducUp Chat
       APP_PLATFORM: android
       APP_VARIANT: production
       EAS_PROJECT_ID: ''
+      DO_NOT_TRACK: '1'
+      BUN_ENABLE_CRASH_REPORTING: '0'
+      BUN_CRASH_REPORT_URL: ''
       EXPO_NO_TELEMETRY: '1'
-      EAS_NO_TELEMETRY: '1'
-      EXPO_PUBLIC_API_URL: https://chat.educup.io
+      DISABLE_EAS_ANALYTICS: '1'
     steps:
       - name: Check Android signing before setup
         id: signing
@@ -135,7 +136,8 @@ jobs:
           ./gradlew --no-daemon --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g' \
             '-Pkotlin.daemon.jvmargs=-Xmx2g' -PreactNativeArchitectures=arm64-v8a,armeabi-v7a assembleRelease bundleRelease
           mkdir -p "$RUNNER_TEMP/educup-android"
-          name="EducUp-Chat-android-$ANDROID_VERSION_CODE$suffix"
+          product=$(jq -r .shortName ../../../packages/i18n/src/brand.json)
+          name="${product// /-}-android-$ANDROID_VERSION_CODE$suffix"
           cp app/build/outputs/apk/release/*.apk "$RUNNER_TEMP/educup-android/$name.apk"
           cp app/build/outputs/bundle/release/*.aab "$RUNNER_TEMP/educup-android/$name.aab"
           if [[ -f app/build/outputs/mapping/release/mapping.txt ]]; then

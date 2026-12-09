@@ -1,5 +1,6 @@
 import { type SignInProvider, useAuthConfig } from "@agenteschat/client";
 import { signInRefusalText } from "@agenteschat/client/lib/errors";
+import { brand } from "@agenteschat/i18n/brand";
 import { Button } from "@agenteschat/ui";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -98,7 +99,8 @@ export function DesktopSignInPage({
       <div className="auth__form">
         <header className="auth__ask">
           <AgentAvatar
-            name="agentes.chat"
+            name={brand.name}
+            appearance={{ image: brand.markPath }}
             size="lg"
             state={state === "opening" || working ? "writing" : undefined}
             expression={state === "done" ? "happy" : undefined}

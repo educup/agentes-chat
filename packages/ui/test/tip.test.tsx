@@ -55,10 +55,10 @@ describe("a tip closes with Escape, without moving the pointer or the focus", ()
 
 describe("a button's tip (`button`)", () => {
   const HINT = "Resumo da semana faz Enviar e-mail sozinha de agora em diante.";
-  const view = (onClick: () => void) =>
+  const view = (onClick: () => void, delay = 0) =>
     render(
       <div className="row">
-        <Tip tip={HINT} look="ac-hint__bubble ac-glass" button delay={0}>
+        <Tip tip={HINT} look="ac-hint__bubble ac-glass" button delay={delay}>
           <button type="button" onClick={onClick}>
             Sempre nesta rotina
           </button>
@@ -91,6 +91,21 @@ describe("a button's tip (`button`)", () => {
     });
     expect(tip()).toBeNull();
     expect(clicks).toBe(1);
+    unmount();
+  });
+
+  test("a press before the tip's delay is out cancels it: no tip opens over what the click opened", async () => {
+    let clicks = 0;
+    const { container, unmount } = view(() => clicks++, 40);
+    const button = container.querySelector("button") as HTMLButtonElement;
+    await act(async () => {
+      fireEvent.pointerEnter(button, { pointerType: "mouse" });
+      fireEvent.pointerDown(button, { pointerType: "mouse", pointerId: 1 });
+      fireEvent.click(button);
+      await Bun.sleep(80);
+    });
+    expect(clicks).toBe(1);
+    expect(tip()).toBeNull();
     unmount();
   });
 

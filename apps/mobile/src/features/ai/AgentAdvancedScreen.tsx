@@ -33,7 +33,7 @@ import { LoadFailed } from "../shared/FirstUse";
 import { useColors, useDirectory } from "../shared/hooks";
 import { PushedHeader } from "../shared/parts";
 import { EffortRow, useBrainChoice, useEffortChoice } from "./EffortRow";
-import { accountKindOf, advancedResetInput, agentAccounts, agentChain } from "./logic";
+import { accountKindOf, advancedResetInput, agentAccounts, agentChain, agentEffortModel } from "./logic";
 import { PlanReplies } from "./parts";
 import { useSaveBrain } from "./useSaveBrain";
 
@@ -166,11 +166,7 @@ export function AgentAdvancedScreen({ agentId }: { agentId: string }) {
                     <EffortRow
                       value={effort.value}
                       onChange={effort.change}
-                      levels={effortLevelsFor(
-                        view.brain,
-                        view.brain === "model" ? agent?.model : view.effectiveModel,
-                        view.options,
-                      )}
+                      levels={effortLevelsFor(view.brain, agentEffortModel(view, agent?.model), view.options)}
                       kind={view.brain}
                       disabled={!view.canEdit}
                     />

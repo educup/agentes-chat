@@ -1,7 +1,18 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { brand } from "@agenteschat/i18n/brand";
 import { DEFAULT_AGENT_UID_RANGE, pairedConfig, runnerHome, updateConfig } from "./config";
 import { consoleText } from "./console-text";
 import { thisRunner } from "./launch";
@@ -113,7 +124,7 @@ export const agentTmp = (uid: number) => path.join(AGENT_RAM_ROOT, String(uid), 
  * disk (`r!`: never on a later `--remove`), so a computer switched back to memory doesn't keep its room. Each agent's
  * runtime dir (`run`, ADR 0169) never ages, as logind's don't: a container up for weeks keeps its state there.
  */
-export const AGENT_TMP_CLEANUP = `# agentes.chat runner: each agent's own temporary folders\ne ${AGENT_RAM_ROOT}/*/* - - - 10d\nx ${AGENT_RAM_ROOT}/*/run\ne ${AGENT_TMP_ROOT}/*/* - - - 30d\nr! ${AGENT_DISK_TMP_ROOT}/image\n`;
+export const AGENT_TMP_CLEANUP = `# ${brand.name} runner: each agent's own temporary folders\ne ${AGENT_RAM_ROOT}/*/* - - - 10d\nx ${AGENT_RAM_ROOT}/*/run\ne ${AGENT_TMP_ROOT}/*/* - - - 30d\nr! ${AGENT_DISK_TMP_ROOT}/image\n`;
 /** In `/etc/tmpfiles.d`, two folders up from the unit's (`/etc/systemd/system`). */
 export const agentTmpCleanupPath = (unitPath = SYSTEM_UNIT_PATH) =>
   path.join(path.dirname(unitPath), "..", "..", "tmpfiles.d", `${SERVICE_NAME}.conf`);
@@ -177,7 +188,12 @@ export interface ServiceDefinition {
   resources?: string[];
 }
 
-/** The systemd unit of a service. `KillMode=process` keeps its children, which are in the unit's cgroup. */
+/**
+ * The systemd unit of a service. `KillMode=process` keeps its children, which are in the unit's cgroup. With them
+ * comes `OOMPolicy=continue`: when the kernel kills one child at the unit's memory limit (a command an agent ran),
+ * the default `stop` would stop the whole unit, the runner exits 0 on that SIGTERM, and `RestartPreventExitStatus=0`
+ * keeps it down: the computer stays offline until someone starts it by hand.
+ */
 export function systemdUnitText(d: ServiceDefinition, wantedBy: string): string {
   // Plain words (a command, a URL, a path) as they are; anything else quoted.
   const args = d.args.map((a) => (/^[\w./:-]+$/.test(a) ? a : systemdQuote(a)));
@@ -193,7 +209,7 @@ export function systemdUnitText(d: ServiceDefinition, wantedBy: string): string 
     "Restart=always",
     "RestartSec=5",
     `RestartPreventExitStatus=${d.finalExits.join(" ")}`,
-    ...(d.keepChildren ? ["KillMode=process"] : []),
+    ...(d.keepChildren ? ["KillMode=process", "OOMPolicy=continue"] : []),
     ...(d.resources ?? []),
     "",
     "[Install]",
@@ -275,7 +291,7 @@ export function systemdUnit(launch: Launch, args?: readonly string[]): string {
   return systemdUnitText(
     runnerService(launch, {
       // `host …`: the server's own computer in simple mode (ADR 0153 §5).
-      description: `agentes.chat runner (${args?.[0] === "host" ? "this server's computer" : "connected computer"})`,
+      description: `${brand.name} runner (${args?.[0] === "host" ? "this server's computer" : "connected computer"})`,
       path: launch.path ?? process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin",
       manager: "systemd",
       ...(args ? { args } : {}),
@@ -288,7 +304,7 @@ export function systemdUnit(launch: Launch, args?: readonly string[]): string {
 export function systemdSystemUnit(launch: Launch, args?: readonly string[]): string {
   return systemdUnitText(
     runnerService(launch, {
-      description: "agentes.chat runner (each agent as its own user)",
+      description: `${brand.name} runner (each agent as its own user)`,
       path: SYSTEM_PATH,
       manager: "systemd",
       resources: RUNNER_RESOURCES,
@@ -302,7 +318,7 @@ export function systemdSystemUnit(launch: Launch, args?: readonly string[]): str
 export function launchdPlist(launch: Launch, args: readonly string[] = ["start"]): string {
   return launchdPlistText(
     runnerService(launch, {
-      description: "agentes.chat runner (connected computer)",
+      description: `${brand.name} runner (connected computer)`,
       path: process.env.PATH || "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
       manager: "launchd",
       args,
@@ -405,6 +421,47 @@ export function startUserUnit(unit: string, text: string, io: { print: (line: st
     }
   }
   return true;
+}
+
+/**
+ * A pre-upgrade user runner installs the unit with its own bundle after replacing that bundle on disk.
+ * The newly started runner fixes that unit in place before connecting, retaining its other settings and drop-ins.
+ */
+export function migrateUserServiceOomPolicy(io: {
+  manager?: string;
+  home?: string;
+  platform?: NodeJS.Platform;
+  print: (line: string) => void;
+  run?: RunCommand;
+}) {
+  if ((io.platform ?? process.platform) !== "linux" || io.manager !== "systemd") return;
+  const file = systemdUnitPath(io.home);
+  try {
+    if (!existsSync(file)) return;
+    const stat = lstatSync(file);
+    if (!stat.isFile()) return;
+    const before = readFileSync(file, "utf8");
+    if (!/^Environment="AGENTES_RUNNER_SERVICE=systemd"$/m.test(before) || /^\s*OOMPolicy\s*=/m.test(before)) return;
+    const after = before.replace(/^KillMode=process$/m, "KillMode=process\nOOMPolicy=continue");
+    if (after === before) return;
+    const tmp = `${file}.${process.pid}.tmp`;
+    const replace = (text: string) => {
+      writeFileSync(tmp, text, { flag: "wx", mode: stat.mode & 0o777 });
+      try {
+        renameSync(tmp, file);
+      } finally {
+        rmSync(tmp, { force: true });
+      }
+    };
+    replace(after);
+    const reload = (io.run ?? runSync)("systemctl", ["--user", "daemon-reload"]);
+    if (reload.code !== 0) {
+      replace(before);
+      io.print(`Unable to reload the runner's user unit: ${reload.output}`);
+    }
+  } catch (error) {
+    io.print(`Unable to update the runner's user unit: ${error instanceof Error ? error.message : String(error)}`);
+  }
 }
 
 /** Writes the launchd agent (`launchdPlistPath`) and loads it again. Says what failed and returns false. */
@@ -545,7 +602,7 @@ export function installService(io: ServiceIo): number {
   if (process.platform === "darwin") {
     mkdirSync(launch.home, { recursive: true, mode: 0o700 });
     const agent = runnerService(launch, {
-      description: "agentes.chat runner (connected computer)",
+      description: `${brand.name} runner (connected computer)`,
       path: process.env.PATH || "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
       manager: "launchd",
       ...(io.args ? { args: io.args } : {}),

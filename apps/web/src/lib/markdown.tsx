@@ -1,7 +1,15 @@
 import { splitChannelRefs } from "@agenteschat/client/lib/channel-refs";
 import { loneIdRef, splitIdRefs } from "@agenteschat/client/lib/id-refs";
 import { linkPill, sitePill } from "@agenteschat/client/lib/link-pills";
-import { headingId, INLINE, MENTION, parseMarkdown, parseWikiToken, SAFE_URL } from "@agenteschat/client/lib/markdown";
+import {
+  headingId,
+  INLINE,
+  MAX_ACTIVE_MENTION_MARKDOWN,
+  mentionTokens,
+  parseMarkdown,
+  parseWikiToken,
+  SAFE_URL,
+} from "@agenteschat/client/lib/markdown";
 import { parseFileLink, parseMessageLink } from "@agenteschat/client/lib/message-links";
 import { splitPhones } from "@agenteschat/client/lib/phones";
 import { CLOSE_QUOTE, OPEN_QUOTE, splitQuoted, wholeQuote } from "@agenteschat/client/lib/quoted-words";
@@ -99,7 +107,7 @@ function withMentions(text: string, key: string, mention?: MentionRenderer): Rea
   const out: ReactNode[] = [];
   let last = 0;
   let n = 0;
-  for (const m of text.matchAll(MENTION)) {
+  for (const m of mentionTokens(text)) {
     const start = (m.index ?? 0) + (m[1]?.length ?? 0);
     if (start > last) out.push(...withPhones(text.slice(last, start), `${key}-p${n}`));
     out.push(mention(m[2] ?? "", `${key}-m${n++}`));
@@ -227,7 +235,7 @@ export function renderInline(
       const parts = tok.match(/^\[([^\]]+)\]\(([^)\s]+)\)$/);
       const href = parts?.[2] ?? "";
       const label = parts?.[1] ?? "";
-      const own = renderInline(label, k, mention, wiki, undefined, undefined, false);
+      const own = renderInline(label, k, undefined, wiki, undefined, undefined, false);
       out.push(SAFE_URL.test(href) ? link(href, k, own, pills && label === href) : tok);
     } else if (m[6]) {
       const { title, label } = parseWikiToken(tok);
@@ -322,8 +330,11 @@ export function Markdown({
   bare,
 }: MarkdownProps) {
   const message = variant === "message";
+  const activeMention = message && source.length > MAX_ACTIVE_MENTION_MARKDOWN ? undefined : mention;
   const inline = (text: string, k: string) =>
-    renderInline(text, k, mention, wikiLink, embed, channel, undefined, idRef);
+    renderInline(text, k, activeMention, wikiLink, embed, channel, undefined, idRef);
+  const quoteInline = (text: string, k: string) =>
+    renderInline(text, k, undefined, wikiLink, embed, channel, undefined, idRef);
   // Parsed once per source (a streaming row re-renders every reveal frame); never mutated.
   const all = useMemo(() => parsedMarkdown(source, message), [source, message]);
   const [first] = all;
@@ -352,7 +363,7 @@ export function Markdown({
         // In a message, a paragraph that is one quotation (a message the agent sent, a caption) reads as a quote, its
         // marks left out.
         const quoted = message ? wholeQuote(b.text) : null;
-        if (quoted) return <blockquote key={k}>{inline(quoted, k)}</blockquote>;
+        if (quoted) return <blockquote key={k}>{quoteInline(quoted, k)}</blockquote>;
         return <p key={k}>{inline(b.text, k)}</p>;
       }
       case "code": {
@@ -400,7 +411,7 @@ export function Markdown({
             </aside>
           );
         }
-        return <blockquote key={k}>{inline(b.text, k)}</blockquote>;
+        return <blockquote key={k}>{quoteInline(b.text, k)}</blockquote>;
       }
       case "embed":
         return embed ? embed(b.target, k, true) : <p key={k}>{inline(`[[${b.target}]]`, k)}</p>;
@@ -414,7 +425,7 @@ export function Markdown({
             <Markdown
               source={b.body}
               variant={variant}
-              mention={mention}
+              mention={activeMention}
               channel={channel}
               wikiLink={wikiLink}
               embed={embed}

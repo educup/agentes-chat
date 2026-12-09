@@ -1816,6 +1816,44 @@ describe("Tentar de novo under my message an agent couldn't answer", () => {
     expect(within(receiptOf("resume o canal")).queryByRole("button", { name: "Tentar de novo" })).toBeNull();
   });
 
+  const modelGone = { errorCode: "run.provider_model_unavailable", errorParams: { provider: "Gemini" } };
+
+  test("the line says who in the failure's color and why in a few words, with Change model before Try again", async () => {
+    const state = seedState({ aiStatus: aiStatus(true) });
+    const message = failed();
+    message.receipts?.handled.splice(0, 1, { agentId: ADA_ID, runId: "r-failed", status: "failed", ...modelGone });
+    state.messages.push(message);
+    await open(state);
+    const receipt = receiptOf("resume o canal");
+    // No alert mark before the words, and the long reason's "choose another model" is the action instead.
+    expect(receipt.querySelector(".ac-receipt__check")).toBeNull();
+    expect(receipt.querySelector(".ac-receipt__failed")?.textContent).toBe("Ada não conseguiu responder:");
+    expect(receipt.textContent).toBe(
+      "Ada não conseguiu responder: modelo indisponível no Gemini·Trocar modelo·Tentar de novo",
+    );
+    const fix = within(receipt).getByRole("link", { name: "Trocar modelo" });
+    expect(fix.getAttribute("href")).toContain(`/agents/${ADA_ID}`);
+    expect(fix.getAttribute("href")).toContain("brain=model");
+  });
+
+  test("failing while I watch, it is said once: on the line under my message, never in a row of its own", async () => {
+    const state = seedState({ aiStatus: aiStatus(true) });
+    const message = failed();
+    message.receipts?.handled.splice(0, 1, { agentId: ADA_ID, runId: "r-live", status: "running" });
+    state.messages.push(message);
+    const { socket } = await open(state);
+    const run = { threadId: null, runId: "r-live", agentId: ADA_ID };
+    await push(socket, { type: "agent.thinking", ...run });
+    await push(socket, { type: "agent.run", ...run, status: "failed", error: "provider_model_unavailable" });
+    await push(socket, { type: "run.finished", ...run, status: "failed", ...modelGone });
+    await push(socket, { type: "message.handled", messageId: "m-failed", ...run, status: "failed", ...modelGone });
+    await settle();
+    expect(document.querySelector(".ac-msg__error-row")).toBeNull();
+    expect(receiptOf("resume o canal").textContent).toContain(
+      "Ada não conseguiu responder: modelo indisponível no Gemini",
+    );
+  });
+
   test("her computer's error code is said in words, the code only on hover", async () => {
     const { socket } = await open(seedState({ aiStatus: aiStatus(true) }));
     await sendText("@ada e o login?");
@@ -1875,7 +1913,7 @@ describe("Tentar de novo under my message an agent couldn't answer", () => {
     );
   });
 
-  test("after the × on her failed line: the cause stays under my message, Tentar de novo says it is trying, and the line moves on once she starts again", async () => {
+  test("her failure is said once, under my message, from the start: Try again says it is trying, and the line moves on once she starts again", async () => {
     const { socket, state, api } = await open(seedState({ aiStatus: aiStatus(true) }));
     await sendText("@ada e o login?");
     const asked = state.messages.at(-1) as Message;
@@ -1898,14 +1936,9 @@ describe("Tentar de novo under my message an agent couldn't answer", () => {
     };
     await fails("r1");
     const reason = "Ada não conseguiu responder: o computador teve um problema e parou";
-    const errorLine = () => document.querySelector(".ac-msg__error")?.textContent ?? null;
-    expect(errorLine()).toContain(reason);
-    // While her line says why, mine doesn't say it twice.
-    expect(receiptOf("e o login?").textContent).toBe("Não conseguiu responder·Tentar de novo");
-
-    const row = document.querySelector(".ac-msg__error-row") as HTMLElement;
-    await click(within(row).getByRole("button", { name: "Fechar" }));
-    expect(errorLine()).toBeNull();
+    // No row of hers says it too: she had done nothing to show.
+    const errorRow = () => document.querySelector(".ac-msg__error-row");
+    expect(errorRow()).toBeNull();
     expect(receiptOf("e o login?").textContent).toBe(`${reason}·Tentar de novo`);
 
     // Held, to see the click's own feedback while the request is out.
@@ -1933,13 +1966,14 @@ describe("Tentar de novo under my message an agent couldn't answer", () => {
     expect(receiptOf("e o login?").textContent ?? "").not.toContain("Tentar de novo");
     expect(calls(state, "chat.post").map((c) => (c.args[2] as { body: string }).body)).toEqual(["@ada e o login?"]);
 
-    // It fails again: the line comes back with the button ready.
+    // It fails again: the line comes back with the button ready, still the only place that says it.
     await fails("r2");
-    expect(errorLine()).toContain(reason);
+    expect(errorRow()).toBeNull();
+    expect(receiptOf("e o login?").textContent).toBe(`${reason}·Tentar de novo`);
     expect(within(receiptOf("e o login?")).getByRole("button", { name: "Tentar de novo" })).toBeTruthy();
   });
 
-  test("Tentar de novo with her failed line still there, clicked twice: one request, and her new run takes the failed one's place", async () => {
+  test("Try again clicked twice: one request, and her new run takes the failed one's place", async () => {
     const { socket, state, api } = await open(seedState({ aiStatus: aiStatus(true) }));
     await sendText("@ada e o login?");
     const asked = state.messages.at(-1) as Message;
@@ -1957,7 +1991,9 @@ describe("Tentar de novo under my message an agent couldn't answer", () => {
       status: "failed",
     });
     await settle(2);
-    expect(document.querySelectorAll(".ac-msg__error-row")).toHaveLength(1);
+    // A failure with no words: the line says only who, and her row doesn't say it again.
+    expect(document.querySelector(".ac-msg__error-row")).toBeNull();
+    expect(receiptOf("e o login?").textContent).toBe("Ada não conseguiu responder·Tentar de novo");
 
     let answer: (v: { runs: { agentId: string; runId: string }[] }) => void = () => {};
     api.chat.answerNow = (orgId, messageId) => {
@@ -1976,7 +2012,7 @@ describe("Tentar de novo under my message an agent couldn't answer", () => {
     expect(calls(state, "chat.answerNow")).toHaveLength(1);
     expect(within(receiptOf("e o login?")).getByRole("button", { name: "Tentando de novo…" })).toBeTruthy();
 
-    // The server starts her again: her failed row goes (that run is deleted), her new one shows, my line moves on.
+    // The server starts her again: her new run shows, my line moves on.
     await push(socket, { type: "agent.thinking", threadId: null, runId: "r2", agentId: ADA_ID });
     await push(socket, { type: "message.claimed", messageId: asked.id, agentId: ADA_ID, runId: "r2" });
     await act(async () => answer({ runs: [{ agentId: ADA_ID, runId: "r2" }] }));
@@ -1993,8 +2029,8 @@ describe("Tentar de novo under my message an agent couldn't answer", () => {
     "Failed to connect to MCP server github: request to https://api.githubcopilot.com/mcp/x/repos/readonly?installation_id=58204931&agent=0b6f2c9e-5d4a-4f7b-9a1e-3c8d2b7f6e10 timed out after 30000 ms";
 
   /**
-   * Ada (the longest name) fails on a CLI's longest reason and her row is closed, so the line under my message says
-   * it; Atlas fails on a refused key, his row with its fix and its ×. In German too.
+   * Ada (the longest name) fails on a CLI's longest reason, said whole on the line under my message; Atlas fails on a
+   * refused key, his line with its fix. In German too.
    */
   const worstCase = async (german: boolean) => {
     const seeded = seedState({ aiStatus: aiStatus(true) });
@@ -2029,20 +2065,16 @@ describe("Tentar de novo under my message an agent couldn't answer", () => {
       errorCode: "run.cli_failed",
       errorParams: { brain: "Claude Code", detail: LONG_DETAIL },
     });
-    const row = document.querySelector(".ac-msg__error-row") as HTMLElement;
-    // Said whole, never cut: the address too.
-    expect(row.textContent).toContain(
+    // Said once, on the line under my message, whole and never cut: the address too, and its way out.
+    expect(document.querySelector(".ac-msg__error-row")).toBeNull();
+    const line = receiptOf("e o login?");
+    expect(line.textContent).toContain(
       german
         ? `${LONG_NAME} konnte nicht antworten: Das Programm Claude Code wurde mit einem Fehler beendet:`
         : `${LONG_NAME} não conseguiu responder: o Claude Code parou com um erro:`,
     );
-    expect(row.textContent).toContain("agent=0b6f2c9e-5d4a-4f7b-9a1e-3c8d2b7f6e10 timed out after 30000 ms");
-    await click(within(row).getByRole("button", { name: services.i18n.t("common.close") }));
-    // Her row closed: the line under my message says why, in full, with its way out.
-    expect(receiptOf("e o login?").textContent).toContain("timed out after 30000 ms");
-    expect(
-      within(receiptOf("e o login?")).getByRole("button", { name: services.i18n.t("receipts.retry") }),
-    ).toBeTruthy();
+    expect(line.textContent).toContain("agent=0b6f2c9e-5d4a-4f7b-9a1e-3c8d2b7f6e10 timed out after 30000 ms");
+    expect(within(line).getByRole("button", { name: services.i18n.t("receipts.retry") })).toBeTruthy();
 
     await sendText("@atlas e a chave?");
     await fail(ATLAS_ID, "r-atlas", {
@@ -2050,8 +2082,10 @@ describe("Tentar de novo under my message an agent couldn't answer", () => {
       errorCode: "run.provider_invalid_key",
       errorParams: { provider: "Claude", detail: "invalid x-api-key" },
     });
-    const keyRow = document.querySelector(".ac-msg__error-row") as HTMLElement;
-    expect(within(keyRow).getByRole("button", { name: services.i18n.t("noAi.rightHand.useKey") })).toBeTruthy();
+    // A refused key: the reason in a few words, its fix before Try again.
+    const keyLine = receiptOf("e a chave?");
+    expect(keyLine.textContent).toContain(services.i18n.t("receipts.why.provider_invalid_key", { provider: "Claude" }));
+    expect(within(keyLine).getByRole("button", { name: services.i18n.t("noAi.rightHand.useKey") })).toBeTruthy();
   };
 
   test("worst case: the longest agent name, a CLI's longest reason with an address, a refused key with its fix", () =>

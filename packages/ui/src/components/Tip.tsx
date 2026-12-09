@@ -179,7 +179,11 @@ export function Tip({
             rest.onPointerDown?.(e);
             pressed.current = false;
             endPress();
-            if (e.pointerType !== "touch") return;
+            if (e.pointerType !== "touch") {
+              // The press acts: a tip still waiting out its delay would open over what it opened (a dialog).
+              hoverClose();
+              return;
+            }
             press.current = {
               x: e.clientX,
               y: e.clientY,

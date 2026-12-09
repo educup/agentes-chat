@@ -7,7 +7,10 @@ import { ORG_ID, screen } from "../app";
 const meta = {
   title: "Web/AI accounts/Jev",
   parameters: {
-    covers: { route: "/org/$orgId/settings/$section", files: ["components/ai/Jev.tsx"] },
+    covers: {
+      route: "/org/$orgId/settings/$section",
+      files: ["components/ai/Jev.tsx", "components/ai/JevGatewayForm.tsx"],
+    },
   },
 } satisfies Meta;
 export default meta;
@@ -71,5 +74,16 @@ export const RemoveKey: StoryObj = screen(PATH, {
   play: async () => {
     await userEvent.click(within(await card()).getByRole("button", { name: "Delete" }));
     await body().findByRole("dialog", { name: "Remove the Jev key?" }, { timeout: 5000 });
+  },
+});
+
+export const GatewaySetup: StoryObj = screen(PATH, {
+  state: jev({
+    via: "vercel",
+    gateway: { model: "openai/gpt-6-luna-decisions", fallbacks: ["typesafe-ai/jev-1.14.0", "typesafe-ai/jev"] },
+  }),
+  play: async () => {
+    await userEvent.click(within(await card()).getByRole("button", { name: /^Edit$/ }));
+    await body().findByRole("combobox", { name: "Decision model" });
   },
 });

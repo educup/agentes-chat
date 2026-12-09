@@ -7,6 +7,7 @@ import { AgentAvatar } from "@/agent/AgentAvatar";
 import { useOrgMaybe } from "@/providers/org";
 import { WorkspaceSky } from "@/sky/Sky";
 import { Text, useTheme } from "@/ui";
+import { LogoMark } from "@/ui/LogoMark";
 import { agentLook } from "../shared/logic";
 import { OrgAvatar } from "../shared/OrgAvatar";
 
@@ -53,11 +54,7 @@ export function Entering({ org }: { org: string | null }) {
           half instead of starting on a hard line, and stays whole down to the edge. */}
       <WorkspaceSky fadeTop={0.55} fade={2} style={styles.sky} />
       <View style={styles.center}>
-        {org ? (
-          <OrgAvatar logo={state?.org?.logo} size={72} />
-        ) : (
-          <AgentAvatar agent={{ color: "sky", eyes: "round", id: "agentes" }} size={88} expression="happy" />
-        )}
+        {org ? <OrgAvatar logo={state?.org?.logo} size={72} /> : <LogoMark size={88} />}
         <Text variant="display" style={styles.text}>
           {org ? t("mobile.entering.title", { org }) : t("mobile.entering.titleNew")}
         </Text>

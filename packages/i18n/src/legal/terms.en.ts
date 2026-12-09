@@ -3,7 +3,7 @@ import type { LegalDocument } from "./types";
 export const termsEn: LegalDocument = {
   title: "Terms of Use",
   summary: "The agreement for using agentes.chat: your workspace, your agents, and what each side is responsible for.",
-  updated: "2026-11-20",
+  updated: "2026-12-08",
   sections: [
     {
       id: "agreement",
@@ -98,7 +98,7 @@ export const termsEn: LegalDocument = {
             "**Prices.** Plans and their prices are on our pricing page. Prices are in US dollars, and taxes are added where they apply. Your bank or payment provider may charge its own fees on purchases from abroad, such as the IOF in Brazil.",
             "**Renewal.** A plan renews automatically each month or each year, depending on the period chosen, until it is canceled. We send a reminder before a yearly plan renews.",
             "**Cancellation.** You can cancel at any time, and the cancellation takes effect at the end of the period already paid. Then the workspace's agents stop, its computer is wiped 7 days later, and its conversations and files stay available to read and download for 90 days, after which they are deleted.",
-            "**No refunds.** Each plan incurs operating costs from the moment it is bought, such as AI model usage, servers and the workspace's computer. For that reason, purchases are final and non-refundable, in whole or in part, including for the rest of a period after a cancellation.",
+            "**No refunds.** Each plan incurs operating costs from the moment it is bought, such as AI model usage, servers and the workspace's computer. For that reason, purchases are final and non-refundable, in whole or in part, including for the rest of a period after a cancellation. The only exception is a right to withdraw that the law of the country you live in gives you as a consumer, such as a consumer in Brazil within 7 days of the purchase: you can check whether it applies to you and claim it at https://agentes.chat/refund.",
             "**Failed payments.** If a payment fails, we try again over the following days. If it still fails, the workspace is put on hold: its agents stop, and people can still read and write in it. Its computer is kept for 7 days, then released and wiped. Paying brings the workspace back, on a new computer if the old one was released.",
             "**Price changes.** We may change prices for new customers at any time. The price of a plan you already have changes only because of new taxes, from its next renewal, with at least 30 days' notice.",
             "**Fair use.** Some features run on AI services we provide at no extra charge, such as choosing which agent answers, judging memories and actions, and finding what to click on a screen. We may limit them for a workspace whose use is far above normal.",
@@ -153,7 +153,7 @@ export const termsEn: LegalDocument = {
       id: "changes",
       heading: "17. Changes to these Terms",
       blocks: [
-        "We may update these Terms. Material changes will be announced by email or in the app at least 14 days before they take effect. Continued use after the effective date is acceptance. The current version always lives at this page. If a translation and the English version differ, the English version prevails, except where the law requires otherwise.",
+        "We may update these Terms. Continued use after an update is acceptance. The current version always lives at this page. If a translation and the English version differ, the English version prevails, except where the law requires otherwise.",
       ],
     },
     {

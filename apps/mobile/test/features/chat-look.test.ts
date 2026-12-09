@@ -134,8 +134,8 @@ describe("the rows follow the same choice as the web", () => {
     );
     expect(chat).toContain("const timer = setTimeout(revealLate, SHOW_LIST_MS);");
     expect(chat).toMatch(/const revealLate = useCallback\(\(\) => \{[^}]*revealList\(\);\s*\}, \[revealList\]\);/);
-    // Never over a message the screen was asked to open at.
-    expect(chat).toContain("!isThread && !focusId && opensAtLastRead(");
+    // Never over a message the screen was asked to open at, nor when asked for its end (`unreadOnOpening`).
+    expect(chat).toContain("readFrom.current = opensAtLastRead(org?.chatPrefs, unreadAtOpening)");
   });
 
   test("a DM whose sides say who spoke has no face: its bodies and quiet rows start at the rows' own padding", () => {

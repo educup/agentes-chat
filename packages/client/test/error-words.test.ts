@@ -499,6 +499,8 @@ const PLAIN_LINE = new Set([
   "surface.choose_place",
   "surface.claim_limit",
   "surface.file_gone",
+  "surface.no_option",
+  "surface.question_gone",
   "surface.rate_limited",
   "surface.unlinked",
   // A page opened from the outside chat turns the first two into its closing screens (`viewEnd`), and reads only its

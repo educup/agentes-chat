@@ -11,13 +11,16 @@ import subprocess
 RUST = "apps/desktop/src-tauri/src/"
 DESKTOP_VERSION = r"[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.+-]+)?"
 DESKTOP_ASSETS = (
-    rf"EducUp-Chat-linux-amd64-{DESKTOP_VERSION}\.AppImage",
-    rf"EducUp-Chat-linux-amd64-{DESKTOP_VERSION}\.deb",
-    rf"EducUp-Chat-macos-universal-{DESKTOP_VERSION}\.dmg",
-    rf"EducUp-Chat-macos-universal-{DESKTOP_VERSION}\.zip",
-    rf"EducUp-Chat-windows-x64-{DESKTOP_VERSION}-setup\.exe",
+    rf"linux-amd64-{DESKTOP_VERSION}\.AppImage",
+    rf"linux-amd64-{DESKTOP_VERSION}\.deb",
+    rf"macos-universal-{DESKTOP_VERSION}\.dmg",
+    rf"macos-universal-{DESKTOP_VERSION}\.zip",
+    rf"windows-x64-{DESKTOP_VERSION}-setup\.exe",
 )
-ANDROID_ASSET = r"EducUp-Chat-android-[0-9]+\.apk"
+ANDROID_ASSET = r"android-[0-9]+\.apk"
+BRAND_FILE = "packages/i18n/src/brand.json"
+TAURI_PATH = "apps/desktop/src-tauri/"
+
 
 
 def verify_privacy(read):
@@ -39,9 +42,18 @@ def verify_privacy(read):
     require("local_server.rs", '.env_clear().envs(crate::BUN_CRASH_ENV).env("BUN_BE_BUN", "1")')
     require("runners.rs", '.envs(crate::BUN_CRASH_ENV).args(["app", "--home", dir.as_str()])')
     require("host_sync.rs", ".arg(state).envs(crate::BUN_CRASH_ENV)")
-    config = json.loads(read("apps/desktop/src-tauri/tauri.educup.conf.json"))
-    if config["bundle"]["createUpdaterArtifacts"] is not False or config["plugins"]["updater"] is not None:
+    config = json.loads(read(TAURI_PATH + "tauri.conf.json"))
+    overlay = json.loads(read(TAURI_PATH + "tauri.educup.conf.json"))
+    if (
+        config["bundle"]["createUpdaterArtifacts"] is not False
+        or config["plugins"]["updater"]["endpoints"] != []
+        or "updater" in overlay.get("plugins", {})
+        or "createUpdaterArtifacts" in overlay.get("bundle", {})
+    ):
         raise ValueError("EducUp desktop updater must be disabled")
+    brand = json.loads(read(BRAND_FILE))
+    if config["productName"] != brand["name"] or "productName" in overlay:
+        raise ValueError("EducUp installers must use the shared desktop brand")
 
 
 def verify_artifacts(directory, android):
@@ -51,7 +63,13 @@ def verify_artifacts(directory, android):
         raise ValueError("release staging must contain regular files only")
 
     payloads = {name for name in entries if not name.endswith(".sha256")}
-    patterns = (*DESKTOP_ASSETS, ANDROID_ASSET) if android else DESKTOP_ASSETS
+    brand_path = Path(__file__).resolve().parents[2] / BRAND_FILE
+    brand = json.loads(brand_path.read_text(encoding="utf-8"))
+    desktop = re.escape(brand["name"].replace(" ", "-"))
+    mobile = re.escape(brand["shortName"].replace(" ", "-"))
+    patterns = [f"{desktop}-{asset}" for asset in DESKTOP_ASSETS]
+    if android:
+        patterns.append(f"{mobile}-{ANDROID_ASSET}")
     for pattern in patterns:
         matches = {name for name in payloads if re.fullmatch(pattern, name)}
         if len(matches) != 1:

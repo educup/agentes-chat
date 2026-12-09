@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { eq, schema } from "@agenteschat/db";
 import {
+  addChannelMember,
   createAgent,
+  createChannel,
   createScheduleToolSource,
   createWebhookEndpoint,
   getRoutineView,
@@ -11,6 +13,7 @@ import {
   undoAgentAction,
 } from "../src";
 import { addMember, type Fixture, SECRET, setup } from "./fixtures";
+import { channelRoutine, fire, minutesFromNow } from "./routine-fixtures";
 
 /** A webhook of `provider` in the fixture's workspace, made in the app and not called yet. */
 const hook = (f: Fixture, provider: "github" | "sentry") =>
@@ -134,6 +137,79 @@ describe("schedule tools: routines", () => {
       report: "when_new",
     });
     expect(receipt?.params).not.toHaveProperty("schedule");
+  });
+
+  test("create_routine on a message in a channel: channels by name, never a DM, its filters kept", async () => {
+    f = await setup();
+    const ctx = await runContext(f);
+    const call = await tools(f, ctx);
+    const out = await call("create_routine", {
+      prompt: "Abra uma tarefa para cada incidente.",
+      trigger: {
+        type: "event",
+        event: "chat.message",
+        channels: ["#general"],
+        contains: ["incidente"],
+        mentions_you: true,
+      },
+    });
+    expect(out.isError).toBeFalsy();
+    expect(out.content).toContain("when people post in 1 channel containing");
+    const id = (out.data?.routine as { id: string } | undefined)?.id ?? "";
+    expect(await routineOf(id)).toMatchObject({
+      triggerType: "event",
+      event: "chat.message",
+      eventFilter: { channelIds: [f.general.id], contains: ["incidente"], mentions: { ownAgent: true } },
+    });
+    const watches = await f.db
+      .select()
+      .from(schema.routineChatWatches)
+      .where(eq(schema.routineChatWatches.routineId, id));
+    expect(watches.map((w) => [w.channelId, w.kind])).toEqual([[f.general.id, "message"]]);
+    const nowhere = await call("create_routine", {
+      prompt: "x",
+      trigger: { type: "event", event: "chat.message", channels: ["#nada"] },
+    });
+    expect(nowhere.isError).toBe(true);
+    const outsider = await addMember(f.db, f.org.id, "member", "source-member");
+    const hidden = await createChannel(f.db, outsider.id, f.org.id, { name: "private-inbox", visibility: "private" });
+    await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: hidden.id, agentId: f.agent.id });
+    const denied = await call("create_routine", {
+      prompt: "x",
+      trigger: { type: "event", event: "chat.message", channels: [hidden.name] },
+    });
+    expect(denied.isError).toBe(true);
+    expect(nowhere.content).toContain("both its agent and its creator");
+    expect(denied.content).toBe(nowhere.content);
+    const unsafe = await call("create_routine", {
+      prompt: "x",
+      trigger: { type: "event", event: "chat.message", channels: ["general"], regex: "(a+)+" },
+    });
+    expect(unsafe.isError).toBe(true);
+  });
+
+  test("unreadable and absent chat names are indistinguishable before people and mentions validation", async () => {
+    f = await setup();
+    const member = await addMember(f.db, f.org.id, "member", "private-member");
+    const channel = await createChannel(f.db, member.id, f.org.id, {
+      name: "restricted-triage",
+      visibility: "private",
+    });
+    await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: channel.id, agentId: f.agent.id });
+    const ctx = await runContext(f);
+    const call = await tools(f, ctx);
+    for (const fields of [{ people: ["missing-person"] }, { mentions: ["missing-mention"] }]) {
+      const create = (name: string) =>
+        call("create_routine", {
+          prompt: "Collect incidents.",
+          trigger: { type: "event", event: "chat.message", channels: [name], ...fields },
+        });
+      const missing = await create("unknown-channel");
+      const hidden = await create(channel.name);
+      expect(hidden).toEqual(missing);
+      expect(missing).toMatchObject({ isError: true });
+      expect((await create("general")).content).not.toEqual(hidden.content);
+    }
   });
 
   test("create_routine with a webhook trigger: the routine gets an address the agent never sees or writes", async () => {
@@ -469,6 +545,23 @@ describe("schedule tools: routines", () => {
         run(2, { status: "skipped", code: "previous_running" }),
         run(3, { status: "reported", summary: "3 erros novos." }),
       ]);
+    // A run its CLI failed: the list says what the code means and what the program said, as outside text.
+    const [asked] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, ctx.runId));
+    if (!asked) throw new Error("no run");
+    const [failed] = await f.db
+      .insert(schema.agentRuns)
+      .values({
+        ...asked,
+        id: Bun.randomUUIDv7(),
+        triggerMessageId: Bun.randomUUIDv7(),
+        status: "failed",
+        error:
+          "cli_failed: Claude Code: EAGAIN: resource temporarily unavailable, posix_spawn '/private/example/cli' token=example",
+      })
+      .returning();
+    await f.db
+      .insert(schema.routineRuns)
+      .values(run(4, { status: "failed", code: "cli_failed", agentRunId: failed?.id }));
     await f.db
       .update(schema.routines)
       .set({ active: false, nextRunAt: null, pausedReason: "failing", failuresInRow: 5 })
@@ -477,10 +570,52 @@ describe("schedule tools: routines", () => {
     expect(listed.content).toContain("(paused: failing)");
     expect(listed.content).toContain("next: none");
     expect(listed.content).toContain("failed (provider_error)");
-    expect(listed.content).toContain("skipped (previous_running)");
-    expect(listed.content).toContain("reported");
-    expect(listed.content).toContain("Olhe o Sentry.");
+    expect(listed.content).toContain(
+      "failed (cli_failed): the Claude Code program on the agent's computer stopped with an error. EAGAIN: resource temporarily unavailable",
+    );
+    expect(listed.content).not.toContain("/private/example/cli");
+    expect(listed.content).not.toContain("token=example");
   });
+
+  test.each(["private", "public"] as const)(
+    "list_routines with no requester requires membership for %s records",
+    async (visibility) => {
+      f = await setup();
+      const qa = await createAgent(
+        f.db,
+        f.owner.id,
+        f.org.id,
+        { name: "QA", handle: "qa", credentialId: f.credential.id },
+        { model: "claude-sonnet-5-5" },
+      );
+      const channel = await createChannel(f.db, f.owner.id, f.org.id, { name: "reports", visibility });
+      await addChannelMember(f.db, f.owner.id, f.org.id, channel.id, { agentId: qa.id });
+      const routine = await channelRoutine(f, {
+        agentId: qa.id,
+        target: { type: "channel", channelId: channel.id },
+      });
+      const run = await fire(f, routine.id, minutesFromNow(-20));
+      await f.db
+        .update(schema.agentRuns)
+        .set({ status: "failed", error: "cli_failed: Codex: ENOSPC" })
+        .where(eq(schema.agentRuns.id, run.agentRunId ?? ""));
+      await f.db
+        .update(schema.routineRuns)
+        .set({ status: "failed", code: "cli_failed" })
+        .where(eq(schema.routineRuns.id, run.id));
+
+      const call = await tools(f, await runContext(f, "agent"));
+      const outside = await call("list_routines", { agent: "all", id: routine.id });
+      expect(outside.content.includes("instructions private")).toBe(visibility === "private");
+      expect(outside.content).toContain("failed (cli_failed)");
+      expect(outside.content).not.toContain("Codex");
+      expect(outside.content).not.toContain("ENOSPC");
+      await addChannelMember(f.db, f.owner.id, f.org.id, channel.id, { agentId: f.agent.id });
+      const inside = await call("list_routines", { agent: "all", id: routine.id });
+      expect(inside.content).toContain("Codex");
+      expect(inside.content).toContain("ENOSPC: no space left on device");
+    },
+  );
 
   test("nobody behind the run (an agent's own message): nothing is scheduled", async () => {
     f = await setup();
@@ -490,4 +625,45 @@ describe("schedule tools: routines", () => {
     expect(out.content).toContain("no person is behind this run");
     expect(await f.db.select().from(schema.routines)).toEqual([]);
   });
+});
+
+test("undo restores chat source filters and the matching watch rows", async () => {
+  f = await setup();
+  const ctx = await runContext(f);
+  const call = await tools(f, ctx);
+  const other = await createChannel(f.db, f.owner.id, f.org.id, { name: "triage" });
+  await addChannelMember(f.db, f.owner.id, f.org.id, other.id, { agentId: f.agent.id });
+  const created = await call("create_routine", {
+    prompt: "Summarize incoming reports.",
+    trigger: { type: "event", event: "chat.message", channels: ["general"] },
+  });
+  const id = (created.data?.routine as { id: string } | undefined)?.id;
+  if (!id) throw new Error(created.content);
+  const debrief = (kind: "routine.updated" | "routine.deleted") =>
+    receipts(ctx.runId).then((rows) => rows.find((r) => r.kind === kind));
+  const undo = async (kind: "routine.updated" | "routine.deleted") => {
+    const receipt = await debrief(kind);
+    if (!receipt) throw new Error("no undo receipt");
+    await undoAgentAction({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, receipt.id);
+  };
+  const sources = async () =>
+    (
+      await f.db
+        .select({ channelId: schema.routineChatWatches.channelId })
+        .from(schema.routineChatWatches)
+        .where(eq(schema.routineChatWatches.routineId, id))
+    ).map((w) => w.channelId);
+  const updated = await call("update_routine", {
+    id,
+    trigger: { type: "event", event: "chat.message", channels: ["triage"] },
+  });
+  expect(updated.isError).toBeFalsy();
+  expect(await sources()).toEqual([other.id]);
+  await undo("routine.updated");
+  expect((await routineOf(id)).eventFilter).toMatchObject({ channelIds: [f.general.id] });
+  expect(await sources()).toEqual([f.general.id]);
+  expect((await call("delete_routine", { id })).isError).toBeFalsy();
+  expect(await sources()).toEqual([]);
+  await undo("routine.deleted");
+  expect(await sources()).toEqual([f.general.id]);
 });

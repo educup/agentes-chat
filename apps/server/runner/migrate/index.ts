@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline/promises";
+import { brand } from "@agenteschat/i18n/brand";
 import { type Collected, expandHome, MigrateError, SOURCE_NAMES, SOURCES, type SourceId, tilde } from "./collect";
 import { collectHermes, collectOpenClaw } from "./folders";
 import { collectOpenBot, openbotDataDir } from "./openbot";
@@ -18,7 +19,7 @@ import { ZipWriter } from "./zip";
 
 export const MIGRATE_HELP = `Usage: agentes-runner migrate [--from APP] [--out FOLDER] [--json] [--no-files]
 
-Reads the agents another app keeps on this computer and writes one .zip to drop on agentes.chat.
+Reads the agents another app keeps on this computer and writes one .zip to drop on ${brand.name}.
 It only reads, and it sends nothing.
 
   --from APP       ${SOURCES.join(", ")} (asked, or the only one found, when left out)
@@ -232,7 +233,7 @@ export async function migrate(args: MigrateArgs, io: Io): Promise<number> {
     } else {
       say("");
       say(`Written to ${tilde(file, io.home)}`);
-      say("Drop that file on agentes.chat, on the import screen. Nothing was sent.");
+      say(`Drop that file on ${brand.name}, on the import screen. Nothing was sent.`);
       if (io.interactive) io.reveal?.(file);
     }
     return 0;

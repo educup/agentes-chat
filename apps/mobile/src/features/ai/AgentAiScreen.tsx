@@ -78,6 +78,7 @@ import {
   accountSaved,
   agentAccounts,
   agentChain,
+  agentEffortModel,
   modelInput,
   modelRows,
   modelSections,
@@ -752,13 +753,7 @@ function EffortDock({
       value={effort.value}
       onChange={effort.change}
       levels={
-        view
-          ? effortLevelsFor(
-              view.brain,
-              view.brain === "model" ? dir.agentById.get(agentId)?.model : view.effectiveModel,
-              view.options,
-            )
-          : []
+        view ? effortLevelsFor(view.brain, agentEffortModel(view, dir.agentById.get(agentId)?.model), view.options) : []
       }
       kind={view?.brain}
       disabled={view?.canEdit !== true}

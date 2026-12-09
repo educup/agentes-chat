@@ -1,5 +1,5 @@
 import { and, desc, type Executor, eq, schema } from "@agenteschat/db";
-import { ASK_CHOICES_TOOL, SHOW_BLOCK_TOOL, START_POLL_TOOL } from "../blocks";
+import { SHOW_BLOCK_TOOL } from "../blocks";
 import { MAX_HANDOFF_LINKS } from "../stretch";
 import type { ToolContext, ToolDefinition } from "../tools/types";
 import { surfaceOn } from "./config";
@@ -8,13 +8,12 @@ import { surfaceOfRun } from "./deliveries";
 /**
  * What a surface turn (ADR 0187) may not do. Only what the surface can't carry: a card, whose buttons and fields are
  * the app's. Everything else follows the rules of a turn typed in the app (ADR 0226): what runs at once there runs at
- * once here, and what asks a person there asks them here.
+ * once here, and what asks a person there asks them here. A question with a few options, a vote and an event to confirm
+ * go out with options to tap (`surfaces/questions.ts`), so `ask_choices`, `start_poll` and `propose_event` run here.
  */
 
 const CARD_TOOLS = new Set([
   SHOW_BLOCK_TOOL,
-  START_POLL_TOOL,
-  ASK_CHOICES_TOOL,
   "offer_connect_ai",
   "propose_agent",
   "propose_remove_agents",
@@ -33,6 +32,18 @@ const CARD_TOOLS = new Set([
 
 /** Whether the tool shows a card, which a surface can't. */
 export const surfaceRefuses = (tool: Pick<ToolDefinition, "name">) => CARD_TOOLS.has(tool.name);
+
+/**
+ * Card tools that, on the surface's own turn, make what the person asked for in their own words at once instead, with
+ * Undo (`surfaces/setup-words.ts`). An agent the turn asked or told still can't: it answers in words.
+ */
+export const SET_UP_BY_WORDS = new Set([
+  "propose_agent",
+  "propose_team",
+  "offer_invites",
+  "offer_install_skill",
+  "propose_member_changes",
+]);
 
 /**
  * The surface turn behind a run: its own, or the one of the run that asked or told it, up the chain of questions and
@@ -63,8 +74,9 @@ async function surfaceTurnBehind(db: Executor, orgId: string, runId: string) {
 export async function surfaceRefusal(ctx: ToolContext, tool: Pick<ToolDefinition, "name">): Promise<string | null> {
   const surface = surfaceOn();
   if (!surface || !surfaceRefuses(tool)) return null;
-  const turn =
-    (await surfaceOfRun(ctx.db, ctx.orgId, ctx.runId)) ?? (await surfaceTurnBehind(ctx.db, ctx.orgId, ctx.runId));
+  const own = await surfaceOfRun(ctx.db, ctx.orgId, ctx.runId);
+  if (own && SET_UP_BY_WORDS.has(tool.name)) return null;
+  const turn = own ?? (await surfaceTurnBehind(ctx.db, ctx.orgId, ctx.runId));
   if (!turn) return null;
   const [person] = await ctx.db
     .select({ name: schema.users.name })

@@ -95,9 +95,11 @@ describe("an email address", () => {
   });
 
   test("a long input that almost matches is turned down at once", () => {
+    // Inputs long enough that a pattern which backtracks takes tens of seconds, against a bound far above what a busy
+    // runner needs for a linear one: the test tells the two apart without timing anything close.
     const started = performance.now();
-    expect(isEmailAddress(`a@${"a.".repeat(50_000)}@`)).toBe(false);
-    expect(isEmailAddress(`a@${".".repeat(50_000)}!`)).toBe(false);
-    expect(performance.now() - started).toBeLessThan(100);
+    expect(isEmailAddress(`a@${"a.".repeat(200_000)}@`)).toBe(false);
+    expect(isEmailAddress(`a@${".".repeat(200_000)}!`)).toBe(false);
+    expect(performance.now() - started).toBeLessThan(1_000);
   });
 });

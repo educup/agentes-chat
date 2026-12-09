@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  chatEndHref,
   chatHref,
   computerReadyHref,
   hrefForPush,
@@ -19,6 +20,12 @@ describe("deep links", () => {
     expect(chatHref("c1", null, "m1")).toBe("/chat/c1?m=m1");
     expect(chatHref("c1", "t1", "m1")).toBe("/chat/c1?thread=t1&m=m1");
     expect(chatHref("c1", "c1")).toBe("/chat/c1");
+  });
+
+  test("a conversation at its latest message, with or without its thread", () => {
+    expect(chatEndHref("c1")).toBe("/chat/c1?end=1");
+    expect(chatEndHref("c1", "t1")).toBe("/chat/c1?thread=t1&end=1");
+    expect(chatEndHref("c1", "c1")).toBe("/chat/c1?end=1");
   });
 
   test("a place I was (GET …/recents) opens where it lives", () => {
@@ -79,9 +86,9 @@ describe("push payloads", () => {
   test("a finished or stopped mission opens the mission", () => {
     expect(hrefForPush({ kind: "mission_stopped", missionId: "m1", channelId: "c1" })).toBe("/mission/m1");
   });
-  test("messages open their conversation and thread", () => {
-    expect(hrefForPush({ kind: "mention", channelId: "c1", threadId: "t1" })).toBe("/chat/c1?thread=t1");
-    expect(hrefForPush({ kind: "dm", channelId: "d1" })).toBe("/chat/d1");
+  test("messages open their conversation and thread at the latest message", () => {
+    expect(hrefForPush({ kind: "mention", channelId: "c1", threadId: "t1" })).toBe("/chat/c1?thread=t1&end=1");
+    expect(hrefForPush({ kind: "dm", channelId: "d1" })).toBe("/chat/d1?end=1");
   });
   test("someone asking to join opens the requests (never answered from the push)", () => {
     expect(hrefForPush({ kind: "join_request", orgId: "o1", notificationId: "n1" })).toBe("/join-requests");
@@ -93,14 +100,20 @@ describe("push payloads", () => {
     expect(hrefForPush({ kind: "nope" })).toBe("/activity");
     expect(hrefForPush({ channelId: 5 })).toBe("/activity");
   });
-  test("each kind opens where its row in Atividade opens, at the message itself", () => {
+  test("each kind opens where its row in Atividade opens, a conversation at its latest message", () => {
     const at = { orgId: "o1", notificationId: "n1" };
-    expect(hrefForPush({ ...at, kind: "mention", channelId: "c1", messageId: "m1" })).toBe("/chat/c1?m=m1");
+    // A push goes out for a group's first message only: by the tap, the conversation has moved on past it.
+    expect(hrefForPush({ ...at, kind: "mention", channelId: "c1", messageId: "m1" })).toBe("/chat/c1?end=1");
     expect(hrefForPush({ ...at, kind: "thread_reply", channelId: "c1", threadId: "t1", messageId: "m2" })).toBe(
-      "/chat/c1?thread=t1&m=m2",
+      "/chat/c1?thread=t1&end=1",
     );
-    expect(hrefForPush({ ...at, kind: "dm", channelId: "d1", dmId: "d1", messageId: "m3" })).toBe("/chat/d1?m=m3");
-    expect(hrefForPush({ ...at, kind: "agent_question", channelId: "c1", messageId: "q1" })).toBe("/chat/c1?m=q1");
+    expect(hrefForPush({ ...at, kind: "dm", channelId: "d1", dmId: "d1", messageId: "m3" })).toBe("/chat/d1?end=1");
+    expect(hrefForPush({ ...at, kind: "agent_question", channelId: "c1", messageId: "q1" })).toBe("/chat/c1?end=1");
+    expect(hrefForPush({ ...at, kind: "reaction", channelId: "c1", messageId: "m4" })).toBe("/chat/c1?end=1");
+    // Its row in Atividade still opens at the message itself.
+    expect(notificationHref(pushAsNotification({ ...at, kind: "mention", channelId: "c1", messageId: "m1" }))).toBe(
+      "/chat/c1?m=m1",
+    );
     expect(hrefForPush({ ...at, kind: "issue_assigned", issueNumber: "131" })).toBe("/issues/131");
     expect(hrefForPush({ ...at, kind: "routine_failed", routineId: "r1", channelId: "c1" })).toBe("/routines/r1");
     expect(hrefForPush({ ...at, kind: "agent_unreached", agentId: "a1", channelId: "c1" })).toBe("/agent/a1");

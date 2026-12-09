@@ -110,6 +110,31 @@ describe("an agent manages other agents for a person who may (instructions and s
     expect(read.content).toContain("Skills on: deploy");
     expect(read.content).toContain("applies at once");
 
+    // Its apps at their levels, so the reader checks them instead of guessing from its own.
+    const crm = async (label: string, connector: string) =>
+      (
+        await f.db
+          .insert(schema.connectorConnections)
+          .values({
+            orgId: f.org.id,
+            connector,
+            toolPrefix: label.toLowerCase(),
+            label,
+            serverUrl: "https://linear.example.com/mcp",
+            authType: "none",
+          })
+          .returning()
+      )[0]?.id ?? "";
+    const [tracker, board] = [await crm("Tracker", "linear"), await crm("Board", "x"), await crm("Unused", "sentry")];
+    await f.db.insert(schema.agentScopes).values([
+      { orgId: f.org.id, agentId: agent.id, connectionId: tracker, scope: "linear:issues.read" },
+      { orgId: f.org.id, agentId: agent.id, connectionId: board, scope: "connector:*" },
+    ]);
+    const apps = await call(await runFor(f.owner.id), "read_agent", { agent: "@ops" });
+    expect(apps.content).toContain("Tracker (reads only)");
+    expect(apps.content).toContain("Board (reads and writes)");
+    expect(apps.content).not.toContain("Unused");
+
     await f.db
       .update(schema.agents)
       .set({ audienceMode: "people", audienceUserIds: [f.owner.id] })

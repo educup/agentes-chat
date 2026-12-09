@@ -1,11 +1,11 @@
 import type { ConfigContext, ExpoConfig } from "expo/config";
+import brand from "../../packages/i18n/src/brand.json";
 import versions from "./versions.json";
 
 /**
  * The app's Expo config. Builds: the "Android build" and "iOS build" workflows on GitHub Actions, or EAS (see
  * README.md). The native projects are made from this file by `expo prebuild` and never committed.
  * - `EXPO_PUBLIC_API_URL`: the server the app talks to by default (production); people can pick their own.
- * - `APP_DISPLAY_NAME`: the launcher name, with the variant added for test builds.
  * - `EAS_PROJECT_ID`: the operator's project, when building with EAS.
  * - `APP_VARIANT`: "development" | "preview" | "production" (from eas.json or the workflow), so the three install
  *   side by side.
@@ -33,7 +33,6 @@ const platform = process.env.APP_PLATFORM ?? process.env.EAS_BUILD_PLATFORM;
 const version = platform === "android" ? versions.android : versions.ios;
 const suffix = variant === "production" ? "" : `.${variant}`;
 const appId = process.env.APP_ID || "chat.agentes.app";
-const displayName = process.env.APP_DISPLAY_NAME?.trim();
 const apiUrl = process.env.EXPO_PUBLIC_API_URL ?? "https://chat.educup.io";
 // Links to this host open the app (universal links / App Links); the server publishes the matching /.well-known
 // files (apps/server/src/app-links.ts).
@@ -118,7 +117,7 @@ export const LEGACY_REDIRECTS = [
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   updates: { enabled: false },
-  name: variant === "production" ? "agentes" : `agentes ${variant}`,
+  name: variant === "production" ? brand.shortName : `${brand.shortName} ${variant}`,
   slug: "agentes",
   scheme: "agenteschat",
   version,
@@ -235,7 +234,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       "expo-notifications",
       {
         icon: "./assets/images/notification-icon.png",
-        color: "#0063d1",
+        color: brand.color,
       },
     ],
     // Android release builds signed with the upload key from the environment (the Android build workflow).
@@ -353,5 +352,4 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     ...(projectId ? { eas: { projectId } } : {}),
   },
   runtimeVersion: { policy: "appVersion" },
-  ...(displayName ? { name: variant === "production" ? displayName : `${displayName} ${variant}` } : {}),
 });

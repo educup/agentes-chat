@@ -23,7 +23,7 @@ describe("a request card on the compact rhythm", () => {
     expect(last(top, ".rq__foot", "margin")).toBe("14px 0 0");
     expect(last(top, ".rq__foot", "padding")).toBeUndefined();
     expect(last(top, ".rq__foot", "min-height")).toBeUndefined();
-    expect(last(top, ".rq:not(.rq--ask) .rq__foot > .ac-btn", "height")).toBe("32px");
+    expect(last(top, ".rq:not(.rq--ask) .rq__foot > .ac-btn:not(.ac-btn--wrap)", "height")).toBe("32px");
     expect(last(top, ".rq__foot", "column-gap")).toBe("var(--space-2)");
     expect(last(top, ".rq__item-acts", "column-gap")).toBe("var(--space-2)");
     // A ghost keeps its own padding: no reach into the gap, so its plate never meets the button before it.
@@ -59,6 +59,25 @@ describe("a request card on the compact rhythm", () => {
     // The old column beside the words, and the grouped card's own narrow rule, are gone.
     expect(shipped).not.toContain("@container (max-width:520px)");
     expect(shipped).not.toContain(".rq__well>.rq__more");
+  });
+
+  test("the agent's words on a card are a message's words: the person's text size on its line, as the bubbles beside it", () => {
+    for (const words of [".rq__lead", ".rq__why"])
+      for (const p of ["font-size", "line-height"]) expect(last(top, words, p)).toBe(last(top, ".ac-msg__text", p));
+  });
+
+  test("in a message, an ask or an offer in the agent's words is a bubble: on a narrow window as wide as a bubble may be; a note with a title keeps the column", () => {
+    const bubble = ".ac-msg__body > :is(.rq--ask, .rq--note:has(> .rq__lead))";
+    expect(last(top, bubble, "width")).toBe("fit-content");
+    // Its widest is the bubbles' own width, which Bolhas lets take the row under 600 (chat/looks.css).
+    expect(last(top, bubble, "max-width")?.includes("--bubble-w")).toBe(true);
+    const narrow = atRule(shipped, "@media (max-width: 600px)");
+    const look = '.ac-msg[data-look="bubbles"]';
+    expect(last(narrow, `${look} .ac-msg__body > .rq`, "--bubble-w")).toBe(
+      last(narrow, `${look} .ac-msg__text`, "--bubble-w"),
+    );
+    // A note with a title (a plan's hold, an AI to connect) is no bubble: the column's width, as before.
+    expect(declarations(top, ".ac-msg__body > :is(.rq--ask, .rq--note)")).toEqual([]);
   });
 
   test("a grouped request is an action line: its decision beside its words while they fit on one line, else under them", () => {

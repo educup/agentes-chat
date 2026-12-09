@@ -1,6 +1,7 @@
 import { ApiError, githubAppChanged, useCompleteOAuth } from "@agenteschat/client";
 import { errorCode, oauthReturnText } from "@agenteschat/client/lib/errors";
 import { safeRedirect } from "@agenteschat/client/lib/guards";
+import { brand } from "@agenteschat/i18n/brand";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
@@ -88,7 +89,7 @@ export function DesktopConnectorPage({
     <AuthShell>
       <div className="auth__form">
         <header className="auth__ask">
-          <AgentAvatar name="agentes.chat" size="lg" state="writing" />
+          <AgentAvatar name={brand.name} appearance={{ image: brand.markPath }} size="lg" state="writing" />
           <div className="auth__bubble" aria-live="polite">
             <h1 className="auth__title">{t("auth.desktop.connecting")}</h1>
           </div>

@@ -1,4 +1,5 @@
 import { homedir } from "node:os";
+import { brand } from "@agenteschat/i18n/brand";
 import { CodexAppClient, codexAtLeast } from "./brain-codex-app";
 import { type CodexSignIn, codexAccountOf } from "./codex-sign-in";
 import { codexLaunch } from "./codex-windows";
@@ -48,7 +49,7 @@ export async function readCodexAccount(opts: {
     await client.request(
       "initialize",
       {
-        clientInfo: { name: "agentes_runner", title: "agentes.chat runner", version: "1" },
+        clientInfo: { name: "agentes_runner", title: `${brand.name} runner`, version: "1" },
         capabilities: { experimentalApi: false, requestAttestation: false },
       },
       ms,

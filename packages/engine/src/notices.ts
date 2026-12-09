@@ -1,4 +1,4 @@
-import { type SQL, sql } from "@agenteschat/db";
+import { type SQL, schema, sql } from "@agenteschat/db";
 import { neutralizeUntrusted, quotedUntrusted, untrustedBlock } from "./untrusted";
 
 /**
@@ -125,6 +125,27 @@ export const quietNoticeSql = (meta: SQL): SQL =>
     QUIET_NOTICES.map((k) => sql`${k}`),
     sql`, `,
   )}))`;
+
+/** What a helper posts for the person: its own row in the apps (mirrors `FOR_PEOPLE` in the client's consult-group.ts). */
+const FOR_PEOPLE = ["approvalId", "question", "secretRequest", "files", "artifacts", "media", "actionCard"];
+
+/**
+ * How many replies a thread's messages are to people: the updates, the report and the answer's notice of one question
+ * or hand-off draw as its one row (`placeConsults` in the client), so they count once together.
+ */
+export const repliesCountSql = (meta: SQL): SQL<number> => {
+  const work = sql`coalesce(${meta}->'workUpdate'->>'id', ${meta}->'workEnd'->>'id')`;
+  const talk = sql`(case
+    when ${meta}->'notice'->>'kind' = 'consult_reply' then ${meta}->'notice'->'refs'->>'consultationId'
+    when ${work} ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+      and not jsonb_exists_any(${meta}, array[${sql.join(
+        FOR_PEOPLE.map((k) => sql`${k}`),
+        sql`, `,
+      )}]::text[])
+      then (select hw.consultation_id::text from ${schema.agentWorks} hw where hw.id = (${work})::uuid)
+    end)`;
+  return sql<number>`(count(*) filter (where ${talk} is null) + count(distinct ${talk}))::int`;
+};
 
 /** What the agent picked to welcome a newcomer reads with it: a light turn that may say nothing (ADR 0090). */
 export const WELCOME_GUIDANCE =

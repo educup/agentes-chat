@@ -18,13 +18,18 @@ const FORMATS = new Set(["png", "jpeg", "webp", "gif", "bmp"]);
  */
 export async function siteIconPicture(
   file: Uint8Array,
-  output = { side: SITE_ICON_SIDE, bytes: SITE_ICON_MAX_BYTES },
+  output: { side: number; bytes: number; maxSourceSide?: number } = {
+    side: SITE_ICON_SIDE,
+    bytes: SITE_ICON_MAX_BYTES,
+  },
 ): Promise<{ image: Uint8Array; side: number } | null> {
   try {
     const source = isIco(file) ? icoPicture(file) : file;
     if (!source) return null;
     const picture = new Bun.Image(source, { maxPixels: MAX_PIXELS });
     const { format, width, height } = await picture.metadata();
+    const maxSide = output.maxSourceSide ?? Infinity;
+    if (width > maxSide || height > maxSide) return null;
     const side = Math.min(width, height);
     if (!FORMATS.has(format) || side < MIN_SIDE) return null;
     const small = picture.resize(output.side, output.side, { fit: "inside", withoutEnlargement: true });

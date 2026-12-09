@@ -61,6 +61,7 @@ if (args.includes("sandbox")) {
   process.stdin.on("end", () =>
     setTimeout(
       () => {
+        log({ execCompleted: true });
         const line = (o) => process.stdout.write(`${JSON.stringify(o)}\n`);
         line({ type: "thread.started", thread_id: THREAD });
         line({ type: "item.completed", item: { id: "item_0", type: "agent_message", text: `exec: ${prompt.trim()}` } });
@@ -145,6 +146,8 @@ function appServer() {
     note("turn/completed", { threadId: THREAD, turn: { id, items: [], status, error } });
   };
 
+  let effectiveEffort = "medium";
+
   const handle = (req) => {
     const { id, method, params } = req;
     log({ rpc: method, params });
@@ -174,6 +177,16 @@ function appServer() {
         if (kind === "none") return ok({ account: null, requiresOpenaiAuth: true });
         return ok({ account: { type: "chatgpt", email: null, planType: "plus" }, requiresOpenaiAuth: true });
       }
+      case "config/read":
+        return ok({ config: { model_reasoning_effort: null } });
+      case "model/list":
+        return ok({
+          data: [
+            { model: "gpt-5.5", isDefault: true, defaultReasoningEffort: "medium" },
+            { model: "gpt-6.2-sol", isDefault: false, defaultReasoningEffort: "medium" },
+          ],
+          nextCursor: null,
+        });
       case "thread/start":
         total.input = 0;
         total.cached = 0;
@@ -185,6 +198,8 @@ function appServer() {
         return ok({ thread: { id: THREAD }, model: params.model ?? "gpt-5.5", cwd: params.cwd });
       case "turn/start": {
         if (active) return fail("a turn is already running");
+        effectiveEffort = params.effort ?? effectiveEffort;
+        log({ effectiveEffort });
         const prompt = params.input.map((i) => i.text).join("\n");
         active = {
           id: `turn-${++turns}`,

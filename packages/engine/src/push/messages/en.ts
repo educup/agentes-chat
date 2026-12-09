@@ -31,6 +31,8 @@ export interface PushStrings {
   machineConnectedTitle: string;
   computerReadyTitle: string;
   computerReadyBody: string;
+  computerDownTitle: (name: string) => string;
+  computerDownBody: string;
   browserHandoffTitle: (actor: string) => string;
   browserHandoffReminderTitle: (actor: string) => string;
   browserHandoffBody: string;
@@ -169,6 +171,8 @@ export const en: PushStrings = {
   machineConnectedTitle: "A new computer joined the workspace",
   computerReadyTitle: "Your workspace's computer is ready",
   computerReadyBody: "Open an agent's page to see it live.",
+  computerDownTitle: (n) => `${n} isn't answering`,
+  computerDownBody: "Your agents' work on it is waiting. Tap to see what to do.",
   browserHandoffTitle: (a) => `${a} needs you in the browser`,
   browserHandoffReminderTitle: (a) => `${a} still needs you in the browser`,
   browserHandoffBody: "Tap to open the screen.",

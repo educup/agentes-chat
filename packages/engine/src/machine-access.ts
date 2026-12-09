@@ -56,6 +56,21 @@ const { machines, machineAccessRequests, agentRuns } = schema;
  */
 export type AccessRequestRow = typeof machineAccessRequests.$inferSelect;
 
+/** The programs and tools a computer lets agents use, each with its own switch (`RunnerTools`). */
+export const MACHINE_TOOLS = [
+  "claude",
+  "codex",
+  "cursor",
+  "opencode",
+  "grok",
+  "antigravity",
+  "devin",
+  "commands",
+  "browser",
+  "desktop",
+  "terminal",
+] as const satisfies readonly (keyof RunnerTools)[];
+
 export interface AccessDeps {
   db: Database;
   pubsub?: PubSub;

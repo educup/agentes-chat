@@ -110,7 +110,7 @@ const SIGNATURE_HEADERS = ["x-agentes-signature", "x-hub-signature-256"];
 const LINEAR_SIGNATURE = "linear-signature";
 export const LINEAR_TIMESTAMP_MS = 60_000;
 /** A provider's own secret pasted in place of ours (Linear makes its own): its size, and no spaces. */
-const PASTED_SECRET = /^\S{8,512}$/;
+export const PASTED_SECRET = /^\S{8,512}$/;
 const KEPT_HEADERS = new Set(["content-type", "user-agent", "x-github-delivery", "x-event-key", "linear-delivery"]);
 /** Headers that say what happened: `X-GitHub-Event`, `X-Gitlab-Event`, `X-Shopify-Topic`, `Sentry-Hook-Resource`… */
 const EVENT_HEADER = /(?:^|-)(?:event|event-type|topic|hook-resource)$/;

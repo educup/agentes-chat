@@ -16,8 +16,9 @@ export function ErrorBoundary(props: ErrorBoundaryProps) {
 
 /**
  * A conversation (deep link `agenteschat://chat/<channelId>?thread=<rootId>`). `handoff=<id>`: an agent's
- * request for help in its browser, whose card opens in place, in control. `m=<id>`: open at that message. `still=1`:
- * opened in place at launch (the start screen, ADR 0108), without its slide.
+ * request for help in its browser, whose card opens in place, in control. `m=<id>`: open at that message. `end=1`: open
+ * at its latest message, whatever "Abrir em" says (a tapped push). `still=1`: opened in place at launch (the start
+ * screen, ADR 0108), without its slide.
  */
 export default function ChatRoute() {
   const params = useLocalSearchParams<{
@@ -25,9 +26,10 @@ export default function ChatRoute() {
     thread?: string;
     handoff?: string;
     m?: string;
+    end?: string;
     still?: string;
   }>();
-  const { channelId, thread, handoff, m } = params;
+  const { channelId, thread, handoff, m, end } = params;
   const threadId = isSafeId(thread) ? thread : null;
   useSettleStill(params);
   // Back from a channel's or a DM's thread opened from anywhere else (the Threads list, a notification) goes to that
@@ -47,6 +49,7 @@ export default function ChatRoute() {
         threadId={threadId}
         handoffId={isSafeId(handoff) ? handoff : null}
         focusId={isSafeId(m) ? m : null}
+        openAtEnd={end === "1"}
       />
     </FocusLive>
   );

@@ -8,12 +8,14 @@ import {
   assertPublicCallbackUrl,
   assertPublicHttpsUrl,
   callbackFetch,
+  dispatchCallback,
   isBlockedAddress,
   isGlobalAddress,
   outboundFetch,
   publicHostAddress,
   publicHttpsFetch,
 } from "../src/net-guard";
+import { callbackRequest } from "./callback-request";
 
 /**
  * The SSRF guard must classify an address by what the socket connects to, not by
@@ -521,3 +523,44 @@ test("a callback address must be globally reachable: site-local, documentation a
     );
   }
 });
+
+test("a pinned callback does not admit or write until TLS is established", async () => {
+  const connecting = Promise.withResolvers<void>();
+  const handshake = Promise.withResolvers<void>();
+  const receiver = callbackRequest(() => {
+    connecting.resolve();
+    return handshake.promise;
+  });
+  const callback = callbackFetch({ resolveHost: async () => ["93.184.216.34"], request: receiver.request });
+  let admitted = false;
+  const response = dispatchCallback(callback, "https://hooks.example.com/wake", { body: "wake" }, async (write) => {
+    admitted = true;
+    write();
+  });
+  await connecting.promise;
+  expect(admitted).toBe(false);
+  expect(receiver.writes).toHaveLength(0);
+  handshake.resolve();
+  expect((await response).status).toBe(204);
+  expect(admitted).toBe(true);
+  expect(receiver.writes).toHaveLength(1);
+});
+
+test.each(["localhost.", "host.local.", "host.internal.", "host.localhost."])(
+  "callback policy refuses %s before DNS, including a DNS root dot",
+  async (host) => {
+    let resolved = false;
+    const resolve = async () => {
+      resolved = true;
+      return ["93.184.216.34"];
+    };
+    const receiver = callbackRequest();
+    const url = `https://${host}/wake`;
+    await expect(assertPublicCallbackUrl(url, resolve)).rejects.toThrow("internal network");
+    await expect(callbackFetch({ resolveHost: resolve, request: receiver.request })(url)).rejects.toBeInstanceOf(
+      OutboundAddressError,
+    );
+    expect(resolved).toBe(false);
+    expect(receiver.writes).toHaveLength(0);
+  },
+);

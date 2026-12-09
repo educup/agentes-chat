@@ -62,7 +62,7 @@ test("the composer names whom it writes to in its placeholder only: no face in a
 
 test("an agent's reply that passes on another agent's words quotes nothing: their bubble folds away", () => {
   const rows = readFileSync(join(import.meta.dir, "../../src/features/chat/screen/useChatRows.ts"), "utf8");
-  expect(rows).toContain("relayedAnswers(");
+  expect(rows).toContain("placeConsults(");
   expect(rows).toContain("relays.relayed.has(m.id)");
   // Words no message of the asker passes on: the question's talk line in their place, never a message row.
   expect(rows).toContain("if (standIn) return { ...row, standIn, grouped: false };");

@@ -9,12 +9,12 @@ import {
 } from "@agenteschat/client";
 import { conversationWaits } from "@agenteschat/client/lib/computer-queue";
 import {
-  asExchanges,
   consultBlocksNearEnd,
-  consultNoticeFolds,
   consultsForLine,
-  relayedAnswers,
+  groupsByRun,
+  placeConsults,
 } from "@agenteschat/client/lib/consult-group";
+import { consultationsOf } from "@agenteschat/client/lib/consultations";
 import { taskConversationOf } from "@agenteschat/client/lib/issues";
 import { handedReportsShown } from "@agenteschat/client/lib/long-work";
 import { supersededBrainNotices } from "@agenteschat/client/lib/machine-outages";
@@ -23,7 +23,7 @@ import { stopsMovedOn } from "@agenteschat/client/lib/work";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { useTranslation } from "react-i18next";
 import { markRowId, receiptMessageId } from "../agent-receipts";
-import { buildRows, inTimeOrder, keepSameRows } from "../logic";
+import { buildRows, inTimeOrder, keepSameRows, sameItems } from "../logic";
 import { timesOnPull } from "../look";
 import type { Unseen } from "../scroll";
 import { movedOnKey, stoppedRunsKey, stoppedRunsOf } from "../stopped-runs";
@@ -114,16 +114,39 @@ export function useChatRows({
   // In bubbles and compact the messages show no time (a pull does): a line says when the conversation picks up again
   // (`PAUSE_MS`).
   const timeLines = timesOnPull(rowLook.style);
-  // Questions agents asked other agents from here: the talk lines below, and the consulted agents' words their askers
-  // pass on right after (`relayedAnswers`), folded away (the asker's talk line opens them). Out of the rows themselves, so what groups around them groups as if they weren't there; worked out again with the messages, the
-  // rows built again only when a fold changes.
+  // Questions agents asked other agents from here, and work they handed over: each is one card in the conversation
+  // (`placeConsults`), and the consulted agents' words draw nothing of their own. An asker at work that posted nothing
+  // yet shows none: the line says them, and its reply brings the card. Out of the rows themselves, so what groups
+  // around them groups as if they weren't there; worked out again with the messages, the rows built again only when a
+  // fold changes.
   const consultations = useConsultations(orgId, channelId);
   const consultData = consultations.data;
-  const relaysNow = useMemo(() => {
-    const shown = isThread && threadId ? list.filter((m) => m.id !== threadId) : list.filter((m) => !m.threadId);
-    return relayedAnswers(inTimeOrder(shown), consultData ?? NO_CONSULTATIONS);
-  }, [isThread, threadId, list, consultData]);
-  const relaysKey = [...[...relaysNow.relayed], ...[...relaysNow.standIns].map(([id, c]) => `${id}:${c.id}`)].join(" ");
+  const consultList = consultData ?? NO_CONSULTATIONS;
+  const here = useMemo(
+    () => inTimeOrder(list.filter((m) => !superseded.has(m.id) && (isThread || !m.threadId))),
+    [list, superseded, isThread],
+  );
+  // By their ids: worked out again when a turn starts or posts, not on each of its steps.
+  const liveTurnsKey = useMemo(
+    () => atWork.flatMap((r) => (here.some((m) => m.agentRunId === r.runId) ? [] : [r.runId])).join(" "),
+    [atWork, here],
+  );
+  const relaysNow = useMemo(
+    () =>
+      placeConsults(
+        here,
+        consultList,
+        new Set(liveTurnsKey ? liveTurnsKey.split(" ") : []),
+        "first",
+        (isThread && threadId) || undefined,
+      ),
+    [here, consultList, liveTurnsKey, isThread, threadId],
+  );
+  const relaysKey = [
+    ...relaysNow.relayed,
+    ...[...relaysNow.standIns].map(([id, c]) => `${id}:${c.id}`),
+    ...[...relaysNow.folds].map(([id, f]) => `${id}:${f.fold}`),
+  ].join(" ");
   // biome-ignore lint/correctness/useExhaustiveDependencies: `relaysKey` stands for the folds
   const relays = useMemo(() => relaysNow, [relaysKey]);
   // The messages' rows, built again only when the messages (or the thread's head) change: an agent's run events, many a
@@ -146,10 +169,16 @@ export function useChatRows({
           });
     const folded = (m: Message) => relays.relayed.has(m.id) && !relays.standIns.has(m.id);
     // Agents asking one another, row after row with an agent in common: one line ("Theo and Iris ⇄ Atlas"), as on
-    // the web. Any other row between two breaks the run.
+    // the web. Any other row between two breaks the run; a notice that draws nothing doesn't.
     const withTalks = (rows: Row[]): Row[] => {
       const { groups, folded: gone } = talkFolds(
-        rows.map((r) => (r.kind === "message" ? { id: r.message.id, meta: r.message.meta } : { id: r.key })),
+        rows.flatMap((r) =>
+          r.kind !== "message"
+            ? [{ id: r.key }]
+            : relays.folds.get(r.message.id)?.fold === "hide"
+              ? []
+              : [{ id: r.message.id, meta: r.message.meta }],
+        ),
       );
       if (groups.size === 0) return rows;
       return rows.flatMap((r): Row[] => {
@@ -206,18 +235,34 @@ export function useChatRows({
     ],
     [browsing, held, making, waits],
   );
-  const rows = useMemo(() => withLiveRows(messageRows, liveRows), [messageRows, liveRows]);
+  // Each message with the works whose cards it draws and the questions its pair card leaves out.
+  const placedRows = useMemo<Row[]>(() => {
+    const { works, elsewhere } = relaysNow;
+    if (works.size === 0 && elsewhere.size === 0) return messageRows;
+    const asked = groupsByRun(consultList);
+    return messageRows.map((row) => {
+      if (row.kind !== "message" || !row.message.agentRunId) return row;
+      const { id, agentRunId, meta, handedWorks } = row.message;
+      const mine = works.get(id);
+      const own = [
+        ...(asked.get(agentRunId) ?? []).map((c) => c.id),
+        ...consultationsOf(meta).map((c) => c.consultationId),
+      ].filter((c) => elsewhere.has(c));
+      if (!mine && own.length === 0) return row;
+      return {
+        ...row,
+        // The message's own list while it is the same: the row isn't drawn again.
+        ...(mine ? { works: sameItems(handedWorks ?? [], mine) } : {}),
+        ...(own.length > 0 ? { elsewhere: own.join(" ") } : {}),
+      };
+    });
+  }, [messageRows, relaysNow, consultList]);
+  const rows = useMemo(() => withLiveRows(placedRows, liveRows), [placedRows, liveRows]);
   // From the messages' rows alone (the live rows hold none): what is built on them keeps through run events.
   const shownMessages = useMemo(
     () => messageRows.flatMap((r) => (r.kind === "message" ? [r.message] : [])),
     [messageRows],
   );
-  // Questions agents asked other agents, in the pair row before the replies that asked (`ConsultGroup`): how each
-  // answer's notice draws (hidden under a reply close by, one line to one farther up, and while its asker still works
-  // and posted nothing yet: its reply brings the row), and the working line without the questions a reply near the
-  // end shows (an asker at work shows none: the line says them).
-  // An exchange between the same two agents draws on its first asking run's reply (`asExchanges`).
-  const consultList = useMemo(() => (consultData ? asExchanges(consultData) : NO_CONSULTATIONS), [consultData]);
   // The threads' links under their roots and these questions load beside the messages and change rows: the list waits
   // for them before it shows (`revealOpened`), so no row grows under the person as the conversation appears, at most
   // `ROWS_WAIT_MS` once the messages are in (a row's tap loads all three at once, `prefetchConversation`). Only on a
@@ -230,16 +275,7 @@ export function useChatRows({
     openedOnPhone || ((isThread || !readable || channelThreads.isFetched) && consultations.isFetched);
   const rowsCompleteRef = useRef(rowsComplete);
   rowsCompleteRef.current = rowsComplete;
-  // By their ids: the folds below are worked out again when a turn starts or posts, not on each of its steps.
-  const liveTurnsKey = useMemo(
-    () => atWork.flatMap((r) => (shownMessages.some((m) => m.agentRunId === r.runId) ? [] : [r.runId])).join(" "),
-    [atWork, shownMessages],
-  );
-  const liveTurns = useMemo(() => new Set(liveTurnsKey ? liveTurnsKey.split(" ") : []), [liveTurnsKey]);
-  const foldsNow = useMemo(
-    () => consultNoticeFolds(shownMessages, consultList, liveTurns, "first"),
-    [shownMessages, consultList, liveTurns],
-  );
+  const foldsNow = relaysNow.folds;
   // The rows redraw when a notice's fold changes, not on every message (the folds are rebuilt on each).
   const foldsKey = [...foldsNow].map(([id, f]) => `${id}:${f.fold === "line" ? f.messageId : f.fold}`).join(" ");
   // biome-ignore lint/correctness/useExhaustiveDependencies: `foldsKey` stands for the folds

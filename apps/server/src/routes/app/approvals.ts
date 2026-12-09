@@ -79,6 +79,9 @@ export const Approval = z
     decidedForUserId: z.string().nullable().openapi({
       description: 'Decided by someone covering this person (ADR 0139): "Aprovado por Bruno, cobrindo Ana".',
     }),
+    decidedViaApp: z.string().nullable().openapi({
+      description: "Decided through an AI app on `/mcp`: its name, which the card shows after who decided.",
+    }),
     decidedAt: z.string().nullable(),
     supersededById: z.string().nullable().openapi({
       description: "Canceled because the agent asked for the same action again in a later turn: that newer request.",
@@ -95,6 +98,7 @@ export const Approval = z
       .object({
         ok: z.boolean(),
         text: z.string(),
+        notRunReason: z.literal("chat_sources_unavailable").optional(),
         notRunAfter: z.string().optional().openapi({
           description:
             "Not run: approved before this request, asked ahead of it on its card, was refused or expired (its id).",

@@ -9,6 +9,7 @@ import {
 } from "@agenteschat/adapters";
 import { eq, schema } from "@agenteschat/db";
 import { desktopBackLink } from "@agenteschat/engine";
+import { callTool, connectApp } from "./ai-apps";
 import { browser, createTestServer, joinByInvitation, seedOrg, signUp, type TestServer } from "./harness";
 
 let t: TestServer;
@@ -212,6 +213,46 @@ test("before an admin lets more people talk to an agent, the apps learn whose ma
   expect(stale.status).toBe(409);
   expect(await stale.json()).toMatchObject({ error: { code: "agent.mail_loss_changed" } });
   expect((await save([account.id])).status).toBe(200);
+});
+
+test("update_agent through an app widens who talks to an agent only once the mailbox it takes is confirmed", async () => {
+  const fake = fakeMail();
+  t = await createTestServer({ mail: fake.mail });
+  const owner = browser(t);
+  await signUp(owner, "owner@example.com");
+  const { orgId, agentId } = await seedOrg(owner);
+  const admin = await joinByInvitation(t, owner, orgId, "admin@example.com", { role: "admin" });
+  const org = `/api/app/organizations/${orgId}`;
+  const created = await owner(`${org}/mail/accounts/imap`, {
+    json: { preset: "icloud", address: "help-desk@example.com", password: "abcd-efgh-ijkl" },
+  });
+  const { account } = (await created.json()) as { account: { id: string } };
+  await owner(`${org}/agents/${agentId}`, { method: "PATCH", json: { audience: { mode: "owner", userIds: [] } } });
+  await owner(`${org}/agents/${agentId}/mail/${account.id}`, { method: "PUT", json: emailCardSave(undefined, "read") });
+  const app = await connectApp(t, admin, orgId, { access: "manage", scope: "read write manage" });
+  const level = async () =>
+    (
+      (await (await owner(`${org}/agents/${agentId}/mail`)).json()) as {
+        mailboxes: { accountId: string; level: string }[];
+      }
+    ).mailboxes.find((x) => x.accountId === account.id)?.level;
+
+  const unasked = await callTool(t, app.access, "update_agent", { agent: agentId, audience: "everyone" });
+  expect(unasked.isError).toBe(true);
+  expect(unasked.content.map((c) => c.text).join()).toContain("help-desk@example.com");
+  expect(await level()).toBe("read");
+  const [kept] = await t.db.select().from(schema.agents).where(eq(schema.agents.id, agentId));
+  expect(kept?.audienceMode).toBe("owner");
+
+  const confirmed = await callTool(t, app.access, "update_agent", {
+    agent: agentId,
+    audience: "everyone",
+    confirm: true,
+  });
+  expect(confirmed.isError).toBeFalsy();
+  const [widened] = await t.db.select().from(schema.agents).where(eq(schema.agents.id, agentId));
+  expect(widened?.audienceMode).toBe("everyone");
+  expect(await level()).not.toBe("read");
 });
 
 /** What the agent page's Email card (MailAccess.tsx) sends: its draft from the GET answer, with the level picked. */

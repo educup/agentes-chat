@@ -538,10 +538,16 @@ test("WhatsApp on Dev's computer: the program, a code to scan, linked, ready; on
 });
 
 /** X's plugin installed on Dev up to X's own sign-in page, which the computer's sign-in printed. */
-async function xUpToSignIn(w: Workspace) {
+/** The phone app's requests: our cookie, no Origin, the app's header (ADR 0035). */
+const PHONE = { origin: null, headers: { "x-agentes-client": "mobile" } };
+
+async function xUpToSignIn(w: Workspace, { app = false }: { app?: boolean } = {}) {
   const computer = await computerFor(w);
   computer.say(look(`Open this page to sign in:\n${X_PAGE}\n`));
-  const res = await w.api("/plugins", { json: { plugin: "x-api", agentId: w.agentId, values: X_KEYS } });
+  const res = await w.api("/plugins", {
+    json: { plugin: "x-api", agentId: w.agentId, values: X_KEYS },
+    ...(app ? PHONE : {}),
+  });
   expect(res.status).toBe(201);
   const text = await res.text();
   const { plugin } = JSON.parse(text) as { plugin: Install };
@@ -637,6 +643,59 @@ test("X API: its keys go to the Vault for that agent alone and reach the compute
     (r) => r?.status === "ready",
   );
   expect(ready).toMatchObject({ account: "@acme", error: null });
+});
+
+test("X's sign-in opened by the phone app: X's return goes on to the app, whose own session finishes it", async () => {
+  const w = await workspace();
+  const { computer, plugin } = await xUpToSignIn(w, { app: true });
+  // What the app shows is what the web shows: that the app opened it is the server's alone.
+  const shown = ((await (await w.api(`/plugins/${plugin.id}`, PHONE)).json()) as { plugin: Install }).plugin;
+  expect(shown.detail).toEqual({ url: X_PAGE, callbackUrl: CALLBACK });
+
+  // The system's sign-in browser has no session of ours: no sign-in page, the query goes on to the app's link.
+  const back = await browser(t)(`/api/app/plugins/x-api/callback?state=${X_STATE}&code=c0de-acme`, { origin: null });
+  expect(back.status).toBe(302);
+  expect(back.headers.get("location")).toBe(`agenteschat://connectors/plugin-return?state=${X_STATE}&code=c0de-acme`);
+  expect(computer.ran.filter((r) => r.command.includes("code.tmp"))).toEqual([]);
+
+  // Someone else with the same query: nothing waits on it for them, and the computer hears nothing.
+  const search = `?state=${X_STATE}&code=c0de-acme`;
+  const theirs = await w.asAna("/plugins/x-api/return", { ...PHONE, json: { search } });
+  expect(theirs.status).toBe(409);
+  expect(await errorOf(theirs)).toMatchObject({ code: "plugin.not_waiting" });
+  expect(computer.ran.filter((r) => r.command.includes("code.tmp"))).toEqual([]);
+
+  // The app sends it with its own session: the address X sent reaches the computer's sign-in.
+  const mine = await w.api("/plugins/x-api/return", { ...PHONE, json: { search } });
+  expect(mine.status).toBe(200);
+  expect(((await mine.json()) as { plugin: Install }).plugin).toMatchObject({ id: plugin.id, status: "installing" });
+  const handed = computer.ran.filter((r) => r.command.includes("code.tmp"));
+  expect(handed).toHaveLength(1);
+  expect(handed[0]?.command).toContain(`${CALLBACK}?state=${X_STATE}&code=c0de-acme`);
+  // Done once: the same query again finds nothing waiting.
+  const again = await w.api("/plugins/x-api/return", { ...PHONE, json: { search } });
+  expect(again.status).toBe(409);
+});
+
+test("X's page refused on the phone: the app's link says so, and the install stops", async () => {
+  const w = await workspace();
+  const { plugin } = await xUpToSignIn(w, { app: true });
+  const back = await browser(t)(`/api/app/plugins/x-api/callback?state=${X_STATE}&error=access_denied`, {
+    origin: null,
+  });
+  expect(back.headers.get("location")).toBe(
+    `agenteschat://connectors/plugin-return?state=${X_STATE}&error=access_denied`,
+  );
+  const res = await w.api("/plugins/x-api/return", {
+    ...PHONE,
+    json: { search: `?state=${X_STATE}&error=access_denied` },
+  });
+  expect(res.status).toBe(200);
+  expect(((await res.json()) as { plugin: Install }).plugin).toMatchObject({
+    id: plugin.id,
+    status: "failed",
+    error: "signin_refused",
+  });
 });
 
 test("X's page refused: the install stops and says so, whatever the computer's sign-in says next", async () => {

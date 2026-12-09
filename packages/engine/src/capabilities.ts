@@ -256,7 +256,9 @@ export function describeCapabilities(
     }
   }
   if (pending.length > 0) {
-    lines.push("Organization connectors you can't use yet:");
+    lines.push(
+      "Organization connectors you can't use yet (about you only, never another agent: another agent's apps are in read_agent):",
+    );
     for (const p of pending) lines.push(`- ${p.label}: ${p.reason}`);
     lines.push(
       "If someone asks for something from these connectors, say exactly what is missing and who can fix it. Never say the connector doesn't exist.",

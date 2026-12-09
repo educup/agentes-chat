@@ -346,6 +346,18 @@ describe("offer_open_page", () => {
     expect(tasks.content).toContain("Task manager");
   });
 
+  test("its why is the step the person takes on that screen, said to them: the card leads with it", async () => {
+    f = await setup({ rightHand: true });
+    const tools = await gatewayOf(f).granted(await lodiRun(f, f.owner.id, "oi"));
+    const schema = tools.find((t) => t.name === OFFER_OPEN_PAGE_TOOL)?.inputSchema as {
+      properties: Record<string, { description?: string }>;
+    };
+    const why = schema.properties.why?.description ?? "";
+    expect(why).toContain("the step this person takes there");
+    expect(why).toContain("one sentence addressed to them");
+    expect(why).toContain("never the screen's name alone");
+  });
+
   test("the right hand's card cap holds across every kind", async () => {
     f = await setup({ rightHand: true });
     const ctx = await lodiRun(f, f.owner.id, "abre tudo");

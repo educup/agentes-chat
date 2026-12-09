@@ -168,7 +168,7 @@ describe("the line under 'Vou cuidar disso' (phone and web share it)", () => {
       "Ainda trabalhando nisso (22 min). Agora: programando.",
     );
     expect(serverBody(t, "fallback", { bodyCode: "work_auto_moved", bodyParams: { minutes: "10" } })).toBe(
-      "Isso vai levar um tempo, então sigo em segundo plano. Te aviso aqui. O próximo update deve sair em ~10 min.",
+      "Isso vai levar um tempo, então sigo em segundo plano. Te aviso aqui.",
     );
     const en = await translator("en");
     expect(serverBody(en, "x", { bodyCode: "work_auto_update", bodyParams: { minutes: "22" } })).toBe(
@@ -256,17 +256,17 @@ describe("a finished work's anchor (ADR 0121, owner decisions)", () => {
     const t = await translator("pt-BR");
     const said = "Vou cuidar disso em segundo plano. Te aviso aqui. O próximo update deve sair em ~10 min.";
     const auto = { bodyCode: "work_auto_moved", bodyParams: { minutes: "10" } };
-    expect(workAnchorBody(t, said, {}, work())).toBe(said);
+    expect(workAnchorBody(said, work())).toBe(said);
     for (const status of ["done", "failed", "canceled"] as const) {
-      expect(workAnchorBody(t, said, {}, work({ status, state: null }))).toBe(
+      expect(workAnchorBody(said, work({ status, state: null }))).toBe(
         "Vou cuidar disso em segundo plano. Te aviso aqui.",
       );
-      expect(workAnchorBody(t, serverBody(t, "x", auto), auto, work({ status, state: null }))).toBe(
+      expect(workAnchorBody(serverBody(t, "x", auto), work({ status, state: null }))).toBe(
         "Isso vai levar um tempo, então sigo em segundo plano. Te aviso aqui.",
       );
     }
     // Nothing else of the agent's words goes.
-    expect(workAnchorBody(t, "Vou cuidar disso.", {}, work({ status: "done", state: null }))).toBe("Vou cuidar disso.");
+    expect(workAnchorBody("Vou cuidar disso.", work({ status: "done", state: null }))).toBe("Vou cuidar disso.");
     expect(workLine(t, work({ status: "done", state: null, finishedAt: ago(-26) }), ctx).text).toBe(
       "Terminou em 38 min",
     );

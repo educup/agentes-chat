@@ -8,6 +8,7 @@ import {
   approvalOf,
   badActorRefusal,
   commandKind,
+  commandWords,
   DELETE_BRANCHES_POINTER,
   deniedInMissions,
   deniedMessage,
@@ -1173,23 +1174,23 @@ describe("whether a push waits for a person", () => {
   test("a long line of code naming deny-listed programs is read in time, and a merge on it still waits", async () => {
     const ask = (code: string) => approvalNeeded(code, ASK_AGAIN, { code: true, own, facts: () => facts() });
     let line = "";
-    for (let i = 0; line.length < 12_000; i++) line += `gh w${i} `;
+    for (let i = 0; line.length < 36_000; i++) line += `gh w${i} `;
     const started = performance.now();
     expect(await ask(line)).toBeNull();
     expect(await ask(`${line}gh pr merge 12`)).toEqual({
       message: approvalMessage("This is a merge", ASK_AGAIN),
       never: false,
     });
-    // Each took seconds when every program named started a command read to the line's end. Both take well under
-    // a second on a laptop and just over one on a busy CI runner, still well under what the old read took.
-    expect(performance.now() - started).toBeLessThan(3000);
-  });
+    // When every program named started a command read to the line's end, the read grew with the square of the
+    // line: about 45 s for both at this length on a laptop. Now about 0.5 s, so a bound far above what a busy runner
+    // needs still tells the two apart.
+    expect(performance.now() - started).toBeLessThan(10_000);
+  }, 60_000);
 
   test("a long line of code starting a deny rule's words over and over is read in time, and an API call on it still waits", async () => {
     const ask = (code: string) => approvalNeeded(code, ASK_AGAIN, { code: true, own, facts: () => facts() });
     let line = "";
     for (let i = 0; line.length < 50_000; i++) line += `gh api${i} `;
-    const started = performance.now();
     expect(await ask(line)).toBeNull();
     expect(await ask(`${line}gh api repos/o/r -X PUT`)).toEqual({
       message: approvalMessage(
@@ -1198,10 +1199,24 @@ describe("whether a push waits for a person", () => {
       ),
       never: false,
     });
-    // Each took seconds when the deny list cut every command into its parts again for each of its rules. Both take
-    // about 0.5 s on a laptop and up to 1.7 s on a busy CI runner, well under what the old cut took.
-    expect(performance.now() - started).toBeLessThan(3000);
-  });
+    // When the deny list cut every command into its parts again for each of its rules, the read was linear too, only
+    // about twelve times slower, so no line length sets the two apart on a clock a busy runner slows several times
+    // over. It is timed against cutting the whole line into words twenty times, run beside it and slowed alike, the
+    // fastest of three each: about 30 times that now, about 350 times with the old cut.
+    const fastest = async (run: () => unknown) => {
+      let best = Number.POSITIVE_INFINITY;
+      for (let i = 0; i < 3; i++) {
+        const started = performance.now();
+        await run();
+        best = Math.min(best, performance.now() - started);
+      }
+      return best;
+    };
+    const cuts = await fastest(() => {
+      for (let i = 0; i < 20; i++) commandWords(line);
+    });
+    expect((await fastest(() => ask(line))) / cuts).toBeLessThan(100);
+  }, 60_000);
 
   test("worked out apart and sent back as JSON, a text's verdict is the one worked out here: crafted and random scripts", async () => {
     const profiles = [

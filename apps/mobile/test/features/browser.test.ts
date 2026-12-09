@@ -259,7 +259,7 @@ describe("where a browser request opens", () => {
     // Without the conversation, the bare route finds it.
     expect(hrefForPush({ kind: "browser_handoff", handoffId: "h1" })).toBe("/handoff/h1");
     // Another kind with a stray handoffId still opens its conversation.
-    expect(hrefForPush({ kind: "mention", channelId: "c1", handoffId: "h1" })).toBe("/chat/c1");
+    expect(hrefForPush({ kind: "mention", channelId: "c1", handoffId: "h1" })).toBe("/chat/c1?end=1");
   });
 
   test("the deep links and the inbox item", () => {

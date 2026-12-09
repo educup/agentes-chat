@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run from the repo root after installing JS dependencies and the platform's Tauri prerequisites.
 set -euo pipefail
+export DO_NOT_TRACK=1 BUN_ENABLE_CRASH_REPORTING=0 BUN_CRASH_REPORT_URL=
 
 platform=${1:?usage: build-educup.sh linux|windows|macos}
 desktop=apps/desktop

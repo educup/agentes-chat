@@ -866,6 +866,11 @@ export function createMockPlanning(
         return ruleInfo({ ...rule, timezone, start: localYmd(today), until: null, count: null }, today);
       },
       describeRule: async (_orgId, rule) => ruleInfo(rule, ctx.now()),
+      // "Would have fired N times last week": one per channel picked, a stand-in for reading their history.
+      chatPreview: async (_orgId, input) => {
+        const count = input.chat.channelIds?.length ?? 0;
+        return { count, scanned: count, truncated: false };
+      },
       create: async (orgId, input) => {
         const s = await store(orgId);
         let trigger: Routine["trigger"];

@@ -93,6 +93,8 @@ export interface MachineExecutors {
     authMethod?: string;
     plan?: string;
     sandbox?: "mxc" | "unelevated" | "none";
+    /** Effort levels advertised by the installed CLI's bundled model catalog (protocol 108). */
+    models?: { id: string; efforts?: string[] }[];
     /** As Claude Code's. */
     outSince?: string;
   };

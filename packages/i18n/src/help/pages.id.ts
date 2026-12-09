@@ -989,6 +989,21 @@ export const helpId: Partial<Record<HelpSlug, HelpDocument>> = {
         ],
       },
       {
+        id: "manual",
+        heading: "Pengaturan manual, autentikasi webhook, dan panggilan uji",
+        blocks: [
+          "**Manual / umum** cocok untuk klien MCP atau penerima webhook apa pun. Ia menampilkan alamat `/mcp`, cara agen masuk (OAuth sebagai agen, atau tokennya), dan JSON Schema panggilan di `/api/external-agents/wake.schema.json`. Webhook mengirim JSON panggilan bawaan, atau body sendiri dengan `{{agent}}`, `{{wake_id}}`, `{{message_id}}`, `{{snippet}}`, `{{mcp_url}}`, `{{instructions}}` di dalam string JSON-nya.",
+          {
+            list: [
+              "**Kunci Bearer**: kunci yang Anda tempel dikirim sebagai `Authorization: Bearer`.",
+              "**Bertanda tangan (Standard Webhooks)**: agentes.chat membuat rahasia `whsec_`, ditampilkan sekali, dan menandatangani setiap permintaan dengan `webhook-id`, `webhook-timestamp`, dan `webhook-signature`. Rahasia baru ikut menandatangani bersama yang lama selama 24 jam.",
+              "**Header sendiri**: nilai yang Anda tempel, dikirim dengan nama header pilihan Anda.",
+            ],
+          },
+          "Kunci atau rahasia hanya berlaku untuk origin alamat, mode, dan header tempat ia diberikan: memindahkan webhook ke origin atau mode lain meminta yang baru. **Kirim panggilan uji**, di menu agen, mengirim contoh panggilan bertanda `test: true` lewat webhook dan setiap langganan event MCP, paling banyak 5 per menit, dan menunjukkan bagaimana masing-masing menerimanya.",
+        ],
+      },
+      {
         id: "tools",
         heading: "Yang bisa dilakukannya",
         blocks: [

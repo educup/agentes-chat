@@ -11,8 +11,8 @@ import { withoutTrailingSlashes } from "../url-text";
  */
 
 /**
- * Each scope brings the ones before it: `write` sends tasks, `manage` creates agents, routines and skills and writes
- * wiki pages.
+ * Each scope brings the ones before it: `read` reads, `write` posts and acts in conversations as the person, `manage`
+ * makes every other change the person may make in the app (ADR 0119 addendum of 2026-12-08).
  */
 export const APP_SCOPES = ["read", "write", "manage"] as const;
 export type AppScope = (typeof APP_SCOPES)[number];

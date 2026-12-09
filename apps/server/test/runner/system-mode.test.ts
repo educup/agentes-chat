@@ -37,9 +37,11 @@ import {
   agentTmpCleanupPath,
   allAgentsLimitsPath,
   installSystemService,
+  migrateUserServiceOomPolicy,
   SYSTEM_UNIT_PATH,
   systemdSystemUnit,
   systemdUnit,
+  systemdUnitPath,
   systemdVersion,
   systemSliceMemoryPath,
 } from "../../runner/service";
@@ -66,6 +68,44 @@ test("systemd's version, which says whether a scope takes OOMPolicy (253 and lat
   expect(systemdVersion("bash: systemctl: command not found")).toBe(0);
 });
 
+test("the first start after a bundle upgrade adds OOMPolicy to an older user unit", () => {
+  const dir = home();
+  const file = systemdUnitPath(dir);
+  mkdirSync(path.dirname(file), { recursive: true });
+  const old = systemdUnit({ runtime: BUN, script: BUNDLE, home: dir }).replace(
+    "OOMPolicy=continue\n",
+    "MemoryMax=128M\n",
+  );
+  writeFileSync(file, old);
+  const calls: string[][] = [];
+  const logs: string[] = [];
+  let fail = true;
+  const start = () =>
+    migrateUserServiceOomPolicy({
+      platform: "linux",
+      manager: "systemd",
+      home: dir,
+      print: (line) => logs.push(line),
+      run: (file, args) => {
+        calls.push([file, ...args]);
+        expect(readFileSync(systemdUnitPath(dir), "utf8")).toContain("OOMPolicy=continue");
+        return { code: fail ? 1 : 0, output: "test manager" };
+      },
+    });
+
+  start();
+  expect(readFileSync(file, "utf8")).toBe(old);
+  expect(logs).toHaveLength(1);
+  fail = false;
+  start();
+  expect(readFileSync(file, "utf8")).toBe(old.replace("KillMode=process\n", "KillMode=process\nOOMPolicy=continue\n"));
+  start();
+  expect(calls).toEqual([
+    ["systemctl", "--user", "daemon-reload"],
+    ["systemctl", "--user", "daemon-reload"],
+  ]);
+});
+
 test("the system unit: root, from boot, a PATH root owns, and tasks outlive a restart", () => {
   expect(SYSTEM_UNIT_PATH).toBe("/etc/systemd/system/agentes-runner.service");
   const unit = systemdSystemUnit({ runtime: BUN, script: BUNDLE, home: SYSTEM_RUNNER_HOME });
@@ -75,6 +115,8 @@ test("the system unit: root, from boot, a PATH root owns, and tasks outlive a re
   expect(unit).toContain("Restart=always");
   expect(unit).toContain("RestartPreventExitStatus=0 2 3");
   expect(unit).toContain("KillMode=process");
+  // A child killed at the unit's memory limit doesn't stop the runner, which would then never restart (exit 0).
+  expect(unit).toContain("OOMPolicy=continue");
   expect(unit).toContain("WantedBy=multi-user.target");
   // No User=: systemd runs a system unit as root.
   expect(unit).not.toContain("User=");
@@ -309,7 +351,7 @@ test.if(posix)("service install --system: a system home, and it starts only when
   expect(agentTmpCleanupPath()).toBe("/etc/tmpfiles.d/agentes-runner.conf");
   expect(agentTmp(21003)).toBe("/run/agentes-runner-tmp/21003/tmp");
   expect(readFileSync(agentTmpCleanupPath(unitPath), "utf8").split("\n")).toEqual([
-    "# agentes.chat runner: each agent's own temporary folders",
+    "# EducUp Chat runner: each agent's own temporary folders",
     "e /run/agentes-runner-tmp/*/* - - - 10d",
     "x /run/agentes-runner-tmp/*/run",
     "e /var/lib/agentes-runner-tmp/*/* - - - 30d",
@@ -774,7 +816,7 @@ test.if(posix)(
 
     // --system alone, on Debian 12: the names as they are.
     // Without a terminal: the title, then each wait once and its line, whole.
-    const head = "agentes.chat connect this computer\n";
+    const head = "EducUp Chat connect this computer\n";
     r = step(false);
     expect(r.status).toBe(0);
     expect(r.out).toBe(

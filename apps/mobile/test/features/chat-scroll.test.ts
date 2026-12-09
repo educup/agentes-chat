@@ -10,6 +10,7 @@ import {
   placeCorrection,
   readFromTop,
   type ScrollRow,
+  unreadOnOpening,
   unseenBelow,
 } from "../../src/features/chat/scroll";
 
@@ -242,5 +243,17 @@ describe("which message is read from its top", () => {
     // Only the working line came in: what waits stays as it was.
     expect(readFromTop([{ key: "work", kind: "other" }], new Set(), opened)).toBeUndefined();
     expect(readFromTop([reply("m1", now), { key: "work", kind: "other" }], new Set(), opened)).toBe("m1");
+  });
+});
+
+describe("what is unread as a conversation opens", () => {
+  const opening = { thread: false, focus: false, end: false, unread: 5 };
+  test('a channel or a DM: all of it, for the "Novas" line and an unread thread\'s root', () => {
+    expect(unreadOnOpening(opening)).toBe(5);
+  });
+  test("none in a thread, at a message asked for, or when a tapped push asks for its end", () => {
+    expect(unreadOnOpening({ ...opening, thread: true })).toBe(0);
+    expect(unreadOnOpening({ ...opening, focus: true })).toBe(0);
+    expect(unreadOnOpening({ ...opening, end: true })).toBe(0);
   });
 });

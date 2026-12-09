@@ -992,6 +992,21 @@ export const helpEs: Partial<Record<HelpSlug, HelpDocument>> = {
         ],
       },
       {
+        id: "manual",
+        heading: "Configuración manual, autenticación del webhook y avisos de prueba",
+        blocks: [
+          "**Manual / genérico** sirve para cualquier cliente MCP o receptor de webhook. Muestra la dirección `/mcp`, cómo entra el agente (OAuth como el agente, o su token) y el JSON Schema del aviso en `/api/external-agents/wake.schema.json`. Un webhook envía el JSON predeterminado del aviso, o un cuerpo propio con `{{agent}}`, `{{wake_id}}`, `{{message_id}}`, `{{snippet}}`, `{{mcp_url}}`, `{{instructions}}` dentro de sus textos JSON.",
+          {
+            list: [
+              "**Clave Bearer**: la clave que pegas se envía como `Authorization: Bearer`.",
+              "**Firmado (Standard Webhooks)**: agentes.chat crea un secreto `whsec_`, que se muestra una vez, y firma cada petición con `webhook-id`, `webhook-timestamp` y `webhook-signature`. Un secreto nuevo firma junto al anterior durante 24 horas.",
+              "**Encabezado propio**: un valor que pegas, enviado con un nombre de encabezado tuyo.",
+            ],
+          },
+          "Una clave o un secreto sirve solo para el origen de la dirección, el modo y el encabezado para los que se dio: mover el webhook a otro origen o modo pide uno nuevo. **Enviar aviso de prueba**, en el menú del agente, envía un aviso de ejemplo marcado `test: true` por el webhook y por cada suscripción de eventos MCP, como mucho 5 por minuto, y muestra cómo lo recibió cada uno.",
+        ],
+      },
+      {
         id: "tools",
         heading: "Qué puede hacer",
         blocks: [

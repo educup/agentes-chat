@@ -15,13 +15,13 @@ import Animated, {
   withSpring,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { AgentAvatar } from "@/agent/AgentAvatar";
 import { ALLOW_HTTP } from "@/lib/server";
 import { AuthScaffold } from "@/ui/auth/AuthScaffold";
 import { Button } from "@/ui/Button";
 import { Glass } from "@/ui/Glass";
 import { haptics } from "@/ui/haptics";
 import { Icon } from "@/ui/Icon";
+import { LogoMark } from "@/ui/LogoMark";
 import { router } from "@/ui/navigation";
 import { Text } from "@/ui/Text";
 import { useReducedMotion } from "@/ui/theme";
@@ -152,7 +152,7 @@ export default function Scan() {
           accessibilityLiveRegion="polite"
         >
           <Glass style={styles.cardGlass}>
-            <AgentAvatar agent={{ color: "sky", eyes: "round", id: "agentes" }} size={36} mode="run" />
+            <LogoMark size={36} />
             <View style={styles.cardText}>
               <Text variant="body" numberOfLines={1} ellipsizeMode="middle" style={styles.bold}>
                 {host}

@@ -20,7 +20,7 @@
   color: var(--muted);
 }
 /* The name alone (nobody named as inviting, no crew) is one line: it centres on the logo. */
-.invite__org:not(:has(.invite__org-text > :nth-child(2))) {
+.invite__identity:not(:has(.invite__org-text > :nth-child(2))) {
   align-items: center;
 }
 .invite__org-text {

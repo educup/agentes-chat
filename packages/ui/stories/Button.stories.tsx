@@ -190,6 +190,34 @@ export const UnbreakableLabel: Story = {
   ),
   args: { children: "walter.joao.ada.atlas.lodi@example.com" },
 };
+export const WrapsAName: Story = {
+  name: "Wraps a name",
+  render: (args) => (
+    <div style={{ width: 240 }}>
+      <Button {...args} />
+    </div>
+  ),
+  args: {
+    variant: "primary",
+    size: "sm",
+    wrap: true,
+    children: "Open the page of Billing and Collections for Latin America",
+  },
+};
+export const WrapsAnUnbreakableName: Story = {
+  name: "Wraps an unbreakable name",
+  render: (args) => (
+    <div style={{ width: 240 }}>
+      <Button {...args} />
+    </div>
+  ),
+  args: {
+    variant: "primary",
+    size: "sm",
+    wrap: true,
+    children: "Open #customer-escalations-latin-america-and-the-caribbean",
+  },
+};
 export const SwapLabels: Story = {
   name: "Swap label",
   render: () => (

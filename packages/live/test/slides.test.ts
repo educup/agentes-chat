@@ -590,4 +590,10 @@ describe("slide charts", () => {
     expect(line?.vertical).toBeUndefined();
     expect(line?.stacked).toBeUndefined();
   });
+
+  test("a unit too long to be a symbol or suffix is dropped, never cut", () => {
+    const bar = { type: "bar", title: "Orders", labels: ["a", "b"], series: two };
+    expect(cleanChart({ ...bar, unit: "downloads" })?.unit).toBeUndefined();
+    expect(cleanChart({ ...bar, unit: "ms" })?.unit).toBe("ms");
+  });
 });

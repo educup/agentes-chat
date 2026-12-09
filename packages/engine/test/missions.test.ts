@@ -50,6 +50,7 @@ import {
   requestFilesSync,
   requestToJoin,
   retryBlockedCommand,
+  runComputerOutage,
   START_PROMPT,
   setAgentAudience,
   setAgentComputerTarget,
@@ -536,20 +537,23 @@ describe("missions (ADR 0029)", () => {
     let [run, ...more] = await waiting();
     expect(more).toHaveLength(0);
     expect(run?.waitingMachineId).toBe(missionMachine);
-    expect((run?.transcript as { waitingForBrain?: unknown } | undefined)?.waitingForBrain).toMatchObject({
-      kind: "claude_code",
-      machineId: missionMachine,
-      code: "machine_offline",
+    expect(run?.transcript).toMatchObject({
+      waitingForBrain: { kind: "claude_code", machineId: missionMachine, code: "machine_offline" },
+      offlineComputer: { id: missionMachine },
+    });
+    expect(await runComputerOutage(f.db, f.owner.id, f.org.id, run?.id as string)).toMatchObject({
+      id: missionMachine,
     });
     // The API never stands in, and the computer brain is not asked either.
     expect(f.provider.calls).toHaveLength(callsBefore);
     expect(turns).toHaveLength(turnsBefore);
     let notes = await waitNotes();
     expect(notes).toHaveLength(1);
-    expect(notes[0]?.meta.brainUnavailable).toMatchObject({
+    // Readers resolve the computer through the run instead of receiving its ID in the conversation.
+    expect(notes[0]?.meta.brainUnavailable).toEqual({
       brain: "claude_code",
       code: "machine_offline",
-      machineId: missionMachine,
+      agentId: f.agent.id,
     });
 
     // Another message while it waits: still one note for this outage.

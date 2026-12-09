@@ -6,6 +6,7 @@ import {
   createHttpApi,
   createRequester,
   keys,
+  linkPreviewQuery,
   messagesQuery,
   NetworkError,
   openConversation,
@@ -222,4 +223,40 @@ test("a list a screen kept current reads only what came after its newest message
   await read();
   expect(asked.at(-1)).toBeUndefined();
   again();
+});
+
+test("a busy thumbnail stays visible and retries at a short interval at most twice", async () => {
+  const qc = new QueryClient();
+  const url = "https://news.example.com/story";
+  const card = { url, title: "News", siteName: null, description: null, image: null, icon: null };
+  let response: unknown = { preview: card };
+  const api = { links: { preview: async () => response } } as unknown as ApiClient;
+  const options = linkPreviewQuery(api, "o1", url, "m1");
+  const observer = new QueryObserver(qc, options);
+  const interval = () => {
+    const setting = options.refetchInterval;
+    return typeof setting === "function" ? setting(observer.getCurrentQuery()) : setting;
+  };
+  try {
+    await observer.refetch();
+    expect(interval()).toBe(false);
+
+    response = { preview: { ...card, thumbnailPending: true } };
+    expect((await observer.refetch()).data?.preview?.title).toBe("News");
+    expect(interval()).toBe(3_000);
+    await observer.refetch();
+    expect(interval()).toBe(3_000);
+    await observer.refetch();
+    expect(interval()).toBe(false);
+
+    response = { preview: { ...card, image: "/thumbnail" } };
+    expect((await observer.refetch()).data?.preview?.image).toBe("/thumbnail");
+    expect(interval()).toBe(false);
+    response = { preview: { ...card, thumbnailPending: true } };
+    await observer.refetch();
+    expect(interval()).toBe(3_000);
+  } finally {
+    observer.destroy();
+    qc.clear();
+  }
 });

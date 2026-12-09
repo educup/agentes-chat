@@ -1,7 +1,8 @@
 import { writtenUrls } from "@agenteschat/adapters";
 import { and, type Database, desc, eq, inArray, isNull, or, type SQL, schema, sql } from "@agenteschat/db";
-import { readableChannelIds } from "./channels";
+import { requireChannelAccess } from "./channels";
 import { isConfidential } from "./confidential";
+import { ForbiddenError, NotFoundError } from "./errors";
 import { linkPreviewKey } from "./link-previews";
 import { ownTyped } from "./message-origin";
 import { postedBySql } from "./message-place";
@@ -45,7 +46,12 @@ export async function mayPreviewLink(
   const m = await getMessage(db, orgId, messageId);
   const includes = (body: string) => writtenUrls(body).some((href) => linkPreviewKey(href) === key);
   if (!m || m.deletedAt || !includes(m.body)) return false;
-  if (!(await readableChannelIds(db, orgId, userId, [m.channelId])).has(m.channelId)) return false;
+  try {
+    await requireChannelAccess(db, userId, orgId, m.channelId);
+  } catch (error) {
+    if (error instanceof ForbiddenError || error instanceof NotFoundError) return false;
+    throw error;
+  }
   return includes(typedWords(m)) || (await runReached(db, m, key)) || (await typedBefore(db, m, key));
 }
 

@@ -1,3 +1,4 @@
+import { brandStrings } from "@agenteschat/i18n/brand";
 import type { AppLocale } from "@agenteschat/i18n/locale";
 import { strings as de } from "./de";
 import { en, type PushStrings } from "./en";
@@ -35,4 +36,4 @@ export const PUSH: Record<AppLocale, Partial<PushStrings>> = {
 };
 
 /** A language's push words, English where it has none. */
-export const pushStrings = (locale: AppLocale): PushStrings => ({ ...en, ...PUSH[locale] });
+export const pushStrings = (locale: AppLocale): PushStrings => brandStrings({ ...en, ...PUSH[locale] });

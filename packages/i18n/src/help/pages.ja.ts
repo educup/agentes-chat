@@ -988,6 +988,21 @@ export const helpJa: Partial<Record<HelpSlug, HelpDocument>> = {
         ],
       },
       {
+        id: "manual",
+        heading: "手動設定、Webhook の認証、テスト呼び出し",
+        blocks: [
+          "**手動 / 汎用** は任意の MCP クライアントや Webhook 受信側に使えます。`/mcp` のアドレス、エージェントのサインイン方法 (エージェントとしての OAuth、またはそのトークン)、`/api/external-agents/wake.schema.json` にある呼び出しの JSON Schema を表示します。Webhook は既定の呼び出し JSON を送るか、JSON の文字列の中に `{{agent}}`, `{{wake_id}}`, `{{message_id}}`, `{{snippet}}`, `{{mcp_url}}`, `{{instructions}}` を入れた独自の本文を送ります。",
+          {
+            list: [
+              "**Bearer キー**: 貼り付けたキーを `Authorization: Bearer` として送ります。",
+              "**署名付き (Standard Webhooks)**: agentes.chat が `whsec_` シークレットを作成して一度だけ表示し、各リクエストに `webhook-id`、`webhook-timestamp`、`webhook-signature` で署名します。新しいシークレットは24時間、古いものと並んで署名します。",
+              "**カスタムヘッダー**: 貼り付けた値を、任意のヘッダー名で送ります。",
+            ],
+          },
+          "キーやシークレットは、渡したときのアドレスのオリジン、モード、ヘッダーでのみ使われます。Webhook を別のオリジンやモードに移すと新しいものが必要です。エージェントのメニューの **テスト呼び出しを送信** は、`test: true` を付けたサンプルの呼び出しを Webhook と各 MCP イベント購読に送り (1分に最大5回)、それぞれの受け取り結果を表示します。",
+        ],
+      },
+      {
         id: "tools",
         heading: "できること",
         blocks: [

@@ -1,4 +1,5 @@
 import type { AppNotification, SignInProvider } from "@agenteschat/client";
+import { computerOutageLine } from "@agenteschat/client/lib/computer-outage";
 import { deviceNoticeOf } from "@agenteschat/client/lib/devices";
 import { firstName } from "@agenteschat/client/lib/format";
 import { noticeLine } from "@agenteschat/client/lib/island";
@@ -104,6 +105,7 @@ const NOTICE_KINDS = [
   "agent_reply",
   "agent_question",
   "approval",
+  "issue_assigned",
   "mission_stopped",
   "routine_failed",
   "run_failed",
@@ -133,8 +135,10 @@ export function desktopNotice(
   orgId: string,
   n: AppNotification,
   agentName?: (agentId: string) => string | undefined,
+  event: { alert?: boolean; fresh?: boolean } = {},
+  locale = "en",
 ): { title: string; body: string; path: string; phoneId?: string } | null {
-  if (n.readAt || n.doneAt || n.count > 1) return null;
+  if (event.alert === false || n.readAt || n.doneAt || (n.count > 1 && !event.fresh)) return null;
   const device = n.kind === "device.in_use" ? deviceNoticeOf(n) : null;
   if (device?.phoneId) {
     const agent = device.agentId ? agentName?.(device.agentId) : undefined;
@@ -158,6 +162,16 @@ export function desktopNotice(
       ),
       path: `/org/${encodeURIComponent(orgId)}/settings/devices/phones/${encodeURIComponent(device.phoneId)}`,
       phoneId: device.phoneId,
+    };
+  }
+  if (n.kind === "computer_down" && n.latest.reason === "machine_offline" && n.source.machineId) {
+    return {
+      title: oneLine(
+        t("machines.outage.down", { name: n.latest.title ?? n.source.label ?? t("outage.someComputer") }),
+        NOTICE_TITLE_MAX,
+      ),
+      body: oneLine(computerOutageLine(t, n, locale), NOTICE_BODY_MAX),
+      path: `/org/${encodeURIComponent(orgId)}/settings/devices/${encodeURIComponent(n.source.machineId)}`,
     };
   }
   const kind = isNoticeKind(n.kind) ? n.kind : n.waiting ? "waiting" : null;

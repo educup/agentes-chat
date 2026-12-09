@@ -217,6 +217,49 @@ describe("Quem pensa: the one picker", () => {
     expect(effort().hasAttribute("disabled") || effort().getAttribute("data-disabled") !== null).toBe(true);
   });
 
+  test("Codex offers Ultra after explicitly picking the recommended model", async () => {
+    const state = seedState();
+    const api = createFakeApi(state);
+    const gpt = account("acct_gpt", "ChatGPT", { kind: "codex", plan: "plus", provider: "openai" });
+    const model = "gpt-6.2-sol";
+    fakeMachinesOf.get(api)?.setAiAccounts({ accounts: [gpt], computers: [MAC] });
+    fakeMachinesOf.get(api)?.pair({ id: "machine_1", name: "MacBook" });
+    api.agents.brain = async (_org, id) =>
+      fakeAgentBrain(id, {
+        brain: "codex",
+        model: null,
+        effectiveModel: model,
+        account: gpt.id,
+        accounts: [{ ...gpt, usable: true }],
+        computer: { machineId: MAC.machineId, name: MAC.name, online: true },
+        canUsePlans: true,
+        canEdit: true,
+        options: [
+          {
+            kind: "codex",
+            available: true,
+            defaultModel: model,
+            models: [
+              { value: model, label: "GPT-6.2 Sol", efforts: ["low", "medium", "high", "xhigh", "max", "ultra"] },
+            ],
+          },
+        ],
+      });
+    await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}`, { api });
+    await settle(8);
+    const dialog = await brainDialog();
+    const combobox = (name: string) => within(dialog).getByRole("combobox", { name });
+    expect(combobox("Modelo").textContent).toContain("Padrão do modelo");
+    const legacy = await options(combobox("Esforço"));
+    expect(legacy.map((o) => o.textContent)).not.toContain("Ultra");
+    await click(screen().getByRole("option", { name: "Alto" }));
+    await settle(6);
+    const sol = (await options(combobox("Modelo"))).find((option) => option.textContent === "GPT-6.2 Sol");
+    await click(sol as Element);
+    expect(state.calls.filter((c) => c.method === "agents.setBrain").at(-1)?.args[2]).toMatchObject({ model });
+    expect((await options(combobox("Esforço"))).map((o) => o.textContent)).toContain("Ultra");
+  });
+
   test("Codex on a Windows computer without MXC: what its own sandbox holds there, behind Conta's ⓘ", async () => {
     const gpt = account("acct_gpt", "ChatGPT do trabalho", { kind: "codex", plan: "plus", provider: "openai" });
     const open = async (sandbox?: "partial") => {

@@ -366,14 +366,12 @@ export function MessageWorkLine({ message, threaded }: { message: Message; threa
  * state while it says something), and two or more that failed for one reason as one card ("Ada ›
  * Atlas e Rio", red, why read to a screen reader) whose tap lists each one's card. A tap on a card opens the two
  * agents' conversation. Their end is said here alone: the helper's report and the answer's notice give way to it
- * (`handedReportsShown`, `consultNoticeFolds`).
+ * (`handedReportsShown`, `placeConsults`).
  */
-export function HandedWorkLines({ message }: { message: Message }) {
+export function HandedWorkLines({ message, works }: { message: Message; works: readonly WorkView[] }) {
   const { t } = useTranslation();
   const meId = useRowMeId();
   const [open, setOpen] = useState<string | null>(null);
-  const works = message.handedWorks ?? [];
-  if (works.length === 0) return null;
   const askerId = message.author.id ?? "";
   const one = (w: WorkView) => {
     const talk = w.handedBy?.consultationId;

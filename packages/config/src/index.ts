@@ -182,6 +182,18 @@ export interface ProductAnalyticsSetup {
   cookieDomain: string | null;
 }
 
+/** The support chat (`SUPPORT_CHAT_*`): its origin and tokens, or null unless all three are set. */
+export function supportChatOf(
+  config: Pick<Config, "SUPPORT_CHAT_URL" | "SUPPORT_CHAT_WEBSITE_TOKEN" | "SUPPORT_CHAT_HMAC_TOKEN">,
+) {
+  const {
+    SUPPORT_CHAT_URL: url,
+    SUPPORT_CHAT_WEBSITE_TOKEN: websiteToken,
+    SUPPORT_CHAT_HMAC_TOKEN: hmacToken,
+  } = config;
+  return url && websiteToken && hmacToken ? { url: new URL(url).origin, websiteToken, hmacToken } : null;
+}
+
 /** What signs the link to the referral service (ADR 0192): its own secret, else the billing link's. */
 export const referralsLinkSecret = (config: Pick<Config, "REFERRALS_LINK_SECRET" | "BILLING_LINK_SECRET">) =>
   config.REFERRALS_LINK_SECRET ?? config.BILLING_LINK_SECRET;

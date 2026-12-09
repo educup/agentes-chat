@@ -3,7 +3,6 @@ import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "@agenteschat/config";
-import { en } from "../../../packages/i18n/src/en";
 import {
   computerFiles,
   HOST_LAUNCHD_LABEL,
@@ -14,7 +13,6 @@ import {
   installedCommands,
   parseOptions,
   SYSTEM_RUNNER_HOME,
-  TELEMETRY_TEXT,
 } from "../../../packages/setup/src/lib";
 import { TERM_SH } from "../../../packages/setup/src/term-sh";
 import { SYSTEM_RUNNER_HOME as RUNNER_SYSTEM_HOME } from "../runner/config";
@@ -41,8 +39,6 @@ setDefaultTimeout(30_000);
  */
 const SCRIPT = join(import.meta.dir, "../../../install.sh");
 const text = readFileSync(SCRIPT, "utf8");
-const setup = JSON.parse(readFileSync(join(import.meta.dir, "../../../packages/setup/package.json"), "utf8"));
-const SETUP = `@agenteschat/setup@${setup.version}`;
 const dirs: string[] = [];
 afterAll(() => {
   for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
@@ -52,6 +48,9 @@ const tempDir = (name: string) => {
   dirs.push(dir);
   return dir;
 };
+
+const SETUP = join(tempDir("built-setup"), "index.js");
+writeFileSync(SETUP, "");
 
 interface Machine {
   os: string;
@@ -125,7 +124,7 @@ async function plan(machine: Machine, args: string[] = [], o: RunOptions = {}) {
   const argv = [...(o.real ? [] : ["--plan"]), ...args];
   const direct = o.piped === undefined ? ["/bin/sh", SCRIPT, ...argv] : ["/bin/sh", "-s", "--", ...argv];
   const cmd = o.before ? ["/bin/sh", "-c", `${o.before} && exec "$@"`, "sh", ...direct] : direct;
-  const env = { PATH: bin, HOME: home, STUB_LOG: log, ...o.env };
+  const env = { PATH: bin, HOME: home, STUB_LOG: log, AGENTES_INSTALL_SETUP: SETUP, ...o.env };
   let out = "";
   let err = "";
   let code: number;
@@ -267,11 +266,6 @@ describe("the setup reads the agents' computer the way the runner writes it", ()
     expect(hostTokenConflict("ALLOW_SIGNUP=false\nMACHINE_PROVISIONING=off\n")).toBeNull();
   });
 
-  test("the usage statistics question says what the web app's switch says", () => {
-    const { label, help } = en.settings.telemetry;
-    expect(TELEMETRY_TEXT.join(" ")).toBe(`${label}: ${help.charAt(0).toLowerCase()}${help.slice(1)}`);
-  });
-
   test("each state of `agentes-runner host`, from the lines it logs", async () => {
     const answers: [string, () => Promise<Response>][] = [
       ["on", async () => Response.json({ orgs: [] })],
@@ -353,16 +347,16 @@ describe("install.sh", () => {
     const real = await plan(user, ["--yes"], { tty: true, real: true });
     expect(real.code).toBe(0);
     expect(plain(real.out)).toBe(
-      `●  Docker needs root here: running this installer again as root\n   $ sudo sh ${SCRIPT} --yes\n`,
+      `●  Docker needs root here: running this installer again as root\n   $ sudo env AGENTES_INSTALL_SETUP=${SETUP} sh ${SCRIPT} --yes\n`,
     );
-    expect(real.calls).toContain(`sudo sh ${SCRIPT} --yes`);
+    expect(real.calls).toContain(`sudo env AGENTES_INSTALL_SETUP=${SETUP} sh ${SCRIPT} --yes`);
 
     // Its plan draws the logo and the frame, then stops where the root run would start.
     const planned = plain((await plan(user, ["--yes"], { tty: true })).out);
     expect(planned).toContain("▀");
     expect(planned).toContain("┌   agentes.chat  install plan (--plan: nothing runs)\n│\n◇  Linux on x64\n");
     expect(planned).toEndWith(
-      `●  Docker needs root here: running this installer again as root\n│  $ sudo sh ${SCRIPT} --yes\n│\n└  With --plan it stops here. As root, --plan shows the rest.\n`,
+      `●  Docker needs root here: running this installer again as root\n│  $ sudo env AGENTES_INSTALL_SETUP=${SETUP} sh ${SCRIPT} --yes\n│\n└  With --plan it stops here. As root, --plan shows the rest.\n`,
     );
   });
 
@@ -373,9 +367,9 @@ describe("install.sh", () => {
     expect(run.code).toBe(0);
     expect(run.out).toContain("◇  Docker 26.1.5\n◇  Compose 2.26.1\n");
     expect(run.out).not.toContain("$ ");
-    expect(run.out).toEndWith(`\n◇  The setup, in ${dir}:\n     ${run.bin}/bun x --bun ${SETUP} --network local\n\n`);
+    expect(run.out).toEndWith(`\n◇  The setup, in ${dir}:\n     ${run.bin}/bun ${SETUP} --network local\n\n`);
     // The setup draws in the installer's frame: no logo or badge of its own.
-    expect(run.calls).toContain(`bun x --bun ${SETUP} --network local`);
+    expect(run.calls).toContain(`bun ${SETUP} --network local`);
     expect(run.calls).toContain("frame 1 stdin none");
   });
 
@@ -384,7 +378,7 @@ describe("install.sh", () => {
     const machine = { ...linuxRoot, docker: "26.1.5", compose: "2.26.1", bun: "1.4.4" };
     const run = await plan(machine, ["--dir", dir], { real: true, tty: true });
     expect(run.code).toBe(0);
-    expect(plain(run.out)).toContain(`◇  The setup, in ${dir}:\n│    ${run.bin}/bun x --bun ${SETUP}\n│\n`);
+    expect(plain(run.out)).toContain(`◇  The setup, in ${dir}:\n│    ${run.bin}/bun ${SETUP}\n│\n`);
     expect(run.calls.find((call) => call.startsWith("frame "))).toMatch(/^frame 1 stdin \/dev\/(pts\/\d+|ttys\d+)$/);
   });
 
@@ -409,7 +403,7 @@ describe("install.sh", () => {
   );
 
   test("hands over to the setup it ships with, on a Bun at least the repository's", () => {
-    expect(text).toContain(`\n  SETUP_VERSION=${setup.version}\n`);
+    expect(text).toContain('set -- "$BUN" "$SETUP" "$@"');
     const root = JSON.parse(readFileSync(join(import.meta.dir, "../../../package.json"), "utf8"));
     const repo = (root.packageManager as string).replace(/^bun@/, "").split(".").map(Number);
     const pinned = (/\n {2}BUN_VERSION=([\d.]+)\n/.exec(text)?.[1] ?? "").split(".").map(Number);
@@ -428,7 +422,7 @@ describe("install.sh", () => {
     expect(run.out).toContain(bunZip("linux-x64-baseline"));
     expect(run.out).toContain("$ mv <tmp>/bun-linux-x64-baseline/bun /opt/agentes/.runtime/bun");
     expect(run.out).toContain("$ cd /opt/agentes");
-    expect(run.out).toContain(`$ /opt/agentes/.runtime/bun x --bun ${SETUP} --network local </dev/null`);
+    expect(run.out).toContain(`$ /opt/agentes/.runtime/bun ${SETUP} --network local </dev/null`);
     expect(run.changes).toEqual([]);
   });
 
@@ -464,7 +458,7 @@ describe("install.sh", () => {
         "◇  Linux on x64",
         "◇  No terminal: the setup takes its defaults and the options given",
         "●  Docker needs root here: running this installer again as root",
-        `   $ sudo sh ${SCRIPT} --yes --dir /srv/agentes --network local`,
+        `   $ sudo env AGENTES_INSTALL_SETUP=${SETUP} sh ${SCRIPT} --yes --dir /srv/agentes --network local`,
         "",
         "With --plan it stops here. As root, --plan shows the rest.",
         "",
@@ -472,13 +466,11 @@ describe("install.sh", () => {
     );
     expect(file.changes).toEqual([]);
 
-    // Under curl | sh there's no file to run again: it downloads the published one.
+    // A pipe cannot be elevated without the local installer. It must fail without fetching a replacement.
     const piped = await plan({ ...user, docker: "down" }, [], { piped: text });
-    expect(piped.out).toContain("●  Docker needs root here: downloading this installer to run it again as root");
-    expect(piped.out).toContain(
-      "$ curl -fsSL --proto =https --retry 3 -o <tmp>/install.sh https://agentes.chat/install",
-    );
-    expect(piped.out).toContain("$ sudo sh <tmp>/install.sh");
+    expect(piped.code).toBe(1);
+    expect(piped.err).toContain("this installer is being read from a pipe");
+    expect(piped.err).toContain("Run the local install.sh file");
     expect(piped.changes).toEqual([]);
 
     const noSudo = await plan({ ...user, sudo: false });
@@ -496,7 +488,7 @@ describe("install.sh", () => {
         "◇  Linux on x64",
         "◇  No terminal: the setup takes its defaults and the options given",
         `●  ${why}: running this installer again as root`,
-        `   $ sudo sh ${SCRIPT} --computer yes --network local`,
+        `   $ sudo env AGENTES_INSTALL_SETUP=${SETUP} sh ${SCRIPT} --computer yes --network local`,
         "",
         "With --plan it stops here. As root, --plan shows the rest.",
         "",
@@ -505,12 +497,14 @@ describe("install.sh", () => {
     // Run for real: sudo comes first, with nothing downloaded or written before it.
     const real = await plan(user, ["--computer=yes"], { real: true });
     expect(real.code).toBe(0);
-    expect(real.changes).toEqual([`sudo sh ${SCRIPT} --computer=yes`]);
+    expect(real.changes).toEqual([`sudo env AGENTES_INSTALL_SETUP=${SETUP} sh ${SCRIPT} --computer=yes`]);
     // An install of this user's keeps its folder: as root, the default is /opt/agentes.
     const installed = await plan(user, ["--computer", "yes"], {
       before: '/bin/mkdir -p "$HOME/agentes" && : > "$HOME/agentes/.env"',
     });
-    expect(installed.out).toContain(`$ sudo sh ${SCRIPT} --dir ${installed.home}/agentes --computer yes\n`);
+    expect(installed.out).toContain(
+      `$ sudo env AGENTES_INSTALL_SETUP=${SETUP} sh ${SCRIPT} --dir ${installed.home}/agentes --computer yes\n`,
+    );
     const noSudo = await plan({ ...user, sudo: false }, ["--computer", "yes"], { real: true });
     expect(noSudo.code).toBe(1);
     expect(noSudo.err).toContain(`${why}, and this computer has no sudo.`);
@@ -546,7 +540,7 @@ describe("install.sh", () => {
     expect(run.out).toContain("◇  Docker 28.5.1");
     expect(run.out).toContain(`◇  Bun 1.4.4 (${run.bin}/bun)`);
     expect(run.out).toContain(`$ cd ${run.home}/agentes`);
-    expect(run.out).toContain(`$ ${run.bin}/bun x --bun ${SETUP} --network local </dev/null`);
+    expect(run.out).toContain(`$ ${run.bin}/bun ${SETUP} --network local </dev/null`);
     expect(run.out).not.toContain("--native");
     expect(run.out).not.toContain("Compose");
     expect(run.changes).toEqual([]);
@@ -625,7 +619,7 @@ describe("install.sh", () => {
       await plan({ ...linuxRoot, docker: "26.1.5", compose: "2.26.1" }, ["--email", "skip"], { piped: text }),
     ];
     for (const run of runs) {
-      const line = `${run.out}${run.err}`.split("\n").find((l) => l.includes("@agenteschat/setup@"));
+      const line = `${run.out}${run.err}`.split("\n").find((l) => l.includes(` ${SETUP}`));
       const args = line?.split(SETUP)[1]?.replace("</dev/null", "").trim().split(" ");
       expect(args).toBeDefined();
       expect(parseOptions((args ?? []).filter(Boolean), {})).not.toHaveProperty("error");
@@ -667,6 +661,13 @@ describe("install.sh", () => {
     });
     expect(piped.code).toBe(0);
     expect(piped.out).toContain(`${SETUP} --email skip </dev/null`);
+  });
+
+  test("missing local setup stops before probing the machine or downloading anything", async () => {
+    const run = await plan(linuxRoot, [], { env: { AGENTES_INSTALL_SETUP: "" } });
+    expect(run.code).toBe(1);
+    expect(run.err).toContain("This installer needs a local build of the EducUp setup.");
+    expect(run.calls).toEqual([]);
   });
 
   test("a local build of the setup, and --json output kept off stdout", async () => {

@@ -17,6 +17,7 @@ import { upperFirst } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { splitAddresses } from "@agenteschat/client/lib/mail";
 import { routineReachWarnings } from "@agenteschat/client/lib/reach";
+import { chatReady, isChatEvent } from "@agenteschat/client/lib/routine-chat";
 import { isGitHubPrEvent } from "@agenteschat/client/lib/routine-github";
 import {
   blankLeft,
@@ -66,6 +67,7 @@ import { useColors, useDirectory, useEdition, useMeId, useNamesComputers, useOrg
 import { pickOne } from "../shared/PickerSheet";
 import { goBack, successHaptic } from "../shared/parts";
 import { overLimit, TextArea } from "../shared/TextArea";
+import { ChatFilterFields } from "./ChatFilterFields";
 import { EventWebhookSetup } from "./EventWebhookSetup";
 import { GitHubFilterFields } from "./GitHubFilterFields";
 import { useFailed, useMyZone, useSay, useTargetLabel } from "./hooks";
@@ -479,14 +481,18 @@ function Form({ routine }: { routine: Routine | undefined }) {
   const promptHidden = routine !== undefined && routine.prompt === null;
   // What's typed in a GitHub routine's filters is something it takes.
   const [githubOk, setGithubOk] = useState(true);
+  const [chatOk, setChatOk] = useState(true);
+  // An in-chat trigger saves only once it can fire (a channel, a reaction's emoji, a regular expression that passes).
+  const chatReadyNow = d.kind !== "event" || !isChatEvent(d.event) || (chatOk && chatReady(d.event, d.chat));
   const scheduleOk =
-    (d.kind === "event" && (!isGitHubPrEvent(d.event) || githubOk)) ||
-    d.kind === "webhook" ||
-    (d.kind === "connector"
-      ? Boolean(d.connector.connectionId) && !msFromBad
-      : d.kind === "email"
-        ? Boolean(d.email.accountId) && !fromBad
-        : !phraseFailed);
+    chatReadyNow &&
+    ((d.kind === "event" && (!isGitHubPrEvent(d.event) || githubOk)) ||
+      d.kind === "webhook" ||
+      (d.kind === "connector"
+        ? Boolean(d.connector.connectionId) && !msFromBad
+        : d.kind === "email"
+          ? Boolean(d.email.accountId) && !fromBad
+          : !phraseFailed));
   const [template, setTemplate] = useState<RoutineTemplateOption>();
   const unfilled = blankLeft(d.prompt, template);
   const ready =
@@ -806,6 +812,14 @@ function Form({ routine }: { routine: Routine | undefined }) {
               value={d.github}
               onChange={(next) => edit((x) => ({ ...x, github: next(x.github) }))}
               onValid={setGithubOk}
+            />
+          ) : isChatEvent(d.event) ? (
+            <ChatFilterFields
+              agentId={d.agentId}
+              event={d.event}
+              value={d.chat}
+              onChange={(next) => edit((x) => ({ ...x, chat: next(x.chat) }))}
+              onValid={setChatOk}
             />
           ) : eventWebhook(d.event) ? (
             <EventWebhookSetup provider={eventWebhook(d.event) ?? "github"} />

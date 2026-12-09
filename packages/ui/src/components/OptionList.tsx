@@ -47,6 +47,8 @@ export interface OptionListProps<V extends string> {
    * settings full width under a hairline.
    */
   attached?: boolean;
+  /** Rows only: small leading glyphs align with the title's first line when descriptions wrap. */
+  leadingOnTitle?: boolean;
   className?: string;
 }
 
@@ -64,6 +66,7 @@ export function OptionList<V extends string>({
   disabled,
   layout = "rows",
   attached,
+  leadingOnTitle,
   className,
   ...rest
 }: OptionListProps<V>) {
@@ -106,6 +109,7 @@ export function OptionList<V extends string>({
         list && "ac-optlist--list",
         (disabled || locked) && "ac-optlist--locked",
         card && "ac-optlist--attached",
+        layout === "rows" && leadingOnTitle && "ac-optlist--title-lead",
         className,
       )}
       value={value}

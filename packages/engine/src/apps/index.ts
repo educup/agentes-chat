@@ -1,9 +1,12 @@
+export * from "./areas";
 export * from "./clients";
 export * from "./first-agents-tool";
 export * from "./grants";
 export * from "./manage-tools";
 export * from "./oauth";
 export * from "./revoke";
+export { routineTriggerOf } from "./routine-tools";
 export * from "./tools";
 export * from "./urls";
 export * from "./wiki-tools";
+export type { AppsServices } from "./writes";

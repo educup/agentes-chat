@@ -152,7 +152,7 @@ describe("connectors gallery", () => {
     expect(gallery).toContain("const shelves = useMemo(() => catalogShelves(offered), [offered]);");
     // The suggested services are featured cards above what is connected: those that open here, six at most, each
     // opening its page (no button of their own).
-    expect(gallery).toContain("return suggestionsOf(list, items, FEATURED * 2)");
+    expect(gallery).toContain("return suggestionsOf(list, items, FEATURED * 2, plugins)");
     expect(gallery).toContain(".filter((d) => opens.has(d.id))");
     expect(gallery).toMatch(/<FeaturedCards\s+defs=\{featured\}[\s\S]*?onOpen=\{open\}/);
     const cards = readFileSync(join(import.meta.dir, "../../src/features/connectors/FeaturedCards.tsx"), "utf8");
@@ -216,24 +216,24 @@ describe("connectors gallery", () => {
   test("a server whose OAuth only lets in apps it approved says so; one with no sign-in just asks for a key", async () => {
     const pt = await translator("pt-BR");
     expect(needsKeyText(pt, { status: "needs_key", reason: "not_approved" }, "Asana")).toBe(
-      "Asana só deixa entrar apps que aprovou, e o agentes.chat ainda não foi aprovado. Se ele te der uma chave de API, dá para conectar com ela.",
+      "Asana só deixa entrar apps que aprovou, e o EducUp Chat ainda não foi aprovado. Se ele te der uma chave de API, dá para conectar com ela.",
     );
     expect(needsKeyText(pt, { status: "needs_key" }, "Asana")).toBe("Esse servidor pede uma chave.");
     const en = await translator("en");
     expect(needsKeyText(en, { status: "needs_key", reason: "not_approved" }, "Asana")).toBe(
-      "Asana only lets apps it approved sign in, and agentes.chat isn't approved yet. If it gives you an API key, you can connect with that.",
+      "Asana only lets apps it approved sign in, and EducUp Chat isn't approved yet. If it gives you an API key, you can connect with that.",
     );
     // The server's own words under ours: which one refused and why.
     const said = { status: "needs_key", reason: "not_approved", detail: "invalid_redirect_uri: not allowed" } as const;
     expect(needsKeyText(pt, said, "Asana")).toBe(
-      "Asana só deixa entrar apps que aprovou, e o agentes.chat ainda não foi aprovado. Se ele te der uma chave de API, dá para conectar com ela.\nO servidor respondeu: invalid_redirect_uri: not allowed",
+      "Asana só deixa entrar apps que aprovou, e o EducUp Chat ainda não foi aprovado. Se ele te der uma chave de API, dá para conectar com ela.\nO servidor respondeu: invalid_redirect_uri: not allowed",
     );
     expect(needsKeyText(en, said, "Asana").split("\n")[1]).toBe(
       "The server answered: invalid_redirect_uri: not allowed",
     );
     // Who may give the workspace its own OAuth app is pointed there, the server's words still under ours.
     expect(needsKeyText(en, said, "Meta Ads", false, true)).toBe(
-      "Meta Ads only lets in apps it approved, and agentes.chat isn't one yet. You can connect it with your own app there.\nThe server answered: invalid_redirect_uri: not allowed",
+      "Meta Ads only lets in apps it approved, and EducUp Chat isn't one yet. You can connect it with your own app there.\nThe server answered: invalid_redirect_uri: not allowed",
     );
   });
 
@@ -645,33 +645,30 @@ describe("GitHub through the agentes.chat app (ADR 0156), as the web shows it", 
           ? {
               reach: ["Todos os repositórios", "Repositórios escolhidos", "Suspenso no GitHub"],
               remove:
-                "O app agentes.chat é desinstalado de acme no GitHub, e os agentes deixam de usar os repositórios dessa conta por ele.",
-              last: "O app agentes.chat é desinstalado de acme no GitHub, e os agentes deixam de usar os repositórios dessa conta por ele. É a última, então os agentes ficam sem GitHub até alguém instalar o app ou conectar uma conta.",
+                "O app EducUp Chat é desinstalado de acme no GitHub, e os agentes deixam de usar os repositórios dessa conta por ele.",
+              last: "O app EducUp Chat é desinstalado de acme no GitHub, e os agentes deixam de usar os repositórios dessa conta por ele. É a última, então os agentes ficam sem GitHub até alguém instalar o app ou conectar uma conta.",
               removed: [
                 "App removido de acme e desinstalado no GitHub.",
                 "App removido daqui, mas o GitHub não confirmou a desinstalação de acme. Desinstale lá.",
               ],
-              row: ["Pelo app agentes.chat em acme", "Pelo app agentes.chat em org-0, org-1 e mais 10"],
-              appAlone: "O app agentes.chat também é desinstalado de acme no GitHub.",
-              account: "Os agentes continuam no GitHub pelo app agentes.chat em acme e octo-labs.",
+              row: ["Pelo app EducUp Chat em acme", "Pelo app EducUp Chat em org-0, org-1 e mais 10"],
+              appAlone: "O app EducUp Chat também é desinstalado de acme no GitHub.",
+              account: "Os agentes continuam no GitHub pelo app EducUp Chat em acme e octo-labs.",
               none: null,
               other: null,
             }
           : {
               reach: ["All repositories", "Selected repositories", "Suspended on GitHub"],
               remove:
-                "The agentes.chat app is uninstalled from acme on GitHub, and agents stop using that account's repositories through it.",
-              last: "The agentes.chat app is uninstalled from acme on GitHub, and agents stop using that account's repositories through it. It's the last one, so agents lose GitHub until someone installs the app or connects an account.",
+                "The EducUp Chat app is uninstalled from acme on GitHub, and agents stop using that account's repositories through it.",
+              last: "The EducUp Chat app is uninstalled from acme on GitHub, and agents stop using that account's repositories through it. It's the last one, so agents lose GitHub until someone installs the app or connects an account.",
               removed: [
                 "App removed from acme and uninstalled on GitHub.",
                 "App removed here, but GitHub didn't confirm the uninstall from acme. Uninstall it there.",
               ],
-              row: [
-                "Through the agentes.chat app on acme",
-                "Through the agentes.chat app on org-0, org-1, and 10 more",
-              ],
-              appAlone: "The agentes.chat app is also uninstalled from acme on GitHub.",
-              account: "Agents stay on GitHub through the agentes.chat app on acme and octo-labs.",
+              row: ["Through the EducUp Chat app on acme", "Through the EducUp Chat app on org-0, org-1, and 10 more"],
+              appAlone: "The EducUp Chat app is also uninstalled from acme on GitHub.",
+              account: "Agents stay on GitHub through the EducUp Chat app on acme and octo-labs.",
               none: null,
               other: null,
             },
@@ -796,7 +793,9 @@ describe("a service's own page", () => {
 
   test("a catalog row pushes the page; the page connects straight, or says who does, and leads to the connection", () => {
     const gallery = readFileSync(join(import.meta.dir, "../../src/features/connectors/ConnectorsScreen.tsx"), "utf8");
-    expect(gallery).toContain("const open = (def: ConnectorDef) => openService(def.id, personal);");
+    expect(gallery).toContain(
+      "const open = (def: StoreDef) => (isPluginTile(def) ? openPlugin(def.recipe.id) : openService(def.id, personal));",
+    );
     // Under the base in use: pushed over the app's screens, or inside the sheet the bar opens.
     expect(gallery).toContain("router.push(connectorsHref(`/service/");
     expect(gallery).toContain('{ personal: personal ? "1" : undefined }) as never);');
@@ -861,7 +860,9 @@ describe("connectors' words at a large text size, and their fields' hints", () =
 
   test("a featured card's words stay under its mark: the card's height is fixed, so they grow only so far", () => {
     const cards = read("FeaturedCards.tsx");
-    expect(cards).toContain('<Text variant="title2" numberOfLines={1} maxFontSizeMultiplier={CHROME_MAX_SCALE}>');
+    expect(cards).toContain(
+      '<Text variant="title2" numberOfLines={1} maxFontSizeMultiplier={CHROME_MAX_SCALE} style={styles.name}>',
+    );
     expect(cards).toContain(
       '<Text variant="small" tone="muted" numberOfLines={2} maxFontSizeMultiplier={CHROME_MAX_SCALE}>',
     );

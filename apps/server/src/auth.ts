@@ -67,6 +67,7 @@ import {
   ValidationError,
   type WorkspacePolicy,
 } from "@agenteschat/engine";
+import { brand } from "@agenteschat/i18n/brand";
 import { expo } from "@better-auth/expo";
 import { type BetterAuthPlugin, betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
@@ -197,7 +198,7 @@ export function createAuth(deps: {
   };
 
   return betterAuth({
-    appName: "agentes.chat",
+    appName: brand.name,
     baseURL: config.PUBLIC_URL,
     basePath: "/api/auth",
     // Over HTTP each would tell any session whether a password is right, with none of the limit `deletionProof` keeps:
@@ -1294,8 +1295,9 @@ export async function signupOpen(db: Database, config: Config, users: number) {
   return users === 0 ? !policy.ownerByLink : signupOpenToAll(db, policy);
 }
 
-/** Whether making a workspace needs an account early access allowed (ADR 0078 §4): only on agentes.chat Cloud. */
+/** Who may create workspaces on this server (ADR 0078). */
 export const workspacePolicy = (config: Config): WorkspacePolicy => ({
+  ownerOnly: config.WORKSPACE_CREATION === "owner",
   paidMachines: config.MACHINE_PROVISIONING === "external" && isAgentesCloud(config.PUBLIC_URL),
   allowSignup: config.ALLOW_SIGNUP,
 });

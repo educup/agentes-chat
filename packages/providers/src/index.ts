@@ -6,6 +6,7 @@ import { createGeminiProvider } from "./gemini";
 import { createOpenAIProvider } from "./openai";
 import { createOpenRouterProvider } from "./openrouter";
 import type { ModelProvider } from "./types";
+import { createVercelProvider } from "./vercel";
 
 export * from "./anthropic";
 export * from "./catalog";
@@ -19,6 +20,7 @@ export * from "./key-check";
 export * from "./openai";
 export * from "./openrouter";
 export * from "./types";
+export * from "./vercel";
 
 /**
  * One adapter per entry of `PROVIDERS`, by the protocol it speaks: the server's defaults (modules may replace any).
@@ -42,12 +44,14 @@ export function createModelProviders(
               ? createOpenRouterProvider()
               : p.protocol === "commandcode"
                 ? createCommandCodeProvider()
-                : createAnthropicProvider({
-                    id,
-                    baseURL: p.baseURL,
-                    compat: p.compat,
-                    progressNotes: options.progressNotes,
-                  }),
+                : p.protocol === "vercel"
+                  ? createVercelProvider()
+                  : createAnthropicProvider({
+                      id,
+                      baseURL: p.baseURL,
+                      compat: p.compat,
+                      progressNotes: options.progressNotes,
+                    }),
     ]),
   );
 }

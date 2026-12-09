@@ -36,8 +36,15 @@ export interface StoredEndpoint {
     id: string;
     label?: string;
     prices?: { input: number; output: number; cacheRead: number; cacheWrite: number };
+    /**
+     * Its context window in tokens, as an admin typed it or the endpoint's list named it. Absent: the window of the
+     * catalog model its id names (`catalogWindowOf`), else the default.
+     */
+    contextWindow?: number;
     /** The last test call: answered and called a tool, answered without calling it, or failed. */
     check?: "ok" | "no_tools" | "failed";
+    /** The admin marked it as reading pictures: a tool result's pictures go to it (ADR 0146 §7). */
+    images?: boolean;
   }[];
 }
 
@@ -67,7 +74,15 @@ export const providerCredentials = pgTable(
      * address, API style and models (`custom`, ADR 0146). Not secret.
      */
     options: jsonb()
-      .$type<{ organization?: string; project?: string; endpoint?: StoredEndpoint }>()
+      .$type<{
+        organization?: string;
+        project?: string;
+        endpoint?: StoredEndpoint;
+        gateway?: {
+          models?: Record<string, { only?: string[]; fallbacks?: string[] }>;
+          zeroDataRetention?: boolean;
+        };
+      }>()
       .notNull()
       .default({}),
     /** Last 4 characters of the key, so people can tell keys apart. */

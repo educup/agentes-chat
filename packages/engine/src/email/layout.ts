@@ -1,4 +1,5 @@
 import type { InlinePart } from "@agenteschat/adapters";
+import { brand } from "@agenteschat/i18n/brand";
 import type { AppLocale } from "@agenteschat/i18n/locale";
 import { dark, light, type ThemeColors } from "@agenteschat/tokens";
 import {
@@ -143,7 +144,7 @@ export const EMAIL_PICTURES = [
   wholeFile(ASSISTANT_LOOK),
 ];
 const FONT = "source-sans-3-latin.woff2";
-const LOGO = { width: 173, height: 36, alt: "agentes.chat" } as const;
+const LOGO = { width: 173, height: 36, alt: brand.name } as const;
 const SKY = { width: 552, height: 27 } as const;
 /** An agent's face for its colour: a custom "#rrggbb" is the closest preset's, an unknown one is sky, as the app draws it. */
 const faceOf = (color: string) => `agent-${nearestPreset(color)}.png`;

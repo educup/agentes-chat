@@ -28,6 +28,14 @@ export function arrivesNow(createdAt: string | undefined, openedAt: number): boo
 }
 
 /**
+ * What is unread as a conversation opens, as far as where it opens goes: nothing in a thread (it opens at its end), at
+ * a message asked for (a pin, `?m=`) or when asked for its end (`?end=1`, a tapped push). Otherwise the "Novas" line or
+ * an unread thread's root may take it up from its end.
+ */
+export const unreadOnOpening = (o: { thread: boolean; focus: boolean; end: boolean; unread: number }): number =>
+  o.thread || o.focus || o.end ? 0 : o.unread;
+
+/**
  * Keys added at the bottom since the previous rows: after the last row both lists share, and new.
  * An older page prepended above, the first load (no previous rows) and a replaced list give none.
  */

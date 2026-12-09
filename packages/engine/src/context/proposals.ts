@@ -18,12 +18,15 @@ import {
 import {
   type AccessLine,
   accessInputOf,
+  accessLevelNote,
   appHeldBy,
   grantsHash,
-  hasApp,
+  lineHolds,
   replaceableGrants,
   setAgentAccess,
+  undoneLine,
   withAccessLines,
+  withBefore,
 } from "../access";
 import { noteOnMessage, publishMessageActions, UNDO_WINDOW_MS } from "../agent-actions";
 import { type AgentDeletionDeps, deleteAgent } from "../agent-deletion";
@@ -1132,7 +1135,7 @@ function changeLine(p: ProposedChange) {
       .join(", ")}`;
   if (p.target === "skill") return `skill ${p.access?.[0]?.label ?? ""}: ${lines("+")}`.trim();
   if (p.target === "agent_access")
-    return `access: ${(p.access ?? []).map((l) => `${l.label} ${l.on ? "on" : "off"}`).join(", ")}`;
+    return `access: ${(p.access ?? []).map((l) => `${l.label} ${l.on ? "on" : "off"}${accessLevelNote(l)}`).join(", ")}`;
   return lines("+") || (lines("-") ? `removing "${lines("-")}"` : "");
 }
 
@@ -1512,13 +1515,14 @@ export async function proposeChange(
       }
       const grants = await replaceableGrants(db, orgId, id);
       const changing = lines.filter((l) => {
-        const same = hasApp(grants, l.id, !l.on) === l.on;
-        if (same) skipped.push(`${who} already has ${l.label} ${l.on ? "on" : "off"}.`);
+        const same = lineHolds(grants, l);
+        if (same) skipped.push(`${who} already has ${l.label} ${l.on ? "on" : "off"}${accessLevelNote(l)}.`);
         return !same;
       });
       const after = withAccessLines(grants, changing);
       const kept = changing.filter((l) => {
-        const via = l.on ? null : appHeldBy(after, l.id);
+        // While every tool is on, read only changes nothing, as off does nothing.
+        const via = l.on && !l.scopes ? null : appHeldBy(after, l.id);
         if (via)
           skipped.push(
             `${who} would keep ${l.label} through ${via === ALL_TOOLS ? "every tool being on" : via}: that is changed on its Access tab.`,
@@ -1533,7 +1537,7 @@ export async function proposeChange(
           baseHash: grantsHash(grants),
           proposedText: "",
           diff: "",
-          access: kept,
+          access: kept.map((l) => withBefore(grants, l)),
         });
     }
   }
@@ -1777,11 +1781,8 @@ export async function undoProposal(
       } else if (p.target === "agent_access") {
         const grants = await replaceableGrants(as, orgId, agent.id);
         const lines = p.access ?? [];
-        if (lines.some((l) => hasApp(grants, l.id, !l.on) !== l.on)) throw changed();
-        const back = withAccessLines(
-          grants,
-          lines.map((l) => ({ ...l, on: !l.on })),
-        );
+        if (lines.some((l) => !lineHolds(grants, l))) throw changed();
+        const back = withAccessLines(grants, lines.map(undoneLine));
         await setAgentAccess(as, actorId, orgId, agent.id, accessInputOf(back));
       } else {
         // A settings row: each line back to its `from`, as its receipt's Desfazer does.

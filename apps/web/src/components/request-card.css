@@ -18,14 +18,16 @@
   margin: 4px 0 8px;
 }
 /*
- * In a message, an agent asking a person (`.rq--ask`) is one of its bubbles: as wide as its words, from 340 (or the
- * column, when narrower) up to a bubble's width. Not a size container there: a container's width can't come from its
- * words, so its narrow layouts follow the nearest column that is one.
+ * In a message, an agent asking a person (`.rq--ask`) or offering a way on in its own words (a note its `lead` starts)
+ * is one of its bubbles: as wide as its words, from 340 (or the column, when narrower) up to a bubble's width, the row's
+ * on a narrow window in Bolhas (`--bubble-w`, chat/looks.css). Not a size container there: a container's width can't
+ * come from its words, so its narrow layouts follow the nearest column that is one. A note with a title in the app's
+ * words (a plan's hold, an AI to connect) keeps the column's width.
  */
-.ac-msg__body > .rq--ask {
+.ac-msg__body > :is(.rq--ask, .rq--note:has(> .rq__lead)) {
   width: fit-content;
   min-width: min(340px, 100%);
-  max-width: min(76%, var(--msg-card-w));
+  max-width: min(var(--bubble-w, 76%), var(--msg-card-w));
   container-type: normal;
 }
 .rq > :not(.ac-approval__sky),
@@ -142,12 +144,12 @@
   line-height: 18px;
   color: var(--muted);
 }
-/* The agent's own words, as a message's: its size, regular, in ink. */
+/* The agent's own words, as a message's: the person's Tamanho do texto on the message's line, regular, in ink. */
 .rq__lead,
 .rq__why {
   margin: var(--space-2) 0 0;
-  font-size: 15px;
-  line-height: 22px;
+  font-size: var(--msg-text);
+  line-height: var(--msg-line);
   color: var(--ink);
   text-wrap: pretty;
   overflow-wrap: anywhere;
@@ -155,12 +157,14 @@
 .rq__lead {
   white-space: pre-line;
 }
-/* An approval's or a secret's why (ADR 0273): three lines at most. */
+/* An approval's or a secret's why (ADR 0273): three lines at most, cut under the third only. A code plate that ends a
+   line reaches into the card's padding, as in a message, instead of losing its end at the words' edge. */
 .rq__why {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
-  overflow: hidden;
+  overflow-x: visible;
+  overflow-y: clip;
 }
 /*
  * What it asks for, under the agent's words and quieter (an approval's action with its object, a secret's key, ADR
@@ -538,8 +542,9 @@ html:not([data-pointer]) .rq__more:focus-visible {
   row-gap: 8px;
   margin: 14px 0 0;
 }
-/* The kit's 32; an agent asking a person keeps the tinted and quiet buttons' own 30 (`ButtonTint`). */
-.rq:not(.rq--ask) .rq__foot > .ac-btn {
+/* The kit's 32; an agent asking a person keeps the tinted and quiet buttons' own 30 (`ButtonTint`). One that wraps a
+   name (`wrap`) grows from the kit's 32 instead. */
+.rq:not(.rq--ask) .rq__foot > .ac-btn:not(.ac-btn--wrap) {
   height: 32px;
 }
 .rq--headed > .rq__more + .ac-locked > .rq__foot,

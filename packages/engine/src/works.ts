@@ -28,7 +28,7 @@ import { type RunRow, runColumns, runState } from "./run-state";
 import { type AgentRun, continuableEnd, isTerminal, personStopOf, replyThreadOf, runErrorDetail } from "./runs";
 import { runStretchOf } from "./stretch";
 import { ago, stepLine } from "./talker-snapshot";
-import { nameConversation } from "./thread-assess";
+import { nameWork } from "./thread-assess";
 import { maskCredentials } from "./tool-detail";
 
 const {
@@ -471,7 +471,10 @@ export async function movableRun(db: Executor, run: RunLike): Promise<boolean> {
 export interface MoveInput {
   how: "agent" | "auto";
   title: string;
-  /** The agent's line to the people (plain text); empty on an automatic move (the apps word it). */
+  /**
+   * The agent's line to the people (plain text). Empty on an automatic move: the cheap model words it with the title,
+   * else the apps word the server's line (`work_auto_moved`).
+   */
   say?: string;
   nextUpdateMin?: number;
   plan?: WorkPlanItem[] | null;
@@ -506,7 +509,8 @@ export async function moveToBackground(
     const [anchor] = await db.select().from(messages).where(eq(messages.id, handed.anchorMessageId));
     return anchor ? { work: handed, anchor: anchor as Message, queued: handed.status === "queued" } : null;
   }
-  const title = await workTitle(deps, runId, input.title);
+  const words = await workWords(deps, runId, input.title, input.how === "auto" && !input.say);
+  const title = words.title;
   const moved = await db.transaction(async (tx) => {
     const [run] = await tx.select().from(agentRuns).where(eq(agentRuns.id, runId)).for("update");
     if (!run || run.workId || isTerminal(run.status)) return null;
@@ -527,16 +531,17 @@ export async function moveToBackground(
       .where(and(eq(agentWorks.orgId, run.orgId), eq(agentWorks.status, "live")));
     const queued = (live?.agent ?? 0) >= WORK_LIMITS.perAgent || (live?.org ?? 0) >= perOrgCap;
     const workId = Bun.randomUUIDv7();
-    const say = plainText(input.say, WORK_LIMITS.sayMax);
+    const say = plainText(input.say || words.say, WORK_LIMITS.sayMax);
     const locale = await lineLocale(tx, run.orgId, requester, run.id);
     const anchor = await insertMessage(tx, {
       orgId: run.orgId,
       channelId: run.channelId,
       threadId: home,
       author: { type: "agent", agentId: run.agentId, runId: run.id, hop: run.hop },
-      body: say || autoMovedText(locale, next),
+      body: say || autoMovedText(locale),
       meta: {
         longWork: { id: workId, ...(input.how === "auto" ? { auto: true } : {}) },
+        // `minutes` only for phone builds whose words still promised the next update.
         ...(say ? {} : { bodyCode: "work_auto_moved", bodyParams: { minutes: String(next) } }),
       },
     });
@@ -766,28 +771,47 @@ export async function moveRun(
  * A work's title: the one given, else its thread's when a person wrote it, else a short name the org's cheap model
  * gives the conversation, in its language. Never the ask's own words (a raw message, a link, a GIF): what the apps
  * say the agent works on and what its task is called. Empty when nothing names it (the apps say "in the background").
+ * `say`: on a move the server made, the same call also words the agent's line about the work (empty when it can't).
  */
-async function workTitle(deps: { db: Database; context?: ContextDeps }, runId: string, given: string) {
-  const title = plainText(given, WORK_LIMITS.titleMax);
-  if (title) return title;
+async function workWords(
+  deps: { db: Database; context?: ContextDeps },
+  runId: string,
+  given: string,
+  say = false,
+): Promise<{ title: string; say: string }> {
+  const kept = plainText(given, WORK_LIMITS.titleMax);
+  if (kept && !say) return { title: kept, say: "" };
   const [run] = await deps.db
-    .select({ orgId: agentRuns.orgId, rootId: agentRuns.threadRootId, agentId: agentRuns.agentId })
+    .select({
+      orgId: agentRuns.orgId,
+      rootId: agentRuns.threadRootId,
+      agentId: agentRuns.agentId,
+      askId: agentRuns.triggerMessageId,
+    })
     .from(agentRuns)
     .where(eq(agentRuns.id, runId));
-  if (!run) return "";
-  const [thread] = await deps.db
-    .select({ title: schema.threads.title, auto: schema.threads.titleAuto })
-    .from(schema.threads)
-    .where(and(eq(schema.threads.orgId, run.orgId), eq(schema.threads.rootMessageId, run.rootId)));
-  if (thread?.title?.trim() && !thread.auto) return plainText(thread.title, WORK_LIMITS.titleMax);
-  if (!deps.context) return "";
-  const named = await nameConversation(deps.context, { ...run, runId }).catch(() => null);
-  return plainText(named, WORK_LIMITS.titleMax);
+  if (!run) return { title: kept, say: "" };
+  let title = kept;
+  if (!title) {
+    const [thread] = await deps.db
+      .select({ title: schema.threads.title, auto: schema.threads.titleAuto })
+      .from(schema.threads)
+      .where(and(eq(schema.threads.orgId, run.orgId), eq(schema.threads.rootMessageId, run.rootId)));
+    if (thread?.title?.trim() && !thread.auto) title = plainText(thread.title, WORK_LIMITS.titleMax);
+  }
+  if ((title && !say) || !deps.context) return { title, say: "" };
+  const named = await nameWork(deps.context, { ...run, runId }).catch(() => null);
+  return {
+    title: title || plainText(named?.title, WORK_LIMITS.titleMax),
+    say: say ? plainText(named?.say, WORK_LIMITS.sayMax) : "",
+  };
 }
 
-/** The anchor's words when the safety net moved the run (stored as the fallback; the apps word `work_auto_moved`). */
-export const autoMovedText = (locale: AppLocale, minutes: number) =>
-  serverText(locale, "chat.body.work_auto_moved", { minutes: String(minutes) });
+/**
+ * The anchor's words when the safety net moved the run and the cheap model couldn't word the work (stored as the
+ * fallback; the apps word `work_auto_moved`). No time: the line under it says when the next update comes.
+ */
+export const autoMovedText = (locale: AppLocale) => serverText(locale, "chat.body.work_auto_moved");
 
 /** The update the server posts for a silent work (stored as the fallback; the apps word `work_auto_update`). */
 export const autoUpdateText = (locale: AppLocale, minutes: number) =>
@@ -829,10 +853,18 @@ export type UpdateOutcome =
 export async function postWorkUpdate(
   deps: { db: Database; pubsub?: PubSub },
   runId: string,
-  input: { text: string; nextUpdateMin?: number; plan?: WorkPlanItem[] | null; important?: boolean },
+  input: {
+    text: string;
+    nextUpdateMin?: number;
+    plan?: WorkPlanItem[] | null;
+    important?: boolean;
+    /** Names a work that has no title yet (a move the server made that nothing could name); else ignored. */
+    title?: string;
+  },
   now = new Date(),
 ): Promise<UpdateOutcome> {
   const text = plainText(input.text, WORK_LIMITS.updateMax);
+  const title = plainText(input.title, WORK_LIMITS.titleMax);
   if (!text) return { ok: false, reason: "Write the update: one plain line." };
   const out = await deps.db.transaction(async (tx) => {
     const work = await workOfRun(tx, runId);
@@ -868,6 +900,7 @@ export async function postWorkUpdate(
     if (!run) return { ok: false as const, reason: "This work ended." };
     const seq = locked.updateSeq + 1;
     const next = clampNext(input.nextUpdateMin);
+    const named = title && !locked.title ? title : "";
     const message = await insertMessage(tx, {
       orgId: locked.orgId,
       channelId: locked.channelId,
@@ -884,15 +917,32 @@ export async function postWorkUpdate(
         lastUpdateText: text,
         nextUpdateAt: locked.status === "live" ? new Date(now.getTime() + next * 60_000) : null,
         ...(input.plan ? { plan: input.plan } : {}),
+        ...(named ? { title: named } : {}),
         updatedAt: now,
       })
       .where(and(eq(agentWorks.id, locked.id), eq(agentWorks.updateSeq, locked.updateSeq)))
       .returning();
     if (!updated) return { ok: false as const, quiet: true, reason: "Another update just landed: keep working." };
+    // Its own thread had no name either (the move names it after the work), or only the cheap model's: it takes the
+    // agent's.
+    const renamed =
+      named && locked.ownThread
+        ? await tx
+            .update(schema.threads)
+            .set({ title: named, titleAuto: false })
+            .where(
+              and(
+                eq(schema.threads.orgId, locked.orgId),
+                eq(schema.threads.rootMessageId, locked.anchorMessageId),
+                sql`(${schema.threads.title} is null or ${schema.threads.titleAuto})`,
+              ),
+            )
+            .returning({ id: schema.threads.rootMessageId })
+        : [];
     await scheduleCheckIn(tx, updated);
     // A check-in delivered before this update but not read yet would ask for the update just posted.
     await dropWorkNotices(tx, runId, { checkInsOnly: true });
-    return { ok: true as const, message, work: updated };
+    return { ok: true as const, message, work: updated, renamed: renamed.length > 0 };
   });
   if (!out.ok) {
     if ("planned" in out && out.planned) {
@@ -902,6 +952,14 @@ export async function postWorkUpdate(
     return out;
   }
   if (deps.pubsub) await publishMessageCreated(deps.pubsub, messageView(out.message));
+  if (out.renamed)
+    await publishChannelEvent(deps.pubsub, {
+      type: "thread.updated",
+      channelId: out.work.channelId,
+      threadId: out.work.anchorMessageId,
+      change: "title",
+      state: "open",
+    });
   if (out.work.issueId)
     await setWorkIssueState(deps, out.work, { update: text, plan: Boolean(input.plan) }).catch(() => null);
   await announceWork(deps.pubsub, deps.db, out.work.orgId, out.work.id);
@@ -1786,7 +1844,7 @@ export async function ensureWorkCard(
   if (!run) return null;
   // A card needs a name: an unnamed work (its model failed at the move) is named now, else at its next check-in.
   if (!work.title) {
-    const title = await workTitle(deps, run.id, "");
+    const { title } = await workWords(deps, run.id, "");
     if (!title) return null;
     [work] = await deps.db.update(agentWorks).set({ title }).where(eq(agentWorks.id, work.id)).returning();
     if (!work) return null;

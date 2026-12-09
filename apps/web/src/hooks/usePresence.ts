@@ -35,6 +35,13 @@ export const availabilityOf = (presence: MemberPresence | undefined): Availabili
 export const personLine = (status: MemberStatus) => ({ emoji: status.emoji || STATUS_EMOJI, text: status.text });
 
 /**
+ * A person's line when they wrote none: how they appear, "Disponível" while online (an empty space under the name read
+ * as nothing to say, and "Online" under the Online heading repeated it), else "Ausente", "Ocupado", "Offline", "Oculto".
+ */
+export const presenceLine = (t: TFunction, presence: MemberPresence) =>
+  presence === "online" ? t("presence.available") : t(`presence.${presence}`);
+
+/**
  * How a person appears, with me here: this tab is open, so a list read before my socket connected (`offline`) doesn't
  * leave me offline until the next read, my row and badge jumping groups once it comes. What I picked (away, busy, out,
  * hidden) stays as the list says.

@@ -169,19 +169,11 @@ const ReconnectId = z.uuid().optional().openapi({
     "Reconectar: the account whose sign-in or key this replaces (same address; its name, tools and grants stay). Without it a new account comes in.",
 });
 
-/**
- * Custom MCP servers by URL (admins): MCP-native OAuth (discovery + dynamic
- * client registration + PKCE + resource) or an API key; tools stay hidden
- * until an admin classifies each as read, write or approval. Agents get
- * `custom:{serverId}:read` / `:write` scopes.
- */
-export function customConnectorRoutes(deps: AppDeps) {
+/** What connecting a server by address needs from the server: its routes' and the MCP tools' (`connect`). */
+export function customDepsOf(deps: AppDeps): CustomDeps {
   const { db, config, adapters } = deps;
-  const app = createAppRouter(deps);
-  app.use("/organizations/*", requireSession(deps.auth));
-  app.use("/connector-icons/*", requireSession(deps.auth));
   const composio = composioConnectorsOf(adapters.mail);
-  const custom: CustomDeps = {
+  return {
     db,
     keyWrappers: [adapters.keyWrapper, ...adapters.legacyKeyWrappers],
     oauthApps: connectorOAuthApps(config),
@@ -196,6 +188,21 @@ export function customConnectorRoutes(deps: AppDeps) {
     log: deps.log,
     onConnected: (connection) => void settleConnectCards({ db, pubsub: adapters.pubsub }, connection),
   };
+}
+
+/**
+ * Custom MCP servers by URL (admins): MCP-native OAuth (discovery + dynamic
+ * client registration + PKCE + resource) or an API key; tools stay hidden
+ * until an admin classifies each as read, write or approval. Agents get
+ * `custom:{serverId}:read` / `:write` scopes.
+ */
+export function customConnectorRoutes(deps: AppDeps) {
+  const { db, config, adapters } = deps;
+  const app = createAppRouter(deps);
+  app.use("/organizations/*", requireSession(deps.auth));
+  app.use("/connector-icons/*", requireSession(deps.auth));
+  const composio = composioConnectorsOf(adapters.mail);
+  const custom = customDepsOf(deps);
 
   // A server's icon, for the org's members.
   app.get("/connector-icons/:orgId/:connectionId/:file", async (c) =>

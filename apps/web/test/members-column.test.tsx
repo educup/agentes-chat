@@ -171,6 +171,10 @@ describe("the members column", () => {
     expect(within(owner).queryByRole("img", { name: "Dono do workspace" })).toBeNull();
     expect(owner.textContent).toContain("você");
     expect(within(side).getByRole("region", { name: "Admin" }).textContent).toContain("João");
+    // No line written: how they appear, never an empty space under the name ("Disponível" while online).
+    expect(owner.querySelector(".members-side__name")?.classList.contains("ac-captop")).toBe(true);
+    expect(owner.querySelector(".members-side__line")?.textContent).toBe("Disponível");
+    expect(row(side, "João")?.querySelector(".members-side__line")?.textContent).toBe("Disponível");
     const agents = within(side).getByRole("region", { name: "Agentes" });
     expect(agents.textContent).toContain("Dev");
     // Answering without a mention is said on the agent's card, not as a chip in the row.
@@ -229,6 +233,7 @@ describe("the members column", () => {
     const joao = offline.querySelector(".members-side__inner") as HTMLElement;
     expect(joao.textContent).toContain("João");
     expect(joao.getAttribute("data-presence")).toBe("offline");
+    expect(joao.querySelector(".members-side__line")?.textContent).toBe("Offline");
   });
 
   test("live: an agent someone else made and added, a person who joins, both leaving, without a reload", async () => {

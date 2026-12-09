@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// Talking to an agent from the wrist: say it (dictation, Scribble or the keyboard: the system's text input), see its
-/// face think while it works, and read its answer. The message goes to your conversation with the agent, the same one
-/// the phone and the web show. With a double tap (watchOS 11), the microphone opens.
+/// Talking to an agent from the wrist: say it in a voice message (or write it: dictation, Scribble or the keyboard, the
+/// system's text input), see its face think while it works, and read its answer. The message goes to your conversation
+/// with the agent, the same one the phone and the web show. With a double tap (watchOS 11), the microphone opens.
 struct TalkView: View {
   @Environment(WatchStore.self) private var store
   var agentId: String
@@ -25,13 +25,17 @@ struct TalkView: View {
             .frame(maxWidth: .infinity)
             .padding(.top, 6)
           } else {
-            Said(text: talk.said)
+            Said(text: talk.said, voiceMs: talk.voiceMs)
             Answer(talk: talk, look: look, agentId: agentId)
               .id("answer")
           }
           if let agent, talk.phase != .sending, !isWorking(talk.phase) {
-            SayButton(agent: agent, first: talk.phase == .idle)
-              .padding(.top, 2)
+            AnswerButtons(
+              orgId: agent.orgId, to: agent.name, first: talk.phase == .idle, tint: Palette.action(agent.look.color),
+              onVoice: { take in Task { await store.sayVoice(take, to: agent) } },
+              onText: { text in Task { await store.say(text, to: agent) } }
+            )
+            .padding(.top, 2)
           }
         }
         .padding(.horizontal, Brand.edge)
@@ -52,18 +56,31 @@ struct TalkView: View {
   }
 }
 
-/// What you said, on the right, in a neutral card.
+/// What you said, on the right, in a neutral card: a voice message as one until its words are in.
 private struct Said: View {
   var text: String
+  var voiceMs: Int?
 
   var body: some View {
     HStack {
       Spacer(minLength: 24)
-      Text(text)
-        .font(Brand.line)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.card))
+      Group {
+        if text.isEmpty, let voiceMs {
+          HStack(spacing: 4) {
+            Image(systemName: "waveform")
+            Text("Voice message")
+            Text(verbatim: voiceClock(Double(voiceMs) / 1000))
+              .monospacedDigit()
+          }
+          .foregroundStyle(.secondary)
+        } else {
+          Text(text)
+        }
+      }
+      .font(Brand.line)
+      .padding(.horizontal, 10)
+      .padding(.vertical, 7)
+      .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.card))
     }
   }
 }
@@ -130,28 +147,5 @@ private struct Answer: View {
     (try? AttributedString(
       markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
       ?? AttributedString(text)
-  }
-}
-
-/// Opens the system's text input (dictation first) and sends what comes back.
-private struct SayButton: View {
-  @Environment(WatchStore.self) private var store
-  var agent: WatchAgent
-  var first: Bool
-
-  var body: some View {
-    let link = TextFieldLink(prompt: Text("Message \(agent.name)")) {
-      Label(first ? "Speak" : "Reply", systemImage: "mic.fill")
-        .foregroundStyle(.white)
-        .frame(maxWidth: .infinity)
-    } onSubmit: { text in
-      Task { await store.say(text, to: agent) }
-    }
-    .tint(Palette.action(agent.look.color).color)
-    if #available(watchOS 11.0, *) {
-      link.handGestureShortcut(.primaryAction)
-    } else {
-      link
-    }
   }
 }

@@ -29,6 +29,7 @@ export interface FakeInbox {
 }
 
 const DEFAULT_PREFS: NoticePrefs = {
+  mentionsAndRequestsOnly: false,
   categories: [
     { id: "waiting", on: true },
     { id: "replies", on: true },
@@ -161,6 +162,12 @@ export function createFakeNotifications(
       log("notifications.setPref", orgId, category, on);
       inbox.prefs ??= structuredClone(DEFAULT_PREFS);
       inbox.prefs.categories = inbox.prefs.categories.map((c) => (c.id === category ? { ...c, on } : c));
+      return structuredClone(inbox.prefs);
+    },
+    setMentionsAndRequestsOnly: async (orgId, on) => {
+      log("notifications.setMentionsAndRequestsOnly", orgId, on);
+      inbox.prefs ??= structuredClone(DEFAULT_PREFS);
+      inbox.prefs.mentionsAndRequestsOnly = on;
       return structuredClone(inbox.prefs);
     },
     askAdmins: async (orgId, ask) => {

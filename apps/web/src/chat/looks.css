@@ -392,9 +392,10 @@
 .ac-msg[data-look="bubbles"] :is(.ac-visually-hidden, .ac-msg__head) + .rq-open > .ac-eventpill__frame {
   border-radius: var(--tab-r);
 }
-/* A narrow window: any bubble may take the row. */
+/* A narrow window: any bubble may take the row, an ask or an offer that is one of them too (request-card.css). */
 @media (max-width: 600px) {
-  .ac-msg[data-look="bubbles"] .ac-msg__text {
+  .ac-msg[data-look="bubbles"] .ac-msg__text,
+  .ac-msg[data-look="bubbles"] .ac-msg__body > .rq {
     --bubble-w: 100%;
   }
   .ac-msg--own[data-look="bubbles"] {

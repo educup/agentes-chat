@@ -5,6 +5,7 @@ import { sha256 } from "./crypto";
 import { createAgentRuns } from "./dispatch";
 import { insertMessageWithRuns, type Message } from "./messages";
 import { type RoutineBrief, routineRoomKey } from "./routine-brief";
+import { admitChatStart } from "./routine-events";
 
 const { channels, channelMembers, routineRuns } = schema;
 
@@ -60,12 +61,13 @@ export async function openRoutineRoom(tx: Executor, orgId: string, agentId: stri
  */
 export async function startRoutineRun(
   deps: { db: Database; pubsub?: PubSub },
-  input: { orgId: string; agentId: string; brief: RoutineBrief; body: string; brain: string },
+  input: { orgId: string; agentId: string; brief: RoutineBrief; body: string; brain: string; chat?: boolean },
 ): Promise<{ message: Message; runId: string; roomId: string } | null> {
   const { brief } = input;
   const creator = brief.creatorUserId;
   if (!creator) throw new Error("a routine's brief needs its creator");
   const start = async (tx: Executor) => {
+    const chatStartedAt = input.chat ? await admitChatStart(tx, brief.routineId) : undefined;
     const room = await openRoutineRoom(tx, input.orgId, input.agentId, brief.routineId);
     const { message } = await insertMessageWithRuns(
       tx,
@@ -88,7 +90,7 @@ export async function startRoutineRun(
     if (!agentRun) throw new Error("the routine's run did not start");
     const [moved] = await tx
       .update(routineRuns)
-      .set({ status: "started", agentRunId: agentRun.id, summary: "", brain: input.brain })
+      .set({ status: "started", agentRunId: agentRun.id, summary: "", brain: input.brain, chatStartedAt })
       .where(
         and(
           eq(routineRuns.id, brief.routineRunId),

@@ -12,6 +12,7 @@ import {
   isNull,
   lt,
   ne,
+  notInArray,
   or,
   rowsOf,
   type SQL,
@@ -70,6 +71,7 @@ import { inWorkspaceWords } from "./workspace-mode";
 
 const {
   agentConsultations,
+  agentRunSteps,
   agentRuns,
   agentWorks,
   agents,
@@ -2380,46 +2382,57 @@ function consultationView(
   };
 }
 
-/** How many messages the conversation panel reads: the question, then the latest of the consulted run's. */
+/** How many messages the conversation panel reads: the questions, then the latest of what their runs posted. */
 const CONVERSATION_LIMIT = 100;
+
+/** How many of the pair's questions their whole conversation reads, the opened one among them. */
+const WHOLE_LIMIT = 30;
 
 export interface ConsultationConversation {
   consultation: RunConsultation;
-  /** The question in the agents' DM, then the latest of what the consulted run posted, oldest first. */
+  /** The question in the agents' DM, then the latest of what the consulted run posted for it, oldest first. */
   messages: MessageView[];
+  /** How many other questions and hand-offs these two agents have from this conversation: what `whole` adds. */
+  others: number;
 }
+
+const conversationRow = {
+  id: agentConsultations.id,
+  kind: agentConsultations.kind,
+  runId: agentConsultations.askerRunId,
+  agentId: agentConsultations.askerAgentId,
+  consultedAgentId: agentConsultations.targetAgentId,
+  targetRunId: agentConsultations.targetRunId,
+  dmId: agentConsultations.channelId,
+  messageId: agentConsultations.messageId,
+  status: agentConsultations.status,
+  question: agentConsultations.question,
+  answer: agentConsultations.answer,
+  closeReason: agentConsultations.closeReason,
+  createdAt: agentConsultations.createdAt,
+  answeredAt: agentConsultations.answeredAt,
+  expiresAt: agentConsultations.expiresAt,
+};
 
 /**
  * One question asked from this conversation, opened beside it ("Theo ⇄ Iris"): the question as it went into the
- * agents' DM, what the consulted run wrote there, and the cards it posted where the person asked (an approval, a
- * question, a secret request), in order. Read only: people never write in the agents' DM, they talk to the agent
- * that asked. Only this question's part of the DM, never the rest of what the two agents said to each other (it
- * may be for other people, in conversations this one can't read). Null when the question wasn't asked from here.
+ * agents' DM, what the consulted run wrote there for it, and the cards it posted where the person asked (an approval,
+ * a question, a secret request), in order (`exchangeMessages`). Read only: people never write in the agents' DM, they
+ * talk to the agent that asked. Only this question's part of the DM, never the rest of what the two agents said to
+ * each other (it may be for other people, in conversations this one can't read). `whole`: with the other questions
+ * between the two asked from this conversation, each read the same way. Null when the question wasn't asked from here.
  */
 export async function consultationConversation(
   db: Database,
   orgId: string,
   channelId: string,
   consultationId: string,
+  options: { whole?: boolean } = {},
 ): Promise<ConsultationConversation | null> {
+  const askedHere = sql`exists (select 1 from ${agentRuns} r where r.id = ${agentConsultations.askerRunId}
+    and r.org_id = ${orgId}::uuid and r.channel_id = ${channelId}::uuid)`;
   const [row] = await db
-    .select({
-      id: agentConsultations.id,
-      kind: agentConsultations.kind,
-      runId: agentConsultations.askerRunId,
-      agentId: agentConsultations.askerAgentId,
-      consultedAgentId: agentConsultations.targetAgentId,
-      targetRunId: agentConsultations.targetRunId,
-      dmId: agentConsultations.channelId,
-      messageId: agentConsultations.messageId,
-      status: agentConsultations.status,
-      question: agentConsultations.question,
-      answer: agentConsultations.answer,
-      closeReason: agentConsultations.closeReason,
-      createdAt: agentConsultations.createdAt,
-      answeredAt: agentConsultations.answeredAt,
-      expiresAt: agentConsultations.expiresAt,
-    })
+    .select(conversationRow)
     .from(agentConsultations)
     .where(
       and(
@@ -2428,8 +2441,7 @@ export async function consultationConversation(
         // Asked from here, or answered here: an asker that ran elsewhere (a routine's room) and ended before the
         // answer gets it as a `consult_reply` notice in the conversation that woke it, which links to this.
         or(
-          sql`exists (select 1 from ${agentRuns} r where r.id = ${agentConsultations.askerRunId}
-            and r.org_id = ${orgId}::uuid and r.channel_id = ${channelId}::uuid)`,
+          askedHere,
           sql`exists (select 1 from ${messages} m where m.org_id = ${orgId}::uuid and m.channel_id = ${channelId}::uuid
             and m.created_at >= ${agentConsultations.createdAt} and m.deleted_at is null
             and m.meta->'notice'->>'kind' = 'consult_reply'
@@ -2438,8 +2450,7 @@ export async function consultationConversation(
       ),
     );
   if (!row) return null;
-  const target = row.targetRunId;
-  const [run] = target
+  const [run] = row.targetRunId
     ? await db
         .select({
           status: agentRuns.status,
@@ -2447,107 +2458,174 @@ export async function consultationConversation(
           handedOn: handedOnSql,
           outage: outageParkedSql,
           since: waitSinceSql(),
-          createdAt: agentRuns.createdAt,
           error: agentRuns.error,
         })
         .from(agentRuns)
-        .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.id, target)))
+        .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.id, row.targetRunId)))
     : [];
   // Still out: what the consulted run waits on now, as the list says it.
   const waitOf = new Map<string, ReturnType<typeof heldOn>>();
-  if (target && run && row.status === "open") waitOf.set(target, heldOn(run));
-  // It answers the agent that asked, never the people here: they see where it stands, not its words.
-  if (target && (await answersAgentsOnly(db, orgId, target))) {
-    return { consultation: consultationView(row, waitOf, true, run?.error ?? null), messages: [] };
-  }
-  const consultation = consultationView(row, waitOf, false, run?.error ?? null);
-  // Its words in the DM belong to this conversation only while every question the run answers was asked here.
-  const ownRun =
-    target && run && !(await answersElsewhere(db, orgId, row, target, run.createdAt, channelId)) ? target : null;
-  // The question as it went into the DM: everything else comes after it.
-  const [question] = await db
+  if (row.targetRunId && run && row.status === "open") waitOf.set(row.targetRunId, heldOn(run));
+  // Either agent may have asked, in their one DM.
+  const pair = and(
+    eq(agentConsultations.orgId, orgId),
+    eq(agentConsultations.channelId, row.dmId),
+    ne(agentConsultations.id, row.id),
+    or(
+      and(eq(agentConsultations.askerAgentId, row.agentId), eq(agentConsultations.targetAgentId, row.consultedAgentId)),
+      and(eq(agentConsultations.askerAgentId, row.consultedAgentId), eq(agentConsultations.targetAgentId, row.agentId)),
+    ),
+    askedHere,
+  );
+  const others = await db.$count(agentConsultations, pair);
+  // The ones nearest in time to the opened one.
+  const rest =
+    options.whole && others > 0
+      ? await db
+          .select(conversationRow)
+          .from(agentConsultations)
+          .where(pair)
+          .orderBy(
+            sql`abs(extract(epoch from ${agentConsultations.createdAt} - ${row.createdAt.toISOString()}::timestamptz))`,
+          )
+          .limit(WHOLE_LIMIT - 1)
+      : [];
+  const { list, hidden } = await exchangeMessages(db, orgId, channelId, [row, ...rest]);
+  return {
+    consultation: consultationView(row, waitOf, hidden.has(row.id), run?.error ?? null),
+    messages: await withMessageDetails(db, orgId, list),
+    others,
+  };
+}
+
+/**
+ * The messages of these questions, oldest first: each one's own, and what its run posted for it in the agents' DM and
+ * where the person asked. A run still at work takes the next question for the same person (`startOrJoinRun`): what it
+ * says belongs to a question from when the run read it, so its words before that stay with the question that asked for
+ * them, and a reply that answers both comes in both. A run an agent went on from (`goOnBetween`) counts with the one
+ * that took over. `hidden`: the questions whose run answers the agent that asked, never the people here: nothing of
+ * them comes.
+ */
+async function exchangeMessages(
+  db: Database,
+  orgId: string,
+  channelId: string,
+  rows: (ConsultationRow & { dmId: string; messageId: string })[],
+) {
+  const targets = [...new Set(rows.flatMap((r) => r.targetRunId ?? []))];
+  const agentsOnly = new Set(
+    (await Promise.all(targets.map(async (id) => ((await answersAgentsOnly(db, orgId, id)) ? [id] : [])))).flat(),
+  );
+  const hidden = new Set(rows.flatMap((r) => (r.targetRunId && agentsOnly.has(r.targetRunId) ? [r.id] : [])));
+  const open = rows.filter((r) => !hidden.has(r.id));
+  if (open.length === 0) return { list: [], hidden };
+  const runs = targets.filter((id) => !agentsOnly.has(id));
+  // Its words in the DM belong to this conversation only while every question the run answers was asked here: they
+  // could be about one asked elsewhere, which this conversation may not read.
+  const answers = runs.length
+    ? await db
+        .select({
+          id: agentConsultations.id,
+          runId: agentConsultations.targetRunId,
+          channelId: agentRuns.channelId,
+        })
+        .from(agentConsultations)
+        .innerJoin(agentRuns, eq(agentRuns.id, agentConsultations.askerRunId))
+        .where(and(eq(agentConsultations.orgId, orgId), inArray(agentConsultations.targetRunId, runs)))
+    : [];
+  const ownWords = (r: ConsultationRow) =>
+    !answers.some((a) => a.runId === r.targetRunId && a.id !== r.id && a.channelId !== channelId);
+  const triggered = await db
+    .select({ id: agentRuns.id, agentId: agentRuns.agentId, messageId: agentRuns.triggerMessageId })
+    .from(agentRuns)
+    .where(
+      and(
+        eq(agentRuns.orgId, orgId),
+        inArray(
+          agentRuns.triggerMessageId,
+          open.map((r) => r.messageId),
+        ),
+      ),
+    );
+  // Questions that joined a run at work: when it read each, and the ones it hasn't.
+  const joined = open.flatMap((r) =>
+    r.targetRunId && !triggered.some((t) => t.id === r.targetRunId && t.messageId === r.messageId)
+      ? [r.targetRunId]
+      : [],
+  );
+  const inbox = joined.length
+    ? await db
+        .select({ id: agentRuns.id, pending: agentRuns.pendingMessageIds })
+        .from(agentRuns)
+        .where(and(eq(agentRuns.orgId, orgId), inArray(agentRuns.id, joined)))
+    : [];
+  const reads = joined.length
+    ? await db
+        .select({ runId: agentRunSteps.runId, data: agentRunSteps.data, at: agentRunSteps.createdAt })
+        .from(agentRunSteps)
+        .where(
+          and(
+            inArray(agentRunSteps.runId, joined),
+            eq(agentRunSteps.kind, "context"),
+            sql`jsonb_typeof(${agentRunSteps.data} -> 'steeredMessageIds') = 'array'`,
+          ),
+        )
+        .orderBy(asc(agentRunSteps.seq))
+    : [];
+  const questions = await db
     .select()
     .from(messages)
     .where(
       and(
         eq(messages.orgId, orgId),
-        eq(messages.channelId, row.dmId),
-        eq(messages.id, row.messageId),
+        inArray(
+          messages.id,
+          open.map((r) => r.messageId),
+        ),
         isNull(messages.deletedAt),
       ),
     );
-  const scope = and(
-    eq(messages.orgId, orgId),
-    isNull(messages.deletedAt),
-    gte(messages.createdAt, question?.createdAt ?? row.createdAt),
-  );
-  // The latest of the rest: what the consulted run wrote in the DM, and its cards where the person asked.
-  const rest = target
+  const exchanges = open.map((r) => {
+    const asked = questions.find((m) => m.id === r.messageId)?.createdAt ?? r.createdAt;
+    const read = reads.find(
+      (s) => s.runId === r.targetRunId && (s.data.steeredMessageIds as unknown[]).includes(r.messageId),
+    )?.at;
+    // Not read yet: nothing the run says is for it. With no record of when it was read, from when it was asked.
+    const unread = inbox.some((i) => i.id === r.targetRunId && i.pending.includes(r.messageId));
+    const since = read ?? (unread ? null : asked);
+    const first = triggered.filter((t) => t.messageId === r.messageId && t.agentId === r.consultedAgentId);
+    const own = ownWords(r) ? [...first.map((t) => t.id), ...(r.targetRunId ? [r.targetRunId] : [])] : [];
+    return { dmId: r.dmId, since, own, target: r.targetRunId };
+  });
+  const inScope = exchanges.flatMap((e) => {
+    if (!e.since) return [];
+    const since = gte(messages.createdAt, e.since);
+    return [
+      ...(e.own.length > 0 ? [and(eq(messages.channelId, e.dmId), inArray(messages.agentRunId, e.own), since)] : []),
+      ...(e.target ? [and(eq(messages.channelId, channelId), eq(messages.agentRunId, e.target), since)] : []),
+    ];
+  });
+  const ids = questions.map((m) => m.id);
+  const said = inScope.length
     ? await db
         .select()
         .from(messages)
         .where(
           and(
-            scope,
-            or(
-              ownRun ? and(eq(messages.channelId, row.dmId), eq(messages.agentRunId, ownRun)) : undefined,
-              and(eq(messages.channelId, channelId), eq(messages.agentRunId, target)),
-            ),
+            eq(messages.orgId, orgId),
+            isNull(messages.deletedAt),
+            gte(messages.createdAt, new Date(Math.min(...exchanges.flatMap((e) => e.since?.getTime() ?? [])))),
+            or(...inScope),
+            ...(ids.length > 0 ? [notInArray(messages.id, ids)] : []),
           ),
         )
         .orderBy(desc(messages.createdAt), desc(messages.id))
         .limit(CONVERSATION_LIMIT - 1)
     : [];
-  const list = [...(question ? [question] : []), ...rest.reverse()];
-  return { consultation, messages: await withMessageDetails(db, orgId, list) };
-}
-
-/**
- * Whether the consulted run also answers a question asked from another conversation: a run still at work in the
- * agents' DM takes the next question for the same person (`startOrJoinRun`), which may come from anywhere that
- * person asked. Its words in the DM could then be about that one, which this conversation may not read. Read from
- * the questions posted in the DM since the run started (`meta.consultation`), not by `target_run_id` (no index).
- */
-async function answersElsewhere(
-  db: Database,
-  orgId: string,
-  question: { dmId: string; messageId: string },
-  runId: string,
-  since: Date,
-  channelId: string,
-) {
-  const asked = await db
-    .select({ meta: messages.meta })
-    .from(messages)
-    .where(
-      and(
-        eq(messages.orgId, orgId),
-        eq(messages.channelId, question.dmId),
-        gte(messages.createdAt, since),
-        ne(messages.id, question.messageId),
-        sql`${messages.meta} -> 'consultation' is not null`,
-      ),
-    )
-    .limit(CONVERSATION_LIMIT);
-  const ids = asked.flatMap((m) => {
-    const id = (m.meta.consultation as { id?: unknown } | undefined)?.id;
-    return typeof id === "string" ? [id] : [];
-  });
-  if (ids.length === 0) return false;
-  const [other] = await db
-    .select({ id: agentConsultations.id })
-    .from(agentConsultations)
-    .innerJoin(agentRuns, eq(agentRuns.id, agentConsultations.askerRunId))
-    .where(
-      and(
-        eq(agentConsultations.orgId, orgId),
-        inArray(agentConsultations.id, ids),
-        eq(agentConsultations.targetRunId, runId),
-        ne(agentRuns.channelId, channelId),
-      ),
-    )
-    .limit(1);
-  return Boolean(other);
+  const list = [...questions, ...said].sort(
+    (a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1),
+  );
+  return { list, hidden };
 }
 
 /**
@@ -3372,5 +3450,7 @@ export async function handedConversation(
       from ${channels} c where c.org_id = ${orgId}::uuid and c.id = ${anchor}::uuid`),
   );
   if (reads?.ok !== true && reads?.ok !== "t") return null;
-  return consultationConversation(db, orgId, c.askerChannelId, consultationId);
+  // The rest of what the two agents said there may be for other people.
+  const talk = await consultationConversation(db, orgId, c.askerChannelId, consultationId);
+  return talk && { ...talk, others: 0 };
 }

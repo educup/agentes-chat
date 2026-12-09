@@ -1,16 +1,20 @@
 import { describe, expect, test } from "bun:test";
 import type { Credential, Model } from "../src/api/types";
 import {
+  assumedWindow,
   checksInOrder,
   draftOfEndpoint,
   emptyEndpointDraft,
   endpointAddressLooksValid,
+  endpointImagesOn,
   endpointModelsOf,
   endpointReady,
   modelsShown,
   modelUnpriced,
+  parseContextWindow,
   parsePrice,
   pricesProblem,
+  updateEndpointDraft,
   withChecks,
   withListedModels,
   withoutModel,
@@ -66,6 +70,27 @@ describe("the endpoint form", () => {
     expect(endpointReady(d)).toBe(true);
   });
 
+  test("pictures: a list that says so ticks the box, a typed model starts without it, the admin's choice is kept", () => {
+    let d = withListedModels(emptyEndpointDraft(), [{ id: "vl", images: true }, { id: "txt" }]);
+    expect(d.models.map((m) => [m.id, m.images])).toEqual([
+      ["vl", true],
+      ["txt", false],
+    ]);
+    d = withTypedModel(d, "typed") ?? d;
+    expect(d.models.find((m) => m.id === "typed")?.images).toBe(false);
+    d = { ...d, models: d.models.map((m) => (m.id === "vl" ? { ...m, on: true, images: false } : m)) };
+    d = withListedModels(d, [{ id: "vl", images: true }]);
+    expect(d.models.find((m) => m.id === "vl")?.images).toBe(false);
+    d = { ...d, models: d.models.map((m) => (m.id === "txt" ? { ...m, on: true, images: true } : m)) };
+    expect(endpointModelsOf(d)).toEqual([
+      { id: "vl", images: false },
+      { id: "txt", images: true },
+      { id: "typed", images: false },
+    ]);
+    expect(endpointImagesOn("anthropic", { id: "claude-sonnet-5-5" })).toBe(true);
+    expect(endpointImagesOn("anthropic", { id: "claude-sonnet-5-5", images: false })).toBe(false);
+  });
+
   test("prices: both or neither, a comma reads as a point, junk is refused", () => {
     expect(parsePrice("")).toBeUndefined();
     expect(parsePrice("0,5")).toBe(0.5);
@@ -76,14 +101,73 @@ describe("the endpoint form", () => {
     expect(pricesProblem({ input: "x", output: "1" })).toBe("invalid");
     const d = {
       models: [
-        { id: "a", on: true, input: "1", output: "2" },
-        { id: "b", on: true, input: "", output: "" },
-        { id: "c", on: false, input: "x", output: "" },
+        { id: "a", on: true, input: "1", output: "2", context: "" },
+        { id: "b", on: true, input: "", output: "", context: "" },
+        { id: "c", on: false, input: "x", output: "", context: "" },
       ],
     };
     expect(endpointModelsOf(d)).toEqual([{ id: "a", prices: { input: 1, output: 2 } }, { id: "b" }]);
-    expect(endpointModelsOf({ models: [{ id: "a", on: true, input: "1", output: "" }] })).toBeNull();
+    expect(endpointModelsOf({ models: [{ id: "a", on: true, input: "1", output: "", context: "" }] })).toBeNull();
     expect(endpointModelsOf({ models: [] })).toBeNull();
+  });
+
+  test("a context window: typed in tokens, 200k or 1M; empty is none; out of range or junk is refused", () => {
+    expect(parseContextWindow("")).toBeUndefined();
+    expect(parseContextWindow("32768")).toBe(32_768);
+    expect(parseContextWindow(" 128 k ")).toBe(128_000);
+    expect(parseContextWindow("1M")).toBe(1_000_000);
+    expect(parseContextWindow("1,048,576")).toBe(1_048_576);
+    expect(parseContextWindow("1.5m")).toBe(1_500_000);
+    expect(parseContextWindow("100")).toBeNull();
+    expect(parseContextWindow("20M")).toBeNull();
+    expect(parseContextWindow("lots")).toBeNull();
+  });
+
+  test("a model's window: typed first, else what its list named (kept on save), else the catalog's by its name", () => {
+    let d = withListedModels(emptyEndpointDraft(), [
+      { id: "cc/claude-opus-5-5" },
+      { id: "qwen3-32b", contextWindow: 32_768 },
+      { id: "llama-4" },
+    ]);
+    expect(d.models.map(assumedWindow)).toEqual([1_000_000, 32_768, undefined]);
+    d = { ...d, models: d.models.map((m) => ({ ...m, on: true })) };
+    expect(endpointModelsOf(d)).toEqual([
+      { id: "cc/claude-opus-5-5", images: false },
+      { id: "qwen3-32b", contextWindow: 32_768, images: false },
+      { id: "llama-4", images: false },
+    ]);
+    d = { ...d, models: d.models.map((m) => (m.id === "llama-4" ? { ...m, context: "128k" } : m)) };
+    expect(endpointModelsOf(d)?.at(-1)).toEqual({ id: "llama-4", contextWindow: 128_000, images: false });
+    // A list fetched again keeps what was typed and learns a window it names now.
+    d = withListedModels(d, [{ id: "cc/claude-opus-5-5", contextWindow: 400_000, images: false }]);
+    expect(d.models.map((m) => [m.id, m.context, assumedWindow(m)])).toEqual([
+      ["cc/claude-opus-5-5", "", 400_000],
+      ["qwen3-32b", "", 32_768],
+      ["llama-4", "128k", undefined],
+    ]);
+    expect(endpointModelsOf({ models: [{ ...d.models[0], context: "huge" } as (typeof d.models)[0]] })).toBeNull();
+    // A saved window comes back as typed.
+    expect(
+      draftOfEndpoint("GW", {
+        style: "openai",
+        baseURL: "https://gw.example/v1",
+        models: [{ id: "q", contextWindow: 65_536 }],
+      }).models[0]?.context,
+    ).toBe("65536");
+  });
+
+  test("changing the endpoint address or protocol discards discovered windows and keeps typed windows", () => {
+    const draft = withListedModels({ ...emptyEndpointDraft(), baseURL: "https://old.example/v1" }, [
+      { id: "listed", contextWindow: 8192 },
+      { id: "manual", contextWindow: 4096 },
+    ]);
+    draft.models = draft.models.map((m) => ({ ...m, on: true, context: m.id === "manual" ? "32k" : "" }));
+    expect(endpointModelsOf(updateEndpointDraft(draft, { name: "Renamed" }))?.[0]?.contextWindow).toBe(8192);
+    for (const patch of [{ baseURL: "https://new.example/v1" }, { style: "anthropic" as const }]) {
+      const edited = updateEndpointDraft(draft, patch);
+      expect(edited.models.map(assumedWindow)).toEqual([undefined, undefined]);
+      expect(endpointModelsOf(edited)?.map((m) => m.contextWindow)).toEqual([undefined, 32_000]);
+    }
   });
 
   test("an address worth sending; a saved endpoint back in the form; results in the form's order", () => {
@@ -92,11 +176,14 @@ describe("the endpoint form", () => {
     const d = draftOfEndpoint("GW", {
       style: "anthropic",
       baseURL: "https://gw.example/anthropic",
-      models: [{ id: "x", prices: { input: 1, output: 3 } }, { id: "y" }],
+      models: [
+        { id: "x", prices: { input: 1, output: 3 } },
+        { id: "y", images: true },
+      ],
     });
     expect(d.models).toEqual([
-      { id: "x", on: true, input: "1", output: "3" },
-      { id: "y", on: true, input: "", output: "" },
+      { id: "x", on: true, input: "1", output: "3", context: "" },
+      { id: "y", on: true, input: "", output: "", context: "", images: true },
     ]);
     expect(
       checksInOrder(d, [

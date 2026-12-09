@@ -1,3 +1,4 @@
+import { brand } from "@agenteschat/i18n/brand";
 import type { TFunction } from "i18next";
 
 /** The longest label Rust takes (`app_menu_set` in menus.rs refuses the whole set past it). */
@@ -50,8 +51,8 @@ export function menuLabels(t: TFunction): Record<string, string> {
     hereBackBody: t("desktop.server.updateBackBody"),
     setupFailed: t("desktop.here.notifyFailed"),
     setupFailedBody: t("desktop.here.notifyFailedBody"),
-    // Another server's new notifications (workspaces.rs, ADR 0154): "{count}" is left for Rust.
-    serversCloud: t("desktop.servers.cloud"),
+    // The product name in the native workspace notifications (workspaces.rs, ADR 0154).
+    serversCloud: brand.name,
     // The main window's name while the app layer fills it (app_layer.rs), never a second "agentes.chat".
     windowWelcome: t("desktop.windowTitle.welcome"),
     windowSettings: t("desktop.windowTitle.settings"),

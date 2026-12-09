@@ -53,7 +53,7 @@ describe("Definir status", () => {
   test("a suggestion fills the line, its end and how you appear; Salvar sends them to the account row", async () => {
     const { state } = await go(`c/${ENG_ID}`);
     // Nothing written: the row says how I appear.
-    expect(account().querySelector(".sidebar__user-line")?.textContent).toBe("Online");
+    expect(account().querySelector(".sidebar__user-line")?.textContent).toBe("Disponível");
     expect(badgeOf(account())).toBe("online");
     const dialog = await openDialog();
     expect(dialog.textContent).toContain("Como as pessoas te veem");
@@ -128,7 +128,7 @@ describe("Definir status", () => {
     await click(within(dialog).getByRole("button", { name: "Limpar status" }));
     await settle(4);
     expect(setStatusCalls(state)[1]).toEqual([ORG_ID, { availability: "auto", status: null }]);
-    expect(account().querySelector(".sidebar__user-line")?.textContent).toBe("Online");
+    expect(account().querySelector(".sidebar__user-line")?.textContent).toBe("Disponível");
   });
 
   test("Aparecer como alone: hidden, the preview says others see you offline; the toast, how you appear", async () => {
@@ -153,7 +153,7 @@ describe("Definir status", () => {
     ]);
     await go(`c/${ENG_ID}`, state);
     // Its time is up: how I appear instead.
-    expect(account().querySelector(".sidebar__user-line")?.textContent).toBe("Online");
+    expect(account().querySelector(".sidebar__user-line")?.textContent).toBe("Disponível");
   });
 });
 

@@ -24,6 +24,7 @@ import {
   installSkillDone,
   installSkillSource,
   inviteDone,
+  openPageWords,
   skillUpdateState,
 } from "@agenteschat/client/lib/action-cards";
 import { APP_PAGES, appPagePath } from "@agenteschat/client/lib/app-pages";
@@ -38,9 +39,9 @@ import { connectorName } from "@agenteschat/client/lib/scopes";
 import { useTranslation } from "react-i18next";
 import { View } from "react-native";
 import { useOrg } from "@/providers/org";
-import { EventPillAction, EventPillText, Text, useToast } from "@/ui";
+import { Button, EventPillAction, EventPillText, Text, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
-import { AskDone, AskWaiting } from "../chat/asks";
+import { AskButtons, AskDone, AskFoot, AskNote, AskWaiting } from "../chat/asks";
 import { openWebPath } from "../links/open-web";
 import { openedFromCard } from "../settings/install-from-card";
 import { useDirectory, useMeId } from "../shared/hooks";
@@ -72,7 +73,7 @@ export function OfferCard({ message: m }: { message: Message }) {
       </CardVia>
     );
   if (card.kind === "member_changes") return <OfferPeople card={card} message={m} />;
-  if (card.kind === "open_page") return <OpenScreen card={card} />;
+  if (card.kind === "open_page") return <OpenScreen message={m} card={card} />;
   if (card.kind === "voice_setup") return <VoiceSetupOffer card={card} />;
   if (card.kind === "person_limit") return <PersonLimitNote card={card} />;
   if (card.kind === "calendar_proposal") return <CalendarProposalOffer message={m} card={card} />;
@@ -309,30 +310,60 @@ function VoiceSetupOffer({ card }: { card: Extract<Card, { kind: "voice_setup" }
   );
 }
 
-function OpenScreen({ card }: { card: Extract<Card, { kind: "open_page" }> }) {
-  const { t } = useTranslation();
+/**
+ * The web's offer to open a screen, in the agent's turn as one of its messages: the step the person takes there in its
+ * words (`openPageWords`), then a button that names where it goes (the page on the website where the phone has none).
+ * Who can't reads it under the button, which stays off.
+ */
+function OpenScreen({ message, card }: { message: Message; card: Extract<Card, { kind: "open_page" }> }) {
+  const { t, i18n } = useTranslation();
   const { orgId, org } = useOrg();
+  const dir = useDirectory();
   const agents = useAgents(orgId);
   const channels = useChannels(orgId);
   const page = APP_PAGES[card.page];
-  const title =
+  const screen =
     card.page === "agent"
-      ? (agents.data?.find((a) => a.id === card.agentId)?.name ?? "")
+      ? (agents.data?.find((a) => a.id === card.agentId)?.name ?? t("channel.unknownAgent"))
       : card.page === "channel"
-        ? `#${channels.data?.find((c) => c.id === card.channelId)?.name ?? ""}`
+        ? (channels.data?.find((c) => c.id === card.channelId)?.name ?? "")
         : t(page.label as never);
   const here = appPagePath(page.phone, card);
   const web = appPagePath(page.web, card);
-  const allowed = !page.may || can(org, page.may);
+  const allowed = Boolean(here || web) && (!page.may || can(org, page.may));
+  const agentId = message.author.id ?? "";
+  const { lead, button } = openPageWords(t, card, message, {
+    by: dir.agentById.get(agentId)?.name ?? t("channel.unknownAgent"),
+    screen,
+    web: !here,
+    locale: i18n.language,
+  });
   return (
-    <OfferShell
-      icon="out"
-      title={title}
-      why={card.why}
-      done={null}
-      action={allowed && (here || web) ? t(here ? "rightHand.open.open" : "rightHand.open.web") : null}
-      onAction={() => (here ? router.push(here as never) : openWebPath(`/org/${orgId}${web ?? ""}`))}
-      blocked={t("rightHand.open.notAllowed")}
+    <AskNote
+      agentId={agentId}
+      lead={lead}
+      foot={
+        <AskFoot>
+          <AskButtons
+            primary={
+              <Button
+                variant="primary"
+                size="card"
+                wide
+                wrap
+                label={button}
+                disabled={!allowed}
+                onPress={() => (here ? router.push(here as never) : openWebPath(`/org/${orgId}${web ?? ""}`))}
+              />
+            }
+          />
+          {allowed ? null : (
+            <Text variant="footnote" tone="muted">
+              {t("rightHand.open.notAllowed")}
+            </Text>
+          )}
+        </AskFoot>
+      }
     />
   );
 }

@@ -1494,6 +1494,7 @@ describe("the compose file the setup drives", () => {
       TS_USERSPACE: "true",
       TS_AUTH_ONCE: "true",
       TS_STATE_DIR: "/var/lib/tailscale",
+      TS_NO_LOGS_NO_SUPPORT: "true",
       TS_SERVE_CONFIG: "/config/serve.json",
     });
     expect(tailscale.configs).toEqual([

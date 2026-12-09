@@ -1,5 +1,5 @@
 import { type OrgRole, type RunConsultation, useConsultations, useRoles } from "@agenteschat/client";
-import { asExchanges, groupsByRun } from "@agenteschat/client/lib/consult-group";
+import { groupsByRun } from "@agenteschat/client/lib/consult-group";
 import {
   createContext,
   type ReactNode,
@@ -45,7 +45,7 @@ export interface RowConsults {
   list: RunConsultation[] | undefined;
   /** The list answered. */
   loaded: boolean;
-  /** Each asking run's questions, an exchange between the same two agents under the run that asked first. */
+  /** Each asking run's questions. */
   byRun: ReadonlyMap<string, RunConsultation[]>;
   byId: ReadonlyMap<string, RunConsultation>;
   /** The question each run answers (its `consultedRunId`): the first one listed. */
@@ -103,7 +103,7 @@ export function consultsOf(channelId: string, list: RunConsultation[] | undefine
     if (!byId.has(c.id)) byId.set(c.id, c);
     if (c.consultedRunId && !byConsultedRun.has(c.consultedRunId)) byConsultedRun.set(c.consultedRunId, c);
   }
-  return { channelId, list, loaded, byRun: groupsByRun(asExchanges(list ?? [])), byId, byConsultedRun };
+  return { channelId, list, loaded, byRun: groupsByRun(list ?? []), byId, byConsultedRun };
 }
 
 /**

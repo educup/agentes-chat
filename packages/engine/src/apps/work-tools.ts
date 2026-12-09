@@ -1,0 +1,503 @@
+import { z } from "zod";
+import { listAudit } from "../agent-audit";
+import { getArtifact, listArtifacts, listArtifactVersions, listDeletedArtifacts } from "../artifacts";
+import { listDatabaseConnections, listDatabaseTables } from "../databases/connections";
+import { listDevices } from "../devices";
+import { listFolders } from "../drive-folders";
+import { listInviteLinks, listWaitingJoinRequests } from "../invite-requests";
+import { createIssueColumn, deleteIssueColumn, listIssueColumns, updateIssueColumn } from "../issue-columns";
+import { deleteIssue } from "../issue-deletion";
+import { createIssueProject, deleteIssueProject, listIssueProjects, updateIssueProject } from "../issue-projects";
+import {
+  askAgentToImplement,
+  commentIssue,
+  createIssue,
+  getIssueDetail,
+  issueFromMessage,
+  listIssueActivity,
+  listIssues,
+  openTaskConversation,
+  setCriterion,
+  setIssueAudience,
+  updateIssue,
+} from "../issues";
+import { listMachines } from "../machines";
+import { getOrgSettings, listRuns, orgOverview, orgSettingsFor, usageReport } from "../management";
+import { listNotifications, NOTIFICATION_FILTERS, notificationCounts } from "../notifications";
+import { listInvitationsWithStatus, listMembers, requirePermission } from "../organizations";
+import { getPersonLimits } from "../person-usage";
+import { peopleUsage } from "../person-usage-report";
+import { orgPlanUsage } from "../plan-usage";
+import { listRoles } from "../roles";
+import { cancelReminder, createReminderFromApp, listMyReminders } from "../routines";
+import { getSandboxSettings } from "../sandbox";
+import { describeHits, searchForUser } from "../search";
+import { canViewCost, usageSummary } from "../usage";
+import type { AppPrincipal } from "./grants";
+import { type AppsToolDeps, page, type RegisterTool } from "./tools";
+import { appsUrls } from "./urls";
+import { appWrites, areaInput, asData, confirmed, fieldsOf, givenFields, needArgs, needKey, services } from "./writes";
+
+/**
+ * The workspace's reads, its search and its tasks on `/mcp` (ADR 0119 addendum on parity): each read with the same
+ * check as its app route, each task change through the engine call the route makes, as the person.
+ */
+
+export const APP_WORK_TOOLS = { read_workspace: "read", search: "read", work: "write" } as const;
+
+const READS = [
+  "tasks",
+  "task",
+  "task_activity",
+  "columns",
+  "projects",
+  "reminders",
+  "files",
+  "file",
+  "file_versions",
+  "folders",
+  "trash",
+  "members",
+  "roles",
+  "invitations",
+  "invite_links",
+  "join_requests",
+  "usage",
+  "usage_report",
+  "limits",
+  "person_usage",
+  "plan_usage",
+  "runs",
+  "audit",
+  "notifications",
+  "notification_counts",
+  "settings",
+  "overview",
+  "databases",
+  "database_tables",
+  "computers",
+  "devices",
+  "sandbox",
+] as const;
+
+const WORK = [
+  "create",
+  "update",
+  "delete",
+  "comment",
+  "open_conversation",
+  "ask_agent",
+  "check_criterion",
+  "share",
+  "audience",
+  "from_message",
+  "column_create",
+  "column_update",
+  "column_delete",
+  "project_create",
+  "project_update",
+  "project_delete",
+  "remind",
+  "cancel_reminder",
+] as const;
+
+const STATUS = ["todo", "in_progress", "in_review", "done", "canceled"] as const;
+const ID = z.string().min(1).max(64);
+const IDS = z.array(ID).max(200);
+
+const ASSIGNEE = z.object({ type: z.enum(["person", "agent"]), id: ID }).strict();
+
+/** Each action's fields, checked when it runs: `describe_actions` lists them, `tools/list` doesn't. */
+export const WORK_FIELDS = z
+  .object({
+    task_id: ID.optional(),
+    id: ID.optional(),
+    title: z.string().min(1).max(300).optional(),
+    text: z.string().min(1).max(20_000).optional(),
+    criteria: z.array(z.string().max(500)).max(50).optional(),
+    assignees: z.array(ASSIGNEE).max(20).optional(),
+    priority: z.enum(["low", "normal", "high"]).optional(),
+    due: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional(),
+    labels: z.array(z.string().max(40)).max(20).optional(),
+    project_id: ID.optional(),
+    column_id: ID.optional(),
+    rank: z.number().optional(),
+    status: z.enum(STATUS).optional(),
+    github_url: z.string().max(500).optional(),
+    parent_id: ID.optional(),
+    after_id: ID.optional(),
+    criterion_id: ID.optional(),
+    done: z.boolean().optional(),
+    everyone: z.boolean().optional(),
+    user_ids: IDS.optional(),
+    message_id: ID.optional(),
+    agent: ID.optional(),
+    channel_id: ID.optional(),
+    at: z.iso.datetime({ offset: true }).optional(),
+    name: z.string().min(1).max(80).optional(),
+    color: z.string().max(20).optional(),
+    archived: z.boolean().optional(),
+    index: z.number().int().min(0).optional(),
+    move_to: ID.optional(),
+  })
+  .strict();
+
+export function registerWorkTools(deps: AppsToolDeps, p: AppPrincipal, tool: RegisterTool) {
+  const base = `${appsUrls(deps.publicUrl).issuer}/org/${p.orgId}`;
+  const person = { type: "person" as const, userId: p.userId };
+  const issues = { db: deps.db, pubsub: deps.pubsub };
+  const { act } = appWrites(deps, p);
+  const listed = (items: unknown[], args: { cursor?: string; limit?: number }, key: string) => {
+    const { slice, next_cursor } = page(items, args.cursor, args.limit, key);
+    return { items: asData(slice), next_cursor };
+  };
+
+  tool(
+    "read_workspace",
+    {
+      scope: "read",
+      title: "Read the workspace",
+      description: `Reads what ${p.personName} sees in the app, with the same permission: tasks, files, people, roles, invitations, usage, runs, audit, notifications, settings, databases, computers. id names the task, file or database connection for task, task_activity, file, file_versions and database_tables. Lists page with limit and cursor.`,
+      input: z
+        .object({
+          what: z.enum(READS),
+          id: ID.optional(),
+          query: z.string().max(200).optional(),
+          status: z.enum(STATUS).optional(),
+          limit: z.number().int().min(1).max(100).optional(),
+          cursor: z.string().max(200).optional(),
+        })
+        .strict(),
+      readOnly: true,
+      destructive: false,
+      idempotent: true,
+      openWorld: false,
+    },
+    async (args) => {
+      const key = `${args.what}:${args.id ?? ""}:${args.query ?? ""}:${args.status ?? ""}`;
+      const one = (value: unknown) => ({ [args.what]: asData(value) });
+      const svc = () => services(deps);
+      switch (args.what) {
+        case "tasks":
+          return listed(await listIssues(deps.db, person, p.orgId, { q: args.query, status: args.status }), args, key);
+        case "task":
+          return one(await getIssueDetail(deps.db, person, p.orgId, { id: needArgs(args, "task", "id").id }));
+        case "task_activity":
+          return listed(
+            await listIssueActivity(deps.db, person, p.orgId, needArgs(args, "task_activity", "id").id),
+            args,
+            key,
+          );
+        case "columns":
+          return one(await listIssueColumns(deps.db, p.userId, p.orgId));
+        case "projects":
+          return one(await listIssueProjects(deps.db, p.userId, p.orgId));
+        case "reminders":
+          return one(await listMyReminders(deps.db, p.userId, p.orgId));
+        case "files":
+          return listed(await listArtifacts(deps.db, person, p.orgId, { q: args.query, limit: 500 }), args, key);
+        case "file": {
+          const file = await getArtifact(svc().artifacts(), person, p.orgId, needArgs(args, "file", "id").id);
+          return { file: asData(file), url: `${base}/files/${file.id}` };
+        }
+        case "file_versions":
+          return one(
+            await listArtifactVersions(svc().artifacts(), person, p.orgId, needArgs(args, "file_versions", "id").id),
+          );
+        case "folders":
+          return one(await listFolders(deps.db, person, p.orgId));
+        case "trash":
+          return one(await listDeletedArtifacts(deps.db, p.userId, p.orgId));
+        case "members": {
+          await requirePermission(deps.db, p.userId, p.orgId, "read");
+          // Status and availability go out only where a hidden person reads as offline, as in the app's list.
+          const members = (await listMembers(deps.db, p.orgId)).map(
+            ({ availability: _a, statusText: _t, statusEmoji: _e, statusUntil: _u, ...m }) => m,
+          );
+          return listed(
+            members.filter(
+              (m) => !args.query || `${m.name} ${m.email}`.toLowerCase().includes(args.query.toLowerCase()),
+            ),
+            args,
+            key,
+          );
+        }
+        case "roles":
+          return one(await listRoles(deps.db, p.userId, p.orgId));
+        case "invitations":
+          // The links stay out: each one lets its address in.
+          return listed(
+            (await listInvitationsWithStatus(deps.db, p.userId, p.orgId, new Date(), svc().secret)).map(
+              ({ token: _t, ...i }) => i,
+            ),
+            args,
+            key,
+          );
+        case "invite_links":
+          return one((await listInviteLinks(deps.db, svc().secret, p.userId, p.orgId)).map(({ token: _t, ...l }) => l));
+        case "join_requests":
+          return one(await listWaitingJoinRequests(deps.db, p.userId, p.orgId));
+        case "usage":
+          return one(await usageSummary(deps.db, p.userId, p.orgId));
+        case "usage_report":
+          return one(await usageReport(deps.db, p.userId, p.orgId));
+        case "limits":
+          return one(await getPersonLimits(deps.db, p.userId, p.orgId));
+        case "person_usage":
+          return one(await peopleUsage(deps.db, p.userId, p.orgId));
+        case "plan_usage":
+          return one(await orgPlanUsage(deps.db, p.userId, p.orgId));
+        case "runs":
+          return one(await listRuns(deps.db, p.userId, p.orgId, { runId: args.id, limit: args.limit ?? 25 }));
+        case "audit":
+          return one(await listAudit(deps.db, p.userId, p.orgId, { limit: args.limit ?? 50 }));
+        case "notifications":
+          return one(
+            await listNotifications(deps, p.userId, p.orgId, {
+              filter: NOTIFICATION_FILTERS.find((f) => f === args.query),
+              cursor: args.cursor,
+              limit: args.limit,
+            }),
+          );
+        case "notification_counts":
+          return one(await notificationCounts(deps, p.userId, p.orgId));
+        case "settings": {
+          const settings = await getOrgSettings(deps.db, p.userId, p.orgId);
+          const configures = await requirePermission(deps.db, p.userId, p.orgId, "configure").then(
+            () => true,
+            () => false,
+          );
+          return one(orgSettingsFor(settings, await canViewCost(deps.db, p.userId, p.orgId), configures));
+        }
+        case "overview":
+          return one(await orgOverview(deps.db, p.userId, p.orgId));
+        case "databases":
+          return one(await listDatabaseConnections(deps.db, p.userId, p.orgId));
+        case "database_tables":
+          return one(
+            await listDatabaseTables(svc().databases, p.userId, p.orgId, needArgs(args, "database_tables", "id").id),
+          );
+        case "computers":
+          return one(await listMachines(deps.db, p.userId, p.orgId));
+        case "devices":
+          return one(await listDevices(deps.db, p.orgId, p.userId));
+        case "sandbox":
+          await requirePermission(deps.db, p.userId, p.orgId, "read");
+          return one(await getSandboxSettings(deps.db, p.orgId));
+      }
+    },
+  );
+
+  tool(
+    "search",
+    {
+      scope: "read",
+      title: "Search the workspace",
+      description: `Searches messages, memories, tasks, files, wiki pages and agent actions that ${p.personName} can read, best first, with a snippet and a link to each.`,
+      input: z
+        .object({
+          query: z.string().min(1).max(500),
+          kinds: z
+            .array(z.enum(["message", "context_item", "issue", "file", "wiki", "action"]))
+            .max(6)
+            .optional(),
+          limit: z.number().int().min(1).max(50).optional(),
+        })
+        .strict(),
+      readOnly: true,
+      destructive: false,
+      idempotent: true,
+      openWorld: false,
+    },
+    async (args) => {
+      const found = await searchForUser(services(deps).search, p.userId, p.orgId, {
+        text: args.query,
+        kinds: args.kinds,
+        limit: args.limit ?? 20,
+      });
+      return { hits: asData(await describeHits(deps.db, p.orgId, found)) };
+    },
+  );
+
+  tool(
+    "work",
+    {
+      scope: "write",
+      title: "Change tasks and reminders",
+      description: `Tasks on the board and reminders, as ${p.personName}. task_id for every task action but create and from_message (message_id). create: title. comment: text. ask_agent: agent. check_criterion: criterion_id, done. audience: user_ids, or everyone. column_*: column_id, name, status (its stage), move_to on delete. project_*: project_id, name. remind: channel_id, at, text. cancel_reminder: id. delete needs confirm. The fields of each action go in fields, and describe_actions lists them.`,
+      input: areaInput(WORK),
+      readOnly: false,
+      destructive: true,
+      idempotent: false,
+      openWorld: false,
+    },
+    async (raw) => {
+      const args = {
+        ...fieldsOf(WORK_FIELDS, raw.fields),
+        action: raw.action,
+        confirm: raw.confirm,
+        idempotency_key: raw.idempotency_key,
+      };
+      const a = args.action;
+      const creates = [
+        "create",
+        "comment",
+        "ask_agent",
+        "from_message",
+        "column_create",
+        "project_create",
+        "remind",
+      ].includes(a);
+      if (creates) needKey(args, a);
+      const task = () => needArgs(args, a, "task_id").task_id;
+      const audience = () =>
+        args.everyone
+          ? { mode: "everyone" as const }
+          : { mode: "people" as const, userIds: needArgs(args, a, "user_ids").user_ids };
+      const out = (value: unknown, extra: Record<string, unknown> = {}) => {
+        const data = asData(value) as Record<string, unknown> | null;
+        return { ...(data && typeof data === "object" && !Array.isArray(data) ? data : { result: data }), ...extra };
+      };
+      return act(
+        { scope: "write", kind: "task", action: a, creates, fields: givenFields(args), key: args.idempotency_key },
+        async () => {
+          switch (a) {
+            case "create": {
+              const made = await createIssue(issues, person, p.orgId, {
+                title: needArgs(args, a, "title").title,
+                criteria: args.criteria,
+                assignees: args.assignees,
+                priority: args.priority,
+                dueDate: args.due,
+                labels: args.labels,
+                projectId: args.project_id,
+                githubUrl: args.github_url,
+                parentIssueId: args.parent_id,
+                ...(args.user_ids || args.everyone ? { audience: audience() } : {}),
+              });
+              return out(made, { url: `${base}/tasks/${made.number}` });
+            }
+            case "update":
+              return out(
+                await updateIssue(issues, person, p.orgId, task(), {
+                  title: args.title,
+                  status: args.status,
+                  columnId: args.column_id,
+                  boardRank: args.rank,
+                  priority: args.priority,
+                  assignees: args.assignees,
+                  dueDate: args.due,
+                  labels: args.labels,
+                  projectId: args.project_id,
+                  githubUrl: args.github_url,
+                  afterIssueId: args.after_id,
+                  criteria: args.criteria?.map((text) => ({ text })),
+                }),
+              );
+            case "delete": {
+              const detail = await getIssueDetail(deps.db, person, p.orgId, { id: task() });
+              confirmed(
+                args,
+                `Deleting task #${detail.number} also deletes its steps and its conversation, and stops what an agent is doing on it.`,
+              );
+              await deleteIssue(services(deps).issueDeletion, p.userId, p.orgId, task());
+              return { id: task(), deleted: true };
+            }
+            case "comment":
+              return out(await commentIssue(issues, person, p.orgId, task(), needArgs(args, a, "text").text));
+            case "open_conversation":
+              return out(await openTaskConversation(deps.db, person, p.orgId, task()));
+            case "ask_agent": {
+              const issue = await askAgentToImplement(
+                issues,
+                p.userId,
+                p.orgId,
+                task(),
+                needArgs(args, a, "agent").agent,
+              );
+              deps.wakeWorkers?.();
+              return out(issue);
+            }
+            case "check_criterion": {
+              const n = needArgs(args, a, "criterion_id", "done");
+              return out(await setCriterion(issues, person, p.orgId, task(), n.criterion_id, n.done));
+            }
+            case "share":
+              return out(await setIssueAudience(issues, person, p.orgId, task(), { mode: "everyone" }));
+            case "audience":
+              return out(await setIssueAudience(issues, person, p.orgId, task(), audience()));
+            case "from_message":
+              return out(
+                await issueFromMessage(issues, p.userId, p.orgId, needArgs(args, a, "message_id").message_id, {
+                  title: args.title,
+                }),
+              );
+            case "column_create": {
+              const n = needArgs(args, a, "name", "status");
+              return {
+                columns: asData(
+                  await createIssueColumn(issues, p.userId, p.orgId, {
+                    name: n.name,
+                    stage: n.status,
+                    afterId: args.after_id,
+                  }),
+                ),
+              };
+            }
+            case "column_update":
+              return {
+                columns: asData(
+                  await updateIssueColumn(issues, p.userId, p.orgId, needArgs(args, a, "column_id").column_id, {
+                    name: args.name,
+                    index: args.index,
+                  }),
+                ),
+              };
+            case "column_delete": {
+              const n = needArgs(args, a, "column_id", "move_to");
+              confirmed(args, "Deleting a column moves its tasks to move_to.");
+              return { columns: asData(await deleteIssueColumn(issues, p.userId, p.orgId, n.column_id, n.move_to)) };
+            }
+            case "project_create":
+              return out(
+                await createIssueProject(issues, p.userId, p.orgId, {
+                  name: needArgs(args, a, "name").name,
+                  color: args.color,
+                }),
+              );
+            case "project_update":
+              return out(
+                await updateIssueProject(issues, p.userId, p.orgId, needArgs(args, a, "project_id").project_id, {
+                  name: args.name,
+                  color: args.color,
+                  archived: args.archived,
+                }),
+              );
+            case "project_delete": {
+              const id = needArgs(args, a, "project_id").project_id;
+              confirmed(args, "Deleting a project takes its tasks out of it; the tasks stay.");
+              await deleteIssueProject(issues, p.userId, p.orgId, id);
+              return { id, deleted: true };
+            }
+            case "remind": {
+              const n = needArgs(args, a, "channel_id", "at");
+              return out(
+                await createReminderFromApp(services(deps).routines, p.userId, p.orgId, {
+                  channelId: n.channel_id,
+                  agentId: args.agent ?? null,
+                  at: new Date(n.at),
+                  text: args.text ?? null,
+                }),
+              );
+            }
+            case "cancel_reminder":
+              return out(await cancelReminder(deps, p.userId, p.orgId, needArgs(args, a, "id").id));
+          }
+        },
+      );
+    },
+  );
+}

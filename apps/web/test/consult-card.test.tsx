@@ -187,7 +187,7 @@ describe("a reply's `meta.consulted`: the talk line before it", () => {
     expect(body.textContent).not.toContain("mentioned you");
   });
 
-  test("two questions to one agent, one failed: one row, '1 de 2 responderam'", async () => {
+  test("two questions to one agent, one failed: each its own line, with its own state", async () => {
     await open(
       withReply({
         consulted: [
@@ -202,10 +202,9 @@ describe("a reply's `meta.consulted`: the talk line before it", () => {
         ],
       }),
     );
-    expect(document.querySelectorAll(".talk-line")).toHaveLength(1);
-    const pair = pairOf("Já subi o fix") as HTMLElement;
-    expect(talkState(pair)?.words).toBe("1 de 2 responderam");
-    expect(pair.textContent).not.toContain("Em manutenção");
+    const lines = [...document.querySelectorAll(".talk-line")] as HTMLElement[];
+    expect(lines.map((l) => talkState(l)?.words ?? null)).toEqual(["não respondeu", null]);
+    for (const line of lines) expect(line.textContent).not.toContain("Em manutenção");
   });
 });
 
@@ -314,6 +313,9 @@ describe("the working line while an agent asks another", () => {
     const clock = typingBar().querySelector(".ac-typing__clock") as HTMLElement;
     expect(clock.className).toContain("ac-num");
     expect(clock.textContent).toMatch(/^\d+:\d\d$/);
+    // Right after the words, as a hand-off's time is ("… · 0:41"), never alone at the line's far end.
+    expect(clock.previousElementSibling?.classList.contains("ac-typing__text")).toBe(true);
+    expect(clock.classList.contains("ac-typing__elapsed")).toBe(true);
     // Both faces open the pill: no pixel orbit beside them.
     expect(typingBar().querySelector(".ac-pixspin")).toBeNull();
     await push(socket, { type: "agent.consulted", ...run, consultedAgentId: ATLAS_ID, status: "answered" });

@@ -16,8 +16,8 @@ import type {
   ModelTier,
 } from "../api/types";
 import { ACCOUNT_KINDS, accountTitle, orderAccounts, shownLabel } from "./ai-accounts";
-import { type EffortLevel, effortLevelsFor } from "./brain-advanced";
-import { type ModelRow, modelRows } from "./brain-picker";
+import { effortLevelsFor, effortWithModel, type ModelEfforts } from "./brain-advanced";
+import { type ModelRow, modelChoiceValue, modelRows } from "./brain-picker";
 import { firstName } from "./format";
 import { isPlanId, planOf } from "./plans";
 import { AUTO, isAuto } from "./providers";
@@ -256,7 +256,10 @@ export const aiChoiceEfforts = (
   row: AiChoiceRow,
   model: string | null | undefined,
   options: readonly BrainOption[],
-): readonly EffortLevel[] => (row.type === "workspace" ? [] : effortLevelsFor(row.brain, model, options));
+): ModelEfforts => {
+  const storedModel = model && row.brain === "codex" ? modelChoiceValue(model) : model;
+  return row.type === "workspace" ? [] : effortLevelsFor(row.brain, storedModel, options);
+};
 
 /** The choice a row makes, keeping the model and effort when the brain stays. */
 export function aiChoiceOf(row: AiChoiceRow, current: AiChoice | null): AiChoice {
@@ -271,6 +274,13 @@ export function aiChoiceOf(row: AiChoiceRow, current: AiChoice | null): AiChoice
   if (row.type === "key")
     return { brain: "model", key: row.apiKey?.isDefault ? null : (row.apiKey?.id ?? null), ...rest };
   return { brain: row.brain, ...rest };
+}
+
+/** The picker keeps an explicit model id and stores the Codex CLI's default as null. */
+export function withModel(choice: AiChoice, model: string): AiChoice {
+  const effort = effortWithModel(model, choice.effort);
+  const value = choice.brain === "codex" ? modelChoiceValue(model) : model;
+  return { ...choice, model: value, ...(effort !== undefined ? { effort } : {}) };
 }
 
 /** What an agent's or Lodi's "Quem pensa" saves for a choice (`PUT …/agents/{id}/brain`). */

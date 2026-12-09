@@ -601,6 +601,11 @@ export const listsAgentSql = (alias: string, userId: SQL, membership: Pick<Membe
     ? sql<boolean>`(not ${privateAgentSql(alias)} or ${seesAgentDetailsSql(alias, userId)})`
     : seesAgentDetailsSql(alias, userId);
 
+/** The same list visibility when a single query checks many members. */
+export const listsAgentForMemberSql = (alias: string, orgId: SQL, userId: SQL) =>
+  sql<boolean>`(${seesAgentDetailsSql(alias, userId)} or (not ${privateAgentSql(alias)}
+    and (${maySql(orgId, userId, "view_all_agents")} or ${maySql(orgId, userId, "manage_agents")})))`;
+
 /** `managesRoutinesOf` in SQL: who edits it, or `manage_routines` where it reaches. */
 export const managesRoutinesSql = (alias: string, userId: SQL): SQL<boolean> =>
   sql<boolean>`(${editsAgentSql(alias, userId)} or (${maySql(sql`${sql.raw(alias)}.org_id`, userId, "manage_routines")}

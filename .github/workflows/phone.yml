@@ -51,6 +51,8 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
+  EXPO_NO_TELEMETRY: "1"
+  DISABLE_EAS_ANALYTICS: "1"
   APP_VARIANT: preview
   APP_PLATFORM: android
   # Raise when the native build's steps below change: the cached app is then built again.

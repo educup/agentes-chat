@@ -21,7 +21,7 @@ const { agents, approvals, channels, users } = schema;
  * What the Apple Watch app shows (ADR 0279), in one read: the requests waiting on the person and the work they are
  * behind, in every workspace they read (the Live Activity's own list, `liveActivityStateOf`, so the wrist and the
  * Dynamic Island never disagree), and the agents they can talk to. Lines come worded in the person's language; faces
- * come as their look (color and eyes), which the watch draws itself from the same rules as the apps.
+ * come as their look (color, eyes and accessory), which the watch draws itself from the same rules as the apps.
  */
 export interface WatchSnapshot {
   v: 1;
@@ -97,10 +97,11 @@ export interface WatchLast {
   at: number;
 }
 
-/** An agent's look as the watch draws it: a preset color or "#rrggbb", and its eye style. */
+/** An agent's look as the watch draws it: a preset color or "#rrggbb", its eye style and its accessory ("none"). */
 export interface WatchLook {
   color: string;
   eyes: string;
+  accessory: string;
 }
 
 export interface WatchItem {
@@ -160,10 +161,16 @@ const WATCH_MESSAGE_CHARS = 1200;
 /** Requests and work shown: the same rule as the island's, with room for a longer list. */
 export const WATCH_NOW_MAX = 12;
 
-const DEFAULT_LOOK: WatchLook = { color: "sky", eyes: "round" };
+const DEFAULT_LOOK: WatchLook = { color: "sky", eyes: "round", accessory: "none" };
 
 const lookOf = (a: AgentAppearance | null | undefined): WatchLook =>
-  a ? { color: a.color || DEFAULT_LOOK.color, eyes: a.eyes || DEFAULT_LOOK.eyes } : DEFAULT_LOOK;
+  a
+    ? {
+        color: a.color || DEFAULT_LOOK.color,
+        eyes: a.eyes || DEFAULT_LOOK.eyes,
+        accessory: a.accessory || DEFAULT_LOOK.accessory,
+      }
+    : DEFAULT_LOOK;
 
 const clip = (s: string, max: number) => {
   const one = s.replace(/\s+/g, " ").trim();
@@ -438,6 +445,8 @@ export interface WatchMessage {
   id: string;
   author: { type: "person" | "agent" | "app"; id: string | null; name: string; look: WatchLook | null; photo: Photo };
   mine: boolean;
+  /** Yours: the id it was sent with, so a voice message sent from the wrist is known when it comes; else null. */
+  clientId: string | null;
   /** Its words, in markdown, cut at a length a wrist reads; empty for a GIF, a sticker or a voice message alone. */
   text: string;
   media: "gif" | "sticker" | "voice" | null;
@@ -523,6 +532,7 @@ export async function watchChatOf(
           photo: person?.image ?? null,
         },
         mine: m.author.type === "person" && m.author.id === userId,
+        clientId: m.author.type === "person" && m.author.id === userId ? m.clientId : null,
         text: text.length > WATCH_MESSAGE_CHARS ? `${text.slice(0, WATCH_MESSAGE_CHARS - 1).trimEnd()}…` : text,
         media: previewMediaKind(m.body, m.meta),
         files: fileIdsOf(m.meta).length,

@@ -25,12 +25,15 @@ import {
   createAgent,
   createCredential,
   createFakeJudge,
+  defaultCredentials,
   drainOutbox,
   fallbackChoice,
   getAgent,
   isBrainEffortSetting,
   type Judge,
   keptAutoChoice,
+  makeDefaultCredential,
+  modelReady,
   NEW_AGENT_DEFAULTS,
   needsAutoChoice,
   normalizeBrainModel,
@@ -487,6 +490,67 @@ describe("new agents start on Automático", () => {
 describe("a run of an agent on Automático", () => {
   const judgeAnswers = (tier: { current: string }) => (kind: string, id: string) =>
     kind === "auto_model" ? (id === "tier" ? tier.current : "high") : undefined;
+
+  test("Vercel cannot replace an explicit Anthropic default even when OpenAI is newer", async () => {
+    f = await setup({ judge: judgeAnswers({ current: "medium" }), reply: () => ({ chunks: ["Here."] }) });
+    await makeDefaultCredential(f.db, f.owner.id, f.org.id, f.credential.id);
+    await createCredential(f.db, f.keyWrapper, f.owner.id, f.org.id, {
+      provider: "openai",
+      label: "OpenAI",
+      apiKey: "fake-openai-key",
+    });
+    const vercel = await createCredential(f.db, f.keyWrapper, f.owner.id, f.org.id, {
+      provider: "vercel",
+      label: "Gateway",
+      apiKey: "fake-vercel-key",
+    });
+    await updateAgent(f.db, f.owner.id, f.org.id, f.agent.id, { model: AUTO_MODEL, credentialId: null });
+    await expect(makeDefaultCredential(f.db, f.owner.id, f.org.id, vercel.id)).rejects.toMatchObject({
+      code: "credentials.vercel_default_unsupported",
+    });
+    expect(await defaultCredentials(f.db, f.org.id)).toEqual({
+      legacy: f.credential.id,
+      perProvider: { anthropic: f.credential.id },
+    });
+    await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+      body: "@dev review the release plan",
+    });
+    await drainOutbox(f.db, f.handlers);
+    const usage = await f.db.select().from(schema.usageRecords).where(eq(schema.usageRecords.agentId, f.agent.id));
+    expect(usage.map(({ model, credentialId }) => [model, credentialId])).toEqual([
+      ["claude-sonnet-5-5", f.credential.id],
+    ]);
+    expect(await cheapModelForOrg(f.db, f.org.id, {})).toBe("claude-haiku-5-5");
+    expect(f.openaiProvider.calls).toHaveLength(0);
+    // With no explicit default, the newer eligible OpenAI key is used ahead of Vercel.
+    await updateOrgSettings(f.db, f.owner.id, f.org.id, { defaultCredentialId: null });
+    expect(await cheapModelForOrg(f.db, f.org.id, {})).toBe("gpt-6-luna");
+  });
+
+  test("an automatic agent pinned to Vercel must choose a specific model before it can run", async () => {
+    f = await setup();
+    const vercel = await createCredential(f.db, f.keyWrapper, f.owner.id, f.org.id, {
+      provider: "vercel",
+      label: "Gateway",
+      apiKey: "fake-vercel-key",
+    });
+    const automatic = { model: AUTO_MODEL, credentialId: vercel.id };
+    const message = "Choose a specific model when using a Vercel AI Gateway key";
+    await expect(
+      createAgent(f.db, f.owner.id, f.org.id, { name: "Gateway", handle: "gateway", ...automatic }, NEW_AGENT_DEFAULTS),
+    ).rejects.toThrow(message);
+    const agent = await updateAgent(f.db, f.owner.id, f.org.id, f.agent.id, { model: AUTO_MODEL });
+    await expect(updateAgent(f.db, f.owner.id, f.org.id, agent.id, { credentialId: vercel.id })).rejects.toThrow(
+      message,
+    );
+    // Existing stored pairs fail readiness before any provider or key check.
+    const gateway = {
+      async hasModelCredential() {
+        throw new Error("An automatic model has no Vercel tier to check");
+      },
+    };
+    expect(await modelReady({ db: f.db, gateway }, { ...agent, ...automatic })).toBe(false);
+  });
 
   test("asks once, thinks with the chosen model and effort, bills and records it; a resume keeps it", async () => {
     const tier = { current: "large" };

@@ -66,8 +66,9 @@ export function parseChart(source: string): ChartSpec | null {
   const spec: ChartSpec = { type, title, labels: labels as string[], series };
   const subtitle = text(o.subtitle, 160);
   if (subtitle) spec.subtitle = subtitle;
-  const unit = text(o.unit, 8);
-  if (unit) spec.unit = unit;
+  // A longer unit is a word that cut short would misread ("downloads" as "download"): the chart goes without it.
+  const unit = text(o.unit, 9);
+  if (unit && unit.length <= 8) spec.unit = unit;
   if (type === "number") {
     if (typeof o.value !== "number" || !Number.isFinite(o.value)) return null;
     spec.value = o.value;

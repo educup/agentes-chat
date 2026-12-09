@@ -199,8 +199,9 @@ describe("a link to a message far back", () => {
   test("older than every page the list could load: it opens at it, lit, read around it by id", async () => {
     const state = longChannel(6000);
     await renderApp(`/org/${ORG_ID}/c/${GENERAL_ID}?m=far-2`, { api: createFakeApi(state) });
-    await settle(10);
-    expect(row("far-2")?.classList.contains("ac-msg--focus")).toBe(true);
+    // Opened far back, the list waits for the page around the message before it lands: a loaded machine takes
+    // longer than a fixed number of ticks.
+    await waitFor(() => expect(row("far-2")?.classList.contains("ac-msg--focus")).toBe(true), { timeout: 4000 });
     expect(state.calls.find((c) => c.method === "chat.messages")?.args[1]).toMatchObject({
       around: "far-2",
       limit: 200,
@@ -214,8 +215,9 @@ describe("a link to a message far back", () => {
   test("scrolling down reads the newer pages until the latest; the round button goes straight back to it", async () => {
     const state = longChannel(400);
     await renderApp(`/org/${ORG_ID}/c/${GENERAL_ID}?m=far-150`, { api: createFakeApi(state) });
-    await settle(10);
-    expect(row("far-150")?.classList.contains("ac-msg--focus")).toBe(true);
+    // Opened far back, the list waits for the page around the message before it lands: a loaded machine takes
+    // longer than a fixed number of ticks.
+    await waitFor(() => expect(row("far-150")?.classList.contains("ac-msg--focus")).toBe(true), { timeout: 4000 });
     expect(row("far-249")).not.toBeNull();
     expect(row("far-250")).toBeNull();
     const list = document.querySelector(".channel__messages") as HTMLElement;
@@ -269,8 +271,9 @@ describe("a link to a message far back", () => {
     expect(shown()).toEqual([]);
     expect(screen().getByRole("status", { name: "Carregando mensagens" })).toBeTruthy();
     await act(async () => around.resolve());
-    await settle(10);
-    expect(row("far-230")?.classList.contains("ac-msg--focus")).toBe(true);
+    // Opened far back, the list waits for the page around the message before it lands: a loaded machine takes
+    // longer than a fixed number of ticks.
+    await waitFor(() => expect(row("far-230")?.classList.contains("ac-msg--focus")).toBe(true), { timeout: 4000 });
     // The server's latest page lands last, starting 50 before the saved copy.
     await act(async () => latest.resolve());
     await settle(10);
@@ -295,8 +298,9 @@ describe("a link to a message far back", () => {
       await open("far-230");
       // The server's latest page lands first, and brings it: lit, 30 messages above it.
       await act(async () => latest.resolve());
-      await settle(10);
-      expect(row("far-230")?.classList.contains("ac-msg--focus")).toBe(true);
+      // Opened far back, the list waits for the page around the message before it lands: a loaded machine takes
+      // longer than a fixed number of ticks.
+      await waitFor(() => expect(row("far-230")?.classList.contains("ac-msg--focus")).toBe(true), { timeout: 4000 });
       expect(row("far-199")).toBeNull();
       const stood = row("far-230")?.getBoundingClientRect().top;
       // The page around it, asked from the saved copy, lands last: 70 messages above it.

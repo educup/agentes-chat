@@ -29,8 +29,9 @@ async function workspace() {
   return { ...seeded, owner: api(owner), member: api(member) };
 }
 
-// "costly" is the agent brake for paid actions (ask, go or never), not an amount.
-const money = /usd|cost(?!ly)/i;
+// A field whose name holds "usd" or "cost" ("costly" is the agent brake for paid actions, not an amount). Only keys are
+// matched: random ids and handles in the values can hold those letters by chance.
+const money = /"[^"]*(?:usd|cost(?!ly))[^"]*"\s*:/i;
 
 test("members never receive money: only percentages and tokens", async () => {
   const w = await workspace();

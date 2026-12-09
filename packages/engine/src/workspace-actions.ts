@@ -1,4 +1,4 @@
-import { holdEvents, type PubSub } from "@agenteschat/adapters";
+import { createMemoryPubSub, holdEvents, type PubSub } from "@agenteschat/adapters";
 import { and, asc, type Database, desc, eq, gt, inArray, isNotNull, isNull, schema, sql } from "@agenteschat/db";
 import { isKnownProvider, PROVIDERS } from "@agenteschat/providers";
 import {
@@ -9,7 +9,7 @@ import {
   UNDO_WINDOW_MS,
 } from "./agent-actions";
 import type { AgentDeletionDeps } from "./agent-deletion";
-import { type Agent, agentsByHandle, getAgent, updateAgent } from "./agents";
+import { type Agent, agentsByHandle, archiveAgent, getAgent, unarchiveAgent, updateAgent } from "./agents";
 import {
   addApprovalRules,
   coveringRules,
@@ -92,6 +92,8 @@ import {
 } from "./roles";
 import { bodyCode } from "./run-tools";
 import { AgentHeldError, OrgDeletingError, OrgPausedError } from "./standing";
+import { CREATED_AGENT_ACTION, CREATED_TEAM_ACTION } from "./surfaces/config";
+import { undoTeam } from "./team-proposals";
 import { rankTools } from "./tools/directory";
 import { canonicalJson, type JsonSchema, validateJson } from "./tools/json-schema";
 import { APPROVALS_LEVELS, type ApprovalsLevel } from "./tools/run-policy";
@@ -1557,7 +1559,7 @@ async function knownAddresses(db: Database, orgId: string, emails: string[]) {
 
 const invitePeopleAction: WorkspaceAction = {
   id: INVITE_ACTION,
-  does: "Invite people to the workspace by email, each with the roles named (none: plain members). Always a card that lists every address and role: nobody is invited until someone who may invite sends it from there.",
+  does: "Invite people to the workspace by email, each with the roles named (none: plain members). Always a card that lists every address and role: nobody is invited until someone who may invite sends it from there. On an outside chat, where no card shows, offer_invites sends them at once when the person asked in their own words.",
   input: {
     type: "object",
     properties: {
@@ -1577,7 +1579,8 @@ const invitePeopleAction: WorkspaceAction = {
     required: ["emails"],
     additionalProperties: false,
   },
-  // Invitations go out by email and people get in: always a card someone reads and sends.
+  // Invitations go out by email and people get in: always a card someone reads and sends. An outside chat's turn,
+  // where no card shows, sends them at once on the person's own words instead (`offer_invites`, with Undo).
   mode: "card",
   needs: "invite_people",
   mustBeRead: true,
@@ -1660,8 +1663,30 @@ const invitePeopleAction: WorkspaceAction = {
       },
       // Open invitations are for who may invite: the conversation's other readers never learn an address holds one.
       own: { already_invited: left("already_invited") },
+      after: { invitationIds: invited.map((r) => r.invitationId) },
+      // Sent from its card, it stays sent. Made at once on an outside chat (`actNow` with `undo`), Undo cancels them.
       final: true,
     };
+  },
+  async revert(deps, actorId, a, direction, changedSince) {
+    // The emails went out: Undo cancels the links, and inviting again is a new invitation, never a Redo.
+    if (direction === "redo") throw new ConflictError("Invite them again instead", "action.not_undoable");
+    const ids = list(obj(a.after).invitationIds);
+    const open = ids.length
+      ? await deps.db
+          .select({ id: organizationInvitations.id })
+          .from(organizationInvitations)
+          .where(
+            and(
+              eq(organizationInvitations.orgId, a.orgId),
+              inArray(organizationInvitations.id, ids),
+              isNull(organizationInvitations.acceptedAt),
+            ),
+          )
+      : [];
+    if (open.length === 0) throw changedSince();
+    for (const row of open) await revokeInvitation(deps.db, actorId, a.orgId, row.id);
+    return undefined;
   },
 };
 
@@ -2463,6 +2488,8 @@ export async function actNow(
   person: string,
   a: WorkspaceAction,
   input: Input,
+  /** Made where its card can't be shown (an outside chat's turn): its receipt keeps the entry's Undo all the same. */
+  options: { undo?: boolean } = {},
 ): Promise<ActionDone | { refused: string }> {
   const events = holdEvents(deps.pubsub);
   try {
@@ -2470,7 +2497,7 @@ export async function actNow(
       ctx,
       (db) =>
         a.run({ db, pubsub: events.pubsub, server: deps.server, byAgentId: ctx.agentId }, person, ctx.orgId, input),
-      (d) => recordOf(a, d),
+      (d) => recordOf(a, options.undo && a.revert ? { ...d, final: false } : d),
     );
     await events.flush();
     return done;
@@ -2597,6 +2624,8 @@ export async function offerWorkspaceAction(
   resolved: { input: Input; words: Record<string, string> },
   why: string,
   refused = "",
+  /** More of the card message's `meta` (`DONE_ON_SURFACE`). */
+  extra: Record<string, unknown> = {},
 ): Promise<ToolOutput> {
   const may = !refused && mayDo(await getMembership(ctx.db, person, ctx.orgId), a);
   const full = await deps.cardsLeft(ctx, a.id === INVITE_ACTION);
@@ -2619,7 +2648,7 @@ export async function offerWorkspaceAction(
     decidedByUserId: null,
     decidedAt: null,
   };
-  const message = await postActionCard(deps, ctx, at, card);
+  const message = await postActionCard(deps, ctx, at, card, extra);
   return {
     content: `Posted a card to ${a.id} (${describe(resolved.words)}). ${
       may
@@ -2641,13 +2670,14 @@ async function postActionCard(
   ctx: ToolContext,
   at: { channelId: string; threadId: string | null },
   card: WorkspaceActionCard,
+  extra: Record<string, unknown> = {},
 ) {
   const message = await insertMessage(ctx.db, {
     orgId: ctx.orgId,
     ...at,
     author: { type: "agent", agentId: ctx.agentId, runId: ctx.runId, hop: await deps.hopOf(ctx) },
     body: `Proposed ${card.params.action} (${describe(card.params.words)})${card.params.why ? `: ${card.params.why}` : ""}`,
-    meta: { ...bodyCode(WORKSPACE_ACTION_CARD), actionCard: card },
+    meta: { ...bodyCode(WORKSPACE_ACTION_CARD), actionCard: card, ...extra },
   });
   if (deps.pubsub) await publishMessageCreated(deps.pubsub, messageView(message));
   return message.id;
@@ -2892,6 +2922,30 @@ export async function askWorkspaceAction(deps: ActionDeps, userId: string, orgId
   return next;
 }
 
+// ── Made at once on an outside chat ──────────────────────────────────────────
+
+/**
+ * Undo of what an outside chat's turn made at once through a card's own flow, as the person who asked (ADR 0187): no
+ * entry of the catalog, so `find` never offers them and nothing runs them from here.
+ */
+const UNDO_ONLY: Record<string, NonNullable<WorkspaceAction["revert"]>> = {
+  // Undo archives the agent and Redo brings it back, as an archive's own Undo does.
+  async [CREATED_AGENT_ACTION](deps, actorId, a, direction, changedSince) {
+    const agent = await getAgent(deps.db, a.orgId, a.targetId);
+    if (!agent || Boolean(agent.archivedAt) !== (direction === "redo")) throw changedSince();
+    if (direction === "undo") await archiveAgent(deps.db, actorId, a.orgId, agent.id, deps.pubsub, true);
+    else await unarchiveAgent(deps.db, actorId, a.orgId, agent.id, { pubsub: deps.pubsub });
+    return undefined;
+  },
+  // The card's own Undo: its agents and channels archived, its routines and skills gone. Asking again makes a new one.
+  async [CREATED_TEAM_ACTION](deps, actorId, a, direction) {
+    if (direction === "redo") throw new ConflictError("Ask for the team again instead", "action.not_undoable");
+    const pubsub = deps.pubsub ?? createMemoryPubSub();
+    await undoTeam({ db: deps.db, pubsub }, actorId, a.orgId, str(obj(a.after).messageId));
+    return undefined;
+  },
+};
+
 /** Undo or Redo of a catalog action's receipt, as `userId` (`agent-undo.ts`). */
 export async function revertWorkspaceAction(
   deps: ActionDeps,
@@ -2900,10 +2954,11 @@ export async function revertWorkspaceAction(
   direction: "undo" | "redo",
   changedSince: () => Error,
 ) {
-  const entry = workspaceAction(obj(a.params).action);
-  if (!entry?.revert) throw new ConflictError("This can't be undone", "action.not_undoable");
+  const id = str(obj(a.params).action);
+  const revert = workspaceAction(id)?.revert ?? (Object.hasOwn(UNDO_ONLY, id) ? UNDO_ONLY[id] : undefined);
+  if (!revert) throw new ConflictError("This can't be undone", "action.not_undoable");
   const events = holdEvents(deps.pubsub);
-  const state = await entry.revert({ db: deps.db, pubsub: events.pubsub }, userId, a, direction, changedSince);
+  const state = await revert({ db: deps.db, pubsub: events.pubsub }, userId, a, direction, changedSince);
   await events.flush();
   return state;
 }

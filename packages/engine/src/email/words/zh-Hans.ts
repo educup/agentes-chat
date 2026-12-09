@@ -1,3 +1,4 @@
+import { brand } from "@agenteschat/i18n/brand";
 import type { EmailWords } from "./index";
 
 /**
@@ -6,32 +7,32 @@ import type { EmailWords } from "./index";
  * Chinese has no plural forms: `n === 1` only picks the wording English uses for a single item.
  */
 export const words: EmailWords = {
-  sentBy: (host) => (host ? ["由 ", { nobr: host }, " 上的 agentes.chat 服务器发送。"] : "由 agentes.chat 发送。"),
+  sentBy: (host) => (host ? ["由 ", { nobr: host }, ` 上的 ${brand.name} 服务器发送。`] : `由 ${brand.name} 发送。`),
   fallback: "按钮无法使用？把这个地址复制到浏览器中打开：",
   role: { owner: "所有者", member: "成员" },
   anAgent: "一个智能体",
   someone: "有人",
   verify: {
-    subject: "确认你在 agentes.chat 的邮箱",
+    subject: `确认你在 ${brand.name} 的邮箱`,
     preheader: "点一下即可确认这个地址。链接 1 小时内有效。",
     headline: "确认你的邮箱",
     body: "只差一步：确认这个地址是你的。",
     button: "确认邮箱",
     small: "链接 1 小时内有效。如果你没有注册，忽略这封邮件即可。",
-    why: "你收到这封邮件，是因为有人用这个地址注册了 agentes.chat。",
+    why: `你收到这封邮件，是因为有人用这个地址注册了 ${brand.name}。`,
   },
   reset: {
-    subject: "重置你的 agentes.chat 密码",
+    subject: `重置你的 ${brand.name} 密码`,
     preheader: "设置一个新密码。链接 1 小时内有效。",
     headline: "设置新密码",
     body: "我们收到了重置这个地址密码的请求。",
     button: "设置新密码",
     note: "不是你本人操作？忽略这封邮件即可，你的密码不会改变。",
     small: "链接 1 小时内有效。",
-    why: "你收到这封邮件，是因为有人在 agentes.chat 上请求重置这个地址的密码。",
+    why: `你收到这封邮件，是因为有人在 ${brand.name} 上请求重置这个地址的密码。`,
   },
   invitation: {
-    subject: "你受邀加入 agentes.chat 上的一个工作区",
+    subject: `你受邀加入 ${brand.name} 上的一个工作区`,
     preheader: "请在 7 天内用这个邮箱地址接受邀请。",
     headline: "你受邀加入一个工作区",
     body: (inviter, email, org, role) =>
@@ -43,7 +44,7 @@ export const words: EmailWords = {
       ...(agents ? ["你将和 ", ...agents, " 一起工作。"] : []),
     ],
     more: (n) => `另外${n}个`,
-    what: "agentes.chat 是成员和 AI 智能体一起工作的地方。",
+    what: `${brand.name} 是成员和 AI 智能体一起工作的地方。`,
     arrive: "加入后，你会创建自己的智能体：你的 AI 会找出最占用你时间的任务，并为它推荐一个智能体。",
     noteFrom: (inviter, note) => [{ b: inviter ? `${inviter}：` : "附言：" }, `“${note}”`],
     button: "接受邀请",
@@ -53,8 +54,8 @@ export const words: EmailWords = {
     personal: {
       body: (inviter, email) =>
         inviter
-          ? [{ b: inviter }, `${email ? ` (${email})` : ""} 邀请你加入 agentes.chat 上的个人工作区。`]
-          : "你受邀加入 agentes.chat 上的一个个人工作区。",
+          ? [{ b: inviter }, `${email ? ` (${email})` : ""} 邀请你加入 ${brand.name} 上的个人工作区。`]
+          : `你受邀加入 ${brand.name} 上的一个个人工作区。`,
       why: () =>
         "你收到这封邮件，是因为有人邀请这个地址加入个人工作区。如果你不认识对方，忽略即可。在你接受之前，什么都不会发生。",
     },
@@ -91,36 +92,36 @@ export const words: EmailWords = {
     },
   },
   waitlist: {
-    subject: "确认你在 agentes.chat 候补名单上的位置",
+    subject: `确认你在 ${brand.name} 候补名单上的位置`,
     preheader: "点一下，你的位置就保留下来了。",
     headline: "确认你在名单上的位置",
     body: (email) =>
       email
-        ? ["我们收到请求，要把 ", { b: email }, " 加入 agentes.chat 的候补名单。"]
-        : "我们收到请求，要把这个地址加入 agentes.chat 的候补名单。",
+        ? ["我们收到请求，要把 ", { b: email }, ` 加入 ${brand.name} 的候补名单。`]
+        : `我们收到请求，要把这个地址加入 ${brand.name} 的候补名单。`,
     approve: "在这里，重要的事情都要经过人的批准才会发生。这个请求也一样。",
     button: "确认我的邮箱",
     small: "链接 48 小时内有效。不是你本人？忽略这封邮件即可。不点击链接，这个地址就不会加入名单。",
-    why: "你收到这封邮件，是因为有人在 agentes.chat 候补名单中填写了这个地址。",
+    why: `你收到这封邮件，是因为有人在 ${brand.name} 候补名单中填写了这个地址。`,
   },
   earlyAccess: {
-    subject: "你的 agentes.chat 邀请到了",
+    subject: `你的 ${brand.name} 邀请到了`,
     preheader: (days) => `请在 ${days} 天内用这个邮箱地址创建账号。`,
     headline: "你的访问权限已就绪",
-    body: (email) => [{ b: email }, " 现在可以在 agentes.chat 上创建账号和工作区了。"],
-    what: "agentes.chat 是成员和 AI 智能体一起工作的地方。",
+    body: (email) => [{ b: email }, ` 现在可以在 ${brand.name} 上创建账号和工作区了。`],
+    what: `${brand.name} 是成员和 AI 智能体一起工作的地方。`,
     button: "创建我的账号",
     small: (days) =>
       `链接 ${days} 天内有效，仅限这个地址使用。你可以用密码注册，也可以用同一地址的 Google、GitHub 或 Apple 账号注册。`,
-    why: "你收到这封邮件，是因为这个地址在 agentes.chat 的候补名单上，或者受邀加入了 agentes.chat。在你注册之前，什么都不会发生。",
+    why: `你收到这封邮件，是因为这个地址在 ${brand.name} 的候补名单上，或者受邀加入了 ${brand.name}。在你注册之前，什么都不会发生。`,
   },
   earlyAccessAllowed: {
     subject: "你现在可以创建自己的工作区了",
     preheader: "用你现有的账号登录，然后完成设置。",
     headline: "创建你自己的工作区",
-    body: (email) => ["你现在可以用现有账号 ", { b: email }, " 在 agentes.chat 上创建自己的工作区了。"],
+    body: (email) => ["你现在可以用现有账号 ", { b: email }, ` 在 ${brand.name} 上创建自己的工作区了。`],
     button: "创建我的工作区",
-    why: "你收到这封邮件，是因为这个账号获得了 agentes.chat 的抢先体验资格。",
+    why: `你收到这封邮件，是因为这个账号获得了 ${brand.name} 的抢先体验资格。`,
   },
   budget: {
     subject: {
@@ -187,14 +188,14 @@ export const words: EmailWords = {
       create: ["创建一个智能体。", "它从一开始就在这台电脑上工作。"],
     },
     button: { ai: "连接你的 AI", task: "布置第一个任务", create: "创建智能体" },
-    why: (org) => `你收到这封邮件，是因为你是 agentes.chat 上 ${org} 的所有者。关于这台电脑，只会发这一封邮件。`,
+    why: (org) => `你收到这封邮件，是因为你是 ${brand.name} 上 ${org} 的所有者。关于这台电脑，只会发这一封邮件。`,
     personal: {
       body: () =>
         "感谢耐心等待。你的智能体的电脑已经开机并设置完毕，每个智能体都有自己的用户。它昼夜不停地运行，你的智能体随时都能工作。",
       steps: {
         task: ["布置第一个任务。", "打开和你的某个智能体的对话，说出你需要什么。"],
       },
-      why: () => "你收到这封邮件，是因为 agentes.chat 上的这个工作区是你的。关于这台电脑，只会发这一封邮件。",
+      why: () => `你收到这封邮件，是因为 ${brand.name} 上的这个工作区是你的。关于这台电脑，只会发这一封邮件。`,
     },
   },
   joinRequest: {
@@ -238,7 +239,7 @@ export const words: EmailWords = {
       reason: (reason) => [{ b: "附言：" }, `“${reason}”`],
       small: "如果你觉得这是个误会，请让那里的人通过邮件邀请你。",
     },
-    why: (org) => `你收到这封邮件，是因为这个地址请求加入 agentes.chat 上的 ${org}。`,
+    why: (org) => `你收到这封邮件，是因为这个地址请求加入 ${brand.name} 上的 ${org}。`,
     personal: {
       joined: { body: (who) => `${who} 批准了你的请求。你现在已加入这个工作区。` },
       invited: { body: (who) => `${who} 批准了你加入工作区的请求。` },
@@ -247,19 +248,19 @@ export const words: EmailWords = {
         body: () => "你请求的那个人查看了你的请求，没有批准。",
         small: "如果你觉得这是个误会，请让对方通过邮件邀请你。",
       },
-      why: () => "你收到这封邮件，是因为这个地址请求加入 agentes.chat 上的一个个人工作区。",
+      why: () => `你收到这封邮件，是因为这个地址请求加入 ${brand.name} 上的一个个人工作区。`,
     },
   },
   joinCode: {
-    subject: (code) => `你的 agentes.chat 验证码：${code}`,
+    subject: (code) => `你的 ${brand.name} 验证码：${code}`,
     preheader: "在页面上输入它即可请求加入。10 分钟内有效。",
     headline: "你的验证码",
     body: (org) => ["在页面上输入这个验证码，即可请求加入 ", { b: org }, "。"],
     small: "10 分钟内有效。如果不是你本人请求，忽略这封邮件即可。",
-    why: (org) => `你收到这封邮件，是因为有人输入了这个地址，请求加入 agentes.chat 上的 ${org}。`,
+    why: (org) => `你收到这封邮件，是因为有人输入了这个地址，请求加入 ${brand.name} 上的 ${org}。`,
     personal: {
       body: () => "在页面上输入这个验证码，即可请求加入这个工作区。",
-      why: () => "你收到这封邮件，是因为有人输入了这个地址，请求加入 agentes.chat 上的一个个人工作区。",
+      why: () => `你收到这封邮件，是因为有人输入了这个地址，请求加入 ${brand.name} 上的一个个人工作区。`,
     },
   },
   deletionCode: {
@@ -271,8 +272,8 @@ export const words: EmailWords = {
       { b: org },
       "。它的智能体、对话、文件和记忆会立即被永久删除，并像新工作区一样重新开始。",
     ],
-    whyReset: (org) => `你收到这封邮件，是因为你的账号请求重置 agentes.chat 上的 ${org}。`,
-    preheader: "在 agentes.chat 中输入它来确认。10 分钟内有效。",
+    whyReset: (org) => `你收到这封邮件，是因为你的账号请求重置 ${brand.name} 上的 ${org}。`,
+    preheader: `在 ${brand.name} 中输入它来确认。10 分钟内有效。`,
     headline: "你的验证码",
     workspace: (org) => ["输入这个验证码即可删除工作区 ", { b: org }, "。它会立即对所有人变为只读，7 天后被永久删除。"],
     account: (email) => [
@@ -287,8 +288,8 @@ export const words: EmailWords = {
     ],
     noSupport:
       "验证码 10 分钟内有效，没有它什么都不会被删除。如果不是你本人操作，请不要告诉任何人，并告知这台服务器的管理人员。",
-    whyWorkspace: (org) => `你收到这封邮件，是因为你的账号请求删除 agentes.chat 上的 ${org}。`,
-    whyAccount: "你收到这封邮件，是因为你的账号请求在 agentes.chat 上删除自己。",
+    whyWorkspace: (org) => `你收到这封邮件，是因为你的账号请求删除 ${brand.name} 上的 ${org}。`,
+    whyAccount: `你收到这封邮件，是因为你的账号请求在 ${brand.name} 上删除自己。`,
     personal: {
       workspace: (org) => ["输入这个验证码即可删除你的工作区 ", { b: org }, "。它会立即变为只读，7 天后被永久删除。"],
     },
@@ -296,7 +297,7 @@ export const words: EmailWords = {
   emailChange: {
     code: {
       subject: (code) => `更改邮箱的验证码：${code}`,
-      preheader: "在 agentes.chat 中输入它来确认。10 分钟内有效。",
+      preheader: `在 ${brand.name} 中输入它来确认。10 分钟内有效。`,
       headline: "你的验证码",
       body: (email, newEmail) => ["输入这个验证码，即可把账号 ", { b: email }, " 的邮箱改为 ", { b: newEmail }, "。"],
       support: (address) => [
@@ -306,19 +307,19 @@ export const words: EmailWords = {
       ],
       noSupport:
         "验证码 10 分钟内有效，没有它邮箱不会改变。如果不是你本人操作，请不要告诉任何人，并告知这台服务器的管理人员。",
-      why: "你收到这封邮件，是因为你的账号请求在 agentes.chat 上更改邮箱。",
+      why: `你收到这封邮件，是因为你的账号请求在 ${brand.name} 上更改邮箱。`,
     },
     link: {
-      subject: "确认你在 agentes.chat 的新邮箱",
+      subject: `确认你在 ${brand.name} 的新邮箱`,
       preheader: "点一下，以后就用这个地址登录。链接一小时内有效。",
       headline: "确认你的新邮箱",
       body: "只差一步：确认这个地址属于你。之后你的账号就用它登录。",
       button: "确认新邮箱",
       small: "链接一小时内有效。如果不是你请求的，可以忽略这封邮件。",
-      why: "你收到这封邮件，是因为有人请求把这个地址用于一个 agentes.chat 账号。",
+      why: `你收到这封邮件，是因为有人请求把这个地址用于一个 ${brand.name} 账号。`,
     },
     changed: {
-      subject: "你的 agentes.chat 账号邮箱已更改",
+      subject: `你的 ${brand.name} 账号邮箱已更改`,
       preheader: "如果不是你本人操作，7 天内可以把这个地址改回来。",
       headline: "你的邮箱已更改",
       body: (email, newEmail) => ["账号 ", { b: email }, " 现在用 ", { b: newEmail }, " 登录。"],
@@ -326,7 +327,7 @@ export const words: EmailWords = {
         "不是你本人操作？请在 7 天内按下按钮。我们会改回这个地址，退出所有会话，断开 AI 应用的连接，并让此后添加的登录方式失效。密码也会被清除，下一个密码可通过“忘记密码”设置。",
       button: "不是我",
       small: "如果是你本人操作，无需任何处理。",
-      why: "你收到这封邮件，是因为这个地址曾是一个 agentes.chat 账号的邮箱。",
+      why: `你收到这封邮件，是因为这个地址曾是一个 ${brand.name} 账号的邮箱。`,
     },
   },
   deleting: {
@@ -342,10 +343,10 @@ export const words: EmailWords = {
     owner: "改变主意了？在那之前恢复它。",
     button: "恢复工作区",
     member: "如果这是误操作，请让所有者恢复它。",
-    why: (org) => `你收到这封邮件，是因为你在 agentes.chat 上的 ${org} 中。`,
+    why: (org) => `你收到这封邮件，是因为你在 ${brand.name} 上的 ${org} 中。`,
     personal: {
       member: "如果这是误操作，请让删除它的人恢复它。",
-      why: () => "你收到这封邮件，是因为你在 agentes.chat 上的这个工作区中。",
+      why: () => `你收到这封邮件，是因为你在 ${brand.name} 上的这个工作区中。`,
     },
   },
   restored: {
@@ -354,26 +355,26 @@ export const words: EmailWords = {
     headline: "工作区已恢复",
     body: (by, org) => [{ b: by }, " 恢复了 ", { b: org }, "，现在可以正常使用了。"],
     button: "打开工作区",
-    why: (org) => `你收到这封邮件，是因为你在 agentes.chat 上的 ${org} 中。`,
+    why: (org) => `你收到这封邮件，是因为你在 ${brand.name} 上的 ${org} 中。`,
     personal: {
-      why: () => "你收到这封邮件，是因为你在 agentes.chat 上的这个工作区中。",
+      why: () => `你收到这封邮件，是因为你在 ${brand.name} 上的这个工作区中。`,
     },
   },
   appConnected: {
-    subject: "有应用连接到了你的 agentes.chat 账号",
+    subject: `有应用连接到了你的 ${brand.name} 账号`,
     preheader: "它可以在一个工作区中以你的身份查看任务、给智能体发送任务。",
     headline: "有应用连接了",
     body: (app, org) => [{ b: app }, " 现在可以访问你在 ", { b: org }, " 的账号。"],
     note: "不是你连接的？请立即断开它，并修改密码。",
     button: "查看已连接的应用",
-    why: (org) => `你收到这封邮件，是因为有应用连接到了你在 agentes.chat 上 ${org} 的账号。`,
+    why: (org) => `你收到这封邮件，是因为有应用连接到了你在 ${brand.name} 上 ${org} 的账号。`,
     personal: {
       body: (app) => [{ b: app }, " 现在可以访问你在个人工作区中的账号。"],
-      why: () => "你收到这封邮件，是因为有应用连接到了你在 agentes.chat 个人工作区中的账号。",
+      why: () => `你收到这封邮件，是因为有应用连接到了你在 ${brand.name} 个人工作区中的账号。`,
     },
   },
   accountDeleting: {
-    subject: (day) => `你的 agentes.chat 账号将于 ${day} 删除`,
+    subject: (day) => `你的 ${brand.name} 账号将于 ${day} 删除`,
     preheader: "你有 7 天时间改变主意。",
     headline: "你的账号正在删除",
     body: (email, day, time) => [
@@ -384,17 +385,17 @@ export const words: EmailWords = {
     closes: (_count, names) => ["只有你一人的工作区现已关闭，并在同一天删除：", ...names, "。"],
     undo: "改变主意了？在那之前登录并点击“恢复”。",
     button: "登录并恢复",
-    why: "你收到这封邮件，是因为这个地址在 agentes.chat 上有一个账号。",
+    why: `你收到这封邮件，是因为这个地址在 ${brand.name} 上有一个账号。`,
   },
   accountDeleted: {
-    subject: "你的 agentes.chat 账号已删除",
+    subject: `你的 ${brand.name} 账号已删除`,
     preheader: "它已在所有设备上退出登录，无法再次登录。",
     headline: "你的账号已删除",
     body: (email) => ["我们删除了账号 ", { b: email }, "。"],
     closes: (_count, day, names) => [`只有你一人的工作区已关闭，将于 ${day} 被永久删除：`, ...names, "。"],
     support: (address) => ["如果不是你本人操作，请写信至 ", { mail: address }, "。"],
     noSupport: "如果不是你本人操作，请告知这台服务器的管理人员。",
-    why: "你收到这封邮件，是因为这个地址在 agentes.chat 上有一个账号。",
+    why: `你收到这封邮件，是因为这个地址在 ${brand.name} 上有一个账号。`,
   },
   autonomy: {
     subject: (day, stalls, noise) => `${day} 的智能体：${stalls} 次卡住，${noise} 次空转`,
@@ -500,27 +501,27 @@ export const words: EmailWords = {
   },
   planWaiting: {
     subject: "你的团队正在等待",
-    preheader: "你的工作区已就绪。还需要一个 agentes.chat 套餐才能开始。",
+    preheader: `你的工作区已就绪。还需要一个 ${brand.name} 套餐才能开始。`,
     headline: "你的团队正在等待",
     body: (agents, channels, routines) => {
       const a = `${agents} 个智能体`;
       const c = `${channels} 个频道`;
       const r = `${routines} 个例行任务`;
       return routines > 0
-        ? `${a}、${c}和${r}已就绪。还需要一个 agentes.chat 套餐才能开始。`
-        : `${a}和${c}已就绪。还需要一个 agentes.chat 套餐才能开始。`;
+        ? `${a}、${c}和${r}已就绪。还需要一个 ${brand.name} 套餐才能开始。`
+        : `${a}和${c}已就绪。还需要一个 ${brand.name} 套餐才能开始。`;
     },
-    button: "查看 agentes.chat 套餐",
-    why: (org) => `你收到这封邮件，是因为你在 agentes.chat 上管理 ${org}。此类提醒只发送两次。`,
+    button: `查看 ${brand.name} 套餐`,
+    why: (org) => `你收到这封邮件，是因为你在 ${brand.name} 上管理 ${org}。此类提醒只发送两次。`,
     personal: {
       subject: "你的智能体正在等待",
       headline: "你的智能体正在等待",
       body: (agents, _channels, routines) => {
         const a = `${agents} 个智能体`;
         const r = `${routines} 个例行任务`;
-        return `${routines > 0 ? `${a}和${r}` : a}已就绪。只差一个 agentes.chat 套餐了。`;
+        return `${routines > 0 ? `${a}和${r}` : a}已就绪。只差一个 ${brand.name} 套餐了。`;
       },
-      why: () => "你收到这封邮件，是因为 agentes.chat 上的这个工作区是你的。此类提醒只发送两次。",
+      why: () => `你收到这封邮件，是因为 ${brand.name} 上的这个工作区是你的。此类提醒只发送两次。`,
     },
     picked: {
       first: {
@@ -566,7 +567,7 @@ export const words: EmailWords = {
     },
   },
   githubLinked: {
-    subject: "一个 GitHub 账号已关联到你的 agentes.chat 账号",
+    subject: `一个 GitHub 账号已关联到你的 ${brand.name} 账号`,
     preheader: "如果不是你本人操作，7 天内可以解除关联。",
     headline: "一个 GitHub 账号已关联",
     body: (login, day, time) => [
@@ -577,31 +578,31 @@ export const words: EmailWords = {
     notYou: "不是你本人？请在 7 天内点按钮。该 GitHub 账号会被解除关联，你账号的所有会话都会退出登录。",
     button: "不是我",
     small: "如果是你本人操作，无需任何处理。",
-    why: "你收到这封邮件，是因为有一个 GitHub 账号关联到了你的 agentes.chat 账号。",
+    why: `你收到这封邮件，是因为有一个 GitHub 账号关联到了你的 ${brand.name} 账号。`,
   },
   surface: {
     linked: {
-      subject: (surface) => `${surface} 已关联到你的 agentes.chat 账号`,
+      subject: (surface) => `${surface} 已关联到你的 ${brand.name} 账号`,
       preheader: "你的助手现在会在那里回复你。如果不是你，请解除关联。",
       headline: (surface) => `${surface} 已关联`,
       body: (surface, display, org) => [{ b: display }, `（${surface}）现在可以和你在 `, { b: org }, " 的助手对话。"],
       notYou: "不是你？请解除关联。来自那里的消息会立即不再进入你的账号。",
       button: "解除关联",
       small: "如果是你本人，无需任何操作。你可以随时在设置中解除关联。",
-      why: (surface) => `你收到这封邮件，是因为 ${surface} 关联到了你的 agentes.chat 账号。`,
+      why: (surface) => `你收到这封邮件，是因为 ${surface} 关联到了你的 ${brand.name} 账号。`,
       picture: "你的助手，现在也在你的手机上",
     },
     unlinked: {
-      subject: (surface) => `${surface} 已与你的 agentes.chat 账号解除关联`,
+      subject: (surface) => `${surface} 已与你的 ${brand.name} 账号解除关联`,
       preheader: "对方的身份已变更。如果是你，请在设置中重新关联。",
       headline: (surface) => `${surface} 已解除关联`,
       body: (surface, display) => [{ b: display }, `（${surface}）因身份变更已解除关联。`],
       small: "如果是你，请在设置中重新关联。",
-      why: (surface) => `你收到这封邮件，是因为 ${surface} 曾关联到你的 agentes.chat 账号。`,
+      why: (surface) => `你收到这封邮件，是因为 ${surface} 曾关联到你的 ${brand.name} 账号。`,
       picture: "你的助手，已不在你的手机上",
     },
     request: {
-      subject: (surface) => `有人请求把 ${surface} 关联到你的 agentes.chat 账号`,
+      subject: (surface) => `有人请求把 ${surface} 关联到你的 ${brand.name} 账号`,
       preheader: "只有刚刚是你本人发起的请求，才在应用里确认。",
       headline: (surface) => `要把 ${surface} 关联到你的账号吗？`,
       body: (surface, display) => [{ b: display }, `（${surface}）请求以你的身份和你的助手对话。`],
@@ -609,7 +610,7 @@ export const words: EmailWords = {
         `只有当这是你本人，并且你此刻正在使用 ${surface} 时才确认。那边的聊天里会显示两位数字。在应用里输入这两位数字即可关联。`,
       button: "打开应用确认",
       small: "此请求 10 分钟内有效，只能尝试一次。如果不是你本人操作，请忽略这封邮件。不会关联任何内容。",
-      why: (surface) => `你收到这封邮件，是因为有人在 ${surface} 上请求关联你的 agentes.chat 账号。`,
+      why: (surface) => `你收到这封邮件，是因为有人在 ${surface} 上请求关联你的 ${brand.name} 账号。`,
     },
     shared: {
       subject: (surface) => `你的 ${surface} 又关联了一个账号`,
@@ -617,27 +618,27 @@ export const words: EmailWords = {
       headline: (surface) => `你的 ${surface} 上多了一个账号`,
       body: (surface, display) => [
         { b: display },
-        `（${surface}）可以和你的助手对话，刚刚又关联到了另一个 agentes.chat 账号。从那里发消息的人可以选择和哪个账号对话。`,
+        `（${surface}）可以和你的助手对话，刚刚又关联到了另一个 ${brand.name} 账号。从那里发消息的人可以选择和哪个账号对话。`,
       ],
       notYou: "不是你？请解除你的关联。来自那里的消息会立即不再进入你的账号。",
       button: "解除我的关联",
       small: "如果是你本人，无需任何操作。你的关联照常可用。",
-      why: (surface) => `你收到这封邮件，是因为 ${surface} 已关联到你的 agentes.chat 账号。`,
+      why: (surface) => `你收到这封邮件，是因为 ${surface} 已关联到你的 ${brand.name} 账号。`,
     },
     code: {
       preheader: "在聊天里输入它即可创建账号。10 分钟内有效。",
       body: (surface, display) => [
         { b: display },
-        `（${surface}）请求用这个地址创建 agentes.chat 账号。如果是你本人，请在那边的聊天里输入这个验证码。`,
+        `（${surface}）请求用这个地址创建 ${brand.name} 账号。如果是你本人，请在那边的聊天里输入这个验证码。`,
       ],
       onlyYou: "不是你？不要把这个验证码告诉任何人。谁输入它，谁就会得到一个使用你地址的账号。",
       small: "10 分钟内有效。如果不是你本人操作，请忽略这封邮件。不会创建任何账号。",
-      why: (surface) => `你收到这封邮件，是因为有人在 ${surface} 上输入了这个地址来创建 agentes.chat 账号。`,
+      why: (surface) => `你收到这封邮件，是因为有人在 ${surface} 上输入了这个地址来创建 ${brand.name} 账号。`,
     },
   },
   supportReply: {
     subject: "你的求助有了回复",
-    preheader: "关于你在 agentes.chat 上请求的帮助。",
+    preheader: `关于你在 ${brand.name} 上请求的帮助。`,
     headline: "你的求助有了回复",
     answers: {
       received: "我们已收到你的请求，正在查看。",
@@ -646,9 +647,9 @@ export const words: EmailWords = {
       handed_over: "现在已有专人接手你的请求，并会回复你。",
     },
     from: (host) =>
-      host ? ["由 ", { nobr: host }, " 上 agentes.chat 服务器的管理人员回复。"] : "由 agentes.chat 回复。",
+      host ? ["由 ", { nobr: host }, ` 上 ${brand.name} 服务器的管理人员回复。`] : `由 ${brand.name} 回复。`,
     ai: "这条回复由 AI 助手撰写。",
     reply: (address) => ["如需回复，请写信至 ", { mail: address }, "。"],
-    why: "你收到这封邮件，是因为你在 agentes.chat 上请求了帮助。",
+    why: `你收到这封邮件，是因为你在 ${brand.name} 上请求了帮助。`,
   },
 };

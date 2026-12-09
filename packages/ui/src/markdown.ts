@@ -292,6 +292,70 @@ export const MENTION = new RegExp(
   "giu",
 );
 
+/** A quote's words: no mark of their own, not starting or ending with a space. */
+export const QUOTED_WORDS = String.raw`[^"“”\s](?:[^"“”]*[^"“”\s])?`;
+const WHOLE = new RegExp(String.raw`^\s*(?:"(${QUOTED_WORDS})"|“(${QUOTED_WORDS})”)([.!?…]?)\s*$`);
+
+/**
+ * The words of a paragraph that is one quotation and nothing else (`"…"` or `“…”`, maybe with the sentence's last
+ * mark after it), without its marks; null for anything else, a paragraph with two quotes in it among them.
+ */
+export function wholeQuote(text: string): string | null {
+  const m = WHOLE.exec(text);
+  if (!m) return null;
+  return `${m[1] ?? m[2] ?? ""}${m[3] ?? ""}`;
+}
+
+/** Long messages still render, but their @words cannot trigger delivery or runs. */
+export const MAX_ACTIVE_MENTION_MARKDOWN = 8_192;
+
+/** Shared mention boundaries for a visible, unformatted text span. */
+export function* mentionTokens(text: string): IterableIterator<RegExpMatchArray> {
+  for (const match of text.matchAll(MENTION)) {
+    const end = (match.index ?? 0) + match[0].length;
+    if (!/^(?:\/|\.[\p{L}\p{N}]|[\p{L}\p{M}\p{N}])/u.test(text.slice(end, end + 3))) yield match;
+  }
+}
+
+/** A chat message's active @tokens. Blocks and inline spans follow the renderer, with quotations and links inert. */
+export function renderedMentionHandles(source: string): string[] {
+  if (source.length > MAX_ACTIVE_MENTION_MARKDOWN || !source.includes("@")) return [];
+  const found = new Set<string>();
+  const plain = (text: string) => {
+    for (const match of mentionTokens(text)) if (match[2]) found.add(match[2].toLowerCase());
+  };
+  const inline = (text: string) => {
+    let rest = text;
+    while (rest) {
+      const token = rest.match(INLINE);
+      if (token?.index === undefined) {
+        plain(rest);
+        break;
+      }
+      plain(rest.slice(0, token.index));
+      if (token[2] || token[7]) inline(token[0].slice(2, -2));
+      else if (token[3]) inline(token[0].slice(1, -1));
+      rest = rest.slice(token.index + token[0].length);
+    }
+  };
+  const blocks = (body: string) => {
+    for (const block of parseMarkdown(body, { breaks: true, details: true })) {
+      if (block.type === "heading" || (block.type === "paragraph" && wholeQuote(block.text) === null))
+        inline(block.text);
+      else if (block.type === "list") block.items.forEach(inline);
+      else if (block.type === "table") {
+        block.header.forEach(inline);
+        for (const row of block.rows) row.forEach(inline);
+      } else if (block.type === "details") {
+        inline(block.summary);
+        blocks(block.body);
+      }
+    }
+  };
+  blocks(source);
+  return [...found];
+}
+
 /** The first of `agents` a text @mentions, ignoring case as the backend does; undefined when it names none of them. */
 export function firstMentioned<A extends { handle: string }>(text: string, agents: readonly A[]): A | undefined {
   for (const m of text.matchAll(MENTION)) {

@@ -103,7 +103,7 @@ describe("connectors the agent can't use yet", () => {
     await post("@dev consegue ver o himetrica?");
     await drainOutbox(f.db, handlers);
     const prompt = systemText(f.provider.calls.at(-1)?.request.system ?? "");
-    expect(prompt).toContain("Organization connectors you can't use yet:");
+    expect(prompt).toContain("Organization connectors you can't use yet (about you only");
     expect(prompt).toContain("- himetrica: connected, waiting for an admin to classify the tools");
     expect(prompt).toContain("- GitHub: connected, but the tools were not enabled for you");
     expect(prompt).toContain("Never say the connector doesn't exist.");

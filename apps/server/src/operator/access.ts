@@ -134,7 +134,7 @@ export function registerOperatorAccess(api: OpenAPIHono, { db, config, emails }:
       tags,
       summary: "Open sign-up to everyone, or back to invitation only",
       description:
-        "Takes effect at once, with no restart. Setting the current mode changes nothing. On agentes.chat Cloud, while it is `invite`, only the accounts early access allowed make workspaces, as many as they like; `open` lets every account make workspaces, each with its own computer. Refused (409 `signup.host_computer`) to open while this server is its agents' computer (`HOST_COMPUTER_TOKEN`).",
+        "Takes effect at once, with no restart. Setting the current mode changes nothing. On agentes.chat Cloud, while it is `invite`, only the accounts early access allowed make workspaces, as many as they like; `open` lets every account make workspaces, each with its own computer. With `WORKSPACE_CREATION=owner`, the pinned owner and accounts allowed by early access with a confirmed address can create workspaces in either sign-up mode. Refused (409 `signup.host_computer`) to open while this server is its agents' computer (`HOST_COMPUTER_TOKEN`).",
       request: { body: body(z.object({ mode: z.enum(SIGNUP_MODES) })) },
       responses: {
         200: json(Signup),
@@ -357,7 +357,7 @@ export function registerOperatorAccess(api: OpenAPIHono, { db, config, emails }:
       tags,
       summary: "Revoke an invitation",
       description:
-        "Its link stops working, and its account can make no more workspaces while sign-up is by invitation. The workspaces it made stay. Revoking again answers the same.",
+        "Its link stops working, and its account can make no more workspaces while sign-up is by invitation on agentes.chat Cloud or `WORKSPACE_CREATION=owner` requires the allowance. The workspaces it made stay. Revoking again answers the same.",
       request: { params: InvitationParams },
       responses: {
         200: json(z.object({ invitation: Invitation }).openapi("OperatorInvitationRevoke")),

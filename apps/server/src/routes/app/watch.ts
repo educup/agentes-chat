@@ -14,6 +14,9 @@ import { type AppDeps, createAppRouter, errors, json, requireSession, security }
 const Look = z.object({
   color: z.string().openapi({ description: 'A preset ("sky", "violet"…) or a custom "#rrggbb".' }),
   eyes: z.string().openapi({ description: 'Its eye style ("round", "dots", "wide", "happy", "sleepy").' }),
+  accessory: z
+    .string()
+    .openapi({ description: 'What it wears ("none", "hat", "crown"…); a build that doesn\'t draw one shows none.' }),
 });
 
 const WatchItem = z
@@ -118,6 +121,10 @@ const WatchMessage = z
       photo: Photo,
     }),
     mine: z.boolean(),
+    clientId: z
+      .string()
+      .nullable()
+      .openapi({ description: "Yours: the id it was sent with (a voice message sent from the watch is found by it)." }),
     text: z.string().openapi({ description: "Its words in markdown, cut at a length a wrist reads." }),
     media: Media,
     files: z.number(),

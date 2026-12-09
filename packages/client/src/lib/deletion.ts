@@ -289,5 +289,7 @@ export function accountDeletionLines(
     lines.push({ kind: "plan", text: t("deleteAccount.plan") });
   lines.push({ kind: "messages", text: t("deleteAccount.messages") });
   if (plan.serverOwner && !cloud) lines.push({ kind: "serverOwner", text: t("deleteAccount.serverOwner") });
+  if (plan.workspaceCreationRestricted)
+    lines.push({ kind: "serverOwner", text: t("deleteAccount.workspaceCreationRestricted") });
   return lines;
 }

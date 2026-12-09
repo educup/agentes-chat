@@ -272,7 +272,7 @@ test("a restore that fails leaves no database behind", async () => {
 }, 60_000);
 
 test("telemetry prints the next usage report, sends nothing, and waits while the server runs", async () => {
-  const report = await command(["telemetry"]);
+  const report = await command(["telemetry"], data, { TELEMETRY: "on" });
   expect(report.code).toBe(0);
   expect(JSON.parse(report.out)).toMatchObject({
     report: 1,
@@ -280,9 +280,10 @@ test("telemetry prints the next usage report, sends nothing, and waits while the
     install: "native",
     people: { total: 1 },
   });
-  expect(report.err).toContain("TELEMETRY=off");
+  expect(report.err).toBe("Usage reporting is disabled in the EducUp fork. This report stays local.\n");
   const off = await command(["telemetry"], data, { TELEMETRY: "off" });
-  expect(off.err).toContain("Off (TELEMETRY=off)");
+  expect(off.code).toBe(0);
+  expect(off.err).toBe(report.err);
   const server = start();
   await healthy();
   expect((await command(["telemetry"])).code).toBe(3);

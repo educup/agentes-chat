@@ -225,21 +225,7 @@ export function excerpt(text: string, max: number, lines = 3) {
   return `${(space > 0 ? cut.slice(0, space) : cut).replace(/[\s,;:]+$/, "")}…`;
 }
 
-/** A name as a person types it to confirm: NFKC, without Unicode format characters (Cf), spaces collapsed, lower case. */
-const typedForm = (value: string) =>
-  value
-    .normalize("NFKC")
-    .replace(/\p{Cf}/gu, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .toLowerCase();
-
-/**
- * Whether what someone typed to confirm a permanent step is `name` (deleting a workspace or an agent): case, extra
- * spaces and width forms aside, pasted text works, and invisible characters put in the name can't make it untypeable,
- * so a name that is only those needs nothing typed.
- */
-export const matchesName = (typed: string, name: string) => typedForm(typed) === typedForm(name);
+export { matchesName } from "@agenteschat/tokens/names";
 
 /** Text made safe inside HTML, as text or as an attribute value (quoted either way). */
 export const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);

@@ -167,6 +167,21 @@ the app.
   once, and what asks a person there asks them (ADR 0226, amended 2026-12-07, which replaced the wider refusals this
   section first had: anything needing a person's approval, tools that send, delete or pay, tools about roles, budgets
   or money, routines that post elsewhere, and work that runs apart from the turn).
+- Setting things up by words (amended 2026-12-08): on the surface's own turn, `propose_agent`, `propose_team`,
+  `offer_invites`, `offer_install_skill` and `propose_member_changes` are not refused. When the person asked in their
+  own words (`askedFor`), each makes it at once as that person, through the function the card's button calls and under
+  their rights: the proposal's "Criar", "Criar o time", the invite card's send (the app's invite rules), the install
+  dialog's import, the people card's roles. A card it posts as the record of that carries `meta.doneOnSurface` and is
+  neither sent to the surface nor notified. Each gets an Undo receipt (`workspace.changed` with `create_agent`,
+  `create_team` or `invite_people`, or `skill.created`). The reply says what was done and that replying "undo" within
+  the receipts' window takes it back, and `undo_last_change` (the right hand's, where a surface is on) undoes the
+  newest such reply's receipts, or the quoted one's, as "Desfazer tudo" does. Ownership and removal stay with the
+  People screen's own confirmation. An agent asked or told by the turn still answers in words. Invitations sent this way count
+  toward the turn's `MAX_ACTIONS_PER_RUN`, as `workspace_action`'s changes do. When the check of their words can only
+  run on the plan this turn holds (`askedFor` "busy"), asking them again would wait on it again: an agent's, a team's,
+  an invitation's or a skill's card goes as in the app and reaches them as a link, and people's roles wait for the
+  turn to end, as in the app. An invitation the app refuses them goes to whoever may invite, as "Pedir a quem
+  pode" does.
 - A forwarded message steered into a running turn makes that run one that read outside content (ADR 0117), as it
   would if it had started the run.
 - The right hand deciding cards for the person (ADR 0139) never acts on a surface conversation: every one is with the
@@ -455,6 +470,28 @@ of a message from the surface, in its `meta.via.inboundId`.
   way to show it as theirs.
 - What the agent reads: on a surface turn, the turn's line says a reaction it adds with `react` to the person's message
   from the surface shows there too (§6).
+
+### 15. Questions answered with a tap
+A question with a few options goes out as options to tap, and the tap is the person's own answer, as in the app.
+Nothing new is stored.
+- What counts (`surfaces/questions.ts`): an `ask_user` question with choices, a choice card of one question
+  (`ask_choices`), a vote (`start_poll`) and an event proposal (`propose_event`), with 2 to 10 options, still open, and
+  for this person (the question's addressee or anyone, the event's requester, one who has not voted). `ask_choices` and
+  `start_poll` are no longer refused on a surface turn. A choice card of several questions is not one: it goes as any
+  card, and the turn's line asks the model for one question at a time. Nor is a vote that takes several options: a tap
+  is one option, which would replace the person's earlier ones.
+- Listed on the reply as `question { id, title, options[{ id, title }] }`. `id` is the message that asks, so an answer
+  is checked against the delivery that carried it. An event's `title` is the card's line in the person's language with
+  its start and end in their zone and who it invites, as the app's card shows them, and its options are the app's own
+  two buttons, `confirm` and `dismiss`. The other options' ids are their places, `0` to `9`. An event proposal's
+  `text` is that line too, as an approval's is.
+- `POST /questions/{questionId}/answer { externalId, option }`: only for a question listed to one of the sender's links
+  in a delivery not reported unsent nor fallen back to the app, answered as that link's account by the app's own call
+  (`answerQuestion`, `answerChoices`, `votePoll`, `confirmCalendarProposal`, `dismissCalendarProposal`) with its checks,
+  20 a minute a person. A tapped choice card's reply carries the surface's `via` as typed words do, so the run it
+  starts answers on the surface (§3). `already_answered` and `closed` change nothing. Anything else is `surface.question_gone`, one
+  answer for each case.
+- Typed words still answer as before: they are the person's message (§3).
 
 ### Later
 What a surface may send first, and a confirmation for sensitive acts, are later decisions, each with its own ADR. ADR 0226 settled the confirmation: there is none of its own. A surface turn follows the app's approval rules, and a few simple approvals the person may decide are decided on the surface with two buttons, the rest in the app. The first thing a surface sends first is the unread nudge, ADR 0234. The second is what the right hand posts by itself while the person's conversation is on the surface (§4). The third is a message a teammate asked the right hand, in so many words, to send there (§13).

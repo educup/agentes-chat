@@ -259,6 +259,28 @@ describe("Tool Gateway", () => {
     expect(gh.executed).toEqual([]);
   });
 
+  test("an approval closed after its chat sources changed cannot be executed from a stale copy", async () => {
+    f = await setup();
+    const gh = fakeGithub();
+    const tools = createToolGateway({ sources: [gh.source] });
+    const ctx = await ctxOf(f);
+    await grantScopes(f.db, f.org.id, f.agent.id, ALL_GITHUB_SCOPES);
+    const requested = await tools.invoke(ctx, {
+      toolUseId: "tu_closed",
+      name: "github_merge_pr",
+      input: { repo: "acme/app", pr: 42, why: WHY },
+    });
+    if (requested.type !== "approval") throw new Error("expected an approval");
+    const approved = { ...requested.approval, status: "approved" as const };
+    const result = { isError: true, content: "The chat sources changed.", notRunReason: "chat_sources_unavailable" };
+    await f.db.update(schema.approvals).set({ status: "approved", result }).where(eq(schema.approvals.id, approved.id));
+
+    expect(await tools.executeApproved(ctx, approved)).toEqual(result);
+    expect(gh.executed).toEqual([]);
+    const [stored] = await f.db.select().from(schema.approvals).where(eq(schema.approvals.id, approved.id));
+    expect(stored).toMatchObject({ executedAt: null, result });
+  });
+
   test("scope revoked while waiting: the approved action does not run", async () => {
     f = await setup();
     const gh = fakeGithub();

@@ -990,6 +990,21 @@ export const helpIt: Partial<Record<HelpSlug, HelpDocument>> = {
         ],
       },
       {
+        id: "manual",
+        heading: "Configurazione manuale, autenticazione del webhook e risvegli di prova",
+        blocks: [
+          "**Manuale / generico** va bene per qualsiasi client MCP o ricevitore di webhook. Mostra l'indirizzo `/mcp`, come accede l'agente (OAuth come l'agente, o il suo token) e il JSON Schema del risveglio su `/api/external-agents/wake.schema.json`. Un webhook invia il JSON predefinito del risveglio, oppure un corpo suo con `{{agent}}`, `{{wake_id}}`, `{{message_id}}`, `{{snippet}}`, `{{mcp_url}}`, `{{instructions}}` dentro le sue stringhe JSON.",
+          {
+            list: [
+              "**Chiave Bearer**: la chiave che incolli viene inviata come `Authorization: Bearer`.",
+              "**Firmato (Standard Webhooks)**: agentes.chat crea un segreto `whsec_`, mostrato una volta, e firma ogni richiesta con `webhook-id`, `webhook-timestamp` e `webhook-signature`. Un nuovo segreto firma accanto al vecchio per 24 ore.",
+              "**Intestazione personalizzata**: un valore che incolli, inviato con un nome di intestazione tuo.",
+            ],
+          },
+          "Una chiave o un segreto vale solo per l'origine dell'indirizzo, la modalità e l'intestazione per cui è stato dato: spostare il webhook su un'altra origine o modalità ne chiede uno nuovo. **Invia risveglio di prova**, nel menu dell'agente, invia un risveglio di esempio segnato `test: true` tramite il webhook e ogni iscrizione agli eventi MCP, al massimo 5 al minuto, e mostra come l'ha ricevuto ciascuno.",
+        ],
+      },
+      {
         id: "tools",
         heading: "Cosa può fare",
         blocks: [

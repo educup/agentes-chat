@@ -5,6 +5,7 @@ import { POSTGRES_MARK } from "@agenteschat/client/lib/databases";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { MAIL_BRANDS, type MailChoice } from "@agenteschat/client/lib/mail";
 import { can } from "@agenteschat/client/lib/permissions";
+import { PLUGIN_OTHER, pluginCapabilities } from "@agenteschat/client/lib/plugins";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { connectorDescription, connectorName, scopeText } from "@agenteschat/client/lib/scopes";
 import {
@@ -143,20 +144,6 @@ function capabilities(t: TFunction, exists: (key: string) => boolean, id: string
   }
   return (def?.scopes ?? []).map((s) => ({ text: scopeText(t, s).label, asks: s.sensitive }));
 }
-
-/** A plugin's capability lines (`plugins.<id>.can`): "1", "2", "3", and "ask" for what always asks approval. */
-function pluginCapabilities(t: TFunction, exists: (key: string) => boolean, id: PluginId) {
-  const tt = t as unknown as (key: string) => string;
-  const base = `plugins.${pluginWords(id)}.can`;
-  const lines = (["1", "2", "3"] as const)
-    .filter((n) => exists(`${base}.${n}`))
-    .map((n) => ({ text: tt(`${base}.${n}`), asks: false }));
-  if (exists(`${base}.ask`)) lines.push({ text: tt(`${base}.ask`), asks: true });
-  return lines;
-}
-
-/** The store's other way to a plugin's service: the official app, or the connector with its use included. */
-const PLUGIN_OTHER: Partial<Record<PluginId, string>> = { whatsapp: "whatsapp", "x-api": "x" };
 
 /**
  * Suggestions, in order: the tools a team reaches for every day (social, errors, docs, product, code, design, mail).

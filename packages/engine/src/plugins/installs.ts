@@ -94,6 +94,19 @@ export interface PluginDeps {
 /** Where the X sign-in comes back to: the address the person registers in their X app. */
 export const xCallbackUrl = (publicUrl: string) => `${publicUrl.replace(/\/$/, "")}/api/app/plugins/x-api/callback`;
 
+/**
+ * The phone app's link (its scheme in apps/mobile/app.config.ts) that X's return goes on to when the phone app opened
+ * the sign-in page: its browser has no session of ours, so the app finishes with its own (`POST …/plugins/x-api/return`,
+ * the state still bound to who started it), as a connector's OAuth does (`connectors/oauth-return.ts`).
+ */
+export const X_APP_RETURN = "agenteschat://connectors/plugin-return";
+
+/** The phone app's link with what X sent back (`search`: the query, `?state=…&code=…` or `?error=…`). */
+export function xAppReturnUrl(search: string): string {
+  const query = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search).toString();
+  return query ? `${X_APP_RETURN}?${query}` : X_APP_RETURN;
+}
+
 /** The steps a person does, filled in before the install starts. */
 const INPUT_STEPS = new Set<PluginStep>(["keys", "file", "token"]);
 /** The steps the server drives, in the recipe's order. */
@@ -304,6 +317,8 @@ export async function installPlugin(
   actorId: string,
   orgId: string,
   input: PluginInstallInput,
+  /** `app`: the phone app installs it, so a sign-in page it opens comes back to the app (`X_APP_RETURN`). */
+  opts: { app?: boolean } = {},
 ): Promise<PluginInstallView> {
   const { db } = deps;
   if (!isPluginId(input.plugin)) throw new ValidationError("Unknown plugin", "plugin.unknown");
@@ -418,7 +433,11 @@ export async function installPlugin(
     machineId,
     status: "installing",
     step: steps[0] ?? "check",
-    detail: { keys: keyNames, ...(phone ? { phone } : {}) } as Record<string, unknown>,
+    detail: {
+      keys: keyNames,
+      ...(phone ? { phone } : {}),
+      ...(opts.app ? { app: true } : {}),
+    } as Record<string, unknown>,
     account: null,
     error: null,
     connectionId: null,
@@ -1061,6 +1080,8 @@ export async function restartPluginSignIn(
   orgId: string,
   id: string,
   input: { phone?: string } = {},
+  /** `app`: asked from the phone app, so the new sign-in page comes back to the app (`X_APP_RETURN`). */
+  opts: { app?: boolean } = {},
 ): Promise<PluginInstallView> {
   await requirePermission(deps.db, actorId, orgId, "read");
   const row = await rowOf(deps.db, orgId, id);
@@ -1072,8 +1093,8 @@ export async function restartPluginSignIn(
   if (input.phone !== undefined && phone && (phone.length < 8 || phone.length > 15)) {
     throw new ValidationError("That phone number doesn't look right", "plugin.phone_wrong");
   }
-  const { phone: _old, askedAt: _asked, ...rest } = stripLogin(row.detail);
-  const detail = { ...rest, ...(phone ? { phone } : {}) };
+  const { phone: _old, askedAt: _asked, app: _app, ...rest } = stripLogin(row.detail);
+  const detail = { ...rest, ...(phone ? { phone } : {}), ...(opts.app ? { app: true } : {}) };
   const [next] = await deps.db
     .update(agentPlugins)
     .set({ detail, updatedAt: nowOf(deps), leaseUntil: null })
@@ -1082,6 +1103,32 @@ export async function restartPluginSignIn(
   await publishPluginsChanged(deps.pubsub, orgId);
   void drivePlugin(deps, row.id);
   return (await viewsOf(deps.db, [next ?? row]))[0] as PluginInstallView;
+}
+
+/** The X sign-in waiting on this `state`, when it waits on that step. */
+async function waitingXSignIn(db: Database, state: string | undefined): Promise<Row | null> {
+  if (!state || state.length > 500) return null;
+  const [row] = await db
+    .select()
+    .from(agentPlugins)
+    .where(
+      and(
+        eq(agentPlugins.plugin, "x-api"),
+        eq(agentPlugins.status, "waiting"),
+        eq(agentPlugins.step, "signIn"),
+        sql`${agentPlugins.detail}->>'state' = ${state}`,
+      ),
+    );
+  return row ?? null;
+}
+
+/**
+ * Whether the phone app opened the X sign-in page waiting on this `state` (installed or restarted from it): X's return
+ * then goes on to the app's link, whose own session finishes it (`finishXSignIn`). Says nothing else of the install.
+ */
+export async function xSignInFromApp(deps: Pick<PluginDeps, "db">, state: string | undefined): Promise<boolean> {
+  const row = await waitingXSignIn(deps.db, state);
+  return row?.detail.app === true;
 }
 
 /**
@@ -1094,18 +1141,7 @@ export async function finishXSignIn(
   actorId: string,
   query: { state?: string; code?: string; error?: string; search: string },
 ): Promise<{ orgId: string; agentId: string; id: string } | null> {
-  if (!query.state || query.state.length > 500) return null;
-  const [row] = await deps.db
-    .select()
-    .from(agentPlugins)
-    .where(
-      and(
-        eq(agentPlugins.plugin, "x-api"),
-        eq(agentPlugins.status, "waiting"),
-        eq(agentPlugins.step, "signIn"),
-        sql`${agentPlugins.detail}->>'state' = ${query.state}`,
-      ),
-    );
+  const row = await waitingXSignIn(deps.db, query.state);
   if (!row || row.installedByUserId !== actorId) return null;
   const at = { orgId: row.orgId, agentId: row.agentId, id: row.id };
   if (query.error || !query.code) {

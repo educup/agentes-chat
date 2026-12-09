@@ -14,6 +14,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
+import { brand } from "@agenteschat/i18n/brand";
 import {
   type AgentUser,
   AgentUsers,
@@ -1019,7 +1020,7 @@ describe.if(ROOT)("the agents' isolation on this computer, as root", () => {
       );
       if (r.status !== 0) return null;
       const out = JSON.parse(r.stdout) as { data: [[string, string, string, string, number, number][]] };
-      return out.data[0].filter(([, who]) => who === "agentes.chat");
+      return out.data[0].filter(([, who]) => who === brand.name);
     };
     if (!has("/usr/bin/systemd-inhibit") || ours() === null) {
       console.log("no logind here");
@@ -1048,7 +1049,7 @@ describe.if(ROOT)("the agents' isolation on this computer, as root", () => {
       expect(await holds.start(agent, A, { op: "keep.start", holdId: id, pid })).toEqual({ held: true });
       const [lock] = ours() ?? [];
       console.log(`a program's hold: ${JSON.stringify(lock)}`);
-      expect(lock?.slice(0, 5)).toEqual(["idle", "agentes.chat", "keep_running", "block", 0]);
+      expect(lock?.slice(0, 5)).toEqual(["idle", brand.name, "keep_running", "block", 0]);
       const scope = `/sys/fs/cgroup/agents.slice/${agentSlice(A.uid)}/agentes-keep-${id}.scope`;
       expect(readFileSync(`/proc/${lock?.[5]}/cgroup`, "utf8")).toContain(scope.slice("/sys/fs/cgroup".length));
       // systemd-inhibit and its wait are root's: nothing of the agent's uid runs outside its own view.

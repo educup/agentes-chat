@@ -49,7 +49,7 @@ afterAll(() => {
 });
 
 /**
- * The menu, by default with agentes.chat on this Mac, a folder request and two jobs (taller than the menu gets),
+ * The menu, by default with EducUp Chat on this Mac, a folder request and two jobs (taller than the menu gets),
  * once `ready` says it shows what the test looks at.
  */
 async function withMenu(
@@ -111,7 +111,7 @@ test("the menu bar menu: what goes on here scrolls, and Pause, Open, This Mac se
     expect(body?.querySelector(".dk-now__row")).toBeTruthy();
     expect(body?.querySelector("button.dk-mi")).toBeNull();
     const actions = [...(foot?.querySelectorAll("button.dk-mi") ?? [])].map((b) => b.textContent ?? "");
-    expect(actions).toEqual(["Pause the agents", "Open agentes.chat⌘O", "This Mac settings⌘,", "Quit agentes.chat⌘Q"]);
+    expect(actions).toEqual(["Pause the agents", "Open EducUp Chat⌘O", "This Mac settings⌘,", "Quit EducUp Chat⌘Q"]);
   }));
 
 test("a new OS permission an agent's work waits on opens the app layer's ask, and stays on the menu until it ends", async () => {
@@ -230,14 +230,14 @@ describe("the menu's banners say only what matters there", () => {
     );
   });
 
-  test("agentes.chat not starting here: its row says so, and under it why, Copy details, Help, the logs and Try again", () =>
+  test("EducUp Chat not starting here: its row says so, and under it why, Copy details, Help, the logs and Try again", () =>
     withMenu(
       (el) => {
         const state = el.querySelector(".dk-trayhere__text small");
         expect(state?.textContent).toBe("Not starting");
         expect(state?.getAttribute("data-tone")).toBe("danger");
         // No banner says it again, and Start isn't at the row's end too: Try again is under it.
-        expect(banners(el).some((b) => b.title === "agentes.chat isn't starting on this Mac")).toBe(false);
+        expect(banners(el).some((b) => b.title === "EducUp Chat isn't starting on this Mac")).toBe(false);
         expect([...el.querySelectorAll(".dk-trayhere__row button")].map((b) => b.textContent)).not.toContain(
           "Start it",
         );
@@ -330,9 +330,9 @@ describe("the menu's banners say only what matters there", () => {
       await until(() => !banners(el).some((b) => b.title === "Paused until you resume"));
     }));
 
-  test("Quit: what happens to the work running here, and to everyone when agentes.chat runs here", async () => {
+  test("Quit: what happens to the work running here, and to everyone when EducUp Chat runs here", async () => {
     const quit = async (el: HTMLElement) => {
-      const button = [...el.querySelectorAll("button.dk-mi")].find((b) => b.textContent?.includes("Quit agentes.chat"));
+      const button = [...el.querySelectorAll("button.dk-mi")].find((b) => b.textContent?.includes("Quit EducUp Chat"));
       await act(async () => (button as HTMLButtonElement | undefined)?.click());
       return el.querySelector(".dk-confirm p")?.textContent;
     };
@@ -345,7 +345,7 @@ describe("the menu's banners say only what matters there", () => {
     );
     await withMenu(async (el) =>
       expect(await quit(el)).toBe(
-        "agentes.chat stops on this Mac: nobody can use it, here, on your phone or your teammates', until you open the app again.",
+        "EducUp Chat stops on this Mac: nobody can use it, here, on your phone or your teammates', until you open the app again.",
       ),
     );
   });
@@ -374,8 +374,8 @@ describe("Quit from the menu while agents work here", () => {
       await choose("quit");
       expect(asked).toEqual([
         {
-          title: "Quit agentes.chat?",
-          body: "agentes.chat stops on this Mac: nobody can use it, here, on your phone or your teammates', until you open the app again.",
+          title: "Quit EducUp Chat?",
+          body: "EducUp Chat stops on this Mac: nobody can use it, here, on your phone or your teammates', until you open the app again.",
           quit: "Quit",
           cancel: "Cancel",
         } as never,
@@ -391,7 +391,7 @@ describe("Quit from the menu while agents work here", () => {
     await withMenu(async (el) => {
       await choose("quit");
       await until(() => el.querySelector(".dk-confirm"));
-      expect(el.querySelector(".dk-confirm h2")?.textContent).toBe("Quit agentes.chat?");
+      expect(el.querySelector(".dk-confirm h2")?.textContent).toBe("Quit EducUp Chat?");
     }, host);
   });
 });
@@ -647,16 +647,16 @@ describe("the head, the essentials' banner and the menu (ADR 0265 §7)", () => {
     await withMenu(
       async (el) => {
         expect(banners(el)[0]).toEqual({
-          title: "agentes.chat doesn't open at login",
+          title: "EducUp Chat doesn't open at login",
           line: "After a restart, agents can't use this Mac until you open the app.",
           actions: ["Turn on"],
         });
         await press(el, ".dk-banner__acts button", "Turn on");
         expect(await host.autostart()).toBe(true);
-        await until(() => !banners(el).some((b) => b.title === "agentes.chat doesn't open at login"));
+        await until(() => !banners(el).some((b) => b.title === "EducUp Chat doesn't open at login"));
       },
       host,
-      (el) => banners(el).some((b) => b.title === "agentes.chat doesn't open at login"),
+      (el) => banners(el).some((b) => b.title === "EducUp Chat doesn't open at login"),
     );
   });
 
@@ -670,7 +670,7 @@ describe("the head, the essentials' banner and the menu (ADR 0265 §7)", () => {
       async (el) => {
         expect(banners(el)[0]).toEqual({
           title: "Your address doesn't lead here now",
-          line: "Your phone and team can't reach agentes.chat until it does. Check that your tunnel is on.",
+          line: "Your phone and team can't reach EducUp Chat until it does. Check that your tunnel is on.",
           actions: ["Fix it"],
         });
         // A link for the person's own address, as its row in Settings shows (the globe is Tailscale's).
@@ -689,7 +689,7 @@ describe("the head, the essentials' banner and the menu (ADR 0265 §7)", () => {
       (el) => {
         expect(banners(el)[0]).toEqual({
           title: "Tailscale isn't connected on this Mac",
-          line: "Your phone and team can't reach agentes.chat.",
+          line: "Your phone and team can't reach EducUp Chat.",
           actions: ["Fix it"],
         });
         expect(bannerIcon(el)).toBe(iconMarkup("globe"));
@@ -757,7 +757,7 @@ describe("the head, the essentials' banner and the menu (ADR 0265 §7)", () => {
     }
   });
 
-  test("This Mac settings opens the main window's settings; Open agentes.chat opens the server open now", async () => {
+  test("This Mac settings opens the main window's settings; Open EducUp Chat opens the server open now", async () => {
     const host = createFakeHost("popover", "here", { macReady: true });
     await withMenu(async (el) => {
       await press(el, ".dk-tray__menu button.dk-mi", "This Mac settings");
@@ -766,7 +766,7 @@ describe("the head, the essentials' banner and the menu (ADR 0265 §7)", () => {
       host.openExternal = async (url: string) => {
         opened.push(url);
       };
-      await press(el, ".dk-tray__menu button.dk-mi", "Open agentes.chat");
+      await press(el, ".dk-tray__menu button.dk-mi", "Open EducUp Chat");
       expect(opened).toEqual(["http://127.0.0.1:4310"]);
     }, host);
   });
@@ -794,7 +794,7 @@ describe("the head, the essentials' banner and the menu (ADR 0265 §7)", () => {
         expect(el.querySelector(".dk-trayhead b")?.textContent).toBe("agentes.chat");
         expect(head(el)?.textContent).toBe("Nothing waiting for you");
         const rows = [...el.querySelectorAll(".dk-tray__menu button.dk-mi")].map((b) => b.textContent);
-        expect(rows).toEqual(["Open agentes.chat⌘O", "This Mac settings⌘,", "Quit agentes.chat⌘Q"]);
+        expect(rows).toEqual(["Open EducUp Chat⌘O", "This Mac settings⌘,", "Quit EducUp Chat⌘Q"]);
         expect(el.querySelector(".dk-now__row, .dk-tray__label")).toBeNull();
       },
       createFakeHost("popover", "cloud"),
@@ -802,7 +802,7 @@ describe("the head, the essentials' banner and the menu (ADR 0265 §7)", () => {
     ));
 });
 
-test("a folder asked for from agentes.chat: its card says who asks and for whom, and the folder picked here is allowed for that agent", () => {
+test("a folder asked for from EducUp Chat: its card says who asks and for whom, and the folder picked here is allowed for that agent", () => {
   const host = createFakeHost("popover", "here");
   return withMenu(async (el, store) => {
     const home = pairedHomes(store.getSnapshot())[0];

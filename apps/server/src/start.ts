@@ -81,6 +81,7 @@ import {
   meterComposio,
   moveIssueComments,
   noticeLendingComputers,
+  openComputerReconnectWindow,
   poolNeededFor,
   publicHostAddress,
   publicHttpsFetch,
@@ -110,7 +111,7 @@ import {
   widenDmHowTos,
 } from "@agenteschat/engine";
 import { type AgentesModule, type Edition, type ModuleContext, resolveAdapters } from "@agenteschat/modules";
-import { createModelProviders, enableOpenRouterModels } from "@agenteschat/providers";
+import { createModelProviders, enableOpenRouterModels, enableVercelModels } from "@agenteschat/providers";
 import { createApp } from "./app";
 import { approvalWording } from "./approval-words";
 import { createAuth } from "./auth";
@@ -387,8 +388,7 @@ async function boot(
   }
   const unsent = (["android", "ios"] as const).filter((platform) => pushModes[platform] === "off");
   if (config.PUSH_SENDER === "auto" && unsent.length > 0) {
-    // This server is the push relay and holds no credentials for these: there is nowhere to send them (ADR 0178).
-    log.info("phone push: none sent where this server, the push relay itself, has no credentials", {
+    log.info("phone push: no sender on platforms without direct credentials", {
       platforms: unsent,
       needs: unsent.map((platform) => (platform === "ios" ? "APNS_KEY" : "FIREBASE_SERVICE_ACCOUNT")),
     });
@@ -467,6 +467,7 @@ async function boot(
   shareCacheInvalidations(adapters.pubsub);
   // OpenRouter's public model list (ADR 0087): read only while a workspace has an OpenRouter key.
   enableOpenRouterModels(fetch);
+  enableVercelModels(fetch);
   applyBootSwitches(config, log);
   enableAccountContacts(config.PUBLIC_URL, adapters.email);
   // Product analytics: queued only with a collector to send it to.
@@ -617,6 +618,7 @@ async function boot(
   // A worker (`SERVER_ROLE=worker`) runs jobs only: no app, API, sockets or usage report, its health check alone. Its
   // runs reach computers through the process that holds their socket (`machine_rpc`).
   const worker = config.SERVER_ROLE === "worker";
+  if (!worker) await openComputerReconnectWindow(database.db);
   const slots = { quick: config.OUTBOX_QUICK_SLOTS, long: config.OUTBOX_MAX_IN_FLIGHT - config.OUTBOX_QUICK_SLOTS };
   const memoryBytes = memoryBudget({
     limitBytes: process.constrainedMemory() || totalmem(),

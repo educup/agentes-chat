@@ -110,7 +110,7 @@ async function setup(
     lines()
       .filter((l) => l.rpc === method)
       .map((l) => l.params as Record<string, unknown>);
-  return { root, home, folder, runs, app, ctx, starts, rpcs };
+  return { root, home, folder, runs, app, ctx, starts, rpcs, lines };
 }
 
 const request = (n: number, prompt: string, extra: Record<string, unknown> = {}) => ({
@@ -223,7 +223,7 @@ test.skipIf(!posix)(
     expect(notDeltas(second.events)).toEqual(notDeltas(execAll.map(steps)));
     // Live text: the message that came whole, then the streamed one.
     expect(deltas(second.events)).toBe("I’ll check the folder now.\n\nDone: tests pass.");
-    // One process, one thread; model and effort per turn (xhigh and max are high).
+    // One process, one thread; an old server's effort field retains its original meaning.
     expect(t.starts()).toHaveLength(1);
     expect(t.rpcs("thread/start")).toHaveLength(1);
     expect(t.rpcs("turn/start")[1]).toMatchObject({ model: "gpt-5.5", effort: "high" });
@@ -234,6 +234,77 @@ test.skipIf(!posix)(
   },
   20_000,
 );
+
+test.skipIf(!posix)("app-server forwards the negotiated effort on each turn of a warm thread", async () => {
+  const t = await setup();
+  const ctx = { ...t.ctx, codexVersion: () => "codex-cli 0.174.0" };
+  const efforts = ["xhigh", "max", "ultra"] as const;
+  for (const [i, codexEffort] of efforts.entries()) {
+    const next = start(ctx, request(i + 1, "Say pong", { codexEffort, model: "gpt-6.2-sol" }));
+    await next.done;
+    expect(next.events.at(-1)?.type).toBe("done");
+  }
+  expect(t.rpcs("turn/start").map((params) => params.effort)).toEqual([...efforts]);
+  expect(t.rpcs("thread/start")).toHaveLength(1);
+});
+
+test.skipIf(!posix)("resetting Ultra restores the effective default on the same Codex thread", async () => {
+  const t = await setup();
+  const ctx = { ...t.ctx, codexVersion: () => "codex-cli 0.172.0" };
+  const model = "gpt-6.2-sol";
+  await start(ctx, request(1, "Say pong", { codexEffort: "ultra", model })).done;
+  const reset = start(ctx, request(2, "Say pong", { model, effort: null }));
+  await reset.done;
+  expect(reset.events.at(-1)?.type).toBe("done");
+  await start(ctx, request(3, "Say pong", { model: null, effort: "high" })).done;
+  expect(t.lines().flatMap((l) => l.effectiveEffort ?? [])).toEqual(["ultra", "medium", "high"]);
+  expect(t.rpcs("turn/start")[2]).toMatchObject({ model: "gpt-5.5", effort: "high" });
+  expect(t.rpcs("thread/start")).toHaveLength(1);
+});
+
+test.skipIf(!posix)("a reset to an unlisted model resumes once on exec with its default effort", async () => {
+  const t = await setup();
+  const ctx = { ...t.ctx, codexVersion: () => "codex-cli 0.172.0" };
+  await start(ctx, request(1, "Say pong", { codexEffort: "ultra", model: "gpt-6.2-sol" })).done;
+  const reset = start(ctx, request(2, "Say pong", { effort: null, model: "gpt-custom-example" }));
+  await reset.done;
+  expect(reset.events.at(-1)).toMatchObject({ type: "done", text: expect.stringContaining("exec:") });
+  expect(t.rpcs("turn/start")).toHaveLength(1);
+  const execs = t.starts().filter((p) => p.start === "exec");
+  expect(execs).toHaveLength(1);
+  expect(execs[0]?.args).toEqual(expect.arrayContaining(["-m", "gpt-custom-example", "resume", THREAD]));
+  expect(execs[0]?.args).not.toEqual(expect.arrayContaining([expect.stringContaining("model_reasoning_effort=")]));
+});
+
+test.skipIf(!posix)("a default reset resumes the live thread after the saved mapping is evicted", async () => {
+  const t = await setup();
+  const threads = new CodexThreads(codexThreadsFile(t.home));
+  const ctx = { ...t.ctx, threads, codexVersion: () => "codex-cli 0.172.0" };
+  await start(ctx, request(1, "Say pong", { codexEffort: "ultra", model: "gpt-6.2-sol" })).done;
+  expect(threads.get(SESSION)).toBe(THREAD);
+  for (let i = 0; i < 2_000; i++) threads.set(`other-session-${i}`, `other-thread-${i}`);
+  expect(threads.get(SESSION)).toBeUndefined();
+
+  const reset = start(ctx, request(2, "Say pong", { effort: null, model: "gpt-custom-example" }));
+  await reset.done;
+  expect(reset.events.at(-1)).toMatchObject({ type: "done" });
+  expect(t.starts().find((p) => p.start === "exec")?.args).toEqual(expect.arrayContaining(["resume", THREAD]));
+});
+
+test.skipIf(!posix)("a second turn waits for exec to finish the reset of the same session", async () => {
+  const t = await setup();
+  const ctx = { ...t.ctx, codexVersion: () => "codex-cli 0.172.0" };
+  await start(ctx, request(1, "Say pong", { codexEffort: "ultra", model: "gpt-6.2-sol" })).done;
+  process.env.FAKE_CODEX_EXEC_MS = "500";
+  const reset = start(ctx, request(2, "Say pong", { effort: null, model: "gpt-custom-example" }));
+  await waitFor(() => t.starts().some((p) => p.start === "exec"), 10_000);
+  const next = start(ctx, request(3, "Say pong", { effort: "low", model: "gpt-6.2-sol" }));
+  await Promise.all([reset.done, next.done]);
+  const order = t
+    .lines()
+    .flatMap((p) => (p.execCompleted ? ["exec completed"] : p.rpc === "thread/resume" ? ["app resumed"] : []));
+  expect(order).toEqual(["exec completed", "app resumed"]);
+});
 
 test.skipIf(!posix)("a turn says whether an app-server already open ran it, for its timings", async () => {
   const t = await setup();

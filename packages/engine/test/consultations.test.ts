@@ -696,6 +696,92 @@ describe("ask_agent", () => {
     expect(await consultationConversation(f.db, f.org.id, shop.id, otherId)).toBeNull();
   });
 
+  test("each question opens its own exchange, also when a run at work took the next one; whole adds the rest", async () => {
+    f = await setup({ askAgent: true, reply: consultReply(() => answer("Deployed by CI.")) });
+    const infra = await addInfra();
+    await post("@dev deploy the fix");
+    await drainOutbox(f.db, f.handlers);
+    const [row] = await consultations();
+    if (!row?.targetRunId) throw new Error("the consulted run didn't start");
+    const target = row.targetRunId;
+    const dm = row.channelId;
+    const say = (agentId: string, runId: string, body: string) =>
+      insertMessage(f.db, { orgId: f.org.id, channelId: dm, author: { type: "agent", agentId, runId, hop: 1 }, body });
+    /** Dev asks again, taken by `targetRunId`. */
+    const askAgain = async (body: string, targetRunId: string) => {
+      const asked = await say(f.agent.id, row.askerRunId, body);
+      const id = Bun.randomUUIDv7();
+      await f.db.insert(schema.agentConsultations).values({
+        ...row,
+        id,
+        messageId: asked.id,
+        targetRunId,
+        waitId: `${row.waitId}-${id}`,
+        question: body,
+        status: "open",
+        answer: null,
+        answeredAt: null,
+        createdAt: asked.createdAt,
+      });
+      return { id, messageId: asked.id };
+    };
+    const opened = async (id: string, whole = false) => {
+      const talk = await consultationConversation(f.db, f.org.id, f.general.id, id, { whole });
+      return { others: talk?.others, said: talk?.messages.map((m) => m.body) ?? [] };
+    };
+    const first = (await opened(row.id)).said;
+    expect(first[0]).toBe("How is staging deployed?");
+    expect(await opened(row.id)).toMatchObject({ others: 0 });
+
+    // It joins the run at work: what the run says before reading it is the first one's.
+    const joined = await askAgain("And production?", target);
+    await f.db
+      .update(schema.agentRuns)
+      .set({ pendingMessageIds: [joined.messageId] })
+      .where(eq(schema.agentRuns.id, target));
+    await say(infra.id, target, "Staging goes out from main.");
+    expect(await opened(joined.id)).toEqual({ others: 1, said: ["And production?"] });
+    await f.db.update(schema.agentRuns).set({ pendingMessageIds: [] }).where(eq(schema.agentRuns.id, target));
+    await f.db.insert(schema.agentRunSteps).values({
+      orgId: f.org.id,
+      runId: target,
+      seq: 900,
+      kind: "context",
+      data: { steeredMessageIds: [joined.messageId] },
+    });
+    await say(infra.id, target, "Both go out from main.");
+    expect((await opened(joined.id)).said).toEqual(["And production?", "Both go out from main."]);
+    // Its late reply still belongs to the question that asked for it.
+    expect((await opened(row.id)).said).toEqual([...first, "Staging goes out from main.", "Both go out from main."]);
+
+    // Another time, another run: nothing of it in the first one, and the whole conversation holds each once, in order.
+    const trigger = await say(f.agent.id, row.askerRunId, "Started later");
+    const [run] = (await runs()).filter((r) => r.id === target);
+    if (!run) throw new Error("no consulted run");
+    const laterRun = Bun.randomUUIDv7();
+    await f.db.insert(schema.agentRuns).values({ ...run, id: laterRun, triggerMessageId: trigger.id });
+    const later = await askAgain("Who deploys on Fridays?", laterRun);
+    await say(infra.id, laterRun, "Nobody.");
+    expect((await opened(later.id)).said).toEqual(["Who deploys on Fridays?", "Nobody."]);
+    expect((await opened(row.id)).said).not.toContain("Nobody.");
+    const { said, others } = await opened(row.id, true);
+    expect(others).toBe(2);
+    expect(said).toEqual([
+      ...first,
+      "And production?",
+      "Staging goes out from main.",
+      "Both go out from main.",
+      "Who deploys on Fridays?",
+      "Nobody.",
+    ]);
+    // The agent goes on in a run of its own: what its first run said stays.
+    await f.db
+      .update(schema.agentConsultations)
+      .set({ targetRunId: laterRun })
+      .where(eq(schema.agentConsultations.id, row.id));
+    expect((await opened(row.id)).said).toContain("Staging goes out from main.");
+  });
+
   test("no cycles: the consulted agent can't ask back the one asking it", async () => {
     let infraCalls = 0;
     f = await setup({

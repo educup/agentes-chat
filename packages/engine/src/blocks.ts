@@ -409,7 +409,13 @@ export async function answerChoices(
   userId: string,
   orgId: string,
   artifactId: string,
-  input: { picks: number[]; others?: (string | null)[] | null; clientId?: string | null },
+  input: {
+    picks: number[];
+    others?: (string | null)[] | null;
+    clientId?: string | null;
+    /** Where the person answered from (`meta.via`): a tap on the outside chat surface keeps its reply there. */
+    via?: Record<string, unknown>;
+  },
 ): Promise<{ choices: ChoicesView; message: MessageView }> {
   const a = await getArtifact(deps, { type: "person", userId }, orgId, artifactId);
   if (a.kind !== "choices" || a.content.kind !== "choices" || !a.channelId)
@@ -447,6 +453,7 @@ export async function answerChoices(
         answers: choiceReplyAnswers(questions, picks, others),
         ...(wrote ? { others } : {}),
       },
+      ...(input.via ? { via: input.via } : {}),
     },
     input.clientId,
   ).catch(async (error: unknown) => {

@@ -19,6 +19,11 @@ on:
         type: string
         required: true
 
+env:
+  DO_NOT_TRACK: "1"
+  BUN_ENABLE_CRASH_REPORTING: "0"
+  BUN_CRASH_REPORT_URL: ""
+
 permissions:
   contents: read
 
@@ -120,7 +125,8 @@ jobs:
           ARCH: ${{ matrix.arch }}
         run: |
           version=$(jq -r .version apps/desktop/src-tauri/tauri.conf.json)
-          name="EducUp-Chat-$PLATFORM-$ARCH-$version"
+          product=$(jq -r .productName apps/desktop/src-tauri/tauri.conf.json)
+          name="${product// /-}-$PLATFORM-$ARCH-$version"
           bundle=apps/desktop/src-tauri/target/release/bundle
           mkdir out
           case "$PLATFORM" in
@@ -131,7 +137,7 @@ jobs:
             windows) cp "$bundle"/nsis/*-setup.exe "out/$name-setup.exe" ;;
             macos)
               bundle=apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle
-              app="$bundle/macos/EducUp Chat.app"
+              app="$bundle/macos/$product.app"
               codesign --verify --deep --strict "$app"
               cp "$bundle"/dmg/*.dmg "out/$name.dmg"
               ditto -c -k --keepParent "$app" "out/$name.zip"

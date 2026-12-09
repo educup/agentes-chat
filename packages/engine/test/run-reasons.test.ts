@@ -4,6 +4,7 @@ import { SYSTEM_REFUSED } from "../src/brains/types";
 import { routineFailureCode } from "../src/routine-ledger";
 import {
   brainFailureText,
+  classifyRoutineBrainFailure,
   cliFailureText,
   cliRefusedStart,
   OUR_ERROR,
@@ -331,4 +332,51 @@ test("a brain refused for its computer's system reads as that, in the person's w
     errorCode: "run.cli_system",
     errorParams: { brain: "Grok Build" },
   });
+});
+
+test("a routine's run reads its CLI's failure from the run's error: whose program, and what it said", () => {
+  const spawn = "EAGAIN: resource temporarily unavailable, posix_spawn '/home/example/private/cli' password=example";
+  const classify = (error: string | null, code: string) => classifyRoutineBrainFailure(error, code, null);
+  expect(classify(`cli_failed: Claude Code: ${spawn}`, "cli_failed")).toEqual({
+    code: "cli_failed",
+    params: { brain: "Claude Code", detail: "EAGAIN: resource temporarily unavailable" },
+  });
+  expect(classify("cli_failed: Claude Code: a private arbitrary value", "cli_failed")).toEqual({
+    code: "cli_failed",
+    params: { brain: "Claude Code" },
+  });
+  expect(classify("cli_failed: unknown private label: EAGAIN", "cli_failed")).toEqual({ code: "cli_failed" });
+  // It ended without a word, or an older row kept only its code: the program is still named.
+  expect(classify("cli_closed: Codex: exit 1", "cli_failed")).toEqual({
+    code: "cli_failed",
+    params: { brain: "Codex" },
+  });
+  expect(classify("claude_failed", "cli_failed")).toEqual({
+    code: "cli_failed",
+    params: { brain: "Claude Code" },
+  });
+  // Cut after its tools ran: the routine's run kept the CLI's code, the run's error what the CLI said.
+  expect(classify("brain_interrupted: Cannot fork", "claude_failed")).toEqual({
+    code: "cli_failed",
+    params: { brain: "Claude Code", detail: "The program could not start a child process" },
+  });
+  expect(classify(null, "codex_failed")).toEqual({ code: "cli_failed", params: { brain: "Codex" } });
+  // The provider's, the budget's, the computer's own failure: no CLI diagnostics.
+  for (const error of ["provider_error: no_credit@OpenRouter: Insufficient credits", "budget_exceeded", "timeout"])
+    expect(classify(error, routineFailureCode(error))).toBeNull();
+  expect(classify("brain_interrupted: The computer stopped answering", "runner_error")).toEqual({
+    code: "runner_error",
+    summary: "The computer stopped answering",
+  });
+  // Running on a CLI does not make the executor's own crash a CLI error.
+  expect(
+    classifyRoutineBrainFailure(
+      "brain_interrupted: cause=executor_crashed: Claude Code exited",
+      "cli_failed",
+      "claude_code",
+    ),
+  ).toEqual({ code: "executor_crashed", summary: "Claude Code exited" });
+  expect(
+    classifyRoutineBrainFailure("brain_interrupted: Cannot fork /private/example/worker", "brain_interrupted", "codex"),
+  ).toEqual({ code: "brain_interrupted" });
 });

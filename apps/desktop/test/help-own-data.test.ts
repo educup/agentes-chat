@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { serverText } from "@agenteschat/i18n";
-import { HELP, type HelpBlock } from "@agenteschat/i18n/help";
+import { HELP, type HelpBlock, helpDocument } from "@agenteschat/i18n/help";
 import type { AppLocale } from "@agenteschat/i18n/locale";
 import { desktopStrings } from "../src/i18n";
 
@@ -25,7 +25,7 @@ describe("the help page on starting over and uninstalling", () => {
     expect(JSON.parse(read("apps/desktop/src-tauri/tauri.conf.json")).identifier).toBe("chat.agentes.desktop");
     expect(JSON.parse(read("apps/desktop/src-tauri/tauri.educup.conf.json")).identifier).toBe("io.educup.chat.desktop");
     // The login item is named after the app (`migrate_login_item` in lib.rs).
-    expect(JSON.parse(read("apps/desktop/src-tauri/tauri.conf.json")).productName).toBe("agentes.chat");
+    expect(JSON.parse(read("apps/desktop/src-tauri/tauri.conf.json")).productName).toBe("EducUp Chat");
     const selfHosting = read("SELF_HOSTING.md");
     expect(FOLDERS.filter((f) => !selfHosting.includes(f))).toEqual([]);
     // A terminal install keeps running as its own service after the app quits.
@@ -33,11 +33,11 @@ describe("the help page on starting over and uninstalling", () => {
     expect(trash.slice(0, trash.indexOf("\n- "))).toContain("service uninstall");
   });
 
-  for (const [code, pages] of Object.entries(HELP)) {
+  for (const code of Object.keys(HELP)) {
     test(`${code}: names the app's own buttons and menus, and every folder`, () => {
-      const linesOf = (id: string) =>
-        pages["run-on-your-computer"]?.sections.find((s) => s.id === id)?.blocks.flatMap(lines) ?? [];
-      const section = pages["run-on-your-computer"]?.sections.find((s) => s.id === "uninstall");
+      const doc = helpDocument("run-on-your-computer", code);
+      const linesOf = (id: string) => doc.sections.find((s) => s.id === id)?.blocks.flatMap(lines) ?? [];
+      const section = doc.sections.find((s) => s.id === "uninstall");
       const text = linesOf("uninstall").join("\n");
       const d = desktopStrings(code as AppLocale);
       // Erase deletes the agents' homes for that server instead of moving them.

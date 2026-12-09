@@ -294,7 +294,7 @@ describe("Tool servers on its computer, on its Tools and access tab", () => {
     const { toggle } = await accessWith({}, reporting({ on: false, blocked: "sign_in" }));
     expect(toggle?.hasAttribute("disabled")).toBe(true);
     expect(document.body.textContent).toContain(
-      "Com uma conta salva, atualize antes o programa do agentes.chat em Mac mini.",
+      "Com uma conta salva, atualize antes o programa do EducUp Chat em Mac mini.",
     );
   });
 

@@ -16,6 +16,10 @@ const LinkPreview = z
     description: z.string().nullable().openapi({ description: "Outside text." }),
     siteName: z.string().nullable().openapi({ description: "`og:site_name`, or the oEmbed provider's name." }),
     image: z.string().nullable().openapi({ description: "A thumbnail path on this server, or null." }),
+    thumbnailPending: z
+      .literal(true)
+      .optional()
+      .openapi({ description: "The thumbnail queue is busy. Retry shortly." }),
     icon: z.string().nullable().openapi({ description: "Reserved for older clients. Always null." }),
   })
   .openapi("LinkPreview");
@@ -41,13 +45,8 @@ export function linkPreviewRoutes(deps: AppDeps) {
     if (!deps.config.LINK_PREVIEWS || !params.success) return notFound();
     const { orgId, messageId, imageId } = params.data;
     const { id: userId } = c.get("user");
-    const cached = previews.thumbnail(imageId);
-    if (
-      !cached ||
-      !(await getMembership(deps.db, userId, orgId)) ||
-      !(await mayPreviewLink(deps.db, userId, orgId, messageId, cached.url))
-    )
-      return notFound();
+    const cached = previews.thumbnail(orgId, imageId);
+    if (!cached || !(await mayPreviewLink(deps.db, userId, orgId, messageId, cached.url))) return notFound();
     return c.body(cached.image as Uint8Array<ArrayBuffer>, 200, {
       "content-type": "image/webp",
       "cache-control": "private, no-store",
@@ -91,12 +90,11 @@ export function linkPreviewRoutes(deps: AppDeps) {
       }
       // An app from before `messageId` gets no card: only a message's own link is ever read.
       const allowed = messageId ? await mayPreviewLink(deps.db, user.id, orgId, messageId, url) : false;
-      const preview = allowed && messageId ? await previews.preview(url) : null;
+      const preview = allowed && messageId ? await previews.preview(orgId, url) : null;
       if (preview?.image && messageId) {
         preview.image = `/api/app/organizations/${orgId}/link-preview-thumbnail/${messageId}/${preview.image}`;
       }
-      // The app keeps it for as long: a conversation scrolled back and forth asks once.
-      c.header("Cache-Control", "private, max-age=3600");
+      c.header("Cache-Control", "private, no-store");
       return c.json({ preview }, 200);
     },
   );

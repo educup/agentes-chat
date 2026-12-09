@@ -168,6 +168,8 @@ function useScreenOptions() {
       "connectors/[id]": cover,
       // A service's own page: its sky under a clear bar, the system's back over it.
       "connectors/service/[id]": cover,
+      // A plugin's page in the store (ADR 0280): its sky under a clear bar, as a service's.
+      "connectors/plugin/[id]": cover,
       // Você: a pushed page with a clear bar over its sky; its screens pushed over it on the grouped gray.
       "me/index": cover,
       // On the sign-in's ruler, its own sky (the scanner: the camera): a clear bar, the system's back over it.
@@ -176,6 +178,7 @@ function useScreenOptions() {
       // A background photo's preview: the photo fills the screen, a clear bar and the back button over it.
       "me/chat-wallpaper-photo": cover,
       "connectors/oauth": bare,
+      "connectors/plugin-return": bare,
       // A bare link to a browser request: finds its conversation and replaces itself with it.
       "handoff/[id]": bare,
       // A web link that needs a lookup or another workspace first: the bar's back is the way out of a slow one.

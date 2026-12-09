@@ -4,6 +4,7 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 setupDom();
 
 import type { Message, RunConsultation, WorkView } from "@agenteschat/client";
+import { clockAt } from "@agenteschat/client/lib/format";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { askOf, type PendingAsk } from "@/components/RequestCard";
 import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, LODI_ID, ORG_ID, seedState, withRightHand } from "./fake-api";
@@ -234,6 +235,83 @@ describe("the talk line before the reply that asked (ConsultPairRow)", () => {
     expect(rowButton().getAttribute("title")).toBeNull();
     expect(rowButton().getAttribute("aria-description")).toBeNull();
     expect(rowButton().getAttribute("aria-label")).toBe("Ada conversando com Atlas e Iris, 0 de 2");
+  });
+
+  test("two asks to one agent are two lines, each opening its own exchange; the whole conversation is one click away", async () => {
+    const said = (id: string, from: string, body: string, at: string): Message => ({
+      id,
+      channelId: "dm-ada-atlas",
+      threadId: null,
+      author: { type: "agent", id: from },
+      body,
+      mentionedAgentIds: [],
+      agentRunId: from === ADA_ID ? RUN : "atlas-run",
+      meta: {},
+      createdAt: at,
+    });
+    const q1 = consultation({ status: "answered", answer: "Subiu 6 pb.", answeredAt: ago(60), createdAt: ago(90) });
+    const q2 = consultation({ id: "q2", question: "E o câmbio?", consultedRunId: "atlas-run-2" });
+    const one = [said("m1", ADA_ID, "Como fechou a curva?", ago(90)), said("m2", ATLAS_ID, "Subiu 6 pb.", ago(60))];
+    const two = [said("m3", ADA_ID, "E o câmbio?", ago(40))];
+    const state = withAsk([q2, q1]);
+    state.consultationConversations = {
+      q1: { consultation: q1, messages: one, others: 1 },
+      q2: { consultation: q2, messages: two, others: 1 },
+    };
+    state.wholeConversations = { q2: { consultation: q2, messages: [...one, ...two], others: 1 } };
+    await open(state);
+    const lines = [...document.querySelectorAll(".talk-line")];
+    expect(lines.map((l) => words(l as HTMLElement))).toEqual(["Ada ⇄ Atlas", "Ada ⇄ Atlas"]);
+    const meta = () => panel()?.querySelector(".thread-head__meta")?.textContent;
+    await act(async () => fireEvent.click(lines[0]?.querySelector("button") as HTMLElement));
+    await settle(3);
+    expect(panel()?.textContent).toContain("Subiu 6 pb.");
+    expect(panel()?.textContent).not.toContain("E o câmbio?");
+    expect(meta()).toContain(`2 mensagens·${clockAt("pt-BR", q1.createdAt)}`);
+    await act(async () => fireEvent.click(within(panel() as HTMLElement).getByRole("button", { name: "Fechar" })));
+    await settle(3);
+
+    await act(async () => fireEvent.click(lines[1]?.querySelector("button") as HTMLElement));
+    await settle(3);
+    expect(panel()?.textContent).toContain("E o câmbio?");
+    expect(panel()?.textContent).not.toContain("Subiu 6 pb.");
+    expect(meta()).toContain("1 mensagem");
+    const landed: Element[] = [];
+    const scrollIntoView = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function () {
+      landed.push(this);
+    };
+    await act(async () =>
+      fireEvent.click(within(panel() as HTMLElement).getByRole("button", { name: "Ver a conversa inteira" })),
+    );
+    await settle(3);
+    Element.prototype.scrollIntoView = scrollIntoView;
+    expect(panel()?.textContent).toContain("Subiu 6 pb.");
+    // The header stays its own exchange's.
+    expect(meta()).toContain("1 mensagem");
+    expect(landed.at(-1)?.nextElementSibling?.textContent).toContain("E o câmbio?");
+    expect(within(panel() as HTMLElement).queryByRole("button", { name: "Ver a conversa inteira" })).toBeNull();
+  });
+
+  test("a question its helper moved to the background is one line, with the work's state", async () => {
+    const c = consultation({});
+    const state = withTalk(withAsk([c]), c);
+    const ask = state.messages.find((m) => m.id === "msg-asked");
+    if (ask) ask.handedWorks = [handedWork("q1")];
+    state.messages.push({
+      id: "msg-atlas-update",
+      channelId: ENG_ID,
+      threadId: null,
+      author: { type: "agent", id: ATLAS_ID },
+      body: "Comecei pela curva de 2 anos.",
+      mentionedAgentIds: [],
+      agentRunId: "atlas-run",
+      meta: {},
+      createdAt: ago(5),
+    });
+    await open(state);
+    const lines = [...document.querySelectorAll(".talk-line")] as HTMLElement[];
+    expect(lines.map((l) => [words(l), talkState(l)?.words])).toEqual([["Ada ⇄ Atlas", "trabalhando"]]);
   });
 
   test("the row of several opens them all: named as the row, one choice per agent saying where it stands", async () => {
@@ -568,7 +646,7 @@ describe("the talk line before the reply that asked (ConsultPairRow)", () => {
     expect(ada.querySelector(".msg-quote")).toBeNull();
   });
 
-  test("the consulted agent's words no message of the asker passes on: its question's pair row in their place", async () => {
+  test("the consulted agent's words no message of the asker passes on: no row, the question's own line opens them", async () => {
     const c = consultation({ status: "answered", answer: ANSWER, answeredAt: ago(15) });
     const state = withTalk(withAsk([c]), c);
     state.messages.push({
@@ -589,7 +667,8 @@ describe("the talk line before the reply that asked (ConsultPairRow)", () => {
         .getAllByRole("article")
         .filter((a) => a.textContent?.includes("Ada, a curva")),
     ).toEqual([]);
-    const stand = document.querySelector('.talk-line[data-message-id="msg-atlas-said"]') as HTMLElement;
+    expect(document.querySelectorAll(".talk-line")).toHaveLength(1);
+    const stand = asked().previousElementSibling as HTMLElement;
     expect(words(stand)).toBe("Ada ⇄ Atlas");
     expect(stand.textContent).not.toContain("subiu 6 pb");
     await act(async () => fireEvent.click(stand.querySelector("button") as HTMLElement));
@@ -597,11 +676,11 @@ describe("the talk line before the reply that asked (ConsultPairRow)", () => {
     expect(panelLabel()).toBe("Conversa entre Ada e Atlas");
   });
 
-  test("the answer far below its question: the same pair row where it arrived, opening the conversation", async () => {
+  test("the answer far below its question: its one row moves where it arrived, opening the conversation", async () => {
     const c = consultation({ status: "answered", answer: ANSWER, answeredAt: ago(5) });
     await open(talkAfter(withTalk(withAsk([c], true), c), 3));
     const rows = [...document.querySelectorAll(".talk-line")] as HTMLElement[];
-    expect(rows).toHaveLength(2);
+    expect(rows).toHaveLength(1);
     const far = rows.find((r) => r.getAttribute("data-message-id") === "msg-notice") as HTMLElement;
     expect(words(far)).toBe("Ada ⇄ Atlas");
     expect(far.textContent).not.toContain("subiu 6 pb");

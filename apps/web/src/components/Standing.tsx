@@ -31,6 +31,7 @@ import { can } from "@agenteschat/client/lib/permissions";
 import { isRightHand, leadsWithPlan, rightHandOf } from "@agenteschat/client/lib/right-hand";
 import type { FirstRunPowers } from "@agenteschat/client/lib/setup-checklist";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
+import { brand } from "@agenteschat/i18n/brand";
 import { Button, cx, HintLine, Icon, InfoHint, Spinner } from "@agenteschat/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useMatchRoute, useNavigate } from "@tanstack/react-router";
@@ -277,7 +278,7 @@ export function ClosedScreen({
     <AuthShell languages={false}>
       <div className="auth__form">
         <header className="auth__ask">
-          <AgentAvatar name="agentes.chat" size="lg" />
+          <AgentAvatar name={brand.name} appearance={{ image: brand.markPath }} size="lg" />
           <div className="auth__bubble">
             <h1 className="auth__title">{title}</h1>
             <p className="auth__lead">

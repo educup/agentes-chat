@@ -506,8 +506,9 @@ function ApprovalGroupItem({
   if (answer) {
     // Replaced by the agent's newer request for the same action (on the card under it), its title quiet too.
     const replaced = a.status === "canceled" && Boolean(a.supersededById);
-    // Approved, but a request asked before it was refused or ran out: it never ran.
-    const notRun = !place?.waitsOn && a.result?.notRunAfter ? t("approval.line.notRun") : null;
+    // An approved action can be closed before execution.
+    const notRun =
+      !place?.waitsOn && (a.result?.notRunAfter || a.result?.notRunReason) ? t("approval.line.notRun") : null;
     return (
       <View style={[styles.item, divider && [styles.divided, { borderTopColor: c.line2 }], styles.itemDone]}>
         <Text variant="subhead" tone={replaced ? "muted" : "ink"} style={replaced ? undefined : styles.bold}>

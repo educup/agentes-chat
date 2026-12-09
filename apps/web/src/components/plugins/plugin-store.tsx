@@ -1,29 +1,16 @@
-import type { PluginId, PluginRecipe } from "@agenteschat/client";
+import type { PluginRecipe } from "@agenteschat/client";
+import { pluginName, pluginWords } from "@agenteschat/client/lib/plugins";
 import { Alert, Button, Icon } from "@agenteschat/ui";
-import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { ConnectorIcon } from "@/components/ConnectorIcon";
 import "@/components/plugins.css";
 
 /*
- * Plugins in the connectors store (ADR 0280): their words, their marks, what an entry is beside its name and the notice
- * a plugin's page opens with.
+ * Plugins in the connectors store (ADR 0280): their marks, what an entry is beside its name and the notice a plugin's
+ * page opens with. Their words are the client's (`@agenteschat/client/lib/plugins`), shared with the phone.
  */
 
-/** Each plugin's words under `plugins.<key>` (an i18n key can't hold the id's dash). */
-const WORDS = {
-  whatsapp: "whatsapp",
-  "x-api": "xApi",
-  telegram: "telegram",
-  "app-store-connect": "appStoreConnect",
-  "google-play": "googlePlay",
-} as const satisfies Record<PluginId, string>;
-
-export type PluginWords = (typeof WORDS)[PluginId];
-
-export const pluginWords = (id: PluginId): PluginWords => WORDS[id];
-
-export const pluginName = (t: TFunction, id: PluginId) => t(`plugins.${WORDS[id]}.name`);
+export { type PluginWords, pluginName, pluginWords } from "@agenteschat/client/lib/plugins";
 
 /** A plugin's mark: one of ours in `/connectors/`, in its brand's color. */
 export const pluginMark = (recipe: Pick<PluginRecipe, "brand" | "brandColor">) => ({
@@ -54,7 +41,7 @@ export function KindTag({ kind }: { kind: "plugin" | "mcp" }) {
 export function PluginNotice({ recipe, onOther }: { recipe: PluginRecipe; onOther?: () => void }) {
   const { t } = useTranslation();
   if (!recipe.notice) return null;
-  const words = WORDS[recipe.id];
+  const words = pluginWords(recipe.id);
   if (words !== "whatsapp" && words !== "xApi") return null;
   return (
     <Alert tone="neutral" icon={recipe.notice === "paid" ? "coin" : "alert"} iconTone="warn" className="plugin-notice">

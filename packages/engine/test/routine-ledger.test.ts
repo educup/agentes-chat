@@ -1,6 +1,13 @@
 import { afterEach, expect, test } from "bun:test";
 import { eq, schema } from "@agenteschat/db";
-import { closeRoutineRun, reapRoutineRuns, routineFailureCode, setRoutineActive } from "../src";
+import {
+  closeRoutineRun,
+  getRoutineView,
+  listRoutineRuns,
+  reapRoutineRuns,
+  routineFailureCode,
+  setRoutineActive,
+} from "../src";
 import { type Fixture, setup } from "./fixtures";
 import {
   agentRunRow,
@@ -113,6 +120,42 @@ test("run errors become coded reasons", () => {
   expect(routineFailureCode("Add an API key for Anthropic in the workspace settings")).toBe("missing_credential");
   expect(routineFailureCode("Something odd happened")).toBe("error");
   expect(routineFailureCode(null)).toBe("error");
+});
+
+test("recovered and historical CLI interruptions keep subprocess output out of routine history", async () => {
+  f = await setup();
+  const routine = await channelRoutine(f);
+  const run = await fire(f, routine.id, minutesFromNow(-30));
+  const words = "Cannot fork /private/example/worker token=example";
+  const error = `brain_interrupted: cause=codex_failed: ${words}`;
+  await f.db
+    .update(schema.agentRuns)
+    .set({ status: "failed", error, brain: "codex", updatedAt: minutesFromNow(-10) })
+    .where(eq(schema.agentRuns.id, run.agentRunId ?? ""));
+
+  expect(await reapRoutineRuns(ledger())).toBe(1);
+  expect(await routineRunRow(f, run.id)).toMatchObject({
+    status: "failed",
+    code: "cli_failed",
+    brain: "codex",
+    summary: "",
+  });
+  // Older runs may have the CLI's code only in the ledger and raw output in its summary.
+  await f.db
+    .update(schema.agentRuns)
+    .set({ error: `brain_interrupted: ${words}` })
+    .where(eq(schema.agentRuns.id, run.agentRunId ?? ""));
+  await f.db
+    .update(schema.routineRuns)
+    .set({ code: "codex_failed", summary: words, brain: null })
+    .where(eq(schema.routineRuns.id, run.id));
+  const expected = {
+    code: "cli_failed",
+    codeParams: { brain: "Codex", detail: "The program could not start a child process" },
+    summary: "",
+  };
+  expect((await listRoutineRuns(f.db, f.owner.id, f.org.id, routine.id))[0]).toMatchObject(expected);
+  expect((await getRoutineView(f.db, f.owner.id, f.org.id, routine.id)).recentRuns[0]).toMatchObject(expected);
 });
 
 test("the reaper closes rows whose run ended, fails rows whose job died, and starts a gathered run", async () => {

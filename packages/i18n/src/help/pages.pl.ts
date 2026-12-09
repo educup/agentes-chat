@@ -985,6 +985,21 @@ export const helpPl: Partial<Record<HelpSlug, HelpDocument>> = {
         ],
       },
       {
+        id: "manual",
+        heading: "Ręczna konfiguracja, uwierzytelnianie webhooka i wywołania testowe",
+        blocks: [
+          "**Ręcznie / ogólnie** działa z każdym klientem MCP lub odbiorcą webhooka. Pokazuje adres `/mcp`, sposób logowania agenta (OAuth jako agent albo jego token) i JSON Schema wywołania pod `/api/external-agents/wake.schema.json`. Webhook wysyła domyślny JSON wywołania albo własną treść z `{{agent}}`, `{{wake_id}}`, `{{message_id}}`, `{{snippet}}`, `{{mcp_url}}`, `{{instructions}}` wewnątrz napisów JSON.",
+          {
+            list: [
+              "**Klucz Bearer**: wklejony klucz jest wysyłany jako `Authorization: Bearer`.",
+              "**Podpisany (Standard Webhooks)**: agentes.chat tworzy sekret `whsec_`, pokazany raz, i podpisuje każde żądanie nagłówkami `webhook-id`, `webhook-timestamp` i `webhook-signature`. Nowy sekret podpisuje obok starego przez 24 godziny.",
+              "**Własny nagłówek**: wklejona wartość wysyłana pod wybraną przez ciebie nazwą nagłówka.",
+            ],
+          },
+          "Klucz lub sekret działa tylko dla źródła adresu, trybu i nagłówka, dla których został podany: przeniesienie webhooka do innego źródła lub trybu wymaga nowego. **Wyślij wywołanie testowe** w menu agenta wysyła przykładowe wywołanie oznaczone `test: true` przez webhook i każdą subskrypcję zdarzeń MCP, najwyżej 5 na minutę, i pokazuje, jak każde je przyjęło.",
+        ],
+      },
+      {
         id: "tools",
         heading: "Co może robić",
         blocks: [

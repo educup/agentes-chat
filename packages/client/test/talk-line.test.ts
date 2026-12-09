@@ -53,7 +53,7 @@ describe("one agent asking another is one line", () => {
     expect(talkNoticeOf(undefined)).toBeNull();
   });
 
-  test("rows next to each other asking one agent fold into one line, its askers each once", () => {
+  test("rows next to each other asking one agent fold into one line, each asker once", () => {
     const rows = [
       { id: "a", meta: handOff("theo", "atlas", "c1") },
       { id: "b", meta: handOff("iris", "atlas", "c2") },
@@ -61,9 +61,11 @@ describe("one agent asking another is one line", () => {
       { id: "d", meta: handOff("iris", "atlas", "c4") },
     ];
     const { groups, folded } = talkFolds(rows);
-    expect([...groups.keys()]).toEqual(["a"]);
-    expect([...folded]).toEqual(["b", "c", "d"]);
-    expect(talkSides(groups.get("a") ?? [])).toEqual({ askers: ["theo", "iris"], asked: ["atlas"] });
+    // The same two again: another line.
+    expect([...groups.keys()]).toEqual(["a", "c"]);
+    expect([...folded]).toEqual(["b", "d"]);
+    for (const talks of groups.values())
+      expect(talkSides(talks)).toEqual({ askers: ["theo", "iris"], asked: ["atlas"] });
   });
 
   test("one agent asking several folds the other way; any other row between breaks the run", () => {
@@ -76,6 +78,14 @@ describe("one agent asking another is one line", () => {
     expect(talkSides(groups.get("a") ?? [])).toEqual({ askers: ["theo"], asked: ["atlas", "ada"] });
     // Alone after the break: no fold.
     expect(groups.has("c")).toBe(false);
+  });
+
+  test("the same two agents again is another line, each opening its own talk", () => {
+    const { groups, folded } = talkFolds([
+      { id: "a", meta: handOff("theo", "atlas", "c1") },
+      { id: "b", meta: handOff("theo", "atlas", "c2") },
+    ]);
+    expect([groups.size, folded.size]).toEqual([0, 0]);
   });
 
   test("rows with nothing in common on one side stay apart", () => {

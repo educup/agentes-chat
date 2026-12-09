@@ -7,11 +7,13 @@ export const keys = {
   instance: ["instance"] as const,
   telemetry: ["telemetry"] as const,
   jev: ["jev"] as const,
+  jevDecisionModels: ["jev-decision-models"] as const,
   /** The installation's GIPHY key (ADR 0091), not a workspace's: it stays when switching organizations. */
   gifKey: ["gif-key"] as const,
   speechKey: ["speech-key"] as const,
   speechLocal: ["speech-local"] as const,
   authConfig: ["auth-config"] as const,
+  supportChatIdentity: ["support-chat", "identity"] as const,
   me: ["me"] as const,
   signIns: ["me", "sign-ins"] as const,
   accountDeletion: ["account-deletion"] as const,

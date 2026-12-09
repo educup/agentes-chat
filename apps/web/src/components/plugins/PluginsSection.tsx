@@ -7,6 +7,7 @@ import {
   useRemovePlugin,
 } from "@agenteschat/client";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
+import { pluginErrorText } from "@agenteschat/client/lib/plugins";
 import { AvatarStack, Button, Dialog, DialogBody, DialogFooter } from "@agenteschat/ui";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -14,7 +15,7 @@ import { AgentAvatar } from "@/components/AgentAvatar";
 import { StoreItemOpen } from "@/components/ConnectorCatalog";
 import { FlowTitle } from "@/components/FlowTitle";
 import { useOrg } from "@/components/org-context";
-import { PluginFlow, type PluginFlowState, pluginErrorText } from "@/components/plugins/PluginFlow";
+import { PluginFlow, type PluginFlowState } from "@/components/plugins/PluginFlow";
 import { PluginMark, pluginName } from "@/components/plugins/plugin-store";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useToast } from "@/lib/toast";

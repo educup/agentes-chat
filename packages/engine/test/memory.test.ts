@@ -1685,12 +1685,12 @@ describe("proposals for teammates (one card, a row per agent and kind of change)
       ],
     });
     expect(out.isError).toBeUndefined();
-    expect(out.data?.memoryUpdate?.text).toBe("ada → Revisora, ada +Linear, ada −Use a browser");
+    expect(out.data?.memoryUpdate?.text).toBe("ada → Revisora, ada +Linear (reads and writes), ada −Use a browser");
     const made = await rows();
     expect(made.map((r) => r.target).sort()).toEqual(["agent_access", "agent_role"]);
     const access = made.find((r) => r.target === "agent_access");
     expect(access?.access).toEqual([
-      { id: `connector:${linear?.id}`, label: "Linear", on: true },
+      { id: `connector:${linear?.id}`, label: "Linear", on: true, level: "write", before: [] },
       { id: "browser:use", label: "Use a browser", on: false },
     ]);
     await decideProposal(f.db, f.owner.id, f.org.id, access?.id ?? "", "accept");
@@ -1746,6 +1746,75 @@ describe("proposals for teammates (one card, a row per agent and kind of change)
     expect(left.filter((g) => g.connectionId === connectionId).map((g) => g.scope)).toEqual([
       "deny:linear_delete_issue",
     ]);
+  });
+
+  test("an app at read only grants its read scopes, says so, and Desfazer puts back reads and writes", async () => {
+    f = await setup();
+    const ada = await teammate("ada");
+    const [linear] = await f.db
+      .insert(schema.connectorConnections)
+      .values({
+        orgId: f.org.id,
+        connector: "linear",
+        toolPrefix: "linear",
+        label: "Linear",
+        serverUrl: "https://linear.example.com/mcp",
+        authType: "none",
+      })
+      .returning();
+    const connectionId = linear?.id ?? "";
+    await grantScopes(f.db, f.org.id, ada.id, [{ connectionId, scope: "connector:*" }]);
+    const onLinear = async () =>
+      (await f.db.select().from(schema.agentScopes).where(eq(schema.agentScopes.agentId, ada.id)))
+        .filter((g) => g.connectionId === connectionId)
+        .map((g) => g.scope);
+
+    const builtin = await propose(await runOn("person", f.owner.id, true), {
+      target: "agents",
+      access: [{ agent: "@ada", app: "browser:use", on: true, level: "read" }],
+    });
+    expect(builtin).toMatchObject({ isError: true, content: expect.stringContaining("with no level") });
+
+    const out = await propose(await runOn("person", f.owner.id, true), {
+      target: "agents",
+      access: [{ agent: "@ada", app: "Linear", on: true, level: "read" }],
+    });
+    expect(out.isError).toBeUndefined();
+    expect(out.content).toContain("Done: it is in effect");
+    expect(await onLinear()).toEqual(["linear:issues.read"]);
+    const row = (await rows()).find((r) => r.target === "agent_access");
+    expect(row?.access).toEqual([
+      {
+        id: `connector:${connectionId}`,
+        label: "Linear",
+        on: true,
+        level: "read",
+        scopes: ["linear:issues.read"],
+        before: ["connector:*"],
+      },
+    ]);
+
+    // Asked again: already so, at that level.
+    const again = await propose(await runOn("person", f.owner.id, true), {
+      target: "agents",
+      access: [{ agent: "@ada", app: "Linear", on: true, level: "read" }],
+    });
+    expect(again.content).toContain("already has Linear on (read only)");
+
+    const [receipt] = await f.db
+      .select()
+      .from(schema.agentActions)
+      .where(eq(schema.agentActions.kind, "agent.settings_changed"));
+    await undoAgentAction({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, receipt?.id ?? "");
+    expect(await onLinear()).toEqual(["connector:*"]);
+
+    // On with no level is reads and writes, and every summary says which.
+    await f.db.delete(schema.agentScopes).where(eq(schema.agentScopes.agentId, ada.id));
+    const write = await propose(await runOn("person"), {
+      target: "agents",
+      access: [{ agent: "@ada", app: "Linear", on: true }],
+    });
+    expect(write.data?.memoryUpdate?.text).toBe("ada +Linear (reads and writes)");
   });
 
   test("a built-in app turned off takes its tools turned on one by one too, as the Access tab's 'none'", async () => {

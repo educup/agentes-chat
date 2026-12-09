@@ -51,9 +51,13 @@ import {
   mySidebarToolOrder,
   mySidebarView,
   NotFoundError,
+  OFFLINE_RUN,
   orgOverview,
+  orgSettingsFor,
   pickerEndpoint,
   pickerModels,
+  pickerVercel,
+  publicRunError,
   publishWorkspaceMode,
   queueInvitationEmail,
   requirePermission,
@@ -302,16 +306,6 @@ const personView = (
   };
 };
 
-/**
- * Settings as this person may see them: the default budget is money, so admins only; what the agents know of the
- * workspace (`context`) only for who configures it (empty for everyone else).
- */
-const settingsFor = (s: Awaited<ReturnType<typeof getOrgSettings>>, seesCost: boolean, configures: boolean) => {
-  const { defaultAgentBudgetNanoUsd, ...rest } = s;
-  const shown = configures ? rest : { ...rest, context: "" };
-  return seesCost ? { ...shown, defaultAgentBudgetUsd: nanoUsdToUsd(defaultAgentBudgetNanoUsd) } : shown;
-};
-
 const MemberStatus = z
   .object({
     text: z.string(),
@@ -483,14 +477,23 @@ const Run = z
 // Runs carry tokens, never money: owners who aren't admins read them too (admins see cost in the usage report).
 const toRun = ({ costNanoUsd: _cost, ...r }: Awaited<ReturnType<typeof listRuns>>[number]) => ({
   ...r,
+  error: publicRunError(r.error),
   ...runErrorDetail(r.error),
   createdAt: r.createdAt.toISOString(),
   finishedAt: iso(r.finishedAt),
 });
 
-/** A run step's data without its cost (`model_call` steps record it). */
+/** A run step without its cost or historical computer details. */
 const stepData = (data: Record<string, unknown>) => {
   const { costNanoUsd: _cost, ...rest } = data;
+  const fallback = rest.brainFallback as Record<string, unknown> | undefined;
+  if (fallback?.code === OFFLINE_RUN) {
+    return { ...rest, brainFallback: { code: fallback.code, from: fallback.from } };
+  }
+  if (rest.code === OFFLINE_RUN && rest.reason === "brain_unavailable") {
+    return { reason: rest.reason, code: rest.code };
+  }
+  if (typeof rest.reason === "string" && publicRunError(rest.reason) === OFFLINE_RUN) return { reason: OFFLINE_RUN };
   return rest;
 };
 
@@ -702,7 +705,7 @@ export function managementRoutes(deps: AppDeps) {
       const settings = await getOrgSettings(db, actor, orgId);
       const [seesCost, viewer] = await Promise.all([canViewCost(db, actor, orgId), getMembership(db, actor, orgId)]);
       return c.json(
-        { ...settingsFor(settings, seesCost, can(viewer, "configure")), ...(await mediaAvailable(orgId)) },
+        { ...orgSettingsFor(settings, seesCost, can(viewer, "configure")), ...(await mediaAvailable(orgId)) },
         200,
       );
     },
@@ -769,7 +772,7 @@ export function managementRoutes(deps: AppDeps) {
       if (input.mode !== undefined) await publishWorkspaceMode(adapters.pubsub, orgId, settings.mode);
       const seesCost = await canViewCost(db, actor, orgId);
       // Only who configures the workspace gets here (`updateOrgSettings`).
-      return c.json({ ...settingsFor(settings, seesCost, true), ...(await mediaAvailable(orgId)) }, 200);
+      return c.json({ ...orgSettingsFor(settings, seesCost, true), ...(await mediaAvailable(orgId)) }, 200);
     },
   );
 
@@ -1644,6 +1647,9 @@ export function managementRoutes(deps: AppDeps) {
                 tier: ModelTier.optional().openapi({
                   description: "The size Automático uses it for on its provider's key, by default.",
                 }),
+                images: Model.shape.images,
+                structuredOutput: Model.shape.structuredOutput,
+                maxOutputTokens: Model.shape.maxOutputTokens,
                 endpoint: Model.shape.endpoint,
                 unpriced: Model.shape.unpriced,
               }),
@@ -1677,6 +1683,7 @@ export function managementRoutes(deps: AppDeps) {
             ...(m.pick !== undefined ? { pick: m.pick } : {}),
             ...(m.tier ? { tier: m.tier } : {}),
             ...pickerEndpoint(id, m),
+            ...pickerVercel(m),
           })),
           providers: providerIds.map((id) => ({
             id,

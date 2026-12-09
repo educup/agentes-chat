@@ -9,6 +9,7 @@ import {
   giveBackLogin,
   loginHolders,
 } from "@agenteschat/client/lib/ai-choice";
+import { CODEX_DEFAULT_MODEL } from "@agenteschat/client/lib/brain-picker";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { isAuto } from "@agenteschat/client/lib/providers";
 import { type ReactNode, useState } from "react";
@@ -158,7 +159,8 @@ export function AiChoiceFields({
   const active = selected ?? extraOn?.row ?? null;
   const models = active ? state.models(active, t) : [];
   // A choice the caller keeps names its model; with none (the brain's default) the list says which that is.
-  const model = models.find((m) => (controlled && current?.model ? m.value === current.model : m.checked)) ?? models[0];
+  const selectedModel = current?.model ?? (active?.brain === "codex" ? CODEX_DEFAULT_MODEL : null);
+  const model = models.find((m) => (controlled && selectedModel ? m.value === selectedModel : m.checked)) ?? models[0];
   const pickModel = async () => {
     if (!current) return;
     const picked = await pickOne({
@@ -210,7 +212,7 @@ export function AiChoiceFields({
           />
         ) : null}
         {/* Esforço stays under Modelo whatever the model takes, so switching models never moves what is under it. */}
-        {target.kind !== "mission" && (models.length > 0 || efforts.length > 0 || state.loading) ? (
+        {target.kind !== "mission" && (models.length > 0 || efforts === null || efforts.length > 0 || state.loading) ? (
           <EffortRow
             value={current?.effort}
             onChange={(effort) => current && apply({ ...current, effort })}

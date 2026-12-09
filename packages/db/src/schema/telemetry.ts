@@ -91,10 +91,12 @@ export const serverProcesses = pgTable("server_processes", {
  * The installation's own, so no `org_id`.
  */
 export const serverTasks = pgTable("server_tasks", {
-  /** `once:<name>` or `sweep:<name>`. */
+  /** `once:<name>`, `sweep:<name>`, or a resumable task name. */
   name: text().primaryKey(),
-  /** When the one-off finished, or the sweep last started. */
+  /** When the one-off last made progress or finished, or the sweep last started. */
   ranAt: timestamp({ withTimezone: true }).notNull(),
+  /** Last source a resumable task checked. Null after it finishes. */
+  cursor: uuid(),
 });
 
 /**

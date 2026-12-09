@@ -62,7 +62,6 @@ import {
 } from "./logic";
 import { useRowDirectory } from "./row-data";
 import { useCallLogo } from "./ToolCalls";
-import { WaitMark } from "./WaitMark";
 
 /** The runs at work in their browser, one per agent: each gets its browser card. */
 export function browsingRuns(runs: LiveRun[]): LiveRun[] {
@@ -82,9 +81,8 @@ export function browsingRuns(runs: LiveRun[]): LiveRun[] {
  * conversation yet): a bare line on the conversation's ground, as wide as the composer whatever it says (no glass, no
  * shadow, no band behind it: the faces and the words say it);
  * the one at work leading in its aura, with the app it is in now as a mark on its face's corner (`barApp`); a few small
- * faces popping in, each agent at work in its own aura (an agent on its own asking another shows both, with an arrow);
- * one line with names in ink, crossfading whenever it changes ("Theo e mais 2 estão trabalhando…"); the clock of a
- * question that is out. One agent on its own: its face, its step after its name ("escrevendo…" while it writes) with
+ * faces popping in, each agent at work in its own aura; one line with names in ink, crossfading whenever it changes
+ * ("Theo e mais 2 estão trabalhando…"); the clock of a question that is out. One agent on its own: its face, its step after its name ("escrevendo…" while it writes) with
  * its time right after it ("16 s"), then "Parar" (the phone's one stop while the rows are out of view). One agent that
  * asked another or handed it work: two lines (`consultLines`), whoever does the work now and its time over its step,
  * whole ("Atlas · 12 s" over "Respondendo ao Theo"), its face a little larger, "Ver" opening the two agents' talk.
@@ -199,7 +197,7 @@ export function WorkingLine({
         {faces.length > 0 ? (
           <View style={styles.stack} importantForAccessibility="no-hide-descendants">
             {/* Agents in their sky tile, standing in its middle: bare, a body sits at its box's foot under the room kept
-                for a hat, so two faces with different hats looked uneven and low beside the arrow and the words. */}
+                for a hat, so two faces with different hats looked uneven and low beside the words. */}
             {faces.map((e, i) => {
               const gap = i > 0 ? styles.overlap : undefined;
               const apart = i > 0 ? styles.apart : undefined;
@@ -207,27 +205,6 @@ export function WorkingLine({
                 return (
                   <Animated.View key={`p:${e.id}`} entering={pop} style={[plate, gap]}>
                     <Face who={{ type: "person", id: e.id }} size={18} />
-                  </Animated.View>
-                );
-              if (asking && e.consult === asking)
-                return (
-                  <Animated.View key={`c:${e.id}`} entering={pop} style={[styles.pair, apart]}>
-                    <AgentFace agentId={e.id} size={18} framed mode="idle" />
-                    {/* What waits on me takes the arrow's place; a wait on someone else, the quiet clock. */}
-                    {asking.yours ? (
-                      <WaitMark size={8} />
-                    ) : asking.wait ? (
-                      <Icon name="clock" size={12} color={c.faint} />
-                    ) : (
-                      <Icon name="right" size={12} color={c.faint} />
-                    )}
-                    <AgentFace
-                      agentId={asking.to}
-                      size={18}
-                      framed
-                      mode={asking.yours || asking.wait ? "idle" : "think"}
-                      auraSize={18}
-                    />
                   </Animated.View>
                 );
               return (
@@ -793,8 +770,6 @@ const styles = StyleSheet.create({
   // On the face's corner, a little past it, as the web's.
   app: { position: "absolute", right: -6, bottom: -5, padding: APP_RING, borderRadius: 5 },
   tok: { padding: 1.5, borderRadius: 7 },
-  // An agent asking another: both faces with the arrow between, each one's aura clear of it.
-  pair: { flexDirection: "row", alignItems: "center", gap: 6 },
   overlap: { marginLeft: -6 },
   // Agents' faces apart, so each one's aura has its room.
   apart: { marginLeft: 8 },

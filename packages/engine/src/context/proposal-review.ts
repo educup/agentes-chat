@@ -3,6 +3,7 @@ import { and, asc, type Database, eq, inArray, schema } from "@agenteschat/db";
 import { serverText } from "@agenteschat/i18n";
 import { type AppLocale, appLocale, localeInfo } from "@agenteschat/i18n/locale";
 import { modelInfo } from "@agenteschat/providers";
+import { accessLevelNote } from "../access";
 import type { AgentDeletionDeps } from "../agent-deletion";
 import { getAgent } from "../agents";
 import { agentKeeperIds } from "../audience";
@@ -432,7 +433,7 @@ function changeBlock(
       ),
     ];
   } else if (p.target === "agent_access") {
-    body = (p.access ?? []).map((l) => `${l.on ? "Turn on" : "Turn off"}: ${l.label}`);
+    body = (p.access ?? []).map((l) => `${l.on ? "Turn on" : "Turn off"}: ${l.label}${accessLevelNote(l)}`);
   } else if (p.target === "agent_settings") {
     body = (p.settings ?? []).map((l) => settingWords(l, read.names));
   } else if (p.target === "agent_role") {

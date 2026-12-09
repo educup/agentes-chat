@@ -22,13 +22,14 @@ jobs:
     timeout-minutes: 90
     env:
       APP_ID: io.educup.chat
-      APP_DISPLAY_NAME: EducUp Chat
       APP_PLATFORM: ios
       APP_VARIANT: production
       EAS_PROJECT_ID: ''
+      DO_NOT_TRACK: '1'
+      BUN_ENABLE_CRASH_REPORTING: '0'
+      BUN_CRASH_REPORT_URL: ''
       EXPO_NO_TELEMETRY: '1'
-      EAS_NO_TELEMETRY: '1'
-      EXPO_PUBLIC_API_URL: https://chat.educup.io
+      DISABLE_EAS_ANALYTICS: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

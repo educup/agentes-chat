@@ -630,6 +630,21 @@ function MePage() {
             ) : null}
           </GroupedList>
 
+          {server?.supportChat ? (
+            <>
+              <View style={styles.gapBig} />
+              <GroupedList>
+                <GroupedRow
+                  key="supportChat"
+                  icon="comment"
+                  label={t("supportChat.open")}
+                  chevron
+                  onPress={() => pushScreen("/me/support-chat")}
+                />
+              </GroupedList>
+            </>
+          ) : null}
+
           <View style={styles.gapBig} />
           <GroupedList>
             <GroupedRow key="signOut" label={t("mobile.me.signOut")} danger onPress={confirmSignOut} />

@@ -13,6 +13,7 @@ import { STORAGE_KEYS, storage } from "@/lib/storage";
 export async function signOutByHand(auth: AuthClient, qc: QueryClient) {
   await auth.signOut().catch(() => {});
   storage.set(STORAGE_KEYS.signedOut, "1");
+  storage.remove(STORAGE_KEYS.supportChat);
   qc.clear();
 }
 

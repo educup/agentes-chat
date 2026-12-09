@@ -915,7 +915,7 @@ const CHART_INPUT = {
     type: { enum: ["bar", "line", "pie", "number"] },
     title: { type: "string", maxLength: 200 },
     subtitle: { type: "string", maxLength: 200 },
-    unit: { type: "string", maxLength: 20 },
+    unit: { type: "string", maxLength: 8, description: 'A symbol or short suffix: "%", "$", "ms", "h".' },
     labels: { type: "array", maxItems: sl.SLIDE_CHART_LIMITS.labels, items: { type: "string", maxLength: 100 } },
     series: {
       type: "array",

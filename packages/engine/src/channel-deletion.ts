@@ -22,6 +22,7 @@ import { concludeMission, OPEN_MISSION_STATUSES } from "./missions";
 import { clearChannelNotifications } from "./notifications";
 import { requirePermission } from "./organizations";
 import { enqueue } from "./outbox";
+import { lockChatWatches } from "./routine-chat";
 import { deleteChannelRoutines } from "./routines";
 import { ACTIVE_RUN_STATUSES } from "./run-inbox";
 import { enqueueIndex } from "./search";
@@ -99,6 +100,7 @@ export async function deleteChannel(
 
 /** Inside the caller's transaction: nothing lists the channel from here on, and the purge is queued. False: already gone. */
 export async function markChannelDeleted(tx: Executor, orgId: string, channelId: string) {
+  await lockChatWatches(tx, orgId);
   const [gone] = await tx
     .update(channels)
     .set({
@@ -110,6 +112,9 @@ export async function markChannelDeleted(tx: Executor, orgId: string, channelId:
     .where(and(eq(channels.id, channelId), isNull(channels.deletedAt)))
     .returning({ id: channels.id });
   if (!gone) return false;
+  await tx
+    .delete(schema.routineChatWatches)
+    .where(and(eq(schema.routineChatWatches.orgId, orgId), eq(schema.routineChatWatches.channelId, channelId)));
   await enqueue(tx, {
     orgId,
     kind: CHANNEL_DELETE_JOB,

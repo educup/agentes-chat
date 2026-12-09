@@ -285,6 +285,27 @@ describe("the desktop app's notifications", () => {
     });
   });
 
+  test("an allowed assignment opens the task from a desktop banner", () => {
+    const task = n({
+      kind: "issue_assigned",
+      source: { issueId: "issue-1", issueNumber: 1 },
+      latest: { title: "Review the export" },
+    });
+    expect(desktopNotice(t, "o1", task, undefined, { alert: true })).toMatchObject({
+      title: "A task was assigned to you",
+      body: "Review the export",
+      path: "/org/o1/issues/1",
+    });
+    expect(desktopNotice(t, "o1", task, undefined, { alert: false })).toBeNull();
+  });
+
+  test("fresh grouped requests can raise a second desktop banner", () => {
+    const grouped = n({ kind: "team_watch", count: 2, waiting: true });
+    expect(desktopNotice(t, "o1", grouped, undefined, { alert: true, fresh: true })).not.toBeNull();
+    expect(desktopNotice(t, "o1", grouped, undefined, { alert: true })).toBeNull();
+    expect(desktopNotice(t, "o1", grouped, undefined, { alert: false, fresh: true })).toBeNull();
+  });
+
   test("merged into one already shown, read, done, or not worth a notification: none", () => {
     expect(desktopNotice(t, "o1", n({ count: 2 }))).toBeNull();
     expect(desktopNotice(t, "o1", n({ readAt: "2026-10-25T10:00:00Z" }))).toBeNull();

@@ -11,8 +11,9 @@ import { getIssue, type IssueView, setCriterion, updateIssue, type WorkActor } f
 import { updateChannel } from "./management";
 import { announceMessageMemories } from "./message-memories";
 import { assertActiveMembership, can, getMembership } from "./organizations";
+import { checkChatTrigger, lockChatWatches, syncChatWatches } from "./routine-chat";
 import { hookMethodsOf, routineHookKeys } from "./routine-hooks";
-import { nextRoutineTime } from "./routines";
+import { chatTriggerOf, nextRoutineTime } from "./routines";
 import { enqueueIndex } from "./search";
 import { revertSettings } from "./settings-proposals";
 import { restoreSkillSnapshot, type SkillSnapshot } from "./skill-updates";
@@ -206,6 +207,7 @@ const ROUTINE_FIELDS = [
   "timezone",
   "description",
   "event",
+  "eventFilter",
   "rule",
   "active",
   "access",
@@ -234,6 +236,15 @@ async function setRoutine(db: Database, row: RoutineRow, values: Record<string, 
       : next.triggerType === "schedule"
         ? nextRoutineTime(next, new Date())
         : row.nextRunAt;
+  const chat = deleted ? null : chatTriggerOf(next);
+  const changedWatch = deleted !== undefined || "eventFilter" in values || "event" in values;
+  if (chat && changedWatch)
+    await checkChatTrigger(db, row.orgId, {
+      agentId: row.agentId,
+      creatorId: row.createdByUserId,
+      filter: chat.filter,
+      routineId: row.id,
+    });
   await db
     .update(routines)
     .set({
@@ -244,6 +255,7 @@ async function setRoutine(db: Database, row: RoutineRow, values: Record<string, 
       updatedAt: new Date(),
     })
     .where(eq(routines.id, row.id));
+  if (changedWatch) await syncChatWatches(db, row, chat);
 }
 
 // ── Handlers ─────────────────────────────────────────────────────────────────
@@ -367,54 +379,79 @@ const handlers: Record<string, Handler> = {
   },
 
   async "routine.created"(deps, a, _userId, direction) {
-    const row = await routineRow(deps.db, a.orgId, a.targetId);
-    if (!row) throw new NotFoundError("The routine is gone", "action.target_gone");
-    if (direction === "undo") {
-      if (row.deletedAt || !same(routineSnapshot(row), a.after)) throw changedSince();
-      await setRoutine(deps.db, row, {}, true);
-    } else {
-      if (!row.deletedAt) throw changedSince();
-      await setRoutine(deps.db, row, { active: obj(a.after).active !== false }, false);
-    }
+    await deps.db.transaction(async (tx) => {
+      await lockChatWatches(tx, a.orgId);
+      const row = await routineRow(tx, a.orgId, a.targetId);
+      if (!row) throw new NotFoundError("The routine is gone", "action.target_gone");
+      if (direction === "undo") {
+        if (
+          row.deletedAt ||
+          !same(
+            Object.fromEntries(Object.entries(routineSnapshot(row)).filter(([key]) => key in obj(a.after))),
+            a.after,
+          )
+        )
+          throw changedSince();
+        await setRoutine(tx, row, {}, true);
+      } else {
+        if (!row.deletedAt) throw changedSince();
+        await setRoutine(tx, row, { active: obj(a.after).active !== false }, false);
+      }
+    });
     return undefined;
   },
 
   async "routine.deleted"(deps, a, _userId, direction) {
-    const row = await routineRow(deps.db, a.orgId, a.targetId);
-    if (!row) throw new NotFoundError("The routine is gone", "action.target_gone");
-    if (direction === "undo") {
-      if (!row.deletedAt) throw changedSince();
-      await setRoutine(deps.db, row, { active: obj(a.before).active !== false }, false);
-    } else {
-      if (row.deletedAt) throw changedSince();
-      await setRoutine(deps.db, row, {}, true);
-    }
+    await deps.db.transaction(async (tx) => {
+      await lockChatWatches(tx, a.orgId);
+      const row = await routineRow(tx, a.orgId, a.targetId);
+      if (!row) throw new NotFoundError("The routine is gone", "action.target_gone");
+      if (direction === "undo") {
+        if (!row.deletedAt) throw changedSince();
+        await setRoutine(tx, row, { active: obj(a.before).active !== false }, false);
+      } else {
+        if (row.deletedAt) throw changedSince();
+        await setRoutine(tx, row, {}, true);
+      }
+    });
     return undefined;
   },
 
   async "routine.updated"(deps, a, _userId, direction) {
-    const row = await routineRow(deps.db, a.orgId, a.targetId);
-    if (!row || row.deletedAt) throw new NotFoundError("The routine is gone", "action.target_gone");
-    const [from, to] = direction === "undo" ? [obj(a.after), obj(a.before)] : [obj(a.before), obj(a.after)];
-    // The methods its webhook address answers and its grouping are kept with the address, not on the routine.
-    const { methods: fromMethods, groupBy: fromGroupBy, ...fromRow } = from;
-    const { methods: toMethods, groupBy: toGroupBy, ...toRow } = to;
-    const now = routineSnapshot(row);
-    if (Object.keys(fromRow).some((k) => !same(now[k], fromRow[k]))) throw changedSince();
-    if (Array.isArray(toMethods) || "groupBy" in to) {
-      const hook = (await routineHookKeys(deps.db, [row.id])).get(row.id);
-      if (Array.isArray(toMethods) && !same(hook?.methods, fromMethods)) throw changedSince();
-      if ("groupBy" in to && !same(hook?.groupBy ?? null, fromGroupBy ?? null)) throw changedSince();
-      await deps.db
-        .update(routineHooks)
-        .set({
-          ...(Array.isArray(toMethods) ? { methods: hookMethodsOf(toMethods.map(String)) } : {}),
-          ...("groupBy" in to ? { groupBy: typeof toGroupBy === "string" ? toGroupBy : null } : {}),
-          updatedAt: new Date(),
-        })
-        .where(eq(routineHooks.routineId, row.id));
-    }
-    await setRoutine(deps.db, row, toRow);
+    await deps.db.transaction(async (tx) => {
+      await lockChatWatches(tx, a.orgId);
+      const row = await routineRow(tx, a.orgId, a.targetId);
+      if (!row || row.deletedAt) throw new NotFoundError("The routine is gone", "action.target_gone");
+      const [from, to] = direction === "undo" ? [obj(a.after), obj(a.before)] : [obj(a.before), obj(a.after)];
+      // The methods its webhook address answers and its grouping are kept with the address, not on the routine.
+      const { methods: fromMethods, groupBy: fromGroupBy, ...fromRow } = from;
+      const { methods: toMethods, groupBy: toGroupBy, ...toRow } = to;
+      const now = routineSnapshot(row);
+      if (
+        _userId !== row.createdByUserId &&
+        (chatTriggerOf(row) || chatTriggerOf({ ...row, ...toRow } as RoutineRow)) &&
+        ["event", "eventFilter", "target", "report"].some((key) => key in toRow && !same(toRow[key], now[key]))
+      )
+        throw new ForbiddenError(
+          "Take the routine over before changing its chat trigger or delivery",
+          "routine.chat_take_over",
+        );
+      if (Object.keys(fromRow).some((k) => !same(now[k], fromRow[k]))) throw changedSince();
+      if (Array.isArray(toMethods) || "groupBy" in to) {
+        const hook = (await routineHookKeys(tx, [row.id])).get(row.id);
+        if (Array.isArray(toMethods) && !same(hook?.methods, fromMethods)) throw changedSince();
+        if ("groupBy" in to && !same(hook?.groupBy ?? null, fromGroupBy ?? null)) throw changedSince();
+        await tx
+          .update(routineHooks)
+          .set({
+            ...(Array.isArray(toMethods) ? { methods: hookMethodsOf(toMethods.map(String)) } : {}),
+            ...("groupBy" in to ? { groupBy: typeof toGroupBy === "string" ? toGroupBy : null } : {}),
+            updatedAt: new Date(),
+          })
+          .where(eq(routineHooks.routineId, row.id));
+      }
+      await setRoutine(tx, row, toRow);
+    });
     return undefined;
   },
 

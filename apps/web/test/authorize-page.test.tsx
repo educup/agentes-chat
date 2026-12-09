@@ -9,7 +9,7 @@ import { LEAVE_MS } from "@/pages/AuthorizePage";
 import { createFakeApi, type FakeState, fakeAppsOf, ORG_ID, seedState } from "./fake-api";
 import type { FakeApps } from "./fakes/apps";
 import { pick } from "./new-agent-flow";
-import { renderApp, settle } from "./render";
+import { renderApp, screen, settle } from "./render";
 
 const REQ = "0192f0a0-0000-7000-8000-000000000001";
 let assign: Mock<(url: string | URL) => void>;
@@ -72,7 +72,7 @@ describe("/autorizar: an AI app asks to act as this person (ADR 0119)", () => {
       "Ler as respostas e o que os agentes estão fazendo.",
     ]);
     const never = page().querySelector(".consent__list--never") as HTMLElement;
-    expect(never.textContent).toContain("Aprovar ações dos agentes. Aprovações ficam com pessoas no agentes.chat.");
+    expect(never.textContent).toContain("Decidir uma aprovação que você não poderia decidir.");
     expect(page().textContent).toContain("Volta para claude.ai");
     expect(page().textContent).toContain("Continue só se você começou esta conexão agora.");
     expect(within(page()).queryByRole("alert")).toBeNull();
@@ -252,10 +252,11 @@ describe("/autorizar: an AI app asks to act as this person (ADR 0119)", () => {
     ).toBe("true");
     const can = page().querySelector(".consent__list--can") as HTMLElement;
     expect(can.textContent).toContain("Mandar mensagens como você");
-    expect(can.textContent).not.toContain("Criar e editar");
-    await click(within(page()).getByRole("radio", { name: /Criar e editar agentes, rotinas e skills/ }));
-    expect(can.textContent).toContain("Criar e editar agentes, rotinas e skills como você, com um aviso");
-    expect(can.textContent).toContain("Escrever páginas da wiki e mandá-las para a lixeira como você.");
+    expect(can.textContent).not.toContain("Fazer as mudanças");
+    await click(within(page()).getByRole("radio", { name: /Tudo o que você pode fazer/ }));
+    expect(can.textContent).toContain(
+      "Fazer as mudanças que você pode fazer no EducUp Chat, como você: agentes, rotinas, canais, conectores e configurações",
+    );
     await click(within(page()).getByRole("button", { name: "Permitir" }));
     expect(calls(state, "apps.decide")).toEqual([[REQ, { decision: "allow", orgId: ORG_ID, access: "manage" }]]);
   });
@@ -333,10 +334,35 @@ describe("/autorizar: an AI app asks to act as this person (ADR 0119)", () => {
     expect(within(page()).getByRole("link", { name: "Criar workspace" }).getAttribute("href")).toBe("/onboarding");
   });
 
+  test("an unconfirmed email can reach onboarding even when creation is unavailable", async () => {
+    const state = seedState();
+    if (!state.me) throw new Error("no me");
+    state.me.organizations = [];
+    state.me.user.canCreateWorkspace = false;
+    state.me.user.emailConfirmation = "required";
+    const { router } = await open((apps) => apps.addConsent(REQ, {}, { workspaces: [] }), state);
+    const link = within(page()).getByRole("link", { name: "Criar workspace" });
+    expect(link.getAttribute("href")).toBe("/onboarding");
+    await click(link);
+    expect(router.state.location.pathname).toBe("/onboarding");
+    expect(within(document.body).getByRole("heading", { name: "Confira seu e-mail" })).toBeTruthy();
+  });
+
+  test("when the server reserves creation for its owner, directs a person with no workspace to an invitation", async () => {
+    const state = seedState();
+    if (!state.me) throw new Error("no me");
+    state.me.organizations = [];
+    state.me.user.canCreateWorkspace = false;
+    state.me.user.workspaceCreationBlocked = "owner_only";
+    await open((apps) => apps.addConsent(REQ, {}, { workspaces: [] }), state);
+    expect(page().textContent).toContain("Novos workspaces precisam de convite por enquanto.");
+    expect(within(page()).queryByRole("link", { name: "Criar workspace" })).toBeNull();
+  });
+
   test("a request unknown, already answered or expired: back to the app; it never revokes anything", async () => {
     const { state } = await open();
     expect(page().textContent).toContain("Este pedido expirou");
-    expect(within(page()).getByRole("link", { name: "Ir para o agentes.chat" }).getAttribute("href")).toBe("/");
+    expect(within(page()).getByRole("link", { name: "Ir para o EducUp Chat" }).getAttribute("href")).toBe("/");
     expect(page().querySelector(".ac-empty:not(.consent__state)")).toBeNull();
     expect(page().textContent).toContain("Volte ao app e conecte de novo.");
     expect(calls(state, "apps.decide")).toEqual([]);
@@ -371,9 +397,15 @@ describe("/autorizar: an AI app asks to act as this person (ADR 0119)", () => {
       ["indisponivel", "Não foi possível continuar agora"],
       ["<script>", "Não foi possível continuar agora"],
     ];
+    const sourceUrl = "https://git.example.com/fork/tree/abc";
     for (const [code, says] of cases) {
-      const { router } = await open(undefined, seedState({ me: null }), `/autorizar?erro=${encodeURIComponent(code)}`);
+      const { router } = await open(
+        undefined,
+        seedState({ me: null, instance: { sourceUrl } }),
+        `/autorizar?erro=${encodeURIComponent(code)}`,
+      );
       expect(router.state.location.pathname).toBe("/autorizar");
+      expect(screen().getByRole("link", { name: "Código-fonte" }).getAttribute("href")).toBe(sourceUrl);
       expect(page().textContent).toContain(says);
       expect(page().textContent).not.toContain("<script>");
       cleanup();
@@ -387,6 +419,7 @@ describe("/autorizar: an AI app asks to act as this person (ADR 0119)", () => {
     await pick(within(page()).getByRole("combobox", { name: "Idioma" }), "English");
     await settle(6);
     expect(title().textContent).toBe("Claude wants to access your account");
+    expect(screen().getByRole("link", { name: "Source code" })).toBeTruthy();
     expect(within(page()).getByRole("button", { name: "Allow" })).toBeTruthy();
     expect(localStorage.getItem("agentes.locale")).toBe(kept);
   });

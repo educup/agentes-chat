@@ -6,16 +6,20 @@ import {
   ANTIGRAVITY_PROTOCOL,
   ANTIGRAVITY_WINDOWS_PROTOCOL,
   BRAIN_PROTOCOL,
-  type BrainEffort,
   type BrainSpeed,
   CLI_COPIES_PROTOCOL,
+  CODEX_EFFORT_PROTOCOL,
+  CODEX_EFFORTS,
   CODEX_WINDOWS_PROTOCOL,
+  type CodexEffort,
   CURSOR_PROTOCOL,
   DEVIN_PROTOCOL,
   GROK_PROTOCOL,
   GROK_WINDOWS_PROTOCOL,
   isBrainEffort,
   isBrainSpeed,
+  isCodexEffort,
+  LEGACY_CODEX_EFFORTS,
   OPENCODE_ACP_PROTOCOL,
   OPENCODE_PROTOCOL,
   type OwnPlanUsage,
@@ -160,9 +164,9 @@ export const BRAIN_KINDS: readonly BrainKind[] = [
 export const isBrainKind = (v: unknown): v is BrainKind =>
   typeof v === "string" && (BRAIN_KINDS as readonly string[]).includes(v);
 /** An effort as stored: a level, or `auto` (the judge picks it per run). */
-export type BrainEffortSetting = BrainEffort | typeof AUTO_MODEL;
+export type BrainEffortSetting = CodexEffort | typeof AUTO_MODEL;
 export const isBrainEffortSetting = (v: unknown): v is BrainEffortSetting =>
-  isBrainEffort(v) || isAutoModel(v as string);
+  isCodexEffort(v) || isAutoModel(v as string);
 
 /** A stored value read back (anything unknown is the model brain). */
 export const brainOf = (v: unknown): BrainKind => (isBrainKind(v) ? v : "model");
@@ -183,8 +187,8 @@ export interface BrainModelOption {
   inPlan?: boolean;
   /** OpenCode (ADR 0132): a model of OpenCode's free tier (no key, no cost). Devin (ADR 0253): one its plan serves at no cost. */
   free?: boolean;
-  /** Devin (ADR 0253): the effort levels its variants run at (absent: every level). */
-  efforts?: BrainEffort[];
+  /** Devin and Codex: advertised levels. Null means the runner's Codex catalog omits this model. */
+  efforts?: readonly CodexEffort[] | null;
   /** Devin: it has a faster variant, which Velocidade's "Rápida" runs. */
   fast?: boolean;
 }
@@ -336,11 +340,44 @@ export const CLAUDE_CODE_MODELS: readonly BrainModelOption[] = (
   ] as const
 ).map((o) => ({ ...o, label: MODEL_CATALOG[o.modelId]?.label.replace(/^Claude /, "") ?? o.value }));
 
+type CodexModels = NonNullable<schema.MachineExecutors["codex"]>["models"];
+
+/** Older runners and the CLI's default model keep the original range. Null marks a fixed model missing from the list. */
+export function codexEfforts(
+  models: CodexModels,
+  model: string | undefined,
+  chat = false,
+): readonly CodexEffort[] | null {
+  if (!models || !model) return LEGACY_CODEX_EFFORTS;
+  const reported = models.find((m) => m.id === model);
+  return reported
+    ? CODEX_EFFORTS.filter((level) => reported.efforts?.includes(level) && (!chat || level !== "ultra"))
+    : null;
+}
+
 /** Codex's models: the OpenAI rows of the catalog (any other name is accepted as typed). */
-export const codexModels = (): BrainModelOption[] =>
+export const codexModels = (models?: CodexModels, chat = false, savedModel?: string | null): BrainModelOption[] =>
   Object.entries(MODEL_CATALOG)
     .filter(([, m]) => m.provider === "openai")
-    .map(([id, m]) => ({ value: id, label: m.label, modelId: id, ...(m.recommended ? { recommended: true } : {}) }));
+    .map(([id, m]) => ({
+      value: id,
+      label: m.label,
+      modelId: id,
+      ...(m.recommended ? { recommended: true } : {}),
+      efforts: codexEfforts(models, id, chat),
+    }))
+    .concat(
+      savedModel && !isAutoModel(savedModel) && MODEL_CATALOG[savedModel]?.provider !== "openai"
+        ? [
+            {
+              value: savedModel,
+              label: savedModel,
+              modelId: savedModel,
+              efforts: codexEfforts(models, savedModel, chat),
+            },
+          ]
+        : [],
+    );
 
 /**
  * The model choices of a brain (none for the model brain: it uses the agent's model). A coding plan's are in its
@@ -348,16 +385,25 @@ export const codexModels = (): BrainModelOption[] =>
  */
 export function brainModelOptions(
   kind: BrainKind,
-  machine?: { executors?: schema.MachineExecutors | null } | null,
+  machine?: { executors?: schema.MachineExecutors | null; protocol?: number } | null,
+  chat = false,
+  savedModel?: string | null,
 ): BrainModelOption[] {
-  return modelChoices(kind, machine).map((o) =>
+  const choices =
+    kind === "codex"
+      ? codexModels(
+          (machine?.protocol ?? 0) >= CODEX_EFFORT_PROTOCOL ? machine?.executors?.codex?.models : undefined,
+          chat,
+          savedModel,
+        )
+      : modelChoices(kind, machine);
+  return choices.map((o) =>
     o.modelId ? { ...o, contextWindow: contextWindowOf(catalogModelOf(o.modelId) ?? o.modelId) } : o,
   );
 }
 
 function modelChoices(kind: BrainKind, machine?: { executors?: schema.MachineExecutors | null } | null) {
   if (kind === "claude_code") return [...CLAUDE_CODE_MODELS];
-  if (kind === "codex") return codexModels();
   if (kind === "cursor") return cursorModels(machine?.executors?.cursor?.models);
   if (kind === "opencode") return opencodeModels(machine?.executors?.opencode?.models);
   if (kind === "grok") return grokModels(machine?.executors?.grok?.models);
@@ -556,7 +602,10 @@ function outdatedCli(machine: MachineLike, cli: FloorCli): NonNullable<BrainOpti
  * (Missions' legacy executor tasks keep their own check, `machineExecutors`.)
  * `chat`: for turns that run no commands (the team's right hand, `RIGHT_HAND_TURN`), which no sandbox has to hold.
  */
-export function brainOptions(machine: MachineLike | null, { chat = false } = {}): BrainOption[] {
+export function brainOptions(
+  machine: MachineLike | null,
+  { chat = false, savedCodexModel }: { chat?: boolean; savedCodexModel?: string | null } = {},
+): BrainOption[] {
   // Only which CLIs are installed: `machineExecutors` lists none with commands off, but commands are judged below.
   const found = machine ? machineExecutors({ ...machine, execAllowed: true }) : null;
   const computer = (kind: "claude_code" | "codex", executor: "claude" | "codex"): BrainOption => {
@@ -584,7 +633,7 @@ export function brainOptions(machine: MachineLike | null, { chat = false } = {})
       ...(reason ? { reason } : {}),
       ...(outdated ? { outdated } : {}),
       ...(!reason && sandbox === "unelevated" ? { sandbox: "partial" as const } : {}),
-      models: brainModelOptions(kind),
+      models: brainModelOptions(kind, machine, chat, savedCodexModel),
       defaultModel: defaultBrainModel(kind),
     };
   };
@@ -913,7 +962,10 @@ function view(
     computer: machine
       ? { machineId: machine.id, name: machine.name, online: shownOnline(machine), os: machine.os }
       : null,
-    options: brainOptions(machine, { chat: isRightHand(agent) }),
+    options: brainOptions(machine, {
+      chat: isRightHand(agent),
+      savedCodexModel: brain === "codex" ? agent.brainModel : null,
+    }),
     machines,
     canEdit: true,
     account: agent.brainAccountId,
@@ -1179,7 +1231,7 @@ async function setPersonalBrain(
       : kindChanged
         ? carried
         : (current?.brainModel ?? null);
-  if (input.effort !== undefined && input.effort !== null && !isBrainEffortSetting(input.effort)) {
+  if (input.effort === "ultra" || (input.effort != null && !isBrainEffortSetting(input.effort))) {
     throw new ValidationError("Choose auto, low, medium, high, xhigh or max", "brain.invalid_effort");
   }
   const effort =
@@ -1281,7 +1333,7 @@ async function setPersonalSignIn(
     });
   }
   const kindChanged = current?.brain !== brain;
-  if (input.effort !== undefined && input.effort !== null && !isBrainEffortSetting(input.effort)) {
+  if (input.effort === "ultra" || (input.effort != null && !isBrainEffortSetting(input.effort))) {
     throw new ValidationError("Choose auto, low, medium, high, xhigh or max", "brain.invalid_effort");
   }
   const model =
@@ -1516,7 +1568,15 @@ export async function setAgentBrain(
   if (input.effort !== undefined && input.effort !== null && !isBrainEffortSetting(input.effort)) {
     throw new ValidationError("Choose auto, low, medium, high, xhigh or max", "brain.invalid_effort");
   }
-  const effort = input.effort === undefined ? agent.brainEffort : (input.effort as BrainEffortSetting | null);
+  if (input.effort === "ultra" && (brain !== "codex" || rightHand)) {
+    throw new ValidationError("Ultra is available for Codex agents", "brain.invalid_effort");
+  }
+  let storedEffort = agent.brainEffort;
+  if (from !== "codex" && brain === "codex" && (storedEffort === "xhigh" || storedEffort === "max")) {
+    storedEffort = "high";
+  }
+  if (brain !== "codex" && storedEffort === "ultra") storedEffort = null;
+  const effort = input.effort === undefined ? storedEffort : (input.effort as BrainEffortSetting | null);
   if (input.speed !== undefined && !isBrainSpeed(input.speed)) {
     throw new ValidationError("Choose standard or fast", "brain.invalid_speed");
   }

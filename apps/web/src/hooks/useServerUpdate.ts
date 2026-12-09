@@ -8,8 +8,8 @@ import { useApi } from "@/api/context";
 import { useOrg } from "@/components/org-context";
 
 /**
- * A self-hosted server's newer release, for who configures the workspace: the browser asks GitHub (never the server),
- * and only theirs. `ahead`: the workspace's computers whose runner is newer than this server, which the web app,
+ * A self-hosted server's upgrade options for people who can configure the workspace. `ahead`: the workspace's
+ * computers whose runner is newer than this server, which the web app,
  * built with the server, tells by its own machine protocol.
  */
 export function useServerUpdate() {

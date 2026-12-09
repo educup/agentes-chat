@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { TFunction } from "i18next";
 import type { AgentBrain } from "../src/api/types";
+import { aiChoiceEfforts } from "../src/lib/ai-choice";
 import {
   brainLine,
   engineOfBrain,
@@ -27,6 +28,7 @@ import {
   shownEffort,
   viewSpeedFits,
 } from "../src/lib/brain-advanced";
+import { CODEX_DEFAULT_MODEL, modelInput, modelRows } from "../src/lib/brain-picker";
 import { autoContextLine } from "../src/lib/context-limits";
 
 describe("the engine an agent thinks with", () => {
@@ -218,6 +220,31 @@ describe("Velocidade (ADR 0149)", () => {
     expect(effortWithModel("auto", "high")).toBe("auto");
   });
 
+  test("Codex shows an unavailable effort instead of rounding above the saved ceiling", () => {
+    const levels = ["max"] as const;
+    expect(effortChoiceOf("codex", false, levels, "low")).toBe("unavailable");
+    expect(effortChoiceOf("codex", false, levels, "max")).toBe("max");
+    expect(effortChoiceOf("codex", false, levels, "auto")).toBe("unavailable");
+    expect(effortChoices("codex", false, levels, "low")).toEqual(["", "max"]);
+  });
+
+  test("Codex shows and can clear the applied legacy effort of an unlisted model", () => {
+    const options = [
+      {
+        kind: "codex" as const,
+        defaultModel: null,
+        models: [{ value: "gpt-unlisted", label: "Custom", efforts: null }],
+      },
+    ];
+    const levels = effortLevelsFor("codex", "gpt-unlisted", options);
+    expect(levels).toBeNull();
+    expect(effortChoiceOf("codex", false, levels, "high")).toBe("high");
+    expect(effortChoiceOf("codex", false, levels, "max")).toBe("high");
+    expect(effortChoices("codex", false, levels, "high")).toEqual(["", "high"]);
+    expect(effortToSave("", "codex")).toBeNull();
+    expect(effortChoiceOf("codex", false, levels, null)).toBe("");
+  });
+
   test("each model offers the levels its catalog row lists, else up to high; a stored level shows as stored", () => {
     expect(effortLevelsOf("model", "claude-sonnet-5-5")).toEqual(["low", "medium", "high", "xhigh", "max"]);
     expect(effortLevelsOf("claude_code", "claude-opus-5-5[1m]")).toEqual(["low", "medium", "high", "xhigh", "max"]);
@@ -238,6 +265,20 @@ describe("Velocidade (ADR 0149)", () => {
       },
     ];
     expect(effortLevelsFor("claude_code", null, claude)).toEqual(["low", "medium", "high", "xhigh", "max"]);
+    const codex = [
+      {
+        kind: "codex" as const,
+        defaultModel: "gpt-6.2-sol",
+        models: [
+          { value: "gpt-6.2-sol", label: "Sol", efforts: ["high", "xhigh", "max", "ultra"] as const },
+          { value: "gpt-6-luna", label: "Luna", efforts: ["high", "xhigh", "max"] as const },
+        ].map((model) => ({ ...model, efforts: [...model.efforts] })),
+      },
+    ];
+    expect(effortLevelsFor("codex", "gpt-6.2-sol", codex)).toEqual(["high", "xhigh", "max", "ultra"]);
+    expect(effortLevelsFor("codex", "gpt-6-luna", codex)).toEqual(["high", "xhigh", "max"]);
+    expect(effortLevelsFor("codex", null, codex)).toEqual(["low", "medium", "high"]);
+    expect(effortLevelsFor("codex", "gpt-6.2-sol", [])).toEqual(["low", "medium", "high"]);
     // A Devin family takes the levels its account listed for it, past high too.
     const devin = [
       {
@@ -299,4 +340,24 @@ describe("Run code on a computer brain (ADR 0252 addendum)", () => {
     expect(runCodeNote(tt, "sandbox", "model", "read")).toBeNull();
     expect(runCodeNote(tt, "drive", "claude_code", "read")).toBeNull();
   });
+});
+
+test("Codex keeps the CLI model default separate from choosing GPT-6.2 Sol explicitly", () => {
+  const brain = "codex" as const;
+  const options = [
+    {
+      kind: brain,
+      available: true,
+      defaultModel: "gpt-6.2-sol",
+      models: [{ value: "gpt-6.2-sol", label: "GPT-6.2 Sol", efforts: ["high", "ultra"] as ("high" | "ultra")[] }],
+    },
+  ];
+  const rows = modelRows(((key: string) => key) as never, { brain, effectiveModel: null, options }, undefined);
+  const cliDefault = rows.find((r) => r.checked);
+  expect(cliDefault?.value).not.toBe("gpt-6.2-sol");
+  expect(modelInput(cliDefault?.value ?? "missing", { brain, options })).toEqual({ model: null });
+  expect(modelInput("gpt-6.2-sol", { brain, options })).toEqual({ model: "gpt-6.2-sol" });
+  const row = { brain, type: "brain", key: "codex", group: "yours", usable: true, selected: true } as const;
+  expect(aiChoiceEfforts(row, CODEX_DEFAULT_MODEL, options)).toEqual(["low", "medium", "high"]);
+  expect(aiChoiceEfforts(row, "gpt-6.2-sol", options)).toContain("ultra");
 });
