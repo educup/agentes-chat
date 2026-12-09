@@ -40,7 +40,7 @@ const RUN_OF_JOB = sql`case when ${RUN_NAMED} ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[
   then ${RUN_NAMED}::uuid end`;
 
 const usageTimer = sql<boolean>`(${outbox.kind} = ${RUN_JOB} and (
-  coalesce(split_part(${outbox.dedupeKey}, ':', 3), '') = 'usage' or ${outbox.payload} ? 'usageDeadline'
+  coalesce(split_part(${outbox.dedupeKey}, ':', 3), '') = 'usage' or ${outbox.usageDeadline} is not null
 ))`;
 
 // Never `payload`: a job's holds addresses, links and text.
@@ -53,8 +53,7 @@ const jobColumns = {
   maxAttempts: outbox.maxAttempts,
   nextAttemptAt: outbox.nextAttemptAt,
   usageTimer,
-  deadlineSource: sql<string | null>`${outbox.payload}->'usageDeadline'->>'source'`,
-  deadlineKey: sql<string | null>`${outbox.payload}->'usageDeadline'->>'resetKey'`,
+  usageDeadline: outbox.usageDeadline,
   lockedUntil: outbox.lockedUntil,
   lockedBy: outbox.lockedBy,
   lastError: outbox.lastError,
@@ -77,15 +76,16 @@ type JobRow = Awaited<ReturnType<typeof selectJobs>>[number];
  */
 export async function jobOf(
   db: Database,
-  { dedupe, lastError, confidential, usageTimer, deadlineSource, deadlineKey, ...job }: JobRow,
+  { dedupe, lastError, confidential, usageTimer, usageDeadline, ...job }: JobRow,
 ) {
   const [, runId, cause] = job.kind === RUN_JOB && dedupe ? dedupe.split(":") : [];
+  const deadlineSource = usageDeadline?.source;
   const deadline =
     usageTimer && job.orgId && (deadlineSource === "budget" || deadlineSource === "plan")
       ? await publicReset(db, job.orgId, {
           source: deadlineSource,
           resetsAt: job.nextAttemptAt.toISOString(),
-          resetKey: deadlineKey,
+          resetKey: usageDeadline?.resetKey,
         })
       : null;
   return {

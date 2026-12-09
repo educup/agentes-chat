@@ -8,12 +8,16 @@ import {
   type BrainEvent,
   type BrainPlan,
   type BrainTurn,
+  claimJobs,
+  clearOldOutboxPayloads,
   clearPlanLimits,
   createAgent,
   createJobHandlers,
   createRoutine,
   drainOutbox,
+  enqueue,
   executeToolForRun,
+  failJob,
   getAgent,
   getMessage,
   getRun,
@@ -32,6 +36,7 @@ import {
   pauseContinuesPastPlan,
   postPersonMessage,
   RESUME_AFTER_MS,
+  retimeLine,
   runRoutineNow,
   STAND_IN_LINE,
   setAccountServes,
@@ -634,7 +639,7 @@ provePrivacy(import.meta.path)(
 provePrivacy(import.meta.path)(
   "operator jobs hide a protected usage deadline and preserve the exact scheduler time",
   async (compare) => {
-    const { fx, walter, protectedReset } = await worldWithProtectedReset();
+    const { fx, walter, machineId, protectedReset } = await worldWithProtectedReset();
     await ask(fx);
     const { brain } = scripted(() => answers);
     await drainOutbox(fx.db, handlersWith(fx, brain));
@@ -653,8 +658,46 @@ provePrivacy(import.meta.path)(
     await fx.db.update(schema.outbox).set({ payload: {} }).where(eq(schema.outbox.id, timer.id));
     const legacy = await operatorRunTrace(fx.db, run.id, { limit: 10, secret: "fixture" });
     expect(legacy?.jobs.find((job) => job.id === timer.id)?.nextAttemptAt).toBeNull();
+    const wait = (run.transcript as { waitingForBrain?: { waitId: string } }).waitingForBrain;
+    if (!wait) throw new Error("Missing the run's plan wait");
+    const causes = ["plan_back", "room_back"];
+    for (const cause of causes) {
+      await enqueue(fx.db, {
+        orgId: fx.org.id,
+        kind: "agent_run.execute",
+        payload: { runId: run.id, wait: wait.waitId },
+        dedupeKey: `agent_run.execute:${run.id}:${cause}:${wait.waitId}`,
+      });
+    }
+    const scheduled = new Date(Date.parse(protectedReset) + RESUME_AFTER_MS);
+    await retimeLine(fx.db, [run.id], () => scheduled, {
+      at: protectedReset,
+      key: `plan:${machineId}:claude_code:${WALTER_ALL}`,
+    });
+    const claimed = await claimJobs(fx.db, { workerId: "fixture", now: scheduled, batchSize: 50 });
+    const wakes = claimed.filter((job) => causes.some((cause) => job.dedupeKey?.includes(`:${cause}:`)));
+    expect(wakes).toHaveLength(2);
+    for (const job of wakes) {
+      expect(await failJob(fx.db, job, new Error("Fixture failure"), { retryable: false, now: scheduled })).toBe(
+        "failed",
+      );
+    }
+    setSystemTime(new Date(scheduled.getTime() + 31 * 24 * 3600_000));
+    try {
+      await clearOldOutboxPayloads(fx.db);
+    } finally {
+      setSystemTime();
+    }
+    const afterCleanup = await operatorRunTrace(fx.db, run.id, { limit: 20, secret: "fixture" });
+    const afterPage = await operatorJobs(fx.db, { orgId: fx.org.id, runId: run.id, limit: 20 });
+    for (const job of wakes) {
+      const [row] = await fx.db.select().from(schema.outbox).where(eq(schema.outbox.id, job.id));
+      expect(row).toMatchObject({ status: "failed", payload: {}, nextAttemptAt: scheduled });
+      expect(afterCleanup?.jobs.find((entry) => entry.id === job.id)?.nextAttemptAt).toBeNull();
+      expect(afterPage.jobs.find((entry) => entry.id === job.id)?.nextAttemptAt).toBeNull();
+    }
     const ownerQueue = await usageQueue(fx.db, walter.id, fx.org.id, fx.agent.id);
-    compare(ownerQueue, { trace, page, legacy }, protectedReset);
+    compare(ownerQueue, { trace, page, legacy, afterCleanup, afterPage }, protectedReset);
   },
 );
 

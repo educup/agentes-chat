@@ -163,7 +163,7 @@ export async function retimeLine(
   const line = sql`unnest(${`{${runIds.join(",")}}`}::text[], ${`{${times.join(",")}}`}::text[]) as v(run_id, at)`;
   const deadline = reset ? { source: reset.key ? "plan" : "budget", resetKey: reset.key } : {};
   await db.execute(sql`update ${outbox} o set next_attempt_at = v.at::timestamptz,
-    payload = o.payload || jsonb_build_object('usageDeadline', ${JSON.stringify(deadline)}::jsonb)
+    usage_deadline = ${JSON.stringify(deadline)}::jsonb
     from ${line}
     where o.kind = 'agent_run.execute' and o.status = 'pending' and o.payload ? 'wait'
       and coalesce(o.dedupe_key, '') not like '%:switched:%'

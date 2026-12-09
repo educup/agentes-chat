@@ -48,6 +48,8 @@ export const outbox = pgTable(
     payload: jsonb().$type<Record<string, unknown>>().notNull(),
     /** Provenance at enqueue time, retained after payload and source cleanup. Null on legacy jobs. */
     operatorPrivate: boolean(),
+    /** Source of a quota-derived deadline. Empty means unknown, null means a regular job. */
+    usageDeadline: jsonb().$type<{ source?: "plan" | "budget"; resetKey?: string }>(),
     status: outboxStatusEnum().notNull().default("pending"),
     attempts: integer().notNull().default(0),
     maxAttempts: integer().notNull().default(8),

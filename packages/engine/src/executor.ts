@@ -5548,11 +5548,8 @@ async function executeRunInner(
     await enqueue(db, {
       orgId: run.orgId,
       kind: "agent_run.execute",
-      payload: {
-        runId: run.id,
-        wait: waitId,
-        usageDeadline: budget && t.fallback ? {} : { source: timing.source, resetKey },
-      },
+      payload: { runId: run.id, wait: waitId },
+      usageDeadline: budget && t.fallback ? {} : { source: timing.source, resetKey },
       dedupeKey: `agent_run.execute:${run.id}:usage:${waitId}`,
       runAt,
       maxAttempts: 4,
