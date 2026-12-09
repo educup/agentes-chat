@@ -23,6 +23,7 @@ import {
   invokeToolForRun,
   issueRunToolToken,
   LONG_JOB_KINDS,
+  listRoutineRuns,
   type MachineStatus,
   openDm,
   postPauseCards,
@@ -412,7 +413,7 @@ describe("a routine's background run never posts by itself", () => {
     expect(await routineRunById(routineRun.id)).toMatchObject({ status: "failed", code: "interrupted" });
   });
 
-  test("a computer brain cut off after a tool ran: nothing posted, the ledger fails with its code", async () => {
+  test("a CLI cut off after a tool ran: nothing posted, the ledger keeps a safe diagnosis", async () => {
     let checks = 0;
     const env: ToolSource = {
       name: "env",
@@ -443,17 +444,17 @@ describe("a routine's background run never posts by itself", () => {
       brains: { claude_code: () => brain },
       machines: { status: async (id) => statusOf(id) },
     });
-    const { run, routineRun } = await backgroundRun();
+    const { run, routine, routineRun } = await backgroundRun();
     await drainOutbox(f.db, handlers);
 
     expect(checks).toBe(1);
     expect((await runById(run.id))?.status).toBe("failed");
     expect(await agentMessages()).toEqual([]);
     expect(f.provider.calls).toHaveLength(0);
-    expect(ends()).toEqual([
-      { runId: run.id, status: "failed", code: "executor_crashed", detail: "Claude Code exited" },
-    ]);
-    expect(await routineRunById(routineRun.id)).toMatchObject({ status: "failed", code: "executor_crashed" });
+    expect(ends()).toEqual([{ runId: run.id, status: "failed", code: "cli_failed" }]);
+    expect(await routineRunById(routineRun.id)).toMatchObject({ status: "failed", code: "cli_failed", summary: "" });
+    const [record] = await listRoutineRuns(f.db, f.owner.id, f.org.id, routine.id);
+    expect(record).toMatchObject({ code: "cli_failed", codeParams: { brain: "Claude Code" }, summary: "" });
   });
 
   test("near its cap a model run is told once to wrap up, with its tools still there", async () => {
