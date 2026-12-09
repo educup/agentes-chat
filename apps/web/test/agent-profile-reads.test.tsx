@@ -18,25 +18,27 @@ afterEach(() => cleanup());
 /** Any call on the client is recorded by its path ("access.get") and answers an empty object. */
 function recordingClient() {
   const calls: string[] = [];
+  const args: Record<string, unknown[][]> = {};
   const at = (path: string[]): unknown =>
     new Proxy(() => undefined, {
       get: (_t, key) => (typeof key === "string" && key !== "then" ? at([...path, key]) : undefined),
-      apply: () => {
+      apply: (_f, _this, given: unknown[]) => {
         calls.push(path.join("."));
+        args[path.join(".")] = [...(args[path.join(".")] ?? []), given];
         return Promise.resolve({});
       },
     });
-  return { client: at([]) as ApiClient, calls };
+  return { client: at([]) as ApiClient, calls, args };
 }
 
 const mount = (reads: AgentProfileReads, seed?: (qc: QueryClient) => void) => {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   seed?.(qc);
-  const { client, calls } = recordingClient();
+  const { client, calls, args } = recordingClient();
   const wrapper = ({ children }: { children?: ReactNode }) =>
     createElement(QueryClientProvider, { client: qc }, createElement(ApiProvider, { client }, children));
   renderHook(() => useAgentProfileReads("o", "dot", reads), { wrapper });
-  return { qc, calls };
+  return { qc, calls, args };
 };
 
 const NOTHING: AgentProfileReads = {
@@ -63,7 +65,7 @@ test("someone else's personal agent: no private request at all, and what was pre
 });
 
 test("its owner's profile asks for each of them", async () => {
-  const { calls } = mount({
+  const { calls, args } = mount({
     access: true,
     othersAccess: true,
     browser: true,
@@ -73,4 +75,7 @@ test("its owner's profile asks for each of them", async () => {
   });
   await waitFor(() => expect(calls.length).toBe(5));
   expect([...calls].sort()).toEqual(["access.get", "access.get", "agentForYou.get", "browser.settings", "memory.list"]);
+  // Its own access, and the others tree apart: someone else's connections come only from `{ others: true }`.
+  expect(args["access.get"]).toContainEqual(["o", "dot", { others: false }]);
+  expect(args["access.get"]).toContainEqual(["o", "dot", { others: true }]);
 });
