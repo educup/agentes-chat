@@ -44,7 +44,7 @@ export function AuthFrame({
       {host && languages && <HostAccent accent={host.accent} />}
       <AuthHorizon clear={() => [col.current, logo.current, lang.current]} />
       <span className="auth__logo" ref={logo}>
-        {host ? <HostLockup host={host} /> : <Logo size={24} />}
+        {host ? <HostLockup host={host} /> : <Logo size={24} compact />}
       </span>
       {languages && (
         <span className="auth__lang" ref={lang}>
