@@ -728,7 +728,7 @@ function RowBody({
               selectable={false}
               accent={accent}
               channelRefs={channelRefsOf(m.meta)}
-              everyone={m.meta?.mentionsEveryone === true}
+              mentionMeta={m.meta ?? undefined}
               {...(solidInk ? { ink: solidInk } : {})}
             />
           )}
@@ -956,7 +956,7 @@ function RowBody({
       selectable={false}
       accent={accent}
       channelRefs={channelRefsOf(m.meta)}
-      everyone={m.meta?.mentionsEveryone === true}
+      mentionMeta={m.meta ?? undefined}
     />
   ) : null;
   const saying = (text: string) => (
@@ -966,7 +966,7 @@ function RowBody({
       selectable={false}
       accent={accent}
       channelRefs={channelRefsOf(m.meta)}
-      everyone={m.meta?.mentionsEveryone === true}
+      mentionMeta={m.meta ?? undefined}
     />
   );
   const words = deviceWait ? (

@@ -19,6 +19,7 @@ import {
   sql,
   untimedTransaction,
 } from "@agenteschat/db";
+import { isEveryoneWord } from "@agenteschat/i18n/everyone";
 import { type AppLocale, appLocale, isAppLocale, LOCALE_CODES } from "@agenteschat/i18n/locale";
 import { enqueueAccountContact } from "./account-contacts";
 import { type AgentStyle, isAgentStyle, saveAgentStyle } from "./agent-style";
@@ -811,7 +812,7 @@ export async function assignHandle(db: Executor, orgId: string, userId: string) 
     ).map((r) => r.handle),
   );
   let handle = base;
-  for (let n = 2; taken.has(handle); n++) handle = `${base}-${n}`;
+  for (let n = 2; taken.has(handle) || isEveryoneWord(handle); n++) handle = `${base}-${n}`;
   await db
     .update(organizationMembers)
     .set({ handle })
@@ -852,7 +853,8 @@ export async function updateMyProfile(
       .select({ userId: organizationMembers.userId })
       .from(organizationMembers)
       .where(and(eq(organizationMembers.orgId, orgId), eq(organizationMembers.handle, handle)));
-    if (other && other.userId !== userId) throw new ConflictError(`@${handle} is taken`, "handle.taken", { handle });
+    if (other?.userId !== userId && (other || isEveryoneWord(handle)))
+      throw new ConflictError(`@${handle} is taken`, "handle.taken", { handle });
     set.handle = handle;
   }
   if (input.timezone !== undefined) {

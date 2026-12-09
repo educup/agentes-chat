@@ -17,11 +17,11 @@ import {
   schema,
   sql,
 } from "@agenteschat/db";
-import { isEveryoneWord, mentionsEveryone } from "@agenteschat/i18n/everyone";
+import { isEveryoneWord } from "@agenteschat/i18n/everyone";
 import { CHANNEL_REF } from "@agenteschat/ui/channel-refs";
-import { plainLine } from "@agenteschat/ui/markdown";
+import { plainLine, renderedMentionHandles } from "@agenteschat/ui/markdown";
 import { type AgentActionView, actionsFor } from "./agent-actions";
-import { currentHandles } from "./agents";
+import { currentHandles, HANDLE_PATTERN, unclaimedBroadcastWords } from "./agents";
 import { fileFacts, withDeletedArtifacts } from "./artifacts";
 import { audienceSql, notifyBlocked } from "./audience";
 import { postRefusal, requireChannelAccess } from "./channels";
@@ -421,11 +421,24 @@ function decisionOf(strategy: string | undefined, authorUserId: string | null): 
 
 /** `@handle` tokens in a message, lower-cased and de-duplicated. Emails (`a@b.c`) are not mentions. */
 export function parseMentionHandles(body: string): string[] {
-  const found = new Set<string>();
-  for (const match of body.matchAll(/(^|[^\w@.])@([a-zA-Z0-9][a-zA-Z0-9_-]{1,31})(?![\w@-])/g)) {
-    if (match[2]) found.add(match[2].toLowerCase());
-  }
-  return [...found];
+  return renderedMentionHandles(body).filter((handle) => HANDLE_PATTERN.test(handle));
+}
+
+interface ActiveMentions {
+  written: string[];
+  current: string[];
+}
+
+async function resolveActiveMentions(db: Executor, orgId: string, body: string): Promise<ActiveMentions> {
+  const written = renderedMentionHandles(body.trim());
+  return {
+    written,
+    current: await currentHandles(
+      db,
+      orgId,
+      written.filter((handle) => HANDLE_PATTERN.test(handle)),
+    ),
+  };
 }
 
 /** Code and links, as the apps show them (a fence nobody closed runs to the end): what stands there stays as written. */
@@ -855,7 +868,12 @@ export async function insertMessageWithRuns(
    * `part`: one of an agent's long text's messages (`insertLongAgentMessage`): only the first notifies and only the
    * last is routed and assessed, so the reply rings and routes once; a part's own mentions still do both.
    */
-  options: { startRuns: boolean; deliver?: boolean; part?: { first: boolean; last: boolean } },
+  options: {
+    startRuns: boolean;
+    deliver?: boolean;
+    part?: { first: boolean; last: boolean };
+    mentions?: ActiveMentions;
+  },
 ): Promise<{
   message: PostedMessage;
   /** `replyInThread`: it answers under the message (ADR 0214). */
@@ -893,7 +911,8 @@ export async function insertMessageWithRuns(
       length: body.length,
       max: MAX_MESSAGE_LENGTH,
     });
-  const mentions = await currentHandles(tx, input.orgId, parseMentionHandles(body));
+  const { written: writtenMentions, current: mentions } =
+    options.mentions ?? (await resolveActiveMentions(tx, input.orgId, body));
   const person = input.author.type === "person";
   // An integration app's message (ADR 0251) addresses agents as a person's does (mentions, routing, runs), but it is
   // nobody's: it answers no question, mentions no one for everyone, and joins only the runs answering that same app.
@@ -921,7 +940,7 @@ export async function insertMessageWithRuns(
   // `@todos` (any language's word, `mentionsEveryone`) from a person who may `mention_everyone`: every member of the
   // conversation is mentioned, but in a DM (plain text there). Never an agent's: one mentioning everyone would wake
   // every agent here, and they would answer each other.
-  const everyone = person && mentionsEveryone(body);
+  const everyoneWords = person ? await unclaimedBroadcastWords(tx, input.orgId, writtenMentions) : [];
   const startRuns = options.startRuns && speaker && !mediaOnly;
   const deliver = speaker && options.deliver !== false && !mediaOnly;
   // Only a person's reply answers an agent's question.
@@ -1019,7 +1038,7 @@ export async function insertMessageWithRuns(
           and not exists (select 1 from ${schema.missionParticipants} mp
             where mp.mission_id = mi.id and mp.user_id = ${userId} and mp.role = 'decide')
       ), everyone as (
-        select 1 where ${everyone}::boolean
+        select 1 where ${everyoneWords.length > 0}::boolean
           and ${maySql(sql`${input.orgId}::uuid`, sql`${userId}::text`, "mention_everyone")}
           and exists (select 1 from ${channels} ec where ec.id = ${input.channelId}::uuid and ec.kind <> 'dm')
       ), named as (
@@ -1061,6 +1080,9 @@ export async function insertMessageWithRuns(
               and oq.status = 'open' and oq.expires_at > now()
               and oq.thread_id is not distinct from ${threadId}::uuid
               and (oq.requested_for_user_id is null or oq.requested_for_user_id = ${userId})
+              -- A broadcast, even in this thread, answers a question only when it addresses the agent directly.
+              and (not exists (select 1 from everyone) or oq.agent_id in (select id from named)
+                or oq.agent_id = ${quotedAgentId}::uuid)
               -- In a channel's main timeline many talk at once: who it is for or who asked the agent answers it,
               -- or whoever addresses it.
               and (${threadId}::uuid is not null or oq.requested_for_user_id = ${userId}
@@ -1236,8 +1258,8 @@ export async function insertMessageWithRuns(
           coalesce((select array_agg(user_id) from (select user_id from mentioned_people
             union select user_id from task_readers_named) mp), '{}'::text[]),
           -- Only this statement says a message mentions everyone.
-          (${JSON.stringify(input.meta ?? {})}::jsonb - 'mentionsEveryone' - 'everyoneAgentIds' - 'everyoneShape')
-            || coalesce((select jsonb_build_object('mentionsEveryone', true)
+          (${JSON.stringify(input.meta ?? {})}::jsonb - 'mentionsEveryone' - 'everyoneWords' - 'everyoneAgentIds' - 'everyoneShape')
+            || coalesce((select jsonb_build_object('mentionsEveryone', true, 'everyoneWords', ${JSON.stringify(everyoneWords)}::jsonb)
                 || jsonb_strip_nulls(jsonb_build_object('everyoneShape',
                   ${JSON.stringify(input.meta ?? {})}::jsonb -> 'everyoneShape')) from everyone), '{}'::jsonb)
             -- The agents only the mention of everyone woke: they may stay quiet (reply-policy.ts).
@@ -1535,27 +1557,23 @@ export async function postPersonMessage(
   if (closed) throw closed;
   if (!can(membership, "post")) throw postRefusal(workspace);
   await requireDmWriter(deps.db, orgId, membership, channel);
+  const mentions = await resolveActiveMentions(deps.db, orgId, input.body);
   // A task's conversation (ADR 0145): an agent mentioned there that sees the task joins it, so the mention wakes it,
   // and so does the task's agent, which answers what names nobody there (`taskAgentSql`).
   if (channel.kind === "task") {
     await admitTaskAgents(deps.db, orgId, channelId, {
-      handles: await currentHandles(deps.db, orgId, parseMentionHandles(input.body)),
+      handles: mentions.current,
       taskAgent: true,
     });
   }
   // A code session's conversation (ADR 0215): who is named there (an agent, a person of the workspace) joins it.
   if (channel.kind === "code") {
-    await admitCodeMembers(
-      deps.db,
-      orgId,
-      channelId,
-      await currentHandles(deps.db, orgId, parseMentionHandles(input.body)),
-    );
+    await admitCodeMembers(deps.db, orgId, channelId, mentions.current);
   }
   // A live file's conversation (ADR 0199): an agent mentioned there joins it when it may work on the file.
   if (channel.kind === "file") {
     await admitFileAgents(deps.db, orgId, channelId, {
-      handles: await currentHandles(deps.db, orgId, parseMentionHandles(input.body)),
+      handles: mentions.current,
     });
   }
   if (input.liveRef && channel.kind !== "file") {
@@ -1574,9 +1592,11 @@ export async function postPersonMessage(
     input.attachments?.length ? attachmentRefsFor(deps.db, userId, orgId, channelId, input.attachments) : null,
     input.media ? resolveMedia(deps, orgId, input.media) : null,
     // Several agents mentioned: who is asked to act now, who is only referenced (no run for those).
-    deps.judge ? classifyAddressees(deps.db, deps.judge, judged) : null,
+    deps.judge ? classifyAddressees(deps.db, deps.judge, judged, { mentions }) : null,
     // A mention of everyone: one answer for the room, one each, or none (`classifyEveryone`).
-    deps.judge && channel.kind !== "dm" ? classifyEveryone(deps.db, deps.judge, judged) : null,
+    channel.kind !== "dm" && can(membership, "mention_everyone")
+      ? classifyEveryone(deps.db, deps.judge, judged, { mentions })
+      : null,
   ]);
   const referencedIds = [...new Set([...(addressees?.referenced ?? []), ...(everyone?.referenced ?? [])])];
   const meta =
@@ -1614,7 +1634,7 @@ export async function postPersonMessage(
             }
           : undefined,
     },
-    { startRuns: true },
+    { startRuns: true, mentions },
   );
   if (duplicate) return resendView(deps, orgId, message);
   void wakeForRuns(
@@ -1798,9 +1818,9 @@ export async function classifyAddressees(
   db: Executor,
   judge: Judge,
   input: { orgId: string; channelId: string; userId: string; body: string; threadId?: string | null },
-  options: { timeoutMs?: number } = {},
+  options: { timeoutMs?: number; mentions?: ActiveMentions } = {},
 ): Promise<AddresseeDecision | null> {
-  const handles = await currentHandles(db, input.orgId, parseMentionHandles(input.body));
+  const { current: handles } = options.mentions ?? (await resolveActiveMentions(db, input.orgId, input.body));
   if (handles.length < 2) return null;
   const targets = await db
     .select({ id: agents.id, handle: agents.handle, name: agents.name, role: agents.role })
@@ -1889,16 +1909,18 @@ export const everyoneShapeOf = (meta: Record<string, unknown> | null | undefined
  * `everyone_agents`), judged once before the insert. `one`: only the best placed agent runs, as a plain mention it owes
  * an answer to, and the others are referenced (they read it, no run); an agent also named answers instead. `none`:
  * nobody runs. `each`: every one may answer, as before. Fail-open is `one` with the agent that joined the
- * conversation first: five answers to one question are the worse failure. Null when there is nothing to judge.
+ * conversation first: five answers to one question are the worse failure. With no judge, it is an announcement.
+ * Null when there is nothing to judge.
  */
 export async function classifyEveryone(
   db: Executor,
-  judge: Judge,
+  judge: Judge | undefined,
   input: { orgId: string; channelId: string; userId: string; body: string; threadId?: string | null },
-  options: { timeoutMs?: number } = {},
+  options: { timeoutMs?: number; mentions?: ActiveMentions } = {},
 ): Promise<(AddresseeDecision & { shape: EveryoneShapeMeta }) | null> {
-  if (!mentionsEveryone(input.body)) return null;
-  const handles = `{${(await currentHandles(db, input.orgId, parseMentionHandles(input.body))).join(",")}}`;
+  const { written, current } = options.mentions ?? (await resolveActiveMentions(db, input.orgId, input.body));
+  if (!(await unclaimedBroadcastWords(db, input.orgId, written)).length) return null;
+  const handles = `{${current.join(",")}}`;
   const inChannel = { channelId: sql`${input.channelId}::uuid` };
   const targets = rowsOf<{ id: string; handle: string; name: string; role: string | null }>(
     await db.execute(sql`select a.id, a.handle, a.name, a.role from ${agents} a
@@ -1932,7 +1954,7 @@ export async function classifyEveryone(
     const by = answer === "one" && !named ? (lead ?? best) : null;
     const runs = answer === "each" ? ids : by ? [by] : [];
     return {
-      strategy: `everyone-${judge.name}`,
+      strategy: `everyone-${judge?.name ?? "unavailable"}`,
       scores: ids.map((agentId) => ({ agentId, score: runs.includes(agentId) ? 1 : 0 })),
       addressees: runs,
       referenced: ids.filter((id) => !runs.includes(id)),
@@ -1941,6 +1963,7 @@ export async function classifyEveryone(
       ...(error ? { error } : {}),
     };
   };
+  if (!judge) return decide("none", first.id);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     await refuseSealedThread(db, input, "everyone");
