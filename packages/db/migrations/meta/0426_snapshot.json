@@ -23633,6 +23633,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "usage_deadline": {
+          "name": "usage_deadline",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "status": {
           "name": "status",
           "type": "outbox_status",

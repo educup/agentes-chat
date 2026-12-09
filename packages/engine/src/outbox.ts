@@ -38,6 +38,8 @@ export interface EnqueueInput {
   orgId: string | null;
   kind: string;
   payload: Record<string, unknown>;
+  /** Privacy provenance for an exact quota timer, retained when the job's payload is cleared. */
+  usageDeadline?: (typeof outbox.$inferInsert)["usageDeadline"];
   /** Enqueueing the same key twice is a no-op. */
   dedupeKey?: string;
   runAt?: Date;
@@ -48,6 +50,7 @@ const rowOf = (input: EnqueueInput) => ({
   orgId: input.orgId,
   kind: input.kind,
   payload: input.payload,
+  usageDeadline: input.usageDeadline,
   dedupeKey: input.dedupeKey,
   nextAttemptAt: input.runAt ?? new Date(),
   maxAttempts: input.maxAttempts ?? 8,

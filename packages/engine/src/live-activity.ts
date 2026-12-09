@@ -20,6 +20,7 @@ import {
 import { LIVE_ACTIVITY_DELAY_MS, noteLiveActivityInUse, queueLiveActivity } from "./live-activity-queue";
 import { inboxVisible, type NotificationLatest, type NotificationSource } from "./notifications";
 import { listMemberships } from "./organizations";
+import { publicReset } from "./personal-agents/plan-quotas";
 import { type PushLocale, pushLocale, pushStrings } from "./push-messages";
 import { accountClosed } from "./standing";
 
@@ -182,6 +183,7 @@ type RunRow = {
   wait_code: string | null;
   /** The wait's `resetsAt` (an ISO time): when the plan's or the budget's limit resets, when known. */
   resets_at: string | null;
+  reset_key: string | null;
   line_run_id: string | null;
   line_source: string | null;
   line_kind: string | null;
@@ -232,10 +234,21 @@ function stepOfRun(r: RunRow): LiveActivityStep {
  * no time rather than a past one. Null for any other run: a wait for its computer, an answer, an approval or its AI
  * (an outage) is no pause, as `stepOfRun` words them.
  */
-function pausedOf(r: RunRow, now: Date): { resumesAt: number | null } | null {
+async function pausedOf(
+  db: Database,
+  orgId: string,
+  r: RunRow,
+  now: Date,
+): Promise<{ resumesAt: number | null } | null> {
   if (r.status !== "waiting_input" || truthy(r.outage)) return null;
   if (r.wait_code !== "plan_limit" && r.wait_code !== "budget") return null;
-  const reset = Date.parse(r.resets_at ?? "");
+  const reset = Date.parse(
+    (await publicReset(db, orgId, {
+      source: r.wait_code === "budget" ? "budget" : "plan",
+      resetsAt: r.resets_at,
+      resetKey: r.reset_key,
+    })) ?? "",
+  );
   return { resumesAt: reset > now.getTime() ? reset : null };
 }
 
@@ -256,6 +269,7 @@ async function runsOf(db: Database, userId: string, orgId: string, orgName: stri
           then (case when coalesce(r.state, r.transcript)->'waitingForBrain'->>'source' = 'budget' then 'budget' else 'plan_limit' end)
           else coalesce(r.state, r.transcript)->'waitingForBrain'->>'code' end as wait_code,
         coalesce(r.state, r.transcript)->'waitingForBrain'->>'resetsAt' as resets_at,
+        coalesce(r.state, r.transcript)->'waitingForBrain'->>'resetKey' as reset_key,
         g.status_run_id as line_run_id, g.status_source as line_source, g.status_kind as line_kind,
         g.status_subject as line_subject, g.status_text as line_text,
         c.id as channel_id, c.kind as channel_kind, c.name as channel_name, a.thread_root_id,
@@ -290,7 +304,7 @@ async function runsOf(db: Database, userId: string, orgId: string, orgName: stri
   for (const r of mine) {
     const since = ms(r.started_at) ?? (ms(r.created_at) as number);
     const placed = truthy(r.placed) && readable.has(r.channel_id);
-    const paused = pausedOf(r, now);
+    const paused = await pausedOf(db, orgId, r, now);
     const item: LiveActivityItem = {
       kind: paused ? "paused" : "working",
       agentId: r.agent_id,

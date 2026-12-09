@@ -360,10 +360,7 @@ async function waitingBeside(wait: "plan" | "budget" | "queued") {
   const [dev] = await runsOf(f, f.agent.id);
   const [adas] = await runsOf(f, ada.id);
   if (!dev || !adas) throw new Error("both agents were asked");
-  const machineId =
-    wait === "queued"
-      ? (await pairMachine(deps, f.owner.id, f.org.id, { name: "MacBook", ...RUNNER })).machineId
-      : null;
+  const { machineId } = await pairMachine(deps, f.owner.id, f.org.id, { name: "MacBook", ...RUNNER });
   const resetsAt = later(3 * 3600_000).toISOString();
   const waitingForBrain =
     wait === "queued"
@@ -374,7 +371,8 @@ async function waitingBeside(wait: "plan" | "budget" | "queued") {
             machineId: "",
             code: "plan_limit",
             waitId: "w1",
-            waitKey: "plan:m1:claude_code:own",
+            waitKey: `plan:${machineId}:claude_code:own`,
+            resetKey: `plan:${machineId}:claude_code:own`,
             resetsAt,
             plan: "Claude",
             since: Date.now(),
@@ -393,7 +391,7 @@ async function waitingBeside(wait: "plan" | "budget" | "queued") {
     .set({
       status: "waiting_input",
       startedAt: new Date(),
-      waitingMachineId: machineId,
+      waitingMachineId: wait === "queued" ? machineId : null,
       transcript: { system: [], messages: [], waitingForBrain, usageWait: { since: Date.now(), step: 0 } } as never,
     })
     .where(eq(schema.agentRuns.id, dev.id));

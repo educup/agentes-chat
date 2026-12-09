@@ -35,6 +35,7 @@ import { queueLiveActivityRun } from "./live-activity-queue";
 import { getMessage, insertMessage, type Message, messageView } from "./messages";
 import { notifyCatchUpClosed, notifyCatchUpClosedAsker } from "./notification-producers";
 import { openRequestsOf } from "./open-requests";
+import { publicReset } from "./personal-agents/plan-quotas";
 import { withdrawQuestion } from "./questions";
 import { releaseInbox } from "./run-inbox";
 import { resumeRunWithResult } from "./run-resume";
@@ -659,8 +660,17 @@ async function parkedOn(
 }
 
 /** Why another agent waits, and when it is back when known, in the English the agents read. */
-function waitWords(p: ParkedOn, now = Date.now()) {
-  const back = Date.parse(transcriptOf(p.run).waitingForBrain?.resetsAt ?? "");
+async function waitWords(db: Executor, p: ParkedOn, now: number) {
+  const wait = transcriptOf(p.run).waitingForBrain;
+  const reset =
+    p.wait === "plan" || p.wait === "budget"
+      ? await publicReset(db, p.run.orgId, {
+          source: p.wait,
+          resetsAt: wait?.resetsAt,
+          resetKey: wait?.resetKey,
+        })
+      : null;
+  const back = Date.parse(reset ?? "");
   const when = back > now ? ` (back ${fromNow(new Date(back), now)})` : "";
   if (p.wait === "plan") return `is waiting for its plan's limit to reset${when}`;
   if (p.wait === "budget") return `is waiting for its monthly budget to renew${when}`;
@@ -696,7 +706,11 @@ export async function parkedOnBlock(
   if (rows.length === 0) return null;
   return [
     "# Also waiting on these messages",
-    ...rows.map((p) => `- ${p.name} (@${p.handle}) ${waitWords(p, now)}: it answers them when it is back.`),
+    ...(await Promise.all(
+      rows.map(
+        async (p) => `- ${p.name} (@${p.handle}) ${await waitWords(db, p, now)}: it answers them when it is back.`,
+      ),
+    )),
     `Once you took care of what one of them waits to answer, release it with \`${RELEASE_TOOL}\` (the agent, and why): it won't answer it again later, and who asked can still ask it to.`,
   ].join("\n");
 }

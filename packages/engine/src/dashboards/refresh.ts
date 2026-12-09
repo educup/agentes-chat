@@ -13,6 +13,7 @@ import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from ".
 import { publishRoutineRuns } from "../events";
 import { notifyWidgetAlert, resolveRoutinePaused, resolveWidgetFailed } from "../notification-producers";
 import { can, getMembership, type Membership } from "../organizations";
+import { publicReset } from "../personal-agents/plan-quotas";
 import { type EventMerge, queueEventRun, routineInFlight } from "../routine-events";
 import { haltRoutineRuns } from "../routine-firing";
 import { queueRoutineRun } from "../routines";
@@ -455,7 +456,6 @@ async function goOnNow(
         orgId,
         runId,
         waitId,
-        until: wait.resetsAt,
         userId: actorId,
         details: { routineId, source: wait.source ?? "plan" },
       }),
@@ -469,7 +469,7 @@ async function goOnNow(
     {
       code: wait.code,
       source: wait.source,
-      resetsAt: wait.resetsAt,
+      resetsAt: wait.source ? await publicReset(deps.db, orgId, { ...wait, source: wait.source }) : wait.resetsAt,
       scope: wait.scope,
       model: wait.model,
       agentName: agent?.name ?? "",

@@ -150,6 +150,45 @@ const behaviors: Record<string, Behavior> = {
     title: "shared usage queues hide protected named and own plan readings",
     ...coversRoutes({ [get("agents/{agentId}/usage-queue")]: "canReadPlanQuota" }),
   },
+  "queue-chain-reset": {
+    ownerComparison: true,
+    file: "packages/engine/test/next-account.test.ts",
+    title: "a chain reset is visible only to readers of the account that supplied it",
+    ...coversRoutes({ [get("agents/{agentId}/usage-queue")]: "canReadPlanQuota" }),
+  },
+  "shared-wait-reset": {
+    ownerComparison: true,
+    file: "packages/engine/test/next-account.test.ts",
+    title: "shared wait notes and frames never carry a protected account's reset",
+    ...coversRoutes({
+      [get("agent-status")]: "publicReset",
+      [get("task-manager")]: "publicReset",
+    }),
+  },
+  "protected-usage-deadline": {
+    ownerComparison: true,
+    file: "packages/engine/test/next-account.test.ts",
+    title: "operator jobs hide a protected usage deadline and preserve the exact scheduler time",
+    ...coversRoutes({
+      "operator GET /api/operator/v1/jobs": "operatorJobs",
+      "operator GET /api/operator/v1/runs/{runId}/trace": "operatorRunTrace",
+    }),
+  },
+  "protected-pause-percent": {
+    ownerComparison: true,
+    file: "packages/engine/test/next-account.test.ts",
+    title: "a protected pause keeps the plan percentage out of the card and diagnostic",
+    ...coversRoutes({
+      [get("task-manager")]: "taskManager",
+      "operator GET /api/operator/v1/runs/{runId}/trace": "operatorRunTrace",
+    }),
+  },
+  "routine-wait-reset": {
+    ownerComparison: true,
+    file: "packages/engine/test/next-account.test.ts",
+    title: "routine readers see a plan wait without the protected account's reset",
+    ...coversRoutes({ [get("routines")]: "listRoutines" }),
+  },
   "wiki-purge-audit": {
     ownerComparison: true,
     file: server,

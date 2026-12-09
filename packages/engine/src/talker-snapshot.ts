@@ -5,6 +5,7 @@ import type { SteerHandling } from "./judge";
 import type { Message } from "./messages";
 import { latestPlan, missionOfThread, planMark } from "./missions";
 import { visibleMessageSql } from "./personal-agents/activity";
+import { publicReset } from "./personal-agents/plan-quotas";
 import { type AgentRun, replyThreadOf } from "./runs";
 import type { WaitMessageOutcome } from "./waits";
 
@@ -98,11 +99,17 @@ export function stepLine(kind: string, data: Record<string, unknown>): string | 
 /** What a waiting run waits on, from the rows it waits for. */
 async function waitsOf(db: Database, run: AgentRun): Promise<string[]> {
   const out: string[] = [];
-  const brainWait = (run.transcript as { waitingForBrain?: { code?: string; until?: string } } | null)?.waitingForBrain;
+  const brainWait = (
+    run.transcript as {
+      waitingForBrain?: { code?: string; resetsAt?: string; resetKey?: string };
+    } | null
+  )?.waitingForBrain;
   // A usage wait has no computer to wait for: never "its computer is offline".
   if (brainWait?.code === "plan_limit" || brainWait?.code === "budget") {
-    const what = brainWait.code === "budget" ? "its monthly budget to renew" : "its plan's usage limit to reset";
-    out.push(`${what} (it picks up by itself${brainWait.until ? ` around ${brainWait.until}` : ""})`);
+    const source = brainWait.code === "budget" ? "budget" : "plan";
+    const what = source === "budget" ? "its monthly budget to renew" : "its plan's usage limit to reset";
+    const reset = await publicReset(db, run.orgId, { ...brainWait, source });
+    out.push(`${what} (it picks up by itself${reset ? ` after ${reset}` : ""})`);
   } else if (run.waitingMachineId) {
     // No stored wait with a machine kept: it is asking from the line (`computerWaitOf`).
     out.push(
