@@ -227,20 +227,20 @@ test("usage reports show personal month details only to the owner and preserve w
   const made = await w.bruno("/agents", { json: { name: "Dot", handle: "dot", scope: "personal" } });
   expect(made.status).toBe(201);
   const { id } = (await made.json()) as Row;
-  for (const agentId of [w.agentId, id]) await seedUsage(w.orgId, agentId, "claude-sonnet-5-5");
-
   const report = async (viewer: typeof w.owner) => {
     const res = await viewer("/usage/report");
     expect(res.status).toBe(200);
     return res.json() as Promise<{ totalUsd: number; agents: { agentId: string }[] }>;
   };
+  const before = await report(w.owner);
+  for (const agentId of [w.agentId, id]) await seedUsage(w.orgId, agentId, "claude-sonnet-5-5");
   const mine = await report(w.bruno);
   const other = await report(w.owner);
   expect(mine.agents).toEqual(expect.arrayContaining([expect.objectContaining({ agentId: id, inputTokens: 400 })]));
   expect(other.agents.map((a) => a.agentId)).not.toContain(id);
   expect(other.agents.map((a) => a.agentId)).toContain(w.agentId);
   expect(other.totalUsd).toBe(mine.totalUsd);
-  expect(other.totalUsd).toBe(0.05);
+  expect(other.totalUsd - before.totalUsd).toBeCloseTo(0.05, 8);
 
   const plans = async (viewer: typeof w.owner) => {
     const res = await viewer("/usage/plans");

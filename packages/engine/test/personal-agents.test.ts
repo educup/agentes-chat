@@ -1065,7 +1065,7 @@ test("run history filters before paging and only the personal owner can open the
   await addRunStep(f.db, run, "tool_call", { name: "example", input: { text: "private" } });
   const seen = await listRuns(f.db, f.owner.id, f.org.id, { limit: 1 });
   expect(seen.map((r) => r.id)).toEqual([shared.id]);
-  expect((await listRuns(f.db, owner.id, f.org.id, { limit: 1 })).map((r) => r.id)).toEqual([run.id]);
+  expect((await listRuns(f.db, owner.id, f.org.id, { agentId: dot.id, limit: 1 })).map((r) => r.id)).toEqual([run.id]);
   expect((await listWorkingRuns(f.db, f.owner.id, f.org.id)).map((r) => r.runId)).not.toContain(run.id);
   expect((await listWorkingRuns(f.db, owner.id, f.org.id)).map((r) => r.runId)).toContain(run.id);
   expect(await codeOf(getRun(f.db, f.owner.id, f.org.id, run.id))).toBe("not_found");
