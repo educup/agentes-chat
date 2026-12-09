@@ -1,5 +1,9 @@
-import { legacyEndpointImages } from "@agenteschat/providers";
-import { catalogWindowOf, ENDPOINT_WINDOW_MAX, ENDPOINT_WINDOW_MIN } from "@agenteschat/providers/catalog";
+import {
+  catalogWindowOf,
+  ENDPOINT_WINDOW_MAX,
+  ENDPOINT_WINDOW_MIN,
+  legacyEndpointImages,
+} from "@agenteschat/providers/catalog";
 import type { EndpointCheck, EndpointCheckResult, EndpointModel, EndpointStyle } from "../api/types";
 
 /**
