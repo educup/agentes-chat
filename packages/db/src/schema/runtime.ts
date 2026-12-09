@@ -751,6 +751,8 @@ export const approvals = pgTable(
     highRisk: boolean().notNull().default(true),
     /** Decided by someone covering this person (`approval_covers`): "Aprovado por Bruno, cobrindo Ana". */
     decidedForUserId: text(),
+    /** The AI app the person decided it through (`/mcp`, ADR 0119 addendum of 2026-12-08): its card names it. */
+    decidedViaApp: text(),
     /** Canceled because the agent asked the same action again in a later turn: the newer request. */
     supersededById: uuid(),
     /**

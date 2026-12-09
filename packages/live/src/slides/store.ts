@@ -231,8 +231,9 @@ export function cleanChart(value: unknown): SlideChart | undefined {
   };
   const subtitle = chartText(o.subtitle, 160);
   if (subtitle) chart.subtitle = subtitle;
-  const unit = chartText(o.unit, 8);
-  if (unit) chart.unit = unit;
+  // A longer unit is a word that cut short would misread ("downloads" as "download"): the chart goes without it.
+  const unit = chartText(o.unit, 9);
+  if (unit && unit.length <= 8) chart.unit = unit;
   if (type === "number") {
     if (typeof o.value !== "number" || !Number.isFinite(o.value)) return undefined;
     chart.value = o.value;

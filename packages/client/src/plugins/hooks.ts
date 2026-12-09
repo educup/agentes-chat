@@ -93,3 +93,15 @@ export function useRemovePlugin(orgId: string) {
     onSuccess: () => refresh(),
   });
 }
+
+/** The phone app finishes an X sign-in it opened, with the query X's return brought to the app's link. */
+export function useFinishXSignIn(orgId: string) {
+  const api = useApi();
+  const refresh = usePluginsRefresh(orgId);
+  return useMutation({
+    mutationFn: (search: string) => pluginsOf(api).finishXSignIn(orgId, search),
+    onSuccess: (install) => refresh(install),
+    // The flow says a refusal in place: not again in a toast.
+    meta: { silent: true },
+  });
+}

@@ -110,10 +110,15 @@ export function proposalSections(rows: Proposal[]): ProposalSection[] {
   ];
 }
 
-/** An app on an access row in the person's language: a built-in scope translated, a connection by its name. */
+/**
+ * An app on an access row in the person's language: a built-in scope translated, a connection by its name and, turned
+ * on at a level, that level ("Stripe · Ler").
+ */
 export const appLabel = (t: TFunction, line: ProposalAccessLine) =>
   line.id.startsWith("connector:")
-    ? line.label
+    ? line.on && line.level
+      ? `${line.label} · ${t(`access.level.${line.level}`)}`
+      : line.label
     : scopeText(t, { id: line.id, label: line.label, description: "", sensitive: false }).label;
 
 /** What one proposal changes, after "propõe ·": "instruções da Ada", "função do Theo", "contexto da Acme". */

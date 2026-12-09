@@ -5,6 +5,10 @@ import { CHROME_MAX_SCALE, PressScale, SideScroll, Text, useTheme } from "@/ui";
 import { useSurface } from "../shared/parts";
 import { BrandArt } from "./BrandArt";
 import { ConnectorIcon } from "./ConnectorIcon";
+import { KindTag, type StoreKind, useKindWord } from "./KindTag";
+
+/** What a card draws of a service or a plugin: its key, its mark. */
+type StoreMark = Pick<ConnectorDef, "id" | "iconUrl" | "brandColor">;
 
 /** A card's height. */
 const CARD_H = 196;
@@ -23,17 +27,21 @@ const MARK = 52;
  * tilted behind), its mark on it, and under it its name and one line of what it is. No button of its own: the whole card opens the
  * service's page (`onOpen`), where it connects, as the catalog's rows do.
  */
-export function FeaturedCards({
+export function FeaturedCards<T extends StoreMark>({
   defs,
   name,
   text,
   onOpen,
+  kind,
 }: {
-  defs: readonly ConnectorDef[];
-  name: (d: ConnectorDef) => string;
-  text: (d: ConnectorDef) => string;
-  onOpen: (d: ConnectorDef) => void;
+  defs: readonly T[];
+  name: (d: T) => string;
+  text: (d: T) => string;
+  onOpen: (d: T) => void;
+  /** What each one is, beside its name (a plugin, or MCP), as the web's store says it. */
+  kind?: (d: T) => StoreKind;
 }) {
+  const word = useKindWord();
   const { width } = useWindowDimensions();
   const { colors } = useTheme();
   const card = Math.min(CARD_MAX, Math.max(240, width - SIDE - PEEK - GAP));
@@ -49,7 +57,16 @@ export function FeaturedCards({
       contentContainerStyle={styles.strip}
     >
       {defs.map((d) => (
-        <FeaturedCard key={d.id} def={d} width={card} name={name(d)} text={text(d)} onOpen={() => onOpen(d)} />
+        <FeaturedCard
+          key={d.id}
+          def={d}
+          width={card}
+          name={name(d)}
+          text={text(d)}
+          kind={kind?.(d)}
+          kindWord={kind ? word(kind(d)) : undefined}
+          onOpen={() => onOpen(d)}
+        />
       ))}
     </SideScroll>
   );
@@ -60,12 +77,16 @@ function FeaturedCard({
   width,
   name,
   text,
+  kind,
+  kindWord,
   onOpen,
 }: {
-  def: ConnectorDef;
+  def: StoreMark;
   width: number;
   name: string;
   text: string;
+  kind: StoreKind | undefined;
+  kindWord: string | undefined;
   onOpen: () => void;
 }) {
   const { colors, scheme } = useTheme();
@@ -77,7 +98,7 @@ function FeaturedCard({
       haptic={false}
       onPress={onOpen}
       accessibilityRole="button"
-      accessibilityLabel={`${name}. ${text}`}
+      accessibilityLabel={kindWord ? `${name}, ${kindWord}. ${text}` : `${name}. ${text}`}
       style={[styles.card, surface, { width }]}
     >
       {/* The art and the words clipped to the card's corners; the card's shadow stays outside, on the card. */}
@@ -94,9 +115,12 @@ function FeaturedCard({
         </View>
         {/* The words grow with the text size only as far as the card's fixed height keeps them under the mark. */}
         <View style={styles.body}>
-          <Text variant="title2" numberOfLines={1} maxFontSizeMultiplier={CHROME_MAX_SCALE}>
-            {name}
-          </Text>
+          <View style={styles.nameRow}>
+            <Text variant="title2" numberOfLines={1} maxFontSizeMultiplier={CHROME_MAX_SCALE} style={styles.name}>
+              {name}
+            </Text>
+            {kind ? <KindTag kind={kind} /> : null}
+          </View>
           <Text variant="small" tone="muted" numberOfLines={2} maxFontSizeMultiplier={CHROME_MAX_SCALE}>
             {text}
           </Text>
@@ -126,4 +150,7 @@ const styles = StyleSheet.create({
   },
   mark: { position: "absolute", top: 16, left: 16, borderRadius: Math.round(MARK * 0.3) },
   body: { position: "absolute", left: 0, right: 0, bottom: 0, gap: 2, paddingHorizontal: 16, paddingBottom: 16 },
+  // The name and its kind on one line, the kind centered on it; a long name gives way first.
+  nameRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  name: { flexShrink: 1 },
 });

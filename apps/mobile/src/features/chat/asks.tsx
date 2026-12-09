@@ -860,18 +860,22 @@ export function AskResult({ answer, column = false }: { answer: AskAnswer; colum
 
 /**
  * A card that says one thing and offers its way out, with no request behind it (the web's `RequestNote`): the request
- * card's surface under the agent's sky, a title with its detail behind the ⓘ beside it, one sentence, and its buttons
- * (`AskFoot`).
+ * card's surface under the agent's sky, a title with its detail behind the ⓘ beside it or the agent's own words leading
+ * it (`lead`), one sentence, and its buttons (`AskFoot`).
  */
 export function AskNote({
   agentId,
   title,
+  lead,
   hint,
   text,
   foot,
 }: {
   agentId: string;
-  title: string;
+  /** In the app's words. */
+  title?: string;
+  /** The agent's own words at the conversation's text size (an offer's why): what a card with no title leads with. */
+  lead?: string;
   /** Behind the ⓘ beside the title: plain sentences only. */
   hint?: string;
   /** The one sentence. */
@@ -885,20 +889,32 @@ export function AskNote({
   const part = useBubblePart();
   const cardCorners = useMessageCardCorners();
   const entering = useEntrance(CARD_IN);
-  const heading = <Text variant="cardTitle">{title}</Text>;
+  // In a conversation, the person's text size for the agent's words, as its bubbles; elsewhere the body's.
+  const said = useRowLook().text;
+  const heading = title ? <Text variant="cardTitle">{title}</Text> : null;
   return (
     <View style={ownTop}>
       <Animated.View entering={entering} style={[styles.card, frame.style]}>
         <View style={[styles.clip, cardCorners]}>
           {/* The request cards' sky, in a bubble too. */}
           <CardSky agentId={agentId} fill={part?.fill ?? c.raised} ended={false} />
-          {hint ? (
+          {heading && hint ? (
             <InfoHint name={t("common.about", { label: title })} text={hint} variant="body">
               {heading}
             </InfoHint>
           ) : (
             heading
           )}
+          {lead ? (
+            <Text
+              variant="body"
+              tone="ink"
+              style={said ?? styles.said}
+              {...(said ? { maxFontSizeMultiplier: CHAT_TEXT_MAX_SCALE } : {})}
+            >
+              <Spans inline={parseInline(lead)} />
+            </Text>
+          ) : null}
           {text ? (
             <Text variant="subhead" tone="ink2">
               {text}

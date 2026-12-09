@@ -670,7 +670,7 @@
           },
           "text": {
             "type": "string",
-            "description": "The message's Markdown as stored. For an approval's card, the request in one line in the person's language."
+            "description": "The message's Markdown, with each `@handle` of a person or agent in the workspace written as their name (no chip outside the app). The `@handle` stays for a name two of them share or one holding Markdown's characters, a handle nobody holds, the mention of everyone, and in code, links and emails. For an approval's card, the request in one line in the person's language."
           },
           "files": {
             "type": "array",
@@ -767,6 +767,41 @@
               "type": "string"
             },
             "description": "A question's choices, to list in words."
+          },
+          "question": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "description": "What `POST /questions/{questionId}/answer` takes."
+              },
+              "title": {
+                "type": "string",
+                "description": "The whole question, as the agent asked it or, for an event, in the person's language with its day and time. Show all of it over the options."
+              },
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "What the answer sends back for this option."
+                    },
+                    "title": {
+                      "type": "string",
+                      "description": "The option, whole. Cut it to fit a button, never in the text."
+                    }
+                  },
+                  "required": ["id", "title"]
+                },
+                "minItems": 2,
+                "maxItems": 10
+              }
+            },
+            "required": ["id", "title", "options"],
+            "description": "Only on a reply that asks the person something they may answer with a tap: a question with choices, a choice card of one question, a vote, or an event to confirm. It is still theirs to answer when listed. Send `text` first unless `title` already holds it, then `title` with the options as your chat app's buttons (or a list past what its buttons hold, up to 10), and pass the tap to `POST /questions/{questionId}/answer`. Where your chat app refuses them, list the options in words: what the person types instead reaches the agent as their message. With it, `choices` and `card` say nothing more. Absent: nothing to tap."
           },
           "views": {
             "type": "array",
@@ -880,6 +915,36 @@
           }
         },
         "required": ["externalId", "decision"],
+        "additionalProperties": false
+      },
+      "SurfaceAnswered": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": ["answered", "already_answered", "closed"],
+            "description": "`answered`: recorded as the person's own answer, as in the app. The agent's reply, when it has one, arrives as a delivery like any reply. `already_answered`: a second tap, or an answer given another way first. `closed`: the question ran out or the vote closed. Say either of those in your own words: nothing was done by this call."
+          }
+        },
+        "required": ["outcome"]
+      },
+      "SurfaceAnswer": {
+        "type": "object",
+        "properties": {
+          "externalId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "The surface's stable, opaque id for the sender. Never a phone number or any address that can change hands."
+          },
+          "option": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32,
+            "description": "The tapped option's `id`, as the delivery listed it."
+          }
+        },
+        "required": ["externalId", "option"],
         "additionalProperties": false
       },
       "SurfaceTakenAnswer": {
@@ -1682,6 +1747,86 @@
           },
           "404": {
             "description": "No active link for this sender (`surface.unlinked`), or no such approval, one that is not this sender's to decide, one not offered to them with buttons or no longer so, or one whose workspace takes no change now (`surface.approval_gone`, the same answer for each)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/questions/{questionId}/answer": {
+      "post": {
+        "tags": ["Surface"],
+        "summary": "A linked sender's tap on an option of a question a delivery showed them",
+        "description": "Only a question listed to one of this sender's links in a delivery's `question`, and not reported `unsent` or fallen back to the app. Answered as that link's account, by the same call and checks as the app: the person a question is for, a member who may still post there, the requester of an event. At most 20 taps a minute for this person. Only for the sender's own tap: what they type goes to `POST /messages`.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "questionId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SurfaceAnswer"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SurfaceAnswered"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong bridge token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No active link for this sender (`surface.unlinked`), or no such question, one not listed to them, or one that is not theirs to answer (`surface.question_gone`, the same answer for each)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`surface.rate_limited` (this person, with `retryIn` and `window`)",
             "content": {
               "application/json": {
                 "schema": {

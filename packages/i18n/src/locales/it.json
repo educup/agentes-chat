@@ -3437,7 +3437,19 @@
       "passed": "Non ha risposto",
       "reacted": "Ha reagito"
     },
-    "failedShort": "Non ha potuto rispondere",
+    "failedWho": "{{agent}} non è riuscito a rispondere",
+    "failedWhy": "{{agent}} non è riuscito a rispondere:",
+    "refusedWhy": "{{agent}} non ha risposto:",
+    "why": {
+      "provider_model_unavailable": "modello non disponibile su {{provider}}",
+      "model_unlisted": "OpenRouter non offre più {{model}}",
+      "empty_reply": "l'IA ha finito senza scrivere una risposta",
+      "empty_reply_limit": "l'IA ha raggiunto il limite di output prima di rispondere",
+      "account_missing": "l'account scelto non è più sul computer",
+      "provider_no_credit": "credito esaurito su {{provider}}",
+      "provider_invalid_key": "chiave rifiutata da {{provider}}",
+      "credential_unreadable": "la chiave salvata non si apre"
+    },
     "popoverTitle": "Agenti",
     "sentToday": "Inviato oggi alle {{time}}",
     "sentYesterday": "Inviato ieri alle {{time}}",
@@ -3727,8 +3739,12 @@
     },
     "open": {
       "open": "Apri",
-      "web": "Apri sul sito",
-      "notAllowed": "Non hai accesso a questa schermata"
+      "notAllowed": "Non hai accesso a questa schermata",
+      "screen": "Apri “{{screen}}”",
+      "screenWeb": "Apri “{{screen}}” sul sito",
+      "agent": "Apri la pagina di {{name}}",
+      "channel": "Apri #{{channel}}",
+      "suggests": "{{agent}} ti suggerisce di aprire questa schermata."
     },
     "action": {
       "title": "Modifica nello spazio di lavoro",
@@ -5955,6 +5971,7 @@
     "outcomeRefusedByYouCovering": "Rifiutata da te, al posto di {{for}}",
     "outcomeApprovedCoveringYou": "Approvata da {{name}}, al posto tuo",
     "outcomeRefusedCoveringYou": "Rifiutata da {{name}}, al posto tuo",
+    "outcomeViaApp": "{{outcome}} tramite {{app}}",
     "refusedByYou": "Rifiutata da te · {{when}}",
     "expiresIn": "Scade tra {{time}}",
     "expired": "Scaduta",
@@ -19806,18 +19823,18 @@
       "access": "Accesso",
       "write": "Leggere e inviare attività agli agenti",
       "writeHelp": "Invia messaggi a tuo nome e legge le risposte.",
-      "manage": "Creare e modificare agenti, routine e skill",
-      "manageHelp": "Crea anche agenti, routine, skill e ricordi e scrive pagine della wiki per te, con i tuoi permessi.",
+      "manage": "Tutto ciò che puoi fare",
+      "manageHelp": "Cambia anche agenti, routine, canali e impostazioni per te, solo dove i tuoi permessi lo consentono.",
       "read": "Sola lettura",
       "readHelp": "Vede agenti, canali, pagine della wiki e risposte, senza inviare nulla.",
       "can": "Può",
       "canSee": "Vedere gli agenti, i canali e le pagine della wiki che vedi tu.",
       "canSend": "Inviare messaggi a tuo nome, con l'indicazione tramite {{app}}.",
       "canRead": "Leggere le risposte e cosa stanno facendo gli agenti.",
-      "canManage": "Creare e modificare agenti, routine e skill a tuo nome, con un avviso di ciò che crea. Scrivere pagine della wiki e spostarle nel cestino a tuo nome.",
+      "canManage": "Fare a tuo nome le modifiche che puoi fare in agentes.chat: agenti, routine, canali, connettori e impostazioni, ognuna registrata con il nome di questa app.",
       "never": "Mai",
-      "neverApprove": "Approvare le azioni degli agenti. Le approvazioni restano alle persone in agentes.chat.",
-      "neverSettings": "Cambiare impostazioni, membri o permessi.",
+      "neverApprove": "Decidere un'approvazione che non potresti decidere tu.",
+      "neverSettings": "Cambiare ciò che i tuoi permessi non consentono.",
       "neverHidden": "Vedere ciò che non puoi vedere tu.",
       "loopbackWarning": "Qualsiasi programma su questo computer può ricevere questo accesso. Continua solo se l'hai appena avviato in Claude Code o in un'altra app su questo computer.",
       "startedNow": "Continua solo se hai avviato questo collegamento proprio ora.",
@@ -21117,6 +21134,7 @@
       "helping": "aiuta {{name}}",
       "helping_female": "aiuta {{name}}",
       "see": "Vedi conversazione",
+      "whole": "Vedi l'intera conversazione",
       "relay": "Risposta di {{name}}: {{excerpt}}. Vedi la conversazione"
     },
     "unshown": "Questo messaggio non si può mostrare",
@@ -21619,8 +21637,7 @@
       "usage_wait_anyway": "{{name}} mi ha chiesto di rispondere comunque.",
       "usage_paused": "{{agent}} ha messo in pausa questo lavoro · piano {{plan}} al {{percent}}% {{window}}",
       "usage_paused_budget": "{{agent}} ha messo in pausa questo lavoro · budget mensile al {{percent}}%",
-      "work_auto_moved": "Ci vorrà un po', quindi continuo in background. Pubblicherò aggiornamenti qui, il prossimo tra circa {{minutes}} min.",
-      "work_auto_movedOver": "Ci vorrà un po', quindi continuo in background. Pubblicherò aggiornamenti qui.",
+      "work_auto_moved": "Ci vorrà un po', quindi continuo in background. Pubblicherò aggiornamenti qui.",
       "moved_on": "Continua in {{link}}",
       "work_end_done": "Fatto ({{minutes}} min).",
       "work_end_failed": "Questo lavoro in background non è terminato ({{minutes}} min).",
@@ -24629,6 +24646,10 @@
       "without": "Senza un'IA, gli agenti non rispondono.",
       "later": "Non ora"
     }
+  },
+  "supportChat": {
+    "open": "Chatta con noi",
+    "failed": "La chat non si è aperta"
   },
   "feedback": {
     "mark": "Beta",

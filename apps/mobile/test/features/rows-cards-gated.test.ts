@@ -24,7 +24,7 @@ describe("an agent's row mounts only the cards its message carries", () => {
       "{isAgent && handedTasksOf(meta).length > 0 ? <HandedTaskChips message={m} /> : null}",
       "{isAgent && teamChecksOf(meta).length > 0 ? <TeamChecks message={m} /> : null}",
       "{isAgent && reachOf(meta).length > 0 ? <ReachLines message={m} /> : null}",
-      "{isAgent && !m.local && m.handedWorks?.length ? <HandedWorkLines message={m} /> : null}",
+      "{isAgent && !m.local && works?.length ? <HandedWorkLines message={m} works={works} /> : null}",
       "{isAgent && agentProposalOf(meta) ? <ProposalCard message={m} /> : null}",
       "{isAgent && teamProposalOf(meta) ? <TeamCard message={m} /> : null}",
       "{isAgent && actionCardOf(meta) ? <OfferCard message={m} /> : null}",
@@ -60,9 +60,6 @@ describe("an agent's row mounts only the cards its message carries", () => {
     expect(card("chat/TeamChecks.tsx")).toContain('if (m.author.type !== "agent" || list.length === 0) return null;');
     expect(card("chat/TeamChecks.tsx")).toContain("const list = teamChecksOf(m.meta);");
     expect(card("chat/ReachLines.tsx")).toContain("const list = reachOf(m.meta);");
-    expect(card("chat/WorkLine.tsx")).toMatch(
-      /const works = message\.handedWorks \?\? \[\];\s*if \(works\.length === 0\)/,
-    );
     expect(card("agents/ProposalCard.tsx")).toMatch(/const card = agentProposalOf\(m\.meta\);\s*if \(!card \|\| /);
     expect(card("right-hand/TeamCard.tsx")).toMatch(/const card = teamProposalOf\(m\.meta\);\s*if \(!card \|\| /);
     expect(card("ai/OfferCard.tsx")).toMatch(

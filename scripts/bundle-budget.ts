@@ -24,9 +24,9 @@ export const BUDGET = {
   /**
    * Any one script of the app, a page's or a library's (not the diagram frame's own files; 230: the legal pages' text in
    * every language, loaded by `/terms` and `/privacy` alone, with the Privacy Policy's product analytics, ADR 0274; 233:
-   * and its websites' icons, ADR 0278 §9).
+   * and its websites' icons, ADR 0278 §9; 237: and a consumer's right to withdraw, with what the refund page uses).
    */
-  chunk: 233,
+  chunk: 237,
   /**
    * One language's words (loaded with the app, the person's language only; 365: the widgets' six kinds, ADR 0135; 366:
    * an AI account its provider put on hold, a state of its own, and product analytics' note and switch, ADR 0274; 367:
@@ -35,8 +35,9 @@ export const BUDGET = {
    * its conversations, phones and terminals' caps, and its milestones in the chat, ADR 0215 §15–§19; 375: plugins, their
    * store entries, each one's steps and Settings' group, ADR 0280; 376: an agent's own image, its dialog and what an
    * export left out, ADR 0282, and with it external agents' settings and the consent page's "Connect as"
-   * choice, ADR 0281, together on EducUp's next. 377: the workspace creation warning before deleting the
-   * installation owner's account, ADR 0078).
+   * choice, ADR 0281, together on EducUp's next. At 377 KiB the Russian locale also includes upstream's support chat,
+   * reply errors and MCP approval wording, and the workspace creation warning when deleting the installation owner
+   * (ADR 0078).
    */
   locale: 377,
 } as const;

@@ -34,6 +34,14 @@ Fork-only changes that upstream would never take (this file, the sync workflow, 
 
 [DIVERGENCE.md](DIVERGENCE.md) lists every way `next` differs from upstream, with what upstream does by default and why we changed it. A pull request into `next` that adds, changes or removes a divergence updates it.
 
+## Migration order
+
+Treat the journal on `next` and the SQL of every migration in it as an append-only history. At integration time, assign fork migrations numbers after the highest migration on upstream `main` and after the last migration on `next`, in the order the fork PRs merge into `next`. Give each new entry a unique `idx` and tag and a `when` greater than the previous entry's. A generated migration on a feature branch is provisional. If another PR took its number, update the merge branch from `next` and renumber the pending SQL, journal entry and snapshot there before merging. Keep the branch proposed upstream based on upstream's history.
+
+When upstream brings a migration whose number is taken or whose `when` precedes the tail of `next`, append it on the sync branch with a fresh number, index and later timestamp. Keep the SQL bytes so the Drizzle hash stays the same. Preserve the snapshots already on `next` and carry the new schema delta forward in a snapshot whose `prevId` points to the current tip. If upstream adopts a change already applied by the fork, keep the existing entry and reconcile the schema before adding any remaining SQL.
+
+CI checks the journal and the SQL in its existing prefix against the PR's base on `next`. If `next` advances before merging, update the merge branch and check it again. For a local check, run `bun scripts/check-fork-migrations.ts origin/next` from the repository root after fetching.
+
 ## Images and deploy
 
 `next` is what runs at https://chat.educup.io.
@@ -43,6 +51,21 @@ Fork-only changes that upstream would never take (this file, the sync workflow, 
 3. **Rolling back by hand**: run Fork deploy again with the earlier commit.
 
 The server (Lightsail, `/opt/agentes`) keeps its secrets in `.env`; their source of truth is AWS Secrets Manager. When `deploy/fork/agentes-deploy.sh` changes, copy it to `/usr/local/bin/agentes-deploy` on the server.
+
+## Database restore drill
+
+Run [`deploy/fork/restore-drill.sh`](deploy/fork/restore-drill.sh) weekly from a trusted Linux operator machine with local Docker, Bash, Git, GNU coreutils, OpenSSL, `age`, `jq`, AWS CLI v2, and `gh` signed in for Actions logs. The AWS `educup` profile needs read access to the encrypted backup bucket and the backup identity in Secrets Manager. Refresh the local fork refs so Git has the deployed commit.
+
+```sh
+git fetch origin next
+systemd-run --user --scope -p MemoryMax=6G -- flock /tmp/agentes-heavy.lock deploy/fork/restore-drill.sh
+```
+
+The drill selects the newest encrypted dump by its UTC filename and reads the deployed image SHA from the latest successful Fork deploy log. If the most recent deploy is incomplete, or its log is unavailable, verify the running image SHA from the deployment records and pass `--sha FULL_COMMIT_SHA`. Use `--dump agentes-YYYYMMDD-HHMMSS.dump.age` to replay a specific backup. The drill compares each restored migration's timestamp and SQL hash against the exact source commit copied into that app image.
+
+The report includes backup age, the migration result, pgvector, and counts for users, organizations, channels, messages and agents. Each of those tables must contain rows. A backup older than 26 hours produces a warning even if the restore passes. Check the backup schedule and upload logs if that happens. A nonzero exit means the drill could not establish recoverability for the selected dump and image. Check the failed phase. A pre-deploy backup can have the previous image's journal. Re-run with the SHA that was live when the dump was taken to verify that recovery point. Check the next scheduled dump against the new image.
+
+The age identity and dump files are private to the operator and removed on exit, along with the disposable Postgres container and its volume. The database port is bound to loopback only. This drill covers the PostgreSQL dump. The separate recovery steps for uploaded files and `AGENTES_SECRET` are in [SELF_HOSTING.md](SELF_HOSTING.md#backups-and-restore). Run the drill on the operator machine so the age private key stays outside the production server and GitHub Actions.
 
 ## Workflows in this fork
 
