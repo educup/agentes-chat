@@ -163,7 +163,7 @@ export function effortAtMost<E extends string>(
   order: readonly E[],
 ): E | undefined {
   const ceiling = order.indexOf(requested);
-  return order.slice(0, ceiling + 1).findLast((level) => supported.includes(level));
+  return order.filter((level, index) => index <= ceiling && supported.includes(level)).at(-1);
 }
 
 /** The effort a model is sent: `xhigh` and `max` go as `high` unless its row lists them (`efforts`). */
