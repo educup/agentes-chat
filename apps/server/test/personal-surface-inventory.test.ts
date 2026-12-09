@@ -228,6 +228,11 @@ const behaviors: Record<string, Behavior> = {
       [`DELETE ${app}context-items/{itemId}`]: "deleteContextItem",
     }),
   },
+  "reach-settings": {
+    file: server,
+    title: "its owner sets its reach; an admin reads the modes only, and nobody else sets it",
+    ...coversRoutes({ [`PUT ${app}agents/{agentId}/reach`]: "setPersonalAgentReach" }),
+  },
   "personal-skills": {
     file: engine,
     title: "personal agent skills have an owner in solo workspaces and legacy rows stay out of the workspace export",

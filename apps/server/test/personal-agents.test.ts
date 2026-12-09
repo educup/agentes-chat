@@ -356,6 +356,7 @@ test("workspace audit only shows the owner removed personal approval rules", asy
   expect(other.next).toBeTruthy();
   const rest = await rows(await w.owner(`${path}&before=${other.next}`));
   expect(rest.rows.map((r) => r.action)).not.toContain("agent.approval_rule_removed");
+});
 
 test("its owner sets its reach; an admin reads the modes only, and nobody else sets it", async () => {
   const w = await workspace();
