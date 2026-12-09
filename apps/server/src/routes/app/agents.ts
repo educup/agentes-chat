@@ -1770,9 +1770,9 @@ export function agentRoutes(deps: AppDeps) {
 
   /** After its checklist changed: tells the other devices and admins at once, and answers with the agent as it is now. */
   async function afterSetupChange(actor: string, orgId: string, agentId: string) {
-    await publishAgentsChanged(adapters.pubsub, orgId);
     const agent = await getAgent(db, orgId, agentId);
     if (!agent) throw new NotFoundError("Agent not found");
+    await publishAgentsChanged(adapters.pubsub, orgId, agent);
     const [seesCost, brains, viewer, old] = await Promise.all([
       canViewCost(db, actor, orgId),
       agentBrainLines(db, actor, orgId, [agent]),
@@ -2159,7 +2159,8 @@ export function agentRoutes(deps: AppDeps) {
       // Its computers hear which account each agent thinks with (system mode lends the folders by it), on every save:
       // the one an old plan was on may be none the view shows (the team's right hand, which is on no computer).
       await publishMachineAgentsChanged(adapters.pubsub, orgId);
-      await publishAgentsChanged(adapters.pubsub, orgId);
+      const agent = await getAgent(db, orgId, agentId);
+      if (agent) await publishAgentsChanged(adapters.pubsub, orgId, agent);
       return c.json(view, 200);
     },
   );
@@ -2209,9 +2210,14 @@ export function agentRoutes(deps: AppDeps) {
       const input = c.req.valid("json");
       const results = await applyAgentSetup({ db }, c.get("user").id, orgId, input);
       // Their computers hear which account each agent thinks with now (system mode lends the folders by it).
-      if (!input.preview && results.some((r) => r.status === "applied")) {
+      const changed = input.preview ? [] : results.filter((r) => r.status === "applied" || r.autonomy);
+      if (changed.length) {
         await publishMachineAgentsChanged(adapters.pubsub, orgId);
-        await publishAgentsChanged(adapters.pubsub, orgId);
+        const agents = await Promise.all(changed.map((r) => getAgent(db, orgId, r.agentId)));
+        if (agents.some((a) => a?.scope === "workspace"))
+          await publishAgentsChanged(adapters.pubsub, orgId, "workspace");
+        const personal = agents.find((a) => a?.scope === "personal");
+        if (personal) await publishAgentsChanged(adapters.pubsub, orgId, personal);
       }
       return c.json({ results }, 200);
     },

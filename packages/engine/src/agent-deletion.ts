@@ -4,7 +4,7 @@ import { recordAudit } from "./audit";
 import { invalidateOrg } from "./cache";
 import { stopOrgWork } from "./cancel";
 import { NotFoundError } from "./errors";
-import { publishAgentsChanged, publishChannelsChanged, publishOrgEvent } from "./events";
+import { publishAgentsChanged, publishChannelsChanged, publishOrgEvent, publishUserEvent } from "./events";
 import { unassignGone } from "./issues";
 import { announceReleasedAccounts, releaseAgentLogin } from "./machine-accounts";
 import { publishMachineAgentsChanged } from "./machines";
@@ -75,7 +75,7 @@ export async function eraseAgent(deps: AgentDeletionDeps, actorId: string, orgId
     .update(agents)
     .set({ archivedAt: sql`coalesce(${agents.archivedAt}, now())` })
     .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId), isNull(agents.deletedAt)))
-    .returning({ name: agents.name, handle: agents.handle });
+    .returning({ name: agents.name, handle: agents.handle, scope: agents.scope, ownerUserId: agents.ownerUserId });
   if (!agent) throw new NotFoundError("Agent not found");
   invalidateOrg(orgId);
   // Archived here or before, it is on no task from now on (ADR 0188).
@@ -234,9 +234,12 @@ export async function eraseAgent(deps: AgentDeletionDeps, actorId: string, orgId
     );
   for (const { groupKey } of waiting) await resolveNotifications(deps, orgId, { groupKey });
   await announceReleasedAccounts(deps, released, { wakeWaits: false });
-  for (const dm of dms) await publishOrgEvent(deps.pubsub, { type: "channel.archived", orgId, channelId: dm.id });
-  await publishAgentsChanged(deps.pubsub, orgId);
-  await publishChannelsChanged(deps.pubsub, orgId);
+  if (agent.scope === "workspace")
+    for (const dm of dms) await publishOrgEvent(deps.pubsub, { type: "channel.archived", orgId, channelId: dm.id });
+  await publishAgentsChanged(deps.pubsub, orgId, agent);
+  if (agent.scope === "workspace") await publishChannelsChanged(deps.pubsub, orgId);
+  else if (dms.length && agent.ownerUserId)
+    await publishUserEvent(deps.pubsub, orgId, agent.ownerUserId, { type: "channels.changed" });
   // Its computer lists its agents again without it: the runner stops its desktop and takes back lent folders.
   await publishMachineAgentsChanged(deps.pubsub, orgId);
 }

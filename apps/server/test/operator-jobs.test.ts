@@ -193,6 +193,18 @@ beforeAll(async () => {
     },
   ]);
 
+  const pushUser = "push-test-user";
+  const notificationId = uid("77777777", 2);
+  await db.insert(schema.users).values({ id: pushUser, name: "Push tester", email: "push@example.test" });
+  await db.insert(schema.notifications).values({
+    id: notificationId,
+    orgId: LIA,
+    userId: pushUser,
+    kind: "agent_reply",
+    groupKey: "shared-reply",
+    source: { agentId: LIA_DEV },
+  });
+
   // Jobs: every payload says "canary", and one error holds a password.
   const payload = { note: "canary payload", to: "canary@example.com", url: "https://example.com/r?access=canary" };
   await db.insert(schema.outbox).values([
@@ -251,7 +263,7 @@ beforeAll(async () => {
       id: J_PUSH,
       orgId: LIA,
       kind: "push.send",
-      payload,
+      payload: { ...payload, notificationId },
       status: "processing",
       attempts: 1,
       lockedBy: "worker-3",

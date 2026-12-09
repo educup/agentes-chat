@@ -3630,6 +3630,7 @@ export interface UsageReport {
   /** Budget of agents without their own. */
   defaultAgentBudgetUsd: number;
   totalUsd: number;
+  personalCostUsd?: number;
   byKind: {
     kind: "agent" | "router" | "embedding" | "summary" | "image";
     calls: number;
@@ -9529,6 +9530,9 @@ export interface OrgPlanUsage {
   /** The viewer sees money. */
   money: boolean;
   accounts: PlanAccountUsage[];
+  apiTotalUsd?: number;
+  personalCostUsd?: number;
+  unattributedPlanTokens?: number;
   api: {
     agentId: string;
     name: string;

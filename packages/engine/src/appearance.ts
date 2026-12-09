@@ -102,6 +102,6 @@ export async function setAgentAppearance(
     target: { type: "agent", id: agentId },
     details: { from: agent.appearance, to: look },
   });
-  await publishAgentsChanged(options.pubsub, orgId);
+  await publishAgentsChanged(options.pubsub, orgId, updated);
   return updated;
 }

@@ -65,7 +65,7 @@ background-delivery	product_analytics.delete	not-personal-reachable	source:cf0d2
 background-delivery	product_analytics.track	not-personal-reachable	source:60ece9f181e6	Delivers product analytics facts.
 background-delivery	proposals.asked	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
 background-delivery	proposals.settle	personal-safe	guard:publishListChanged	publishListChanged is called on this path.
-background-delivery	push.send	personal-safe	guard:personalApprovalVisibleSql	personalApprovalVisibleSql is called on this path.
+background-delivery	push.send	personal-safe	test:operator-notifications	Executed owner and other-recipient outputs are checked at this boundary.
 background-delivery	right_hand.decide	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
 background-delivery	right_hand.instruction_conflicts	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
 background-delivery	right_hand.rule_spread	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
@@ -136,8 +136,8 @@ event-publisher	apps/server/src/realtime/ws.ts#message/send(unsubscribed):1	not-
 event-publisher	apps/server/src/realtime/ws.ts#off/sendEvent(dynamic):1	personal-safe	test:live-work-details	The tested output boundary applies the owner and other-viewer privacy rules.
 event-publisher	apps/server/src/realtime/ws.ts#open/send(error):1	not-personal-reachable	source:65f2883b1504	Socket-open error contains only the fixed server code.
 event-publisher	apps/server/src/realtime/ws.ts#open/send(ready):1	personal-safe	guard:liveSession	liveSession is called on this path.
-event-publisher	apps/server/src/realtime/ws.ts#open/sendEvent(dynamic):1	personal-safe	guard:liveSession	liveSession is called on this path.
-event-publisher	apps/server/src/realtime/ws.ts#open/sendEvent(dynamic):2	personal-safe	guard:liveSession	liveSession is called on this path.
+event-publisher	apps/server/src/realtime/ws.ts#open/sendEvent(dynamic):1	personal-safe	test:agent-directory-socket	Executed owner and other-recipient outputs are checked at this boundary.
+event-publisher	apps/server/src/realtime/ws.ts#open/sendEvent(dynamic):2	personal-safe	test:agent-directory-socket	Executed owner and other-recipient outputs are checked at this boundary.
 event-publisher	apps/server/src/realtime/ws.ts#send/send(dynamic):1	not-personal-reachable	source:53a2c5d38eb2	Socket framing or protocol state is sent on an existing connection; authorization lives in the inventoried handshake and subscription.
 event-publisher	apps/server/src/realtime/ws.ts#send/sendText(dynamic):1	not-personal-reachable	source:9a7cc57de107	Socket framing or protocol state is sent on an existing connection; authorization lives in the inventoried handshake and subscription.
 event-publisher	apps/server/src/realtime/ws.ts#sendEvent/sendText(dynamic):1	not-personal-reachable	source:67f2233585cb	Socket framing or protocol state is sent on an existing connection; authorization lives in the inventoried handshake and subscription.
@@ -145,9 +145,10 @@ event-publisher	apps/server/src/realtime/ws.ts#sendFrameTicket/send(browser.fram
 event-publisher	apps/server/src/realtime/ws.ts#sendText/send(dynamic):1	not-personal-reachable	source:ef041526a344	Socket framing or protocol state is sent on an existing connection; authorization lives in the inventoried handshake and subscription.
 event-publisher	apps/server/src/realtime/ws.ts#settled/send(browser.unavailable):1	personal-safe	guard:liveSession	liveSession is called on this path.
 event-publisher	apps/server/src/routes/app/access.ts#accessRoutes/publishMachineAgentsChanged(dynamic):1	personal-safe	guard:canTalkTo	canTalkTo is called on this path.
-event-publisher	apps/server/src/routes/app/agents.ts#afterSetupChange/publishAgentsChanged(dynamic):1	personal-safe	guard:getMembership	getMembership is called on this path.
-event-publisher	apps/server/src/routes/app/agents.ts#agentRoutes/publishAgentsChanged(dynamic):1	personal-safe	guard:personalAgentStub	personalAgentStub is called on this path.
-event-publisher	apps/server/src/routes/app/agents.ts#agentRoutes/publishAgentsChanged(dynamic):2	personal-safe	guard:personalAgentStub	personalAgentStub is called on this path.
+event-publisher	apps/server/src/routes/app/agents.ts#afterSetupChange/publishAgentsChanged(dynamic):1	personal-safe	test:agent-directory-socket	Executed owner and other-recipient outputs are checked at this boundary.
+event-publisher	apps/server/src/routes/app/agents.ts#agentRoutes/publishAgentsChanged(dynamic):1	personal-safe	test:agent-directory-socket	Executed owner and other-recipient outputs are checked at this boundary.
+event-publisher	apps/server/src/routes/app/agents.ts#agentRoutes/publishAgentsChanged(dynamic):2	personal-safe	test:agent-directory-socket	Executed owner and other-recipient outputs are checked at this boundary.
+event-publisher	apps/server/src/routes/app/agents.ts#agentRoutes/publishAgentsChanged(dynamic):3	personal-safe	test:agent-directory-socket	Executed owner and other-recipient outputs are checked at this boundary.
 event-publisher	apps/server/src/routes/app/agents.ts#agentRoutes/publishMachineAgentsChanged(dynamic):1	personal-safe	guard:personalAgentStub	personalAgentStub is called on this path.
 event-publisher	apps/server/src/routes/app/agents.ts#agentRoutes/publishMachineAgentsChanged(dynamic):2	personal-safe	guard:personalAgentStub	personalAgentStub is called on this path.
 event-publisher	apps/server/src/routes/app/agents.ts#agentRoutes/publishMachineAgentsChanged(dynamic):3	personal-safe	guard:personalAgentStub	personalAgentStub is called on this path.
@@ -159,13 +160,15 @@ event-publisher	apps/server/src/routes/app/machine-accounts.ts#machineAccountRou
 event-publisher	apps/server/src/routes/app/machine-accounts.ts#machineAccountRoutes/publishMachineAgentsChanged(dynamic):2	personal-safe	guard:getMembership	getMembership is called on this path.
 event-publisher	apps/server/src/routes/app/machine-accounts.ts#machineAccountRoutes/publishMachineAgentsChanged(dynamic):3	personal-safe	guard:getMembership	getMembership is called on this path.
 event-publisher	apps/server/src/routes/app/management.ts#managementRoutes/publishWorkspaceMode(dynamic):1	personal-safe	guard:hidesAgentPage	hidesAgentPage is called on this path.
-event-publisher	apps/server/src/routes/app/skills.ts#skillRoutes/publishAgentsChanged(dynamic):1	personal-safe	guard:skillFor	skillFor is called on this path.
+event-publisher	apps/server/src/routes/app/skills.ts#skillRoutes/publishAgentsChanged(dynamic):1	personal-safe	test:agent-directory-socket	Executed owner and other-recipient outputs are checked at this boundary.
+event-publisher	apps/server/src/routes/app/skills.ts#skillRoutes/publishUserEvent(agents.changed):1	personal-safe	test:agent-directory-socket	Executed owner and other-recipient outputs are checked at this boundary.
 event-publisher	apps/server/src/workers.ts#wakeAll/publish(wake):1	not-personal-reachable	source:02a15240d046	A worker wake signal carries no agent record or conversation content.
 event-publisher	packages/engine/src/agent-actions.ts#publishMessageActions/publishChannelEvent(message.actions):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers checks ownership and projects shared replies; private cards stay on the owner's view
-event-publisher	packages/engine/src/agent-deletion.ts#eraseAgent/publishAgentsChanged(dynamic):1	personal-safe	guard:publishAgentsChanged	publishAgentsChanged is called on this path.
+event-publisher	packages/engine/src/agent-deletion.ts#eraseAgent/publishAgentsChanged(dynamic):1	personal-safe	test:agent-directory-socket	Executed owner and other-recipient outputs are checked at this boundary.
 event-publisher	packages/engine/src/agent-deletion.ts#eraseAgent/publishChannelsChanged(dynamic):1	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
 event-publisher	packages/engine/src/agent-deletion.ts#eraseAgent/publishMachineAgentsChanged(dynamic):1	personal-safe	guard:publishAgentsChanged	publishAgentsChanged is called on this path.
 event-publisher	packages/engine/src/agent-deletion.ts#eraseAgent/publishOrgEvent(channel.archived):1	personal-safe	guard:publishAgentsChanged	publishAgentsChanged is called on this path.
+event-publisher	packages/engine/src/agent-deletion.ts#eraseAgent/publishUserEvent(channels.changed):1	personal-safe	test:agent-directory-socket	Executed owner and other-recipient outputs are checked at this boundary.
 event-publisher	packages/engine/src/agent-groups.ts#announce/publishOrgEvent(org.broadcast):1	personal-safe	guard:ownsAgentSql	ownsAgentSql is called on this path.
 event-publisher	packages/engine/src/agent-media.ts#maybeSendAgentMedia/publishMessageCreated(dynamic):1	personal-safe	guard:standingRefusal	standingRefusal is called on this path.
 event-publisher	packages/engine/src/agent-proposals.ts#askAgentProposal/publishChannelEvent(agent.proposal.updated):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers checks ownership and projects shared replies; private cards stay on the owner's view
@@ -173,22 +176,22 @@ event-publisher	packages/engine/src/agent-proposals.ts#createProposedRoutine/pub
 event-publisher	packages/engine/src/agent-proposals.ts#settle/publishChannelEvent(agent.proposal.updated):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers checks ownership and projects shared replies; private cards stay on the owner's view
 event-publisher	packages/engine/src/agent-proposals.ts#settle/publishDelivery(dynamic):1	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
 event-publisher	packages/engine/src/agent-proposals.ts#supersedeOlderProposals/publishChannelEvent(agent.proposal.updated):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers checks ownership and projects shared replies; private cards stay on the owner's view
-event-publisher	packages/engine/src/agent-proposals.ts#thinks/publishAgentsChanged(dynamic):1	personal-safe	guard:publishAgentsChanged	publishAgentsChanged is called on this path.
+event-publisher	packages/engine/src/agent-proposals.ts#thinks/publishAgentsChanged(dynamic):1	personal-safe	test:agent-directory-socket	Executed owner and other-recipient outputs are checked at this boundary.
 event-publisher	packages/engine/src/agent-proxies.ts#removeAgentProxy/publishDevicesChanged(dynamic):1	personal-safe	guard:mayChange	mayChange is called on this path.
 event-publisher	packages/engine/src/agent-proxies.ts#setAgentProxy/publishDevicesChanged(dynamic):1	personal-safe	guard:mayChange	mayChange is called on this path.
 event-publisher	packages/engine/src/agent-status.ts#announceAgentStatus/publishOrgEvent(org.broadcast):1	personal-safe	test:agent-status	The tested output boundary applies the owner and other-viewer privacy rules.
 event-publisher	packages/engine/src/agent-status.ts#announceAgentStatus/publishUserEvent(dynamic):1	personal-safe	test:agent-status	The tested output boundary applies the owner and other-viewer privacy rules.
 event-publisher	packages/engine/src/agent-undo.ts#toggle/publishMessageActions(dynamic):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers projects replies, cards and routing receipts per recipient
-event-publisher	packages/engine/src/agents.ts#archiveAgent/publishAgentsChanged(dynamic):1	personal-safe	guard:publishAgentsChanged	publishAgentsChanged is called on this path.
-event-publisher	packages/engine/src/agents.ts#createAgent/publishAgentsChanged(dynamic):1	personal-safe	guard:publishAgentsChanged	publishAgentsChanged is called on this path.
-event-publisher	packages/engine/src/agents.ts#editAgent/publishAgentsChanged(dynamic):1	personal-safe	guard:publishAgentsChanged	publishAgentsChanged is called on this path.
+event-publisher	packages/engine/src/agents.ts#archiveAgent/publishAgentsChanged(dynamic):1	personal-safe	test:agent-directory-socket	Executed owner and other-recipient outputs are checked at this boundary.
+event-publisher	packages/engine/src/agents.ts#createAgent/publishAgentsChanged(dynamic):1	personal-safe	test:agent-directory-socket	Executed owner and other-recipient outputs are checked at this boundary.
+event-publisher	packages/engine/src/agents.ts#editAgent/publishAgentsChanged(dynamic):1	personal-safe	test:agent-directory-socket	Executed owner and other-recipient outputs are checked at this boundary.
 event-publisher	packages/engine/src/agents.ts#moveOwnLearned/publishListChanged(dynamic):1	personal-safe	guard:publishListChanged	publishListChanged is called on this path.
-event-publisher	packages/engine/src/agents.ts#unarchiveAgent/publishAgentsChanged(dynamic):1	personal-safe	guard:publishAgentsChanged	publishAgentsChanged is called on this path.
-event-publisher	packages/engine/src/agents.ts#updateAgent/publishAgentsChanged(dynamic):1	personal-safe	guard:publishAgentsChanged	publishAgentsChanged is called on this path.
+event-publisher	packages/engine/src/agents.ts#unarchiveAgent/publishAgentsChanged(dynamic):1	personal-safe	test:agent-directory-socket	Executed owner and other-recipient outputs are checked at this boundary.
+event-publisher	packages/engine/src/agents.ts#updateAgent/publishAgentsChanged(dynamic):1	personal-safe	test:agent-directory-socket	Executed owner and other-recipient outputs are checked at this boundary.
 event-publisher	packages/engine/src/ai-accounts/agents.ts#releaseAccountAgents/publishMachineAgentsChanged(dynamic):1	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
 event-publisher	packages/engine/src/ai-accounts/permissions.ts#setAccountPermissions/publishAccountsChanged(dynamic):1	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
 event-publisher	packages/engine/src/ai-accounts/permissions.ts#setAccountPermissions/publishMachineAgentsChanged(dynamic):1	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
-event-publisher	packages/engine/src/appearance.ts#setAgentAppearance/publishAgentsChanged(dynamic):1	personal-safe	guard:publishAgentsChanged	publishAgentsChanged is called on this path.
+event-publisher	packages/engine/src/appearance.ts#setAgentAppearance/publishAgentsChanged(dynamic):1	personal-safe	test:agent-directory-socket	Executed owner and other-recipient outputs are checked at this boundary.
 event-publisher	packages/engine/src/approvals.ts#decideApproval/publishApproval(dynamic):1	personal-safe	test:owner-approvals	The tested output boundary applies the owner and other-viewer privacy rules.
 event-publisher	packages/engine/src/approvals.ts#decideApprovals/publishApproval(dynamic):1	personal-safe	test:owner-approvals	The tested output boundary applies the owner and other-viewer privacy rules.
 event-publisher	packages/engine/src/approvals.ts#expireApprovals/publishApproval(dynamic):1	personal-safe	test:owner-approvals	The tested output boundary applies the owner and other-viewer privacy rules.
@@ -344,11 +347,11 @@ event-publisher	packages/engine/src/context/feedback.ts#addAgentReaction/publish
 event-publisher	packages/engine/src/context/feedback.ts#addReaction/publishChannelEvent(message.reactions):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers checks ownership and projects shared replies; private cards stay on the owner's view
 event-publisher	packages/engine/src/context/feedback.ts#removeReaction/publishChannelEvent(message.reactions):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers checks ownership and projects shared replies; private cards stay on the owner's view
 event-publisher	packages/engine/src/context/proposals.ts#announce/publishUserEvent(proposal.created):1	personal-safe	guard:publishUserEvent	publishUserEvent addresses the authenticated recipient's topic
-event-publisher	packages/engine/src/context/proposals.ts#decideProposal/publishAgentsChanged(dynamic):1	personal-safe	guard:personalActivityVisibleSql	personalActivityVisibleSql is called on this path.
+event-publisher	packages/engine/src/context/proposals.ts#decideProposal/publishAgentsChanged(dynamic):1	personal-safe	test:agent-directory-socket	Executed owner and other-recipient outputs are checked at this boundary.
 event-publisher	packages/engine/src/context/proposals.ts#receiptsUndone/publishMessageActions(dynamic):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers projects replies, cards and routing receipts per recipient
 event-publisher	packages/engine/src/context/proposals.ts#settled/publishUserEvent(proposal.decided):1	personal-safe	guard:publishUserEvent	publishUserEvent addresses the authenticated recipient's topic
 event-publisher	packages/engine/src/context/proposals.ts#tellProposer/publishDelivery(dynamic):1	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
-event-publisher	packages/engine/src/context/proposals.ts#undoProposal/publishAgentsChanged(dynamic):1	personal-safe	guard:personalActivityVisibleSql	personalActivityVisibleSql is called on this path.
+event-publisher	packages/engine/src/context/proposals.ts#undoProposal/publishAgentsChanged(dynamic):1	personal-safe	test:agent-directory-socket	Executed owner and other-recipient outputs are checked at this boundary.
 event-publisher	packages/engine/src/continuation.ts#reportRunFailure/publishDelivery(dynamic):1	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
 event-publisher	packages/engine/src/continuation.ts#tellWakeSkipped/publishDelivery(dynamic):1	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
 event-publisher	packages/engine/src/continue-run.ts#continueRun/publishChannelEvent(agent.thinking):1	personal-safe	test:live-work-details	The tested output boundary applies the owner and other-viewer privacy rules.
@@ -422,7 +425,8 @@ event-publisher	packages/engine/src/dms.ts#setChannelMuted/publishUserEvent(chan
 event-publisher	packages/engine/src/drive-folders.ts#createFolder/publishListChanged(dynamic):1	personal-safe	guard:publishListChanged	publishListChanged is called on this path.
 event-publisher	packages/engine/src/drive-folders.ts#deleteFolder/publishListChanged(dynamic):1	personal-safe	guard:publishListChanged	publishListChanged is called on this path.
 event-publisher	packages/engine/src/drive-folders.ts#updateFolder/publishListChanged(dynamic):1	personal-safe	guard:publishListChanged	publishListChanged is called on this path.
-event-publisher	packages/engine/src/events.ts#publishAgentsChanged/publishOrgEvent(org.broadcast):1	not-personal-reachable	source:0b225c191d27	Workspace routing signal or workspace configuration change; personal work is sent separately to its owner.
+event-publisher	packages/engine/src/events.ts#publishAgentsChanged/publishOrgEvent(org.broadcast):1	personal-safe	test:agent-directory-socket	Executed owner and other-recipient outputs are checked at this boundary.
+event-publisher	packages/engine/src/events.ts#publishAgentsChanged/publishUserEvent(dynamic):1	personal-safe	test:agent-directory-socket	Executed owner and other-recipient outputs are checked at this boundary.
 event-publisher	packages/engine/src/events.ts#publishChannelEvent/publish(dynamic):1	not-personal-reachable	source:922178335e7d	PubSub transport sends to the topic selected by its inventoried callers.
 event-publisher	packages/engine/src/events.ts#publishChannelsChanged/publishOrgEvent(org.broadcast):1	not-personal-reachable	source:5f6c818f4083	Workspace routing signal or workspace configuration change; personal work is sent separately to its owner.
 event-publisher	packages/engine/src/events.ts#publishListChanged/publishOrgEvent(org.broadcast):1	not-personal-reachable	source:dc7912a34b3e	Workspace routing signal or workspace configuration change; personal work is sent separately to its owner.
@@ -540,7 +544,7 @@ event-publisher	packages/engine/src/issues.ts#publishToTaskReaders/publishOrgEve
 event-publisher	packages/engine/src/issues.ts#publishToTaskReaders/publishUserEvent(dynamic):1	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
 event-publisher	packages/engine/src/issues.ts#setIssueAudience/publishOrgEvent(membership.revoked):1	personal-safe	guard:getMembership	getMembership is called on this path.
 event-publisher	packages/engine/src/issues.ts#setIssueAudience/publishOrgEvent(org.broadcast):1	personal-safe	guard:getMembership	getMembership is called on this path.
-event-publisher	packages/engine/src/jobs.ts#handlers/publishAgentsChanged(dynamic):1	personal-safe	guard:publishAgentsChanged	publishAgentsChanged is called on this path.
+event-publisher	packages/engine/src/jobs.ts#handlers/publishAgentsChanged(dynamic):1	personal-safe	test:agent-directory-socket	Executed owner and other-recipient outputs are checked at this boundary.
 event-publisher	packages/engine/src/jobs.ts#handlers/publishListChanged(dynamic):1	personal-safe	guard:publishAgentsChanged	publishAgentsChanged is called on this path.
 event-publisher	packages/engine/src/jobs.ts#handlers/publishListChanged(dynamic):2	personal-safe	guard:publishAgentsChanged	publishAgentsChanged is called on this path.
 event-publisher	packages/engine/src/jobs.ts#handlers/publishListChanged(dynamic):3	personal-safe	guard:publishAgentsChanged	publishAgentsChanged is called on this path.
@@ -816,7 +820,7 @@ event-publisher	packages/engine/src/parked-asks.ts#closeParked/publishChannelEve
 event-publisher	packages/engine/src/parked-asks.ts#closeParked/publishQueueChanged(dynamic):1	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
 event-publisher	packages/engine/src/parked-asks.ts#postClosedNote/publishMessageCreated(dynamic):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers projects replies, cards and routing receipts per recipient
 event-publisher	packages/engine/src/person-usage.ts#moveLimitCards/publishMessageCreated(dynamic):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers projects replies, cards and routing receipts per recipient
-event-publisher	packages/engine/src/personal-agents/manage.ts#setPersonalAgentHold/publishAgentsChanged(dynamic):1	personal-safe	guard:requirePersonalAgentAdmin	requirePersonalAgentAdmin is called on this path.
+event-publisher	packages/engine/src/personal-agents/manage.ts#setPersonalAgentHold/publishAgentsChanged(dynamic):1	personal-safe	test:agent-directory-socket	Executed owner and other-recipient outputs are checked at this boundary.
 event-publisher	packages/engine/src/pins.ts#pinMessage/publishChannelEvent(message.pinned):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers checks ownership and projects shared replies; private cards stay on the owner's view
 event-publisher	packages/engine/src/pins.ts#unpinMessage/publishChannelEvent(message.unpinned):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers checks ownership and projects shared replies; private cards stay on the owner's view
 event-publisher	packages/engine/src/plugins/installs.ts#dropVaultItems/publishVaultChanged(dynamic):1	personal-safe	guard:publishVaultChanged	Uses the named recipient or typed state notification publisher.
@@ -848,12 +852,12 @@ event-publisher	packages/engine/src/recovery.ts#failInterrupted/publishChannelEv
 event-publisher	packages/engine/src/recovery.ts#failInterrupted/publishChannelEvent(run.finished):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers checks ownership and projects shared replies; private cards stay on the owner's view
 event-publisher	packages/engine/src/recovery.ts#failInterrupted/publishMessageCreated(dynamic):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers projects replies, cards and routing receipts per recipient
 event-publisher	packages/engine/src/recovery.ts#failInterrupted/publishSecret(dynamic):1	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
-event-publisher	packages/engine/src/reporting.ts#setReportsTo/publishAgentsChanged(dynamic):1	personal-safe	guard:managesAgent	managesAgent is called on this path.
+event-publisher	packages/engine/src/reporting.ts#setReportsTo/publishAgentsChanged(dynamic):1	personal-safe	test:agent-directory-socket	Executed owner and other-recipient outputs are checked at this boundary.
 event-publisher	packages/engine/src/right-hand-approvals.ts#markCard/publishChannelEvent(card.delegate):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers checks ownership and projects shared replies; private cards stay on the owner's view
 event-publisher	packages/engine/src/right-hand-follow.ts#tellLodi/publishDelivery(dynamic):1	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
 event-publisher	packages/engine/src/right-hand-proactive.ts#postFromLodi/publishMessageCreated(dynamic):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers projects replies, cards and routing receipts per recipient
 event-publisher	packages/engine/src/right-hand-proactive.ts#setCardOnMessage/publishMessageCreated(dynamic):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers projects replies, cards and routing receipts per recipient
-event-publisher	packages/engine/src/roles.ts#agentsChanged/publishAgentsChanged(dynamic):1	personal-safe	guard:publishAgentsChanged	publishAgentsChanged is called on this path.
+event-publisher	packages/engine/src/roles.ts#agentsChanged/publishAgentsChanged(dynamic):1	personal-safe	test:agent-directory-socket	Executed owner and other-recipient outputs are checked at this boundary.
 event-publisher	packages/engine/src/roles.ts#createRole/publishChannelsChanged(dynamic):1	personal-safe	guard:publishChannelsChanged	publishChannelsChanged is called on this path.
 event-publisher	packages/engine/src/router-plan.ts#decide/publishChannelEvent(message.routing):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers checks ownership and projects shared replies; private cards stay on the owner's view
 event-publisher	packages/engine/src/routine-hooks.ts#receiveRoutineHook/publishRoutineRuns(dynamic):1	personal-safe	guard:publishRoutineRuns	publishRoutineRuns is called on this path.
@@ -904,7 +908,7 @@ event-publisher	packages/engine/src/secrets.ts#expireSecretRequests/publishSecre
 event-publisher	packages/engine/src/secrets.ts#publishSecret/publishChannelEvent(dynamic):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers checks ownership and projects shared replies; private cards stay on the owner's view
 event-publisher	packages/engine/src/secrets.ts#supersedeOlderSecretRequests/publishSecret(dynamic):1	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
 event-publisher	packages/engine/src/secrets.ts#withdrawSecretRequest/publishSecret(dynamic):1	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
-event-publisher	packages/engine/src/settings-proposals.ts#revertSettings/publishAgentsChanged(dynamic):1	personal-safe	guard:publishAgentsChanged	publishAgentsChanged is called on this path.
+event-publisher	packages/engine/src/settings-proposals.ts#revertSettings/publishAgentsChanged(dynamic):1	personal-safe	test:agent-directory-socket	Executed owner and other-recipient outputs are checked at this boundary.
 event-publisher	packages/engine/src/settings-proposals.ts#setValue/publishListChanged(dynamic):1	personal-safe	guard:editsAgent	editsAgent is called on this path.
 event-publisher	packages/engine/src/setup-tools.ts#execute/publishMessageCreated(dynamic):1	personal-safe	guard:listApprovals	listApprovals is called on this path.
 event-publisher	packages/engine/src/setup-tools.ts#execute/publishMessageCreated(dynamic):2	personal-safe	guard:listApprovals	listApprovals is called on this path.
@@ -912,7 +916,7 @@ event-publisher	packages/engine/src/setup-tools.ts#execute/publishMessageCreated
 event-publisher	packages/engine/src/setup-tools.ts#execute/publishMessageCreated(dynamic):4	personal-safe	guard:listApprovals	listApprovals is called on this path.
 event-publisher	packages/engine/src/setup-tools.ts#postCard/publishMessageCreated(dynamic):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers projects replies, cards and routing receipts per recipient
 event-publisher	packages/engine/src/skill-tools.ts#postCard/publishMessageCreated(dynamic):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers projects replies, cards and routing receipts per recipient
-event-publisher	packages/engine/src/skills.ts#turnOnFor/publishAgentsChanged(dynamic):1	personal-safe	guard:publishAgentsChanged	publishAgentsChanged is called on this path.
+event-publisher	packages/engine/src/skills.ts#turnOnFor/publishAgentsChanged(dynamic):1	personal-safe	test:agent-directory-socket	Executed owner and other-recipient outputs are checked at this boundary.
 event-publisher	packages/engine/src/standing.ts#setUserBlocked/publishOrgEvent(membership.revoked):1	not-personal-reachable	source:4cf61023a047	Workspace routing signal or workspace configuration change; personal work is sent separately to its owner.
 event-publisher	packages/engine/src/standing.ts#standingWritten/publishOrgEvent(org.broadcast):1	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
 event-publisher	packages/engine/src/steering.ts#afterSteered/publishChannelEvent(agent.run.steered):1	personal-safe	test:live-work-details	The tested output boundary applies the owner and other-viewer privacy rules.
@@ -926,9 +930,9 @@ event-publisher	packages/engine/src/surfaces/links.ts#changed/publishUserEvent(s
 event-publisher	packages/engine/src/talk-asks.ts#decideTalkAsk/publishRouted(dynamic):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers projects replies, cards and routing receipts per recipient
 event-publisher	packages/engine/src/talk-asks.ts#tell/publishUserEvent(dynamic):1	personal-safe	guard:publishUserEvent	publishUserEvent addresses the authenticated recipient's topic
 event-publisher	packages/engine/src/talker.ts#postReply/publishMessageCreated(dynamic):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers projects replies, cards and routing receipts per recipient
-event-publisher	packages/engine/src/team-map.ts#proposeChannelMove/publishAgentsChanged(dynamic):1	personal-safe	guard:publishAgentsChanged	publishAgentsChanged is called on this path.
+event-publisher	packages/engine/src/team-map.ts#proposeChannelMove/publishAgentsChanged(dynamic):1	personal-safe	test:agent-directory-socket	Executed owner and other-recipient outputs are checked at this boundary.
 event-publisher	packages/engine/src/team-map.ts#proposeChannelMove/publishMessageCreated(dynamic):1	personal-safe	guard:publishAgentsChanged	publishAgentsChanged is called on this path.
-event-publisher	packages/engine/src/team-proposals.ts#createTeam/publishAgentsChanged(dynamic):1	personal-safe	guard:publishAgentsChanged	publishAgentsChanged is called on this path.
+event-publisher	packages/engine/src/team-proposals.ts#createTeam/publishAgentsChanged(dynamic):1	personal-safe	test:agent-directory-socket	Executed owner and other-recipient outputs are checked at this boundary.
 event-publisher	packages/engine/src/team-proposals.ts#execute/publishMessageCreated(dynamic):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers projects replies, cards and routing receipts per recipient
 event-publisher	packages/engine/src/team-proposals.ts#postTeamCard/publishMessageCreated(dynamic):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers projects replies, cards and routing receipts per recipient
 event-publisher	packages/engine/src/team-proposals.ts#tellProposer/publishDelivery(dynamic):1	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
@@ -1005,12 +1009,12 @@ event-publisher	packages/engine/src/works.ts#postWorkUpdate/publishMessageCreate
 event-publisher	packages/engine/src/workspace-actions.ts#announceCard/publishChannelEvent(action_card.updated):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers checks ownership and projects shared replies; private cards stay on the owner's view
 event-publisher	packages/engine/src/workspace-actions.ts#decideWorkspaceAction/publishMessageActions(dynamic):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers projects replies, cards and routing receipts per recipient
 event-publisher	packages/engine/src/workspace-actions.ts#postActionCard/publishMessageCreated(dynamic):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers projects replies, cards and routing receipts per recipient
-event-publisher	packages/engine/src/workspace-approvals.ts#setWorkspaceApprovalsLevel/publishAgentsChanged(dynamic):1	personal-safe	guard:publishAgentsChanged	publishAgentsChanged is called on this path.
+event-publisher	packages/engine/src/workspace-approvals.ts#setWorkspaceApprovalsLevel/publishAgentsChanged(dynamic):1	personal-safe	test:agent-directory-socket	Executed owner and other-recipient outputs are checked at this boundary.
 event-publisher	packages/engine/src/workspace-deletion.ts#afterClosing/publishOrgEvent(org.broadcast):1	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
 event-publisher	packages/engine/src/workspace-deletion.ts#purgeWorkspace/publish(machine.revoke):1	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
 event-publisher	packages/engine/src/workspace-deletion.ts#scheduleAccountDeletion/publishOrgEvent(membership.revoked):1	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
 event-publisher	packages/engine/src/workspace-mode.ts#publishWorkspaceMode/publishOrgEvent(org.broadcast):1	not-personal-reachable	source:e8f3b12178a2	Workspace routing signal or workspace configuration change; personal work is sent separately to its owner.
-event-publisher	packages/engine/src/workspace-reset.ts#resetWorkspace/publishAgentsChanged(dynamic):1	personal-safe	guard:publishAgentsChanged	publishAgentsChanged is called on this path.
+event-publisher	packages/engine/src/workspace-reset.ts#resetWorkspace/publishAgentsChanged(dynamic):1	personal-safe	test:agent-directory-socket	Executed owner and other-recipient outputs are checked at this boundary.
 event-publisher	packages/engine/src/workspace-reset.ts#resetWorkspace/publishChannelsChanged(dynamic):1	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
 event-publisher	packages/engine/src/workspace-reset.ts#resetWorkspace/publishListChanged(dynamic):1	personal-safe	guard:publishAgentsChanged	publishAgentsChanged is called on this path.
 event-publisher	packages/engine/src/workspace-reset.ts#resetWorkspace/publishMachineAgentsChanged(dynamic):1	personal-safe	guard:publishAgentsChanged	publishAgentsChanged is called on this path.
@@ -1250,7 +1254,7 @@ mcp	person.create_routine	personal-safe	guard:requireChannelAccess	requireChanne
 mcp	person.create_skill	personal-safe	guard:canTalkTo	canTalkTo is called on this path.
 mcp	person.create_wiki_page	personal-safe	guard:getMembership	getMembership is called on this path.
 mcp	person.delete_wiki_page	personal-safe	guard:getMembership	getMembership is called on this path.
-mcp	person.import_summary	personal-safe	guard:getMembership	getMembership is called on this path.
+mcp	person.import_summary	personal-safe	test:mcp-import-summary	Executed owner and other-recipient outputs are checked at this boundary.
 mcp	person.list_agents	personal-safe	guard:canTalkTo	canTalkTo is called on this path.
 mcp	person.list_channels	personal-safe	guard:getMembership	getMembership is called on this path.
 mcp	person.list_recent_tasks	personal-safe	guard:listWorkingRuns	listWorkingRuns is called on this path.
@@ -1300,9 +1304,9 @@ model	packages/engine/src/context/learned-skills.ts#result/complete:1	personal-s
 model	packages/engine/src/context/proposal-review.ts#answer/answerOnPlan:1	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
 model	packages/engine/src/context/proposal-review.ts#answers/ask:1	personal-safe	guard:standingJudge	standingJudge is called on this path.
 model	packages/engine/src/context/proposal-review.ts#result/complete:1	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
-model	packages/engine/src/context/reflect.ts#result/complete:1	personal-safe	guard:visibleMessageSql	visibleMessageSql is called on this path.
-model	packages/engine/src/context/summaries.ts#result/complete:1	personal-safe	guard:visibleMessageSql	visibleMessageSql is called on this path.
-model	packages/engine/src/context/summaries.ts#result/complete:2	personal-safe	guard:visibleMessageSql	visibleMessageSql is called on this path.
+model	packages/engine/src/context/reflect.ts#result/complete:1	personal-safe	test:summary-input	Executed owner and other-recipient outputs are checked at this boundary.
+model	packages/engine/src/context/summaries.ts#result/complete:1	personal-safe	test:summary-input	Executed owner and other-recipient outputs are checked at this boundary.
+model	packages/engine/src/context/summaries.ts#result/complete:2	personal-safe	test:summary-input	Executed owner and other-recipient outputs are checked at this boundary.
 model	packages/engine/src/continuation.ts#answers/ask:1	personal-safe	guard:standingJudge	standingJudge is called on this path.
 model	packages/engine/src/continuation.ts#ask/ask:1	personal-safe	guard:standingJudge	standingJudge is called on this path.
 model	packages/engine/src/continuation.ts#continuationVerdict/ask:1	not-personal-reachable	source:81fa2d5bc39a	The wrapper delegates to the inventoried judge call with its run and agent provenance.
@@ -1369,7 +1373,7 @@ model	packages/engine/src/search.ts#sharedQueryEmbedding/embed:1	personal-safe	g
 model	packages/engine/src/search.ts#upsertWithEmbeddings/embed:1	personal-safe	guard:personalAgentOwners	personalAgentOwners is called on this path.
 model	packages/engine/src/skill-library.ts#agentSkillSuggestions/complete:1	personal-safe	guard:personalWorkspaceKey	personalWorkspaceKey is called on this path.
 model	packages/engine/src/skill-library.ts#answer/answerOnPlan:1	personal-safe	guard:personalWorkspaceKey	personalWorkspaceKey is called on this path.
-model	packages/engine/src/skill-library.ts#result/complete:1	personal-safe	guard:personalWorkspaceKey	personalWorkspaceKey is called on this path.
+model	packages/engine/src/skill-library.ts#result/complete:1	personal-safe	test:summary-input	Executed owner and other-recipient outputs are checked at this boundary.
 model	packages/engine/src/skill-library.ts#result/complete:2	personal-safe	guard:personalWorkspaceKey	personalWorkspaceKey is called on this path.
 model	packages/engine/src/standing.ts#ask/ask:1	personal-safe	guard:standingRefusal	standingRefusal is called on this path.
 model	packages/engine/src/steering.ts#judged/steerJudgment:1	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
@@ -1685,7 +1689,7 @@ route	GET /api/app/organizations/{orgId}/devices/computers/{machineId}/xcode-fix
 route	GET /api/app/organizations/{orgId}/devices/connect-links/{linkId}	personal-safe	guard:getMembership	getMembership is called on this path.
 route	GET /api/app/organizations/{orgId}/dms	personal-safe	guard:getMembership	getMembership is called on this path.
 route	GET /api/app/organizations/{orgId}/drive-folders	personal-safe	guard:getMembership	getMembership is called on this path.
-route	GET /api/app/organizations/{orgId}/export	personal-safe	guard:exportBundle	workspace import permission and exportBundle's workspace agents and workspaceSkillSql predicates
+route	GET /api/app/organizations/{orgId}/export	personal-safe	test:export-and-search	Executed owner and other-recipient outputs are checked at this boundary.
 route	GET /api/app/organizations/{orgId}/first-agents	personal-safe	guard:getMembership	getMembership is called on this path.
 route	GET /api/app/organizations/{orgId}/first-agents/rest	personal-safe	guard:getMembership	getMembership is called on this path.
 route	GET /api/app/organizations/{orgId}/first-delivery	personal-safe	guard:requireActiveMembership	requireActiveMembership is called on this path.
@@ -1774,7 +1778,7 @@ route	GET /api/app/organizations/{orgId}/routines/{routineId}/runs/{runId}/calls
 route	GET /api/app/organizations/{orgId}/runs	personal-safe	test:run-history	The tested output boundary applies the owner and other-viewer privacy rules.
 route	GET /api/app/organizations/{orgId}/runs/{runId}	personal-safe	test:run-history	The tested output boundary applies the owner and other-viewer privacy rules.
 route	GET /api/app/organizations/{orgId}/sandbox-settings	personal-safe	guard:getMembership	getMembership is called on this path.
-route	GET /api/app/organizations/{orgId}/search	personal-safe	guard:visibleMessageSql	visibleMessageSql is called on this path.
+route	GET /api/app/organizations/{orgId}/search	personal-safe	test:export-and-search	Executed owner and other-recipient outputs are checked at this boundary.
 route	GET /api/app/organizations/{orgId}/secret-requests/{requestId}	personal-safe	guard:getMembership	getMembership is called on this path.
 route	GET /api/app/organizations/{orgId}/settings	personal-safe	guard:getMembership	getMembership is called on this path.
 route	GET /api/app/organizations/{orgId}/skill-settings	personal-safe	guard:getMembership	getMembership is called on this path.
@@ -1801,9 +1805,9 @@ route	GET /api/app/organizations/{orgId}/unread-threads	personal-safe	guard:appr
 route	GET /api/app/organizations/{orgId}/usage	personal-safe	guard:getMembership	getMembership is called on this path.
 route	GET /api/app/organizations/{orgId}/usage/composio	not-personal-reachable	source:345f0fb491eb	connectors serves its own account, integration or system resource under its route permissions
 route	GET /api/app/organizations/{orgId}/usage/limits	personal-safe	guard:getMembership	getMembership is called on this path.
-route	GET /api/app/organizations/{orgId}/usage/people	personal-safe	guard:ownsAgent	ownsAgent is called on this path.
-route	GET /api/app/organizations/{orgId}/usage/people.csv	personal-safe	guard:getMembership	getMembership is called on this path.
-route	GET /api/app/organizations/{orgId}/usage/people/{userId}	personal-safe	guard:getMembership	getMembership is called on this path.
+route	GET /api/app/organizations/{orgId}/usage/people	personal-safe	test:person-usage	Executed owner and other-recipient outputs are checked at this boundary.
+route	GET /api/app/organizations/{orgId}/usage/people.csv	personal-safe	test:person-usage	Executed owner and other-recipient outputs are checked at this boundary.
+route	GET /api/app/organizations/{orgId}/usage/people/{userId}	personal-safe	test:person-usage	Executed owner and other-recipient outputs are checked at this boundary.
 route	GET /api/app/organizations/{orgId}/usage/plans	personal-safe	test:plan-accounts,usage-reports	The tested output boundary applies the owner and other-viewer privacy rules.
 route	GET /api/app/organizations/{orgId}/usage/report	personal-safe	test:usage-reports	The tested output boundary applies the owner and other-viewer privacy rules.
 route	GET /api/app/organizations/{orgId}/vault	personal-safe	guard:getMembership	getMembership is called on this path.
@@ -1883,54 +1887,54 @@ route	operator ALL /api/operator/v1/*	not-personal-reachable	source:6b259c6dcc03
 route	operator DELETE /api/operator/v1/hosts/{host}	personal-safe	guard:safeEqual	safeEqual is called on this path.
 route	operator DELETE /api/operator/v1/orgs/{orgId}/machines/{machineId}	personal-safe	guard:safeEqual	safeEqual is called on this path.
 route	operator DELETE /api/operator/v1/orgs/{orgId}/outside-access/{userId}	personal-safe	guard:safeEqual	safeEqual is called on this path.
-route	operator GET /api/operator/v1/agents/{agentId}	personal-safe	guard:safeEqual	safeEqual is called on this path.
+route	operator GET /api/operator/v1/agents/{agentId}	personal-safe	test:operator-activity	Executed owner and other-recipient outputs are checked at this boundary.
 route	operator GET /api/operator/v1/ai-accounts	personal-safe	guard:safeEqual	safeEqual is called on this path.
-route	operator GET /api/operator/v1/analytics	personal-safe	guard:safeEqual	safeEqual is called on this path.
+route	operator GET /api/operator/v1/analytics	personal-safe	test:operator-event-feed	Executed owner and other-recipient outputs are checked at this boundary.
 route	operator GET /api/operator/v1/analytics/ai-accounts	personal-safe	guard:safeEqual	safeEqual is called on this path.
 route	operator GET /api/operator/v1/analytics/asks	personal-safe	guard:safeEqual	safeEqual is called on this path.
 route	operator GET /api/operator/v1/analytics/connectors/{connector}	personal-safe	guard:safeEqual	safeEqual is called on this path.
 route	operator GET /api/operator/v1/analytics/reply-times	personal-safe	guard:safeEqual	safeEqual is called on this path.
 route	operator GET /api/operator/v1/analytics/run-timings	personal-safe	guard:safeEqual	safeEqual is called on this path.
 route	operator GET /api/operator/v1/analytics/stage-breakdown	personal-safe	guard:safeEqual	safeEqual is called on this path.
-route	operator GET /api/operator/v1/analytics/work	personal-safe	guard:safeEqual	safeEqual is called on this path.
-route	operator GET /api/operator/v1/analytics/work/orgs/{orgId}	personal-safe	guard:safeEqual	safeEqual is called on this path.
+route	operator GET /api/operator/v1/analytics/work	personal-safe	test:operator-event-feed	Executed owner and other-recipient outputs are checked at this boundary.
+route	operator GET /api/operator/v1/analytics/work/orgs/{orgId}	personal-safe	test:operator-event-feed	Executed owner and other-recipient outputs are checked at this boundary.
 route	operator GET /api/operator/v1/claude-auth	personal-safe	guard:safeEqual	safeEqual is called on this path.
 route	operator GET /api/operator/v1/cli-runs	personal-safe	guard:safeEqual	safeEqual is called on this path.
 route	operator GET /api/operator/v1/early-access/invitations	personal-safe	guard:safeEqual	safeEqual is called on this path.
 route	operator GET /api/operator/v1/email-jobs	personal-safe	guard:safeEqual	safeEqual is called on this path.
-route	operator GET /api/operator/v1/events	personal-safe	guard:safeEqual	safeEqual is called on this path.
+route	operator GET /api/operator/v1/events	personal-safe	test:operator-event-feed	Executed owner and other-recipient outputs are checked at this boundary.
 route	operator GET /api/operator/v1/health	not-personal-reachable	source:9762a95297ba	Publishes service metadata, protocol discovery or a health response.
 route	operator GET /api/operator/v1/hosts	personal-safe	guard:safeEqual	safeEqual is called on this path.
-route	operator GET /api/operator/v1/jobs	personal-safe	guard:safeEqual	safeEqual is called on this path.
+route	operator GET /api/operator/v1/jobs	personal-safe	test:operator-notifications	Executed owner and other-recipient outputs are checked at this boundary.
 route	operator GET /api/operator/v1/machine-requests	personal-safe	guard:safeEqual	safeEqual is called on this path.
 route	operator GET /api/operator/v1/machines/{machineId}	personal-safe	guard:safeEqual	safeEqual is called on this path.
 route	operator GET /api/operator/v1/messages/{messageId}/explain	personal-safe	test:operator-activity	Operator tests exercise the detail, listing, review and reveal routes with personal and workspace runs.
 route	operator GET /api/operator/v1/openapi.json	not-personal-reachable	source:aeabc3294caf	Publishes service metadata, protocol discovery or a health response.
 route	operator GET /api/operator/v1/orgs	personal-safe	guard:safeEqual	safeEqual is called on this path.
 route	operator GET /api/operator/v1/orgs/{orgId}	personal-safe	guard:safeEqual	safeEqual is called on this path.
-route	operator GET /api/operator/v1/orgs/{orgId}/access	personal-safe	guard:safeEqual	safeEqual is called on this path.
-route	operator GET /api/operator/v1/orgs/{orgId}/agents	personal-safe	guard:safeEqual	safeEqual is called on this path.
+route	operator GET /api/operator/v1/orgs/{orgId}/access	personal-safe	test:operator-activity	Executed owner and other-recipient outputs are checked at this boundary.
+route	operator GET /api/operator/v1/orgs/{orgId}/agents	personal-safe	test:operator-activity	Executed owner and other-recipient outputs are checked at this boundary.
 route	operator GET /api/operator/v1/orgs/{orgId}/asks	personal-safe	guard:personalActivityVisibleSql	personalActivityVisibleSql is called on this path.
 route	operator GET /api/operator/v1/orgs/{orgId}/audit	personal-safe	test:operator-audit	Personal actors, targets and conversations are omitted before the operator audit is paged.
-route	operator GET /api/operator/v1/orgs/{orgId}/channels	personal-safe	guard:safeEqual	safeEqual is called on this path.
+route	operator GET /api/operator/v1/orgs/{orgId}/channels	personal-safe	test:operator-activity	Executed owner and other-recipient outputs are checked at this boundary.
 route	operator GET /api/operator/v1/orgs/{orgId}/claude-auth	personal-safe	guard:safeEqual	safeEqual is called on this path.
 route	operator GET /api/operator/v1/orgs/{orgId}/connections	personal-safe	guard:safeEqual	safeEqual is called on this path.
 route	operator GET /api/operator/v1/orgs/{orgId}/machines	personal-safe	guard:safeEqual	safeEqual is called on this path.
 route	operator GET /api/operator/v1/orgs/{orgId}/members	personal-safe	guard:safeEqual	safeEqual is called on this path.
-route	operator GET /api/operator/v1/orgs/{orgId}/notifications	personal-safe	guard:safeEqual	safeEqual is called on this path.
+route	operator GET /api/operator/v1/orgs/{orgId}/notifications	personal-safe	test:operator-notifications	Executed owner and other-recipient outputs are checked at this boundary.
 route	operator GET /api/operator/v1/orgs/{orgId}/outside-access	personal-safe	guard:safeEqual	safeEqual is called on this path.
-route	operator GET /api/operator/v1/orgs/{orgId}/routines	personal-safe	guard:safeEqual	safeEqual is called on this path.
+route	operator GET /api/operator/v1/orgs/{orgId}/routines	personal-safe	test:personal-routine-calls	Executed owner and other-recipient outputs are checked at this boundary.
 route	operator GET /api/operator/v1/orgs/{orgId}/runs	personal-safe	test:operator-activity	Operator tests exercise the detail, listing, review and reveal routes with personal and workspace runs.
 route	operator GET /api/operator/v1/orgs/{orgId}/support-requests	personal-safe	guard:safeEqual	safeEqual is called on this path.
 route	operator GET /api/operator/v1/orgs/{orgId}/timeline	personal-safe	guard:operationalRun	operationalRun is called on this path.
 route	operator GET /api/operator/v1/orgs/{orgId}/tool-calls	personal-safe	guard:operationalRun	operationalRun is called on this path.
 route	operator GET /api/operator/v1/orgs/{orgId}/unanswered	personal-safe	guard:safeEqual	safeEqual is called on this path.
-route	operator GET /api/operator/v1/resolve	personal-safe	guard:safeEqual	safeEqual is called on this path.
+route	operator GET /api/operator/v1/resolve	personal-safe	test:operator-activity	Executed owner and other-recipient outputs are checked at this boundary.
 route	operator GET /api/operator/v1/review/{kind}/{id}	personal-safe	test:operator-activity	Operator tests exercise the detail, listing, review and reveal routes with personal and workspace runs.
 route	operator GET /api/operator/v1/runs/{runId}/trace	personal-safe	test:operator-activity	Operator tests exercise the detail, listing, review and reveal routes with personal and workspace runs.
 route	operator GET /api/operator/v1/signup	personal-safe	guard:safeEqual	safeEqual is called on this path.
 route	operator GET /api/operator/v1/storage	personal-safe	guard:safeEqual	safeEqual is called on this path.
-route	operator GET /api/operator/v1/usage	personal-safe	guard:safeEqual	safeEqual is called on this path.
+route	operator GET /api/operator/v1/usage	personal-safe	test:operator-event-feed	Executed owner and other-recipient outputs are checked at this boundary.
 route	operator GET /api/operator/v1/users	personal-safe	guard:safeEqual	safeEqual is called on this path.
 route	operator GET /api/operator/v1/users/{userId}	personal-safe	guard:safeEqual	safeEqual is called on this path.
 route	operator GET /api/operator/v1/vitals	personal-safe	guard:safeEqual	safeEqual is called on this path.
@@ -1947,8 +1951,8 @@ route	operator POST /api/operator/v1/reveal/orgs/{orgId}	personal-safe	test:oper
 route	operator POST /api/operator/v1/reveal/orgs/{orgId}/agents/{agentId}/approval-rules	personal-safe	test:operator-activity	Operator tests exercise the detail, listing, review and reveal routes with personal and workspace runs.
 route	operator POST /api/operator/v1/reveal/orgs/{orgId}/agents/{agentId}/settings	personal-safe	test:operator-activity	Operator tests exercise the detail, listing, review and reveal routes with personal and workspace runs.
 route	operator POST /api/operator/v1/reveal/orgs/{orgId}/conversations/{channelId}/messages	personal-safe	test:operator-activity	Operator tests exercise the detail, listing, review and reveal routes with personal and workspace runs.
-route	operator POST /api/operator/v1/reveal/orgs/{orgId}/replies	personal-safe	guard:safeEqual	safeEqual is called on this path.
-route	operator POST /api/operator/v1/reveal/orgs/{orgId}/routine-runs/{routineRunId}/calls	personal-safe	guard:safeEqual	safeEqual is called on this path.
+route	operator POST /api/operator/v1/reveal/orgs/{orgId}/replies	not-personal-reachable	source:ea904c5b04a8	Sends operator-supplied wording to the requester and returns the support request identifier.
+route	operator POST /api/operator/v1/reveal/orgs/{orgId}/routine-runs/{routineRunId}/calls	personal-safe	test:personal-routine-calls	Executed owner and other-recipient outputs are checked at this boundary.
 route	operator POST /api/operator/v1/reveal/orgs/{orgId}/runs/{runId}/transcript	personal-safe	test:operator-activity	Operator tests exercise the detail, listing, review and reveal routes with personal and workspace runs.
 route	operator POST /api/operator/v1/waitlist/import	personal-safe	guard:safeEqual	safeEqual is called on this path.
 route	operator PUT /api/operator/v1/claude-auth	personal-safe	guard:safeEqual	safeEqual is called on this path.

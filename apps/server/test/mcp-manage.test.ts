@@ -12,8 +12,11 @@ import {
   parseScopes,
   reachableFromInternet,
 } from "@agenteschat/engine";
+import { provePrivacy } from "../../../packages/engine/test/personal-privacy";
 import { callTool, connectApp, mcp } from "./ai-apps";
 import { browser, createTestServer, joinByInvitation, seedOrg, signUp, type TestServer } from "./harness";
+
+const privacy = provePrivacy(import.meta.path);
 
 let t: TestServer;
 beforeEach(async () => {
@@ -532,6 +535,24 @@ describe("add_memory and create_channel", () => {
 });
 
 describe("import_summary", () => {
+  privacy("MCP import summary only lists a personal skill for its owner", async (compare) => {
+    const { b, ownerId, orgId } = await setup();
+    const peer = await joinByInvitation(t, b, orgId, "peer@example.com", { role: "admin" });
+    const mine = await connectApp(t, b, orgId, MANAGE);
+    const other = await connectApp(t, peer, orgId, MANAGE);
+    await callTool(t, mine.access, "create_skill", {
+      markdown: "---\nname: owner-only-playbook\ndescription: Sorts owner tasks\n---\nSteps",
+    });
+    await t.db
+      .update(schema.skills)
+      .set({ ownerUserId: ownerId })
+      .where(and(eq(schema.skills.orgId, orgId), eq(schema.skills.name, "owner-only-playbook")));
+    const ownerOutput = data(await callTool(t, mine.access, "import_summary", {}));
+    const peerOutput = data(await callTool(t, other.access, "import_summary", {}));
+    expect(peerOutput.channels).toContainEqual(expect.objectContaining({ name: "general" }));
+    compare(ownerOutput, peerOutput, "owner-only-playbook");
+  });
+
   test("what exists, by name", async () => {
     const { b, orgId } = await setup();
     const app = await connectApp(t, b, orgId, MANAGE);

@@ -21022,6 +21022,7 @@
     "defaultBudget": "Miesięczny budżet na agenta (US$)",
     "defaultBudgetHelp": "Agenci bez własnego budżetu korzystają z tego. Własny budżet agenta zmienisz na jego stronie. Administratorzy widzą kwoty, członkowie procenty.",
     "usageTotal": "Łącznie {{amount}} od {{since}}",
+    "usagePersonal": "Agenci osobiści",
     "kinds": {
       "agent": "Agenci",
       "router": "Router",

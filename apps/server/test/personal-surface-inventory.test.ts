@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { type InventoryEntry, personalSurfaceInventory, repo } from "./personal-surface-inventory";
@@ -13,6 +13,7 @@ interface Behavior {
   title: string;
   covers: (row: InventoryEntry) => boolean;
   boundary?: (row: InventoryEntry) => string;
+  ownerComparison?: true;
 }
 
 const app = "/api/app/organizations/{orgId}/";
@@ -38,6 +39,7 @@ const behaviors: Record<string, Behavior> = {
           entry.startsWith("packages/engine/src/integrations/webhook.ts#deliverToApp/"))),
   },
   "approval-activity": {
+    ownerComparison: true,
     file: server,
     title: "personal activity counts and approval rules are owner-only",
     ...coversRoutes({
@@ -48,11 +50,13 @@ const behaviors: Record<string, Behavior> = {
     }),
   },
   "workspace-audit": {
+    ownerComparison: true,
     file: server,
     title: "workspace audit only shows the owner removed personal approval rules",
     ...coversRoutes({ [get("audit")]: "listAudit" }),
   },
   "usage-reports": {
+    ownerComparison: true,
     file: server,
     title: "usage reports show personal month details only to the owner and preserve workspace totals",
     ...coversRoutes({
@@ -62,6 +66,7 @@ const behaviors: Record<string, Behavior> = {
     }),
   },
   "usage-queues": {
+    ownerComparison: true,
     file: server,
     title: "personal usage queues and shared plan peers only reveal runs to the personal owner",
     ...coversRoutes({
@@ -70,6 +75,7 @@ const behaviors: Record<string, Behavior> = {
     }),
   },
   "plan-accounts": {
+    ownerComparison: true,
     file: "packages/engine/test/plan-usage.test.ts",
     title: "shared plan accounts keep totals and hide personal agent contributions from other viewers",
     ...coversRoutes({
@@ -78,9 +84,74 @@ const behaviors: Record<string, Behavior> = {
     }),
   },
   "operator-audit": {
+    ownerComparison: true,
     file: operator,
     title: "operator audit omits personal targets, actors and conversations without a run",
     ...coversRoutes({ "operator GET /api/operator/v1/orgs/{orgId}/audit": "operatorAudit" }),
+  },
+  "operator-event-feed": {
+    ownerComparison: true,
+    file: operator,
+    title: "personal agent events stay out of the operator feed and work counts",
+    ...coversRoutes({
+      "operator GET /api/operator/v1/events": "listOperatorEvents",
+      "operator GET /api/operator/v1/usage": "operatorUsage",
+      "operator GET /api/operator/v1/analytics": "productDaysQuery",
+      "operator GET /api/operator/v1/analytics/work": "workAnalytics",
+      "operator GET /api/operator/v1/analytics/work/orgs/{orgId}": "workAnalytics",
+    }),
+  },
+  "operator-notifications": {
+    ownerComparison: true,
+    file: operator,
+    title: "operator diagnostics omit personal inbox and push jobs while the owner receives them",
+    covers: ({ surface, entry }) =>
+      (surface === "route" &&
+        ["operator GET /api/operator/v1/orgs/{orgId}/notifications", "operator GET /api/operator/v1/jobs"].includes(
+          entry,
+        )) ||
+      (surface === "background-delivery" && entry === "push.send"),
+  },
+  "person-usage": {
+    ownerComparison: true,
+    file: server,
+    title: "person usage dashboards and CSV omit personal work for admins",
+    ...coversRoutes({
+      [get("usage/people")]: "peopleUsage",
+      [get("usage/people/{userId}")]: "personUsageDetail",
+      [get("usage/people.csv")]: "peopleUsageCsv",
+    }),
+  },
+  "export-and-search": {
+    ownerComparison: true,
+    file: server,
+    title: "workspace export and search keep personal agent data in the owner's view",
+    ...coversRoutes({ [get("export")]: "exportBundle", [get("search")]: "visibleMessageSql" }),
+  },
+  "summary-input": {
+    ownerComparison: true,
+    file: engine,
+    title: "personal summaries, reflection and skill descriptions stay off the workspace model",
+    covers: ({ surface, entry }) =>
+      surface === "model" &&
+      (/\/context\/(?:reflect|summaries)\.ts#result\/complete:/.test(entry) ||
+        entry === "packages/engine/src/skill-library.ts#result/complete:1"),
+  },
+  "mcp-import-summary": {
+    ownerComparison: true,
+    file: "apps/server/test/mcp-manage.test.ts",
+    title: "MCP import summary only lists a personal skill for its owner",
+    covers: ({ surface, entry }) => surface === "mcp" && entry === "person.import_summary",
+  },
+  "agent-directory-socket": {
+    ownerComparison: true,
+    file: "apps/server/test/ws.test.ts",
+    title: "personal directory changes go to the owner socket only",
+    covers: ({ surface, entry }) =>
+      surface === "event-publisher" &&
+      /(?:#publishAgentsChanged\/publish(?:Org|User)Event\(|\/publishAgentsChanged\(dynamic\)|\/routes\/app\/skills\.ts#skillRoutes\/publishUserEvent\(agents\.changed\)|\/agent-deletion\.ts#eraseAgent\/publishUserEvent\(channels\.changed\)|\/realtime\/ws\.ts#open\/sendEvent\(dynamic\))/.test(
+        entry,
+      ),
   },
   "autonomy-email": {
     file: "packages/engine/test/autonomy-report.test.ts",
@@ -89,6 +160,7 @@ const behaviors: Record<string, Behavior> = {
     boundary: () => "queueAutonomyEmail",
   },
   "owner-approvals": {
+    ownerComparison: true,
     file: engine,
     title: "personal approvals stay on the owner's access and notification paths",
     ...(() => {
@@ -121,6 +193,7 @@ const behaviors: Record<string, Behavior> = {
       surface === "model" && entry === "packages/engine/src/gateway.ts#partialUsage/countTokens:1",
   },
   "operator-activity": {
+    ownerComparison: true,
     file: operator,
     title: "operator lists, review and reveal keep personal run details and DMs private",
     covers: ({ surface, entry }) =>
@@ -128,9 +201,21 @@ const behaviors: Record<string, Behavior> = {
       (/^operator GET \/api\/operator\/v1\/(?:runs\/\{runId\}\/trace|review\/\{kind\}\/\{id\}|messages\/\{messageId\}\/explain|orgs\/\{orgId\}\/runs)$/.test(
         entry,
       ) ||
+        /^operator GET \/api\/operator\/v1\/(?:resolve|agents\/\{agentId\}|orgs\/\{orgId\}\/(?:agents|channels|access))$/.test(
+          entry,
+        ) ||
         /^operator POST \/api\/operator\/v1\/reveal\/orgs\/\{orgId\}(?:\/(?:conversations\/\{channelId\}\/messages|runs\/\{runId\}\/transcript|agents\/\{agentId\}\/(?:settings|approval-rules)))?$/.test(
           entry,
         )),
+  },
+  "personal-routine-calls": {
+    ownerComparison: true,
+    file: operator,
+    title: "operator webhook diagnostics cannot open personal routine calls",
+    ...coversRoutes({
+      "operator POST /api/operator/v1/reveal/orgs/{orgId}/routine-runs/{routineRunId}/calls": "operatorRoutineRunCalls",
+      "operator GET /api/operator/v1/orgs/{orgId}/routines": "operatorRoutines",
+    }),
   },
   "stable-git-identity": {
     file: "packages/engine/test/git.test.ts",
@@ -143,6 +228,7 @@ const behaviors: Record<string, Behavior> = {
     covers: ({ surface, entry }) => surface === "route" && entry === "GET /api/app/organizations/{orgId}/agents",
   },
   "run-history": {
+    ownerComparison: true,
     file: engine,
     title: "run history filters before paging and only the personal owner can open the trace",
     ...coversRoutes({
@@ -152,6 +238,7 @@ const behaviors: Record<string, Behavior> = {
     }),
   },
   "live-work-details": {
+    ownerComparison: true,
     file: "apps/server/test/ws.test.ts",
     title: "channel sockets deliver personal work details only to the owner and still deliver the shared reply",
     covers: ({ surface, entry }) =>
@@ -163,6 +250,7 @@ const behaviors: Record<string, Behavior> = {
     boundary: () => "channelActivityForViewers",
   },
   "live-browser": {
+    ownerComparison: true,
     file: "apps/server/test/browser.test.ts",
     title: "a personal browser sends status, inline pictures and frame tickets only to its owner",
     covers: ({ surface, entry }) =>
@@ -170,6 +258,7 @@ const behaviors: Record<string, Behavior> = {
       (surface === "websocket-upgrade" && entry === "apps/server/src/realtime/ws.ts#upgradeFrames/server.upgrade:1"),
   },
   "message-history": {
+    ownerComparison: true,
     file: engine,
     title: "personal replies stay visible in a shared channel and only the owner receives internal details",
     ...coversRoutes({
@@ -179,6 +268,7 @@ const behaviors: Record<string, Behavior> = {
     }),
   },
   "active-work": {
+    ownerComparison: true,
     file: engine,
     title: "channel active runs, task manager and computer queue keep personal runs owner-only",
     ...coversRoutes({
@@ -189,6 +279,7 @@ const behaviors: Record<string, Behavior> = {
     }),
   },
   "agent-status": {
+    ownerComparison: true,
     file: engine,
     title: "personal status reads and events go to the owner only",
     covers: ({ surface, entry }) =>
@@ -202,6 +293,7 @@ const behaviors: Record<string, Behavior> = {
           : "orgAiStatus",
   },
   "agent-computer": {
+    ownerComparison: true,
     file: engine,
     title: "computer events for personal agents stay on the owner's topic and foreign IDs match missing IDs",
     covers: ({ surface, entry }) =>
@@ -234,6 +326,47 @@ const behaviors: Record<string, Behavior> = {
     ...coversRoutes({ [get("skills")]: "listSkills", [get("skills/{skillId}")]: "getSkill" }),
   },
 };
+
+/**
+ * Identify output classes whose audience is wider than the agent's owner. This policy is independent of
+ * the proof registrations, so omitting a selector cannot make one of these paths accept guard-only evidence.
+ */
+function sensitiveAudience({ surface, entry }: InventoryEntry): string | undefined {
+  if (surface === "route") {
+    if (entry === "operator POST /api/operator/v1/reveal/orgs/{orgId}/replies") return;
+    if (
+      /^operator (?:GET|POST) \/api\/operator\/v1\/(?:analytics(?:\/work(?:\/orgs\/[^/]+)?)?$|events$|jobs$|usage$|resolve$|agents\/[^/]+$|review\/|reveal\/orgs\/|runs\/[^/]+\/trace$|messages\/[^/]+\/explain$|orgs\/[^/]+\/(?:audit|notifications|runs|agents|channels|routines|access)$)/.test(
+        entry,
+      )
+    )
+      return "operator";
+    if (entry.startsWith(`GET ${app}`)) {
+      const path = entry.slice(`GET ${app}`.length);
+      if (
+        /^(?:audit|export|search|agents|agent-status|ai-status|usage\/(?:report|plans|people(?:\.csv|\/\{userId\})?)|runs(?:\/\{runId\})?|active-runs|task-manager(?:\/\{runId\}\/steps)?|agents\/\{agentId\}(?:\/(?:usage(?:-queue)?|approval-rules|computer|brain))?|approvals(?:\/\{approvalId\})?|channels\/\{channelId\}\/(?:active-runs|messages|pins)|machines\/\{machineId\}\/queue|messages\/\{messageId\}\/reactions)$/.test(
+          path,
+        )
+      )
+        return "workspace viewer";
+    }
+  }
+  if (surface === "mcp" && entry === "person.import_summary") return "MCP caller";
+  if (
+    surface === "model" &&
+    (/\/context\/(?:reflect|summaries)\.ts#result\/complete:/.test(entry) ||
+      entry === "packages/engine/src/skill-library.ts#result/complete:1")
+  )
+    return "workspace model";
+  if (surface === "background-delivery" && entry === "push.send") return "push recipient";
+  if (surface === "websocket-upgrade" && entry.includes("/ws.ts#upgradeFrames/")) return "frame viewer";
+  if (
+    surface === "event-publisher" &&
+    /(?:\/ws\.ts#(?:deliver\/send|open\/sendEvent|off\/sendEvent)\(dynamic\)|#publishAgentsChanged\/publish(?:Org|User)Event\(|\/publishAgentsChanged\(dynamic\)|\/routes\/app\/skills\.ts#skillRoutes\/publishUserEvent\(agents\.changed\)|\/agent-deletion\.ts#eraseAgent\/publishUserEvent\(channels\.changed\)|\/publishApproval\(dynamic\)|\/approvals\.ts#publishApproval\/|\/agent-status\.ts#announceAgentStatus\/|\/machines\.ts#publishAgentComputer\/|\/publishAgentComputer\(dynamic\)|\/publishChannelEvent\((?:agent\.(?:run(?:\.[a-z_]+)?|passed|thinking|tool(?:\.(?:output|progress))?|step|intent|phase|consulting|consulted|consultation)|message\.created)\):)/.test(
+      entry,
+    )
+  )
+    return "socket subscriber";
+}
 
 function checkEvidence(row: InventoryEntry, classification: string, evidence: string): string | null {
   const [kind, reference, extra] = evidence.split(":");
@@ -272,6 +405,11 @@ function inventoryProblems(inventory: InventoryEntry[], rows: string[]) {
       .filter(([, behavior]) => behavior.covers(row))
       .map(([id]) => id)
       .sort();
+    const audience = sensitiveAudience(row);
+    if (audience && !mandated.some((id) => behaviors[id]?.ownerComparison)) {
+      problems.push(`Add an owner/third-party comparison for the ${audience} output: ${key}`);
+      continue;
+    }
     if (mandated.length && (evidence !== `test:${mandated.join(",")}` || classification !== "personal-safe")) {
       problems.push(`Behavior test required for ${key}: ${mandated.join(",")}`);
       continue;
@@ -282,7 +420,12 @@ function inventoryProblems(inventory: InventoryEntry[], rows: string[]) {
   return [...problems, ...[...found.keys()].map((key) => `Classify: ${key}`)];
 }
 
-function completedProofs(report: string, required: Behavior[]) {
+interface Receipt {
+  file: string;
+  title: string;
+}
+
+function completedProofs(report: string, required: Behavior[], receipts: Receipt[]) {
   const passing = [...report.matchAll(/<testcase\b([^<>]*?)\/>/g)].map(([, attributes = ""]) => {
     const fields = Object.fromEntries([...attributes.matchAll(/([\w-]+)="([^"]*)"/g)].map(([, k, v]) => [k, v]));
     const title = [fields.classname, fields.name].filter(Boolean).join(" > ");
@@ -298,9 +441,12 @@ function completedProofs(report: string, required: Behavior[]) {
   return required.flatMap((b) => {
     const title = escapeXml(b.title);
     const file = escapeXml(b.file);
-    return passing.some(
-      (p) => p.file === file && (p.title === title || p.title.endsWith(` > ${title}`)) && p.assertions >= 2,
-    )
+    const compared =
+      !b.ownerComparison || receipts.some((r) => r.file === resolve(repo, b.file) && r.title === b.title);
+    return compared &&
+      passing.some(
+        (p) => p.file === file && (p.title === title || p.title.endsWith(` > ${title}`)) && p.assertions >= 2,
+      )
       ? []
       : [b.title];
   });
@@ -310,6 +456,7 @@ async function verifyBehaviors(required: Behavior[]) {
   const scratch = mkdtempSync(resolve(tmpdir(), "agentes-privacy-proofs-"));
   try {
     const report = resolve(scratch, "results.xml");
+    const proofFile = resolve(scratch, "proofs.jsonl");
     const files = [...new Set(required.map((b) => b.file))];
     const titles = [...new Set(required.map((b) => b.title))].map((title) => RegExp.escape(title));
     const child = Bun.spawn(
@@ -324,11 +471,23 @@ async function verifyBehaviors(required: Behavior[]) {
         "--timeout",
         "20000",
       ],
-      { cwd: repo, stderr: "pipe", stdout: "ignore", timeout: 100_000 },
+      {
+        cwd: repo,
+        env: { ...process.env, AGENTES_PRIVACY_PROOF_FILE: proofFile },
+        stderr: "pipe",
+        stdout: "ignore",
+        timeout: 120_000,
+      },
     );
     const [status, log] = await Promise.all([child.exited, new Response(child.stderr).text()]);
     if (status !== 0) throw new Error(`Personal-agent behavior tests failed (exit ${status})\n${log}`);
-    return completedProofs(readFileSync(report, "utf8"), required);
+    const receipts: Receipt[] = existsSync(proofFile)
+      ? readFileSync(proofFile, "utf8")
+          .trim()
+          .split("\n")
+          .map((line) => JSON.parse(line))
+      : [];
+    return completedProofs(readFileSync(report, "utf8"), required, receipts);
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
@@ -380,12 +539,37 @@ test("sensitive audit evidence requires the executed owner comparison and its bo
   const behavior = behaviors["workspace-audit"];
   if (!behavior) throw new Error("Expected the workspace audit behavior");
   const result = `<testcase name="${behavior.title}" file="${behavior.file}" assertions="0" />`;
-  expect(completedProofs(result, [behavior])).toEqual([behavior.title]);
-  expect(completedProofs(result.replace('assertions="0"', 'assertions="2"'), [behavior])).toEqual([]);
+  const receipt = { file: resolve(repo, behavior.file), title: behavior.title };
+  expect(completedProofs(result, [behavior], [receipt])).toEqual([behavior.title]);
+  const passing = result.replace('assertions="0"', 'assertions="4"');
+  expect(completedProofs(passing, [behavior], [])).toEqual([behavior.title]);
+  expect(completedProofs(passing, [behavior], [receipt])).toEqual([]);
   expect(
     completedProofs(
       '<testcase name="the owner&apos;s view" classname="screen" file="screen.test.ts" assertions="2" />',
-      [{ ...behavior, file: "screen.test.ts", title: "the owner's view" }],
+      [{ ...behavior, file: "screen.test.ts", title: "the owner's view", ownerComparison: undefined }],
+      [],
     ),
   ).toEqual([]);
+});
+
+test("sensitivity still requires behavior when its registration is missing", () => {
+  const entry: InventoryEntry = {
+    surface: "route",
+    entry: "operator GET /api/operator/v1/events",
+    file: "(registered)",
+    calls: ["safeEqual", "listOperatorEvents"],
+    fingerprint: "abcd",
+  };
+  const behavior = behaviors["operator-event-feed"];
+  if (!behavior) throw new Error("Expected operator event behavior");
+  delete behaviors["operator-event-feed"];
+  try {
+    const row = `${keyOf(entry)}\tpersonal-safe\tguard:safeEqual\tOperator credentials.`;
+    expect(inventoryProblems([entry], [row])).toEqual([
+      `Add an owner/third-party comparison for the operator output: ${keyOf(entry)}`,
+    ]);
+  } finally {
+    behaviors["operator-event-feed"] = behavior;
+  }
 });

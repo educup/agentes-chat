@@ -437,7 +437,7 @@ export async function resetWorkspace(deps: ResetDeps, orgId: string, { messageBa
   }
   invalidateOrg(orgId);
   await publishOrgEvent(deps.pubsub, { type: "org.broadcast", orgId, event: { type: "org.reset", orgId } });
-  await publishAgentsChanged(deps.pubsub, orgId);
+  await publishAgentsChanged(deps.pubsub, orgId, "workspace");
   await publishChannelsChanged(deps.pubsub, orgId);
   await publishListChanged(deps.pubsub, orgId, "artifacts");
   await publishMachineAgentsChanged(deps.pubsub, orgId);

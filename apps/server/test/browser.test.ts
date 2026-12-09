@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { BROWSER_VIEW, decodeBrowserFrame, type MachineRequest } from "@agenteschat/adapters";
 import { and, eq, schema } from "@agenteschat/db";
 import { BROWSER_SCOPE, grantScopes, MachineRequestError, RIGHT_HAND } from "@agenteschat/engine";
+import { provePrivacy } from "../../../packages/engine/test/personal-privacy";
 import {
   createViewerPacer,
   FRAME_RENEW_MS,
@@ -21,6 +22,8 @@ import {
   signUp,
   type TestServer,
 } from "./harness";
+
+const privacy = provePrivacy(import.meta.path);
 
 const AGENT = "0193a2b4-0000-7000-8000-000000000000";
 
@@ -770,7 +773,7 @@ describe("handoff routes", () => {
 });
 
 describe("live view socket", () => {
-  test("a personal browser sends status, inline pictures and frame tickets only to its owner", async () => {
+  privacy("a personal browser sends status, inline pictures and frame tickets only to its owner", async (compare) => {
     const { owner, org, api } = await seeded();
     const made = await api("/agents", { json: { name: "Dot", handle: "dot", scope: "personal" } });
     expect(made.status).toBe(201);
@@ -815,6 +818,7 @@ describe("live view socket", () => {
       expect(
         other.frames.filter((f) => ["browser.status", "browser.frames", "browser.frame"].includes(String(f.type))),
       ).toEqual([]);
+      compare(mine.frames, other.frames, ticket);
       pictures.socket.close();
       mine.ws.close();
       other.ws.close();

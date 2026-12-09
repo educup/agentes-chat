@@ -646,6 +646,7 @@ export async function operatorRoutines(db: Database, orgId: string, query: PageQ
     .where(
       and(
         eq(routines.orgId, orgId),
+        personalActivityVisibleSql(orgId, sql`${routines.agentId}`, null),
         query.agentId ? eq(routines.agentId, query.agentId) : undefined,
         olderThan(at, routines.id, after),
       ),

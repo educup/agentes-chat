@@ -1,4 +1,5 @@
 import { and, asc, count, type Database, desc, eq, gte, lt, or, type SQL, schema, sql } from "@agenteschat/db";
+import { personalActivityVisibleSql } from "./audience";
 import { confidentialThreadSql } from "./confidential";
 import { decodeCursor, encodeCursor } from "./cursor";
 import { ValidationError } from "./errors";
@@ -14,6 +15,7 @@ import {
   uuidOf,
 } from "./operator-paging";
 import { jobsOfRun, LANE_SLOW_FOR_MS } from "./outbox";
+import { operatorPushJobVisibleSql } from "./personal-agents/operator";
 
 /**
  * Jobs and usage for the operator API (ADR 0056): what waits in the queue or failed there, and what model calls
@@ -100,6 +102,7 @@ export interface OperatorJobQuery extends JobFilters, PageQuery {}
 
 const jobsIn = (q: JobFilters, now: Date) =>
   and(
+    operatorPushJobVisibleSql(),
     q.orgId ? eq(outbox.orgId, q.orgId) : undefined,
     q.kind ? eq(outbox.kind, q.kind) : undefined,
     q.status ? eq(outbox.status, q.status) : undefined,
@@ -294,11 +297,19 @@ export async function operatorUsage(db: Database, query: OperatorUsageQuery, now
     const [run] = await db
       .select({ orgId: agentRuns.orgId, agentId: agentRuns.agentId, createdAt: ms(agentRuns.createdAt) })
       .from(agentRuns)
-      .where(eq(agentRuns.id, query.runId));
+      .where(
+        and(
+          eq(agentRuns.id, query.runId),
+          personalActivityVisibleSql(sql`${agentRuns.orgId}`, sql`${agentRuns.agentId}`, null),
+        ),
+      );
     if (!run || (orgId && orgId !== run.orgId) || (agentId && agentId !== run.agentId)) return null;
     ({ orgId, agentId, createdAt: began } = run);
   } else if (agentId) {
-    const [agent] = await db.select({ orgId: agents.orgId }).from(agents).where(eq(agents.id, agentId));
+    const [agent] = await db
+      .select({ orgId: agents.orgId })
+      .from(agents)
+      .where(and(eq(agents.id, agentId), eq(agents.scope, "workspace")));
     if (!agent || (orgId && orgId !== agent.orgId)) return null;
     orgId = agent.orgId;
   } else if (orgId && !(await orgExists(db, orgId))) return null;
@@ -316,6 +327,7 @@ export async function operatorUsage(db: Database, query: OperatorUsageQuery, now
     query.runId ? eq(usageRecords.runId, query.runId) : undefined,
     gte(usageRecords.createdAt, from),
     lt(usageRecords.createdAt, to),
+    personalActivityVisibleSql(sql`${usageRecords.orgId}`, sql`${usageRecords.agentId}`, null),
   );
   const group = query.groupBy ? GROUPS[query.groupBy] : null;
   const timed = query.groupBy === "day" || query.groupBy === "hour";

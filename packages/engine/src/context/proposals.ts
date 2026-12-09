@@ -864,7 +864,8 @@ export async function decideProposal(
   if (decided.status === "accepted" && decided.agentId) {
     // Cleared inside the transaction too: a run reading in between may have cached the agent as it was.
     invalidateOrg(orgId);
-    await publishAgentsChanged(events.pubsub, orgId);
+    const agent = await getAgent(db, orgId, decided.agentId);
+    if (agent) await publishAgentsChanged(events.pubsub, orgId, agent);
   }
   await events.flush();
   // Deleting closes its missions and stops its work on its computer, which can't run inside the decision's
@@ -1874,7 +1875,8 @@ export async function undoProposal(
     caches.agents.delete(`${orgId}:${undone.agentId}`);
     caches.agents.delete(`${orgId}:team`);
     caches.scopes.deletePrefix(`${orgId}:${undone.agentId}`);
-    await publishAgentsChanged(events.pubsub, orgId);
+    const agent = await getAgent(db, orgId, undone.agentId);
+    if (agent) await publishAgentsChanged(events.pubsub, orgId, agent);
   }
   caches.orgs.delete(`${orgId}:`);
   await events.flush();

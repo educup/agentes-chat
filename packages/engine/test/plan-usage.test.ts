@@ -5,6 +5,9 @@ import { catalogModelOf } from "@agenteschat/providers";
 import { agentPlanUsage, createAgent, orgPlanUsage, recordPlanUsage, sourceKeyOf } from "../src";
 import { addMember, type Fixture, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
+import { provePrivacy } from "./personal-privacy";
+
+const privacy = provePrivacy(import.meta.path);
 
 /**
  * The usage views (ADR 0063): plan tokens say which account they spent; an
@@ -104,35 +107,39 @@ test("a CLI's model name is priced by its catalog id", () => {
   expect(catalogModelOf(null)).toBeNull();
 });
 
-test("shared plan accounts keep totals and hide personal agent contributions from other viewers", async () => {
-  const { machineId, spend } = await scene();
-  const peer = await addMember(f.db, f.org.id, "admin", "Peer");
-  const own = await createAgent(
-    f.db,
-    f.owner.id,
-    f.org.id,
-    { name: "Dot", handle: "dot", scope: "personal" },
-    { model: "claude-sonnet-5-5" },
-  );
-  await f.db
-    .update(schema.agents)
-    .set({ brain: "claude_code", machineId, brainAccountId: PESSOAL })
-    .where(eq(schema.agents.id, own.id));
-  for (const id of [own.id, f.agent.id]) await spend(id, PESSOAL, "claude-opus-5-5", 20_000);
-  const account = async (viewer: string) =>
-    (await orgPlanUsage(f.db, viewer, f.org.id)).accounts.find((row) => row.accountId === PESSOAL);
-  const mine = await account(f.owner.id);
-  const other = await account(peer.id);
-  expect(mine?.agents.map((row) => row.agentId)).toContain(own.id);
-  expect(JSON.stringify(other)).not.toContain(own.id);
-  expect(other?.monthTokens).toBe(mine?.monthTokens);
-  expect(other?.monthTokens).toBe(40_000);
-  expect(other?.usage?.windows[0]?.agents).toEqual([expect.objectContaining({ agentId: f.agent.id, percent: 30 })]);
-  const ownAgent = await agentPlanUsage(f.db, f.owner.id, f.org.id, f.agent.id);
-  const sharedAgent = await agentPlanUsage(f.db, peer.id, f.org.id, f.agent.id);
-  expect(ownAgent.current?.agents.map((a) => a.agentId)).toContain(own.id);
-  expect(JSON.stringify(sharedAgent)).not.toContain(own.id);
-});
+privacy(
+  "shared plan accounts keep totals and hide personal agent contributions from other viewers",
+  async (compare) => {
+    const { machineId, spend } = await scene();
+    const peer = await addMember(f.db, f.org.id, "admin", "Peer");
+    const own = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Dot", handle: "dot", scope: "personal" },
+      { model: "claude-sonnet-5-5" },
+    );
+    await f.db
+      .update(schema.agents)
+      .set({ brain: "claude_code", machineId, brainAccountId: PESSOAL })
+      .where(eq(schema.agents.id, own.id));
+    await spend(own.id, PESSOAL, "claude-opus-5-5", 27_000);
+    await spend(f.agent.id, PESSOAL, "claude-opus-5-5", 20_000);
+    for (const viewer of [f.owner.id, peer.id]) {
+      const org = await orgPlanUsage(f.db, viewer, f.org.id);
+      expect(org.unattributedPlanTokens).toBe(47_000);
+      for (const account of org.accounts) {
+        expect(account.monthTokens).toBe(0);
+        expect(account.agents).toEqual([]);
+        expect(account.usage?.windows.every((window) => window.agents === null) ?? true).toBe(true);
+      }
+    }
+    const ownAgent = await agentPlanUsage(f.db, f.owner.id, f.org.id, own.id);
+    const sharedAgent = await agentPlanUsage(f.db, peer.id, f.org.id, f.agent.id);
+    compare(ownAgent, sharedAgent, "27000");
+    expect(sharedAgent.current?.agents).toEqual([]);
+  },
+);
 
 test("an account's windows split by agent and its month by agent; the email for its owner, money for admins", async () => {
   const { machineId, atlas, spend } = await scene();

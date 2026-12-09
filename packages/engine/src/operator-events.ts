@@ -4,6 +4,7 @@ import { z } from "zod";
 import { decodeCursor, encodeCursor } from "./cursor";
 import { ValidationError } from "./errors";
 import type { WakeWhy } from "./machine-wake";
+import { operatorEventVisibleSql, personalSourceVisibleSql } from "./personal-agents/operator";
 import { productEvent, productEventsOn } from "./product-events";
 
 /**
@@ -58,6 +59,8 @@ export interface OperatorEvent {
   /** The person the event is about or who acted. */
   userId?: string | null;
   data?: Record<string, unknown> | SQL;
+  /** Resource IDs for payloads built by SQL instead of supplied as a record. */
+  origin?: Record<string, string>;
 }
 
 /** Days an event is kept: the operator's services copy what they need well before. */
@@ -74,7 +77,22 @@ const insertEvents = (db: Executor, events: OperatorEvent[]) =>
 
 /** Appends events while they are on, in the caller's transaction when given one (so they commit with it). */
 export async function recordOperatorEvent(db: Executor, ...events: OperatorEvent[]) {
-  if (enabled && events.length > 0) await insertEvents(db, events);
+  if (!enabled) return;
+  const visible: OperatorEvent[] = [];
+  for (const event of events) {
+    const source = event.origin ?? (event.data && !("getSQL" in event.data) ? event.data : undefined);
+    if (event.orgId && source && Object.keys(source).some((key) => key.endsWith("Id"))) {
+      const org = sql`${event.orgId}::uuid`;
+      const [row] = rowsOf<{ visible: boolean }>(
+        await db.execute(
+          sql`select ${personalSourceVisibleSql(org, sql`${JSON.stringify(source)}::jsonb`, null)} as visible`,
+        ),
+      );
+      if (!row?.visible) continue;
+    }
+    visible.push(event);
+  }
+  if (visible.length) await insertEvents(db, visible);
 }
 
 /**
@@ -166,6 +184,7 @@ export async function recordRunFinished(
   await recordOperatorEvent(db, {
     type: "run.finished",
     orgId: run.orgId,
+    origin: { runId: run.id, agentId: run.agentId },
     data: sql`jsonb_build_object('runId', ${run.id}::text, 'agentId', ${run.agentId}::text,
       'brain', ${run.brain}::text, 'status', ${run.status}::text, 'toolCalls', ${toolCalls})${failed}`,
   });
@@ -300,6 +319,7 @@ export async function listOperatorEvents(db: Database, query: { after?: string; 
     .where(
       and(
         sql`${operatorEvents.xactId} < pg_snapshot_xmin(pg_current_snapshot())`,
+        operatorEventVisibleSql(),
         after
           ? sql`(${operatorEvents.xactId}, ${operatorEvents.id}) > (${after[0]}::xid8, ${after[1]}::uuid)`
           : undefined,

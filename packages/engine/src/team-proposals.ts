@@ -663,7 +663,7 @@ export async function createTeam(deps: TeamDeps, userId: string, orgId: string, 
       noAi.push(agent.id);
     }
   }
-  if (thinking) await publishAgentsChanged(deps.pubsub, orgId);
+  if (thinking) await publishAgentsChanged(deps.pubsub, orgId, "workspace");
   const { agents: _agents, ...ids } = made;
   const done: TeamProposalCard = {
     ...card,

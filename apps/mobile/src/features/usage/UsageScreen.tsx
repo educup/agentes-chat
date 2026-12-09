@@ -158,6 +158,16 @@ export function UsageScreen({ initialView = "summary" }: { initialView?: "summar
                     </Text>
                   </View>
                 ))}
+                {report.data.personalCostUsd !== undefined && (
+                  <View style={styles.kind}>
+                    <Text variant="subhead" tone="ink" style={styles.grow}>
+                      {t("settings.usagePersonal")}
+                    </Text>
+                    <Text variant="subhead" tone="ink2" style={[styles.tabular, styles.amount]}>
+                      {formatUsd(i18n.language, report.data.personalCostUsd)}
+                    </Text>
+                  </View>
+                )}
               </View>
             </UsageCard>
           ) : null}

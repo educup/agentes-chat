@@ -1388,8 +1388,8 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
     // A skill's name, line and icon for people, after it is installed or made (or its name or "when to use" changed).
     [SKILL_DESCRIBE_JOB]: async (job) => {
       if (!deps.context) return;
-      await describeSkill(deps.context, orgOf(job), String(job.payload.skillId));
-      await publishAgentsChanged(deps.pubsub, orgOf(job));
+      if (await describeSkill(deps.context, orgOf(job), String(job.payload.skillId)))
+        await publishAgentsChanged(deps.pubsub, orgOf(job), "workspace");
     },
     // A workspace's skills that update by themselves from their links, once a day.
     [SKILL_UPDATES_JOB]: async (job) => {

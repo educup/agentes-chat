@@ -20995,6 +20995,7 @@ export const en = {
     defaultBudgetHelp:
       "Agents without a budget of their own use this one. Change an agent's own budget on its page. Admins see amounts, members see percentages.",
     usageTotal: "{{amount}} in total since {{since}}",
+    usagePersonal: "Personal agents",
     kinds: { agent: "Agents", router: "Router", embedding: "Search", summary: "Summaries", image: "Images" },
     usageCalls_one: "{{count}} call",
     usageCalls_other: "{{count}} calls",

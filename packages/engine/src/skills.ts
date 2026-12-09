@@ -1783,7 +1783,7 @@ async function turnOnFor(deps: SkillDeps, actorId: string, orgId: string, agentI
     throw error;
   }
   // An open agent page saves its whole list: it reads the new one first.
-  await publishAgentsChanged(deps.pubsub, orgId);
+  await publishAgentsChanged(deps.pubsub, orgId, agent);
 }
 
 /** Installs the skills picked among a link's choices (`paths`, as `importSkillFromUrl` gave them). */

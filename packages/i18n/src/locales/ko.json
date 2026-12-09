@@ -19064,6 +19064,7 @@
     "defaultBudget": "에이전트별 월 예산(US$)",
     "defaultBudgetHelp": "자체 예산이 없는 에이전트는 이 예산을 사용해요. 에이전트별 예산은 각 에이전트 페이지에서 바꾸세요. 관리자는 금액을, 멤버는 비율을 봐요.",
     "usageTotal": "{{since}} 이후 총 {{amount}}",
+    "usagePersonal": "개인 에이전트",
     "kinds": {
       "agent": "에이전트",
       "router": "라우터",

@@ -22,6 +22,7 @@ import {
   parseSkillMarkdown,
   proposeSkillRewrite,
   publishAgentsChanged,
+  publishUserEvent,
   reopenSkillUpdate,
   restoreSkill,
   revertSkillChange,
@@ -649,7 +650,9 @@ export function skillRoutes(deps: AppDeps) {
           if (!(e instanceof ForbiddenError || e instanceof NotFoundError)) throw e;
         });
       }
-      await publishAgentsChanged(deps.adapters.pubsub, orgId);
+      if (saved.ownerUserId)
+        await publishUserEvent(deps.adapters.pubsub, orgId, saved.ownerUserId, { type: "agents.changed" });
+      else await publishAgentsChanged(deps.adapters.pubsub, orgId, "workspace");
       return c.json(await getSkill(db, actor, orgId, saved.id), 201);
     },
   );
