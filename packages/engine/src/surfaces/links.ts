@@ -1070,7 +1070,7 @@ export async function senderWorkspaces(db: Database, externalId: string) {
     });
   }
   const [current] = accounts;
-  return { link, locale: current?.locale ?? "en", workspaces: current?.workspaces ?? [], accounts };
+  return { link, locale: emailLocale(current?.locale), workspaces: current?.workspaces ?? [], accounts };
 }
 
 /**

@@ -17,7 +17,7 @@ import {
 } from "@agenteschat/db";
 import { brand } from "@agenteschat/i18n/brand";
 import { formatMoneyUsd, isFeminineName } from "@agenteschat/i18n/format";
-import { appLocale, localeInfo } from "@agenteschat/i18n/locale";
+import { localeInfo, resolveLocale } from "@agenteschat/i18n/locale";
 import { deepMerge } from "@agenteschat/i18n/tree";
 import { nanoUsdToUsd } from "@agenteschat/providers";
 import { z } from "zod";
@@ -78,9 +78,8 @@ const SENDER_NAME = brand.name;
 /** The sender when `EMAIL_FROM` is unset, at this server's host (`loadConfig` sets the Cloud's: ping@agentes.chat). */
 export const defaultEmailFrom = (publicUrl: string) => `${SENDER_NAME} <ping@${new URL(publicUrl).hostname}>`;
 
-/** A stored or chosen language as an email locale: any registry language ("pt-PT" reads pt-BR), else English. */
-export const emailLocale = (value: unknown): EmailLocale =>
-  (typeof value === "string" ? appLocale([value], true) : null) ?? "en";
+/** A stored or chosen language as an email locale: a shipped locale with the fork default for older preferences. */
+export const emailLocale = (value: unknown): EmailLocale => resolveLocale(value);
 
 /** The first agent a `plan_waiting` email speaks of, picked from what a person's own AI proposed (ADR 0264). */
 export interface PlanWaitingPick {

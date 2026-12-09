@@ -1,4 +1,4 @@
-import { type AppLocale, isAppLocale } from "@agenteschat/i18n/locale";
+import { type AppLocale, resolveLocale } from "@agenteschat/i18n/locale";
 import { useEffect, useRef } from "react";
 
 /** What a device keeps: the language it shows (or "auto", this device's own) and whether the server has yet to hear it. */
@@ -23,7 +23,7 @@ export function localeSync(input: {
 }): { use: AppLocale; store: AppLocale | "auto"; patch?: { locale: AppLocale; auto: boolean } } {
   const { state, detected, server } = input;
   const own = state.stored && state.stored !== "auto" ? state.stored : null;
-  const picked = server.localeAuto === false && isAppLocale(server.locale) ? server.locale : null;
+  const picked = server.localeAuto === false && server.locale ? resolveLocale(server.locale) : null;
   if (own && (state.pending || !picked)) return { use: own, store: own, patch: { locale: own, auto: false } };
   if (picked && !state.pending) return { use: picked, store: picked };
   return {

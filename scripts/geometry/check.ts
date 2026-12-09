@@ -204,7 +204,7 @@ export function writeFrame(out: string, css: string, reverse: string) {
   const links = (sheets: string[]) => sheets.map((href) => `<link rel="stylesheet" href="${href}">`).join("");
   // Layout only: no motion mid-measure, and scrollbars don't take width differently per machine.
   const frame = (sheets: string[]) =>
-    `<!doctype html><html lang="pt-BR" data-theme="light" data-pointer><head><meta charset="utf-8">${links(sheets)}<style>*,*::before,*::after{animation:none!important;transition:none!important}</style><script src="rules.js"></script></head><body></body></html>`;
+    `<!doctype html><html lang="es" data-theme="light" data-pointer><head><meta charset="utf-8">${links(sheets)}<style>*,*::before,*::after{animation:none!important;transition:none!important}</style><script src="rules.js"></script></head><body></body></html>`;
   writeFileSync(join(out, "frame.html"), frame([css, "fixture-a.css", "fixture-b.css"]));
   writeFileSync(join(out, "frame-rev.html"), frame(["fixture-b.css", "fixture-a.css", reverse]));
   return { url: `file://${join(out, "frame.html")}`, reverse: `file://${join(out, "frame-rev.html")}` };

@@ -613,7 +613,7 @@ export async function registerLiveActivityDevice(
     .values({
       userId,
       installId: input.installId,
-      locale: input.locale ?? "en",
+      locale: pushLocale(input.locale),
       createdAt: now,
       ...fields,
       ...activityFields,

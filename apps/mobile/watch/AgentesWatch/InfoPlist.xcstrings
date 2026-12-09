@@ -17,6 +17,12 @@
             "state": "translated",
             "value": "Para gravar mensagens de voz para seus agentes e conversas."
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para grabar mensajes de voz para tus agentes y conversaciones."
+          }
         }
       }
     }

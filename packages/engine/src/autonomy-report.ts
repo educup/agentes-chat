@@ -514,7 +514,7 @@ export async function queueAutonomyEmail(db: Executor, payload: Record<string, u
   const counts = (metrics: readonly AutonomyMetric[]) =>
     metrics.map((metric) => ({ metric, today: report.total[metric], average: report.average[metric] }));
   for (const group of emailsByLocale(
-    to.map((email) => ({ email, locale: localeOf.get(email.toLowerCase()) ?? "en" })),
+    to.map((email) => ({ email, locale: localeOf.get(email.toLowerCase()) ?? emailLocale(null) })),
     `ops-autonomy:${day}`,
   )) {
     await queueEmail(db, {

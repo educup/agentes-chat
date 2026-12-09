@@ -1,3 +1,4 @@
+import { SHIPPED_LOCALES } from "@agenteschat/i18n/locale";
 import type { Plugin } from "vite";
 
 /** Where index.html's inline script takes each language's file: empty in development, where it preloads nothing. */
@@ -27,7 +28,7 @@ export function preloadLocale(): Plugin {
         const files: Record<string, string> = {};
         for (const out of Object.values(ctx.bundle ?? {})) {
           const code = out.type === "chunk" && out.facadeModuleId ? localeOfModule(out.facadeModuleId) : null;
-          if (code) files[code] = base + out.fileName;
+          if (SHIPPED_LOCALES.some((locale) => locale === code) && code) files[code] = base + out.fileName;
         }
         return html.replace(LOCALE_FILES, JSON.stringify(files));
       },

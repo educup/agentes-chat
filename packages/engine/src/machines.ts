@@ -30,7 +30,7 @@ import {
   schema,
   sql,
 } from "@agenteschat/db";
-import { appLocale } from "@agenteschat/i18n/locale";
+import { resolveLocale } from "@agenteschat/i18n/locale";
 import { getAgent, workspaceHomeId } from "./agents";
 import { agentOwnerIds, listsAgentSql, managesAgent, managesAgentSql, ownsAgent, REACH_COLUMNS } from "./audience";
 import { type AuditEntry, recordAudit } from "./audit";
@@ -1281,7 +1281,7 @@ export async function machineAgents(db: Database, orgId: string, machineId: stri
 
 type RightHandRow = NonNullable<Awaited<ReturnType<typeof rightHandRow>>>;
 
-const agentLocale = (locale: string | null) => appLocale([locale], true) ?? "en";
+const agentLocale = (locale: string | null) => resolveLocale(locale);
 
 async function rightHandRow(db: Database, orgId: string) {
   const [row] = await db

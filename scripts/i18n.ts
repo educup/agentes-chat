@@ -1,3 +1,4 @@
+import "../packages/i18n/test/preload";
 /**
  * The translation tools (ADR 0122):
  *   bun run i18n:missing <code> [--file app|mobile-base|mobile-features|desktop] [--group <top-level key>]

@@ -371,7 +371,7 @@ async function openTab(
     mobile: size.mobile,
   });
   await s("Emulation.setTouchEmulationEnabled", { enabled: size.mobile, maxTouchPoints: 1 });
-  await s("Emulation.setLocaleOverride", { locale: "pt-BR" });
+  await s("Emulation.setLocaleOverride", { locale: "es" });
   await s("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
   await s("Network.emulateNetworkConditions", {
     offline: false,
@@ -382,9 +382,9 @@ async function openTab(
   await s("Page.addScriptToEvaluateOnNewDocument", { source: MEASURE });
   await s("Page.addScriptToEvaluateOnNewDocument", { source: SCROLL });
   if (options.manualAnchor) await s("Page.addScriptToEvaluateOnNewDocument", { source: NO_ANCHORING });
-  // The app in Portuguese, as its people mostly read it, and notifications already answered (no ask over the chat).
+  // The app in Spanish, the fork default, and notifications already answered (no ask over the chat).
   await s("Page.addScriptToEvaluateOnNewDocument", {
-    source: "try { localStorage.setItem('agentes.locale', 'pt-BR') } catch {}",
+    source: "try { localStorage.setItem('agentes.locale', 'es') } catch {}",
   });
   if (options.origin)
     await send("Browser.grantPermissions", { origin: options.origin, permissions: ["notifications"] });

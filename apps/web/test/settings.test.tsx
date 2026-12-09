@@ -957,13 +957,13 @@ test("changing Settings language saves the account before updating the local lan
 });
 
 // The worst case for CI's geometry check (the capture keeps each screen): settings rows whose labels, ⓘ and statuses
-// run longest, in German, then in Japanese. Each row's ⓘ stays beside its label and its control centred on it.
-test("Sua conta and Notificações in German and Japanese: every row keeps its ⓘ beside its label", async () => {
+// run in Spanish and English. Each row's ⓘ stays beside its label and its control centred on it.
+test("Your account and Notifications in Spanish and English: every row keeps its ⓘ beside its label", async () => {
   for (const path of ["settings/account", "settings/notifications"]) {
     const { services } = await go(seedState(), path);
     for (const [lang, title] of [
-      ["de", "Einstellungen"],
-      ["ja", "設定"],
+      ["es", "Configuración"],
+      ["en", "Settings"],
     ] as const) {
       await showIn(services, lang);
       expect(document.body.textContent).toContain(title);

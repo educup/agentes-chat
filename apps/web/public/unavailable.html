@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="en" translate="no">
+<html lang="es" translate="no">
 <head>
 <meta charset="utf-8">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
-<title>EducUp Chat will be right back</title>
+<title>EducUp Chat vuelve enseguida</title>
 <noscript><meta http-equiv="refresh" content="30"></noscript>
 <link rel="icon" type="image/png" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAAASFBMVEXc4OIcqfSdnZ1hYWEqKipfteAKoPRmyPkMn/LXjZMKn/WT1fanOUSwUVqFuNLBXWUA//8JoPXy8vK3uLgAAAAotfwBAQHExMRYG9gnAAAAGHRSTlP/9P////9j/xz/kP//////Af7//wD///8O0pyMAAABAUlEQVR42p2Ti5LDIAhFQU3MY9uu4OP//3QxJqnbpjq7dzITkSMBIuC9nxZ0F8JlEif479F91JiBhj8TMLmmJljawAjYBhBcR38CwmrLK1wCAYisk5QCEYR3wJLI4bqv7Cuw7ZIEkS2qiR0Y6JCFY/ELgJSY4fABc0pQATgkVloJsrmLke74jMCstYmaUzlfDD4j4CBHCGJUnAGhibIxYAUYUHkPtIbTqAE2MUbDKQNpN/heA8oYSQw2yQeNkZTPCDlJUWK4fYluIMususxct7RhfszySCG5L0NVpvyD0qRZVHq14svPQgxPIeK/Lsw10L20YxtY+oPTHT3ve8PbGf8fAWk9CFVNZMkAAAAASUVORK5CYII=">
 <style>
@@ -60,20 +60,18 @@ html[data-desktop=mac] .strip{display:block}
     if (theme !== "light" && theme !== "dark") theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
     html.dataset.theme = theme;
   } catch {}
-  const CODES = ["en", "pt-BR", "es", "fr", "de", "it", "nl", "ja", "ko", "zh-Hans", "id", "tr", "pl", "ru"];
   const known = (tag) => {
-    const base = String(tag || "").toLowerCase().replace(/_/g, "-").split("-")[0];
-    const code = base === "pt" ? "pt-BR" : base === "zh" ? "zh-Hans" : base === "in" ? "id" : base;
-    return CODES.includes(code) ? code : null;
+    const base = String(tag || "").trim().toLowerCase().replace(/_/g, "-").split("-")[0];
+    return base === "en" || base === "es" ? base : null;
   };
   const lang = () => {
     const stored = saved("agentes.locale");
-    if (stored && stored !== "auto" && known(stored)) return known(stored);
+    if (stored && stored !== "auto") return known(stored) || "es";
     const cookie = /(?:^|;\s*)agentes_locale=([\w-]+)/.exec(document.cookie);
-    if (stored !== "auto" && cookie && known(cookie[1])) return known(cookie[1]);
+    if (stored !== "auto" && cookie) return known(cookie[1]) || "es";
     const tags = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language];
     for (const tag of tags) if (known(tag)) return known(tag);
-    return "en";
+    return "es";
   };
   html.lang = lang();
   const app = window.__agentesDesktop;
@@ -84,10 +82,10 @@ html[data-desktop=mac] .strip{display:block}
 <body>
 <img class="mark" alt="" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAAASFBMVEXc4OIcqfSdnZ1hYWEqKipfteAKoPRmyPkMn/LXjZMKn/WT1fanOUSwUVqFuNLBXWUA//8JoPXy8vK3uLgAAAAotfwBAQHExMRYG9gnAAAAGHRSTlP/9P////9j/xz/kP//////Af7//wD///8O0pyMAAABAUlEQVR42p2Ti5LDIAhFQU3MY9uu4OP//3QxJqnbpjq7dzITkSMBIuC9nxZ0F8JlEif479F91JiBhj8TMLmmJljawAjYBhBcR38CwmrLK1wCAYisk5QCEYR3wJLI4bqv7Cuw7ZIEkS2qiR0Y6JCFY/ELgJSY4fABc0pQATgkVloJsrmLke74jMCstYmaUzlfDD4j4CBHCGJUnAGhibIxYAUYUHkPtIbTqAE2MUbDKQNpN/heA8oYSQw2yQeNkZTPCDlJUWK4fYluIMususxct7RhfszySCG5L0NVpvyD0qRZVHq14svPQgxPIeK/Lsw10L20YxtY+oPTHT3ve8PbGf8fAWk9CFVNZMkAAAAASUVORK5CYII=">
 <main>
-<h1><svg class="orbit" viewBox="0 0 14 14" aria-hidden="true"><rect x="0" y="0" width="4" height="4"/><rect x="5" y="0" width="4" height="4"/><rect x="10" y="0" width="4" height="4"/><rect x="10" y="5" width="4" height="4"/><rect x="10" y="10" width="4" height="4"/><rect x="5" y="10" width="4" height="4"/><rect x="0" y="10" width="4" height="4"/><rect x="0" y="5" width="4" height="4"/></svg><span id="title">EducUp Chat will be right back</span></h1>
-<p id="text">The server isn't answering right now. This page opens by itself as soon as it's back.</p>
-<p id="paid" hidden>If you just paid, there's no need to pay again.</p>
-<a id="retry" class="btn" href="">Try now</a>
+<h1><svg class="orbit" viewBox="0 0 14 14" aria-hidden="true"><rect x="0" y="0" width="4" height="4"/><rect x="5" y="0" width="4" height="4"/><rect x="10" y="0" width="4" height="4"/><rect x="10" y="5" width="4" height="4"/><rect x="10" y="10" width="4" height="4"/><rect x="5" y="10" width="4" height="4"/><rect x="0" y="10" width="4" height="4"/><rect x="0" y="5" width="4" height="4"/></svg><span id="title">EducUp Chat vuelve enseguida</span></h1>
+<p id="text">El servidor no responde ahora. Esta página se abre sola en cuanto vuelva.</p>
+<p id="paid" hidden>Si acabas de pagar, no hace falta pagar de nuevo.</p>
+<a id="retry" class="btn" href="">Intentar ahora</a>
 </main>
 <i class="sky" aria-hidden="true"><i></i><i></i><i></i></i>
 <div class="strip" data-tauri-drag-region="deep" aria-hidden="true"></div>
@@ -98,22 +96,10 @@ html[data-desktop=mac] .strip{display:block}
 // under /api/ may be a sign-in's one-time return: the server's health stands in for it, so only the load runs it. A
 // redirect is the server's answer, never followed (to the apps' links or another site, fetch would fail).
 (() => {
-  // title, text, paid, retry. The markup is the English.
+  // title, text, paid, retry. The markup is in Spanish.
   const productName = "EducUp Chat";
   const WORDS = {
-    "pt-BR": ["O %PRODUCT% já volta", "O servidor não está respondendo agora. Esta página abre sozinha assim que ele voltar.", "Se você acabou de pagar, não precisa pagar de novo.", "Tentar agora"],
-    es: ["%PRODUCT% vuelve enseguida", "El servidor no responde ahora. Esta página se abre sola en cuanto vuelva.", "Si acabas de pagar, no hace falta pagar de nuevo.", "Intentar ahora"],
-    fr: ["%PRODUCT% revient tout de suite", "Le serveur ne répond pas pour le moment. Cette page s'ouvre d'elle-même dès qu'il revient.", "Si vous venez de payer, inutile de payer à nouveau.", "Réessayer"],
-    de: ["%PRODUCT% ist gleich wieder da", "Der Server antwortet gerade nicht. Diese Seite öffnet sich von selbst, sobald er wieder da ist.", "Wenn du gerade bezahlt hast, musst du nicht noch einmal bezahlen.", "Jetzt versuchen"],
-    it: ["%PRODUCT% torna subito", "Il server non risponde in questo momento. Questa pagina si apre da sola appena torna.", "Se hai appena pagato, non serve pagare di nuovo.", "Riprova ora"],
-    nl: ["%PRODUCT% is zo terug", "De server reageert nu niet. Deze pagina opent vanzelf zodra hij terug is.", "Heb je net betaald? Dan hoef je niet opnieuw te betalen.", "Nu proberen"],
-    ja: ["%PRODUCT% はまもなく戻ります", "サーバーが現在応答していません。復旧するとこのページは自動で開きます。", "お支払いが済んでいれば、もう一度支払う必要はありません。", "今すぐ試す"],
-    ko: ["%PRODUCT%가 곧 돌아와요", "지금 서버가 응답하지 않아요. 서버가 돌아오면 이 페이지가 자동으로 열려요.", "방금 결제했다면 다시 결제할 필요 없어요.", "지금 시도"],
-    "zh-Hans": ["%PRODUCT% 马上回来", "服务器暂时没有响应。服务器恢复后，此页面会自动打开。", "如果你刚刚付过款，无需再次付款。", "立即重试"],
-    id: ["%PRODUCT% segera kembali", "Server sedang tidak merespons. Halaman ini akan terbuka sendiri begitu server kembali.", "Kalau kamu baru saja membayar, tidak perlu membayar lagi.", "Coba sekarang"],
-    tr: ["%PRODUCT% birazdan geri dönecek", "Sunucu şu anda yanıt vermiyor. Bu sayfa, sunucu geri döner dönmez kendiliğinden açılır.", "Ödemeyi az önce yaptıysanız tekrar ödemenize gerek yok.", "Şimdi dene"],
-    pl: ["%PRODUCT% zaraz wróci", "Serwer teraz nie odpowiada. Ta strona otworzy się sama, gdy tylko wróci.", "Jeśli płatność właśnie została zrealizowana, nie trzeba płacić ponownie.", "Spróbuj teraz"],
-    ru: ["%PRODUCT% скоро вернётся", "Сервер сейчас не отвечает. Эта страница откроется сама, как только он вернётся.", "Если вы только что оплатили, платить ещё раз не нужно.", "Попробовать сейчас"],
+    en: ["%PRODUCT% will be right back", "The server isn't answering right now. This page opens by itself as soon as it's back.", "If you just paid, there's no need to pay again.", "Try now"],
   };
   const MISS = [502, 503, 504, 520, 521, 522, 523, 524, 525, 526, 527, 530];
   const byId = (id) => document.getElementById(id);

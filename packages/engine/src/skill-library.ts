@@ -1,5 +1,5 @@
 import { and, asc, type Database, desc, type Executor, eq, gt, inArray, isNull, schema, sql } from "@agenteschat/db";
-import { appLocale, localeInfo } from "@agenteschat/i18n/locale";
+import { appLocale, DEFAULT_LOCALE, localeInfo } from "@agenteschat/i18n/locale";
 import { isAutoModel } from "@agenteschat/providers";
 import { hasApp, replaceableGrants, resolveApps } from "./access";
 import { editsAgent } from "./audience";
@@ -103,7 +103,7 @@ const weekAgo = (now = new Date()) => new Date(now.getTime() - SKILL_WEEK_DAYS *
 async function languageOf(db: Executor, userId: string | null | undefined) {
   if (!userId) return localeInfo("en").english;
   const [u] = await db.select({ locale: users.locale }).from(users).where(eq(users.id, userId));
-  return localeInfo(appLocale([u?.locale]) ?? "en").english;
+  return localeInfo(appLocale([u?.locale]) ?? DEFAULT_LOCALE).english;
 }
 
 /**

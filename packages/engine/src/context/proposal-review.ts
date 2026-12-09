@@ -1,7 +1,7 @@
 import { type BlobStoreResolver, ROUTE_LIMITS } from "@agenteschat/adapters";
 import { and, asc, type Database, eq, inArray, schema } from "@agenteschat/db";
 import { serverText } from "@agenteschat/i18n";
-import { type AppLocale, appLocale, localeInfo } from "@agenteschat/i18n/locale";
+import { type AppLocale, appLocale, DEFAULT_LOCALE, localeInfo } from "@agenteschat/i18n/locale";
 import { modelInfo } from "@agenteschat/providers";
 import { accessLevelNote } from "../access";
 import type { AgentDeletionDeps } from "../agent-deletion";
@@ -206,7 +206,7 @@ export async function reviewLanguage(
     appLocale(
       ids.map((id) => chosen.get(id)),
       true,
-    ) ?? "en"
+    ) ?? DEFAULT_LOCALE
   );
 }
 

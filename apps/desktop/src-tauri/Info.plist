@@ -2,26 +2,14 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <!-- The ready languages of @agenteschat/i18n/locale (the Mac App Store lists them): the system's own menus (text fields, sharing, dialogs) follow
+  <!-- The shipped languages of @agenteschat/i18n/locale (the Mac App Store lists them): the system's own menus (text fields, sharing, dialogs) follow
        the Mac's language instead of staying in English. -->
   <key>CFBundleDevelopmentRegion</key>
   <string>en</string>
   <key>CFBundleLocalizations</key>
   <array>
     <string>en</string>
-    <string>pt-BR</string>
     <string>es</string>
-    <string>fr</string>
-    <string>de</string>
-    <string>it</string>
-    <string>nl</string>
-    <string>ja</string>
-    <string>ko</string>
-    <string>zh-Hans</string>
-    <string>id</string>
-    <string>tr</string>
-    <string>pl</string>
-    <string>ru</string>
   </array>
   <key>CFBundleAllowMixedLocalizations</key>
   <true/>

@@ -98,3 +98,9 @@ The fork's display name, blue, web address, support link and source URL are conf
 About and legal credit agentes.chat and retain the upstream notices. The source offer in web About, sign-in, guest views, downloads, authorization, the legal fallback and the API reference uses `SOURCE_URL`. The fork deploy sets it to the deployed server commit. The desktop About link uses the desktop build’s checkout revision when Git metadata is available.
 
 The locale audit freezes existing upstream display literals in `packages/i18n/test/legacy-brand-templates.json` to avoid rewriting upstream locale files. Use `{{brandName}}` in new or edited product copy. The audit reads raw templates before branding and permits upstream Cloud references only at the keys listed in `packages/i18n/test/brand-words.ts`.
+
+## Shipped languages
+
+EducUp Chat offers Spanish and English. Spanish is the default when no supported language matches. English is the source and the per-key fallback. A stored preference resolves when it is read, including English region variants and legacy preferences for languages that the fork does not ship. The test preload in [bunfig.toml](bunfig.toml) keeps the upstream locale suite and its exact-text assertions working.
+
+To re-enable a locale, add its code to [shipped-locales.json](packages/i18n/src/shipped-locales.json) and move its catalog entries from the test registrations into the corresponding runtime catalogs for shared strings, help, legal, email, push, phone and desktop. Update the static web boot and unavailable pages, run `bun run sync:unavailable`, and add the desktop native metadata and installer language where supported. Expo and the Watch plugin read the allowlist directly. Run the locale and native config tests and check the web build and bundle budget before opening the PR.

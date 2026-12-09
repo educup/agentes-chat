@@ -1,3 +1,4 @@
+const shippedLocales = require("../../../packages/i18n/src/shipped-locales.json");
 const brand = require("../../../packages/i18n/src/brand.json");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -76,7 +77,7 @@ const BASE_PLIST = {
   CFBundlePackageType: "$(PRODUCT_BUNDLE_PACKAGE_TYPE)",
   CFBundleShortVersionString: "$(MARKETING_VERSION)",
   CFBundleVersion: "$(CURRENT_PROJECT_VERSION)",
-  CFBundleLocalizations: ["en", "pt-BR"],
+  CFBundleLocalizations: shippedLocales,
   // The keychain group the app and its complications share: the team prefix comes from signing.
   AgentesKeychainGroup: "$(AppIdentifierPrefix)$(AGENTES_KEYCHAIN_GROUP)",
 };
@@ -87,6 +88,21 @@ const withWatchFiles = (config) =>
     "ios",
     async (cfg) => {
       const ios = cfg.modRequest.platformProjectRoot;
+      for (const file of listFiles(path.join(cfg.modRequest.projectRoot, "watch"), APP)) {
+        if (!file.endsWith(".xcstrings")) continue;
+        const source = path.join(cfg.modRequest.projectRoot, "watch", file);
+        const catalog = JSON.parse(fs.readFileSync(source, "utf8"));
+        for (const entry of Object.values(catalog.strings)) {
+          if (entry.localizations) {
+            entry.localizations = Object.fromEntries(
+              Object.entries(entry.localizations).filter(([code]) => shippedLocales.includes(code)),
+            );
+          }
+        }
+        const target = path.join(ios, file);
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        fs.writeFileSync(target, JSON.stringify(catalog));
+      }
       const bundle = cfg.ios?.bundleIdentifier ?? "chat.agentes.app";
       const entitlements = plist({ "keychain-access-groups": [`$(AppIdentifierPrefix)${bundle}.watch`] });
       const write = (dir, name, text) => {
@@ -182,7 +198,7 @@ const withWatchTargets = (config) =>
         isa: "PBXFileReference",
         lastKnownFileType: FILE_TYPES[path.extname(rel)] ?? "text",
         name: quote(name),
-        path: quote(rel),
+        path: quote(rel.endsWith(".xcstrings") ? `../ios/${rel}` : rel),
         sourceTree: quote("<group>"),
       };
       objects.PBXFileReference[`${key}_comment`] = name;

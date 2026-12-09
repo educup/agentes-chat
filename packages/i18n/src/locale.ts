@@ -1,6 +1,7 @@
+import shippedLocales from "./shipped-locales.json";
+
 /**
- * The app's languages (ADR 0122). English is the source and the default; every other language falls back to it per
- * key. `ready` languages are the ones people can pick and the ones picked for them; the server accepts every code.
+ * The app's languages (ADR 0122). English is the source and per-key fallback. The fork ships a subset of the upstream registry.
  * `weekStart` (0 Sunday, 1 Monday, CLDR) is stored because Firefox has no `Intl.Locale.getWeekInfo`. `script` drives
  * the font rules and the typography checks.
  */
@@ -55,9 +56,19 @@ export const LOCALES = [
 
 export type LocaleInfo = (typeof LOCALES)[number];
 export type AppLocale = LocaleInfo["code"];
-export const DEFAULT_LOCALE: AppLocale = "en";
+export const SHIPPED_LOCALES: [AppLocale, ...AppLocale[]] = shippedLocales as [AppLocale, ...AppLocale[]];
+export const SHIPPED_DEFAULT_LOCALE: AppLocale = "es";
+export const FALLBACK_LOCALE: AppLocale = "en";
+export let DEFAULT_LOCALE: AppLocale = SHIPPED_DEFAULT_LOCALE;
+export let activeLocaleCodes = SHIPPED_LOCALES;
 /** Every code, for `z.enum` and i18next's `supportedLngs`. */
 export const LOCALE_CODES = LOCALES.map((l) => l.code) as [AppLocale, ...AppLocale[]];
+
+/** The Bun test preload installs upstream catalogs before opting into their original locale behavior. */
+export function enableTestLocales() {
+  activeLocaleCodes = LOCALE_CODES;
+  DEFAULT_LOCALE = FALLBACK_LOCALE;
+}
 
 const BY_CODE = new Map<string, LocaleInfo>(LOCALES.map((l) => [l.code, l]));
 
@@ -66,7 +77,7 @@ export const localeInfo = (code: AppLocale): LocaleInfo => BY_CODE.get(code) ?? 
 export const isAppLocale = (v: unknown): v is AppLocale => typeof v === "string" && BY_CODE.has(v);
 
 /** The languages people can pick, in the registry's order. */
-export const readyLocales = (): LocaleInfo[] => LOCALES.filter((l) => l.ready);
+export const readyLocales = (): LocaleInfo[] => LOCALES.filter((l) => l.ready && activeLocaleCodes.includes(l.code));
 
 /**
  * One tag's language: pt-PT → pt-BR, es-MX → es, the old Android `in` → id, every Chinese tag → zh-Hans (Traditional
@@ -84,7 +95,7 @@ function tagLocale(tag: string): AppLocale | null {
 export function appLocale(tags: readonly (string | null | undefined)[], all = false): AppLocale | null {
   for (const tag of tags) {
     const code = tag ? tagLocale(tag) : null;
-    if (code && (all || localeInfo(code).ready)) return code;
+    if (code && activeLocaleCodes.includes(code) && (all || localeInfo(code).ready)) return code;
   }
   return null;
 }
@@ -101,4 +112,9 @@ export function intlLocale(code: AppLocale, browserTags: readonly string[] = [])
   } catch {
     return localeInfo(code).intl;
   }
+}
+
+/** A stored locale, including a legacy tag, resolved before rendering or saving it again. */
+export function resolveLocale(value: unknown): AppLocale {
+  return (typeof value === "string" ? appLocale([value], true) : null) ?? DEFAULT_LOCALE;
 }

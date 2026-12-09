@@ -1901,7 +1901,7 @@ describe("opening a new workspace, in round trips", () => {
   });
 });
 
-describe("the worst case, measured by CI's geometry in German and Russian too", () => {
+describe("the worst case, measured by CI's geometry in Spanish and English", () => {
   const LONG = "Cerâmicas Pneumoultramicroscopicossilicovulcanoconióticas Artesanais Ltda";
   const PERSON = "Maximiliana Bartolomeu Constantinopla de Albuquerque";
   const long = (state: FakeState) => {
@@ -1911,7 +1911,7 @@ describe("the worst case, measured by CI's geometry in German and Russian too", 
     return state;
   };
   const languages = async (services: Rendered["services"]) => {
-    for (const lang of ["de", "ru"] as const) await showIn(services, lang);
+    for (const lang of ["es", "en"] as const) await showIn(services, lang);
     await showIn(services, "pt-BR");
   };
   const closeDialog = async () => {
@@ -2012,7 +2012,7 @@ describe("the worst case, measured by CI's geometry in German and Russian too", 
     });
     const r = await open(state);
     // The plan step reads its plans again in each language: the question is asked in each one.
-    for (const lang of ["de", "ru", "pt-BR"] as const) {
+    for (const lang of ["es", "en", "pt-BR"] as const) {
       await showIn(r.services, lang);
       await settle(8);
       await click(box().querySelector(".onbx__back--text") as HTMLElement, 6);

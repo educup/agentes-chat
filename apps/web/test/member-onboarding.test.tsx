@@ -392,7 +392,7 @@ describe("a member's onboarding (ADR 0264)", () => {
   });
 });
 
-describe("the worst case, measured by CI's geometry in German and Russian too", () => {
+describe("the worst case, measured by CI's geometry in Spanish and English", () => {
   test("a long workspace and person name on the work step, the agent step and the AI step", async () => {
     const LONG = "Cerâmicas Pneumoultramicroscopicossilicovulcanoconióticas Artesanais Ltda";
     const state = noAiYet(joined());
@@ -401,7 +401,7 @@ describe("the worst case, measured by CI's geometry in German and Russian too", 
     if (state.me) state.me.user = { ...state.me.user, name: "Maximiliana Bartolomeu Constantinopla de Albuquerque" };
     const r = await welcome(state);
     const languages = async () => {
-      for (const lang of ["de", "ru"] as const) await showIn(r.services, lang);
+      for (const lang of ["es", "en"] as const) await showIn(r.services, lang);
       await showIn(r.services, "pt-BR");
     };
     await languages();

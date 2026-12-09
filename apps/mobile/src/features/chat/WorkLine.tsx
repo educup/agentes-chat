@@ -14,6 +14,7 @@ import {
 } from "@agenteschat/client/lib/long-work";
 import { can } from "@agenteschat/client/lib/permissions";
 import { plainWords, talkCardFailedFoot, talkCardWorkFoot, talkStateOfWork } from "@agenteschat/client/lib/talk-line";
+import { resolveLocale } from "@agenteschat/i18n/locale";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocalSearchParams } from "expo-router";
 import { createContext, type ReactNode, useCallback, useContext, useState } from "react";
@@ -60,7 +61,7 @@ function useLine(work: WorkView, inUpdatesThread = false) {
     onSettled: () => void qc.invalidateQueries({ queryKey: ["org", orgId, "channel", work.channelId] }),
   });
   const context = {
-    locale: i18n.language || "pt-BR",
+    locale: resolveLocale(i18n.language),
     now,
     meId,
     agentName: agent?.name ?? "",

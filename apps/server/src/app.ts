@@ -12,7 +12,7 @@ import {
 import { serverText } from "@agenteschat/i18n";
 import { brand } from "@agenteschat/i18n/brand";
 import { helpDocsUrl } from "@agenteschat/i18n/help";
-import { appLocale } from "@agenteschat/i18n/locale";
+import { DEFAULT_LOCALE, resolveLocale } from "@agenteschat/i18n/locale";
 import type { AgentesModule, Edition, ModuleContext } from "@agenteschat/modules";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { serveStatic } from "hono/bun";
@@ -391,7 +391,7 @@ export function createApp(options: AppOptions) {
     const title = escapeHtml(`${brand.name} API`);
     const sourceUrl = escapeHtml(options.services?.config.SOURCE_URL ?? brand.sourceUrl);
     api.get("/reference", (c) => {
-      const locale = requestLocale(c.req.header("accept-language")) ?? "en";
+      const locale = requestLocale(c.req.header("accept-language")) ?? DEFAULT_LOCALE;
       const label = escapeHtml(serverText(locale, "settings.about.source"));
       c.header("vary", "accept-language", { append: true });
       return c.html(
@@ -502,7 +502,10 @@ export function createApp(options: AppOptions) {
   for (const path of ["/help", "/help/", "/help/:slug"]) {
     app.get(path, (c) => {
       c.header("vary", "accept-language");
-      const locale = appLocale([c.req.query("lang")], true) ?? requestLocale(c.req.header("accept-language")) ?? "en";
+      const locale =
+        (c.req.query("lang") ? resolveLocale(c.req.query("lang")) : null) ??
+        requestLocale(c.req.header("accept-language")) ??
+        DEFAULT_LOCALE;
       return c.redirect(helpDocsUrl(c.req.param("slug"), locale), 301);
     });
   }

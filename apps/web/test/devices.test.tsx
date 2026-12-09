@@ -1157,7 +1157,7 @@ describe("iPhones over Wi-Fi", () => {
     await showIn(app.services, "de");
     await settle(4);
     expect(document.querySelector(".dv-wifi button")?.textContent).not.toBe("Use over Wi-Fi");
-    await showIn(app.services, "ru");
+    await showIn(app.services, "es");
     await settle(4);
     (globalThis as { geometrySnapshot?: () => void }).geometrySnapshot?.();
   });
@@ -1309,8 +1309,8 @@ describe("A device's page", () => {
     expect(folded.open).toBe(false);
     expect(folded.textContent).toContain("To see why, run this on it:");
     expect(folded.querySelector(".machine-command code")?.textContent).toBe("agentes-runner doctor");
-    // The longest translation says it in its words, with no command and no backticks in the line.
-    await showIn(app.services, "ru");
+    // The Spanish translation says it in its words, with no command and no backticks in the line.
+    await showIn(app.services, "es");
     await settle(4);
     expect(line()).not.toContain("`");
     expect(line()).not.toContain("agentes-runner");

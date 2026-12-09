@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { join, relative } from "node:path";
 import { brandStrings } from "@agenteschat/i18n/brand";
-import { LOCALES } from "@agenteschat/i18n/locale";
+import { LOCALES, SHIPPED_LOCALES } from "@agenteschat/i18n/locale";
 import { checkLocale } from "@agenteschat/i18n/testing";
 import identical from "../../../packages/i18n/test/identical.json";
 import { leaves as entries } from "../../../packages/i18n/test/leaves";
@@ -89,12 +89,10 @@ describe("desktop strings", () => {
     expect(en.t("desktop.tray.now")).toBe("Now");
   });
 
-  test("the Mac lists only ready languages as the app's", async () => {
+  test("the Mac lists only shipped languages as the app's", async () => {
     const plist = await Bun.file(join(import.meta.dir, "../src-tauri/Info.plist")).text();
     const listed = plist.match(/<key>CFBundleLocalizations<\/key>\s*<array>([\s\S]*?)<\/array>/)?.[1] ?? "";
-    expect([...listed.matchAll(/<string>([^<]+)<\/string>/g)].map((m) => m[1])).toEqual(
-      LOCALES.filter((l) => l.ready).map((l) => l.code),
-    );
+    expect([...listed.matchAll(/<string>([^<]+)<\/string>/g)].map((m) => m[1])).toEqual(SHIPPED_LOCALES);
   });
 
   test("the Mac's permission prompts in every language, each file in the bundle", async () => {
@@ -104,7 +102,10 @@ describe("desktop strings", () => {
     expect(prompts.length).toBe(5);
     const config = await Bun.file(join(tauri, "tauri.macos.conf.json")).json();
     const files: Record<string, string> = config.bundle.macOS.files;
-    for (const { code } of LOCALES.filter((l) => l.ready && l.code !== "en")) {
+    expect(Object.keys(files).filter((path) => path.endsWith(".lproj/InfoPlist.strings"))).toEqual(
+      SHIPPED_LOCALES.filter((code) => code !== "en").map((code) => `Resources/${code}.lproj/InfoPlist.strings`),
+    );
+    for (const code of SHIPPED_LOCALES.filter((code) => code !== "en")) {
       const path = `locales/${code}.lproj/InfoPlist.strings`;
       expect({ code, mapped: files[`Resources/${code}.lproj/InfoPlist.strings`] }).toEqual({ code, mapped: path });
       const strings = [...(await Bun.file(join(tauri, path)).text()).matchAll(/^"(\w+)" = "([^"]+)";$/gm)];
@@ -123,8 +124,10 @@ describe("desktop strings", () => {
         .map((m) => m[1])
         .sort();
     const listed: string[] = config.bundle.windows.nsis.languages;
-    // A LangString for a language the config leaves out fails makensis (its LANG_ constant is undefined).
-    expect([...new Set(lines.map((m) => m[2]))].sort()).toEqual(listed.map((l) => l.toUpperCase()).sort());
+    expect(listed).toEqual(["English", "Spanish"]);
+    for (const lang of new Set(lines.map((m) => m[2]))) {
+      if (!listed.some((entry) => entry.toUpperCase() === lang)) expect(nsi).toContain(`!ifdef LANG_${lang}\n`);
+    }
     const english = keysOf("ENGLISH");
     expect(english.length).toBe(11);
     for (const lang of listed) expect({ lang, keys: keysOf(lang.toUpperCase()) }).toEqual({ lang, keys: english });
