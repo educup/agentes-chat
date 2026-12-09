@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   boundedFetch,
+  catalogWindowOf,
+  contextWindowOf,
   costNanoUsd,
   createCustomProvider,
   createModelProviders,
@@ -98,6 +100,36 @@ describe("model lists", () => {
       { id: "qwen3" },
     ]);
     expect(parseEndpointModels("nope")).toEqual([]);
+  });
+
+  test("a row's context window, by the names lists give it, kept only in range", () => {
+    expect(
+      parseEndpointModels({
+        data: [
+          { id: "a", context_length: 1_000_000 },
+          { id: "b", max_model_len: 32_768 },
+          { id: "c", top_provider: { context_length: 128_000 } },
+          { id: "d", inputTokenLimit: 1_048_576 },
+          { id: "e", context_length: 12 },
+          { id: "f", context_length: "big" },
+        ],
+      }),
+    ).toEqual([
+      { id: "a", contextWindow: 1_000_000 },
+      { id: "b", contextWindow: 32_768 },
+      { id: "c", contextWindow: 128_000 },
+      { id: "d", contextWindow: 1_048_576 },
+      { id: "e" },
+      { id: "f" },
+    ]);
+  });
+
+  test("an endpoint's model id named like a catalog model takes its window, by its last segment and in any case", () => {
+    expect(catalogWindowOf("cc/claude-opus-5-5")).toBe(contextWindowOf("claude-opus-5-5"));
+    expect(catalogWindowOf("anthropic/Claude-Sonnet-5-5")).toBe(contextWindowOf("claude-sonnet-5-5"));
+    expect(catalogWindowOf("claude-opus-5-5[1m]")).toBe(contextWindowOf("claude-opus-5-5"));
+    expect(catalogWindowOf("llama-4")).toBeUndefined();
+    expect(catalogWindowOf("models/")).toBeUndefined();
   });
 
   test("a model's output limit as its list tells it: its own field, else a quarter of its window, else none", async () => {

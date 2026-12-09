@@ -1041,6 +1041,8 @@ export interface EndpointModel {
   label?: string;
   /** Absent: unpriced (its calls cost 0, so no budget limits them). */
   prices?: EndpointPrices;
+  /** Its context window in tokens. Absent: the catalog model's its id names, else 200k. */
+  contextWindow?: number;
   check?: EndpointCheckResult;
 }
 

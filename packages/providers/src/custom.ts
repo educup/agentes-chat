@@ -1,6 +1,6 @@
 import OpenAI from "openai";
 import { createAnthropicProvider } from "./anthropic";
-import { parseCustomModel } from "./catalog";
+import { endpointWindowWithin, parseCustomModel } from "./catalog";
 import { openAIImages } from "./openai";
 import { createOpenRouterProvider } from "./openrouter";
 import { type Endpoint, type ModelProvider, type ModelResult, ProviderError } from "./types";
@@ -17,29 +17,61 @@ const MODEL_ID = /^[\w.:/@+-]{1,200}$/;
 type Raw = Record<string, unknown>;
 const obj = (v: unknown): Raw | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Raw) : null);
 
+/** A model an endpoint lists, with its context window when the list names one. */
+export interface EndpointListedModel {
+  id: string;
+  label?: string;
+  contextWindow?: number;
+}
+
 /**
  * The model ids an endpoint lists: `{ data: [{ id }] }` (OpenAI's and Anthropic's `GET /v1/models`, LiteLLM, vLLM,
  * LM Studio, Ollama's `/v1`), or Ollama's own `{ models: [{ model | name }] }`. Outside data: ids that don't look
  * like one are dropped, repeats too, at most 500.
  */
-export function parseEndpointModels(body: unknown): { id: string; label?: string }[] {
+export function parseEndpointModels(body: unknown): EndpointListedModel[] {
   const root = obj(body);
   const rows = Array.isArray(root?.data) ? root.data : Array.isArray(root?.models) ? root.models : [];
   const seen = new Set<string>();
-  const out: { id: string; label?: string }[] = [];
+  const out: EndpointListedModel[] = [];
   for (const row of rows) {
     const r = obj(row);
     const id = r && [r.id, r.model, r.name].find((v): v is string => typeof v === "string");
     if (!id || !MODEL_ID.test(id) || seen.has(id)) continue;
     seen.add(id);
     const name = r.display_name;
-    out.push({ id, ...(typeof name === "string" && name.trim() && name.length <= 120 ? { label: name.trim() } : {}) });
+    const window = windowOfRow(r);
+    out.push({
+      id,
+      ...(typeof name === "string" && name.trim() && name.length <= 120 ? { label: name.trim() } : {}),
+      ...(window ? { contextWindow: window } : {}),
+    });
     if (out.length >= MAX_LISTED) break;
   }
   return out;
 }
 
 const positive = (v: unknown) => (typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? v : undefined);
+
+/**
+ * The context window a model list's row names: `context_length` (OpenRouter, LiteLLM, many gateways),
+ * `context_window`, vLLM's `max_model_len`, `max_context_length`, Google's `inputTokenLimit`, LiteLLM's
+ * `max_input_tokens`, or the same under `top_provider`. Undefined when it names none in range.
+ */
+function windowOfRow(row: Raw): number | undefined {
+  const top = obj(row.top_provider);
+  return [
+    row.context_length,
+    row.context_window,
+    row.max_model_len,
+    row.max_context_length,
+    row.inputTokenLimit,
+    row.max_input_tokens,
+    top?.context_length,
+  ]
+    .map(endpointWindowWithin)
+    .find((v) => v !== undefined);
+}
 
 /**
  * The most output tokens `model` takes, as an endpoint's model list tells it: its own output limit (`max_output_tokens`,
@@ -96,7 +128,7 @@ export async function listEndpointModels(
   endpoint: Endpoint,
   apiKey: string,
   http: typeof fetch,
-): Promise<{ id: string; label?: string }[]> {
+): Promise<EndpointListedModel[]> {
   return parseEndpointModels(await endpointModelList(endpoint, apiKey, http));
 }
 
