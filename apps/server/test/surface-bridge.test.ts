@@ -719,6 +719,87 @@ test("refusing, a request that ran out, and what isn't this sender's to decide",
   expect(waiting?.status).toBe("pending");
 });
 
+// Questions: a question with choices reaches the surface with its options, and the sender's tap answers it.
+
+test("a question's options are listed to tap, and the tap answers it as the person, checked against the sender", async () => {
+  await linked();
+  const lodi = await lodiFor(t.db, anaOrg);
+  if (!lodi) throw new Error("no right hand");
+  const posted = await send({ externalId: SENDER, inboundId: `in-q-${crypto.randomUUID()}`, text: "qual formato?" });
+  const trigger = await stored(posted.body.messageId);
+  const [run] = await t.db
+    .insert(schema.agentRuns)
+    .values({
+      orgId: anaOrg,
+      agentId: lodi.id,
+      channelId: trigger.channelId,
+      threadRootId: trigger.id,
+      triggerMessageId: trigger.id,
+      trigger: "dm",
+      hop: 1,
+      status: "waiting_input",
+    })
+    .returning();
+  if (!run) throw new Error("no run");
+  const [question] = await t.db
+    .insert(schema.agentQuestions)
+    .values({
+      orgId: anaOrg,
+      runId: run.id,
+      agentId: lodi.id,
+      channelId: trigger.channelId,
+      toolUseId: `tu_${crypto.randomUUID()}`,
+      text: "Which format?",
+      choices: ["PDF", "Sheet"],
+      expiresAt: new Date(Date.now() + 3_600_000),
+    })
+    .returning();
+  const card = await insertMessage(t.db, {
+    orgId: anaOrg,
+    channelId: trigger.channelId,
+    author: { type: "agent", agentId: lodi.id, runId: run.id, hop: 1 },
+    body: "Which format?",
+    meta: { questionId: question?.id },
+  });
+  expect(await queueSurfaceDelivery(t.db, anaOrg, card.id)).toBe(true);
+  const listedQuestion = (
+    (await (await bridge("/deliveries")).json()) as {
+      deliveries: { messageId: string | null; question?: unknown }[];
+    }
+  ).deliveries.find((d) => d.messageId === card.id)?.question;
+  expect(listedQuestion).toEqual({
+    id: card.id,
+    title: "Which format?",
+    options: [
+      { id: "0", title: "PDF" },
+      { id: "1", title: "Sheet" },
+    ],
+  });
+
+  const answer = async (json: unknown, questionId = card.id) => {
+    const res = await bridge(`/questions/${questionId}/answer`, { json });
+    const body = (await res.json()) as { outcome?: string; error?: { code: string } };
+    return [res.status, body.outcome ?? body.error?.code];
+  };
+  expect(await answer({ externalId: SENDER, option: "7" })).toEqual([400, "surface.no_option"]);
+  expect(await answer({ externalId: SENDER, option: "0" }, crypto.randomUUID())).toEqual([
+    404,
+    "surface.question_gone",
+  ]);
+  expect(await answer({ externalId: "sender-nobody", option: "0" })).toEqual([404, "surface.unlinked"]);
+  expect(await answer({ externalId: SENDER, option: "0", extra: true })).toEqual([400, "invalid_request"]);
+  await t.db.delete(schema.surfaceCalls);
+  expect(await answer({ externalId: SENDER, option: "1" })).toEqual([200, "answered"]);
+  const [row] = await t.db
+    .select()
+    .from(schema.agentQuestions)
+    .where(eq(schema.agentQuestions.id, question?.id ?? ""));
+  expect([row?.status, row?.answer, row?.answeredByUserId]).toEqual(["answered", "Sheet", trigger.authorUserId]);
+  const [called] = await t.db.select().from(schema.surfaceCalls).orderBy(asc(schema.surfaceCalls.id)).limit(1);
+  expect(called).toMatchObject({ route: `${SURFACE_PREFIX}/questions/:questionId/answer`, status: 200, orgId: anaOrg });
+  expect(await answer({ externalId: SENDER, option: "0" })).toEqual([200, "already_answered"]);
+});
+
 test("reactions both ways: the sender's in the chat is theirs in the app, an agent's on their message is listed when asked", async () => {
   await linked();
   const lodi = await lodiFor(t.db, anaOrg);

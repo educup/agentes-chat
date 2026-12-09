@@ -19,6 +19,8 @@ struct Talk: Equatable {
 
   var agentId: String
   var said: String = ""
+  /// Said by voice: how long the take lasts, shown until its words are in (then `said` holds them).
+  var voiceMs: Int? = nil
   var reply: String = ""
   var phase: Phase = .idle
 }
@@ -30,6 +32,8 @@ struct ChatState: Equatable {
   var failed = false
   /// Sent from the wrist, shown at the end until the conversation has it.
   var sending: [String] = []
+  /// Voice messages sent from the wrist, shown at the end until their messages come (with their words).
+  var voices: [PendingVoice] = []
   var sendFailed = false
   /// The last message marked read from the wrist.
   var readUpTo: String?
@@ -54,6 +58,8 @@ final class WatchStore {
 
   /// Conversations opened on the wrist, by channel.
   var chats: [String: ChatState] = [:]
+  /// Whether each workspace takes voice messages from you; absent until asked (the microphone shows meanwhile).
+  var voice: [String: Bool] = [:]
   /// Photos and logos, by address: drawn at once the next time.
   var images: [String: UIImage] = [:]
 
@@ -211,9 +217,14 @@ final class WatchStore {
     do {
       let thread = try await api.chat(orgId: orgId, channelId: channelId)
       var state = chats[channelId] ?? ChatState()
-      // What was sent leaves the end once the conversation has it.
+      // What was sent leaves the end once the conversation has it; a voice message by the id it went with, or once
+      // it has waited longer than its words take (nothing was heard in it).
       let said = Set(thread.messages.filter(\.mine).map(\.text))
       state.sending.removeAll { said.contains($0) }
+      let arrived = Set(thread.messages.compactMap(\.clientId))
+      state.voices.removeAll {
+        arrived.contains($0.clientId) || -$0.at.timeIntervalSinceNow > VoiceLimits.wait($0.durationMs)
+      }
       state.thread = thread
       state.failed = false
       let newest = thread.messages.last?.id
@@ -258,18 +269,84 @@ final class WatchStore {
     }
   }
 
+  /// Answers a conversation with a voice message; it shows at the end until its message comes.
+  func replyVoice(_ take: VoiceTake, orgId: String, channelId: String) async {
+    let pending = PendingVoice(clientId: take.clientId, durationMs: take.durationMs, at: Date())
+    withAnimation(.snappy) {
+      chats[channelId, default: ChatState()].voices.append(pending)
+      chats[channelId]?.sendFailed = false
+    }
+    if demo { return }
+    if await upload(take, orgId: orgId, channelId: channelId) {
+      await loadChat(orgId: orgId, channelId: channelId)
+    } else {
+      withAnimation(.snappy) {
+        chats[channelId]?.voices.removeAll { $0.clientId == take.clientId }
+        chats[channelId]?.sendFailed = true
+      }
+    }
+  }
+
+  // MARK: Voice messages
+
+  /// Asks once whether a workspace takes voice messages from you (voice can be off, or come with a plan).
+  func checkVoice(_ orgId: String) async {
+    if demo {
+      voice[orgId] = true
+      return
+    }
+    guard voice[orgId] == nil, let api, let allowed = try? await api.voiceAllowed(orgId: orgId) else { return }
+    voice[orgId] = allowed
+  }
+
+  /// Sends a take, trying again on a blip (the same id makes a resend the same message); the recording is thrown away
+  /// once it went or for good. True when the server took it; voice turned off in the workspace turns its microphone
+  /// into writing.
+  private func upload(_ take: VoiceTake, orgId: String, channelId: String) async -> Bool {
+    defer { try? FileManager.default.removeItem(at: take.file) }
+    guard let api, let audio = try? Data(contentsOf: take.file) else { return false }
+    let language = session?.locale ?? Locale.preferredLanguages.first
+    for attempt in 0..<3 {
+      if attempt > 0 { try? await Task.sleep(nanoseconds: UInt64(attempt) * 1_500_000_000) }
+      do {
+        try await api.sendVoice(
+          orgId: orgId, channelId: channelId, audio: audio, durationMs: take.durationMs, peaks: take.peaks,
+          clientId: take.clientId, language: language)
+        return true
+      } catch WatchError.server(409) {
+        withAnimation(.snappy) { voice[orgId] = false }
+        return false
+      } catch WatchError.offline {
+        continue
+      } catch WatchError.server(let status) where status >= 500 {
+        continue
+      } catch {
+        return false
+      }
+    }
+    return false
+  }
+
   // MARK: Talking to an agent
 
   func talk(_ agentId: String) -> Talk { talks[agentId] ?? Talk(agentId: agentId) }
 
   func agent(_ id: String) -> WatchAgent? { snapshot.team.first { $0.id == id } }
 
+  /// Your conversation with an agent, opened on the server the first time.
+  private func conversation(with agent: WatchAgent) async throws -> String {
+    if let known = channels[agent.id] { return known }
+    guard let api else { throw WatchError.signedOut }
+    let channel = try await api.conversation(orgId: agent.orgId, agentId: agent.id)
+    channels[agent.id] = channel
+    return channel
+  }
+
   /// Sends `text` to the agent's conversation and follows its answer until it lands (at most three minutes).
   func say(_ text: String, to agent: WatchAgent) async {
     let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !words.isEmpty else { return }
-    var talk = Talk(agentId: agent.id, said: words, reply: "", phase: .sending)
-    talks[agent.id] = talk
+    talks[agent.id] = Talk(agentId: agent.id, said: words, reply: "", phase: .sending)
     if demo {
       try? await Task.sleep(nanoseconds: 1_200_000_000)
       talks[agent.id]?.phase = .working("running")
@@ -280,49 +357,80 @@ final class WatchStore {
       return
     }
     do {
-      let channel: String
-      if let known = channels[agent.id] {
-        channel = known
-      } else {
-        channel = try await api.conversation(orgId: agent.orgId, agentId: agent.id)
-        channels[agent.id] = channel
-      }
+      let channel = try await conversation(with: agent)
       let sent = try await api.send(orgId: agent.orgId, channelId: channel, text: words)
       WKInterfaceDevice.current().play(.click)
-      talk.phase = .working("queued")
-      talks[agent.id] = talk
-      let deadline = Date().addingTimeInterval(180)
-      while Date() < deadline, !Task.isCancelled {
-        try? await Task.sleep(nanoseconds: 1_500_000_000)
-        guard let messages = try? await api.messages(orgId: agent.orgId, channelId: channel) else { continue }
-        let status = messages.first { $0.id == sent.id }?.receipts?.handled?.first { $0.agentId == agent.id }?.status
-        let replies = messages.filter {
-          $0.author.type == "agent" && $0.author.id == agent.id && $0.createdAt > sent.createdAt
-        }
-        let reply = replies.map(\.body).joined(separator: "\n\n")
-        let done = status == nil || status == "done" || status == "failed" || status == "canceled"
-        if !reply.isEmpty {
-          talks[agent.id]?.reply = reply
-        }
-        if done, !reply.isEmpty {
-          withAnimation(.snappy) { talks[agent.id]?.phase = .answered }
-          WKInterfaceDevice.current().play(.notification)
-          return
-        }
-        if status == "failed" || status == "canceled" {
-          talks[agent.id]?.phase = .failed
-          return
-        }
-        if let status, talks[agent.id]?.phase != .working(status) {
-          withAnimation(.snappy) { talks[agent.id]?.phase = .working(status) }
-          if status == "waiting_approval" { await refresh() }
-        }
-      }
-      if talks[agent.id]?.reply.isEmpty == false {
-        talks[agent.id]?.phase = .answered
-      }
+      talks[agent.id]?.phase = .working("queued")
+      await follow(sent, agent: agent, channel: channel)
     } catch {
       talks[agent.id]?.phase = .failed
+    }
+  }
+
+  /// Sends a voice message to the agent's conversation: its words come with the message once they are heard, then
+  /// its answer is followed as a written message's.
+  func sayVoice(_ take: VoiceTake, to agent: WatchAgent) async {
+    talks[agent.id] = Talk(agentId: agent.id, said: "", voiceMs: take.durationMs, reply: "", phase: .sending)
+    if demo {
+      try? await Task.sleep(nanoseconds: 1_200_000_000)
+      talks[agent.id]?.phase = .working("running")
+      return
+    }
+    guard let api, let channel = try? await conversation(with: agent),
+      await upload(take, orgId: agent.orgId, channelId: channel)
+    else {
+      talks[agent.id]?.phase = .failed
+      return
+    }
+    let deadline = Date().addingTimeInterval(VoiceLimits.wait(take.durationMs))
+    while Date() < deadline, !Task.isCancelled {
+      try? await Task.sleep(nanoseconds: 1_500_000_000)
+      guard let messages = try? await api.messages(orgId: agent.orgId, channelId: channel),
+        let sent = messages.first(where: { $0.clientId == take.clientId })
+      else { continue }
+      withAnimation(.snappy) {
+        talks[agent.id]?.said = sent.body
+        talks[agent.id]?.phase = .working("queued")
+      }
+      await follow(sent, agent: agent, channel: channel)
+      return
+    }
+    // Nothing was heard in it (or its words never came): the server dropped it.
+    talks[agent.id]?.phase = .failed
+  }
+
+  /// Follows the agent's answer to `sent` until it lands (at most three minutes).
+  private func follow(_ sent: ChatMessage, agent: WatchAgent, channel: String) async {
+    guard let api else { return }
+    let deadline = Date().addingTimeInterval(180)
+    while Date() < deadline, !Task.isCancelled {
+      try? await Task.sleep(nanoseconds: 1_500_000_000)
+      guard let messages = try? await api.messages(orgId: agent.orgId, channelId: channel) else { continue }
+      let status = messages.first { $0.id == sent.id }?.receipts?.handled?.first { $0.agentId == agent.id }?.status
+      let replies = messages.filter {
+        $0.author.type == "agent" && $0.author.id == agent.id && $0.createdAt > sent.createdAt
+      }
+      let reply = replies.map(\.body).joined(separator: "\n\n")
+      let done = status == nil || status == "done" || status == "failed" || status == "canceled"
+      if !reply.isEmpty {
+        talks[agent.id]?.reply = reply
+      }
+      if done, !reply.isEmpty {
+        withAnimation(.snappy) { talks[agent.id]?.phase = .answered }
+        WKInterfaceDevice.current().play(.notification)
+        return
+      }
+      if status == "failed" || status == "canceled" {
+        talks[agent.id]?.phase = .failed
+        return
+      }
+      if let status, talks[agent.id]?.phase != .working(status) {
+        withAnimation(.snappy) { talks[agent.id]?.phase = .working(status) }
+        if status == "waiting_approval" { await refresh() }
+      }
+    }
+    if talks[agent.id]?.reply.isEmpty == false {
+      talks[agent.id]?.phase = .answered
     }
   }
 }

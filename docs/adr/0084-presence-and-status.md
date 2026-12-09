@@ -150,3 +150,13 @@ decide every approval. Its inbox item, push and email go only to the agent's own
     manager's rows and chips) counts only tasks whose `work` is `you` (`waitsOnYou`; an older server's, any wait on a
     person). Someone else's ok reads "Espera aprovação" (`taskManager.state.okOther`) with the clock, in grey: amber and
     the waiting square stay for what waits on you.
+
+## Addendum (2026-12-08): a person's row always says something
+
+In the web's members column a person who wrote no line had an empty space under the name, next to someone else's
+"🍽️ Almoçando", unless away or busy: the row read as missing something.
+
+30. **No line written, how they appear** (`presenceLine`): "Disponível" while online (`presence.available`; "Online"
+    repeated the Online heading over the rows), else the presence word ("Ausente", "Ocupado", "Fora do escritório",
+    "Offline", "Oculto" to yourself). The same word sits under your name in the sidebar and in "Definir status"'s
+    preview of how others see you. The badge's label and the "Aparecer como" choices still name the state ("Online").

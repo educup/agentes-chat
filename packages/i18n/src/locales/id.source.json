@@ -8194,8 +8194,38 @@
   "receipts.status.reacted": {
     "value": "Reacted"
   },
-  "receipts.failedShort": {
-    "value": "Couldn't answer"
+  "receipts.failedWho": {
+    "value": "{{agent}} couldn't answer"
+  },
+  "receipts.failedWhy": {
+    "value": "{{agent}} couldn't answer:"
+  },
+  "receipts.refusedWhy": {
+    "value": "{{agent}} didn't answer:"
+  },
+  "receipts.why.provider_model_unavailable": {
+    "value": "model unavailable at {{provider}}"
+  },
+  "receipts.why.model_unlisted": {
+    "value": "OpenRouter no longer offers {{model}}"
+  },
+  "receipts.why.empty_reply": {
+    "value": "the AI ended without writing a reply"
+  },
+  "receipts.why.empty_reply_limit": {
+    "value": "the AI hit its output limit before replying"
+  },
+  "receipts.why.account_missing": {
+    "value": "the chosen account isn't on the computer anymore"
+  },
+  "receipts.why.provider_no_credit": {
+    "value": "no credit left at {{provider}}"
+  },
+  "receipts.why.provider_invalid_key": {
+    "value": "key refused by {{provider}}"
+  },
+  "receipts.why.credential_unreadable": {
+    "value": "the saved key can't be opened"
   },
   "receipts.popoverTitle": {
     "value": "Agents"
@@ -8896,11 +8926,23 @@
   "rightHand.open.open": {
     "value": "Open"
   },
-  "rightHand.open.web": {
-    "value": "Open on the website"
-  },
   "rightHand.open.notAllowed": {
     "value": "You don't have access to this screen"
+  },
+  "rightHand.open.screen": {
+    "value": "Open “{{screen}}”"
+  },
+  "rightHand.open.screenWeb": {
+    "value": "Open “{{screen}}” on the website"
+  },
+  "rightHand.open.agent": {
+    "value": "Open {{name}}'s page"
+  },
+  "rightHand.open.channel": {
+    "value": "Open #{{channel}}"
+  },
+  "rightHand.open.suggests": {
+    "value": "{{agent}} suggests you open this screen."
   },
   "rightHand.action.title": {
     "value": "Change in the workspace"
@@ -14099,6 +14141,9 @@
   },
   "approval.outcomeRefusedCoveringYou": {
     "value": "Refused by {{name}}, covering for you"
+  },
+  "approval.outcomeViaApp": {
+    "value": "{{outcome}} through {{app}}"
   },
   "approval.refusedByYou": {
     "value": "Refused by you · {{when}}"
@@ -47081,10 +47126,10 @@
     "value": "Sends messages as you and reads the replies."
   },
   "apps.consent.manage": {
-    "value": "Create and edit agents, routines and skills"
+    "value": "Everything you can do"
   },
   "apps.consent.manageHelp": {
-    "value": "Also creates agents, routines, skills and memories and writes wiki pages for you, with your permissions."
+    "value": "Also changes agents, routines, channels and settings for you, only where your own permissions allow."
   },
   "apps.consent.read": {
     "value": "Read only"
@@ -47105,16 +47150,16 @@
     "value": "Read the replies and what agents are doing."
   },
   "apps.consent.canManage": {
-    "value": "Create and edit agents, routines and skills as you, with a notice of what it creates. Write wiki pages and move them to the trash as you."
+    "value": "Make the changes you can make in agentes.chat, as you: agents, routines, channels, connectors and settings, each recorded with this app's name."
   },
   "apps.consent.never": {
     "value": "Never"
   },
   "apps.consent.neverApprove": {
-    "value": "Approve agents' actions. Approvals stay with people in agentes.chat."
+    "value": "Decide an approval you couldn't decide yourself."
   },
   "apps.consent.neverSettings": {
-    "value": "Change settings, members or permissions."
+    "value": "Change anything your own permissions don't allow."
   },
   "apps.consent.neverHidden": {
     "value": "See what you can't see."
@@ -50236,6 +50281,9 @@
   "chat.consultPanel.see": {
     "value": "See conversation"
   },
+  "chat.consultPanel.whole": {
+    "value": "See the whole conversation"
+  },
   "chat.consultPanel.relay": {
     "value": "{{name}}'s answer: {{excerpt}}. See the conversation"
   },
@@ -51631,9 +51679,6 @@
     "value": "{{agent}} paused this work · monthly budget at {{percent}}%"
   },
   "chat.body.work_auto_moved": {
-    "value": "This will take a while, so I'll keep going in the background. I'll post updates here, the next one in about {{minutes}} min."
-  },
-  "chat.body.work_auto_movedOver": {
     "value": "This will take a while, so I'll keep going in the background. I'll post updates here."
   },
   "chat.body.moved_on": {
@@ -58013,6 +58058,12 @@
   },
   "arrival.connect.later": {
     "value": "Not now"
+  },
+  "supportChat.open": {
+    "value": "Chat with us"
+  },
+  "supportChat.failed": {
+    "value": "The chat didn't open"
   },
   "feedback.mark": {
     "value": "Beta"
