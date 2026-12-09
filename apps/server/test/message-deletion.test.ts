@@ -279,6 +279,7 @@ test.skipIf(!process.env.TEST_DATABASE_URL)(
         channelId,
         agentId,
         triggerMessageId: trigger.id,
+        threadRootId: trigger.id,
         trigger: "mention",
         hop: 0,
         status: "running",
