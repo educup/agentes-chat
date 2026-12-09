@@ -73,14 +73,44 @@ fi
 has_external_agents() {
   docker run --rm --entrypoint sh "$1" -c 'ls /app/packages/db/migrations | grep -q _external_agents'
 }
-psql_run() {
-  docker compose exec -T postgres psql -U agentes -d agentes -v ON_ERROR_STOP=1 -q -c "$1"
+# SQL from stdin, in one transaction (ADR 0281, rollback).
+psql_tx() {
+  docker compose exec -T postgres psql -U agentes -d agentes -v ON_ERROR_STOP=1 -q -1 -f -
 }
+# Before a version without external agents serves traffic: hold them, and mark their OAuth grants as tokens so the
+# old consent and code exchange (which pick only kind = 'oauth') can't select them. A no-op before migration 0412.
 hold_external_agents() {
-  psql_run "DO \$\$ BEGIN IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'agents' AND column_name = 'external') THEN UPDATE agents SET operator_hold_at = now(), operator_hold_reason = 'rollback.external_agent' WHERE external AND operator_hold_at IS NULL; END IF; END \$\$;"
+  psql_tx <<'SQL'
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'agents' AND column_name = 'external') THEN
+    UPDATE agents
+       SET operator_hold_at = now(), operator_hold_reason = 'rollback.external_agent'
+     WHERE external AND operator_hold_at IS NULL;
+    UPDATE app_grants SET kind = 'token' WHERE agent_id IS NOT NULL AND kind = 'oauth';
+  END IF;
+END $$;
+SQL
 }
+# After a healthy version with external agents: restore the grant marks (a connection made meanwhile wins; the
+# marked one is revoked with its tokens and subscriptions), then lift only the holds this script set.
 release_external_agents() {
-  psql_run "UPDATE agents SET operator_hold_at = NULL, operator_hold_reason = NULL WHERE external AND operator_hold_reason = 'rollback.external_agent';"
+  psql_tx <<'SQL'
+UPDATE app_grants g SET kind = 'oauth'
+ WHERE g.agent_id IS NOT NULL AND g.kind = 'token'
+   AND NOT EXISTS (SELECT 1 FROM app_grants o
+                    WHERE o.kind = 'oauth' AND o.agent_id = g.agent_id AND o.user_id = g.user_id
+                      AND o.org_id = g.org_id AND o.client_id = g.client_id);
+UPDATE app_grants SET revoked_at = now(), generation = generation + 1
+ WHERE agent_id IS NOT NULL AND kind = 'token' AND revoked_at IS NULL;
+UPDATE app_tokens t SET revoked_at = now() FROM app_grants g
+ WHERE t.grant_id = g.id AND g.agent_id IS NOT NULL AND g.kind = 'token' AND t.revoked_at IS NULL;
+DELETE FROM mcp_event_subscriptions s USING app_grants g
+ WHERE s.grant_id = g.id AND g.agent_id IS NOT NULL AND g.kind = 'token';
+UPDATE agents SET operator_hold_at = NULL, operator_hold_reason = NULL
+ WHERE external AND operator_hold_reason = 'rollback.external_agent';
+SQL
 }
 
 healthy() {
