@@ -224,12 +224,12 @@ test("every outgoing Gateway request omits reporting, with images, routing and u
     await adapter.stream({ ...request, model: `vercel:${noEffort}` }, key);
     await adapter.stream({ ...request, model: `vercel:${gpt}`, effort: "medium" }, key);
     const catalogRequests = requests.filter(({ path }) => path.startsWith("/v1/models"));
-    expect(catalogRequests.map(({ path }) => path)).toEqual([
-      "/v1/models",
-      `/v1/models/${gpt}/endpoints`,
-      `/v1/models/${claude}/endpoints`,
-      `/v1/models/${noEffort}/endpoints`,
-    ]);
+    // The catalog comes first; a model and its fallback load their endpoints concurrently, so their order varies.
+    const catalogPaths = catalogRequests.map(({ path }) => path);
+    expect(catalogPaths[0]).toBe("/v1/models");
+    expect(catalogPaths.slice(1).sort()).toEqual(
+      [`/v1/models/${gpt}/endpoints`, `/v1/models/${claude}/endpoints`, `/v1/models/${noEffort}/endpoints`].sort(),
+    );
     const calls = requests.filter(({ path }) => !path.startsWith("/v1/models"));
     expect(calls.map(({ path }) => path)).toEqual([
       "/v1/chat/completions",
