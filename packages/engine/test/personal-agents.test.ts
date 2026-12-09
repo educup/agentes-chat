@@ -361,6 +361,7 @@ describe("handles in two namespaces (ADR 0283 §3)", () => {
     const dot = await personal(bruno.id, "Dot", "dot");
     const before = await post(bruno.id, "@dot before ceding");
     const team = await workspaceAgent("Dot", "dot");
+    await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { agentId: team.id });
     expect(team.handle).toBe("dot");
     const moved = await agentRow(dot.id);
     expect(moved?.handle).toBe("dot-2");
