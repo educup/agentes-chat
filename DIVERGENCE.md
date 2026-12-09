@@ -8,6 +8,7 @@ Keep this file current: a pull request into `next` that adds, changes or removes
 
 | What | Upstream by default | On `next` | Upstream status |
 | --- | --- | --- | --- |
+| **Realtime reconnects** | Queued events from a replaced WebSocket can reach the live client. | Queued callbacks only affect the current, active socket. | [#350](https://github.com/agentes-chat/agentes-chat/pull/350), open |
 | **Backup time of day** | The `backup` service dumps the database at a fixed 03:00 UTC (22:00 in Cuba). | `BACKUP_AT` (`HH:MM`, UTC) sets the time; EducUp runs it at `08:00` UTC, early morning in Cuba. `BACKUP_INTERVAL_HOURS` counts from it. | [#2206](https://github.com/agentes-chat/agentes-chat/pull/2206), open |
 | **Channel announcements** ([ADR 0286](docs/adr/0286-channel-wide-mentions.md)) | The localized broadcast accepts `@todos`, `@everyone` and other localized words. | `@all` also broadcasts with permission. Fenced examples stay inert, legacy handles remain direct mentions, and an announcement leaves pending questions open unless it addresses the agent. | [#2249](https://github.com/agentes-chat/agentes-chat/pull/2249), draft |
 | **Runner system certificates** | An empty certificate override can leave OpenSSL clients without a trust store. | Claude Code settings pin the system CA paths when the runner has supplied no override. | Adopted upstream PR [#2228](https://github.com/agentes-chat/agentes-chat/pull/2228) by its author before upstream merged it. Reconciles in the daily sync if merged. |
