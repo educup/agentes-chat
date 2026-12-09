@@ -8,6 +8,7 @@ import {
 } from "@agenteschat/adapters/error-reports";
 import type { ErrorReportsConfig } from "@agenteschat/client";
 import { networkThrow, noAnswer } from "@agenteschat/client/lib/errors";
+import { FORK_PRIVACY } from "@agenteschat/client/lib/fork-privacy";
 import Constants from "expo-constants";
 import * as Device from "expo-device";
 import { Platform } from "react-native";
@@ -119,6 +120,7 @@ export function setErrorScope(next: { orgId?: string; userId?: string }) {
 
 /** Reports go where this server says, under the app's own version; null: nowhere, and what was kept is dropped. */
 export async function startErrorReports(config: ErrorReportsConfig | null) {
+  if (FORK_PRIVACY) config = null;
   const { version, build } = appVersion();
   const next = config
     ? await createErrorReporter({

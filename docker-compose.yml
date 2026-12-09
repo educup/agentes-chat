@@ -1,6 +1,5 @@
-# agentes.chat: the app and Postgres with pgvector. To set it up, in an empty directory:
-#   npx @agenteschat/setup
-# By hand, and everything else: SELF_HOSTING.md.
+# EducUp Chat: the app and Postgres with pgvector.
+# Use this file with the EducUp checkout and follow FORK.md and SELF_HOSTING.md.
 #
 # How people reach it, by COMPOSE_PROFILES in .env:
 #   tailscale  private HTTPS on your tailnet at https://<TS_HOSTNAME>.<tailnet>.ts.net, no domain and no
@@ -37,7 +36,7 @@ services:
     # A pg_dump a day at BACKUP_AT (or every BACKUP_INTERVAL_HOURS) to an S3-compatible bucket, and the restore:
     # SELF_HOSTING.md, Backups. On with backup in COMPOSE_PROFILES and S3_BACKUP_BUCKET with the S3_*
     # credentials in .env.
-    image: "${AGENTES_BACKUP_IMAGE:-ghcr.io/agentes-chat/backup:latest}"
+    image: "${AGENTES_BACKUP_IMAGE:-ghcr.io/educup/agentes-backup:next}"
     profiles: ["backup"]
     # Its own variables only, not the whole .env: it has no use for the app's secrets.
     environment:
@@ -63,7 +62,7 @@ services:
       - ALL
 
   agentes:
-    image: "${AGENTES_IMAGE:-ghcr.io/agentes-chat/agentes:latest}"
+    image: "${AGENTES_IMAGE:-ghcr.io/educup/agentes:next}"
     env_file: .env
     environment:
       DATABASE_URL: "postgres://agentes:${POSTGRES_PASSWORD}@postgres:5432/agentes"

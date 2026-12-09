@@ -11,7 +11,6 @@ import { helpDocsUrl } from "@agenteschat/i18n/help";
 import { appLocale } from "@agenteschat/i18n/locale";
 import type { AgentesModule, Edition, ModuleContext } from "@agenteschat/modules";
 import { OpenAPIHono } from "@hono/zod-openapi";
-import { Scalar } from "@scalar/hono-api-reference";
 import { serveStatic } from "hono/bun";
 import { requestId } from "hono/request-id";
 import composeFile from "../../../docker-compose.yml" with { type: "text" };
@@ -169,7 +168,7 @@ export interface AppOptions {
  * - `/mcp`                AI apps' MCP endpoint, bearer tokens only (ADR 0119); `/.well-known/oauth-*` its discovery
  * - `/api/ws`             WebSocket (real-time)
  * - `/api/live`           WebSocket: one live file, a spreadsheet, presentation or canvas (ADR 0196)
- * - `/api/openapi.json`   OpenAPI 3.1 document; `/api/reference` interactive docs
+ * - `/api/openapi.json`   OpenAPI 3.1 document; `/api/reference` developer shortcut to the OpenAPI document
  * - `/install`            the self-host installer, `install.sh` (`curl -fsSL <server>/install | sh`)
  * - `/i/<code>`           a new computer's installer with a connect link baked in (`/i/<code>/ps` for Windows)
  * - `/migrate.sh`         runs `agentes-runner migrate` once, without installing (`/migrate.ps1` for Windows; ADR 0055)
@@ -377,11 +376,8 @@ export function createApp(options: AppOptions) {
       description: "Workspace where people and AI agents work together.",
     },
   });
-  // The interactive explorer loads its bundle from a CDN; keep it off the production origin, where a
-  // compromised CDN would run on the session's origin. The OpenAPI document itself stays available everywhere.
-  if (options.services?.config.NODE_ENV !== "production") {
-    api.get("/reference", Scalar({ url: "/api/openapi.json", pageTitle: "agentes.chat API" }));
-  }
+  // Keep the developer shortcut on the same origin.
+  if (options.services?.config.NODE_ENV !== "production") api.get("/reference", (c) => c.redirect("/api/openapi.json"));
 
   const app = new OpenAPIHono();
   app.onError((error, c) => {

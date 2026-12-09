@@ -44,6 +44,12 @@ Fork-only changes that upstream would never take (this file, the sync workflow, 
 
 The server (Lightsail, `/opt/agentes`) keeps its secrets in `.env`; their source of truth is AWS Secrets Manager. When `deploy/fork/agentes-deploy.sh` changes, copy it to `/usr/local/bin/agentes-deploy` on the server.
 
+## Outbound traffic
+
+The EducUp runtime disables usage reports, product analytics, automatic error reports, external problem-report uploads, upstream feedback and desktop update checks. Problem reports can still be copied locally. Feedback is available when the operator sets `FEEDBACK_EMAIL`. The fork serves its own fonts, scripts and preview image. Setup uses the fork's Compose file and a locally built setup package. See [SELF_HOSTING.md](SELF_HOSTING.md#educup-fork) for settings that control functional outbound requests.
+
+The default phone relay still delivers generic alerts to installed official apps. Those alerts open Activity on the named server. Direct FCM and APNs still support full notifications with credentials for the corresponding apps. Direct APNs is required for Live Activities on the fork.
+
 ## Workflows in this fork
 
 Upstream's release, store, benchmark and CLA workflows are disabled here; they need upstream's secrets and accounts. `CI` stays on, so pull requests into `next` (the daily sync included) are checked.

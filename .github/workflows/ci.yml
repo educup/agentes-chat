@@ -37,6 +37,8 @@ permissions:
   contents: read
 
 env:
+  EXPO_NO_TELEMETRY: "1"
+  EAS_NO_TELEMETRY: "1"
   APP_IMAGE: ghcr.io/agentes-chat/agentes
   BACKUP_IMAGE: ghcr.io/agentes-chat/backup
   SPEECH_IMAGE: ghcr.io/agentes-chat/speech

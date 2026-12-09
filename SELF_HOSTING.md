@@ -1,5 +1,13 @@
 # Self-hosting agentes.chat
 
+## EducUp fork
+
+Follow [FORK.md](FORK.md) for deployment and upgrades. The upstream examples below also describe upstream's hosted distribution. For a fresh EducUp install, use the fork's `docker-compose.yml`, build `@agenteschat/setup` from the checkout and pass its entry file with `AGENTES_INSTALL_SETUP` when running the local `install.sh`. The Compose app and backup images are published by EducUp. An operator can pin either image to a specific build.
+
+This build ignores `TELEMETRY`, `ANALYTICS_*`, reporting `SENTRY_*_DSN` settings, `PROBLEM_REPORT_URL` and `FEEDBACK_RELAY` for external reporting. The local telemetry command and report previews are available for inspection. Set `FEEDBACK_EMAIL` and an email sender to receive feedback. Configure `BRAVE_SEARCH_API_KEY` or `SEARXNG_URL` to offer agent search. Link previews still request the URLs posted to a workspace, from the server.
+
+`PUSH_SENDER=auto` keeps generic phone alerts for official apps through the relay when direct credentials are unavailable. When EducUp app credentials are ready, set `PUSH_SENDER=direct` with the matching `FIREBASE_SERVICE_ACCOUNT` and `APNS_KEY`, `APNS_KEY_ID`, `APNS_TEAM_ID` and `APNS_APP_IDS`. To disable all native phone push, set `PUSH_SENDER=off`. Web Push is a separate channel and can be disabled with `WEB_PUSH=off`.
+
 Self-hosting is free and always will be: AGPL-3.0, no license key. agentes.chat Cloud is the paid,
 hosted option. Changing it without publishing your changes, or reselling it under your own brand,
 takes a [commercial license](COMMERCIAL.md).
