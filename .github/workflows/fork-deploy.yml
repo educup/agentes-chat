@@ -1,7 +1,8 @@
 # Fork deploy (FORK.md): deploys one commit of next to EducUp's server (https://chat.educup.io), by hand only.
 # The server's deploy key may run nothing but deploy/fork/agentes-deploy.sh (a forced SSH command), which takes a
-# backup, switches the images and the compose file to that commit, waits for the app to answer and rolls back
-# when it doesn't.
+# backup and a local dump, switches the images and the compose file to that commit, waits for the app to answer
+# and rolls back when it doesn't, restoring the dump when the failed version had migrated the database. A commit
+# whose image knows fewer migrations than the database has is refused unless restore_from_dump is set.
 #
 # Environment `production`: DEPLOY_SSH_KEY (the deploy key's private half), DEPLOY_KNOWN_HOSTS (the server's host
 # key line) and the variable DEPLOY_HOST.
@@ -14,6 +15,11 @@ on:
         description: "Commit of next to deploy (full SHA). Empty: the head of the branch this runs on."
         required: false
         type: string
+      restore_from_dump:
+        description: "Going back past a migration: restore the newest dump on the server that this commit accepts (everything written since is lost; the current database is dumped first)."
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -67,12 +73,17 @@ jobs:
           KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
           HOST: ${{ vars.DEPLOY_HOST }}
           SHA: ${{ steps.commit.outputs.sha }}
+          RESTORE: ${{ inputs.restore_from_dump }}
         run: |
+          request="$SHA"
+          if [ "$RESTORE" = true ]; then
+            request="$SHA --restore-from-dump"
+          fi
           install -m 700 -d ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
           ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes \
-            "ubuntu@$HOST" "$SHA"
+            "ubuntu@$HOST" "$request"
 
       - name: Check it from outside
         env:
