@@ -107,6 +107,7 @@ import {
 } from "./machines";
 import { recordAccountFailure } from "./operator-events";
 import { can, requirePermission } from "./organizations";
+import { canReadPlanQuota, loadPrivatePlanQuotas, type PrivatePlanQuotas } from "./personal-agents/plan-quotas";
 import { firstIn, productEvent } from "./product-events";
 import { runState } from "./run-state";
 import { runnerUpdateWay } from "./runner-update";
@@ -303,9 +304,11 @@ function accountView(
   using: { id: string; name: string }[],
   viewerId: string | null,
   ownerName: string | null,
+  privacy: PrivatePlanQuotas,
   sameAs = row.id,
 ): MachineAccountView {
   const mine = viewerId !== null && row.createdBy === viewerId;
+  const seesQuota = canReadPlanQuota(privacy, { ...row, accountId: row.id, payerId: row.createdBy }, viewerId);
   return {
     id: row.id,
     kind: kindOf(row),
@@ -322,7 +325,7 @@ function accountView(
     mine,
     usedBy: using.map((a) => a.name),
     usedByIds: using.map((a) => a.id),
-    usage: row.usage ?? null,
+    usage: seesQuota ? (row.usage ?? null) : null,
     provider: row.provider,
     keyHint: mine ? row.keyHint : null,
     shared: row.shared,
@@ -370,8 +373,10 @@ export function usageMoved(prev: PlanUsage | null | undefined, next: PlanUsage |
  * The accounts on a machine, both kinds, oldest first, with whose each is and
  * the agents that use it; emails only of the viewer's own. No permission check.
  */
+type AccountReadDeps = Pick<MachineAccountDeps, "db"> & { privatePlanQuotas?: PrivatePlanQuotas };
+
 export async function listMachineAccounts(
-  deps: Pick<MachineAccountDeps, "db">,
+  deps: AccountReadDeps,
   orgId: string,
   machineId: string,
   viewerId: string | null,
@@ -390,7 +395,7 @@ export async function listMachineAccounts(
     .orderBy(machineAccounts.createdAt, machineAccounts.id);
   if (rows.length === 0) return [];
   const ids = rows.map((r) => r.account.id);
-  const [using, people] = await Promise.all([
+  const [using, people, privacy] = await Promise.all([
     deps.db
       .select({ id: agents.id, name: agents.name, accountId: agents.brainAccountId })
       .from(agents)
@@ -402,6 +407,7 @@ export async function listMachineAccounts(
       .from(rightHandBrains)
       .innerJoin(agents, and(eq(agents.orgId, rightHandBrains.orgId), isNotNull(agents.builtin)))
       .where(and(eq(rightHandBrains.orgId, orgId), inArray(rightHandBrains.brainAccountId, ids))),
+    deps.privatePlanQuotas ?? loadPrivatePlanQuotas(deps.db, orgId),
   ]);
   return rows.map(({ account, ownerName }) => {
     const on = [...using, ...people].filter((a) => a.accountId === account.id);
@@ -412,6 +418,7 @@ export async function listMachineAccounts(
       on.filter((a, i) => on.findIndex((b) => b.id === a.id) === i),
       viewerId,
       ownerName,
+      privacy,
       first,
     );
   });
@@ -448,7 +455,7 @@ const orderOfUse = [
  * never moves to (a login for one agent, one signed out) come last, with no place.
  */
 export async function listAccountOrder(
-  deps: Pick<MachineAccountDeps, "db">,
+  deps: AccountReadDeps,
   userId: string,
   orgId: string,
 ): Promise<AccountOrderGroup[]> {
@@ -460,9 +467,11 @@ export async function listAccountOrder(
     .innerJoin(machines, and(eq(machines.id, machineAccounts.machineId), isNull(machines.deletedAt)))
     .where(inOrder(orgId))
     .orderBy(machines.createdAt, machines.id, machineAccounts.kind, sql`${movableRow} desc`, ...orderOfUse);
+  const privacy = deps.privatePlanQuotas ?? (await loadPrivatePlanQuotas(deps.db, orgId));
   const views = new Map<string, MachineAccountView>();
   for (const machineId of new Set(rows.map((r) => r.machineId))) {
-    for (const v of await listMachineAccounts(deps, orgId, machineId, userId)) views.set(v.id, v);
+    for (const v of await listMachineAccounts({ ...deps, privatePlanQuotas: privacy }, orgId, machineId, userId))
+      views.set(v.id, v);
   }
   const groups: AccountOrderGroup[] = [];
   for (const r of rows) {
@@ -550,7 +559,9 @@ export async function moveAccountInOrder(
 
 async function accountViewOf(db: Database, orgId: string, row: MachineAccountRow, viewerId: string) {
   const views = await listMachineAccounts({ db }, orgId, row.machineId, viewerId);
-  return views.find((v) => v.id === row.id) ?? accountView(row, [], viewerId, null);
+  return (
+    views.find((v) => v.id === row.id) ?? accountView(row, [], viewerId, null, await loadPrivatePlanQuotas(db, orgId))
+  );
 }
 
 /**

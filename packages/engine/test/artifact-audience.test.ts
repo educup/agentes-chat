@@ -7,6 +7,7 @@ import {
   deleteArtifact,
   ForbiddenError,
   getArtifact,
+  indexSource,
   listArtifacts,
   listDeletedArtifacts,
   NotFoundError,
@@ -102,9 +103,16 @@ test("delete for good from the trash: contents gone now, out of the trash, no re
   const bia = await addMember(f.db, f.org.id, "member", "bia");
   const caio = await addMember(f.db, f.org.id, "member", "caio");
   const file = await createArtifact(f.artifactDeps, person(bia.id), f.org.id, doc("Velho"));
+  await indexSource(f.context, { orgId: f.org.id, kind: "file", sourceId: file.id });
+  const docs = () => f.db.select().from(schema.searchDocuments).where(eq(schema.searchDocuments.sourceId, file.id));
+  const [oldDoc] = await docs();
+  if (!oldDoc) throw new Error("Missing file in search index");
   // Only from the trash.
   await expect(purgeArtifactNow(f.artifactDeps, bia.id, f.org.id, file.id)).rejects.toBeInstanceOf(NotFoundError);
   await deleteArtifact(f.artifactDeps, bia.id, f.org.id, file.id);
+  expect(await docs()).toEqual([]);
+  // A file trashed by an older server can still have a stale document.
+  await f.db.insert(schema.searchDocuments).values(oldDoc);
   await expect(purgeArtifactNow(f.artifactDeps, caio.id, f.org.id, file.id)).rejects.toBeInstanceOf(ForbiddenError);
   const [version] = await f.db
     .select()
@@ -113,6 +121,7 @@ test("delete for good from the trash: contents gone now, out of the trash, no re
   expect(f.platformBlobs.objects.has(version?.blobKey ?? "")).toBe(true);
 
   await purgeArtifactNow(f.artifactDeps, bia.id, f.org.id, file.id);
+  expect(await docs()).toEqual([]);
   expect(f.platformBlobs.objects.has(version?.blobKey ?? "")).toBe(false);
   expect(
     await f.db.select().from(schema.artifactVersions).where(eq(schema.artifactVersions.artifactId, file.id)),

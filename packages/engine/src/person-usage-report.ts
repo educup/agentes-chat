@@ -15,7 +15,7 @@ import {
   suggestedRaise,
 } from "./person-usage";
 import { apiNano } from "./plan-usage";
-import { billingMonth, monthStartUtc } from "./usage";
+import { billingMonth, monthStartUtc, withPublicBillingRange } from "./usage";
 
 const {
   usageRecords,
@@ -381,8 +381,19 @@ async function requireUsageViewer(db: Database, actorId: string, orgId: string) 
 export async function peopleUsage(db: Database, actorId: string, orgId: string, period: UsagePeriod = {}) {
   await requireUsageViewer(db, actorId, orgId);
   const at = new Date();
-  const since = period.since ?? monthStartUtc(at);
-  const until = period.until ?? at;
+  const range = { since: period.since ?? monthStartUtc(at), until: period.until ?? at };
+  return withPublicBillingRange(db, orgId, range, (tx, effective) =>
+    peopleUsageInRange(tx, actorId, orgId, at, effective),
+  );
+}
+
+async function peopleUsageInRange(
+  db: Database,
+  actorId: string,
+  orgId: string,
+  at: Date,
+  { since, until }: ReturnType<typeof billingMonth>,
+) {
   const [members, groups, counts, months, limits, owned, made, live, privatePeople] = await Promise.all([
     membersOf(db, orgId),
     usageGroups(db, orgId, since, until),
@@ -481,8 +492,22 @@ export async function personUsageDetail(
   const [member] = await membersOf(db, orgId, personId);
   if (!member) throw new NotFoundError("Not a member of this workspace");
   const at = new Date();
-  const since = period.since ?? monthStartUtc(at);
-  const until = period.until ?? at;
+  const range = { since: period.since ?? monthStartUtc(at), until: period.until ?? at };
+  const read = (tx: Database, effective: typeof range) =>
+    personUsageInRange(tx, actorId, orgId, personId, member, money, at, effective);
+  return personId === actorId ? read(db, range) : withPublicBillingRange(db, orgId, range, read, personId);
+}
+
+async function personUsageInRange(
+  db: Database,
+  actorId: string,
+  orgId: string,
+  personId: string,
+  member: Awaited<ReturnType<typeof membersOf>>[number],
+  money: boolean,
+  at: Date,
+  { since, until }: ReturnType<typeof billingMonth>,
+) {
   const limits = await orgPersonLimits(db, orgId);
   const month = (await monthsOf(db, orgId, at, personId)).get(personId);
   const own = personId === actorId;
@@ -700,8 +725,11 @@ const csvCell = (v: string | number) => {
 export async function peopleUsageCsv(db: Database, actorId: string, orgId: string, period: UsagePeriod = {}) {
   await requireUsageViewer(db, actorId, orgId);
   const at = new Date();
-  const since = period.since ?? monthStartUtc(at);
-  const until = period.until ?? at;
+  const range = { since: period.since ?? monthStartUtc(at), until: period.until ?? at };
+  return withPublicBillingRange(db, orgId, range, (tx, effective) => peopleUsageCsvInRange(tx, orgId, effective));
+}
+
+async function peopleUsageCsvInRange(db: Database, orgId: string, { since, until }: ReturnType<typeof billingMonth>) {
   const activityVisible = personalActivityVisibleSql(orgId, sql`${usageRecords.agentId}`, null);
   const rows = rowsOf<{
     person_id: string;

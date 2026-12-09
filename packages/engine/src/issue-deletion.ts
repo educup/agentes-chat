@@ -8,7 +8,7 @@ import { canSee, findVisible, publishToTaskReaders, taskAudienceOf, tiedPeople }
 import { clearIssueNotifications } from "./notifications";
 import { can, requireActiveMembership } from "./organizations";
 import { ACTIVE_RUN_STATUSES } from "./run-inbox";
-import { enqueueIndex } from "./search";
+import { enqueueIndex, removeIndexedSources } from "./search";
 
 const { agentRuns, agentWorks, calendarEvents, channels, issues, wikiLinks } = schema;
 
@@ -98,6 +98,7 @@ export async function deleteIssue(deps: AgentDeletionDeps, userId: string, orgId
       .delete(wikiLinks)
       .where(and(eq(wikiLinks.orgId, orgId), eq(wikiLinks.fromType, "issue"), inArray(wikiLinks.fromId, ids)));
     await tx.delete(issues).where(and(eq(issues.orgId, orgId), inArray(issues.id, ids)));
+    await removeIndexedSources(tx, orgId, "issue", ids);
     for (const id of ids) await enqueueIndex(tx, { orgId, kind: "issue", sourceId: id });
     await recordAudit(tx, {
       orgId,

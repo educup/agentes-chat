@@ -83,6 +83,18 @@ const behaviors: Record<string, Behavior> = {
       [get("usage/plans")]: "orgPlanUsage",
     }),
   },
+  "plan-account-views": {
+    file: server,
+    title: "account and agent views hide personal quota readings across computers",
+    ownerComparison: true,
+    ...coversRoutes({
+      [get("agents")]: "agentBrainLines",
+      [get("agents/{agentId}/brain")]: "getAgentBrain",
+      [get("ai-accounts")]: "aiHubView",
+      [get("ai-accounts/order")]: "listAccountOrder",
+      [get("machines/{machineId}/accounts")]: "getMachineAccounts",
+    }),
+  },
   "operator-audit": {
     ownerComparison: true,
     file: operator,
@@ -121,7 +133,7 @@ const behaviors: Record<string, Behavior> = {
   "person-limit-notices": {
     ownerComparison: true,
     file: server,
-    title: "personal billing limit notices and raise pushes omit agent activity",
+    title: "automatic personal limit notices stay in the inbox and raise pushes omit agent activity",
     covers: ({ surface, entry }) =>
       (surface === "route" && entry === `POST ${app}usage/limits/request`) ||
       (surface === "background-delivery" && ["usage.person_limit", "push.send"].includes(entry)),
@@ -395,6 +407,7 @@ function sensitiveAudience({ surface, entry }: InventoryEntry): string | undefin
     if (entry === `POST ${app}routines/chat-preview`) return "workspace viewer";
     if (entry.startsWith(`GET ${app}`)) {
       const path = entry.slice(`GET ${app}`.length);
+      if (/^(?:ai-accounts(?:\/order)?|machines\/\{machineId\}\/accounts)$/.test(path)) return "plan account viewer";
       if (
         /^(?:audit|export|search|link-preview(?:-thumbnail\/\{messageId\}\/\{imageId\})?|agents|agent-status|ai-status|usage\/(?:report|plans|people(?:\.csv|\/\{userId\})?)|runs(?:\/\{runId\}(?:\/computer-outage)?)?|active-runs|task-manager(?:\/\{runId\}\/steps)?|agents\/\{agentId\}(?:\/(?:usage(?:-queue)?|approval-rules|computer|brain))?|approvals(?:\/\{approvalId\})?|channels\/\{channelId\}\/(?:active-runs|messages|pins)|machines\/(?:outages|\{machineId\}\/queue)|messages\/\{messageId\}\/reactions)$/.test(
           path,

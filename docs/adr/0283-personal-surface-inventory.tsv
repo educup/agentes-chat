@@ -73,7 +73,7 @@ background-delivery	product_analytics.delete	not-personal-reachable	source:cf0d2
 background-delivery	product_analytics.track	not-personal-reachable	source:60ece9f181e6	Delivers product analytics facts.
 background-delivery	proposals.asked	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
 background-delivery	proposals.settle	personal-safe	guard:publishListChanged	publishListChanged is called on this path.
-background-delivery	push.send	personal-safe	test:operator-notifications,person-limit-notices	Executed comparisons verify delivery to the addressed recipient without disclosing personal work.
+background-delivery	push.send	personal-safe	test:operator-notifications,person-limit-notices	Executed comparisons verify private pushes go to their recipient. A manual limit raise sends an administrator push with budget figures only.
 background-delivery	right_hand.decide	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
 background-delivery	right_hand.instruction_conflicts	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
 background-delivery	right_hand.rule_spread	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
@@ -96,7 +96,7 @@ background-delivery	team_watch.check	personal-safe	guard:personalApprovalOwner	p
 background-delivery	team_week.post	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
 background-delivery	team.hello	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
 background-delivery	threads.assess	personal-safe	guard:visibleMessageSql	visibleMessageSql is called on this path.
-background-delivery	usage.person_limit	personal-safe	test:person-limit-notices	A real limit crossing preserves workspace billing and keeps personal work out of administrator notices.
+background-delivery	usage.person_limit	personal-safe	test:person-limit-notices	A real limit crossing produces inbox notices only. The test verifies it queues and sends no push.
 background-delivery	user.files.purge	not-personal-reachable	source:0303442aba9e	Purges deleted account files.
 background-delivery	vault.sync	not-personal-reachable	source:8fa1732c22fc	Delivers an encrypted vault synchronization update.
 background-delivery	voice.transcribe	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
@@ -1659,11 +1659,11 @@ route	GET /api/app/organizations/{orgId}/agent-proposals/{messageId}	personal-sa
 route	GET /api/app/organizations/{orgId}/agent-proxies	not-personal-reachable	source:4d6832f16a85	agent-proxies serves its own account, integration or system resource under its route permissions
 route	GET /api/app/organizations/{orgId}/agent-setup	personal-safe	guard:getMembership	getMembership is called on this path.
 route	GET /api/app/organizations/{orgId}/agent-status	personal-safe	test:agent-status	The tested output boundary applies the owner and other-viewer privacy rules.
-route	GET /api/app/organizations/{orgId}/agents	personal-safe	test:approval-activity,directory-history	The tested output boundary applies the owner and other-viewer privacy rules.
+route	GET /api/app/organizations/{orgId}/agents	personal-safe	test:approval-activity,directory-history,plan-account-views	Executed owner and third-party comparisons protect personal quota readings across computers.
 route	GET /api/app/organizations/{orgId}/agents/{agentId}	personal-safe	test:approval-activity	Exercises owner access and admin refusal for activity details and remembered approval rules.
 route	GET /api/app/organizations/{orgId}/agents/{agentId}/access	personal-safe	guard:canTalkTo	canTalkTo is called on this path.
 route	GET /api/app/organizations/{orgId}/agents/{agentId}/approval-rules	personal-safe	test:approval-activity	Exercises owner access and admin refusal for activity details and remembered approval rules.
-route	GET /api/app/organizations/{orgId}/agents/{agentId}/brain	personal-safe	test:agent-computer	The tested output boundary applies the owner and other-viewer privacy rules.
+route	GET /api/app/organizations/{orgId}/agents/{agentId}/brain	personal-safe	test:agent-computer,plan-account-views	Executed owner and third-party comparisons protect personal quota readings across computers.
 route	GET /api/app/organizations/{orgId}/agents/{agentId}/browser	personal-safe	guard:getMembership	getMembership is called on this path.
 route	GET /api/app/organizations/{orgId}/agents/{agentId}/browser/control	personal-safe	guard:requireBrowserControl	requireBrowserAccess and requireBrowserControl check personal ownership first
 route	GET /api/app/organizations/{orgId}/agents/{agentId}/browser/handoff	personal-safe	guard:requireBrowserAccess	requireBrowserAccess and requireBrowserControl check personal ownership first
@@ -1690,8 +1690,8 @@ route	GET /api/app/organizations/{orgId}/agents/{agentId}/skill-suggestions	pers
 route	GET /api/app/organizations/{orgId}/agents/{agentId}/skills	personal-safe	guard:canTalkTo	canTalkTo is called on this path.
 route	GET /api/app/organizations/{orgId}/agents/{agentId}/usage	personal-safe	test:plan-accounts,usage-reports	The tested output boundary applies the owner and other-viewer privacy rules.
 route	GET /api/app/organizations/{orgId}/agents/{agentId}/usage-queue	personal-safe	test:usage-queues	The tested output boundary applies the owner and other-viewer privacy rules.
-route	GET /api/app/organizations/{orgId}/ai-accounts	personal-safe	guard:getMembership	getMembership is called on this path.
-route	GET /api/app/organizations/{orgId}/ai-accounts/order	personal-safe	guard:getMembership	getMembership is called on this path.
+route	GET /api/app/organizations/{orgId}/ai-accounts	personal-safe	test:plan-account-views	Executed owner and third-party comparisons protect personal quota readings across computers.
+route	GET /api/app/organizations/{orgId}/ai-accounts/order	personal-safe	test:plan-account-views	Executed owner and third-party comparisons protect personal quota readings across computers.
 route	GET /api/app/organizations/{orgId}/ai-status	personal-safe	test:agent-status	The tested output boundary applies the owner and other-viewer privacy rules.
 route	GET /api/app/organizations/{orgId}/approvals	personal-safe	test:owner-approvals	The tested output boundary applies the owner and other-viewer privacy rules.
 route	GET /api/app/organizations/{orgId}/approvals/{approvalId}	personal-safe	test:owner-approvals	The tested output boundary applies the owner and other-viewer privacy rules.
@@ -1797,7 +1797,7 @@ route	GET /api/app/organizations/{orgId}/link-preview-thumbnail/{messageId}/{ima
 route	GET /api/app/organizations/{orgId}/live/presence	personal-safe	guard:requireActiveMembership	requireActiveMembership is called on this path.
 route	GET /api/app/organizations/{orgId}/machines	personal-safe	guard:ownsAgentSql	ownsAgentSql is called on this path.
 route	GET /api/app/organizations/{orgId}/machines/{machineId}/account-logins/{loginId}	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
-route	GET /api/app/organizations/{orgId}/machines/{machineId}/accounts	personal-safe	guard:getMembership	getMembership is called on this path.
+route	GET /api/app/organizations/{orgId}/machines/{machineId}/accounts	personal-safe	test:plan-account-views	Executed owner and third-party comparisons protect personal quota readings across computers.
 route	GET /api/app/organizations/{orgId}/machines/{machineId}/cli-install	personal-safe	guard:getMembership	getMembership is called on this path.
 route	GET /api/app/organizations/{orgId}/machines/{machineId}/queue	personal-safe	test:active-work	The tested output boundary applies the owner and other-viewer privacy rules.
 route	GET /api/app/organizations/{orgId}/machines/host	personal-safe	guard:getMembership	getMembership is called on this path.
