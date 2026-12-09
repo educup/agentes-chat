@@ -1809,7 +1809,10 @@ describe("round 5: held words enter what an AI reads through one door (ADR 0283 
     expect(sorted((await runRow(reader.runId))?.personalAudience ?? [])).toEqual(sorted(finance));
     // A message joining its inbox, by a plain update: the trigger absorbs it the same way.
     const other = await runOf(f.agent.id, f.owner.id, f.general.id, "@dev outra");
-    await f.db.update(schema.agentRuns).set({ pendingMessageIds: [c.id] }).where(eq(schema.agentRuns.id, other.runId));
+    await f.db
+      .update(schema.agentRuns)
+      .set({ pendingMessageIds: [c.id] })
+      .where(eq(schema.agentRuns.id, other.runId));
     expect(sorted((await runRow(other.runId))?.personalAudience ?? [])).toEqual(sorted(finance));
     // A run going on from another carries what it carried.
     const next = await runOf(f.agent.id, f.owner.id, f.general.id, "@dev continue");
