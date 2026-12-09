@@ -975,6 +975,8 @@ export async function insertMessageWithRuns(
   const runThreadSealed = sql`(sr.id = ${ofRunId}::uuid and sr.org_id = ${org}
     and ${confidentialThreadSql(org, sql`sr.thread_root_id`)})`;
   const sealedWords = ofRunId ? inertLinks(body) : body;
+  const storedMeta = { ...input.meta };
+  delete storedMeta.activeDmMentionUserIds;
   const activeDmHandles = JSON.stringify(mentions.length ? renderedMentionHandles(body) : []);
   const rows = rowsOf<RawMessage>(
     await tx.execute(sql`with archived as (
@@ -1233,7 +1235,7 @@ export async function insertMessageWithRuns(
           coalesce((select array_agg(user_id) from (select user_id from mentioned_people
             union select user_id from task_readers_named) mp), '{}'::text[]),
           -- Only this statement says a message mentions everyone.
-          (${JSON.stringify(input.meta ?? {})}::jsonb - 'mentionsEveryone' - 'everyoneAgentIds' - 'everyoneShape')
+          (${JSON.stringify(storedMeta)}::jsonb - 'mentionsEveryone' - 'everyoneAgentIds' - 'everyoneShape')
             || coalesce((select jsonb_build_object('mentionsEveryone', true)
                 || jsonb_strip_nulls(jsonb_build_object('everyoneShape',
                   ${JSON.stringify(input.meta ?? {})}::jsonb -> 'everyoneShape')) from everyone), '{}'::jsonb)
@@ -1244,12 +1246,14 @@ export async function insertMessageWithRuns(
             || coalesce((select jsonb_build_object('answersQuestionId', id) from answered), '{}'::jsonb)
             -- For an agent's background work, answered by its own reply turn: nobody routes it again.
             || coalesce((select jsonb_build_object('forWork', true) from work_thread limit 1), '{}'::jsonb)
-            -- In every DM, replace any supplied IDs with the handles resolved at send time.
+            -- A DM that matched a handle records which matches were active, even if none were.
             || coalesce((select jsonb_build_object('activeDmMentionUserIds', coalesce((
                 select jsonb_agg(om.user_id) from ${schema.organizationMembers} om
                 where om.org_id = ${input.orgId}::uuid and om.user_id in (select user_id from mentioned_people)
                   and ${activeDmHandles}::jsonb ? om.handle
-              ), '[]'::jsonb)) from ${channels} dc where dc.id = ${input.channelId}::uuid and dc.kind = 'dm'), '{}'::jsonb)
+              ), '[]'::jsonb)) from ${channels} dc
+              where dc.id = ${input.channelId}::uuid and dc.kind = 'dm' and exists (select 1 from mentioned_people)),
+              '{}'::jsonb)
             -- For the task's agent, which answers it as in a DM: nobody routes it again.
             || coalesce((select jsonb_build_object('forTask', true) from task_agent
                 where agent_id in (select agent_id from addressed)), '{}'::jsonb)
