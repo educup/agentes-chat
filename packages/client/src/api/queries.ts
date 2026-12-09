@@ -5017,11 +5017,13 @@ export const useActOnTeamWeek = (orgId: string) => {
 };
 
 /** The agent's "Uso" tab: its month by account and day, and the account it thinks with now. */
-export const useAgentPlanUsage = (orgId: string, agentId: string) => {
+/** An agent's month by account. `enabled` off: never asked (someone else's personal agent, ADR 0283 §9). */
+export const useAgentPlanUsage = (orgId: string, agentId: string, enabled = true) => {
   const api = useApi();
   return useQuery({
     queryKey: keys.agentPlanUsage(orgId, agentId),
     queryFn: () => api.agents.planUsage(orgId, agentId),
+    enabled,
   });
 };
 

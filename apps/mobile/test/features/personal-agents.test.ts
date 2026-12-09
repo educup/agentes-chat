@@ -174,6 +174,15 @@ describe("someone else's personal agent's profile", () => {
   });
 });
 
+describe("someone else's personal agent's usage (ADR 0283 §9)", () => {
+  test("its usage screen, reached by its address, asks nothing and says it is its owner's", () => {
+    const screen = readFileSync(join(import.meta.dir, "../../src/features/usage/AgentUsageScreen.tsx"), "utf8");
+    expect(screen).toContain("const parts = personalProfileParts(agent, useMeId());");
+    expect(screen).toContain("useAgentPlanUsage(orgId, agentId, parts.work)");
+    expect(screen).toContain('<EmptyState icon="lock" title={t("errors.personalAgent.ownerOnly")} />');
+  });
+});
+
 describe("Connect an AI's key, for whom the flow is now (ADR 0283 §8)", () => {
   test("the phone checks the agent picked on a plan's page, an unknown address and the save", () => {
     const flow = readFileSync(join(import.meta.dir, "../../src/features/ai/ConnectAi.tsx"), "utf8");

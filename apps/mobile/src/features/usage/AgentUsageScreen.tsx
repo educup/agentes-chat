@@ -25,10 +25,11 @@ import { ScrollView, StyleSheet, View } from "react-native";
 import { LayoutAnimationConfig } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useOrg } from "@/providers/org";
-import { Button, Icon, InfoHint, ProviderLogo, RefreshControl, SkeletonList, Text } from "@/ui";
+import { Button, EmptyState, Icon, InfoHint, ProviderLogo, RefreshControl, SkeletonList, Text } from "@/ui";
+import { personalProfileParts } from "../agents/logic";
 import { openAgentAi } from "../ai/AgentAiScreen";
 import { LoadFailed } from "../shared/FirstUse";
-import { useColors, useDirectory, useOwnsAgent, usePullRefresh } from "../shared/hooks";
+import { useColors, useDirectory, useMeId, useOwnsAgent, usePullRefresh } from "../shared/hooks";
 import { agentLook } from "../shared/logic";
 import { Loaded, PushedHeader } from "../shared/parts";
 import { AccountHead, PlanMeter, PlanModels, Swatch, UsageCard, UsageDays } from "./parts";
@@ -47,8 +48,11 @@ export function AgentUsageScreen({ agentId }: { agentId: string }) {
   const dir = useDirectory();
   const owns = useOwnsAgent();
   const insets = useSafeAreaInsets();
-  const usage = useAgentPlanUsage(orgId, agentId);
   const agent = dir.agentById.get(agentId);
+  // Someone else's personal agent (reached by its address): its usage is its owner's. What a person's agents cost the
+  // workspace is in the usage views, per person, never here (ADR 0283 §9). Nothing is asked until the agent is known.
+  const parts = personalProfileParts(agent, useMeId());
+  const usage = useAgentPlanUsage(orgId, agentId, parts.work);
   const name = agent?.name ?? "";
   // Its owner (or one who holds the role that answers for it, ADR 0085, addendum of 2026-11-21) and who manages it (the
   // server's `canManage`) change what it thinks with, as on its page (the right hand's is each person's own, on its
@@ -71,7 +75,7 @@ export function AgentUsageScreen({ agentId }: { agentId: string }) {
   // A pull asks the plans for their usage again and reads the agent's month again.
   const pull = usePullRefresh(() => {
     void api.machines.refreshAccountUsage(orgId).catch(() => undefined);
-    return usage.refetch();
+    return parts.work ? usage.refetch() : Promise.resolve();
   });
   const data = usage.data;
   // Plan accounts in inks, in the order they come (now first); the API in the agent's own color.
@@ -92,8 +96,12 @@ export function AgentUsageScreen({ agentId }: { agentId: string }) {
       >
         {/* The numbers fade in over the spinner; numbers already here when the screen opens just show. */}
         <LayoutAnimationConfig skipEntering>
-          {usage.isLoading ? <SkeletonList rows={3} /> : null}
-          {!usage.isLoading && !data ? <LoadFailed onRetry={() => void usage.refetch()} /> : null}
+          {parts.forget ? (
+            <EmptyState icon="lock" title={t("errors.personalAgent.ownerOnly")} />
+          ) : !parts.work || usage.isLoading ? (
+            <SkeletonList rows={3} />
+          ) : null}
+          {parts.work && !usage.isLoading && !data ? <LoadFailed onRetry={() => void usage.refetch()} /> : null}
           {data ? (
             <Loaded>
               <View style={styles.stack}>
