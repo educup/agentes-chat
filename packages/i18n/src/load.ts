@@ -1,4 +1,4 @@
-import { brandLocale } from "./brand";
+import { brandLocale } from "./brand-locale";
 import type { AppLocale } from "./locale";
 import type { LocaleStrings } from "./plurals";
 

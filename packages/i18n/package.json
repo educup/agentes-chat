@@ -12,6 +12,7 @@
     "./locale": "./src/locale.ts",
     "./everyone": "./src/everyone.ts",
     "./brand": "./src/brand.ts",
+    "./brand-locale": "./src/brand-locale.ts",
     "./vilin": "./src/vilin.ts",
     "./load": "./src/load.ts",
     "./format": "./src/format.ts",
