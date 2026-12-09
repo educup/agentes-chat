@@ -13,13 +13,16 @@ import {
   FOLLOW_UP_JOB,
   FOLLOW_UP_TOOL,
   grantScopes,
+  insertMessage,
   openDm,
   routineRoomKey,
   runAuthority,
   runRoutineNow,
+  takeOverRoutine,
   updateRoutine,
 } from "../src";
-import { type Fixture, setup } from "./fixtures";
+import { buildRunContext } from "../src/context";
+import { addMember, type Fixture, setup } from "./fixtures";
 import {
   agentRunRow,
   briefs,
@@ -123,6 +126,66 @@ test("a routine retargeted from a DM to a channel replays neither private action
   expect(prompt).toContain(`(agent run ${previousRun.id}): create_issue (ok)`);
   expect(prompt).not.toContain(title);
   expect(prompt).not.toContain(record);
+});
+
+test("a queued routine no longer reads the former creator's DM after takeover", async () => {
+  f = await setup();
+  const { db, org, agent, owner } = f;
+  const creator = await addMember(db, org.id, "admin", "Sasha");
+  const routine = await channelRoutine(f, { target: { type: "dm" } }, creator.id);
+  const queued = await fire(f, routine.id, new Date());
+  const run = await agentRunRow(f, queued.agentRunId);
+  const dm = await openDm(db, creator.id, org.id, { agentId: agent.id });
+  const privateText = "My private report notes";
+  await insertMessage(db, {
+    orgId: org.id,
+    channelId: dm.id,
+    author: { type: "person", userId: creator.id },
+    body: privateText,
+  });
+  const prompt = async () =>
+    systemText((await buildRunContext(db, run, agent, { maxMessages: 20, routine: true })).system);
+  expect(run.status).toBe("queued");
+  expect(await prompt()).toContain(privateText);
+  await takeOverRoutine(routineDeps(f), owner.id, org.id, routine.id);
+  expect(await prompt()).not.toContain(privateText);
+});
+
+test("the routine continuation checker receives only the prior report it can still read", async () => {
+  const blocker = "The monitoring account needs a new sign-in.";
+  let report = true;
+  const evidence: unknown[] = [];
+  f = await setup({
+    handOff: true,
+    judge: (kind, question, state) => {
+      if (kind !== "follow_through" || question !== "verdict") return undefined;
+      evidence.push(state.previous_report);
+      return "done";
+    },
+    reply: (req) =>
+      report && !seen(req).includes('"type":"tool_result"')
+        ? { chunks: [], toolUses: [{ name: "hand_off", input: { message: blocker } }] }
+        : { chunks: [report ? "Report delivered." : "The same blocker still stands."] },
+  });
+  const routine = await channelRoutine(f, { target: { type: "dm" } });
+  const execute = async () => {
+    const firing = await fire(f, routine.id, new Date(), "schedule");
+    await executeRun(f.jobDeps, (await agentRunRow(f, firing.agentRunId)).id, { finalAttempt: true });
+    return routineRunRow(f, firing.id);
+  };
+  const previous = await execute();
+  if (!previous.messageId) throw new Error("a report was not posted");
+  report = false;
+  const current = await execute();
+  expect(current.status).toBe("silent");
+  expect(evidence.at(-1)).toMatchObject({
+    routineRunId: previous.id,
+    messageId: previous.messageId,
+    text: expect.stringContaining(blocker),
+  });
+  await f.db.update(schema.messages).set({ deletedAt: new Date() }).where(eq(schema.messages.id, previous.messageId));
+  await execute();
+  expect(evidence.at(-1)).toBeUndefined();
 });
 
 test("a routine fires in its own room: the brief by its creator, the agent alone, nothing in the conversation", async () => {

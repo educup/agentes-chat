@@ -207,6 +207,7 @@ import {
   conversationText,
   getChannelCached,
   isComputerTurnBlock,
+  previousRoutineReport,
   restatesReaction,
   sessionPartsKey,
   stableFirst,
@@ -6957,7 +6958,11 @@ async function executeRunInner(
           prepare: () => void judging.gather().catch(() => {}),
           verdict: checker
             ? async () => {
-                const [gathered, personal] = await Promise.all([judging.gather(), isPersonalWorkspace(db, run.orgId)]);
+                const [gathered, personal, previousReport] = await Promise.all([
+                  judging.gather(),
+                  isPersonalWorkspace(db, run.orgId),
+                  previousRoutineReport(db, run, routineBriefOf(triggerMessage?.meta)),
+                ]);
                 return continuationVerdict(checker, {
                   orgId: run.orgId,
                   agentId: run.agentId,
@@ -6966,6 +6971,7 @@ async function executeRunInner(
                   reply: record,
                   ...gathered,
                   runKind: "routine",
+                  previousReport,
                   personal,
                   onLearn: (signal) => {
                     learned = signal;

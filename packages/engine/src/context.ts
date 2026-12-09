@@ -7,6 +7,7 @@ import {
   eq,
   inArray,
   isNull,
+  lte,
   ne,
   notInArray,
   or,
@@ -21,7 +22,7 @@ import { agentStyleLine, isAgentStyle } from "./agent-style";
 import type { Agent } from "./agents";
 import { readerOf, readerOfMessage } from "./agents-dm-reads";
 import type { AiStatusDeps } from "./ai-status";
-import { findsAgent, NO_PERSON, speakerFor, viaAgent } from "./audience";
+import { audienceSql, findsAgent, NO_PERSON, speakerFor, viaAgent } from "./audience";
 import { runAuthority, UUID } from "./authority";
 import { type BlockSpecReader, blockStateNotes } from "./block-state";
 import { isSandboxedBrain } from "./brains/types";
@@ -101,6 +102,7 @@ import { inChannelRun } from "./run-scope";
 import { type AgentRun, replyThreadOf } from "./runs";
 import { SITE_SECRET_TTL_TEXT, secretStillHeld } from "./secrets";
 import { type VoiceStatus, voiceStatusText } from "./speech-settings";
+import { accountInUse } from "./standing";
 import { stretchCardOf } from "./stretch";
 import {
   SEND_VIEW_LINK_TOOL,
@@ -2006,10 +2008,9 @@ async function routineContext(
     }
   }
   const dueAt = new Date(brief.dueAt);
-  const [creator, place, said, prepared] = await Promise.all([
+  const [creator, destination, prepared] = await Promise.all([
     brief.creatorUserId ? userNameOf(db, brief.creatorUserId) : Promise.resolve(null),
-    placeOf(db, run.orgId, brief.deliverTo),
-    saidThere(db, run.orgId, agent.id, brief.deliverTo, trigger.id, now),
+    given ? reportDestination(db, run, given, trigger.id, now) : null,
     // What `schedule_action` prepared for this run's slot, still to do.
     Number.isNaN(dueAt.getTime()) || !UUID.test(routineId)
       ? Promise.resolve([])
@@ -2028,6 +2029,7 @@ async function routineContext(
           )
           .orderBy(approvals.createdAt),
   ]);
+  const { place, said } = destination ?? { place: "the routine's configured destination", said: [] };
   const listed = (status: "approved" | "other") =>
     prepared
       .filter((p) => (p.status === "approved") === (status === "approved"))
@@ -2160,6 +2162,81 @@ async function placeOf(db: Database, orgId: string, to: RoutineBrief["deliverTo"
   return to.threadId ? `a thread in ${where}` : where;
 }
 
+/** The saved firing and live routine must still name the same authorized report destination. */
+function routineReportAccess(run: AgentRun, brief: RoutineBrief) {
+  const creator = brief.creatorUserId;
+  const { channelId, threadId } = brief.deliverTo;
+  if (!creator || brief.widget || !UUID.test(brief.routineId) || !UUID.test(channelId)) return sql`false`;
+  const user = sql`${creator}::text`;
+  return sql`exists (
+    select 1 from ${routines} r
+    join ${channels} c on c.org_id = r.org_id and c.id = ${channelId}::uuid and c.archived_at is null
+    join ${agents} a on a.org_id = r.org_id and a.id = r.agent_id and a.archived_at is null and a.deleted_at is null
+    join ${schema.organizationMembers} om on om.org_id = r.org_id and om.user_id = ${user}
+    join ${users} on ${users.id} = om.user_id
+    where r.org_id = ${run.orgId}::uuid and r.id = ${brief.routineId}::uuid
+      and r.deleted_at is null and r.created_by_user_id = ${user} and a.id = ${run.agentId}::uuid
+      and ${accountInUse} and ${audienceSql("a", user, { channelId: sql`c.id` })}
+      and ${channelReaderSql(sql`c.id`, user)}
+      and exists (select 1 from ${channelMembers} ac where ac.org_id = r.org_id and ac.channel_id = c.id and ac.agent_id = a.id)
+      and (
+        (r.target->>'type' = ${brief.toDrive ? "artifact" : "dm"} and ${threadId === null}::boolean
+          and c.kind = 'dm' and c.dm_key = ${personAgentDmKey(creator, run.agentId)})
+        or (not ${brief.toDrive === true}::boolean and r.target->>'channelId' = c.id::text
+          and ((r.target->>'type' = 'channel' and ${threadId === null}::boolean)
+            or (r.target->>'type' = 'conversation' and (r.target->>'threadId') is not distinct from ${threadId}::text
+              and coalesce(r.target->>'reminder', 'false') = 'false')))
+      )
+  )`;
+}
+
+async function reportDestination(db: Database, run: AgentRun, brief: RoutineBrief, triggerId: string, now: Date) {
+  if (!UUID.test(brief.deliverTo.channelId)) return null;
+  const access = routineReportAccess(run, brief);
+  const [channel] = await db
+    .select({ id: channels.id })
+    .from(channels)
+    .where(and(eq(channels.id, brief.deliverTo.channelId), access));
+  if (!channel) return null;
+  const [place, said] = await Promise.all([
+    placeOf(db, run.orgId, brief.deliverTo),
+    saidThere(db, run.orgId, run.agentId, brief.deliverTo, triggerId, now, access),
+  ]);
+  return { place, said };
+}
+
+/** An actual prior report in the destination the current run can still read. */
+export async function previousRoutineReport(db: Database, run: AgentRun, brief: RoutineBrief | null) {
+  if (!brief || !UUID.test(brief.routineRunId)) return undefined;
+  const { channelId, threadId } = brief.deliverTo;
+  if (!UUID.test(channelId) || !UUID.test(brief.routineId)) return undefined;
+  const [report] = await db
+    .select({ routineRunId: routineRuns.id, messageId: messages.id, text: messages.body })
+    .from(routineRuns)
+    .innerJoin(messages, and(eq(messages.orgId, routineRuns.orgId), eq(messages.id, routineRuns.messageId)))
+    .where(
+      and(
+        eq(routineRuns.orgId, run.orgId),
+        eq(routineRuns.routineId, brief.routineId),
+        ne(routineRuns.id, brief.routineRunId),
+        eq(routineRuns.status, "reported"),
+        lte(routineRuns.createdAt, run.createdAt),
+        eq(messages.authorAgentId, run.agentId),
+        eq(messages.channelId, channelId),
+        threadId ? eq(messages.threadId, threadId) : isNull(messages.threadId),
+        lte(messages.createdAt, run.createdAt),
+        or(isNull(messages.editedAt), lte(messages.editedAt, run.createdAt)),
+        isNull(messages.deletedAt),
+        sql`coalesce(${messages.meta}->>'confidential', '') <> 'true'`,
+        sql`${messages.meta}->'routine'->>'id' = ${brief.routineId}`,
+        routineReportAccess(run, brief),
+      ),
+    )
+    .orderBy(desc(routineRuns.createdAt))
+    .limit(1);
+  return report;
+}
+
 /**
  * The last messages where a routine reports, oldest first, one line each: what people (and the agent)
  * already said there. Notices and routine triggers are left out: they are nobody's words.
@@ -2171,6 +2248,7 @@ async function saidThere(
   to: RoutineBrief["deliverTo"],
   triggerId: string,
   now: Date,
+  access: SQL,
 ) {
   const rows = await db
     .select({
@@ -2193,12 +2271,13 @@ async function saidThere(
         to.threadId ? or(eq(messages.threadId, to.threadId), eq(messages.id, to.threadId)) : isNull(messages.threadId),
         isNull(messages.deletedAt),
         ne(messages.id, triggerId),
+        access,
       ),
     )
     .orderBy(desc(messages.createdAt), desc(messages.id))
     .limit(ROUTINE_DELIVER_HISTORY * 2);
   return rows
-    .filter((m) => !m.meta.notice && m.meta.background !== true && !routineBriefOf(m.meta))
+    .filter((m) => !m.meta.notice && !isConfidential(m.meta) && m.meta.background !== true && !routineBriefOf(m.meta))
     .slice(0, ROUTINE_DELIVER_HISTORY)
     .reverse()
     .map((m) => {
