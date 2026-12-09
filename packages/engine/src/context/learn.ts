@@ -506,7 +506,7 @@ export async function learnRun(
     .where(and(eq(agentRuns.orgId, input.orgId), eq(agentRuns.id, input.runId)));
   if (!run) return { ...out, skipped: "missing" };
   if (run.contextRedactedAt) return { ...out, skipped: "deleted" };
-  if (run.contextMessageIds?.length) {
+  if (run.contextMessageIds?.length || run.contextOverflowChannels !== null) {
     const [redacted] = await db
       .select({ id: agentRuns.id })
       .from(agentRuns)

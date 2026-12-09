@@ -712,10 +712,11 @@ async function storeNotification(deps: NotificationDeps, input: NotifyInput, use
     let label = input.source.label;
     if (root && !root.deletedAt && !isConfidential(root.meta)) {
       const [thread] = await tx
-        .select({ title: threads.title })
+        .select({ title: threads.title, titleAuto: threads.titleAuto })
         .from(threads)
         .where(and(eq(threads.orgId, input.orgId), eq(threads.rootMessageId, root.id)));
-      label = thread?.title || notificationSnippet(readableBody(root.body, root.meta), 80) || label;
+      const title = root.meta.quotesRedacted && thread?.titleAuto ? null : thread?.title;
+      label = title || notificationSnippet(readableBody(root.body, root.meta), 80) || label;
     }
     // Some producers attach a message for navigation without a revision. If its quoted text changed, derive the
     // snippet from the locked row instead of allowing a delayed producer to bring back the older copy.

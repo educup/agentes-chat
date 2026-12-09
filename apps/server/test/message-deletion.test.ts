@@ -10,6 +10,7 @@ import {
   listMessages,
   notify,
   recordRunMessageSources,
+  recordToolMessageSources,
   transitionRun,
 } from "@agenteschat/engine";
 import { browser, createTestServer, joinByInvitation, seedOrg, signUp, type TestServer } from "./harness";
@@ -183,19 +184,56 @@ test("only recorded sources redact ended history and live runs retain their sess
   const legacy = await make({ channelId, contextMessageIds: null });
   await recordRunMessageSources(t.db, { orgId, runId: done.id }, [first.id, first.id]);
   await t.db.insert(schema.agentScopes).values({ orgId, agentId, scope: "context:read" }).onConflictDoNothing();
-  const toolRead = await t.engine.tools.invoke(
-    {
-      db: t.db,
-      orgId,
-      agentId,
-      runId: active.id,
-      channelId: elsewhere.id,
-      threadRootId: active.threadRootId,
-      triggerMessageId: active.triggerMessageId,
-    },
-    { toolUseId: "cross-channel", name: "expand", input: { item_id: second.id } },
-  );
-  expect(toolRead).toMatchObject({ type: "result", output: { content: "second removed source" } });
+  const quoting = (await (
+    await owner(`${base}/channels/${channelId}/messages`, {
+      json: {
+        body: "> second removed source\nA surviving message",
+        quotes: [{ text: "second removed source", messageId: second.id, line: 0 }],
+      },
+    })
+  ).json()) as { id: string };
+  const toolContext = {
+    db: t.db,
+    orgId,
+    agentId,
+    runId: active.id,
+    channelId: elsewhere.id,
+    threadRootId: active.threadRootId,
+    triggerMessageId: active.triggerMessageId,
+  };
+  const [expanded, conversation] = await Promise.all([
+    t.engine.tools.invoke(toolContext, {
+      toolUseId: "cross-channel-expand",
+      name: "expand",
+      input: { item_id: quoting.id },
+    }),
+    t.engine.tools.invoke(toolContext, {
+      toolUseId: "cross-channel-read",
+      name: "read_conversation",
+      input: { channel: "general", limit: 1 },
+    }),
+  ]);
+  for (const result of [expanded, conversation]) {
+    expect(result).toMatchObject({
+      type: "result",
+      output: {
+        content: expect.stringContaining("second removed source"),
+        messageSourceIds: expect.arrayContaining([quoting.id, second.id]),
+      },
+    });
+  }
+  const detail = await owner(`${base}/runs/${active.id}`);
+  expect(detail.status).toBe(200);
+  const detailJson = await detail.json();
+  expect(detailJson).toMatchObject({
+    steps: expect.arrayContaining([
+      expect.objectContaining({
+        kind: "tool_result",
+        data: expect.objectContaining({ toolUseId: "cross-channel-read" }),
+      }),
+    ]),
+  });
+  expect(JSON.stringify(detailJson)).not.toContain("messageSourceIds");
   await recordRunMessageSources(t.db, { orgId, runId: legacy.id }, [first.id]);
   await addRunStep(t.db, done, "tool_call", { name: "read_conversation", input: { secret } });
   await addRunStep(t.db, active, "tool_result", { name: "read_conversation", content: secret });
@@ -240,7 +278,7 @@ test("only recorded sources redact ended history and live runs retain their sess
   await remove(second.id);
   expect(await read(active.id)).toMatchObject({
     status: "running",
-    contextMessageIds: [second.id],
+    contextMessageIds: expect.arrayContaining([quoting.id, second.id]),
     contextRedactedAt: null,
     transcript: { messages: [secret] },
     brainSessionId: "session",
@@ -257,6 +295,71 @@ test("only recorded sources redact ended history and live runs retain their sess
   expect(JSON.stringify(steps)).not.toContain(secret);
   expect(await t.db.select().from(schema.contextItems).where(eq(schema.contextItems.id, item.id))).toEqual([]);
   expect((await learnRun(t.engine.context, { orgId, runId: done.id })).skipped).toBe("deleted");
+});
+
+test("provenance batches the append, caps exact IDs and redacts overflow only in source conversations", async () => {
+  const owner = browser(t);
+  await signUp(owner, "owner@example.com");
+  const { orgId, channelId, agentId } = await seedOrg(owner);
+  const base = `/api/app/organizations/${orgId}`;
+  const channel = async (name: string) =>
+    (await (await owner(`${base}/channels`, { json: { name } })).json()) as { id: string };
+  const source = await channel("read-during-run");
+  const unrelated = await channel("unrelated-conversation");
+  const personId = await userId(owner);
+  const send = (place: string) =>
+    insertMessage(t.db, {
+      orgId,
+      channelId: place,
+      author: { type: "person", userId: personId },
+      body: "source text",
+    });
+  const trigger = await send(channelId);
+  const omitted = await send(source.id);
+  const unseen = await send(unrelated.id);
+  const [run] = await t.db
+    .insert(schema.agentRuns)
+    .values({
+      orgId,
+      channelId,
+      agentId,
+      triggerMessageId: trigger.id,
+      threadRootId: trigger.id,
+      trigger: "mention",
+      hop: 0,
+      status: "running",
+      transcript: { messages: ["prior context"] },
+    })
+    .returning();
+  if (!run) throw new Error("expected a run");
+  const ids = rowsOf<{ id: string }>(
+    await t.db.execute(sql`
+    insert into messages (id, org_id, channel_id, author_type, author_user_id, body)
+    select gen_random_uuid(), ${orgId}::uuid, ${channelId}::uuid, 'person', ${personId}, 'history'
+    from generate_series(1, 1999) returning id
+  `),
+  ).map((row) => row.id);
+  const ref = { orgId, runId: run.id };
+  await recordRunMessageSources(t.db, ref, ids);
+  const first = recordToolMessageSources(t.db, ref, [trigger.id, trigger.id]);
+  const second = recordToolMessageSources(t.db, ref, [omitted.id]);
+  expect(first).toBe(second);
+  await Promise.all([first, second]);
+  const read = async () => (await t.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, run.id)))[0];
+  expect(await read()).toMatchObject({
+    contextMessageIds: [...ids, trigger.id],
+    contextOverflowChannels: expect.arrayContaining([channelId, source.id]),
+    contextRedactedAt: null,
+  });
+  await transitionRun(t.db, run.id, "running", "done");
+  const remove = async (id: string) => {
+    expect((await owner(`${base}/messages/${id}`, { method: "DELETE" })).status).toBe(200);
+    await cleanDeletedMessage({ db: t.db }, orgId, { id, files: [] });
+  };
+  await remove(unseen.id);
+  expect((await read())?.contextRedactedAt).toBeNull();
+  await remove(omitted.id);
+  expect(await read()).toMatchObject({ contextRedactedAt: expect.any(Date), transcript: null });
 });
 
 // The embedded database serves one connection, so run the lock regression on PostgreSQL.
@@ -327,14 +430,14 @@ test("surviving inbox rows lose labels from a deleted root and late writes canno
   const { orgId, channelId } = await seedOrg(owner);
   const personId = await userId(owner);
   const base = `/api/app/organizations/${orgId}`;
-  const post = async (body: string, threadId?: string, quote = false) =>
+  const post = async (body: string, threadId?: string, quoteSource?: string) =>
     (await (
       await owner(`${base}/channels/${channelId}/messages`, {
         json: {
           body,
           threadId,
           replyTo: threadId,
-          ...(quote ? { quotes: [{ text: "private inbox label", messageId: threadId }] } : {}),
+          ...(quoteSource ? { quotes: [{ text: "private inbox label", messageId: quoteSource }] } : {}),
         },
       })
     ).json()) as {
@@ -342,7 +445,9 @@ test("surviving inbox rows lose labels from a deleted root and late writes canno
     };
   const root = await post("private inbox label");
   const reply = await post("a visible reply", root.id);
-  const quoting = await post("> private inbox label\nA separate reply", root.id, true);
+  const quoting = await post("> private inbox label\nA separate reply", root.id, root.id);
+  const quotingRoot = await post("> private inbox label", undefined, root.id);
+  const underQuote = await post("reply under the quoting root", quotingRoot.id);
   const deps = { db: t.db, pubsub: t.adapters.pubsub };
   const input = {
     orgId,
@@ -353,6 +458,13 @@ test("surviving inbox rows lose labels from a deleted root and late writes canno
     latest: { text: "a visible reply" },
   };
   expect((await notify(deps, input))[0]?.source.label).toBe("private inbox label");
+  const citingLabel = {
+    ...input,
+    groupKey: "quoting-root-label",
+    source: { ...input.source, threadId: quotingRoot.id, messageId: underQuote.id, labelMessageId: quotingRoot.id },
+  };
+  const [citingNotice] = await notify(deps, citingLabel);
+  expect(citingNotice?.source.label).toBe("private inbox label");
   const taskNotice = {
     ...input,
     kind: "issue_comment" as const,
@@ -366,6 +478,13 @@ test("surviving inbox rows lose labels from a deleted root and late writes canno
   expect(rows).toHaveLength(1);
   expect(rows[0]?.source.label).toBeUndefined();
   expect(rows[0]?.latest.text).toBe("a visible reply");
+  const [revisedLabel] = await t.db
+    .select()
+    .from(schema.notifications)
+    .where(eq(schema.notifications.groupKey, citingLabel.groupKey));
+  expect(revisedLabel?.id).toBe(citingNotice?.id);
+  expect(revisedLabel?.source.label).toBeUndefined();
+  expect((await notify(deps, { ...citingLabel, groupKey: "late-quoted-root" }))[0]?.source.label).toBe("general");
   const [survivor] = await t.db
     .select()
     .from(schema.notifications)

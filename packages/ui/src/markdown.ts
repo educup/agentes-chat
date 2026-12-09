@@ -11,7 +11,7 @@ export const quoteLines = (passage: string) =>
 export function locateQuotedPassages<T extends { text: string; line?: number }>(
   body: string,
   quotes: readonly T[],
-  allowMoved = false,
+  mode: "stored" | "unique" = "stored",
 ): T[] {
   if (!quotes.length) return [];
   const lines = body.replace(/\r\n?/g, "\n").trim().split("\n");
@@ -33,15 +33,19 @@ export function locateQuotedPassages<T extends { text: string; line?: number }>(
     const matches = (start: number) =>
       parts.every((part, i) => {
         const at = start + i;
-        return quoted[at] !== undefined && quoted[at]?.trimEnd() === part.trimEnd() && !taken.has(at);
+        return quoted[at] !== undefined && quoted[at]?.trimEnd() === part.trimEnd();
       });
-    const line =
-      quote.line !== undefined && matches(quote.line)
-        ? quote.line
-        : quote.line !== undefined && !allowMoved
-          ? -1
-          : quoted.findIndex((_line, i) => matches(i));
-    if (line < 0 || !quote.text.trim()) continue;
+    const free = (start: number) => parts.every((_part, i) => !taken.has(start + i));
+    let line: number;
+    if (mode === "unique") {
+      // When the draft changed, identical text at the old position is no longer proof of origin.
+      line = quoted.findIndex((_line, i) => matches(i));
+      if (line < 0 || !free(line) || quoted.some((_line, i) => i > line && matches(i))) continue;
+    } else {
+      line = quote.line ?? quoted.findIndex((_line, i) => free(i) && matches(i));
+      if (line < 0 || !free(line) || !matches(line)) continue;
+    }
+    if (!quote.text.trim()) continue;
     for (let i = 0; i < parts.length; i++) taken.add(line + i);
     located.set(quote, { ...quote, line });
   }

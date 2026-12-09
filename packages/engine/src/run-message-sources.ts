@@ -1,36 +1,128 @@
-import { and, type Database, type Executor, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
+import { and, type Database, type Executor, eq, inArray, isNull, or, type SQL, schema, sql } from "@agenteschat/db";
 import { UUID } from "./authority";
 import { enqueueBatch } from "./outbox";
 
 const { agentRuns, contextItems, contextProposals, messages, searchDocuments } = schema;
 const REDACTION_BATCH = 64;
+const MAX_MESSAGE_SOURCES = 2_000;
+const MAX_OVERFLOW_CHANNELS = 64;
+const TERMINAL = ["done", "failed", "canceled"] as const;
 
-export const runHasDeletedMessage = sql<boolean>`run_context_has_deleted_message(${agentRuns.orgId}, ${agentRuns.contextMessageIds})`;
+export const overflowHasDeletedMessage = (org: SQL, channels: SQL, created: SQL, finished: SQL) =>
+  sql<boolean>`run_context_has_overflow_deletion(${org}, ${channels}, ${created}, ${finished})`;
+const runOverflowHasDeletion = overflowHasDeletedMessage(
+  sql`${agentRuns.orgId}`,
+  sql`${agentRuns.contextOverflowChannels}`,
+  sql`${agentRuns.createdAt}`,
+  sql`${agentRuns.finishedAt}`,
+);
 
-/** A run's compact set of received message IDs, regardless of the conversation they came from. */
-export async function recordRunMessageSources(
-  db: Executor,
-  run: { orgId: string; runId: string },
-  ids: readonly string[],
-) {
+export const runHasDeletedMessage = sql<boolean>`(run_context_has_deleted_message(${agentRuns.orgId}, ${agentRuns.contextMessageIds}) or ${runOverflowHasDeletion})`;
+
+type RunRef = { orgId: string; runId: string };
+
+async function overflowChannels(db: Executor, orgId: string, known: string[], ids: string[]) {
+  if (!known.length) return [];
+  const rows = await db
+    .select({ id: messages.id, channelId: messages.channelId })
+    .from(messages)
+    .where(and(eq(messages.orgId, orgId), inArray(messages.id, ids)));
+  const channels = [...new Set([...known, ...rows.map((row) => row.channelId)])];
+  // A missing source or unusually wide run makes the safe fallback the workspace.
+  return new Set(rows.map((row) => row.id)).size < ids.length || channels.length > MAX_OVERFLOW_CHANNELS
+    ? []
+    : channels;
+}
+
+/** Append only novel IDs, serializing the cap and concurrent writers on the run row. */
+export async function recordRunMessageSources(db: Executor, run: RunRef, ids: readonly string[]) {
   if (!UUID.test(run.runId)) return;
-  const sources = [...new Set(ids.filter((id) => UUID.test(id)))];
-  if (!sources.length) return;
-  const incoming = sql`${`{${sources.join(",")}}`}::uuid[]`;
-  const [updated] = await db
+  const incoming = [...new Set(ids.filter((id) => UUID.test(id)).map((id) => id.toLowerCase()))];
+  if (!incoming.length) return;
+  const key = and(eq(agentRuns.orgId, run.orgId), eq(agentRuns.id, run.runId));
+  await db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({
+        exact: agentRuns.contextMessageIds,
+        overflow: agentRuns.contextOverflowChannels,
+        channelId: agentRuns.channelId,
+        status: agentRuns.status,
+        redacted: agentRuns.contextRedactedAt,
+      })
+      .from(agentRuns)
+      .where(key)
+      .for("no key update");
+    if (!row?.exact || row.redacted || row.overflow?.length === 0) return;
+    const known = new Set(row.exact);
+    const novel = incoming.filter((id) => !known.has(id));
+    if (!novel.length) return;
+    const remaining = Math.max(0, MAX_MESSAGE_SOURCES - known.size);
+    const append = novel.slice(0, remaining);
+    const omitted = novel.slice(remaining);
+    const overflow = omitted.length
+      ? await overflowChannels(
+          tx,
+          run.orgId,
+          row.overflow ?? [row.channelId],
+          row.overflow ? omitted : [...known, ...novel],
+        )
+      : row.overflow;
+    if (!append.length && overflow?.length === row.overflow?.length) return;
+    const [updated] = await tx
+      .update(agentRuns)
+      .set({
+        ...(append.length
+          ? { contextMessageIds: sql`${agentRuns.contextMessageIds} || ${`{${append.join(",")}}`}::uuid[]` }
+          : {}),
+        contextOverflowChannels: overflow,
+      })
+      .where(key)
+      .returning({ redactedAt: agentRuns.contextRedactedAt });
+    if (TERMINAL.some((status) => status === row.status)) {
+      const redacted = !updated?.redactedAt && overflow !== null ? await redactOverflowedRun(tx, run.runId) : null;
+      if (updated?.redactedAt || redacted) await pruneRedactedRunMemory(tx, run.orgId, [run.runId]);
+    }
+  });
+}
+
+type SourceBatch = { ids: Set<string>; done: Promise<void> };
+const pendingToolSources = new WeakMap<Executor, Map<string, SourceBatch>>();
+
+/** Concurrent tool results share a write, while every caller waits for its provenance before seeing the result. */
+export function recordToolMessageSources(db: Executor, run: RunRef, ids: string[]) {
+  const pending = pendingToolSources.get(db) ?? new Map<string, SourceBatch>();
+  pendingToolSources.set(db, pending);
+  const key = `${run.orgId}:${run.runId}`;
+  let batch = pending.get(key);
+  if (!batch) {
+    const { promise, resolve, reject } = Promise.withResolvers<void>();
+    const sources = new Set<string>();
+    batch = { ids: sources, done: promise };
+    pending.set(key, batch);
+    setTimeout(() => {
+      pending.delete(key);
+      void recordRunMessageSources(db, run, [...sources]).then(resolve, reject);
+    }, 5);
+  }
+  for (const id of ids) batch.ids.add(id);
+  return batch.done;
+}
+
+/** Recheck with a fresh snapshot after the terminal write, in case deletion committed during the transition. */
+export async function redactOverflowedRun(db: Executor, runId: string) {
+  const [run] = await db
     .update(agentRuns)
-    .set({
-      contextMessageIds: sql`array(select distinct id from unnest(${agentRuns.contextMessageIds} || ${incoming}) as id)`,
-    })
+    .set({ contextRedactedAt: new Date() })
     .where(
       and(
-        eq(agentRuns.orgId, run.orgId),
-        eq(agentRuns.id, run.runId),
-        sql`not (${agentRuns.contextMessageIds} @> ${incoming})`,
+        eq(agentRuns.id, runId),
+        isNull(agentRuns.contextRedactedAt),
+        inArray(agentRuns.status, TERMINAL),
+        runOverflowHasDeletion,
       ),
     )
-    .returning({ redactedAt: agentRuns.contextRedactedAt });
-  if (updated?.redactedAt) await pruneRedactedRunMemory(db, run.orgId, [run.runId]);
+    .returning();
+  return run ?? null;
 }
 
 /** Serialize on the items before checking every source again under a fresh snapshot. */
@@ -106,7 +198,11 @@ export async function pruneRedactedRunMemory(db: Executor, orgId: string, runIds
 }
 
 /** Ended runs are independent of active work. The terminal transition handles matches that are still active. */
-export async function redactEndedMessageRuns(db: Database, orgId: string, messageId: string) {
+export async function redactEndedMessageRuns(
+  db: Database,
+  orgId: string,
+  message: { id: string; channelId: string; createdAt: Date; deletedAt: Date },
+) {
   for (;;) {
     const count = await db.transaction(async (tx) => {
       const matches = await tx
@@ -116,8 +212,15 @@ export async function redactEndedMessageRuns(db: Database, orgId: string, messag
           and(
             eq(agentRuns.orgId, orgId),
             isNull(agentRuns.contextRedactedAt),
-            inArray(agentRuns.status, ["done", "failed", "canceled"]),
-            sql`${agentRuns.contextMessageIds} @> array[${messageId}::uuid]`,
+            inArray(agentRuns.status, TERMINAL),
+            or(
+              sql`${agentRuns.contextMessageIds} @> array[${message.id}::uuid]`,
+              sql`${agentRuns.contextOverflowChannels} is not null
+                and (cardinality(${agentRuns.contextOverflowChannels}) = 0
+                  or ${agentRuns.contextOverflowChannels} @> array[${message.channelId}::uuid])
+                and ${agentRuns.createdAt} <= ${message.deletedAt.toISOString()}::timestamptz
+                and ${message.createdAt.toISOString()}::timestamptz <= coalesce(${agentRuns.finishedAt}, now())`,
+            ),
           ),
         )
         .orderBy(agentRuns.id)
@@ -136,13 +239,20 @@ export async function redactEndedMessageRuns(db: Database, orgId: string, messag
   }
 }
 
-/** Sources actually copied into a chat row's model-facing text. */
-export function messagePromptSources(message: { id: string; meta?: Record<string, unknown> | null }) {
-  const { replyTo, quotes, threadStart } = message.meta ?? {};
+/** Sources copied into a chat row's model-facing body. */
+export function messageBodySources(message: { id: string; meta?: Record<string, unknown> | null }) {
+  const { quotes, threadStart } = message.meta ?? {};
   return [
     message.id,
-    (replyTo as { messageId?: string } | undefined)?.messageId,
     (threadStart as { autoTitleSourceId?: string } | undefined)?.autoTitleSourceId,
     ...(Array.isArray(quotes) ? quotes.map((q) => q?.source?.messageId) : []),
   ].filter((id): id is string => typeof id === "string");
+}
+
+/** The assembled prompt also carries the reply preview as a separate line. */
+export function messagePromptSources(message: Parameters<typeof messageBodySources>[0]) {
+  const sources = messageBodySources(message);
+  const reply = (message.meta?.replyTo as { messageId?: string } | undefined)?.messageId;
+  if (typeof reply === "string") sources.push(reply);
+  return sources;
 }

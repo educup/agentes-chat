@@ -270,7 +270,7 @@ export async function deleteMessage(deps: { db: Database; pubsub: PubSub }, user
     await tx
       .delete(schema.messageReactions)
       .where(and(eq(schema.messageReactions.orgId, orgId), eq(schema.messageReactions.messageId, id)));
-    const scrubbedLabels = [rootId, ...rangeRoots.map((root) => root.id)];
+    const scrubbedLabels = [rootId, ...revisedSnippets.keys(), ...rangeRoots.map((root) => root.id)];
     const users = await tx
       .delete(schema.notifications)
       .where(
@@ -401,7 +401,7 @@ export async function cleanDeletedMessage(
 ) {
   const m = await getMessage(deps.db, orgId, input.id);
   if (!m?.deletedAt) return;
-  await redactEndedMessageRuns(deps.db, orgId, input.id);
+  await redactEndedMessageRuns(deps.db, orgId, { ...m, deletedAt: m.deletedAt });
   if (!input.files.length && !input.clipId) return;
   if (!deps.blobs) throw new Error("Message storage cleanup is unavailable");
   const storage = { db: deps.db, blobs: deps.blobs };

@@ -75,6 +75,15 @@ test("the order of identical quotes follows their insertion positions, not their
   forgetQuotes(key);
 });
 
+test("an identical block typed above a quote cannot take its source", () => {
+  const key = "thread:ambiguous-quote";
+  const source = { kind: "message" as const, messageId: ID };
+  const generated = insertRememberedQuote(key, "", 0, "same words", source).text;
+  expect(draftQuotes(key, `a new paragraph\n\n${generated}`)).toEqual([{ text: "same words", source, line: 2 }]);
+  expect(draftQuotes(key, `> same words\nMy own paragraph\n\n${generated}`)).toEqual([]);
+  forgetQuotes(key);
+});
+
 test("what the post carries: each passage with its source's id; a message still on its way is left out", () => {
   expect(
     postedQuotes({

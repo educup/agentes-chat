@@ -479,9 +479,9 @@ const toRun = ({ costNanoUsd: _cost, ...r }: Awaited<ReturnType<typeof listRuns>
   finishedAt: iso(r.finishedAt),
 });
 
-/** A run step's data without its cost (`model_call` steps record it). */
+/** Internal cost and cross-conversation provenance stay server-side. */
 const stepData = (data: Record<string, unknown>) => {
-  const { costNanoUsd: _cost, ...rest } = data;
+  const { costNanoUsd: _cost, messageSourceIds: _sources, ...rest } = data;
   return rest;
 };
 

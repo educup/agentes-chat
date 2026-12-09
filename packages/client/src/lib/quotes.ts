@@ -49,22 +49,27 @@ export function insertQuote(draft: string, caret: number, raw: string): { text: 
 }
 
 /** The remembered quotes whose lines are still in `body`, in the order they appear, at most `MAX_QUOTES`. */
-export function quotesIn(body: string, remembered: readonly DraftQuote[]): DraftQuote[] {
-  return locateQuotedPassages(body, remembered, true)
+export function quotesIn(body: string, remembered: readonly DraftQuote[], unchanged = false): DraftQuote[] {
+  return locateQuotedPassages(body, remembered, unchanged ? "stored" : "unique")
     .filter((quote): quote is DraftQuote & { line: number } => quote.line !== undefined)
     .sort((a, b) => a.line - b.line)
     .slice(0, MAX_QUOTES);
 }
 
-const remembered = new Map<string, DraftQuote[]>();
+const remembered = new Map<string, { body?: string; quotes: DraftQuote[] }>();
+const normalizedDraft = (body: string) => body.replace(/\r\n?/g, "\n").trim();
 
 /** Keeps where a passage quoted into the draft `key` came from. */
 export function rememberQuote(key: string, text: string, source: QuoteSource) {
   const passage = quotePassage(text);
   if (!passage) return;
-  const list = remembered.get(key) ?? [];
+  const draft = remembered.get(key);
+  const list = draft?.quotes ?? [];
   // ponytail: kept for the app's life per draft; a draft quoted and erased hundreds of times keeps only its last 100.
-  remembered.set(key, [...list.filter((q) => q.text !== passage), { text: passage, source }].slice(-100));
+  remembered.set(key, {
+    body: draft?.body,
+    quotes: [...list.filter((q) => q.text !== passage), { text: passage, source }].slice(-100),
+  });
 }
 
 /** Insert a quote and keep its exact position, including when identical text came from a different source. */
@@ -79,12 +84,15 @@ export function insertRememberedQuote(key: string, draft: string, caret: number,
     ...q,
     line: q.line !== undefined && q.line >= line ? q.line + added : q.line,
   }));
-  remembered.set(key, [...previous, { text, source, line }]);
+  remembered.set(key, { body: normalizedDraft(next.text), quotes: [...previous, { text, source, line }] });
   return next;
 }
 
 /** The quotes the draft `key`'s words still hold, with their sources. */
-export const draftQuotes = (key: string, body: string) => quotesIn(body, remembered.get(key) ?? []);
+export const draftQuotes = (key: string, body: string) => {
+  const draft = remembered.get(key);
+  return draft ? quotesIn(body, draft.quotes, draft.body === normalizedDraft(body)) : [];
+};
 
 /** The draft was sent or dropped. */
 export const forgetQuotes = (key: string) => void remembered.delete(key);

@@ -48,7 +48,7 @@ import {
   wikiActorOfCall,
 } from "../requester";
 import { isRightHandId, readsAlone, rightHandReader } from "../right-hand";
-import { runHasDeletedMessage } from "../run-message-sources";
+import { messageBodySources, overflowHasDeletedMessage, runHasDeletedMessage } from "../run-message-sources";
 import {
   agentSearchChannels,
   agentVisibleChannels,
@@ -331,7 +331,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
             // Only what came from outside stays in the envelope (ADR 0167): the team's trusted memory, its messages
             // that relay nothing from outside and the wiki read as the team's.
             const inside = item ? item.trust === "low" : m ? m.meta?.readOutside === true : h.kind !== "wiki";
-            return { text, inside, id: h.sourceId, sources: m ? [m.id] : (item?.sourceIds ?? []) };
+            return { text, inside, id: h.sourceId, sources: m ? messageBodySources(m) : (item?.sourceIds ?? []) };
           });
         if (shown.length === 0 && steps.length === 0) return { content: "No results." };
         const own = shown.filter((l) => !l.inside).map((l) => neutralizeUntrusted(l.text));
@@ -540,7 +540,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
           }
           return {
             content: `${from([message.channelId])}${message.meta?.readOutside === true ? neutralizeUntrusted(message.body) : message.body}`,
-            messageSourceIds: [id],
+            messageSourceIds: messageBodySources({ id, meta: message.meta }),
           };
         }
         const person = await personRequester(ctx);
@@ -1134,7 +1134,7 @@ function conversationText(rows: DescribedMessage[], focus: string | null) {
     return `${m.id === focus ? "→ " : ""}${m.who} in ${m.where}${reply}, ${at} ${m.link}\n${cutText(m.body, CONVERSATION_MESSAGE_CHARS)}`;
   });
   const content = untrustedBlock("workspace messages", lines.join("\n\n"), 16_000);
-  return { content, messageSourceIds: rows.filter((row) => content.includes(row.link)).map((row) => row.id) };
+  return { content, messageSourceIds: rows.filter((row) => content.includes(row.link)).flatMap(messageBodySources) };
 }
 
 /**
@@ -2116,6 +2116,7 @@ async function ownPastSteps(
         and not ${confidentialThreadSql(sql`r.org_id`, sql`r.thread_root_id`)}
         and r.context_redacted_at is null
         and not run_context_has_deleted_message(r.org_id, r.context_message_ids)
+        and not ${overflowHasDeletedMessage(sql`r.org_id`, sql`r.context_overflow_channels`, sql`r.created_at`, sql`r.finished_at`)}
         and not exists (select 1 from ${messages} deleted where deleted.org_id = r.org_id
           and deleted.id in (r.trigger_message_id, r.reply_message_id) and deleted.deleted_at is not null)
         and ((s.kind = 'tool_call'
