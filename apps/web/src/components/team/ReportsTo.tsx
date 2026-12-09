@@ -28,7 +28,7 @@ export function useSetReportsTo() {
   const dir = useDirectory(org.id);
   const toast = useToast();
   const set = useSetAgentLines(org.id);
-  const nameOf = (id: string | null) => (id ? (dir.agentById.get(id)?.name ?? "") : "");
+  const nameOf = (id: string | null) => (id ? (dir.agentName(id) ?? "") : "");
   return (changes: AgentLineChange[], said?: string) =>
     set.mutate(changes, {
       onError: (e) => toast.show(errorText(t, e), "error"),

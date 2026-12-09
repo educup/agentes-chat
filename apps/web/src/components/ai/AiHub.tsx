@@ -221,7 +221,7 @@ function AccountAgents({ logins }: { logins: readonly AiHubAccount[] }) {
       {ids.length > 0 && (
         <AvatarStack aria-hidden="true">
           {ids.slice(0, 4).map((id) => (
-            <AgentAvatar key={id} agentId={id} name={dir.agentById.get(id)?.name ?? ""} size="xs" />
+            <AgentAvatar key={id} agentId={id} name={dir.agentName(id) ?? ""} size="xs" />
           ))}
         </AvatarStack>
       )}
@@ -621,7 +621,7 @@ function AccountDialog({ logins, onClose }: { logins: readonly AiHubAccount[]; o
                         <>
                           <AvatarStack>
                             {agentIds.slice(0, AGENT_FACES).map((id) => (
-                              <AgentAvatar key={id} agentId={id} name={dir.agentById.get(id)?.name ?? ""} size="xs" />
+                              <AgentAvatar key={id} agentId={id} name={dir.agentName(id) ?? ""} size="xs" />
                             ))}
                           </AvatarStack>
                           {agentIds.length}

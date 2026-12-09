@@ -625,7 +625,7 @@ function AgentCardBody({ agent, onDone }: { agent: Agent; onDone: () => void }) 
       t,
       shown,
       {
-        agentName: (id) => dir.agentById.get(id)?.name,
+        agentName: (id) => dir.agentName(id),
         channelName: (id) => channels?.find((c) => c.id === id)?.name,
       },
       i18n.language,

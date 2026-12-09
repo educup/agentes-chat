@@ -1,8 +1,10 @@
 import type { Agent, Member, Message, OrgRole } from "@agenteschat/client";
-import { useAllAgents, useFormerAgents, useMembers, useRoles } from "@agenteschat/client";
+import { useAllAgents, useFormerAgents, useMe, useMembers, useRoles } from "@agenteschat/client";
 import { type AgentOwnerLike, ownerNameOf } from "@agenteschat/client/lib/agent-owner";
-import { agentsByAnyHandle, formerById } from "@agenteschat/client/lib/directory";
+import { agentDisplayName } from "@agenteschat/client/lib/audience";
+import { agentsByAnyHandle, formerById, mentionTarget } from "@agenteschat/client/lib/directory";
 import { memberRoleColor } from "@agenteschat/client/lib/member-groups";
+import { ownPersonalAgents } from "@agenteschat/client/lib/personal-agents";
 import { appAuthor } from "@agenteschat/client/lib/via";
 import { type AgentColor, agentGradient } from "@agenteschat/ui";
 import { useMemo } from "react";
@@ -19,6 +21,7 @@ export function useDirectory(orgId: string) {
   const former = useFormerAgents(orgId);
   const members = useMembers(orgId);
   const roles = useRoles(orgId);
+  const meId = useMe().data?.user.id ?? null;
   return useMemo(() => {
     const roleList = roles.data?.roles ?? [];
     const roleById = new Map<string, OrgRole>(roleList.map((r) => [r.id, r]));
@@ -43,13 +46,38 @@ export function useDirectory(orgId: string) {
     const memberByHandle = new Map<string, Member>(
       (members.data ?? []).filter((m) => m.handle).map((m) => [m.handle.toLowerCase(), m]),
     );
+    /**
+     * An agent's name where it shows: someone else's personal agent with its owner, "Dot (de Ana)" (ADR 0283 §7); the
+     * reader's own and every workspace agent, its name.
+     */
+    const agentLabel = (a: Partial<Pick<Agent, "scope" | "ownerUserId" | "ownerName">> & { name: string }) => {
+      const ownerUserId = a.ownerUserId ?? null;
+      const ownerName = a.ownerName ?? (ownerUserId ? memberById.get(ownerUserId)?.name : null) ?? null;
+      return agentDisplayName(t, { name: a.name, scope: a.scope, ownerUserId, ownerName }, meId);
+    };
     /** An integration app's name (ADR 0251) is in its message's `meta.app`: pass `meta` where one may be an app's. */
-    const authorName = (author: Message["author"], meta?: Record<string, unknown>) =>
-      author.type === "app"
-        ? (appAuthor(meta)?.name ?? t("integrations.unknownApp"))
-        : author.type === "agent"
-          ? (anyAgent(author.id ?? "")?.name ?? t("channel.unknownAgent"))
-          : (memberById.get(author.id ?? "")?.name ?? t("channel.unknownPerson"));
+    const authorName = (author: Message["author"], meta?: Record<string, unknown>) => {
+      if (author.type === "app") return appAuthor(meta)?.name ?? t("integrations.unknownApp");
+      if (author.type === "agent") {
+        const a = anyAgent(author.id ?? "");
+        return a ? agentLabel(a) : t("channel.unknownAgent");
+      }
+      return memberById.get(author.id ?? "")?.name ?? t("channel.unknownPerson");
+    };
+    /** An agent's name by id, as `agentLabel` shows it (a former one's too); undefined for none known. */
+    const agentName = (id: string) => {
+      const a = anyAgent(id);
+      return a ? agentLabel(a) : undefined;
+    };
+    /** The reader's own personal agents (ADR 0283): the picker's and the sidebar's "Seus agentes". */
+    const ownAgents = ownPersonalAgents(agents.data ?? [], meId);
+    /**
+     * The agent a message's `@handle` names: one it stored when written (`mentionedAgentIds`, a personal agent
+     * included, ADR 0283 §4), else the shared namespace's. Without a message, the shared one only.
+     */
+    const mentionedAgent = (handle: string, message?: { mentionedAgentIds?: readonly string[] } | null) =>
+      (message ? mentionTarget(message, handle, (id) => agentById.get(id)) : null) ??
+      agentByHandle.get(handle.replace(/^@/, "").toLowerCase());
     // Agents sharing a first letter get two (Ada "A", Atlas "At").
     const initials = new Map<string, string>();
     const used = new Set<string>();
@@ -68,6 +96,20 @@ export function useDirectory(orgId: string) {
       const agent = agentByHandle.get(handle.toLowerCase());
       return agent ? (lookOf(agent)?.color ?? "sky") : undefined;
     };
+    /**
+     * `mentionName` and `mentionTone` for one message's body: its stored agents first (`mentionedAgent`), so Ana's
+     * `@dot` reads "Dot (de Ana)" on everyone's screen.
+     */
+    const mentionsOf = (message: { mentionedAgentIds?: readonly string[] } | null | undefined) => ({
+      name: (handle: string) => {
+        const a = mentionedAgent(handle, message);
+        return a ? agentLabel(a) : (memberByHandle.get(handle.toLowerCase())?.name ?? null);
+      },
+      tone: (handle: string) => {
+        const a = mentionedAgent(handle, message);
+        return a ? (lookOf(a)?.color ?? "sky") : undefined;
+      },
+    });
     /** A name's color in the bubbles, on a light and a dark surface: an agent's own, a person's role's; none: the ink. */
     const nameColorOf = (author: Message["author"]) => {
       const color =
@@ -87,6 +129,11 @@ export function useDirectory(orgId: string) {
       memberById,
       memberByHandle,
       authorName,
+      agentLabel,
+      agentName,
+      ownAgents,
+      mentionedAgent,
+      mentionsOf,
       mentionName,
       mentionTone,
       agentInitials,
@@ -98,5 +145,5 @@ export function useDirectory(orgId: string) {
       ownerName,
       loading: agents.isPending || members.isPending,
     };
-  }, [agents.data, former.data, members.data, roles.data, agents.isPending, members.isPending, t]);
+  }, [agents.data, former.data, members.data, roles.data, agents.isPending, members.isPending, t, meId]);
 }

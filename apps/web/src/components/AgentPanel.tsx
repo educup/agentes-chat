@@ -33,7 +33,7 @@ export function AgentPanel({
   const { t } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
-  const name = dir.agentById.get(agentId)?.name ?? "";
+  const name = dir.agentName(agentId) ?? "";
   const shown = tab ?? "overview";
   // "brain:<screen>" (the model picker's "Mais opções"): "Quem pensa" opens on that screen.
   const [brainAt] = useState(() =>

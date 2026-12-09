@@ -223,7 +223,7 @@ function LayerWho({ user }: { user: NonNullable<ShapeView["by"]> }) {
   const dir = useDirectory(org.id);
   const name =
     user.kind === "agent"
-      ? (dir.anyAgent(user.id)?.name ?? t("channel.unknownAgent"))
+      ? (dir.agentName(user.id) ?? t("channel.unknownAgent"))
       : (dir.memberById.get(user.id)?.name ?? t("channel.unknownPerson"));
   return (
     <span className="cnv-layer__who" title={name}>

@@ -192,7 +192,7 @@ export function WorkingFace({ agentId, label }: { agentId: string | null | undef
   return (
     <AgentAvatar
       agentId={agentId}
-      name={label ?? dir.anyAgent(agentId)?.name ?? ""}
+      name={label ?? dir.agentName(agentId) ?? ""}
       size="xs"
       framed
       state="thinking"

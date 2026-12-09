@@ -12,6 +12,8 @@ import { useDirectory } from "./useDirectory";
 const fold = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 
 const LIMIT = 8;
+/** At most this many of the writer's own personal agents under the shared rows. */
+const PERSONAL_LIMIT = 4;
 
 type Row = ComposerSuggestion & { inChannel: boolean; rank: number; hay: string };
 
@@ -33,23 +35,26 @@ export function useMentionSearch(members?: ChannelMember[], kind: "channel" | "d
       const inChannel = (type: "person" | "agent", id: string) =>
         !members || members.some((m) => m.type === type && m.id === id);
       const rows: Row[] = [
-        // Agents that don't answer me aren't offered (the server would skip them anyway).
-        ...dir.agents.filter(canTalk).map((a) => {
-          const here = inChannel("agent", a.id) || mentionReaches(a, kind);
-          return {
-            key: `agent:${a.id}`,
-            insert: a.handle,
-            label: a.name,
-            description: [`@${a.handle}`, a.role ? t("issues.agentRole", { role: a.role }) : null]
-              .filter(Boolean)
-              .join(" · "),
-            leading: <AgentAvatar agentId={a.id} size="sm" name={a.name} />,
-            note: here || !sections ? undefined : t("mentions.notInChannel"),
-            inChannel: here,
-            rank: fold(a.name).startsWith(q) || fold(a.handle).startsWith(q) ? 0 : 1,
-            hay: `${fold(a.name)} ${fold(a.handle)}`,
-          };
-        }),
+        // Agents that don't answer me aren't offered (the server would skip them anyway); my own personal agents
+        // have their own group below.
+        ...dir.agents
+          .filter((a) => canTalk(a) && a.scope !== "personal")
+          .map((a) => {
+            const here = inChannel("agent", a.id) || mentionReaches(a, kind);
+            return {
+              key: `agent:${a.id}`,
+              insert: a.handle,
+              label: a.name,
+              description: [`@${a.handle}`, a.role ? t("issues.agentRole", { role: a.role }) : null]
+                .filter(Boolean)
+                .join(" · "),
+              leading: <AgentAvatar agentId={a.id} size="sm" name={a.name} />,
+              note: here || !sections ? undefined : t("mentions.notInChannel"),
+              inChannel: here,
+              rank: fold(a.name).startsWith(q) || fold(a.handle).startsWith(q) ? 0 : 1,
+              hay: `${fold(a.name)} ${fold(a.handle)}`,
+            };
+          }),
         ...dir.members
           .filter((m) => m.userId !== me.user.id)
           .map((m) => {
@@ -76,8 +81,23 @@ export function useMentionSearch(members?: ChannelMember[], kind: "channel" | "d
         ...s,
         group: sections ? (on ? here : rest) : undefined,
       }));
+      // "Seus agentes" (ADR 0283 §4): the writer's own personal agents, under the shared ones, in any conversation
+      // they read (no "not in channel"); never anyone else's.
+      const yours = dir.ownAgents
+        .filter((a) => !q || `${fold(a.name)} ${fold(a.handle)}`.includes(q))
+        .slice(0, PERSONAL_LIMIT)
+        .map(
+          (a): ComposerSuggestion => ({
+            key: `agent:${a.id}`,
+            insert: a.handle,
+            label: a.name,
+            description: `@${a.handle}`,
+            leading: <AgentAvatar agentId={a.id} size="sm" name={a.name} />,
+            group: t("personalAgents.yours"),
+          }),
+        );
       const word = everyone ? everyoneSuggestion(query, i18n.language) : null;
-      if (!word) return listed;
+      if (!word) return [...listed, ...yours];
       const everyoneRow: ComposerSuggestion = {
         key: "everyone",
         insert: word,
@@ -86,7 +106,7 @@ export function useMentionSearch(members?: ChannelMember[], kind: "channel" | "d
         leading: <Icon name="members" size={16} />,
         group: sections ? here : undefined,
       };
-      return [everyoneRow, ...listed];
+      return [everyoneRow, ...listed, ...yours];
     },
     [dir, members, kind, me.user.id, t, everyone, i18n.language],
   );

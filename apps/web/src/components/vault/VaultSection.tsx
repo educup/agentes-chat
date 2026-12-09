@@ -84,7 +84,7 @@ function useAgentsShort() {
   const dir = useDirectory(org.id);
   return (item: VaultItem) => {
     if (item.access.allAgents) return t("vault.access.allAgents");
-    const names = item.access.agentIds.map((id) => dir.agentById.get(id)?.name).filter(Boolean);
+    const names = item.access.agentIds.map((id) => dir.agentName(id)).filter(Boolean);
     if (names.length === 0) return null;
     return names.length === 1 ? (names[0] as string) : t("vault.row.agents", { count: names.length });
   };

@@ -77,7 +77,7 @@ export function AgentShares({ shares, window }: { shares: ReturnType<typeof acco
       <SharesHead label={t("shell.agents")} window={window} />
       <div className="plan-shares">
         {(open ? [...shares.shown, ...shares.rest] : shares.shown).map((a) => {
-          const name = dir.agentById.get(a.agentId)?.name ?? a.name;
+          const name = dir.agentName(a.agentId) ?? a.name;
           return (
             <Link
               key={a.agentId}
@@ -188,7 +188,7 @@ export function ApiCard() {
       <CardHeader id="sec-usage-api" icon="key" mark={provider} title={t("usageViews.api.title")} />
       <div className="plan-api">
         {data.api.map((a) => {
-          const name = dir.agentById.get(a.agentId)?.name ?? a.name;
+          const name = dir.agentName(a.agentId) ?? a.name;
           // The server's percent has one decimal, so a tiny spend comes as 0: the money, when sent, is exact.
           const percent = a.costUsd !== undefined && a.budgetUsd ? (a.costUsd / a.budgetUsd) * 100 : a.budgetPercent;
           return (

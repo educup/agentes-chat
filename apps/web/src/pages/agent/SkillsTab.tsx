@@ -49,7 +49,7 @@ export function SkillsCard() {
     const s = byId.get(o.skillId);
     return s && !mine.some((m) => m.id === s.id) ? [{ skill: s, why: o.why }] : [];
   });
-  const nameOf = (id: string) => dir.agentById.get(id)?.name ?? t("channel.unknownAgent");
+  const nameOf = (id: string) => dir.agentName(id) ?? t("channel.unknownAgent");
 
   const set = (s: Skill, on: boolean, undoable = true) =>
     action.mutate(

@@ -317,7 +317,7 @@ export function useMoveAgent(groups: AgentGroup[]) {
   return (agentId: string, groupId: string | null, index?: number) => {
     const from = groupOf(groups, agentId);
     const at = from?.agentIds.indexOf(agentId);
-    const name = dir.agentById.get(agentId)?.name ?? "";
+    const name = dir.agentName(agentId) ?? "";
     const to = groups.find((g) => g.id === groupId);
     action.mutate(
       { type: "move", agentId, groupId, index },

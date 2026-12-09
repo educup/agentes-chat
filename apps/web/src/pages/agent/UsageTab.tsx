@@ -163,7 +163,7 @@ function Now({ data }: { data: AgentPlanUsage }) {
   // Who else thinks with it now; one that used it earlier this month only counts in the windows' parts.
   const others = current.agents
     .filter((a) => a.now && a.agentId !== agent.id)
-    .map((a) => dir.agentById.get(a.agentId)?.name ?? a.name);
+    .map((a) => dir.agentName(a.agentId) ?? a.name);
   return (
     <Card as="section" className="agp-card" aria-labelledby="agent-usage-now">
       <CardHead id="agent-usage-now" icon="clock" title={t("usageViews.agent.now")} />

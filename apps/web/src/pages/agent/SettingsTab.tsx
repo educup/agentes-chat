@@ -13,6 +13,7 @@ import { engineOfBrain } from "@agenteschat/client/lib/brain";
 import { modelUnpriced } from "@agenteschat/client/lib/endpoints";
 import { formatMonth, formatPercent, formatTokensShort, formatUsd } from "@agenteschat/client/lib/format";
 import { addsAgentsTo } from "@agenteschat/client/lib/permissions";
+import { isPersonalAgent, ownPersonalAgent } from "@agenteschat/client/lib/personal-agents";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import {
   type AgentAppearance,
@@ -62,6 +63,7 @@ import {
 import { BLANK_LOOK, cleanHandle } from "@/lib/new-agent";
 import { BrakesCard } from "./BrakesCard";
 import { CardHead, useAgentEdit, WasLine } from "./context";
+import { PersonalReachSlot } from "./PersonalAgent";
 import { ReadOnlyNote, useVisibleChannels } from "./pieces";
 
 const SECTION_ICON: Record<AgentSection, IconName> = {
@@ -216,6 +218,15 @@ function ReportsTo() {
  * In a personal workspace (ADR 0159 §3) it comes in two parts: `basic` (its name, look and budget, the Settings tab) and
  * `advanced` (the rest, with who it reports to and its brakes, in the Advanced tab).
  */
+/** What a personal agent's page leaves out (ADR 0283 §1, §2): fixed for it, or an admin's on a workspace agent. */
+const PERSONAL_HIDDEN_SECTIONS: ReadonlySet<AgentSection> = new Set<AgentSection>([
+  "budget",
+  "owner",
+  "audience",
+  "editors",
+  "channels",
+]);
+
 export function SettingsTab({
   section,
   onSection,
@@ -238,11 +249,16 @@ export function SettingsTab({
   const inGroup = groupOf(groups, agent.id);
   // "Quem pensa" lives in the sentence under the name now (its dialog saves at once). Nobody edits how the right hand
   // works (ADR 0137): it has no "Quem pode editar".
+  // A personal agent (ADR 0283 §1, §2): who talks to it, its editors, owner, budget and channels are fixed; its owner
+  // archives or deletes it.
+  const personalAgent = isPersonalAgent(agent);
+  const ownPersonal = ownPersonalAgent(agent, me.user.id);
   const sections = AGENT_SECTIONS.filter(
     (s) =>
       s !== "brain" &&
-      (s !== "danger" || admin) &&
+      (s !== "danger" || admin || ownPersonal) &&
       (s !== "editors" || !isRightHand(agent)) &&
+      (!personalAgent || !PERSONAL_HIDDEN_SECTIONS.has(s)) &&
       (part === "all" || ADVANCED_SECTIONS.includes(s) === (part === "advanced")),
   );
   const has = (s: AgentSection) => sections.includes(s);
@@ -385,7 +401,9 @@ export function SettingsTab({
             </Section>
           )}
 
-          {part !== "basic" && <BrakesCard />}
+          {part !== "basic" && !personalAgent && <BrakesCard />}
+
+          {personalAgent && <PersonalReachSlot agent={agent} />}
 
           {has("channels") && (
             <Section

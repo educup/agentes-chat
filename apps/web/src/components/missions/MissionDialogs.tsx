@@ -410,7 +410,7 @@ export function CloseMissionDialog({
   // Canceling: keep the mission's branch (default) or delete it with the copy of the project (ADR 0044).
   const [branch, setBranch] = useState<"keep" | "delete">("keep");
   const wikiId = useId();
-  const agent = dir.agentById.get(mission.agentId)?.name ?? "";
+  const agent = dir.agentName(mission.agentId) ?? "";
   const hasBranch = Boolean(mission.branch);
   const submit = () =>
     close.mutate(
@@ -546,7 +546,7 @@ export function ShareMissionDialog({
   const [lend, setLend] = useState(true);
   const [busy, setBusy] = useState(false);
   const lendId = useId();
-  const executor = executorName(mission.executor, dir.agentById.get(mission.agentId)?.name ?? "");
+  const executor = executorName(mission.executor, dir.agentName(mission.agentId) ?? "");
   const list = people.data;
   const taken = new Set([list?.owner?.userId, ...(list?.participants ?? []).map((p) => p.userId)].filter(Boolean));
   const query = q.trim().toLowerCase();

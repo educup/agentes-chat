@@ -216,7 +216,7 @@ export function ConsultPairRow({
   const openConsultation = openableConsultation(pair.opens) ? dialog : undefined;
   const seeCard = mine && !handed && actions?.seeRequest ? () => actions.seeRequest?.(mine.ask.id) : undefined;
   const opened = items.find((c) => c.id === pair.opens) ?? items[0];
-  const from = dir.agentById.get(opened?.agentId ?? askerId)?.name ?? t("channel.unknownAgent");
+  const from = dir.agentName(opened?.agentId ?? askerId) ?? t("channel.unknownAgent");
   const onOpen =
     seeCard ??
     (openConsultation
@@ -265,8 +265,8 @@ function ConsultInPlace({
   const dir = useDirectory(org.id);
   // In an exchange the other agent may be the one who asked this part.
   const askedBy = c.agentId ?? askerId;
-  const from = agentGrammar(dir.agentById.get(askedBy)?.name ?? t("channel.unknownAgent"));
-  const to = agentGrammar(dir.agentById.get(c.consultedAgentId)?.name ?? t("channel.unknownAgent"));
+  const from = agentGrammar(dir.agentName(askedBy) ?? t("channel.unknownAgent"));
+  const to = agentGrammar(dir.agentName(c.consultedAgentId) ?? t("channel.unknownAgent"));
   const state = consultLineState(c, now);
   const reason = consultReasonText(t, c, from.name);
   // Its answer arriving: the waiting line fades out over it as the box glides to the answer's height.
@@ -324,7 +324,7 @@ export function ConsultHelpingTag({ consultation: c }: { consultation: RunConsul
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   const actions = useChannelActions();
-  const from = agentGrammar(dir.agentById.get(c.agentId)?.name ?? t("channel.unknownAgent"));
+  const from = agentGrammar(dir.agentName(c.agentId) ?? t("channel.unknownAgent"));
   return (
     <span className="msg-reminder msg-talker">
       {withAgentFace(t("chat.consultPanel.helping", { name: from.name, context: from.context }), from.name, c.agentId)}

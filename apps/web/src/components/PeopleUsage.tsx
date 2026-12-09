@@ -105,7 +105,7 @@ type Dir = ReturnType<typeof useDirectory>;
 const partStyle = (dir: Dir, agentId: string) =>
   ({ "--part": agentGradient(colorOf(dir.agentById.get(agentId)))[0] }) as CSSProperties;
 
-const agentName = (t: TFunction, dir: Dir, id: string) => dir.anyAgent(id)?.name ?? t("channel.unknownAgent");
+const agentName = (t: TFunction, dir: Dir, id: string) => dir.agentName(id) ?? t("channel.unknownAgent");
 
 /**
  * The tabs of Orçamento e uso: Resumo (what was there) and Pessoas for who sees money, else Seu uso. Alone in a

@@ -28,6 +28,7 @@ import {
   useMissionList,
   useNotificationCount,
   useOverview,
+  usePersonalAgentsServed,
   usePrefetchMessages,
   usePrefetchRecent,
   useSetSidebarView,
@@ -426,6 +427,7 @@ export function Sidebar() {
   // teammate's private agent too (unlisted, so from every agent: ADR 0085 addendum of 2026-11-29). The rest stay on
   // Equipe, with the sectors (ADR 0260).
   const team = dir.agents.filter((a) => !isRightHand(a));
+  const personalAgentsServed = usePersonalAgentsServed();
   const arrivedAgents = useArrived(
     team.map((a) => a.id),
     !dir.loading,
@@ -566,7 +568,10 @@ export function Sidebar() {
     archivedChannels.length > 0
       ? [item("archived-channels", t("channel.archivedTitle"), "archive", () => setShowArchived(true))]
       : [];
-  const createAgentItem = makesAgents(org) ? [item("create-agent", t("shell.createAgent"), "plus", newAgent)] : [];
+  // Any member of a team makes their own personal agent (ADR 0283 §2), on a server that has them.
+  const makesOwnAgent = personalAgentsServed && !personal && !org.deletion;
+  const createAgentItem =
+    makesAgents(org) || makesOwnAgent ? [item("create-agent", t("shell.createAgent"), "plus", newAgent)] : [];
   // Not while the workspace is being deleted: nothing new joins it.
   const invites = can(org, "invite_people") && !org.deletion && invite !== null;
   // With no channel to list, a personal workspace's group conversations show only for who may create one: the section
@@ -665,9 +670,14 @@ export function Sidebar() {
   // Mensagens diretas: everyone in the workspace and the agents that talk to me, together (`dmList`), less Favoritos.
   // The person may list the agents apart (the chat settings' `agentList`): Agentes, then a part per sector.
   const agentsApart = !personal && agentListOf(org.chatPrefs) === "sections";
+  // "Seus agentes" (ADR 0283 §12): the person's own personal agents, in their own section above the team's.
+  const mine = personal ? [] : shownAgents.filter((a) => a.scope === "personal" && !isFavorite("agent", a.id));
+  const mineUnread = mine.reduce((n, a) => n + (dmOf.get(a.id)?.unread ?? 0), 0);
   const agentListed: (DmListed & { member?: Member; agent?: Agent })[] = [
     ...(rightHand ? [{ kind: "agent" as const, id: rightHand.id, name: rightHand.name, agent: rightHand }] : []),
-    ...shownAgents.map((a) => ({ kind: "agent" as const, id: a.id, name: a.name, agent: a })),
+    ...shownAgents
+      .filter((a) => personal || a.scope !== "personal")
+      .map((a) => ({ kind: "agent" as const, id: a.id, name: a.name, agent: a })),
   ].filter((l) => !isFavorite(l.kind, l.id));
   const dmPeople: (DmListed & { member?: Member; agent?: Agent })[] = [
     ...(agentsApart ? [] : agentListed),
@@ -727,6 +737,12 @@ export function Sidebar() {
       <hr className="sidebar__col-line" />
       {listedChannels.filter((c) => !isFavorite("channel", c.id)).map((c) => channelRows.row(c))}
       <hr className="sidebar__col-line" />
+      {mine.length > 0 && (
+        <>
+          {mine.map((a) => agentRow(a))}
+          <hr className="sidebar__col-line" />
+        </>
+      )}
       {agentRows.length > 0 && (
         <>
           {agentRows.map(dmRowOf)}
@@ -818,6 +834,19 @@ export function Sidebar() {
       <div className="sidebar__block" data-section="channels">
         {channelsPart}
       </div>
+      {mine.length > 0 && (
+        <div className="sidebar__block" data-section="mine">
+          <SidebarSection
+            id="mine"
+            label={t("personalAgents.yours")}
+            sections={sections}
+            className="sidebar__section--part"
+            summary={mineUnread > 0 && <UnreadCount count={mineUnread} />}
+          >
+            {mine.map((a) => agentRow(a))}
+          </SidebarSection>
+        </div>
+      )}
       {agentParts}
       <div className="sidebar__block" data-section="people">
         <SidebarSection
@@ -1050,7 +1079,7 @@ function CreateAgentTile({ onOpen }: { onOpen: () => void }) {
 }
 
 /** The fixed parts, one of the person's own channel sections as `section:<id>` (ADR 0260), a sector's agents as `sector:<id>`. */
-type SectionId = "favorites" | "channels" | "agents" | "people" | `section:${string}` | `sector:${string}`;
+type SectionId = "favorites" | "channels" | "mine" | "agents" | "people" | `section:${string}` | `sector:${string}`;
 
 /**
  * Which sidebar categories are closed, remembered in this browser for each person in each workspace. One closed by
@@ -1889,7 +1918,7 @@ function AgentRow({
   const doing =
     work?.state === "later" && out
       ? null
-      : workLine(t, i18n.language, work, { agentName: (id) => dir.agentById.get(id)?.name, channelName }, clock);
+      : workLine(t, i18n.language, work, { agentName: (id) => dir.agentName(id), channelName }, clock);
   const navigate = useNavigate();
   const agentEntries = useAgentMenu();
   const rowMenu = entityMenu(() => agentEntries(a));

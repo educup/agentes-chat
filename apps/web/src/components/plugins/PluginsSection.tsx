@@ -35,7 +35,7 @@ export function PluginsSection() {
   const recipes = catalog.data?.plugins ?? [];
   const list = (installs.data ?? []).filter((p) => recipes.some((r) => r.id === p.plugin));
   const exists = (key: string) => i18n.exists(key);
-  const agentOf = (p: PluginInstall) => dir.anyAgent(p.agentId)?.name ?? t("channel.unknownAgent");
+  const agentOf = (p: PluginInstall) => dir.agentName(p.agentId) ?? t("channel.unknownAgent");
   const open = list.find((p) => p.id === shown) ?? null;
   if (list.length === 0 && !flow) return null;
   return (

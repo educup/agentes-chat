@@ -114,7 +114,7 @@ export function ChannelWelcome({
   const since = greeting.last;
   const activity = agentActivitySince(messages, since);
   const names = joinNames(
-    activity.agentIds.slice(0, 3).map((id) => dir.agentById.get(id)?.name ?? t("channel.unknownAgent")),
+    activity.agentIds.slice(0, 3).map((id) => dir.agentName(id) ?? t("channel.unknownAgent")),
     t,
   );
   const waiting = overview.data?.approvalsWaitingForMe ?? 0;
@@ -157,7 +157,7 @@ export function ChannelWelcome({
       {crew.length > 0 && (
         <div className="sky-welcome__crew" aria-hidden="true" ref={faces}>
           {crew.map((id) => (
-            <AgentAvatar key={id} agentId={id} name={dir.agentById.get(id)?.name ?? ""} size="lg" />
+            <AgentAvatar key={id} agentId={id} name={dir.agentName(id) ?? ""} size="lg" />
           ))}
         </div>
       )}

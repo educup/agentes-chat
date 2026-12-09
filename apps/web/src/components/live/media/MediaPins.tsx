@@ -14,7 +14,7 @@ export function usePinAuthor() {
   const dir = useDirectory(org.id);
   return (pin: MediaPin) => {
     const author = pin.message.author;
-    if (author.type === "agent") return (author.id && dir.anyAgent(author.id)?.name) || t("channel.unknownAgent");
+    if (author.type === "agent") return (author.id && dir.agentName(author.id)) || t("channel.unknownAgent");
     return (author.id && dir.memberById.get(author.id)?.name) || t("channel.unknownPerson");
   };
 }

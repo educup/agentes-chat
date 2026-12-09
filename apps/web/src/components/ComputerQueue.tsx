@@ -84,7 +84,7 @@ function useQueueNames(): QueueNames & { place: (w: QueueWhere) => QueuePlace } 
   const dms = useDms(org.id);
   return {
     viewerId: me.user.id,
-    agent: (id) => dir.agentById.get(id)?.name,
+    agent: (id) => dir.agentName(id),
     person: (id) => dir.memberById.get(id)?.name,
     place: (w) => {
       if (w.agents) return { kind: "agents" };
@@ -379,7 +379,7 @@ function QueueWaitTurn({ wait: { agentId, runId }, channelId }: { wait: Conversa
   const machineId = useAgentMachineId(agentId);
   const queue = useMachineQueue(org.id, machineId).data;
   const w = waitingFor(queue, runId ? { runOf: { [agentId]: runId } } : undefined, agentId, channelId);
-  const name = dir.agentById.get(agentId)?.name ?? t("channel.unknownAgent");
+  const name = dir.agentName(agentId) ?? t("channel.unknownAgent");
   const first = w?.people && w.purpose.kind === "person" && w.purpose.userId === me.user.id;
   return (
     <MessageRow
@@ -392,7 +392,7 @@ function QueueWaitTurn({ wait: { agentId, runId }, channelId }: { wait: Conversa
     >
       <p className="cq-turn__say ac-iconline" aria-live="polite">
         <Icon name="waiting" size={14} />
-        <span>{queueWaitText(t, queue, w, (id) => dir.agentById.get(id)?.name)}</span>
+        <span>{queueWaitText(t, queue, w, (id) => dir.agentName(id))}</span>
       </p>
       <span className="cq-turn__acts">
         {first && <Chip className="cq-first">{t("queue.youFirst")}</Chip>}
@@ -425,7 +425,7 @@ export function FanOutStrip({ message, otherwise = null }: { message: Message; o
       </p>
       <ul className="cq-fan__chips">
         {fan.agents.map((a) => {
-          const name = dir.agentById.get(a.agentId)?.name ?? t("channel.unknownAgent");
+          const name = dir.agentName(a.agentId) ?? t("channel.unknownAgent");
           return (
             <li key={a.agentId}>
               <Chip

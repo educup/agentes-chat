@@ -1,4 +1,6 @@
+import { usePersonalAgentsServed } from "@agenteschat/client";
 import { can } from "@agenteschat/client/lib/permissions";
+import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import { type AgentAppearance, Button } from "@agenteschat/ui";
 import { useNavigate } from "@tanstack/react-router";
 import { createContext, type ReactNode, Suspense, useCallback, useContext, useEffect, useMemo, useState } from "react";
@@ -17,6 +19,9 @@ import type { ProposalReview } from "./ProposalReview";
 
 const LazyNewAgentDialog = lazyDialog(() => import("./NewAgentDialog").then((m) => m.NewAgentDialog));
 const LazyAgentFlight = lazyDialog(() => import("./NewAgentDialog").then((m) => m.AgentFlight));
+const LazyNewPersonalAgentDialog = lazyDialog(() =>
+  import("./NewPersonalAgentDialog").then((m) => m.NewPersonalAgentDialog),
+);
 
 type Look = Required<AgentAppearance>;
 
@@ -106,16 +111,25 @@ export function NewAgentProvider({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const [request, setRequest] = useState<(NewAgentRequest & { n: number }) | null>(null);
   const [flight, setFlight] = useState<Flight | null>(null);
+  // "Para mim" or "Para o workspace" (ADR 0283 §12): a team's plain "Novo agente" on a server with personal agents.
+  const [choosing, setChoosing] = useState<number | null>(null);
+  const personalAgents = usePersonalAgentsServed() && !isPersonal(org);
   const open = useCallback(
     (next?: NewAgentRequest) => {
+      const makes = can(org, "create_agents");
+      // A plain "Novo agente" asks for whom first; any member makes their own personal agent.
+      if (personalAgents && (!makes || !next || Object.keys(next).length === 0)) {
+        setChoosing((n) => (n ?? 0) + 1);
+        return;
+      }
       // Who may not create agents gets the page's own words about it.
-      if (!can(org, "create_agents")) {
+      if (!makes) {
         void navigate({ to: "/org/$orgId/agents/new", params: { orgId: org.id } });
         return;
       }
       setRequest((current) => ({ ...(next ?? {}), n: (current?.n ?? 0) + 1 }));
     },
-    [org, navigate],
+    [org, navigate, personalAgents],
   );
   const value = useMemo(() => ({ open }), [open]);
   useEffect(() => {
@@ -144,6 +158,17 @@ export function NewAgentProvider({ children }: { children: ReactNode }) {
           />
         )}
         {flight && <LazyAgentFlight flight={flight} onDone={() => setFlight(null)} />}
+        {choosing !== null && (
+          <LazyNewPersonalAgentDialog
+            key={choosing}
+            workspace={can(org, "create_agents")}
+            onWorkspace={() => {
+              setChoosing(null);
+              setRequest((current) => ({ n: (current?.n ?? 0) + 1 }));
+            }}
+            onClose={() => setChoosing(null)}
+          />
+        )}
       </Suspense>
     </NewAgentContext.Provider>
   );

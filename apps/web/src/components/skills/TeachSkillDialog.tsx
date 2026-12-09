@@ -89,7 +89,7 @@ export function TeachSkillDialog({
     setNoAi(false);
   }, [open]);
 
-  const nameOf = (id: string) => dir.agentById.get(id)?.name ?? t("channel.unknownAgent");
+  const nameOf = (id: string) => dir.agentName(id) ?? t("channel.unknownAgent");
   const whoNames = joinNames(who.map(nameOf), t);
   const busy = write.isPending || save.isPending;
   const fail = (e: unknown) => {

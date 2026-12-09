@@ -81,14 +81,14 @@ export function TaskPanel({
 
   const source = last ?? ended;
   if (!source) return null;
-  const name = dir.anyAgent(source.agentId)?.name ?? t("channel.unknownAgent");
+  const name = dir.agentName(source.agentId) ?? t("channel.unknownAgent");
   const title = taskTitle(t, source);
   const asked = last?.requester
     ? last.requester.userId === me.user.id
       ? t("taskManager.askedByYou")
       : t("taskManager.askedBy", { name: last.requester.name })
     : null;
-  const nameOf = (id: string) => dir.anyAgent(id)?.name;
+  const nameOf = (id: string) => dir.agentName(id);
   const chain = last ? delegationText(t, last, nameOf, me.user.id) : null;
   // How it ended: the page's list, else my own stop on its way there.
   const end = task ? null : ended ? endedState(ended) : stopping ? "stopped" : null;

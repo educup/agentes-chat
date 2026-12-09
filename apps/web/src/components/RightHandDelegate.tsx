@@ -19,7 +19,7 @@ export function useDelegateLine(d: CardDelegate | null | undefined) {
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
   if (!d) return null;
-  return delegateLine(t, d, me.user.id, (id) => dir.memberById.get(id)?.name, dir.anyAgent(d.agentId)?.name ?? "");
+  return delegateLine(t, d, me.user.id, (id) => dir.memberById.get(id)?.name, dir.agentName(d.agentId) ?? "");
 }
 
 /** On an open card: the right hand's line above the decision (deciding, passed with why, out of its reach). */

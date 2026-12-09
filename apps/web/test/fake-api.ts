@@ -291,6 +291,8 @@ export interface FakeState {
   /** Agents that think with a person's plan, by person (`orgs.removal`); unset = none. */
   removalLosesPlan?: Record<string, { id: string; name: string }[]>;
   agents: Agent[];
+  /** The server's `api` (`system.instance`); 3 has personal agents (ADR 0283). Default 1. */
+  instanceApi?: number;
   /** The workspace's groups of agents (`agentGroups.*`); unset = none. */
   agentGroups?: AgentGroup[];
   /** Agents no longer in the team (`agents.former`); a purge moves one here. */
@@ -880,6 +882,54 @@ export function seedDm(
     createdAt: minutesAgo(ago),
   });
   return channelId;
+}
+
+/** Walter's personal agent and João's (ADR 0283), both `@dot`, each in its owner's namespace. */
+export const MY_DOT_ID = "00000000-0000-4000-8000-0000000000f1";
+export const JOAOS_DOT_ID = "00000000-0000-4000-8000-0000000000f2";
+
+/**
+ * Personal agents on a server that has them (`api` 3): Walter's Dot (his own, in full), João's Dot (a row to name it
+ * by, as `personal=1` sends someone else's), and João's message in #eng calling his.
+ */
+export function withPersonalAgents(state: FakeState): FakeState {
+  const dot = (id: string, owner: Member, mine: boolean): Agent => ({
+    id,
+    name: "Dot",
+    handle: "dot",
+    role: "",
+    instructions: mine ? "Ajudo o Walter com o dia dele." : "",
+    model: "claude-sonnet-5-5",
+    ownerUserId: owner.userId,
+    ownerName: owner.name,
+    scope: "personal",
+    hasCredential: false,
+    createdAt: minutesAgo(60 * 24),
+    appearance: { color: mine ? "teal" : "violet" },
+    audience: { mode: "owner", userIds: [] },
+    audienceMode: "owner",
+    canTalk: mine,
+    owns: mine,
+    canEdit: mine,
+    canManage: false,
+    seesDetails: mine,
+    listed: mine,
+    adminHold: null,
+  });
+  const [walter, joao] = state.members as [Member, Member];
+  state.instanceApi = 3;
+  state.agents.push(dot(MY_DOT_ID, walter, true), dot(JOAOS_DOT_ID, joao, false));
+  state.messages.push({
+    id: "m-personal",
+    channelId: ENG_ID,
+    threadId: null,
+    author: { type: "person", id: joao.userId },
+    body: "@dot resume o canal pra mim",
+    mentionedAgentIds: [JOAOS_DOT_ID],
+    agentRunId: null,
+    createdAt: minutesAgo(5),
+  });
+  return state;
 }
 
 export function seedState(overrides: Partial<FakeState> = {}): FakeState {
@@ -1603,7 +1653,7 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
       instance: async () => ({
         name: "agentes.chat",
         version: "test",
-        api: 1,
+        api: state.instanceApi ?? 1,
         minApi: 1,
         url: "https://app.agentes.chat",
         signIn: { email: true, google: false, github: true, apple: false },
@@ -2838,11 +2888,13 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           role: input.role ?? "",
           instructions: input.instructions ?? "",
           model: input.model ?? "claude-sonnet-5-5",
-          ownerUserId: input.ownerUserId ?? null,
+          ownerUserId: input.scope === "personal" ? (state.me?.user.id ?? null) : (input.ownerUserId ?? null),
           hasCredential: Boolean(input.credentialId),
           monthlyBudgetUsd: input.monthlyBudgetUsd ?? null,
           createdAt: NOW.toISOString(),
-          audience: input.audience ?? { mode: "everyone", userIds: [] },
+          audience: input.audience ?? { mode: input.scope === "personal" ? "owner" : "everyone", userIds: [] },
+          // A personal agent (ADR 0283): its creator's own, answering only them.
+          ...(input.scope === "personal" ? { scope: "personal" as const, canTalk: true } : {}),
           ...(input.editors ? { editors: savedEditors(input.editors, input.ownerUserId ?? null) } : {}),
           ...(input.appearance ? { appearance: input.appearance } : {}),
           // As the backend: every new agent starts with its setup checklist (ADR 0155 §2), who and how done.
@@ -3111,6 +3163,15 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           ...(state.former ?? []).filter((a) => a.id !== agentId),
           { id: was.id, name: was.name, role: was.role, appearance: was.appearance ?? null, deleted: true },
         ];
+      },
+      // Someone's personal agent paused by an admin (ADR 0283 §9): its `adminHold` as the list then sends it.
+      setAdminHold: async (orgId, agentId, held) => {
+        log("agents.setAdminHold", orgId, agentId, held);
+        const heldAt = held ? new Date(0).toISOString() : null;
+        state.agents = state.agents.map((a) =>
+          a.id === agentId ? { ...a, adminHold: heldAt ? { at: heldAt, by: state.me?.user.id ?? null } : null } : a,
+        );
+        return { heldAt, heldBy: held ? (state.me?.user.id ?? null) : null };
       },
       // An archived one says whether I manage it (who brings it back or deletes it for good): "Edit agents", unless the
       // test says otherwise. A deleted one says nothing.

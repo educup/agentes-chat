@@ -107,10 +107,27 @@ export const OWNER_EDITS: ReadonlySet<Field> = new Set<Field>([
   "model",
   "key",
 ]);
-export const canEdit = (viewer: Viewer, field: Field) =>
-  viewer === "admin" ||
-  (viewer === "owner" && OWNER_EDITS.has(field)) ||
-  (viewer === "editor" && EDITOR_EDITS.has(field));
+/**
+ * A personal agent's owner (ADR 0283 §2, the server's `PERSONAL_OWNER_FIELDS`): its name, @, role, look, instructions,
+ * skills and who thinks for it; nobody else edits it, admins included.
+ */
+export const PERSONAL_OWNER_EDITS: ReadonlySet<Field> = new Set<Field>([
+  "name",
+  "handle",
+  "role",
+  "look",
+  "instructions",
+  "skills",
+  "machine",
+  "brain",
+  "model",
+]);
+export const canEdit = (viewer: Viewer, field: Field, personal = false) =>
+  personal
+    ? viewer === "owner" && PERSONAL_OWNER_EDITS.has(field)
+    : viewer === "admin" ||
+      (viewer === "owner" && OWNER_EDITS.has(field)) ||
+      (viewer === "editor" && EDITOR_EDITS.has(field));
 
 /**
  * The agent's owner or who manages it: who reads its runs and its private settings (who thinks, its computer, its

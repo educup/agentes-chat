@@ -531,7 +531,7 @@ export function StopAllConfirm({
   const { t } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
-  const name = dir.anyAgent(agentId)?.name ?? t("channel.unknownAgent");
+  const name = dir.agentName(agentId) ?? t("channel.unknownAgent");
   const [reason, setReason] = useState("");
   useEffect(() => {
     if (!open) setReason("");
@@ -610,7 +610,7 @@ export function StopAllInline({
   const { t } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
-  const name = dir.anyAgent(agentId)?.name ?? t("channel.unknownAgent");
+  const name = dir.agentName(agentId) ?? t("channel.unknownAgent");
   const [reason, setReason] = useState("");
   const count = runIds.length + helpers;
   const title = helpers

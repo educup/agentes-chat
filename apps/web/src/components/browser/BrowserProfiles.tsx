@@ -458,7 +458,7 @@ export function BrowserProfilesCard({ machine: m }: { machine: Machine }) {
           {mine.map((p) => {
             const user = profileUser(p);
             const userName = user?.agentId
-              ? (dir.agentById.get(user.agentId)?.name ?? "")
+              ? (dir.agentName(user.agentId) ?? "")
               : user?.userId
                 ? (dir.memberById.get(user.userId)?.name ?? "")
                 : "";
@@ -488,7 +488,7 @@ export function BrowserProfilesCard({ machine: m }: { machine: Machine }) {
                   {p.agentIds.length > 0 && (
                     <AvatarStack>
                       {p.agentIds.slice(0, 5).map((id) => (
-                        <AgentAvatar key={id} agentId={id} name={dir.agentById.get(id)?.name ?? ""} size="xs" />
+                        <AgentAvatar key={id} agentId={id} name={dir.agentName(id) ?? ""} size="xs" />
                       ))}
                     </AvatarStack>
                   )}

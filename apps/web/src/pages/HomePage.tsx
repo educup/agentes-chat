@@ -561,7 +561,7 @@ function WidgetNoticeRow({ n, dir, now }: { n: AppNotification; dir: Dir; now: n
 function MissionRow({ m, dir }: { m: Mission; dir: Dir }) {
   const { t } = useTranslation();
   const { org } = useOrg();
-  const name = dir.anyAgent(m.agentId)?.name ?? t("channel.unknownAgent");
+  const name = dir.agentName(m.agentId) ?? t("channel.unknownAgent");
   return (
     <li>
       <Link
@@ -591,7 +591,7 @@ function WorkRow({ w, dir, now }: { w: WorkItem; dir: Dir; now: number }) {
   const { org } = useOrg();
   const agent = dir.agentById.get(w.agentId);
   const shown = useAgentPresence(w.agentId);
-  const forName = w.forAgentId ? dir.anyAgent(w.forAgentId)?.name : undefined;
+  const forName = w.forAgentId ? dir.agentName(w.forAgentId) : undefined;
   const helping = forName ? t("chat.consultPanel.helping", agentGrammar(forName)) : null;
   const line = agentLine(t, shown?.line ?? null, i18n.language);
   const name = agent?.name ?? t("channel.unknownAgent");
@@ -650,7 +650,7 @@ function WorkRow({ w, dir, now }: { w: WorkItem; dir: Dir; now: number }) {
 function RoutineRow({ r, dir, now }: { r: Routine; dir: Dir; now: number }) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
-  const name = dir.anyAgent(r.agentId)?.name ?? t("channel.unknownAgent");
+  const name = dir.agentName(r.agentId) ?? t("channel.unknownAgent");
   return (
     <li>
       <Link

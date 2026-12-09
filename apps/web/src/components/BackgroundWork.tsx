@@ -58,7 +58,7 @@ function useWorkLine(work: WorkView, inUpdatesThread = false) {
     meId: me.user.id,
     agentName: agent?.name ?? t("channel.unknownAgent"),
     nameOf: (id: string) => dir.memberById.get(id)?.name ?? null,
-    agentNameOf: (id: string) => dir.anyAgent(id)?.name,
+    agentNameOf: (id: string) => dir.agentName(id),
     canStop,
     inUpdatesThread,
   };

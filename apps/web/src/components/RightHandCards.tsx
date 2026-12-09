@@ -108,7 +108,7 @@ export function RuleChoiceCardView({ message, card }: { message: Message; card: 
   const rows = useCardProposals(org.id, card.proposalIds);
   const decide = useDecideProposals(org.id);
   if (rows.length < card.proposalIds.length) return null;
-  const nameOf = (id: string) => dir.anyAgent(id)?.name ?? t("channel.unknownAgent");
+  const nameOf = (id: string) => dir.agentName(id) ?? t("channel.unknownAgent");
   const names = (ids: string[]) => joinNames(ids.map(nameOf), t);
   const wordsOf = (c: RuleChoiceCard["choices"][number]) =>
     c.key === "all"
@@ -211,7 +211,7 @@ function RemovalCard({ rows, removal }: { rows: Proposal[]; removal: "archive" |
   const [first] = rows;
   if (!first) return null;
   const del = removal === "delete";
-  const nameOf = (p: Proposal) => dir.anyAgent(p.agentId)?.name ?? t("channel.unknownAgent");
+  const nameOf = (p: Proposal) => dir.agentName(p.agentId) ?? t("channel.unknownAgent");
   const label = t(del ? "rightHand.remove.deleteTitle" : "rightHand.remove.archiveTitle", { count: rows.length });
   const reviewing = rows.some(isReviewing);
   const at = proposalEndedAt(first);
@@ -558,7 +558,7 @@ export function OpenPageCardView({ card }: { card: OpenPageCard }) {
       : t(page.label as never);
   const title =
     card.page === "agent"
-      ? (dir.anyAgent(card.agentId ?? "")?.name ?? t("channel.unknownAgent"))
+      ? (dir.agentName(card.agentId ?? "") ?? t("channel.unknownAgent"))
       : card.page === "channel"
         ? `#${channels.data?.find((c) => c.id === card.channelId)?.name ?? ""}`
         : named;

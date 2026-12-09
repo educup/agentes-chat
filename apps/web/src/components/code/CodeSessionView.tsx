@@ -330,7 +330,7 @@ function ComposerNote({ session, n }: { session: CodeSession; n: number }) {
   const writer = session.writer;
   if (!writer || (writer.kind === "conversation" && writer.n === n)) return <AgentStatus session={session} />;
   // The sentence names its agent: nothing until the directory knows it, as with the status line.
-  const agent = dir.agentById.get(session.agentId)?.name;
+  const agent = dir.agentName(session.agentId);
   if (!agent) return null;
   // Plain words, where the composer's other hints start (the status line sits 8 in, under the composer's buttons).
   return (

@@ -60,7 +60,7 @@ function MissionCommands({ mission: m, query }: { mission: Mission; query: strin
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   const commands = useMissionCommands(org.id, m.id);
-  const agentName = dir.agentById.get(m.agentId)?.name ?? "";
+  const agentName = dir.agentName(m.agentId) ?? "";
   const pending: MissionCommand[] = (commands.data?.commands ?? []).filter(
     (c) => c.state === "pending" && hit(query, c.command, m.title, agentName),
   );
@@ -117,7 +117,7 @@ function MissionWaitingRows({ mission: m, query }: { mission: Mission; query: st
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
-  const agentName = dir.agentById.get(m.agentId)?.name ?? "";
+  const agentName = dir.agentName(m.agentId) ?? "";
   const decisions = useMissionDecisions(org.id, m.pending.decisions + m.pending.provisional > 0 ? m.id : null);
   const reviews = useMissionReviews(org.id, m.pending.reviews > 0 ? m.id : null);
   const rows: { key: string; icon: IconName; kind: string; text: string; messageId: string | null; at: string }[] = [

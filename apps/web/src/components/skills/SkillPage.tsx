@@ -174,7 +174,7 @@ export function SkillPage({ id }: { id: string }) {
     );
 
   const when = (at: string) => relativeTime(t, i18n.language, at);
-  const nameOf = (agentId: string) => dir.agentById.get(agentId)?.name ?? t("channel.unknownAgent");
+  const nameOf = (agentId: string) => dir.agentName(agentId) ?? t("channel.unknownAgent");
   const personName = (userId: string) => dir.memberById.get(userId)?.name ?? t("channel.unknownPerson");
   // A personal skill is its person's to change; a team one, who manages agents'. Everyone else reads it.
   const manages = s.ownerUserId ? s.ownerUserId === me.user.id : can(org, "manage_agents");

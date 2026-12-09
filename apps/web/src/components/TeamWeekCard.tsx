@@ -65,7 +65,7 @@ export function useTeamWeekNames(): TeamWeekNames {
   const channels = useChannels(org.id).data ?? [];
   const modelLabel = useModelLabel();
   return {
-    agent: (id) => (id ? dir.anyAgent(id)?.name : undefined) ?? t("channel.unknownAgent"),
+    agent: (id) => (id ? dir.agentName(id) : undefined) ?? t("channel.unknownAgent"),
     handle: (id) => (id ? (dir.anyAgent(id)?.handle ?? null) : null),
     channel: (id) => channels.find((c) => c.id === id)?.name ?? "…",
     usd: (n) => formatUsd(i18n.language, Math.round(n / NANO)),
@@ -374,7 +374,7 @@ function PlaceRow({
   const list = useId();
   const agentId = "agentId" in row ? row.agentId : null;
   const lead = agentId ? (
-    <AgentAvatar agentId={agentId} name={dir.anyAgent(agentId)?.name ?? ""} size="sm" />
+    <AgentAvatar agentId={agentId} name={dir.agentName(agentId) ?? ""} size="sm" />
   ) : (
     <KindIcon row={row} />
   );
@@ -446,7 +446,7 @@ function MarkGroup({
     // biome-ignore lint/a11y/useSemanticElements: a labelled group of checkboxes inside a card, not a form's fieldset
     <div className="tw__group" role="group" aria-labelledby={head}>
       <div className="tw__head">
-        <AgentAvatar agentId={agentId} name={dir.anyAgent(agentId)?.name ?? ""} size="sm" />
+        <AgentAvatar agentId={agentId} name={dir.agentName(agentId) ?? ""} size="sm" />
         <span id={head} className="tw__head-t">
           {title}
         </span>

@@ -21,7 +21,6 @@ import { ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
 import { accountInLine } from "@agenteschat/client/lib/ai-accounts";
 import type { AiChoiceRow, AiChoice as AiChoiceValue } from "@agenteschat/client/lib/ai-choice";
 import { EVERYONE_AUDIENCE, managesAgent } from "@agenteschat/client/lib/audience";
-
 import { type Advanced, advancedDefaults } from "@agenteschat/client/lib/brain-advanced";
 import { contextSize } from "@agenteschat/client/lib/context-limits";
 import { CUSTOM_PROVIDER } from "@agenteschat/client/lib/endpoints";
@@ -39,6 +38,7 @@ import {
   planOfAccount,
 } from "@agenteschat/client/lib/no-ai";
 import { can as canDo } from "@agenteschat/client/lib/permissions";
+import { isPersonalAgent } from "@agenteschat/client/lib/personal-agents";
 import { usageWhen } from "@agenteschat/client/lib/plan-usage";
 import { geminiPersonal, isPlanId, signInProviderOf } from "@agenteschat/client/lib/plans";
 import {
@@ -248,7 +248,8 @@ function BrainFlow({ view, onClose, at: link }: { view: AgentBrain; onClose: () 
   );
   const screen: Screen = trail[trail.length - 1] ?? "glance";
   const [dir, setDir] = useState<"fwd" | "back">("fwd");
-  const choice = useAiChoice(org.id, { kind: "agent", agentId: agent.id });
+  // A personal agent (ADR 0283 §8): its owner's plans or the workspace's key, never a named workspace key.
+  const choice = useAiChoice(org.id, { kind: "agent", agentId: agent.id, personal: isPersonalAgent(agent) });
   const [adding, setAdding] = useState<Adding | undefined>(() => (planAt && plansAdd ? { choice: planAt } : undefined));
   const [othersOpen, setOthersOpen] = useState(false);
   const [arrived, setArrived] = useState<MachineAccount | null>(null);

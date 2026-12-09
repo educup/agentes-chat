@@ -43,7 +43,7 @@ export const nameOf = (t: TFunction, dir: Dir, a: NotificationActor | undefined)
   !a
     ? ""
     : a.type === "agent"
-      ? (dir.anyAgent(a.id)?.name ?? t("channel.unknownAgent"))
+      ? (dir.agentName(a.id) ?? t("channel.unknownAgent"))
       : (dir.memberById.get(a.id)?.name ?? t("channel.unknownPerson"));
 
 /**
@@ -285,7 +285,7 @@ export function Headline({
   // A board's notice (ADR 0135): the agent who looks after the widget or asks to publish the board.
   const widget = widgetNoticeOf(n);
   if (widget) {
-    const agent = widget.agentId ? (dir.anyAgent(widget.agentId)?.name ?? t("channel.unknownAgent")) : name;
+    const agent = widget.agentId ? (dir.agentName(widget.agentId) ?? t("channel.unknownAgent")) : name;
     const key =
       widget.kind === "alert"
         ? "widgets.notice.alert"
@@ -445,7 +445,7 @@ export function Headline({
       return n.latest.reason === "channel_agent"
         ? k("adminAskChannel", {
             name,
-            agent: (n.source.agentId && dir.anyAgent(n.source.agentId)?.name) || t("channel.unknownAgent"),
+            agent: (n.source.agentId && dir.agentName(n.source.agentId)) || t("channel.unknownAgent"),
             label: n.source.label ?? "",
           })
         : n.latest.reason === "webhook"
@@ -458,8 +458,7 @@ export function Headline({
     case "talk_request":
       return k("talkRequest", {
         name,
-        agent:
-          (n.source.agentId && dir.anyAgent(n.source.agentId)?.name) || n.source.label || t("channel.unknownAgent"),
+        agent: (n.source.agentId && dir.agentName(n.source.agentId)) || n.source.label || t("channel.unknownAgent"),
       });
     case "approval_cover":
       return k(

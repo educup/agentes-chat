@@ -17,7 +17,7 @@ export function CodePlanCard({ session }: { session: CodeSession }) {
   const dir = useDirectory(org.id);
   const items = session.plan?.items ?? [];
   if (items.length === 0) return null;
-  const name = dir.agentById.get(session.agentId)?.name ?? "";
+  const name = dir.agentName(session.agentId) ?? "";
   const done = items.filter((i) => i.status === "done").length;
   const count = items.length;
   return (

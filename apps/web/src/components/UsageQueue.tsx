@@ -87,7 +87,7 @@ export function UsageQueueDialog({
   const dir = useDirectory(org.id);
   const q = useUsageQueue(org.id, agentId, open);
   const now = useNow(open ? 60_000 : false);
-  const agent = dir.agentById.get(agentId)?.name ?? t("channel.unknownAgent");
+  const agent = dir.agentName(agentId) ?? t("channel.unknownAgent");
   const queue = q.data;
   const waiting = queue ? queue.rows.length + queue.hidden : 0;
   const skipped = queue?.closed.length ?? 0;
@@ -105,7 +105,7 @@ export function UsageQueueDialog({
         usageQueueShared(
           t,
           queue.plan,
-          queue.sharedWith.flatMap((id) => dir.agentById.get(id)?.name ?? []),
+          queue.sharedWith.flatMap((id) => dir.agentName(id) ?? []),
         ),
       ]
         .filter(Boolean)

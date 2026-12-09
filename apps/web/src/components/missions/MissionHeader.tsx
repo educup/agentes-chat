@@ -88,7 +88,7 @@ export function MissionThreadHeader({ thread, mission: m }: { thread: ThreadInfo
   // ADR 0044: the mission's own copy of the project is prepared first ("Preparando o projeto…").
   const preparing = open && m.worktreeState === "preparing";
   const setupFailed = open && m.worktreeState === "failed";
-  const agentName = dir.agentById.get(m.agentId)?.name ?? "";
+  const agentName = dir.agentName(m.agentId) ?? "";
   const act = (action: MissionControl) =>
     control.mutate(
       { missionId: m.id, action },

@@ -119,7 +119,7 @@ function RoutineGroup({
       body={
         <ul className="rq__items">
           {rows.map((row) => {
-            const under = [dir.anyAgent(row.agentId)?.name, row.detail].filter(Boolean).join(" · ");
+            const under = [dir.agentName(row.agentId), row.detail].filter(Boolean).join(" · ");
             const first = routine.find((a) => a.id === row.id);
             return (
               <li key={row.id} className="rq__item">

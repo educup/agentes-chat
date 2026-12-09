@@ -43,7 +43,7 @@ export function GroupFace({
     <span className={cx("group-face", className)} data-count={Math.min(total, FACES)} style={style} aria-hidden="true">
       {shown.map((id) => (
         <span key={id} className="group-face__cell">
-          <AgentAvatar agentId={id} name={dir.agentById.get(id)?.name ?? ""} size="sm" />
+          <AgentAvatar agentId={id} name={dir.agentName(id) ?? ""} size="sm" />
         </span>
       ))}
       {more > 0 && <span className="group-face__more">+{more}</span>}

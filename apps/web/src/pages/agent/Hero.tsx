@@ -1,6 +1,7 @@
 import { useAgentDetail } from "@agenteschat/client";
 import { startsDm } from "@agenteschat/client/lib/audience";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
+import { ownPersonalAgent } from "@agenteschat/client/lib/personal-agents";
 import { type AgentColor, Button, Icon, MenuItem, MoreMenu } from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useRef } from "react";
@@ -14,6 +15,7 @@ import { ownsOrManages } from "@/lib/agent-edit";
 import { useToast } from "@/lib/toast";
 import { useStreams } from "@/realtime/context";
 import { useAgentEdit } from "./context";
+import { PersonalAgentAdminItems, PersonalAgentChips } from "./PersonalAgent";
 
 const LIVE = new Set(["running", "queued", "thinking", "waiting_approval"]);
 
@@ -50,15 +52,18 @@ function useLiveRun(agentId: string) {
 /** `panel` / `onExpand`: in the panel beside its DM, where "Conversar" is the conversation next to it (its × is the panel's). */
 export function AgentHero({
   onArchive,
+  onDelete,
   panel,
   onExpand,
 }: {
   onArchive: () => void;
+  /** Delete it for good (the page's confirmation): an admin's, on someone's personal agent (ADR 0283 §9). */
+  onDelete?: () => void;
   panel?: boolean;
   onExpand?: () => void;
 }) {
   const { t } = useTranslation();
-  const { org } = useOrg();
+  const { org, me } = useOrg();
   const navigate = useNavigate();
   const toast = useToast();
   const { agent, draft, viewer, goTo, saved } = useAgentEdit();
@@ -128,11 +133,13 @@ export function AgentHero({
               >
                 {t("agentPage.copyHandle", { handle: agent.handle })}
               </MenuItem>
-              {viewer === "admin" && (
+              {/* Its owner archives a personal agent; nobody else does (ADR 0283 §9). */}
+              {(viewer === "admin" || ownPersonalAgent(agent, me.user.id)) && (
                 <MenuItem icon="archive" danger onSelect={onArchive}>
                   {t("agentPage.archive.action", g)}
                 </MenuItem>
               )}
+              {onDelete && <PersonalAgentAdminItems agent={agent} onDelete={onDelete} />}
             </MoreMenu>
             {onExpand && (
               <Button
@@ -159,6 +166,7 @@ export function AgentHero({
               @{draft.handle || agent.handle}
               {(draft.role.trim() || agent.role) && ` · ${draft.role.trim() || agent.role}`}
             </span>
+            <PersonalAgentChips agent={agent} />
             <NoAiChip agentId={agent.id} />
             <UsageQueueChip agentId={agent.id} />
           </div>

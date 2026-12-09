@@ -34,6 +34,7 @@ import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { overLimitText, tooLongToSend } from "@agenteschat/client/lib/message-length";
 import { edit, optimistic, without } from "@agenteschat/client/lib/optimistic";
 import { can } from "@agenteschat/client/lib/permissions";
+import { isPersonalAgent } from "@agenteschat/client/lib/personal-agents";
 import { isAuto } from "@agenteschat/client/lib/providers";
 import { type RepoChoice, repoChoiceOf, repoListOf, reposText } from "@agenteschat/client/lib/repos";
 import { isRightHand, tellsNameStory } from "@agenteschat/client/lib/right-hand";
@@ -488,8 +489,16 @@ function AgentProfile({
   const errors = {
     name: fields.has("name") && !draft.name.trim() ? t("newAgent.errors.nameRequired") : undefined,
     handle: fields.has("handle")
-      ? (handleProblemText(t, draft.handle, takenHandles([...dir.agentById.values()], dir.members, agent.id)) ??
-        undefined)
+      ? (handleProblemText(
+          t,
+          draft.handle,
+          takenHandles(
+            [...dir.agentById.values()],
+            dir.members,
+            agent.id,
+            isPersonalAgent(agent) ? agent.ownerUserId : undefined,
+          ),
+        ) ?? undefined)
       : undefined,
     budget: edits.budget !== undefined && readBudget(edits.budget).invalid ? t("agent.budgetInvalid") : undefined,
     audience:
@@ -799,7 +808,7 @@ function AgentProfile({
     revert,
     changes,
     changeOf: (key) => byKey.get(key),
-    can: (field) => canEdit(viewer, field),
+    can: (field) => canEdit(viewer, field, isPersonalAgent(agent)),
     errors,
     resources,
     accessState: access.isLoading ? "loading" : access.data ? "ready" : "unavailable",
@@ -849,6 +858,7 @@ function AgentProfile({
         <div className={cx("page page--full agp", onClose && "agp--panel")} data-dirty={dirty || undefined}>
           <AgentHero
             onArchive={() => setArchiving(true)}
+            onDelete={() => setDeleting(true)}
             panel={Boolean(onClose)}
             onExpand={
               onClose &&

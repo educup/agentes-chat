@@ -148,7 +148,7 @@ export function ActionCard({ message }: { message: Message }) {
   if (card.kind === "calendar_proposal") return <CalendarProposalCardView message={message} card={card} />;
   const done = connectAiDone(card, status.data, dir.agentById);
   const agents = joinNames(
-    card.agentIds.map((id) => dir.agentById.get(id)?.name ?? t("channel.unknownAgent")),
+    card.agentIds.map((id) => dir.agentName(id) ?? t("channel.unknownAgent")),
     t,
   );
   const title = agents

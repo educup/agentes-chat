@@ -44,7 +44,7 @@ export function VaultSaveLine({
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   const id = useId();
-  const name = dir.anyAgent(request.agentId)?.name ?? t("channel.unknownAgent");
+  const name = dir.agentName(request.agentId) ?? t("channel.unknownAgent");
   return (
     <div className="vlt-save">
       <Checkbox id={id} checked={checked} disabled={disabled} onCheckedChange={onCheckedChange} />

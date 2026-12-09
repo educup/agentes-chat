@@ -38,7 +38,7 @@ export function ImageInspector({
   const by = gen?.by;
   const name = by
     ? by.kind === "agent"
-      ? (dir.anyAgent(by.id)?.name ?? t("channel.unknownAgent"))
+      ? (dir.agentName(by.id) ?? t("channel.unknownAgent"))
       : (dir.memberById.get(by.id)?.name ?? t("channel.unknownPerson"))
     : "";
   const model = gen ? (models.data?.find((m) => m.id === gen.model)?.label ?? gen.model) : null;

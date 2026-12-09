@@ -412,7 +412,7 @@ function UseRow({ use }: { use: VaultUse }) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
-  const agent = use.agentId ? (dir.anyAgent(use.agentId)?.name ?? t("channel.unknownAgent")) : null;
+  const agent = use.agentId ? (dir.agentName(use.agentId) ?? t("channel.unknownAgent")) : null;
   const person = use.userId ? (dir.memberById.get(use.userId)?.name ?? t("channel.unknownPerson")) : null;
   const who = agent ?? person ?? t("channel.unknownPerson");
   const host = hostOf(use.origin);
