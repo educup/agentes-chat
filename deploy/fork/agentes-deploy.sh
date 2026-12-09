@@ -349,7 +349,7 @@ safe_running_ports() (
       .[0] | .Config.Labels["com.docker.compose.service"] as $service |
       ($config[0].services | has($service)) and
       .HostConfig.NetworkMode != "host" and
-      (if $service == "caddy" or $service == "tailscale" then $gate = "open"
+      (if $service == "caddy" or $service == "tailscale" then $gate == "open"
        else all(.NetworkSettings.Ports[]? | .[]?;
          .HostIp == "127.0.0.1" or .HostIp == "::1") end)' "$work/container.json" >/dev/null || exit 1
   done
@@ -652,6 +652,10 @@ fi
 
 rollback() {
   say "$1; checking whether the previous version can restart" >&2
+  # A public binding or a running proxy means the candidate could already have
+  # accepted writes. Let the interruption handler recover without a rewind.
+  safe_running_ports "$work/new.config" closed ||
+    fail "cannot confirm public ingress was closed; automatic database rewind suppressed"
   checkpoint rollback || fail "cannot record the rollback checkpoint"
   stop_writers || fail "could not stop all writers; inspect before restoring"
   journal agentes >"$work/after" || fail "cannot read the journal after startup"
