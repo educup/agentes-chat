@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   brainTopic,
+  CODEX_EFFORT_PROTOCOL,
   CODEX_FOLDER_PROTOCOL,
   CODEX_WINDOWS_PROTOCOL,
   CONTEXT_LIMIT_PROTOCOL,
@@ -54,6 +55,7 @@ function link(opts: {
   fail?: Error;
   protocol?: number;
   os?: string;
+  models?: { id: string; efforts: string[] }[];
 }): ComputerBrainLink & { sent: BrainTurnRequest[] } {
   const sent: BrainTurnRequest[] = [];
   return {
@@ -64,7 +66,15 @@ function link(opts: {
         execAllowed: true,
         ...(opts.protocol !== undefined ? { protocol: opts.protocol } : {}),
         ...(opts.os ? { os: opts.os } : {}),
-        executors: opts.version === null ? {} : { codex: { version: opts.version ?? "codex-cli 0.170.0" } },
+        executors:
+          opts.version === null
+            ? {}
+            : {
+                codex: {
+                  version: opts.version ?? "codex-cli 0.170.0",
+                  ...(opts.models ? { models: opts.models } : {}),
+                },
+              },
       };
     },
     async turn(_machineId, request, { onEvent }) {
@@ -328,6 +338,39 @@ test("the turn always ends once: a runner failure is an error, a silent end is d
     ).run(turn(), io()),
   );
   expect(errored.map((e) => e.type)).toEqual(["limit", "error"]);
+});
+
+test("Codex negotiates effort against the selected model and the target runner", async () => {
+  const models = [
+    { id: "gpt-6.2-sol", efforts: ["low", "medium", "high", "xhigh", "max", "ultra"] },
+    { id: "gpt-6-luna", efforts: ["low", "medium", "high", "xhigh", "max"] },
+    { id: "gpt-5.5", efforts: ["low", "medium", "high", "xhigh"] },
+  ];
+  const opts = { protocol: CODEX_EFFORT_PROTOCOL, events: [{ type: "done", text: "ok" }] as BrainEvent[] };
+  const l = link({ ...opts, models });
+  const brain = (l: ComputerBrainLink) => new CodexBrain({ link: l, mcp: async () => ({ token: "t" }) });
+  for (const model of ["gpt-6.2-sol", "gpt-6-luna", "gpt-5.5", undefined]) {
+    await collect(brain(l).run(turn({ ...(model ? { model } : {}), effort: "ultra" }), io()));
+  }
+  expect(l.sent.map((req) => req.codexEffort)).toEqual(["ultra", "max", "xhigh", "high"]);
+  expect(l.sent.every((req) => req.effort === undefined)).toBe(true);
+
+  const restricted = new CodexBrain({
+    link: l,
+    mcp: async () => ({ token: "t" }),
+    permissions: async () => ({ mode: "chat" }),
+  });
+  await collect(restricted.run(turn({ model: "gpt-6.2-sol", effort: "ultra" }), io()));
+  expect(l.sent.at(-1)?.codexEffort).toBe("max");
+
+  const oldCli = link(opts);
+  await collect(brain(oldCli).run(turn({ model: "gpt-6.2-sol", effort: "max" }), io()));
+  expect(oldCli.sent[0]?.codexEffort).toBe("high");
+
+  const oldRunner = link({ ...opts, protocol: CODEX_EFFORT_PROTOCOL - 1 });
+  await collect(brain(oldRunner).run(turn({ model: "gpt-6.2-sol", effort: "ultra" }), io()));
+  expect(oldRunner.sent[0]?.effort).toBe("high");
+  expect(oldRunner.sent[0]?.codexEffort).toBeUndefined();
 });
 
 test("accounts (ADR 0041): account and effort go to a runner that knows them; a signed-out account is refused", async () => {

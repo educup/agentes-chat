@@ -93,6 +93,53 @@ describe("brain settings", () => {
       modelId: "gpt-6.2-astra",
       contextWindow: 1_050_000,
     });
+    const connected = {
+      protocol: 108,
+      executors: {
+        codex: {
+          version: "codex-cli 0.174.0",
+          models: [
+            { id: "gpt-6.2-sol", efforts: ["low", "medium", "high", "xhigh", "max", "ultra"] },
+            { id: "gpt-6-luna", efforts: ["low", "medium", "high", "xhigh", "max"] },
+          ],
+        },
+        detectedAt: "x",
+      },
+    };
+    const options = (protocol: number, chat = false) => brainModelOptions("codex", { ...connected, protocol }, chat);
+    expect(options(108).find((o) => o.value === "gpt-6.2-sol")?.efforts).toEqual([
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max",
+      "ultra",
+    ]);
+    expect(options(108).find((o) => o.value === "gpt-6-luna")?.efforts).toEqual([
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max",
+    ]);
+    expect(options(108, true).find((o) => o.value === "gpt-6.2-sol")?.efforts).not.toContain("ultra");
+    expect(options(107).find((o) => o.value === "gpt-6.2-sol")?.efforts).toEqual(["low", "medium", "high"]);
+    const custom = "gpt-custom-example";
+    const customConnected = {
+      ...connected,
+      executors: {
+        ...connected.executors,
+        codex: {
+          ...connected.executors.codex,
+          models: [...connected.executors.codex.models, { id: custom, efforts: ["medium", "max"] }],
+        },
+      },
+    };
+    const saved = (machine: typeof customConnected, id: string) =>
+      brainModelOptions("codex", machine, false, id).find((o) => o.value === id)?.efforts;
+    expect(saved(customConnected, custom)).toEqual(["medium", "max"]);
+    expect(saved(customConnected, "gpt-not-listed")).toEqual([]);
+    expect(saved({ ...customConnected, protocol: 107 }, custom)).toEqual(["low", "medium", "high"]);
     expect(normalizeBrainModel("codex", "gpt-6-astra")).toBe("gpt-6-astra");
     // A plan runs its maker's models alone: another maker's is refused, not stored for runs that can't use it.
     for (const [kind, model] of [
@@ -704,6 +751,30 @@ describe("a plan answers its owner until it answers other people (Atende outras 
     expect((await setAgentBrain(deps, fx.owner.id, fx.org.id, fx.agent.id, { brain: "claude_code" })).onlyOwner).toBe(
       true,
     );
+  });
+
+  test("a switch from Claude to Codex caps inherited effort and accepts an explicit higher selection", async () => {
+    const { fx, deps, machineId, row } = await world();
+    await fx.db
+      .update(schema.machines)
+      .set({
+        executors: {
+          claude: { version: "2.1.304", loggedIn: true },
+          codex: { version: "0.174.0" },
+          detectedAt: new Date().toISOString(),
+        },
+      })
+      .where(eq(schema.machines.id, machineId));
+    const choose = (input: Parameters<typeof setAgentBrain>[4]) =>
+      setAgentBrain(deps, fx.owner.id, fx.org.id, fx.agent.id, input);
+    for (const effort of ["xhigh", "max"] as const) {
+      await choose({ brain: "claude_code", effort });
+      await choose({ brain: "codex", model: "gpt-6.2-sol" });
+      expect((await row()).brainEffort).toBe("high");
+    }
+    await choose({ brain: "claude_code", effort: "max" });
+    await choose({ brain: "codex", model: "gpt-6.2-sol", effort: "xhigh" });
+    expect((await row()).brainEffort).toBe("xhigh");
   });
 
   test("back on the API it still answers only its owner; letting it out brings back whoever it answered", async () => {

@@ -10,14 +10,10 @@ import {
   aiChoiceOf,
   keyChosen,
   reasonText,
+  withModel,
 } from "@agenteschat/client/lib/ai-choice";
-import {
-  type EffortChoice,
-  effortChoiceOf,
-  effortChoices,
-  effortToSave,
-  effortWithModel,
-} from "@agenteschat/client/lib/brain-advanced";
+import { type EffortChoice, effortChoiceOf, effortChoices, effortToSave } from "@agenteschat/client/lib/brain-advanced";
+import { CODEX_DEFAULT_MODEL } from "@agenteschat/client/lib/brain-picker";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { firstName } from "@agenteschat/client/lib/format";
 import { planMeterText } from "@agenteschat/client/lib/plan-usage";
@@ -342,7 +338,8 @@ export function AiChoiceFields({
     shown?.model && !known(shown.model) && !isAuto(shown.model) && (!known(checked) || planModelById(shown.model))
       ? shown.model
       : null;
-  const model = known(shown?.model) ? (shown?.model as string) : (kept ?? checked ?? AUTO);
+  const selectedModel = shown?.model ?? (row?.brain === "codex" ? CODEX_DEFAULT_MODEL : null);
+  const model = selectedModel && known(selectedModel) ? selectedModel : (kept ?? checked ?? AUTO);
   // One line each, by maker where a plan has several; what each is for stays out of the list.
   const modelOptions: SelectOption[] = [
     ...(kept ? [{ value: kept, label: planModelById(kept)?.label ?? kept }] : []),
@@ -355,8 +352,7 @@ export function AiChoiceFields({
   ];
   const pickModel = (v: string) => {
     if (!row || !shown || v === model) return;
-    const effort = effortWithModel(v, shown.effort);
-    commit({ ...shown, model: v, ...(effort !== undefined ? { effort } : {}) }, row);
+    commit(withModel(shown, v), row);
   };
 
   const autoModel = isAuto(model);

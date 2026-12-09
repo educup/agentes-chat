@@ -2864,6 +2864,13 @@
       "when": 1796776498796,
       "tag": "0413_approval_decided_via_app",
       "breakpoints": true
+    },
+    {
+      "idx": 414,
+      "version": "7",
+      "when": 1796796181245,
+      "tag": "0414_codex_legacy_effort",
+      "breakpoints": true
     }
   ]
 }

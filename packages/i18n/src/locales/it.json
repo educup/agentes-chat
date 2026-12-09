@@ -6784,7 +6784,8 @@
           "medium": "Medio",
           "high": "Alto",
           "xhigh": "Molto alto",
-          "max": "Massimo"
+          "max": "Massimo",
+          "ultra": "Ultra"
         },
         "effortsLower": {
           "auto": "automatico",
@@ -6792,7 +6793,8 @@
           "medium": "medio",
           "high": "alto",
           "xhigh": "molto alto",
-          "max": "massimo"
+          "max": "massimo",
+          "ultra": "Ultra"
         },
         "effortText": {
           "auto": "Il modello Automatico sceglie l'impegno di ogni attività. Scegli un modello per fissare l'impegno.",
@@ -6802,7 +6804,8 @@
           "none": "Il modello ragiona quanto fa di solito. Scegli un livello per fissare l'impegno.",
           "high": "Ragiona di più sulle attività difficili. Più lento e costa di più.",
           "xhigh": "Ragiona più che con alto sui compiti più difficili. Ancora più lento e costoso.",
-          "max": "Ragiona il più possibile. Molto più lento e più caro."
+          "max": "Ragiona il più possibile. Molto più lento e più caro.",
+          "ultra": "Delega parti dei compiti complessi ai sottoagenti."
         },
         "speed": "Velocità",
         "speeds": {

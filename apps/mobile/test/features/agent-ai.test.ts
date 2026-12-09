@@ -5,6 +5,7 @@ import type { AgentBrain, Credential, MachineAccount, PlanUsage } from "@agentes
 import { newAgentStart } from "@agenteschat/client/lib/agent-setup";
 import { accountTitle, ownSignInTitle } from "@agenteschat/client/lib/ai-accounts";
 import { setupPlanQuestion } from "@agenteschat/client/lib/audience";
+import { effortLevelsFor } from "@agenteschat/client/lib/brain-advanced";
 import { CURSOR_KEY_PLAN, geminiPersonal, planOf, planReplies, signInKey } from "@agenteschat/client/lib/plans";
 import { markOf } from "@agenteschat/ui/brand/marks";
 import type { TFunction } from "i18next";
@@ -16,6 +17,7 @@ import {
   advancedResetInput,
   agentAccounts,
   agentChain,
+  agentEffortModel,
   chosenAi,
   existingNotes,
   existingRows,
@@ -1616,6 +1618,22 @@ describe("Add account for an agent (the web's add screen on the phone)", () => {
     // Each change is a row with its button, never a link inside the sentence.
     expect(screen).toContain('<Button size="sm" variant="secondary" label={action} onPress={onPress} />');
   });
+});
+
+test("the phone's advanced effort picker distinguishes the stored CLI default from Sol", () => {
+  const model = "gpt-6.2-sol";
+  const view = { brain: "codex" as const, effectiveModel: model, model: null };
+  const options = [
+    {
+      kind: "codex" as const,
+      defaultModel: model,
+      models: [{ value: model, label: "GPT-6.2 Sol", efforts: ["high", "ultra"] as ("high" | "ultra")[] }],
+    },
+  ];
+  const levels = (brain: typeof view | (Omit<typeof view, "model"> & { model: string })) =>
+    effortLevelsFor(brain.brain, agentEffortModel(brain), options);
+  expect(levels(view)).toEqual(["low", "medium", "high"]);
+  expect(levels({ ...view, model })).toEqual(["high", "ultra"]);
 });
 
 test("the effort is one row everywhere, at one height: Automático first on a plan, kept through model changes; the one choice saves with Desfazer and asks first inline", async () => {

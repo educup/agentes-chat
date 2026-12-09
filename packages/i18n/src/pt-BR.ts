@@ -7054,6 +7054,7 @@ export const ptBR = {
           high: "Alto",
           xhigh: "Muito alto",
           max: "Máximo",
+          ultra: "Ultra",
         },
         effortsLower: {
           auto: "automático",
@@ -7062,6 +7063,7 @@ export const ptBR = {
           high: "alto",
           xhigh: "muito alto",
           max: "máximo",
+          ultra: "Ultra",
         },
         effortText: {
           auto: "O modelo Automático escolhe o esforço de cada tarefa. Escolha um modelo para fixar o esforço.",
@@ -7072,6 +7074,7 @@ export const ptBR = {
           high: "Pensa mais em tarefas difíceis. Demora e gasta mais.",
           xhigh: "Pensa mais que o alto nas tarefas mais difíceis. Demora e gasta ainda mais.",
           max: "Pensa o máximo que puder. Bem mais lento e caro.",
+          ultra: "Delega partes de tarefas complexas a subagentes.",
         },
         /** Velocidade (ADR 0149): shown on a ChatGPT plan with a model that has Fast mode. `2,5×` is OpenAI's rate. */
         speed: "Velocidade",

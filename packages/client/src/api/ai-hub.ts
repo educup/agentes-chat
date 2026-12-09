@@ -172,8 +172,8 @@ export function useAiChoice(orgId: string, target: AiChoiceTarget): AiChoiceStat
   });
   const optionsFor = (row: AiChoiceRow): BrainOption[] => {
     if (target.kind === "mission") return mission.data?.options ?? [];
-    if (target.kind === "agent" && view) return view.options;
     const machineId = row.account?.machineId;
+    if (target.kind === "agent" && view && (!machineId || machineId === view.computer?.machineId)) return view.options;
     return machines.data?.find((m) => m.machineId === machineId)?.options ?? view?.options ?? [];
   };
   const catalog = models.data?.models ?? [];
@@ -241,7 +241,10 @@ export function useAiChoice(orgId: string, target: AiChoiceTarget): AiChoiceStat
     current,
     selected: rows.find((r) => r.selected) ?? null,
     models: (row, t) => aiChoiceModels(t, row, { current, options: optionsFor(row), models: catalog }),
-    efforts: (row, model) => aiChoiceEfforts(row, model, optionsFor(row)),
+    efforts: (row, model) => {
+      const levels = aiChoiceEfforts(row, model, optionsFor(row));
+      return target.kind === "lodi" ? levels.filter((level) => level !== "ultra") : levels;
+    },
     choose: (row) => aiChoiceOf(row, current),
     save: (choice, options) => mutation.mutateAsync({ choice, ...(options?.preview ? { preview: true } : {}) }),
     saving: mutation.isPending,

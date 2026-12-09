@@ -6556,7 +6556,8 @@
           "medium": "Gemiddeld",
           "high": "Hoog",
           "xhigh": "Zeer hoog",
-          "max": "Maximaal"
+          "max": "Maximaal",
+          "ultra": "Ultra"
         },
         "effortsLower": {
           "auto": "automatisch",
@@ -6564,7 +6565,8 @@
           "medium": "gemiddeld",
           "high": "hoog",
           "xhigh": "zeer hoog",
-          "max": "maximaal"
+          "max": "maximaal",
+          "ultra": "Ultra"
         },
         "effortText": {
           "auto": "Het automatische model kiest de inspanning per taak. Kies een model om de inspanning vast te zetten.",
@@ -6574,7 +6576,8 @@
           "none": "Het model denkt zoveel als het gewoonlijk doet. Kies een niveau om de inspanning vast te zetten.",
           "high": "Denkt meer na bij moeilijke taken. Trager en duurder.",
           "xhigh": "Denkt bij de moeilijkste taken langer dan bij hoog. Nog trager en duurder.",
-          "max": "Denkt zoveel mogelijk na. Veel trager en duurder."
+          "max": "Denkt zoveel mogelijk na. Veel trager en duurder.",
+          "ultra": "Besteedt delen van complexe taken uit aan subagenten."
         },
         "speed": "Snelheid",
         "speeds": {

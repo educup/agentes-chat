@@ -6779,7 +6779,8 @@
           "medium": "Moyen",
           "high": "Élevé",
           "xhigh": "Très élevé",
-          "max": "Maximal"
+          "max": "Maximal",
+          "ultra": "Ultra"
         },
         "effortsLower": {
           "auto": "automatique",
@@ -6787,7 +6788,8 @@
           "medium": "moyen",
           "high": "élevé",
           "xhigh": "très élevé",
-          "max": "maximal"
+          "max": "maximal",
+          "ultra": "Ultra"
         },
         "effortText": {
           "auto": "Le modèle Automatique choisit l'effort de chaque tâche. Choisissez un modèle pour fixer l'effort.",
@@ -6797,7 +6799,8 @@
           "none": "Le modèle réfléchit autant que d'habitude. Choisissez un niveau pour fixer l'effort.",
           "high": "Réfléchit davantage sur les tâches difficiles. Plus lent et plus cher.",
           "xhigh": "Réfléchit plus qu'en élevé sur les tâches les plus dures. Encore plus lent et plus cher.",
-          "max": "Réfléchit autant que possible. Bien plus lent et plus cher."
+          "max": "Réfléchit autant que possible. Bien plus lent et plus cher.",
+          "ultra": "Délègue des parties des tâches complexes à des sous-agents."
         },
         "speed": "Vitesse",
         "speeds": {

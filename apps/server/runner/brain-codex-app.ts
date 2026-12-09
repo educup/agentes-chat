@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import type { CommandProfile, CommandScope } from "@agenteschat/adapters/command-policy";
-import { type BrainSteerReply, type BrainSteerRequest, isBrainEffort } from "@agenteschat/adapters/machine-protocol";
+import { type BrainSteerReply, type BrainSteerRequest, isCodexEffort } from "@agenteschat/adapters/machine-protocol";
 import { accountEnv, withoutContainers, yieldRoute } from "./accounts";
 import { awakeClock } from "./awake";
 import {
@@ -19,7 +19,6 @@ import {
   codexBridgeOverrides,
   codexCommandCall,
   codexContextOverride,
-  codexEffort,
   codexFileChangeCall,
   codexProblem,
   codexSandbox,
@@ -154,7 +153,12 @@ interface ThreadTokenUsage {
   last: TokenUsageBreakdown;
 }
 /** `ThreadStartResponse` / `ThreadResumeResponse` / `TurnStartResponse` (the fields read). */
-type ThreadResponse = { thread: { id: string } };
+type ThreadResponse = { thread: { id: string }; model?: string; reasoningEffort?: string | null };
+type CodexDefaults = { config?: { model?: string | null; model_reasoning_effort?: string | null } };
+type CodexModelPage = {
+  data: { model: string; isDefault: boolean; defaultReasoningEffort: string }[];
+  nextCursor: string | null;
+};
 type TurnStartResponse = { turn: Turn };
 
 const text = (t: string): UserInput => ({ type: "text", text: t, text_elements: [] });
@@ -783,6 +787,10 @@ interface AppLive {
   client: CodexAppClient;
   sig: string;
   threadId: string | null;
+  model?: string;
+  modelOverridden?: boolean;
+  /** Codex inherits an explicit effort on subsequent turns, including after resume. */
+  effortOverridden?: boolean;
   /** The tool names its thread opened with (`mcp.tools`): what its Codex listed, once. */
   tools: Set<string> | null;
   busy: boolean;
@@ -798,6 +806,8 @@ interface AppLive {
 
 interface AppOutcome {
   died?: boolean;
+  /** A reset needs exec to apply the CLI defaults on the stored thread. */
+  needsExec?: boolean;
   canceled?: boolean;
   /** Steered messages the turn never said it read. */
   unread?: string[];
@@ -997,8 +1007,9 @@ export class CodexAppServers implements CodexAppRunner {
       live = started;
     }
     const out = await this.onLive(live, input, opts);
-    if (out.died) {
-      this.log(`codex app-server for ${input.sessionId.slice(0, 8)} died mid-turn; running it with exec`);
+    if (out.died || out.needsExec) {
+      const reason = out.died ? "died mid-turn" : "could not read the CLI defaults";
+      this.log(`codex app-server for ${input.sessionId.slice(0, 8)} ${reason}; running it with exec`);
       this.drop(live);
       return false;
     }
@@ -1184,6 +1195,10 @@ export class CodexAppServers implements CodexAppRunner {
           excludeTurns: true,
         });
         live.threadId = str(r?.thread?.id) || stored;
+        if (r.model) live.model = r.model;
+        // Resuming an unnamed model can recover a previously pinned model from Codex's thread metadata.
+        live.modelOverridden = Boolean(r.model);
+        live.effortOverridden = Boolean(r.reasoningEffort);
         return true;
       } catch (err) {
         if (client.exited) return { died: true };
@@ -1202,6 +1217,8 @@ export class CodexAppServers implements CodexAppRunner {
       const id = str(r?.thread?.id);
       if (!id) throw new CodexRpcError(0, "Codex started a thread without an id");
       live.threadId = id;
+      if (r.model) live.model = r.model;
+      live.modelOverridden = Boolean(input.model);
       opts.threads.set(live.threadKey, id);
       return true;
     } catch (err) {
@@ -1212,8 +1229,32 @@ export class CodexAppServers implements CodexAppRunner {
     }
   }
 
+  /** The CLI configuration takes precedence over the catalog's default model and effort. */
+  private async turnDefaults(
+    client: CodexAppClient,
+    cwd: string,
+    model: string | undefined,
+    effort: string | undefined,
+  ): Promise<{ model?: string; effort?: string }> {
+    const { config } = await client.request<CodexDefaults>("config/read", { cwd });
+    const selectedModel = model || config?.model || undefined;
+    const selectedEffort = effort || config?.model_reasoning_effort || undefined;
+    if (selectedModel && selectedEffort) return { model: selectedModel, effort: selectedEffort };
+    let cursor: string | null = null;
+    do {
+      const page: CodexModelPage = await client.request("model/list", { cursor, includeHidden: true, limit: 100 });
+      const found = page.data.find((entry) => (selectedModel ? entry.model === selectedModel : entry.isDefault));
+      if (found) return { model: found.model, effort: selectedEffort || found.defaultReasoningEffort };
+      cursor = page.nextCursor !== cursor ? page.nextCursor : null;
+    } while (cursor);
+    return {
+      ...(selectedModel ? { model: selectedModel } : {}),
+      ...(selectedEffort ? { effort: selectedEffort } : {}),
+    };
+  }
+
   /** One `brain.turn` on the thread: `turn/start`, its events, steering; ends with one `done` or `error`. */
-  private runOnThread(live: AppLive, input: CodexTurnInput, opts: CodexTurnOptions): Promise<AppOutcome> {
+  private async runOnThread(live: AppLive, input: CodexTurnInput, opts: CodexTurnOptions): Promise<AppOutcome> {
     const client = live.client;
     const threadId = live.threadId as string;
     const redact = opts.redact ?? ((s: string) => s);
@@ -1224,9 +1265,29 @@ export class CodexAppServers implements CodexAppRunner {
       ...(input.model ? { model: input.model } : {}),
       ...(opts.redact ? { redact: opts.redact } : {}),
     });
+    const effort = isCodexEffort(input.effort) ? input.effort : undefined;
+    const resetModel = !input.model && live.modelOverridden;
+    const resetEffort = !effort && live.effortOverridden;
+    let appliedModel = input.model;
+    let appliedEffort: string | undefined = effort;
+    if (resetModel || resetEffort) {
+      try {
+        const defaults = await this.turnDefaults(
+          client,
+          input.cwd,
+          resetModel ? undefined : (input.model ?? live.model),
+          effort,
+        );
+        if (resetModel) appliedModel = defaults.model;
+        if (resetEffort) appliedEffort = defaults.effort;
+      } catch {
+        // Do not start another turn on this thread while the previous override may still be active.
+      }
+      if ((resetModel && !appliedModel) || (resetEffort && !appliedEffort)) return { needsExec: true };
+    }
     const overrides = {
-      ...(input.model ? { model: input.model } : {}),
-      ...(isBrainEffort(input.effort) ? { effort: codexEffort(input.effort) } : {}),
+      ...(appliedModel ? { model: appliedModel } : {}),
+      ...(appliedEffort ? { effort: appliedEffort } : {}),
       serviceTier: input.speed === "fast" ? "fast" : null,
     };
     return new Promise<AppOutcome>((resolve) => {
@@ -1299,6 +1360,9 @@ export class CodexAppServers implements CodexAppRunner {
             ...overrides,
           })
           .then((r) => {
+            if (appliedModel) live.model = appliedModel;
+            live.modelOverridden = Boolean(input.model);
+            live.effortOverridden = appliedEffort !== undefined;
             if (!turnId) turnId = str(r?.turn?.id) || null;
             if (canceled && turnId) void interrupt(turnId);
           })

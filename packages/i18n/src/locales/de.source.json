@@ -16050,6 +16050,9 @@
   "agentPage.work.brain.efforts.max": {
     "value": "Maximum"
   },
+  "agentPage.work.brain.efforts.ultra": {
+    "value": "Ultra"
+  },
   "agentPage.work.brain.effortsLower.auto": {
     "value": "automatic"
   },
@@ -16067,6 +16070,9 @@
   },
   "agentPage.work.brain.effortsLower.max": {
     "value": "maximum"
+  },
+  "agentPage.work.brain.effortsLower.ultra": {
+    "value": "Ultra"
   },
   "agentPage.work.brain.effortText.auto": {
     "value": "The Automatic model picks each task's effort. Pick a model to set the effort yourself."
@@ -16091,6 +16097,9 @@
   },
   "agentPage.work.brain.effortText.max": {
     "value": "Thinks as much as possible. Much slower and pricier."
+  },
+  "agentPage.work.brain.effortText.ultra": {
+    "value": "Delegates parts of complex work to subagents."
   },
   "agentPage.work.brain.speed": {
     "value": "Speed"

@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { eq, schema } from "@agenteschat/db";
+import { readFileSync } from "node:fs";
+import { CODEX_EFFORT_PROTOCOL } from "@agenteschat/adapters";
+import { eq, schema, sql } from "@agenteschat/db";
 import { type ModelRequest, systemText } from "@agenteschat/providers";
 import {
   createFakeScheduleReader,
@@ -9,6 +11,7 @@ import {
   executeRoutineRun,
   executeRun,
   fireDueRoutines,
+  getAgent,
   listRoutineRuns,
   listRoutines,
   nextCronTime,
@@ -24,6 +27,8 @@ import {
   setRoutineActive,
   updateOrgSettings,
 } from "../src";
+import { type BrainTurnRequest, CodexBrain } from "../src/brains/codex";
+import { resolveBrain } from "../src/brains/select";
 import { isNoReply } from "../src/context";
 import { BRAIN_IDLE_TIMEOUT_MS } from "../src/machine-hub";
 import { ROUTINE_STALL_MS } from "../src/routine-firing";
@@ -239,6 +244,80 @@ describe("routines", () => {
     expect(view).not.toHaveProperty("budgetUsedPercent");
     expect(view?.state).toBe("active");
     expect(new Date(view?.nextRunAt ?? 0).getTime()).toBeGreaterThan(Date.now());
+  });
+
+  test("a scheduled routine keeps high after upgrading an existing Codex agent with max saved", async () => {
+    f = await setup();
+    await f.db
+      .update(schema.agents)
+      .set({ brain: "codex", brainModel: "gpt-custom-example", brainEffort: "max" })
+      .where(eq(schema.agents.id, f.agent.id));
+    const routine = await createRoutine(routineDeps(), f.owner.id, f.org.id, {
+      agentId: f.agent.id,
+      prompt: "Review the morning report.",
+      target: { type: "channel", channelId: f.general.id },
+      trigger: { type: "schedule", phrase: "dias úteis às 9h" },
+    });
+    const migration = readFileSync(
+      new URL("../../db/migrations/0414_codex_legacy_effort.sql", import.meta.url),
+      "utf8",
+    );
+    for (const statement of migration.split("--> statement-breakpoint")) await f.db.execute(sql.raw(statement));
+    const [row] = await f.db.select().from(schema.routines).where(eq(schema.routines.id, routine.id));
+    if (!row) throw new Error("Missing saved routine");
+    const firing = await queueRoutineRun(routineDeps(), row, new Date(), "schedule");
+    await executeRoutineRun(routineDeps(), firing?.id ?? "");
+    const [run] = await f.db.select().from(schema.agentRuns);
+    const agent = await getAgent(f.db, f.org.id, f.agent.id);
+    if (!run || !agent) throw new Error("Missing routine run or agent");
+    expect(run.background).toBe(true);
+    const plan = await resolveBrain({ db: f.db }, agent, run, run.channelId, { fresh: true });
+    expect(plan).toMatchObject({ kind: "codex", effort: "high" });
+    const sent: BrainTurnRequest[] = [];
+    const brain = new CodexBrain({
+      mcp: async () => ({ token: "test" }),
+      link: {
+        status: async () => ({
+          online: true,
+          execAllowed: true,
+          protocol: CODEX_EFFORT_PROTOCOL,
+          executors: {
+            codex: { version: "codex-cli 0.174.0", models: [{ id: "gpt-6.2-sol", efforts: ["high", "max"] }] },
+          },
+        }),
+        async turn(_machineId, request, { onEvent }) {
+          sent.push(request);
+          onEvent({ type: "done", text: "Reviewed." });
+        },
+      },
+    });
+    const events = await Array.fromAsync(
+      brain.run(
+        {
+          runId: run.id,
+          orgId: run.orgId,
+          agentId: agent.id,
+          channelId: run.channelId,
+          threadRootId: run.threadRootId,
+          session: { id: run.id, machineId: "machine", cwd: "", resume: false },
+          system: "",
+          messages: [],
+          tools: [],
+          trigger: routine.prompt,
+          ...(plan.model ? { model: plan.model } : {}),
+          ...(plan.effort ? { effort: plan.effort } : {}),
+        },
+        {
+          signal: new AbortController().signal,
+          executeTool: async () => {
+            throw new Error("No tool expected");
+          },
+        },
+      ),
+    );
+    expect(events.at(-1)?.type).toBe("done");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ kind: "codex", model: "gpt-custom-example", effort: "high" });
   });
 
   test("a routine keeps instructions up to 50,000 characters, whole", async () => {

@@ -7492,7 +7492,7 @@ export interface AgentBrain {
 export type BrainScope = "mine" | "workspace";
 
 /** ADR 0041 §5: `xhigh` may be stored; the page offers low, medium, high and max. */
-export type BrainEffort = "low" | "medium" | "high" | "xhigh" | "max";
+export type BrainEffort = "low" | "medium" | "high" | "xhigh" | "max" | "ultra";
 /** A level, or "Automático" (each run picks low, medium or high with the model). */
 export type BrainEffortSetting = BrainEffort | "auto";
 

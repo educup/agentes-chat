@@ -1,4 +1,5 @@
 import {
+  ACCOUNTS_PROTOCOL,
   type AgentScope,
   ANTIGRAVITY_PROTOCOL,
   ANTIGRAVITY_WINDOWS_PROTOCOL,
@@ -7,6 +8,8 @@ import {
   type BrainTurnRequest,
   brainTopic,
   CLI_COPIES_PROTOCOL,
+  CODEX_EFFORT_PROTOCOL,
+  CODEX_EFFORTS,
   CODEX_FOLDER_PROTOCOL,
   CODEX_WINDOWS_PROTOCOL,
   CURSOR_PROTOCOL,
@@ -18,8 +21,10 @@ import {
   OPENCODE_PROTOCOL,
   type PubSub,
   parseBrainEvent,
+  type RunnerExecutorInfo,
   STEER_PROTOCOL,
 } from "@agenteschat/adapters";
+import { codexEfforts } from "../brain-settings";
 import { fetchesCli } from "../cli-fetch";
 import type { CodeSetup } from "../git/machine";
 import type { MachineCaller } from "../machine-hub";
@@ -90,7 +95,7 @@ export interface ComputerBrainLink {
     /** The computer's system (`hello.os`: `windows`, `darwin`, `linux`…). */
     os?: string;
     executors: {
-      codex?: { version: string };
+      codex?: Pick<RunnerExecutorInfo, "version" | "models">;
       claude?: { version: string };
       cursor?: { version: string };
       opencode?: { version: string };
@@ -448,6 +453,22 @@ export class CodexBrain implements Brain {
     ]);
     // A kept-alive Codex lists our tools once, as its thread opens: the runner starts it again when a name is new.
     const toolNames = turn.tools.map((t) => t.name).sort();
+    const accountAndEffort = accountFields(status.protocol, turn);
+    const effort = turn.effort;
+    let codexLevel: BrainTurnRequest["codexEffort"];
+    if (this.kind === "codex" && effort) {
+      const models = status.executors.codex?.models;
+      const unlisted = turn.model && models && !models.some((m) => m.id === turn.model);
+      // A fixed model missing from the catalog still gets the old effort field, which Codex caps at high.
+      if ((status.protocol ?? 0) >= CODEX_EFFORT_PROTOCOL && !unlisted) {
+        delete accountAndEffort.effort;
+        codexLevel = codexEfforts(models, turn.model, chat)
+          .filter((level) => CODEX_EFFORTS.indexOf(level) <= CODEX_EFFORTS.indexOf(effort))
+          .at(-1);
+      } else if (effort === "ultra" && (status.protocol ?? ACCOUNTS_PROTOCOL) >= ACCOUNTS_PROTOCOL) {
+        accountAndEffort.effort = "high";
+      }
+    }
     const request: BrainTurnRequest & { agent?: AgentScope } = {
       runId: turn.runId,
       kind: this.kind,
@@ -458,7 +479,8 @@ export class CodexBrain implements Brain {
       prompt: computerPrompt(turn, code?.start),
       mcp: { ...mcp, tools: toolNames.join(" ") },
       ...(agent ? { agent } : {}),
-      ...accountFields(status.protocol, turn),
+      ...accountAndEffort,
+      ...(codexLevel ? { codexEffort: codexLevel } : {}),
       ...contextFields(status.protocol, turn, this.kind),
       ...speedFields(status.protocol, turn),
       ...(permissions ? { permissions } : {}),

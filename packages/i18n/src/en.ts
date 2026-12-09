@@ -7275,6 +7275,7 @@ export const en = {
           high: "High",
           xhigh: "Extra high",
           max: "Maximum",
+          ultra: "Ultra",
         },
         effortsLower: {
           auto: "automatic",
@@ -7283,6 +7284,7 @@ export const en = {
           high: "high",
           xhigh: "extra high",
           max: "maximum",
+          ultra: "Ultra",
         },
         effortText: {
           auto: "The Automatic model picks each task's effort. Pick a model to set the effort yourself.",
@@ -7294,6 +7296,7 @@ export const en = {
           high: "Thinks more on hard tasks. Slower and costs more.",
           xhigh: "Thinks longer than high on the hardest tasks. Slower and costs more again.",
           max: "Thinks as much as possible. Much slower and pricier.",
+          ultra: "Delegates parts of complex work to subagents.",
         },
         speed: "Speed",
         speeds: { standard: "Standard", fast: "Fast" },
