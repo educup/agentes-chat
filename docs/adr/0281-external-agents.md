@@ -14,7 +14,7 @@
   `wakes.ts` the hand-off, the inbox and the thread wake, `events.ts` SEP-3415 subscriptions and delivery,
   `webhook.ts` the outgoing webhook and its authentication, `traffic.ts` reading and posting as the agent, `mcp.ts`
   its tools and events, `principal.ts` who a request is, `templates.ts` the setup templates and body templates,
-  `test-wake.ts` the test wake), migration `0413_external_agent_webhook_auth`, `jobs.ts` (`agent_run.execute` hands off, `message.posted` wakes in
+  `test-wake.ts` the test wake), migration `0415_external_agent_webhook_auth`, `jobs.ts` (`agent_run.execute` hands off, `message.posted` wakes in
   threads), `router.ts` (never picks one), `apps/oauth.ts` (consent as an agent), `apps/tools.ts` (the handler);
   `apps/urls.ts` (the agent's credential prefixes and hash), `apps/revoke.ts` (a grant's subscriptions end with it, and
   its generation moves on), `net-guard.ts` (`callbackFetch`, `assertPublicCallbackUrl`: globally reachable only,
@@ -249,7 +249,9 @@ ADR 0283 §16 makes setup generic in the apps too. Both transports use the publi
   (`external_agent.webhook_set` with `auth`, the header's name and whether the key changed, never a secret).
   A real wake rechecks the prepared endpoint, body, authentication and sealed secrets alongside standing after TLS connects.
   A replacement or removal committed before dispatch stops the old request. A delivery updates settings only if the
-  configuration it prepared still matches.
+  configuration it prepared still matches. Before either transport dials for a real wake, it reads standing fresh.
+  A DNS or TLS failure before dispatch is counted only if standing still permits delivery when the failure is recorded.
+  While paused or held, the wake remains in the inbox and the attempt leaves delivery health alone.
 - **"Send test wake"** (`POST …/test-wake`, `sendTestWake`): a sample wake (`test: true`, made-up ids, a snippet that
   says it is a test, `x-agentes-test: 1`, no inbox row) sent once through the same request building, signing and
   `callbackFetch` as a real one, to the webhook and to every live, verified, active `agent.wake` subscription. As a
@@ -258,7 +260,8 @@ ADR 0283 §16 makes setup generic in the apps too. Both transports use the publi
   socket. A single fresh read checks workspace and agent standing
   (`held`), the prepared webhook (`changed`) or the subscription and its authority (§3). Row locks order dispatch
   with a hold, unsubscribe, credential revocation or configuration change. An OAuth send locks the user before the
-  grant, matching account recovery. The transaction releases the locks after handing the request to the established
+  grant, matching account recovery. Each lock wait is capped at two seconds. The transaction releases the locks after
+  handing the request to the established
   socket, without waiting for the receiver. A real event uses the same admission and records its outcome only for the
   sealed subscription version that sent it. A test leaves a subscription untouched and leaves it out of the answer if refused. Refused at
   once while the workspace is paused or the agent held

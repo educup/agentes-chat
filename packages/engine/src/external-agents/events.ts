@@ -17,13 +17,21 @@ import {
 } from "@agenteschat/db";
 import { managesAgentSql } from "../audience";
 import { openSecret, sealSecret } from "../crypto";
+import { isLockTimeout } from "../errors";
 import { signWebhook } from "../integrations/webhook";
 import { assertPublicCallbackUrl, dispatchCallback, type ResolveHost } from "../net-guard";
 import { lockOrgMembers } from "../organizations";
 import { PermanentJobError } from "../outbox";
-import { accountInUse } from "../standing";
+import { accountInUse, standingRefusal } from "../standing";
 import { canonicalJson } from "../tools/json-schema";
-import { lockWakeAgent, WAKE_AGENT_COLUMNS, WakeDispatchRefused, wakeAgentRefusal } from "./admission";
+import {
+  limitWakeLockWait,
+  lockWakeAgent,
+  recordUnsentWakeFailure,
+  WAKE_AGENT_COLUMNS,
+  WakeDispatchRefused,
+  wakeAgentRefusal,
+} from "./admission";
 import { type ExternalAgentPrincipal, tokenPrincipal } from "./principal";
 import { AGENT_WAKE_EVENT, type WakeView, wakeById } from "./wakes";
 
@@ -570,9 +578,10 @@ export async function deliverWakeEvent(deps: EventDeps, subscriptionId: string, 
     cursor: null,
   });
   const secrets = await secretsOf(deps, found);
+  if (await standingRefusal(deps.db, found.orgId, found.agentId, { fresh: true })) return;
   const now = new Date();
-  const record = (error: FailureCategory | null) =>
-    deps.db
+  const record = (error: FailureCategory | null, db: Executor = deps.db) =>
+    db
       .update(mcpEventSubscriptions)
       .set(
         error
@@ -586,6 +595,7 @@ export async function deliverWakeEvent(deps: EventDeps, subscriptionId: string, 
       )
       .where(subscriptionVersion(found));
   let status: number;
+  let dispatched = false;
   try {
     const res = await dispatchCallback(
       deps.fetch,
@@ -597,7 +607,16 @@ export async function deliverWakeEvent(deps: EventDeps, subscriptionId: string, 
         redirect: "error",
         signal: AbortSignal.timeout(EVENT_LIMITS.timeoutMs),
       },
-      (start) => startEvent(deps.db, found, start, true),
+      (start) =>
+        startEvent(
+          deps.db,
+          found,
+          () => {
+            start();
+            dispatched = true;
+          },
+          true,
+        ),
     );
     status = res.status;
     await res.body?.cancel().catch(() => {});
@@ -606,7 +625,10 @@ export async function deliverWakeEvent(deps: EventDeps, subscriptionId: string, 
       if (error.reason === "changed") throw new Error("subscription refreshed while delivering");
       return;
     }
-    await record(categoryOf(error));
+    if (isLockTimeout(error)) throw error;
+    const failure = categoryOf(error);
+    if (dispatched) await record(failure);
+    else if (!(await recordUnsentWakeFailure(deps.db, found.orgId, found.agentId, (tx) => record(failure, tx)))) return;
     if (error instanceof OutboundAddressError) throw new PermanentJobError("callback address refused");
     throw error;
   }
@@ -629,6 +651,7 @@ const subscriptionVersion = (s: Subscription) =>
 async function startEvent(db: Database, prepared: Subscription, start: () => void, prune = false) {
   const { orgId, agentId, id, grantId } = prepared;
   const refused = await db.transaction(async (tx) => {
+    await limitWakeLockWait(tx);
     if (grantId) {
       // Role assignments and membership changes already serialize on this workspace's members lock.
       await lockOrgMembers(tx, orgId, { shared: true });

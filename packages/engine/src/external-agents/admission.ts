@@ -1,5 +1,5 @@
-import { type Executor, eq, schema } from "@agenteschat/db";
-import { STANDING_COLUMNS, workRefusal } from "../standing";
+import { type Database, type Executor, eq, schema, sql } from "@agenteschat/db";
+import { STANDING_COLUMNS, standingRefusal, workRefusal } from "../standing";
 
 const { agents, organizations } = schema;
 
@@ -7,6 +7,25 @@ export class WakeDispatchRefused extends Error {
   constructor(readonly reason: "held" | "changed" | "revoked") {
     super(reason);
   }
+}
+
+/** Keep the connected request from waiting on a contended row or workspace membership lock. */
+export const limitWakeLockWait = (tx: Executor) => tx.execute(sql`set local lock_timeout = '2s'`);
+
+/** Order a failed connection attempt's status write with the same standing changes as dispatch. */
+export async function recordUnsentWakeFailure(
+  db: Database,
+  orgId: string,
+  agentId: string,
+  record: (tx: Executor) => Promise<unknown>,
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    await limitWakeLockWait(tx);
+    await lockWakeAgent(tx, orgId, agentId);
+    if (await standingRefusal(tx, orgId, agentId, { fresh: true })) return false;
+    await record(tx);
+    return true;
+  });
 }
 
 /** Lock in workspace/agent order. Standing changes update these same rows. */

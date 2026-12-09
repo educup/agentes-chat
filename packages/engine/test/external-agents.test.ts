@@ -547,6 +547,44 @@ describe("the inbox cursor", () => {
 });
 
 describe("real MCP dispatch", () => {
+  test.each(["already held", "held during DNS", "held during TLS"] as const)(
+    "a real MCP wake %s preserves delivery health",
+    async (when) => {
+      const { agentId, principal } = await made();
+      const sub = await subscribe(principal, endpoint(() => new Response("ok")).fetch);
+      const { wakeId } = await wakeOn(agentId);
+      const failedSince = new Date(Date.now() - 2 * EVENT_LIMITS.suspendAfterMs);
+      await f.db
+        .update(schema.mcpEventSubscriptions)
+        .set({ failedSince, lastError: "timeout" })
+        .where(eq(schema.mcpEventSubscriptions.id, sub.id));
+      const hold = () => setAgentHold(f.db, f.org.id, agentId, { held: true, reason: null });
+      if (when === "already held") await hold();
+      let dials = 0;
+      const receiver = callbackRequest(async () => {
+        await hold();
+        throw new Error("TLS failed");
+      });
+      const callback = callbackFetch({
+        resolveHost: async () => {
+          dials++;
+          if (when === "held during TLS") return PUBLIC_DNS();
+          await hold();
+          throw new Error("DNS failed");
+        },
+        request: receiver.request,
+      });
+      await deliverWakeEvent(eventDeps(callback), sub.id, wakeId);
+      expect(dials).toBe(when === "already held" ? 0 : 1);
+      expect(receiver.writes).toHaveLength(0);
+      const [current] = await f.db
+        .select()
+        .from(schema.mcpEventSubscriptions)
+        .where(eq(schema.mcpEventSubscriptions.id, sub.id));
+      expect(current).toMatchObject({ active: true, failedSince, lastError: "timeout", lastDeliveryAt: null });
+    },
+  );
+
   test("a hold committed during DNS prevents the event from leaving", async () => {
     const { agentId, principal } = await made();
     const sub = await subscribe(principal, endpoint(() => new Response("ok")).fetch);
@@ -1049,6 +1087,10 @@ describe("a test wake to a subscription (ADR 0281 §5)", () => {
     const out = endpoint(() => new Response("ok"));
     await subscribe(asGrant, out.fetch);
     const issued = await issuedBy(() => sendTestWake(testDeps(out.fetch), f.owner.id, f.org.id, agentId));
+    const timeout = issued.indexOf("set local lock_timeout = '2s'");
+    const membership = issued.findIndex((query) => query.includes("pg_advisory_xact_lock_shared"));
+    expect(timeout).toBeGreaterThanOrEqual(0);
+    expect(membership).toBeGreaterThan(timeout);
     const user = issued.findIndex((query) => query.includes('from "users"') && query.endsWith("for share"));
     const grant = issued.findIndex((query) => query.includes('from "app_grants"') && query.endsWith("for share"));
     expect(user).toBeGreaterThanOrEqual(0);

@@ -1,10 +1,19 @@
 import { type KeyWrapper, OutboundAddressError } from "@agenteschat/adapters";
-import { and, type Database, eq, schema, sql } from "@agenteschat/db";
+import { and, type Database, type Executor, eq, schema, sql } from "@agenteschat/db";
 import { appsUrls } from "../apps/urls";
+import { isLockTimeout } from "../errors";
 import { signWebhook } from "../integrations/webhook";
 import { dispatchCallback } from "../net-guard";
 import { PermanentJobError } from "../outbox";
-import { lockWakeAgent, WAKE_AGENT_COLUMNS, WakeDispatchRefused, wakeAgentRefusal } from "./admission";
+import { standingRefusal } from "../standing";
+import {
+  limitWakeLockWait,
+  lockWakeAgent,
+  recordUnsentWakeFailure,
+  WAKE_AGENT_COLUMNS,
+  WakeDispatchRefused,
+  wakeAgentRefusal,
+} from "./admission";
 import { webhookKeyOf, webhookSecretsOf } from "./manage";
 import { renderWakeBody, WAKE_INSTRUCTIONS, WakeBodyError } from "./templates";
 import { AGENT_WAKE_EVENT, type WakeView, wakeById } from "./wakes";
@@ -94,7 +103,9 @@ export async function webhookRequest(
 }
 
 /** How one webhook request went: its status, or why it never got one (`network`, `address_refused`). */
-export type WebhookOutcome = { status: number; error: string | null } | { status: null; error: string; cause: unknown };
+export type WebhookOutcome =
+  | { status: number; error: string | null }
+  | { status: null; error: string; cause: unknown; dispatched: boolean };
 
 /** The configuration used for authentication and the body, independent of delivery status and MCP token changes. */
 function webhookMatches(row: Row) {
@@ -122,9 +133,11 @@ export async function sendWebhookRequest(
   row: Row,
   request: { url: string; init: RequestInit },
 ): Promise<WebhookOutcome> {
+  let dispatched = false;
   try {
     const res = await dispatchCallback(deps.fetch, request.url, request.init, (start) =>
       deps.db.transaction(async (tx) => {
+        await limitWakeLockWait(tx);
         await lockWakeAgent(tx, row.orgId, row.agentId);
         const [current] = await tx
           .select({ ...WAKE_AGENT_COLUMNS, matches: sql<boolean>`(${webhookMatches(row)})` })
@@ -136,6 +149,7 @@ export async function sendWebhookRequest(
         const refusal = current ? wakeAgentRefusal(current) : "changed";
         if (refusal || !current?.matches) throw new WakeDispatchRefused(refusal ?? "changed");
         start();
+        dispatched = true;
       }),
     );
     await res.body?.cancel().catch(() => {});
@@ -147,7 +161,7 @@ export async function sendWebhookRequest(
         : error instanceof OutboundAddressError
           ? "address_refused"
           : "network";
-    return { status: null, error: reason, cause: error };
+    return { status: null, error: reason, cause: error, dispatched };
   }
 }
 
@@ -173,28 +187,33 @@ export async function deliverExternalWebhook(deps: ExternalWebhookDeps, agentId:
   if (!row?.isExternal || row.archivedAt || !row.external.webhookUrl) return;
   const wake = await wakeById(deps.db, wakeId);
   if (!wake || wake.agentId !== agentId) return;
-  const record = (error: string | null) =>
-    deps.db
+  const record = (error: string | null, db: Executor = deps.db) =>
+    db
       .update(externalAgents)
       .set({ webhookLastAt: new Date(), webhookLastError: error })
       .where(webhookMatches(row.external));
+  const { orgId } = row.external;
+  const recordUnsent = (error: string) => recordUnsentWakeFailure(deps.db, orgId, agentId, (tx) => record(error, tx));
   let request: Awaited<ReturnType<typeof webhookRequest>>;
   try {
     request = await webhookRequest(deps, row.external, { id: agentId, handle: row.handle, name: row.name }, wake.view);
   } catch (error) {
     // A body that can't be filled never will be: shown on its settings, not tried again.
     if (!(error instanceof WakeBodyError)) throw error;
-    await record(error.reason);
+    if (!(await recordUnsent(error.reason))) return;
     throw new PermanentJobError(`webhook ${error.reason}`);
   }
-  if (!request) return;
+  if (!request || (await standingRefusal(deps.db, orgId, agentId, { fresh: true }))) return;
   const out = await sendWebhookRequest(deps, row.external, request);
-  if (out.status === null && out.cause instanceof WakeDispatchRefused) return;
-  await record(out.error);
   if (out.status === null) {
+    if (out.cause instanceof WakeDispatchRefused) return;
+    if (isLockTimeout(out.cause)) throw out.cause;
+    if (out.dispatched) await record(out.error);
+    else if (!(await recordUnsent(out.error))) return;
     if (out.error === "address_refused") throw new PermanentJobError("webhook address refused");
     throw out.cause;
   }
+  await record(out.error);
   const { status } = out;
   if (status >= 200 && status < 300) return;
   if (status === 408 || status === 429 || status >= 500) throw new Error(`webhook answered ${status}`);

@@ -7,6 +7,7 @@ import {
   verifyStandardWebhook,
 } from "@agenteschat/adapters";
 import { eq, schema, sql } from "@agenteschat/db";
+import { issuedBy } from "@agenteschat/db/testing";
 import { en, ptBR } from "@agenteschat/i18n";
 import {
   authenticateExternalAgent,
@@ -284,6 +285,49 @@ describe("a body template", () => {
 });
 
 describe("real webhook admission", () => {
+  test.each(["already held", "held during DNS", "held during TLS"] as const)(
+    "a real webhook %s preserves delivery health",
+    async (when) => {
+      const { agentId } = await made({
+        webhookUrl: "https://bot.example.com/wake",
+        webhookKey: "k-123456",
+      });
+      const wakeId = await wakeOn(agentId);
+      const hold = () => setAgentHold(f.db, f.org.id, agentId, { held: true, reason: null });
+      if (when === "already held") await hold();
+      let dials = 0;
+      const receiver = callbackRequest(async () => {
+        await hold();
+        throw new Error("TLS failed");
+      });
+      const callback = callbackFetch({
+        resolveHost: async () => {
+          dials++;
+          if (when === "held during TLS") return PUBLIC_DNS();
+          await hold();
+          throw new Error("DNS failed");
+        },
+        request: receiver.request,
+      });
+      await deliverExternalWebhook(sendDeps(callback), agentId, wakeId);
+      expect(dials).toBe(when === "already held" ? 0 : 1);
+      expect(receiver.writes).toHaveLength(0);
+      expect(await rowOf(agentId)).toMatchObject({ webhookLastAt: null, webhookLastError: null });
+    },
+  );
+
+  test("webhook admission sets a transaction-local timeout before locking", async () => {
+    const { agentId } = await made({ webhookUrl: "https://bot.example.com/wake", webhookKey: "k-123456" });
+    const wakeId = await wakeOn(agentId);
+    const receiver = endpoint();
+    const issued = await issuedBy(() => deliverExternalWebhook(sendDeps(receiver.fetch), agentId, wakeId));
+    const timeout = issued.indexOf("set local lock_timeout = '2s'");
+    const firstLock = issued.findIndex((query) => query.endsWith("for share"));
+    expect(timeout).toBeGreaterThanOrEqual(0);
+    expect(firstLock).toBeGreaterThan(timeout);
+    expect(receiver.hits).toHaveLength(1);
+  });
+
   test("replacing a custom-header webhook while its key opens stops the old delivery", async () => {
     const { agentId } = await made({
       webhookUrl: "https://bot.example.com/old",
