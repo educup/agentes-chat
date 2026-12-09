@@ -12394,7 +12394,7 @@ export const ptBR = {
   },
   jev: {
     title: "Jev",
-    about: "O agentes.chat usa modelos de decisão para responder a perguntas rápidas, como quem deve responder.",
+    about: "O {{brandName}} usa modelos de decisão para responder a perguntas rápidas, como quem deve responder.",
     lead: "Ajuda os agentes a trabalhar em equipe.",
     how: "Como o Jev funciona",
     why: {

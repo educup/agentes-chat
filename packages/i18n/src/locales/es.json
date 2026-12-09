@@ -12123,7 +12123,7 @@
   },
   "jev": {
     "title": "Jev",
-    "about": "agentes.chat usa modelos de decisión para resolver preguntas breves, como a quién le toca responder.",
+    "about": "{{brandName}} usa modelos de decisión para resolver preguntas breves, como a quién le toca responder.",
     "lead": "Ayuda a tus agentes a trabajar en equipo.",
     "how": "Cómo funciona Jev",
     "why": {

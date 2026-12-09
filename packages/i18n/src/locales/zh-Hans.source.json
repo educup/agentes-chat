@@ -28536,7 +28536,7 @@
     "value": "Jev"
   },
   "jev.about": {
-    "value": "agentes.chat uses decision models to answer small questions, like who should reply."
+    "value": "{{brandName}} uses decision models to answer small questions, like who should reply."
   },
   "jev.lead": {
     "value": "Helps your agents work as a team."

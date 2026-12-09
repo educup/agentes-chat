@@ -11670,7 +11670,7 @@
   },
   "jev": {
     "title": "Jev",
-    "about": "agentes.chat, kimin yanıt vereceği gibi küçük sorular için karar modelleri kullanır.",
+    "about": "{{brandName}}, kimin yanıt vereceği gibi küçük sorular için karar modelleri kullanır.",
     "lead": "Ajanlarınızın ekip olarak çalışmasına yardım eder.",
     "how": "Jev nasıl çalışır",
     "why": {

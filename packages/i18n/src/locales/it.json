@@ -12201,7 +12201,7 @@
   },
   "jev": {
     "title": "Jev",
-    "about": "agentes.chat usa modelli decisionali per rispondere a piccole domande, per esempio chi deve rispondere.",
+    "about": "{{brandName}} usa modelli decisionali per rispondere a piccole domande, per esempio chi deve rispondere.",
     "lead": "Aiuta i tuoi agenti a lavorare in team.",
     "how": "Come funziona Jev",
     "why": {

@@ -12542,7 +12542,7 @@ export const en = {
   },
   jev: {
     title: "Jev",
-    about: "agentes.chat uses decision models to answer small questions, like who should reply.",
+    about: "{{brandName}} uses decision models to answer small questions, like who should reply.",
     lead: "Helps your agents work as a team.",
     how: "How Jev works",
     why: {

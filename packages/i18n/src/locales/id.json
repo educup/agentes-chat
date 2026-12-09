@@ -11306,7 +11306,7 @@
   },
   "jev": {
     "title": "Jev",
-    "about": "agentes.chat memakai model keputusan untuk menjawab pertanyaan singkat, seperti siapa yang perlu membalas.",
+    "about": "{{brandName}} memakai model keputusan untuk menjawab pertanyaan singkat, seperti siapa yang perlu membalas.",
     "lead": "Membantu agen-agenmu bekerja sebagai tim.",
     "how": "Cara kerja Jev",
     "why": {

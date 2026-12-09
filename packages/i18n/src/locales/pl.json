@@ -12606,7 +12606,7 @@
   },
   "jev": {
     "title": "Jev",
-    "about": "agentes.chat używa modeli decyzyjnych do rozstrzygania prostych spraw, takich jak wybór osoby odpowiadającej.",
+    "about": "{{brandName}} używa modeli decyzyjnych do rozstrzygania prostych spraw, takich jak wybór osoby odpowiadającej.",
     "lead": "Pomaga twoim agentom działać jak zespół.",
     "how": "Jak działa Jev",
     "why": {

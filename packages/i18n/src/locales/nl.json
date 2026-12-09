@@ -11782,7 +11782,7 @@
   },
   "jev": {
     "title": "Jev",
-    "about": "agentes.chat gebruikt beslismodellen voor korte vragen, zoals wie er moet antwoorden.",
+    "about": "{{brandName}} gebruikt beslismodellen voor korte vragen, zoals wie er moet antwoorden.",
     "lead": "Helpt je agents samen te werken als team.",
     "how": "Hoe Jev werkt",
     "why": {

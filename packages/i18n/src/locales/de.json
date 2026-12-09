@@ -11741,7 +11741,7 @@
   },
   "jev": {
     "title": "Jev",
-    "about": "agentes.chat nutzt Entscheidungsmodelle für kurze Fragen, etwa wer antworten soll.",
+    "about": "{{brandName}} nutzt Entscheidungsmodelle für kurze Fragen, etwa wer antworten soll.",
     "lead": "Hilft deinen Agenten, als Team zu arbeiten.",
     "how": "So funktioniert Jev",
     "why": {
