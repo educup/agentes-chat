@@ -55,6 +55,11 @@ export interface WikiRun {
   /** Null when nobody is behind it: no limited page is read for nobody. */
   personId: string | null;
   channelId: string | null;
+  /**
+   * Where its answer is read when that isn't its conversation (an agents' DM with a personal agent on either side, ADR
+   * 0283 §13): every one of these is checked as `channelId` is. Empty: no person reads it, so only what isn't limited.
+   */
+  channelIds?: string[];
 }
 
 /**
@@ -68,21 +73,28 @@ export function wikiPageRunVisibleSql(run: WikiRun) {
     wikiPageAgentVisibleSql(run.agentId),
     run.personId ? wikiPageVisibleSql(run.personId) : sql`not ${wikiPages.restricted}`,
   ];
-  if (run.channelId) {
-    const inChannel = eq(channelMembers.channelId, run.channelId);
-    parts.push(
-      sql`not exists (select 1 from ${channelMembers} where ${inChannel} and ${channelMembers.userId} is not null
-        and not ${wikiPageVisibleSql(sql`${channelMembers.userId}`)})`,
-      sql`not exists (select 1 from ${channelMembers} where ${inChannel} and ${channelMembers.agentId} is not null
-        and not ${wikiPageAgentVisibleSql(sql`${channelMembers.agentId}`)})`,
-      sql`not exists (select 1 from ${channels}
-        join ${organizationMembers} on ${organizationMembers.orgId} = ${channels.orgId}
-        where ${channels.id} = ${run.channelId}
-        and ${channels.kind} = 'channel' and ${channels.visibility} = 'public'
-        and not ${wikiPageVisibleSql(sql`${organizationMembers.userId}`)})`,
-    );
-  }
+  if (run.channelIds) {
+    // No person reads where it answers: nothing limited to some people.
+    if (run.channelIds.length === 0) parts.push(sql`not ${wikiPages.restricted}`);
+    for (const channelId of run.channelIds) parts.push(...readersSee(channelId));
+  } else if (run.channelId) parts.push(...readersSee(run.channelId));
   return and(...parts) as SQL<unknown>;
+}
+
+/** Everyone who reads `channelId` (its people and agents, the whole workspace for a public channel) sees the page. */
+function readersSee(channelId: string): SQL[] {
+  const inChannel = eq(channelMembers.channelId, channelId);
+  return [
+    sql`not exists (select 1 from ${channelMembers} where ${inChannel} and ${channelMembers.userId} is not null
+      and not ${wikiPageVisibleSql(sql`${channelMembers.userId}`)})`,
+    sql`not exists (select 1 from ${channelMembers} where ${inChannel} and ${channelMembers.agentId} is not null
+      and not ${wikiPageAgentVisibleSql(sql`${channelMembers.agentId}`)})`,
+    sql`not exists (select 1 from ${channels}
+      join ${organizationMembers} on ${organizationMembers.orgId} = ${channels.orgId}
+      where ${channels.id} = ${channelId}
+      and ${channels.kind} = 'channel' and ${channels.visibility} = 'public'
+      and not ${wikiPageVisibleSql(sql`${organizationMembers.userId}`)})`,
+  ];
 }
 
 /** Of these page ids, the ones `userId` sees. */

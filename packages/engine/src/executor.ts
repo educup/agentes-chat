@@ -336,8 +336,9 @@ import { forgetRunReads, holdsRunReads } from "./outbound";
 import { enqueue, PermanentJobError } from "./outbox";
 import { type OutsideMemo, personWords, runReadOutside } from "./outside";
 import { assertPersonUnderLimit } from "./person-usage";
+import { anchorsOfRun } from "./personal-agents/consultation-audience";
 import { personalPostRefusal } from "./personal-agents/posting";
-import { reachKey, reachSettingsOf } from "./personal-agents/reach";
+import { audienceOfAnchors, reachKey, reachSettingsOf } from "./personal-agents/reach";
 import { computerTurnParts, createProfiler, type Span, type StageTiming, spanUnionMs } from "./profile";
 import { ASK_USER_TOOL, QUESTION_MAX_CHARS, questionResult } from "./questions";
 import {
@@ -694,6 +695,11 @@ export type RunExecutorDeps = EngineDeps;
 export interface Transcript {
   system: SystemBlock[];
   messages: ModelMessage[];
+  /**
+   * A personal agent's run (ADR 0283 §5): who read where its answer goes when its context was read
+   * (`audienceOfAnchors`). Every delivery compares it (`personalPostRefusal`): more readers since, and the run stops.
+   */
+  personalAudience?: string[];
   /** Tools on demand (ADR 0043): the tool groups this run listed up front; absent = every tool. */
   toolGroups?: string[];
   /** What thinks for the run, as its last claim found it: `model:<provider>`, or a computer brain's kind. */
@@ -2182,7 +2188,12 @@ async function executeRunInner(
       !(await threadIsConfidential(db, run.orgId, source.threadId ?? source.id));
     if (!fromOwner) {
       const { allowsPersonalContinuation } = await import("./continue-run");
-      if (!(await allowsPersonalContinuation(db, run, stored.ownerUserId, source))) {
+      const { allowsPersonalConsultation } = await import("./personal-agents/consult");
+      if (
+        !(await allowsPersonalContinuation(db, run, stored.ownerUserId, source)) &&
+        // Another agent's question or note asked for its owner (ADR 0283 §13), checked against its persisted row.
+        !(await allowsPersonalConsultation(db, run, source?.id))
+      ) {
         return fail("A personal agent only answers its owner's unsealed messages.");
       }
     }
@@ -2721,7 +2732,8 @@ async function executeRunInner(
     if (
       stored?.scope === "personal" &&
       (!stored.ownerUserId ||
-        !(await personCanPost(tx, run.orgId, stored.ownerUserId, run.channelId)) ||
+        (!(channelRow && isAgentOnlyDm(channelRow)) &&
+          !(await personCanPost(tx, run.orgId, stored.ownerUserId, run.channelId))) ||
         (await threadIsConfidential(tx, run.orgId, run.threadRootId)))
     ) {
       throw new Error("A personal agent can reply only where its owner can post.");
@@ -3046,12 +3058,18 @@ async function executeRunInner(
               text: trigger?.body ?? "",
               channelText: channelRow?.topic ?? "",
               queryEmbedding,
-              reader: async () => ({
-                type: "agent",
-                agentId: agent.id,
-                requestedByUserId: wikiPersonOf(await authority()),
-                channelId: run.channelId,
-              }),
+              reader: async () => {
+                // In an agents' DM with a personal agent, where its chains began (ADR 0283 §13).
+                const { wikiAnchorsOf } = await import("./personal-agents/consultation-audience");
+                const channelIds = await wikiAnchorsOf(db, { ...run, runId: run.id });
+                return {
+                  type: "agent" as const,
+                  agentId: agent.id,
+                  requestedByUserId: wikiPersonOf(await authority()),
+                  channelId: run.channelId,
+                  ...(channelIds ? { channelIds } : {}),
+                };
+              },
             },
           ).catch(() => ({ text: "", pageIds: [] as string[], held: false }))
         : Promise.resolve({ text: "", pageIds: [] as string[], held: false }),
@@ -3082,7 +3100,7 @@ async function executeRunInner(
         ? await currentThreadSummary(db, run.orgId, run.threadRootId).catch(() => null)
         : await writing;
       const dm = found
-        ? await agentsDmReads(db, run.orgId, run.channelId, () => readerOfRun(db, run.orgId, run.id))
+        ? await agentsDmReads(db, run.orgId, run.channelId, () => readerOfRun(db, run.orgId, run.id), run.id)
         : null;
       const summary = found && (!dm || (await dm.item(found))) ? found : null;
       if (summary)
@@ -3179,6 +3197,11 @@ async function executeRunInner(
     const promptNames = ["rules", "org", "agent", "team", "skills"];
     const personal = [...new Set(granted.flatMap((t) => (t.ownerUserId ? [`personal:${t.ownerUserId}`] : [])))];
     /** What `promptKey` hashes, by name; `true`: the value's items go in on their own. */
+    // Who reads where a personal agent's answer goes as its context is read (ADR 0283 §5), kept on the transcript.
+    const personalAudience =
+      agent.scope === "personal"
+        ? await audienceOfAnchors(db, run.orgId, await anchorsOfRun(db, run.orgId, run.id))
+        : null;
     const keyParts: [string, unknown, boolean?][] = [
       ...context.sessionPrompt.map((text, i) => [promptNames[i] ?? `part${i}`, text] as [string, unknown]),
       ["repositories", repositories],
@@ -3202,8 +3225,11 @@ async function executeRunInner(
       // A personal agent's reach settings (ADR 0283 §5): narrowing them starts a fresh session rather than keep what an
       // older one read. Absent for any other agent, so no other session's key changes.
       ["reach", agent.scope === "personal" ? [reachKey(reachSettingsOf(agent.reach))] : [], true],
+      // And who reads where its answer goes: a reader more starts a fresh session (ADR 0283 §5).
+      ["audience", personalAudience ? [personalAudience.join(",")] : [], true],
     ];
     transcript = {
+      ...(personalAudience ? { personalAudience } : {}),
       // What doesn't change during the run first (prompt cache), the per-turn blocks last.
       system: stableFirst(system),
       messages: context.messages,

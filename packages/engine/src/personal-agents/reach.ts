@@ -24,7 +24,9 @@ export const REACH_LIST_MAX = 200;
 /** Only where its owner called it, for channels and for DMs: what a personal agent starts with. */
 export const DEFAULT_REACH: PersonalReachSettings = { channels: { mode: "mentioned" }, dms: { mode: "mentioned" } };
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** A conversation id as a `some` list holds it, the same in code (`UUID`) and in SQL (`personalReachSql`). */
+const UUID_PATTERN = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
+const UUID = new RegExp(UUID_PATTERN, "i");
 
 const modeOf = (raw: unknown): PersonalReachMode | null => {
   if (!raw || typeof raw !== "object") return null;
@@ -116,11 +118,17 @@ export function ownerReadsSql(ch: string, owner: SQL): SQL {
 export function personalReachSql(a: string, ch: string, called: SQL): SQL {
   const ag = sql.raw(a);
   const c = sql.raw(ch);
+  // The same reading as `reachSettingsOf`: a `some` list that isn't an array of at most 200 distinct conversation ids
+  // reads as `mentioned` (nothing beyond `called`), as does any other mode.
   const half = (key: "channels" | "dms") => {
-    const k = sql.raw(`'${key}'`);
-    return sql`(case ${ag}.reach -> ${k} ->> 'mode'
+    const ids = sql`(${ag}.reach -> ${sql.raw(`'${key}'`)} -> 'ids')`;
+    return sql`(case ${ag}.reach -> ${sql.raw(`'${key}'`)} ->> 'mode'
       when 'all' then true
-      when 'some' then coalesce(jsonb_exists(${ag}.reach -> ${k} -> 'ids', ${c}.id::text), false)
+      when 'some' then (jsonb_typeof(${ids}) = 'array' and jsonb_array_length(${ids}) <= ${sql.raw(String(REACH_LIST_MAX))}
+        and not exists (select 1 from jsonb_array_elements(${ids}) re(v)
+          where jsonb_typeof(re.v) <> 'string' or (re.v #>> '{}') !~* ${UUID_PATTERN})
+        and (select count(distinct rd.v) = count(*) from jsonb_array_elements(${ids}) rd(v))
+        and jsonb_exists(${ids}, ${c}.id::text))
       else false end)`;
   };
   return sql`(${ag}.scope = 'personal' and ${ag}.archived_at is null and ${ag}.owner_user_id is not null
@@ -153,7 +161,7 @@ export async function readByEveryReaderOf(
   if (ids.length === 0 || anchors.length === 0) return [];
   const org = sql`${orgId}::uuid`;
   const each = anchors.map(
-    (anchor) => sql`not exists (select 1 from ${everyReaderSql(org, sql`${anchor}::uuid`)} rd
+    (anchor) => sql`not exists (select 1 from ${anchorReadersSql(org, sql`${anchor}::uuid`)} rd
       where not ${channelReaderSql(sql`c.id`, sql`rd.user_id`)})`,
   );
   const rows = rowsOf<{ id: string }>(
@@ -163,6 +171,50 @@ export async function readByEveryReaderOf(
   );
   return rows.map((r) => r.id);
 }
+
+/**
+ * Everyone of `orgId` who may read the conversation `channelId` now or by joining it (ADR 0283 §5): who reads it
+ * (`everyReaderSql`, the whole workspace for a public channel) and, for a private channel limited to roles (ADR 0125),
+ * whoever holds one of them, who may join and read its history. A subquery of `user_id`.
+ */
+export const anchorReadersSql = (orgId: SQL, channelId: SQL): SQL => sql`(${everyReaderSql(orgId, channelId)}
+  union select ar_r.user_id from organization_member_roles ar_r join ${channels} ar_c on ar_c.id = ${channelId}
+    where ar_r.org_id = ${orgId} and ar_c.visibility = 'private' and cardinality(ar_c.audience_role_ids) > 0
+      and ar_r.role_id = any(ar_c.audience_role_ids))`;
+
+/** Stands for the whole workspace in an audience (`audienceOfAnchors`): an anchor is a public channel. */
+export const WHOLE_WORKSPACE = "*";
+
+/**
+ * Who reads where a run's answer goes (`anchors`), as a sorted list of people, or `["*"]` when one of them is a public
+ * channel: what was narrowed for them fits anyone then. Kept on the run when its context is built
+ * (`Transcript.personalAudience`) and compared at every delivery (`personalAudienceRefusal`).
+ */
+export async function audienceOfAnchors(db: Executor, orgId: string, anchors: readonly string[]): Promise<string[]> {
+  if (anchors.length === 0) return [];
+  const org = sql`${orgId}::uuid`;
+  const [open] = rowsOf<{ yes: boolean | string }>(
+    await db.execute(sql`select exists (select 1 from ${channels} pc where pc.id = any(${uuidArray(anchors)})
+      and pc.kind = 'channel' and pc.visibility = 'public') as yes`),
+  );
+  if (open?.yes === true || open?.yes === "t") return [WHOLE_WORKSPACE];
+  const rows = rowsOf<{ user_id: string }>(
+    await db.execute(
+      sql`select distinct au.user_id from (${sql.join(
+        anchors.map((anchor) => sql`select user_id from ${anchorReadersSql(org, sql`${anchor}::uuid`)} ax`),
+        sql` union `,
+      )}) au order by au.user_id`,
+    ),
+  );
+  return rows.map((r) => r.user_id);
+}
+
+/**
+ * Whether `now` reaches someone `then` didn't (ADR 0283 §5): a reader joined where the answer goes, or a broader chain
+ * joined the run, after its context was read for the narrower audience.
+ */
+export const audienceWidened = (then: readonly string[], now: readonly string[]) =>
+  !then.includes(WHOLE_WORKSPACE) && now.some((id) => !then.includes(id));
 
 /** A personal agent as the reach reads it. */
 export interface PersonalAgentReachRow {
@@ -300,10 +352,7 @@ export async function confidentialMessageIds(db: Executor, orgId: string, ids: r
   if (wanted.length === 0) return new Set<string>();
   const rows = rowsOf<{ id: string }>(
     await db.execute(sql`select m.id from ${schema.messages} m
-      where m.org_id = ${orgId}::uuid and m.id = any(${uuidArray(wanted)})
-        and ((m.meta ->> 'confidential')::boolean is true
-          or exists (select 1 from ${schema.confidentialThreads} ct where ct.org_id = m.org_id
-            and ct.root_message_id = coalesce(m.thread_id, m.id)))`),
+      where m.org_id = ${orgId}::uuid and m.id = any(${uuidArray(wanted)}) and ${sealedMessageSql("m")}`),
   );
   return new Set(rows.map((r) => r.id));
 }
@@ -317,3 +366,36 @@ export const noPersonalMembership = () =>
     "A personal agent is in no channel: it reads what its owner reads, where they let it",
     "personal_agent.no_membership",
   );
+
+/** SQL: a message row `m` a personal agent never reads, marked itself or under a confidential thread now. */
+export const sealedMessageSql = (m: string) => {
+  const r = sql.raw(m);
+  return sql`((${r}.meta ->> 'confidential')::boolean is true
+    or exists (select 1 from ${schema.confidentialThreads} sm_ct where sm_ct.org_id = ${r}.org_id
+      and sm_ct.root_message_id = coalesce(${r}.thread_id, ${r}.id)))`;
+};
+
+/**
+ * SQL: a memory item `ci` derived from confidential text (ADR 0283 §5, ADR 0190), which a personal agent never reads:
+ * the summary of a thread that is confidential now (sealing archives it, but its id may have been seen before), or an
+ * item any of whose sources is a sealed message. Checked at read, so a thread marked after the item was made counts.
+ */
+export const sealedItemSql = (ci: string) => {
+  const r = sql.raw(ci);
+  return sql`((${r}.kind = 'thread_summary' and ${r}.scope_type = 'thread' and exists (
+      select 1 from ${schema.confidentialThreads} si_ct where si_ct.org_id = ${r}.org_id
+        and si_ct.root_message_id::text = ${r}.scope_id))
+    or exists (select 1 from ${schema.messages} si_m where si_m.org_id = ${r}.org_id
+      and si_m.id = any(${r}.source_ids) and ${sealedMessageSql("si_m")}))`;
+};
+
+/** Of these memory items, the ones derived from confidential text (`sealedItemSql`). */
+export async function sealedItemIds(db: Executor, orgId: string, ids: readonly string[]) {
+  const wanted = ids.filter((id) => UUID.test(id));
+  if (wanted.length === 0) return new Set<string>();
+  const rows = rowsOf<{ id: string }>(
+    await db.execute(sql`select ci.id from ${schema.contextItems} ci
+      where ci.org_id = ${orgId}::uuid and ci.id = any(${uuidArray(wanted)}) and ${sealedItemSql("ci")}`),
+  );
+  return new Set(rows.map((r) => r.id));
+}

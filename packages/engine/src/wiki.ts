@@ -72,7 +72,14 @@ type PageRow = typeof wikiPages.$inferSelect;
  */
 export type WikiActor =
   | { type: "person"; userId: string }
-  | { type: "agent"; agentId: string; requestedByUserId: string | null; channelId?: string | null };
+  | {
+      type: "agent";
+      agentId: string;
+      requestedByUserId: string | null;
+      channelId?: string | null;
+      /** Where its answer is read instead of `channelId` (`wikiAnchorsOf`, ADR 0283 §13). */
+      channelIds?: string[];
+    };
 
 export interface WikiDeps {
   db: Database;
@@ -332,6 +339,7 @@ const visibleTo = (actor: WikiActor) =>
         agentId: actor.agentId,
         personId: actor.requestedByUserId,
         channelId: actor.channelId ?? null,
+        ...(actor.channelIds ? { channelIds: actor.channelIds } : {}),
       });
 
 /** Of these page ids, the ones `actor` sees. */

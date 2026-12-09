@@ -1,4 +1,4 @@
-import { and, type Executor, eq, isNull, ne, schema } from "@agenteschat/db";
+import { and, type Executor, eq, isNull, ne, rowsOf, schema, sql } from "@agenteschat/db";
 import { currentHandles } from "../agents";
 
 const { agents } = schema;
@@ -75,4 +75,27 @@ export async function ownersAgentsPrompt(db: Executor, orgId: string, owner: str
     "Only theirs: ask_agent and tell_agent reach these while you work for that person, never for anyone else.",
     ...own.map((a) => `- ${a.name} (@${a.handle})${a.role.trim() ? `: ${a.role.trim()}` : ""}`),
   ].join("\n");
+}
+
+/**
+ * Whether a personal agent's run may take `messageId`, another agent's message, as its trigger (ADR 0283 §13): a
+ * question or note asked of it for its owner, in their agents' DM where the run is (`personalConsultationSql`). The
+ * executor's own gate takes its owner's messages and continuations; this is the only other way in.
+ */
+export async function allowsPersonalConsultation(
+  db: Executor,
+  run: { orgId: string; agentId: string; channelId: string },
+  messageId: string | null | undefined,
+) {
+  if (!messageId) return false;
+  const { personalConsultationSql } = await import("./manage");
+  const [row] = rowsOf<{ yes: boolean | string }>(
+    await db.execute(sql`select exists (select 1 from ${agents} pa join ${schema.messages} pm
+      on pm.org_id = pa.org_id and pm.id = ${messageId}::uuid
+      where pa.org_id = ${run.orgId}::uuid and pa.id = ${run.agentId}::uuid and pa.scope = 'personal'
+        and pm.channel_id = ${run.channelId}::uuid and pm.deleted_at is null
+        and not coalesce(pm.meta -> 'confidential' = 'true'::jsonb, false)
+        and ${personalConsultationSql("pa", "pm")}) as yes`),
+  );
+  return row?.yes === true || row?.yes === "t";
 }

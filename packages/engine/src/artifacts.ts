@@ -71,7 +71,7 @@ import { can, getMembership, requireActiveMembership } from "./organizations";
 import { runItselfReadOutside } from "./outside";
 import { markdownToPdf } from "./pdf";
 import { maySql } from "./permissions";
-import { isPersonalAgentId } from "./personal-agents/reach";
+import { isPersonalAgentId, type PersonalScope, personalScopeOf } from "./personal-agents/reach";
 import { routineCreatorOf } from "./requester";
 import { agentSearchChannels, enqueueIndex, registerDocumentBuilder } from "./search";
 import { accountInUse, closedRefusal, readRefusal } from "./standing";
@@ -1132,7 +1132,7 @@ async function madeInRoom(db: Database, artifactId: string, roomId: string) {
 /** A file this agent's room saved elsewhere (`placeFile`); in the agents' DM, only one made for the same person. */
 async function ownRoomFile(db: Database, actor: Extract<ArtifactActor, { type: "agent" }>, orgId: string, id: string) {
   if (!(await agentRoom(db, orgId, actor.channelId)) || !(await madeInRoom(db, id, actor.channelId))) return false;
-  const dm = await agentsDmReads(db, orgId, actor.channelId, () => readerOfRun(db, orgId, actor.runId));
+  const dm = await agentsDmReads(db, orgId, actor.channelId, () => readerOfRun(db, orgId, actor.runId), actor.runId);
   return !dm || madeForSamePerson(db, dm, id);
 }
 
@@ -1164,7 +1164,45 @@ async function agentReaches(
       return true;
     return ownRoomFile(db, actor, orgId, a.id);
   }
-  const dm = await agentsDmReads(db, orgId, a.channelId, () => readerOfRun(db, orgId, actor.runId));
+  const dm = await agentsDmReads(db, orgId, a.channelId, () => readerOfRun(db, orgId, actor.runId), actor.runId);
+  return !dm || madeForSamePerson(db, dm, a.id);
+}
+
+/**
+ * Whether a personal agent reaches a file (ADR 0283 §5): one shared with the whole workspace or that it made; one in a
+ * conversation of its reach for this run (`personalScopeOf`, narrowed for where its answer is read), in the agents' DM
+ * only what was made for the same person; a file of the Drive not shared with everyone only in its owner's DM with it,
+ * when its owner made it or it is shared with them by name or role. Never what its owner reads only as an
+ * administrator.
+ */
+async function personalReachesFile(
+  db: Database,
+  actor: Extract<ArtifactActor, { type: "agent" }>,
+  orgId: string,
+  scope: PersonalScope,
+  a: Pick<ArtifactRow, "id" | "channelId" | "share" | "createdByType" | "createdById"> &
+    Partial<Pick<ArtifactRow, "conversationChannelId">>,
+) {
+  if (a.share === "everyone" || (a.createdByType === "agent" && a.createdById === actor.agentId)) return true;
+  if (!a.channelId) {
+    if (!scope.alone) return false;
+    if (a.createdByType === "person" && a.createdById === scope.owner) return true;
+    const [shared] = await db
+      .select({ id: artifacts.id })
+      .from(artifacts)
+      .where(
+        and(
+          eq(artifacts.id, a.id),
+          eq(artifacts.share, "people"),
+          sql`(${scope.owner} = any(${artifacts.shareUserIds}) or exists (select 1 from organization_member_roles pr
+            where pr.org_id = ${artifacts.orgId} and pr.user_id = ${scope.owner}
+              and pr.role_id = any(${artifacts.shareRoleIds})))`,
+        ),
+      );
+    return shared !== undefined;
+  }
+  if (!scope.channels.includes(a.channelId)) return false;
+  const dm = await agentsDmReads(db, orgId, a.channelId, () => readerOfRun(db, orgId, actor.runId), actor.runId);
   return !dm || madeForSamePerson(db, dm, a.id);
 }
 
@@ -1202,8 +1240,18 @@ async function agentLevel(
   orgId: string,
   a: Pick<ArtifactRow, "id"> & Readable,
 ): Promise<AccessLevel> {
-  const reaches = await agentReaches(db, actor, orgId, a);
-  if (!reaches && !(await readsForItsPerson(db, actor, orgId, a))) return "none";
+  // A personal agent's reach is authoritative (ADR 0283 §5): nothing the person behind the run reads past it. The
+  // file's own restrictions below still apply.
+  const personal = await personalScopeOf(db, {
+    orgId,
+    agentId: actor.agentId,
+    channelId: actor.channelId,
+    runId: actor.runId,
+  });
+  const reaches = personal
+    ? await personalReachesFile(db, actor, orgId, personal, a)
+    : await agentReaches(db, actor, orgId, a);
+  if (!reaches && (personal || !(await readsForItsPerson(db, actor, orgId, a)))) return "none";
   if (a.createdByType === "agent" && a.createdById === actor.agentId) return "edit";
   if (a.agentEditIds.includes(actor.agentId)) return "edit";
   if (a.agentViewIds.includes(actor.agentId)) return "view";
@@ -1223,7 +1271,7 @@ async function readsForItsPerson(
   if (person !== null && (await readsItThere(db, person, orgId, a))) return true;
   if (await runReachesShared(db, actor.channelId, person, a.id)) return true;
   if (person === null || !a.channelId) return false;
-  const dm = await agentsDmReads(db, orgId, a.channelId, () => Promise.resolve(person));
+  const dm = await agentsDmReads(db, orgId, a.channelId, () => Promise.resolve(person), actor.runId);
   return dm !== null && madeForSamePerson(db, dm, a.id);
 }
 
@@ -2384,7 +2432,7 @@ async function artifactScope(db: Database, actor: ArtifactActor, orgId: string, 
       // The live file whose own conversation the run is in (`agentReaches`).
       eq(artifacts.conversationChannelId, actor.channelId),
     );
-    dm = await agentsDmReads(db, orgId, actor.channelId, () => readerOfRun(db, orgId, actor.runId));
+    dm = await agentsDmReads(db, orgId, actor.channelId, () => readerOfRun(db, orgId, actor.runId), actor.runId);
     visible = await agentSearchChannels(db, orgId, actor.agentId, actor.channelId, { files: true, runId: actor.runId });
     if (await agentRoom(db, orgId, actor.channelId)) ownRoom = madeInRoomSql(actor.channelId);
     if (filters.requesterUserId && !personal) {
@@ -2622,7 +2670,7 @@ export async function shareArtifact(
     // (ADR 0157, amendment 2026-11-17).
     const requester = input.requesterUserId;
     const where = a.channelId;
-    const dm = requester && where ? await agentsDmReads(db, orgId, where, async () => requester) : null;
+    const dm = requester && where ? await agentsDmReads(db, orgId, where, async () => requester, actor.runId) : null;
     const theirs =
       requester !== null &&
       (where

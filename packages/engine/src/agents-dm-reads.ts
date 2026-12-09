@@ -45,6 +45,11 @@ export async function agentsDmReads(
   orgId: string,
   channelId: string,
   readerOfCaller: () => Promise<string | null>,
+  /**
+   * The reading run. Where a personal agent is one of the two, a message also needs to fit where this run's answer is
+   * read (`messagesFitAnchors`, ADR 0283 §13); without a run, none does but what passes no person's check.
+   */
+  readingRunId?: string | null,
 ) {
   const [channel] = await db
     .select({ kind: channels.kind, dmKey: channels.dmKey })
@@ -52,6 +57,18 @@ export async function agentsDmReads(
     .where(and(eq(channels.orgId, orgId), eq(channels.id, channelId)));
   if (!channel || !isAgentOnlyDm(channel) || isRoutineRoomKey(channel.dmKey)) return null;
   const reader = await readerOfCaller().catch(() => null);
+  // A personal agent on either side: every message must also fit the reading run's audience (ADR 0283 §13).
+  const { anchorsOfRun, dmHasPersonalAgent, messagesFitAnchors } = await import(
+    "./personal-agents/consultation-audience"
+  );
+  const guarded = await dmHasPersonalAgent(db, orgId, channel.dmKey);
+  let anchors: Promise<string[]> | null = null;
+  const fitsAudience = async (ids: string[]) => {
+    if (!guarded) return true;
+    anchors ??= readingRunId ? anchorsOfRun(db, orgId, readingRunId) : Promise.resolve([]);
+    const kept = await messagesFitAnchors(db, orgId, ids, await anchors, readingRunId);
+    return ids.every((id) => kept.has(id));
+  };
   const people = new Map<string, Promise<string | null>>();
   const personOf = (messageId: string) => {
     let found = people.get(messageId);
@@ -79,7 +96,8 @@ export async function agentsDmReads(
       .from(messages)
       .where(and(eq(messages.orgId, orgId), inArray(messages.id, unique)));
     if (found.length !== unique.length) return false;
-    return (await Promise.all(unique.map(personOf))).every((p) => p === reader);
+    if (!(await Promise.all(unique.map(personOf))).every((p) => p === reader)) return false;
+    return fitsAudience(unique);
   };
   return {
     channelId,

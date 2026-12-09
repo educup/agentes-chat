@@ -96,22 +96,42 @@ export async function assertPersonalAgentCapacity(db: Executor, actorId: string,
 }
 
 /**
- * Workspace runs keep their ordinary admission. A personal run takes only its owner's unsealed messages.
- * Read at delivery time as well as admission: a thread may have been sealed after enqueueing.
+ * Workspace runs keep their ordinary admission. A personal run takes only its owner's unsealed messages, or a question
+ * or note another agent asked it for its owner (ADR 0283 §13, `personalConsultationSql`). Read at delivery time as
+ * well as admission: a thread may have been sealed after enqueueing.
  */
 export const personalMessageSql = (agentId: SQL, org: SQL, id: SQL, runRoot?: SQL) =>
   sql`not exists (
     select 1 from ${agents} pa where pa.id = ${agentId} and pa.org_id = ${org} and pa.scope = 'personal'
     and not exists (
       select 1 from ${schema.messages} pm where pm.id = ${id} and pm.org_id = pa.org_id
-        and pm.author_type = 'person' and pm.author_user_id = pa.owner_user_id
         and pa.archived_at is null and pa.admin_hold_at is null and pa.operator_hold_at is null
         and not ${personalAgentsOffSql(org)}
         and pm.deleted_at is null and not coalesce(pm.meta->'confidential' = 'true'::jsonb, false)
         and not ${confidentialThreadSql(org, sql`coalesce(pm.thread_id, pm.id)`)}
         and not ${runRoot ? confidentialThreadSql(org, runRoot) : sql`false`}
+        and ((pm.author_type = 'person' and pm.author_user_id = pa.owner_user_id)
+          or ${personalConsultationSql("pa", "pm")})
     )
   )`;
+
+/**
+ * SQL: the message row `pm` is a question or a note (`ask_agent`, `tell_agent`) to the personal agent row `pa`, asked
+ * for its owner (ADR 0283 §13): its consultation row names it as the target and its owner as the person behind the
+ * asking run (`forUserId`, persisted when it was asked), the message is in their two agents' DM, written by the asker,
+ * and the asking run's thread isn't confidential. Nothing else another agent writes admits a personal run.
+ */
+export const personalConsultationSql = (pa: string, pm: string) => {
+  const a = sql.raw(pa);
+  const m = sql.raw(pm);
+  return sql`(${m}.author_type = 'agent' and exists (
+    select 1 from ${schema.agentConsultations} pq join ${schema.agentRuns} pr on pr.id = pq.asker_run_id
+      join ${schema.channels} pc on pc.id = ${m}.channel_id
+    where pq.org_id = ${a}.org_id and pq.message_id = ${m}.id and pq.target_agent_id = ${a}.id
+      and pq.for_user_id = ${a}.owner_user_id and pq.asker_agent_id = ${m}.author_agent_id
+      and pq.channel_id = ${m}.channel_id and pc.kind = 'dm' and pc.dm_key not like '%u:%'
+      and not ${confidentialThreadSql(sql`${a}.org_id`, sql`pr.thread_root_id`)}))`;
+};
 
 /** Who talks to a personal agent, who edits it and whether others consult it are fixed (ADR 0283 §1). */
 export const ownerOnlyRefusal = () =>

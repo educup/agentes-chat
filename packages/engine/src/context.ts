@@ -73,7 +73,7 @@ import { openRequestsBlock, openRequestsOf } from "./open-requests";
 import { parkedOnBlock } from "./parked-asks";
 import { peopleHere, peoplePrompt } from "./people-here";
 import { ownersAgentsPrompt } from "./personal-agents/consult";
-import { personalScopeOf } from "./personal-agents/reach";
+import { confidentialMessageIds, personalScopeOf } from "./personal-agents/reach";
 import { pluginsContext } from "./plugins/context";
 import { reachNote, reachOf } from "./reach";
 import {
@@ -897,11 +897,20 @@ export async function buildRunContext(
     notebookPrompt(db, { orgId: run.orgId, agentId: agent.id, channelId: run.channelId }).catch(() => null),
   ]);
   const personal = mode === "personal";
-  // A range from another channel counts only while everyone here can still see it (re-checked, cached).
+  // What a personal agent reads in this run (ADR 0283 §5), narrowed for where its answer is read; null otherwise.
+  const personalScope = await personalScopeOf(db, {
+    orgId: run.orgId,
+    agentId: agent.id,
+    channelId: run.channelId,
+    runId: run.id,
+  });
+  // A range from another channel counts only while everyone here can still see it (re-checked, cached); for a
+  // personal agent, only while its reach for this run holds that channel too.
   const rawRange = threadInfo?.range ?? null;
   const range =
     rawRange && rawRange.channelId !== run.channelId
-      ? (await rangeStillVisible(db, run.orgId, run.channelId, rawRange.channelId))
+      ? (await rangeStillVisible(db, run.orgId, run.channelId, rawRange.channelId)) &&
+        (!personalScope || personalScope.channels.includes(rawRange.channelId))
         ? rawRange
         : null
       : rawRange;
@@ -1078,9 +1087,18 @@ export async function buildRunContext(
   const sealedHere =
     everything.some((m) => isConfidential(m.meta) && ownThread(m)) &&
     (await threadIsConfidential(db, run.orgId, run.threadRootId));
-  const fullHistory = everything.map((m) =>
-    !isConfidential(m.meta) ? m : sealedHere && options.unseal && ownThread(m) ? unsealed(m) : stubOf(m),
-  );
+  // A personal agent never reads a confidential message, not even its stub (ADR 0283 §5): its runs never start in a
+  // sealed thread, so a sealed message here is one from elsewhere (a range, a report) and is left out.
+  const sealedIds = personalScope
+    ? await confidentialMessageIds(
+        db,
+        run.orgId,
+        everything.map((m) => m.id),
+      )
+    : null;
+  const fullHistory = everything
+    .filter((m) => !sealedIds?.has(m.id) || m.id === trigger.id)
+    .map((m) => (!isConfidential(m.meta) ? m : sealedHere && options.unseal && ownThread(m) ? unsealed(m) : stubOf(m)));
   // The agents' DM (ADR 0053 §9): a run reads only the exchanges made for the same person.
   const agentsDm = !background && isAgentOnlyDm(channel) && !isRoutineRoomKey(channel.dmKey);
   const samePerson = agentsDm ? await forSamePerson(db, run, fullHistory, trigger.id) : null;
@@ -1169,12 +1187,6 @@ export async function buildRunContext(
   // of every run of a busy conversation (or of an agent's 14 days) were read and sorted to keep the last few.
   // A personal agent's work elsewhere only from conversations its reach holds for this run, and never a confidential
   // thread (ADR 0283 §5): in the agents' DM nobody reads here, so `here_readers` alone would let everything through.
-  const personalScope = await personalScopeOf(db, {
-    orgId: run.orgId,
-    agentId: agent.id,
-    channelId: run.channelId,
-    runId: run.id,
-  });
   const personalElsewhere = personalScope
     ? sql`and r.channel_id = any(${`{${personalScope.channels.join(",")}}`}::uuid[])
           and not ${confidentialThreadSql(sql`r.org_id`, sql`r.thread_root_id`)}`
@@ -2233,7 +2245,26 @@ async function forSamePerson(db: Database, run: AgentRun, history: Message[], tr
     return found;
   };
   const readers = await Promise.all(history.map((m) => (m.id === triggerId ? reader : personOf(m))));
-  const kept = history.filter((m, i) => m.id === triggerId || readers[i] === reader);
+  const same = history.filter((m, i) => m.id === triggerId || readers[i] === reader);
+  // A personal agent on either side (ADR 0283 §13): an earlier exchange comes in only where it fits this run's audience,
+  // so a chain begun in its owner's DM never reaches one begun in a channel through the DM they share.
+  const [channel] = await db
+    .select({ dmKey: schema.channels.dmKey })
+    .from(schema.channels)
+    .where(and(eq(schema.channels.orgId, run.orgId), eq(schema.channels.id, run.channelId)));
+  const { anchorsOfRun, dmHasPersonalAgent, messagesFitAnchors } = await import(
+    "./personal-agents/consultation-audience"
+  );
+  const fit = (await dmHasPersonalAgent(db, run.orgId, channel?.dmKey ?? null))
+    ? await messagesFitAnchors(
+        db,
+        run.orgId,
+        same.map((m) => m.id),
+        await anchorsOfRun(db, run.orgId, run.id),
+        run.id,
+      )
+    : null;
+  const kept = fit ? same.filter((m) => m.id === triggerId || fit.has(m.id)) : same;
   return {
     personId,
     history: kept,

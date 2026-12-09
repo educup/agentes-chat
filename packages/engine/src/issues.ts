@@ -50,6 +50,7 @@ import { can, getMembership, requireActiveMembership } from "./organizations";
 import { enqueue } from "./outbox";
 import { runReadOutsideById } from "./outside";
 import { membersWhoMaySql } from "./permissions";
+import { isPersonalAgentId, type PersonalScope, personalScopeOf } from "./personal-agents/reach";
 import { queueTaskCheck, queueTaskEnd, tellTaskEnd } from "./right-hand-follow";
 import { fireRoutineEvent } from "./routines";
 import { agentSearchChannels, enqueueIndex, registerDocumentBuilder } from "./search";
@@ -444,9 +445,31 @@ async function agentReaches(db: Database, actor: AgentActor, orgId: string, t: T
   return row?.yes === true || row?.yes === "t";
 }
 
+/**
+ * What a personal agent sees of a task (ADR 0283 §5), its only rule: a task for the whole workspace; one tied to a
+ * conversation or with its own conversation in its reach for this run (`personalScopeOf`, already narrowed for where
+ * the answer is read); one limited to people only in its owner's DM with it, when they are named. Never what its owner
+ * sees only as an administrator, nor what the person behind the run sees elsewhere.
+ */
+function personalSeesTask(scope: PersonalScope, t: TaskRef) {
+  if (!t.restricted && !t.channelId) return true;
+  if (t.restricted) return scope.alone && t.audienceUserIds.includes(scope.owner);
+  return (
+    scope.channels.includes(t.channelId as string) ||
+    (!!t.conversationChannelId && scope.channels.includes(t.conversationChannelId))
+  );
+}
+
+/** A personal agent's scope for this call, or null for any other agent. */
+const personalOfActor = (db: Database, orgId: string, actor: AgentActor) =>
+  personalScopeOf(db, { orgId, agentId: actor.agentId, channelId: actor.channelId, runId: actor.runId });
+
 /** By id, an agent working for a person also reaches what that person reaches (ADR 0151). */
 export async function canSee(db: Database, actor: IssueActor, orgId: string, t: TaskRef) {
   if (actor.type === "person") return personSees(db, actor.userId, orgId, t);
+  // A personal agent's reach is authoritative: nothing the person behind the run sees past it (ADR 0283 §5).
+  const personal = await personalOfActor(db, orgId, actor);
+  if (personal) return personalSeesTask(personal, t);
   if (await agentReaches(db, actor, orgId, t)) return true;
   const person = await runPerson(db, orgId, actor.runId);
   return person !== null && personSees(db, person, orgId, t);
@@ -1176,6 +1199,13 @@ export async function listIssues(
     .orderBy(sql`${issues.status} in ('done', 'canceled')`, desc(issues.updatedAt))
     .limit(Math.min(500, filters.limit ?? 200));
   if (actor.type === "person") return views(db, rows, actor.userId);
+  const personal = await personalOfActor(db, orgId, actor);
+  if (personal) {
+    return views(
+      db,
+      rows.filter((r) => personalSeesTask(personal, r)),
+    );
+  }
   const person = await runPerson(db, orgId, actor.runId);
   const shared = person
     ? await seenByConversation(
@@ -2049,6 +2079,8 @@ export async function openTasksBrief(
   /** A personal workspace (ADR 0159): the person, not a team, sees the work. */
   personal = false,
 ) {
+  // A personal agent is assigned no task (ADR 0283 §5): nothing of anyone's goes into its prompt this way.
+  if (await isPersonalAgentId(db, orgId, agentId)) return null;
   const visible = await agentSearchChannels(db, orgId, agentId, channelId);
   const rows = await db
     .select({

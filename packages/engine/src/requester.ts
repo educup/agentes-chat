@@ -186,5 +186,13 @@ export async function wikiActorOfCall(
 ): Promise<WikiActor> {
   const person = await personBehindCall(ctx);
   const requestedByUserId = person ?? (await routineCreatorOfCall(ctx));
-  return { type: "agent", agentId: ctx.agentId, requestedByUserId, channelId: ctx.channelId };
+  const { wikiAnchorsOf } = await import("./personal-agents/consultation-audience");
+  const channelIds = await wikiAnchorsOf(ctx.db, ctx);
+  return {
+    type: "agent",
+    agentId: ctx.agentId,
+    requestedByUserId,
+    channelId: ctx.channelId,
+    ...(channelIds ? { channelIds } : {}),
+  };
 }

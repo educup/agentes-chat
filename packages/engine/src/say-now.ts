@@ -230,6 +230,11 @@ export function createSayNowToolSource(deps: { pubsub?: PubSub }): ToolSource {
       if (!run || run.background) return refused(REFUSED.nobody);
       if (run.workId) return refused(REFUSED.work);
       if (!(await sayNowApplies(ctx.db, run))) return refused(REFUSED.nobody);
+      // A personal agent's line is a delivery like its reply (ADR 0283 §5, §7): where its owner may post, to the
+      // audience its context was read for.
+      const { personalPostRefusal } = await import("./personal-agents/posting");
+      const personal = await personalPostRefusal(ctx.db, run);
+      if (personal) return { content: personal.message, isError: true, data: { code: personal.code } };
       const outcome = await ctx.db.transaction(async (tx) => {
         // Under the run's lock: two calls at once post one line.
         const [locked] = await tx.select().from(agentRuns).where(eq(agentRuns.id, run.id)).for("update");

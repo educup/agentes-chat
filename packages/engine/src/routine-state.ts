@@ -77,7 +77,8 @@ export const routineJobAlive = (routineRunId: typeof routineRuns.id | SQL) => {
 };
 
 /**
- * Whether this person can still post in that conversation: a member of the organization and of it who may post there
+ * Whether this person can still post in that conversation: an active member of the organization (not blocked, not
+ * being deleted) and of it who may post there
  * (ADR 0134). A task's conversation has no people as members: whoever reads the task may post there (ADR 0145); a
  * live file's, whoever reads the file (ADR 0199).
  */
@@ -100,7 +101,15 @@ export async function personCanPost(db: Executor, orgId: string, userId: string,
         eq(channelMembers.userId, userId),
       ),
     )
-    .where(and(eq(organizationMembers.orgId, orgId), eq(organizationMembers.userId, userId)));
+    .where(
+      and(
+        eq(organizationMembers.orgId, orgId),
+        eq(organizationMembers.userId, userId),
+        // A blocked account, or one being deleted, posts nowhere (`getMembership` reads either as no member).
+        sql`exists (select 1 from ${schema.users} pu where pu.id = ${userId} and pu.blocked_at is null
+          and pu.deletion_due_at is null)`,
+      ),
+    );
   const reader =
     row?.taskReader === true ||
     String(row?.taskReader) === "t" ||

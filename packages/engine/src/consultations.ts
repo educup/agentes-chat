@@ -21,7 +21,7 @@ import {
 import { agentsOnlyIn, waitSinceIn } from "./agent-work";
 import { currentHandles } from "./agents";
 import { type AiStatusDeps, agentAiState } from "./ai-status";
-import { canTalkTo, isPrivateAgent, knowsPrivateAgent, speakerFor, viaAgent } from "./audience";
+import { canTalkTo, isPersonalAgent, isPrivateAgent, knowsPrivateAgent, speakerFor, viaAgent } from "./audience";
 import { runAuthorityById, runChain } from "./authority";
 import { routineBriefOfRun } from "./background";
 import { type BrakeOutcome, brakeWakes, callableAgents, LATER_JOB, notCallableText } from "./brakes";
@@ -42,6 +42,7 @@ import type { Notice } from "./notices";
 import { notifyAgentUnreached } from "./notification-producers";
 import { runReadOutsideById } from "./outside";
 import { ownersAgentByHandle } from "./personal-agents/consult";
+import { isPersonalAgentId } from "./personal-agents/reach";
 import { actingRoutineOfCall, personBehindCall, routineCreatorOf } from "./requester";
 import { isRoutineRoomKey } from "./routine-brief";
 import { personQuestionOf } from "./run-hold";
@@ -308,9 +309,12 @@ export function createAskAgentToolSource(
         });
         // A run of the consulted agent still active in this DM for the same person reads the question at
         // its next step: the consultation waits on that run then. Another person's run never takes it.
-        const started = await startOrJoinRun(tx, message, target.id, "dm", { park: 1 });
+        // A personal agent takes another agent's question only once its row says whom it is for (ADR 0283 §13,
+        // `personalConsultationSql`): the row first, then its run.
+        const personalTarget = isPersonalAgent(target);
+        const started = personalTarget ? null : await startOrJoinRun(tx, message, target.id, "dm", { park: 1 });
         const targetRunId = started ? ("created" in started ? started.created.id : started.joined) : null;
-        const [row] = await tx
+        const [inserted] = await tx
           .insert(agentConsultations)
           .values({
             id: consultationId,
@@ -329,6 +333,7 @@ export function createAskAgentToolSource(
             askerReadOutside: relays,
           })
           .returning();
+        const row = inserted && personalTarget ? await startForRow(tx, message, target.id, inserted) : inserted;
         return row ? { row, trace: await traceHandOff(tx, row) } : null;
       });
       if (!created) return refuse(`Could not reach @${handle}. Go on without it.`);
@@ -639,9 +644,11 @@ export async function sendNote(
         ...(relays ? { readOutside: true } : {}),
       },
     });
-    // A run of the other agent at work in this DM for the same person takes it: the row waits on that run.
+    // A run of the other agent at work in this DM for the same person takes it: the row waits on that run. A personal
+    // agent's run starts once its row exists (ADR 0283 §13, `personalConsultationSql`).
+    const personalTarget = await isPersonalAgentId(tx, input.orgId, input.targetAgentId);
     const started =
-      input.deferStart || input.headsUp
+      input.deferStart || input.headsUp || personalTarget
         ? null
         : await startOrJoinRun(tx, message, input.targetAgentId, "dm", { park: 1 });
     // A mention's copy that run already answers an open note of this chain for: no row of its own, so what comes of
@@ -690,9 +697,31 @@ export async function sendNote(
         askerReadOutside: relays,
       })
       .returning();
+    const tied =
+      row && personalTarget && !input.deferStart && !input.headsUp
+        ? await startForRow(tx, message, input.targetAgentId, row)
+        : row;
     // A heads-up asks nothing: it leaves no trace.
-    return { message, consultationId, trace: row && !input.headsUp ? await traceHandOff(tx, row) : null };
+    return { message, consultationId, trace: tied && !input.headsUp ? await traceHandOff(tx, tied) : null };
   });
+}
+
+/** A personal agent's run on a question or note whose row now exists (ADR 0283 §13): started, and the row tied to it. */
+async function startForRow(
+  tx: Executor,
+  message: Message,
+  targetAgentId: string,
+  row: typeof agentConsultations.$inferSelect,
+) {
+  const started = await startOrJoinRun(tx, message, targetAgentId, "dm", { park: 1 });
+  const targetRunId = started ? ("created" in started ? started.created.id : started.joined) : null;
+  if (!targetRunId) return row;
+  const [tied] = await tx
+    .update(agentConsultations)
+    .set({ targetRunId })
+    .where(eq(agentConsultations.id, row.id))
+    .returning();
+  return tied ?? row;
 }
 
 /** Whether this run already handed these words (normalized) to another agent than `targetAgentId`. */
