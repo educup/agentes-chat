@@ -606,7 +606,7 @@ fn paired_home(dir: &std::path::Path) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{app_homes, drop_unpaired, host_homes_in, no_longer_ours, LineSplitter};
+    use super::{app_homes, drop_unpaired, host_homes_in, no_longer_ours, runner_dir_name, LineSplitter};
     use std::path::PathBuf;
 
     #[test]
