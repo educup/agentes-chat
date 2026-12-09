@@ -28,7 +28,7 @@ export function LegalPage({ kind }: { kind: LegalKind }) {
     <div className="legal" lang={lang}>
       <header className="legal__bar">
         <Link to="/" aria-label={t("legal.home")}>
-          <Logo size={24} />
+          <Logo size={24} compact />
         </Link>
         <Select
           size="sm"
@@ -80,7 +80,7 @@ export function NoLegalPage({ kind }: { kind: LegalKind }) {
     <div className="legal">
       <header className="legal__bar">
         <Link to="/" aria-label={t("legal.home")}>
-          <Logo size={24} />
+          <Logo size={24} compact />
         </Link>
       </header>
       <main className="page page--narrow">

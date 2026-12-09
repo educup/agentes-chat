@@ -79,13 +79,13 @@ describe("the workspace shell paints its accent", () => {
     const mark = (name: string) =>
       screen()
         .getByRole("menuitem", { name: new RegExp(name) })
-        .querySelector<HTMLImageElement>("img.ac-logo__mark");
+        .querySelector<SVGSVGElement>("svg.ac-logo__mark");
     for (const [name, sky] of [
       ["Acme", accentSky(PURPLE)],
       ["Globex", DEFAULT_SKY],
       ["Initech", accentSky("#f97316")],
     ] as const) {
-      expect(mark(name)?.getAttribute("src")).toBe(brand.facePath);
+      expect(mark(name)?.querySelector("image")?.getAttribute("href")).toBe(brand.facePath);
       expect(mark(name)?.style.backgroundImage).toContain(ditherUrl(sky, 12));
     }
   });

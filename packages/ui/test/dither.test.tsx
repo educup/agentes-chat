@@ -47,7 +47,7 @@ describe("agent dither", () => {
     expect(liveAgentCount()).toBe(before + 1);
     expect(agent?.querySelector("canvas.ac-avatar__canvas")).not.toBeNull();
     expect(person?.querySelector("canvas")).toBeNull();
-    expect(container.querySelectorAll('img.ac-logo__mark[src="/favicon.svg"]')).toHaveLength(2);
+    expect(container.querySelectorAll('svg.ac-logo__mark image[href="/favicon.svg"]')).toHaveLength(2);
   });
 });
 

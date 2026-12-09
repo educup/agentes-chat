@@ -22,12 +22,16 @@ export function LogoMark({
     style.borderRadius = `${brand.iconRadiusPercent}%`;
   }
   return (
-    <img
-      src={sky ? brand.facePath : brand.markPath}
-      alt={label ?? ""}
+    <svg
+      viewBox="0 0 100 100"
+      role={label ? "img" : undefined}
+      aria-label={label}
+      aria-hidden={label ? undefined : true}
       className={cx("ac-logo__mark", className)}
       style={style}
-    />
+    >
+      <image href={sky ? brand.facePath : brand.markPath} width="100" height="100" />
+    </svg>
   );
 }
 

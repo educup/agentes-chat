@@ -614,7 +614,7 @@ describe("an invitation link asks to join", () => {
 
   test("the workspace's logo, on a link and an invitation alike; Vilin without one", async () => {
     const mark = () => document.querySelector<HTMLImageElement>(".invite__org img.org-mark");
-    const vilin = () => document.querySelector(".invite__org img.ac-logo__mark");
+    const vilin = () => document.querySelector(".invite__org svg.ac-logo__mark image");
     const logo = "/api/app/invitations/lnk/logo/0123456789abcdef.png";
     await openLink({ ...LINK, logo });
     expect(mark()?.getAttribute("src")).toBe(logo);
@@ -634,7 +634,7 @@ describe("an invitation link asks to join", () => {
 
     await openLink(LINK);
     expect(mark()).toBeNull();
-    expect(vilin()?.getAttribute("src")).toBe("/favicon.svg");
+    expect(vilin()?.getAttribute("href")).toBe("/favicon.svg");
   });
 
   test("at phone width the step bars take the column; wider, they start where the bubble does", async () => {

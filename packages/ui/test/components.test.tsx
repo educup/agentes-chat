@@ -1005,7 +1005,7 @@ describe("Logo, Icon, Meter", () => {
     );
     const logos = body().getAllByRole("img", { name: "EducUp Chat" });
     expect(logos.map((logo) => logo.textContent)).toEqual(["EducUp Chat", "EducUp Chat"]);
-    expect(container.querySelector("img.ac-logo__mark")?.getAttribute("src")).toBe("/favicon.svg");
+    expect(container.querySelector("svg.ac-logo__mark image")?.getAttribute("href")).toBe("/favicon.svg");
   });
 
   test("the logo's mark centres on the wordmark's capitals: its words trimmed to them, not their line", async () => {
