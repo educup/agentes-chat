@@ -28,8 +28,8 @@ export const BUDGET = {
    * and its websites' icons, ADR 0278 §9; 237: and a consumer's right to withdraw, with what the refund page uses).
    */
   chunk: 237,
-  /** One shipped language's words (English or Spanish), loaded alongside the app. */
-  locale: 380,
+  /** One shipped language's words, loaded alongside the app. Spanish measured 316 KiB gzip. */
+  locale: 325,
 } as const;
 
 const kib = (bytes: number) => Math.round(bytes / 1024);
