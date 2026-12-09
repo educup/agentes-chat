@@ -312,6 +312,7 @@ describe("/mcp as the agent", () => {
       channelId,
       threadRootId: root.id,
       reason: "mention",
+      seq: 1,
       hop: 1,
       stretchId: root.id,
     });
