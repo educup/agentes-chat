@@ -1,7 +1,7 @@
 import { useAgentDetail } from "@agenteschat/client";
 import { startsDm } from "@agenteschat/client/lib/audience";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { ownPersonalAgent } from "@agenteschat/client/lib/personal-agents";
+import { ownPersonalAgent, readsMemoryOf } from "@agenteschat/client/lib/personal-agents";
 import { type AgentColor, Button, Icon, MenuItem, MoreMenu } from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useRef } from "react";
@@ -116,9 +116,11 @@ export function AgentHero({
                   {t("agent.editIdentity")}
                 </MenuItem>
               )}
-              <MenuItem icon="book" onSelect={() => goTo("memory")}>
-                {t("agent.viewMemory")}
-              </MenuItem>
+              {readsMemoryOf(agent, me.user.id) && (
+                <MenuItem icon="book" onSelect={() => goTo("memory")}>
+                  {t("agent.viewMemory")}
+                </MenuItem>
+              )}
               {ownsOrManages(viewer) && (
                 <MenuItem icon="routines" onSelect={() => goTo("activity")}>
                   {t("agent.viewRuns")}

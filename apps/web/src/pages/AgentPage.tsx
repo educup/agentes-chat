@@ -34,7 +34,7 @@ import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { overLimitText, tooLongToSend } from "@agenteschat/client/lib/message-length";
 import { edit, optimistic, without } from "@agenteschat/client/lib/optimistic";
 import { can } from "@agenteschat/client/lib/permissions";
-import { isPersonalAgent } from "@agenteschat/client/lib/personal-agents";
+import { isPersonalAgent, readsMemoryOf } from "@agenteschat/client/lib/personal-agents";
 import { isAuto } from "@agenteschat/client/lib/providers";
 import { type RepoChoice, repoChoiceOf, repoListOf, reposText } from "@agenteschat/client/lib/repos";
 import { isRightHand, tellsNameStory } from "@agenteschat/client/lib/right-hand";
@@ -223,7 +223,10 @@ function AgentProfile({
   // The right hand's page (ADR 0137): its settings, its instructions as any agent's, what it may use and what it
   // keeps for the viewer. It is in no channel and on no computer, so the other tabs have nothing of its own.
   const rightHand = isRightHand(agent);
-  const view = rightHand ? (RIGHT_HAND_TABS.includes(tab) ? tab : "settings") : shownAgentTab(tab, section, personal);
+  // Someone else's personal agent (an admin's view, ADR 0283 §2): its configuration, never its memory.
+  const memoryOff = !readsMemoryOf(agent, me.user.id);
+  const asked = rightHand ? (RIGHT_HAND_TABS.includes(tab) ? tab : "settings") : shownAgentTab(tab, section, personal);
+  const view = memoryOff && asked === "memory" ? "overview" : asked;
   const models = useModels();
   const detail = useAgentDetail(org.id, agent.id);
   const settings = useSettings(org.id);
@@ -878,10 +881,12 @@ function AgentProfile({
               items={(personal
                 ? [...PERSONAL_TABS, ...(PERSONAL_TABS.includes(view) ? [] : [view])]
                 : [...MAIN_TABS, ...(MORE_TABS.includes(view) ? [view] : [])]
-              ).map((id) => ({
-                value: id,
-                label: tabLabel(id),
-              }))}
+              )
+                .filter((id) => !memoryOff || id !== "memory")
+                .map((id) => ({
+                  value: id,
+                  label: tabLabel(id),
+                }))}
               after={
                 personal ? undefined : (
                   <Menu

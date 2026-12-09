@@ -3,6 +3,7 @@ import { useMemory, useMemoryAction } from "@agenteschat/client";
 import { FIELD_LIMITS } from "@agenteschat/client/lib/field-limits";
 import { daysBetween, relativeTime } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
+import { readsMemoryOf } from "@agenteschat/client/lib/personal-agents";
 import { memoryLine } from "@agenteschat/client/lib/proposals";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { modeKey } from "@agenteschat/client/lib/workspace-mode";
@@ -120,9 +121,11 @@ export function usageLabel(t: TFunction, m: Memory, now = new Date()) {
 /** An agent's memory: "O que a Ada sabe". `item`: the memory a link opened it at. */
 export function MemoryPage({ agentId, item }: { agentId: string; item?: string }) {
   const { t } = useTranslation();
-  const { org } = useOrg();
+  const { org, me } = useOrg();
   const dir = useDirectory(org.id);
-  const agent = dir.agentById.get(agentId);
+  const listed = dir.agentById.get(agentId);
+  // Someone else's personal agent (ADR 0283 §2): its memory isn't there for anyone but its owner, as the server says.
+  const agent = readsMemoryOf(listed, me.user.id) ? listed : undefined;
   if (dir.loading) {
     return (
       <div className="page page--mid">

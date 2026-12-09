@@ -66,10 +66,38 @@ export function NewPersonalAgentDialog({
     [agents.data, members.data, me.user.id],
   );
   const handleError = name.trim() || typed !== null ? handleProblemText(t, handle, taken) : null;
-  const pending = create.isPending;
+  // Made, but its plan wasn't set: the agent stays, and "Tentar de novo" sets only its AI (never a second agent).
+  const [stuck, setStuck] = useState<{ agentId: string; reason: string } | null>(null);
+  const [applying, setApplying] = useState(false);
+  const pending = create.isPending || applying;
+
+  const open = (agentId: string) => {
+    void qc.invalidateQueries({ queryKey: keys.aiStatus(org.id) });
+    onClose();
+    void navigate({ to: "/org/$orgId/dm/agent/$agentId", params: { orgId: org.id, agentId } });
+  };
+  /** Its plan once it exists (the computer it thinks on, then its "Quem pensa"); a failure is said, with a retry. */
+  const setUp = async (agentId: string) => {
+    setApplying(true);
+    try {
+      await brain.apply(agentId);
+      setStuck(null);
+      return true;
+    } catch (error) {
+      setStuck({ agentId, reason: errorText(t, error) });
+      return false;
+    } finally {
+      setApplying(false);
+    }
+  };
 
   const submit = async () => {
-    if (!name.trim() || handleError || pending) return;
+    if (pending) return;
+    if (stuck) {
+      if (await setUp(stuck.agentId)) open(stuck.agentId);
+      return;
+    }
+    if (!name.trim() || handleError) return;
     try {
       // Its key is never a named workspace key: the workspace's default when admins lend it, else its owner's plan.
       const { credentialId: _named, ...input } = brain.input;
@@ -80,10 +108,7 @@ export function NewPersonalAgentDialog({
         appearance: look,
         ...input,
       });
-      await brain.apply(agent.id).catch(() => undefined);
-      void qc.invalidateQueries({ queryKey: keys.aiStatus(org.id) });
-      onClose();
-      void navigate({ to: "/org/$orgId/dm/agent/$agentId", params: { orgId: org.id, agentId: agent.id } });
+      if (await setUp(agent.id)) open(agent.id);
     } catch (error) {
       toast.show(t("newAgentCard.failed", { reason: errorText(t, error) }), "error");
     }
@@ -153,6 +178,7 @@ export function NewPersonalAgentDialog({
           <DialogBody>
             <Field label={t("agentPage.fields.name")} id="personal-agent-name">
               <Input
+                readOnly={!!stuck}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 maxLength={80}
@@ -162,6 +188,7 @@ export function NewPersonalAgentDialog({
             </Field>
             <Field label={t("agentPage.fields.handle")} id="personal-agent-handle" error={handleError ?? undefined}>
               <Input
+                readOnly={!!stuck}
                 value={handle}
                 onChange={(e) => setTyped(e.target.value.toLowerCase())}
                 maxLength={32}
@@ -169,20 +196,31 @@ export function NewPersonalAgentDialog({
                 spellCheck={false}
               />
             </Field>
-            <Field label={t("aiHub.whoThinks")} id="personal-agent-ai" group>
+            <Field
+              label={t("aiHub.whoThinks")}
+              id="personal-agent-ai"
+              group
+              error={
+                stuck ? t("personalAgents.new.setupFailed", { name: name.trim(), reason: stuck.reason }) : undefined
+              }
+            >
               <AiChoicePicker
                 orgId={org.id}
                 target={NEW_PERSONAL}
                 value={brain.choice}
                 onChange={setAiPick}
-                disabled={pending}
+                disabled={pending || !!stuck}
                 {...(connectAi ? { onAdd: () => connectAi.open({ forNewAgent: true }) } : {})}
               />
             </Field>
           </DialogBody>
         </Locked>
         <DialogFooter>
-          {workspace ? (
+          {stuck ? (
+            <Button type="button" onClick={() => open(stuck.agentId)} disabled={pending}>
+              {t("agent.chat")}
+            </Button>
+          ) : workspace ? (
             <Button type="button" onClick={() => setStep("choose")} disabled={pending}>
               {t("common.back")}
             </Button>
@@ -191,8 +229,13 @@ export function NewPersonalAgentDialog({
               {t("common.cancel")}
             </Button>
           )}
-          <Button type="submit" variant="primary" loading={pending} disabled={!name.trim() || !!handleError}>
-            {t("shell.createAgent")}
+          <Button
+            type="submit"
+            variant="primary"
+            loading={pending}
+            disabled={!stuck && (!name.trim() || !!handleError)}
+          >
+            {stuck ? t("common.retry") : t("shell.createAgent")}
           </Button>
         </DialogFooter>
       </form>

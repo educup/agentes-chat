@@ -499,7 +499,7 @@ function AgentCard({ agentId, onDone }: { agentId: string; onDone: () => void })
         face={<AgentAvatar agentId={agent.id} size="lg" name={agent.name} />}
       >
         <div className="list-col mcard__names">
-          <span className="profile-card__name">{agent.name}</span>
+          <span className="profile-card__name">{dir.agentLabel(agent)}</span>
           <span className="small muted">{t("profile.former")}</span>
         </div>
       </CardShell>
@@ -672,7 +672,7 @@ function AgentCardBody({ agent, onDone }: { agent: Agent; onDone: () => void }) 
       onDone={onDone}
     >
       <div className="list-col mcard__names">
-        <span className="profile-card__name">{agent.name}</span>
+        <span className="profile-card__name">{dir.agentLabel(agent)}</span>
         <span className="small muted">
           {[
             agent.handle ? `@${agent.handle}` : null,

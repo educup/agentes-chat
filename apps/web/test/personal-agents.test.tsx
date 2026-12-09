@@ -6,7 +6,16 @@ setupDom();
 import type { Agent } from "@agenteschat/client";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { NEW_AGENT_EVENT } from "../src/components/new-agent/events";
-import { createFakeApi, ENG_ID, JOAOS_DOT_ID, MY_DOT_ID, ORG_ID, seedState, withPersonalAgents } from "./fake-api";
+import {
+  createFakeApi,
+  ENG_ID,
+  fakeMachinesOf,
+  JOAOS_DOT_ID,
+  MY_DOT_ID,
+  ORG_ID,
+  seedState,
+  withPersonalAgents,
+} from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
 /* Personal agents in the web app (ADR 0283 §4, §7, §9, §12): the label, mentions by the ids a message stored, the
@@ -32,6 +41,20 @@ const typeIn = (el: HTMLTextAreaElement, value: string) =>
 describe("a personal agent in a conversation", () => {
   test("someone else's mention reads whose it is, from the ids the message stored", async () => {
     await go(`c/${ENG_ID}`);
+    const row = screen()
+      .getByText(/resume o canal pra mim/)
+      .closest("[data-message-id]") as HTMLElement | null;
+    expect(row?.textContent ?? document.body.textContent).toContain("@Dot (de João)");
+  });
+
+  test("after the workspace took @dot, João's old @dot still reads as his, from the id it stored", async () => {
+    const state = world();
+    const joaos = state.agents.find((a) => a.id === JOAOS) as Agent;
+    // Ceded (ADR 0283 §3): now @dot-2, the lost @dot kept for rendering; the workspace's own Dot holds @dot.
+    Object.assign(joaos, { handle: "dot-2", previousHandles: ["dot"] });
+    const ada = state.agents.find((a) => a.name === "Ada") as Agent;
+    state.agents.push({ ...ada, id: "00000000-0000-4000-8000-0000000000f3", name: "Dot", handle: "dot" });
+    await go(`c/${ENG_ID}`, state);
     const row = screen()
       .getByText(/resume o canal pra mim/)
       .closest("[data-message-id]") as HTMLElement | null;
@@ -119,5 +142,107 @@ describe("its page", () => {
     expect(
       state.calls.some((c) => c.method === "agents.setAdminHold" && c.args[1] === JOAOS && c.args[2] === true),
     ).toBe(true);
+  });
+});
+
+describe("phase 3 review", () => {
+  test("someone else's personal agent's memory page isn't there, admins included", async () => {
+    const state = world();
+    const joaos = state.agents.find((a) => a.id === JOAOS) as Agent;
+    Object.assign(joaos, { seesDetails: true, listed: true });
+    const [first] = state.memories;
+    if (first) state.memories.push({ ...first, id: "mem-personal", agentId: JOAOS, text: "O cofre abre com 4321." });
+    await go(`agents/${JOAOS}/memory`, state);
+    expect(document.body.textContent).toContain("Este agente não existe");
+    expect(document.body.textContent).not.toContain("4321");
+  });
+
+  test("an admin's view of it has no Memory tab", async () => {
+    const state = world();
+    Object.assign(state.agents.find((a) => a.id === JOAOS) as Agent, { seesDetails: true, listed: true });
+    await go(`agents/${JOAOS}?tab=memory`, state);
+    expect(screen().queryByRole("tab", { name: /Memória/ })).toBeNull();
+    // Its owner's own has it.
+    cleanup();
+    await go(`agents/${MINE}`);
+    expect(screen().getByRole("tab", { name: /Memória/ })).toBeTruthy();
+  });
+
+  test("its profile card names whose it is", async () => {
+    await go(`c/${ENG_ID}`);
+    const chip = Array.from(document.querySelectorAll(".profile-trigger--mention")).find((b) =>
+      b.textContent?.includes("@Dot (de João)"),
+    ) as HTMLElement;
+    await act(async () => fireEvent.click(chip));
+    await settle(6);
+    const card = screen().getByRole("dialog", { name: "Perfil" });
+    expect(card.querySelector(".profile-card__name")?.textContent).toBe("Dot (de João)");
+  });
+
+  test("a plan that fails to set keeps the agent made and retries only its AI", async () => {
+    const state = world();
+    // A plan of Walter's own: "Quem pensa" starts on it.
+    state.brainMachines = [
+      {
+        machineId: "machine_mini",
+        name: "Mac mini",
+        online: true,
+        options: [{ kind: "claude_code", available: true, models: [], defaultModel: null }],
+      },
+    ];
+    const api = createFakeApi(state);
+    fakeMachinesOf.get(api)?.setAiAccounts({
+      accounts: [
+        {
+          id: "acct_1",
+          kind: "claude_code",
+          label: "Claude",
+          email: "walter@acme.com.br",
+          plan: "max",
+          status: "active",
+          ownerId: "u-walter",
+          ownerName: "Walter",
+          mine: true,
+          usedBy: [],
+          usage: null,
+          provider: null,
+          keyHint: null,
+          machineId: "machine_mini",
+          computer: "Mac mini",
+        },
+      ],
+      computers: [],
+    });
+    let fail = true;
+    const setBrain = api.agents.setBrain.bind(api.agents);
+    api.agents.setBrain = async (...args: Parameters<typeof setBrain>) => {
+      if (fail) throw new Error("plano fora do ar");
+      return setBrain(...args);
+    };
+    const setTarget = api.sandbox.setTarget.bind(api.sandbox);
+    api.sandbox.setTarget = async (...args: Parameters<typeof setTarget>) => {
+      if (fail) throw new Error("plano fora do ar");
+      return setTarget(...args);
+    };
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(8);
+    await act(async () => window.dispatchEvent(new CustomEvent(NEW_AGENT_EVENT)));
+    await settle(8);
+    await act(async () =>
+      fireEvent.click(within(screen().getByRole("dialog")).getByRole("button", { name: "Continuar" })),
+    );
+    await settle(4);
+    const form = screen().getByRole("dialog", { name: "Para mim" });
+    await act(async () => fireEvent.change(within(form).getByLabelText("Nome"), { target: { value: "Rita" } }));
+    await act(async () => fireEvent.click(within(form).getByRole("button", { name: "Criar agente" })));
+    await settle(8);
+    const made = state.calls.filter((c) => c.method === "agents.create");
+    expect(made).toHaveLength(1);
+    expect(form.textContent).toContain("Rita foi criado, mas a IA não foi configurada");
+    fail = false;
+    await act(async () => fireEvent.click(within(form).getByRole("button", { name: "Tentar de novo" })));
+    await settle(8);
+    expect(state.calls.filter((c) => c.method === "agents.create")).toHaveLength(1);
+    expect(screen().queryByRole("dialog", { name: "Para mim" })).toBeNull();
   });
 });

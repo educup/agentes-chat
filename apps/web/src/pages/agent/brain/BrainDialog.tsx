@@ -224,7 +224,9 @@ function BrainFlow({ view, onClose, at: link }: { view: AgentBrain; onClose: () 
   // the workspace's, which only who manages keys adds. Both stay in this dialog.
   const signs = view.canManageAccounts && !s.hold && view.computer !== null && view.accountsSupported;
   const plansAdd = can("brain") && !s.hold;
-  const keysAdd = can("brain") && canDo(org, "manage_credentials") && !s.hold;
+  // A personal agent never thinks on a named workspace key (ADR 0283 §8): no key is added for it here, which would save
+  // a workspace credential its assignment then refuses.
+  const keysAdd = can("brain") && canDo(org, "manage_credentials") && !s.hold && !isPersonalAgent(agent);
   const mayAdd = plansAdd || keysAdd;
   const signsHere = (c: PlanChoice) =>
     signs &&
