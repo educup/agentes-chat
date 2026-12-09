@@ -26,7 +26,7 @@ import {
   judgeOf,
   loadThread,
   memoryJudging,
-  resolveChannelSummaryModel,
+  resolveSummaryWithSources,
   threadHistory,
 } from "./summaries";
 
@@ -191,7 +191,12 @@ export async function reflectThread(
   // What people tell the right hand stays with them (ADR 0137): reflection, which writes for the team, never reads
   // its conversations. What it keeps is what it saves itself, for that person alone (`rightHandKeeps`).
   if (orgAgents.some((a) => isRightHand(a) && agentIds.includes(a.id))) return { ...out, skipped: "right_hand" };
-  const model = await resolveChannelSummaryModel(deps, input.orgId, thread.root.channelId);
+  const sources = {
+    channelIds: [thread.root.channelId],
+    messageIds: thread.messages.map((m) => m.id),
+    outcomeIds: outcomeRows.map((outcome) => outcome.id),
+  };
+  const model = await resolveSummaryWithSources(deps, input.orgId, sources);
   if (!model) return { ...out, skipped: "private_channel" };
   const agentByHandle = new Map(orgAgents.map((a) => [a.handle, a.id]));
   const handleOf = new Map(orgAgents.map((a) => [a.id, a.handle]));
@@ -216,6 +221,7 @@ export async function reflectThread(
     orgId: input.orgId,
     kind: "summary",
     model,
+    sources,
     system: (await isPersonalWorkspace(deps.db, input.orgId)) ? REFLECT_SYSTEM_PERSONAL : REFLECT_SYSTEM,
     messages: [],
     history: threadHistory(lines.join("\n")),

@@ -3,6 +3,7 @@ import { and, type Database, desc, type Executor, eq, gt, schema, sql } from "@a
 import { type Agent, getAgentCached } from "./agents";
 import { runBrainOf } from "./brains/select";
 import { threadIsConfidential } from "./confidential";
+import type { EndpointSources } from "./endpoint-sources";
 import { publishMessageCreated } from "./events";
 import type { ModelGateway } from "./gateway";
 import type { SteerHandling } from "./judge";
@@ -167,7 +168,7 @@ export interface TalkerDeps {
   pubsub: PubSub;
   gateway: Pick<ModelGateway, "complete">;
   /** The org's cheap model (the router's and the LLM judge's). */
-  resolveModel(orgId: string): Promise<string>;
+  resolveModel(orgId: string, sources: EndpointSources): Promise<string>;
   timeoutMs?: number;
   now?: () => Date;
   /** Every decision (skip reason, `pass`, `reply`, `error`): logs and tests. */
@@ -306,7 +307,7 @@ export function createTalker(deps: TalkerDeps): Talker {
       if (await heldOrHandedOn(deps.db, run, message.id)) return decide("held");
       if (await answersItself(deps.db, run.id, message.id)) return decide("own_line");
       try {
-        const snapshot = await loadTalkerSnapshot(deps.db, {
+        const { snapshot, messageIds } = await loadTalkerSnapshot(deps.db, {
           run: waited
             ? { ...run, status: landed.status }
             : computerWaitOf(run)
@@ -319,7 +320,7 @@ export function createTalker(deps: TalkerDeps): Talker {
           handling,
           now: at,
         });
-        const answer = await ask(deps, run, agent, snapshot);
+        const answer = await ask(deps, run, agent, snapshot, { runIds: [run.id], messageIds });
         // Only words the model wrote go out as the agent (ADR 0131 addendum of 2026-11-19): a pass, or a model that
         // couldn't answer (no API key, an outage, too slow), posts nothing in its place. The message's receipt says
         // where it stands (read, in its computer's line, waiting for it or for the plan), and the task answers it
@@ -339,7 +340,7 @@ export function createTalker(deps: TalkerDeps): Talker {
 const FAILED = Symbol("failed");
 
 /** The cheap model's decision: the reply's text, null to pass, or `FAILED` (timeout, error). */
-async function ask(deps: TalkerDeps, run: AgentRun, agent: Agent, snapshot: TalkerSnapshot) {
+async function ask(deps: TalkerDeps, run: AgentRun, agent: Agent, snapshot: TalkerSnapshot, sources: EndpointSources) {
   const abort = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<null>((resolve) => {
@@ -354,7 +355,8 @@ async function ask(deps: TalkerDeps, run: AgentRun, agent: Agent, snapshot: Talk
       agentId: run.agentId,
       runId: run.id,
       kind: "router",
-      model: await deps.resolveModel(run.orgId),
+      model: await deps.resolveModel(run.orgId, sources),
+      sources,
       system: SYSTEM(agent.name),
       messages: [{ role: "user", content: promptOf(snapshot) }],
       maxTokens: 300,

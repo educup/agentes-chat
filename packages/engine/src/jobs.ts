@@ -144,6 +144,7 @@ import {
   type RouterStrategy,
   routeMessage,
   smallModelFor,
+  smallModelStatus,
 } from "./router";
 import { createJevRouterStrategy, routeChain } from "./router-jev";
 import { createPlanRouterStrategy } from "./router-plan";
@@ -303,7 +304,6 @@ export function messageRouter(deps: JobDeps): RouterDeps | null {
   const router = deps.router;
   if (!router?.enabled) return null;
   const perProvider = { anthropic: router.model, ...router.cheapModels };
-  const smallModel = (orgId: string) => smallModelFor(deps, orgId, perProvider);
   const jev = router.jev;
   const plans = router.plans && !isAgentesCloud(router.plans.publicUrl) ? router.plans.hub : null;
   const steps = [
@@ -332,7 +332,11 @@ export function messageRouter(deps: JobDeps): RouterDeps | null {
           ),
         ]
       : []),
-    router.strategy ?? createLlmRouterStrategy({ gateway: deps.gateway, resolveModel: smallModel }),
+    router.strategy ??
+      createLlmRouterStrategy({
+        gateway: deps.gateway,
+        resolveModel: (orgId, sources) => smallModelFor(deps, orgId, perProvider, sources),
+      }),
     ...(plans ? [createPlanRouterStrategy({ db: deps.db, hub: plans, pubsub: deps.pubsub })] : []),
   ];
   return {
@@ -345,7 +349,11 @@ export function messageRouter(deps: JobDeps): RouterDeps | null {
     },
     hasAi: (orgId) => orgHasAi({ db: deps.db, gateway: deps.gateway, machines: deps.machines }, orgId),
     outOfOffice: (orgId, ids) => outOfOfficeIds(deps.db, orgId, ids),
-    routing: { jev: () => jevPicks(jev?.key), smallModel, plans },
+    routing: {
+      jev: () => jevPicks(jev?.key),
+      smallModel: (orgId) => smallModelStatus(deps, orgId, perProvider),
+      plans,
+    },
     quietMs: router.quietMs,
     pubsub: deps.pubsub,
     // Jev bills the platform: past the workspace's platform AI for the month, its own small model picks, else only

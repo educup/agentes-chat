@@ -2,8 +2,9 @@ import type { ErrorReporter, PubSub, SearchIndexResolver } from "@agenteschat/ad
 import { and, type Database, desc, eq, gte, inArray, isNull, lt, schema, sql } from "@agenteschat/db";
 import { parseCustomModel } from "@agenteschat/providers";
 import { isConfidential } from "../confidential";
+import { EndpointSourceError, type EndpointSources, endpointSourcesAllowed } from "../endpoint-sources";
 import { cutText, cutTextEnd } from "../format";
-import type { ModelGateway } from "../gateway";
+import type { ModelGateway, OrgCall } from "../gateway";
 import type { IntentWriter } from "../intent-line";
 import { createLlmJudge, type Judge } from "../judge";
 import type { MachineCaller } from "../machine-hub";
@@ -52,7 +53,11 @@ export function memoryJudging(deps: ContextDeps): MemoryJudging {
 /** The judge of these deps: the configured one (Jev with fallback), else the org's cheap model. */
 export function judgeOf(deps: ContextDeps): Judge {
   return (
-    deps.judge ?? createLlmJudge({ gateway: deps.gateway, resolveModel: (orgId) => resolveSummaryModel(deps, orgId) })
+    deps.judge ??
+    createLlmJudge({
+      gateway: deps.gateway,
+      resolveModel: (orgId, sources) => resolveSummaryModel(deps, orgId, sources),
+    })
   );
 }
 
@@ -60,46 +65,64 @@ export function judgeOf(deps: ContextDeps): Judge {
 export function schedulesOf(deps: ContextDeps): ScheduleReader {
   return (
     deps.schedules ??
-    createLlmScheduleReader({ gateway: deps.gateway, resolveModel: (orgId) => resolveSummaryModel(deps, orgId) })
+    createLlmScheduleReader({
+      gateway: deps.gateway,
+      resolveModel: (orgId) => resolveSummaryModel(deps, orgId, undefined),
+    })
   );
 }
 
 export async function resolveSummaryModel(
   deps: Pick<ContextDeps, "db" | "gateway" | "summaryModel" | "cheapModels">,
   orgId: string,
+  sources: EndpointSources | undefined,
+) {
+  if (sources) {
+    const candidate = await selectSummaryModel(deps, orgId, true);
+    if (!parseCustomModel(candidate) || (await endpointSourcesAllowed(deps.db, orgId, sources))) return candidate;
+  }
+  return selectSummaryModel(deps, orgId, false);
+}
+
+async function selectSummaryModel(
+  deps: Pick<ContextDeps, "db" | "gateway" | "summaryModel" | "cheapModels">,
+  orgId: string,
+  allowEndpoint: boolean,
 ) {
   const [row] = await deps.db
     .select({ model: organizationSettings.summaryModel })
     .from(organizationSettings)
     .where(eq(organizationSettings.orgId, orgId));
-  if (row?.model && (!parseCustomModel(row.model) || (await checkedEndpointModel(deps.db, orgId, row.model))))
+  if (
+    row?.model &&
+    (!parseCustomModel(row.model) || (allowEndpoint && (await checkedEndpointModel(deps.db, orgId, row.model))))
+  )
     return row.model;
   const models = { anthropic: deps.summaryModel, ...deps.cheapModels };
   try {
-    return await cheapModelForOrg(deps.db, orgId, models);
+    return await cheapModelForOrg(deps.db, orgId, models, allowEndpoint);
   } catch (error) {
     if (
       error instanceof EndpointSystemModelError &&
       (await deps.gateway.hasModelCredential({ orgId, model: models.anthropic, credentialId: null }))
     )
       return models.anthropic;
+    if (!allowEndpoint && error instanceof EndpointSystemModelError) throw new EndpointSourceError();
     throw error;
   }
 }
 
-/** Workspace endpoints cannot read direct conversations for background jobs. */
-export async function resolveChannelSummaryModel(deps: ContextDeps, orgId: string, channelId: string) {
-  const model = await resolveSummaryModel(deps, orgId);
-  if (!parseCustomModel(model)) return model;
-  const { channels } = schema;
-  const [channel] = await deps.db
-    .select({ kind: channels.kind })
-    .from(channels)
-    .where(and(eq(channels.orgId, orgId), eq(channels.id, channelId)));
-  return channel && channel.kind !== "dm" ? model : null;
+/** A best-effort summary skips when the only model cannot receive its sources. */
+export async function resolveSummaryWithSources(deps: ContextDeps, orgId: string, sources: EndpointSources) {
+  try {
+    return await resolveSummaryModel(deps, orgId, sources);
+  } catch (error) {
+    if (error instanceof EndpointSourceError) return null;
+    throw error;
+  }
 }
 
-export const threadHistory = (body: string) => ({
+export const threadHistory = (body: string): NonNullable<OrgCall["history"]> => ({
   text: cutTextEnd(body, 60_000),
   wrap: (history: string) => `<thread>\n${history}\n</thread>`,
 });
@@ -120,7 +143,7 @@ export async function summaryModelStatus(
   orgId: string,
 ): Promise<{ reflection: boolean; reflectionReason?: "endpoint" }> {
   try {
-    const model = await resolveSummaryModel(deps, orgId);
+    const model = await selectSummaryModel(deps, orgId, true);
     const reflection = await deps.gateway.hasModelCredential({ orgId, model, credentialId: null });
     return { reflection, ...(!reflection && parseCustomModel(model) ? { reflectionReason: "endpoint" } : {}) };
   } catch (error) {
@@ -270,7 +293,8 @@ async function summarizeThread(
 
   let content = options.text;
   if (!content) {
-    const model = await resolveChannelSummaryModel(deps, orgId, thread.root.channelId);
+    const sources = { channelIds: [thread.root.channelId], messageIds: thread.messages.map((m) => m.id) };
+    const model = await resolveSummaryWithSources(deps, orgId, sources);
     if (!model) return current;
     const body = thread.messages
       .map(
@@ -282,6 +306,7 @@ async function summarizeThread(
       orgId,
       kind: "summary",
       model,
+      sources,
       system: await summarySystem(deps.db, orgId),
       messages: [],
       history: threadHistory(body),
@@ -352,12 +377,14 @@ export async function ensurePeriodSummary(
   const last = rows.at(-1);
   if (!last || rows.length < (options.minMessages ?? 30)) return existing ?? null;
   if (existing?.coversUntil && existing.coversUntil >= last.createdAt) return existing;
-  const model = await resolveChannelSummaryModel(deps, orgId, channelId);
+  const sources = { channelIds: [channelId], messageIds: rows.map((m) => m.id) };
+  const model = await resolveSummaryWithSources(deps, orgId, sources);
   if (!model) return existing ?? null;
   const result = await deps.gateway.complete({
     orgId,
     kind: "summary",
     model,
+    sources,
     system: await summarySystem(deps.db, orgId),
     messages: [],
     history: threadHistory(

@@ -176,7 +176,7 @@ export async function loadTalkerSnapshot(
     handling?: SteerHandling | null;
     now: Date;
   },
-): Promise<TalkerSnapshot> {
+): Promise<{ snapshot: TalkerSnapshot; messageIds: string[] }> {
   const { run, agent, message, now } = input;
   const thread = replyThreadOf(run);
   const conversationWhere = thread
@@ -210,7 +210,7 @@ export async function loadTalkerSnapshot(
       : Promise.resolve("someone"),
   ]);
   const plan = mission && mission.agentId === run.agentId ? await latestPlan(db, mission.id) : null;
-  return {
+  const snapshot: TalkerSnapshot = {
     agent: { name: agent.name, handle: agent.handle, role: agent.role },
     task: clip(trigger, 800),
     elapsedSeconds: Math.max(0, Math.round((now.getTime() - (run.startedAt ?? run.createdAt).getTime()) / 1000)),
@@ -235,4 +235,5 @@ export async function loadTalkerSnapshot(
     message: { from: author, text: clip(message.body, 2000) },
     ...(input.handling === "queue" ? { afterTask: true as const } : {}),
   };
+  return { snapshot, messageIds: [message.id, ...conversation.map((m) => m.id), ...unread.map((m) => m.id)] };
 }

@@ -56,6 +56,7 @@ import { type Agent, getAgent } from "./agents";
 import { agentOwnerIds } from "./audience";
 import { caches, TtlCache } from "./cache";
 import { decryptCredential, usableCredentialRow } from "./credentials";
+import { EndpointSourceError, type EndpointSources, endpointSourcesAllowed } from "./endpoint-sources";
 import { loadEndpointModels, systemEndpointAllows } from "./endpoints";
 import { BudgetExceededError, MissingCredentialError, NotFoundError, ValidationError } from "./errors";
 import { publishUserEvent } from "./events";
@@ -181,12 +182,14 @@ export interface OrgCall {
   endpointCheck?: true;
   /** A person explicitly invoked this operation with the content it sends. */
   interactive?: true;
+  /** Verifiable provenance of the content passed to a workspace endpoint. */
+  sources?: EndpointSources;
   kind: "router" | "summary";
   model: string;
   system: SystemPrompt;
   messages: ModelMessage[];
   /** A user message with history that can be shortened independently of its enclosing prompt. */
-  history?: { text: string; wrap(history: string): string };
+  history?: { text: string; earlier?: string; wrap(history: string, earlier?: string): string };
   maxTokens: number;
   outputSchema?: Record<string, unknown>;
   /** Tools the model may call (an endpoint's test call, ADR 0146); none run here. */
@@ -199,25 +202,34 @@ export interface OrgCall {
 }
 
 function orgHistory(input: NonNullable<OrgCall["history"]>, request: ModelRequest, window?: number): ModelMessage {
-  const wrapped = (history: string): ModelMessage => ({ role: "user", content: input.wrap(history) });
-  if (window === undefined) return wrapped(input.text);
+  const wrapped = (history: string, earlier?: string): ModelMessage => ({
+    role: "user",
+    content: input.wrap(history, earlier),
+  });
+  if (window === undefined) return wrapped(input.text, input.earlier);
   // Use UTF-8 bytes as a conservative bound without assuming the endpoint uses a particular tokenizer.
-  const bytes = (history: string) => Buffer.byteLength(JSON.stringify(wrapped(history)));
+  const bytes = (history: string, earlier?: string) => Buffer.byteLength(JSON.stringify(wrapped(history, earlier)));
   const instructions = Buffer.byteLength(
     JSON.stringify([request.system, request.messages, request.tools, request.outputSchema]),
   );
   const budget = contextBudgetTokens(window, request.maxTokens) - instructions - 128;
-  if (bytes(input.text) <= budget) return wrapped(input.text);
   if (budget <= bytes(""))
     throw new ValidationError("The endpoint model's window is too small for this task's instructions");
+  const history = newestWithin(input.text, (text) => bytes(text) <= budget);
+  const earlier = input.earlier && newestWithin(input.earlier, (text) => bytes(history, text) <= budget);
+  return wrapped(history, earlier);
+}
+
+function newestWithin(text: string, fits: (tail: string) => boolean) {
+  if (fits(text)) return text;
   let kept = 0;
-  let limit = Math.min(input.text.length, budget);
+  let limit = text.length;
   while (kept < limit) {
     const length = Math.ceil((kept + limit) / 2);
-    if (bytes(cutTextEnd(input.text, length)) <= budget) kept = length;
+    if (fits(cutTextEnd(text, length))) kept = length;
     else limit = length - 1;
   }
-  return wrapped(cutTextEnd(input.text, kept));
+  return cutTextEnd(text, kept);
 }
 
 export interface GatewayResult extends ModelResult {
@@ -1515,6 +1527,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
       const parsed = parseCustomModel(call.model);
       if (background && (!parsed || !systemEndpointAllows(key.endpointSettings, parsed.model)))
         throw new MissingCredentialError("This endpoint is not ready for workspace background tasks");
+      if (background && !(await endpointSourcesAllowed(db, call.orgId, call.sources))) throw new EndpointSourceError();
       const failureKey = background ? `${call.orgId}:${key.credentialId}` : null;
       if (failureKey && (endpointFailures.get(failureKey) ?? 0) >= 2)
         throw new ProviderError("The endpoint is cooling down after failed background tasks", true);

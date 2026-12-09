@@ -579,7 +579,7 @@ export async function learnRun(
     .from(skills)
     .where(and(eq(skills.orgId, run.orgId), eq(skills.ownerAgentId, agent.id), isNull(skills.deletedAt)));
   const known = await db
-    .select({ title: contextItems.title, subject: contextItems.subjectKey })
+    .select({ id: contextItems.id, title: contextItems.title, subject: contextItems.subjectKey })
     .from(contextItems)
     .where(
       and(
@@ -591,6 +591,17 @@ export async function learnRun(
     .orderBy(desc(contextItems.updatedAt))
     .limit(10);
 
+  const sources = {
+    runIds: [run.id],
+    messageIds: conversation.messages.map((message) => message.id),
+    noteIds: known.map((note) => note.id),
+  };
+  let model: string;
+  try {
+    model = await resolveSummaryModel(deps, run.orgId, sources);
+  } catch {
+    return { ...out, skipped: "no_model" };
+  }
   const lines = conversation.messages.map(
     (m, i) =>
       `m${i + 1} ${isTrustedMessage(m) ? "" : "[untrusted] "}[${conversation.names.get(m.id) ?? "?"}]: ${cutText(m.body, 1500)}`,
@@ -609,12 +620,6 @@ export async function learnRun(
     `Already in memory: ${known.map((k) => k.title || k.subject).join("; ") || "nothing"}.`,
   ].join("\n");
 
-  let model: string;
-  try {
-    model = await resolveSummaryModel(deps, run.orgId);
-  } catch {
-    return { ...out, skipped: "no_model" };
-  }
   let result: Awaited<ReturnType<typeof deps.gateway.complete>>;
   try {
     result = await deps.gateway.complete({
@@ -623,6 +628,7 @@ export async function learnRun(
       runId: run.id,
       kind: "summary",
       model,
+      sources,
       system: (await isPersonalWorkspace(deps.db, run.orgId)) ? LEARN_SYSTEM_PERSONAL : LEARN_SYSTEM,
       messages: [{ role: "user", content: `<turn>\n${cutTextEnd(text, LEARN_INPUT_CHARS)}\n</turn>` }],
       maxTokens: 3000,

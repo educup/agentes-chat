@@ -2,6 +2,7 @@ import type { PubSub } from "@agenteschat/adapters";
 import type { Executor } from "@agenteschat/db";
 import { modelInfo } from "@agenteschat/providers";
 import { caches } from "./cache";
+import type { EndpointSources } from "./endpoint-sources";
 import { publishChannelEvent } from "./events";
 import { cutText } from "./format";
 import type { ModelGateway } from "./gateway";
@@ -26,6 +27,7 @@ export interface IntentInput {
   orgId: string;
   agentId: string;
   runId: string;
+  messageId?: string;
   agent: { name: string; role: string | null };
   message: string;
   /** The app language of the person who wrote it, for a message too short to tell. */
@@ -77,12 +79,13 @@ export function intentLine(raw: unknown): string | null {
 export function createLlmIntentWriter(deps: {
   gateway: Pick<ModelGateway, "complete">;
   /** The organization's small model (`smallModelFor`); null: none, no line. */
-  resolveModel(orgId: string): Promise<string | null>;
+  resolveModel(orgId: string, sources: EndpointSources): Promise<string | null>;
   timeoutMs?: number;
 }): IntentWriter {
   return {
     async write(input) {
-      const model = await deps.resolveModel(input.orgId);
+      const sources = { runIds: [input.runId], messageIds: input.messageId ? [input.messageId] : [] };
+      const model = await deps.resolveModel(input.orgId, sources);
       if (!model) return null;
       const result = await deps.gateway.complete({
         orgId: input.orgId,
@@ -90,6 +93,7 @@ export function createLlmIntentWriter(deps: {
         runId: input.runId,
         kind: "router",
         model,
+        sources,
         system: SYSTEM,
         messages: [
           {
@@ -136,6 +140,7 @@ export async function announceIntent(
       orgId: run.orgId,
       agentId: run.agentId,
       runId: run.id,
+      messageId: input.message.id,
       agent: input.agent,
       message: body,
       locale: await personLocale(deps.db, input.message.authorUserId),

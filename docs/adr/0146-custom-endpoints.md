@@ -55,7 +55,7 @@ An admin may allow a saved endpoint to handle workspace background tasks. The sw
 
 An endpoint background call shares its deadline across model discovery and inference. Routing retains its eight-second deadline and other endpoint background calls have at most thirty seconds. Two endpoint failures within a minute pause further calls to that endpoint for a minute.
 
-Workspace endpoint jobs skip direct conversations before composing prompts for period and thread summaries, assessment, work naming and reflection. For summaries and assessments in channels, the gateway keeps the newest history that fits after allowing for instructions, schemas, formatting and the actual output allowance. It keeps the prompt's enclosing tags.
+Workspace endpoint selection and dispatch require verifiable source IDs for background prompts. Direct conversation sources, missing references and notes with no identifiable origin take the existing provider fallback or skip the call. The check covers message and run sources, notes recalled by a run, and stored note evidence even when an older note has no channel attached. The gateway budgets the newest conversation history first and gives earlier context the remaining space, keeping each prompt's enclosing tags.
 
 An explicit request to draft or rewrite a skill still uses the selected agent's endpoint when it has no workspace model. It sends the skill and the person's instructions for that request.
 

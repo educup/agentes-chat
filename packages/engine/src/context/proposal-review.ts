@@ -532,10 +532,14 @@ export async function settleProposals(
     );
   const blocks = blocksIn(INPUT_CHARS, rows);
   const personal = await isPersonalWorkspace(db, input.orgId);
+  const sources =
+    input.origin === "memory" && !input.words && rows.every((row) => row.itemIds.length > 0)
+      ? { noteIds: rows.flatMap((row) => row.itemIds) }
+      : undefined;
   let verdicts: Map<string, Verdict> | null = null;
   let model: string | null = null;
   try {
-    model = await resolveSummaryModel(deps.context, input.orgId);
+    model = await resolveSummaryModel(deps.context, input.orgId, sources);
   } catch {
     model = null;
   }
@@ -546,6 +550,7 @@ export async function settleProposals(
         agentId: rows.map(reviewer).find(Boolean) ?? null,
         kind: "summary",
         model,
+        sources,
         system: personal ? REVIEW_SYSTEM_PERSONAL : REVIEW_SYSTEM,
         messages: [{ role: "user", content: cutTextEnd(blocks.join("\n\n"), INPUT_CHARS) }],
         maxTokens: 1500,

@@ -98,9 +98,9 @@ describe("credentials per provider", () => {
     await f.db.update(schema.providerCredentials).set({ revokedAt: new Date() });
     await openaiKey(f, { makeDefault: true });
     expect(await smallModelFor(f, f.org.id, { openai: "gpt-6-luna" })).toBe("gpt-6-luna");
-    expect(await resolveSummaryModel({ ...f.context, cheapModels: { openai: "gpt-6-luna" } }, f.org.id)).toBe(
-      "gpt-6-luna",
-    );
+    expect(
+      await resolveSummaryModel({ ...f.context, cheapModels: { openai: "gpt-6-luna" } }, f.org.id, undefined),
+    ).toBe("gpt-6-luna");
   });
 
   test("a DeepSeek-only workspace: its agent thinks with the DeepSeek key, priced at DeepSeek's rates; system tasks on DeepSeek Flash, never on Kimi's", async () => {
@@ -126,7 +126,7 @@ describe("credentials per provider", () => {
       costNanoUsd: 1000 * 300 + 100 * 1200,
     });
     expect(await smallModelFor(f, f.org.id)).toBe("deepseek-flash");
-    expect(await resolveSummaryModel(f.context, f.org.id)).toBe("deepseek-flash");
+    expect(await resolveSummaryModel(f.context, f.org.id, undefined)).toBe("deepseek-flash");
 
     // Kimi has no small model: the default Kimi key routes with the other key's, never with K3.1 Pro.
     await key("moonshot", "sk-kimi-9999");
@@ -172,7 +172,7 @@ describe("credentials per provider", () => {
       costNanoUsd: 1000 * 300 + 100 * 2500,
     });
     expect(await smallModelFor(f, f.org.id)).toBe("gemini-3.5-flash-lite");
-    expect(await resolveSummaryModel(f.context, f.org.id)).toBe("gemini-3.5-flash-lite");
+    expect(await resolveSummaryModel(f.context, f.org.id, undefined)).toBe("gemini-3.5-flash-lite");
 
     // A message nobody mentioned: with no Jev, Flash-Lite picks who answers, on the workspace's key.
     await f.db.update(schema.agentRuns).set({ status: "done" });

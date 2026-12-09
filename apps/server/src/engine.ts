@@ -319,7 +319,7 @@ export function buildEngine(o: EngineOptions) {
   if (!context.judge) {
     const llmJudge = createLlmJudge({
       gateway,
-      resolveModel: (orgId) => smallModelFor({ db, gateway }, orgId, smallModels),
+      resolveModel: (orgId, sources) => smallModelFor({ db, gateway }, orgId, smallModels, sources),
     });
     context.judge = withJudgeFallback(
       platformCapJudge(
@@ -338,7 +338,10 @@ export function buildEngine(o: EngineOptions) {
   }
   context.intents =
     o.intents === undefined
-      ? createLlmIntentWriter({ gateway, resolveModel: (orgId) => smallModelFor({ db, gateway }, orgId, smallModels) })
+      ? createLlmIntentWriter({
+          gateway,
+          resolveModel: (orgId, sources) => smallModelFor({ db, gateway }, orgId, smallModels, sources),
+        })
       : (o.intents ?? undefined);
   // Screenshots go only to Jev's vision model: with a fake judge (tests) nothing looks at them.
   const vision = o.judge ? undefined : () => jevKey.usable();
@@ -349,7 +352,7 @@ export function buildEngine(o: EngineOptions) {
     db,
     pubsub: adapters.pubsub,
     gateway,
-    resolveModel: (orgId) => resolveSummaryModel(context, orgId),
+    resolveModel: (orgId, sources) => resolveSummaryModel(context, orgId, sources),
   });
   // Services through Composio (ADR 0107) share the mailboxes' client and its per-workspace count of calls.
   const composio = composioConnectorsOf(adapters.mail);

@@ -163,7 +163,7 @@ export async function describeSkill(deps: ContextDeps, orgId: string, skillId: s
   const hash = describedHashOf(s);
   if (s.describedHash === hash && s.summary) return;
   // Without the workspace's summary model (no key for it), nothing is written: the apps show the skill's own name.
-  const model = await resolveSummaryModel(deps, orgId).catch(() => null);
+  const model = await resolveSummaryModel(deps, orgId, undefined).catch(() => null);
   if (!model || !(await deps.gateway.hasModelCredential({ orgId, model, credentialId: null }))) return;
   const language = await languageOf(deps.db, s.ownerUserId ?? s.createdByUserId);
   const result = await deps.gateway.complete({
@@ -558,7 +558,7 @@ export async function keyedModel(
 ): Promise<string | null> {
   const reachable = async (model: string | null) =>
     model !== null && (await deps.gateway.hasModelCredential({ orgId, model, credentialId: null }).catch(() => false));
-  const summary = await resolveSummaryModel(deps, orgId).catch(() => null);
+  const summary = await resolveSummaryModel(deps, orgId, undefined).catch(() => null);
   if (await reachable(summary)) return summary;
   const small = await smallModelFor(deps, orgId).catch(() => null);
   if (small) return small;
@@ -1016,7 +1016,7 @@ export async function agentSkillSuggestions(
     .orderBy(desc(schema.agentRuns.createdAt))
     .limit(40);
   const items: { skillId: string; why: string }[] = [];
-  const model = asked.length > 0 ? await resolveSummaryModel(deps, orgId).catch(() => null) : null;
+  const model = asked.length > 0 ? await resolveSummaryModel(deps, orgId, undefined).catch(() => null) : null;
   if (model && (await deps.gateway.hasModelCredential({ orgId, model, credentialId: null }))) {
     let text: string;
     try {
