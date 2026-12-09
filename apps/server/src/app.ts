@@ -502,10 +502,8 @@ export function createApp(options: AppOptions) {
   for (const path of ["/help", "/help/", "/help/:slug"]) {
     app.get(path, (c) => {
       c.header("vary", "accept-language");
-      const locale =
-        (c.req.query("lang") ? resolveLocale(c.req.query("lang")) : null) ??
-        requestLocale(c.req.header("accept-language")) ??
-        DEFAULT_LOCALE;
+      const lang = c.req.query("lang");
+      const locale = lang ? resolveLocale(lang) : (requestLocale(c.req.header("accept-language")) ?? DEFAULT_LOCALE);
       return c.redirect(helpDocsUrl(c.req.param("slug"), locale), 301);
     });
   }
