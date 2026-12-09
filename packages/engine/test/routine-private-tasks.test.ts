@@ -83,7 +83,7 @@ test("a DM routine finds and comments on its earlier private task and finds the 
 test.each(["queued", "running"] as const)("a %s routine loses creator-only access on takeover", async (status) => {
   f = await setup({ issueTools: true });
   const { db, org, owner } = f;
-  const creator = await addMember(db, org.id, "member", "Taylor");
+  const creator = await addMember(db, org.id, "admin", "Taylor");
   const task = await createIssue(routineDeps(f), person(creator.id), org.id, {
     title: "Personal records",
     audience: only(creator.id),
@@ -101,7 +101,7 @@ test.each(["queued", "running"] as const)("a %s routine loses creator-only acces
 test("a queued routine rechecks its live destination and the agent's audience and standing", async () => {
   f = await setup({ issueTools: true });
   const { db, org, agent, owner, general } = f;
-  const creator = await addMember(db, org.id, "member", "Sam");
+  const creator = await addMember(db, org.id, "admin", "Sam");
   const task = await createIssue(routineDeps(f), person(creator.id), org.id, {
     title: "Personal schedule",
     audience: only(creator.id),
@@ -176,7 +176,7 @@ test("a task detail names a prerequisite only when the routine can read it", asy
 test("a queued routine can read a private task only while its creator and agent still share the report DM", async () => {
   f = await setup({ issueTools: true });
   const { db, org, agent } = f;
-  const creator = await addMember(db, org.id, "member", "Morgan");
+  const creator = await addMember(db, org.id, "admin", "Morgan");
   const another = await addMember(db, org.id, "member", "Casey");
   const task = await createIssue(routineDeps(f), person(creator.id), org.id, {
     title: "Private inventory",
