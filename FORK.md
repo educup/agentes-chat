@@ -36,7 +36,7 @@ Fork-only changes that upstream would never take (this file, the sync workflow, 
 
 `next` is what runs at https://chat.educup.io.
 
-1. **Images**: every push to `next` runs [`fork-images.yml`](.github/workflows/fork-images.yml), which builds the app and backup images from that commit and publishes `ghcr.io/educup/agentes:sha-<commit>` and `ghcr.io/educup/agentes-backup:sha-<commit>` (plus `:next`, the moving head). The packages are public, like the source.
+1. **Images**: every push to `next` runs [`fork-images.yml`](.github/workflows/fork-images.yml), which builds the app and backup images from that commit and publishes `ghcr.io/educup/agentes:sha-<commit>` and `ghcr.io/educup/agentes-backup:sha-<commit>` (plus `:next`, the moving head). The packages are private (the `educup` organization allows no public packages); the server pulls them with a read-only `read:packages` token, also kept in AWS Secrets Manager.
 2. **Deploy**, by hand: run **Fork deploy** ([`fork-deploy.yml`](.github/workflows/fork-deploy.yml)) from Actions with a commit of `next` (empty: its head). It checks the commit is on `next` and its images exist, then reaches the server with a deploy key that may run only [`deploy/fork/agentes-deploy.sh`](deploy/fork/agentes-deploy.sh). That script takes a backup, points the server at the commit's images and `docker-compose.yml`, sets `SOURCE_URL` to the commit (the AGPL source link in the app), waits for `/api/health`, and rolls back to the previous files when the app doesn't answer. A rollback doesn't undo migrations: when one broke the schema, restore the backup taken just before (SELF_HOSTING.md, Backups and restore).
 3. **Rolling back by hand**: run Fork deploy again with the earlier commit.
 
