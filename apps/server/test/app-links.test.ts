@@ -19,14 +19,18 @@ test("iOS: the app's pages open the app once team and bundle ids are set, the on
   const details = aasa?.applinks.details[0];
   expect(details?.appIDs).toEqual(["ABCDE12345.chat.agentes.app", "ABCDE12345.chat.agentes.app.preview"]);
   // A settings address with a sign-in's result or a website-only action is left to the website.
-  expect(details?.components.slice(0, APP_LINK_WEB_QUERIES.length) as unknown[]).toEqual(
-    ["mail", "connected", "outcome", "review", "install", "delete"].map((key) => ({
-      "/": "/org/*/settings/*",
-      "?": { [key]: "*" },
-      exclude: true,
-    })),
+  const settingsPaths = ["/org/*/settings", "/org/*/settings/*"];
+  const exclusionCount = settingsPaths.length * APP_LINK_WEB_QUERIES.length;
+  expect(details?.components.slice(0, exclusionCount)).toEqual(
+    settingsPaths.flatMap((path) =>
+      ["mail", "connected", "outcome", "review", "install", "delete"].map((key) => ({
+        "/": path,
+        "?": { [key]: "*" },
+        exclude: true,
+      })),
+    ),
   );
-  const paths = details?.components.slice(APP_LINK_WEB_QUERIES.length).map((c) => c["/"]);
+  const paths = details?.components.slice(exclusionCount).map((c) => c["/"]);
   expect(paths).toEqual(APP_LINK_PATHS);
   for (const path of ["/invite/*", "/reset-password", "/signup", "/org/*/c/*", "/org/*/threads/*", "/org/*/dm/*"])
     expect(paths).toContain(path);

@@ -26,13 +26,14 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      actions: read
     outputs:
       tag: ${{ steps.verify.outputs.tag }}
       sha: ${{ steps.verify.outputs.sha }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: refs/heads/next
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - id: verify
@@ -42,17 +43,30 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.workflow_run.head_branch }}
           RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
         run: |
           set -euo pipefail
           [[ "$TAG" =~ ^educup-v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
-          tagged_commit=$(git rev-parse --verify "refs/tags/$TAG^{commit}")
+          [[ "$RUN_ID" =~ ^[0-9]+$ && "$RUN_ATTEMPT" =~ ^[0-9]+$ ]]
+          tag_ref="refs/tags/$TAG"
+          git fetch --no-tags origin "+refs/heads/next:refs/remotes/origin/next" "+$tag_ref:$tag_ref"
+          tagged_commit=$(git rev-parse --verify "$tag_ref^{commit}")
           [[ "$tagged_commit" == "$RUN_SHA" ]]
-          git merge-base --is-ancestor "$tagged_commit" HEAD
+          git merge-base --is-ancestor "$tagged_commit" refs/remotes/origin/next
+          # The run's head_branch may also name a branch. Require a successful tag-only job
+          # from the exact signal workflow version trusted by this default-branch run.
+          signal=.github/workflows/fork-release-tag.yml
+          [[ "$(git rev-parse "$tagged_commit:$signal")" == "$(git rev-parse "HEAD:$signal")" ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs" \
+            --jq 'any(.jobs[]; .name == "Confirm pushed release tag" and .conclusion == "success")' |
+            grep -Fxq true
           privacy_merge=$(gh api "repos/$GITHUB_REPOSITORY/pulls/41" --jq 'select(.merged) | .merge_commit_sha')
           [[ "$privacy_merge" =~ ^[0-9a-f]{40}$ ]] && git merge-base --is-ancestor "$privacy_merge" "$tagged_commit" || {
             echo '::error::The tagged commit must include the merged desktop privacy changes from PR #41.'
             exit 1
           }
+          python3 .github/scripts/verify_educup_release.py privacy "$tagged_commit"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "sha=$tagged_commit" >> "$GITHUB_OUTPUT"
 
@@ -74,12 +88,54 @@ jobs:
     with:
       release_ref: ${{ needs.verify.outputs.sha }}
 
+  play:
+    needs: android
+    if: needs.android.outputs.store_signed == 'true'
+    runs-on: ubuntu-latest
+    environment: release
+    steps:
+      - name: Check Play upload credentials
+        id: play
+        if: vars.EDUCUP_UPLOAD_PLAY_INTERNAL == 'true'
+        env:
+          PLAY_JSON: ${{ secrets.EDUCUP_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [[ -n "$PLAY_JSON" ]]; then
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          else
+            echo '::notice::Play service account absent; the AAB is available in the run artifacts.'
+          fi
+      - if: steps.play.outputs.ready == 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: educup-android-aab
+          path: bundle
+      - if: steps.play.outputs.ready == 'true'
+        id: mapping
+        run: |
+          if [[ -f bundle/mapping.txt ]]; then
+            echo 'file=bundle/mapping.txt' >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.play.outputs.ready == 'true'
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.EDUCUP_PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: io.educup.chat
+          releaseFiles: bundle/*.aab
+          mappingFile: ${{ steps.mapping.outputs.file }}
+          track: internal
+          status: draft
+
   publish:
     needs: [verify, desktop, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: educup-desktop-*
@@ -105,10 +161,7 @@ jobs:
           tag_sha=$(git ls-remote "$GITHUB_SERVER_URL/$GH_REPO.git" "$ref" "$ref^{}" |
             awk '$2 ~ /\^\{\}$/ { peeled=$1 } $2 !~ /\^\{\}$/ { direct=$1 } END { print (peeled ? peeled : direct) }')
           [[ "$tag_sha" == "$SHA" ]]
-          if [[ "$STORE_SIGNED" == true ]]; then
-            rm out/*.aab
-            test -f "$(find out -maxdepth 1 -name '*.apk' -print)"
-          fi
+          python3 .github/scripts/verify_educup_release.py artifacts out "$STORE_SIGNED"
           prerelease=()
           if [[ "${TAG#educup-v}" == *-* ]]; then prerelease=(--prerelease); fi
           gh release create "$TAG" out/* --verify-tag --generate-notes \

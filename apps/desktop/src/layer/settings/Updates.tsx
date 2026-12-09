@@ -20,8 +20,8 @@ import { writeAutoUpdate } from "./fixes";
  * Linux package) the download and, on a Mac, the manual steps come back.
  */
 export function Updates({ update }: { update: UpdateCheck }) {
-  if (EDUCUP_RELEASES) return <ManualUpdates releaseUrl={EDUCUP_RELEASES} version={update.version} />;
   const { t } = useTranslation();
+  if (EDUCUP_RELEASES) return <ManualUpdates releaseUrl={EDUCUP_RELEASES} version={update.version} />;
   if (FORK_PRIVACY) {
     return (
       <div className="dk-group" data-focus="updates">

@@ -8,7 +8,11 @@ permissions: {}
 
 jobs:
   signal:
-    if: github.repository == 'educup/agentes-chat'
+    name: Confirm pushed release tag
+    if: github.repository == 'educup/agentes-chat' && github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     steps:
-      - run: echo 'Release candidate received'
+      - name: Verify the original ref
+        shell: bash
+        run: |
+          [[ "$GITHUB_REF" == refs/tags/educup-v* ]]

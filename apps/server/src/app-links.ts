@@ -93,7 +93,9 @@ export function appleAppSiteAssociation(config: Pick<Config, "APPLE_TEAM_ID" | "
           appIDs: bundles.map((bundle) => `${config.APPLE_TEAM_ID}.${bundle}`),
           // Apple takes the first component that matches: the exclusions go first.
           components: [
-            ...APP_LINK_WEB_QUERIES.map((key) => ({ "/": "/org/*/settings/*", "?": { [key]: "*" }, exclude: true })),
+            ...["/org/*/settings", "/org/*/settings/*"].flatMap((path) =>
+              APP_LINK_WEB_QUERIES.map((key) => ({ "/": path, "?": { [key]: "*" }, exclude: true })),
+            ),
             ...APP_LINK_PATHS.map((path) => ({ "/": path })),
           ],
         },

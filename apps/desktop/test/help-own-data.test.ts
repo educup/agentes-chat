@@ -18,8 +18,12 @@ describe("the help page on starting over and uninstalling", () => {
     const local = read("apps/desktop/src-tauri/src/local_server.rs");
     expect(local).toContain('const FOLDER: &str = ".agentes";');
     expect(local).toContain('home.join(format!("agentes.chat erased {date}"))');
-    expect(read("apps/desktop/src-tauri/src/runners.rs")).toContain('home.join(".agentes-runner").join("orgs")');
+    const runners = read("apps/desktop/src-tauri/src/runners.rs");
+    expect(runners).toContain('".agentes-runner"');
+    expect(runners).toContain('".educup-chat-runner"');
+    expect(read("FORK.md")).toContain("~/.educup-chat-runner/orgs");
     expect(JSON.parse(read("apps/desktop/src-tauri/tauri.conf.json")).identifier).toBe("chat.agentes.desktop");
+    expect(JSON.parse(read("apps/desktop/src-tauri/tauri.educup.conf.json")).identifier).toBe("io.educup.chat.desktop");
     // The login item is named after the app (`migrate_login_item` in lib.rs).
     expect(JSON.parse(read("apps/desktop/src-tauri/tauri.conf.json")).productName).toBe("agentes.chat");
     const selfHosting = read("SELF_HOSTING.md");
