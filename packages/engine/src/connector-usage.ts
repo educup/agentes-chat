@@ -21,11 +21,12 @@ import { CONNECTOR_CATALOG } from "./connectors/catalog";
 import { GITHUB_APP_AUTH } from "./connectors/connections";
 import { CUSTOM_PREFIX } from "./connectors/custom";
 import { MCP_PRESETS, mcpPreset, presetForServer } from "./connectors/presets";
+import { personalDmSql } from "./dms";
 import { ValidationError } from "./errors";
 import { getOrMake, utcDayMs } from "./format";
 import { orgOfComposioUser } from "./mail/accounts";
 import { OPERATOR_EVENTS_KEEP_DAYS } from "./operator-events";
-import { operatorWorkEventVisibleSql } from "./personal-agents/operator";
+import { operatorEventResourceId } from "./personal-agents/operator";
 import type { ConnectorVia, ToolDefinition } from "./tools/types";
 
 /**
@@ -356,46 +357,83 @@ const WORK_EVENTS = ["run.finished", "task.finished"];
  */
 export function productDaysQuery(db: Database, r: Range) {
   const e = operatorEvents;
-  // Rows per day, type and workspace first, so the distinct counts below sort a few thousand groups, not the
-  // range. Keep privacy inside the count so the workspaces and calendar days with zero visible events disappear
-  // after aggregation, without reducing the planner's estimate for the input groups. The day must stay this exact expression: the statistics `operator_events_day_type_org` (migration 0297)
-  // give the planner its real group count, so it hashes these groups instead of sorting every row of the range.
-  const g = db
+  const { agents, agentRuns, machineTasks, channels } = schema;
+  // Join provenance before grouping. Resolving each origin from a correlated subquery would make the planner
+  // charge the lookup for every input row. Legacy events sometimes carry only the run or task ID.
+  const grouped = db
     .select({
       day: sql<string>`(${e.createdAt} at time zone 'utc')::date`.as("day"),
       type: e.type,
       orgId: e.orgId,
-      n: sql<number>`count(*) filter (where ${operatorWorkEventVisibleSql()})`.as("n"),
+      n: sql<number>`count(*)`.as("n"),
     })
     .from(e)
+    .leftJoin(
+      agentRuns,
+      and(eq(e.type, "run.finished"), eq(e.orgId, agentRuns.orgId), eq(agentRuns.id, operatorEventResourceId("runId"))),
+    )
+    .leftJoin(
+      machineTasks,
+      and(
+        eq(e.type, "task.finished"),
+        eq(e.orgId, machineTasks.orgId),
+        eq(machineTasks.id, operatorEventResourceId("taskId")),
+      ),
+    )
+    .leftJoin(
+      agents,
+      and(
+        inArray(e.type, WORK_EVENTS),
+        eq(agents.scope, "personal"),
+        eq(e.orgId, agents.orgId),
+        sql`${agents.id} = any(array[${operatorEventResourceId("agentId")}, ${agentRuns.agentId}, ${machineTasks.agentId}])`,
+      ),
+    )
+    .leftJoin(
+      channels,
+      and(
+        eq(e.orgId, channels.orgId),
+        sql`${channels.id} = coalesce(${agentRuns.channelId}, ${machineTasks.channelId})`,
+        personalDmSql,
+      ),
+    )
     .where(
       and(
         gte(e.createdAt, r.start),
         lt(e.createdAt, r.end),
         inArray(e.type, [...WORK_EVENTS, "organization.created", "user.signed_up"]),
+        isNull(agents.id),
+        isNull(channels.id),
       ),
     )
-    .groupBy(sql`1`, e.type, e.orgId)
-    .as("g");
-  const of = (type: string) => sql<number>`coalesce(sum(${g.n}) filter (where ${g.type} = ${type}), 0)`.mapWith(Number);
-  return db
-    .select({
-      day: sql<string | null>`to_char(${g.day}, 'YYYY-MM-DD')`,
-      runs: of("run.finished"),
-      tasks: of("task.finished"),
-      activeWorkspaces: howMany(and(inArray(g.type, WORK_EVENTS), sql`${g.n} > 0`), g.orgId),
-      newWorkspaces: of("organization.created"),
-      signUps: of("user.signed_up"),
-    })
-    .from(g)
-    .groupBy(sql`grouping sets ((${g.day}), ())`)
-    .having(sql`grouping(${g.day}) = 1 or sum(${g.n}) > 0`)
-    .orderBy(g.day);
+    // The exact day expression matches the statistics in operator_events_day_type_org (migration 0297).
+    .groupBy(sql`1`, e.type, e.orgId);
+  const of = (type: string) => sql`coalesce(sum(g.n) filter (where g.type = ${type}), 0)::float8`;
+  return sql`
+    with g as materialized (${grouped})
+    select to_char(g.day, 'YYYY-MM-DD') as day,
+      ${of("run.finished")} as runs, ${of("task.finished")} as tasks,
+      (count(distinct g.org_id) filter (
+        where ${inArray(sql`g.type`, WORK_EVENTS)}
+      ))::float8 as "activeWorkspaces",
+      ${of("organization.created")} as "newWorkspaces", ${of("user.signed_up")} as "signUps"
+    from g
+    group by grouping sets ((g.day), ())
+    order by g.day`;
+}
+
+interface ProductDay {
+  day: string | null;
+  runs: number;
+  tasks: number;
+  activeWorkspaces: number;
+  newWorkspaces: number;
+  signUps: number;
 }
 
 /** The product's days (kept `OPERATOR_EVENTS_KEEP_DAYS`) and the range's active workspaces. */
 async function productDays(db: Database, r: Range) {
-  const rows = await productDaysQuery(db, r);
+  const rows = rowsOf<ProductDay>(await db.execute(productDaysQuery(db, r)));
   const days = rows.filter((d): d is typeof d & { day: string } => d.day !== null);
   const all = rows.find((d) => d.day === null);
   return { days, activeWorkspaces: all?.activeWorkspaces ?? 0, keptDays: OPERATOR_EVENTS_KEEP_DAYS };

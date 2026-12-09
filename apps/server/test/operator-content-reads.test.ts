@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import { type Database, eq, schema, sql } from "@agenteschat/db";
+import { type Database, eq, rowsOf, schema, sql } from "@agenteschat/db";
 import {
   addRunStep,
   deliverPush,
@@ -410,7 +410,9 @@ privacy("personal agent events stay out of the operator feed and work counts", a
     compare(ownerAudit, page.events, id);
     expect(page.events.some((event) => event.data.runId === shared.id)).toBe(true);
     const previousDay = privateDay.toISOString().slice(0, 10);
-    const monthly = await productDaysQuery(db, analyticsRange(previousDay, nextDay));
+    const monthly = rowsOf<{ day: string | null; runs: number; tasks: number }>(
+      await db.execute(productDaysQuery(db, analyticsRange(previousDay, nextDay))),
+    );
     expect(monthly.map((row) => row.day)).not.toContain(previousDay);
     expect(monthly.find((row) => row.day === today)).toMatchObject({ runs: 1, tasks: 0 });
   } finally {
