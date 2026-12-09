@@ -67,6 +67,7 @@ const KEPT: Record<string, string[]> = {
     "approvals_level",
     "audience_mode",
     "operator_hold_reason",
+    "scope",
   ],
   provider_credentials: ["provider"],
   machines: ["name", "kind", "runner_version", "executors.claude.version", "executors.browser.version"],
