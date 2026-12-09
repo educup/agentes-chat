@@ -1083,8 +1083,7 @@ type KeptFile =
   | { file: string; error: string };
 
 const RESULT_FILE_COUNT = 10;
-const RESULT_FILE_BYTES = ARTIFACT_LIMITS.fileBytes;
-const fileBudget = () => ({ count: RESULT_FILE_COUNT, bytes: RESULT_FILE_BYTES });
+const fileBudget = () => ({ count: RESULT_FILE_COUNT, bytes: ARTIFACT_LIMITS.fileBytes });
 type FileBudget = ReturnType<typeof fileBudget>;
 type PrivateFileResult = "confidential result" | "personal connection" | null;
 
@@ -1207,7 +1206,7 @@ export async function keepComposioFiles(
       if (bytes.data.byteLength > budget.bytes) throw new FileTooLargeError(budget.bytes);
     } catch (error) {
       if (error instanceof FileTooLargeError) {
-        if (budget.bytes < RESULT_FILE_BYTES)
+        if (budget.bytes < ARTIFACT_LIMITS.fileBytes)
           return { file: name, error: "The result exceeds the total attachment byte limit." };
         return { file: name, error: `The file is over ${error.maxBytes / 1024 / 1024} MB, too large to keep.` };
       }
