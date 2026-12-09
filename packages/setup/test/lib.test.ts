@@ -81,7 +81,7 @@ const DIR = "/home/ana/agentes";
 const notRoot = (dir: string) => ({
   check: "computer",
   error: "Making this machine your agents' computer needs root: the setup adds users and a service for them.",
-  fix: `Run it as root, in this folder (curl -fsSL https://agentes.chat/install | sudo sh -s -- --dir ${dir} --computer yes), or connect a computer later in Settings › Devices.`,
+  fix: `Run the local EducUp installer as root with --dir ${dir} --computer yes, or connect a computer later in Settings › Devices.`,
 });
 
 describe("options", () => {
