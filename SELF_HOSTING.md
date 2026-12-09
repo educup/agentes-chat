@@ -1,13 +1,8 @@
-# Self-hosting agentes.chat
+# Self-hosting EducUp Chat
 
-Self-hosting is free and always will be: AGPL-3.0, no license key. agentes.chat Cloud is the paid,
-hosted option. Changing it without publishing your changes, or reselling it under your own brand,
-takes a [commercial license](COMMERCIAL.md).
+EducUp Chat is the [AGPL-3.0](LICENSE) fork of [agentes-chat/agentes-chat](https://github.com/agentes-chat/agentes-chat) maintained by EducUp. To run this fork, follow **From source** below. The public installer in **Quick start** and the published container images come from upstream. See [COMMERCIAL.md](COMMERCIAL.md) for upstream's commercial licensing terms.
 
-agentes.chat runs as two containers: Postgres 18 with the pgvector extension, and the app, one Bun
-process that serves the web app, the API and the WebSockets and runs the background workers. A
-third, Tailscale, puts it on your private network with HTTPS. Migrations run when the app starts.
-Everything it keeps is in Postgres, except uploaded files, which the compose file stores in a volume.
+The standard deployment runs as two containers: Postgres 18 with the pgvector extension, and the app, one Bun process that serves the web app, the API and the WebSockets and runs the background workers. A third, Tailscale, puts it on your private network with HTTPS. Migrations run when the app starts. Everything it keeps is in Postgres, except uploaded files, which the compose file stores in a volume.
 
 `PUBLIC_URL` must be the exact address people open, scheme, host and port included
 (`https://agentes.tail1234.ts.net`, `https://chat.example.com`, or `http://localhost:3000` on your
@@ -2213,7 +2208,7 @@ setup from a checkout. You need Git, Docker and [Bun](https://bun.sh) (`packageM
 package.json names the version):
 
 ```sh
-git clone https://github.com/agentes-chat/agentes-chat.git
+git clone --branch next https://github.com/educup/agentes-chat.git
 cd agentes-chat
 bun install
 bun run --filter '@agenteschat/setup' build

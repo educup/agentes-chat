@@ -1,6 +1,6 @@
-# agentes (phone app)
+# EducUp Chat phone app
 
-Expo + React Native app for agentes.chat (ADR 0035).
+Expo + React Native app for EducUp Chat (ADR 0035).
 
 Code is checked in CI (`.github/workflows/ci.yml`: lint, typecheck,
 unit tests of the pure logic in `apps/mobile/test`). Android builds on the **Android build** workflow

@@ -29,7 +29,7 @@ Keep this file current: a pull request into `next` that adds, changes or removes
 | **Deploy** | `deploy/deploy.sh` for upstream's Cloud; self-hosters upgrade with `docker compose pull`. | [`fork-deploy.yml`](.github/workflows/fork-deploy.yml), by hand, runs [`deploy/fork/agentes-deploy.sh`](deploy/fork/agentes-deploy.sh) on the server through a deploy key that may run nothing else: backup, switch images and compose file, set `SOURCE_URL` to the commit (the AGPL source link), wait for `/api/health`, roll back when it doesn't answer. Before a version without external agents serves traffic, it holds them and marks their OAuth grants (ADR 0281's rollback steps), and reverses that on the way back. |
 | **Workflows** | All of upstream's run. | Release, store, benchmark, catalog and CLA workflows are disabled (they need upstream's accounts); `CI` stays on for pull requests into `next`. |
 | **Product branding** | agentes.chat name and logo. | EducUp Chat and EducUp’s Vilin mascot across the web, emails, desktop, phone and runner. About credits agentes.chat under AGPL-3.0. See [FORK.md](FORK.md#educup-chat-branding). |
-| **README** | Upstream's. | A note at the top pointing to [FORK.md](FORK.md). |
+| **Repository landing page** | Upstream product README and introductory docs. | The [README](README.md) presents EducUp Chat and Vilin, links to the fork's CI and guides, and credits upstream under AGPL-3.0. |
 
 ## EducUp's deployment
 
