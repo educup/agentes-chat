@@ -488,7 +488,7 @@ describe("Perfil: agora, cada coisa uma vez", () => {
     expect(screen).toContain('onPress={() => openAgentView(id, "did")}');
     expect(screen).toContain('router.push({ pathname: "/agent-view/[id]", params: { id, v: view } })');
     // Who may talk to it and who answers for it, as the web's card; then the message field at the foot.
-    expect(screen).toContain("{agent ? <AudienceGroup agent={agent} /> : null}");
+    expect(screen).toContain("{agent && !isPersonalAgent(agent) ? <AudienceGroup agent={agent} /> : null}");
     expect(screen).toContain('label={t("mobile.agent.responsible")}');
     expect(screen).toContain('label={t("home.ask.label", agentGrammar(name))}');
     // The request waiting on you as the conversation's card has it: no kind line (no shield, no "Asks your approval"),
@@ -526,7 +526,7 @@ describe("Perfil: agora, cada coisa uma vez", () => {
     // learned; where it merges on Access; the right hand's own AI above how it works: each in the grouped lists, none a
     // section of its own.
     expect(screen).toContain(
-      "<AgentComputerCard agentId={id} style={styles.computer} />\n            <KeptRunningList agentId={id} />",
+      "<AgentComputerCard agentId={id} style={styles.computer} />\n                <KeptRunningList agentId={id} />",
     );
     expect(screen.indexOf("<KeptRunningList agentId={id} />")).toBeLessThan(
       screen.indexOf("<AudienceGroup agent={agent} />"),

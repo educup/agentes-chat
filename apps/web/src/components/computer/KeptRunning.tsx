@@ -25,7 +25,7 @@ function useKept(agentId: string) {
   const holds = q.data?.holds ?? [];
   const lineOf = (hold: Hold) =>
     holdLine(t, hold, {
-      agent: dir.agentName(hold.agentId) ?? "",
+      agent: dir.liveAgentName(hold.agentId) ?? "",
       locale: i18n.language,
       now: new Date(now),
     });

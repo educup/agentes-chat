@@ -255,7 +255,7 @@ export function ReviewCardView({ review: r, mission }: { review: MissionReview; 
   const toast = useToast();
   const sheet = useSheet();
   const agentId = mission?.agentId ?? null;
-  const name = agentId ? (dir.agentName(agentId) ?? "") : "";
+  const name = agentId ? (dir.liveAgentName(agentId) ?? "") : "";
   const g = genderOf(name);
   const act = useMissionAct(orgId, r.missionId, (input: { outcome: "approve" | "changes"; note?: string }) =>
     api.missions.review(orgId, r.missionId, r.id, input.outcome, input.note),
@@ -468,7 +468,7 @@ export function PlanCard({ missionId, goal }: { missionId: string; goal: string 
   const ownTop = useCardTop(8);
   const m = mission.data;
   if (!m) return null;
-  const name = dir.agentName(m.agentId) ?? "";
+  const name = dir.liveAgentName(m.agentId) ?? "";
   const g = genderOf(name);
   if (m.status !== "proposed") {
     return (

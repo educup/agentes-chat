@@ -2623,7 +2623,7 @@
       "forTeam": "Für den Workspace",
       "forTeamHint": "Der Agent des Teams, nach den Regeln des Workspace.",
       "setupFailed": "{{name}} wurde erstellt, aber seine KI wurde nicht eingerichtet: {{reason}}",
-      "unsupported": "Dieser Server hat noch keine persönlichen Agenten."
+      "unsupported": "Persönliche Agenten sind hier noch nicht verfügbar."
     }
   },
   "sidebarFavorites": {

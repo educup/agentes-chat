@@ -155,7 +155,7 @@ export function MissionPlanCard({ plan: meta }: { plan: MissionPlanMeta }) {
   const switchExecutor = useSetMissionExecutor(org.id);
   const stamp = useStamp();
   const m = mission.data;
-  const agentName = dir.agentName(m?.agentId ?? "") ?? "";
+  const agentName = dir.liveAgentName(m?.agentId ?? "") ?? "";
   const current = m?.executor ?? meta.executor;
   const executor = executorName(current, agentName);
   // "do Claude Code", "da Ada": its words in Portuguese.
@@ -590,7 +590,7 @@ function DecisionBody({ decision: d, mission: m }: { decision: MissionDecision; 
   const choose = useMissionAct(org.id, m.id, (option: string) => api.missions.choose(org.id, m.id, d.id, option));
   const opine = useMissionAct(org.id, m.id, (option: string) => api.missions.opinion(org.id, m.id, d.id, option));
   const name = (id: string | null) => (id ? (dir.memberById.get(id)?.name ?? t("missions.someone")) : "");
-  const agentName = dir.agentName(m.agentId) ?? "";
+  const agentName = dir.liveAgentName(m.agentId) ?? "";
   if (d.status === "taken") {
     return (
       <div className="mi-card">
@@ -685,7 +685,7 @@ function DecisionBody({ decision: d, mission: m }: { decision: MissionDecision; 
           {d.why && (
             <>
               <span className="mi-why__k">
-                <AgentAvatar agentId={m.agentId} name={dir.agentName(m.agentId) ?? ""} size="xs" />
+                <AgentAvatar agentId={m.agentId} name={dir.liveAgentName(m.agentId) ?? ""} size="xs" />
                 {t("missions.decision.why")}
               </span>
               <span>{inlineWords(d.why, "dw")}</span>
@@ -1193,7 +1193,8 @@ export function TaskNoticeLine({ message }: { message: Message }) {
   const onComputer = computer?.folderPick && computer.canManage && requestId ? computer : null;
   if (!notice) return null;
   // A folder request (ADR 0036 §8): the server sends `path` and `computer`; the agent is the note's author.
-  const author = message.author.type === "agent" && message.author.id ? (dir.agentName(message.author.id) ?? "") : "";
+  const author =
+    message.author.type === "agent" && message.author.id ? (dir.liveAgentName(message.author.id) ?? "") : "";
   const p = notice.code.startsWith("machine_access_")
     ? { agent: author, folder: notice.params.path ? folderName(notice.params.path) : "", ...notice.params }
     : notice.params;
@@ -1288,7 +1289,7 @@ export function MissionReportExtras({ report, message }: { report: MissionReport
   const task = report.main ? undefined : tasks.data?.find((x) => x.id === report.taskId);
   const dir = useDirectory(org.id);
   const agentName =
-    message.author.type === "agent" && message.author.id ? (dir.agentName(message.author.id) ?? "") : "";
+    message.author.type === "agent" && message.author.id ? (dir.liveAgentName(message.author.id) ?? "") : "";
   return (
     <>
       <span className="mi-tag mi-exec">
@@ -1393,7 +1394,7 @@ export function MissionLinkCard({ link }: { link: MissionLinkMeta }) {
       </div>
     ) : null;
   }
-  const agentName = dir.agentName(m.agentId) ?? "";
+  const agentName = dir.liveAgentName(m.agentId) ?? "";
   const offline = Boolean(m.machine && !m.machine.online);
   // Before Start: still planning, or the plan is there and waits for the person who asked.
   const proposed = m.status === "proposed" ? (m.plan.total > 0 ? "ready" : "planning") : null;

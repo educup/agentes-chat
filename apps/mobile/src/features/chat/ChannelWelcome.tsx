@@ -218,7 +218,7 @@ export function ChannelWelcome({
     const since = greeting.last ?? Date.now();
     const activity = agentActivitySince(messages ?? [], since);
     const names = joinNames(
-      activity.agentIds.slice(0, 3).map((id) => dir.agentName(id) ?? t("channel.unknownAgent")),
+      activity.agentIds.slice(0, 3).map((id) => dir.liveAgentName(id) ?? t("channel.unknownAgent")),
       t,
     );
     const waiting = overview.data?.approvalsWaitingForMe ?? 0;
@@ -295,7 +295,7 @@ export function ChannelWelcome({
                 <Button
                   variant="ghost"
                   wide
-                  label={t("members.arrival.talkTo", { name: dir.agentName(host) ?? "" })}
+                  label={t("members.arrival.talkTo", { name: dir.liveAgentName(host) ?? "" })}
                   // Opens the conversation and nothing more: it comes in with the keyboard down, as from New.
                   onPress={() => void openDm({ agentId: host })}
                 />

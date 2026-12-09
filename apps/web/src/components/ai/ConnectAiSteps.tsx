@@ -717,8 +717,8 @@ export interface PlanPanelProps {
    * main action and the one beside it.
    */
   actionsAt?: HTMLElement | null;
-  /** "Usar uma chave de API agora": the API key row. */
-  onKey: () => void;
+  /** "Usar uma chave de API agora": the API key row; none where no key may be added (a personal agent's, ADR 0283 §8). */
+  onKey?: () => void;
   /**
    * Self-host with no computer for the agent: where one is connected. None on the onboarding, whose workspace pages
    * don't open until it ends (the org route sends them back to it): the panel says a computer comes after, and offers
@@ -876,7 +876,7 @@ export function PlanWithoutAgent({
             edition={gates.edition}
             said={false}
             signingIn={signingIn}
-            onKey={onKey}
+            {...(mayAddKey ? { onKey } : {})}
             onComputer={onComputer}
           />
           {pairsOwn && onComputer && (
@@ -1405,7 +1405,7 @@ function PlanSteps({
       edition={edition}
       said={said}
       signingIn={signingIn}
-      onKey={onKey}
+      {...(onKey ? { onKey } : {})}
       onComputer={onComputer}
     />
   );
@@ -1713,7 +1713,8 @@ function GateWait({
   edition: Edition | null;
   said: boolean;
   signingIn: boolean;
-  onKey: () => void;
+  /** None where no key may be added: no "Usar uma chave de API". */
+  onKey?: () => void;
   /** None on the onboarding (`PlanPanelProps.onComputer`). */
   onComputer?: () => void;
 }) {
@@ -1723,11 +1724,12 @@ function GateWait({
   const machines = useMachines(org.id, edition !== null);
   const preparing = gate.state === "preparing" ? gate.view : null;
   const { eta, email } = useSetupWait(preparing, reader.held);
-  const keyButton = keyFitsPlan(kind) ? (
-    <Button size="sm" onClick={onKey}>
-      {t("connectAi.wait.useKey")}
-    </Button>
-  ) : null;
+  const keyButton =
+    onKey && keyFitsPlan(kind) ? (
+      <Button size="sm" onClick={onKey}>
+        {t("connectAi.wait.useKey")}
+      </Button>
+    ) : null;
   const useKey = keyButton && <span>{keyButton}</span>;
   const line = (lead: ReactNode, text: string) => (
     <p className="setup-line ac-iconline" role="status">

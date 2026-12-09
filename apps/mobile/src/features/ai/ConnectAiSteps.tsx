@@ -274,6 +274,8 @@ export interface ConnectAiFlowProps {
   theirs?: { id: string; name: string };
   /** Only an admin adds an API key. */
   mayAddKey: boolean;
+  /** Opened for a personal agent (ADR 0283 §8): no key anywhere in the flow. */
+  personal?: boolean;
   /** The key being typed and its save (`useConnectKey`). */
   keyForm: ConnectKey;
   keySaved?: boolean;
@@ -461,6 +463,7 @@ export function ConnectAiPage(props: ConnectAiFlowProps) {
   if (view.page === "home")
     return (
       <Home
+        keyRow={!props.personal}
         onView={(next) => {
           // One of the two ways: no row's sign-in goes along.
           patchConnectAi(flowId, { login: null });
@@ -542,6 +545,7 @@ function Home({
   agentName,
   busy,
   onHave,
+  keyRow,
 }: {
   /** One of the two ways' pages, pushed over this one. */
   onView: (v: PushedPage) => void;
@@ -556,6 +560,8 @@ function Home({
   agentName: string;
   busy: boolean;
   onHave: (row: ExistingAi) => void;
+  /** For a personal agent (ADR 0283 §8): no key row at all, not even the one that says only admins add keys. */
+  keyRow: boolean;
 }) {
   const { t } = useTranslation();
   const dimmed = have.flatMap((r) =>
@@ -629,13 +635,15 @@ function Home({
           chevron
           onPress={() => onView({ page: "plans" })}
         />
-        <GroupedRow
-          icon="key"
-          label={t("mobile.ai.keyRow")}
-          sub={t("mobile.ai.keyRowSub")}
-          chevron
-          onPress={() => onView({ page: "key" })}
-        />
+        {keyRow ? (
+          <GroupedRow
+            icon="key"
+            label={t("mobile.ai.keyRow")}
+            sub={t("mobile.ai.keyRowSub")}
+            chevron
+            onPress={() => onView({ page: "key" })}
+          />
+        ) : null}
       </GroupedList>
       {noPlan ? <GroupedFooter>{dimmedWhy("claude")}</GroupedFooter> : null}
       {noPlan ? dimmedOut("claude") : null}
@@ -1136,6 +1144,7 @@ function PlanPage(
             justReady={props.justReady}
             waited={props.waited}
             onComputer={props.onComputer}
+            mayAddKey={props.mayAddKey}
             onKey={() => go({ page: "key" })}
             move={replies.move}
             repliesRow={repliesRow}
@@ -1231,7 +1240,8 @@ function PlanWithoutAgent({
       {elsewhere && can(org, "pair_computers") ? (
         <Button variant="primary" wide label={t("connectAi.connectMine")} onPress={onComputer} />
       ) : null}
-      {(offersKeyNow(gate, holdText(t, org?.standing) !== null) || (elsewhere && mayAddKey)) && !signingIn ? (
+      {(offersKeyNow(gate, holdText(t, org?.standing) !== null, mayAddKey) || (elsewhere && mayAddKey)) &&
+      !signingIn ? (
         <Button variant="ghost" wide label={t("connectAi.wait.useKey")} onPress={onKey} />
       ) : null}
       {steps ? (
@@ -1275,6 +1285,7 @@ function PlanSteps({
   repliesRow,
   email,
   login,
+  mayAddKey,
   onKey,
   onComputer,
   onDone,
@@ -1294,6 +1305,8 @@ function PlanSteps({
   email?: string;
   /** A row of what the person already has: one more login of that account, or a free login of it signed back in. */
   login?: ExistingSignIn;
+  /** Who manages keys, and never for a personal agent (`mayAddKeyFor`): no "use a key" without it. */
+  mayAddKey: boolean;
   onKey: () => void;
   onComputer: () => void;
   onDone: (account: MachineAccount | null) => void;
@@ -1433,7 +1446,7 @@ function PlanSteps({
   return (
     <View style={styles.gap}>
       {wait}
-      {offersKeyNow(gate, hold !== null) && !signingIn ? useKey : null}
+      {offersKeyNow(gate, hold !== null, mayAddKey) && !signingIn ? useKey : null}
       {ready && waited ? (
         // A card of its own, where the wait's was: never read as the head of the account choice under it.
         <InfoCard icon="check" live>

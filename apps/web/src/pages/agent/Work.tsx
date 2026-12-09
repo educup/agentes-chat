@@ -975,7 +975,7 @@ function BrowserForm({ onClose }: { onClose: () => void }) {
                       ...(savedProfile === null ? { tag: t("browser.profiles.default") } : {}),
                     },
                     ...mine.map((p) => {
-                      const holder = p.holder?.type === "agent" ? dir.agentName(p.holder.agentId) : undefined;
+                      const holder = p.holder?.type === "agent" ? dir.liveAgentName(p.holder.agentId) : undefined;
                       return {
                         value: p.id,
                         leading: lead("globe"),

@@ -415,7 +415,7 @@ function AgentRow({
     i18n.language,
     work,
     {
-      agentName: (id) => dir.agentName(id),
+      agentName: (id) => dir.liveAgentName(id),
       channelName: () => workChannel,
       here: channelId,
     },

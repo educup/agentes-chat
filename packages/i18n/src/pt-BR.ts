@@ -2752,7 +2752,7 @@ export const ptBR = {
       forTeam: "Para o workspace",
       forTeamHint: "O agente da equipe, com as regras do workspace.",
       setupFailed: "{{name}} foi criado, mas a IA não foi configurada: {{reason}}",
-      unsupported: "Este servidor ainda não tem agentes pessoais.",
+      unsupported: "Os agentes pessoais ainda não estão disponíveis aqui.",
     },
   },
   /** Favoritos (ADR 0260): pessoas, agentes e canais que a pessoa deixa no topo da barra lateral, pelo nome. */

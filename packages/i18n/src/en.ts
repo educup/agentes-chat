@@ -2880,7 +2880,7 @@ export const en = {
       /** It was made, but setting its plan failed: "Try again" sets only its AI. */
       setupFailed: "{{name}} was created, but its AI wasn't set: {{reason}}",
       /** "Just for me" opened (a link) on a server without personal agents. */
-      unsupported: "This server doesn't have personal agents yet.",
+      unsupported: "Personal agents aren't available here yet.",
     },
   },
   /** Favoritos (ADR 0260): people, agents and channels the person keeps on top of the sidebar, by name. */

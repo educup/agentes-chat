@@ -382,7 +382,7 @@ function ConnectAiFlow({ request, poll, settingUp, onClose, onConnected, onPairC
   // it sees the accounts of someone else's agent, locked, and may give it a workspace key (ADR 0041 §4).
   const forId = one?.id ?? (agents.length === 1 ? agents[0]?.id : undefined);
   const mayUseKeys = managesAgent(forId ? dir.agentById.get(forId) : undefined);
-  const forAgent = forId ? { id: forId, name: dir.agentName(forId) ?? "" } : undefined;
+  const forAgent = forId ? { id: forId, name: dir.liveAgentName(forId) ?? "" } : undefined;
   const gates = usePlanGates(org.id, reader ?? (theirs && mayUseKeys ? one?.id : undefined), poll);
   const credentials = useCredentials(org.id, mayUseKeys && forId !== undefined);
   // No agent of theirs yet, and it isn't opened for someone else's: a plan signs in for the agents they create.
@@ -422,7 +422,9 @@ function ConnectAiFlow({ request, poll, settingUp, onClose, onConnected, onPairC
     const timer = setTimeout(() => setShown(true), CATCH_UP_MS);
     return () => clearTimeout(timer);
   }, [deciding]);
-  const choice = picked ?? request.plan ?? opening ?? ownPlan ?? "claude";
+  const wanted = picked ?? request.plan ?? opening ?? ownPlan ?? "claude";
+  // No key form where no key may be added (a personal agent's, ADR 0283 §8): its plan's steps instead.
+  const choice = wanted === "key" && !mayAddKey ? (ownPlan ?? "claude") : wanted;
   const all = setOf(choice).map((a) => ({ ...a, done: aiOf(a.id) === choice }));
   const target = defaultTarget({ ...aimed, set: all });
   const [draft, setDraft] = useState<KeyDraft>(() => ({
@@ -654,10 +656,14 @@ function ConnectAiFlow({ request, poll, settingUp, onClose, onConnected, onPairC
         plain={band || team}
         actionsAt={footAt}
         onStage={setPlanStage}
-        onKey={() => {
-          setPicked("key");
-          setLogin(null);
-        }}
+        {...(mayAddKey
+          ? {
+              onKey: () => {
+                setPicked("key");
+                setLogin(null);
+              },
+            }
+          : {})}
         onComputer={toComputers}
         {...(team
           ? {
@@ -752,7 +758,7 @@ function ConnectAiFlow({ request, poll, settingUp, onClose, onConnected, onPairC
       });
     const faces = (ids: readonly string[]) =>
       rowsOf(ids).map((a) => ({ id: a.id, name: a.name, appearance: lookOf(a), initials: dir.agentInitials(a.id) }));
-    const nameOf = (id: string | undefined) => (id ? (dir.agentName(id) ?? "") : "");
+    const nameOf = (id: string | undefined) => (id ? (dir.liveAgentName(id) ?? "") : "");
     // The whole team, across "Connect Lia" rounds. An agent woke once a plan was connected for it here or the AI
     // status says it thinks; the right hand only by the status (read again as a round ends), since a plan's steps
     // never sign in for it.

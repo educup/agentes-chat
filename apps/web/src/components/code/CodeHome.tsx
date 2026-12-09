@@ -148,8 +148,8 @@ export function CodeHome() {
                 onValueChange={pickAgent}
                 options={agents.map((a) => ({
                   value: a.agentId,
-                  label: dir.agentName(a.agentId) ?? a.agentId,
-                  leading: <AgentAvatar agentId={a.agentId} name={dir.agentName(a.agentId) ?? ""} size="sm" />,
+                  label: dir.liveAgentName(a.agentId) ?? a.agentId,
+                  leading: <AgentAvatar agentId={a.agentId} name={dir.liveAgentName(a.agentId) ?? ""} size="sm" />,
                 }))}
               />
               <RepoPicker

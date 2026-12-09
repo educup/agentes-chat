@@ -45,7 +45,7 @@ export function AgentTalkLine({
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
-  const nameOf = (id: string) => dir.agentName(id) ?? t("channel.unknownAgent");
+  const nameOf = (id: string) => dir.liveAgentName(id) ?? t("channel.unknownAgent");
   const from = namesText(t, askers.map(nameOf), 2);
   const to = namesText(t, asked.map(nameOf), 2);
   const talking = t("agentTalk.talking", { from, to });

@@ -113,13 +113,13 @@ function Consultation({
   const picked = consultChoiceOf(choices, items, pick) ?? choices[0];
   // On the chosen agent's own exchange as its asker asked it, so the title and "Falar com" stay on the asker.
   const consultationId = choices.length > 1 && picked ? picked.opens : pick;
-  const nameOf = (id: string) => dir.agentName(id) ?? t("mobile.chat.someone");
+  const nameOf = (id: string) => dir.liveAgentName(id) ?? t("mobile.chat.someone");
   // The whole exchange its row stands for: the other questions between the same two agents come in it too.
   const query = useExchangeConversation(orgId, channelId, consultationId && channelId ? consultationId : null);
   const q = query.data?.consultation;
   const list = query.data?.messages ?? [];
   const asker = q ? dir.agentById.get(q.agentId) : undefined;
-  const pivotName = pivot && pivot !== q?.agentId && choices.length > 1 ? dir.agentName(pivot) : undefined;
+  const pivotName = pivot && pivot !== q?.agentId && choices.length > 1 ? dir.liveAgentName(pivot) : undefined;
   const consulted = q ? dir.agentById.get(q.consultedAgentId) : undefined;
   const from = agentGrammar(asker?.name ?? t("mobile.chat.someone"));
   const to = agentGrammar(consulted?.name ?? t("mobile.chat.someone"));

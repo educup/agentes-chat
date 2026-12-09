@@ -46,7 +46,10 @@ export function MissionFilesPanel({
   const file = files.data?.files.find((f) => f.name === tab);
   const edit = files.data?.editedOnMachine.find((e) => e.name === tab);
   const dir = useDirectory(org.id);
-  const executor = executorName(mission.data?.executor ?? "claude", dir.agentName(mission.data?.agentId ?? "") ?? "");
+  const executor = executorName(
+    mission.data?.executor ?? "claude",
+    dir.liveAgentName(mission.data?.agentId ?? "") ?? "",
+  );
   const xg = agentGrammar(executor);
   const content = file?.content ?? "";
   const key = `${missionId}:${tab}`;

@@ -45,7 +45,7 @@ import { BrakesSection } from "./BrakesSection";
 import { BudgetSection } from "./BudgetSection";
 import { openAgentDelete } from "./DeleteAgentScreen";
 import { EditorsSection } from "./EditorsSection";
-import { type AgentDraft, agentChanges, editableFields, fullLook } from "./edit";
+import { type AgentDraft, agentChanges, editableFields, editShowsBrakes, fullLook } from "./edit";
 import { ErrorLine, HandleInput } from "./HandleInput";
 import { LookList } from "./LookPicker";
 import { openAgentMore } from "./more-link";
@@ -335,12 +335,12 @@ export function AgentEditScreen({ id }: { id: string }) {
           {admin ? <BudgetSection agent={agent} /> : null}
           {/* A personal workspace keeps these in Advanced (ADR 0159 §3): each saves on its own, as here. A personal
               agent has neither (ADR 0283 §2). */}
-          {personal || personalAgent ? null : (
+          {editShowsBrakes(personal, personalAgent) ? (
             <>
               <BrakesSection agent={agent} />
               <ReportsToSection agentId={id} />
             </>
-          )}
+          ) : null}
           {instructions}
         </>
       )}

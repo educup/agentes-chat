@@ -21,7 +21,7 @@ import {
   planTitle,
 } from "@agenteschat/client/lib/no-ai";
 import { makesAgents } from "@agenteschat/client/lib/permissions";
-import { mayAddKeyFor } from "@agenteschat/client/lib/personal-agents";
+import { isPersonalAgent, mayAddKeyFor } from "@agenteschat/client/lib/personal-agents";
 import {
   keyLooksValid,
   type ProviderId,
@@ -398,6 +398,7 @@ function FlowScreen({
       {...(one && !ownsAgentMe(one, meId) && mayAddKey && !rightHand ? { theirs: { id: one.id, name: one.name } } : {})}
       justReady={ask.ready === "1"}
       mayAddKey={mayAddKey}
+      personal={isPersonalAgent(one)}
       keyForm={form}
       keySaved={keySaved}
       onSaveKey={() =>

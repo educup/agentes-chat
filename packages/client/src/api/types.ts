@@ -1913,6 +1913,8 @@ export interface Message {
   author: { type: AuthorType | "app"; id: string | null };
   body: string;
   mentionedAgentIds: string[];
+  /** The people its @s named when written who were in the conversation (absent from an older server). */
+  mentionedUserIds?: string[];
   agentRunId: string | null;
   /** Attachments, e.g. `{ approvalId }` on an approval card. */
   meta?: Record<string, unknown>;

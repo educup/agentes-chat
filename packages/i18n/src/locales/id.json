@@ -2529,7 +2529,7 @@
       "forTeam": "Untuk workspace",
       "forTeamHint": "Agen tim, dengan aturan workspace.",
       "setupFailed": "{{name}} sudah dibuat, tapi AI-nya belum diatur: {{reason}}",
-      "unsupported": "Server ini belum punya agen pribadi."
+      "unsupported": "Agen pribadi belum tersedia di sini."
     }
   },
   "sidebarFavorites": {

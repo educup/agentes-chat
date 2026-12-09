@@ -29,7 +29,14 @@ export function useWarm(): (href: string | null | undefined) => void {
           staleTime: 15_000,
         });
         const forYou = api.agentForYou;
-        if (forYou)
+        // Someone else's personal agent: what it did is its owner's (ADR 0283 §9), never warmed for anyone else.
+        const listed = (
+          qc.getQueryData(keys.agents(orgId)) as
+            | { id: string; scope?: string; ownerUserId?: string | null }[]
+            | undefined
+        )?.find((a) => a.id === agentId);
+        const meId = (qc.getQueryData(keys.me) as { user?: { id?: string } } | undefined)?.user?.id;
+        if (forYou && (listed?.scope !== "personal" || listed.ownerUserId === meId))
           void qc.prefetchQuery({
             queryKey: keys.agentForYou(orgId, agentId),
             queryFn: () => forYou.get(orgId, agentId),

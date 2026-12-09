@@ -1012,7 +1012,9 @@ describe("the agent's AI", () => {
     // Conta, Modelo and Esforço as the one choice every picker shares.
     const accountAt = screen.indexOf('<GroupedHeader>{t("agentPage.work.brain.account")}</GroupedHeader>');
     expect(accountAt).toBeGreaterThan(0);
-    expect(screen.indexOf('target={{ kind: "agent", agentId }}')).toBeGreaterThan(accountAt);
+    expect(screen.indexOf('target={{ kind: "agent", agentId, personal: isPersonalAgent(agent) }}')).toBeGreaterThan(
+      accountAt,
+    );
     expect(screen).toContain("const input = accountInput(view, a);");
     // Another agent's login, someone else's plan or one at its limit asks first in a line under the list; its button
     // takes it at once, said under the account with Undo, never in an alert.
@@ -1096,7 +1098,7 @@ describe("the agent's AI", () => {
       'const steps = ready || gate.state === "preparing" || (gate.state === "offline" && signingIn);',
     );
     expect(connect).toContain('} else if (why && !(gate.state === "offline" && signingIn)) {');
-    expect(connect).toContain("offersKeyNow(gate, hold !== null) && !signingIn");
+    expect(connect).toContain("offersKeyNow(gate, hold !== null, mayAddKey) && !signingIn");
     expect(connect).toContain("onSigningIn={setSigningIn}");
     expect(flow).toMatch(
       /useEffect\(\(\) => \{\s*onSigningIn\?\.\(begun\);\s*return \(\) => onSigningIn\?\.\(false\);/,

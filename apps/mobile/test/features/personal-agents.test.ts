@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { editableFields } from "../../src/features/agents/edit";
 import { personalProfileParts } from "../../src/features/agents/logic";
 import { personalFormState } from "../../src/features/agents/new-agent";
+import { offersKeyNow } from "../../src/features/ai/logic";
 import { mentionedAgentIn } from "../../src/features/chat/logic";
 import { mentionOptions } from "../../src/features/chat/mentions";
 import { mayCreate } from "../../src/features/new/logic";
@@ -110,5 +111,13 @@ describe("someone else's personal agent's profile", () => {
       work: true,
     });
     expect(personalProfileParts({ scope: "workspace", ownerUserId: "ana" }, "walter").alwaysApproved).toBe(true);
+  });
+});
+
+describe("Connect an AI's plan wait (ADR 0283 §8)", () => {
+  test("offers using a key meanwhile only where a key may be added", () => {
+    expect(offersKeyNow({ state: "offline" }, false)).toBe(true);
+    expect(offersKeyNow({ state: "offline" }, false, false)).toBe(false);
+    expect(offersKeyNow({ state: "missing" }, false, false)).toBe(false);
   });
 });

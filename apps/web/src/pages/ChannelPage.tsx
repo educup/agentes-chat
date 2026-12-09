@@ -128,6 +128,7 @@ import { draftKeyOf } from "@agenteschat/client/lib/composer-drafts";
 import { type ConsultPairItem, consultsForLine } from "@agenteschat/client/lib/consult-group";
 import { consultationsOf } from "@agenteschat/client/lib/consultations";
 import { deviceWaitOf, spilledText } from "@agenteschat/client/lib/devices";
+import { mentionedPerson } from "@agenteschat/client/lib/directory";
 import { clearDraft, peekDraft } from "@agenteschat/client/lib/drafts";
 import { ErrorBoundary } from "@agenteschat/client/lib/error-boundary";
 import {
@@ -739,7 +740,7 @@ function QuotedMessage({ reply }: { reply: ReplyRef }) {
   // The directory's current name; the one saved with the quote when they are gone.
   const known =
     reply.author.type === "agent"
-      ? dir.agentName(reply.author.id ?? "")
+      ? dir.liveAgentName(reply.author.id ?? "")
       : dir.memberById.get(reply.author.id ?? "")?.name;
   const name = known || reply.authorName || dir.authorName(reply.author);
   // A quoted GIF or sticker has no words: its word stands for it (ADR 0091).
@@ -2260,7 +2261,7 @@ function ChannelView({
         { agentId, goal: cmd.arg, ...(thread ? { threadId: thread.id } : { channelId: channel.id }) },
         {
           onSuccess: (mission) => {
-            toast.show(t("missions.new.created", { name: dir.agentName(agentId) ?? "" }));
+            toast.show(t("missions.new.created", { name: dir.liveAgentName(agentId) ?? "" }));
             if (mission.threadId !== thread?.id) {
               void navigateTo({
                 to: "/org/$orgId/threads/$threadId",
@@ -2698,7 +2699,7 @@ function ChannelView({
       : undefined;
   // While an agent works here: the send button turns into stop (box empty); a message sent with ↵ joins what it does,
   // with ⌘↵ stops it to be read now (anyone who writes, the stop button only for who may stop it).
-  const stopName = stopTarget ? (dir.agentName(stopTarget.agentId) ?? t("channel.unknownAgent")) : "";
+  const stopName = stopTarget ? (dir.liveAgentName(stopTarget.agentId) ?? t("channel.unknownAgent")) : "";
   const stopGrammar = agentGrammar(stopName);
   const working = stopTarget
     ? {
@@ -2727,7 +2728,7 @@ function ChannelView({
     t,
     unseenSummary.count,
     pillAuthors.map((a) => dir.authorName(a)),
-    pillWriting.map((id) => dir.agentName(id) ?? t("channel.unknownAgent")),
+    pillWriting.map((id) => dir.liveAgentName(id) ?? t("channel.unknownAgent")),
     unseenSummary.mentionsMe,
   );
   /** A catch-up while away: to the "Novas" divider when it is far up, else to the end. On opening: no glide. */
@@ -4168,7 +4169,7 @@ function HeldBrowserRow({ place }: { place: HeldPlace }) {
   const dir = useDirectory(org.id);
   const held = useHeldTakeover(place.agentId, place.runId);
   if (!held) return null;
-  const name = dir.agentName(place.agentId) ?? t("channel.unknownAgent");
+  const name = dir.liveAgentName(place.agentId) ?? t("channel.unknownAgent");
   return (
     <Message
       agent
@@ -4308,7 +4309,7 @@ function LiveMemoryCards({ channelId }: { channelId: string }) {
   return (
     <>
       {(cards ?? []).map((c) => {
-        const name = dir.agentName(c.agentId) ?? t("channel.unknownAgent");
+        const name = dir.liveAgentName(c.agentId) ?? t("channel.unknownAgent");
         return (
           <Message
             key={c.key}
@@ -4683,7 +4684,7 @@ function useWorkHere({ channelId, threadId, visible, pendingAsks, consultBlocks,
     .filter((c) => !(c.kind === "note" && !c.yours && c.id && handoffsInView.has(c.id)));
   asking.current = consults.length > 0;
   const ids = typingIn({ [channelId]: typing ?? {} }, channelId, now - TYPING_LINGER_MS, me.user.id, threadId);
-  const agentName = (id: string) => dir.agentName(id) ?? t("channel.unknownAgent");
+  const agentName = (id: string) => dir.liveAgentName(id) ?? t("channel.unknownAgent");
   const personName = (id: string) => dir.memberById.get(id)?.name;
   const entries = barEntries(runs, [], agentName, personName, consults);
   const people = barEntries([], ids, agentName, personName);
@@ -5079,8 +5080,11 @@ export const TimelineMessage = memo(function TimelineMessage({
   const myHandle = dir.memberById.get(me.user.id)?.handle?.toLowerCase();
   const mentionsMe =
     !(m.author.type === "person" && m.author.id === me.user.id) &&
-    mentionsReader({ body, meta: m.meta, mentionedAgentIds: m.mentionedAgentIds }, myHandle, (id) =>
-      dir.agentById.get(id),
+    mentionsReader(
+      { body, meta: m.meta, mentionedAgentIds: m.mentionedAgentIds, mentionedUserIds: m.mentionedUserIds },
+      myHandle,
+      (id) => dir.agentById.get(id),
+      me.user.id,
     );
   const mentions = dir.mentionsOf(m);
   const renderMention = (handle: string, key: string) => {
@@ -5094,7 +5098,15 @@ export const TimelineMessage = memo(function TimelineMessage({
     // The agent the message stored for this @ (a personal agent named in its writer's namespace, ADR 0283 §4), else
     // the shared namespace's.
     const a = dir.mentionedAgent(handle, m);
-    const p = a ? undefined : dir.memberByHandle.get(handle.toLowerCase());
+    // A person by their handle, or only one the message stored when it named a personal or archived agent.
+    const p = a
+      ? undefined
+      : mentionedPerson(
+          m,
+          handle,
+          (h) => dir.memberByHandle.get(h),
+          (id) => dir.agentById.get(id),
+        );
     if (!a && !p) return `@${handle}`;
     const isMe = !!p && p.userId === me.user.id;
     const actor = a ? { type: "agent" as const, id: a.id } : { type: "person" as const, id: p?.userId ?? "" };
@@ -6554,7 +6566,7 @@ function AddToChannelOffer({ channelId, agentId, onDone }: { channelId: string; 
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   const add = useAddChannelMember(org.id);
-  const name = dir.agentName(agentId) ?? t("channel.unknownAgent");
+  const name = dir.liveAgentName(agentId) ?? t("channel.unknownAgent");
   const admin = can(org, "manage_channels");
   return (
     <div className="mention-offer" role="status">

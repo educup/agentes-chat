@@ -112,7 +112,7 @@ export function ConsultationDialog({
     from: from.name,
     to: to.name,
   });
-  const nameOf = (id: string) => dir.agentName(id) ?? t("channel.unknownAgent");
+  const nameOf = (id: string) => dir.liveAgentName(id) ?? t("channel.unknownAgent");
   const state = c ? consultLineState(c, now) : null;
   const reason = c ? consultReasonText(t, c, from.name) : null;
   // The cards keep their buttons (a question answers in its own field); nothing else acts

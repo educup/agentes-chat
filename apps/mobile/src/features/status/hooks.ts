@@ -231,7 +231,7 @@ export function useAgentWorkLine(agentId: string | null | undefined, here?: stri
         i18n.language,
         work,
         {
-          agentName: (id) => dir.agentName(id),
+          agentName: (id) => dir.liveAgentName(id),
           channelName: (id) => channelNameIn(channels, id),
           here: here ?? null,
         },
@@ -302,7 +302,7 @@ export function useAgentProfileStatus(agentId: string, name: string): AgentProfi
         t,
         shown.work,
         {
-          agentName: (id) => dir.agentName(id),
+          agentName: (id) => dir.liveAgentName(id),
           channelName: (id) => channelNameIn(channels, id),
         },
         i18n.language,

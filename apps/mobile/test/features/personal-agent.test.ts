@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { SCENE_FACES, SCENE_LINES } from "@agenteschat/client/lib/purpose-scene";
+import { editShowsBrakes } from "../../src/features/agents/edit";
+import { startListParts } from "../../src/features/agents/new-agent";
 import { pushedByDefault } from "../main-stack";
 
 // A personal workspace's onboarding drawings and agent screens on the phone (ADR 0159 §2, §3): the web's, the same data.
@@ -40,7 +42,10 @@ describe("a personal workspace's agent", () => {
 
   test("its edit screen and its access leave those for Advanced, with a row to it", () => {
     const edit = read("src/features/agents/AgentEditScreen.tsx");
-    expect(edit).toContain("{personal ? null : (");
+    // Its brakes and who it reports to move to Advanced in a personal workspace (and a personal agent has neither).
+    expect(editShowsBrakes(true, false)).toBe(false);
+    expect(editShowsBrakes(false, false)).toBe(true);
+    expect(editShowsBrakes(false, true)).toBe(false);
     expect(edit).toContain("{admin && !rightHand && !personal ? (");
     expect(edit).toContain("onPress={() => openAgentMore(id)}");
     const profile = read("src/features/agents/AgentProfileScreen.tsx");
@@ -50,7 +55,17 @@ describe("a personal workspace's agent", () => {
 
   test("creating one by hand starts from the right hand's personal agents, not a company's roles", () => {
     const create = read("src/features/agents/NewAgentScreen.tsx");
-    expect(create).toContain("{(personal ? [] : ROLE_GROUPS).map((group) => (");
+    // A personal workspace lists its own starters, never a company's roles, whatever the server offers.
+    for (const served of [false, true])
+      expect(startListParts({ personalWorkspace: true, served, createsAgents: true })).toMatchObject({
+        starters: true,
+        roles: false,
+        forMe: false,
+      });
+    expect(startListParts({ personalWorkspace: false, served: false, createsAgents: true })).toMatchObject({
+      starters: false,
+      roles: true,
+    });
     expect(create).toContain("{PERSONAL_STARTERS.map((s) => (");
     expect(create).toContain("onPress={() => open(s.id)}");
   });

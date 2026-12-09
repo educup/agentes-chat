@@ -6503,7 +6503,7 @@
     "value": "{{name}} was created, but its AI wasn't set: {{reason}}"
   },
   "personalAgents.new.unsupported": {
-    "value": "This server doesn't have personal agents yet."
+    "value": "Personal agents aren't available here yet."
   },
   "sidebarFavorites.title": {
     "value": "Favorites"

@@ -560,7 +560,7 @@ export function ApproveAllByAgent({ list }: { list: readonly Approval[] }) {
   return (
     <ul className="ap-agents" aria-label={t("approval.byAgent.approve")}>
       {groups.map((g) => {
-        const name = dir.agentName(g.agentId) ?? t("channel.unknownAgent");
+        const name = dir.liveAgentName(g.agentId) ?? t("channel.unknownAgent");
         return (
           <li key={g.agentId} className="ap-agents__row ac-tailrow">
             <span className="ap-agents__who ac-who">

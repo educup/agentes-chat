@@ -97,7 +97,7 @@ export function useRangeAdjust({
             const ids = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
             setBlind([
               ...ids(params.userIds).map((id) => dir.memberById.get(id)?.name ?? t("threads.adjust.someone")),
-              ...ids(params.agentIds).map((id) => dir.agentName(id) ?? t("threads.adjust.someAgent")),
+              ...ids(params.agentIds).map((id) => dir.liveAgentName(id) ?? t("threads.adjust.someAgent")),
             ]);
             return;
           }

@@ -120,6 +120,7 @@ import {
   nameIdeas,
   roleOf,
   starterOf,
+  startListParts,
 } from "./new-agent";
 import {
   draftDirty,
@@ -347,8 +348,11 @@ function StartList() {
   const personal = isPersonal(org);
   // "Para mim" (ADR 0283 §12): a team's member makes their own personal agent, on a server that has them; the team's
   // agents ("Para o workspace") follow for who holds `create_agents`.
-  const forMe = usePersonalAgentsServed() && !personal;
-  const forTeam = can(org, "create_agents");
+  const parts = startListParts({
+    personalWorkspace: personal,
+    served: usePersonalAgentsServed(),
+    createsAgents: can(org, "create_agents"),
+  });
   // A second tap while the card slides in would push another one.
   const opening = useRef(0);
   const open = (pick: NewAgentPick) => {
@@ -362,7 +366,7 @@ function StartList() {
   return (
     <ListPage>
       <PageHead title={t("newAgent.steps.role.title")} lead={t("newAgent.steps.role.lead")} />
-      {forMe ? (
+      {parts.forMe ? (
         <GroupedList>
           <GroupedRow
             leading={<Tile icon="lock" size={36} />}
@@ -374,8 +378,8 @@ function StartList() {
           />
         </GroupedList>
       ) : null}
-      {forMe && forTeam ? <GroupedHeader>{t("personalAgents.new.forTeam")}</GroupedHeader> : null}
-      {forTeam || !forMe ? (
+      {parts.teamHeading ? <GroupedHeader>{t("personalAgents.new.forTeam")}</GroupedHeader> : null}
+      {parts.team ? (
         <GroupedList>
           <GroupedRow
             leading={<Tile icon="plus" size={36} />}
@@ -386,7 +390,7 @@ function StartList() {
           />
         </GroupedList>
       ) : null}
-      {personal ? (
+      {parts.starters ? (
         // One person's agents (ADR 0159 §3): the right hand's personal ones, not a company's roles.
         <>
           <GroupedHeader>{t("newAgent.roleGroups.personal")}</GroupedHeader>
@@ -405,7 +409,7 @@ function StartList() {
           </GroupedList>
         </>
       ) : null}
-      {(personal || !(forTeam || !forMe) ? [] : ROLE_GROUPS).map((group) => (
+      {(parts.roles ? ROLE_GROUPS : []).map((group) => (
         <Fragment key={group.id}>
           <GroupedHeader>{t(`newAgent.roleGroups.${group.id}`)}</GroupedHeader>
           <GroupedList>

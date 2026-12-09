@@ -76,7 +76,7 @@ export function SecretCard({ request }: { request: SecretRequest }) {
   );
   // It closes at its expiry even when no event says so (as the line above the composer stops counting it).
   const expired = useExpired(r.expiresAt);
-  const agentName = dir.agentName(r.agentId) ?? t("channel.unknownAgent");
+  const agentName = dir.liveAgentName(r.agentId) ?? t("channel.unknownAgent");
   const mine = r.requestedForUserId === meId;
   const person = dir.memberById.get(r.requestedForUserId)?.name ?? t("channel.unknownPerson");
   const pending = r.status === "pending" && !expired;

@@ -2529,7 +2529,7 @@
       "forTeam": "워크스페이스용",
       "forTeamHint": "워크스페이스 규칙을 따르는 팀의 에이전트예요.",
       "setupFailed": "{{name}}을(를) 만들었지만 AI를 설정하지 못했어요: {{reason}}",
-      "unsupported": "이 서버에는 아직 개인 에이전트가 없어요."
+      "unsupported": "개인 에이전트는 아직 여기서 쓸 수 없어요."
     }
   },
   "sidebarFavorites": {

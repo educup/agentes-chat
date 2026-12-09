@@ -103,7 +103,7 @@ export function useFollowEnd({
         mentionsMe:
           r.kind === "message" &&
           r.message.author.id !== meId &&
-          mentionsReader(r.message, myHandle, (id) => agentById.get(id)),
+          mentionsReader(r.message, myHandle, (id) => agentById.get(id), meId),
         ...(r.kind === "message" && r.message.author.id
           ? { who: `${r.message.author.type}:${r.message.author.id}` }
           : {}),

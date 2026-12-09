@@ -2791,7 +2791,7 @@
       "forTeam": "Dla workspace",
       "forTeamHint": "Agent zespołu, według zasad workspace.",
       "setupFailed": "Utworzono {{name}}, ale nie ustawiono AI: {{reason}}",
-      "unsupported": "Ten serwer nie ma jeszcze agentów osobistych."
+      "unsupported": "Agenci osobiści nie są tu jeszcze dostępni."
     }
   },
   "sidebarFavorites": {

@@ -1,3 +1,4 @@
+import { mentionedPerson } from "@agenteschat/client/lib/directory";
 import { everyoneWord, isEveryoneWord } from "@agenteschat/client/lib/everyone";
 import { linkPill, sitePill } from "@agenteschat/client/lib/link-pills";
 import { parseFileLink, parseMessageLink } from "@agenteschat/client/lib/message-links";
@@ -63,11 +64,14 @@ export function Spans({
   everyone = false,
   ink,
   mentionedAgentIds,
+  mentionedUserIds,
 }: {
   inline: Inline[];
   channelRefs?: Record<string, string>;
   /** The message's `mentionedAgentIds`: the agents its @s named when written (a personal one too, ADR 0283 §4). */
   mentionedAgentIds?: readonly string[];
+  /** The message's `mentionedUserIds`: the people they named, which decide when it named a personal or gone agent. */
+  mentionedUserIds?: readonly string[];
   /** The message mentions everyone (`meta.mentionsEveryone`): its word shows in the reader's language. */
   everyone?: boolean;
   /** Over a solid bubble: a mention's color and plate in place of its own. */
@@ -154,7 +158,16 @@ export function Spans({
             return <IdRefText key={key} id={s.id} shown={shown} />;
           }
           case "mention":
-            return <MentionText key={key} text={s.text} everyone={everyone} ink={ink} ids={mentionedAgentIds} />;
+            return (
+              <MentionText
+                key={key}
+                text={s.text}
+                everyone={everyone}
+                ink={ink}
+                ids={mentionedAgentIds}
+                people={mentionedUserIds}
+              />
+            );
           default:
             // Plain words are the paragraph's own text (they take its style as a text inside it would): no text of
             // their own around them, which every span of every paragraph mounted.
@@ -176,12 +189,15 @@ function MentionText({
   everyone,
   ink,
   ids,
+  people,
 }: {
   text: string;
   everyone: boolean;
   ink: string | undefined;
   /** The message's `mentionedAgentIds`. */
   ids: readonly string[] | undefined;
+  /** The message's `mentionedUserIds`. */
+  people: readonly string[] | undefined;
 }) {
   const c = useColors();
   const myHandle = useRowMyHandle();
@@ -194,7 +210,16 @@ function MentionText({
   // agent, unlisted ones too, by any handle it had: once per directory.
   const agent = mentionedAgentIn(handle, ids, agentById, agentsByHandleIn(agentById));
   const tint = agent ? agentMentionTint(agent, scheme) : undefined;
-  if (!all && !tint && !memberByHandle.has(handle.toLowerCase())) return <RNText>{text}</RNText>;
+  // A person by their handle, or only one the message stored when it named a personal or gone agent (ADR 0283 §3).
+  const person = agent
+    ? undefined
+    : mentionedPerson(
+        { mentionedAgentIds: ids, mentionedUserIds: people },
+        handle,
+        (h) => memberByHandle.get(h),
+        (id) => agentById.get(id),
+      );
+  if (!all && !tint && !person) return <RNText>{text}</RNText>;
   // Someone else's personal agent reads whose it is: "@Dot (de Ana)" (ADR 0283 §7).
   const label = agent ? agentLabel(agent) : null;
   const shown = all ? `@${everyoneWord(language)}` : agent && label !== agent.name ? `@${label}` : text;

@@ -1,5 +1,5 @@
 import { everyoneWord, isEveryoneWord } from "@agenteschat/i18n/everyone";
-import { mentionTarget } from "./directory";
+import { mentionTarget, storedPersonMentions } from "./directory";
 import { mentionsHandle } from "./markdown";
 import { can } from "./permissions";
 
@@ -28,13 +28,29 @@ export const isEveryoneMention = (meta: Record<string, unknown> | null | undefin
  * agent's, never the reader's.
  */
 export const mentionsReader = (
-  message: { body: string; meta?: Record<string, unknown> | null; mentionedAgentIds?: readonly string[] },
+  message: {
+    body: string;
+    meta?: Record<string, unknown> | null;
+    mentionedAgentIds?: readonly string[];
+    mentionedUserIds?: readonly string[];
+  },
   handle?: string | null,
   agentById?: (id: string) => MentionedAgent | undefined,
-) =>
-  message.meta?.mentionsEveryone === true ||
-  (!!handle &&
-    mentionsHandle(message.body, handle) &&
-    !(agentById && message.mentionedAgentIds?.length && mentionTarget(message, handle, agentById)));
+  /** The reader: where the message's stored people decide (`storedPersonMentions`), they must be among them. */
+  readerId?: string | null,
+) => {
+  if (message.meta?.mentionsEveryone === true) return true;
+  if (!handle || !mentionsHandle(message.body, handle)) return false;
+  if (agentById && message.mentionedAgentIds?.length && mentionTarget(message, handle, agentById)) return false;
+  const stored = agentById ? storedPersonMentions(message, agentById) : null;
+  return !stored || (!!readerId && stored.includes(readerId));
+};
 
-type MentionedAgent = { id: string; handle: string; previousHandles?: string[]; cededHandles?: string[] };
+type MentionedAgent = {
+  id: string;
+  handle: string;
+  previousHandles?: string[];
+  cededHandles?: string[];
+  scope?: string;
+  former?: unknown;
+};

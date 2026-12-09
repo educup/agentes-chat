@@ -233,7 +233,7 @@ function AgentsList() {
       t,
       i18n.language,
       shown?.work ?? null,
-      { agentName: (x) => dir.agentName(x), channelName: (x) => channelNameIn(channelNames, x) },
+      { agentName: (x) => dir.liveAgentName(x), channelName: (x) => channelNameIn(channelNames, x) },
       now,
     );
     const before = keptWork.current.get(id);

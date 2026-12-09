@@ -1918,7 +1918,7 @@ function AgentRow({
   const doing =
     work?.state === "later" && out
       ? null
-      : workLine(t, i18n.language, work, { agentName: (id) => dir.agentName(id), channelName }, clock);
+      : workLine(t, i18n.language, work, { agentName: (id) => dir.liveAgentName(id), channelName }, clock);
   const navigate = useNavigate();
   const agentEntries = useAgentMenu();
   const rowMenu = entityMenu(() => agentEntries(a));

@@ -117,7 +117,7 @@ export function AgentProposalView({
         delegate,
         meId ?? null,
         (id) => dir.memberById.get(id)?.name,
-        dir.agentName(delegate.agentId) ?? "",
+        dir.liveAgentName(delegate.agentId) ?? "",
       )
     : null;
   const byRightHand =

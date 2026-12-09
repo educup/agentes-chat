@@ -2703,7 +2703,7 @@
       "forTeam": "Per il workspace",
       "forTeamHint": "L'agente del team, con le regole del workspace.",
       "setupFailed": "{{name}} è stato creato, ma la sua IA non è stata impostata: {{reason}}",
-      "unsupported": "Questo server non ha ancora agenti personali."
+      "unsupported": "Gli agenti personali non sono ancora disponibili qui."
     }
   },
   "sidebarFavorites": {

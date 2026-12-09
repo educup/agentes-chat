@@ -66,10 +66,12 @@ import type { TFunction } from "i18next";
  * row is a page away, so every wait for the workspace's computer offers it, as do an offline computer, none and one
  * that can't take the plan, all but on a hold, when nothing runs and a key is no way around it.
  */
-export const offersKeyNow = (gate: PlanGate, held: boolean) =>
-  gate.state === "preparing"
+export const offersKeyNow = (gate: PlanGate, held: boolean, mayAddKey = true) =>
+  // Never where no key may be added: who doesn't manage keys, or a personal agent's (ADR 0283 §8).
+  mayAddKey &&
+  (gate.state === "preparing"
     ? gate.view !== null && !held
-    : !held && (gate.state === "offline" || gate.state === "missing" || gate.state === "unsupported");
+    : !held && (gate.state === "offline" || gate.state === "missing" || gate.state === "unsupported"));
 
 /**
  * A page of the flow, each its own pushed screen: the first page (the two ways), every account already connected

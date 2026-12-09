@@ -14,6 +14,7 @@ import {
   useCatalog,
   useComputer,
   useDms,
+  useForgetAgentWork,
   useMemory,
   useMemoryAboutMe,
   useMemoryAction,
@@ -306,15 +307,19 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
   const hello = useHello(arrived);
   const modelLabel = useModelLabel();
   const detail = useAgentDetail(orgId, id);
-  const access = useAgentAccess(orgId, id, details);
+  // Someone else's personal agent (an admin's view): its memory, work, computer and approvals are its owner's (ADR 0283
+  // §2, §9), and none of them is fetched.
+  const parts = personalProfileParts(agent, meId);
+  useForgetAgentWork(orgId, id, !parts.work);
+  const access = useAgentAccess(orgId, id, details && parts.work);
   // Its browser is on, but its computer has no Google Chrome: said on the browser's row.
-  const browserNow = useAgentBrowserSettings(orgId, id, details).data;
+  const browserNow = useAgentBrowserSettings(orgId, id, details && parts.work).data;
   const noChromeOn =
     browserNow?.chromeMissing && browserNow.machine
       ? computerNameOf(t, org?.name ?? "", browserNow.machine.name, personal)
       : null;
   const usage = useUsage(orgId);
-  const forYou = useAgentForYou(orgId, id);
+  const forYou = useAgentForYou(orgId, id, parts.work);
   const knows = useMemoryAboutMe(orgId, id);
   const mailboxes = useAgentMailboxes(id, details);
   const work = useWorkingNow().filter((w) => w.agentId === id);
@@ -338,8 +343,6 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
   const myRoleIds = useMyRoleIds();
   const owns = useOwnsAgent();
   const mine = owns(agent);
-  // Someone else's personal agent (an admin's view): its memory, run calendar and approvals are its owner's (ADR 0283 §2).
-  const parts = personalProfileParts(agent, meId);
   const memoryOff = !parts.memory;
   const roleName = (agent?.role || detail.data?.role || "").trim();
   const plain = plainRole(agent?.instructions || detail.data?.instructions);
@@ -968,7 +971,9 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
       <PushedLargeTitle title={viewTitle} grouped>
         <View style={[styles.page, styles.viewPage]}>
           {view === "access"
-            ? accessView
+            ? parts.work
+              ? accessView
+              : null
             : view === "memory"
               ? memoryOff
                 ? null
@@ -1137,13 +1142,15 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
             <GroupedHeader>{t("common.details")}</GroupedHeader>
             <GroupedList>
               {parts.work ? monthRow : null}
-              <GroupedRow
-                key="access"
-                icon="key"
-                label={t("agentPage.fields.levels")}
-                chevron
-                onPress={() => openAgentView(id, "access")}
-              />
+              {parts.work ? (
+                <GroupedRow
+                  key="access"
+                  icon="key"
+                  label={t("agentPage.fields.levels")}
+                  chevron
+                  onPress={() => openAgentView(id, "access")}
+                />
+              ) : null}
               {/* Someone else's personal agent: its configuration, never its memory (ADR 0283 §2). */}
               {memoryOff ? null : (
                 <GroupedRow

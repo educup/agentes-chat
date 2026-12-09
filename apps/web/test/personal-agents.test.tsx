@@ -168,6 +168,8 @@ describe("phase 3 review", () => {
       .map((t) => t.textContent?.replace(/\d+$/, "") ?? "");
     expect(tabs).toHaveLength(2);
     expect(tabs.some((t) => /Atividade|Visão geral|Acesso|Uso/.test(t))).toBe(false);
+    // When it was last active, and nothing of its work.
+    expect(document.body.textContent).toMatch(/Ativo há/);
     // Its owner's own has it.
     cleanup();
     await go(`agents/${MINE}`);
@@ -250,5 +252,53 @@ describe("phase 3 review", () => {
     await settle(8);
     expect(state.calls.filter((c) => c.method === "agents.create")).toHaveLength(1);
     expect(screen().queryByRole("dialog", { name: "Para mim" })).toBeNull();
+  });
+});
+
+describe("phase 3, third review", () => {
+  test("an old @ whose personal agent ceded its handle and was archived never reads as the person who has it now", async () => {
+    const state = world();
+    // João's Dot is archived; Walter's handle is the @ it once had, and the message stored no person.
+    state.agents = state.agents.filter((a) => a.id !== JOAOS);
+    state.former = [{ id: JOAOS, name: "Dot", role: "", appearance: null, deleted: false }];
+    state.messages.push({
+      id: "m-ceded",
+      channelId: ENG_ID,
+      threadId: null,
+      author: { type: "person", id: "u-joao" },
+      body: "@walter me lembra disso amanhã",
+      mentionedAgentIds: [JOAOS],
+      mentionedUserIds: [],
+      agentRunId: null,
+      createdAt: new Date().toISOString(),
+    });
+    await go(`c/${ENG_ID}`, state);
+    const row = screen()
+      .getByText(/me lembra disso amanhã/)
+      .closest("[data-message-id]") as HTMLElement;
+    expect(row.querySelector(".ac-mention--me")).toBeNull();
+    expect(row.querySelector(".profile-trigger--mention")).toBeNull();
+  });
+
+  test("an admin's view fetches nothing of its work", async () => {
+    const state = world();
+    Object.assign(state.agents.find((a) => a.id === JOAOS) as Agent, { seesDetails: true, listed: true });
+    const api = createFakeApi(state);
+    const asked: string[] = [];
+    const spy = <T extends object>(part: T, name: keyof T & string, label: string) => {
+      const real = part[name] as unknown as (...a: unknown[]) => unknown;
+      (part as Record<string, unknown>)[name] = (...a: unknown[]) => {
+        if (a[1] === JOAOS || (a[1] as { agentId?: string } | undefined)?.agentId === JOAOS) asked.push(label);
+        return real.apply(part, a);
+      };
+    };
+    spy(api.access, "get", "access");
+    spy(api.repositories, "get", "repositories");
+    spy(api.skills, "forAgent", "skills");
+    spy(api.agents, "runs", "runs");
+    spy(api.memory, "list", "memory");
+    await renderApp(`/org/${ORG_ID}/agents/${JOAOS}`, { api });
+    await settle(8);
+    expect(asked).toEqual([]);
   });
 });

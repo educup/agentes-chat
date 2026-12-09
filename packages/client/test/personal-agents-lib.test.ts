@@ -3,7 +3,7 @@ import type { TFunction } from "i18next";
 import type { AiHub, AppNotification } from "../src/api/types";
 import { aiChoiceRows } from "../src/lib/ai-choice";
 import { agentDisplayName } from "../src/lib/audience";
-import { agentsByAnyHandle, mentionTarget } from "../src/lib/directory";
+import { agentsByAnyHandle, mentionedPerson, mentionTarget, storedPersonMentions } from "../src/lib/directory";
 import { mentionsReader } from "../src/lib/everyone";
 import { agentGrammar } from "../src/lib/grammar";
 import { takenHandles } from "../src/lib/new-agent";
@@ -202,5 +202,30 @@ describe("phase 3, second review", () => {
     expect(searchAuthorName({ type: "agent", id: "x", name: "Ada" }, names)).toBe("Ada");
     expect(searchAuthorName({ type: "person", id: "p1", name: "Ana" }, names)).toBe("Ana");
     expect(searchAuthorName(null, names)).toBeUndefined();
+  });
+});
+
+describe("an old message whose personal agent ceded its handle and was archived (ADR 0283 §3)", () => {
+  // Ana wrote "@dot" to her Dot; the workspace took @dot for a person, and Ana archived her Dot since.
+  const message = { body: "@dot resume", mentionedAgentIds: ["p1"], mentionedUserIds: [] as string[] };
+  const gone = (_id: string) => undefined;
+  const person = { userId: "u-dot", handle: "dot" };
+  const byHandle = (h: string) => (h === "dot" ? person : undefined);
+
+  test("its @dot never turns into the person who has @dot now", () => {
+    expect(storedPersonMentions(message, gone)).toEqual([]);
+    expect(mentionedPerson(message, "@dot", byHandle, gone)).toBeUndefined();
+    expect(mentionsReader(message, "dot", gone, "u-dot")).toBe(false);
+  });
+
+  test("a person it did name still reads as them; a message with no personal or gone agent reads its words", () => {
+    const named = { ...message, mentionedUserIds: ["u-dot"] };
+    expect(mentionedPerson(named, "dot", byHandle, gone)).toBe(person);
+    expect(mentionsReader(named, "dot", gone, "u-dot")).toBe(true);
+    const plain = { body: "@dot oi", mentionedAgentIds: [], mentionedUserIds: [] };
+    expect(storedPersonMentions(plain, gone)).toBeNull();
+    expect(mentionedPerson(plain, "dot", byHandle, gone)).toBe(person);
+    // An older server sends no mentionedUserIds: the words, as before.
+    expect(mentionedPerson({ mentionedAgentIds: ["p1"] }, "dot", byHandle, gone)).toBe(person);
   });
 });

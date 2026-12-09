@@ -2615,7 +2615,7 @@
       "forTeam": "Çalışma alanı için",
       "forTeamHint": "Ekibin ajanı, çalışma alanının kurallarıyla.",
       "setupFailed": "{{name}} oluşturuldu ama yapay zekası ayarlanamadı: {{reason}}",
-      "unsupported": "Bu sunucuda henüz kişisel ajan yok."
+      "unsupported": "Kişisel ajanlar burada henüz kullanılamıyor."
     }
   },
   "sidebarFavorites": {

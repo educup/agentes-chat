@@ -154,7 +154,7 @@ export function MessageReceipts({ message, part }: { message: Message; part: "ch
   // Waiting for the agent's next pause: no mark at all. It was sent, and a spinner or a clock beside its time reads as
   // a message that never arrived; the agent's row says when it reads it.
   const waits = steer?.state === "waiting";
-  const steerName = steer ? dir.agentName(steer.agentId) : undefined;
+  const steerName = steer ? dir.liveAgentName(steer.agentId) : undefined;
   const steered =
     steer && steerName
       ? { steer, name: steerName, text: t(`run.steer.${steerWords(steer, receipt)}`, { name: steerName }) }
@@ -193,7 +193,7 @@ export function MessageReceipts({ message, part }: { message: Message; part: "ch
     (status?.kind === "failed" && actions !== null && message.author.type === "person");
   // An agent's message that called several: one strip says where each stands once they start (`fanShows`).
   const fanned = part === "line" && message.author.type === "agent" && message.mentionedAgentIds.length > 1;
-  const name = (id: string) => dir.agentName(id) ?? t("channel.unknownAgent");
+  const name = (id: string) => dir.liveAgentName(id) ?? t("channel.unknownAgent");
   // A mention of everyone one agent answered for all: one quiet line under it, never one reply each.
   const everyone = part === "line" ? everyoneLineOf(t, message.meta, view, { agent: name }) : null;
   const everyoneRow = everyone && (

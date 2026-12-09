@@ -2,7 +2,7 @@ import type { Agent, Member, Message, OrgRole } from "@agenteschat/client";
 import { useAllAgents, useFormerAgents, useMe, useMembers, useRoles } from "@agenteschat/client";
 import { type AgentOwnerLike, ownerNameOf } from "@agenteschat/client/lib/agent-owner";
 import { agentDisplayName } from "@agenteschat/client/lib/audience";
-import { agentsByAnyHandle, formerById, mentionTarget } from "@agenteschat/client/lib/directory";
+import { agentsByAnyHandle, formerById, mentionedPerson, mentionTarget } from "@agenteschat/client/lib/directory";
 import { memberRoleColor } from "@agenteschat/client/lib/member-groups";
 import { ownPersonalAgents } from "@agenteschat/client/lib/personal-agents";
 import { appAuthor } from "@agenteschat/client/lib/via";
@@ -69,6 +69,11 @@ export function useDirectory(orgId: string) {
       const a = anyAgent(id);
       return a ? agentLabel(a) : undefined;
     };
+    /** The same for an agent still in the team (archived and deleted ones are undefined), as `agentById` reads it. */
+    const liveAgentName = (id: string) => {
+      const a = agentById.get(id);
+      return a ? agentLabel(a) : undefined;
+    };
     /** The reader's own personal agents (ADR 0283): the picker's and the sidebar's "Seus agentes". */
     const ownAgents = ownPersonalAgents(agents.data ?? [], meId);
     /**
@@ -100,10 +105,23 @@ export function useDirectory(orgId: string) {
      * `mentionName` and `mentionTone` for one message's body: its stored agents first (`mentionedAgent`), so Ana's
      * `@dot` reads "Dot (de Ana)" on everyone's screen.
      */
-    const mentionsOf = (message: { mentionedAgentIds?: readonly string[] } | null | undefined) => ({
+    const mentionsOf = (
+      message: { mentionedAgentIds?: readonly string[]; mentionedUserIds?: readonly string[] } | null | undefined,
+    ) => ({
       name: (handle: string) => {
         const a = mentionedAgent(handle, message);
-        return a ? agentLabel(a) : (memberByHandle.get(handle.toLowerCase())?.name ?? null);
+        if (a) return agentLabel(a);
+        return (
+          (message
+            ? mentionedPerson(
+                message,
+                handle,
+                (h) => memberByHandle.get(h),
+                (id) => agentById.get(id),
+              )
+            : memberByHandle.get(handle.toLowerCase())
+          )?.name ?? null
+        );
       },
       tone: (handle: string) => {
         const a = mentionedAgent(handle, message);
@@ -131,6 +149,7 @@ export function useDirectory(orgId: string) {
       authorName,
       agentLabel,
       agentName,
+      liveAgentName,
       ownAgents,
       mentionedAgent,
       mentionsOf,

@@ -109,7 +109,7 @@ function Card({
   const dir = useRowDirectory();
   const { colors: c } = useTheme();
   const frame = useMessageCardFrame();
-  const nameOf = (id: string) => dir.agentName(id) ?? t("mobile.chat.someone");
+  const nameOf = (id: string) => dir.liveAgentName(id) ?? t("mobile.chat.someone");
   const colorOf = (id: string | undefined) => {
     const agent = id ? dir.agentById.get(id) : undefined;
     return agent ? gradientOf(agentLook(agent).color)[1] : c.agent;

@@ -99,7 +99,7 @@ export function InvitesPage() {
   const [query, setQuery] = useState("");
   const [kinds, setKinds] = useState<Kind[]>([]);
   const filterCopy = useFilterCopy();
-  const look = { roles, channels, agentName: (id: string) => dir.agentName(id), general: true };
+  const look = { roles, channels, agentName: (id: string) => dir.liveAgentName(id), general: true };
   const roleNames = (ids: readonly string[] | undefined) =>
     sortRoles(roles.filter((r) => (ids ?? []).includes(r.id)))
       .map((r) => r.name)

@@ -1,7 +1,7 @@
 import type { Agent } from "@agenteschat/client";
-import { keys } from "@agenteschat/client";
+import { keys, useAgentDetail } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { firstName } from "@agenteschat/client/lib/format";
+import { firstName, relativeTime } from "@agenteschat/client/lib/format";
 import { adminHoldOf, isPersonalAgent, ownPersonalAgent } from "@agenteschat/client/lib/personal-agents";
 import { Chip, MenuItem } from "@agenteschat/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -19,9 +19,12 @@ import { useToast } from "@/lib/toast";
 
 /** Under its name: "Pessoal" to its owner, "Pessoal · de Ana" to an admin; a pause shows beside it. */
 export function PersonalAgentChips({ agent }: { agent: Agent }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
+  // To an admin, someone else's personal agent says only when it was last active (ADR 0283 §9).
+  const restricted = isPersonalAgent(agent) && !ownPersonalAgent(agent, me.user.id);
+  const lastActive = useAgentDetail(org.id, agent.id, restricted).data?.lastActivityAt ?? null;
   if (!isPersonalAgent(agent)) return null;
   const owner = agent.ownerName ?? (agent.ownerUserId ? dir.memberById.get(agent.ownerUserId)?.name : undefined);
   const hold = adminHoldOf(agent);
@@ -33,6 +36,9 @@ export function PersonalAgentChips({ agent }: { agent: Agent }) {
           ? t("personalAgents.chip")
           : t("personalAgents.chipOf", { owner: firstName(owner) })}
       </Chip>
+      {restricted && lastActive && (
+        <Chip icon="clock">{t("members.seen", { when: relativeTime(t, i18n.language, lastActive) })}</Chip>
+      )}
       {hold && (
         <Chip icon="pause" tone="waiting">
           {by ? t("personalAgents.heldBy", { name: firstName(by) }) : t("personalAgents.held")}

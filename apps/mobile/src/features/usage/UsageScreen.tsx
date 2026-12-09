@@ -191,7 +191,7 @@ function ApiCard({ data }: { data: OrgPlanUsage }) {
     <UsageCard icon="lock" title={t("usageViews.api.title")}>
       <View>
         {data.api.map((a, i) => {
-          const name = dir.agentName(a.agentId) ?? a.name;
+          const name = dir.liveAgentName(a.agentId) ?? a.name;
           return (
             <Pressable
               key={a.agentId}

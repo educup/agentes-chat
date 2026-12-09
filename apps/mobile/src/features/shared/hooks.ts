@@ -85,6 +85,8 @@ export interface Directory {
   ownAgents: Agent[];
   /** An agent's name by id as `agentLabel` shows it (a former one's too); undefined for none known. */
   agentName: (id: string) => string | undefined;
+  /** The same for an agent still in the team (`agentById`): undefined for an archived or deleted one. */
+  liveAgentName: (id: string) => string | undefined;
 }
 
 /** Stands for a list not loaded yet, as a key of `directories` and as the empty list itself. */
@@ -92,7 +94,7 @@ const NO_AGENTS: Agent[] = [];
 const NO_FORMER: FormerAgent[] = [];
 const NO_MEMBERS: Member[] = [];
 
-type DirectoryMaps = Omit<Directory, "loading" | "agentLabel" | "ownAgents" | "agentName">;
+type DirectoryMaps = Omit<Directory, "loading" | "agentLabel" | "ownAgents" | "agentName" | "liveAgentName">;
 
 /** One set of lists' directory: its maps, and the object handed out by who reads it, in which language, loading or not. */
 interface KeptDirectory {
@@ -169,6 +171,10 @@ function directoryOf(
     ownAgents: ownPersonalAgents(agents, reader.meId),
     agentName: (id) => {
       const a = maps.anyAgent(id);
+      return a ? agentLabel(a) : undefined;
+    },
+    liveAgentName: (id) => {
+      const a = maps.agentById.get(id);
       return a ? agentLabel(a) : undefined;
     },
     nameOf: (who) => {

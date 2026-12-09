@@ -51,7 +51,7 @@ export function ProposalsPage({ agentId }: { agentId?: string }) {
   }, [selected, preferred]);
 
   const backAgent = agentId ? dir.agentById.get(agentId) : undefined;
-  const agentName = (id: string) => dir.agentName(id) ?? t("channel.unknownAgent");
+  const agentName = (id: string) => dir.liveAgentName(id) ?? t("channel.unknownAgent");
   const targetLabel = (p: Proposal) => proposalTarget(t, p, agentName, org);
   const tt = t as unknown as (key: string, options: Record<string, string>) => string;
   const titleOf = (p: Proposal) => proposalTitle(t, p, org, agentName);

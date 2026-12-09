@@ -2708,7 +2708,7 @@
       "forTeam": "Pour l'espace",
       "forTeamHint": "L'agent de l'équipe, selon les règles de l'espace.",
       "setupFailed": "{{name}} a été créé, mais son IA n'a pas été configurée : {{reason}}",
-      "unsupported": "Ce serveur n'a pas encore d'agents personnels."
+      "unsupported": "Les agents personnels ne sont pas encore disponibles ici."
     }
   },
   "sidebarFavorites": {

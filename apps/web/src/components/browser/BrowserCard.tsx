@@ -1681,7 +1681,7 @@ function FacesList({ agentIds }: { agentIds: string[] }) {
   const { i18n } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
-  const names = agentIds.map((id) => ({ id, name: dir.agentName(id) ?? "" })).filter((a) => a.name);
+  const names = agentIds.map((id) => ({ id, name: dir.liveAgentName(id) ?? "" })).filter((a) => a.name);
   let next = 0;
   return (
     <>
@@ -1718,7 +1718,7 @@ function ProfileWaitCover({ wait, waiter }: { wait: BrowserProfileWait; waiter: 
   const holder = wait.holder;
   const holderName =
     holder.type === "agent"
-      ? (dir.agentName(holder.agentId) ?? "")
+      ? (dir.liveAgentName(holder.agentId) ?? "")
       : (dir.memberById.get(holder.userId)?.name ?? t("channel.unknownPerson"));
   const w = agentGrammar(waiter.name);
   return (

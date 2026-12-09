@@ -42,7 +42,7 @@ function shortList(t: TFunction, locale: string, names: string[]): string {
 }
 
 function agentNames(dir: Directory, access: VaultAccess): string[] {
-  return access.agentIds.map((id) => dir.agentName(id)).filter((n): n is string => Boolean(n));
+  return access.agentIds.map((id) => dir.liveAgentName(id)).filter((n): n is string => Boolean(n));
 }
 
 /** The people side in a few words: everyone, nobody but who manages the Vault, or the roles and people. */

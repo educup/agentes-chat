@@ -102,14 +102,25 @@ export function rowMentionsMe(
   names: boolean,
   myHandle: string | null,
   /** The agents its ids name: an @ the message stored as an agent's is never mine (ADR 0283 §3). */
-  agentById?: ReadonlyMap<string, { id: string; handle: string; previousHandles?: string[]; cededHandles?: string[] }>,
+  agentById?: ReadonlyMap<
+    string,
+    { id: string; handle: string; previousHandles?: string[]; cededHandles?: string[]; scope?: string }
+  >,
+  /** The reader: where the message's stored people decide, they must be among them. */
+  meId?: string | null,
 ) {
   const entry = keptFor(m, t, language, names);
   if (entry.mentions?.handle === myHandle && entry.mentions.by === agentById) return entry.mentions.value;
   const value = mentionsReader(
-    { body: entry.words.body, meta: m.meta, mentionedAgentIds: m.mentionedAgentIds },
+    {
+      body: entry.words.body,
+      meta: m.meta,
+      mentionedAgentIds: m.mentionedAgentIds,
+      mentionedUserIds: m.mentionedUserIds,
+    },
     myHandle,
     agentById ? (id) => agentById.get(id) : undefined,
+    meId,
   );
   entry.mentions = { handle: myHandle, by: agentById, value };
   return value;

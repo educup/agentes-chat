@@ -2,6 +2,7 @@ import type { Routine } from "@agenteschat/client";
 import { useAgentDetail, useAgentSkills, useRoutines, useUsage } from "@agenteschat/client";
 import { audienceSummary, editorsMode, editorsOf, editorsSummary, modeOf } from "@agenteschat/client/lib/audience";
 import { formatMonth, formatPercent, formatUsd, upcomingAt } from "@agenteschat/client/lib/format";
+import { isPersonalAgent } from "@agenteschat/client/lib/personal-agents";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { zoneOf } from "@agenteschat/client/lib/routines";
 import {
@@ -85,11 +86,13 @@ export function Ficha() {
   const ownerRole = agent.ownerRoleId ? dir.roleById.get(agent.ownerRoleId) : undefined;
   // Alone in a personal workspace, being its owner and who talks to it say nothing new while they hold what they hold
   // there (the person's, everyone or only them): Settings keeps both, and a list of people always shows (ADR 0159).
-  const ownerShown = !(solo && agent.ownerUserId === me.user.id);
-  const audienceShown = !solo || modeOf(agent) === "people";
+  // A personal agent's owner, who talks to it, its editors, budget and channels are fixed (ADR 0283 §1, §2): none here.
+  const fixed = isPersonalAgent(agent);
+  const ownerShown = !fixed && !(solo && agent.ownerUserId === me.user.id);
+  const audienceShown = !fixed && (!solo || modeOf(agent) === "people");
   // Who edits how it works (ADR 0085 addendum of 2026-11-17), the same way: alone, only once it names someone. Nobody
   // edits how the right hand works (ADR 0137).
-  const editorsShown = !isRightHand(agent) && (!solo || editorsMode(editorsOf(agent)) === "people");
+  const editorsShown = !fixed && !isRightHand(agent) && (!solo || editorsMode(editorsOf(agent)) === "people");
   const channels = (detail.data?.channels ?? []).filter((c) => saved.channels?.includes(c.id) ?? true);
   // A one-off that already fired and finished is past: Routines keeps it under its done ones.
   const mine = (routines.data ?? []).filter((r) => r.agentId === agent.id && !isDoneOnce(r));
@@ -151,7 +154,8 @@ export function Ficha() {
                 onOpen={() => setOpen("usage")}
               />
             ) : (
-              shown.budget && (
+              shown.budget &&
+              !fixed && (
                 <Cell
                   row
                   icon={<Icon name="wallet" size={16} />}
@@ -172,86 +176,90 @@ export function Ficha() {
         }
       />
 
-      <div className="agp-work">
-        <GroupHeading id="agp-ficha-with" title={t("agentPage.ficha.with")} />
-        <section className="agp-ficha__card" aria-labelledby="agp-ficha-with">
-          {ownerShown && (
-            <Cell
-              row
-              icon={
-                ownerRole ? (
-                  <RoleMark color={ownerRole.color} icon={ownerRole.icon} size={18} />
-                ) : owner ? (
-                  <Avatar kind="person" size="xs" name={owner.name} imageUrl={owner.image} />
-                ) : (
-                  <Icon name="members" size={16} />
-                )
-              }
-              label={t("newAgent.owner")}
-              value={
-                ownerRole
-                  ? ownerRole.name
-                  : owner
-                    ? owner.userId === me.user.id
-                      ? t("newAgent.you", { name: owner.name })
-                      : owner.name
-                    : t("newAgent.noOwnerOption")
-              }
-              more={ownerRole ? t("audience.roleMembers", { count: ownerRole.people }) : undefined}
-              open={shownOpen === "owner"}
-              openLabel={t("newAgent.owner")}
-              onOpen={() => setOpen("owner")}
-            />
-          )}
-          {audienceShown && (
-            <Cell
-              row
-              icon={<Icon name="message" size={16} />}
-              label={t("audience.section")}
-              value={audienceSummary(t, agent, (id) => dir.memberById.get(id)?.name, dir.roleName, org)}
-              open={shownOpen === "audience"}
-              openLabel={t("audience.section")}
-              onOpen={() => setOpen("audience")}
-            />
-          )}
-          {editorsShown && (
-            <Cell
-              row
-              icon={<Icon name="edit" size={16} />}
-              label={t("editors.section")}
-              value={editorsSummary(t, agent, (id) => dir.memberById.get(id)?.name, dir.roleName)}
-              open={shownOpen === "editors"}
-              openLabel={t("editors.section")}
-              onOpen={() => setOpen("editors")}
-            />
-          )}
-          <Cell
-            row
-            icon={<Icon name="channel" size={16} />}
-            label={t("newAgent.channels")}
-            value={channels.length ? channels.map((c) => `#${c.name}`).join(", ") : t("agentPage.none")}
-            open={shownOpen === "channels"}
-            openLabel={t("newAgent.channels")}
-            onOpen={() => setOpen("channels")}
-          />
-          {mine.length > 0 && (
-            <Cell
-              row
-              icon={<Icon name="routines" size={16} />}
-              label={t("agentPage.overview.routines")}
-              value={mine.map((r) => r.name).join(", ")}
-              sub={
-                next
-                  ? t("agentPage.overview.nextRun", { when: upcomingAt(t, locale, next.at, undefined, next.zone) })
-                  : t("agentPage.overview.paused")
-              }
-              open={shownOpen === "routines"}
-              openLabel={t("agentPage.overview.routines")}
-              onOpen={() => setOpen("routines")}
-            />
-          )}
-        </section>
-      </div>
+      {fixed && mine.length === 0 ? null : (
+        <div className="agp-work">
+          <GroupHeading id="agp-ficha-with" title={t("agentPage.ficha.with")} />
+          <section className="agp-ficha__card" aria-labelledby="agp-ficha-with">
+            {ownerShown && (
+              <Cell
+                row
+                icon={
+                  ownerRole ? (
+                    <RoleMark color={ownerRole.color} icon={ownerRole.icon} size={18} />
+                  ) : owner ? (
+                    <Avatar kind="person" size="xs" name={owner.name} imageUrl={owner.image} />
+                  ) : (
+                    <Icon name="members" size={16} />
+                  )
+                }
+                label={t("newAgent.owner")}
+                value={
+                  ownerRole
+                    ? ownerRole.name
+                    : owner
+                      ? owner.userId === me.user.id
+                        ? t("newAgent.you", { name: owner.name })
+                        : owner.name
+                      : t("newAgent.noOwnerOption")
+                }
+                more={ownerRole ? t("audience.roleMembers", { count: ownerRole.people }) : undefined}
+                open={shownOpen === "owner"}
+                openLabel={t("newAgent.owner")}
+                onOpen={() => setOpen("owner")}
+              />
+            )}
+            {audienceShown && (
+              <Cell
+                row
+                icon={<Icon name="message" size={16} />}
+                label={t("audience.section")}
+                value={audienceSummary(t, agent, (id) => dir.memberById.get(id)?.name, dir.roleName, org)}
+                open={shownOpen === "audience"}
+                openLabel={t("audience.section")}
+                onOpen={() => setOpen("audience")}
+              />
+            )}
+            {editorsShown && (
+              <Cell
+                row
+                icon={<Icon name="edit" size={16} />}
+                label={t("editors.section")}
+                value={editorsSummary(t, agent, (id) => dir.memberById.get(id)?.name, dir.roleName)}
+                open={shownOpen === "editors"}
+                openLabel={t("editors.section")}
+                onOpen={() => setOpen("editors")}
+              />
+            )}
+            {fixed ? null : (
+              <Cell
+                row
+                icon={<Icon name="channel" size={16} />}
+                label={t("newAgent.channels")}
+                value={channels.length ? channels.map((c) => `#${c.name}`).join(", ") : t("agentPage.none")}
+                open={shownOpen === "channels"}
+                openLabel={t("newAgent.channels")}
+                onOpen={() => setOpen("channels")}
+              />
+            )}
+            {mine.length > 0 && (
+              <Cell
+                row
+                icon={<Icon name="routines" size={16} />}
+                label={t("agentPage.overview.routines")}
+                value={mine.map((r) => r.name).join(", ")}
+                sub={
+                  next
+                    ? t("agentPage.overview.nextRun", { when: upcomingAt(t, locale, next.at, undefined, next.zone) })
+                    : t("agentPage.overview.paused")
+                }
+                open={shownOpen === "routines"}
+                openLabel={t("agentPage.overview.routines")}
+                onOpen={() => setOpen("routines")}
+              />
+            )}
+          </section>
+        </div>
+      )}
 
       <AccessDialog open={open === "access"} onClose={() => setOpen(null)} />
       <Dialog

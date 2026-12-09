@@ -2620,7 +2620,7 @@
       "forTeam": "Voor de workspace",
       "forTeamHint": "De agent van het team, volgens de regels van de workspace.",
       "setupFailed": "{{name}} is gemaakt, maar de AI is niet ingesteld: {{reason}}",
-      "unsupported": "Deze server heeft nog geen persoonlijke agents."
+      "unsupported": "Persoonlijke agents zijn hier nog niet beschikbaar."
     }
   },
   "sidebarFavorites": {

@@ -209,7 +209,7 @@ function Now({
   // Who else thinks with it now; one that used it earlier this month only counts in the windows' parts.
   const others = current.agents
     .filter((a) => a.now && a.agentId !== agentId)
-    .map((a) => dir.agentName(a.agentId) ?? a.name);
+    .map((a) => dir.liveAgentName(a.agentId) ?? a.name);
   return (
     <UsageCard
       icon="clock"

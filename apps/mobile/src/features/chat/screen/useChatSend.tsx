@@ -435,7 +435,7 @@ export function useChatSend({
             {
               onSuccess: (m) => {
                 toast({
-                  title: t("mobile.newMission.created", { name: dir.agentName(soleAgent) ?? "" }),
+                  title: t("mobile.newMission.created", { name: dir.liveAgentName(soleAgent) ?? "" }),
                   agentId: m.agentId,
                 });
                 if (m.threadId !== threadId) router.push(chatHref(m.channelId, m.threadId));

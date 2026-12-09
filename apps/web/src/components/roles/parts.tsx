@@ -175,6 +175,6 @@ export function useNames() {
   const byId = new Map(channels.map((c) => [c.id, c.name]));
   return {
     channel: (id: string) => byId.get(id),
-    agent: (id: string) => dir.agentName(id),
+    agent: (id: string) => dir.liveAgentName(id),
   };
 }

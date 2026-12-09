@@ -2529,7 +2529,7 @@
       "forTeam": "ワークスペース用",
       "forTeamHint": "ワークスペースのルールに従うチームのエージェント。",
       "setupFailed": "{{name}}を作成しましたが、AIを設定できませんでした: {{reason}}",
-      "unsupported": "このサーバーにはまだ個人エージェントがありません。"
+      "unsupported": "個人エージェントはここではまだ使えません。"
     }
   },
   "sidebarFavorites": {

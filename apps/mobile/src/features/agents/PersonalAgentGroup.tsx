@@ -1,6 +1,6 @@
-import { type Agent, keys, useApi } from "@agenteschat/client";
+import { type Agent, keys, useAgentDetail, useApi } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { firstName } from "@agenteschat/client/lib/format";
+import { firstName, relativeTime } from "@agenteschat/client/lib/format";
 import { can } from "@agenteschat/client/lib/permissions";
 import { adminHoldOf, isPersonalAgent, ownPersonalAgent } from "@agenteschat/client/lib/personal-agents";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -16,7 +16,7 @@ import { openAgentDelete } from "./DeleteAgentScreen";
  * Nothing for a workspace agent.
  */
 export function PersonalAgentGroup({ agent }: { agent: Agent }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const orgId = useOrgId();
   const { org } = useOrg();
   const meId = useMeId();
@@ -32,6 +32,9 @@ export function PersonalAgentGroup({ agent }: { agent: Agent }) {
     },
     onError: (e) => toast({ title: errorText(t, e), icon: "x" }),
   });
+  const restricted = isPersonalAgent(agent) && !ownPersonalAgent(agent, meId);
+  // To an admin, someone else's personal agent says only when it was last active (ADR 0283 §9).
+  const lastActive = useAgentDetail(orgId, agent.id, restricted).data?.lastActivityAt ?? null;
   if (!isPersonalAgent(agent)) return null;
   const own = ownPersonalAgent(agent, meId);
   const admin = !own && (can(org, "administrator") || can(org, "manage_agents"));
@@ -45,6 +48,9 @@ export function PersonalAgentGroup({ agent }: { agent: Agent }) {
           icon="lock"
           label={own || !owner ? t("personalAgents.chip") : t("personalAgents.chipOf", { owner: firstName(owner) })}
         />
+        {restricted && lastActive ? (
+          <GroupedRow icon="clock" label={t("members.seen", { when: relativeTime(t, i18n.language, lastActive) })} />
+        ) : null}
         {held ? (
           <GroupedRow
             icon="pause"

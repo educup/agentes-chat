@@ -73,7 +73,7 @@ export function ReturnLine({
   const [aboutWidth, setAboutWidth] = useState(0);
   const first = returns[0];
   if (!first) return null;
-  const name = dir.agentName(first.agentId) ?? t("channel.unknownAgent");
+  const name = dir.liveAgentName(first.agentId) ?? t("channel.unknownAgent");
   const sentence = returnSentence(t, i18n.language, first, markName(name), { canAnswer: true, now });
   const parts = markedParts(sentence);
   const plain = parts.map((p) => p.text).join("");
@@ -213,7 +213,7 @@ export function ReturnsSheet({
       ) : (
         <GroupedList>
           {list.map((r) => {
-            const name = dir.agentName(r.agentId) ?? t("channel.unknownAgent");
+            const name = dir.liveAgentName(r.agentId) ?? t("channel.unknownAgent");
             const g = agentGrammar(name);
             const reply = r.replyMessageId;
             const leaving = going.has(r.messageId);

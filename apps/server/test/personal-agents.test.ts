@@ -489,3 +489,20 @@ privacy("workspace audit only shows the owner removed personal approval rules", 
   expect(rest.rows.map((r) => r.action)).not.toContain("agent.approval_rule_removed");
   for (const action of ["private-command", "private-connected-action"]) compare(mine, [other, rest], action);
 });
+
+test("an admin gets none of its computer, budget or work counters; its owner does", async () => {
+  const w = await workspace();
+  const dot = (await (
+    await w.bruno("/agents", { json: { name: "Dot", handle: "dot", scope: "personal" } })
+  ).json()) as Row;
+  // Its browser and the computer under it: its owner's alone, the same 404 as an agent that isn't there.
+  expect((await w.owner(`/agents/${dot.id}/browser`)).status).toBe(404);
+  expect((await w.carla(`/agents/${dot.id}/browser`)).status).toBe(404);
+  expect((await w.bruno(`/agents/${dot.id}/browser`)).ok).toBe(true);
+  // Its detail to an admin who reads costs: no budget, no runs or failures, nothing waiting; when it was last active.
+  const seen = (await (await w.owner(`/agents/${dot.id}`)).json()) as Record<string, unknown>;
+  expect(seen).not.toHaveProperty("monthlyBudgetUsd");
+  expect(seen).not.toHaveProperty("defaultBudgetUsd");
+  expect(seen).toMatchObject({ runsThisMonth: 0, failuresThisMonth: 0, tokensThisMonth: 0, pendingApprovals: 0 });
+  expect(seen).toHaveProperty("lastActivityAt");
+});

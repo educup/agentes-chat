@@ -1,5 +1,6 @@
 import { and, type Database, eq, schema } from "@agenteschat/db";
 import { getAgent } from "../agents";
+import { isPersonalAgent } from "../audience";
 import { recordAudit } from "../audit";
 import { caches } from "../cache";
 import { NotFoundError, ValidationError } from "../errors";
@@ -31,7 +32,7 @@ export interface AgentBrowserView {
   chromeMissing: boolean;
 }
 
-/** The agent's browser settings and whether its computer can serve the browser (every member may look). */
+/** The agent's browser settings and whether its computer can serve the browser (every member may look; a personal agent's, its owner). */
 export async function getAgentBrowser(
   db: Database,
   hub: MachineCaller | undefined,
@@ -42,6 +43,9 @@ export async function getAgentBrowser(
   await requirePermission(db, actorId, orgId, "read");
   const agent = await getAgent(db, orgId, agentId);
   if (!agent || agent.archivedAt) throw new NotFoundError("Agent not found");
+  // A personal agent's computer and browser are its owner's alone (ADR 0283 §9): to anyone else, admins included,
+  // it isn't there.
+  if (isPersonalAgent(agent) && agent.ownerUserId !== actorId) throw new NotFoundError("Agent not found");
   const status = await agentBrowserStatus(db, hub, orgId, agentId);
   const machine = status.machineId && status.machineName ? { id: status.machineId, name: status.machineName } : null;
   return {

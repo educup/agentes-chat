@@ -122,3 +122,20 @@ export function flowDepth(routeNames: readonly string[]): number {
   }
   return depth;
 }
+
+/**
+ * What "Criar agente"'s first screen lists: "Para mim" for a team's member on a server with personal agents (ADR 0283
+ * §12); from scratch and the team's roles for who makes the workspace's agents (and as before where "Para mim" isn't
+ * offered); a personal workspace's own starters instead of a company's roles (ADR 0159 §3).
+ */
+export function startListParts(s: { personalWorkspace: boolean; served: boolean; createsAgents: boolean }) {
+  const forMe = s.served && !s.personalWorkspace;
+  const team = s.createsAgents || !forMe;
+  return {
+    forMe,
+    team,
+    teamHeading: forMe && s.createsAgents,
+    starters: s.personalWorkspace,
+    roles: !s.personalWorkspace && team,
+  };
+}

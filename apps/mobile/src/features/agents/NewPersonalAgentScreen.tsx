@@ -133,6 +133,7 @@ export function NewPersonalAgentScreen() {
             editable={!busy && !stuck}
             autoCapitalize="words"
             returnKeyType="next"
+            accessibilityLabel={t("agentPage.fields.name")}
             style={[styles.input, words, { color: c.ink }]}
           />
         </GroupedField>

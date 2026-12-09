@@ -133,7 +133,7 @@ export function ConsultPairRow({
   const opens = openableConsultation(pair.opens);
   const ids = items.map((x) => x.id);
   const opened = items.find((x) => x.id === pair.opens) ?? items[0];
-  const from = dir.agentName(opened?.agentId ?? askerId) ?? t("mobile.chat.someone");
+  const from = dir.liveAgentName(opened?.agentId ?? askerId) ?? t("mobile.chat.someone");
   // Another agent's request in this DM says nothing of its state until it ends: what it does shows here meanwhile.
   const quiet = handed && live;
   return (

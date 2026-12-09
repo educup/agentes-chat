@@ -107,7 +107,7 @@ export function SkillsPage({
   const split = skillsSplit(dir.members.length, everything);
   // Who may add: the team's library is who manages agents'; anyone keeps skills of their own where skills split.
   const mayTeach = admin || split;
-  const nameOf = (id: string) => dir.agentName(id) ?? t("channel.unknownAgent");
+  const nameOf = (id: string) => dir.liveAgentName(id) ?? t("channel.unknownAgent");
   const personName = (id: string) => dir.memberById.get(id)?.name ?? t("channel.unknownPerson");
   const has = new Set((agentSkills.data ?? []).filter((s) => s.enabled).map((s) => s.id));
 

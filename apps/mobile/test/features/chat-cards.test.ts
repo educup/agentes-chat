@@ -557,7 +557,7 @@ describe("an agent's offer card is done for everyone once it's done", () => {
     expect(screen).toContain(": { url: link, ...(forAgent ? { forAgentId: forAgent } : {}), ...mine }");
     expect(screen).toContain("forAgentId: sendFor(url)");
     // Its row only for a live agent the server would turn it on for: not archived or gone.
-    expect(screen).toContain("const forName = forAgentId ? dir.agentById.get(forAgentId)?.name : undefined;");
+    expect(screen).toContain("const forName = forAgentId ? dir.liveAgentName(forAgentId) : undefined;");
     // What a pick replaces, as the server marks it: an installed skill, or a removed one.
     expect(screen).toContain('c.replaces === "removed" ? "skills.pickReplacesRemoved" : "skills.pickReplaces"');
     expect(screen).toContain("turnOn && cardLink !== undefined && link.trim() === cardLink ? forAgentId : undefined");

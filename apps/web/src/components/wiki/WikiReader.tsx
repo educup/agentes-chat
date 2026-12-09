@@ -61,7 +61,7 @@ function useNames() {
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   return (a: WikiAuthor) => ({
-    name: a.type === "agent" ? (dir.agentName(a.id) ?? "") : (dir.memberById.get(a.id)?.name ?? ""),
+    name: a.type === "agent" ? (dir.liveAgentName(a.id) ?? "") : (dir.memberById.get(a.id)?.name ?? ""),
     behalf: a.onBehalfOf ? (dir.memberById.get(a.onBehalfOf)?.name ?? null) : null,
   });
 }
@@ -79,7 +79,7 @@ export function useAuthorLabel() {
 export function AuthorAvatar({ a, size = "xs" }: { a: WikiAuthor; size?: "xs" | "sm" }) {
   const { org } = useOrg();
   const dir = useDirectory(org.id);
-  if (a.type === "agent") return <AgentAvatar agentId={a.id} name={dir.agentName(a.id) ?? ""} size={size} />;
+  if (a.type === "agent") return <AgentAvatar agentId={a.id} name={dir.liveAgentName(a.id) ?? ""} size={size} />;
   const m = dir.memberById.get(a.id);
   return <Avatar size={size} name={m?.name ?? "?"} imageUrl={m?.image} />;
 }
@@ -234,7 +234,7 @@ function useAccessLabel(p: WikiPageData) {
         ...p.audience.userIds.map((id) => dir.memberById.get(id)?.name),
       ])
     : null;
-  const agents = p.agentIds ? known(p.agentIds.map((id) => dir.agentName(id))) : null;
+  const agents = p.agentIds ? known(p.agentIds.map((id) => dir.liveAgentName(id))) : null;
   if (!people && !agents) return { limited: false, label: t("wiki.access.everyone") };
   if (!people) {
     return {
@@ -261,8 +261,8 @@ function UsesRows({ page }: { page: WikiPageData }) {
     <>
       {reads.agents.slice(0, 5).map((r) => (
         <div key={r.agentId} className="wiki-use">
-          <AgentAvatar agentId={r.agentId} name={dir.agentName(r.agentId) ?? ""} size="xs" />
-          <b>{dir.agentName(r.agentId) ?? ""}</b>
+          <AgentAvatar agentId={r.agentId} name={dir.liveAgentName(r.agentId) ?? ""} size="xs" />
+          <b>{dir.liveAgentName(r.agentId) ?? ""}</b>
           <span className="wiki-use__bar" aria-hidden="true">
             <i style={{ width: `${Math.round((r.count / max) * 100)}%` }} />
           </span>
@@ -358,7 +358,12 @@ function PageMeta({
             <button type="button" className="wiki-chip wiki-chip--line" title={t("wiki.uses.title")}>
               <span className="wiki-chip__crew">
                 {reads.agents.slice(0, 3).map((r) => (
-                  <AgentAvatar key={r.agentId} agentId={r.agentId} name={dir.agentName(r.agentId) ?? ""} size="xs" />
+                  <AgentAvatar
+                    key={r.agentId}
+                    agentId={r.agentId}
+                    name={dir.liveAgentName(r.agentId) ?? ""}
+                    size="xs"
+                  />
                 ))}
               </span>
               {t("wiki.uses.week", { count: reads.total })}
@@ -437,7 +442,7 @@ function Backlinks({ page }: { page: WikiPageData }) {
         if (b.kind === "message") {
           const who =
             b.dm?.type === "agent"
-              ? dir.agentName(b.dm.id)
+              ? dir.liveAgentName(b.dm.id)
               : b.dm?.type === "person"
                 ? dir.memberById.get(b.dm.id)?.name
                 : undefined;

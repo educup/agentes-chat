@@ -159,7 +159,7 @@ export function useApproveNow(a: Approval, onApproved?: () => void) {
   const toast = useToast();
   const decide = useDecideApproval(orgId);
   const zone = useRoutineZone(orgId, a.routineId);
-  const name = dir.agentName(a.agentId) ?? "";
+  const name = dir.liveAgentName(a.agentId) ?? "";
   const g = genderOf(name);
   const high = approvalRisk(a) === "high";
   const approve = (always = false) =>
@@ -199,7 +199,7 @@ export function useRefuseApproval(a: Approval, onRefused?: () => void) {
   const dir = useDirectory();
   const toast = useToast();
   const decide = useDecideApproval(orgId);
-  const name = dir.agentName(a.agentId) ?? "";
+  const name = dir.liveAgentName(a.agentId) ?? "";
   const g = genderOf(name);
   const send = (reason: string) =>
     decide.mutate(
@@ -750,7 +750,7 @@ export function ApproveAllByAgent() {
   return (
     <View style={styles.byAgent}>
       {groups.map((g, i) => {
-        const name = dir.agentName(g.agentId) ?? "";
+        const name = dir.liveAgentName(g.agentId) ?? "";
         const high = g.items.some((a) => g.ids.includes(a.id) && approvalRisk(a) === "high");
         return (
           <View

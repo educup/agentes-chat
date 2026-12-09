@@ -38,6 +38,7 @@ import {
   ISSUES_VIEW_PRIORITIES,
   inviteMany,
   isAgentesCloud,
+  isPersonalAgent,
   listAgentChannels,
   listInvitationsWithStatus,
   listMembers,
@@ -1711,10 +1712,14 @@ export function managementRoutes(deps: AppDeps) {
       // A private agent's link opens nothing for who sees neither its details nor its facts.
       if (hidesAgentPage(d.agent, userId, viewer)) throw new NotFoundError("Agent not found");
       const factsOnly = seesAgentFactsOnly(d.agent, userId, viewer);
+      // Someone else's personal agent (ADR 0283 §9): an admin reads its configuration and when it was last active,
+      // never its runs, failures, usage, budget or what waits on its owner.
+      const othersPersonal = isPersonalAgent(d.agent) && d.agent.ownerUserId !== userId;
       const seesUsage = seesDetails || factsOnly;
-      const month = seesUsage
-        ? d.month
-        : { ...d.month, budgetUsedPercent: 0, tokens: 0, runs: 0, failures: 0, byDay: [] };
+      const month =
+        seesUsage && !othersPersonal
+          ? d.month
+          : { ...d.month, budgetUsedPercent: 0, tokens: 0, runs: 0, failures: 0, byDay: [] };
       return c.json(
         {
           id: v.id,
@@ -1727,7 +1732,7 @@ export function managementRoutes(deps: AppDeps) {
           ownerRoleId: v.ownerRoleId ?? null,
           credentialId: seesDetails ? d.agent.credentialId : null,
           budgetUsedPercent: month.budgetUsedPercent,
-          ...(seesCost
+          ...(seesCost && !othersPersonal
             ? {
                 monthlyBudgetUsd: usd(v.monthlyBudgetNanoUsd),
                 defaultBudgetUsd: v.monthlyBudgetNanoUsd === null ? nanoUsdToUsd(d.month.budgetNanoUsd) : undefined,
@@ -1737,7 +1742,7 @@ export function managementRoutes(deps: AppDeps) {
           runsThisMonth: month.runs,
           failuresThisMonth: month.failures,
           runsByDay: month.byDay,
-          pendingApprovals: seesDetails ? d.pendingApprovals : 0,
+          pendingApprovals: seesDetails && !othersPersonal ? d.pendingApprovals : 0,
           audience: audienceOf(d.agent),
           audienceMode: d.agent.audienceMode,
           canTalk: canTalkTo(d.agent, userId, speakerOf(viewer)),

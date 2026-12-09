@@ -492,6 +492,27 @@ export const usePersonalAgentsServed = () => usePersonalAgentsSupport().served;
  * The same with whether the server has answered yet (`known`): a screen reached by its address alone (a deep link)
  * waits for it, and never creates on a server it hasn't confirmed, which would drop `scope` and make a workspace agent.
  */
+/**
+ * Forgets what the cache kept of an agent's work (what it uses, its repositories and skills, its runs, memory and what
+ * it did for the reader) once the reader may no longer see it (`off`): someone else's personal agent, to an admin, or
+ * after the reader's role changed (ADR 0283 §9). Nothing kept from an earlier permission stays on screen.
+ */
+export function useForgetAgentWork(orgId: string, agentId: string, off: boolean) {
+  const qc = useQueryClient();
+  useEffect(() => {
+    if (!off) return;
+    for (const queryKey of [
+      keys.agentAccess(orgId, agentId),
+      keys.agentRepos(orgId, agentId),
+      keys.agentSkills(orgId, agentId),
+      keys.runs(orgId, agentId),
+      keys.memory(orgId, agentId),
+      keys.agentForYou(orgId, agentId),
+    ])
+      qc.removeQueries({ queryKey });
+  }, [qc, orgId, agentId, off]);
+}
+
 export function usePersonalAgentsSupport() {
   const instance = useQuery(instanceQuery(useApi()));
   return { served: servesPersonalAgents(instance.data), known: instance.data !== undefined, failed: instance.isError };

@@ -99,7 +99,7 @@ function Receipts({ message, list }: { message: Message; list: AgentAction[] }) 
     return <Receipt key={a.id} row={r} single={single} undoneBy={a.undoneAt ? byName(a) : null} label={label} />;
   };
 
-  const agentName = dir.agentName(message.author.id ?? "") ?? dir.authorName(message.author);
+  const agentName = dir.liveAgentName(message.author.id ?? "") ?? dir.authorName(message.author);
   const label = t("agentActions.group", { name: agentName });
   if (list.length === 1) {
     return (

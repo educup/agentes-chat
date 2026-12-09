@@ -585,7 +585,7 @@ function RowBody({
   // A comment with a pin on a picture, a video or a PDF, resolved (ADR 0208): who did it, under it.
   const resolved = liveRef && !m.local && isPinnedSelection(liveRef.selection) ? resolvedOf(meta) : null;
   const myHandle = useRowMyHandle();
-  const mentionsMe = !mine && rowMentionsMe(m, t, language, names, myHandle, dir.agentById);
+  const mentionsMe = !mine && rowMentionsMe(m, t, language, names, myHandle, dir.agentById, meId);
   // The amber that marks a mention of me: never on a reminder, whose head ("For you") or tag already says it.
   const tintsMe = mentionsMe && !reminder;
 
@@ -723,6 +723,7 @@ function RowBody({
               channelRefs={channelRefsOf(m.meta)}
               everyone={m.meta?.mentionsEveryone === true}
               mentionedAgentIds={m.mentionedAgentIds}
+              mentionedUserIds={m.mentionedUserIds}
               {...(solidInk ? { ink: solidInk } : {})}
             />
           )}
@@ -952,6 +953,7 @@ function RowBody({
       channelRefs={channelRefsOf(m.meta)}
       everyone={m.meta?.mentionsEveryone === true}
       mentionedAgentIds={m.mentionedAgentIds}
+      mentionedUserIds={m.mentionedUserIds}
     />
   ) : null;
   const saying = (text: string) => (
@@ -963,6 +965,7 @@ function RowBody({
       channelRefs={channelRefsOf(m.meta)}
       everyone={m.meta?.mentionsEveryone === true}
       mentionedAgentIds={m.mentionedAgentIds}
+      mentionedUserIds={m.mentionedUserIds}
     />
   );
   const words = deviceWait ? (
@@ -1584,7 +1587,7 @@ function SurfaceMark({ tag, color }: { tag: { label: string; hint: string; mark:
 function HelpingTag({ consultation: c, channelId }: { consultation: RunConsultation; channelId: string }) {
   const { t } = useRowEnv();
   const dir = useRowDirectory();
-  const from = agentGrammar(dir.agentName(c.agentId) ?? t("mobile.chat.someone"));
+  const from = agentGrammar(dir.liveAgentName(c.agentId) ?? t("mobile.chat.someone"));
   return (
     <>
       <Text variant="footnote" tone="faint" numberOfLines={1} style={styles.shrink}>

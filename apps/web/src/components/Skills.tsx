@@ -239,7 +239,7 @@ export function InstallSkillDialog({
   const connections = useConnections(org.id, open && connected);
   const dir = useDirectory(org.id);
   // Only a live agent the server would turn it on for: not one archived or gone since its card.
-  const forName = forAgentId ? dir.agentName(forAgentId) : undefined;
+  const forName = forAgentId ? dir.liveAgentName(forAgentId) : undefined;
   /** "Fica ligada para Ada": on by default, shown (and sent) only while the link is the card's own. */
   const [turnOn, setTurnOn] = useState(true);
   /** A .zip on its way: the share of it sent, from the moment it's read for sending until the server answers. */

@@ -32,7 +32,7 @@ export function unseenOf(
     const a = item.message.author;
     if (a.type === "person" && a.id === meId) continue;
     count++;
-    if (!mentionsMe) mentionsMe = mentionsReader(item.message, myHandle, agentById);
+    if (!mentionsMe) mentionsMe = mentionsReader(item.message, myHandle, agentById, meId);
     if (!authors.some((x) => x.type === a.type && x.id === a.id)) authors.push(a);
   }
   return { count, authors, mentionsMe };

@@ -170,7 +170,7 @@ function Detail({ account, money, several }: { account: PlanAccountUsage; money:
                     <GroupedRow
                       key={a.agentId}
                       leading={<AgentFace agentId={a.agentId} size={GROUPED_ROW.lead} live={false} />}
-                      label={dir.agentName(a.agentId) ?? a.name}
+                      label={dir.liveAgentName(a.agentId) ?? a.name}
                       {...(cells.tokens ? { sub: cells.tokens } : {})}
                       {...(cells.share ? { value: cells.share } : {})}
                       chevron

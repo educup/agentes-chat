@@ -60,3 +60,34 @@ export function mentionTarget<
     null
   );
 }
+
+/**
+ * Whether a message's person mentions are read from what it stored (`mentionedUserIds`) rather than its words: when
+ * it named a personal agent or one no longer in the team (`agentById` doesn't hold it live), a handle in its text may
+ * belong to someone else now (a personal agent's handle ceded, then the agent archived, ADR 0283 §3). An older
+ * server sends no `mentionedUserIds`: the words, as before.
+ */
+export function storedPersonMentions(
+  message: { mentionedAgentIds?: readonly string[]; mentionedUserIds?: readonly string[] },
+  agentById: (id: string) => { scope?: string; former?: unknown } | undefined,
+): readonly string[] | null {
+  if (!Array.isArray(message.mentionedUserIds)) return null;
+  const strict = (message.mentionedAgentIds ?? []).some((id) => {
+    const a = agentById(id);
+    return !a || Boolean(a.former) || a.scope === "personal";
+  });
+  return strict ? message.mentionedUserIds : null;
+}
+
+/** The person a message's `@handle` names: by handle, and only one it stored when that is what it reads (above). */
+export function mentionedPerson<P extends { userId: string }>(
+  message: { mentionedAgentIds?: readonly string[]; mentionedUserIds?: readonly string[] },
+  handle: string,
+  personByHandle: (handle: string) => P | undefined,
+  agentById: (id: string) => { scope?: string; former?: unknown } | undefined,
+): P | undefined {
+  const p = personByHandle(handle.replace(/^@/, "").toLowerCase());
+  if (!p) return undefined;
+  const stored = storedPersonMentions(message, agentById);
+  return !stored || stored.includes(p.userId) ? p : undefined;
+}

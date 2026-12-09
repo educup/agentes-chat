@@ -21,7 +21,7 @@ export function useUndoToast() {
   const names = (ids: readonly string[]) =>
     namesText(
       t,
-      ids.map((id) => dir.agentName(id) ?? ""),
+      ids.map((id) => dir.liveAgentName(id) ?? ""),
       SHOWN_NAMES,
     );
   const failed = (ids: readonly string[], error: unknown, key: "failed" | "undoFailed" | "undoPartial") =>

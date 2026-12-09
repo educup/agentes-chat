@@ -187,7 +187,7 @@ function Page({ def, g }: { def: ConnectorDef; g: ReturnType<typeof useGallery> 
                       <Text variant="footnote" tone="muted" numberOfLines={1}>
                         {t("mobile.connectors.usedBy", {
                           count: users.length,
-                          names: users.map((a) => dir.agentName(a) ?? "").join(", "),
+                          names: users.map((a) => dir.liveAgentName(a) ?? "").join(", "),
                         })}
                       </Text>
                     </View>

@@ -1110,7 +1110,7 @@ export function AskBar({
   const parts = markedParts(sentence);
   const plain = parts.map((p) => p.text).join("");
   const stops = lineStops(
-    workingEntries(runs, consults, (id) => dir.agentName(id) ?? ""),
+    workingEntries(runs, consults, (id) => dir.liveAgentName(id) ?? ""),
     runs,
     canStop,
   );

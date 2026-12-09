@@ -653,7 +653,7 @@ function WikiHome({
   const count = (f: WikiFolder<WikiPageSummary>): number =>
     f.pages.length + f.folders.reduce((n, sub) => n + count(sub), 0);
   const name = (a: WikiPageSummary["updatedBy"]) =>
-    a.type === "agent" ? (dir.agentName(a.id) ?? "") : (dir.memberById.get(a.id)?.name ?? "");
+    a.type === "agent" ? (dir.liveAgentName(a.id) ?? "") : (dir.memberById.get(a.id)?.name ?? "");
   return (
     <div className="wiki-home">
       <HomeHead onNew={onNew} onImport={onImport} onNav={onNav} />
@@ -723,7 +723,7 @@ function WikiHome({
                         <AgentAvatar
                           key={a.agentId}
                           agentId={a.agentId}
-                          name={dir.agentName(a.agentId) ?? ""}
+                          name={dir.liveAgentName(a.agentId) ?? ""}
                           size="sm"
                         />
                       ))}
@@ -733,7 +733,7 @@ function WikiHome({
                       <small>
                         {r.agents
                           .slice(0, 3)
-                          .map((a) => dir.agentName(a.agentId))
+                          .map((a) => dir.liveAgentName(a.agentId))
                           .filter(Boolean)
                           .join(", ")}
                       </small>

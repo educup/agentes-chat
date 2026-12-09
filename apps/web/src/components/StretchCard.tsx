@@ -29,7 +29,7 @@ export function StretchCardView({ message, card }: { message: Message; card: Str
   const toast = useToast();
   const settings = useSettings(org.id);
   const [pending, setPending] = useState(false);
-  const names = card.agentIds.map((id) => dir.agentName(id) ?? t("channel.unknownAgent"));
+  const names = card.agentIds.map((id) => dir.liveAgentName(id) ?? t("channel.unknownAgent"));
   // The share of one agent's budget it stopped at, in money, when that budget is known to this viewer.
   const [first] = card.agentIds;
   const budget = first ? (dir.agentById.get(first)?.monthlyBudgetUsd ?? settings.data?.defaultAgentBudgetUsd) : null;

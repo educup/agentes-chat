@@ -7,6 +7,7 @@ import {
   useAgentRepos,
   useAgentSkills,
   useCredentials,
+  useForgetAgentWork,
   useModels,
   useRuns,
   useSettings,
@@ -235,10 +236,12 @@ function AgentProfile({
   const detail = useAgentDetail(org.id, agent.id);
   const settings = useSettings(org.id);
   const credentials = useCredentials(org.id, can(org, "manage_credentials"));
-  const access = useAgentAccess(org.id, agent.id);
-  const repos = useAgentRepos(org.id, agent.id);
+  // Nothing of what it uses or knows is fetched for an admin's view of someone else's personal agent.
+  useForgetAgentWork(org.id, agent.id, memoryOff);
+  const access = useAgentAccess(org.id, agent.id, !memoryOff);
+  const repos = useAgentRepos(org.id, agent.id, !memoryOff);
   const groups = useAgentGroups(org.id);
-  const library = useAgentSkills(org.id, agent.id);
+  const library = useAgentSkills(org.id, agent.id, !memoryOff);
   const runs = useRuns(org.id, agent.id, ownsOrManages(viewer));
   const visible = useVisibleChannels();
   const items = useConnectedById();
