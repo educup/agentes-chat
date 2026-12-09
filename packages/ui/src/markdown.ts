@@ -292,15 +292,37 @@ export const MENTION = new RegExp(
   "giu",
 );
 
+/** A quote's words: no mark of their own, not starting or ending with a space. */
+export const QUOTED_WORDS = String.raw`[^"“”\s](?:[^"“”]*[^"“”\s])?`;
+const WHOLE = new RegExp(String.raw`^\s*(?:"(${QUOTED_WORDS})"|“(${QUOTED_WORDS})”)([.!?…]?)\s*$`);
+
+/**
+ * The words of a paragraph that is one quotation and nothing else (`"…"` or `“…”`, maybe with the sentence's last
+ * mark after it), without its marks; null for anything else, a paragraph with two quotes in it among them.
+ */
+export function wholeQuote(text: string): string | null {
+  const m = WHOLE.exec(text);
+  if (!m) return null;
+  return `${m[1] ?? m[2] ?? ""}${m[3] ?? ""}`;
+}
+
+/** Long messages still render, but their @words cannot trigger delivery or runs. */
+export const MAX_ACTIVE_MENTION_MARKDOWN = 8_192;
+
+/** Shared mention boundaries for a visible, unformatted text span. */
+export function* mentionTokens(text: string): IterableIterator<RegExpMatchArray> {
+  for (const match of text.matchAll(MENTION)) {
+    const end = (match.index ?? 0) + match[0].length;
+    if (!/^(?:\/|\.[\p{L}\p{N}]|[\p{L}\p{M}\p{N}])/u.test(text.slice(end, end + 3))) yield match;
+  }
+}
+
 /** A chat message's active @tokens. Blocks and inline spans follow the renderer, with quotations and links inert. */
 export function renderedMentionHandles(source: string): string[] {
-  if (!source.includes("@")) return [];
+  if (source.length > MAX_ACTIVE_MENTION_MARKDOWN || !source.includes("@")) return [];
   const found = new Set<string>();
   const plain = (text: string) => {
-    for (const match of text.matchAll(MENTION)) {
-      const after = text.slice((match.index ?? 0) + match[0].length);
-      if (match[2] && !/^(?:\/|\.[\p{L}\p{N}]|[\p{L}\p{M}\p{N}])/u.test(after)) found.add(match[2].toLowerCase());
-    }
+    for (const match of mentionTokens(text)) if (match[2]) found.add(match[2].toLowerCase());
   };
   const inline = (text: string) => {
     let rest = text;
@@ -318,7 +340,8 @@ export function renderedMentionHandles(source: string): string[] {
   };
   const blocks = (body: string) => {
     for (const block of parseMarkdown(body, { breaks: true, details: true })) {
-      if (block.type === "paragraph" || block.type === "heading") inline(block.text);
+      if (block.type === "heading" || (block.type === "paragraph" && wholeQuote(block.text) === null))
+        inline(block.text);
       else if (block.type === "list") block.items.forEach(inline);
       else if (block.type === "table") {
         block.header.forEach(inline);

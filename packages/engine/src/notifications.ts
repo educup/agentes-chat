@@ -903,15 +903,16 @@ async function publishRow(deps: NotificationDeps, row: Row, fresh = false, pushK
     prefs !== undefined &&
     !(row.snoozedUntil && row.snoozedUntil > now) &&
     noticeOn(prefs, row.kind, row.waiting, row.latest);
+  const sendAgain = alert && prefs?.mentionsAndRequestsOnly && pushKey;
   await publishUserEvent(deps.pubsub, row.orgId, row.userId, {
     type: "notification.upserted",
     notification: notificationView(row),
     alert,
-    ...(alert && pushKey ? { fresh: true } : {}),
+    ...(sendAgain ? { fresh: true } : {}),
   });
   await publishCounts(deps, row.orgId, row.userId);
-  if (alert && pushKey)
-    await enqueuePush(deps.db, row, now, prefs, `push.send:${row.id}:activity:${pushKey}`).catch(() => false);
+  if (sendAgain)
+    await enqueuePush(deps.db, row, now, prefs, `push.send:${row.id}:activity:${sendAgain}`).catch(() => false);
 }
 
 /**
@@ -1150,15 +1151,21 @@ export async function rewriteNotification(
   id: string,
   next: { count: number; source: NotificationSource; latest: NotificationLatest; freshKey?: string },
 ): Promise<void> {
+  const seen = sql`coalesce(${notifications.latest}->'freshActivityKeys', '[]'::jsonb)`;
+  const key = next.freshKey;
+  const latest = JSON.stringify(compact(next.latest));
   const [row] = await deps.db
     .update(notifications)
     .set({
       count: next.count,
       source: compact(next.source) as Record<string, unknown>,
-      latest: compact(next.latest) as Record<string, unknown>,
+      latest: sql`${latest}::jsonb || jsonb_build_object('freshActivityKeys',
+        ${key ? sql`${seen} || jsonb_build_array(${key}::text)` : seen})`,
       ...(next.freshKey ? { readAt: null, updatedAt: nowOf(deps) } : {}),
     })
-    .where(and(eq(notifications.id, id), isNull(notifications.doneAt)))
+    .where(
+      and(eq(notifications.id, id), isNull(notifications.doneAt), key ? sql`not (${seen} ? ${key}::text)` : undefined),
+    )
     .returning();
   if (row) await publishRow(deps, row, !!next.freshKey, next.freshKey);
 }

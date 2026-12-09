@@ -283,11 +283,15 @@ export async function notifyMessage(deps: NotificationDeps, orgId: string, messa
       )
       .where(eq(channelMembers.channelId, message.channelId));
     const recipients = others.filter((member) => member.userId !== authorUser);
-    const active = new Set(renderedMentionHandles(message.body));
+    const activeDmIds = meta.activeDmMentionUserIds;
+    // Older rows do not have the send-time IDs. Check the rendered body for those rows alone.
+    const active = Array.isArray(activeDmIds) ? null : new Set(renderedMentionHandles(message.body));
     const mentioned = new Set(
-      recipients.flatMap(({ userId, handle }) =>
-        handle && active.has(handle) && message.mentionedUserIds.includes(userId) ? [userId] : [],
-      ),
+      Array.isArray(activeDmIds)
+        ? activeDmIds
+        : recipients.flatMap(({ userId, handle }) =>
+            handle && active?.has(handle) && message.mentionedUserIds.includes(userId) ? [userId] : [],
+          ),
     );
     const to = recipients.map(({ userId }) => userId);
     const notice = {

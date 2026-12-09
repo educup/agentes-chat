@@ -19,7 +19,7 @@ import {
 } from "@agenteschat/db";
 import { isEveryoneWord, mentionsEveryone } from "@agenteschat/i18n/everyone";
 import { CHANNEL_REF } from "@agenteschat/ui/channel-refs";
-import { plainLine } from "@agenteschat/ui/markdown";
+import { plainLine, renderedMentionHandles } from "@agenteschat/ui/markdown";
 import { type AgentActionView, actionsFor } from "./agent-actions";
 import { currentHandles } from "./agents";
 import { fileFacts, withDeletedArtifacts } from "./artifacts";
@@ -975,6 +975,7 @@ export async function insertMessageWithRuns(
   const runThreadSealed = sql`(sr.id = ${ofRunId}::uuid and sr.org_id = ${org}
     and ${confidentialThreadSql(org, sql`sr.thread_root_id`)})`;
   const sealedWords = ofRunId ? inertLinks(body) : body;
+  const activeDmHandles = JSON.stringify(mentions.length ? renderedMentionHandles(body) : []);
   const rows = rowsOf<RawMessage>(
     await tx.execute(sql`with archived as (
         -- An archived thread is read only for people and integration apps (ADR 0029); an agent's run already going
@@ -1233,9 +1234,16 @@ export async function insertMessageWithRuns(
             union select user_id from task_readers_named) mp), '{}'::text[]),
           -- Only this statement says a message mentions everyone.
           (${JSON.stringify(input.meta ?? {})}::jsonb - 'mentionsEveryone' - 'everyoneAgentIds' - 'everyoneShape')
+            - 'activeDmMentionUserIds'
             || coalesce((select jsonb_build_object('mentionsEveryone', true)
                 || jsonb_strip_nulls(jsonb_build_object('everyoneShape',
                   ${JSON.stringify(input.meta ?? {})}::jsonb -> 'everyoneShape')) from everyone), '{}'::jsonb)
+            -- Resolve active direct mentions while this message still has the user's handle at send time.
+            || coalesce((select jsonb_build_object('activeDmMentionUserIds', coalesce((
+                select jsonb_agg(om.user_id) from ${schema.organizationMembers} om
+                where om.org_id = ${input.orgId}::uuid and om.user_id in (select user_id from mentioned_people)
+                  and ${activeDmHandles}::jsonb ? om.handle
+              ), '[]'::jsonb)) from ${channels} dc where dc.id = ${input.channelId}::uuid and dc.kind = 'dm'), '{}'::jsonb)
             -- The agents only the mention of everyone woke: they may stay quiet (reply-policy.ts).
             || coalesce((select jsonb_build_object('everyoneAgentIds', jsonb_agg(id)) from everyone_agents
                 having count(*) > 0), '{}'::jsonb)

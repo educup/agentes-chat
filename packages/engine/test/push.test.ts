@@ -49,6 +49,7 @@ import {
   setNoticePref,
   snoozeNotification,
   unregisterPushDevice,
+  updateMyProfile,
   VAPID_FALLBACK_SUBJECT,
   VAPID_KEEP_NEW_MS,
   VAPID_RECHECK_MS,
@@ -473,10 +474,12 @@ describe("push delivery", () => {
     await postPersonMessage(deps(), f.owner.id, f.org.id, dm.id, { body: "Daily update" });
     await postPersonMessage(deps(), f.owner.id, f.org.id, dm.id, { body: "Example `@bia`" });
     await postPersonMessage(deps(), f.owner.id, f.org.id, dm.id, { body: "> @bia quoted" });
+    await postPersonMessage(deps(), f.owner.id, f.org.id, dm.id, { body: "“@bia”" });
     await postPersonMessage(deps(), f.owner.id, f.org.id, dm.id, { body: "@bia could you review?" });
     await postPersonMessage(deps(), f.owner.id, f.org.id, f.general.id, { body: "@bia please review" });
     await notify(deps(), { ...base, kind: "agent_question", waiting: true, groupKey: "question:one" });
     await notify(deps(), { ...base, kind: "routine_failed", groupKey: "routine:one" });
+    await updateMyProfile(f.db, bia.id, f.org.id, { handle: "bia-renamed" });
     await drain();
 
     expect(push.sent.map((notice) => notice.data?.kind).sort()).toEqual(["agent_question", "dm", "mention"]);
@@ -485,6 +488,7 @@ describe("push delivery", () => {
       .map((e) => [(e.notification as { kind: string }).kind, e.alert] as const);
     expect(live).toContainEqual(["routine_failed", false]);
     expect(live.filter(([kind]) => kind === "dm")).toEqual([
+      ["dm", false],
       ["dm", false],
       ["dm", false],
       ["dm", false],
@@ -500,6 +504,7 @@ describe("push delivery", () => {
       "dm",
       "dm",
       "dm",
+      "dm",
       "mention",
       "routine_failed",
     ]);
@@ -508,7 +513,6 @@ describe("push delivery", () => {
   test("new team-watch activity queues one push per problem while a quiet rewrite queues none", async () => {
     f = await setup();
     const { bia, push, drain } = await withPhone();
-    await setNoticePref(f.db, f.org.id, bia.id, "mentionsAndRequestsOnly", true);
     const [row] = await notify(deps(), {
       orgId: f.org.id,
       userIds: [bia.id],
@@ -524,8 +528,21 @@ describe("push delivery", () => {
     await rewriteNotification(deps(), row.id, update);
     await drain();
     expect(push.sent).toHaveLength(1);
+    const events: RealtimeEvent[] = [];
+    f.pubsub.subscribe(userTopic(f.org.id, bia.id), (event) => events.push(event));
+    await markNotificationRead(deps(), bia.id, f.org.id, row.id, true);
     await rewriteNotification(deps(), row.id, { ...update, freshKey: "plan-2" });
-    await rewriteNotification(deps(), row.id, { ...update, freshKey: "plan-2" });
+    await drain();
+    expect(push.sent).toHaveLength(1);
+    const [updated] = await f.db.select().from(schema.notifications).where(eq(schema.notifications.id, row.id));
+    expect(updated?.readAt).toBeNull();
+    expect(events.filter((event) => event.fresh === true)).toHaveLength(0);
+
+    await setNoticePref(f.db, f.org.id, bia.id, "mentionsAndRequestsOnly", true);
+    await rewriteNotification(deps(), row.id, { ...update, freshKey: "plan-3" });
+    await rewriteNotification(deps(), row.id, update);
+    await rewriteNotification(deps(), row.id, { ...update, freshKey: "plan-3" });
+    expect(events.filter((event) => event.type === "notification.upserted" && event.fresh === true)).toHaveLength(1);
     await drain();
     expect(push.sent.map((notice) => notice.data?.kind)).toEqual(["team_watch", "team_watch"]);
   });
