@@ -34,11 +34,13 @@ describe("Agents", () => {
   test("a message's mentions and a new @ read every agent, unlisted ones too: they still name it and hold its @", () => {
     expect(src("chat/EventLine.tsx")).toContain("agentsByAnyHandle([...dir.agentById.values()])");
     // A row's fold of a message between agents finds them among every agent, once per directory.
-    expect(src("chat/MessageRow.tsx")).toContain("rowTalkOf(m, t, language, names, dir.agentById)");
-    expect(src("chat/row-text.ts")).toContain("const byHandle = agentsByHandleIn(agentById);");
+    expect(src("chat/MessageRow.tsx")).toContain("rowTalkOf(m, t, language, names, dir.mentionFind)");
+    expect(src("chat/row-text.ts")).toContain("mentionedAgentIn(handle, m.mentionedAgentIds, find)");
     // A text's mention finds every agent by its handles once per directory (`agentsByHandleIn`), unlisted ones too.
     expect(src("chat/MessageSpans.tsx")).toContain("const hit = mentionHitIn(");
-    expect(src("chat/logic.ts")).toContain("shared: (h) => agentsByHandleIn(agentById).get(h),");
+    // The one resolver input, every agent by every handle it had, unlisted ones too, once per directory.
+    expect(src("shared/hooks.ts")).toContain("const byHandle = agentsByAnyHandle(all);");
+    expect(src("shared/hooks.ts")).toContain("shared: (h) => byHandle.get(h),");
     expect(src("chat/logic.ts")).toContain("const made = agentsByAnyHandle([...agentById.values()]);");
     for (const file of ["agents/AgentEditScreen.tsx", "agents/NewAgentScreen.tsx"])
       expect(src(file)).toMatch(/takenHandles\(\s*\[\.\.\.dir\.agentById\.values\(\)\],/);

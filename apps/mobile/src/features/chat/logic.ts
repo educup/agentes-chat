@@ -16,7 +16,7 @@ import { actionCardOf, agentProposalOf, costlyProposalOf, stretchCardOf } from "
 import { type ActivityEntry, barEntries, type barWords, markedPieces, markInk } from "@agenteschat/client/lib/activity";
 import { splitChannelRefs } from "@agenteschat/client/lib/channel-refs";
 import type { ChatStyle, ChatTextSize } from "@agenteschat/client/lib/chat-look";
-import { agentsByAnyHandle, mentionAt } from "@agenteschat/client/lib/directory";
+import { agentsByAnyHandle, type MentionFind, mentionAt } from "@agenteschat/client/lib/directory";
 import { loneIdRef, splitIdRefs } from "@agenteschat/client/lib/id-refs";
 import { issueWorkOf } from "@agenteschat/client/lib/issues";
 import { detailsAt, MENTION, type TableAlign, tableAt } from "@agenteschat/client/lib/markdown";
@@ -1049,24 +1049,17 @@ export function agentsByHandleIn<A extends MentionAgent>(agentById: ReadonlyMap<
 }
 
 /**
- * The agent still in the team a message's `@handle` names (`mentionAt`): one of the agents it stored when written (a
- * personal agent included, ADR 0283 §4), else the shared namespace's (`byHandle`, which holds no personal agent),
- * unless the message is historic and didn't store that one (the handle was someone else's then).
+ * The agent still in the team a message's `@handle` names, for what acts on it (its fold, ADR 0034): the one resolver
+ * (`mentionAt`) on the whole directory, so a handle an agent it stored had (given up, renamed, or archived since) is
+ * never its holder now.
  */
-export function mentionedAgentIn<A extends MentionAgent & { id: string }>(
+export function mentionedAgentIn<A extends MentionAgent & { id: string }, P extends { userId: string }>(
   handle: string,
   mentionedAgentIds: readonly string[] | undefined,
-  agentById: ReadonlyMap<string, A>,
-  byHandle: ReadonlyMap<string, A>,
+  find: MentionFind<A, P>,
 ): A | undefined {
-  const live = (id: string) => agentById.get(id);
-  const hit = mentionAt(mentionedAgentIds ? { mentionedAgentIds } : null, handle, {
-    live,
-    any: live,
-    shared: (h) => byHandle.get(h),
-    person: () => undefined,
-  });
-  return hit?.agent;
+  const hit = mentionAt(mentionedAgentIds ? { mentionedAgentIds } : null, handle, find);
+  return hit?.agent && hit.live ? hit.agent : undefined;
 }
 
 /**
@@ -1359,31 +1352,16 @@ export function arrivalOf(args: {
   };
 }
 
-/**
- * What one `@handle` of a message names on the phone (`mentionAt`, ADR 0283 §3, §4): its stored agent by id (a
- * personal agent named in its writer's namespace, or one archived since, `live` false: shown by name), else every
- * shared agent, unlisted ones too, by any handle it had (`agentsByHandleIn`, once per directory), else a person.
- */
+/** What one `@handle` of a message names on the phone: the one resolver (`mentionAt`) on the whole directory. */
 export function mentionHitIn<
   A extends MentionAgent & { id: string; scope?: string; former?: unknown },
   P extends { userId: string; joinedAt?: string },
 >(
   handle: string,
-  message: {
-    mentionedAgentIds?: readonly string[];
-    mentionedUserIds?: readonly string[];
-    createdAt?: string;
-  },
-  agentById: ReadonlyMap<string, A>,
-  anyAgent: (id: string) => A | undefined,
-  memberByHandle: ReadonlyMap<string, P>,
+  message: { mentionedAgentIds?: readonly string[]; mentionedUserIds?: readonly string[]; createdAt?: string },
+  find: MentionFind<A, P>,
 ) {
-  return mentionAt(message, handle, {
-    live: (id) => agentById.get(id),
-    any: anyAgent,
-    shared: (h) => agentsByHandleIn(agentById).get(h),
-    person: (h) => memberByHandle.get(h),
-  });
+  return mentionAt(message, handle, find);
 }
 
 /**

@@ -1288,6 +1288,8 @@ export interface FormerAgent {
   /** A personal agent's (`personal`) and whose, for its label "Dot (de Ana)". */
   scope?: "workspace" | "personal";
   ownerUserId?: string | null;
+  /** `false`: someone else's archived personal agent, as a member saw it: by name, nothing to open (ADR 0283 §4). */
+  listed?: boolean;
   /**
    * An archived one: whether I manage it (as `Agent.canManage`, ADR 0085 addendum of 2026-11-17), so I bring it back or
    * delete it for good. Absent once deleted, and from an older server.

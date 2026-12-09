@@ -1,5 +1,5 @@
 import { everyoneWord, isEveryoneWord, LEGACY_EVERYONE_WORDS } from "@agenteschat/i18n/everyone";
-import { mentionTarget, storedPersonMentions } from "./directory";
+import { type MentionFind, mentionTarget } from "./directory";
 import { mentionsHandle } from "./markdown";
 import { can } from "./permissions";
 
@@ -33,9 +33,10 @@ export const isEveryoneMention = (meta: Record<string, unknown> | null | undefin
     : LEGACY_EVERYONE_WORDS.includes(handle.toLowerCase()));
 
 /**
- * Whether a message is a mention of its reader: their `@handle`, or a mention of everyone. `agentById`: an `@handle`
- * the message stored as an agent (`mentionTarget`, a personal agent's handle a person took since, ADR 0283 §3) is that
- * agent's, never the reader's.
+ * Whether a message is a mention of its reader (its row's highlight, unread): a mention of everyone, or, whenever it
+ * stored people (whom the server told), the reader among them, whatever its words say now. An older server's message
+ * stored nobody: its `@handle` of the reader's as the one resolver reads it (`mentionAt` with `find`): an agent it stored
+ * that had that handle, or a handle a personal agent gave up, is never the reader's, as on its chip.
  */
 export const mentionsReader = (
   message: {
@@ -43,20 +44,19 @@ export const mentionsReader = (
     meta?: Record<string, unknown> | null;
     mentionedAgentIds?: readonly string[];
     mentionedUserIds?: readonly string[];
+    createdAt?: string;
   },
   handle?: string | null,
-  agentById?: (id: string) => MentionedAgent | undefined,
-  /** The reader: where the message's stored people decide (`storedPersonMentions`), they must be among them. */
+  find?: MentionFind<MentionedAgent, { userId: string; joinedAt?: string }>,
   readerId?: string | null,
 ) => {
   if (message.meta?.mentionsEveryone === true) return true;
-  // Whenever the message stored people (whom the server told), they decide, whatever its words say now: a handle the
-  // reader changed since never takes the mention away, and one of theirs another person held then never gives it.
   if (readerId && Array.isArray(message.mentionedUserIds)) return message.mentionedUserIds.includes(readerId);
   if (!handle || !mentionsHandle(message.body, handle)) return false;
-  if (agentById && message.mentionedAgentIds?.length && mentionTarget(message, handle, agentById)) return false;
-  const stored = agentById ? storedPersonMentions(message, agentById) : null;
-  return !stored || (!!readerId && stored.includes(readerId));
+  if (!find) return true;
+  if (message.mentionedAgentIds?.length && mentionTarget(message, handle, find.any)) return false;
+  if (find.ceded.has(handle.replace(/^@/, "").toLowerCase())) return false;
+  return true;
 };
 
 type MentionedAgent = {

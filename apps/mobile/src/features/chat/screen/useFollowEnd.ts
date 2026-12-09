@@ -55,7 +55,7 @@ export function useFollowEnd({
 }) {
   const { atWork, focused, gap, list, rowLook, setGap, setOlder, setOlderDone } = data;
   // The agents a message's ids name: an @ it stored as an agent's is never a mention of me (ADR 0283 §3).
-  const { agentById } = useDirectory();
+  const { mentionFind } = useDirectory();
   // ── Following the end ──
   // The list sticks to the end only while the person is near it (Legend List's maintainScrollAtEnd); farther
   // up nothing moves (the scroll is never taken): the round button at the top right counts what arrived below (in
@@ -103,13 +103,13 @@ export function useFollowEnd({
         mentionsMe:
           r.kind === "message" &&
           r.message.author.id !== meId &&
-          mentionsReader(r.message, myHandle, (id) => agentById.get(id), meId),
+          mentionsReader(r.message, myHandle, mentionFind, meId),
         ...(r.kind === "message" && r.message.author.id
           ? { who: `${r.message.author.type}:${r.message.author.id}` }
           : {}),
         ...(r.kind === "message" ? { at: r.message.createdAt } : {}),
       })),
-    [rows, meId, myHandle, agentById],
+    [rows, meId, myHandle, mentionFind],
   );
   const [atEnd, setAtEnd] = useState(true);
   const atEndRef = useRef(atEnd);

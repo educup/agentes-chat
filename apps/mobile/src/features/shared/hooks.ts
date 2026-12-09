@@ -17,7 +17,7 @@ import {
 import { type AgentOwnerLike, ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
 import { agentDisplayName } from "@agenteschat/client/lib/audience";
 import { computerEdition } from "@agenteschat/client/lib/computer";
-import { cededHandles, formerById } from "@agenteschat/client/lib/directory";
+import { agentsByAnyHandle, cededHandles, formerById, type MentionFind } from "@agenteschat/client/lib/directory";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { clockHour } from "@agenteschat/client/lib/format";
 import { namesComputers } from "@agenteschat/client/lib/machines";
@@ -73,8 +73,8 @@ export interface Directory {
   memberById: Map<string, Member>;
   /** People by lower-cased @handle. */
   memberByHandle: Map<string, Member>;
-  /** Handles personal agents gave up (`cededHandles`): a legacy message's @ of one isn't styled as the reader's. */
-  cededHandles: ReadonlySet<string>;
+  /** What resolves a message's @s (`mentionAt`): the one input of its chip, its row, its fold and unread. */
+  mentionFind: MentionFind<Agent, Member>;
   loading: boolean;
   /**
    * A person's or an agent's name ("" when unknown); someone else's personal agent with its owner, "Dot (de Ana)"
@@ -120,13 +120,21 @@ function directoryMaps(all: Agent[], former: FormerAgent[], members: Member[]): 
   const anyAgent = (id: string) => agentById.get(id) ?? gone.get(id);
   const memberById = new Map(members.map((m) => [m.userId, m]));
   const memberByHandle = new Map(members.filter((m) => m.handle).map((m) => [m.handle.toLowerCase(), m]));
+  // Every agent by every handle it had, unlisted ones too (the shared namespace's), once per directory.
+  const byHandle = agentsByAnyHandle(all);
   return {
     agents,
     agentById,
     anyAgent,
     memberById,
     memberByHandle,
-    cededHandles: cededHandles([...all, ...gone.values()]),
+    mentionFind: {
+      live: (id) => agentById.get(id),
+      any: anyAgent,
+      shared: (h) => byHandle.get(h),
+      person: (h) => memberByHandle.get(h),
+      ceded: cededHandles([...all, ...gone.values()]),
+    },
     nameOf: (who) => {
       if (!who?.id) return "";
       return who.type === "agent" ? (anyAgent(who.id)?.name ?? "") : (memberById.get(who.id)?.name ?? "");

@@ -40,6 +40,7 @@ import {
   editAgent,
   editorsOf,
   endpointOrgsOf,
+  formerPersonalStubs,
   getAgent,
   getAgentBrain,
   getAgentProposal,
@@ -799,12 +800,25 @@ export function agentRoutes(deps: AppDeps) {
       tags,
       security,
       summary: "Agents no longer in the team (archived or deleted): the name, role and look their messages still show",
-      request: { params: OrgParams },
+      request: {
+        params: OrgParams,
+        query: z.object({
+          personal: z.enum(["0", "1"]).optional().openapi({
+            description:
+              "`1`: someone else's archived personal agents too, as minimal entries (name, look, handle history; `listed: false`), so old messages that stored them still name them (ADR 0283 §4, `api` 3).",
+          }),
+        }),
+      },
       responses: { 200: json(z.object({ agents: z.array(FormerAgent) })), ...errors },
     }),
     async (c) => {
       const { orgId } = c.req.valid("param");
-      return c.json({ agents: await listFormerAgents(db, c.get("user").id, orgId) }, 200);
+      const actor = c.get("user").id;
+      const [full, stubs] = await Promise.all([
+        listFormerAgents(db, actor, orgId),
+        c.req.valid("query").personal === "1" ? formerPersonalStubs(db, actor, orgId) : Promise.resolve([]),
+      ]);
+      return c.json({ agents: [...full, ...stubs] }, 200);
     },
   );
 

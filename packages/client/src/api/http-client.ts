@@ -1082,7 +1082,9 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
           method: "PUT",
           json: { held },
         }),
-      former: async (orgId) => (await request<{ agents: FormerAgent[] }>(`${org(orgId)}/former-agents`)).agents,
+      // `personal=1`: someone else's archived personal agents too, as members saw them (ADR 0283 §4).
+      former: async (orgId) =>
+        (await request<{ agents: FormerAgent[] }>(`${org(orgId)}/former-agents?personal=1`)).agents,
       models: () => request<{ models: Model[]; defaultModel: string }>("/api/app/models"),
       credentials: async (orgId) =>
         (await request<{ credentials: Credential[] }>(`${org(orgId)}/credentials`)).credentials,

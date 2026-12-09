@@ -80,8 +80,16 @@ export function useDirectory(orgId: string) {
      * What one `@handle` of a message names (`mentionAt`): an agent it stored by id first (a personal agent, or one
      * archived since, `live` false), else the shared namespace's, else a person; never whoever took the handle since.
      */
-    // Handles personal agents gave up: a legacy message's @ of one isn't styled as the reader's own.
+    // Handles personal agents gave up: whom an @ of one named can't be told unless the message stored it.
     const ceded = cededHandles([...(agents.data ?? []), ...gone.values()]);
+    /** What resolves a message's @s, the one input of its chip, its row and unread (`mentionAt`, ADR 0283 §3). */
+    const mentionFind = {
+      live: (id: string) => agentById.get(id),
+      any: anyAgent,
+      shared: (h: string) => agentByHandle.get(h),
+      person: (h: string) => memberByHandle.get(h),
+      ceded,
+    };
     const mentionHit = (
       handle: string,
       message?: {
@@ -89,13 +97,7 @@ export function useDirectory(orgId: string) {
         mentionedUserIds?: readonly string[];
         createdAt?: string;
       } | null,
-    ) =>
-      mentionAt(message, handle, {
-        live: (id) => agentById.get(id),
-        any: anyAgent,
-        shared: (h) => agentByHandle.get(h),
-        person: (h) => memberByHandle.get(h),
-      });
+    ) => mentionAt(message, handle, mentionFind);
     /** The agent still in the team a message's `@handle` names (`mentionHit`), for what acts on it. */
     const mentionedAgent = (handle: string, message?: { mentionedAgentIds?: readonly string[] } | null) => {
       const hit = mentionHit(handle, message);
@@ -167,7 +169,7 @@ export function useDirectory(orgId: string) {
       ownAgents,
       mentionedAgent,
       mentionHit,
-      cededHandles: ceded,
+      mentionFind,
       mentionsOf,
       mentionName,
       mentionTone,

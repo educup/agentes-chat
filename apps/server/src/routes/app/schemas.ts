@@ -632,6 +632,10 @@ export const FormerAgent = z
       .openapi({ description: "A personal agent's handles it gave up to the workspace (ADR 0283 §3)." }),
     scope: z.enum(["workspace", "personal"]).optional().openapi({ description: "A personal agent's: `personal`." }),
     ownerUserId: z.string().nullable().optional().openapi({ description: "Its owner, for a personal agent's label." }),
+    listed: z.boolean().optional().openapi({
+      description:
+        "`false`: someone else's archived personal agent as a member saw it (name, look, handle history): shown by name, nothing to open.",
+    }),
     canManage: z.boolean().optional().openapi({
       description:
         "An archived one: whether the current person manages it (ADR 0085, addendum of 2026-11-17: `manage_agents` where it reaches), so brings it back or deletes it for good. Absent once deleted.",

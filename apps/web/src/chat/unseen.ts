@@ -18,8 +18,8 @@ export function unseenOf(
   fromKey: string | null,
   meId: string,
   myHandle?: string,
-  /** The agents a message's ids name (`mentionsReader`): an @ stored as an agent's is never mine. */
-  agentById?: Parameters<typeof mentionsReader>[2],
+  /** What resolves a message's @s (`mentionsReader`, `mentionAt`): as its chip and row read them. */
+  find?: Parameters<typeof mentionsReader>[2],
 ) {
   const authors: Message["author"][] = [];
   let count = 0;
@@ -32,7 +32,7 @@ export function unseenOf(
     const a = item.message.author;
     if (a.type === "person" && a.id === meId) continue;
     count++;
-    if (!mentionsMe) mentionsMe = mentionsReader(item.message, myHandle, agentById, meId);
+    if (!mentionsMe) mentionsMe = mentionsReader(item.message, myHandle, find, meId);
     if (!authors.some((x) => x.type === a.type && x.id === a.id)) authors.push(a);
   }
   return { count, authors, mentionsMe };

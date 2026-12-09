@@ -8,6 +8,7 @@ export const formerAgent = (a: FormerAgent): Agent => ({
   ...(a.previousHandles ? { previousHandles: a.previousHandles } : {}),
   ...(a.cededHandles ? { cededHandles: a.cededHandles } : {}),
   ...(a.scope ? { scope: a.scope } : {}),
+  ...(a.listed === false ? { listed: false } : {}),
   role: a.role,
   instructions: "",
   model: "",
@@ -40,7 +41,8 @@ export function agentsByAnyHandle<A extends { handle: string; previousHandles?: 
 
 /**
  * The agent a message's `@handle` names among the agents it stored when it was written (`mentionedAgentIds`, resolved
- * in its writer's namespaces, ADR 0283 §4): its current handle or one it had. Null: none of them, and the shared maps
+ * in its writer's namespaces, ADR 0283 §4): one it had (given up or before a rename) first, then its current one. Null:
+ * none of them, and the shared maps
  * (`agentsByAnyHandle`, then people) decide as before. So Ana's `@dot` is Ana's Dot on every screen, and a plain `@dot`
  * written before anyone had one never turns into someone's personal agent.
  */
@@ -56,10 +58,12 @@ export function mentionTarget<
     const a = agentById(id);
     return a ? [a] : [];
   });
+  // A handle one of them had before (renamed, or given up to the workspace) beats another's current one: a workspace
+  // agent never takes another's earlier handle, so that other took it after this message was written (ADR 0283 §3).
   return (
-    named.find((a) => a.handle.toLowerCase() === h) ??
-    named.find((a) => (a.previousHandles ?? []).some((p) => p.toLowerCase() === h)) ??
     named.find((a) => (a.cededHandles ?? []).some((p) => p.toLowerCase() === h)) ??
+    named.find((a) => (a.previousHandles ?? []).some((p) => p.toLowerCase() === h)) ??
+    named.find((a) => a.handle.toLowerCase() === h) ??
     null
   );
 }
@@ -91,18 +95,20 @@ type MentionMessage = {
 
 /**
  * The person a message's `@handle` names, as `mentionAt` reads it: one it stored, or the handle's holder now when no
- * agent it stored ever had that handle, the person joined before it and the message isn't historic.
+ * agent it stored ever had that handle, the handle never changed hands and the person joined before it.
  */
 export function mentionedPerson<P extends { userId: string; joinedAt?: string }>(
   message: MentionMessage,
   handle: string,
   personByHandle: (handle: string) => P | undefined,
+  ceded: ReadonlySet<string> = new Set(),
 ): P | undefined {
   return mentionAt(message, handle, {
     live: () => undefined,
     any: () => undefined,
     shared: () => undefined,
     person: personByHandle,
+    ceded,
   })?.person;
 }
 
@@ -112,57 +118,55 @@ export type MentionHit<A, P> =
   | { agent?: undefined; person: P }
   | null;
 
+/** What resolves a message's @s (`mentionAt`): one input for its chip, its row's highlight, the phone's fold and unread. */
+export interface MentionFind<A, P> {
+  /** An agent still in the team. */
+  live: (id: string) => A | undefined;
+  /** Any agent the reader may know of: the team's, and those no longer in it (archived ones, someone's personal too). */
+  any: (id: string) => A | undefined;
+  /** The shared namespace's live agent by a lower-case handle. */
+  shared: (handle: string) => A | undefined;
+  /** A member by a lower-case handle. */
+  person: (handle: string) => P | undefined;
+  /** Handles personal agents gave up (`cededHandles`), lower case: they changed hands. */
+  ceded: ReadonlySet<string>;
+}
+
 /**
- * What one `@handle` of a message names, token by token, by what the message stored first (ADR 0283 §3, §4):
- * 1. an agent it stored (`mentionedAgentIds`) whose handle history has the token: its current, earlier or ceded
- *    handles, still in the team or not (`any`). An archived one shows by its name, with no actions (`live` false). A
- *    handle a personal agent gave up therefore still names it in the messages that stored it, never its holder now,
- *    with no time needed;
- * 2. else, only when no stored agent's history has the token, the shared namespace's agent (`shared`), unless the
- *    message is historic (it stored an agent that is gone, unknown to the reader or personal) and didn't store it;
- * 3. else a person by handle: one it stored (`mentionedUserIds`), or, when it didn't store them (someone outside the
- *    conversation, its own author), the person who holds the handle now, unless the person joined after the message
- *    or the message is historic: that one reads as plain text. An older server stores nobody: the person by handle.
- * Without a message, the shared agent, then the person.
+ * What one `@handle` of a message names, token by token (ADR 0283 §3, §4):
+ * 1. an agent the message stored (`mentionedAgentIds`) whose handle history has the token, a handle it had before
+ *    (given up or renamed) ahead of another stored agent's current one; still in the team or not (`any`). An archived
+ *    or unlisted one shows by its name, with no actions (`live` false);
+ * 2. a person it stored (`mentionedUserIds`) who holds the handle;
+ * 3. else, for this token alone, the handle's holder now: the shared namespace's agent, or a person the message didn't
+ *    store (someone outside the conversation, its own author); never a handle a personal agent gave up (it changed
+ *    hands: whom it named can't be told) nor a person who joined after the message. Plain text otherwise.
+ * An older server's message stores nothing: the holder now, ceded handles left out the same way.
  */
 export function mentionAt<A extends MentionAgentLike, P extends { userId: string; joinedAt?: string }>(
   message: MentionMessage | null | undefined,
   handle: string,
-  find: {
-    /** An agent still in the team. */
-    live: (id: string) => A | undefined;
-    /** Any agent the reader may know of, those no longer in the team too. */
-    any: (id: string) => A | undefined;
-    /** The shared namespace's live agent by a lower-case handle. */
-    shared: (handle: string) => A | undefined;
-    /** A member by a lower-case handle. */
-    person: (handle: string) => P | undefined;
-  },
+  find: MentionFind<A, P>,
 ): MentionHit<A, P> {
   const h = handle.replace(/^@/, "").toLowerCase();
   if (message) {
     const stored = mentionTarget(message, h, find.any);
-    if (stored) return { agent: stored, live: !stored.former && find.live(stored.id) !== undefined };
+    if (stored)
+      return {
+        agent: stored,
+        live: !stored.former && (stored as { listed?: boolean }).listed !== false && find.live(stored.id) !== undefined,
+      };
   }
-  const ids = message?.mentionedAgentIds;
-  const historic =
-    Array.isArray(ids) &&
-    ids.some((id) => {
-      const a = find.live(id);
-      return !a || a.scope === "personal";
-    });
-  const shared = find.shared(h);
-  if (shared && (ids?.includes(shared.id) || !historic)) return { agent: shared, live: true };
-  if (shared) return null;
   const p = find.person(h);
-  if (!p) return null;
   const people = message?.mentionedUserIds;
-  if (!Array.isArray(people) || people.includes(p.userId)) return { person: p };
-  // Not one it stored: someone outside the conversation, or its author, as typed. Never when that can't be told: a
-  // message that named a gone, hidden or personal agent (whose handle a person may hold now), or a person who joined
-  // after it was written.
+  if (p && Array.isArray(people) && people.includes(p.userId)) return { person: p };
+  // Not stored: this token alone falls back to the handle's holder now, unless the handle changed hands.
+  if (find.ceded.has(h)) return null;
+  const shared = find.shared(h);
+  if (shared) return { agent: shared, live: true };
+  if (!p) return null;
   const joinedLater = !!message?.createdAt && !!p.joinedAt && p.joinedAt > message.createdAt;
-  return historic || joinedLater ? null : { person: p };
+  return joinedLater ? null : { person: p };
 }
 
 /**
@@ -186,17 +190,15 @@ type MentionAgentLike = {
 
 /**
  * Whether a resolved person @ is styled as the reader's own mention: only when the message stored the reader among the
- * people it named (whom the server told). A chip for the reader that it didn't store (their own @, or a handle another
- * held then) keeps its name, not the highlight. A message of an older server stores nobody: the reader's chip, unless
- * its token is a handle a personal agent gave up (`cededHandles`), which may have been that agent's then.
+ * people it named (whom the server told). A chip for the reader it didn't store (their own @, someone else's message
+ * that didn't reach them) keeps its name, not the highlight. An older server stores nobody: the person the resolver
+ * found (`mentionAt` already leaves ceded handles out).
  */
 export const mentionChipIsReader = (
   person: { userId: string } | null | undefined,
   message: { mentionedUserIds?: readonly string[] },
   readerId: string | null | undefined,
-  token?: { handle: string; ceded: ReadonlySet<string> },
 ) => {
   if (!person || !readerId || person.userId !== readerId) return false;
-  if (Array.isArray(message.mentionedUserIds)) return message.mentionedUserIds.includes(readerId);
-  return !token || !token.ceded.has(token.handle.replace(/^@/, "").toLowerCase());
+  return !Array.isArray(message.mentionedUserIds) || message.mentionedUserIds.includes(readerId);
 };

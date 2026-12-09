@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import type { MentionFind } from "@agenteschat/client/lib/directory";
+import { mentionsReader } from "@agenteschat/client/lib/everyone";
 import { editableFields } from "../../src/features/agents/edit";
 import { personalProfileParts, profileReads, usageScreenOf } from "../../src/features/agents/logic";
 import { personalFormState } from "../../src/features/agents/new-agent";
@@ -46,100 +48,120 @@ describe("the @ picker", () => {
   });
 });
 
-describe("a mention in a message", () => {
-  const byId = new Map([team, anas, brunos].map((a) => [a.id, a]));
-  const shared = new Map([["dot", team]]);
+describe("a mention in a message: one resolver, one directory (chip, fold, row, unread)", () => {
+  type A = {
+    id: string;
+    name: string;
+    handle: string;
+    scope?: "workspace" | "personal";
+    previousHandles?: string[];
+    cededHandles?: string[];
+    former?: string;
+    listed?: boolean;
+  };
+  type P = { userId: string; name?: string; handle?: string; joinedAt?: string };
+  /** The directory as the phone builds it (`Directory.mentionFind`): live and former agents, people, ceded handles. */
+  const directory = (live: A[], former: A[] = [], people: P[] = []): MentionFind<A, P> => {
+    const byId = new Map(live.map((a) => [a.id, a]));
+    const gone = new Map(former.map((a) => [a.id, a]));
+    const byHandle = new Map(live.filter((a) => a.scope !== "personal").map((a) => [a.handle, a]));
+    return {
+      live: (id) => byId.get(id),
+      any: (id) => byId.get(id) ?? gone.get(id),
+      shared: (h) => byHandle.get(h),
+      person: (h) => people.find((p) => p.handle === h),
+      ceded: new Set([...live, ...former].flatMap((a) => a.cededHandles ?? [])),
+    };
+  };
 
-  test("after the workspace took @dot, an old @dot names the personal agent it stored by its kept handle", () => {
-    const ceded = { ...anas, handle: "dot-2", cededHandles: ["dot"] };
-    const ids = new Map([team, ceded, brunos].map((a) => [a.id, a]));
-    expect(mentionedAgentIn("dot", ["p1"], ids, shared)?.id).toBe("p1");
-    expect(mentionedAgentIn("dot", [], ids, shared)?.id).toBe("w1");
+  test("two stored agents swap a handle: the one that had it when written keeps it (chip and fold)", () => {
+    // `@dot @helper` stored Ana's Dot and Helper; since, Dot gave @dot up and Helper took it.
+    const dot = { id: "p1", name: "Dot", handle: "dot-2", scope: "personal" as const, cededHandles: ["dot"] };
+    const helper = {
+      id: "w2",
+      name: "Helper",
+      handle: "dot",
+      scope: "workspace" as const,
+      previousHandles: ["helper"],
+    };
+    const find = directory([dot, helper]);
+    const message = { mentionedAgentIds: ["p1", "w2"], mentionedUserIds: [] };
+    expect(mentionHitIn("dot", message, find)?.agent?.id).toBe("p1");
+    expect(mentionHitIn("helper", message, find)?.agent?.id).toBe("w2");
+    expect(mentionedAgentIn("dot", ["p1", "w2"], find)?.id).toBe("p1");
+    // A later @dot stored Helper alone: Helper.
+    expect(mentionedAgentIn("dot", ["w2"], find)?.id).toBe("w2");
   });
 
-  test("an @ another agent took since an archived one had it is never the new one's (ADR 0283 §3)", () => {
-    const bianca = { id: "w2", name: "Bianca", handle: "bia", scope: "workspace" as const };
-    const live = new Map([[bianca.id, bianca]]);
-    // The message stored Bia (archived since, gone from the live map): Bianca's @bia isn't that mention.
-    expect(mentionedAgentIn("bia", ["gone-bia"], live, new Map([["bia", bianca]]))).toBeUndefined();
-    // A message that stored nothing gone still reads the shared one.
-    expect(mentionedAgentIn("bia", [], live, new Map([["bia", bianca]]))?.id).toBe("w2");
-    // The row shows the archived one by its name, with nothing to open, from every agent the reader knows of.
-    const bia = { id: "gone-bia", name: "Bia", handle: "bia", former: "archived" };
-    const hit = mentionHitIn(
-      "bia",
-      { mentionedAgentIds: ["gone-bia"], mentionedUserIds: [] },
-      live as Map<string, typeof bianca | typeof bia>,
-      (id) => (id === bia.id ? bia : live.get(id)),
-      new Map<string, { userId: string }>(),
-    );
-    expect(hit?.agent?.name).toBe("Bia");
+  test("someone else's archived personal agent, as a member saw it: by its name, with nothing to open", () => {
+    const stub = { id: "p9", name: "Lia", handle: "lia", listed: false, former: "archived" };
+    const find = directory([], [stub]);
+    const hit = mentionHitIn("lia", { mentionedAgentIds: ["p9"], mentionedUserIds: [] }, find);
+    expect(hit?.agent?.name).toBe("Lia");
     expect(hit?.agent ? hit.live : null).toBe(false);
+    expect(mentionShownText(hit, "@lia", (a) => a.name)).toBe("@Lia");
+    // Nothing to fold toward either.
+    expect(mentionedAgentIn("lia", ["p9"], find)).toBeUndefined();
   });
 
-  test("an archived agent's @ reads its name, never the token another agent may hold now", () => {
-    const beatriz = { id: "gone-b", name: "Beatriz", handle: "bia", former: "archived" };
-    const hit = mentionHitIn(
-      "bia",
-      { mentionedAgentIds: ["gone-b"], mentionedUserIds: [] },
-      new Map<string, typeof beatriz>(),
-      (id) => (id === beatriz.id ? beatriz : undefined),
-      new Map<string, { userId: string }>(),
-    );
-    expect(mentionShownText(hit, "@bia", (a) => a.name)).toBe("@Beatriz");
-    // A live agent as typed; someone else's personal agent with whose it is.
-    const ada = { id: "a1", name: "Ada", handle: "ada" };
-    expect(mentionShownText({ agent: ada, live: true }, "@ada", (a) => a.name)).toBe("@ada");
-    expect(mentionShownText({ agent: ada, live: true }, "@ada", () => "Ada (de Ana)")).toBe("@Ada (de Ana)");
-    expect(mentionShownText(null, "@x", () => "")).toBe("@x");
+  test("per token: a personal agent it stored and someone outside the conversation in one message keep their chips", () => {
+    const dot = { id: "p1", name: "Dot", handle: "dot", scope: "personal" as const };
+    const joao = { userId: "u-joao", name: "João", handle: "joao", joinedAt: "2026-01-01T00:00:00.000Z" };
+    const find = directory([dot], [], [joao]);
+    const message = { mentionedAgentIds: ["p1"], mentionedUserIds: [], createdAt: "2026-06-01T00:00:00.000Z" };
+    expect(mentionHitIn("dot", message, find)?.agent?.id).toBe("p1");
+    expect(mentionHitIn("joao", message, find)).toEqual({ person: joao });
+    // João joined after it was written: plain.
+    expect(mentionHitIn("joao", { ...message, createdAt: "2025-12-01T00:00:00.000Z" }, find)).toBeNull();
+  });
+
+  test("a legacy ceded handle: the chip is plain and the row isn't a mention of me, alike", () => {
+    // João's Dot gave @walter up to Walter (me); an older server's message stored nothing.
+    const dot = { id: "p1", name: "Dot", handle: "dot", scope: "personal" as const, cededHandles: ["walter"] };
+    const walter = { userId: "u-walter", name: "Walter", handle: "walter" };
+    const find = directory([dot], [], [walter]);
+    const legacy = { body: "@walter oi" };
+    expect(mentionHitIn("walter", legacy, find)).toBeNull();
+    expect(mentionsReader(legacy, "walter", find, "u-walter")).toBe(false);
+    // Not ceded: my chip and my row, alike.
+    const plain = directory([], [], [walter]);
+    expect(mentionHitIn("walter", legacy, plain)).toEqual({ person: walter });
+    expect(mentionsReader(legacy, "walter", plain, "u-walter")).toBe(true);
   });
 
   test("a person's @: the one it stored, else the holder now (outside the conversation, its author)", () => {
     const joao = { userId: "u-joao", name: "João", handle: "joao", joinedAt: "2026-06-01T00:00:00.000Z" };
-    const people = new Map([["joao", joao]]);
-    const none = new Map<string, { id: string; handle: string }>();
+    const find = directory([], [], [joao]);
     const read = (stored?: string[], createdAt?: string) =>
       mentionHitIn(
         "joao",
         { mentionedAgentIds: [], ...(stored ? { mentionedUserIds: stored } : {}), ...(createdAt ? { createdAt } : {}) },
-        none,
-        () => undefined,
-        people,
+        find,
       );
     expect(read(["u-joao"])).toEqual({ person: joao });
-    // Not stored (someone outside the conversation, or the author's own @): its chip stays.
     expect(read([])).toEqual({ person: joao });
-    // João joined after it was written: plain.
     expect(read([], "2026-01-01T00:00:00.000Z")).toBeNull();
-    // A message from an older server stored nobody: the words, as before.
     expect(read(undefined)).toEqual({ person: joao });
   });
 
-  test("a handle a personal agent gave up names it in the chip and the fold of messages that stored it, its holder after", () => {
-    // Ana's Dot had @dot; the workspace took @dot for its own Dot and Ana's is @dot-2 now.
-    const anas = { id: "p1", name: "Dot", handle: "dot-2", scope: "personal" as const, cededHandles: ["dot"] };
-    const teams = { id: "w9", name: "Dot do time", handle: "dot", scope: "workspace" as const };
-    const live = new Map<string, typeof anas | typeof teams>([
-      [anas.id, anas],
-      [teams.id, teams],
-    ]);
-    const shared = new Map<string, typeof anas | typeof teams>([["dot", teams]]);
-    const people = new Map<string, { userId: string }>();
-    // An old message stored Ana's Dot: its chip and its fold are hers, by its history.
-    const old = { mentionedAgentIds: ["p1"], mentionedUserIds: [] };
-    expect(mentionHitIn("dot", old, live, (id) => live.get(id), people)?.agent?.id).toBe("p1");
-    expect(mentionedAgentIn("dot", ["p1"], live, shared)?.id).toBe("p1");
-    // A new one stored the team's Dot (or nothing): the team's.
-    expect(mentionHitIn("dot", { mentionedAgentIds: ["w9"] }, live, (id) => live.get(id), people)?.agent?.id).toBe(
-      "w9",
-    );
-    expect(mentionedAgentIn("dot", [], live, shared)?.id).toBe("w9");
+  test("names the agent the message stored, else the shared one", () => {
+    const find = directory([team, anas, brunos]);
+    expect(mentionedAgentIn("dot", ["p1"], find)?.id).toBe("p1");
+    expect(mentionedAgentIn("@dot", [], find)?.id).toBe("w1");
+    expect(mentionedAgentIn("lia", undefined, find)).toBeUndefined();
   });
 
-  test("names the agent the message stored, else the shared one", () => {
-    expect(mentionedAgentIn("dot", ["p1"], byId, shared)?.id).toBe("p1");
-    expect(mentionedAgentIn("@dot", [], byId, shared)?.id).toBe("w1");
-    expect(mentionedAgentIn("lia", undefined, byId, shared)).toBeUndefined();
+  test("an archived agent's @ reads its name, never the token another agent may hold now", () => {
+    const beatriz = { id: "gone-b", name: "Beatriz", handle: "bia", former: "archived" };
+    const bianca = { id: "w2", name: "Bianca", handle: "bia", scope: "workspace" as const };
+    const find = directory([bianca], [beatriz]);
+    const hit = mentionHitIn("bia", { mentionedAgentIds: ["gone-b"], mentionedUserIds: [] }, find);
+    expect(mentionShownText(hit, "@bia", (a) => a.name)).toBe("@Beatriz");
+    expect(mentionedAgentIn("bia", ["gone-b"], find)).toBeUndefined();
+    expect(mentionedAgentIn("bia", [], find)?.id).toBe("w2");
+    const ada = { id: "a1", name: "Ada", handle: "ada" };
+    expect(mentionShownText({ agent: ada, live: true }, "@ada", (a) => a.name)).toBe("@ada");
+    expect(mentionShownText({ agent: ada, live: true }, "@ada", () => "Ada (de Ana)")).toBe("@Ada (de Ana)");
   });
 });
 

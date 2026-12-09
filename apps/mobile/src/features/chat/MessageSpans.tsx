@@ -209,7 +209,7 @@ function MentionText({
   const c = useColors();
   const meId = useRowMeId();
   const { language } = useRowEnv();
-  const { agentById, anyAgent, memberByHandle, agentLabel, cededHandles } = useRowDirectory();
+  const { agentLabel, mentionFind } = useRowDirectory();
   const { scheme } = useTheme();
   const handle = text.slice(1);
   const all = isEveryoneMention(mentionMeta, handle);
@@ -218,14 +218,8 @@ function MentionText({
   // any handle it had (once per directory), else a person; never whoever took the handle since.
   const hit = mentionHitIn(
     handle,
-    {
-      mentionedAgentIds: ids,
-      mentionedUserIds: people,
-      ...(at ? { createdAt: at } : {}),
-    },
-    agentById,
-    anyAgent,
-    memberByHandle,
+    { mentionedAgentIds: ids, mentionedUserIds: people, ...(at ? { createdAt: at } : {}) },
+    mentionFind,
   );
   const agent = hit?.agent;
   const tint = agent ? agentMentionTint(agent, scheme) : undefined;
@@ -240,7 +234,7 @@ function MentionText({
         ink
           ? { color: ink, backgroundColor: "rgba(0,0,0,0.16)" }
           : // The reader's own only when the message stored them (`mentionChipIsReader`), and @todos.
-            all || mentionChipIsReader(person, { mentionedUserIds: people }, meId, { handle, ceded: cededHandles })
+            all || mentionChipIsReader(person, { mentionedUserIds: people }, meId)
             ? { color: c.amber, backgroundColor: `${c.amber}2e` }
             : (tint ?? { color: c.ink }),
       ]}

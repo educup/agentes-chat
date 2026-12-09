@@ -12,6 +12,7 @@ import {
   fakeMachinesOf,
   JOAOS_DOT_ID,
   MY_DOT_ID,
+  meWithRole,
   ORG_ID,
   seedState,
   withPersonalAgents,
@@ -266,7 +267,9 @@ describe("phase 3, third review", () => {
     const state = world();
     // João's Dot is archived; Walter's handle is the @ it once had, and the message stored no person.
     state.agents = state.agents.filter((a) => a.id !== JOAOS);
-    state.former = [{ id: JOAOS, name: "Dot", role: "", appearance: null, deleted: false }];
+    state.former = [
+      { id: JOAOS, name: "Dot", role: "", appearance: null, deleted: false, handle: "dot-2", cededHandles: ["walter"] },
+    ];
     state.messages.push({
       id: "m-ceded",
       channelId: ENG_ID,
@@ -401,7 +404,7 @@ describe("phase 3, third review", () => {
     expect(row(/linha minha/).textContent).toContain("@Walter");
   });
 
-  test("a legacy message that stored nobody: my chip is mine, unless my handle is one a personal agent gave up", async () => {
+  test("a legacy message that stored nobody: my chip and my row are mine, unless my handle is one a personal agent gave up", async () => {
     const legacy = (state: ReturnType<typeof world>, id: string, words: string) => {
       const { mentionedUserIds: _none, ...old } = said(id, "u-joao", `@walter ${words}`, []);
       state.messages.push(old);
@@ -410,15 +413,84 @@ describe("phase 3, third review", () => {
     legacy(plain, "m-legacy", "mensagem antiga");
     await go(`c/${ENG_ID}`, plain);
     expect(rowOf(/mensagem antiga/).querySelector(".ac-mention--me")).not.toBeNull();
+    expect(
+      (
+        screen()
+          .getByText(/mensagem antiga/)
+          .closest(".ac-msg") as HTMLElement
+      ).className,
+    ).toContain("ac-msg--mentions-me");
     cleanup();
-    // João's personal agent once had @walter: whose it named can't be told, so it isn't styled as mine.
+    // João's personal agent once had @walter: whose it named can't be told, so the chip is plain and the row isn't a
+    // mention of me, alike (one resolver).
     const ceded = world();
     Object.assign(ceded.agents.find((a) => a.id === JOAOS) as Agent, { cededHandles: ["walter"] });
     legacy(ceded, "m-legacy-ceded", "mensagem antiga");
     await go(`c/${ENG_ID}`, ceded);
     const row = rowOf(/mensagem antiga/);
-    expect(row.textContent).toContain("@Walter");
-    expect(row.querySelector(".ac-mention--me")).toBeNull();
+    expect(row.textContent).toContain("@walter");
+    expect(row.textContent).not.toContain("@Walter");
+    expect(row.querySelector(".profile-trigger--mention")).toBeNull();
+    expect(
+      (
+        screen()
+          .getByText(/mensagem antiga/)
+          .closest(".ac-msg") as HTMLElement
+      ).className,
+    ).not.toContain("ac-msg--mentions-me");
+  });
+
+  test("two agents a message stored swap a handle: the one that had it when written keeps it", async () => {
+    const state = world();
+    const ada = state.agents.find((a) => a.name === "Ada") as Agent;
+    const mine = state.agents.find((a) => a.id === MINE) as Agent;
+    // `@dot @ada` stored my Dot and Ada; since, my Dot gave @dot up and Ada took it.
+    state.messages.push({
+      ...said("m-swap", "u-joao", "@dot e @ada vejam isso", []),
+      mentionedAgentIds: [MINE, ada.id],
+    });
+    Object.assign(mine, { handle: "dot-2", cededHandles: ["dot"] });
+    Object.assign(ada, { handle: "dot", previousHandles: ["ada"] });
+    await go(`c/${ENG_ID}`, state);
+    const row = rowOf(/vejam isso/);
+    const chips = [...row.querySelectorAll(".ac-mention")].map((c) => c.textContent);
+    expect(chips).toEqual(["@Dot", "@Ada"]);
+  });
+
+  test("someone else's archived personal agent, as a member saw it: by its name, with nothing to open", async () => {
+    const state = world();
+    meWithRole(state, []);
+    const lia = "00000000-0000-4000-8000-0000000000f7";
+    state.former = [
+      {
+        id: lia,
+        name: "Lia",
+        role: "",
+        appearance: null,
+        deleted: false,
+        handle: "lia",
+        cededHandles: [],
+        listed: false,
+      },
+    ];
+    state.messages.push({ ...said("m-lia", "u-joao", "@lia arquiva isso", []), mentionedAgentIds: [lia] });
+    await go(`c/${ENG_ID}`, state);
+    const row = rowOf(/arquiva isso/);
+    expect(row.textContent).toContain("@Lia");
+    expect(row.querySelector(".profile-trigger--mention")).toBeNull();
+  });
+
+  test("per token: João's own Dot and his own @ in one message each keep their chip", async () => {
+    const state = world();
+    // An ordinary member: João's Dot is unlisted to me.
+    meWithRole(state, []);
+    state.messages.push({ ...said("m-per-token", "u-joao", "@dot avisa o @joao", []), mentionedAgentIds: [JOAOS] });
+    await go(`c/${ENG_ID}`, state);
+    const row = rowOf(/avisa o/);
+    expect(row.textContent).toContain("@Dot (de João)");
+    expect(row.textContent).toContain("@João");
+    // His Dot is unlisted to me: nothing to open there; João himself opens.
+    expect(row.querySelectorAll(".profile-trigger--mention")).toHaveLength(1);
   });
 
   test("a handle that changed hands never names its holder now: plain, no name, nothing to open", async () => {
@@ -436,14 +508,14 @@ describe("phase 3, third review", () => {
     plainIn(rowOf(/confere o contrato/));
     cleanup();
     // João's personal Dot gave @joao up to the workspace for him: an old @joao that stored the Dot names the Dot, by its
-    // history, with no time needed; the same @ written after it is his, his own included.
+    // history, with no time needed; the same @ written to him after it (it stored him) is his.
     const ceded = world();
     Object.assign(ceded.agents.find((a) => a.id === JOAOS) as Agent, { cededHandles: ["joao"] });
     ceded.messages.push({
       ...said("m-ceded-before", "u-walter", "@joao antes da troca", []),
       mentionedAgentIds: [JOAOS],
     });
-    ceded.messages.push(said("m-ceded-after", "u-joao", "@joao depois da troca", []));
+    ceded.messages.push(said("m-ceded-after", "u-walter", "@joao depois da troca", ["u-joao"]));
     await go(`c/${ENG_ID}`, ceded);
     expect(rowOf(/antes da troca/).textContent).toContain("@Dot (de João)");
     const after = rowOf(/depois da troca/);

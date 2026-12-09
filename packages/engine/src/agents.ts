@@ -1200,6 +1200,48 @@ export async function listFormerAgents(db: Database, actorId: string, orgId: str
     }));
 }
 
+/**
+ * Someone else's archived personal agent as a member saw it while it was active (the directory's `listed: false`
+ * entry, ADR 0283 §4): its name, look and handle history, so the old @s that stored its id still name it. Nothing of
+ * its configuration, owner or usage; nothing to open. Its owner and the admins get it in full (`listFormerAgents`).
+ */
+export async function formerPersonalStubs(db: Database, actorId: string, orgId: string) {
+  const membership = await requirePermission(db, actorId, orgId, "read");
+  const rows = await db
+    .select({
+      id: agents.id,
+      name: agents.name,
+      appearance: agents.appearance,
+      handle: agents.handle,
+      previousHandles: agents.previousHandles,
+      cededHandles: agents.cededHandles,
+      ...REACH_COLUMNS,
+    })
+    .from(agents)
+    .where(
+      and(
+        eq(agents.orgId, orgId),
+        eq(agents.scope, "personal"),
+        isNotNull(agents.archivedAt),
+        isNull(agents.deletedAt),
+      ),
+    )
+    .orderBy(asc(agents.createdAt));
+  return rows
+    .filter((a) => !seesPersonalAgentInFull(a, actorId, membership))
+    .map((a) => ({
+      id: a.id,
+      name: a.name,
+      role: "",
+      appearance: (a.appearance ?? null) as AgentAppearance | null,
+      deleted: false,
+      handle: a.handle,
+      previousHandles: a.previousHandles,
+      cededHandles: a.cededHandles,
+      listed: false,
+    }));
+}
+
 /** A deleted agent's handle: longer than `HANDLE_PATTERN` allows, so nobody's and never mentioned. */
 export const deletedHandle = (agentId: string) => `deleted-${agentId}`;
 

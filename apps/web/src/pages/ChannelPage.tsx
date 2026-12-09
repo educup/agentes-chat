@@ -2710,8 +2710,8 @@ function ChannelView({
   // The round button's count (red for a mention of me), and its label: how many, who spoke, who is writing now.
   const myHandle = dir.memberById.get(me.user.id)?.handle?.toLowerCase();
   const unseenSummary = useMemo(
-    () => unseenOf(timeline, unseenFrom, me.user.id, myHandle, (id) => dir.agentById.get(id)),
-    [timeline, unseenFrom, me.user.id, myHandle, dir.agentById],
+    () => unseenOf(timeline, unseenFrom, me.user.id, myHandle, dir.mentionFind),
+    [timeline, unseenFrom, me.user.id, myHandle, dir.mentionFind],
   );
   const writingAgents = useStreams((s) =>
     scopedRuns(s)
@@ -5110,9 +5110,15 @@ export const TimelineMessage = memo(function TimelineMessage({
   const mentionsMe =
     !(m.author.type === "person" && m.author.id === me.user.id) &&
     mentionsReader(
-      { body, meta: m.meta, mentionedAgentIds: m.mentionedAgentIds, mentionedUserIds: m.mentionedUserIds },
+      {
+        body,
+        meta: m.meta,
+        mentionedAgentIds: m.mentionedAgentIds,
+        mentionedUserIds: m.mentionedUserIds,
+        createdAt: m.createdAt,
+      },
       myHandle,
-      (id) => dir.agentById.get(id),
+      dir.mentionFind,
       me.user.id,
     );
   const mentions = dir.mentionsOf(m);
@@ -5131,7 +5137,7 @@ export const TimelineMessage = memo(function TimelineMessage({
     const p = hit?.person;
     if (!a && !p) return `@${handle}`;
     // Styled as the reader's own only when the message stored them (`mentionChipIsReader`); @todos is above.
-    const isMe = mentionChipIsReader(p, m, me.user.id, { handle, ceded: dir.cededHandles });
+    const isMe = mentionChipIsReader(p, m, me.user.id);
     const shown = (a ? dir.agentLabel(a) : p?.name) ?? handle;
     const chip = (
       <Mention tone={mentions.tone(handle)} className={isMe ? "ac-mention--me" : undefined}>

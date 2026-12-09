@@ -1415,3 +1415,32 @@ test("an old @ of a ceded handle stays the personal agent's by the id it stored;
       expect({ path, leaks: /ceded_?at|plainMentions/i.test(text) }).toEqual({ path, leaks: false });
     }
 });
+
+test("someone's archived personal agent stays nameable to members: name, look and handle history, nothing else", async () => {
+  const w = await workspace();
+  const dot = (await (
+    await w.bruno("/agents", { json: { name: "Dot", handle: "dot", scope: "personal" } })
+  ).json()) as Row;
+  expect((await w.bruno(`/agents/${dot.id}`, { method: "DELETE" })).status).toBe(204);
+  type Former = Record<string, unknown> & { id: string };
+  const former = async (as: typeof w.owner, path = "/former-agents?personal=1") =>
+    ((await (await as(path)).json()) as { agents: Former[] }).agents.find((a) => a.id === dot.id);
+  // Carla, an ordinary member, saw it as an unlisted entry while it was active: so after archiving it.
+  const seen = await former(w.carla);
+  expect(seen).toEqual({
+    id: dot.id,
+    name: "Dot",
+    role: "",
+    appearance: null,
+    deleted: false,
+    handle: "dot",
+    previousHandles: [],
+    cededHandles: [],
+    listed: false,
+  });
+  // An older app (no `personal=1`) gets nothing of it, as before.
+  expect(await former(w.carla, "/former-agents")).toBeUndefined();
+  // Its owner gets it in full, as before (its scope and owner).
+  expect(await former(w.bruno)).toMatchObject({ id: dot.id, scope: "personal", ownerUserId: expect.any(String) });
+  expect(await former(w.bruno)).not.toHaveProperty("listed");
+});
