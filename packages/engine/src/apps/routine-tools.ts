@@ -38,7 +38,7 @@ import { normalizeRule, ruleOccurrences } from "../rrule";
 import type { AppPrincipal } from "./grants";
 import { type AppsToolDeps, cleanUntrusted, matches, page, type RegisterTool } from "./tools";
 import { appsUrls } from "./urls";
-import { AGENT_REF, appWrites, CURSOR, ID, KEY, LIMIT, needFields, sameName } from "./writes";
+import { AGENT_REF, appWrites, CURSOR, ID, KEY, LIMIT, list, needFields, sameName, text } from "./writes";
 
 /**
  * Routines on `/mcp` (ADR 0119 addendum of 2026-12-08): every trigger, schedule and setting the Routines page has,
@@ -64,24 +64,24 @@ const EVENTS = ROUTINE_EVENTS.filter((e) => e !== "email.received" && e !== "web
 /** The trigger's flat fields: create_routine and update_routine's edit share them. */
 const triggerFields = {
   trigger: z.enum(TRIGGERS).optional(),
-  schedule: z.string().max(300).optional().describe("A phrase in any language"),
-  at: z.string().max(40).optional().describe("ISO date-time"),
-  timezone: z.string().max(64).optional().describe("IANA zone"),
+  schedule: text(300).optional().describe("A phrase in any language"),
+  at: text(40).optional().describe("ISO date-time"),
+  timezone: text(64).optional().describe("IANA zone"),
   event: z.enum(EVENTS).optional(),
-  github_repos: z.array(z.string().max(300)).max(50).optional(),
+  github_repos: list(text(300), 50).optional(),
   github_by_our_agents: z.boolean().optional(),
   mailbox_id: ID.optional(),
-  folder: z.string().max(300).optional(),
-  from: z.array(z.string().max(320)).max(50).optional(),
-  subject: z.string().max(200).optional(),
-  text: z.string().max(200).optional().describe("Words the mail contains"),
+  folder: text(300).optional(),
+  from: list(text(320), 50).optional(),
+  subject: text(200).optional(),
+  text: text(200).optional().describe("Words the mail contains"),
   methods: z.array(z.enum(HOOK_METHODS)).min(1).max(HOOK_METHODS.length).optional(),
-  group_by: z.string().max(200).optional().describe("Dot path into each call's data"),
+  group_by: text(200).optional().describe("Dot path into each call's data"),
   connection_id: ID.optional(),
   inbox_id: ID.optional(),
-  to: z.string().max(320).optional(),
+  to: text(320).optional(),
   posts: z.enum(["every_time", "when_new"]).optional(),
-  own_actions: z.array(z.string().max(128)).max(MAX_OWN_ACTIONS).optional(),
+  own_actions: list(text(128), MAX_OWN_ACTIONS).optional(),
 };
 type TriggerArgs = { [K in keyof typeof triggerFields]?: z.output<(typeof triggerFields)[K]> };
 
@@ -227,10 +227,10 @@ export function registerRoutineTools(deps: AppsToolDeps, p: AppPrincipal, tool: 
         .object({
           routine_id: ID.optional(),
           run_id: ID.optional(),
-          schedule: z.string().min(1).max(300).optional(),
-          timezone: z.string().max(64).optional(),
+          schedule: text(300, 1).optional(),
+          timezone: text(64).optional(),
           agent: AGENT_REF.optional(),
-          query: z.string().max(64).optional(),
+          query: text(64).optional(),
           limit: LIMIT,
           cursor: CURSOR,
         })
@@ -313,12 +313,12 @@ export function registerRoutineTools(deps: AppsToolDeps, p: AppPrincipal, tool: 
       input: z
         .object({
           agent: AGENT_REF,
-          instructions: z.string().min(1).max(ROUTINE_PROMPT_MAX).describe("What the agent does each time"),
-          name: z.string().max(120).optional(),
+          instructions: text(ROUTINE_PROMPT_MAX, 1).describe("What the agent does each time"),
+          name: text(120).optional(),
           channel_id: ID.optional(),
           ...triggerFields,
           signature: z.enum(["none", "generate", "paste"]).optional(),
-          secret: z.string().min(1).max(512).optional(),
+          secret: text(512, 1).optional(),
           idempotency_key: KEY,
         })
         .strict(),
@@ -401,8 +401,8 @@ export function registerRoutineTools(deps: AppsToolDeps, p: AppPrincipal, tool: 
             "take_over",
             "delete",
           ]),
-          name: z.string().max(120).optional(),
-          instructions: z.string().max(ROUTINE_PROMPT_MAX).optional(),
+          name: text(120).optional(),
+          instructions: text(ROUTINE_PROMPT_MAX).optional(),
           agent: AGENT_REF.optional(),
           channel_id: ID.optional(),
           dm: z.boolean().optional(),
@@ -503,7 +503,7 @@ export function registerRoutineTools(deps: AppsToolDeps, p: AppPrincipal, tool: 
         .object({
           routine_id: ID,
           action: z.enum(["get", "new_address", "new_secret", "paste_secret", "remove_secret", "test"]),
-          secret: z.string().min(1).max(512).optional(),
+          secret: text(512, 1).optional(),
           confirm: z.boolean().optional(),
           idempotency_key: KEY,
         })

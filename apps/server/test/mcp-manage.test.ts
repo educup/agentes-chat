@@ -67,7 +67,13 @@ describe("scopes", () => {
     const { b, orgId } = await setup();
     const write = await connectApp(t, b, orgId, { name: "Writer", scope: "read write manage", access: "write" });
     // The wiki's reads come with read access; its writes are managing. Proposing first agents comes with any access.
-    const reads = ["list_wiki_pages", "read_wiki_page", ...areaToolNames(["read", "write"]), "propose_first_agents"];
+    const reads = [
+      "list_skills",
+      "list_wiki_pages",
+      "read_wiki_page",
+      ...areaToolNames(["read", "write"]),
+      "propose_first_agents",
+    ];
     expect(await toolNames(write.access)).toEqual([...APP_TOOL_NAMES, ...reads]);
     const refused = (await (
       await mcp(t, write.access, {

@@ -95,6 +95,7 @@ describe("protocol", () => {
     const { tools } = await client.listTools();
     expect(tools.map((x) => x.name)).toEqual([
       ...APP_TOOL_NAMES,
+      "list_skills",
       "list_wiki_pages",
       "read_wiki_page",
       ...areaToolNames(["read", "write"]),
@@ -168,6 +169,7 @@ describe("protocol", () => {
     const app = await connectApp(t, b, orgId, { access: "read" });
     expect((await listTools(app.access)).map((x) => x.name)).toEqual([
       ...APP_TOOL_NAMES.filter((n) => n !== "send_to_agent"),
+      "list_skills",
       "list_wiki_pages",
       "read_wiki_page",
       ...AREA_READ_TOOL_NAMES,

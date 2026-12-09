@@ -6,7 +6,9 @@ import { listChannels } from "../channels";
 import { ValidationError } from "../errors";
 import { getMembership } from "../organizations";
 import { listRoutines } from "../routines";
+import { saveSkillText } from "../skill-library";
 import {
+  getSkill,
   listSkills,
   parseSkillMarkdown,
   SKILL_LIMITS,
@@ -18,7 +20,7 @@ import {
 import type { AppPrincipal } from "./grants";
 import { type AppsToolDeps, cleanUntrusted, type RegisterTool } from "./tools";
 import { appsUrls } from "./urls";
-import { AGENT_REF, appWrites, KEY } from "./writes";
+import { AGENT_REF, appWrites, asData, int, KEY, text } from "./writes";
 
 /**
  * The tools an import needs (ADR 0119 addendum): an AI app moves the person's agents, instructions, skills, routines
@@ -72,23 +74,37 @@ export function registerManageTools(deps: AppsToolDeps, p: AppPrincipal, tool: R
   tool(
     "list_skills",
     {
-      scope: "manage",
+      scope: "read",
       title: "List skills",
-      description: "Lists the skills installed in this agentes.chat workspace, with how many agents have each one on.",
-      input: z.object({}).strict(),
+      description:
+        "Lists the skills installed in this agentes.chat workspace, with how many agents have each one on. With skill (an id or name), that skill's whole text, version and files.",
+      input: z.object({ skill: text(64, 1).optional() }).strict(),
       readOnly: true,
       destructive: false,
       idempotent: true,
       openWorld: false,
     },
-    async () => ({
-      skills: (await listSkills(deps.db, p.userId, p.orgId)).map((s) => ({
-        id: s.id,
-        name: s.name,
-        description: fenced(s.description, 1024),
-        agents_count: s.agentsCount,
-      })),
-    }),
+    async (args) => {
+      const skills = await listSkills(deps.db, p.userId, p.orgId);
+      if (!args.skill)
+        return {
+          skills: skills.map((s) => ({
+            id: s.id,
+            name: s.name,
+            description: fenced(s.description, 1024),
+            agents_count: s.agentsCount,
+          })),
+        };
+      const found = skills.find((s) => s.id === args.skill || s.name === args.skill?.trim().toLowerCase());
+      if (!found) throw new ValidationError(`No skill "${args.skill}" in this workspace. list_skills lists them.`);
+      const { body, description, ...rest } = await getSkill(deps.db, p.userId, p.orgId, found.id);
+      return {
+        skill: asData(rest),
+        description: fenced(description, 1024),
+        body: fenced(body, SKILL_LIMITS.bodyChars),
+        url: `${base}/settings/skills`,
+      };
+    },
   );
 
   tool(
@@ -100,9 +116,9 @@ export function registerManageTools(deps: AppsToolDeps, p: AppPrincipal, tool: R
         "Installs a skill from Markdown: a SKILL.md with name and description in its frontmatter, or plain Markdown with name and description given apart. The name is kebab-case. With agent, that agent gets the skill on. A skill with the same name comes back as existing: true, unchanged. Needs the permission to manage agents.",
       input: z
         .object({
-          markdown: z.string().min(1).max(SKILL_LIMITS.bodyChars).describe("SKILL.md, or the skill's Markdown body"),
-          name: z.string().max(64).optional().describe("kebab-case name, when the Markdown has no frontmatter"),
-          description: z.string().max(1024).optional().describe("When to use it, when the Markdown has no frontmatter"),
+          markdown: text(SKILL_LIMITS.bodyChars, 1).describe("SKILL.md, or the skill's Markdown body"),
+          name: text(64).optional().describe("kebab-case name, when the Markdown has no frontmatter"),
+          description: text(1024).optional().describe("When to use it, when the Markdown has no frontmatter"),
           agent: AGENT_REF.optional(),
           idempotency_key: KEY,
         })
@@ -152,17 +168,18 @@ export function registerManageTools(deps: AppsToolDeps, p: AppPrincipal, tool: R
       scope: "manage",
       title: "Change a skill",
       description:
-        "Replaces the body, the description or both of a skill already installed in this workspace, as a new version. Its files stay. Needs the permission to manage agents.",
+        "Replaces the body, the description or both of a skill already installed in this workspace, as a new version. Its files stay. With version (from list_skills with skill), nothing is saved when the skill changed after it. Needs the permission to manage agents.",
       input: z
         .object({
-          skill: z.string().min(1).max(64).describe("The skill's id or name (from list_skills)"),
+          skill: text(64, 1).describe("The skill's id or name (from list_skills)"),
           body: z
             .string()
             .min(1)
             .max(SKILL_LIMITS.bodyChars)
             .optional()
             .describe("The skill's whole new Markdown body"),
-          description: z.string().min(1).max(1024).optional().describe("When to use it"),
+          description: text(1024, 1).optional().describe("When to use it"),
+          version: int(1, Number.MAX_SAFE_INTEGER).optional(),
         })
         .strict(),
       readOnly: false,
@@ -179,10 +196,18 @@ export function registerManageTools(deps: AppsToolDeps, p: AppPrincipal, tool: R
       if (!found) throw new ValidationError(`No skill "${args.skill}" in this workspace. list_skills lists them.`);
       if (!deps.blobs) throw new ValidationError("This server has no storage for skills.");
       await allow();
-      const skill = await updateSkill({ db: deps.db, blobs: deps.blobs }, p.userId, p.orgId, found.id, {
-        body: args.body,
-        description: args.description,
-      });
+      // With the version read, the editor's own save: refused when someone saved after it.
+      const skill =
+        args.version !== undefined
+          ? await saveSkillText({ db: deps.db, blobs: deps.blobs }, p.userId, p.orgId, found.id, {
+              body: args.body ?? (await getSkill(deps.db, p.userId, p.orgId, found.id)).body,
+              description: args.description ?? found.description,
+              version: args.version,
+            })
+          : await updateSkill({ db: deps.db, blobs: deps.blobs }, p.userId, p.orgId, found.id, {
+              body: args.body,
+              description: args.description,
+            });
       await recordAudit(deps.db, {
         orgId: p.orgId,
         actor: { type: "person", id: p.userId },

@@ -27,6 +27,7 @@ import {
   hostKey,
   listMachineOutages,
   listMachines,
+  MACHINE_TOOLS,
   machineCliInstall,
   moveAgentsFromMachine,
   NotFoundError,
@@ -85,19 +86,7 @@ const MachinePause = z
   .openapi("MachinePause");
 
 /** A tool a computer turns on or off (`RunnerTools`' keys). */
-const MachineTool = z.enum([
-  "claude",
-  "codex",
-  "cursor",
-  "opencode",
-  "grok",
-  "antigravity",
-  "devin",
-  "commands",
-  "browser",
-  "desktop",
-  "terminal",
-]);
+const MachineTool = z.enum(MACHINE_TOOLS);
 
 export const MachineAccess = z
   .object({

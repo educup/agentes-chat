@@ -68,7 +68,22 @@ import { cancelUsageQueue } from "../usage-queue";
 import type { AppPrincipal } from "./grants";
 import { type AppsToolDeps, AppToolError, cleanUntrusted, page, type RegisterTool } from "./tools";
 import { appsUrls } from "./urls";
-import { AGENT_REF, appWrites, type Done, ID, IDS, int, KEY, list, named, need, num, sameName, text } from "./writes";
+import {
+  AGENT_REF,
+  appWrites,
+  type Done,
+  ID,
+  IDS,
+  int,
+  KEY,
+  list,
+  named,
+  need,
+  num,
+  sameName,
+  services,
+  text,
+} from "./writes";
 
 /**
  * Agents on `/mcp` (ADR 0119 addendum of 2026-12-08): what the agent's page shows and changes, each through the engine
@@ -166,10 +181,6 @@ const orNull = <T>(work: Promise<T>) =>
 export function registerAgentTools(deps: AppsToolDeps, p: AppPrincipal, tool: RegisterTool) {
   const base = `${appsUrls(deps.publicUrl).issuer}/org/${p.orgId}`;
   const w = appWrites(deps, p);
-  const area = () => {
-    if (!deps.areas) throw new AppToolError("This server doesn't offer this through apps.");
-    return deps.areas;
-  };
   const fenced = (text: string | null | undefined, max: number) =>
     text ? { untrusted_text: cleanUntrusted(text, max).text } : null;
   const agentOut = (a: Pick<Agent, "id" | "name" | "handle">, existing: boolean) => ({
@@ -220,7 +231,7 @@ export function registerAgentTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
       ]);
       if (hidesAgentPage(a, p.userId, viewer)) throw new NotFoundError("Agent not found");
       const details = seesAgentDetails(a, p.userId, viewer);
-      const hub = deps.areas?.cards.hub ?? undefined;
+      const hub = deps.services?.cards.hub ?? undefined;
       const [access, scopes, rules, brain, mail, skills, repos, merges, browser, groups, plugins, secrets] =
         await Promise.all([
           orNull(getAgentAccess(deps.db, p.userId, p.orgId, id)),
@@ -690,7 +701,7 @@ export function registerAgentTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
               throw new ValidationError(
                 `Deleting ${agent.name} for good takes its conversations' replies, memory and routines with it. delete needs confirm_name with its name.`,
               );
-            const cards = area().cards;
+            const cards = services(deps).cards;
             await deleteAgent(
               { db: deps.db, pubsub: deps.pubsub, hub: cards.hub ?? null, mail: cards.mail },
               p.userId,
@@ -890,7 +901,7 @@ export function registerAgentTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
       const a = args.action;
       const agent = await w.agentByRef(args.agent);
       if (a === "plugin_install" && !args.idempotency_key) throw new ValidationError(`${a} needs idempotency_key.`);
-      const hub = deps.areas?.cards.hub ?? undefined;
+      const hub = deps.services?.cards.hub ?? undefined;
       return w.once(`agent.${a}`, args.idempotency_key, async () => {
         await w.allow();
         const out = await (async (): Promise<unknown> => {
@@ -998,7 +1009,7 @@ export function registerAgentTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
             case "plugin_install": {
               const r = await deps.rateLimiter.consume(`plugin-install:${p.userId}`, { limit: 20, windowMs: 600_000 });
               if (!r.allowed) throw new ValidationError("Too many installs. Try again in a few minutes.");
-              const view = await installPlugin(area().plugins, p.userId, p.orgId, {
+              const view = await installPlugin(services(deps).plugins, p.userId, p.orgId, {
                 plugin: need(a, "plugin", args.plugin),
                 agentId: agent.id,
                 values: args.values,
@@ -1007,10 +1018,10 @@ export function registerAgentTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
               return { plugin: view };
             }
             case "plugin_remove":
-              await removePlugin(area().plugins, p.userId, p.orgId, need(a, "plugin_id", args.plugin_id));
+              await removePlugin(services(deps).plugins, p.userId, p.orgId, need(a, "plugin_id", args.plugin_id));
               return { removed: args.plugin_id };
             case "remove_secret": {
-              const sandbox = area().sandbox;
+              const sandbox = services(deps).sandbox;
               if (!sandbox) throw new NotFoundError("Agent computers are not available on this server");
               await removeAgentSecret(
                 sandbox,

@@ -260,7 +260,7 @@ export function registerApprovalTools(deps: AppsToolDeps, p: AppPrincipal, tool:
             case "undo_message_actions":
               return undoMessageActions(ev, p.userId, p.orgId, need(a, "message_id", args.message_id));
             case "action_card": {
-              const cards = deps.areas?.cards;
+              const cards = deps.services?.cards;
               if (!cards) throw new AppToolError("This server doesn't offer this through apps.");
               const id = need(a, "message_id", args.message_id);
               const decision = need(a, "decision", args.decision);

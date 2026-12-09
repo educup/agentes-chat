@@ -51,11 +51,10 @@ import { requirePermission } from "../organizations";
 import { listPlugins } from "../plugins/installs";
 import { listAgentSecrets } from "../secrets";
 import { getVaultItem, listVault } from "../vault/items";
-import type { AppsAreaDeps } from "./areas";
 import type { AppPrincipal } from "./grants";
-import { type AppsToolDeps, AppToolError, cleanUntrusted, type RegisterTool } from "./tools";
+import { type AppsToolDeps, cleanUntrusted, type RegisterTool } from "./tools";
 import { appsUrls } from "./urls";
-import { AGENT_REF, appWrites, type Done, ID, int, KEY, list, need, text } from "./writes";
+import { AGENT_REF, appWrites, type Done, ID, int, KEY, list, need, services, text } from "./writes";
 
 /**
  * Connectors, MCP servers, mailboxes, browser profiles, integration apps and the Vault's names on `/mcp` (ADR 0119
@@ -131,10 +130,6 @@ const done = ({ id, out, ...rest }: Ran): Done => ({
 export function registerConnectorTools(deps: AppsToolDeps, p: AppPrincipal, tool: RegisterTool) {
   const base = `${appsUrls(deps.publicUrl).issuer}/org/${p.orgId}`;
   const w = appWrites(deps, p);
-  const area = (): AppsAreaDeps => {
-    if (!deps.areas) throw new AppToolError("This server doesn't offer this through apps.");
-    return deps.areas;
-  };
   const fenced = (text: string | null | undefined, max: number) =>
     text ? { untrusted_text: cleanUntrusted(text, max).text } : null;
 
@@ -174,7 +169,7 @@ export function registerConnectorTools(deps: AppsToolDeps, p: AppPrincipal, tool
         case "catalog":
           await requirePermission(deps.db, p.userId, p.orgId, "read");
           return {
-            connectors: connectorListing(area().catalog).map((c) => ({
+            connectors: connectorListing(services(deps).catalog).map((c) => ({
               id: c.id,
               label: c.label,
               kind: c.kind,
@@ -218,7 +213,7 @@ export function registerConnectorTools(deps: AppsToolDeps, p: AppPrincipal, tool
         case "oauth_clients":
           return {
             oauth_client: await ownOAuthClient(
-              area().custom,
+              services(deps).custom,
               p.userId,
               p.orgId,
               need("oauth_clients", "server_url", args.server_url),
@@ -233,7 +228,7 @@ export function registerConnectorTools(deps: AppsToolDeps, p: AppPrincipal, tool
         case "plugins":
           return { plugins: await listPlugins({ db: deps.db }, p.userId, p.orgId) };
         case "composio_usage":
-          return composioUsageOf(deps.db, p.userId, p.orgId, area().composioCallsPerMonth);
+          return composioUsageOf(deps.db, p.userId, p.orgId, services(deps).composioCallsPerMonth);
       }
     },
   );
@@ -299,7 +294,7 @@ export function registerConnectorTools(deps: AppsToolDeps, p: AppPrincipal, tool
       if (KEYED.has(a) && !args.idempotency_key) throw new ValidationError(`${a} needs idempotency_key.`);
       if (CONFIRMED.has(a) && args.confirm !== true)
         throw new ValidationError(`${a} needs confirm: true. What uses it now stops working.`);
-      const x = area();
+      const x = services(deps);
       const custom = { ...x.custom, atLoopback: false };
       /** A server's words with what was sent in taken out: they may quote a header back. */
       const sent = [args.api_key, args.password, args.client_secret, ...(args.headers ?? []).map((h) => h.value)];
@@ -572,7 +567,7 @@ export function registerConnectorTools(deps: AppsToolDeps, p: AppPrincipal, tool
       openWorld: false,
     },
     async (args) => {
-      const x = area();
+      const x = services(deps);
       return w.once(`connection.tools_${args.action}`, args.idempotency_key, async () => {
         await w.allow();
         if (args.action === "accept_suggestion") {
@@ -632,12 +627,12 @@ export function registerConnectorTools(deps: AppsToolDeps, p: AppPrincipal, tool
     async (args) => {
       switch (args.what) {
         case "items": {
-          const v = await listVault(area().vault, p.userId, p.orgId);
+          const v = await listVault(services(deps).vault, p.userId, p.orgId);
           return { items: v.items.map(({ contact: _c, ...i }) => i), connections: v.connections, url: `${base}/vault` };
         }
         case "item": {
           const { contact: _c, ...item } = await getVaultItem(
-            area().vault,
+            services(deps).vault,
             p.userId,
             p.orgId,
             need("item", "item_id", args.item_id),
@@ -646,7 +641,7 @@ export function registerConnectorTools(deps: AppsToolDeps, p: AppPrincipal, tool
         }
         case "credentials":
           return {
-            credentials: (await listCredentials(deps.db, p.userId, p.orgId, area().keyWrappers)).map((c) => ({
+            credentials: (await listCredentials(deps.db, p.userId, p.orgId, services(deps).keyWrappers)).map((c) => ({
               id: c.id,
               provider: c.provider,
               label: c.label,

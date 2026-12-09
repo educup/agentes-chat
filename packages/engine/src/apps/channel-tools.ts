@@ -47,7 +47,7 @@ import {
 } from "../threads";
 import type { AppPrincipal } from "./grants";
 import { type AppsToolDeps, cleanUntrusted, linkTo, matches, page, type RegisterTool } from "./tools";
-import { AGENT_REF, appWrites, CURSOR, ID, KEY, LIMIT, needFields } from "./writes";
+import { AGENT_REF, appWrites, CURSOR, ID, int, KEY, LIMIT, list, named, needFields, text } from "./writes";
 
 /**
  * Channels, their members, direct conversations and threads on `/mcp` (ADR 0119 addendum of 2026-12-08), through the
@@ -65,8 +65,8 @@ export const APP_CHANNEL_TOOLS = {
   send_message: "write",
 } as const;
 
-const PEOPLE = z.array(z.string().min(1).max(64)).max(50).describe("User ids (from list_people)");
-const AGENTS = z.array(AGENT_REF).max(50);
+const PEOPLE = list(text(64, 1), 50).describe("User ids (from list_people)");
+const AGENTS = list(AGENT_REF, 50);
 
 const CHAT_ACTIONS = [
   "join",
@@ -204,7 +204,7 @@ export function registerChannelTools(deps: AppsToolDeps, p: AppPrincipal, tool: 
       scope: "read",
       title: "List people",
       description: `The workspace's people (id, name, handle, workspace role, role names) and its roles with their ids, as ${person} sees them.`,
-      input: z.object({ query: z.string().max(64).optional(), limit: LIMIT, cursor: CURSOR }).strict(),
+      input: z.object({ query: text(64).optional(), limit: LIMIT, cursor: CURSOR }).strict(),
       readOnly: true,
       destructive: false,
       idempotent: true,
@@ -241,10 +241,10 @@ export function registerChannelTools(deps: AppsToolDeps, p: AppPrincipal, tool: 
       description: `Creates a channel with ${person} in it, and people and agents added after. Names are lower-case letters, digits, - or _. A private channel with audience_role_ids is also open to whoever holds one of those roles. A channel with the same name comes back as existing: true.`,
       input: z
         .object({
-          name: z.string().trim().min(1).max(80),
-          topic: z.string().max(500).optional(),
+          name: named(80),
+          topic: text(500).optional(),
           private: z.boolean().optional(),
-          audience_role_ids: z.array(ID).max(100).optional(),
+          audience_role_ids: list(ID, 100).optional(),
           group_id: ID.optional().describe("Its sector"),
           people: PEOPLE.optional(),
           agents: AGENTS.optional(),
@@ -301,18 +301,18 @@ export function registerChannelTools(deps: AppsToolDeps, p: AppPrincipal, tool: 
         .object({
           channel_id: ID,
           action: z.enum(["edit", "set_exception", "place", "duplicate", "archive", "unarchive", "delete"]),
-          name: z.string().max(80).optional(),
-          topic: z.string().max(500).optional(),
+          name: text(80).optional(),
+          topic: text(500).optional(),
           private: z.boolean().optional(),
-          audience_role_ids: z.array(ID).max(100).optional(),
+          audience_role_ids: list(ID, 100).optional(),
           reply_in_threads: z.boolean().optional(),
-          lead_agent: z.string().max(64).optional(),
-          role_id: z.string().max(64).optional(),
-          user_id: z.string().max(64).optional(),
-          allow: z.array(z.enum(CHANNEL_KEYS)).max(CHANNEL_KEYS.length).optional(),
-          deny: z.array(z.enum(CHANNEL_KEYS)).max(CHANNEL_KEYS.length).optional(),
+          lead_agent: text(64).optional(),
+          role_id: text(64).optional(),
+          user_id: text(64).optional(),
+          allow: list(z.enum(CHANNEL_KEYS), CHANNEL_KEYS.length).optional(),
+          deny: list(z.enum(CHANNEL_KEYS), CHANNEL_KEYS.length).optional(),
           group_id: ID.optional(),
-          confirm_name: z.string().max(81).optional(),
+          confirm_name: text(81).optional(),
           confirm: z.boolean().optional(),
           idempotency_key: KEY,
         })
@@ -500,9 +500,9 @@ export function registerChannelTools(deps: AppsToolDeps, p: AppPrincipal, tool: 
           from_message_id: ID.optional(),
           to_message_id: ID.optional(),
           block_id: ID.optional(),
-          emoji: z.string().max(32).optional(),
-          text: z.string().max(4_000).optional(),
-          option_ids: z.array(z.number().int().min(0)).max(20).optional(),
+          emoji: text(32).optional(),
+          text: text(4_000).optional(),
+          option_ids: z.array(int(0, Number.MAX_SAFE_INTEGER)).max(20).optional(),
           confirm: z.boolean().optional(),
           idempotency_key: KEY,
         })
@@ -649,11 +649,11 @@ export function registerChannelTools(deps: AppsToolDeps, p: AppPrincipal, tool: 
       description: `Posts a message as ${person}, marked as sent through this app: in channel_id, or in the direct conversation with person (a user id from list_people), in thread_id when given. An agent mentioned in it may answer; send_to_agent waits for an agent's reply.`,
       input: z
         .object({
-          text: z.string().min(1).max(8_000),
+          text: text(8_000, 1),
           channel_id: ID.optional(),
-          person: z.string().min(1).max(64).optional(),
+          person: text(64, 1).optional(),
           thread_id: ID.optional(),
-          idempotency_key: z.string().min(1).max(64).describe("The same key sends once"),
+          idempotency_key: text(64, 1).describe("The same key sends once"),
         })
         .strict(),
       readOnly: false,

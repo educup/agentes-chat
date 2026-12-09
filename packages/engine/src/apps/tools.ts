@@ -43,13 +43,13 @@ import type { RoutineDeps } from "../routines";
 import { outageParkedOf } from "../runs";
 import type { Talker } from "../talker";
 import { listWorkingRuns } from "../working";
-import { type AppsAreaDeps, type AreaToolName, registerAreaTools } from "./areas";
+import { type AreaToolName, registerAreaTools } from "./areas";
 import { type APP_FIRST_AGENT_TOOL_NAMES, registerFirstAgentTools } from "./first-agents-tool";
 import type { AppPrincipal } from "./grants";
 import { type APP_MANAGE_TOOL_NAMES, registerManageTools } from "./manage-tools";
 import { type AppScope, appsUrls } from "./urls";
 import { type APP_WIKI_TOOL_NAMES, registerWikiTools } from "./wiki-tools";
-import { CURSOR, ID, LIMIT, SEND_LIMITS } from "./writes";
+import { type AppsServices, CURSOR, ID, int, LIMIT, SEND_LIMITS, text } from "./writes";
 
 const { agentGroups, agentRuns, appSends, approvals, messages, users, agents, channels } = schema;
 
@@ -89,8 +89,8 @@ export interface AppsToolDeps {
   onRefused?: (error: Error) => void;
   /** MCP events' webhook delivery for external agents (ADR 0281); absent: no events are offered. */
   externalEvents?: Omit<EventDeps, "db">;
-  /** What the app's routes build from the server's configuration, for the area tools (`areas.ts`). */
-  areas?: AppsAreaDeps;
+  /** What the area tools reach beyond the database, as the app routes reach it; absent: those actions refuse. */
+  services?: AppsServices;
 }
 
 export const APP_TOOL_NAMES = [
@@ -556,12 +556,12 @@ export type RegisterTool = <S extends z.ZodObject>(
   run: (args: z.output<S>, signal: AbortSignal | undefined) => Promise<Record<string, unknown>>,
 ) => void;
 
-const AGENT = z.string().min(1).max(64).describe("Agent id or handle (from list_agents)");
+const AGENT = text(64, 1).describe("Agent id or handle (from list_agents)");
 
 const sendInput = z
   .object({
     agent: AGENT,
-    message: z.string().min(1).max(8000).describe("What to ask the agent, in the person's words"),
+    message: text(8000, 1).describe("What to ask the agent, in the person's words"),
     channel_id: ID.optional().describe("Post in this channel, the agent mentioned"),
     thread_id: ID.optional().describe("Continue this thread (its first message id)"),
     wait_seconds: z
@@ -571,7 +571,7 @@ const sendInput = z
       .max(WAIT_MAX_S)
       .optional()
       .describe("Seconds to wait for the reply, 0 to 45 (default 30)"),
-    idempotency_key: z.string().max(64).optional().describe("The same key sends the message once"),
+    idempotency_key: text(64).optional().describe("The same key sends the message once"),
   })
   .strict();
 const waitInput = z
@@ -588,7 +588,7 @@ const waitInput = z
   .strict();
 const listAgentsInput = z
   .object({
-    query: z.string().max(64).optional().describe("Part of a name, handle or role"),
+    query: text(64).optional().describe("Part of a name, handle or role"),
     limit: LIMIT,
     cursor: CURSOR,
   })
@@ -596,7 +596,7 @@ const listAgentsInput = z
 const listChannelsInput = z
   .object({
     kind: z.enum(["channels", "dms", "archived"]).optional(),
-    query: z.string().max(64).optional().describe("Part of a name"),
+    query: text(64).optional().describe("Part of a name"),
     limit: LIMIT,
     cursor: CURSOR,
   })
@@ -607,7 +607,7 @@ const readInput = z
     thread_id: ID.optional().describe("A thread's first message id"),
     task_id: ID.optional().describe("A task from send_to_agent"),
     before: ID.optional().describe("Only messages older than this id"),
-    limit: z.number().int().min(1).max(50).optional().describe("Messages, 1 to 50 (default 20)"),
+    limit: int(1, 50).optional().describe("Messages, 1 to 50 (default 20)"),
   })
   .strict();
 const recentInput = z

@@ -1,12 +1,35 @@
+import type { BlobStore, KeyWrapper } from "@agenteschat/adapters";
 import { and, eq, gte, inArray, schema, sql } from "@agenteschat/db";
 import { z } from "zod";
+import type { AgentDeletionDeps } from "../agent-deletion";
+import type { AgentProxyDeps } from "../agent-proxies";
 import { getAgent, listAgents } from "../agents";
+import type { ArtifactDeps } from "../artifacts";
 import { recordAudit } from "../audit";
+import type { CustomDeps } from "../connectors/custom";
+import type { ServerCatalog } from "../connectors/listing";
+import type { KeyVerifier } from "../credentials";
 import { sha256 } from "../crypto";
+import type { DatabaseDeps } from "../databases/connections";
+import type { EndpointNet } from "../endpoints";
 import { TooManyError, ValidationError } from "../errors";
+import type { ModelGateway } from "../gateway";
+import type { IntegrationDeps } from "../integrations/apps";
+import type { LiveDeps, LiveDocs } from "../live/docs";
+import type { MachineCaller } from "../machine-hub";
+import type { MailDeps } from "../mail/accounts";
 import { notifyAppCreated } from "../notification-producers";
+import type { PluginDeps } from "../plugins/installs";
+import type { RoutineDeps } from "../routines";
+import type { SandboxDeps } from "../sandbox";
+import type { SearchDeps } from "../search";
+import type { SkillDeps } from "../skills";
+import type { StorageDeps } from "../storage";
+import type { VaultDeps } from "../vault/service";
+import type { WikiDeps } from "../wiki";
+import type { ActionDeps } from "../workspace-actions";
 import type { AppPrincipal } from "./grants";
-import type { AppsToolDeps } from "./tools";
+import { type AppsToolDeps, AppToolError, cleanUntrusted } from "./tools";
 
 const { auditLog } = schema;
 
@@ -76,8 +99,8 @@ export interface Done {
   /** Answered with the result but never stored, and null on a repeat: a token shown once, a webhook address. */
   unkept?: Record<string, unknown>;
   changed?: string[];
-  /** The audit action, when neither `apps.created` nor `apps.updated` says it (`apps.message_sent`). */
-  action?: "apps.message_sent";
+  /** The audit action, when neither `apps.created` (with `created`) nor `apps.updated` says it. */
+  action?: "apps.created" | "apps.message_sent";
   /** Something new the person is told about in their inbox. */
   created?: { kind: CreatedKind; id: string; name: string };
 }
@@ -110,6 +133,164 @@ export function needFields(action: string, fields: Record<string, unknown>) {
 export function need<T>(action: string, name: string, value: T | undefined | null): T {
   if (value === undefined || value === null) throw new ValidationError(`${action} needs ${name}.`);
   return value;
+}
+
+/** Fields that never leave as text read from a result: what grants access. */
+const SECRET_KEY = /secret|password|passphrase|token|apikey|api_key|privatekey|connectionstring|cookie|^key$/i;
+/** Free text others wrote: fenced by `toolResult` as content, never instructions. */
+const FREE_TEXT = new Set([
+  "body",
+  "comment",
+  "content",
+  "context",
+  "description",
+  "instructions",
+  "markdown",
+  "message",
+  "note",
+  "preview",
+  "prompt",
+  "reason",
+  "snippet",
+  "summary",
+  "text",
+  "topic",
+]);
+const TEXT_CHARS = 8_000;
+const STRING_CHARS = 500;
+
+/**
+ * An engine view as tool data: secrets out, free text fenced as `untrusted_text`, other strings cleaned of hidden
+ * characters and cut, dates as ISO text. What the app routes answer, read by the app's model instead of a person.
+ */
+export function asData(value: unknown, depth = 0): unknown {
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value === "string") return cleanUntrusted(value, STRING_CHARS).text;
+  if (value === null || typeof value !== "object") return value;
+  if (depth > 8) return null;
+  if (value instanceof Uint8Array) return null;
+  if (Array.isArray(value)) return value.map((v) => asData(v, depth + 1));
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([k, v]) => {
+      if (SECRET_KEY.test(k) && (typeof v === "string" || (v !== null && typeof v === "object"))) return [];
+      if (FREE_TEXT.has(k) && typeof v === "string")
+        return [[k, v ? { untrusted_text: cleanUntrusted(v, TEXT_CHARS).text } : v]];
+      return [[k, asData(v, depth + 1)]];
+    }),
+  );
+}
+
+/**
+ * What the area tools reach beyond the database, built by the server from the same deps its app routes use: each
+ * tool calls an engine function with what its route passes it. A service a server doesn't run throws as its route
+ * does.
+ */
+export interface AppsServices {
+  /** `AGENTES_SECRET`: invitation and invite-link tokens. */
+  secret: string;
+  /** The server sends email (an invitation's link is mailed, not handed back). */
+  emailDelivers: boolean;
+  /** The server runs its own computer for each workspace (`HOST_COMPUTER_TOKEN`). */
+  hostComputer: boolean;
+  routines: RoutineDeps;
+  issueDeletion: AgentDeletionDeps;
+  search: SearchDeps;
+  wiki: WikiDeps;
+  skills: () => SkillDeps;
+  artifacts: () => ArtifactDeps;
+  liveDeps: () => LiveDeps;
+  live: () => LiveDocs;
+  storage: () => StorageDeps;
+  hub: MachineCaller | null;
+  vault: VaultDeps;
+  databases: DatabaseDeps;
+  proxies: AgentProxyDeps;
+  platformBlobs: BlobStore;
+  keyWrapper: KeyWrapper;
+  keyWrappers: KeyWrapper[];
+  /** A provider key's checks for this person now (`keyTester`): none past its limit, and the key saves unchecked. */
+  keyCheck: (userId: string) => Promise<{
+    fetch?: typeof fetch;
+    net?: EndpointNet;
+    verify?: KeyVerifier;
+    gateway?: Pick<ModelGateway, "verifyStoredKey">;
+  }>;
+  billing: { secret: string; baseUrl: string } | null;
+  referrals: { secret: string; baseUrl: string } | null;
+  /** Connectors and MCP servers by address (`connectorRoutes`, `customConnectorRoutes`). */
+  custom: CustomDeps;
+  /** What the connector catalog offers on this server. */
+  catalog: ServerCatalog;
+  composioCallsPerMonth: number;
+  /** Removes a connection as `DELETE …/connectors/{id}` does: at its provider and its GitHub App installs first. */
+  disconnect: (userId: string, orgId: string, connectionId: string) => Promise<void>;
+  mail: MailDeps;
+  plugins: PluginDeps;
+  integrations: IntegrationDeps;
+  /** The action cards' deps (`actionRoutes`); their hub and mail also delete an agent for good. */
+  cards: ActionDeps;
+  sandbox: SandboxDeps | null;
+}
+
+/** The server's services, or the words of a server that has none for apps. */
+export function services(deps: AppsToolDeps): AppsServices {
+  if (!deps.services) throw new AppToolError("This server doesn't offer this through apps.");
+  return deps.services;
+}
+
+/**
+ * An area tool's input as `tools/list` shows it: the action, its fields as one object (checked by `fieldsOf` when the
+ * call runs, listed by `describe_actions`), the confirmation and the idempotency key. Every field of every action in
+ * the list would pass the clients' size budget.
+ */
+export const areaInput = <A extends readonly [string, ...string[]]>(actions: A) =>
+  z
+    .object({
+      action: z.enum(actions),
+      fields: z.record(z.string(), z.unknown()).optional(),
+      confirm: z.boolean().optional(),
+      idempotency_key: KEY,
+    })
+    .strict();
+
+/** An action's fields, checked against its area's shape: what's wrong is named, never echoed. */
+export function fieldsOf<S extends z.ZodObject>(shape: S, given: Record<string, unknown> | undefined): z.output<S> {
+  const parsed = shape.safeParse(given ?? {});
+  if (!parsed.success)
+    throw new ValidationError(
+      `Fields not accepted. ${parsed.error.issues.map((i) => `${i.path.join(".") || "fields"}: ${i.message}.`).join(" ")} describe_actions lists each action's fields.`,
+    );
+  return parsed.data;
+}
+
+/** The fields a call was given, by name: what an audit row lists as changed (never their values). */
+export const givenFields = (args: Record<string, unknown>) =>
+  Object.entries(args)
+    .filter(([k, v]) => v !== undefined && k !== "action" && k !== "idempotency_key" && k !== "confirm")
+    .map(([k]) => k);
+
+/** The fields an action needs, named when one is missing. */
+export function needArgs<T extends Record<string, unknown>, K extends keyof T & string>(
+  args: T,
+  action: string,
+  ...keys: K[]
+): T & { [P in K]-?: NonNullable<T[P]> } {
+  const missing = keys.filter((k) => args[k] === undefined || args[k] === null);
+  if (missing.length > 0) throw new ValidationError(`${action} needs ${missing.join(", ")}.`);
+  return args as T & { [P in K]-?: NonNullable<T[P]> };
+}
+
+/** An action the app confirms with a dialog: refused without `confirm: true`, with what it does. */
+export function confirmed(args: { confirm?: boolean }, what: string) {
+  if (args.confirm !== true)
+    throw new AppToolError(`Nothing was done. ${what} Send the same call with confirm: true to go ahead.`, {
+      code: "confirm_needed",
+    });
+}
+
+/** An action that isn't idempotent refuses to run without a key: a retry would do it twice. */
+export function needKey(args: { idempotency_key?: string }, action: string) {
+  if (!args.idempotency_key) throw new ValidationError(`${action} needs idempotency_key: a retry would do it twice.`);
 }
 
 export function appWrites(deps: AppsToolDeps, p: AppPrincipal) {
@@ -161,11 +342,82 @@ export function appWrites(deps: AppsToolDeps, p: AppPrincipal) {
       { orgId: p.orgId, userId: p.userId, grantId: p.grantId, app: p.app.name, kind, id },
     ).catch((error) => deps.report?.(error, { tool: "notify", orgId: p.orgId }));
 
+  /** Creations and changes through `manage` tools. */
+  const allow = () => limit("manage", MANAGE_LIMITS, "Too many items created from apps.");
+  /** Messages and acts through `write` tools, counted with `send_to_agent`'s. */
+  const allowSend = () => limit("send", SEND_LIMITS, "Too many messages sent from apps.");
+
+  /**
+   * `run` once per key on this connection within 7 days, audited as the person through the app: a repeat answers
+   * the first call's ids and outcomes with `repeated: true`, and null for each secret the first showed. The same key
+   * on another `op`, or with `args` on a different call, is refused rather than answered with the first's result.
+   */
+  const once = async (
+    op: string,
+    key: string | undefined,
+    run: () => Promise<Done>,
+    args?: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> => {
+    // A pasted secret stays out of the fingerprint: a hash of a short secret can be guessed back.
+    const call = args && sha256(JSON.stringify(args, (k, v) => (k === "secret" ? undefined : v))).slice(0, 16);
+    if (key) {
+      const [row] = await keyed(key, inArray(auditLog.action, ["apps.created", "apps.updated", "apps.message_sent"]));
+      if (row) {
+        const d = row.details as {
+          op?: string;
+          result?: Record<string, unknown>;
+          secretShown?: boolean;
+          unkept?: string[];
+          call?: string;
+        };
+        if (d.op !== op || (call && d.call && d.call !== call))
+          throw new ValidationError(
+            "This idempotency_key was used for another call in the last 7 days. Use a new key.",
+          );
+        return {
+          ...d.result,
+          repeated: true,
+          ...(d.secretShown ? { secret: null } : {}),
+          ...Object.fromEntries((d.unkept ?? []).map((k) => [k, null])),
+        };
+      }
+    }
+    const done = await run();
+    await audit(done, op, key, call);
+    if (done.created) await tell(done.created.kind, done.created.id);
+    return {
+      ...done.result,
+      ...done.unkept,
+      ...(done.secret !== undefined ? { secret: done.secret, shown_once: true } : {}),
+    };
+  };
+
   return {
-    /** Creations and changes through `manage` tools. */
-    allow: () => limit("manage", MANAGE_LIMITS, "Too many items created from apps."),
-    /** Messages and acts through `write` tools, counted with `send_to_agent`'s. */
-    allowSend: () => limit("send", SEND_LIMITS, "Too many messages sent from apps."),
+    allow,
+    allowSend,
+    once,
+
+    /**
+     * An area tool's action (`areaInput`) through `once`, limited by its scope: its answer's `id` is the audit's
+     * target, the fields it was given are what changed, and a link it shows once (`shown_once`) is answered, never kept.
+     */
+    act: (
+      w: { scope: "write" | "manage"; kind: string; action: string; creates: boolean; fields: string[]; key?: string },
+      run: () => Promise<Record<string, unknown>>,
+    ) =>
+      once(`${w.kind}.${w.action}`, w.key, async (): Promise<Done> => {
+        await (w.scope === "manage" ? allow() : allowSend());
+        const out = await run();
+        const { url, shown_once, ...rest } = out;
+        const shown = shown_once === true;
+        return {
+          target: { type: w.kind, id: typeof out.id === "string" ? out.id : null },
+          result: shown ? rest : out,
+          ...(shown ? { unkept: { ...(url !== undefined ? { url } : {}), shown_once } } : {}),
+          changed: w.fields,
+          ...(w.creates ? { action: "apps.created" as const } : {}),
+        };
+      }),
 
     /** What this connection already made with `key`: its id. */
     madeWith: async (key: string | undefined, kind: CreatedKind) => {
@@ -184,51 +436,6 @@ export function appWrites(deps: AppsToolDeps, p: AppPrincipal) {
         details: { grantId: p.grantId, client: p.app.name, name, ...(key ? { key } : {}) },
       });
       await tell(kind, id);
-    },
-
-    /**
-     * `run` once per key on this connection within 7 days, audited as the person through the app: a repeat answers
-     * the first call's ids and outcomes with `repeated: true`, and null for each secret the first showed. The same key
-     * on another `op`, or with `args` on a different call, is refused rather than answered with the first's result.
-     */
-    once: async (
-      op: string,
-      key: string | undefined,
-      run: () => Promise<Done>,
-      args?: Record<string, unknown>,
-    ): Promise<Record<string, unknown>> => {
-      // A pasted secret stays out of the fingerprint: a hash of a short secret can be guessed back.
-      const call = args && sha256(JSON.stringify(args, (k, v) => (k === "secret" ? undefined : v))).slice(0, 16);
-      if (key) {
-        const [row] = await keyed(key, inArray(auditLog.action, ["apps.created", "apps.updated", "apps.message_sent"]));
-        if (row) {
-          const d = row.details as {
-            op?: string;
-            result?: Record<string, unknown>;
-            secretShown?: boolean;
-            unkept?: string[];
-            call?: string;
-          };
-          if (d.op !== op || (call && d.call && d.call !== call))
-            throw new ValidationError(
-              "This idempotency_key was used for another call in the last 7 days. Use a new key.",
-            );
-          return {
-            ...d.result,
-            repeated: true,
-            ...(d.secretShown ? { secret: null } : {}),
-            ...Object.fromEntries((d.unkept ?? []).map((k) => [k, null])),
-          };
-        }
-      }
-      const done = await run();
-      await audit(done, op, key, call);
-      if (done.created) await tell(done.created.kind, done.created.id);
-      return {
-        ...done.result,
-        ...done.unkept,
-        ...(done.secret !== undefined ? { secret: done.secret, shown_once: true } : {}),
-      };
     },
 
     /** An agent of the workspace by id or handle; an archived one by its id only (it has no handle in use). */

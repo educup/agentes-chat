@@ -1,7 +1,8 @@
 import { retryInSeconds } from "@agenteschat/adapters";
+import { referralsLinkSecret } from "@agenteschat/config";
 import {
   APP_SCOPES,
-  type AppsAreaDeps,
+  type AppsServices,
   appPrincipal,
   appsUrls,
   authenticateAppBearer,
@@ -32,12 +33,14 @@ import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { requestLimitIp } from "../http/client-ip";
 import { actionCardDeps } from "./app/actions";
+import { endpointNet } from "./app/agents";
 import { disconnectConnection } from "./app/connectors";
 import { customDepsOf } from "./app/connectors-custom";
-import { type AppDeps, hookConfig, routineConnectorDeps, routineHookDeps } from "./app/context";
+import { type AppDeps, hookConfig, keyTester, routineConnectorDeps, routineHookDeps } from "./app/context";
 import { integrationDepsOf } from "./app/integration-apps";
 import { mailDepsOf } from "./app/mail";
 import { pluginDepsOf } from "./app/plugins";
+import { skillDepsOf } from "./app/skills";
 import { vaultDepsOf } from "./app/vault";
 
 /**
@@ -337,17 +340,64 @@ function mcpHandler(deps: AppDeps, version: string) {
         rateLimiter: deps.adapters.rateLimiter,
         resolveHost: deps.extras?.resolveHost,
       },
-      areas: appsAreaDeps(deps),
+      services: appsServices(deps),
     },
     { version, maxBodyBytes: MCP_MAX_BODY },
   );
 }
 
-/** What the area tools call the engine with, built as each one's app route builds it. */
-function appsAreaDeps(deps: AppDeps): AppsAreaDeps {
+/** What the area tools reach beyond the database: what each app route passes the engine, built the same way. */
+function appsServices(deps: AppDeps): AppsServices {
+  const { db, config, adapters, extras } = deps;
+  const pubsub = adapters.pubsub;
+  const keyWrappers = [adapters.keyWrapper, ...adapters.legacyKeyWrappers];
+  const hub = extras?.sandbox?.machines?.hub ?? null;
+  const needs = <T>(value: T | undefined | null, what: string): T => {
+    if (!value) throw new Error(`${what} is not configured on this server`);
+    return value;
+  };
+  const referrals = referralsLinkSecret(config);
   const custom = customDepsOf(deps);
-  const { adapters, config } = deps;
   return {
+    secret: config.AGENTES_SECRET,
+    emailDelivers: adapters.email.delivers === true,
+    hostComputer: Boolean(config.HOST_COMPUTER_TOKEN),
+    routines: {
+      db,
+      pubsub,
+      context: extras?.context,
+      mail: adapters.mail,
+      hooks: hookConfig(config),
+      connectors: routineConnectorDeps(deps),
+    },
+    issueDeletion: { db, pubsub, hub, mail: adapters.mail },
+    search: { db, search: adapters.search, gateway: { embed: extras?.embed ?? (async () => null) } },
+    wiki: {
+      db,
+      pubsub,
+      search: { db, search: adapters.search, gateway: { embed: extras?.embed ?? (async () => null) } },
+    },
+    skills: () => skillDepsOf(deps),
+    artifacts: () => needs(extras?.artifacts, "artifacts"),
+    liveDeps: () => needs(extras?.liveDeps, "live files"),
+    live: () => needs(extras?.live, "live files"),
+    storage: () => needs(extras?.storage, "storage"),
+    hub,
+    vault: vaultDepsOf(deps),
+    databases: { db, keyWrappers, databases: adapters.databases, resolveHost: extras?.resolveHost },
+    proxies: { db, keyWrappers, pubsub, hub: hub ?? undefined, resolveHost: extras?.resolveHost },
+    platformBlobs: adapters.platformBlobs,
+    keyWrapper: adapters.keyWrapper,
+    keyWrappers,
+    keyCheck: async (userId) => {
+      const gateway = await keyTester(deps, userId);
+      return { fetch: extras?.http, net: endpointNet(deps), verify: gateway?.verifyKey, gateway };
+    },
+    billing:
+      config.BILLING_URL && config.BILLING_LINK_SECRET
+        ? { secret: config.BILLING_LINK_SECRET, baseUrl: config.BILLING_URL }
+        : null,
+    referrals: config.REFERRALS_URL && referrals ? { secret: referrals, baseUrl: config.REFERRALS_URL } : null,
     custom,
     catalog: {
       oauthApps: custom.oauthApps ?? {},
@@ -358,12 +408,10 @@ function appsAreaDeps(deps: AppDeps): AppsAreaDeps {
     composioCallsPerMonth: config.COMPOSIO_CALLS_PER_MONTH,
     disconnect: (userId, orgId, connectionId) => disconnectConnection(deps, custom, userId, orgId, connectionId),
     mail: mailDepsOf(deps),
-    vault: vaultDepsOf(deps),
     plugins: pluginDepsOf(deps),
     integrations: integrationDepsOf(deps),
     cards: actionCardDeps(deps),
-    sandbox: deps.extras?.sandbox ?? null,
-    keyWrappers: [adapters.keyWrapper, ...adapters.legacyKeyWrappers],
+    sandbox: extras?.sandbox ?? null,
   };
 }
 

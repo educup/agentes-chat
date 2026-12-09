@@ -9,3 +9,4 @@ export { routineTriggerOf } from "./routine-tools";
 export * from "./tools";
 export * from "./urls";
 export * from "./wiki-tools";
+export type { AppsServices } from "./writes";
