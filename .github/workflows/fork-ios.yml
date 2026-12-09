@@ -1,0 +1,128 @@
+name: EducUp Chat iOS
+
+on:
+  workflow_dispatch:
+    inputs:
+      testflight:
+        description: Upload the signed build to TestFlight
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.repository == 'educup/agentes-chat'
+    runs-on: ${{ vars.EDUCUP_IOS_RUNNER || 'macos-latest' }}
+    timeout-minutes: 90
+    env:
+      APP_ID: io.educup.chat
+      APP_DISPLAY_NAME: EducUp Chat
+      APP_PLATFORM: ios
+      APP_VARIANT: production
+      EAS_PROJECT_ID: ''
+      EXPO_PUBLIC_API_URL: https://chat.educup.io
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Select Xcode and install the watchOS platform
+        run: |
+          xcode=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+          sudo xcode-select -s "$xcode"
+          xcodebuild -version
+          if ! xcrun simctl list runtimes | grep -q '^watchOS'; then
+            xcodebuild -downloadPlatform watchOS
+          fi
+      - run: bun install --frozen-lockfile
+      - name: Check Apple signing credentials
+        id: signing
+        env:
+          TEAM_ID: ${{ secrets.EDUCUP_APPLE_TEAM_ID }}
+          KEY_ID: ${{ secrets.EDUCUP_ASC_API_KEY_ID }}
+          ISSUER_ID: ${{ secrets.EDUCUP_ASC_API_ISSUER_ID }}
+          KEY_P8: ${{ secrets.EDUCUP_ASC_API_KEY_P8 }}
+        run: |
+          if [[ -n "$TEAM_ID" && -n "$KEY_ID" && -n "$ISSUER_ID" && -n "$KEY_P8" ]]; then
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          else
+            echo '::notice::Apple signing credentials incomplete; building for the simulator without signing or uploading.'
+          fi
+      - name: Generate iOS and watchOS projects
+        working-directory: apps/mobile
+        env:
+          APPLE_TEAM_ID: ${{ steps.signing.outputs.ready == 'true' && secrets.EDUCUP_APPLE_TEAM_ID || '' }}
+          IOS_BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          bunx expo prebuild --platform ios --clean --no-install
+          cd ios
+          command -v pod >/dev/null || sudo gem install cocoapods --no-document
+          pod install
+      - name: Build for the simulator
+        if: steps.signing.outputs.ready != 'true'
+        working-directory: apps/mobile/ios
+        shell: bash
+        run: |
+          workspace=(*.xcworkspace)
+          scheme="${workspace[0]%.xcworkspace}"
+          xcodebuild build -workspace "${workspace[0]}" -scheme "$scheme" -configuration Release \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/educup-sim" \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
+            > "$RUNNER_TEMP/educup-sim.log" 2>&1 || { tail -200 "$RUNNER_TEMP/educup-sim.log"; exit 1; }
+          app=("$RUNNER_TEMP"/educup-sim/Build/Products/Release-iphonesimulator/*.app)
+          ditto -c -k --keepParent "${app[0]}" "$RUNNER_TEMP/EducUp-Chat-iOS-simulator.zip"
+      - name: Archive and export
+        if: steps.signing.outputs.ready == 'true'
+        working-directory: apps/mobile/ios
+        shell: bash
+        env:
+          TEAM_ID: ${{ secrets.EDUCUP_APPLE_TEAM_ID }}
+          KEY_ID: ${{ secrets.EDUCUP_ASC_API_KEY_ID }}
+          ISSUER_ID: ${{ secrets.EDUCUP_ASC_API_ISSUER_ID }}
+          KEY_P8: ${{ secrets.EDUCUP_ASC_API_KEY_P8 }}
+          TESTFLIGHT: ${{ inputs.testflight }}
+        run: |
+          umask 077
+          key="$RUNNER_TEMP/EducUpAuthKey.p8"
+          export_options="$RUNNER_TEMP/EducUpExportOptions.plist"
+          trap 'rm -f "$key" "$export_options"' EXIT
+          printf '%s\n' "$KEY_P8" > "$key"
+          unset KEY_P8
+          auth=(-allowProvisioningUpdates -authenticationKeyPath "$key" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID")
+          workspace=(*.xcworkspace)
+          scheme="${workspace[0]%.xcworkspace}"
+          xcodebuild archive -workspace "${workspace[0]}" -scheme "$scheme" -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/EducUp.xcarchive" "${auth[@]}" \
+            > "$RUNNER_TEMP/educup-archive.log" 2>&1 || { tail -200 "$RUNNER_TEMP/educup-archive.log"; exit 1; }
+
+          destination=export
+          if [[ "$TESTFLIGHT" == true ]]; then destination=upload; fi
+          cat > "$export_options" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>$destination</string>
+            <key>teamID</key><string>$TEAM_ID</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/EducUp.xcarchive" \
+            -exportOptionsPlist "$export_options" -exportPath "$RUNNER_TEMP/educup-export" "${auth[@]}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.signing.outputs.ready != 'true' || !inputs.testflight
+        with:
+          name: educup-ios-${{ github.run_number }}
+          path: |
+            ${{ runner.temp }}/EducUp-Chat-iOS-simulator.zip
+            ${{ runner.temp }}/educup-export/*.ipa
+          if-no-files-found: error
+          compression-level: 0

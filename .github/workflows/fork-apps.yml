@@ -1,0 +1,190 @@
+name: EducUp Chat installers
+
+on:
+  workflow_dispatch:
+    inputs:
+      desktop:
+        description: Desktop platforms to build
+        type: choice
+        options: [all, linux, macos, windows, none]
+        default: all
+      android:
+        description: Build Android APK and AAB
+        type: boolean
+        default: false
+      play_internal:
+        description: Upload a signed Android bundle as a Play internal draft
+        type: boolean
+        default: false
+  push:
+    tags: ['educup-v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: educup-installers-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  targets:
+    if: github.repository == 'educup/agentes-chat'
+    runs-on: ubuntu-latest
+    outputs:
+      desktop: ${{ steps.targets.outputs.desktop }}
+    steps:
+      - if: github.ref_type == 'tag'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - if: github.ref_type == 'tag'
+        name: Validate release tag
+        shell: bash
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^educup-v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/next
+      - id: targets
+        shell: bash
+        env:
+          DESKTOP: ${{ github.ref_type == 'tag' && 'all' || inputs.desktop }}
+        run: |
+          matrix='[
+            {"platform":"linux","runner":"ubuntu-22.04","arch":"amd64"},
+            {"platform":"macos","runner":"macos-latest","arch":"universal"},
+            {"platform":"windows","runner":"windows-latest","arch":"x64"}
+          ]'
+          echo "desktop=$(jq -c --arg platform "$DESKTOP" 'map(select($platform == "all" or .platform == $platform))' <<< "$matrix")" >> "$GITHUB_OUTPUT"
+
+  desktop-server:
+    needs: targets
+    if: needs.targets.outputs.desktop != '[]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - run: bun scripts/native-package.ts folders --out "$RUNNER_TEMP/native" --version desktop
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: desktop-server
+          path: |
+            ${{ runner.temp }}/native/agentes/desktop/server
+            ${{ runner.temp }}/native/agentes/desktop/web
+            ${{ runner.temp }}/native/agentes/desktop/licenses/npm
+          if-no-files-found: error
+          retention-days: 1
+
+  desktop:
+    needs: [targets, desktop-server]
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.targets.outputs.desktop) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - if: matrix.platform == 'linux'
+        name: Install Linux bundler dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
+            libxdo-dev libssl-dev patchelf file libfuse2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          targets: ${{ matrix.platform == 'macos' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+      - run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: desktop-server
+          path: apps/desktop/src-tauri/native
+      - name: Build installers
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          rm -rf apps/desktop/src-tauri/target/{release,universal-apple-darwin/release}/bundle
+          bash apps/desktop/scripts/build-educup.sh "$PLATFORM"
+      - name: Collect installers
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          version=$(jq -r .version apps/desktop/src-tauri/tauri.conf.json)
+          name="EducUp-Chat-$PLATFORM-$ARCH-$version"
+          bundle=apps/desktop/src-tauri/target/release/bundle
+          mkdir out
+          case "$PLATFORM" in
+            linux)
+              cp "$bundle"/deb/*.deb "out/$name.deb"
+              cp "$bundle"/appimage/*.AppImage "out/$name.AppImage"
+              ;;
+            windows) cp "$bundle"/nsis/*-setup.exe "out/$name-setup.exe" ;;
+            macos)
+              bundle=apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle
+              app="$bundle/macos/EducUp Chat.app"
+              codesign --verify --deep --strict "$app"
+              cp "$bundle"/dmg/*.dmg "out/$name.dmg"
+              ditto -c -k --keepParent "$app" "out/$name.zip"
+              ;;
+          esac
+          (cd out && for file in *; do shasum -a 256 "$file" > "$file.sha256"; done)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: educup-desktop-${{ matrix.platform }}
+          path: out/*
+          if-no-files-found: error
+          compression-level: 0
+
+  android:
+    needs: targets
+    if: github.ref_type == 'tag' || inputs.android
+    uses: ./.github/workflows/fork-android.yml
+    with:
+      play_internal: ${{ github.event_name == 'workflow_dispatch' && inputs.play_internal }}
+    secrets: inherit
+
+  release:
+    needs: [desktop, android]
+    if: github.ref_type == 'tag' && needs.desktop.result == 'success' && needs.android.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: educup-*
+          merge-multiple: true
+          path: out
+      - name: Publish installers and Android APK
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          rm -f out/*.aab
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" out/* --clobber
+          else
+            prerelease=()
+            if [[ "${GITHUB_REF_NAME#educup-v}" == *-* ]]; then prerelease=(--prerelease); fi
+            gh release create "$GITHUB_REF_NAME" out/* --verify-tag --generate-notes \
+              --title "EducUp Chat ${GITHUB_REF_NAME#educup-v}" "${prerelease[@]}"
+          fi

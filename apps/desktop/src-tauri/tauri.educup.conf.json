@@ -1,0 +1,19 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "EducUp Chat",
+  "identifier": "io.educup.chat.desktop",
+  "mainBinaryName": "educup-chat",
+  "build": {
+    "beforeBuildCommand": "bun run build --mode educup"
+  },
+  "plugins": {
+    "updater": null
+  },
+  "bundle": {
+    "shortDescription": "EducUp Chat",
+    "createUpdaterArtifacts": false,
+    "macOS": {
+      "hardenedRuntime": false
+    }
+  }
+}

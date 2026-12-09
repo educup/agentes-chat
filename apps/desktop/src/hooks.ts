@@ -13,6 +13,7 @@ import type { ServerWorkspaces } from "./control/server";
 import type { Home } from "./control/store";
 import {
   CHECK_EVERY_MS,
+  EDUCUP_RELEASES,
   type LatestRelease,
   latestUrl,
   parseLatest,
@@ -108,7 +109,7 @@ export function useUpdateCheck(auto: boolean): UpdateCheck {
   const os = info?.os ?? null;
 
   const check = useCallback(async (): Promise<UpdateState | null> => {
-    if (!version || !arch || !os) return null;
+    if (EDUCUP_RELEASES || !version || !arch || !os) return null;
     setChecking(true);
     setFailed(false);
     // A check that hasn't answered in 15 s failed. A timer, not `AbortSignal.timeout`, which macOS 11's WebKit lacks.
@@ -132,7 +133,7 @@ export function useUpdateCheck(auto: boolean): UpdateCheck {
   }, [version, arch, os]);
 
   useEffect(() => {
-    if (!auto || !version) return;
+    if (EDUCUP_RELEASES || !auto || !version) return;
     void check();
     const timer = setInterval(() => void check(), CHECK_EVERY_MS);
     return () => clearInterval(timer);

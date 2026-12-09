@@ -670,8 +670,9 @@ pub async fn first_run_sign_in(app: AppHandle, webview: tauri::Webview, method: 
         "email" => "/login".to_string(),
         _ => return Err("unknown sign-in".into()),
     };
-    servers::choose(&app, servers::CLOUD);
-    let url: Url = format!("{}{page}", servers::CLOUD).parse().map_err(|_| "not a URL")?;
+    let server = servers::default_server(&app);
+    servers::choose(&app, server);
+    let url: Url = format!("{server}{page}").parse().map_err(|_| "not a URL")?;
     main_window::show_url(&app, url)?;
     let seq = {
         let mut inner = lock(&app);

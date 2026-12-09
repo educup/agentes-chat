@@ -36,6 +36,8 @@ interface LinkOnScreen {
  * was put on screen; a new one is the first run shown again. `linkOnly`: the `link` route, a connect link's sheet
  * alone.
  */
+const DEFAULT_SERVER = import.meta.env.MODE === "educup" ? "https://chat.educup.io" : CLOUD_SERVER;
+
 export function FirstRun({
   mode,
   shownAt,
@@ -159,7 +161,7 @@ export function FirstRun({
     }
     void host
       .workspaces()
-      .then((list) => setCloudSignedIn(list.some((s) => s.server === CLOUD_SERVER && s.signedIn)))
+      .then((list) => setCloudSignedIn(list.some((s) => s.server === DEFAULT_SERVER && s.signedIn)))
       .catch(() => setCloudSignedIn(false));
     void host
       .servers()
@@ -319,7 +321,7 @@ export function FirstRun({
           canRunHere={canRunHere}
           found={discovery.found}
           ways={ways}
-          onCloud={(page) => void finish(CLOUD_SERVER, page)}
+          onCloud={(page) => void finish(DEFAULT_SERVER, page)}
           onHere={() => go("here")}
           onCompany={() => go("company")}
           onInstall={() => go("install")}

@@ -608,6 +608,9 @@ const UPDATE_PROGRESS_EVENT: &str = "update://progress";
 /// Err "cancelled": Cancel dropped the check or the download.
 #[tauri::command]
 async fn update_install(app: AppHandle) -> Result<bool, String> {
+    if app.config().identifier == servers::EDUCUP_IDENTIFIER {
+        return Ok(false);
+    }
     // Windows runs the installer and ends the app at once, and the installer can't replace the files of a
     // runner or a server still running: they stop first there (then the plugin's own cleanup, which this
     // replaces).
@@ -799,7 +802,6 @@ pub fn run() {
         // the site may not do, so the click did nothing. The main window routes those itself (`on_new_window`).
         .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
         .plugin(tauri_plugin_positioner::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Runners::default())
         .manage(PopoverClock(Mutex::new(None)))
         .manage(servers::Servers::default())
@@ -983,8 +985,14 @@ pub fn run() {
         }
         let _ = webview.reload();
     });
+    let context = tauri::generate_context!();
+    let builder = if context.config().identifier == servers::EDUCUP_IDENTIFIER {
+        builder
+    } else {
+        builder.plugin(tauri_plugin_updater::Builder::new().build())
+    };
     let app = builder
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building agentes.chat");
 
     app.run(|app, event| match event {
