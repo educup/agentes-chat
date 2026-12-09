@@ -427,6 +427,23 @@ describe("Composio client", () => {
     expect(String(refused)).toContain("Invalid id value");
   });
 
+  test("an oversized tool answer is cancelled before it is buffered", async () => {
+    let cancelled = false;
+    const body = new ReadableStream({
+      cancel: () => {
+        cancelled = true;
+      },
+    });
+    const fetch = (async () =>
+      new Response(body, {
+        headers: { "content-length": String(73 * 1024 * 1024) },
+      })) as unknown as typeof globalThis.fetch;
+    const client = createComposioClient({ apiKey: "k", fetch });
+    const account = { connectedAccountId: "ca_1", userId: "org_1", toolkit: "gmail" };
+    await expect(client.executeTool("GMAIL_FETCH_EMAILS", account, {})).rejects.toThrow("72 MiB");
+    expect(cancelled).toBe(true);
+  });
+
   test("an answer reaches us without the service's credentials, its page cursors kept", async () => {
     const pages = {
       data: [{ id: "101", name: "Acme Store", access_token: "fake-page-token", tasks: ["CREATE_CONTENT"] }],

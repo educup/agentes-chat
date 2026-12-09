@@ -52,7 +52,7 @@ import {
   type MailSummary,
   type OutgoingMail,
 } from "./mail";
-import { readCapped } from "./read-capped";
+import { CONNECTOR_RESPONSE_BYTES, readCapped } from "./read-capped";
 import { withoutTokens } from "./redact";
 import { verifyStandardWebhook } from "./standard-webhooks";
 
@@ -201,7 +201,9 @@ export function createComposioClient(options: ComposioClientOptions): ComposioCl
     }
     opts.answered?.();
     if (opts.allowNotFound && res.status === 404) return null;
-    const text = await res.text().catch(() => "");
+    const bytes = await readCapped(res, CONNECTOR_RESPONSE_BYTES).catch(() => new Uint8Array());
+    if (!bytes) throw new MailError(`Composio's response exceeds ${CONNECTOR_RESPONSE_BYTES / 1024 ** 2} MiB`, false);
+    const text = new TextDecoder().decode(bytes);
     let json: unknown = {};
     try {
       json = text ? JSON.parse(text) : {};
@@ -1114,6 +1116,7 @@ function outlookProvider(client: ComposioClient, account: ComposioAccount): Mail
 export async function composioFile(
   client: Pick<ComposioClient, "fetchFile">,
   data: unknown,
+  maxBytes?: number,
 ): Promise<{ data: Uint8Array; contentType?: string }> {
   const outer = unwrap(data);
   const candidates = [obj(outer.file), outer];
@@ -1122,14 +1125,18 @@ export async function composioFile(
       candidate.mimetype ?? candidate.mimeType ?? candidate.contentType ?? candidate.content_type,
     );
     const inline = str(candidate.contentBytes ?? candidate.content_bytes ?? candidate.base64 ?? candidate.data);
-    if (inline && !/^https?:\/\//i.test(inline)) return { data: decodeBase64(inline), contentType };
+    if (inline && !/^https?:\/\//i.test(inline)) {
+      if (maxBytes !== undefined && Buffer.byteLength(inline.replace(/\s+/g, ""), "base64") > maxBytes)
+        throw new FileTooLargeError(maxBytes);
+      return { data: decodeBase64(inline), contentType };
+    }
     const url = str(
       candidate.s3url ?? candidate.s3_url ?? candidate.url ?? candidate.download_url ?? candidate.downloadUrl,
     );
-    if (url) return { data: await client.fetchFile(url), contentType };
+    if (url) return { data: await client.fetchFile(url, maxBytes), contentType };
   }
   if (typeof outer.file === "string" && /^https:\/\//i.test(outer.file)) {
-    return { data: await client.fetchFile(outer.file) };
+    return { data: await client.fetchFile(outer.file, maxBytes) };
   }
   throw new MailError("Composio returned no attachment content", false);
 }

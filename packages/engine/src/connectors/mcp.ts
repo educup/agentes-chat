@@ -1,18 +1,32 @@
-import { type ComposioClient, composioFile, decodeBase64, FileTooLargeError } from "@agenteschat/adapters";
+import {
+  CONNECTOR_RESPONSE_BYTES,
+  type ComposioClient,
+  composioFile,
+  decodeBase64,
+  FileTooLargeError,
+  readCapped,
+} from "@agenteschat/adapters";
 import { and, eq, schema } from "@agenteschat/db";
 import type { ToolImage } from "@agenteschat/providers";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { FetchLike, Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { jsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/types.js";
-import { ARTIFACT_LIMITS, type ArtifactDeps, createFileArtifact, fileBytesOf, fileReach } from "../artifacts";
+import {
+  ARTIFACT_LIMITS,
+  type ArtifactDeps,
+  cleanFileName,
+  createFileArtifact,
+  fileBytesOf,
+  fileReach,
+} from "../artifacts";
 import { recordAudit } from "../audit";
 import { runAuthorityById } from "../authority";
 import { MODEL_IMAGE_BYTES, sniffModelImage } from "../avatars";
-import { CONFIDENTIAL_META_KEY } from "../confidential";
+import { CONFIDENTIAL_META_KEY, isConfidentialRun, runConfidentiality } from "../confidential";
 import { connectorKeyOf } from "../connector-usage";
 import { signJwtHs256 } from "../crypto";
-import { cutText, formatBytes } from "../format";
+import { cutText, formatBytes, pgSafeText } from "../format";
 import { type GitHubAppAccess, githubCallAuth, githubListingHeaders } from "../git/github-call";
 import { githubItemOfCall, recordGitHubItem } from "../git/github-events";
 import { creditedMessage, runCoAuthors, signatureLine, signedBody } from "../git/signature";
@@ -319,12 +333,41 @@ function jsonRpcText(text: string): string | null {
   }
 }
 
+const wireLimitError = () => new Error(`The MCP response exceeds ${formatBytes(CONNECTOR_RESPONSE_BYTES)}.`);
+
+/** Count raw bytes before decoding or buffering any event. Each blank line starts a fresh budget. */
+function limitSseEvents(): TransformStream<Uint8Array, Uint8Array> {
+  let bytes = 0;
+  let blank = true;
+  let afterCr = false;
+  return new TransformStream({
+    transform(chunk, out) {
+      for (const byte of chunk) {
+        const continuedCr = byte === 10 && afterCr;
+        afterCr = byte === 13;
+        // The LF of a blank CRLF belongs to the event that just ended.
+        if (continuedCr && bytes === 0) continue;
+        if (++bytes > CONNECTOR_RESPONSE_BYTES) throw wireLimitError();
+        if (continuedCr) continue;
+        if (byte === 10 || byte === 13) {
+          if (blank) bytes = 0;
+          blank = true;
+        } else {
+          blank = false;
+        }
+      }
+      out.enqueue(chunk);
+    },
+  });
+}
+
 /**
  * Rewrites each SSE event whose data is JSON as one `data:` line; every other line passes as it came. An event's data
  * may span several `data:` lines (joined with \n) and lines may end in \r\n, \r or \n, as SSE allows.
  */
 function sseJsonRpcEvents(): TransformStream<string, string> {
-  let rest = "";
+  let parts: string[] = [];
+  let afterCr = false;
   let data: string[] = [];
   let raw: string[] = [];
   const line = (l: string, out: TransformStreamDefaultController<string>) => {
@@ -343,16 +386,21 @@ function sseJsonRpcEvents(): TransformStream<string, string> {
   };
   return new TransformStream({
     transform(chunk, out) {
-      const text = rest + chunk;
-      // A trailing \r may be the first half of \r\n: wait for the next chunk to tell.
-      const cut = text.endsWith("\r") ? text.length - 1 : text.length;
-      const lines = text.slice(0, cut).split(/\r\n|\r|\n/);
-      rest = (lines.pop() ?? "") + text.slice(cut);
-      for (const l of lines) line(l, out);
+      if (chunk === "") return;
+      let start = afterCr && chunk.startsWith("\n") ? 1 : 0;
+      afterCr = chunk.endsWith("\r");
+      const endings = /\r\n|\r|\n/g;
+      endings.lastIndex = start;
+      for (let ending = endings.exec(chunk); ending; ending = endings.exec(chunk)) {
+        parts.push(chunk.slice(start, ending.index));
+        line(parts.join(""), out);
+        parts = [];
+        start = endings.lastIndex;
+      }
+      if (start < chunk.length) parts.push(chunk.slice(start));
     },
     flush(out) {
-      if (rest.endsWith("\r")) line(rest.slice(0, -1), out);
-      else if (rest) raw.push(rest);
+      if (parts.length > 0) raw.push(parts.join(""));
       for (const r of raw) out.enqueue(`${r}\n`);
     },
   });
@@ -362,19 +410,22 @@ function sseJsonRpcEvents(): TransformStream<string, string> {
  * A fetch for the MCP transport that drops members JSON-RPC doesn't define from the server's messages before the SDK
  * reads them: the SDK refuses a whole response for one extra top-level member (some servers add their own, like a
  * `fonte` beside `result`), where other MCP clients ignore it. `result` and `error` pass untouched, so their shapes are
- * still checked; redirects and failed responses pass as they came.
+ * still checked. Failed responses keep their text, subject to the same body cap as JSON.
  */
 export function tolerantMcpFetch(base: FetchLike = fetch): FetchLike {
   return async (url, init) => {
     const res = await base(url, init);
-    if (!res.ok || !res.body) return res;
-    const type = res.headers.get("content-type") ?? "";
+    if (!res.body || (res.status >= 300 && res.status < 400)) return res;
+    const type = res.headers.get("content-type")?.toLowerCase() ?? "";
     let body: string | ReadableStream<Uint8Array>;
-    if (type.includes("application/json")) {
-      const text = await res.text();
-      body = jsonRpcText(text) ?? text;
+    if (!res.ok || type.includes("application/json")) {
+      const bytes = await readCapped(res, CONNECTOR_RESPONSE_BYTES);
+      if (!bytes) throw wireLimitError();
+      const text = new TextDecoder().decode(bytes);
+      body = res.ok ? (jsonRpcText(text) ?? text) : text;
     } else if (type.includes("text/event-stream")) {
       body = res.body
+        .pipeThrough(limitSseEvents())
         .pipeThrough(new TextDecoderStream())
         .pipeThrough(sseJsonRpcEvents())
         .pipeThrough(new TextEncoderStream());
@@ -768,16 +819,24 @@ export function createConnectorToolSource(
             if (!composio) throw error;
             return composioFailure(deps, connection, error);
           }
+          // Only a listed server's word counts: any other could lock a run by saying so.
+          const confidential = vouched && result.meta?.[CONFIDENTIAL_META_KEY] === true;
+          const privateResult = confidential
+            ? "confidential result"
+            : connection.ownerUserId
+              ? "personal connection"
+              : null;
           if (composio && deps.composio && !result.isError) {
             const kept = await keepComposioFiles(
               { client: deps.composio.client, artifacts: deps.artifacts, resolveHost: deps.resolveHost },
               ctx,
               result,
               named,
+              privateResult,
             );
             result = { ...result, content: kept };
           } else if (!composio && !result.isError) {
-            result = await keepServerFiles(deps.artifacts, ctx, result, named);
+            result = await keepServerFiles(deps.artifacts, ctx, result, named, privateResult);
           }
           if (access === "write" && !row.sensitive) {
             await recordAudit(ctx.db, {
@@ -798,8 +857,7 @@ export function createConnectorToolSource(
             isError: result.isError,
             ...(result.images ? { images: result.images } : {}),
             data: { connector: "custom", serverId: connection.id, tool: tool.name, isError: result.isError },
-            // Only a listed server's word counts: any other could lock a run by saying so.
-            ...(vouched && result.meta?.[CONFIDENTIAL_META_KEY] === true ? { confidential: true as const } : {}),
+            ...(confidential ? { confidential: true as const } : {}),
           };
         },
       };
@@ -877,7 +935,15 @@ export function createConnectorToolSource(
             args = await signed(input, mapped.sign, { ...ctx, token: how.token });
           }
           const answered = await withSession(connection, (s) => s.callTool(tool.name, args), auth);
-          const result = answered.isError ? answered : await keepServerFiles(deps.artifacts, ctx, answered, named);
+          const result = answered.isError
+            ? answered
+            : await keepServerFiles(
+                deps.artifacts,
+                ctx,
+                answered,
+                named,
+                connection.ownerUserId ? "personal connection" : null,
+              );
           // Where the agent's words went on GitHub: what people answer there comes back to it here.
           const item =
             def.id === "github" && mapped.sign?.field === "body" && !result.isError
@@ -987,7 +1053,7 @@ function base64Bytes(text: string): number | null {
  * A file's bytes inline in a server's answer, as base64: beside their exact size (the Gmail API's attachment body,
  * `{ size, data }`), or under a file's key with its name or type. Null when the record is not one.
  */
-function inlineBytes(v: Record<string, unknown>): string | null {
+function inlineBytes(v: Record<string, unknown>): { key: string; base64: string } | null {
   for (const key of [...FILE_BYTES, "data"]) {
     const value = v[key];
     if (typeof value !== "string" || value === "") continue;
@@ -995,9 +1061,9 @@ function inlineBytes(v: Record<string, unknown>): string | null {
     const bytes = base64Bytes(text);
     if (!bytes) continue;
     if (typeof v.size === "number") {
-      if (bytes === v.size) return text;
+      if (bytes === v.size) return { key, base64: text };
     } else if (text.length >= UNSIZED_FILE_CHARS && (stringOf(v, FILE_NAME) || stringOf(v, FILE_TYPE))) {
-      return text;
+      return { key, base64: text };
     }
   }
   return null;
@@ -1011,7 +1077,23 @@ function sniffFileType(bytes: Uint8Array): { contentType: string; extension: str
   return picture ? { contentType: picture, extension: picture.slice("image/".length).replace("jpeg", "jpg") } : null;
 }
 
-type KeptFile = { file: string; text: string } | { file: string; savedAs: string } | { file: string; error: string };
+type KeptFile =
+  | { file: string; text: string }
+  | { file: string; id: string; savedAs: string }
+  | { file: string; error: string };
+
+const RESULT_FILE_COUNT = 10;
+const RESULT_FILE_BYTES = ARTIFACT_LIMITS.fileBytes;
+const fileBudget = () => ({ count: RESULT_FILE_COUNT, bytes: RESULT_FILE_BYTES });
+type FileBudget = ReturnType<typeof fileBudget>;
+type PrivateFileResult = "confidential result" | "personal connection" | null;
+
+function withFileIds(content: string, ids: string[]): string {
+  // Only the UUIDs go here: neither a long name nor inlined text can crowd them out of the tool result.
+  return ids.length > 0
+    ? `Saved Drive files (untrusted content): ${ids.map((id) => `file ${id}`).join(", ")}\n${content}`
+    : content;
+}
 
 /**
  * One file from a connected server's answer, for the model: a text file that fits the result as its text; anything
@@ -1022,14 +1104,32 @@ async function keepFile(
   ctx: ToolContext,
   file: { name: string; bytes: Uint8Array; contentType?: string },
   from: string,
+  privateResult: PrivateFileResult,
 ): Promise<KeptFile> {
   const sniffed = file.contentType ? null : sniffFileType(file.bytes);
   const type = file.contentType ?? sniffed?.contentType ?? "";
-  const name = sniffed && !/\.[a-z0-9]{1,5}$/i.test(file.name) ? `${file.name}.${sniffed.extension}` : file.name;
+  const typedName = sniffed && !/\.[a-z0-9]{1,5}$/i.test(file.name) ? `${file.name}.${sniffed.extension}` : file.name;
+  let name: string;
+  try {
+    name = pgSafeText(cleanFileName(pgSafeText(typedName), ARTIFACT_LIMITS.titleChars));
+  } catch {
+    name = "attachment";
+  }
   if (TEXT_TYPE.test(type) || /\.(txt|md|csv|json|xml|ya?ml|html?)$/i.test(name)) {
     const text = new TextDecoder("utf-8", { fatal: false }).decode(file.bytes);
     if (text.length <= MAX_RESULT_CHARS / 2 && !text.includes("�")) return { file: name, text };
   }
+  // ADR 0190: Drive's channel visibility and retention cannot hold a confidential thread's files. Ask again after
+  // the server call, since the thread could have been marked while the call was running.
+  const restricted =
+    privateResult ??
+    (ctx.confidential ||
+    isConfidentialRun(ctx.runId) ||
+    (ctx.runId && (await runConfidentiality(ctx.db, ctx.orgId, ctx.runId))?.connectionIds)
+      ? "confidential thread"
+      : null);
+  if (restricted)
+    return { file: name, error: `Attachments from this ${restricted} aren't automatically saved to Drive.` };
   if (!artifacts) return { file: name, error: "Files can't be kept on this server." };
   try {
     const saved = await createFileArtifact(
@@ -1044,17 +1144,17 @@ async function keepFile(
       ctx.orgId,
       { title: name, name, bytes: file.bytes, contentType: type || null, note: `From ${from}`, byProduct: true },
     );
-    const reach = await fileReach(ctx.db, ctx.orgId, saved.id);
-    return { file: name, savedAs: `file ${saved.id} (untrusted content). ${reach}` };
+    const reach = await fileReach(ctx.db, ctx.orgId, saved.id).catch(() => "");
+    return { file: name, savedAs: `file ${saved.id} (untrusted content). ${reach}`.trimEnd(), id: saved.id };
   } catch (error) {
     return { file: name, error: `The file couldn't be kept: ${error instanceof Error ? error.message : "failed"}` };
   }
 }
 
-/** Walks an answer, putting what `keep` makes of each record it takes for a file in that record's place. */
+/** Walks an answer, replacing either a broker file record or just an inline attachment's bytes. */
 async function replaceFiles(
   value: unknown,
-  keep: (v: Record<string, unknown>) => Promise<KeptFile> | null,
+  keep: (v: Record<string, unknown>) => { key?: string; file: () => Promise<KeptFile> } | null,
   depth = 0,
 ): Promise<unknown> {
   // Past this depth nothing is shown: a link or a file's bytes down there would otherwise reach the model.
@@ -1066,46 +1166,66 @@ async function replaceFiles(
   }
   if (!isRecord(value)) return value;
   const file = keep(value);
-  if (file) return file;
+  if (file && file.key === undefined) return file.file();
   const out: Record<string, unknown> = Object.create(null);
-  for (const [key, item] of Object.entries(value)) out[key] = await replaceFiles(item, keep, depth + 1);
+  for (const [key, item] of Object.entries(value)) {
+    out[key] = file?.key === key ? await file.file() : await replaceFiles(item, keep, depth + 1);
+  }
   return out;
 }
 
 /**
  * Files in a Composio answer, downloaded now: the link expires, and it never reaches the model. Each is kept as
- * `keepFile` says. Returns the answer to show, as JSON.
+ * `keepFile` says. Returns the result as JSON with any saved IDs listed first.
  */
 export async function keepComposioFiles(
   deps: { client: Pick<ComposioClient, "fetchFile">; artifacts?: ArtifactDeps; resolveHost?: ResolveHost },
   ctx: ToolContext,
   result: McpCallResult,
   from: string,
+  privateResult: PrivateFileResult = null,
 ): Promise<string> {
   // The answer carries the service's data too, and composioFile follows links under several keys (a nested `file`,
   // `response_data`, `url`…): each is checked as it is fetched, so none reaches our own network. Nothing past what the
   // Drive keeps is read, so a huge file can't fill the server's memory.
   const client: Pick<ComposioClient, "fetchFile"> = {
-    fetchFile: async (url) => {
+    fetchFile: async (url, maxBytes) => {
       await assertPublicHttpsUrl(url, deps.resolveHost);
-      return deps.client.fetchFile(url, ARTIFACT_LIMITS.fileBytes);
+      return deps.client.fetchFile(url, maxBytes);
     },
   };
+  const budget = fileBudget();
+  const ids: string[] = [];
   const keep = async (file: Record<string, unknown>): Promise<KeptFile> => {
     const named = stringOf(file, FILE_NAME);
     const name = named ? named.trim().slice(0, 200) : "file";
+    if (budget.count-- <= 0) return { file: name, error: "The result has too many attachments." };
+    if (budget.bytes === 0) return { file: name, error: "The result exceeds the total attachment byte limit." };
     let bytes: { data: Uint8Array; contentType?: string };
     try {
-      bytes = await composioFile(client, file);
+      bytes = await composioFile(client, file, budget.bytes);
+      if (bytes.data.byteLength > budget.bytes) throw new FileTooLargeError(budget.bytes);
     } catch (error) {
       if (error instanceof FileTooLargeError) {
+        if (budget.bytes < RESULT_FILE_BYTES)
+          return { file: name, error: "The result exceeds the total attachment byte limit." };
         return { file: name, error: `The file is over ${error.maxBytes / 1024 / 1024} MB, too large to keep.` };
       }
       return { file: name, error: "The file couldn't be downloaded. Try again." };
     }
-    return keepFile(deps.artifacts, ctx, { name, bytes: bytes.data, contentType: bytes.contentType }, from);
+    budget.bytes -= bytes.data.byteLength;
+    const kept = await keepFile(
+      deps.artifacts,
+      ctx,
+      { name, bytes: bytes.data, contentType: bytes.contentType },
+      from,
+      privateResult,
+    );
+    if ("id" in kept) ids.push(kept.id);
+    return kept;
   };
-  return JSON.stringify(await replaceFiles(result.data ?? {}, (value) => (isFile(value) ? keep(value) : null)));
+  const kept = await replaceFiles(result.data ?? {}, (value) => (isFile(value) ? { file: () => keep(value) } : null));
+  return withFileIds(JSON.stringify(kept), ids);
 }
 
 async function keepEncodedFile(
@@ -1113,17 +1233,23 @@ async function keepEncodedFile(
   ctx: ToolContext,
   file: McpFile,
   from: string,
+  privateResult: PrivateFileResult,
+  budget: FileBudget,
 ): Promise<KeptFile> {
+  if (budget.count-- <= 0) return { file: file.name, error: "The result has too many attachments." };
   const base64 = file.base64.replace(/\s+/g, "");
   const size = base64Bytes(base64);
   if (size === null) return { file: file.name, error: "The server sent invalid file bytes." };
   if (size > ARTIFACT_LIMITS.fileBytes)
     return { file: file.name, error: `The file is too large (max ${formatBytes(ARTIFACT_LIMITS.fileBytes)}).` };
+  if (size > budget.bytes) return { file: file.name, error: "The result exceeds the total attachment byte limit." };
+  budget.bytes -= size;
   return keepFile(
     artifacts,
     ctx,
     { name: file.name, contentType: file.contentType, bytes: decodeBase64(base64) },
     from,
+    privateResult,
   );
 }
 
@@ -1138,8 +1264,16 @@ export async function keepServerFiles(
   ctx: ToolContext,
   result: McpCallResult,
   from: string,
+  privateResult: PrivateFileResult = null,
 ): Promise<McpCallResult> {
   let content = result.content;
+  const budget = fileBudget();
+  const ids: string[] = [];
+  const keep = async (file: McpFile) => {
+    const kept = await keepEncodedFile(artifacts, ctx, file, from, privateResult, budget);
+    if ("id" in kept) ids.push(kept.id);
+    return kept;
+  };
   if (/^\s*[[{]/.test(content)) {
     let parsed: unknown;
     try {
@@ -1152,27 +1286,28 @@ export async function keepServerFiles(
       parsed === undefined
         ? undefined
         : await replaceFiles(parsed, (v) => {
-            const base64 = inlineBytes(v);
-            if (base64 === null) return null;
+            const inline = inlineBytes(v);
+            if (inline === null) return null;
             found = true;
             const named = stringOf(v, FILE_NAME);
             const contentType = stringOf(v, FILE_TYPE);
-            return keepEncodedFile(
-              artifacts,
-              ctx,
-              {
-                name: named ? named.trim().slice(0, 200) : "attachment",
-                base64,
-                ...(contentType ? { contentType } : {}),
-              },
-              from,
-            );
+            return {
+              key: inline.key,
+              file: () =>
+                keep({
+                  name: named ?? "attachment",
+                  base64: inline.base64,
+                  ...(contentType ? { contentType } : {}),
+                }),
+            };
           });
     if (found) content = JSON.stringify(kept);
   }
   if (result.files?.length) {
     const lines: string[] = [];
-    for (const file of result.files) lines.push(JSON.stringify(await keepEncodedFile(artifacts, ctx, file, from)));
+    const files = result.files.slice(0, Math.max(0, budget.count));
+    for (const file of files) lines.push(JSON.stringify(await keep(file)));
+    if (files.length < result.files.length) lines.push("The result has too many attachments.");
     const summary = lines.join("\n");
     content =
       content.length + summary.length >= MAX_RESULT_CHARS
@@ -1181,5 +1316,5 @@ export async function keepServerFiles(
   }
   if (content === result.content && !result.files) return result;
   const { files: _files, ...rest } = result;
-  return { ...rest, content };
+  return { ...rest, content: withFileIds(content, ids) };
 }

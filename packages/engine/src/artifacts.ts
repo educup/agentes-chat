@@ -692,14 +692,13 @@ export function fileContentType(name: string, given?: string | null): string {
 }
 
 /** The original file name, cleaned: no folders, no control characters, at most 255 characters (extension kept). */
-export function cleanFileName(raw: string): string {
+export function cleanFileName(raw: string, max: number = ARTIFACT_LIMITS.fileNameChars): string {
   const base = (raw.split(/[\\/]/).at(-1) ?? "")
     // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping them is the point
     .replace(/[\u0000-\u001f\u007f"]/g, "")
     .trim();
   if (!base || base === "." || base === "..")
     throw new ValidationError("the file needs a name", "artifact.file_name_required");
-  const max = ARTIFACT_LIMITS.fileNameChars;
   if (base.length <= max) return base;
   const ext = extensionOf(base);
   return ext && ext.length < 20 ? `${base.slice(0, max - ext.length - 1)}.${ext}` : base.slice(0, max);

@@ -99,6 +99,51 @@ describe("MCP servers that add their own members to JSON-RPC", () => {
   });
 });
 
+describe("MCP response limits", () => {
+  for (const kind of ["JSON body", "SSE line", "multiline SSE event"] as const) {
+    test(`stops reading an oversized ${kind} without waiting for EOF`, async () => {
+      const json = kind === "JSON body";
+      const multiline = kind === "multiline SSE event";
+      const text = "é".repeat(512 * 1024);
+      const chunk = new TextEncoder().encode(multiline ? `data: ${text}\n` : text);
+      let pulled = 0;
+      let cancelled = false;
+      const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          if (++pulled <= 80) controller.enqueue(chunk);
+          else controller.close();
+        },
+        cancel() {
+          cancelled = true;
+        },
+      });
+      const fetch = tolerantMcpFetch(
+        async () =>
+          new Response(body, { headers: { "content-type": json ? "application/json" : "text/event-stream" } }),
+      );
+      await expect(fetch(SERVER).then((response) => response.text())).rejects.toThrow("72.0 MB");
+      expect(pulled).toBeLessThan(80);
+      expect(cancelled).toBe(true);
+    });
+  }
+
+  test("a CRLF split across chunks keeps separate SSE events separate", async () => {
+    const encoder = new TextEncoder();
+    const chunks = ["data: first\r", "\n\r", "\ndata: second\r", "\n\r\n"];
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const chunk of chunks) controller.enqueue(encoder.encode(chunk));
+        controller.close();
+      },
+    });
+    const fetch = tolerantMcpFetch(
+      async () => new Response(body, { headers: { "content-type": "text/event-stream" } }),
+    );
+    const response = await fetch(SERVER);
+    expect(await response.text()).toBe("data: first\n\ndata: second\n\n");
+  });
+});
+
 let f: Fixture | undefined;
 afterEach(async () => {
   await f?.close();
