@@ -5549,7 +5549,10 @@ async function executeRunInner(
       orgId: run.orgId,
       kind: "agent_run.execute",
       payload: { runId: run.id, wait: waitId },
-      usageDeadline: budget && t.fallback ? {} : { source: timing.source, resetKey },
+      usageDeadline:
+        budget && t.fallback
+          ? { protected: true }
+          : { protected: publicResetsAt === null, source: timing.source, resetKey },
       dedupeKey: `agent_run.execute:${run.id}:usage:${waitId}`,
       runAt,
       maxAttempts: 4,
@@ -5560,6 +5563,7 @@ async function executeRunInner(
       const base = known ? at : now + LINE_SAFETY_MS;
       await retimeLine(
         db,
+        run.orgId,
         line.behind,
         (i) => new Date(base + RESUME_AFTER_MS + RESUME_GAP_MS * (line.place + 1 + i)),
         resetsAt ? { at: resetsAt, key: resetKey } : undefined,

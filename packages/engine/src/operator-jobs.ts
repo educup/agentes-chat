@@ -81,7 +81,10 @@ export async function jobOf(
   const [, runId, cause] = job.kind === RUN_JOB && dedupe ? dedupe.split(":") : [];
   const deadlineSource = usageDeadline?.source;
   const deadline =
-    usageTimer && job.orgId && (deadlineSource === "budget" || deadlineSource === "plan")
+    usageTimer &&
+    job.orgId &&
+    usageDeadline?.protected === false &&
+    (deadlineSource === "budget" || deadlineSource === "plan")
       ? await publicReset(db, job.orgId, {
           source: deadlineSource,
           resetsAt: job.nextAttemptAt.toISOString(),

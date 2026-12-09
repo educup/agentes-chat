@@ -153,6 +153,7 @@ export async function usageWaitPlace(
  */
 export async function retimeLine(
   db: Executor,
+  orgId: string,
   runIds: string[],
   at: (i: number) => Date,
   reset?: { at: string; key?: string },
@@ -161,7 +162,9 @@ export async function retimeLine(
   const { agentRuns, outbox } = schema;
   const times = runIds.map((_, i) => at(i).toISOString());
   const line = sql`unnest(${`{${runIds.join(",")}}`}::text[], ${`{${times.join(",")}}`}::text[]) as v(run_id, at)`;
-  const deadline = reset ? { source: reset.key ? "plan" : "budget", resetKey: reset.key } : {};
+  const source = reset?.key ? "plan" : "budget";
+  const publicDate = reset ? await publicReset(db, orgId, { source, resetsAt: reset.at, resetKey: reset.key }) : null;
+  const deadline = reset ? { protected: publicDate === null, source, resetKey: reset.key } : { protected: true };
   await db.execute(sql`update ${outbox} o set next_attempt_at = v.at::timestamptz,
     usage_deadline = ${JSON.stringify(deadline)}::jsonb
     from ${line}

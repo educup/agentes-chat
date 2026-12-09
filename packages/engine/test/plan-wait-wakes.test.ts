@@ -179,7 +179,7 @@ test("a line retimed to its plan's reset keeps a run's wake for its agent's new 
   const [woken] = await switchedWakes(fx, parked);
   const reset = new Date(Date.now() + 4 * 24 * 3600_000);
   const resetKey = usageWaitKey({ code: "plan_limit", machineId, kind: "claude_code", accountId: BIAS });
-  await retimeLine(fx.db, [parked], () => reset, { at: reset.toISOString(), key: resetKey });
+  await retimeLine(fx.db, fx.org.id, [parked], () => reset, { at: reset.toISOString(), key: resetKey });
   const jobs = await fx.db.select().from(schema.outbox);
   const timer = jobs.find((j) => j.dedupeKey === `agent_run.execute:${parked}:usage:${waitId}`);
   expect(timer?.nextAttemptAt.getTime()).toBe(reset.getTime());
@@ -189,7 +189,7 @@ test("a line retimed to its plan's reset keeps a run's wake for its agent's new 
     return row?.transcript as { waitingForBrain?: Record<string, unknown> } | null | undefined;
   };
   expect((await waiting())?.waitingForBrain).toMatchObject({ resetsAt: reset.toISOString(), resetKey });
-  await retimeLine(fx.db, [parked], () => reset);
+  await retimeLine(fx.db, fx.org.id, [parked], () => reset);
   expect((await waiting())?.waitingForBrain).not.toHaveProperty("resetKey");
   expect((await waiting())?.waitingForBrain).not.toHaveProperty("resetsAt");
 });

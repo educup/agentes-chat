@@ -670,7 +670,7 @@ provePrivacy(import.meta.path)(
       });
     }
     const scheduled = new Date(Date.parse(protectedReset) + RESUME_AFTER_MS);
-    await retimeLine(fx.db, [run.id], () => scheduled, {
+    await retimeLine(fx.db, fx.org.id, [run.id], () => scheduled, {
       at: protectedReset,
       key: `plan:${machineId}:claude_code:${WALTER_ALL}`,
     });
@@ -698,6 +698,15 @@ provePrivacy(import.meta.path)(
     }
     const ownerQueue = await usageQueue(fx.db, walter.id, fx.org.id, fx.agent.id);
     compare(ownerQueue, { trace, page, legacy, afterCleanup, afterPage }, protectedReset);
+
+    // A recorded restricted deadline stays hidden even when the later quota policy has no personal agent to find.
+    await fx.db
+      .delete(schema.agents)
+      .where(and(eq(schema.agents.orgId, fx.org.id), eq(schema.agents.handle, "personal-account")));
+    const afterRemoval = await operatorRunTrace(fx.db, run.id, { limit: 20, secret: "fixture" });
+    for (const job of wakes) {
+      expect(afterRemoval?.jobs.find((entry) => entry.id === job.id)?.nextAttemptAt).toBeNull();
+    }
   },
 );
 

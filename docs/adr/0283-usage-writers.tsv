@@ -107,6 +107,7 @@ usage-pause.ts#lineHeadLooks resetsAt	db892cbf4d21	Scheduler reads the current w
 usage-pause.ts#overrideUsagePause resetsAt	d7381b8f7305	The retry uses the raw date internally. The audit date passes through publicReset.
 usage-pause.ts#overrideUsagePause usagePause	01260734a023	The retry uses the raw date internally. The audit date passes through publicReset.
 usage-pause.ts#planReading resetsAt	6c53fe15aaa2	Internal binding-window data guides whether to pause long work.
+usage-pause.ts#retimeLine resetsAt	f1c5cf806fed	The retimed date enters publicReset to decide the job's durable protection.
 usage-pause.ts#retimeLine resetsAt	f1c5cf806fed	Updates raw timer and transcript internally while carrying the source account.
 usage-pause.ts#retimeLine waitingForBrain	312532a039dc	Updates raw timer and transcript internally while carrying the source account.
 usage-pause.ts#usageNoteHandOn usageWait	5711591e89aa	Transfers note ownership without changing its projected date.
