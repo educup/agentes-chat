@@ -106,12 +106,15 @@ distro=$(cat /mnt/seed/distro)
 # A first boot's own package runs may hold the lock for a while.
 apt="apt-get -qq -o DPkg::Lock::Timeout=300"
 $apt update
-# A mirror can briefly list a package version its pool no longer serves (404):
-# refresh the lists and try again before giving up.
+# security.ubuntu.com can list a package version its pool no longer serves
+# (404) for hours. Retry from archive.ubuntu.com, which carries the same
+# pockets, after refreshing the lists.
 apt_install() {
   for try in 1 2 3; do
     $apt install "$@" && return 0
     [ "$try" = 3 ] && return 1
+    sed -i 's#http://security.ubuntu.com/ubuntu#http://archive.ubuntu.com/ubuntu#g' \
+      /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list 2>/dev/null || true
     sleep 20
     $apt update
   done
