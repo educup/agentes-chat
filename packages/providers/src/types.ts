@@ -293,7 +293,7 @@ export interface PartialUsage {
   cacheWriteTokens: number;
   /** Of `cacheWriteTokens`, those written to the 1-hour cache. */
   cacheWriteLongTokens?: number;
-  /** Output tokens reported by the provider so far, or null when it reported none. */
+  /** Output tokens reported or estimated by the adapter so far, or null to estimate from output characters. */
   outputTokens: number | null;
   /** Characters of output received (text and tool input), for a local estimate. */
   outputChars: number;

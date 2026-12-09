@@ -19842,6 +19842,7 @@
     "workspaceIdPlaceholder": "Optioneel",
     "keyValue": "API-sleutel",
     "keyInvalid": "Plak de API-sleutel (minstens 8 tekens).",
+    "vercelModelRequired": "Kies een specifiek model als je een sleutel voor Vercel AI Gateway gebruikt.",
     "vercelRoutingInvalid": "Controleer het routeringsbeleid van Vercel AI Gateway.",
     "keyRefused": "De provider accepteerde deze sleutel niet.",
     "keyNoCredit": "{{provider}} zegt dat deze sleutel geen tegoed heeft. Voeg daar tegoed toe en sla hem opnieuw op. Er is niets opgeslagen.",

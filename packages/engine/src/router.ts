@@ -606,7 +606,7 @@ export async function smallModelFor(
     if (keys.has("openrouter")) await ensureOpenRouterModels();
     // Its own model only while it can be priced: one OpenRouter no longer lists (or before its list) is passed over.
     if (settings?.model && isKnownModel(settings.model) && (await reachable(settings.model))) return settings.model;
-    for (const provider of new Set([await orgModelProvider(deps.db, orgId, "system"), ...SMALL_MODEL_ORDER])) {
+    for (const provider of new Set([await orgModelProvider(deps.db, orgId), ...SMALL_MODEL_ORDER])) {
       const model = pick(provider);
       if (keys.has(provider) && (await reachable(model))) return model;
     }
@@ -633,7 +633,7 @@ export async function orgKeyProviders(db: Executor, orgId: string): Promise<Set<
  * Claude (another key).
  */
 export async function cheapModelForOrg(db: Database, orgId: string, perProvider: Record<string, string>) {
-  const provider = await orgModelProvider(db, orgId, "system");
+  const provider = await orgModelProvider(db, orgId);
   if (provider === "openrouter") await ensureOpenRouterModels();
   const model = perProvider[provider] ?? cheapModelOf(provider);
   if (model) return model;
@@ -641,41 +641,31 @@ export async function cheapModelForOrg(db: Database, orgId: string, perProvider:
   return perProvider.anthropic ?? "claude-haiku-5-5";
 }
 
-/**
- * The provider of an organization's own model calls: its default key's, else
- * its newest key's, else Anthropic (the platform key). Also the line an agent
- * on "Automático" without a key of its own picks from. Cached with the org's
- * default keys (`invalidateDefaults` drops both on any key or settings change).
- */
-export async function orgModelProvider(
-  db: Executor,
-  orgId: string,
-  purpose: "agent" | "system" = "agent",
-): Promise<string> {
-  const cacheKey = purpose === "system" ? "@system-provider" : "@provider";
-  return (await caches.credentials.getOrLoad(`${orgId}:default:${cacheKey}`, async () => {
-    // A Vercel credential can run agents and explicit calls. System-task defaults are phase 2b (ADR 0285).
-    const eligible = and(
-      isNull(schema.providerCredentials.revokedAt),
-      purpose === "system" ? ne(schema.providerCredentials.provider, "vercel") : undefined,
-    );
+/** The workspace's default or newest key eligible for automatic models and system tasks. */
+export async function orgModelKey(db: Executor, orgId: string) {
+  return (await caches.credentials.getOrLoad(`${orgId}:default:@model-key`, async () => {
+    const { id, provider, revokedAt } = schema.providerCredentials;
+    // Vercel requires an explicitly chosen model until ADR 0285 phase 2b defines its defaults.
+    const eligible = and(isNull(revokedAt), ne(provider, "vercel"));
     const [settings] = await db
-      .select({ provider: schema.providerCredentials.provider })
+      .select({ id, provider })
       .from(organizationSettings)
-      .innerJoin(
-        schema.providerCredentials,
-        eq(schema.providerCredentials.id, organizationSettings.defaultCredentialId),
-      )
+      .innerJoin(schema.providerCredentials, eq(id, organizationSettings.defaultCredentialId))
       .where(and(eq(organizationSettings.orgId, orgId), eligible));
-    if (settings?.provider) return settings.provider;
+    if (settings) return settings;
     const [newest] = await db
-      .select({ provider: schema.providerCredentials.provider })
+      .select({ id, provider })
       .from(schema.providerCredentials)
       .where(and(eq(schema.providerCredentials.orgId, orgId), eligible))
       .orderBy(desc(schema.providerCredentials.createdAt))
       .limit(1);
-    return newest?.provider ?? "anthropic";
-  })) as string;
+    return newest ?? null;
+  })) as { id: string; provider: string } | null;
+}
+
+/** The organization's automatic model provider, falling back to the Anthropic platform line. */
+export async function orgModelProvider(db: Executor, orgId: string): Promise<string> {
+  return (await orgModelKey(db, orgId))?.provider ?? "anthropic";
 }
 
 /** What each step of the chain can use for an organization now, for `ai-status` (the chain runs only on a message). */

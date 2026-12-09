@@ -20981,6 +20981,7 @@
     "workspaceIdPlaceholder": "Необязательно",
     "keyValue": "API-ключ",
     "keyInvalid": "Вставьте API-ключ (не меньше 8 символов).",
+    "vercelModelRequired": "При использовании ключа Vercel AI Gateway выберите конкретную модель.",
     "vercelRoutingInvalid": "Проверьте маршрутизацию Vercel AI Gateway.",
     "keyRefused": "Провайдер не принял этот ключ.",
     "keyNoCredit": "{{provider}} сообщает, что на этом ключе нет средств. Пополните счет там и сохраните ключ снова. Ничего не сохранено.",

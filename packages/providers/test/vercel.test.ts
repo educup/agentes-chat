@@ -16,6 +16,7 @@ import {
   VERCEL_CATALOG_MAX_BYTES,
   VERCEL_PRICES_MAX_AGE_MS,
 } from "../src";
+import { VERCEL_UNKNOWN_MODEL } from "../src/vercel";
 import { checkedVercelFetch, fakeVercelChat, fakeVercelEndpoints, loopbackVercel } from "./fixtures/vercel-gateway";
 import { sse } from "./scripted";
 
@@ -150,6 +151,35 @@ function fakeGateway() {
   });
   return { transport, close, requests };
 }
+
+test("an out-of-chain canonical model overrides the primary named in the response", async () => {
+  const apiKey = "fake-vercel-key";
+  const { transport, close } = loopbackVercel(apiKey, (path) => {
+    if (path.endsWith("/endpoints")) return fakeVercelEndpoints(path.slice(11, -10));
+    return fakeVercelChat([
+      textChunk(gpt),
+      {
+        choices: [],
+        usage: { prompt_tokens: 50, completion_tokens: 3 },
+        provider_metadata: { gateway: { routing: { canonicalSlug: "anthropic/not-in-the-reserved-chain" } } },
+      },
+    ]);
+  });
+  setVercelModels(parseVercelModels(catalog));
+  enableVercelModels(transport);
+  try {
+    const result = await createVercelProvider({ fetch: transport }).stream(
+      { model: `vercel:${gpt}`, system: "s", messages: [{ role: "user", content: "hi" }], maxTokens: 100 },
+      { apiKey, gateway: { models: { [gpt]: { only: ["openai", "anthropic"], fallbacks: [claude] } } }, onDelta() {} },
+    );
+    expect(result).toMatchObject({
+      model: VERCEL_UNKNOWN_MODEL,
+      usage: { inputTokens: 50, outputTokens: 3 },
+    });
+  } finally {
+    await close();
+  }
+});
 
 test("every outgoing Gateway request omits reporting, with images, routing and usage over both protocols", async () => {
   const { transport, close, requests } = fakeGateway();
@@ -387,7 +417,11 @@ test("Bun curl logging stays off and only protocol headers reach the wire", asyn
         stderr: "pipe",
       },
     );
-    const [code, stdout, stderr] = await Promise.all([child.exited, child.stdout.text(), child.stderr.text()]);
+    const [code, stdout, stderr] = await Promise.all([
+      child.exited,
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+    ]);
     expect(code).toBe(0);
     expect(stdout + stderr).toBe("");
     expect(seen.map(({ path }) => path)).toEqual([

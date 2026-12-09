@@ -21037,6 +21037,7 @@
     "workspaceIdPlaceholder": "Opcjonalnie",
     "keyValue": "Klucz API",
     "keyInvalid": "Wklej klucz API (co najmniej 8 znaków).",
+    "vercelModelRequired": "Wybierz konkretny model, gdy korzystasz z klucza Vercel AI Gateway.",
     "vercelRoutingInvalid": "Sprawdź zasady routingu w Vercel AI Gateway.",
     "keyRefused": "Dostawca nie zaakceptował tego klucza.",
     "keyNoCredit": "{{provider}} informuje, że ten klucz nie ma środków. Doładuj je tam i zapisz klucz ponownie. Nic nie zapisano.",
