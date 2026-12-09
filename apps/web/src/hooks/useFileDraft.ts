@@ -1,7 +1,7 @@
 import type { ArtifactRef } from "@agenteschat/client";
 import type { IconName } from "@agenteschat/ui";
 import { useCallback, useSyncExternalStore } from "react";
-import { objectUrls } from "@/components/artifacts/FileView";
+import { objectUrls } from "@/lib/object-urls";
 export interface PendingFile {
   key: string;
   name: string;
