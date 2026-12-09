@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { MACHINE_PROTOCOL_VERSION } from "@agenteschat/adapters";
-import { and, eq, inArray, schema, sql } from "@agenteschat/db";
+import { and, countQueries, eq, inArray, schema, sql } from "@agenteschat/db";
 import {
   COMPUTER_BACK_JOB,
   COMPUTER_DOWN_JOB,
@@ -24,7 +24,7 @@ import {
   setNoticePref,
   sweepConnectedComputerOutages,
 } from "../src";
-import { addMember, type Fixture, setup } from "./fixtures";
+import { addMember, type Fixture, SECRET, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
 
 /** "Computer down" and "back" (ADR 0241): who hears it, when, only in the inbox, and never for a computer away by plan. */
@@ -295,8 +295,13 @@ describe("computer down", () => {
       status: "waiting_input",
       waitingMachineId: machineId,
     });
+    const routineDeps = {
+      db: f.db,
+      pubsub: f.pubsub,
+      hooks: { publicUrl: "https://agentes.test", secret: SECRET },
+    };
     for (const agentId of [f.agent.id, shared.id]) {
-      const routine = await createRoutine({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, {
+      const routine = await createRoutine(routineDeps, f.owner.id, f.org.id, {
         name: "Runner hook",
         agentId,
         prompt: "Check the request.",
@@ -320,7 +325,8 @@ describe("computer down", () => {
       [f.owner.id, [2, 2]],
       [pairer.id, [1, 1]],
     ]);
-    await noticeComputerDown(deps(HOUR), machineId);
+    const { queries } = await countQueries(() => noticeComputerDown({ ...deps(HOUR), pubsub: undefined }, machineId));
+    expect(queries).toBeLessThanOrEqual(17);
     expect(await totals("computer_down")).toEqual(expected);
     await reconnect(HOUR + MIN, machineId);
     await f.db
