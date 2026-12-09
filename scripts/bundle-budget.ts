@@ -35,9 +35,9 @@ export const BUDGET = {
    * its conversations, phones and terminals' caps, and its milestones in the chat, ADR 0215 §15–§19; 375: plugins, their
    * store entries, each one's steps and Settings' group, ADR 0280; 376: an agent's own image, its dialog and what an
    * export left out, ADR 0282, and with it external agents' settings and the consent page's "Connect as"
-   * choice, ADR 0281, together on EducUp's next).
+   * choice, ADR 0281, together on EducUp's next); 377: the Jev card's gateway settings and errors (ADR 0285).
    */
-  locale: 376,
+  locale: 377,
 } as const;
 
 const kib = (bytes: number) => Math.round(bytes / 1024);
