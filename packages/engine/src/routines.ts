@@ -748,9 +748,13 @@ function runView(run: RunRow, details: RunDetails, detailed: boolean): RoutineRu
   const failure = detailed && status === "failed" ? providerFailure(agentRun?.error) : null;
   const cause = failure?.errorParams?.provider ? failure : null;
   // A CLI's failure names its program and gives a safe reason to the same readers.
-  const cli = detailed && status === "failed" && !cause ? cliFailureParams(agentRun?.error, run.code) : null;
+  const cli = detailed && status === "failed" && !cause ? cliFailureParams(agentRun?.error, run.code, run.brain) : null;
   // Older rows kept the brain's own code (`claude_failed`), which the apps have no words for.
-  const ownCode = status === "failed" && (cli || (run.code && isCliFailure(run.code))) ? "cli_failed" : run.code;
+  const interrupted = run.code === "brain_interrupted" || run.code === "brain_unavailable";
+  const ownCode =
+    status === "failed" && (cli || (run.code && isCliFailure(run.code)) || (interrupted && isComputerBrain(run.brain)))
+      ? "cli_failed"
+      : run.code;
   const calls = callCountOf(run.event);
   // In line behind another routine of its agent (`queueBehindAgentRoutine`): which one.
   const behind = status === "queued" && typeof run.event?.waitingFor === "string" ? run.event.waitingFor : null;
@@ -784,7 +788,7 @@ function runView(run: RunRow, details: RunDetails, detailed: boolean): RoutineRu
             : ownCode,
     ...(by ? { codeParams: { by } } : cause ? { codeParams: cause.errorParams } : cli ? { codeParams: cli } : {}),
     // A failed CLI's old ledger summary can carry raw output. Only the coded reason above leaves the record.
-    summary: detailed && run.status !== "canceled" && ownCode !== "cli_failed" ? run.summary : "",
+    summary: detailed && run.status !== "canceled" && ownCode !== "cli_failed" && !interrupted ? run.summary : "",
     brain: run.brain,
     link: link && run.messageId ? { ...link, messageId: run.messageId } : null,
     ...(status === "waiting" ? { approvalId } : {}),

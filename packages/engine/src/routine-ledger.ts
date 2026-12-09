@@ -1,6 +1,7 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { and, type Database, type Executor, eq, inArray, isNull, lt, schema, sql } from "@agenteschat/db";
 import { routineBriefOfRun, routineOfRun } from "./background";
+import { isComputerBrain } from "./brains/types";
 import { confidentialThreadSql } from "./confidential";
 import { widgetRoutineEnded } from "./dashboards/refresh-ledger";
 import { publishDelivery } from "./delivery";
@@ -445,9 +446,13 @@ export async function recordRoutineReportMessage(
 }
 
 /** An ended agent run's ending, as the ledger reads it. */
-function endOfAgentRun(status: string, error: string | null): RoutineRunEnd {
+function endOfAgentRun(status: string, error: string | null, brain: string | null): RoutineRunEnd {
   if (status === "done") return { status: "done", text: "" };
-  if (status === "failed") return { status: "failed", code: routineFailureCode(error), detail: error ?? undefined };
+  if (status === "failed") {
+    const code = routineFailureCode(error);
+    const interrupted = isComputerBrain(brain) && (code === "brain_interrupted" || code === "brain_unavailable");
+    return { status: "failed", code, detail: interrupted ? undefined : (error ?? undefined) };
+  }
   return { status: "canceled", code: "stopped", byUserId: canceledBy(error) };
 }
 
@@ -485,7 +490,7 @@ export async function reapRoutineRuns(deps: LedgerDeps, now = new Date()): Promi
     )
     .limit(200);
   for (const r of ended) {
-    if (await finishRoutineRow(deps, r, endOfAgentRun(r.status, r.error), r.brain)) closed++;
+    if (await finishRoutineRow(deps, r, endOfAgentRun(r.status, r.error, r.brain), r.brain)) closed++;
   }
   const lost = await db
     .select({ routineRunId: routineRuns.id, orgId: routineRuns.orgId, routineId: routineRuns.routineId })

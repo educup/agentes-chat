@@ -341,12 +341,12 @@ function needsText(r: RoutineView) {
 }
 
 /** One run, coded: "2026-10-20 09:00 failed (provider_error)". */
-function runText(run: RoutineRunView, zone: string) {
+function runText(run: RoutineRunView, zone: string, readsRecords: boolean) {
   const at = localDateTimeOf(new Date(run.at), zone).replace("T", " ");
   const by = run.codeParams?.by ? ` by ${run.codeParams.by}` : "";
   const line = `${at} ${run.status}${run.code ? ` (${run.code}${by})` : ""}`;
   const { brain, detail } = run.codeParams ?? {};
-  if (run.status !== "failed" || run.code !== "cli_failed" || !brain) return line;
+  if (!readsRecords || run.status !== "failed" || run.code !== "cli_failed" || !brain) return line;
   const meaning = `${line}: the ${brain} program on the agent's computer stopped with an error`;
   return detail ? `${meaning}. ${detail}` : meaning;
 }
@@ -354,7 +354,14 @@ function runText(run: RoutineRunView, zone: string) {
 /** How many of a routine's last runs `list_routines` shows. */
 const LISTED_RUNS = 5;
 
-function routineLine(r: RoutineView, where: string, handle: string | null, prompt: string | null, full = false) {
+function routineLine(
+  r: RoutineView,
+  where: string,
+  handle: string | null,
+  prompt: string | null,
+  readsRecords: boolean,
+  full = false,
+) {
   const zone = zoneOf(r.trigger);
   const next = r.nextRunAt ? describeWhen(new Date(r.nextRunAt), zone) : "none";
   const text =
@@ -363,7 +370,7 @@ function routineLine(r: RoutineView, where: string, handle: string | null, promp
       : full
         ? prompt
         : cutText(prompt.replace(/\s+/g, " "), 300);
-  const runs = r.recentRuns.slice(0, LISTED_RUNS).map((run) => runText(run, zone));
+  const runs = r.recentRuns.slice(0, LISTED_RUNS).map((run) => runText(run, zone, readsRecords));
   return [
     `${r.id} — ${handle ? `@${handle} ` : ""}"${r.name}" (${stateText(r)}): ${whenText(r.trigger)}; next: ${next}; reports in ${where}; ${reportText(r)}`,
     `  ${text}`,
@@ -923,11 +930,17 @@ export function createScheduleToolSource(deps: Omit<RoutineDeps, "db">): ToolSou
               const visible = person
                 ? r.prompt !== null
                 : r.agentId === ctx.agentId || (channelId ? readable.has(channelId) : r.target.type === "artifact");
+              const readsRecords = person
+                ? r.canSeeDetails
+                : channelId
+                  ? readable.has(channelId)
+                  : r.agentId === ctx.agentId;
               return routineLine(
                 r,
                 await whereOf(ctx, r),
                 mineOnly ? null : (byId.get(r.agentId)?.handle ?? null),
                 visible ? (r.prompt ?? "") : null,
+                readsRecords,
                 Boolean(str(input.id)),
               );
             }),

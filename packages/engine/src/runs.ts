@@ -2,7 +2,7 @@ import { and, type Executor, eq, notInArray, type SQL, schema, sql } from "@agen
 import { PROVIDERS, type ProviderCause, ProviderError, providerCause } from "@agenteschat/providers";
 import { wakeLineOfRun } from "./approval-order";
 import { emptyAnswer } from "./brains/failure-causes";
-import { BRAIN_NAMES, type ComputerBrainKind, planName, SYSTEM_REFUSED } from "./brains/types";
+import { BRAIN_NAMES, type ComputerBrainKind, isComputerBrain, planName, SYSTEM_REFUSED } from "./brains/types";
 import { kickSignInLine } from "./computer-queue";
 import { UNREADABLE_KEY } from "./errors";
 import { cutText, pgSafeJson } from "./format";
@@ -492,14 +492,17 @@ const ROUTINE_CLI_DETAILS = [
 export function cliFailureParams(
   error: string | null | undefined,
   code?: string | null,
+  storedBrain?: string | null,
 ): { brain: string; detail?: string } | null {
   const parsed = runErrorDetail(error);
   const params = parsed?.errorParams;
-  const kind = code && isCliFailure(code) ? CLI_CODES[code] : undefined;
+  const interrupted = parsed?.errorCode === "run.brain_interrupted" || parsed?.errorCode === "run.brain_unavailable";
+  const recovered = code === "brain_interrupted" || code === "brain_unavailable";
+  const kind =
+    code && isCliFailure(code) ? CLI_CODES[code] : recovered && isComputerBrain(storedBrain) ? storedBrain : undefined;
   const named = parsed?.errorCode.startsWith("run.cli_") && params?.brain;
   const brain = named && Object.values(BRAIN_NAMES).includes(named) ? named : kind && BRAIN_NAMES[kind];
   if (!brain) return null;
-  const interrupted = parsed?.errorCode === "run.brain_interrupted" || parsed?.errorCode === "run.brain_unavailable";
   const words = named || interrupted ? (params?.detail ?? "") : "";
   // Never copy CLI output, file names or arguments into the wider routine history.
   const detail = ROUTINE_CLI_DETAILS.find(([pattern]) => pattern.test(words))?.[1];
