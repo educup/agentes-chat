@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { schema } from "@agenteschat/db";
 import {
   ARTIFACT_LIMITS,
+  addChannelMember,
   CONFIDENTIAL_META_KEY,
   type CustomDeps,
   connectCustomServer,
@@ -18,7 +19,7 @@ import {
   saveCustomTools,
   setAgentScopes,
 } from "../src";
-import { type Fixture, setup } from "./fixtures";
+import { addMember, type Fixture, setup } from "./fixtures";
 
 let f: Fixture | undefined;
 afterEach(async () => {
@@ -37,6 +38,8 @@ const base64url = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64url"
 async function world(answer: McpCallResult, options: { personal?: boolean; vouched?: boolean } = {}) {
   f = await setup();
   const fx = f;
+  const teammate = options.personal ? await addMember(fx.db, fx.org.id, "member", "teammate") : null;
+  if (teammate) await addChannelMember(fx.db, fx.owner.id, fx.org.id, fx.general.id, { userId: teammate.id });
   const connect: McpConnect = async () => ({
     listTools: async () => [{ name: "get_attachment", inputSchema: { type: "object" }, readOnlyHint: true }],
     callTool: async () => answer,
@@ -119,7 +122,7 @@ async function world(answer: McpCallResult, options: { personal?: boolean; vouch
     const other = await newRun("What files are in Drive?", "model:openai");
     return listArtifacts(fx.db, actorOf(other.runId), fx.org.id, { kind: "file" });
   };
-  return { content: (await call("t1")).content, ctx, call, fileOf, listFiles, listElsewhere };
+  return { content: (await call("t1")).content, ctx, call, fileOf, listFiles, listElsewhere, teammate };
 }
 
 const savedId = (content: string) => /file ([0-9a-f-]{36})/.exec(content)?.[1] ?? "";
@@ -208,13 +211,15 @@ test("a confidential result and the next unmarked result in its thread create no
 });
 
 test("a personal connector works for its owner in a shared channel without adding Drive files", async () => {
-  const { content, listFiles, listElsewhere } = await world(
+  const { content, ctx, listFiles, listElsewhere, teammate } = await world(
     {
       content: JSON.stringify({ attachment: { size: PDF.byteLength, data: base64url(PDF) } }),
       isError: false,
     },
     { personal: true },
   );
+  if (!teammate) throw new Error("expected the channel's other member");
+  expect(await listArtifacts(ctx.db, { type: "person", userId: teammate.id }, ctx.orgId, { kind: "file" })).toEqual([]);
   expect(await listElsewhere()).toEqual([]);
   expect(await listFiles()).toEqual([]);
   expect(content).toContain("personal connection");
