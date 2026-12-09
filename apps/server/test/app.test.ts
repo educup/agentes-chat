@@ -163,8 +163,7 @@ test("the non-production API reference links to the local document and deployed 
   expect(html).toContain(
     '<a href="https://git.example.com/fork/tree/abc?format=zip&#38;ref=abc" target="_blank" rel="noopener noreferrer">Código-fonte</a>',
   );
-  const instance = (await (await dev.app.request("/api/instance")).json()) as { sourceUrl: string };
-  expect(instance.sourceUrl).toBe(sourceUrl);
+  expect(await (await dev.app.request("/api/instance")).json()).toMatchObject({ sourceUrl });
   const spec = (await (await dev.app.request("/api/openapi.json")).json()) as { info: { title: string } };
   expect(spec.info.title).toBe("EducUp Chat API");
   await dev.close();

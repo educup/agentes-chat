@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 
 /** The source offer for the server serving this page. The desktop binary has its own About link. */
-export function SourceCodeLink({ label, muted = false }: { label?: string; muted?: boolean }) {
+export function SourceCodeLink({ label, muted }: { label?: string; muted?: boolean }) {
   const { t } = useTranslation();
   const { data } = useQuery(instanceQuery(useApi()));
   const source = data?.sourceUrl ?? brand.sourceUrl;
