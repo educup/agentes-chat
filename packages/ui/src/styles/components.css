@@ -2435,11 +2435,11 @@ html:not([data-pointer]) .ac-chip--button:focus-visible {
   white-space: nowrap;
 }
 
-/* Logo: the agent mark + the wordmark set in Funnel Display */
+/* Vilin and the wordmark set in Funnel Display. */
 .ac-logo {
   display: inline-flex;
   align-items: center;
-  gap: 0.16em;
+  gap: max(var(--space-1), 0.16em);
   /* Funnel Display light (the landing's headings); the app falls back to its sans. */
   font-family: var(--font-brand, var(--font-display, var(--font-sans)));
   font-weight: 300;
