@@ -839,6 +839,16 @@
     "sectorBackup": "{{name}} vertritt",
     "mapHint": "Um einen Agenten in einen anderen Kanal zu verschieben, nutze die Karte im Web oder sprich mit {{name}}."
   },
+  "agentImage": {
+    "use": "Bild verwenden",
+    "change": "Bild ändern",
+    "sheet": "Bild für {{name}}",
+    "useDrawing": "Zeichnung verwenden",
+    "sending": "Wird gesendet",
+    "failed": "Das Bild konnte nicht hochgeladen werden",
+    "tooBig": "Das Bild ist zu groß. Versuche ein anderes.",
+    "unsupported": "Dieser Server nimmt noch keine Agentenbilder an. Bitte die Person, die ihn betreibt, ihn zu aktualisieren."
+  },
   "agentEdit": {
     "missing": "Diesen Agenten gibt es nicht mehr.",
     "saved": "Änderungen gespeichert",

@@ -46,9 +46,11 @@ import {
 } from "@/components/ImportSheet";
 import { arrivals } from "@/components/lodi-cursor/arrivals";
 import { useOrg } from "@/components/org-context";
+import { ExportOutcome, useWorkspaceExport } from "@/components/WorkspaceExport";
 import { holdReload } from "@/lib/app-version";
 import {
   type AgentFile,
+  exportLeftOutLines,
   type ImportFile,
   type ImportWorkflow,
   type PickedFile,
@@ -91,7 +93,6 @@ import {
 import { hasFiles } from "@/lib/obsidian";
 import { useTheme } from "@/lib/theme";
 import { useToast } from "@/lib/toast";
-import { saveExport } from "@/lib/workspace-export";
 import "./import-flow.css";
 
 const KIND_ICON: Record<ImportItemKind, IconName> = {
@@ -776,6 +777,13 @@ export function Preview({ flow, orgId, level }: { flow: ImportFlowState; orgId: 
           </HintLine>
         </p>
       )}
+      {/* What our own export couldn't bring (ADR 0282): agents' images, and what it left out to fit an import. */}
+      {exportLeftOutLines(t, planned.bundle.leftOut).map((line) => (
+        <p key={line} className="imp-note ac-iconline">
+          <Icon name="image" size={16} />
+          <span>{line}</span>
+        </p>
+      ))}
       <p className="imp-note ac-iconline">
         <Icon name="lock" size={16} />
         <span>{t("onboarding.import.never")}</span>
@@ -1069,12 +1077,15 @@ function Row({
     const wanted = index.agents.get(item.key)?.handle ?? item.key;
     if (!isIdHandle(wanted)) notes.push(t("onboarding.import.renamed", { handle: item.renamedTo, wanted }));
   }
-  if (item.trimmed?.length && !reason) {
-    const fields = item.trimmed.map((f) =>
+  // An agent's own image (ADR 0282) is never cut: it came in whole or not at all.
+  const cut = item.trimmed?.filter((f) => f !== "appearance.image") ?? [];
+  if (cut.length && !reason) {
+    const fields = cut.map((f) =>
       FIELDS.some((k) => k === f) ? t(`onboarding.import.fields.${f as (typeof FIELDS)[number]}`) : f,
     );
     notes.push(t("onboarding.import.trimmed", { fields: fields.join(", ") }));
   }
+  if (item.trimmed?.includes("appearance.image")) notes.push(t("onboarding.import.imageLeftOut"));
 
   const text = (
     <>
@@ -1229,7 +1240,8 @@ export function ImportReport({
   const bundle = flow.planned?.bundle;
   if (!report || !bundle) return null;
   const made = report.filter((i) => i.action === "create" || i.action === "update");
-  const missed = report.filter((i) => i.action === "skip");
+  // One that came in all but its own image (ADR 0282) is said with what didn't come: Tentar de novo brings it.
+  const missed = report.filter((i) => i.action === "skip" || (i.retry?.length ?? 0) > 0);
   const copy = flow.copy;
   // Already here: what the plan said so (never sent) and what came back unchanged.
   const sent = new Set(report.map(itemId));
@@ -1417,7 +1429,8 @@ export function ImportReport({
                 <Icon name={KIND_ICON[i.kind]} size={16} />
                 <span>
                   {i.label}
-                  {i.reason && <span className="muted"> · {whyText(t, i.kind, i.reason)}</span>}
+                  {i.action === "skip" && i.reason && <span className="muted"> · {whyText(t, i.kind, i.reason)}</span>}
+                  {i.retry?.length ? <span className="muted"> · {t("onboarding.import.imageRetry")}</span> : null}
                 </span>
               </li>
             ))}
@@ -1452,10 +1465,9 @@ export function ImportReport({
 export function ImportExportSection() {
   const { t } = useTranslation();
   const { org } = useOrg();
-  const api = useApi();
   const flow = useImportFlow(org.id);
+  const exp = useWorkspaceExport(org.id);
   if (!can(org, "create_agents")) return null;
-  const download = () => saveExport(api, org.id);
   return (
     <>
       {makesAgents(org) && (
@@ -1470,11 +1482,12 @@ export function ImportExportSection() {
           id="imp-export-title"
           title={t("settings.import.exportTitle")}
           action={
-            <Button icon="download" onClick={download}>
+            <Button icon="download" onClick={exp.save} disabled={exp.pending}>
               {t("settings.import.download")}
             </Button>
           }
         />
+        <ExportOutcome exp={exp} />
         <p className="imp-note ac-iconline">
           <Icon name="lock" size={16} />
           <span>{t("settings.import.neverLine")}</span>

@@ -1378,6 +1378,14 @@ export const ptBR = {
           "Lá tinha acesso total. Aqui pergunta como o workspace: só quem gerencia agentes pode fazer um agente nunca perguntar.",
       },
       trimmed: "Cortado para caber: {{fields}}.",
+      imageLeftOut: "A imagem não veio: o agente fica com o desenho.",
+      imageRetry: "A imagem não veio desta vez: tentar de novo a traz.",
+      picturesLeft: {
+        too_large: "Imagens grandes demais para vir, então estes agentes ficam com o desenho: {{names}}.",
+        missing: "Imagens cujo arquivo sumiu, então estes agentes ficam com o desenho: {{names}}.",
+        unreadable: "Imagens que não deu para ler, então estes agentes ficam com o desenho: {{names}}.",
+      },
+      sizeLeft: "Ficou de fora para o arquivo caber numa importação: {{list}}.",
       fields: {
         name: "nome",
         role: "função",
@@ -1591,6 +1599,8 @@ export const ptBR = {
       report: {
         title: "Chegou tudo",
         partial: "Chegaram {{done}} de {{total}}",
+        imagesRetry_one: "{{count}} imagem não veio desta vez: importar o mesmo arquivo de novo a traz.",
+        imagesRetry_other: "{{count}} imagens não vieram desta vez: importar o mesmo arquivo de novo as traz.",
         kinds: {
           agent_one: "{{count}} agente",
           agent_other: "{{count}} agentes",
@@ -13847,6 +13857,14 @@ export const ptBR = {
       },
     },
   },
+  /** An agent's own image (ADR 0282), shown instead of its drawn look. */
+  agentImage: {
+    use: "Usar uma imagem",
+    change: "Trocar imagem",
+    title: "Imagem de {{name}}",
+    help: "Arraste para enquadrar. O quadrado aparece onde o agente aparece. Para um logo, PNG com fundo transparente fica melhor.",
+    remove: "Usar o desenho",
+  },
   orgLogo: {
     label: "Logo",
     add: "Enviar logo",
@@ -17847,6 +17865,10 @@ export const ptBR = {
   },
   errors: {
     /** Moving a plan to another workspace (ADR 0079). */
+    /** An agent's own image (ADR 0282) that the server can't decode or that has more pixels than it draws. */
+    agentImage: {
+      unreadable: "Não deu para ler essa imagem. Tente uma foto PNG, JPEG ou WebP.",
+    },
     planMove: {
       notPayer: "Só quem paga o plano pode mover.",
       same: "Escolha outro workspace para onde mover o plano.",
@@ -17869,6 +17891,10 @@ export const ptBR = {
       digitsWrong:
         "Esses não eram os dígitos certos, então o pedido foi cancelado. Peça de novo pelo app de chat ou gere um código aqui.",
       digitsNeeded: "Digite os dois dígitos que o app de chat mostra e confirme.",
+    },
+    export: {
+      tooLarge:
+        "Este workspace não cabe num arquivo de exportação (até {{maxMb}} MB), nem sem a memória, as skills e as rotinas. Arquive os agentes que não usa mais ou encurte as instruções deles e exporte de novo.",
     },
     wallpaper: {
       notYours: "Essa foto não é sua.",

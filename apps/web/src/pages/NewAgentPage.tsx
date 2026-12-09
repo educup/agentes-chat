@@ -52,12 +52,12 @@ import { scopeText } from "@agenteschat/client/lib/scopes";
 import { isPersonal, modeKey } from "@agenteschat/client/lib/workspace-mode";
 import {
   AffixInput,
-  type AgentAppearance,
   type AgentColor,
   Button,
   Card,
   CheckboxPill,
   colorKey,
+  type DrawnLook,
   EmptyState,
   type Expression,
   Field,
@@ -188,7 +188,7 @@ function useDraftMood() {
 
 interface Created {
   agent: Agent;
-  look: Required<AgentAppearance>;
+  look: DrawnLook;
   channels: { id: string; name: string }[];
 }
 
@@ -202,7 +202,7 @@ interface SavedDraft {
   name: string;
   handle: string;
   handleTouched: boolean;
-  look: Required<AgentAppearance>;
+  look: DrawnLook;
   instructions: string;
   levels: Record<string, Level>;
   mailLevels: Record<string, Level>;
@@ -323,7 +323,7 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
   const [name, setName] = useState(was?.name ?? "");
   const [handle, setHandle] = useState(was?.handle ?? "");
   const [handleTouched, setHandleTouched] = useState(was?.handleTouched ?? false);
-  const [look, setLook] = useState<Required<AgentAppearance>>(was?.look ?? BLANK_LOOK);
+  const [look, setLook] = useState<DrawnLook>(was?.look ?? BLANK_LOOK);
   const [instructions, setInstructions] = useState(was?.instructions ?? "");
   const instructionsLimit = useTextLimit(FIELD_LIMITS.instructions);
   const [levels, setLevels] = useState<Record<string, Level>>(was?.levels ?? {});
@@ -1193,7 +1193,7 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
             size="sm"
             icon="shuffle"
             onClick={() => {
-              setLook((l) => ({ ...BLANK_LOOK, ...randomAppearance(l) }) as Required<AgentAppearance>);
+              setLook((l) => ({ ...BLANK_LOOK, ...randomAppearance(l) }) as DrawnLook);
               mood.react("dizzy", 1000);
             }}
           >

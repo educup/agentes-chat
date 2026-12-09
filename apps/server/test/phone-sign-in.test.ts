@@ -236,7 +236,8 @@ describe("GET /api/instance", () => {
     expect(await first.json()).toEqual({
       name: "agentes.chat",
       version: "test",
-      api: 1,
+      // 2: it takes agents' own images (ADR 0282), which the phone offers only then.
+      api: 2,
       minApi: 1,
       url: ORIGIN,
       sourceUrl: "https://github.com/agentes-chat/agentes-chat",

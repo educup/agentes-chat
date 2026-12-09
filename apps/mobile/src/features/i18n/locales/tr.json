@@ -839,6 +839,16 @@
     "sectorBackup": "{{name}} yedekte",
     "mapHint": "Bir ajanı başka bir kanala taşımak için web'deki haritayı kullanın veya {{name}} ile konuşun."
   },
+  "agentImage": {
+    "use": "Görsel kullan",
+    "change": "Görseli değiştir",
+    "sheet": "{{name}} görseli",
+    "useDrawing": "Çizimi kullan",
+    "sending": "Gönderiliyor",
+    "failed": "Görsel yüklenemedi",
+    "tooBig": "Bu görsel çok büyük. Başka birini deneyin.",
+    "unsupported": "Bu sunucu henüz ajan görsellerini kabul etmiyor. Yöneten kişiden güncellemesini isteyin."
+  },
   "agentEdit": {
     "missing": "Bu ajan artık yok.",
     "saved": "Değişiklikler kaydedildi",

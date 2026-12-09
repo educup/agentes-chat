@@ -145,9 +145,15 @@ test("export: what everyone may see, never keys; imported into another workspace
   expect(bundle.notes.map((n) => n.content)).toEqual(["A Acme lança foguetes às sextas."]);
   expect(bundle.leftOut).toEqual(
     expect.arrayContaining([
-      { kind: "routine", label: "Nova issue", reason: "event_trigger" },
-      { kind: "routine", label: "Resumo da diretoria", reason: "private_or_archived_channel" },
-      { kind: "file", label: "relatorio-semanal/templates/relatorio.md", reason: "skill_file" },
+      // Each with the id of what it names.
+      { kind: "routine", key: expect.any(String), label: "Nova issue", reason: "event_trigger" },
+      { kind: "routine", key: expect.any(String), label: "Resumo da diretoria", reason: "private_or_archived_channel" },
+      {
+        kind: "file",
+        key: expect.stringMatching(/\/templates\/relatorio\.md$/),
+        label: "relatorio-semanal/templates/relatorio.md",
+        reason: "skill_file",
+      },
     ]),
   );
   const text = JSON.stringify(bundle);

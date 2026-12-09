@@ -6,6 +6,7 @@ import {
   acceptInvitation,
   accountDeletionPlan,
   adoptDeviceZone,
+  agentImageAccess,
   announceMembers,
   announceProfile,
   avatarFile,
@@ -111,6 +112,7 @@ import {
   switchDeviceAccount,
   workspacePolicy,
 } from "../../auth";
+import { etagMatches } from "../../http/byte-range";
 import { requestLimitIp } from "../../http/client-ip";
 import { asksFirst } from "../../http/consent-region";
 import { apiError, errorResponse } from "../../http/errors";
@@ -403,6 +405,7 @@ export function accountRoutes(deps: AppDeps) {
     "/avatars/*",
     "/wallpapers/*",
     "/org-logos/*",
+    "/agent-images/*",
     "/organizations",
     "/organizations/*",
     "/invitations/:token/accept",
@@ -1650,6 +1653,23 @@ export function accountRoutes(deps: AppDeps) {
       ),
     ),
   );
+
+  // An agent's own image (ADR 0282), for its workspace's members. Asked again each time it shows (`no-cache`), with
+  // its hash as the ETag: a member who left stops getting it from a cache, and one who stays gets a 304.
+  app.get("/agent-images/:orgId/:agentId/:file", async (c) => {
+    const { key, etag } = await agentImageAccess(
+      db,
+      c.get("user").id,
+      c.req.param("orgId"),
+      c.req.param("agentId"),
+      c.req.param("file"),
+    );
+    const headers = { etag, "cache-control": "private, no-cache" };
+    if (etagMatches(c.req.header("if-none-match"), etag)) return new Response(null, { status: 304, headers });
+    const object = await deps.adapters.platformBlobs.get(key);
+    if (!object) return apiError(c, 404, "not_found", "Not found");
+    return imageFile(object, headers);
+  });
 
   // A background's photo, for its owner only.
   app.get("/wallpapers/:userId/:file", async (c) =>

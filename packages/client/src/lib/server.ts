@@ -22,6 +22,16 @@ export const helpUrl = (slug: string, locale: string, section?: string) =>
 /** The app API contract these apps speak; a server serves its `minApi` up to its `api` (`GET /api/instance`). */
 export const APP_API = 1;
 
+/** The first `api` whose server takes agents' own images (ADR 0282, `PUT …/agents/{agentId}/image`). */
+export const AGENT_IMAGES_API = 2;
+
+/**
+ * Whether the server takes agents' own images, from what `GET /api/instance` answered: unknown (not asked yet, or no
+ * answer) counts as yes, and the upload's own answer says otherwise.
+ */
+export const takesAgentImages = (instance: { api?: number } | undefined) =>
+  typeof instance?.api !== "number" || instance.api >= AGENT_IMAGES_API;
+
 /**
  * `address` without the slashes it ends with, read from the end. Not by `/\/+$/`: a person types the address, and
  * that pattern reads each run of slashes that doesn't end it again from each of its slashes, quadratic in its length.

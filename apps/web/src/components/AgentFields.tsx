@@ -10,13 +10,13 @@ import {
   AGENT_ACCESSORIES,
   AGENT_COLORS,
   AGENT_EYES,
-  type AgentAppearance,
   Avatar,
   agentGradient,
   Carousel,
   ChosenValue,
   ColorPicker,
   colorKey,
+  type DrawnLook,
   Field,
   fold,
   Icon,
@@ -213,10 +213,10 @@ export function keyOptions(
   ];
 }
 
-type LookPatch = Partial<Required<AgentAppearance>>;
+type LookPatch = Partial<DrawnLook>;
 
 type LookPickProps = {
-  look: Required<AgentAppearance>;
+  look: DrawnLook;
   onPick: (patch: LookPatch) => void;
   /** Pointing at an option tries it on the agent; null takes it off again (a new agent's card, ADR 0164). */
   onPreview?: (patch: LookPatch | null) => void;
@@ -402,13 +402,7 @@ function AccessoryChoices({ look, onPick, onPreview, carousel }: LookPickProps &
  * The look right on the agent's settings: the colors, then the eyes and what it
  * wears as one sliding row each, so the section stays short. Each pick shows at once.
  */
-export function LookRows({
-  look,
-  onChange,
-}: {
-  look: Required<AgentAppearance>;
-  onChange: (look: Required<AgentAppearance>) => void;
-}) {
+export function LookRows({ look, onChange }: { look: DrawnLook; onChange: (look: DrawnLook) => void }) {
   const { t } = useTranslation();
   const pick = (patch: LookPatch) => onChange({ ...look, ...patch });
   return (

@@ -2215,7 +2215,7 @@ export const inviteLinkOpen = (
 const INVITE_AGENTS = 4;
 
 /**
- * The organization's first agents (not archived), for an invitation page: name and look only, and how many more
+ * The organization's first agents (not archived), for an invitation page: name and drawn look only, and how many more
  * work there (`moreAgents`, when some do), so the page never reads as if those were all of them. The invitation's own
  * agents (`first`, ADR 0184) come first, and `yours` says how many of them lead the list: the page's host is the first.
  */
@@ -2227,7 +2227,12 @@ async function inviteAgents(db: Database, orgId: string, first: readonly string[
     .where(and(eq(agents.orgId, orgId), isNull(agents.archivedAt), isNull(agents.builtin)))
     .orderBy(asc(agents.createdAt));
   const theirs = first.flatMap((id) => rows.filter((r) => r.id === id));
-  const shown = [...theirs, ...rows.filter((r) => !first.includes(r.id))].slice(0, INVITE_AGENTS);
+  // Their drawn look only: an agent's own image (ADR 0282) is served to members, and the page's reader isn't one yet.
+  const shown = [...theirs, ...rows.filter((r) => !first.includes(r.id))].slice(0, INVITE_AGENTS).map((r) => {
+    if (!r.appearance?.image) return r;
+    const { image: _, ...drawn } = r.appearance;
+    return { ...r, appearance: drawn };
+  });
   const more = rows.length - shown.length;
   const yours = Math.min(theirs.length, shown.length);
   return { agents: shown, ...(more > 0 ? { moreAgents: more } : {}), ...(yours > 0 ? { yours } : {}) };

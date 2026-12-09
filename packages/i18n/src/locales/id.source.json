@@ -3207,6 +3207,24 @@
   "onboarding.import.trimmed": {
     "value": "Cut to fit: {{fields}}."
   },
+  "onboarding.import.imageLeftOut": {
+    "value": "The image didn't come in: the agent keeps its drawing."
+  },
+  "onboarding.import.imageRetry": {
+    "value": "Its image didn't come in this time: trying again brings it."
+  },
+  "onboarding.import.picturesLeft.too_large": {
+    "value": "Images too large to come along, so these agents keep their drawing: {{names}}."
+  },
+  "onboarding.import.picturesLeft.missing": {
+    "value": "Images whose file is gone, so these agents keep their drawing: {{names}}."
+  },
+  "onboarding.import.picturesLeft.unreadable": {
+    "value": "Images that couldn't be read, so these agents keep their drawing: {{names}}."
+  },
+  "onboarding.import.sizeLeft": {
+    "value": "Left out so the file fits an import: {{list}}."
+  },
   "onboarding.import.fields.name": {
     "value": "name"
   },
@@ -3725,6 +3743,12 @@
   },
   "onboarding.import.report.partial": {
     "value": "{{done}} of {{total}} arrived"
+  },
+  "onboarding.import.report.imagesRetry": {
+    "value": {
+      "one": "{{count}} image didn't come in this time: importing the same file again brings it.",
+      "other": "{{count}} images didn't come in this time: importing the same file again brings them."
+    }
   },
   "onboarding.import.report.kinds.agent": {
     "value": {
@@ -31540,6 +31564,21 @@
   "portrait.options.clothes.dress": {
     "value": "Dress"
   },
+  "agentImage.use": {
+    "value": "Use an image"
+  },
+  "agentImage.change": {
+    "value": "Change image"
+  },
+  "agentImage.title": {
+    "value": "Image for {{name}}"
+  },
+  "agentImage.help": {
+    "value": "Drag to frame it. The square shows wherever the agent shows. A PNG with a transparent background works best for a logo."
+  },
+  "agentImage.remove": {
+    "value": "Use the drawing"
+  },
   "orgLogo.label": {
     "value": "Logo"
   },
@@ -42011,6 +42050,9 @@
   "files.nav.place": {
     "value": "{{index}} of {{count}}"
   },
+  "errors.agentImage.unreadable": {
+    "value": "That image can't be read. Try a PNG, JPEG or WebP picture."
+  },
   "errors.planMove.notPayer": {
     "value": "Only the person who pays for the plan can move it."
   },
@@ -42052,6 +42094,9 @@
   },
   "errors.surface.digitsNeeded": {
     "value": "Type the two digits the chat app shows you, then confirm."
+  },
+  "errors.export.tooLarge": {
+    "value": "This workspace doesn't fit in one export file (up to {{maxMb}} MB), even without its memory, skills and routines. Archive the agents you no longer use or shorten their instructions, then export again."
   },
   "errors.wallpaper.notYours": {
     "value": "That photo isn't yours."

@@ -7535,6 +7535,11 @@ html:not([data-pointer]) .ac-hint:focus-visible {
   height: 100%;
   border-radius: inherit;
 }
+/* An agent's own image (ADR 0282): its tile at every size, the image over the agent's tint (a logo's clear parts). */
+.ac-avatar--agent.ac-avatar--image,
+.ac-avatar--xs.ac-avatar--agent.ac-avatar--image {
+  border-radius: 30%;
+}
 
 /* Messages: a faint hover plate; the action bar fades in */
 .ac-msg {

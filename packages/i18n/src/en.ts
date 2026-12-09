@@ -1424,6 +1424,17 @@ export const en = {
           "Ran with full access there. Here it asks as the workspace does: only someone who manages agents can make it never ask.",
       },
       trimmed: "Cut to fit: {{fields}}.",
+      imageLeftOut: "The image didn't come in: the agent keeps its drawing.",
+      /** An item that came in all but its own image (ADR 0282), which may on another try. */
+      imageRetry: "Its image didn't come in this time: trying again brings it.",
+      /** What our own export left out (ADR 0282): agents whose image stayed behind, by why. */
+      picturesLeft: {
+        too_large: "Images too large to come along, so these agents keep their drawing: {{names}}.",
+        missing: "Images whose file is gone, so these agents keep their drawing: {{names}}.",
+        unreadable: "Images that couldn't be read, so these agents keep their drawing: {{names}}.",
+      },
+      /** What our own export left out so the file fits an import. */
+      sizeLeft: "Left out so the file fits an import: {{list}}.",
       fields: {
         name: "name",
         role: "role",
@@ -1639,6 +1650,9 @@ export const en = {
       report: {
         title: "Everything arrived",
         partial: "{{done}} of {{total}} arrived",
+        /** The phone's toast after an apply: images that didn't come in and may on another try. */
+        imagesRetry_one: "{{count}} image didn't come in this time: importing the same file again brings it.",
+        imagesRetry_other: "{{count}} images didn't come in this time: importing the same file again brings them.",
         kinds: {
           agent_one: "{{count}} agent",
           agent_other: "{{count}} agents",
@@ -13959,6 +13973,14 @@ export const en = {
       },
     },
   },
+  /** An agent's own image (ADR 0282), shown instead of its drawn look. */
+  agentImage: {
+    use: "Use an image",
+    change: "Change image",
+    title: "Image for {{name}}",
+    help: "Drag to frame it. The square shows wherever the agent shows. A PNG with a transparent background works best for a logo.",
+    remove: "Use the drawing",
+  },
   orgLogo: {
     label: "Logo",
     add: "Upload logo",
@@ -18035,6 +18057,10 @@ export const en = {
   },
   errors: {
     /** Moving a plan to another workspace (ADR 0079). */
+    /** An agent's own image (ADR 0282) that the server can't decode or that has more pixels than it draws. */
+    agentImage: {
+      unreadable: "That image can't be read. Try a PNG, JPEG or WebP picture.",
+    },
     planMove: {
       notPayer: "Only the person who pays for the plan can move it.",
       same: "Pick another workspace to move the plan to.",
@@ -18056,6 +18082,11 @@ export const en = {
       digitsWrong:
         "Those weren't the right digits, so the request was canceled. Ask again from the chat app, or make a code here.",
       digitsNeeded: "Type the two digits the chat app shows you, then confirm.",
+    },
+    export: {
+      /** No export file was made: even without its memory, skills and routines it is past what an import takes. */
+      tooLarge:
+        "This workspace doesn't fit in one export file (up to {{maxMb}} MB), even without its memory, skills and routines. Archive the agents you no longer use or shorten their instructions, then export again.",
     },
     wallpaper: {
       notYours: "That photo isn't yours.",

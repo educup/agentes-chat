@@ -12,6 +12,7 @@ import type {
 } from "@agenteschat/adapters";
 import { and, count, eq, inArray, isNull, ne, queryTrace, schema, sql } from "@agenteschat/db";
 import { ACCOUNT_CONTACT_JOB, saveAccountContact } from "./account-contacts";
+import { AGENT_IMAGES_CLEAN_JOB, cleanAgentImages } from "./agent-image";
 import { AGENT_MEDIA_JOB, enqueueAgentMedia, maybeSendAgentMedia } from "./agent-media";
 import { AGENT_QUALITY_JOB, measureAgentQuality } from "./agent-quality";
 import { ACCOUNT_OPENED_JOB } from "./ai-accounts/serves";
@@ -1096,6 +1097,11 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
     [USER_FILES_PURGE_JOB]: async (job) => {
       if (!deps.storage) throw new PermanentJobError("no storage configured");
       await purgeUserFiles(deps.storage, String(job.payload.userId));
+    },
+    // The files an agent's look no longer names (ADR 0282): the image it replaced or removed, a deleted agent's.
+    [AGENT_IMAGES_CLEAN_JOB]: async (job) => {
+      if (!deps.storage) throw new PermanentJobError("no storage configured");
+      await cleanAgentImages({ db: deps.db, blobs: deps.storage.platform }, orgOf(job), String(job.payload.agentId));
     },
     // A deleted channel's contents (`purgeChannel`): a no-op for one that isn't deleted.
     [CHANNEL_DELETE_JOB]: async (job) => {

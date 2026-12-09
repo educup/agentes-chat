@@ -1353,6 +1353,14 @@
         "dropped": "Il avait un accès total là-bas. Ici, il demande comme l'espace de travail : seule une personne qui gère les agents peut faire qu'un agent ne demande jamais."
       },
       "trimmed": "Raccourci pour tenir : {{fields}}.",
+      "imageLeftOut": "L’image n’a pas suivi : l’agent garde son dessin.",
+      "imageRetry": "Son image n'est pas arrivée cette fois : réessayer l'apporte.",
+      "picturesLeft": {
+        "too_large": "Images trop lourdes pour venir, ces agents gardent donc leur dessin : {{names}}.",
+        "missing": "Images dont le fichier a disparu, ces agents gardent donc leur dessin : {{names}}.",
+        "unreadable": "Images illisibles, ces agents gardent donc leur dessin : {{names}}."
+      },
+      "sizeLeft": "Laissé de côté pour que le fichier tienne dans un import : {{list}}.",
       "fields": {
         "name": "nom",
         "role": "rôle",
@@ -1576,6 +1584,9 @@
       "report": {
         "title": "Tout est arrivé",
         "partial": "{{done}} sur {{total}} arrivés",
+        "imagesRetry_one": "{{count}} image n'est pas arrivée cette fois : réimporter le même fichier l'apporte.",
+        "imagesRetry_many": "{{count}} images ne sont pas arrivées cette fois : réimporter le même fichier les apporte.",
+        "imagesRetry_other": "{{count}} images ne sont pas arrivées cette fois : réimporter le même fichier les apporte.",
         "kinds": {
           "agent_one": "{{count}} agent",
           "agent_many": "{{count}} agents",
@@ -13470,6 +13481,13 @@
       }
     }
   },
+  "agentImage": {
+    "use": "Utiliser une image",
+    "change": "Changer l’image",
+    "title": "Image de {{name}}",
+    "help": "Faites glisser pour la cadrer. Le carré s’affiche partout où l’agent apparaît. Pour un logo, un PNG à fond transparent rend mieux.",
+    "remove": "Utiliser le dessin"
+  },
   "orgLogo": {
     "label": "Logo",
     "add": "Importer un logo",
@@ -17740,6 +17758,9 @@
     }
   },
   "errors": {
+    "agentImage": {
+      "unreadable": "Impossible de lire cette image. Essayez une image PNG, JPEG ou WebP."
+    },
     "planMove": {
       "notPayer": "Seule la personne qui paie l'abonnement peut le déplacer.",
       "same": "Choisis un autre espace de travail où déplacer l'abonnement.",
@@ -17757,6 +17778,9 @@
       "codeGone": "Ce code est erroné, déjà utilisé ou expiré après 10 minutes. Créez un nouveau code et renvoyez-le.",
       "digitsWrong": "Ce n'étaient pas les bons chiffres, la demande a donc été annulée. Refaites la demande depuis l'app de chat ou créez un code ici.",
       "digitsNeeded": "Saisissez les deux chiffres que l'app de chat vous affiche, puis confirmez."
+    },
+    "export": {
+      "tooLarge": "Ce workspace ne tient pas dans un seul fichier d'export (jusqu'à {{maxMb}} Mo), même sans sa mémoire, ses compétences et ses routines. Archivez les agents que vous n'utilisez plus ou raccourcissez leurs instructions, puis exportez à nouveau."
     },
     "wallpaper": {
       "notYours": "Cette photo n'est pas à vous.",

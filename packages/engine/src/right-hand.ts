@@ -218,8 +218,8 @@ export const rightHandPermanent = (what: string) =>
 
 /**
  * What may change on it, as on any agent and by whoever may (ADR 0137, addendum of 2026-12-02): its name and handle,
- * its instructions, AI and model, budget, how much it asks. Look and audience have their own calls. Its role, owner
- * and built-in powers are the product's.
+ * its instructions, AI and model, budget, how much it asks. Look (its drawn look and its own image, ADR 0282) and
+ * audience have their own calls, open on it as on any agent. Its role, owner and built-in powers are the product's.
  */
 export const RIGHT_HAND_EDITABLE: ReadonlySet<string> = new Set([
   "name",

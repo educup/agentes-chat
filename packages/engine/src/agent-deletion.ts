@@ -1,4 +1,5 @@
 import { and, eq, inArray, isNull, like, ne, or, schema, sql } from "@agenteschat/db";
+import { appearanceWithoutImage, queueImagesClean } from "./agent-image";
 import { deletedHandle, requireAgentManager } from "./agents";
 import { recordAudit } from "./audit";
 import { invalidateOrg } from "./cache";
@@ -44,8 +45,9 @@ export type AgentDeletionDeps = MissionDeps & Pick<RoutineDeps, "pubsub" | "mail
 /**
  * Deletes an agent for good (ADR 0082): who manages it (`requireAgentManager`, ADR 0085 addendum of 2026-11-17),
  * archived or not. It is archived first, so nothing new starts while its missions close, its routines go and its work
- * stops; then, in one transaction, what it had goes and its row stays as a tombstone (name, role and look; its handle
- * freed) for its messages, runs, usage and audit.
+ * stops; then, in one transaction, what it had goes and its row stays as a tombstone (name, role and drawn look; its
+ * handle freed) for its messages, runs, usage and audit. Its own image (ADR 0282) goes: the tombstone keeps the drawn
+ * look, and the image's files leave the store (`AGENT_IMAGES_CLEAN_JOB`, queued in that transaction).
  */
 export async function deleteAgent(deps: AgentDeletionDeps, actorId: string, orgId: string, agentId: string) {
   await requireAgentManager(deps.db, actorId, orgId, agentId);
@@ -99,11 +101,12 @@ export async function eraseAgent(deps: AgentDeletionDeps, actorId: string, orgId
   const now = new Date();
   const { released, dms } = await db.transaction(async (tx) => {
     const released = await releaseAgentLogin(tx, orgId, agentId);
-    // Only its name, role and look stay: every other setting goes back to its default.
+    // Only its name, role and drawn look stay: every other setting goes back to its default, its image too.
     const [gone] = await tx
       .update(agents)
       .set({
         deletedAt: now,
+        appearance: appearanceWithoutImage,
         builtin: null,
         handle: deletedHandle(agentId),
         previousHandles: [],
@@ -134,6 +137,8 @@ export async function eraseAgent(deps: AgentDeletionDeps, actorId: string, orgId
       .where(and(eq(agents.id, agentId), isNull(agents.deletedAt)))
       .returning({ id: agents.id });
     if (!gone) throw new NotFoundError("Agent not found");
+    // The row's own id: the request's may be spelled in capitals, which the clean never takes.
+    await queueImagesClean(tx, orgId, gone.id);
     const memory = tx
       .select({ id: contextItems.id })
       .from(contextItems)

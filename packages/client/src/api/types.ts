@@ -1342,7 +1342,12 @@ export interface AgentLookInput {
   color?: string;
   eyes?: string;
   accessory?: string;
+  /** Its own image's address (ADR 0282), shown instead of the drawn look; read only (`agents.setImage`). */
+  image?: string;
 }
+
+/** A look with all three drawn parts, and its image when it has one. */
+export type AgentLookFull = Required<Omit<AgentLookInput, "image">> & Pick<AgentLookInput, "image">;
 
 export interface AgentInput {
   name: string;
@@ -1405,7 +1410,7 @@ export interface AgentDraft {
   handle: string;
   role: string;
   instructions: string;
-  appearance: Required<AgentLookInput> | null;
+  appearance: AgentLookFull | null;
   /** Channels it joins: public ones, and private ones everyone who reads the card is in. */
   channelIds: string[];
   /** Its level on the workspace's connections (the connected apps' ids). */
@@ -1452,7 +1457,7 @@ export interface TeamAgentDraft {
   role: string;
   line: string;
   instructions: string;
-  appearance: Required<AgentLookInput> | null;
+  appearance: AgentLookFull | null;
   /** The channel it lives in, by name; empty: it lives in its DM with the person (a personal template, ADR 0159). */
   channel: string;
   routines: ProposedRoutine[];
@@ -1544,7 +1549,7 @@ export interface FirstAgentOption {
   today: string[];
   instructions: string;
   /** Picked by the server: a different color for each option. */
-  appearance: Required<AgentLookInput>;
+  appearance: AgentLookFull;
 }
 
 /** The person's newest first-agent proposal (`GET …/first-agents`): sent through `propose_first_agents` or pasted. */
@@ -1598,7 +1603,7 @@ export interface FirstAgentStartInput {
   role?: string;
   /** Up to 4000 characters. */
   instructions?: string;
-  appearance?: Required<AgentLookInput> | null;
+  appearance?: AgentLookFull | null;
   /** What it delivers first when it has no routine of mine, up to 500 characters. */
   task?: string;
   /** Catalog ids of the apps its job needs, up to 8: its checklist asks for those not connected yet. */
@@ -6702,8 +6707,11 @@ export interface MigrationBundle {
   notes: BundleNote[];
   /** What the person does afterwards: connect an app, add a key, sign in. */
   todo: BundleTodo[];
-  /** What doesn't come along: labels, with why when our export knows (`reason`, a code such as `private_or_archived_channel`). */
-  leftOut: { kind: string; label: string; reason?: string }[];
+  /**
+   * What doesn't come along: labels, with why when our export knows (`reason`, a code such as
+   * `private_or_archived_channel`) and the id of what each names (`key`), so two of the same name stay two.
+   */
+  leftOut: { kind: string; key?: string; label: string; reason?: string }[];
 }
 
 export interface BundleAgent {
@@ -6815,6 +6823,11 @@ export interface ImportItemResult {
   targetId?: string;
   /** A new agent's own approvals level from the bundle; none: it follows the workspace's. */
   approvals?: "always" | "never";
+  /**
+   * What didn't get in this time and may on another try (`appearance.image`, ADR 0282): the rest of the item is in,
+   * and the same import again brings only this.
+   */
+  retry?: string[];
 }
 
 export interface ImportInput {

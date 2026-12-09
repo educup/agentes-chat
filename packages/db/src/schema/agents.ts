@@ -199,8 +199,11 @@ export const agents = pgTable(
      * audited and with a receipt. Its owner or an admin sets it; every other sensitive kind still asks.
      */
     mergeRepos: jsonb().$type<string[]>().notNull().default([]),
-    /** Its look in the app (color, eyes, accessory from a fixed allow-list). Null = the default look. */
-    appearance: jsonb().$type<{ color: string; eyes: string; accessory: string }>(),
+    /**
+     * Its look in the app (color, eyes, accessory from a fixed allow-list). Null = the default look. `image`: the address
+     * of its own image (ADR 0282), whose bytes are in the platform's blob store, never here. No migration (jsonb).
+     */
+    appearance: jsonb().$type<{ color: string; eyes: string; accessory: string; image?: string }>(),
     /**
      * The setup checklist at the top of its chat (ADR 0155 §2): the ready-made role it started from (null: from
      * scratch or made elsewhere) and the steps a person confirmed. Null = made before the checklist: none shows.

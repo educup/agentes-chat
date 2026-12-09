@@ -1317,6 +1317,14 @@
         "dropped": "Had daar volledige toegang. Hier vraagt hij zoals de werkruimte: alleen wie agents beheert, kan een agent nooit laten vragen."
       },
       "trimmed": "Ingekort om te passen: {{fields}}.",
+      "imageLeftOut": "De afbeelding kwam niet mee: de agent houdt zijn tekening.",
+      "imageRetry": "De afbeelding kwam deze keer niet mee: opnieuw proberen brengt hem.",
+      "picturesLeft": {
+        "too_large": "Afbeeldingen te groot om mee te komen, dus deze agents houden hun tekening: {{names}}.",
+        "missing": "Afbeeldingen waarvan het bestand weg is, dus deze agents houden hun tekening: {{names}}.",
+        "unreadable": "Afbeeldingen die niet gelezen konden worden, dus deze agents houden hun tekening: {{names}}."
+      },
+      "sizeLeft": "Weggelaten zodat het bestand in een import past: {{list}}.",
       "fields": {
         "name": "naam",
         "role": "rol",
@@ -1515,6 +1523,8 @@
       "report": {
         "title": "Alles is aangekomen",
         "partial": "{{done}} van {{total}} aangekomen",
+        "imagesRetry_one": "{{count}} afbeelding kwam deze keer niet mee: hetzelfde bestand opnieuw importeren brengt hem.",
+        "imagesRetry_other": "{{count}} afbeeldingen kwamen deze keer niet mee: hetzelfde bestand opnieuw importeren brengt ze.",
         "kinds": {
           "agent_one": "{{count}} agent",
           "agent_other": "{{count}} agents",
@@ -13053,6 +13063,13 @@
       }
     }
   },
+  "agentImage": {
+    "use": "Een afbeelding gebruiken",
+    "change": "Afbeelding wijzigen",
+    "title": "Afbeelding van {{name}}",
+    "help": "Sleep om bij te snijden. Het vierkant verschijnt overal waar de agent verschijnt. Voor een logo werkt een PNG met transparante achtergrond het best.",
+    "remove": "De tekening gebruiken"
+  },
   "orgLogo": {
     "label": "Logo",
     "add": "Logo uploaden",
@@ -17216,6 +17233,9 @@
     }
   },
   "errors": {
+    "agentImage": {
+      "unreadable": "Deze afbeelding kan niet worden gelezen. Probeer een PNG-, JPEG- of WebP-afbeelding."
+    },
     "planMove": {
       "notPayer": "Alleen wie het abonnement betaalt, kan het verplaatsen.",
       "same": "Kies een andere werkruimte om het abonnement naartoe te verplaatsen.",
@@ -17233,6 +17253,9 @@
       "codeGone": "Deze code is fout, al gebruikt of na 10 minuten verlopen. Maak een nieuwe code en stuur hem opnieuw.",
       "digitsWrong": "Dat waren niet de juiste cijfers, dus het verzoek is geannuleerd. Vraag het opnieuw vanuit de chat-app of maak hier een code.",
       "digitsNeeded": "Typ de twee cijfers die de chat-app je toont en bevestig daarna."
+    },
+    "export": {
+      "tooLarge": "Deze workspace past niet in één exportbestand (tot {{maxMb}} MB), zelfs niet zonder zijn geheugen, skills en routines. Archiveer de agents die je niet meer gebruikt of maak hun instructies korter en exporteer dan opnieuw."
     },
     "wallpaper": {
       "notYours": "Die foto is niet van jou.",

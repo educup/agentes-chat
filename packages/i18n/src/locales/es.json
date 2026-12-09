@@ -1352,6 +1352,14 @@
         "dropped": "Allá tenía acceso total. Aquí pregunta como el espacio de trabajo: solo quien gestiona agentes puede hacer que un agente nunca pregunte."
       },
       "trimmed": "Recortado para que entre: {{fields}}.",
+      "imageLeftOut": "La imagen no llegó: el agente se queda con su dibujo.",
+      "imageRetry": "Su imagen no llegó esta vez: al intentarlo de nuevo llega.",
+      "picturesLeft": {
+        "too_large": "Imágenes demasiado grandes para venir, así que estos agentes se quedan con su dibujo: {{names}}.",
+        "missing": "Imágenes cuyo archivo ya no está, así que estos agentes se quedan con su dibujo: {{names}}.",
+        "unreadable": "Imágenes que no se pudieron leer, así que estos agentes se quedan con su dibujo: {{names}}."
+      },
+      "sizeLeft": "Quedó fuera para que el archivo quepa en una importación: {{list}}.",
       "fields": {
         "name": "nombre",
         "role": "rol",
@@ -1575,6 +1583,9 @@
       "report": {
         "title": "Llegó todo",
         "partial": "Llegaron {{done}} de {{total}}",
+        "imagesRetry_one": "{{count}} imagen no llegó esta vez: importar de nuevo el mismo archivo la trae.",
+        "imagesRetry_many": "{{count}} imágenes no llegaron esta vez: importar de nuevo el mismo archivo las trae.",
+        "imagesRetry_other": "{{count}} imágenes no llegaron esta vez: importar de nuevo el mismo archivo las trae.",
         "kinds": {
           "agent_one": "{{count}} agente",
           "agent_many": "{{count}} agentes",
@@ -13393,6 +13404,13 @@
       }
     }
   },
+  "agentImage": {
+    "use": "Usar una imagen",
+    "change": "Cambiar imagen",
+    "title": "Imagen de {{name}}",
+    "help": "Arrastra para encuadrarla. El cuadrado se ve donde aparece el agente. Para un logo, un PNG con fondo transparente queda mejor.",
+    "remove": "Usar el dibujo"
+  },
   "orgLogo": {
     "label": "Logo",
     "add": "Subir logo",
@@ -17661,6 +17679,9 @@
     }
   },
   "errors": {
+    "agentImage": {
+      "unreadable": "No se pudo leer esa imagen. Prueba con una imagen PNG, JPEG o WebP."
+    },
     "planMove": {
       "notPayer": "Solo la persona que paga el plan puede moverlo.",
       "same": "Elige otro espacio de trabajo al que mover el plan.",
@@ -17678,6 +17699,9 @@
       "codeGone": "Este código es incorrecto, ya se usó o venció después de 10 minutos. Crea un código nuevo y envíalo otra vez.",
       "digitsWrong": "Esos no eran los dígitos correctos, así que la solicitud se canceló. Pídelo otra vez desde la app de chat o crea un código aquí.",
       "digitsNeeded": "Escribe los dos dígitos que te muestra la app de chat y confirma."
+    },
+    "export": {
+      "tooLarge": "Este workspace no cabe en un archivo de exportación (hasta {{maxMb}} MB), ni siquiera sin su memoria, sus habilidades y sus rutinas. Archiva los agentes que ya no usas o acorta sus instrucciones y vuelve a exportar."
     },
     "wallpaper": {
       "notYours": "Esa foto no es tuya.",

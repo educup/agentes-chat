@@ -537,6 +537,10 @@ export const AgentAppearance = z
       "flower",
       "scarf",
     ]),
+    image: z.string().optional().openapi({
+      description:
+        "Its own image's address (`/api/app/agent-images/…`, ADR 0282): shown instead of the drawn look. Read only: `PUT …/agents/{agentId}/image` sets it.",
+    }),
   })
   .openapi("AgentAppearance");
 

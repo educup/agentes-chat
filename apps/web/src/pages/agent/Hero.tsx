@@ -11,6 +11,7 @@ import { useOrg } from "@/components/org-context";
 import { AgentCover } from "@/components/Sky";
 import { UsageQueueChip } from "@/components/UsageQueue";
 import { ownsOrManages } from "@/lib/agent-edit";
+import { withImageOf } from "@/lib/look";
 import { useToast } from "@/lib/toast";
 import { useStreams } from "@/realtime/context";
 import { useAgentEdit } from "./context";
@@ -151,7 +152,13 @@ export function AgentHero({
         <div className="agp-idrow">
           <span className="agp-face" ref={face}>
             {/* At work, in its aura (ADR 0084 §26), as its cover's sky moves. */}
-            <AgentAvatar agentId={agent.id} appearance={draft.look} size="xl" name={name} running={busy} />
+            <AgentAvatar
+              agentId={agent.id}
+              appearance={withImageOf(draft.look, agent)}
+              size="xl"
+              name={name}
+              running={busy}
+            />
           </span>
           <div className="agp-ident">
             <h1 className="agp-name">{name}</h1>

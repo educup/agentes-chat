@@ -1280,6 +1280,14 @@
         "dropped": "Di sana ia punya akses penuh. Di sini ia bertanya seperti ruang kerja: hanya orang yang mengelola agen yang bisa membuat agen tidak pernah bertanya."
       },
       "trimmed": "Dipotong agar muat: {{fields}}.",
+      "imageLeftOut": "Gambar tidak ikut diimpor: agen tetap memakai wajah gambarnya.",
+      "imageRetry": "Gambarnya belum masuk kali ini: coba lagi untuk membawanya.",
+      "picturesLeft": {
+        "too_large": "Gambar terlalu besar untuk ikut, jadi agen-agen ini tetap memakai gambarnya sendiri: {{names}}.",
+        "missing": "Gambar yang filenya hilang, jadi agen-agen ini tetap memakai gambarnya sendiri: {{names}}.",
+        "unreadable": "Gambar yang tidak bisa dibaca, jadi agen-agen ini tetap memakai gambarnya sendiri: {{names}}."
+      },
+      "sizeLeft": "Ditinggalkan agar file muat dalam satu impor: {{list}}.",
       "fields": {
         "name": "nama",
         "role": "peran",
@@ -1452,6 +1460,7 @@
       "report": {
         "title": "Semuanya sudah tiba",
         "partial": "{{done}} dari {{total}} sudah tiba",
+        "imagesRetry_other": "{{count}} gambar belum masuk kali ini: impor file yang sama lagi untuk membawanya.",
         "kinds": {
           "agent_other": "{{count}} agen",
           "skill_other": "{{count}} skill",
@@ -12525,6 +12534,13 @@
       }
     }
   },
+  "agentImage": {
+    "use": "Gunakan gambar",
+    "change": "Ganti gambar",
+    "title": "Gambar untuk {{name}}",
+    "help": "Seret untuk membingkainya. Kotak ini tampil di mana pun agen tampil. Untuk logo, PNG dengan latar transparan paling bagus.",
+    "remove": "Gunakan gambar ilustrasi"
+  },
   "orgLogo": {
     "label": "Logo",
     "add": "Unggah logo",
@@ -16561,6 +16577,9 @@
     }
   },
   "errors": {
+    "agentImage": {
+      "unreadable": "Gambar itu tidak bisa dibaca. Coba gambar PNG, JPEG, atau WebP."
+    },
     "planMove": {
       "notPayer": "Hanya orang yang membayar paket yang bisa memindahkannya.",
       "same": "Pilih ruang kerja lain untuk tujuan paket.",
@@ -16578,6 +16597,9 @@
       "codeGone": "Kode ini salah, sudah dipakai, atau kedaluwarsa setelah 10 menit. Buat kode baru dan kirim lagi.",
       "digitsWrong": "Angkanya tidak tepat, jadi permintaan dibatalkan. Minta lagi dari aplikasi chat, atau buat kode di sini.",
       "digitsNeeded": "Ketik dua angka yang ditampilkan aplikasi chat, lalu konfirmasi."
+    },
+    "export": {
+      "tooLarge": "Workspace ini tidak muat dalam satu file ekspor (hingga {{maxMb}} MB), bahkan tanpa memori, skill, dan rutinnya. Arsipkan agen yang tidak lagi kamu pakai atau persingkat instruksinya, lalu ekspor lagi."
     },
     "wallpaper": {
       "notYours": "Foto itu bukan milikmu.",

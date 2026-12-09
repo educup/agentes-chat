@@ -6,6 +6,7 @@ export * from "./agent-audit";
 export * from "./agent-deletion";
 export * from "./agent-for-you";
 export * from "./agent-groups";
+export * from "./agent-image";
 export * from "./agent-import";
 export * from "./agent-proposals";
 export * from "./agent-proxies";

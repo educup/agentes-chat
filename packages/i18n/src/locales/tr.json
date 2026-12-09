@@ -1316,6 +1316,14 @@
         "dropped": "Orada tam erişimi vardı. Burada çalışma alanının ayarına göre sorar: bir ajanın hiç sormamasını yalnızca ajanları yöneten biri sağlayabilir."
       },
       "trimmed": "Sığması için kısaltıldı: {{fields}}.",
+      "imageLeftOut": "Görsel aktarılamadı: ajan çizimini korur.",
+      "imageRetry": "Görseli bu sefer gelmedi: yeniden denemek onu getirir.",
+      "picturesLeft": {
+        "too_large": "Gelemeyecek kadar büyük görseller, bu yüzden bu ajanlar çizimleriyle kalır: {{names}}.",
+        "missing": "Dosyası artık olmayan görseller, bu yüzden bu ajanlar çizimleriyle kalır: {{names}}.",
+        "unreadable": "Okunamayan görseller, bu yüzden bu ajanlar çizimleriyle kalır: {{names}}."
+      },
+      "sizeLeft": "Dosya bir içe aktarmaya sığsın diye dışarıda bırakıldı: {{list}}.",
       "fields": {
         "name": "ad",
         "role": "rol",
@@ -1514,6 +1522,8 @@
       "report": {
         "title": "Her şey geldi",
         "partial": "{{total}} öğeden {{done}} tanesi geldi",
+        "imagesRetry_one": "{{count}} görsel bu sefer gelmedi: aynı dosyayı yeniden içe aktarmak onu getirir.",
+        "imagesRetry_other": "{{count}} görsel bu sefer gelmedi: aynı dosyayı yeniden içe aktarmak onları getirir.",
         "kinds": {
           "agent_one": "{{count}} ajan",
           "agent_other": "{{count}} ajan",
@@ -12911,6 +12921,13 @@
       }
     }
   },
+  "agentImage": {
+    "use": "Görsel kullan",
+    "change": "Görseli değiştir",
+    "title": "{{name}} görseli",
+    "help": "Çerçevelemek için sürükleyin. Kare, ajanın göründüğü her yerde görünür. Logo için şeffaf arka planlı bir PNG en iyisidir.",
+    "remove": "Çizimi kullan"
+  },
   "orgLogo": {
     "label": "Logo",
     "add": "Logo yükle",
@@ -17071,6 +17088,9 @@
     }
   },
   "errors": {
+    "agentImage": {
+      "unreadable": "Bu görsel okunamıyor. PNG, JPEG veya WebP bir görsel deneyin."
+    },
     "planMove": {
       "notPayer": "Planı yalnızca planın ödemesini yapan kişi taşıyabilir.",
       "same": "Planı taşımak için başka bir çalışma alanı seç.",
@@ -17088,6 +17108,9 @@
       "codeGone": "Bu kod yanlış, kullanılmış ya da 10 dakika sonra süresi dolmuş. Yeni bir kod oluşturup tekrar gönderin.",
       "digitsWrong": "Rakamlar doğru değildi, bu yüzden istek iptal edildi. Sohbet uygulamasından yeniden isteyin ya da burada bir kod oluşturun.",
       "digitsNeeded": "Sohbet uygulamasının gösterdiği iki rakamı yazın, sonra onaylayın."
+    },
+    "export": {
+      "tooLarge": "Bu çalışma alanı, belleği, becerileri ve rutinleri olmadan bile tek bir dışa aktarma dosyasına sığmıyor (en fazla {{maxMb}} MB). Artık kullanmadığınız ajanları arşivleyin veya talimatlarını kısaltın, sonra yeniden dışa aktarın."
     },
     "wallpaper": {
       "notYours": "Bu fotoğraf sizin değil.",

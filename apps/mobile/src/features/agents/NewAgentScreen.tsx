@@ -1204,13 +1204,20 @@ export function NewAgentImportPreviewScreen() {
       finishNewAgent();
       successHaptic();
       const first = report.find((i) => i.kind === "agent" && i.targetId === ids[0]);
+      // An image that didn't come this time (ADR 0282) is said, with how to bring it.
+      const subtitle = [
+        counts.retried > 0 ? t("onboarding.import.report.imagesRetry", { count: counts.retried }) : "",
+        counts.capped > 0 ? t("onboarding.import.report.capped", { count: counts.capped }) : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
       toast({
         title: counts.partial
           ? t("mobile.newAgent.import.partial", counts)
           : ids.length > 0
             ? t("mobile.newAgent.import.arrived", { count: ids.length, name: first?.label ?? "" })
             : t("onboarding.import.report.title"),
-        ...(counts.capped > 0 ? { subtitle: t("onboarding.import.report.capped", { count: counts.capped }) } : {}),
+        ...(subtitle ? { subtitle } : {}),
         ...(ids.length === 1 ? { agentId: ids[0] } : {}),
       });
       const land = landingOf(ids, { left: left.current });

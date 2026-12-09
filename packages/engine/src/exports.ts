@@ -1,6 +1,10 @@
+import type { BlobStore } from "@agenteschat/adapters";
 import { and, arrayContained, asc, type Database, desc, eq, inArray, isNull, ne, or, schema } from "@agenteschat/db";
+import { agentImageData } from "./agent-image";
 import { managesAgent } from "./audience";
-import { type BundleRoutine, type BundleRule, IMPORT_LIMITS, type MigrationBundle, NOTE_KINDS } from "./imports";
+import { ValidationError } from "./errors";
+import { IMPORT_LIMITS } from "./import-limits";
+import { type BundleRoutine, type BundleRule, type MigrationBundle, NOTE_KINDS } from "./imports";
 import { requirePermission } from "./organizations";
 import { RIGHT_HAND } from "./right-hand";
 import { WEBHOOK_EVENT } from "./routine-hooks";
@@ -21,6 +25,21 @@ export function skillMarkdown(s: {
 }
 
 type RoutineRow = typeof routines.$inferSelect;
+
+/** An agent's look as a bundle carries it: the drawn parts, and its image's bytes in place of this server's address. */
+function lookOut(look: (typeof agents.$inferSelect)["appearance"], picture: string | undefined) {
+  const { image: _, ...drawn } = look ?? {};
+  return picture ? { ...drawn, image: picture } : drawn;
+}
+
+/** How large an export may grow: what an import takes, less room for the request around it. */
+const bundleBudget = () => IMPORT_LIMITS.bodyBytes - 1024 * 1024;
+
+/** The bytes one more entry of a JSON array takes: itself and its comma. */
+const entryBytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value)) + 1;
+
+/** The bytes the bundle takes as the export sends it. */
+const bundleBytes = (bundle: MigrationBundle) => Buffer.byteLength(JSON.stringify(bundle));
 
 /** Why a routine stays behind, in the bundle's `leftOut`. */
 type RoutineLeftOut =
@@ -93,9 +112,23 @@ function bundleRoutine(r: RoutineRow, publicChannels: Set<string>, dms: Set<stri
  * each one that stays listed with why;
  * memory everyone here can see, up to the import limit, most relevant
  * first. Never credentials, connections or their tokens, computers, runs,
- * usage, audit or messages.
+ * usage, audit or messages. The whole bundle stays within what an import takes (`IMPORT_LIMITS.bodyBytes`, less
+ * room for the request around it): past that, the least relevant memory goes first, then skills from the newest,
+ * then routines from the newest, each listed in `leftOut` as `too_large`. An agent's own image (ADR 0282) rides in its
+ * look as a `data:` URL when `images` (the platform's store) is given and it fits; one that doesn't, or whose file is
+ * gone, can't be read or no longer has the bytes its name hashes, is listed in `leftOut` (a `picture`: `too_large`,
+ * `missing` or `unreadable`). Each line in `leftOut` carries the id of what it names (`key`), so two of the same name
+ * stay two. The bundle is measured as it is sent, `leftOut` included: when its agents, channels and those lines alone
+ * are past the limit, no file is made (`export.too_large`, which says what to do).
  */
-export async function exportBundle(db: Database, actorId: string, orgId: string): Promise<MigrationBundle> {
+export async function exportBundle(
+  db: Database,
+  actorId: string,
+  orgId: string,
+  images?: BlobStore,
+  /** The most the bundle may weigh, in bytes of JSON (tests make it small). */
+  maxBytes = bundleBudget(),
+): Promise<MigrationBundle> {
   const membership = await requirePermission(db, actorId, orgId, "manage_agents");
   const [org] = await db.select({ name: organizations.name }).from(organizations).where(eq(organizations.id, orgId));
   const [allAgents, skillRows, channelRows] = await Promise.all([
@@ -222,7 +255,7 @@ export async function exportBundle(db: Database, actorId: string, orgId: string)
     const entry = bundleRoutine(r, channelIds, dmIds);
     if (typeof entry !== "string") bundleRoutines.push(entry);
     // A paused or finished one-off has no moment left to bring.
-    else if (r.triggerType !== "once") leftOut.push({ kind: "routine", label: r.name, reason: entry });
+    else if (r.triggerType !== "once") leftOut.push({ kind: "routine", key: r.id, label: r.name, reason: entry });
   }
   const versionOf = new Map(skillRows.map((s) => [s.id, s.version]));
   const nameOf = new Map(skillRows.map((s) => [s.id, s.name]));
@@ -230,11 +263,18 @@ export async function exportBundle(db: Database, actorId: string, orgId: string)
     if (versionOf.get(f.skillId) === f.version)
       leftOut.push({
         kind: "file",
+        key: `${f.skillId}/${f.path}`.slice(0, 500),
         label: `${nameOf.get(f.skillId)}/${f.path}`.slice(0, 500),
         reason: "skill_file",
       });
   }
-  return {
+  // What doesn't fit stays out, listed: memory from the least relevant, then skills and routines from the newest, then
+  // pictures.
+  let notesOut = noteRows;
+  let skillsOut = skillRows;
+  let routinesOut = bundleRoutines;
+  const pictures = new Map<string, string>();
+  const bundle = (kept = new Set(skillsOut.map((s) => s.id))): MigrationBundle => ({
     format: "agenteschat.bundle",
     version: 1,
     source: { app: "agenteschat", ref: orgId, name: org?.name ?? "", files: [] },
@@ -246,10 +286,11 @@ export async function exportBundle(db: Database, actorId: string, orgId: string)
       role: a.role,
       instructions: a.instructions,
       model: a.model,
-      appearance: a.appearance ?? {},
-      skills: skillsOn.filter((s) => s.agentId === a.id).map((s) => s.skillId),
+      appearance: lookOut(a.appearance, pictures.get(a.id)),
+      // A skill left out for room is no agent's either.
+      skills: skillsOn.filter((s) => s.agentId === a.id && kept.has(s.skillId)).map((s) => s.skillId),
     })),
-    skills: skillRows.map((s) => ({ key: s.id, markdown: skillMarkdown(s) })),
+    skills: skillsOut.map((s) => ({ key: s.id, markdown: skillMarkdown(s) })),
     channels: channelRows.map((c) => ({
       key: c.id,
       name: c.name,
@@ -258,8 +299,8 @@ export async function exportBundle(db: Database, actorId: string, orgId: string)
         .filter((m) => m.channelId === c.id && m.agentId !== null)
         .map((m) => ({ key: m.agentId as string, autoReply: m.autoReply })),
     })),
-    routines: bundleRoutines,
-    notes: noteRows.map((n) => ({
+    routines: routinesOut,
+    notes: notesOut.map((n) => ({
       key: n.id,
       agent: n.agentId,
       kind: n.kind as MigrationBundle["notes"][number]["kind"],
@@ -268,5 +309,74 @@ export async function exportBundle(db: Database, actorId: string, orgId: string)
     })),
     todo: [],
     leftOut,
-  };
+  });
+  let room = maxBytes - bundleBytes(bundle());
+  if (room < 0) {
+    const whole = bundle();
+    // From the end of each list, each one out freeing itself (never counted as more: the list's last entry has no
+    // comma) and taking its own line in `leftOut` (counted with one).
+    const shed = <T>(rows: T[], entries: unknown[], line: (row: T) => MigrationBundle["leftOut"][number]) => {
+      let keep = rows.length;
+      while (room < 0 && keep > 0) {
+        keep -= 1;
+        const out = line(rows[keep] as T);
+        leftOut.push(out);
+        room += entryBytes(entries[keep]) - 1 - entryBytes(out);
+      }
+      return rows.slice(0, keep);
+    };
+    notesOut = shed(noteRows, whole.notes, (n) => ({
+      kind: "notes",
+      key: n.id,
+      label: (n.title || n.content).slice(0, 80),
+      reason: "too_large",
+    }));
+    skillsOut = shed(skillRows, whole.skills, (s) => ({
+      kind: "skill",
+      key: s.id,
+      label: s.name.slice(0, 500),
+      reason: "too_large",
+    }));
+    routinesOut = shed(bundleRoutines, whole.routines, (r) => ({
+      kind: "routine",
+      key: r.key,
+      label: r.name.slice(0, 500),
+      reason: "too_large",
+    }));
+  }
+  for (const a of agentRows) {
+    if (!images || !a.appearance?.image) continue;
+    const label = a.name.slice(0, 500);
+    const read = await agentImageData(images, a).then(
+      (bytes) => bytes ?? ("missing" as const),
+      () => "unreadable" as const,
+    );
+    // Each line in `leftOut` takes its room too.
+    const left = (reason: string) => {
+      const entry = { kind: "picture", key: a.id, label, reason };
+      leftOut.push(entry);
+      room -= entryBytes(entry);
+    };
+    if (typeof read === "string") {
+      left(read);
+      continue;
+    }
+    const url = `data:image/webp;base64,${Buffer.from(read).toString("base64")}`;
+    // The field's own quotes and name beside the address.
+    if (url.length + 16 <= room) {
+      pictures.set(a.id, url);
+      room -= url.length + 16;
+    } else left("too_large");
+  }
+  const out = bundle();
+  // Measured whole, as it is sent: what is left once memory, skills and routines are out may still be past it.
+  if (bundleBytes(out) > maxBytes) {
+    const maxMb = Math.floor(maxBytes / 1024 / 1024);
+    throw new ValidationError(
+      `This workspace doesn't fit in one export file (max ${maxMb} MB), even without its memory, skills and routines. Archive the agents you no longer use, or shorten their instructions, and export again.`,
+      "export.too_large",
+      { maxMb },
+    );
+  }
+  return out;
 }

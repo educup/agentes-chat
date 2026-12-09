@@ -1388,6 +1388,14 @@
         "dropped": "Tam miał pełny dostęp. Tutaj pyta tak jak przestrzeń robocza: tylko ktoś, kto zarządza agentami, może sprawić, że agent nigdy nie pyta."
       },
       "trimmed": "Skrócono, żeby się zmieściło: {{fields}}.",
+      "imageLeftOut": "Obraz nie został zaimportowany: agent zachowuje swój rysunek.",
+      "imageRetry": "Jego obraz tym razem nie dotarł: ponowna próba go przyniesie.",
+      "picturesLeft": {
+        "too_large": "Obrazy zbyt duże, by je przenieść, więc ci agenci zostają przy rysunku: {{names}}.",
+        "missing": "Obrazy, których plik zniknął, więc ci agenci zostają przy rysunku: {{names}}.",
+        "unreadable": "Obrazy, których nie dało się odczytać, więc ci agenci zostają przy rysunku: {{names}}."
+      },
+      "sizeLeft": "Pominięto, aby plik zmieścił się w imporcie: {{list}}.",
       "fields": {
         "name": "nazwa",
         "role": "rola",
@@ -1638,6 +1646,10 @@
       "report": {
         "title": "Wszystko dotarło",
         "partial": "Dotarło {{done}} z {{total}}",
+        "imagesRetry_one": "{{count}} obraz tym razem nie dotarł: ponowny import tego samego pliku go przyniesie.",
+        "imagesRetry_few": "{{count}} obrazy tym razem nie dotarły: ponowny import tego samego pliku je przyniesie.",
+        "imagesRetry_many": "{{count}} obrazów tym razem nie dotarło: ponowny import tego samego pliku je przyniesie.",
+        "imagesRetry_other": "{{count}} obrazu tym razem nie dotarło: ponowny import tego samego pliku je przyniesie.",
         "kinds": {
           "agent_one": "{{count}} agent",
           "agent_few": "{{count}} agentów",
@@ -13924,6 +13936,13 @@
       }
     }
   },
+  "agentImage": {
+    "use": "Użyj obrazu",
+    "change": "Zmień obraz",
+    "title": "Obraz dla {{name}}",
+    "help": "Przeciągnij, aby wykadrować. Kwadrat pojawia się wszędzie tam, gdzie agent. Do logo najlepiej nadaje się PNG z przezroczystym tłem.",
+    "remove": "Użyj rysunku"
+  },
   "orgLogo": {
     "label": "Logo",
     "add": "Prześlij logo",
@@ -18348,6 +18367,9 @@
     }
   },
   "errors": {
+    "agentImage": {
+      "unreadable": "Nie można odczytać tego obrazu. Spróbuj obrazu PNG, JPEG lub WebP."
+    },
     "planMove": {
       "notPayer": "Tylko osoba, która płaci za plan, może go przenieść.",
       "same": "Wybierz inną przestrzeń roboczą, do której przeniesiesz plan.",
@@ -18365,6 +18387,9 @@
       "codeGone": "Ten kod jest błędny, już użyty albo wygasł po 10 minutach. Utwórz nowy kod i wyślij go ponownie.",
       "digitsWrong": "To nie były właściwe cyfry, więc prośba została anulowana. Poproś ponownie z aplikacji czatu albo utwórz kod tutaj.",
       "digitsNeeded": "Wpisz dwie cyfry, które pokazuje aplikacja czatu, a potem potwierdź."
+    },
+    "export": {
+      "tooLarge": "Ten workspace nie mieści się w jednym pliku eksportu (do {{maxMb}} MB), nawet bez pamięci, umiejętności i rutyn. Zarchiwizuj agentów, których już nie używasz, albo skróć ich instrukcje i wyeksportuj ponownie."
     },
     "wallpaper": {
       "notYours": "To zdjęcie nie jest twoje.",

@@ -8,9 +8,10 @@ import type { AppDeps } from "./app/context";
 /**
  * The app API contract this server speaks and the oldest one it still serves. Raise `API` when the phone or
  * desktop app needs something new from the server; raise `MIN_API` only when older apps can no longer work
- * with it, since they then ask to be updated.
+ * with it, since they then ask to be updated. 2: agents' own images (ADR 0282), which an app offers only where the
+ * server takes them.
  */
-const API = 1;
+const API = 2;
 const MIN_API = 1;
 
 const InstanceResponse = z

@@ -481,6 +481,7 @@ describe("org storage", () => {
       const keys = [
         `orgs/${gone}/skills/s/v1/clientes/acme-contrato-2026/notes.md`,
         `org-logos/${gone}/logo.png`,
+        `agent-images/${gone}/${crypto.randomUUID()}/0123456789abcdef.webp`,
         `orgs/${f.org.id}/artifacts/a/v1`,
       ];
       for (const key of keys) await disk.put(key, new Uint8Array([1]), { contentType: "text/plain" });
@@ -488,6 +489,8 @@ describe("org storage", () => {
         expect(await purgeOrgFiles({ ...f.storage, platform: disk }, orgId)).toBe(false);
       expect(await readdir(join(dir, "orgs"))).toEqual([f.org.id]);
       expect(await readdir(join(dir, "org-logos"))).toEqual([]);
+      // Its agents' own images (ADR 0282) too.
+      expect(await readdir(join(dir, "agent-images"))).toEqual([]);
       expect(await disk.list("")).toEqual([`orgs/${f.org.id}/artifacts/a/v1`]);
     } finally {
       await rm(dir, { recursive: true, force: true });

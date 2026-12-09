@@ -15,11 +15,16 @@ import {
 import { CLOUD_SERVER } from "@agenteschat/client/lib/server";
 import type { QueryClient } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import { fileSaver } from "@/components/artifacts/fileSaver";
 import { createFakeApi, ENG_ID, meAsAdmin, ORG_ID, seedState } from "./fake-api";
 import { createFakeAuth } from "./fake-auth";
 import { renderApp, renderPage, screen, settle } from "./render";
 
-afterEach(() => cleanup());
+const realSave = fileSaver.save;
+afterEach(() => {
+  cleanup();
+  fileSaver.save = realSave;
+});
 
 const BETA_ID = "00000000-0000-4000-8000-0000000000b2";
 const DAY = 86_400_000;
@@ -160,6 +165,38 @@ describe("deleting a workspace (Configurações › Geral)", () => {
     expect(screen().queryByRole("dialog")).toBeNull();
     // Out of the address too: restored, Geral doesn't open the dialog again.
     expect(router.state.location.search).not.toHaveProperty("delete");
+  });
+
+  test("its export says in the dialog what it left out as it is saved, before the deletion goes on", async () => {
+    const saved: string[] = [];
+    fileSaver.save = (url) => saved.push(url);
+    const state = seedState();
+    state.exportLeftOut = [
+      { kind: "picture", key: "a1", label: "Scout", reason: "unreadable" },
+      { kind: "skill", key: "s1", label: "triage", reason: "too_large" },
+    ];
+    await open(`/org/${ORG_ID}/settings/general?delete=1`, { state });
+    const dialog = screen().getByRole("dialog", { name: "Apagar Acme?" });
+    await click(within(dialog).getByRole("button", { name: "Exporte antes" }));
+    await settle(4);
+    expect(saved).toHaveLength(1);
+    const said = Array.from(dialog.querySelectorAll(".ac-alert")).map((a) => a.textContent);
+    expect(said).toEqual([
+      "Imagens que não deu para ler, então estes agentes ficam com o desenho: Scout.",
+      "Ficou de fora para o arquivo caber numa importação: triage.",
+    ]);
+    expect(state.calls.some((c) => c.method === "orgs.deleteWorkspace")).toBe(false);
+
+    // No file at all: why, in the dialog.
+    cleanup();
+    const big = seedState();
+    big.exportLeftOut = new ApiError(400, "export.too_large", "Too large", { maxMb: 31 });
+    await open(`/org/${ORG_ID}/settings/general?delete=1`, { state: big });
+    const again = screen().getByRole("dialog", { name: "Apagar Acme?" });
+    await click(within(again).getByRole("button", { name: "Exporte antes" }));
+    await settle(4);
+    expect(saved).toHaveLength(1);
+    expect(within(again).getByRole("alert").textContent).toContain("não cabe num arquivo de exportação");
   });
 
   test("a code refused says why under its field, which empties for the next one", async () => {

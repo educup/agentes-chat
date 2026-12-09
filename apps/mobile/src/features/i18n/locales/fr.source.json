@@ -1990,6 +1990,30 @@
   "team.mapHint": {
     "value": "To move an agent to another channel, use the map on the web or talk to {{name}}."
   },
+  "agentImage.use": {
+    "value": "Use an image"
+  },
+  "agentImage.change": {
+    "value": "Change image"
+  },
+  "agentImage.sheet": {
+    "value": "Image for {{name}}"
+  },
+  "agentImage.useDrawing": {
+    "value": "Use the drawing"
+  },
+  "agentImage.sending": {
+    "value": "Sending"
+  },
+  "agentImage.failed": {
+    "value": "Couldn't upload the image"
+  },
+  "agentImage.tooBig": {
+    "value": "That image is too big. Try another."
+  },
+  "agentImage.unsupported": {
+    "value": "This server doesn't take agent images yet. Ask whoever runs it to update it."
+  },
   "agentEdit.missing": {
     "value": "This agent no longer exists."
   },

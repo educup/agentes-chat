@@ -117,6 +117,7 @@ import type {
   AgentGroupPatch,
   AgentInput,
   AgentLineChange,
+  AgentLookInput,
   AgentMailbox,
   AgentMailboxInput,
   AgentOwnMcpChange,
@@ -1719,6 +1720,27 @@ export function useUpdateAgent(orgId: string, agentId: string) {
       agentChanged(qc, orgId, agentId);
     },
   });
+}
+
+/**
+ * An agent's own image (ADR 0282): `set` sends one (`{ imageBase64, contentType }`), `remove` goes back to its drawn
+ * look. The lists show the saved look at once.
+ */
+export function useAgentImage(orgId: string, agentId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  const saved = ({ appearance }: { appearance: AgentLookInput | null }) => {
+    qc.setQueryData<Agent[]>(keys.agents(orgId), (list) =>
+      list?.map((a) => (a.id === agentId ? { ...a, appearance: appearance ?? undefined } : a)),
+    );
+    agentChanged(qc, orgId, agentId);
+  };
+  const set = useMutation({
+    mutationFn: (image: { imageBase64: string; contentType: string }) => api.agents.setImage(orgId, agentId, image),
+    onSuccess: saved,
+  });
+  const remove = useMutation({ mutationFn: () => api.agents.removeImage(orgId, agentId), onSuccess: saved });
+  return { set, remove };
 }
 
 /** Confirms a step of a new agent's setup checklist (ADR 0155 §2); the agent lists show it at once. */

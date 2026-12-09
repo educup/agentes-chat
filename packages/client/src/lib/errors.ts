@@ -23,6 +23,8 @@ export const REAUTH_PASSWORD = "reauth.password";
 const KNOWN = {
   // A saved provider key this server can't open: saved under another AGENTES_SECRET.
   credential_unreadable: "agentPage.activity.errors.credential_unreadable",
+  // An agent's own image the server can't decode (ADR 0282).
+  "agent_image.unreadable": "errors.agentImage.unreadable",
   // Moving a plan to another workspace (ADR 0079).
   "plan_move.not_payer": "errors.planMove.notPayer",
   "plan_move.same": "errors.planMove.same",
@@ -43,6 +45,8 @@ const KNOWN = {
   "password_link.email": "errors.passwordLink.email",
   "password_link.server_owner": "errors.passwordLink.serverOwner",
   "password_link.other_workspace": "errors.passwordLink.otherWorkspace",
+  // The workspace's export (ADR 0282): past what an import takes even without its memory, skills and routines.
+  "export.too_large": "errors.export.tooLarge",
   "wallpaper.photo_not_yours": "errors.wallpaper.notYours",
   "wallpaper.invalid": "errors.wallpaper.invalid",
   "wallpaper.too_large": "errors.wallpaper.tooLarge",

@@ -6,7 +6,19 @@
 
 import { isFeminineName } from "@agenteschat/client/lib/grammar";
 import { plainLine } from "@agenteschat/client/lib/markdown";
+import { isAgentImage } from "@agenteschat/tokens/look";
 import { type AgentColorName, isHexColor } from "@agenteschat/ui/agent/engine";
+
+/**
+ * Why a change of an agent's image (ADR 0282) didn't go through, for its toast: `unsupported` when the server is from
+ * before agents had images (its answer to the call is "Route not found", there being no such route), else `failed`.
+ */
+export function agentImageRefusal(error: unknown): "unsupported" | "failed" {
+  const e = error as { status?: unknown; message?: unknown } | null;
+  return e?.status === 404 && typeof e.message === "string" && /^route not found$/i.test(e.message)
+    ? "unsupported"
+    : "failed";
+}
 
 /** The preset colors; a custom "#rrggbb" ("Personalizar") is a color too. */
 export const AGENT_COLORS = ["sky", "indigo", "violet", "rose", "amber", "green", "teal", "graphite"] as const;
@@ -33,6 +45,8 @@ export interface AgentLook {
   color: AgentColor;
   eyes: AgentEyes;
   accessory?: AgentAccessory;
+  /** Its own image's address (ADR 0282), shown instead of the drawn look. */
+  image?: string;
 }
 
 const pick = <T extends string>(list: readonly T[], v: unknown): T | undefined =>
@@ -51,6 +65,8 @@ export function agentLook(agent: { appearance?: unknown } | null | undefined): A
     color: colorOf(o.color) ?? "sky",
     eyes: pick(AGENT_EYES, o.eyes) ?? "round",
     ...(accessory && accessory !== "none" ? { accessory } : {}),
+    // Only the server's address: a bundle's picture (`data:`) is never an agent's face here.
+    ...(isAgentImage(o.image) && !o.image.startsWith("data:") ? { image: o.image } : {}),
   };
 }
 

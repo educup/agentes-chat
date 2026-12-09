@@ -89,6 +89,81 @@ describe("the agent's look", () => {
   });
 });
 
+describe("the agent's own image (ADR 0282)", () => {
+  const ORG = "0b6f1c2e-6f3a-4a8e-9d3b-2f1e5c7a9b10";
+  const AGENT = "5d2e8f41-3c7b-4e2a-8f6d-9a1b3c5e7d20";
+  const IMAGE = `/api/app/agent-images/${ORG}/${AGENT}/0123456789abcdef.webp`;
+
+  test("a look keeps only an image the server wrote, or a bundle's picture", () => {
+    expect(normalizeAppearance({ color: "rose", image: IMAGE }).image).toBe(IMAGE);
+    expect(normalizeAppearance({ image: "data:image/png;base64,iVBORw0KGgo=" }).image).toBe(
+      "data:image/png;base64,iVBORw0KGgo=",
+    );
+    for (const image of [
+      "https://example.com/tracker.png",
+      "/api/app/avatars/u-1/0123456789abcdef.webp",
+      "javascript:alert(1)",
+      "data:image/svg+xml;base64,PHN2Zz4=",
+      `${IMAGE}?x=1`,
+      // Only canonical ids: never another spelling, nor a path that walks out of the agent's folder.
+      "/api/app/agent-images/org-1/agent-1/0123456789abcdef.webp",
+      `/api/app/agent-images/${ORG.toUpperCase()}/${AGENT}/0123456789abcdef.webp`,
+      `/api/app/agent-images/${ORG}/..%2F..%2F${AGENT}/0123456789abcdef.webp`,
+    ])
+      expect(normalizeAppearance({ image }).image).toBeUndefined();
+  });
+
+  test("the avatar shows the image in its tile at every size, with its aura at work", () => {
+    for (const size of ["xs", "md", "xl"] as const) {
+      const { container, unmount } = render(
+        <Avatar kind="agent" name="Lodi" size={size} state="thinking" appearance={{ color: "sky", image: IMAGE }} />,
+      );
+      const a = container.querySelector(".ac-avatar") as HTMLElement;
+      expect(a.querySelector("img")?.getAttribute("src")).toBe(IMAGE);
+      expect(a.querySelector("canvas")).toBeNull();
+      expect(a.className).toContain("ac-avatar--framed");
+      expect(a.className).toContain("ac-avatar--image");
+      expect(a.className).toContain("ac-avatar--thinking");
+      unmount();
+    }
+    // An image that can't load (an invitation's page, before its reader is a member): the drawn face.
+    const { container } = render(<Avatar kind="agent" name="Lodi" appearance={{ color: "sky", image: IMAGE }} />);
+    fireEvent.error(container.querySelector("img") as HTMLImageElement);
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.querySelector("canvas.ac-avatar__canvas")).not.toBeNull();
+  });
+
+  test("Configurações: Usar uma imagem, pick one, Salvar; the face shows it; Usar o desenho goes back", async () => {
+    const state = seedState();
+    await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}?tab=settings`, { api: createFakeApi(state) });
+    await settle(8);
+    await click(screen().getByRole("button", { name: "Usar uma imagem" }));
+    await settle(2);
+    const dialog = screen().getByRole("dialog", { name: /^Imagem de / });
+    const input = within(dialog).getByLabelText("Escolher imagem") as HTMLInputElement;
+    await act(async () =>
+      fireEvent.change(input, { target: { files: [new File(["png-bytes"], "logo.png", { type: "image/png" })] } }),
+    );
+    await settle(3);
+    await click(within(dialog).getByRole("button", { name: "Salvar" }));
+    await settle(6);
+    expect(state.calls.find((c) => c.method === "agents.setImage")?.args[2]).toEqual({ contentType: "image/png" });
+    const face = document.querySelector(".agp-face .ac-avatar") as HTMLElement;
+    expect(face.querySelector("img")?.getAttribute("src")).toStartWith("data:image/png;base64,");
+    // The drawn look's save bar never opened: the image saves at once.
+    expect(screen().queryByRole("region", { name: "Alterações não salvas" })).toBeNull();
+
+    await click(screen().getByRole("button", { name: "Trocar imagem" }));
+    await settle(2);
+    await click(
+      within(screen().getByRole("dialog", { name: /^Imagem de / })).getByRole("button", { name: "Usar o desenho" }),
+    );
+    await settle(6);
+    expect(state.calls.some((c) => c.method === "agents.removeImage")).toBe(true);
+    expect((document.querySelector(".agp-face .ac-avatar") as HTMLElement).querySelector("canvas")).not.toBeNull();
+  });
+});
+
 describe("the agent's name and role", () => {
   const key = async (el: Element, k: string) => {
     await act(async () => {

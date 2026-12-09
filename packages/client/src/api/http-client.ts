@@ -44,6 +44,7 @@ import type {
   AgentGroup,
   AgentHolds,
   AgentLineChange,
+  AgentLookInput,
   AgentMailbox,
   AgentOwnMcp,
   AgentPerformance,
@@ -189,6 +190,7 @@ import type {
   MessageCard,
   MessageCards,
   MessagePin,
+  MigrationBundle,
   Mission,
   MissionBrain,
   MissionCommand,
@@ -1041,6 +1043,15 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
           method: "PATCH",
           json: input,
         }),
+      setImage: (orgId, agentId, input) =>
+        request<{ appearance: AgentLookInput | null }>(`${org(orgId)}/agents/${enc(agentId)}/image`, {
+          method: "PUT",
+          json: input,
+        }),
+      removeImage: (orgId, agentId) =>
+        request<{ appearance: AgentLookInput | null }>(`${org(orgId)}/agents/${enc(agentId)}/image`, {
+          method: "DELETE",
+        }),
       confirmSetup: (orgId, agentId, step) =>
         request<Agent>(`${org(orgId)}/agents/${enc(agentId)}/setup/${enc(step)}`, { json: {} }),
       closeSetup: (orgId, agentId) =>
@@ -1181,6 +1192,7 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         return files.upload<ImportedFile>(`${org(orgId)}/imports/files`, form);
       },
       exportUrl: (orgId) => `${base}${org(orgId)}/export`,
+      exportBundle: (orgId) => request<MigrationBundle>(`${org(orgId)}/export`),
     },
     firstAgents: {
       latest: async (orgId) => (await request<{ proposal: FirstAgents | null }>(`${org(orgId)}/first-agents`)).proposal,

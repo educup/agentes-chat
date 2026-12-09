@@ -200,8 +200,40 @@ describe("Configurações → Importar e exportar", () => {
     expect([whatsIn.getAttribute("target"), whatsIn.getAttribute("rel")]).toEqual(["_blank", "noopener noreferrer"]);
     await click(within(card).getByRole("button", { name: "Baixar o arquivo" }));
     expect(saved).toHaveLength(1);
-    expect(saved[0]?.[0]).toBe(`/api/app/organizations/${ORG_ID}/export`);
+    // Read whole first, so what it left out is said as it is saved.
+    expect(saved[0]?.[0]).toStartWith("blob:");
     expect(saved[0]?.[1]).toMatch(/^agentes-chat-\d{4}-\d{2}-\d{2}\.json$/);
+    expect(card.querySelector(".ac-alert")).toBeNull();
+  });
+
+  test("the export says what it left out as it is saved, or why it saved nothing", async () => {
+    const saved: string[] = [];
+    fileSaver.save = (url) => saved.push(url);
+    const state = seedState();
+    state.exportLeftOut = [
+      { kind: "picture", key: "a1", label: "Ana", reason: "too_large" },
+      { kind: "notes", key: "n1", label: "Prazo", reason: "too_large" },
+      { kind: "notes", key: "n2", label: "Prazo", reason: "too_large" },
+      { kind: "routine", key: "r1", label: "Relatório", reason: "too_large" },
+    ];
+    await go(state);
+    const card = screen().getByRole("region", { name: "Exportar" });
+    await click(within(card).getByRole("button", { name: "Baixar o arquivo" }));
+    expect(saved).toHaveLength(1);
+    const said = Array.from(card.querySelectorAll(".ac-alert")).map((a) => a.textContent);
+    expect(said).toHaveLength(2);
+    expect(said[0]).toContain("Ana");
+    expect(said[1]).toContain("2 memórias");
+    expect(said[1]).toContain("1 rotina");
+
+    cleanup();
+    const big = seedState();
+    big.exportLeftOut = new ApiError(400, "export.too_large", "Too large", { maxMb: 31 });
+    await go(big);
+    const again = screen().getByRole("region", { name: "Exportar" });
+    await click(within(again).getByRole("button", { name: "Baixar o arquivo" }));
+    expect(saved).toHaveLength(1);
+    expect(within(again).getByRole("alert").textContent).toContain("31 MB");
   });
 
   test("members don't see it", async () => {
@@ -634,6 +666,64 @@ describe("Configurações → Importar e exportar", () => {
     expect(report.textContent).toMatch(/\d+ rotinas? cheg(ou|aram) pausadas?: /);
   });
 
+  test("our own export: the images and memory it left out are said before Importar, and an image to bring again after", async () => {
+    const state = seedState();
+    const api = createFakeApi(state);
+    const fake = api.imports.apply;
+    api.imports = {
+      ...api.imports,
+      apply: async (orgId, input) => {
+        const plan = await fake(orgId, input);
+        if (input.dryRun) return plan;
+        // The agent came in, all but its own image (ADR 0282): the store said no this time.
+        return { items: plan.items.map((i) => (i.kind === "agent" ? { ...i, retry: ["appearance.image"] } : i)) };
+      },
+    };
+    await go(state, api);
+    await pasteReply({
+      ...exportReply("agenteschat", "Acme"),
+      leftOut: [
+        { kind: "picture", label: "Scout", reason: "too_large" },
+        { kind: "picture", label: "Quill", reason: "missing" },
+        { kind: "notes", label: "Fact 4", reason: "too_large" },
+      ],
+    });
+    const lines = [...document.querySelectorAll(".imp-note")].map((p) => p.textContent);
+    expect(lines).toContain("Imagens grandes demais para vir, então estes agentes ficam com o desenho: Scout.");
+    expect(lines).toContain("Imagens cujo arquivo sumiu, então estes agentes ficam com o desenho: Quill.");
+    expect(lines).toContain("Ficou de fora para o arquivo caber numa importação: 1 memória.");
+
+    const importIt = screen()
+      .getAllByRole("button")
+      .find((b) => /^Importar \d+ ite(m|ns)$/.test(b.textContent ?? ""));
+    if (!importIt) throw new Error("no Importar");
+    await click(importIt, 8);
+    // Not "everything arrived": the image is said, with Tentar de novo to bring it.
+    expect(screen().queryByRole("heading", { name: "Chegou tudo" })).toBeNull();
+    const missed = screen().getByRole("region", { name: "Não vieram" });
+    expect(missed.textContent).toContain("Newsy · A imagem não veio desta vez: tentar de novo a traz.");
+    expect(within(missed).getByRole("button", { name: "Tentar de novo" })).toBeTruthy();
+  });
+
+  test("our own export: two left out of the same name stay two, each with its reason, by their ids", async () => {
+    await go();
+    await pasteReply({
+      ...exportReply("agenteschat", "Acme"),
+      leftOut: [
+        { kind: "picture", key: "a1", label: "Scout", reason: "too_large" },
+        { kind: "picture", key: "a2", label: "Scout", reason: "missing" },
+        { kind: "notes", key: "n1", label: "Prazo", reason: "too_large" },
+        { kind: "notes", key: "n2", label: "Prazo", reason: "too_large" },
+        // The same line twice is still one.
+        { kind: "notes", key: "n2", label: "Prazo", reason: "too_large" },
+      ],
+    });
+    const lines = [...document.querySelectorAll(".imp-note")].map((p) => p.textContent);
+    expect(lines).toContain("Imagens grandes demais para vir, então estes agentes ficam com o desenho: Scout.");
+    expect(lines).toContain("Imagens cujo arquivo sumiu, então estes agentes ficam com o desenho: Scout.");
+    expect(lines).toContain("Ficou de fora para o arquivo caber numa importação: 2 memórias.");
+  });
+
   test("dropping a file, or a whole folder (walked through its entries), reads it the same way", async () => {
     await go();
     await drop({ files: [fixture("sales-desk.openmaus.json")], items: [] });
@@ -659,7 +749,14 @@ describe("Configurações → Importar e exportar", () => {
       { kind: "skill", key: "objection-handling", label: "objection-handling", action: "create" },
       { kind: "agent", key: "lead", label: "Morgan", action: "create", renamedTo: "lead2" },
       { kind: "agent", key: "scout", label: "Scout", action: "update" },
-      { kind: "agent", key: "writer", label: "Quill", action: "create", reason: "model_not_in_catalog" },
+      {
+        kind: "agent",
+        key: "writer",
+        label: "Quill",
+        action: "create",
+        reason: "model_not_in_catalog",
+        trimmed: ["appearance.image"],
+      },
       { kind: "channel", key: "desk", label: "deal-desk", action: "update", reason: "exists" },
       { kind: "channel", key: "room", label: "vendas", action: "update" },
       { kind: "routine", key: "daily-digest", label: "Daily digest", action: "skip", reason: "schedule_unsupported" },
@@ -684,6 +781,9 @@ describe("Configurações → Importar e exportar", () => {
     expect(chipOf("Scout · Prospect researcher")).toBe("vai atualizar");
     expect(row("Scout · Prospect researcher").textContent).toContain("Mudou no outro app desde a última importação");
     expect(row("Quill · Outreach writer").textContent).toContain("usa o padrão do workspace");
+    // Its own image (ADR 0282) didn't come in: said as that, never as something cut to fit.
+    expect(row("Quill · Outreach writer").textContent).toContain("A imagem não veio: o agente fica com o desenho.");
+    expect(row("Quill · Outreach writer").textContent).not.toContain("Cortado para caber");
     expect(chipOf("#deal-desk")).toBe("já existe");
     expect(row("#deal-desk").textContent).toContain("Os agentes entram no #deal-desk que já existe.");
     // One an earlier import made: the agents come in, nothing of it "gives way".
