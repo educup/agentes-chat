@@ -1,9 +1,10 @@
 import type { Message } from "@agenteschat/client";
-import { useAiStatus, useAuthConfig, useMessages, useThreadMessages } from "@agenteschat/client";
+import { useAiStatus, useAuthConfig, useMessages, useRunComputerOutage, useThreadMessages } from "@agenteschat/client";
 import { ownsAgentAs, ownsAgentMe } from "@agenteschat/client/lib/agent-owner";
 import { type FoundKey, withoutApiKeys } from "@agenteschat/client/lib/api-key-text";
 import { managesAgent } from "@agenteschat/client/lib/audience";
 import type { BillingHold } from "@agenteschat/client/lib/billing";
+import { offlineRunComputerText } from "@agenteschat/client/lib/computer-outage";
 import { FIX_BRAIN_SCREEN, failedRunFix } from "@agenteschat/client/lib/errors";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import {
@@ -143,7 +144,7 @@ export function NoAiCard({ message }: { message: Message }) {
   const card = noAiCardOf(message.meta);
   useAnswerOnceConnected(message.id, card?.agentId);
   if (!card) return null;
-  if (card.standIn) return <StandInLine agentId={card.agentId} standIn={card.standIn} />;
+  if (card.standIn) return <StandInLine agentId={card.agentId} standIn={card.standIn} runId={message.agentRunId} />;
   // Any card on a billing hold is the wall: a Connect or a key from before it leads nowhere until the plan.
   if (card.held || hold) return <KeptCard message={message} card={card} hold={hold} />;
   if (card.planLine)
@@ -365,9 +366,11 @@ function KeptCard({ message, card, hold }: { message: Message; card: NoAiCardMet
  * reply saying with what and why, and "Change", which opens its page where each person sets their own AI and admins
  * the workspace's.
  */
-function StandInLine({ agentId, standIn }: { agentId: string; standIn: StandIn }) {
-  const { t } = useTranslation();
+function StandInLine({ agentId, standIn, runId }: { agentId: string; standIn: StandIn; runId: string | null }) {
+  const { t, i18n } = useTranslation();
   const { org } = useOrg();
+  const where = useRunComputerOutage(org.id, standIn.why === "away" ? runId : null);
+  const computer = offlineRunComputerText(t, i18n.language, where.data?.computer);
   const navigate = useNavigate();
   return (
     <EventPill
@@ -387,7 +390,7 @@ function StandInLine({ agentId, standIn }: { agentId: string; standIn: StandIn }
         </EventPillAction>
       }
     >
-      {t(standInKey(standIn.why), { via: standIn.via, plan: standIn.plan })}
+      {[t(standInKey(standIn.why), { via: standIn.via, plan: standIn.plan }), computer].filter(Boolean).join(" · ")}
     </EventPill>
   );
 }
@@ -464,36 +467,61 @@ function PlanLineCard({
   );
 }
 
-/**
- * Beside a failed run's reason: the one thing that fixes it, for who can do it, a key, another model or another account
- * ("Who thinks" on that screen; a key for an agent the person doesn't manage, the Connect dialog).
- */
-export function FailedRunFix({ code, agentId }: { code: string | undefined; agentId: string }) {
-  const { t } = useTranslation();
+/** The one fix for a failed run that this person can make (`failedRunFix`): null when there is none for them. */
+export function useFailedRunFix(code: string | undefined, agentId: string | undefined) {
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
   const connect = useConnectAi();
-  const brainOf = useAgentBrainOpener();
   const held = usePlanHold() !== null;
-  const agent = dir.agentById.get(agentId);
-  const fix = failedRunFix(code, {
-    keys: can(org, "manage_credentials") && !held,
-    admin: managesAgent(agent),
-    owner: ownsAgentMe(agent, me.user.id),
-  });
-  if (fix === "useKey" && connect)
-    return (
-      <Button size="sm" onClick={brainOf(agentId, "key") ?? (() => connect.open({ agentId, intent: "api_key" }))}>
+  const agent = agentId ? dir.agentById.get(agentId) : undefined;
+  const fix = agentId
+    ? failedRunFix(code, {
+        keys: can(org, "manage_credentials") && !held,
+        admin: managesAgent(agent),
+        owner: ownsAgentMe(agent, me.user.id),
+      })
+    : null;
+  return fix === "useKey" && !connect ? null : fix;
+}
+
+/**
+ * Beside a failed run's reason: the one thing that fixes it, for who can do it, a key, another model or another account
+ * ("Who thinks" on that screen; a key for an agent the person doesn't manage, the Connect dialog). A button, or with
+ * `className` words in a line (the receipt's action under the message).
+ */
+export function FailedRunFix({
+  code,
+  agentId,
+  className,
+}: {
+  code: string | undefined;
+  agentId: string;
+  className?: string;
+}) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const connect = useConnectAi();
+  const brainOf = useAgentBrainOpener();
+  const fix = useFailedRunFix(code, agentId);
+  if (fix === "useKey" && connect) {
+    const open = brainOf(agentId, "key") ?? (() => connect.open({ agentId, intent: "api_key" }));
+    return className ? (
+      <Button variant="link" className={className} onClick={open}>
+        {t("noAi.rightHand.useKey")}
+      </Button>
+    ) : (
+      <Button size="sm" onClick={open}>
         {t("noAi.rightHand.useKey")}
       </Button>
     );
+  }
   if (fix !== "changeModel" && fix !== "changeAccount") return null;
   return (
     <Link
       to="/org/$orgId/agents/$agentId"
       params={{ orgId: org.id, agentId }}
       search={{ tab: "settings", sec: "brain", brain: FIX_BRAIN_SCREEN[fix] }}
-      className="ac-btn ac-btn--sm"
+      className={className ?? "ac-btn ac-btn--sm"}
     >
       {t(`usageCard.${fix}`)}
     </Link>

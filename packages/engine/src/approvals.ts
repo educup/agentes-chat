@@ -111,6 +111,8 @@ export interface ApprovalView {
   decidedByUserId: string | null;
   /** Decided by someone covering this person (ADR 0139): "Aprovado por Bruno, cobrindo Ana". */
   decidedForUserId: string | null;
+  /** Decided through an AI app (`/mcp`): its name, which the card shows ("through Claude Code"). */
+  decidedViaApp: string | null;
   decidedAt: string | null;
   /** Canceled because the agent asked for the same action again in a later turn: that newer request. */
   supersededById: string | null;
@@ -126,8 +128,9 @@ export interface ApprovalView {
   /**
    * What the action returned once it ran (raw tool output, short). `notRunAfter`: it didn't run, because the request
    * asked before it on its card (that id) was refused or expired after it was approved (`approval-order.ts`).
+   * `notRunReason`: the chat sources changed before the run could resume.
    */
-  result: { ok: boolean; text: string; notRunAfter?: string } | null;
+  result: { ok: boolean; text: string; notRunAfter?: string; notRunReason?: "chat_sources_unavailable" } | null;
   /** The connector the action goes through (`github`), and its account (`acme`); null for built-in tools. */
   connector: string | null;
   connectorAccount: string | null;
@@ -194,9 +197,10 @@ export function approvalOriginOf(value: Approval["origin"]): ApprovalOrigin | nu
 export const APPROVAL_REASON_MAX = 1000;
 
 const resultOf = (a: Approval): ApprovalView["result"] => {
-  const r = a.result as { content?: unknown; isError?: unknown; notRunAfter?: unknown } | null;
+  const r = a.result as { content?: unknown; isError?: unknown; notRunAfter?: unknown; notRunReason?: unknown } | null;
   if (!r) return null;
   const text = typeof r.content === "string" ? r.content.slice(0, 600) : "";
+  if (r.notRunReason === "chat_sources_unavailable") return { ok: false, text, notRunReason: r.notRunReason };
   return typeof r.notRunAfter === "string"
     ? { ok: false, text, notRunAfter: r.notRunAfter }
     : { ok: r.isError !== true, text };
@@ -548,6 +552,7 @@ export const approvalView = (a: Approval, canDecide = false, routine = false): A
   createdAt: a.createdAt.toISOString(),
   decidedByUserId: a.decidedByUserId,
   decidedForUserId: a.decidedForUserId ?? null,
+  decidedViaApp: a.decidedViaApp ?? null,
   decidedAt: a.decidedAt ? a.decidedAt.toISOString() : null,
   supersededById: a.supersededById ?? null,
   reason: a.reason,
@@ -1122,9 +1127,17 @@ export async function decideApproval(
   approvalId: string,
   /**
    * `via`: the card message it was decided from (the audit's "via", `approvalCardVia`). `surface`: the outside chat
-   * surface it was decided on (ADR 0226), kept in the audit beside the decision.
+   * surface it was decided on (ADR 0226), kept in the audit beside the decision. `app`: the AI app it was decided
+   * through (`/mcp`), kept on the row for its card.
    */
-  input: { decision: "approve" | "refuse"; reason?: string; always?: boolean; via?: string; surface?: string },
+  input: {
+    decision: "approve" | "refuse";
+    reason?: string;
+    always?: boolean;
+    via?: string;
+    surface?: string;
+    app?: string;
+  },
 ): Promise<ApprovalView> {
   const { db } = deps;
   const at = deps.now?.() ?? new Date();
@@ -1181,6 +1194,7 @@ export async function decideApproval(
               status: input.decision === "approve" ? "approved" : "refused",
               decidedByUserId: actorId,
               decidedForUserId: forUserId,
+              decidedViaApp: input.app ?? null,
               decidedAt: at,
               reason: input.reason?.trim().slice(0, APPROVAL_REASON_MAX) || null,
             },
@@ -1246,7 +1260,14 @@ export async function decideApprovals(
   deps: { db: Database; pubsub: PubSub; now?: () => Date; memory?: MemoryJudging },
   actorId: string,
   orgId: string,
-  input: { ids: string[]; decision: "approve" | "refuse"; reason?: string; via?: string; only?: "routine" },
+  input: {
+    ids: string[];
+    decision: "approve" | "refuse";
+    reason?: string;
+    via?: string;
+    only?: "routine";
+    app?: string;
+  },
 ): Promise<{ approvals: ApprovalView[]; skipped: string[] }> {
   const { db } = deps;
   const at = deps.now?.() ?? new Date();
@@ -1296,6 +1317,7 @@ export async function decideApprovals(
                 status: input.decision === "approve" ? "approved" : "refused",
                 decidedByUserId: actorId,
                 decidedForUserId: forUserOf(row),
+                decidedViaApp: input.app ?? null,
                 decidedAt: at,
                 reason: input.reason?.trim().slice(0, APPROVAL_REASON_MAX) || null,
               },
@@ -1522,6 +1544,7 @@ async function auditDecision(
       ...(always ? { always } : {}),
       ...(via ? { via } : {}),
       ...(surface ? { surface } : {}),
+      ...(row.decidedViaApp ? { app: row.decidedViaApp } : {}),
       ...(c?.ownerUserId ? { label: auditLabel(c), personalOf: c.ownerUserId } : {}),
     },
     runId: row.runId,

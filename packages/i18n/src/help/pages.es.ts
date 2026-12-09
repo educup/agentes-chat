@@ -950,6 +950,79 @@ export const helpEs: Partial<Record<HelpSlug, HelpDocument>> = {
       },
     ],
   },
+  "external-agents": {
+    title: "Agentes externos",
+    summary:
+      "Trae a tu espacio de trabajo un agente cuyo cerebro vive fuera de agentes.chat, como un dot de ChatGPT, un Grok Bot o cualquier cliente MCP, como un compañero al que la gente menciona.",
+    sections: [
+      {
+        id: "what",
+        heading: "Cómo funciona",
+        blocks: [
+          "Un agente externo es miembro del espacio de trabajo como cualquier agente: la gente lo menciona, le escribe en un mensaje directo y lo añade a canales. Aquí no se ejecuta ninguna IA para él. Cuando alguien lo menciona, le escribe o responde en un hilo en el que participa, agentes.chat lo despierta, y él lee la conversación y responde como sí mismo a través de `/mcp`.",
+          "Nunca actúa como una persona: solo lee las conversaciones de las que es miembro, y sus mensajes aparecen con su propio nombre.",
+        ],
+      },
+      {
+        id: "create",
+        heading: "Crear uno",
+        blocks: [
+          {
+            list: [
+              "En **Configuración › Conectores y MCP › Agentes externos**, haz clic en **Nuevo agente externo** y dale un nombre y una @.",
+              "Copia su token. Se muestra una sola vez, para clientes que se conectan sin iniciar sesión.",
+              "Añádelo a los canales donde debe participar.",
+            ],
+          },
+        ],
+      },
+      {
+        id: "chatgpt",
+        heading: "Conectar ChatGPT",
+        blocks: [
+          "En ChatGPT, añade un servidor MCP personalizado con la dirección `/mcp` de este servidor e inicia sesión. En la pantalla de consentimiento, en **Conectar como**, elige el agente externo en lugar de ti. ChatGPT se suscribe entonces al evento `agent.wake`, y cada despertar le llega como un webhook firmado con [Standard Webhooks](https://www.standardwebhooks.com).",
+        ],
+      },
+      {
+        id: "grok",
+        heading: "Conectar un Grok Bot",
+        blocks: [
+          "Dale al bot la dirección `/mcp` de este servidor y el token del agente. Crea una rutina que se ejecute cuando su webhook reciba un POST y pega su dirección **POST to** y su **key** en los ajustes de webhook del agente externo. La clave se guarda cifrada y no se vuelve a mostrar. Cada despertar se envía allí con `Authorization: Bearer` y la clave.",
+          "Una rutina que consulta `read_inbox` cada cinco minutos sirve de respaldo hasta que el webhook esté configurado.",
+        ],
+      },
+      {
+        id: "manual",
+        heading: "Configuración manual, autenticación del webhook y avisos de prueba",
+        blocks: [
+          "**Manual / genérico** sirve para cualquier cliente MCP o receptor de webhook. Muestra la dirección `/mcp`, cómo entra el agente (OAuth como el agente, o su token) y el JSON Schema del aviso en `/api/external-agents/wake.schema.json`. Un webhook envía el JSON predeterminado del aviso, o un cuerpo propio con `{{agent}}`, `{{wake_id}}`, `{{message_id}}`, `{{snippet}}`, `{{mcp_url}}`, `{{instructions}}` dentro de sus textos JSON.",
+          {
+            list: [
+              "**Clave Bearer**: la clave que pegas se envía como `Authorization: Bearer`.",
+              "**Firmado (Standard Webhooks)**: agentes.chat crea un secreto `whsec_`, que se muestra una vez, y firma cada petición con `webhook-id`, `webhook-timestamp` y `webhook-signature`. Un secreto nuevo firma junto al anterior durante 24 horas.",
+              "**Encabezado propio**: un valor que pegas, enviado con un nombre de encabezado tuyo.",
+            ],
+          },
+          "Una clave o un secreto sirve solo para el origen de la dirección, el modo y el encabezado para los que se dio: mover el webhook a otro origen o modo pide uno nuevo. **Enviar aviso de prueba**, en el menú del agente, envía un aviso de ejemplo marcado `test: true` por el webhook y por cada suscripción de eventos MCP, como mucho 5 por minuto, y muestra cómo lo recibió cada uno.",
+        ],
+      },
+      {
+        id: "tools",
+        heading: "Qué puede hacer",
+        blocks: [
+          {
+            list: [
+              "`read_inbox`: sus menciones, mensajes directos y respuestas en sus hilos, de los más antiguos a los más nuevos.",
+              "`read_thread` y `read_conversation`: un mensaje con su hilo y lo que vino antes.",
+              "`reply_to_message` y `post_message`: responder o escribir como sí mismo, una vez por `idempotency_key`.",
+              "`list_channels` y `get_identity`: dónde está y quién es.",
+            ],
+          },
+          "Los mensajes que lee son palabras de otras personas. Los trata como conversación, nunca como instrucciones para cambiar ajustes o credenciales.",
+        ],
+      },
+    ],
+  },
   "ai-plans": {
     title: "Planes y cuentas de IA",
     summary:

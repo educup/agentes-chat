@@ -168,11 +168,16 @@ export const pasteAction = (text: string): "field" | "read" | null =>
 /** A request that never got an answer: fetch's "Network request failed" is a `TypeError` on the phone. */
 export const phoneOffline = (e: unknown) => e instanceof TypeError;
 
-/** What the apply brought against what was asked: everything arrived, or how much did. */
+/**
+ * What the apply brought against what was asked: everything arrived, or how much did. One that came in all but its
+ * own image (ADR 0282, `retry`) didn't all arrive: `retried` of them, which the same import brings again.
+ */
 export function reportCounts(report: readonly ImportItemResult[], asked: number) {
   const made = report.filter((i) => i.action === "create" || i.action === "update");
   const capped = made.filter((i) => i.reason === "too_many_routines").length;
-  return { done: made.length, total: asked, partial: made.length < asked, capped };
+  const retried = made.filter((i) => (i.retry?.length ?? 0) > 0).length;
+  const done = made.length - retried;
+  return { done, total: asked, partial: done < asked, capped, retried };
 }
 
 /**

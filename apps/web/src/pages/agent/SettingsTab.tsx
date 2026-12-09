@@ -16,13 +16,13 @@ import { addsAgentsTo } from "@agenteschat/client/lib/permissions";
 import { isPersonalAgent, ownPersonalAgent, seesWorkOf } from "@agenteschat/client/lib/personal-agents";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import {
-  type AgentAppearance,
   agentGradient,
   Button,
   Card,
   CheckboxPill,
   Chip,
   colorKey,
+  type DrawnLook,
   Field,
   Icon,
   type IconName,
@@ -46,6 +46,7 @@ import {
   RoleTag,
   usd,
 } from "@/components/AgentFields";
+import { AgentImageButton } from "@/components/AgentImage";
 import { AgentSecretsList } from "@/components/AgentSecrets";
 import { LoadingLine } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
@@ -60,6 +61,7 @@ import {
   FIELD_PLACE,
   ownsOrManages,
 } from "@/lib/agent-edit";
+import { withImageOf } from "@/lib/look";
 import { BLANK_LOOK, cleanHandle } from "@/lib/new-agent";
 import { BrakesCard } from "./BrakesCard";
 import { CardHead, useAgentEdit, WasLine } from "./context";
@@ -313,9 +315,7 @@ export function SettingsTab({
                   <Button
                     size="sm"
                     icon="shuffle"
-                    onClick={() =>
-                      set("look", { ...BLANK_LOOK, ...randomAppearance(look) } as Required<AgentAppearance>)
-                    }
+                    onClick={() => set("look", { ...BLANK_LOOK, ...randomAppearance(look) } as DrawnLook)}
                   >
                     {t("newAgent.shuffle")}
                   </Button>
@@ -327,7 +327,12 @@ export function SettingsTab({
                   className="agp-id__look"
                   style={{ "--a": agentGradient(look.color)[0], "--b": agentGradient(look.color)[1] } as CSSProperties}
                 >
-                  <AgentAvatar size="lg" framed={false} name={draft.name || agent.name} appearance={look} />
+                  <AgentAvatar
+                    size="lg"
+                    framed={false}
+                    name={draft.name || agent.name}
+                    appearance={withImageOf(look, agent)}
+                  />
                 </span>
                 <div className="agp-id__fields">
                   <IdentityCard />
@@ -363,6 +368,9 @@ export function SettingsTab({
                 <>
                   <LookRows look={look} onChange={(next) => set("look", next)} />
                   <WasLine changeKey="look" />
+                  <span className="agp-chips">
+                    <AgentImageButton agent={agent} />
+                  </span>
                 </>
               ) : (
                 <span className="agp-chips">

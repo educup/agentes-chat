@@ -920,6 +920,17 @@ export const featureKeysEn = {
     sectorBackup: "{{name}} stands in",
     mapHint: "To move an agent to another channel, use the map on the web or talk to {{name}}.",
   },
+  /** An agent's own image (ADR 0282), shown instead of its drawn look. */
+  agentImage: {
+    use: "Use an image",
+    change: "Change image",
+    sheet: "Image for {{name}}",
+    useDrawing: "Use the drawing",
+    sending: "Sending",
+    failed: "Couldn't upload the image",
+    tooBig: "That image is too big. Try another.",
+    unsupported: "This server doesn't take agent images yet. Ask whoever runs it to update it.",
+  },
   agentEdit: {
     missing: "This agent no longer exists.",
     saved: "Changes saved",
@@ -1226,6 +1237,7 @@ export const featureKeysEn = {
       vault: "passwords, keys, logins, secrets",
       access: "permissions, agents' access",
       apps: "AI apps, MCP",
+      external: "external agents, ChatGPT, Grok, webhook",
       computers: "devices, machines, computer, phone",
       storage: "files, S3, storage",
       import: "export, import, migrate",

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { brandText } from "../src/brand";
 import {
   HELP,
   HELP_PAGES,
@@ -34,7 +35,7 @@ const pages = () =>
 
 describe("help pages", () => {
   test("every page in both languages, with the same sections in the same order and blocks of the same shape", () => {
-    expect(SLUGS.length).toBe(14);
+    expect(SLUGS.length).toBe(15);
     // Jev's key is a self-hosted server's own; who answers a message, every edition's.
     expect([HELP_PAGES.jev, HELP_PAGES["who-answers"]]).toEqual(["selfhost", "both"]);
     for (const slug of SLUGS) {
@@ -352,7 +353,18 @@ describe("help pages in every language", () => {
           expect(s.blocks.map(shape)).toEqual(english?.sections[i]?.blocks.map(shape) ?? []);
         });
       }
-      for (const slug of SLUGS) expect(helpDocument(slug, code)).toBe(pages[slug] ?? (HELP.en[slug] as HelpDocument));
+      for (const slug of SLUGS) {
+        const resolved = helpDocument(slug, code);
+        const localized = pages[slug];
+        if (localized) {
+          expect(resolved.title).toBe(brandText(localized.title));
+          expect(resolved.sections.map((section) => section.id)).toEqual(
+            localized.sections.map((section) => section.id),
+          );
+        } else {
+          expect(resolved).toBe(helpDocument(slug, "en"));
+        }
+      }
     });
   }
 });

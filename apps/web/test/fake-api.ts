@@ -72,6 +72,7 @@ import type {
   MemberStatus,
   Memory,
   Message,
+  MigrationBundle,
   Model,
   ModelTier,
   MySuggestion,
@@ -143,6 +144,7 @@ import { createMockCustomConnectors } from "./fakes/custom-connectors";
 import { createFakeDashboards, type FakeDashboards } from "./fakes/dashboards";
 import { createFakeDatabases, type FakeDatabases } from "./fakes/databases";
 import { createFakeDevices, type FakeDevices } from "./fakes/devices";
+import { createFakeExternalAgents, type FakeExternalAgents } from "./fakes/external-agents";
 import { createFakeIntegrationApps } from "./fakes/integration-apps";
 import { createFakeLive, type FakeLive } from "./fakes/live";
 import { createFakeMachines, type FakeMachines, withNamed } from "./fakes/machines";
@@ -355,6 +357,8 @@ export interface FakeState {
   consultations?: Record<string, RunConsultation[]>;
   /** By consultation id: what `agents.consultation` returns. */
   consultationConversations?: Record<string, ConsultationConversation>;
+  /** By consultation id: what it returns with `whole`. */
+  wholeConversations?: Record<string, ConsultationConversation>;
   platformKey: boolean;
   /** What `agents.importFromGithub` returns per link (else a 400 like the backend's). */
   githubFiles?: Record<string, { path: string; text: string }[]>;
@@ -454,6 +458,8 @@ export interface FakeState {
   billingLinkError?: ApiError;
   /** What `account.referralsLink` throws (default: a link on refer.example.com). */
   referralsLinkError?: ApiError;
+  /** What `account.supportChatIdentity` throws (default: the signed-in person). */
+  supportChatIdentityError?: ApiError;
   /** A new workspace's standing (`orgs.create`): agentes.chat Cloud starts it waiting for its first plan. */
   newWorkspaceStanding?: OrgStanding;
   /** `orgs.limits` (ADR 0079); unset = no limits, the members counted from `members`. */
@@ -496,6 +502,7 @@ export interface FakeState {
    * `rate_limited`: the server's limit answers the first try (429), and the next one goes through.
    */
   jevVerdicts?: Record<string, "invalid" | "no_credit" | "rate_limited">;
+  jevCheckError?: ApiError;
   /**
    * `system.gifKey`: the installation's GIPHY key (ADR 0091); unset = I'm not its owner on a self-hosted server
    * (null). Saving one makes GIFs available here (`media.gifsAvailable`), removing it takes them away.
@@ -555,6 +562,8 @@ export interface FakeState {
   deletionPlan?: AccountDeletionPlan;
   /** Make `orgs.deleteWorkspace` and `account.delete` fail with this error (`reauth.code_wrong`…). */
   deletionError?: ApiError;
+  /** What `imports.exportBundle` left out (`leftOut`), or the error it fails with (`export.too_large`). */
+  exportLeftOut?: MigrationBundle["leftOut"] | ApiError;
   /** Make `orgs.deletionCode` and `account.deletionCode` fail with this error (`reauth.code_wait`…). */
   codeError?: ApiError;
   /** What `account.changeEmail` answers without a code; unset: a code goes to my address first (`code`). */
@@ -1423,6 +1432,7 @@ const id = (prefix: string) => `${prefix}-${++n}`;
 type FakedParts =
   | "apps"
   | "integrationApps"
+  | "externalAgents"
   | "wiki"
   | "notifications"
   | "sandbox"
@@ -1710,9 +1720,26 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         return { ...offer, state: decision === "send" ? "sent" : "dismissed", decidedAt: new Date().toISOString() };
       },
       jev: async () => state.jev ?? null,
+      jevDecisionModels: async () => [
+        { id: "openai/gpt-6-luna-decisions", name: "GPT-6 Luna Decisions", images: false },
+        { id: "typesafe-ai/jev", name: "Jev", images: false },
+        { id: "typesafe-ai/jev-1.14.0", name: "Jev 1.14", images: true },
+      ],
       saveJev: async (input) => {
         log("system.saveJev", input);
         if (!state.jev) throw new ApiError(404, "not_found", "Not found");
+        if (typeof input !== "string" && "via" in input) {
+          const { model, fallbacks, apiKey } = input;
+          state.jev = {
+            ...state.jev,
+            source: "settings",
+            via: "vercel",
+            gateway: { model, fallbacks },
+            hint: apiKey ? apiKey.slice(-4) : state.jev.hint,
+            state: "ok",
+          };
+          return state.jev;
+        }
         // The workspace's own OpenRouter key: a key ending like that credential's.
         const apiKey =
           typeof input === "string"
@@ -1728,6 +1755,7 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           ...state.jev,
           source: "settings",
           via: apiKey.startsWith("sk-or-") ? "openrouter" : "typesafe",
+          gateway: undefined,
           hint: apiKey.slice(-4),
           state: verdict ?? "ok",
         };
@@ -1735,13 +1763,14 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
       },
       checkJev: async () => {
         log("system.checkJev");
+        if (state.jevCheckError) throw state.jevCheckError;
         if (!state.jev) throw new ApiError(404, "not_found", "Not found");
         return state.jev;
       },
       removeJev: async () => {
         log("system.removeJev");
         if (!state.jev) throw new ApiError(404, "not_found", "Not found");
-        state.jev = { ...state.jev, source: null, via: null, hint: null, state: "off" };
+        state.jev = { ...state.jev, source: null, via: null, gateway: undefined, hint: null, state: "off" };
         return state.jev;
       },
       gifKey: async () => state.gifKey ?? null,
@@ -1815,6 +1844,19 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         log("account.referralsLink", returnTo);
         if (state.referralsLinkError) throw state.referralsLinkError;
         return { url: "https://refer.example.com/link?t=v1", expiresAt: NOW.toISOString() };
+      },
+      supportChatIdentity: async () => {
+        log("account.supportChatIdentity");
+        if (state.supportChatIdentityError) throw state.supportChatIdentityError;
+        const user = meNow()?.user;
+        if (!user) throw new ApiError(401, "unauthorized", "Not signed in");
+        return {
+          identifier: user.id,
+          identifierHash: "fake-hash",
+          name: user.name,
+          // As the server: no email until it is confirmed (a seeded person, with no `emailVerified`, is).
+          ...(user.emailVerified === false ? {} : { email: user.email }),
+        };
       },
       signInOptions: async (input, humanCheck) => {
         if (humanCheck !== undefined) state.calls.push({ method: "account.signInOptions", args: [input, humanCheck] });
@@ -3090,6 +3132,28 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         Object.assign(proposalCard(messageId).card, { routineId: id("routine") });
         return proposalView(messageId);
       },
+      // As the backend (ADR 0282): the image beside the drawn look; here its picture as a data: URL.
+      setImage: async (orgId, agentId, input) => {
+        log("agents.setImage", orgId, agentId, { contentType: input.contentType });
+        const agent = state.agents.find((a) => a.id === agentId);
+        if (!agent) throw new ApiError(404, "not_found", "Agent not found");
+        agent.appearance = {
+          color: "sky",
+          eyes: "round",
+          accessory: "none",
+          ...agent.appearance,
+          image: `data:${input.contentType};base64,${input.imageBase64}`,
+        };
+        return { appearance: agent.appearance };
+      },
+      removeImage: async (orgId, agentId) => {
+        log("agents.removeImage", orgId, agentId);
+        const agent = state.agents.find((a) => a.id === agentId);
+        if (!agent) throw new ApiError(404, "not_found", "Agent not found");
+        const { image: _, ...drawn } = agent.appearance ?? {};
+        agent.appearance = drawn;
+        return { appearance: agent.appearance };
+      },
       update: async (orgId, agentId, input) => {
         log("agents.update", orgId, agentId, input);
         const agent = state.agents.find((a) => a.id === agentId);
@@ -3536,8 +3600,9 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         log("agents.consultations", channelId);
         return state.consultations?.[channelId] ?? [];
       },
-      consultation: async (_orgId, _channelId, consultationId) => {
+      consultation: async (_orgId, _channelId, consultationId, whole) => {
         log("agents.consultation", consultationId);
+        if (whole) return state.wholeConversations?.[consultationId] ?? null;
         return state.consultationConversations?.[consultationId] ?? null;
       },
       run: async (_orgId, runId) => {
@@ -3648,6 +3713,22 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         return sources;
       },
       exportUrl: (orgId) => `/api/app/organizations/${orgId}/export`,
+      exportBundle: async (orgId) => {
+        log("imports.exportBundle", orgId);
+        if (state.exportLeftOut instanceof ApiError) throw state.exportLeftOut;
+        return {
+          format: "agenteschat.bundle",
+          version: 1,
+          source: { app: "agenteschat", ref: orgId, name: "Acme", files: [] },
+          agents: [],
+          skills: [],
+          channels: [],
+          routines: [],
+          notes: [],
+          todo: [],
+          leftOut: state.exportLeftOut ?? [],
+        };
+      },
       // Like the backend: `<agent's name>/<path>` in the Drive, never over a name already there, never a key file.
       copyFile: async (orgId, { file, ...input }) => {
         log("imports.copyFile", orgId, input);
@@ -4955,6 +5036,8 @@ export const fakeBrowserOf = new WeakMap<ApiClient, FakeBrowser>();
 
 /** The AI apps fake behind each `createFakeApi` client (tests add consents and connect apps with it). */
 export const fakeAppsOf = new WeakMap<ApiClient, FakeApps>();
+/** External agents (ADR 0281 §5): a test sets what the next test wake answers. */
+export const fakeExternalAgentsOf = new WeakMap<ApiClient, FakeExternalAgents>();
 
 /** The boards and widgets fake behind each `createFakeApi` client (tests add boards and finish widgets with it). */
 export const fakeDashboardsOf = new WeakMap<ApiClient, FakeDashboards>();
@@ -5025,6 +5108,7 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
   const browser = createFakeBrowser((method, ...args) => state.calls.push({ method, args }), ctx.now);
   const apps = createFakeApps((method, ...args) => state.calls.push({ method, args }), ctx.now);
   const integrationApps = createFakeIntegrationApps((method, ...args) => state.calls.push({ method, args }), ctx.now);
+  const externalAgents = createFakeExternalAgents((method, ...args) => state.calls.push({ method, args }), ctx.now);
   const artifacts = createMockArtifacts(ctx, (method, ...args) => state.calls.push({ method, args }));
   state.drive = artifacts;
   const live = createFakeLive(ctx, (method, ...args) => state.calls.push({ method, args }), artifacts);
@@ -5032,6 +5116,7 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
     ...http,
     apps: apps.client,
     integrationApps: integrationApps.client,
+    externalAgents: externalAgents.client,
     sandbox: createFakeSandbox(ctx, (method, ...args) => state.calls.push({ method, args }), machines),
     machines: machines.client,
     devices: devices.client,
@@ -5554,6 +5639,7 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
   fakeLiveOf.set(client, live);
   fakeBrowserOf.set(client, browser);
   fakeAppsOf.set(client, apps);
+  fakeExternalAgentsOf.set(client, externalAgents);
   return client;
 }
 

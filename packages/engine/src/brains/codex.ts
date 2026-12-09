@@ -1,4 +1,5 @@
 import {
+  ACCOUNTS_PROTOCOL,
   type AgentScope,
   ANTIGRAVITY_PROTOCOL,
   ANTIGRAVITY_WINDOWS_PROTOCOL,
@@ -7,6 +8,8 @@ import {
   type BrainTurnRequest,
   brainTopic,
   CLI_COPIES_PROTOCOL,
+  CODEX_EFFORT_PROTOCOL,
+  CODEX_EFFORTS,
   CODEX_FOLDER_PROTOCOL,
   CODEX_WINDOWS_PROTOCOL,
   CURSOR_PROTOCOL,
@@ -18,8 +21,11 @@ import {
   OPENCODE_PROTOCOL,
   type PubSub,
   parseBrainEvent,
+  type RunnerExecutorInfo,
   STEER_PROTOCOL,
 } from "@agenteschat/adapters";
+import { effortAtMost } from "@agenteschat/providers/catalog";
+import { codexEfforts } from "../brain-settings";
 import { fetchesCli } from "../cli-fetch";
 import type { CodeSetup } from "../git/machine";
 import type { MachineCaller } from "../machine-hub";
@@ -45,6 +51,7 @@ import {
   type BrainIO,
   type BrainTurn,
   brainRunsOn,
+  CODEX_EFFORT_UNAVAILABLE,
   type SteerMessage,
   type SteerReply,
   SYSTEM_REFUSED,
@@ -90,7 +97,7 @@ export interface ComputerBrainLink {
     /** The computer's system (`hello.os`: `windows`, `darwin`, `linux`…). */
     os?: string;
     executors: {
-      codex?: { version: string };
+      codex?: Pick<RunnerExecutorInfo, "version" | "models">;
       claude?: { version: string };
       cursor?: { version: string };
       opencode?: { version: string };
@@ -437,6 +444,31 @@ export class CodexBrain implements Brain {
       return;
     }
 
+    const accountAndEffort = accountFields(status.protocol, turn);
+    const effort = turn.effort;
+    let codexLevel: BrainTurnRequest["codexEffort"];
+    if (this.kind === "codex" && effort) {
+      const levels =
+        (status.protocol ?? 0) >= CODEX_EFFORT_PROTOCOL
+          ? codexEfforts(status.executors.codex?.models, turn.model, chat)
+          : null;
+      // A fixed model missing from the catalog still gets the old effort field, which Codex caps at high.
+      if (levels) {
+        codexLevel = effortAtMost(effort, levels, CODEX_EFFORTS);
+        if (!codexLevel) {
+          yield {
+            type: "error",
+            code: CODEX_EFFORT_UNAVAILABLE,
+            message: `Codex model ${turn.model} doesn't support ${effort} effort or any lower level. Choose a different model or effort.`,
+          };
+          return;
+        }
+        delete accountAndEffort.effort;
+      } else if (effort === "ultra" && (status.protocol ?? ACCOUNTS_PROTOCOL) >= ACCOUNTS_PROTOCOL) {
+        accountAndEffort.effort = "high";
+      }
+    }
+
     // An older runner never finds the agent's checkouts from a Codex turn: it stays in the agent's folder, and in
     // its session, instead of being refused there.
     const checkouts = status.protocol === undefined || status.protocol >= CODEX_FOLDER_PROTOCOL;
@@ -458,7 +490,8 @@ export class CodexBrain implements Brain {
       prompt: computerPrompt(turn, code?.start),
       mcp: { ...mcp, tools: toolNames.join(" ") },
       ...(agent ? { agent } : {}),
-      ...accountFields(status.protocol, turn),
+      ...accountAndEffort,
+      ...(codexLevel ? { codexEffort: codexLevel } : {}),
       ...contextFields(status.protocol, turn, this.kind),
       ...speedFields(status.protocol, turn),
       ...(permissions ? { permissions } : {}),

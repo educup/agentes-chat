@@ -1,0 +1,90 @@
+# Fork deploy (FORK.md): deploys one commit of next to EducUp's server (https://chat.educup.io), by hand only.
+# The server's deploy key may run nothing but deploy/fork/agentes-deploy.sh (a forced SSH command), which takes a
+# verified backup, switches the images and compose file, and opens ingress after app and journal checks. It stages
+# and verifies any database restore before swapping. Older releases that need an older dump require restore_from_dump.
+#
+# Environment `production`: DEPLOY_SSH_KEY (the deploy key's private half), DEPLOY_KNOWN_HOSTS (the server's host
+# key line) and the variable DEPLOY_HOST.
+name: Fork deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Commit of next to deploy (full SHA). Empty: the head of the branch this runs on."
+        required: false
+        type: string
+      restore_from_dump:
+        description: "Restore a compatible older dump. Later writes leave the live database and are preserved in a fresh dump."
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: fork-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to chat.educup.io
+    if: github.repository == 'educup/agentes-chat'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: production
+      url: https://chat.educup.io
+    steps:
+      - name: Resolve the commit
+        id: commit
+        env:
+          INPUT_SHA: ${{ inputs.sha }}
+        run: |
+          sha="${INPUT_SHA:-$GITHUB_SHA}"
+          if ! printf '%s' "$sha" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error::sha must be a full 40-character commit SHA, got '$sha'"
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Check the commit is on next and its images exist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.commit.outputs.sha }}
+        run: |
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$SHA...next" --jq .status)
+          case "$status" in
+            identical | ahead) ;;
+            *) echo "::error::$SHA is not on next (compare: $status)"; exit 1 ;;
+          esac
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin >/dev/null
+          for image in ghcr.io/educup/agentes ghcr.io/educup/agentes-backup; do
+            docker manifest inspect "$image:sha-$SHA" >/dev/null \
+              || { echo "::error::$image:sha-$SHA is missing: check the Fork images run for that commit"; exit 1; }
+          done
+
+      - name: Deploy
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          HOST: ${{ vars.DEPLOY_HOST }}
+          SHA: ${{ steps.commit.outputs.sha }}
+          RESTORE: ${{ inputs.restore_from_dump }}
+        run: |
+          request="$SHA"
+          if [ "$RESTORE" = true ]; then
+            request="$SHA --restore-from-dump"
+          fi
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes \
+            "ubuntu@$HOST" "$request"
+
+      - name: Check it from outside
+        env:
+          HOST: ${{ vars.DEPLOY_HOST }}
+        run: curl -fsS --connect-timeout 5 --max-time 10 --retry 5 --retry-delay 5 --retry-all-errors "https://$HOST/api/health"

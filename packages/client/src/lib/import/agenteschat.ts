@@ -199,7 +199,8 @@ export function parse(files: ImportFile[], d: Draft) {
     d.need(kind, str(t.label), list(t.agents).map(agentOf), cleanUrl(str(t.url)) || undefined);
   }
   for (const l of list(b.leftOut).map(obj)) {
-    d.left(LEFT_OUT_KINDS.has(str(l.kind)) ? (str(l.kind) as LeftOutKind) : "other", str(l.label));
+    const kind = LEFT_OUT_KINDS.has(str(l.kind)) ? (str(l.kind) as LeftOutKind) : "other";
+    d.left(kind, str(l.label), str(l.reason).slice(0, 40) || undefined, str(l.key).slice(0, 500) || undefined);
   }
 }
 

@@ -16,7 +16,7 @@ const server = () => {
 
 const SUM = "a".repeat(64);
 const MANIFEST = '{"version":"1.4.0","pgMajor":18,"pglite":"0.5.8","files":{}}\n';
-const ASSETS = "https://api.github.com/repos/agentes-chat/agentes-chat/releases/assets";
+const ASSETS = "https://api.github.com/repos/educup/agentes-chat/releases/assets";
 const asset = (name: string) => ({ name, url: `${ASSETS}/${name}` });
 const release = (version: string, extra: Record<string, unknown> = {}) => ({
   tag_name: `desktop-v${version}`,
@@ -105,7 +105,9 @@ test("latest: the newest desktop-v* release with its dmg and checksum, cached, o
   }
   expect((await server().app.request("/api/desktop/latest?target=windows&arch=x64")).status).toBe(404);
   // Cached: GitHub's release list was read once.
-  expect(github.calls.filter((c) => c.url.endsWith("/releases?per_page=30"))).toHaveLength(1);
+  expect(github.calls.filter((c) => c.url.endsWith("/releases?per_page=30"))).toEqual([
+    { url: "https://api.github.com/repos/educup/agentes-chat/releases?per_page=30", auth: "Bearer ghp_test" },
+  ]);
   // The signed asset URL never gets our token.
   expect(github.calls.filter((c) => c.url.startsWith("https://signed.example/")).every((c) => c.auth === null)).toBe(
     true,

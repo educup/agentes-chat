@@ -1,6 +1,7 @@
 import { type AnalyticsState, createAnalytics } from "@agenteschat/analytics";
 import { createWebTracker, forgetWebVisitor } from "@agenteschat/analytics/web";
 import type { ApiClient, AuthConfig } from "@agenteschat/client";
+import { FORK_PRIVACY } from "@agenteschat/client/lib/fork-privacy";
 
 /**
  * The web app's product analytics (`@agenteschat/analytics`, ADR 0274), apart from the installation's usage report
@@ -15,6 +16,7 @@ export function settleAnalytics(
   api: ApiClient,
   cookies: Omit<NonNullable<AuthConfig["analytics"]>, "asks">,
 ) {
+  if (FORK_PRIVACY) return;
   const kept = { prefix: cookies.cookiePrefix, cookieDomain: cookies.cookieDomain };
   analytics.settle(
     state,

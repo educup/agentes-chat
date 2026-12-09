@@ -815,6 +815,16 @@
     "sectorBackup": "{{name}} 替补",
     "mapHint": "要把智能体移到另一个频道，请使用网页版的地图，或和 {{name}} 对话。"
   },
+  "agentImage": {
+    "use": "使用图片",
+    "change": "更换图片",
+    "sheet": "{{name}} 的图片",
+    "useDrawing": "使用绘制形象",
+    "sending": "正在发送",
+    "failed": "无法上传图片",
+    "tooBig": "图片太大了，请换一张。",
+    "unsupported": "此服务器暂不支持智能体图片。请让管理员更新它。"
+  },
   "agentEdit": {
     "missing": "此智能体已不存在。",
     "saved": "更改已保存",
@@ -1044,6 +1054,7 @@
       "vault": "密码, 密钥, 登录, 机密",
       "access": "权限, 智能体访问",
       "apps": "AI 应用, MCP",
+      "external": "外部智能体, ChatGPT, Grok, Webhook",
       "computers": "设备, 机器, 电脑, 手机",
       "storage": "文件, S3, 存储",
       "import": "导出, 导入, 迁移",

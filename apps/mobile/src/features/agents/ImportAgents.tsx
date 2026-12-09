@@ -16,7 +16,7 @@ import {
   retryable,
   todoLine,
 } from "@agenteschat/client/lib/import/flow";
-import { EXPORT_PROMPT } from "@agenteschat/client/lib/import/index";
+import { EXPORT_PROMPT, exportLeftOutLines } from "@agenteschat/client/lib/import/index";
 import { can } from "@agenteschat/client/lib/permissions";
 import { helpUrl } from "@agenteschat/client/lib/server";
 import * as Clipboard from "expo-clipboard";
@@ -603,6 +603,12 @@ export function ImportPreview({ imp, orgId }: { imp: AgentImport; orgId: string 
         </>
       ) : null}
 
+      {/* What our own export couldn't bring (ADR 0282): agents' images, and what it left out to fit an import. */}
+      {exportLeftOutLines(t, bundle.leftOut).map((line) => (
+        <Note key={line} icon="image">
+          {line}
+        </Note>
+      ))}
       <Note icon="lock">{t("onboarding.import.never")}</Note>
 
       {imp.progress ? (

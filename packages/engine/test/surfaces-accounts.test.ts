@@ -146,7 +146,7 @@ test("the first account hears of it by email and in its app, with an undo that e
   const lines = (await f.db.select().from(schema.messages)).filter((m) => m.meta.bodyCode === "surfaceShared");
   expect(lines.map((m) => [m.orgId, m.meta.forUserId, m.agentRunId])).toEqual([[f.org.id, f.owner.id, null]]);
   expect(lines[0]?.body).toBe(
-    "Seu Example Chat acaba de ser vinculado a outra conta do agentes.chat também. Seu vínculo continua como antes. Se não foi você, desvincule em Configurações.",
+    "Seu Example Chat acaba de ser vinculado a outra conta do EducUp Chat também. Seu vínculo continua como antes. Se não foi você, desvincule em Configurações.",
   );
   // A line no run posted never goes out on the surface, where the other account's holder would read it.
   expect(await queueSurfaceDelivery(f.db, f.org.id, lines[0]?.id ?? "")).toBe(false);

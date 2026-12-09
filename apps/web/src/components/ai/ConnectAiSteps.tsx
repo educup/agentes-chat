@@ -70,6 +70,7 @@ import {
   signInProviderOf,
 } from "@agenteschat/client/lib/plans";
 import {
+  canBeWorkspaceDefault,
   keyLooksValid,
   keyName,
   keyStepHint,
@@ -1999,7 +2000,9 @@ export function KeyPanel({
             )}
             {refused && <KeyRefused refusal={refused} />}
           </Step>
-          <SettingNote icon="agent">{forLine ?? t("connectAi.key.forAll")}</SettingNote>
+          {(forLine || canBeWorkspaceDefault(keyOf)) && (
+            <SettingNote icon="agent">{forLine ?? t("connectAi.key.forAll")}</SettingNote>
+          )}
         </>
       ) : null}
     </Card>

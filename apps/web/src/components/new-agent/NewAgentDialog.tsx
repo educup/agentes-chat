@@ -27,7 +27,6 @@ import { connectorName, scopeText } from "@agenteschat/client/lib/scopes";
 import { skillsToGive } from "@agenteschat/client/lib/skills";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import {
-  type AgentAppearance,
   type AgentColor,
   agentTones,
   Button,
@@ -35,6 +34,7 @@ import {
   Dialog,
   DialogBody,
   DialogFooter,
+  type DrawnLook,
   Icon,
   LimitLine,
   limitShown,
@@ -130,7 +130,7 @@ const ImportAgentsDialog = lazy(() => import("./ImportAgentsDialog").then((m) =>
  * what is missing (first tasks and the apps still to connect included).
  */
 
-type Look = Required<AgentAppearance>;
+type Look = DrawnLook;
 type LookPatch = Partial<Look>;
 type TeamRole = Exclude<RoleId, "custom">;
 /** A starting point: from scratch, a personal starter or a team's ready-made role; or an agent's proposal, reviewed. */

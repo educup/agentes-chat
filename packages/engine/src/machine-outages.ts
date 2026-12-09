@@ -1,11 +1,12 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { and, type Database, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
 import { getAgent } from "./agents";
-import { managesAgent, ownsAgent, REACH_COLUMNS } from "./audience";
+import { managesAgent, ownsAgent, personalActivityVisibleSql, REACH_COLUMNS } from "./audience";
 import { recordAudit } from "./audit";
 import { brainOf, brainOptions } from "./brain-settings";
 import type { ComputerBrainKind } from "./brains/types";
 import { isComputerBrain } from "./brains/types";
+import { requireChannelAccess } from "./channels";
 import { publishQueueChanged } from "./computer-queue";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishOrgEvent } from "./events";
@@ -14,6 +15,7 @@ import {
   getMachine,
   type MachineRow,
   machinePause,
+  machineView,
   mayBeHome,
   type PlanDropped,
   type ShownMaintenance,
@@ -219,7 +221,11 @@ export async function listMachineOutages(
     const fresh =
       shownReconnecting(m, now) !== null ||
       now.getTime() - (m.lastSeenAt ?? m.updatedAt).getTime() < TASK_OFFLINE_GRACE_MS;
-    if (fresh && !waiting.some((r) => r.machineId === m.id && r.code !== "machine_dropped" && !r.quiet)) continue;
+    if (
+      fresh &&
+      !waiting.some((r) => r.machineId === m.id && list.has(r.agentId) && r.code !== "machine_dropped" && !r.quiet)
+    )
+      continue;
     const order = (id: string) => byId.get(id)?.createdAt.getTime() ?? 0;
     outages.push({
       machineId: m.id,
@@ -425,4 +431,44 @@ async function repointWaitingRun(db: Database, runId: string, fromId: string, to
     });
     return true;
   });
+}
+
+/** Historical runner detail for a person who can still read both the run's conversation and its computer. */
+export async function runComputerOutage(db: Database, actorId: string, orgId: string, runId: string) {
+  await requirePermission(db, actorId, orgId, "read");
+  const [run] = await db
+    .select({
+      channelId: agentRuns.channelId,
+      waitingMachineId: agentRuns.waitingMachineId,
+      waitingCode: sql<string | null>`${agentRuns.transcript}->'waitingForBrain'->>'code'`,
+      snapshot: sql<unknown>`${agentRuns.transcript}->'offlineComputer'`,
+    })
+    .from(agentRuns)
+    .where(
+      and(
+        eq(agentRuns.orgId, orgId),
+        eq(agentRuns.id, runId),
+        personalActivityVisibleSql(orgId, sql`${agentRuns.agentId}`, actorId),
+      ),
+    );
+  if (!run) return null;
+  await requireChannelAccess(db, actorId, orgId, run.channelId);
+  const snapshot = run.snapshot as { id?: unknown; lastSeenAt?: unknown } | null;
+  const machineId =
+    typeof snapshot?.id === "string"
+      ? snapshot.id
+      : run.waitingCode === "machine_offline"
+        ? run.waitingMachineId
+        : null;
+  if (!machineId) return null;
+  const machine = await machineView(db, actorId, orgId, machineId).catch((error) => {
+    if (error instanceof NotFoundError || error instanceof ForbiddenError) return null;
+    throw error;
+  });
+  if (!machine) return null;
+  return {
+    id: machine.id,
+    name: machine.name,
+    lastSeenAt: snapshot ? (typeof snapshot.lastSeenAt === "string" ? snapshot.lastSeenAt : null) : machine.lastSeenAt,
+  };
 }

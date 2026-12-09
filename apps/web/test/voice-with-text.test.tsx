@@ -114,7 +114,7 @@ describe("a voice note with typed text and files", () => {
     expect(screen().queryByRole("alert")).toBeNull();
   });
 
-  test("a refused take let go leaves the list and its text and files go back to the box", async () => {
+  test("a refused take stays intact at the attachment cap and restores once there is room", async () => {
     restore = fakeMicrophone();
     const state = seedState({ media: { voiceAvailable: true } });
     const api = createFakeApi(state);
@@ -123,8 +123,8 @@ describe("a voice note with typed text and files", () => {
     };
     await open(state, api);
     const input = document.querySelector(".ac-composer input[type=file]") as HTMLInputElement;
-    const file = new File([new Uint8Array([1, 2, 3])], "notas.txt", { type: "text/plain" });
-    await act(async () => fireEvent.change(input, { target: { files: [file] } }));
+    const files = ["notas.txt", "resumo.txt"].map((name) => new File(["text"], name, { type: "text/plain" }));
+    await act(async () => fireEvent.change(input, { target: { files } }));
     await settle(4);
     await act(async () => {
       fireEvent.pointerDown(screen().getByRole("button", { name: "Gravar áudio" }), { button: 0 });
@@ -135,12 +135,21 @@ describe("a voice note with typed text and files", () => {
     await act(async () => fireEvent.click(screen().getByRole("button", { name: "Enviar áudio" })));
     await settle(6);
     const failed = screen().getByRole("alert");
+    const others = Array.from({ length: 9 }, (_, i) => new File(["text"], `extra-${i}.txt`, { type: "text/plain" }));
+    await act(async () => fireEvent.paste(composer(), { clipboardData: { files: others } }));
+    await settle(4);
+    await act(async () => fireEvent.click(within(failed).getByRole("button", { name: "Apagar gravação" })));
+    expect(document.body.contains(failed)).toBe(true);
+    expect(composer().value).toBe("");
+    expect(screen().queryByRole("button", { name: "Remover notas.txt" })).toBeNull();
+    await act(async () => fireEvent.click(screen().getByRole("button", { name: "Remover extra-0.txt" })));
     await act(async () => fireEvent.click(within(failed).getByRole("button", { name: "Apagar gravação" })));
     await settle(2);
-    expect(screen().queryByRole("alert")).toBeNull();
+    expect(document.body.contains(failed)).toBe(false);
     expect(document.querySelector("article .ac-voice")).toBeNull();
     expect(composer().value).toBe("olha isto");
-    expect(document.querySelector(".ac-composer__file")?.textContent).toContain("notas.txt");
+    expect(screen().getByRole("button", { name: "Remover notas.txt" })).toBeTruthy();
+    expect(screen().getByRole("button", { name: "Remover resumo.txt" })).toBeTruthy();
   });
 
   test("my take playing as it is sent goes on when the server's message takes its place", async () => {

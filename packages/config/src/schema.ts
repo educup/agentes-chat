@@ -1,5 +1,6 @@
 import { isIP } from "node:net";
 import { z } from "zod";
+import brand from "../../i18n/src/brand.json";
 import { parseFirebaseServiceAccount, parsePemKey } from "./pem";
 
 /**
@@ -46,6 +47,8 @@ export interface EnvVarDefinition {
 /** A Sentry DSN: `https://<public key>@<host>/<project id>`. */
 const DSN = /^https?:\/\/[^@/\s]+@[^/\s]+\/(?:[^\s]*\/)?\d+$/;
 const DSN_MESSAGE = "must be a DSN such as https://<key>@errors.example.com/1";
+
+const DEFAULT_RELEASES_REPO = "educup/agentes-chat";
 
 /** `host=secret` pairs: a bare lower-case host name, and a secret of 32 characters or more with no comma or space. */
 const HOST_NAME = "[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*";
@@ -158,11 +161,10 @@ export const envVars = {
     section: "Server",
     example: "2026.10.31.4",
   },
-  // Mirror: PUBLIC_SOURCE_URL in packages/client/src/lib/about.ts.
   SOURCE_URL: {
-    schema: z.url().default("https://github.com/agentes-chat/agentes-chat"),
+    schema: z.url().default(brand.sourceUrl),
     description:
-      "Where people get this server's source code, shown as \"Source code\" on the About screen of every app (AGPL-3.0 section 13). Running a modified version: point it at your modified source. Default: agentes.chat's public repository.",
+      "Where people get this server's source code, shown as \"Source code\" on the About screen of every app (AGPL-3.0 section 13). Running a modified version: point it at your modified source. Default: the EducUp Chat fork's public repository.",
     section: "Server",
     example: "https://github.com/your-org/your-fork",
   },
@@ -287,6 +289,12 @@ export const envVars = {
     schema: z.stringbool().default(false),
     description:
       "Forces sign-up open: anyone can create an account. When off (default), the **first** account can sign up (it becomes owner of the installation), and after it sign-up is by invitation only until the operator API's sign-up mode is set to open, live, with no restart (ADR 0078). Keep it off on a self-hosted instance reachable from the internet.",
+    section: "Sign-in",
+  },
+  WORKSPACE_CREATION: {
+    schema: z.enum(["anyone", "owner"]).default("anyone"),
+    description:
+      "Who can create a workspace: anyone (default, the server's usual rules) or owner (the pinned installation owner and confirmed accounts with operator-approved early access, even when sign-up is open).",
     section: "Sign-in",
   },
   OWNER_CLAIM_SHA256: {
@@ -720,6 +728,12 @@ export const envVars = {
     description:
       "Base URL of a SearXNG instance with the JSON format turned on (`search.formats: [html, json]`), optional. Agents' `web_search` uses it when `BRAVE_SEARCH_API_KEY` isn't set. It may be on your own network: only this server calls it.",
     section: "Search",
+  },
+  LINK_PREVIEWS: {
+    schema: z.stringbool().default(false),
+    description:
+      "Fetch link previews for authorized messages. The server requests the posted URL, including its query string, and can fetch that page's thumbnail. The apps load thumbnails from this server. Off by default.",
+    section: "Chat",
   },
   GIPHY_API_KEY: {
     schema: z.string().optional(),
@@ -1189,7 +1203,7 @@ export const envVars = {
   PUSH_SENDER: {
     schema: z.enum(["auto", "direct", "relay", "off"]).default("auto"),
     description:
-      "How pushes to the phone app are sent, each platform on its own. `auto` (default): Android straight to Firebase when `FIREBASE_SERVICE_ACCOUNT` is set and iPhones straight to Apple when `APNS_KEY` is, else through the push relay (the server that is the relay itself sends none for a platform without its credentials). `relay`: through the agentes.chat push relay (`PUSH_RELAY_URL`), which is what lets the app from the stores get this server's pushes; the server registers itself there on its first push, no account needed, and each push's text passes through it. `direct`: straight to Firebase with `FIREBASE_SERVICE_ACCOUNT` and to Apple with `APNS_KEY`, for an app built with your own Firebase project and Apple team. `off`: no phone pushes.",
+      "How pushes to the phone app are sent, each platform on its own. `auto` (default): Android straight to Firebase with `FIREBASE_SERVICE_ACCOUNT` and iPhone straight to Apple with `APNS_KEY`. A platform without its own credentials sends no push. `relay`: explicitly sends generic alerts through `PUSH_RELAY_URL`, including device tokens, delivery fields and this server's address. `direct`: uses the credentials configured for the Android and iOS apps. `off`: no phone pushes.",
     section: "Push",
   },
   PUSH_RELAY_URL: {
@@ -1197,8 +1211,7 @@ export const envVars = {
       .url()
       .refine((u) => u.startsWith("https://"), "must be an https URL")
       .default("https://app.agentes.chat/api/push-relay/v1"),
-    description:
-      "The push relay phone pushes go through with `PUSH_SENDER=relay` (or `auto` without the platform's own credentials).",
+    description: "The push relay phone pushes go through with `PUSH_SENDER=relay` only.",
     section: "Push",
   },
   PUSH_RELAY_SERVE: {
@@ -1310,7 +1323,7 @@ export const envVars = {
     schema: z
       .string()
       .regex(/^[\w.-]+\/[\w.-]+$/, "must be owner/repo")
-      .default("agentes-chat/agentes-chat"),
+      .default(DEFAULT_RELEASES_REPO),
     description:
       "GitHub repository (`owner/repo`) whose releases tagged `desktop-v<version>` hold the desktop app, and `v<version>` the packages without Docker.",
     section: "Sandbox",
@@ -1428,6 +1441,26 @@ export const envVars = {
     schema: z.url().default("https://app.agentes.chat/api/feedback/inbox"),
     description: "Where `FEEDBACK_RELAY` sends a feedback (as JSON in a POST).",
     section: "Operator",
+  },
+  SUPPORT_CHAT_URL: {
+    schema: z.url().optional(),
+    description:
+      "A Chatwoot-compatible support chat (optional): the address of its server. With `SUPPORT_CHAT_WEBSITE_TOKEN` and `SUPPORT_CHAT_HMAC_TOKEN`, the apps show Chat with us, which opens that server's chat page (`/widget`) in a panel, signed in as the person (their id, name and email, the workspace's id, their role and the app's version). Any of the three unset (default): no chat, and no page loads anything from it.",
+    section: "Operator",
+    example: "https://chat.example.com",
+  },
+  SUPPORT_CHAT_WEBSITE_TOKEN: {
+    schema: z.string().min(1).optional(),
+    description:
+      "The support chat's website inbox token (`SUPPORT_CHAT_URL`). Public: every signed-in browser and phone gets it.",
+    section: "Operator",
+  },
+  SUPPORT_CHAT_HMAC_TOKEN: {
+    schema: z.string().min(1).optional(),
+    description:
+      "The support chat's identity validation key (`SUPPORT_CHAT_URL`): this server signs each person's id with it (HMAC-SHA256), so the chat knows who they are and nobody can open another person's conversations. Never sent to an app.",
+    section: "Operator",
+    secret: true,
   },
   OPS_REPORT_EMAIL: {
     schema: z

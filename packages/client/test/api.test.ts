@@ -442,22 +442,18 @@ describe("HTTP client: drive, storage, issues, routines, calendar, custom MCP, i
     ]);
   });
 
-  test("the desktop app's newest build: the server's own, else agentes.chat's, asked without the cookie", async () => {
-    const release = {
-      version: "0.6.0",
-      url: "https://app.agentes.chat/api/desktop/download/0.6.0/agentes_0.6.0_x64-setup.exe",
-      sha256: "ab",
-      publishedAt: "t",
-    };
-    const { fetch, calls } = fakeFetch({
-      "GET https://app.agentes.chat/api/desktop/latest?target=windows&arch=x64": { status: 200, body: release },
-    });
+  test("server update checks do not contact a release feed in the fork", async () => {
+    const { fetch, calls } = fakeFetch({});
+    expect(await createHttpApi({ fetch }).system.serverRelease()).toBeNull();
+    expect(calls).toEqual([]);
+  });
+
+  test("a server without desktop releases never triggers an upstream lookup", async () => {
+    const path = "/api/desktop/latest?target=windows&arch=x64";
+    const { fetch, calls } = fakeFetch({ [`GET ${path}`]: { status: 404 } });
     const api = createHttpApi({ fetch });
-    expect(await api.machines.desktopLatest("windows", "x64")).toEqual(release);
-    expect(calls.map((c) => [c.url, c.init.credentials])).toEqual([
-      ["/api/desktop/latest?target=windows&arch=x64", "same-origin"],
-      ["https://app.agentes.chat/api/desktop/latest?target=windows&arch=x64", "omit"],
-    ]);
+    expect(await api.machines.desktopLatest("windows", "x64")).toBeNull();
+    expect(calls.map((c) => c.url)).toEqual([path]);
   });
 
   test("connected computers: list, rename, remove, and the agent's target", async () => {
@@ -857,4 +853,20 @@ describe("the first agents my own AI proposed (ADR 0264)", () => {
     expect(calls.map((c) => `${c.init.method} ${c.url}`)).toEqual([`POST ${org}/first-agents/adopt`]);
     expect(JSON.parse(String(calls[0]?.init.body))).toEqual({ agentId: "a2", replace: "a1" });
   });
+});
+
+test("rechecking Jev uses a JSON write and keeps the retryable server error", async () => {
+  const { fetch, calls } = fakeFetch({
+    "POST /api/app/jev/check": {
+      status: 503,
+      body: { error: { code: "jev_gateway_check_unavailable", message: "Try again" } },
+    },
+  });
+
+  await expect(createHttpApi({ fetch }).system.checkJev()).rejects.toMatchObject({
+    status: 503,
+    code: "jev_gateway_check_unavailable",
+  });
+  expect(calls[0]?.init.body).toBe("{}");
+  expect(new Headers(calls[0]?.init.headers).get("content-type")).toBe("application/json");
 });

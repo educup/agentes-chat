@@ -15,7 +15,7 @@ import type {
 import { type AccessResource, resourcesOf } from "@agenteschat/client/lib/access-levels";
 import { ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
 import { type NoComputer, noComputerChoice, type SetupView, setupPending } from "@agenteschat/client/lib/computer";
-import { clockAt, formatInt, formatPercent, relativeTime } from "@agenteschat/client/lib/format";
+import { clockAt, formatInt, formatPercent } from "@agenteschat/client/lib/format";
 import { folderName, hostDescKey, isPaused } from "@agenteschat/client/lib/machines";
 import { can } from "@agenteschat/client/lib/permissions";
 import { type ModeSwitchLine, personalSettingsHost, personalSettingsNav } from "@agenteschat/client/lib/personal-view";
@@ -36,6 +36,7 @@ import type { IconName } from "@/ui";
 export type SettingsSection =
   | "apps"
   | "integrations"
+  | "external"
   | "general"
   | "members"
   | "invites"
@@ -117,6 +118,14 @@ export const SETTINGS_SECTIONS: readonly SettingsEntry[] = [
     icon: "bolt",
     href: "/settings/integrations",
     allowed: (o) => can(o, "manage_connectors"),
+  },
+  // External agents (ADR 0281): who manages agents, as on the web.
+  {
+    id: "external",
+    group: "connectors",
+    icon: "agent",
+    href: "/settings/external",
+    allowed: (o) => can(o, "manage_agents"),
   },
   // Dispositivos: every member sees the computers and the phones they reach, and connects their own (ADR 0025).
   { id: "computers", group: "advanced", icon: "laptop", href: "/settings/devices", allowed: (o) => can(o, "read") },
@@ -327,7 +336,7 @@ export function seenText(t: TFunction, locale: string, m: Pick<Machine, "online"
   return m.online
     ? t("machines.seenNow")
     : m.lastSeenAt
-      ? t("machines.seen", { when: relativeTime(t, locale, m.lastSeenAt, now) })
+      ? t("devices.detail.lastSeen", { time: clockAt(locale, m.lastSeenAt, now) })
       : t("machines.neverSeen");
 }
 

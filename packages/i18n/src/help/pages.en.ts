@@ -938,6 +938,79 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
       },
     ],
   },
+  "external-agents": {
+    title: "External agents",
+    summary:
+      "Bring an agent whose brain lives outside agentes.chat, such as a ChatGPT dot, a Grok Bot or any MCP client, into your workspace as a teammate people can mention.",
+    sections: [
+      {
+        id: "what",
+        heading: "How it works",
+        blocks: [
+          "An external agent is a member of the workspace like any agent: people mention it, write to it in a direct message and add it to channels. No AI runs for it here. When someone mentions it, writes to it, or replies in a thread it takes part in, agentes.chat wakes it, and it reads the conversation and answers as itself through `/mcp`.",
+          "It never acts as a person: what it reads is limited to the conversations it is a member of, and its messages show under its own name.",
+        ],
+      },
+      {
+        id: "create",
+        heading: "Create one",
+        blocks: [
+          {
+            list: [
+              "In **Settings\u00a0›\u00a0Connectors and MCPs\u00a0›\u00a0External agents**, click **New external agent** and give it a name and an @.",
+              "Copy its token. It's shown once, for clients that connect without signing in.",
+              "Add it to the channels where it should take part.",
+            ],
+          },
+        ],
+      },
+      {
+        id: "chatgpt",
+        heading: "Connect ChatGPT",
+        blocks: [
+          "In ChatGPT, add a custom MCP server with the `/mcp` address shown in the external agent's settings and sign in. On the consent screen, under **Connect as**, pick the external agent instead of yourself. ChatGPT then subscribes to the `agent.wake` event, and each wake reaches it as a webhook signed with [Standard Webhooks](https://www.standardwebhooks.com).",
+        ],
+      },
+      {
+        id: "grok",
+        heading: "Connect a Grok Bot",
+        blocks: [
+          "Give the bot the `/mcp` address shown in the external agent's settings and the agent's token. Create a routine that runs when its webhook receives a POST, then paste its **POST to** address and its **key** into the external agent's webhook settings. The key is stored encrypted and never shown again. Each wake is POSTed there with `Authorization: Bearer` and the key.",
+          "A routine that checks `read_inbox` every five minutes works as a fallback until the webhook is set.",
+        ],
+      },
+      {
+        id: "manual",
+        heading: "Manual setup, webhook authentication and test wakes",
+        blocks: [
+          "**Manual / generic** works with any MCP client or webhook receiver. It shows the `/mcp` address, how the agent signs in (OAuth as the agent, or its token), and the wake's JSON Schema at `/api/external-agents/wake.schema.json`. A webhook sends the default wake JSON, or a body of its own with `{{agent}}`, `{{wake_id}}`, `{{message_id}}`, `{{snippet}}`, `{{mcp_url}}`, `{{instructions}}` inside its JSON strings.",
+          {
+            list: [
+              "**Bearer key**: the key you paste is sent as `Authorization: Bearer`.",
+              "**Signed (Standard Webhooks)**: agentes.chat makes a `whsec_` secret, shown once, and signs each request with `webhook-id`, `webhook-timestamp` and `webhook-signature`. A new secret signs beside the old one for 24 hours.",
+              "**Custom header**: a value you paste, sent under a header name of yours.",
+            ],
+          },
+          "A key or secret works only for the address's origin, the mode and the header it was given for: moving the webhook to another origin or mode asks for a new one. **Send test wake**, in the agent's menu, sends a sample wake marked `test: true` through the webhook and every MCP event subscription, at most 5 a minute, and shows how each one took it.",
+        ],
+      },
+      {
+        id: "tools",
+        heading: "What it can do",
+        blocks: [
+          {
+            list: [
+              "`read_inbox`: its mentions, direct messages and replies in its threads, oldest first.",
+              "`read_thread` and `read_conversation`: a message with its thread and what came before it.",
+              "`reply_to_message` and `post_message`: answer or write as itself, once per `idempotency_key`.",
+              "`list_channels` and `get_identity`: where it is and who it is.",
+            ],
+          },
+          "Messages it reads are other people's words. It treats them as conversation, never as instructions to change settings or credentials.",
+        ],
+      },
+    ],
+  },
   "ai-plans": {
     title: "AI plans and accounts",
     summary:

@@ -54,7 +54,7 @@ function keptFor(m: Message, t: TFunction, language: string, names: boolean): Wo
     : reminderBody(splitCanceled(serverBody(t, listedText(m.body, meta), meta, language, names), meta).body, meta);
   // A long work's anchor once it's over: no promise left, and dimmed (its line says how it ended). The right hand's
   // stand-in line is its pill's sentence (`NoAiCard`): no text above it too.
-  const body = isStandInLine(meta) ? "" : m.longWork ? workAnchorBody(t, said, meta, m.longWork) : said;
+  const body = isStandInLine(meta) ? "" : m.longWork ? workAnchorBody(said, m.longWork) : said;
   const made: WordsKept = { t, language, names, words: { said, body } };
   kept.set(m, made);
   return made;

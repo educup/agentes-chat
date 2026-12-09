@@ -71,6 +71,95 @@ export function isBlockedAddress(address: string): boolean {
   return true; // not an IP at all
 }
 
+/** An address as a number (`bits`: 32 or 128) for the prefix checks of `isGlobalAddress`; null when it isn't one. */
+function addressNumber(ip: string): { bits: 32 | 128; n: bigint } | null {
+  if (isIP(ip) === 4) return { bits: 32, n: ipv4Parts(ip).reduce((acc, part) => (acc << 8n) | BigInt(part), 0n) };
+  const g = isIP(ip) === 6 ? ipv6Groups(ip) : null;
+  return g ? { bits: 128, n: g.reduce((acc, group) => (acc << 16n) | BigInt(group), 0n) } : null;
+}
+
+/** `a.b.c.d/len` or `x::/len` as a test of an address number of the same family. */
+function prefix(cidr: string): (a: { bits: number; n: bigint }) => boolean {
+  const [ip = "", len = "0"] = cidr.split("/");
+  const net = addressNumber(ip);
+  if (!net) throw new Error(`bad prefix ${cidr}`);
+  const shift = BigInt(net.bits - Number(len));
+  return (a) => a.bits === net.bits && a.n >> shift === net.n >> shift;
+}
+
+const anyOf = (cidrs: string[]) => {
+  const tests = cidrs.map(prefix);
+  return (a: { bits: number; n: bigint }) => tests.some((t) => t(a));
+};
+
+/**
+ * IPv4 that the IANA IPv4 Special-Purpose Address Registry doesn't mark globally reachable (this network, private,
+ * shared CGNAT, loopback, link-local, IETF protocol assignments, documentation, the deprecated 6to4 relay anycast,
+ * benchmarking, reserved and limited broadcast), and multicast, which is no unicast destination.
+ */
+const NOT_GLOBAL_V4 = anyOf([
+  "0.0.0.0/8",
+  "10.0.0.0/8",
+  "100.64.0.0/10",
+  "127.0.0.0/8",
+  "169.254.0.0/16",
+  "172.16.0.0/12",
+  "192.0.0.0/24",
+  "192.0.2.0/24",
+  "192.88.99.0/24",
+  "192.168.0.0/16",
+  "198.18.0.0/15",
+  "198.51.100.0/24",
+  "203.0.113.0/24",
+  "224.0.0.0/4",
+  "240.0.0.0/4",
+]);
+/** Inside 192.0.0.0/24, the two the registry marks globally reachable (PCP and TURN anycast). */
+const GLOBAL_V4_EXCEPTIONS = anyOf(["192.0.0.9/32", "192.0.0.10/32"]);
+
+/** Global unicast, the only IPv6 space allocated for the internet. */
+const GLOBAL_UNICAST_V6 = prefix("2000::/3");
+/**
+ * Inside 2000::/3, what the IANA IPv6 Special-Purpose Address Registry doesn't mark globally reachable: the IETF
+ * protocol assignments (Teredo, benchmarking, the deprecated ORCHID), documentation (both blocks).
+ */
+const NOT_GLOBAL_V6 = anyOf(["2001::/23", "2001:db8::/32", "3fff::/20"]);
+/** Inside 2001::/23, the ones it marks globally reachable (anycast for PCP, TURN and DNS-SD, AMT, AS112, ORCHIDv2, DRIP). */
+const GLOBAL_V6_EXCEPTIONS = anyOf([
+  "2001:1::1/128",
+  "2001:1::2/128",
+  "2001:1::3/128",
+  "2001:3::/32",
+  "2001:4:112::/48",
+  "2001:20::/28",
+  "2001:30::/28",
+]);
+const MAPPED_V4 = prefix("::ffff:0:0/96");
+const NAT64_V4 = prefix("64:ff9b::/96");
+const SIX_TO_FOUR = prefix("2002::/16");
+
+const v4Of = (n: bigint) => [24n, 16n, 8n, 0n].map((s) => Number((n >> s) & 0xffn)).join(".");
+
+/**
+ * Whether an address is globally reachable, by the IANA special-purpose registries for IPv4 and IPv6 (RFC 6890 and
+ * its updates): the policy for a callback an outside client names (ADR 0281), at validation and at connect time. An
+ * IPv6 address is global only inside 2000::/3 and outside the registry's non-global blocks there; one that carries an
+ * IPv4 address the packets reach (IPv4-mapped, the NAT64 well-known prefix, 6to4) only when that IPv4 address is.
+ * Everything else is not: unique local, link-local, the deprecated site-local fec0::/10, discard-only, SRv6 SIDs,
+ * multicast, IPv4-compatible, loopback and unspecified, and anything that isn't an address.
+ */
+export function isGlobalAddress(address: string): boolean {
+  let ip = address.toLowerCase();
+  if (ip.startsWith("[") && ip.endsWith("]")) ip = ip.slice(1, -1);
+  const a = addressNumber(ip);
+  if (!a) return false;
+  if (a.bits === 32) return !NOT_GLOBAL_V4(a) || GLOBAL_V4_EXCEPTIONS(a);
+  if (MAPPED_V4(a) || NAT64_V4(a)) return isGlobalAddress(v4Of(a.n & 0xffffffffn));
+  if (SIX_TO_FOUR(a)) return isGlobalAddress(v4Of((a.n >> 80n) & 0xffffffffn));
+  if (!GLOBAL_UNICAST_V6(a)) return false;
+  return !NOT_GLOBAL_V6(a) || GLOBAL_V6_EXCEPTIONS(a);
+}
+
 /**
  * The addresses no setting lets through: loopback and unspecified, link-local (the cloud metadata address
  * 169.254.169.254 among them), the other clouds' metadata addresses (AWS's fd00:ec2::254, Alibaba's
@@ -173,7 +262,9 @@ export function allowOutbound(list: { hosts?: readonly string[]; cidrs?: readonl
  * Whether the guard refuses to connect to `address` for `host`: a blocked address (`isBlockedAddress`) unless the
  * operator let it through (`allowOutbound`'s host or range), and never one of `alwaysBlocked`'s.
  */
-function refusedAddress(address: string, host: string, localMcp = false): boolean {
+function refusedAddress(address: string, host: string, localMcp = false, publicOnly = false): boolean {
+  // A callback (ADR 0281): only what is globally reachable, never narrower than the general block list.
+  if (publicOnly) return isBlockedAddress(address) || !isGlobalAddress(address);
   if (localMcp && isLoopback(address)) return !loopbackListed(address, host);
   if (!isBlockedAddress(address)) return false;
   if (alwaysBlocked(address)) return true;
@@ -187,7 +278,11 @@ const loopbackName = (host: string) => host === "localhost" || host.endsWith(".l
  * Names that never leave the local network, refused without being resolved, unless the operator allowed the host.
  * Loopback names are refused always, but `localhost` itself for a custom MCP server where the operator listed it.
  */
-function internalNameRefused(host: string, localMcp = false): boolean {
+const dnsPolicyName = (host: string) => host.toLowerCase().replace(/\.$/, "");
+
+function internalNameRefused(rawHost: string, localMcp = false, publicOnly = false): boolean {
+  const host = dnsPolicyName(rawHost);
+  if (publicOnly) return loopbackName(host) || host.endsWith(".local") || host.endsWith(".internal");
   if (loopbackName(host)) return !(localMcp && host === "localhost" && allowedHosts.includes("localhost"));
   if (!(host.endsWith(".local") || host.endsWith(".internal"))) return false;
   return !hostOnAllowList(host);
@@ -215,6 +310,12 @@ const httpNotListed = (host: string) =>
  */
 export interface OutboundReach {
   localMcp?: boolean;
+  /**
+   * A callback an outside client names (ADR 0281): public addresses only, whatever the operator listed in
+   * `OUTBOUND_ALLOW_HOSTS` and `OUTBOUND_ALLOW_CIDRS`. Those let a workspace's people reach the operator's network;
+   * a callback address comes from whoever holds an agent's credentials. Never with `localMcp`.
+   */
+  publicOnly?: boolean;
 }
 
 /**
@@ -240,13 +341,14 @@ export async function assertPublicHttpsUrl(
   } catch {
     throw new ValidationError("Invalid address", "url.invalid");
   }
-  const local = reach.localMcp === true;
+  const publicOnly = reach.publicOnly === true;
+  const local = reach.localMcp === true && !publicOnly;
   const http = local && url.protocol === "http:";
   if (url.protocol !== "https:" && !http) throw new ValidationError("Use an https:// address", "url.https_required");
   if (url.username || url.password)
     throw new ValidationError("The address can't have a user or password", "url.credentials");
   const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  if (internalNameRefused(host, local)) throw internalAddress(host);
+  if (internalNameRefused(host, local, publicOnly)) throw internalAddress(host);
   let addresses: string[] = [host];
   if (!isIP(host)) {
     try {
@@ -255,7 +357,7 @@ export async function assertPublicHttpsUrl(
       throw new ValidationError(`Couldn't find ${host}`, "url.not_found", { host });
     }
   }
-  if (addresses.length === 0 || addresses.some((address) => refusedAddress(address, host, local))) {
+  if (addresses.length === 0 || addresses.some((address) => refusedAddress(address, host, local, publicOnly))) {
     throw internalAddress(host);
   }
   if (http && addresses.some((address) => !isBlockedAddress(address))) throw httpNotListed(host);
@@ -435,6 +537,34 @@ function bodyBytes(body: RequestInit["body"]): Uint8Array | null {
   throw new TypeError("This request body isn't supported here");
 }
 
+type CallbackAdmission = (start: () => void) => Promise<void>;
+
+async function afterAdmission(start: () => Promise<Response>, admit: CallbackAdmission): Promise<Response> {
+  let response!: Promise<Response>;
+  await admit(() => {
+    response = start();
+    // The request can fail before the admission transaction finishes.
+    void response.catch(() => {});
+  });
+  return response;
+}
+
+type CallbackFetch = typeof fetch & {
+  withAdmission: (url: string, init: RequestInit, admit: CallbackAdmission) => Promise<Response>;
+};
+
+/** Production callbacks admit on a connected socket. A test fetch starts synchronously under the same admission. */
+export function dispatchCallback(
+  fetchFn: typeof fetch & Partial<Pick<CallbackFetch, "withAdmission">>,
+  url: string,
+  init: RequestInit,
+  admit: CallbackAdmission,
+): Promise<Response> {
+  return fetchFn.withAdmission
+    ? fetchFn.withAdmission(url, init, admit)
+    : afterAdmission(() => fetchFn(url, init), admit);
+}
+
 /**
  * A `fetch` for hosts people type (a self-hosted password manager's server, ADR 0144), with `assertPublicHttpsUrl`'s
  * checks made on every request, at connect time: https only, no user or password in the address, no internal name,
@@ -447,18 +577,24 @@ function bodyBytes(body: RequestInit["body"]): Uint8Array | null {
  */
 export function publicHttpsFetch(
   options: { resolve?: ResolveAddresses; request?: typeof httpsRequest } & OutboundReach = {},
-): typeof fetch {
+): CallbackFetch {
   const resolve = options.resolve ?? resolveAddresses;
-  const local = options.localMcp === true;
-  const guarded = async (input: string | URL | Request, init: RequestInit = {}): Promise<Response> => {
+  const publicOnly = options.publicOnly === true;
+  const local = options.localMcp === true && !publicOnly;
+  const guarded = async (
+    input: string | URL | Request,
+    init: RequestInit = {},
+    admit?: CallbackAdmission,
+  ): Promise<Response> => {
     const url = new URL(typeof input === "string" || input instanceof URL ? input : input.url);
     const http = local && url.protocol === "http:";
     if ((url.protocol !== "https:" && !http) || url.username || url.password) {
       throw new OutboundAddressError("Only https:// addresses without a user or password");
     }
     const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
-    if (internalNameRefused(host, local)) throw new OutboundAddressError();
-    const refused = (address: string) => refusedAddress(address, host, local) || (http && !isBlockedAddress(address));
+    if (internalNameRefused(host, local, publicOnly)) throw new OutboundAddressError();
+    const refused = (address: string) =>
+      refusedAddress(address, host, local, publicOnly) || (http && !isBlockedAddress(address));
     let pinned: { address: string; family: number };
     const family = isIP(host);
     if (family) {
@@ -484,11 +620,11 @@ export function publicHttpsFetch(
     });
     if (body) headers["content-length"] = String(body.byteLength);
     const signal = init.signal ?? undefined;
-    if (signal?.aborted) throw signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
     const send =
       options.request ??
       (http ? ((await import("node:http")).request as typeof httpsRequest) : (await import("node:https")).request);
     return new Promise<Response>((resolveResponse, reject) => {
+      signal?.throwIfAborted();
       const req = send(
         {
           protocol: http ? "http:" : "https:",
@@ -500,6 +636,7 @@ export function publicHttpsFetch(
           ...(family || http ? {} : { servername: host }),
           headers,
           lookup: pinnedLookup(pinned.address, pinned.family) as never,
+          ...(admit ? { agent: false } : {}),
         },
         (res) => {
           const status = res.statusCode ?? 0;
@@ -547,11 +684,65 @@ export function publicHttpsFetch(
       req.on("error", (error) =>
         reject(error instanceof DOMException || error?.name === "AbortError" ? error : new TypeError(error.message)),
       );
-      req.end(body ?? undefined);
+      const write = () => {
+        signal?.throwIfAborted();
+        if (req.destroyed) throw new TypeError("Callback connection closed before writing");
+        req.end(body ?? undefined);
+      };
+      if (!admit) {
+        write();
+        return;
+      }
+      // An unended ClientRequest opens its socket without writing headers. Use a fresh socket and wait for TLS
+      // (including certificate verification), so the revocation locks are acquired only when we can write.
+      req.once("socket", (socket) => {
+        const admitAndWrite = () => {
+          void admit(write).catch((error: unknown) => {
+            req.destroy();
+            reject(error);
+          });
+        };
+        if (http) {
+          if (socket.connecting) socket.once("connect", admitAndWrite);
+          else admitAndWrite();
+        } else socket.once("secureConnect", admitAndWrite);
+      });
     });
   };
-  return guarded as typeof fetch;
+  return Object.assign(guarded as typeof fetch, {
+    withAdmission: (url: string, init: RequestInit, admit: CallbackAdmission) => guarded(url, init, admit),
+  });
 }
+
+/**
+ * The `fetch` for a callback an outside client names (an MCP event subscription's verification and deliveries, an
+ * external agent's outgoing webhook, ADR 0281): `publicHttpsFetch` always, the address checked and pinned at every
+ * request and never a redirect followed, and public addresses only (`publicOnly`), whatever `allowPrivateOutbound`,
+ * `OUTBOUND_ALLOW_HOSTS` or `OUTBOUND_ALLOW_CIDRS` say. Those let a workspace's people reach the operator's own
+ * network for their models and servers; a callback address comes from whoever holds an agent's credentials.
+ */
+export function callbackFetch(
+  options: { resolveHost?: ResolveHost; request?: typeof httpsRequest } = {},
+): CallbackFetch {
+  const { resolveHost, request } = options;
+  return publicHttpsFetch({
+    publicOnly: true,
+    request,
+    ...(resolveHost
+      ? { resolve: async (host) => (await resolveHost(host)).map((address) => ({ address, family: isIP(address) })) }
+      : {}),
+  });
+}
+
+/** One rate-limit key per callback hostname, regardless of port or spelling. */
+export function callbackHostKey(url: URL): string {
+  const host = dnsPolicyName(url.hostname);
+  return host.startsWith("[::ffff:") ? plainAddress(host) : host;
+}
+
+/** `assertPublicHttpsUrl` for a callback address (ADR 0281): https, public only, the operator's allow-lists ignored. */
+export const assertPublicCallbackUrl = (raw: string, resolve?: ResolveHost) =>
+  assertPublicHttpsUrl(raw, resolve, { publicOnly: true });
 
 let privateOutbound = false;
 

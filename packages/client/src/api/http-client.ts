@@ -5,8 +5,7 @@ import { humanCheckHeaders } from "../lib/human-check";
 import type { OnboardingStepId } from "../lib/onboarding";
 import { type LodiPrefs, lodiPrefsOf } from "../lib/right-hand-prefs";
 import { browserTimezone } from "../lib/routines";
-import { CLOUD_SERVER, withoutTrailingSlashes } from "../lib/server";
-import { fetchServerRelease } from "../lib/server-release";
+import { withoutTrailingSlashes } from "../lib/server";
 import type { SurfaceView, ViewBoard, ViewScreen, ViewTask } from "../lib/surface-view";
 import { type UnreadThreads, unreadThreadsOf } from "../lib/unread";
 import { createLiveApi } from "../live/api";
@@ -44,6 +43,7 @@ import type {
   AgentGroup,
   AgentHolds,
   AgentLineChange,
+  AgentLookInput,
   AgentMailbox,
   AgentOwnMcp,
   AgentPerformance,
@@ -89,6 +89,7 @@ import type {
   ChannelCard,
   ChannelMember,
   ChannelOverride,
+  ChatRoutinePreview,
   Choices,
   CliFetch,
   CliInstall,
@@ -124,6 +125,10 @@ import type {
   EmailChange,
   EndpointCheck,
   EndpointModel,
+  ExternalAgent,
+  ExternalAgentsList,
+  ExternalAgentWithToken,
+  ExternalTestWakeResult,
   FeedbackFile,
   FeedbackOffer,
   FileConversationRef,
@@ -166,6 +171,7 @@ import type {
   IssueProjectRef,
   IssueProjects,
   IssuesView,
+  JevDecisionModel,
   JevKey,
   JoinApproval,
   JoinClaim,
@@ -189,6 +195,7 @@ import type {
   MessageCard,
   MessageCards,
   MessagePin,
+  MigrationBundle,
   Mission,
   MissionBrain,
   MissionCommand,
@@ -274,6 +281,7 @@ import type {
   StorageMigration,
   StorageTestResult,
   SuggestedAi,
+  SupportChatIdentity,
   SurfaceLink,
   SurfaceLinkCode,
   SurfaceLinks,
@@ -373,7 +381,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
   const request = createRequester(options);
   const files = createFileRequester(options);
   // agentes.chat itself, for its public answers (the desktop app's newest build): another origin, no cookie.
-  const cloud = createRequester({ baseUrl: CLOUD_SERVER, ...(options.fetch ? { fetch: options.fetch } : {}) });
   /** Prefix for URLs the platform opens itself (file links); "" on the web. */
   const base = withoutTrailingSlashes(options.baseUrl ?? "");
   const nullOn = async <T>(status: number, run: () => Promise<T>): Promise<T | null> => {
@@ -604,6 +611,8 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       restart: async (orgId, id, input = {}) =>
         (await request<{ plugin: PluginInstall }>(`${org(orgId)}/plugins/${enc(id)}/restart`, { json: input })).plugin,
       remove: (orgId, id) => request<void>(`${org(orgId)}/plugins/${enc(id)}`, { method: "DELETE" }),
+      finishXSignIn: async (orgId, search) =>
+        (await request<{ plugin: PluginInstall }>(`${org(orgId)}/plugins/x-api/return`, { json: { search } })).plugin,
     },
     vault: {
       overview: (orgId) => request<VaultOverview>(`${org(orgId)}/vault`),
@@ -663,7 +672,8 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         }
       },
       instance: () => request<Instance>("/api/instance"),
-      serverRelease: () => fetchServerRelease(options.fetch ?? ((input, init) => fetch(input, init))),
+      // The fork publishes from next through CI. Browsing Settings does not query GitHub for releases.
+      serverRelease: async () => null,
       telemetry: () => nullOn(404, () => request<ServerTelemetry>("/api/app/telemetry")),
       setTelemetry: (enabled) => request<ServerTelemetry>("/api/app/telemetry", { method: "PUT", json: { enabled } }),
       reportVitals: (report) => request<void>("/api/app/client-vitals", { json: report }),
@@ -684,9 +694,10 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
           })
         ).offer,
       jev: () => nullOn(404, () => request<JevKey>("/api/app/jev")),
+      jevDecisionModels: () => request<JevDecisionModel[]>("/api/app/jev/models"),
       saveJev: (input) =>
         request<JevKey>("/api/app/jev", { method: "PUT", json: typeof input === "string" ? { apiKey: input } : input }),
-      checkJev: () => request<JevKey>("/api/app/jev/check", { method: "POST" }),
+      checkJev: () => request<JevKey>("/api/app/jev/check", { json: {} }),
       removeJev: () => request<JevKey>("/api/app/jev", { method: "DELETE" }),
       gifKey: () => nullOn(404, () => request<GifKey>("/api/app/gif-key")),
       saveGifKey: (apiKey) => request<GifKey>("/api/app/gif-key", { method: "PUT", json: { apiKey } }),
@@ -702,6 +713,7 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       authConfig: () => request<AuthConfig>("/api/app/auth-config"),
       referralsLink: (returnTo) =>
         request<{ url: string; expiresAt: string }>("/api/app/referrals-link", { json: { returnTo } }),
+      supportChatIdentity: () => request<SupportChatIdentity>("/api/app/support-chat/identity"),
       signInOptions: (input, humanCheck) =>
         request<SignInOptions>("/api/app/sign-in-options", { json: input, headers: humanCheckHeaders(humanCheck) }),
       me: () => nullOn(401, () => request<Me>("/api/app/me")),
@@ -1042,6 +1054,15 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
           method: "PATCH",
           json: input,
         }),
+      setImage: (orgId, agentId, input) =>
+        request<{ appearance: AgentLookInput | null }>(`${org(orgId)}/agents/${enc(agentId)}/image`, {
+          method: "PUT",
+          json: input,
+        }),
+      removeImage: (orgId, agentId) =>
+        request<{ appearance: AgentLookInput | null }>(`${org(orgId)}/agents/${enc(agentId)}/image`, {
+          method: "DELETE",
+        }),
       confirmSetup: (orgId, agentId, step) =>
         request<Agent>(`${org(orgId)}/agents/${enc(agentId)}/setup/${enc(step)}`, { json: {} }),
       closeSetup: (orgId, agentId) =>
@@ -1068,10 +1089,11 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       addCredential: (orgId, input) =>
         request<Credential & { checks?: EndpointCheck[] }>(`${org(orgId)}/credentials`, { json: input }),
       endpointModels: (orgId, input) =>
-        request<{ baseURL: string; models: { id: string; label?: string }[]; error?: string }>(
-          `${org(orgId)}/credentials/endpoint-models`,
-          { json: input },
-        ),
+        request<{
+          baseURL: string;
+          models: { id: string; label?: string; images?: true; contextWindow?: number }[];
+          error?: string;
+        }>(`${org(orgId)}/credentials/endpoint-models`, { json: input }),
       setEndpointModels: (orgId, id, models) =>
         request<{ models: EndpointModel[]; checks: EndpointCheck[] }>(`${org(orgId)}/credentials/${enc(id)}/models`, {
           method: "PUT",
@@ -1164,10 +1186,10 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
             request<{ consultations: RunConsultation[] }>(`${org(orgId)}/channels/${enc(channelId)}/consultations`),
           )) ?? { consultations: [] }
         ).consultations,
-      consultation: (orgId, channelId, consultationId) =>
+      consultation: (orgId, channelId, consultationId, whole) =>
         nullOn(404, () =>
           request<ConsultationConversation>(
-            `${org(orgId)}/channels/${enc(channelId)}/consultations/${enc(consultationId)}`,
+            `${org(orgId)}/channels/${enc(channelId)}/consultations/${enc(consultationId)}${whole ? "?whole=1" : ""}`,
           ),
         ),
       usage: async (orgId) => {
@@ -1187,6 +1209,7 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         return files.upload<ImportedFile>(`${org(orgId)}/imports/files`, form);
       },
       exportUrl: (orgId) => `${base}${org(orgId)}/export`,
+      exportBundle: (orgId) => request<MigrationBundle>(`${org(orgId)}/export`),
     },
     firstAgents: {
       latest: async (orgId) => (await request<{ proposal: FirstAgents | null }>(`${org(orgId)}/first-agents`)).proposal,
@@ -1497,6 +1520,7 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         request<void>(`${org(orgId)}/devices/requests/${enc(requestId)}/deny`, { json: {} }),
       decideAccess: (orgId, requestId, decision) =>
         request<void>(`${org(orgId)}/devices/access-requests/${enc(requestId)}/decide`, { json: { decision } }),
+      runComputerOutage: (orgId, runId) => request(`${org(orgId)}/runs/${enc(runId)}/computer-outage`),
       deviceWait: (orgId, runId, action) =>
         request<void>(`${org(orgId)}/runs/${enc(runId)}/device-wait`, { json: { action } }),
       startWifiPairing: (orgId, machineId, input) =>
@@ -1594,10 +1618,9 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
             { json: input === "resume" ? {} : input },
           )
         ).paused,
-      // A self-hosted server has no builds of its own (no `DESKTOP_RELEASES_TOKEN`): agentes.chat's, then.
+      // Only releases published by the server the person is using.
       desktopLatest: async (target, arch) =>
-        (await nullOn(404, () => request<DesktopRelease>("/api/desktop/latest", { query: { target, arch } }))) ??
-        (await nullOn(404, () => cloud<DesktopRelease>("/api/desktop/latest", { query: { target, arch } }))),
+        nullOn(404, () => request<DesktopRelease>("/api/desktop/latest", { query: { target, arch } })),
       outages: (orgId) => request<MachineOutages>(`${org(orgId)}/machines/outages`),
       queue: (orgId, machineId) => request<ComputerQueue>(`${org(orgId)}/machines/${enc(machineId)}/queue`),
       moveAgents: (orgId, machineId, input) =>
@@ -1670,8 +1693,14 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
     },
     apps: {
       consent: (requestId) => request<AppConsent>(`/api/app/authorize/${enc(requestId)}`),
-      decide: (requestId, input) =>
-        request<{ redirectTo: string }>(`/api/app/authorize/${enc(requestId)}`, { json: input }),
+      // Connecting as an external agent has its own route (ADR 0281): a server without it answers 404, never a
+      // connection as the person.
+      decide: (requestId, { agentId, ...input }) =>
+        agentId
+          ? request<{ redirectTo: string }>(`/api/app/authorize/${enc(requestId)}/agent`, {
+              json: { orgId: input.orgId, agentId, ...(input.access ? { access: input.access } : {}) },
+            })
+          : request<{ redirectTo: string }>(`/api/app/authorize/${enc(requestId)}`, { json: input }),
       list: (orgId, all = false) => request<AppsList>(`${org(orgId)}/apps`, { query: all ? { all: "1" } : {} }),
       disconnect: (orgId, grantId) => request<void>(`${org(orgId)}/apps/${enc(grantId)}`, { method: "DELETE" }),
       createToken: (orgId, input) => request<CreatedPersonalToken>(`${org(orgId)}/tokens`, { json: input }),
@@ -1696,6 +1725,32 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       newWebhookSecret: (orgId, appId) =>
         request<IntegrationAppSecrets>(`${org(orgId)}/integration-apps/${enc(appId)}/webhook-secret`, { json: {} }),
       remove: (orgId, appId) => request<void>(`${org(orgId)}/integration-apps/${enc(appId)}`, { method: "DELETE" }),
+    },
+    externalAgents: {
+      list: (orgId) => request<ExternalAgentsList>(`${org(orgId)}/external-agents`),
+      create: (orgId, input) => request<ExternalAgentWithToken>(`${org(orgId)}/external-agents`, { json: input }),
+      setWebhook: (orgId, agentId, input) =>
+        request<ExternalAgent & { webhookSecret?: string }>(`${org(orgId)}/external-agents/${enc(agentId)}/webhook`, {
+          method: "PUT",
+          json: input,
+        }),
+      rotateWebhookSecret: (orgId, agentId) =>
+        request<{ externalAgent: ExternalAgent; webhookSecret: string }>(
+          `${org(orgId)}/external-agents/${enc(agentId)}/webhook/secret`,
+          { json: {} },
+        ),
+      testWake: (orgId, agentId) =>
+        request<{ results: ExternalTestWakeResult[] }>(`${org(orgId)}/external-agents/${enc(agentId)}/test-wake`, {
+          json: {},
+        }),
+      newToken: (orgId, agentId) =>
+        request<ExternalAgentWithToken>(`${org(orgId)}/external-agents/${enc(agentId)}/token`, { json: {} }),
+      revokeToken: (orgId, agentId) =>
+        request<ExternalAgent>(`${org(orgId)}/external-agents/${enc(agentId)}/token`, { method: "DELETE" }),
+      disconnect: (orgId, agentId, grantId) =>
+        request<ExternalAgent>(`${org(orgId)}/external-agents/${enc(agentId)}/connections/${enc(grantId)}`, {
+          method: "DELETE",
+        }),
     },
     skills: {
       list: async (orgId) => (await request<{ skills: Skill[] }>(`${org(orgId)}/skills`)).skills,
@@ -2123,6 +2178,8 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       parseRule: (orgId, phrase, timezone) =>
         request<RuleInfo>(`${org(orgId)}/routines/parse-rule`, { json: { phrase, ...(timezone ? { timezone } : {}) } }),
       describeRule: (orgId, rule) => request<RuleInfo>(`${org(orgId)}/routines/describe-rule`, { json: { rule } }),
+      chatPreview: (orgId, input) =>
+        request<ChatRoutinePreview>(`${org(orgId)}/routines/chat-preview`, { json: input }),
       update: (orgId, id, patch) =>
         request<Routine>(`${org(orgId)}/routines/${enc(id)}`, { method: "PATCH", json: patch }),
       remove: (orgId, id) => request<void>(`${org(orgId)}/routines/${enc(id)}`, { method: "DELETE" }),
@@ -2213,6 +2270,11 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       prefs: (orgId) => request<NoticePrefs>(`${org(orgId)}/notification-prefs`),
       setPref: (orgId, category, on) =>
         request<NoticePrefs>(`${org(orgId)}/notification-prefs`, { method: "PUT", json: { category, on } }),
+      setMentionsAndRequestsOnly: (orgId, on) =>
+        request<NoticePrefs>(`${org(orgId)}/notification-prefs`, {
+          method: "PUT",
+          json: { mentionsAndRequestsOnly: on },
+        }),
       askAdmins: (orgId, ask) => request<{ sent: number }>(`${org(orgId)}/admin-asks`, { json: ask }),
       talkAsks: (orgId, channelId) => request<{ asks: TalkAsk[] }>(`${org(orgId)}/channels/${channelId}/talk-asks`),
       askToTalk: (orgId, input) => request<TalkAsk>(`${org(orgId)}/talk-asks`, { json: input }),

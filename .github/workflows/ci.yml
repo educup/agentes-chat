@@ -37,6 +37,11 @@ permissions:
   contents: read
 
 env:
+  DO_NOT_TRACK: "1"
+  BUN_ENABLE_CRASH_REPORTING: "0"
+  BUN_CRASH_REPORT_URL: ""
+  EXPO_NO_TELEMETRY: "1"
+  DISABLE_EAS_ANALYTICS: "1"
   APP_IMAGE: ghcr.io/agentes-chat/agentes
   BACKUP_IMAGE: ghcr.io/agentes-chat/backup
   SPEECH_IMAGE: ghcr.io/agentes-chat/speech
@@ -154,6 +159,13 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
+      - name: Fork migration history is append-only
+        if: github.repository == 'educup/agentes-chat' && github.event_name == 'pull_request' && github.base_ref == 'next'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          bun scripts/check-fork-migrations.ts "$BASE_SHA"
       - &cache-bun
         name: Cache Bun downloads
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -167,12 +179,12 @@ jobs:
         run: bun run lint
       - name: Shell scripts
         if: success() || failure()
-        run: shellcheck install.sh deploy/*.sh deploy/backup/*.sh scripts/*.sh
+        run: shellcheck install.sh deploy/*.sh deploy/backup/*.sh deploy/fork/*.sh scripts/*.sh
       # No test shard covers scripts/, so the checks' own tests run here. The boundaries check itself runs in
       # the secrets job, which docs-only changes run too.
-      - name: Boundaries check's own test
+      - name: Boundaries and fork workflow tests
         if: success() || failure()
-        run: bun test scripts/check-boundaries.test.ts
+        run: bun test scripts/check-boundaries.test.ts scripts/fork-workflows.test.ts
       - name: Geometry check's own test
         if: success() || failure()
         run: bun test scripts/geometry/check.test.ts
@@ -758,6 +770,7 @@ jobs:
     name: Image (${{ matrix.slug }})
     needs: [changes, check, test-backend, secrets, compose]
     if: >-
+      github.repository == 'agentes-chat/agentes-chat' &&
       github.event_name == 'push' && needs.changes.outputs.image == 'true' &&
       (github.ref_type == 'tag' || !github.event.repository.private) &&
       !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')

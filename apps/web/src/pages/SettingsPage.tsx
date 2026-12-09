@@ -29,6 +29,7 @@ import { formatShortDate, formatUsd, relativeTime } from "@agenteschat/client/li
 import { can } from "@agenteschat/client/lib/permissions";
 import { settingsSectionNameKey, settingsSectionTextKey } from "@agenteschat/client/lib/personal-view";
 import {
+  canBeWorkspaceDefault,
   keyCopiesLine,
   keyLooksValid,
   keyName,
@@ -92,6 +93,7 @@ import { ConnectorsSection } from "@/components/Connectors";
 import type { ConnectStart } from "@/components/devices/ConnectDialog";
 import { DevicePage } from "@/components/devices/DevicePage";
 import { DevicesSection } from "@/components/devices/DevicesSection";
+import { ExternalAgentsSection } from "@/components/ExternalAgents";
 import { ImportExportSection } from "@/components/ImportFlow";
 import { IntegrationAppsSection } from "@/components/IntegrationApps";
 import { BillingMeters } from "@/components/Limits";
@@ -271,6 +273,7 @@ function Settings({
       {current === "voice" && <VoiceSettingsSection />}
       {current === "access" && <AccessMatrixSection />}
       {current === "integrations" && <IntegrationAppsSection />}
+      {current === "external" && <ExternalAgentsSection />}
       {current === "connectors" && (
         <ConnectorsSection
           connected={connected}
@@ -833,7 +836,7 @@ function KeysGroup() {
                     </Button>
                   ) : isDefault ? (
                     <Chip icon="check">{t("settings.default")}</Chip>
-                  ) : (
+                  ) : canBeWorkspaceDefault(c.provider) ? (
                     <Button
                       variant="link"
                       disabled={updateSettings.isPending}
@@ -842,7 +845,7 @@ function KeysGroup() {
                     >
                       {t("settings.makeDefault")}
                     </Button>
-                  )}
+                  ) : null}
                   <MoreMenu label={t("settings.keyMore", { label: c.label })}>
                     {!hold && (
                       <MenuItem icon="key" onSelect={() => setDialog({ type: "rotate", cred: c })}>

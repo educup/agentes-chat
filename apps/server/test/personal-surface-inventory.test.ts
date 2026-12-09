@@ -122,6 +122,24 @@ const behaviors: Record<string, Behavior> = {
       [get("usage/people.csv")]: "peopleUsageCsv",
     }),
   },
+  "link-preview": {
+    ownerComparison: true,
+    file: "apps/server/test/link-previews.test.ts",
+    title: "personal card previews and their thumbnails are owner-only",
+    ...coversRoutes({
+      [get("link-preview")]: "mayPreviewLink",
+      [get("link-preview-thumbnail/{messageId}/{imageId}")]: "mayPreviewLink",
+    }),
+  },
+  "chat-routine-source": {
+    ownerComparison: true,
+    file: "packages/engine/test/routine-chat.test.ts",
+    title: "workspace chat routines ignore reactions to personal work cards",
+    covers: ({ surface, entry }) =>
+      (surface === "route" && entry === `POST ${app}routines/chat-preview`) ||
+      (surface === "background-delivery" && entry === "routine.chat_event"),
+    boundary: ({ surface }) => (surface === "route" ? "previewChatTrigger" : "handleChatEvent"),
+  },
   "export-and-search": {
     ownerComparison: true,
     file: server,
@@ -292,6 +310,23 @@ const behaviors: Record<string, Behavior> = {
           ? "agentStatuses"
           : "orgAiStatus",
   },
+  "run-computer": {
+    ownerComparison: true,
+    file: "apps/server/test/machine-outages.test.ts",
+    title: "personal run computer details require the owner even in a shared channel",
+    ...coversRoutes({
+      [get("runs/{runId}/computer-outage")]: "personalActivityVisibleSql",
+      [get("machines/outages")]: "listMachineOutages",
+    }),
+  },
+  "computer-notices": {
+    ownerComparison: true,
+    file: "packages/engine/test/computer-down.test.ts",
+    title: "computer down and recovery hide personal counters in diagnostics",
+    covers: ({ surface, entry }) =>
+      surface === "background-delivery" && ["machine.down_notice", "machine.back_notice"].includes(entry),
+    boundary: () => "workVisibleTo",
+  },
   "agent-computer": {
     ownerComparison: true,
     file: engine,
@@ -340,10 +375,11 @@ function sensitiveAudience({ surface, entry }: InventoryEntry): string | undefin
       )
     )
       return "operator";
+    if (entry === `POST ${app}routines/chat-preview`) return "workspace viewer";
     if (entry.startsWith(`GET ${app}`)) {
       const path = entry.slice(`GET ${app}`.length);
       if (
-        /^(?:audit|export|search|agents|agent-status|ai-status|usage\/(?:report|plans|people(?:\.csv|\/\{userId\})?)|runs(?:\/\{runId\})?|active-runs|task-manager(?:\/\{runId\}\/steps)?|agents\/\{agentId\}(?:\/(?:usage(?:-queue)?|approval-rules|computer|brain))?|approvals(?:\/\{approvalId\})?|channels\/\{channelId\}\/(?:active-runs|messages|pins)|machines\/\{machineId\}\/queue|messages\/\{messageId\}\/reactions)$/.test(
+        /^(?:audit|export|search|link-preview(?:-thumbnail\/\{messageId\}\/\{imageId\})?|agents|agent-status|ai-status|usage\/(?:report|plans|people(?:\.csv|\/\{userId\})?)|runs(?:\/\{runId\}(?:\/computer-outage)?)?|active-runs|task-manager(?:\/\{runId\}\/steps)?|agents\/\{agentId\}(?:\/(?:usage(?:-queue)?|approval-rules|computer|brain))?|approvals(?:\/\{approvalId\})?|channels\/\{channelId\}\/(?:active-runs|messages|pins)|machines\/(?:outages|\{machineId\}\/queue)|messages\/\{messageId\}\/reactions)$/.test(
           path,
         )
       )
@@ -358,6 +394,9 @@ function sensitiveAudience({ surface, entry }: InventoryEntry): string | undefin
   )
     return "workspace model";
   if (surface === "background-delivery" && entry === "push.send") return "push recipient";
+  if (surface === "background-delivery" && entry === "routine.chat_event") return "workspace routine";
+  if (surface === "background-delivery" && ["machine.down_notice", "machine.back_notice"].includes(entry))
+    return "computer notice recipient";
   if (surface === "websocket-upgrade" && entry.includes("/ws.ts#upgradeFrames/")) return "frame viewer";
   if (
     surface === "event-publisher" &&

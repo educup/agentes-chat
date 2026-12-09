@@ -12,6 +12,7 @@ import {
   consultLineKey,
   consultPair,
   consultReasonText,
+  consultRows,
   firstOfRun,
   openableConsultation,
   pairItemOf,
@@ -48,8 +49,7 @@ const NO_REACHED: ReadonlySet<string> = new Set();
 
 /**
  * The questions a pair row stands for: those of run `runId` on the run's first message here (`messageId`; null: its
- * live turn, which shows them until the run posts), with the rest of their exchange when `runId` asked first
- * (`asExchanges`), and those a reply's `meta.consulted` names that the list doesn't have. `reached`: hand-offs the
+ * live turn, which shows them until the run posts), and those a reply's `meta.consulted` names that the list doesn't have. `reached`: hand-offs the
  * message's reach lines show (`reachHandoffs`), left out here.
  */
 export function useRunConsults(
@@ -61,7 +61,7 @@ export function useRunConsults(
 ): ConsultPairItem[] {
   const orgId = useOrgId();
   const qc = useQueryClient();
-  // Grouped once for the conversation (`RowConsults.byRun`, `groupsByRun(asExchanges(…))`), not again in every row.
+  // Grouped once for the conversation (`RowConsults.byRun`, `groupsByRun`), not again in every row.
   // Only this run's questions, and which of the ones it names the list has: the row draws again when those change, not
   // on every reload of the conversation's questions (a row with no run follows nothing).
   const group = useRowConsultsPart(where.channelId, (list) => (runId ? list.byRun.get(runId) : undefined), sameItems);
@@ -104,22 +104,22 @@ export function useConsultById(channelId: string, id: string | undefined): RunCo
  * (`AgentTalkCard`): "Theo › Atlas", the question, the start of each answer and its state ("Respondendo · 12 s",
  * "Levou 40 s"). Right before the reply of the run that asked, for an answer whose reply is farther up or not here, for
  * another agent's request in a DM (`handed`: no state until it ends), for a hand-off on a reach line, and for talk rows
- * folded together (`askers`: each row's asker). A tap opens the two agents' conversation, read only
- * (`ConsultationScreen`).
+ * folded together (`askers`: each row's asker). A tap opens what the two agents said for it, read only
+ * (`ConsultationScreen`). A second question to the same agent is a card of its own (`consultRows`).
  */
-export function ConsultPairRow({
-  askerId,
-  askers,
-  channelId,
-  items,
-  handed = false,
-}: {
+export function ConsultPairRow({ items, ...row }: PairRowProps) {
+  return consultRows(items).map((own) => <PairRow key={own[0]?.id} {...row} items={own} />);
+}
+
+interface PairRowProps {
   askerId: string;
   askers?: readonly string[];
   channelId: string;
   items: readonly ConsultPairItem[];
   handed?: boolean;
-}) {
+}
+
+function PairRow({ askerId, askers, channelId, items, handed = false }: PairRowProps) {
   const { t } = useTranslation();
   const dir = useRowDirectory();
   const live = items.some((x) => x.status === "open");

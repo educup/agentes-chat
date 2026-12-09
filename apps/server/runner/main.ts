@@ -16,6 +16,7 @@ import {
   MACHINE_PROTOCOL_VERSION,
   type RunnerTools,
 } from "@agenteschat/adapters/machine-protocol";
+import { brand } from "@agenteschat/i18n/brand";
 import { createTerm, type Spinner, type Term } from "@agenteschat/setup/src/term";
 import {
   addFolder,
@@ -97,7 +98,14 @@ import {
 import { askPark, parkDone } from "./park";
 import { agentWorkspace } from "./paths";
 import { connectVnc, type VncConnection, vncInit } from "./rfb";
-import { installService, installSystemService, removeOwnService, serviceStatus, uninstallService } from "./service";
+import {
+  installService,
+  installSystemService,
+  migrateUserServiceOomPolicy,
+  removeOwnService,
+  serviceStatus,
+  uninstallService,
+} from "./service";
 import { askStandby, STANDBY_DEFAULT_MINUTES, STANDBY_MAX_MINUTES, standbyAnswer } from "./standby";
 import type { DataListener, DataSocket } from "./streams";
 import { runTaskWrapper } from "./tasks";
@@ -105,7 +113,7 @@ import { runnerTerminalUser, systemTerminalUser, Terminals, type TerminalsOption
 import { probeToolchains, TOOLCHAINS_FILE } from "./toolchains";
 import { runWorker } from "./worker";
 
-const HELP = `agentes-runner ${RUNNER_VERSION}: connects this computer to agentes.chat
+const HELP = `agentes-runner ${RUNNER_VERSION}: connects this computer to ${brand.name}
 
 Usage:
   agentes-runner pair --server <url> [--dir <workspace>] [--name <name>] [--no-exec] [--new]
@@ -135,7 +143,7 @@ Usage:
       --state    where it keeps each organization's connection (default: the home, or <home>/host on a Mac)
       --no-exec  agents can't run commands here (Claude Code, Codex and the browser stay on)
   agentes-runner host --once --server <url> --token-file <path> [--state <dir>] [--name <name>] [--rotate <orgId>]...
-      One sync for a program that runs the organizations' connections itself (the agentes.chat app):
+      One sync for a program that runs the organizations' connections itself (the ${brand.name} app):
       writes them, every tool off, as this computer's user (Linux included), starts nothing, and prints
       one JSON line: {"status", "homes": [{"orgId", "orgName", "machineId", "home", "new"}], "gone": [orgId]}.
       --state    where it writes them (default: the home, on a Mac too, where the app keeps its own)
@@ -307,7 +315,7 @@ const isHostComputer = (stored: StoredConfig | null) => stored?.mode === "system
 async function pair(p: Parsed): Promise<number> {
   const usage =
     "Usage: agentes-runner pair --server <url> [--enroll-file <path> | --link <code>] [--dir <workspace>] [--name <name>] [--no-exec] [--new]";
-  const term = createTerm();
+  const term = createTerm({ productName: brand.name });
   term.intro("connect this computer");
   // Typed wide: the code's callback sets it, and TypeScript would keep it narrowed to null.
   let wait = null as Spinner | null;
@@ -487,6 +495,8 @@ async function start(): Promise<number> {
   }
   // Before anything starts a CLI: a service's PATH is the installing shell's (the daemon adds them again per look).
   if (process.platform !== "win32" && config.mode !== "system") addUsualDirs();
+  if (config.mode !== "system")
+    migrateUserServiceOomPolicy({ manager: process.env.AGENTES_RUNNER_SERVICE, print: log });
   const daemon = new RunnerDaemon({
     home,
     mode: "start",
@@ -890,7 +900,7 @@ async function park(): Promise<number> {
 
 /** Replaces this script with the server's latest bundle; the pairing and the workspace stay. */
 async function update(): Promise<number> {
-  const term = createTerm();
+  const term = createTerm({ productName: brand.name });
   const refuse = (message: string) => {
     term.intro("update", false);
     term.refuse(message);
@@ -944,7 +954,7 @@ async function update(): Promise<number> {
 }
 
 function status(): number {
-  const term = createTerm();
+  const term = createTerm({ productName: brand.name });
   const home = runnerHome();
   const stored = storedOrNull(home);
   const config = readConfig(home);
@@ -1241,7 +1251,7 @@ function services(p: Parsed): number {
 async function desktopCheck(p: Parsed): Promise<number> {
   const home = runnerHome();
   const handle = flagString(p, "agent");
-  const term = createTerm();
+  const term = createTerm({ productName: brand.name });
   term.intro(handle ? `desktop-check @${handle.replace(/^@/, "")}` : "desktop-check", false);
   const stopped = (message: string) => {
     term.refuse(message);
@@ -1533,7 +1543,7 @@ async function main(argv: string[]): Promise<number> {
       const interactive = process.stdout.isTTY === true && process.stdin.isTTY === true;
       return runDoctor({
         // Ctrl-C while it waits: something still needs the person.
-        term: createTerm({ canceled: () => process.exit(1) }),
+        term: createTerm({ productName: brand.name, canceled: () => process.exit(1) }),
         sources: localSources(runnerHome()),
         wait: p.flags.has("wait") || (!p.flags.has("no-wait") && !json && interactive),
         json,
@@ -1618,7 +1628,7 @@ async function main(argv: string[]): Promise<number> {
       const hostService = p.flags.has("host");
       const system =
         p.flags.has("system") || stored?.mode === "system" || (hostService && process.platform === "linux");
-      const term = createTerm();
+      const term = createTerm({ productName: brand.name });
       if (sub === "install") {
         return printed(term, "service install", (print) => {
           const managed = managedMessage(stored);

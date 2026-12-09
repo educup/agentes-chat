@@ -2,6 +2,7 @@ import { type OrgSummary, useApi, useMe } from "@agenteschat/client";
 import { useLocaleSync } from "@agenteschat/client/lib/locale-sync";
 import { useToolLabelSource } from "@agenteschat/client/lib/tool-labels";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useForgetLeftWorkspaces } from "@/agent/forget-images";
 import { accountFailed, chooseOrg, openOrgs } from "@/lib/org-choice";
 import { orgValueName, usePlace } from "@/lib/server";
 import { readValueSync, writeValue } from "@/lib/storage";
@@ -111,6 +112,8 @@ export function OrgProvider({ children }: { children: ReactNode }) {
   );
 
   const organizations = me.data?.organizations;
+  // Agents' images in memory go with a workspace left, here: losing the last one unmounts every screen that draws one.
+  useForgetLeftWorkspaces(organizations);
   const orgs = useMemo(() => openOrgs(organizations ?? []), [organizations]);
   const orgId = chooseOrg(orgs, remembered);
   const unreachable = accountFailed(me.isError, me.data);

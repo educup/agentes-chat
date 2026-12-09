@@ -4,6 +4,8 @@ import type { AiStatus, Credential, Model } from "../api/types";
 import { CUSTOM_PROVIDER } from "./endpoints";
 import { serverHost } from "./server";
 
+export { canBeWorkspaceDefault } from "@agenteschat/providers/catalog";
+
 interface ProviderEntry {
   id: string;
   label: string;

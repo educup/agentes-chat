@@ -1,10 +1,10 @@
 import type {
-  BrainEffort,
   BrainProgressKind,
   BrainSpeed,
   BrainStallPhase,
   BrainTurnRequest,
   BrainTurnTimings,
+  CodexEffort,
   ProviderFailureCause,
   WireWorkflowAgent,
 } from "@agenteschat/adapters";
@@ -58,6 +58,9 @@ export function brainRunsOn(kind: ComputerBrainKind, os: string | null | undefin
 
 /** A turn refused because its brain doesn't run on its computer's system (`brainRunsOn`): no runner asked, no retry. */
 export const SYSTEM_REFUSED = "brain_system";
+
+/** The selected Codex model offers no effort at or below the request. */
+export const CODEX_EFFORT_UNAVAILABLE = "codex_effort_unavailable";
 
 /** The plan each computer brain thinks with, as people buy it. */
 export const BRAIN_PLAN_NAMES: Readonly<Record<ComputerBrainKind, string>> = {
@@ -185,7 +188,7 @@ export interface BrainTurn {
   /** Computer brains: the account to run with (absent: the computer's own sign-in). */
   account?: BrainAccount;
   /** How hard it thinks (absent: the CLI's or the API's default); the model brain only gets one from "Automático". */
-  effort?: BrainEffort;
+  effort?: CodexEffort;
   /** Codex: `fast` on a conversation's turn of an agent set to it (`brainSpeedFor`); absent: standard speed. */
   speed?: BrainSpeed;
   /** Computer brains: the agent's context limit in tokens (`agents.context_tokens`); absent: the model's window. */

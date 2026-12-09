@@ -129,8 +129,9 @@ describe("loading", () => {
   test("one loader and one i18next namespace per language", async () => {
     expect(Object.keys(loadStrings).sort()).toEqual([...LOCALE_CODES].sort());
     expect(Object.keys(resources).sort()).toEqual([...LOCALE_CODES].sort());
-    expect(await loadStrings.en()).toBe(en);
-    expect((await loadStrings["pt-BR"]()).common).toEqual(resources["pt-BR"].translation.common);
-    expect(await loadStrings.ja()).toEqual((await import("../src/locales/ja.json")).default);
+    for (const code of LOCALE_CODES) {
+      expect(Object.keys(resources[code])).toEqual(["translation"]);
+      expect(await loadStrings[code]()).toEqual(resources[code].translation);
+    }
   });
 });

@@ -1,5 +1,5 @@
 import type { AppAccess, AppConsent } from "@agenteschat/client";
-import { useAppConsent, useDecideAppConsent } from "@agenteschat/client";
+import { useAppConsent, useDecideAppConsent, useMe } from "@agenteschat/client";
 import {
   appName,
   type ConsentError,
@@ -46,7 +46,7 @@ export function AuthorizePage({ requestId, error }: { requestId: string; error: 
   const [lang, setLang] = useState<LocaleCode>(isAppLocale(i18n.language) ? i18n.language : DEFAULT_LOCALE);
   const t = usePageT(lang);
   return (
-    <CenteredLayout narrow>
+    <CenteredLayout narrow sourceLabel={t("settings.about.source")}>
       <div lang={lang} className="consent-page">
         {error || !requestId ? (
           <ConsentErrorCard t={t} error={error ?? "expirado"} />
@@ -97,6 +97,7 @@ function ConsentErrorCard({ t, error, onRetry }: { t: TFunction; error: PageErro
 function Consent({ t, requestId }: { t: TFunction; requestId: string }) {
   const consent = useAppConsent(requestId);
   const decide = useDecideAppConsent(requestId);
+  const user = useMe().data?.user;
   const [outcome, setOutcome] = useState<Outcome>(null);
   const [failed, setFailed] = useState<ConsentError | null>(null);
   const left = useRef(false);
@@ -152,6 +153,7 @@ function Consent({ t, requestId }: { t: TFunction; requestId: string }) {
     );
   }
   if (consent.data.workspaces.length === 0) {
+    const ownerOnly = user?.workspaceCreationBlocked === "owner_only";
     return (
       <Card padded as="div" className="consent">
         <EmptyState
@@ -159,12 +161,14 @@ function Consent({ t, requestId }: { t: TFunction; requestId: string }) {
           icon="home"
           title={t("apps.consent.error.noWorkspace")}
           actions={
-            <Button asChild variant="primary">
-              <Link to="/onboarding">{t("apps.consent.error.createWorkspace")}</Link>
-            </Button>
+            user && !ownerOnly ? (
+              <Button asChild variant="primary">
+                <Link to="/onboarding">{t("apps.consent.error.createWorkspace")}</Link>
+              </Button>
+            ) : undefined
           }
         >
-          {t("apps.consent.error.noWorkspaceText")}
+          {user && t(ownerOnly ? "onboarding.workspace.inviteOnly" : "apps.consent.error.noWorkspaceText")}
         </EmptyState>
       </Card>
     );
@@ -207,7 +211,10 @@ function ConsentForm({
   consent: AppConsent;
   busy: boolean;
   inlineError: "workspace_paused" | "not_member" | null;
-  onDecide: (input: { decision: "allow" | "deny"; orgId?: string; access?: AppAccess }, app: string) => void;
+  onDecide: (
+    input: { decision: "allow" | "deny"; orgId?: string; access?: AppAccess; agentId?: string },
+    app: string,
+  ) => void;
   onPick: () => void;
 }) {
   const auth = useAuth();
@@ -216,6 +223,8 @@ function ConsentForm({
   const client = consent.request.client;
   const [orgId, setOrgId] = useState(() => defaultWorkspace(consent));
   const [access, setAccess] = useState<AppAccess>(() => requestedAccess(consent));
+  // Connect as an external agent of the workspace (ADR 0281) instead of as the person: "" is the person.
+  const [asAgent, setAsAgent] = useState("");
   const name = appName(client.name);
   const app = shownName(t, client);
   const bold =
@@ -227,7 +236,11 @@ function ConsentForm({
           ? t("apps.consent.thisComputer")
           : "Cursor";
   const canWrite = consent.request.access.requested.includes("write");
-  const canManage = consent.request.access.requested.includes("manage");
+  const externals = consent.workspaces.find((w) => w.id === orgId)?.externalAgents ?? [];
+  const agent = externals.find((a) => a.id === asAgent) ?? null;
+  // An agent's connection reads and posts as it, never more (the server caps it at write too).
+  const canManage = consent.request.access.requested.includes("manage") && !agent;
+  const shownAccess: AppAccess = agent && access === "manage" ? "write" : access;
   const only = consent.workspaces.length === 1 ? consent.workspaces[0] : null;
   // Every workspace paused (on hold until billing is paid, say): Permitir can't be pressed, so the page says why.
   const nonePickable = !defaultWorkspace(consent);
@@ -241,7 +254,8 @@ function ConsentForm({
         className="consent"
         onSubmit={(e) => {
           e.preventDefault();
-          if (orgId && !busy) onDecide({ decision: "allow", orgId, access }, app);
+          if (orgId && !busy)
+            onDecide({ decision: "allow", orgId, access: shownAccess, ...(agent ? { agentId: agent.id } : {}) }, app);
         }}
       >
         <Locked when={busy}>
@@ -303,6 +317,7 @@ function ConsentForm({
                 value={orgId}
                 onValueChange={(v) => {
                   setOrgId(v);
+                  setAsAgent("");
                   onPick();
                 }}
                 options={consent.workspaces.map((w) => ({
@@ -315,6 +330,26 @@ function ConsentForm({
               />
             </Field>
           )}
+          {externals.length > 0 && (
+            <Field
+              label={t("apps.consent.as")}
+              id="consent-as"
+              hint={{ name: t("apps.consent.as"), text: t("apps.consent.asHelp") }}
+            >
+              <Select
+                value={asAgent || "me"}
+                onValueChange={(v) => setAsAgent(v === "me" ? "" : v)}
+                options={[
+                  { value: "me", label: t("apps.consent.asMe", { name: consent.account.name }) },
+                  ...externals.map((a) => ({
+                    value: a.id,
+                    label: t("apps.consent.asAgent", { name: a.name, handle: a.handle }),
+                  })),
+                ]}
+              />
+            </Field>
+          )}
+          {agent && <Alert tone="neutral">{t("apps.consent.asAgentNote", { name: agent.name })}</Alert>}
           {inlineError && <Alert>{t(`apps.consent.error.${inlineError}`)}</Alert>}
           {!inlineError && nonePickable && (
             <Alert>
@@ -334,7 +369,7 @@ function ConsentForm({
             </span>
             <OptionList
               aria-labelledby="consent-access"
-              value={access}
+              value={shownAccess}
               onValueChange={setAccess}
               options={[
                 ...(canManage
@@ -367,13 +402,13 @@ function ConsentForm({
                   <Icon name="check" size={16} />
                   <span>{t("apps.consent.canSee")}</span>
                 </li>
-                {access !== "read" && (
+                {shownAccess !== "read" && (
                   <li className="ac-iconline">
                     <Icon name="check" size={16} />
                     <span>{t("apps.consent.canSend", { app })}</span>
                   </li>
                 )}
-                {access === "manage" && (
+                {shownAccess === "manage" && (
                   <li className="ac-iconline">
                     <Icon name="check" size={16} />
                     <span>{t("apps.consent.canManage")}</span>

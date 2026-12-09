@@ -440,8 +440,11 @@ test("end to end: the waiting note names the computer and the agent; after the m
   let timeline = await listMessages(f.db, f.owner.id, f.org.id, f.general.id);
   expect(timeline.at(-1)?.meta).toMatchObject({
     bodyCode: "brain_unavailable",
-    brainUnavailable: { brain: "claude_code", code: "machine_offline", machineId: air, agentId: f.agent.id },
+    brainUnavailable: { brain: "claude_code", code: "machine_offline", agentId: f.agent.id },
   });
+
+  expect(JSON.stringify(timeline.at(-1)?.meta)).not.toContain(air);
+  expect(waiting?.transcript?.offlineComputer).toMatchObject({ id: air });
 
   const pro = await pair("MacBook Pro", true);
   onlineIds.add(pro);

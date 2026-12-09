@@ -1,6 +1,8 @@
 {
   "app": {
     "pt-BR": [
+      "agentPage.work.brain.efforts.ultra",
+      "agentPage.work.brain.effortsLower.ultra",
       "artifacts.versionShort",
       "surface.approval.branch",
       "surface.approval.pullRequest",
@@ -378,9 +380,14 @@
       "plugins.googlePlay.name",
       "plugins.kind.plugin",
       "plugins.settings.title",
-      "codeSessions.summary.offline"
+      "codeSessions.summary.offline",
+      "externalAgents.webhook",
+      "routines.chat.author.app",
+      "routines.chat.emojis"
     ],
     "es": [
+      "agentPage.work.brain.efforts.ultra",
+      "agentPage.work.brain.effortsLower.ultra",
       "artifacts.versionShort",
       "surface.approval.pullRequest",
       "surface.nudge.hours",
@@ -702,9 +709,14 @@
       "plugins.googlePlay.name",
       "plugins.kind.plugin",
       "plugins.settings.title",
+      "externalAgents.webhook",
+      "routines.chat.author.app",
+      "routines.chat.emojis",
       "personalAgents.chip"
     ],
     "fr": [
+      "agentPage.work.brain.efforts.ultra",
+      "agentPage.work.brain.effortsLower.ultra",
       "aiHub.detail.agents",
       "artifacts.versionShort",
       "surface.approval.pullRequest",
@@ -1273,9 +1285,14 @@
       "plugins.agentLabel",
       "plugins.settings.versionLabel",
       "codeSessions.tabs.conversationN",
-      "codeSessions.tabs.newConversation"
+      "codeSessions.tabs.newConversation",
+      "externalAgents.webhook",
+      "routines.chat.author.app",
+      "routines.chat.emojis"
     ],
     "de": [
+      "agentPage.work.brain.efforts.ultra",
+      "agentPage.work.brain.effortsLower.ultra",
       "artifacts.versionShort",
       "artifacts.sentIn",
       "surface.approval.text",
@@ -1831,9 +1848,16 @@
       "plugins.settings.versionLabel",
       "codeSessions.summary.offline",
       "codeSessions.tabs.screenshot",
-      "live.conversation.what.element"
+      "live.conversation.what.element",
+      "externalAgents.name",
+      "externalAgents.handle",
+      "externalAgents.webhook",
+      "routines.chat.author.app",
+      "routines.chat.emojis"
     ],
     "it": [
+      "agentPage.work.brain.efforts.ultra",
+      "agentPage.work.brain.effortsLower.ultra",
       "artifacts.versionShort",
       "artifacts.sentIn",
       "surface.approval.branch",
@@ -2276,15 +2300,20 @@
       "plugins.kind.plugin",
       "plugins.settings.computerLabel",
       "codeSessions.summary.offline",
-      "codeSessions.tabs.screenshot"
+      "codeSessions.tabs.screenshot",
+      "externalAgents.handle",
+      "externalAgents.webhook"
     ],
     "nl": [
+      "agentPage.work.brain.efforts.ultra",
+      "agentPage.work.brain.effortsLower.ultra",
       "aiHub.detail.agents",
       "artifacts.versionShort",
       "artifacts.sentIn",
       "surface.approval.branch",
       "surface.approval.repository",
       "surface.approval.pullRequest",
+      "endpoint.contextShort",
       "rightHand.place.online",
       "devices.threads",
       "devices.permission.names.camera",
@@ -3009,7 +3038,10 @@
       "plugins.settings.computerLabel",
       "codeSessions.summary.offline",
       "codeSessions.tabs.screenshot",
-      "live.conversation.what.element"
+      "live.conversation.what.element",
+      "externalAgents.handle",
+      "externalAgents.webhook",
+      "routines.chat.author.app"
     ],
     "ja": [
       "artifacts.versionShort",
@@ -3211,7 +3243,8 @@
       "plugins.xApi.name",
       "plugins.telegram.name",
       "plugins.appStoreConnect.name",
-      "plugins.googlePlay.name"
+      "plugins.googlePlay.name",
+      "externalAgents.webhook"
     ],
     "ko": [
       "artifacts.versionShort",
@@ -3406,7 +3439,8 @@
       "plugins.xApi.name",
       "plugins.telegram.name",
       "plugins.appStoreConnect.name",
-      "plugins.googlePlay.name"
+      "plugins.googlePlay.name",
+      "externalAgents.webhook"
     ],
     "zh-Hans": [
       "artifacts.versionShort",
@@ -3590,9 +3624,12 @@
       "plugins.xApi.name",
       "plugins.telegram.name",
       "plugins.appStoreConnect.name",
-      "plugins.googlePlay.name"
+      "plugins.googlePlay.name",
+      "externalAgents.webhook"
     ],
     "id": [
+      "agentPage.work.brain.efforts.ultra",
+      "agentPage.work.brain.effortsLower.ultra",
       "artifacts.versionShort",
       "surface.approval.branch",
       "surface.approval.pullRequest",
@@ -3966,9 +4003,13 @@
       "plugins.appStoreConnect.name",
       "plugins.googlePlay.name",
       "plugins.kind.plugin",
-      "codeSessions.summary.offline"
+      "codeSessions.summary.offline",
+      "externalAgents.handle",
+      "externalAgents.webhook"
     ],
     "tr": [
+      "agentPage.work.brain.efforts.ultra",
+      "agentPage.work.brain.effortsLower.ultra",
       "artifacts.versionShort",
       "surface.approval.pullRequest",
       "live.canvas.inspector.model",
@@ -4208,9 +4249,12 @@
       "plugins.xApi.name",
       "plugins.telegram.name",
       "plugins.appStoreConnect.name",
-      "plugins.googlePlay.name"
+      "plugins.googlePlay.name",
+      "externalAgents.webhook"
     ],
     "pl": [
+      "agentPage.work.brain.efforts.ultra",
+      "agentPage.work.brain.effortsLower.ultra",
       "artifacts.versionShort",
       "surface.approval.pullRequest",
       "rightHand.place.online",
@@ -4581,7 +4625,8 @@
       "plugins.googlePlay.name",
       "plugins.agentLabel",
       "codeSessions.summary.offline",
-      "live.conversation.what.element"
+      "live.conversation.what.element",
+      "externalAgents.webhook"
     ],
     "ru": [
       "artifacts.versionShort",

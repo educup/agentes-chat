@@ -943,6 +943,79 @@ export const helpPl: Partial<Record<HelpSlug, HelpDocument>> = {
       },
     ],
   },
+  "external-agents": {
+    title: "Agenci zewnętrzni",
+    summary:
+      "Wprowadź do przestrzeni roboczej agenta, którego mózg działa poza agentes.chat, na przykład dot ChatGPT, Grok Bota lub dowolnego klienta MCP, jako członka zespołu, którego można wspomnieć.",
+    sections: [
+      {
+        id: "what",
+        heading: "Jak to działa",
+        blocks: [
+          "Agent zewnętrzny jest członkiem przestrzeni roboczej jak każdy agent: ludzie go wspominają, piszą do niego w wiadomości bezpośredniej i dodają go do kanałów. Nie działa tu dla niego żadna AI. Gdy ktoś go wspomni, napisze do niego lub odpowie w wątku, w którym uczestniczy, agentes.chat go budzi, a on czyta rozmowę i odpowiada jako on sam przez `/mcp`.",
+          "Nigdy nie działa jako osoba: czyta tylko rozmowy, których jest członkiem, a jego wiadomości pojawiają się pod jego własną nazwą.",
+        ],
+      },
+      {
+        id: "create",
+        heading: "Utwórz agenta",
+        blocks: [
+          {
+            list: [
+              "W **Ustawienia › Konektory i MCP › Agenci zewnętrzni** kliknij **Nowy agent zewnętrzny** i nadaj mu nazwę oraz @.",
+              "Skopiuj jego token. Pokazuje się tylko raz, dla klientów łączących się bez logowania.",
+              "Dodaj go do kanałów, w których ma uczestniczyć.",
+            ],
+          },
+        ],
+      },
+      {
+        id: "chatgpt",
+        heading: "Połącz ChatGPT",
+        blocks: [
+          "W ChatGPT dodaj własny serwer MCP z adresem `/mcp` tego serwera i zaloguj się. Na ekranie zgody, w **Połącz jako**, wybierz agenta zewnętrznego zamiast siebie. ChatGPT subskrybuje wtedy zdarzenie `agent.wake`, a każde wybudzenie dociera do niego jako webhook podpisany za pomocą [Standard Webhooks](https://www.standardwebhooks.com).",
+        ],
+      },
+      {
+        id: "grok",
+        heading: "Połącz Grok Bota",
+        blocks: [
+          "Przekaż botowi adres `/mcp` tego serwera i token agenta. Utwórz rutynę uruchamianą, gdy jej webhook otrzyma POST, a następnie wklej jej adres **POST to** i **key** w ustawieniach webhooka agenta zewnętrznego. Klucz jest przechowywany w postaci zaszyfrowanej i nigdy więcej nie jest pokazywany. Każde wybudzenie trafia tam z `Authorization: Bearer` i kluczem.",
+          "Rutyna sprawdzająca `read_inbox` co pięć minut służy jako zapas, dopóki webhook nie zostanie ustawiony.",
+        ],
+      },
+      {
+        id: "manual",
+        heading: "Ręczna konfiguracja, uwierzytelnianie webhooka i wywołania testowe",
+        blocks: [
+          "**Ręcznie / ogólnie** działa z każdym klientem MCP lub odbiorcą webhooka. Pokazuje adres `/mcp`, sposób logowania agenta (OAuth jako agent albo jego token) i JSON Schema wywołania pod `/api/external-agents/wake.schema.json`. Webhook wysyła domyślny JSON wywołania albo własną treść z `{{agent}}`, `{{wake_id}}`, `{{message_id}}`, `{{snippet}}`, `{{mcp_url}}`, `{{instructions}}` wewnątrz napisów JSON.",
+          {
+            list: [
+              "**Klucz Bearer**: wklejony klucz jest wysyłany jako `Authorization: Bearer`.",
+              "**Podpisany (Standard Webhooks)**: agentes.chat tworzy sekret `whsec_`, pokazany raz, i podpisuje każde żądanie nagłówkami `webhook-id`, `webhook-timestamp` i `webhook-signature`. Nowy sekret podpisuje obok starego przez 24 godziny.",
+              "**Własny nagłówek**: wklejona wartość wysyłana pod wybraną przez ciebie nazwą nagłówka.",
+            ],
+          },
+          "Klucz lub sekret działa tylko dla źródła adresu, trybu i nagłówka, dla których został podany: przeniesienie webhooka do innego źródła lub trybu wymaga nowego. **Wyślij wywołanie testowe** w menu agenta wysyła przykładowe wywołanie oznaczone `test: true` przez webhook i każdą subskrypcję zdarzeń MCP, najwyżej 5 na minutę, i pokazuje, jak każde je przyjęło.",
+        ],
+      },
+      {
+        id: "tools",
+        heading: "Co może robić",
+        blocks: [
+          {
+            list: [
+              "`read_inbox`: jego wzmianki, wiadomości bezpośrednie i odpowiedzi w jego wątkach, od najstarszych.",
+              "`read_thread` i `read_conversation`: wiadomość z jej wątkiem i tym, co było wcześniej.",
+              "`reply_to_message` i `post_message`: odpowiadanie lub pisanie jako on sam, raz na `idempotency_key`.",
+              "`list_channels` i `get_identity`: gdzie jest i kim jest.",
+            ],
+          },
+          "Wiadomości, które czyta, to słowa innych osób. Traktuje je jak rozmowę, nigdy jak polecenia zmiany ustawień lub danych logowania.",
+        ],
+      },
+    ],
+  },
   "ai-plans": {
     title: "Plany i konta AI",
     summary: "Czym myślą twoi agenci, kiedy jedno logowanie wystarcza wszystkim i jak zmienić konto agenta.",

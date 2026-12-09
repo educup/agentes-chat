@@ -1,12 +1,11 @@
+"use no memo";
 // Not compiled by React Compiler: views here read the live store and refs while rendering (the rows'
 // memoization is written by hand).
-"use no memo";
 
 import type {
   Agent,
   AgentQuestion,
   Approval,
-  ArtifactRef,
   Channel,
   HeldPlace,
   LiveSelection,
@@ -33,6 +32,7 @@ import {
   consultsIn,
   desktopTrailOf,
   dropLocalVoice,
+  failureSaidUnder,
   fileConversationOf,
   heldRowsIn,
   inMainTimeline,
@@ -75,6 +75,7 @@ import {
   usePlaceChannel,
   usePostMessage,
   useRoster,
+  useRunComputerOutage,
   useSendVoice,
   useSettings,
   usesBrowser,
@@ -172,7 +173,6 @@ import { brainUnavailableOf, isOfflineNotice } from "@agenteschat/client/lib/out
 import { can, leavesChannel, makesAgents, managesChannel, setsAutoReply } from "@agenteschat/client/lib/permissions";
 import { modelStandInText } from "@agenteschat/client/lib/plan-usage";
 import { draftQuotes, forgetQuotes, insertQuote, MAX_QUOTES, rememberQuote } from "@agenteschat/client/lib/quotes";
-import { reachHandoffs } from "@agenteschat/client/lib/reach";
 import { localMeta, replyOf } from "@agenteschat/client/lib/reply";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import {
@@ -223,7 +223,6 @@ import {
   type FormatKind,
   focusAtEnd,
   Icon,
-  type IconName,
   Input,
   isIdHandle,
   Locked,
@@ -302,7 +301,6 @@ import { ApprovalAsk, ApprovalGroupAsk } from "@/components/ApprovalAsk";
 import { AgentPanelContext, AgentPanelShownContext, useOpenAgentPanel } from "@/components/agent-panel-context";
 import { AgentSidebar } from "@/components/agents/AgentSidebar";
 import { ModelStandInLine } from "@/components/ai/ModelPicker";
-import { objectUrls } from "@/components/artifacts/FileView";
 import { ImageMaking } from "@/components/artifacts/ImageMaking";
 import { MessageFileCards } from "@/components/artifacts/MessageFileCards";
 import { HandedWorkLines, MessageWorkLine } from "@/components/BackgroundWork";
@@ -343,6 +341,7 @@ import {
   ConsultHelpingTag,
   ConsultPairRow,
   useConsultGroups,
+  useHandedWorks,
   useReplyConsults,
 } from "@/components/ConsultGroup";
 import { CorrectionAsk } from "@/components/CorrectionAsk";
@@ -463,6 +462,7 @@ import { BarPhrase, BarStep, ConsultClock, TypingMark, WorkingStack } from "@/co
 import { useChannelSearch } from "@/hooks/useChannelSearch";
 import { type DraftStore, useComposerDraft, useDraftText } from "@/hooks/useComposerDraft";
 import { useDirectory } from "@/hooks/useDirectory";
+import { draftThumbnail, type PendingFile, useFileDraft } from "@/hooks/useFileDraft";
 import { useFileDrop } from "@/hooks/useFileDrop";
 import { useDmSidebar, useMembersColumn } from "@/hooks/useMembersColumn";
 import { useMentionSearch } from "@/hooks/useMentionSearch";
@@ -480,6 +480,7 @@ import { holdOnScreen } from "@/lib/island";
 import { composes, typingInField } from "@/lib/keys";
 import { lazyDialog } from "@/lib/lazy-dialog";
 import { lookOf } from "@/lib/look";
+import { objectUrls } from "@/lib/object-urls";
 import {
   type AgentPanelPlace,
   agentPanelSearch,
@@ -642,20 +643,6 @@ export const trimming = { afterMs: 10_000 };
 type OlderPages = { pages: MessageType[]; done: boolean };
 /** Same limit as the server (`MAX_MESSAGE_ATTACHMENTS`). */
 const MAX_ATTACHMENTS = 10;
-
-/** A file picked for the next message: uploading, uploaded (with its Drive ref) or failed. */
-interface PendingFile {
-  key: string;
-  name: string;
-  icon: IconName;
-  size: number;
-  /** An image's local thumbnail (an object URL, revoked when the file leaves the composer). */
-  preview?: string;
-  status: "uploading" | "done" | "failed";
-  /** The share sent so far, 0 to 1, once the upload reports it. */
-  progress?: number;
-  ref?: ArtifactRef;
-}
 
 /** Scrolls to a message on screen and gives it the soft highlight; false when it isn't there. */
 function highlightMessage(scroller: HTMLElement | null, messageId: string) {
@@ -2094,9 +2081,7 @@ function ChannelView({
   const [rowsDrawn, setRowsDrawn] = useState(0);
   const rowDrawn = useCallback(() => setRowsDrawn((n) => n + 1), []);
   // Hand-offs whose line under the reply that handed them is on screen (`HandedWorkLine`): the bar leaves those out.
-  const handoffsKey = timeline
-    .flatMap((i) => (i.kind === "message" ? (i.message.handedWorks ?? []).map((w) => w.id) : []))
-    .join(" ");
+  const handoffsKey = [...consultGroups.works].flatMap(([id, works]) => works.map((w) => `${id}:${w.id}`)).join(" ");
   const handoffsInView = useBlocksInView(scroller, `${handoffsKey} ${rowsDrawn}`, "data-handoff");
   // Requests waiting for you that scrolled out of view: the same line says so first (waiting beats working).
   // Their cards register with this view's scroller (`RowsProvider` around it, not around the panels).
@@ -2438,52 +2423,66 @@ function ChannelView({
     return () => window.removeEventListener(JUMP_TO_MESSAGE, jump);
   }, [inPanel]);
 
-  // Files for the next message: uploaded to the Drive (this channel) right away; sending waits for them.
-  const [files, setFiles] = useState<PendingFile[]>([]);
+  // Files for the next message: uploaded to the Drive (this channel) right away; sending waits for them. They wait in
+  // this conversation's box while the person is elsewhere, as its text does (`useFileDraft`).
+  const [files, setFiles, reserveFiles] = useFileDraft(me.user.id, draftKeyOf(channel.id, thread?.id));
   // The box's files a voice take carried, by their uploaded ids: "Apagar gravação" puts them back.
   const sentWithVoice = useRef(new Map<string, PendingFile>());
   const uploadFailed = useUploadFailed();
-  // Thumbnails are object URLs: freed when a file leaves the composer and when the page goes.
-  const previews = useRef(new Set<string>());
-  const dropFiles = (keep: (f: PendingFile) => boolean) => {
-    for (const f of files) {
-      if (keep(f) || !f.preview) continue;
-      objectUrls.revoke(f.preview);
-      previews.current.delete(f.preview);
-    }
-    setFiles((prev) => prev.filter(keep));
-  };
-  useEffect(() => {
-    const urls = previews.current;
-    return () => {
-      for (const url of urls) objectUrls.revoke(url);
-      urls.clear();
-    };
-  }, []);
+  // Thumbnails are object URLs: freed when a file leaves the composer (`useFileDraft`).
+  const dropFiles = (keep: (f: PendingFile) => boolean) => setFiles((prev) => prev.filter(keep));
   const addFiles = (list: File[]) => {
-    const room = MAX_ATTACHMENTS - files.length;
-    if (list.length > room) toast.show(t("channel.tooManyFiles", { max: MAX_ATTACHMENTS }), "error");
-    for (const file of list.slice(0, Math.max(0, room))) {
+    for (const file of list) {
       if (!fitsUpload(file)) {
         toast.show(t("files.tooLarge", { name: file.name, max: MAX_UPLOAD_MB }), "error");
         continue;
       }
       const key = `${file.name}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      const update = (patch: Partial<PendingFile>) =>
-        setFiles((prev) => prev.map((f) => (f.key === key ? { ...f, ...patch } : f)));
-      const preview = previewKind(file.type) === "image" ? (objectUrls.create(file) ?? undefined) : undefined;
-      if (preview) previews.current.add(preview);
-      setFiles((prev) => [
-        ...prev,
-        { key, name: file.name, icon: fileIcon(file.name, file.type), size: file.size, preview, status: "uploading" },
-      ]);
-      api.artifacts
-        .upload(org.id, file, { channelId: channel.id }, { onProgress: (progress) => update({ progress }) })
-        .then((saved) => update({ status: "done", ref: { id: saved.id, version: saved.version, title: saved.title } }))
-        .catch((error) => {
-          update({ status: "failed" });
-          uploadFailed(error);
+      const upload = new AbortController();
+      const reserved = reserveFiles(
+        [{ key, name: file.name, icon: fileIcon(file.name, file.type), size: file.size, status: "uploading", upload }],
+        MAX_ATTACHMENTS,
+      );
+      if (reserved !== "added") {
+        toast.show(
+          reserved === "draft_full" ? t("channel.tooManyFiles", { max: MAX_ATTACHMENTS }) : t("channel.draftFilesFull"),
+          "error",
+        );
+        break;
+      }
+      const update = (patch: Partial<PendingFile>) => {
+        let found = false;
+        setFiles((prev) => {
+          found = prev.some((f) => f.key === key);
+          return found ? prev.map((f) => (f.key === key ? { ...f, ...patch } : f)) : prev;
         });
+        return found;
+      };
+      if (previewKind(file.type) === "image")
+        void draftThumbnail(file, upload.signal).then((preview) => {
+          if (preview && !update({ preview })) objectUrls.revoke(preview);
+        });
+      api.artifacts
+        .upload(
+          org.id,
+          file,
+          { channelId: channel.id },
+          { signal: upload.signal, onProgress: (progress) => update({ progress }) },
+        )
+        .then(
+          (saved) => {
+            const kept = update({
+              status: "done",
+              upload: undefined,
+              ref: { id: saved.id, version: saved.version, title: saved.title },
+            });
+            // This response is for a new file. If its draft vanished while the server was committing it, undo that upload.
+            if (!kept) void api.artifacts.remove(org.id, saved.id).catch(() => {});
+          },
+          (error) => {
+            if (!upload.signal.aborted && update({ status: "failed", upload: undefined })) uploadFailed(error);
+          },
+        );
     }
     composer.current?.focus();
   };
@@ -2872,14 +2871,24 @@ function ChannelView({
     },
     editUnsent: (local) => {
       if (voiceOf(local.meta)) {
-        dropLocalVoice(qc, org.id, channel.id, local.clientId ?? "");
         // What was attached to the take comes back to the box too (thumbnails as icons: theirs were freed).
-        const back = artifactRefs(local.meta).flatMap((ref) => {
+        const refs = artifactRefs(local.meta);
+        const back = refs.flatMap((ref) => {
           const f = sentWithVoice.current.get(ref.id);
-          sentWithVoice.current.delete(ref.id);
           return f ? [{ ...f, preview: undefined }] : [];
         });
-        if (back.length > 0) setFiles((now) => [...back, ...now]);
+        const reserved = reserveFiles(back, MAX_ATTACHMENTS);
+        if (reserved !== "added") {
+          toast.show(
+            reserved === "draft_full"
+              ? t("channel.tooManyFiles", { max: MAX_ATTACHMENTS })
+              : t("channel.draftFilesFull"),
+            "error",
+          );
+          return;
+        }
+        dropLocalVoice(qc, org.id, channel.id, local.clientId ?? "");
+        for (const ref of refs) sentWithVoice.current.delete(ref.id);
       }
       qc.setQueryData<MessageType[]>(keys.messages(org.id, channel.id), (list) =>
         list?.filter((m) => m.id !== local.id),
@@ -3705,7 +3714,10 @@ function ChannelView({
                   <ConsultationDialog
                     key={consultId}
                     channelId={channel.id}
-                    channelName={chrome?.composerTarget ? null : channel.name}
+                    // The same header from a DM and from a thread of it.
+                    channelName={
+                      chrome?.composerTarget || (thread?.channelKind ?? "channel") !== "channel" ? null : channel.name
+                    }
                     consultationId={consultId}
                     group={consult?.group}
                     onClose={() => setConsult(null)}
@@ -4246,7 +4258,14 @@ function RunBlock({
   // At work the bar above the composer speaks for it, and the block draws only for something to show (`rowShows`): in
   // a code session also its phone's line, which leads to that phone on the session's Screen (ADR 0215 §18).
   const screenPanel = useContext(ScreenPanelContext);
-  const hidden = Boolean(live && !message && !rowShows(live) && !(screenPanel && showsPhoneLine(live)));
+  const phoneLine = Boolean(live && screenPanel && showsPhoneLine(live));
+  // Failed while answering a person's message: the line under that message says it (`failureSaidUnder`), so the row
+  // stays only for the work it got to.
+  const failureSaid = useLive((s) =>
+    live?.status === "failed" && !message ? failureSaidUnder(s.receipts, live) : false,
+  );
+  const nothingElse = failureSaid && (live?.work ?? []).length === 0;
+  const hidden = Boolean(live && !message && !phoneLine && (!rowShows(live) || nothingElse));
   const shown = message ?? placeholder;
   // Its live row on the page: the view measures which blocks are in view again (the bar speaks for those out of it).
   const rowDrawn = useContext(RowDrawnContext);
@@ -4264,6 +4283,7 @@ function RunBlock({
     <TimelineMessage
       message={shown}
       live={live ?? null}
+      failureSaid={failureSaid}
       seenLive={message ? last.current : undefined}
       grouped={together}
       {...rest}
@@ -4660,8 +4680,8 @@ function useWorkHere({ channelId, threadId, visible, pendingAsks, consultBlocks,
     sameList,
   );
   // A reply near the end shows its questions with where each is and its clock: the asker's own work stays here. Work
-  // handed off (ADR 0095 addendum) stays for as long as it is out, wherever its divider is, unless its line under the
-  // reply that handed it is on screen: that line says the same with its own Ver. One whose card waits on the reader
+  // handed off (ADR 0095 addendum) stays for as long as it is out, wherever its divider is. Neither shows here while
+  // its work's line under the reply that handed it is on screen: that line says the same with its own Ver. One whose card waits on the reader
   // stays, since its Ver goes to that card.
   const consultList = useConsultations(org.id, channelId).data;
   const agentLines = useAgentLines();
@@ -4681,7 +4701,7 @@ function useWorkHere({ channelId, threadId, visible, pendingAsks, consultBlocks,
         (id) => lineStep(t, agentLines.get(id)),
       ),
     }))
-    .filter((c) => !(c.kind === "note" && !c.yours && c.id && handoffsInView.has(c.id)));
+    .filter((c) => c.yours || !c.id || !handoffsInView.has(c.id));
   asking.current = consults.length > 0;
   const ids = typingIn({ [channelId]: typing ?? {} }, channelId, now - TYPING_LINGER_MS, me.user.id, threadId);
   const agentName = (id: string) => dir.liveAgentName(id) ?? t("channel.unknownAgent");
@@ -4961,6 +4981,7 @@ export const TimelineMessage = memo(function TimelineMessage({
   modelLabels,
   replyContext,
   live = null,
+  failureSaid = false,
   seenLive,
   lastOfRun = false,
   dmPersonId,
@@ -4978,6 +4999,8 @@ export const TimelineMessage = memo(function TimelineMessage({
   replyContext?: ReplyRef;
   /** The run still at work (the row is its live block; `message` is a placeholder). */
   live?: LiveRun | null;
+  /** Its run failed and the line under the message it answers says so (`failureSaidUnder`): the row doesn't. */
+  failureSaid?: boolean;
   /** This answer was watched live here: its last live state (the steps fold into "3 passos"). */
   seenLive?: LiveRun;
   /** The last message of its run here: it carries the run's browser card while a take over holds it. */
@@ -4999,7 +5022,13 @@ export const TimelineMessage = memo(function TimelineMessage({
   const { org, me } = useOrg();
   const dismissRun = useDismissRun();
   const liveFailed = live?.status === "failed";
-  const failedWhy = liveFailed ? runErrorText(t, live?.errorCode, live?.errorParams) : null;
+  const where = useRunComputerOutage(
+    org.id,
+    liveFailed && live?.errorCode === "run.machine_offline" ? live.runId : null,
+  );
+  const failedWhy = liveFailed
+    ? runErrorText(t, live?.errorCode, live?.errorParams, i18n.language, where.data?.computer)
+    : null;
   // Refused by the workspace's standing: its own words, not the server's English.
   const refusal = liveFailed ? restrictionLine(t, live?.errorCode, live?.errorParams) : null;
   const liveWaiting = live?.status === "waiting_approval";
@@ -5048,7 +5077,7 @@ export const TimelineMessage = memo(function TimelineMessage({
   // A voice message's own text is what was typed beside its recording: its words are in the player.
   const said = reminderBody(listedText(stopped.body, m.meta), m.meta);
   // A long work's anchor once it's over: no promise left, and dimmed (its line says how it ended).
-  const body = m.longWork ? workAnchorBody(t, said, m.meta, m.longWork) : said;
+  const body = m.longWork ? workAnchorBody(said, m.longWork) : said;
   const workOver = Boolean(m.longWork && workIsOver(m.longWork));
   // The person's pick on a choice card (ADR 0124): one compact line.
   const choiceReply = Boolean(m.meta?.choiceReply);
@@ -5194,19 +5223,18 @@ export const TimelineMessage = memo(function TimelineMessage({
   // message here; a run at work shows them on none until its reply comes, the working line says them) and the ones
   // its `meta.consulted` names.
   const consulted = useMemo(() => (m.author.type === "agent" ? consultationsOf(m.meta) : []), [m.author.type, m.meta]);
-  const reached = useMemo(() => reachHandoffs(m.meta), [m.meta]);
+  // One that ended badly has no reply to come: its block shows them.
+  const showsAsked = live ? live.status === "failed" : lastOfRun;
   const consults = useReplyConsults(
-    m.author.type !== "agent" || m.local ? null : live ? m.agentRunId : lastOfRun ? replyRun : null,
+    m.author.type !== "agent" || m.local || !showsAsked ? null : live ? m.agentRunId : replyRun,
     consulted,
     !live,
-    reached,
   );
   // Work it handed over that reports here: its line under this reply says what the pair row would.
-  const handedWorks = lastOfRun && !m.local ? (m.handedWorks ?? []) : [];
-  const paired = consults.filter((c) => !handedWorks.some((w) => w.handedBy?.consultationId === c.id));
+  const handedWorks = useHandedWorks(m.id);
   const pair =
-    m.author.type === "agent" && m.author.id && paired.length > 0 ? (
-      <ConsultPairRow askerId={m.author.id} items={paired} />
+    m.author.type === "agent" && m.author.id && consults.length > 0 ? (
+      <ConsultPairRow askerId={m.author.id} items={consults} />
     ) : null;
   // Another agent's message in an agent's DM (it helps that agent): its name on its first line, the DM names only one.
   const look = useContext(MessageLookContext);
@@ -5468,7 +5496,7 @@ export const TimelineMessage = memo(function TimelineMessage({
                   ),
                 }
               : waitNotice
-                ? { label: <AwayPill notice={waitNotice} agentId={m.author.id ?? null} /> }
+                ? { label: <AwayPill notice={waitNotice} agentId={m.author.id ?? null} runId={m.agentRunId} /> }
                 : live && !waiting
                   ? { label: <RunTail run={live} /> }
                   : undefined
@@ -5509,14 +5537,20 @@ export const TimelineMessage = memo(function TimelineMessage({
         ) : live ? (
           // Ended badly while at work: what went wrong, how to fix it, and its tools as far as they got.
           <Parts resetKey={m}>
-            {liveFailed && (
+            {liveFailed && !failureSaid && (
               <div className="ac-msg__error-row" role="alert">
                 <p className="ac-msg__error ac-iconline">
                   <Icon name="alert" size={16} />
                   {/* A known code is said in words; the stored error (a computer's code) only on hover, unless the
                       words already say what it said. */}
                   <span title={!refusal && failedWhy && !live.errorParams?.detail ? live.error : undefined}>
-                    {runFailureLine(t, name, { code: live.errorCode, params: live.errorParams }, i18n.language) ??
+                    {runFailureLine(
+                      t,
+                      name,
+                      { code: live.errorCode, params: live.errorParams },
+                      i18n.language,
+                      where.data?.computer,
+                    ) ??
                       (runErrorWords(live.error)
                         ? t("channel.runFailed", { agent: name, reason: live.error })
                         : t("channel.runFailedNoReason", { agent: name }))}
@@ -5691,7 +5725,7 @@ export const TimelineMessage = memo(function TimelineMessage({
                 memoryUpdates
                   .filter((u) => u.action === "proposed")
                   .map((u) => <MemoryChangeCard key={`${u.action}-${u.itemId}`} update={u} agentId={agent.id} />)}
-              {waitNotice && <WaitingCard notice={waitNotice} agentId={m.author.id ?? null} />}
+              {waitNotice && <WaitingCard notice={waitNotice} agentId={m.author.id ?? null} runId={m.agentRunId} />}
               {m.author.type === "agent" && <WaitToolOffAction meta={meta} />}
               {deviceWait && <DeviceWaitCard wait={deviceWait} message={m} />}
               {noAi && <NoAiCard message={m} />}

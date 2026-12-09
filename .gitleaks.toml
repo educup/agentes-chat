@@ -103,3 +103,13 @@ condition = "AND"
 commits = ["ff66cc3e573edde698f4b2f7d865dd2912462a99"]
 paths = ['''^scripts/catalog/emails\.ts$''']
 regexes = ['''^Xk2dQ9xWm4Lp7Rt1Vb8Nc3Zs6Yf0Ja5Ue$''']
+
+# The first Vercel ADR mentioned a public decision model id in a sentence about BYOK. Only that model id in
+# that historical paragraph is allowed.
+[[allowlists]]
+description = "The Vercel ADR's public decision model id in one past commit"
+targetRules = ["generic-api-key"]
+condition = "AND"
+commits = ["c446f4d33265ff687cf8141493440887d861173c"]
+paths = ['''^docs/adr/0285-vercel-ai-gateway\.md$''']
+regexes = ['''^gpt-6-luna-decisions$''']

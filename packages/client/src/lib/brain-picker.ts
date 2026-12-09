@@ -409,6 +409,10 @@ export function pickGroups<O extends Pick<BrainPickOption, "group"> & { groupKey
   return out;
 }
 
+/** A picker value only. The server stores the Codex CLI's model default as null. */
+export const CODEX_DEFAULT_MODEL = "__codex_default__";
+export const modelChoiceValue = (value: string): string | null => (value === CODEX_DEFAULT_MODEL ? null : value);
+
 /** A row of the agent's model page. */
 export interface ModelRow {
   value: string;
@@ -431,19 +435,24 @@ export interface ModelRow {
  */
 export function modelRows(
   t: TFunction,
-  view: Pick<AgentBrain, "brain" | "effectiveModel" | "options"> & Partial<Pick<AgentBrain, "account" | "accounts">>,
+  view: Pick<AgentBrain, "brain" | "effectiveModel" | "options"> &
+    Partial<Pick<AgentBrain, "account" | "accounts" | "model">>,
   plan: CodingPlan | undefined,
 ): ModelRow[] {
   const option = view.options.find((o) => o.kind === view.brain);
-  const chosen = brainModelChoice(view.brain, plan, view.effectiveModel ?? option?.defaultModel ?? "");
+  const codex = view.brain === "codex";
+  const chosen = codex
+    ? ((view.model === undefined ? view.effectiveModel : view.model) ?? CODEX_DEFAULT_MODEL)
+    : brainModelChoice(view.brain, plan, view.effectiveModel ?? option?.defaultModel ?? "");
   const provider = view.accounts?.find((a) => a.id === view.account)?.provider;
   const models = brainModelChoices(plan, option?.models ?? [], provider);
   const cursorSays = view.brain === "cursor" && models.some((m) => m.inPlan);
   const rows: Omit<ModelRow, "checked">[] = [
     { value: AUTO, label: t("brain.auto.label"), sub: t("brain.auto.hint") },
+    ...(codex ? [{ value: CODEX_DEFAULT_MODEL, label: t("agentPage.work.brain.efforts.none") }] : []),
     // The model it runs stays a row when its list doesn't have it, as the web's picker keeps it: one row is checked.
     // Gemini's by its name ("Gemini 4 Argon (High)"), never its slug.
-    ...(!chosen || isAuto(chosen) || models.some((m) => m.value === chosen)
+    ...(!chosen || chosen === CODEX_DEFAULT_MODEL || isAuto(chosen) || models.some((m) => m.value === chosen)
       ? []
       : [{ value: chosen, label: view.brain === "antigravity" ? antigravityLabel(chosen) : chosen }]),
     ...models.map((m) => {
@@ -467,6 +476,7 @@ export function modelInput(
   view: Pick<AgentBrain, "options" | "brain">,
 ): Pick<AgentBrainInput, "model" | "effort"> {
   if (isAuto(value)) return { model: AUTO, effort: AUTO };
+  if (view.brain === "codex") return { model: modelChoiceValue(value) };
   const defaultModel = view.options.find((o) => o.kind === view.brain)?.defaultModel;
   return { model: value === defaultModel ? null : value };
 }
@@ -660,7 +670,8 @@ export function modelPickerTiles(
 export function modelPickerModels(
   t: TFunction,
   locale: string,
-  view: Pick<AgentBrain, "brain" | "effectiveModel" | "options" | "account" | "accounts">,
+  view: Pick<AgentBrain, "brain" | "effectiveModel" | "options" | "account" | "accounts"> &
+    Partial<Pick<AgentBrain, "model">>,
   tile: PickerTile,
   account: PickerAccount | undefined,
   api: [string, ModelChoice[]][],
@@ -700,6 +711,7 @@ export function modelPickerModels(
     {
       brain: kind,
       effectiveModel: here ? view.effectiveModel : AUTO,
+      ...(here && view.model !== undefined ? { model: view.model } : {}),
       options: view.options,
       account: account?.id ?? null,
       accounts: view.accounts,
@@ -741,6 +753,7 @@ export function modelPickerSave(
       ...brainPickInput({ kind: tile.kind, ...(account?.id ? { accountId: account.id } : {}), model: value }),
       ...(account?.id ? {} : { account: null }),
       ...(isAuto(value) ? { model: AUTO, effort: AUTO } : {}),
+      ...(value === CODEX_DEFAULT_MODEL ? { model: null } : {}),
     },
   };
 }

@@ -1,6 +1,7 @@
 import type { Credential, EndpointCheck, EndpointStyle } from "@agenteschat/client";
 import { useAddCredential, useEndpointModels, useSetEndpointModels } from "@agenteschat/client";
 import {
+  assumedWindow,
   CHECK_VIEW,
   CUSTOM_PROVIDER,
   checksInOrder,
@@ -11,15 +12,19 @@ import {
   emptyEndpointDraft,
   endpointAddressLooksValid,
   endpointBaseExample,
+  endpointImagesOn,
   endpointModelsOf,
   endpointReady,
   modelsShown,
+  parseContextWindow,
   pricesProblem,
+  updateEndpointDraft,
   withChecks,
   withListedModels,
   withoutModel,
   withTypedModel,
 } from "@agenteschat/client/lib/endpoints";
+import { formatTokensShort } from "@agenteschat/client/lib/format";
 import {
   AffixInput,
   Button,
@@ -64,7 +69,7 @@ export function EndpointForm({
   /** Its button stays busy while what it returns runs (the caller putting the key on an agent). */
   onDone: (saved: Credential) => void | Promise<void>;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const ids = useId();
   const [draft, setDraft] = useState<EndpointDraft>(() =>
     credential?.endpoint ? draftOfEndpoint(credential.label, credential.endpoint) : emptyEndpointDraft(),
@@ -86,7 +91,7 @@ export function EndpointForm({
   const add = useAddCredential(orgId);
   const change = useSetEndpointModels(orgId);
   const editing = credential !== undefined;
-  const set = (patch: Partial<EndpointDraft>) => setDraft((d) => ({ ...d, ...patch }));
+  const set = (patch: Partial<EndpointDraft>) => setDraft((d) => updateEndpointDraft(d, patch));
   const setModel = (id: string, patch: Partial<EndpointDraft["models"][number]>) =>
     setDraft((d) => ({ ...d, models: d.models.map((m) => (m.id === id ? { ...m, ...patch } : m)) }));
   const addTyped = () => {
@@ -101,7 +106,14 @@ export function EndpointForm({
   const fetchModels = () =>
     list.mutate(
       { style: draft.style, baseURL: draft.baseURL.trim(), apiKey: draft.apiKey.trim() || undefined },
-      { onSuccess: (r) => setDraft((d) => ({ ...withListedModels(d, r.models), baseURL: r.baseURL })) },
+      {
+        onSuccess: (r, input) =>
+          setDraft((d) =>
+            d.style === input.style && d.baseURL.trim() === input.baseURL
+              ? { ...withListedModels(d, r.models), baseURL: r.baseURL }
+              : d,
+          ),
+      },
     );
   const save = () => {
     const models = endpointModelsOf(draft);
@@ -309,6 +321,8 @@ export function EndpointForm({
               )}
               {shown.map((m) => {
                 const problem = m.on ? pricesProblem(m) : null;
+                const badWindow = m.on && parseContextWindow(m.context) === null;
+                const assumed = assumedWindow(m);
                 return (
                   <div key={m.id} className="endpoint-model">
                     <Checkbox id={`${ids}-m-${m.id}`} checked={m.on} onCheckedChange={(on) => setModel(m.id, { on })} />
@@ -338,7 +352,31 @@ export function EndpointForm({
                           invalid={problem !== null}
                           onChange={(e) => setModel(m.id, { output: e.target.value })}
                         />
+                        <Input
+                          aria-label={t("endpoint.contextFor", { model: m.id })}
+                          placeholder={
+                            assumed ? formatTokensShort(t, i18n.language, assumed) : t("endpoint.contextShort")
+                          }
+                          value={m.context}
+                          invalid={badWindow}
+                          onChange={(e) => setModel(m.id, { context: e.target.value })}
+                        />
                       </span>
+                    )}
+                    {m.on && (
+                      <span className="endpoint-model__images">
+                        <Checkbox
+                          id={`${ids}-img-${m.id}`}
+                          checked={endpointImagesOn(draft.style, m)}
+                          onCheckedChange={(images) => setModel(m.id, { images })}
+                        />
+                        <label htmlFor={`${ids}-img-${m.id}`}>{t("endpoint.readsImages")}</label>
+                      </span>
+                    )}
+                    {badWindow && (
+                      <div className="ac-field__error endpoint-model__error" role="alert">
+                        {t("endpoint.contextInvalid")}
+                      </div>
                     )}
                     {problem && (
                       <div className="ac-field__error endpoint-model__error" role="alert">
@@ -348,7 +386,11 @@ export function EndpointForm({
                   </div>
                 );
               })}
-              {draft.models.some((m) => m.on) && <span className="ac-field__example">{t("endpoint.priceUnit")}</span>}
+              {draft.models.some((m) => m.on) && (
+                <span className="ac-field__example">
+                  {t("endpoint.priceUnit")} · {t("endpoint.contextHelp")}
+                </span>
+              )}
             </fieldset>
           )}
           {unpriced && <SettingNote icon="info">{t("endpoint.unpriced")}</SettingNote>}

@@ -839,6 +839,16 @@
     "sectorBackup": "{{name}} valt in",
     "mapHint": "Om een agent naar een ander kanaal te verplaatsen, gebruik je de kaart op het web of praat je met {{name}}."
   },
+  "agentImage": {
+    "use": "Een afbeelding gebruiken",
+    "change": "Afbeelding wijzigen",
+    "sheet": "Afbeelding van {{name}}",
+    "useDrawing": "De tekening gebruiken",
+    "sending": "Versturen",
+    "failed": "De afbeelding kon niet worden geüpload",
+    "tooBig": "Die afbeelding is te groot. Probeer een andere.",
+    "unsupported": "Deze server neemt nog geen agentafbeeldingen aan. Vraag de beheerder om hem bij te werken."
+  },
   "agentEdit": {
     "missing": "Deze agent bestaat niet meer.",
     "saved": "Wijzigingen opgeslagen",
@@ -1122,6 +1132,7 @@
       "vault": "wachtwoorden, sleutels, logins, geheimen",
       "access": "rechten, toegang van agents",
       "apps": "AI-apps, MCP",
+      "external": "externe agents, ChatGPT, Grok, webhook",
       "computers": "apparaten, machines, computer, telefoon",
       "storage": "bestanden, S3, opslag",
       "import": "exporteren, importeren, migreren",

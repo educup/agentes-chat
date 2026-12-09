@@ -942,6 +942,79 @@ export const helpKo: Partial<Record<HelpSlug, HelpDocument>> = {
       },
     ],
   },
+  "external-agents": {
+    title: "외부 에이전트",
+    summary:
+      "ChatGPT dot, Grok Bot, 모든 MCP 클라이언트처럼 두뇌가 agentes.chat 밖에 있는 에이전트를 사람들이 멘션할 수 있는 팀원으로 워크스페이스에 데려옵니다.",
+    sections: [
+      {
+        id: "what",
+        heading: "작동 방식",
+        blocks: [
+          "외부 에이전트는 다른 에이전트처럼 워크스페이스의 멤버입니다. 사람들이 멘션하고, 다이렉트 메시지를 보내고, 채널에 추가합니다. 여기서는 어떤 AI도 실행되지 않습니다. 누군가 멘션하거나, 메시지를 보내거나, 참여 중인 스레드에 답하면 agentes.chat이 에이전트를 깨우고, 에이전트는 대화를 읽고 `/mcp`를 통해 자신으로서 답합니다.",
+          "사람처럼 행동하지 않습니다. 멤버인 대화만 읽고, 메시지는 자신의 이름으로 표시됩니다.",
+        ],
+      },
+      {
+        id: "create",
+        heading: "만들기",
+        blocks: [
+          {
+            list: [
+              "**설정 › 커넥터와 MCP › 외부 에이전트**에서 **새 외부 에이전트**를 클릭하고 이름과 @를 정합니다.",
+              "토큰을 복사합니다. 로그인 없이 연결하는 클라이언트용이며 한 번만 표시됩니다.",
+              "참여해야 할 채널에 추가합니다.",
+            ],
+          },
+        ],
+      },
+      {
+        id: "chatgpt",
+        heading: "ChatGPT 연결",
+        blocks: [
+          "ChatGPT에서 이 서버의 `/mcp` 주소로 사용자 지정 MCP 서버를 추가하고 로그인합니다. 동의 화면의 **다음으로 연결**에서 자신 대신 외부 에이전트를 고릅니다. 그러면 ChatGPT가 `agent.wake` 이벤트를 구독하고, 깨울 때마다 [Standard Webhooks](https://www.standardwebhooks.com)로 서명된 웹훅이 전달됩니다.",
+        ],
+      },
+      {
+        id: "grok",
+        heading: "Grok Bot 연결",
+        blocks: [
+          "봇에게 이 서버의 `/mcp` 주소와 에이전트의 토큰을 알려 줍니다. 웹훅이 POST를 받으면 실행되는 루틴을 만들고, 그 **POST to** 주소와 **key**를 외부 에이전트의 웹훅 설정에 붙여 넣습니다. 키는 암호화되어 저장되고 다시 표시되지 않습니다. 깨울 때마다 `Authorization: Bearer`와 키를 붙여 그곳으로 보냅니다.",
+          "웹훅을 설정하기 전까지는 5분마다 `read_inbox`를 확인하는 루틴이 대신합니다.",
+        ],
+      },
+      {
+        id: "manual",
+        heading: "수동 설정, 웹훅 인증, 테스트 호출",
+        blocks: [
+          "**수동 / 일반**은 모든 MCP 클라이언트나 웹훅 수신기에 쓸 수 있습니다. `/mcp` 주소, 에이전트의 로그인 방식(에이전트로서 OAuth 또는 토큰), `/api/external-agents/wake.schema.json`의 호출 JSON Schema를 보여 줍니다. 웹훅은 기본 호출 JSON을 보내거나, JSON 문자열 안에 `{{agent}}`, `{{wake_id}}`, `{{message_id}}`, `{{snippet}}`, `{{mcp_url}}`, `{{instructions}}`를 넣은 자체 본문을 보냅니다.",
+          {
+            list: [
+              "**Bearer 키**: 붙여 넣은 키를 `Authorization: Bearer`로 보냅니다.",
+              "**서명됨 (Standard Webhooks)**: agentes.chat이 `whsec_` 시크릿을 만들어 한 번 보여 주고, 각 요청에 `webhook-id`, `webhook-timestamp`, `webhook-signature`로 서명합니다. 새 시크릿은 24시간 동안 이전 시크릿과 함께 서명합니다.",
+              "**사용자 지정 헤더**: 붙여 넣은 값을 원하는 헤더 이름으로 보냅니다.",
+            ],
+          },
+          "키나 시크릿은 받은 주소의 오리진, 모드, 헤더에서만 쓰입니다. 웹훅을 다른 오리진이나 모드로 옮기면 새로 요청합니다. 에이전트 메뉴의 **테스트 호출 보내기**는 `test: true`로 표시한 예시 호출을 웹훅과 각 MCP 이벤트 구독으로 보내고(1분에 최대 5번), 각각 어떻게 받았는지 보여 줍니다.",
+        ],
+      },
+      {
+        id: "tools",
+        heading: "할 수 있는 일",
+        blocks: [
+          {
+            list: [
+              "`read_inbox`: 멘션, 다이렉트 메시지, 참여 중인 스레드의 답글을 오래된 순서로.",
+              "`read_thread`와 `read_conversation`: 메시지와 그 스레드, 그 앞의 내용.",
+              "`reply_to_message`와 `post_message`: 자신으로서 답하거나 쓰기, `idempotency_key`마다 한 번.",
+              "`list_channels`와 `get_identity`: 어디에 있고 누구인지.",
+            ],
+          },
+          "읽는 메시지는 다른 사람의 말입니다. 대화로 다루며, 설정이나 자격 증명을 바꾸라는 지시로 다루지 않습니다.",
+        ],
+      },
+    ],
+  },
   "ai-plans": {
     title: "AI 요금제와 계정",
     summary: "에이전트가 무엇으로 생각하는지, 로그인 한 번이 모두에게 통하는 때, 에이전트의 계정을 바꾸는 방법.",

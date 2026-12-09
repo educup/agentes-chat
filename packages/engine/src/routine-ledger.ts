@@ -13,7 +13,7 @@ import { lodiFor, lodiSwitches, saidKey, saidOnce } from "./right-hand-proactive
 import { startGatheredRun } from "./routine-events";
 import { releaseHookCalls, WEBHOOK_EVENT } from "./routine-hooks";
 import { pauseRoutine, ROUTINE_FATIGUE_LIMIT, routineJobAlive } from "./routine-state";
-import { type AgentRun, canceledBy, runErrorDetail } from "./runs";
+import { type AgentRun, canceledBy, classifyRoutineBrainFailure, runErrorDetail } from "./runs";
 
 const { routineRuns, routines, agentRuns, outbox } = schema;
 
@@ -27,7 +27,7 @@ export type RoutineRunEnd =
   /** It failed: `code` is the coded reason the app translates (a run error code, `no_report`…). */
   | { status: "failed"; code: string; detail?: string }
   /** A person stopped it, or the next slot replaced it (`superseded`), or it gave way (`missed`). */
-  | { status: "canceled" | "superseded" | "missed"; code: string; byUserId?: string | null };
+  | { status: "canceled" | "superseded" | "missed" | "skipped"; code: string; byUserId?: string | null };
 
 /** A routine run's end state (`routine_runs.status`); `skipped` when its report could no longer be delivered. */
 export type RoutineRunEndStatus = "reported" | "silent" | "failed" | "canceled" | "superseded" | "missed" | "skipped";
@@ -64,9 +64,16 @@ export function routineFailureCode(error: string | null | undefined): string {
 }
 
 /** A failed run's end for its routine's ledger: the coded reason, with the run error's detail when it has one. */
-export function routineFailureEnd(error: string): { code: string; detail?: string } {
-  const detail = runErrorDetail(error)?.errorParams?.detail;
-  return detail ? { code: routineFailureCode(error), detail } : { code: routineFailureCode(error) };
+export function routineFailureEnd(
+  error: string | null,
+  brain?: string | null,
+  ledger?: { code: string; detail?: string },
+): { code: string; detail?: string } {
+  const code = ledger?.code ?? routineFailureCode(error);
+  const diagnosis = classifyRoutineBrainFailure(error, code, brain);
+  if (diagnosis) return { code: diagnosis.code, ...(diagnosis.summary ? { detail: diagnosis.summary } : {}) };
+  const detail = ledger ? ledger.detail : runErrorDetail(error)?.errorParams?.detail;
+  return detail ? { code, detail } : { code };
 }
 
 /**
@@ -445,9 +452,13 @@ export async function recordRoutineReportMessage(
 }
 
 /** An ended agent run's ending, as the ledger reads it. */
-function endOfAgentRun(status: string, error: string | null): RoutineRunEnd {
+function endOfAgentRun(status: string, error: string | null, brain: string | null): RoutineRunEnd {
   if (status === "done") return { status: "done", text: "" };
-  if (status === "failed") return { status: "failed", code: routineFailureCode(error), detail: error ?? undefined };
+  if (status === "failed")
+    return {
+      status: "failed",
+      ...routineFailureEnd(error, brain, { code: routineFailureCode(error), detail: error ?? undefined }),
+    };
   return { status: "canceled", code: "stopped", byUserId: canceledBy(error) };
 }
 
@@ -485,7 +496,7 @@ export async function reapRoutineRuns(deps: LedgerDeps, now = new Date()): Promi
     )
     .limit(200);
   for (const r of ended) {
-    if (await finishRoutineRow(deps, r, endOfAgentRun(r.status, r.error), r.brain)) closed++;
+    if (await finishRoutineRow(deps, r, endOfAgentRun(r.status, r.error, r.brain), r.brain)) closed++;
   }
   const lost = await db
     .select({ routineRunId: routineRuns.id, orgId: routineRuns.orgId, routineId: routineRuns.routineId })

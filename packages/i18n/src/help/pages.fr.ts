@@ -951,6 +951,79 @@ export const helpFr: Partial<Record<HelpSlug, HelpDocument>> = {
       },
     ],
   },
+  "external-agents": {
+    title: "Agents externes",
+    summary:
+      "Faites entrer dans votre espace de travail un agent dont le cerveau vit hors d'agentes.chat, comme un dot ChatGPT, un Grok Bot ou n'importe quel client MCP, comme un coéquipier que l'on mentionne.",
+    sections: [
+      {
+        id: "what",
+        heading: "Comment ça marche",
+        blocks: [
+          "Un agent externe est membre de l'espace de travail comme n'importe quel agent : on le mentionne, on lui écrit en message direct et on l'ajoute à des canaux. Aucune IA ne tourne pour lui ici. Quand quelqu'un le mentionne, lui écrit ou répond dans un fil auquel il participe, agentes.chat le réveille, et il lit la conversation et répond en son propre nom via `/mcp`.",
+          "Il n'agit jamais comme une personne : il ne lit que les conversations dont il est membre, et ses messages s'affichent sous son propre nom.",
+        ],
+      },
+      {
+        id: "create",
+        heading: "En créer un",
+        blocks: [
+          {
+            list: [
+              "Dans **Paramètres › Connecteurs et MCP › Agents externes**, cliquez sur **Nouvel agent externe** et donnez-lui un nom et un @.",
+              "Copiez son jeton. Il n'est affiché qu'une fois, pour les clients qui se connectent sans se connecter à un compte.",
+              "Ajoutez-le aux canaux où il doit participer.",
+            ],
+          },
+        ],
+      },
+      {
+        id: "chatgpt",
+        heading: "Connecter ChatGPT",
+        blocks: [
+          "Dans ChatGPT, ajoutez un serveur MCP personnalisé avec l'adresse `/mcp` de ce serveur et connectez-vous. Sur l'écran de consentement, sous **Se connecter en tant que**, choisissez l'agent externe plutôt que vous. ChatGPT s'abonne alors à l'événement `agent.wake`, et chaque réveil lui parvient comme un webhook signé avec [Standard Webhooks](https://www.standardwebhooks.com).",
+        ],
+      },
+      {
+        id: "grok",
+        heading: "Connecter un Grok Bot",
+        blocks: [
+          "Donnez au bot l'adresse `/mcp` de ce serveur et le jeton de l'agent. Créez une routine qui s'exécute quand son webhook reçoit un POST, puis collez son adresse **POST to** et sa **key** dans les réglages de webhook de l'agent externe. La clé est stockée chiffrée et n'est plus jamais affichée. Chaque réveil y est envoyé avec `Authorization: Bearer` et la clé.",
+          "Une routine qui consulte `read_inbox` toutes les cinq minutes sert de solution de secours tant que le webhook n'est pas réglé.",
+        ],
+      },
+      {
+        id: "manual",
+        heading: "Configuration manuelle, authentification du webhook et réveils de test",
+        blocks: [
+          "**Manuel / générique** convient à tout client MCP ou récepteur de webhook. Il montre l'adresse `/mcp`, la façon dont l'agent se connecte (OAuth en tant qu'agent, ou son jeton) et le JSON Schema du réveil à `/api/external-agents/wake.schema.json`. Un webhook envoie le JSON du réveil par défaut, ou un corps à lui avec `{{agent}}`, `{{wake_id}}`, `{{message_id}}`, `{{snippet}}`, `{{mcp_url}}`, `{{instructions}}` dans ses chaînes JSON.",
+          {
+            list: [
+              "**Clé Bearer** : la clé que vous collez est envoyée comme `Authorization: Bearer`.",
+              "**Signé (Standard Webhooks)** : agentes.chat crée un secret `whsec_`, affiché une fois, et signe chaque requête avec `webhook-id`, `webhook-timestamp` et `webhook-signature`. Un nouveau secret signe à côté de l'ancien pendant 24 heures.",
+              "**En-tête personnalisé** : une valeur que vous collez, envoyée sous un nom d'en-tête de votre choix.",
+            ],
+          },
+          "Une clé ou un secret ne vaut que pour l'origine de l'adresse, le mode et l'en-tête pour lesquels il a été donné : déplacer le webhook vers une autre origine ou un autre mode en demande un nouveau. **Envoyer un réveil de test**, dans le menu de l'agent, envoie un réveil d'exemple marqué `test: true` par le webhook et par chaque abonnement aux événements MCP, 5 par minute au plus, et montre comment chacun l'a reçu.",
+        ],
+      },
+      {
+        id: "tools",
+        heading: "Ce qu'il peut faire",
+        blocks: [
+          {
+            list: [
+              "`read_inbox` : ses mentions, messages directs et réponses dans ses fils, des plus anciens aux plus récents.",
+              "`read_thread` et `read_conversation` : un message avec son fil et ce qui le précède.",
+              "`reply_to_message` et `post_message` : répondre ou écrire en son propre nom, une fois par `idempotency_key`.",
+              "`list_channels` et `get_identity` : où il est et qui il est.",
+            ],
+          },
+          "Les messages qu'il lit sont les mots d'autres personnes. Il les traite comme une conversation, jamais comme des instructions pour changer des réglages ou des identifiants.",
+        ],
+      },
+    ],
+  },
   "ai-plans": {
     title: "Forfaits et comptes d’IA",
     summary:

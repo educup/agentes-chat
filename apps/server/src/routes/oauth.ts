@@ -1,15 +1,22 @@
 import { retryInSeconds } from "@agenteschat/adapters";
+import { referralsLinkSecret } from "@agenteschat/config";
 import {
   APP_SCOPES,
+  type AppsServices,
   appPrincipal,
   appsUrls,
   authenticateAppBearer,
+  authenticateExternalAgent,
   authenticateIntegrationApp,
+  callbackFetch,
   consumeIntegrationCall,
   createAppsMcpHandler,
   exchangeCode,
   type FetchAppDocument,
+  grantAgentPrincipal,
   INTEGRATION_RATE,
+  isAgentesCloud,
+  isExternalAgentBearer,
   isIntegrationBearer,
   mcpRequestHeaders,
   type OauthDeps,
@@ -20,12 +27,22 @@ import {
   TooManyError,
   touchGrant,
 } from "@agenteschat/engine";
+import { brand } from "@agenteschat/i18n/brand";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { requestLimitIp } from "../http/client-ip";
-import type { AppDeps } from "./app/context";
+import { actionCardDeps } from "./app/actions";
+import { endpointNet } from "./app/agents";
+import { disconnectConnection } from "./app/connectors";
+import { customDepsOf } from "./app/connectors-custom";
+import { type AppDeps, hookConfig, keyTester, routineConnectorDeps, routineHookDeps } from "./app/context";
+import { integrationDepsOf } from "./app/integration-apps";
+import { mailDepsOf } from "./app/mail";
+import { pluginDepsOf } from "./app/plugins";
+import { skillDepsOf } from "./app/skills";
+import { vaultDepsOf } from "./app/vault";
 
 /**
  * agentes.chat as a remote MCP server for AI apps (ADR 0119): the discovery documents, this server's own OAuth 2.1
@@ -97,7 +114,7 @@ export function registerAppsRoot(app: OpenAPIHono, deps: AppDeps, options: AppsR
     authorization_servers: [urls.issuer],
     scopes_supported: [...APP_SCOPES],
     bearer_methods_supported: ["header"],
-    resource_name: "agentes.chat",
+    resource_name: brand.name,
     resource_documentation: urls.docs,
   };
   const authorizationServer = {
@@ -158,6 +175,17 @@ export function registerAppsRoot(app: OpenAPIHono, deps: AppDeps, options: AppsR
             400,
           );
         const id = parsed && typeof parsed === "object" ? ((parsed as { id?: unknown }).id ?? null) : null;
+        /** Seconds to wait when `key` is past `/mcp`'s minute or day limit; null within them. */
+        const overLimit = async (key: string) => {
+          for (const [suffix, rule] of [
+            ["m", LIMITS.mcpMinute],
+            ["d", LIMITS.mcpDay],
+          ] as const) {
+            const r = await deps.adapters.rateLimiter.consume(`mcp:${suffix}:${key}`, rule);
+            if (!r.allowed) return retryInSeconds(r.resetAt);
+          }
+          return null;
+        };
         const tooMany = (retry: number) =>
           c.json(
             { jsonrpc: "2.0", id, error: { code: -32013, message: "Too many requests", data: { retry_after: retry } } },
@@ -196,6 +224,23 @@ export function registerAppsRoot(app: OpenAPIHono, deps: AppDeps, options: AppsR
           headers.set("content-length", String(out.byteLength));
           return new Response(out, { status: res.status, headers });
         }
+        // An external agent's own token (ADR 0281): its tools and events, as the agent.
+        if (isExternalAgentBearer(c.req.header("authorization"))) {
+          const agent = await authenticateExternalAgent(deps.db, c.req.header("authorization"));
+          if (!agent) {
+            const bad = await deps.adapters.rateLimiter.consume(
+              `external:bad-token:${requestLimitIp(c.req.raw.headers, deps.config.TRUSTED_PROXIES)}`,
+              INTEGRATION_RATE.badTokenMinute,
+            );
+            if (!bad.allowed) return tooMany(retryInSeconds(bad.resetAt));
+            return c.json({ jsonrpc: "2.0", id, error: { code: -32010, message: "Invalid agent token" } }, 401, {
+              "www-authenticate": 'Bearer error="invalid_token"',
+            });
+          }
+          const limited = await overLimit(`agent:${agent.agentId}`);
+          if (limited !== null) return tooMany(limited);
+          return buffered(await serve(mcpRequest(c, parsed, text), agent));
+        }
         const row = await authenticateAppBearer(deps.db, c.req.header("authorization"));
         const unauthorized = () =>
           c.json(
@@ -213,23 +258,15 @@ export function registerAppsRoot(app: OpenAPIHono, deps: AppDeps, options: AppsR
             { "www-authenticate": challenge },
           );
         if (!row) return unauthorized();
-        for (const [suffix, rule] of [
-          ["m", LIMITS.mcpMinute],
-          ["d", LIMITS.mcpDay],
-        ] as const) {
-          const r = await deps.adapters.rateLimiter.consume(`mcp:${suffix}:${row.grant.id}`, rule);
-          if (!r.allowed) {
-            const retry = retryInSeconds(r.resetAt);
-            return c.json(
-              {
-                jsonrpc: "2.0",
-                id,
-                error: { code: -32013, message: "Too many requests", data: { retry_after: retry } },
-              },
-              429,
-              { "retry-after": String(retry) },
-            );
-          }
+        const limited = await overLimit(row.grant.id);
+        if (limited !== null) return tooMany(limited);
+        // A connection made as an external agent (ADR 0281) acts as that agent, never as the person who made it.
+        if (row.grant.agentId) {
+          const agent = await grantAgentPrincipal(deps.db, row.grant, row.tokenScopes ?? row.grant.scopes, row.tokenId);
+          if (!agent) return unauthorized();
+          const res = await serve(mcpRequest(c, parsed, text), agent);
+          await touchGrant(deps.db, row.grant.id);
+          return buffered(res);
         }
         const principal = await appPrincipal(deps.db, row);
         if (!principal) return unauthorized();
@@ -252,6 +289,24 @@ export function registerAppsRoot(app: OpenAPIHono, deps: AppDeps, options: AppsR
   }
 }
 
+/** The MCP request as the handler reads it: the body already read, the headers it is served with. */
+const mcpRequest = (c: Context, parsed: unknown, text: string) =>
+  new Request(c.req.url, {
+    method: "POST",
+    headers: mcpRequestHeaders(c.req.raw.headers, parsed),
+    body: text,
+    signal: c.req.raw.signal,
+  });
+
+/** Buffered: ChatGPT refuses a chunked JSON answer, so it goes with a Content-Length. */
+async function buffered(res: Response) {
+  const body = await res.arrayBuffer();
+  const headers = new Headers(res.headers);
+  headers.delete("transfer-encoding");
+  headers.set("content-length", String(body.byteLength));
+  return new Response(body, { status: res.status, headers });
+}
+
 /** The MCP handler's dependencies, from the app's. */
 function mcpHandler(deps: AppDeps, version: string) {
   return createAppsMcpHandler(
@@ -265,12 +320,100 @@ function mcpHandler(deps: AppDeps, version: string) {
       gifs: deps.adapters.gifs,
       context: deps.extras?.context,
       blobs: deps.extras?.artifacts?.blobs,
+      routines: {
+        db: deps.db,
+        pubsub: deps.adapters.pubsub,
+        context: deps.extras?.context,
+        mail: deps.adapters.mail,
+        hooks: hookConfig(deps.config),
+        connectors: routineConnectorDeps(deps),
+      },
+      routineHooks: routineHookDeps(deps),
+      artifacts: deps.extras?.artifacts,
+      hub: deps.extras?.sandbox?.machines?.hub ?? null,
       wakeWorkers: deps.wakeWorkers,
       report: (error, context) => deps.log?.error("mcp tool failed", { ...context, error }),
       onRefused: (error) => deps.log?.warn("mcp request refused", { error }),
+      // MCP events' verification (ADR 0281): through the pinned fetch always, even where private endpoints are on.
+      externalEvents: {
+        keyWrappers: [deps.adapters.keyWrapper, ...deps.adapters.legacyKeyWrappers],
+        fetch: deps.extras?.eventsFetch ?? callbackFetch({ resolveHost: deps.extras?.resolveHost }),
+        rateLimiter: deps.adapters.rateLimiter,
+        resolveHost: deps.extras?.resolveHost,
+      },
+      services: appsServices(deps),
     },
     { version, maxBodyBytes: MCP_MAX_BODY },
   );
+}
+
+/** What the area tools reach beyond the database: what each app route passes the engine, built the same way. */
+function appsServices(deps: AppDeps): AppsServices {
+  const { db, config, adapters, extras } = deps;
+  const pubsub = adapters.pubsub;
+  const keyWrappers = [adapters.keyWrapper, ...adapters.legacyKeyWrappers];
+  const hub = extras?.sandbox?.machines?.hub ?? null;
+  const needs = <T>(value: T | undefined | null, what: string): T => {
+    if (!value) throw new Error(`${what} is not configured on this server`);
+    return value;
+  };
+  const referrals = referralsLinkSecret(config);
+  const custom = customDepsOf(deps);
+  return {
+    secret: config.AGENTES_SECRET,
+    emailDelivers: adapters.email.delivers === true,
+    hostComputer: Boolean(config.HOST_COMPUTER_TOKEN),
+    routines: {
+      db,
+      pubsub,
+      context: extras?.context,
+      mail: adapters.mail,
+      hooks: hookConfig(config),
+      connectors: routineConnectorDeps(deps),
+    },
+    issueDeletion: { db, pubsub, hub, mail: adapters.mail },
+    search: { db, search: adapters.search, gateway: { embed: extras?.embed ?? (async () => null) } },
+    wiki: {
+      db,
+      pubsub,
+      search: { db, search: adapters.search, gateway: { embed: extras?.embed ?? (async () => null) } },
+    },
+    skills: () => skillDepsOf(deps),
+    artifacts: () => needs(extras?.artifacts, "artifacts"),
+    liveDeps: () => needs(extras?.liveDeps, "live files"),
+    live: () => needs(extras?.live, "live files"),
+    storage: () => needs(extras?.storage, "storage"),
+    hub,
+    vault: vaultDepsOf(deps),
+    databases: { db, keyWrappers, databases: adapters.databases, resolveHost: extras?.resolveHost },
+    proxies: { db, keyWrappers, pubsub, hub: hub ?? undefined, resolveHost: extras?.resolveHost },
+    platformBlobs: adapters.platformBlobs,
+    keyWrapper: adapters.keyWrapper,
+    keyWrappers,
+    keyCheck: async (userId) => {
+      const gateway = await keyTester(deps, userId);
+      return { fetch: extras?.http, net: endpointNet(deps), verify: gateway?.verifyKey, gateway };
+    },
+    billing:
+      config.BILLING_URL && config.BILLING_LINK_SECRET
+        ? { secret: config.BILLING_LINK_SECRET, baseUrl: config.BILLING_URL }
+        : null,
+    referrals: config.REFERRALS_URL && referrals ? { secret: referrals, baseUrl: config.REFERRALS_URL } : null,
+    custom,
+    catalog: {
+      oauthApps: custom.oauthApps ?? {},
+      mail: adapters.mail,
+      composio: custom.composio,
+      cloud: isAgentesCloud(config.PUBLIC_URL),
+    },
+    composioCallsPerMonth: config.COMPOSIO_CALLS_PER_MONTH,
+    disconnect: (userId, orgId, connectionId) => disconnectConnection(deps, custom, userId, orgId, connectionId),
+    mail: mailDepsOf(deps),
+    plugins: pluginDepsOf(deps),
+    integrations: integrationDepsOf(deps),
+    cards: actionCardDeps(deps),
+    sandbox: extras?.sandbox ?? null,
+  };
 }
 
 /** `/api/oauth/*`: authorize, token, register, revoke. Errors are always OAuth JSON, never an HTML 500. */

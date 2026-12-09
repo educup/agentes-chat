@@ -34,7 +34,7 @@ import { newerBlockState, stateChanges, stateForPage } from "../lib/blocks";
 import type { ChatPrefs } from "../lib/chat-look";
 import type { ChoiceAnswer } from "../lib/choices";
 import { newerSetup } from "../lib/computer";
-import { CONSULT_CONVERSATION_POLL_MS, CONSULT_GROUP_POLL_MS, exchangeIds } from "../lib/consult-group";
+import { CONSULT_CONVERSATION_POLL_MS, CONSULT_GROUP_POLL_MS } from "../lib/consult-group";
 import { forPeople } from "../lib/consultations";
 import {
   PHONE_LOOK_MS,
@@ -118,6 +118,7 @@ import type {
   AgentGroupPatch,
   AgentInput,
   AgentLineChange,
+  AgentLookInput,
   AgentMailbox,
   AgentMailboxInput,
   AgentOwnMcpChange,
@@ -156,6 +157,7 @@ import type {
   ChannelEvent,
   ChannelInput,
   ChannelOverride,
+  ChatRoutineFilter,
   ComputerSetup,
   Connection,
   CustomServer,
@@ -167,6 +169,8 @@ import type {
   DmTarget,
   DriveFolder,
   EndpointModel,
+  ExternalAgentInput,
+  ExternalWebhookInput,
   FileConversation,
   FileConversationRef,
   FirstAgentStartInput,
@@ -237,6 +241,7 @@ import type {
   Role,
   RoleInput,
   Routine,
+  RoutineEvent,
   RoutineHook,
   RoutineInput,
   RoutinePatch,
@@ -628,6 +633,16 @@ function onQueryEvent(cache: QueryCache, hash: string, types: readonly QueryEven
 }
 export const useAuthConfig = () => useQuery(authConfigQuery(useApi()));
 
+/** Who I am to the support chat (`AuthConfig.supportChat`), read once per session: it only changes with who I am. */
+export function useSupportChatIdentity() {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.supportChatIdentity,
+    queryFn: () => api.account.supportChatIdentity(),
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+}
+
 /** When this app started: a `me` from before it is the device's snapshot (`snapshot.ts`), not the server's answer. */
 const STARTED_AT = Date.now();
 
@@ -795,6 +810,16 @@ export const useJevKey = () => {
   return useQuery({ queryKey: keys.jev, queryFn: () => api.system.jev() });
 };
 
+export const useJevDecisionModels = (enabled = true) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.jevDecisionModels,
+    queryFn: () => api.system.jevDecisionModels(),
+    staleTime: 60 * 60_000,
+    enabled,
+  });
+};
+
 function useJevChange<T>(change: (api: ApiClient, input: T) => Promise<JevKey>, silent = false) {
   const api = useApi();
   const qc = useQueryClient();
@@ -810,7 +835,7 @@ function useJevChange<T>(change: (api: ApiClient, input: T) => Promise<JevKey>, 
   });
 }
 export const useSaveJevKey = () => useJevChange((api, input: JevKeyInput) => api.system.saveJev(input), true);
-export const useCheckJevKey = () => useJevChange<void>((api) => api.system.checkJev());
+export const useCheckJevKey = () => useJevChange<void>((api) => api.system.checkJev(), true);
 export const useRemoveJevKey = () => useJevChange<void>((api) => api.system.removeJev());
 
 /** The installation's GIPHY key (ADR 0091): `null` for everyone but its owner on a self-hosted server. */
@@ -1753,6 +1778,27 @@ export function useUpdateAgent(orgId: string, agentId: string) {
       agentChanged(qc, orgId, agentId);
     },
   });
+}
+
+/**
+ * An agent's own image (ADR 0282): `set` sends one (`{ imageBase64, contentType }`), `remove` goes back to its drawn
+ * look. The lists show the saved look at once.
+ */
+export function useAgentImage(orgId: string, agentId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  const saved = ({ appearance }: { appearance: AgentLookInput | null }) => {
+    qc.setQueryData<Agent[]>(keys.agents(orgId), (list) =>
+      list?.map((a) => (a.id === agentId ? { ...a, appearance: appearance ?? undefined } : a)),
+    );
+    agentChanged(qc, orgId, agentId);
+  };
+  const set = useMutation({
+    mutationFn: (image: { imageBase64: string; contentType: string }) => api.agents.setImage(orgId, agentId, image),
+    onSuccess: saved,
+  });
+  const remove = useMutation({ mutationFn: () => api.agents.removeImage(orgId, agentId), onSuccess: saved });
+  return { set, remove };
 }
 
 /** Confirms a step of a new agent's setup checklist (ADR 0155 §2); the agent lists show it at once. */
@@ -5117,11 +5163,12 @@ const consultationQuery = (
   orgId: string,
   channelId: string,
   consultationId: string | null,
+  whole = false,
 ) => ({
-  queryKey: keys.consultation(orgId, channelId, consultationId ?? ""),
+  queryKey: [...keys.consultation(orgId, channelId, consultationId ?? ""), ...(whole ? ["whole"] : [])],
   // The relay line the server opens a mention to an agent outside the conversation with is the agent's, not people's.
   queryFn: async () => {
-    const talk = await api.agents.consultation(orgId, channelId, consultationId ?? "");
+    const talk = await api.agents.consultation(orgId, channelId, consultationId ?? "", whole);
     return talk && { ...talk, ...forPeople(talk) };
   },
   enabled: consultationId !== null,
@@ -5134,36 +5181,25 @@ export const useConsultationConversation = (orgId: string, channelId: string, co
   return useQuery(consultationQuery(api, orgId, channelId, consultationId));
 };
 
-/** Stable, so `useQueries` keeps the same list while no conversation changed. */
-const messagesOfTalks = (results: { data?: { messages: Message[] } | null }[]) =>
-  results.flatMap((r) => r.data?.messages ?? []);
-
 /**
- * What a pair row opens: the question's own conversation (`useConsultationConversation`) with the rest of its
- * exchange (`exchangeIds`: the other questions and hand-offs between the same two agents its row stands for), one
- * conversation, oldest first.
+ * What a talk row opens: its own exchange (`useConsultationConversation`), and, once asked for (`whole`), the two
+ * agents' other questions from this conversation around it. `own`: the ids of the exchange's messages among them.
  */
-export const useExchangeConversation = (orgId: string, channelId: string, consultationId: string | null) => {
+export const useExchangeConversation = (
+  orgId: string,
+  channelId: string,
+  consultationId: string | null,
+  whole = false,
+) => {
   const api = useApi();
-  const own = useConsultationConversation(orgId, channelId, consultationId);
-  const list = useConsultations(orgId, channelId, consultationId !== null);
-  const others = useMemo(
-    () => (consultationId ? exchangeIds(list.data ?? [], consultationId).filter((id) => id !== consultationId) : []),
-    [list.data, consultationId],
-  );
-  const rest = useQueries({
-    queries: others.map((id) => consultationQuery(api, orgId, channelId, id)),
-    combine: messagesOfTalks,
+  const exchange = useConsultationConversation(orgId, channelId, consultationId);
+  const all = useQuery({
+    ...consultationQuery(api, orgId, channelId, consultationId, true),
+    enabled: whole && consultationId !== null,
   });
-  const data = useMemo(() => {
-    if (!own.data || rest.length === 0) return own.data;
-    const byId = new Map([...own.data.messages, ...rest].map((m) => [m.id, m]));
-    return {
-      ...own.data,
-      messages: [...byId.values()].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)),
-    };
-  }, [own.data, rest]);
-  return { ...own, data };
+  const own = useMemo(() => new Set(exchange.data?.messages.map((m) => m.id)), [exchange.data]);
+  const messages = (whole && all.data?.messages) || exchange.data?.messages;
+  return { ...exchange, messages, own, all };
 };
 
 export const useRoster = (orgId: string, channelId: string, enabled = true) => {
@@ -6953,6 +6989,26 @@ export const useRuleParse = (orgId: string, phrase: string, enabled: boolean, ti
   });
 };
 
+/**
+ * `POST …/routines/chat-preview`: "would have fired N times last week" for an in-chat trigger (ADR 0284); off until it
+ * names a channel (and, for a reaction, an emoji).
+ */
+export const useChatPreview = (
+  orgId: string,
+  input: { agentId: string; event: RoutineEvent; chat: Partial<ChatRoutineFilter> } | null,
+) => {
+  const api = useApi();
+  const key = input ? JSON.stringify(input) : "";
+  return useQuery({
+    queryKey: ["org", orgId, "routines", "chat-preview", key] as const,
+    queryFn: () => api.routines.chatPreview(orgId, input as NonNullable<typeof input>),
+    enabled: Boolean(input),
+    placeholderData: (prev) => prev,
+    staleTime: 60_000,
+    retry: false,
+  });
+};
+
 /** `POST …/routines/describe-rule`: the picker's sentence and next runs. */
 export const useRuleDescribe = (orgId: string, rule: ApiRule | null) => {
   const api = useApi();
@@ -7670,6 +7726,18 @@ export const useMachines = (orgId: string, enabled = true, pollMs: number | fals
     enabled,
     retry: false,
     refetchInterval: pollMs,
+    meta: { quiet: true },
+  });
+};
+
+/** Sensitive details are fetched for the current viewer instead of being broadcast to the conversation. */
+export const useRunComputerOutage = (orgId: string, runId: string | null | undefined) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: [...keys.machines(orgId), "run-outage", runId],
+    queryFn: () => api.devices.runComputerOutage(orgId, runId ?? ""),
+    enabled: Boolean(runId),
+    retry: false,
     meta: { quiet: true },
   });
 };
@@ -8582,6 +8650,15 @@ export function useSetNoticePref(orgId: string) {
       return { before };
     },
     onError: (_error, _input, context) => qc.setQueryData(keys.noticePrefs(orgId), context?.before),
+    onSuccess: (prefs) => qc.setQueryData(keys.noticePrefs(orgId), prefs),
+  });
+}
+
+export function useSetMentionsAndRequestsOnly(orgId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (on: boolean) => api.notifications.setMentionsAndRequestsOnly(orgId, on),
     onSuccess: (prefs) => qc.setQueryData(keys.noticePrefs(orgId), prefs),
   });
 }
@@ -9981,24 +10058,39 @@ export function useGifSearch(
 /** How long a link's card is kept by the app: the server keeps it a day, and a page's words rarely change. */
 const LINK_PREVIEW_KEPT_MS = 60 * 60_000;
 
-/**
- * The card of an address in a message (ADR 0278), read through our server; null while it comes, when there is nothing
- * to show, and where this server has no previews. Asked once an hour at most per address and message, never again on a
- * refusal.
- */
-export function useLinkPreview(orgId: string | null | undefined, url: string, messageId: string): LinkPreview | null {
-  const api = useApi();
-  const { data } = useQuery({
-    queryKey: keys.linkPreview(orgId ?? "", url, messageId),
-    queryFn: () => part(api, "links").preview(orgId ?? "", url, messageId),
+type LinkPreviewQueryData = { preview: LinkPreview | null; thumbnailRetries: number };
+
+export const linkPreviewQuery = (api: ApiClient, orgId: string, url: string, messageId: string) =>
+  queryOptions({
+    queryKey: keys.linkPreview(orgId, url, messageId),
+    queryFn: async ({ client, queryKey }): Promise<LinkPreviewQueryData> => {
+      const previous = client.getQueryState<LinkPreviewQueryData>(queryKey);
+      const result = await part(api, "links").preview(orgId, url, messageId);
+      const stillPending =
+        result.preview?.thumbnailPending &&
+        previous?.data?.preview?.thumbnailPending &&
+        Date.now() - previous.dataUpdatedAt < LINK_PREVIEW_KEPT_MS;
+      const retries = previous?.data?.thumbnailRetries ?? 0;
+      return { ...result, thumbnailRetries: stillPending ? retries + 1 : 0 };
+    },
     enabled: Boolean(orgId && api.links),
     staleTime: LINK_PREVIEW_KEPT_MS,
     gcTime: LINK_PREVIEW_KEPT_MS,
     retry: false,
+    refetchInterval: ({ state }) =>
+      state.data?.preview?.thumbnailPending && !state.error && state.data.thumbnailRetries < 2 ? 3_000 : false,
     refetchOnWindowFocus: false,
     // A card that doesn't come is no error the person needs to see.
     meta: { quiet: true },
   });
+
+/**
+ * The card of an address in a message (ADR 0278), read through our server; null while it comes, when there is nothing
+ * to show, and where this server has no previews. Kept for an hour, with two short retries if the thumbnail queue
+ * is busy.
+ */
+export function useLinkPreview(orgId: string | null | undefined, url: string, messageId: string): LinkPreview | null {
+  const { data } = useQuery(linkPreviewQuery(useApi(), orgId ?? "", url, messageId));
   return data?.preview ?? null;
 }
 
@@ -10184,6 +10276,57 @@ export function useIntegrationAppActions(orgId: string) {
       ...silent,
     }),
     remove: useMutation({ mutationFn: (appId: string) => api.integrationApps.remove(orgId, appId), ...silent }),
+  };
+}
+
+/** Settings › External agents (ADR 0281): the ones the person manages, and the MCP address they connect to. */
+export const useExternalAgents = (orgId: string, enabled = true) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.externalAgents(orgId),
+    queryFn: () => api.externalAgents.list(orgId),
+    enabled,
+  });
+};
+
+/** Make an external agent, set its webhook, make or revoke its token, disconnect an app: the list and agents refresh. */
+export function useExternalAgentActions(orgId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  const done = () => {
+    void qc.invalidateQueries({ queryKey: keys.externalAgents(orgId) });
+    void qc.invalidateQueries({ queryKey: keys.agents(orgId) });
+  };
+  const silent = { meta: { silent: true }, onSuccess: done };
+  return {
+    create: useMutation({
+      mutationFn: (input: ExternalAgentInput) => api.externalAgents.create(orgId, input),
+      ...silent,
+    }),
+    setWebhook: useMutation({
+      mutationFn: ({ agentId, webhookKey, ...input }: ExternalWebhookInput & { agentId: string }) =>
+        api.externalAgents.setWebhook(orgId, agentId, { ...input, ...(webhookKey ? { webhookKey } : {}) }),
+      ...silent,
+    }),
+    rotateSecret: useMutation({
+      mutationFn: (agentId: string) => api.externalAgents.rotateWebhookSecret(orgId, agentId),
+      ...silent,
+    }),
+    // A test wake changes nothing kept: the list isn't read again.
+    testWake: useMutation({
+      mutationFn: (agentId: string) => api.externalAgents.testWake(orgId, agentId),
+      meta: { silent: true },
+    }),
+    newToken: useMutation({ mutationFn: (agentId: string) => api.externalAgents.newToken(orgId, agentId), ...silent }),
+    revokeToken: useMutation({
+      mutationFn: (agentId: string) => api.externalAgents.revokeToken(orgId, agentId),
+      ...silent,
+    }),
+    disconnect: useMutation({
+      mutationFn: (v: { agentId: string; grantId: string }) =>
+        api.externalAgents.disconnect(orgId, v.agentId, v.grantId),
+      ...silent,
+    }),
   };
 }
 

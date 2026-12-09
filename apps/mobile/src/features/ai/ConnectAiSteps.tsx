@@ -66,6 +66,7 @@ import {
 import { can } from "@agenteschat/client/lib/permissions";
 import { geminiPersonal, isPlanId, planOf, providerFitsChoice, signInProviderOf } from "@agenteschat/client/lib/plans";
 import {
+  canBeWorkspaceDefault,
   keyLooksValid,
   keyName,
   keyStepHint,
@@ -1813,11 +1814,11 @@ function KeyPage({
             <Note icon="x" live inset>
               {t("mobile.ai.failed")}
             </Note>
-          ) : (
+          ) : keyForLine || canBeWorkspaceDefault(form.provider) ? (
             <Note icon="info" inset>
               {keyForLine ?? t("connectAi.key.forAll")}
             </Note>
-          )}
+          ) : null}
           <View style={styles.save}>
             <Button
               variant="primary"

@@ -24,7 +24,7 @@ export const MessageText = memo(function MessageText({
   selectable = true,
   accent,
   channelRefs,
-  everyone = false,
+  mentionMeta,
   ink,
   small = false,
   card = false,
@@ -47,7 +47,7 @@ export const MessageText = memo(function MessageText({
   /** The message's `meta.channelRefs`: the channel each `#name` meant when written. */
   channelRefs?: Record<string, string>;
   /** The message's `meta.mentionsEveryone`: its `@todos` shows in the reader's language, like a mention of them. */
-  everyone?: boolean;
+  mentionMeta?: Record<string, unknown>;
   /** Over a solid bubble: the words' color in place of the page's. */
   ink?: string;
   /** On a page, under a title: a step smaller than a conversation's words. */
@@ -72,7 +72,7 @@ export const MessageText = memo(function MessageText({
     <Spans
       inline={inline}
       channelRefs={channelRefs}
-      everyone={everyone}
+      mentionMeta={mentionMeta}
       ink={ink}
       mentionedAgentIds={mentionedAgentIds}
       mentionedUserIds={mentionedUserIds}

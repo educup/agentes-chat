@@ -16,6 +16,8 @@ export {
   type AgentAppearance,
   type AgentColor,
   type AgentEyes,
+  type DrawnLook,
+  isAgentImage,
   normalizeAppearance,
 } from "@agenteschat/tokens/look";
 

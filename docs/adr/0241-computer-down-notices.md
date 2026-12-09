@@ -4,9 +4,9 @@
 - Date: 2026-11-24
 - Amends: ADR 0071 §8 (two kinds in the `computers` notice category), ADR 0106 (a webhook call's next run waits
   a little), ADR 0161 (standby is never told as down)
-- Code: engine `computer-down.ts` (`outageStart`, `queueDownChecks`, `noticeComputerDown`, `noticeComputerBack`,
-  `machine.down_notice`; a move is `shownMoving` in `machines.ts`), `machine-hub.ts` (`markOffline` queues the checks,
-  `accept` tells the back), `notifications.ts` (`computer_down`, `computer_back`,
+- Code: engine `computer-down.ts` (`outageStart`, `queueDownChecks`, `noticeComputerDown`, `reconnectComputer`, `deliverComputerBack`,
+  `machine.down_notice`, `machine.back_notice`; a move is `shownMoving` in `machines.ts`), `machine-hub.ts` (`markOffline` queues the checks,
+  `accept` commits the recovery job), `notifications.ts` (`computer_down`, `computer_back`,
   `latest.since`, `runs`, `calls`), `notice-prefs.ts`, `push-messages.ts` + `push/messages/*`, `email.ts` + `email/words/*`
   (`computer_down`), `executor.ts` (`cliRetried`), `routine-hooks.ts` (`HOOK_RETRY_AFTER_MS`), `routine-events.ts`;
   server `routes/app/notifications.ts`;
@@ -59,3 +59,5 @@ their template (`computer_down` in `email.ts` and `email/words/*`), the two kind
 (`notice-prefs.ts`, so ADR 0071 §8 lists them no more) and their push words (`push/messages/*`). A socket close queues
 one check, at 10 minutes; a job queued earlier with `stage: "email"` runs as that check again, which changes nothing.
 The computer's own page and the runs that wait for it still say it is away, as before.
+
+The connected-runner exception is in [ADR 0025](0025-connected-computers.md#addendum-2026-12-08-connected-runner-outages). Its down notice can alert devices when someone can restore the connection.

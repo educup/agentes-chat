@@ -19,6 +19,7 @@
     "nextMonth": "Mese successivo",
     "chooseDate": "Scegli una data",
     "cancel": "Annulla",
+    "edit": "Modifica",
     "save": "Salva",
     "back": "Indietro",
     "continue": "Continua",
@@ -1352,6 +1353,14 @@
         "dropped": "Là aveva accesso completo. Qui chiede come lo spazio di lavoro: solo chi gestisce gli agenti può fare in modo che un agente non chieda mai."
       },
       "trimmed": "Accorciato per starci: {{fields}}.",
+      "imageLeftOut": "L’immagine non è arrivata: l’agente tiene il suo disegno.",
+      "imageRetry": "La sua immagine non è arrivata questa volta: riprovando arriva.",
+      "picturesLeft": {
+        "too_large": "Immagini troppo grandi per venire, quindi questi agenti tengono il loro disegno: {{names}}.",
+        "missing": "Immagini il cui file non c'è più, quindi questi agenti tengono il loro disegno: {{names}}.",
+        "unreadable": "Immagini che non è stato possibile leggere, quindi questi agenti tengono il loro disegno: {{names}}."
+      },
+      "sizeLeft": "Lasciato fuori perché il file entri in un'importazione: {{list}}.",
       "fields": {
         "name": "nome",
         "role": "ruolo",
@@ -1575,6 +1584,9 @@
       "report": {
         "title": "È arrivato tutto",
         "partial": "Arrivati {{done}} di {{total}}",
+        "imagesRetry_one": "{{count}} immagine non è arrivata questa volta: importare di nuovo lo stesso file la porta.",
+        "imagesRetry_many": "{{count}} immagini non sono arrivate questa volta: importare di nuovo lo stesso file le porta.",
+        "imagesRetry_other": "{{count}} immagini non sono arrivate questa volta: importare di nuovo lo stesso file le porta.",
         "kinds": {
           "agent_one": "{{count}} agente",
           "agent_many": "{{count}} agenti",
@@ -2092,6 +2104,7 @@
     }
   },
   "desktopNotice": {
+    "issue_assigned": "Ti è stata assegnata un’attività",
     "mention": "Ti hanno menzionato",
     "dm": "Nuovo messaggio diretto",
     "agent_reply": "Un agente ha risposto",
@@ -2380,6 +2393,8 @@
     }
   },
   "noticePrefs": {
+    "mentionsAndRequestsOnly": "Solo menzioni e richieste",
+    "mentionsAndRequestsHelp": "I messaggi diretti delle persone ti avvisano solo se ti menzionano con @. Ricevi avvisi anche per domande degli agenti e approvazioni.",
     "whereTitle": "Dove arrivano",
     "whatTitle": "Cosa ti notifica",
     "browser": "Questo browser",
@@ -3242,6 +3257,7 @@
     "removeFile": "Rimuovi {{name}}",
     "dropFileTitle": "Rilascia per allegare",
     "dropFileNote": "I file restano nella bozza di questa conversazione finché non li invii.",
+    "draftFilesFull": "Limite degli allegati raggiunto per questa scheda. Invia o rimuovi allegati dalle bozze oppure attendi la fine dei caricamenti.",
     "tooManyFiles": "Fino a {{max}} file per messaggio.",
     "reminder": "Promemoria",
     "reactions": "Reazioni",
@@ -3446,7 +3462,19 @@
       "passed": "Non ha risposto",
       "reacted": "Ha reagito"
     },
-    "failedShort": "Non ha potuto rispondere",
+    "failedWho": "{{agent}} non è riuscito a rispondere",
+    "failedWhy": "{{agent}} non è riuscito a rispondere:",
+    "refusedWhy": "{{agent}} non ha risposto:",
+    "why": {
+      "provider_model_unavailable": "modello non disponibile su {{provider}}",
+      "model_unlisted": "OpenRouter non offre più {{model}}",
+      "empty_reply": "l'IA ha finito senza scrivere una risposta",
+      "empty_reply_limit": "l'IA ha raggiunto il limite di output prima di rispondere",
+      "account_missing": "l'account scelto non è più sul computer",
+      "provider_no_credit": "credito esaurito su {{provider}}",
+      "provider_invalid_key": "chiave rifiutata da {{provider}}",
+      "credential_unreadable": "la chiave salvata non si apre"
+    },
     "popoverTitle": "Agenti",
     "sentToday": "Inviato oggi alle {{time}}",
     "sentYesterday": "Inviato ieri alle {{time}}",
@@ -3736,8 +3764,12 @@
     },
     "open": {
       "open": "Apri",
-      "web": "Apri sul sito",
-      "notAllowed": "Non hai accesso a questa schermata"
+      "notAllowed": "Non hai accesso a questa schermata",
+      "screen": "Apri “{{screen}}”",
+      "screenWeb": "Apri “{{screen}}” sul sito",
+      "agent": "Apri la pagina di {{name}}",
+      "channel": "Apri #{{channel}}",
+      "suggests": "{{agent}} ti suggerisce di aprire questa schermata."
     },
     "action": {
       "title": "Modifica nello spazio di lavoro",
@@ -5964,6 +5996,7 @@
     "outcomeRefusedByYouCovering": "Rifiutata da te, al posto di {{for}}",
     "outcomeApprovedCoveringYou": "Approvata da {{name}}, al posto tuo",
     "outcomeRefusedCoveringYou": "Rifiutata da {{name}}, al posto tuo",
+    "outcomeViaApp": "{{outcome}} tramite {{app}}",
     "refusedByYou": "Rifiutata da te · {{when}}",
     "expiresIn": "Scade tra {{time}}",
     "expired": "Scaduta",
@@ -6782,7 +6815,8 @@
           "medium": "Medio",
           "high": "Alto",
           "xhigh": "Molto alto",
-          "max": "Massimo"
+          "max": "Massimo",
+          "ultra": "Ultra"
         },
         "effortsLower": {
           "auto": "automatico",
@@ -6790,7 +6824,8 @@
           "medium": "medio",
           "high": "alto",
           "xhigh": "molto alto",
-          "max": "massimo"
+          "max": "massimo",
+          "ultra": "Ultra"
         },
         "effortText": {
           "auto": "Il modello Automatico sceglie l'impegno di ogni attività. Scegli un modello per fissare l'impegno.",
@@ -6800,7 +6835,8 @@
           "none": "Il modello ragiona quanto fa di solito. Scegli un livello per fissare l'impegno.",
           "high": "Ragiona di più sulle attività difficili. Più lento e costa di più.",
           "xhigh": "Ragiona più che con alto sui compiti più difficili. Ancora più lento e costoso.",
-          "max": "Ragiona il più possibile. Molto più lento e più caro."
+          "max": "Ragiona il più possibile. Molto più lento e più caro.",
+          "ultra": "Delega parti dei compiti complessi ai sottoagenti."
         },
         "speed": "Velocità",
         "speeds": {
@@ -7396,7 +7432,7 @@
         "credential_revoked": "La chiave di questo agente è stata revocata.",
         "credential_unreadable": "La chiave API salvata non si può aprire, di solito perché il segreto del server è cambiato dopo che è stata salvata. Incolla di nuovo la chiave in Chiavi IA.",
         "credential_wrong_provider": "Il modello è di {{modelProvider}}, ma la chiave è di {{keyProvider}}.",
-        "model_unlisted": "OpenRouter non offre più {{model}}. Scegli un altro modello nelle impostazioni dell'agente.",
+        "model_unlisted": "Il fornitore non offre più {{model}}. Scegli un altro modello nelle impostazioni dell’agente.",
         "no_ai": "L'agente non aveva un'IA disponibile.",
         "person_limit": "Chi ha chiesto ha raggiunto il suo limite di utilizzo di questo mese.",
         "org_paused": "Gli agenti dello spazio di lavoro sono in pausa.",
@@ -10227,6 +10263,10 @@
       },
       "telegram": {
         "message": "Messaggio al bot di Telegram"
+      },
+      "chat": {
+        "message": "Messaggio in un canale",
+        "reaction": "Reazione in un canale"
       }
     },
     "when": {
@@ -10256,6 +10296,48 @@
       "cap": "Esecuzioni per pull request al giorno",
       "capExample": "Al massimo questo numero. Da 1 a {{max}}.",
       "capInvalid": "Scegli un numero intero da 1 a {{max}}."
+    },
+    "chat": {
+      "title": "Quali messaggi della chat",
+      "channels": "Canali",
+      "channelsHint": "Canali in cui siete tu e l'agente, fino a {{max}}. Mai un DM.",
+      "authors": "Scritti da",
+      "reactedBy": "Reazioni di",
+      "author": {
+        "person": "Persone",
+        "agent": "Altri agenti",
+        "app": "App",
+        "any": "Chiunque"
+      },
+      "people": "Solo da queste persone",
+      "peopleSearch": "Cerca membri",
+      "peopleHint": "Nessuno scelto: chiunque del tipo sopra.",
+      "contains": "Contiene una di queste parole",
+      "containsExample": "Separale con virgole. Maiuscole e accenti non contano. Vuoto: qualsiasi messaggio.",
+      "containsPlaceholder": "urgente, guasto",
+      "wordInvalid": "Ogni parola sotto i {{max}} caratteri.",
+      "startsWith": "Inizia con",
+      "regex": "Espressione regolare",
+      "regexExample": "Facoltativa. Al massimo {{max}} caratteri.",
+      "regexProblem": {
+        "too_long": "Al massimo {{max}} caratteri.",
+        "invalid": "Questa espressione regolare non è valida.",
+        "unsafe": "Usa ripetizioni semplici, senza annidamenti, lookaround o riferimenti all'indietro."
+      },
+      "mentions": "Menziona",
+      "mentionsSearch": "Cerca persone e agenti",
+      "mentionsAgent": "Menziona l'agente di questa routine",
+      "emojis": "Emoji",
+      "emojisExample": "Una o più, come 👍 o 🚀.",
+      "emojisInvalid": "Scrivi delle emoji, come 👍.",
+      "onAgentMessages": "Solo sui messaggi dell'agente di questa routine",
+      "appsExcluded": "I messaggi delle app non attivano le routine della chat. Scegli persone o agenti.",
+      "preview_one": "Sarebbe scattata una volta la settimana scorsa.",
+      "preview_many": "Sarebbe scattata {{count}} volte la settimana scorsa.",
+      "preview_other": "Sarebbe scattata {{count}} volte la settimana scorsa.",
+      "previewNeeds": "Scegli i canali, e per una reazione le emoji, per vedere quante volte sarebbe scattata la settimana scorsa.",
+      "previewCapped": "Limite di ricerca raggiunto.",
+      "previewLoading": "Conto i messaggi della settimana scorsa."
     },
     "form": {
       "active": "Attiva: parte secondo il programma",
@@ -10389,6 +10471,7 @@
       "skipped": "Non eseguita"
     },
     "code": {
+      "chat_sources_unavailable": "Le fonti della chat non sono più disponibili.",
       "previous_running": "Saltata: la precedente era ancora in esecuzione",
       "previous_waiting": "Saltata: la precedente aspettava ancora qualcuno",
       "waiting_computer": "Saltata: in attesa del computer dell'agente",
@@ -10424,7 +10507,7 @@
       "credential_revoked": "La chiave API è stata revocata",
       "credential_unreadable": "La chiave API salvata non si può aprire",
       "credential_wrong_provider": "La chiave API è di un altro provider",
-      "model_unlisted": "OpenRouter non offre più il modello",
+      "model_unlisted": "Il fornitore non offre più il modello",
       "agent_archived": "L'agente è stato archiviato",
       "interrupted": "Interrotta da un riavvio del server",
       "no_ai": "L'agente non aveva un'IA disponibile",
@@ -11487,8 +11570,13 @@
     "priceInShort": "Input",
     "priceOutShort": "Output",
     "priceUnit": "US$ per milione di token",
+    "readsImages": "Legge le immagini",
     "priceBoth": "Compila input e output, o nessuno dei due.",
     "priceInvalid": "Usa un numero, come 0.50",
+    "contextFor": "{{model}}: finestra di contesto, in token",
+    "contextShort": "Contesto",
+    "contextHelp": "Contesto: la finestra in token, come 200k o 1M. Vuoto usa quella mostrata.",
+    "contextInvalid": "Usa un numero di token da 1.024 a 10M, come 128k",
     "unpriced": "Un modello senza prezzi non costa nulla nei budget: si contano solo i suoi token.",
     "save": "Salva e prova",
     "saveModels": "Salva e prova di nuovo",
@@ -12139,7 +12227,7 @@
   },
   "jev": {
     "title": "Jev",
-    "about": "Un modello veloce di TypeSafe, pensato per decisioni rapide. agentes.chat gli fa piccole domande, come chi deve rispondere. Paghi TypeSafe direttamente, oppure tramite OpenRouter allo stesso prezzo.",
+    "about": "{{brandName}} usa modelli decisionali per rispondere a piccole domande, per esempio chi deve rispondere.",
     "lead": "Aiuta i tuoi agenti a lavorare in team.",
     "how": "Come funziona Jev",
     "why": {
@@ -12206,6 +12294,18 @@
         "no_credit": "Aggiungi credito su OpenRouter. Jev riparte da solo.",
         "envInvalid": "OpenRouter non ha accettato questa chiave. Cambiala nelle impostazioni di questo server (`TYPESAFE_API_KEY`)."
       }
+    },
+    "gateway": {
+      "key": "Chiave del gateway",
+      "model": "Modello decisionale",
+      "fallback": "Modello di riserva {{position}}",
+      "addFallback": "Aggiungi modello di riserva",
+      "invalid": "Vercel AI Gateway ha rifiutato questa chiave.",
+      "checkUnavailable": "Impossibile verificare la chiave. Riprova.",
+      "noCredit": "Aggiungi credito su Vercel AI Gateway.",
+      "modelInvalid": "Scegli modelli decisionali distinti dall’elenco.",
+      "modelRefused": "Il gateway non ha potuto eseguire questo modello.",
+      "modelsUnavailable": "Impossibile caricare i modelli. Riprova."
     },
     "remove": {
       "title": "Rimuovere la chiave di Jev?",
@@ -13522,6 +13622,13 @@
         "dress": "Vestito"
       }
     }
+  },
+  "agentImage": {
+    "use": "Usa un’immagine",
+    "change": "Cambia immagine",
+    "title": "Immagine di {{name}}",
+    "help": "Trascina per inquadrarla. Il quadrato appare ovunque appaia l’agente. Per un logo, un PNG con sfondo trasparente rende meglio.",
+    "remove": "Usa il disegno"
   },
   "orgLogo": {
     "label": "Logo",
@@ -17787,6 +17894,9 @@
     }
   },
   "errors": {
+    "agentImage": {
+      "unreadable": "Non è possibile leggere questa immagine. Prova con un'immagine PNG, JPEG o WebP."
+    },
     "planMove": {
       "notPayer": "Solo chi paga il piano può spostarlo.",
       "same": "Scegli un altro spazio di lavoro in cui spostare il piano.",
@@ -17805,6 +17915,9 @@
       "digitsWrong": "Non erano le cifre giuste, quindi la richiesta è stata annullata. Chiedilo di nuovo dall'app di chat oppure crea un codice qui.",
       "digitsNeeded": "Scrivi le due cifre che l'app di chat ti mostra, poi conferma."
     },
+    "export": {
+      "tooLarge": "Questo workspace non entra in un solo file di esportazione (fino a {{maxMb}} MB), nemmeno senza la sua memoria, le skill e le routine. Archivia gli agenti che non usi più o accorcia le loro istruzioni, poi esporta di nuovo."
+    },
     "wallpaper": {
       "notYours": "Quella foto non è tua.",
       "invalid": "Quello sfondo non esiste.",
@@ -17817,6 +17930,12 @@
       "email": "Questo server invia email: la persona chiede il proprio link in Password dimenticata.",
       "serverOwner": "Chi ha installato questo server accede dal computer dove gira, senza link.",
       "otherWorkspace": "Questa persona è anche in un workspace che non è tuo: solo i proprietari di tutti possono creare il link."
+    },
+    "externalAgent": {
+      "noDelivery": "Imposta prima un webhook o collegalo con gli eventi MCP.",
+      "held": "Questo agente è sospeso o il workspace è in pausa, quindi non viene inviato nulla.",
+      "testWakeLimit": "Sono già 5 risvegli di prova in questo minuto. Riprova tra un minuto.",
+      "notHmac": "Solo un webhook firmato ha un segreto da sostituire."
     },
     "said": {
       "gone": "Questo non c'è più. Aggiorna la pagina e riprova.",
@@ -18104,6 +18223,10 @@
       "githubRepoInvalid": "Scrivi ogni repository come proprietario/nome ({{repo}} non lo è).",
       "githubAuthorInvalid": "{{login}} non è un nome utente GitHub. Controlla come è scritto.",
       "githubRepoNotAllowed": "L'agente non può usare {{repo}}. Aggiungilo ai repository dell'agente o toglilo da qui.",
+      "chatTakeOver": "Prendi in carico la routine prima di cambiare l'attivazione in chat o la consegna.",
+      "chatChannelNotAllowed": "Una routine ascolta solo i canali in cui ci sono il suo agente e chi l'ha creata, mai un DM.",
+      "chatChannelFull": "{{max}} routine ascoltano già quel canale. Metti in pausa o elimina prima una di esse.",
+      "chatWorkspaceFull": "Questo workspace ascolta già {{max}} canali nelle routine. Togli prima un canale da una di esse.",
       "webhookPaused": "Attiva la routine per testarla.",
       "groupByInvalid": "Scrivi un percorso come conversation.id, con un nome di campo tra ogni punto.",
       "continueExtraOff": "La finestra di questo piano è esaurita e il lavoro lungo di questo agente non usa l'utilizzo extra a pagamento del piano. Riprende dopo il reset.",
@@ -19483,6 +19606,133 @@
     "denied": "Il computer non è stato collegato. Se non l'hai aperto tu, nessuno ha avuto accesso.",
     "home": "Vai ad agentes"
   },
+  "externalAgents": {
+    "server": "Dove si collegano",
+    "serverHelp": "Aggiungi questo indirizzo MCP nell'app dell'agente. Accede come l'agente, oppure usa il token dell'agente.",
+    "serverCopied": "Indirizzo copiato",
+    "add": "Aggiungi un agente esterno",
+    "emptyTitle": "Ancora nessun agente esterno",
+    "empty": "Porta un dot di ChatGPT, un Grok Bot o qualsiasi client MCP come un collega che le persone menzionano e a cui scrivono.",
+    "help": "Come collegare ChatGPT o Grok",
+    "name": "Nome",
+    "handle": "Handle",
+    "handleHelp": "Le persone lo menzionano con @ e questo handle.",
+    "create": "Aggiungi",
+    "save": "Salva",
+    "actions": "Azioni per {{name}}",
+    "webhook": "Webhook",
+    "webhookOf": "Webhook di {{name}}",
+    "webhookText": "Quando qualcuno lo menziona, gli scrive o risponde nel suo thread, un piccolo JSON va a questo indirizzo.",
+    "webhookUrl": "Indirizzo del webhook",
+    "webhookUrlHelp": "Dove vengono inviati i suoi risvegli, come l'indirizzo POST to di una routine di Grok Bot. Vuoto: nessun webhook.",
+    "webhookKey": "Chiave",
+    "webhookKeyHelp": "Inviata come Authorization: Bearer. Viene salvata cifrata e non viene più mostrata.",
+    "keyKept": "È salvata una chiave che termina con {{hint}}. Lascia vuoto per tenerla.",
+    "webhookRemove": "Rimuovi webhook",
+    "webhookSaved": "Webhook salvato",
+    "webhookRemoved": "Webhook rimosso",
+    "newToken": "Nuovo token",
+    "revoke": "Revoca token",
+    "revoked": "Token revocato",
+    "disconnect": "Disconnetti {{app}}",
+    "disconnectAction": "Disconnetti",
+    "disconnected": "{{app}} disconnesso",
+    "tokenTitle": "Token di {{name}}",
+    "tokenUse": "Un client senza accesso lo invia come Authorization: Bearer all'indirizzo MCP.",
+    "confirm": {
+      "newTokenTitle": "Creare un nuovo token per {{name}}?",
+      "newTokenText": "Il token attuale smette subito di funzionare.",
+      "revokeTitle": "Revocare il token di {{name}}?",
+      "revokeText": "I client che lo usano si fermano subito. Le app che hanno fatto accesso come l'agente restano collegate.",
+      "disconnectTitle": "Disconnettere {{app}} da {{name}}?",
+      "disconnectText": "Smette subito di agire come l'agente e i suoi risvegli non gli arrivano più.",
+      "rotateTitle": "Creare un nuovo segreto di firma per {{name}}?",
+      "rotateText": "Il segreto attuale continua a firmare accanto al nuovo per 24 ore."
+    },
+    "reach": {
+      "instant": "Svegliato subito",
+      "failing": "Risvegli in errore",
+      "none": "Nessun risveglio immediato: legge la sua casella"
+    },
+    "choose": "Come si collega?",
+    "templateBy": "Di {{maker}}",
+    "via": {
+      "mcp_events": "Svegliato dagli eventi MCP",
+      "webhook": "Svegliato da un webhook",
+      "poll": "Legge la sua casella"
+    },
+    "manual": "Manuale / generico",
+    "manualText": "Qualsiasi client MCP o ricevitore di webhook. Imposti tu ogni parte.",
+    "stepsTitle": "Passaggi",
+    "schema": "JSON Schema del risveglio",
+    "schemaHelp": "Cosa porta ogni risveglio, in un evento MCP e nel corpo predefinito del webhook.",
+    "signIn": "Il suo client MCP accede con OAuth come l'agente, oppure invia il token dell'agente, mostrato una volta dopo averlo aggiunto.",
+    "auth": "Autenticazione",
+    "authMode": {
+      "bearer": "Chiave Bearer",
+      "hmac": "Firmato (Standard Webhooks)",
+      "header": "Intestazione personalizzata"
+    },
+    "authHelp": "Bearer invia la chiave come Authorization. Firmato aggiunge un webhook-signature fatto con un segreto di qui. Intestazione personalizzata invia un valore con un nome tuo.",
+    "headerName": "Nome dell'intestazione",
+    "headerValue": "Valore dell'intestazione",
+    "hmacNote": "Un segreto whsec_ viene creato al salvataggio e mostrato una volta.",
+    "secretTitle": "Segreto di firma di {{name}}",
+    "secretUse": "Verifica con esso il webhook-signature di ogni richiesta, come descrive Standard Webhooks.",
+    "rotate": "Nuovo segreto di firma",
+    "rotating": "Il segreto precedente firma anche fino al {{when}}.",
+    "body": "Corpo della richiesta",
+    "bodyHelp": "Vuoto: il JSON predefinito del risveglio. I segnaposto vanno dentro stringhe JSON:",
+    "steps": {
+      "addHere": "Aggiungi qui l'agente, poi copia l'indirizzo MCP qui sopra.",
+      "chatgptAdd": "In ChatGPT (Plus o Pro), apri Plugins e scegli Add custom MCP server.",
+      "chatgptOauth": "Incolla l'indirizzo MCP, scegli OAuth e accedi.",
+      "connectAs": "Nella pagina di consenso, scegli questo agente in Collega come.",
+      "mention": "Menzionalo in un canale. Viene svegliato subito e risponde nel thread.",
+      "grokRoutine": "In Grok, crea una routine con un trigger webhook. Mostra un indirizzo POST to e una chiave.",
+      "pasteWebhook": "Incolla qui l'indirizzo del webhook e la sua chiave.",
+      "tokenConnector": "Dagli l'indirizzo MCP e il token dell'agente, così può leggere e rispondere come l'agente.",
+      "pollInbox": "Fagli chiamare read_inbox a intervalli per vedere perché è stato svegliato.",
+      "testWake": "Invia un risveglio di prova per verificare che arrivi."
+    },
+    "test": {
+      "action": "Invia risveglio di prova",
+      "title": "Risveglio di prova a {{name}}",
+      "text": "Un risveglio di esempio, segnato come prova, è partito come partono quelli veri.",
+      "webhook": "Webhook verso {{host}}",
+      "event": "Eventi MCP verso {{host}}",
+      "ok": "Consegnato ({{status}})",
+      "failed": "Non riuscito: {{why}}"
+    },
+    "deliveryError": {
+      "address": "L’indirizzo non è pubblico.",
+      "invalidBody": "Il corpo della richiesta non è valido.",
+      "largeBody": "Il corpo della richiesta è troppo grande.",
+      "changed": "Le impostazioni del webhook sono cambiate.",
+      "challenge": "L’endpoint non ha superato la verifica.",
+      "connection": "Impossibile connettersi all’endpoint.",
+      "held": "L’agente o lo spazio di lavoro è in pausa.",
+      "httpClient": "L’endpoint ha rifiutato la richiesta (HTTP 4xx).",
+      "httpServer": "L’endpoint ha restituito un errore del server (HTTP 5xx).",
+      "httpStatus": "L’endpoint ha restituito HTTP {{status}}.",
+      "network": "La richiesta di rete non è riuscita.",
+      "secret": "Il segreto di invio non è disponibile.",
+      "rateLimit": "È stato raggiunto il limite di risvegli di prova.",
+      "timeout": "L’endpoint non ha risposto in tempo.",
+      "tls": "Impossibile stabilire una connessione sicura.",
+      "unknown": "L’invio non è riuscito."
+    },
+    "facts": {
+      "connected": "Collegato tramite {{names}}",
+      "token": "Token che termina con {{hint}}",
+      "notConnected": "Non ancora collegato",
+      "events": "Eventi verso {{hosts}}",
+      "webhook": "Webhook verso {{host}}",
+      "failing": "Ultimo errore: {{why}}",
+      "seen": "Visto {{when}}",
+      "woken": "Svegliato {{when}}"
+    }
+  },
   "integrations": {
     "badge": "App",
     "unknownApp": "Un'app",
@@ -19746,6 +19996,11 @@
       },
       "reservedName": "Questo nome non è stato confermato. Controlla l'indirizzo qui sopra.",
       "reservedNameLoopback": "Questo nome non è stato confermato. Niente prova che questo programma sia davvero {{name}}.",
+      "as": "Collega come",
+      "asHelp": "Un agente esterno che gestisci lavora tramite questa app come se stesso, mai come te.",
+      "asMe": "Io ({{name}})",
+      "asAgent": "{{name}} (@{{handle}})",
+      "asAgentNote": "L'app legge e pubblica come {{name}}. Le persone lo menzionano, gli scrivono e ricevono le sue risposte.",
       "signedInAs": "Accesso effettuato come {{name}} ({{email}})",
       "switchAccount": "Cambia account",
       "workspace": "Spazio di lavoro",
@@ -19753,18 +20008,18 @@
       "access": "Accesso",
       "write": "Leggere e inviare attività agli agenti",
       "writeHelp": "Invia messaggi a tuo nome e legge le risposte.",
-      "manage": "Creare e modificare agenti, routine e skill",
-      "manageHelp": "Crea anche agenti, routine, skill e ricordi e scrive pagine della wiki per te, con i tuoi permessi.",
+      "manage": "Tutto ciò che puoi fare",
+      "manageHelp": "Cambia anche agenti, routine, canali e impostazioni per te, solo dove i tuoi permessi lo consentono.",
       "read": "Sola lettura",
       "readHelp": "Vede agenti, canali, pagine della wiki e risposte, senza inviare nulla.",
       "can": "Può",
       "canSee": "Vedere gli agenti, i canali e le pagine della wiki che vedi tu.",
       "canSend": "Inviare messaggi a tuo nome, con l'indicazione tramite {{app}}.",
       "canRead": "Leggere le risposte e cosa stanno facendo gli agenti.",
-      "canManage": "Creare e modificare agenti, routine e skill a tuo nome, con un avviso di ciò che crea. Scrivere pagine della wiki e spostarle nel cestino a tuo nome.",
+      "canManage": "Fare a tuo nome le modifiche che puoi fare in agentes.chat: agenti, routine, canali, connettori e impostazioni, ognuna registrata con il nome di questa app.",
       "never": "Mai",
-      "neverApprove": "Approvare le azioni degli agenti. Le approvazioni restano alle persone in agentes.chat.",
-      "neverSettings": "Cambiare impostazioni, membri o permessi.",
+      "neverApprove": "Decidere un'approvazione che non potresti decidere tu.",
+      "neverSettings": "Cambiare ciò che i tuoi permessi non consentono.",
       "neverHidden": "Vedere ciò che non puoi vedere tu.",
       "loopbackWarning": "Qualsiasi programma su questo computer può ricevere questo accesso. Continua solo se l'hai appena avviato in Claude Code o in un'altra app su questo computer.",
       "startedNow": "Continua solo se hai avviato questo collegamento proprio ora.",
@@ -20092,6 +20347,7 @@
       "media": "GIF e sticker",
       "voice": "Voce",
       "integrations": "Integrazioni",
+      "external": "Agenti esterni",
       "apps": "App IA",
       "approvals": "Approvazioni",
       "about": "Informazioni su agentes.chat",
@@ -20124,6 +20380,7 @@
       "media": "Cosa si può inviare in conversazione, e le GIF e gli sticker degli agenti.",
       "voice": "Messaggi vocali nelle conversazioni, e chi trasforma la voce in testo.",
       "integrations": "App che pubblicano nei canali come se stesse, come un bot di assistenza.",
+      "external": "Agenti il cui cervello vive altrove, come un dot di ChatGPT o un Grok Bot.",
       "apps": "Chiedi compiti agli agenti da Claude, Cursor e altre app.",
       "approvals": "Chi decide per te quando un agente chiede la tua approvazione.",
       "about": "Chi lo fa, la sua licenza e dove si trova il codice sorgente.",
@@ -20346,6 +20603,9 @@
     "workspaceIdPlaceholder": "Facoltativo",
     "keyValue": "Chiave API",
     "keyInvalid": "Incolla la chiave API (almeno 8 caratteri).",
+    "vercelDefaultUnsupported": "Le chiavi di Vercel AI Gateway non possono essere predefinite per lo spazio di lavoro. Scegli un modello specifico per l’agente.",
+    "vercelModelRequired": "Scegli un modello specifico quando usi una chiave di Vercel AI Gateway.",
+    "vercelRoutingInvalid": "Controlla i criteri di instradamento di Vercel AI Gateway.",
     "keyRefused": "Il provider non ha accettato questa chiave.",
     "keyNoCredit": "{{provider}} dice che questa chiave non ha credito. Aggiungi credito lì e salvala di nuovo. Non è stato salvato nulla.",
     "keyDenied": "{{provider}} non ha lasciato fare una chiamata a questa chiave. Controlla lì i suoi permessi e salvala di nuovo. Non è stato salvato nulla.",
@@ -21063,6 +21323,7 @@
       "helping": "aiuta {{name}}",
       "helping_female": "aiuta {{name}}",
       "see": "Vedi conversazione",
+      "whole": "Vedi l'intera conversazione",
       "relay": "Risposta di {{name}}: {{excerpt}}. Vedi la conversazione"
     },
     "unshown": "Questo messaggio non si può mostrare",
@@ -21565,8 +21826,7 @@
       "usage_wait_anyway": "{{name}} mi ha chiesto di rispondere comunque.",
       "usage_paused": "{{agent}} ha messo in pausa questo lavoro · piano {{plan}} al {{percent}}% {{window}}",
       "usage_paused_budget": "{{agent}} ha messo in pausa questo lavoro · budget mensile al {{percent}}%",
-      "work_auto_moved": "Ci vorrà un po', quindi continuo in background. Pubblicherò aggiornamenti qui, il prossimo tra circa {{minutes}} min.",
-      "work_auto_movedOver": "Ci vorrà un po', quindi continuo in background. Pubblicherò aggiornamenti qui.",
+      "work_auto_moved": "Ci vorrà un po', quindi continuo in background. Pubblicherò aggiornamenti qui.",
       "moved_on": "Continua in {{link}}",
       "work_end_done": "Fatto ({{minutes}} min).",
       "work_end_failed": "Questo lavoro in background non è terminato ({{minutes}} min).",
@@ -22669,6 +22929,7 @@
     "disconnect": "Scollega {{name}}",
     "plan": "I piani che paghi non si rinnovano più. Nulla viene rimborsato.",
     "serverOwner": "Hai configurato tu questo server. Le sue impostazioni non avranno un proprietario qui, solo nel suo ambiente.",
+    "workspaceCreationRestricted": "Dopo l’eliminazione del tuo account, nessuno potrà creare spazi di lavoro senza l’approvazione per l’accesso anticipato.",
     "blockers": "Prima di poterlo eliminare",
     "soleOwner": "Sei l'unico Proprietario di {{name}}. Rendi Proprietario qualcun altro, oppure elimina {{name}}.",
     "soleOwnerOutside": "Sei l'unico Proprietario di {{name}}, e le altre persone lì sono collaboratori esterni, che non possono essere proprietari. Invita un membro e rendilo Proprietario, oppure elimina {{name}}.",
@@ -24574,6 +24835,10 @@
       "without": "Senza un'IA, gli agenti non rispondono.",
       "later": "Non ora"
     }
+  },
+  "supportChat": {
+    "open": "Chatta con noi",
+    "failed": "La chat non si è aperta"
   },
   "feedback": {
     "mark": "Beta",

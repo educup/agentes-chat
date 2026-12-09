@@ -71,6 +71,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { AudienceChoice } from "@/components/AgentAudience";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { LookRows, modelOptions } from "@/components/AgentFields";
+import { AgentImageButton } from "@/components/AgentImage";
 import { RightHandApprovalsCard } from "@/components/ApprovalCover";
 import { AiChoiceDialog } from "@/components/ai/AiChoiceDialog";
 import { PlanHold, usePlanHold } from "@/components/ai/plan-hold";
@@ -85,7 +86,7 @@ import { TeamWeekSchedule } from "@/components/TeamWeekSchedule";
 import { useDirectory } from "@/hooks/useDirectory";
 import { usePersonalView } from "@/hooks/usePersonalView";
 
-import { fullLook, lookOf } from "@/lib/look";
+import { fullLook, lookOf, withImageOf } from "@/lib/look";
 import { useToast } from "@/lib/toast";
 
 /**
@@ -588,9 +589,12 @@ function RightHandForm({ agent }: { agent: Agent }) {
       >
         <DialogBody>
           <span className="rh-set__face">
-            <AgentAvatar name={agent.name} appearance={look} size="lg" />
+            <AgentAvatar name={agent.name} appearance={withImageOf(look, agent)} size="lg" />
           </span>
           <LookRows look={look} onChange={setLook} />
+          <span>
+            <AgentImageButton agent={agent} />
+          </span>
         </DialogBody>
         <DialogFooter>
           <Button onClick={() => setLooking(false)}>{t("common.cancel")}</Button>

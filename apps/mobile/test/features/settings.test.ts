@@ -107,6 +107,7 @@ describe("the workspace's settings on the phone: who opens what (the web's sub-n
       "connectors:access",
       "connectors:apps",
       "connectors:integrations",
+      "connectors:external",
       "advanced:computers",
       "advanced:storage",
       "advanced:import",
@@ -140,6 +141,9 @@ describe("the workspace's settings on the phone: who opens what (the web's sub-n
     expect(visibleSections(as("owner", all)).length).toBe(SETTINGS_SECTIONS.length);
     // Integration apps (ADR 0251): only for who manages connectors.
     expect(ids(["read", "manage_connectors"])).toContain("integrations");
+    // External agents (ADR 0281): only for who manages agents.
+    expect(ids(["read", "manage_agents"])).toContain("external");
+    expect(ids(["read", "manage_connectors"])).not.toContain("external");
     // No Geral (what the agents know of the workspace) or GIFs: those are the workspace's, for admins. Uso stays:
     // their own plans' meters, in percentages (ADR 0063).
     // The Vault and Skills are every member's (ADR 0144): their own items, and the team's shared with them.
@@ -152,6 +156,7 @@ describe("the workspace's settings on the phone: who opens what (the web's sub-n
       "vault",
       "access",
       "apps",
+      "external",
       "computers",
     ]);
     expect(ids(["read", "configure"])).toEqual(expect.arrayContaining(["general", "media", "storage"]));
@@ -201,6 +206,7 @@ describe("a personal workspace's settings on the phone (ADR 0159 §3): one short
       "skills",
       "access",
       "apps",
+      "external",
       "storage",
       "import",
       "audit",
@@ -440,10 +446,10 @@ describe("Computadores", () => {
       runnerVersion: "",
       pairedBy: null,
     });
-    expect(machineFacts(t, "pt-BR", offline, NOW)).toBe("Linux · visto há 2 h");
+    expect(machineFacts(t, "pt-BR", offline, NOW)).toBe("Linux · visto às 13:00");
     expect(seenText(t, "pt-BR", { online: false, lastSeenAt: null }, NOW)).toBe("ainda não conectou");
     expect(machineFacts(t, "pt-BR", machine({ id: "host", kind: "host", os: "linux" }), NOW)).toBe(
-      "Onde o agentes.chat está instalado, um usuário por agente.",
+      "Onde o EducUp Chat está instalado, um usuário por agente.",
     );
   });
 
@@ -667,7 +673,7 @@ test("the export's file name, as the web saves it", () => {
   expect(exportFileName(new Date("2026-10-28T12:00:00.000Z"))).toBe("agentes-chat-2026-10-28.json");
 });
 
-test("Sobre o agentes.chat in Você: on every self-hosted server, old ones too; never on agentes.chat Cloud", () => {
+test("Sobre o EducUp Chat in Você: on every self-hosted server, old ones too; never on agentes.chat Cloud", () => {
   const server = (cloud?: boolean): AuthConfig => ({
     socialProviders: { google: false, github: false },
     signupOpen: false,

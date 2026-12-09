@@ -60,14 +60,16 @@ export function AgentWho({
   agentId,
   name,
   appearance,
+  state,
 }: {
   agentId?: string;
   name: string;
   appearance?: AgentAppearance;
+  state?: AgentState;
 }) {
   return (
     <span className="ac-who" ref={markLead}>
-      <AgentAvatar agentId={agentId} size="xs" name={name} appearance={appearance} />
+      <AgentAvatar agentId={agentId} size="xs" name={name} appearance={appearance} state={state} />
       <b>{name}</b>
     </span>
   );

@@ -1,4 +1,6 @@
 import { StorageError } from "@agenteschat/adapters";
+import { escapeHtml } from "@agenteschat/client/lib/text";
+import { supportChatOf } from "@agenteschat/config";
 import {
   hostLook,
   isAgentesCloud,
@@ -7,11 +9,12 @@ import {
   requestLocale,
   ValidationError,
 } from "@agenteschat/engine";
+import { serverText } from "@agenteschat/i18n";
+import { brand } from "@agenteschat/i18n/brand";
 import { helpDocsUrl } from "@agenteschat/i18n/help";
 import { appLocale } from "@agenteschat/i18n/locale";
 import type { AgentesModule, Edition, ModuleContext } from "@agenteschat/modules";
 import { OpenAPIHono } from "@hono/zod-openapi";
-import { Scalar } from "@scalar/hono-api-reference";
 import { serveStatic } from "hono/bun";
 import { requestId } from "hono/request-id";
 import composeFile from "../../../docker-compose.yml" with { type: "text" };
@@ -54,6 +57,7 @@ import { databaseRoutes } from "./routes/app/databases";
 import { desktopRoutes } from "./routes/app/desktop";
 import { deviceWaitRoutes } from "./routes/app/device-waits";
 import { dmRoutes } from "./routes/app/dms";
+import { externalAgentRoutes, registerExternalAgentSchema } from "./routes/app/external-agents";
 import { feedbackRoutes, registerFeedbackFiles, registerFeedbackInbox } from "./routes/app/feedback";
 import { firstAgentRoutes } from "./routes/app/first-agents";
 import { gifKeyRoutes } from "./routes/app/gif-key";
@@ -85,6 +89,7 @@ import { sandboxRoutes } from "./routes/app/sandboxes";
 import { secretRoutes } from "./routes/app/secrets";
 import { skillRoutes } from "./routes/app/skills";
 import { storageRoutes } from "./routes/app/storage";
+import { supportChatRoutes } from "./routes/app/support-chat";
 import { surfaceRoutes } from "./routes/app/surfaces";
 import { teamWeekRoutes } from "./routes/app/team-week";
 import { telemetryRoutes } from "./routes/app/telemetry";
@@ -109,6 +114,7 @@ import { registerFonts } from "./routes/fonts";
 import { registerGitProxy } from "./routes/git";
 import { githubAppRoutes, registerGitHubAppWebhook } from "./routes/github-app";
 import { registerHealth } from "./routes/health";
+import { registerHelpGuide } from "./routes/help-guide";
 import { registerInstance } from "./routes/instance";
 import { registerIntegrationApi } from "./routes/integration-api";
 import { machineAppRoutes, registerMachinePublicRoutes } from "./routes/machines";
@@ -148,6 +154,7 @@ export interface AppOptions {
  * Layout:
  * - `/api/health`         health probe
  * - `/api/fonts/*`        public: the fonts live files use, their `@font-face` CSS and files (ADR 0220)
+ * - `/api/help/guide.md`  public: the help pages and the app's labels as one Markdown file, for a support assistant
  * - `/api/instance`       public: what this server is, for the phone and desktop apps choosing a server
  * - `/api/auth/*`         Better Auth (sign-up, sign-in, sessions, OAuth callbacks)
  * - `/api/app/*`          private API of the web and phone apps (cookie session + CSRF, ADR 0035)
@@ -168,7 +175,7 @@ export interface AppOptions {
  * - `/mcp`                AI apps' MCP endpoint, bearer tokens only (ADR 0119); `/.well-known/oauth-*` its discovery
  * - `/api/ws`             WebSocket (real-time)
  * - `/api/live`           WebSocket: one live file, a spreadsheet, presentation or canvas (ADR 0196)
- * - `/api/openapi.json`   OpenAPI 3.1 document; `/api/reference` interactive docs
+ * - `/api/openapi.json`   OpenAPI 3.1 document; `/api/reference` developer shortcut to the OpenAPI document
  * - `/install`            the self-host installer, `install.sh` (`curl -fsSL <server>/install | sh`)
  * - `/i/<code>`           a new computer's installer with a connect link baked in (`/i/<code>/ps` for Windows)
  * - `/migrate.sh`         runs `agentes-runner migrate` once, without installing (`/migrate.ps1` for Windows; ADR 0055)
@@ -197,6 +204,7 @@ export function createApp(options: AppOptions) {
   });
 
   registerFonts(api);
+  registerHelpGuide(api);
   registerHealth(api, {
     version,
     // agentes.chat itself runs the self-host image: its apps must still hide what only a self-hosted server has.
@@ -272,6 +280,7 @@ export function createApp(options: AppOptions) {
     api.route("/app", storageRoutes(deps));
     api.route("/app", billingRoutes(deps));
     api.route("/app", referralRoutes(deps));
+    api.route("/app", supportChatRoutes(deps));
     api.route("/app", artifactRoutes(deps));
     api.route("/app", thumbRoutes(deps));
     api.route("/app", liveRoutes(deps));
@@ -311,6 +320,8 @@ export function createApp(options: AppOptions) {
     api.route("/app", webhookAdminRoutes(deps));
     // Integration apps (ADR 0251): Settings › Integrations, and their own public API.
     api.route("/app", integrationAppRoutes(deps));
+    api.route("/app", externalAgentRoutes(deps));
+    registerExternalAgentSchema(api, deps);
     registerIntegrationApi(api, deps);
     api.route("/app", githubAppRoutes(deps));
     registerOauthRoutes(api, deps, { version, fetchDocument: options.appsFetchDocument });
@@ -370,15 +381,23 @@ export function createApp(options: AppOptions) {
   api.doc31("/openapi.json", {
     openapi: "3.1.0",
     info: {
-      title: "agentes.chat API",
+      title: `${brand.name} API`,
       version,
       description: "Workspace where people and AI agents work together.",
     },
   });
-  // The interactive explorer loads its bundle from a CDN; keep it off the production origin, where a
-  // compromised CDN would run on the session's origin. The OpenAPI document itself stays available everywhere.
+  // Keep the developer reference on the same origin, including the OpenAPI document it links to.
   if (options.services?.config.NODE_ENV !== "production") {
-    api.get("/reference", Scalar({ url: "/api/openapi.json", pageTitle: "agentes.chat API" }));
+    const title = escapeHtml(`${brand.name} API`);
+    const sourceUrl = escapeHtml(options.services?.config.SOURCE_URL ?? brand.sourceUrl);
+    api.get("/reference", (c) => {
+      const locale = requestLocale(c.req.header("accept-language")) ?? "en";
+      const label = escapeHtml(serverText(locale, "settings.about.source"));
+      c.header("vary", "accept-language", { append: true });
+      return c.html(
+        `<!doctype html><html lang="${locale}"><meta charset="utf-8"><title>${title}</title><body><h1>${title}</h1><ul><li><a href="/api/openapi.json">OpenAPI</a></li><li><a href="${sourceUrl}" target="_blank" rel="noopener noreferrer">${label}</a></li></ul></body></html>`,
+      );
+    });
   }
 
   const app = new OpenAPIHono();
@@ -429,13 +448,16 @@ export function createApp(options: AppOptions) {
   // cards), <base> is pinned to our own origin, and HSTS is sent where the instance is served over TLS. `frame-src`
   // keeps a frame on our pages from navigating itself to another site with what it holds: an agent's page has no
   // other way out (ADR 0019), and no policy inside the page can stop that. Frames are our own blobs (pages, PDFs)
-  // and the bot check.
+  // and the bot check, and the support chat's page where this server has one.
   const httpsPublicUrl = options.services?.config.PUBLIC_URL?.startsWith("https:") ?? false;
+  const supportChat = options.services && supportChatOf(options.services.config);
+  // `frame-src` is APP_CSP's last directive.
+  const csp = supportChat ? `${APP_CSP} ${supportChat.url}` : APP_CSP;
   app.use("*", async (c, next) => {
     await next();
     const h = c.res.headers;
     if (!h.has("x-frame-options")) h.set("x-frame-options", "DENY");
-    if (!h.has("content-security-policy")) h.set("content-security-policy", APP_CSP);
+    if (!h.has("content-security-policy")) h.set("content-security-policy", csp);
     // Never on a loopback address: a native server's own window opens it over http there (ADR 0265 §5).
     if (httpsPublicUrl && !h.has("strict-transport-security") && !isLoopbackHost(c.req.header("host"))) {
       h.set("strict-transport-security", "max-age=63072000");

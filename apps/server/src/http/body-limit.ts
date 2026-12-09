@@ -1,5 +1,5 @@
 import { TRACKER_LIMITS } from "@agenteschat/analytics";
-import { FEEDBACK_INBOX_BYTES } from "@agenteschat/engine";
+import { AGENT_IMAGE, FEEDBACK_INBOX_BYTES } from "@agenteschat/engine";
 import { SKILL_ZIP_BASE64_CHARS } from "@agenteschat/tokens/skills";
 import type { Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -45,6 +45,8 @@ const LIMITS: [RegExp, number][] = [
   [/\/organizations\/[^/]+\/skills\/import$/, SKILL_ZIP_BYTES],
   // A batch of notes: the web app keeps one under 8 Mi characters of JSON, and a character is up to 3 bytes on the wire.
   [/\/organizations\/[^/]+\/wiki\/import$/, 32 * MIB],
+  // An agent's own image (ADR 0282): 2 MB of picture as base64, its content type and the JSON around them.
+  [/\/organizations\/[^/]+\/agents\/[^/]+\/image$/, AGENT_IMAGE.base64Chars + 16 * KIB],
   // Another server's feedback with its pictures as base64 (ADR 0160 §13).
   [/^\/api\/feedback\/inbox$/, FEEDBACK_INBOX_BYTES],
   // Product analytics' tracker calls (ADR 0274): a view or an event, read before anyone is known.

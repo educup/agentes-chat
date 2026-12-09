@@ -1,5 +1,5 @@
 import { mentionedPerson } from "@agenteschat/client/lib/directory";
-import { everyoneWord, isEveryoneWord } from "@agenteschat/client/lib/everyone";
+import { everyoneWord, isEveryoneMention } from "@agenteschat/client/lib/everyone";
 import { linkPill, sitePill } from "@agenteschat/client/lib/link-pills";
 import { parseFileLink, parseMessageLink } from "@agenteschat/client/lib/message-links";
 import { linkSite, type TableCellRead, tableColumnKinds } from "@agenteschat/client/lib/table";
@@ -61,7 +61,7 @@ import { useRowEnv } from "./row-env";
 export function Spans({
   inline,
   channelRefs,
-  everyone = false,
+  mentionMeta,
   ink,
   mentionedAgentIds,
   mentionedUserIds,
@@ -73,7 +73,7 @@ export function Spans({
   /** The message's `mentionedUserIds`: the people they named, which decide when it named a personal or gone agent. */
   mentionedUserIds?: readonly string[];
   /** The message mentions everyone (`meta.mentionsEveryone`): its word shows in the reader's language. */
-  everyone?: boolean;
+  mentionMeta?: Record<string, unknown>;
   /** Over a solid bubble: a mention's color and plate in place of its own. */
   ink?: string | undefined;
 }) {
@@ -162,7 +162,7 @@ export function Spans({
               <MentionText
                 key={key}
                 text={s.text}
-                everyone={everyone}
+                mentionMeta={mentionMeta}
                 ink={ink}
                 ids={mentionedAgentIds}
                 people={mentionedUserIds}
@@ -186,13 +186,13 @@ export function Spans({
  */
 function MentionText({
   text,
-  everyone,
+  mentionMeta,
   ink,
   ids,
   people,
 }: {
   text: string;
-  everyone: boolean;
+  mentionMeta?: Record<string, unknown>;
   ink: string | undefined;
   /** The message's `mentionedAgentIds`. */
   ids: readonly string[] | undefined;
@@ -205,7 +205,7 @@ function MentionText({
   const { agentById, memberByHandle, agentLabel } = useRowDirectory();
   const { scheme } = useTheme();
   const handle = text.slice(1);
-  const all = everyone && isEveryoneWord(handle);
+  const all = isEveryoneMention(mentionMeta, handle);
   // The agent the message stored for this @ (a personal agent, named in its writer's namespace), else every shared
   // agent, unlisted ones too, by any handle it had: once per directory.
   const agent = mentionedAgentIn(handle, ids, agentById, agentsByHandleIn(agentById));

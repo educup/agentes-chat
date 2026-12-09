@@ -1,7 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
 import { MACHINE_PROTOCOL_VERSION } from "@agenteschat/adapters";
 import { eq, schema } from "@agenteschat/db";
-import { browser, createTestServer, pairComputer, seedOrg, signUp, type TestServer } from "./harness";
+import { provePrivacy } from "../../../packages/engine/test/personal-privacy";
+import { browser, createTestServer, joinByInvitation, pairComputer, seedOrg, signUp, type TestServer } from "./harness";
 
 let t: TestServer;
 afterEach(() => t.close());
@@ -37,7 +38,7 @@ async function start() {
       .where(eq(schema.machines.id, machineId));
     return machineId;
   };
-  return { api, pair, ...seeded };
+  return { api, owner, pair, ...seeded };
 }
 
 test("outages and move-agents over HTTP: the contract the apps read", async () => {
@@ -198,3 +199,142 @@ test("the OpenAPI document lists both routes", async () => {
   expect(Object.keys(doc.paths)).toContain("/app/organizations/{orgId}/machines/{machineId}/move-agents");
   expect(Object.keys(doc.paths)).toContain("/app/organizations/{orgId}/machines/{machineId}/queue");
 });
+
+test("the runner snapshot is only returned through the viewer-scoped read and disappears after removal", async () => {
+  const { api, pair, orgId, agentId } = await start();
+  const channel = await api("/channels", {
+    json: { name: "private-work", visibility: "private" },
+  });
+  expect(channel.status).toBe(201);
+  const { id: channelId } = (await channel.json()) as { id: string };
+  const id = await pair("Laptop", false, "203.0.113.27");
+  const lastSeenAt = "2026-11-23T22:00:00.000Z";
+  const [run] = await t.db
+    .insert(schema.agentRuns)
+    .values({
+      orgId,
+      channelId,
+      agentId,
+      threadRootId: crypto.randomUUID(),
+      triggerMessageId: crypto.randomUUID(),
+      trigger: "mention",
+      hop: 1,
+      status: "failed",
+      error: "brain_unavailable: Claude Code on Laptop is offline.",
+      transcript: { offlineComputer: { id, lastSeenAt } },
+    })
+    .returning({ id: schema.agentRuns.id });
+  if (!run) throw new Error("no run");
+
+  await t.db.insert(schema.agentRunSteps).values([
+    {
+      orgId,
+      runId: run.id,
+      seq: 0,
+      kind: "context",
+      data: { brainFallback: { from: "claude_code", code: "machine_offline", message: "Laptop was offline" } },
+    },
+    {
+      orgId,
+      runId: run.id,
+      seq: 1,
+      kind: "error",
+      data: { reason: "brain_unavailable", code: "machine_offline", message: "Laptop was offline", machineId: id },
+    },
+  ]);
+  await t.db.insert(schema.messages).values({
+    orgId,
+    channelId,
+    authorType: "agent",
+    authorAgentId: agentId,
+    agentRunId: run.id,
+    body: "Laptop was offline",
+    meta: {
+      bodyCode: "brain_unavailable",
+      bodyParams: { brain: "Claude Code", computer: "Laptop" },
+      brainUnavailable: { brain: "claude_code", code: "machine_offline", machineId: id, lastSeenAt, agentId },
+    },
+  });
+
+  const detail = await api(`/runs/${run.id}/computer-outage`);
+  expect(detail.status).toBe(200);
+  expect(await detail.json()).toEqual({ computer: { id, name: "Laptop", lastSeenAt } });
+  const summary = await api(`/runs/${run.id}`);
+  expect(summary.status).toBe(200);
+  const raw = await summary.text();
+  expect(raw).toContain('"errorCode":"run.machine_offline"');
+  expect(raw).not.toContain(id);
+  expect(raw).not.toContain(lastSeenAt);
+  expect(raw).not.toContain("Laptop");
+  expect(raw).toContain('"brainFallback":{"code":"machine_offline","from":"claude_code"}');
+
+  const outsider = browser(t);
+  const { user } = (await (await signUp(outsider, "outsider@example.com")).json()) as { user: { id: string } };
+  // This reader can list the computer, but is outside the run's private conversation.
+  await t.db.insert(schema.organizationMembers).values({ orgId, userId: user.id, role: "member" });
+  expect((await outsider(`/api/app/organizations/${orgId}/machines`)).status).toBe(200);
+  const denied = await outsider(`/api/app/organizations/${orgId}/runs/${run.id}/computer-outage`);
+  expect(denied.ok).toBe(false);
+  expect(await denied.text()).not.toContain(lastSeenAt);
+
+  await t.db.update(schema.machines).set({ deletedAt: new Date() }).where(eq(schema.machines.id, id));
+  expect(await (await api(`/runs/${run.id}/computer-outage`)).json()).toEqual({ computer: null });
+  const history = await api(`/channels/${channelId}/messages`);
+  expect(history.status).toBe(200);
+  const oldNote = await history.text();
+  expect(oldNote).toContain('"bodyCode":"brain_unavailable"');
+  expect(oldNote).not.toContain("Laptop");
+  expect(oldNote).not.toContain(id);
+  expect(oldNote).not.toContain(lastSeenAt);
+  expect(await (await api(`/runs/${run.id}`)).text()).not.toContain("Laptop");
+});
+
+provePrivacy(import.meta.path)(
+  "personal run computer details require the owner even in a shared channel",
+  async (compare) => {
+    const { api, owner, pair, orgId, channelId, agentId } = await start();
+    const admin = await joinByInvitation(t, owner, orgId, "admin@example.com", { role: "admin" });
+    const made = await api("/agents", { json: { name: "Personal", handle: "personal", scope: "personal" } });
+    expect(made.status).toBe(201);
+    const dot = (await made.json()) as { id: string };
+    const machineId = await pair("Office laptop", false, "203.0.113.43");
+    const lastSeenAt = "2026-11-23T22:00:00.000Z";
+    const [personal, shared] = await t.db
+      .insert(schema.agentRuns)
+      .values(
+        [dot.id, agentId].map((agentId) => ({
+          orgId,
+          agentId,
+          channelId,
+          threadRootId: crypto.randomUUID(),
+          triggerMessageId: crypto.randomUUID(),
+          trigger: "mention" as const,
+          hop: 1,
+          status: "failed" as const,
+          transcript: { offlineComputer: { id: machineId, lastSeenAt } },
+        })),
+      )
+      .returning({ id: schema.agentRuns.id });
+    if (!personal || !shared) throw new Error("Missing runs");
+    const path = (id: string) => `/runs/${id}/computer-outage`;
+    const other = async (id: string) => (await admin(`/api/app/organizations/${orgId}${path(id)}`)).json();
+    const ours = await (await api(path(personal.id))).json();
+    const theirs = await other(personal.id);
+    compare(ours, theirs, lastSeenAt);
+    expect(theirs).toEqual(await other(crypto.randomUUID()));
+    expect(await other(shared.id)).toEqual(ours);
+
+    // A fresh disconnect appears early only when a run the viewer can see is visibly waiting.
+    await t.db.update(schema.machines).set({ lastSeenAt: new Date() }).where(eq(schema.machines.id, machineId));
+    await t.db.update(schema.agents).set({ brain: "claude_code", machineId }).where(eq(schema.agents.id, agentId));
+    await t.db
+      .update(schema.agentRuns)
+      .set({ status: "waiting_input", waitingMachineId: machineId })
+      .where(eq(schema.agentRuns.id, personal.id));
+    const ownOutages = (await (await api("/machines/outages")).json()) as { outages: unknown };
+    const otherOutages = (await (await admin(`/api/app/organizations/${orgId}/machines/outages`)).json()) as {
+      outages: unknown;
+    };
+    compare(ownOutages.outages, otherOutages.outages, machineId);
+  },
+);

@@ -641,31 +641,31 @@ export async function cheapModelForOrg(db: Database, orgId: string, perProvider:
   return perProvider.anthropic ?? "claude-haiku-5-5";
 }
 
-/**
- * The provider of an organization's own model calls: its default key's, else
- * its newest key's, else Anthropic (the platform key). Also the line an agent
- * on "Automático" without a key of its own picks from. Cached with the org's
- * default keys (`invalidateDefaults` drops both on any key or settings change).
- */
-export async function orgModelProvider(db: Executor, orgId: string): Promise<string> {
-  return (await caches.credentials.getOrLoad(`${orgId}:default:@provider`, async () => {
+/** The workspace's default or newest key eligible for automatic models and system tasks. */
+export async function orgModelKey(db: Executor, orgId: string) {
+  return (await caches.credentials.getOrLoad(`${orgId}:default:@model-key`, async () => {
+    const { id, provider, revokedAt } = schema.providerCredentials;
+    // Skip Vercel's keys even when old settings already name one. Its defaults are phase 2b (ADR 0285).
+    const eligible = and(isNull(revokedAt), ne(provider, "vercel"));
     const [settings] = await db
-      .select({ provider: schema.providerCredentials.provider })
+      .select({ id, provider })
       .from(organizationSettings)
-      .innerJoin(
-        schema.providerCredentials,
-        eq(schema.providerCredentials.id, organizationSettings.defaultCredentialId),
-      )
-      .where(and(eq(organizationSettings.orgId, orgId), isNull(schema.providerCredentials.revokedAt)));
-    if (settings?.provider) return settings.provider;
+      .innerJoin(schema.providerCredentials, eq(id, organizationSettings.defaultCredentialId))
+      .where(and(eq(organizationSettings.orgId, orgId), eligible));
+    if (settings) return settings;
     const [newest] = await db
-      .select({ provider: schema.providerCredentials.provider })
+      .select({ id, provider })
       .from(schema.providerCredentials)
-      .where(and(eq(schema.providerCredentials.orgId, orgId), isNull(schema.providerCredentials.revokedAt)))
+      .where(and(eq(schema.providerCredentials.orgId, orgId), eligible))
       .orderBy(desc(schema.providerCredentials.createdAt))
       .limit(1);
-    return newest?.provider ?? "anthropic";
-  })) as string;
+    return newest ?? null;
+  })) as { id: string; provider: string } | null;
+}
+
+/** The organization's automatic model provider, falling back to the Anthropic platform line. */
+export async function orgModelProvider(db: Executor, orgId: string): Promise<string> {
+  return (await orgModelKey(db, orgId))?.provider ?? "anthropic";
 }
 
 /** What each step of the chain can use for an organization now, for `ai-status` (the chain runs only on a message). */
@@ -880,6 +880,8 @@ export async function routeMessage(
         isNull(agents.archivedAt),
         // Held (`standing.ts`): the others answer instead.
         isNull(agents.operatorHoldAt),
+        // An external agent (ADR 0281) is woken by a mention, a DM or a reply in its thread, never picked.
+        eq(agents.external, false),
         // Never a personal agent (ADR 0283 §4): it is woken by its owner addressing it, nothing else.
         eq(agents.scope, "workspace"),
         // The channel's agents that reply by themselves, and for a person's message the right hand, which is in no

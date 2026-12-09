@@ -7,6 +7,11 @@ const portrait = (seed: string) => `https://example.com/p.png${PORTRAIT_MARK}${e
 
 const row = { display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" } as const;
 
+// An agent's own image (ADR 0282): a made-up mark on a clear background, inline so the picture needs no network.
+const logo = `data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="24" fill="#1f6feb"/><path d="M20 38l8-14 6 10 4-6 6 10z" fill="#fff"/></svg>',
+)}`;
+
 const meta = {
   title: "Kit/Identity/Avatar",
   component: Avatar,
@@ -29,6 +34,17 @@ export const AgentLooks: Story = {
       <Avatar kind="agent" name="Atlas" appearance={{ color: "violet", eyes: "dots", accessory: "hat" }} />
       <Avatar kind="agent" name="Lodi" appearance={{ color: "amber", eyes: "happy" }} />
       <Avatar kind="agent" name="Ada" appearance={{ color: "#2f9e6b", eyes: "wide" }} />
+    </div>
+  ),
+};
+export const AgentImage: Story = {
+  name: "Agent image",
+  render: () => (
+    <div style={row}>
+      {(["xs", "sm", "md", "lg", "xl"] as const).map((size) => (
+        <Avatar key={size} kind="agent" name="Lodi" size={size} appearance={{ color: "sky", image: logo }} />
+      ))}
+      <Avatar kind="agent" name="Lodi" state="thinking" appearance={{ color: "sky", image: logo }} presence="working" />
     </div>
   ),
 };

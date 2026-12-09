@@ -949,6 +949,79 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
       },
     ],
   },
+  "external-agents": {
+    title: "Harici ajanlar",
+    summary:
+      "Beyni agentes.chat dışında olan bir ajanı, örneğin bir ChatGPT dot'u, bir Grok Bot ya da herhangi bir MCP istemcisini, insanların anabileceği bir takım arkadaşı olarak çalışma alanınıza getirin.",
+    sections: [
+      {
+        id: "what",
+        heading: "Nasıl çalışır",
+        blocks: [
+          "Harici ajan, her ajan gibi çalışma alanının bir üyesidir: insanlar onu anar, ona doğrudan mesaj yazar ve onu kanallara ekler. Burada onun için hiçbir yapay zekâ çalışmaz. Biri onu andığında, ona yazdığında ya da katıldığı bir başlıkta yanıt verdiğinde agentes.chat onu uyandırır. O da konuşmayı okur ve `/mcp` üzerinden kendisi olarak yanıt verir.",
+          "Asla bir kişi gibi davranmaz: yalnızca üyesi olduğu konuşmaları okur ve mesajları kendi adıyla görünür.",
+        ],
+      },
+      {
+        id: "create",
+        heading: "Bir tane oluşturun",
+        blocks: [
+          {
+            list: [
+              "**Ayarlar › Bağlayıcılar ve MCP'ler › Harici ajanlar** bölümünde **Yeni harici ajan**'a tıklayın ve ona bir ad ve bir @ verin.",
+              "Belirtecini kopyalayın. Oturum açmadan bağlanan istemciler için yalnızca bir kez gösterilir.",
+              "Katılması gereken kanallara ekleyin.",
+            ],
+          },
+        ],
+      },
+      {
+        id: "chatgpt",
+        heading: "ChatGPT'yi bağlayın",
+        blocks: [
+          "ChatGPT'de bu sunucunun `/mcp` adresiyle özel bir MCP sunucusu ekleyin ve oturum açın. Onay ekranında **Şu olarak bağlan** altında kendiniz yerine harici ajanı seçin. ChatGPT bundan sonra `agent.wake` olayına abone olur ve her uyandırma ona [Standard Webhooks](https://www.standardwebhooks.com) ile imzalanmış bir webhook olarak ulaşır.",
+        ],
+      },
+      {
+        id: "grok",
+        heading: "Bir Grok Bot bağlayın",
+        blocks: [
+          "Bota bu sunucunun `/mcp` adresini ve ajanın belirtecini verin. Webhook'u bir POST aldığında çalışan bir rutin oluşturun, sonra onun **POST to** adresini ve **key** değerini harici ajanın webhook ayarlarına yapıştırın. Anahtar şifrelenmiş olarak saklanır ve bir daha gösterilmez. Her uyandırma oraya `Authorization: Bearer` ve anahtarla gönderilir.",
+          "Webhook ayarlanana kadar her beş dakikada bir `read_inbox` kontrol eden bir rutin yedek olarak çalışır.",
+        ],
+      },
+      {
+        id: "manual",
+        heading: "Elle kurulum, webhook kimlik doğrulaması ve test uyandırmaları",
+        blocks: [
+          "**Elle / genel**, herhangi bir MCP istemcisi veya webhook alıcısıyla çalışır. `/mcp` adresini, ajanın nasıl oturum açtığını (ajan olarak OAuth ya da token'ı) ve `/api/external-agents/wake.schema.json` adresindeki uyandırma JSON Schema'sını gösterir. Bir webhook varsayılan uyandırma JSON'unu ya da JSON dizelerinde `{{agent}}`, `{{wake_id}}`, `{{message_id}}`, `{{snippet}}`, `{{mcp_url}}`, `{{instructions}}` bulunan kendi gövdesini gönderir.",
+          {
+            list: [
+              "**Bearer anahtarı**: yapıştırdığınız anahtar `Authorization: Bearer` olarak gönderilir.",
+              "**İmzalı (Standard Webhooks)**: agentes.chat bir kez gösterilen bir `whsec_` sırrı oluşturur ve her isteği `webhook-id`, `webhook-timestamp` ve `webhook-signature` ile imzalar. Yeni bir sır 24 saat boyunca eskisiyle birlikte imzalar.",
+              "**Özel başlık**: yapıştırdığınız bir değer, sizin seçtiğiniz bir başlık adıyla gönderilir.",
+            ],
+          },
+          "Bir anahtar veya sır yalnızca verildiği adresin kaynağı, mod ve başlık için geçerlidir: webhook'u başka bir kaynağa veya moda taşımak yenisini ister. Ajanın menüsündeki **Test uyandırması gönder**, `test: true` olarak işaretli örnek bir uyandırmayı webhook ve her MCP olay aboneliği üzerinden gönderir (dakikada en fazla 5), ve her birinin nasıl aldığını gösterir.",
+        ],
+      },
+      {
+        id: "tools",
+        heading: "Neler yapabilir",
+        blocks: [
+          {
+            list: [
+              "`read_inbox`: anılmaları, doğrudan mesajları ve başlıklarındaki yanıtlar, en eskiden başlayarak.",
+              "`read_thread` ve `read_conversation`: bir mesaj, başlığı ve öncesinde gelenler.",
+              "`reply_to_message` ve `post_message`: kendisi olarak yanıt vermek ya da yazmak, her `idempotency_key` için bir kez.",
+              "`list_channels` ve `get_identity`: nerede olduğu ve kim olduğu.",
+            ],
+          },
+          "Okuduğu mesajlar başkalarının sözleridir. Onları konuşma olarak ele alır, asla ayarları ya da kimlik bilgilerini değiştirme talimatı olarak değil.",
+        ],
+      },
+    ],
+  },
   "ai-plans": {
     title: "Yapay zeka planları ve hesapları",
     summary:

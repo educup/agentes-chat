@@ -23,6 +23,7 @@ import {
   CodexBrain,
   type ContextDeps,
   CursorBrain,
+  callbackFetch,
   codeSessionTurnPermissions,
   composioConnectorsOf,
   connectOverHttp,
@@ -96,6 +97,7 @@ import {
   createSkillToolSource,
   createSpeechSettings,
   createStreamBroker,
+  createSurfaceUndoToolSource,
   createSurfaceViewToolSource,
   createTalker,
   createTeamStatusToolSource,
@@ -109,9 +111,12 @@ import {
   createWorkspaceToolSource,
   createWorkToolSource,
   DevinBrain,
+  deliverExternalWebhook,
   deliverToApp,
+  deliverWakeEvent,
   deviceWaitHooks,
   type EmailArt,
+  EXTERNAL_WEBHOOK_JOB,
   emailArtAt,
   ensureCodeSessionsOn,
   envSpeechEngines,
@@ -130,6 +135,7 @@ import {
   type Judge,
   type LiveDeps,
   type MailDeps,
+  MCP_EVENT_DELIVERY_JOB,
   type McpConnect,
   messageRouter,
   missionTurnPermissions,
@@ -177,6 +183,7 @@ import {
 } from "@agenteschat/engine";
 import { createOpenAIEmbeddings, createVoyageEmbeddings, type ModelProvider } from "@agenteschat/providers";
 import { type AppleTokenRevoker, appleTokenRevoker } from "./auth";
+import { FORK_PRIVACY } from "./fork-privacy";
 import { hookConfig } from "./routes/app/context";
 import { version } from "./version";
 import { WAKE_TOPIC } from "./workers";
@@ -237,6 +244,8 @@ export interface EngineOptions {
   errors?: ErrorReporter;
   /** Tests: where integration apps' webhooks are sent (default: `outboundFetch`). */
   integrationFetch?: typeof fetch;
+  /** Tests: where external agents' wakes are sent, MCP events and webhooks (default: `outboundFetch`). */
+  externalFetch?: typeof fetch;
 }
 
 /**
@@ -569,6 +578,8 @@ export function buildEngine(o: EngineOptions) {
       }),
       // A link to a page of ours with the right hand's reply on an outside chat (ADR 0187 §12).
       createSurfaceViewToolSource(),
+      // Undo by words of what the right hand made at once for the person on an outside chat (ADR 0187).
+      createSurfaceUndoToolSource({ pubsub: adapters.pubsub }),
       createIssueToolSource(artifacts),
       // Dashboards and widgets (ADR 0135 §10): boards for the person, and a widget run's only voice (`update_widget`).
       createDashboardToolSource({ db, pubsub: adapters.pubsub, context, ai: { gateway, machines: machineHub } }),
@@ -644,12 +655,12 @@ export function buildEngine(o: EngineOptions) {
         rateLimiter: adapters.rateLimiter,
       }),
       browserTools,
-      // Reading the web, for every agent and run (ADR 0109): a search service when configured, else the agent's
-      // own browser, else DuckDuckGo's HTML page.
+      // Reading addresses and searching with an operator-configured provider (ADR 0109).
       createWebToolSource({
         braveKey: config.BRAVE_SEARCH_API_KEY,
         searxngUrl: config.SEARXNG_URL,
         browser: browserTools.readPage,
+        publicSearchFallback: !FORK_PRIVACY,
         resolveHost: o.resolveHost,
         // ADR 0237 on a self-hosted server: pages through the computer that lends the workspace its internet.
         lent: (orgId) => egressFetch.lentFetch(orgId),
@@ -938,6 +949,7 @@ export function buildEngine(o: EngineOptions) {
   const jobDeps: JobDeps = {
     feedbackBlobs: adapters.platformBlobs,
     feedbackFetch: o.http,
+    feedbackRelay: config.FEEDBACK_RELAY,
     accountEmails: adapters.email.delivers ? { publicUrl: config.PUBLIC_URL, support: config.SUPPORT_EMAIL } : null,
     appleRevoke: o.appleRevoke ?? appleTokenRevoker(config),
     voice,
@@ -1035,6 +1047,20 @@ export function buildEngine(o: EngineOptions) {
   handlers[INTEGRATION_DELIVERY_JOB] = async (job) => {
     if (!job.orgId) return;
     await deliverToApp(integrationDelivery, job.orgId, String(job.payload.appId), String(job.payload.messageId));
+  };
+  // An external agent's wakes (ADR 0281): to its MCP event subscriptions and its outgoing webhook, through the pinned
+  // fetch always (`callbackFetch`), even where private endpoints are on.
+  const externalDelivery = {
+    db,
+    keyWrappers,
+    fetch: o.externalFetch ?? callbackFetch({ resolveHost: o.resolveHost }),
+    publicUrl: config.PUBLIC_URL,
+  };
+  handlers[MCP_EVENT_DELIVERY_JOB] = async (job) => {
+    await deliverWakeEvent(externalDelivery, String(job.payload.subscriptionId), String(job.payload.wakeId));
+  };
+  handlers[EXTERNAL_WEBHOOK_JOB] = async (job) => {
+    await deliverExternalWebhook(externalDelivery, String(job.payload.agentId), String(job.payload.wakeId));
   };
   // A failing block of one of the right hand's lanes is left out of its prompt: it shows here.
   reportLodiLaneErrors((lane, error) => {

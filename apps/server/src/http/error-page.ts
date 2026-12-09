@@ -1,9 +1,10 @@
 import { requestLocale } from "@agenteschat/engine";
 import { serverText } from "@agenteschat/i18n";
+import { brand } from "@agenteschat/i18n/brand";
 import { type AppLocale, appLocale } from "@agenteschat/i18n/locale";
+import { vilinSvg } from "@agenteschat/i18n/vilin";
 import { dark, light, type ThemeColors } from "@agenteschat/tokens";
 import { filePath } from "@agenteschat/tokens/message-links";
-import { bodyPath, bodySvg, eyeShapes } from "@agenteschat/ui/agent/engine";
 import type { Context, MiddlewareHandler } from "hono";
 import { signInPage } from "../routes/app/context";
 
@@ -47,15 +48,7 @@ export function pageLocale(c: Context): AppLocale {
 const escapeHtml = (s: string) =>
   s.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch] ?? ch);
 
-const BODY = bodyPath(2, 2, 28);
-const EYES = eyeShapes("round")
-  .map((e) => {
-    const [x, y, w, h] = [2 + e.x * 28, 2 + e.y * 28, e.w * 28, e.h * 28];
-    return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${w / 2}"/>`;
-  })
-  .join("");
-/** The app's logo (`Logo` in packages/ui): the agent mark in the sky's dither and its white eyes, then the word. */
-const LOGO = `<span class="logo" role="img" aria-label="agentes"><svg viewBox="0 0 32 32" aria-hidden="true"><defs><clipPath id="m"><path d="${BODY}"/></clipPath></defs><path class="body" d="${BODY}"/><image href="data:image/svg+xml,${encodeURIComponent(bodySvg("sky", 12))}" x="2" y="2" width="28" height="28" preserveAspectRatio="none" clip-path="url(#m)"/><g fill="#fff">${EYES}</g></svg><span aria-hidden="true">agentes</span></span>`;
+const LOGO = `<span class="logo">${vilinSvg.replace("<svg ", '<svg aria-hidden="true" ')}${escapeHtml(brand.name)}</span>`;
 
 const vars = (t: ThemeColors) =>
   `--bg:${t.bg};--raised:${t.raised};--ink:${t.ink};--muted:${t.muted};--faint:${t.faint};--line:${t.line};--agent:${t.agent};--agent2:${t.agent2};--agent-soft:${t.agentSoft}`;
@@ -130,7 +123,7 @@ export function errorPageHtml({ cause, locale, action, errorId }: ErrorPageInput
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
-<title>${title}</title>
+<title>${title} · ${escapeHtml(brand.name)}</title>
 <style>${CSS}</style>
 </head>
 <body>

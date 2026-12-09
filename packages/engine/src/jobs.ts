@@ -12,8 +12,10 @@ import type {
 } from "@agenteschat/adapters";
 import { and, count, eq, inArray, isNull, ne, queryTrace, schema, sql } from "@agenteschat/db";
 import { ACCOUNT_CONTACT_JOB, saveAccountContact } from "./account-contacts";
+import { AGENT_IMAGES_CLEAN_JOB, cleanAgentImages } from "./agent-image";
 import { AGENT_MEDIA_JOB, enqueueAgentMedia, maybeSendAgentMedia } from "./agent-media";
 import { AGENT_QUALITY_JOB, measureAgentQuality } from "./agent-quality";
+import { currentHandles } from "./agents";
 import { ACCOUNT_OPENED_JOB } from "./ai-accounts/serves";
 import { aiConnectIntent, type ConnectIntent } from "./ai-intent";
 import { orgHasAi } from "./ai-status";
@@ -29,7 +31,7 @@ import { typingLogFor } from "./burst";
 import { CHANNEL_DELETE_JOB, purgeChannel } from "./channel-deletion";
 import { announceJoins, CHANNEL_JOINED_JOB } from "./channel-joins";
 import { tellChannelLead } from "./channel-lead";
-import { COMPUTER_DOWN_JOB, noticeComputerDown } from "./computer-down";
+import { COMPUTER_BACK_JOB, COMPUTER_DOWN_JOB, deliverComputerBack, noticeComputerDown } from "./computer-down";
 import { crowdedAgents, publishQueueChanged } from "./computer-queue";
 import { forgetComposioAccount } from "./connectors/composio";
 import { CONNECTOR_FORGET_JOB, type ConnectorDeps } from "./connectors/connections";
@@ -72,6 +74,7 @@ import {
 import { forgetCodeEmail } from "./email-codes";
 import { type DecidedBy, publishAgentsChanged, publishListChanged, publishRouted } from "./events";
 import { executeRun, type RunExecutorDeps } from "./executor";
+import { handOffExternalRun, wakeExternalInThread } from "./external-agents/wakes";
 import {
   FEEDBACK_FILE_PURGE_JOB,
   FEEDBACK_JOB,
@@ -109,6 +112,7 @@ import {
 } from "./machine-tasks";
 import { WAKE_OVERDUE_JOB, wakeOverdue } from "./machine-wake";
 import { isMediaAfterReply, isMediaOnly } from "./media";
+import { mentionTokens } from "./mention-tokens";
 import { getMessage, type Message, referencedOf } from "./messages";
 import { checkMissionDone } from "./mission-delivery";
 import { onMissionTaskEnded, syncMissionFiles } from "./mission-sync";
@@ -145,6 +149,7 @@ import {
 } from "./router";
 import { createJevRouterStrategy, routeChain } from "./router-jev";
 import { createPlanRouterStrategy } from "./router-plan";
+import { CHAT_ROUTINE_JOB, handleChatEvent } from "./routine-chat";
 import { executeRoutineRun } from "./routines";
 import { type AgentRun, NO_AI } from "./runs";
 import type { SandboxDeps } from "./sandbox";
@@ -213,6 +218,8 @@ export interface JobDeps extends RunExecutorDeps {
   feedbackBlobs?: BlobStore;
   /** How a feedback reaches the agentes.chat team's inbox (ADR 0160 §13); the network's own by default. */
   feedbackFetch?: typeof fetch;
+  /** False also stops inbox jobs queued before feedback relay was disabled. */
+  feedbackRelay?: boolean;
   /** Where emails get their pictures (`emailArtFor`); absent: from each link's own server. */
   emailArt?: EmailArt;
   /** Push to the phone app (job `push.send`); absent = push off. */
@@ -318,7 +325,7 @@ export function messageRouter(deps: JobDeps): RouterDeps | null {
                 await deps.gateway.recordExternalUsage({
                   orgId: u.orgId,
                   kind: "router",
-                  provider: "typesafe",
+                  provider: u.provider,
                   model: u.model,
                   requestedModel: "route",
                   inputTokens: u.inputTokens,
@@ -418,10 +425,21 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
         answeredBy(message),
       ]);
       try {
+        const tokens = mentionTokens(message.body);
+        const written = [...new Set(tokens.map((token) => token.handle))];
+        const current = await currentHandles(deps.db, message.orgId, written);
+        // The message already selected the target IDs. Resolve the spelling once, then attach offsets to those IDs.
+        const idsByHandle = new Map(others.map((target) => [target.handle, target.id]));
+        const idsBySpelling = new Map(written.map((handle, i) => [handle, idsByHandle.get(current[i] ?? handle)]));
+        const mentions = tokens.flatMap((token) => {
+          const agentId = idsBySpelling.get(token.handle);
+          return agentId ? [{ agentId, at: token.at }] : [];
+        });
         const out = await mentionNeedsNothing(judge, {
           orgId: message.orgId,
           agentId: message.authorAgentId,
           body: message.body,
+          mentions,
           author: author ? `@${author.handle}` : "agent",
           answering,
           targets: others.map((t) => ({ agentId: t.id, handle: t.handle, name: t.name, role: t.role || null })),
@@ -604,6 +622,18 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
     };
   }
 
+  /**
+   * In a live mission's thread only its owner and deciders make an agent work (the router, and an external agent's
+   * thread wake, ADR 0281, included); an integration app is neither (ADR 0251). True: this message is read-only there.
+   */
+  async function readOnlyInMission(message: Message) {
+    if (!message.threadId || !(message.authorUserId || message.authorType === "app")) return false;
+    const mission = await missionOfThread(deps.db, message.orgId, message.threadId);
+    if (!mission || !["proposed", "active", "paused", "awaiting_close"].includes(mission.status)) return false;
+    const role = message.authorUserId ? await missionRole(deps.db, mission, message.authorUserId) : "none";
+    return role !== "owner" && role !== "decide";
+  }
+
   const missions: MissionDeps = {
     db: deps.db,
     pubsub: deps.pubsub,
@@ -648,15 +678,7 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
     // time once its worktree was ready (`codeAgentSql`) or gets it when the worktree becomes ready; never the router's.
     if (where?.kind === "code") return;
     if (!routing) return routed("none", [], []);
-    // In a mission's thread only its owner and deciders make the agent work (the router included); an integration
-    // app is neither (ADR 0251).
-    if (message.threadId && (message.authorUserId || message.authorType === "app")) {
-      const mission = await missionOfThread(deps.db, message.orgId, message.threadId);
-      if (mission && ["proposed", "active", "paused", "awaiting_close"].includes(mission.status)) {
-        const role = message.authorUserId ? await missionRole(deps.db, mission, message.authorUserId) : "none";
-        if (role !== "owner" && role !== "decide") return routed("none", [], [], "mission_read_only");
-      }
-    }
+    if (await readOnlyInMission(message)) return routed("none", [], [], "mission_read_only");
     const res = await routeMessage(routing, input, released ? { ...released, forSomeoneElse: true } : {});
     // Continued: the person's next message carries the decision, and its receipt.
     if (res.skipped === "already_routed" || res.skipped === "continued") return;
@@ -711,6 +733,10 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
       if (isMediaAfterReply(message.meta) || isMediaOnly(message)) return;
       // A routine's trigger: its background run is already started; nobody else is routed (routines.ts).
       if (message.meta.background) return;
+      // A reply in a thread an external agent takes part in wakes it (ADR 0281); the router never picks one. In a
+      // mission's thread only who may make its agents work wakes it, as for every agent.
+      if (!message.meta.missionSuggestion && !(await readOnlyInMission(message)))
+        await wakeExternalInThread(deps.db, message);
       const routed = (
         strategy: "mention" | "dm" | "router" | "none",
         seenBy: string[],
@@ -889,6 +915,8 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
       await routePersonMessage(message, await getChannelCached(deps.db, message.orgId, message.channelId), { except });
     },
     "agent_run.execute": async (job, ctx) => {
+      // An external agent (ADR 0281) thinks outside: its run hands off to a wake at once, no model call.
+      if (await handOffExternalRun({ db: deps.db, pubsub: deps.pubsub }, String(job.payload.runId))) return;
       // Counted per run (statements per stage go into the run profile).
       const wait = typeof job.payload.wait === "string" ? job.payload.wait : undefined;
       // It went to the front of its computer's line (`frontOfLine`): told here, once its move is committed.
@@ -1098,6 +1126,11 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
       if (!deps.storage) throw new PermanentJobError("no storage configured");
       await purgeUserFiles(deps.storage, String(job.payload.userId));
     },
+    // The files an agent's look no longer names (ADR 0282): the image it replaced or removed, a deleted agent's.
+    [AGENT_IMAGES_CLEAN_JOB]: async (job) => {
+      if (!deps.storage) throw new PermanentJobError("no storage configured");
+      await cleanAgentImages({ db: deps.db, blobs: deps.storage.platform }, orgOf(job), String(job.payload.agentId));
+    },
     // A deleted channel's contents (`purgeChannel`): a no-op for one that isn't deleted.
     [CHANNEL_DELETE_JOB]: async (job) => {
       await purgeChannel(
@@ -1179,6 +1212,7 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
     },
     [FEEDBACK_JOB]: async (job) => {
       if (isFeedbackRelay((job.payload.feedback as Feedback | undefined)?.to)) {
+        if (deps.feedbackRelay === false) throw new PermanentJobError("feedback relay is disabled");
         await relayQueuedFeedback(deps.feedbackFetch ?? fetch, job.payload, deps.feedbackBlobs);
         return;
       }
@@ -1288,7 +1322,19 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
     // A computer still away a while after its socket closed: who configures the workspace hears it (ADR 0241).
     [COMPUTER_DOWN_JOB]: async (job) => {
       // A job queued with `stage: "email"` before computer notices stopped mailing is one more "down" check.
-      await noticeComputerDown({ db: deps.db, pubsub: deps.pubsub }, String(job.payload.machineId));
+      const machineId = String(job.payload.machineId);
+      const grace = await noticeComputerDown({ db: deps.db, pubsub: deps.pubsub }, machineId);
+      if (grace && job.orgId)
+        await enqueue(deps.db, {
+          orgId: job.orgId,
+          kind: COMPUTER_DOWN_JOB,
+          payload: { machineId },
+          runAt: grace,
+          dedupeKey: `${COMPUTER_DOWN_JOB}:${machineId}:grace:${grace.getTime()}`,
+        });
+    },
+    [COMPUTER_BACK_JOB]: async (job) => {
+      await deliverComputerBack({ db: deps.db, pubsub: deps.pubsub }, job.payload);
     },
     // A computer in standby wanted awake a grace ago: still asleep, people see it down (ADR 0161).
     [WAKE_OVERDUE_JOB]: async (job) => {
@@ -1437,6 +1483,10 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
     // What happened on GitHub to an item an agent worked on, or naming the app (ADR 0156).
     [GITHUB_EVENT_JOB]: async (job) => {
       await handleGitHubAppEvent({ db: deps.db, pubsub: deps.pubsub }, orgOf(job), job.payload.event as GitHubAppEvent);
+    },
+    // A message or a reaction in a channel some routine listens to (ADR 0284).
+    [CHAT_ROUTINE_JOB]: async (job) => {
+      await handleChatEvent(deps.db, orgOf(job), job.payload);
     },
     // A pull request event for the workspace's GitHub routines, from a webhook or the poller.
     [GITHUB_ROUTINE_JOB]: async (job) => {

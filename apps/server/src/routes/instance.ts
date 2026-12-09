@@ -8,11 +8,12 @@ import type { AppDeps } from "./app/context";
 /**
  * The app API contract this server speaks and the oldest one it still serves. Raise `API` when the phone or
  * desktop app needs something new from the server; raise `MIN_API` only when older apps can no longer work
- * with it, since they then ask to be updated.
+ * with it, since they then ask to be updated. 2: agents' own images (ADR 0282), which an app offers only where the
+ * server takes them.
  */
 // 3: personal agents (ADR 0283 §11, `PERSONAL_AGENTS_API`): an app that speaks it sends `personal=1` on the agent list
 // and renders a personal agent from the ids a message stores; older ones get only their own personal agents. 2 is the
-// external agents' contract (ADR 0281), where that lands.
+// external agents' contract (ADR 0281).
 export const PERSONAL_AGENTS_API = 3;
 const API = PERSONAL_AGENTS_API;
 const MIN_API = 1;

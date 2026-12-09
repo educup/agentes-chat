@@ -50,6 +50,9 @@
   "common.cancel": {
     "value": "Cancel"
   },
+  "common.edit": {
+    "value": "Edit"
+  },
   "common.save": {
     "value": "Save"
   },
@@ -3207,6 +3210,24 @@
   "onboarding.import.trimmed": {
     "value": "Cut to fit: {{fields}}."
   },
+  "onboarding.import.imageLeftOut": {
+    "value": "The image didn't come in: the agent keeps its drawing."
+  },
+  "onboarding.import.imageRetry": {
+    "value": "Its image didn't come in this time: trying again brings it."
+  },
+  "onboarding.import.picturesLeft.too_large": {
+    "value": "Images too large to come along, so these agents keep their drawing: {{names}}."
+  },
+  "onboarding.import.picturesLeft.missing": {
+    "value": "Images whose file is gone, so these agents keep their drawing: {{names}}."
+  },
+  "onboarding.import.picturesLeft.unreadable": {
+    "value": "Images that couldn't be read, so these agents keep their drawing: {{names}}."
+  },
+  "onboarding.import.sizeLeft": {
+    "value": "Left out so the file fits an import: {{list}}."
+  },
   "onboarding.import.fields.name": {
     "value": "name"
   },
@@ -3725,6 +3746,12 @@
   },
   "onboarding.import.report.partial": {
     "value": "{{done}} of {{total}} arrived"
+  },
+  "onboarding.import.report.imagesRetry": {
+    "value": {
+      "one": "{{count}} image didn't come in this time: importing the same file again brings it.",
+      "other": "{{count}} images didn't come in this time: importing the same file again brings them."
+    }
   },
   "onboarding.import.report.kinds.agent": {
     "value": {
@@ -4951,6 +4978,9 @@
   "onboarding.member.laterShort": {
     "value": "Not now"
   },
+  "desktopNotice.issue_assigned": {
+    "value": "A task was assigned to you"
+  },
   "desktopNotice.mention": {
     "value": "You were mentioned"
   },
@@ -5706,6 +5736,12 @@
   },
   "rightHandApprovals.card.undoSettings": {
     "value": "Undo puts the settings back. It lasts until {{until}}."
+  },
+  "noticePrefs.mentionsAndRequestsOnly": {
+    "value": "Only mentions and requests"
+  },
+  "noticePrefs.mentionsAndRequestsHelp": {
+    "value": "Direct messages from people alert you only if they @mention you. Agent questions and approvals still alert you."
   },
   "noticePrefs.whereTitle": {
     "value": "Where they arrive"
@@ -7705,6 +7741,9 @@
   "channel.dropFileNote": {
     "value": "Files stay in this conversation’s draft until you send them."
   },
+  "channel.draftFilesFull": {
+    "value": "Attachment limit reached for this tab. Send or remove some draft attachments, or wait for uploads to finish."
+  },
   "channel.tooManyFiles": {
     "value": "Up to {{max}} files per message."
   },
@@ -8218,8 +8257,38 @@
   "receipts.status.reacted": {
     "value": "Reacted"
   },
-  "receipts.failedShort": {
-    "value": "Couldn't answer"
+  "receipts.failedWho": {
+    "value": "{{agent}} couldn't answer"
+  },
+  "receipts.failedWhy": {
+    "value": "{{agent}} couldn't answer:"
+  },
+  "receipts.refusedWhy": {
+    "value": "{{agent}} didn't answer:"
+  },
+  "receipts.why.provider_model_unavailable": {
+    "value": "model unavailable at {{provider}}"
+  },
+  "receipts.why.model_unlisted": {
+    "value": "OpenRouter no longer offers {{model}}"
+  },
+  "receipts.why.empty_reply": {
+    "value": "the AI ended without writing a reply"
+  },
+  "receipts.why.empty_reply_limit": {
+    "value": "the AI hit its output limit before replying"
+  },
+  "receipts.why.account_missing": {
+    "value": "the chosen account isn't on the computer anymore"
+  },
+  "receipts.why.provider_no_credit": {
+    "value": "no credit left at {{provider}}"
+  },
+  "receipts.why.provider_invalid_key": {
+    "value": "key refused by {{provider}}"
+  },
+  "receipts.why.credential_unreadable": {
+    "value": "the saved key can't be opened"
   },
   "receipts.popoverTitle": {
     "value": "Agents"
@@ -8920,11 +8989,23 @@
   "rightHand.open.open": {
     "value": "Open"
   },
-  "rightHand.open.web": {
-    "value": "Open on the website"
-  },
   "rightHand.open.notAllowed": {
     "value": "You don't have access to this screen"
+  },
+  "rightHand.open.screen": {
+    "value": "Open “{{screen}}”"
+  },
+  "rightHand.open.screenWeb": {
+    "value": "Open “{{screen}}” on the website"
+  },
+  "rightHand.open.agent": {
+    "value": "Open {{name}}'s page"
+  },
+  "rightHand.open.channel": {
+    "value": "Open #{{channel}}"
+  },
+  "rightHand.open.suggests": {
+    "value": "{{agent}} suggests you open this screen."
   },
   "rightHand.action.title": {
     "value": "Change in the workspace"
@@ -14124,6 +14205,9 @@
   "approval.outcomeRefusedCoveringYou": {
     "value": "Refused by {{name}}, covering for you"
   },
+  "approval.outcomeViaApp": {
+    "value": "{{outcome}} through {{app}}"
+  },
   "approval.refusedByYou": {
     "value": "Refused by you · {{when}}"
   },
@@ -16041,6 +16125,9 @@
   "agentPage.work.brain.efforts.max": {
     "value": "Maximum"
   },
+  "agentPage.work.brain.efforts.ultra": {
+    "value": "Ultra"
+  },
   "agentPage.work.brain.effortsLower.auto": {
     "value": "automatic"
   },
@@ -16058,6 +16145,9 @@
   },
   "agentPage.work.brain.effortsLower.max": {
     "value": "maximum"
+  },
+  "agentPage.work.brain.effortsLower.ultra": {
+    "value": "Ultra"
   },
   "agentPage.work.brain.effortText.auto": {
     "value": "The Automatic model picks each task's effort. Pick a model to set the effort yourself."
@@ -16082,6 +16172,9 @@
   },
   "agentPage.work.brain.effortText.max": {
     "value": "Thinks as much as possible. Much slower and pricier."
+  },
+  "agentPage.work.brain.effortText.ultra": {
+    "value": "Delegates parts of complex work to subagents."
   },
   "agentPage.work.brain.speed": {
     "value": "Speed"
@@ -17522,7 +17615,7 @@
     "value": "The model is from {{modelProvider}}, but the key is from {{keyProvider}}."
   },
   "agentPage.activity.errors.model_unlisted": {
-    "value": "OpenRouter no longer offers {{model}}. Pick another model in the agent's settings."
+    "value": "The provider no longer offers {{model}}. Pick another model in the agent's settings."
   },
   "agentPage.activity.errors.no_ai": {
     "value": "The agent had no AI available."
@@ -23853,6 +23946,12 @@
   "routines.event.telegram.message": {
     "value": "Message to the Telegram bot"
   },
+  "routines.event.chat.message": {
+    "value": "Message in a channel"
+  },
+  "routines.event.chat.reaction": {
+    "value": "Reaction in a channel"
+  },
   "routines.when.event": {
     "value": "When: {{event}}"
   },
@@ -23924,6 +24023,111 @@
   },
   "routines.github.capInvalid": {
     "value": "Pick a whole number from 1 to {{max}}."
+  },
+  "routines.chat.title": {
+    "value": "Which messages in the chat"
+  },
+  "routines.chat.channels": {
+    "value": "Channels"
+  },
+  "routines.chat.channelsHint": {
+    "value": "Channels you and the agent are both in, up to {{max}}. Never a DM."
+  },
+  "routines.chat.authors": {
+    "value": "Posted by"
+  },
+  "routines.chat.reactedBy": {
+    "value": "Reacted by"
+  },
+  "routines.chat.author.person": {
+    "value": "People"
+  },
+  "routines.chat.author.agent": {
+    "value": "Other agents"
+  },
+  "routines.chat.author.app": {
+    "value": "Apps"
+  },
+  "routines.chat.author.any": {
+    "value": "Anyone"
+  },
+  "routines.chat.people": {
+    "value": "Only these people"
+  },
+  "routines.chat.peopleSearch": {
+    "value": "Search members"
+  },
+  "routines.chat.peopleHint": {
+    "value": "Nobody picked: anyone of the kind above."
+  },
+  "routines.chat.contains": {
+    "value": "Has one of these words"
+  },
+  "routines.chat.containsExample": {
+    "value": "Separate them with commas. Any case or accent. Empty: any message."
+  },
+  "routines.chat.containsPlaceholder": {
+    "value": "urgent, outage"
+  },
+  "routines.chat.wordInvalid": {
+    "value": "Keep each word under {{max}} characters."
+  },
+  "routines.chat.startsWith": {
+    "value": "Starts with"
+  },
+  "routines.chat.regex": {
+    "value": "Regular expression"
+  },
+  "routines.chat.regexExample": {
+    "value": "Optional. At most {{max}} characters."
+  },
+  "routines.chat.regexProblem.too_long": {
+    "value": "Keep it to {{max}} characters."
+  },
+  "routines.chat.regexProblem.invalid": {
+    "value": "This regular expression isn't valid."
+  },
+  "routines.chat.regexProblem.unsafe": {
+    "value": "Use simple repeats without nesting, lookarounds or backreferences."
+  },
+  "routines.chat.mentions": {
+    "value": "Mentions"
+  },
+  "routines.chat.mentionsSearch": {
+    "value": "Search people and agents"
+  },
+  "routines.chat.mentionsAgent": {
+    "value": "Mentions this routine's agent"
+  },
+  "routines.chat.emojis": {
+    "value": "Emojis"
+  },
+  "routines.chat.emojisExample": {
+    "value": "One or more, such as 👍 or 🚀."
+  },
+  "routines.chat.emojisInvalid": {
+    "value": "Type emojis, such as 👍."
+  },
+  "routines.chat.onAgentMessages": {
+    "value": "Only on this routine's agent's messages"
+  },
+  "routines.chat.appsExcluded": {
+    "value": "App posts cannot trigger chat routines. Choose people or agents."
+  },
+  "routines.chat.preview": {
+    "value": {
+      "one": "Would have fired once last week.",
+      "other": "Would have fired {{count}} times last week."
+    }
+  },
+  "routines.chat.previewNeeds": {
+    "value": "Pick its channels, and for a reaction its emojis, to see how often it would have fired last week."
+  },
+  "routines.chat.previewCapped": {
+    "value": "Scan limit reached."
+  },
+  "routines.chat.previewLoading": {
+    "value": "Counting last week's messages."
   },
   "routines.form.active": {
     "value": "Active: runs on schedule"
@@ -24232,6 +24436,9 @@
   "routines.outcome.skipped": {
     "value": "Didn't run"
   },
+  "routines.code.chat_sources_unavailable": {
+    "value": "The chat sources are no longer available."
+  },
   "routines.code.previous_running": {
     "value": "Skipped: the previous one was still running"
   },
@@ -24338,7 +24545,7 @@
     "value": "The API key is from another provider"
   },
   "routines.code.model_unlisted": {
-    "value": "OpenRouter no longer offers the model"
+    "value": "The provider no longer offers the model"
   },
   "routines.code.agent_archived": {
     "value": "The agent was archived"
@@ -26800,11 +27007,26 @@
   "endpoint.priceUnit": {
     "value": "US$ per million tokens"
   },
+  "endpoint.readsImages": {
+    "value": "Reads images"
+  },
   "endpoint.priceBoth": {
     "value": "Fill in input and output, or neither."
   },
   "endpoint.priceInvalid": {
     "value": "Use a number, like 0.50"
+  },
+  "endpoint.contextFor": {
+    "value": "{{model}}: context window, in tokens"
+  },
+  "endpoint.contextShort": {
+    "value": "Context"
+  },
+  "endpoint.contextHelp": {
+    "value": "Context: the window in tokens, like 200k or 1M. Empty uses the one shown."
+  },
+  "endpoint.contextInvalid": {
+    "value": "Use a number of tokens from 1,024 to 10M, like 128k"
   },
   "endpoint.unpriced": {
     "value": "A model without prices costs nothing in budgets: only its tokens are counted."
@@ -28374,7 +28596,7 @@
     "value": "Jev"
   },
   "jev.about": {
-    "value": "A fast model by TypeSafe, made for quick decisions. agentes.chat asks it small questions, like who should answer. You pay TypeSafe directly, or through OpenRouter at the same price."
+    "value": "{{brandName}} uses decision models to answer small questions, like who should reply."
   },
   "jev.lead": {
     "value": "Helps your agents work as a team."
@@ -28531,6 +28753,36 @@
   },
   "jev.openRouter.line.envInvalid": {
     "value": "OpenRouter didn't accept this key. Change it in this server's settings (`TYPESAFE_API_KEY`)."
+  },
+  "jev.gateway.key": {
+    "value": "Gateway key"
+  },
+  "jev.gateway.model": {
+    "value": "Decision model"
+  },
+  "jev.gateway.fallback": {
+    "value": "Fallback {{position}}"
+  },
+  "jev.gateway.addFallback": {
+    "value": "Add fallback"
+  },
+  "jev.gateway.invalid": {
+    "value": "Vercel AI Gateway refused this key."
+  },
+  "jev.gateway.checkUnavailable": {
+    "value": "Couldn't verify the gateway key. Try again."
+  },
+  "jev.gateway.noCredit": {
+    "value": "Add credit at Vercel AI Gateway."
+  },
+  "jev.gateway.modelInvalid": {
+    "value": "Select distinct models from the decision model list."
+  },
+  "jev.gateway.modelRefused": {
+    "value": "The gateway couldn't run this decision model."
+  },
+  "jev.gateway.modelsUnavailable": {
+    "value": "Couldn't load decision models. Try again."
   },
   "jev.remove.title": {
     "value": "Remove the Jev key?"
@@ -31599,6 +31851,21 @@
   },
   "portrait.options.clothes.dress": {
     "value": "Dress"
+  },
+  "agentImage.use": {
+    "value": "Use an image"
+  },
+  "agentImage.change": {
+    "value": "Change image"
+  },
+  "agentImage.title": {
+    "value": "Image for {{name}}"
+  },
+  "agentImage.help": {
+    "value": "Drag to frame it. The square shows wherever the agent shows. A PNG with a transparent background works best for a logo."
+  },
+  "agentImage.remove": {
+    "value": "Use the drawing"
   },
   "orgLogo.label": {
     "value": "Logo"
@@ -42071,6 +42338,9 @@
   "files.nav.place": {
     "value": "{{index}} of {{count}}"
   },
+  "errors.agentImage.unreadable": {
+    "value": "That image can't be read. Try a PNG, JPEG or WebP picture."
+  },
   "errors.planMove.notPayer": {
     "value": "Only the person who pays for the plan can move it."
   },
@@ -42113,6 +42383,9 @@
   "errors.surface.digitsNeeded": {
     "value": "Type the two digits the chat app shows you, then confirm."
   },
+  "errors.export.tooLarge": {
+    "value": "This workspace doesn't fit in one export file (up to {{maxMb}} MB), even without its memory, skills and routines. Archive the agents you no longer use or shorten their instructions, then export again."
+  },
   "errors.wallpaper.notYours": {
     "value": "That photo isn't yours."
   },
@@ -42139,6 +42412,18 @@
   },
   "errors.passwordLink.otherWorkspace": {
     "value": "They're also in a workspace that isn't yours: only the owners of all of them can make the link."
+  },
+  "errors.externalAgent.noDelivery": {
+    "value": "Set a webhook or connect it with MCP events first."
+  },
+  "errors.externalAgent.held": {
+    "value": "This agent is on hold or the workspace is paused, so nothing is sent."
+  },
+  "errors.externalAgent.testWakeLimit": {
+    "value": "That's 5 test wakes this minute. Try again in a minute."
+  },
+  "errors.externalAgent.notHmac": {
+    "value": "Only a signed webhook has a secret to replace."
   },
   "errors.said.gone": {
     "value": "This isn't here anymore. Refresh the page and try again."
@@ -42856,6 +43141,18 @@
   },
   "errors.routine.githubRepoNotAllowed": {
     "value": "The agent can't use {{repo}}. Add it to the agent's repositories, or take it out here."
+  },
+  "errors.routine.chatTakeOver": {
+    "value": "Take the routine over before changing its chat trigger or delivery."
+  },
+  "errors.routine.chatChannelNotAllowed": {
+    "value": "A routine listens only to channels that both its agent and its creator are in, never a DM."
+  },
+  "errors.routine.chatChannelFull": {
+    "value": "{{max}} routines already listen to that channel. Pause or delete one of them first."
+  },
+  "errors.routine.chatWorkspaceFull": {
+    "value": "This workspace already listens to {{max}} channels in routines. Take a channel out of one first."
   },
   "errors.routine.webhookPaused": {
     "value": "Turn the routine on to test it."
@@ -46300,6 +46597,333 @@
   "connect.home": {
     "value": "Go to agentes"
   },
+  "externalAgents.server": {
+    "value": "Where they connect"
+  },
+  "externalAgents.serverHelp": {
+    "value": "Add this MCP address in the agent's app. It signs in as the agent, or uses the agent's token."
+  },
+  "externalAgents.serverCopied": {
+    "value": "Address copied"
+  },
+  "externalAgents.add": {
+    "value": "Add an external agent"
+  },
+  "externalAgents.emptyTitle": {
+    "value": "No external agents yet"
+  },
+  "externalAgents.empty": {
+    "value": "Bring a ChatGPT dot, a Grok Bot or any MCP client in as a teammate people mention and write to."
+  },
+  "externalAgents.help": {
+    "value": "How to connect ChatGPT or Grok"
+  },
+  "externalAgents.name": {
+    "value": "Name"
+  },
+  "externalAgents.handle": {
+    "value": "Handle"
+  },
+  "externalAgents.handleHelp": {
+    "value": "People mention it with @ and this handle."
+  },
+  "externalAgents.create": {
+    "value": "Add"
+  },
+  "externalAgents.save": {
+    "value": "Save"
+  },
+  "externalAgents.actions": {
+    "value": "Actions for {{name}}"
+  },
+  "externalAgents.webhook": {
+    "value": "Webhook"
+  },
+  "externalAgents.webhookOf": {
+    "value": "Webhook of {{name}}"
+  },
+  "externalAgents.webhookText": {
+    "value": "When someone mentions it, writes to it or replies in its thread, a small JSON goes to this address."
+  },
+  "externalAgents.webhookUrl": {
+    "value": "Webhook address"
+  },
+  "externalAgents.webhookUrlHelp": {
+    "value": "Where its wakes are sent, like a Grok Bot routine's POST to address. Empty: no webhook."
+  },
+  "externalAgents.webhookKey": {
+    "value": "Key"
+  },
+  "externalAgents.webhookKeyHelp": {
+    "value": "Sent as Authorization: Bearer. It is stored encrypted and never shown again."
+  },
+  "externalAgents.keyKept": {
+    "value": "A key ending in {{hint}} is kept. Leave empty to keep it."
+  },
+  "externalAgents.webhookRemove": {
+    "value": "Remove webhook"
+  },
+  "externalAgents.webhookSaved": {
+    "value": "Webhook saved"
+  },
+  "externalAgents.webhookRemoved": {
+    "value": "Webhook removed"
+  },
+  "externalAgents.newToken": {
+    "value": "New token"
+  },
+  "externalAgents.revoke": {
+    "value": "Revoke token"
+  },
+  "externalAgents.revoked": {
+    "value": "Token revoked"
+  },
+  "externalAgents.disconnect": {
+    "value": "Disconnect {{app}}"
+  },
+  "externalAgents.disconnectAction": {
+    "value": "Disconnect"
+  },
+  "externalAgents.disconnected": {
+    "value": "{{app}} disconnected"
+  },
+  "externalAgents.tokenTitle": {
+    "value": "Token of {{name}}"
+  },
+  "externalAgents.tokenUse": {
+    "value": "A client without sign-in sends it as Authorization: Bearer to the MCP address."
+  },
+  "externalAgents.confirm.newTokenTitle": {
+    "value": "Make a new token for {{name}}?"
+  },
+  "externalAgents.confirm.newTokenText": {
+    "value": "The current token stops working at once."
+  },
+  "externalAgents.confirm.revokeTitle": {
+    "value": "Revoke the token of {{name}}?"
+  },
+  "externalAgents.confirm.revokeText": {
+    "value": "Clients using it stop at once. Apps that signed in as the agent stay connected."
+  },
+  "externalAgents.confirm.disconnectTitle": {
+    "value": "Disconnect {{app}} from {{name}}?"
+  },
+  "externalAgents.confirm.disconnectText": {
+    "value": "It stops acting as the agent at once, and its wakes stop reaching it."
+  },
+  "externalAgents.confirm.rotateTitle": {
+    "value": "Make a new signing secret for {{name}}?"
+  },
+  "externalAgents.confirm.rotateText": {
+    "value": "The current secret keeps signing beside it for 24 hours."
+  },
+  "externalAgents.reach.instant": {
+    "value": "Woken at once"
+  },
+  "externalAgents.reach.failing": {
+    "value": "Wakes failing"
+  },
+  "externalAgents.reach.none": {
+    "value": "No instant wakes: it reads its inbox"
+  },
+  "externalAgents.choose": {
+    "value": "How does it connect?"
+  },
+  "externalAgents.templateBy": {
+    "value": "By {{maker}}"
+  },
+  "externalAgents.via.mcp_events": {
+    "value": "Woken by MCP events"
+  },
+  "externalAgents.via.webhook": {
+    "value": "Woken by a webhook"
+  },
+  "externalAgents.via.poll": {
+    "value": "Reads its inbox"
+  },
+  "externalAgents.manual": {
+    "value": "Manual / generic"
+  },
+  "externalAgents.manualText": {
+    "value": "Any MCP client or webhook receiver. You set each piece."
+  },
+  "externalAgents.stepsTitle": {
+    "value": "Steps"
+  },
+  "externalAgents.schema": {
+    "value": "Wake JSON Schema"
+  },
+  "externalAgents.schemaHelp": {
+    "value": "What each wake carries, in an MCP event and in the webhook's default body."
+  },
+  "externalAgents.signIn": {
+    "value": "Its MCP client signs in with OAuth as the agent, or sends the agent's token, shown once after adding it."
+  },
+  "externalAgents.auth": {
+    "value": "Authentication"
+  },
+  "externalAgents.authMode.bearer": {
+    "value": "Bearer key"
+  },
+  "externalAgents.authMode.hmac": {
+    "value": "Signed (Standard Webhooks)"
+  },
+  "externalAgents.authMode.header": {
+    "value": "Custom header"
+  },
+  "externalAgents.authHelp": {
+    "value": "Bearer sends the key as Authorization. Signed adds a webhook-signature made with a secret from here. Custom header sends a value under a name of yours."
+  },
+  "externalAgents.headerName": {
+    "value": "Header name"
+  },
+  "externalAgents.headerValue": {
+    "value": "Header value"
+  },
+  "externalAgents.hmacNote": {
+    "value": "A whsec_ secret is made when you save and shown once."
+  },
+  "externalAgents.secretTitle": {
+    "value": "Signing secret of {{name}}"
+  },
+  "externalAgents.secretUse": {
+    "value": "Check each request's webhook-signature with it, as Standard Webhooks describes."
+  },
+  "externalAgents.rotate": {
+    "value": "New signing secret"
+  },
+  "externalAgents.rotating": {
+    "value": "The previous secret also signs until {{when}}."
+  },
+  "externalAgents.body": {
+    "value": "Request body"
+  },
+  "externalAgents.bodyHelp": {
+    "value": "Empty: the default wake JSON. Placeholders go inside JSON strings:"
+  },
+  "externalAgents.steps.addHere": {
+    "value": "Add the agent here, then copy the MCP address above."
+  },
+  "externalAgents.steps.chatgptAdd": {
+    "value": "In ChatGPT (Plus or Pro), open Plugins and choose Add custom MCP server."
+  },
+  "externalAgents.steps.chatgptOauth": {
+    "value": "Paste the MCP address, choose OAuth and sign in."
+  },
+  "externalAgents.steps.connectAs": {
+    "value": "On the consent page, choose this agent under Connect as."
+  },
+  "externalAgents.steps.mention": {
+    "value": "Mention it in a channel. It is woken at once and answers in the thread."
+  },
+  "externalAgents.steps.grokRoutine": {
+    "value": "In Grok, make a routine with a webhook trigger. It shows a POST to address and a key."
+  },
+  "externalAgents.steps.pasteWebhook": {
+    "value": "Paste the webhook address and its key here."
+  },
+  "externalAgents.steps.tokenConnector": {
+    "value": "Give it the MCP address and the agent's token, so it can read and answer as the agent."
+  },
+  "externalAgents.steps.pollInbox": {
+    "value": "Have it call read_inbox on a schedule to find what it was woken for."
+  },
+  "externalAgents.steps.testWake": {
+    "value": "Send a test wake to check that it arrives."
+  },
+  "externalAgents.test.action": {
+    "value": "Send test wake"
+  },
+  "externalAgents.test.title": {
+    "value": "Test wake to {{name}}"
+  },
+  "externalAgents.test.text": {
+    "value": "A sample wake marked as a test went out the way real ones do."
+  },
+  "externalAgents.test.webhook": {
+    "value": "Webhook to {{host}}"
+  },
+  "externalAgents.test.event": {
+    "value": "MCP events to {{host}}"
+  },
+  "externalAgents.test.ok": {
+    "value": "Delivered ({{status}})"
+  },
+  "externalAgents.test.failed": {
+    "value": "Failed: {{why}}"
+  },
+  "externalAgents.deliveryError.address": {
+    "value": "The address is not public."
+  },
+  "externalAgents.deliveryError.invalidBody": {
+    "value": "The request body is invalid."
+  },
+  "externalAgents.deliveryError.largeBody": {
+    "value": "The request body is too large."
+  },
+  "externalAgents.deliveryError.changed": {
+    "value": "The webhook settings changed."
+  },
+  "externalAgents.deliveryError.challenge": {
+    "value": "The endpoint did not pass verification."
+  },
+  "externalAgents.deliveryError.connection": {
+    "value": "Could not connect to the endpoint."
+  },
+  "externalAgents.deliveryError.held": {
+    "value": "The agent or workspace is paused."
+  },
+  "externalAgents.deliveryError.httpClient": {
+    "value": "The endpoint rejected the request (HTTP 4xx)."
+  },
+  "externalAgents.deliveryError.httpServer": {
+    "value": "The endpoint returned a server error (HTTP 5xx)."
+  },
+  "externalAgents.deliveryError.httpStatus": {
+    "value": "The endpoint returned HTTP {{status}}."
+  },
+  "externalAgents.deliveryError.network": {
+    "value": "The network request failed."
+  },
+  "externalAgents.deliveryError.secret": {
+    "value": "The delivery secret is unavailable."
+  },
+  "externalAgents.deliveryError.rateLimit": {
+    "value": "The test wake limit was reached."
+  },
+  "externalAgents.deliveryError.timeout": {
+    "value": "The endpoint did not respond in time."
+  },
+  "externalAgents.deliveryError.tls": {
+    "value": "Could not establish a secure connection."
+  },
+  "externalAgents.deliveryError.unknown": {
+    "value": "The delivery failed."
+  },
+  "externalAgents.facts.connected": {
+    "value": "Connected through {{names}}"
+  },
+  "externalAgents.facts.token": {
+    "value": "Token ending in {{hint}}"
+  },
+  "externalAgents.facts.notConnected": {
+    "value": "Not connected yet"
+  },
+  "externalAgents.facts.events": {
+    "value": "Events to {{hosts}}"
+  },
+  "externalAgents.facts.webhook": {
+    "value": "Webhook to {{host}}"
+  },
+  "externalAgents.facts.failing": {
+    "value": "Last failure: {{why}}"
+  },
+  "externalAgents.facts.seen": {
+    "value": "Seen {{when}}"
+  },
+  "externalAgents.facts.woken": {
+    "value": "Woken {{when}}"
+  },
   "integrations.badge": {
     "value": "App"
   },
@@ -46927,6 +47551,21 @@
   "apps.consent.reservedNameLoopback": {
     "value": "This name wasn't confirmed. Nothing proves this program is really {{name}}."
   },
+  "apps.consent.as": {
+    "value": "Connect as"
+  },
+  "apps.consent.asHelp": {
+    "value": "An external agent you manage works through this app as itself, never as you."
+  },
+  "apps.consent.asMe": {
+    "value": "Me ({{name}})"
+  },
+  "apps.consent.asAgent": {
+    "value": "{{name}} (@{{handle}})"
+  },
+  "apps.consent.asAgentNote": {
+    "value": "The app reads and posts as {{name}}. People mention it, write to it and get its answers."
+  },
   "apps.consent.signedInAs": {
     "value": "Signed in as {{name}} ({{email}})"
   },
@@ -46949,10 +47588,10 @@
     "value": "Sends messages as you and reads the replies."
   },
   "apps.consent.manage": {
-    "value": "Create and edit agents, routines and skills"
+    "value": "Everything you can do"
   },
   "apps.consent.manageHelp": {
-    "value": "Also creates agents, routines, skills and memories and writes wiki pages for you, with your permissions."
+    "value": "Also changes agents, routines, channels and settings for you, only where your own permissions allow."
   },
   "apps.consent.read": {
     "value": "Read only"
@@ -46973,16 +47612,16 @@
     "value": "Read the replies and what agents are doing."
   },
   "apps.consent.canManage": {
-    "value": "Create and edit agents, routines and skills as you, with a notice of what it creates. Write wiki pages and move them to the trash as you."
+    "value": "Make the changes you can make in agentes.chat, as you: agents, routines, channels, connectors and settings, each recorded with this app's name."
   },
   "apps.consent.never": {
     "value": "Never"
   },
   "apps.consent.neverApprove": {
-    "value": "Approve agents' actions. Approvals stay with people in agentes.chat."
+    "value": "Decide an approval you couldn't decide yourself."
   },
   "apps.consent.neverSettings": {
-    "value": "Change settings, members or permissions."
+    "value": "Change anything your own permissions don't allow."
   },
   "apps.consent.neverHidden": {
     "value": "See what you can't see."
@@ -47779,6 +48418,9 @@
   "settings.section.integrations": {
     "value": "Integrations"
   },
+  "settings.section.external": {
+    "value": "External agents"
+  },
   "settings.section.apps": {
     "value": "AI apps"
   },
@@ -47862,6 +48504,9 @@
   },
   "settings.sectionText.integrations": {
     "value": "Apps that post in channels as themselves, like a support bot."
+  },
+  "settings.sectionText.external": {
+    "value": "Agents whose brain lives elsewhere, like a ChatGPT dot or a Grok Bot."
   },
   "settings.sectionText.apps": {
     "value": "Ask the agents for tasks from Claude, Cursor and other apps."
@@ -48441,6 +49086,15 @@
   },
   "settings.keyInvalid": {
     "value": "Paste the API key (at least 8 characters)."
+  },
+  "settings.vercelDefaultUnsupported": {
+    "value": "Vercel AI Gateway keys cannot be the workspace default. Choose a specific model for an agent."
+  },
+  "settings.vercelModelRequired": {
+    "value": "Choose a specific model when using a Vercel AI Gateway key."
+  },
+  "settings.vercelRoutingInvalid": {
+    "value": "Check the Vercel AI Gateway routing policy."
   },
   "settings.keyRefused": {
     "value": "The provider didn't accept this key."
@@ -50101,6 +50755,9 @@
   "chat.consultPanel.see": {
     "value": "See conversation"
   },
+  "chat.consultPanel.whole": {
+    "value": "See the whole conversation"
+  },
   "chat.consultPanel.relay": {
     "value": "{{name}}'s answer: {{excerpt}}. See the conversation"
   },
@@ -51496,9 +52153,6 @@
     "value": "{{agent}} paused this work · monthly budget at {{percent}}%"
   },
   "chat.body.work_auto_moved": {
-    "value": "This will take a while, so I'll keep going in the background. I'll post updates here, the next one in about {{minutes}} min."
-  },
-  "chat.body.work_auto_movedOver": {
     "value": "This will take a while, so I'll keep going in the background. I'll post updates here."
   },
   "chat.body.moved_on": {
@@ -53748,6 +54402,9 @@
   },
   "deleteAccount.serverOwner": {
     "value": "You set up this server. Its own settings will have no owner here, only in its environment."
+  },
+  "deleteAccount.workspaceCreationRestricted": {
+    "value": "After you delete your account, nobody can create workspaces without early-access approval."
   },
   "deleteAccount.blockers": {
     "value": "Before you can delete it"
@@ -57878,6 +58535,12 @@
   },
   "arrival.connect.later": {
     "value": "Not now"
+  },
+  "supportChat.open": {
+    "value": "Chat with us"
+  },
+  "supportChat.failed": {
+    "value": "The chat didn't open"
   },
   "feedback.mark": {
     "value": "Beta"

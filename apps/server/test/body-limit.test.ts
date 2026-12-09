@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { ARTIFACT_LIMITS, IMPORT_LIMITS } from "@agenteschat/engine";
+import { AGENT_IMAGE, ARTIFACT_LIMITS, IMPORT_LIMITS } from "@agenteschat/engine";
 import { SKILL_ZIP_BASE64_CHARS } from "@agenteschat/tokens/skills";
 import { Hono } from "hono";
 import { API_BODY_BYTES, apiBodyMax, uploadRoom } from "../src/http/body-limit";
@@ -50,6 +50,22 @@ describe("a request body past its path's limit is refused before any route reads
     // A table as large as the Drive keeps is under it.
     const fits = await post("/api/app/invitations/none/code", JSON_TYPE, body(ARTIFACT_LIMITS.tableBytes));
     expect(fits.status).not.toBe(413);
+  });
+
+  test("an agent's image takes its 2 MB of picture as base64 and the JSON around it, no more", async () => {
+    t = await createTestServer();
+    const path = `/api/app/organizations/${crypto.randomUUID()}/agents/${crypto.randomUUID()}/image`;
+    const max = apiBodyMax(path) as number;
+    const largest = JSON.stringify({ imageBase64: "A".repeat(AGENT_IMAGE.base64Chars), contentType: "image/webp" });
+    expect(largest.length).toBeLessThanOrEqual(max);
+    expect(max).toBeLessThan(API_BODY_BYTES);
+    const body = JSON.stringify({ imageBase64: "A".repeat(max), contentType: "image/png" });
+    const refused = await (t as TestServer).app.request(path, {
+      method: "PUT",
+      headers: { "content-type": JSON_TYPE, "content-length": String(body.length), origin: ORIGIN },
+      body,
+    });
+    expect(refused.status).toBe(413);
   });
 
   test("large uploads keep the limits their own routes set", () => {

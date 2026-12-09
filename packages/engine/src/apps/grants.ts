@@ -10,11 +10,13 @@ import { queueReceipt } from "./oauth";
 import { revokeAppGrants, revokeMemberApps } from "./revoke";
 import {
   ACCESS_TOKEN_PREFIX,
+  AGENT_ACCESS_TOKEN_PREFIX,
   APP_LIMITS,
   type AppAccess,
   type AppScope,
   appAccessOf,
   appScopesFor,
+  appSecretHash,
   PERSONAL_TOKEN_PREFIX,
   randomBase62,
 } from "./urls";
@@ -46,17 +48,19 @@ export interface AppPrincipal {
 }
 
 /**
- * The bearer of an MCP request: an access token (`aga_`) or a personal one (`agp_`), alive, its grant not
- * revoked, its person still in the workspace. A person who left loses the grant here (the app signs in again and
- * may pick another workspace). Null: answer with the 401 challenge. Never reads cookies.
+ * The bearer of an MCP request: an access token (`aga_`, `agxa_` for a connection as an external agent) or a personal
+ * one (`agp_`), alive, its grant not revoked, its person still in the workspace. A person who left loses the grant
+ * here (the app signs in again and may pick another workspace). Null: answer with the 401 challenge. Never reads cookies.
  */
 export async function authenticateAppBearer(db: Database, header: string | undefined | null) {
   const match = /^Bearer\s+(\S+)$/i.exec(header ?? "");
   const raw = match?.[1] ?? "";
-  if (!raw.startsWith(ACCESS_TOKEN_PREFIX) && !raw.startsWith(PERSONAL_TOKEN_PREFIX)) return null;
+  const agentToken = raw.startsWith(AGENT_ACCESS_TOKEN_PREFIX);
+  if (!raw.startsWith(ACCESS_TOKEN_PREFIX) && !raw.startsWith(PERSONAL_TOKEN_PREFIX) && !agentToken) return null;
   const [row] = await db
     .select({
       grant: appGrants,
+      tokenId: appTokens.id,
       tokenKind: appTokens.kind,
       tokenScopes: appTokens.scopes,
       personName: users.name,
@@ -67,13 +71,15 @@ export async function authenticateAppBearer(db: Database, header: string | undef
     .innerJoin(users, eq(users.id, appGrants.userId))
     .where(
       and(
-        eq(appTokens.tokenHash, sha256(raw)),
+        eq(appTokens.tokenHash, appSecretHash(raw)),
         isNull(appTokens.revokedAt),
         isNull(appGrants.revokedAt),
         or(isNull(appTokens.expiresAt), gt(appTokens.expiresAt, new Date())),
       ),
     );
   if (!row || row.tokenKind === "refresh") return null;
+  // A connection as an external agent (ADR 0281) is reached only with the agent's own prefix, and the other way round.
+  if (agentToken !== (row.grant.agentId !== null)) return null;
   return row;
 }
 
@@ -188,6 +194,8 @@ export async function listApps(
       and(
         eq(appGrants.orgId, orgId),
         isNull(appGrants.revokedAt),
+        // A connection as an external agent shows on that agent's settings (ADR 0281), not as the person's app.
+        isNull(appGrants.agentId),
         options.all ? undefined : eq(appGrants.userId, userId),
         // A personal token past its date is gone from the list (its row is purged later).
         or(eq(appGrants.kind, "oauth"), isNull(appTokens.expiresAt), gt(appTokens.expiresAt, new Date())),

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { MAX_UPLOAD_BYTES } from "@agenteschat/client/lib/files";
+import { IMPORT_MAX_BYTES, IMPORT_TEXT_MAX_BYTES, importFileCap } from "@agenteschat/client/lib/import/shared";
 import { CP850_HIGH, readZip } from "@agenteschat/client/lib/zip";
 import { ImportError, parseImport, parsePackage, readImportFiles } from "@/lib/import";
 import { ARCHIVE_LIMITS } from "@/lib/import/archive";
@@ -192,6 +193,17 @@ describe("archives", () => {
     const entries = await readZip(lazy);
     expect(new TextDecoder().decode(await entries.find((e) => e.name === "a/SOUL.md")?.read())).toBe("soul");
     expect(Math.max(...sliced)).toBeLessThan(bytes.length);
+  });
+
+  test("our own export, under the name it downloads with, gets the whole-team cap", () => {
+    for (const name of [
+      "agentes-chat-2026-12-08.json",
+      "Downloads/agentes-chat-2026-12-08 (1).json",
+      "agentes-chat-export.json",
+    ])
+      expect(importFileCap(name)).toBe(IMPORT_TEXT_MAX_BYTES);
+    for (const name of ["agentes-chat-notes.json", "agentes-chat-2026-12-08.json.md"])
+      expect(importFileCap(name)).toBe(IMPORT_MAX_BYTES);
   });
 
   test("a whole-team manifest is read past the 4 MB cap of other files, up to the import's 32 MB", async () => {

@@ -30,6 +30,7 @@ export const en = {
     nextMonth: "Next month",
     chooseDate: "Choose a date",
     cancel: "Cancel",
+    edit: "Edit",
     save: "Save",
     back: "Back",
     continue: "Continue",
@@ -1424,6 +1425,17 @@ export const en = {
           "Ran with full access there. Here it asks as the workspace does: only someone who manages agents can make it never ask.",
       },
       trimmed: "Cut to fit: {{fields}}.",
+      imageLeftOut: "The image didn't come in: the agent keeps its drawing.",
+      /** An item that came in all but its own image (ADR 0282), which may on another try. */
+      imageRetry: "Its image didn't come in this time: trying again brings it.",
+      /** What our own export left out (ADR 0282): agents whose image stayed behind, by why. */
+      picturesLeft: {
+        too_large: "Images too large to come along, so these agents keep their drawing: {{names}}.",
+        missing: "Images whose file is gone, so these agents keep their drawing: {{names}}.",
+        unreadable: "Images that couldn't be read, so these agents keep their drawing: {{names}}.",
+      },
+      /** What our own export left out so the file fits an import. */
+      sizeLeft: "Left out so the file fits an import: {{list}}.",
       fields: {
         name: "name",
         role: "role",
@@ -1639,6 +1651,9 @@ export const en = {
       report: {
         title: "Everything arrived",
         partial: "{{done}} of {{total}} arrived",
+        /** The phone's toast after an apply: images that didn't come in and may on another try. */
+        imagesRetry_one: "{{count}} image didn't come in this time: importing the same file again brings it.",
+        imagesRetry_other: "{{count}} images didn't come in this time: importing the same file again brings them.",
         kinds: {
           agent_one: "{{count}} agent",
           agent_other: "{{count}} agents",
@@ -2232,6 +2247,7 @@ export const en = {
   },
   // The desktop app's notifications while its window is in the background (lib/desktop.ts `desktopNotice`).
   desktopNotice: {
+    issue_assigned: "A task was assigned to you",
     mention: "You were mentioned",
     dm: "New direct message",
     agent_reply: "An agent replied",
@@ -2543,6 +2559,9 @@ export const en = {
     },
   },
   noticePrefs: {
+    mentionsAndRequestsOnly: "Only mentions and requests",
+    mentionsAndRequestsHelp:
+      "Direct messages from people alert you only if they @mention you. Agent questions and approvals still alert you.",
     whereTitle: "Where they arrive",
     whatTitle: "What notifies you",
     browser: "This browser",
@@ -3482,6 +3501,8 @@ export const en = {
     removeFile: "Remove {{name}}",
     dropFileTitle: "Drop to attach",
     dropFileNote: "Files stay in this conversation’s draft until you send them.",
+    draftFilesFull:
+      "Attachment limit reached for this tab. Send or remove some draft attachments, or wait for uploads to finish.",
     tooManyFiles: "Up to {{max}} files per message.",
     reminder: "Reminder",
     reactions: "Reactions",
@@ -3680,7 +3701,21 @@ export const en = {
       passed: "Didn't reply",
       reacted: "Reacted",
     },
-    failedShort: "Couldn't answer",
+    /** A failed run on the line under the message (`runFailureParts`): who, in the failure's color, then why. */
+    failedWho: "{{agent}} couldn't answer",
+    failedWhy: "{{agent}} couldn't answer:",
+    refusedWhy: "{{agent}} didn't answer:",
+    /** The reason in a few words where the line's action is the fix ("Change model", "Use an API key"). */
+    why: {
+      provider_model_unavailable: "model unavailable at {{provider}}",
+      model_unlisted: "OpenRouter no longer offers {{model}}",
+      empty_reply: "the AI ended without writing a reply",
+      empty_reply_limit: "the AI hit its output limit before replying",
+      account_missing: "the chosen account isn't on the computer anymore",
+      provider_no_credit: "no credit left at {{provider}}",
+      provider_invalid_key: "key refused by {{provider}}",
+      credential_unreadable: "the saved key can't be opened",
+    },
     popoverTitle: "Agents",
     /** The receipt popover's last line: when the message went out (touch screens have no hover time). */
     sentToday: "Sent today at {{time}}",
@@ -4035,7 +4070,23 @@ export const en = {
       each: "One by one",
     },
     /** Its "Abrir" card (`offer_open_page`): one of the app's screens. */
-    open: { open: "Open", web: "Open on the website", notAllowed: "You don't have access to this screen" },
+    open: {
+      open: "Open",
+      notAllowed: "You don't have access to this screen",
+      /**
+       * The card's button, which names where it goes. `screen`: the screen's name as the app shows it ("Vault",
+       * "Delete workspace"), in quotes so the sentence holds whatever the name's gender or case.
+       */
+      screen: "Open “{{screen}}”",
+      /** The same on the phone, for a screen only the website has. */
+      screenWeb: "Open “{{screen}}” on the website",
+      /** The button to an agent's page. `name`: the agent's. */
+      agent: "Open {{name}}'s page",
+      /** The button to a channel. `channel`: its name, without the `#`. */
+      channel: "Open #{{channel}}",
+      /** The card's line when the agent gave no reason, above the button. `agent`: the agent that posted it. */
+      suggests: "{{agent}} suggests you open this screen.",
+    },
     /** Its card of a change in the workspace (`workspace_action`): applied as whoever clicks, Undo on it after. */
     action: {
       title: "Change in the workspace",
@@ -5467,7 +5518,10 @@ export const en = {
     hidden: "Invisible",
     offline: "Offline",
     out: "Out of office",
-    /** An agent's face (ADR 0084 addendum of 2026-11-13): free, at work, or waiting on you. Never a person's. */
+    /**
+     * An agent's face (ADR 0084 addendum of 2026-11-13): free, at work, or waiting on you. Never a person's face, but
+     * `available` is also the line under the name of a person online who wrote none (§30).
+     */
     available: "Available",
     working: "Working",
     waiting: "Waiting for you",
@@ -6472,6 +6526,8 @@ export const en = {
     outcomeRefusedByYouCovering: "Refused by you, covering {{for}}",
     outcomeApprovedCoveringYou: "Approved by {{name}}, covering for you",
     outcomeRefusedCoveringYou: "Refused by {{name}}, covering for you",
+    /** Decided through an AI app (`/mcp`): the outcome, then the app's name. */
+    outcomeViaApp: "{{outcome}} through {{app}}",
     refusedByYou: "Refused by you · {{when}}",
     expiresIn: "Expires in {{time}}",
     expired: "Expired",
@@ -7267,6 +7323,7 @@ export const en = {
           high: "High",
           xhigh: "Extra high",
           max: "Maximum",
+          ultra: "Ultra",
         },
         effortsLower: {
           auto: "automatic",
@@ -7275,6 +7332,7 @@ export const en = {
           high: "high",
           xhigh: "extra high",
           max: "maximum",
+          ultra: "Ultra",
         },
         effortText: {
           auto: "The Automatic model picks each task's effort. Pick a model to set the effort yourself.",
@@ -7286,6 +7344,7 @@ export const en = {
           high: "Thinks more on hard tasks. Slower and costs more.",
           xhigh: "Thinks longer than high on the hardest tasks. Slower and costs more again.",
           max: "Thinks as much as possible. Much slower and pricier.",
+          ultra: "Delegates parts of complex work to subagents.",
         },
         speed: "Speed",
         speeds: { standard: "Standard", fast: "Fast" },
@@ -7930,7 +7989,7 @@ export const en = {
         credential_unreadable:
           "The saved API key can't be opened, usually because the server's secret changed after the key was saved. Paste the key again in AI keys.",
         credential_wrong_provider: "The model is from {{modelProvider}}, but the key is from {{keyProvider}}.",
-        model_unlisted: "OpenRouter no longer offers {{model}}. Pick another model in the agent's settings.",
+        model_unlisted: "The provider no longer offers {{model}}. Pick another model in the agent's settings.",
         no_ai: "The agent had no AI available.",
         person_limit: "The person who asked reached their usage limit for this month.",
         org_paused: "The workspace's agents are paused.",
@@ -10743,6 +10802,8 @@ export const en = {
       "issue.created": "Task created in agentes",
       "deploy.succeeded": "Deploy finished",
       "telegram.message": "Message to the Telegram bot",
+      "chat.message": "Message in a channel",
+      "chat.reaction": "Reaction in a channel",
     },
     when: { event: "When: {{event}}" },
     /** A GitHub pull request routine's filters, under its event in the form. */
@@ -10771,6 +10832,43 @@ export const en = {
       cap: "Runs per pull request a day",
       capExample: "At most this many. From 1 to {{max}}.",
       capInvalid: "Pick a whole number from 1 to {{max}}.",
+    },
+    /** An in-chat trigger's filters (ADR 0284), under its event in the form. */
+    chat: {
+      title: "Which messages in the chat",
+      channels: "Channels",
+      channelsHint: "Channels you and the agent are both in, up to {{max}}. Never a DM.",
+      authors: "Posted by",
+      reactedBy: "Reacted by",
+      author: { person: "People", agent: "Other agents", app: "Apps", any: "Anyone" },
+      people: "Only these people",
+      peopleSearch: "Search members",
+      peopleHint: "Nobody picked: anyone of the kind above.",
+      contains: "Has one of these words",
+      containsExample: "Separate them with commas. Any case or accent. Empty: any message.",
+      containsPlaceholder: "urgent, outage",
+      wordInvalid: "Keep each word under {{max}} characters.",
+      startsWith: "Starts with",
+      regex: "Regular expression",
+      regexExample: "Optional. At most {{max}} characters.",
+      regexProblem: {
+        too_long: "Keep it to {{max}} characters.",
+        invalid: "This regular expression isn't valid.",
+        unsafe: "Use simple repeats without nesting, lookarounds or backreferences.",
+      },
+      mentions: "Mentions",
+      mentionsSearch: "Search people and agents",
+      mentionsAgent: "Mentions this routine's agent",
+      emojis: "Emojis",
+      emojisExample: "One or more, such as 👍 or 🚀.",
+      emojisInvalid: "Type emojis, such as 👍.",
+      onAgentMessages: "Only on this routine's agent's messages",
+      appsExcluded: "App posts cannot trigger chat routines. Choose people or agents.",
+      preview_one: "Would have fired once last week.",
+      preview_other: "Would have fired {{count}} times last week.",
+      previewNeeds: "Pick its channels, and for a reaction its emojis, to see how often it would have fired last week.",
+      previewCapped: "Scan limit reached.",
+      previewLoading: "Counting last week's messages.",
     },
     form: {
       active: "Active: runs on schedule",
@@ -10895,6 +10993,7 @@ export const en = {
       skipped: "Didn't run",
     },
     code: {
+      chat_sources_unavailable: "The chat sources are no longer available.",
       previous_running: "Skipped: the previous one was still running",
       previous_waiting: "Skipped: the previous one was still waiting for someone",
       waiting_computer: "Skipped: waiting for the agent's computer",
@@ -10930,7 +11029,7 @@ export const en = {
       credential_revoked: "The API key was revoked",
       credential_unreadable: "The saved API key can't be opened",
       credential_wrong_provider: "The API key is from another provider",
-      model_unlisted: "OpenRouter no longer offers the model",
+      model_unlisted: "The provider no longer offers the model",
       agent_archived: "The agent was archived",
       interrupted: "Interrupted by a server restart",
       no_ai: "The agent had no AI available",
@@ -11896,8 +11995,15 @@ export const en = {
     priceInShort: "Input",
     priceOutShort: "Output",
     priceUnit: "US$ per million tokens",
+    /** A model's box: it reads pictures, so pictures and screenshots go to it (ADR 0146 §7). */
+    readsImages: "Reads images",
     priceBoth: "Fill in input and output, or neither.",
     priceInvalid: "Use a number, like 0.50",
+    /** A model's context window, beside its prices: what it is told, the field's placeholder, the note under them. */
+    contextFor: "{{model}}: context window, in tokens",
+    contextShort: "Context",
+    contextHelp: "Context: the window in tokens, like 200k or 1M. Empty uses the one shown.",
+    contextInvalid: "Use a number of tokens from 1,024 to 10M, like 128k",
     unpriced: "A model without prices costs nothing in budgets: only its tokens are counted.",
     save: "Save and test",
     saveModels: "Save and test again",
@@ -12477,8 +12583,7 @@ export const en = {
   },
   jev: {
     title: "Jev",
-    about:
-      "A fast model by TypeSafe, made for quick decisions. agentes.chat asks it small questions, like who should answer. You pay TypeSafe directly, or through OpenRouter at the same price.",
+    about: "{{brandName}} uses decision models to answer small questions, like who should reply.",
     lead: "Helps your agents work as a team.",
     how: "How Jev works",
     why: {
@@ -12548,6 +12653,18 @@ export const en = {
         no_credit: "Add credit at OpenRouter. Jev resumes by itself.",
         envInvalid: "OpenRouter didn't accept this key. Change it in this server's settings (`TYPESAFE_API_KEY`).",
       },
+    },
+    gateway: {
+      key: "Gateway key",
+      model: "Decision model",
+      fallback: "Fallback {{position}}",
+      addFallback: "Add fallback",
+      invalid: "Vercel AI Gateway refused this key.",
+      checkUnavailable: "Couldn't verify the gateway key. Try again.",
+      noCredit: "Add credit at Vercel AI Gateway.",
+      modelInvalid: "Select distinct models from the decision model list.",
+      modelRefused: "The gateway couldn't run this decision model.",
+      modelsUnavailable: "Couldn't load decision models. Try again.",
     },
     remove: {
       title: "Remove the Jev key?",
@@ -13999,6 +14116,14 @@ export const en = {
         dress: "Dress",
       },
     },
+  },
+  /** An agent's own image (ADR 0282), shown instead of its drawn look. */
+  agentImage: {
+    use: "Use an image",
+    change: "Change image",
+    title: "Image for {{name}}",
+    help: "Drag to frame it. The square shows wherever the agent shows. A PNG with a transparent background works best for a logo.",
+    remove: "Use the drawing",
   },
   orgLogo: {
     label: "Logo",
@@ -18076,6 +18201,10 @@ export const en = {
   },
   errors: {
     /** Moving a plan to another workspace (ADR 0079). */
+    /** An agent's own image (ADR 0282) that the server can't decode or that has more pixels than it draws. */
+    agentImage: {
+      unreadable: "That image can't be read. Try a PNG, JPEG or WebP picture.",
+    },
     planMove: {
       notPayer: "Only the person who pays for the plan can move it.",
       same: "Pick another workspace to move the plan to.",
@@ -18098,6 +18227,11 @@ export const en = {
         "Those weren't the right digits, so the request was canceled. Ask again from the chat app, or make a code here.",
       digitsNeeded: "Type the two digits the chat app shows you, then confirm.",
     },
+    export: {
+      /** No export file was made: even without its memory, skills and routines it is past what an import takes. */
+      tooLarge:
+        "This workspace doesn't fit in one export file (up to {{maxMb}} MB), even without its memory, skills and routines. Archive the agents you no longer use or shorten their instructions, then export again.",
+    },
     wallpaper: {
       notYours: "That photo isn't yours.",
       invalid: "That background doesn't exist.",
@@ -18115,6 +18249,13 @@ export const en = {
       otherWorkspace: "They're also in a workspace that isn't yours: only the owners of all of them can make the link.",
     },
     /** Refusals in plain words: each server code that needs no line of its own shares one of these. */
+    /** External agents' settings (ADR 0281 §5). */
+    externalAgent: {
+      noDelivery: "Set a webhook or connect it with MCP events first.",
+      held: "This agent is on hold or the workspace is paused, so nothing is sent.",
+      testWakeLimit: "That's 5 test wakes this minute. Try again in a minute.",
+      notHmac: "Only a signed webhook has a secret to replace.",
+    },
     said: {
       gone: "This isn't here anymore. Refresh the page and try again.",
       alreadyDone: "This was already answered or finished. Refresh to see how it stands.",
@@ -18447,6 +18588,12 @@ export const en = {
       githubRepoInvalid: "Write each repository as owner/name ({{repo}} isn't one).",
       githubAuthorInvalid: "{{login}} isn't a GitHub username. Check how it's written.",
       githubRepoNotAllowed: "The agent can't use {{repo}}. Add it to the agent's repositories, or take it out here.",
+      chatTakeOver: "Take the routine over before changing its chat trigger or delivery.",
+      chatChannelNotAllowed:
+        "A routine listens only to channels that both its agent and its creator are in, never a DM.",
+      chatChannelFull: "{{max}} routines already listen to that channel. Pause or delete one of them first.",
+      chatWorkspaceFull:
+        "This workspace already listens to {{max}} channels in routines. Take a channel out of one first.",
       webhookPaused: "Turn the routine on to test it.",
       groupByInvalid: "Write a path such as conversation.id, with a field name between each dot.",
       continueExtraOff:
@@ -20010,6 +20157,137 @@ export const en = {
     denied: "The computer wasn't connected. If it wasn't you who opened it, nobody got access.",
     home: "Go to agentes",
   },
+  /** External agents (ADR 0281): agents whose brain lives outside agentes.chat, connected through `/mcp` as themselves. */
+  externalAgents: {
+    server: "Where they connect",
+    serverHelp: "Add this MCP address in the agent's app. It signs in as the agent, or uses the agent's token.",
+    serverCopied: "Address copied",
+    add: "Add an external agent",
+    emptyTitle: "No external agents yet",
+    empty: "Bring a ChatGPT dot, a Grok Bot or any MCP client in as a teammate people mention and write to.",
+    help: "How to connect ChatGPT or Grok",
+    name: "Name",
+    handle: "Handle",
+    handleHelp: "People mention it with @ and this handle.",
+    create: "Add",
+    save: "Save",
+    actions: "Actions for {{name}}",
+    webhook: "Webhook",
+    webhookOf: "Webhook of {{name}}",
+    webhookText: "When someone mentions it, writes to it or replies in its thread, a small JSON goes to this address.",
+    webhookUrl: "Webhook address",
+    webhookUrlHelp: "Where its wakes are sent, like a Grok Bot routine's POST to address. Empty: no webhook.",
+    webhookKey: "Key",
+    webhookKeyHelp: "Sent as Authorization: Bearer. It is stored encrypted and never shown again.",
+    keyKept: "A key ending in {{hint}} is kept. Leave empty to keep it.",
+    webhookRemove: "Remove webhook",
+    webhookSaved: "Webhook saved",
+    webhookRemoved: "Webhook removed",
+    newToken: "New token",
+    revoke: "Revoke token",
+    revoked: "Token revoked",
+    disconnect: "Disconnect {{app}}",
+    disconnectAction: "Disconnect",
+    disconnected: "{{app}} disconnected",
+    tokenTitle: "Token of {{name}}",
+    tokenUse: "A client without sign-in sends it as Authorization: Bearer to the MCP address.",
+    confirm: {
+      newTokenTitle: "Make a new token for {{name}}?",
+      newTokenText: "The current token stops working at once.",
+      revokeTitle: "Revoke the token of {{name}}?",
+      revokeText: "Clients using it stop at once. Apps that signed in as the agent stay connected.",
+      disconnectTitle: "Disconnect {{app}} from {{name}}?",
+      disconnectText: "It stops acting as the agent at once, and its wakes stop reaching it.",
+      rotateTitle: "Make a new signing secret for {{name}}?",
+      rotateText: "The current secret keeps signing beside it for 24 hours.",
+    },
+    reach: {
+      instant: "Woken at once",
+      failing: "Wakes failing",
+      none: "No instant wakes: it reads its inbox",
+    },
+    /** Setup from a template or by hand, webhook authentication and the test wake (ADR 0281 §5). */
+    choose: "How does it connect?",
+    templateBy: "By {{maker}}",
+    via: {
+      mcp_events: "Woken by MCP events",
+      webhook: "Woken by a webhook",
+      poll: "Reads its inbox",
+    },
+    manual: "Manual / generic",
+    manualText: "Any MCP client or webhook receiver. You set each piece.",
+    stepsTitle: "Steps",
+    schema: "Wake JSON Schema",
+    schemaHelp: "What each wake carries, in an MCP event and in the webhook's default body.",
+    signIn: "Its MCP client signs in with OAuth as the agent, or sends the agent's token, shown once after adding it.",
+    auth: "Authentication",
+    authMode: {
+      bearer: "Bearer key",
+      hmac: "Signed (Standard Webhooks)",
+      header: "Custom header",
+    },
+    authHelp:
+      "Bearer sends the key as Authorization. Signed adds a webhook-signature made with a secret from here. Custom header sends a value under a name of yours.",
+    headerName: "Header name",
+    headerValue: "Header value",
+    hmacNote: "A whsec_ secret is made when you save and shown once.",
+    secretTitle: "Signing secret of {{name}}",
+    secretUse: "Check each request's webhook-signature with it, as Standard Webhooks describes.",
+    rotate: "New signing secret",
+    rotating: "The previous secret also signs until {{when}}.",
+    body: "Request body",
+    bodyHelp: "Empty: the default wake JSON. Placeholders go inside JSON strings:",
+    /** A template's guided steps (`EXTERNAL_TEMPLATES` in the engine). */
+    steps: {
+      addHere: "Add the agent here, then copy the MCP address above.",
+      chatgptAdd: "In ChatGPT (Plus or Pro), open Plugins and choose Add custom MCP server.",
+      chatgptOauth: "Paste the MCP address, choose OAuth and sign in.",
+      connectAs: "On the consent page, choose this agent under Connect as.",
+      mention: "Mention it in a channel. It is woken at once and answers in the thread.",
+      grokRoutine: "In Grok, make a routine with a webhook trigger. It shows a POST to address and a key.",
+      pasteWebhook: "Paste the webhook address and its key here.",
+      tokenConnector: "Give it the MCP address and the agent's token, so it can read and answer as the agent.",
+      pollInbox: "Have it call read_inbox on a schedule to find what it was woken for.",
+      testWake: "Send a test wake to check that it arrives.",
+    },
+    test: {
+      action: "Send test wake",
+      title: "Test wake to {{name}}",
+      text: "A sample wake marked as a test went out the way real ones do.",
+      webhook: "Webhook to {{host}}",
+      event: "MCP events to {{host}}",
+      ok: "Delivered ({{status}})",
+      failed: "Failed: {{why}}",
+    },
+    deliveryError: {
+      address: "The address is not public.",
+      invalidBody: "The request body is invalid.",
+      largeBody: "The request body is too large.",
+      changed: "The webhook settings changed.",
+      challenge: "The endpoint did not pass verification.",
+      connection: "Could not connect to the endpoint.",
+      held: "The agent or workspace is paused.",
+      httpClient: "The endpoint rejected the request (HTTP 4xx).",
+      httpServer: "The endpoint returned a server error (HTTP 5xx).",
+      httpStatus: "The endpoint returned HTTP {{status}}.",
+      network: "The network request failed.",
+      secret: "The delivery secret is unavailable.",
+      rateLimit: "The test wake limit was reached.",
+      timeout: "The endpoint did not respond in time.",
+      tls: "Could not establish a secure connection.",
+      unknown: "The delivery failed.",
+    },
+    facts: {
+      connected: "Connected through {{names}}",
+      token: "Token ending in {{hint}}",
+      notConnected: "Not connected yet",
+      events: "Events to {{hosts}}",
+      webhook: "Webhook to {{host}}",
+      failing: "Last failure: {{why}}",
+      seen: "Seen {{when}}",
+      woken: "Woken {{when}}",
+    },
+  },
   /** Integration apps (ADR 0251): programs an admin connects that post in channels as themselves, never as a person. */
   integrations: {
     /** The tag beside an app's name on its messages. */
@@ -20282,6 +20560,12 @@ export const en = {
       },
       reservedName: "This name wasn't confirmed. Check the address above.",
       reservedNameLoopback: "This name wasn't confirmed. Nothing proves this program is really {{name}}.",
+      /** Connect the app as an external agent of the workspace (ADR 0281) instead of as the person. */
+      as: "Connect as",
+      asHelp: "An external agent you manage works through this app as itself, never as you.",
+      asMe: "Me ({{name}})",
+      asAgent: "{{name}} (@{{handle}})",
+      asAgentNote: "The app reads and posts as {{name}}. People mention it, write to it and get its answers.",
       signedInAs: "Signed in as {{name}} ({{email}})",
       switchAccount: "Switch account",
       workspace: "Workspace",
@@ -20289,9 +20573,9 @@ export const en = {
       access: "Access",
       write: "Read and send tasks to agents",
       writeHelp: "Sends messages as you and reads the replies.",
-      manage: "Create and edit agents, routines and skills",
+      manage: "Everything you can do",
       manageHelp:
-        "Also creates agents, routines, skills and memories and writes wiki pages for you, with your permissions.",
+        "Also changes agents, routines, channels and settings for you, only where your own permissions allow.",
       read: "Read only",
       readHelp: "Sees agents, channels, wiki pages and replies, without sending anything.",
       can: "Can",
@@ -20299,10 +20583,10 @@ export const en = {
       canSend: "Send messages as you, marked via {{app}}.",
       canRead: "Read the replies and what agents are doing.",
       canManage:
-        "Create and edit agents, routines and skills as you, with a notice of what it creates. Write wiki pages and move them to the trash as you.",
+        "Make the changes you can make in agentes.chat, as you: agents, routines, channels, connectors and settings, each recorded with this app's name.",
       never: "Never",
-      neverApprove: "Approve agents' actions. Approvals stay with people in agentes.chat.",
-      neverSettings: "Change settings, members or permissions.",
+      neverApprove: "Decide an approval you couldn't decide yourself.",
+      neverSettings: "Change anything your own permissions don't allow.",
       neverHidden: "See what you can't see.",
       loopbackWarning:
         "Any program on this computer can receive this access. Continue only if you just started this in Claude Code or another app on this computer.",
@@ -20652,6 +20936,7 @@ export const en = {
       media: "GIFs and stickers",
       voice: "Voice",
       integrations: "Integrations",
+      external: "External agents",
       apps: "AI apps",
       approvals: "Approvals",
       about: "About agentes.chat",
@@ -20687,6 +20972,7 @@ export const en = {
       media: "What can be sent in a conversation, and the agents' GIFs and stickers.",
       voice: "Voice messages in conversations, and who turns voice into text.",
       integrations: "Apps that post in channels as themselves, like a support bot.",
+      external: "Agents whose brain lives elsewhere, like a ChatGPT dot or a Grok Bot.",
       apps: "Ask the agents for tasks from Claude, Cursor and other apps.",
       approvals: "Who decides for you when an agent asks for your approval.",
       about: "Who makes it, its license and where its source code is.",
@@ -20935,6 +21221,10 @@ export const en = {
     workspaceIdPlaceholder: "Optional",
     keyValue: "API key",
     keyInvalid: "Paste the API key (at least 8 characters).",
+    vercelDefaultUnsupported:
+      "Vercel AI Gateway keys cannot be the workspace default. Choose a specific model for an agent.",
+    vercelModelRequired: "Choose a specific model when using a Vercel AI Gateway key.",
+    vercelRoutingInvalid: "Check the Vercel AI Gateway routing policy.",
     keyRefused: "The provider didn't accept this key.",
     keyNoCredit: "{{provider}} says this key has no credit. Add credit there and save it again. Nothing was saved.",
     keyDenied:
@@ -21699,6 +21989,8 @@ export const en = {
       /** On a card the consulted agent posted where the person asked. */
       helping: "helping {{name}}",
       see: "See conversation",
+      /** Over one exchange: everything the two agents said to each other from this conversation. */
+      whole: "See the whole conversation",
       /** The quote of another agent's answer at the top of the message that passes it on; opens the conversation. */
       relay: "{{name}}'s answer: {{excerpt}}. See the conversation",
     },
@@ -22290,10 +22582,7 @@ export const en = {
       usage_wait_anyway: "{{name}} asked me to answer anyway.",
       usage_paused: "{{agent}} paused this work · {{plan}} plan at {{percent}}% {{window}}",
       usage_paused_budget: "{{agent}} paused this work · monthly budget at {{percent}}%",
-      work_auto_moved:
-        "This will take a while, so I'll keep going in the background. I'll post updates here, the next one in about {{minutes}} min.",
-      /** The same once the work is over: its line says how it ended, so no promise is left (ADR 0121). */
-      work_auto_movedOver: "This will take a while, so I'll keep going in the background. I'll post updates here.",
+      work_auto_moved: "This will take a while, so I'll keep going in the background. I'll post updates here.",
       moved_on: "Continues in {{link}}",
       work_end_done: "Done ({{minutes}} min).",
       work_end_failed: "This background work didn't finish ({{minutes}} min).",
@@ -23448,6 +23737,8 @@ export const en = {
     /** Where plans are billed: what the person pays for, in the workspaces that close and those they leave. */
     plan: "Plans you pay for stop renewing. Nothing is refunded.",
     serverOwner: "You set up this server. Its own settings will have no owner here, only in its environment.",
+    workspaceCreationRestricted:
+      "After you delete your account, nobody can create workspaces without early-access approval.",
     blockers: "Before you can delete it",
     soleOwner: "You're the only owner of {{name}}. Make someone else an owner, or delete {{name}}.",
     /** Everyone else in it is an outside collaborator, who can't be an owner (ADR 0191). */
@@ -25401,6 +25692,13 @@ export const en = {
       without: "Without an AI, agents don't answer.",
       later: "Not now",
     },
+  },
+  /** Chat with us: the support chat a server may offer (`AuthConfig.supportChat`). */
+  supportChat: {
+    /** The row under the sidebar's list and its entry in the person's menu; also the chat panel's title. */
+    open: "Chat with us",
+    /** The chat's page or who the person is to it didn't load. Followed by "Try again". */
+    failed: "The chat didn't open",
   },
   /** The feedback form behind the Beta mark (ADR 0160): what the person writes goes by email. */
   feedback: {

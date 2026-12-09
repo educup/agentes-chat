@@ -41,6 +41,7 @@ import { Gap, NEXT_FIELD, SettingsPage, useUnsavedGuard } from "../settings/part
 import { useColors, useDirectory, useOrgId, useOwnsAgent } from "../shared/hooks";
 import { FocusLive, successHaptic } from "../shared/parts";
 import { overLimit, TextArea } from "../shared/TextArea";
+import { useAgentImage } from "./AgentImageRow";
 import { BrakesSection } from "./BrakesSection";
 import { BudgetSection } from "./BudgetSection";
 import { openAgentDelete } from "./DeleteAgentScreen";
@@ -76,6 +77,7 @@ export function AgentEditScreen({ id }: { id: string }) {
   const agent = dir.agentById.get(id);
   const update = useUpdateAgent(useOrgId(), id);
   const ask = useWidenAsk(agent);
+  const pictureRow = useAgentImage(agent);
   // Who manages this agent (the server's `canManage`: "Editar qualquer agente" where it reaches).
   const admin = managesAgent(agent);
   const rightHand = isRightHand(agent);
@@ -207,7 +209,11 @@ export function AgentEditScreen({ id }: { id: string }) {
       {/* The agent alive as it is edited; still while a screen opened from here is over it. */}
       <FocusLive>
         <View style={styles.hero}>
-          <AgentAvatar agent={{ ...draft.look, id }} size={96} name={draft.name} />
+          <AgentAvatar
+            agent={{ ...draft.look, id, ...(pictureRow.image ? { image: pictureRow.image } : {}) }}
+            size={96}
+            name={draft.name}
+          />
           <Text variant="footnote" tone="muted">
             @{draft.handle}
           </Text>
@@ -268,6 +274,22 @@ export function AgentEditScreen({ id }: { id: string }) {
       )}
 
       {fields.has("look") ? <LookList look={draft.look} onChange={(look) => set("look", look)} /> : null}
+      {/* Its own image (ADR 0282): saved at once, shown instead of the drawn look above. */}
+      {fields.has("look") ? (
+        <>
+          <Gap />
+          <GroupedList>
+            <GroupedRow
+              icon="image"
+              label={pictureRow.image ? t("mobile.agentImage.change") : t("mobile.agentImage.use")}
+              value={pictureRow.uploading ? t("mobile.agentImage.sending") : undefined}
+              chevron
+              faint={!pictureRow.supported}
+              onPress={pictureRow.choose}
+            />
+          </GroupedList>
+        </>
+      ) : null}
 
       {/* With family in a personal workspace (ADR 0159), who talks to it is a row here for whoever may change
               it, to its step's screen (otherwise only the setup card opens it). The same audience, one more way in. */}

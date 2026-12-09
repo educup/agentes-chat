@@ -50,11 +50,12 @@ import {
   startsDm,
 } from "@agenteschat/client/lib/audience";
 import { agentListOf, type ChatListStyle, listStyleOf } from "@agenteschat/client/lib/chat-look";
+import { waitingComputerText } from "@agenteschat/client/lib/computer-outage";
 import { workspaceNotes } from "@agenteschat/client/lib/deletion";
 import { ErrorBoundary } from "@agenteschat/client/lib/error-boundary";
 import { formatTime, listTime, upperFirst } from "@agenteschat/client/lib/format";
+import { type WaitingComputer, waitingComputerByAgent } from "@agenteschat/client/lib/machine-outages";
 import { previewBody } from "@agenteschat/client/lib/message-body";
-import { waitingAgents } from "@agenteschat/client/lib/outages";
 import { can, makesAgents, managesChannel } from "@agenteschat/client/lib/permissions";
 import {
   AVAILABILITIES,
@@ -134,7 +135,14 @@ import { useArrived } from "@/hooks/useArrived";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useEverTrue } from "@/hooks/useEverTrue";
 import { useInboxWaiting } from "@/hooks/useInboxWaiting";
-import { agentLine, availabilityOf, personLine, useAgentPresence, usePersonPresence } from "@/hooks/usePresence";
+import {
+  agentLine,
+  availabilityOf,
+  personLine,
+  presenceLine,
+  useAgentPresence,
+  usePersonPresence,
+} from "@/hooks/usePresence";
 import { useServerPlace } from "@/hooks/useServerPlace";
 import { useSidebarFavorites } from "@/hooks/useSidebarPins";
 import { useSignOut } from "@/hooks/useSignOut";
@@ -181,6 +189,7 @@ import { sectionName, useSectionOrder } from "./SidebarOrder";
 import { SIDEBAR_TOOLS, SidebarSetupDialog, ToolList } from "./SidebarSetup";
 import { MenuHorizon, SidebarHorizon, WorkspaceSky } from "./Sky";
 import { SetStatusDialog, useSaveStatus } from "./StatusDialog";
+import { SupportChatRow, useSupportChat } from "./SupportChat";
 import { closeTabletSidebar, NEW_CHANNEL_EVENT, TABLET_QUERY, useSidebarCollapsed } from "./sidebar-state";
 import { useLocalServerHere } from "./ThisMac";
 
@@ -367,7 +376,7 @@ export function Sidebar() {
   };
   // Agents waiting for an offline computer: "esperando" instead of anything "working".
   const outages = useMachineOutages(orgId);
-  const waitingFor = useMemo(() => waitingAgents(outages.data), [outages.data]);
+  const waitingFor = useMemo(() => waitingComputerByAgent(outages.data?.outages), [outages.data]);
   // The agents' presence and lines (ADR 0084): the one place that polls them; every face reads the same list. Their
   // work for me, workspace-wide (the addendum of 2026-11-13): who works and who waits, wherever it runs.
   const agentStatuses = useAgentStatuses(orgId).data;
@@ -938,7 +947,7 @@ export function Sidebar() {
           // Agora, the bell and the collapse beside them. The desktop app's title bar has its own collapse
           // (desktop.css).
           <div className="sidebar__org sidebar__org--person">
-            <AccountMenu personal />
+            <AccountMenu personal rail={rail} />
             <AgoraButton below={compact} className="sidebar__agora" />
             <Button {...collapseProps} size="sm" className="sidebar__head-collapse" />
           </div>
@@ -984,13 +993,14 @@ export function Sidebar() {
           the person's name, which it would leave no room for; the rail has no room for a row's words. */}
       {/* A personal workspace's Settings, a gear at the start of Send feedback's line; on the rail, the person's menu has
           them. */}
+      {!rail && <SupportChatRow />}
       {!rail && <FeedbackMark lead={personal ? <SettingsEntry inline /> : undefined} />}
       {/* No foot in a personal workspace (ADR 0159): the person, the bell and the collapse are on top. */}
       {!personal && (
         <div className="sidebar__foot">
           <SidebarHorizon working={working} total={dir.agents.length} />
           <div className="sidebar__me">
-            <AccountMenu />
+            <AccountMenu rail={rail} />
           </div>
         </div>
       )}
@@ -1886,7 +1896,7 @@ function AgentRow({
   arrival?: ReturnType<typeof arrivalProps>;
   unread: number;
   /** The offline computer it waits for (its brain runs there). */
-  waitingFor?: string;
+  waitingFor?: WaitingComputer;
   live?: boolean;
   /** Its DM's last message, under its name in the detailed list. */
   last?: DirectMessage["lastMessage"];
@@ -1903,7 +1913,7 @@ function AgentRow({
   const shown = useAgentPresence(a.id);
   const work = shown?.work ?? null;
   // At work: a run this tab hears, or its work for me anywhere (work handed off in two agents' DM too).
-  const busy = (state !== "idle" && !waitingFor) || work?.state === "working";
+  const busy = !waitingFor && (state !== "idle" || work?.state === "working");
   // Background work's minutes move with the anchor's line, every half minute; its work's every minute.
   const clock = useNow(shown?.line?.kind === "work" || work !== null, work ? WORK_TICK_MS : 30_000);
   const word = shown ? agentFaceWord(t, shown.presence) : null;
@@ -1926,7 +1936,7 @@ function AgentRow({
   const edits = managesAgent(a) || ownsAgentAs(a, me.user.id, dir.rolesOf(me.user.id));
   // Working: its face wears its aura (what it is on is in the row's title), so the row never changes height; the aura
   // says it, so the face's "working" badge steps aside.
-  const working = busy || shown?.line?.kind === "work" || shown?.presence === "working";
+  const working = !waitingFor && (busy || shown?.line?.kind === "work" || shown?.presence === "working");
   const now = busy
     ? here
       ? t("sidebarAgents.workingIn", { channel: here })
@@ -1950,7 +1960,7 @@ function AgentRow({
   const title = doingTitle
     ? `${[a.name, role].filter(Boolean).join(" · ")}\n${doingTitle}`
     : [a.name, role, now ?? word, line?.text].filter(Boolean).join(" · ");
-  const waitTip = waitingFor ? t("outage.sidebar.tip", { name: waitingFor }) : null;
+  const waitTip = waitingFor ? waitingComputerText(t, i18n.language, waitingFor) : null;
   // Why it is out and what it waits for also go in its title (the compact list has no line for them).
   const rowTitle = [title, out, waitTip].filter(Boolean).join("\n");
   const list = listStyleOf(org.chatPrefs);
@@ -2005,12 +2015,12 @@ function AgentRow({
             tag={tag}
             time={lastLine?.time}
             line={
-              doing ? (
+              waitTip ? (
+                <span className="sidebar__preview">{waitTip}</span>
+              ) : doing ? (
                 <AgentWorkLine line={doing} className="sidebar__preview" />
               ) : out ? (
                 <span className="sidebar__preview">{out}</span>
-              ) : waitTip ? (
-                <span className="sidebar__preview">{waitTip}</span>
               ) : (
                 <LastLine last={lastLine} />
               )
@@ -2301,7 +2311,7 @@ function useOpenReferrals() {
   });
 }
 
-function AccountMenu({ personal = false }: { personal?: boolean }) {
+function AccountMenu({ personal = false, rail = false }: { personal?: boolean; rail?: boolean }) {
   const { t, i18n } = useTranslation();
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
@@ -2344,13 +2354,17 @@ function AccountMenu({ personal = false }: { personal?: boolean }) {
   const presenceWord = presence ? t(`presence.${presence}`) : undefined;
   const availability = picked ?? availabilityOf(shown?.presence);
   const line = shown?.status ? personLine(shown.status) : null;
-  // Under your name: your line, or how you appear (Online, Ocupado, Ausente, Oculto) when you wrote none (ADR 0084).
-  const who = [me.user.name, line?.text ?? presenceWord].filter(Boolean).join(" · ");
-  const under = Boolean(line || presenceWord);
+  // Under your name: your line, or how you appear (Disponível, Ocupado, Ausente, Oculto) when you wrote none, as the
+  // members column says it (`presenceLine`, ADR 0084).
+  const lineWord = presence ? presenceLine(t, presence) : undefined;
+  const who = [me.user.name, line?.text ?? lineWord].filter(Boolean).join(" · ");
+  const under = Boolean(line || lineWord);
 
   const { signOut } = useSignOut();
   const referrals = useAuthConfig().data?.referralsUrl;
   const openReferrals = useOpenReferrals();
+  // The rail has no room for Chat with us' row: the menu has it there.
+  const supportChat = useSupportChat();
   const openSettings = (section?: SettingsSection) =>
     void (section
       ? navigate({ to: "/org/$orgId/settings/$section", params: { orgId: org.id, section } })
@@ -2419,7 +2433,7 @@ function AccountMenu({ personal = false }: { personal?: boolean }) {
                 {line ? (
                   <StatusLine emoji={line.emoji} text={line.text} className="sidebar__user-line" />
                 ) : (
-                  presenceWord && <StatusLine text={presenceWord} className="sidebar__user-line" />
+                  lineWord && <StatusLine text={lineWord} className="sidebar__user-line" />
                 )}
               </span>
             </button>
@@ -2474,6 +2488,11 @@ function AccountMenu({ personal = false }: { personal?: boolean }) {
         {referrals && (
           <MenuItem icon="coin" disabled={openReferrals.isPending} onSelect={() => openReferrals.mutate()}>
             {t("referrals.open")}
+          </MenuItem>
+        )}
+        {rail && supportChat.chat && (
+          <MenuItem icon="comment" onSelect={openAfter(() => supportChat.show(true))}>
+            {t("supportChat.open")}
           </MenuItem>
         )}
         {import.meta.env.DEV && (
