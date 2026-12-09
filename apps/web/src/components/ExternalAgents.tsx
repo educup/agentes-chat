@@ -349,6 +349,7 @@ function CreateDialog({
         <Locked when={pending}>
           <DialogBody className="apps-token">
             <OptionList
+              leadingOnTitle
               aria-label={t("externalAgents.choose")}
               value={choice}
               onValueChange={pick}
@@ -784,10 +785,11 @@ function TestedDialog({ tested, onClose }: { tested: Tested; onClose: () => void
       size="sm"
     >
       <DialogBody className="apps-token">
-        <ul className="mail-howto__steps small">
+        <ul className="external-agent-test-results small">
           {tested.results.map((r) => (
-            <li key={`${r.via}:${r.host}`}>
-              <Icon name={r.error ? "alert" : "check"} size={14} /> {testWakeLine(t, r)}
+            <li key={`${r.via}:${r.host}`} className="ac-iconline">
+              <Icon name={r.error ? "alert" : "check"} size={14} />
+              <span>{testWakeLine(t, r)}</span>
             </li>
           ))}
         </ul>
