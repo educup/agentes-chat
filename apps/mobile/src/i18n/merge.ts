@@ -1,5 +1,12 @@
 import { brandStrings } from "@agenteschat/i18n/brand";
-import { type AppLocale, appLocale, DEFAULT_LOCALE, resolveLocale } from "@agenteschat/i18n/locale";
+import {
+  type AppLocale,
+  appLocale,
+  DEFAULT_LOCALE,
+  type LocaleCatalog,
+  localeEntry,
+  resolveLocale,
+} from "@agenteschat/i18n/locale";
 import type { LocaleStrings } from "@agenteschat/i18n/plurals";
 import { deepMerge } from "@agenteschat/i18n/tree";
 import { withPluralGaps } from "./plurals";
@@ -11,14 +18,14 @@ export { DEFAULT_LOCALE, deepMerge };
  * The app's own strings per language (English is the source; a missing key falls back to it). Every language is a
  * getter, run on first use: the phone reads only the one it shows (`FEATURES` does the same), English included.
  */
-export const MOBILE = {
+export const MOBILE: LocaleCatalog<LocaleStrings> = {
   get en() {
     return (require("./keys.en") as typeof import("./keys.en")).mobileEn;
   },
   get es() {
     return require("./locales/es.json");
   },
-} as Record<AppLocale, LocaleStrings>;
+};
 
 type Strings = Record<string, unknown>;
 type Resources = Record<string, Record<string, Strings>>;
@@ -39,7 +46,8 @@ export function withMobileKeys(
     const more = extra[code];
     // Merged without copying what only one side has (`deepMerge` copies only where both have a branch), and the plural
     // forms filled in without copying the branches that need none (`withPluralGaps`).
-    const mobile = withPluralGaps(code, more ? deepMerge(MOBILE[code], more) : MOBILE[code]);
+    const base = localeEntry(MOBILE, code);
+    const mobile = withPluralGaps(code, more ? deepMerge(base, more) : base);
     const merged: Record<string, Strings> = {};
     for (const [ns, strings] of Object.entries(namespaces))
       merged[ns] = brandStrings({ ...(strings as Strings), mobile });

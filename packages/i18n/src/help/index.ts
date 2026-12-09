@@ -5,7 +5,7 @@
 import { brandText } from "../brand";
 import { docsUrl } from "../docs";
 import { type LegalInline, legalInline } from "../legal";
-import { type AppLocale, resolveLocale } from "../locale";
+import { type AppLocale, type LocaleCatalog, localeEntry, resolveLocale } from "../locale";
 import { helpEn } from "./pages.en";
 import { helpEs } from "./pages.es";
 import type { HelpDocument } from "./types";
@@ -44,16 +44,16 @@ export const INSTALL_DOCS_URL = docsUrl("en", INSTALL_PAGE);
 export const isHelpSlug = (slug: string): slug is HelpSlug => Object.hasOwn(HELP_PAGES, slug);
 
 /** Every language's pages: English has them all, another language what it translated. */
-export const HELP = {
+export const HELP: LocaleCatalog<Partial<Record<HelpSlug, HelpDocument>>> = {
   en: helpEn,
   es: helpEs,
-} as Record<AppLocale, Partial<Record<HelpSlug, HelpDocument>>>;
+};
 
 const brandedHelp = new WeakMap<HelpDocument, HelpDocument>();
 
 /** The page in `locale` ("pt-PT" reads pt-BR), or in English where that language has none. */
 export function helpDocument(slug: HelpSlug, locale: string): HelpDocument {
-  const doc = HELP[resolveLocale(locale)][slug] ?? helpEn[slug];
+  const doc = localeEntry(HELP, resolveLocale(locale))[slug] ?? helpEn[slug];
   const cached = brandedHelp.get(doc);
   if (cached) return cached;
   const prose = (line: string) =>
@@ -84,7 +84,7 @@ export function helpDocument(slug: HelpSlug, locale: string): HelpDocument {
 export function helpDocsUrl(slug: string | undefined, locale: AppLocale): string {
   locale = resolveLocale(locale);
   if (!slug || !isHelpSlug(slug)) return docsUrl(locale);
-  return docsUrl(HELP[locale][slug] ? locale : "en", slug);
+  return docsUrl(HELP[locale]?.[slug] ? locale : "en", slug);
 }
 
 /** A piece of inline help text: plain, `**bold**`, `` `code` `` or a link. */

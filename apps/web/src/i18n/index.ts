@@ -8,6 +8,7 @@ import {
   appLocale,
   DEFAULT_LOCALE,
   FALLBACK_LOCALE,
+  localeEntry,
   localeInfo,
   readyLocales,
   resolveLocale,
@@ -96,7 +97,7 @@ const retryOnce = <T>(load: () => Promise<T>) => load().catch(() => load());
 export function loadLocale(code: LocaleCode, instance: I18n = i18n): Promise<void> {
   code = resolveLocale(code);
   if (instance.hasResourceBundle(code, "translation")) return Promise.resolve();
-  return retryOnce(loadStrings[code]).then((strings) => {
+  return retryOnce(localeEntry(loadStrings, code)).then((strings) => {
     instance.addResourceBundle(code, "translation", strings);
   });
 }
@@ -180,7 +181,7 @@ const options = (lng: LocaleCode): InitOptions => ({
 export async function loadI18n(lng: LocaleCode): Promise<I18n> {
   lng = resolveLocale(lng);
   const codes = [...new Set<LocaleCode>(localeInfo(lng).ready ? [lng] : [lng, FALLBACK_LOCALE])];
-  const strings = await Promise.all(codes.map((code) => retryOnce(loadStrings[code])));
+  const strings = await Promise.all(codes.map((code) => retryOnce(localeEntry(loadStrings, code))));
   const instance = i18n.createInstance();
   void instance.use(initReactI18next).init({
     ...options(lng),

@@ -333,9 +333,9 @@ function status() {
     return [
       code,
       ...cells,
-      share(leaves(WORDS[code]), leaves(WORDS.en)),
-      share(Object.keys(PUSH[code]).length, Object.keys(PUSH.en).length),
-      share(Object.keys(HELP[code]).length, Object.keys(HELP.en).length),
+      share(leaves(WORDS[code] ?? {}), leaves(WORDS.en)),
+      share(Object.keys(PUSH[code] ?? {}).length, Object.keys(PUSH.en).length),
+      share(Object.keys(HELP[code] ?? {}).length, Object.keys(HELP.en).length),
       share([legalDocuments.terms[code], legalDocuments.privacy[code]].filter(Boolean).length, 2),
     ];
   });

@@ -1,6 +1,12 @@
 import type { LocaleState } from "@agenteschat/client/lib/locale-sync";
 import { formatList } from "@agenteschat/i18n/format";
-import { type AppLocale, activeLocaleCodes, FALLBACK_LOCALE, resolveLocale } from "@agenteschat/i18n/locale";
+import {
+  type AppLocale,
+  activeLocaleCodes,
+  FALLBACK_LOCALE,
+  localeEntry,
+  resolveLocale,
+} from "@agenteschat/i18n/locale";
 import { getLocales } from "expo-localization";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
@@ -17,7 +23,7 @@ import { readValueSync, writeValue } from "@/lib/storage";
  * this bundle's own, so the shared strings are never changed.
  */
 function bundle(code: AppLocale) {
-  const shared = withPluralGaps(code, SHARED[code]());
+  const shared = withPluralGaps(code, localeEntry(SHARED, code)());
   const tools = shared.toolNames;
   const translation =
     tools && typeof tools !== "string"
@@ -26,7 +32,7 @@ function bundle(code: AppLocale) {
           toolNames: { ...tools, label: { ...(typeof tools.label === "object" ? tools.label : {}) } },
         }
       : shared;
-  return withMobileKeys({ [code]: { translation } }, { [code]: FEATURES[code] })[code] ?? {};
+  return withMobileKeys({ [code]: { translation } }, { [code]: localeEntry(FEATURES, code) })[code] ?? {};
 }
 
 /** The phone's language mapped to ours (the fork default when it is none the app speaks). */

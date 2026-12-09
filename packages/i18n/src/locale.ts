@@ -1,4 +1,4 @@
-import shippedLocales from "./shipped-locales.json";
+import shippedLocales from "./shipped-locales.json" with { type: "json" };
 
 /**
  * The app's languages (ADR 0122). English is the source and per-key fallback. The fork ships a subset of the upstream registry.
@@ -56,6 +56,12 @@ export const LOCALES = [
 
 export type LocaleInfo = (typeof LOCALES)[number];
 export type AppLocale = LocaleInfo["code"];
+
+/** English is present in each catalog. Other translations are supplied by the build or the test preload. */
+export type LocaleCatalog<T> = { en: T } & Partial<Record<AppLocale, T>>;
+
+export const localeEntry = <T>(catalog: LocaleCatalog<T>, code: AppLocale): T => catalog[code] ?? catalog.en;
+
 export const SHIPPED_LOCALES: [AppLocale, ...AppLocale[]] = shippedLocales as [AppLocale, ...AppLocale[]];
 export const SHIPPED_DEFAULT_LOCALE: AppLocale = "es";
 export const FALLBACK_LOCALE: AppLocale = "en";

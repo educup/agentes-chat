@@ -10,7 +10,9 @@ const SAME_AS_EN: Record<string, string[]> = identical.app;
 describe("every language against English", () => {
   for (const { code, ready } of LOCALES.filter((l) => l.code !== "en")) {
     test(code, () => {
-      expect(checkLocale({ source: en, target: STRINGS[code], code, ready, identical: SAME_AS_EN[code] })).toEqual([]);
+      expect(
+        checkLocale({ source: en, target: STRINGS[code] ?? {}, code, ready, identical: SAME_AS_EN[code] }),
+      ).toEqual([]);
     });
   }
 });
@@ -131,7 +133,7 @@ describe("loading", () => {
     expect(Object.keys(resources).sort()).toEqual([...LOCALE_CODES].sort());
     for (const code of LOCALE_CODES) {
       expect(Object.keys(resources[code])).toEqual(["translation"]);
-      expect(await loadStrings[code]()).toEqual(resources[code].translation);
+      expect(await loadStrings[code]?.()).toEqual(resources[code].translation);
     }
   });
 });

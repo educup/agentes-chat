@@ -51,7 +51,7 @@ export function productHelp(query: string, locale: AppLocale, edition: Edition, 
   const slugs = all.includes(page as HelpSlug) ? [page as HelpSlug] : all;
   const sections = (locale === "en" ? ["en" as const] : [locale, "en" as const]).flatMap((at) =>
     slugs.flatMap((slug) => {
-      const doc = HELP[at][slug];
+      const doc = HELP[at]?.[slug];
       return (doc?.sections ?? []).map((section) => ({
         slug,
         locale: at,

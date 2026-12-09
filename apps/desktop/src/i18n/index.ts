@@ -9,6 +9,7 @@ import {
   DEFAULT_LOCALE,
   FALLBACK_LOCALE,
   isAppLocale,
+  localeEntry,
   readyLocales,
   resolveLocale,
 } from "@agenteschat/i18n/locale";
@@ -26,7 +27,7 @@ export { DEFAULT_LOCALE };
 
 /** A language's desktop strings with English under every key it lacks (the cover page reads them without i18next). */
 export const desktopStrings = (lng: AppLocale): DesktopTranslations =>
-  brandStrings(deepMerge(desktopEn, DESKTOP_STRINGS[resolveLocale(lng)]));
+  brandStrings(deepMerge(desktopEn, localeEntry(DESKTOP_STRINGS, resolveLocale(lng))));
 
 /**
  * The shared resources (locale → namespace → strings) with the app's own strings under `desktop`
@@ -36,7 +37,7 @@ export function withDesktopKeys(resources: Record<string, Record<string, object>
   const out: Record<string, Record<string, Record<string, unknown>>> = {};
   for (const [locale, namespaces] of Object.entries(resources)) {
     const desktop = isAppLocale(locale)
-      ? brandLocale(resolveLocale(locale), DESKTOP_STRINGS[resolveLocale(locale)])
+      ? brandLocale(resolveLocale(locale), localeEntry(DESKTOP_STRINGS, resolveLocale(locale)))
       : {};
     const merged: Record<string, Record<string, unknown>> = {};
     for (const [ns, strings] of Object.entries(namespaces)) merged[ns] = { ...(strings as object), desktop };
@@ -89,9 +90,9 @@ const options = (lng: AppLocale, platform: Platform): InitOptions => ({
 
 /** One language's shared strings, downloaded, with the desktop's own under `desktop`. */
 const bundleFor = (lng: AppLocale) =>
-  loadStrings[lng]().then((strings) => ({
+  localeEntry(loadStrings, lng)().then((strings) => ({
     ...strings,
-    desktop: brandLocale(lng, DESKTOP_STRINGS[resolveLocale(lng)]),
+    desktop: brandLocale(lng, localeEntry(DESKTOP_STRINGS, resolveLocale(lng))),
   }));
 
 /** The app's instance with only `lng` and English (every key's fallback) loaded; English if `lng` can't load. */

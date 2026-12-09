@@ -34,7 +34,13 @@ describe("desktop strings", () => {
   test("every language against English: keys, plural forms, placeholders, tags (ADR 0122)", () => {
     for (const { code, ready } of LOCALES.filter((l) => l.code !== "en")) {
       const same = (identical.desktop as Record<string, string[]>)[code] ?? [];
-      const problems = checkLocale({ source: desktopEn, target: DESKTOP_STRINGS[code], code, ready, identical: same });
+      const problems = checkLocale({
+        source: desktopEn,
+        target: DESKTOP_STRINGS[code] ?? {},
+        code,
+        ready,
+        identical: same,
+      });
       expect({ code, problems }).toEqual({ code, problems: [] });
     }
     // A language with nothing yet reads English, its device names too.

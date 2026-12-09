@@ -7,7 +7,7 @@
 import { brandText } from "./brand";
 import { brandLocale } from "./brand-locale";
 import { en } from "./en";
-import { type AppLocale, resolveLocale } from "./locale";
+import { type AppLocale, type LocaleCatalog, localeEntry, resolveLocale } from "./locale";
 import es from "./locales/es.json";
 import type { LocaleStrings } from "./plurals";
 
@@ -16,10 +16,10 @@ export { fillPluralGaps, type LocaleStrings } from "./plurals";
 export { ptBR } from "./pt-BR";
 
 /** Every language's strings as written. */
-export const STRINGS = {
+export const STRINGS: LocaleCatalog<LocaleStrings> = {
   en,
   es,
-} as Record<AppLocale, LocaleStrings>;
+};
 
 /** i18next resources for every language at once, one namespace (`translation`), plural gaps filled. */
 export function localeResources(strings: Partial<Record<AppLocale, LocaleStrings>>) {
@@ -48,7 +48,7 @@ export function serverText(code: AppLocale, key: string, vars: Record<string, st
       ? []
       : [`${key}_${new Intl.PluralRules(resolved).select(Number(vars.count))}`, `${key}_other`];
   for (const k of [...(context ? [`${key}_${context}`] : []), ...forms, key]) {
-    const raw = leafAt(STRINGS[resolved], k) ?? leafAt(en, k);
+    const raw = leafAt(localeEntry(STRINGS, resolved), k) ?? leafAt(en, k);
     if (typeof raw === "string")
       return brandText(raw, k.split(".").at(-1)).replace(/\{\{\s*(\w+)\s*\}\}/g, (m, name: string) => vars[name] ?? m);
   }

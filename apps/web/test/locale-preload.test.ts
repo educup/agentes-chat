@@ -84,7 +84,9 @@ describe("the language file loads with the app (#1)", () => {
     for (const code of LOCALE_CODES)
       loadStrings[code] = () => {
         fetched.push(code);
-        return real[code]();
+        const load = real[code];
+        if (!load) throw new Error(`Missing test catalog for ${code}`);
+        return load();
       };
     try {
       const i18n = await loadI18n("pt-BR");

@@ -69,7 +69,7 @@ describe("every email in every language (ADR 0122)", () => {
     };
     for (const locale of LOCALE_CODES) {
       // Its own file holds each one: none is English's by fallback.
-      expect({ locale, has: keys(WORDS[locale].supportReply ?? {}) }).toEqual({ locale, has: all });
+      expect({ locale, has: keys(WORDS[locale]?.supportReply ?? {}) }).toEqual({ locale, has: all });
       if (locale === "en") continue;
       const same = said(locale).filter((text, i) => text === said("en")[i]);
       expect({ locale, same }).toEqual({ locale, same: [] });
@@ -104,8 +104,8 @@ describe("every email in every language (ADR 0122)", () => {
     };
     for (const locale of LOCALE_CODES) {
       // Its own file holds each one: none is English's by fallback.
-      expect({ locale, has: keys(WORDS[locale].planWaiting?.picked ?? {}) }).toEqual({ locale, has: all });
-      expect({ locale, arrive: typeof WORDS[locale].invitation?.arrive }).toEqual({ locale, arrive: "string" });
+      expect({ locale, has: keys(WORDS[locale]?.planWaiting?.picked ?? {}) }).toEqual({ locale, has: all });
+      expect({ locale, arrive: typeof WORDS[locale]?.invitation?.arrive }).toEqual({ locale, arrive: "string" });
       if (locale === "en") continue;
       const same = said(locale).filter((text, i) => text === said("en")[i]);
       expect({ locale, same }).toEqual({ locale, same: [] });
