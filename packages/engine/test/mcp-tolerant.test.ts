@@ -1,8 +1,15 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
-import { connectCustomServer, type McpConnect, mcpSessionOver, refreshCustomServer, tolerantMcpFetch } from "../src";
-import { openMcpSession } from "../src/connectors/mcp-response-budget";
+import {
+  connectCustomServer,
+  connectOverHttp,
+  type McpConnect,
+  mcpSessionOver,
+  refreshCustomServer,
+  tolerantMcpFetch,
+} from "../src";
+import { createMcpResponseBudget } from "../src/connectors/mcp-response-budget";
 import { type Fixture, setup } from "./fixtures";
 
 const SERVER = "https://cnpj.example.com/mcp";
@@ -168,29 +175,62 @@ describe("MCP response limits", () => {
   });
 });
 
-test("the process reserves response memory before opening sessions and releases it after failures", async () => {
-  const first = await openMcpSession(() => over(chattyServer()));
-  const second = await openMcpSession(() => over(chattyServer()));
-  const opened: string[] = [];
-  const failed = openMcpSession(() => {
-    opened.push("failed");
-    throw new Error("could not initialize");
-  }).catch((error: unknown) => error);
-  const next = openMcpSession(async () => {
-    opened.push("next");
-    return over(chattyServer());
-  });
+test("a workspace at its share of the response budget cannot block a small response elsewhere", async () => {
+  const budget = createMcpResponseBudget(24);
+  const first = budget.open("workspace-a", undefined, 1);
+  const second = budget.open("workspace-a", undefined, 1);
+  const other = budget.open("workspace-b", undefined, 1);
   try {
-    expect(opened).toEqual([]);
-    await first.close();
-    expect(await failed).toHaveProperty("message", "could not initialize");
-    const admitted = await next;
-    expect(opened).toEqual(["failed", "next"]);
-    expect(await admitted.listTools()).toHaveLength(2);
+    await first.charge(12);
+    const waitingFetch = tolerantMcpFetch(async () => Response.json(1), second);
+    let served = false;
+    const waiting = waitingFetch(SERVER).then(async (response) => {
+      served = true;
+      return response.json();
+    });
+    const fastFetch = tolerantMcpFetch(async () => Response.json("ok"), other);
+    expect(await (await fastFetch(SERVER)).json()).toBe("ok");
+    expect(served).toBe(false);
+    first.close();
+    expect(await waiting).toBe(1);
   } finally {
-    await Promise.allSettled([first.close(), second.close()]);
-    await next.then((session) => session.close());
+    first.close();
+    second.close();
+    other.close();
   }
+});
+
+test("memory waiters are removed on abort or deadline and cannot acquire bytes later", async () => {
+  const budget = createMcpResponseBudget(20, 20);
+  const held = budget.open("workspace-a", undefined, 1);
+  const stop = new AbortController();
+  const cancelled = budget.open("workspace-a", stop.signal, 1);
+  const expired = budget.open("workspace-a", undefined, 1);
+  const next = budget.open("workspace-a", undefined, 1);
+  try {
+    await held.charge(10);
+    const cancelledResult = cancelled.charge(5).catch((error: unknown) => error);
+    const expiredResult = expired.charge(5).catch((error: unknown) => error);
+    stop.abort(new Error("the run was cancelled"));
+    expect(await cancelledResult).toHaveProperty("message", "the run was cancelled");
+    expect(await expiredResult).toMatchObject({
+      retryable: true,
+      message: "Timed out waiting for connector response memory. Try again.",
+    });
+    const waiting = next.charge(10);
+    held.close();
+    await waiting;
+  } finally {
+    held.close();
+    cancelled.close();
+    expired.close();
+    next.close();
+  }
+});
+
+test("an already cancelled session fails before constructing the HTTP transport", async () => {
+  const signal = AbortSignal.abort(new Error("cancelled before opening"));
+  await expect(connectOverHttp({ serverUrl: "invalid url" }, {}, signal)).rejects.toThrow("cancelled before opening");
 });
 
 let f: Fixture | undefined;

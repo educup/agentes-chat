@@ -457,6 +457,32 @@ describe("Composio client", () => {
     expect(cancelled).toBe(true);
   });
 
+  test("connector tool responses charge buffered bytes and retain a retryable admission error", async () => {
+    const encoder = new TextEncoder();
+    const chunks = ['{"data":', '{"count":1},"successful":true}'].map((part) => encoder.encode(part));
+    const fetch = (async () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            for (const chunk of chunks) controller.enqueue(chunk);
+            controller.close();
+          },
+        }),
+      )) as unknown as typeof globalThis.fetch;
+    const client = createComposioClient({ apiKey: "k", fetch });
+    const account = { connectedAccountId: "ca_1", userId: "org_1", toolkit: "gmail" };
+    const charges: number[] = [];
+    const error = new Error("Response memory wait expired. Try again.");
+    const buffer = {
+      charge: async (size: number) => {
+        charges.push(size);
+        if (charges.length === 2) throw error;
+      },
+    };
+    await expect(client.executeTool("GMAIL_FETCH_EMAILS", account, {}, undefined, buffer)).rejects.toBe(error);
+    expect(charges).toEqual(chunks.map((chunk) => chunk.byteLength));
+  });
+
   test("an answer reaches us without the service's credentials, its page cursors kept", async () => {
     const pages = {
       data: [{ id: "101", name: "Acme Store", access_token: "fake-page-token", tasks: ["CREATE_CONTENT"] }],

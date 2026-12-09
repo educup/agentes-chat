@@ -27,7 +27,7 @@ import {
 } from "./connections";
 import { reconnectTarget, storeCustomConnection } from "./custom";
 import type { McpConnect, McpSession, McpTool } from "./mcp";
-import { openMcpSession } from "./mcp-response-budget";
+import { type McpResponseBuffer, McpResponseBusy, mcpResponseBudget } from "./mcp-response-budget";
 import { oauthReturnTo } from "./oauth-return";
 import {
   type ComposioWay,
@@ -70,12 +70,17 @@ function toolsOf(client: ComposioClient, way: ComposioWay): Promise<ComposioTool
   const key = `${way.toolkit}@${way.version}`;
   let pending = lists.get(key);
   if (!pending) {
-    pending = client.listTools(way.toolkit, way.version).then((tools) => {
-      const mine = tools.filter((t) => way.actions.includes(t.slug));
-      // An empty answer may be a moment's glitch: listed again next time instead of kept.
-      if (mine.length === 0) lists.delete(key);
-      return mine;
-    });
+    // A cached catalog request serves every workspace, independent of who asked for it first.
+    const buffer = mcpResponseBudget.open(undefined);
+    pending = client
+      .listTools(way.toolkit, way.version, buffer)
+      .then((tools) => {
+        const mine = tools.filter((t) => way.actions.includes(t.slug));
+        // An empty answer may be a moment's glitch: listed again next time instead of kept.
+        if (mine.length === 0) lists.delete(key);
+        return mine;
+      })
+      .finally(() => buffer.close());
     lists.set(key, pending);
     pending.catch(() => lists.delete(key));
   }
@@ -138,6 +143,7 @@ export function composioSession(
   client: ComposioClient,
   service: { preset: McpPreset; way: ComposioWay },
   account: ComposioAccount,
+  buffer?: McpResponseBuffer,
 ): McpSession {
   const { preset, way } = service;
   return {
@@ -147,10 +153,10 @@ export function composioSession(
     async callTool(name, args) {
       const slug = name === preset.account?.tool ? name : composioAction(way, name);
       if (!slug) return { content: `Unknown tool ${name}`, isError: true };
-      const data = await client.executeTool(slug, account, args, way.version);
+      const data = await client.executeTool(slug, account, args, way.version, buffer);
       return { content: JSON.stringify(data ?? {}), isError: false, data };
     },
-    close: async () => {},
+    close: async () => buffer?.close(),
   };
 }
 
@@ -167,18 +173,22 @@ export class ComposioOffError extends MailError {
  * `connect`. A Composio address never reaches `connect`: nothing fetches it.
  */
 export function withComposio(connect: McpConnect, composio: ComposioConnectors | null | undefined): McpConnect {
-  return async (connection, headers) => {
-    if (!composioToolkitOf(connection.serverUrl)) return connect(connection, headers);
+  return async (connection, headers, signal) => {
+    signal?.throwIfAborted();
+    if (!composioToolkitOf(connection.serverUrl)) return connect(connection, headers, signal);
     const service = composioServiceOf(connection.serverUrl);
     if (!composio || !service) throw new ComposioOffError();
     const { orgId, composioAccountId, ownerUserId } = connection;
     if (!orgId || !composioAccountId) throw new ComposioOffError("Not connected through Composio");
-    return openMcpSession(() =>
-      composioSession(composio.client, service, {
+    return composioSession(
+      composio.client,
+      service,
+      {
         connectedAccountId: composioAccountId,
         userId: composioUserId(orgId, ownerUserId),
         toolkit: service.way.toolkit,
-      }),
+      },
+      mcpResponseBudget.open(orgId, signal),
     );
   };
 }
@@ -370,6 +380,11 @@ export async function composioFailure(
   error: unknown,
 ): Promise<{ content: string; isError: true; data: Record<string, unknown> }> {
   const fail = (code: string, content: string) => ({ content, isError: true as const, data: { code } });
+  if (error instanceof McpResponseBusy)
+    return {
+      ...fail(error.code, error.message),
+      data: { code: error.code, retryable: true },
+    };
   if (error instanceof ComposioLimitError) return fail(error.code, error.message);
   if (error instanceof MailAuthError) {
     await markToReconnect(deps.db, connection, error.message);

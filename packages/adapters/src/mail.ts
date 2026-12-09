@@ -13,6 +13,8 @@
  * before a model sees it.
  */
 
+import type { ResponseBuffer } from "./read-capped";
+
 export interface MailAddress {
   name?: string;
   /** Lowercase. */
@@ -260,7 +262,7 @@ export interface ComposioClient {
    */
   deleteConnectedAccount(id: string, options?: { revoke?: boolean }): Promise<void>;
   /** A toolkit's tools at a pinned version (no tool call: not billed). */
-  listTools(toolkit: ComposioToolkit, version: string): Promise<ComposioTool[]>;
+  listTools(toolkit: ComposioToolkit, version: string, buffer?: ResponseBuffer): Promise<ComposioTool[]>;
   /**
    * Runs one tool for a connected account (`version`: the toolkit's pinned version); returns the tool's `data`.
    * Throws `MailAuthError` (the account stopped working), `ComposioKeyError`, `ComposioLimitError` or `MailError`.
@@ -270,12 +272,13 @@ export interface ComposioClient {
     account: ComposioAccount,
     args: Record<string, unknown>,
     version?: string,
+    buffer?: ResponseBuffer,
   ): Promise<unknown>;
   /**
    * Downloads a file a tool returned as a link (`s3url`, short-lived: right away). https only. Past `maxBytes` it throws
    * `FileTooLargeError` without reading the rest.
    */
-  fetchFile(url: string, maxBytes?: number): Promise<Uint8Array>;
+  fetchFile(url: string, maxBytes?: number, buffer?: ResponseBuffer): Promise<Uint8Array>;
   /**
    * Puts a file where an action reads it (an argument Composio marks `file_uploadable`): asks Composio where, sends
    * the bytes there, and returns the argument the action takes.

@@ -5,6 +5,7 @@ import {
   composioFile,
   decodeBase64,
   FileTooLargeError,
+  type ResponseBuffer,
 } from "@agenteschat/adapters";
 import { and, eq, schema } from "@agenteschat/db";
 import type { ToolImage } from "@agenteschat/providers";
@@ -62,7 +63,7 @@ import {
   syncCustomTools,
   type ToolAccess,
 } from "./custom";
-import { openMcpSession } from "./mcp-response-budget";
+import { mcpResponseBudget } from "./mcp-response-budget";
 import { auditLabel, personalTool, usableConnections } from "./personal";
 import { applyToolPins } from "./pins";
 import { type ComposioWay, composioAction, presetForServer } from "./presets";
@@ -118,6 +119,7 @@ export type McpConnect = (
   connection: Pick<ConnectorConnection, "serverUrl"> &
     Partial<Pick<ConnectorConnection, "orgId" | "composioAccountId" | "ownerUserId">>,
   headers: Record<string, string>,
+  signal?: AbortSignal,
 ) => Promise<McpSession>;
 
 /**
@@ -204,10 +206,11 @@ function mcpPictures(content: McpContent[]): { images: ToolImage[]; notes: Map<n
 }
 
 /** Wraps an official MCP SDK client over any transport. */
-export async function mcpSessionOver(transport: Transport): Promise<McpSession> {
+export async function mcpSessionOver(transport: Transport, signal?: AbortSignal): Promise<McpSession> {
   const client = new Client({ name: "agentes.chat", version: "1" }, { jsonSchemaValidator: NO_OUTPUT_VALIDATION });
   try {
-    await client.connect(transport);
+    signal?.throwIfAborted();
+    await client.connect(transport, { signal });
   } catch (error) {
     await client.close().catch(() => {});
     throw error;
@@ -217,7 +220,7 @@ export async function mcpSessionOver(transport: Transport): Promise<McpSession> 
       const tools: McpTool[] = [];
       let cursor: string | undefined;
       for (let page = 0; page < 20; page++) {
-        const res = await client.listTools(cursor ? { cursor } : undefined);
+        const res = await client.listTools(cursor ? { cursor } : undefined, { signal });
         for (const t of res.tools) {
           tools.push({
             name: t.name,
@@ -233,7 +236,9 @@ export async function mcpSessionOver(transport: Transport): Promise<McpSession> 
       return tools;
     },
     async callTool(name, args, meta) {
-      const res = (await client.callTool({ name, arguments: args, ...(meta ? { _meta: meta } : {}) })) as {
+      const res = (await client.callTool({ name, arguments: args, ...(meta ? { _meta: meta } : {}) }, undefined, {
+        signal,
+      })) as {
         content?: McpContent[];
         isError?: boolean;
         structuredContent?: unknown;
@@ -280,49 +285,64 @@ const MASKED_FROM = 8;
  * error thrown is the server's own (its class and code are read), with its words changed. A tool's answer flagged as
  * an error is a refusal in the server's words too; any other answer is left as it came.
  */
-export const connectOverHttp: McpConnect = (connection, headers) =>
-  openMcpSession(async () => {
-    const secrets = Object.entries(headers)
-      // `Authorization` is a scheme and a credential: a server names the credential alone.
-      .flatMap(([name, value]) =>
-        name.toLowerCase() === "authorization" ? [value, value.slice(value.indexOf(" ") + 1)] : [value],
-      )
-      .filter((value) => value.length >= MASKED_FROM)
-      // A JSON body writes a quote, a backslash and a tab its own way, and some encoders a slash as `\/`.
-      .flatMap((value) => {
-        const json = JSON.stringify(value).slice(1, -1);
-        return [value, json, json.replaceAll("/", "\\/")];
-      });
-    const clean = (text: string) => maskValues(text, secrets);
-    const masked = <T>(work: Promise<T>) =>
-      work.catch((error: unknown) => {
-        if (error instanceof Error) {
-          // Written only where a value was: an abort's message (a DOMException's) can't be written at all.
-          for (const part of ["message", "stack"] as const) {
-            const text = error[part] ?? "";
-            const safe = clean(text);
-            if (safe !== text) error[part] = safe;
-          }
+export const connectOverHttp: McpConnect = async (connection, headers, signal) => {
+  signal?.throwIfAborted();
+  const secrets = Object.entries(headers)
+    // `Authorization` is a scheme and a credential: a server names the credential alone.
+    .flatMap(([name, value]) =>
+      name.toLowerCase() === "authorization" ? [value, value.slice(value.indexOf(" ") + 1)] : [value],
+    )
+    .filter((value) => value.length >= MASKED_FROM)
+    // A JSON body writes a quote, a backslash and a tab its own way, and some encoders a slash as `\/`.
+    .flatMap((value) => {
+      const json = JSON.stringify(value).slice(1, -1);
+      return [value, json, json.replaceAll("/", "\\/")];
+    });
+  const clean = (text: string) => maskValues(text, secrets);
+  const masked = <T>(work: Promise<T>) =>
+    work.catch((error: unknown) => {
+      const reason = buffer.signal.aborted ? buffer.signal.reason : error;
+      if (reason instanceof Error) {
+        // Written only where a value was: an abort's message (a DOMException's) can't be written at all.
+        for (const part of ["message", "stack"] as const) {
+          const text = reason[part] ?? "";
+          const safe = clean(text);
+          if (safe !== text) reason[part] = safe;
         }
-        throw error;
-      });
+      }
+      throw reason;
+    });
+  const buffer = mcpResponseBudget.open(connection.orgId, signal);
+  try {
     const session = await masked(
       mcpSessionOver(
         new StreamableHTTPClientTransport(new URL(connection.serverUrl), {
           requestInit: { headers },
-          fetch: tolerantMcpFetch(outboundFetch({ ownRedirects: true, localMcp: true })),
+          fetch: tolerantMcpFetch(outboundFetch({ ownRedirects: true, localMcp: true }), buffer),
         }),
+        buffer.signal,
       ),
     );
     return {
       ...session,
+      close: async () => {
+        try {
+          await session.close();
+        } finally {
+          buffer.close();
+        }
+      },
       listTools: () => masked(session.listTools()),
       callTool: async (...call) => {
         const result = await masked(session.callTool(...call));
         return result.isError ? { ...result, content: clean(result.content) } : result;
       },
     };
-  });
+  } catch (error) {
+    buffer.close();
+    throw error;
+  }
+};
 
 const JSONRPC_MEMBERS = ["jsonrpc", "id", "method", "params", "result", "error"];
 
@@ -402,10 +422,13 @@ function sseJsonRpcEvents(): TransformStream<string, string> {
  * still checked. All reads from this session, including concurrent GET streams, error bodies and paginated replies,
  * draw from one byte allowance before any parser is given a chunk.
  */
-export function tolerantMcpFetch(base: FetchLike = fetch): FetchLike {
+export function tolerantMcpFetch(base: FetchLike = fetch, buffer?: ResponseBuffer): FetchLike {
   let remaining = CONNECTOR_RESPONSE_BYTES;
   return async (url, init) => {
-    const res = await base(url, init);
+    const signal =
+      init?.signal && buffer?.signal ? AbortSignal.any([init.signal, buffer.signal]) : (buffer?.signal ?? init?.signal);
+    signal?.throwIfAborted();
+    const res = await base(url, { ...init, signal });
     if (!res.body) return res;
     const type = res.headers.get("content-type")?.toLowerCase() ?? "";
     const text = !res.ok || type.includes("application/json");
@@ -417,9 +440,10 @@ export function tolerantMcpFetch(base: FetchLike = fetch): FetchLike {
     }
     const bounded = res.body.pipeThrough(
       new TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>>({
-        transform(chunk, out) {
+        async transform(chunk, out) {
           remaining -= chunk.byteLength;
           if (remaining < 0) throw wireLimitError();
+          if (buffer) await buffer.charge(chunk.byteLength);
           out.enqueue(chunk);
         },
       }),
@@ -519,10 +543,14 @@ export function createConnectorToolSource(
     connection: ConnectorConnection,
     fn: (s: McpSession) => Promise<T>,
     auth?: Record<string, string>,
+    signal?: AbortSignal,
   ): Promise<T> {
     const extra = isCustom(connection) ? undefined : CONNECTOR_CATALOG[connection.connector]?.headers;
     try {
-      const session = await connect(connection, { ...extra, ...(auth ?? (await connectionHeaders(deps, connection))) });
+      signal?.throwIfAborted();
+      const headers = { ...extra, ...(auth ?? (await connectionHeaders(deps, connection))) };
+      signal?.throwIfAborted();
+      const session = await connect(connection, headers, signal);
       try {
         return await fn(session);
       } finally {
@@ -812,52 +840,57 @@ export function createConnectorToolSource(
             args = prepared;
           }
           try {
-            return await withSession(connection, async (session) => {
-              // The statement is short-lived (ADR 0181). Sign it after admission, and never for Composio.
-              const meta = composio ? undefined : await callerStatement(connection, ctx);
-              ctx.signal?.throwIfAborted();
-              let result = await session.callTool(tool.name, args, meta);
-              // Only a listed server's word counts: any other could lock a run by saying so.
-              const confidential = vouched && result.meta?.[CONFIDENTIAL_META_KEY] === true;
-              const privateResult = confidential
-                ? "confidential result"
-                : connection.ownerUserId
-                  ? "personal connection"
-                  : null;
-              if (composio && deps.composio && !result.isError) {
-                const kept = await keepComposioFiles(
-                  { client: deps.composio.client, artifacts: deps.artifacts, resolveHost: deps.resolveHost },
-                  ctx,
-                  result,
-                  named,
-                  privateResult,
-                );
-                result = { ...result, content: kept };
-              } else if (!composio && !result.isError) {
-                result = await keepServerFiles(deps.artifacts, ctx, result, named, privateResult);
-              }
-              if (access === "write" && !row.sensitive) {
-                await recordAudit(ctx.db, {
-                  orgId: ctx.orgId,
-                  actor: { type: "agent", id: ctx.agentId },
-                  action: "connector.tool_changed",
-                  target: { type: "connector_connection", id: connection.id },
-                  details: {
-                    tool: tool.name,
-                    runId: ctx.runId,
-                    isError: result.isError,
-                    ...(connection.ownerUserId ? { label: named, personalOf: connection.ownerUserId } : {}),
-                  },
-                }).catch(() => {});
-              }
-              return {
-                content: result.content,
-                isError: result.isError,
-                ...(result.images ? { images: result.images } : {}),
-                data: { connector: "custom", serverId: connection.id, tool: tool.name, isError: result.isError },
-                ...(confidential ? { confidential: true as const } : {}),
-              };
-            });
+            return await withSession(
+              connection,
+              async (session) => {
+                // The statement is short-lived (ADR 0181). Sign it after the session opens, and never for Composio.
+                const meta = composio ? undefined : await callerStatement(connection, ctx);
+                ctx.signal?.throwIfAborted();
+                let result = await session.callTool(tool.name, args, meta);
+                // Only a listed server's word counts: any other could lock a run by saying so.
+                const confidential = vouched && result.meta?.[CONFIDENTIAL_META_KEY] === true;
+                const privateResult = confidential
+                  ? "confidential result"
+                  : connection.ownerUserId
+                    ? "personal connection"
+                    : null;
+                if (composio && deps.composio && !result.isError) {
+                  const kept = await keepComposioFiles(
+                    { client: deps.composio.client, artifacts: deps.artifacts, resolveHost: deps.resolveHost },
+                    ctx,
+                    result,
+                    named,
+                    privateResult,
+                  );
+                  result = { ...result, content: kept };
+                } else if (!composio && !result.isError) {
+                  result = await keepServerFiles(deps.artifacts, ctx, result, named, privateResult);
+                }
+                if (access === "write" && !row.sensitive) {
+                  await recordAudit(ctx.db, {
+                    orgId: ctx.orgId,
+                    actor: { type: "agent", id: ctx.agentId },
+                    action: "connector.tool_changed",
+                    target: { type: "connector_connection", id: connection.id },
+                    details: {
+                      tool: tool.name,
+                      runId: ctx.runId,
+                      isError: result.isError,
+                      ...(connection.ownerUserId ? { label: named, personalOf: connection.ownerUserId } : {}),
+                    },
+                  }).catch(() => {});
+                }
+                return {
+                  content: result.content,
+                  isError: result.isError,
+                  ...(result.images ? { images: result.images } : {}),
+                  data: { connector: "custom", serverId: connection.id, tool: tool.name, isError: result.isError },
+                  ...(confidential ? { confidential: true as const } : {}),
+                };
+              },
+              undefined,
+              ctx.signal,
+            );
           } catch (error) {
             if (!composio) throw error;
             return composioFailure(deps, connection, error);
@@ -974,6 +1007,7 @@ export function createConnectorToolSource(
               };
             },
             auth,
+            ctx.signal,
           );
         },
       };
@@ -1187,12 +1221,6 @@ export async function keepComposioFiles(
   // The answer carries the service's data too, and composioFile follows links under several keys (a nested `file`,
   // `response_data`, `url`…): each is checked as it is fetched, so none reaches our own network. Nothing past what the
   // Drive keeps is read, so a huge file can't fill the server's memory.
-  const client: Pick<ComposioClient, "fetchFile"> = {
-    fetchFile: async (url, maxBytes) => {
-      await assertPublicHttpsUrl(url, deps.resolveHost);
-      return deps.client.fetchFile(url, maxBytes);
-    },
-  };
   const budget = fileBudget();
   const ids: string[] = [];
   const keep = async (file: Record<string, unknown>): Promise<KeptFile> => {
@@ -1200,28 +1228,40 @@ export async function keepComposioFiles(
     const name = named ? named.trim().slice(0, 200) : "file";
     if (budget.count-- <= 0) return { file: name, error: "The result has too many attachments." };
     if (budget.bytes === 0) return { file: name, error: "The result exceeds the total attachment byte limit." };
-    let bytes: { data: Uint8Array; contentType?: string };
+    const download = mcpResponseBudget.open(ctx.orgId, ctx.signal, 2);
     try {
-      bytes = await composioFile(client, file, budget.bytes);
-      if (bytes.data.byteLength > budget.bytes) throw new FileTooLargeError(budget.bytes);
-    } catch (error) {
-      if (error instanceof FileTooLargeError) {
-        if (budget.bytes < ARTIFACT_LIMITS.fileBytes)
-          return { file: name, error: "The result exceeds the total attachment byte limit." };
-        return { file: name, error: `The file is over ${error.maxBytes / 1024 / 1024} MB, too large to keep.` };
+      const client: Pick<ComposioClient, "fetchFile"> = {
+        fetchFile: async (url, maxBytes) => {
+          await assertPublicHttpsUrl(url, deps.resolveHost);
+          return deps.client.fetchFile(url, maxBytes, download);
+        },
+      };
+      let bytes: { data: Uint8Array; contentType?: string };
+      try {
+        bytes = await composioFile(client, file, budget.bytes);
+        if (bytes.data.byteLength > budget.bytes) throw new FileTooLargeError(budget.bytes);
+      } catch (error) {
+        download.signal.throwIfAborted();
+        if (error instanceof FileTooLargeError) {
+          if (budget.bytes < ARTIFACT_LIMITS.fileBytes)
+            return { file: name, error: "The result exceeds the total attachment byte limit." };
+          return { file: name, error: `The file is over ${error.maxBytes / 1024 / 1024} MB, too large to keep.` };
+        }
+        return { file: name, error: "The file couldn't be downloaded. Try again." };
       }
-      return { file: name, error: "The file couldn't be downloaded. Try again." };
+      budget.bytes -= bytes.data.byteLength;
+      const kept = await keepFile(
+        deps.artifacts,
+        ctx,
+        { name, bytes: bytes.data, contentType: bytes.contentType },
+        from,
+        privateResult,
+      );
+      if ("id" in kept) ids.push(kept.id);
+      return kept;
+    } finally {
+      download.close();
     }
-    budget.bytes -= bytes.data.byteLength;
-    const kept = await keepFile(
-      deps.artifacts,
-      ctx,
-      { name, bytes: bytes.data, contentType: bytes.contentType },
-      from,
-      privateResult,
-    );
-    if ("id" in kept) ids.push(kept.id);
-    return kept;
   };
   const kept = await replaceFiles(result.data ?? {}, (value) => (isFile(value) ? { file: () => keep(value) } : null));
   return withFileIds(JSON.stringify(kept), ids);

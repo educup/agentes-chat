@@ -44,7 +44,7 @@ export * from "./push-fcm";
 export * from "./push-relay";
 export * from "./rate-limiter";
 export * from "./read-capped";
-export { CONNECTOR_RESPONSE_BYTES, readCapped } from "./read-capped";
+export { CONNECTOR_RESPONSE_BYTES, type ResponseBuffer, readCapped } from "./read-capped";
 export * from "./redact";
 export * from "./s3";
 export * from "./s3-fake";
