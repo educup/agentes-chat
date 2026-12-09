@@ -109,7 +109,7 @@ test("the download portal serves the fork workflow's installers from the configu
     ["darwin", "x64", dmg],
     ["windows", "x64", exe],
     ["linux", "x64", deb],
-  ]) {
+  ] as const) {
     const query = `target=${target}&arch=${arch}`;
     const latest = await server().app.request(`/api/desktop/latest?${query}`);
     expect(latest.status).toBe(200);

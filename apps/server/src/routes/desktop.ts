@@ -72,13 +72,15 @@ export type DesktopTarget = "darwin" | "windows" | "windows-arm64" | "linux" | "
 
 /** The fork installer workflow names binaries with the Tauri version, independent of the release tag. */
 function educupDesktopAssets(assets: GitHubAsset[], target: DesktopTarget) {
-  const platform = {
-    darwin: ["macos-universal", ".dmg"],
-    windows: ["windows-x64", "-setup.exe"],
-    linux: ["linux-amd64", ".deb"],
-    "windows-arm64": null,
-    "linux-arm64": null,
-  }[target];
+  const platform = (
+    {
+      darwin: ["macos-universal", ".dmg"],
+      windows: ["windows-x64", "-setup.exe"],
+      linux: ["linux-amd64", ".deb"],
+      "windows-arm64": null,
+      "linux-arm64": null,
+    } as const
+  )[target];
   if (!platform) return null;
   const [name, extension] = platform;
   const prefix = `${brand.shortName.replaceAll(" ", "-")}-${name}-`;
