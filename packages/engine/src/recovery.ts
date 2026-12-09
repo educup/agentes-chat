@@ -453,6 +453,18 @@ export async function activeRunsIn(db: Database, orgId: string, channelId: strin
   }));
 }
 
+/** Anonymous capacity information for personal turns that the channel viewer cannot inspect. */
+export async function hiddenActiveRunsIn(db: Database, orgId: string, channelId: string, viewerId: string) {
+  const [row] = rowsOf<{ total: number }>(
+    await db.execute(sql`select count(*)::int as total
+    from ${agentRuns} r join ${schema.agents} a on a.id = r.agent_id and a.org_id = r.org_id
+    where r.org_id = ${orgId}::uuid and r.channel_id = ${channelId}::uuid
+      and a.scope = 'personal' and a.owner_user_id is distinct from ${viewerId}
+      and r.status in ('queued', 'running', 'waiting_approval', 'waiting_input')`),
+  );
+  return row?.total ?? 0;
+}
+
 /** `array_to_json(uuid[])`: parsed by the driver, or still text. */
 export const pendingIds = (v: string[] | string | null): string[] =>
   Array.isArray(v) ? v : typeof v === "string" ? (JSON.parse(v) as string[]) : [];

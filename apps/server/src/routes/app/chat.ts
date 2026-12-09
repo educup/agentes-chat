@@ -8,6 +8,7 @@ import {
   consultationsIn,
   createChannel,
   handedConversation,
+  hiddenActiveRunsIn,
   idRef,
   joinChannel,
   listChannelMembers,
@@ -492,6 +493,7 @@ export function chatRoutes(deps: AppDeps) {
                 }),
               }),
             ),
+            hidden: z.number().int().openapi({ description: "Active personal runs whose details are private." }),
             consults: z
               .array(
                 z.object({
@@ -520,9 +522,11 @@ export function chatRoutes(deps: AppDeps) {
     async (c) => {
       const { orgId, channelId } = c.req.valid("param");
       await requireChannelAccess(db, c.get("user").id, orgId, channelId);
-      const [runs, consults] = await Promise.all([
-        activeRunsIn(db, orgId, channelId, c.get("user").id),
-        openConsultationsIn(db, orgId, channelId),
+      const viewerId = c.get("user").id;
+      const [runs, consults, hidden] = await Promise.all([
+        activeRunsIn(db, orgId, channelId, viewerId),
+        openConsultationsIn(db, orgId, channelId, new Date(), viewerId),
+        hiddenActiveRunsIn(db, orgId, channelId, viewerId),
       ]);
       return c.json(
         {
@@ -530,6 +534,7 @@ export function chatRoutes(deps: AppDeps) {
             ...r,
             status: r.status as "queued" | "running" | "waiting_approval" | "waiting_input",
           })),
+          hidden,
           consults: consults.map((q) => ({ ...q, since: q.since.toISOString() })),
         },
         200,

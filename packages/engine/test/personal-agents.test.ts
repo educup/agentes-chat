@@ -18,6 +18,7 @@ import {
   archiveAgent,
   assessThread,
   assignHandle,
+  cancelRun,
   channelActivityForViewers,
   checkInstructionConflicts,
   computerDriving,
@@ -45,25 +46,31 @@ import {
   findMember,
   getAgentBrain,
   getAgentComputer,
+  getIssue,
   getMessage,
   getRun,
   getSkill,
+  hiddenActiveRunsIn,
   indexSource,
   insertMessage,
   listAgentMemoryRows,
   listAudit,
   listContextItems,
   listFormerAgents,
+  listIssueActivity,
   listMachines,
   listMessages,
+  listPins,
   listRuns,
   listSkills,
   listWorkingRuns,
   loadTeam,
   markThreadConfidential,
+  openConsultationsIn,
   openDm,
   orgAiStatus,
   PERSONAL_LIMITS,
+  pinMessage,
   postPersonMessage,
   recordAudit,
   recordSkillUse,
@@ -79,6 +86,7 @@ import {
   setAgentComputerTarget,
   setAgentEditors,
   setPersonalAgentHold,
+  setWorkIssueState,
   skillHistory,
   skillRecentUses,
   standingJudge,
@@ -1106,6 +1114,17 @@ test("personal replies stay visible in a shared channel and only the owner recei
   });
   expect(view(f.owner.id)).toBeNull();
   expect(view(owner.id)).toMatchObject({ text: "Private tool output" });
+  const card = await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId,
+    threadId: trigger.id,
+    author: { type: "agent", agentId: dot.id, runId: run.id, hop: 1 },
+    body: "Private card",
+    meta: { questionId: crypto.randomUUID() },
+  });
+  expect(await codeOf(pinMessage(f, f.owner.id, f.org.id, channelId, card.id))).toBe("not_found");
+  await pinMessage(f, owner.id, f.org.id, channelId, card.id);
+  expect(await listPins(f.db, f.owner.id, f.org.id, channelId)).toEqual([]);
   const triggerWithReceipt = { ...trigger, meta: { ...trigger.meta, steeredRunIds: [run.id] } };
   await f.db.update(schema.messages).set({ meta: triggerWithReceipt.meta }).where(eq(schema.messages.id, trigger.id));
   const created = await channelActivityForViewers(f.db, f.org.id, {
@@ -1133,7 +1152,7 @@ test("personal replies stay visible in a shared channel and only the owner recei
 test("channel active runs, task manager and computer queue keep personal runs owner-only", async () => {
   f = await setup();
   const owner = await member("owner");
-  const { run, dot } = await personalToolContext(owner.id);
+  const { run, dot, trigger } = await personalToolContext(owner.id);
   const machine = await pairMachine({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id);
   await f.db
     .update(schema.agentRuns)
@@ -1146,6 +1165,24 @@ test("channel active runs, task manager and computer queue keep personal runs ow
   const channel = (viewer: string) => activeRunsIn(f.db, f.org.id, f.general.id, viewer);
   expect((await channel(f.owner.id)).map((r) => r.runId)).not.toContain(run.id);
   expect((await channel(owner.id)).map((r) => r.runId)).toContain(run.id);
+  expect(await hiddenActiveRunsIn(f.db, f.org.id, f.general.id, f.owner.id)).toBe(1);
+  expect(await hiddenActiveRunsIn(f.db, f.org.id, f.general.id, owner.id)).toBe(0);
+  expect(await codeOf(cancelRun(f, f.owner.id, f.org.id, run.id))).toBe("not_found");
+  await f.db.insert(schema.agentConsultations).values({
+    orgId: f.org.id,
+    askerRunId: run.id,
+    askerAgentId: dot.id,
+    targetAgentId: f.agent.id,
+    channelId: f.general.id,
+    messageId: trigger.id,
+    waitId: "probe",
+    question: "Private question",
+    chain: [dot.id],
+    expiresAt: new Date(Date.now() + 60_000),
+  });
+  const consults = (viewer: string) => openConsultationsIn(f.db, f.org.id, f.general.id, new Date(), viewer);
+  expect(await consults(f.owner.id)).toEqual([]);
+  expect(await consults(owner.id)).toMatchObject([{ runId: run.id }]);
   const foreignTasks = await taskManager(f.db, f.owner.id, f.org.id);
   expect(foreignTasks.tasks.map((r) => r.runId)).not.toContain(run.id);
   expect(foreignTasks.activity[dot.id]).toBeUndefined();
@@ -1156,6 +1193,49 @@ test("channel active runs, task manager and computer queue keep personal runs ow
   const queue = await computerQueue(f.db, f.owner.id, f.org.id, machine.machineId);
   expect(queue).toMatchObject({ working: [], hidden: { working: 1, waiting: 0 } });
   expect((await computerQueue(f.db, owner.id, f.org.id, machine.machineId)).working[0]?.runId).toBe(run.id);
+});
+
+test("shared task boards keep older personal background work and its update details with the owner", async () => {
+  f = await setup();
+  const owner = await member("owner");
+  const { dot, trigger } = await personalToolContext(owner.id);
+  const as = (userId: string) => ({ type: "person" as const, userId });
+  const issue = await createIssue(f, as(f.owner.id), f.org.id, { title: "Shared task" });
+  const [work] = await f.db
+    .insert(schema.agentWorks)
+    .values({
+      orgId: f.org.id,
+      agentId: dot.id,
+      channelId: f.general.id,
+      anchorMessageId: trigger.id,
+      ownThread: true,
+      title: "Private report",
+      issueId: issue.id,
+      status: "live",
+      how: "agent",
+      lastUpdateAt: new Date(),
+    })
+    .returning();
+  if (!work) throw new Error("Expected background work");
+  await f.db.insert(schema.issueActivity).values({
+    orgId: f.org.id,
+    issueId: issue.id,
+    kind: "event",
+    authorType: "agent",
+    authorId: dot.id,
+    text: "Private progress",
+    event: "work_update",
+    data: { workId: work.id },
+  });
+  expect((await getIssue(f.db, as(f.owner.id), f.org.id, { id: issue.id })).backgroundWork).toBeNull();
+  expect((await getIssue(f.db, as(owner.id), f.org.id, { id: issue.id })).backgroundWork).toMatchObject({
+    id: work.id,
+  });
+  const activity = (viewer: string) => listIssueActivity(f.db, as(viewer), f.org.id, issue.id);
+  expect(JSON.stringify(await activity(f.owner.id))).not.toContain("Private progress");
+  expect(JSON.stringify(await activity(owner.id))).toContain("Private progress");
+  await setWorkIssueState(f, work, { update: "A new private update" });
+  expect(JSON.stringify(await activity(owner.id))).not.toContain("A new private update");
 });
 
 test("workspace screen-control roles cannot see or drive another person's personal agent", async () => {
