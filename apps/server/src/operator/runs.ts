@@ -91,7 +91,7 @@ const Run = z
     waitSource: z.string().nullable().openapi({ description: "A long-work pause's: `plan` or `budget`." }),
     waitResetsAt: Time.nullable().openapi({
       description:
-        "When the limit it waits on resets, when known. With every account of the order at its limit, the first of them.",
+        "When the limit it waits on resets. For an exhausted account order, the first reset. Null if the date is protected or unknown.",
     }),
     waitAccountId: z.uuid().nullable().openapi({
       description:
@@ -208,7 +208,10 @@ export const Job = z
     status: z.enum(schema.outboxStatusEnum.enumValues),
     attempts: Count,
     maxAttempts: Count,
-    nextAttemptAt: Time.nullable().openapi({ description: "An upcoming attempt whose timing is public." }),
+    nextAttemptAt: Time.nullable().openapi({
+      description:
+        "Scheduled time of the next attempt in ISO 8601 UTC. Null if the quota deadline is protected or lacks provenance.",
+    }),
     lockedUntil: Time.nullable().openapi({ description: "While `processing`: its worker's lease." }),
     lockedBy: z.string().nullable().openapi({ description: "The worker that last claimed it." }),
     lastError: z
@@ -308,7 +311,9 @@ const Trace = z
           pause: z
             .object({
               source: z.enum(["plan", "budget"]),
-              usedPercent: z.number().nullable().openapi({ description: "How much of it was used, as read then." }),
+              usedPercent: z.number().nullable().openapi({
+                description: "Percentage used when the run paused. Null if the reading is protected or unavailable.",
+              }),
               window: z.enum(PLAN_WINDOW_KINDS).nullable().openapi({
                 description: "A plan's: which of its windows the reading is of. Null for a budget.",
               }),
