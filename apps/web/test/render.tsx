@@ -19,6 +19,7 @@ import { backToSignIn } from "@/app/unauthorized";
 import type { AuthClient } from "@/auth/client";
 import { OrgProvider } from "@/components/org-context";
 import { forgetComposerDrafts } from "@/hooks/useComposerDraft";
+import { forgetFileDrafts } from "@/hooks/useFileDraft";
 import { createI18n, type LocaleCode, setLocale } from "@/i18n";
 import { STORAGE_KEYS, sessionStore } from "@/lib/storage";
 import { createToastStore } from "@/lib/toast";
@@ -268,6 +269,8 @@ export async function renderApp(
   }
   // Messages shown whole live as long as the app does: a reload, or the next test, starts with none.
   shownWhole.clear();
+  // So do the files waiting in a composer (`useFileDraft`).
+  forgetFileDrafts();
   // Each app starts in its own language (pt-BR), whatever page language a test before it showed (`showIn`).
   document.documentElement.lang = "";
   forgetExits();

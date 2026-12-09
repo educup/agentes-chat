@@ -3119,6 +3119,7 @@
     "removeFile": "{{name}} verwijderen",
     "dropFileTitle": "Loslaten om bij te voegen",
     "dropFileNote": "De bestanden blijven in het concept van dit gesprek tot je ze verstuurt.",
+    "draftFilesFull": "De bijlagelimiet voor dit tabblad is bereikt. Verzend of verwijder bijlagen uit concepten of wacht tot uploads klaar zijn.",
     "tooManyFiles": "Maximaal {{max}} bestanden per bericht.",
     "reminder": "Herinnering",
     "reactions": "Reacties",

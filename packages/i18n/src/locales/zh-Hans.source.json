@@ -7684,6 +7684,9 @@
   "channel.dropFileNote": {
     "value": "Files stay in this conversation’s draft until you send them."
   },
+  "channel.draftFilesFull": {
+    "value": "Attachment limit reached for this tab. Send or remove some draft attachments, or wait for uploads to finish."
+  },
   "channel.tooManyFiles": {
     "value": "Up to {{max}} files per message."
   },

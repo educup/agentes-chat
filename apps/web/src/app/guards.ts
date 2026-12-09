@@ -3,11 +3,12 @@ import { authConfigQuery, instanceQuery, meQuery } from "@agenteschat/client";
 import type { LegalKind } from "@agenteschat/i18n/legal";
 import { redirect } from "@tanstack/react-router";
 import type { RouterContext } from "./router-context";
+import { signedOutLocation } from "./unauthorized";
 
 /** Route guard: the signed-in person, or a redirect to /login that comes back afterwards. */
 export async function requireUser(context: RouterContext, href: string): Promise<Me> {
   const me = await context.queryClient.ensureQueryData(meQuery(context.api));
-  if (!me) throw redirect({ to: "/login", search: { redirect: href } });
+  if (!me) throw redirect(signedOutLocation(href));
   return me;
 }
 
@@ -20,7 +21,7 @@ export async function requireUserIn(context: RouterContext, href: string, orgId:
   const me = await requireUser(context, href);
   if (me.organizations.some((o) => o.id === orgId)) return me;
   const fresh = await context.queryClient.fetchQuery({ ...meQuery(context.api), staleTime: 0 });
-  if (!fresh) throw redirect({ to: "/login", search: { redirect: href } });
+  if (!fresh) throw redirect(signedOutLocation(href));
   return fresh;
 }
 

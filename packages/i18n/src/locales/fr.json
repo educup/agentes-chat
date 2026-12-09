@@ -3240,6 +3240,7 @@
     "removeFile": "Retirer {{name}}",
     "dropFileTitle": "Déposez pour joindre",
     "dropFileNote": "Les fichiers restent dans le brouillon de cette conversation jusqu’à ce que vous les envoyiez.",
+    "draftFilesFull": "Limite de pièces jointes atteinte pour cet onglet. Envoyez ou retirez des pièces jointes de brouillons, ou attendez la fin des envois.",
     "tooManyFiles": "Jusqu'à {{max}} fichiers par message.",
     "reminder": "Rappel",
     "reactions": "Réactions",

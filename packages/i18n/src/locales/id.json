@@ -2996,6 +2996,7 @@
     "removeFile": "Hapus {{name}}",
     "dropFileTitle": "Lepas untuk melampirkan",
     "dropFileNote": "File tetap di draf percakapan ini sampai kamu mengirimnya.",
+    "draftFilesFull": "Batas lampiran di tab ini tercapai. Kirim atau hapus lampiran dari draf, atau tunggu hingga unggahan selesai.",
     "tooManyFiles": "Maksimal {{max}} file per pesan.",
     "reminder": "Pengingat",
     "reactions": "Reaksi",

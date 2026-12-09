@@ -3234,6 +3234,7 @@
     "removeFile": "Quitar {{name}}",
     "dropFileTitle": "Suelta para adjuntar",
     "dropFileNote": "Los archivos quedan en el borrador de esta conversación hasta que los envíes.",
+    "draftFilesFull": "Se alcanzó el límite de adjuntos de esta pestaña. Envía o quita adjuntos de los borradores, o espera a que terminen las subidas.",
     "tooManyFiles": "Hasta {{max}} archivos por mensaje.",
     "reminder": "Recordatorio",
     "reactions": "Reacciones",

@@ -3114,6 +3114,7 @@
     "removeFile": "{{name}} kaldır",
     "dropFileTitle": "Eklemek için bırakın",
     "dropFileNote": "Dosyalar siz gönderene kadar bu konuşmanın taslağında kalır.",
+    "draftFilesFull": "Bu sekmenin ek sınırına ulaşıldı. Taslak eklerini gönderin ya da kaldırın veya yüklemelerin tamamlanmasını bekleyin.",
     "tooManyFiles": "Mesaj başına en fazla {{max}} dosya.",
     "reminder": "Hatırlatıcı",
     "reactions": "Tepkiler",

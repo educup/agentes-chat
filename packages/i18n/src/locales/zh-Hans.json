@@ -2996,6 +2996,7 @@
     "removeFile": "移除 {{name}}",
     "dropFileTitle": "松开即可添加附件",
     "dropFileNote": "文件会留在此对话的草稿中，直到你发送。",
+    "draftFilesFull": "此标签页的附件已达上限。请发送或移除草稿中的附件，或等待上传完成。",
     "tooManyFiles": "每条消息最多 {{max}} 个文件。",
     "reminder": "提醒",
     "reactions": "回应",
