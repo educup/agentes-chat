@@ -325,7 +325,7 @@ download() {
 
 # The frame from here on, its runner commands drawing in it (AGENTES_FRAME=1): what the refusals above leave out.
 start_frame() {
-  t_intro "connect this computer"
+  t_intro "connect this computer" ${shQuote(brand.name)}
   AGENTES_FRAME=1
   export AGENTES_FRAME
 }

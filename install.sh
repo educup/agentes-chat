@@ -732,15 +732,16 @@ t_end() {
   fi
 }
 
-# t_intro TITLE: the logo where it fits, then ┌ and the badge, and the line from here on. A log gets the title.
+# t_intro TITLE [PRODUCT]: the badge and frame. The default product also draws its terminal logo.
 t_intro() {
+  t_name="${2:-agentes.chat}"
   if [ "$T_FRAME" = 0 ]; then
-    printf 'agentes.chat %s\n' "$1" >&"$T_FD"
+    printf '%s %s\n' "$t_name" "$1" >&"$T_FD"
     return 0
   fi
-  if [ "$T_UNI" = 1 ] && [ "$T_COLS" -ge 64 ]; then t_logo; fi
-  t_b=agentes.chat
-  if [ "$T_DEPTH" != 0 ]; then t_b="$C_BADGE agentes.chat $C_OFF"; fi
+  if [ "$#" -eq 1 ] && [ "$T_UNI" = 1 ] && [ "$T_COLS" -ge 64 ]; then t_logo; fi
+  t_b="$t_name"
+  if [ "$T_DEPTH" != 0 ]; then t_b="$C_BADGE $t_name $C_OFF"; fi
   T_OPEN=1
   t_style
   # The title beside the badge's columns, its wrap under the line.

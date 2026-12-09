@@ -308,7 +308,7 @@ const isHostComputer = (stored: StoredConfig | null) => stored?.mode === "system
 async function pair(p: Parsed): Promise<number> {
   const usage =
     "Usage: agentes-runner pair --server <url> [--enroll-file <path> | --link <code>] [--dir <workspace>] [--name <name>] [--no-exec] [--new]";
-  const term = createTerm();
+  const term = createTerm({ productName: brand.name });
   term.intro("connect this computer");
   // Typed wide: the code's callback sets it, and TypeScript would keep it narrowed to null.
   let wait = null as Spinner | null;
@@ -891,7 +891,7 @@ async function park(): Promise<number> {
 
 /** Replaces this script with the server's latest bundle; the pairing and the workspace stay. */
 async function update(): Promise<number> {
-  const term = createTerm();
+  const term = createTerm({ productName: brand.name });
   const refuse = (message: string) => {
     term.intro("update", false);
     term.refuse(message);
@@ -945,7 +945,7 @@ async function update(): Promise<number> {
 }
 
 function status(): number {
-  const term = createTerm();
+  const term = createTerm({ productName: brand.name });
   const home = runnerHome();
   const stored = storedOrNull(home);
   const config = readConfig(home);
@@ -1242,7 +1242,7 @@ function services(p: Parsed): number {
 async function desktopCheck(p: Parsed): Promise<number> {
   const home = runnerHome();
   const handle = flagString(p, "agent");
-  const term = createTerm();
+  const term = createTerm({ productName: brand.name });
   term.intro(handle ? `desktop-check @${handle.replace(/^@/, "")}` : "desktop-check", false);
   const stopped = (message: string) => {
     term.refuse(message);
@@ -1534,7 +1534,7 @@ async function main(argv: string[]): Promise<number> {
       const interactive = process.stdout.isTTY === true && process.stdin.isTTY === true;
       return runDoctor({
         // Ctrl-C while it waits: something still needs the person.
-        term: createTerm({ canceled: () => process.exit(1) }),
+        term: createTerm({ productName: brand.name, canceled: () => process.exit(1) }),
         sources: localSources(runnerHome()),
         wait: p.flags.has("wait") || (!p.flags.has("no-wait") && !json && interactive),
         json,
@@ -1619,7 +1619,7 @@ async function main(argv: string[]): Promise<number> {
       const hostService = p.flags.has("host");
       const system =
         p.flags.has("system") || stored?.mode === "system" || (hostService && process.platform === "linux");
-      const term = createTerm();
+      const term = createTerm({ productName: brand.name });
       if (sub === "install") {
         return printed(term, "service install", (print) => {
           const managed = managedMessage(stored);
