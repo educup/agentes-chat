@@ -161,7 +161,7 @@ export function ExternalAgentsSection() {
                 <span className="list-title">
                   <span className="app-row__name">{x.agent.name}</span>
                   <span className="small muted">@{x.agent.handle}</span>
-                  {x.agent.scope === "personal" && <Chip>{t("vault.scope.personal")}</Chip>}
+                  {x.agent.scope === "personal" && <Chip>{t("externalAgents.personal")}</Chip>}
                 </span>
               </span>
               <span className="ac-mediarow__end">
@@ -366,19 +366,19 @@ function CreateDialog({
                   options={[
                     {
                       value: "workspace" as const,
-                      title: t("onboarding.purpose.team"),
+                      title: t("externalAgents.forWorkspace"),
                     },
                     {
                       value: "personal" as const,
-                      title: t("onboarding.purpose.personal"),
-                      description: t("vault.scope.personalText"),
+                      title: t("externalAgents.forMe"),
+                      description: t("externalAgents.forMeHelp"),
                     },
                   ]}
                 />
               </div>
             ) : (
               <SettingNote icon="info" quiet>
-                {t("vault.scope.personalText")}
+                {t("externalAgents.forMeHelp")}
               </SettingNote>
             )}
             <OptionList

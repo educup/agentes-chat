@@ -18770,6 +18770,8 @@ export const en = {
       ownerOnly: "A personal agent talks only to its owner, and only they change it.",
       /** `personal_agent.workspace_key`: a personal agent can't be pointed at one of the workspace's API keys. */
       workspaceKey: "A personal agent can't use one of the workspace's API keys.",
+      /** `personal_agent.external_limit`: a person has as many external personal agents as allowed. */
+      externalLimit: "You already have {{limit}} external personal agents.",
       /** `personal_agent.reach_invalid`: its reach settings don't parse ({{max}}: the most conversations a list holds). */
       reachInvalid: "Choose where it reads: only where you call it, all, or up to {{max}} conversations.",
       /** `personal_agent.reach_conversation`: a listed conversation isn't one its owner reads, or is in the wrong list. */
@@ -20150,7 +20152,11 @@ export const en = {
     add: "Add an external agent",
     emptyTitle: "No external agents yet",
     /** Who a new external agent is for (ADR 0283): the person's own, or the workspace's. */
+    forMe: "For me",
+    forMeHelp: "Only you talk to it and see its token.",
+    forWorkspace: "For the workspace",
     /** The tag on a person's own personal external agent in the list. */
+    personal: "Personal",
     empty: "Bring a ChatGPT dot, a Grok Bot or any MCP client in as a teammate people mention and write to.",
     help: "How to connect ChatGPT or Grok",
     name: "Name",
@@ -20555,6 +20561,7 @@ export const en = {
       asAgentNote: "The app reads and posts as {{name}}. People mention it, write to it and get its answers.",
       /** Makes a personal external agent named after the app and connects as it. */
       asNewPersonal: "+ New personal agent",
+      asNewPersonalNote: "A personal agent named {{app}} is made for you.",
       signedInAs: "Signed in as {{name}} ({{email}})",
       switchAccount: "Switch account",
       workspace: "Workspace",
@@ -21839,6 +21846,8 @@ export const en = {
       waitingProvider: "The AI isn't answering · retries by itself",
       waitingAgents: "Handed part of it on, waiting to hear back",
       queued: "In line",
+      /** An external agent: its answer comes from outside. */
+      waitingExternal: "Answers from outside",
       /** Whoever asked writes now, under its own name: what the other agent did. */
       answered: "Writing, {{name}} answered",
       done: "Writing, {{name}} is done",
@@ -21920,6 +21929,8 @@ export const en = {
       /** Its part done, the agent waits on what it handed to other agents. */
       waitingAgents: "{{name}} handed part of it on and is waiting to hear back",
       queued: "{{name}} is in line",
+      /** The consulted agent is external (ADR 0283): its answer comes from outside, whenever it posts it. */
+      waitingExternal: "{{name}} answers from outside",
     },
     /**
      * The slim row before a reply whose agent asked others first ("Theo ⇄ Atlas · 2 min"): the short word after the

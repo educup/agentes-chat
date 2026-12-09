@@ -710,6 +710,7 @@
       "plugins.kind.plugin",
       "plugins.settings.title",
       "externalAgents.webhook",
+      "externalAgents.personal",
       "routines.chat.author.app",
       "routines.chat.emojis"
     ],

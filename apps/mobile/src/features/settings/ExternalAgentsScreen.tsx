@@ -190,7 +190,7 @@ export function ExternalAgentsScreen() {
                   label={x.agent.name}
                   belowText={
                     x.agent.scope === "personal"
-                      ? `${t("vault.scope.personal")} · ${externalAgentFacts(t, i18n.language, x)}`
+                      ? `${t("externalAgents.personal")} · ${externalAgentFacts(t, i18n.language, x)}`
                       : externalAgentFacts(t, i18n.language, x)
                   }
                   leading={<AgentAvatar agent={{ ...agentLook(x.agent), id: x.agent.id }} size={28} live={false} />}
