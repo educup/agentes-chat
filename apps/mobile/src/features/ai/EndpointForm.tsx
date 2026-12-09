@@ -339,7 +339,6 @@ export function EndpointForm({
                           onChangeText={(v) => setModel(m.id, { context: v })}
                           placeholder={assumed ? formatTokensShort(t, i18n.language, assumed) : undefined}
                           placeholderTextColor={c.faint}
-                          keyboardType="numbers-and-punctuation"
                           autoCapitalize="none"
                           accessibilityLabel={t("endpoint.contextFor", { model: m.id })}
                           style={input}

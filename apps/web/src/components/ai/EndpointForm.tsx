@@ -348,7 +348,6 @@ export function EndpointForm({
                           placeholder={
                             assumed ? formatTokensShort(t, i18n.language, assumed) : t("endpoint.contextShort")
                           }
-                          inputMode="numeric"
                           value={m.context}
                           invalid={badWindow}
                           onChange={(e) => setModel(m.id, { context: e.target.value })}
