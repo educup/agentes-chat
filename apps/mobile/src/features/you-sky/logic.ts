@@ -9,7 +9,7 @@
  * crossfade is over (`YouSkyCover`): two equal skies cross, so the push has no seam. Let go short, the sky springs
  * back.
  */
-import { BODY_CUT, BODY_RADIUS } from "@agenteschat/ui/agent/engine";
+import { brand } from "@agenteschat/i18n/brand";
 import { rubberband } from "../chat/pull";
 
 /**
@@ -77,9 +77,6 @@ export const FIRST_DENS = 0.6;
 export const MELT = 0.6;
 /** The mark's swell as its eyes open: 5% up and back with a touch of give. */
 export const POP = 0.05;
-/** The eyes opening: from the engine's blink (an eye 12% tall) to open. */
-export const EYES_OPEN_MS = 140;
-export const EYES_SHUT = 0.12;
 /** The push's crossfade (iOS; Android plays its own fade). */
 export const PUSH_FADE_MS = 160;
 /** The cover on You lifting into its band once the push's crossfade is over, then its fade over what it drew. */
@@ -277,8 +274,8 @@ export function contentShift(reach: number): number {
   return 0.8 * Math.max(0, reach);
 }
 
-/** Which face the bar's mark has: the engine's agent (no logo), the workspace's logo, or your photo alone. */
-export type MarkKind = "engine" | "image" | "personal";
+/** Which face the bar's mark has: Vilin (no workspace logo), the workspace's logo, or your photo alone. */
+export type MarkKind = "brand" | "image" | "personal";
 
 /** The mark's box and the shapes the sky forms in it, in points (the shader's uniforms). */
 export interface MarkGeometry {
@@ -294,8 +291,7 @@ export interface MarkGeometry {
 
 /**
  * The mark's shapes as the bar draws them (`tabHeader`: a logo `org` points with a `me` photo in a `ring` on its corner
- * inside a box `room` points larger), `MARK_SCALE` larger. The engine's mark is its body (2 to 30 of a 32 box) with the
- * engine's corners; a logo of the workspace's own, its tile (corners 0.3 of it, the bottom-left 0.09, `OrgAvatar`);
+ * inside a box `room` points larger), `MARK_SCALE` larger. Vilin uses the brand icon's radius. A workspace logo uses its tile (corners 0.3 of it, the bottom-left 0.09, `OrgAvatar`);
  * your photo alone, `PersonAvatar`'s (0.3 all round).
  */
 export function markGeometry(kind: MarkKind, org: number, me: number, ring: number, room: number): MarkGeometry {
@@ -311,13 +307,12 @@ export function markGeometry(kind: MarkKind, org: number, me: number, ring: numb
   const box = (org + room) * MARK_SCALE;
   const radius = ((me + ring * 2) * MARK_SCALE) / 2;
   const photo: [number, number, number, number] = [box - radius, box - radius, radius, 1];
-  if (kind === "engine") {
-    const side = (size * 28) / 32;
-    const at = (size * 2) / 32;
+  if (kind === "brand") {
+    const corner = (brand.iconRadiusPercent / 100) * size;
     return {
       box: [box, box],
-      logo: [at, at, side, BODY_RADIUS * side],
-      logoCut: [BODY_CUT * side, LOGO_CELLS],
+      logo: [0, 0, size, corner],
+      logoCut: [corner, LOGO_CELLS],
       photo,
       photoN: PHOTO_CELLS,
     };

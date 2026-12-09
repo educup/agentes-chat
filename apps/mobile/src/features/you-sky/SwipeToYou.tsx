@@ -372,7 +372,7 @@ function Band({
   const { colors } = useTheme();
   const { org } = useOrg();
   const sky = useWorkspaceTones();
-  const kind: MarkKind = isPersonal(org) ? "personal" : org?.logo ? "image" : "engine";
+  const kind: MarkKind = isPersonal(org) ? "personal" : org?.logo ? "image" : "brand";
   const geo = useMemo(() => markGeometry(kind, ORG, ME, RING, MARK_ROOM), [kind]);
   const [boxW, boxH] = geo.box;
   const full = box.width + PAST_EDGE;
@@ -440,7 +440,7 @@ function Band({
 }
 
 /**
- * The bar's mark a quarter larger (`tabHeader`): the logo or the engine's agent, your photo in its ring on the corner.
+ * The bar's mark a quarter larger (`tabHeader`): the workspace logo or Vilin, your photo in its ring on the corner.
  */
 function Faces({ kind, geo }: { kind: MarkKind; geo: MarkGeometry }) {
   const { colors } = useTheme();

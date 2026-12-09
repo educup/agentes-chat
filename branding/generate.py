@@ -17,13 +17,14 @@ ROOT = Path(__file__).resolve().parent.parent
 PUBLIC = ROOT / "apps/web/public"
 MOBILE = ROOT / "apps/mobile/assets"
 BRAND = json.loads((ROOT / "packages/i18n/src/brand.json").read_text())
+ICON_RADIUS = BRAND["iconRadiusPercent"]
 SOURCE = (ROOT / "branding/vilin.svg").read_text().strip()
 view_box = ET.fromstring(SOURCE).attrib["viewBox"]
 _, _, view_width, view_height = map(float, view_box.split())
 ART = SOURCE.split(">", 1)[1].removesuffix("</svg>")
 
 
-def svg(background=None, width=80, radius=21):
+def svg(background=None, width=80, radius=ICON_RADIUS):
     plate = f'<rect width="100" height="100" rx="{radius}" fill="{background}"/>' if background else ""
     left = (100 - width) / 2
     top = (100 - width * view_height / view_width) / 2
@@ -83,10 +84,10 @@ save(web, PUBLIC / "icon-512.png", opaque=True)
 save(web.resize((192, 192), Image.Resampling.LANCZOS), PUBLIC / "icon-192.png", opaque=True)
 save(raster(512, color, 66), PUBLIC / "icon-maskable-512.png", opaque=True)
 save(raster(180, color), PUBLIC / "apple-touch-icon.png", opaque=True)
-raster(48, color, radius=21).save(PUBLIC / "favicon.ico", sizes=[(16, 16), (32, 32), (48, 48)])
+raster(48, color, radius=ICON_RADIUS).save(PUBLIC / "favicon.ico", sizes=[(16, 16), (32, 32), (48, 48)])
 save(monochrome(96, 82), PUBLIC / "push-badge.png")
 save(monochrome(96, 78), MOBILE / "images/notification-icon.png")
-save(raster(384, color, radius=21), MOBILE / "images/splash-icon.png")
+save(raster(384, color, radius=ICON_RADIUS), MOBILE / "images/splash-icon.png")
 
 colors = {
     "night": ("#0879bf", "#075085"),
@@ -107,16 +108,16 @@ for name, (light, dark) in colors.items():
     save(Image.new("RGB", (size, size), light), folder / "android-background.png")
     save(monochrome(size, 60), folder / "android-monochrome.png")
     if name != "peekNight":
-        save(raster(192, light, radius=21), folder / "android-legacy.png")
+        save(raster(192, light, radius=ICON_RADIUS), folder / "android-legacy.png")
     save(raster(180, light), folder / "preview.png", opaque=True)
     save(raster(180, dark), folder / "preview-dark.png", opaque=True)
     save(raster(160, light), PUBLIC / f"app-icons/{name}.png", opaque=True)
-    raster(48, light, radius=21).save(PUBLIC / f"app-icons/{name}.ico", sizes=[(16, 16), (32, 32), (48, 48)])
-    save(raster(256, light, radius=21), ROOT / f"branding/desktop/app/{name}-tile.png")
-    save(raster(512, light, radius=21), ROOT / f"branding/desktop/app/{name}.png")
+    raster(48, light, radius=ICON_RADIUS).save(PUBLIC / f"app-icons/{name}.ico", sizes=[(16, 16), (32, 32), (48, 48)])
+    save(raster(256, light, radius=ICON_RADIUS), ROOT / f"branding/desktop/app/{name}-tile.png")
+    save(raster(512, light, radius=ICON_RADIUS), ROOT / f"branding/desktop/app/{name}.png")
 
 # Desktop build inputs. Tauri generates the platform containers and sizes from these.
-master = raster(1024, color, radius=21)
+master = raster(1024, color, radius=ICON_RADIUS)
 mac = Image.new("RGBA", master.size)
 mac.alpha_composite(master.resize((824, 824), Image.Resampling.LANCZOS), (100, 100))
 save(mac, ROOT / "branding/desktop/master.png")
@@ -148,7 +149,7 @@ for state in ("idle", "working", "paused", "offline", "update", "browsing", "nee
 # The app's wordmarks have transparent or stable backgrounds so email clients can choose the right variant.
 font = ROOT / "apps/mobile/assets/fonts/FunnelDisplay-Light.ttf"
 for file, art in [
-    ("vilin", raster(128, color, radius=21)),
+    ("vilin", raster(128, color, radius=ICON_RADIUS)),
     ("wordmark", Image.new("RGBA", (544, 128))),
 ]:
     if file == "wordmark":
@@ -160,13 +161,13 @@ for filename, ink, paper in [
     ("logo-ink-tile.png", "#111a28", "white"),
 ]:
     wordmark = Image.new("RGBA", (346, 72), paper or (0, 0, 0, 0))
-    wordmark.alpha_composite(raster(64, color, radius=21), (4, 4))
+    wordmark.alpha_composite(raster(64, color, radius=ICON_RADIUS), (4, 4))
     ImageDraw.Draw(wordmark).text((82, 36), BRAND["name"], anchor="lm", fill=ink, font=ImageFont.truetype(font, 34))
     save(wordmark, PUBLIC / "email" / filename)
-save(raster(96, color, radius=21), PUBLIC / "email/mark.png")
+save(raster(96, color, radius=ICON_RADIUS), PUBLIC / "email/mark.png")
 
 share = Image.new("RGB", (1200, 630), "#eaf7ff")
-share.paste(raster(310, color, radius=21), (100, 160), raster(310, color, radius=21).getchannel("A"))
+share.paste(raster(310, color, radius=ICON_RADIUS), (100, 160), raster(310, color, radius=ICON_RADIUS).getchannel("A"))
 pen = ImageDraw.Draw(share)
 pen.text((480, 230), BRAND["name"], fill="#102444", font=ImageFont.truetype(font, 74))
 pen.multiline_text((485, 335), "Your team and your agents,\nin the same conversation.", fill="#294566",
@@ -177,7 +178,7 @@ save(share, PUBLIC / "og.png", opaque=True)
 fallback = PUBLIC / "unavailable.html"
 page = fallback.read_text()
 mark_png = io.BytesIO()
-raster(32, color, radius=21).quantize(colors=24).save(mark_png, format="PNG", optimize=True)
+raster(32, color, radius=ICON_RADIUS).quantize(colors=24).save(mark_png, format="PNG", optimize=True)
 url = "data:image/png;base64," + base64.b64encode(mark_png.getvalue()).decode()
 page = re.sub(r'(<link rel="icon" type="image/)(?:svg\+xml|png)(" href=")[^"]+(">)',
               lambda m: m[1] + "png" + m[2] + url + m[3], page)
