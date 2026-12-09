@@ -242,8 +242,8 @@ function Burst({
 const styles = StyleSheet.create({
   mark: { position: "absolute", width: BOX, height: BOX },
   agent: { width: BOX, height: BOX },
-  // Under the body (the canvas has room around it), centered on the agent.
-  line: { position: "absolute", top: PAD + LOGO + 18, left: BOX / 2 - 160, width: 320, alignItems: "center" },
+  // Center the status under the mascot.
+  line: { position: "absolute", top: BOX + 18, left: BOX / 2 - 160, width: 320, alignItems: "center" },
   center: { textAlign: "center" },
   panel: { position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: 24 },
 });

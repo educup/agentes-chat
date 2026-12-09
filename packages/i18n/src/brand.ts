@@ -24,7 +24,7 @@ export function brandStrings<T extends object>(strings: T): T {
           ? brandStrings(value)
           : value;
     if (next !== value) {
-      branded ??= { ...strings };
+      branded ??= { ...(strings as Record<string, unknown>) };
       branded[key] = next;
     }
   }
