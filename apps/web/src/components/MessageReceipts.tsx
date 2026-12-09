@@ -11,7 +11,7 @@ import {
   useReactions,
   useSteerState,
 } from "@agenteschat/client";
-import { errorText, runFailureLine } from "@agenteschat/client/lib/errors";
+import { errorText, runFailureParts } from "@agenteschat/client/lib/errors";
 import { joinNames, sentAtLine } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { mayConnectAi, noAiReceiptLine, plansNotYoursOf } from "@agenteschat/client/lib/no-ai";
@@ -28,6 +28,7 @@ import { useOpenBilling } from "@/components/BillingLinkButton";
 import { FanOutStrip } from "@/components/ComputerQueue";
 import { useConnectAi } from "@/components/connect-ai-context";
 import { HelpLink } from "@/components/HelpLink";
+import { FailedRunFix, useFailedRunFix } from "@/components/NoAi";
 import { ReportProblem, useProblemReports } from "@/components/ReportProblem";
 import { useDirectory } from "@/hooks/useDirectory";
 import { STORAGE_KEYS, sessionStore } from "@/lib/storage";
@@ -167,12 +168,13 @@ export function MessageReceipts({ message, part }: { message: Message; part: "ch
   const only = status?.kind === "no_ai" && status.agents.length === 1 ? status.agents[0] : undefined;
   const brainOf = useAgentBrainOpener();
   useAnswerOnceConnected(message.id, only);
-  // One agent failed: while its failed row is in the conversation the row says why; once it's closed (its ×, a
-  // reload), this line does.
+  // One agent failed: this line says why, live and after a reload alike (its run's row says nothing of it then,
+  // `failureSaidUnder`), and offers the fix to who can make it.
   const failedAgent = status?.kind === "failed" && status.agents.length === 1 ? status.agents[0] : undefined;
   const failedRun = failedAgent ? receipt?.runOf?.[failedAgent] : undefined;
+  const failure = failedAgent ? receipt?.failures?.[failedAgent] : undefined;
+  const fixes = useFailedRunFix(failure?.code, failedAgent) !== null;
   const reports = useProblemReports();
-  const rowSaysWhy = useLive((s) => (failedRun ? s.streams.runs[failedRun]?.status === "failed" : false));
   const callAgent =
     actions && actions.channelAgents.length > 0 ? (
       <ReceiptAction>
@@ -216,8 +218,13 @@ export function MessageReceipts({ message, part }: { message: Message; part: "ch
   if (!marked && status?.kind !== "no_ai" && status?.kind !== "platform_cap") return everyoneRow || null;
 
   const names = (ids: string[]) => joinNames(ids.map(name), t);
-  const failure = failedAgent && !rowSaysWhy ? receipt?.failures?.[failedAgent] : undefined;
-  const failedWhy = failedAgent && failure ? runFailureLine(t, name(failedAgent), failure, i18n.language) : null;
+  // Who couldn't answer, in the failure's color, then why in a few words; several agents: only who.
+  const failed =
+    status?.kind === "failed"
+      ? failedAgent
+        ? runFailureParts(t, name(failedAgent), failure, i18n.language)
+        : { lead: t("receipts.failed", { count: status.agents.length, names: names(status.agents) }), why: null }
+      : null;
   const mayConnect = mayConnectAi(only ? dir.agentById.get(only) : null, me.user.id, org);
   // Every plan here serves only someone else: the agent's card has the way out, so the line only says whose.
   const notYours = plansNotYoursOf(aiStatus, only);
@@ -357,7 +364,8 @@ export function MessageReceipts({ message, part }: { message: Message; part: "ch
   }
   const words = (
     <div className="ac-receipt">
-      {check}
+      {/* A failure is said in its color, with no mark before it. */}
+      {status?.kind !== "failed" && check}
       {(status?.kind === "outage" ||
         status?.kind === "away" ||
         status?.kind === "queued" ||
@@ -367,9 +375,17 @@ export function MessageReceipts({ message, part }: { message: Message; part: "ch
           <span>{statusText}</span>
         </span>
       )}
-      {status?.kind === "failed" && actions && (
+      {failed && actions && (
         <span className="ac-receipt__words">
-          <span>{failedWhy ?? t("receipts.failedShort")}</span>
+          <span>
+            <span className="ac-receipt__failed">{failed.lead}</span>
+            {failed.why && ` ${failed.why}`}
+          </span>
+          {failedAgent && fixes && (
+            <ReceiptAction>
+              <FailedRunFix code={failure?.code} agentId={failedAgent} className="ac-receipt__action" />
+            </ReceiptAction>
+          )}
           {/* Only who asked: anyone else's click would be refused (`run.answer_forbidden`). */}
           {message.author.id === me.user.id && (
             <ReceiptAction>

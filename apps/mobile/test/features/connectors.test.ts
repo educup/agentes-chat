@@ -152,7 +152,7 @@ describe("connectors gallery", () => {
     expect(gallery).toContain("const shelves = useMemo(() => catalogShelves(offered), [offered]);");
     // The suggested services are featured cards above what is connected: those that open here, six at most, each
     // opening its page (no button of their own).
-    expect(gallery).toContain("return suggestionsOf(list, items, FEATURED * 2)");
+    expect(gallery).toContain("return suggestionsOf(list, items, FEATURED * 2, plugins)");
     expect(gallery).toContain(".filter((d) => opens.has(d.id))");
     expect(gallery).toMatch(/<FeaturedCards\s+defs=\{featured\}[\s\S]*?onOpen=\{open\}/);
     const cards = readFileSync(join(import.meta.dir, "../../src/features/connectors/FeaturedCards.tsx"), "utf8");
@@ -796,7 +796,9 @@ describe("a service's own page", () => {
 
   test("a catalog row pushes the page; the page connects straight, or says who does, and leads to the connection", () => {
     const gallery = readFileSync(join(import.meta.dir, "../../src/features/connectors/ConnectorsScreen.tsx"), "utf8");
-    expect(gallery).toContain("const open = (def: ConnectorDef) => openService(def.id, personal);");
+    expect(gallery).toContain(
+      "const open = (def: StoreDef) => (isPluginTile(def) ? openPlugin(def.recipe.id) : openService(def.id, personal));",
+    );
     // Under the base in use: pushed over the app's screens, or inside the sheet the bar opens.
     expect(gallery).toContain("router.push(connectorsHref(`/service/");
     expect(gallery).toContain('{ personal: personal ? "1" : undefined }) as never);');
@@ -861,7 +863,9 @@ describe("connectors' words at a large text size, and their fields' hints", () =
 
   test("a featured card's words stay under its mark: the card's height is fixed, so they grow only so far", () => {
     const cards = read("FeaturedCards.tsx");
-    expect(cards).toContain('<Text variant="title2" numberOfLines={1} maxFontSizeMultiplier={CHROME_MAX_SCALE}>');
+    expect(cards).toContain(
+      '<Text variant="title2" numberOfLines={1} maxFontSizeMultiplier={CHROME_MAX_SCALE} style={styles.name}>',
+    );
     expect(cards).toContain(
       '<Text variant="small" tone="muted" numberOfLines={2} maxFontSizeMultiplier={CHROME_MAX_SCALE}>',
     );

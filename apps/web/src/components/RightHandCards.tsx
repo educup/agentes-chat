@@ -38,6 +38,7 @@ import {
   memberRowsBlocked,
   memberRowText,
   type OpenPageCard,
+  openPageWords,
   type RuleChoiceCard,
   rolesAfter,
   ruleChoiceDecision,
@@ -52,7 +53,7 @@ import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { can } from "@agenteschat/client/lib/permissions";
 import { settingsSectionNameKey } from "@agenteschat/client/lib/personal-view";
 import { changeView, proposalWhy, removalOf, reviewWords, settingLineText } from "@agenteschat/client/lib/proposals";
-import { Button, EventPillAction, Icon } from "@agenteschat/ui";
+import { Button, Icon } from "@agenteschat/ui";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -68,7 +69,7 @@ import {
 } from "@/components/ChatCards";
 import { useOrg } from "@/components/org-context";
 import { RemoveMemberDialog } from "@/components/RemoveMember";
-import { type RequestAnswer, RequestCard, RequestOpen } from "@/components/RequestCard";
+import { type RequestAnswer, RequestCard, RequestNote } from "@/components/RequestCard";
 import { DelegateNote, DelegateUndo, useDelegateLine } from "@/components/RightHandDelegate";
 import { useDirectory } from "@/hooks/useDirectory";
 import { inlineWords } from "@/lib/markdown";
@@ -536,12 +537,13 @@ function MemberChanges({ message, card }: { message: Message; card: MemberChange
 }
 
 /**
- * The right hand's "Open" offer (`offer_open_page`) as a pill: the screen's name, its line under it, and "Open", which
- * goes there; the screen asks what it always asks (a deletion's code and typed name, Stripe, our key dialogs) and
- * checks who may. Who can't reads it under the pill.
+ * The right hand's offer to open a screen (`offer_open_page`), in its turn as one of its messages: the step the person
+ * takes there in its words (`openPageWords`), then a button that names where it goes. The screen asks what it always
+ * asks (a deletion's code and typed name, Stripe, our key dialogs) and checks who may: who can't reads it beside the
+ * button, which stays off.
  */
-export function OpenPageCardView({ card }: { card: OpenPageCard }) {
-  const { t } = useTranslation();
+export function OpenPageCardView({ message, card }: { message: Message; card: OpenPageCard }) {
+  const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   const channels = useChannels(org.id);
@@ -556,41 +558,37 @@ export function OpenPageCardView({ card }: { card: OpenPageCard }) {
     section && page.label === `settings.section.${section.id}`
       ? t(settingsSectionNameKey(org, section.id))
       : t(page.label as never);
-  const title =
+  const screen =
     card.page === "agent"
       ? (dir.anyAgent(card.agentId ?? "")?.name ?? t("channel.unknownAgent"))
       : card.page === "channel"
-        ? `#${channels.data?.find((c) => c.id === card.channelId)?.name ?? ""}`
+        ? (channels.data?.find((c) => c.id === card.channelId)?.name ?? "")
         : named;
   const path = appPagePath(page.web, card);
   const allowed = section
     ? section.allowed(org, server) && (!page.may || can(org, page.may))
     : !page.may || can(org, page.may);
-  const go = allowed && path ? () => void navigate({ href: `/org/${org.id}${path}` }) : null;
-  // An offer to go somewhere, not a decision: it never pulses, its "Open" is the soft primary.
+  const go = allowed && path ? () => void navigate({ href: `/org/${org.id}${path}` }) : undefined;
+  const agent = dir.anyAgent(message.author.id ?? "");
+  const { lead, button } = openPageWords(t, card, message, {
+    by: agent?.name ?? t("channel.unknownAgent"),
+    screen,
+    locale: i18n.language,
+  });
   return (
-    <RequestOpen
-      mine={false}
-      icon="external"
-      label={title}
-      action={
-        go ? (
-          <EventPillAction primary onClick={go}>
-            {t("rightHand.open.open")}
-          </EventPillAction>
-        ) : undefined
+    <RequestNote
+      agent={agent}
+      label={t("chat.body.action_open_page")}
+      lead={lead}
+      actions={
+        <>
+          <Button size="sm" variant="primary" wrap disabled={!go} onClick={go}>
+            {button}
+          </Button>
+          {!go && <span className="rq__waits">{t("rightHand.open.notAllowed")}</span>}
+        </>
       }
-      below={
-        card.why || !go ? (
-          <>
-            {card.why && <p>{inlineWords(card.why)}</p>}
-            {!go && <p>{t("rightHand.open.notAllowed")}</p>}
-          </>
-        ) : undefined
-      }
-    >
-      {title}
-    </RequestOpen>
+    />
   );
 }
 

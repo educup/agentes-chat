@@ -310,6 +310,37 @@ test("the listed view: text, files, a GIF, a question's card with its choices, a
   expect(await listSurfaceDeliveries(deps(), 1)).toHaveLength(1);
 });
 
+async function member(orgId: string, name: string, handle: string) {
+  const user = await addMember(f.db, orgId, "member", name);
+  await f.db
+    .update(schema.organizationMembers)
+    .set({ handle })
+    .where(and(eq(schema.organizationMembers.orgId, orgId), eq(schema.organizationMembers.userId, user.id)));
+}
+
+test("the listed text names the workspace's people by name, not handle; a name two share keeps its @", async () => {
+  const { id: linkId } = await link();
+  for (const [name, handle] of [
+    ["Nick", "nick"],
+    ["Bea", "bea"],
+    ["bea", "bea-2"],
+    ["Érica", "erica"],
+    ["érica".normalize("NFD"), "erica-2"],
+  ] as const) {
+    await member(f.org.id, name, handle);
+  }
+  // Another workspace's twin of a name, and its holder of a handle, change nothing here.
+  const [other] = await f.db.insert(schema.organizations).values({ name: "Other" }).returning();
+  const otherId = other?.id ?? "";
+  await member(otherId, "Nick", "nick-2");
+  await member(otherId, "Zed", "zed");
+  const run = await runOn(await said("ask Nick", { via: linkId }));
+  const answer = await reply(run, "Pedi ao @nick para abrir o example.com, e à @bea, @erica e @zed também.");
+  expect(await queueSurfaceDelivery(f.db, f.org.id, answer.id)).toBe(true);
+  const [listed] = await listSurfaceDeliveries(deps(), 50);
+  expect(listed?.text).toBe("Pedi ao Nick para abrir o example.com, e à @bea, @erica e @zed também.");
+});
+
 test("listed after the link ended: closed as fallback and notified in the app; after the person left: dropped", async () => {
   const view = await link();
   const run = await runOn(await said("hi", { via: view.id }));

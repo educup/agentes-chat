@@ -1,6 +1,6 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { and, asc, type Database, desc, eq, gte, inArray, isNull, lt, schema, sql } from "@agenteschat/db";
-import { MODEL_TIERS, type ModelTier } from "@agenteschat/providers";
+import { MODEL_TIERS, type ModelTier, nanoUsdToUsd } from "@agenteschat/providers";
 import { othersPersonalTools } from "./agent-audit";
 import { getAgent } from "./agents";
 import { decidableBySql } from "./approvals";
@@ -69,6 +69,16 @@ const {
 } = schema;
 
 // ── Organization settings ────────────────────────────────────────────────────
+
+/**
+ * Settings as this person may see them: the default budget is money, so admins only; what the agents know of the
+ * workspace (`context`) only for who configures it (empty for everyone else).
+ */
+export const orgSettingsFor = (s: OrgSettings, seesCost: boolean, configures: boolean) => {
+  const { defaultAgentBudgetNanoUsd, ...rest } = s;
+  const shown = configures ? rest : { ...rest, context: "" };
+  return seesCost ? { ...shown, defaultAgentBudgetUsd: nanoUsdToUsd(defaultAgentBudgetNanoUsd) } : shown;
+};
 
 /**
  * With the GIF and sticker switches (ADR 0091 §5): `gifs`, `gifRating`, `agentStickers`, `agentMedia`.

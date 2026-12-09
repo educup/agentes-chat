@@ -133,7 +133,14 @@ import { useArrived } from "@/hooks/useArrived";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useEverTrue } from "@/hooks/useEverTrue";
 import { useInboxWaiting } from "@/hooks/useInboxWaiting";
-import { agentLine, availabilityOf, personLine, useAgentPresence, usePersonPresence } from "@/hooks/usePresence";
+import {
+  agentLine,
+  availabilityOf,
+  personLine,
+  presenceLine,
+  useAgentPresence,
+  usePersonPresence,
+} from "@/hooks/usePresence";
 import { useServerPlace } from "@/hooks/useServerPlace";
 import { useSidebarFavorites } from "@/hooks/useSidebarPins";
 import { useSignOut } from "@/hooks/useSignOut";
@@ -180,6 +187,7 @@ import { sectionName, useSectionOrder } from "./SidebarOrder";
 import { SIDEBAR_TOOLS, SidebarSetupDialog, ToolList } from "./SidebarSetup";
 import { MenuHorizon, SidebarHorizon, WorkspaceSky } from "./Sky";
 import { SetStatusDialog, useSaveStatus } from "./StatusDialog";
+import { SupportChatRow, useSupportChat } from "./SupportChat";
 import { closeTabletSidebar, NEW_CHANNEL_EVENT, TABLET_QUERY, useSidebarCollapsed } from "./sidebar-state";
 import { useLocalServerHere } from "./ThisMac";
 
@@ -909,7 +917,7 @@ export function Sidebar() {
           // Agora, the bell and the collapse beside them. The desktop app's title bar has its own collapse
           // (desktop.css).
           <div className="sidebar__org sidebar__org--person">
-            <AccountMenu personal />
+            <AccountMenu personal rail={rail} />
             <AgoraButton below={compact} className="sidebar__agora" />
             <Button {...collapseProps} size="sm" className="sidebar__head-collapse" />
           </div>
@@ -955,13 +963,14 @@ export function Sidebar() {
           the person's name, which it would leave no room for; the rail has no room for a row's words. */}
       {/* A personal workspace's Settings, a gear at the start of Send feedback's line; on the rail, the person's menu has
           them. */}
+      {!rail && <SupportChatRow />}
       {!rail && <FeedbackMark lead={personal ? <SettingsEntry inline /> : undefined} />}
       {/* No foot in a personal workspace (ADR 0159): the person, the bell and the collapse are on top. */}
       {!personal && (
         <div className="sidebar__foot">
           <SidebarHorizon working={working} total={dir.agents.length} />
           <div className="sidebar__me">
-            <AccountMenu />
+            <AccountMenu rail={rail} />
           </div>
         </div>
       )}
@@ -2272,7 +2281,7 @@ function useOpenReferrals() {
   });
 }
 
-function AccountMenu({ personal = false }: { personal?: boolean }) {
+function AccountMenu({ personal = false, rail = false }: { personal?: boolean; rail?: boolean }) {
   const { t, i18n } = useTranslation();
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
@@ -2315,13 +2324,17 @@ function AccountMenu({ personal = false }: { personal?: boolean }) {
   const presenceWord = presence ? t(`presence.${presence}`) : undefined;
   const availability = picked ?? availabilityOf(shown?.presence);
   const line = shown?.status ? personLine(shown.status) : null;
-  // Under your name: your line, or how you appear (Online, Ocupado, Ausente, Oculto) when you wrote none (ADR 0084).
-  const who = [me.user.name, line?.text ?? presenceWord].filter(Boolean).join(" · ");
-  const under = Boolean(line || presenceWord);
+  // Under your name: your line, or how you appear (Disponível, Ocupado, Ausente, Oculto) when you wrote none, as the
+  // members column says it (`presenceLine`, ADR 0084).
+  const lineWord = presence ? presenceLine(t, presence) : undefined;
+  const who = [me.user.name, line?.text ?? lineWord].filter(Boolean).join(" · ");
+  const under = Boolean(line || lineWord);
 
   const { signOut } = useSignOut();
   const referrals = useAuthConfig().data?.referralsUrl;
   const openReferrals = useOpenReferrals();
+  // The rail has no room for Chat with us' row: the menu has it there.
+  const supportChat = useSupportChat();
   const openSettings = (section?: SettingsSection) =>
     void (section
       ? navigate({ to: "/org/$orgId/settings/$section", params: { orgId: org.id, section } })
@@ -2390,7 +2403,7 @@ function AccountMenu({ personal = false }: { personal?: boolean }) {
                 {line ? (
                   <StatusLine emoji={line.emoji} text={line.text} className="sidebar__user-line" />
                 ) : (
-                  presenceWord && <StatusLine text={presenceWord} className="sidebar__user-line" />
+                  lineWord && <StatusLine text={lineWord} className="sidebar__user-line" />
                 )}
               </span>
             </button>
@@ -2445,6 +2458,11 @@ function AccountMenu({ personal = false }: { personal?: boolean }) {
         {referrals && (
           <MenuItem icon="coin" disabled={openReferrals.isPending} onSelect={() => openReferrals.mutate()}>
             {t("referrals.open")}
+          </MenuItem>
+        )}
+        {rail && supportChat.chat && (
+          <MenuItem icon="comment" onSelect={openAfter(() => supportChat.show(true))}>
+            {t("supportChat.open")}
           </MenuItem>
         )}
         {import.meta.env.DEV && (

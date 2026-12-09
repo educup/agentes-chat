@@ -1,5 +1,17 @@
 import type { ApiClient, Approval, DriveFolder } from "@agenteschat/client";
-import { ADA_ID, ATLAS_ID, ENG_ID, type FakeState, NOW, ORG_ID, seedDm } from "../../web/test/fake-api";
+import { lineOf, lodiOffers, OPEN_PAGE_WHY, openPageOffer } from "../../web/stories/chat/open-page";
+import {
+  ADA_ID,
+  ATLAS_ID,
+  ENG_ID,
+  type FakeState,
+  GENERAL_ID,
+  LODI_ID,
+  meWithRole,
+  NOW,
+  ORG_ID,
+  seedDm,
+} from "../../web/test/fake-api";
 import type { FakeSocket } from "../../web/test/fake-socket";
 import { notification } from "../../web/test/fakes/notifications";
 
@@ -27,6 +39,15 @@ export const REPORTS_FOLDER_ID = "folder-reports";
 export const EMPTY_FOLDER_ID = "folder-empty";
 /** Stands for the first sample file, whose id the fake makes up as it seeds. */
 export const FIRST_FILE_ID = "file-first";
+export const DM_LODI_ID = `dm-${LODI_ID}`;
+/** The threads of #general where Lodi answered with an offer to open a screen, by what each one shows. */
+export const OFFER_THREADS = {
+  none: "t-none",
+  roles: "t-roles",
+  long: "t-long",
+  agent: "t-agent",
+  channel: "t-channel",
+} as const;
 
 const ago = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString();
 
@@ -155,6 +176,37 @@ export function pageCards(api: ApiClient) {
   };
 }
 
+/**
+ * Lodi's offers to open a screen: the one with a reason in its DM, each other in a thread of #general it answered.
+ * Walter is a member there who may not change roles, so the roles offer reads who can't.
+ */
+function offers(state: FakeState) {
+  team(state);
+  lodiOffers(state, { page: "vault", why: OPEN_PAGE_WHY.vault });
+  meWithRole(state, []);
+  state.channelMembers[GENERAL_ID]?.push({ type: "agent", id: LODI_ID });
+  const thread = (root: string, ask: string, params: Record<string, string>) => [
+    lineOf(root, GENERAL_ID, { type: "person", id: "u-walter" }, `@lodi ${ask}`, 2, { mentionedAgentIds: [LODI_ID] }),
+    openPageOffer(`${root}-offer`, GENERAL_ID, params, undefined, { threadId: root }),
+  ];
+  state.messages.push(
+    ...thread(OFFER_THREADS.none, "where are the saved passwords?", { page: "vault" }),
+    ...thread(OFFER_THREADS.roles, "can Reviewers merge now?", { page: "roles", why: OPEN_PAGE_WHY.roles }),
+    ...thread(OFFER_THREADS.long, "can Ada and Atlas use Linear?", { page: "connectors", why: OPEN_PAGE_WHY.long }),
+    ...thread(OFFER_THREADS.agent, "which repositories may Ada change?", {
+      page: "agent",
+      agentId: ADA_ID,
+      why: OPEN_PAGE_WHY.agent,
+    }),
+    ...thread(OFFER_THREADS.channel, "can Ada answer here?", {
+      page: "channel",
+      channelId: GENERAL_ID,
+      why: OPEN_PAGE_WHY.channel,
+    }),
+  );
+  return state;
+}
+
 /** The team's api: the Drive's folders, and #eng's thread kept as the server keeps one a reply opened. */
 function teamApi(api: ApiClient) {
   drive(api);
@@ -165,6 +217,7 @@ function teamApi(api: ApiClient) {
 
 export const WORLDS: Record<string, World> = {
   team: { signedIn: true, state: team, prepare: teamApi },
+  offers: { signedIn: true, state: offers, prepare: teamApi },
   "first-day": {
     signedIn: true,
     samples: false,

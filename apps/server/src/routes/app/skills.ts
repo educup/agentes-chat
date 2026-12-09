@@ -271,6 +271,34 @@ const Personal = z.boolean().optional().openapi({
 /** Reading a link downloads the repository's archive (up to 50 MB): to list its skills, install or update one. */
 const LINK_READS = { limit: 60, windowMs: 3600_000 };
 
+/** What the skills' engine calls take on this server; refused while it has no storage for skills' files. */
+export function skillDepsOf(deps: AppDeps): SkillDeps {
+  const { db } = deps;
+  const blobs = deps.extras?.artifacts?.blobs;
+  if (!blobs) throw new Error("storage is not configured on this server");
+  return {
+    db,
+    blobs,
+    fetch: deps.extras?.http,
+    resolveHost: deps.extras?.resolveHost,
+    // Private repositories are read with the workspace's GitHub: the GitHub App's token for the repository, else the
+    // GitHub connection's. Tokens stay here.
+    github: {
+      connectors: {
+        db,
+        keyWrappers: [deps.adapters.keyWrapper, ...deps.adapters.legacyKeyWrappers],
+        oauthApps: connectorOAuthApps(deps.config),
+        publicUrl: deps.config.PUBLIC_URL,
+        http: deps.extras?.http,
+      },
+      get app() {
+        return githubAppOf(deps);
+      },
+    },
+    pubsub: deps.adapters.pubsub,
+  };
+}
+
 /**
  * Skills in Markdown (`SKILL.md`, ADR 0020): install by zip, GitHub URL or by
  * hand (the team's by who manages agents, a personal one by any member), and turn them on per agent. No code runs:
@@ -280,32 +308,7 @@ export function skillRoutes(deps: AppDeps) {
   const { db } = deps;
   const app = createAppRouter(deps);
   app.use("/organizations/*", requireSession(deps.auth));
-  // Private repositories are read with the workspace's GitHub: the GitHub App's token for the repository, else the
-  // GitHub connection's. Tokens stay here.
-  const github = {
-    connectors: {
-      db,
-      keyWrappers: [deps.adapters.keyWrapper, ...deps.adapters.legacyKeyWrappers],
-      oauthApps: connectorOAuthApps(deps.config),
-      publicUrl: deps.config.PUBLIC_URL,
-      http: deps.extras?.http,
-    },
-    get app() {
-      return githubAppOf(deps);
-    },
-  };
-  const skills = (): SkillDeps => {
-    const blobs = deps.extras?.artifacts?.blobs;
-    if (!blobs) throw new Error("storage is not configured on this server");
-    return {
-      db,
-      blobs,
-      fetch: deps.extras?.http,
-      resolveHost: deps.extras?.resolveHost,
-      github,
-      pubsub: deps.adapters.pubsub,
-    };
-  };
+  const skills = () => skillDepsOf(deps);
   const linkReadAllowed = async (userId: string) =>
     (await deps.adapters.rateLimiter.consume(`skill-link:${userId}`, LINK_READS)).allowed;
   const tooManyReads = "Too many skill links read. Try again later.";

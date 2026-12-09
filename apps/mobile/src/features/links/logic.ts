@@ -14,6 +14,8 @@ export type AppHref =
   | `/chat/${string}?thread=${string}`
   | `/chat/${string}?m=${string}`
   | `/chat/${string}?thread=${string}&m=${string}`
+  | `/chat/${string}?end=1`
+  | `/chat/${string}?thread=${string}&end=1`
   | `/approval/${string}`
   | `/mission/${string}`
   | `/chat/${string}?handoff=${string}`
@@ -71,6 +73,14 @@ export const chatHref = (channelId: string, threadId?: string | null, messageId?
   ].filter(Boolean);
   return params.length ? `/chat/${channelId}?${params.join("&")}` : `/chat/${channelId}`;
 };
+
+/**
+ * A conversation opened at its latest message (`end=1`), whatever "Abrir em" says and whatever is unread above it:
+ * where a tapped push lands. A push goes out only for the first message of a group (`notify`), so its message falls
+ * behind as more come, and a push left in the system's list is older still.
+ */
+export const chatEndHref = (channelId: string, threadId?: string | null): AppHref =>
+  threadId && threadId !== channelId ? `/chat/${channelId}?thread=${threadId}&end=1` : `/chat/${channelId}?end=1`;
 
 /** Where a place I was opens (`GET …/recents`): a task, a file or a code session on its screen, else its conversation. */
 export function recentHref(p: RecentPlace): AppHref {
@@ -180,14 +190,15 @@ export const computerReadyHref = (ai: Pick<AiStatus, "any" | "agents"> | undefin
   ai !== undefined && !ai.any && ai.agents.length > 0 ? "/connect-ai?ready=1" : "/computer-setup";
 
 /**
- * The screen a push opens: where its row in Atividade opens (`notificationHref`). A high-risk approval opens the
- * request, and someone asking to join opens the requests (neither is ever answered from the push). `ai`: the
- * workspace's AI status, for the computer being ready. Null: the app has no screen for it (`notificationWebPath`).
+ * The screen a push opens: where its row in Atividade opens (`notificationHref`), a conversation at its latest
+ * message (`chatEndHref`) rather than at the one that sent the push. A high-risk approval opens the request, and
+ * someone asking to join opens the requests (neither is ever answered from the push). `ai`: the workspace's AI status,
+ * for the computer being ready. Null: the app has no screen for it (`notificationWebPath`).
  */
 export function hrefForPush(p: PushPayload, ai?: Pick<AiStatus, "any" | "agents">): AppHref | null {
   if (isSafeId(p.approvalId)) return `/approval/${p.approvalId}`;
   const n = pushAsNotification(p);
-  const href = notificationHref(n, ai);
+  const href = notificationHref(n, ai, "end");
   if (href) return href;
   if (isSafeId(p.missionId)) return `/mission/${p.missionId}`;
   return notificationWebPath(n, "x") ? null : "/activity";
@@ -267,11 +278,13 @@ function queryParam(query: string, name: string): string | undefined {
  * routine found opens the agent's message in its conversation; a routine's trouble (failed, paused,
  * waiting for its computer), or what it found without a message, opens the routine, where its state says
  * what happened and how to fix it (as on the web). The computer being ready: `computerReadyHref` with the
- * workspace's AI status (`ai`).
+ * workspace's AI status (`ai`). `at`: where a conversation opens, at the item's message or at its latest one
+ * (`chatEndHref`, a push).
  */
 export function notificationHref(
   n: Pick<AppNotification, "kind" | "source"> & Partial<Pick<AppNotification, "latest">>,
   ai?: Pick<AiStatus, "any" | "agents">,
+  at: "message" | "end" = "message",
 ): AppHref | null {
   const s = n.source;
   if (n.kind === "computer_ready") return computerReadyHref(ai);
@@ -353,8 +366,11 @@ export function notificationHref(
     return isSafeId(s.messageId) ? `/issues/${s.issueNumber}?m=${s.messageId}` : `/issues/${s.issueNumber}`;
   if (s.issueId) return "/issues";
   const channelId = s.channelId ?? s.dmId;
-  if (isSafeId(channelId))
-    return chatHref(channelId, isSafeId(s.threadId) ? s.threadId : null, isSafeId(s.messageId) ? s.messageId : null);
+  if (isSafeId(channelId)) {
+    const threadId = isSafeId(s.threadId) ? s.threadId : null;
+    if (at === "end") return chatEndHref(channelId, threadId);
+    return chatHref(channelId, threadId, isSafeId(s.messageId) ? s.messageId : null);
+  }
   if (isSafeId(s.missionId)) return `/mission/${s.missionId}`;
   return null;
 }
