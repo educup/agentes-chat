@@ -22,7 +22,7 @@ import {
 } from "./channels";
 import { hasCodeWork } from "./code-sessions";
 import { proposalsWaitingFor } from "./context/proposals";
-import { invalidateDefaults, modelInfoFor } from "./credentials";
+import { invalidateDefaults, modelInfoFor, requireWorkspaceDefaultProvider } from "./credentials";
 import { ConflictError, ForbiddenError, isUniqueViolation, NotFoundError, ValidationError } from "./errors";
 import { publishChannelEvent, publishChannelsChanged } from "./events";
 import {
@@ -235,6 +235,7 @@ export async function updateOrgSettings(
         ),
       );
     if (!cred) throw new ValidationError("defaultCredentialId does not belong to this organization");
+    requireWorkspaceDefaultProvider(cred.provider);
   }
   await db.transaction(async (tx) => {
     // The mode before this change, read in the transaction: a switch is audited with where it came from.

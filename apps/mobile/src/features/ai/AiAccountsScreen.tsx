@@ -43,7 +43,14 @@ import { can } from "@agenteschat/client/lib/permissions";
 import { settingsSectionNameKey, settingsSectionTextKey } from "@agenteschat/client/lib/personal-view";
 import { notSharedText } from "@agenteschat/client/lib/plan-usage";
 import { planOf } from "@agenteschat/client/lib/plans";
-import { keyCopiesLine, keyName, keyNamedAfterProvider, keySource, shownKeys } from "@agenteschat/client/lib/providers";
+import {
+  canBeWorkspaceDefault,
+  keyCopiesLine,
+  keyName,
+  keyNamedAfterProvider,
+  keySource,
+  shownKeys,
+} from "@agenteschat/client/lib/providers";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import { useQueryClient } from "@tanstack/react-query";
@@ -658,7 +665,7 @@ function KeysSection({ locale }: { locale: string }) {
     choose(
       k.label,
       [
-        ...(isDefault
+        ...(isDefault || !canBeWorkspaceDefault(k.provider)
           ? []
           : [
               {

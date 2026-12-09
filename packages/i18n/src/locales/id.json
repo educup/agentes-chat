@@ -19156,6 +19156,7 @@
     "workspaceIdPlaceholder": "Opsional",
     "keyValue": "Kunci API",
     "keyInvalid": "Tempel kunci API (minimal 8 karakter).",
+    "vercelDefaultUnsupported": "Kunci Vercel AI Gateway tidak dapat dijadikan kunci default ruang kerja. Pilih model tertentu untuk agen.",
     "vercelModelRequired": "Pilih model tertentu saat menggunakan kunci Vercel AI Gateway.",
     "vercelRoutingInvalid": "Periksa kebijakan perutean Vercel AI Gateway.",
     "keyRefused": "Penyedia tidak menerima kunci ini.",

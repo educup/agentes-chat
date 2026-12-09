@@ -21013,6 +21013,8 @@ export const en = {
     workspaceIdPlaceholder: "Optional",
     keyValue: "API key",
     keyInvalid: "Paste the API key (at least 8 characters).",
+    vercelDefaultUnsupported:
+      "Vercel AI Gateway keys cannot be the workspace default. Choose a specific model for an agent.",
     vercelModelRequired: "Choose a specific model when using a Vercel AI Gateway key.",
     vercelRoutingInvalid: "Check the Vercel AI Gateway routing policy.",
     keyRefused: "The provider didn't accept this key.",

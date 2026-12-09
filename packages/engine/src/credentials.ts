@@ -1,6 +1,7 @@
 import type { KeyWrapper } from "@agenteschat/adapters";
 import { and, asc, type Database, type Executor, eq, inArray, isNull, like, schema, sql } from "@agenteschat/db";
 import {
+  canBeWorkspaceDefault,
   checkOpenRouterKey,
   customModelId,
   customModelOf,
@@ -325,6 +326,7 @@ export async function createCredential(
   const custom = input.provider === "custom";
   if (custom !== Boolean(input.endpoint))
     throw new ValidationError(custom ? "An endpoint needs its address and models" : "Only an endpoint has an address");
+  if (input.makeDefault) requireWorkspaceDefaultProvider(input.provider);
   // A key-less server (a local Ollama) gets a word the SDKs accept.
   const apiKey = input.apiKey.trim() || (custom ? ENDPOINT_NO_KEY : "");
   if (apiKey.length < (custom ? 1 : 8)) throw new ValidationError("apiKey looks too short");
@@ -548,8 +550,18 @@ export function invalidateDefaults(orgId: string) {
   caches.credentials.delete(VERCEL_IN_USE);
 }
 
+/** The workspace default serves automatic calls. A provider-specific default can serve explicitly chosen models. */
+export function requireWorkspaceDefaultProvider(provider: string) {
+  if (!canBeWorkspaceDefault(provider))
+    throw new ValidationError(
+      "Vercel AI Gateway keys cannot be the workspace default. Choose a specific model for an agent.",
+      "credentials.vercel_default_unsupported",
+    );
+}
+
 /** Makes a key its provider's default (and the legacy single default), in the caller's transaction. */
 async function setDefault(tx: Executor, orgId: string, provider: string, credentialId: string) {
+  requireWorkspaceDefaultProvider(provider);
   const patch = sql`coalesce(${schema.organizationSettings.defaultCredentialIds}, '{}'::jsonb) || jsonb_build_object(${provider}::text, ${credentialId}::text)`;
   await tx
     .insert(schema.organizationSettings)

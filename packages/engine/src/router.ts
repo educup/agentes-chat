@@ -645,7 +645,7 @@ export async function cheapModelForOrg(db: Database, orgId: string, perProvider:
 export async function orgModelKey(db: Executor, orgId: string) {
   return (await caches.credentials.getOrLoad(`${orgId}:default:@model-key`, async () => {
     const { id, provider, revokedAt } = schema.providerCredentials;
-    // Vercel requires an explicitly chosen model until ADR 0285 phase 2b defines its defaults.
+    // Skip Vercel's keys even when old settings already name one. Its defaults are phase 2b (ADR 0285).
     const eligible = and(isNull(revokedAt), ne(provider, "vercel"));
     const [settings] = await db
       .select({ id, provider })

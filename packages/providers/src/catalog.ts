@@ -75,6 +75,9 @@ export const PROVIDERS = {
 } as const satisfies Record<string, ProviderInfo>;
 
 export type ProviderId = keyof typeof PROVIDERS;
+
+/** Vercel needs explicit models until ADR 0285 phase 2b defines its automatic tiers. */
+export const canBeWorkspaceDefault = (provider: string) => provider !== "vercel";
 export const PROVIDER_IDS = Object.keys(PROVIDERS) as [ProviderId, ...ProviderId[]];
 
 export const isKnownProvider = (id: string): id is ProviderId => Object.hasOwn(PROVIDERS, id);

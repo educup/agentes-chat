@@ -20318,6 +20318,7 @@
     "workspaceIdPlaceholder": "Opcional",
     "keyValue": "Clave de API",
     "keyInvalid": "Pega la clave de API (al menos 8 caracteres).",
+    "vercelDefaultUnsupported": "Las claves de Vercel AI Gateway no pueden ser la opción predeterminada del espacio de trabajo. Elige un modelo específico para el agente.",
     "vercelModelRequired": "Elige un modelo específico al usar una clave de Vercel AI Gateway.",
     "vercelRoutingInvalid": "Revisa la política de enrutamiento de Vercel AI Gateway.",
     "keyRefused": "El proveedor no aceptó esta clave.",

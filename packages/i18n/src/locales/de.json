@@ -19777,6 +19777,7 @@
     "workspaceIdPlaceholder": "Optional",
     "keyValue": "API-Schlüssel",
     "keyInvalid": "Füge den API-Schlüssel ein (mindestens 8 Zeichen).",
+    "vercelDefaultUnsupported": "Schlüssel für Vercel AI Gateway können nicht der Standard des Arbeitsbereichs sein. Wähle ein bestimmtes Modell für den Agenten.",
     "vercelModelRequired": "Wähle ein bestimmtes Modell aus, wenn du einen Schlüssel für Vercel AI Gateway verwendest.",
     "vercelRoutingInvalid": "Prüfe die Routing-Richtlinie für Vercel AI Gateway.",
     "keyRefused": "Der Anbieter hat diesen Schlüssel nicht akzeptiert.",

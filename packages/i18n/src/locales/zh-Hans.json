@@ -19165,6 +19165,7 @@
     "workspaceIdPlaceholder": "可选",
     "keyValue": "API 密钥",
     "keyInvalid": "请粘贴 API 密钥（至少 8 个字符）。",
+    "vercelDefaultUnsupported": "Vercel AI Gateway 密钥不能设为工作区的默认密钥。请为智能体选择具体的模型。",
     "vercelModelRequired": "使用 Vercel AI Gateway 密钥时，请选择具体的模型。",
     "vercelRoutingInvalid": "请检查 Vercel AI Gateway 的路由策略。",
     "keyRefused": "服务商不接受这个密钥。",

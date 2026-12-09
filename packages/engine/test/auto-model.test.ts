@@ -25,6 +25,7 @@ import {
   createAgent,
   createCredential,
   createFakeJudge,
+  defaultCredentials,
   drainOutbox,
   fallbackChoice,
   getAgent,
@@ -490,9 +491,10 @@ describe("a run of an agent on Automático", () => {
   const judgeAnswers = (tier: { current: string }) => (kind: string, id: string) =>
     kind === "auto_model" ? (id === "tier" ? tier.current : "high") : undefined;
 
-  test("Automático keeps the previous eligible key when Vercel is the newest or default credential", async () => {
+  test("Vercel cannot replace an explicit Anthropic default even when OpenAI is newer", async () => {
     f = await setup({ judge: judgeAnswers({ current: "medium" }), reply: () => ({ chunks: ["Here."] }) });
-    const openai = await createCredential(f.db, f.keyWrapper, f.owner.id, f.org.id, {
+    await makeDefaultCredential(f.db, f.owner.id, f.org.id, f.credential.id);
+    await createCredential(f.db, f.keyWrapper, f.owner.id, f.org.id, {
       provider: "openai",
       label: "OpenAI",
       apiKey: "fake-openai-key",
@@ -503,19 +505,26 @@ describe("a run of an agent on Automático", () => {
       apiKey: "fake-vercel-key",
     });
     await updateAgent(f.db, f.owner.id, f.org.id, f.agent.id, { model: AUTO_MODEL, credentialId: null });
-    for (const explicitDefault of [false, true]) {
-      if (explicitDefault) await makeDefaultCredential(f.db, f.owner.id, f.org.id, vercel.id);
-      await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
-        body: "@dev review the release plan",
-      });
-      await drainOutbox(f.db, f.handlers);
-    }
+    await expect(makeDefaultCredential(f.db, f.owner.id, f.org.id, vercel.id)).rejects.toMatchObject({
+      code: "credentials.vercel_default_unsupported",
+    });
+    expect(await defaultCredentials(f.db, f.org.id)).toEqual({
+      legacy: f.credential.id,
+      perProvider: { anthropic: f.credential.id },
+    });
+    await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+      body: "@dev review the release plan",
+    });
+    await drainOutbox(f.db, f.handlers);
     const usage = await f.db.select().from(schema.usageRecords).where(eq(schema.usageRecords.agentId, f.agent.id));
-    // The judge picks medium, whose OpenAI model is Sol. Luna serves the small tier.
     expect(usage.map(({ model, credentialId }) => [model, credentialId])).toEqual([
-      ["gpt-6.2-sol", openai.id],
-      ["gpt-6.2-sol", openai.id],
+      ["claude-sonnet-5-5", f.credential.id],
     ]);
+    expect(await cheapModelForOrg(f.db, f.org.id, {})).toBe("claude-haiku-5-5");
+    expect(f.openaiProvider.calls).toHaveLength(0);
+    // With no explicit default, the newer eligible OpenAI key is used ahead of Vercel.
+    await updateOrgSettings(f.db, f.owner.id, f.org.id, { defaultCredentialId: null });
+    expect(await cheapModelForOrg(f.db, f.org.id, {})).toBe("gpt-6-luna");
   });
 
   test("an automatic agent pinned to Vercel must choose a specific model before it can run", async () => {

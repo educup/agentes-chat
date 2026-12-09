@@ -25,7 +25,6 @@ import {
   LEARNED_LIMIT_TTL_MS,
   listCredentials,
   MissingCredentialError,
-  makeDefaultCredential,
   postPersonMessage,
   revokeCredential,
   rotateCredential,
@@ -859,7 +858,7 @@ test("Vercel requests from the engine keep routes and prices through retries and
   }
 });
 
-test("a newer or default Vercel key keeps OpenAI titles and summaries with a cold or warm catalog", async () => {
+test("a newer Vercel key keeps OpenAI titles and summaries with a cold or warm catalog", async () => {
   f = await setup({ reply: () => ({ chunks: ['{"title":"Release plan","resolved":false}'] }) });
   await revokeCredential(f.db, f.owner.id, f.org.id, f.credential.id);
   await createCredential(f.db, f.keyWrapper, f.owner.id, f.org.id, {
@@ -867,7 +866,7 @@ test("a newer or default Vercel key keeps OpenAI titles and summaries with a col
     label: "OpenAI",
     apiKey: "fake-openai-key",
   });
-  const vercel = await createCredential(f.db, f.keyWrapper, f.owner.id, f.org.id, {
+  await createCredential(f.db, f.keyWrapper, f.owner.id, f.org.id, {
     provider: "vercel",
     label: "Gateway",
     apiKey: "fake-vercel-key",
@@ -879,19 +878,16 @@ test("a newer or default Vercel key keeps OpenAI titles and summaries with a col
     threadId: root.id,
   });
   try {
-    for (const explicitDefault of [false, true]) {
-      if (explicitDefault) await makeDefaultCredential(f.db, f.owner.id, f.org.id, vercel.id);
-      for (const list of [{}, vercelList]) {
-        setVercelModels(list, Object.keys(list).length ? Date.now() : 0);
-        expect(await resolveSummaryModel(f.context, f.org.id)).toBe("gpt-6-luna");
-        expect(await assessThread(f.context, { orgId: f.org.id, threadRootId: root.id })).toEqual({
-          title: "Release plan",
-          resolved: false,
-        });
-      }
+    for (const list of [{}, vercelList]) {
+      setVercelModels(list, Object.keys(list).length ? Date.now() : 0);
+      expect(await resolveSummaryModel(f.context, f.org.id)).toBe("gpt-6-luna");
+      expect(await assessThread(f.context, { orgId: f.org.id, threadRootId: root.id })).toEqual({
+        title: "Release plan",
+        resolved: false,
+      });
     }
     expect(f.provider.calls).toHaveLength(0);
-    expect(f.openaiProvider.calls.map(({ request }) => request.model)).toEqual(Array(4).fill("gpt-6-luna"));
+    expect(f.openaiProvider.calls.map(({ request }) => request.model)).toEqual(Array(2).fill("gpt-6-luna"));
   } finally {
     setVercelModels({}, 0);
   }

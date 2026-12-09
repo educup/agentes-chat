@@ -19096,6 +19096,7 @@
     "workspaceIdPlaceholder": "任意",
     "keyValue": "APIキー",
     "keyInvalid": "APIキーを貼り付けてください（8文字以上）。",
+    "vercelDefaultUnsupported": "Vercel AI Gateway のキーはワークスペースの既定にできません。エージェント用のモデルを指定してください。",
     "vercelModelRequired": "Vercel AI Gateway のキーを使う場合は、モデルを指定してください。",
     "vercelRoutingInvalid": "Vercel AI Gateway のルーティングポリシーを確認してください。",
     "keyRefused": "プロバイダーがこのキーを受け付けませんでした。",

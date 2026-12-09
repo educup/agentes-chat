@@ -20418,6 +20418,7 @@
     "workspaceIdPlaceholder": "Facoltativo",
     "keyValue": "Chiave API",
     "keyInvalid": "Incolla la chiave API (almeno 8 caratteri).",
+    "vercelDefaultUnsupported": "Le chiavi di Vercel AI Gateway non possono essere predefinite per lo spazio di lavoro. Scegli un modello specifico per l’agente.",
     "vercelModelRequired": "Scegli un modello specifico quando usi una chiave di Vercel AI Gateway.",
     "vercelRoutingInvalid": "Controlla i criteri di instradamento di Vercel AI Gateway.",
     "keyRefused": "Il provider non ha accettato questa chiave.",

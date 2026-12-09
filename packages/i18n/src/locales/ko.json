@@ -19088,6 +19088,7 @@
     "workspaceIdPlaceholder": "선택 사항",
     "keyValue": "API 키",
     "keyInvalid": "API 키를 붙여넣으세요(최소 8자).",
+    "vercelDefaultUnsupported": "Vercel AI Gateway 키는 워크스페이스 기본 키로 설정할 수 없습니다. 에이전트의 모델을 직접 선택하세요.",
     "vercelModelRequired": "Vercel AI Gateway 키를 사용할 때는 모델을 직접 선택하세요.",
     "vercelRoutingInvalid": "Vercel AI Gateway 라우팅 정책을 확인하세요.",
     "keyRefused": "제공업체가 이 키를 받아들이지 않았어요.",
