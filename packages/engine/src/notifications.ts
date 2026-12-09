@@ -21,7 +21,7 @@ import { NotFoundError, ValidationError } from "./errors";
 import { publishUserEvent } from "./events";
 import { queueLiveActivity } from "./live-activity-queue";
 import { type PreviewMeta, snippetOf } from "./message-preview";
-import { noticeOn, noticePrefsOf, readNoticePrefs } from "./notice-prefs";
+import { noticePrefsOf, notificationAlertsOn, readNoticePrefs } from "./notice-prefs";
 import { listMemberships, requirePermission } from "./organizations";
 import { enqueuePush } from "./push";
 import type { ApprovalOrigin } from "./tools/run-policy";
@@ -525,6 +525,8 @@ export interface NotificationDeps {
   db: Database;
   pubsub?: PubSub;
   now?: () => Date;
+  /** Queue live effects until the enclosing transaction commits. */
+  afterCommit?: (effect: (committed: NotificationDeps) => Promise<void>) => void;
 }
 
 type Row = typeof notifications.$inferSelect;
@@ -665,14 +667,24 @@ export async function notify(deps: NotificationDeps, input: NotifyInput): Promis
     out.push(view);
     // Whether it reaches their devices as a notification (ADR 0071 §8): the desktop app's banner reads `alert`.
     const prefs = noticePrefsOf(member.prefs);
-    const snoozed = row.snoozedUntil && row.snoozedUntil.getTime() > nowOf(deps).getTime();
-    if (!snoozed)
-      await publishUserEvent(deps.pubsub, input.orgId, userId, {
-        type: "notification.upserted",
-        notification: view,
-        alert: noticeOn(prefs, row.kind, row.waiting),
-      });
-    await publishCounts(deps, input.orgId, userId);
+    await afterNotificationCommit(deps, async (committed) => {
+      // A recovery may already have resolved this row after its transaction committed.
+      if (deps.afterCommit) {
+        const [open] = await committed.db
+          .select({ id: notifications.id })
+          .from(notifications)
+          .where(and(eq(notifications.id, row.id), isNull(notifications.doneAt)));
+        if (!open) return;
+      }
+      const snoozed = row.snoozedUntil && row.snoozedUntil.getTime() > nowOf(deps).getTime();
+      if (!snoozed)
+        await publishUserEvent(committed.pubsub, input.orgId, userId, {
+          type: "notification.upserted",
+          notification: view,
+          alert: notificationAlertsOn(prefs, row),
+        });
+      await publishCounts(committed, input.orgId, userId);
+    });
     // Their phone and browsers too (ADR 0035, 0071), through the outbox; never undoes the notification. A group pushes
     // once while unread: only the event that opened its row.
     if (row.count === 1) await enqueuePush(deps.db, row, nowOf(deps), prefs).catch(() => false);
@@ -680,13 +692,18 @@ export async function notify(deps: NotificationDeps, input: NotifyInput): Promis
   return out;
 }
 
+async function afterNotificationCommit(deps: NotificationDeps, effect: (committed: NotificationDeps) => Promise<void>) {
+  if (deps.afterCommit) deps.afterCommit(effect);
+  else await effect(deps);
+}
+
 async function upsertOne(deps: NotificationDeps, input: NotifyInput, userId: string): Promise<Row | null> {
   const { db } = deps;
   const now = nowOf(deps);
   const source = compact(input.source) as Record<string, unknown>;
   const latest = compact(input.latest ?? {}) as Record<string, unknown>;
-  const fresh = () =>
-    db
+  const fresh = (into = db) =>
+    into
       .insert(notifications)
       .values({
         orgId: input.orgId,
@@ -711,10 +728,19 @@ async function upsertOne(deps: NotificationDeps, input: NotifyInput, userId: str
 
   if (!MERGING.has(input.kind)) {
     // One row per event: the same key again (a retried job) changes nothing.
-    const [seen] = await db.select({ id: notifications.id }).from(notifications).where(sameGroup).limit(1);
-    if (seen) return null;
-    const [row] = await fresh();
-    return row ?? null;
+    const once = async (into: Database) => {
+      const [seen] = await into.select({ id: notifications.id }).from(notifications).where(sameGroup).limit(1);
+      if (seen) return null;
+      const [row] = await fresh(into);
+      return row ?? null;
+    };
+    if (deps.afterCommit || (input.kind !== "computer_down" && input.kind !== "computer_back")) return once(db);
+    // The close job and heartbeat sweep may race, even after the first row was read.
+    return db.transaction(async (tx) => {
+      const key = `${input.orgId}:${userId}:${input.groupKey}`;
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${key}, 0))`);
+      return once(tx);
+    });
   }
 
   const reaction = input.kind === "reaction";
@@ -801,12 +827,14 @@ export async function resolveNotifications(
       ),
     )
     .returning({ id: notifications.id, userId: notifications.userId });
-  const users = new Set<string>();
-  for (const r of rows) {
-    users.add(r.userId);
-    await publishUserEvent(deps.pubsub, orgId, r.userId, { type: "notification.removed", id: r.id });
-  }
-  for (const userId of users) await publishCounts(deps, orgId, userId);
+  await afterNotificationCommit(deps, async (committed) => {
+    const users = new Set<string>();
+    for (const r of rows) {
+      users.add(r.userId);
+      await publishUserEvent(committed.pubsub, orgId, r.userId, { type: "notification.removed", id: r.id });
+    }
+    for (const userId of users) await publishCounts(committed, orgId, userId);
+  });
   return rows.length;
 }
 
@@ -1118,7 +1146,7 @@ export async function remindNotifications(
       await publishUserEvent(deps.pubsub, orgId, row.userId, {
         type: "notification.upserted",
         notification: notificationView(row),
-        alert: noticeOn(prefs, row.kind, row.waiting),
+        alert: notificationAlertsOn(prefs, row),
       });
     await publishCounts(deps, orgId, row.userId);
     await enqueuePush(deps.db, row, now, prefs, `push.send:${row.id}:${key}`).catch(() => false);
@@ -1178,7 +1206,7 @@ export async function wakeSnoozedNotifications(deps: NotificationDeps): Promise<
     await publishUserEvent(deps.pubsub, r.orgId, r.userId, {
       type: "notification.upserted",
       notification: notificationView(r),
-      alert: noticeOn(prefs, r.kind, r.waiting),
+      alert: notificationAlertsOn(prefs, r),
     });
     await enqueuePush(deps.db, r, now, prefs, `push.send:${r.id}:woke:${now.getTime()}`).catch(() => false);
   }

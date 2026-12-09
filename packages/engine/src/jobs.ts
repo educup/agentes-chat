@@ -1304,7 +1304,16 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
     // A computer still away a while after its socket closed: who configures the workspace hears it (ADR 0241).
     [COMPUTER_DOWN_JOB]: async (job) => {
       // A job queued with `stage: "email"` before computer notices stopped mailing is one more "down" check.
-      await noticeComputerDown({ db: deps.db, pubsub: deps.pubsub }, String(job.payload.machineId));
+      const machineId = String(job.payload.machineId);
+      const grace = await noticeComputerDown({ db: deps.db, pubsub: deps.pubsub }, machineId);
+      if (grace && job.orgId)
+        await enqueue(deps.db, {
+          orgId: job.orgId,
+          kind: COMPUTER_DOWN_JOB,
+          payload: { machineId },
+          runAt: grace,
+          dedupeKey: `${COMPUTER_DOWN_JOB}:${machineId}:grace:${grace.getTime()}`,
+        });
     },
     // A computer in standby wanted awake a grace ago: still asleep, people see it down (ADR 0161).
     [WAKE_OVERDUE_JOB]: async (job) => {

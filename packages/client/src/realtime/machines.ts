@@ -280,6 +280,7 @@ export function applyMachineEvent(qc: QueryClient, orgId: string, event: { type:
       void qc.invalidateQueries({ queryKey: keys.computers(orgId) });
       break;
     case "machine.deleted":
+      void qc.resetQueries({ queryKey: [...list, "run-outage"] });
       qc.setQueryData<Machine[]>(list, (old) => old?.filter((m) => m.id !== machineId));
       // Its agents are left with no computer (`agent.computer` events follow; refetch anyway).
       void qc.invalidateQueries({ queryKey: keys.computers(orgId) });

@@ -107,13 +107,15 @@ export function outageNotice(o: OutageLike) {
   };
 }
 
+export type WaitingComputer = Pick<OutageLike, "machineId" | "name" | "offlineSince">;
+
 /** Each agent waiting for an offline computer → that computer (the first outage that lists it). */
 export function waitingComputerByAgent(
-  outages: readonly Pick<OutageLike, "machineId" | "name" | "agents">[] | null | undefined,
-): Map<string, { machineId: string; name: string }> {
-  const out = new Map<string, { machineId: string; name: string }>();
-  for (const o of outages ?? [])
-    for (const a of o.agents) if (!out.has(a.agentId)) out.set(a.agentId, { machineId: o.machineId, name: o.name });
+  outages: readonly Pick<OutageLike, "machineId" | "name" | "offlineSince" | "agents">[] | null | undefined,
+): Map<string, WaitingComputer> {
+  const out = new Map<string, WaitingComputer>();
+  for (const { machineId, name, offlineSince, agents } of outages ?? [])
+    for (const a of agents) if (!out.has(a.agentId)) out.set(a.agentId, { machineId, name, offlineSince });
   return out;
 }
 
@@ -357,10 +359,24 @@ export function waitCardState(
   info: Pick<BrainUnavailableInfo, "machineId" | "agentId">,
   outages: readonly OutageLike[] | null | undefined,
   authorId: string | null,
+  machine?: { name: string; online: boolean; maintenance?: ComputerMaintenance | null } | null,
+  moved = false,
 ): WaitCardState {
   if (!info.machineId || !outages) return { kind: "unknown" };
   const o = outages.find((x) => x.machineId === info.machineId);
-  if (!o) return { kind: "back", machineId: info.machineId };
+  if (!o) {
+    if (machine && !machine.online) {
+      if (moved) return { kind: "moved", machineId: info.machineId, computer: machine.name };
+      return {
+        kind: "waiting",
+        machineId: info.machineId,
+        computer: machine.name,
+        waiting: null,
+        maintenance: machine.maintenance?.away ? machine.maintenance : null,
+      };
+    }
+    return machine === null ? { kind: "unknown" } : { kind: "back", machineId: info.machineId };
+  }
   const agentId = info.agentId ?? authorId;
   const agent = agentId ? (o.agents.find((a) => a.agentId === agentId) ?? null) : null;
   if (agentId && !agent) return { kind: "moved", machineId: o.machineId, computer: o.name };
@@ -372,6 +388,17 @@ export function waitCardState(
     waiting: agent,
     maintenance: maintenance?.away ? maintenance : null,
   };
+}
+
+/** Only the assignments in this viewer's computer list can prove a move. */
+export function agentMovedToAnotherComputer(
+  machines: readonly { id: string; agents: readonly { id: string }[] }[] | undefined,
+  agentId: string | null,
+  oldComputer: string | null,
+) {
+  if (!agentId || !oldComputer || !machines) return false;
+  const assigned = machines.filter((machine) => machine.agents.some((agent) => agent.id === agentId));
+  return assigned.length > 0 && assigned.every((machine) => machine.id !== oldComputer);
 }
 
 /**

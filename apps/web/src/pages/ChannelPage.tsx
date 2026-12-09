@@ -1,6 +1,8 @@
+import { useRunComputerOutage } from "@agenteschat/client";
+
 // Not compiled by React Compiler: views here read the live store and refs while rendering (the rows'
 // memoization is written by hand).
-"use no memo";
+("use no memo");
 
 import type {
   Agent,
@@ -5001,7 +5003,13 @@ export const TimelineMessage = memo(function TimelineMessage({
   const { org, me } = useOrg();
   const dismissRun = useDismissRun();
   const liveFailed = live?.status === "failed";
-  const failedWhy = liveFailed ? runErrorText(t, live?.errorCode, live?.errorParams) : null;
+  const where = useRunComputerOutage(
+    org.id,
+    liveFailed && live?.errorCode === "run.machine_offline" ? live.runId : null,
+  );
+  const failedWhy = liveFailed
+    ? runErrorText(t, live?.errorCode, live?.errorParams, i18n.language, where.data?.computer)
+    : null;
   // Refused by the workspace's standing: its own words, not the server's English.
   const refusal = liveFailed ? restrictionLine(t, live?.errorCode, live?.errorParams) : null;
   const liveWaiting = live?.status === "waiting_approval";
@@ -5500,7 +5508,13 @@ export const TimelineMessage = memo(function TimelineMessage({
                   {/* A known code is said in words; the stored error (a computer's code) only on hover, unless the
                       words already say what it said. */}
                   <span title={!refusal && failedWhy && !live.errorParams?.detail ? live.error : undefined}>
-                    {runFailureLine(t, name, { code: live.errorCode, params: live.errorParams }, i18n.language) ??
+                    {runFailureLine(
+                      t,
+                      name,
+                      { code: live.errorCode, params: live.errorParams },
+                      i18n.language,
+                      where.data?.computer,
+                    ) ??
                       (runErrorWords(live.error)
                         ? t("channel.runFailed", { agent: name, reason: live.error })
                         : t("channel.runFailedNoReason", { agent: name }))}

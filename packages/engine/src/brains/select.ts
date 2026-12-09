@@ -969,6 +969,10 @@ export async function resolveBrain(
       ).plan,
     );
   if (unavailable && isRightHand(agent) && !mission && !options.thinker && !backSoon && !movesOn) {
+    const offline =
+      unavailable.code === "machine_offline" && machineId
+        ? { offlineMachine: { id: machineId, lastSeenAt: status?.lastSeenAt } }
+        : {};
     let standIn = await rightHandStandIn(deps, agent, person, unavailable.code).catch(() => null);
     if (standIn?.brainAccountId) {
       const thinker: Agent = {
@@ -983,11 +987,11 @@ export async function resolveBrain(
         planForOthers: true,
       };
       const there = await resolveBrain(deps, given, run, conversation, { ...options, thinker });
-      if (!there.unavailable) return { ...there, standIn };
+      if (!there.unavailable) return { ...there, standIn: { ...standIn, ...offline } };
       // That plan can't think either (a runner too old there, say): only the key is left.
       standIn = await rightHandStandIn(deps, agent, person, unavailable.code, { keyOnly: true }).catch(() => null);
     }
-    if (standIn?.brain === "model") return { kind: "model", standIn };
+    if (standIn?.brain === "model") return { kind: "model", standIn: { ...standIn, ...offline } };
   }
   // A mission's main session stays (its decisions, inbox and items point at it): `settingsChanged` brings the edit.
   const settingsChanged =

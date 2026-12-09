@@ -853,10 +853,6 @@ export function createMachineHub(deps: MachineHubDeps) {
     const loginBlocked =
       frame.claudeLoginBlocked ??
       (frame.claudeLoginMethods?.includes("cli_login") ? undefined : machine.executors?.claudeLoginBlocked);
-    // Back from an outage its people were told of: they hear it, with what waited, before those runs go on.
-    await noticeComputerBack({ db, pubsub }, machine).catch((error) =>
-      deps.log?.warn("computer back notice failed", { machineId: machine.id, error: String(error) }),
-    );
     const nextHostName =
       machine.kind === "host" &&
       frame.hostname &&
@@ -871,87 +867,91 @@ export function createMachineHub(deps: MachineHubDeps) {
       executors: frame.app ? { app: true as const } : {},
     };
     const lendOff = lendsOffAtHello(said);
-    await db
-      .update(machines)
-      .set({
-        online: true,
-        ...(lendOff ? { egressShare: false } : {}),
-        egress: null,
-        connectedReplica: replicaId,
-        lastSeenAt: now,
-        // Awake: whatever put it in standby is over (ADR 0161).
-        standbyAt: null,
-        wakeWantedAt: null,
-        // Back from a restart, an update or its server's trouble: it is over, whatever the operator says next (ADR 0257).
-        ...(machine.maintenance && ENDS_AT_HELLO.has(machine.maintenance.kind)
-          ? { movingAt: null, maintenance: null }
-          : {}),
-        ...(nextHostName && nextHostName !== machine.name ? { name: nextHostName } : {}),
-        hostname: frame.hostname,
-        os: frame.os,
-        arch: frame.arch,
-        runnerVersion: frame.version,
-        protocol: frame.protocol,
-        workspace: frame.workspace,
-        execAllowed: frame.exec,
-        // Protocol 7: which coding CLIs it has (an older runner says nothing: kept as unknown).
-        // Protocol 12: whether it can run the agent browser (ADR 0040), kept with what it found; protocol 18:
-        // the same for the agents' desktops and the terminal, and whether each agent is its own OS user (ADR 0058);
-        // protocol 21: whether agents can use their desktops (ADR 0062); protocol 50: which Claude sign-ins for all
-        // agents it can make (an older runner says nothing: `claudeLoginMethodsOf` reads that); protocol 80: a Windows
-        // computer's build.
-        ...(frame.executors ||
-        frame.browser ||
-        frame.desktop ||
-        frame.terminal ||
-        frame.desktopUse ||
-        frame.apps ||
-        frame.claudeLoginMethods ||
-        frame.toolchains ||
-        frame.clis ||
-        frame.windowsBuild ||
-        frame.app ||
-        frame.permissions
-          ? {
-              executors: {
-                // A runner that hasn't looked yet leaves the CLIs out: the last ones stored stand.
-                ...(frame.executors
-                  ? { ...stampSignOuts(machine.executors, frame.executors, now), detectedAt: now.toISOString() }
-                  : storedExecutors(machine.executors)),
-                ...(frame.browser ? { browser: frame.browser } : {}),
-                ...(frame.desktop ? { desktop: frame.desktop } : {}),
-                ...(frame.terminal ? { terminal: frame.terminal } : {}),
-                ...(frame.desktopUse ? { desktopUse: frame.desktopUse } : {}),
-                // ADR 0258: whether agents can use the person's apps there.
-                ...(frame.apps ? { apps: frame.apps } : {}),
-                // ADR 0228 §6: what its runner fetches by itself, and where each fetch stands since it started.
-                ...(frame.clis ? { copies: frame.clis } : {}),
-                ...(system ? { mode: "system" as const } : {}),
-                ...(frame.windowsBuild ? { windowsBuild: frame.windowsBuild } : {}),
-                ...(frame.claudeLoginMethods ? { claudeLoginMethods: frame.claudeLoginMethods } : {}),
-                ...(loginBlocked ? { claudeLoginBlocked: loginBlocked } : {}),
-                ...(frame.authEgressGroup ? { authEgressGroup: true as const } : {}),
-                ...(frame.app ? { app: true as const } : {}),
-                // The OS permissions its agents' work waits on: kept in memory there, so a hello says them all.
-                ...(frame.permissions ? { permissions: frame.permissions } : {}),
-                ...(Object.keys(ownUsage).length > 0 ? { ownUsage } : {}),
-                // A runner whose probe hasn't finished says none: the last ones stored stand.
-                ...((frame.toolchains ?? machine.executors?.toolchains)
-                  ? { toolchains: { ...(frame.toolchains ?? machine.executors?.toolchains) } }
-                  : {}),
-              },
-            }
-          : {}),
-        paused: conn.pause !== null,
-        pausedUntil: conn.pause?.until ? new Date(conn.pause.until) : null,
-        pausedByUserId: conn.pause?.by ?? null,
-        // Protocol 10: what the machine allows (an older runner reports nothing: unknown).
-        access: frame.access ?? null,
-        // Protocol 22: its size (an older runner says nothing: kept, unknown if it never did).
-        ...(frame.size ? { size: frame.size } : {}),
-        updatedAt: now,
-      })
-      .where(eq(machines.id, machine.id));
+    const accepted = await noticeComputerBack({ db, pubsub }, machine, async (tx) => {
+      await tx
+        .update(machines)
+        .set({
+          online: true,
+          ...(lendOff ? { egressShare: false } : {}),
+          egress: null,
+          connectedReplica: replicaId,
+          lastSeenAt: now,
+          // Awake: whatever put it in standby is over (ADR 0161).
+          standbyAt: null,
+          wakeWantedAt: null,
+          // Back from a restart, an update or its server's trouble: it is over, whatever the operator says next (ADR 0257).
+          ...(machine.maintenance && ENDS_AT_HELLO.has(machine.maintenance.kind)
+            ? { movingAt: null, maintenance: null }
+            : {}),
+          ...(nextHostName && nextHostName !== machine.name ? { name: nextHostName } : {}),
+          hostname: frame.hostname,
+          os: frame.os,
+          arch: frame.arch,
+          runnerVersion: frame.version,
+          protocol: frame.protocol,
+          workspace: frame.workspace,
+          execAllowed: frame.exec,
+          // Protocol 7: which coding CLIs it has (an older runner says nothing: kept as unknown).
+          // Protocol 12: whether it can run the agent browser (ADR 0040), kept with what it found; protocol 18:
+          // the same for the agents' desktops and the terminal, and whether each agent is its own OS user (ADR 0058);
+          // protocol 21: whether agents can use their desktops (ADR 0062); protocol 50: which Claude sign-ins for all
+          // agents it can make (an older runner says nothing: `claudeLoginMethodsOf` reads that); protocol 80: a Windows
+          // computer's build.
+          ...(frame.executors ||
+          frame.browser ||
+          frame.desktop ||
+          frame.terminal ||
+          frame.desktopUse ||
+          frame.apps ||
+          frame.claudeLoginMethods ||
+          frame.toolchains ||
+          frame.clis ||
+          frame.windowsBuild ||
+          frame.app ||
+          frame.permissions
+            ? {
+                executors: {
+                  // A runner that hasn't looked yet leaves the CLIs out: the last ones stored stand.
+                  ...(frame.executors
+                    ? { ...stampSignOuts(machine.executors, frame.executors, now), detectedAt: now.toISOString() }
+                    : storedExecutors(machine.executors)),
+                  ...(frame.browser ? { browser: frame.browser } : {}),
+                  ...(frame.desktop ? { desktop: frame.desktop } : {}),
+                  ...(frame.terminal ? { terminal: frame.terminal } : {}),
+                  ...(frame.desktopUse ? { desktopUse: frame.desktopUse } : {}),
+                  // ADR 0258: whether agents can use the person's apps there.
+                  ...(frame.apps ? { apps: frame.apps } : {}),
+                  // ADR 0228 §6: what its runner fetches by itself, and where each fetch stands since it started.
+                  ...(frame.clis ? { copies: frame.clis } : {}),
+                  ...(system ? { mode: "system" as const } : {}),
+                  ...(frame.windowsBuild ? { windowsBuild: frame.windowsBuild } : {}),
+                  ...(frame.claudeLoginMethods ? { claudeLoginMethods: frame.claudeLoginMethods } : {}),
+                  ...(loginBlocked ? { claudeLoginBlocked: loginBlocked } : {}),
+                  ...(frame.authEgressGroup ? { authEgressGroup: true as const } : {}),
+                  ...(frame.app ? { app: true as const } : {}),
+                  // The OS permissions its agents' work waits on: kept in memory there, so a hello says them all.
+                  ...(frame.permissions ? { permissions: frame.permissions } : {}),
+                  ...(Object.keys(ownUsage).length > 0 ? { ownUsage } : {}),
+                  // A runner whose probe hasn't finished says none: the last ones stored stand.
+                  ...((frame.toolchains ?? machine.executors?.toolchains)
+                    ? { toolchains: { ...(frame.toolchains ?? machine.executors?.toolchains) } }
+                    : {}),
+                },
+              }
+            : {}),
+          paused: conn.pause !== null,
+          pausedUntil: conn.pause?.until ? new Date(conn.pause.until) : null,
+          pausedByUserId: conn.pause?.by ?? null,
+          // Protocol 10: what the machine allows (an older runner reports nothing: unknown).
+          access: frame.access ?? null,
+          // Protocol 22: its size (an older runner says nothing: kept, unknown if it never did).
+          ...(frame.size ? { size: frame.size } : {}),
+          updatedAt: now,
+        })
+        .where(eq(machines.id, machine.id));
+    });
+    if (!accepted)
+      return refuse(conn, "revoked", "This computer was removed from the organization.", MACHINE_CLOSE.revoked);
     if (nextHostName) conn.name = nextHostName;
     // An older socket for this machine on another replica (the runner came back elsewhere) is dropped there.
     await pubsub

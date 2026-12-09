@@ -416,7 +416,9 @@ import {
   keyRefused,
   NO_AI,
   noAiDetail,
+  OFFLINE_RUN,
   OUR_ERROR,
+  offlineComputerTranscript,
   PERSON_LIMIT,
   personStopOf,
   providerFailureOf,
@@ -1954,6 +1956,9 @@ async function executeRunInner(
   let postCutReply: (() => Promise<void>) | null = null;
   /** `ledger`: the routine run's coded reason when the run error's own code isn't the right one. */
   const fail = async (reason: string, ledger?: { code: string; detail?: string }, model?: string) => {
+    const machineId = ledger?.code === OFFLINE_RUN ? (brainPlan?.session?.machineId ?? agent?.machineId) : null;
+    const machine = machineId ? await getMachine(db, run.orgId, machineId).catch(() => null) : null;
+    if (ledger?.code === OFFLINE_RUN) reason = OFFLINE_RUN;
     // A reply its output limit cut whose next call failed: what it wrote so far goes out, then the failure shows.
     if (postCutReply && transcript?.cutReply?.trim() && reason !== "agent_archived" && !standingErrorDetail(reason))
       await postCutReply();
@@ -1975,6 +1980,9 @@ async function executeRunInner(
     });
     const failed = await transitionRun(db, run.id, "running", "failed", {
       error: reason,
+      ...(machine
+        ? { transcript: offlineComputerTranscript({ id: machine.id, lastSeenAt: machine.lastSeenAt?.toISOString() }) }
+        : {}),
       ...(brainFailure ? { failure: brainFailure } : {}),
     });
     if (failed) await closeRoutine({ status: "failed", ...(ledger ?? routineFailureEnd(reason)) });
@@ -4592,7 +4600,18 @@ async function executeRunInner(
       run = { ...run, brain: "model" };
       thinksAs("model");
       await addRunStep(db, run, "context", { brainFallback: { from, code: u.code, message: u.message } });
-      standInUsed = rightHandKey;
+      const offlineMachine =
+        rightHandKey && u.code === "machine_offline" && machineId
+          ? await deps.machines?.status(machineId).catch(() => null)
+          : null;
+      standInUsed = rightHandKey
+        ? {
+            ...rightHandKey,
+            ...(machineId && u.code === "machine_offline"
+              ? { offlineMachine: { id: machineId, lastSeenAt: offlineMachine?.lastSeenAt } }
+              : {}),
+          }
+        : null;
       return "fallback";
     }
     // "Atender todos" keeps the person who asked out of the plan: nothing they wait for would change it.
@@ -4683,7 +4702,11 @@ async function executeRunInner(
           const m = await post(
             tx,
             replyThreadId,
-            busy ? "Still in line. I'll answer as soon as my turn comes." : `${u.message} I'll answer when it's back.`,
+            busy
+              ? "Still in line. I'll answer as soon as my turn comes."
+              : u.code === "machine_offline"
+                ? "My computer is offline. I'll answer when it's back."
+                : `${u.message} I'll answer when it's back.`,
             {
               ...bodyCode("brain_unavailable", { brain: name, ...(u.lent ? { computer: u.lent.name } : {}) }),
               // `machineId` and `agentId`: the app shows the note as a live "waiting" card tied to the computer's outage.

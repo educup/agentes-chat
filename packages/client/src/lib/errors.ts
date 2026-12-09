@@ -4,6 +4,7 @@ import type { AuthConfig, OrgStanding } from "../api/types";
 import { widgetWaitOf, widgetWaitText } from "../dashboards/lib";
 import { refusalText } from "./audience";
 import { billingHoldOf } from "./billing";
+import { type OfflineRunComputer, offlineRunComputerText } from "./computer-outage";
 import { MAX_UPLOAD_MB } from "./files";
 import { joinNames, lowerFirst } from "./format";
 import { agentGrammar } from "./grammar";
@@ -186,6 +187,7 @@ const KNOWN = {
   // A computer that can't take the request now (`MachineOfflineError`, `MachinePausedError`: `name`), or its own
   // refusal (`MachineRequestError`, as `machine.<code>`).
   "machine.offline": "errors.machine.offline",
+  "run.machine_offline": "errors.mission.computerOffline",
   "machine.paused": "errors.machine.paused",
   "machine.timeout": "errors.machine.timeout",
   "machine.exec_disabled": "errors.mission.execDisabled",
@@ -1387,7 +1389,14 @@ export const FIX_BRAIN_SCREEN = { changeModel: "model", changeAccount: "switch" 
  * A failed run's reason in the reader's words, from the server's code (`run.stuck`, `run.computer_failed`): null for
  * an unknown code or a plain `run.failed`, whose own text is all there is.
  */
-export function runErrorText(t: TFunction, code: string | null | undefined, params?: Record<string, unknown>) {
+export function runErrorText(
+  t: TFunction,
+  code: string | null | undefined,
+  params?: Record<string, unknown>,
+  locale = "en",
+  computer?: OfflineRunComputer | null,
+) {
+  if (code === "run.machine_offline") return offlineRunComputerText(t, locale, computer) ?? t(KNOWN[code]);
   const key = code?.replace(/^run\./, "");
   if (!key || key === "failed") return null;
   const say = t as unknown as (key: string, options: Record<string, unknown>) => string;
@@ -1410,11 +1419,12 @@ export function runFailureLine(
   agent: string,
   failure: { code?: string | null; params?: Record<string, unknown> },
   locale?: string,
+  computer?: OfflineRunComputer | null,
 ): string | null {
   const refusal = restrictionLine(t, failure.code, failure.params);
   if (refusal) return t("channel.runRefused", { agent, reason: refusal });
   if (failure.code === "run.computer_busy") return t("channel.runBusy", { agent });
-  const why = runErrorText(t, failure.code, failure.params);
+  const why = runErrorText(t, failure.code, failure.params, locale, computer);
   return why ? t("channel.runFailed", { agent, reason: lowerFirst(why.replace(/\.$/, ""), locale) }) : null;
 }
 

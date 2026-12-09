@@ -1,6 +1,22 @@
-import { afterDeviceAccessDecided, decideDeviceAccess, deviceWaitAction, firstNames } from "@agenteschat/engine";
+import {
+  afterDeviceAccessDecided,
+  decideDeviceAccess,
+  deviceWaitAction,
+  firstNames,
+  runComputerOutage,
+} from "@agenteschat/engine";
 import { createRoute, z } from "@hono/zod-openapi";
-import { type AppDeps, body, createAppRouter, errors, noContent, OrgParams, requireSession, security } from "./context";
+import {
+  type AppDeps,
+  body,
+  createAppRouter,
+  errors,
+  json,
+  noContent,
+  OrgParams,
+  requireSession,
+  security,
+} from "./context";
 
 const tags = ["Devices"];
 
@@ -59,5 +75,24 @@ export function deviceWaitRoutes(deps: AppDeps) {
     },
   );
 
+  app.openapi(
+    createRoute({
+      method: "get",
+      path: "/organizations/{orgId}/runs/{runId}/computer-outage",
+      tags,
+      security,
+      summary: "The computer that did not answer this run, for a viewer who can still read both",
+      request: { params: OrgParams.extend({ runId: z.uuid() }) },
+      responses: {
+        200: json(z.object({ computer: z.object({ name: z.string(), lastSeenAt: z.string().nullable() }).nullable() })),
+        ...errors,
+      },
+    }),
+    async (c) => {
+      const { orgId, runId } = c.req.valid("param");
+      c.header("Cache-Control", "no-store");
+      return c.json({ computer: await runComputerOutage(db, c.get("user").id, orgId, runId) }, 200);
+    },
+  );
   return app;
 }

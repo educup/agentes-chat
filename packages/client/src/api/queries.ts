@@ -7663,6 +7663,18 @@ export const useMachines = (orgId: string, enabled = true, pollMs: number | fals
   });
 };
 
+/** Sensitive details are fetched for the current viewer instead of being broadcast to the conversation. */
+export const useRunComputerOutage = (orgId: string, runId: string | null | undefined) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: [...keys.machines(orgId), "run-outage", runId],
+    queryFn: () => api.devices.runComputerOutage(orgId, runId ?? ""),
+    enabled: Boolean(runId),
+    retry: false,
+    meta: { quiet: true },
+  });
+};
+
 /**
  * Offline computers that agents wait for, and where they could move. While any is shown it refetches
  * every 30 s (and on focus); `machine.status` / `machine.agents_moved` events refresh it too.

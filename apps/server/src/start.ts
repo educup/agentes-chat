@@ -87,6 +87,7 @@ import {
   meterComposio,
   moveIssueComments,
   noticeLendingComputers,
+  openComputerReconnectWindow,
   poolNeededFor,
   publicHostAddress,
   publicHttpsFetch,
@@ -618,6 +619,7 @@ async function boot(
   // A worker (`SERVER_ROLE=worker`) runs jobs only: no app, API, sockets or usage report, its health check alone. Its
   // runs reach computers through the process that holds their socket (`machine_rpc`).
   const worker = config.SERVER_ROLE === "worker";
+  if (!worker) await openComputerReconnectWindow(database.db);
   const slots = { quick: config.OUTBOX_QUICK_SLOTS, long: config.OUTBOX_MAX_IN_FLIGHT - config.OUTBOX_QUICK_SLOTS };
   const memoryBytes = memoryBudget({
     limitBytes: process.constrainedMemory() || totalmem(),

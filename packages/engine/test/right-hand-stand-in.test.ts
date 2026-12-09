@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { ACCOUNTS_PROTOCOL, MACHINE_PROTOCOL_VERSION } from "@agenteschat/adapters";
+import { ACCOUNTS_PROTOCOL, channelTopic, MACHINE_PROTOCOL_VERSION } from "@agenteschat/adapters";
 import { and, eq, schema, sql } from "@agenteschat/db";
 import {
   type Brain,
@@ -236,10 +236,22 @@ test("a plan on a laptop that is away: the chat and its routines answer on the k
   };
   const handlers = createJobHandlers({ ...fx.jobDeps, brains: { claude_code: () => brain }, machines });
   const dm = await openPersonAgentDm(fx.db, fx.org.id, fx.owner.id, agent.id);
+  const pushed: unknown[] = [];
+  const unsubscribe = fx.pubsub.subscribe(channelTopic(dm.id), (event) => {
+    if (event.type === "message.created") pushed.push(event);
+  });
   await postPersonMessage({ db: fx.db, pubsub: fx.pubsub }, fx.owner.id, fx.org.id, dm.id, { body: "Hi" });
   await drainOutbox(fx.db, handlers);
+  unsubscribe();
   const [run] = await fx.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.agentId, agent.id));
   expect(run).toMatchObject({ status: "done", brain: "model" });
+  expect(run?.transcript?.offlineComputer).toEqual({ id: laptop, lastSeenAt: new Date(0).toISOString() });
+  expect((await lines(dm.id))[0]?.meta.noAi).toMatchObject({
+    standIn: { via: "main", plan: "Claude · Max", why: "away" },
+  });
+  expect(JSON.stringify((await lines(dm.id))[0]?.meta)).not.toContain(laptop);
+  expect(JSON.stringify(pushed)).toContain("Answered with main");
+  expect(JSON.stringify(pushed)).not.toContain(laptop);
   expect((await lines(dm.id)).map((m) => m.body)).toEqual([
     "Answered with main: the computer Claude · Max is on is away.",
   ]);

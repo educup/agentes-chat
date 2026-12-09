@@ -192,3 +192,11 @@ and only the terminal said it had moved, in English, after the fact.
    earlier follow it on each move, so every workspace it left can still bring it back. A come-back's
    confirm that is never collected keeps the row, as any reconnect.
 4. **Still one connection.** Several workspaces on one computer remain the app's (one home each) or a second runner home.
+
+## Addendum (2026-12-08): connected runner outages
+
+Agent status, waiting messages and computer settings show the computer's name and last recorded heartbeat. Settings also lists the agents affected that the viewer can manage. Run errors and fallback replies keep the snapshot in the run's server-side transcript. Chat messages, receipts and realtime events carry only the ordinary run id and the generic reason. The app fetches the name and recorded heartbeat from the run's computer-outage endpoint, which checks the viewer's current access to the conversation and the computer. It gives no snapshot after the computer is removed.
+
+A connected computer that hosts an active agent or has a run waiting for it is eligible for the outage notice in ADR 0241. The socket close schedules the existing ten-minute check. A periodic check also finds stale heartbeats after a missed close and work that started waiting after the first check. The socket-serving tier records a shared ten-minute reconnect window in the database. Both checks honor it, including on a separate worker. The sweep uses bounded batches and skips reported heartbeats, moved or removed computers and those away by plan. The reconnect and outage check lock the same machine row and commit their state and notifications together. Each recipient's eligibility and counts use the same agent visibility rule. The pairer and members who can configure the workspace receive the inbox notice. This particular notice also reaches devices if the recipient's Computers preference is on. Recovery and workspace-managed computer notices stay in the inbox.
+
+This uses the existing heartbeat, disconnect history and notifications. No database migration or runner protocol change is required.

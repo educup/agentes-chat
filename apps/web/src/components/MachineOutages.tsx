@@ -2,10 +2,11 @@ import type { ComputerBrain, MachineOutage, MachineOutages, OutageTarget } from 
 import { useMachineOutages, useMachines, useMoveAgents } from "@agenteschat/client";
 import { managesAgent } from "@agenteschat/client/lib/audience";
 import { maintenanceLine, maintenanceNamed, maintenanceOf } from "@agenteschat/client/lib/computer-maintenance";
+import { computerLastSeen } from "@agenteschat/client/lib/computer-outage";
 import { awayText } from "@agenteschat/client/lib/computer-queue";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { joinNames, timeAgo } from "@agenteschat/client/lib/format";
-import { planDroppedText } from "@agenteschat/client/lib/machine-outages";
+import { agentMovedToAnotherComputer, planDroppedText, waitCardState } from "@agenteschat/client/lib/machine-outages";
 import { computerKind } from "@agenteschat/client/lib/machines";
 import {
   type BrainUnavailable,
@@ -37,7 +38,7 @@ import {
 } from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { useConnectAi } from "@/components/ConnectAi";
@@ -346,7 +347,7 @@ export function SwitchComputerDialog({
  * back, or that the agent moved.
  */
 export function WaitingCard({ notice, agentId }: { notice: BrainUnavailable; agentId: string | null }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { org } = useOrg();
   // Only where people connect their own computers: a Cloud workspace has one, and nothing while that isn't known.
   const selfHost = useComputerEdition(org.id) === "selfhost";
@@ -355,7 +356,7 @@ export function WaitingCard({ notice, agentId }: { notice: BrainUnavailable; age
   const agent = useDirectory(org.id).agentById.get(who ?? "");
   const switches = selfHost && managesAgent(agent);
   const [open, setOpen] = useState(false);
-  const { outages, outage, mine, state, name, away } = useWaitState(notice, agentId);
+  const { outages, outage, mine, state, name, away, lastSeenAt } = useWaitState(notice, agentId);
   const waiting = mine ? waitingText(t, mine.waiting) : null;
   if (state !== "waiting") {
     const text = state === "back" ? t("outage.card.back", { name }) : t("outage.card.moved");
@@ -380,7 +381,13 @@ export function WaitingCard({ notice, agentId }: { notice: BrainUnavailable; age
         below={
           <p className="ac-iconline">
             <ProviderLogo id={notice.brain} size="xs" />
-            {[t("outage.card.text", { brain: brainName(notice.brain) }), waiting].filter(Boolean).join(" · ")}
+            {[
+              t("outage.card.text", { brain: brainName(notice.brain) }),
+              !away && computerLastSeen(t, i18n.language, lastSeenAt),
+              waiting,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </p>
         }
       >
@@ -409,24 +416,20 @@ function useWaitState(notice: BrainUnavailable, agentId: string | null) {
     [machines.data, notice.machineId, who],
   );
   const mine = outage?.agents.find((a) => a.agentId === who);
-  const state: "waiting" | "back" | "moved" = outages.data
-    ? mine
-      ? "waiting"
-      : outage
-        ? "moved"
-        : "back"
-    : machine?.online
-      ? "back"
-      : "waiting";
-  // The name it had while offline stays once it is back (the computers list may not have it).
-  const seen = useRef<string | null>(null);
-  if (outage) seen.current = outage.name;
-  const name = outage?.name ?? machine?.name ?? seen.current ?? t("outage.someComputer");
+  const waitState = waitCardState(
+    notice,
+    outages.data?.outages,
+    agentId,
+    machine ?? null,
+    agentMovedToAnotherComputer(machines.data, who ?? null, notice.machineId),
+  );
+  const state = waitState.kind === "unknown" ? (machine?.online ? "back" : "waiting") : waitState.kind;
+  const name = outage?.name ?? machine?.name ?? t("outage.someComputer");
   // Away for what we do to it (a move, a restart…): the outages say it to who manages the agent, the computers list
   // to anyone.
   const fromList = machine && !machine.online ? maintenanceOf(machine) : null;
   const away = maintenanceOf(outage) ?? (fromList?.away ? fromList : null);
-  return { outages, outage, mine, state, name, away };
+  return { outages, outage, mine, state, name, away, lastSeenAt: outage?.offlineSince ?? machine?.lastSeenAt };
 }
 
 /** "Away 3 min" on the waiting note's author line, beside its time, while its computer is still gone. */

@@ -6,6 +6,7 @@ import { recordAudit } from "./audit";
 import { brainOf, brainOptions } from "./brain-settings";
 import type { ComputerBrainKind } from "./brains/types";
 import { isComputerBrain } from "./brains/types";
+import { requireChannelAccess } from "./channels";
 import { publishQueueChanged } from "./computer-queue";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishOrgEvent } from "./events";
@@ -14,6 +15,7 @@ import {
   getMachine,
   type MachineRow,
   machinePause,
+  machineView,
   mayBeHome,
   type PlanDropped,
   type ShownMaintenance,
@@ -424,4 +426,26 @@ async function repointWaitingRun(db: Database, runId: string, fromId: string, to
     });
     return true;
   });
+}
+
+/** Historical runner detail for a person who can still read both the run's conversation and its computer. */
+export async function runComputerOutage(db: Database, actorId: string, orgId: string, runId: string) {
+  await requirePermission(db, actorId, orgId, "read");
+  const [run] = await db
+    .select({
+      channelId: agentRuns.channelId,
+      snapshot: sql<unknown>`${agentRuns.transcript}->'offlineComputer'`,
+    })
+    .from(agentRuns)
+    .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.id, runId)));
+  if (!run) return null;
+  await requireChannelAccess(db, actorId, orgId, run.channelId);
+  const snapshot = run.snapshot as { id?: unknown; lastSeenAt?: unknown } | null;
+  if (typeof snapshot?.id !== "string") return null;
+  const machine = await machineView(db, actorId, orgId, snapshot.id).catch((error) => {
+    if (error instanceof NotFoundError || error instanceof ForbiddenError) return null;
+    throw error;
+  });
+  if (!machine) return null;
+  return { name: machine.name, lastSeenAt: typeof snapshot.lastSeenAt === "string" ? snapshot.lastSeenAt : null };
 }

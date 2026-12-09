@@ -59,3 +59,5 @@ their template (`computer_down` in `email.ts` and `email/words/*`), the two kind
 (`notice-prefs.ts`, so ADR 0071 §8 lists them no more) and their push words (`push/messages/*`). A socket close queues
 one check, at 10 minutes; a job queued earlier with `stage: "email"` runs as that check again, which changes nothing.
 The computer's own page and the runs that wait for it still say it is away, as before.
+
+The connected-runner exception is in [ADR 0025](0025-connected-computers.md#addendum-2026-12-08-connected-runner-outages). Its down notice can alert devices when someone can restore the connection.

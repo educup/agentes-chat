@@ -545,7 +545,7 @@ export function RealtimeProvider({
         inDesktopApp()
       ) {
         const agentName = (id: string) => qc.getQueryData<Agent[]>(keys.agents(orgId))?.find((a) => a.id === id)?.name;
-        const notice = desktopNotice(tRef.current, orgId, event.notification, agentName);
+        const notice = desktopNotice(tRef.current, orgId, event.notification, agentName, i18n.language);
         if (notice)
           void thisMac
             .notify(

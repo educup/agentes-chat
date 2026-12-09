@@ -12,10 +12,13 @@ import {
   noticeComputerBack,
   noticeComputerDown,
   noticeOn,
+  openComputerReconnectWindow,
   outageStart,
   pollDeviceToken,
   setMachineMoving,
   setMachineStandby,
+  setNoticePref,
+  sweepConnectedComputerOutages,
 } from "../src";
 import { addMember, type Fixture, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
@@ -75,7 +78,7 @@ async function managedComputer() {
 async function wentAway(machineId: string, disconnects = [close(-60 * MIN, 0)]) {
   await f.db
     .update(schema.machines)
-    .set({ online: false, lastSeenAt: new Date(T0), disconnects })
+    .set({ online: false, lastSeenAt: new Date(disconnects[0]?.at ?? at(0)), disconnects })
     .where(eq(schema.machines.id, machineId));
 }
 
@@ -181,6 +184,98 @@ describe("computer down", () => {
     expect(run).toBeDefined();
     await noticeComputerDown(deps(DOWN_NOTICE_MS), paired.machineId);
     expect((await notices("computer_down")).map((n) => n.latest)).toEqual([expect.objectContaining({ runs: 1 })]);
+  });
+  test("a stale heartbeat with no close tells the owner and admins after boot, honoring device preferences", async () => {
+    f = await setup();
+    const pairer = await addMember(f.db, f.org.id, "member", "Alex");
+    const outsider = await addMember(f.db, f.org.id, "member", "Sam");
+    const { machineId } = await pairMachine({ db: f.db, pubsub: f.pubsub }, pairer.id, f.org.id, { name: "Laptop" });
+    await f.db.update(schema.agents).set({ machineId }).where(eq(schema.agents.id, f.agent.id));
+    await wentAway(machineId, []);
+    await f.db.update(schema.machines).set({ online: true }).where(eq(schema.machines.id, machineId));
+    await ownerPhone();
+    await f.db.insert(schema.pushDevices).values({
+      userId: pairer.id,
+      token: "ExponentPushToken[fake-pairer]",
+      platform: "ios",
+      locale: "en",
+    });
+    await setNoticePref(f.db, f.org.id, f.owner.id, "computers", false);
+    await openComputerReconnectWindow(f.db, new Date(T0 + HOUR));
+    await noticeComputerDown(deps(HOUR + DOWN_NOTICE_MS - 1), machineId);
+    await sweepConnectedComputerOutages(deps(HOUR + DOWN_NOTICE_MS - 1));
+    expect(await notices("computer_down")).toHaveLength(0);
+
+    const due = deps(HOUR + DOWN_NOTICE_MS);
+    await Promise.all([sweepConnectedComputerOutages(due), noticeComputerDown(due, machineId)]);
+    const noCheck = new Proxy(f.db, {
+      get(target, key) {
+        if (key === "transaction") throw new Error("the sweep checked an already reported heartbeat");
+        const value = Reflect.get(target, key);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    await sweepConnectedComputerOutages({ ...deps(HOUR + DOWN_NOTICE_MS + MIN), db: noCheck });
+    const down = await notices("computer_down");
+    expect(new Set(down.map((n) => n.userId))).toEqual(new Set([pairer.id, f.owner.id]));
+    expect(down).toHaveLength(2);
+    expect(down.map((n) => n.userId)).not.toContain(outsider.id);
+    expect(down[0]?.latest).toMatchObject({ title: "Laptop", since: at(0), reason: "machine_offline" });
+    expect(await sent()).toEqual(["push.send"]);
+
+    const [row] = await f.db.select().from(schema.machines).where(eq(schema.machines.id, machineId));
+    if (!row) throw new Error("no machine");
+    await noticeComputerBack(deps(HOUR + DOWN_NOTICE_MS + 2 * MIN), row);
+    expect(await notices("computer_back")).toHaveLength(2);
+    expect((await notices("computer_down")).every((n) => n.doneAt !== null)).toBe(true);
+    expect(await sent()).toEqual(["push.send"]);
+  });
+  test("a pairer cannot infer work by an agent whose details they cannot see", async () => {
+    f = await setup();
+    const pairer = await addMember(f.db, f.org.id, "member", "Computer owner");
+    const { machineId } = await pairMachine({ db: f.db, pubsub: f.pubsub }, pairer.id, f.org.id, { name: "Laptop" });
+    await wentAway(machineId, []);
+    await f.db
+      .update(schema.agents)
+      .set({ machineId, audienceMode: "owner", ownerUserId: f.owner.id })
+      .where(eq(schema.agents.id, f.agent.id));
+    await f.db.insert(schema.agentRuns).values({
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      channelId: f.general.id,
+      threadRootId: crypto.randomUUID(),
+      triggerMessageId: crypto.randomUUID(),
+      trigger: "mention",
+      hop: 1,
+      status: "waiting_input",
+      waitingMachineId: machineId,
+    });
+    await noticeComputerDown(deps(HOUR), machineId);
+    expect((await notices("computer_down")).map((n) => [n.userId, n.latest.runs])).toEqual([[f.owner.id, 1]]);
+  });
+
+  test("when a hello has taken the machine, a concurrent down check re-reads it before writing", async () => {
+    f = await setup();
+    const { machineId } = await pairMachine({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, { name: "Laptop" });
+    await wentAway(machineId, []);
+    await f.db.update(schema.agents).set({ machineId }).where(eq(schema.agents.id, f.agent.id));
+    await ownerPhone();
+    const locked = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const reconnect = noticeComputerBack(deps(HOUR), { id: machineId }, async (tx) => {
+      locked.resolve();
+      await resume.promise;
+      await tx
+        .update(schema.machines)
+        .set({ online: true, lastSeenAt: new Date(at(HOUR)) })
+        .where(eq(schema.machines.id, machineId));
+    });
+    await locked.promise;
+    const check = noticeComputerDown(deps(HOUR + 1), machineId);
+    resume.resolve();
+    await Promise.all([reconnect, check]);
+    expect(await notices("computer_down")).toEqual([]);
+    expect(await sent()).toEqual([]);
   });
 });
 

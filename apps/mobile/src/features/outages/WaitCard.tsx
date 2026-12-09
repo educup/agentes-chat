@@ -1,6 +1,12 @@
 import { type Message, useMachines } from "@agenteschat/client";
+import { computerLastSeen } from "@agenteschat/client/lib/computer-outage";
 import { awayText } from "@agenteschat/client/lib/computer-queue";
-import { brainUnavailableOf, waitCardState, waitsForComputer } from "@agenteschat/client/lib/machine-outages";
+import {
+  agentMovedToAnotherComputer,
+  brainUnavailableOf,
+  waitCardState,
+  waitsForComputer,
+} from "@agenteschat/client/lib/machine-outages";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
@@ -16,17 +22,35 @@ import { useMachineOutages } from "./queries";
  * which computer, or the outages can't be read: only who manages the agents can).
  */
 function useBrainWait(m: Pick<Message, "meta" | "author">) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const orgId = useOrgId();
   const info = brainUnavailableOf(m.meta);
   const outages = useMachineOutages();
   const machines = useMachines(orgId);
   if (!info?.machineId || !waitsForComputer(info)) return null;
-  const state = waitCardState(info, outages.data?.outages, m.author.type === "agent" ? m.author.id : null);
-  const name = machines.data?.find((x) => x.id === info.machineId)?.name ?? null;
-  const text = waitCardText(t, state, info.brain, name);
+  const machine = machines.data?.find((x) => x.id === info.machineId);
+  const agentId = m.author.type === "agent" ? m.author.id : null;
+  const state = waitCardState(
+    info,
+    outages.data?.outages,
+    agentId,
+    machine ?? null,
+    agentMovedToAnotherComputer(machines.data, info.agentId ?? agentId, info.machineId),
+  );
+  const text = waitCardText(t, state, info.brain, machine?.name ?? null);
   if (!text) return null;
-  return { ...text, machineId: info.machineId, brain: info.brain };
+  const outage = outages.data?.outages.find((x) => x.machineId === info.machineId);
+  const seen =
+    state.kind === "waiting" && !state.maintenance
+      ? computerLastSeen(t, i18n.language, outage?.offlineSince ?? machine?.lastSeenAt)
+      : null;
+  return {
+    ...text,
+    body: [text.body, seen].filter(Boolean).join(" · "),
+    machineId: info.machineId,
+    brain: info.brain,
+    maySwitch: Boolean(outage),
+  };
 }
 
 /**
@@ -77,7 +101,7 @@ function WaitCard({ card }: { card: NonNullable<ReturnType<typeof useBrainWait>>
       mark="clock"
       words={card.title}
       actions={
-        switches ? (
+        switches && card.maySwitch ? (
           <EventPillAction
             key="switch"
             label={t("mobile.outage.switch")}
