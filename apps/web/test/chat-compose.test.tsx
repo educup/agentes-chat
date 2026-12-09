@@ -5,13 +5,16 @@ setupDom();
 
 import { localMeta, quoteExcerpt, replyOf } from "@agenteschat/client/lib/reply";
 import { installTitleTips, TITLE_TIP_ID, TITLE_TIP_OPEN_MS } from "@agenteschat/ui";
-import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, renderHook, within } from "@testing-library/react";
+import { backToSignIn } from "@/app/unauthorized";
 import { objectUrls } from "@/components/artifacts/FileView";
+import { forgetFileDrafts, type PendingFile, useFileDraft } from "@/hooks/useFileDraft";
 import { ADA_ID, createFakeApi, ENG_ID, GENERAL_ID, ORG_ID, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
 afterEach(() => {
   cleanup();
+  forgetFileDrafts();
   try {
     localStorage.clear();
   } catch {}
@@ -389,6 +392,79 @@ describe("attachments", () => {
     expect(screen().queryByRole("button", { name: "Remover image.png" })).toBeNull();
   });
 
+  test.each(["success", "failure"])("removing an upload aborts it before a late %s", async (outcome) => {
+    const api = createFakeApi(seedState());
+    const complete = api.artifacts.upload;
+    let signal: AbortSignal | undefined;
+    let finish: () => void = () => {};
+    api.artifacts.upload = (...args) => {
+      signal = args[3]?.signal;
+      return new Promise((resolve, reject) => {
+        finish = () => {
+          if (outcome === "success") void complete(...args).then(resolve, reject);
+          else reject(new Error("late upload failure"));
+        };
+      });
+    };
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    const file = new File(["text"], "pending.txt", { type: "text/plain" });
+    await act(async () => fireEvent.paste(composer(), { clipboardData: { files: [file] } }));
+    expect(signal?.aborted).toBe(false);
+    await act(async () => fireEvent.click(screen().getByRole("button", { name: "Remover pending.txt" })));
+    expect(signal?.aborted).toBe(true);
+    await act(async () => finish());
+    await settle(4);
+    expect(screen().queryByRole("button", { name: "Remover pending.txt" })).toBeNull();
+    expect(screen().queryByText("late upload failure")).toBeNull();
+  });
+
+  test("an expired session clears the file drafts and aborts outstanding uploads", async () => {
+    const state = seedState();
+    const api = createFakeApi(state);
+    let signal: AbortSignal | undefined;
+    api.artifacts.upload = (...args) => {
+      signal = args[3]?.signal;
+      return new Promise((_, reject) => {
+        signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+      });
+    };
+    const { router, services } = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    const file = new File(["text"], "pending.txt", { type: "text/plain" });
+    await act(async () => fireEvent.paste(composer(), { clipboardData: { files: [file] } }));
+    expect(signal?.aborted).toBe(false);
+    state.me = null;
+    await act(async () => backToSignIn({ router, ...services }));
+    expect(signal?.aborted).toBe(true);
+  });
+
+  test("file count and in-progress bytes are bounded across conversations", () => {
+    const { result } = renderHook(
+      () => [useFileDraft("person", "one"), useFileDraft("person", "two"), useFileDraft("person", "three")] as const,
+    );
+    const file = (key: string, size = 1): PendingFile => ({
+      key,
+      name: key,
+      icon: "file",
+      size,
+      status: "uploading",
+    });
+    act(() => {
+      const large = 50 * 1024 * 1024;
+      expect(result.current[0][2](file("one", large), 10)).toBe("added");
+      expect(result.current[1][2](file("two", large), 10)).toBe("added");
+      expect(result.current[2][2](file("three"), 10)).toBe("tab_full");
+      forgetFileDrafts();
+
+      for (let i = 0; i < 10; i++) {
+        expect(result.current[0][2](file(`a${i}`), 10)).toBe("added");
+        expect(result.current[1][2](file(`b${i}`), 10)).toBe("added");
+      }
+      expect(result.current[2][2](file("extra"), 10)).toBe("tab_full");
+      result.current[0][1]((old) => old.slice(1));
+      expect(result.current[2][2](file("extra"), 10)).toBe("added");
+    });
+  });
+
   test("a picture the engine lists only among the items joins the draft; cells from a sheet stay text", async () => {
     const { state } = await open();
     const uploads = () => state.calls.filter((call) => call.method === "artifacts.upload");
@@ -432,7 +508,26 @@ describe("attachments", () => {
     const realCreate = objectUrls.create;
     const realRevoke = objectUrls.revoke;
     const revoked: string[] = [];
-    objectUrls.create = () => "blob:local-1";
+    const previews: Blob[] = [];
+    const dimensions: number[][] = [];
+    const bitmap = globalThis.createImageBitmap;
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    const toBlob = HTMLCanvasElement.prototype.toBlob;
+    globalThis.createImageBitmap = (async () => ({ width: 2048, height: 1024, close() {} })) as never;
+    HTMLCanvasElement.prototype.getContext = function (
+      this: HTMLCanvasElement,
+      ...args: Parameters<typeof getContext>
+    ) {
+      return this.isConnected ? getContext.apply(this, args) : { drawImage() {} };
+    } as typeof getContext;
+    HTMLCanvasElement.prototype.toBlob = function (callback) {
+      dimensions.push([this.width, this.height]);
+      callback(new Blob(["small preview"], { type: "image/webp" }));
+    };
+    objectUrls.create = (blob) => {
+      previews.push(blob);
+      return "blob:local-1";
+    };
     objectUrls.revoke = (url) => {
       revoked.push(url);
     };
@@ -449,6 +544,9 @@ describe("attachments", () => {
       const tiles = document.querySelectorAll(".ac-composer__attachments > .ac-composer__file");
       expect(tiles).toHaveLength(2);
       expect(tiles[0]?.querySelector("img")?.getAttribute("src")).toBe("blob:local-1");
+      expect(dimensions).toEqual([[128, 64]]);
+      expect(previews.map((blob) => blob.type)).toEqual(["image/webp"]);
+      expect(previews[0]).not.toBe(files[0]);
       expect(tiles[1]?.querySelector("img")).toBeNull();
       expect(tiles[1]?.textContent).toMatch(/notas\.txt2\s?(byte|B)/);
       await act(async () => fireEvent.click(screen().getByRole("button", { name: "Remover foto.png" })));
@@ -456,6 +554,9 @@ describe("attachments", () => {
     } finally {
       objectUrls.create = realCreate;
       objectUrls.revoke = realRevoke;
+      globalThis.createImageBitmap = bitmap;
+      HTMLCanvasElement.prototype.getContext = getContext;
+      HTMLCanvasElement.prototype.toBlob = toBlob;
     }
   });
 });

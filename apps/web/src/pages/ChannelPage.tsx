@@ -6,7 +6,6 @@ import type {
   Agent,
   AgentQuestion,
   Approval,
-  ArtifactRef,
   Channel,
   HeldPlace,
   LiveSelection,
@@ -222,7 +221,6 @@ import {
   type FormatKind,
   focusAtEnd,
   Icon,
-  type IconName,
   Input,
   isIdHandle,
   Locked,
@@ -462,7 +460,7 @@ import { BarPhrase, BarStep, ConsultClock, TypingMark, WorkingStack } from "@/co
 import { useChannelSearch } from "@/hooks/useChannelSearch";
 import { type DraftStore, useComposerDraft, useDraftText } from "@/hooks/useComposerDraft";
 import { useDirectory } from "@/hooks/useDirectory";
-import { useFileDraft } from "@/hooks/useFileDraft";
+import { draftThumbnail, type PendingFile, useFileDraft } from "@/hooks/useFileDraft";
 import { useFileDrop } from "@/hooks/useFileDrop";
 import { useDmSidebar, useMembersColumn } from "@/hooks/useMembersColumn";
 import { useMentionSearch } from "@/hooks/useMentionSearch";
@@ -642,20 +640,6 @@ export const trimming = { afterMs: 10_000 };
 type OlderPages = { pages: MessageType[]; done: boolean };
 /** Same limit as the server (`MAX_MESSAGE_ATTACHMENTS`). */
 const MAX_ATTACHMENTS = 10;
-
-/** A file picked for the next message: uploading, uploaded (with its Drive ref) or failed. */
-interface PendingFile {
-  key: string;
-  name: string;
-  icon: IconName;
-  size: number;
-  /** An image's local thumbnail (an object URL, revoked when the file leaves the composer). */
-  preview?: string;
-  status: "uploading" | "done" | "failed";
-  /** The share sent so far, 0 to 1, once the upload reports it. */
-  progress?: number;
-  ref?: ArtifactRef;
-}
 
 /** Scrolls to a message on screen and gives it the soft highlight; false when it isn't there. */
 function highlightMessage(scroller: HTMLElement | null, messageId: string) {
@@ -2430,21 +2414,31 @@ function ChannelView({
 
   // Files for the next message: uploaded to the Drive (this channel) right away; sending waits for them. They wait in
   // this conversation's box while the person is elsewhere, as its text does (`useFileDraft`).
-  const [files, setFiles] = useFileDraft(me.user.id, draftKeyOf(channel.id, thread?.id));
+  const [files, setFiles, reserveFile] = useFileDraft(me.user.id, draftKeyOf(channel.id, thread?.id));
   // The box's files a voice take carried, by their uploaded ids: "Apagar gravação" puts them back.
   const sentWithVoice = useRef(new Map<string, PendingFile>());
   const uploadFailed = useUploadFailed();
   // Thumbnails are object URLs: freed when a file leaves the composer (`useFileDraft`).
   const dropFiles = (keep: (f: PendingFile) => boolean) => setFiles((prev) => prev.filter(keep));
   const addFiles = (list: File[]) => {
-    const room = MAX_ATTACHMENTS - files.length;
-    if (list.length > room) toast.show(t("channel.tooManyFiles", { max: MAX_ATTACHMENTS }), "error");
-    for (const file of list.slice(0, Math.max(0, room))) {
+    for (const file of list) {
       if (!fitsUpload(file)) {
         toast.show(t("files.tooLarge", { name: file.name, max: MAX_UPLOAD_MB }), "error");
         continue;
       }
       const key = `${file.name}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const upload = new AbortController();
+      const reserved = reserveFile(
+        { key, name: file.name, icon: fileIcon(file.name, file.type), size: file.size, status: "uploading", upload },
+        MAX_ATTACHMENTS,
+      );
+      if (reserved !== "added") {
+        toast.show(
+          reserved === "draft_full" ? t("channel.tooManyFiles", { max: MAX_ATTACHMENTS }) : t("channel.draftFilesFull"),
+          "error",
+        );
+        break;
+      }
       const update = (patch: Partial<PendingFile>) => {
         let found = false;
         setFiles((prev) => {
@@ -2453,16 +2447,26 @@ function ChannelView({
         });
         return found;
       };
-      const preview = previewKind(file.type) === "image" ? (objectUrls.create(file) ?? undefined) : undefined;
-      setFiles((prev) => [
-        ...prev,
-        { key, name: file.name, icon: fileIcon(file.name, file.type), size: file.size, preview, status: "uploading" },
-      ]);
+      if (previewKind(file.type) === "image")
+        void draftThumbnail(file, upload.signal).then((preview) => {
+          if (preview && !update({ preview })) objectUrls.revoke(preview);
+        });
       api.artifacts
-        .upload(org.id, file, { channelId: channel.id }, { onProgress: (progress) => update({ progress }) })
-        .then((saved) => update({ status: "done", ref: { id: saved.id, version: saved.version, title: saved.title } }))
+        .upload(
+          org.id,
+          file,
+          { channelId: channel.id },
+          { signal: upload.signal, onProgress: (progress) => update({ progress }) },
+        )
+        .then((saved) =>
+          update({
+            status: "done",
+            upload: undefined,
+            ref: { id: saved.id, version: saved.version, title: saved.title },
+          }),
+        )
         .catch((error) => {
-          if (update({ status: "failed" })) uploadFailed(error);
+          if (!upload.signal.aborted && update({ status: "failed", upload: undefined })) uploadFailed(error);
         });
     }
     composer.current?.focus();
@@ -2859,7 +2863,16 @@ function ChannelView({
           sentWithVoice.current.delete(ref.id);
           return f ? [{ ...f, preview: undefined }] : [];
         });
-        if (back.length > 0) setFiles((now) => [...back, ...now]);
+        for (const f of back) {
+          const reserved = reserveFile(f, MAX_ATTACHMENTS);
+          if (reserved !== "added")
+            toast.show(
+              reserved === "draft_full"
+                ? t("channel.tooManyFiles", { max: MAX_ATTACHMENTS })
+                : t("channel.draftFilesFull"),
+              "error",
+            );
+        }
       }
       qc.setQueryData<MessageType[]>(keys.messages(org.id, channel.id), (list) =>
         list?.filter((m) => m.id !== local.id),

@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { RegisteredRouter } from "@tanstack/react-router";
 import type { i18n as I18n } from "i18next";
+import { forgetFileDrafts } from "@/hooks/useFileDraft";
 import type { ToastStore } from "@/lib/toast";
 
 /**
@@ -15,6 +16,7 @@ export function backToSignIn(app: {
 }) {
   const { pathname, search } = app.router.history.location;
   if (pathname.startsWith("/login")) return;
+  forgetFileDrafts();
   app.queryClient.clear();
   void app.router.navigate({ to: "/login", search: { redirect: pathname + search } });
   app.toasts.show(app.i18n.t("common.signedOut"));
