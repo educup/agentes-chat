@@ -2363,3 +2363,64 @@ describe("review fixes, round 6 (ADR 0283 phase 4)", () => {
     expect((await jobs()).map((j) => j.status)).toEqual(["done", "done"]);
   });
 });
+
+describe("review fixes, round 7 (ADR 0283 phase 4)", () => {
+  const answerJobs = () =>
+    f.db
+      .select()
+      .from(schema.outbox)
+      .where(eq(schema.outbox.kind, "external_agent.answer"))
+      .orderBy(asc(schema.outbox.createdAt));
+  const due = (id: string, when: Date) =>
+    f.db.update(schema.outbox).set({ nextAttemptAt: when }).where(eq(schema.outbox.id, id));
+  async function asked() {
+    const { principal } = await workspaceExternal();
+    await post(f.owner.id, "@dev ask grok");
+    await drainOutbox(f.db, f.handlers);
+    const [row] = await consultations();
+    if (!row) throw new Error("no question");
+    return { principal, row };
+  }
+
+  test("a post in the deadline's own millisecond is on time for the worker and the late answer's check alike", async () => {
+    f = await setup({ askAgent: true, reply: devAsks });
+    const { principal, row } = await asked();
+    const onTime = await postAsExternalAgent(traffic(), principal, { replyTo: row.messageId, text: "On time." });
+    // The deadline is that post's millisecond; the post itself is 456 µs into it.
+    await f.db.execute(sql`update agent_consultations set expires_at = (select date_trunc('milliseconds', created_at)
+      from messages where id = ${onTime.message.id}::uuid) where id = ${row.id}::uuid`);
+    await f.db.execute(sql`update messages set created_at = (select expires_at from agent_consultations
+      where id = ${row.id}::uuid) + interval '456 microseconds' where id = ${onTime.message.id}::uuid`);
+    await Bun.sleep(5);
+    await postAsExternalAgent(traffic(), principal, { replyTo: row.messageId, text: "Late." });
+    const [first, second] = await answerJobs();
+    if (!first || !second) throw new Error("two answers expected");
+    // The late one first: the on-time one, in the deadline's millisecond, is still the answer it waits for.
+    await due(first.id, new Date(Date.now() + 3600_000));
+    await drainOutbox(f.db, f.handlers);
+    expect((await answerJobs())[1]).toMatchObject({ status: "pending", attempts: 0 });
+    await due(first.id, new Date());
+    await due(second.id, new Date(Date.now() + 3600_000));
+    await drainOutbox(f.db, f.handlers);
+    await due(second.id, new Date());
+    await drainOutbox(f.db, f.handlers);
+    expect((await consultations())[0]).toMatchObject({ status: "answered", answer: "On time." });
+  });
+
+  test("two on-time answers reaching a question already expired both settle, neither waiting for the other", async () => {
+    f = await setup({ askAgent: true, reply: devAsks });
+    const { principal, row } = await asked();
+    await postAsExternalAgent(traffic(), principal, { replyTo: row.messageId, text: "First." });
+    await postAsExternalAgent(traffic(), principal, { replyTo: row.messageId, text: "Second." });
+    // Expired meanwhile, its deadline after both posts.
+    await f.db
+      .update(schema.agentConsultations)
+      .set({ status: "expired", expiresAt: new Date() })
+      .where(eq(schema.agentConsultations.id, row.id));
+    await drainOutbox(f.db, f.handlers);
+    expect((await answerJobs()).map((j) => j.status)).toEqual(["done", "done"]);
+    const [settled] = await consultations();
+    expect(settled?.closeReason).toBe("answered_late");
+    expect(["First.", "Second."]).toContain(settled?.answer ?? "");
+  });
+});

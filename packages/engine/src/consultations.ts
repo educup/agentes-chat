@@ -2536,8 +2536,17 @@ export async function settleExternalAnswer(
   if (!post || post.authorAgentId !== row.targetAgentId || post.channelId !== row.channelId) return null;
   const answer = cutText(post.body.trim(), ANSWER_MAX);
   if (!answer) return null;
-  // On time or late by the post's own time, never by when this job or the sweep ran (ADR 0283 §13).
-  const onTime = post.createdAt.getTime() <= row.expiresAt.getTime();
+  // On time or late by the post's own time, never by when this job or the sweep ran (ADR 0283 §13), by the one rule
+  // every check uses (`postOnTimeSql`), read from the database.
+  const [timing] = rowsOf<{ on_time: boolean | string; in_window: boolean | string }>(
+    await deps.db.execute(sql`select ${postOnTimeSql(sql`m.created_at`, sql`c.expires_at`)} as on_time,
+        ${postOnTimeSql(sql`m.created_at`, sql`c.expires_at + ${`${EXTERNAL_LATE_ANSWER_MS} milliseconds`}::interval`)}
+          as in_window
+      from ${messages} m, ${agentConsultations} c
+      where m.org_id = ${input.orgId}::uuid and m.id = ${input.messageId}::uuid and c.id = ${row.id}::uuid`),
+  );
+  const onTime = timing?.on_time === true || timing?.on_time === "t";
+  const inWindow = timing?.in_window === true || timing?.in_window === "t";
   if (onTime && row.status === "open") {
     const closed = await closeConsultation(deps, row, "answered", answer);
     if (closed) return closed;
@@ -2548,9 +2557,16 @@ export async function settleExternalAnswer(
   if (now.status !== "open" && now.status !== "expired") return null;
   if (now.kind === "note" && !onTime) return null;
   // The late window by the post's own time too, never by when this job ran.
-  if (post.createdAt.getTime() > now.expiresAt.getTime() + EXTERNAL_LATE_ANSWER_MS) return null;
-  return answerLate(deps, now, answer, input.messageId);
+  if (!inWindow) return null;
+  return answerLate(deps, now, answer, input.messageId, onTime);
 }
+
+/**
+ * The one rule for whether a post came by a deadline (ADR 0283 §13): its time to the millisecond, as the deadline is
+ * kept, so a post in the deadline's own millisecond is on time for the worker and for every query alike.
+ */
+const postOnTimeSql = (createdAt: SQL, deadline: SQL) =>
+  sql<boolean>`(date_trunc('milliseconds', ${createdAt}) <= ${deadline})`;
 
 /** A late answer waits this long for an on-time one still being settled (`onTimeAnswerQueued`). */
 const ON_TIME_FIRST_MS = 5_000;
@@ -2566,7 +2582,8 @@ async function onTimeAnswerQueued(tx: Executor, row: AgentConsultationRow, excep
       where o.org_id = ${row.orgId}::uuid and o.kind = ${EXTERNAL_ANSWER_JOB}
         and o.status in ('pending', 'processing') and o.payload ->> 'consultationId' = ${row.id}
         and o.payload ->> 'messageId' <> ${exceptMessageId} and m.deleted_at is null
-        and m.created_at <= ${row.expiresAt.toISOString()}::timestamptz
+        and exists (select 1 from ${agentConsultations} c where c.id = ${row.id}::uuid
+          and ${postOnTimeSql(sql`m.created_at`, sql`c.expires_at`)})
       limit 1`),
   );
   return found !== undefined;
@@ -2577,18 +2594,26 @@ async function onTimeAnswerQueued(tx: Executor, row: AgentConsultationRow, excep
  * compare-and-set), and told to the asking agent as a `consult_reply` notice where it asked, which wakes it there for
  * the same person; asked from an agents' DM, whose answer already went back, it is only written there.
  */
-async function answerLate(deps: Deps, row: AgentConsultationRow, answer: string, messageId: string) {
+async function answerLate(
+  deps: Deps,
+  row: AgentConsultationRow,
+  answer: string,
+  messageId: string,
+  /** The post came by the deadline (`postOnTimeSql`): it never waits for another post. */
+  onTime: boolean,
+) {
   const out = await deps.db.transaction(async (tx) => {
     // The audience lock first, then the row (ADR 0283 §5).
     await lockAudience(tx, row.orgId);
-    // An on-time answer still being settled is the answer: this one waits for it, and then finds the question answered
-    // (the job handed back, its tries kept).
+    // A late post: an on-time answer still being settled is the answer, so it waits for it and then finds the
+    // question answered (the job handed back, its tries kept). An on-time post never waits: two of them, after an
+    // expiry, settle one after the other on the row.
     await tx
       .select({ id: agentConsultations.id })
       .from(agentConsultations)
       .where(eq(agentConsultations.id, row.id))
       .for("update");
-    if (await onTimeAnswerQueued(tx, row, messageId))
+    if (!onTime && (await onTimeAnswerQueued(tx, row, messageId)))
       throw new BusyJobError("an on-time answer to this question settles first", ON_TIME_FIRST_MS);
     const [late] = await tx
       .update(agentConsultations)

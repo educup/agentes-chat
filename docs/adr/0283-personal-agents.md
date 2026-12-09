@@ -527,3 +527,8 @@ Where this ADR left room, the fourth pull request (`feat(engine): personal exter
 - **An on-time answer wins.** A late answer, under the audience lock and the question's row lock, first looks for another post of the consulted agent made by the deadline whose settlement is still queued; while there is one it waits (`BusyJobError`, its tries kept), and then finds the question answered on time.
 - **An answer folded into what a run owes.** When `handBack` puts an answer into another open consultation of the run (it answers that one with it), the run keeps the audience the relay checked (`absorb`), so whatever goes on from it is held as the answer is.
 - **Inventory.** `mcp_event.deliver` is proved by the worker test with parked retries, and `answerLate`'s publications by the test that settles and publishes a late answer after expiry.
+
+### Phase 4 review fixes, round 7
+
+- **One rule for on time.** A post is on time when its time, to the millisecond (as the deadline is kept), is not after the deadline (`postOnTimeSql`): the worker reads it from the database, and the late answer's check for a queued on-time answer uses the same rule, so a post in the deadline's own millisecond is on time for both. The late window is the same rule against the deadline plus 24 hours.
+- **Only a late post waits.** A late post waits for an on-time answer still queued; an on-time post never waits for another, so two on-time posts reaching a question already expired settle one after the other on the row, with no deferral loop.
