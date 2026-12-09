@@ -680,15 +680,15 @@ test("sensitivity still requires behavior when its registration is missing", () 
     calls: ["safeEqual", "listOperatorEvents"],
     fingerprint: "abcd",
   };
-  const behavior = behaviors["operator-event-feed"];
-  if (!behavior) throw new Error("Expected operator event behavior");
-  delete behaviors["operator-event-feed"];
+  const registered = Object.entries(behaviors).filter(([, behavior]) => behavior.covers(entry));
+  expect(registered.length).toBeGreaterThan(0);
+  for (const [id] of registered) delete behaviors[id];
   try {
     const row = `${keyOf(entry)}\tpersonal-safe\tguard:safeEqual\tOperator credentials.`;
     expect(inventoryProblems([entry], [row])).toEqual([
       `Add an owner/third-party comparison for the operator output: ${keyOf(entry)}`,
     ]);
   } finally {
-    behaviors["operator-event-feed"] = behavior;
+    Object.assign(behaviors, Object.fromEntries(registered));
   }
 });
