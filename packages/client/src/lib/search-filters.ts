@@ -469,3 +469,15 @@ export function searchChipLabel(t: TFunction, locale: string, c: SearchChip): st
       return op(periodLabel(c.value, locale));
   }
 }
+
+/**
+ * A search hit's author as the apps name it: an agent by the directory's name for it (`agentName`, so someone else's
+ * personal agent reads "Dot (de Ana)", ADR 0283 §7), else the name the hit came with.
+ */
+export function searchAuthorName(
+  author: { type: string; id: string; name: string } | null | undefined,
+  agentName: (id: string) => string | undefined,
+): string | undefined {
+  if (!author) return undefined;
+  return (author.type === "agent" ? agentName(author.id) : undefined) ?? author.name;
+}

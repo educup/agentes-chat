@@ -4,9 +4,11 @@ import type { AiHub, AppNotification } from "../src/api/types";
 import { aiChoiceRows } from "../src/lib/ai-choice";
 import { agentDisplayName } from "../src/lib/audience";
 import { agentsByAnyHandle, mentionTarget } from "../src/lib/directory";
+import { mentionsReader } from "../src/lib/everyone";
 import { agentGrammar } from "../src/lib/grammar";
 import { takenHandles } from "../src/lib/new-agent";
 import {
+  mayAddKeyFor,
   othersPersonalAgent,
   ownPersonalAgent,
   ownPersonalAgents,
@@ -14,6 +16,7 @@ import {
   servesPersonalAgents,
   showsAgentPart,
 } from "../src/lib/personal-agents";
+import { searchAuthorName } from "../src/lib/search-filters";
 
 const t = ((key: string, o?: Record<string, unknown>) => `${key}${o ? JSON.stringify(o) : ""}`) as unknown as TFunction;
 
@@ -160,5 +163,44 @@ describe("phase 3 review", () => {
     expect(agentGrammar("Lia (de Bruno)").context).toBe("female");
     expect(agentGrammar("Max (de Ana)").context).toBeUndefined();
     expect(agentGrammar("Lia", "Lia (de Bruno)")).toEqual({ name: "Lia (de Bruno)", context: "female" });
+  });
+});
+
+describe("a handle ceded to the shared namespace (ADR 0283 §3)", () => {
+  test("an old message's @dot still names the personal agent it stored; a new one, the shared one", () => {
+    const team = { id: "w1", handle: "dot", scope: "workspace" as const };
+    const anas = { id: "p1", handle: "dot-2", scope: "personal" as const, cededHandles: ["dot"] };
+    const byId = (id: string) => [team, anas].find((a) => a.id === id);
+    expect(mentionTarget({ mentionedAgentIds: ["p1"] }, "dot", byId)?.id).toBe("p1");
+    expect(mentionTarget({ mentionedAgentIds: [] }, "dot", byId)).toBeNull();
+    expect(agentsByAnyHandle([team, anas]).get("dot")?.id).toBe("w1");
+  });
+});
+
+describe("phase 3, second review", () => {
+  test("Connect an AI adds no workspace key for a personal agent, being made or opened for", () => {
+    const admin = { permissions: ["manage_credentials"] };
+    expect(mayAddKeyFor(admin, [])).toBe(true);
+    expect(mayAddKeyFor(admin, [], true)).toBe(false);
+    expect(mayAddKeyFor(admin, [{ scope: "personal", ownerUserId: "ana" }])).toBe(false);
+    expect(mayAddKeyFor(admin, [{ scope: "workspace" }, undefined])).toBe(true);
+    expect(mayAddKeyFor({ permissions: [] }, [])).toBe(false);
+  });
+
+  test("an @ the message stored as an agent's is never a mention of the reader", () => {
+    const dot = { id: "p1", handle: "dot-2", cededHandles: ["walter"] };
+    const byId = (id: string) => (id === "p1" ? dot : undefined);
+    const message = { body: "@walter resume", mentionedAgentIds: ["p1"] };
+    expect(mentionsReader(message, "walter")).toBe(true);
+    expect(mentionsReader(message, "walter", byId)).toBe(false);
+    expect(mentionsReader({ body: "@walter oi", mentionedAgentIds: [] }, "walter", byId)).toBe(true);
+  });
+
+  test("a search hit's agent author reads as the directory names it", () => {
+    const names = (id: string) => (id === "p1" ? "Dot (de Ana)" : undefined);
+    expect(searchAuthorName({ type: "agent", id: "p1", name: "Dot" }, names)).toBe("Dot (de Ana)");
+    expect(searchAuthorName({ type: "agent", id: "x", name: "Ada" }, names)).toBe("Ada");
+    expect(searchAuthorName({ type: "person", id: "p1", name: "Ana" }, names)).toBe("Ana");
+    expect(searchAuthorName(null, names)).toBeUndefined();
   });
 });

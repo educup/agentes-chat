@@ -91,3 +91,14 @@ export function personalAgentNoticeLine(t: TFunction, n: Pick<AppNotification, "
       return t("notifications.personalAgent.deleted", { name });
   }
 }
+
+/**
+ * Whether Connect an AI offers adding an API key (web and phone): who manages keys (a key is the workspace's), and
+ * never for a personal agent (ADR 0283 §8), being made (`personal`) or one it is opened for (`agents`): it never
+ * thinks on a named workspace key, so one saved there would be refused for it.
+ */
+export const mayAddKeyFor = (
+  org: { permissions?: readonly string[] } | null | undefined,
+  agents: readonly (Partial<Scoped> | null | undefined)[],
+  personal = false,
+) => (org?.permissions?.includes("manage_credentials") ?? false) && !personal && !agents.some(isPersonalAgent);

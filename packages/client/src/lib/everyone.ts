@@ -1,4 +1,5 @@
 import { everyoneWord, isEveryoneWord } from "@agenteschat/i18n/everyone";
+import { mentionTarget } from "./directory";
 import { mentionsHandle } from "./markdown";
 import { can } from "./permissions";
 
@@ -21,8 +22,19 @@ export function everyoneSuggestion(query: string, locale: string): string | null
 export const isEveryoneMention = (meta: Record<string, unknown> | null | undefined, handle: string) =>
   meta?.mentionsEveryone === true && isEveryoneWord(handle);
 
-/** Whether a message is a mention of its reader: their `@handle`, or a mention of everyone. */
+/**
+ * Whether a message is a mention of its reader: their `@handle`, or a mention of everyone. `agentById`: an `@handle`
+ * the message stored as an agent (`mentionTarget`, a personal agent's handle a person took since, ADR 0283 §3) is that
+ * agent's, never the reader's.
+ */
 export const mentionsReader = (
-  message: { body: string; meta?: Record<string, unknown> | null },
+  message: { body: string; meta?: Record<string, unknown> | null; mentionedAgentIds?: readonly string[] },
   handle?: string | null,
-) => message.meta?.mentionsEveryone === true || (!!handle && mentionsHandle(message.body, handle));
+  agentById?: (id: string) => MentionedAgent | undefined,
+) =>
+  message.meta?.mentionsEveryone === true ||
+  (!!handle &&
+    mentionsHandle(message.body, handle) &&
+    !(agentById && message.mentionedAgentIds?.length && mentionTarget(message, handle, agentById)));
+
+type MentionedAgent = { id: string; handle: string; previousHandles?: string[]; cededHandles?: string[] };

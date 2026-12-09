@@ -1093,6 +1093,12 @@ export interface Agent {
   adminHold?: { at: string; by: string | null } | null;
   /** Handles it had before a rename: mentions still reach it by them, and no one else may take them. */
   previousHandles?: string[];
+  /**
+   * A personal agent's handles the shared namespace took from it (ADR 0283 §3, the server's `ceded_handles`): only to
+   * render its old messages by the ids they stored (`mentionTarget`), never to resolve a handle. Absent: none, or an
+   * older server.
+   */
+  cededHandles?: string[];
   role: string;
   instructions: string;
   model: string;
