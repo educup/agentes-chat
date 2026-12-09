@@ -12,10 +12,12 @@ import {
   executeRun,
   FOLLOW_UP_JOB,
   FOLLOW_UP_TOOL,
+  grantScopes,
   openDm,
   routineRoomKey,
   runAuthority,
   runRoutineNow,
+  updateRoutine,
 } from "../src";
 import { type Fixture, setup } from "./fixtures";
 import {
@@ -82,9 +84,45 @@ test("a routine's next firing reads its earlier actions as dated history and get
   expect(echoes[1]?.system).not.toContain("# Recent actions");
   expect(echoes[1]?.system).toContain("# Routine history");
   expect(echoes[1]?.system).toContain(`${yesterday.toISOString()} (agent run ${first.agentRunId})`);
-  expect(echoes[1]?.system).toContain(`list_issues → #1 [todo] ${oldTitle}`);
+  expect(echoes[1]?.system).toContain("list_issues (ok)");
+  expect(echoes[1]?.system).not.toContain(oldTitle);
   expect(echoes[1]?.result).toContain(newTitle);
   expect(echoes[1]?.result).not.toContain(oldTitle);
+});
+
+test("a routine retargeted from a DM to a channel replays neither private actions nor the previous record", async () => {
+  const title = "Private inventory notes";
+  const record = "Private inventory record";
+  let first = true;
+  f = await setup({
+    handOff: true,
+    issueTools: true,
+    reply: (req) =>
+      first && !seen(req).includes('"type":"tool_result"')
+        ? { chunks: [], toolUses: [{ name: "create_issue", input: { title, visible_to: "requester" } }] }
+        : { chunks: [first ? record : "Current check complete."] },
+  });
+  const { db, org, owner, agent } = f;
+  await grantScopes(db, org.id, agent.id, [{ connectionId: null, scope: "issues:write" }]);
+  const routine = await channelRoutine(f, { target: { type: "dm" } });
+  const previous = await fire(f, routine.id, new Date(), "schedule");
+  const previousRun = await agentRunRow(f, previous.agentRunId);
+  await executeRun(f.jobDeps, previousRun.id, { finalAttempt: true });
+  const steps = await db.select().from(schema.agentRunSteps).where(eq(schema.agentRunSteps.runId, previousRun.id));
+  expect(steps.find((step) => step.kind === "tool_result")?.data.content).toContain(title);
+  expect((await routineRunRow(f, previous.id)).summary).toBe(record);
+
+  first = false;
+  await updateRoutine(routineDeps(f), owner.id, org.id, routine.id, {
+    target: { type: "channel", channelId: f.general.id },
+  });
+  const current = await fire(f, routine.id, new Date(), "schedule");
+  await executeRun(f.jobDeps, (await agentRunRow(f, current.agentRunId)).id, { finalAttempt: true });
+  const prompt = systemText(f.provider.calls.at(-1)?.request.system ?? "");
+  expect(prompt).toContain(`Previous routine run ${previous.id} at`);
+  expect(prompt).toContain(`(agent run ${previousRun.id}): create_issue (ok)`);
+  expect(prompt).not.toContain(title);
+  expect(prompt).not.toContain(record);
 });
 
 test("a routine fires in its own room: the brief by its creator, the agent alone, nothing in the conversation", async () => {
