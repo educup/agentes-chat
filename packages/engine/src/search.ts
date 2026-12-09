@@ -601,7 +601,7 @@ export async function searchForUser(
       rows
         .filter(
           (r) =>
-            (!r.agentId || agentsSeen.details.has(r.agentId)) &&
+            (!r.agentId || agentsSeen.memory.has(r.agentId)) &&
             (!isPlaybook(r) || agentsSeen.playbook.has(r.agentId ?? "")) &&
             // What the right hand keeps for one person is theirs alone, reviewers included (ADR 0137).
             (r.scopeType !== "person" || r.scopeId === userId || (reviews && r.agentId !== rightHand)),

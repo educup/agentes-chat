@@ -95,3 +95,37 @@ test("two people's @dot live side by side; a third @dot of the same owner is ref
   expect(again.status).toBe(409);
   expect(await again.json()).toMatchObject({ error: { code: "agent.handle_taken", params: { suggestion: "dot-2" } } });
 });
+
+test("its memory is its owner's alone: a lesson with no channel never reaches an admin or another member", async () => {
+  const w = await workspace();
+  const dot = (await (
+    await w.bruno("/agents", {
+      json: {
+        name: "Dot",
+        handle: "dot",
+        scope: "personal",
+        instructions: "Seja breve.\n\n## Learned\n- O cofre abre com 4321.",
+      },
+    })
+  ).json()) as Row;
+  const mine = (await (await w.bruno(`/agents/${dot.id}/memories`)).json()) as { memories: { text: string }[] };
+  expect(mine.memories.map((m) => m.text)).toContain("O cofre abre com 4321.");
+  for (const other of [w.owner, w.carla]) {
+    expect((await other(`/agents/${dot.id}/memories`)).status).toBe(404);
+    const everything = await (await other("/memories")).text();
+    expect(everything).not.toContain("4321");
+  }
+});
+
+test("a handle it ceded stays among its old handles, so its old messages still render as it", async () => {
+  const w = await workspace();
+  const dot = (await (
+    await w.bruno("/agents", { json: { name: "Dot", handle: "dot", scope: "personal" } })
+  ).json()) as Row;
+  const team = await w.owner("/agents", { json: { name: "Dot", handle: "dot", model: "claude-sonnet-5-5" } });
+  expect(team.status).toBe(201);
+  const stub = (await agentsOf(await w.carla("/agents?personal=1"))).find((a) => a.id === dot.id);
+  expect(stub).toMatchObject({ handle: "dot-2", previousHandles: ["dot"] });
+  const own = (await agentsOf(await w.bruno("/agents?personal=1"))).find((a) => a.id === dot.id);
+  expect(own).toMatchObject({ handle: "dot-2", previousHandles: ["dot"] });
+});

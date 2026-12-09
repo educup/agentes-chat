@@ -125,7 +125,6 @@ export const PERSONAL_OWNER_FIELDS: ReadonlySet<string> = new Set([
   "handle",
   "role",
   "instructions",
-  "appearance",
   "model",
   "credentialId",
   "mediaReplies",

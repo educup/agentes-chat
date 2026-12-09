@@ -28,6 +28,7 @@ import {
   deleteAgent,
   drainOutbox,
   editAgent,
+  editContextItem,
   ensureRightHand,
   ensureThreadSummary,
   findMember,
@@ -38,13 +39,17 @@ import {
   getSkill,
   indexSource,
   insertMessage,
+  listAgentMemoryRows,
   listAudit,
+  listContextItems,
   listFormerAgents,
   listMachines,
+  listOrgMemoryRows,
   listRuns,
   listSkills,
   listWorkingRuns,
   loadTeam,
+  makeTeamMemory,
   markThreadConfidential,
   openDm,
   orgAiStatus,
@@ -58,6 +63,7 @@ import {
   routeMessage,
   saveSkill,
   setAgentAudience,
+  setAgentBrain,
   setAgentComputerTarget,
   setAgentEditors,
   setPersonalAgentHold,
@@ -236,10 +242,12 @@ describe("a personal agent's scope (ADR 0283 §1, §2)", () => {
     expect(await codeOf(updateAgent(f.db, bruno.id, f.org.id, dot.id, { ownerUserId: f.owner.id }))).toBe("forbidden");
     // Its owner renames it.
     expect((await updateAgent(f.db, bruno.id, f.org.id, dot.id, { name: "Dottie" })).name).toBe("Dottie");
-    // And changes its look (ADR 0283 §2); an admin doesn't.
-    const look = { color: "teal" as const };
-    expect((await updateAgent(f.db, bruno.id, f.org.id, dot.id, { appearance: look })).appearance).toMatchObject(look);
-    expect(await codeOf(updateAgent(f.db, f.owner.id, f.org.id, dot.id, { appearance: look }))).toBe("forbidden");
+    // And changes its look (ADR 0283 §2, `editAgent`'s appearance); an admin doesn't.
+    const look = { color: "teal" as const, eyes: "happy" as const };
+    expect((await editAgent({ db: f.db }, bruno.id, f.org.id, dot.id, { appearance: look })).appearance).toMatchObject(
+      look,
+    );
+    expect(await codeOf(editAgent({ db: f.db }, f.owner.id, f.org.id, dot.id, { appearance: look }))).toBe("forbidden");
     // The check constraint holds even a write that skips the code.
     const widened = f.db.execute(sql`update agents set audience_mode = 'everyone' where id = ${dot.id}::uuid`);
     expect(await widened.then(() => "saved").catch(() => "refused")).toBe("refused");
@@ -318,8 +326,11 @@ describe("handles in two namespaces (ADR 0283 §3)", () => {
     expect(team.handle).toBe("dot");
     const moved = await agentRow(dot.id);
     expect(moved?.handle).toBe("dot-2");
-    // The lost one is the shared one's now: not kept as a previous handle.
-    expect(moved?.previousHandles).toEqual([]);
+    // The lost one is kept, for the apps to render its old messages by the ids they stored; it never resolves to it
+    // while the shared namespace holds it: Bruno's @dot now is the workspace's Dot alone.
+    expect(moved?.previousHandles).toEqual(["dot"]);
+    expect(await currentHandles(f.db, f.org.id, ["dot"], bruno.id)).toEqual(["dot"]);
+    expect((await post(bruno.id, "@dot oi")).mentionedAgentIds).not.toContain(dot.id);
     const [note] = await notesOf(bruno.id);
     expect(note?.latest).toMatchObject({ reason: "handle_ceded", title: "dot-2", detail: "dot" });
     // Whoever took it learns nothing: no note for them.
@@ -1072,4 +1083,82 @@ test("personal DMs keep text search but skip automatic assessment, indexing embe
   if (!shared) throw new Error("Expected a workspace run");
   await ask(shared.id);
   expect(delegated).toBe(1);
+});
+
+describe("its memory is its owner's alone (ADR 0283 §2)", () => {
+  test("a lesson learned with no channel reaches its owner, never an admin or another member", async () => {
+    f = await setup();
+    const bruno = await member("bruno");
+    const carla = await member("carla");
+    const dot = await createAgent(
+      f.db,
+      bruno.id,
+      f.org.id,
+      {
+        name: "Dot",
+        handle: "dot",
+        scope: "personal",
+        instructions: "Seja breve.\n\n## Learned\n- O cofre abre com 4321.",
+      },
+      MODEL,
+    );
+    const mine = await listAgentMemoryRows(f.db, bruno.id, f.org.id, dot.id);
+    const lesson = mine.items.find((i) => i.content.includes("4321"));
+    expect(lesson?.channelIds).toEqual([]);
+    for (const other of [f.owner.id, carla.id]) {
+      expect(await codeOf(listAgentMemoryRows(f.db, other, f.org.id, dot.id))).toBe("not_found");
+      expect(await listContextItems(f.db, other, f.org.id, { agentId: dot.id })).toEqual([]);
+      expect((await listOrgMemoryRows(f.db, other, f.org.id)).items.some((i) => i.agentId === dot.id)).toBe(false);
+    }
+    expect(
+      (await listContextItems(f.db, bruno.id, f.org.id, { agentId: dot.id })).some((i) => i.id === lesson?.id),
+    ).toBe(true);
+  });
+
+  test("an admin who reviews memory changes none of it, nor makes it the team's; its owner does", async () => {
+    f = await setup();
+    const bruno = await member("bruno");
+    const dot = await createAgent(
+      f.db,
+      bruno.id,
+      f.org.id,
+      { name: "Dot", handle: "dot", scope: "personal", instructions: "## Learned\n- Lembrar do aniversário." },
+      MODEL,
+    );
+    const [lesson] = (await listAgentMemoryRows(f.db, bruno.id, f.org.id, dot.id)).items;
+    if (!lesson) throw new Error("no lesson");
+    for (const input of [{ pinned: true }, { archived: true }, { content: "Outra coisa." }])
+      expect(await codeOf(editContextItem(f.db, f.owner.id, f.org.id, lesson.id, input))).toBe("not_found");
+    expect(await codeOf(makeTeamMemory(f.db, f.owner.id, f.org.id, lesson.id))).toBe("not_found");
+    expect((await editContextItem(f.db, bruno.id, f.org.id, lesson.id, { pinned: true })).pinned).toBe(true);
+  });
+});
+
+describe("its AI never becomes what the workspace's new agents start with (ADR 0283 §2)", () => {
+  const stored = async () => {
+    const [row] = await f.db
+      .select({ setup: schema.organizationSettings.agentSetup })
+      .from(schema.organizationSettings)
+      .where(eq(schema.organizationSettings.orgId, f.org.id));
+    return row?.setup ?? null;
+  };
+
+  test("made with a model, then switched, by someone who creates and manages agents", async () => {
+    f = await setup();
+    const before = await stored();
+    // The owner holds `create_agents` and `manage_agents`: a workspace agent's choice would be remembered.
+    const dot = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Dot", handle: "dot", scope: "personal", model: "claude-opus-5-5" },
+      MODEL,
+      { remember: true },
+    );
+    expect(await stored()).toEqual(before);
+    await updateAgent(f.db, f.owner.id, f.org.id, dot.id, { model: "claude-haiku-5-5" });
+    expect(await stored()).toEqual(before);
+    await setAgentBrain({ db: f.db }, f.owner.id, f.org.id, dot.id, { brain: "model", effort: "high" });
+    expect(await stored()).toEqual(before);
+  });
 });

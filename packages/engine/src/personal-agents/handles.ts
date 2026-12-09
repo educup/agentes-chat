@@ -85,8 +85,10 @@ export interface CededHandle {
 /**
  * A shared handle was just taken (a workspace agent created or renamed, an import, a person's handle, the right
  * hand): every live or archived personal agent whose current handle it is moves to the next free one in its owner's
- * namespace (`dot` → `dot-2`), with no previous-handle entry for the one it lost, which now names the shared one, and an
- * `agent.handle_ceded` audit row. Called inside the transaction that took the handle; the lock makes a personal agent
+ * namespace (`dot` → `dot-2`), keeping the one it lost among its previous handles for the apps to render its old
+ * messages by (ADR 0283 §4: a message names it by the id it stored), never to resolve: while the shared namespace holds
+ * that handle no lookup reads it as this agent's (`ownOldHandles`, `loadOldHandles`). And an `agent.handle_ceded` audit
+ * row. Called inside the transaction that took the handle; the lock makes a personal agent
  * made meanwhile either see the shared one or be found here. The people making the shared handle learn nothing: the
  * owners are told afterwards (`tellCededHandles`).
  */
@@ -106,7 +108,10 @@ export async function cedePersonalHandles(db: Executor, orgId: string, handles: 
     const taken = await personalTakenHandles(db, orgId, h.owner_user_id, h.id);
     taken.add(h.handle);
     const to = nextFreeHandle(h.handle, taken);
-    await db.execute(sql`update ${agents} set handle = ${to}, updated_at = now() where id = ${h.id}::uuid`);
+    await db.execute(sql`update ${agents} set handle = ${to},
+        previous_handles = array_append(array_remove(previous_handles, ${h.handle}::text), ${h.handle}::text),
+        updated_at = now()
+      where id = ${h.id}::uuid`);
     await recordAudit(db, {
       orgId,
       actor: { type: "system", id: null },

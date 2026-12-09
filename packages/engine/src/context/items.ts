@@ -16,7 +16,15 @@ import {
 } from "@agenteschat/db";
 import { setsCredential } from "@agenteschat/ui/names";
 import { getAgent } from "../agents";
-import { agentIdsSeen, isPlaybook, ownsAgent, readsPlaybook, seesAgentDetails } from "../audience";
+import {
+  agentIdsSeen,
+  isPersonalAgent,
+  isPlaybook,
+  ownsAgent,
+  readsAgentMemory,
+  readsPlaybook,
+  seesAgentDetails,
+} from "../audience";
 import { caches, rulesPresenceKey } from "../cache";
 import { isAgentOnlyDm, personAgentDmKey } from "../dms";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
@@ -685,7 +693,8 @@ export async function listContextItems(
       and(
         eq(contextItems.orgId, orgId),
         // An agent's memory is part of how it works: only for who sees its details.
-        or(isNull(contextItems.agentId), inArray(contextItems.agentId, [...seen.details])),
+        // A personal agent's: its owner's alone (ADR 0283 §2).
+        or(isNull(contextItems.agentId), inArray(contextItems.agentId, [...seen.memory])),
         preferencesSeenBy(membership, actorId),
         filter.createdBy?.length ? inArray(contextItems.createdByKind, filter.createdBy) : undefined,
         filter.agentId ? eq(contextItems.agentId, filter.agentId) : undefined,
@@ -718,6 +727,8 @@ export async function listAgentMemoryRows(
 ) {
   const membership = await requirePermission(db, actorId, orgId, "read");
   const [visible, agent] = await Promise.all([memoryVisibleChannels(db, orgId, actorId), getAgent(db, orgId, agentId)]);
+  // A personal agent's memory is its owner's alone (ADR 0283 §2): to anyone else it isn't there, as its page answers.
+  if (agent && !readsAgentMemory(agent, actorId)) throw new NotFoundError("Agent not found");
   const rows = await db
     .select()
     .from(contextItems)
@@ -756,11 +767,12 @@ export async function listOrgMemoryRows(db: Database, actorId: string, orgId: st
     )
     .orderBy(desc(contextItems.updatedAt))
     .limit(limit);
-  // An agent's memory is part of how it works: only for who sees its details.
+  // An agent's memory is part of how it works: only for who sees its details; a personal agent's, its owner alone.
   const items = rows
     .filter(
       (r) =>
         seesAgentDetails(r.agent, actorId, membership) &&
+        readsAgentMemory(r.agent, actorId) &&
         (!isPlaybook(r.item) || readsPlaybook(r.agent, actorId, membership)),
     )
     .map((r) => r.item);
@@ -774,6 +786,15 @@ export async function listOrgMemoryRows(db: Database, actorId: string, orgId: st
  */
 async function requireEdit(db: Database, actorId: string, item: ContextItem) {
   const membership = await requirePermission(db, actorId, item.orgId, "read");
+  // A personal agent's memory: its owner alone changes it, before any reviewer's key (ADR 0283 §2); to anyone else it
+  // isn't there.
+  const personal = item.agentId ? await getAgent(db, item.orgId, item.agentId) : null;
+  if (personal && isPersonalAgent(personal)) {
+    if (!readsAgentMemory(personal, actorId)) throw new NotFoundError("Item not found");
+    if (item.channelIds?.length && !itemVisibleIn(item, await memoryVisibleChannels(db, item.orgId, actorId)))
+      throw new NotFoundError("Item not found");
+    return;
+  }
   if (can(membership, "review_memory")) return;
   // A rule people gave: its giver takes it back too.
   if (item.kind === "rule" && item.createdByKind === "person" && item.createdById === actorId) return;
@@ -1049,6 +1070,9 @@ export async function listTeamMemories(db: Database, actorId: string, orgId: str
 export async function makeTeamMemory(db: Database, actorId: string, orgId: string, itemId: string) {
   await requirePermission(db, actorId, orgId, "review_memory");
   const item = await loadItem(db, orgId, itemId);
+  // A personal agent's memory reaches the team only by its owner's hand (ADR 0283 §2): to anyone else it isn't there.
+  const of = item.agentId ? await getAgent(db, orgId, item.agentId) : null;
+  if (of && !readsAgentMemory(of, actorId)) throw new NotFoundError("Item not found");
   if (!item.agentId || item.status !== "active" || !(TEAM_KINDS as readonly string[]).includes(item.kind))
     throw new ValidationError("Only an agent's current fact, decision, preference or rule can become the team's");
   return db.transaction(async (tx) => {
