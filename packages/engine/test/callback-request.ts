@@ -4,7 +4,7 @@ import type { request as httpsRequest } from "node:https";
 /** A fresh TLS connection whose handshake can wait, and an observable request write. */
 export function callbackRequest(beforeSecure: () => Promise<unknown> = async () => {}) {
   const writes: unknown[] = [];
-  const request = ((_options, answer) => {
+  const request = ((_options: unknown, answer: (response: unknown) => void) => {
     const req = Object.assign(new EventEmitter(), {
       destroyed: false,
       end(body: unknown) {
@@ -17,7 +17,7 @@ export function callbackRequest(beforeSecure: () => Promise<unknown> = async () 
           destroy() {},
         });
         queueMicrotask(() => {
-          answer?.(res as never);
+          answer(res);
           res.emit("end");
           req.emit("close");
         });
@@ -38,7 +38,7 @@ export function callbackRequest(beforeSecure: () => Promise<unknown> = async () 
         (error) => req.destroy(error),
       );
     });
-    return req as never;
-  }) as typeof httpsRequest;
+    return req;
+  }) as unknown as typeof httpsRequest;
   return { request, writes };
 }
