@@ -787,7 +787,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
               ),
             )}
             {/* Someone else's personal connection: whose it is and Desligar, never its tools or level. */}
-            {takesOff
+            {reads.othersAccess
               ? theirs.map((c) => (
                   <GroupedRow
                     key={`theirs:${c.connectionId}`}

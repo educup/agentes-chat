@@ -1393,6 +1393,7 @@ export function mentionShownText<A extends { name: string }>(
   labelOf: (agent: A) => string,
 ): string {
   if (!hit?.agent) return text;
+  const live = "live" in hit && hit.live;
   const label = labelOf(hit.agent);
-  return !hit.live || label !== hit.agent.name ? `@${label}` : text;
+  return !live || label !== hit.agent.name ? `@${label}` : text;
 }

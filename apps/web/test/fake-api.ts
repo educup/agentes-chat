@@ -3418,11 +3418,11 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
             monthlyBudgetUsd: _m,
             defaultBudgetUsd: _db,
             ...shown
-          } = await full();
+          } = await full(a);
           return { ...shown, credentialId: null, lastActivityAt: lastActivityAt.slice(0, 10) };
         }
-        return full();
-        async function full() {
+        return full(a);
+        async function full(a: Agent) {
           return {
             ...rest,
             credentialId: a.hasCredential ? "cred-1" : null,
