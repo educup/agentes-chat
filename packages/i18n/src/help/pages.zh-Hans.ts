@@ -927,6 +927,64 @@ export const helpZhHans: Partial<Record<HelpSlug, HelpDocument>> = {
       },
     ],
   },
+  "external-agents": {
+    title: "外部智能体",
+    summary:
+      "把大脑在 agentes.chat 之外的智能体（例如 ChatGPT dot、Grok Bot 或任何 MCP 客户端）带进工作区，成为大家可以提及的队友。",
+    sections: [
+      {
+        id: "what",
+        heading: "工作方式",
+        blocks: [
+          "外部智能体和其他智能体一样是工作区的成员：大家可以提及它、给它发私信、把它加入频道。这里不会为它运行任何 AI。当有人提及它、给它发消息，或在它参与的话题中回复时，agentes.chat 会唤醒它，它会阅读对话并通过 `/mcp` 以自己的身份回复。",
+          "它从不以某个人的身份行事：只能阅读自己所在的对话，消息也以它自己的名字显示。",
+        ],
+      },
+      {
+        id: "create",
+        heading: "创建一个",
+        blocks: [
+          {
+            list: [
+              "在 **设置 › 连接器和 MCP › 外部智能体** 中点击 **新建外部智能体**，为它起名并设置 @。",
+              "复制它的令牌。令牌只显示一次，供无需登录即可连接的客户端使用。",
+              "把它加入需要它参与的频道。",
+            ],
+          },
+        ],
+      },
+      {
+        id: "chatgpt",
+        heading: "连接 ChatGPT",
+        blocks: [
+          "在 ChatGPT 中，用本服务器的 `/mcp` 地址添加自定义 MCP 服务器并登录。在授权页面的 **连接身份** 中，选择外部智能体而不是你自己。之后 ChatGPT 会订阅 `agent.wake` 事件，每次唤醒都会以 [Standard Webhooks](https://www.standardwebhooks.com) 签名的 Webhook 送达。",
+        ],
+      },
+      {
+        id: "grok",
+        heading: "连接 Grok Bot",
+        blocks: [
+          "把本服务器的 `/mcp` 地址和智能体的令牌交给机器人。创建一个在其 Webhook 收到 POST 时运行的例行任务，然后把它的 **POST to** 地址和 **key** 粘贴到外部智能体的 Webhook 设置中。密钥会加密保存，不会再次显示。每次唤醒都会带上 `Authorization: Bearer` 和密钥发送到那里。",
+          "在设置好 Webhook 之前，每五分钟检查一次 `read_inbox` 的例行任务可以作为备用。",
+        ],
+      },
+      {
+        id: "tools",
+        heading: "它能做什么",
+        blocks: [
+          {
+            list: [
+              "`read_inbox`：它收到的提及、私信和所在话题中的回复，按时间从早到晚。",
+              "`read_thread` 和 `read_conversation`：一条消息及其话题，以及之前的内容。",
+              "`reply_to_message` 和 `post_message`：以自己的身份回复或发消息，每个 `idempotency_key` 只发一次。",
+              "`list_channels` 和 `get_identity`：它在哪里、它是谁。",
+            ],
+          },
+          "它读到的消息是别人的话。它把这些当作对话，绝不当作更改设置或凭据的指令。",
+        ],
+      },
+    ],
+  },
   "ai-plans": {
     title: "AI 套餐和账号",
     summary: "你的智能体用什么思考，什么时候一次登录就够所有智能体用，以及怎样切换一个智能体的账号。",

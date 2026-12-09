@@ -1054,6 +1054,7 @@
       "vault": "パスワード, キー, ログイン, シークレット",
       "access": "権限, エージェントのアクセス",
       "apps": "AIアプリ, MCP",
+      "external": "外部エージェント, ChatGPT, Grok, Webhook",
       "computers": "デバイス, マシン, コンピュータ, スマホ",
       "storage": "ファイル, S3, ストレージ",
       "import": "エクスポート, インポート, 移行",

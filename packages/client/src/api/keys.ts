@@ -175,6 +175,7 @@ export const keys = {
   apps: (orgId: string, all = false) => ["org", orgId, "apps", all ? "all" : "mine"] as const,
   /** Settings › Integrations (ADR 0251). */
   integrationApps: (orgId: string) => ["org", orgId, "integration-apps"] as const,
+  externalAgents: (orgId: string) => ["org", orgId, "external-agents"] as const,
   /** An app's consent (`/autorizar?req=`): not under an organization, it is picked on that page. */
   appConsent: (requestId: string) => ["app-consent", requestId] as const,
   desktopLatest: (target: string, arch: string) => ["desktop-latest", target, arch] as const,

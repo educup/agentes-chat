@@ -273,12 +273,21 @@ export function workRefusalBeforePlan(
   return standing && waitsForPlan(standing) ? null : workRefusal(standing);
 }
 
-/** A workspace's standing, cached 5 s per process. An unknown id reads as active: what needs the row fails on its own. */
-export async function orgStanding(db: Executor, orgId: string): Promise<WorkspaceStanding> {
-  return (await caches.standing.getOrLoad(`${orgId}:`, async () => {
+/**
+ * A workspace's standing, cached 5 s per process (`fresh`: read now). An unknown id reads as active: what needs the
+ * row fails on its own.
+ */
+export async function orgStanding(
+  db: Executor,
+  orgId: string,
+  options: { fresh?: boolean } = {},
+): Promise<WorkspaceStanding> {
+  const load = async () => {
     const [row] = await db.select(STANDING_COLUMNS).from(organizations).where(eq(organizations.id, orgId));
     return row ?? ACTIVE;
-  })) as WorkspaceStanding;
+  };
+  if (options.fresh) return load();
+  return (await caches.standing.getOrLoad(`${orgId}:`, load)) as WorkspaceStanding;
 }
 
 /** The billing hold work is refused for here, or null: a workspace being deleted is closed for that, not for its plan. */
@@ -287,11 +296,19 @@ export async function billingHold(db: Executor, orgId: string): Promise<BillingH
   return !standing.deletionDueAt && isBillingHold(standing) ? (standing.reason as BillingHold) : null;
 }
 
-/** This agent's hold (its stored reason), or null while it isn't held: cached 5 s per process like the standing. */
-async function agentHold(db: Executor, orgId: string, agentId: string): Promise<{ reason: string | null } | null> {
+/**
+ * This agent's hold (its stored reason), or null while it isn't held: cached 5 s per process like the standing
+ * (`fresh`: read now).
+ */
+async function agentHold(
+  db: Executor,
+  orgId: string,
+  agentId: string,
+  fresh = false,
+): Promise<{ reason: string | null } | null> {
   // A shared browser profile's stream goes by "profile:<id>": no agent, so no hold of its own (and no row to ask for).
   if (profileIdOfKey(agentId)) return null;
-  return (await caches.standing.getOrLoad(`${orgId}:${agentId}`, async () => {
+  const load = async () => {
     // A computer knows a seat of the right hand (a person's, the shared one) by the seat's id (ADR 0175): its hold is
     // the right hand's.
     const seatOfIt = sql`${agents.builtin} = ${RIGHT_HAND} and exists (select 1 from ${rightHandSeats} s
@@ -301,18 +318,25 @@ async function agentHold(db: Executor, orgId: string, agentId: string): Promise<
       .from(agents)
       .where(and(eq(agents.orgId, orgId), sql`(${agents.id} = ${agentId}::uuid or (${seatOfIt}))`));
     return row?.heldAt ? { reason: row.reason } : null;
-  })) as { reason: string | null } | null;
+  };
+  if (fresh) return load();
+  return (await caches.standing.getOrLoad(`${orgId}:${agentId}`, load)) as { reason: string | null } | null;
 }
 
-/** Why work in this workspace (by this agent, when given) is refused now, or null while it may go on. */
+/**
+ * Why work in this workspace (by this agent, when given) is refused now, or null while it may go on. `fresh` reads
+ * both now, past the 5 s cache: for what must stop the moment a hold or a pause is set anywhere (a delivery to an
+ * outside address, ADR 0281).
+ */
 export async function standingRefusal(
   db: Executor,
   orgId: string,
   agentId?: string | null,
+  options: { fresh?: boolean } = {},
 ): Promise<OrgPausedError | OrgDeletingError | AgentHeldError | null> {
-  const refusal = workRefusal(await orgStanding(db, orgId));
+  const refusal = workRefusal(await orgStanding(db, orgId, options));
   if (refusal) return refusal;
-  const hold = agentId ? await agentHold(db, orgId, agentId) : null;
+  const hold = agentId ? await agentHold(db, orgId, agentId, options.fresh === true) : null;
   if (!hold) return null;
   return new AgentHeldError(cloudNotices ? agentHoldKind(hold.reason) : undefined);
 }

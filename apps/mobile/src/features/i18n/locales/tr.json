@@ -1132,6 +1132,7 @@
       "vault": "şifreler, anahtarlar, girişler, sırlar",
       "access": "izinler, ajan erişimi",
       "apps": "yapay zekâ uygulamaları, MCP",
+      "external": "harici ajanlar, ChatGPT, Grok, webhook",
       "computers": "cihazlar, makineler, bilgisayar, telefon",
       "storage": "dosyalar, S3, depolama",
       "import": "dışa aktar, içe aktar, taşı",

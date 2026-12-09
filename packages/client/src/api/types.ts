@@ -1137,6 +1137,11 @@ export interface Agent {
   brain?: AgentBrainLine;
   /** A built-in agent the product ships (ADR 0137): `right_hand`, the team's right hand. Null or absent for the others. */
   builtin?: "right_hand" | null;
+  /**
+   * An external agent (ADR 0281): its brain lives outside agentes.chat (a ChatGPT dot, a Grok Bot, any MCP client) and
+   * it is woken by its MCP event subscriptions or its outgoing webhook. Absent from older servers: false.
+   */
+  external?: boolean;
   /** Responde a (ADR 0148 addendum): the agent it reports to; null or absent = its owner, else its setor's lead. */
   reportsToAgentId?: string | null;
   /** No longer in the team (ADR 0082): only its name, role and look, from `FormerAgent`. */
@@ -9635,6 +9640,8 @@ export interface AppConsent {
     createdAt?: string;
     /** While it's being deleted, when it goes. Absent from older servers. */
     deletion?: { dueAt: string };
+    /** The external agents here the person manages (ADR 0281): the app may connect as one of them. Absent: none. */
+    externalAgents?: { id: string; name: string; handle: string }[];
   }[];
 }
 
@@ -9642,6 +9649,8 @@ export interface AppConsentDecision {
   decision: "allow" | "deny";
   orgId?: string;
   access?: AppAccess;
+  /** Connect as this external agent (ADR 0281), never as the person: at most `write`. */
+  agentId?: string;
 }
 
 export interface ConnectedApp {
@@ -10098,6 +10107,47 @@ export interface ComputerDeviceInput {
 export interface PhoneDeviceInput {
   name?: string;
   audience?: DeviceAudience;
+}
+
+/**
+ * An external agent (ADR 0281) as Settings › External agents shows it: how it connects (its own token, the apps
+ * connected as it, its MCP event subscriptions) and how its wakes leave (its outgoing webhook). Secrets never come back.
+ */
+export interface ExternalAgent {
+  agent: Pick<Agent, "id" | "name" | "handle"> & Partial<Agent>;
+  /** Its own `/mcp` token's last four characters; null: none. */
+  tokenHint: string | null;
+  tokenCreatedAt: string | null;
+  connections: { id: string; name: string; brand: string | null; connectedBy: string; lastUsedAt: string | null }[];
+  subscriptions: {
+    id: string;
+    name: string;
+    host: string;
+    expiresAt: string;
+    active: boolean;
+    verified: boolean;
+    lastDeliveryAt: string | null;
+    /** `connection_refused`, `timeout`, `tls_error`, `http_4xx`, `http_5xx` or `challenge_failed`. */
+    lastError: string | null;
+  }[];
+  webhook: { url: string; keyHint: string | null; lastAt: string | null; lastError: string | null } | null;
+  lastSeenAt: string | null;
+  lastWakeAt: string | null;
+  createdAt: string;
+}
+
+export interface ExternalAgentInput {
+  name: string;
+  handle: string;
+  role?: string;
+  webhookUrl?: string | null;
+  webhookKey?: string | null;
+}
+
+/** What shows once: its `/mcp` token (`agx_…`). */
+export interface ExternalAgentWithToken {
+  externalAgent: ExternalAgent;
+  token: string;
 }
 
 /** An integration app (ADR 0251) as Settings › Integrations lists it. Its token is never shown again. */

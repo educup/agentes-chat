@@ -54,6 +54,7 @@ import { databaseRoutes } from "./routes/app/databases";
 import { desktopRoutes } from "./routes/app/desktop";
 import { deviceWaitRoutes } from "./routes/app/device-waits";
 import { dmRoutes } from "./routes/app/dms";
+import { externalAgentRoutes } from "./routes/app/external-agents";
 import { feedbackRoutes, registerFeedbackFiles, registerFeedbackInbox } from "./routes/app/feedback";
 import { firstAgentRoutes } from "./routes/app/first-agents";
 import { gifKeyRoutes } from "./routes/app/gif-key";
@@ -311,6 +312,7 @@ export function createApp(options: AppOptions) {
     api.route("/app", webhookAdminRoutes(deps));
     // Integration apps (ADR 0251): Settings › Integrations, and their own public API.
     api.route("/app", integrationAppRoutes(deps));
+    api.route("/app", externalAgentRoutes(deps));
     registerIntegrationApi(api, deps);
     api.route("/app", githubAppRoutes(deps));
     registerOauthRoutes(api, deps, { version, fetchDocument: options.appsFetchDocument });

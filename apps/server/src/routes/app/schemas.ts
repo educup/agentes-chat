@@ -699,6 +699,10 @@ export const Agent = z
       description:
         "Whether `approvalsLevel` is the agent's own choice. False: it follows the workspace's (`approvalsLevel` in the workspace's settings) and changes with it.",
     }),
+    external: z.boolean().optional().openapi({
+      description:
+        "An external agent (ADR 0281): its brain lives outside agentes.chat (a ChatGPT dot, a Grok Bot, any MCP client), no model runs for it here, and it is woken by its MCP event subscriptions or its outgoing webhook. Absent (older servers): false.",
+    }),
     builtin: z.enum(["right_hand"]).nullable().openapi({
       description:
         "A built-in agent the product ships (ADR 0137): `right_hand`, the team's right hand, one per workspace, never archived, deleted or exported. Null for the agents people make.",

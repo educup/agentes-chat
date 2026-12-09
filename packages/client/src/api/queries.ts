@@ -167,6 +167,7 @@ import type {
   DmTarget,
   DriveFolder,
   EndpointModel,
+  ExternalAgentInput,
   FileConversation,
   FileConversationRef,
   FirstAgentStartInput,
@@ -10172,6 +10173,51 @@ export function useIntegrationAppActions(orgId: string) {
       ...silent,
     }),
     remove: useMutation({ mutationFn: (appId: string) => api.integrationApps.remove(orgId, appId), ...silent }),
+  };
+}
+
+/** Settings › External agents (ADR 0281): the ones the person manages, and the MCP address they connect to. */
+export const useExternalAgents = (orgId: string, enabled = true) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.externalAgents(orgId),
+    queryFn: () => api.externalAgents.list(orgId),
+    enabled,
+  });
+};
+
+/** Make an external agent, set its webhook, make or revoke its token, disconnect an app: the list and agents refresh. */
+export function useExternalAgentActions(orgId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  const done = () => {
+    void qc.invalidateQueries({ queryKey: keys.externalAgents(orgId) });
+    void qc.invalidateQueries({ queryKey: keys.agents(orgId) });
+  };
+  const silent = { meta: { silent: true }, onSuccess: done };
+  return {
+    create: useMutation({
+      mutationFn: (input: ExternalAgentInput) => api.externalAgents.create(orgId, input),
+      ...silent,
+    }),
+    setWebhook: useMutation({
+      mutationFn: (v: { agentId: string; webhookUrl: string | null; webhookKey?: string | null }) =>
+        api.externalAgents.setWebhook(orgId, v.agentId, {
+          webhookUrl: v.webhookUrl,
+          ...(v.webhookKey ? { webhookKey: v.webhookKey } : {}),
+        }),
+      ...silent,
+    }),
+    newToken: useMutation({ mutationFn: (agentId: string) => api.externalAgents.newToken(orgId, agentId), ...silent }),
+    revokeToken: useMutation({
+      mutationFn: (agentId: string) => api.externalAgents.revokeToken(orgId, agentId),
+      ...silent,
+    }),
+    disconnect: useMutation({
+      mutationFn: (v: { agentId: string; grantId: string }) =>
+        api.externalAgents.disconnect(orgId, v.agentId, v.grantId),
+      ...silent,
+    }),
   };
 }
 

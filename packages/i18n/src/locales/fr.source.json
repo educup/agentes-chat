@@ -46270,6 +46270,153 @@
   "connect.home": {
     "value": "Go to agentes"
   },
+  "externalAgents.server": {
+    "value": "Where they connect"
+  },
+  "externalAgents.serverHelp": {
+    "value": "Add this MCP address in the agent's app. It signs in as the agent, or uses the agent's token."
+  },
+  "externalAgents.serverCopied": {
+    "value": "Address copied"
+  },
+  "externalAgents.add": {
+    "value": "Add an external agent"
+  },
+  "externalAgents.emptyTitle": {
+    "value": "No external agents yet"
+  },
+  "externalAgents.empty": {
+    "value": "Bring a ChatGPT dot, a Grok Bot or any MCP client in as a teammate people mention and write to."
+  },
+  "externalAgents.help": {
+    "value": "How to connect ChatGPT or Grok"
+  },
+  "externalAgents.name": {
+    "value": "Name"
+  },
+  "externalAgents.handle": {
+    "value": "Handle"
+  },
+  "externalAgents.handleHelp": {
+    "value": "People mention it with @ and this handle."
+  },
+  "externalAgents.create": {
+    "value": "Add"
+  },
+  "externalAgents.save": {
+    "value": "Save"
+  },
+  "externalAgents.actions": {
+    "value": "Actions for {{name}}"
+  },
+  "externalAgents.webhook": {
+    "value": "Webhook"
+  },
+  "externalAgents.webhookOf": {
+    "value": "Webhook of {{name}}"
+  },
+  "externalAgents.webhookText": {
+    "value": "When someone mentions it, writes to it or replies in its thread, a small JSON goes to this address."
+  },
+  "externalAgents.webhookUrl": {
+    "value": "Webhook address"
+  },
+  "externalAgents.webhookUrlHelp": {
+    "value": "Where its wakes are sent, like a Grok Bot routine's POST to address. Empty: no webhook."
+  },
+  "externalAgents.webhookKey": {
+    "value": "Key"
+  },
+  "externalAgents.webhookKeyHelp": {
+    "value": "Sent as Authorization: Bearer. It is stored encrypted and never shown again."
+  },
+  "externalAgents.keyKept": {
+    "value": "A key ending in {{hint}} is kept. Leave empty to keep it."
+  },
+  "externalAgents.webhookRemove": {
+    "value": "Remove webhook"
+  },
+  "externalAgents.webhookSaved": {
+    "value": "Webhook saved"
+  },
+  "externalAgents.webhookRemoved": {
+    "value": "Webhook removed"
+  },
+  "externalAgents.newToken": {
+    "value": "New token"
+  },
+  "externalAgents.revoke": {
+    "value": "Revoke token"
+  },
+  "externalAgents.revoked": {
+    "value": "Token revoked"
+  },
+  "externalAgents.disconnect": {
+    "value": "Disconnect {{app}}"
+  },
+  "externalAgents.disconnectAction": {
+    "value": "Disconnect"
+  },
+  "externalAgents.disconnected": {
+    "value": "{{app}} disconnected"
+  },
+  "externalAgents.tokenTitle": {
+    "value": "Token of {{name}}"
+  },
+  "externalAgents.tokenUse": {
+    "value": "A client without sign-in sends it as Authorization: Bearer to the MCP address."
+  },
+  "externalAgents.confirm.newTokenTitle": {
+    "value": "Make a new token for {{name}}?"
+  },
+  "externalAgents.confirm.newTokenText": {
+    "value": "The current token stops working at once."
+  },
+  "externalAgents.confirm.revokeTitle": {
+    "value": "Revoke the token of {{name}}?"
+  },
+  "externalAgents.confirm.revokeText": {
+    "value": "Clients using it stop at once. Apps that signed in as the agent stay connected."
+  },
+  "externalAgents.confirm.disconnectTitle": {
+    "value": "Disconnect {{app}} from {{name}}?"
+  },
+  "externalAgents.confirm.disconnectText": {
+    "value": "It stops acting as the agent at once, and its wakes stop reaching it."
+  },
+  "externalAgents.reach.instant": {
+    "value": "Woken at once"
+  },
+  "externalAgents.reach.failing": {
+    "value": "Wakes failing"
+  },
+  "externalAgents.reach.none": {
+    "value": "No instant wakes: it reads its inbox"
+  },
+  "externalAgents.facts.connected": {
+    "value": "Connected through {{names}}"
+  },
+  "externalAgents.facts.token": {
+    "value": "Token ending in {{hint}}"
+  },
+  "externalAgents.facts.notConnected": {
+    "value": "Not connected yet"
+  },
+  "externalAgents.facts.events": {
+    "value": "Events to {{hosts}}"
+  },
+  "externalAgents.facts.webhook": {
+    "value": "Webhook to {{host}}"
+  },
+  "externalAgents.facts.failing": {
+    "value": "Last failure: {{why}}"
+  },
+  "externalAgents.facts.seen": {
+    "value": "Seen {{when}}"
+  },
+  "externalAgents.facts.woken": {
+    "value": "Woken {{when}}"
+  },
   "integrations.badge": {
     "value": "App"
   },
@@ -46896,6 +47043,21 @@
   },
   "apps.consent.reservedNameLoopback": {
     "value": "This name wasn't confirmed. Nothing proves this program is really {{name}}."
+  },
+  "apps.consent.as": {
+    "value": "Connect as"
+  },
+  "apps.consent.asHelp": {
+    "value": "An external agent you manage works through this app as itself, never as you."
+  },
+  "apps.consent.asMe": {
+    "value": "Me ({{name}})"
+  },
+  "apps.consent.asAgent": {
+    "value": "{{name}} (@{{handle}})"
+  },
+  "apps.consent.asAgentNote": {
+    "value": "The app reads and posts as {{name}}. People mention it, write to it and get its answers."
   },
   "apps.consent.signedInAs": {
     "value": "Signed in as {{name}} ({{email}})"
@@ -47749,6 +47911,9 @@
   "settings.section.integrations": {
     "value": "Integrations"
   },
+  "settings.section.external": {
+    "value": "External agents"
+  },
   "settings.section.apps": {
     "value": "AI apps"
   },
@@ -47832,6 +47997,9 @@
   },
   "settings.sectionText.integrations": {
     "value": "Apps that post in channels as themselves, like a support bot."
+  },
+  "settings.sectionText.external": {
+    "value": "Agents whose brain lives elsewhere, like a ChatGPT dot or a Grok Bot."
   },
   "settings.sectionText.apps": {
     "value": "Ask the agents for tasks from Claude, Cursor and other apps."

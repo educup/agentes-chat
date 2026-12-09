@@ -341,7 +341,14 @@ export async function createAgent(
    * `via`: the agent whose card it was created from (the audit's "via"). `asksAlways`: it asks a person before every
    * tool call, whoever creates it: asking more is never wider, so this needs no `manage_agents` (an import's own level).
    */
-  options: { remember?: boolean; via?: string; pubsub?: PubSub; asksAlways?: boolean } = {},
+  options: {
+    remember?: boolean;
+    via?: string;
+    pubsub?: PubSub;
+    asksAlways?: boolean;
+    /** An external agent (ADR 0281): its brain lives outside, so no model runs for it. Made by `createExternalAgent`. */
+    external?: boolean;
+  } = {},
 ): Promise<Agent> {
   const membership = await requirePermission(db, actorId, orgId, "create_agents");
   const { autonomy, audienceMode, audience, editors, appearance, setup, approvalsLevel, ...fields } = input;
@@ -417,6 +424,7 @@ export async function createAgent(
           setup: newSetup(setup?.role, setup),
           ...(autonomy ? { missionCommandApproval: autonomy } : {}),
           ...(mode ? { audienceMode: mode } : {}),
+          ...(options.external ? { external: true } : {}),
           // The moment of this insert, not its transaction's start (`now()`): agents made together (a template team)
           // keep the order they were made in, which the agents' list and every screen after it follow.
           createdAt: sql`clock_timestamp()`,
@@ -1049,6 +1057,8 @@ export const agentView = (a: Agent) => ({
   mediaReplies: a.mediaReplies,
   /** A built-in agent the product ships (ADR 0137): `right_hand`, the team's right hand. Null for the others. */
   builtin: a.builtin ?? null,
+  /** An external agent (ADR 0281): its brain lives outside agentes.chat and connects through `/mcp`. */
+  external: a.external,
   /** "Responde a" (ADR 0148 addendum): the agent it reports to; null = its owner, else its setor's lead. */
   reportsToAgentId: a.reportsToAgentId ?? null,
   /** Its setup checklist (ADR 0155 §2): the role it started from and the steps confirmed; null = none. */

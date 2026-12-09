@@ -36,6 +36,8 @@ export interface AppExtras {
   mcpConnect?: McpConnect;
   /** DNS for the SSRF guard on URLs people type (tests: fake). */
   resolveHost?: ResolveHost;
+  /** Where MCP event webhooks are verified and delivered (ADR 0281); tests inject a fake. Absent: `outboundFetch`. */
+  eventsFetch?: typeof fetch;
   /** Websites' icons (ADR 0278 §9): the engine's own; absent: one made for the routes. */
   siteIcons?: SiteIcons;
   /** Query embeddings for search (the Model Gateway's `embed`, which records usage). */

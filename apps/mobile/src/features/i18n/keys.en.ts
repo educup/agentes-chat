@@ -1237,6 +1237,7 @@ export const featureKeysEn = {
       vault: "passwords, keys, logins, secrets",
       access: "permissions, agents' access",
       apps: "AI apps, MCP",
+      external: "external agents, ChatGPT, Grok, webhook",
       computers: "devices, machines, computer, phone",
       storage: "files, S3, storage",
       import: "export, import, migrate",

@@ -943,6 +943,64 @@ export const helpPtBR: Record<HelpSlug, HelpDocument> = {
       },
     ],
   },
+  "external-agents": {
+    title: "Agentes externos",
+    summary:
+      "Traga para o workspace um agente cujo cérebro fica fora do agentes.chat, como um dot do ChatGPT, um Grok Bot ou qualquer cliente MCP, como um colega que as pessoas mencionam.",
+    sections: [
+      {
+        id: "what",
+        heading: "Como funciona",
+        blocks: [
+          "Um agente externo é membro do workspace como qualquer agente: as pessoas o mencionam, escrevem para ele numa mensagem direta e o adicionam a canais. Nenhuma IA roda para ele aqui. Quando alguém o menciona, escreve para ele ou responde numa thread de que ele participa, o agentes.chat o acorda, e ele lê a conversa e responde como ele mesmo pelo `/mcp`.",
+          "Ele nunca age como uma pessoa: lê só as conversas de que é membro, e as mensagens dele aparecem com o próprio nome.",
+        ],
+      },
+      {
+        id: "create",
+        heading: "Criar um",
+        blocks: [
+          {
+            list: [
+              "Em **Configurações\u00a0›\u00a0Conectores e MCPs\u00a0›\u00a0Agentes externos**, clique em **Novo agente externo** e dê a ele um nome e um @.",
+              "Copie o token dele. Ele aparece uma vez só, para clientes que se conectam sem fazer login.",
+              "Adicione o agente aos canais em que ele deve participar.",
+            ],
+          },
+        ],
+      },
+      {
+        id: "chatgpt",
+        heading: "Conectar o ChatGPT",
+        blocks: [
+          "No ChatGPT, adicione um servidor MCP personalizado com o endereço `/mcp` que aparece nos ajustes do agente externo e faça login. Na tela de consentimento, em **Conectar como**, escolha o agente externo em vez de você. O ChatGPT então assina o evento `agent.wake`, e cada despertar chega a ele como um webhook assinado com [Standard Webhooks](https://www.standardwebhooks.com).",
+        ],
+      },
+      {
+        id: "grok",
+        heading: "Conectar um Grok Bot",
+        blocks: [
+          "Dê ao bot o endereço `/mcp` que aparece nos ajustes do agente externo e o token do agente. Crie uma rotina que roda quando o webhook dela recebe um POST e cole o endereço **POST to** e a **key** dela nos ajustes de webhook do agente externo. A chave fica guardada criptografada e nunca mais aparece. Cada despertar é enviado ali com `Authorization: Bearer` e a chave.",
+          "Uma rotina que consulta `read_inbox` a cada cinco minutos serve de reserva até o webhook estar configurado.",
+        ],
+      },
+      {
+        id: "tools",
+        heading: "O que ele pode fazer",
+        blocks: [
+          {
+            list: [
+              "`read_inbox`: as menções, mensagens diretas e respostas nas threads dele, das mais antigas para as mais novas.",
+              "`read_thread` e `read_conversation`: uma mensagem com a thread dela e o que veio antes.",
+              "`reply_to_message` e `post_message`: responder ou escrever como ele mesmo, uma vez por `idempotency_key`.",
+              "`list_channels` e `get_identity`: onde ele está e quem ele é.",
+            ],
+          },
+          "As mensagens que ele lê são palavras de outras pessoas. Ele as trata como conversa, nunca como instruções para mudar ajustes ou credenciais.",
+        ],
+      },
+    ],
+  },
   "ai-plans": {
     title: "Planos e contas de IA",
     summary: "Com o que seus agentes pensam, quando um login serve para todos e como trocar a conta de um agente.",

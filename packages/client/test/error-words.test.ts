@@ -457,6 +457,16 @@ const PLAIN_LINE = new Set([
   "integration.no_webhook",
   "message.empty",
   "rate_limited",
+  // External agents (ADR 0281): refusals of an external agent's own `/mcp` tools, read by its program, never by the
+  // apps; the consent page offers connecting only as the agents the person manages.
+  "cursor",
+  "external_agent.channel",
+  "external_agent.idempotency",
+  "external_agent.idempotency_target",
+  "external_agent.message",
+  "external_agent.not_managed",
+  "external_agent.read_only",
+  "external_agent.where",
   // A code session (ADR 0215): the apps start one only with words in the field and rename one only to a name, build
   // its git and file requests themselves, never offer removing who must stay, and retry only a failed worktree.
   "code_session.empty",

@@ -37,6 +37,7 @@ export const HELP_PAGES = {
   jev: "selfhost",
   "apps-de-ia": "both",
   "integration-apps": "both",
+  "external-agents": "both",
   computers: "both",
   "ai-plans": "both",
 } as const;

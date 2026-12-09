@@ -880,6 +880,8 @@ export async function routeMessage(
         isNull(agents.archivedAt),
         // Held (`standing.ts`): the others answer instead.
         isNull(agents.operatorHoldAt),
+        // An external agent (ADR 0281) is woken by a mention, a DM or a reply in its thread, never picked.
+        eq(agents.external, false),
         // The channel's agents that reply by themselves, and for a person's message the right hand, which is in no
         // channel (ADR 0137 amendment of 2026-11-23).
         byAgent

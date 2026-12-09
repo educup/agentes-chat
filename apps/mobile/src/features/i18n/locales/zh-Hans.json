@@ -1054,6 +1054,7 @@
       "vault": "密码, 密钥, 登录, 机密",
       "access": "权限, 智能体访问",
       "apps": "AI 应用, MCP",
+      "external": "外部智能体, ChatGPT, Grok, Webhook",
       "computers": "设备, 机器, 电脑, 手机",
       "storage": "文件, S3, 存储",
       "import": "导出, 导入, 迁移",
