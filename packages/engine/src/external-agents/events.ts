@@ -610,6 +610,10 @@ export async function deliverWakeEvent(deps: EventDeps, subscriptionId: string, 
   const secrets = await secretsOf(deps, found);
   const sub = await admittedSubscription(deps, subscriptionId);
   if (!sub) return;
+  // The wake read again last: one sealed or moved meanwhile is the next try's, rebuilt (ADR 0283 §13).
+  const again = await wakeById(deps.db, wakeId);
+  if (!again || again.agentId !== found.agentId) return;
+  if (JSON.stringify(again.view) !== JSON.stringify(wake.view)) throw new Error("wake changed while delivering");
   // Refreshed with a new secret meanwhile: signed again on the next try, with both secrets of the rotation.
   if (sub.secretCiphertext !== found.secretCiphertext) throw new Error("subscription refreshed while delivering");
   const now = new Date();

@@ -385,6 +385,14 @@ export async function postAsExternalAgent(
   await consumePost(deps.rateLimiter, p.agentId);
   const conversationId = channelId;
   const posted = await deps.db.transaction(async (tx) => {
+    // The question it answers is held from here to the commit, as the expiry sweep holds it (ADR 0283 §13): a post that
+    // is being written is never expired under it, and one written after an expiry is late.
+    if (answering)
+      await tx
+        .select({ id: schema.agentConsultations.id })
+        .from(schema.agentConsultations)
+        .where(eq(schema.agentConsultations.id, answering.id))
+        .for("update");
     if (key) {
       // The key is claimed with the message, in one transaction: a call racing this one waits on the claim and, once
       // this commits, finds it taken and answers with this message. A claim past a day is taken again.

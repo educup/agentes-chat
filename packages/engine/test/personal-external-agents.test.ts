@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { createMemoryRateLimiter } from "@agenteschat/adapters";
-import { and, asc, eq, schema, sql } from "@agenteschat/db";
+import { and, asc, eq, inArray, isNotNull, schema, sql } from "@agenteschat/db";
 import type { ModelRequest } from "@agenteschat/providers";
 import { systemText } from "@agenteschat/providers";
 import {
@@ -13,6 +13,7 @@ import {
   clearCaches,
   consentView,
   consultationsIn,
+  createAgent,
   createExternalAgent,
   deliverExternalWebhook,
   drainOutbox,
@@ -21,11 +22,14 @@ import {
   type ExternalAgentPrincipal,
   eventDescriptors,
   expireConsultations,
+  externalOrigins,
   getExternalAgent,
   grantAgent,
   insertMessage,
   listExternalAgents,
+  type Message,
   markThreadConfidential,
+  openAgentDm,
   openDm,
   PERSONAL_LIMITS,
   personalOwnerActive,
@@ -42,6 +46,7 @@ import {
   updateExternalWebhook,
   wakeExternalInThread,
 } from "../src";
+import { settleReach } from "../src/reach";
 import { addMember, type Fixture, setup } from "./fixtures";
 
 /**
@@ -448,6 +453,16 @@ function adrBlocks(file: string, reason: string) {
   return { rollback: statements(rollback), restore: statements(restore) };
 }
 
+/** Phase 4's own pair of ADR 0283's rollback blocks: parking personal external agents' credentials, and back. */
+function parkingBlocks() {
+  const adr = readFileSync(new URL("../../../docs/adr/0283-personal-agents.md", import.meta.url), "utf8");
+  const blocks = [...adr.matchAll(/```sql\n([\s\S]*?)```/g)].map((m) => (m[1] ?? "").replace(/^ {2}/gm, ""));
+  const park = blocks.find((b) => b.includes("INSERT INTO personal_agent_parked_credentials"));
+  const restore = blocks.find((b) => b.includes("DELETE FROM personal_agent_parked_credentials;"));
+  if (!park || !restore) throw new Error("ADR 0283's parking blocks not found");
+  return { rollback: [park.trim().replace(/;$/, "")], restore: [restore.trim().replace(/;$/, "")] };
+}
+
 describe("a rollback past personal agents, and back (ADR 0283 §11)", () => {
   test("both blocks hold a personal external agent once and lift only their own holds, before or after 0281's", async () => {
     f = await setup();
@@ -520,7 +535,7 @@ describe("review fixes (ADR 0283 phase 4)", () => {
       agentId,
     });
     const [owners] = await f.db.insert(schema.appGrants).values(grantRow(bruno.id)).returning();
-    const personal = adrBlocks("0283-personal-agents.md", "rollback.personal_agent");
+    const personal = parkingBlocks();
     await runSql(personal.rollback);
     await runSql(personal.rollback);
     // The older server finds no row: nothing to rotate, re-point or authenticate with.
@@ -558,10 +573,18 @@ describe("review fixes (ADR 0283 phase 4)", () => {
     const blocks = [...adr.matchAll(/```sql\n([\s\S]*?)```/g)]
       .map((m) => (m[1] ?? "").replace(/\s+/g, " ").trim())
       .filter((b) => b.includes("rollback.personal_agent"));
+    const all = [...adr.matchAll(/```sql\n([\s\S]*?)```/g)].map((m) => (m[1] ?? "").replace(/\s+/g, " ").trim());
     expect(blocks).toContain(body("hold_personal_agents"));
     expect(blocks).toContain(body("release_personal_agents"));
+    expect(all).toContain(body("park_personal_external_agents"));
+    expect(all).toContain(body("restore_personal_external_agents"));
     expect(script).toContain("hold_personal_agents || return 1");
     expect(script).toContain("release_personal_agents || return 1");
+    // Phase 4's pair runs on its own capability, apart from the core's personal agents.
+    expect(script).toContain('_personal_external_agents$\' "$1"; then\n    park_personal_external_agents || return 1');
+    expect(script).toContain(
+      '_personal_external_agents$\' "$1"; then\n    restore_personal_external_agents || return 1',
+    );
   });
 
   test("a question from a conversation the external agent can't read never reaches it", async () => {
@@ -593,7 +616,8 @@ describe("review fixes (ADR 0283 phase 4)", () => {
       .from(schema.messages)
       .where(eq(schema.messages.id, row?.messageId as string));
     expect(
-      (question?.meta as { consultation?: { origin?: { channelId?: string } } } | undefined)?.consultation?.origin,
+      (question?.meta as { consultation?: { origins?: { channelId?: string }[] } } | undefined)?.consultation
+        ?.origins?.[0],
     ).toMatchObject({
       channelId: f.general.id,
     });
@@ -837,23 +861,37 @@ describe("review fixes, round 2 (ADR 0283 phase 4)", () => {
     );
   });
 
-  test("an answer posted in time counts even when the sweep closed the question first; one posted late is late", async () => {
+  test("an answer posted in time is the answer: the sweep waits for it and never turns it into a late one", async () => {
     f = await setup({ askAgent: true, reply: devAsks });
     const { principal, row } = await asked();
-    // The sweep defers to a queued answer: the post's own time decides.
     await postAsExternalAgent(traffic(), principal, { replyTo: row.messageId, text: "In time." });
+    // Past the deadline, before the answer's job ran: the sweep, on the row held, sees it queued and leaves it.
     expect(await expireConsultations({ db: f.db, pubsub: f.pubsub }, new Date(Date.now() + 16 * 60_000))).toBe(0);
-    // Even had the sweep won the race, the answer is not lost.
+    await drainOutbox(f.db, f.handlers);
+    expect((await consultations())[0]).toMatchObject({ status: "answered", answer: "In time.", closeReason: null });
+    // The asker never heard it expire.
+    const notices = await noticesIn(f.general.id);
+    expect(notices.some((n) => n.text.includes("didn't answer within"))).toBe(false);
+  });
+
+  test("the late window is the post's own time, not when its job runs", async () => {
+    f = await setup({ askAgent: true, reply: devAsks });
+    const { principal, row } = await asked();
+    // Expired 25 hours ago; the answer was posted 2 hours ago, inside its day; its job runs now, past that day.
     await f.db
       .update(schema.agentConsultations)
-      .set({ status: "expired", answeredAt: new Date() })
+      .set({ status: "expired", expiresAt: new Date(Date.now() - 25 * 3600_000) })
       .where(eq(schema.agentConsultations.id, row.id));
-    await drainOutbox(f.db, f.handlers);
-    expect((await consultations())[0]).toMatchObject({
-      status: "expired",
-      closeReason: "answered_late",
-      answer: "In time.",
+    const { message } = await postAsExternalAgent(traffic(), principal, {
+      replyTo: row.messageId,
+      text: "Late, but in its day.",
     });
+    await f.db
+      .update(schema.messages)
+      .set({ createdAt: new Date(Date.now() - 2 * 3600_000) })
+      .where(eq(schema.messages.id, message.id));
+    await drainOutbox(f.db, f.handlers);
+    expect((await consultations())[0]).toMatchObject({ closeReason: "answered_late", answer: "Late, but in its day." });
   });
 
   test("a post after the deadline is late even before the sweep runs", async () => {
@@ -892,7 +930,7 @@ describe("review fixes, round 2 (ADR 0283 phase 4)", () => {
       .insert(schema.appGrants)
       .values([grantRow("c1"), grantRow("c2")])
       .returning();
-    const personal = adrBlocks("0283-personal-agents.md", "rollback.personal_agent");
+    const personal = parkingBlocks();
     await runSql(personal.rollback);
     const parked = await f.db.select().from(schema.appGrants).where(eq(schema.appGrants.agentId, agentId));
     expect(parked.every((g) => g.revokedAt !== null && g.revokedBy === "rollback.personal_agent")).toBe(true);
@@ -980,5 +1018,218 @@ describe("deliveries of a personal external agent's wakes (ADR 0283 §10)", () =
     await deliverExternalWebhook(hook, agentId, wakeId as string);
     expect(hits).toHaveLength(1);
     expect(hits.every((h) => !h.body.includes("private plan") || h.url === "https://bot.example.com/hook")).toBe(true);
+  });
+});
+
+describe("a mention's note to an external agent (ADR 0283 §13)", () => {
+  test("a mention-made note reaches an external agent with no AI here; any other agent without one is still refused", async () => {
+    f = await setup();
+    const bruno = await member("bruno");
+    const { agentId: grok } = await workspaceExternal();
+    const infra = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Infra", handle: "infra", credentialId: f.credential.id },
+      { model: "claude-sonnet-5-5" },
+    );
+    // Neither answers Bruno, both take consultations: an agent's mention of them goes as a note.
+    await f.db
+      .update(schema.agents)
+      .set({ audienceMode: "people", audienceUserIds: [], audienceRoleIds: [], consultable: true })
+      .where(inArray(schema.agents.id, [grok, infra.id]));
+    clearCaches();
+    await post(bruno.id, "@dev hello");
+    await drainOutbox(f.db, f.handlers);
+    const [reply] = await f.db
+      .select()
+      .from(schema.messages)
+      .where(and(eq(schema.messages.authorAgentId, f.agent.id), isNotNull(schema.messages.agentRunId)));
+    // No AI in the workspace any more.
+    await f.db.update(schema.providerCredentials).set({ revokedAt: new Date() });
+    clearCaches();
+    const entries = await settleReach(
+      { db: f.db, pubsub: f.pubsub, gateway: f.gateway, machines: f.machineHub },
+      reply as Message,
+      { blocked: [grok, infra.id] },
+    );
+    const byAgent = new Map(entries.map((e) => [e.agentId, e]));
+    expect(byAgent.get(grok)?.consultationId).toBeString();
+    expect(byAgent.get(grok)?.noAi).toBeUndefined();
+    expect(byAgent.get(infra.id)?.noAi).toBe(true);
+    expect(byAgent.get(infra.id)?.consultationId).toBeUndefined();
+  });
+});
+
+describe("review fixes, round 3 (ADR 0283 phase 4)", () => {
+  /** A run of @dev answering two notes, one from #general and one from #finance, where @grok isn't. */
+  async function mixed() {
+    const { agentId: grok } = await workspaceExternal();
+    const [finance] = await f.db
+      .insert(schema.channels)
+      .values({ orgId: f.org.id, name: "finance", visibility: "private", kind: "channel" })
+      .returning();
+    await f.db.insert(schema.channelMembers).values([
+      { orgId: f.org.id, channelId: finance?.id as string, userId: f.owner.id },
+      { orgId: f.org.id, channelId: finance?.id as string, agentId: f.agent.id },
+    ]);
+    const [ops] = await f.db
+      .insert(schema.channels)
+      .values({ orgId: f.org.id, name: "ops", visibility: "private", kind: "channel" })
+      .returning();
+    await f.db.insert(schema.channelMembers).values([
+      { orgId: f.org.id, channelId: ops?.id as string, userId: f.owner.id },
+      { orgId: f.org.id, channelId: ops?.id as string, agentId: f.agent.id },
+    ]);
+    await post(f.owner.id, "@dev hello from general");
+    await post(f.owner.id, "@dev hello from finance", finance?.id);
+    // The run that answers both notes, in a third conversation of its own.
+    await post(f.owner.id, "@dev the run that answers both", ops?.id);
+    await drainOutbox(f.db, f.handlers);
+    const devRuns = await f.db
+      .select()
+      .from(schema.agentRuns)
+      .where(eq(schema.agentRuns.agentId, f.agent.id))
+      .orderBy(asc(schema.agentRuns.createdAt));
+    const fromGeneral = devRuns.find((r) => r.channelId === f.general.id) as typeof schema.agentRuns.$inferSelect;
+    const fromFinance = devRuns.find((r) => r.channelId === finance?.id) as typeof schema.agentRuns.$inferSelect;
+    const answering = devRuns.find((r) => r.channelId === ops?.id) as typeof schema.agentRuns.$inferSelect;
+    const dm = await openAgentDm(f.db, f.org.id, f.agent.id, grok);
+    for (const asker of [fromGeneral, fromFinance]) {
+      const note = await insertMessage(f.db, {
+        orgId: f.org.id,
+        channelId: dm.id,
+        author: { type: "agent", agentId: f.agent.id, runId: asker.id, hop: 1 },
+        body: "a note",
+      });
+      await f.db.insert(schema.agentConsultations).values({
+        orgId: f.org.id,
+        askerRunId: asker.id,
+        askerAgentId: f.agent.id,
+        targetAgentId: f.agent.id,
+        targetRunId: answering.id,
+        channelId: dm.id,
+        messageId: note.id,
+        waitId: `async:${Bun.randomUUIDv7()}`,
+        question: "a note",
+        chain: [],
+        kind: "note",
+        expiresAt: new Date(Date.now() + 600_000),
+      });
+    }
+    return { grok, answering, finance: finance as typeof schema.channels.$inferSelect, dm };
+  }
+
+  test("a run that mixes an allowed origin and a sealed one sends nothing to an external agent", async () => {
+    f = await setup();
+    const { grok, answering, finance } = await mixed();
+    const found = await externalOrigins(f.db, answering, grok);
+    expect(found.origins.map((o) => o.channelId).sort()).toEqual([f.general.id, finance.id].sort());
+    expect(found.readable).toBe(false);
+    // With access to both, it may.
+    await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: finance.id, agentId: grok });
+    expect((await externalOrigins(f.db, answering, grok)).readable).toBe(true);
+  });
+
+  test("a copy carrying two origins is read only while both are readable", async () => {
+    f = await setup();
+    const { grok, finance } = await mixed();
+    const out = await createExternalAgent(deps(), f.owner.id, f.org.id, { name: "Two", handle: "two" });
+    const principal = (await authenticateExternalAgent(f.db, `Bearer ${out.token}`)) as ExternalAgentPrincipal;
+    const two = out.externalAgent.agent.id;
+    await f.db.insert(schema.channelMembers).values([
+      { orgId: f.org.id, channelId: f.general.id, agentId: two },
+      { orgId: f.org.id, channelId: finance.id, agentId: two },
+    ]);
+    const dm = await openAgentDm(f.db, f.org.id, f.agent.id, two);
+    const [run] = await runsOf(f.agent.id);
+    const copy = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: dm.id,
+      author: { type: "agent", agentId: f.agent.id, runId: run?.id as string, hop: 1 },
+      body: "mixed words",
+      meta: {
+        consultation: {
+          id: Bun.randomUUIDv7(),
+          origins: [
+            { channelId: f.general.id, messageId: null },
+            { channelId: finance.id, messageId: null },
+          ],
+        },
+      },
+    });
+    const ids = async () =>
+      (await readExternalConversation(f.db, principal, { channelId: dm.id })).messages.map((m) => m.id);
+    expect(await ids()).toContain(copy.id);
+    await f.db
+      .delete(schema.channelMembers)
+      .where(and(eq(schema.channelMembers.channelId, finance.id), eq(schema.channelMembers.agentId, two)));
+    expect(await ids()).not.toContain(copy.id);
+    expect(grok).toBeString();
+  });
+
+  test("a webhook re-keyed while its wake was being prepared isn't sent the old way", async () => {
+    f = await setup();
+    const bruno = await member("bruno");
+    const { agentId } = await personalExternal(bruno.id);
+    await updateExternalWebhook(deps(), bruno.id, f.org.id, agentId, {
+      webhookUrl: "https://bot.example.com/hook",
+      webhookKey: "k-owner",
+    });
+    const dm = await openDm(f.db, bruno.id, f.org.id, { agentId });
+    const said = await post(bruno.id, "my plan", dm.id);
+    const [wakeId] = await f.db.transaction((tx) =>
+      recordWakes(tx, {
+        orgId: f.org.id,
+        agentId,
+        wakes: [{ messageId: said.id, channelId: dm.id, threadRootId: null, reason: "dm" }],
+        hop: 1,
+        stretchId: null,
+      }),
+    );
+    const hits: { url: string; body: string }[] = [];
+    const fetchFake = Object.assign(
+      async (input: string | URL | Request, init: RequestInit = {}) => {
+        hits.push({ url: String(input), body: String(init.body ?? "") });
+        return new Response("ok");
+      },
+      { preconnect: () => {} },
+    ) as typeof globalThis.fetch;
+    // The webhook moves while the old key is being opened.
+    const moving = {
+      id: f.keyWrapper.id,
+      wrap: (k: Uint8Array, aad: string) => f.keyWrapper.wrap(k, aad),
+      unwrap: async (w: string, aad: string) => {
+        await f.db
+          .update(schema.externalAgents)
+          .set({ webhookUrl: "https://elsewhere.example.com/hook" })
+          .where(eq(schema.externalAgents.agentId, agentId));
+        return f.keyWrapper.unwrap(w, aad);
+      },
+    };
+    await deliverExternalWebhook(
+      { db: f.db, keyWrappers: [moving], fetch: fetchFake, publicUrl: "https://chat.example.com" },
+      agentId,
+      wakeId as string,
+    );
+    expect(hits).toHaveLength(0);
+    // Sent as it is now, a personal agent's webhook carries ids only: no words, no names.
+    await updateExternalWebhook(deps(), bruno.id, f.org.id, agentId, {
+      webhookUrl: "https://bot.example.com/hook",
+      webhookKey: "k-owner",
+    });
+    await deliverExternalWebhook(
+      { db: f.db, keyWrappers: [f.keyWrapper], fetch: fetchFake, publicUrl: "https://chat.example.com" },
+      agentId,
+      wakeId as string,
+    );
+    expect(hits).toHaveLength(1);
+    const body = JSON.parse(hits[0]?.body ?? "{}") as { wake: Record<string, unknown>; agent: Record<string, unknown> };
+    expect(body.wake.message_id).toBe(said.id);
+    expect(body.wake.untrusted_snippet).toBeUndefined();
+    expect(JSON.stringify(body)).not.toContain("my plan");
+    // Ids only: no one's name, nor the agent's.
+    expect(body.wake.author).toEqual({ type: "person", id: bruno.id });
+    expect(body.agent.name).toBeUndefined();
   });
 });

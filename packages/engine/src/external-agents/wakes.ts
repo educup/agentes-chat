@@ -461,8 +461,10 @@ async function readableWakes(db: Executor, where: SQL) {
       conversation_kind: m.kind,
       conversation_name: m.kind === "dm" ? null : m.channelName,
       thread_root_id: m.threadRootId,
-      author:
-        m.authorType === "app"
+      // A sealed message's wake says neither who wrote it nor what (ADR 0281 §3, ADR 0283 §13).
+      author: confidential
+        ? { type: m.authorType, id: null, name: "" }
+        : m.authorType === "app"
           ? { type: "app", id: app?.id ?? null, name: app?.name ?? "" }
           : m.authorType === "person"
             ? { type: "person", id: m.authorUserId, name: m.userName ?? "" }

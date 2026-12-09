@@ -459,10 +459,11 @@ install_files() {
   files=$4
 }
 
-# Personal agents (ADR 0283 §11): an image that predates them reads one as an ordinary agent, a person's key as the
-# workspace's, and lets admins rotate a personal external agent's token or re-point its webhook. Before such an image
-# serves the database, they are held and their credentials and keys parked; an image that has them restores those.
-# The blocks are ADR 0283's, checked against it by packages/engine/test/personal-external-agents.test.ts.
+# Personal agents (ADR 0283 §11): an image that predates them reads one as an ordinary agent and a person's key as the
+# workspace's: before such an image serves the database they are held and those keys parked; an image that has them
+# restores both. Phase 4's personal external agents have their own capability (`_personal_external_agents`): before an
+# image without it serves the database, their credentials and connections are parked; one with it restores them, before
+# the holds lift. The blocks are ADR 0283's, checked against it by packages/engine/test/personal-external-agents.test.ts.
 hold_personal_agents() {
   psql_tx <<'SQL'
 DO $$
@@ -473,6 +474,36 @@ BEGIN
        SET operator_hold_at = now(), operator_hold_reason = 'rollback.personal_agent'
      WHERE scope = 'personal' AND operator_hold_at IS NULL;
   END IF;
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'provider_credentials'
+               AND column_name = 'owner_user_id') THEN
+    UPDATE provider_credentials
+       SET revoked_at = now(), options = options || '{"rollback":"personal_key"}'::jsonb
+     WHERE owner_user_id IS NOT NULL AND revoked_at IS NULL;
+  END IF;
+END $$;
+SQL
+}
+release_personal_agents() {
+  psql_tx <<'SQL'
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'provider_credentials'
+               AND column_name = 'owner_user_id') THEN
+    UPDATE provider_credentials
+       SET revoked_at = NULL, options = options - 'rollback'
+     WHERE owner_user_id IS NOT NULL AND options->>'rollback' = 'personal_key';
+  END IF;
+END $$;
+UPDATE agents SET operator_hold_at = NULL, operator_hold_reason = NULL
+ WHERE scope = 'personal' AND operator_hold_reason = 'rollback.personal_agent';
+SQL
+}
+park_personal_external_agents() {
+  psql_tx <<'SQL'
+DO $$
+BEGIN
   IF to_regclass('public.personal_agent_parked_credentials') IS NOT NULL THEN
     INSERT INTO personal_agent_parked_credentials (agent_id, org_id, external, grants)
     SELECT e.agent_id, e.org_id, to_jsonb(e),
@@ -487,17 +518,10 @@ BEGIN
       FROM personal_agent_parked_credentials p
      WHERE g.agent_id = p.agent_id AND g.revoked_at IS NULL;
   END IF;
-  IF EXISTS (SELECT 1 FROM information_schema.columns
-             WHERE table_schema = 'public' AND table_name = 'provider_credentials'
-               AND column_name = 'owner_user_id') THEN
-    UPDATE provider_credentials
-       SET revoked_at = now(), options = options || '{"rollback":"personal_key"}'::jsonb
-     WHERE owner_user_id IS NOT NULL AND revoked_at IS NULL;
-  END IF;
 END $$;
 SQL
 }
-release_personal_agents() {
+restore_personal_external_agents() {
   psql_tx <<'SQL'
 DO $$
 BEGIN
@@ -532,22 +556,16 @@ BEGIN
       FROM personal_agent_parked_credentials p JOIN agents a ON a.id = p.agent_id;
     DELETE FROM personal_agent_parked_credentials;
   END IF;
-  IF EXISTS (SELECT 1 FROM information_schema.columns
-             WHERE table_schema = 'public' AND table_name = 'provider_credentials'
-               AND column_name = 'owner_user_id') THEN
-    UPDATE provider_credentials
-       SET revoked_at = NULL, options = options - 'rollback'
-     WHERE owner_user_id IS NOT NULL AND options->>'rollback' = 'personal_key';
-  END IF;
 END $$;
-UPDATE agents SET operator_hold_at = NULL, operator_hold_reason = NULL
- WHERE scope = 'personal' AND operator_hold_reason = 'rollback.personal_agent';
 SQL
 }
 
 release_if_supported() {
   if grep -Eq ' [0-9]+_external_agents$' "$1"; then
     release_external_agents || return 1
+  fi
+  if grep -Eq ' [0-9]+_personal_external_agents$' "$1"; then
+    restore_personal_external_agents || return 1
   fi
   if grep -Eq ' [0-9]+_personal_agents$' "$1"; then
     release_personal_agents || return 1
@@ -556,6 +574,9 @@ release_if_supported() {
 hold_if_unsupported() {
   if ! grep -Eq ' [0-9]+_external_agents$' "$1"; then
     hold_external_agents || return 1
+  fi
+  if ! grep -Eq ' [0-9]+_personal_external_agents$' "$1"; then
+    park_personal_external_agents || return 1
   fi
   if ! grep -Eq ' [0-9]+_personal_agents$' "$1"; then
     hold_personal_agents || return 1

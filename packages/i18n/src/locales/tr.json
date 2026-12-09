@@ -17601,7 +17601,7 @@
       "dailyLimit": "Bugün {{limit}} kişisel ajan oluşturdun. Yarın tekrar dene.",
       "ownerOnly": "Kişisel ajan yalnızca sahibiyle konuşur ve onu yalnızca sahibi değiştirir.",
       "workspaceKey": "Kişisel ajan çalışma alanının API anahtarını kullanamaz.",
-      "externalLimit": "Zaten {{limit}} harici kişisel ajanın var. Başka bir tane eklemek için birini arşivle."
+      "externalLimit": "Zaten {{limit}} harici kişisel ajanın var."
     },
     "account": {
       "notRestorable": "Bu hesap artık geri yüklenemez.",
@@ -18804,11 +18804,9 @@
     "serverCopied": "Adres kopyalandı",
     "add": "Harici ajan ekle",
     "emptyTitle": "Henüz harici ajan yok",
-    "forLabel": "Kimin için",
     "forMe": "Benim için",
-    "forMeHelp": "Kişisel ajanın: onunla yalnızca sen konuşursun, token'ını ve bağlantılarını yalnızca sen görürsün.",
+    "forMeHelp": "Onunla yalnızca sen konuşur, token'ını yalnızca sen görürsün.",
     "forWorkspace": "Çalışma alanı için",
-    "forWorkspaceHelp": "Herkes için bir ekip arkadaşı, ajanları yöneten kişiler tarafından yönetilir.",
     "personal": "Kişisel",
     "empty": "Bir ChatGPT dot'unu, bir Grok Bot'u ya da herhangi bir MCP istemcisini, insanların andığı ve yazdığı bir takım arkadaşı olarak getir.",
     "help": "ChatGPT veya Grok nasıl bağlanır",
@@ -19119,13 +19117,12 @@
       "reservedName": "Bu ad doğrulanmadı. Yukarıdaki adresi kontrol edin.",
       "reservedNameLoopback": "Bu ad doğrulanmadı. Bu programın gerçekten {{name}} olduğunu kanıtlayan bir şey yok.",
       "as": "Şu olarak bağlan",
-      "asHelp": "Kişisel ajanın ya da yönettiğin harici bir ajan, bu uygulama üzerinden senin olarak değil kendisi olarak çalışır.",
+      "asHelp": "Yönettiğin bir harici ajan bu uygulama üzerinden kendisi olarak çalışır, asla sen olarak değil.",
       "asMe": "Ben ({{name}})",
       "asAgent": "{{name}} (@{{handle}})",
       "asAgentNote": "Uygulama {{name}} olarak okur ve gönderir. İnsanlar onu anar, ona yazar ve yanıtlarını alır.",
-      "asPersonal": "{{name}} (@{{handle}}), kişisel ajanın",
       "asNewPersonal": "+ Yeni kişisel ajan",
-      "asNewPersonalNote": "Senin için {{app}} adlı kişisel bir ajan oluşturulur ve uygulama onun olarak çalışır. Onunla yalnızca sen konuşursun.",
+      "asNewPersonalNote": "Senin için {{app}} adlı kişisel bir ajan oluşturulur.",
       "signedInAs": "{{name}} ({{email}}) olarak giriş yapıldı",
       "switchAccount": "Hesap değiştir",
       "workspace": "Çalışma alanı",
@@ -20311,7 +20308,7 @@
       "waitingProvider": "Yapay zekâ yanıt vermiyor · kendisi yeniden deneyecek",
       "waitingAgents": "İşin bir kısmını devretti ve yanıt bekliyor",
       "queued": "Sırada",
-      "waitingExternal": "Dışarıdan yanıtlar, bekleniyor",
+      "waitingExternal": "Dışarıdan yanıtlar",
       "answered": "Yazıyor, {{name}} yanıtladı",
       "done": "Yazıyor, {{name}} bitirdi",
       "notDone": "Yazıyor, {{name}} bitiremedi",
@@ -20371,7 +20368,7 @@
       "waitingProvider": "{{name}}: yapay zeka yanıt vermiyor · kendiliğinden yeniden dener",
       "waitingAgents": "{{name}} işin bir kısmını devretti ve yanıt bekliyor",
       "queued": "{{name}} sırada",
-      "waitingExternal": "{{name}} dışarıdan yanıtlar: bekleniyor"
+      "waitingExternal": "{{name}} dışarıdan yanıtlar"
     },
     "consultPair": {
       "took": "{{time}} sürdü",

@@ -228,18 +228,14 @@ function CreateDialog({ onClose, onMade }: { onClose: () => void; onMade: (out: 
           <DialogBody className="apps-token">
             {picks ? (
               <div className="apps-field" style={{ gap: 6 }}>
-                <span className="newag__label" id="external-for">
-                  {t("externalAgents.forLabel")}
-                </span>
                 <OptionList
-                  aria-labelledby="external-for"
+                  aria-label={t("externalAgents.add")}
                   value={scope}
                   onValueChange={setScope}
                   options={[
                     {
                       value: "workspace" as const,
                       title: t("externalAgents.forWorkspace"),
-                      description: t("externalAgents.forWorkspaceHelp"),
                     },
                     {
                       value: "personal" as const,

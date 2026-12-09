@@ -1,5 +1,5 @@
 {
-  "id": "8528a086-d243-40ee-8597-d86f85802fa4",
+  "id": "29cb72ee-3cf7-4851-8398-ac5843bf351d",
   "prevId": "5bc78dcc-44ad-4cdd-b61a-fbcc62ebe053",
   "version": "7",
   "dialect": "postgresql",
@@ -2284,6 +2284,12 @@
         "code_used_at": {
           "name": "code_used_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "grant_generation": {
+          "name": "grant_generation",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false
         },

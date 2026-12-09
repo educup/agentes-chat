@@ -17746,7 +17746,7 @@
       "dailyLimit": "Je hebt vandaag {{limit}} persoonlijke agents gemaakt. Probeer het morgen opnieuw.",
       "ownerOnly": "Een persoonlijke agent praat alleen met zijn eigenaar, en alleen die past hem aan.",
       "workspaceKey": "Een persoonlijke agent kan geen API-sleutel van de workspace gebruiken.",
-      "externalLimit": "Je hebt al {{limit}} externe persoonlijke agents. Archiveer er een om een nieuwe toe te voegen."
+      "externalLimit": "Je hebt al {{limit}} externe persoonlijke agents."
     },
     "account": {
       "notRestorable": "Dit account kan niet meer hersteld worden.",
@@ -18949,11 +18949,9 @@
     "serverCopied": "Adres gekopieerd",
     "add": "Externe agent toevoegen",
     "emptyTitle": "Nog geen externe agents",
-    "forLabel": "Voor",
     "forMe": "Voor mij",
-    "forMeHelp": "Je persoonlijke agent: alleen jij praat ermee, en alleen jij ziet zijn token en verbindingen.",
+    "forMeHelp": "Alleen jij praat ermee en ziet zijn token.",
     "forWorkspace": "Voor de workspace",
-    "forWorkspaceHelp": "Een teamgenoot voor iedereen, beheerd door wie agents beheert.",
     "personal": "Persoonlijk",
     "empty": "Haal een ChatGPT-dot, een Grok Bot of een MCP-client binnen als teamgenoot die mensen noemen en schrijven.",
     "help": "Zo verbind je ChatGPT of Grok",
@@ -19264,13 +19262,12 @@
       "reservedName": "Deze naam is niet bevestigd. Controleer het adres hierboven.",
       "reservedNameLoopback": "Deze naam is niet bevestigd. Niets bewijst dat dit programma echt {{name}} is.",
       "as": "Verbinden als",
-      "asHelp": "Je persoonlijke agent, of een externe agent die je beheert, werkt via deze app als zichzelf, nooit als jou.",
+      "asHelp": "Een externe agent die jij beheert werkt via deze app als zichzelf, nooit als jij.",
       "asMe": "Ik ({{name}})",
       "asAgent": "{{name}} (@{{handle}})",
       "asAgentNote": "De app leest en post als {{name}}. Mensen noemen hem, schrijven hem en krijgen zijn antwoorden.",
-      "asPersonal": "{{name}} (@{{handle}}), je persoonlijke agent",
       "asNewPersonal": "+ Nieuwe persoonlijke agent",
-      "asNewPersonalNote": "Er wordt een persoonlijke agent met de naam {{app}} voor je gemaakt, en de app werkt als die agent. Alleen jij praat ermee.",
+      "asNewPersonalNote": "Er wordt een persoonlijke agent met de naam {{app}} voor je gemaakt.",
       "signedInAs": "Ingelogd als {{name}} ({{email}})",
       "switchAccount": "Ander account",
       "workspace": "Werkruimte",
@@ -20457,7 +20454,7 @@
       "waitingProvider": "De AI antwoordt niet · probeert het zelf opnieuw",
       "waitingAgents": "Heeft een deel doorgegeven en wacht op antwoord",
       "queued": "Staat in de rij",
-      "waitingExternal": "Antwoordt van buitenaf, wacht erop",
+      "waitingExternal": "Antwoordt van buitenaf",
       "answered": "Schrijft, {{name}} heeft geantwoord",
       "done": "Schrijft, {{name}} is klaar",
       "notDone": "Schrijft, {{name}} is niet klaar gekomen",
@@ -20525,7 +20522,7 @@
       "waitingAgents": "{{name}} heeft een deel doorgegeven en wacht op antwoord",
       "waitingAgents_female": "{{name}} heeft een deel doorgegeven en wacht op antwoord",
       "queued": "{{name}} staat in de rij",
-      "waitingExternal": "{{name}} antwoordt van buitenaf: wacht erop"
+      "waitingExternal": "{{name}} antwoordt van buitenaf"
     },
     "consultPair": {
       "took": "duurde {{time}}",

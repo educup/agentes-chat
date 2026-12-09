@@ -442,6 +442,11 @@ export async function decideConsent(
         `app-connected:${grant.id}:${Date.now()}`,
       );
     }
+    // The code redeems only on this generation of the connection (`exchangeCode`).
+    await tx
+      .update(oauthAppRequests)
+      .set({ grantGeneration: grant.generation })
+      .where(eq(oauthAppRequests.id, requestId));
     return { grantId: grant.id, created };
   });
   return { redirectTo: back({ code }), ...result };
@@ -484,7 +489,7 @@ export type TokenResult =
       ok: true;
       body: { access_token: string; token_type: "Bearer"; expires_in: number; refresh_token: string; scope: string };
     }
-  | { ok: false; status: 400 | 401 | 429; error: string; description?: string; grantId?: string };
+  | { ok: false; status: 400 | 401 | 429 | 503; error: string; description?: string; grantId?: string };
 
 const tokenError = (error: string, description?: string, status: 400 | 401 = 400): TokenResult => ({
   ok: false,
@@ -562,6 +567,20 @@ async function revokeFamily(db: Executor, familyIds: string[]) {
  * The grant behind a token can still be used: not revoked, its person still in its workspace. Null: not now, and
  * nothing ends: its account is blocked or waits for its deletion, and comes back with its apps.
  */
+/**
+ * A connection a rollback parked (ADR 0283 §11: its agent's credentials wait out a server that predates personal
+ * agents): unavailable for now, never ended. Its tokens and codes are kept for when it comes back.
+ */
+export const PARKED_GRANT = "rollback.personal_agent";
+const parkedGrant = (grant: Pick<schema.AppGrant, "revokedAt" | "revokedBy">) =>
+  grant.revokedAt !== null && grant.revokedBy === PARKED_GRANT;
+const parkedError = (): TokenResult => ({
+  ok: false,
+  status: 503,
+  error: "temporarily_unavailable",
+  description: "This connection is unavailable for a moment. Try again later.",
+});
+
 async function grantUsable(db: Database, grant: schema.AppGrant) {
   if (grant.revokedAt) return false;
   const membership = await getMembership(db, grant.userId, grant.orgId);
@@ -630,7 +649,15 @@ export async function exchangeCode(deps: OauthDeps, form: Record<string, string 
         request.agentId ? eq(appGrants.agentId, request.agentId) : isNull(appGrants.agentId),
       ),
     );
+  // Parked by a rollback: try again later, the code still unused.
+  if (grant && parkedGrant(grant)) {
+    await db.update(oauthAppRequests).set({ codeUsedAt: null }).where(eq(oauthAppRequests.id, request.id));
+    return parkedError();
+  }
   if (!grant || !(await grantUsable(db, grant))) return tokenError("invalid_grant", "Authorize the app again");
+  // A code redeems only on the connection it was decided for, never on one made or changed since.
+  if (request.grantGeneration !== null && request.grantGeneration !== grant.generation)
+    return tokenError("invalid_grant", "Authorize the app again");
   const [client] = await db.select().from(oauthAppClients).where(eq(oauthAppClients.id, request.clientId));
   const cursor = client ? appIdentity(client, request.redirectUri).cursor : false;
   const body = await db.transaction((tx) =>
@@ -665,6 +692,8 @@ export async function refreshTokens(deps: OauthDeps, form: Record<string, string
   if (token.revokedAt) return tokenError("invalid_grant", "The token was revoked");
   if (token.expiresAt && token.expiresAt.getTime() <= Date.now())
     return tokenError("invalid_grant", "The token expired");
+  // Parked by a rollback: unavailable for now, its family kept for when it comes back.
+  if (parkedGrant(grant)) return parkedError();
   const usable = await grantUsable(db, grant);
   if (!usable) {
     if (usable === false) await revokeFamily(db, [token.familyId]);

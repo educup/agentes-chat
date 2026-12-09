@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { and, eq, schema } from "@agenteschat/db";
+import { readFileSync } from "node:fs";
+import { and, eq, schema, sql } from "@agenteschat/db";
 import { authorize, mcp, pkce, registerClient, requestIdOf, token } from "./ai-apps";
 import { browser, createTestServer, joinByInvitation, ORIGIN, seedOrg, signUp, type TestServer } from "./harness";
 
@@ -176,5 +177,96 @@ describe("the consent screen, for a member's own (ADR 0283 §10)", () => {
     expect(made).toHaveLength(0);
     const [request] = await t.db.select().from(schema.oauthAppRequests).where(eq(schema.oauthAppRequests.id, req));
     expect(request?.decidedAt).toBeNull();
+  });
+});
+
+/** Phase 4's parking pair of ADR 0283 §11, as written there. */
+function parkingSql() {
+  const adr = readFileSync(new URL("../../../docs/adr/0283-personal-agents.md", import.meta.url), "utf8");
+  const blocks = [...adr.matchAll(/```sql\n([\s\S]*?)```/g)].map((m) => (m[1] ?? "").replace(/^ {2}/gm, ""));
+  const park = blocks.find((b) => b.includes("INSERT INTO personal_agent_parked_credentials"));
+  const restore = blocks.find((b) => b.includes("DELETE FROM personal_agent_parked_credentials;"));
+  if (!park || !restore) throw new Error("ADR 0283's parking blocks not found");
+  return { park: park.trim().replace(/;$/, ""), restore: restore.trim().replace(/;$/, "") };
+}
+
+describe("a personal agent's connection while a rollback parks it (ADR 0283 §11)", () => {
+  test("a refresh and a code exchange in flight wait it out, and work again once it is back", async () => {
+    const { bia, orgId } = await setup();
+    const made = (await (await makeOne(bia, orgId, { name: "Dot", handle: "dot", scope: "personal" })).json()) as Made;
+    const agentId = made.externalAgent.agent.id;
+    const redirectUri = "https://chatgpt.com/connector_platform_oauth_redirect";
+    const reg = await registerClient(t, { client_name: "ChatGPT", redirect_uris: [redirectUri] });
+    const clientId = ((await reg.json()) as { client_id: string }).client_id;
+    const codeFor = async () => {
+      const { verifier, challenge } = pkce();
+      const { location } = await authorize(t, {
+        client_id: clientId,
+        redirect_uri: redirectUri,
+        response_type: "code",
+        code_challenge: challenge,
+        code_challenge_method: "S256",
+        state: "s",
+        resource: `${ORIGIN}/mcp`,
+      });
+      const decided = await bia(`/api/app/authorize/${requestIdOf(location)}/agent`, { json: { orgId, agentId } });
+      const code =
+        new URL(((await decided.json()) as { redirectTo: string }).redirectTo).searchParams.get("code") ?? "";
+      return { code, verifier };
+    };
+    const redeem = (c: { code: string; verifier: string }) =>
+      token(t, {
+        grant_type: "authorization_code",
+        code: c.code,
+        code_verifier: c.verifier,
+        client_id: clientId,
+        redirect_uri: redirectUri,
+      });
+    const first = await redeem(await codeFor());
+    expect(first.res.status).toBe(200);
+    const inFlight = await codeFor();
+    const { park, restore } = parkingSql();
+    await t.db.execute(sql.raw(park));
+    // Parked: unavailable for now, nothing ended.
+    const refreshed = await token(t, {
+      grant_type: "refresh_token",
+      refresh_token: String(first.json.refresh_token),
+      client_id: clientId,
+    });
+    expect(refreshed.res.status).toBe(503);
+    expect(refreshed.json.error).toBe("temporarily_unavailable");
+    const exchanged = await redeem(inFlight);
+    expect(exchanged.res.status).toBe(503);
+    const family = await t.db
+      .select({ revokedAt: schema.appTokens.revokedAt })
+      .from(schema.appTokens)
+      .innerJoin(schema.appGrants, eq(schema.appGrants.id, schema.appTokens.grantId))
+      .where(eq(schema.appGrants.agentId, agentId));
+    expect(family.length).toBeGreaterThan(0);
+    expect(family.every((row) => row.revokedAt === null)).toBe(true);
+    await t.db.execute(sql.raw(restore));
+    // Back: the same refresh token and the same code work.
+    const again = await token(t, {
+      grant_type: "refresh_token",
+      refresh_token: String(first.json.refresh_token),
+      client_id: clientId,
+    });
+    expect(again.res.status).toBe(200);
+    expect((await redeem(inFlight)).res.status).toBe(200);
+  });
+
+  test("a code redeems only on the connection it was decided for", async () => {
+    const { bia, orgId } = await setup();
+    const made = (await (await makeOne(bia, orgId, { name: "Dot", handle: "dot", scope: "personal" })).json()) as Made;
+    const agentId = made.externalAgent.agent.id;
+    const { req, exchange } = await consent(bia);
+    const decided = await bia(`/api/app/authorize/${req}/agent`, { json: { orgId, agentId } });
+    const redirectTo = ((await decided.json()) as { redirectTo: string }).redirectTo;
+    // The connection changes before the code is redeemed (disconnected and made again, a parked one ended).
+    await t.db
+      .update(schema.appGrants)
+      .set({ generation: sql`${schema.appGrants.generation} + 1` })
+      .where(eq(schema.appGrants.agentId, agentId));
+    expect(await exchange(redirectTo)).toBe("undefined");
   });
 });

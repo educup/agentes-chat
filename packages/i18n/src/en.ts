@@ -18691,7 +18691,7 @@ export const en = {
       /** `personal_agent.workspace_key`: a personal agent can't be pointed at one of the workspace's API keys. */
       workspaceKey: "A personal agent can't use one of the workspace's API keys.",
       /** `personal_agent.external_limit`: a person has as many external personal agents as allowed. */
-      externalLimit: "You already have {{limit}} external personal agents. Archive one to add another.",
+      externalLimit: "You already have {{limit}} external personal agents.",
     },
     account: {
       notRestorable: "This account can't be restored anymore.",
@@ -20060,11 +20060,9 @@ export const en = {
     add: "Add an external agent",
     emptyTitle: "No external agents yet",
     /** Who a new external agent is for (ADR 0283): the person's own, or the workspace's. */
-    forLabel: "For",
     forMe: "For me",
-    forMeHelp: "Your personal agent: only you talk to it, and only you see its token and connections.",
+    forMeHelp: "Only you talk to it and see its token.",
     forWorkspace: "For the workspace",
-    forWorkspaceHelp: "A teammate for everyone, managed by who manages agents.",
     /** The tag on a person's own personal external agent in the list. */
     personal: "Personal",
     empty: "Bring a ChatGPT dot, a Grok Bot or any MCP client in as a teammate people mention and write to.",
@@ -20392,16 +20390,13 @@ export const en = {
       reservedNameLoopback: "This name wasn't confirmed. Nothing proves this program is really {{name}}.",
       /** Connect the app as an external agent of the workspace (ADR 0281) instead of as the person. */
       as: "Connect as",
-      asHelp: "Your personal agent, or an external agent you manage, works through this app as itself, never as you.",
+      asHelp: "An external agent you manage works through this app as itself, never as you.",
       asMe: "Me ({{name}})",
       asAgent: "{{name}} (@{{handle}})",
       asAgentNote: "The app reads and posts as {{name}}. People mention it, write to it and get its answers.",
-      /** One of the person's own personal external agents (ADR 0283). */
-      asPersonal: "{{name}} (@{{handle}}), your personal agent",
       /** Makes a personal external agent named after the app and connects as it. */
       asNewPersonal: "+ New personal agent",
-      asNewPersonalNote:
-        "A personal agent named {{app}} is made for you, and the app works as it. Only you talk to it.",
+      asNewPersonalNote: "A personal agent named {{app}} is made for you.",
       signedInAs: "Signed in as {{name}} ({{email}})",
       switchAccount: "Switch account",
       workspace: "Workspace",
@@ -21682,7 +21677,7 @@ export const en = {
       waitingAgents: "Handed part of it on, waiting to hear back",
       queued: "In line",
       /** An external agent: its answer comes from outside. */
-      waitingExternal: "Answers from outside, waiting for it",
+      waitingExternal: "Answers from outside",
       /** Whoever asked writes now, under its own name: what the other agent did. */
       answered: "Writing, {{name}} answered",
       done: "Writing, {{name}} is done",
@@ -21765,7 +21760,7 @@ export const en = {
       waitingAgents: "{{name}} handed part of it on and is waiting to hear back",
       queued: "{{name}} is in line",
       /** The consulted agent is external (ADR 0283): its answer comes from outside, whenever it posts it. */
-      waitingExternal: "{{name}} answers from outside: waiting for it",
+      waitingExternal: "{{name}} answers from outside",
     },
     /**
      * The slim row before a reply whose agent asked others first ("Theo ⇄ Atlas · 2 min"): the short word after the

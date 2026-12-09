@@ -377,7 +377,7 @@ function ConsentForm({
                   { value: "me", label: t("apps.consent.asMe", { name: consent.account.name }) },
                   ...externals.map((a) => ({
                     value: a.id,
-                    label: t(a.personal ? "apps.consent.asPersonal" : "apps.consent.asAgent", {
+                    label: t("apps.consent.asAgent", {
                       name: a.name,
                       handle: a.handle,
                     }),

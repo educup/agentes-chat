@@ -79,7 +79,7 @@ describe("a member's own external agent (ADR 0283 §10)", () => {
     await click(section().getByRole("button", { name: "Adicionar agente externo" }));
     // No choice of whose it is: the dialog says it is theirs.
     expect(dialog().queryByText("Para o workspace")).toBeNull();
-    expect(screen().getByRole("dialog").textContent).toContain("Seu agente pessoal");
+    expect(screen().getByRole("dialog").textContent).toContain("Só você fala com ele");
     await act(async () => fireEvent.change(dialog().getByLabelText("Nome"), { target: { value: "Dot" } }));
     await click(dialog().getByRole("button", { name: "Adicionar" }));
     expect(state.calls.find((c) => c.method === "externalAgents.create")?.args[1]).toEqual({

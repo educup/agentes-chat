@@ -248,14 +248,14 @@ async function reachableAgent(ctx: ToolContext, input: unknown, ai?: AiCheck, pu
     .where(and(eq(agentRuns.id, ctx.runId), eq(agentRuns.orgId, ctx.orgId)));
   if (!run) return { refused: refuse("Only a run can ask another agent.") };
   // An external agent's words leave agentes.chat (ADR 0283 §13): only from a conversation it may read itself.
-  const origin = target.external ? await externalOrigin(db, run, target.id) : null;
-  if (origin && !origin.readable) return { refused: refuse(externalOriginRefusal(handle)) };
-  return { target, handle, run, hop: run.hop, origin: origin?.origin ?? null };
+  const found = target.external ? await externalOrigins(db, run, target.id) : null;
+  if (found && !found.readable) return { refused: refuse(externalOriginRefusal(handle)) };
+  return { target, handle, run, hop: run.hop, origins: found?.origins ?? null };
 }
 
 /**
  * Where what a run asks or hands on comes from, as every copy of it for an external agent carries it
- * (`meta.consultation.origin`, ADR 0283 §13): the conversation, and the message the asking chain started from, whose
+ * (`meta.consultation.origins`, ADR 0283 §13): the conversation, and the message the asking chain started from, whose
  * current thread and confidential mark are read again at every delivery and read (`originReadableSql`).
  */
 export interface ConsultationOrigin {
@@ -265,43 +265,71 @@ export interface ConsultationOrigin {
 }
 
 /**
- * The conversation and message a question or note from this run comes from: the run at the top of its chain of
- * questions and notes (a run answering another agent's), where that run's routine reports, else the run's own
- * conversation and the message it was started on; and whether the external agent `targetAgentId` may read there now
- * (`originReadableSql`). Its words go to that agent only when it may (ADR 0283 §13).
+ * Every conversation and message what a run asks or hands on may carry words from (ADR 0283 §13): all the chains of
+ * questions and notes it answers, up to where each started (a run that answers several, from several conversations,
+ * may mix them), each top run's routine report or its own conversation and the message it was started on; a run that
+ * answers none, its own. Whether the external agent `targetAgentId` may read every one of them now
+ * (`originReadableSql`): its words go to that agent only when it may read them all.
  */
-export async function externalOrigin(
+export async function externalOrigins(
   db: Executor,
   run: AgentRun,
   targetAgentId: string,
-): Promise<{ origin: ConsultationOrigin; readable: boolean }> {
-  let top = run;
-  for (let depth = 0; depth < MAX_HANDOFF_LINKS; depth++) {
-    const [row] = await db
-      .select({ askerRunId: agentConsultations.askerRunId })
-      .from(agentConsultations)
-      .where(and(eq(agentConsultations.orgId, run.orgId), eq(agentConsultations.targetRunId, top.id)))
-      .orderBy(desc(agentConsultations.createdAt))
-      .limit(1);
-    if (!row) break;
-    const [asker] = await db.select().from(agentRuns).where(eq(agentRuns.id, row.askerRunId));
-    if (!asker) break;
-    top = asker;
+): Promise<{ origins: ConsultationOrigin[]; readable: boolean }> {
+  const tops = new Map<string, AgentRun>();
+  const seen = new Set<string>();
+  let frontier: AgentRun[] = [run];
+  for (let depth = 0; depth <= MAX_HANDOFF_LINKS && frontier.length > 0; depth++) {
+    const next: AgentRun[] = [];
+    for (const current of frontier) {
+      if (seen.has(current.id)) continue;
+      seen.add(current.id);
+      const askers = await db
+        .selectDistinct({ askerRunId: agentConsultations.askerRunId })
+        .from(agentConsultations)
+        .where(and(eq(agentConsultations.orgId, run.orgId), eq(agentConsultations.targetRunId, current.id)));
+      if (askers.length === 0) {
+        tops.set(current.id, current);
+        continue;
+      }
+      const rows = await db
+        .select()
+        .from(agentRuns)
+        .where(
+          inArray(
+            agentRuns.id,
+            askers.map((a) => a.askerRunId),
+          ),
+        );
+      next.push(...rows);
+    }
+    frontier = next;
   }
-  const report = top.background ? (await routineBriefOfRun(db, top))?.deliverTo : undefined;
-  const origin: ConsultationOrigin = report
-    ? { channelId: report.channelId, messageId: report.threadId ?? null }
-    : { channelId: top.channelId, messageId: top.triggerMessageId };
-  const [row] = rowsOf<{ ok: boolean }>(
-    await db.execute(
-      sql`select ${originReadableSql(sql`${targetAgentId}::uuid`, {
-        orgId: sql`${run.orgId}::uuid`,
-        channelId: sql`${origin.channelId}::uuid`,
-        messageId: sql`${origin.messageId}::uuid`,
-      })} as ok`,
-    ),
-  );
-  return { origin, readable: row?.ok === true };
+  // Deeper than the chain limit: what is left counts as an origin of its own, never dropped.
+  for (const left of frontier) if (!seen.has(left.id)) tops.set(left.id, left);
+  const origins = new Map<string, ConsultationOrigin>();
+  for (const top of tops.values()) {
+    const report = top.background ? (await routineBriefOfRun(db, top))?.deliverTo : undefined;
+    const origin: ConsultationOrigin = report
+      ? { channelId: report.channelId, messageId: report.threadId ?? null }
+      : { channelId: top.channelId, messageId: top.triggerMessageId };
+    origins.set(`${origin.channelId}/${origin.messageId ?? ""}`, origin);
+  }
+  const list = [...origins.values()];
+  let readable = list.length > 0;
+  for (const origin of list) {
+    const [row] = rowsOf<{ ok: boolean }>(
+      await db.execute(
+        sql`select ${originReadableSql(sql`${targetAgentId}::uuid`, {
+          orgId: sql`${run.orgId}::uuid`,
+          channelId: sql`${origin.channelId}::uuid`,
+          messageId: sql`${origin.messageId}::uuid`,
+        })} as ok`,
+      ),
+    );
+    if (row?.ok !== true) readable = false;
+  }
+  return { origins: list, readable };
 }
 
 /** What a run reads when an external agent may not read where its words come from. */
@@ -384,7 +412,7 @@ export function createAskAgentToolSource(
           body: question,
           // Its source, for an external agent: every read of this copy checks it again (ADR 0283 §13).
           meta: {
-            consultation: { id: consultationId, ...(reached.origin ? { origin: reached.origin } : {}) },
+            consultation: { id: consultationId, ...(reached.origins ? { origins: reached.origins } : {}) },
             ...(relays ? { readOutside: true } : {}),
           },
         });
@@ -542,7 +570,7 @@ function createTellAgentTool(deps: { pubsub?: PubSub; ai?: AiCheck; judge?: Judg
         chain,
         deferStart: braked,
         headsUp,
-        ...(reached.origin ? { origin: reached.origin } : {}),
+        ...(reached.origins ? { origins: reached.origins } : {}),
       });
       if (!sent) {
         return {
@@ -699,20 +727,20 @@ export async function sendNote(
     deferStart?: boolean;
     /** News only: no run starts and nothing comes back; the agent reads it at its next turn for that person. */
     headsUp?: boolean;
-    /** Where it comes from, for an external agent (`externalOrigin`, already checked by the caller). */
-    origin?: ConsultationOrigin;
+    /** Where it comes from, for an external agent (`externalOrigins`, already checked by the caller). */
+    origins?: ConsultationOrigin[];
   },
 ) {
   const consultationId = Bun.randomUUIDv7();
   // An external agent's note leaves agentes.chat (ADR 0283 §13): only from a conversation it may read itself.
-  let origin = input.origin ?? null;
+  let origins = input.origins ?? null;
   const external = await isExternalAgent(db, input.orgId, input.targetAgentId);
-  if (external && !origin) {
+  if (external && !origins) {
     const [run] = await db.select().from(agentRuns).where(eq(agentRuns.id, input.runId));
-    const found = run ? await externalOrigin(db, run, input.targetAgentId) : null;
+    const found = run ? await externalOrigins(db, run, input.targetAgentId) : null;
     if (!found?.readable)
       throw new ForbiddenError("That agent can't read where this comes from", "external_agent.origin");
-    origin = found.origin;
+    origins = found.origins;
   }
   return db.transaction(async (tx) => {
     const channel = await openAgentDm(tx, input.orgId, input.agentId, input.targetAgentId);
@@ -731,7 +759,7 @@ export async function sendNote(
           ...(input.headsUp ? { headsUp: true } : {}),
         },
         // Its source, for an external agent, on every copy, the one a run already at work takes too (ADR 0283 §13).
-        consultation: { id: consultationId, ...(external && origin ? { origin } : {}) },
+        consultation: { id: consultationId, ...(external && origins ? { origins } : {}) },
         ...(relays ? { readOutside: true } : {}),
       },
     });
@@ -2268,7 +2296,8 @@ export async function settleExternalAnswer(
   const now = (await load()) ?? row;
   if (now.status !== "open" && now.status !== "expired") return null;
   if (now.kind === "note" && !onTime) return null;
-  if (now.expiresAt.getTime() < Date.now() - EXTERNAL_LATE_ANSWER_MS) return null;
+  // The late window by the post's own time too, never by when this job ran.
+  if (post.createdAt.getTime() > now.expiresAt.getTime() + EXTERNAL_LATE_ANSWER_MS) return null;
   return answerLate(deps, now, answer);
 }
 
@@ -3142,11 +3171,21 @@ export async function expireConsultations(deps: Deps, now = new Date()) {
     // hangs it. Its 15 minutes (a question) or 24 hours (a note) are its deadline, whatever its hand-off run did.
     if (external) {
       if (row.expiresAt >= now) continue;
-      // A post that answers it is being settled (`external_agent.answer`): its own time decides, not this sweep.
-      if (await answerQueued(deps.db, row)) continue;
-      const c = row.answer
-        ? await closeConsultation(deps, row, "answered", row.answer)
-        : await closeConsultation(deps, row, "expired", null);
+      // Decided on the row held, as a post that answers it holds it until it commits (`postAsExternalAgent`): a post
+      // being written finishes first and its queued answer (`external_agent.answer`) is seen here, so its own time
+      // decides, never this sweep; a post after this expiry is a late answer.
+      const c = await deps.db.transaction(async (tx) => {
+        const [held] = await tx
+          .select()
+          .from(agentConsultations)
+          .where(and(eq(agentConsultations.id, row.id), eq(agentConsultations.status, "open")))
+          .for("update");
+        if (!held || (await answerQueued(tx, held))) return null;
+        const inTx = { ...deps, db: tx as unknown as Database };
+        return held.answer
+          ? closeConsultation(inTx, held, "answered", held.answer)
+          : closeConsultation(inTx, held, "expired", null);
+      });
       if (c) closed++;
       continue;
     }

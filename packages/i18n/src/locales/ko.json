@@ -17023,7 +17023,7 @@
       "dailyLimit": "오늘 개인 에이전트를 {{limit}}개 만들었어요. 내일 다시 시도하세요.",
       "ownerOnly": "개인 에이전트는 주인하고만 대화하며, 주인만 바꿀 수 있어요.",
       "workspaceKey": "개인 에이전트는 워크스페이스의 API 키를 쓸 수 없어요.",
-      "externalLimit": "외부 개인 에이전트가 이미 {{limit}}개 있습니다. 하나를 보관해야 추가할 수 있습니다."
+      "externalLimit": "외부 개인 에이전트가 이미 {{limit}}개 있습니다."
     },
     "account": {
       "notRestorable": "이 계정은 더 이상 복원할 수 없어요.",
@@ -18207,11 +18207,9 @@
     "serverCopied": "주소를 복사했습니다",
     "add": "외부 에이전트 추가",
     "emptyTitle": "아직 외부 에이전트가 없습니다",
-    "forLabel": "대상",
     "forMe": "나만",
-    "forMeHelp": "내 개인 에이전트: 나만 대화하고, 토큰과 연결도 나만 봅니다.",
+    "forMeHelp": "나만 대화하고 토큰을 볼 수 있습니다.",
     "forWorkspace": "워크스페이스용",
-    "forWorkspaceHelp": "모두를 위한 팀원으로, 에이전트를 관리하는 사람이 관리합니다.",
     "personal": "개인",
     "empty": "ChatGPT 닷, Grok Bot 또는 어떤 MCP 클라이언트든 사람들이 멘션하고 메시지를 보내는 팀원으로 데려오세요.",
     "help": "ChatGPT나 Grok 연결 방법",
@@ -18516,13 +18514,12 @@
       "reservedName": "이 이름은 확인되지 않았어요. 위의 주소를 확인하세요.",
       "reservedNameLoopback": "이 이름은 확인되지 않았어요. 이 프로그램이 정말 {{name}}인지 증명할 수 없어요.",
       "as": "연결 주체",
-      "asHelp": "내 개인 에이전트나 내가 관리하는 외부 에이전트가 내가 아닌 자기 자신으로 이 앱을 통해 일합니다.",
+      "asHelp": "관리하는 외부 에이전트가 당신이 아닌 에이전트 자신으로 이 앱을 통해 일합니다.",
       "asMe": "나 ({{name}})",
       "asAgent": "{{name}} (@{{handle}})",
       "asAgentNote": "앱은 {{name}}(으)로 읽고 게시합니다. 사람들이 멘션하고 메시지를 보내면 답을 받습니다.",
-      "asPersonal": "{{name}} (@{{handle}}), 내 개인 에이전트",
       "asNewPersonal": "+ 새 개인 에이전트",
-      "asNewPersonalNote": "{{app}}이라는 개인 에이전트가 만들어지고, 앱은 그 에이전트로 일합니다. 나만 대화할 수 있습니다.",
+      "asNewPersonalNote": "{{app}}이라는 개인 에이전트가 만들어집니다.",
       "signedInAs": "{{name}}({{email}})(으)로 로그인됨",
       "switchAccount": "계정 전환",
       "workspace": "워크스페이스",
@@ -19690,7 +19687,7 @@
       "waitingProvider": "AI가 응답하지 않아요 · 알아서 다시 시도해요",
       "waitingAgents": "일부를 넘기고 결과를 기다리는 중",
       "queued": "차례를 기다리는 중",
-      "waitingExternal": "외부에서 답변, 기다리는 중",
+      "waitingExternal": "외부에서 답변",
       "answered": "작성 중, {{name}}이(가) 답했어요",
       "done": "작성 중, {{name}}이(가) 끝냈어요",
       "notDone": "작성 중, {{name}}이(가) 끝내지 못했어요",
@@ -19750,7 +19747,7 @@
       "waitingProvider": "{{name}}: AI가 응답하지 않아요 · 자동으로 다시 시도해요",
       "waitingAgents": "{{name}}이(가) 일부를 넘기고 결과를 기다리는 중",
       "queued": "{{name}}이(가) 차례를 기다리는 중",
-      "waitingExternal": "{{name}}은 외부에서 답합니다: 기다리는 중"
+      "waitingExternal": "{{name}}은 외부에서 답합니다"
     },
     "consultPair": {
       "took": "{{time}} 걸렸어요",

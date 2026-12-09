@@ -37,16 +37,19 @@ export const originReadableSql = (agentId: SQL, origin: { orgId: SQL; channelId:
         and not ${confidentialThreadSql(origin.orgId, sql`coalesce(om.thread_id, om.id)`)})))`;
 
 /**
- * A message the agent reads only while the conversation it came from allows it (ADR 0283 §13): every copy another agent
- * made for it (`meta.consultation`, a question, a note or a mention's note) carries its source (`meta.consultation
- * .origin`), and is readable only while `originReadableSql` holds for it. One marked as a consultation without a source
- * is never read (fail closed). Any other message: true.
+ * A message the agent reads only while every conversation it may carry words from allows it (ADR 0283 §13): each copy
+ * another agent made for it (`meta.consultation`, a question, a note or a mention's note) carries all its sources
+ * (`meta.consultation.origins`: the chains its sending run answered, each with where it started), and is readable only
+ * while `originReadableSql` holds for every one. One marked as a consultation without sources is never read (fail
+ * closed). Any other message: true.
  */
 export const consultationMessageReadableSql = (agentId: SQL, message: { orgId: SQL; meta: SQL }): SQL<boolean> =>
   sql<boolean>`(not (${message.meta} ? 'consultation') or (
-    (${message.meta} -> 'consultation') ? 'origin'
-    and ${originReadableSql(agentId, {
-      orgId: message.orgId,
-      channelId: sql`nullif(${message.meta} -> 'consultation' -> 'origin' ->> 'channelId', '')::uuid`,
-      messageId: sql`nullif(${message.meta} -> 'consultation' -> 'origin' ->> 'messageId', '')::uuid`,
-    })}))`;
+    jsonb_typeof(${message.meta} -> 'consultation' -> 'origins') = 'array'
+    and jsonb_array_length(${message.meta} -> 'consultation' -> 'origins') > 0
+    and not exists (select 1 from jsonb_array_elements(${message.meta} -> 'consultation' -> 'origins') xo
+      where not ${originReadableSql(agentId, {
+        orgId: message.orgId,
+        channelId: sql`nullif(xo ->> 'channelId', '')::uuid`,
+        messageId: sql`nullif(xo ->> 'messageId', '')::uuid`,
+      })})))`;

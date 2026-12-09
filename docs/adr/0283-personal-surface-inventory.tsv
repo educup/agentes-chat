@@ -27,7 +27,7 @@ background-delivery	context.reflect	personal-safe	guard:publishListChanged	publi
 background-delivery	device.wait_expired	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
 background-delivery	email.send	not-personal-reachable	source:4b7efbbec62c	Delivers previously queued mail to its recorded recipient.
 background-delivery	external_agent.webhook	personal-safe	test:personal-external-deliveries	A personal external agent's wakes leave only while its owner is a member and never from a confidential thread.
-background-delivery	external_agent.answer	personal-safe	test:external-consultation-answers	An external agent's answer settles only the consultation it names (or the single open one), and its notice goes only to the asking run's conversation.
+background-delivery	external_agent.answer	personal-safe	test:external-consultation-answers,external-consultation-expiry	An external agent's answer settles only the consultation it names (or the single open one), and its notice goes only to the asking run's conversation.
 background-delivery	feedback.file.purge	not-personal-reachable	source:deb36d6b6cde	Purges an expired feedback file.
 background-delivery	feedback.send	not-personal-reachable	source:66790ea5d98b	Delivers a feedback submission sent by the person.
 background-delivery	first_delivery.check	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
@@ -350,8 +350,8 @@ event-publisher	packages/engine/src/connectors/native/threads.ts#createPost/publ
 event-publisher	packages/engine/src/connectors/native/threads.ts#createPost/publish(dynamic):2	personal-safe	guard:publish	Uses the named recipient or typed state notification publisher.
 event-publisher	packages/engine/src/connectors/native/threads.ts#createPost/publish(dynamic):3	personal-safe	guard:publish	Uses the named recipient or typed state notification publisher.
 event-publisher	packages/engine/src/consultations.ts#announceConsultationChange/publishChannelEvent(agent.consultation):1	personal-safe	test:live-work-details	The tested output boundary applies the owner and other-viewer privacy rules.
-event-publisher	packages/engine/src/consultations.ts#answerLate/publishChannelEvent(agent.consulted):1	personal-safe	test:external-consultation-answers,live-work-details	A late answer's consulted event names only the asking run, in its own conversation.
-event-publisher	packages/engine/src/consultations.ts#answerLate/publishDelivery(dynamic):1	personal-safe	test:external-consultation-answers	The late consult_reply notice goes only to the asking run's own conversation.
+event-publisher	packages/engine/src/consultations.ts#answerLate/publishChannelEvent(agent.consulted):1	personal-safe	test:external-consultation-answers,external-consultation-expiry,live-work-details	A late answer's consulted event names only the asking run, in its own conversation.
+event-publisher	packages/engine/src/consultations.ts#answerLate/publishDelivery(dynamic):1	personal-safe	test:external-consultation-answers,external-consultation-expiry	The late consult_reply notice goes only to the asking run's own conversation.
 event-publisher	packages/engine/src/consultations.ts#closeConsultation/publishChannelEvent(agent.consulted):1	personal-safe	test:live-work-details	The tested output boundary applies the owner and other-viewer privacy rules.
 event-publisher	packages/engine/src/consultations.ts#closeConsultation/publishDelivery(dynamic):1	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
 event-publisher	packages/engine/src/consultations.ts#closeConsultation/publishDelivery(dynamic):2	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
@@ -2456,7 +2456,7 @@ route	POST /api/machines/device/token	not-personal-reachable	source:74ca1af797ea
 route	POST /api/machines/host/sync	personal-safe	guard:safeEqual	safeEqual is called on this path.
 route	POST /api/oauth/register	not-personal-reachable	source:97c5389d410a	Installation, account or integration protocol endpoint. Content-bearing operations are inventoried at their dispatch boundary.
 route	POST /api/oauth/revoke	not-personal-reachable	source:d8258f867be5	Installation, account or integration protocol endpoint. Content-bearing operations are inventoried at their dispatch boundary.
-route	POST /api/oauth/token	personal-safe	guard:getMembership	getMembership is called on this path.
+route	POST /api/oauth/token	personal-safe	test:personal-external-oauth-parking	Token exchange and refresh check the person's membership; a connection a rollback parked is unavailable for now (503), its tokens and codes kept, and a code redeems only on the generation it was decided for.
 route	POST /api/plugins/token	personal-safe	guard:standingRefusal	standingRefusal is called on this path.
 route	POST /api/v1/messages	personal-safe	test:integration-messages	Polling, posting and webhook regression checks the shared reply and private-card boundary.
 route	POST /api/webhooks/{provider}/{endpointId}	personal-safe	guard:maySql	maySql is called on this path.

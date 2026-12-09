@@ -72,6 +72,20 @@ const behaviors: Record<string, Behavior> = {
       surface === "mcp" && /^external-agent\.(read_inbox|read_thread|read_conversation)$/.test(entry),
     boundary: () => "consultationMessageReadableSql",
   },
+  "personal-external-oauth-parking": {
+    file: externalServer,
+    title: "a refresh and a code exchange in flight wait it out, and work again once it is back",
+    covers: ({ surface, entry }) => surface === "route" && entry === "POST /api/oauth/token",
+    boundary: () => "parkedGrant",
+  },
+  "external-consultation-expiry": {
+    file: external,
+    title: "an answer posted in time is the answer: the sweep waits for it and never turns it into a late one",
+    covers: ({ surface, entry }) =>
+      (surface === "background-delivery" && entry === "external_agent.answer") ||
+      (surface === "event-publisher" && entry.startsWith("packages/engine/src/consultations.ts#answerLate/")),
+    boundary: () => "deliverNoticeToRun",
+  },
   "external-consultation-answers": {
     file: external,
     title: "an explicit reply answers exactly the question it names; a plain post only the one open question",

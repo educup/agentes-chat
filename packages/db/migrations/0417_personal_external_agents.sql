@@ -1,5 +1,5 @@
--- ADR 0283 §11: a personal external agent's credentials, parked by the deploy while a server that predates personal
--- agents serves this database, and restored after.
+-- ADR 0283 §11: a personal external agent's credentials, parked by the deploy while a server without phase 4 serves
+-- this database, and restored after.
 CREATE TABLE "personal_agent_parked_credentials" (
 	"agent_id" uuid PRIMARY KEY NOT NULL,
 	"org_id" uuid NOT NULL,
@@ -8,6 +8,8 @@ CREATE TABLE "personal_agent_parked_credentials" (
 	"parked_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
+-- ADR 0283 §11: a code redeems only on the generation of the connection it was decided for.
+ALTER TABLE "oauth_app_requests" ADD COLUMN "grant_generation" integer;--> statement-breakpoint
 -- ADR 0283 §13: a wake for another agent's question (`consultation`) or hand-off (`note`).
 -- NOT VALID: every row before this holds the old rule, which the new one only widens, so the table isn't scanned under
 -- an exclusive lock. New rows are checked.

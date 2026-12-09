@@ -102,7 +102,7 @@ const oauthDeps = (deps: AppDeps, options: AppsRouteOptions): OauthDeps => ({
 
 const noStore = { "cache-control": "no-store", pragma: "no-cache" };
 
-const oauthError = (c: Context, status: 400 | 401 | 413 | 415 | 429 | 500, error: string, description?: string) =>
+const oauthError = (c: Context, status: 400 | 401 | 413 | 415 | 429 | 500 | 503, error: string, description?: string) =>
   c.json({ error, ...(description ? { error_description: description } : {}) }, status, noStore);
 
 /** The discovery documents and the MCP endpoint, on the root app (before the web app's fallback). */
@@ -453,7 +453,8 @@ export function registerOauthRoutes(api: OpenAPIHono, deps: AppDeps, options: Ap
           ? await refreshTokens(oauthDeps(deps, options), form)
           : ({ ok: false, status: 400, error: "unsupported_grant_type", description: undefined } as const);
     if (result.ok) return c.json(result.body, 200, noStore);
-    if (result.status !== 429) {
+    // A connection parked by a rollback (503) is no failed attempt: the client tries again later.
+    if (result.status !== 429 && result.status !== 503) {
       const failures = await rateLimiter.consume(`oauth:token-fail:${ipOf(c)}`, LIMITS.tokenFailures);
       if (!failures.allowed) return oauthError(c, 429, "temporarily_unavailable", "Too many failed requests");
     }

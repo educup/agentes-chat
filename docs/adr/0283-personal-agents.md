@@ -123,7 +123,7 @@ The right hand (ADR 0137) is the nearest precedent: it is in no channel, an @men
 
 - **Migration** `personal_agents`: adds `agents.scope` (default `workspace`, so every existing agent stays a workspace agent with its handle and membership), `agents.reach`, `agents.admin_hold_at`, `agents.admin_hold_by`, `provider_credentials.owner_user_id`, `organization_settings.personal_agents`, `person_usage_months.personal_nano_usd`, the check constraints, and swaps `unique(org_id, handle)` for the two partial indexes (built `concurrently` in their own statements before the constraint is dropped, so the swap is deploy-safe). On this fork the migration number follows `next`'s (after `0412_external_agents`); FORK.md's branch from `main` gets it renumbered when upstream's own migrations land first.
 - **Older phone and desktop apps.** `GET /api/instance` answers `api: 3` (`PERSONAL_AGENTS_API`). An app that doesn't send `personal=1` on `GET …/agents` gets its own personal agents (as ordinary private agents: they work, its DM works, its picker inserts `@dot`, which the server resolves in its namespace) and none of anyone else's, so no two rows of its list share a handle and its handle-only rendering can't pick the wrong owner. Others' personal agents' messages show with the author's name and face from the message (as an agent it doesn't list) without "(de …)", and their mentions as plain `@dot`. Creating a personal agent needs a newer app; an older one sees "Atualize o app" where the choice would be.
-- **Rollback**, as ADR 0281's. A server that predates this one doesn't know `scope`: it would read a personal agent as an ordinary private agent, reach only its (absent) memberships, pick keys by "newest active of the provider", which may be a person's key, and let an admin who manages agents rotate a personal external agent's `agx_` token or re-point its webhook (its owner rule is unknown there), which, once back, would read its owner's DM and receive its wakes. Before the previous image takes traffic, the deploy holds every personal agent, parks every personal external agent's credentials (its whole `external_agents` row, token, webhook and inbox position, and its live OAuth grants as they were, in `personal_agent_parked_credentials`, and marks those grants revoked by the rollback, so the older server finds nothing to use, widen or mint tokens from) and parks every personal key, with markers of their own:
+- **Rollback**, as ADR 0281's. A server that predates this one doesn't know `scope`: it would read a personal agent as an ordinary private agent, reach only its (absent) memberships, and pick keys by "newest active of the provider", which may be a person's key. Before the previous image takes traffic, the deploy holds every personal agent and parks every personal key, with markers of their own:
 
   ```sql
   DO $$
@@ -134,6 +134,38 @@ The right hand (ADR 0137) is the nearest precedent: it is in no channel, an @men
          SET operator_hold_at = now(), operator_hold_reason = 'rollback.personal_agent'
        WHERE scope = 'personal' AND operator_hold_at IS NULL;
     END IF;
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public' AND table_name = 'provider_credentials'
+                 AND column_name = 'owner_user_id') THEN
+      UPDATE provider_credentials
+         SET revoked_at = now(), options = options || '{"rollback":"personal_key"}'::jsonb
+       WHERE owner_user_id IS NOT NULL AND revoked_at IS NULL;
+    END IF;
+  END $$;
+  ```
+
+  and, once a server with personal agents is back and healthy, in one transaction:
+
+  ```sql
+  DO $$
+  BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public' AND table_name = 'provider_credentials'
+                 AND column_name = 'owner_user_id') THEN
+      UPDATE provider_credentials
+         SET revoked_at = NULL, options = options - 'rollback'
+       WHERE owner_user_id IS NOT NULL AND options->>'rollback' = 'personal_key';
+    END IF;
+  END $$;
+  UPDATE agents SET operator_hold_at = NULL, operator_hold_reason = NULL
+   WHERE scope = 'personal' AND operator_hold_reason = 'rollback.personal_agent';
+  ```
+
+  Phase 4's personal external agents (`_personal_external_agents`) have their own pair, run before a server without phase 4 serves the database (one with ADR 0281, or even with personal agents but not their external ones, would let an admin who manages agents rotate one's `agx_` token, re-point its webhook or connect an app as it, and refresh or redeem its connections by rules it doesn't know). It parks each one's whole `external_agents` row (token, webhook, inbox position) and its live grants as they were in `personal_agent_parked_credentials`, and marks those grants parked (`revoked_by = 'rollback.personal_agent'`: a server with phase 4 answers their refreshes and code exchanges `temporarily_unavailable`, ending nothing):
+
+  ```sql
+  DO $$
+  BEGIN
     IF to_regclass('public.personal_agent_parked_credentials') IS NOT NULL THEN
       INSERT INTO personal_agent_parked_credentials (agent_id, org_id, external, grants)
       SELECT e.agent_id, e.org_id, to_jsonb(e),
@@ -148,17 +180,10 @@ The right hand (ADR 0137) is the nearest precedent: it is in no channel, an @men
         FROM personal_agent_parked_credentials p
        WHERE g.agent_id = p.agent_id AND g.revoked_at IS NULL;
     END IF;
-    IF EXISTS (SELECT 1 FROM information_schema.columns
-               WHERE table_schema = 'public' AND table_name = 'provider_credentials'
-                 AND column_name = 'owner_user_id') THEN
-      UPDATE provider_credentials
-         SET revoked_at = now(), options = options || '{"rollback":"personal_key"}'::jsonb
-       WHERE owner_user_id IS NOT NULL AND revoked_at IS NULL;
-    END IF;
   END $$;
   ```
 
-  and, once a server with personal agents is back and healthy, in one transaction: every grant of a parked agent made or changed meanwhile (not among the parked ones, or of another generation) ends as a disconnect ends one, with its tokens and event subscriptions; the parked ones come back with the access they had; any token minted and any code issued meanwhile ends; the parked row comes back as it was, replacing anything written meanwhile; the keys come back; then the holds this block set lift:
+  and, once a server with phase 4 is back and healthy, before the holds above lift: every grant of a parked agent made or changed meanwhile (not among the parked ones, or of another generation) ends as a disconnect ends one, with its tokens and event subscriptions; the parked ones come back with the access they had; any token minted and any code issued meanwhile ends; the parked row comes back as it was:
 
   ```sql
   DO $$
@@ -194,19 +219,10 @@ The right hand (ADR 0137) is the nearest precedent: it is in no channel, an @men
         FROM personal_agent_parked_credentials p JOIN agents a ON a.id = p.agent_id;
       DELETE FROM personal_agent_parked_credentials;
     END IF;
-    IF EXISTS (SELECT 1 FROM information_schema.columns
-               WHERE table_schema = 'public' AND table_name = 'provider_credentials'
-                 AND column_name = 'owner_user_id') THEN
-      UPDATE provider_credentials
-         SET revoked_at = NULL, options = options - 'rollback'
-       WHERE owner_user_id IS NOT NULL AND options->>'rollback' = 'personal_key';
-    END IF;
   END $$;
-  UPDATE agents SET operator_hold_at = NULL, operator_hold_reason = NULL
-   WHERE scope = 'personal' AND operator_hold_reason = 'rollback.personal_agent';
   ```
 
-  Each part checks for its column or table first, so both blocks run on a database at any phase (the personal keys' column comes with phase 5, the parking table with phase 4; PL/pgSQL reads a statement's columns only when it runs). External personal agents are also covered by ADR 0281's block (it holds every `external` agent; its restore lifts only its own reason): whichever block runs first holds one, with its reason, and the other leaves it (`operator_hold_at IS NULL`), so either restore lifts it. The older server's unique index is gone: it may let a workspace agent take a handle a personal agent holds (its code checks current handles across all agents, so it refuses instead, which is safe). With EducUp's journal-aware deploy (`deploy/fork/agentes-deploy.sh`) an image never runs on a database whose migrations it doesn't know, so these blocks are its second line: it runs the hold against the database each image will use when that image predates personal agents, and the restore once an image that has them is healthy, on the way up and after a rollback alike. Keep the window short; a test runs both blocks as written here, the deploy script's copies are checked to be these, and a rollback to a server with ADR 0281 but not this one and back is simulated.
+  Each part checks for its column or table first, so every block runs on a database at any phase (the personal keys' column comes with phase 5, the parking table with phase 4; PL/pgSQL reads a statement's columns only when it runs). External personal agents are also covered by ADR 0281's block (it holds every `external` agent; its restore lifts only its own reason): whichever block runs first holds one, with its reason, and the other leaves it (`operator_hold_at IS NULL`), so either restore lifts it. The older server's unique index is gone: it may let a workspace agent take a handle a personal agent holds (its code checks current handles across all agents, so it refuses instead, which is safe). With EducUp's journal-aware deploy (`deploy/fork/agentes-deploy.sh`) an image never runs on a database whose migrations it doesn't know, so these blocks are its second line: it runs each hold against the database each image will use when that image lacks its capability (`_personal_agents` for the first pair, `_personal_external_agents` for the second), and each restore once an image that has it is healthy, on the way up and after a rollback alike. A server older than phase 4 that refreshes a parked connection during the window ends that connection's tokens (its code reads the mark as a revocation); the person connects the app again. Keep the window short; a test runs the blocks as written here, the deploy script's copies are checked to be these, and a rollback to a server with ADR 0281 but not this phase and back is simulated, with a real refresh and a code exchange in flight.
 
 ### 12. The apps (described, built from the kit)
 
@@ -385,8 +401,20 @@ Where this ADR left room, the fourth pull request (`feat(engine): personal exter
 
 ### Phase 4 review fixes, round 2
 
-- **Provenance on every copy.** The source of a question or note to an external agent is written on each message that carries it (`meta.consultation.origin`: the conversation and the message the asking chain started from), a mention's note that joins an open one included, instead of on the consultation row: a message marked as a consultation without a source is never read by an external agent (fail closed).
+- **Provenance on every copy.** The source of a question or note to an external agent is written on each message that carries it (`meta.consultation.origin`, all of them since round 3: the conversation and the message the asking chain started from), a mention's note that joins an open one included, instead of on the consultation row: a message marked as a consultation without a source is never read by an external agent (fail closed).
 - **The source is resolved when read.** `originReadableSql` reads the source message now, in the same statement as the content: still in that conversation, not deleted, and outside a confidential thread by its current root, so a message moved into a confidential thread since is out. The origin columns of round 1 are gone from the migration.
 - **Answer and expiry.** Settlement decides by the post's own time against the deadline (`settleExternalAnswer`): in time, it closes the question; after the deadline, or when the sweep closed it first, it is a late answer the asker still hears (`answerLate` takes an open or expired row, compare-and-set). The sweep leaves an external question alone while its answer's job is queued. A question's notice from a person's conversation commits in the close's own transaction (`closeConsultation`), never after it.
 - **OAuth while parked.** The hold also marks every live grant of a parked agent revoked (`revoked_by = 'rollback.personal_agent'`), so the older server can't use one, widen it or mint tokens from it; the restore brings back only the grants of the same id and generation with the access they had, ends any made, reconnected or widened meanwhile, revokes tokens minted meanwhile and expires codes issued meanwhile.
 - **`events/list`** describes the `consultation` and `note` reasons and the consultation's payload; **a mention's note** to an external agent no longer meets the "no AI" refusal (`settleReach`), as `ask_agent` and `tell_agent` don't.
+
+### Phase 4 review fixes, round 3
+
+- **Every origin.** A run may answer several questions and notes, from several conversations, and mix their words. `externalOrigins` walks every chain it answers (not only the latest) to where each started, and a question or note to an external agent goes only when that agent may read all of them; every copy carries them all (`meta.consultation.origins`), and a read needs every one readable (`consultationMessageReadableSql`).
+- **Expiry and an on-time answer, on the row.** A post that answers a question holds its row from before it is written until it commits, and the sweep decides an external question on the row held, seeing a queued answer there: an answer being written is never expired under it, and the sweep never turns an on-time answer into a late one. On time and the late window are both the post's own time against the deadline, never the worker's clock.
+- **OAuth while parked, without ending anything.** A server with phase 4 answers a parked connection's refresh and code exchange `temporarily_unavailable` (503, not counted as a failed attempt), the code left unused and the token family alive, so the connection works again once restored. A code redeems only on the generation of the connection it was decided for (`oauth_app_requests.grant_generation`), so one from before a change never mints on the connection made since. A server older than phase 4 reads the mark as a revocation: a refresh there ends that family, and the person connects the app again.
+- **A webhook re-admitted right before it is sent.** The endpoint and its key are read again last, with the wake: a webhook moved or re-keyed meanwhile, or a wake sealed or moved meanwhile, isn't sent the way it was prepared (the next try rebuilds it); MCP event deliveries read the wake again last too. A sealed wake names no author. A personal external agent's webhook carries ids only (no snippet, names or conversation name): it reads the words through `/mcp`, which checks again.
+- **The Bearer webhook's contract.** It carries no body signature and no freshness window: a receiver dedupes by `wake_id` (also the `x-agentes-wake-id` header) and treats the body as a hint to read through `/mcp`. A receiver that can verify signatures subscribes to `agent.wake` over MCP Events instead (Standard Webhooks, signed, with its own lifetime).
+- **Deploy capabilities apart.** The phase-4 parking pair runs on its own capability (`_personal_external_agents`), apart from the core's personal agents (`_personal_agents`): credentials are parked for any image without phase 4 and restored only by one with it, before the holds lift.
+- **Migration order.** Integration order is core, phase 2, phase 4: the core keeps up to `0416_personal_agent_ceded_handles`, phase 2 adds `0417_personal_agent_reach` and `0418_personal_audience_lock`, and this phase's migration becomes `0419_personal_external_agents` (now `0417`, last on this base), adding `oauth_app_requests.grant_generation` too.
+- **A mention's note** to an external agent passes the "no AI" check, and an internal agent without a model is still refused, as a test shows.
+

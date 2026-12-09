@@ -18293,7 +18293,7 @@
       "dailyLimit": "Oggi hai creato {{limit}} agenti personali. Riprova domani.",
       "ownerOnly": "Un agente personale parla solo con il suo proprietario, e solo lui lo modifica.",
       "workspaceKey": "Un agente personale non può usare una chiave API del workspace.",
-      "externalLimit": "Hai già {{limit}} agenti personali esterni. Archiviane uno per aggiungerne un altro."
+      "externalLimit": "Hai già {{limit}} agenti personali esterni."
     },
     "account": {
       "notRestorable": "Questo account non si può più ripristinare.",
@@ -19513,11 +19513,9 @@
     "serverCopied": "Indirizzo copiato",
     "add": "Aggiungi un agente esterno",
     "emptyTitle": "Ancora nessun agente esterno",
-    "forLabel": "Per",
     "forMe": "Per me",
-    "forMeHelp": "Il tuo agente personale: solo tu gli parli, e solo tu vedi il suo token e le sue connessioni.",
+    "forMeHelp": "Solo tu gli parli e vedi il suo token.",
     "forWorkspace": "Per il workspace",
-    "forWorkspaceHelp": "Un collega per tutti, gestito da chi gestisce gli agenti.",
     "personal": "Personale",
     "empty": "Porta un dot di ChatGPT, un Grok Bot o qualsiasi client MCP come un collega che le persone menzionano e a cui scrivono.",
     "help": "Come collegare ChatGPT o Grok",
@@ -19834,13 +19832,12 @@
       "reservedName": "Questo nome non è stato confermato. Controlla l'indirizzo qui sopra.",
       "reservedNameLoopback": "Questo nome non è stato confermato. Niente prova che questo programma sia davvero {{name}}.",
       "as": "Collega come",
-      "asHelp": "Il tuo agente personale, o un agente esterno che gestisci, lavora tramite questa app come sé stesso, mai come te.",
+      "asHelp": "Un agente esterno che gestisci lavora tramite questa app come se stesso, mai come te.",
       "asMe": "Io ({{name}})",
       "asAgent": "{{name}} (@{{handle}})",
       "asAgentNote": "L'app legge e pubblica come {{name}}. Le persone lo menzionano, gli scrivono e ricevono le sue risposte.",
-      "asPersonal": "{{name}} (@{{handle}}), il tuo agente personale",
       "asNewPersonal": "+ Nuovo agente personale",
-      "asNewPersonalNote": "Viene creato per te un agente personale chiamato {{app}}, e l'app lavora come lui. Solo tu gli parli.",
+      "asNewPersonalNote": "Viene creato per te un agente personale chiamato {{app}}.",
       "signedInAs": "Accesso effettuato come {{name}} ({{email}})",
       "switchAccount": "Cambia account",
       "workspace": "Spazio di lavoro",
@@ -21049,7 +21046,7 @@
       "waitingProvider": "L'IA non risponde · riprova da sola",
       "waitingAgents": "Ha passato una parte ad altri e aspetta notizie",
       "queued": "In coda",
-      "waitingExternal": "Risponde da fuori, in attesa",
+      "waitingExternal": "Risponde da fuori",
       "answered": "Sta scrivendo, {{name}} ha risposto",
       "done": "Sta scrivendo, {{name}} ha finito",
       "notDone": "Sta scrivendo, {{name}} non ha finito",
@@ -21117,7 +21114,7 @@
       "waitingAgents": "{{name}} ha passato una parte ad altri e aspetta notizie",
       "waitingAgents_female": "{{name}} ha passato una parte ad altri e aspetta notizie",
       "queued": "{{name}} è in coda",
-      "waitingExternal": "{{name}} risponde da fuori: in attesa"
+      "waitingExternal": "{{name}} risponde da fuori"
     },
     "consultPair": {
       "took": "ha richiesto {{time}}",
