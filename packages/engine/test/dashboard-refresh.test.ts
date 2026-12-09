@@ -37,6 +37,7 @@ import { holdWidgetForAi, widgetFailureCode } from "../src/dashboards/refresh-le
 import { widgetViews } from "../src/dashboards/service";
 import { monthStartUtc } from "../src/usage";
 import { addMember, type Fixture, setup } from "./fixtures";
+import { pairMachine } from "./machine-fixtures";
 import {
   agentRunRow,
   channelRoutine,
@@ -802,6 +803,29 @@ describe("a refresh that waits (ADR 0135 §6)", () => {
     await expect(refused()).rejects.toMatchObject({
       code: "widget.waiting",
       params: { code: "plan_limit", scope: "region", model, agentName: f.agent.name },
+    });
+
+    const { machineId: loginMachine } = await pairMachine(dash(), f.owner.id, f.org.id, { name: "Computer" });
+    const resetsAt = new Date(Date.now() + 90 * 60_000).toISOString();
+    const resetKey = `plan:${loginMachine}:claude_code:own`;
+    await park({ transcript: { waitingForBrain: { code: "plan_limit", resetsAt, resetKey } } });
+    expect(await waitNow()).toMatchObject({ resetsAt });
+    await f.db.insert(schema.agents).values({
+      orgId: f.org.id,
+      name: "Private plan user",
+      handle: "private-plan-user",
+      model: "claude-sonnet-4-5",
+      scope: "personal",
+      ownerUserId: f.owner.id,
+      audienceMode: "owner",
+      consultable: false,
+      machineId: loginMachine,
+      brain: "claude_code",
+    });
+    expect(await waitNow()).toMatchObject({ code: "plan_limit", resetsAt: null });
+    await expect(refused()).rejects.toMatchObject({
+      code: "widget.waiting",
+      params: { code: "plan_limit", resetsAt: null },
     });
 
     // In line for its computer: since when it waits for room, also while it asks the computer again.

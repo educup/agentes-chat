@@ -21,10 +21,11 @@ import { type CanceledReturn, canceledReturns, type PendingReturn, pendingReturn
 import { type ShownMaintenance, shownMaintenance } from "./machines";
 import { replyExcerpt } from "./messages";
 import { requireActiveMembership } from "./organizations";
+import { publicReset } from "./personal-agents/plan-quotas";
 import { pendingIds } from "./recovery";
 import { canceledBySql, personStopOf, replyThreadOf, shownStatusSql } from "./runs";
 import { channelReaderSql } from "./task-access";
-import { mayContinuePause } from "./usage-pause";
+import { mayContinuePause, USAGE_WAIT_CODES } from "./usage-pause";
 
 /**
  * The task manager (ADR 0128): every task the caller may see, what each one uses right now, each agent's activity
@@ -321,6 +322,7 @@ interface StoredWait {
   model?: string | null;
   scope?: ModelScope;
   resetsAt?: string;
+  resetKey?: string;
   waitKey?: string;
   /** Ms. */
   since?: number;
@@ -657,7 +659,7 @@ export function waitModel(wait: Pick<StoredWait, "scope" | "plan" | "model">) {
 }
 
 /** Why a run waits. How far a pause got is on its step, written even for a parked run with no card (a routine's). */
-function waitOf(r: Row): TaskWait | null {
+async function waitOf(db: Database, orgId: string, r: Row): Promise<TaskWait | null> {
   const wait = parsed(r.wait);
   if (r.status !== "waiting_input" || !wait?.code) return null;
   const pause = parsed(r.wait_pause);
@@ -670,7 +672,13 @@ function waitOf(r: Row): TaskWait | null {
     scope: wait.scope ?? null,
     percent: pause?.used ?? null,
     window: str(pause?.window),
-    resetsAt: str(wait.resetsAt),
+    resetsAt: USAGE_WAIT_CODES.has(wait.code)
+      ? await publicReset(db, orgId, {
+          source: wait.code === "budget" || wait.source === "budget" ? "budget" : "plan",
+          resetsAt: str(wait.resetsAt),
+          resetKey: str(wait.resetKey),
+        })
+      : str(wait.resetsAt),
     since: typeof wait.since === "number" ? new Date(wait.since).toISOString() : null,
     canContinue: false,
     ...(maintenance ? { moving: true, maintenance } : {}),
@@ -748,33 +756,35 @@ export async function taskManager(
     threadId: threadOfRow(r),
   });
   const routineOf = (r: Row) => (r.routine_id ? { id: r.routine_id, name: r.routine_name ?? "" } : null);
-  const tasks: ManagedTask[] = active.map((r) => ({
-    runId: r.id,
-    agentId: r.agent_id,
-    ...where(r),
-    status: r.status as TaskStatus,
-    startedAt: iso(r.started_at),
-    createdAt: iso(r.created_at) as string,
-    label: labelOf(r),
-    background: truthy(r.background),
-    routine: routineOf(r),
-    plan: planOf(r.work_plan),
-    requester: r.requester_id ? { userId: r.requester_id, name: r.requester_name ?? "" } : null,
-    delegation: delegations.get(r.id) ?? null,
-    subject: delegations.get(r.id)?.from ? consultSubject(r.question) || null : null,
-    helpers: [...runsBelow(edges, r.id)].filter((id) => on.has(id)).length,
-    brain: r.brain,
-    machine: r.machine_id ? { id: r.machine_id, name: r.machine_name ?? "" } : null,
-    now: nowOf(r),
-    steps: Number(r.steps ?? 0),
-    // Unread, a separate request left for after the task (`after_message_ids`) too.
-    pendingMessageIds: pendingIds(r.pending),
-    canStop: truthy(r.manages) || r.requester_id === userId || ownsAgent(ownerOfRow(r), userId, membership.roleIds),
-    held: heldOf(r),
-    line: null,
-    wait: waitOf(r),
-    work: workOf(r),
-  }));
+  const tasks: ManagedTask[] = await Promise.all(
+    active.map(async (r) => ({
+      runId: r.id,
+      agentId: r.agent_id,
+      ...where(r),
+      status: r.status as TaskStatus,
+      startedAt: iso(r.started_at),
+      createdAt: iso(r.created_at) as string,
+      label: labelOf(r),
+      background: truthy(r.background),
+      routine: routineOf(r),
+      plan: planOf(r.work_plan),
+      requester: r.requester_id ? { userId: r.requester_id, name: r.requester_name ?? "" } : null,
+      delegation: delegations.get(r.id) ?? null,
+      subject: delegations.get(r.id)?.from ? consultSubject(r.question) || null : null,
+      helpers: [...runsBelow(edges, r.id)].filter((id) => on.has(id)).length,
+      brain: r.brain,
+      machine: r.machine_id ? { id: r.machine_id, name: r.machine_name ?? "" } : null,
+      now: nowOf(r),
+      steps: Number(r.steps ?? 0),
+      // Unread, a separate request left for after the task (`after_message_ids`) too.
+      pendingMessageIds: pendingIds(r.pending),
+      canStop: truthy(r.manages) || r.requester_id === userId || ownsAgent(ownerOfRow(r), userId, membership.roleIds),
+      held: heldOf(r),
+      line: null,
+      wait: await waitOf(db, orgId, r),
+      work: workOf(r),
+    })),
+  );
   // Who may press "Continue now" on each paused task: their agents are read once for them all, not once a task.
   const paused = active.flatMap((r, i) => {
     const wait = tasks[i]?.wait;

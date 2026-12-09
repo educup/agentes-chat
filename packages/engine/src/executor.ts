@@ -342,6 +342,7 @@ import { forgetRunReads, holdsRunReads } from "./outbound";
 import { enqueue, PermanentJobError } from "./outbox";
 import { type OutsideMemo, personWords, runReadOutside } from "./outside";
 import { assertPersonUnderLimit } from "./person-usage";
+import { publicReset, type UsageReset } from "./personal-agents/plan-quotas";
 import { computerTurnParts, createProfiler, type Span, type StageTiming, spanUnionMs } from "./profile";
 import { ASK_USER_TOOL, QUESTION_MAX_CHARS, questionResult } from "./questions";
 import {
@@ -5211,7 +5212,7 @@ async function executeRunInner(
   const postUsagePauseCard = async (
     tx: Executor,
     pause: { source: "plan" | "budget"; used: number; window?: string },
-    w: { waitId: string; plan: string; resetsAt?: string },
+    w: { waitId: string; plan: string; publicResetsAt: string | null },
   ) => {
     const forUserId = await personOfMessage(tx, run.orgId, run.triggerMessageId).catch(() => null);
     const window = pause.window ? (USAGE_WINDOW_WORDS[pause.window] ?? "") : "";
@@ -5230,7 +5231,11 @@ async function executeRunInner(
           percent: String(pause.used),
           window: pause.window ?? "",
         }),
-        usageWait: { code: "usage_pause", ...(w.resetsAt ? { resetsAt: w.resetsAt } : {}) },
+        ...(w.publicResetsAt ? { usageResetPublic: true } : {}),
+        usageWait: {
+          code: "usage_pause",
+          ...(w.publicResetsAt ? { resetsAt: w.publicResetsAt } : {}),
+        },
         actionCard: {
           kind: "usage_paused",
           state: "paused",
@@ -5242,7 +5247,7 @@ async function executeRunInner(
           percent: pause.used,
           ...(pause.window ? { window: pause.window } : {}),
           plan: w.plan,
-          ...(w.resetsAt ? { resetsAt: w.resetsAt } : {}),
+          ...(w.publicResetsAt ? { resetsAt: w.publicResetsAt } : {}),
           continuedByUserId: null,
           continuedAt: null,
         },
@@ -5375,6 +5380,8 @@ async function executeRunInner(
     if (resetsAt) wait.resetsAt = resetsAt;
     else delete wait.resetsAt;
     t.usageWait = wait;
+    const timing: UsageReset = { source: budget ? "budget" : "plan", resetsAt, resetKey };
+    const publicResetsAt = await publicReset(db, run.orgId, timing);
     const cut = t.interruptedTurn?.cause === "plan_limit";
     const name = planName(plan.kind, plan.account?.provider);
     // A routine's run waits quietly (Rotinas says so); any other says it once per wait.
@@ -5385,14 +5392,16 @@ async function executeRunInner(
     const note = say
       ? await db.transaction(async (tx) => {
           if (u.pause) {
-            const card = await postUsagePauseCard(tx, u.pause, { waitId, plan: name, resetsAt });
+            const card = await postUsagePauseCard(tx, u.pause, { waitId, plan: name, publicResetsAt });
             t.usagePause = { ...t.usagePause, cardId: card.id };
             t.postedCount++;
             return card;
           }
           const forUserId = await personOfMessage(tx, run.orgId, run.triggerMessageId).catch(() => null);
           // Its conversation already heard it waits on this limit: one note speaks for every turn waiting there.
-          const join = cut ? null : await joinUsageNote(tx, run, replyThreadId, forUserId, u.code, resetsAt, now);
+          const join = cut
+            ? null
+            : await joinUsageNote(tx, run, replyThreadId, forUserId, u.code, publicResetsAt ?? undefined, now);
           if (join) {
             joined = join.note;
             return null;
@@ -5421,20 +5430,20 @@ async function executeRunInner(
                     ]
                   : ownModel
                     ? [
-                        known ? "plan_model_limit_wait" : "plan_model_limit_wait_unknown",
-                        `${ownModel.label} hit its own limit on ${name}. The plan's other models keep working: change ${agent.name}'s model or wait ${known ? "until it resets" : "for it to reset"}.`,
+                        publicResetsAt ? "plan_model_limit_wait" : "plan_model_limit_wait_unknown",
+                        `${ownModel.label} hit its own limit on ${name}. The plan's other models keep working: change ${agent.name}'s model or wait ${publicResetsAt ? "until it resets" : "for it to reset"}.`,
                       ]
                     : u.chain
                       ? [
-                          known ? "plan_limit_all_wait" : "plan_limit_all_wait_unknown",
-                          `All ${u.chain} ${name} accounts hit their limit. I'll answer ${known ? "when the first one resets" : "as soon as one resets"}.`,
+                          publicResetsAt ? "plan_limit_all_wait" : "plan_limit_all_wait_unknown",
+                          `All ${u.chain} ${name} accounts hit their limit. I'll answer ${publicResetsAt ? "when the first one resets" : "as soon as one resets"}.`,
                         ]
                       : cut
                         ? [
-                            known ? "plan_limit_cut" : "plan_limit_cut_unknown",
-                            `I stopped at the ${name} plan's limit. I'll pick up where I left off ${known ? "when" : "as soon as"} it resets.`,
+                            publicResetsAt ? "plan_limit_cut" : "plan_limit_cut_unknown",
+                            `I stopped at the ${name} plan's limit. I'll pick up where I left off ${publicResetsAt ? "when" : "as soon as"} it resets.`,
                           ]
-                        : !known
+                        : !publicResetsAt
                           ? [
                               "plan_limit_wait_unknown",
                               `The ${name} plan hit its limit. I'll answer as soon as it resets.`,
@@ -5453,7 +5462,13 @@ async function executeRunInner(
             // `usageWait.resetsAt`: the apps say when in the reader's zone; `runId`: "Don't run it" cancels it.
             {
               ...bodyCode(code, { plan: name, ...modelWords, ...(u.chain ? { accounts: String(u.chain) } : {}) }),
-              usageWait: { code: u.code, runId: run.id, forUserId, ...(resetsAt ? { resetsAt } : {}) },
+              ...(publicResetsAt ? { usageResetPublic: true } : {}),
+              usageWait: {
+                code: u.code,
+                runId: run.id,
+                forUserId,
+                ...(publicResetsAt ? { resetsAt: publicResetsAt } : {}),
+              },
             },
             undefined,
             true,
@@ -5463,8 +5478,8 @@ async function executeRunInner(
         })
       : null;
     // Parked again on the same wait, with no new note: its old one offers "Don't run it" again, with the new reset.
-    if (!note && !sameNote)
-      await usageWaitNoteEnded(deps, run, false, u.pause ? undefined : (resetsAt ?? null)).catch(() => {});
+    if (!note && (!sameNote || (!budget && !publicResetsAt)))
+      await usageWaitNoteEnded(deps, run, false, u.pause ? undefined : timing).catch(() => {});
     t.postedUpTo = t.messages.length;
     if (!u.soon) t.brainNotice = u.code;
     delete t.roomWaitSince;
@@ -5505,10 +5520,10 @@ async function executeRunInner(
     await addRunStep(db, run, "error", {
       reason: "usage_wait",
       code: u.code,
-      message: u.message,
+      message: !budget && !publicResetsAt ? "Waiting for the plan to reset." : u.message,
       ...(u.pause ? { pause: u.pause } : {}),
-      until: runAt.toISOString(),
-      ...(resetsAt ? { resetsAt } : {}),
+      ...(publicResetsAt && (!budget || !t.fallback) ? { until: runAt.toISOString() } : {}),
+      ...(publicResetsAt ? { resetsAt: publicResetsAt } : {}),
     });
     // Queued before the wait is stored: a crash in between leaves at worst a job that finds no such wait.
     await enqueue(db, {
@@ -8021,15 +8036,12 @@ async function thinkOnce(
       : await events.next();
     if (next === "timeout") {
       void events.return?.()?.catch(() => {});
-      throw limitFailure(`The plan limit was reached${limit?.resetsAt ? ` until ${limit.resetsAt}` : ""}.`);
+      throw limitFailure("The plan limit was reached.");
     }
     if (next.done) {
       // Ended after a `limit` without an answer: the plan cut it (it worked only if a call ran in it).
       if (limit && text === null)
-        throw limitFailure(
-          `The plan limit was reached${limit.resetsAt ? ` until ${limit.resetsAt}` : ""}.`,
-          executedCount > 0 || toolCalls.length > 0,
-        );
+        throw limitFailure("The plan limit was reached.", executedCount > 0 || toolCalls.length > 0);
       break;
     }
     const event: BrainEvent = next.value;

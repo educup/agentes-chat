@@ -3,7 +3,6 @@ import { and, type Database, desc, type Executor, eq, inArray, or, type SQL, sch
 import { extraUsageLeft, PLAN_PAUSE, planBinding, planState } from "@agenteschat/ui/plan-state";
 import { ACCESS_COLUMNS, type AgentAccessFields, managesRoutinesOf, OWNER_COLUMNS, REACH_COLUMNS } from "./audience";
 import { recordAudit } from "./audit";
-import { UUID } from "./authority";
 import { forgetPlanLimit, storedPlanUsage } from "./brains/select";
 import type { BrainKind } from "./brains/types";
 import { mayStopRun, runRequester } from "./cancel";
@@ -13,6 +12,7 @@ import { inMillisecondOf } from "./message-place";
 import { type Message, messageView } from "./messages";
 import { type Membership, requireActiveMembership } from "./organizations";
 import { enqueue } from "./outbox";
+import { publicReset, type UsageReset } from "./personal-agents/plan-quotas";
 import { isRightHand, RIGHT_HAND, rightHandPerson } from "./right-hand";
 import { missStaleRoutineRun } from "./routine-firing";
 import { runState } from "./run-state";
@@ -58,15 +58,7 @@ export const usageWaitKey = (
     | { code: "budget"; agentId: string },
 ) => (w.code === "budget" ? `budget:${w.agentId}` : `plan:${w.machineId}:${w.kind}:${w.accountId ?? "own"}`);
 
-/**
- * A plan's `usageWaitKey` read back: the computer its sign-in is on and, when the sign-in is an account's, that
- * account (null: the computer's own). Null for a budget's key and for anything else.
- */
-export function planOfWaitKey(key: unknown): { machineId: string | null; accountId: string | null } | null {
-  const [plan, machineId = "", kind, accountId = "", ...more] = typeof key === "string" ? key.split(":") : [];
-  if (plan !== "plan" || !kind || !accountId || more.length > 0) return null;
-  return { machineId: UUID.test(machineId) ? machineId : null, accountId: UUID.test(accountId) ? accountId : null };
-}
+export { planOfWaitKey } from "./personal-agents/plan-quotas";
 
 /** A run in a usage line: people's conversations (0), then long work (1), then routines (2). */
 const lineRank = (r: { background: boolean; workId: string | null }) => (r.background ? 2 : r.workId ? 1 : 0);
@@ -678,16 +670,18 @@ export async function usageWaitNoteEnded(
   deps: { db: Database; pubsub?: PubSub },
   run: { id: string; orgId: string; channelId: string; createdAt: Date },
   ended: boolean,
-  /** Parked again: when the limit resets now (null: unknown), so the note's promise stays true. */
-  resetsAt?: string | null,
+  /** Parked again: update the note only with a reset that all of its readers can see. */
+  timing?: UsageReset,
 ) {
   const { messages } = schema;
+  const resetsAt = timing ? await publicReset(deps.db, run.orgId, timing) : undefined;
   const reset =
     resetsAt === undefined
       ? sql`${messages.meta}`
       : resetsAt === null
-        ? sql`${messages.meta} #- '{usageWait,resetsAt}'`
-        : sql`jsonb_set(${messages.meta}, '{usageWait,resetsAt}', to_jsonb(${resetsAt}::text))`;
+        ? sql`(${messages.meta} #- '{usageWait,resetsAt}') - 'usageResetPublic'`
+        : sql`jsonb_set(${messages.meta}, '{usageWait,resetsAt}', to_jsonb(${resetsAt}::text))
+            || '{"usageResetPublic":true}'::jsonb`;
   const rows = await deps.db
     .update(messages)
     .set({
@@ -707,7 +701,8 @@ export async function usageWaitNoteEnded(
           : resetsAt === undefined
             ? sql`${messages.meta}->'usageWait'->'ended' is not null`
             : sql`(${messages.meta}->'usageWait'->'ended' is not null
-              or ${messages.meta}->'usageWait'->>'resetsAt' is distinct from ${resetsAt}::text)`,
+              or ${messages.meta}->'usageWait'->>'resetsAt' is distinct from ${resetsAt}::text
+              or (${resetsAt}::text is not null and ${messages.meta}->>'usageResetPublic' is distinct from 'true'))`,
       ),
     )
     .returning();
@@ -895,7 +890,6 @@ export async function overrideUsagePause(
     orgId: string;
     runId: string;
     waitId: string;
-    until: string | null;
     userId: string;
     details: Record<string, unknown>;
     channelId?: string | null;
@@ -904,13 +898,14 @@ export async function overrideUsagePause(
   },
 ): Promise<boolean> {
   const { agentRuns } = schema;
-  const override = { until: p.until, by: p.userId };
+  const wait = sql`${runState}->'waitingForBrain'`;
+  const until = p.grant ? sql`null::text` : sql`${wait}->>'resetsAt'`;
   const grant = p.grant ? { usageGrant: { by: p.userId, at: new Date().toISOString() } } : {};
   const [moved] = await tx
     .update(agentRuns)
     .set({
       transcript: sql`${agentRuns.transcript} || jsonb_build_object('usagePause',
-        coalesce(${runState}->'usagePause', '{}'::jsonb) || jsonb_build_object('override', ${JSON.stringify(override)}::jsonb))
+        coalesce(${runState}->'usagePause', '{}'::jsonb) || jsonb_build_object('override', jsonb_build_object('until', ${until}, 'by', ${p.userId}::text)))
         || ${JSON.stringify(grant)}::jsonb`,
     })
     .where(
@@ -922,8 +917,16 @@ export async function overrideUsagePause(
         sql`${runState}->'usagePause'->'override' is null`,
       ),
     )
-    .returning({ id: agentRuns.id });
+    .returning({
+      source: sql<string | null>`${wait}->>'source'`,
+      resetsAt: sql<string | null>`${until}`,
+      resetKey: sql<string | null>`${wait}->>'resetKey'`,
+    });
   if (!moved) return false;
+  const publicUntil = await publicReset(tx, p.orgId, {
+    ...moved,
+    source: moved.source === "budget" ? "budget" : "plan",
+  });
   await enqueue(tx, {
     orgId: p.orgId,
     kind: "agent_run.execute",
@@ -936,7 +939,7 @@ export async function overrideUsagePause(
     actor: { type: "person", id: p.userId },
     action: "usage.continued",
     target: { type: "agent_run", id: p.runId },
-    details: { ...p.details, until: p.until },
+    details: { ...p.details, until: publicUntil },
     ...(p.channelId ? { channelId: p.channelId } : {}),
   });
   return true;
@@ -1003,7 +1006,6 @@ export async function continuePausedRuns(
       cardId: sql<string | null>`${runState}->'usagePause'->>'cardId'`,
       waitId: sql<string | null>`${runState}->'waitingForBrain'->>'waitId'`,
       source: sql<string | null>`${runState}->'waitingForBrain'->>'source'`,
-      resetsAt: sql<string | null>`${runState}->'waitingForBrain'->>'resetsAt'`,
     })
     .from(agentRuns)
     .innerJoin(agents, eq(agents.id, agentRuns.agentId))
@@ -1030,16 +1032,15 @@ export async function continuePausedRuns(
       refused ??= error;
       continue;
     }
-    const { waitId, resetsAt, source } = row;
+    const { waitId, source } = row;
     const moved = await db.transaction((tx) =>
       overrideUsagePause(tx, {
         orgId,
         runId: row.run.id,
         waitId: waitId as string,
-        until: resetsAt,
         userId,
         details: { source: source ?? "plan", ...(options.grant ? { via: "chat" } : {}) },
-        ...(options.grant ? { grant: true, until: null } : {}),
+        ...(options.grant ? { grant: true } : {}),
       }),
     );
     if (!moved) continue;
@@ -1142,20 +1143,22 @@ export async function continueUsagePause(
   if (!(await mayStopRun(db, userId, membership, row)))
     throw new ForbiddenError("Only who asked, the agent's owner or an admin can do this", "run.answer_forbidden");
   if (card.source !== "budget") await assertMayContinuePause(db, message.orgId, card.runId, "run");
-  const until = card.resetsAt ?? null;
   const done = await db.transaction(async (tx) => {
     const moved = await overrideUsagePause(tx, {
       orgId: message.orgId,
       runId: card.runId,
       waitId: card.waitId,
-      until,
       userId,
       details: { messageId: message.id, source: card.source, percent: card.percent },
       channelId: message.channelId,
     });
     if (!moved) return null;
+    const { resetsAt: legacyReset, ...cardFields } = card;
     const next: UsagePauseCard = {
-      ...card,
+      ...cardFields,
+      ...(legacyReset && (card.source === "budget" || message.meta.usageResetPublic === true)
+        ? { resetsAt: legacyReset }
+        : {}),
       state: "continued",
       continuedByUserId: userId,
       continuedAt: new Date().toISOString(),

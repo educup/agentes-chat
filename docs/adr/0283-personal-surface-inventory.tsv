@@ -1664,7 +1664,7 @@ route	GET /api/app/organizations/{orgId}/agent-groups	personal-safe	guard:ownsAg
 route	GET /api/app/organizations/{orgId}/agent-proposals/{messageId}	personal-safe	guard:requireChannelAccess	requireChannelAccess is called on this path.
 route	GET /api/app/organizations/{orgId}/agent-proxies	not-personal-reachable	source:4d6832f16a85	agent-proxies serves its own account, integration or system resource under its route permissions
 route	GET /api/app/organizations/{orgId}/agent-setup	personal-safe	guard:getMembership	getMembership is called on this path.
-route	GET /api/app/organizations/{orgId}/agent-status	personal-safe	test:agent-status,plan-account-views	Executed owner and third-party comparisons cover this privacy projection.
+route	GET /api/app/organizations/{orgId}/agent-status	personal-safe	test:agent-status,plan-account-views,shared-wait-reset	The tested projection preserves the wait state and omits resets from a protected plan.
 route	GET /api/app/organizations/{orgId}/agents	personal-safe	test:approval-activity,directory-history,plan-account-views	Executed owner and third-party comparisons protect personal quota readings across computers.
 route	GET /api/app/organizations/{orgId}/agents/{agentId}	personal-safe	test:approval-activity	Exercises owner access and admin refusal for activity details and remembered approval rules.
 route	GET /api/app/organizations/{orgId}/agents/{agentId}/access	personal-safe	guard:canTalkTo	canTalkTo is called on this path.
@@ -1856,7 +1856,7 @@ route	GET /api/app/organizations/{orgId}/recents	personal-safe	guard:getMembersh
 route	GET /api/app/organizations/{orgId}/refs/{id}	personal-safe	guard:getMembership	getMembership is called on this path.
 route	GET /api/app/organizations/{orgId}/reminders	personal-safe	guard:getMembership	getMembership is called on this path.
 route	GET /api/app/organizations/{orgId}/roles	personal-safe	guard:getMembership	getMembership is called on this path.
-route	GET /api/app/organizations/{orgId}/routines	personal-safe	guard:canTalkTo	canTalkTo is called on this path.
+route	GET /api/app/organizations/{orgId}/routines	personal-safe	test:routine-wait-reset	The tested projection preserves the wait state and omits resets from a protected plan.
 route	GET /api/app/organizations/{orgId}/routines/{routineId}/hook	personal-safe	guard:routineHookView	routineHookView is called on this path.
 route	GET /api/app/organizations/{orgId}/routines/{routineId}/runs	personal-safe	guard:canTalkTo	canTalkTo is called on this path.
 route	GET /api/app/organizations/{orgId}/routines/{routineId}/runs/{runId}/calls	personal-safe	guard:routineRunCalls	routineRunCalls is called on this path.
@@ -1874,7 +1874,7 @@ route	GET /api/app/organizations/{orgId}/skills/{skillId}/download	personal-safe
 route	GET /api/app/organizations/{orgId}/skills/{skillId}/files/{path}	personal-safe	guard:skillFor	skillFor, skillOwnerSql and ownership-filtered skill lists, metadata and history
 route	GET /api/app/organizations/{orgId}/storage	not-personal-reachable	source:9fc81dbe92ef	storage serves its own account, integration or system resource under its route permissions
 route	GET /api/app/organizations/{orgId}/storage/migration	not-personal-reachable	source:f376c0d032de	storage serves its own account, integration or system resource under its route permissions
-route	GET /api/app/organizations/{orgId}/task-manager	personal-safe	test:active-work,hidden-task-counts	Executed owner and third-party comparisons cover this privacy boundary.
+route	GET /api/app/organizations/{orgId}/task-manager	personal-safe	test:active-work,hidden-task-counts,shared-wait-reset	The tested projection preserves the wait state and omits resets from a protected plan.
 route	GET /api/app/organizations/{orgId}/task-manager/{runId}/steps	personal-safe	test:active-work	The tested output boundary applies the owner and other-viewer privacy rules.
 route	GET /api/app/organizations/{orgId}/tasks/{taskId}/output	personal-safe	guard:requireChannelAccess	requireChannelAccess is called on this path.
 route	GET /api/app/organizations/{orgId}/team	personal-safe	guard:seesAgentDetails	seesAgentDetails is called on this path.

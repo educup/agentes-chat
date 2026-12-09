@@ -9,6 +9,7 @@ import { type Judge, type JudgeGroup, startJudgmentState } from "./judge";
 import { queueLiveActivityRun } from "./live-activity-queue";
 import { requirePermission } from "./organizations";
 import { type OutOfOffice, outOfOffice } from "./out-of-office";
+import { publicReset } from "./personal-agents/plan-quotas";
 import { rightHandId } from "./right-hand";
 import { routineSeer } from "./routines";
 import { runState } from "./run-state";
@@ -278,6 +279,7 @@ export async function loadAgentStatuses(
           and ${runState}->'waitingForBrain'->>'code' in ('plan_limit', 'budget')
           then ${runState}->'waitingForBrain'->>'code' end`,
         resetsAt: sql<string | null>`${runState}->'waitingForBrain'->>'resetsAt'`,
+        resetKey: sql<string | null>`${runState}->'waitingForBrain'->>'resetKey'`,
       })
       .from(agentRuns)
       .where(and(eq(agentRuns.orgId, orgId), inArray(agentRuns.status, [...ACTIVE, ...WAITING]), ...ofRuns)),
@@ -294,16 +296,30 @@ export async function loadAgentStatuses(
   );
   const ms = now.getTime();
   // A running run without a recent heartbeat lost its worker: it doesn't count (recovery takes it within a minute).
-  const alive = open
-    .filter(
-      (r) =>
-        r.status !== "running" ||
-        ms - (r.heartbeatAt ?? r.startedAt ?? r.updatedAt).getTime() < AGENT_HEARTBEAT_FRESH_MS,
-    )
-    // Asking its computer from the line it still waits (`computerWaitOf`): no "working" for the ask.
-    .map((r) =>
-      r.status === "running" && r.waitingMachineId ? { ...r, status: "waiting_input" as const, waitCode: "busy" } : r,
-    );
+  const alive = await Promise.all(
+    open
+      .filter(
+        (r) =>
+          r.status !== "running" ||
+          ms - (r.heartbeatAt ?? r.startedAt ?? r.updatedAt).getTime() < AGENT_HEARTBEAT_FRESH_MS,
+      )
+      // Asking its computer from the line it still waits (`computerWaitOf`): no "working" for the ask.
+      .map((r) =>
+        r.status === "running" && r.waitingMachineId ? { ...r, status: "waiting_input" as const, waitCode: "busy" } : r,
+      )
+      .map(async (r) =>
+        r.catchUp && r.resetsAt
+          ? {
+              ...r,
+              resetsAt: await publicReset(db, orgId, {
+                source: r.catchUp === "budget" ? "budget" : "plan",
+                resetsAt: r.resetsAt,
+                resetKey: r.resetKey,
+              }),
+            }
+          : r,
+      ),
+  );
   const runById = new Map(alive.map((r) => [r.id, r]));
   return list.map((a) => {
     // Long work (ADR 0121) speaks through its own line below, never through the wait lines.

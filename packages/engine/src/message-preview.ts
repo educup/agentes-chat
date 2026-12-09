@@ -2,6 +2,7 @@ import { plainLine } from "@agenteschat/ui/markdown";
 import { cutText } from "./format";
 import { appAuthorOf } from "./integrations/author";
 import { type MessageMedia, mediaOf } from "./media";
+import { publicUsageMeta } from "./personal-agents/plan-quotas";
 
 /** Length of a channel's last-message preview (plain text). */
 export const CHANNEL_PREVIEW_LENGTH = 140;
@@ -127,6 +128,7 @@ export function previewMeta(meta: Record<string, unknown> | null | undefined): P
   if (!meta) return null;
   const safeWait = offlineWaitMeta(meta);
   if (safeWait) meta = { ...meta, ...safeWait };
+  meta = publicUsageMeta(meta);
   const out: PreviewMeta = {};
   if (typeof meta.bodyCode === "string") out.bodyCode = meta.bodyCode;
   const media = mediaOf(meta);

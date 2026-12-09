@@ -156,6 +156,21 @@ const behaviors: Record<string, Behavior> = {
     title: "a chain reset is visible only to readers of the account that supplied it",
     ...coversRoutes({ [get("agents/{agentId}/usage-queue")]: "canReadPlanQuota" }),
   },
+  "shared-wait-reset": {
+    ownerComparison: true,
+    file: "packages/engine/test/next-account.test.ts",
+    title: "shared wait notes and frames never carry a protected account's reset",
+    ...coversRoutes({
+      [get("agent-status")]: "publicReset",
+      [get("task-manager")]: "publicReset",
+    }),
+  },
+  "routine-wait-reset": {
+    ownerComparison: true,
+    file: "packages/engine/test/next-account.test.ts",
+    title: "routine readers see a plan wait without the protected account's reset",
+    ...coversRoutes({ [get("routines")]: "publicReset" }),
+  },
   "wiki-purge-audit": {
     ownerComparison: true,
     file: server,

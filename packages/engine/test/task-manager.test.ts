@@ -26,6 +26,7 @@ import {
   ValidationError,
 } from "../src";
 import { addMember, type Fixture, setup } from "./fixtures";
+import { pairMachine } from "./machine-fixtures";
 
 let f: Fixture;
 afterEach(async () => {
@@ -343,7 +344,9 @@ describe("why a task waits", () => {
     f = await setup();
     await ask("@dev resume a semana");
     const [run] = await runs();
-    await park(run?.id ?? "", pauseWait, { source: "plan", used: 95, window: "seven_day" });
+    const { machineId } = await pairMachine(deps(), f.owner.id, f.org.id, { name: "Computer" });
+    const resetKey = `plan:${machineId}:claude_code:own`;
+    await park(run?.id ?? "", { ...pauseWait, resetKey }, { source: "plan", used: 95, window: "seven_day" });
     const { tasks } = await taskManager(f.db, f.owner.id, f.org.id);
     expect(tasks[0]?.held).toBe("plan");
     expect(tasks[0]?.wait).toEqual({
@@ -358,6 +361,8 @@ describe("why a task waits", () => {
       since,
       canContinue: true,
     });
+    await park(run?.id ?? "", pauseWait);
+    expect((await taskManager(f.db, f.owner.id, f.org.id)).tasks[0]?.wait).toMatchObject({ resetsAt: null });
   });
 
   test("the agent's line of work keeps its own code; a run at work has no wait", async () => {

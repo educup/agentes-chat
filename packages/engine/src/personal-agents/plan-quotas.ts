@@ -1,6 +1,7 @@
 import { isAccountKind, type OwnPlanUsage } from "@agenteschat/adapters";
-import { type Database, rowsOf, schema, sql } from "@agenteschat/db";
+import { and, type Executor, eq, rowsOf, schema, sql } from "@agenteschat/db";
 
+import { UUID } from "../authority";
 import { sha256 } from "../crypto";
 
 const { agents, machineAccounts, machines, usageRecords } = schema;
@@ -22,7 +23,7 @@ function quotaIdentity(kind: string, email?: string | null, keyProvider?: string
 }
 
 /** Computer plan usage belongs to its payer, even when the login serves the whole workspace. */
-export async function loadPrivatePlanQuotas(db: Database, orgId: string) {
+export async function loadPrivatePlanQuotas(db: Executor, orgId: string) {
   const rows = rowsOf<{
     machine_id: string | null;
     account_id: string | null;
@@ -109,4 +110,94 @@ export function visibleOwnPlanUsage(
       canReadPlanQuota(personal, ownPlanLogin(machine, kind), viewerId),
     ),
   );
+}
+
+/** Read back the computer and, for a named sign-in, its account from a plan wait key. */
+export function planOfWaitKey(key: unknown): { machineId: string | null; accountId: string | null } | null {
+  const [plan, machineId = "", kind, accountId = "", ...more] = typeof key === "string" ? key.split(":") : [];
+  if (plan !== "plan" || !kind || !accountId || more.length > 0) return null;
+  return { machineId: UUID.test(machineId) ? machineId : null, accountId: UUID.test(accountId) ? accountId : null };
+}
+
+export type UsageReset = {
+  source: "plan" | "budget";
+  resetsAt?: string | null;
+  resetKey?: string | null;
+};
+
+/** A reset that can be shown to everyone who may read a conversation, routine, or other shared view. */
+export async function publicReset(db: Executor, orgId: string, reset: UsageReset): Promise<string | null> {
+  const { source, resetsAt, resetKey } = reset;
+  if (!resetsAt) return null;
+  if (source === "budget") return resetsAt;
+  if (!resetKey) return null;
+  const [, , kind, account] = resetKey.split(":");
+  const plan = planOfWaitKey(resetKey);
+  if (!plan?.machineId || !kind || (account !== "own" && !plan.accountId)) return null;
+  const { machineId, accountId } = plan;
+  const [personal, login] = await Promise.all([
+    loadPrivatePlanQuotas(db, orgId),
+    accountId
+      ? db
+          .select({
+            kind: machineAccounts.kind,
+            payerId: machineAccounts.createdBy,
+            email: machineAccounts.email,
+            provider: machineAccounts.provider,
+            useMode: machineAccounts.useMode,
+            serves: machineAccounts.serves,
+          })
+          .from(machineAccounts)
+          .where(
+            and(
+              eq(machineAccounts.orgId, orgId),
+              eq(machineAccounts.machineId, machineId),
+              eq(machineAccounts.id, accountId),
+            ),
+          )
+          .then(([row]) =>
+            row?.kind === kind && row.useMode === "everyone" && row.serves === "everyone"
+              ? { ...row, machineId, accountId }
+              : null,
+          )
+      : db
+          .select({ id: machines.id, pairedByUserId: machines.pairedByUserId, executors: machines.executors })
+          .from(machines)
+          .where(and(eq(machines.orgId, orgId), eq(machines.id, machineId)))
+          .then(([row]) => (row ? ownPlanLogin(row, kind) : null)),
+  ]);
+  return login && canReadPlanQuota(personal, login, null) ? resetsAt : null;
+}
+
+/** Older plan messages have no proof that their reset was safe to store in a shared card. */
+export function publicUsageMeta(meta: Record<string, unknown>): Record<string, unknown> {
+  const wait = meta.usageWait as Record<string, unknown> | undefined;
+  const card = meta.actionCard as Record<string, unknown> | undefined;
+  const verified = meta.usageResetPublic === true;
+  const hideWait =
+    typeof wait?.resetsAt === "string" && !verified && wait.code !== "budget" && card?.source !== "budget";
+  const hideCard =
+    card?.kind === "usage_paused" && typeof card.resetsAt === "string" && !verified && card.source !== "budget";
+  let bodyCode = meta.bodyCode;
+  if (wait && (hideWait || typeof wait.resetsAt !== "string")) {
+    if (bodyCode === "plan_limit_wait_reset") bodyCode = "plan_limit_wait_unknown";
+    else if (
+      bodyCode === "plan_limit_wait" ||
+      bodyCode === "plan_limit_all_wait" ||
+      bodyCode === "plan_model_limit_wait" ||
+      bodyCode === "plan_limit_cut"
+    )
+      bodyCode = `${bodyCode}_unknown`;
+  }
+  if (!hideWait && !hideCard && bodyCode === meta.bodyCode) return meta;
+  const next = { ...meta, ...(bodyCode !== meta.bodyCode ? { bodyCode } : {}) };
+  if (hideWait && wait) {
+    const { resetsAt: _, ...rest } = wait;
+    next.usageWait = rest;
+  }
+  if (hideCard && card) {
+    const { resetsAt: _, ...rest } = card;
+    next.actionCard = rest;
+  }
+  return next;
 }

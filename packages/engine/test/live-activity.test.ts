@@ -28,6 +28,7 @@ import {
 } from "../src";
 import { addMember, type Fixture, setup } from "./fixtures";
 import shapes from "./fixtures/live-activity-props.json";
+import { pairMachine } from "./machine-fixtures";
 
 /** The agents at work in a person's iPhone Live Activity (ADR 0210): what it shows, its words, and what is sent. */
 
@@ -293,7 +294,19 @@ describe("what it shows", () => {
     const park = (transcript: Record<string, unknown>) =>
       f.db.update(agentRuns).set({ status: "waiting_input", transcript }).where(eq(agentRuns.id, run.id));
     const first = async () => (await liveActivityStateOf(f.db, f.owner.id)).items[0];
-    const plan = { kind: "claude_code", machineId: "", code: "plan_limit", waitId: "w1" };
+    const { machineId } = await pairMachine(
+      { db: f.db, pubsub: f.pubsub, publicUrl: "https://agentes.chat" },
+      f.owner.id,
+      f.org.id,
+      { name: "Computer" },
+    );
+    const plan = {
+      kind: "claude_code",
+      machineId: "",
+      code: "plan_limit",
+      waitId: "w1",
+      resetKey: `plan:${machineId}:claude_code:own`,
+    };
     const reset = Date.now() + 90 * 60_000;
 
     // At its plan's limit, with the reset the plan said (`waitingForBrain.resetsAt`, an ISO time).

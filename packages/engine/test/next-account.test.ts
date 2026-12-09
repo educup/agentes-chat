@@ -1,7 +1,8 @@
 import { afterEach, expect, setSystemTime, test } from "bun:test";
-import { MACHINE_PROTOCOL_VERSION } from "@agenteschat/adapters";
+import { channelTopic, MACHINE_PROTOCOL_VERSION } from "@agenteschat/adapters";
 import { and, eq, schema, sql } from "@agenteschat/db";
 import {
+  addChannelMember,
   answerQuestion,
   type Brain,
   type BrainEvent,
@@ -15,7 +16,10 @@ import {
   executeToolForRun,
   insertMessage,
   listMessages,
+  listRoutines,
   listRuns,
+  liveActivityStateOf,
+  loadAgentStatuses,
   type MachineStatus,
   openPersonAgentDm,
   pauseContinuesPastPlan,
@@ -26,6 +30,7 @@ import {
   setAccountServes,
   setAgentBrain,
   setPlanKeyFallback,
+  taskManager,
   thinkingAgent,
   usageQueue,
 } from "../src";
@@ -491,27 +496,33 @@ test("every account at its limit: the run waits until the first of them resets, 
   });
 });
 
+async function worldWithProtectedReset() {
+  const { fx, machineId, walter, account, usage } = await world();
+  await account(WALTER_ALL, walter.id);
+  await fx.db.insert(schema.agents).values({
+    orgId: fx.org.id,
+    name: "Personal account user",
+    handle: "personal-account",
+    model: "claude-sonnet-4-5",
+    scope: "personal",
+    ownerUserId: walter.id,
+    audienceMode: "owner",
+    consultable: false,
+    machineId,
+    brain: "claude_code",
+    brainAccountId: WALTER_ALL,
+  });
+  await addChannelMember(fx.db, fx.owner.id, fx.org.id, fx.general.id, { userId: walter.id });
+  const protectedReset = iso(3600_000);
+  await usage(OWN1, 100, iso(3 * 3600_000));
+  await usage(WALTER_ALL, 100, protectedReset);
+  return { fx, machineId, walter, protectedReset, usage };
+}
+
 provePrivacy(import.meta.path)(
   "a chain reset is visible only to readers of the account that supplied it",
   async (compare) => {
-    const { fx, machineId, walter, account, usage } = await world();
-    await account(WALTER_ALL, walter.id);
-    await fx.db.insert(schema.agents).values({
-      orgId: fx.org.id,
-      name: "Personal account user",
-      handle: "personal-account",
-      model: "claude-sonnet-4-5",
-      scope: "personal",
-      ownerUserId: walter.id,
-      audienceMode: "owner",
-      consultable: false,
-      machineId,
-      brain: "claude_code",
-      brainAccountId: WALTER_ALL,
-    });
-    const protectedReset = iso(3600_000);
-    await usage(OWN1, 100, iso(3 * 3600_000));
-    await usage(WALTER_ALL, 100, protectedReset);
+    const { fx, machineId, walter, protectedReset } = await worldWithProtectedReset();
     const { brain } = scripted(() => answers);
     await ask(fx);
     await drainOutbox(fx.db, handlersWith(fx, brain));
@@ -538,6 +549,82 @@ provePrivacy(import.meta.path)(
       .where(eq(schema.agentRuns.id, parked.id));
     expect(await queue(fx.owner.id)).toHaveProperty("resetsAt", null);
     expect(await queue(walter.id)).toHaveProperty("resetsAt", null);
+  },
+);
+
+provePrivacy(import.meta.path)(
+  "shared wait notes and frames never carry a protected account's reset",
+  async (compare) => {
+    const { fx, walter, protectedReset, usage } = await worldWithProtectedReset();
+    const events: unknown[] = [];
+    fx.pubsub.subscribe(channelTopic(fx.general.id), (e) => {
+      const event = e as { type?: string; message?: { meta?: { usageWait?: unknown } } };
+      if (event.type === "message.created" && event.message?.meta?.usageWait) events.push(event);
+    });
+    await ask(fx);
+    const { brain } = scripted(() => answers);
+    await drainOutbox(fx.db, handlersWith(fx, brain));
+    const [note] = await fx.db
+      .select({ id: schema.messages.id, meta: schema.messages.meta })
+      .from(schema.messages)
+      .where(and(eq(schema.messages.channelId, fx.general.id), sql`${schema.messages.meta} ? 'usageWait'`));
+    const [ownerNote] = (await listMessages(fx.db, walter.id, fx.org.id, fx.general.id)).filter(
+      (m) => m.meta.usageWait,
+    );
+    const [readerNote] = (await listMessages(fx.db, fx.owner.id, fx.org.id, fx.general.id)).filter(
+      (m) => m.meta.usageWait,
+    );
+    expect(note?.meta.usageWait).toMatchObject({ code: "plan_limit" });
+    expect(ownerNote?.meta.usageWait).not.toHaveProperty("resetsAt");
+    expect(readerNote?.meta.usageWait).not.toHaveProperty("resetsAt");
+    expect(events).toHaveLength(1);
+    await usage(OWN1, 50);
+    const status = (await loadAgentStatuses(fx.db, fx.org.id, new Date(), [fx.agent.id], fx.owner.id))[0];
+    const [activity] = (await liveActivityStateOf(fx.db, fx.owner.id)).items;
+    const [task] = (await taskManager(fx.db, fx.owner.id, fx.org.id)).tasks;
+    expect(status?.status).toMatchObject({ kind: "out_of_plan", until: null });
+    expect(activity).toMatchObject({ kind: "paused", resumesAt: null });
+    expect(task?.wait).toMatchObject({ code: "plan_limit", resetsAt: null });
+    const mine = await usageQueue(fx.db, walter.id, fx.org.id, fx.agent.id);
+    compare(mine, { note, readerNote, events, status, activity, task }, protectedReset);
+
+    // Notes persisted before this check might still contain a protected date.
+    if (!note) throw new Error("Missing the wait note");
+    await fx.db
+      .update(schema.messages)
+      .set({
+        meta: sql`jsonb_set(${schema.messages.meta}, '{usageWait,resetsAt}', to_jsonb(${protectedReset}::text))`,
+      })
+      .where(eq(schema.messages.id, note.id));
+    const storedBeforeUpgrade = (await listMessages(fx.db, fx.owner.id, fx.org.id, fx.general.id)).find(
+      (m) => m.id === note.id,
+    );
+    expect(storedBeforeUpgrade?.meta.usageWait).not.toHaveProperty("resetsAt");
+  },
+);
+
+provePrivacy(import.meta.path)(
+  "routine readers see a plan wait without the protected account's reset",
+  async (compare) => {
+    const { fx, walter, protectedReset } = await worldWithProtectedReset();
+    const deps = { db: fx.db, pubsub: fx.pubsub, context: fx.context };
+    const routine = await createRoutine(deps, fx.owner.id, fx.org.id, {
+      name: "Deploys",
+      agentId: fx.agent.id,
+      prompt: "Check the deploys.",
+      target: { type: "channel", channelId: fx.general.id },
+      trigger: { type: "schedule", phrase: "todo dia às 8h" },
+    });
+    await runRoutineNow(deps, fx.owner.id, fx.org.id, routine.id);
+    const { brain } = scripted(() => answers);
+    await drainOutbox(fx.db, handlersWith(fx, brain));
+    const [run] = await runs(fx);
+    expect(run?.transcript).toMatchObject({ waitingForBrain: { resetsAt: protectedReset } });
+    const list = (userId: string) => listRoutines(fx.db, userId, fx.org.id);
+    const view = (await list(fx.owner.id)).find((r) => r.id === routine.id);
+    expect(view).toMatchObject({ state: "usage_paused", usagePause: { source: "plan", resetsAt: null } });
+    const mine = await usageQueue(fx.db, walter.id, fx.org.id, fx.agent.id);
+    compare(mine, view, protectedReset);
   },
 );
 

@@ -606,7 +606,7 @@ test("waiting: no timer while it waits, the line says on what, and it starts ove
     .update(schema.agentRuns)
     .set({
       status: "waiting_input",
-      transcript: { waitingForBrain: { code: "usage_pause", until: "2026-11-02T14:00:00.000Z" } },
+      transcript: { waitingForBrain: { code: "usage_pause", source: "budget", resetsAt: "2026-11-02T14:00:00.000Z" } },
     })
     .where(eq(schema.agentRuns.id, run.id));
   view = await workView(f.db, f.org.id, work.id);

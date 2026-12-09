@@ -20,6 +20,7 @@ import { ownTyped } from "./message-origin";
 import { insertMessage, type Message, messageView, replyExcerpt } from "./messages";
 import { missionOfThread } from "./missions";
 import { enqueue } from "./outbox";
+import { publicReset } from "./personal-agents/plan-quotas";
 import { lineLocale } from "./requester";
 import { personCanPost } from "./routine-state";
 import { ACTIVE_RUN_STATUSES, passedOnTo } from "./run-inbox";
@@ -216,9 +217,9 @@ export async function workViews(db: Executor, orgId: string, ids: string[]): Pro
       error: agentRuns.error,
       waitingMachineId: agentRuns.waitingMachineId,
       code: sql<string | null>`${runState}->'waitingForBrain'->>'code'`,
-      until: sql<
-        string | null
-      >`coalesce(${runState}->'waitingForBrain'->>'resetsAt', ${runState}->'waitingForBrain'->>'until')`,
+      source: sql<string | null>`${runState}->'waitingForBrain'->>'source'`,
+      resetsAt: sql<string | null>`${runState}->'waitingForBrain'->>'resetsAt'`,
+      resetKey: sql<string | null>`${runState}->'waitingForBrain'->>'resetKey'`,
       createdAt: agentRuns.createdAt,
     })
     .from(agentRuns)
@@ -372,7 +373,14 @@ export async function workViews(db: Executor, orgId: string, ids: string[]): Pro
       issue: w.issueId && numbers.has(w.issueId) ? { id: w.issueId, number: numbers.get(w.issueId) as number } : null,
       resultMessageId: w.resultMessageId,
       queuePosition: state === "queued" ? Math.max(1, mine.findIndex((l) => l.id === w.id) + 1) : null,
-      pausedUntil: state === "paused" ? (run?.until ?? null) : null,
+      pausedUntil:
+        state === "paused" && run
+          ? await publicReset(db, orgId, {
+              source: run.code === "budget" || run.source === "budget" ? "budget" : "plan",
+              resetsAt: run.resetsAt,
+              resetKey: run.resetKey,
+            })
+          : null,
       canceledByUserId: stop?.userId ?? null,
       canceledByAgentId: stop?.agentId ?? null,
       errorCode: detail?.errorCode ?? (w.resultMessageId ? (reportCodes.get(w.resultMessageId) ?? null) : null),
