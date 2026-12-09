@@ -3,6 +3,7 @@ import { and, eq, schema, sql } from "@agenteschat/db";
 import { costNanoUsd } from "@agenteschat/providers";
 import {
   addChannelMember,
+  createAgent,
   drainOutbox,
   openDm,
   PERSON_LIMIT,
@@ -250,4 +251,30 @@ test("limits name only roles and people of the workspace, and only who configure
   await expect(setPersonLimits(f.db, member.id, f.org.id, noLimits)).rejects.toThrow();
   const [audit] = await f.db.select().from(schema.auditLog).where(eq(schema.auditLog.action, "usage.limit_changed"));
   expect(audit?.actorId).toBe(f.owner.id);
+});
+
+test("a personal agent's own plan does not consume the workspace-funded person budget", async () => {
+  f = await setup();
+  const member = await addMember(f.db, f.org.id, "member", "Plan owner");
+  const agent = await createAgent(
+    f.db,
+    member.id,
+    f.org.id,
+    { name: "Private plan agent", handle: "private-plan", scope: "personal" },
+    { model: f.agent.model },
+  );
+  const id = await recordPlanUsage(f.db, {
+    orgId: f.org.id,
+    agentId: agent.id,
+    personId: member.id,
+    provider: "claude_code",
+    model: "claude-sonnet-5-5",
+    inputTokens: 12_000,
+    outputTokens: 500,
+  });
+  expect(id).toBeTruthy();
+  expect(await month(f, member.id)).toBeUndefined();
+  expect(
+    (await f.db.select().from(schema.usageRecords).where(eq(schema.usageRecords.agentId, agent.id)))[0],
+  ).toMatchObject({ personId: member.id, billedTo: "plan", inputTokens: 12_000, outputTokens: 500 });
 });

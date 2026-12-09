@@ -106,28 +106,20 @@ export function orgBilledInMonth(orgId: string, month: ReturnType<typeof billing
   );
 }
 
-/** Keep billing exact. A single personal contributor suppresses all breakdowns of this total. */
-export async function orgBillingTotals(db: Executor, orgId: string, month: ReturnType<typeof billingMonth>) {
+/** Exact workspace-funded money and tokens over the requested billing interval. */
+export async function orgBillingTotals(db: Executor, orgId: string, period: ReturnType<typeof billingMonth>) {
   const [row] = await db
     .select({
       total: sql<number>`coalesce(sum(${usageRecords.costNanoUsd}), 0)`.mapWith(Number),
-      personal:
-        sql<number>`coalesce(sum(${usageRecords.costNanoUsd}) filter (where ${agents.scope} = 'personal'), 0)`.mapWith(
+      inputTokens:
+        sql<number>`coalesce(sum(${usageRecords.inputTokens} + ${usageRecords.cacheReadTokens} + ${usageRecords.cacheWriteTokens}), 0)`.mapWith(
           Number,
         ),
-      contributors:
-        sql<number>`count(distinct ${agents.id}) filter (where ${agents.scope} = 'personal' and ${usageRecords.costNanoUsd} > 0)`.mapWith(
-          Number,
-        ),
+      outputTokens: sql<number>`coalesce(sum(${usageRecords.outputTokens}), 0)`.mapWith(Number),
     })
     .from(usageRecords)
-    .leftJoin(agents, and(eq(agents.orgId, orgId), eq(agents.id, usageRecords.agentId)))
-    .where(orgBilledInMonth(orgId, month));
-  return {
-    total: row?.total ?? 0,
-    personal: (row?.contributors ?? 0) >= 2 ? row?.personal : undefined,
-    unattributed: row?.contributors === 1,
-  };
+    .where(orgBilledInMonth(orgId, period));
+  return row ?? { total: 0, inputTokens: 0, outputTokens: 0 };
 }
 
 /** A budget's month, as `agent_budget_periods.period_start` holds it (`2026-11-01`). */

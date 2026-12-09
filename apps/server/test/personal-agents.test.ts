@@ -1,7 +1,16 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mentionTarget } from "@agenteschat/client/lib/directory";
-import { eq, schema } from "@agenteschat/db";
-import { indexSource, insertMessage, openDm } from "@agenteschat/engine";
+import { and, eq, schema } from "@agenteschat/db";
+import {
+  addPersonSpend,
+  deliverPush,
+  indexSource,
+  insertMessage,
+  openDm,
+  PERSON_LIMIT_JOB,
+  registerPushDevice,
+  setPersonLimits,
+} from "@agenteschat/engine";
 import { provePrivacy } from "../../../packages/engine/test/personal-privacy";
 import { browser, createTestServer, joinByInvitation, seedOrg, signUp, type TestServer } from "./harness";
 
@@ -240,7 +249,8 @@ privacy(
       return res.json() as Promise<{
         since: string;
         totalUsd: number;
-        personalCostUsd?: number;
+        inputTokens: number;
+        outputTokens: number;
         agents: { agentId: string }[];
         byKind: unknown[];
       }>;
@@ -250,22 +260,29 @@ privacy(
     const mine = await report(w.bruno);
     const other = await report(w.owner);
     expect(mine).toEqual(other);
-    expect(other).toMatchObject({ agents: [], byKind: [] });
-    expect(other.personalCostUsd).toBeUndefined();
+    expect(other.agents.map((row) => row.agentId)).toContain(w.agentId);
+    expect(other.agents.map((row) => row.agentId)).not.toContain(id);
+    expect(other.byKind).toContainEqual(expect.objectContaining({ kind: "agent", calls: 1 }));
+    expect(other.inputTokens - before.inputTokens).toBe(800);
+    expect(other.outputTokens - before.outputTokens).toBe(40);
     expect(other.totalUsd).toBe(mine.totalUsd);
     expect(other.totalUsd - before.totalUsd).toBeCloseTo(0.05, 8);
 
     const plans = async (viewer: typeof w.owner) => {
       const res = await viewer("/usage/plans");
       expect(res.status).toBe(200);
-      return res.json() as Promise<{ api: { agentId: string }[]; personalCostUsd?: number; apiTotalUsd?: number }>;
+      return res.json() as Promise<{ api: { agentId: string }[]; apiTotalTokens?: number; apiTotalUsd?: number }>;
     };
     const pooled = await plans(w.owner);
-    expect(pooled).toMatchObject({ api: [], apiTotalUsd: other.totalUsd });
-    expect(pooled.personalCostUsd).toBeUndefined();
+    expect(pooled).toMatchObject({
+      apiTotalUsd: other.totalUsd,
+      apiTotalTokens: other.inputTokens + other.outputTokens,
+    });
+    expect(pooled.api.map((row) => row.agentId)).toContain(w.agentId);
+    expect(pooled.api.map((row) => row.agentId)).not.toContain(id);
     expect(await plans(w.bruno)).toEqual(pooled);
     const narrowed = await w.owner(`/usage/report?since=${encodeURIComponent(new Date().toISOString())}`);
-    expect(await narrowed.json()).toEqual(other);
+    expect(await narrowed.json()).toMatchObject({ totalUsd: 0, inputTokens: 0, outputTokens: 0 });
     const owned = await w.bruno(`/agents/${id}/usage`);
     expect(owned.status).toBe(200);
     const ownerUsage = await owned.json();
@@ -277,20 +294,23 @@ privacy(
     expect(foreignUsage).toEqual(await missing.json());
     compare(ownerUsage, foreignUsage, '"tokens":420');
 
-    const next = await w.bruno("/agents", { json: { name: "Two", handle: "two", scope: "personal" } });
-    const { id: secondId } = (await next.json()) as Row;
-    await seedUsage(w.orgId, secondId, "claude-sonnet-5-5");
-    const breakdown = await report(w.owner);
-    expect(breakdown.personalCostUsd).toBe(0.05);
-    expect(breakdown.byKind.length).toBeGreaterThan(0);
-    expect(breakdown.agents.map((row) => row.agentId)).toContain(w.agentId);
-    for (const personalId of [id, secondId])
-      expect(breakdown.agents.map((row) => row.agentId)).not.toContain(personalId);
-    expect(await plans(w.owner)).toMatchObject({ personalCostUsd: 0.05 });
+    await t.db.insert(schema.usageRecords).values({
+      orgId: w.orgId,
+      agentId: id,
+      provider: "anthropic",
+      model: "claude-sonnet-5-5",
+      requestedModel: "claude-sonnet-5-5",
+      inputTokens: 93_000,
+      outputTokens: 0,
+      costNanoUsd: 987_000_000,
+      billedTo: "person",
+    });
+    expect(await report(w.owner)).toEqual(other);
+    expect(await plans(w.owner)).toEqual(pooled);
   },
 );
 
-privacy("person usage dashboards and CSV omit personal work for admins", async (compare) => {
+privacy("person usage reports disclose only workspace-funded personal totals to admins", async (compare) => {
   const w = await workspace("admin");
   const privateName = "Owner accounting fixture";
   const made = await w.bruno("/agents", { json: { name: privateName, handle: "private-books", scope: "personal" } });
@@ -309,6 +329,32 @@ privacy("person usage dashboards and CSV omit personal work for admins", async (
     periodStart: `${new Date().toISOString().slice(0, 7)}-01`,
     spentNanoUsd: 123_000_000,
   });
+  await t.db.insert(schema.usageRecords).values([
+    {
+      orgId: w.orgId,
+      agentId: id,
+      personId: agent.ownerUserId,
+      provider: "anthropic",
+      model: agent.model,
+      requestedModel: agent.model,
+      inputTokens: 7300,
+      outputTokens: 0,
+      costNanoUsd: 417_000_000,
+      billedTo: "person",
+    },
+    {
+      orgId: w.orgId,
+      agentId: id,
+      personId: agent.ownerUserId,
+      provider: "claude_code",
+      model: "claude-sonnet-5-5",
+      requestedModel: "claude-sonnet-5-5",
+      inputTokens: 1700,
+      outputTokens: 0,
+      costNanoUsd: 0,
+      billedTo: "plan",
+    },
+  ]);
   const path = `/usage/people/${agent.ownerUserId}`;
   const [mine, person, people, csv] = await Promise.all([
     w.bruno(path),
@@ -320,13 +366,34 @@ privacy("person usage dashboards and CSV omit personal work for admins", async (
   const owner = await mine.json();
   const administrator = await person.json();
   const list = await people.json();
-  expect(owner).toMatchObject({ limit: { monthUsd: 0.123 }, agents: [{ agentId: id, amount: 0.123 }] });
-  expect(administrator).toMatchObject({ limit: { monthUsd: 0 }, agents: [], created: [] });
+  expect(owner).toMatchObject({ tokens: 9420, limit: { monthUsd: 0.123 }, agents: [{ agentId: id }] });
+  expect(administrator).toMatchObject({
+    total: 0.123,
+    tokens: 420,
+    limit: { monthUsd: 0.123 },
+    agents: [],
+    recent: [],
+    created: [],
+    days: [{ total: 0.123, tokens: 420, agents: {} }],
+  });
+  expect(list).toMatchObject({
+    people: expect.arrayContaining([
+      expect.objectContaining({
+        userId: agent.ownerUserId,
+        runs: 0,
+        tokens: 420,
+        costUsd: 0.123,
+        lastActiveAt: null,
+        agents: [],
+      }),
+    ]),
+  });
   compare(owner, administrator, id);
-  compare(owner, list, "0.123");
+  compare(owner, list, '"tokens":9420');
   const exported = await csv.text();
+  expect(exported).toContain(",0,420,0.1230,0.0000,");
   expect(exported).not.toContain(privateName);
-  compare(owner, exported, "0.123");
+  compare(owner, exported, '"tokens":9420');
 });
 
 privacy("workspace export and search keep personal agent data in the owner's view", async (compare) => {
@@ -467,4 +534,81 @@ privacy("workspace audit only shows the owner removed personal approval rules", 
   const rest = await rows(await w.owner(`${path}&before=${other.next}`));
   expect(rest.rows.map((r) => r.action)).not.toContain("agent.approval_rule_removed");
   for (const action of ["private-command", "private-connected-action"]) compare(mine, [other, rest], action);
+});
+
+privacy("personal billing limit notices and raise pushes omit agent activity", async (compare) => {
+  const w = await workspace();
+  const name = "Private billing agent";
+  const made = await w.bruno("/agents", { json: { name, handle: "private-limit", scope: "personal" } });
+  expect(made.status).toBe(201);
+  const { id } = (await made.json()) as Row;
+  const [agent] = await t.db.select().from(schema.agents).where(eq(schema.agents.id, id));
+  const [admin] = await t.db.select().from(schema.users).where(eq(schema.users.email, "owner@example.com"));
+  if (!agent?.ownerUserId || !admin) throw new Error("Missing notice recipients");
+  const personId = agent.ownerUserId;
+  await setPersonLimits(t.db, admin.id, w.orgId, {
+    default: 20_000_000,
+    roles: {},
+    people: {},
+    onLimit: "notify",
+    warn: true,
+  });
+  const [run] = await t.db
+    .insert(schema.agentRuns)
+    .values({
+      orgId: w.orgId,
+      agentId: id,
+      channelId: w.channelId,
+      threadRootId: crypto.randomUUID(),
+      triggerMessageId: crypto.randomUUID(),
+      trigger: "mention",
+      hop: 1,
+      status: "done",
+    })
+    .returning();
+  if (!run) throw new Error("Missing personal run");
+  await seedUsage(w.orgId, id, agent.model, run.id);
+  await t.db.update(schema.usageRecords).set({ personId }).where(eq(schema.usageRecords.runId, run.id));
+
+  await registerPushDevice(t.db, personId, { token: "abc1".repeat(16), platform: "ios", locale: "en" });
+  await registerPushDevice(t.db, admin.id, { token: "abc2".repeat(16), platform: "ios", locale: "en" });
+  await addPersonSpend(t.db, { orgId: w.orgId, personId, amountNanoUsd: 25_000_000 });
+  const jobs = await t.db
+    .select()
+    .from(schema.outbox)
+    .where(and(eq(schema.outbox.orgId, w.orgId), eq(schema.outbox.kind, PERSON_LIMIT_JOB)));
+  expect(jobs.map((job) => job.payload.level).sort()).toEqual(["reached"]);
+  const handler = t.engine.handlers[PERSON_LIMIT_JOB];
+  if (!handler) throw new Error("Missing limit worker");
+  for (const job of jobs) await handler(job, { finalAttempt: false });
+
+  const notices = () =>
+    t.db
+      .select()
+      .from(schema.notifications)
+      .where(and(eq(schema.notifications.orgId, w.orgId), eq(schema.notifications.kind, "usage_limit")));
+  const automatic = await notices();
+  const personal = automatic.filter((row) => row.userId === personId);
+  const adminReached = automatic.find((row) => row.userId === admin.id);
+  expect(personal.length).toBeGreaterThan(0);
+  expect(adminReached?.latest).toMatchObject({ statusTo: "reached", percent: 125, limitUsd: 0.02 });
+  const ownUsage = await (await w.bruno(`/usage/people/${personId}`)).json();
+  compare(ownUsage, adminReached, id);
+  expect(adminReached?.latest).not.toHaveProperty("runs");
+  for (const note of automatic) {
+    expect(JSON.stringify(note)).not.toContain(name);
+    expect(await deliverPush({ db: t.db, push: t.push }, note.id, { held: true })).toMatchObject({ sent: 0 });
+  }
+
+  expect((await w.bruno("/usage/limits/request", { method: "POST", json: {} })).ok).toBe(true);
+  const request = (await notices()).find((row) => row.userId === admin.id && row.latest.statusTo === "request");
+  if (!request) throw new Error("Missing raise request");
+  expect(request.latest).toMatchObject({ percent: 125, limitUsd: 0.02 });
+  expect(request.latest).not.toHaveProperty("runs");
+  expect(await deliverPush({ db: t.db, push: t.push }, request.id, { held: true })).toMatchObject({ sent: 1 });
+  const pushes = t.push.sent.filter((push) => push.data.notificationId === request.id);
+  expect(pushes.map((push) => push.data.user)).toEqual([admin.id]);
+  compare(ownUsage, { request, pushes }, id);
+  expect(JSON.stringify({ request, pushes })).not.toContain(name);
+  expect(JSON.stringify({ request, pushes })).not.toContain(run.id);
 });

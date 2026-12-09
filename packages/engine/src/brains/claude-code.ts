@@ -21,7 +21,7 @@ import {
   STEER_PROTOCOL,
   type WireBrainEvent,
 } from "@agenteschat/adapters";
-import { type Database, schema } from "@agenteschat/db";
+import { and, type Database, eq, schema } from "@agenteschat/db";
 import { CLI_FLOORS, CLI_UPDATE_COMMAND, cliVersionProblem, type FloorCli } from "@agenteschat/providers/cli-floors";
 import { autoContextFor } from "@agenteschat/providers/context-limits";
 import { getAgentCached } from "../agents";
@@ -810,6 +810,12 @@ export async function recordPlanUsage(
     })
     .returning({ id: schema.usageRecords.id, inputTokens: schema.usageRecords.inputTokens });
   if (row && input.personId) {
+    const [agent] = await db
+      .select({ scope: schema.agents.scope })
+      .from(schema.agents)
+      .where(and(eq(schema.agents.orgId, input.orgId), eq(schema.agents.id, input.agentId)));
+    // Personal plans are paid outside the workspace and never consume its person limit.
+    if (agent?.scope === "personal") return row.id;
     // One unit for everything: a plan's tokens count at what they would cost through the API.
     const equivalent = apiNano(input.model ?? null, {
       input: row.inputTokens,

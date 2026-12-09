@@ -1,9 +1,11 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import { type Database, eq, rowsOf, schema, sql } from "@agenteschat/db";
+import { and, type Database, eq, inArray, rowsOf, schema, sql } from "@agenteschat/db";
 import {
   addRunStep,
   deliverPush,
   enableOperatorEvents,
+  enqueue,
+  indexSource,
   insertMessage,
   markThreadConfidential,
   openDm,
@@ -869,4 +871,85 @@ test("a direct conversation's run: results of tools that read conversations are 
   const audit = await entries();
   expect(audit.map((a) => [a.targetType, a.targetId])).toEqual([["run_step", null]]);
   expect(JSON.stringify(audit)).not.toContain(w.dmRunId);
+});
+
+privacy("operator job pages and summaries exclude personal work even after payload cleanup", async (compare) => {
+  const made = await ownerGet("/agents", {
+    json: { name: "Queue personal", handle: "queue-private", scope: "personal" },
+  });
+  expect(made.status).toBe(201);
+  const { id: agentId } = (await made.json()) as { id: string };
+  const dm = await openDm(db, w.ownerId, w.orgId, { agentId });
+  const text = "privatesearchjobfixture";
+  const message = await insertMessage(db, {
+    orgId: w.orgId,
+    channelId: dm.id,
+    author: { type: "person", userId: w.ownerId },
+    body: text,
+  });
+  const source = { orgId: w.orgId, kind: "message" as const, sourceId: message.id };
+  await indexSource({ db, search: t.adapters.search, gateway: t.engine.gateway }, source);
+  const mine = await (await ownerGet(`/search?q=${text}`)).json();
+  const [run] = await db
+    .insert(schema.agentRuns)
+    .values({
+      orgId: w.orgId,
+      agentId,
+      channelId: dm.id,
+      threadRootId: message.id,
+      triggerMessageId: message.id,
+      status: "done",
+      trigger: "mention",
+      hop: 1,
+    })
+    .returning();
+  if (!run) throw new Error("Missing personal run");
+  const owningRun = await (await ownerGet(`/runs/${run.id}`)).json();
+
+  const sharedMessage = await insertMessage(db, {
+    orgId: w.orgId,
+    channelId: w.generalId,
+    author: { type: "person", userId: w.ownerId },
+    body: "sharedsearchjobfixture",
+  });
+  const runKey = (id: string) => `agent_run.execute:${id}:privacy-test`;
+  const searchKey = (id: string) => `search.index:message:${id}`;
+  for (const id of [w.runId, run.id])
+    await enqueue(db, {
+      orgId: w.orgId,
+      kind: "agent_run.execute",
+      payload: { runId: id },
+      dedupeKey: runKey(id),
+    });
+  const keys = [runKey(w.runId), runKey(run.id), searchKey(sharedMessage.id), searchKey(message.id)];
+  const rows = await db.select().from(schema.outbox).where(inArray(schema.outbox.dedupeKey, keys));
+  const privacyByKey = Object.fromEntries(rows.map((row) => [row.dedupeKey, row.operatorPrivate]));
+  expect(privacyByKey).toEqual(Object.fromEntries(keys.map((key, i) => [key, i % 2 === 1])));
+  const before = await (await operatorGet(`/jobs?orgId=${w.orgId}&summary=true`)).json();
+  const hidden = rows.filter((row) => row.operatorPrivate).map((row) => row.id);
+  await db.update(schema.outbox).set({ payload: {}, lastError: text }).where(inArray(schema.outbox.id, hidden));
+  await db.delete(schema.messages).where(and(eq(schema.messages.orgId, w.orgId), eq(schema.messages.id, message.id)));
+  for (const kind of ["agent_run.execute", "search.index"]) {
+    const response = await operatorGet(`/jobs?orgId=${w.orgId}&kind=${kind}&limit=100`);
+    expect(response.status).toBe(200);
+    const output = await response.json();
+    compare(owningRun, output, run.id);
+    compare(mine, output, text);
+    expect(output).toMatchObject({
+      jobs: expect.arrayContaining([
+        expect.objectContaining({ id: rows.find((row) => row.kind === kind && !row.operatorPrivate)?.id }),
+      ]),
+    });
+    expect(hidden.every((id) => !JSON.stringify(output).includes(id))).toBe(true);
+  }
+  const after = (await (await operatorGet(`/jobs?orgId=${w.orgId}&summary=true`)).json()) as { counts: unknown };
+  expect(after.counts).toEqual((before as { counts: unknown }).counts);
+  // Deleting the private rows cannot change the operator's job counts, due times or run-specific job list.
+  await db.delete(schema.outbox).where(inArray(schema.outbox.id, hidden));
+  const withoutPrivate = (await (await operatorGet(`/jobs?orgId=${w.orgId}&summary=true`)).json()) as {
+    counts: unknown;
+  };
+  expect(after.counts).toEqual(withoutPrivate.counts);
+  const filtered = await operatorGet(`/jobs?runId=${run.id}`);
+  expect(await filtered.json()).toEqual({ jobs: [], next: null });
 });

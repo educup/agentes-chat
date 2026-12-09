@@ -23,7 +23,8 @@ export interface SearchDocument {
   sourceId: string;
   /**
    * Visibility travels with the document (ADR 0017): a reader must see EVERY
-   * channel listed (most restrictive of the sources). Empty = whole org.
+   * scope listed (most restrictive of the sources). Files and restricted tasks may use their own ID as a scope.
+   * Empty = whole org.
    */
   channelIds: string[];
   title?: string;
@@ -104,7 +105,7 @@ export interface SearchHit {
 /** A search backend for one organization: Postgres (core) or Turbopuffer (Cloud). */
 export interface SearchIndex {
   readonly backend: string;
-  upsert(docs: SearchDocument[]): Promise<void>;
+  upsert(docs: SearchDocument[], validate?: (tx: Executor, doc: SearchDocument) => Promise<boolean>): Promise<void>;
   delete(refs: { kind: SearchKind; sourceId: string }[]): Promise<void>;
   query(q: SearchQuery): Promise<SearchHit[]>;
 }
@@ -221,7 +222,7 @@ export function createPostgresSearchResolver(db: Database): SearchIndexResolver 
     async forOrg(orgId) {
       return {
         backend: "postgres",
-        async upsert(docs) {
+        async upsert(docs, validate) {
           for (const d of docs) {
             if (d.orgId !== orgId) throw new Error("document belongs to another organization");
             const values = {
@@ -240,7 +241,8 @@ export function createPostgresSearchResolver(db: Database): SearchIndexResolver 
               updatedAt: new Date(),
               legacyIndexer: null,
             };
-            const channelIds = [...new Set(d.channelIds)];
+            const scopedBySource = d.kind === "file" || d.kind === "issue";
+            const channelIds = [...new Set(d.channelIds.filter((id) => !scopedBySource || id !== d.sourceId))];
             const write = async (tx: Executor) => {
               if (channelIds.length) {
                 const c = schema.channels;
@@ -254,12 +256,13 @@ export function createPostgresSearchResolver(db: Database): SearchIndexResolver 
                   .for("share");
                 if (live.length !== channelIds.length) return;
               }
+              if (validate && !(await validate(tx, d))) return;
               await tx
                 .insert(t)
                 .values(values)
                 .onConflictDoUpdate({ target: [t.kind, t.sourceId], set: values });
             };
-            if (channelIds.length) await db.transaction(write);
+            if (channelIds.length || validate) await db.transaction(write);
             else await write(db);
           }
         },

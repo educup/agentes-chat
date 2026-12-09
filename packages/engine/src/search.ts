@@ -26,7 +26,7 @@ import {
 import type { EmbeddingResult } from "@agenteschat/providers";
 import { agentIdsSeen, isPlaybook, personalActivityVisibleSql } from "./audience";
 import { caches } from "./cache";
-import { CONFIDENTIAL_STUB, isConfidential } from "./confidential";
+import { CONFIDENTIAL_STUB, isConfidential, threadIsConfidential } from "./confidential";
 import { ACCESS_WORD, HOW_TO_WORD } from "./context/items";
 import { personAgentDmKey, personalDmSql } from "./dms";
 import { cutText } from "./format";
@@ -53,8 +53,8 @@ export interface SearchDeps {
 }
 
 /** Builds the search document of one source, or null when it should not be in the index. */
-type IndexDocument = SearchDocument & { modelAgentId?: string | null };
-export type DocumentBuilder = (db: Database, orgId: string, sourceId: string) => Promise<IndexDocument | null>;
+type IndexDocument = SearchDocument & { modelAgentId?: string | null; threadRootId?: string | null };
+export type DocumentBuilder = (db: Executor, orgId: string, sourceId: string) => Promise<IndexDocument | null>;
 
 const builders = new Map<SearchKind, DocumentBuilder>();
 
@@ -77,6 +77,7 @@ registerDocumentBuilder("message", async (db, orgId, id) => {
   // A notice only its agent reads, or one written for the agent that is never news, is nobody's to find. Nor is a
   // message of a confidential thread (ADR 0190): the job that asks for it deletes what was indexed before the mark.
   if (!m || m.deletedAt || isQuietNotice(m.meta) || isConfidential(m.meta)) return null;
+  if (await threadIsConfidential(db, orgId, m.threadId ?? m.id)) return null;
   return {
     orgId,
     kind: "message",
@@ -159,7 +160,7 @@ async function upsertWithEmbeddings(deps: SearchDeps, orgId: string, docs: Index
       all.flatMap((d) => (d.modelAgentId ? [d.modelAgentId] : [])),
     );
     const group: SearchDocument[] = [];
-    for (const { modelAgentId, ...doc } of all) {
+    for (const { modelAgentId, threadRootId, ...doc } of all) {
       if ((modelAgentId && privateAgents.has(modelAgentId)) || doc.channelIds.some((id) => privateIds.has(id))) {
         withVectors.push({ ...doc, embedding: null, embeddingModel: null });
       } else {
@@ -185,8 +186,52 @@ async function upsertWithEmbeddings(deps: SearchDeps, orgId: string, docs: Index
       withVectors.push({ ...d, embedding: embedded?.vectors[i] ?? null, embeddingModel: embedded?.model ?? null });
     }
   }
-  await (await deps.search.forOrg(orgId)).upsert(withVectors);
+  const originals = new Map(docs.map((doc) => [`${doc.kind}:${doc.sourceId}`, doc]));
+  await (await deps.search.forOrg(orgId)).upsert(withVectors, (tx, doc) =>
+    sourceStillCurrent(tx, originals.get(`${doc.kind}:${doc.sourceId}`)),
+  );
   if (failed) throw failure;
+}
+
+const sourceTables = {
+  message: messages,
+  context_item: contextItems,
+  issue: schema.issues,
+  file: schema.artifacts,
+  wiki: schema.wikiPages,
+  action: teamActions,
+};
+
+/** Lock the source after preparing its embedding. Mutations either precede this check or purge after it writes. */
+async function sourceStillCurrent(tx: Executor, doc: IndexDocument | undefined) {
+  if (!doc) return false;
+  if (doc.kind === "context_item" && doc.modelAgentId) {
+    // Agent erasure locks the agent before removing its memories and index rows.
+    const [agent] = await tx
+      .select({ id: schema.agents.id })
+      .from(schema.agents)
+      .where(
+        and(
+          eq(schema.agents.orgId, doc.orgId),
+          eq(schema.agents.id, doc.modelAgentId),
+          isNull(schema.agents.deletedAt),
+        ),
+      )
+      .for("share");
+    if (!agent) return false;
+  }
+  if (doc.threadRootId) {
+    await tx.execute(sql`select 1 from ${messages}
+      where org_id = ${doc.orgId}::uuid and id = ${doc.threadRootId}::uuid for share`);
+  }
+  const table = sourceTables[doc.kind];
+  const locked = rowsOf(
+    await tx.execute(sql`select 1 from ${table}
+    where org_id = ${doc.orgId}::uuid and id = ${doc.sourceId}::uuid for share`),
+  );
+  if (!locked.length) return false;
+  const current = await builders.get(doc.kind)?.(tx, doc.orgId, doc.sourceId);
+  return !!current && JSON.stringify(current) === JSON.stringify(doc);
 }
 
 /**

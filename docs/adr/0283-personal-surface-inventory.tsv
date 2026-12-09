@@ -73,7 +73,7 @@ background-delivery	product_analytics.delete	not-personal-reachable	source:cf0d2
 background-delivery	product_analytics.track	not-personal-reachable	source:60ece9f181e6	Delivers product analytics facts.
 background-delivery	proposals.asked	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
 background-delivery	proposals.settle	personal-safe	guard:publishListChanged	publishListChanged is called on this path.
-background-delivery	push.send	personal-safe	test:operator-notifications	Executed owner and other-recipient outputs are checked at this boundary.
+background-delivery	push.send	personal-safe	test:operator-notifications,person-limit-notices	Executed comparisons verify delivery to the addressed recipient without disclosing personal work.
 background-delivery	right_hand.decide	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
 background-delivery	right_hand.instruction_conflicts	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
 background-delivery	right_hand.rule_spread	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
@@ -82,7 +82,7 @@ background-delivery	right_hand.task_end	personal-safe	guard:channelActivityForVi
 background-delivery	right_hand.welcome	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
 background-delivery	routine.chat_event	personal-safe	test:chat-routine-source	The matching job and dispatch recheck exclude private cards and personal reactions from workspace routines.
 background-delivery	routine.run	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
-background-delivery	search.index	personal-safe	guard:checkModelSource	checkModelSource is called on this path.
+background-delivery	search.index	personal-safe	test:operator-queue	The owner can find the source and operator pages and counts hide its index job after payload cleanup.
 background-delivery	search.reindex	personal-safe	guard:checkModelSource	checkModelSource is called on this path.
 background-delivery	secret.activate	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
 background-delivery	secret.discard	personal-safe	guard:getMembership	getMembership is called on this path.
@@ -96,7 +96,7 @@ background-delivery	team_watch.check	personal-safe	guard:personalApprovalOwner	p
 background-delivery	team_week.post	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
 background-delivery	team.hello	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
 background-delivery	threads.assess	personal-safe	guard:visibleMessageSql	visibleMessageSql is called on this path.
-background-delivery	usage.person_limit	personal-safe	guard:notify	notify is called on this path.
+background-delivery	usage.person_limit	personal-safe	test:person-limit-notices	A real limit crossing preserves workspace billing and keeps personal work out of administrator notices.
 background-delivery	user.files.purge	not-personal-reachable	source:0303442aba9e	Purges deleted account files.
 background-delivery	vault.sync	not-personal-reachable	source:8fa1732c22fc	Delivers an encrypted vault synchronization update.
 background-delivery	voice.transcribe	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
@@ -1988,7 +1988,7 @@ route	operator GET /api/operator/v1/email-jobs	personal-safe	guard:safeEqual	saf
 route	operator GET /api/operator/v1/events	personal-safe	test:operator-event-feed	Executed owner and other-recipient outputs are checked at this boundary.
 route	operator GET /api/operator/v1/health	not-personal-reachable	source:9762a95297ba	Publishes service metadata, protocol discovery or a health response.
 route	operator GET /api/operator/v1/hosts	personal-safe	guard:safeEqual	safeEqual is called on this path.
-route	operator GET /api/operator/v1/jobs	personal-safe	test:operator-notifications	Executed owner and other-recipient outputs are checked at this boundary.
+route	operator GET /api/operator/v1/jobs	personal-safe	test:operator-queue	Owner and operator comparisons cover both pages and summaries of mixed jobs, including cleared payloads.
 route	operator GET /api/operator/v1/machine-requests	personal-safe	guard:safeEqual	safeEqual is called on this path.
 route	operator GET /api/operator/v1/machines/{machineId}	personal-safe	guard:safeEqual	safeEqual is called on this path.
 route	operator GET /api/operator/v1/messages/{messageId}/explain	personal-safe	test:operator-activity	Operator tests exercise the detail, listing, review and reveal routes with personal and workspace runs.
@@ -2414,7 +2414,7 @@ route	POST /api/app/organizations/{orgId}/threads/{threadId}/unarchive	personal-
 route	POST /api/app/organizations/{orgId}/tokens	personal-safe	guard:getMembership	getMembership is called on this path.
 route	POST /api/app/organizations/{orgId}/tool-labels	not-personal-reachable	source:ac336706c2d4	tool-labels serves its own account, integration or system resource under its route permissions
 route	POST /api/app/organizations/{orgId}/unread-threads/read	personal-safe	guard:getMembership	getMembership is called on this path.
-route	POST /api/app/organizations/{orgId}/usage/limits/request	personal-safe	guard:getMembership	getMembership is called on this path.
+route	POST /api/app/organizations/{orgId}/usage/limits/request	personal-safe	test:person-limit-notices	The requested raise and its real push expose the workspace budget, with no personal activity details.
 route	POST /api/app/organizations/{orgId}/usage/people/{userId}/raise	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
 route	POST /api/app/organizations/{orgId}/usage/people/{userId}/refuse	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
 route	POST /api/app/organizations/{orgId}/vault/connections	personal-safe	guard:getMembership	getMembership is called on this path.

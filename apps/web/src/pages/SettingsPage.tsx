@@ -1211,12 +1211,6 @@ function UsageSection() {
                     <span className="tabular">{formatUsd(i18n.language, k.costUsd)}</span>
                   </div>
                 ))}
-                {report.data.personalCostUsd !== undefined && (
-                  <div className="connector-row">
-                    <span className="connector-row__name">{t("settings.usagePersonal")}</span>
-                    <span className="tabular">{formatUsd(i18n.language, report.data.personalCostUsd)}</span>
-                  </div>
-                )}
               </div>
             </>
           )}
