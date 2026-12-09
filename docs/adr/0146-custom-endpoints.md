@@ -55,6 +55,10 @@ An admin may allow a saved endpoint to handle workspace background tasks. The sw
 
 An endpoint background call shares its deadline across model discovery and inference. Routing retains its eight-second deadline and other endpoint background calls have at most thirty seconds. Two endpoint failures within a minute pause further calls to that endpoint for a minute.
 
+Workspace endpoint jobs skip direct conversations before composing prompts for period and thread summaries, assessment, work naming and reflection. For summaries and assessments in channels, the gateway keeps the newest history that fits after allowing for instructions, schemas, formatting and the actual output allowance. It keeps the prompt's enclosing tags.
+
+The permission covers the saved configuration, including the order of the models. A change to the models, protocol or address on a saved endpoint clears permission and every background-task probe even when the edit requests permission. A subsequent opt-in on the saved configuration runs new probes.
+
 ## Consequences
 
 - Telemetry counts endpoint models as `other`; their names never leave the server.

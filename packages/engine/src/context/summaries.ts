@@ -87,6 +87,23 @@ export async function resolveSummaryModel(
   }
 }
 
+/** Workspace endpoints cannot read direct conversations for background jobs. */
+export async function resolveChannelSummaryModel(deps: ContextDeps, orgId: string, channelId: string) {
+  const model = await resolveSummaryModel(deps, orgId);
+  if (!parseCustomModel(model)) return model;
+  const { channels } = schema;
+  const [channel] = await deps.db
+    .select({ kind: channels.kind })
+    .from(channels)
+    .where(and(eq(channels.orgId, orgId), eq(channels.id, channelId)));
+  return channel && channel.kind !== "dm" ? model : null;
+}
+
+export const threadHistory = (body: string) => ({
+  text: cutTextEnd(body, 60_000),
+  wrap: (history: string) => `<thread>\n${history}\n</thread>`,
+});
+
 /**
  * Whether the workspace's summary model can be called now (its key, or the server's own): reflection and summaries
  * need it, so without it none is queued, and the AI status says so (ADR 0167). No key is decrypted.
@@ -253,6 +270,8 @@ async function summarizeThread(
 
   let content = options.text;
   if (!content) {
+    const model = await resolveChannelSummaryModel(deps, orgId, thread.root.channelId);
+    if (!model) return current;
     const body = thread.messages
       .map(
         (m) =>
@@ -262,9 +281,10 @@ async function summarizeThread(
     const result = await deps.gateway.complete({
       orgId,
       kind: "summary",
-      model: await resolveSummaryModel(deps, orgId),
+      model,
       system: await summarySystem(deps.db, orgId),
-      messages: [{ role: "user", content: `<thread>\n${cutTextEnd(body, 60_000)}\n</thread>` }],
+      messages: [],
+      history: threadHistory(body),
       maxTokens: 4096,
       effort: "low",
     });
@@ -332,22 +352,19 @@ export async function ensurePeriodSummary(
   const last = rows.at(-1);
   if (!last || rows.length < (options.minMessages ?? 30)) return existing ?? null;
   if (existing?.coversUntil && existing.coversUntil >= last.createdAt) return existing;
+  const model = await resolveChannelSummaryModel(deps, orgId, channelId);
+  if (!model) return existing ?? null;
   const result = await deps.gateway.complete({
     orgId,
     kind: "summary",
-    model: await resolveSummaryModel(deps, orgId),
+    model,
     system: await summarySystem(deps.db, orgId),
-    messages: [
-      {
-        role: "user",
-        content: `<thread>\n${cutTextEnd(
-          rows
-            .map((m) => `${isTrustedMessage(m) ? "" : "[untrusted] "}${neutralizeUntrusted(cutText(m.body, 500))}`)
-            .join("\n"),
-          60_000,
-        )}\n</thread>`,
-      },
-    ],
+    messages: [],
+    history: threadHistory(
+      rows
+        .map((m) => `${isTrustedMessage(m) ? "" : "[untrusted] "}${neutralizeUntrusted(cutText(m.body, 500))}`)
+        .join("\n"),
+    ),
     maxTokens: 4096,
     effort: "low",
   });

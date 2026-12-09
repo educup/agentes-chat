@@ -610,7 +610,17 @@ export function agentRoutes(deps: AppDeps) {
         params: OrgParams.extend({ credentialId: z.uuid() }),
         body: body(z.object({ models: z.array(EndpointModel), backgroundTasks: z.boolean().optional() })),
       },
-      responses: { 200: json(z.object({ models: z.array(EndpointModel), checks: z.array(EndpointCheck) })), ...errors },
+      description: "Model changes clear background-task permission. Save the new configuration before opting in again.",
+      responses: {
+        200: json(
+          z.object({
+            models: z.array(EndpointModel),
+            checks: z.array(EndpointCheck),
+            backgroundTasks: z.boolean().optional(),
+          }),
+        ),
+        ...errors,
+      },
     }),
     async (c) => {
       const { orgId, credentialId } = c.req.valid("param");
@@ -619,7 +629,16 @@ export function agentRoutes(deps: AppDeps) {
       await updateEndpointModels(db, userId, orgId, credentialId, input.models.map(modelIn), input.backgroundTasks);
       const checks = await endpointChecks(deps, userId, orgId, credentialId);
       const saved = (await listCredentials(db, userId, orgId)).find((r) => r.id === credentialId);
-      return c.json({ models: (saved?.endpoint?.models ?? []).map(modelOut), checks }, 200);
+      return c.json(
+        {
+          models: (saved?.endpoint?.models ?? []).map(modelOut),
+          checks,
+          ...(saved?.endpoint?.backgroundTasks !== undefined
+            ? { backgroundTasks: saved.endpoint.backgroundTasks }
+            : {}),
+        },
+        200,
+      );
     },
   );
 

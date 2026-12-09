@@ -127,7 +127,7 @@ export function EndpointForm({
               cred: {
                 ...credential,
                 ...(credential.endpoint
-                  ? { endpoint: { ...credential.endpoint, models: r.models, backgroundTasks: draft.backgroundTasks } }
+                  ? { endpoint: { ...credential.endpoint, models: r.models, backgroundTasks: r.backgroundTasks } }
                   : {}),
               },
               checks: r.checks,

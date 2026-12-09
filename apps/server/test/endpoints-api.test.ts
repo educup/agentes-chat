@@ -95,6 +95,36 @@ test("an endpoint: its list, saved with a test per model, its models in the pick
   expect((await asMember(`/credentials/${key.id}/models`, { method: "PUT", json: { models: [] } })).status).toBe(403);
 });
 
+test("an endpoint model edit is saved with background tasks off until the admin opts in again", async () => {
+  t = await createTestServer({ http: gatewayList, resolveHost });
+  const owner = browser(t);
+  await signUp(owner, "owner@example.com");
+  const { orgId } = await seedOrg(owner);
+  const base = `/api/app/organizations/${orgId}/credentials`;
+  const created = await owner(base, {
+    json: {
+      provider: "custom",
+      label: "OpenGateway",
+      apiKey: "gw-key-1234567",
+      endpoint: { ...endpoint, backgroundTasks: true },
+    },
+  });
+  expect(created.status).toBe(201);
+  const key = (await created.json()) as { id: string; endpoint: { backgroundTasks: boolean } };
+  expect(key.endpoint.backgroundTasks).toBe(true);
+  const save = () =>
+    owner(`${base}/${key.id}/models`, {
+      method: "PUT",
+      json: { models: [{ id: "qwen-3" }], backgroundTasks: true },
+    });
+  const edited = await save();
+  expect(edited.status).toBe(200);
+  expect(await edited.json()).toMatchObject({ backgroundTasks: false });
+  const optedIn = await save();
+  expect(optedIn.status).toBe(200);
+  expect(await optedIn.json()).toMatchObject({ backgroundTasks: true });
+});
+
 test("an endpoint model's context window: typed, as its list names it, or as the catalog model its id names", async () => {
   const list = (async (url: string | URL | Request) =>
     String(url) === "https://gw.example/v1/models"

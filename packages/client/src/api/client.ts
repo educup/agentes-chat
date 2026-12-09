@@ -1037,7 +1037,7 @@ export interface ApiClient {
       credentialId: string,
       models: EndpointModel[],
       backgroundTasks?: boolean,
-    ): Promise<{ models: EndpointModel[]; checks: EndpointCheck[] }>;
+    ): Promise<{ models: EndpointModel[]; checks: EndpointCheck[]; backgroundTasks?: boolean }>;
     /** Replaces the key, keeping the id (agents keep using it). */
     rotateCredential(
       orgId: string,

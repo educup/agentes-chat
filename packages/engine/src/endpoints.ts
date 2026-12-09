@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { OutboundAddressError } from "@agenteschat/adapters";
 import { and, type Database, type Executor, eq, isNull, schema } from "@agenteschat/db";
 import {
@@ -129,6 +130,20 @@ export function cleanEndpointModels(models: EndpointModel[], previous: EndpointM
       ...(tested?.systemProbe ? { systemProbe: tested.systemProbe } : {}),
     };
   });
+}
+
+/** Permission covers exactly the tested endpoint configuration. A changed configuration must be saved before opting in. */
+export function reviseEndpoint(before: StoredEndpoint, edit: StoredEndpoint): StoredEndpoint {
+  const sameTarget = before.style === edit.style && before.baseURL === edit.baseURL;
+  const configured = cleanEndpointModels(edit.models);
+  const changed = !sameTarget || !isDeepStrictEqual(configured, cleanEndpointModels(before.models));
+  const backgroundTasks = changed ? false : (edit.backgroundTasks ?? before.backgroundTasks);
+  const models = sameTarget ? cleanEndpointModels(configured, before.models) : configured;
+  return {
+    ...edit,
+    ...(backgroundTasks !== undefined ? { backgroundTasks } : {}),
+    models: backgroundTasks === true ? models : models.map(({ systemProbe: _probe, ...model }) => model),
+  };
 }
 
 /**
@@ -350,11 +365,7 @@ export async function updateEndpointModels(
   const [row] = await db.select().from(schema.providerCredentials).where(where);
   const endpoint = row?.options.endpoint;
   if (!row || !endpoint) throw new NotFoundError("Credential not found");
-  const next = {
-    ...endpoint,
-    ...(backgroundTasks !== undefined ? { backgroundTasks } : {}),
-    models: cleanEndpointModels(models, endpoint.models),
-  };
+  const next = reviseEndpoint(endpoint, { ...endpoint, models, backgroundTasks });
   const [saved] = await db
     .update(schema.providerCredentials)
     .set({ options: { ...row.options, endpoint: next } })
@@ -376,7 +387,7 @@ export async function updateEndpointModels(
       provider: "custom",
       label: row.label,
       models: next.models.map((m) => m.id),
-      ...(backgroundTasks !== undefined ? { backgroundTasks } : {}),
+      ...(next.backgroundTasks !== undefined ? { backgroundTasks: next.backgroundTasks } : {}),
     },
   });
   caches.credentials.delete(`${orgId}:${credentialId}`);

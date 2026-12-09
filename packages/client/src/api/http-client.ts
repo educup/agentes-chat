@@ -1085,10 +1085,13 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
           error?: string;
         }>(`${org(orgId)}/credentials/endpoint-models`, { json: input }),
       setEndpointModels: (orgId, id, models, backgroundTasks) =>
-        request<{ models: EndpointModel[]; checks: EndpointCheck[] }>(`${org(orgId)}/credentials/${enc(id)}/models`, {
-          method: "PUT",
-          json: { models, backgroundTasks },
-        }),
+        request<{ models: EndpointModel[]; checks: EndpointCheck[]; backgroundTasks?: boolean }>(
+          `${org(orgId)}/credentials/${enc(id)}/models`,
+          {
+            method: "PUT",
+            json: { models, backgroundTasks },
+          },
+        ),
       rotateCredential: (orgId, id, input) =>
         request<Credential>(`${org(orgId)}/credentials/${enc(id)}/rotate`, { json: input }),
       removeCredential: (orgId, id, purge, release) =>

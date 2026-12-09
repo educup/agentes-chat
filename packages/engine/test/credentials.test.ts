@@ -432,6 +432,19 @@ describe("copies saved before", () => {
       );
     const kept = await endpoint("Gateway", "gw-key-1234567", "m-1");
     const copy = await endpoint("Gateway", "gw-key-7654321", "m-2");
+    if (!kept.endpoint) throw new Error("Expected the gateway configuration");
+    await f.db
+      .update(schema.providerCredentials)
+      .set({
+        options: {
+          endpoint: {
+            ...kept.endpoint,
+            backgroundTasks: true,
+            models: [{ id: "m-1", check: "ok", systemProbe: 1 }],
+          },
+        },
+      })
+      .where(eq(schema.providerCredentials.id, kept.id));
     await rotateCredential(f.db, f.keyWrapper, f.owner.id, f.org.id, copy.id, { apiKey: "gw-key-1234567" });
     const [rio] = await f.db
       .insert(schema.agents)
@@ -463,6 +476,8 @@ describe("copies saved before", () => {
       .from(schema.providerCredentials)
       .where(eq(schema.providerCredentials.id, kept.id));
     expect(row?.options.endpoint?.models.map((m) => m.id)).toEqual(["m-1", "m-2"]);
+    expect(row?.options.endpoint?.backgroundTasks).toBe(false);
+    expect(row?.options.endpoint?.models.every((m) => m.systemProbe === undefined)).toBe(true);
   });
 
   test("an admin's step only", async () => {

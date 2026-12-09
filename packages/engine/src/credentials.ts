@@ -30,6 +30,7 @@ import {
   type EndpointNet,
   endpointAddress,
   loadEndpointModels,
+  reviseEndpoint,
   type StoredEndpoint,
 } from "./endpoints";
 import {
@@ -370,13 +371,7 @@ async function resave(
   input: { provider: ProviderId; label: string; makeDefault?: boolean; endpoint?: StoredEndpoint | undefined },
 ) {
   const before = row.options.endpoint;
-  const endpoint = input.endpoint && {
-    ...input.endpoint,
-    ...(input.endpoint.backgroundTasks === undefined && before?.backgroundTasks && before.style === input.endpoint.style
-      ? { backgroundTasks: true }
-      : {}),
-    models: cleanEndpointModels(input.endpoint.models, before?.style === input.endpoint.style ? before.models : []),
-  };
+  const endpoint = before && input.endpoint ? reviseEndpoint(before, input.endpoint) : input.endpoint;
   const label = input.label === PROVIDERS[input.provider].label ? row.label : input.label;
   return db.transaction(async (tx) => {
     const [r] = await tx
@@ -919,10 +914,30 @@ export async function removeCredentialCopies(
       const models = [...endpoint.models];
       for (const { systemProbe: _probe, ...m } of copies.flatMap((r) => r.options.endpoint?.models ?? []))
         if (!models.some((o) => o.id === m.id)) models.push(m);
-      await tx
-        .update(providerCredentials)
-        .set({ options: { ...kept.options, endpoint: { ...endpoint, models } } })
-        .where(eq(providerCredentials.id, kept.id));
+      if (models.length !== endpoint.models.length) {
+        const [updated] = await tx
+          .update(providerCredentials)
+          .set({
+            options: {
+              ...kept.options,
+              endpoint: {
+                ...endpoint,
+                backgroundTasks: false,
+                models: models.map(({ systemProbe: _probe, ...model }) => model),
+              },
+            },
+          })
+          .where(
+            and(
+              eq(providerCredentials.id, kept.id),
+              eq(providerCredentials.options, kept.options),
+              eq(providerCredentials.secretCiphertext, kept.secretCiphertext),
+              isNull(providerCredentials.revokedAt),
+            ),
+          )
+          .returning({ id: providerCredentials.id });
+        if (!updated) throw new ConflictError("The endpoint changed. Test it again.", ENDPOINT_CHANGED);
+      }
     }
     await tx
       .delete(providerCredentials)

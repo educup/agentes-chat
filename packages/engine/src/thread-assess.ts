@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray, isNull, lt, schema, sql } from "@agenteschat/db";
 import { isConfidential } from "./confidential";
 import { getChannelCached } from "./context";
-import { type ContextDeps, isTrustedMessage, resolveSummaryModel } from "./context/summaries";
+import { type ContextDeps, isTrustedMessage, resolveChannelSummaryModel, threadHistory } from "./context/summaries";
 import { publishChannelEvent } from "./events";
 import { mediaOf } from "./media";
 import { replyExcerpt } from "./messages";
@@ -162,16 +162,17 @@ async function conversationLines(db: ContextDeps["db"], orgId: string, root: Row
   };
   const line = (m: Row) =>
     `${m.id === askId ? "[the ask] " : ""}${isTrustedMessage(m) ? "" : "[untrusted] "}[${author(m)}]: ${neutralizeUntrusted(said(m))}`;
-  const thread = `<thread>\n${[root, ...replies].map(line).join("\n")}\n</thread>`;
-  const text = before.length ? `<earlier>\n${before.map(line).join("\n")}\n</earlier>\n${thread}` : thread;
-  return { replies, text };
+  const thread = threadHistory([root, ...replies].map(line).join("\n"));
+  const prefix = before.length ? `<earlier>\n${before.map(line).join("\n")}\n</earlier>\n` : "";
+  return { replies, prompt: { ...thread, wrap: (history: string) => prefix + thread.wrap(history) } };
 }
 
 /** The org's cheap model on these lines: the thread's title and "resolved?" (or the work's words), null when it fails. */
 async function askAssessment(
   deps: ContextDeps,
   orgId: string,
-  text: string,
+  model: string,
+  prompt: ReturnType<typeof threadHistory>,
   about?: { agentId: string; runId: string },
   ask: { system: string; schema: Record<string, unknown> } = { system: SYSTEM, schema: OUTPUT_SCHEMA },
 ) {
@@ -180,9 +181,10 @@ async function askAssessment(
       orgId,
       ...about,
       kind: "summary",
-      model: await resolveSummaryModel(deps, orgId),
+      model,
       system: ask.system,
-      messages: [{ role: "user", content: text }],
+      messages: [],
+      history: prompt,
       maxTokens: 300,
       effort: "low",
       outputSchema: ask.schema,
@@ -224,9 +226,14 @@ export async function nameWork(
     .where(and(eq(messages.orgId, input.orgId), eq(messages.id, input.rootId), isNull(messages.deletedAt)));
   // A confidential thread (ADR 0190) gets no name from a model: a title is read outside the thread.
   if (!root || isConfidential(root.meta)) return null;
-  const { text } = await conversationLines(deps.db, input.orgId, root, true, input.askId ?? undefined);
+  const model = await resolveChannelSummaryModel(deps, input.orgId, root.channelId).catch(() => null);
+  if (!model) return null;
+  const { prompt } = await conversationLines(deps.db, input.orgId, root, true, input.askId ?? undefined);
   const about = { agentId: input.agentId, runId: input.runId };
-  const answer = await askAssessment(deps, input.orgId, text, about, { system: WORK_SYSTEM, schema: WORK_SCHEMA });
+  const answer = await askAssessment(deps, input.orgId, model, prompt, about, {
+    system: WORK_SYSTEM,
+    schema: WORK_SCHEMA,
+  });
   return answer ? { title: cleanAssessedTitle(answer.title), say: cleanWorkSay(answer.say) } : null;
 }
 
@@ -249,7 +256,9 @@ export async function assessThread(
     .from(threads)
     .where(and(eq(threads.orgId, orgId), eq(threads.rootMessageId, root.id)));
   if (row && row.state !== "open") return null;
-  const { replies, text } = await conversationLines(db, orgId, root);
+  const model = await resolveChannelSummaryModel(deps, orgId, root.channelId).catch(() => null);
+  if (!model) return null;
+  const { replies, prompt } = await conversationLines(db, orgId, root);
   const last = replies.at(-1);
   if (!last) return null;
   // A newer reply came after the one that asked: its own job assesses the thread later. Newer by when it was posted
@@ -257,7 +266,7 @@ export async function assessThread(
   const newest = replies.reduce((a, b) => (b.id > a.id ? b : a));
   if (input.messageId && newest.id !== input.messageId) return null;
 
-  const answer = await askAssessment(deps, orgId, text);
+  const answer = await askAssessment(deps, orgId, model, prompt);
   if (!answer) return null;
   const title = cleanAssessedTitle(answer.title);
   const resolved = answer.resolved === true;

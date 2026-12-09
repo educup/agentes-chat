@@ -1863,6 +1863,7 @@ export function useSetEndpointModels(orgId: string) {
       api.agents.setEndpointModels(orgId, input.credentialId, input.models, input.backgroundTasks),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: keys.models });
+      void qc.invalidateQueries({ queryKey: keys.aiStatus(orgId) });
       return qc.invalidateQueries({ queryKey: keys.credentials(orgId) });
     },
   });

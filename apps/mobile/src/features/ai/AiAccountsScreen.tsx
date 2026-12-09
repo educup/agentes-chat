@@ -666,7 +666,10 @@ function KeysSection({ locale }: { locale: string }) {
       {
         text: t("common.save"),
         onPress: () => {
-          void api.agents.setEndpointModels(orgId, k.id, endpoint.models, enabled).then(refetch, failed);
+          void api.agents.setEndpointModels(orgId, k.id, endpoint.models, enabled).then(() => {
+            refetch();
+            void qc.invalidateQueries({ queryKey: keys.aiStatus(orgId) });
+          }, failed);
         },
       },
     ]);

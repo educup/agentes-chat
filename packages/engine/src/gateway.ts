@@ -1,6 +1,7 @@
 import type { ErrorReporter, KeyWrapper, PlatformCredentials, PubSub, SearchKind } from "@agenteschat/adapters";
 import { and, type Database, desc, type Executor, eq, gt, isNull, lt, rowsOf, schema, sql } from "@agenteschat/db";
 import {
+  contextWindowOf,
   costNanoUsd,
   customModelOf,
   customModelsOf,
@@ -58,7 +59,8 @@ import { decryptCredential, usableCredentialRow } from "./credentials";
 import { loadEndpointModels, systemEndpointAllows } from "./endpoints";
 import { BudgetExceededError, MissingCredentialError, NotFoundError, ValidationError } from "./errors";
 import { publishUserEvent } from "./events";
-import { getOrMake } from "./format";
+import { cutTextEnd, getOrMake } from "./format";
+import { contextBudgetTokens } from "./input-budget";
 import { maySql, type RolePermission } from "./permissions";
 import { addPersonSpend, assertPersonUnderLimit, personSpendAdded } from "./person-usage";
 import { assertCanWork, standingRefusal } from "./standing";
@@ -181,6 +183,8 @@ export interface OrgCall {
   model: string;
   system: SystemPrompt;
   messages: ModelMessage[];
+  /** A user message with history that can be shortened independently of its enclosing prompt. */
+  history?: { text: string; wrap(history: string): string };
   maxTokens: number;
   outputSchema?: Record<string, unknown>;
   /** Tools the model may call (an endpoint's test call, ADR 0146); none run here. */
@@ -190,6 +194,28 @@ export interface OrgCall {
   agentId?: string | null;
   runId?: string;
   signal?: AbortSignal;
+}
+
+function orgHistory(input: NonNullable<OrgCall["history"]>, request: ModelRequest, window?: number): ModelMessage {
+  const wrapped = (history: string): ModelMessage => ({ role: "user", content: input.wrap(history) });
+  if (window === undefined) return wrapped(input.text);
+  // Use UTF-8 bytes as a conservative bound without assuming the endpoint uses a particular tokenizer.
+  const bytes = (history: string) => Buffer.byteLength(JSON.stringify(wrapped(history)));
+  const instructions = Buffer.byteLength(
+    JSON.stringify([request.system, request.messages, request.tools, request.outputSchema]),
+  );
+  const budget = contextBudgetTokens(window, request.maxTokens) - instructions - 128;
+  if (bytes(input.text) <= budget) return wrapped(input.text);
+  if (budget <= bytes(""))
+    throw new ValidationError("The endpoint model's window is too small for this task's instructions");
+  let kept = 0;
+  let limit = Math.min(input.text.length, budget);
+  while (kept < limit) {
+    const length = Math.ceil((kept + limit) / 2);
+    if (bytes(cutTextEnd(input.text, length)) <= budget) kept = length;
+    else limit = length - 1;
+  }
+  return wrapped(cutTextEnd(input.text, kept));
 }
 
 export interface GatewayResult extends ModelResult {
@@ -1517,6 +1543,27 @@ export function createModelGateway(deps: ModelGatewayDeps) {
       try {
         request.maxTokens = await capOf(call.maxTokens, info, provider, call.model, key, signal);
         signal?.throwIfAborted();
+        if (call.history)
+          request.messages = [
+            ...request.messages,
+            orgHistory(call.history, request, background ? contextWindowOf(call.model) : undefined),
+          ];
+        // The endpoint can be turned off while its output-limit lookup is in flight.
+        if (background && parsed) {
+          const [current] = await db
+            .select({ options: providerCredentials.options })
+            .from(providerCredentials)
+            .where(
+              and(
+                eq(providerCredentials.id, parsed.credentialId),
+                eq(providerCredentials.orgId, call.orgId),
+                isNull(providerCredentials.revokedAt),
+              ),
+            );
+          if (!systemEndpointAllows(current?.options.endpoint, parsed.model))
+            throw new MissingCredentialError("This endpoint is not ready for workspace background tasks");
+          signal?.throwIfAborted();
+        }
         result = await streamWithinCap(
           provider,
           request,
