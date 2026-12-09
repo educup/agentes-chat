@@ -260,6 +260,9 @@ function AiAccounts() {
             {t("aiAccounts.page.title")}
           </GroupedHeader>
         )}
+        {status.data?.reflectionReason === "endpoint" ? (
+          <Note icon="info">{t("routing.endpointUnavailable")}</Note>
+        ) : null}
         {ai.isLoading ? <SkeletonList rows={2} /> : null}
         {ai.isError && !ai.data ? <LoadFailed onRetry={() => void ai.refetch()} /> : null}
         {none ? (

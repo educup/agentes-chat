@@ -4103,6 +4103,8 @@ export const ptBR = {
     title: "Quem escolhe os agentes",
     reflectionOff:
       "A memória ainda não aprende com as conversas encerradas: para isso, adicione uma chave de provedor acima.",
+    endpointUnavailable:
+      "As tarefas em segundo plano estão pausadas. Teste um modelo que use ferramentas no seu endpoint.",
     how: "Como os agentes são escolhidos",
     by: {
       jev: "O Jev escolhe quem responde cada mensagem sem menção.",
@@ -11713,6 +11715,7 @@ export const ptBR = {
     addModel: "Adicionar um modelo",
     add: "Adicionar",
     modelPlaceholder: "Id do modelo, como llama-4",
+    systemModel: "Esse modelo precisa passar no teste de ferramentas do endpoint.",
     modelInvalid: "Isso não parece um id de modelo.",
     priceIn: "{{model}}: preço de entrada",
     priceOut: "{{model}}: preço de saída",

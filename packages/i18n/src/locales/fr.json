@@ -3997,6 +3997,7 @@
   "routing": {
     "title": "Qui choisit les agents",
     "reflectionOff": "La mémoire n’apprend pas encore des conversations terminées : il faut pour cela une clé de fournisseur, ci-dessus.",
+    "endpointUnavailable": "Les tâches en arrière-plan sont en pause. Testez sur votre point de terminaison un modèle qui peut utiliser des outils.",
     "how": "Comment les agents sont choisis",
     "by": {
       "jev": "Jev choisit qui répond à chaque message sans mention.",
@@ -11441,6 +11442,7 @@
     "addModel": "Ajouter un modèle",
     "add": "Ajouter",
     "modelPlaceholder": "Id du modèle, comme llama-4",
+    "systemModel": "Ce modèle doit d’abord réussir le test des outils du point de terminaison.",
     "modelInvalid": "Cela ne ressemble pas à un id de modèle.",
     "priceIn": "{{model}} : prix d'entrée",
     "priceOut": "{{model}} : prix de sortie",

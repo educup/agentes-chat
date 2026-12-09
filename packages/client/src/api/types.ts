@@ -2048,6 +2048,8 @@ export interface AiStatus {
   apiKey?: boolean;
   /** Memory reflects on finished conversations: there is a summary model it can call (absent from an older server). */
   reflection?: boolean;
+  /** The workspace endpoint has no usable model for background tasks. */
+  reflectionReason?: "endpoint";
   /**
    * The right hand's widgets waiting for an AI, or stopped for the lack of one, whose build has one now, among those
    * the viewer sees (`widgetAiReady`). Absent from an older server.

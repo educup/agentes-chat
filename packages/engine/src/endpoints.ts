@@ -12,7 +12,7 @@ import {
 } from "@agenteschat/providers";
 import { recordAudit } from "./audit";
 import { caches } from "./cache";
-import { NotFoundError, ValidationError } from "./errors";
+import { ConflictError, NotFoundError, ValidationError } from "./errors";
 import type { ModelGateway } from "./gateway";
 import { assertPublicHttpsUrl, internalAddress, publicHttpsFetch, type ResolveHost } from "./net-guard";
 import { requirePermission } from "./organizations";
@@ -102,7 +102,7 @@ export function cleanEndpointModels(models: EndpointModel[], previous: EndpointM
   });
 }
 
-/** An endpoint model as the gateway and the pickers read it: never a pick for routing, the judge or summaries. */
+/** An endpoint model as the gateway and the pickers read it: endpoint structured output uses tools instead of a native JSON schema. */
 const infoOf = (endpointName: string, m: EndpointModel): ModelInfo => ({
   provider: "custom",
   label: m.label ?? m.id,
@@ -213,19 +213,27 @@ export async function checkEndpoint(
           tools: [CHECK_TOOL],
           signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
         });
-        return { model: m.id, check: r.content.some((b) => b.type === "tool_use") ? "ok" : "no_tools" };
+        const called = r.content.some(
+          (b) => b.type === "tool_use" && b.name === CHECK_TOOL.name && b.input?.ok === true,
+        );
+        return { model: m.id, check: called ? "ok" : "no_tools" };
       } catch (error) {
         return { model: m.id, check: "failed", error: error instanceof Error ? error.message : String(error) };
       }
     }),
   );
   const models = endpoint.models.map((m) => ({ ...m, check: results.find((r) => r.model === m.id)?.check ?? m.check }));
-  await db
-    .update(schema.providerCredentials)
+  const credentials = schema.providerCredentials;
+  // A test on the previous endpoint or secret must never certify the changed key.
+  const [saved] = await db
+    .update(credentials)
     .set({ options: { ...row.options, endpoint: { ...endpoint, models } } })
-    .where(where);
+    .where(and(where, eq(credentials.secretCiphertext, row.secretCiphertext), eq(credentials.options, row.options)))
+    .returning({ id: credentials.id });
+  if (!saved) throw new ConflictError("The endpoint changed during the test. Test it again.");
   caches.credentials.delete(`${orgId}:${credentialId}`);
   caches.credentials.delete(`${orgId}:endpoints`);
+  caches.credentials.delete(`${orgId}:default:@router`);
   return results;
 }
 

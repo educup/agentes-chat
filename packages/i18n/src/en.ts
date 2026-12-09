@@ -4304,6 +4304,7 @@ export const en = {
     title: "Who picks the agents",
     /** Memory's reflection on finished conversations needs a provider key (Settings › AI accounts, above). */
     reflectionOff: "Memory doesn't learn from finished conversations yet: that needs a provider key, added above.",
+    endpointUnavailable: "Background tasks are paused. Test a model that can use tools on your endpoint.",
     how: "How agents are picked",
     by: {
       jev: "Jev picks who answers each message without a mention.",
@@ -11863,6 +11864,7 @@ export const en = {
     addModel: "Add a model",
     add: "Add",
     modelPlaceholder: "Model id, like llama-4",
+    systemModel: "This endpoint model must pass the tool test first.",
     modelInvalid: "That doesn't look like a model id.",
     priceIn: "{{model}}: input price",
     priceOut: "{{model}}: output price",

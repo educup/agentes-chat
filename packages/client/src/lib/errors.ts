@@ -661,6 +661,7 @@ const KNOWN = {
   "device.not_simulator": "devices.power.notSimulator",
   "database.password_required": "errors.said.fillIn",
   "database.user_required": "errors.said.fillIn",
+  "endpoint.system_model": "endpoint.systemModel",
   "endpoint.no_models": "errors.said.fillIn",
   "mail.hosts_required": "errors.said.fillIn",
   "mail.password_required": "errors.said.fillIn",

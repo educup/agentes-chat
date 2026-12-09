@@ -181,6 +181,38 @@ describe("calls", () => {
     expect(req?.headers.get("user-agent")).not.toStartWith("agentes.chat/");
   });
 
+  test("Chat Completions: structured answers use a forced tool and return its arguments as JSON", async () => {
+    const tool = { name: "structured_output", arguments: '{"ok":true}' };
+    const stream = chat([
+      {
+        choices: [
+          {
+            index: 0,
+            delta: { tool_calls: [{ index: 0, id: "call_1", function: tool }] },
+            finish_reason: "tool_calls",
+          },
+        ],
+      },
+      { choices: [], usage: { prompt_tokens: 10, completion_tokens: 2 } },
+    ]);
+    const { fetcher, requests } = scripted(stream);
+    const outputSchema = { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] };
+    const result = await createCustomProvider({ fetch: fetcher, maxRetries: 0 }).stream(
+      { model: id, system: "s", messages: [{ role: "user", content: "Is it ready?" }], maxTokens: 100, outputSchema },
+      { apiKey: "test-key", endpoint: { style: "openai", baseURL: "https://gw.example/v1" }, onDelta() {} },
+    );
+    expect(requests[0]?.body).toMatchObject({
+      tool_choice: { type: "function", function: { name: tool.name } },
+      tools: [{ type: "function", function: { name: tool.name, parameters: outputSchema } }],
+    });
+    expect(requests[0]?.body.response_format).toBeUndefined();
+    expect(result).toMatchObject({
+      text: tool.arguments,
+      stopReason: "end_turn",
+      content: [{ type: "text", text: tool.arguments }],
+    });
+  });
+
   test("Chat Completions: an effort the endpoint refuses goes again with the nearest it takes, then stays mapped", async () => {
     // Mistral's own words for a model without `medium` (deepseek-v4-1-flash-1017, seen 2026-11-19).
     const refusal = JSON.stringify({
@@ -371,6 +403,43 @@ describe("calls", () => {
       .catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ProviderError);
     expect((error as ProviderError).message).toContain("model llama-9 not found");
+  });
+
+  test("Anthropic Messages: structured answers select the response tool by name", async () => {
+    const reply = sse([
+      {
+        type: "message_start",
+        message: {
+          id: "m",
+          type: "message",
+          role: "assistant",
+          model: "remote",
+          content: [],
+          stop_reason: null,
+          usage: { input_tokens: 5, output_tokens: 1 },
+        },
+      },
+      {
+        type: "content_block_start",
+        index: 0,
+        content_block: { type: "tool_use", id: "t1", name: "structured_output", input: {} },
+      },
+      { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: '{"ok":true}' } },
+      { type: "content_block_stop", index: 0 },
+      { type: "message_delta", delta: { stop_reason: "tool_use", stop_sequence: null }, usage: { output_tokens: 1 } },
+      { type: "message_stop" },
+    ]);
+    const { fetcher, requests } = scripted(reply);
+    const outputSchema = { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] };
+    const result = await createCustomProvider({ fetch: fetcher, maxRetries: 0 }).stream(
+      { model: id, system: "s", messages: [{ role: "user", content: "Is it ready?" }], maxTokens: 100, outputSchema },
+      { apiKey: "test-key", endpoint: { style: "anthropic", baseURL: "https://gw.example/anthropic" }, onDelta() {} },
+    );
+    expect(requests[0]?.body).toMatchObject({
+      tool_choice: { type: "tool", name: "structured_output" },
+      tools: [{ name: "structured_output", input_schema: outputSchema }],
+    });
+    expect(result.text).toBe('{"ok":true}');
   });
 
   test("a tool result's image goes to Claude on an Anthropic-compatible endpoint, never to another company's model", async () => {

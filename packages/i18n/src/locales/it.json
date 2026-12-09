@@ -3987,6 +3987,7 @@
   "routing": {
     "title": "Chi sceglie gli agenti",
     "reflectionOff": "La memoria non impara ancora dalle conversazioni concluse: serve una chiave di un fornitore, qui sopra.",
+    "endpointUnavailable": "Le attività in background sono in pausa. Prova sul tuo endpoint un modello che possa usare gli strumenti.",
     "how": "Come vengono scelti gli agenti",
     "by": {
       "jev": "Jev sceglie chi risponde a ogni messaggio senza menzione.",
@@ -11466,6 +11467,7 @@
     "addModel": "Aggiungi un modello",
     "add": "Aggiungi",
     "modelPlaceholder": "Id del modello, come llama-4",
+    "systemModel": "Questo modello dell’endpoint deve prima superare il test degli strumenti.",
     "modelInvalid": "Non sembra un id di modello.",
     "priceIn": "{{model}}: prezzo di input",
     "priceOut": "{{model}}: prezzo di output",

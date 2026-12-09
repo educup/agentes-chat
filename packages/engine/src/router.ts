@@ -17,11 +17,13 @@ import {
 } from "@agenteschat/db";
 import {
   cheapModelOf,
+  endpointModelId,
   ensureOpenRouterModels,
   isKnownModel,
   modelInfo,
   modelProvider,
   ProviderError,
+  parseCustomModel,
   routerModelOf,
 } from "@agenteschat/providers";
 import { audienceSql } from "./audience";
@@ -30,7 +32,9 @@ import { summarizeGrants } from "./capabilities";
 import { isConfidential } from "./confidential";
 import { quotedLine, quotesLine } from "./context";
 import { addAgentReaction, isValidReaction, normalizeReaction } from "./context/feedback";
+import { usableCredentialRow } from "./credentials";
 import { createAgentRuns, requesterOf } from "./dispatch";
+import { MissingCredentialError } from "./errors";
 import { type DecidedBy, MENTION_NEEDED } from "./events";
 import { cutText, hasQuestionMark, wordCount } from "./format";
 import type { ModelGateway } from "./gateway";
@@ -605,8 +609,18 @@ export async function smallModelFor(
     const keys = await orgKeyProviders(deps.db, orgId);
     if (keys.has("openrouter")) await ensureOpenRouterModels();
     // Its own model only while it can be priced: one OpenRouter no longer lists (or before its list) is passed over.
-    if (settings?.model && isKnownModel(settings.model) && (await reachable(settings.model))) return settings.model;
-    for (const provider of new Set([await orgModelProvider(deps.db, orgId), ...SMALL_MODEL_ORDER])) {
+    if (settings?.model) {
+      const known = parseCustomModel(settings.model)
+        ? await checkedEndpointModel(deps.db, orgId, settings.model)
+        : isKnownModel(settings.model);
+      if (known && (await reachable(settings.model))) return settings.model;
+    }
+    const key = await orgModelKey(deps.db, orgId);
+    if (key?.provider === "custom") {
+      const model = await endpointSystemModel(deps.db, orgId, key.id);
+      if (model && (await reachable(model))) return model;
+    }
+    for (const provider of new Set([key?.provider ?? "anthropic", ...SMALL_MODEL_ORDER])) {
       const model = pick(provider);
       if (keys.has(provider) && (await reachable(model))) return model;
     }
@@ -633,7 +647,13 @@ export async function orgKeyProviders(db: Executor, orgId: string): Promise<Set<
  * Claude (another key).
  */
 export async function cheapModelForOrg(db: Database, orgId: string, perProvider: Record<string, string>) {
-  const provider = await orgModelProvider(db, orgId);
+  const key = await orgModelKey(db, orgId);
+  const provider = key?.provider ?? "anthropic";
+  if (key?.provider === "custom") {
+    const model = await endpointSystemModel(db, orgId, key.id);
+    if (!model) throw new EndpointSystemModelError();
+    return model;
+  }
   if (provider === "openrouter") await ensureOpenRouterModels();
   const model = perProvider[provider] ?? cheapModelOf(provider);
   if (model) return model;
@@ -641,31 +661,51 @@ export async function cheapModelForOrg(db: Database, orgId: string, perProvider:
   return perProvider.anthropic ?? "claude-haiku-5-5";
 }
 
-/**
- * The provider of an organization's own model calls: its default key's, else
- * its newest key's, else Anthropic (the platform key). Also the line an agent
- * on "Automático" without a key of its own picks from. Cached with the org's
- * default keys (`invalidateDefaults` drops both on any key or settings change).
- */
-export async function orgModelProvider(db: Executor, orgId: string): Promise<string> {
-  return (await caches.credentials.getOrLoad(`${orgId}:default:@provider`, async () => {
+/** System tasks that need structured output use an endpoint model whose saved test used a tool. */
+async function endpointSystemModel(db: Executor, orgId: string, credentialId: string) {
+  const key = await usableCredentialRow(db, orgId, credentialId);
+  return endpointModelId(
+    credentialId,
+    (key?.options.endpoint?.models ?? []).filter((model) => model.check === "ok"),
+  );
+}
+
+export async function checkedEndpointModel(db: Executor, orgId: string, model: string): Promise<boolean> {
+  const parsed = parseCustomModel(model);
+  if (!parsed) return false;
+  const key = await usableCredentialRow(db, orgId, parsed.credentialId);
+  return (
+    key?.provider === "custom" &&
+    key.options.endpoint?.models.some((m) => m.id === parsed.model && m.check === "ok") === true
+  );
+}
+
+export class EndpointSystemModelError extends MissingCredentialError {
+  constructor() {
+    super("The workspace's endpoint has no model that passed the tool test");
+  }
+}
+
+/** The workspace's live default key, else its newest key. Shared by system tasks and Automático. */
+export async function orgModelKey(db: Executor, orgId: string) {
+  const keys = schema.providerCredentials;
+  const fields = { id: keys.id, provider: keys.provider };
+  const live = and(eq(keys.orgId, orgId), isNull(keys.revokedAt));
+  return (await caches.credentials.getOrLoad(`${orgId}:default:@model-key`, async () => {
     const [settings] = await db
-      .select({ provider: schema.providerCredentials.provider })
+      .select(fields)
       .from(organizationSettings)
-      .innerJoin(
-        schema.providerCredentials,
-        eq(schema.providerCredentials.id, organizationSettings.defaultCredentialId),
-      )
-      .where(and(eq(organizationSettings.orgId, orgId), isNull(schema.providerCredentials.revokedAt)));
-    if (settings?.provider) return settings.provider;
-    const [newest] = await db
-      .select({ provider: schema.providerCredentials.provider })
-      .from(schema.providerCredentials)
-      .where(and(eq(schema.providerCredentials.orgId, orgId), isNull(schema.providerCredentials.revokedAt)))
-      .orderBy(desc(schema.providerCredentials.createdAt))
-      .limit(1);
-    return newest?.provider ?? "anthropic";
-  })) as string;
+      .innerJoin(keys, eq(keys.id, organizationSettings.defaultCredentialId))
+      .where(and(eq(organizationSettings.orgId, orgId), live));
+    if (settings) return settings;
+    const [newest] = await db.select(fields).from(keys).where(live).orderBy(desc(keys.createdAt)).limit(1);
+    return newest ?? null;
+  })) as { id: string; provider: string } | null;
+}
+
+/** The provider of an organization's own calls, with Anthropic as the platform default. */
+export async function orgModelProvider(db: Executor, orgId: string): Promise<string> {
+  return (await orgModelKey(db, orgId))?.provider ?? "anthropic";
 }
 
 /** What each step of the chain can use for an organization now, for `ai-status` (the chain runs only on a message). */

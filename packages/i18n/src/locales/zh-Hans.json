@@ -3662,6 +3662,7 @@
   "routing": {
     "title": "谁来挑选智能体",
     "reflectionOff": "记忆还不会从结束的对话中学习：需要在上方添加一个服务商密钥。",
+    "endpointUnavailable": "后台任务已暂停。请在端点上测试一个能够使用工具的模型。",
     "how": "如何挑选智能体",
     "by": {
       "jev": "对于没有提及的消息，由 Jev 挑选回答者。",
@@ -10605,6 +10606,7 @@
     "addModel": "添加模型",
     "add": "添加",
     "modelPlaceholder": "模型 ID，例如 llama-4",
+    "systemModel": "此端点模型必须先通过工具测试。",
     "modelInvalid": "这看起来不像模型 ID。",
     "priceIn": "{{model}}：输入价格",
     "priceOut": "{{model}}：输出价格",

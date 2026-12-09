@@ -1,6 +1,6 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { and, asc, type Database, desc, eq, gte, inArray, isNull, lt, schema, sql } from "@agenteschat/db";
-import { MODEL_TIERS, type ModelTier } from "@agenteschat/providers";
+import { MODEL_TIERS, type ModelTier, parseCustomModel } from "@agenteschat/providers";
 import { othersPersonalTools } from "./agent-audit";
 import { getAgent } from "./agents";
 import { decidableBySql } from "./approvals";
@@ -36,6 +36,7 @@ import {
 } from "./media";
 import { can, lockOrgMembers, requireActiveMembership, requirePermission } from "./organizations";
 import { isRightHand, rightHandPermanent } from "./right-hand";
+import { checkedEndpointModel } from "./router";
 import type { AccountSwitch } from "./spill";
 import { type ApprovalsLevel, DEFAULT_APPROVALS_LEVEL } from "./tools/run-policy";
 import {
@@ -175,7 +176,10 @@ export async function updateOrgSettings(
     const info = await modelInfoFor(db, model, orgId);
     if (!info) throw new ValidationError(`Unknown model ${model}`);
     // Routing and summaries answer through a JSON schema.
-    if (info.structuredOutput === false) throw new ValidationError(`${model} can't follow a JSON schema`);
+    if (parseCustomModel(model)) {
+      if (!(await checkedEndpointModel(db, orgId, model)))
+        throw new ValidationError("The endpoint model must pass the tool test first", "endpoint.system_model");
+    } else if (info.structuredOutput === false) throw new ValidationError(`${model} can't follow a JSON schema`);
   }
   for (const [provider, tiers] of Object.entries(input.autoModels ?? {})) {
     for (const [tier, model] of Object.entries(tiers ?? {})) {

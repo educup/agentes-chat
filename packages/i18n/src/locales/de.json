@@ -3833,6 +3833,7 @@
   "routing": {
     "title": "Wer die Agenten auswählt",
     "reflectionOff": "Das Gedächtnis lernt noch nicht aus beendeten Gesprächen: Dafür braucht es oben einen Anbieter-Schlüssel.",
+    "endpointUnavailable": "Hintergrundaufgaben sind pausiert. Teste ein Modell an deinem Endpunkt, das Werkzeuge nutzen kann.",
     "how": "Wie Agenten ausgewählt werden",
     "by": {
       "jev": "Jev wählt aus, wer auf jede Nachricht ohne Erwähnung antwortet.",
@@ -11029,6 +11030,7 @@
     "addModel": "Modell hinzufügen",
     "add": "Hinzufügen",
     "modelPlaceholder": "Modell-ID, etwa llama-4",
+    "systemModel": "Dieses Endpunktmodell muss zuerst den Werkzeugtest bestehen.",
     "modelInvalid": "Das sieht nicht nach einer Modell-ID aus.",
     "priceIn": "{{model}}: Eingabepreis",
     "priceOut": "{{model}}: Ausgabepreis",

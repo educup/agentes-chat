@@ -9475,6 +9475,9 @@
   "routing.reflectionOff": {
     "value": "Memory doesn't learn from finished conversations yet: that needs a provider key, added above."
   },
+  "routing.endpointUnavailable": {
+    "value": "Background tasks are paused. Test a model that can use tools on your endpoint."
+  },
   "routing.how": {
     "value": "How agents are picked"
   },
@@ -26745,6 +26748,9 @@
   },
   "endpoint.modelPlaceholder": {
     "value": "Model id, like llama-4"
+  },
+  "endpoint.systemModel": {
+    "value": "This endpoint model must pass the tool test first."
   },
   "endpoint.modelInvalid": {
     "value": "That doesn't look like a model id."

@@ -141,6 +141,7 @@ import {
 
 const usd = (nano: number | null) => (nano === null ? null : nanoUsdToUsd(nano));
 const ModelId = z.string().max(100);
+const SystemModelId = z.union([z.string().startsWith("custom:").max(244), ModelId]);
 
 const SidebarItems = z
   .partialRecord(z.enum(SIDEBAR_ITEMS), z.enum(SIDEBAR_PLACES))
@@ -723,8 +724,8 @@ export function managementRoutes(deps: AppDeps) {
             context: z.string().max(20_000).optional(),
             defaultCredentialId: z.uuid().nullable().optional(),
             defaultCredentialIds: z.partialRecord(ProviderId, z.uuid().nullable()).optional(),
-            routerModel: ModelId.nullable().optional(),
-            summaryModel: ModelId.nullable().optional(),
+            routerModel: SystemModelId.nullable().optional(),
+            summaryModel: SystemModelId.nullable().optional(),
             timezone: z.string().max(64).optional(),
             teamSize: z.enum(["solo", "small", "medium", "large"]).nullable().optional(),
             defaultAgentBudgetUsd: z

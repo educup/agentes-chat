@@ -234,7 +234,8 @@ export function WhoPicksSection() {
   // The note asks for a provider key: never on agentes.chat Cloud, where a workspace is not asked for one.
   const cloud = useQuery(instanceQuery(useApi())).data?.cloud;
   const line = admin ? routingLineOf(status.data, modelLabel) : null;
-  if (!line && !jev.data) return null;
+  const endpointUnavailable = admin && status.data?.reflectionReason === "endpoint";
+  if (!line && !jev.data && !endpointUnavailable) return null;
   return (
     <Card aria-labelledby="sec-routing" className="who-card">
       <CardHeader
@@ -244,7 +245,8 @@ export function WhoPicksSection() {
         action={<HelpLink slug="who-answers">{t("routing.how")}</HelpLink>}
       />
       {line && <p className="who-line">{t(line.key, line.params)}</p>}
-      {line && status.data?.reflection === false && cloud === false && (
+      {endpointUnavailable && <p className="who-line">{t("routing.endpointUnavailable")}</p>}
+      {!endpointUnavailable && line && status.data?.reflection === false && cloud === false && (
         <p className="who-line">{t("routing.reflectionOff")}</p>
       )}
       {jev.data && <JevCard routing={status.data?.routing?.by} />}

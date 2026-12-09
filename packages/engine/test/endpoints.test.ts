@@ -12,13 +12,20 @@ import {
   type EndpointModel,
   endpointAddress,
   endpointPricesFromUsd,
+  ensureThreadSummary,
+  insertMessage,
   listCredentials,
   listEndpoint,
+  makeDefaultCredential,
   modelInfoFor,
   pickerModels,
+  resolveSummaryModel,
   rotateCredential,
+  smallModelFor,
+  summaryModelStatus,
   updateAgent,
   updateEndpointModels,
+  updateOrgSettings,
 } from "../src";
 import { addMember, type Fixture, setup } from "./fixtures";
 
@@ -385,4 +392,63 @@ describe("the test call", () => {
     expect(saved?.endpoint?.models[0]?.check).toBeUndefined();
     expect(await checkCredential(f.db, f.gateway, f.owner.id, f.org.id, cred.id)).toBe("unchecked");
   });
+});
+
+test("an endpoint-only workspace can route and summarize after the tool test", async () => {
+  f = await setup({
+    reply: (request) =>
+      request.tools?.some((tool) => tool.name === "report_status")
+        ? request.model.endsWith(":chat")
+          ? { chunks: [], toolUses: [{ name: "another_tool", input: { ok: true } }] }
+          : { chunks: [], toolUses: [{ name: "report_status", input: { ok: true } }] }
+        : { chunks: ["The launch is on Friday."] },
+  });
+  await f.db.update(schema.providerCredentials).set({ revokedAt: new Date() });
+  const { db, gateway, org, owner } = f;
+  const key = await addEndpoint(f, [{ id: "chat" }, { id: "tools" }, { id: "other-tools" }]);
+  await makeDefaultCredential(db, owner.id, org.id, key.id);
+  const small = () => smallModelFor({ db, gateway }, org.id);
+  const model = (name: string) => customModelId(key.id, name);
+  const settings = (name: string) =>
+    updateOrgSettings(db, owner.id, org.id, { routerModel: model(name), summaryModel: model(name) });
+  expect(await small()).toBeNull();
+  expect(await summaryModelStatus(f.context, org.id)).toEqual({ reflection: false, reflectionReason: "endpoint" });
+  await expect(settings("tools")).rejects.toMatchObject({ code: "endpoint.system_model" });
+
+  await checkEndpoint(db, gateway, owner.id, org.id, key.id);
+  expect(await small()).toBe(model("tools"));
+  expect(await resolveSummaryModel(f.context, org.id)).toBe(model("tools"));
+  expect(await summaryModelStatus(f.context, org.id)).toEqual({ reflection: true });
+  await expect(settings("chat")).rejects.toMatchObject({ code: "endpoint.system_model" });
+  await settings("other-tools");
+  expect(await small()).toBe(model("other-tools"));
+
+  const root = await insertMessage(db, {
+    orgId: org.id,
+    channelId: f.general.id,
+    author: { type: "person", userId: owner.id },
+    body: "When is the launch?",
+  });
+  expect(await ensureThreadSummary(f.context, org.id, root.id, { force: true })).toMatchObject({
+    content: "The launch is on Friday.",
+  });
+  expect(f.provider.calls.at(-1)).toMatchObject({
+    apiKey: "gw-key-1234567",
+    request: { model: model("other-tools") },
+  });
+
+  await updateEndpointModels(db, owner.id, org.id, key.id, [{ id: "tools" }]);
+  expect(await small()).toBe(model("tools"));
+  expect(await resolveSummaryModel(f.context, org.id)).toBe(model("tools"));
+  await rotateCredential(db, f.keyWrapper, owner.id, org.id, key.id, { apiKey: "gw-key-7654321" });
+  expect(await small()).toBeNull();
+  expect(await summaryModelStatus(f.context, org.id)).toEqual({ reflection: false, reflectionReason: "endpoint" });
+});
+
+test("an endpoint without a checked model keeps the existing summary fallback when its key is available", async () => {
+  f = await setup();
+  const key = await addEndpoint(f);
+  await makeDefaultCredential(f.db, f.owner.id, f.org.id, key.id);
+  expect(await resolveSummaryModel(f.context, f.org.id)).toBe(f.context.summaryModel);
+  expect(await summaryModelStatus(f.context, f.org.id)).toEqual({ reflection: true });
 });

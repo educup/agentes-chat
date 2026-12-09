@@ -168,7 +168,11 @@ export function createAnthropicProvider(
           ),
           ...(compat ? {} : { cache_control: { type: "ephemeral" as const } }),
           ...(tools.length > 0 ? { tools } : {}),
-          ...(forced && thinkingOff ? { tool_choice: { type: "any" as const } } : {}),
+          ...(answerSchema && id === "custom"
+            ? { tool_choice: { type: "tool" as const, name: STRUCTURED_OUTPUT } }
+            : forced && thinkingOff
+              ? { tool_choice: { type: "any" as const } }
+              : {}),
           ...(thinkingOff
             ? { thinking: { type: "disabled" as const } }
             : bind || updates
