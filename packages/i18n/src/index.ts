@@ -4,8 +4,9 @@
  * language is a JSON file in `locales/`, filled by `bun run i18n:apply`, and falls back to English per key.
  * Apps load one language at a time through `@agenteschat/i18n/load`; this module holds them all (tests, tools).
  */
-import { brandLocale, brandText } from "./brand";
+import { brandText } from "./brand";
 import { en } from "./en";
+import { brandLocale } from "./load";
 import type { AppLocale } from "./locale";
 import de from "./locales/de.json";
 import es from "./locales/es.json";

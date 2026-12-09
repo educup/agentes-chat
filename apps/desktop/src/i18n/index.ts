@@ -1,6 +1,6 @@
 import { resources as shared } from "@agenteschat/i18n";
-import { brandLocale, brandStrings } from "@agenteschat/i18n/brand";
-import { loadStrings } from "@agenteschat/i18n/load";
+import { brandStrings } from "@agenteschat/i18n/brand";
+import { brandLocale, loadStrings } from "@agenteschat/i18n/load";
 import {
   type AppLocale,
   appLocale,
