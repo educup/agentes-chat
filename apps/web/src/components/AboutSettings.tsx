@@ -37,6 +37,14 @@ export function AboutSection() {
   return (
     <>
       {server.update && <UpdateCard release={server.update} />}
+      {server.admin && (
+        <Card aria-labelledby="about-compose">
+          <CardHeader id="about-compose" title={t("settings.about.update.docker")} />
+          <div className="about-update">
+            <CommandBlock command={dockerUpgrade()} labelled />
+          </div>
+        </Card>
+      )}
       <Card aria-labelledby="about-made">
         <CardHeader
           id="about-made"
@@ -84,7 +92,7 @@ export function AboutSection() {
   );
 }
 
-/** The newer release, for who configures the workspace: SELF_HOSTING.md's upgrade with Docker and without. */
+/** A newer release, when the configured client supplies one. */
 function UpdateCard({ release }: { release: ServerRelease }) {
   const { t } = useTranslation();
   return (
@@ -95,10 +103,6 @@ function UpdateCard({ release }: { release: ServerRelease }) {
         subtitle={<Out href={release.url}>{t("settings.about.notes")}</Out>}
       />
       <div className="about-update">
-        <div className="about-update__way">
-          <h3 className="about-update__name">{t("settings.about.update.docker")}</h3>
-          <CommandBlock command={dockerUpgrade()} />
-        </div>
         <div className="about-update__way">
           <h3 className="about-update__name">{t("settings.about.update.native")}</h3>
           <p className="about-update__help">{codeAndBold(t("settings.about.update.nativeHelp"))}</p>

@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
-import { browser, createTestServer, seedOrg, signUp, type TestServer } from "./harness";
+import { and, eq, schema } from "@agenteschat/db";
+import { browser, createTestServer, joinByInvitation, seedOrg, signUp, type TestServer } from "./harness";
 
 let t: TestServer;
 afterEach(() => t?.close());
@@ -82,7 +83,7 @@ test("GET /link-preview: a member gets what a page says about itself, read once 
 
   const res = await ask(owner, PAGE);
   expect(res.status).toBe(200);
-  expect(res.headers.get("cache-control")).toBe("private, max-age=3600");
+  expect(res.headers.get("cache-control")).toBe("private, no-store");
   const payload = (await res.json()) as { preview: { image: string } };
   expect(payload).toEqual({
     preview: {
@@ -128,4 +129,41 @@ test("GET /link-preview: a member gets what a page says about itself, read once 
   expect((await ask(outsider, "https://news.example.com/other")).status).toBe(403);
   expect(web.asked).not.toContain("https://news.example.com/other");
   expect((await outsider(payload.preview.image)).status).toBe(404);
+});
+
+test("a suspended workspace or a reader who lost channel access cannot reuse a preview", async () => {
+  const web = fakeWeb();
+  t = await createTestServer({
+    env: { LINK_PREVIEWS: "true" },
+    http: web.http,
+    resolveHost: async () => ["93.184.216.34"],
+  });
+  const owner = browser(t);
+  await signUp(owner, "owner@example.com");
+  const { orgId, channelId } = await seedOrg(owner);
+  const email = "reader@example.com";
+  const reader = await joinByInvitation(t, owner, orgId, email);
+  const [user] = await t.db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, email));
+  if (!user) throw new Error("Missing reader");
+  const membership = and(eq(schema.channelMembers.channelId, channelId), eq(schema.channelMembers.userId, user.id));
+  await t.db.insert(schema.channelMembers).values({ orgId, channelId, userId: user.id }).onConflictDoNothing();
+  const sent = await owner(`/api/app/organizations/${orgId}/channels/${channelId}/messages`, { json: { body: PAGE } });
+  const { id: messageId } = (await sent.json()) as { id: string };
+  const path = `/api/app/organizations/${orgId}/link-preview?${new URLSearchParams({ url: PAGE, messageId })}`;
+  const response = await reader(path);
+  const { preview } = (await response.json()) as { preview: { image: string } };
+  expect(response.headers.get("cache-control")).toBe("private, no-store");
+  expect((await reader(preview.image)).status).toBe(200);
+
+  await t.db.update(schema.organizations).set({ standing: "suspended" }).where(eq(schema.organizations.id, orgId));
+  expect(await (await reader(path)).json()).toEqual({ preview: null });
+  expect((await reader(preview.image)).status).toBe(404);
+  await t.db.update(schema.organizations).set({ standing: "active" }).where(eq(schema.organizations.id, orgId));
+  expect((await reader(preview.image)).status).toBe(200);
+
+  await t.db.delete(schema.channelMembers).where(membership);
+  expect(await (await reader(path)).json()).toEqual({ preview: null });
+  expect((await reader(preview.image)).status).toBe(404);
+  expect(web.asked.filter((url) => url === PAGE)).toHaveLength(1);
+  expect(web.asked.filter((url) => url === COVER)).toHaveLength(1);
 });

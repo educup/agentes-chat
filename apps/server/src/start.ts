@@ -387,8 +387,7 @@ async function boot(
   }
   const unsent = (["android", "ios"] as const).filter((platform) => pushModes[platform] === "off");
   if (config.PUSH_SENDER === "auto" && unsent.length > 0) {
-    // This server is the push relay and holds no credentials for these: there is nowhere to send them (ADR 0178).
-    log.info("phone push: none sent where this server, the push relay itself, has no credentials", {
+    log.info("phone push: no sender on platforms without direct credentials", {
       platforms: unsent,
       needs: unsent.map((platform) => (platform === "ios" ? "APNS_KEY" : "FIREBASE_SERVICE_ACCOUNT")),
     });

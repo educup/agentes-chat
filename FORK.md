@@ -46,9 +46,9 @@ The server (Lightsail, `/opt/agentes`) keeps its secrets in `.env`; their source
 
 ## Outbound traffic
 
-The EducUp runtime disables usage reports, product analytics, automatic error reports, external problem-report uploads, upstream feedback and desktop update checks. Problem reports can still be copied locally. Feedback is available when the operator sets `FEEDBACK_EMAIL`. The fork serves its own fonts, scripts and preview image. Link previews are off by default. When enabled with `LINK_PREVIEWS=true`, the server fetches the posted address and serves validated thumbnails from its own origin. Setup uses the fork's Compose file and a locally built setup package. See [SELF_HOSTING.md](SELF_HOSTING.md#educup-fork) for settings that control functional outbound requests.
+The EducUp runtime disables usage reports, product analytics, automatic error reports, external problem-report uploads, upstream feedback and desktop update checks. Problem reports can still be copied locally. Feedback is available when the operator sets `FEEDBACK_EMAIL`. The fork serves its own fonts, scripts and preview image. Link previews are off by default. When enabled with `LINK_PREVIEWS=true`, the server fetches the posted address and serves validated thumbnails from its own origin. The workspace-scoped cache rechecks conversation access on every HTTP request, and thumbnail reads and decoding share a bounded process-wide queue. The optional Compose Tailscale service disables client log uploads. Setup uses the fork's Compose file and a locally built setup package. See [SELF_HOSTING.md](SELF_HOSTING.md#educup-fork) for settings that control functional outbound requests.
 
-The default phone relay still delivers generic alerts to installed official apps. Those alerts open Activity on the named server. Direct FCM and APNs still support full notifications with credentials for the corresponding apps. Direct APNs is required for Live Activities on the fork.
+EducUp runs without the upstream push relay. `PUSH_SENDER=auto` uses direct FCM or APNs for each platform with configured credentials. Platforms without credentials receive no phone push. Web and desktop notifications use their own paths. Other operators can explicitly select `PUSH_SENDER=relay` for generic alerts. Direct APNs is required for Live Activities.
 
 ## Database restore drill
 
@@ -68,3 +68,5 @@ The age identity and dump files are private to the operator and removed on exit,
 ## Workflows in this fork
 
 Upstream's release, store, benchmark and CLA workflows are disabled here; they need upstream's secrets and accounts. `CI` stays on, so pull requests into `next` (the daily sync included) are checked.
+
+The `main` mirror carries upstream's image publishing configuration verbatim. A denied push to `ghcr.io/agentes-chat/*` from that branch is expected and harmless to EducUp. On `next`, publishing to upstream namespaces is gated to the upstream repository. The Fork images workflow publishes to EducUp's registry.

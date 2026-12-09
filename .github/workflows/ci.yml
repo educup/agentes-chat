@@ -41,7 +41,7 @@ env:
   BUN_ENABLE_CRASH_REPORTING: "0"
   BUN_CRASH_REPORT_URL: ""
   EXPO_NO_TELEMETRY: "1"
-  EAS_NO_TELEMETRY: "1"
+  DISABLE_EAS_ANALYTICS: "1"
   APP_IMAGE: ghcr.io/agentes-chat/agentes
   BACKUP_IMAGE: ghcr.io/agentes-chat/backup
   SPEECH_IMAGE: ghcr.io/agentes-chat/speech
@@ -175,9 +175,9 @@ jobs:
         run: shellcheck install.sh deploy/*.sh deploy/backup/*.sh scripts/*.sh
       # No test shard covers scripts/, so the checks' own tests run here. The boundaries check itself runs in
       # the secrets job, which docs-only changes run too.
-      - name: Boundaries check's own test
+      - name: Boundaries and fork workflow tests
         if: success() || failure()
-        run: bun test scripts/check-boundaries.test.ts
+        run: bun test scripts/check-boundaries.test.ts scripts/fork-workflows.test.ts
       - name: Geometry check's own test
         if: success() || failure()
         run: bun test scripts/geometry/check.test.ts
@@ -763,6 +763,7 @@ jobs:
     name: Image (${{ matrix.slug }})
     needs: [changes, check, test-backend, secrets, compose]
     if: >-
+      github.repository == 'agentes-chat/agentes-chat' &&
       github.event_name == 'push' && needs.changes.outputs.image == 'true' &&
       (github.ref_type == 'tag' || !github.event.repository.private) &&
       !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')

@@ -40,13 +40,15 @@ export const LINK_PREVIEW_LIMITS = {
   /** A page's words change rarely; a page that showed nothing is asked again sooner. */
   keptMs: 24 * 60 * 60_000,
   failedMs: 60 * 60_000,
+  thumbnailConcurrency: 2,
+  thumbnailQueue: 8,
 } as const;
 
 /** Sites serve their cards to a crawler that says what it is; the one `web-tools.ts` reads pages with. */
 const USER_AGENT = "Mozilla/5.0 (compatible; agentes.chat; +https://agentes.chat)";
 
 export interface LinkPreviewDeps {
-  /** Outbound HTTP (tests inject a fake); absent: the guarded `outboundFetch`. */
+  /** Outbound HTTP (tests inject a fake); absent: the guarded `publicHttpsFetch`. */
   http?: typeof fetch;
   /** DNS for the guard (tests: fake). */
   resolveHost?: ResolveHost;
@@ -59,13 +61,37 @@ export interface LinkPreviewDeps {
 
 export interface LinkPreviews {
   /** The preview of an https address, or null: nothing to show (not https, refused, failed, no title). Never throws. */
-  preview(url: string): Promise<LinkPreview | null>;
-  thumbnail(id: string): { url: string; image: Uint8Array } | null;
+  preview(workspaceId: string, url: string): Promise<LinkPreview | null>;
+  thumbnail(workspaceId: string, id: string): { url: string; image: Uint8Array } | null;
 }
 
 const THUMBNAIL_BYTES = 1024 * 1024;
-const THUMBNAIL_OUTPUT = { side: 256, bytes: 64 * 1024 };
+const THUMBNAIL_OUTPUT = { side: 256, bytes: 64 * 1024, maxSourceSide: 2048 };
 const THUMBNAILS_KEPT = 512;
+
+// Bound downloads and decodes across every workspace and every preview service in this process.
+const waitingThumbnails: (() => void)[] = [];
+let activeThumbnails = 0;
+
+/** Undefined means this request ran out of queue space or time, so its preview can try again later. */
+async function readQueuedThumbnail(
+  signal: AbortSignal,
+  read: () => Promise<Uint8Array | null>,
+): Promise<Uint8Array | null | undefined> {
+  if (activeThumbnails < LINK_PREVIEW_LIMITS.thumbnailConcurrency) {
+    activeThumbnails++;
+  } else {
+    if (waitingThumbnails.length >= LINK_PREVIEW_LIMITS.thumbnailQueue) return undefined;
+    await new Promise<void>((resume) => waitingThumbnails.push(resume));
+  }
+  try {
+    return signal.aborted ? undefined : await read();
+  } finally {
+    const next = waitingThumbnails.shift();
+    if (next) next();
+    else activeThumbnails--;
+  }
+}
 
 /**
  * The address as a preview is kept by: https only, no user or password, no fragment (a page's `#part` is the same
@@ -85,14 +111,13 @@ export function linkPreviewKey(raw: string): string | null {
 }
 
 /**
- * One cache per process (ADR 0278): previews by address, the least recently asked dropped first past
- * `LINK_PREVIEW_LIMITS.kept`; concurrent asks for one address share one fetch.
+ * One cache per service (ADR 0278), keyed by workspace and address. Concurrent asks for the same key share a fetch.
  */
 export function createLinkPreviews(deps: LinkPreviewDeps = {}): LinkPreviews {
   const now = deps.now ?? Date.now;
   const kept = new Map<string, { value: LinkPreview | null; expires: number }>();
   const loading = new Map<string, Promise<LinkPreview | null>>();
-  const thumbnails = new Map<string, { url: string; image: Uint8Array; expires: number }>();
+  const thumbnails = new Map<string, { workspaceId: string; url: string; image: Uint8Array; expires: number }>();
 
   const { resolveHost } = deps;
   const http =
@@ -117,17 +142,18 @@ export function createLinkPreviews(deps: LinkPreviewDeps = {}): LinkPreviews {
   };
 
   return {
-    thumbnail(id) {
+    thumbnail(workspaceId, id) {
       const hit = thumbnails.get(id);
-      if (!hit) return null;
+      if (!hit || hit.workspaceId !== workspaceId) return null;
       thumbnails.delete(id);
       if (hit.expires <= now()) return null;
       thumbnails.set(id, hit);
       return hit;
     },
-    async preview(raw) {
-      const key = linkPreviewKey(raw);
-      if (!key) return null;
+    async preview(workspaceId, raw) {
+      const url = linkPreviewKey(raw);
+      if (!url) return null;
+      const key = JSON.stringify([workspaceId, url]);
       const hit = kept.get(key);
       if (hit && hit.expires > now() && (!deps.proxyImages || !hit.value?.image || thumbnails.has(hit.value.image))) {
         kept.delete(key);
@@ -136,26 +162,30 @@ export function createLinkPreviews(deps: LinkPreviewDeps = {}): LinkPreviews {
       }
       let load = loading.get(key);
       if (!load) {
-        load = readPreview(key, deps, http)
+        load = readPreview(url, deps, http)
           .catch(() => null)
           .then(async (value) => {
-            if (!deps.proxyImages || !value) return value;
-            const signal = AbortSignal.timeout(deps.timeoutMs ?? LINK_PREVIEW_LIMITS.timeoutMs);
-            const image = value.image
-              ? await previewThumbnail(value.image, http, deps, signal).catch(() => null)
-              : null;
-            if (!image) return { ...value, image: null, icon: null };
-            if (thumbnails.size >= THUMBNAILS_KEPT) {
-              const oldest = thumbnails.keys().next().value;
-              if (oldest) thumbnails.delete(oldest);
+            if (!deps.proxyImages || !value) {
+              keep(key, value);
+              return value;
             }
-            const id = crypto.randomUUID();
-            thumbnails.set(id, { url: key, image, expires: now() + LINK_PREVIEW_LIMITS.keptMs });
-            return { ...value, image: id, icon: null };
-          })
-          .then((value) => {
-            keep(key, value);
-            return value;
+            const signal = AbortSignal.timeout(deps.timeoutMs ?? LINK_PREVIEW_LIMITS.timeoutMs);
+            const cover = value.image;
+            const bytes = cover
+              ? await readQueuedThumbnail(signal, () => previewThumbnail(cover, http, deps, signal)).catch(() => null)
+              : null;
+            let image: string | null = null;
+            if (bytes) {
+              if (thumbnails.size >= THUMBNAILS_KEPT) {
+                const oldest = thumbnails.keys().next().value;
+                if (oldest) thumbnails.delete(oldest);
+              }
+              image = crypto.randomUUID();
+              thumbnails.set(image, { workspaceId, url, image: bytes, expires: now() + LINK_PREVIEW_LIMITS.keptMs });
+            }
+            const preview = { ...value, image, icon: null };
+            if (bytes !== undefined) keep(key, preview);
+            return preview;
           })
           .finally(() => loading.delete(key));
         loading.set(key, load);
@@ -224,7 +254,7 @@ async function previewThumbnail(url: string, http: typeof fetch, deps: LinkPrevi
     return null;
   }
   const bytes = await readCappedBytes(got.res, THUMBNAIL_BYTES, signal);
-  return bytes && (await siteIconPicture(bytes, THUMBNAIL_OUTPUT))?.image;
+  return bytes ? ((await siteIconPicture(bytes, THUMBNAIL_OUTPUT))?.image ?? null) : null;
 }
 
 /**
