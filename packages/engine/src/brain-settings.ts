@@ -1208,7 +1208,12 @@ async function setPersonalBrain(
     // A login made for one agent thinks for one: the right hand may share it only with nobody else.
     if (!account.shared) {
       const [other] = await db
-        .select({ id: schema.agents.id, name: schema.agents.name })
+        .select({
+          id: schema.agents.id,
+          name: schema.agents.name,
+          scope: schema.agents.scope,
+          ownerUserId: schema.agents.ownerUserId,
+        })
         .from(schema.agents)
         .where(
           and(
@@ -1219,6 +1224,8 @@ async function setPersonalBrain(
           ),
         );
       // Someone else's login stays with the agent that has it: only its owner moves it.
+      if (other?.scope === "personal" && other.ownerUserId !== userId)
+        throw new ConflictError("That account already thinks for another agent", "account.in_use");
       if (other && (input.moveAccount !== true || lent)) {
         throw new ConflictError(`That account already thinks for ${other.name}`, "account.in_use", {
           agent: other.name,
@@ -1862,7 +1869,12 @@ async function nextBrainAccount(
   // Made for all of its owner's agents there (protocol 29): it thinks for this one too.
   if (row.shared) return { id: row.id, lent };
   const [other] = await db
-    .select({ id: schema.agents.id, name: schema.agents.name })
+    .select({
+      id: schema.agents.id,
+      name: schema.agents.name,
+      scope: schema.agents.scope,
+      ownerUserId: schema.agents.ownerUserId,
+    })
     .from(schema.agents)
     .where(
       and(
@@ -1873,6 +1885,8 @@ async function nextBrainAccount(
       ),
     );
   // Someone else's login stays with the agent that has it: only its owner moves it.
+  if (other?.scope === "personal" && other.ownerUserId !== userId)
+    throw new ConflictError("That account already thinks for another agent", "account.in_use");
   if (other && (!options.move || lent)) {
     throw new ConflictError(`That account already thinks for ${other.name}`, "account.in_use", {
       agent: other.name,

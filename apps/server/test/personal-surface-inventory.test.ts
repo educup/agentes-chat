@@ -89,10 +89,53 @@ const behaviors: Record<string, Behavior> = {
     ownerComparison: true,
     ...coversRoutes({
       [get("agents")]: "agentBrainLines",
+      [get("agent-status")]: "outOfOffice",
       [get("agents/{agentId}/brain")]: "getAgentBrain",
       [get("ai-accounts")]: "aiHubView",
       [get("ai-accounts/order")]: "listAccountOrder",
       [get("machines/{machineId}/accounts")]: "getMachineAccounts",
+    }),
+  },
+  "protected-quota-events": {
+    ownerComparison: true,
+    file: server,
+    title: "protected quota change notifications reach the owner across known own sign-in identities",
+    covers: ({ surface, entry }) =>
+      surface === "event-publisher" &&
+      /\/machine-accounts\.ts#(?:publishPlanQuotaChanged\/|(?:storeOwnUsage|syncMachineAccounts)\/publishPlanQuotaChanged)/.test(
+        entry,
+      ),
+    boundary: () => "canReadPlanQuota",
+  },
+  "operator-computer-activity": {
+    ownerComparison: true,
+    file: operator,
+    title: "computer and account diagnostics project workspace activity and preserve internal turn state",
+    ...coversRoutes({
+      "operator GET /api/operator/v1/orgs/{orgId}/machines": "operatorMachineActivity",
+      "operator GET /api/operator/v1/machines/{machineId}": "operatorMachineActivity",
+      "operator GET /api/operator/v1/ai-accounts": "canReadPlanQuota",
+      "operator GET /api/operator/v1/analytics/ai-accounts": "operatorEventVisibleSql",
+      "operator GET /api/operator/v1/agents/{agentId}": "operatorAgent",
+      "operator GET /api/operator/v1/events": "operatorEventVisibleSql",
+    }),
+  },
+  "operator-limit-jobs": {
+    ownerComparison: true,
+    file: operator,
+    title: "automatic limit jobs leave their recipients an inbox notice and stay outside operator diagnostics",
+    covers: ({ surface, entry }) =>
+      (surface === "route" && entry === "operator GET /api/operator/v1/jobs") ||
+      (surface === "background-delivery" && entry === "usage.person_limit"),
+    boundary: ({ surface }) => (surface === "route" ? "operatorJobVisibleSql" : "notifyPersonLimit"),
+  },
+  "person-paid-limit": {
+    ownerComparison: true,
+    file: server,
+    title: "person-paid plan activity does not change an administrator's limit display or manual request",
+    ...coversRoutes({
+      [get("usage/people")]: "peopleUsage",
+      [get("usage/people/{userId}")]: "personUsageDetail",
     }),
   },
   "operator-audit": {
@@ -397,6 +440,11 @@ const behaviors: Record<string, Behavior> = {
 function sensitiveAudience({ surface, entry }: InventoryEntry): string | undefined {
   if (surface === "route") {
     if (entry === `POST ${app}usage/limits/request`) return "usage-limit decider";
+    if (
+      entry.startsWith("operator GET /api/operator/v1/") &&
+      /(?:\/machines(?:\/\{machineId\})?|\/ai-accounts)$/.test(entry)
+    )
+      return "operator computer diagnostic";
     if (entry === "operator POST /api/operator/v1/reveal/orgs/{orgId}/replies") return;
     if (
       /^operator (?:GET|POST) \/api\/operator\/v1\/(?:analytics(?:\/work(?:\/orgs\/[^/]+)?)?$|events$|jobs$|usage$|resolve$|agents\/[^/]+$|review\/|reveal\/orgs\/|runs\/[^/]+\/trace$|messages\/[^/]+\/explain$|orgs\/[^/]+\/(?:audit|notifications|runs|agents|channels|routines|access)$)/.test(

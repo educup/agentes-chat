@@ -14,6 +14,14 @@ import { instantOf, listedOf } from "./operator-paging";
  * and stable codes only: never an email, a key hint, a token or the provider's organization id.
  */
 
+import {
+  operatorEventVisibleSql,
+  workspaceAccountFailureAt,
+  workspaceAccountFailureCause,
+  workspaceAccountSuccessAt,
+} from "./personal-agents/operator";
+import { canReadPlanQuota, loadPrivatePlanQuotas } from "./personal-agents/plan-quotas";
+
 const { machineAccounts: ma, machines, organizations, providerCredentials: pc, agents, operatorEvents } = schema;
 
 const DAY_MS = 86_400_000;
@@ -52,9 +60,11 @@ function dimensionOf(kind: string, provider: string | null): { provider: string;
 /** Connections now (whatever the dates), and their failures and additions in the dates. */
 export async function operatorAiAccounts(db: Database, query: { from: string; to: string }, now = new Date()) {
   const r = analyticsRange(query.from, query.to);
-  const since = (ms: number) => sql`${ma.lastUsedAt} >= ${new Date(now.getTime() - ms).toISOString()}::timestamptz`;
+  const since = (ms: number) =>
+    sql`${workspaceAccountSuccessAt} >= ${new Date(now.getTime() - ms).toISOString()}::timestamptz`;
   const failed = and(
     eq(operatorEvents.type, "account.failure"),
+    operatorEventVisibleSql(),
     gte(operatorEvents.createdAt, r.start),
     lt(operatorEvents.createdAt, r.end),
   );
@@ -279,15 +289,16 @@ export async function operatorListAiAccounts(db: Database, query: OperatorAiAcco
       // A scalar count per listed row: a join would repeat the account once per agent.
       agents: sql<number>`(select count(*) from ${agents}
         where ${agents.orgId} = ${ma.orgId} and ${agents.brainAccountId} = ${ma.id}
-        and ${agents.archivedAt} is null)`.mapWith(Number),
+        and ${agents.archivedAt} is null and ${agents.scope} = 'workspace')`.mapWith(Number),
       createdAt: createdAtMs,
-      lastUsedAt: ma.lastUsedAt,
-      lastSuccessAt: ma.lastSuccessAt,
-      lastFailureCause: ma.lastFailureCause,
-      lastFailureAt: ma.lastFailureAt,
+      lastUsedAt: workspaceAccountSuccessAt,
+      lastSuccessAt: workspaceAccountSuccessAt,
+      lastFailureCause: workspaceAccountFailureCause,
+      lastFailureAt: workspaceAccountFailureAt,
       usageAt: sql<string | null>`${ma.usage}->>'at'`,
       usageSource: sql<string | null>`${ma.usage}->>'source'`,
       usage: ma.usage,
+      email: ma.email,
       runnerVersion: machines.runnerVersion,
       protocol: machines.protocol,
     })
@@ -313,8 +324,25 @@ export async function operatorListAiAccounts(db: Database, query: OperatorAiAcco
   const accounts = rows.slice(0, query.limit);
   const last = accounts.at(-1);
   const next = rows.length > query.limit && last ? encodeCursor([last.createdAt.toISOString(), last.id]) : null;
+  const orgIds = [...new Set(accounts.map((a) => a.orgId))];
+  const privacy = new Map(
+    await Promise.all(orgIds.map(async (orgId) => [orgId, await loadPrivatePlanQuotas(db, orgId)] as const)),
+  );
   return {
-    accounts: accounts.map((a) => ({ ...a, usage: planReadings(a.usage), runnerVersion: a.runnerVersion || null })),
+    accounts: accounts.map(({ email, ...a }) => {
+      const visible = canReadPlanQuota(
+        privacy.get(a.orgId) ?? [],
+        { ...a, email, accountId: a.id, payerId: a.ownerId },
+        null,
+      );
+      return {
+        ...a,
+        usageAt: visible ? a.usageAt : null,
+        usageSource: visible ? a.usageSource : null,
+        usage: visible ? planReadings(a.usage) : null,
+        runnerVersion: a.runnerVersion || null,
+      };
+    }),
     next,
   };
 }
