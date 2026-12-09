@@ -262,7 +262,7 @@ async function claimSend(tx: Executor, email: string, locale: EmailLocale, mail:
       email,
       url: `${mail.publicUrl.replace(/\/$/, "")}/signup?email=${encodeURIComponent(email)}&access=${token}`,
       days: EARLY_ACCESS_TTL_DAYS,
-      ...(mail.workspaceOwnerOnly ? { accountOnly: true } : {}),
+      ...(mail.workspaceOwnerOnly ? { accountOnly: true as const } : {}),
     },
   });
   return claimed;
