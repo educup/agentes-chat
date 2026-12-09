@@ -1,4 +1,3 @@
-import { forgetLocalVoices } from "@agenteschat/client";
 import { type ComposerDraft, readDraftBook, withDraft } from "@agenteschat/client/lib/composer-drafts";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { AuthClient } from "@/auth/client";
@@ -40,7 +39,6 @@ export function withComposerDraftsSignOut(auth: AuthClient): AuthClient {
     signOut: async () => {
       forgetComposerDrafts();
       forgetFileDrafts();
-      forgetLocalVoices();
       await auth.signOut();
     },
   };
