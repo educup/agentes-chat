@@ -293,11 +293,12 @@ async function boot(
     ios: phonePushMode(config, direct.ios),
   };
   // One relay sender for both platforms, so this installation registers there once.
+  const relayUrl = config.PUSH_RELAY_URL;
   const relayed =
-    pushModes.android === "relay" || pushModes.ios === "relay"
+    relayUrl && (pushModes.android === "relay" || pushModes.ios === "relay")
       ? createRelayPushSender({
-          url: config.PUSH_RELAY_URL,
-          credentials: relayCredentials(database.db, keyWrappers, config.PUSH_RELAY_URL),
+          url: relayUrl,
+          credentials: relayCredentials(database.db, keyWrappers, relayUrl),
           ...(FORK_PRIVACY ? { privatePayload: true } : { version: release }),
         })
       : null;
@@ -374,14 +375,14 @@ async function boot(
   });
   log.info("browser push", defaults.webPush ? { webPush: "on", contact: vapidSubject(config) } : { webPush: "off" });
   log.info("phone push", pushModes);
-  if (relayed) {
+  if (relayed && relayUrl) {
     // Said at every boot, so whoever runs the server knows what leaves it and how to stop it (ADR 0152).
     log.info(
       FORK_PRIVACY
         ? "Phone pushes through the relay carry a generic alert, device token, server address and delivery fields. Live Activities need direct APNs. Set PUSH_SENDER=off to stop phone push."
         : "Phone pushes go through the push relay: each one's phone token, title, text and ids pass through it. Set PUSH_SENDER=off to stop phone push.",
       {
-        relay: new URL(config.PUSH_RELAY_URL).host,
+        relay: new URL(relayUrl).host,
         platforms: (["android", "ios"] as const).filter((platform) => pushModes[platform] === "relay"),
       },
     );
