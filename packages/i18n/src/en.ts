@@ -3463,6 +3463,8 @@ export const en = {
     removeFile: "Remove {{name}}",
     dropFileTitle: "Drop to attach",
     dropFileNote: "Files stay in this conversation’s draft until you send them.",
+    draftFilesFull:
+      "Attachment limit reached for this tab. Send or remove some draft attachments, or wait for uploads to finish.",
     tooManyFiles: "Up to {{max}} files per message.",
     reminder: "Reminder",
     reactions: "Reactions",

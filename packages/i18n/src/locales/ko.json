@@ -2995,6 +2995,7 @@
     "removeFile": "{{name}} 삭제",
     "dropFileTitle": "놓아서 첨부",
     "dropFileNote": "보내기 전까지 파일은 이 대화의 임시 저장 메시지에 남아 있어요.",
+    "draftFilesFull": "이 탭의 첨부 한도에 도달했습니다. 초안에서 첨부 파일을 보내거나 제거하거나 업로드가 끝날 때까지 기다리세요.",
     "tooManyFiles": "메시지당 파일은 최대 {{max}}개예요.",
     "reminder": "리마인더",
     "reactions": "반응",

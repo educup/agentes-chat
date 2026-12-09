@@ -3355,6 +3355,7 @@
     "removeFile": "Usuń {{name}}",
     "dropFileTitle": "Upuść, aby załączyć",
     "dropFileNote": "Pliki zostają w wersji roboczej tej rozmowy, dopóki ich nie wyślesz.",
+    "draftFilesFull": "Osiągnięto limit załączników w tej karcie. Wyślij lub usuń załączniki ze szkiców albo poczekaj na zakończenie przesyłania.",
     "tooManyFiles": "Do {{max}} plików na wiadomość.",
     "reminder": "Przypomnienie",
     "reactions": "Reakcje",

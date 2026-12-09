@@ -3274,6 +3274,8 @@ export const ptBR = {
     removeFile: "Remover {{name}}",
     dropFileTitle: "Solte para anexar",
     dropFileNote: "Os arquivos ficam no rascunho desta conversa até você enviar.",
+    draftFilesFull:
+      "Limite de anexos desta aba atingido. Envie ou remova alguns anexos de rascunho ou aguarde o fim dos envios.",
     tooManyFiles: "Até {{max}} arquivos por mensagem.",
     reminder: "Lembrete",
     reactions: "Reações",

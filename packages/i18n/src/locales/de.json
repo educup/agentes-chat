@@ -3121,6 +3121,7 @@
     "removeFile": "{{name}} entfernen",
     "dropFileTitle": "Loslassen zum Anhängen",
     "dropFileNote": "Die Dateien bleiben im Entwurf dieser Unterhaltung, bis du sie sendest.",
+    "draftFilesFull": "Das Limit für Anhänge in diesem Tab ist erreicht. Sende oder entferne Anhänge aus Entwürfen oder warte auf laufende Uploads.",
     "tooManyFiles": "Bis zu {{max}} Dateien pro Nachricht.",
     "reminder": "Erinnerung",
     "reactions": "Reaktionen",

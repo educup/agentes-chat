@@ -1,7 +1,14 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { RegisteredRouter } from "@tanstack/react-router";
 import type { i18n as I18n } from "i18next";
+import { forgetFileDrafts } from "@/hooks/useFileDraft";
 import type { ToastStore } from "@/lib/toast";
+
+/** Both the API's 401 handler and route guards leave the signed-out person's drafts behind here. */
+export function signedOutLocation(href?: string) {
+  forgetFileDrafts();
+  return { to: "/login" as const, ...(href ? { search: { redirect: href } } : {}) };
+}
 
 /**
  * A 401 anywhere means the session ended: nothing cached of it stays, and the sign-in shows, saying why, then leads
@@ -15,7 +22,8 @@ export function backToSignIn(app: {
 }) {
   const { pathname, search } = app.router.history.location;
   if (pathname.startsWith("/login")) return;
+  const location = signedOutLocation(pathname + search);
   app.queryClient.clear();
-  void app.router.navigate({ to: "/login", search: { redirect: pathname + search } });
+  void app.router.navigate(location);
   app.toasts.show(app.i18n.t("common.signedOut"));
 }
