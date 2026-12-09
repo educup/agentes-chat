@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { schema } from "@agenteschat/db";
 import {
   ARTIFACT_LIMITS,
@@ -19,6 +19,7 @@ import {
   saveCustomTools,
   setAgentScopes,
 } from "../src";
+import { McpResponseBusy } from "../src/connectors/mcp-response-budget";
 import { addMember, type Fixture, setup } from "./fixtures";
 
 let f: Fixture | undefined;
@@ -35,17 +36,22 @@ const PDF = new Uint8Array(
 const base64url = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64url");
 
 /** A connected server whose one tool answers `answer`, with an agent granted it and a run to call it from. */
-async function world(answer: McpCallResult, options: { personal?: boolean; vouched?: boolean } = {}) {
+async function world(
+  answer: McpCallResult,
+  options: { personal?: boolean; vouched?: boolean; access?: "read" | "write" } = {},
+) {
   f = await setup();
   const fx = f;
   const teammate = options.personal ? await addMember(fx.db, fx.org.id, "member", "teammate") : null;
   if (teammate) await addChannelMember(fx.db, fx.owner.id, fx.org.id, fx.general.id, { userId: teammate.id });
   let toolSessionOpen = false;
+  let responseFailure: Error | undefined;
   const storageDuringTool: boolean[] = [];
   const connect: McpConnect = async () => ({
     listTools: async () => [{ name: "get_attachment", inputSchema: { type: "object" }, readOnlyHint: true }],
     callTool: async () => {
       toolSessionOpen = true;
+      if (responseFailure) throw responseFailure;
       return answer;
     },
     close: async () => {
@@ -79,14 +85,14 @@ async function world(answer: McpCallResult, options: { personal?: boolean; vouch
   const { server } = started;
   await saveCustomTools(deps, fx.owner.id, fx.org.id, server.id, {
     label: server.label,
-    tools: [{ name: "get_attachment", access: "read", label: "Get attachment" }],
+    tools: [{ name: "get_attachment", access: options.access ?? "read", label: "Get attachment" }],
   });
   await setAgentScopes(
     fx.db,
     fx.owner.id,
     fx.org.id,
     fx.agent.id,
-    [{ connectionId: server.id, scope: `custom:${server.id}:read` }],
+    [{ connectionId: server.id, scope: `custom:${server.id}:${options.access ?? "read"}` }],
     connectorGrantValidator,
   );
   async function newRun(body: string, thinksWith: string) {
@@ -123,10 +129,10 @@ async function world(answer: McpCallResult, options: { personal?: boolean; vouch
   const [tool] = await gateway.list(ctx);
   if (!tool) throw new Error("expected the attachment tool");
   const name = tool.name;
-  async function call(toolUseId: string) {
+  async function call(toolUseId: string, expectError = false) {
     const called = await gateway.invoke(ctx, { toolUseId, name, input: {} });
     if (called.type !== "result") throw new Error(`expected a result, got ${called.type}`);
-    expect(called.output.isError).toBe(false);
+    expect(called.output.isError).toBe(expectError);
     return called.output;
   }
   const actorOf = (runId: string) =>
@@ -147,6 +153,9 @@ async function world(answer: McpCallResult, options: { personal?: boolean; vouch
     listElsewhere,
     teammate,
     storageDuringTool,
+    failNext: (error: Error) => {
+      responseFailure = error;
+    },
   };
 }
 
@@ -325,4 +334,103 @@ test("a short UTF-8 text attachment is inlined without creating a Drive file", a
   });
   expect(content).toContain('"text":"Factura pagada ✓"');
   expect(await listFiles()).toEqual([]);
+});
+
+test("the gateway keeps whole inlined text or a Drive ID across attachment formats", async () => {
+  // JSON escapes the line breaks, so the raw text lengths all fit, but their serialized previews do not.
+  const texts = ["first", "second", "third"].map((label) => `${"x".repeat(6_000)}${"\n".repeat(6_000)}end-${label}`);
+  const files = texts.map((text, i) => ({
+    name: `attachment-${i}.txt`,
+    base64: Buffer.from(text).toString("base64"),
+  }));
+  const { content, fileOf, listFiles } = await world({
+    content: JSON.stringify({ description: "long ".repeat(MAX_RESULT_CHARS), attachment: files[0] }),
+    files: files.slice(1),
+    isError: false,
+  });
+  expect(content).toContain("end-first");
+  expect(content).toContain("end-second");
+  expect(await listFiles()).toHaveLength(1);
+  const overflow = await fileOf(savedId(content));
+  expect(overflow.name).toBe("attachment-2.txt");
+  expect(new TextDecoder().decode(overflow.bytes)).toBe(texts[2]);
+});
+
+test("a private connector reports the individual overflow without writing to Drive", async () => {
+  const files = ["one", "two", "three"].map((name) => ({
+    name: `${name}.txt`,
+    base64: Buffer.from(`${"x".repeat(20_000)}end-${name}`).toString("base64"),
+  }));
+  const { content, listFiles } = await world(
+    { content: "x".repeat(MAX_RESULT_CHARS), files, isError: false },
+    { personal: true },
+  );
+  expect(content).toContain("end-one");
+  expect(content).toContain("end-two");
+  expect(content).toContain(`{"file":"three.txt","error":"Attachments from this personal connection`);
+  expect(await listFiles()).toEqual([]);
+});
+
+test("a direct MCP read keeps the retryable response queue error in the tool result", async () => {
+  const { call, failNext } = await world({ content: "ready", isError: false });
+  failNext(new McpResponseBusy());
+  const output = await call("timeout", true);
+  expect(output.data).toMatchObject({ code: "mcp.response_busy", retryable: true });
+  expect(output.content).toContain("Try again.");
+});
+
+test("a direct MCP write with a missing response reports its uncertain outcome", async () => {
+  const { call, failNext } = await world({ content: "ready", isError: false }, { access: "write" });
+  failNext(new McpResponseBusy());
+  const output = await call("timeout", true);
+  expect(output.data).toMatchObject({ code: "mcp.response_busy", retryable: false, outcomeUncertain: true });
+  expect(output.content).toContain("The action may already have run. Verify its outcome before retrying.");
+});
+
+test("cancelling a Drive write stops the attachment batch before another file is decoded", async () => {
+  const { ctx, listFiles } = await world({ content: "", isError: false });
+  if (!f) throw new Error("expected a fixture");
+  const deps = f.artifactDeps;
+  const target = await deps.blobs.forOrg(ctx.orgId);
+  const controller = new AbortController();
+  const started = Promise.withResolvers<void>();
+  const store = {
+    ...target.store,
+    async put(_key: string, _body: Uint8Array, { signal }: { signal?: AbortSignal }) {
+      if (!signal) throw new Error("expected an abortable write");
+      puts++;
+      started.resolve();
+      await new Promise<void>((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      });
+    },
+  };
+  let puts = 0;
+  const second = Buffer.from("%PDF-1.7 child").toString("base64");
+  const decode = spyOn(Buffer, "from");
+  try {
+    const work = keepServerFiles(
+      { ...deps, blobs: { ...deps.blobs, forOrg: async () => ({ ...target, store }) } },
+      { ...ctx, signal: controller.signal },
+      {
+        content: "",
+        isError: false,
+        files: [
+          { name: "first.pdf", base64: base64url(PDF) },
+          { name: "second.pdf", base64: second },
+        ],
+      },
+      "Mail",
+    ).catch((error: unknown) => error);
+    await started.promise;
+    const reason = new Error("run cancelled");
+    controller.abort(reason);
+    expect(await work).toBe(reason);
+    expect(puts).toBe(1);
+    expect(decode.mock.calls.some(([input]) => input === second)).toBe(false);
+    expect(await listFiles()).toEqual([]);
+  } finally {
+    controller.abort();
+    decode.mockRestore();
+  }
 });

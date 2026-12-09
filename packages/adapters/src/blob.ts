@@ -14,7 +14,7 @@ import type { Executor } from "@agenteschat/db";
 export interface BlobStore {
   /** `s3`, `postgres`, `memory`… */
   readonly kind: string;
-  put(key: string, body: Uint8Array, options: { contentType: string }): Promise<void>;
+  put(key: string, body: Uint8Array, options: { contentType: string; signal?: AbortSignal }): Promise<void>;
   get(key: string): Promise<{ body: Uint8Array; contentType: string } | null>;
   /**
    * The object's bytes as they are read (only `range`'s, both ends included, when given), where the store can;
@@ -95,7 +95,8 @@ export function createMemoryBlobStore(options: { sign?: boolean; kind?: string }
   const store: BlobStore & { objects: typeof objects } = {
     kind: options.kind ?? "memory",
     objects,
-    async put(key, body, { contentType }) {
+    async put(key, body, { contentType, signal }) {
+      signal?.throwIfAborted();
       objects.set(key, { body: new Uint8Array(body), contentType });
     },
     async get(key) {

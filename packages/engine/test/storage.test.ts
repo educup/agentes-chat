@@ -130,6 +130,29 @@ describe("S3 client against the fake server", () => {
     await expect(whole.stream?.("a/clip", { start: 2, end: 5 })).rejects.toBeInstanceOf(StorageError);
   });
 
+  test("a cancelled upload aborts the S3 request without retrying", async () => {
+    const stop = new AbortController();
+    const started = Promise.withResolvers<void>();
+    let requests = 0;
+    const store = createS3BlobStore(bucket(), {
+      retryMs: [0, 0],
+      fetch: async (_url, { signal }) => {
+        requests++;
+        if (!signal) throw new Error("expected an abortable request");
+        started.resolve();
+        return new Promise<Response>((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+        });
+      },
+    });
+    const upload = store.put("v/report", new Uint8Array(1), { contentType: "text/plain", signal: stop.signal });
+    await started.promise;
+    const reason = new Error("attachment upload cancelled");
+    stop.abort(reason);
+    expect(await upload.catch((error: unknown) => error)).toBe(reason);
+    expect(requests).toBe(1);
+  });
+
   test("a storage that fails for a moment (503, unreachable) is tried again; a refusal is not", async () => {
     f = await setup();
     const settings = { ...bucket(), accessKeyId: "AKIATEST", secretAccessKey: SECRET };

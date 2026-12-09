@@ -22,7 +22,7 @@ async function session() {
       },
       {
         type: "resource" as const,
-        resource: { uri: "repo://acme/app/contents/logo.png", mimeType: "image/png", blob: "iVBORw0KGgo=" },
+        resource: { uri: "file:///reports/%6cogo.png?version=2#preview", mimeType: "image/png", blob: "iVBORw0KGgo=" },
       },
     ],
   }));

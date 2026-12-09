@@ -27,7 +27,7 @@ import {
 } from "./connections";
 import { reconnectTarget, storeCustomConnection } from "./custom";
 import type { McpConnect, McpSession, McpTool } from "./mcp";
-import { type McpResponseBuffer, McpResponseBusy, mcpResponseBudget } from "./mcp-response-budget";
+import { type McpResponseBuffer, mcpResponseBudget } from "./mcp-response-budget";
 import { oauthReturnTo } from "./oauth-return";
 import {
   type ComposioWay,
@@ -156,6 +156,7 @@ export function composioSession(
       const data = await client.executeTool(slug, account, args, way.version, buffer);
       return { content: JSON.stringify(data ?? {}), isError: false, data };
     },
+    responseBuffer: buffer,
     close: async () => buffer?.close(),
   };
 }
@@ -380,11 +381,6 @@ export async function composioFailure(
   error: unknown,
 ): Promise<{ content: string; isError: true; data: Record<string, unknown> }> {
   const fail = (code: string, content: string) => ({ content, isError: true as const, data: { code } });
-  if (error instanceof McpResponseBusy)
-    return {
-      ...fail(error.code, error.message),
-      data: { code: error.code, retryable: true },
-    };
   if (error instanceof ComposioLimitError) return fail(error.code, error.message);
   if (error instanceof MailAuthError) {
     await markToReconnect(deps.db, connection, error.message);

@@ -1337,7 +1337,15 @@ interface Stored {
   fileName?: string | null;
 }
 
-async function writeBlob(deps: ArtifactDeps, orgId: string, artifactId: string, version: number, stored: Stored) {
+async function writeBlob(
+  deps: ArtifactDeps,
+  orgId: string,
+  artifactId: string,
+  version: number,
+  stored: Stored,
+  signal?: AbortSignal,
+) {
+  signal?.throwIfAborted();
   const location = await deps.blobs.forOrg(orgId);
   const { body, contentType } = stored;
   // The workspace's own bucket counts against no limit of ours.
@@ -1345,7 +1353,25 @@ async function writeBlob(deps: ArtifactDeps, orgId: string, artifactId: string, 
   // A per-write suffix so two saves racing on the same version number never share a key: without it the
   // loser's put overwrites the winner's committed bytes, leaving the row's size and sha not matching disk.
   const key = `${location.prefix}artifacts/${artifactId}/v${version}-${Bun.randomUUIDv7()}`;
-  await location.store.put(key, body, { contentType });
+  signal?.throwIfAborted();
+  const { store } = location;
+  const bound = store.bound?.bind(store);
+  try {
+    if (signal && bound) {
+      await deps.db.transaction(async (tx) => {
+        await tx.execute(sql`set local statement_timeout = '15s'`);
+        await bound(tx).put(key, body, { contentType, signal });
+        signal.throwIfAborted();
+      });
+    } else {
+      await store.put(key, body, { contentType, signal });
+      signal?.throwIfAborted();
+    }
+  } catch (error) {
+    // A cancelled remote or disk write may have reached storage before it stopped.
+    if (signal?.aborted && !store.bound) void store.delete(key).catch(() => {});
+    throw error;
+  }
   // A picture or a video keeps its size, so a conversation draws its box before it loads.
   const size = stored.fileName !== undefined && stored.fileName !== null ? (imageSize(body) ?? videoSize(body)) : null;
   return {
@@ -1433,6 +1459,7 @@ async function insertArtifact(
     inDrive?: boolean;
     excerpt: string;
     stored: Stored;
+    signal?: AbortSignal;
     note?: string | null;
     /** Whose file it is, when not the actor's (an imported agent's own files); the audit keeps the actor. */
     author?: ArtifactAuthor;
@@ -1450,9 +1477,12 @@ async function insertArtifact(
   const { db } = deps;
   const id = input.id ?? Bun.randomUUIDv7();
   const sharing = input.sharing ?? (input.channelId ? CONVERSATION_ALONE : SHARED_WITH_EVERYONE);
-  const blob = await writeBlob(deps, orgId, id, 1, input.stored);
+  const blob = await writeBlob(deps, orgId, id, 1, input.stored, input.signal);
   const author = input.author ?? authorOf(actor);
   const row = await db.transaction(async (tx) => {
+    const signal = input.signal;
+    signal?.throwIfAborted();
+    if (signal) await tx.execute(sql`set local statement_timeout = '15s'`);
     const [a] = await tx
       .insert(artifacts)
       .values({
@@ -1503,6 +1533,7 @@ async function insertArtifact(
       target: { type: "artifact", id },
       details: { kind: input.kind, version: 1, size: blob.size },
     });
+    signal?.throwIfAborted();
     return a;
   });
   const artifact = view(row, editableKind(row.kind));
@@ -1780,10 +1811,12 @@ export async function createFileArtifact(
     folderId?: string | null;
     note?: string | null;
     author?: ArtifactAuthor;
+    signal?: AbortSignal;
     /** What a tool brought back for the agent to work on, not saved for anyone: it stays in the run's conversation. */
     byProduct?: boolean;
   },
 ): Promise<ArtifactDetailView> {
+  input.signal?.throwIfAborted();
   const place = await (input.byProduct ? placeNew : placeFile)(deps.db, actor, orgId, input);
   const file = fileInput(input);
   const { artifact, blob } = await insertArtifact(deps, actor, orgId, {
@@ -1794,6 +1827,7 @@ export async function createFileArtifact(
     stored: file.stored,
     note: input.note,
     author: input.author,
+    signal: input.signal,
   });
   return detail(artifact, 1, storedFileContent(file.name, blob, input.bytes));
 }

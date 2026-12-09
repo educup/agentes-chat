@@ -215,7 +215,7 @@ test("memory waiters are removed on abort or deadline and cannot acquire bytes l
     expect(await cancelledResult).toHaveProperty("message", "the run was cancelled");
     expect(await expiredResult).toMatchObject({
       retryable: true,
-      message: "Timed out waiting for connector response memory. Try again.",
+      message: "Timed out waiting for connector response memory.",
     });
     const waiting = next.charge(10);
     held.close();
@@ -228,13 +228,95 @@ test("memory waiters are removed on abort or deadline and cannot acquire bytes l
   }
 });
 
+test("a workspace cannot fill the connector memory queue for other workspaces", async () => {
+  const budget = createMcpResponseBudget(200);
+  const first = budget.open("a", undefined, 1);
+  const second = budget.open("b", undefined, 1);
+  const flood = Array.from({ length: 64 }, () => budget.open("a", undefined, 1));
+  const other = budget.open("b", undefined, 1);
+  try {
+    await first.charge(100);
+    await second.charge(100);
+    let rejected = 0;
+    const pending = flood.map((call) =>
+      call.charge(1).catch((error: unknown) => {
+        if (error instanceof McpResponseBusy) rejected++;
+      }),
+    );
+    await Promise.resolve();
+    expect(rejected).toBe(48);
+    const next = other.charge(5);
+    second.close();
+    await next;
+    for (const call of flood) call.close();
+    await Promise.all(pending);
+  } finally {
+    first.close();
+    second.close();
+    other.close();
+    for (const call of flood) call.close();
+  }
+});
+
+test("the oldest response can complete despite multiple partial bodies from its workspace", async () => {
+  const budget = createMcpResponseBudget(200, 100, 75);
+  const oldest = budget.open("a", undefined, 1);
+  const younger = budget.open("a", undefined, 1);
+  const download = oldest.fork(2);
+  try {
+    await oldest.charge(35);
+    await younger.charge(20);
+    const remaining = younger.charge(50);
+    await download.charge(20);
+    download.close();
+    oldest.close();
+    await remaining;
+  } finally {
+    download.close();
+    oldest.close();
+    younger.close();
+  }
+});
+
+test("a chunked SSE reply above the byte limit explicitly aborts the tool call", async () => {
+  const budget = createMcpResponseBudget();
+  const buffer = budget.open("workspace");
+  const piece = new Uint8Array(1024 * 1024).fill(0x78);
+  const fetch = tolerantMcpFetch(async (url, init) => {
+    if (init?.method !== "POST" || JSON.parse(String(init.body)).method !== "tools/call")
+      return chattyServer()(url, init);
+    let sent = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(out) {
+        if (sent++ === 0) out.enqueue(new TextEncoder().encode("data: "));
+        else if (sent <= 74) out.enqueue(piece);
+        else out.close();
+      },
+    });
+    return new Response(body, { headers: { "content-type": "text/event-stream" } });
+  }, buffer);
+  const transport = new StreamableHTTPClientTransport(new URL(SERVER), { fetch });
+  try {
+    const session = await mcpSessionOver(transport, buffer.signal);
+    try {
+      const failure = await session.callTool("large", {}).catch((error: unknown) => error);
+      expect(failure).toBe(buffer.signal.reason);
+      expect(failure).toMatchObject({ code: "mcp.response_too_large", message: expect.stringContaining("72.0 MB") });
+    } finally {
+      await session.close();
+    }
+  } finally {
+    buffer.close();
+  }
+});
+
 test("an already cancelled session fails before constructing the HTTP transport", async () => {
   const signal = AbortSignal.abort(new Error("cancelled before opening"));
   await expect(connectOverHttp({ serverUrl: "invalid url" }, {}, signal)).rejects.toThrow("cancelled before opening");
 });
 
 test("an SSE tool call stops when its response cannot get memory before the deadline", async () => {
-  const budget = createMcpResponseBudget(10_000, 20);
+  const budget = createMcpResponseBudget(10_000, 20, 4_000);
   const held = budget.open("workspace", undefined, 1);
   const buffer = budget.open("workspace", undefined, 1);
   const fetch = tolerantMcpFetch(async (_url, init) => {

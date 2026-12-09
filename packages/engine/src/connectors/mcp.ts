@@ -37,7 +37,7 @@ import { replyThreadOf } from "../runs";
 import { maskValues } from "../tool-detail";
 import { MAX_RESULT_CHARS } from "../tools/gateway";
 import type { ToolContext, ToolDefinition, ToolSource } from "../tools/types";
-import { untrustedBlock } from "../untrusted";
+import { neutralizeUntrusted, untrustedBlock } from "../untrusted";
 import { CONNECTOR_CATALOG, type ConnectorTool, connectorScope, fillTitle } from "./catalog";
 import { sqlArgOf } from "./classify";
 import { composioFailure, composioFileArgs, composioServiceOf } from "./composio";
@@ -63,7 +63,7 @@ import {
   syncCustomTools,
   type ToolAccess,
 } from "./custom";
-import { mcpResponseBudget } from "./mcp-response-budget";
+import { type McpResponseBuffer, McpResponseBusy, mcpResponseBudget } from "./mcp-response-budget";
 import { auditLabel, personalTool, usableConnections } from "./personal";
 import { applyToolPins } from "./pins";
 import { type ComposioWay, composioAction, presetForServer } from "./presets";
@@ -102,6 +102,7 @@ export interface McpSession {
   serverInfo?(): McpServerInfo | null;
   /** What the server said in `initialize` on how to use it (`instructions`); null when it said nothing. */
   instructions?(): string | null;
+  responseBuffer?: McpResponseBuffer;
   close(): Promise<void>;
 }
 
@@ -150,12 +151,10 @@ type McpContent = {
 function resourceFile(resource: NonNullable<McpContent["resource"]>): McpFile | null {
   if (typeof resource.blob !== "string") return null;
   const uri = typeof resource.uri === "string" ? resource.uri : "";
-  const last = uri
-    .split(/[/\\?#]/)
-    .filter(Boolean)
-    .pop();
+  const path = uri.split(/[?#]/, 1)[0] ?? "";
+  const last = path.split(/[/\\]/).filter(Boolean).pop();
   return {
-    name: last ? decodeURIComponentSafe(last).slice(0, 200) : "file",
+    name: safeFileName(last ? decodeURIComponentSafe(last) : "file"),
     ...(typeof resource.mimeType === "string" ? { contentType: resource.mimeType } : {}),
     base64: resource.blob,
   };
@@ -236,9 +235,12 @@ export async function mcpSessionOver(transport: Transport, signal?: AbortSignal)
       return tools;
     },
     async callTool(name, args, meta) {
-      const res = (await client.callTool({ name, arguments: args, ...(meta ? { _meta: meta } : {}) }, undefined, {
-        signal,
-      })) as {
+      const res = (await client
+        .callTool({ name, arguments: args, ...(meta ? { _meta: meta } : {}) }, undefined, { signal })
+        .catch((error: unknown) => {
+          signal?.throwIfAborted();
+          throw error;
+        })) as {
         content?: McpContent[];
         isError?: boolean;
         structuredContent?: unknown;
@@ -325,6 +327,7 @@ export const connectOverHttp: McpConnect = async (connection, headers, signal) =
     );
     return {
       ...session,
+      responseBuffer: buffer,
       close: async () => {
         try {
           await session.close();
@@ -368,7 +371,27 @@ function jsonRpcText(text: string): string | null {
   }
 }
 
-const wireLimitError = () => new Error(`The MCP session's responses exceed ${formatBytes(CONNECTOR_RESPONSE_BYTES)}.`);
+class McpResponseTooLarge extends Error {
+  readonly code = "mcp.response_too_large";
+  constructor() {
+    super(`The MCP session's responses exceed ${formatBytes(CONNECTOR_RESPONSE_BYTES)}.`);
+  }
+}
+
+function responseFailure(error: unknown, mayHaveWritten: boolean) {
+  if (!(error instanceof McpResponseBusy || error instanceof McpResponseTooLarge)) return null;
+  const retryable = error instanceof McpResponseBusy && !mayHaveWritten;
+  const followup = mayHaveWritten
+    ? " The action may already have run. Verify its outcome before retrying."
+    : retryable
+      ? " Try again."
+      : "";
+  return {
+    content: error.message + followup,
+    isError: true as const,
+    data: { code: error.code, retryable, ...(mayHaveWritten ? { outcomeUncertain: true } : {}) },
+  };
+}
 
 /**
  * Rewrites each SSE event whose data is JSON as one `data:` line; every other line passes as it came. An event's data
@@ -422,7 +445,15 @@ function sseJsonRpcEvents(): TransformStream<string, string> {
  * still checked. All reads from this session, including concurrent GET streams, error bodies and paginated replies,
  * draw from one byte allowance before any parser is given a chunk.
  */
-export function tolerantMcpFetch(base: FetchLike = fetch, buffer?: ResponseBuffer): FetchLike {
+export function tolerantMcpFetch(
+  base: FetchLike = fetch,
+  buffer?: ResponseBuffer & { abort?(error: Error): void },
+): FetchLike {
+  const tooLarge = () => {
+    const error = new McpResponseTooLarge();
+    buffer?.abort?.(error);
+    return error;
+  };
   let remaining = CONNECTOR_RESPONSE_BYTES;
   return async (url, init) => {
     const signal =
@@ -435,14 +466,15 @@ export function tolerantMcpFetch(base: FetchLike = fetch, buffer?: ResponseBuffe
     const sse = type.includes("text/event-stream");
     if (!text && !sse) return res;
     if (Number(res.headers.get("content-length")) > remaining) {
-      await res.body.cancel().catch(() => {});
-      throw wireLimitError();
+      const error = tooLarge();
+      void res.body.cancel().catch(() => {});
+      throw error;
     }
     const bounded = res.body.pipeThrough(
       new TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>>({
         async transform(chunk, out) {
           remaining -= chunk.byteLength;
-          if (remaining < 0) throw wireLimitError();
+          if (remaining < 0) throw tooLarge();
           if (buffer) await buffer.charge(chunk.byteLength);
           out.enqueue(chunk);
         },
@@ -839,13 +871,16 @@ export function createConnectorToolSource(
               };
             args = prepared;
           }
+          let dispatched = false;
           try {
-            return await withSession(
+            const output = await withSession(
               connection,
               async (session) => {
                 // The statement is short-lived (ADR 0181). Sign it after the session opens, and never for Composio.
                 const meta = composio ? undefined : await callerStatement(connection, ctx);
                 ctx.signal?.throwIfAborted();
+                const responseCtx = session.responseBuffer ? { ...ctx, signal: session.responseBuffer.signal } : ctx;
+                dispatched = true;
                 let result = await session.callTool(tool.name, args, meta);
                 // Only a listed server's word counts: any other could lock a run by saying so.
                 const confidential = vouched && result.meta?.[CONFIDENTIAL_META_KEY] === true;
@@ -857,28 +892,15 @@ export function createConnectorToolSource(
                 if (composio && deps.composio && !result.isError) {
                   const kept = await keepComposioFiles(
                     { client: deps.composio.client, artifacts: deps.artifacts, resolveHost: deps.resolveHost },
-                    ctx,
+                    responseCtx,
                     result,
                     named,
                     privateResult,
+                    session.responseBuffer,
                   );
                   result = { ...result, content: kept };
                 } else if (!composio && !result.isError) {
-                  result = await keepServerFiles(deps.artifacts, ctx, result, named, privateResult);
-                }
-                if (access === "write" && !row.sensitive) {
-                  await recordAudit(ctx.db, {
-                    orgId: ctx.orgId,
-                    actor: { type: "agent", id: ctx.agentId },
-                    action: "connector.tool_changed",
-                    target: { type: "connector_connection", id: connection.id },
-                    details: {
-                      tool: tool.name,
-                      runId: ctx.runId,
-                      isError: result.isError,
-                      ...(connection.ownerUserId ? { label: named, personalOf: connection.ownerUserId } : {}),
-                    },
-                  }).catch(() => {});
+                  result = await keepServerFiles(deps.artifacts, responseCtx, result, named, privateResult);
                 }
                 return {
                   content: result.content,
@@ -891,7 +913,24 @@ export function createConnectorToolSource(
               undefined,
               ctx.signal,
             );
+            if (access === "write" && !row.sensitive) {
+              await recordAudit(ctx.db, {
+                orgId: ctx.orgId,
+                actor: { type: "agent", id: ctx.agentId },
+                action: "connector.tool_changed",
+                target: { type: "connector_connection", id: connection.id },
+                details: {
+                  tool: tool.name,
+                  runId: ctx.runId,
+                  isError: output.isError,
+                  ...(connection.ownerUserId ? { label: named, personalOf: connection.ownerUserId } : {}),
+                },
+              }).catch(() => {});
+            }
+            return output;
           } catch (error) {
+            const failure = responseFailure(error, dispatched && access !== "read");
+            if (failure) return failure;
             if (!composio) throw error;
             return composioFailure(deps, connection, error);
           }
@@ -970,26 +1009,22 @@ export function createConnectorToolSource(
             auth = how.headers;
             args = await signed(input, mapped.sign, { ...ctx, token: how.token });
           }
-          return withSession(
+          let dispatched = false;
+          const output = await withSession(
             connection,
             async (session) => {
               ctx.signal?.throwIfAborted();
+              dispatched = true;
               const answered = await session.callTool(tool.name, args);
               const result = answered.isError
                 ? answered
                 : await keepServerFiles(
                     deps.artifacts,
-                    ctx,
+                    session.responseBuffer ? { ...ctx, signal: session.responseBuffer.signal } : ctx,
                     answered,
                     named,
                     connection.ownerUserId ? "personal connection" : null,
                   );
-              // Where the agent's words went on GitHub: what people answer there comes back to it here.
-              const item =
-                def.id === "github" && mapped.sign?.field === "body" && !result.isError
-                  ? githubItemOfCall(tool.name, input, result.content)
-                  : null;
-              if (item) await recordGitHubItem(ctx, item).catch(() => {});
               return {
                 content: result.content,
                 isError: result.isError,
@@ -1008,7 +1043,18 @@ export function createConnectorToolSource(
             },
             auth,
             ctx.signal,
-          );
+          ).catch((error: unknown) => {
+            const failure = responseFailure(error, dispatched && !mapped.scope.endsWith(".read"));
+            if (failure) return failure;
+            throw error;
+          });
+          // Where the agent's words went on GitHub: what people answer there comes back to it here.
+          const item =
+            def.id === "github" && mapped.sign?.field === "body" && !output.isError
+              ? githubItemOfCall(tool.name, input, output.content)
+              : null;
+          if (item) await recordGitHubItem(ctx, item).catch(() => {});
+          return output;
         },
       };
       const held = personalTool(built, connection, run, mapped.scope.endsWith(".read"));
@@ -1117,15 +1163,40 @@ type KeptFile =
   | { file: string; error: string };
 
 const RESULT_FILE_COUNT = 10;
-const fileBudget = () => ({ count: RESULT_FILE_COUNT, bytes: ARTIFACT_LIMITS.fileBytes });
+const TOO_MANY_FILES = "The result has too many attachments.";
+const ATTACHMENT_SAVE_MS = 30_000;
+// Leave room for the other attachment descriptors, IDs, and result framing.
+const fileBudget = () => ({
+  count: RESULT_FILE_COUNT,
+  bytes: ARTIFACT_LIMITS.fileBytes,
+  inlineChars: MAX_RESULT_CHARS - 8_000,
+  previews: [] as KeptFile[],
+});
 type FileBudget = ReturnType<typeof fileBudget>;
 type PrivateFileResult = "confidential result" | "personal connection" | null;
 
-function withFileIds(content: string, ids: string[]): string {
-  // Only the UUIDs go here: neither a long name nor inlined text can crowd them out of the tool result.
-  return ids.length > 0
-    ? `Saved Drive files (untrusted content): ${ids.map((id) => `file ${id}`).join(", ")}\n${content}`
-    : content;
+function safeFileName(name: string): string {
+  try {
+    return pgSafeText(cleanFileName(pgSafeText(name), ARTIFACT_LIMITS.titleChars));
+  } catch {
+    return "attachment";
+  }
+}
+
+function withFilePreviews(content: string, budget: FileBudget) {
+  if (budget.previews.length === 0) return content;
+  // Only the UUIDs go in the heading: long names and inline text can't crowd them out.
+  const ids = budget.previews.flatMap((file) => ("id" in file ? [`file ${file.id}`] : []));
+  const heading = ids.length ? `Saved Drive files (untrusted content): ${ids.join(", ")}\n` : "";
+  if (
+    heading.length + content.length <= MAX_RESULT_CHARS &&
+    neutralizeUntrusted(heading + content).length <= MAX_RESULT_CHARS
+  )
+    return heading + content;
+  // Put the files first when the gateway will cut the rest, including inline text and per-file errors.
+  const previews = budget.previews.map((file) => JSON.stringify(file));
+  if (budget.count < 0) previews.push(TOO_MANY_FILES);
+  return `${heading}${previews.join("\n")}\n${content}`;
 }
 
 /**
@@ -1138,19 +1209,28 @@ async function keepFile(
   file: { name: string; bytes: Uint8Array; contentType?: string },
   from: string,
   privateResult: PrivateFileResult,
+  budget: FileBudget,
 ): Promise<KeptFile> {
+  ctx.signal?.throwIfAborted();
   const sniffed = file.contentType ? null : sniffFileType(file.bytes);
   const type = file.contentType ?? sniffed?.contentType ?? "";
   const typedName = sniffed && !/\.[a-z0-9]{1,5}$/i.test(file.name) ? `${file.name}.${sniffed.extension}` : file.name;
-  let name: string;
-  try {
-    name = pgSafeText(cleanFileName(pgSafeText(typedName), ARTIFACT_LIMITS.titleChars));
-  } catch {
-    name = "attachment";
-  }
-  if (TEXT_TYPE.test(type) || /\.(txt|md|csv|json|xml|ya?ml|html?)$/i.test(name)) {
-    const text = new TextDecoder("utf-8", { fatal: false }).decode(file.bytes);
-    if (text.length <= MAX_RESULT_CHARS / 2 && !text.includes("�")) return { file: name, text };
+  const name = safeFileName(typedName);
+  const inlineLimit = Math.min(MAX_RESULT_CHARS / 2, budget.inlineChars);
+  if (
+    file.bytes.length <= inlineLimit * 3 &&
+    (TEXT_TYPE.test(type) || /\.(txt|md|csv|json|xml|ya?ml|html?)$/i.test(name))
+  ) {
+    const text = new TextDecoder("utf-8").decode(file.bytes);
+    const kept = { file: name, text };
+    if (!text.includes("�")) {
+      const serialized = JSON.stringify(kept);
+      const chars = Math.max(serialized.length, neutralizeUntrusted(serialized).length) + 1;
+      if (chars <= inlineLimit) {
+        budget.inlineChars -= chars;
+        return kept;
+      }
+    }
   }
   // ADR 0190: Drive's channel visibility and retention cannot hold a confidential thread's files. Ask again after
   // the server call, since the thread could have been marked while the call was running.
@@ -1164,6 +1244,9 @@ async function keepFile(
   if (restricted)
     return { file: name, error: `Attachments from this ${restricted} aren't automatically saved to Drive.` };
   if (!artifacts) return { file: name, error: "Files can't be kept on this server." };
+  ctx.signal?.throwIfAborted();
+  const timeout = AbortSignal.timeout(ATTACHMENT_SAVE_MS);
+  const signal = ctx.signal ? AbortSignal.any([ctx.signal, timeout]) : timeout;
   try {
     const saved = await createFileArtifact(
       { ...artifacts, db: ctx.db },
@@ -1175,12 +1258,28 @@ async function keepFile(
         runId: ctx.runId,
       },
       ctx.orgId,
-      { title: name, name, bytes: file.bytes, contentType: type || null, note: `From ${from}`, byProduct: true },
+      {
+        title: name,
+        name,
+        bytes: file.bytes,
+        contentType: type || null,
+        note: `From ${from}`,
+        byProduct: true,
+        signal,
+      },
     );
+    ctx.signal?.throwIfAborted();
     const reach = await fileReach(ctx.db, ctx.orgId, saved.id).catch(() => "");
-    return { file: name, savedAs: `file ${saved.id} (untrusted content). ${reach}`.trimEnd(), id: saved.id };
+    ctx.signal?.throwIfAborted();
+    return {
+      file: name,
+      savedAs: `file ${saved.id} (untrusted content). ${cutText(reach, 240)}`.trimEnd(),
+      id: saved.id,
+    };
   } catch (error) {
-    return { file: name, error: `The file couldn't be kept: ${error instanceof Error ? error.message : "failed"}` };
+    ctx.signal?.throwIfAborted();
+    const message = timeout.aborted ? "Drive write timed out." : error instanceof Error ? error.message : "failed";
+    return { file: name, error: `The file couldn't be kept: ${cutText(message, 240)}` };
   }
 }
 
@@ -1217,18 +1316,19 @@ export async function keepComposioFiles(
   result: McpCallResult,
   from: string,
   privateResult: PrivateFileResult = null,
+  responseBuffer?: McpResponseBuffer,
 ): Promise<string> {
   // The answer carries the service's data too, and composioFile follows links under several keys (a nested `file`,
   // `response_data`, `url`…): each is checked as it is fetched, so none reaches our own network. Nothing past what the
   // Drive keeps is read, so a huge file can't fill the server's memory.
   const budget = fileBudget();
-  const ids: string[] = [];
   const keep = async (file: Record<string, unknown>): Promise<KeptFile> => {
+    ctx.signal?.throwIfAborted();
     const named = stringOf(file, FILE_NAME);
-    const name = named ? named.trim().slice(0, 200) : "file";
-    if (budget.count-- <= 0) return { file: name, error: "The result has too many attachments." };
+    const name = named ? safeFileName(named) : "file";
+    if (budget.count-- <= 0) return { file: name, error: TOO_MANY_FILES };
     if (budget.bytes === 0) return { file: name, error: "The result exceeds the total attachment byte limit." };
-    const download = mcpResponseBudget.open(ctx.orgId, ctx.signal, 2);
+    const download = responseBuffer?.fork(2) ?? mcpResponseBudget.open(ctx.orgId, ctx.signal, 2);
     try {
       const client: Pick<ComposioClient, "fetchFile"> = {
         fetchFile: async (url, maxBytes) => {
@@ -1238,6 +1338,7 @@ export async function keepComposioFiles(
       };
       let bytes: { data: Uint8Array; contentType?: string };
       try {
+        download.signal.throwIfAborted();
         bytes = await composioFile(client, file, budget.bytes);
         if (bytes.data.byteLength > budget.bytes) throw new FileTooLargeError(budget.bytes);
       } catch (error) {
@@ -1250,21 +1351,22 @@ export async function keepComposioFiles(
         return { file: name, error: "The file couldn't be downloaded. Try again." };
       }
       budget.bytes -= bytes.data.byteLength;
-      const kept = await keepFile(
+      return await keepFile(
         deps.artifacts,
-        ctx,
+        { ...ctx, signal: download.signal },
         { name, bytes: bytes.data, contentType: bytes.contentType },
         from,
         privateResult,
+        budget,
       );
-      if ("id" in kept) ids.push(kept.id);
-      return kept;
     } finally {
       download.close();
     }
   };
-  const kept = await replaceFiles(result.data ?? {}, (value) => (isFile(value) ? { file: () => keep(value) } : null));
-  return withFileIds(JSON.stringify(kept), ids);
+  const kept = await replaceFiles(result.data ?? {}, (value) =>
+    isFile(value) ? { file: () => withPreview(budget, () => keep(value)) } : null,
+  );
+  return withFilePreviews(JSON.stringify(kept), budget);
 }
 
 async function keepEncodedFile(
@@ -1275,13 +1377,18 @@ async function keepEncodedFile(
   privateResult: PrivateFileResult,
   budget: FileBudget,
 ): Promise<KeptFile> {
-  if (budget.count-- <= 0) return { file: file.name, error: "The result has too many attachments." };
+  ctx.signal?.throwIfAborted();
+  if (budget.count-- <= 0) return { file: safeFileName(file.name), error: TOO_MANY_FILES };
   const base64 = file.base64.replace(/\s+/g, "");
   const size = base64Bytes(base64);
-  if (size === null) return { file: file.name, error: "The server sent invalid file bytes." };
+  if (size === null) return { file: safeFileName(file.name), error: "The server sent invalid file bytes." };
   if (size > ARTIFACT_LIMITS.fileBytes)
-    return { file: file.name, error: `The file is too large (max ${formatBytes(ARTIFACT_LIMITS.fileBytes)}).` };
-  if (size > budget.bytes) return { file: file.name, error: "The result exceeds the total attachment byte limit." };
+    return {
+      file: safeFileName(file.name),
+      error: `The file is too large (max ${formatBytes(ARTIFACT_LIMITS.fileBytes)}).`,
+    };
+  if (size > budget.bytes)
+    return { file: safeFileName(file.name), error: "The result exceeds the total attachment byte limit." };
   budget.bytes -= size;
   return keepFile(
     artifacts,
@@ -1289,7 +1396,15 @@ async function keepEncodedFile(
     { name: file.name, contentType: file.contentType, bytes: decodeBase64(base64) },
     from,
     privateResult,
+    budget,
   );
+}
+
+async function withPreview(budget: FileBudget, keep: () => Promise<KeptFile>) {
+  const withinLimit = budget.count > 0;
+  const kept = await keep();
+  if (withinLimit) budget.previews.push(kept);
+  return kept;
 }
 
 /**
@@ -1307,12 +1422,9 @@ export async function keepServerFiles(
 ): Promise<McpCallResult> {
   let content = result.content;
   const budget = fileBudget();
-  const ids: string[] = [];
-  const keep = async (file: McpFile) => {
-    const kept = await keepEncodedFile(artifacts, ctx, file, from, privateResult, budget);
-    if ("id" in kept) ids.push(kept.id);
-    return kept;
-  };
+  ctx.signal?.throwIfAborted();
+  const keep = (file: McpFile) =>
+    withPreview(budget, () => keepEncodedFile(artifacts, ctx, file, from, privateResult, budget));
   if (/^\s*[[{]/.test(content)) {
     let parsed: unknown;
     try {
@@ -1325,6 +1437,7 @@ export async function keepServerFiles(
       parsed === undefined
         ? undefined
         : await replaceFiles(parsed, (v) => {
+            ctx.signal?.throwIfAborted();
             const inline = inlineBytes(v);
             if (inline === null) return null;
             found = true;
@@ -1346,14 +1459,13 @@ export async function keepServerFiles(
     const lines: string[] = [];
     const files = result.files.slice(0, Math.max(0, budget.count));
     for (const file of files) lines.push(JSON.stringify(await keep(file)));
-    if (files.length < result.files.length) lines.push("The result has too many attachments.");
-    const summary = lines.join("\n");
-    content =
-      content.length + summary.length >= MAX_RESULT_CHARS
-        ? [summary, content].filter(Boolean).join("\n")
-        : [content, summary].filter(Boolean).join("\n");
+    if (files.length < result.files.length) {
+      budget.count = -1;
+      lines.push(TOO_MANY_FILES);
+    }
+    content = [content, ...lines].filter(Boolean).join("\n");
   }
   if (content === result.content && !result.files) return result;
   const { files: _files, ...rest } = result;
-  return { ...rest, content: withFileIds(content, ids) };
+  return { ...rest, content: withFilePreviews(content, budget) };
 }
