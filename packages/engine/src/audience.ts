@@ -401,7 +401,7 @@ export const watchesPersonalAgent = (a: Partial<Pick<Agent, "scope">>, membershi
 /** Conversation activity from a personal agent is only visible to its owner. */
 export const personalActivityVisibleSql = (orgId: string, agentId: SQL, userId: string | null) =>
   sql`not exists (select 1 from ${agents} pa where pa.org_id = ${orgId}::uuid and pa.id = ${agentId}
-    and pa.scope = 'personal' and pa.owner_user_id is distinct from ${userId})`;
+    and pa.scope = 'personal' and (${userId === null} or pa.owner_user_id is distinct from ${userId}))`;
 
 /** What a person may do with an agent, as the apps read it beside `canTalk`. */
 export const agentRights = (a: AgentAccessFields, userId: string, membership: Viewer) => ({

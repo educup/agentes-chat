@@ -33,7 +33,8 @@ export function visibleMessageSql(viewerId: string | null) {
     sql`, `,
   )}])
     or not exists (select 1 from ${agents} pa where pa.org_id = ${messages.orgId}
-      and pa.id = ${messages.authorAgentId} and pa.scope = 'personal' and pa.owner_user_id is distinct from ${viewerId}))`;
+      and pa.id = ${messages.authorAgentId} and pa.scope = 'personal'
+      and (${viewerId === null} or pa.owner_user_id is distinct from ${viewerId})))`;
 }
 
 export async function personalAgentOwners(db: Database, orgId: string, ids?: readonly string[]) {

@@ -1144,6 +1144,10 @@ test("shared summaries and reflection read posted replies without private cards 
     threadRootId: trigger.id,
     summary: "Private outcome summary",
   });
+  await f.db
+    .update(schema.agents)
+    .set({ ownerUserId: null, archivedAt: new Date(), deletedAt: new Date() })
+    .where(eq(schema.agents.id, dot.id));
   await ensureThreadSummary(f.context, f.org.id, trigger.id, { force: true });
   await reflectThread(f.context, { orgId: f.org.id, threadRootId: trigger.id });
   const prompts = f.provider.calls.map((call) => JSON.stringify(call.request.messages));
