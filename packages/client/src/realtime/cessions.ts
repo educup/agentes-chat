@@ -22,7 +22,7 @@ export function watchCessions(qc: QueryClient, orgId: string): () => void {
   return qc.getQueryCache().subscribe((event) => {
     if (event.type !== "updated" || event.action.type !== "success") return;
     const q = event.query.queryKey;
-    if (q.length !== key.length || q.some((part, i) => part !== key[i])) return;
+    if (q.length !== key.length || q.some((part: unknown, i: number) => part !== key[i])) return;
     const now = cededSignature(event.query.state.data as Agent[] | undefined);
     const changed = known && now !== seen;
     seen = now;
