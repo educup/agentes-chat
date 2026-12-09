@@ -6771,6 +6771,7 @@
       "hidden": "실행 내역은 관리자와 {{owner}}님만 볼 수 있어요.",
       "errors": {
         "budget_exceeded": "월 예산을 다 썼어요.",
+        "personal_audience_changed": "작업 중에 답하는 곳에 누군가 들어와서 멈췄어요. 다시 요청해 주세요.",
         "too_many_tool_calls": "한 번의 실행에서 도구 사용 한도를 넘었어요.",
         "stuck": "막혀서 중지했어요.",
         "brain_interrupted": "AI가 끝내기 전에 멈췄어요.",

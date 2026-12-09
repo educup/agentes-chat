@@ -22,6 +22,7 @@ import { resolveApps } from "../access";
 import { recordAgentActions } from "../agent-actions";
 import { agentsByHandle, getAgentCached, handleOf } from "../agents";
 import { type AgentsDmReads, agentsDmReads, readerOfMessage, readerOfRun } from "../agents-dm-reads";
+import { personalAgentReadsFiles } from "../artifacts";
 import { runAuthorityById, UUID } from "../authority";
 import { caches } from "../cache";
 import { isChannelMember, onlyReaderOf, peopleAllIn, personReach } from "../channels";
@@ -30,7 +31,7 @@ import { sessionChannelsReadByAll } from "../code-session-readers";
 import { codeSessionOf } from "../code-sessions";
 import { CONFIDENTIAL_STUB, confidentialThreadSql, isConfidential } from "../confidential";
 import { agentsDmsOf, consultationOrigin } from "../consultations";
-import { personAgentDmKey } from "../dms";
+import { isAgentOnlyDm, personAgentDmKey } from "../dms";
 import type { MemoryUpdate } from "../events";
 import { cutText } from "../format";
 import { type DescribedMessage, describeMessages, messageIdOf } from "../message-links";
@@ -161,6 +162,21 @@ export async function speakersOf(db: Database, items: ContextItem[]): Promise<Ma
 }
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
+
+/**
+ * Where a how-to saved in a run is read (`howToChannels`), kept to the consultation's audience (ADR 0283 §13): in an
+ * agents' DM with a personal agent, or by a personal agent, never the agent's other work at large but the
+ * conversations its chain began in (none traced: the conversation it was saved in).
+ */
+export async function howToScope(ctx: ToolContext, here: { id: string; kind: string; dmKey: string | null }, text: string) {
+  const { anchorsOfRun, dmHasPersonalAgent } = await import("../personal-agents/consultation-audience");
+  const guarded =
+    (await isPersonalAgentId(ctx.db, ctx.orgId, ctx.agentId)) ||
+    (isAgentOnlyDm(here) && (await dmHasPersonalAgent(ctx.db, ctx.orgId, here.dmKey)));
+  if (!guarded) return howToChannels(ctx.db, ctx.orgId, here, text);
+  const anchors = isAgentOnlyDm(here) ? await anchorsOfRun(ctx.db, ctx.orgId, ctx.runId) : [];
+  return anchors.length > 0 ? anchors : [here.id];
+}
 
 /** The tool that reopens what a history shows cut short (token-trim B9, `cutOldToolSteps`). */
 export const EXPAND_TOOL = "expand";
@@ -331,10 +347,20 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
                 })),
                 ...(theirDm ? [theirDm] : []),
               ]);
+        // A personal agent's file hits, by the live file (ADR 0283 §5): its level for agents, never a sealed thread's.
+        const files = personal
+          ? await personalAgentReadsFiles(
+              ctx.db,
+              { type: "agent", agentId: ctx.agentId, channelId: ctx.channelId, runId: ctx.runId },
+              ctx.orgId,
+              found.filter((h) => h.kind === "file").map((h) => h.sourceId),
+            )
+          : null;
         const hits = found.filter(
           (h, i) =>
             dmReadable?.[i] !== false &&
             !sealedItems?.has(h.sourceId) &&
+            (h.kind !== "file" || !files || files.has(h.sourceId)) &&
             (h.kind !== "file" ||
               !fileReach ||
               h.channelIds.length === 0 ||
@@ -432,9 +458,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
               sourceIds: [ctx.triggerMessageId],
               // Where it was worked out: a public channel's reaches every run, a private one's stays there, and an
               // agents' DM's that names nobody reaches the agent's other work (ADR 0167).
-              channelIds: here
-                ? await howToChannels(ctx.db, ctx.orgId, here, `${title}\n${str(input.how)}`)
-                : [ctx.channelId],
+              channelIds: here ? await howToScope(ctx, here, `${title}\n${str(input.how)}`) : [ctx.channelId],
               trust,
               evidence: [
                 { type: "self", ref: ctx.triggerMessageId, agentId: ctx.agentId, at: new Date().toISOString() },
@@ -1808,9 +1832,8 @@ export async function retrieveForRun(
     runId: input.runId,
   });
   // A personal agent's memory never holds what was made of confidential text (ADR 0283 §5).
-  const sealedOut = (await isPersonalAgentId(db, input.orgId, input.agentId))
-    ? sql`not ${sealedItemSql('"context_items"')}`
-    : undefined;
+  const personalRun = await isPersonalAgentId(db, input.orgId, input.agentId);
+  const sealedOut = personalRun ? sql`not ${sealedItemSql('"context_items"')}` : undefined;
   const people = [...new Set(input.personIds ?? [])];
   // In the agents' DM nobody writes in their own name: the one person a run there is for is the one behind it.
   const dm = await agentsDmReads(
@@ -1937,7 +1960,17 @@ export async function retrieveForRun(
   // The fixed core first and never cut: what people said and pinned. Then what matched this request, before who
   // holds which access: the budget goes to what the run is about (ADR 0167).
   const core = new Set([...team, ...pinned, ...personal, ...said].map((i) => i.id));
-  const candidates = [...team, ...pinned, ...personal, ...said, ...searched, ...own, ...holders];
+  const every = [...team, ...pinned, ...personal, ...said, ...searched, ...own, ...holders];
+  // A personal agent's prompt holds no memory made of confidential text, whatever path found it (ADR 0283 §5): the
+  // search hits are reloaded by id, outside `base`.
+  const sealed = personalRun
+    ? await sealedItemIds(
+        db,
+        input.orgId,
+        every.map((i) => i.id),
+      )
+    : null;
+  const candidates = sealed ? every.filter((i) => !sealed.has(i.id)) : every;
   const fromDm = dm ? await Promise.all(candidates.map((i) => dm.item(i))) : null;
   const picked = pickDistinct(
     candidates.filter((_, i) => fromDm?.[i] !== false),
@@ -1986,7 +2019,12 @@ const orgHasMemory = async (db: Database, orgId: string) =>
  * for the whole workspace, in their givers' words with who and when, the oldest first so a new one only adds to the
  * end; past `TEAM_PROMPT_CHARS` the rest by title. "" when the team keeps none.
  */
-export async function teamMemoryForPrompt(db: Database, orgId: string): Promise<string> {
+export async function teamMemoryForPrompt(
+  db: Database,
+  orgId: string,
+  /** A personal agent's prompt: nothing made of confidential text (ADR 0283 §5). */
+  options: { personal?: boolean } = {},
+): Promise<string> {
   if (!(await orgHasMemory(db, orgId))) return "";
   const items = await db
     .select()
@@ -1997,6 +2035,7 @@ export async function teamMemoryForPrompt(db: Database, orgId: string): Promise<
         eq(contextItems.status, "active"),
         isNull(contextItems.supersededBy),
         teamWideSql(),
+        options.personal ? sql`not ${sealedItemSql('"context_items"')}` : undefined,
       ),
     )
     .orderBy(asc(contextItems.createdAt))

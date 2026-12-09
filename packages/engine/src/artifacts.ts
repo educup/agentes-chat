@@ -36,7 +36,7 @@ import { ownsAgentSql } from "./audience";
 import { recordAudit } from "./audit";
 import { runAuthorityById, runPerson, UUID } from "./authority";
 import { routineBriefOfRun } from "./background";
-import { threadIsConfidential } from "./confidential";
+import { confidentialThreadSql, threadIsConfidential } from "./confidential";
 import { answersAgentsOnly, peopleSee } from "./consultations";
 import { isAgentOnlyDm, openDm } from "./dms";
 import { markdownToDocx } from "./docx";
@@ -1340,6 +1340,32 @@ async function agentRefusal(db: Database, actor: Extract<ArtifactActor, { type: 
   return new NotFoundError(
     `File not found: ${id} is no file you can open from here. The id may be wrong, or the file is in a conversation out of your reach.${nobody} Copy the whole id from list_artifacts or an "(attached files: …)" line, never from memory. If that isn't it, say so and ask someone who sees the file to attach it here or put it in the Drive. This id won't work again.`,
   );
+}
+
+/**
+ * Of these files, the ones a personal agent's run reads now (ADR 0283 §5), for what a search found: the live file by
+ * its level (`agentLevel`: its reach, the file's level for agents, never `none`), and never one made in a thread that
+ * is confidential now. A search hit's title and excerpt go back only for these.
+ */
+export async function personalAgentReadsFiles(
+  db: Database,
+  actor: Extract<ArtifactActor, { type: "agent" }>,
+  orgId: string,
+  ids: readonly string[],
+): Promise<Set<string>> {
+  const kept = new Set<string>();
+  for (const id of new Set(ids)) {
+    const a = await loadArtifact(db, orgId, id);
+    if (!a || a.deletedAt) continue;
+    if (a.threadId) {
+      const [sealed] = rowsOf<{ yes: boolean | string }>(
+        await db.execute(sql`select ${confidentialThreadSql(sql`${orgId}::uuid`, sql`${a.threadId}::uuid`)} as yes`),
+      );
+      if (sealed?.yes === true || sealed?.yes === "t") continue;
+    }
+    if ((await agentLevel(db, actor, orgId, a)) !== "none") kept.add(id);
+  }
+  return kept;
 }
 
 async function readable(deps: ArtifactDeps, actor: ArtifactActor, orgId: string, id: string) {

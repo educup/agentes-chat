@@ -1,5 +1,5 @@
 {
-  "id": "e427772d-100f-408c-a652-d429a24873a6",
+  "id": "24e1597b-1503-4f00-b859-06628242fd80",
   "prevId": "bb3a0cc6-5681-4b57-a540-7682442eb416",
   "version": "7",
   "dialect": "postgresql",
@@ -19905,6 +19905,12 @@
         "transcript": {
           "name": "transcript",
           "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "personal_audience": {
+          "name": "personal_audience",
+          "type": "text[]",
           "primaryKey": false,
           "notNull": false
         },

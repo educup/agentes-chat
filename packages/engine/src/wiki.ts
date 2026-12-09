@@ -78,8 +78,10 @@ export type WikiActor =
       agentId: string;
       requestedByUserId: string | null;
       channelId?: string | null;
-      /** Where its answer is read instead of `channelId` (`wikiAnchorsOf`, ADR 0283 §13). */
+      /** Where its answer is read instead of `channelId` (`wikiAudienceOf`, ADR 0283 §13). */
       channelIds?: string[];
+      /** The people its answer reaches, a personal agent's audience (`wikiAudienceOf`, ADR 0283 §5). */
+      readers?: string[];
     };
 
 export interface WikiDeps {
@@ -341,6 +343,7 @@ const visibleTo = (actor: WikiActor) =>
         personId: actor.requestedByUserId,
         channelId: actor.channelId ?? null,
         ...(actor.channelIds ? { channelIds: actor.channelIds } : {}),
+        ...(actor.readers ? { readers: actor.readers } : {}),
       });
 
 /** Of these page ids, the ones `actor` sees. */

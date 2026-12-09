@@ -7036,6 +7036,7 @@
       "hidden": "Çalıştırmaları yalnızca yöneticiler ve {{owner}} görür.",
       "errors": {
         "budget_exceeded": "Aylık bütçe bitti.",
+        "personal_audience_changed": "Çalışırken yanıt verdiği yere biri katıldı, bu yüzden durdu. Tekrar iste.",
         "too_many_tool_calls": "Tek bir çalıştırmadaki araç sınırını aştı.",
         "stuck": "Takıldığı için durdu.",
         "brain_interrupted": "Yapay zeka bitirmeden durdu.",

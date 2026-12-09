@@ -230,15 +230,15 @@ export function createSayNowToolSource(deps: { pubsub?: PubSub }): ToolSource {
       if (!run || run.background) return refused(REFUSED.nobody);
       if (run.workId) return refused(REFUSED.work);
       if (!(await sayNowApplies(ctx.db, run))) return refused(REFUSED.nobody);
-      // A personal agent's line is a delivery like its reply (ADR 0283 §5, §7): where its owner may post, to the
-      // audience its context was read for.
-      const { personalPostRefusal } = await import("./personal-agents/posting");
-      const personal = await personalPostRefusal(ctx.db, run);
-      if (personal) return { content: personal.message, isError: true, data: { code: personal.code } };
+      const { personalDeliveryRefusal } = await import("./personal-agents/posting");
       const outcome = await ctx.db.transaction(async (tx) => {
         // Under the run's lock: two calls at once post one line.
         const [locked] = await tx.select().from(agentRuns).where(eq(agentRuns.id, run.id)).for("update");
         if (!locked || isTerminal(locked.status)) return { kind: "ended" } as const;
+        // A personal agent's line is a delivery like its reply (ADR 0283 §5, §7): checked in this transaction under
+        // the workspace's audience lock, where its owner may post and to the audience its context was read for.
+        const personal = await personalDeliveryRefusal(tx, locked);
+        if (personal) return { kind: "refused", message: personal.message, code: personal.code } as const;
         const said = await linesSaid(tx, locked, 50);
         // Messages they sent meanwhile that it takes in with this line (one more line for them, then none).
         const took = await linesOwed(tx, locked, said);
@@ -275,6 +275,7 @@ export function createSayNowToolSource(deps: { pubsub?: PubSub }): ToolSource {
           .where(eq(agentRuns.id, locked.id));
         return { kind: "posted", message } as const;
       });
+      if (outcome.kind === "refused") return { content: outcome.message, isError: true, data: { code: outcome.code } };
       if (outcome.kind === "ended") return refused(REFUSED.ended);
       if (outcome.kind === "wroteAgain") return refused(REFUSED.wroteAgain, false);
       if (outcome.kind === "already")

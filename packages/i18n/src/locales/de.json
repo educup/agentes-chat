@@ -7070,6 +7070,7 @@
       "hidden": "Nur Admins und {{owner}} sehen die Ausführungen.",
       "errors": {
         "budget_exceeded": "Das Monatsbudget ist aufgebraucht.",
+        "personal_audience_changed": "Jemand ist dort beigetreten, wo er antwortet, während er arbeitete, deshalb hat er aufgehört. Frag ihn noch einmal.",
         "too_many_tool_calls": "Das Tool-Limit für eine Ausführung wurde überschritten.",
         "stuck": "Gestoppt, weil er feststeckte.",
         "brain_interrupted": "Die KI hat aufgehört, bevor sie fertig war.",

@@ -6773,6 +6773,7 @@
       "hidden": "実行履歴を見られるのは管理者と{{owner}}だけです。",
       "errors": {
         "budget_exceeded": "月間予算を使い切りました。",
+        "personal_audience_changed": "作業中に返信先へ誰かが参加したため、停止しました。もう一度依頼してください。",
         "too_many_tool_calls": "1回の実行でのツール使用上限を超えました。",
         "stuck": "行き詰まったため停止しました。",
         "brain_interrupted": "AIが完了前に停止しました。",

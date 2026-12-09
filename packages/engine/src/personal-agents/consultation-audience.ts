@@ -1,5 +1,4 @@
 import { type Executor, rowsOf, schema, sql } from "@agenteschat/db";
-import { readByEveryReaderOf } from "./reach";
 
 const { agents, agentConsultations, agentRuns, channels, messages } = schema;
 
@@ -58,57 +57,104 @@ async function runsOfMessages(db: Executor, orgId: string, ids: readonly string[
 }
 
 /**
- * Of these messages of an agents' DM, the ones that may be read where `anchors` are read: those whose own chain's
- * conversations every reader of every anchor also reads. `ownRunId`: the reading run, whose own messages always fit.
- * No anchors: only its own.
+ * The people a run's answer reaches (ADR 0283 §5): its stored audience (`agent_runs.personal_audience`, a personal
+ * agent's, taken before its context was read), else who reads where it answers now (`anchorsOfRun`). Empty when
+ * nobody can be traced.
  */
-export async function messagesFitAnchors(
+export async function readersOfRun(db: Executor, orgId: string, runId: string): Promise<string[]> {
+  const { audienceOfAnchors, storedAudience } = await import("./reach");
+  return (await storedAudience(db, orgId, runId)) ?? audienceOfAnchors(db, orgId, await anchorsOfRun(db, orgId, runId));
+}
+
+/**
+ * Whether what `producingRunId` made (a message, a tool call, a file version) may be read by a run whose answer
+ * reaches `readers` (ADR 0283 §13): with the audience the producer kept when it read its context, every one of
+ * `readers` is in it (what it read was narrowed for them); else every one of them reads every conversation its chain
+ * began in, now. Nobody to read it, or a producer that can't be traced: no.
+ */
+export async function producerFits(
+  db: Executor,
+  orgId: string,
+  producingRunId: string,
+  readers: readonly string[],
+): Promise<boolean> {
+  if (readers.length === 0) return false;
+  const { readByEvery, storedAudience } = await import("./reach");
+  const kept = await storedAudience(db, orgId, producingRunId);
+  if (kept) {
+    const was = new Set(kept);
+    return readers.every((r) => was.has(r));
+  }
+  const theirs = await anchorsOfRun(db, orgId, producingRunId);
+  if (theirs.length === 0) return false;
+  return (await readByEvery(db, orgId, theirs, readers)).length === new Set(theirs).size;
+}
+
+/**
+ * Of these messages of an agents' DM, the ones the run `readingRunId` may read (`producerFits` on the run each came
+ * from, against `readersOfRun` of the reading run). Its own messages always. No reading run: none.
+ */
+export async function messagesFitRun(
   db: Executor,
   orgId: string,
   ids: readonly string[],
-  anchors: readonly string[],
-  ownRunId?: string | null,
+  readingRunId: string | null | undefined,
 ): Promise<Set<string>> {
+  if (!readingRunId) return new Set();
   const byRun = await runsOfMessages(db, orgId, ids);
-  const origins = new Map<string, Promise<boolean>>();
-  const fits = (runId: string) => {
-    let found = origins.get(runId);
-    if (!found) {
-      found = (async () => {
-        if (runId === ownRunId) return true;
-        if (anchors.length === 0) return false;
-        const theirs = await anchorsOfRun(db, orgId, runId);
-        if (theirs.length === 0) return false;
-        return (await readByEveryReaderOf(db, orgId, theirs, anchors)).length === new Set(theirs).size;
-      })();
-      origins.set(runId, found);
-    }
-    return found;
-  };
+  const readers = await readersOfRun(db, orgId, readingRunId);
+  const fits = new Map<string, Promise<boolean>>();
   const kept = new Set<string>();
   for (const id of ids) {
     const runId = byRun.get(id);
-    if (runId && (await fits(runId))) kept.add(id);
+    if (!runId) continue;
+    if (runId === readingRunId) {
+      kept.add(id);
+      continue;
+    }
+    let ok = fits.get(runId);
+    if (!ok) {
+      ok = producerFits(db, orgId, runId, readers);
+      fits.set(runId, ok);
+    }
+    if (await ok) kept.add(id);
   }
   return kept;
 }
 
 /**
- * Where a run's wiki reads must fit (ADR 0283 §13): in an agents' DM with a personal agent on either side, the
- * conversations its chains began in (none traced: an empty list, so nothing limited); anywhere else undefined, and the
- * run's conversation decides as before.
+ * Whose eyes a run's wiki reads must fit (ADR 0283 §5, §13), beside the run's conversation: in an agents' DM with a
+ * personal agent on either side, the conversations its chains began in (`channelIds`; none traced, an empty list, so
+ * nothing limited); for a personal agent's run, the people of its audience (`readers`, taken before its context was
+ * read). Empty for any other run, whose conversation decides as before.
  */
-export async function wikiAnchorsOf(
+export async function wikiAudienceOf(
   db: Executor,
-  run: { orgId: string; channelId: string; runId?: string | null },
-): Promise<string[] | undefined> {
+  run: { orgId: string; channelId: string; agentId: string; runId?: string | null },
+): Promise<{ channelIds?: string[]; readers?: string[] }> {
+  const out: { channelIds?: string[]; readers?: string[] } = {};
   const [here] = rowsOf<{ kind: string; dm_key: string | null }>(
     await db.execute(sql`select c.kind, c.dm_key from ${channels} c
       where c.org_id = ${run.orgId}::uuid and c.id = ${run.channelId}::uuid`),
   );
-  if (!here) return undefined;
   const { isAgentOnlyDm } = await import("../dms");
-  if (!isAgentOnlyDm({ kind: here.kind, dmKey: here.dm_key })) return undefined;
-  if (!(await dmHasPersonalAgent(db, run.orgId, here.dm_key))) return undefined;
-  return run.runId ? anchorsOfRun(db, run.orgId, run.runId) : [];
+  if (
+    here &&
+    isAgentOnlyDm({ kind: here.kind, dmKey: here.dm_key }) &&
+    (await dmHasPersonalAgent(db, run.orgId, here.dm_key))
+  ) {
+    out.channelIds = run.runId ? await anchorsOfRun(db, run.orgId, run.runId) : [];
+  }
+  const [agent] = rowsOf<{ scope: string }>(
+    await db.execute(
+      sql`select a.scope from ${agents} a where a.org_id = ${run.orgId}::uuid and a.id = ${run.agentId}::uuid`,
+    ),
+  );
+  if (agent?.scope === "personal") {
+    const { storedAudience, audienceOfAnchors } = await import("./reach");
+    out.readers =
+      (run.runId ? await storedAudience(db, run.orgId, run.runId) : null) ??
+      (run.runId ? await audienceOfAnchors(db, run.orgId, await anchorsOfRun(db, run.orgId, run.runId)) : []);
+  }
+  return out;
 }

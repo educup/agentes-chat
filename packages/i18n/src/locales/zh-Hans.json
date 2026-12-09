@@ -6805,6 +6805,7 @@
       "hidden": "只有管理员和 {{owner}} 能看到运行记录。",
       "errors": {
         "budget_exceeded": "每月预算已用完。",
+        "personal_audience_changed": "它工作期间有人加入了它回复的地方，所以它停下了。请再问一次。",
         "too_many_tool_calls": "单次运行超出了工具调用上限。",
         "stuck": "因卡住而停止。",
         "brain_interrupted": "AI 在完成前停止了。",

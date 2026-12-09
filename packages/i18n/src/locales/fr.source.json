@@ -17395,6 +17395,9 @@
   "agentPage.activity.errors.budget_exceeded": {
     "value": "The monthly budget ran out."
   },
+  "agentPage.activity.errors.personal_audience_changed": {
+    "value": "Someone joined where it answers while it worked, so it stopped. Ask it again."
+  },
   "agentPage.activity.errors.too_many_tool_calls": {
     "value": "Went over the tool limit for one run."
   },

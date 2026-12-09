@@ -336,9 +336,8 @@ import { forgetRunReads, holdsRunReads } from "./outbound";
 import { enqueue, PermanentJobError } from "./outbox";
 import { type OutsideMemo, personWords, runReadOutside } from "./outside";
 import { assertPersonUnderLimit } from "./person-usage";
-import { anchorsOfRun } from "./personal-agents/consultation-audience";
-import { personalPostRefusal } from "./personal-agents/posting";
-import { audienceOfAnchors, reachKey, reachSettingsOf } from "./personal-agents/reach";
+import { PersonalAudienceChangedError, personalDeliveryRefusal, personalPostRefusal } from "./personal-agents/posting";
+import { ensurePersonalAudience, reachKey, reachSettingsOf } from "./personal-agents/reach";
 import { computerTurnParts, createProfiler, type Span, type StageTiming, spanUnionMs } from "./profile";
 import { ASK_USER_TOOL, QUESTION_MAX_CHARS, questionResult } from "./questions";
 import {
@@ -422,6 +421,7 @@ import {
   noAiDetail,
   OUR_ERROR,
   PERSON_LIMIT,
+  PERSONAL_AUDIENCE_CHANGED,
   personStopOf,
   providerFailureOf,
   providerFailureText,
@@ -695,11 +695,6 @@ export type RunExecutorDeps = EngineDeps;
 export interface Transcript {
   system: SystemBlock[];
   messages: ModelMessage[];
-  /**
-   * A personal agent's run (ADR 0283 §5): who read where its answer goes when its context was read
-   * (`audienceOfAnchors`). Every delivery compares it (`personalPostRefusal`): more readers since, and the run stops.
-   */
-  personalAudience?: string[];
   /** Tools on demand (ADR 0043): the tool groups this run listed up front; absent = every tool. */
   toolGroups?: string[];
   /** What thinks for the run, as its last claim found it: `model:<provider>`, or a computer brain's kind. */
@@ -1196,6 +1191,8 @@ const STUCK_TEXT = "I got stuck and stopped before finishing.";
 /** Errors that will not get better by retrying: the run fails right away with a readable reason. */
 const userFacing = (error: unknown): string | null => {
   if (error instanceof BrainFailure) return error.retryable ? null : error.code;
+  // Who reads where a personal agent answers grew while it worked (ADR 0283 §5): final, in the owner's words.
+  if (error instanceof PersonalAudienceChangedError) return PERSONAL_AUDIENCE_CHANGED;
   if (error instanceof BudgetExceededError) return "budget_exceeded";
   // The message says what to do ("Add an API key…"); the UI shows it translated by its code (`runErrorDetail`).
   if (error instanceof MissingCredentialError) return error.message;
@@ -2063,9 +2060,13 @@ async function executeRunInner(
       (await getMessage(db, run.orgId, run.triggerMessageId))?.authorType === "person";
     return kept ? failNoAi("plan_hold") : fail(refusal.message);
   }
-  // A personal agent answers only where its owner may post (ADR 0283 §7).
+  // A personal agent's audience is taken once, before anything is read for it (ADR 0283 §5), and it answers only where
+  // its owner may post, to that audience (§7).
+  await ensurePersonalAudience(db, run);
   const postRefusal = await personalPostRefusal(db, run);
-  if (postRefusal) return fail(postRefusal.message);
+  if (postRefusal) {
+    return fail(postRefusal instanceof PersonalAudienceChangedError ? PERSONAL_AUDIENCE_CHANGED : postRefusal.message);
+  }
 
   const ctx: ToolContext = {
     db,
@@ -2195,6 +2196,15 @@ async function executeRunInner(
         !(await allowsPersonalConsultation(db, run, source?.id))
       ) {
         return fail("A personal agent only answers its owner's unsealed messages.");
+      }
+    }
+    // Before anything of the conversation is read (ADR 0283 §5): it works only where its owner reads as themselves.
+    // An agents' DM is no person's; its admission above (the persisted consultation) is the only way in there.
+    const here = await getChannelCached(db, run.orgId, run.channelId);
+    if (!(here && isAgentOnlyDm(here))) {
+      const { ownerReadsChannel } = await import("./personal-agents/reach");
+      if (!stored.ownerUserId || !(await ownerReadsChannel(db, run.orgId, stored.ownerUserId, run.channelId))) {
+        return fail("A personal agent works only where its owner reads.");
       }
     }
   }
@@ -3065,14 +3075,14 @@ async function executeRunInner(
               queryEmbedding,
               reader: async () => {
                 // In an agents' DM with a personal agent, where its chains began (ADR 0283 §13).
-                const { wikiAnchorsOf } = await import("./personal-agents/consultation-audience");
-                const channelIds = await wikiAnchorsOf(db, { ...run, runId: run.id });
+                const { wikiAudienceOf } = await import("./personal-agents/consultation-audience");
+                const audience = await wikiAudienceOf(db, { ...run, runId: run.id });
                 return {
                   type: "agent" as const,
                   agentId: agent.id,
                   requestedByUserId: wikiPersonOf(await authority()),
                   channelId: run.channelId,
-                  ...(channelIds ? { channelIds } : {}),
+                  ...audience,
                 };
               },
             },
@@ -3202,11 +3212,8 @@ async function executeRunInner(
     const promptNames = ["rules", "org", "agent", "team", "skills"];
     const personal = [...new Set(granted.flatMap((t) => (t.ownerUserId ? [`personal:${t.ownerUserId}`] : [])))];
     /** What `promptKey` hashes, by name; `true`: the value's items go in on their own. */
-    // Who reads where a personal agent's answer goes as its context is read (ADR 0283 §5), kept on the transcript.
-    const personalAudience =
-      agent.scope === "personal"
-        ? await audienceOfAnchors(db, run.orgId, await anchorsOfRun(db, run.orgId, run.id))
-        : null;
+    // Who reads where a personal agent's answer goes, taken before its context was read (ADR 0283 §5).
+    const personalAudience = agent.scope === "personal" ? await ensurePersonalAudience(db, run) : null;
     const keyParts: [string, unknown, boolean?][] = [
       ...context.sessionPrompt.map((text, i) => [promptNames[i] ?? `part${i}`, text] as [string, unknown]),
       ["repositories", repositories],
@@ -3234,7 +3241,6 @@ async function executeRunInner(
       ["audience", personalAudience ? [personalAudience.join(",")] : [], true],
     ];
     transcript = {
-      ...(personalAudience ? { personalAudience } : {}),
       // What doesn't change during the run first (prompt cache), the per-turn blocks last.
       system: stableFirst(system),
       messages: context.messages,
@@ -8267,8 +8273,9 @@ async function postAgentMessage(
   meta?: Record<string, unknown>,
   createdAt?: Date,
 ) {
-  // Fresh at every reply: a channel a personal agent's owner left or was denied in meanwhile gets nothing (ADR 0283 §7).
-  const refusal = await personalPostRefusal(tx, run);
+  // Fresh at every reply, under the workspace's audience lock until this insert commits: a channel a personal agent's
+  // owner left or was denied in, or one where someone new may read, gets nothing (ADR 0283 §5, §7).
+  const refusal = await personalDeliveryRefusal(tx, run);
   if (refusal) throw refusal;
   return insertMessage(tx, {
     orgId: run.orgId,

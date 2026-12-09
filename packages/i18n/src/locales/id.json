@@ -6795,6 +6795,7 @@
       "hidden": "Hanya admin dan {{owner}} yang melihat proses.",
       "errors": {
         "budget_exceeded": "Anggaran bulanan sudah habis.",
+        "personal_audience_changed": "Seseorang bergabung di tempat ia menjawab saat ia bekerja, jadi ia berhenti. Minta lagi.",
         "too_many_tool_calls": "Melewati batas alat untuk satu proses.",
         "stuck": "Berhenti karena macet.",
         "brain_interrupted": "AI berhenti sebelum selesai.",

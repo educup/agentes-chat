@@ -892,7 +892,7 @@ export async function buildRunContext(
     // A personal workspace (ADR 0159): the rules and the workspace's block speak of one person and their agents.
     workspaceMode(db, run.orgId),
     // What people asked every agent to keep (ADR 0167): with the org's context, in the cached prompt.
-    teamMemoryForPrompt(db, run.orgId).catch(() => ""),
+    teamMemoryForPrompt(db, run.orgId, { personal: agent.scope === "personal" }).catch(() => ""),
     // Its notebook (ADR 0167, addendum of 2026-12-02): the shared page, and in a person's own DM theirs.
     notebookPrompt(db, { orgId: run.orgId, agentId: agent.id, channelId: run.channelId }).catch(() => null),
   ]);
@@ -2252,15 +2252,12 @@ async function forSamePerson(db: Database, run: AgentRun, history: Message[], tr
     .select({ dmKey: schema.channels.dmKey })
     .from(schema.channels)
     .where(and(eq(schema.channels.orgId, run.orgId), eq(schema.channels.id, run.channelId)));
-  const { anchorsOfRun, dmHasPersonalAgent, messagesFitAnchors } = await import(
-    "./personal-agents/consultation-audience"
-  );
+  const { dmHasPersonalAgent, messagesFitRun } = await import("./personal-agents/consultation-audience");
   const fit = (await dmHasPersonalAgent(db, run.orgId, channel?.dmKey ?? null))
-    ? await messagesFitAnchors(
+    ? await messagesFitRun(
         db,
         run.orgId,
         same.map((m) => m.id),
-        await anchorsOfRun(db, run.orgId, run.id),
         run.id,
       )
     : null;

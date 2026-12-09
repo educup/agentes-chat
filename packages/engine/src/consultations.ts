@@ -714,6 +714,45 @@ export async function sendNote(
   });
 }
 
+/** What an asker reads instead of a personal agent's answer it may no longer carry (ADR 0283 §13). */
+export const PERSONAL_ANSWER_WITHHELD =
+  "its answer can't reach here: who reads where you asked changed since it answered, or its owner can't post here";
+
+/**
+ * Whether a consultation's saved answer may still go where the asking run works (ADR 0283 §13), checked at every
+ * relay (its close, a delayed report, a detail read): only for a personal agent's answer. Its run's audience (taken
+ * before it read its context) holds every reader of where the asker answers now (`producerFits`), and its owner may
+ * post there unless the asker works in an agents' DM. In a transaction it first takes the audience lock, so nobody is
+ * added there before the relay commits.
+ */
+export async function personalAnswerRelays(
+  tx: Executor,
+  row: Pick<AgentConsultationRow, "orgId" | "targetAgentId" | "targetRunId">,
+  asker: Pick<AgentRun, "id" | "orgId" | "channelId">,
+  options: { lock?: boolean } = {},
+): Promise<boolean> {
+  const { personalOwnerOf, lockAudience } = await import("./personal-agents/reach");
+  const personal = await personalOwnerOf(tx, row.orgId, row.targetAgentId);
+  if (!personal) return true;
+  if (!personal.owner || !row.targetRunId) return false;
+  if (options.lock) await lockAudience(tx, row.orgId);
+  const { producerFits, readersOfRun } = await import("./personal-agents/consultation-audience");
+  if (!(await producerFits(tx, row.orgId, row.targetRunId, await readersOfRun(tx, row.orgId, asker.id)))) return false;
+  const [here] = await tx
+    .select({ kind: channels.kind, dmKey: channels.dmKey })
+    .from(channels)
+    .where(and(eq(channels.orgId, asker.orgId), eq(channels.id, asker.channelId)));
+  if (here && isAgentOnlyDm(here)) return true;
+  const { personCanPost } = await import("./routine-state");
+  return personCanPost(tx, asker.orgId, personal.owner, asker.channelId);
+}
+
+/** The row as a relay may carry it: a personal agent's answer that may not go there anymore is withheld. */
+const relayed = async <T extends AgentConsultationRow>(tx: Executor, row: T, asker: AgentRun | undefined) =>
+  row.status === "answered" && row.answer && asker && !(await personalAnswerRelays(tx, row, asker, { lock: true }))
+    ? { ...row, status: "failed" as const, answer: PERSONAL_ANSWER_WITHHELD }
+    : row;
+
 /** A personal agent's run on a question or note whose row now exists (ADR 0283 §13): started, and the row tied to it. */
 async function startForRow(
   tx: Executor,
@@ -1230,7 +1269,7 @@ async function closeConsultation(
 ) {
   const now = new Date();
   const out = await deps.db.transaction(async (tx) => {
-    const [closed] = await tx
+    let [closed] = await tx
       .update(agentConsultations)
       .set({
         status,
@@ -1252,6 +1291,16 @@ async function closeConsultation(
     // Locked until this commits: a run that asked from an agents' DM neither ends nor reads its inbox in between, so
     // what came back is in what it owes before anything settles that.
     const [asker] = await tx.select().from(agentRuns).where(eq(agentRuns.id, closed.askerRunId)).for("update");
+    // A personal agent's answer goes on only where it may still reach (ADR 0283 §13); else it is kept withheld.
+    const allowed = await relayed(tx, closed, asker);
+    if (allowed !== closed) {
+      const [withheld] = await tx
+        .update(agentConsultations)
+        .set({ status: allowed.status, answer: allowed.answer })
+        .where(eq(agentConsultations.id, closed.id))
+        .returning();
+      if (withheld) closed = withheld;
+    }
     const handle = await handleOf(tx, closed.orgId, closed.targetAgentId);
     const between = Boolean(asker && isAsyncConsultation(closed) && (await inAgentsDm(tx, asker)));
     const delivered = asker && between ? await handBack(tx, asker, closed, handle, Boolean(options.told)) : null;
@@ -1299,7 +1348,8 @@ async function closeConsultation(
   } else if (!options.told) {
     const delivered = await deps.db.transaction(async (tx) => {
       const readOutside = await answerReadOutside(tx, closed);
-      const sent = await deliverNoticeToRun(tx, asker, consultationNotice(closed, handle, { hidden, readOutside }));
+      const shown = await relayed(tx, closed, asker);
+      const sent = await deliverNoticeToRun(tx, asker, consultationNotice(shown, handle, { hidden, readOutside }));
       await tx.update(agentConsultations).set({ reportedAt: now }).where(eq(agentConsultations.id, closed.id));
       return sent;
     });
@@ -1745,8 +1795,10 @@ export async function reportHandOffs(deps: Deps, asker: AgentRun) {
     const same = claimed.length === judged.size && claimed.every((c) => judged.has(c.id));
     const wakes = !allHome || (same ? goesOn : unsure);
     const out: Awaited<ReturnType<typeof deliverNoticeToRun>>[] = [];
-    for (const [i, row] of claimed.entries()) {
+    for (const [i, claimedRow] of claimed.entries()) {
       const wake = wakes && i === claimed.length - 1;
+      // Reported later than it closed: a personal agent's answer is checked again where it goes (ADR 0283 §13).
+      const row = await relayed(tx, claimedRow, asker);
       const handle = await handleOf(tx, row.orgId, row.targetAgentId);
       const notice = consultationNotice(row, handle, {
         wake,
@@ -2334,6 +2386,17 @@ export async function consultationsIn(db: Executor, orgId: string, channelId: st
       )
     ).flat(),
   );
+  // A personal agent's answer shows here only while everyone who reads here was in the audience its run read for
+  // (ADR 0283 §13): a member added since doesn't read it in the asker's reply.
+  const { audienceOfAnchors, personalOwnerOf } = await import("./personal-agents/reach");
+  const { producerFits } = await import("./personal-agents/consultation-audience");
+  let readersHere: Promise<string[]> | null = null;
+  for (const r of rows) {
+    if (!r.targetRunId || hidden.has(r.targetRunId)) continue;
+    if (!(await personalOwnerOf(db, orgId, r.consultedAgentId))) continue;
+    readersHere ??= audienceOfAnchors(db, orgId, [channelId]);
+    if (!(await producerFits(db, orgId, r.targetRunId, await readersHere))) hidden.add(r.targetRunId);
+  }
   return rows.map((r) => {
     const kept = !!r.targetRunId && hidden.has(r.targetRunId);
     return {
@@ -2454,6 +2517,8 @@ export async function consultationConversation(
   orgId: string,
   channelId: string,
   consultationId: string,
+  /** Who reads it: a personal agent's words show only to someone its run's audience held (ADR 0283 §13). */
+  viewerId?: string,
 ): Promise<ConsultationConversation | null> {
   const [row] = await db
     .select({
@@ -2509,7 +2574,19 @@ export async function consultationConversation(
   // Still out: what the consulted run waits on now, as the list says it.
   const waitOf = new Map<string, ReturnType<typeof heldOn>>();
   if (target && run && row.status === "open") waitOf.set(target, heldOn(run));
-  // It answers the agent that asked, never the people here: they see where it stands, not its words.
+  // It answers the agent that asked, never the people here: they see where it stands, not its words. A personal
+  // agent's words also show only to someone its run read for, by the audience it kept (ADR 0283 §13).
+  const { personalOwnerOf } = await import("./personal-agents/reach");
+  const personalTarget = await personalOwnerOf(db, orgId, row.consultedAgentId);
+  const { producerFits } = await import("./personal-agents/consultation-audience");
+  const withheld =
+    personalTarget !== null && (!target || !viewerId || !(await producerFits(db, orgId, target, [viewerId])));
+  if (withheld) {
+    return {
+      consultation: consultationView({ ...row, answer: null }, waitOf, true, run?.error ?? null),
+      messages: [],
+    };
+  }
   if (target && (await answersAgentsOnly(db, orgId, target))) {
     return { consultation: consultationView(row, waitOf, true, run?.error ?? null), messages: [] };
   }
@@ -3466,5 +3543,5 @@ export async function handedConversation(
       from ${channels} c where c.org_id = ${orgId}::uuid and c.id = ${anchor}::uuid`),
   );
   if (reads?.ok !== true && reads?.ok !== "t") return null;
-  return consultationConversation(db, orgId, c.askerChannelId, consultationId);
+  return consultationConversation(db, orgId, c.askerChannelId, consultationId, viewerId);
 }

@@ -1004,8 +1004,17 @@ export async function calendarRange(deps: CalendarDeps, userId: string, orgId: s
   return { events, routines: routineRuns, reminders, deadlines, proposals };
 }
 
+/**
+ * What a personal agent's run may learn of others' time (ADR 0283 §5): events its owner takes part in or made, and
+ * events of a conversation in its reach for this run (`personalScopeOf`). Anything else is no busy block for it.
+ */
+export interface CalendarReach {
+  owner: string;
+  channels: readonly string[];
+}
+
 /** Busy blocks (no details) of people and agents between two instants. */
-async function busy(db: Database, orgId: string, who: CalendarActor[], from: Date, to: Date) {
+async function busy(db: Database, orgId: string, who: CalendarActor[], from: Date, to: Date, reach?: CalendarReach) {
   if (who.length === 0) return [];
   const rows = await db
     .select({ event: calendarEvents, attendee: calendarAttendees })
@@ -1021,6 +1030,12 @@ async function busy(db: Database, orgId: string, who: CalendarActor[], from: Dat
         sql`${calendarAttendees.status} <> 'declined'`,
         isNull(calendarEvents.deletedAt),
         lte(calendarEvents.startAt, to),
+        reach
+          ? sql`((${calendarEvents.createdByType} = 'person' and ${calendarEvents.createdById} = ${reach.owner})
+              or exists (select 1 from ${calendarAttendees} oa where oa.event_id = ${calendarEvents.id}
+                and oa.attendee_type = 'person' and oa.attendee_id = ${reach.owner})
+              or ${calendarEvents.channelId} = any(${`{${reach.channels.join(",")}}`}::uuid[]))`
+          : undefined,
       ),
     );
   return expand(
@@ -1039,10 +1054,18 @@ export async function findFreeTime(
   db: Database,
   orgId: string,
   who: CalendarActor[],
-  options: { durationMinutes: number; from: Date; days: number; timezone: string; limit?: number },
+  options: {
+    durationMinutes: number;
+    from: Date;
+    days: number;
+    timezone: string;
+    limit?: number;
+    /** A personal agent's run: only the events its reach lets it know of (`CalendarReach`). */
+    reach?: CalendarReach;
+  },
 ) {
   const to = new Date(options.from.getTime() + options.days * 86_400_000);
-  const blocks = await busy(db, orgId, who, options.from, to);
+  const blocks = await busy(db, orgId, who, options.from, to, options.reach);
   const duration = options.durationMinutes * 60_000;
   const slots: { start: string; end: string }[] = [];
   const step = 30 * 60_000;

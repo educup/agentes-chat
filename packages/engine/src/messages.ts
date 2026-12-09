@@ -73,6 +73,7 @@ import {
   visibleMessageSql,
 } from "./personal-agents/activity";
 import { personalAgentsOffSql } from "./personal-agents/manage";
+import { ownerReadsSql } from "./personal-agents/reach";
 import { afterReplyAnswered } from "./questions";
 import { rightHandReaches } from "./right-hand";
 import {
@@ -966,6 +967,10 @@ export async function insertMessageWithRuns(
       ${person}::boolean and ${a}.owner_user_id = ${userId} and ${a}.archived_at is null
       and ${a}.operator_hold_at is null and ${a}.admin_hold_at is null and not ${personalAgentsOffSql(org)}
       and not ${confidentialThreadSql(org, sql`${threadId}::uuid`)}
+      -- Only where its owner reads as themselves (ADR 0283 §5): never a conversation they reach only as an
+      -- administrator, such as a limited task's they see by role.
+      and exists (select 1 from ${channels} pch where pch.id = ${input.channelId}::uuid
+        and ${ownerReadsSql("pch", sql`${userId}::text`)})
     ))`;
   };
   const runThreadSealed = sql`(sr.id = ${ofRunId}::uuid and sr.org_id = ${org}
@@ -1027,6 +1032,8 @@ export async function insertMessageWithRuns(
             or ${rightHandReaches(sql`a`, sql`${input.channelId}::uuid`)}))
           or (a.scope = 'personal' and ${person}::boolean and a.owner_user_id = ${userId}
             and not (${threadId}::uuid is not null and ${confidentialThreadSql(org, sql`${threadId}::uuid`)})
+            and exists (select 1 from ${channels} pnc where pnc.id = ${input.channelId}::uuid
+              and ${ownerReadsSql("pnc", sql`${userId}::text`)})
             and not exists (select 1 from ${agents} wa where wa.org_id = a.org_id and wa.scope = 'workspace'
               and wa.handle = a.handle)
             and not exists (select 1 from ${schema.organizationMembers} hm where hm.org_id = a.org_id

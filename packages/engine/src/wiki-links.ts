@@ -1,7 +1,8 @@
 import { and, type Executor, eq, inArray, isNull, or, type SQL, schema, sql } from "@agenteschat/db";
 import { maySql } from "./permissions";
+import { anchorReadersSql } from "./personal-agents/reach";
 
-const { wikiPages, wikiLinks, channels, channelMembers, organizationMembers } = schema;
+const { wikiPages, wikiLinks, channels, channelMembers } = schema;
 
 /** One `[[…]]` in a text: `[[Title]]`, `[[Folder/Title|text]]`, `[[Page#section]]`. */
 export interface WikiLinkRef {
@@ -60,6 +61,11 @@ export interface WikiRun {
    * 0283 §13): every one of these is checked as `channelId` is. Empty: no person reads it, so only what isn't limited.
    */
   channelIds?: string[];
+  /**
+   * The people its answer reaches, when the run keeps them (a personal agent's audience, ADR 0283 §5): each of them
+   * must see the page, besides every check above.
+   */
+  readers?: string[];
 }
 
 /**
@@ -78,22 +84,28 @@ export function wikiPageRunVisibleSql(run: WikiRun) {
     if (run.channelIds.length === 0) parts.push(sql`not ${wikiPages.restricted}`);
     for (const channelId of run.channelIds) parts.push(...readersSee(channelId));
   } else if (run.channelId) parts.push(...readersSee(run.channelId));
+  if (run.readers) {
+    if (run.readers.length === 0) parts.push(sql`not ${wikiPages.restricted}`);
+    else
+      parts.push(sql`not exists (select 1 from unnest(${`{${run.readers.join(",")}}`}::text[]) wr(user_id)
+        where not ${wikiPageVisibleSql(sql`wr.user_id`)})`);
+  }
   return and(...parts) as SQL<unknown>;
 }
 
-/** Everyone who reads `channelId` (its people and agents, the whole workspace for a public channel) sees the page. */
+/**
+ * Everyone who reads `channelId` sees the page: every person who reads it or may join it and read its history
+ * (`anchorReadersSql`: its members, the whole workspace for a public channel, a task's or a live file's readers,
+ * administrators in a channel, who holds a role a private channel lets in), and every agent in it.
+ */
 function readersSee(channelId: string): SQL[] {
   const inChannel = eq(channelMembers.channelId, channelId);
+  const org = sql`(select wc.org_id from ${channels} wc where wc.id = ${channelId})`;
   return [
-    sql`not exists (select 1 from ${channelMembers} where ${inChannel} and ${channelMembers.userId} is not null
-      and not ${wikiPageVisibleSql(sql`${channelMembers.userId}`)})`,
+    sql`not exists (select 1 from ${anchorReadersSql(org, sql`${channelId}::uuid`)} wh
+      where not ${wikiPageVisibleSql(sql`wh.user_id`)})`,
     sql`not exists (select 1 from ${channelMembers} where ${inChannel} and ${channelMembers.agentId} is not null
       and not ${wikiPageAgentVisibleSql(sql`${channelMembers.agentId}`)})`,
-    sql`not exists (select 1 from ${channels}
-      join ${organizationMembers} on ${organizationMembers.orgId} = ${channels.orgId}
-      where ${channels.id} = ${channelId}
-      and ${channels.kind} = 'channel' and ${channels.visibility} = 'public'
-      and not ${wikiPageVisibleSql(sql`${organizationMembers.userId}`)})`,
   ];
 }
 

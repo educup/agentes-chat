@@ -7621,6 +7621,7 @@
       "hidden": "Uruchomienia widzą tylko administratorzy i {{owner}}.",
       "errors": {
         "budget_exceeded": "Skończył się miesięczny budżet.",
+        "personal_audience_changed": "Ktoś dołączył tam, gdzie odpowiada, gdy pracował, więc się zatrzymał. Poproś ponownie.",
         "too_many_tool_calls": "Przekroczono limit narzędzi w jednym uruchomieniu.",
         "stuck": "Zatrzymano, bo się zawiesiło.",
         "brain_interrupted": "AI przerwało przed zakończeniem.",

@@ -374,6 +374,9 @@ export const noAiWhySql = sql<{ code?: string; model?: string } | null>`(case wh
   and ${agentRunSteps.kind} = 'error' and ${agentRunSteps.data}->>'reason' = 'no_ai'
   order by ${agentRunSteps.seq} desc limit 1) end)`;
 
+/** A personal agent's run that stopped because more people could read where it answers (ADR 0283 §5). */
+export const PERSONAL_AUDIENCE_CHANGED = "personal_audience_changed";
+
 /**
  * The stable code (and params) of a run's stored `error`, for the app to
  * word it in the person's language; the stored text stays as the fallback.
@@ -384,6 +387,8 @@ export function runErrorDetail(error: string | null | undefined): {
 } | null {
   if (!error) return null;
   const simple = [
+    // A personal agent's run stopped because more people could read where it answers (ADR 0283 §5).
+    PERSONAL_AUDIENCE_CHANGED,
     "budget_exceeded",
     "too_many_tool_calls",
     "empty_reply",

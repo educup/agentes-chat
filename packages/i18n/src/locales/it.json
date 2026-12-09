@@ -7350,6 +7350,7 @@
       "hidden": "Solo gli admin e {{owner}} vedono le esecuzioni.",
       "errors": {
         "budget_exceeded": "Il budget mensile è esaurito.",
+        "personal_audience_changed": "Qualcuno è entrato dove risponde mentre lavorava, quindi si è fermato. Chiediglielo di nuovo.",
         "too_many_tool_calls": "Ha superato il limite di strumenti per un'esecuzione.",
         "stuck": "Interrotta perché si era bloccata.",
         "brain_interrupted": "L'IA si è fermata prima di finire.",

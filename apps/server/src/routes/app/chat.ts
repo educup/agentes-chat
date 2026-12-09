@@ -598,7 +598,7 @@ export function chatRoutes(deps: AppDeps) {
       await requireChannelAccess(db, userId, orgId, channelId);
       // Asked from here, or handed to the agent of this DM for the person who reads it (its trace here).
       const found =
-        (await consultationConversation(db, orgId, channelId, consultationId)) ??
+        (await consultationConversation(db, orgId, channelId, consultationId, userId)) ??
         (await handedConversation(db, orgId, channelId, consultationId, userId));
       if (!found) return apiError(c, 404, "not_found", "Question not found");
       const q = found.consultation;

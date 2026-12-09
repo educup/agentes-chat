@@ -47,7 +47,7 @@ export async function agentsDmReads(
   readerOfCaller: () => Promise<string | null>,
   /**
    * The reading run. Where a personal agent is one of the two, a message also needs to fit where this run's answer is
-   * read (`messagesFitAnchors`, ADR 0283 §13); without a run, none does but what passes no person's check.
+   * read (`messagesFitRun`, `producerFits`, ADR 0283 §13); without a run, none does.
    */
   readingRunId?: string | null,
 ) {
@@ -58,16 +58,22 @@ export async function agentsDmReads(
   if (!channel || !isAgentOnlyDm(channel) || isRoutineRoomKey(channel.dmKey)) return null;
   const reader = await readerOfCaller().catch(() => null);
   // A personal agent on either side: every message must also fit the reading run's audience (ADR 0283 §13).
-  const { anchorsOfRun, dmHasPersonalAgent, messagesFitAnchors } = await import(
+  const { dmHasPersonalAgent, messagesFitRun, producerFits, readersOfRun } = await import(
     "./personal-agents/consultation-audience"
   );
   const guarded = await dmHasPersonalAgent(db, orgId, channel.dmKey);
-  let anchors: Promise<string[]> | null = null;
   const fitsAudience = async (ids: string[]) => {
     if (!guarded) return true;
-    anchors ??= readingRunId ? anchorsOfRun(db, orgId, readingRunId) : Promise.resolve([]);
-    const kept = await messagesFitAnchors(db, orgId, ids, await anchors, readingRunId);
+    const kept = await messagesFitRun(db, orgId, ids, readingRunId);
     return ids.every((id) => kept.has(id));
+  };
+  let readers: Promise<string[]> | null = null;
+  /** What a run made here (its tool calls, file versions) fits this run's audience, by the producer's own. */
+  const runFits = async (runId: string) => {
+    if (!guarded || runId === readingRunId) return true;
+    if (!readingRunId) return false;
+    readers ??= readersOfRun(db, orgId, readingRunId);
+    return producerFits(db, orgId, runId, await readers);
   };
   const people = new Map<string, Promise<string | null>>();
   const personOf = (messageId: string) => {
@@ -85,7 +91,7 @@ export async function agentsDmReads(
       found = readerOfRun(db, orgId, runId);
       runs.set(runId, found);
     }
-    return (await found) === reader;
+    return (await found) === reader && (await runFits(runId));
   };
   /** Every message exists and was made for the same person; none at all proves nothing. */
   const ofMessages = async (ids: string[]) => {

@@ -168,6 +168,12 @@ export const agentRuns = pgTable(
      */
     transcript: jsonb().$type<Record<string, unknown>>(),
     /**
+     * A personal agent's run (ADR 0283 §5): every person who could read where its answer goes, taken once before its
+     * context is read and never widened. What it reads is narrowed for exactly them, and every delivery is refused once
+     * someone outside this list could read it (`personalPostRefusal`). Null for any other run.
+     */
+    personalAudience: text().array(),
+    /**
      * The transcript's small keys that say where the run stands, copied by the `agent_runs_state` trigger on every write
      * of the transcript (`RUN_STATE_KEYS` in the engine), so status reads never decompress it. Null on a run whose
      * transcript wasn't written since the copy began (migration 0331): the runs that had ended by then.

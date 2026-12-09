@@ -7099,6 +7099,7 @@
       "hidden": "Alleen beheerders en {{owner}} zien de runs.",
       "errors": {
         "budget_exceeded": "Het maandbudget is op.",
+        "personal_audience_changed": "Iemand kwam erbij waar hij antwoordt terwijl hij werkte, dus hij is gestopt. Vraag het opnieuw.",
         "too_many_tool_calls": "Over de toollimiet voor één run gegaan.",
         "stuck": "Gestopt omdat hij vastliep.",
         "brain_interrupted": "De AI stopte voordat hij klaar was.",
