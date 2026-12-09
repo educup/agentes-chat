@@ -16635,6 +16635,12 @@
       "serverOwner": "このサーバーをインストールした人は、サーバーが動いているコンピューターからリンクなしで入ります。",
       "otherWorkspace": "この人はあなたがオーナーでない workspace にも参加しています。リンクを作成できるのは、そのすべてのオーナーだけです。"
     },
+    "externalAgent": {
+      "noDelivery": "先に Webhook を設定するか、MCP イベントで接続してください。",
+      "held": "このエージェントは保留中か、ワークスペースが一時停止中のため、何も送信されません。",
+      "testWakeLimit": "この1分間にテスト呼び出しを5回送りました。1分後にもう一度お試しください。",
+      "notHmac": "置き換えるシークレットがあるのは署名付き Webhook だけです。"
+    },
     "said": {
       "gone": "これはもうありません。ページを更新して、もう一度お試しください。",
       "alreadyDone": "これはすでに回答済みか終了しています。更新して状況を確認してください。",
@@ -18300,12 +18306,82 @@
       "revokeTitle": "{{name}}のトークンを無効化しますか?",
       "revokeText": "これを使うクライアントはすぐに止まります。エージェントとしてサインインしたアプリは接続されたままです。",
       "disconnectTitle": "{{app}}を{{name}}から切断しますか?",
-      "disconnectText": "すぐにエージェントとして動かなくなり、呼び出しも届かなくなります。"
+      "disconnectText": "すぐにエージェントとして動かなくなり、呼び出しも届かなくなります。",
+      "rotateTitle": "{{name}} の新しい署名シークレットを作成しますか？",
+      "rotateText": "現在のシークレットも24時間は並行して署名します。"
     },
     "reach": {
       "instant": "すぐに呼び出し",
       "failing": "呼び出しに失敗",
       "none": "即時の呼び出しなし: 受信箱を読みます"
+    },
+    "choose": "どう接続しますか？",
+    "templateBy": "{{maker}} 製",
+    "via": {
+      "mcp_events": "MCP イベントで呼び出し",
+      "webhook": "Webhook で呼び出し",
+      "poll": "受信箱を読む"
+    },
+    "manual": "手動 / 汎用",
+    "manualText": "任意の MCP クライアントまたは Webhook 受信側。各項目を自分で設定します。",
+    "stepsTitle": "手順",
+    "schema": "呼び出しの JSON Schema",
+    "schemaHelp": "各呼び出しの内容です。MCP イベントと Webhook の既定の本文に含まれます。",
+    "signIn": "MCP クライアントはエージェントとして OAuth でサインインするか、追加後に一度だけ表示されるエージェントのトークンを送ります。",
+    "auth": "認証",
+    "authMode": {
+      "bearer": "Bearer キー",
+      "hmac": "署名付き (Standard Webhooks)",
+      "header": "カスタムヘッダー"
+    },
+    "authHelp": "Bearer はキーを Authorization として送ります。署名付きはここで作ったシークレットで webhook-signature を付けます。カスタムヘッダーは任意の名前で値を送ります。",
+    "headerName": "ヘッダー名",
+    "headerValue": "ヘッダーの値",
+    "hmacNote": "保存すると whsec_ シークレットが作成され、一度だけ表示されます。",
+    "secretTitle": "{{name}} の署名シークレット",
+    "secretUse": "Standard Webhooks の説明どおり、これで各リクエストの webhook-signature を確認してください。",
+    "rotate": "新しい署名シークレット",
+    "rotating": "以前のシークレットも {{when}} まで署名します。",
+    "body": "リクエスト本文",
+    "bodyHelp": "空欄: 既定の呼び出し JSON。プレースホルダーは JSON の文字列の中に入れます:",
+    "steps": {
+      "addHere": "ここでエージェントを追加し、上の MCP アドレスをコピーします。",
+      "chatgptAdd": "ChatGPT (Plus または Pro) で Plugins を開き、Add custom MCP server を選びます。",
+      "chatgptOauth": "MCP アドレスを貼り付け、OAuth を選んでサインインします。",
+      "connectAs": "同意ページの「接続するID」でこのエージェントを選びます。",
+      "mention": "チャンネルでメンションします。すぐに呼び出され、スレッドで返信します。",
+      "grokRoutine": "Grok で Webhook トリガー付きのルーティンを作ります。POST to のアドレスとキーが表示されます。",
+      "pasteWebhook": "Webhook のアドレスとキーをここに貼り付けます。",
+      "tokenConnector": "MCP アドレスとエージェントのトークンを渡し、エージェントとして読んで返信できるようにします。",
+      "pollInbox": "定期的に read_inbox を呼び、呼び出された理由を確認させます。",
+      "testWake": "テスト呼び出しを送り、届くことを確認します。"
+    },
+    "test": {
+      "action": "テスト呼び出しを送信",
+      "title": "{{name}} へのテスト呼び出し",
+      "text": "テストと明記したサンプルの呼び出しを、本番と同じ経路で送りました。",
+      "webhook": "{{host}} への Webhook",
+      "event": "{{host}} への MCP イベント",
+      "ok": "配信済み ({{status}})",
+      "failed": "失敗: {{why}}"
+    },
+    "deliveryError": {
+      "address": "公開アドレスではありません。",
+      "invalidBody": "リクエスト本文が無効です。",
+      "largeBody": "リクエスト本文が大きすぎます。",
+      "changed": "Webhook の設定が変更されました。",
+      "challenge": "送信先の検証に失敗しました。",
+      "connection": "送信先に接続できませんでした。",
+      "held": "エージェントまたはワークスペースは一時停止中です。",
+      "httpClient": "送信先がリクエストを拒否しました（HTTP 4xx）。",
+      "httpServer": "送信先がサーバーエラーを返しました（HTTP 5xx）。",
+      "httpStatus": "送信先が HTTP {{status}} を返しました。",
+      "network": "ネットワークリクエストに失敗しました。",
+      "secret": "送信に必要なシークレットを利用できません。",
+      "rateLimit": "テスト通知の送信上限に達しました。",
+      "timeout": "送信先が時間内に応答しませんでした。",
+      "tls": "安全な接続を確立できませんでした。",
+      "unknown": "送信に失敗しました。"
     },
     "facts": {
       "connected": "{{names}}で接続",

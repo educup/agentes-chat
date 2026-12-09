@@ -42335,6 +42335,18 @@
   "errors.passwordLink.otherWorkspace": {
     "value": "They're also in a workspace that isn't yours: only the owners of all of them can make the link."
   },
+  "errors.externalAgent.noDelivery": {
+    "value": "Set a webhook or connect it with MCP events first."
+  },
+  "errors.externalAgent.held": {
+    "value": "This agent is on hold or the workspace is paused, so nothing is sent."
+  },
+  "errors.externalAgent.testWakeLimit": {
+    "value": "That's 5 test wakes this minute. Try again in a minute."
+  },
+  "errors.externalAgent.notHmac": {
+    "value": "Only a signed webhook has a secret to replace."
+  },
   "errors.said.gone": {
     "value": "This isn't here anymore. Refresh the page and try again."
   },
@@ -46606,6 +46618,12 @@
   "externalAgents.confirm.disconnectText": {
     "value": "It stops acting as the agent at once, and its wakes stop reaching it."
   },
+  "externalAgents.confirm.rotateTitle": {
+    "value": "Make a new signing secret for {{name}}?"
+  },
+  "externalAgents.confirm.rotateText": {
+    "value": "The current secret keeps signing beside it for 24 hours."
+  },
   "externalAgents.reach.instant": {
     "value": "Woken at once"
   },
@@ -46614,6 +46632,180 @@
   },
   "externalAgents.reach.none": {
     "value": "No instant wakes: it reads its inbox"
+  },
+  "externalAgents.choose": {
+    "value": "How does it connect?"
+  },
+  "externalAgents.templateBy": {
+    "value": "By {{maker}}"
+  },
+  "externalAgents.via.mcp_events": {
+    "value": "Woken by MCP events"
+  },
+  "externalAgents.via.webhook": {
+    "value": "Woken by a webhook"
+  },
+  "externalAgents.via.poll": {
+    "value": "Reads its inbox"
+  },
+  "externalAgents.manual": {
+    "value": "Manual / generic"
+  },
+  "externalAgents.manualText": {
+    "value": "Any MCP client or webhook receiver. You set each piece."
+  },
+  "externalAgents.stepsTitle": {
+    "value": "Steps"
+  },
+  "externalAgents.schema": {
+    "value": "Wake JSON Schema"
+  },
+  "externalAgents.schemaHelp": {
+    "value": "What each wake carries, in an MCP event and in the webhook's default body."
+  },
+  "externalAgents.signIn": {
+    "value": "Its MCP client signs in with OAuth as the agent, or sends the agent's token, shown once after adding it."
+  },
+  "externalAgents.auth": {
+    "value": "Authentication"
+  },
+  "externalAgents.authMode.bearer": {
+    "value": "Bearer key"
+  },
+  "externalAgents.authMode.hmac": {
+    "value": "Signed (Standard Webhooks)"
+  },
+  "externalAgents.authMode.header": {
+    "value": "Custom header"
+  },
+  "externalAgents.authHelp": {
+    "value": "Bearer sends the key as Authorization. Signed adds a webhook-signature made with a secret from here. Custom header sends a value under a name of yours."
+  },
+  "externalAgents.headerName": {
+    "value": "Header name"
+  },
+  "externalAgents.headerValue": {
+    "value": "Header value"
+  },
+  "externalAgents.hmacNote": {
+    "value": "A whsec_ secret is made when you save and shown once."
+  },
+  "externalAgents.secretTitle": {
+    "value": "Signing secret of {{name}}"
+  },
+  "externalAgents.secretUse": {
+    "value": "Check each request's webhook-signature with it, as Standard Webhooks describes."
+  },
+  "externalAgents.rotate": {
+    "value": "New signing secret"
+  },
+  "externalAgents.rotating": {
+    "value": "The previous secret also signs until {{when}}."
+  },
+  "externalAgents.body": {
+    "value": "Request body"
+  },
+  "externalAgents.bodyHelp": {
+    "value": "Empty: the default wake JSON. Placeholders go inside JSON strings:"
+  },
+  "externalAgents.steps.addHere": {
+    "value": "Add the agent here, then copy the MCP address above."
+  },
+  "externalAgents.steps.chatgptAdd": {
+    "value": "In ChatGPT (Plus or Pro), open Plugins and choose Add custom MCP server."
+  },
+  "externalAgents.steps.chatgptOauth": {
+    "value": "Paste the MCP address, choose OAuth and sign in."
+  },
+  "externalAgents.steps.connectAs": {
+    "value": "On the consent page, choose this agent under Connect as."
+  },
+  "externalAgents.steps.mention": {
+    "value": "Mention it in a channel. It is woken at once and answers in the thread."
+  },
+  "externalAgents.steps.grokRoutine": {
+    "value": "In Grok, make a routine with a webhook trigger. It shows a POST to address and a key."
+  },
+  "externalAgents.steps.pasteWebhook": {
+    "value": "Paste the webhook address and its key here."
+  },
+  "externalAgents.steps.tokenConnector": {
+    "value": "Give it the MCP address and the agent's token, so it can read and answer as the agent."
+  },
+  "externalAgents.steps.pollInbox": {
+    "value": "Have it call read_inbox on a schedule to find what it was woken for."
+  },
+  "externalAgents.steps.testWake": {
+    "value": "Send a test wake to check that it arrives."
+  },
+  "externalAgents.test.action": {
+    "value": "Send test wake"
+  },
+  "externalAgents.test.title": {
+    "value": "Test wake to {{name}}"
+  },
+  "externalAgents.test.text": {
+    "value": "A sample wake marked as a test went out the way real ones do."
+  },
+  "externalAgents.test.webhook": {
+    "value": "Webhook to {{host}}"
+  },
+  "externalAgents.test.event": {
+    "value": "MCP events to {{host}}"
+  },
+  "externalAgents.test.ok": {
+    "value": "Delivered ({{status}})"
+  },
+  "externalAgents.test.failed": {
+    "value": "Failed: {{why}}"
+  },
+  "externalAgents.deliveryError.address": {
+    "value": "The address is not public."
+  },
+  "externalAgents.deliveryError.invalidBody": {
+    "value": "The request body is invalid."
+  },
+  "externalAgents.deliveryError.largeBody": {
+    "value": "The request body is too large."
+  },
+  "externalAgents.deliveryError.changed": {
+    "value": "The webhook settings changed."
+  },
+  "externalAgents.deliveryError.challenge": {
+    "value": "The endpoint did not pass verification."
+  },
+  "externalAgents.deliveryError.connection": {
+    "value": "Could not connect to the endpoint."
+  },
+  "externalAgents.deliveryError.held": {
+    "value": "The agent or workspace is paused."
+  },
+  "externalAgents.deliveryError.httpClient": {
+    "value": "The endpoint rejected the request (HTTP 4xx)."
+  },
+  "externalAgents.deliveryError.httpServer": {
+    "value": "The endpoint returned a server error (HTTP 5xx)."
+  },
+  "externalAgents.deliveryError.httpStatus": {
+    "value": "The endpoint returned HTTP {{status}}."
+  },
+  "externalAgents.deliveryError.network": {
+    "value": "The network request failed."
+  },
+  "externalAgents.deliveryError.secret": {
+    "value": "The delivery secret is unavailable."
+  },
+  "externalAgents.deliveryError.rateLimit": {
+    "value": "The test wake limit was reached."
+  },
+  "externalAgents.deliveryError.timeout": {
+    "value": "The endpoint did not respond in time."
+  },
+  "externalAgents.deliveryError.tls": {
+    "value": "Could not establish a secure connection."
+  },
+  "externalAgents.deliveryError.unknown": {
+    "value": "The delivery failed."
   },
   "externalAgents.facts.connected": {
     "value": "Connected through {{names}}"

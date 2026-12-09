@@ -435,7 +435,10 @@ const APP_ONLY: Record<string, string> = {
   "POST /external-agents/:agentId/token": APPS_AND_TOKENS,
   "DELETE /external-agents/:agentId/token": APPS_AND_TOKENS,
   "PUT /external-agents/:agentId/webhook":
-    "sets where the agent's wake payload and bearer credential are sent (ADR 0281)",
+    "sets where the agent's wake payload and webhook credentials are sent (ADR 0281)",
+  "POST /external-agents/:agentId/webhook/secret": APPS_AND_TOKENS,
+  "POST /external-agents/:agentId/test-wake":
+    "sends a test request to the outside destinations configured for the agent (ADR 0281)",
   "POST /tokens": APPS_AND_TOKENS,
   "DELETE /tokens/:grantId": APPS_AND_TOKENS,
   // AT_THE_DEVICE

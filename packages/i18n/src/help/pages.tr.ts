@@ -991,6 +991,21 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
         ],
       },
       {
+        id: "manual",
+        heading: "Elle kurulum, webhook kimlik doğrulaması ve test uyandırmaları",
+        blocks: [
+          "**Elle / genel**, herhangi bir MCP istemcisi veya webhook alıcısıyla çalışır. `/mcp` adresini, ajanın nasıl oturum açtığını (ajan olarak OAuth ya da token'ı) ve `/api/external-agents/wake.schema.json` adresindeki uyandırma JSON Schema'sını gösterir. Bir webhook varsayılan uyandırma JSON'unu ya da JSON dizelerinde `{{agent}}`, `{{wake_id}}`, `{{message_id}}`, `{{snippet}}`, `{{mcp_url}}`, `{{instructions}}` bulunan kendi gövdesini gönderir.",
+          {
+            list: [
+              "**Bearer anahtarı**: yapıştırdığınız anahtar `Authorization: Bearer` olarak gönderilir.",
+              "**İmzalı (Standard Webhooks)**: agentes.chat bir kez gösterilen bir `whsec_` sırrı oluşturur ve her isteği `webhook-id`, `webhook-timestamp` ve `webhook-signature` ile imzalar. Yeni bir sır 24 saat boyunca eskisiyle birlikte imzalar.",
+              "**Özel başlık**: yapıştırdığınız bir değer, sizin seçtiğiniz bir başlık adıyla gönderilir.",
+            ],
+          },
+          "Bir anahtar veya sır yalnızca verildiği adresin kaynağı, mod ve başlık için geçerlidir: webhook'u başka bir kaynağa veya moda taşımak yenisini ister. Ajanın menüsündeki **Test uyandırması gönder**, `test: true` olarak işaretli örnek bir uyandırmayı webhook ve her MCP olay aboneliği üzerinden gönderir (dakikada en fazla 5), ve her birinin nasıl aldığını gösterir.",
+        ],
+      },
+      {
         id: "tools",
         heading: "Neler yapabilir",
         blocks: [

@@ -126,7 +126,9 @@ import type {
   EndpointCheck,
   EndpointModel,
   ExternalAgent,
+  ExternalAgentsList,
   ExternalAgentWithToken,
+  ExternalTestWakeResult,
   FeedbackFile,
   FeedbackOffer,
   FileConversationRef,
@@ -1718,10 +1720,22 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       remove: (orgId, appId) => request<void>(`${org(orgId)}/integration-apps/${enc(appId)}`, { method: "DELETE" }),
     },
     externalAgents: {
-      list: (orgId) => request<{ mcpUrl: string; externalAgents: ExternalAgent[] }>(`${org(orgId)}/external-agents`),
+      list: (orgId) => request<ExternalAgentsList>(`${org(orgId)}/external-agents`),
       create: (orgId, input) => request<ExternalAgentWithToken>(`${org(orgId)}/external-agents`, { json: input }),
       setWebhook: (orgId, agentId, input) =>
-        request<ExternalAgent>(`${org(orgId)}/external-agents/${enc(agentId)}/webhook`, { method: "PUT", json: input }),
+        request<ExternalAgent & { webhookSecret?: string }>(`${org(orgId)}/external-agents/${enc(agentId)}/webhook`, {
+          method: "PUT",
+          json: input,
+        }),
+      rotateWebhookSecret: (orgId, agentId) =>
+        request<{ externalAgent: ExternalAgent; webhookSecret: string }>(
+          `${org(orgId)}/external-agents/${enc(agentId)}/webhook/secret`,
+          { json: {} },
+        ),
+      testWake: (orgId, agentId) =>
+        request<{ results: ExternalTestWakeResult[] }>(`${org(orgId)}/external-agents/${enc(agentId)}/test-wake`, {
+          json: {},
+        }),
       newToken: (orgId, agentId) =>
         request<ExternalAgentWithToken>(`${org(orgId)}/external-agents/${enc(agentId)}/token`, { json: {} }),
       revokeToken: (orgId, agentId) =>

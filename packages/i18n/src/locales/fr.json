@@ -17878,6 +17878,12 @@
       "serverOwner": "La personne qui a installé ce serveur se connecte sur l’ordinateur où il tourne, sans lien.",
       "otherWorkspace": "Cette personne est aussi dans un workspace qui n’est pas le vôtre : seuls les propriétaires de tous peuvent créer le lien."
     },
+    "externalAgent": {
+      "noDelivery": "Définissez d'abord un webhook ou connectez-le avec les événements MCP.",
+      "held": "Cet agent est suspendu ou l'espace de travail est en pause, donc rien n'est envoyé.",
+      "testWakeLimit": "Déjà 5 réveils de test cette minute. Réessayez dans une minute.",
+      "notHmac": "Seul un webhook signé a un secret à remplacer."
+    },
     "said": {
       "gone": "Ceci n'est plus là. Actualisez la page et réessayez.",
       "alreadyDone": "Ceci a déjà reçu une réponse ou est terminé. Actualisez pour voir où ça en est.",
@@ -19579,12 +19585,82 @@
       "revokeTitle": "Révoquer le jeton de {{name}} ?",
       "revokeText": "Les clients qui l'utilisent s'arrêtent aussitôt. Les apps connectées en tant qu'agent restent connectées.",
       "disconnectTitle": "Déconnecter {{app}} de {{name}} ?",
-      "disconnectText": "Elle cesse aussitôt d'agir en tant qu'agent, et ses réveils ne lui parviennent plus."
+      "disconnectText": "Elle cesse aussitôt d'agir en tant qu'agent, et ses réveils ne lui parviennent plus.",
+      "rotateTitle": "Créer un nouveau secret de signature pour {{name}} ?",
+      "rotateText": "Le secret actuel continue de signer à côté pendant 24 heures."
     },
     "reach": {
       "instant": "Réveillé aussitôt",
       "failing": "Réveils en échec",
       "none": "Pas de réveil immédiat : il lit sa boîte de réception"
+    },
+    "choose": "Comment se connecte-t-il ?",
+    "templateBy": "Par {{maker}}",
+    "via": {
+      "mcp_events": "Réveillé par des événements MCP",
+      "webhook": "Réveillé par un webhook",
+      "poll": "Lit sa boîte de réception"
+    },
+    "manual": "Manuel / générique",
+    "manualText": "N'importe quel client MCP ou récepteur de webhook. Vous réglez chaque élément.",
+    "stepsTitle": "Étapes",
+    "schema": "JSON Schema du réveil",
+    "schemaHelp": "Ce que contient chaque réveil, dans un événement MCP et dans le corps par défaut du webhook.",
+    "signIn": "Son client MCP se connecte avec OAuth en tant qu'agent, ou envoie le jeton de l'agent, affiché une fois après l'ajout.",
+    "auth": "Authentification",
+    "authMode": {
+      "bearer": "Clé Bearer",
+      "hmac": "Signé (Standard Webhooks)",
+      "header": "En-tête personnalisé"
+    },
+    "authHelp": "Bearer envoie la clé comme Authorization. Signé ajoute un webhook-signature fait avec un secret d'ici. En-tête personnalisé envoie une valeur sous un nom de votre choix.",
+    "headerName": "Nom de l'en-tête",
+    "headerValue": "Valeur de l'en-tête",
+    "hmacNote": "Un secret whsec_ est créé à l'enregistrement et affiché une fois.",
+    "secretTitle": "Secret de signature de {{name}}",
+    "secretUse": "Vérifiez avec lui le webhook-signature de chaque requête, comme le décrit Standard Webhooks.",
+    "rotate": "Nouveau secret de signature",
+    "rotating": "L'ancien secret signe aussi jusqu'au {{when}}.",
+    "body": "Corps de la requête",
+    "bodyHelp": "Vide : le JSON du réveil par défaut. Les variables vont dans des chaînes JSON :",
+    "steps": {
+      "addHere": "Ajoutez l'agent ici, puis copiez l'adresse MCP ci-dessus.",
+      "chatgptAdd": "Dans ChatGPT (Plus ou Pro), ouvrez Plugins et choisissez Add custom MCP server.",
+      "chatgptOauth": "Collez l'adresse MCP, choisissez OAuth et connectez-vous.",
+      "connectAs": "Sur la page de consentement, choisissez cet agent sous Se connecter en tant que.",
+      "mention": "Mentionnez-le dans un canal. Il est réveillé aussitôt et répond dans le fil.",
+      "grokRoutine": "Dans Grok, créez une routine avec un déclencheur webhook. Elle affiche une adresse POST to et une clé.",
+      "pasteWebhook": "Collez ici l'adresse du webhook et sa clé.",
+      "tokenConnector": "Donnez-lui l'adresse MCP et le jeton de l'agent, pour qu'il lise et réponde en tant qu'agent.",
+      "pollInbox": "Faites-lui appeler read_inbox à intervalles réguliers pour voir pourquoi il a été réveillé.",
+      "testWake": "Envoyez un réveil de test pour vérifier qu'il arrive."
+    },
+    "test": {
+      "action": "Envoyer un réveil de test",
+      "title": "Réveil de test pour {{name}}",
+      "text": "Un réveil d'exemple, marqué comme test, est parti comme partent les vrais.",
+      "webhook": "Webhook vers {{host}}",
+      "event": "Événements MCP vers {{host}}",
+      "ok": "Livré ({{status}})",
+      "failed": "Échec : {{why}}"
+    },
+    "deliveryError": {
+      "address": "L’adresse n’est pas publique.",
+      "invalidBody": "Le corps de la requête est invalide.",
+      "largeBody": "Le corps de la requête est trop volumineux.",
+      "changed": "Les paramètres du webhook ont changé.",
+      "challenge": "Le destinataire n’a pas passé la vérification.",
+      "connection": "Impossible de se connecter au destinataire.",
+      "held": "L’agent ou l’espace de travail est en pause.",
+      "httpClient": "Le destinataire a refusé la requête (HTTP 4xx).",
+      "httpServer": "Le destinataire a renvoyé une erreur serveur (HTTP 5xx).",
+      "httpStatus": "Le destinataire a renvoyé le statut HTTP {{status}}.",
+      "network": "La requête réseau a échoué.",
+      "secret": "Le secret d’envoi est indisponible.",
+      "rateLimit": "La limite de réveils de test a été atteinte.",
+      "timeout": "Le destinataire n’a pas répondu à temps.",
+      "tls": "Impossible d’établir une connexion sécurisée.",
+      "unknown": "L’envoi a échoué."
     },
     "facts": {
       "connected": "Connecté via {{names}}",

@@ -2885,6 +2885,13 @@
       "when": 1796798282553,
       "tag": "0416_routine_chat_event_safety",
       "breakpoints": true
+    },
+    {
+      "idx": 417,
+      "version": "7",
+      "when": 1796798282554,
+      "tag": "0417_external_agent_webhook_auth",
+      "breakpoints": true
     }
   ]
 }

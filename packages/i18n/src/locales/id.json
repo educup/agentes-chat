@@ -16695,6 +16695,12 @@
       "serverOwner": "Orang yang memasang server ini masuk dari komputer tempat server berjalan, tanpa tautan.",
       "otherWorkspace": "Orang ini juga ada di workspace yang bukan milikmu: hanya pemilik semua workspace itu yang bisa membuat tautan."
     },
+    "externalAgent": {
+      "noDelivery": "Atur webhook atau hubungkan dengan event MCP terlebih dahulu.",
+      "held": "Agen ini sedang ditahan atau workspace sedang dijeda, jadi tidak ada yang dikirim.",
+      "testWakeLimit": "Sudah 5 panggilan uji dalam menit ini. Coba lagi dalam satu menit.",
+      "notHmac": "Hanya webhook bertanda tangan yang punya rahasia untuk diganti."
+    },
     "said": {
       "gone": "Ini sudah tidak ada di sini. Muat ulang halaman dan coba lagi.",
       "alreadyDone": "Ini sudah dijawab atau selesai. Muat ulang untuk melihat statusnya.",
@@ -18360,12 +18366,82 @@
       "revokeTitle": "Cabut token {{name}}?",
       "revokeText": "Klien yang memakainya langsung berhenti. Aplikasi yang masuk sebagai agen tetap terhubung.",
       "disconnectTitle": "Putuskan {{app}} dari {{name}}?",
-      "disconnectText": "Aplikasi langsung berhenti bertindak sebagai agen, dan panggilannya tidak lagi sampai."
+      "disconnectText": "Aplikasi langsung berhenti bertindak sebagai agen, dan panggilannya tidak lagi sampai.",
+      "rotateTitle": "Buat rahasia tanda tangan baru untuk {{name}}?",
+      "rotateText": "Rahasia saat ini tetap ikut menandatangani selama 24 jam."
     },
     "reach": {
       "instant": "Langsung dipanggil",
       "failing": "Panggilan gagal",
       "none": "Tanpa panggilan langsung: agen membaca kotak masuknya"
+    },
+    "choose": "Bagaimana ia terhubung?",
+    "templateBy": "Dari {{maker}}",
+    "via": {
+      "mcp_events": "Dipanggil lewat event MCP",
+      "webhook": "Dipanggil lewat webhook",
+      "poll": "Membaca kotak masuknya"
+    },
+    "manual": "Manual / umum",
+    "manualText": "Klien MCP atau penerima webhook apa pun. Anda mengatur setiap bagiannya.",
+    "stepsTitle": "Langkah",
+    "schema": "JSON Schema panggilan",
+    "schemaHelp": "Isi setiap panggilan, dalam event MCP dan dalam body bawaan webhook.",
+    "signIn": "Klien MCP-nya masuk dengan OAuth sebagai agen, atau mengirim token agen, yang ditampilkan sekali setelah ditambahkan.",
+    "auth": "Autentikasi",
+    "authMode": {
+      "bearer": "Kunci Bearer",
+      "hmac": "Bertanda tangan (Standard Webhooks)",
+      "header": "Header sendiri"
+    },
+    "authHelp": "Bearer mengirim kunci sebagai Authorization. Bertanda tangan menambahkan webhook-signature yang dibuat dengan rahasia dari sini. Header sendiri mengirim nilai dengan nama pilihan Anda.",
+    "headerName": "Nama header",
+    "headerValue": "Nilai header",
+    "hmacNote": "Rahasia whsec_ dibuat saat Anda menyimpan dan ditampilkan sekali.",
+    "secretTitle": "Rahasia tanda tangan {{name}}",
+    "secretUse": "Periksa webhook-signature setiap permintaan dengannya, seperti dijelaskan Standard Webhooks.",
+    "rotate": "Rahasia tanda tangan baru",
+    "rotating": "Rahasia sebelumnya juga menandatangani sampai {{when}}.",
+    "body": "Body permintaan",
+    "bodyHelp": "Kosong: JSON panggilan bawaan. Placeholder ditaruh di dalam string JSON:",
+    "steps": {
+      "addHere": "Tambahkan agen di sini, lalu salin alamat MCP di atas.",
+      "chatgptAdd": "Di ChatGPT (Plus atau Pro), buka Plugins dan pilih Add custom MCP server.",
+      "chatgptOauth": "Tempel alamat MCP, pilih OAuth, lalu masuk.",
+      "connectAs": "Di halaman persetujuan, pilih agen ini di Hubungkan sebagai.",
+      "mention": "Sebut ia di sebuah kanal. Ia langsung dipanggil dan menjawab di thread.",
+      "grokRoutine": "Di Grok, buat rutinitas dengan pemicu webhook. Rutinitas itu menampilkan alamat POST to dan sebuah kunci.",
+      "pasteWebhook": "Tempel alamat webhook dan kuncinya di sini.",
+      "tokenConnector": "Berikan alamat MCP dan token agen, agar ia bisa membaca dan menjawab sebagai agen.",
+      "pollInbox": "Minta ia memanggil read_inbox secara berkala untuk melihat alasan ia dipanggil.",
+      "testWake": "Kirim panggilan uji untuk memastikan panggilan sampai."
+    },
+    "test": {
+      "action": "Kirim panggilan uji",
+      "title": "Panggilan uji ke {{name}}",
+      "text": "Contoh panggilan yang ditandai sebagai uji dikirim seperti panggilan sungguhan.",
+      "webhook": "Webhook ke {{host}}",
+      "event": "Event MCP ke {{host}}",
+      "ok": "Terkirim ({{status}})",
+      "failed": "Gagal: {{why}}"
+    },
+    "deliveryError": {
+      "address": "Alamat ini tidak dapat diakses publik.",
+      "invalidBody": "Isi permintaan tidak valid.",
+      "largeBody": "Isi permintaan terlalu besar.",
+      "changed": "Pengaturan webhook telah berubah.",
+      "challenge": "Endpoint tidak lolos verifikasi.",
+      "connection": "Tidak dapat terhubung ke endpoint.",
+      "held": "Agen atau ruang kerja sedang dijeda.",
+      "httpClient": "Endpoint menolak permintaan (HTTP 4xx).",
+      "httpServer": "Endpoint mengembalikan kesalahan server (HTTP 5xx).",
+      "httpStatus": "Endpoint mengembalikan HTTP {{status}}.",
+      "network": "Permintaan jaringan gagal.",
+      "secret": "Rahasia pengiriman tidak tersedia.",
+      "rateLimit": "Batas pengujian pemicu agen telah tercapai.",
+      "timeout": "Endpoint tidak merespons tepat waktu.",
+      "tls": "Tidak dapat membuat koneksi yang aman.",
+      "unknown": "Pengiriman gagal."
     },
     "facts": {
       "connected": "Terhubung lewat {{names}}",

@@ -993,6 +993,21 @@ export const helpDe: Partial<Record<HelpSlug, HelpDocument>> = {
         ],
       },
       {
+        id: "manual",
+        heading: "Manuelle Einrichtung, Webhook-Authentifizierung und Test-Weckrufe",
+        blocks: [
+          "**Manuell / allgemein** passt zu jedem MCP-Client oder Webhook-Empfänger. Es zeigt die `/mcp`-Adresse, wie sich der Agent anmeldet (OAuth als der Agent oder sein Token) und das JSON Schema des Weckrufs unter `/api/external-agents/wake.schema.json`. Ein Webhook sendet das Standard-JSON des Weckrufs oder einen eigenen Body mit `{{agent}}`, `{{wake_id}}`, `{{message_id}}`, `{{snippet}}`, `{{mcp_url}}`, `{{instructions}}` in seinen JSON-Strings.",
+          {
+            list: [
+              "**Bearer-Schlüssel**: Der eingefügte Schlüssel wird als `Authorization: Bearer` gesendet.",
+              "**Signiert (Standard Webhooks)**: agentes.chat erstellt ein `whsec_`-Geheimnis, das einmal angezeigt wird, und signiert jede Anfrage mit `webhook-id`, `webhook-timestamp` und `webhook-signature`. Ein neues Geheimnis signiert 24 Stunden lang neben dem alten.",
+              "**Eigener Header**: ein eingefügter Wert, gesendet unter einem Header-Namen deiner Wahl.",
+            ],
+          },
+          "Ein Schlüssel oder Geheimnis gilt nur für den Ursprung der Adresse, den Modus und den Header, für die es gegeben wurde: Wird der Webhook auf einen anderen Ursprung oder Modus umgestellt, wird ein neues verlangt. **Test-Weckruf senden** im Menü des Agenten sendet einen als `test: true` markierten Beispiel-Weckruf über den Webhook und jedes MCP-Ereignis-Abo, höchstens 5 pro Minute, und zeigt, wie jedes ihn angenommen hat.",
+        ],
+      },
+      {
         id: "tools",
         heading: "Was er kann",
         blocks: [

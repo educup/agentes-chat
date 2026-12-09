@@ -17799,6 +17799,12 @@
       "serverOwner": "Quien instaló este servidor entra desde el ordenador donde funciona, sin enlace.",
       "otherWorkspace": "Esta persona también está en un workspace que no es tuyo: solo los propietarios de todos ellos pueden generar el enlace."
     },
+    "externalAgent": {
+      "noDelivery": "Configura un webhook o conéctalo con eventos MCP primero.",
+      "held": "Este agente está retenido o el workspace está en pausa, así que no se envía nada.",
+      "testWakeLimit": "Ya van 5 avisos de prueba en este minuto. Inténtalo de nuevo en un minuto.",
+      "notHmac": "Solo un webhook firmado tiene un secreto que cambiar."
+    },
     "said": {
       "gone": "Esto ya no está aquí. Actualiza la página e inténtalo de nuevo.",
       "alreadyDone": "Esto ya se respondió o terminó. Actualiza para ver cómo quedó.",
@@ -19500,12 +19506,82 @@
       "revokeTitle": "¿Revocar el token de {{name}}?",
       "revokeText": "Los clientes que lo usan se detienen al instante. Las apps que entraron como el agente siguen conectadas.",
       "disconnectTitle": "¿Desconectar {{app}} de {{name}}?",
-      "disconnectText": "Deja de actuar como el agente al instante y sus avisos dejan de llegarle."
+      "disconnectText": "Deja de actuar como el agente al instante y sus avisos dejan de llegarle.",
+      "rotateTitle": "¿Crear un nuevo secreto de firma para {{name}}?",
+      "rotateText": "El secreto actual sigue firmando junto a él durante 24 horas."
     },
     "reach": {
       "instant": "Avisado al instante",
       "failing": "Avisos fallando",
       "none": "Sin avisos al instante: lee su bandeja de entrada"
+    },
+    "choose": "¿Cómo se conecta?",
+    "templateBy": "De {{maker}}",
+    "via": {
+      "mcp_events": "Avisado por eventos MCP",
+      "webhook": "Avisado por un webhook",
+      "poll": "Lee su bandeja de entrada"
+    },
+    "manual": "Manual / genérico",
+    "manualText": "Cualquier cliente MCP o receptor de webhook. Tú configuras cada pieza.",
+    "stepsTitle": "Pasos",
+    "schema": "JSON Schema del aviso",
+    "schemaHelp": "Lo que lleva cada aviso, en un evento MCP y en el cuerpo predeterminado del webhook.",
+    "signIn": "Su cliente MCP entra con OAuth como el agente, o envía el token del agente, que se muestra una vez al añadirlo.",
+    "auth": "Autenticación",
+    "authMode": {
+      "bearer": "Clave Bearer",
+      "hmac": "Firmado (Standard Webhooks)",
+      "header": "Encabezado propio"
+    },
+    "authHelp": "Bearer envía la clave como Authorization. Firmado añade un webhook-signature hecho con un secreto de aquí. Encabezado propio envía un valor con un nombre tuyo.",
+    "headerName": "Nombre del encabezado",
+    "headerValue": "Valor del encabezado",
+    "hmacNote": "Al guardar se crea un secreto whsec_ que se muestra una vez.",
+    "secretTitle": "Secreto de firma de {{name}}",
+    "secretUse": "Comprueba con él el webhook-signature de cada petición, como describe Standard Webhooks.",
+    "rotate": "Nuevo secreto de firma",
+    "rotating": "El secreto anterior también firma hasta {{when}}.",
+    "body": "Cuerpo de la petición",
+    "bodyHelp": "Vacío: el JSON predeterminado del aviso. Los marcadores van dentro de textos JSON:",
+    "steps": {
+      "addHere": "Añade el agente aquí y copia la dirección MCP de arriba.",
+      "chatgptAdd": "En ChatGPT (Plus o Pro), abre Plugins y elige Add custom MCP server.",
+      "chatgptOauth": "Pega la dirección MCP, elige OAuth e inicia sesión.",
+      "connectAs": "En la página de consentimiento, elige este agente en Conectar como.",
+      "mention": "Menciónalo en un canal. Se le avisa al instante y responde en el hilo.",
+      "grokRoutine": "En Grok, crea una rutina con un disparador de webhook. Muestra una dirección POST to y una clave.",
+      "pasteWebhook": "Pega aquí la dirección del webhook y su clave.",
+      "tokenConnector": "Dale la dirección MCP y el token del agente, para que lea y responda como el agente.",
+      "pollInbox": "Haz que llame a read_inbox cada cierto tiempo para ver por qué se le avisó.",
+      "testWake": "Envía un aviso de prueba para comprobar que llega."
+    },
+    "test": {
+      "action": "Enviar aviso de prueba",
+      "title": "Aviso de prueba a {{name}}",
+      "text": "Un aviso de ejemplo, marcado como prueba, salió como salen los reales.",
+      "webhook": "Webhook a {{host}}",
+      "event": "Eventos MCP a {{host}}",
+      "ok": "Entregado ({{status}})",
+      "failed": "Falló: {{why}}"
+    },
+    "deliveryError": {
+      "address": "La dirección no es pública.",
+      "invalidBody": "El cuerpo de la solicitud no es válido.",
+      "largeBody": "El cuerpo de la solicitud es demasiado grande.",
+      "changed": "La configuración del webhook cambió.",
+      "challenge": "El destino no pasó la verificación.",
+      "connection": "No se pudo conectar con el destino.",
+      "held": "El agente o el espacio de trabajo está en pausa.",
+      "httpClient": "El destino rechazó la solicitud (HTTP 4xx).",
+      "httpServer": "El destino devolvió un error de servidor (HTTP 5xx).",
+      "httpStatus": "El destino devolvió HTTP {{status}}.",
+      "network": "La solicitud falló por un error de red.",
+      "secret": "El secreto de envío no está disponible.",
+      "rateLimit": "Se alcanzó el límite de avisos de prueba.",
+      "timeout": "El destino no respondió a tiempo.",
+      "tls": "No se pudo establecer una conexión segura.",
+      "unknown": "El envío falló."
     },
     "facts": {
       "connected": "Conectado mediante {{names}}",
