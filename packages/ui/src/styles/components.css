@@ -12394,6 +12394,7 @@ html:not([data-pointer]) .ac-run-bars__bar:focus-visible {
   gap: 8px;
 }
 .ac-optrow {
+  --optrow-title-size: 14px;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -12460,7 +12461,7 @@ html:not([data-pointer]) .ac-optrow[data-state="checked"]:focus-visible {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 14px;
+  font-size: var(--optrow-title-size);
   font-weight: 650;
   letter-spacing: -0.01em;
 }
@@ -12547,16 +12548,19 @@ html:not([data-pointer]) .ac-optlist--list .ac-optrow:focus-visible {
 }
 /* A long name wraps: the icon stays at the top, centred on the first line's capitals (`.ac-iconline`'s rule), at every
    depth. In the title's size, so its `lh` is the title's line. */
-.ac-optlist--list .ac-optrow {
+.ac-optlist--list .ac-optrow,
+.ac-optlist--title-lead .ac-optrow--lead {
   align-items: flex-start;
 }
-.ac-optlist--list .ac-optrow__lead {
-  font-size: 14px;
-  color: var(--muted);
+:is(.ac-optlist--list, .ac-optlist--title-lead) .ac-optrow__lead {
+  font-size: var(--optrow-title-size);
   translate: 0 calc(11px - var(--cap-mid) - 50%);
 }
+.ac-optlist--list .ac-optrow__lead {
+  color: var(--muted);
+}
 @supports (top: 1lh) {
-  .ac-optlist--list .ac-optrow__lead {
+  :is(.ac-optlist--list, .ac-optlist--title-lead) .ac-optrow__lead {
     translate: 0 calc(0.5lh - var(--cap-mid) - 50%);
   }
   /* A one-line row stays centred: the air above and under its line split the row's 40 evenly. */

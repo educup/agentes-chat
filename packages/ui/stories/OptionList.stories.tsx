@@ -50,6 +50,10 @@ type Story = StoryObj<typeof meta>;
 
 export const Rows: Story = {};
 export const RowsAttached: Story = { name: "Rows, attached", args: { attached: true } };
+export const RowsWithTitleIcons: Story = {
+  name: "Rows with icons on the title",
+  args: { leadingOnTitle: true },
+};
 export const Cards: Story = { args: { layout: "cards" } };
 export const Tiles: Story = { args: { layout: "tiles" } };
 export const FirstChosen: Story = { name: "First chosen", args: { value: "ask" } };
