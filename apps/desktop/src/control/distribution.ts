@@ -1,6 +1,5 @@
 import { EDUCUP_SERVER } from "@agenteschat/client/lib/fork-privacy";
 import { CLOUD_SERVER } from "@agenteschat/client/lib/server";
-
 import { brand } from "@agenteschat/i18n/brand";
 
 const educup = import.meta.env.MODE === "educup";

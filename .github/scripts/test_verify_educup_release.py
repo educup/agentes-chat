@@ -1,9 +1,10 @@
 import hashlib
+import json
 from pathlib import Path
 import tempfile
 import unittest
 
-from verify_educup_release import RUST, verify_artifacts, verify_privacy
+from verify_educup_release import RUST, TAURI_PATH, verify_artifacts, verify_privacy
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -44,6 +45,19 @@ class ReleasePrivacyTests(unittest.TestCase):
                         lambda path: source.replace(guarded, replacement, 1)
                         if path == RUST + filename else self.read(path)
                     )
+
+    def test_build_cannot_restore_the_upstream_updater_or_override_the_brand(self):
+        def read_with_override(path, key, value):
+            if path != TAURI_PATH + "tauri.educup.conf.json":
+                return self.read(path)
+            config = json.loads(self.read(path))
+            config[key] = value
+            return json.dumps(config)
+
+        with self.assertRaisesRegex(ValueError, "updater must be disabled"):
+            verify_privacy(lambda path: read_with_override(path, "plugins", {"updater": {}}))
+        with self.assertRaisesRegex(ValueError, "shared desktop brand"):
+            verify_privacy(lambda path: read_with_override(path, "productName", "Old name"))
 
 
 class ArtifactChecksTests(unittest.TestCase):
