@@ -739,7 +739,7 @@ test("Auditoria says an operator's answer to a support request as the web does: 
   expect(auditReason(en, assisted)).toBe(`support request from ${name} · with an AI assistant`);
   // On agentes.chat's own servers, with no AI assistant, of an account that is gone since.
   const plain = replied({ template: "received", chars: 0, assistedByAi: false, cloud: true }, null);
-  expect(auditSentence(en, plain, "en").text).toBe("EducUp Chat support answered by email");
+  expect(auditSentence(en, plain, "en").text).toBe("agentes.chat support answered by email");
   expect(auditSubLine(en, plain)).toBe("support request from Removed");
   expect(auditOutcome(en, plain)).toBeNull();
 });
@@ -780,9 +780,9 @@ test("Auditoria says an operator's disclosure of a safety review as the web does
     count: 1,
     cloud: true,
   });
-  expect(auditSentence(pt, one, "pt-BR").text).toBe("O suporte do EducUp Chat analisou conteúdo por segurança");
+  expect(auditSentence(pt, one, "pt-BR").text).toBe("O suporte do agentes.chat analisou conteúdo por segurança");
   expect(auditSubLine(pt, one, "pt-BR")).toBe("1 item · 9 mar");
-  expect(auditSentence(en, one, "en").text).toBe("EducUp Chat support reviewed content for safety");
+  expect(auditSentence(en, one, "en").text).toBe("agentes.chat support reviewed content for safety");
   expect(auditSubLine(en, one, "en")).toBe("1 item · Mar 9");
   // A date of another year says its year.
   const years = disclosed({ from: `${year - 1}-12-28T12:00:00.000Z`, to: `${year}-01-03T12:00:00.000Z`, count: 12 });

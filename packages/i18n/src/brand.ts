@@ -8,8 +8,14 @@ export const brandHtml = (html: string) =>
 
 /** Fork copy for existing upstream translations. Run this on the template before filling dynamic values. */
 export function brandText(text: string, key?: string): string {
-  // Feedback sent through the upstream relay names the team receiving it.
-  if (key === "basedOn" || key === "copyright" || key === "goesCloud" || /\bagentes\.chat Cloud\b/.test(text)) {
+  // Keep the upstream attribution and the names of the relay and support team.
+  if (
+    key === "basedOn" ||
+    key === "copyright" ||
+    key === "goesCloud" ||
+    key === "cloud" ||
+    /\bagentes\.chat Cloud\b/.test(text)
+  ) {
     return text;
   }
   // Keep actual hostnames, URLs and email addresses. East Asian text can touch the name without a space.
