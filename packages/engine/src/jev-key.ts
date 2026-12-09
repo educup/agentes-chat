@@ -198,7 +198,8 @@ async function systemOne(target: JevTarget, call: JevCall) {
   const route = VIA[via];
   const base = via === "typesafe" ? (call.baseURL ?? route.url).replace(/\/$/, "") : route.url;
   const auth = { authorization: `Bearer ${apiKey}`, "content-type": "application/json" };
-  let headers: HeadersInit = via === "openrouter" ? { ...auth, ...OPENROUTER_HEADERS } : { ...auth, ...call.headers };
+  let headers: Record<string, string> =
+    via === "openrouter" ? { ...auth, ...OPENROUTER_HEADERS } : { ...auth, ...call.headers };
   let payload: Record<string, unknown> =
     via === "openrouter" ? { ...call.body, model: openRouterJevModel(call.body.model) } : call.body;
   let chain: string[] = [];
