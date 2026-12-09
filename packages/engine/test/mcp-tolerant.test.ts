@@ -258,6 +258,67 @@ test("a workspace cannot fill the connector memory queue for other workspaces", 
   }
 });
 
+test("a workspace's older large waiter gets released bytes before later small waiters", async () => {
+  const budget = createMcpResponseBudget(200, 100, 75);
+  const held = budget.open("a", undefined, 1);
+  const partial = budget.open("a", undefined, 1);
+  const rest = budget.open("a", undefined, 1);
+  const large = budget.open("a", undefined, 1);
+  const small = budget.open("a", undefined, 1);
+  const newcomer = budget.open("a", undefined, 1);
+  const other = budget.open("b", undefined, 1);
+  const admitted: string[] = [];
+  try {
+    await held.charge(60);
+    await partial.charge(10);
+    await rest.charge(15);
+    const head = large.charge(20).then(() => admitted.push("large"));
+    const tail = small.charge(3).then(() => admitted.push("small"));
+    partial.close();
+    const last = newcomer.charge(2).then(() => admitted.push("newcomer"));
+    const done = Promise.all([head, tail, last]);
+    void done.catch(() => {});
+    await other.charge(10);
+    expect(admitted).toEqual([]);
+    rest.close();
+    await done;
+    expect(admitted).toEqual(["large", "small", "newcomer"]);
+  } finally {
+    for (const buffer of [held, partial, rest, large, small, newcomer, other]) buffer.close();
+  }
+});
+
+test("a globally blocked workspace head gets released bytes before newer workspaces", async () => {
+  const budget = createMcpResponseBudget(200, 100, 75);
+  const globalOldest = budget.open("oldest", undefined, 1);
+  const heldA = budget.open("a", undefined, 1);
+  const heldB = budget.open("b", undefined, 1);
+  const partialB = budget.open("b", undefined, 1);
+  const large = budget.open("a", undefined, 1);
+  const small = budget.open("b", undefined, 1);
+  const admitted: string[] = [];
+  try {
+    await globalOldest.charge(20);
+    await heldA.charge(75);
+    await heldB.charge(35);
+    await partialB.charge(15);
+    const head = large.charge(25).then(() => admitted.push("large"));
+    partialB.close();
+    const tail = small.charge(5).then(() => admitted.push("small"));
+    const done = Promise.all([head, tail]);
+    void done.catch(() => {});
+    await Promise.resolve();
+    expect(admitted).toEqual([]);
+    // The oldest active response can still charge its reserved bytes.
+    await globalOldest.charge(55);
+    globalOldest.close();
+    await done;
+    expect(admitted).toEqual(["large", "small"]);
+  } finally {
+    for (const buffer of [globalOldest, heldA, heldB, partialB, large, small]) buffer.close();
+  }
+});
+
 test("the oldest response can complete despite multiple partial bodies from its workspace", async () => {
   const budget = createMcpResponseBudget(200, 100, 75);
   const oldest = budget.open("a", undefined, 1);

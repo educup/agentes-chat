@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { mkdtemp, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -192,6 +192,39 @@ describe("S3 client against the fake server", () => {
     expect(denied.calls()).toBe(1);
   });
 });
+
+test.each(["cancelled", "failed", "committed"] as const)(
+  "Drive creation preserves the blob only when its artifact record was committed (%s)",
+  async (outcome) => {
+    f = await setup();
+    const { db, owner, org, artifactDeps } = f;
+    const location = await artifactDeps.blobs.forOrg(org.id);
+    const controller = new AbortController();
+    const transaction = db.transaction.bind(db);
+    const reason = new Error(`artifact registration ${outcome}`);
+    const intercepted = spyOn(db, "transaction").mockImplementation(async (run, config) => {
+      expect(await location.store.list(location.prefix)).toHaveLength(1);
+      if (outcome === "cancelled") controller.abort(reason);
+      if (outcome === "failed") throw reason;
+      await transaction(run, config);
+      throw reason; // The record committed, but the caller did not get its acknowledgement.
+    });
+    try {
+      const saved = await createFileArtifact(artifactDeps, person(owner.id), org.id, {
+        title: "Report",
+        name: "report.pdf",
+        bytes: new Uint8Array([1, 2, 3]),
+        signal: controller.signal,
+      }).catch((error: unknown) => error);
+      expect(saved).toBe(reason);
+      const count = outcome === "committed" ? 1 : 0;
+      expect(await location.store.list(location.prefix)).toHaveLength(count);
+      expect(await db.select().from(schema.artifacts).where(eq(schema.artifacts.orgId, org.id))).toHaveLength(count);
+    } finally {
+      intercepted.mockRestore();
+    }
+  },
+);
 
 describe("org storage", () => {
   test("a failing test blocks activation, with a clear reason per failure", async () => {
@@ -464,8 +497,9 @@ describe("org storage", () => {
     await f.platformBlobs.put(`orgs/${f.org.id}/artifacts/a/v1`, new Uint8Array([1]), { contentType: "text/plain" });
     // Every delete fails for 5 hours.
     const remove = f.platformBlobs.delete;
+    let uploadCleanupUnavailable = false;
     f.platformBlobs.delete = async (key) => {
-      if (Date.now() < t0 + 5 * HOUR) throw new Error("storage unreachable");
+      if (uploadCleanupUnavailable || Date.now() < t0 + 5 * HOUR) throw new Error("storage unreachable");
       await remove(key);
     };
     const purges = () => f.db.select().from(schema.outbox).where(eq(schema.outbox.kind, ORG_FILES_PURGE_JOB));
@@ -487,9 +521,14 @@ describe("org storage", () => {
     expect((await purges()).find((j) => j.status === "done")?.attempts).toBe(9);
     expect(filesOf(f.org.id)).toEqual([]);
 
-    // An agent's upload under way: the file is stored, then its row is refused (the workspace is gone).
+    // An upload under way has its row refused and its immediate cleanup fails during another storage outage.
     const agent = { type: "agent" as const, agentId: f.agent.id, channelId: f.general.id };
-    await expect(createArtifact(f.artifactDeps, agent, f.org.id, doc("Late"))).rejects.toThrow();
+    uploadCleanupUnavailable = true;
+    try {
+      await expect(createArtifact(f.artifactDeps, agent, f.org.id, doc("Late"))).rejects.toThrow();
+    } finally {
+      uploadCleanupUnavailable = false;
+    }
     expect(filesOf(f.org.id)).toHaveLength(1);
     await runUntil(t0 + 2 * DAY);
     expect(filesOf(f.org.id)).toEqual([]);

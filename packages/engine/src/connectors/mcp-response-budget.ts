@@ -32,6 +32,7 @@ interface Workspace {
 interface Waiter {
   owner: Owner;
   bytes: number;
+  signal: AbortSignal;
   grant(): void;
 }
 
@@ -51,18 +52,41 @@ export function createMcpResponseBudget(capacity = PROCESS_BYTES, queueMs = QUEU
   const waiting = new Set<Waiter>();
   let used = 0;
 
+  const oldest = (active: Set<Owner>) => active.values().next().value;
   const reserve = (active: Set<Owner>, owner: Owner) => {
-    const oldest = active.values().next().value;
-    return oldest && oldest !== owner ? finish - oldest.held : 0;
+    const first = oldest(active);
+    return first && first !== owner ? finish - first.held : 0;
   };
-  const fits = (owner: Owner, bytes: number) =>
-    owner.held + bytes <= finish &&
-    used + bytes + reserve(owners, owner) <= capacity &&
-    owner.workspace.used + bytes + reserve(owner.workspace.owners, owner) <= share;
+  const fitsWorkspace = (owner: Owner, bytes: number) =>
+    owner.held + bytes <= finish && owner.workspace.used + bytes + reserve(owner.workspace.owners, owner) <= share;
+  const fitsProcess = (owner: Owner, bytes: number) => used + bytes + reserve(owners, owner) <= capacity;
 
-  function drain() {
-    // Skip waiters blocked by their workspace's share or by the oldest response's remaining bytes.
-    for (const waiter of waiting) if (fits(waiter.owner, waiter.bytes)) waiter.grant();
+  function drain(offered?: Waiter) {
+    const blocked = new Set<Workspace>();
+    let processBlocked = false;
+
+    function admit(waiter: Waiter) {
+      const { owner, bytes, signal } = waiter;
+      if (signal.aborted) return false;
+      const group = owner.workspace;
+      // Only the oldest active response can pass its workspace queue, using the space already reserved for it.
+      if (blocked.has(group) && owner !== oldest(group.owners)) return false;
+      if (!fitsWorkspace(owner, bytes)) {
+        blocked.add(group);
+        return false;
+      }
+      // If an earlier workspace head fits its own share, leave global bytes for it as they are released.
+      if ((processBlocked && owner !== oldest(owners)) || !fitsProcess(owner, bytes)) {
+        processBlocked = true;
+        blocked.add(group);
+        return false;
+      }
+      waiter.grant();
+      return true;
+    }
+
+    for (const waiter of waiting) admit(waiter);
+    return offered ? admit(offered) : false;
   }
 
   return {
@@ -101,10 +125,12 @@ export function createMcpResponseBudget(capacity = PROCESS_BYTES, queueMs = QUEU
               controller.abort(error);
               throw error;
             }
-            if (fits(owner, bytes)) {
+            if (waiting.size === 0 && fitsWorkspace(owner, bytes) && fitsProcess(owner, bytes)) {
               take(bytes);
               return;
             }
+            // Offer this chunk after queued work. Only take a queue slot if it actually needs to wait.
+            if (drain({ owner, bytes, signal, grant: () => take(bytes) })) return;
             if (waiting.size >= WAITING_LIMIT || group.queued >= WORKSPACE_WAITING_LIMIT) {
               const error = new McpResponseBusy("Connector response memory is busy.");
               controller.abort(error);
@@ -120,10 +146,12 @@ export function createMcpResponseBudget(capacity = PROCESS_BYTES, queueMs = QUEU
               const aborted = () => {
                 done();
                 reject(signal.reason);
+                drain();
               };
               const waiter: Waiter = {
                 owner,
                 bytes,
+                signal,
                 grant() {
                   done();
                   take(bytes);

@@ -691,6 +691,13 @@ export function fileContentType(name: string, given?: string | null): string {
   return plain ? g : "application/octet-stream";
 }
 
+/** The default extension for a known media type, ignoring MIME parameters. */
+export function fileExtensionForType(contentType?: string): string | undefined {
+  const type = contentType?.split(";", 1)[0]?.trim().toLowerCase();
+  if (!type) return undefined;
+  return Object.entries(CONTENT_TYPES).find(([, mime]) => mime.split(";", 1)[0] === type)?.[0];
+}
+
 /** The original file name, cleaned: no folders, no control characters, at most 255 characters (extension kept). */
 export function cleanFileName(raw: string, max: number = ARTIFACT_LIMITS.fileNameChars): string {
   const base = (raw.split(/[\\/]/).at(-1) ?? "")
@@ -1365,7 +1372,6 @@ async function writeBlob(
       });
     } else {
       await store.put(key, body, { contentType, signal });
-      signal?.throwIfAborted();
     }
   } catch (error) {
     // A cancelled remote or disk write may have reached storage before it stopped.
@@ -1375,13 +1381,16 @@ async function writeBlob(
   // A picture or a video keeps its size, so a conversation draws its box before it loads.
   const size = stored.fileName !== undefined && stored.fileName !== null ? (imageSize(body) ?? videoSize(body)) : null;
   return {
-    storageConfigId: location.storageConfigId,
-    key,
-    contentType,
-    size: body.byteLength,
-    sha: sha256Hex(body),
-    width: size?.width ?? null,
-    height: size?.height ?? null,
+    blob: {
+      storageConfigId: location.storageConfigId,
+      key,
+      contentType,
+      size: body.byteLength,
+      sha: sha256Hex(body),
+      width: size?.width ?? null,
+      height: size?.height ?? null,
+    },
+    discard: () => store.delete(key),
   };
 }
 
@@ -1477,9 +1486,10 @@ async function insertArtifact(
   const { db } = deps;
   const id = input.id ?? Bun.randomUUIDv7();
   const sharing = input.sharing ?? (input.channelId ? CONVERSATION_ALONE : SHARED_WITH_EVERYONE);
-  const blob = await writeBlob(deps, orgId, id, 1, input.stored, input.signal);
+  const { blob, discard } = await writeBlob(deps, orgId, id, 1, input.stored, input.signal);
   const author = input.author ?? authorOf(actor);
-  const row = await db.transaction(async (tx) => {
+  let committing = false;
+  const inserting = db.transaction(async (tx) => {
     const signal = input.signal;
     signal?.throwIfAborted();
     if (signal) await tx.execute(sql`set local statement_timeout = '15s'`);
@@ -1534,7 +1544,25 @@ async function insertArtifact(
       details: { kind: input.kind, version: 1, size: blob.size },
     });
     signal?.throwIfAborted();
+    committing = true;
     return a;
+  });
+  const row = await inserting.catch(async (error: unknown) => {
+    // A disconnect during COMMIT can hide a successful insert. Preserve the file when its reference
+    // exists or we cannot check whether it was committed.
+    const referenced =
+      committing &&
+      (await db
+        .select({ artifactId: artifactVersions.artifactId })
+        .from(artifactVersions)
+        .where(and(eq(artifactVersions.artifactId, id), eq(artifactVersions.blobKey, blob.key)))
+        .limit(1)
+        .then(
+          (versions) => versions.length > 0,
+          () => true,
+        ));
+    if (!referenced) await discard().catch(() => {});
+    throw error;
   });
   const artifact = view(row, editableKind(row.kind));
   if (row.channelId) {
@@ -1562,7 +1590,7 @@ export async function insertVersion(
   const { db } = deps;
   const artifactId = current.id;
   const version = current.currentVersion + 1;
-  const blob = await writeBlob(deps, orgId, artifactId, version, input.stored);
+  const { blob } = await writeBlob(deps, orgId, artifactId, version, input.stored);
   const author = authorOf(actor);
   const title = input.title?.trim().slice(0, ARTIFACT_LIMITS.titleChars) || current.title;
   const note = input.note?.trim().slice(0, 500) || null;

@@ -19,6 +19,7 @@ import {
   cleanFileName,
   createFileArtifact,
   fileBytesOf,
+  fileExtensionForType,
   fileReach,
 } from "../artifacts";
 import { recordAudit } from "../audit";
@@ -151,11 +152,14 @@ type McpContent = {
 function resourceFile(resource: NonNullable<McpContent["resource"]>): McpFile | null {
   if (typeof resource.blob !== "string") return null;
   const uri = typeof resource.uri === "string" ? resource.uri : "";
-  const path = uri.split(/[?#]/, 1)[0] ?? "";
-  const last = path.split(/[/\\]/).filter(Boolean).pop();
+  const path = URL.canParse(uri) ? new URL(uri).pathname : "";
+  const last = path.split("/").filter(Boolean).at(-1);
+  const contentType = typeof resource.mimeType === "string" ? resource.mimeType : undefined;
+  const extension = fileExtensionForType(contentType);
+  const fallback = extension ? `attachment.${extension}` : "attachment";
   return {
-    name: safeFileName(last ? decodeURIComponentSafe(last) : "file"),
-    ...(typeof resource.mimeType === "string" ? { contentType: resource.mimeType } : {}),
+    name: last ? safeFileName(decodeURIComponentSafe(last), fallback) : fallback,
+    ...(contentType !== undefined ? { contentType } : {}),
     base64: resource.blob,
   };
 }
@@ -1175,11 +1179,11 @@ const fileBudget = () => ({
 type FileBudget = ReturnType<typeof fileBudget>;
 type PrivateFileResult = "confidential result" | "personal connection" | null;
 
-function safeFileName(name: string): string {
+function safeFileName(name: string, fallback = "attachment"): string {
   try {
     return pgSafeText(cleanFileName(pgSafeText(name), ARTIFACT_LIMITS.titleChars));
   } catch {
-    return "attachment";
+    return fallback;
   }
 }
 
