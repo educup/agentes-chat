@@ -472,18 +472,22 @@ describe("the test call", () => {
 
 test("an endpoint-only workspace can route and summarize only after explicit permission and a current structured-output probe", async () => {
   let genuine = false;
+  let taskSignal: AbortSignal | undefined;
   f = await setup({
-    reply: (request) =>
-      request.tools?.some((tool) => tool.name === "report_status")
-        ? request.model.endsWith(":chat")
-          ? { chunks: [], toolUses: [{ name: "another_tool", input: { ok: true } }] }
-          : { chunks: [], toolUses: [{ name: "report_status", input: { ok: true } }] }
-        : request.outputSchema
-          ? {
-              chunks: ['{"ok":true}'],
-              ...(genuine && !request.model.endsWith(":chat") ? { structuredTool: true as const } : {}),
-            }
-          : { chunks: ["The launch is on Friday."] },
+    reply: (request) => {
+      if (request.tools?.some((tool) => tool.name === "report_status")) {
+        const name = request.model.endsWith(":chat") ? "another_tool" : "report_status";
+        return { chunks: [], toolUses: [{ name, input: { ok: true } }] };
+      }
+      if (request.outputSchema) {
+        return {
+          chunks: ['{"ok":true}'],
+          ...(genuine && !request.model.endsWith(":chat") ? { structuredTool: true as const } : {}),
+        };
+      }
+      taskSignal = request.signal;
+      return { chunks: ["The launch is on Friday."] };
+    },
   });
   await f.db.update(schema.providerCredentials).set({ revokedAt: new Date() });
   const { db, gateway, org, owner } = f;
@@ -523,9 +527,10 @@ test("an endpoint-only workspace can route and summarize only after explicit per
   });
   expect(f.provider.calls.at(-1)).toMatchObject({
     apiKey: "gw-key-1234567",
-    request: { model: model("other-tools"), signal: expect.any(AbortSignal) },
+    request: { model: model("other-tools") },
   });
 
+  expect(taskSignal).toBeInstanceOf(AbortSignal);
   await updateEndpointModels(db, owner.id, org.id, key.id, models, false);
   expect(await small()).toBeNull();
   const n = f.provider.calls.length;
