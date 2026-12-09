@@ -301,6 +301,10 @@ describe("computer down", () => {
       hooks: { publicUrl: "https://agentes.test", secret: SECRET },
     };
     for (const agentId of [f.agent.id, shared.id]) {
+      await f.db
+        .insert(schema.channelMembers)
+        .values({ orgId: f.org.id, channelId: f.general.id, agentId })
+        .onConflictDoNothing();
       const routine = await createRoutine(routineDeps, f.owner.id, f.org.id, {
         name: "Runner hook",
         agentId,
