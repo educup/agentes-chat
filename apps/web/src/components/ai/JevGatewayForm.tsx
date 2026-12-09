@@ -45,7 +45,12 @@ export function JevGatewayForm({
       onValueChange={onValueChange}
       disabled={items.length === 0}
       placeholder={t(catalog.isPending ? "common.loading" : "models.search")}
-      labels={{ search: t("models.search"), noResults: t("aiHub.choice.noModel"), list: label }}
+      labels={{
+        search: t("models.search"),
+        searchPlaceholder: t("models.search"),
+        noResults: t("aiHub.choice.noModel"),
+        list: label,
+      }}
     />
   );
   const submit = () => {

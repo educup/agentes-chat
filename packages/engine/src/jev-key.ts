@@ -198,7 +198,7 @@ async function systemOne(target: JevTarget, call: JevCall) {
   const route = VIA[via];
   const base = via === "typesafe" ? (call.baseURL ?? route.url).replace(/\/$/, "") : route.url;
   const auth = { authorization: `Bearer ${apiKey}`, "content-type": "application/json" };
-  let headers = via === "openrouter" ? { ...auth, ...OPENROUTER_HEADERS } : { ...auth, ...call.headers };
+  let headers: HeadersInit = via === "openrouter" ? { ...auth, ...OPENROUTER_HEADERS } : { ...auth, ...call.headers };
   let payload: Record<string, unknown> =
     via === "openrouter" ? { ...call.body, model: openRouterJevModel(call.body.model) } : call.body;
   let chain: string[] = [];
@@ -335,7 +335,11 @@ export async function jevMonth(db: Database, now = new Date()) {
       and(
         or(
           eq(usageRecords.provider, "typesafe"),
-          and(eq(usageRecords.provider, "vercel"), eq(usageRecords.kind, "router")),
+          and(
+            eq(usageRecords.provider, "vercel"),
+            eq(usageRecords.kind, "router"),
+            eq(usageRecords.billedTo, "platform"),
+          ),
         ),
         gte(usageRecords.createdAt, monthStartUtc(now)),
       ),

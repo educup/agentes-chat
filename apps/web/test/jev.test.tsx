@@ -538,7 +538,7 @@ test("the gateway picker saves a model and ordered native fallbacks and edits th
   expect(card().textContent).toContain("1234");
   await click(within(card()).getByRole("button", { name: "Editar" }));
   await pick("Reserva 1", "Apagar");
-  await click(within(card()).getByRole("button", { name: "Salvar", exact: true }), 6);
+  await click(within(card()).getByRole("button", { name: /^Salvar$/ }), 6);
   expect(calls(state, "system.saveJev").at(-1)).toEqual([
     {
       via: "vercel",

@@ -7,7 +7,10 @@ import { ORG_ID, screen } from "../app";
 const meta = {
   title: "Web/AI accounts/Jev",
   parameters: {
-    covers: { route: "/org/$orgId/settings/$section", files: ["components/ai/Jev.tsx"] },
+    covers: {
+      route: "/org/$orgId/settings/$section",
+      files: ["components/ai/Jev.tsx", "components/ai/JevGatewayForm.tsx"],
+    },
   },
 } satisfies Meta;
 export default meta;
@@ -80,7 +83,7 @@ export const GatewaySetup: StoryObj = screen(PATH, {
     gateway: { model: "openai/gpt-6-luna-decisions", fallbacks: ["typesafe-ai/jev-1.14.0", "typesafe-ai/jev"] },
   }),
   play: async () => {
-    await userEvent.click(within(await card()).getByRole("button", { name: "Edit", exact: true }));
+    await userEvent.click(within(await card()).getByRole("button", { name: /^Edit$/ }));
     await body().findByRole("combobox", { name: "Decision model" });
   },
 });

@@ -237,12 +237,15 @@ function JevForm({ view, close }: { view: JevKey; close: () => void }) {
           </Text>
         </GroupedFooter>
       </Locked>
-      <Button variant="primary" disabled={!canSave} loading={save.isPending} onPress={submit}>
-        {t(view.via === "vercel" && gateway ? "common.save" : "settings.saveKey")}
-      </Button>
-      <Button variant="ghost" onPress={close}>
-        {t("common.cancel")}
-      </Button>
+      <Button
+        variant="primary"
+        wide
+        disabled={!canSave}
+        loading={save.isPending}
+        onPress={submit}
+        label={t(view.via === "vercel" && gateway ? "common.save" : "settings.saveKey")}
+      />
+      <Button variant="ghost" onPress={close} label={t("common.cancel")} />
     </>
   );
 }

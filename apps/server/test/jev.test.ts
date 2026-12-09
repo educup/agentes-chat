@@ -182,10 +182,12 @@ test("the month: Jev's calls since the 1st (UTC), every workspace together, and 
       row(beta, "typesafe", new Date()),
       row(acme, "typesafe", new Date(start.getTime() - 3600_000)),
       row(acme, "anthropic", new Date()),
+      { ...row(acme, "vercel", new Date()), model: "openai/gpt-6-luna-decisions" },
+      { ...row(acme, "vercel", new Date()), model: "vercel:openai/gpt-6-luna", billedTo: "org" },
     ]);
   const view = (await (await owner("/api/app/jev")).json()) as { month: { decisions: number; costUsd: number } };
-  expect(view.month.decisions).toBe(2);
-  expect(view.month.costUsd).toBeCloseTo(0.000084, 9);
+  expect(view.month.decisions).toBe(3);
+  expect(view.month.costUsd).toBeCloseTo(0.000126, 9);
 });
 
 test("once the first account deletes itself, its key goes with it and nobody inherits the card", async () => {
