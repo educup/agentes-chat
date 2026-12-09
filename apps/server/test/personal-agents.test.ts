@@ -493,13 +493,6 @@ test("public billing probes return the whole UTC day while the person's own view
     billedTo,
     createdAt: new Date(at(ms)),
   });
-  await t.db
-    .insert(schema.usageRecords)
-    .values([
-      usage(id, noon + 500, 120_000_000, 130),
-      usage(w.agentId, noon + 60_000, 80_000_000, 90),
-      usage(id, noon + dayEnd, 770_000_000, 900, "person"),
-    ]);
   const query = (from: number, to?: number) =>
     new URLSearchParams({
       since: at(from),
@@ -510,12 +503,36 @@ test("public billing probes return the whole UTC day while the person's own view
     expect(response.status).toBe(200);
     return response.json();
   };
+  const orgReport = async (from: number) =>
+    (await read(w.owner, "/usage/report", from)) as {
+      since: string;
+      totalUsd: number;
+      inputTokens: number;
+      outputTokens: number;
+    };
+  // The workspace fixture already incurred small shared model charges during setup.
+  const baseline = await orgReport(0);
+  await t.db
+    .insert(schema.usageRecords)
+    .values([
+      usage(id, noon + 500, 120_000_000, 130),
+      usage(w.agentId, noon + 60_000, 80_000_000, 90),
+      usage(id, noon + dayEnd, 770_000_000, 900, "person"),
+    ]);
 
   const detail = `/usage/people/${personId}`;
   const dayReport = await read(w.owner, detail, 0, dayEnd);
   expect(dayReport).toMatchObject({ since: at(0), until: at(dayEnd), total: 0.2, tokens: 220 });
+  const orgFull = await orgReport(0);
+  expect(orgFull).toMatchObject({
+    since: at(0),
+    inputTokens: baseline.inputTokens + 220,
+    outputTokens: baseline.outputTokens,
+  });
+  expect(orgFull.totalUsd - baseline.totalUsd).toBeCloseTo(0.2, 9);
   for (const offset of [-2000, 0, 2000]) {
     expect(await read(w.owner, detail, noon + offset, noon + offset + 1000)).toEqual(dayReport);
+    expect(await orgReport(noon + offset)).toEqual(orgFull);
     expect(await read(w.owner, "/usage/people", noon + offset, noon + offset + 1000)).toMatchObject({
       since: at(0),
       until: at(dayEnd),
@@ -524,12 +541,6 @@ test("public billing probes return the whole UTC day while the person's own view
     const csv = await w.owner(`/usage/people.csv?${query(noon + offset, noon + offset + 1000)}`);
     expect(await csv.text()).toContain(",0,220,0.2000,0.0000,");
   }
-  expect(await read(w.owner, "/usage/report", noon + 2000)).toMatchObject({
-    since: at(0),
-    totalUsd: 0.2,
-    inputTokens: 220,
-    outputTokens: 0,
-  });
   expect(await read(w.bruno, detail, noon, noon + 1000)).toMatchObject({
     since: at(noon),
     until: at(noon + 1000),
