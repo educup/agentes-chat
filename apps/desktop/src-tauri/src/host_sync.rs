@@ -85,13 +85,8 @@ pub fn sync_now(app: &AppHandle, rotate: &[String]) {
         .args(["host", "--once", "--server", &server, "--token-file"])
         .arg(folder.host_token())
         .arg("--state")
-        .arg(state);
-    if app.config().identifier == crate::servers::EDUCUP_IDENTIFIER {
-        command
-            .env("DO_NOT_TRACK", "1")
-            .env("BUN_ENABLE_CRASH_REPORTING", "0")
-            .env("BUN_CRASH_REPORT_URL", "");
-    }
+        .arg(state)
+        .envs(crate::BUN_CRASH_ENV);
     if let Some(name) = computer_name() {
         command.args(["--name", &name]);
     }

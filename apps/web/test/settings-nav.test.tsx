@@ -162,7 +162,7 @@ describe("finding the settings", () => {
   });
 
   test("a newer server release: who configures the workspace gets its upgrade and one notice, a member neither", async () => {
-    const release = { version: "0.1.19", url: "https://github.com/agentes-chat/agentes-chat/releases/tag/v0.1.19" };
+    const release = { version: "0.1.19", url: "https://github.com/educup/agentes-chat/releases/tag/v0.1.19" };
     const state = seedState({ authConfig: { cloud: false } });
     state.instance = { version: "0.1.18" };
     state.serverRelease = release;
@@ -171,7 +171,7 @@ describe("finding the settings", () => {
     expect(screen().getByRole("link", { name: "Saiu a 0.1.19" }).getAttribute("href")).toBe(release.url);
     const commands = [...document.querySelectorAll(".about-update .machine-command code")].map((c) => c.textContent);
     expect(commands).toEqual([
-      "curl -fsSLO https://raw.githubusercontent.com/agentes-chat/agentes-chat/v0.1.19/docker-compose.yml\ndocker compose pull\ndocker compose up -d",
+      "curl -fsSLO https://raw.githubusercontent.com/educup/agentes-chat/next/docker-compose.yml\ndocker compose pull\ndocker compose up -d",
       "~/.agentes/app/0.1.19/bin/agentes-server service install --data ~/.agentes",
     ]);
     expect(screen().getByText("Saiu o agentes.chat 0.1.19 para este servidor")).toBeTruthy();

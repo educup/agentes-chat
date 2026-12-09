@@ -46,6 +46,8 @@ export function createRelayPushSender(options: {
   fetch?: typeof fetch;
   version?: string;
   timeoutMs?: number;
+  /** Generic alerts for relay users. Live Activities require a direct connection to APNs. */
+  privatePayload?: boolean;
 }): PushSender {
   const http = options.fetch ?? fetch;
   const base = options.url.replace(/\/+$/, "");
@@ -141,7 +143,10 @@ export function createRelayPushSender(options: {
       for (let i = 0; i < sendable.length; i += PUSH_RELAY_BATCH) {
         const at = sendable.slice(i, i + PUSH_RELAY_BATCH);
         const batch = at.map((n) => messages[n] as PushMessage);
-        const payload = (await call("/send", { messages: batch.map(relayMessageOf) })) as { results?: unknown };
+        const outgoing = batch.map((message) =>
+          relayMessageOf(options.privatePayload ? privateMessageOf(message) : message),
+        );
+        const payload = (await call("/send", { messages: outgoing })) as { results?: unknown };
         const got = Array.isArray(payload.results) ? (payload.results as Partial<PushResult>[]) : null;
         if (!got || got.length !== batch.length) {
           throw new PushError("push relay answered with the wrong number of results", true);
@@ -154,6 +159,7 @@ export function createRelayPushSender(options: {
       return results;
     },
     async sendLiveActivity(messages: LiveActivityMessage[]) {
+      if (options.privatePayload) return messages.map((message) => skippedBy(message.to));
       const results = new Array<PushResult>(messages.length);
       const sendable: number[] = [];
       messages.forEach((m, i) => {
@@ -190,6 +196,7 @@ export function createRelayPushSender(options: {
       return results;
     },
     async openLiveActivityChannel(target?: ApnsTarget): Promise<LiveActivityChannelResult> {
+      if (options.privatePayload) return { ok: false, retryable: false, error: "Live Activities require direct APNs" };
       let payload: { ok?: unknown; channel?: unknown; retryable?: unknown; error?: unknown };
       try {
         payload = (await call("/live-activities/channels", target ? { apns: target } : {})) as typeof payload;
@@ -206,6 +213,7 @@ export function createRelayPushSender(options: {
       return { ok: false, retryable: payload.retryable === true, error };
     },
     async closeLiveActivityChannel(channel: string, target?: ApnsTarget): Promise<PushResult> {
+      if (options.privatePayload) return skippedBy(channel);
       if (!APNS_CHANNEL_ID.test(channel))
         return { token: channel, ok: false, unregistered: true, error: "not an APNs channel id" };
       let payload: { result?: unknown };
@@ -239,6 +247,22 @@ export function createRelayPushSender(options: {
       }
       return resultOf(channel, result as Partial<PushResult>);
     },
+  };
+}
+
+/** The app opens Activity on the server named here. The relay doesn't need the workspace, account or deep link. */
+function privateMessageOf(message: PushMessage): PushMessage {
+  const { to, platform, apns, quiet, priority } = message;
+  const server = message.data?.server;
+  return {
+    to,
+    platform,
+    apns,
+    quiet,
+    priority,
+    title: "EducUp Chat",
+    body: "You have a new notification",
+    data: typeof server === "string" ? { server } : {},
   };
 }
 

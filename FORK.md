@@ -83,6 +83,12 @@ The apps register native device tokens. The public agentes.chat relay holds the 
 - [ ] **APNs**. In EducUp's Apple Developer account create an APNs token signing key authorized for `io.educup.chat` and the environments you use. Save the `.p8` contents (or their base64 encoding) in the server's `APNS_KEY`. Set `APNS_KEY_ID`, `APNS_TEAM_ID` and `APNS_APP_IDS=io.educup.chat`. The provisioning profile determines the APNs environment; TestFlight uses production tokens.
 - [ ] **Server**. Store the server credentials in the deployment's AWS Secrets Manager entry and provision them in the server's `.env`. Set `PUSH_SENDER=direct` and keep `PUSH_RELAY_SERVE=off` for this single server. If using a dedicated EducUp relay later, place the APNs/FCM credentials there with `PUSH_RELAY_SERVE=on` and set consuming servers' `PUSH_SENDER=relay` and `PUSH_RELAY_URL=https://<relay-host>/api/push-relay/v1`. Verify receipt on a physical Android and an iPhone running the EducUp build.
 
+## Outbound traffic
+
+The EducUp runtime disables usage reports, product analytics, automatic error reports, external problem-report uploads, upstream feedback and desktop update checks. Problem reports can still be copied locally. Feedback is available when the operator sets `FEEDBACK_EMAIL`. The fork serves its own fonts, scripts and preview image. Link previews are off by default. When enabled with `LINK_PREVIEWS=true`, the server fetches the posted address and serves validated thumbnails from its own origin. Setup uses the fork's Compose file and a locally built setup package. See [SELF_HOSTING.md](SELF_HOSTING.md#educup-fork) for settings that control functional outbound requests.
+
+The default phone relay still delivers generic alerts to installed official apps. Those alerts open Activity on the named server. Direct FCM and APNs still support full notifications with credentials for the corresponding apps. Direct APNs is required for Live Activities on the fork.
+
 ## Database restore drill
 
 Run [`deploy/fork/restore-drill.sh`](deploy/fork/restore-drill.sh) weekly from a trusted Linux operator machine with local Docker, Bash, Git, GNU coreutils, OpenSSL, `age`, `jq`, AWS CLI v2, and `gh` signed in for Actions logs. The AWS `educup` profile needs read access to the encrypted backup bucket and the backup identity in Secrets Manager. Refresh the local fork refs so Git has the deployed commit.

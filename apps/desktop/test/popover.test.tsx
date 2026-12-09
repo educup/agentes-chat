@@ -27,8 +27,8 @@ import { until } from "./until";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-// The menu checks agentes.chat for a desktop update: tests stay off the network, so no release yet. And
-// intersections come by hand (happy-dom reports none), to the observer watching inside a given root.
+// Keep requests local to the fake host. Intersections come by hand (happy-dom reports none), to the
+// observer watching inside a given root.
 const realFetch = globalThis.fetch;
 const realObserver = globalThis.IntersectionObserver;
 const observers: { root: unknown; callback: IntersectionObserverCallback }[] = [];
@@ -184,35 +184,26 @@ test("the middle fades out at the bottom while its end is out of sight, by the l
   }));
 
 describe("the menu's banners say only what matters there", () => {
-  /** A newer version of the app, from the release the menu checks. */
-  async function withUpdate(run: () => Promise<void>) {
+  test("the fork never asks the upstream update feed, with or without agents working here", async () => {
     const before = globalThis.fetch;
-    globalThis.fetch = (async () =>
-      Response.json({
+    const asked: string[] = [];
+    globalThis.fetch = (async (input: Parameters<typeof fetch>[0]) => {
+      asked.push(input instanceof Request ? input.url : String(input));
+      return Response.json({
         version: "9.9.9",
         url: "https://app.agentes.chat/api/desktop/download/9.9.9/agentes_9.9.9_universal.dmg",
-      })) as unknown as typeof fetch;
+      });
+    }) as typeof fetch;
+    const noUpdate = (el: HTMLElement) =>
+      expect(banners(el).map((banner) => banner.title)).not.toContain("Version 9.9.9 is available");
     try {
-      await run();
+      await withMenu(noUpdate);
+      await withMenu(noUpdate, createFakeHost("popover", "cloud"), (el) => el.querySelector(".dk-pop__foot"));
+      expect(asked.filter((url) => url.includes("/api/desktop/latest"))).toEqual([]);
     } finally {
       globalThis.fetch = before;
     }
-  }
-  const update = { title: "Version 9.9.9 is available", line: null, actions: ["See what's new"] };
-
-  test("a new version: its title and See what's new, with or without agents working here", () =>
-    withUpdate(async () => {
-      await withMenu(
-        (el) => expect(banners(el)).toContainEqual(update),
-        createFakeHost("popover", "here"),
-        (el) => el.querySelector(".dk-req") && banners(el).length > 0,
-      );
-      await withMenu(
-        (el) => expect(banners(el)).toEqual([update]),
-        createFakeHost("popover", "cloud"),
-        (el) => banners(el).length > 0,
-      );
-    }));
+  });
 
   test("a saved server whose app API this app no longer speaks, or doesn't yet: the welcome window's words", async () => {
     const tooNew = createFakeHost("popover", "cloud");

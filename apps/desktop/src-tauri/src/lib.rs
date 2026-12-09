@@ -54,6 +54,12 @@ use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_positioner::{Position, WindowExt};
 use tauri_plugin_updater::UpdaterExt;
 
+// Native commands must refuse external reporting and updates even when called directly.
+const FORK_PRIVACY: bool = true;
+// A nonempty override re-enables uploads before Bun checks its telemetry setting.
+const BUN_CRASH_ENV: [(&str, &str); 3] =
+    [("DO_NOT_TRACK", "1"), ("BUN_ENABLE_CRASH_REPORTING", "0"), ("BUN_CRASH_REPORT_URL", "")];
+
 use runners::{RunnerInfo, Runners};
 
 /// The app's windows besides the main one (the notch is its own, `notch.rs`): only the menu bar's popover. Everything
@@ -610,7 +616,7 @@ const UPDATE_PROGRESS_EVENT: &str = "update://progress";
 /// Err "cancelled": Cancel dropped the check or the download.
 #[tauri::command]
 async fn update_install(app: AppHandle) -> Result<bool, String> {
-    if app.config().identifier == servers::EDUCUP_IDENTIFIER {
+    if FORK_PRIVACY || app.config().identifier == servers::EDUCUP_IDENTIFIER {
         return Ok(false);
     }
     // Windows runs the installer and ends the app at once, and the installer can't replace the files of a
@@ -988,7 +994,7 @@ pub fn run() {
         let _ = webview.reload();
     });
     let context = tauri::generate_context!();
-    let builder = if context.config().identifier == servers::EDUCUP_IDENTIFIER {
+    let builder = if FORK_PRIVACY || context.config().identifier == servers::EDUCUP_IDENTIFIER {
         builder
     } else {
         builder.plugin(tauri_plugin_updater::Builder::new().build())

@@ -20,6 +20,7 @@ import {
   telemetryState,
 } from "@agenteschat/engine";
 import { clientVitals } from "./client-vitals";
+import { FORK_PRIVACY } from "./fork-privacy";
 import type { Logger } from "./logger";
 import { version } from "./version";
 
@@ -68,6 +69,8 @@ const REAL_TIMERS: Timers = {
 export interface TelemetryDeps {
   db: Database;
   config: Config;
+  /** Keep local host sampling available even when the installation cannot send reports. */
+  allowReports?: boolean;
   log: Logger;
   fetch?: typeof fetch;
   timers?: Timers;
@@ -107,7 +110,7 @@ export function startTelemetry(deps: TelemetryDeps) {
 
   const cloud = isAgentesCloud(config.PUBLIC_URL);
   // A development server is nobody's installation.
-  const sends = (cloud || config.TELEMETRY === "on") && config.NODE_ENV === "production";
+  const sends = (deps.allowReports ?? true) && (cloud || config.TELEMETRY === "on") && config.NODE_ENV === "production";
 
   /**
    * The apps' day so far, into the row the report reads, when it changed. None where the report can't go: no day
@@ -210,12 +213,14 @@ export async function printTelemetry(
   out.write(`${JSON.stringify(report, null, 2)}\n`);
   const on = `On: sent once a day to ${config.TELEMETRY_URL}.`;
   err.write(
-    isAgentesCloud(config.PUBLIC_URL)
-      ? `${on}\n`
-      : telemetrySends(config, state.enabled)
-        ? `${on} TELEMETRY=off in .env turns it off.\n`
-        : config.TELEMETRY === "off"
-          ? "Off (TELEMETRY=off): nothing is sent.\n"
-          : "Off (turned off in Settings): nothing is sent.\n",
+    FORK_PRIVACY
+      ? "Usage reporting is disabled in the EducUp fork. This report stays local.\n"
+      : isAgentesCloud(config.PUBLIC_URL)
+        ? `${on}\n`
+        : telemetrySends(config, state.enabled)
+          ? `${on} TELEMETRY=off in .env turns it off.\n`
+          : config.TELEMETRY === "off"
+            ? "Off (TELEMETRY=off): nothing is sent.\n"
+            : "Off (turned off in Settings): nothing is sent.\n",
   );
 }

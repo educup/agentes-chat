@@ -117,6 +117,7 @@ export const LEGACY_REDIRECTS = [
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
+  updates: { enabled: false },
   name: variant === "production" ? "agentes" : `agentes ${variant}`,
   slug: "agentes",
   scheme: "agenteschat",

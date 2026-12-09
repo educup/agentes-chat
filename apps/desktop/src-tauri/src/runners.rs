@@ -251,6 +251,7 @@ impl Runners {
                 .shell()
                 .sidecar(SIDECAR)
                 .map_err(|e| e.to_string())?
+                .envs(crate::BUN_CRASH_ENV)
                 .args(["app", "--home", dir.as_str()]);
             let (mut rx, child) = command.spawn().map_err(|e| e.to_string())?;
             runner.generation += 1;

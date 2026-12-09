@@ -16,7 +16,10 @@ const FORMATS = new Set(["png", "jpeg", "webp", "gif", "bmp"]);
  * (its first frame), BMP or ICO (its best picture). Null for anything else, an SVG included. `side` is the shorter side
  * it came with.
  */
-export async function siteIconPicture(file: Uint8Array): Promise<{ image: Uint8Array; side: number } | null> {
+export async function siteIconPicture(
+  file: Uint8Array,
+  output = { side: SITE_ICON_SIDE, bytes: SITE_ICON_MAX_BYTES },
+): Promise<{ image: Uint8Array; side: number } | null> {
   try {
     const source = isIco(file) ? icoPicture(file) : file;
     if (!source) return null;
@@ -24,10 +27,10 @@ export async function siteIconPicture(file: Uint8Array): Promise<{ image: Uint8A
     const { format, width, height } = await picture.metadata();
     const side = Math.min(width, height);
     if (!FORMATS.has(format) || side < MIN_SIDE) return null;
-    const small = picture.resize(SITE_ICON_SIDE, SITE_ICON_SIDE, { fit: "inside", withoutEnlargement: true });
+    const small = picture.resize(output.side, output.side, { fit: "inside", withoutEnlargement: true });
     const exact = await small.webp({ lossless: true }).bytes();
-    const image = exact.byteLength <= SITE_ICON_MAX_BYTES / 2 ? exact : await small.webp({ quality: 85 }).bytes();
-    return image.byteLength <= SITE_ICON_MAX_BYTES ? { image, side } : null;
+    const image = exact.byteLength <= output.bytes / 2 ? exact : await small.webp({ quality: 85 }).bytes();
+    return image.byteLength <= output.bytes ? { image, side } : null;
   } catch {
     // Not a picture after all, a broken one, or too many pixels.
     return null;

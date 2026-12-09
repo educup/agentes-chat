@@ -149,6 +149,17 @@ function AgentBody({
  * `expression`). Unframed (`xs`, `xl`), the agent stands on its own. At work (`thinking`, `writing`) it wears its aura
  * behind it, the one sign of an agent at work everywhere.
  */
+/** Profile images from a sign-in provider stay off the reader's network. */
+function localAvatar(src: string): boolean {
+  if (/^(data:image\/|blob:)/i.test(src)) return true;
+  try {
+    const origin = globalThis.location?.origin ?? "https://app.example";
+    return new URL(src, origin).origin === origin;
+  } catch {
+    return false;
+  }
+}
+
 export function Avatar({
   kind = "person",
   name,
@@ -181,8 +192,9 @@ export function Avatar({
   const agent = kind === "agent";
   const mood: AgentState = state ?? (running ? "thinking" : "idle");
   const working = agent && (mood === "thinking" || mood === "writing");
+  const photo = imageUrl && localAvatar(imageUrl) ? imageUrl : null;
   // A photo that is a drawn portrait (ADR 0166) is drawn here from its recipe, crisp at this size.
-  const portrait = !agent && imageUrl && canDrawPortraits() ? recipeOfUrl(imageUrl) : null;
+  const portrait = !agent && photo && canDrawPortraits() ? recipeOfUrl(photo) : null;
   const letters = initials ?? initialsOf(name);
   return (
     <span
@@ -220,8 +232,8 @@ export function Avatar({
         />
       ) : portrait ? (
         <PersonPortrait recipe={portrait} />
-      ) : imageUrl ? (
-        <img src={imageUrl} alt="" />
+      ) : photo ? (
+        <img src={photo} alt="" />
       ) : (
         // One letter in a stack: a second one was cut by the face over the tile's end.
         <span className="ac-avatar__initials">{stacked ? firstLetter(letters) : letters}</span>

@@ -215,6 +215,8 @@ export interface JobDeps extends RunExecutorDeps {
   feedbackBlobs?: BlobStore;
   /** How a feedback reaches the agentes.chat team's inbox (ADR 0160 §13); the network's own by default. */
   feedbackFetch?: typeof fetch;
+  /** False also stops inbox jobs queued before feedback relay was disabled. */
+  feedbackRelay?: boolean;
   /** Where emails get their pictures (`emailArtFor`); absent: from each link's own server. */
   emailArt?: EmailArt;
   /** Push to the phone app (job `push.send`); absent = push off. */
@@ -1195,6 +1197,7 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
     },
     [FEEDBACK_JOB]: async (job) => {
       if (isFeedbackRelay((job.payload.feedback as Feedback | undefined)?.to)) {
+        if (deps.feedbackRelay === false) throw new PermanentJobError("feedback relay is disabled");
         await relayQueuedFeedback(deps.feedbackFetch ?? fetch, job.payload, deps.feedbackBlobs);
         return;
       }

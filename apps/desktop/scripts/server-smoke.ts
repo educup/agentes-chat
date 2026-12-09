@@ -53,7 +53,12 @@ export function serverLog(data: string): string {
  * 3 minutes.
  */
 export async function startServer(runner: string, native: string, data: string) {
-  const env: Record<string, string> = { BUN_BE_BUN: "1" };
+  const env: Record<string, string> = {
+    BUN_BE_BUN: "1",
+    DO_NOT_TRACK: "1",
+    BUN_ENABLE_CRASH_REPORTING: "0",
+    BUN_CRASH_REPORT_URL: "",
+  };
   for (const key of KEPT) {
     const value = process.env[key];
     if (value !== undefined) env[key] = value;

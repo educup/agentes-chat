@@ -97,7 +97,7 @@ function UpdateCard({ release }: { release: ServerRelease }) {
       <div className="about-update">
         <div className="about-update__way">
           <h3 className="about-update__name">{t("settings.about.update.docker")}</h3>
-          <CommandBlock command={dockerUpgrade(release.version)} />
+          <CommandBlock command={dockerUpgrade()} />
         </div>
         <div className="about-update__way">
           <h3 className="about-update__name">{t("settings.about.update.native")}</h3>

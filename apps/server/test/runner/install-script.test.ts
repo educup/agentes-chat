@@ -1128,7 +1128,7 @@ test("service files: systemd unit, launchd plist and the Windows task command", 
     home: "C:\\Users\\me\\.agentes-runner",
   });
   expect(win.install).toBe(
-    'schtasks /Create /TN agentes-runner /SC ONLOGON /RL LIMITED /F /TR "\\"C:\\Program Files\\nodejs\\node.exe\\" \\"C:\\Users\\me\\.agentes-runner\\agentes-runner.mjs\\" start"',
+    'schtasks /Create /TN agentes-runner /SC ONLOGON /RL LIMITED /F /TR "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \\"C:\\Users\\me\\.agentes-runner\\bin\\agentes-runner-start.ps1\\""',
   );
 });
 
