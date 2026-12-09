@@ -122,13 +122,7 @@ export function mailRoutes(deps: AppDeps, log: Logger) {
   const { db, config, adapters } = deps;
   const app = createAppRouter(deps);
   app.use("/organizations/*", requireSession(deps.auth));
-  const mailDeps: MailDeps = {
-    db,
-    keyWrappers: [adapters.keyWrapper, ...adapters.legacyKeyWrappers],
-    mail: adapters.mail,
-    publicUrl: config.PUBLIC_URL,
-    resolveHost: deps.extras?.resolveHost,
-  };
+  const mailDeps = mailDepsOf(deps);
 
   app.openapi(
     createRoute({
@@ -432,4 +426,15 @@ export function mailRoutes(deps: AppDeps, log: Logger) {
   );
 
   return app;
+}
+
+/** What connecting and changing mailboxes needs from the server: its routes' and the MCP tools' (`connect`). */
+export function mailDepsOf(deps: AppDeps): MailDeps {
+  return {
+    db: deps.db,
+    keyWrappers: [deps.adapters.keyWrapper, ...deps.adapters.legacyKeyWrappers],
+    mail: deps.adapters.mail,
+    publicUrl: deps.config.PUBLIC_URL,
+    resolveHost: deps.extras?.resolveHost,
+  };
 }

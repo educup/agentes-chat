@@ -5,23 +5,23 @@ import {
   type RunConsultation,
   useConsultationConversation,
   useConsultations,
+  type WorkView,
 } from "@agenteschat/client";
 import {
-  asExchanges,
   type ConsultLineState,
-  type ConsultNoticeFold,
   type ConsultPairItem,
+  type ConsultPlaces,
   consultAskedKey,
   consultBlocksNearEnd,
   consultLineKey,
   consultLineState,
-  consultNoticeFolds,
   consultPair,
   consultReasonText,
+  consultRows,
   groupsByRun,
   openableConsultation,
   pairItemOf,
-  relayedAnswers,
+  placeConsults,
 } from "@agenteschat/client/lib/consult-group";
 import { withoutRelayLine } from "@agenteschat/client/lib/consultations";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
@@ -41,13 +41,12 @@ import { askOf, usePendingAsks } from "@/components/RequestCard";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useChannelEvents } from "@/realtime/context";
 
-export interface ConsultGroups {
-  /** By the run whose reply draws the row: an exchange's first asking run (`asExchanges`). */
+/** With each question's one row here (`ConsultPlaces`): the pair rows leave out what draws elsewhere. */
+export interface ConsultGroups extends ConsultPlaces {
+  /** By the run that asked, whose reply draws the row. */
   byRun: Map<string, RunConsultation[]>;
   /** Every question the list has: a reply's `meta.consulted` adds only those it doesn't. */
   listed: ReadonlySet<string>;
-  /** How each answer's notice draws: hidden under a reply close by, one line to a reply farther up, its card. */
-  folds: ReadonlyMap<string, ConsultNoticeFold>;
   /** Runs whose reply shows their questions near the end: the working line doesn't say them again. */
   nearEnd: ReadonlySet<string>;
   /** Runs at work: their questions wait for their reply (a message they already posted leaves them to it). */
@@ -56,20 +55,18 @@ export interface ConsultGroups {
   open: string | null;
   /** By the consulted agent's run: the question it answers, so its cards here say whom it helps. */
   helping: ReadonlyMap<string, RunConsultation>;
-  /** The consulted agents' messages here: no row of their own (a talk line in place of one, or nothing). */
-  relayed: ReadonlySet<string>;
-  /** By a consulted agent's message no asker's message quotes: the question whose pair row takes its place. */
-  standIns: ReadonlyMap<string, RunConsultation>;
 }
 
 const EMPTY: ConsultGroups = {
   byRun: new Map(),
   listed: new Set(),
-  folds: new Map(),
   nearEnd: new Set(),
   live: new Set(),
   open: null,
   helping: new Map(),
+  works: new Map(),
+  elsewhere: new Set(),
+  folds: new Map(),
   relayed: new Set(),
   standIns: new Map(),
 };
@@ -77,6 +74,9 @@ const ConsultGroupsContext = createContext<ConsultGroups>(EMPTY);
 export const ConsultGroupsProvider = ConsultGroupsContext.Provider;
 /** The question open in its dialog over the conversation, if any (a card or a line that opens it shows pressed). */
 export const useOpenConsultation = () => useContext(ConsultGroupsContext).open;
+const NO_WORKS: readonly WorkView[] = [];
+/** The works this message's run handed over that draw their lines under it: the run's last message here. */
+export const useHandedWorks = (messageId: string) => useContext(ConsultGroupsContext).works.get(messageId) ?? NO_WORKS;
 
 const RELOAD_ON = new Set(["agent.consulting", "agent.consulted", "agent.consultation"]);
 
@@ -109,25 +109,21 @@ export function useConsultGroups(
     return out;
   }, [list.data]);
   return useMemo(() => {
-    const all = asExchanges(list.data ?? []);
+    const all = list.data ?? [];
     // A reply's `meta.consulted` row still shows pressed while its question is open beside the conversation.
-    if (all.length === 0) return open === null && live.size === 0 ? EMPTY : { ...EMPTY, live, open };
+    if (all.length === 0 && !rows.some((r) => r.handedWorks?.length))
+      return open === null && live.size === 0 ? EMPTY : { ...EMPTY, live, open };
     return {
       byRun: groupsByRun(all),
       listed: new Set(all.map((c) => c.id)),
-      folds: consultNoticeFolds(rows, all, live),
       nearEnd: new Set([...consultBlocksNearEnd(rows, all)].filter((runId) => !live.has(runId))),
       live,
       open,
       helping,
-      // From the list as the server sends it (latest first), not the exchanges: each consulted run's own question.
-      ...withoutRelays(relayedAnswers(rows, list.data ?? [])),
+      ...placeConsults(rows, all, live),
     };
   }, [list.data, rows, live, open, helping]);
 }
-
-/** The asker's reply needs no quote of the answer: the talk line before it opens the conversation. */
-const withoutRelays = ({ relayed, standIns }: ReturnType<typeof relayedAnswers<Message>>) => ({ relayed, standIns });
 
 /** A question's state in words, in the dialog and in place ("A Iris espera uma aprovação"). */
 export const consultLineLabel = (
@@ -143,22 +139,21 @@ const NO_ITEMS: ConsultPairItem[] = [];
  * The questions a reply's pair row stands for: its run's (`runId`, null: none) and those its `meta.consulted` names
  * that the list doesn't have. `saved`: a saved message; one its run posted while it still works shows none, they wait
  * for the run's reply (the working line says them meanwhile).
- * `reached`: hand-offs the message's reach lines show (`reachHandoffs`), left out here.
+ * Those drawn elsewhere here (`ConsultPlaces.elsewhere`) are left out.
  */
 export function useReplyConsults(
   runId: string | null | undefined,
   consulted: readonly MessageConsultation[],
   saved: boolean,
-  reached: ReadonlySet<string>,
 ): ConsultPairItem[] {
   const groups = useContext(ConsultGroupsContext);
   return useMemo(() => {
     if (saved && runId && groups.live.has(runId)) return NO_ITEMS;
-    const all = (runId && groups.byRun.get(runId)) || NO_ITEMS;
-    const run = reached.size === 0 ? all : all.filter((c) => !reached.has(c.id));
+    const run = (runId && groups.byRun.get(runId)) || NO_ITEMS;
     const extra = consulted.filter((c) => !groups.listed.has(c.consultationId)).map(pairItemOf);
-    return extra.length === 0 ? run : [...run, ...extra];
-  }, [groups.byRun, groups.listed, groups.live, runId, consulted, saved, reached]);
+    const all = extra.length === 0 ? run : [...run, ...extra];
+    return all.some((c) => groups.elsewhere.has(c.id)) ? all.filter((c) => !groups.elsewhere.has(c.id)) : all;
+  }, [groups.byRun, groups.listed, groups.live, groups.elsewhere, runId, consulted, saved]);
 }
 
 /**
@@ -178,15 +173,14 @@ export function useConsultById(channelId: string, id: string | undefined): RunCo
  * (`AgentTalkLine`): "Theo ⇄ Atlas", with a state word only while it isn't done. Right before the reply of the run
  * that asked, for an answer whose reply is farther up or not here, for another agent's request in a DM (`handed`), for
  * a hand-off by direct message on a reach line, and for talk rows folded together (`askers`: each row's asker). A click
- * opens the two agents' conversation in a dialog; an old question with no id of its own opens under the line.
+ * opens what the two agents said for it in a dialog; an old question with no id of its own opens under the line. A
+ * second question to the same agent is a line of its own (`consultRows`).
  */
-export function ConsultPairRow({
-  askerId,
-  askers,
-  items,
-  handed = false,
-  messageId,
-}: {
+export function ConsultPairRow({ items, ...row }: PairRowProps) {
+  return consultRows(items).map((own) => <PairRow key={own[0]?.id} {...row} items={own} />);
+}
+
+interface PairRowProps {
   askerId: string;
   /** Talk rows folded into this one line, asked by several agents: each item names its own asker (`agentId`). */
   askers?: readonly string[];
@@ -194,7 +188,9 @@ export function ConsultPairRow({
   /** Another agent's request in the DM of the agent it went to: no state word until it ends (its working line says it). */
   handed?: boolean;
   messageId?: string;
-}) {
+}
+
+function PairRow({ askerId, askers, items, handed = false, messageId }: PairRowProps) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
@@ -263,7 +259,6 @@ function ConsultInPlace({
   const { t } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
-  // In an exchange the other agent may be the one who asked this part.
   const askedBy = c.agentId ?? askerId;
   const from = agentGrammar(dir.agentById.get(askedBy)?.name ?? t("channel.unknownAgent"));
   const to = agentGrammar(dir.agentById.get(c.consultedAgentId)?.name ?? t("channel.unknownAgent"));

@@ -426,9 +426,12 @@ test("the safety net: a slow tool past the time moves the run by itself, and the
   expect(work).toMatchObject({ how: "auto", status: "done" });
   const anchor = (await messages()).find((m) => m.id === work?.anchorMessageId);
   expect(anchor?.meta).toMatchObject({ longWork: { id: work?.id, auto: true }, bodyCode: "work_auto_moved" });
-  // The brain's next call hears it (the cheap model's call naming the work comes between).
+  // The brain's next call hears it, and is asked to say what it does in its first update and to name the work (no
+  // model named it here).
   const heard = f.provider.calls.slice(1).map((c) => JSON.stringify(c.request.messages));
-  expect(heard.some((m) => m.includes("This is now background work"))).toBe(true);
+  const note = heard.find((m) => m.includes("the server moved it to the background"));
+  expect(note).toContain(`post one line with ${POST_UPDATE_TOOL}`);
+  expect(note).toContain("`title`");
   const report = (await messages()).find((m) => m.meta.workEnd);
   expect(report?.body).toBe("Build pronto.");
   expect(report?.threadId).toBeNull();
@@ -876,9 +879,9 @@ test("the sweep closes a work whose run is gone without stopping at it", async (
 
 test("an automatic move is named by the cheap model in the conversation's words, never the ask's raw text", async () => {
   const named = "Permissões no Play Console";
-  const assessing = (req: ModelRequest) => systemText(req.system).startsWith("You read a conversation thread");
+  const assessing = (req: ModelRequest) => systemText(req.system).startsWith("You read a conversation from");
   f = await setup({
-    reply: (req) => ({ chunks: [assessing(req) ? JSON.stringify({ title: named, resolved: false }) : "ok"] }),
+    reply: (req) => ({ chunks: [assessing(req) ? JSON.stringify({ title: named, say: "" }) : "ok"] }),
   });
   const root = await ask("@dev a versão 8 precisa do SHA-256 da Assinatura de apps");
   await f.db.update(schema.agentRuns).set({ status: "done" });
@@ -896,11 +899,84 @@ test("an automatic move is named by the cheap model in the conversation's words,
   expect(JSON.stringify(view)).not.toContain("qual permissao");
 });
 
-test("a top-level ask is named with the messages just before it, and the call is recorded with its agent", async () => {
-  const assessing = (req: ModelRequest) => systemText(req.system).startsWith("You read a conversation thread");
+test("an automatic move says what the agent works on, in the cheap model's words from the same call", async () => {
+  const assessing = (req: ModelRequest) => systemText(req.system).startsWith("You read a conversation from");
+  const say = "Sigo em segundo plano com a migração dos pedidos e aviso aqui.";
   f = await setup({
     reply: (req) => ({
-      chunks: [assessing(req) ? JSON.stringify({ title: "Release 8 na loja", resolved: false }) : "ok"],
+      chunks: [assessing(req) ? JSON.stringify({ title: "Migração dos pedidos", say: `**${say}**` }) : "ok"],
+    }),
+  });
+  const run = await working("@dev migra os pedidos antigos para a tabela nova");
+  const out = await moveToBackground({ ...deps(), context: f.context }, run.id, { how: "auto", title: "" });
+  expect(out?.work.title).toBe("Migração dos pedidos");
+  // The model's line is the anchor (plain text), with no server code for the apps to word over it.
+  expect(out?.anchor.body).toBe(say);
+  expect(out?.anchor.meta).toMatchObject({ longWork: { id: out?.work.id, auto: true } });
+  expect(out?.anchor.meta.bodyCode).toBeUndefined();
+  // One call for both, and it knows which message the run answers.
+  const calls = f.provider.calls.filter((c) => assessing(c.request));
+  expect(calls).toHaveLength(1);
+  expect(JSON.stringify(calls[0]?.request.messages)).toMatch(/\[the ask\] \[ana\]: [^"]*migra os pedidos/);
+});
+
+test("an automatic move the cheap model can't word keeps the server's line, with no time in it", async () => {
+  const assessing = (req: ModelRequest) => systemText(req.system).startsWith("You read a conversation from");
+  f = await setup({
+    reply: (req) => ({ chunks: [assessing(req) ? JSON.stringify({ title: "Build do app", say: " " }) : "ok"] }),
+  });
+  const run = await working("@dev builda o app");
+  const out = await moveToBackground({ ...deps(), context: f.context }, run.id, { how: "auto", title: "" });
+  expect(out?.work.title).toBe("Build do app");
+  expect(out?.anchor.meta).toMatchObject({ bodyCode: "work_auto_moved" });
+  expect(out?.anchor.body).not.toMatch(/\d/);
+  // A person's thread title names the work, and the model still words the line.
+  const root = await ask("deploy da versão 8");
+  await f.db
+    .insert(schema.threads)
+    .values({ orgId: f.org.id, channelId: f.general.id, rootMessageId: root.id, title: "Versão 8" })
+    .onConflictDoUpdate({
+      target: [schema.threads.orgId, schema.threads.rootMessageId],
+      set: { title: "Versão 8", titleAuto: false },
+    });
+  await f.db.update(schema.agentRuns).set({ status: "done" });
+  const inThread = await working("@dev pode subir?", root.id);
+  const titled = await moveToBackground({ ...deps(), context: f.context }, inThread.id, { how: "auto", title: "" });
+  expect(titled?.work.title).toBe("Versão 8");
+  expect(f.provider.calls.filter((c) => assessing(c.request))).toHaveLength(2);
+});
+
+test("post_update names a work nothing could name, and its own thread; a named work keeps its title", async () => {
+  f = await setup();
+  const run = await working("@dev confere o build");
+  const auto = await moveToBackground(deps(), run.id, { how: "auto", title: "" });
+  expect(auto?.work.title).toBe("");
+  const out = await postWorkUpdate(deps(), run.id, { text: "Rodando os testes do app.", title: "Build do app" });
+  expect(out.ok).toBe(true);
+  const [work] = await f.db
+    .select()
+    .from(schema.agentWorks)
+    .where(eq(schema.agentWorks.id, auto?.work.id as string));
+  expect(work).toMatchObject({ title: "Build do app", lastUpdateText: "Rodando os testes do app." });
+  const [thread] = await f.db
+    .select()
+    .from(schema.threads)
+    .where(eq(schema.threads.rootMessageId, auto?.anchor.id as string));
+  expect(thread).toMatchObject({ title: "Build do app", titleAuto: false });
+
+  const other = await working("@dev outra coisa");
+  const named = await moved(other, { title: "Relatório de churn" });
+  const later = new Date(Date.now() + WORK_LIMITS.minGapMs + 60_000);
+  await postWorkUpdate(deps(), other.id, { text: "Metade feita.", title: "Outro nome" }, later);
+  const [kept] = await f.db.select().from(schema.agentWorks).where(eq(schema.agentWorks.id, named.work.id));
+  expect(kept?.title).toBe("Relatório de churn");
+});
+
+test("a top-level ask is named with the messages just before it, and the call is recorded with its agent", async () => {
+  const assessing = (req: ModelRequest) => systemText(req.system).startsWith("You read a conversation from");
+  f = await setup({
+    reply: (req) => ({
+      chunks: [assessing(req) ? JSON.stringify({ title: "Release 8 na loja", say: "" }) : "ok"],
     }),
   });
   await ask("a versão 8 precisa sair na loja hoje");
@@ -916,9 +992,9 @@ test("a top-level ask is named with the messages just before it, and the call is
 
 test("a work the cheap model can't name has no title, and gets its card only once named", async () => {
   let named = "";
-  const assessing = (req: ModelRequest) => systemText(req.system).startsWith("You read a conversation thread");
+  const assessing = (req: ModelRequest) => systemText(req.system).startsWith("You read a conversation from");
   f = await setup({
-    reply: (req) => ({ chunks: [assessing(req) ? JSON.stringify({ title: named, resolved: false }) : "ok"] }),
+    reply: (req) => ({ chunks: [assessing(req) ? JSON.stringify({ title: named, say: "" }) : "ok"] }),
   });
   const other = await working("@dev Boa noite, pessoal! https://media.giphy.com/media/y/giphy.gif");
   const unnamed = await moveToBackground({ ...deps(), context: f.context }, other.id, { how: "auto", title: "" });

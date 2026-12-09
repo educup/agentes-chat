@@ -510,6 +510,20 @@ export function steerWords(steer: SteerState, receipt: MessageReceipt | undefine
   return steer.state === "waiting" && computer ? "computer" : steer.state;
 }
 
+/**
+ * Whether a failed run's failure is said on the line under the person's message it answers: that message's receipt
+ * follows this run for its agent, and the agent is the only one that failed there (the line names it and says why).
+ * The run's own row then says nothing of it.
+ */
+export function failureSaidUnder(state: ReceiptsState, run: { runId: string; agentId: string }): boolean {
+  for (const receipt of Object.values(state)) {
+    if (receipt.byAgent || receipt.runOf?.[run.agentId] !== run.runId) continue;
+    const status = receiptView(receipt).status;
+    return status?.kind === "failed" && status.agents.length === 1 && status.agents[0] === run.agentId;
+  }
+  return false;
+}
+
 export function receiptView(receipt: MessageReceipt | undefined): ReceiptView {
   if (receipt?.picking && !receipt.routed)
     return { seen: [], status: null, done: false, referenced: [], picking: true };

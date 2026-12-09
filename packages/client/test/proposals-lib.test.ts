@@ -216,6 +216,9 @@ describe("a card of proposals", () => {
       "scopes.browser_use.label=Use a browser",
     );
     expect(appLabel(t, { id: "connector:c1", label: "Linear", on: true })).toBe("Linear");
+    expect(appLabel(t, { id: "connector:c1", label: "Linear", on: true, level: "read" })).toBe(
+      "Linear · access.level.read",
+    );
   });
 
   test("the head: what one row changes, how many agents several change, or one agent's changes", () => {
