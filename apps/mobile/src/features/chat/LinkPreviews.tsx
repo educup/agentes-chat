@@ -1,5 +1,5 @@
 import { useLinkPreview } from "@agenteschat/client";
-import { previewLinks } from "@agenteschat/client/lib/preview-links";
+import { previewLinks, previewThumbnailPath } from "@agenteschat/client/lib/preview-links";
 import { siteName } from "@agenteschat/client/lib/sites";
 import { Image } from "expo-image";
 import { useMemo, useState } from "react";
@@ -9,6 +9,7 @@ import { useOrgIdMaybe } from "@/providers/org";
 import { MESSAGE_CARD_X, PressScale, RADIUS, Text } from "@/ui";
 import { openLink } from "../links/open-link";
 import { useColors } from "../shared/hooks";
+import { usePersonPhoto } from "../shared/photo";
 import { SiteIcon } from "../shared/SiteIcon";
 import { useMessageCardFrame } from "./look";
 
@@ -55,9 +56,10 @@ function LinkPreviewCard({ href, messageId, align }: { href: string; messageId: 
   // Keyed by the picture it failed for: a card whose page changed its picture tries again.
   const [broken, setBroken] = useState<string | null>(null);
   const host = hostOf(href);
+  const photo = usePersonPhoto(previewThumbnailPath(preview?.image));
   if (!preview?.title || !host) return null;
   const site = preview.siteName || siteName(host);
-  const image = preview.image && preview.image !== broken ? preview.image : null;
+  const image = photo && photo.uri !== broken ? photo : null;
   return (
     <PressScale
       haptic={false}
@@ -87,11 +89,11 @@ function LinkPreviewCard({ href, messageId, align }: { href: string; messageId: 
       </View>
       {image ? (
         <Image
-          source={{ uri: image }}
-          cachePolicy="memory-disk"
+          source={image}
+          cachePolicy="none"
           contentFit="cover"
-          recyclingKey={image}
-          onError={() => setBroken(image)}
+          recyclingKey={image.uri}
+          onError={() => setBroken(image.uri)}
           style={[styles.thumb, { backgroundColor: c.sunken }]}
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"

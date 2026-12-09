@@ -1,14 +1,17 @@
 import { writtenUrls } from "@agenteschat/adapters";
 import { and, type Database, desc, eq, inArray, isNull, or, type SQL, schema, sql } from "@agenteschat/db";
-import { readableChannelIds } from "./channels";
+import { requireChannelAccess } from "./channels";
 import { isConfidential } from "./confidential";
+import { personalDmSql } from "./dms";
+import { ForbiddenError, NotFoundError } from "./errors";
 import { linkPreviewKey } from "./link-previews";
 import { ownTyped } from "./message-origin";
 import { postedBySql } from "./message-place";
 import { getMessage, type Message } from "./messages";
+import { personalAgentOwners, privateAgentFor, requirePersonalCardRead } from "./personal-agents/activity";
 import { WEB_FETCH_TOOL, WEB_SEARCH_TOOL } from "./web-tools";
 
-const { agentRunSteps, messages } = schema;
+const { agentRunSteps, channels, messages } = schema;
 
 /** Messages before an agent's where a person may have written its link: its thread's, the channel's top-level ones. */
 const THREAD_LIMIT = 200;
@@ -43,9 +46,21 @@ export async function mayPreviewLink(
   const key = linkPreviewKey(url);
   if (!key) return false;
   const m = await getMessage(db, orgId, messageId);
-  if (!m || m.deletedAt || !m.body.includes(url)) return false;
-  if (!(await readableChannelIds(db, orgId, userId, [m.channelId])).has(m.channelId)) return false;
-  return typedWords(m).includes(url) || (await runReached(db, m, key)) || (await typedBefore(db, m, key));
+  const includes = (body: string) => writtenUrls(body).some((href) => linkPreviewKey(href) === key);
+  if (!m || m.deletedAt || !includes(m.body)) return false;
+  try {
+    await requireChannelAccess(db, userId, orgId, m.channelId);
+    await requirePersonalCardRead(db, orgId, m, userId);
+  } catch (error) {
+    if (error instanceof ForbiddenError || error instanceof NotFoundError) return false;
+    throw error;
+  }
+  if (includes(typedWords(m))) return true;
+  if (m.authorAgentId && m.agentRunId) {
+    const owners = await personalAgentOwners(db, orgId, [m.authorAgentId]);
+    if (!privateAgentFor(owners, m.authorAgentId, userId) && (await runReached(db, m, key))) return true;
+  }
+  return typedBefore(db, m, key);
 }
 
 /** The most links of one message whose sites are named (`messageSites`). */
@@ -59,6 +74,12 @@ const SITES_PER_MESSAGE = 50;
 export async function messageSites(db: Database, orgId: string, messageId: string): Promise<string[]> {
   const m = await getMessage(db, orgId, messageId);
   if (!m || m.deletedAt || isConfidential(m.meta)) return [];
+  if (m.authorAgentId && (await personalAgentOwners(db, orgId, [m.authorAgentId])).has(m.authorAgentId)) return [];
+  const [personalDm] = await db
+    .select({ id: channels.id })
+    .from(channels)
+    .where(and(eq(channels.id, m.channelId), eq(channels.orgId, orgId), personalDmSql));
+  if (personalDm) return [];
   const keys = new Set(writtenUrls(typedWords(m)).flatMap((u) => linkPreviewKey(u) ?? []));
   const written = new Set(writtenUrls(m.body).flatMap((u) => linkPreviewKey(u) ?? []));
   if (m.authorType === "agent" && (written.size > 0 || m.meta.browser)) {

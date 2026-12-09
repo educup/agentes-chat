@@ -99,7 +99,7 @@ describe("Configurações do workspace", () => {
       seedState({ telemetry: { enabled: true, envOff: false, report: { report: 1, people: { total: 3 } } } }),
     );
     const card = screen().getByRole("region", { name: "Estatísticas de uso" });
-    const toggle = within(card).getByRole("switch", { name: "Enviar estatísticas de uso anônimas ao agentes.chat" });
+    const toggle = within(card).getByRole("switch", { name: "Enviar estatísticas de uso anônimas ao EducUp Chat" });
     expect(toggle.getAttribute("aria-checked")).toBe("true");
     // What is counted is the ⓘ's; no line under the switch while it can be changed.
     expect(describedBy(toggle)).toEqual([
@@ -118,7 +118,7 @@ describe("Configurações do workspace", () => {
   test("usage statistics: with TELEMETRY=off the switch is off and the card says why; others never see it", async () => {
     await go(seedState({ telemetry: { enabled: true, envOff: true, report: { report: 1 } } }));
     const card = screen().getByRole("region", { name: "Estatísticas de uso" });
-    const toggle = within(card).getByRole("switch", { name: "Enviar estatísticas de uso anônimas ao agentes.chat" });
+    const toggle = within(card).getByRole("switch", { name: "Enviar estatísticas de uso anônimas ao EducUp Chat" });
     expect(toggle.getAttribute("aria-checked")).toBe("false");
     expect(toggle.hasAttribute("disabled")).toBe(true);
     // Locked: one line says where it was turned off.
@@ -134,7 +134,7 @@ describe("Configurações do workspace", () => {
     await go(seedState({ telemetry: { enabled: true, envOff: true, report: { report: 1, install: "desktop" } } }));
     const desktop = screen().getByRole("region", { name: "Estatísticas de uso" });
     expect(desktop.querySelector(".ac-setrow__status")?.textContent).toBe(
-      "Desligado no app do agentes.chat no computador deste servidor (Configurações\u00a0›\u00a0Servidor neste Mac).",
+      "Desligado no app do EducUp Chat no computador deste servidor (Configurações\u00a0›\u00a0Servidor neste Mac).",
     );
     expect(desktop.textContent).not.toContain("TELEMETRY=off");
     cleanup();
@@ -153,7 +153,7 @@ describe("Configurações do workspace", () => {
       await go(seedState({ telemetry: { enabled: true, envOff: true, report: { report: 1, install: "desktop" } } }));
       const here = screen().getByRole("region", { name: "Estatísticas de uso" });
       expect(here.querySelector(".ac-setrow__status")?.textContent).toBe(
-        "Desligado no app do agentes.chat deste computador.Abrir Servidor neste Mac",
+        "Desligado no app do EducUp Chat deste computador.Abrir Servidor neste Mac",
       );
       await click(within(here).getByRole("button", { name: "Abrir Servidor neste Mac" }));
       expect(asked).toContainEqual({ kind: "settings", section: "server", focus: "telemetry" });
@@ -171,6 +171,24 @@ describe("Configurações do workspace", () => {
     cleanup();
     await go();
     expect(screen().queryByRole("region", { name: "Estatísticas de uso" })).toBeNull();
+  });
+
+  test("Notificações: only mentions and requests hides the individual choices until switched off", async () => {
+    await go(seedState(), "settings/notifications");
+    const mode = () => screen().getByRole("switch", { name: "Só menções e pedidos" });
+    expect(mode().getAttribute("aria-checked")).toBe("false");
+    expect(document.getElementById("notice-focus-help")?.textContent).toContain(
+      "Perguntas dos agentes e aprovações também avisam",
+    );
+    expect(document.getElementById("notice-threads-switch")).toBeTruthy();
+    await click(mode());
+    await settle(4);
+    expect(mode().getAttribute("aria-checked")).toBe("true");
+    expect(document.getElementById("notice-threads-switch")).toBeNull();
+    await click(mode());
+    await settle(4);
+    expect(mode().getAttribute("aria-checked")).toBe("false");
+    expect(document.getElementById("notice-threads-switch")).toBeTruthy();
   });
 
   test("Notificações: no phone gets them yet, so the row opens the phone app with a code", async () => {
@@ -218,11 +236,11 @@ describe("Configurações do workspace", () => {
     ).toBeTruthy();
     const github = screen().getByRole("region", { name: "Repositórios do GitHub" });
     expect(hintOf("Repositórios do GitHub", github).text).toBe(
-      "Onde o app agentes.chat está instalado, os agentes abrem pull requests, issues, comentários e commits como o app, com o nome do agente e de quem pediu.",
+      "Onde o app EducUp Chat está instalado, os agentes abrem pull requests, issues, comentários e commits como o app, com o nome do agente e de quem pediu.",
     );
     expect(
       within(github)
-        .getAllByText(/^Onde o app agentes.chat está instalado/)
+        .getAllByText(/^Onde o app EducUp Chat está instalado/)
         .map((el) => el.hidden),
     ).toEqual([true]);
     // A connected service is one line (its name, under it the account and its tools, who uses it) that opens its page.
@@ -701,7 +719,7 @@ describe("Configurações do workspace", () => {
         .getAllByRole("link")
         .slice(4)
         .map((l) => l.lastChild?.textContent),
-    ).toEqual(["Dispositivos", "Sobre o agentes.chat"]);
+    ).toEqual(["Dispositivos", "Sobre o EducUp Chat"]);
     // Settings opens on their account: what the agents know of the workspace is not theirs to read.
     expect(screen().queryByLabelText("O que os agentes sabem da Acme")).toBeNull();
     expect(document.body.textContent).not.toContain("Acme builds rockets");

@@ -19,6 +19,7 @@
     "nextMonth": "Nächster Monat",
     "chooseDate": "Datum wählen",
     "cancel": "Abbrechen",
+    "edit": "Bearbeiten",
     "save": "Speichern",
     "back": "Zurück",
     "continue": "Weiter",
@@ -2033,6 +2034,7 @@
     }
   },
   "desktopNotice": {
+    "issue_assigned": "Ihnen wurde eine Aufgabe zugewiesen",
     "mention": "Du wurdest erwähnt",
     "dm": "Neue Direktnachricht",
     "agent_reply": "Ein Agent hat geantwortet",
@@ -2321,6 +2323,8 @@
     }
   },
   "noticePrefs": {
+    "mentionsAndRequestsOnly": "Nur Erwähnungen und Anfragen",
+    "mentionsAndRequestsHelp": "Direktnachrichten von Personen melden sich nur bei einer @Erwähnung. Fragen von Agenten und Freigaben werden weiterhin gemeldet.",
     "whereTitle": "Wo sie ankommen",
     "whatTitle": "Worüber du benachrichtigt wirst",
     "browser": "Dieser Browser",
@@ -6546,7 +6550,8 @@
           "medium": "Mittel",
           "high": "Hoch",
           "xhigh": "Sehr hoch",
-          "max": "Maximal"
+          "max": "Maximal",
+          "ultra": "Ultra"
         },
         "effortsLower": {
           "auto": "automatisch",
@@ -6554,7 +6559,8 @@
           "medium": "mittel",
           "high": "hoch",
           "xhigh": "sehr hoch",
-          "max": "maximal"
+          "max": "maximal",
+          "ultra": "Ultra"
         },
         "effortText": {
           "auto": "Das automatische Modell wählt den Aufwand jeder Aufgabe. Wähle ein Modell, um den Aufwand festzulegen.",
@@ -6564,7 +6570,8 @@
           "none": "Das Modell denkt so viel wie üblich. Wähle eine Stufe, um den Aufwand festzulegen.",
           "high": "Denkt bei schweren Aufgaben mehr nach. Langsamer und teurer.",
           "xhigh": "Denkt bei den schwersten Aufgaben länger als bei hoch. Noch langsamer und teurer.",
-          "max": "Denkt so viel wie möglich nach. Viel langsamer und teurer."
+          "max": "Denkt so viel wie möglich nach. Viel langsamer und teurer.",
+          "ultra": "Delegiert Teile komplexer Aufgaben an Subagenten."
         },
         "speed": "Geschwindigkeit",
         "speeds": {
@@ -7126,7 +7133,7 @@
         "credential_revoked": "Der Schlüssel dieses Agenten wurde widerrufen.",
         "credential_unreadable": "Der gespeicherte API-Schlüssel lässt sich nicht öffnen, meist weil sich das Geheimnis des Servers geändert hat, nachdem der Schlüssel gespeichert wurde. Füge den Schlüssel unter KI-Schlüssel erneut ein.",
         "credential_wrong_provider": "Das Modell ist von {{modelProvider}}, der Schlüssel aber von {{keyProvider}}.",
-        "model_unlisted": "OpenRouter bietet {{model}} nicht mehr an. Wähle in den Einstellungen des Agenten ein anderes Modell.",
+        "model_unlisted": "Der Anbieter bietet {{model}} nicht mehr an. Wähle in den Agenteneinstellungen ein anderes Modell.",
         "no_ai": "Der Agent hatte keine KI verfügbar.",
         "person_limit": "Die anfragende Person hat ihr Nutzungslimit für diesen Monat erreicht.",
         "org_paused": "Die Agenten des Workspace sind pausiert.",
@@ -9884,6 +9891,10 @@
       },
       "telegram": {
         "message": "Nachricht an den Telegram-Bot"
+      },
+      "chat": {
+        "message": "Nachricht in einem Kanal",
+        "reaction": "Reaktion in einem Kanal"
       }
     },
     "when": {
@@ -9913,6 +9924,47 @@
       "cap": "Läufe pro Pull Request und Tag",
       "capExample": "Höchstens so viele. Von 1 bis {{max}}.",
       "capInvalid": "Wähle eine ganze Zahl von 1 bis {{max}}."
+    },
+    "chat": {
+      "title": "Welche Nachrichten im Chat",
+      "channels": "Kanäle",
+      "channelsHint": "Kanäle, in denen du und der Agent seid, bis zu {{max}}. Nie eine DM.",
+      "authors": "Geschrieben von",
+      "reactedBy": "Reaktionen von",
+      "author": {
+        "person": "Personen",
+        "agent": "Andere Agenten",
+        "app": "Apps",
+        "any": "Alle"
+      },
+      "people": "Nur diese Personen",
+      "peopleSearch": "Mitglieder suchen",
+      "peopleHint": "Niemand gewählt: alle der Art oben.",
+      "contains": "Enthält eines dieser Wörter",
+      "containsExample": "Mit Kommas trennen. Groß- und Kleinschreibung und Akzente egal. Leer: jede Nachricht.",
+      "containsPlaceholder": "dringend, Ausfall",
+      "wordInvalid": "Jedes Wort unter {{max}} Zeichen.",
+      "startsWith": "Beginnt mit",
+      "regex": "Regulärer Ausdruck",
+      "regexExample": "Optional. Höchstens {{max}} Zeichen.",
+      "regexProblem": {
+        "too_long": "Höchstens {{max}} Zeichen.",
+        "invalid": "Dieser reguläre Ausdruck ist ungültig.",
+        "unsafe": "Einfache Wiederholungen verwenden, ohne Verschachtelung, Lookarounds oder Rückverweise."
+      },
+      "mentions": "Erwähnt",
+      "mentionsSearch": "Personen und Agenten suchen",
+      "mentionsAgent": "Erwähnt den Agenten dieser Routine",
+      "emojis": "Emojis",
+      "emojisExample": "Eins oder mehrere, etwa 👍 oder 🚀.",
+      "emojisInvalid": "Gib Emojis ein, etwa 👍.",
+      "onAgentMessages": "Nur bei Nachrichten des Agenten dieser Routine",
+      "appsExcluded": "Beiträge von Apps lösen keine Chat-Routinen aus. Wähle Personen oder Agenten.",
+      "preview_one": "Wäre letzte Woche einmal ausgelöst worden.",
+      "preview_other": "Wäre letzte Woche {{count}}-mal ausgelöst worden.",
+      "previewNeeds": "Wähle die Kanäle und bei einer Reaktion die Emojis, um zu sehen, wie oft sie letzte Woche ausgelöst worden wäre.",
+      "previewCapped": "Suchlimit erreicht.",
+      "previewLoading": "Nachrichten der letzten Woche werden gezählt."
     },
     "form": {
       "active": "Aktiv: läuft nach Zeitplan",
@@ -10040,6 +10092,7 @@
       "skipped": "Nicht gelaufen"
     },
     "code": {
+      "chat_sources_unavailable": "Die Chat-Quellen sind nicht mehr verfügbar.",
       "previous_running": "Übersprungen: Die vorherige lief noch",
       "previous_waiting": "Übersprungen: Die vorherige wartete noch auf jemanden",
       "waiting_computer": "Übersprungen: wartet auf den Computer des Agenten",
@@ -10075,7 +10128,7 @@
       "credential_revoked": "Der API-Schlüssel wurde widerrufen",
       "credential_unreadable": "Der gespeicherte API-Schlüssel lässt sich nicht öffnen",
       "credential_wrong_provider": "Der API-Schlüssel ist von einem anderen Anbieter",
-      "model_unlisted": "OpenRouter bietet das Modell nicht mehr an",
+      "model_unlisted": "Der Anbieter bietet das Modell nicht mehr an",
       "agent_archived": "Der Agent wurde archiviert",
       "interrupted": "Durch einen Serverneustart unterbrochen",
       "no_ai": "Der Agent hatte keine KI verfügbar",
@@ -11061,8 +11114,13 @@
     "priceInShort": "Eingabe",
     "priceOutShort": "Ausgabe",
     "priceUnit": "US$ pro Million Tokens",
+    "readsImages": "Liest Bilder",
     "priceBoth": "Fülle Eingabe und Ausgabe aus, oder keins von beiden.",
     "priceInvalid": "Nutze eine Zahl, etwa 0.50",
+    "contextFor": "{{model}}: Kontextfenster in Tokens",
+    "contextShort": "Kontext",
+    "contextHelp": "Kontext: das Fenster in Tokens, etwa 200k oder 1M. Leer nutzt den angezeigten Wert.",
+    "contextInvalid": "Gib eine Tokenzahl von 1.024 bis 10M an, etwa 128k",
     "unpriced": "Ein Modell ohne Preise kostet in Budgets nichts: Nur seine Tokens werden gezählt.",
     "save": "Speichern und testen",
     "saveModels": "Speichern und erneut testen",
@@ -11691,7 +11749,7 @@
   },
   "jev": {
     "title": "Jev",
-    "about": "Ein schnelles Modell von TypeSafe, gemacht für schnelle Entscheidungen. agentes.chat stellt ihm kleine Fragen, etwa wer antworten soll. Du bezahlst TypeSafe direkt oder über OpenRouter zum selben Preis.",
+    "about": "{{brandName}} nutzt Entscheidungsmodelle für kurze Fragen, etwa wer antworten soll.",
     "lead": "Hilft deinen Agenten, als Team zu arbeiten.",
     "how": "So funktioniert Jev",
     "why": {
@@ -11757,6 +11815,18 @@
         "no_credit": "Lade Guthaben bei OpenRouter auf. Jev macht dann von selbst weiter.",
         "envInvalid": "OpenRouter hat diesen Schlüssel nicht akzeptiert. Ändere ihn in den Einstellungen dieses Servers (`TYPESAFE_API_KEY`)."
       }
+    },
+    "gateway": {
+      "key": "Gateway-Schlüssel",
+      "model": "Entscheidungsmodell",
+      "fallback": "Ersatzmodell {{position}}",
+      "addFallback": "Ersatzmodell hinzufügen",
+      "invalid": "Vercel AI Gateway hat diesen Schlüssel abgelehnt.",
+      "checkUnavailable": "Der Schlüssel konnte nicht geprüft werden. Versuche es erneut.",
+      "noCredit": "Lade Guthaben bei Vercel AI Gateway auf.",
+      "modelInvalid": "Wähle unterschiedliche Entscheidungsmodelle aus der Liste.",
+      "modelRefused": "Das Gateway konnte dieses Modell nicht ausführen.",
+      "modelsUnavailable": "Modelle konnten nicht geladen werden. Versuche es erneut."
     },
     "remove": {
       "title": "Jev-Schlüssel entfernen?",
@@ -17231,6 +17301,12 @@
       "serverOwner": "Wer diesen Server installiert hat, meldet sich auf dem Computer an, auf dem er läuft, ohne Link.",
       "otherWorkspace": "Diese Person ist auch in einem Workspace, der nicht dir gehört: Nur die Inhaber aller dieser Workspaces können den Link erstellen."
     },
+    "externalAgent": {
+      "noDelivery": "Lege zuerst einen Webhook fest oder verbinde ihn mit MCP-Ereignissen.",
+      "held": "Dieser Agent ist angehalten oder der Workspace pausiert, daher wird nichts gesendet.",
+      "testWakeLimit": "Das sind schon 5 Test-Weckrufe in dieser Minute. Versuche es in einer Minute erneut.",
+      "notHmac": "Nur ein signierter Webhook hat ein Geheimnis zum Ersetzen."
+    },
     "said": {
       "gone": "Das gibt es hier nicht mehr. Lade die Seite neu und versuch es noch einmal.",
       "alreadyDone": "Das wurde schon beantwortet oder beendet. Lade neu, um den Stand zu sehen.",
@@ -17517,6 +17593,10 @@
       "githubRepoInvalid": "Schreib jedes Repository als inhaber/name ({{repo}} ist keins).",
       "githubAuthorInvalid": "{{login}} ist kein GitHub-Benutzername. Prüf die Schreibweise.",
       "githubRepoNotAllowed": "Der Agent darf {{repo}} nicht nutzen. Füg es zu den Repositorys des Agenten hinzu oder nimm es hier heraus.",
+      "chatTakeOver": "Übernimm die Routine, bevor du ihren Chat-Auslöser oder die Zustellung änderst.",
+      "chatChannelNotAllowed": "Eine Routine hört nur Kanäle, in denen ihr Agent und wer sie erstellt hat sind, nie eine DM.",
+      "chatChannelFull": "{{max}} Routinen hören diesen Kanal schon. Pausiere oder lösche zuerst eine davon.",
+      "chatWorkspaceFull": "Dieser Workspace hört schon {{max}} Kanäle in Routinen. Nimm zuerst einen Kanal aus einer heraus.",
       "webhookPaused": "Schalte die Routine ein, um sie zu testen.",
       "groupByInvalid": "Gib einen Pfad wie conversation.id ein, mit einem Feldnamen zwischen jedem Punkt.",
       "continueExtraOff": "Das Zeitfenster dieses Abos ist aufgebraucht, und die lange Arbeit dieses Agenten nutzt keine bezahlte Zusatznutzung des Abos. Sie geht nach dem Zurücksetzen weiter.",
@@ -18923,12 +19003,82 @@
       "revokeTitle": "Token von {{name}} widerrufen?",
       "revokeText": "Clients, die es nutzen, hören sofort auf. Apps, die sich als der Agent angemeldet haben, bleiben verbunden.",
       "disconnectTitle": "{{app}} von {{name}} trennen?",
-      "disconnectText": "Sie handelt sofort nicht mehr als der Agent, und seine Weckrufe erreichen sie nicht mehr."
+      "disconnectText": "Sie handelt sofort nicht mehr als der Agent, und seine Weckrufe erreichen sie nicht mehr.",
+      "rotateTitle": "Neues Signaturgeheimnis für {{name}} erstellen?",
+      "rotateText": "Das aktuelle Geheimnis signiert 24 Stunden lang daneben weiter."
     },
     "reach": {
       "instant": "Sofort geweckt",
       "failing": "Weckrufe schlagen fehl",
       "none": "Keine sofortigen Weckrufe: er liest seinen Posteingang"
+    },
+    "choose": "Wie verbindet er sich?",
+    "templateBy": "Von {{maker}}",
+    "via": {
+      "mcp_events": "Geweckt durch MCP-Ereignisse",
+      "webhook": "Geweckt durch einen Webhook",
+      "poll": "Liest seinen Posteingang"
+    },
+    "manual": "Manuell / allgemein",
+    "manualText": "Jeder MCP-Client oder Webhook-Empfänger. Du legst jedes Teil fest.",
+    "stepsTitle": "Schritte",
+    "schema": "JSON Schema des Weckrufs",
+    "schemaHelp": "Was jeder Weckruf enthält, in einem MCP-Ereignis und im Standard-Body des Webhooks.",
+    "signIn": "Sein MCP-Client meldet sich mit OAuth als der Agent an oder sendet das Token des Agenten, das nach dem Hinzufügen einmal angezeigt wird.",
+    "auth": "Authentifizierung",
+    "authMode": {
+      "bearer": "Bearer-Schlüssel",
+      "hmac": "Signiert (Standard Webhooks)",
+      "header": "Eigener Header"
+    },
+    "authHelp": "Bearer sendet den Schlüssel als Authorization. Signiert fügt eine webhook-signature mit einem Geheimnis von hier hinzu. Eigener Header sendet einen Wert unter einem Namen deiner Wahl.",
+    "headerName": "Header-Name",
+    "headerValue": "Header-Wert",
+    "hmacNote": "Beim Speichern wird ein whsec_-Geheimnis erstellt und einmal angezeigt.",
+    "secretTitle": "Signaturgeheimnis von {{name}}",
+    "secretUse": "Prüfe damit die webhook-signature jeder Anfrage, wie es Standard Webhooks beschreibt.",
+    "rotate": "Neues Signaturgeheimnis",
+    "rotating": "Das vorherige Geheimnis signiert noch bis {{when}} mit.",
+    "body": "Body der Anfrage",
+    "bodyHelp": "Leer: das Standard-JSON des Weckrufs. Platzhalter gehören in JSON-Strings:",
+    "steps": {
+      "addHere": "Füge den Agenten hier hinzu und kopiere dann die MCP-Adresse oben.",
+      "chatgptAdd": "Öffne in ChatGPT (Plus oder Pro) Plugins und wähle Add custom MCP server.",
+      "chatgptOauth": "Füge die MCP-Adresse ein, wähle OAuth und melde dich an.",
+      "connectAs": "Wähle auf der Zustimmungsseite diesen Agenten unter Verbinden als.",
+      "mention": "Erwähne ihn in einem Kanal. Er wird sofort geweckt und antwortet im Thread.",
+      "grokRoutine": "Erstelle in Grok eine Routine mit einem Webhook-Auslöser. Sie zeigt eine POST to-Adresse und einen Schlüssel.",
+      "pasteWebhook": "Füge hier die Webhook-Adresse und ihren Schlüssel ein.",
+      "tokenConnector": "Gib ihm die MCP-Adresse und das Token des Agenten, damit er als der Agent lesen und antworten kann.",
+      "pollInbox": "Lass ihn read_inbox regelmäßig aufrufen, um zu sehen, wofür er geweckt wurde.",
+      "testWake": "Sende einen Test-Weckruf, um zu prüfen, ob er ankommt."
+    },
+    "test": {
+      "action": "Test-Weckruf senden",
+      "title": "Test-Weckruf an {{name}}",
+      "text": "Ein Beispiel-Weckruf, als Test markiert, ging so hinaus wie echte.",
+      "webhook": "Webhook an {{host}}",
+      "event": "MCP-Ereignisse an {{host}}",
+      "ok": "Zugestellt ({{status}})",
+      "failed": "Fehlgeschlagen: {{why}}"
+    },
+    "deliveryError": {
+      "address": "Die Adresse ist nicht öffentlich.",
+      "invalidBody": "Der Anfrageinhalt ist ungültig.",
+      "largeBody": "Der Anfrageinhalt ist zu groß.",
+      "changed": "Die Webhook-Einstellungen wurden geändert.",
+      "challenge": "Der Endpunkt hat die Überprüfung nicht bestanden.",
+      "connection": "Die Verbindung zum Endpunkt konnte nicht hergestellt werden.",
+      "held": "Der Agent oder der Arbeitsbereich ist pausiert.",
+      "httpClient": "Der Endpunkt hat die Anfrage abgelehnt (HTTP 4xx).",
+      "httpServer": "Der Endpunkt hat einen Serverfehler zurückgegeben (HTTP 5xx).",
+      "httpStatus": "Der Endpunkt hat HTTP {{status}} zurückgegeben.",
+      "network": "Die Netzwerkanfrage ist fehlgeschlagen.",
+      "secret": "Das Zustellungsgeheimnis ist nicht verfügbar.",
+      "rateLimit": "Das Limit für Test-Wecksignale wurde erreicht.",
+      "timeout": "Der Endpunkt hat nicht rechtzeitig geantwortet.",
+      "tls": "Eine sichere Verbindung konnte nicht hergestellt werden.",
+      "unknown": "Die Zustellung ist fehlgeschlagen."
     },
     "facts": {
       "connected": "Verbunden über {{names}}",
@@ -19799,6 +19949,9 @@
     "workspaceIdPlaceholder": "Optional",
     "keyValue": "API-Schlüssel",
     "keyInvalid": "Füge den API-Schlüssel ein (mindestens 8 Zeichen).",
+    "vercelDefaultUnsupported": "Schlüssel für Vercel AI Gateway können nicht der Standard des Arbeitsbereichs sein. Wähle ein bestimmtes Modell für den Agenten.",
+    "vercelModelRequired": "Wähle ein bestimmtes Modell aus, wenn du einen Schlüssel für Vercel AI Gateway verwendest.",
+    "vercelRoutingInvalid": "Prüfe die Routing-Richtlinie für Vercel AI Gateway.",
     "keyRefused": "Der Anbieter hat diesen Schlüssel nicht akzeptiert.",
     "keyNoCredit": "{{provider}} sagt, dass dieser Schlüssel kein Guthaben hat. Lade dort Guthaben auf und speichere ihn noch einmal. Nichts wurde gespeichert.",
     "keyDenied": "{{provider}} hat diesem Schlüssel keinen Aufruf erlaubt. Prüfe dort seine Berechtigungen und speichere ihn noch einmal. Nichts wurde gespeichert.",
@@ -22036,6 +22189,7 @@
     "disconnect": "{{name}} trennen",
     "plan": "Tarife, die du bezahlst, verlängern sich nicht mehr. Es wird nichts erstattet.",
     "serverOwner": "Du hast diesen Server eingerichtet. Seine eigenen Einstellungen haben hier dann keinen Inhaber mehr, nur noch in seiner Umgebung.",
+    "workspaceCreationRestricted": "Wenn du dein Konto löschst, kann niemand ohne Freigabe für den Vorabzugang Arbeitsbereiche erstellen.",
     "blockers": "Bevor du es löschen kannst",
     "soleOwner": "Du bist der einzige Inhaber von {{name}}. Mach jemand anderen zum Inhaber oder lösch {{name}}.",
     "soleOwnerOutside": "Du bist der einzige Inhaber von {{name}}, und alle anderen dort sind externe Personen, die nicht Inhaber sein können. Lad ein Mitglied ein und mach es zum Inhaber oder lösch {{name}}.",

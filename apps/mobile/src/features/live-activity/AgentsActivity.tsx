@@ -1,3 +1,4 @@
+import { brand } from "@agenteschat/i18n/brand";
 import { HStack, Image, Spacer, Text, VStack } from "@expo/ui/swift-ui";
 import {
   activityBackgroundTint,
@@ -144,7 +145,7 @@ function AgentsActivityLayout(props: IslandProps, _environment: LiveActivityEnvi
         modifiers={[padding({ all: 16 }), activityBackgroundTint("#1c1c1ee6"), widgetURL(url)]}
       >
         <HStack spacing={6} alignment="center">
-          <Text modifiers={[font({ size: 13, weight: "semibold" }), foregroundStyle(DIM)]}>agentes.chat</Text>
+          <Text modifiers={[font({ size: 13, weight: "semibold" }), foregroundStyle(DIM)]}>{brand.name}</Text>
           <Spacer />
           {tone === "working" && several ? (
             <Text modifiers={[font({ size: 13 }), foregroundStyle(DIM), lineLimit(1)]}>{props.headline}</Text>

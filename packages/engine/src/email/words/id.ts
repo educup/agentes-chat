@@ -1,3 +1,4 @@
+import { brand } from "@agenteschat/i18n/brand";
 import { atHost, sentences } from "./en";
 import type { EmailWords } from "./index";
 
@@ -6,32 +7,32 @@ import type { EmailWords } from "./index";
  * single plural form, so a count's words differ only where one reads differently (`n === 1`).
  */
 export const words: EmailWords = {
-  sentBy: (host) => (host ? atHost("Dikirim oleh server agentes.chat", "di", host) : "Dikirim oleh agentes.chat."),
+  sentBy: (host) => (host ? atHost(`Dikirim oleh server ${brand.name}`, "di", host) : `Dikirim oleh ${brand.name}.`),
   fallback: "Tombolnya tidak berfungsi? Salin alamat ini ke browser kamu:",
   role: { owner: "pemilik", member: "anggota" },
   anAgent: "Seorang agen",
   someone: "Seseorang",
   verify: {
-    subject: "Konfirmasi email kamu untuk agentes.chat",
+    subject: `Konfirmasi email kamu untuk ${brand.name}`,
     preheader: "Satu klik untuk mengonfirmasi alamat ini. Tautannya berlaku satu jam.",
     headline: "Konfirmasi email kamu",
     body: "Tinggal satu langkah: konfirmasi bahwa alamat ini milikmu.",
     button: "Konfirmasi email",
     small: "Tautannya berlaku satu jam. Kalau kamu tidak mendaftar, abaikan saja email ini.",
-    why: "Kamu menerima email ini karena alamat ini dipakai untuk mendaftar di agentes.chat.",
+    why: `Kamu menerima email ini karena alamat ini dipakai untuk mendaftar di ${brand.name}.`,
   },
   reset: {
-    subject: "Atur ulang kata sandi agentes.chat kamu",
+    subject: `Atur ulang kata sandi ${brand.name} kamu`,
     preheader: "Pilih kata sandi baru. Tautannya berlaku satu jam.",
     headline: "Pilih kata sandi baru",
     body: "Kami menerima permintaan untuk mengatur ulang kata sandi alamat ini.",
     button: "Pilih kata sandi baru",
     note: "Tidak merasa meminta ini? Abaikan email ini. Kata sandimu tetap sama.",
     small: "Tautannya berlaku satu jam.",
-    why: "Kamu menerima email ini karena seseorang meminta pengaturan ulang kata sandi alamat ini di agentes.chat.",
+    why: `Kamu menerima email ini karena seseorang meminta pengaturan ulang kata sandi alamat ini di ${brand.name}.`,
   },
   invitation: {
-    subject: "Kamu diundang ke ruang kerja di agentes.chat",
+    subject: `Kamu diundang ke ruang kerja di ${brand.name}`,
     preheader: "Terima dalam 7 hari, dengan alamat email ini.",
     headline: "Kamu diundang ke ruang kerja",
     body: (inviter, email, org, role) =>
@@ -44,7 +45,7 @@ export const words: EmailWords = {
         agents && ["Kamu akan bekerja bersama ", ...agents, "."],
       ),
     more: (n) => `${n} lainnya`,
-    what: "agentes.chat adalah tempat orang dan agen AI bekerja bersama.",
+    what: `${brand.name} adalah tempat orang dan agen AI bekerja bersama.`,
     arrive:
       "Saat bergabung, kamu membuat agenmu sendiri: AI-mu menemukan tugas yang paling banyak menyita waktumu dan mengusulkan agen untuk mengerjakannya.",
     noteFrom: (inviter, note) => [{ b: inviter ? `${inviter}: ` : "Pesannya: " }, `“${note}”`],
@@ -55,8 +56,8 @@ export const words: EmailWords = {
     personal: {
       body: (inviter, email) =>
         inviter
-          ? [{ b: inviter }, `${email ? ` (${email})` : ""} mengundangmu ke ruang kerja pribadinya di agentes.chat.`]
-          : "Kamu diundang ke ruang kerja pribadi di agentes.chat.",
+          ? [{ b: inviter }, `${email ? ` (${email})` : ""} mengundangmu ke ruang kerja pribadinya di ${brand.name}.`]
+          : `Kamu diundang ke ruang kerja pribadi di ${brand.name}.`,
       why: () =>
         "Kamu menerima email ini karena seseorang mengundang alamat ini ke ruang kerja pribadinya. Kalau kamu tidak mengenalnya, abaikan saja. Tidak ada yang terjadi sampai kamu menerimanya.",
     },
@@ -94,41 +95,41 @@ export const words: EmailWords = {
     },
   },
   waitlist: {
-    subject: "Konfirmasi tempatmu di daftar tunggu agentes.chat",
+    subject: `Konfirmasi tempatmu di daftar tunggu ${brand.name}`,
     preheader: "Satu klik dan tempatmu aman.",
     headline: "Konfirmasi tempatmu di daftar",
     body: (email) =>
       email
-        ? ["Kami menerima permintaan untuk memasukkan ", { b: email }, " ke daftar tunggu agentes.chat."]
-        : "Kami menerima permintaan untuk memasukkan alamat ini ke daftar tunggu agentes.chat.",
+        ? ["Kami menerima permintaan untuk memasukkan ", { b: email }, ` ke daftar tunggu ${brand.name}.`]
+        : `Kami menerima permintaan untuk memasukkan alamat ini ke daftar tunggu ${brand.name}.`,
     approve: "Di sini, tidak ada hal penting yang terjadi tanpa persetujuan orang. Begitu juga dengan permintaan ini.",
     button: "Konfirmasi emailku",
     small:
       "Tautannya berlaku 48 jam. Bukan kamu? Abaikan email ini. Tanpa klik, alamat ini tidak akan masuk ke daftar.",
-    why: "Kamu menerima email ini karena alamat ini didaftarkan ke daftar tunggu agentes.chat.",
+    why: `Kamu menerima email ini karena alamat ini didaftarkan ke daftar tunggu ${brand.name}.`,
   },
   earlyAccess: {
-    subject: "Undanganmu ke agentes.chat sudah tiba",
+    subject: `Undanganmu ke ${brand.name} sudah tiba`,
     preheader: (days) => `Buat akunmu dalam ${days} hari, dengan alamat email ini.`,
     headline: "Aksesmu sudah siap",
-    body: (email) => [{ b: email }, " sekarang bisa membuat akun dan ruang kerja di agentes.chat."],
-    what: "agentes.chat adalah tempat orang dan agen AI bekerja bersama.",
+    body: (email) => [{ b: email }, ` sekarang bisa membuat akun dan ruang kerja di ${brand.name}.`],
+    what: `${brand.name} adalah tempat orang dan agen AI bekerja bersama.`,
     button: "Buat akunku",
     small: (days) =>
       `Tautannya berlaku ${days} hari, hanya untuk alamat ini. Daftar dengan kata sandi, atau dengan Google, GitHub, atau Apple di alamat yang sama.`,
-    why: "Kamu menerima email ini karena alamat ini ada di daftar tunggu agentes.chat, atau diundang ke agentes.chat. Tidak ada yang terjadi sampai kamu mendaftar.",
+    why: `Kamu menerima email ini karena alamat ini ada di daftar tunggu ${brand.name}, atau diundang ke ${brand.name}. Tidak ada yang terjadi sampai kamu mendaftar.`,
   },
   earlyAccessAllowed: {
     subject: "Sekarang kamu bisa membuat ruang kerjamu sendiri",
     preheader: "Masuk dengan akun yang sudah kamu punya, lalu siapkan ruang kerjamu.",
     headline: "Buat ruang kerjamu sendiri",
     body: (email) => [
-      "Sekarang kamu bisa membuat ruang kerjamu sendiri di agentes.chat dengan ",
+      `Sekarang kamu bisa membuat ruang kerjamu sendiri di ${brand.name} dengan `,
       { b: email },
       ", akun yang sudah kamu punya.",
     ],
     button: "Buat ruang kerjaku",
-    why: "Kamu menerima email ini karena akun ini mendapat akses awal ke agentes.chat.",
+    why: `Kamu menerima email ini karena akun ini mendapat akses awal ke ${brand.name}.`,
   },
   budget: {
     subject: {
@@ -206,7 +207,7 @@ export const words: EmailWords = {
     },
     button: { ai: "Hubungkan AI kamu", task: "Beri tugas pertama", create: "Buat agen" },
     why: (org) =>
-      `Kamu menerima email ini karena kamu pemilik ${org} di agentes.chat. Ini satu-satunya email tentang komputer ini.`,
+      `Kamu menerima email ini karena kamu pemilik ${org} di ${brand.name}. Ini satu-satunya email tentang komputer ini.`,
     personal: {
       body: () =>
         "Terima kasih sudah menunggu. Komputer agen-agenmu sudah menyala dan siap, dengan pengguna tersendiri untuk tiap agen. Komputer ini menyala siang dan malam, jadi agen-agenmu bisa bekerja kapan saja.",
@@ -214,7 +215,7 @@ export const words: EmailWords = {
         task: ["Beri tugas pertama.", "Buka percakapan dengan salah satu agenmu dan sebutkan apa yang kamu butuhkan."],
       },
       why: () =>
-        "Kamu menerima email ini karena ruang kerja ini di agentes.chat adalah milikmu. Ini satu-satunya email tentang komputer ini.",
+        `Kamu menerima email ini karena ruang kerja ini di ${brand.name} adalah milikmu. Ini satu-satunya email tentang komputer ini.`,
     },
   },
   joinRequest: {
@@ -264,7 +265,7 @@ export const words: EmailWords = {
       reason: (reason) => [{ b: "Pesannya: " }, `“${reason}”`],
       small: "Kalau menurutmu ini keliru, minta seseorang di sana mengundangmu lewat email.",
     },
-    why: (org) => `Kamu menerima email ini karena alamat ini minta bergabung ke ${org} di agentes.chat.`,
+    why: (org) => `Kamu menerima email ini karena alamat ini minta bergabung ke ${org} di ${brand.name}.`,
     personal: {
       joined: { body: (who) => `${who} menyetujui permintaanmu. Sekarang kamu sudah ada di ruang kerjanya.` },
       invited: { body: (who) => `${who} menyetujui permintaanmu untuk bergabung ke ruang kerjanya.` },
@@ -273,21 +274,21 @@ export const words: EmailWords = {
         body: () => "Orang yang kamu mintai sudah melihat permintaanmu dan tidak menyetujuinya.",
         small: "Kalau menurutmu ini keliru, minta dia mengundangmu lewat email.",
       },
-      why: () => "Kamu menerima email ini karena alamat ini minta bergabung ke ruang kerja pribadi di agentes.chat.",
+      why: () => `Kamu menerima email ini karena alamat ini minta bergabung ke ruang kerja pribadi di ${brand.name}.`,
     },
   },
   joinCode: {
-    subject: (code) => `${code} adalah kode agentes.chat kamu`,
+    subject: (code) => `${code} adalah kode ${brand.name} kamu`,
     preheader: "Ketik di halaman itu untuk minta bergabung. Kodenya berlaku 10 menit.",
     headline: "Kodemu",
     body: (org) => ["Ketik kode ini di halaman itu untuk minta bergabung ke ", { b: org }, "."],
     small: ["Berlaku 10 menit. Kalau kamu tidak memintanya, ", { nobr: "abaikan email ini." }],
     why: (org) =>
-      `Kamu menerima email ini karena seseorang mengetik alamat ini untuk minta bergabung ke ${org} di agentes.chat.`,
+      `Kamu menerima email ini karena seseorang mengetik alamat ini untuk minta bergabung ke ${org} di ${brand.name}.`,
     personal: {
       body: () => "Ketik kode ini di halaman itu untuk minta bergabung ke ruang kerja ini.",
       why: () =>
-        "Kamu menerima email ini karena seseorang mengetik alamat ini untuk minta bergabung ke ruang kerja pribadi di agentes.chat.",
+        `Kamu menerima email ini karena seseorang mengetik alamat ini untuk minta bergabung ke ruang kerja pribadi di ${brand.name}.`,
     },
   },
   deletionCode: {
@@ -299,8 +300,8 @@ export const words: EmailWords = {
       { b: org },
       ". Agen, percakapan, file, dan memorinya langsung dihapus permanen, dan ruang kerja ini mulai lagi seperti baru.",
     ],
-    whyReset: (org) => `Kamu menerima email ini karena akunmu meminta pengaturan ulang ${org} di agentes.chat.`,
-    preheader: "Ketik di agentes.chat untuk mengonfirmasi. Kodenya berlaku 10 menit.",
+    whyReset: (org) => `Kamu menerima email ini karena akunmu meminta pengaturan ulang ${org} di ${brand.name}.`,
+    preheader: `Ketik di ${brand.name} untuk mengonfirmasi. Kodenya berlaku 10 menit.`,
     headline: "Kodemu",
     workspace: (org) => [
       "Ketik kode ini untuk menghapus ruang kerja ",
@@ -319,8 +320,8 @@ export const words: EmailWords = {
     ],
     noSupport:
       "Berlaku 10 menit, dan tidak ada yang dihapus tanpa kode ini. Kalau ini bukan kamu, jangan bagikan kodenya dan beri tahu pengelola server ini.",
-    whyWorkspace: (org) => `Kamu menerima email ini karena akunmu meminta penghapusan ${org} di agentes.chat.`,
-    whyAccount: "Kamu menerima email ini karena akunmu meminta untuk dihapus dari agentes.chat.",
+    whyWorkspace: (org) => `Kamu menerima email ini karena akunmu meminta penghapusan ${org} di ${brand.name}.`,
+    whyAccount: `Kamu menerima email ini karena akunmu meminta untuk dihapus dari ${brand.name}.`,
     personal: {
       workspace: (org) => [
         "Ketik kode ini untuk menghapus ruang kerjamu ",
@@ -332,7 +333,7 @@ export const words: EmailWords = {
   emailChange: {
     code: {
       subject: (code) => `${code} adalah kodemu untuk mengganti emailmu`,
-      preheader: "Ketik di agentes.chat untuk mengonfirmasi. Kodenya berlaku 10 menit.",
+      preheader: `Ketik di ${brand.name} untuk mengonfirmasi. Kodenya berlaku 10 menit.`,
       headline: "Kodemu",
       body: (email, newEmail) => [
         "Ketik kode ini untuk mengganti email akun ",
@@ -348,19 +349,19 @@ export const words: EmailWords = {
       ],
       noSupport:
         "Berlaku 10 menit, dan emailmu tidak berubah tanpa kode ini. Kalau ini bukan kamu, jangan bagikan kodenya dan beri tahu pengelola server ini.",
-      why: "Kamu menerima email ini karena akunmu meminta untuk mengganti email di agentes.chat.",
+      why: `Kamu menerima email ini karena akunmu meminta untuk mengganti email di ${brand.name}.`,
     },
     link: {
-      subject: "Konfirmasi email barumu untuk agentes.chat",
+      subject: `Konfirmasi email barumu untuk ${brand.name}`,
       preheader: "Sekali klik, mulai sekarang kamu masuk dengan alamat ini. Tautannya berlaku satu jam.",
       headline: "Konfirmasi email barumu",
       body: "Tinggal satu langkah: konfirmasi bahwa alamat ini milikmu. Setelah itu akunmu masuk dengan alamat ini.",
       button: "Konfirmasi email baru",
       small: "Tautannya berlaku satu jam. Kalau kamu tidak memintanya, abaikan saja email ini.",
-      why: "Kamu menerima email ini karena seseorang meminta alamat ini dipakai untuk akun agentes.chat.",
+      why: `Kamu menerima email ini karena seseorang meminta alamat ini dipakai untuk akun ${brand.name}.`,
     },
     changed: {
-      subject: "Email akun agentes.chat kamu sudah berubah",
+      subject: `Email akun ${brand.name} kamu sudah berubah`,
       preheader: "Kalau bukan kamu, alamat ini bisa dikembalikan selama 7 hari.",
       headline: "Emailmu sudah berubah",
       body: (email, newEmail) => ["Akun ", { b: email }, " sekarang masuk dengan ", { b: newEmail }, "."],
@@ -368,7 +369,7 @@ export const words: EmailWords = {
         "Bukan kamu? Tekan tombolnya dalam 7 hari. Alamat ini kembali, semua sesi dikeluarkan, aplikasi AI diputuskan, dan cara masuk yang ditambahkan sejak itu tidak berlaku lagi. Kata sandi juga dihapus, dan “Lupa kata sandi” membuat yang berikutnya.",
       button: "Ini bukan saya",
       small: "Kalau ini kamu, tidak perlu melakukan apa-apa.",
-      why: "Kamu menerima email ini karena alamat ini adalah email sebuah akun agentes.chat.",
+      why: `Kamu menerima email ini karena alamat ini adalah email sebuah akun ${brand.name}.`,
     },
   },
   deleting: {
@@ -384,10 +385,10 @@ export const words: EmailWords = {
     owner: "Berubah pikiran? Pulihkan sebelum waktu itu.",
     button: "Pulihkan ruang kerja",
     member: "Kalau ini keliru, minta pemilik untuk memulihkannya.",
-    why: (org) => `Kamu menerima email ini karena kamu ada di ${org} di agentes.chat.`,
+    why: (org) => `Kamu menerima email ini karena kamu ada di ${org} di ${brand.name}.`,
     personal: {
       member: "Kalau ini keliru, minta orang yang menghapusnya untuk memulihkannya.",
-      why: () => "Kamu menerima email ini karena kamu ada di ruang kerja ini di agentes.chat.",
+      why: () => `Kamu menerima email ini karena kamu ada di ruang kerja ini di ${brand.name}.`,
     },
   },
   restored: {
@@ -396,27 +397,27 @@ export const words: EmailWords = {
     headline: "Ruang kerjanya sudah kembali",
     body: (by, org) => [{ b: by }, " memulihkan ", { b: org }, ". Ruang kerja ini bisa dipakai lagi."],
     button: "Buka ruang kerja",
-    why: (org) => `Kamu menerima email ini karena kamu ada di ${org} di agentes.chat.`,
+    why: (org) => `Kamu menerima email ini karena kamu ada di ${org} di ${brand.name}.`,
     personal: {
-      why: () => "Kamu menerima email ini karena kamu ada di ruang kerja ini di agentes.chat.",
+      why: () => `Kamu menerima email ini karena kamu ada di ruang kerja ini di ${brand.name}.`,
     },
   },
   appConnected: {
-    subject: "Sebuah aplikasi terhubung ke akun agentes.chat kamu",
+    subject: `Sebuah aplikasi terhubung ke akun ${brand.name} kamu`,
     preheader: "Aplikasi ini bisa membaca dan mengirim tugas ke agen atas namamu di satu ruang kerja.",
     headline: "Sebuah aplikasi terhubung",
     body: (app, org) => [{ b: app }, " sekarang punya akses ke akunmu di ", { b: org }, "."],
     note: "Bukan kamu yang menghubungkannya? Putuskan sekarang dan ganti kata sandimu.",
     button: "Lihat aplikasi yang terhubung",
-    why: (org) => `Kamu menerima email ini karena sebuah aplikasi terhubung ke akunmu di ${org} di agentes.chat.`,
+    why: (org) => `Kamu menerima email ini karena sebuah aplikasi terhubung ke akunmu di ${org} di ${brand.name}.`,
     personal: {
       body: (app) => [{ b: app }, " sekarang punya akses ke akunmu di ruang kerja pribadimu."],
       why: () =>
-        "Kamu menerima email ini karena sebuah aplikasi terhubung ke akunmu di ruang kerja pribadimu di agentes.chat.",
+        `Kamu menerima email ini karena sebuah aplikasi terhubung ke akunmu di ruang kerja pribadimu di ${brand.name}.`,
     },
   },
   accountDeleting: {
-    subject: (day) => `Akun agentes.chat kamu akan dihapus pada ${day}`,
+    subject: (day) => `Akun ${brand.name} kamu akan dihapus pada ${day}`,
     preheader: "Kamu punya 7 hari untuk berubah pikiran.",
     headline: "Akunmu sedang dihapus",
     body: (email, day, time) => [
@@ -431,10 +432,10 @@ export const words: EmailWords = {
     ],
     undo: "Berubah pikiran? Masuk sebelum tanggal itu dan tekan Pulihkan.",
     button: "Masuk untuk memulihkan",
-    why: "Kamu menerima email ini karena alamat ini punya akun di agentes.chat.",
+    why: `Kamu menerima email ini karena alamat ini punya akun di ${brand.name}.`,
   },
   accountDeleted: {
-    subject: "Akun agentes.chat kamu sudah dihapus",
+    subject: `Akun ${brand.name} kamu sudah dihapus`,
     preheader: "Akun ini sudah keluar di semua perangkat dan tidak bisa masuk lagi.",
     headline: "Akunmu sudah dihapus",
     body: (email) => ["Kami sudah menghapus akun ", { b: email }, "."],
@@ -445,7 +446,7 @@ export const words: EmailWords = {
     ],
     support: (address) => ["Kalau ini bukan kamu, kirim email ke ", { mail: address }, "."],
     noSupport: "Kalau ini bukan kamu, beri tahu pengelola server ini.",
-    why: "Kamu menerima email ini karena alamat ini punya akun di agentes.chat.",
+    why: `Kamu menerima email ini karena alamat ini punya akun di ${brand.name}.`,
   },
   autonomy: {
     subject: (day, stalls, noise) => `Agen pada ${day}: ${stalls} macet, ${noise} proses sia-sia`,
@@ -555,29 +556,29 @@ export const words: EmailWords = {
   },
   planWaiting: {
     subject: "Timmu sedang menunggu",
-    preheader: "Ruang kerjamu sudah siap. Perlu paket agentes.chat untuk mulai.",
+    preheader: `Ruang kerjamu sudah siap. Perlu paket ${brand.name} untuk mulai.`,
     headline: "Timmu sedang menunggu",
     body: (agents, channels, routines) => {
       const a = `${agents} agen`;
       const c = `${channels} kanal`;
       const r = `${routines} rutinitas`;
       return routines > 0
-        ? `${a}, ${c}, dan ${r} sudah siap. Perlu paket agentes.chat untuk mulai.`
-        : `${a} dan ${c} sudah siap. Perlu paket agentes.chat untuk mulai.`;
+        ? `${a}, ${c}, dan ${r} sudah siap. Perlu paket ${brand.name} untuk mulai.`
+        : `${a} dan ${c} sudah siap. Perlu paket ${brand.name} untuk mulai.`;
     },
-    button: "Lihat paket agentes.chat",
+    button: `Lihat paket ${brand.name}`,
     why: (org) =>
-      `Kamu menerima email ini karena kamu mengelola ${org} di agentes.chat. Kami hanya mengirim dua pemberitahuan seperti ini.`,
+      `Kamu menerima email ini karena kamu mengelola ${org} di ${brand.name}. Kami hanya mengirim dua pemberitahuan seperti ini.`,
     personal: {
       subject: "Agen-agenmu sedang menunggu",
       headline: "Agen-agenmu sedang menunggu",
       body: (agents, _channels, routines) => {
         const a = `${agents} agen`;
         const r = `${routines} rutinitas`;
-        return `Siap jalan: ${routines > 0 ? `${a} dan ${r}` : a}. Tinggal perlu paket agentes.chat.`;
+        return `Siap jalan: ${routines > 0 ? `${a} dan ${r}` : a}. Tinggal perlu paket ${brand.name}.`;
       },
       why: () =>
-        "Kamu menerima email ini karena ruang kerja ini di agentes.chat adalah milikmu. Kami hanya mengirim dua pemberitahuan seperti ini.",
+        `Kamu menerima email ini karena ruang kerja ini di ${brand.name} adalah milikmu. Kami hanya mengirim dua pemberitahuan seperti ini.`,
     },
     picked: {
       first: {
@@ -625,7 +626,7 @@ export const words: EmailWords = {
     },
   },
   githubLinked: {
-    subject: "Sebuah akun GitHub ditautkan ke akun agentes.chat kamu",
+    subject: `Sebuah akun GitHub ditautkan ke akun ${brand.name} kamu`,
     preheader: "Kalau bukan kamu, kamu bisa melepas tautannya selama 7 hari.",
     headline: "Sebuah akun GitHub ditautkan",
     body: (login, day, time) => [
@@ -637,11 +638,11 @@ export const words: EmailWords = {
       "Bukan kamu? Tekan tombolnya dalam 7 hari. Tautan akun GitHub itu dilepas dan semua sesi akunmu dikeluarkan.",
     button: "Ini bukan saya",
     small: "Kalau ini kamu, tidak perlu melakukan apa-apa.",
-    why: "Kamu menerima email ini karena sebuah akun GitHub ditautkan ke akun agentes.chat kamu.",
+    why: `Kamu menerima email ini karena sebuah akun GitHub ditautkan ke akun ${brand.name} kamu.`,
   },
   surface: {
     linked: {
-      subject: (surface) => `${surface} ditautkan ke akun agentes.chat kamu`,
+      subject: (surface) => `${surface} ditautkan ke akun ${brand.name} kamu`,
       preheader: "Asistenmu sekarang menjawabmu di sana. Kalau bukan kamu, putuskan tautannya.",
       headline: (surface) => `${surface} ditautkan`,
       body: (surface, display, org) => [
@@ -653,20 +654,20 @@ export const words: EmailWords = {
       notYou: "Bukan kamu? Putuskan tautannya. Pesan dari sana langsung berhenti masuk ke akunmu.",
       button: "Putuskan tautan",
       small: "Kalau itu kamu, tidak perlu melakukan apa-apa. Kamu bisa memutuskannya kapan saja di Pengaturan.",
-      why: (surface) => `Kamu menerima email ini karena ${surface} ditautkan ke akun agentes.chat kamu.`,
+      why: (surface) => `Kamu menerima email ini karena ${surface} ditautkan ke akun ${brand.name} kamu.`,
       picture: "Asistenmu, kini juga di ponselmu",
     },
     unlinked: {
-      subject: (surface) => `Tautan ${surface} ke akun agentes.chat kamu diputus`,
+      subject: (surface) => `Tautan ${surface} ke akun ${brand.name} kamu diputus`,
       preheader: "Identitasnya berubah. Tautkan lagi di Pengaturan kalau itu kamu.",
       headline: (surface) => `Tautan ${surface} diputus`,
       body: (surface, display) => [{ b: display }, ` di ${surface} diputus tautannya karena identitasnya berubah.`],
       small: "Tautkan lagi di Pengaturan kalau itu kamu.",
-      why: (surface) => `Kamu menerima email ini karena ${surface} pernah ditautkan ke akun agentes.chat kamu.`,
+      why: (surface) => `Kamu menerima email ini karena ${surface} pernah ditautkan ke akun ${brand.name} kamu.`,
       picture: "Asistenmu, tidak lagi di ponselmu",
     },
     request: {
-      subject: (surface) => `Seseorang meminta menautkan ${surface} ke akun agentes.chat kamu`,
+      subject: (surface) => `Seseorang meminta menautkan ${surface} ke akun ${brand.name} kamu`,
       preheader: "Konfirmasi di aplikasi hanya kalau kamu sendiri yang baru saja memintanya.",
       headline: (surface) => `Tautkan ${surface} ke akunmu?`,
       body: (surface, display) => [{ b: display }, ` di ${surface} meminta bicara dengan asistenmu atas namamu.`],
@@ -676,7 +677,7 @@ export const words: EmailWords = {
       small:
         "Permintaan ini berlaku 10 menit, dengan satu kali percobaan. Kalau bukan kamu, abaikan email ini. Tidak ada yang ditautkan.",
       why: (surface) =>
-        `Kamu menerima email ini karena seseorang di ${surface} meminta menautkan akun agentes.chat kamu.`,
+        `Kamu menerima email ini karena seseorang di ${surface} meminta menautkan akun ${brand.name} kamu.`,
     },
     shared: {
       subject: (surface) => `Akun lain ditautkan ke ${surface} kamu`,
@@ -684,29 +685,29 @@ export const words: EmailWords = {
       headline: (surface) => `Akun lain di ${surface} kamu`,
       body: (surface, display) => [
         { b: display },
-        ` di ${surface} bicara dengan asistenmu, dan baru saja ditautkan ke akun agentes.chat lain juga. Siapa pun yang menulis dari sana memilih akun mana yang diajak bicara.`,
+        ` di ${surface} bicara dengan asistenmu, dan baru saja ditautkan ke akun ${brand.name} lain juga. Siapa pun yang menulis dari sana memilih akun mana yang diajak bicara.`,
       ],
       notYou: "Bukan kamu? Putuskan tautanmu. Pesan dari sana langsung berhenti masuk ke akunmu.",
       button: "Putuskan tautanku",
       small: "Kalau itu kamu, tidak perlu melakukan apa-apa. Tautanmu tetap berfungsi seperti biasa.",
-      why: (surface) => `Kamu menerima email ini karena ${surface} ditautkan ke akun agentes.chat kamu.`,
+      why: (surface) => `Kamu menerima email ini karena ${surface} ditautkan ke akun ${brand.name} kamu.`,
     },
     code: {
       preheader: "Ketik di chat untuk membuat akunmu. Berlaku 10 menit.",
       body: (surface, display) => [
         { b: display },
-        ` di ${surface} meminta membuat akun agentes.chat dengan alamat ini. Kalau itu kamu, ketik kode ini di chat sana.`,
+        ` di ${surface} meminta membuat akun ${brand.name} dengan alamat ini. Kalau itu kamu, ketik kode ini di chat sana.`,
       ],
       onlyYou:
         "Bukan kamu? Jangan berikan kode ini kepada siapa pun. Siapa pun yang mengetiknya mendapat akun dengan alamatmu.",
       small: "Berlaku 10 menit. Kalau bukan kamu, abaikan email ini. Tidak ada akun yang dibuat.",
       why: (surface) =>
-        `Kamu menerima email ini karena seseorang di ${surface} mengetik alamat ini untuk membuat akun agentes.chat.`,
+        `Kamu menerima email ini karena seseorang di ${surface} mengetik alamat ini untuk membuat akun ${brand.name}.`,
     },
   },
   supportReply: {
     subject: "Jawaban untuk permintaan bantuanmu",
-    preheader: "Tentang bantuan yang kamu minta di agentes.chat.",
+    preheader: `Tentang bantuan yang kamu minta di ${brand.name}.`,
     headline: "Jawaban untuk permintaan bantuanmu",
     answers: {
       received: "Kami sudah menerima permintaanmu dan sedang memeriksanya.",
@@ -716,9 +717,9 @@ export const words: EmailWords = {
       handed_over: "Sekarang permintaanmu ditangani seseorang, dan dia akan membalasmu.",
     },
     from: (host) =>
-      host ? atHost("Dijawab oleh pengelola server agentes.chat", "di", host) : "Dijawab oleh agentes.chat.",
+      host ? atHost(`Dijawab oleh pengelola server ${brand.name}`, "di", host) : `Dijawab oleh ${brand.name}.`,
     ai: "Jawaban ini ditulis oleh asisten AI.",
     reply: (address) => ["Untuk membalas, kirim email ke ", { mail: address }, "."],
-    why: "Kamu menerima email ini karena kamu meminta bantuan di agentes.chat.",
+    why: `Kamu menerima email ini karena kamu meminta bantuan di ${brand.name}.`,
   },
 };

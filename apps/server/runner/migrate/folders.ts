@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { brand } from "@agenteschat/i18n/brand";
 import { Budget, type Collected, type Entry, MigrateError, noCounts, noLeft, tilde, walk } from "./collect";
 
 /**
@@ -140,7 +141,7 @@ export function collectOpenClaw(options: { dir: string; home: string; noFiles?: 
     throw new MigrateError("nothing", `No OpenClaw workspace in ${tilde(root, options.home)}.`);
   }
   if (existsSync(path.join(root, "cron"))) {
-    notes.push("Scheduled jobs stay in OpenClaw: set them up again as routines on agentes.chat.");
+    notes.push(`Scheduled jobs stay in OpenClaw: set them up again as routines on ${brand.name}.`);
   }
   return { source: "openclaw", where: tilde(root, options.home), entries, counts, left, notes };
 }

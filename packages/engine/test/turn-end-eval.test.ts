@@ -56,5 +56,5 @@ test("a routine's judge reads its last record", async () => {
     },
   };
   await turnEndOf(judge, byId("untried-routine-same-blocker"));
-  expect(asked[0]).toMatchObject({ runKind: "routine", previous_record: expect.stringContaining("Sentry") });
+  expect(asked[0]).toMatchObject({ runKind: "routine", previous_report: { text: expect.stringContaining("Sentry") } });
 });

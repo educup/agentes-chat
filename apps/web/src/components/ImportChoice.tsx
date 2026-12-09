@@ -556,7 +556,7 @@ function PickRow({
       </span>
       <label htmlFor={rowId} className="imp-row__text">
         <span className="imp-row__title">{title}</span>
-        <span className="imp-row__line">{why ?? line}</span>
+        <span className={why ? "imp-row__line imp-row__line--reason" : "imp-row__line"}>{why ?? line}</span>
       </label>
     </li>
   );

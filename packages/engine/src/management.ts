@@ -29,7 +29,7 @@ import {
 } from "./channels";
 import { hasCodeWork } from "./code-sessions";
 import { proposalsWaitingFor } from "./context/proposals";
-import { invalidateDefaults, modelInfoFor } from "./credentials";
+import { invalidateDefaults, modelInfoFor, requireWorkspaceDefaultProvider } from "./credentials";
 import { ConflictError, ForbiddenError, isUniqueViolation, NotFoundError, ValidationError } from "./errors";
 import { publishChannelEvent, publishChannelsChanged } from "./events";
 import {
@@ -236,7 +236,7 @@ export async function updateOrgSettings(
   }
   if (input.defaultCredentialId) {
     const [cred] = await db
-      .select({ id: providerCredentials.id })
+      .select({ provider: providerCredentials.provider })
       .from(providerCredentials)
       .where(
         and(
@@ -246,6 +246,7 @@ export async function updateOrgSettings(
         ),
       );
     if (!cred) throw new ValidationError("defaultCredentialId does not belong to this organization");
+    requireWorkspaceDefaultProvider(cred.provider);
   }
   await db.transaction(async (tx) => {
     // The mode before this change, read in the transaction: a switch is audited with where it came from.
@@ -1005,29 +1006,25 @@ export async function getRun(db: Database, actorId: string, orgId: string, runId
 }
 
 /**
- * The organization's bill for a UTC month and any breakdown the personal cohort permits.
+ * Exact organization billing, with breakdowns of workspace agents' activity.
  */
 export async function usageReport(db: Database, actorId: string, orgId: string, options: { since?: Date } = {}) {
   await requirePermission(db, actorId, orgId, "view_usage");
-  const month = billingMonth(options.since ?? new Date());
+  const month = { ...billingMonth(new Date()), ...(options.since ? { since: options.since } : {}) };
   const { since, until } = month;
   const billing = await orgBillingTotals(db, orgId, month);
-  const byKind = billing.unattributed
-    ? []
-    : await db
-        .select({
-          kind: usageRecords.kind,
-          calls: sql<number>`count(*)::int`,
-          inputTokens: sql<string>`sum(${usageRecords.inputTokens} + ${usageRecords.cacheReadTokens} + ${usageRecords.cacheWriteTokens})`,
-          outputTokens: sql<string>`sum(${usageRecords.outputTokens})`,
-          cost: sql<string>`sum(${usageRecords.costNanoUsd})`,
-          partial: sql<number>`count(*) filter (where ${usageRecords.partial})::int`,
-        })
-        .from(usageRecords)
-        .where(
-          and(orgBilledInMonth(orgId, month), personalActivityVisibleSql(orgId, sql`${usageRecords.agentId}`, null)),
-        )
-        .groupBy(usageRecords.kind);
+  const byKind = await db
+    .select({
+      kind: usageRecords.kind,
+      calls: sql<number>`count(*)::int`,
+      inputTokens: sql<string>`sum(${usageRecords.inputTokens} + ${usageRecords.cacheReadTokens} + ${usageRecords.cacheWriteTokens})`,
+      outputTokens: sql<string>`sum(${usageRecords.outputTokens})`,
+      cost: sql<string>`sum(${usageRecords.costNanoUsd})`,
+      partial: sql<number>`count(*) filter (where ${usageRecords.partial})::int`,
+    })
+    .from(usageRecords)
+    .where(and(orgBilledInMonth(orgId, month), personalActivityVisibleSql(orgId, sql`${usageRecords.agentId}`, null)))
+    .groupBy(usageRecords.kind);
   // Calls the server's own keys pay for (Jev) are reported apart, never in the org's total.
   const [platform] = await db
     .select({ calls: sql<number>`count(*)::int`, cost: sql<string>`coalesce(sum(${usageRecords.costNanoUsd}), 0)` })
@@ -1038,26 +1035,25 @@ export async function usageReport(db: Database, actorId: string, orgId: string, 
         gte(usageRecords.createdAt, since),
         lt(usageRecords.createdAt, until),
         eq(usageRecords.billedTo, "platform"),
+        personalActivityVisibleSql(orgId, sql`${usageRecords.agentId}`, null),
       ),
     );
-  const perAgent = billing.unattributed
-    ? []
-    : await db
-        .select({
-          agentId: agents.id,
-          handle: agents.handle,
-          name: agents.name,
-          budget: agents.monthlyBudgetNanoUsd,
-          calls: sql<number>`count(${usageRecords.id})::int`,
-          inputTokens: sql<string>`coalesce(sum(${usageRecords.inputTokens} + ${usageRecords.cacheReadTokens} + ${usageRecords.cacheWriteTokens}), 0)`,
-          outputTokens: sql<string>`coalesce(sum(${usageRecords.outputTokens}), 0)`,
-          cost: sql<string>`coalesce(sum(${usageRecords.costNanoUsd}), 0)`,
-        })
-        .from(agents)
-        .leftJoin(usageRecords, and(eq(usageRecords.agentId, agents.id), orgBilledInMonth(orgId, month)))
-        .where(and(eq(agents.orgId, orgId), isNull(agents.archivedAt), eq(agents.scope, "workspace")))
-        .groupBy(agents.id, agents.handle, agents.name, agents.monthlyBudgetNanoUsd)
-        .orderBy(asc(agents.handle));
+  const perAgent = await db
+    .select({
+      agentId: agents.id,
+      handle: agents.handle,
+      name: agents.name,
+      budget: agents.monthlyBudgetNanoUsd,
+      calls: sql<number>`count(${usageRecords.id})::int`,
+      inputTokens: sql<string>`coalesce(sum(${usageRecords.inputTokens} + ${usageRecords.cacheReadTokens} + ${usageRecords.cacheWriteTokens}), 0)`,
+      outputTokens: sql<string>`coalesce(sum(${usageRecords.outputTokens}), 0)`,
+      cost: sql<string>`coalesce(sum(${usageRecords.costNanoUsd}), 0)`,
+    })
+    .from(agents)
+    .leftJoin(usageRecords, and(eq(usageRecords.agentId, agents.id), orgBilledInMonth(orgId, month)))
+    .where(and(eq(agents.orgId, orgId), isNull(agents.archivedAt), eq(agents.scope, "workspace")))
+    .groupBy(agents.id, agents.handle, agents.name, agents.monthlyBudgetNanoUsd)
+    .orderBy(asc(agents.handle));
   const budgets = perAgent.length ? await agentBudgetsThisMonth(db, orgId, since) : new Map();
   const kinds = byKind.map((k) => ({
     kind: k.kind,
@@ -1071,7 +1067,8 @@ export async function usageReport(db: Database, actorId: string, orgId: string, 
     since,
     defaultAgentBudgetNanoUsd: await orgDefaultAgentBudget(db, orgId),
     totalNanoUsd: billing.total,
-    personalNanoUsd: billing.personal,
+    inputTokens: billing.inputTokens,
+    outputTokens: billing.outputTokens,
     byKind: kinds,
     platformBilled: { calls: platform?.calls ?? 0, costNanoUsd: Number(platform?.cost ?? 0) },
     agents: perAgent.map((a) => {

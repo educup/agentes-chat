@@ -39,7 +39,7 @@ describe("route guards", () => {
     if (state.me) state.me.organizations = [];
     const { router } = await renderApp("/", { api: createFakeApi(state) });
     expect(router.state.location.pathname).toBe("/onboarding");
-    expect(screen().getByRole("heading", { name: "Para que você vai usar o agentes.chat?" })).toBeTruthy();
+    expect(screen().getByRole("heading", { name: "Para que você vai usar o EducUp Chat?" })).toBeTruthy();
   });
 
   test("a workspace still being set up resumes in the onboarding for its owner, at its next step; never for someone invited", async () => {
@@ -57,7 +57,7 @@ describe("route guards", () => {
       // At the work its first agent does, its next step (ADR 0162, amended 2026-11-27): never the question that would
       // make another workspace.
       expect(screen().getByRole("heading", { name: "O que o seu primeiro agente vai fazer?" })).toBeTruthy();
-      expect(screen().queryByRole("heading", { name: "Para que você vai usar o agentes.chat?" })).toBeNull();
+      expect(screen().queryByRole("heading", { name: "Para que você vai usar o EducUp Chat?" })).toBeNull();
       cleanup();
     }
     const { router } = await renderApp(`/org/${ORG_ID}/drive`, { api: as("member") });

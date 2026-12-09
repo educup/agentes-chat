@@ -1,4 +1,7 @@
 import {
+  CHAT_AUTHOR_KINDS,
+  CHAT_EVENTS,
+  CHAT_LIMITS,
   CONNECTOR_EVENTS,
   cancelReminder,
   continueRoutineUsagePause,
@@ -21,6 +24,7 @@ import {
   newRoutineHookSecret,
   normalizeRule,
   parseScheduleForOrg,
+  previewChatTrigger,
   ROUTINE_ACCESS,
   ROUTINE_EVENTS,
   ROUTINE_REPORT,
@@ -88,6 +92,45 @@ const GitHubFilterSchema = z
     maxRunsPerPr: z.number().int().min(1).max(50).openapi({ description: "Runs per pull request a day, at most." }),
   })
   .openapi("GitHubRoutineFilter");
+/** An in-chat trigger's filters (ADR 0284); the defaults fill what's left out. */
+const ChatFilterSchema = z
+  .object({
+    channelIds: z
+      .array(z.uuid())
+      .min(1)
+      .max(CHAT_LIMITS.channels)
+      .openapi({ description: "Channels it listens to: both its agent and its creator must read them; never a DM." }),
+    authors: z.enum(CHAT_AUTHOR_KINDS).openapi({
+      description:
+        "Default `person`. Agents have a hop limit. Legacy `app` filters match no events and cannot be saved.",
+    }),
+    people: z.array(z.string().max(100)).max(CHAT_LIMITS.entries).openapi({ description: "User ids; empty: anyone." }),
+    contains: z
+      .array(z.string().max(CHAT_LIMITS.wordChars))
+      .max(CHAT_LIMITS.entries)
+      .openapi({ description: "`chat.message`: one of these words (any case and accent)." }),
+    startsWith: z.string().max(CHAT_LIMITS.wordChars).openapi({ description: "`chat.message`: how the text starts." }),
+    regex: z.string().max(CHAT_LIMITS.regexChars).openapi({
+      description:
+        "`chat.message`: a regular expression, refused when a repeat sits inside a repeat or it refers back.",
+    }),
+    mentions: z
+      .object({
+        userIds: z.array(z.string().max(100)).max(CHAT_LIMITS.entries),
+        agentIds: z.array(z.uuid()).max(CHAT_LIMITS.entries),
+        roleIds: z.array(z.uuid()).max(CHAT_LIMITS.entries),
+        ownAgent: z.boolean(),
+      })
+      .openapi({ description: "`chat.message`: it mentions one of these (any of them)." }),
+    emojis: z
+      .array(z.string().max(16))
+      .max(CHAT_LIMITS.entries)
+      .openapi({ description: "`chat.reaction`: the emojis that fire it." }),
+    onMessagesOf: z
+      .enum(["anyone", "own_agent"])
+      .openapi({ description: "`chat.reaction`: on anyone's message or only on the routine's agent's." }),
+  })
+  .openapi("ChatRoutineFilter");
 const Reminder = z
   .object({
     id: z.uuid().openapi({ description: "A one-off routine: also listed in Routines." }),
@@ -199,7 +242,10 @@ const RoutineRun = z
       description:
         "Why it was skipped, missed, failed or stopped (`previous_running`, `waiting_computer`, `stopped`, `budget_exceeded`…): the app translates it.",
     }),
-    codeParams: z.record(z.string(), z.string()).optional().openapi({ description: "`stopped`: `by` (a name)." }),
+    codeParams: z.record(z.string(), z.string()).optional().openapi({
+      description:
+        "`stopped`: `by` (a name). A provider's failure: `provider`, `detail`. `cli_failed`: `brain`, `detail`.",
+    }),
     summary: z.string().openapi({
       description: "Its record or report, cut in a routine's `recentRuns`; empty when you may not read it.",
     }),
@@ -272,7 +318,12 @@ const Routine = z
         description: z.string(),
         rule: ScheduleRuleSchema.nullable(),
       }),
-      z.object({ type: z.literal("event"), event: Event, github: GitHubFilterSchema.optional() }),
+      z.object({
+        type: z.literal("event"),
+        event: Event,
+        github: GitHubFilterSchema.optional(),
+        chat: ChatFilterSchema.optional(),
+      }),
       z.object({
         type: z.literal("once"),
         at: z.string(),
@@ -435,7 +486,12 @@ const TriggerInput = z.union([
       timezone: z.string().max(64).optional(),
     })
     .openapi({ description: "A phrase (`weekdays at 9am`, or pt `dias úteis às 9h`) or a `rule` from the picker." }),
-  z.object({ type: z.literal("event"), event: Event, github: GitHubFilterSchema.partial().optional() }),
+  z.object({
+    type: z.literal("event"),
+    event: Event,
+    github: GitHubFilterSchema.partial().optional(),
+    chat: ChatFilterSchema.partial().optional(),
+  }),
   z.object({
     type: z.literal("once"),
     at: z.iso.datetime({ offset: true }),
@@ -587,6 +643,43 @@ export function routineRoutes(deps: AppDeps) {
       // supplied timezone otherwise skips the only path that checked it.
       await requirePermission(db, c.get("user").id, orgId, "read");
       return c.json(await parseScheduleForOrg(routines, c.get("user").id, orgId, phrase, timezone), 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/organizations/{orgId}/routines/chat-preview",
+      tags,
+      security,
+      summary: "How many times an in-chat trigger would have fired over the last week (ADR 0284)",
+      request: {
+        params: OrgParams,
+        body: body(
+          z.object({
+            agentId: z.uuid(),
+            event: z.enum(CHAT_EVENTS),
+            chat: ChatFilterSchema.partial(),
+          }),
+        ),
+      },
+      responses: {
+        200: json(
+          z
+            .object({
+              count: z.number().int(),
+              scanned: z.number().int().openapi({ description: "Messages or reactions read." }),
+              truncated: z.boolean().openapi({ description: "The week had more than the scan reads." }),
+            })
+            .openapi("ChatRoutinePreview"),
+        ),
+        ...errors,
+      },
+    }),
+    async (c) => {
+      const { orgId } = c.req.valid("param");
+      const { agentId, event, chat } = c.req.valid("json");
+      return c.json(await previewChatTrigger(db, c.get("user").id, orgId, { agentId, event, filter: chat }), 200);
     },
   );
 

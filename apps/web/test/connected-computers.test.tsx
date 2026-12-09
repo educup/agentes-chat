@@ -795,7 +795,7 @@ describe("an agent's folder request in the chat (ADR 0036 §8)", () => {
     expect(ok.querySelector(".machine-command__code")).toBeNull();
   });
 
-  test("a computer the agentes.chat app runs: Liberar no computador opens the request there, and no command", async () => {
+  test("a computer the EducUp Chat app runs: Liberar no computador opens the request there, and no command", async () => {
     const state = seedState();
     const api = createFakeApi(state);
     const m = fakeMachinesOf.get(api)?.pair({ name: "MacBook do Walter", os: "darwin", folderPick: true }) as Machine;
@@ -1013,7 +1013,7 @@ describe("the computer page: pause, folders and tools (ADR 0036)", () => {
     expect(screen().queryByRole("button", { name: /^(Liberar|Ligar)/ })).toBeNull();
     const grant = screen().getByRole("region", { name: "Para liberar mais" });
     expect(grant.textContent).toContain(
-      "abra o app do agentes.chat nele (Configurações\u00a0›\u00a0Este Mac\u00a0›\u00a0Pastas e ferramentas).",
+      "abra o app do EducUp Chat nele (Configurações\u00a0›\u00a0Este Mac\u00a0›\u00a0Pastas e ferramentas).",
     );
     const fold = grant.querySelector("details");
     expect(fold?.open).toBe(false);
@@ -1026,7 +1026,7 @@ describe("the computer page: pause, folders and tools (ADR 0036)", () => {
   test("Liberar uma pasta: the app on the computer opens its folder picker there, and the card waits for the folder", async () => {
     const { state, m, machines, socket } = await open({ folderPick: true });
     const grant = screen().getByRole("region", { name: "Para liberar mais" });
-    expect(grant.textContent).toContain("O app do agentes.chat abre a escolha de pasta no");
+    expect(grant.textContent).toContain("O app do EducUp Chat abre a escolha de pasta no");
     // The command is for a computer without the app: none here.
     expect(grant.querySelector("details")).toBeNull();
     expect(grant.textContent).not.toContain("agentes-runner");
@@ -1074,7 +1074,7 @@ describe("the computer page: pause, folders and tools (ADR 0036)", () => {
   test("the browser off on an app too old to switch from here: update it there, on Linux the command too", async () => {
     const card = () => document.querySelector('[aria-labelledby="sec-machine-browser"]') as HTMLElement;
     await open();
-    expect(card().textContent).toMatch(/Atualize o app do agentes\.chat no .+ para ligar daqui\./);
+    expect(card().textContent).toMatch(/Atualize o app do EducUp Chat no .+ para ligar daqui\./);
     expect(card().textContent).not.toContain("Preferências");
     expect(card().querySelector(".machine-command__code")).toBeNull();
     cleanup();
@@ -1129,11 +1129,11 @@ describe("the computer page: pause, folders and tools (ADR 0036)", () => {
       return screen().getByRole("region", { name: "Para liberar mais" }).textContent;
     };
     expect(await grantText({ os: "windows", name: "PC da Ana" })).toContain(
-      "abra o app do agentes.chat nele (Configurações\u00a0›\u00a0Este PC\u00a0›\u00a0Pastas e ferramentas).Sem o app lá? Use o Terminal",
+      "abra o app do EducUp Chat nele (Configurações\u00a0›\u00a0Este PC\u00a0›\u00a0Pastas e ferramentas).Sem o app lá? Use o Terminal",
     );
     const linux = await grantText({ os: "linux", name: "Servidor", mode: "system" });
     expect(linux).toContain("Liberar é no próprio computador, no Terminal dele, como administrador:");
-    expect(linux).not.toContain("app do agentes.chat");
+    expect(linux).not.toContain("app do EducUp Chat");
   });
 
   test("read-only for someone who is neither an admin nor who connected it", async () => {

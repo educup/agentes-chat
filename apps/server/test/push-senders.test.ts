@@ -1,14 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createFakePushSender } from "@agenteschat/adapters";
 import { loadConfig } from "@agenteschat/config";
-import {
-  apnsKeyGaps,
-  apnsKeyOf,
-  directPushSenders,
-  phonePushMode,
-  relayIsThisServer,
-  relayServeSender,
-} from "../src/push-senders";
+import { apnsKeyGaps, apnsKeyOf, directPushSenders, phonePushMode, relayServeSender } from "../src/push-senders";
 
 const base = { DATABASE_URL: "postgres://localhost/test", AGENTES_SECRET: "s".repeat(48) };
 const config = (env: Record<string, string> = {}) => loadConfig({ ...base, ...env });
@@ -28,24 +21,12 @@ describe("phone push without the Apple key (ADR 0178)", () => {
     expect(directPushSenders(c).ios).toBeNull();
   });
 
-  test("auto: its own credentials first, else the relay", () => {
-    const c = config({ PUBLIC_URL: "https://chat.example.com" });
+  test("auto sends direct where credentials exist and stays off otherwise, even with a relay URL", () => {
+    const c = config({ PUBLIC_URL: "https://chat.example.com", PUSH_RELAY_URL: "https://relay.example.com" });
+    expect(c.PUSH_SENDER).toBe("auto");
     expect(phonePushMode(c, createFakePushSender())).toBe("direct");
-    expect(phonePushMode(c, null)).toBe("relay");
-  });
-
-  test("auto on the server that is the relay: a platform without credentials is off, never a call to itself", () => {
-    const c = config({ PUBLIC_URL: "https://app.agentes.chat" });
-    expect(relayIsThisServer(c)).toBe(true);
     expect(phonePushMode(c, null)).toBe("off");
-    expect(phonePushMode(c, createFakePushSender())).toBe("direct");
-    // Someone's own relay at their own address is the same case; the default relay from elsewhere is not.
-    const own = config({
-      PUBLIC_URL: "https://chat.example.com",
-      PUSH_RELAY_URL: "https://chat.example.com/api/push-relay/v1",
-    });
-    expect(phonePushMode(own, null)).toBe("off");
-    expect(relayIsThisServer(config({ PUBLIC_URL: "https://chat.example.com" }))).toBe(false);
+    expect(phonePushMode(config(), null)).toBe("off");
   });
 
   test("a set PUSH_SENDER is what was asked, whatever the credentials", () => {

@@ -1,5 +1,3 @@
-import type { Pose } from "@agenteschat/ui/agent/engine";
-
 /**
  * The launch splash: pure pieces the screen and the tests share. No React Native imports. Times in seconds, sizes in
  * points.
@@ -22,20 +20,8 @@ export const LAUNCH = {
   waitingAgent: 0.3,
 } as const;
 
-/** The native launch image (assets/images/splash-icon.png, 512 px with the body at 56–456) is 120 pt wide. */
+/** The native Vilin launch image is 120 pt wide. */
 export const NATIVE_IMAGE = 120;
-/** So the agent's body there is this wide, centered on the screen: the splash starts exactly on it. */
-export const LOGO = (NATIVE_IMAGE * 400) / 512;
-/** The agent in the logo (the same as the app icon). */
-export const LOGO_LOOK = { color: "sky", eyes: "round" } as const;
-
-/** Its faces, in the order the game shows them: counting (eyes closed), found you (wide eyes), happy. */
-export const FACES: readonly Pose[] = [
-  { expression: "closed", turn: [0, 0.15] },
-  { expression: "surprised" },
-  { expression: "happy" },
-];
-
 /** Found you, seconds from that moment: the jump, the glass bursting, the smile, the agent going. */
 export const FOUND = {
   jump: 0.3,
@@ -43,7 +29,6 @@ export const FOUND = {
   height: 36,
   glass: 0.28,
   burst: 0.5,
-  smileAt: 0.3,
   fadeAt: 0.5,
   fade: 0.3,
 } as const;
@@ -65,13 +50,6 @@ const outCubic = (x: number) => {
   "worklet";
   return 1 - (1 - clamp01(x)) ** 3;
 };
-
-/** Which face `e` seconds after finding you (0 counting before it, `FACES` index). */
-export function faceAt(e: number, found: boolean): number {
-  "worklet";
-  if (!found) return 0;
-  return e < FOUND.smileAt ? 1 : 2;
-}
 
 /** How far up it is in its jump (points, 0 on the ground). */
 export function jumpAt(e: number): number {

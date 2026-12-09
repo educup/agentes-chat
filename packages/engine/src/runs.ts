@@ -2,7 +2,7 @@ import { and, type Executor, eq, notInArray, type SQL, schema, sql } from "@agen
 import { PROVIDERS, type ProviderCause, ProviderError, providerCause } from "@agenteschat/providers";
 import { wakeLineOfRun } from "./approval-order";
 import { emptyAnswer } from "./brains/failure-causes";
-import { BRAIN_NAMES, type ComputerBrainKind, planName, SYSTEM_REFUSED } from "./brains/types";
+import { BRAIN_NAMES, type ComputerBrainKind, isComputerBrain, planName, SYSTEM_REFUSED } from "./brains/types";
 import { kickSignInLine } from "./computer-queue";
 import { UNREADABLE_KEY } from "./errors";
 import { cutText, pgSafeJson } from "./format";
@@ -376,19 +376,30 @@ export const noAiWhySql = sql<{ code?: string; model?: string } | null>`(case wh
 
 /** A personal agent's run that stopped because more people could read where it answers (ADR 0283 §5). */
 export const PERSONAL_AUDIENCE_CHANGED = "personal_audience_changed";
+export const OFFLINE_RUN = "machine_offline";
+
+/** Older failed runs saved the computer brain's literal offline error. */
+export const publicRunError = (error: string | null) =>
+  error?.startsWith("brain_unavailable: ") && / is offline[.!]?$/.test(error) ? OFFLINE_RUN : error;
+
+/** A historical computer snapshot belongs to the run, separate from data broadcast to its conversation. */
+export const offlineComputerTranscript = (machine: { id: string; lastSeenAt?: string | null }) =>
+  sql`jsonb_set(coalesce(${agentRuns.transcript}, '{}'::jsonb), '{offlineComputer}', ${JSON.stringify(machine)}::jsonb)`;
 
 /**
  * The stable code (and params) of a run's stored `error`, for the app to
  * word it in the person's language; the stored text stays as the fallback.
  */
-export function runErrorDetail(error: string | null | undefined): {
+export function runErrorDetail(stored: string | null | undefined): {
   errorCode: string;
   errorParams?: Record<string, string>;
 } | null {
+  const error = publicRunError(stored ?? null);
   if (!error) return null;
   const simple = [
     // A personal agent's run stopped because more people could read where it answers (ADR 0283 §5).
     PERSONAL_AUDIENCE_CHANGED,
+    OFFLINE_RUN,
     "budget_exceeded",
     "too_many_tool_calls",
     "empty_reply",
@@ -447,7 +458,15 @@ export function runErrorDetail(error: string | null | undefined): {
   if (stop) return { errorCode: "run.canceled", errorParams: { byUserId: stop.userId } };
   // A computer brain's background run cut after its tools ran, or with nothing to think with (`executor.ts`).
   const brain = /^(brain_interrupted|brain_unavailable): ?/.exec(error);
-  if (brain) return { errorCode: `run.${brain[1]}`, errorParams: { detail: error.slice(brain[0].length) } };
+  if (brain) {
+    const detail = error.slice(brain[0].length);
+    const cause = /^cause=([a-z][a-z0-9_]{0,63}): |^(machine_offline): /.exec(detail);
+    const code = cause?.[1] ?? cause?.[2];
+    return {
+      errorCode: `run.${brain[1]}`,
+      errorParams: cause && code ? { code, detail: detail.slice(cause[0].length) } : { detail },
+    };
+  }
   const standing = standingErrorDetail(error);
   if (standing) return standing;
   // Older rows hold the Portuguese texts these errors used to have, or an earlier wording: still recognized.
@@ -479,9 +498,59 @@ export function runErrorDetail(error: string | null | undefined): {
     };
   }
   if (error.startsWith("No provider registered for ")) return { errorCode: "run.our_error" };
-  const unlisted = /^OpenRouter doesn't list (.+) anymore\./.exec(error);
+  const unlisted = /^(?:OpenRouter|Vercel AI Gateway) doesn't list (.+) anymore\./.exec(error);
   if (unlisted) return { errorCode: "run.model_unlisted", errorParams: { model: unlisted[1] as string } };
   return { errorCode: "run.failed", errorParams: { detail: error.slice(0, 300) } };
+}
+
+// These are safe to show in routine records, including records written before CLI errors were scrubbed.
+const ROUTINE_CLI_DETAILS = [
+  [/\bEAGAIN\b/i, "EAGAIN: resource temporarily unavailable"],
+  [/\bENOMEM\b|\bcannot fork\b/i, "The program could not start a child process"],
+  [/\bENOSPC\b/i, "ENOSPC: no space left on device"],
+  [/\bEACCES\b|\bEPERM\b/i, "Permission denied"],
+  [/\bENOENT\b/i, "A required file or program was not found"],
+] as const;
+
+/** The safe diagnosis shared by routine completion, recovery, and history. */
+export function classifyRoutineBrainFailure(
+  error: string | null | undefined,
+  code: string | null | undefined,
+  storedBrain: string | null | undefined,
+): { code: string; summary?: string; params?: { brain: string; detail?: string } } | null {
+  const parsed = runErrorDetail(error);
+  const params = parsed?.errorParams;
+  const unavailable = parsed?.errorCode === "run.brain_unavailable";
+  const interrupted = parsed?.errorCode === "run.brain_interrupted" || code === "brain_interrupted";
+  const storedKind = isComputerBrain(storedBrain) ? storedBrain : undefined;
+  if (
+    code === "machine_offline" ||
+    params?.code === "machine_offline" ||
+    (unavailable && /^The computer(?: [^\r\n]+)? is offline\.?$/.test(params?.detail ?? ""))
+  ) {
+    return { code: "machine_offline", ...(storedKind ? { params: { brain: BRAIN_NAMES[storedKind] } } : {}) };
+  }
+  if (unavailable || code === "brain_unavailable") {
+    return { code: !code || code === "cli_failed" || isCliFailure(code) ? "brain_unavailable" : code };
+  }
+  // The kind of brain says what was running. The error's own code says what failed it.
+  const sourceCode = interrupted ? (params?.code ?? code) : code;
+  const cliKind = sourceCode && isCliFailure(sourceCode) ? CLI_CODES[sourceCode] : undefined;
+  const isCliError = parsed?.errorCode.startsWith("run.cli_");
+  if (!isCliError && !cliKind && sourceCode !== "cli_failed") {
+    if (!interrupted) return null;
+    if (!sourceCode || sourceCode === "brain_interrupted") return { code: "brain_interrupted" };
+    const summary = params?.detail ? cliErrorWords(params.detail) : "";
+    return summary ? { code: sourceCode, summary } : { code: sourceCode };
+  }
+  const kind = cliKind ?? (interrupted ? storedKind : undefined);
+  const named = isCliError && params?.brain;
+  const brain = named && Object.values(BRAIN_NAMES).includes(named) ? named : kind && BRAIN_NAMES[kind];
+  if (!brain) return { code: "cli_failed" };
+  const words = named || interrupted ? (params?.detail ?? "") : "";
+  // Never copy CLI output, file names or arguments into the wider routine history.
+  const detail = ROUTINE_CLI_DETAILS.find(([pattern]) => pattern.test(words))?.[1];
+  return { code: "cli_failed", params: detail ? { brain, detail } : { brain } };
 }
 
 /** The detail of a run error its AI provider caused, on the person's key or the server's: worth another try. */

@@ -1,5 +1,5 @@
 {
-  "id": "30fbc7f8-6fea-4903-865a-213be37fb9f1",
+  "id": "70c35fab-2084-4771-a798-3fbaaa27d532",
   "prevId": "c2492b72-165c-4aaf-b4d7-37110384b548",
   "version": "7",
   "dialect": "postgresql",
@@ -166,13 +166,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "scope": {
-          "name": "scope",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'workspace'"
         },
         "previous_handles": {
           "name": "previous_handles",
@@ -428,18 +421,6 @@
         },
         "operator_hold_reason": {
           "name": "operator_hold_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "admin_hold_at": {
-          "name": "admin_hold_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "admin_hold_by": {
-          "name": "admin_hold_by",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -717,14 +698,6 @@
         "agents_one_owner": {
           "name": "agents_one_owner",
           "value": "\"agents\".\"owner_user_id\" is null or \"agents\".\"owner_role_id\" is null"
-        },
-        "agents_scope": {
-          "name": "agents_scope",
-          "value": "\"agents\".\"scope\" in ('workspace', 'personal')"
-        },
-        "agents_personal_shape": {
-          "name": "agents_personal_shape",
-          "value": "\"agents\".\"scope\" <> 'personal' or (\"agents\".\"owner_role_id\" is null and \"agents\".\"builtin\" is null\n        and \"agents\".\"audience_mode\" = 'owner' and cardinality(\"agents\".\"audience_user_ids\") = 0\n        and cardinality(\"agents\".\"audience_role_ids\") = 0 and not \"agents\".\"consultable\" and not \"agents\".\"plan_for_others\"\n        and cardinality(\"agents\".\"editor_user_ids\") = 0 and cardinality(\"agents\".\"editor_role_ids\") = 0\n        and (\"agents\".\"owner_user_id\" is not null or \"agents\".\"archived_at\" is not null))"
         }
       },
       "isRLSEnabled": false
@@ -1003,13 +976,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": true
-        },
-        "personal_agents": {
-          "name": "personal_agents",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
         },
         "updated_at": {
           "name": "updated_at",
@@ -22106,12 +22072,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "decided_via_app": {
-          "name": "decided_via_app",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "superseded_by_id": {
           "name": "superseded_by_id",
           "type": "uuid",
@@ -22131,6 +22091,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "decided_via_app": {
+          "name": "decided_via_app",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -24754,6 +24720,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "gateway_usage": {
+          "name": "gateway_usage",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         },
         "input_tokens": {
           "name": "input_tokens",

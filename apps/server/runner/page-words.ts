@@ -1,3 +1,4 @@
+import { brand } from "@agenteschat/i18n/brand";
 import { type AppLocale, appLocale } from "@agenteschat/i18n/locale";
 
 /**
@@ -194,18 +195,18 @@ export const CRASH_WORDS: Record<AppLocale, CrashWords> = {
 
 /** The line macOS's password window shows when the Mac sets up Xcode for an iPhone. */
 export const XCODE_PROMPT: Record<AppLocale, string> = {
-  en: "agentes.chat wants to put Xcode in use to connect iPhones.",
-  "pt-BR": "O agentes.chat quer colocar o Xcode em uso para conectar iPhones.",
-  es: "agentes.chat quiere usar Xcode para conectar iPhones.",
-  fr: "agentes.chat veut utiliser Xcode pour connecter des iPhone.",
-  de: "agentes.chat möchte Xcode verwenden, um iPhones zu verbinden.",
-  it: "agentes.chat vuole usare Xcode per collegare gli iPhone.",
-  nl: "agentes.chat wil Xcode gebruiken om iPhones te verbinden.",
-  ja: "agentes.chat が iPhone を接続するために Xcode を使おうとしています。",
-  ko: "agentes.chat에서 iPhone을 연결하기 위해 Xcode를 사용하려고 해요.",
-  "zh-Hans": "agentes.chat 想要使用 Xcode 来连接 iPhone。",
-  id: "agentes.chat ingin memakai Xcode untuk menghubungkan iPhone.",
-  tr: "agentes.chat, iPhone'ları bağlamak için Xcode'u kullanmak istiyor.",
-  pl: "agentes.chat chce użyć Xcode, aby połączyć iPhone'y.",
-  ru: "agentes.chat хочет использовать Xcode, чтобы подключать iPhone.",
+  en: `${brand.name} wants to put Xcode in use to connect iPhones.`,
+  "pt-BR": `O ${brand.name} quer colocar o Xcode em uso para conectar iPhones.`,
+  es: `${brand.name} quiere usar Xcode para conectar iPhones.`,
+  fr: `${brand.name} veut utiliser Xcode pour connecter des iPhone.`,
+  de: `${brand.name} möchte Xcode verwenden, um iPhones zu verbinden.`,
+  it: `${brand.name} vuole usare Xcode per collegare gli iPhone.`,
+  nl: `${brand.name} wil Xcode gebruiken om iPhones te verbinden.`,
+  ja: `${brand.name} が iPhone を接続するために Xcode を使おうとしています。`,
+  ko: `${brand.name}에서 iPhone을 연결하기 위해 Xcode를 사용하려고 해요.`,
+  "zh-Hans": `${brand.name} 想要使用 Xcode 来连接 iPhone。`,
+  id: `${brand.name} ingin memakai Xcode untuk menghubungkan iPhone.`,
+  tr: `${brand.name}, iPhone'ları bağlamak için Xcode'u kullanmak istiyor.`,
+  pl: `${brand.name} chce użyć Xcode, aby połączyć iPhone'y.`,
+  ru: `${brand.name} хочет использовать Xcode, чтобы подключать iPhone.`,
 };

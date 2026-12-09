@@ -61,18 +61,30 @@ interface UsageGroup {
   cacheRead: number;
   cacheWrite: number;
   cost: number;
-  last: Date;
+  last: Date | null;
 }
 
 /** API cost, or a plan's tokens at API prices ("≈ … pela API"): one unit for everything. */
 const amountOf = (g: Pick<UsageGroup, "plan" | "model" | "input" | "output" | "cacheRead" | "cacheWrite" | "cost">) =>
   g.plan ? (apiNano(g.model, g) ?? 0) : g.cost;
 
+/** Personal activity contributes to public person totals only when billed to the workspace. */
+const personBillingVisible = (activityVisible: ReturnType<typeof personalActivityVisibleSql>) =>
+  sql`(${activityVisible} or ${usageRecords.billedTo} = 'org')`;
+
+const billingAgent = (activityVisible: ReturnType<typeof personalActivityVisibleSql>) =>
+  sql<string | null>`case when ${activityVisible} then ${usageRecords.agentId} end`;
+
+const tokenTotal = (row: Pick<UsageGroup, "input" | "output" | "cacheRead" | "cacheWrite">) =>
+  row.input + row.output + row.cacheRead + row.cacheWrite;
+
 async function usageGroups(db: Database, orgId: string, since: Date, until: Date) {
+  const activityVisible = personalActivityVisibleSql(orgId, sql`${usageRecords.agentId}`, null);
+  const agent = billingAgent(activityVisible);
   const rows = await db
     .select({
       personId: usageRecords.personId,
-      agentId: usageRecords.agentId,
+      agentId: agent,
       plan: sql<boolean>`${usageRecords.billedTo} = 'plan'`,
       model: usageRecords.model,
       input: sql<string>`sum(${usageRecords.inputTokens})`,
@@ -80,19 +92,19 @@ async function usageGroups(db: Database, orgId: string, since: Date, until: Date
       cacheRead: sql<string>`sum(${usageRecords.cacheReadTokens})`,
       cacheWrite: sql<string>`sum(${usageRecords.cacheWriteTokens})`,
       cost: sql<string>`sum(${usageRecords.costNanoUsd})`,
-      last: sql<string>`max(${usageRecords.createdAt})`,
+      last: sql<string | null>`max(${usageRecords.createdAt}) filter (where ${activityVisible})`,
     })
     .from(usageRecords)
     .where(
       and(
         eq(usageRecords.orgId, orgId),
         sql`${usageRecords.personId} is not null`,
-        personalActivityVisibleSql(orgId, sql`${usageRecords.agentId}`, null),
+        personBillingVisible(activityVisible),
         gte(usageRecords.createdAt, since),
         lt(usageRecords.createdAt, until),
       ),
     )
-    .groupBy(usageRecords.personId, usageRecords.agentId, sql`${usageRecords.billedTo} = 'plan'`, usageRecords.model);
+    .groupBy(sql`1, 2`, sql`${usageRecords.billedTo} = 'plan'`, usageRecords.model);
   return rows.map(
     (r): UsageGroup => ({
       personId: r.personId as string,
@@ -104,7 +116,7 @@ async function usageGroups(db: Database, orgId: string, since: Date, until: Date
       cacheRead: Number(r.cacheRead),
       cacheWrite: Number(r.cacheWrite),
       cost: Number(r.cost),
-      last: new Date(r.last),
+      last: r.last ? new Date(r.last) : null,
     }),
   );
 }
@@ -186,7 +198,7 @@ async function creators(db: Database, orgId: string, viewerId: string | null = n
   return rows.filter((r) => r.userId && r.agentId) as { userId: string; agentId: string; at: Date }[];
 }
 
-/** Person budgets still enforce the whole amount. A workspace viewer's display uses only visible spend. */
+/** Person budgets still enforce the whole amount. A workspace viewer's display uses their permitted billing totals. */
 async function privateMonthParticipants(db: Database, orgId: string, at: Date) {
   const { since, until } = billingMonth(at);
   const rows = await db
@@ -395,14 +407,12 @@ export async function peopleUsage(db: Database, actorId: string, orgId: string, 
     const mine = groups.filter((g) => g.personId === m.userId);
     let amount = 0;
     let last: Date | null = null;
-    const byAgent = new Map<string, number>();
     for (const g of mine) {
       const a = amountOf(g);
       amount += a;
       if (g.plan) anyPlan = true;
       else anyApi = true;
-      if (g.agentId) byAgent.set(g.agentId, (byAgent.get(g.agentId) ?? 0) + a);
-      if (!last || g.last > last) last = g.last;
+      if (g.last && (!last || g.last > last)) last = g.last;
     }
     total += amount;
     const runsBy = counts.filter((c) => c.personId === m.userId);
@@ -421,6 +431,7 @@ export async function peopleUsage(db: Database, actorId: string, orgId: string, 
       roleIds: m.roleIds ?? [],
       runs,
       costUsd: usd(amount),
+      tokens: mine.reduce((n, g) => n + tokenTotal(g), 0),
       estimated: mine.some((g) => g.plan),
       agents: top,
       ...limitView(
@@ -497,17 +508,18 @@ export async function personUsageDetail(
     cw: string;
     cost: string;
   }>(
-    await db.execute(sql`select to_char(created_at at time zone 'UTC', 'YYYY-MM-DD') as day, agent_id,
+    await db.execute(sql`select to_char(created_at at time zone 'UTC', 'YYYY-MM-DD') as day, ${billingAgent(usageVisible)} as agent_id,
         billed_to = 'plan' as plan, model, sum(input_tokens) as i, sum(output_tokens) as o,
         sum(cache_read_tokens) as cr, sum(cache_write_tokens) as cw, sum(cost_nano_usd) as cost
       from ${usageRecords}
       where org_id = ${orgId}::uuid and person_id = ${personId} and created_at >= ${since.toISOString()}::timestamptz
-        and created_at < ${until.toISOString()}::timestamptz and ${usageVisible}
+        and created_at < ${until.toISOString()}::timestamptz and ${personBillingVisible(usageVisible)}
       group by 1, 2, 3, 4`),
   );
   const amounts = daily.map((r) => ({
     day: r.day,
     agentId: r.agent_id,
+    tokens: Number(r.i) + Number(r.o) + Number(r.cr) + Number(r.cw),
     nano: amountOf({
       plan: r.plan === true,
       model: r.model,
@@ -521,11 +533,12 @@ export async function personUsageDetail(
   const totalNano = amounts.reduce((n, a) => n + a.nano, 0);
   const base = limit.limitUsd !== null ? limit.limitUsd * 1e9 : totalNano;
   const show = (nano: number) => (money ? usd(nano) : base > 0 ? Math.round((nano / base) * 1000) / 10 : 0);
-  const days = new Map<string, Record<string, number>>();
+  const days = new Map<string, { nano: number; tokens: number; agents: Record<string, number> }>();
   for (const a of amounts) {
-    if (!a.agentId) continue;
-    const d = days.get(a.day) ?? {};
-    d[a.agentId] = (d[a.agentId] ?? 0) + a.nano;
+    const d = days.get(a.day) ?? { nano: 0, tokens: 0, agents: {} };
+    d.nano += a.nano;
+    d.tokens += a.tokens;
+    if (a.agentId) d.agents[a.agentId] = (d.agents[a.agentId] ?? 0) + a.nano;
     days.set(a.day, d);
   }
   const counts = await runCounts(db, orgId, since, until, personId, viewerId);
@@ -659,11 +672,14 @@ export async function personUsageDetail(
       ? limit
       : { percent: limit.percent, state: limit.state, requested: limit.requested, reachedAt: limit.reachedAt },
     total: show(totalNano),
+    tokens: amounts.reduce((n, a) => n + a.tokens, 0),
     days: [...days]
       .sort(([a], [b]) => a.localeCompare(b))
-      .map(([date, byAgentId]) => ({
+      .map(([date, day]) => ({
         date,
-        agents: Object.fromEntries(Object.entries(byAgentId).map(([k, v]) => [k, show(v)])),
+        total: show(day.nano),
+        tokens: day.tokens,
+        agents: Object.fromEntries(Object.entries(day.agents).map(([k, v]) => [k, show(v)])),
       })),
     agents: agentRows,
     recent: recent.slice(0, 30).map((r) => ({ ...r, amount: show(r.amount) })),
@@ -686,6 +702,7 @@ export async function peopleUsageCsv(db: Database, actorId: string, orgId: strin
   const at = new Date();
   const since = period.since ?? monthStartUtc(at);
   const until = period.until ?? at;
+  const activityVisible = personalActivityVisibleSql(orgId, sql`${usageRecords.agentId}`, null);
   const rows = rowsOf<{
     person_id: string;
     day: string;
@@ -699,12 +716,12 @@ export async function peopleUsageCsv(db: Database, actorId: string, orgId: strin
     cw: string;
     cost: string;
   }>(
-    await db.execute(sql`select person_id, to_char(created_at at time zone 'UTC', 'YYYY-MM-DD') as day, agent_id,
-        billed_to = 'plan' as plan, model, count(distinct run_id)::int as runs, sum(input_tokens) as i,
+    await db.execute(sql`select person_id, to_char(created_at at time zone 'UTC', 'YYYY-MM-DD') as day, ${billingAgent(activityVisible)} as agent_id,
+        billed_to = 'plan' as plan, model, count(distinct run_id) filter (where ${activityVisible})::int as runs, sum(input_tokens) as i,
         sum(output_tokens) as o, sum(cache_read_tokens) as cr, sum(cache_write_tokens) as cw, sum(cost_nano_usd) as cost
       from ${usageRecords}
       where org_id = ${orgId}::uuid and person_id is not null and created_at >= ${since.toISOString()}::timestamptz
-        and created_at < ${until.toISOString()}::timestamptz and ${personalActivityVisibleSql(orgId, sql`${usageRecords.agentId}`, null)}
+        and created_at < ${until.toISOString()}::timestamptz and ${personBillingVisible(activityVisible)}
       group by 1, 2, 3, 4, 5`),
   );
   const members = new Map((await membersOf(db, orgId)).map((m) => [m.userId, m]));

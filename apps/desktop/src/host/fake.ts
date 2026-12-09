@@ -1,3 +1,4 @@
+import { brand } from "@agenteschat/i18n/brand";
 /**
  * The host for a plain browser (`bun run dev`): fake runners and servers in memory instead of the Tauri
  * shell, so the screens can be designed and checked without building the app. One page shows one screen at
@@ -680,8 +681,8 @@ export function createFakeHost(
       system: platform === "mac" ? "15.5" : null,
       details:
         platform === "linux"
-          ? `agentes.chat ${version} · Linux · Ubuntu 26.04 LTS · wayland (GNOME) · WebKitGTK 2.50.4 · Intel (i915) · CPU (chosen) · AppImage`
-          : `agentes.chat ${version} · ${platform === "mac" ? "macOS 15.5" : "Windows"}`,
+          ? `${brand.name} ${version} · Linux · Ubuntu 26.04 LTS · wayland (GNOME) · WebKitGTK 2.50.4 · Intel (i915) · CPU (chosen) · AppImage`
+          : `${brand.name} ${version} · ${platform === "mac" ? "macOS 15.5" : "Windows"}`,
     }),
     reportFacts: async (): Promise<ReportFacts> => ({
       osVersion: platform === "mac" ? "15.5" : platform === "windows" ? "10.0.19045" : "6.8.0-45-generic",
@@ -953,7 +954,7 @@ export function createFakeHost(
     openSystemSettings: async (page) => {
       console.info("[fake] open System Settings:", page);
     },
-    localDiagnostics: async () => `agentes.chat app ${version} (macos aarch64)\nserver here: ${local.phase}`,
+    localDiagnostics: async () => `${brand.name} app ${version} (macos aarch64)\nserver here: ${local.phase}`,
     syncLocalHomes: async () => {},
     onLocalReach: (cb) => {
       reachListeners.add(cb);

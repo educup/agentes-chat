@@ -1,3 +1,5 @@
+import { type SQL, sql } from "@agenteschat/db";
+
 /**
  * A routine's background run and what it carries (ADR 0053).
  *
@@ -105,3 +107,15 @@ export const routineRoomKey = (agentId: string, routineId: string) =>
 
 /** Whether a channel's `dm_key` is a routine room (hidden from people and from agents' channel lists). */
 export const isRoutineRoomKey = (dmKey: string | null | undefined) => Boolean(dmKey?.startsWith(ROUTINE_ROOM_PREFIX));
+
+/** Search excludes the brief and the older trigger posted in the conversation on the creator's behalf. */
+export function routineInstructionSql(author: SQL, meta: SQL): SQL {
+  return sql`(${author} = 'person' and (
+    jsonb_typeof(${meta}->'routineBrief') is not distinct from 'object'
+    or (
+      jsonb_typeof(${meta}->'routineId') is not distinct from 'string'
+      and jsonb_typeof(${meta}->'routineRunId') is not distinct from 'string'
+      and ${meta}->'reminder' is distinct from 'true'::jsonb
+    )
+  ))`;
+}

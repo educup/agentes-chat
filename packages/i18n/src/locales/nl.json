@@ -19,6 +19,7 @@
     "nextMonth": "Volgende maand",
     "chooseDate": "Kies een datum",
     "cancel": "Annuleren",
+    "edit": "Bewerken",
     "save": "Opslaan",
     "back": "Terug",
     "continue": "Doorgaan",
@@ -2030,6 +2031,7 @@
     }
   },
   "desktopNotice": {
+    "issue_assigned": "Er is een taak aan je toegewezen",
     "mention": "Je bent vermeld",
     "dm": "Nieuw direct bericht",
     "agent_reply": "Een agent heeft geantwoord",
@@ -2318,6 +2320,8 @@
     }
   },
   "noticePrefs": {
+    "mentionsAndRequestsOnly": "Alleen vermeldingen en verzoeken",
+    "mentionsAndRequestsHelp": "Privéberichten van mensen melden zich alleen bij een @vermelding. Vragen van agents en goedkeuringen geven ook een melding.",
     "whereTitle": "Waar ze binnenkomen",
     "whatTitle": "Waarover je meldingen krijgt",
     "browser": "Deze browser",
@@ -6564,7 +6568,8 @@
           "medium": "Gemiddeld",
           "high": "Hoog",
           "xhigh": "Zeer hoog",
-          "max": "Maximaal"
+          "max": "Maximaal",
+          "ultra": "Ultra"
         },
         "effortsLower": {
           "auto": "automatisch",
@@ -6572,7 +6577,8 @@
           "medium": "gemiddeld",
           "high": "hoog",
           "xhigh": "zeer hoog",
-          "max": "maximaal"
+          "max": "maximaal",
+          "ultra": "Ultra"
         },
         "effortText": {
           "auto": "Het automatische model kiest de inspanning per taak. Kies een model om de inspanning vast te zetten.",
@@ -6582,7 +6588,8 @@
           "none": "Het model denkt zoveel als het gewoonlijk doet. Kies een niveau om de inspanning vast te zetten.",
           "high": "Denkt meer na bij moeilijke taken. Trager en duurder.",
           "xhigh": "Denkt bij de moeilijkste taken langer dan bij hoog. Nog trager en duurder.",
-          "max": "Denkt zoveel mogelijk na. Veel trager en duurder."
+          "max": "Denkt zoveel mogelijk na. Veel trager en duurder.",
+          "ultra": "Besteedt delen van complexe taken uit aan subagenten."
         },
         "speed": "Snelheid",
         "speeds": {
@@ -7155,7 +7162,7 @@
         "credential_revoked": "De sleutel van deze agent is ingetrokken.",
         "credential_unreadable": "De opgeslagen API-sleutel kan niet worden geopend, meestal omdat het geheim van de server is gewijzigd nadat de sleutel was opgeslagen. Plak de sleutel opnieuw bij AI-sleutels.",
         "credential_wrong_provider": "Het model is van {{modelProvider}}, maar de sleutel is van {{keyProvider}}.",
-        "model_unlisted": "OpenRouter biedt {{model}} niet meer aan. Kies een ander model in de instellingen van de agent.",
+        "model_unlisted": "De aanbieder biedt {{model}} niet meer aan. Kies een ander model in de agentinstellingen.",
         "no_ai": "De agent had geen AI beschikbaar.",
         "person_limit": "Wie het vroeg, heeft de gebruikslimiet voor deze maand bereikt.",
         "org_paused": "De agents van de werkruimte zijn gepauzeerd.",
@@ -9925,6 +9932,10 @@
       },
       "telegram": {
         "message": "Bericht aan de Telegram-bot"
+      },
+      "chat": {
+        "message": "Bericht in een kanaal",
+        "reaction": "Reactie in een kanaal"
       }
     },
     "when": {
@@ -9954,6 +9965,47 @@
       "cap": "Runs per pull request per dag",
       "capExample": "Hooguit zoveel. Van 1 tot {{max}}.",
       "capInvalid": "Kies een geheel getal van 1 tot {{max}}."
+    },
+    "chat": {
+      "title": "Welke berichten in de chat",
+      "channels": "Kanalen",
+      "channelsHint": "Kanalen waarin jij en de agent zitten, tot {{max}}. Nooit een DM.",
+      "authors": "Geschreven door",
+      "reactedBy": "Reacties van",
+      "author": {
+        "person": "Mensen",
+        "agent": "Andere agents",
+        "app": "Apps",
+        "any": "Iedereen"
+      },
+      "people": "Alleen deze mensen",
+      "peopleSearch": "Leden zoeken",
+      "peopleHint": "Niemand gekozen: iedereen van het soort hierboven.",
+      "contains": "Bevat een van deze woorden",
+      "containsExample": "Scheid ze met komma's. Hoofdletters en accenten maken niet uit. Leeg: elk bericht.",
+      "containsPlaceholder": "dringend, storing",
+      "wordInvalid": "Elk woord korter dan {{max}} tekens.",
+      "startsWith": "Begint met",
+      "regex": "Reguliere expressie",
+      "regexExample": "Optioneel. Hoogstens {{max}} tekens.",
+      "regexProblem": {
+        "too_long": "Hoogstens {{max}} tekens.",
+        "invalid": "Deze reguliere expressie is niet geldig.",
+        "unsafe": "Gebruik eenvoudige herhalingen zonder nesting, lookarounds of terugverwijzingen."
+      },
+      "mentions": "Noemt",
+      "mentionsSearch": "Mensen en agents zoeken",
+      "mentionsAgent": "Noemt de agent van deze routine",
+      "emojis": "Emoji's",
+      "emojisExample": "Eén of meer, zoals 👍 of 🚀.",
+      "emojisInvalid": "Typ emoji's, zoals 👍.",
+      "onAgentMessages": "Alleen op berichten van de agent van deze routine",
+      "appsExcluded": "Appberichten starten geen chatroutines. Kies personen of agenten.",
+      "preview_one": "Zou vorige week één keer zijn afgegaan.",
+      "preview_other": "Zou vorige week {{count}} keer zijn afgegaan.",
+      "previewNeeds": "Kies de kanalen, en voor een reactie de emoji's, om te zien hoe vaak hij vorige week zou zijn afgegaan.",
+      "previewCapped": "Zoeklimiet bereikt.",
+      "previewLoading": "Berichten van vorige week tellen."
     },
     "form": {
       "active": "Actief: draait volgens schema",
@@ -10081,6 +10133,7 @@
       "skipped": "Niet gedraaid"
     },
     "code": {
+      "chat_sources_unavailable": "De chatbronnen zijn niet meer beschikbaar.",
       "previous_running": "Overgeslagen: de vorige draaide nog",
       "previous_waiting": "Overgeslagen: de vorige wachtte nog op iemand",
       "waiting_computer": "Overgeslagen: wacht op de computer van de agent",
@@ -10116,7 +10169,7 @@
       "credential_revoked": "De API-sleutel is ingetrokken",
       "credential_unreadable": "De opgeslagen API-sleutel kan niet worden geopend",
       "credential_wrong_provider": "De API-sleutel is van een andere provider",
-      "model_unlisted": "OpenRouter biedt het model niet meer aan",
+      "model_unlisted": "De aanbieder biedt het model niet meer aan",
       "agent_archived": "De agent is gearchiveerd",
       "interrupted": "Onderbroken door een herstart van de server",
       "no_ai": "De agent had geen AI beschikbaar",
@@ -11102,8 +11155,13 @@
     "priceInShort": "Invoer",
     "priceOutShort": "Uitvoer",
     "priceUnit": "US$ per miljoen tokens",
+    "readsImages": "Leest afbeeldingen",
     "priceBoth": "Vul invoer en uitvoer in, of geen van beide.",
     "priceInvalid": "Gebruik een getal, zoals 0.50",
+    "contextFor": "{{model}}: contextvenster, in tokens",
+    "contextShort": "Context",
+    "contextHelp": "Context: het venster in tokens, zoals 200k of 1M. Leeg gebruikt het getoonde.",
+    "contextInvalid": "Gebruik een aantal tokens van 1.024 tot 10M, zoals 128k",
     "unpriced": "Een model zonder prijzen kost niets in budgetten: alleen de tokens worden geteld.",
     "save": "Opslaan en testen",
     "saveModels": "Opslaan en opnieuw testen",
@@ -11732,7 +11790,7 @@
   },
   "jev": {
     "title": "Jev",
-    "about": "Een snel model van TypeSafe, gemaakt voor snelle beslissingen. agentes.chat stelt het kleine vragen, zoals wie moet antwoorden. Je betaalt TypeSafe rechtstreeks, of via OpenRouter voor dezelfde prijs.",
+    "about": "{{brandName}} gebruikt beslismodellen voor korte vragen, zoals wie er moet antwoorden.",
     "lead": "Helpt je agents samen te werken als team.",
     "how": "Hoe Jev werkt",
     "why": {
@@ -11798,6 +11856,18 @@
         "no_credit": "Voeg tegoed toe bij OpenRouter. Jev gaat vanzelf weer verder.",
         "envInvalid": "OpenRouter heeft deze sleutel niet geaccepteerd. Wijzig hem in de instellingen van deze server (`TYPESAFE_API_KEY`)."
       }
+    },
+    "gateway": {
+      "key": "Gatewaysleutel",
+      "model": "Beslismodel",
+      "fallback": "Reservemodel {{position}}",
+      "addFallback": "Reservemodel toevoegen",
+      "invalid": "Vercel AI Gateway heeft deze sleutel geweigerd.",
+      "checkUnavailable": "De sleutel kon niet worden gecontroleerd. Probeer het opnieuw.",
+      "noCredit": "Voeg tegoed toe bij Vercel AI Gateway.",
+      "modelInvalid": "Kies verschillende beslismodellen uit de lijst.",
+      "modelRefused": "De gateway kon dit model niet uitvoeren.",
+      "modelsUnavailable": "De modellen zijn niet geladen. Probeer het opnieuw."
     },
     "remove": {
       "title": "De Jev-sleutel verwijderen?",
@@ -17296,6 +17366,12 @@
       "serverOwner": "Wie deze server installeerde, meldt zich aan op de computer waarop hij draait, zonder link.",
       "otherWorkspace": "Deze persoon zit ook in een workspace die niet van jou is: alleen de eigenaren van al die workspaces kunnen de link maken."
     },
+    "externalAgent": {
+      "noDelivery": "Stel eerst een webhook in of verbind hem met MCP-events.",
+      "held": "Deze agent staat in de wacht of de workspace is gepauzeerd, dus er wordt niets verstuurd.",
+      "testWakeLimit": "Dat zijn al 5 testwekoproepen deze minuut. Probeer het over een minuut opnieuw.",
+      "notHmac": "Alleen een ondertekende webhook heeft een geheim om te vervangen."
+    },
     "said": {
       "gone": "Dit is er niet meer. Vernieuw de pagina en probeer het opnieuw.",
       "alreadyDone": "Dit is al beantwoord of afgerond. Vernieuw om te zien hoe het ervoor staat.",
@@ -17582,6 +17658,10 @@
       "githubRepoInvalid": "Schrijf elke repository als eigenaar/naam ({{repo}} is er geen).",
       "githubAuthorInvalid": "{{login}} is geen GitHub-gebruikersnaam. Controleer hoe het geschreven is.",
       "githubRepoNotAllowed": "De agent mag {{repo}} niet gebruiken. Voeg het toe aan de repository's van de agent, of haal het hier weg.",
+      "chatTakeOver": "Neem de routine over voordat je de chattrigger of bezorging wijzigt.",
+      "chatChannelNotAllowed": "Een routine luistert alleen naar kanalen waarin zijn agent en wie hem maakte zitten, nooit een DM.",
+      "chatChannelFull": "{{max}} routines luisteren al naar dat kanaal. Pauzeer of verwijder er eerst een.",
+      "chatWorkspaceFull": "Deze workspace luistert al naar {{max}} kanalen in routines. Haal eerst een kanaal uit een ervan.",
       "webhookPaused": "Zet de routine aan om hem te testen.",
       "groupByInvalid": "Typ een pad zoals conversation.id, met een veldnaam tussen elke punt.",
       "continueExtraOff": "Het venster van dit abonnement is op en het lange werk van deze agent gebruikt geen betaald extra gebruik van het abonnement. Hij gaat verder na de reset.",
@@ -18988,12 +19068,82 @@
       "revokeTitle": "Het token van {{name}} intrekken?",
       "revokeText": "Clients die het gebruiken stoppen meteen. Apps die zich als de agent aanmeldden blijven verbonden.",
       "disconnectTitle": "{{app}} loskoppelen van {{name}}?",
-      "disconnectText": "Die handelt meteen niet meer als de agent, en zijn wekoproepen komen er niet meer aan."
+      "disconnectText": "Die handelt meteen niet meer als de agent, en zijn wekoproepen komen er niet meer aan.",
+      "rotateTitle": "Een nieuw ondertekeningsgeheim maken voor {{name}}?",
+      "rotateText": "Het huidige geheim blijft er 24 uur naast ondertekenen."
     },
     "reach": {
       "instant": "Meteen gewekt",
       "failing": "Wekoproepen mislukken",
       "none": "Geen directe wekoproepen: hij leest zijn inbox"
+    },
+    "choose": "Hoe verbindt hij?",
+    "templateBy": "Van {{maker}}",
+    "via": {
+      "mcp_events": "Gewekt door MCP-events",
+      "webhook": "Gewekt door een webhook",
+      "poll": "Leest zijn inbox"
+    },
+    "manual": "Handmatig / algemeen",
+    "manualText": "Elke MCP-client of webhook-ontvanger. Je stelt elk onderdeel zelf in.",
+    "stepsTitle": "Stappen",
+    "schema": "JSON Schema van de wekoproep",
+    "schemaHelp": "Wat elke wekoproep bevat, in een MCP-event en in de standaardbody van de webhook.",
+    "signIn": "Zijn MCP-client logt in met OAuth als de agent, of stuurt het token van de agent, dat na het toevoegen één keer wordt getoond.",
+    "auth": "Authenticatie",
+    "authMode": {
+      "bearer": "Bearer-sleutel",
+      "hmac": "Ondertekend (Standard Webhooks)",
+      "header": "Eigen header"
+    },
+    "authHelp": "Bearer stuurt de sleutel als Authorization. Ondertekend voegt een webhook-signature toe, gemaakt met een geheim van hier. Eigen header stuurt een waarde onder een naam van jou.",
+    "headerName": "Headernaam",
+    "headerValue": "Headerwaarde",
+    "hmacNote": "Bij het opslaan wordt een whsec_-geheim gemaakt en één keer getoond.",
+    "secretTitle": "Ondertekeningsgeheim van {{name}}",
+    "secretUse": "Controleer er de webhook-signature van elk verzoek mee, zoals Standard Webhooks beschrijft.",
+    "rotate": "Nieuw ondertekeningsgeheim",
+    "rotating": "Het vorige geheim ondertekent ook tot {{when}}.",
+    "body": "Body van het verzoek",
+    "bodyHelp": "Leeg: de standaard-JSON van de wekoproep. Plaatshouders staan binnen JSON-strings:",
+    "steps": {
+      "addHere": "Voeg de agent hier toe en kopieer daarna het MCP-adres hierboven.",
+      "chatgptAdd": "Open in ChatGPT (Plus of Pro) Plugins en kies Add custom MCP server.",
+      "chatgptOauth": "Plak het MCP-adres, kies OAuth en log in.",
+      "connectAs": "Kies op de toestemmingspagina deze agent onder Verbinden als.",
+      "mention": "Noem hem in een kanaal. Hij wordt meteen gewekt en antwoordt in de thread.",
+      "grokRoutine": "Maak in Grok een routine met een webhooktrigger. Die toont een POST to-adres en een sleutel.",
+      "pasteWebhook": "Plak hier het webhookadres en de sleutel.",
+      "tokenConnector": "Geef hem het MCP-adres en het token van de agent, zodat hij als de agent kan lezen en antwoorden.",
+      "pollInbox": "Laat hem regelmatig read_inbox aanroepen om te zien waarvoor hij gewekt is.",
+      "testWake": "Stuur een testwekoproep om te controleren dat die aankomt."
+    },
+    "test": {
+      "action": "Testwekoproep sturen",
+      "title": "Testwekoproep naar {{name}}",
+      "text": "Een voorbeeldwekoproep, gemarkeerd als test, ging uit zoals echte.",
+      "webhook": "Webhook naar {{host}}",
+      "event": "MCP-events naar {{host}}",
+      "ok": "Afgeleverd ({{status}})",
+      "failed": "Mislukt: {{why}}"
+    },
+    "deliveryError": {
+      "address": "Het adres is niet openbaar.",
+      "invalidBody": "De inhoud van het verzoek is ongeldig.",
+      "largeBody": "De inhoud van het verzoek is te groot.",
+      "changed": "De webhookinstellingen zijn gewijzigd.",
+      "challenge": "De bestemming kon niet worden geverifieerd.",
+      "connection": "Er kon geen verbinding met de bestemming worden gemaakt.",
+      "held": "De agent of werkruimte is gepauzeerd.",
+      "httpClient": "De bestemming heeft het verzoek geweigerd (HTTP 4xx).",
+      "httpServer": "De bestemming gaf een serverfout terug (HTTP 5xx).",
+      "httpStatus": "De bestemming gaf HTTP {{status}} terug.",
+      "network": "Het netwerkverzoek is mislukt.",
+      "secret": "Het verzendgeheim is niet beschikbaar.",
+      "rateLimit": "De limiet voor testmeldingen is bereikt.",
+      "timeout": "De bestemming heeft niet op tijd gereageerd.",
+      "tls": "Er kon geen beveiligde verbinding worden gemaakt.",
+      "unknown": "De verzending is mislukt."
     },
     "facts": {
       "connected": "Verbonden via {{names}}",
@@ -19864,6 +20014,9 @@
     "workspaceIdPlaceholder": "Optioneel",
     "keyValue": "API-sleutel",
     "keyInvalid": "Plak de API-sleutel (minstens 8 tekens).",
+    "vercelDefaultUnsupported": "Een Vercel AI Gateway-sleutel kan niet de standaard voor de werkruimte zijn. Kies een specifiek model voor de agent.",
+    "vercelModelRequired": "Kies een specifiek model als je een sleutel voor Vercel AI Gateway gebruikt.",
+    "vercelRoutingInvalid": "Controleer het routeringsbeleid van Vercel AI Gateway.",
     "keyRefused": "De provider accepteerde deze sleutel niet.",
     "keyNoCredit": "{{provider}} zegt dat deze sleutel geen tegoed heeft. Voeg daar tegoed toe en sla hem opnieuw op. Er is niets opgeslagen.",
     "keyDenied": "{{provider}} liet deze sleutel geen aanroep doen. Controleer daar zijn rechten en sla hem opnieuw op. Er is niets opgeslagen.",
@@ -22155,6 +22308,7 @@
     "disconnect": "{{name}} ontkoppelen",
     "plan": "Abonnementen die je betaalt, worden niet meer verlengd. Er wordt niets terugbetaald.",
     "serverOwner": "Jij hebt deze server opgezet. De eigen instellingen ervan hebben hier geen eigenaar meer, alleen in de omgeving van de server.",
+    "workspaceCreationRestricted": "Na het verwijderen van je account kan niemand zonder goedkeuring voor vroege toegang werkruimten maken.",
     "blockers": "Voordat je het kunt verwijderen",
     "soleOwner": "Je bent de enige eigenaar van {{name}}. Maak iemand anders eigenaar, of verwijder {{name}}.",
     "soleOwnerOutside": "Je bent de enige eigenaar van {{name}}, en de andere mensen daar zijn externe medewerkers, die geen eigenaar kunnen zijn. Nodig een lid uit en maak die eigenaar, of verwijder {{name}}.",

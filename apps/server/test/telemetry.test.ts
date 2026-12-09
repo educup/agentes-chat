@@ -5,6 +5,7 @@ import { type Database, eq, schema } from "@agenteschat/db";
 import { createTestDatabase } from "@agenteschat/db/testing";
 import { setTelemetryEnabled, telemetryState } from "@agenteschat/engine";
 import { createClientVitals } from "../src/client-vitals";
+import { FORK_PRIVACY, loadServerConfig } from "../src/fork-privacy";
 import { createLogger } from "../src/logger";
 import {
   FIRST_REPORT_MS,
@@ -95,6 +96,7 @@ async function start(
   sample: () => Promise<{ load: number; memory: number } | null> = async () => null,
   clock = fakeTimers(),
   vitals = createClientVitals(),
+  allowReports = true,
 ) {
   // A restart keeps the database.
   if (!close) ({ db, close } = await createTestDatabase());
@@ -109,11 +111,63 @@ async function start(
     sample,
     now: clock.now,
     vitals,
+    allowReports,
   });
   stops.push(telemetry.stop);
   await telemetry.ready;
   return { config, clock, http, stop: telemetry.stop };
 }
+
+test("the fork never schedules an upload even when the cloud URL and environment say on", async () => {
+  const { clock, http } = await start(
+    { PUBLIC_URL: "https://app.agentes.chat", TELEMETRY: "on" },
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    !FORK_PRIVACY,
+  );
+  expect(clock.delays()).toEqual([]);
+  await clock.fire(LOAD_SAMPLE_MS);
+  expect(http.calls).toEqual([]);
+});
+
+test("the runtime ignores data collectors but keeps configured features", () => {
+  const config = loadServerConfig({
+    DATABASE_URL: "postgres://unused/test",
+    AGENTES_SECRET: "x".repeat(48),
+    NODE_ENV: "production",
+    TELEMETRY: "on",
+    TELEMETRY_URL: "https://collector.example/report",
+    PROBLEM_REPORT_URL: "https://collector.example/problem",
+    ANALYTICS_API_URL: "https://collector.example/analytics",
+    ANALYTICS_API_KEY: "test-key",
+    SENTRY_DSN: "https://test@collector.example/1",
+    SENTRY_WEB_DSN: "https://test@collector.example/2",
+    SENTRY_MOBILE_DSN: "https://test@collector.example/3",
+    SENTRY_DESKTOP_DSN: "https://test@collector.example/4",
+    FEEDBACK_RELAY: "true",
+    FEEDBACK_EMAIL: "support@example.com",
+    S3_BUCKET: "educup-test",
+    PUSH_SENDER: "auto",
+    BRAVE_SEARCH_API_KEY: "test-key",
+  });
+  expect(config).toMatchObject({
+    TELEMETRY: "off",
+    PROBLEM_REPORT_URL: "off",
+    FEEDBACK_RELAY: false,
+    FEEDBACK_EMAIL: "support@example.com",
+    S3_BUCKET: "educup-test",
+    PUSH_SENDER: "auto",
+    BRAVE_SEARCH_API_KEY: "test-key",
+  });
+  expect(config.ANALYTICS_API_URL).toBeUndefined();
+  expect(config.ANALYTICS_API_KEY).toBeUndefined();
+  expect(config.SENTRY_DSN).toBeUndefined();
+  expect(config.SENTRY_WEB_DSN).toBeUndefined();
+  expect(config.SENTRY_MOBILE_DSN).toBeUndefined();
+  expect(config.SENTRY_DESKTOP_DSN).toBeUndefined();
+});
 
 describe("sending", () => {
   test("the first report about an hour after start, then once a day; it says only what the report holds", async () => {
@@ -340,16 +394,14 @@ test("agentes telemetry prints exactly the next report, on or off, and sends not
   expect(JSON.parse(out.join("")).computers).toEqual([
     expect.objectContaining({ count: 1, browserTraffic: { upMb: 5, downMb: 81, hours: 1.5, computers: 1 } }),
   ]);
-  expect(err.join("")).toContain("On: sent once a day to https://telemetry.agentes.chat/v1/report");
+  expect(err.join("")).toBe("Usage reporting is disabled in the EducUp fork. This report stays local.\n");
 
   await setTelemetryEnabled(db, false);
   out.length = 0;
-  err.length = 0;
   await print();
   expect(JSON.parse(out.join(""))).toMatchObject({ report: 1, instance: http.calls[0]?.body.instance });
-  expect(err.join("")).toBe("Off (turned off in Settings): nothing is sent.\n");
   await print(testConfig({ ...PROD, TELEMETRY: "off" }));
-  expect(err.at(-1)).toBe("Off (TELEMETRY=off): nothing is sent.\n");
+  expect(err.at(-1)).toBe(err[0] as string);
   expect(http.calls).toHaveLength(1);
 });
 

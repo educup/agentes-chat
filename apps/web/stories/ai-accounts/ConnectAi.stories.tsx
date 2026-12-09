@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, within } from "storybook/test";
+import { expect, userEvent, within } from "storybook/test";
 import { ORG_ID, screen } from "../app";
 import { noAi, step, withComputer } from "./shared";
 
@@ -58,6 +58,21 @@ export const AnotherPlan: StoryObj = connect(async () => {
 export const ApiKey: StoryObj = connect(async () => {
   await step(/^API key/);
   await lands(/^Paste it here$/);
+});
+
+/**
+ * An API key from another provider (an OpenAI-compatible endpoint): a model typed in, with its prices and whether it
+ * reads images (ADR 0146 §7).
+ */
+export const OtherProvider: StoryObj = connect(async () => {
+  const dialog = within(await step(/^API key/));
+  await userEvent.click(await dialog.findByRole("combobox", { name: /^Provider/ }, { timeout: 5000 }));
+  await userEvent.click(
+    await within(document.body).findByRole("option", { name: /^Other provider/ }, { timeout: 5000 }),
+  );
+  await userEvent.type(await dialog.findByPlaceholderText(/^Model id/, {}, { timeout: 5000 }), "qwen-2.5-vl");
+  await userEvent.click(await dialog.findByRole("button", { name: /^Add$/ }, { timeout: 5000 }));
+  await expect(await dialog.findByRole("checkbox", { name: /^Reads images$/ }, { timeout: 5000 })).toBeVisible();
 });
 
 /** Claude with no computer of Walter's: each agent signs in on the workspace's computer, one after the other. */

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { brand } from "@agenteschat/i18n/brand";
 import { LOCALE_CODES } from "@agenteschat/i18n/locale";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
@@ -141,13 +142,13 @@ function open(env: Env = {}) {
 }
 
 const EN = {
-  title: "agentes.chat will be right back",
+  title: "EducUp Chat will be right back",
   text: "The server isn't answering right now. This page opens by itself as soon as it's back.",
   paid: "If you just paid, there's no need to pay again.",
   retry: "Try now",
 };
 const PT = {
-  title: "O agentes.chat já volta",
+  title: "O EducUp Chat já volta",
   text: "O servidor não está respondendo agora. Esta página abre sozinha assim que ele voltar.",
   paid: "Se você acabou de pagar, não precisa pagar de novo.",
   retry: "Tentar agora",
@@ -172,11 +173,11 @@ describe("the page Caddy serves while the app is down", () => {
     // Each of the twelve: picked in the app, from the cookie, from the browser.
     const ja = open({ locale: "ja", languages: ["pt-BR"] });
     expect(ja.html.lang).toBe("ja");
-    expect(ja.doc.title).toBe("agentes.chat はまもなく戻ります");
+    expect(ja.doc.title).toBe("EducUp Chat はまもなく戻ります");
     expect(ja.text("retry")).toBe("今すぐ試す");
     const fr = open({ cookie: "theme=x; agentes_locale=fr", languages: ["pt-BR"] });
     expect(fr.html.lang).toBe("fr");
-    expect(fr.text("title")).toBe("agentes.chat revient tout de suite");
+    expect(fr.text("title")).toBe("EducUp Chat revient tout de suite");
     expect(open({ languages: ["sv-SE", "fr-FR", "en"] }).html.lang).toBe("fr");
     expect(open({ languages: ["zh-TW"] }).html.lang).toBe("zh-Hans");
     expect(open({ languages: ["in-ID"] }).html.lang).toBe("id");
@@ -329,7 +330,8 @@ describe("the page Caddy serves while the app is down", () => {
     expect(refs.length).toBeGreaterThan(4);
     for (const ref of refs) {
       expect(ref === "" || ref.startsWith("data:") || ref.startsWith("#")).toBe(true);
-      expect(ref.replaceAll(svgNamespace, "")).not.toMatch(/https?:|\/\//);
+      if (!ref.startsWith("data:image/png;base64,"))
+        expect(ref.replaceAll(svgNamespace, "")).not.toMatch(/https?:|\/\//);
     }
     expect(PAGE).not.toMatch(/<script[^>]+src=|<link[^>]+stylesheet/);
     expect(PAGE).not.toContain("$");
@@ -340,7 +342,13 @@ describe("the page Caddy serves while the app is down", () => {
   });
 
   test("every language of the app is in it: the markup in English, the script in the other 13", () => {
-    for (const words of [EN, PT]) for (const line of Object.values(words)) expect(PAGE).toContain(line);
+    for (const line of Object.values(EN)) expect(PAGE).toContain(line);
+    for (const locale of LOCALE_CODES) {
+      const page = open({ locale });
+      expect(page.doc.title).toContain(brand.name);
+      expect(page.text("title")).toBe(page.doc.title);
+      expect(page.doc.title).not.toMatch(/agentes\.chat|%PRODUCT%/);
+    }
     const script = PAGE.slice(PAGE.indexOf("const WORDS"));
     for (const code of LOCALE_CODES.filter((c) => c !== "en")) {
       const line = new RegExp(`\\n\\s*"?${code}"?: \\[("[^"]+", ){3}"[^"]+"\\],`).test(script);

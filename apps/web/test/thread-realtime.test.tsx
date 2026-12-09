@@ -165,15 +165,23 @@ describe.each(["panel", "link"] as const)("%s", (surface) => {
 
   test("a reconnect: what came meanwhile shows", async () => {
     const state = seedState();
+    const earlier = reply("r-before", "antes da queda");
+    state.messages.push(earlier);
     const { socket, sockets, view } = await open(surface, state);
+    await waitFor(() => expect(inView(view, earlier.body)).toHaveLength(1));
+
+    const replacement = sockets.next();
     await act(async () => socket.drop());
-    state.messages.push(reply("r-1", "enquanto caiu"));
-    await act(() => new Promise((r) => setTimeout(r, 650)));
-    const next = sockets.last();
-    await act(async () => next.open());
-    await act(async () => next.push({ type: "subscribed", channelId: ENG_ID }));
-    await settle(5);
-    expect(inView(view, "enquanto caiu")).toHaveLength(1);
+    const missed = reply("r-1", "enquanto caiu");
+    state.messages.push(missed);
+    expect(inView(view, missed.body)).toHaveLength(0);
+    const next = await replacement;
+    await act(async () => {
+      next.open();
+      expect(next.sent).toContainEqual({ type: "subscribe", channelId: ENG_ID });
+      next.push({ type: "subscribed", channelId: ENG_ID });
+    });
+    await waitFor(() => expect(inView(view, missed.body)).toHaveLength(1));
   });
 
   test("a tab hidden a while: what came meanwhile shows", async () => {

@@ -1,5 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
-import { MACHINE_PROTOCOL_VERSION, type ServerFrame, TERMINAL_GROUP_PROTOCOL } from "@agenteschat/adapters";
+import {
+  MACHINE_PROTOCOL_VERSION,
+  type ServerFrame,
+  TERMINAL_GROUP_PROTOCOL,
+  WORKTREE_SAVE_PROTOCOL,
+} from "@agenteschat/adapters";
 import { and, eq, schema, sql } from "@agenteschat/db";
 import {
   CODE_SESSION_CONVERSATIONS_MAX,
@@ -623,7 +628,7 @@ test("the session's own read carries its phones, its writer, its conversations a
   // An older computer doesn't keep what wasn't committed.
   await w.server.db
     .update(schema.machines)
-    .set({ protocol: MACHINE_PROTOCOL_VERSION - 1 })
+    .set({ protocol: WORKTREE_SAVE_PROTOCOL - 1 })
     .where(eq(schema.machines.id, box.machineId));
   expect(((await (await owner(`/code-sessions/${s.id}`)).json()) as { savesOnClose: boolean }).savesOnClose).toBe(
     false,

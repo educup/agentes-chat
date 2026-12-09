@@ -24,7 +24,6 @@ import {
   appOnThisMachine,
   askableRequirements,
   COMPOSE_FILES,
-  COMPOSE_URL,
   COMPUTER_PROBLEMS,
   COMPUTER_WAIT_S,
   type ComputerPlan,
@@ -97,7 +96,6 @@ import {
   smtpUrlProblem,
   sshTarget,
   stopCommand,
-  TELEMETRY_TEXT,
   type ThisMachine,
   TS,
   TYPESAFE_KEYS,
@@ -140,7 +138,7 @@ It asks only for what it needs and fills in only what's missing, so running it a
                                       every agent as the user ${SIMPLE_USER}, without sudo
   --requirements <all|none|list>      What to install there for the agents when missing, without
                                       asking: ${REQUIREMENTS.join(", ")} (default: asked, yes each)
-  --telemetry <on|off>                Send anonymous usage statistics to agentes.chat (default on)
+  --telemetry <on|off>                Accepted for compatibility. Usage reporting is disabled in this fork.
   --typesafe-key <key>                TypeSafe key for Jev, or an OpenRouter key (sk-or-…), optional (${TYPESAFE_KEYS})
   --no-start                          Write .env and docker-compose.yml, start nothing
   --timeout <seconds>                 How long each wait may take (default 300)
@@ -755,7 +753,8 @@ async function run(opts: Options, ui: Ui, image: boolean): Promise<Result> {
         })
       : [];
   const requirements = await chooseRequirements(opts, ui, checks, asked);
-  const telemetry = await chooseTelemetry(opts, ui, content, asked, entries);
+  const telemetry = decideTelemetry({ content });
+  Object.assign(entries, telemetry.entries);
   // Checked with TypeSafe before anything is written: a key it refuses stops the setup here.
   const jev = await jevStep({ flag: opts.typesafeKey, content, dryRun: opts.dryRun, check: (key) => checkJevKey(key) });
   if ("problem" in jev) throw new SetupError(jev.problem);
@@ -790,6 +789,7 @@ async function run(opts: Options, ui: Ui, image: boolean): Promise<Result> {
     return { ok: true, dryRun: true, network, ...results(choices), plan };
   }
 
+  requireComposeFile(dir, composeFile, network);
   env.save(upsertEnv(withNetworkProfile(content ?? ENV_HEADER, way.profile), entries));
   const written = Object.keys(entries).filter((key) => key !== "TS_EXTRA_ARGS");
   ui.ok(`.env${written.length ? `: ${written.join(", ")}` : " kept as it was"} (readable by you only)`);
@@ -802,8 +802,6 @@ async function run(opts: Options, ui: Ui, image: boolean): Promise<Result> {
     ui.note("This machine stops being your agents' computer once agentes.chat restarts. To remove what ran them here:");
     ui.command(`${files.command} service uninstall --host`);
   }
-
-  await ensureComposeFile(ui, dir, composeFile, network);
 
   if (image || !opts.start) return printCommands(ui, image, network, domain, content, stop, choices);
   ui.gap();
@@ -951,27 +949,6 @@ async function chooseRequirements(
   return chosen;
 }
 
-/** The usage statistics, as `decideTelemetry` says: asked once, then .env keeps `TELEMETRY=on|off`. */
-async function chooseTelemetry(
-  opts: Options,
-  ui: Ui,
-  content: string | null,
-  questions: string[] | null,
-  entries: Record<string, string>,
-): Promise<{ value: OnOff; kept: boolean }> {
-  const first = decideTelemetry({ ...(opts.telemetry ? { flag: opts.telemetry } : {}), content });
-  const decision = first.ask
-    ? decideTelemetry({
-        content,
-        answer: await yesOrNo(ui, questions, "usage statistics", true, () =>
-          ui.confirm("Usage statistics", "Send them?", true, [TELEMETRY_TEXT.join(" ")]),
-        ),
-      })
-    : first;
-  Object.assign(entries, decision.entries);
-  return { value: decision.value, kept: decision.kept };
-}
-
 function tailscaleSteps(ui: Ui, hostname: string, tag: string) {
   ui.list(
     "Tailscale",
@@ -1057,36 +1034,15 @@ async function emailEntries(
   return choice;
 }
 
-async function ensureComposeFile(ui: Ui, dir: string, file: string | null, network: Network) {
+function requireComposeFile(dir: string, file: string | null, network: Network) {
   const service = network === "tailscale" ? "tailscale" : network === "domain" ? "caddy" : null;
   const content = file ? readFileSync(join(dir, file), "utf8") : null;
-  if (file && (!service || new RegExp(`^ {2}${service}:`, "m").test(content ?? ""))) return;
-  if (file) {
-    const outdated = {
-      check: "compose",
-      error: `${file} has no ${service} service: it's from an older release.`,
-      fix: `Download the current one (your settings live in .env): curl -fsSLO ${COMPOSE_URL}, then run the setup again.`,
-    };
-    if (!ui.interactive) throw new SetupError(outdated);
-    const yes = await ui.confirm(outdated.error, "Download the current one over it? Settings stay in .env.", true);
-    if (!yes) throw new SetupError(outdated);
-  }
-  ui.wait(`Downloading ${file ?? "docker-compose.yml"}`);
-  try {
-    const response = await fetch(COMPOSE_URL, { signal: AbortSignal.timeout(30_000) });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const body = await response.text();
-    if (!isComposeFile(body)) throw new Error("what came back isn't a compose file");
-    // Over the outdated file itself: Compose keeps reading a compose.yaml next to a newer docker-compose.yml.
-    writeFileSync(join(dir, file ?? "docker-compose.yml"), body);
-  } catch (error) {
-    throw new SetupError({
-      check: "compose.download",
-      error: `Couldn't download docker-compose.yml: ${(error as Error).message}`,
-      fix: `Download it into this directory yourself, curl -fsSLO ${COMPOSE_URL}, then run the setup again.`,
-    });
-  }
-  ui.ok(`${file ?? "docker-compose.yml"} downloaded`);
+  if (content && isComposeFile(content) && (!service || new RegExp(`^ {2}${service}:`, "m").test(content))) return;
+  throw new SetupError({
+    check: "compose",
+    error: file ? `${file} is missing the required Compose services.` : "No Compose file was found.",
+    fix: `Copy docker-compose.yml from your EducUp checkout to ${join(dir, file ?? "docker-compose.yml")}, then run setup again.`,
+  });
 }
 
 /** Inside the image, or with --no-start: the commands that finish the job. */

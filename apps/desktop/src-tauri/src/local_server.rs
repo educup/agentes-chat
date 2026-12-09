@@ -666,6 +666,7 @@ impl Launch {
             // Only what the server needs: the person's shell may set PORT or DATABASE_URL, which would win
             // over the folder's own settings.
             .env_clear()
+            .envs(crate::BUN_CRASH_ENV)
             .env("BUN_BE_BUN", "1");
         for key in ["HOME", "PATH", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "TZ"].iter().chain(WINDOWS_ENV) {
             if let Ok(value) = std::env::var(key) {
@@ -3600,6 +3601,23 @@ pub async fn local_server_sync(app: AppHandle, webview: tauri::Webview, rotate: 
 mod tests {
     use super::*;
     use std::sync::Arc;
+
+    #[test]
+    fn launch_disables_native_bun_uploads_and_overrides_custom_destinations() {
+        let launch = Launch {
+            bun: "bun".into(),
+            folder: Folder("Agentes Test".into()),
+            version: "0.0.1".into(),
+        };
+        let command = launch.command(&["start"]);
+        let env = command
+            .get_envs()
+            .map(|(name, value)| (name.to_string_lossy(), value.map(|val| val.to_string_lossy())))
+            .collect::<std::collections::HashMap<_, _>>();
+        assert_eq!(env.get("DO_NOT_TRACK").and_then(|v| v.as_deref()), Some("1"));
+        assert_eq!(env.get("BUN_ENABLE_CRASH_REPORTING").and_then(|v| v.as_deref()), Some("0"));
+        assert_eq!(env.get("BUN_CRASH_REPORT_URL").and_then(|v| v.as_deref()), Some(""));
+    }
 
     #[test]
     fn a_reports_log_tail_is_read_from_the_end() {

@@ -797,6 +797,14 @@ html:not([data-pointer]) .routine-row__title:focus-visible {
   min-width: 0;
 }
 
+/* An in-chat trigger's channels (ADR 0284): one checkbox row each, under the field's label. */
+.routine-chat__channels {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
 /* "Quando o webhook for chamado": the address, the signature, an example and the latest calls, one under another. */
 .routine-hook {
   display: flex;

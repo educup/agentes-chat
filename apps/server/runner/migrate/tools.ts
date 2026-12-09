@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { brand } from "@agenteschat/i18n/brand";
 import { parse as parseYaml } from "yaml";
 import { consoleText } from "../console-text";
 import { lastLine } from "../lines";
@@ -99,7 +100,7 @@ export function collectOpenMausBot(options: { dataDir: string }): Collected {
     if (r.missing) {
       throw new MigrateError(
         "tool_missing",
-        "OpenMausBot's command isn't installed. Run `npm install -g openmausbot`, then this again. Or in the app: right-click the team › Share team… › Save file, and drop that file on agentes.chat.",
+        `OpenMausBot's command isn't installed. Run \`npm install -g openmausbot\`, then this again. Or in the app: right-click the team › Share team… › Save file, and drop that file on ${brand.name}.`,
       );
     }
     if (r.status === 5) {
@@ -116,9 +117,9 @@ export function collectOpenMausBot(options: { dataDir: string }): Collected {
     const servers = existsSync(out) ? mcpServerNames(options.dataDir) : [];
     if (servers.length) writeFileSync(path.join(dir, "mcp-servers.json"), `${JSON.stringify({ servers }, null, 2)}\n`);
     const found = packed("openmausbot", "the OpenMausBot running on this computer", dir, "openmausbot");
-    if (servers.length === 1) found.notes.push("1 MCP server comes by name only: set it up again on agentes.chat.");
+    if (servers.length === 1) found.notes.push(`1 MCP server comes by name only: set it up again on ${brand.name}.`);
     else if (servers.length > 1) {
-      found.notes.push(`${servers.length} MCP servers come by name only: set them up again on agentes.chat.`);
+      found.notes.push(`${servers.length} MCP servers come by name only: set them up again on ${brand.name}.`);
     }
     try {
       const team = parseYaml(readFileSync(out, "utf8")) as Record<string, unknown>;
@@ -138,7 +139,7 @@ export function collectPaperclip(options: { company?: string }): Collected {
   if (listed.missing) {
     throw new MigrateError(
       "tool_missing",
-      "Paperclip's command isn't installed. Run `npm install -g paperclipai`, then this again. Or drop the company's folder (the one with COMPANY.md) on agentes.chat.",
+      `Paperclip's command isn't installed. Run \`npm install -g paperclipai\`, then this again. Or drop the company's folder (the one with COMPANY.md) on ${brand.name}.`,
     );
   }
   if (listed.status !== 0) {

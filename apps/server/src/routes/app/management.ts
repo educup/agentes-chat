@@ -51,10 +51,13 @@ import {
   mySidebarToolOrder,
   mySidebarView,
   NotFoundError,
+  OFFLINE_RUN,
   orgOverview,
   orgSettingsFor,
   pickerEndpoint,
   pickerModels,
+  pickerVercel,
+  publicRunError,
   publishWorkspaceMode,
   queueInvitationEmail,
   requirePermission,
@@ -474,14 +477,23 @@ const Run = z
 // Runs carry tokens, never money: owners who aren't admins read them too (admins see cost in the usage report).
 const toRun = ({ costNanoUsd: _cost, ...r }: Awaited<ReturnType<typeof listRuns>>[number]) => ({
   ...r,
+  error: publicRunError(r.error),
   ...runErrorDetail(r.error),
   createdAt: r.createdAt.toISOString(),
   finishedAt: iso(r.finishedAt),
 });
 
-/** A run step's data without its cost (`model_call` steps record it). */
+/** A run step without its cost or historical computer details. */
 const stepData = (data: Record<string, unknown>) => {
   const { costNanoUsd: _cost, ...rest } = data;
+  const fallback = rest.brainFallback as Record<string, unknown> | undefined;
+  if (fallback?.code === OFFLINE_RUN) {
+    return { ...rest, brainFallback: { code: fallback.code, from: fallback.from } };
+  }
+  if (rest.code === OFFLINE_RUN && rest.reason === "brain_unavailable") {
+    return { reason: rest.reason, code: rest.code };
+  }
+  if (typeof rest.reason === "string" && publicRunError(rest.reason) === OFFLINE_RUN) return { reason: OFFLINE_RUN };
   return rest;
 };
 
@@ -1635,6 +1647,9 @@ export function managementRoutes(deps: AppDeps) {
                 tier: ModelTier.optional().openapi({
                   description: "The size Automático uses it for on its provider's key, by default.",
                 }),
+                images: Model.shape.images,
+                structuredOutput: Model.shape.structuredOutput,
+                maxOutputTokens: Model.shape.maxOutputTokens,
                 endpoint: Model.shape.endpoint,
                 unpriced: Model.shape.unpriced,
               }),
@@ -1668,6 +1683,7 @@ export function managementRoutes(deps: AppDeps) {
             ...(m.pick !== undefined ? { pick: m.pick } : {}),
             ...(m.tier ? { tier: m.tier } : {}),
             ...pickerEndpoint(id, m),
+            ...pickerVercel(m),
           })),
           providers: providerIds.map((id) => ({
             id,
@@ -2067,7 +2083,7 @@ export function managementRoutes(deps: AppDeps) {
       path: "/organizations/{orgId}/usage/report",
       tags: ["Usage"],
       security,
-      summary: "Billing for the UTC month containing since, with eligible spend breakdowns (admins)",
+      summary: "Workspace billing since the given date, with workspace-agent breakdowns (admins)",
       request: { params: OrgParams, query: z.object({ since: z.iso.datetime().optional() }) },
       responses: {
         200: json(
@@ -2075,7 +2091,8 @@ export function managementRoutes(deps: AppDeps) {
             since: z.string(),
             defaultAgentBudgetUsd: z.number().openapi({ description: "Budget of agents without their own." }),
             totalUsd: z.number(),
-            personalCostUsd: z.number().optional(),
+            inputTokens: z.number(),
+            outputTokens: z.number(),
             platformBilled: z
               .object({ calls: z.number(), costUsd: z.number() })
               .openapi({ description: "Calls the server pays for (Jev), not in the total." }),
@@ -2118,7 +2135,8 @@ export function managementRoutes(deps: AppDeps) {
           since: r.since.toISOString(),
           defaultAgentBudgetUsd: nanoUsdToUsd(r.defaultAgentBudgetNanoUsd),
           totalUsd: nanoUsdToUsd(r.totalNanoUsd),
-          ...(r.personalNanoUsd === undefined ? {} : { personalCostUsd: nanoUsdToUsd(r.personalNanoUsd) }),
+          inputTokens: r.inputTokens,
+          outputTokens: r.outputTokens,
           platformBilled: { calls: r.platformBilled.calls, costUsd: nanoUsdToUsd(r.platformBilled.costNanoUsd) },
           byKind: r.byKind.map(({ costNanoUsd, ...k }) => ({ ...k, costUsd: nanoUsdToUsd(costNanoUsd) })),
           agents: r.agents.map(({ costNanoUsd, monthlyBudgetNanoUsd, ...a }) => ({

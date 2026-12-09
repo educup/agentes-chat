@@ -319,8 +319,7 @@ export async function notifyPersonLimit(
       percent,
       limitUsd: nanoUsdToUsd(state.limitNanoUsd),
       limitFrom: state.source,
-      runs: facts.runs,
-      ...(facts.top ? { title: facts.top.name, share: facts.top.share } : {}),
+      ...(facts.top ? { runs: facts.runs, title: facts.top.name, share: facts.top.share } : {}),
     },
   });
   if (state.onLimit === "block") return;
@@ -341,6 +340,7 @@ async function personFacts(db: Executor, orgId: string, personId: string, period
     await db.execute(sql`select u.agent_id, a.name, count(distinct u.run_id)::int as runs, sum(u.cost_nano_usd) as cost
       from ${schema.usageRecords} u left join ${schema.agents} a on a.id = u.agent_id
       where u.org_id = ${orgId}::uuid and u.person_id = ${personId} and u.created_at >= ${since.toISOString()}::timestamptz
+        and a.scope = 'workspace' and u.billed_to in ('org', 'plan')
       group by u.agent_id, a.name order by count(distinct u.run_id) desc`),
   );
   const runs = rows.reduce((n, r) => n + Number(r.runs), 0);
@@ -391,8 +391,7 @@ export async function requestMoreUsage(deps: NoticeDeps, actorId: string, orgId:
       limitUsd: nanoUsdToUsd(state.limitNanoUsd),
       raiseToUsd: nanoUsdToUsd(suggestedRaise(state.limitNanoUsd)),
       limitFrom: state.source,
-      runs: facts.runs,
-      ...(facts.top ? { title: facts.top.name, share: facts.top.share } : {}),
+      ...(facts.top ? { runs: facts.runs, title: facts.top.name, share: facts.top.share } : {}),
     },
   });
   return { requestedAt: at.toISOString() };

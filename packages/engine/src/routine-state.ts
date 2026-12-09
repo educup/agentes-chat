@@ -57,6 +57,7 @@ export const ROUTINE_CODE_TEXT: Record<string, string> = {
   paused: "Routine paused",
   lost: "Lost: it never started",
   reminder_sent: "Reminder sent",
+  chat_sources_unavailable: "The chat sources are no longer available",
 };
 
 export const routineCodeText = (code: string | null | undefined) => (code && ROUTINE_CODE_TEXT[code]) || code || "";

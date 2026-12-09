@@ -19,7 +19,7 @@ import { type RightHandStandIn, type StandInWhy, standInWhy } from "./right-hand
 import { type RouterDeps, routeMessage } from "./router";
 import { inChannelRun } from "./run-scope";
 import { bodyCode } from "./run-tools";
-import { type AgentRun, NO_AI, replyThreadOf } from "./runs";
+import { type AgentRun, NO_AI, offlineComputerTranscript, replyThreadOf } from "./runs";
 import { assertCanWork, billingHold } from "./standing";
 import { continueStretch, stretchCardOf } from "./stretch";
 import { continueUsagePause, usagePauseCardOf } from "./usage-pause";
@@ -235,11 +235,12 @@ const STAND_IN_TEXT: Record<StandInWhy, (via: string, plan: string) => string> =
 export async function postStandInLine(
   deps: { db: Database; pubsub: PubSub },
   run: AgentRun,
-  standIn: Pick<RightHandStandIn, "via" | "plan" | "code">,
+  standIn: Pick<RightHandStandIn, "via" | "plan" | "code" | "offlineMachine">,
 ): Promise<Message | null> {
   const { db } = deps;
   const threadId = replyThreadOf(run);
   const why = standInWhy(standIn.code);
+  const machine = standIn.offlineMachine;
   const line = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`stand-in:${run.channelId}:${threadId ?? ""}`}))`);
     // A run that ended without a reply (it only acted, or chose to stay quiet) has nothing for the line to sit under.
@@ -258,6 +259,11 @@ export async function postStandInLine(
       .limit(1);
     if (!reply) return null;
     if ((await cardsPosted(tx, run, threadId, STAND_IN_LINE)).includes(run.agentId)) return null;
+    if (machine)
+      await tx
+        .update(agentRuns)
+        .set({ transcript: offlineComputerTranscript(machine) })
+        .where(eq(agentRuns.id, run.id));
     const trigger = await getMessage(tx, run.orgId, run.triggerMessageId);
     return insertMessage(tx, {
       orgId: run.orgId,

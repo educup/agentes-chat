@@ -107,39 +107,33 @@ test("a CLI's model name is priced by its catalog id", () => {
   expect(catalogModelOf(null)).toBeNull();
 });
 
-privacy(
-  "shared plan accounts keep totals and hide personal agent contributions from other viewers",
-  async (compare) => {
-    const { machineId, spend } = await scene();
-    const peer = await addMember(f.db, f.org.id, "admin", "Peer");
-    const own = await createAgent(
-      f.db,
-      f.owner.id,
-      f.org.id,
-      { name: "Dot", handle: "dot", scope: "personal" },
-      { model: "claude-sonnet-5-5" },
-    );
-    await f.db
-      .update(schema.agents)
-      .set({ brain: "claude_code", machineId, brainAccountId: PESSOAL })
-      .where(eq(schema.agents.id, own.id));
-    await spend(own.id, PESSOAL, "claude-opus-5-5", 27_000);
-    await spend(f.agent.id, PESSOAL, "claude-opus-5-5", 20_000);
-    for (const viewer of [f.owner.id, peer.id]) {
-      const org = await orgPlanUsage(f.db, viewer, f.org.id);
-      expect(org.unattributedPlanTokens).toBe(47_000);
-      for (const account of org.accounts) {
-        expect(account.monthTokens).toBe(0);
-        expect(account.agents).toEqual([]);
-        expect(account.usage?.windows.every((window) => window.agents === null) ?? true).toBe(true);
-      }
-    }
-    const ownAgent = await agentPlanUsage(f.db, f.owner.id, f.org.id, own.id);
-    const sharedAgent = await agentPlanUsage(f.db, peer.id, f.org.id, f.agent.id);
-    compare(ownAgent, sharedAgent, "27000");
-    expect(sharedAgent.current?.agents).toEqual([]);
-  },
-);
+privacy("person-funded plans hide personal usage and quota timing from other viewers", async (compare) => {
+  const { machineId, spend } = await scene();
+  const peer = await addMember(f.db, f.org.id, "admin", "Peer");
+  const own = await createAgent(
+    f.db,
+    f.owner.id,
+    f.org.id,
+    { name: "Dot", handle: "dot", scope: "personal" },
+    { model: "claude-sonnet-5-5" },
+  );
+  await f.db
+    .update(schema.agents)
+    .set({ brain: "claude_code", machineId, brainAccountId: PESSOAL })
+    .where(eq(schema.agents.id, own.id));
+  await spend(own.id, PESSOAL, "claude-opus-5-5", 27_000);
+  await spend(f.agent.id, PESSOAL, "claude-opus-5-5", 20_000);
+  const org = await orgPlanUsage(f.db, peer.id, f.org.id);
+  const account = org.accounts.find((row) => row.accountId === PESSOAL);
+  expect(account).toMatchObject({ monthTokens: 20_000, agents: [{ agentId: f.agent.id }], usage: null });
+  expect(org).not.toHaveProperty("unattributedPlanTokens");
+  const ownerOrg = await orgPlanUsage(f.db, f.owner.id, f.org.id);
+  expect(ownerOrg.accounts.find((row) => row.accountId === PESSOAL)?.usage?.windows.length).toBeGreaterThan(0);
+  const ownAgent = await agentPlanUsage(f.db, f.owner.id, f.org.id, own.id);
+  const sharedAgent = await agentPlanUsage(f.db, peer.id, f.org.id, f.agent.id);
+  compare(ownAgent, sharedAgent, "27000");
+  expect(sharedAgent.current).toMatchObject({ usage: null, monthTokens: 20_000 });
+});
 
 test("an account's windows split by agent and its month by agent; the email for its owner, money for admins", async () => {
   const { machineId, atlas, spend } = await scene();

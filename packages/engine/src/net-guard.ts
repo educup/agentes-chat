@@ -278,7 +278,10 @@ const loopbackName = (host: string) => host === "localhost" || host.endsWith(".l
  * Names that never leave the local network, refused without being resolved, unless the operator allowed the host.
  * Loopback names are refused always, but `localhost` itself for a custom MCP server where the operator listed it.
  */
-function internalNameRefused(host: string, localMcp = false, publicOnly = false): boolean {
+const dnsPolicyName = (host: string) => host.toLowerCase().replace(/\.$/, "");
+
+function internalNameRefused(rawHost: string, localMcp = false, publicOnly = false): boolean {
+  const host = dnsPolicyName(rawHost);
   if (publicOnly) return loopbackName(host) || host.endsWith(".local") || host.endsWith(".internal");
   if (loopbackName(host)) return !(localMcp && host === "localhost" && allowedHosts.includes("localhost"));
   if (!(host.endsWith(".local") || host.endsWith(".internal"))) return false;
@@ -534,6 +537,34 @@ function bodyBytes(body: RequestInit["body"]): Uint8Array | null {
   throw new TypeError("This request body isn't supported here");
 }
 
+type CallbackAdmission = (start: () => void) => Promise<void>;
+
+async function afterAdmission(start: () => Promise<Response>, admit: CallbackAdmission): Promise<Response> {
+  let response!: Promise<Response>;
+  await admit(() => {
+    response = start();
+    // The request can fail before the admission transaction finishes.
+    void response.catch(() => {});
+  });
+  return response;
+}
+
+type CallbackFetch = typeof fetch & {
+  withAdmission: (url: string, init: RequestInit, admit: CallbackAdmission) => Promise<Response>;
+};
+
+/** Production callbacks admit on a connected socket. A test fetch starts synchronously under the same admission. */
+export function dispatchCallback(
+  fetchFn: typeof fetch & Partial<Pick<CallbackFetch, "withAdmission">>,
+  url: string,
+  init: RequestInit,
+  admit: CallbackAdmission,
+): Promise<Response> {
+  return fetchFn.withAdmission
+    ? fetchFn.withAdmission(url, init, admit)
+    : afterAdmission(() => fetchFn(url, init), admit);
+}
+
 /**
  * A `fetch` for hosts people type (a self-hosted password manager's server, ADR 0144), with `assertPublicHttpsUrl`'s
  * checks made on every request, at connect time: https only, no user or password in the address, no internal name,
@@ -546,11 +577,15 @@ function bodyBytes(body: RequestInit["body"]): Uint8Array | null {
  */
 export function publicHttpsFetch(
   options: { resolve?: ResolveAddresses; request?: typeof httpsRequest } & OutboundReach = {},
-): typeof fetch {
+): CallbackFetch {
   const resolve = options.resolve ?? resolveAddresses;
   const publicOnly = options.publicOnly === true;
   const local = options.localMcp === true && !publicOnly;
-  const guarded = async (input: string | URL | Request, init: RequestInit = {}): Promise<Response> => {
+  const guarded = async (
+    input: string | URL | Request,
+    init: RequestInit = {},
+    admit?: CallbackAdmission,
+  ): Promise<Response> => {
     const url = new URL(typeof input === "string" || input instanceof URL ? input : input.url);
     const http = local && url.protocol === "http:";
     if ((url.protocol !== "https:" && !http) || url.username || url.password) {
@@ -585,11 +620,11 @@ export function publicHttpsFetch(
     });
     if (body) headers["content-length"] = String(body.byteLength);
     const signal = init.signal ?? undefined;
-    if (signal?.aborted) throw signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
     const send =
       options.request ??
       (http ? ((await import("node:http")).request as typeof httpsRequest) : (await import("node:https")).request);
     return new Promise<Response>((resolveResponse, reject) => {
+      signal?.throwIfAborted();
       const req = send(
         {
           protocol: http ? "http:" : "https:",
@@ -601,6 +636,7 @@ export function publicHttpsFetch(
           ...(family || http ? {} : { servername: host }),
           headers,
           lookup: pinnedLookup(pinned.address, pinned.family) as never,
+          ...(admit ? { agent: false } : {}),
         },
         (res) => {
           const status = res.statusCode ?? 0;
@@ -648,10 +684,34 @@ export function publicHttpsFetch(
       req.on("error", (error) =>
         reject(error instanceof DOMException || error?.name === "AbortError" ? error : new TypeError(error.message)),
       );
-      req.end(body ?? undefined);
+      const write = () => {
+        signal?.throwIfAborted();
+        if (req.destroyed) throw new TypeError("Callback connection closed before writing");
+        req.end(body ?? undefined);
+      };
+      if (!admit) {
+        write();
+        return;
+      }
+      // An unended ClientRequest opens its socket without writing headers. Use a fresh socket and wait for TLS
+      // (including certificate verification), so the revocation locks are acquired only when we can write.
+      req.once("socket", (socket) => {
+        const admitAndWrite = () => {
+          void admit(write).catch((error: unknown) => {
+            req.destroy();
+            reject(error);
+          });
+        };
+        if (http) {
+          if (socket.connecting) socket.once("connect", admitAndWrite);
+          else admitAndWrite();
+        } else socket.once("secureConnect", admitAndWrite);
+      });
     });
   };
-  return guarded as typeof fetch;
+  return Object.assign(guarded as typeof fetch, {
+    withAdmission: (url: string, init: RequestInit, admit: CallbackAdmission) => guarded(url, init, admit),
+  });
 }
 
 /**
@@ -661,14 +721,23 @@ export function publicHttpsFetch(
  * `OUTBOUND_ALLOW_HOSTS` or `OUTBOUND_ALLOW_CIDRS` say. Those let a workspace's people reach the operator's own
  * network for their models and servers; a callback address comes from whoever holds an agent's credentials.
  */
-export function callbackFetch(options: { resolveHost?: ResolveHost } = {}): typeof fetch {
-  const { resolveHost } = options;
+export function callbackFetch(
+  options: { resolveHost?: ResolveHost; request?: typeof httpsRequest } = {},
+): CallbackFetch {
+  const { resolveHost, request } = options;
   return publicHttpsFetch({
     publicOnly: true,
+    request,
     ...(resolveHost
       ? { resolve: async (host) => (await resolveHost(host)).map((address) => ({ address, family: isIP(address) })) }
       : {}),
   });
+}
+
+/** One rate-limit key per callback hostname, regardless of port or spelling. */
+export function callbackHostKey(url: URL): string {
+  const host = dnsPolicyName(url.hostname);
+  return host.startsWith("[::ffff:") ? plainAddress(host) : host;
 }
 
 /** `assertPublicHttpsUrl` for a callback address (ADR 0281): https, public only, the operator's allow-lists ignored. */

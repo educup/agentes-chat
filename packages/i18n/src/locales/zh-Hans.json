@@ -19,6 +19,7 @@
     "nextMonth": "下个月",
     "chooseDate": "选择日期",
     "cancel": "取消",
+    "edit": "编辑",
     "save": "保存",
     "back": "返回",
     "continue": "继续",
@@ -1949,6 +1950,7 @@
     }
   },
   "desktopNotice": {
+    "issue_assigned": "你收到了一项任务",
     "mention": "有人提及了你",
     "dm": "新私信",
     "agent_reply": "智能体回复了",
@@ -2237,6 +2239,8 @@
     }
   },
   "noticePrefs": {
+    "mentionsAndRequestsOnly": "仅提及和请求",
+    "mentionsAndRequestsHelp": "其他人发送的私信只有在用 @ 提及你时才会通知你。智能体的问题和审批请求也会通知你。",
     "whereTitle": "通知去向",
     "whatTitle": "哪些事通知你",
     "browser": "此浏览器",
@@ -6290,7 +6294,8 @@
           "medium": "中",
           "high": "高",
           "xhigh": "超高",
-          "max": "最高"
+          "max": "最高",
+          "ultra": "超强"
         },
         "effortsLower": {
           "auto": "自动",
@@ -6298,7 +6303,8 @@
           "medium": "中",
           "high": "高",
           "xhigh": "超高",
-          "max": "最高"
+          "max": "最高",
+          "ultra": "超强"
         },
         "effortText": {
           "auto": "自动模型会为每项任务选择投入程度。选择一个模型即可固定投入程度。",
@@ -6308,7 +6314,8 @@
           "none": "模型按平时的方式思考。选择一个级别来固定投入程度。",
           "high": "在难题上思考更多，更慢，费用也更高。",
           "xhigh": "在最难的任务上比“高”想得更久。更慢，花费也更多。",
-          "max": "尽可能深入思考，慢得多，也贵得多。"
+          "max": "尽可能深入思考，慢得多，也贵得多。",
+          "ultra": "将复杂任务的部分工作交给子代理。"
         },
         "speed": "速度",
         "speeds": {
@@ -6860,7 +6867,7 @@
         "credential_revoked": "该智能体的密钥已被吊销。",
         "credential_unreadable": "无法打开已保存的 API 密钥，通常是因为保存密钥后服务器的加密密钥发生了变化。请在“AI 密钥”中重新粘贴密钥。",
         "credential_wrong_provider": "模型来自 {{modelProvider}}，但密钥来自 {{keyProvider}}。",
-        "model_unlisted": "OpenRouter 不再提供 {{model}}。请在智能体设置中选择其他模型。",
+        "model_unlisted": "提供商已停止提供 {{model}}。请在智能体设置中选择其他模型。",
         "no_ai": "智能体当时没有可用的 AI。",
         "person_limit": "提出请求的人已达到本月的使用额度。",
         "org_paused": "工作区的智能体已暂停。",
@@ -9555,6 +9562,10 @@
       },
       "telegram": {
         "message": "发给 Telegram 机器人的消息"
+      },
+      "chat": {
+        "message": "频道中的消息",
+        "reaction": "频道中的回应"
       }
     },
     "when": {
@@ -9584,6 +9595,46 @@
       "cap": "每个拉取请求每天的运行次数",
       "capExample": "最多这么多次。1 到 {{max}}。",
       "capInvalid": "请选择 1 到 {{max}} 之间的整数。"
+    },
+    "chat": {
+      "title": "聊天里的哪些消息",
+      "channels": "频道",
+      "channelsHint": "你和智能体都在的频道，最多 {{max}} 个。从不包括私信。",
+      "authors": "发送者",
+      "reactedBy": "回应者",
+      "author": {
+        "person": "人",
+        "agent": "其他智能体",
+        "app": "应用",
+        "any": "任何人"
+      },
+      "people": "只限这些人",
+      "peopleSearch": "搜索成员",
+      "peopleHint": "不选人：上面那类的任何人。",
+      "contains": "包含以下任一词",
+      "containsExample": "用逗号分隔。不区分大小写和重音。留空：任何消息。",
+      "containsPlaceholder": "紧急, 故障",
+      "wordInvalid": "每个词不超过 {{max}} 个字符。",
+      "startsWith": "开头是",
+      "regex": "正则表达式",
+      "regexExample": "可选。最多 {{max}} 个字符。",
+      "regexProblem": {
+        "too_long": "最多 {{max}} 个字符。",
+        "invalid": "这个正则表达式无效。",
+        "unsafe": "请使用简单重复，避免嵌套、环视和反向引用。"
+      },
+      "mentions": "提及",
+      "mentionsSearch": "搜索人和智能体",
+      "mentionsAgent": "提及这个例程的智能体",
+      "emojis": "表情",
+      "emojisExample": "一个或多个，比如 👍 或 🚀。",
+      "emojisInvalid": "请输入表情，比如 👍。",
+      "onAgentMessages": "只在这个例程的智能体的消息上",
+      "appsExcluded": "应用发送的消息不会触发聊天例程。请选择人员或智能体。",
+      "preview_other": "上周会触发 {{count}} 次。",
+      "previewNeeds": "选好频道（回应还要选表情），就能看到上周会触发几次。",
+      "previewCapped": "已达到扫描上限。",
+      "previewLoading": "正在统计上周的消息。"
     },
     "form": {
       "active": "运行中：按计划运行",
@@ -9705,6 +9756,7 @@
       "skipped": "未运行"
     },
     "code": {
+      "chat_sources_unavailable": "聊天来源已不可用。",
       "previous_running": "已跳过：上一次仍在运行",
       "previous_waiting": "已跳过：上一次仍在等人回复",
       "waiting_computer": "已跳过：正在等待智能体的电脑",
@@ -9740,7 +9792,7 @@
       "credential_revoked": "API 密钥已被撤销",
       "credential_unreadable": "无法打开已保存的 API 密钥",
       "credential_wrong_provider": "API 密钥属于另一个服务商",
-      "model_unlisted": "OpenRouter 已不再提供此模型",
+      "model_unlisted": "提供商已停止提供此模型",
       "agent_archived": "智能体已归档",
       "interrupted": "因服务器重启而中断",
       "no_ai": "智能体当时没有可用的 AI",
@@ -10637,8 +10689,13 @@
     "priceInShort": "输入",
     "priceOutShort": "输出",
     "priceUnit": "每百万 token 的 US$",
+    "readsImages": "可读取图片",
     "priceBoth": "请同时填写输入和输出，或都不填。",
     "priceInvalid": "请使用数字，例如 0.50",
+    "contextFor": "{{model}}：上下文窗口（token 数）",
+    "contextShort": "上下文",
+    "contextHelp": "上下文：以 token 计的窗口，如 200k 或 1M。留空则使用显示的值。",
+    "contextInvalid": "请输入 1,024 到 10M 之间的 token 数，如 128k",
     "unpriced": "没有价格的模型在预算中不计费用：只统计它的 token。",
     "save": "保存并测试",
     "saveModels": "保存并重新测试",
@@ -11244,7 +11301,7 @@
   },
   "jev": {
     "title": "Jev",
-    "about": "TypeSafe 推出的快速模型，专为快速决策而生。agentes.chat 会问它一些小问题，比如该由谁来回复。费用直接付给 TypeSafe，或以同样的价格通过 OpenRouter 支付。",
+    "about": "{{brandName}} 使用决策模型处理简单问题，例如判断该由谁回复。",
     "lead": "帮你的智能体像团队一样协作。",
     "how": "Jev 如何工作",
     "why": {
@@ -11309,6 +11366,18 @@
         "no_credit": "在 OpenRouter 充值后，Jev 会自动恢复。",
         "envInvalid": "OpenRouter 不接受这个密钥。请在此服务器的设置中更改（`TYPESAFE_API_KEY`）。"
       }
+    },
+    "gateway": {
+      "key": "网关密钥",
+      "model": "决策模型",
+      "fallback": "备用模型 {{position}}",
+      "addFallback": "添加备用模型",
+      "invalid": "Vercel AI Gateway 拒绝了此密钥。",
+      "checkUnavailable": "无法验证密钥，请重试。",
+      "noCredit": "请在 Vercel AI Gateway 中充值。",
+      "modelInvalid": "请从列表中选择不同的决策模型。",
+      "modelRefused": "网关无法运行此决策模型。",
+      "modelsUnavailable": "无法加载决策模型，请重试。"
     },
     "remove": {
       "title": "移除 Jev 密钥？",
@@ -16649,6 +16718,12 @@
       "serverOwner": "安装这台服务器的人在运行它的电脑上直接登录，不需要链接。",
       "otherWorkspace": "此人也在一个不属于你的 workspace 中：只有所有这些 workspace 的所有者才能生成链接。"
     },
+    "externalAgent": {
+      "noDelivery": "请先设置 Webhook，或通过 MCP 事件连接它。",
+      "held": "此智能体已被暂停，或工作区已暂停，因此不会发送任何内容。",
+      "testWakeLimit": "本分钟已发送 5 次测试唤醒。请一分钟后再试。",
+      "notHmac": "只有签名的 Webhook 才有可更换的密钥。"
+    },
     "said": {
       "gone": "这项内容已不在这里。请刷新页面后重试。",
       "alreadyDone": "这项已被回答或已结束。请刷新查看最新状态。",
@@ -16935,6 +17010,10 @@
       "githubRepoInvalid": "请按 owner/name 的格式填写每个仓库（{{repo}} 不是）。",
       "githubAuthorInvalid": "{{login}} 不是 GitHub 用户名。请检查拼写。",
       "githubRepoNotAllowed": "智能体不能使用 {{repo}}。请把它加入智能体的仓库，或从这里移除。",
+      "chatTakeOver": "请先接管例程，再更改聊天触发器或投递设置。",
+      "chatChannelNotAllowed": "例程只监听其智能体和创建者都在的频道，从不包括私信。",
+      "chatChannelFull": "已有 {{max}} 个例程在监听这个频道。请先暂停或删除其中一个。",
+      "chatWorkspaceFull": "这个工作区已在例程中监听 {{max}} 个频道。请先从其中一个移除频道。",
       "webhookPaused": "请开启例行工作后再测试。",
       "groupByInvalid": "请输入类似 conversation.id 的路径，每个点之间都要有字段名。",
       "continueExtraOff": "这个套餐的时间窗口额度已用完，而这个智能体的长时间工作不使用套餐的付费额外用量。会在额度重置后继续。",
@@ -18323,12 +18402,82 @@
       "revokeTitle": "撤销 {{name}} 的令牌?",
       "revokeText": "使用它的客户端会立即停止。以代理身份登录的应用保持连接。",
       "disconnectTitle": "将 {{app}} 与 {{name}} 断开?",
-      "disconnectText": "它会立即停止以代理身份行事,唤醒也不再送达。"
+      "disconnectText": "它会立即停止以代理身份行事,唤醒也不再送达。",
+      "rotateTitle": "为 {{name}} 创建新的签名密钥？",
+      "rotateText": "当前密钥会在 24 小时内与新密钥一同签名。"
     },
     "reach": {
       "instant": "即时唤醒",
       "failing": "唤醒失败",
       "none": "没有即时唤醒:它会读取收件箱"
+    },
+    "choose": "它如何连接？",
+    "templateBy": "来自 {{maker}}",
+    "via": {
+      "mcp_events": "通过 MCP 事件唤醒",
+      "webhook": "通过 Webhook 唤醒",
+      "poll": "读取收件箱"
+    },
+    "manual": "手动 / 通用",
+    "manualText": "任意 MCP 客户端或 Webhook 接收端。每一项都由你设置。",
+    "stepsTitle": "步骤",
+    "schema": "唤醒的 JSON Schema",
+    "schemaHelp": "每次唤醒携带的内容，见于 MCP 事件和 Webhook 的默认正文。",
+    "signIn": "它的 MCP 客户端以智能体身份通过 OAuth 登录，或发送智能体的令牌（添加后显示一次）。",
+    "auth": "身份验证",
+    "authMode": {
+      "bearer": "Bearer 密钥",
+      "hmac": "签名 (Standard Webhooks)",
+      "header": "自定义请求头"
+    },
+    "authHelp": "Bearer 以 Authorization 发送密钥。签名会用这里生成的密钥添加 webhook-signature。自定义请求头以你指定的名称发送一个值。",
+    "headerName": "请求头名称",
+    "headerValue": "请求头的值",
+    "hmacNote": "保存时会生成一个 whsec_ 密钥，只显示一次。",
+    "secretTitle": "{{name}} 的签名密钥",
+    "secretUse": "按 Standard Webhooks 的说明，用它校验每个请求的 webhook-signature。",
+    "rotate": "新的签名密钥",
+    "rotating": "旧密钥在 {{when}} 之前也会签名。",
+    "body": "请求正文",
+    "bodyHelp": "留空：默认的唤醒 JSON。占位符放在 JSON 字符串中：",
+    "steps": {
+      "addHere": "在这里添加智能体，然后复制上方的 MCP 地址。",
+      "chatgptAdd": "在 ChatGPT（Plus 或 Pro）中打开 Plugins，选择 Add custom MCP server。",
+      "chatgptOauth": "粘贴 MCP 地址，选择 OAuth 并登录。",
+      "connectAs": "在授权页面的“连接身份”中选择此智能体。",
+      "mention": "在频道中提及它。它会立即被唤醒并在话题中回复。",
+      "grokRoutine": "在 Grok 中创建一个带 Webhook 触发器的例程。它会显示一个 POST to 地址和一个密钥。",
+      "pasteWebhook": "在这里粘贴 Webhook 地址及其密钥。",
+      "tokenConnector": "给它 MCP 地址和智能体的令牌，让它能以智能体身份读取和回复。",
+      "pollInbox": "让它定期调用 read_inbox，查看被唤醒的原因。",
+      "testWake": "发送一次测试唤醒，确认能够送达。"
+    },
+    "test": {
+      "action": "发送测试唤醒",
+      "title": "发给 {{name}} 的测试唤醒",
+      "text": "一条标记为测试的示例唤醒已按真实唤醒的方式发出。",
+      "webhook": "发往 {{host}} 的 Webhook",
+      "event": "发往 {{host}} 的 MCP 事件",
+      "ok": "已送达 ({{status}})",
+      "failed": "失败：{{why}}"
+    },
+    "deliveryError": {
+      "address": "该地址无法公开访问。",
+      "invalidBody": "请求正文无效。",
+      "largeBody": "请求正文过大。",
+      "changed": "Webhook 设置已更改。",
+      "challenge": "接收端未通过验证。",
+      "connection": "无法连接到接收端。",
+      "held": "代理或工作区已暂停。",
+      "httpClient": "接收端拒绝了请求（HTTP 4xx）。",
+      "httpServer": "接收端返回服务器错误（HTTP 5xx）。",
+      "httpStatus": "接收端返回 HTTP {{status}}。",
+      "network": "网络请求失败。",
+      "secret": "发送所需的密钥不可用。",
+      "rateLimit": "已达到测试唤醒次数上限。",
+      "timeout": "接收端未及时响应。",
+      "tls": "无法建立安全连接。",
+      "unknown": "发送失败。"
     },
     "facts": {
       "connected": "通过 {{names}} 连接",
@@ -19187,6 +19336,9 @@
     "workspaceIdPlaceholder": "可选",
     "keyValue": "API 密钥",
     "keyInvalid": "请粘贴 API 密钥（至少 8 个字符）。",
+    "vercelDefaultUnsupported": "Vercel AI Gateway 密钥不能设为工作区的默认密钥。请为智能体选择具体的模型。",
+    "vercelModelRequired": "使用 Vercel AI Gateway 密钥时，请选择具体的模型。",
+    "vercelRoutingInvalid": "请检查 Vercel AI Gateway 的路由策略。",
     "keyRefused": "服务商不接受这个密钥。",
     "keyNoCredit": "{{provider}} 表示这个密钥没有额度。请在那里充值后重新保存。没有保存任何内容。",
     "keyDenied": "{{provider}} 不允许这个密钥发起调用。请在那里检查权限后重新保存。没有保存任何内容。",
@@ -21444,6 +21596,7 @@
     "disconnect": "断开 {{name}}",
     "plan": "你付费的套餐将不再续费，已付款项不予退还。",
     "serverOwner": "这台服务器是你搭建的。它的设置在这里将没有所有者，只保留在服务器的环境配置中。",
+    "workspaceCreationRestricted": "删除你的账号后，只有获准提前体验的账号才能创建工作区。",
     "blockers": "删除之前需要先处理",
     "soleOwner": "你是 {{name}} 唯一的所有者。请把其他人设为所有者，或删除 {{name}}。",
     "soleOwnerOutside": "你是 {{name}} 唯一的所有者，其他人都是不能成为所有者的外部协作者。请邀请一位成员并设为所有者，或删除 {{name}}。",

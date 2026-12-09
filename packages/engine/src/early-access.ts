@@ -154,14 +154,27 @@ export async function recordFirstWorkspace(tx: Executor, userId: string, orgId: 
 /**
  * Early access allowed the account to make workspaces: an invitation is bound to it (used), not revoked, and its
  * address is confirmed. Anyone can sign up with an address that isn't theirs (a pending workspace invitation or open
- * mode lets it in unconfirmed), and allowing an address binds whichever account holds it.
+ * mode lets it in unconfirmed), and allowing an address binds whichever account holds it. Only the confirmation
+ * screen may check for an invitation before the address is confirmed. In owner mode the account's current address
+ * must still be the one the operator approved.
  */
-export async function hasWorkspaceAllowance(db: Executor, userId: string) {
+export async function hasWorkspaceAllowance(
+  db: Executor,
+  userId: string,
+  { requireConfirmed = true, matchInvitedEmail = false } = {},
+) {
   const [row] = await db
     .select({ id: invitations.id })
     .from(invitations)
     .innerJoin(users, eq(users.id, invitations.userId))
-    .where(and(eq(invitations.userId, userId), isNull(invitations.revokedAt), eq(users.emailVerified, true)))
+    .where(
+      and(
+        eq(invitations.userId, userId),
+        isNull(invitations.revokedAt),
+        requireConfirmed ? eq(users.emailVerified, true) : undefined,
+        matchInvitedEmail ? eq(users.email, invitations.email) : undefined,
+      ),
+    )
     .limit(1);
   return row !== undefined;
 }

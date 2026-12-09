@@ -34,7 +34,11 @@ export interface TaskConversationRef {
  * ids (deleted from the activity in the same transaction; its events stay there as the history). Taken under
  * the issue's row lock, so two first uses make one.
  */
-export async function ensureTaskConversation(db: Database, issueId: string): Promise<TaskConversationRef> {
+export async function ensureTaskConversation(
+  db: Database,
+  issueId: string,
+  options: { excludeAgentId?: string } = {},
+): Promise<TaskConversationRef> {
   return db.transaction(async (tx) => {
     const [issue] = await tx.select().from(issues).where(eq(issues.id, issueId)).for("update");
     if (!issue) throw new Error("issue not found");
@@ -78,7 +82,11 @@ export async function ensureTaskConversation(db: Database, issueId: string): Pro
       .where(eq(issues.id, issue.id));
     // The task's agent (its first assigned agent, else the creating one) answers there from the first message, and
     // every agent that has the task is there to be named.
-    await admitTaskAgents(tx, issue.orgId, channel.id, { taskAgent: true, assigned: true });
+    await admitTaskAgents(tx, issue.orgId, channel.id, {
+      taskAgent: true,
+      assigned: true,
+      excludeAgentId: options.excludeAgentId,
+    });
     return { channelId: channel.id, rootId: root.id };
   });
 }

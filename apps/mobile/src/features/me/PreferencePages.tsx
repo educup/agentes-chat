@@ -6,6 +6,7 @@ import {
   useDms,
   useNoticePrefs,
   useSetAgentStyle,
+  useSetMentionsAndRequestsOnly,
   useSetNoticePref,
   useSetShowActivity,
   useSetStart,
@@ -107,6 +108,8 @@ export function NotificationsPage() {
   const liveActivityOn = useLiveActivityOn();
   const prefs = useNoticePrefs(orgId);
   const set = useSetNoticePref(orgId);
+  const setOnly = useSetMentionsAndRequestsOnly(orgId);
+  const only = prefs.data?.mentionsAndRequestsOnly;
   const on = push.on ?? false;
   return (
     <Page title={t("mobile.me.notifications")}>
@@ -154,24 +157,40 @@ export function NotificationsPage() {
           </GroupedHeader>
           <View style={on ? null : styles.dimmed}>
             <GroupedList>
-              {prefs.data.categories.map((c) => (
+              {only !== undefined && (
                 <GroupedRow
-                  key={c.id}
-                  icon={NOTICE_ICONS[c.id]}
-                  label={t(`noticePrefs.category.${c.id}.title`)}
+                  icon="chat"
+                  label={t("noticePrefs.mentionsAndRequestsOnly")}
                   hint={{
-                    name: t("common.about", { label: t(`noticePrefs.category.${c.id}.title`) }),
-                    text: t(`noticePrefs.category.${c.id}.help`),
+                    name: t("common.about", { label: t("noticePrefs.mentionsAndRequestsOnly") }),
+                    text: t("noticePrefs.mentionsAndRequestsHelp"),
                   }}
-                  toggle={c.on}
+                  toggle={only}
+                  disabled={setOnly.isPending || set.isPending}
                   onPress={() =>
-                    set.mutate(
-                      { category: c.id, on: !c.on },
-                      { onError: () => toast({ title: t("noticePrefs.failed"), icon: "x" }) },
-                    )
+                    setOnly.mutate(!only, { onError: () => toast({ title: t("noticePrefs.failed"), icon: "x" }) })
                   }
                 />
-              ))}
+              )}
+              {!only &&
+                prefs.data.categories.map((c) => (
+                  <GroupedRow
+                    key={c.id}
+                    icon={NOTICE_ICONS[c.id]}
+                    label={t(`noticePrefs.category.${c.id}.title`)}
+                    hint={{
+                      name: t("common.about", { label: t(`noticePrefs.category.${c.id}.title`) }),
+                      text: t(`noticePrefs.category.${c.id}.help`),
+                    }}
+                    toggle={c.on}
+                    onPress={() =>
+                      set.mutate(
+                        { category: c.id, on: !c.on },
+                        { onError: () => toast({ title: t("noticePrefs.failed"), icon: "x" }) },
+                      )
+                    }
+                  />
+                ))}
             </GroupedList>
           </View>
         </>

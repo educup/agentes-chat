@@ -4,6 +4,7 @@ import type { AuthConfig, OrgStanding } from "../api/types";
 import { widgetWaitOf, widgetWaitText } from "../dashboards/lib";
 import { refusalText } from "./audience";
 import { billingHoldOf } from "./billing";
+import { type OfflineRunComputer, offlineRunComputerText } from "./computer-outage";
 import { MAX_UPLOAD_MB } from "./files";
 import { joinNames, lowerFirst } from "./format";
 import { agentGrammar } from "./grammar";
@@ -199,6 +200,7 @@ const KNOWN = {
   // A computer that can't take the request now (`MachineOfflineError`, `MachinePausedError`: `name`), or its own
   // refusal (`MachineRequestError`, as `machine.<code>`).
   "machine.offline": "errors.machine.offline",
+  "run.machine_offline": "errors.mission.computerOffline",
   "machine.paused": "errors.machine.paused",
   "machine.timeout": "errors.machine.timeout",
   "machine.exec_disabled": "errors.mission.execDisabled",
@@ -295,6 +297,21 @@ const KNOWN = {
   "routine.github_filter_too_many": "errors.said.tooMany",
   "routine.github_commenter_not_member": "errors.said.notInWorkspace",
   "routine.webhook_paused": "errors.routine.webhookPaused",
+  // In-chat triggers (ADR 0284): the form already holds most of these back, the server says them again.
+  "routine.chat_take_over": "errors.routine.chatTakeOver",
+  "routine.chat_apps_excluded": "routines.chat.appsExcluded",
+  "routine.chat_channel_not_allowed": "errors.routine.chatChannelNotAllowed",
+  "routine.chat_channel_full": "errors.routine.chatChannelFull",
+  "routine.chat_workspace_full": "errors.routine.chatWorkspaceFull",
+  "routine.chat_channels_required": "routines.chat.previewNeeds",
+  "routine.chat_channels_too_many": "errors.said.tooMany",
+  "routine.chat_filter_too_many": "errors.said.tooMany",
+  "routine.chat_word_too_long": "errors.said.tooLong",
+  "routine.chat_emojis_required": "routines.chat.emojisInvalid",
+  "routine.chat_person_not_member": "errors.said.notInWorkspace",
+  "routine.chat_regex_too_long": "routines.chat.regexProblem.too_long",
+  "routine.chat_regex_invalid": "routines.chat.regexProblem.invalid",
+  "routine.chat_regex_unsafe": "routines.chat.regexProblem.unsafe",
   "routine.group_by_invalid": "errors.routine.groupByInvalid",
   "routine.continue_extra_off": "errors.routine.continueExtraOff",
   "run.continue_extra_off": "errors.routine.continueExtraOff",
@@ -342,6 +359,9 @@ const KNOWN = {
   "connector.oauth_client_id": "errors.connector.ownClientId",
   // Facts only (the phone shows this one): the web's onboarding says `standing.createUnpaid` beside the way to pay.
   "org.create_unpaid": "standing.createInactive",
+  "credentials.vercel_default_unsupported": "settings.vercelDefaultUnsupported",
+  "credentials.vercel_model_required": "settings.vercelModelRequired",
+  "credentials.vercel_routing_invalid": "settings.vercelRoutingInvalid",
   "credentials.plan_hold": "connectAi.key.closed",
   "machine.managed": "computerSetup.managedNotRemovable",
   "machine.managed_access": "computerSetup.managedAccess",
@@ -411,6 +431,11 @@ const KNOWN = {
   human_check_blocked: "errors.humanCheckBlocked",
   // TypeSafe refused the key pasted for Jev: said under its field, nothing kept.
   jev_key_invalid: "jev.steps.invalid",
+  jev_gateway_check_unavailable: "jev.gateway.checkUnavailable",
+  jev_gateway_key_invalid: "jev.gateway.invalid",
+  jev_model_invalid: "jev.gateway.modelInvalid",
+  jev_model_refused: "jev.gateway.modelRefused",
+  jev_models_unavailable: "jev.gateway.modelsUnavailable",
   // GIPHY refused the key pasted for GIFs (ADR 0091): said under its field, nothing kept.
   gif_key_invalid: "settings.media.giphy.invalid",
   // A key's test call on save: nothing kept (`keyRefusal` adds the provider's words and where to fix it).
@@ -556,6 +581,15 @@ const KNOWN = {
   "external_agent.webhook_key": "errors.said.input",
   "external_agent.webhook_key_required": "errors.said.fillIn",
   "external_agent.too_many": "errors.said.tooMany",
+  // Webhook authentication, body templates, templates and the test wake (ADR 0281 §5).
+  "external_agent.webhook_header": "errors.said.input",
+  "external_agent.webhook_auth": "errors.said.input",
+  "external_agent.webhook_body": "errors.said.input",
+  "external_agent.template": "errors.said.input",
+  "external_agent.webhook_not_hmac": "errors.externalAgent.notHmac",
+  "external_agent.no_delivery": "errors.externalAgent.noDelivery",
+  "external_agent.held": "errors.externalAgent.held",
+  "external_agent.test_wake_limit": "errors.externalAgent.testWakeLimit",
   "first_agents.no_option": "errors.said.gone",
   "first_agents.not_found": "errors.said.gone",
   "first_delivery.no_agent": "errors.said.gone",
@@ -674,6 +708,7 @@ const KNOWN = {
   "device.not_simulator": "devices.power.notSimulator",
   "database.password_required": "errors.said.fillIn",
   "database.user_required": "errors.said.fillIn",
+  "endpoint.context_window": "endpoint.contextInvalid",
   "endpoint.no_models": "errors.said.fillIn",
   "mail.hosts_required": "errors.said.fillIn",
   "mail.password_required": "errors.said.fillIn",
@@ -1400,7 +1435,14 @@ export const FIX_BRAIN_SCREEN = { changeModel: "model", changeAccount: "switch" 
  * A failed run's reason in the reader's words, from the server's code (`run.stuck`, `run.computer_failed`): null for
  * an unknown code or a plain `run.failed`, whose own text is all there is.
  */
-export function runErrorText(t: TFunction, code: string | null | undefined, params?: Record<string, unknown>) {
+export function runErrorText(
+  t: TFunction,
+  code: string | null | undefined,
+  params?: Record<string, unknown>,
+  locale = "en",
+  computer?: OfflineRunComputer | null,
+) {
+  if (code === "run.machine_offline") return offlineRunComputerText(t, locale, computer) ?? t(KNOWN[code]);
   const key = code?.replace(/^run\./, "");
   if (!key || key === "failed") return null;
   const say = t as unknown as (key: string, options: Record<string, unknown>) => string;
@@ -1423,11 +1465,12 @@ export function runFailureLine(
   agent: string,
   failure: { code?: string | null; params?: Record<string, unknown> },
   locale?: string,
+  computer?: OfflineRunComputer | null,
 ): string | null {
   const refusal = restrictionLine(t, failure.code, failure.params);
   if (refusal) return t("channel.runRefused", { agent, reason: refusal });
   if (failure.code === "run.computer_busy") return t("channel.runBusy", { agent });
-  const why = runErrorText(t, failure.code, failure.params);
+  const why = runErrorText(t, failure.code, failure.params, locale, computer);
   return why ? t("channel.runFailed", { agent, reason: lowerFirst(why.replace(/\.$/, ""), locale) }) : null;
 }
 

@@ -128,8 +128,9 @@ export interface ApprovalView {
   /**
    * What the action returned once it ran (raw tool output, short). `notRunAfter`: it didn't run, because the request
    * asked before it on its card (that id) was refused or expired after it was approved (`approval-order.ts`).
+   * `notRunReason`: the chat sources changed before the run could resume.
    */
-  result: { ok: boolean; text: string; notRunAfter?: string } | null;
+  result: { ok: boolean; text: string; notRunAfter?: string; notRunReason?: "chat_sources_unavailable" } | null;
   /** The connector the action goes through (`github`), and its account (`acme`); null for built-in tools. */
   connector: string | null;
   connectorAccount: string | null;
@@ -196,9 +197,10 @@ export function approvalOriginOf(value: Approval["origin"]): ApprovalOrigin | nu
 export const APPROVAL_REASON_MAX = 1000;
 
 const resultOf = (a: Approval): ApprovalView["result"] => {
-  const r = a.result as { content?: unknown; isError?: unknown; notRunAfter?: unknown } | null;
+  const r = a.result as { content?: unknown; isError?: unknown; notRunAfter?: unknown; notRunReason?: unknown } | null;
   if (!r) return null;
   const text = typeof r.content === "string" ? r.content.slice(0, 600) : "";
+  if (r.notRunReason === "chat_sources_unavailable") return { ok: false, text, notRunReason: r.notRunReason };
   return typeof r.notRunAfter === "string"
     ? { ok: false, text, notRunAfter: r.notRunAfter }
     : { ok: r.isError !== true, text };

@@ -46,6 +46,8 @@ export const outbox = pgTable(
     /** Handler name, e.g. `message.posted` or `agent_run.execute`. */
     kind: text().notNull(),
     payload: jsonb().$type<Record<string, unknown>>().notNull(),
+    /** Provenance at enqueue time, retained after payload and source cleanup. Null on legacy jobs. */
+    operatorPrivate: boolean(),
     status: outboxStatusEnum().notNull().default("pending"),
     attempts: integer().notNull().default(0),
     maxAttempts: integer().notNull().default(8),
@@ -480,6 +482,13 @@ export const usageRecords = pgTable(
     /** Model that actually answered (may differ from the requested one after a server-side fallback). */
     model: text().notNull(),
     requestedModel: text().notNull(),
+    /** Vercel's observed upstream and its own billing figures, separate from local budget spend (ADR 0285). */
+    gatewayUsage: jsonb().$type<{
+      finalProvider?: string;
+      costNanoUsd?: number;
+      marketCostNanoUsd?: number;
+      isByok?: boolean;
+    }>(),
     inputTokens: integer().notNull(),
     outputTokens: integer().notNull(),
     cacheReadTokens: integer().notNull().default(0),

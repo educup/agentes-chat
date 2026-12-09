@@ -4487,6 +4487,7 @@ registerDocumentBuilder("file", async (db, orgId, id) => {
     kind: "file",
     sourceId: a.id,
     channelIds: a.share === "everyone" ? [] : [a.channelId ?? a.id],
+    threadRootId: a.threadId,
     title: a.title,
     body: a.excerpt,
     createdAt: a.createdAt,
