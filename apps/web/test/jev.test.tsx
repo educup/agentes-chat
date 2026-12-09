@@ -162,6 +162,14 @@ describe("Jev's key in Configurações › IA e uso", () => {
     expect(section().textContent).toContain(note);
   });
 
+  test("an endpoint without a usable model gets a tool test message even when the router is off", async () => {
+    await open({ aiStatus: { ...routed("off"), reflection: false, reflectionReason: "endpoint" } });
+    const section = screen().getByRole("region", { name: "Quem escolhe os agentes" });
+    expect(section.textContent).toContain(
+      "As tarefas em segundo plano estão pausadas. Teste um modelo que use ferramentas no seu endpoint.",
+    );
+  });
+
   test("its state sits on its name's first line, however many lines its name and line take", async () => {
     await open({ aiStatus: routed("rules"), jev: OFF });
     const head = card().querySelector(".jev__head") as HTMLElement;

@@ -73,3 +73,14 @@ export const RemoveKey: StoryObj = screen(PATH, {
     await body().findByRole("dialog", { name: "Remove the Jev key?" }, { timeout: 5000 });
   },
 });
+
+export const EndpointUnavailable: StoryObj = screen(`/org/${ORG_ID}/settings/usage#sec-routing`, {
+  state: (s: FakeState) => {
+    s.aiStatus = { any: true, apiKey: true, agents: [], reflection: false, reflectionReason: "endpoint" };
+    return s;
+  },
+  play: async () => {
+    const routing = await body().findByRole("region", { name: "Who picks the agents" });
+    await within(routing).findByText("Background tasks are paused. Test a model that can use tools on your endpoint.");
+  },
+});
