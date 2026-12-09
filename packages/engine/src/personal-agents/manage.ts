@@ -267,7 +267,7 @@ export const seesPersonalAgentInFull = (
  * draws it as one it may not talk to.
  */
 export function personalAgentStub(
-  a: Pick<AgentRow, "id" | "name" | "handle" | "ownerUserId" | "appearance">,
+  a: Pick<AgentRow, "id" | "name" | "handle" | "ownerUserId" | "appearance" | "cededHandles">,
   ownerName: string | null,
   previousHandles: string[],
 ) {
@@ -276,6 +276,7 @@ export function personalAgentStub(
     name: a.name,
     handle: a.handle,
     previousHandles,
+    cededHandles: a.cededHandles,
     scope: "personal" as const,
     ownerUserId: a.ownerUserId,
     ownerName,

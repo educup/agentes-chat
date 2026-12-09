@@ -92,6 +92,7 @@ import {
   publicHttpsFetch,
   queueEmbeddingBackfill,
   relayCredentials,
+  removePersonalActionDocuments,
   resolveHostDns,
   retireHostTokens,
   retireMillionSendMailboxes,
@@ -529,6 +530,10 @@ async function boot(
   }
   // Off the boot path, in the process that does the database's sweeps (`BootTask`).
   const bootTasks: BootTask[] = [
+    {
+      name: "personal-action-documents",
+      run: () => removePersonalActionDocuments({ db: database.db, search: adapters.search }),
+    },
     // MillionSend is called once per mailbox left from the withdrawn path (ADR 0102); a delete that failed goes again.
     {
       name: "millionsend-mailboxes",

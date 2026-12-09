@@ -40,7 +40,7 @@ import {
 import { hostAt } from "./hosts/reach";
 import { parseReceivePackRequest, pkt, type RefCommand, readPack, walkToOld, ZERO_OID } from "./pack";
 import { personAccountOfPush } from "./person-account";
-import { agentRepositoryList } from "./repos";
+import { agentBranchNamespace, agentRepositoryList } from "./repos";
 
 const { machines, agents, connectorConnections } = schema;
 
@@ -231,7 +231,7 @@ export async function readBody(req: Request, max: number) {
  * - The computer authenticates with our short-lived per-computer credential.
  * - Policy is checked here, the same on every git host (ADR 0227; the host is the connection's): the agent's
  *   `git.read` / `git.write` grants on that connection (and repo list, when set); pushes to
- *   `agentes/{handle}/*`, or to another existing branch a person approved
+ *   its own namespace under `agentes/` or to another existing branch a person approved
  *   (`request_branch_push`) that its host says isn't the default or protected;
  *   fast-forward only, no tags or deletes; size limits and at most 100 refs.
  * - The request goes to the host with the org's token added here (on GitHub, a GitHub App
@@ -297,6 +297,7 @@ async function proxyGit(
       id: agents.id,
       handle: agents.handle,
       previousHandles: agents.previousHandles,
+      scope: agents.scope,
       archivedAt: agents.archivedAt,
       machineId: agents.machineId,
       builtin: agents.builtin,
@@ -451,8 +452,10 @@ async function proxyGit(
   const told = new Set<string>();
   /** Someone else's branches by ref: pushed with a grant, or named once to the agent. */
   const others = new Map<string, string>();
+  const namespace = agentBranchNamespace(agent);
+  const aliases = agent.scope === "workspace" ? agent.previousHandles : [];
   for (const cmd of request.commands) {
-    const verdict = refRule(cmd, agent.handle, agent.previousHandles, host.id);
+    const verdict = refRule(cmd, namespace, aliases, host.id);
     if ("refused" in verdict) {
       reasons.set(cmd.ref, verdict.refused);
       told.add(verdict.kind === "delete" && host.deleteBranch ? onHost(DELETE_BRANCHES_POINTER) : verdict.refused);
@@ -481,7 +484,7 @@ async function proxyGit(
       ungranted.push(branch);
     }
   }
-  if (ungranted.length > 0) told.add(onHost(otherBranchPointer(ungranted, agent.handle)));
+  if (ungranted.length > 0) told.add(onHost(otherBranchPointer(ungranted, namespace)));
   // A granted branch may have become the default or protected since: its host says so now, and no answer refuses.
   if (reasons.size === 0 && granted.size > 0) {
     const facts = await host.branchFacts(at, bearer, parsed.path, [
@@ -503,7 +506,7 @@ async function proxyGit(
               ]
             : [
                 block === "default" ? "the default branch" : "protected",
-                `${branch} is ${block === "default" ? "the default branch" : "protected"}: push to agentes/${agent.handle}/<topic> and open a ${host.request}; merging is a separate step`,
+                `${branch} is ${block === "default" ? "the default branch" : "protected"}: push to agentes/${namespace}/<topic> and open a ${host.request}; merging is a separate step`,
               ];
       reasons.set(ref, short);
       told.add(long);

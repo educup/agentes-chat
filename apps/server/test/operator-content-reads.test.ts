@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { type Database, eq, schema, sql } from "@agenteschat/db";
-import { addRunStep, markThreadConfidential } from "@agenteschat/engine";
+import { addRunStep, insertMessage, markThreadConfidential, openDm } from "@agenteschat/engine";
 import { createLogger } from "../src/logger";
 import { createOperatorApp } from "../src/operator/app";
 import { browser, createTestServer, seedOrg, signUp, type TestServer } from "./harness";
@@ -147,6 +147,71 @@ beforeAll(async () => {
   await dmStep("tool_result", { toolUseId: "d1", name: "read_conversation", content: "Ana: what two people said" });
   await dmStep("tool_result", { toolUseId: "d2", name: "search_context", content: "what two people said" });
   await dmStep("tool_result", { toolUseId: "d3", name: "web_search", content: "a page of the web" });
+});
+
+test("operator lists, review and reveal keep personal run details and DMs private", async () => {
+  const [agent] = await db
+    .insert(schema.agents)
+    .values({
+      orgId: w.orgId,
+      name: "Personal",
+      handle: "personal-private",
+      model: "claude-sonnet-5-5",
+      scope: "personal",
+      ownerUserId: w.ownerId,
+      audienceMode: "owner",
+      consultable: false,
+      planForOthers: false,
+    })
+    .returning();
+  if (!agent) throw new Error("Expected a personal agent");
+  const dm = await openDm(db, w.ownerId, w.orgId, { agentId: agent.id });
+  const m = await insertMessage(db, {
+    orgId: w.orgId,
+    channelId: dm.id,
+    author: { type: "person", userId: w.ownerId },
+    body: "Private request",
+  });
+  const [run] = await db
+    .insert(schema.agentRuns)
+    .values({
+      orgId: w.orgId,
+      agentId: agent.id,
+      channelId: dm.id,
+      threadRootId: m.id,
+      triggerMessageId: m.id,
+      trigger: "mention",
+      hop: 1,
+      status: "done",
+    })
+    .returning();
+  if (!run) throw new Error("Expected a personal run");
+  await addRunStep(db, run, "tool_call", { toolUseId: "private", name: "command", input: { target: "private" } });
+  await db.insert(schema.approvalRules).values({ orgId: w.orgId, agentId: agent.id, tool: "command" });
+  const get = (path: string) =>
+    app.request(`/api/operator/v1${path}`, { headers: { authorization: `Bearer ${TOKEN}` } });
+  expect((await get(`/runs/${run.id}/trace`)).status).toBe(404);
+  expect((await get(`/review/run/${run.id}?reason=privacy&operator=ops`)).status).toBe(404);
+  expect((await get(`/messages/${m.id}/explain`)).status).toBe(404);
+  expect(await (await get(`/orgs/${w.orgId}/runs`)).text()).not.toContain(run.id);
+  expect((await post(`/runs/${run.id}/transcript`, {})).status).toBe(404);
+  expect((await post(`/conversations/${dm.id}/messages`, window())).status).toBe(404);
+  expect((await post(`/agents/${agent.id}/settings`, {})).status).toBe(404);
+  expect((await post(`/agents/${agent.id}/approval-rules`, {})).status).toBe(404);
+  expect(
+    (
+      await post("", {
+        kind: "run_step",
+        id: run.id,
+        seq: 1,
+        field: "input",
+        purpose: "trust_safety",
+        caseRef: undefined,
+      })
+    ).status,
+  ).toBe(404);
+  expect((await get(`/runs/${w.runId}/trace`)).status).toBe(200);
+  expect((await post(`/runs/${w.runId}/transcript`, {})).status).toBe(200);
 });
 
 afterAll(() => t.close());

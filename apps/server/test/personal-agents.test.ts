@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { mentionTarget } from "@agenteschat/client/lib/directory";
+import { eq, schema } from "@agenteschat/db";
+import { insertMessage } from "@agenteschat/engine";
 import { browser, createTestServer, seedOrg, signUp, type TestServer } from "./harness";
 
 let t: TestServer;
@@ -7,7 +10,7 @@ beforeEach(async () => {
 });
 afterEach(() => t.close());
 
-type Row = Record<string, unknown> & { id: string; handle: string };
+type Row = Record<string, unknown> & { id: string; handle: string; cededHandles?: string[] };
 
 /** The owner (an admin) with @dev, and two members who joined by invitation: Bruno and Carla. */
 async function workspace() {
@@ -94,4 +97,92 @@ test("two people's @dot live side by side; a third @dot of the same owner is ref
   const again = await w.bruno("/agents", { json: { name: "Dot", handle: "dot", scope: "personal" } });
   expect(again.status).toBe(409);
   expect(await again.json()).toMatchObject({ error: { code: "agent.handle_taken", params: { suggestion: "dot-2" } } });
+});
+
+test("the capable directory includes ceded handles for stored mentions", async () => {
+  const w = await workspace();
+  const dot = (await (
+    await w.bruno("/agents", { json: { name: "Dot", handle: "dot", scope: "personal" } })
+  ).json()) as Row;
+  const team = await w.owner("/agents", { json: { name: "Dot", handle: "dot", model: "claude-sonnet-5-5" } });
+  expect(team.status).toBe(201);
+  for (const viewer of [w.bruno, w.carla]) {
+    const entry = (await agentsOf(await viewer("/agents?personal=1"))).find((a) => a.id === dot.id);
+    expect(entry).toMatchObject({ handle: "dot-2", previousHandles: [], cededHandles: ["dot"] });
+    expect(mentionTarget({ mentionedAgentIds: [dot.id] }, "dot", () => entry)?.id).toBe(dot.id);
+    expect(mentionTarget({}, "dot", () => entry)).toBeNull();
+  }
+});
+
+test("personal activity counts and approval rules are owner-only", async () => {
+  const w = await workspace();
+  const made = await w.bruno("/agents", { json: { name: "Dot", handle: "dot", scope: "personal" } });
+  const dot = (await made.json()) as Row;
+  const [a] = await t.db.select().from(schema.agents).where(eq(schema.agents.id, dot.id));
+  if (!a?.ownerUserId) throw new Error("Expected the personal agent's owner");
+  const m = await insertMessage(t.db, {
+    orgId: w.orgId,
+    channelId: w.channelId,
+    author: { type: "person", userId: a.ownerUserId },
+    body: "Private work",
+  });
+  const [run] = await t.db
+    .insert(schema.agentRuns)
+    .values({
+      orgId: w.orgId,
+      agentId: dot.id,
+      channelId: w.channelId,
+      threadRootId: m.id,
+      triggerMessageId: m.id,
+      trigger: "mention",
+      hop: 1,
+      status: "failed",
+    })
+    .returning();
+  if (!run) throw new Error("Expected a personal run");
+  await t.db.insert(schema.approvals).values({
+    orgId: w.orgId,
+    agentId: dot.id,
+    runId: run.id,
+    channelId: w.channelId,
+    threadRootId: m.id,
+    ownerUserId: a.ownerUserId,
+    toolUseId: "private",
+    tool: "command",
+    scope: "command",
+    params: {},
+    actionHash: "private",
+    title: "Private command",
+    expiresAt: new Date(Date.now() + 60_000),
+  });
+  const [rule] = await t.db
+    .insert(schema.approvalRules)
+    .values({
+      orgId: w.orgId,
+      agentId: dot.id,
+      tool: "command",
+      action: "private",
+      createdByUserId: a.ownerUserId,
+    })
+    .returning();
+  if (!rule) throw new Error("Expected a personal rule");
+
+  const path = `/agents/${dot.id}`;
+  const activity = (res: Response) => res.json() as Promise<Record<string, unknown>>;
+  const mine = await activity(await w.bruno(path));
+  expect(mine).toMatchObject({ runsThisMonth: 1, failuresThisMonth: 1, pendingApprovals: 1 });
+  expect((mine.runsByDay as unknown[]).length).toBe(1);
+  expect(await activity(await w.owner(path))).toMatchObject({
+    runsThisMonth: 0,
+    failuresThisMonth: 0,
+    runsByDay: [],
+    pendingApprovals: 0,
+    lastActivityAt: run.createdAt.toISOString(),
+  });
+  expect((await w.carla(path)).status).toBe(404);
+  const rules = `${path}/approval-rules`;
+  expect((await w.owner(rules)).status).toBe(404);
+  expect((await w.owner(`${rules}/${rule.id}`, { method: "DELETE" })).status).toBe(404);
+  expect(await activity(await w.bruno(rules))).toMatchObject({ rules: [{ id: rule.id }] });
+  expect((await w.bruno(`${rules}/${rule.id}`, { method: "DELETE" })).ok).toBe(true);
 });

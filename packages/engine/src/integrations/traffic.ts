@@ -119,6 +119,21 @@ export async function postAsApp(deps: TrafficDeps, p: IntegrationPrincipal, inpu
   if (!p.channels.get(input.channelId)?.canPost) {
     throw new ForbiddenError("This app can't post in that channel", "integration.channel_post");
   }
+  if (input.threadId) {
+    const [root] = await deps.db
+      .select({ id: messages.id })
+      .from(messages)
+      .where(
+        and(
+          eq(messages.orgId, p.orgId),
+          eq(messages.channelId, input.channelId),
+          eq(messages.id, input.threadId),
+          isNull(messages.threadId),
+          readable,
+        ),
+      );
+    if (!root) throw new NotFoundError("Message not found");
+  }
   const text = input.text.replace(HIDDEN_TEXT, "").trim();
   if (!text) throw new ValidationError("The message is empty", "message.empty");
   if (text.length > INTEGRATION_LIMITS.text) {
