@@ -11,6 +11,7 @@ import {
   registerPushDevice,
   setPersonLimits,
 } from "@agenteschat/engine";
+import { pairMachine } from "../../../packages/engine/test/machine-fixtures";
 import { provePrivacy } from "../../../packages/engine/test/personal-privacy";
 import { browser, createTestServer, joinByInvitation, seedOrg, signUp, type TestServer } from "./harness";
 
@@ -392,6 +393,74 @@ privacy("person usage reports disclose only workspace-funded personal totals to 
   expect(exported).toContain(",0,420,0.1230,0.0000,");
   expect(exported).not.toContain(privateName);
   compare(owner, exported, '"tokens":9420');
+});
+
+privacy("account and agent views hide personal quota readings across computers", async (compare) => {
+  const w = await workspace("admin");
+  const made = await w.bruno("/agents", { json: { name: "Private plan", handle: "private-plan", scope: "personal" } });
+  expect(made.status).toBe(201);
+  const { id } = (await made.json()) as Row;
+  const [agent] = await t.db.select().from(schema.agents).where(eq(schema.agents.id, id));
+  const payer = agent?.ownerUserId;
+  if (!payer) throw new Error("Missing plan owner");
+  const pair = (name: string) => pairMachine({ db: t.db }, payer, w.orgId, { name, exec: true, protocol: 50 });
+  const primary = await pair("Primary laptop");
+  const second = await pair("Other laptop");
+  const resetsAt = "2061-07-16T13:12:11.000Z";
+  const quota = {
+    limited: true,
+    windows: [{ kind: "seven_day" as const, usedPercent: 92, resetsAt }],
+    source: "turn" as const,
+    at: new Date().toISOString(),
+  };
+  const account = (machineId: string, label: string) => ({
+    id: crypto.randomUUID(),
+    orgId: w.orgId,
+    machineId,
+    label,
+    kind: "claude_code",
+    createdBy: payer,
+    email: "plan@example.com",
+    usage: quota,
+  });
+  const original = account(primary.machineId, "Primary login");
+  const alternate = account(second.machineId, "Second login");
+  await t.db.insert(schema.machineAccounts).values([original, alternate]);
+  await t.db
+    .update(schema.machines)
+    .set({ executors: { ownUsage: { claude_code: quota } } })
+    .where(eq(schema.machines.id, second.machineId));
+  const usePlan = (agentId: string, login: typeof original) =>
+    t.db
+      .update(schema.agents)
+      .set({
+        brain: login.kind,
+        brainAccountId: login.id,
+        machineId: login.machineId,
+      })
+      .where(eq(schema.agents.id, agentId));
+  await usePlan(id, original);
+  await usePlan(w.agentId, alternate);
+
+  for (const path of [
+    `/machines/${second.machineId}/accounts`,
+    "/ai-accounts",
+    "/ai-accounts/order",
+    "/agents",
+    `/agents/${w.agentId}/brain`,
+  ]) {
+    const own = await w.bruno(path);
+    const admin = await w.owner(path);
+    expect(own.status).toBe(200);
+    expect(admin.status).toBe(200);
+    const mine = await own.json();
+    const other = await admin.json();
+    if (path === `/agents/${w.agentId}/brain`) {
+      expect(mine.ownUsage.claude_code).toMatchObject(quota);
+      expect(other.ownUsage).toEqual({});
+    }
+    compare(mine, other, resetsAt);
+  }
 });
 
 test("public billing probes return the whole UTC day while the person's own view stays precise", async () => {

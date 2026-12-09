@@ -5,7 +5,7 @@ import {
   type PlanWindow,
   type PlanWindowKind,
 } from "@agenteschat/adapters";
-import { and, type Database, eq, gte, inArray, isNull, lt, or, rowsOf, type SQL, schema, sql } from "@agenteschat/db";
+import { and, type Database, eq, gte, inArray, isNull, lt, or, type SQL, schema, sql } from "@agenteschat/db";
 import { catalogModelOf, nanoUsdToUsd, summedCostNanoUsd } from "@agenteschat/providers";
 import { modelLimitOf } from "@agenteschat/providers/plans";
 import { agentIdsWithDetails, canTalkTo, personalActivityVisibleSql, speakerFor } from "./audience";
@@ -13,6 +13,7 @@ import { sha256 } from "./crypto";
 import { NotFoundError } from "./errors";
 import { isDefaultAccountLabel, LISTED_ACCOUNT_STATUSES, type PlanServes, servesOf } from "./machine-accounts";
 import { requirePermission } from "./organizations";
+import { canReadPlanQuota, loadPrivatePlanQuotas, type PrivatePlanQuotas } from "./personal-agents/plan-quotas";
 import {
   agentBudgetsThisMonth,
   billingMonth,
@@ -377,13 +378,7 @@ interface FoundAccount {
   info: PlanAccountInfo;
   usage: PlanUsage | null;
   payerId: string | null;
-  quotaIdentity: string | null;
-}
-
-/** A provider login can spend the same quota across machines and provider-organization seats. */
-function quotaIdentity(kind: string, email: string | null, keyProvider: string | null) {
-  const login = email?.trim().toLowerCase();
-  return login && !keyProvider ? JSON.stringify([kind, login]) : null;
+  loginEmail?: string | null;
 }
 
 /** An account by its key, as the viewer (null: nobody) may see it, with its last windows; null once it is gone. */
@@ -412,7 +407,6 @@ function accountOf(ctx: Context, key: string, viewerId: string | null): FoundAcc
       },
       usage: machine.own[kind] ?? null,
       payerId: machine.pairer,
-      quotaIdentity: null,
     };
   }
   const found = ref ? ctx.accounts.get(ref) : undefined;
@@ -444,7 +438,7 @@ function accountOf(ctx: Context, key: string, viewerId: string | null): FoundAcc
     },
     usage: row.usage ?? null,
     payerId: row.createdBy,
-    quotaIdentity: quotaIdentity(row.kind, row.email, row.provider),
+    loginEmail: row.email,
   };
 }
 
@@ -597,55 +591,10 @@ async function talkableBy(db: Database, orgId: string, ctx: Context, viewer: str
   };
 }
 
-/** Computer plan usage belongs to its payer, even when the login serves the whole workspace. */
-async function privatePlanQuotas(db: Database, orgId: string) {
-  const rows = rowsOf<{
-    machine_id: string | null;
-    account_id: string | null;
-    kind: string;
-    payer_id: string | null;
-    email: string | null;
-    key_provider: string | null;
-  }>(
-    await db.execute(sql`with personal_plans as (
-      select u.machine_id, u.brain_account_id as account_id, u.provider as kind,
-        coalesce(u.person_id, a.owner_user_id) as person_id
-      from ${usageRecords} u join ${agents} a on a.org_id = u.org_id and a.id = u.agent_id
-      where u.org_id = ${orgId}::uuid and a.scope = 'personal' and u.billed_to = 'plan'
-      union
-      select machine_id, brain_account_id, brain, owner_user_id
-      from ${agents} where org_id = ${orgId}::uuid and scope = 'personal'
-    )
-    select distinct p.machine_id, p.account_id, p.kind,
-      coalesce(a.created_by, case when p.account_id is null then m.paired_by_user_id end, p.person_id) as payer_id,
-      a.email, a.provider as key_provider
-    from personal_plans p
-    left join ${machineAccounts} a on a.org_id = ${orgId}::uuid and a.machine_id = p.machine_id and a.id = p.account_id
-    left join ${machines} m on m.org_id = ${orgId}::uuid and m.id = p.machine_id`),
-  );
-  return rows
-    .filter((row) => isAccountKind(row.kind))
-    .map((row) => ({
-      key: row.machine_id ? sourceKeyOf(row.machine_id, row.kind, row.account_id) : null,
-      kind: row.kind,
-      payerId: row.payer_id,
-      identity: quotaIdentity(row.kind, row.email, row.key_provider),
-    }));
-}
-
-function hidesPersonalQuota(
-  account: FoundAccount,
-  viewerId: string | null,
-  personalPlans: Awaited<ReturnType<typeof privatePlanQuotas>>,
-) {
-  return personalPlans.some((source) => {
-    if (account.info.mine && viewerId === source.payerId) return false;
-    if (account.info.key === source.key || (source.identity && source.identity === account.quotaIdentity)) return true;
-    if (source.identity && account.quotaIdentity) return false;
-    // A private login with no reliable quota identity may be any of this payer's logins.
-    if (source.payerId) return source.payerId === account.payerId;
-    return account.info.kind === source.kind;
-  });
+function visibleAccountQuota(account: FoundAccount, viewerId: string | null, personal: PrivatePlanQuotas) {
+  return canReadPlanQuota(personal, { ...account.info, payerId: account.payerId, email: account.loginEmail }, viewerId)
+    ? account
+    : { ...account, usage: null };
 }
 
 function accountUsage(
@@ -656,11 +605,9 @@ function accountUsage(
   hourly: UsageRow[],
   now: Date,
   mayTalk: (agentId: string) => boolean,
-  hideQuota: boolean,
 ): PlanAccountUsage {
   const rows = month.filter((r) => r.key === info.key && ctx.agents.has(r.agentId));
   hourly = hourly.filter((r) => r.key === info.key && ctx.agents.has(r.agentId));
-  if (hideQuota) usage = null;
   const tokens = new Map<string, number>();
   for (const r of rows) tokens.set(r.agentId, (tokens.get(r.agentId) ?? 0) + tokensOf(r));
   const usingNow = [...ctx.agents.keys()].filter((id) => currentKey(ctx, id) === info.key);
@@ -748,7 +695,7 @@ export async function orgPlanUsage(
     readUsage(db, orgId, since, audience, { until: period.until }),
     agentBudgetsThisMonth(db, orgId, now),
     orgBillingTotals(db, orgId, period),
-    privatePlanQuotas(db, orgId),
+    loadPrivatePlanQuotas(db, orgId),
   ]);
   const keys = new Set<string>();
   for (const { row } of ctx.accounts.values()) keys.add(sourceKeyOf(row.machineId, row.kind, row.id));
@@ -757,7 +704,10 @@ export async function orgPlanUsage(
     const key = currentKey(ctx, id);
     if (key) keys.add(key);
   }
-  const found = [...keys].flatMap((k) => accountOf(ctx, k, userId) ?? []);
+  const found = [...keys].flatMap((key) => {
+    const account = accountOf(ctx, key, userId);
+    return account ? [visibleAccountQuota(account, userId, privatePlans)] : [];
+  });
   const [hourly, mayTalk] = await Promise.all([
     hourlySince(
       db,
@@ -769,7 +719,7 @@ export async function orgPlanUsage(
     talkableBy(db, orgId, ctx, userId),
   ]);
   const accounts = found
-    .map((a) => accountUsage(ctx, a, money, month, hourly, now, mayTalk, hidesPersonalQuota(a, userId, privatePlans)))
+    .map((a) => accountUsage(ctx, a, money, month, hourly, now, mayTalk))
     .sort(
       (a, b) =>
         a.machineName.localeCompare(b.machineName) ||
@@ -942,22 +892,14 @@ export async function agentUsageFor(
   const found = curKey ? accountOf(ctx, curKey, viewer) : null;
   let current: PlanAccountUsage | null = null;
   if (found) {
-    const [month, hourly, mayTalk, privatePlans] = await Promise.all([
+    const [month, mayTalk, privatePlans] = await Promise.all([
       readUsage(db, orgId, since, audience, { planOnly: true }),
-      hourlySince(db, orgId, [found.usage], now, audience),
       talkableBy(db, orgId, ctx, viewer),
-      privatePlanQuotas(db, orgId),
+      loadPrivatePlanQuotas(db, orgId),
     ]);
-    current = accountUsage(
-      ctx,
-      found,
-      money,
-      month,
-      hourly,
-      now,
-      mayTalk,
-      hidesPersonalQuota(found, viewer, privatePlans),
-    );
+    const shown = visibleAccountQuota(found, viewer, privatePlans);
+    const hourly = await hourlySince(db, orgId, [shown.usage], now, audience);
+    current = accountUsage(ctx, shown, money, month, hourly, now, mayTalk);
   }
   const view: AgentPlanUsageView = {
     month: since.toISOString().slice(0, 7),
