@@ -1,5 +1,15 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DEFAULT_AGENT_UID_RANGE, pairedConfig, runnerHome, updateConfig } from "./config";
@@ -177,7 +187,12 @@ export interface ServiceDefinition {
   resources?: string[];
 }
 
-/** The systemd unit of a service. `KillMode=process` keeps its children, which are in the unit's cgroup. */
+/**
+ * The systemd unit of a service. `KillMode=process` keeps its children, which are in the unit's cgroup. With them
+ * comes `OOMPolicy=continue`: when the kernel kills one child at the unit's memory limit (a command an agent ran),
+ * the default `stop` would stop the whole unit, the runner exits 0 on that SIGTERM, and `RestartPreventExitStatus=0`
+ * keeps it down: the computer stays offline until someone starts it by hand.
+ */
 export function systemdUnitText(d: ServiceDefinition, wantedBy: string): string {
   // Plain words (a command, a URL, a path) as they are; anything else quoted.
   const args = d.args.map((a) => (/^[\w./:-]+$/.test(a) ? a : systemdQuote(a)));
@@ -193,7 +208,7 @@ export function systemdUnitText(d: ServiceDefinition, wantedBy: string): string 
     "Restart=always",
     "RestartSec=5",
     `RestartPreventExitStatus=${d.finalExits.join(" ")}`,
-    ...(d.keepChildren ? ["KillMode=process"] : []),
+    ...(d.keepChildren ? ["KillMode=process", "OOMPolicy=continue"] : []),
     ...(d.resources ?? []),
     "",
     "[Install]",
@@ -405,6 +420,47 @@ export function startUserUnit(unit: string, text: string, io: { print: (line: st
     }
   }
   return true;
+}
+
+/**
+ * A pre-upgrade user runner installs the unit with its own bundle after replacing that bundle on disk.
+ * The newly started runner fixes that unit in place before connecting, retaining its other settings and drop-ins.
+ */
+export function migrateUserServiceOomPolicy(io: {
+  manager?: string;
+  home?: string;
+  platform?: NodeJS.Platform;
+  print: (line: string) => void;
+  run?: RunCommand;
+}) {
+  if ((io.platform ?? process.platform) !== "linux" || io.manager !== "systemd") return;
+  const file = systemdUnitPath(io.home);
+  try {
+    if (!existsSync(file)) return;
+    const stat = lstatSync(file);
+    if (!stat.isFile()) return;
+    const before = readFileSync(file, "utf8");
+    if (!/^Environment="AGENTES_RUNNER_SERVICE=systemd"$/m.test(before) || /^\s*OOMPolicy\s*=/m.test(before)) return;
+    const after = before.replace(/^KillMode=process$/m, "KillMode=process\nOOMPolicy=continue");
+    if (after === before) return;
+    const tmp = `${file}.${process.pid}.tmp`;
+    const replace = (text: string) => {
+      writeFileSync(tmp, text, { flag: "wx", mode: stat.mode & 0o777 });
+      try {
+        renameSync(tmp, file);
+      } finally {
+        rmSync(tmp, { force: true });
+      }
+    };
+    replace(after);
+    const reload = (io.run ?? runSync)("systemctl", ["--user", "daemon-reload"]);
+    if (reload.code !== 0) {
+      replace(before);
+      io.print(`Unable to reload the runner's user unit: ${reload.output}`);
+    }
+  } catch (error) {
+    io.print(`Unable to update the runner's user unit: ${error instanceof Error ? error.message : String(error)}`);
+  }
 }
 
 /** Writes the launchd agent (`launchdPlistPath`) and loads it again. Says what failed and returns false. */
