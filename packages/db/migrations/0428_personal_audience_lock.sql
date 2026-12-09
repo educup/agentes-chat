@@ -217,11 +217,38 @@ $$;--> statement-breakpoint
 CREATE OR REPLACE FUNCTION personal_audience_both(a text[], b text[]) RETURNS text[] LANGUAGE sql IMMUTABLE AS $$
   select case when a is null then b when b is null then a else array(select k from unnest(a) k where k = any(b)) end
 $$;--> statement-breakpoint
--- ADR 0283 §5: the chokepoint, verified per write. A message written or edited with words held to an audience (its own
--- `messages.audience`, the audience its run kept, or the run a statement names as editing it: `agentes.editing_run`),
--- a file version and a live document's change a held run writes: under the shared audience lock, every person who
--- reads where it goes must be in that audience, or the write fails (`personal_agent.audience_changed`). An agents' DM
--- has no person reading it. A deleted message, and an update that changes none of its words or its place, pass.
+-- ADR 0283 §5: free text a held message's meta carries (a notice's words, a card's text): every string with a space in it
+-- blanked, ids, kinds and codes kept, so what reads the row by default keeps its structure and none of its words.
+CREATE OR REPLACE FUNCTION held_meta_redacted(m jsonb) RETURNS jsonb LANGUAGE plpgsql IMMUTABLE AS $$
+DECLARE
+  out jsonb;
+  k text;
+  v jsonb;
+BEGIN
+  IF m IS NULL THEN RETURN NULL; END IF;
+  CASE jsonb_typeof(m)
+    WHEN 'object' THEN
+      out := '{}'::jsonb;
+      FOR k, v IN SELECT * FROM jsonb_each(m) LOOP
+        out := out || jsonb_build_object(k, held_meta_redacted(v));
+      END LOOP;
+      RETURN out;
+    WHEN 'array' THEN
+      RETURN coalesce((SELECT jsonb_agg(held_meta_redacted(e)) FROM jsonb_array_elements(m) e), '[]'::jsonb);
+    WHEN 'string' THEN
+      RETURN CASE WHEN (m #>> '{}') ~ '\s' THEN '""'::jsonb ELSE m END;
+    ELSE
+      RETURN m;
+  END CASE;
+END $$;--> statement-breakpoint
+-- ADR 0283 §5: the chokepoint, verified per write, and the default-deny store. A message written or edited with words
+-- held to an audience (its own `messages.audience`, the audience its run kept, or the run a statement names as editing
+-- it: `agentes.editing_run`), a file version and a live document's change a held run writes: under the shared audience
+-- lock, every person who reads where it goes must be in that audience, or the write fails
+-- (`personal_agent.audience_changed`). An agents' DM has no person reading it. A held message then keeps its effective
+-- audience (the bound: never null, never wider) and none of its words: its body and meta go to `message_held_text`, its
+-- row keeps an empty body and its meta with free text blanked (`held_meta_redacted`), so only the readers that ask
+-- for held words get them. A deleted message, and an update that changes none of its words or its place, pass.
 CREATE OR REPLACE FUNCTION personal_audience_gate() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   bound text[];
@@ -229,6 +256,10 @@ DECLARE
   writer uuid;
   outsider text;
   is_file boolean := TG_TABLE_NAME IN ('artifact_versions', 'live_doc_updates');
+  kept message_held_text;
+  full_body text;
+  full_meta jsonb;
+  k text;
 BEGIN
   -- `messages` is partitioned: its rows arrive under their partition's name.
   IF NOT is_file THEN
@@ -250,26 +281,64 @@ BEGIN
   END IF;
   IF bound IS NULL THEN RETURN NEW; END IF;
   PERFORM pg_advisory_xact_lock_shared(hashtextextended('audience:' || NEW.org_id::text, 0));
-  IF NOT is_file THEN
-    IF EXISTS (SELECT 1 FROM channels c WHERE c.id = NEW.channel_id AND c.kind = 'dm' AND c.dm_key IS NOT NULL
-        AND position('u:' IN c.dm_key) = 0) THEN
-      RETURN NEW;
-    END IF;
-    SELECT r INTO outsider FROM personal_channel_readers(NEW.org_id, NEW.channel_id) r WHERE NOT (r = ANY(bound)) LIMIT 1;
-  ELSE
+  IF is_file THEN
     SELECT r INTO outsider FROM personal_file_readers(NEW.org_id, NEW.artifact_id) r WHERE NOT (r = ANY(bound)) LIMIT 1;
+    IF outsider IS NOT NULL THEN
+      RAISE EXCEPTION 'personal_agent.audience_changed' USING ERRCODE = 'P0001';
+    END IF;
+    RETURN NEW;
   END IF;
-  IF outsider IS NOT NULL THEN
-    RAISE EXCEPTION 'personal_agent.audience_changed' USING ERRCODE = 'P0001';
+  IF NOT EXISTS (SELECT 1 FROM channels c WHERE c.id = NEW.channel_id AND c.kind = 'dm' AND c.dm_key IS NOT NULL
+      AND position('u:' IN c.dm_key) = 0) THEN
+    SELECT r INTO outsider FROM personal_channel_readers(NEW.org_id, NEW.channel_id) r WHERE NOT (r = ANY(bound)) LIMIT 1;
+    IF outsider IS NOT NULL THEN
+      RAISE EXCEPTION 'personal_agent.audience_changed' USING ERRCODE = 'P0001';
+    END IF;
   END IF;
+  NEW.audience := bound;
+  -- Its words, out of band. An edit keeps what it didn't change: the body unless rewritten, each top-level meta key
+  -- unless set or removed.
+  SELECT * INTO kept FROM message_held_text WHERE message_id = NEW.id;
+  IF TG_OP = 'INSERT' THEN
+    full_body := NEW.body;
+    full_meta := coalesce(NEW.meta, '{}'::jsonb);
+  ELSE
+    full_body := CASE WHEN NEW.body IS DISTINCT FROM OLD.body AND NEW.body <> '' THEN NEW.body
+      ELSE coalesce(kept.body, OLD.body) END;
+    full_meta := coalesce(kept.meta, OLD.meta, '{}'::jsonb);
+    FOR k IN SELECT jsonb_object_keys(coalesce(OLD.meta, '{}'::jsonb))
+        UNION SELECT jsonb_object_keys(coalesce(NEW.meta, '{}'::jsonb)) LOOP
+      IF (NEW.meta -> k) IS DISTINCT FROM (OLD.meta -> k) THEN
+        full_meta := CASE WHEN NEW.meta ? k THEN full_meta || jsonb_build_object(k, NEW.meta -> k) ELSE full_meta - k END;
+      END IF;
+    END LOOP;
+  END IF;
+  INSERT INTO message_held_text (message_id, org_id, body, meta, updated_at)
+    VALUES (NEW.id, NEW.org_id, full_body, full_meta, now())
+    ON CONFLICT (message_id) DO UPDATE SET body = excluded.body, meta = excluded.meta, updated_at = excluded.updated_at;
+  NEW.body := '';
+  NEW.meta := held_meta_redacted(full_meta);
   RETURN NEW;
 END $$;--> statement-breakpoint
+-- Rows written before this migration with words held to an audience: their words move out of band too.
+INSERT INTO message_held_text (message_id, org_id, body, meta)
+  SELECT m.id, m.org_id, m.body, m.meta FROM messages m WHERE m.audience IS NOT NULL
+  ON CONFLICT (message_id) DO NOTHING;--> statement-breakpoint
+UPDATE messages SET body = '', meta = held_meta_redacted(meta) WHERE audience IS NOT NULL;--> statement-breakpoint
 CREATE TRIGGER messages_audience_gate BEFORE INSERT OR UPDATE OF channel_id, audience, body, meta ON messages
   FOR EACH ROW EXECUTE FUNCTION personal_audience_gate();--> statement-breakpoint
 CREATE TRIGGER artifact_versions_audience_gate BEFORE INSERT ON artifact_versions
   FOR EACH ROW EXECUTE FUNCTION personal_audience_gate();--> statement-breakpoint
 CREATE TRIGGER live_doc_updates_audience_gate BEFORE INSERT ON live_doc_updates
   FOR EACH ROW EXECUTE FUNCTION personal_audience_gate();--> statement-breakpoint
+-- A message gone for good takes its held words with it.
+CREATE OR REPLACE FUNCTION personal_held_text_drop() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  DELETE FROM message_held_text WHERE message_id = OLD.id;
+  RETURN OLD;
+END $$;--> statement-breakpoint
+CREATE TRIGGER messages_held_text_drop AFTER DELETE ON messages
+  FOR EACH ROW EXECUTE FUNCTION personal_held_text_drop();--> statement-breakpoint
 -- ADR 0283 §13: a run's provenance, what it absorbed from what it read. One shape (`jsonb`, the engine's `Provenance`):
 -- `audience`, the people its words may reach (narrowed: ∩). Every path that hands a run words goes through these
 -- functions, so a later property (another key here, with its own column and rule) is added in them alone:

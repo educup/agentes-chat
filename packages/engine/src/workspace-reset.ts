@@ -225,6 +225,7 @@ export const RESET_ERASES = [
   "mail_sends",
   "mail_watches",
   "message_client_ids",
+  "message_held_text",
   "message_pins",
   "message_reactions",
   "mission_decisions",

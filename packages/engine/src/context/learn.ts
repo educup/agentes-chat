@@ -270,8 +270,11 @@ export async function afterTurnDone(
 ) {
   try {
     const { db } = deps;
-    // Nothing is learned from a run of a confidential thread (ADR 0190): the job's model would read what it read.
+    // Nothing is learned from a run of a confidential thread (ADR 0190): the job's model would read what it read. Nor
+    // from a run held to an audience (ADR 0283 §13): what it learned would reach past it.
     if (isConfidentialRun(run.id)) return false;
+    const { storedAudience } = await import("../personal-agents/reach");
+    if (await storedAudience(db, run.orgId, run.id)) return false;
     const cfg = learnConfig(deps);
     const [calls, { ids: usedHowTos, counted }] = await Promise.all([runCalls(db, run), injectedHowTos(db, run)]);
     // Once per run, however many turns it ends: a run that took more messages is still one reuse.
@@ -502,6 +505,8 @@ export async function learnRun(
     .from(agentRuns)
     .where(and(eq(agentRuns.orgId, input.orgId), eq(agentRuns.id, input.runId)));
   if (!run) return { ...out, skipped: "missing" };
+  // A run held to an audience (ADR 0283 §13) teaches nothing others keep: refused here too, whenever it was queued.
+  if (run.personalAudience) return { ...out, skipped: "learning_off" };
   // Before the daily count: the run's last turn end finds the whole run, not just its first turn.
   if (run.status === "queued" || run.status === "running") return { ...out, skipped: "running" };
   const [busy] = await db

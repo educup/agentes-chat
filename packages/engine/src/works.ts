@@ -20,8 +20,9 @@ import { ownTyped } from "./message-origin";
 import { insertMessage, type Message, messageView, replyExcerpt } from "./messages";
 import { missionOfThread } from "./missions";
 import { enqueue } from "./outbox";
-import { heldMessageSql } from "./personal-agents/admit";
+import { heldMessageSql, runMessage } from "./personal-agents/admit";
 import { audienceFirst } from "./personal-agents/gate";
+import { publicReset } from "./personal-agents/plan-quotas";
 import { lineLocale } from "./requester";
 import { personCanPost } from "./routine-state";
 import { ACTIVE_RUN_STATUSES, passedOnTo } from "./run-inbox";
@@ -218,9 +219,9 @@ export async function workViews(db: Executor, orgId: string, ids: string[]): Pro
       error: agentRuns.error,
       waitingMachineId: agentRuns.waitingMachineId,
       code: sql<string | null>`${runState}->'waitingForBrain'->>'code'`,
-      until: sql<
-        string | null
-      >`coalesce(${runState}->'waitingForBrain'->>'resetsAt', ${runState}->'waitingForBrain'->>'until')`,
+      source: sql<string | null>`${runState}->'waitingForBrain'->>'source'`,
+      resetsAt: sql<string | null>`${runState}->'waitingForBrain'->>'resetsAt'`,
+      resetKey: sql<string | null>`${runState}->'waitingForBrain'->>'resetKey'`,
       createdAt: agentRuns.createdAt,
     })
     .from(agentRuns)
@@ -374,7 +375,14 @@ export async function workViews(db: Executor, orgId: string, ids: string[]): Pro
       issue: w.issueId && numbers.has(w.issueId) ? { id: w.issueId, number: numbers.get(w.issueId) as number } : null,
       resultMessageId: w.resultMessageId,
       queuePosition: state === "queued" ? Math.max(1, mine.findIndex((l) => l.id === w.id) + 1) : null,
-      pausedUntil: state === "paused" ? (run?.until ?? null) : null,
+      pausedUntil:
+        state === "paused" && run
+          ? await publicReset(db, orgId, {
+              source: run.code === "budget" || run.source === "budget" ? "budget" : "plan",
+              resetsAt: run.resetsAt,
+              resetKey: run.resetKey,
+            })
+          : null,
       canceledByUserId: stop?.userId ?? null,
       canceledByAgentId: stop?.agentId ?? null,
       errorCode: detail?.errorCode ?? (w.resultMessageId ? (reportCodes.get(w.resultMessageId) ?? null) : null),
@@ -1145,12 +1153,8 @@ export async function endWork(
   const { db } = deps;
   const ended = await db.transaction(async (tx) => {
     await audienceFirst(tx, run.id);
-    const [reply] = run.replyMessageId
-      ? await tx
-          .select({ id: messages.id, meta: messages.meta, body: messages.body, channelId: messages.channelId })
-          .from(messages)
-          .where(and(eq(messages.orgId, run.orgId), eq(messages.id, run.replyMessageId)))
-      : [];
+    // Its own report, with its words if they are held (ADR 0283 §13): a copy carries them, through the gate again.
+    const reply = run.replyMessageId ? await runMessage(tx, run.orgId, run.id, run.replyMessageId) : null;
     const posted = reply?.meta.workEnd as { id?: unknown; status?: unknown } | undefined;
     const report = posted?.id === run.workId ? reply : undefined;
     const status = report && runStatus === "done" && posted?.status === "failed" ? "failed" : runStatus;

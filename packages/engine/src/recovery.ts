@@ -12,6 +12,7 @@ import type { Judge } from "./judge";
 import { queueLiveActivityRun } from "./live-activity-queue";
 import { getMessage, insertMessage, messageView } from "./messages";
 import { enqueue, jobsOfRun } from "./outbox";
+import { runMessage } from "./personal-agents/admit";
 import { closeRoutineRun } from "./routine-ledger";
 import { releaseInbox, returnInFlight } from "./run-inbox";
 import { runState } from "./run-state";
@@ -241,7 +242,8 @@ async function resume(db: Database, run: AgentRun, at: SweepTime, ran: string[])
       const t = run.transcript as unknown as Transcript;
       const prev = t.interruptedTurn;
       const turn: Transcript["interruptedTurn"] = {
-        prompt: prev?.prompt ?? t.turnPrompt ?? (await getMessage(tx, run.orgId, run.triggerMessageId))?.body ?? "",
+        prompt:
+          prev?.prompt ?? t.turnPrompt ?? (await runMessage(tx, run.orgId, run.id, run.triggerMessageId))?.body ?? "",
         executed: [...new Set([...(prev?.executed ?? []), ...ran])],
         drops: prev?.drops ?? 0,
         ...(prev?.early ? { early: prev.early } : {}),

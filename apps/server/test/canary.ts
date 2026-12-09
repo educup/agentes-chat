@@ -45,8 +45,9 @@ export async function poison(db: Database, keep: Record<string, string[]>) {
   const columns = rowsOf<{ table: string; column: string; type: "text" | "array" | "json" }>(
     await db.execute(sql.raw(TEXT_COLUMNS)),
   );
-  // This discriminator has a database-enforced vocabulary, so it cannot carry a canary.
-  const constrained = new Set(["agents.scope"]);
+  // This discriminator has a database-enforced vocabulary, so it cannot carry a canary. Nor can an audience: the
+  // database checks every held message against the people it names (ADR 0283 §5, `personal_audience_gate`).
+  const constrained = new Set(["agents.scope", "messages.audience", "agent_runs.personal_audience"]);
   const kept = Object.entries(keep).flatMap(([table, names]) => names.map((name) => `${table}.${name}`));
   const paths = `array[${kept.map((k) => `'canary.${k}'`).join(", ")}]::text[]`;
   await db.execute(sql.raw("create sequence canary_n"));

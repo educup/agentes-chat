@@ -20,6 +20,7 @@ import { canTalkTo, speakerOf } from "../audience";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { resolveDashboardProposal, resolveWidgetNotices } from "../notification-producers";
 import { getMembership, type Membership, requireActiveMembership } from "../organizations";
+import { publicReset } from "../personal-agents/plan-quotas";
 import { closedRefusal, orgStanding } from "../standing";
 import {
   type AudienceMember,
@@ -406,7 +407,7 @@ export async function widgetViews(
         ? {
             code: run.code,
             source: run.source,
-            resetsAt: run.resetsAt,
+            resetsAt: run.source ? await publicReset(db, run.orgId, { ...run, source: run.source }) : run.resetsAt,
             scope: run.scope,
             model: run.model,
             since: run.since,

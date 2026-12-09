@@ -1,5 +1,6 @@
 import { type Executor, rowsOf, type SQL, schema, sql } from "@agenteschat/db";
 import { anchorsOfRun } from "./consultation-audience";
+import { heldWordsForRun } from "./held-text";
 import { absorbMessages, absorbRuns } from "./provenance";
 import { audienceOfAnchors } from "./reach";
 
@@ -61,9 +62,15 @@ export async function admitHeld(
   const held: { id: string; audience: string[] }[] = [];
   for (const s of sources) {
     const own = s.producerRunId && s.producerRunId === readerRunId;
+    // A message is held by the audience stored with it (its writer's bound at write time, `personal_audience_gate`),
+    // the rule `run_provenance_of` absorbs by; what a run produced otherwise, by the audience that run keeps.
     const audience = own
       ? null
-      : both(s.audience ? [...s.audience] : null, (s.producerRunId && kept.get(s.producerRunId)) || null);
+      : s.messageId
+        ? s.audience
+          ? [...s.audience]
+          : null
+        : both(s.audience ? [...s.audience] : null, (s.producerRunId && kept.get(s.producerRunId)) || null);
     if (audience) held.push({ id: s.id, audience });
     else admitted.add(s.id);
   }
@@ -88,7 +95,7 @@ export async function admitHeld(
     db,
     orgId,
     readerRunId,
-    read.flatMap((s) => (s.producerRunId ? [s.producerRunId] : [])),
+    read.flatMap((s) => (s.producerRunId && !s.messageId ? [s.producerRunId] : [])),
   );
   return admitted;
 }
@@ -155,8 +162,26 @@ export async function admitHeldItems(
         ).map((r) => r.id),
       )
     : new Set<string>();
-  // A source that isn't a message (an outcome, a file) carries no held words.
-  for (const i of named) if (i.sourceIds.every((s) => !known.has(s) || ok.has(s))) admitted.add(i.id);
+  // A source that names a run (a how-to learned from its steps) holds what that run held.
+  const others = sources.filter((s) => !known.has(s) && /^[0-9a-f-]{36}$/i.test(s));
+  const runIds = others.length
+    ? rowsOf<{ id: string }>(
+        await db.execute(sql`select r.id from ${schema.agentRuns} r where r.org_id = ${orgId}::uuid
+          and r.id = any(${`{${others.join(",")}}`}::uuid[])`),
+      ).map((r) => r.id)
+    : [];
+  const runsOk = runIds.length
+    ? await admitHeld(
+        db,
+        orgId,
+        readerRunId,
+        runIds.map((id) => ({ id, producerRunId: id })),
+      )
+    : new Set<string>();
+  const runSet = new Set(runIds);
+  // Any other source (an outcome, a file) carries no held words.
+  for (const i of named)
+    if (i.sourceIds.every((s) => (known.has(s) ? ok.has(s) : runSet.has(s) ? runsOk.has(s) : true))) admitted.add(i.id);
   const vague = items.filter(unverifiable);
   const channels = [...new Set(vague.flatMap((i) => i.channelIds))].filter((c) => /^[0-9a-f-]{36}$/i.test(c));
   const heldIn = channels.length
@@ -180,6 +205,8 @@ export const heldItemSql = (ci: string) =>
     left join agent_runs hi_r on hi_r.id = hi_m.agent_run_id
     where hi_m.org_id = ${ci}.org_id and hi_m.id = any(${ci}.source_ids)
       and (hi_m.audience is not null or hi_r.personal_audience is not null))
+  or exists (select 1 from agent_runs hi_s where hi_s.org_id = ${ci}.org_id and hi_s.id = any(${ci}.source_ids)
+      and hi_s.personal_audience is not null)
   or ((${ci}.kind = 'period_summary' or (${ci}.kind = 'thread_summary'
       and (cardinality(${ci}.source_ids) = 0 or cardinality(${ci}.source_ids) >= 200)))
     and exists (select 1 from messages hi_v where hi_v.org_id = ${ci}.org_id
@@ -191,3 +218,92 @@ export const heldItemSql = (ci: string) =>
  */
 export const heldMessageSql = (m: SQL) => sql`(${m}.audience is not null or exists (select 1 from agent_runs hm_r
     where hm_r.id = ${m}.agent_run_id and hm_r.personal_audience is not null))`;
+
+/** A message as a run reads it (`readAsRun`): the columns that decide whether its words are held, and for whom. */
+interface RunReadable {
+  id: string;
+  body: string;
+  meta: Record<string, unknown>;
+  audience?: readonly string[] | null;
+  agentRunId?: string | null;
+}
+
+/**
+ * These messages as run `runId` reads them (ADR 0283 §13), the one way a run gets held words: its own words, what was
+ * delivered to it (its trigger, its inbox: it absorbed them as they came), and what `admitHeld` admits (absorbing it)
+ * come with their words; any other held message keeps its empty body and blanked meta, or `withheld` stands in. In the
+ * reader's transaction.
+ */
+export async function readAsRun<T extends RunReadable>(
+  db: Executor,
+  orgId: string,
+  runId: string,
+  rows: T[],
+  options: { withheld?: (m: T) => T } = {},
+): Promise<T[]> {
+  const held = rows.filter((m) => m.audience);
+  if (held.length === 0) return rows;
+  const [run] = rowsOf<{ trigger: string; pending: string[]; after: string[] }>(
+    await db.execute(sql`select r.trigger_message_id as trigger, r.pending_message_ids as pending,
+        r.after_message_ids as after from ${schema.agentRuns} r where r.org_id = ${orgId}::uuid and r.id = ${runId}::uuid`),
+  );
+  const delivered = new Set([...(run ? [run.trigger, ...run.pending, ...run.after] : [])]);
+  const decide = held.filter((m) => m.agentRunId !== runId && !delivered.has(m.id));
+  const admitted = await admitHeld(
+    db,
+    orgId,
+    runId,
+    decide.map((m) => ({ id: m.id, messageId: m.id, audience: m.audience, producerRunId: m.agentRunId })),
+  );
+  const open = held.filter((m) => m.agentRunId === runId || delivered.has(m.id) || admitted.has(m.id)).map((m) => m.id);
+  const filled = await heldWordsForRun(db, orgId, rows, open);
+  const opened = new Set(open);
+  return filled.map((m) => (m.audience && !opened.has(m.id) && options.withheld ? options.withheld(m) : m));
+}
+
+/** One message by id as run `runId` reads it (`readAsRun`), or null. */
+export async function runMessage(db: Executor, orgId: string, runId: string, messageId: string) {
+  const { getMessage } = await import("../messages");
+  const m = await getMessage(db, orgId, messageId);
+  if (!m) return null;
+  const [read] = await readAsRun(db, orgId, runId, [m]);
+  return read ?? null;
+}
+
+/** `rows` with the held words of those `admitHeld` admitted (`admitted`) put back: the rest keep their empty body. */
+export const fillAdmitted = <T extends { id: string; body: string; meta: Record<string, unknown> | null }>(
+  db: Executor,
+  orgId: string,
+  admitted: ReadonlySet<string>,
+  rows: T[],
+) =>
+  heldWordsForRun(
+    db,
+    orgId,
+    rows,
+    rows.filter((r) => admitted.has(r.id)).map((r) => r.id),
+  );
+
+/**
+ * Whether run `readerRunId` may read file `artifactId` (ADR 0283 §13), the one door to a file's content for every agent,
+ * personal or shared: every run that produced it (a version, a live document's change, one a compaction folded) is a
+ * source of held words when it kept an audience, and the reader takes them in only where it fits them all, absorbing
+ * what they carry. A reader that keeps no audience gets no file any held run wrote.
+ */
+export async function admitFile(db: Executor, orgId: string, readerRunId: string | null, artifactId: string) {
+  const producers = rowsOf<{ run_id: string }>(
+    await db.execute(sql`select v.run_id from artifact_versions v where v.artifact_id = ${artifactId}::uuid
+        and v.run_id is not null
+      union select u.run_id from live_doc_updates u where u.artifact_id = ${artifactId}::uuid and u.run_id is not null
+      union select unnest(d.folded_run_ids) from live_docs d where d.artifact_id = ${artifactId}::uuid`),
+  ).map((r) => r.run_id);
+  const others = [...new Set(producers)].filter((id) => id !== readerRunId);
+  if (others.length === 0) return true;
+  const admitted = await admitHeld(
+    db,
+    orgId,
+    readerRunId,
+    others.map((id) => ({ id, producerRunId: id })),
+  );
+  return others.every((id) => admitted.has(id));
+}

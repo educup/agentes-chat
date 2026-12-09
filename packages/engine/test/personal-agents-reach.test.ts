@@ -19,6 +19,7 @@ import {
   indexSource,
   insertMessage,
   listIssues,
+  listMessages,
   markThreadConfidential,
   moveToSharedDrive,
   openDm,
@@ -44,6 +45,8 @@ import { findFreeTime } from "../src/calendar";
 import { triageSnapshot } from "../src/catch-up-triage";
 import { consultationConversation, onConsultedRunFinished, personalAnswerRelays } from "../src/consultations";
 import { buildRunContext } from "../src/context";
+import { learnRun } from "../src/context/learn";
+import { loadThread } from "../src/context/summaries";
 import { howToScope } from "../src/context/tools";
 import { deliverNotice } from "../src/delivery";
 import { getMessage } from "../src/messages";
@@ -51,6 +54,7 @@ import { enqueueRunJob } from "../src/mission-runs";
 import { createNotebookToolSource } from "../src/notebook";
 import { notifyMessage } from "../src/notification-producers";
 import { channelActivityForViewers } from "../src/personal-agents/activity";
+import { admitFile, admitHeldItems } from "../src/personal-agents/admit";
 import { allowsPersonalConsultation, ownersAgentsPrompt } from "../src/personal-agents/consult";
 import { anchorsOfRun, producerFits, wikiAudienceOf } from "../src/personal-agents/consultation-audience";
 import {
@@ -76,6 +80,7 @@ import { handOnMessages } from "../src/run-inbox";
 import { runErrorDetail } from "../src/runs";
 import { createSayNowToolSource } from "../src/say-now";
 import { standingJudge } from "../src/standing";
+import { assessThread } from "../src/thread-assess";
 import { wikiPageRunVisibleSql } from "../src/wiki-links";
 import { addMember, type Fixture, setup } from "./fixtures";
 
@@ -1832,5 +1837,153 @@ describe("round 5: held words enter what an AI reads through one door (ADR 0283 
         !p.endsWith("provenance.ts") && /personal_audience\s*=(?!=)|personalAudience\s*:/.test(readFileSync(p, "utf8")),
     );
     expect(writers).toEqual([]);
+  });
+});
+
+describe("round 6: held words are stored out of band, read through two doors (ADR 0283 §5, §13)", () => {
+  const everyoneIn = (channelId: string) => audienceOfAnchors(f.db, f.org.id, [channelId]);
+  const runRow = async (id: string) =>
+    (await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, id)))[0];
+  /** Dot's reply in #finance, held to its readers: its words are "segredo-42". */
+  async function heldReply(w: Awaited<ReturnType<typeof world>>) {
+    const ctx = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot resuma");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: ctx.runId, agentId: w.dot.id });
+    const reply = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.finance.id,
+      author: { type: "agent", agentId: w.dot.id, runId: ctx.runId, hop: 1 },
+      body: "o segredo-42 do orçamento",
+      meta: { card: { title: "o segredo-42 em detalhe", kind: "summary" } },
+    });
+    return { ctx, reply };
+  }
+
+  test("a held message keeps no words in `messages`: people who read its conversation get them, nothing else does", async () => {
+    f = await setup();
+    const w = await world();
+    const { reply } = await heldReply(w);
+    const stored = await getMessage(f.db, f.org.id, reply.id);
+    expect(stored?.body).toBe("");
+    expect(JSON.stringify(stored?.meta)).not.toContain("segredo-42");
+    expect(stored?.audience).not.toBeNull();
+    expect((stored?.meta.card as { kind?: string } | undefined)?.kind).toBe("summary");
+    const listed = await listMessages(f.db, w.carla.id, f.org.id, w.finance.id);
+    const shown = listed.find((m) => m.id === reply.id);
+    expect(shown?.body).toBe("o segredo-42 do orçamento");
+    // Its owner sees its cards whole (another person sees a personal agent's reply without them).
+    const own = (await listMessages(f.db, w.bruno.id, f.org.id, w.finance.id)).find((m) => m.id === reply.id);
+    expect(JSON.stringify(own?.meta)).toContain("segredo-42");
+  });
+
+  test("default readers see the placeholder: summaries and reflection, thread assessment, search, learning", async () => {
+    f = await setup();
+    const w = await world();
+    const root = await say(w.bruno.id, w.finance.id, "como fecha o mês?");
+    const ctx = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot responde");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: ctx.runId, agentId: w.dot.id });
+    const held = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.finance.id,
+      threadId: root.id,
+      author: { type: "agent", agentId: w.dot.id, runId: ctx.runId, hop: 1 },
+      body: "fecha com o segredo-42",
+    });
+    // Summaries and reflection read the thread through `loadThread`.
+    expect(JSON.stringify(await loadThread(f.db, f.org.id, root.id))).not.toContain("segredo-42");
+    // The assessment's model call.
+    await assessThread(f.context, { orgId: f.org.id, threadRootId: root.id, messageId: held.id }).catch(() => null);
+    expect(JSON.stringify(f.provider.calls)).not.toContain("segredo-42");
+    // Search and embeddings index the row.
+    await indexSource(f.context, { orgId: f.org.id, kind: "message", sourceId: held.id });
+    const docs = await f.db.select().from(schema.searchDocuments);
+    expect(JSON.stringify(docs)).not.toContain("segredo-42");
+    // Learning refuses a held run, queued or running.
+    await f.db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.id, ctx.runId));
+    expect((await learnRun(f.context, { orgId: f.org.id, runId: ctx.runId })).skipped).toBe("learning_off");
+    expect(JSON.stringify(f.provider.calls)).not.toContain("segredo-42");
+  });
+
+  test("a held run's message always keeps its effective audience: never null, never wider than the run's", async () => {
+    f = await setup();
+    const w = await world();
+    const ctx = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot");
+    const readers = await everyoneIn(w.finance.id);
+    await absorb(f.db, f.org.id, ctx.runId, { audience: readers });
+    const [raw] = await f.db
+      .insert(schema.messages)
+      .values({
+        orgId: f.org.id,
+        channelId: w.finance.id,
+        authorType: "agent",
+        authorAgentId: w.dot.id,
+        agentRunId: ctx.runId,
+        body: "sem audiência",
+      })
+      .returning();
+    expect(sorted(raw?.audience ?? [])).toEqual(sorted(readers));
+    expect(raw?.body).toBe("");
+  });
+
+  test("a file any held run wrote into, live changes and compacted ones included: one door for every agent", async () => {
+    f = await setup();
+    const w = await world();
+    const brunoP = { type: "person" as const, userId: w.bruno.id };
+    const file = await createArtifact(f.artifactDeps, brunoP, f.org.id, {
+      title: "Plano",
+      channelId: f.general.id,
+      content: { kind: "document", markdown: "# plano" },
+    });
+    // A held run changed it (written before its audience narrowed, as the database saw it then).
+    const writer = await runOf(w.dot.id, w.bruno.id, f.general.id, "@dot edite");
+    await f.db.insert(schema.liveDocUpdates).values({
+      artifactId: file.id,
+      orgId: f.org.id,
+      seq: 1,
+      update: "AA==",
+      bytes: 1,
+      actorType: "agent",
+      actorId: w.dot.id,
+      runId: writer.runId,
+    });
+    await absorb(f.db, f.org.id, writer.runId, { audience: await everyoneIn(w.finance.id) });
+    // A shared agent's run in #general: everyone there reads where it answers, more than that run's audience.
+    const shared = await runOf(f.agent.id, f.owner.id, f.general.id, "@dev o plano?");
+    const sharedActor = { type: "agent" as const, agentId: f.agent.id, channelId: f.general.id, runId: shared.runId };
+    expect(await codeOf(getArtifact(f.artifactDeps, sharedActor, f.org.id, file.id))).not.toBe("none");
+    // Compacted, the change rows go; the run stays the document's producer.
+    await f.db
+      .update(schema.liveDocs)
+      .set({ headSeq: 1, compactedSeq: 0 })
+      .where(eq(schema.liveDocs.artifactId, file.id));
+    const { writeCompacted } = await import("../src/live/store");
+    expect(
+      await writeCompacted(f.db, f.org.id, file.id, {
+        from: 0,
+        seq: 1,
+        state: new Uint8Array(),
+        preview: null,
+        at: new Date(),
+      }),
+    ).toBe(true);
+    expect(
+      await f.db.select().from(schema.liveDocUpdates).where(eq(schema.liveDocUpdates.artifactId, file.id)),
+    ).toEqual([]);
+    expect(await codeOf(getArtifact(f.artifactDeps, sharedActor, f.org.id, file.id))).not.toBe("none");
+    // In #finance, where everyone is in that audience, it reads it and keeps that audience.
+    const there = await runOf(f.agent.id, w.bruno.id, w.finance.id, "@dev o plano?");
+    expect(await admitFile(f.db, f.org.id, there.runId, file.id)).toBe(true);
+    expect(sorted((await runRow(there.runId))?.personalAudience ?? [])).toEqual(sorted(await everyoneIn(w.finance.id)));
+  });
+
+  test("a memory made from a held run's steps reaches only a run it fits", async () => {
+    f = await setup();
+    const w = await world();
+    const producer = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot");
+    await absorb(f.db, f.org.id, producer.runId, { audience: await everyoneIn(w.finance.id) });
+    const item = { id: crypto.randomUUID(), kind: "how_to", sourceIds: [producer.runId], channelIds: [] };
+    const general = await runOf(f.agent.id, f.owner.id, f.general.id, "@dev");
+    expect((await admitHeldItems(f.db, f.org.id, general.runId, [item])).has(item.id)).toBe(false);
+    const there = await runOf(f.agent.id, w.bruno.id, w.finance.id, "@dev");
+    expect((await admitHeldItems(f.db, f.org.id, there.runId, [item])).has(item.id)).toBe(true);
   });
 });

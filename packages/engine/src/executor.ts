@@ -342,6 +342,8 @@ import { forgetRunReads, holdsRunReads } from "./outbound";
 import { enqueue, PermanentJobError } from "./outbox";
 import { type OutsideMemo, personWords, runReadOutside } from "./outside";
 import { assertPersonUnderLimit } from "./person-usage";
+import { readAsRun, runMessage } from "./personal-agents/admit";
+import { PLAN_WAIT_BODY, publicPercent, publicReset, type UsageReset } from "./personal-agents/plan-quotas";
 import {
   deliveryHeld,
   PersonalAudienceChangedError,
@@ -882,6 +884,8 @@ export interface Transcript {
     source?: "plan" | "budget";
     /** When the limit resets, when known (Rotinas says "Pausada até…"; `until` is later by the stagger). */
     resetsAt?: string;
+    /** The plan sign-in whose quota supplied `resetsAt`. It can differ from the sign-in this run queues on. */
+    resetKey?: string;
     /** A usage wait's: when its conversation first paused (`usageWait.since`), its place in line (`usageWaitPlace`). */
     since?: number;
     /** When this wait began (ms): the claim that resumes it profiles the wait from here (`room_wait` for room, else `waits`). */
@@ -1694,7 +1698,8 @@ async function executeRunInner(
   const topLevel = run.threadRootId === run.triggerMessageId;
   const [firstChannel, topTrigger] = await Promise.all([
     getChannelCached(db, run.orgId, run.channelId),
-    topLevel ? getMessage(db, run.orgId, run.triggerMessageId) : Promise.resolve(null),
+    // The run reads its trigger with any held words delivered to it (ADR 0283 §13).
+    topLevel ? runMessage(db, run.orgId, run.id, run.triggerMessageId) : Promise.resolve(null),
   ]);
   let channelRow = firstChannel;
   // Asked by the root of a confidential thread (ADR 0190): every message of such a thread carries the mark, so the
@@ -2216,7 +2221,7 @@ async function executeRunInner(
     stored?.scope === "personal" && (await threadIsConfidential(db, run.orgId, run.threadRootId));
   if (await personalThreadSealed()) return fail("A personal agent cannot read a confidential thread.");
   if (stored?.scope === "personal") {
-    const source = topTrigger ?? (await getMessage(db, run.orgId, run.triggerMessageId));
+    const source = topTrigger ?? (await runMessage(db, run.orgId, run.id, run.triggerMessageId));
     const fromOwner =
       source?.authorType === "person" &&
       source.authorUserId === stored.ownerUserId &&
@@ -2299,6 +2304,7 @@ async function executeRunInner(
             .select()
             .from(schema.messages)
             .where(and(eq(schema.messages.orgId, run.orgId), eq(schema.messages.id, run.triggerMessageId)))
+            .then((rows) => readAsRun(db, run.orgId, run.id, rows))
             .then(embedEarly),
     deps.tools ? deps.tools.granted(ctx, heldBack) : Promise.resolve([]),
     needsContext && agent && !agent.archivedAt
@@ -2542,7 +2548,7 @@ async function executeRunInner(
 
   // Started by a routine: its answer carries the routine (the app shows a small tag on the
   // agent's message, since the routine's own call isn't shown), and it may end in silence.
-  const triggerMessage = trigger ?? topTrigger ?? (await getMessage(db, run.orgId, run.triggerMessageId));
+  const triggerMessage = trigger ?? topTrigger ?? (await runMessage(db, run.orgId, run.id, run.triggerMessageId));
   const triggerNotice = (triggerMessage?.meta?.notice as { kind?: unknown } | undefined)?.kind;
   const wokenByResult = triggerNotice === "proposal_result" || triggerNotice === "wait_result";
   /** Woken by a person's first delivery (`first-delivery.ts`): its replies carry `meta.firstDelivery`. */
@@ -4205,7 +4211,7 @@ async function executeRunInner(
   } | null = null;
   let triggerText = trigger?.body ?? topTrigger?.body ?? "";
   if (plan.kind !== "model" && !triggerText) {
-    triggerText = (await getMessage(db, run.orgId, run.triggerMessageId))?.body ?? "";
+    triggerText = (await runMessage(db, run.orgId, run.id, run.triggerMessageId))?.body ?? "";
   }
   /** What a computer brain reads next when it isn't the trigger: results after a pause, new messages. */
   // A prompt saved by a claim that parked before its turn already holds the cut turn's words and the trigger.
@@ -4807,13 +4813,13 @@ async function executeRunInner(
     if (u.code === "plan_limit") {
       const all = next && !next.plan && next.chain > 1 ? next : null;
       if (all && t.accountMove && !onlyThisComputer) await leaveMovedAccount();
-      const resetsAt = [u.resetsAt, all?.resetsAt]
-        .filter((at): at is string => Boolean(at))
-        .sort((a, b) => Date.parse(a) - Date.parse(b))[0];
+      const chainReset = all?.resetsAt && (!u.resetsAt || Date.parse(all.resetsAt) < Date.parse(u.resetsAt));
+      const resetsAt = chainReset ? all?.resetsAt : u.resetsAt;
       await waitForUsage({
         code: "plan_limit",
         message: u.message,
         ...(resetsAt ? { resetsAt } : {}),
+        ...(chainReset && all?.resetAccountId ? { resetAccountId: all.resetAccountId } : {}),
         ...(u.scope ? { scope: u.scope } : {}),
         ...(all ? { chain: all.chain } : {}),
       });
@@ -5271,27 +5277,38 @@ async function executeRunInner(
    */
   const postUsagePauseCard = async (
     tx: Executor,
-    pause: { source: "plan" | "budget"; used: number; window?: string },
-    w: { waitId: string; plan: string; resetsAt?: string },
+    pause: { source: "plan" | "budget"; used: number | null; window?: string },
+    w: { waitId: string; plan: string; publicResetsAt: string | null },
   ) => {
     const forUserId = await personOfMessage(tx, run.orgId, run.triggerMessageId).catch(() => null);
     const window = pause.window ? (USAGE_WINDOW_WORDS[pause.window] ?? "") : "";
     const text =
-      pause.source === "budget"
-        ? `${agent.name} paused this work · monthly budget at ${pause.used}%. It picks up when the budget renews, or sooner if it goes up. Quick replies keep going.`
-        : `${agent.name} paused this work · ${w.plan} plan at ${pause.used}%${window ? ` ${window}` : ""}. It picks up when the plan resets. Quick replies keep going.`;
+      pause.used === null
+        ? PLAN_WAIT_BODY
+        : pause.source === "budget"
+          ? `${agent.name} paused this work · monthly budget at ${pause.used}%. It picks up when the budget renews, or sooner if it goes up. Quick replies keep going.`
+          : `${agent.name} paused this work · ${w.plan} plan at ${pause.used}%${window ? ` ${window}` : ""}. It picks up when the plan resets. Quick replies keep going.`;
     return post(
       tx,
       replyThreadId,
       text,
       {
-        ...bodyCode(pause.source === "budget" ? "usage_paused_budget" : "usage_paused", {
-          agent: agent.name,
-          plan: w.plan,
-          percent: String(pause.used),
-          window: pause.window ?? "",
-        }),
-        usageWait: { code: "usage_pause", ...(w.resetsAt ? { resetsAt: w.resetsAt } : {}) },
+        ...(pause.used === null
+          ? {}
+          : {
+              ...bodyCode(pause.source === "budget" ? "usage_paused_budget" : "usage_paused", {
+                agent: agent.name,
+                plan: w.plan,
+                percent: String(pause.used),
+                window: pause.window ?? "",
+              }),
+              usagePercentPublic: true,
+            }),
+        ...(w.publicResetsAt ? { usageResetPublic: true } : {}),
+        usageWait: {
+          code: "usage_pause",
+          ...(w.publicResetsAt ? { resetsAt: w.publicResetsAt } : {}),
+        },
         actionCard: {
           kind: "usage_paused",
           state: "paused",
@@ -5300,10 +5317,10 @@ async function executeRunInner(
           agentId: agent.id,
           forUserId,
           source: pause.source,
-          percent: pause.used,
-          ...(pause.window ? { window: pause.window } : {}),
+          ...(pause.used !== null ? { percent: pause.used } : {}),
+          ...(pause.used !== null && pause.window ? { window: pause.window } : {}),
           plan: w.plan,
-          ...(w.resetsAt ? { resetsAt: w.resetsAt } : {}),
+          ...(w.publicResetsAt ? { resetsAt: w.publicResetsAt } : {}),
           continuedByUserId: null,
           continuedAt: null,
         },
@@ -5364,6 +5381,8 @@ async function executeRunInner(
     code: "plan_limit" | "budget" | "usage_pause";
     message: string;
     resetsAt?: string;
+    /** When the reset came from another account on this computer. */
+    resetAccountId?: string;
     /** A budget wall made only of other runs' reservations: looked at again soon (the ladder), quietly. */
     soon?: boolean;
     /** Long work paused near a limit (ADR 0118): on what, how far along, and the plan's window. */
@@ -5387,10 +5406,16 @@ async function executeRunInner(
     // Its place in line: by when its conversation first paused, so parking again never moves it back.
     const line = await usageWaitPlace(db, run, key, wait.since, budget ? null : (plan.model ?? ""));
     let at = budget ? (u.soon ? Number.NaN : nextMonthStart(now)) : u.resetsAt ? Date.parse(u.resetsAt) : Number.NaN;
+    let resetKey = budget
+      ? undefined
+      : u.resetAccountId
+        ? usageWaitKey({ code: "plan_limit", machineId, kind: plan.kind, accountId: u.resetAccountId })
+        : key;
     // The account's windows say nothing about when a model's own limit resets.
     if (!budget && !scope && !(at > now) && machineId) {
       const stored = await storedPlanUsage(db, run.orgId, machineId, plan.kind, plan.account?.id).catch(() => null);
       at = bindingReset(stored, now) ?? Number.NaN;
+      resetKey = key;
     }
     const known = at > now;
     // An unknown reset: only the head of the line asks the plan again (one re-check an hour per plan, not one per
@@ -5428,6 +5453,9 @@ async function executeRunInner(
     if (resetsAt) wait.resetsAt = resetsAt;
     else delete wait.resetsAt;
     t.usageWait = wait;
+    const timing: UsageReset = { source: budget ? "budget" : "plan", resetsAt, resetKey };
+    const publicResetsAt = await publicReset(db, run.orgId, timing);
+    const pausePercent = u.pause ? await publicPercent(db, run.orgId, { ...u.pause, percentKey: key }) : null;
     const cut = t.interruptedTurn?.cause === "plan_limit";
     const name = planName(plan.kind, plan.account?.provider);
     // A routine's run waits quietly (Rotinas says so); any other says it once per wait.
@@ -5438,14 +5466,20 @@ async function executeRunInner(
     const note = say
       ? await deliveryTx(async (tx) => {
           if (u.pause) {
-            const card = await postUsagePauseCard(tx, u.pause, { waitId, plan: name, resetsAt });
+            const card = await postUsagePauseCard(
+              tx,
+              { ...u.pause, used: pausePercent },
+              { waitId, plan: name, publicResetsAt },
+            );
             t.usagePause = { ...t.usagePause, cardId: card.id };
             t.postedCount++;
             return card;
           }
           const forUserId = await personOfMessage(tx, run.orgId, run.triggerMessageId).catch(() => null);
           // Its conversation already heard it waits on this limit: one note speaks for every turn waiting there.
-          const join = cut ? null : await joinUsageNote(tx, run, replyThreadId, forUserId, u.code, resetsAt, now);
+          const join = cut
+            ? null
+            : await joinUsageNote(tx, run, replyThreadId, forUserId, u.code, publicResetsAt ?? undefined, now);
           if (join) {
             joined = join.note;
             return null;
@@ -5474,20 +5508,20 @@ async function executeRunInner(
                     ]
                   : ownModel
                     ? [
-                        known ? "plan_model_limit_wait" : "plan_model_limit_wait_unknown",
-                        `${ownModel.label} hit its own limit on ${name}. The plan's other models keep working: change ${agent.name}'s model or wait ${known ? "until it resets" : "for it to reset"}.`,
+                        publicResetsAt ? "plan_model_limit_wait" : "plan_model_limit_wait_unknown",
+                        `${ownModel.label} hit its own limit on ${name}. The plan's other models keep working: change ${agent.name}'s model or wait ${publicResetsAt ? "until it resets" : "for it to reset"}.`,
                       ]
                     : u.chain
                       ? [
-                          known ? "plan_limit_all_wait" : "plan_limit_all_wait_unknown",
-                          `All ${u.chain} ${name} accounts hit their limit. I'll answer ${known ? "when the first one resets" : "as soon as one resets"}.`,
+                          publicResetsAt ? "plan_limit_all_wait" : "plan_limit_all_wait_unknown",
+                          `All ${u.chain} ${name} accounts hit their limit. I'll answer ${publicResetsAt ? "when the first one resets" : "as soon as one resets"}.`,
                         ]
                       : cut
                         ? [
-                            known ? "plan_limit_cut" : "plan_limit_cut_unknown",
-                            `I stopped at the ${name} plan's limit. I'll pick up where I left off ${known ? "when" : "as soon as"} it resets.`,
+                            publicResetsAt ? "plan_limit_cut" : "plan_limit_cut_unknown",
+                            `I stopped at the ${name} plan's limit. I'll pick up where I left off ${publicResetsAt ? "when" : "as soon as"} it resets.`,
                           ]
-                        : !known
+                        : !publicResetsAt
                           ? [
                               "plan_limit_wait_unknown",
                               `The ${name} plan hit its limit. I'll answer as soon as it resets.`,
@@ -5506,7 +5540,13 @@ async function executeRunInner(
             // `usageWait.resetsAt`: the apps say when in the reader's zone; `runId`: "Don't run it" cancels it.
             {
               ...bodyCode(code, { plan: name, ...modelWords, ...(u.chain ? { accounts: String(u.chain) } : {}) }),
-              usageWait: { code: u.code, runId: run.id, forUserId, ...(resetsAt ? { resetsAt } : {}) },
+              ...(publicResetsAt ? { usageResetPublic: true } : {}),
+              usageWait: {
+                code: u.code,
+                runId: run.id,
+                forUserId,
+                ...(publicResetsAt ? { resetsAt: publicResetsAt } : {}),
+              },
             },
             undefined,
             true,
@@ -5516,8 +5556,8 @@ async function executeRunInner(
         })
       : null;
     // Parked again on the same wait, with no new note: its old one offers "Don't run it" again, with the new reset.
-    if (!note && !sameNote)
-      await usageWaitNoteEnded(deps, run, false, u.pause ? undefined : (resetsAt ?? null)).catch(() => {});
+    if (!note && (!sameNote || (!budget && !publicResetsAt)))
+      await usageWaitNoteEnded(deps, run, false, u.pause ? undefined : timing).catch(() => {});
     t.postedUpTo = t.messages.length;
     if (!u.soon) t.brainNotice = u.code;
     delete t.roomWaitSince;
@@ -5538,6 +5578,7 @@ async function executeRunInner(
       until: runAt.toISOString(),
       since: wait.since,
       ...(resetsAt ? { resetsAt } : {}),
+      ...(resetsAt && resetKey ? { resetKey } : {}),
       ...(budget ? {} : { plan: name, model: plan.model ?? null }),
       ...(scope ? { scope } : {}),
       ...(steady ? { steady: true as const } : {}),
@@ -5557,16 +5598,27 @@ async function executeRunInner(
     await addRunStep(db, run, "error", {
       reason: "usage_wait",
       code: u.code,
-      message: u.message,
-      ...(u.pause ? { pause: u.pause } : {}),
-      until: runAt.toISOString(),
-      ...(resetsAt ? { resetsAt } : {}),
+      message: !budget && (!publicResetsAt || (u.pause && pausePercent === null)) ? PLAN_WAIT_BODY : u.message,
+      ...(u.pause
+        ? {
+            pause: {
+              source: u.pause.source,
+              ...(pausePercent !== null ? { used: pausePercent, window: u.pause.window, percentKey: key } : {}),
+            },
+          }
+        : {}),
+      ...(publicResetsAt && (!budget || !t.fallback) ? { until: runAt.toISOString() } : {}),
+      ...(publicResetsAt ? { resetsAt: publicResetsAt } : {}),
     });
     // Queued before the wait is stored: a crash in between leaves at worst a job that finds no such wait.
     await enqueue(db, {
       orgId: run.orgId,
       kind: "agent_run.execute",
       payload: { runId: run.id, wait: waitId },
+      usageDeadline:
+        budget && t.fallback
+          ? { protected: true }
+          : { protected: publicResetsAt === null, source: timing.source, resetKey },
       dedupeKey: `agent_run.execute:${run.id}:usage:${waitId}`,
       runAt,
       maxAttempts: 4,
@@ -5577,9 +5629,10 @@ async function executeRunInner(
       const base = known ? at : now + LINE_SAFETY_MS;
       await retimeLine(
         db,
+        run.orgId,
         line.behind,
         (i) => new Date(base + RESUME_AFTER_MS + RESUME_GAP_MS * (line.place + 1 + i)),
-        resetsAt,
+        resetsAt ? { at: resetsAt, key: resetKey } : undefined,
       );
     }
     const moved = await transitionRun(db, run.id, "running", "waiting_input", {
@@ -5725,14 +5778,18 @@ async function executeRunInner(
     const reading = await usageReading(plan.usage ?? null);
     transcript.system = transcript.system.filter((b) => !(b as ContextBlock).usage);
     if (reading && reading.used >= PLAN_NOTICE) {
+      const machineId = plan.session?.machineId ?? agent.machineId ?? "";
+      const percentKey = usageWaitKey({ code: "plan_limit", machineId, kind: plan.kind, accountId: plan.account?.id });
       const name = planName(plan.kind, plan.account?.provider);
+      const used = await publicPercent(db, run.orgId, { ...reading, percentKey });
       const t = transcript as Transcript;
       const granted = Boolean(t.usageGrant) || overrideHolds(t.usagePause?.override);
-      transcript.system.push({
-        turn: true,
-        usage: true,
-        text: usageNoticeText(name, reading, granted),
-      } as ContextBlock);
+      if (used !== null)
+        transcript.system.push({
+          turn: true,
+          usage: true,
+          text: usageNoticeText(name, { ...reading, used }, granted),
+        } as ContextBlock);
     }
   }
 
@@ -5919,16 +5976,16 @@ async function executeRunInner(
       }
       if (pause) {
         const pauseReset = "resetsAt" in pause && pause.resetsAt ? Date.parse(pause.resetsAt) : null;
-        const resetsAt =
+        const earlierOwnReset =
           ownReset !== null && (pauseReset === null || ownReset < pauseReset)
             ? new Date(ownReset).toISOString()
-            : "resetsAt" in pause
-              ? pause.resetsAt
-              : undefined;
+            : undefined;
+        const resetsAt = earlierOwnReset ?? ("resetsAt" in pause ? pause.resetsAt : undefined);
         return waitForUsage({
           code: "usage_pause",
           message: `Long work paused at ${pause.used}% of the ${pause.source}.`,
           ...(resetsAt ? { resetsAt } : {}),
+          ...(earlierOwnReset && moved ? { resetAccountId: moved.from } : {}),
           ...("soon" in pause ? { soon: true } : {}),
           pause: { source: pause.source, used: pause.used, ...("window" in pause ? { window: pause.window } : {}) },
         });
@@ -8073,15 +8130,12 @@ async function thinkOnce(
       : await events.next();
     if (next === "timeout") {
       void events.return?.()?.catch(() => {});
-      throw limitFailure(`The plan limit was reached${limit?.resetsAt ? ` until ${limit.resetsAt}` : ""}.`);
+      throw limitFailure("The plan limit was reached.");
     }
     if (next.done) {
       // Ended after a `limit` without an answer: the plan cut it (it worked only if a call ran in it).
       if (limit && text === null)
-        throw limitFailure(
-          `The plan limit was reached${limit.resetsAt ? ` until ${limit.resetsAt}` : ""}.`,
-          executedCount > 0 || toolCalls.length > 0,
-        );
+        throw limitFailure("The plan limit was reached.", executedCount > 0 || toolCalls.length > 0);
       break;
     }
     const event: BrainEvent = next.value;

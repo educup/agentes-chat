@@ -16,6 +16,7 @@ import {
   consultationsIn,
   continueRun,
   createAgent,
+  createArtifact,
   createExternalAgent,
   createIssue,
   deliverExternalWebhook,
@@ -64,6 +65,7 @@ import type { ConsultationOrigin } from "../src/consultation-origins";
 import { lockAudience } from "../src/consultation-origins";
 import { enqueueRunJob } from "../src/mission-runs";
 import type { OutboxJob } from "../src/outbox";
+import { admitFile } from "../src/personal-agents/admit";
 import { absorb } from "../src/personal-agents/provenance";
 import { audienceOfAnchors } from "../src/personal-agents/reach";
 import { settleReach } from "../src/reach";
@@ -2422,5 +2424,97 @@ describe("review fixes, round 7 (ADR 0283 phase 4)", () => {
     const [settled] = await consultations();
     expect(settled?.closeReason).toBe("answered_late");
     expect(["First.", "Second."]).toContain(settled?.answer ?? "");
+  });
+});
+
+describe("sources on phase 2's held-text store (ADR 0283 §13, phase 2 round 6)", () => {
+  async function financeWorld() {
+    const { agentId: grok } = await workspaceExternal();
+    const [finance] = await f.db
+      .insert(schema.channels)
+      .values({ orgId: f.org.id, name: "finance", visibility: "private", kind: "channel" })
+      .returning();
+    const financeId = finance?.id as string;
+    await f.db.insert(schema.channelMembers).values([
+      { orgId: f.org.id, channelId: financeId, userId: f.owner.id },
+      { orgId: f.org.id, channelId: financeId, agentId: f.agent.id },
+    ]);
+    return { grok, financeId };
+  }
+  const runRow = async (id: string) =>
+    (
+      await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, id))
+    )[0] as typeof schema.agentRuns.$inferSelect;
+  async function runIn(channelId: string, body: string) {
+    const trigger = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId,
+      author: { type: "person", userId: f.owner.id },
+      body,
+    });
+    const [run] = await f.db
+      .insert(schema.agentRuns)
+      .values({
+        orgId: f.org.id,
+        agentId: f.agent.id,
+        channelId,
+        threadRootId: trigger.id,
+        triggerMessageId: trigger.id,
+        trigger: "mention",
+        hop: 1,
+        status: "running",
+      })
+      .returning();
+    return run as typeof schema.agentRuns.$inferSelect;
+  }
+
+  test("a file a run wrote into carries that run's sources to whoever reads it (`admitFile`)", async () => {
+    f = await setup();
+    const { grok, financeId } = await financeWorld();
+    const file = await createArtifact(f.artifactDeps, { type: "person", userId: f.owner.id }, f.org.id, {
+      title: "Plan",
+      channelId: f.general.id,
+      content: { kind: "document", markdown: "# plan" },
+    });
+    // A run that read #finance changed it.
+    const writer = await runIn(f.general.id, "@dev edit the plan");
+    await absorb(f.db, f.org.id, writer.id, { origins: [{ channelId: financeId, messageId: null }] });
+    await f.db.insert(schema.liveDocUpdates).values({
+      artifactId: file.id,
+      orgId: f.org.id,
+      seq: 1,
+      update: "AA==",
+      bytes: 1,
+      actorType: "agent",
+      actorId: f.agent.id,
+      runId: writer.id,
+    });
+    const reader = await runIn(f.general.id, "@dev what does the plan say?");
+    expect(await admitFile(f.db, f.org.id, reader.id, file.id)).toBe(true);
+    const after = await runRow(reader.id);
+    expect((after.absorbedOrigins ?? []).map((o) => o.channelId)).toContain(financeId);
+    expect((await externalOrigins(f.db, after, grok)).readable).toBe(false);
+  });
+
+  test("a held copy keeps its sources after its words move out of band: the run that takes it keeps them", async () => {
+    f = await setup();
+    const { grok, financeId } = await financeWorld();
+    const everyone = await audienceOfAnchors(f.db, f.org.id, [f.general.id]);
+    const copy = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "agent", agentId: f.agent.id, runId: null, hop: 1, stretchId: null },
+      body: "the sheet says 42",
+      audience: everyone,
+      meta: { consultation: { id: Bun.randomUUIDv7(), origins: [{ channelId: financeId, messageId: null }] } },
+    });
+    // Its words are out of band; its sources are ids and stay on the row.
+    const [stored] = await f.db.select().from(schema.messages).where(eq(schema.messages.id, copy.id));
+    expect(stored?.body).toBe("");
+    const { run } = await f.db.transaction((tx) => enqueueRunJob(tx, { ...copy, stretchId: null }, f.agent.id));
+    if (!run) throw new Error("no run");
+    const taken = await runRow(run.id);
+    expect((taken.absorbedOrigins ?? []).map((o) => o.channelId)).toContain(financeId);
+    expect((await externalOrigins(f.db, taken, grok)).readable).toBe(false);
   });
 });

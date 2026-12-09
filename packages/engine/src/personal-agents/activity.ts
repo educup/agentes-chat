@@ -3,6 +3,7 @@ import { personalDmSql } from "../dms";
 import { NotFoundError } from "../errors";
 import type { ChannelEvent } from "../events";
 import { getMessage, type Message, type MessageView, messageView } from "../messages";
+import { heldWordsForPeople } from "./held-text";
 import { deliveredAudience } from "./reach";
 
 const { agents, agentRuns, channels, messages } = schema;
@@ -161,8 +162,12 @@ export async function channelActivityForViewers(db: Database, orgId: string, eve
     // people the message was checked for (`messages.audience`, ADR 0283 §5), whoever wrote it.
     const audience = await deliveredAudience(db, orgId, event.messageId);
     const stored = event.message ?? (event.agentRunId ? await getMessage(db, orgId, event.messageId) : null);
-    const view = stored && ("author" in stored ? stored : messageView(stored));
-    if (!view) return (viewerId: string) => (audience && !audience.has(viewerId) ? null : event);
+    const shown = stored && ("author" in stored ? stored : messageView(stored));
+    if (!shown) return (viewerId: string) => (audience && !audience.has(viewerId) ? null : event);
+    // Its held words, for the people it was checked for: they read its conversation (`heldWordsForPeople`).
+    const [filled] = audience ? await heldWordsForPeople(db, orgId, [{ ...shown, audience: [...audience] }]) : [shown];
+    const view = filled ? { ...shown, body: filled.body, meta: filled.meta } : shown;
+    const live = audience && event.message ? { ...event, message: view } : event;
     const authorId = view.author.type === "agent" ? view.author.id : null;
     const [owners, runOwners] = await Promise.all([
       personalAgentOwners(db, orgId, authorId ? [authorId] : []),
@@ -171,11 +176,11 @@ export async function channelActivityForViewers(db: Database, orgId: string, eve
     return (viewerId: string) => {
       if (audience && !audience.has(viewerId)) return null;
       if (!authorId || !privateAgentFor(owners, authorId, viewerId)) {
-        if (!event.message || !runOwners.size) return event;
-        return { ...event, message: projectMessageRunReferences(view, runOwners, viewerId) };
+        if (!live.message || !runOwners.size) return live;
+        return { ...live, message: projectMessageRunReferences(view, runOwners, viewerId) };
       }
       if (personalInternalCard(view.meta)) return null;
-      return event.message ? { ...event, message: sharedPersonalReply(view) } : { ...event, agentRunId: null };
+      return live.message ? { ...live, message: sharedPersonalReply(view) } : { ...live, agentRunId: null };
     };
   }
 

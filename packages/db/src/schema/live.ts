@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { bigint, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { artifacts } from "./storage";
 import { organizations } from "./tenancy";
@@ -34,6 +35,11 @@ export const liveDocs = pgTable(
     editedByType: text(),
     editedById: text(),
     editedRunId: uuid(),
+    /**
+     * The runs whose changes a compaction folded into `state` (ADR 0283 §13): a run held to an audience keeps holding
+     * what it wrote here after its own change rows are gone, for every reader that reads the file (`admitFile`).
+     */
+    foldedRunIds: uuid().array().notNull().default(sql`'{}'::uuid[]`),
     /** The last version written of it (`artifact_versions`), and the change it was written at. */
     checkpointAt: timestamp({ withTimezone: true }),
     checkpointSeq: bigint({ mode: "number" }).notNull().default(0),

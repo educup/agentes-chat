@@ -40,7 +40,7 @@ import { ownTyped } from "../message-origin";
 import { quietNoticeSql } from "../notices";
 import { can, getMembership } from "../organizations";
 import { personWords, runReadOutsideById, UNASKED_DESTINATION, unaskedDestination } from "../outside";
-import { admitHeld, admitHeldItems, admitHeldMessages, heldItemSql } from "../personal-agents/admit";
+import { admitHeld, admitHeldItems, admitHeldMessages, fillAdmitted, heldItemSql } from "../personal-agents/admit";
 import {
   confidentialMessageIds,
   isPersonalAgentId,
@@ -621,11 +621,14 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
             !message ||
             !allowed.includes(message.channelId) ||
             (dm && message.channelId === dm.channelId && !(await dm.ofMessages([id]))) ||
-            (personal && (await confidentialMessageIds(ctx.db, ctx.orgId, [id])).size > 0) ||
-            !(await admitHeldMessages(ctx.db, ctx.orgId, ctx.runId || null, [id])).has(id)
+            (personal && (await confidentialMessageIds(ctx.db, ctx.orgId, [id])).size > 0)
           ) {
             return { content: "Not found.", isError: true };
           }
+          const opened = await admitHeldMessages(ctx.db, ctx.orgId, ctx.runId || null, [id]);
+          if (!opened.has(id)) return { content: "Not found.", isError: true };
+          const [whole] = await fillAdmitted(ctx.db, ctx.orgId, opened, [{ ...message, id }]);
+          if (whole) Object.assign(message, { body: whole.body, meta: whole.meta });
           return {
             content: `${from([message.channelId])}${message.meta?.readOutside === true ? neutralizeUntrusted(message.body) : message.body}`,
           };
@@ -808,7 +811,12 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
           ctx.runId || null,
           rows.map((m) => m.id),
         );
-        rows = rows.filter((m) => fits.has(m.id));
+        rows = await fillAdmitted(
+          ctx.db,
+          ctx.orgId,
+          fits,
+          rows.filter((m) => fits.has(m.id)),
+        );
         // The asker's own DM, read from elsewhere: each line says it is private.
         if (asker && place.channelId === asker.channelId) {
           rows = rows.map((m) => ({ ...m, where: privateFrom(asker.name) }));

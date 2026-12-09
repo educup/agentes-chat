@@ -1,6 +1,6 @@
 {
-  "id": "69dd6c59-cd4a-445d-9ace-a6b29248c404",
-  "prevId": "b2acdbc1-b120-4cbe-a051-62417c8cd744",
+  "id": "9c49d98c-fa25-4608-b054-33431b1d4f94",
+  "prevId": "108c66ae-c76a-4d9b-84fc-eb4be299c404",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -4282,6 +4282,66 @@
           ]
         }
       },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.message_held_text": {
+      "name": "message_held_text",
+      "schema": "",
+      "columns": {
+        "message_id": {
+          "name": "message_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "body": {
+          "name": "body",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "meta": {
+          "name": "meta",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "message_held_text_org_id_organizations_id_fk": {
+          "name": "message_held_text_org_id_organizations_id_fk",
+          "tableFrom": "message_held_text",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
@@ -13698,6 +13758,13 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
+        },
+        "folded_run_ids": {
+          "name": "folded_run_ids",
+          "type": "uuid[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::uuid[]"
         },
         "checkpoint_at": {
           "name": "checkpoint_at",
@@ -23720,6 +23787,12 @@
         "operator_private": {
           "name": "operator_private",
           "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "usage_deadline": {
+          "name": "usage_deadline",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },

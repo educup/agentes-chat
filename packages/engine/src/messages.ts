@@ -73,7 +73,9 @@ import {
   visibleMessageSql,
 } from "./personal-agents/activity";
 import { gateMessage, inTransaction } from "./personal-agents/gate";
+import { heldWordsForPeople } from "./personal-agents/held-text";
 import { personalAgentsOffSql } from "./personal-agents/manage";
+import { publicUsageBody, publicUsageMeta } from "./personal-agents/plan-quotas";
 import { absorbMessages } from "./personal-agents/provenance";
 import { ownerReadsSql, storedAudience } from "./personal-agents/reach";
 import { afterReplyAnswered } from "./questions";
@@ -258,11 +260,11 @@ export const messageView = (stored: PostedMessage): MessageView => {
     channelId: m.channelId,
     threadId: m.threadId,
     author: { type: m.authorType, id: authorIdOf(m) },
-    body,
+    body: publicUsageBody(body, meta),
     mentionedAgentIds: m.mentionedAgentIds,
     mentionedUserIds: m.mentionedUserIds,
     agentRunId: m.agentRunId,
-    meta,
+    meta: publicUsageMeta(meta),
     clientId: typeof meta.clientId === "string" ? meta.clientId : null,
     ...(liveRef ? { liveRef } : {}),
     createdAt: m.createdAt.toISOString(),
@@ -2678,6 +2680,8 @@ async function withReceipts(
   const owners = await personalAgentOwners(db, orgId);
   const maySee = (id: string) => !privateAgentFor(owners, id, viewerId);
   const ownDetails = (m: Message) => !m.authorAgentId || maySee(m.authorAgentId);
+  // A person who reads the conversation reads its held words too: a delivered message is its history (ADR 0283 §5).
+  if (viewerId) list = await heldWordsForPeople(db, orgId, list);
   list = list.filter((m) => ownDetails(m) || !personalInternalCard(m.meta));
   const detailed = list.filter(ownDetails);
   const agentMessageIds = detailed.flatMap((m) => (m.authorType === "agent" ? [m.id] : []));

@@ -7,7 +7,7 @@ import { getChannelCached } from "../context";
 import { publishMessageCreated } from "../events";
 import type { Judge } from "../judge";
 import { insertMessage, messageView } from "../messages";
-import { admitHeldMessages, WITHHELD_TEXT } from "../personal-agents/admit";
+import { admitHeldMessages, fillAdmitted, WITHHELD_TEXT } from "../personal-agents/admit";
 import { replyThreadOf } from "../runs";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../tools/types";
 import { untrustedBlock } from "../untrusted";
@@ -90,6 +90,7 @@ async function pinnedComments(ctx: ToolContext, file: ConversationFile): Promise
     ctx.runId || null,
     rows.map((r) => r.id),
   );
+  const words = new Map((await fillAdmitted(ctx.db, ctx.orgId, fits, rows)).map((r) => [r.id, r.body]));
   const out: PinnedComment[] = [];
   for (const r of rows) {
     const ref = liveRefOf(r.meta);
@@ -98,7 +99,7 @@ async function pinnedComments(ctx: ToolContext, file: ConversationFile): Promise
       n: out.length + 1,
       id: r.id,
       authorType: r.authorType,
-      body: fits.has(r.id) ? r.body : WITHHELD_TEXT,
+      body: fits.has(r.id) ? (words.get(r.id) ?? r.body) : WITHHELD_TEXT,
       selection: ref.selection,
       resolved: resolvedOf(r.meta) !== null,
     });

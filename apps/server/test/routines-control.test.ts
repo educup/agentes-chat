@@ -111,45 +111,77 @@ test("continue: a routine paused near its plan's limit goes on for its owner; a 
     .select()
     .from(schema.agentRuns)
     .where(eq(schema.agentRuns.id, ledger?.agentRunId ?? ""));
-  await t.db
-    .update(schema.agentRuns)
-    .set({
-      status: "waiting_input",
-      transcript: {
-        ...(run?.transcript as Record<string, unknown>),
-        waitingForBrain: {
-          kind: "claude_code",
-          machineId: "",
-          code: "usage_pause",
-          waitId: "wait-1",
-          source: "plan",
-          resetsAt,
+  if (!run) throw new Error("Missing routine run");
+  const park = (resetKey?: string) =>
+    t.db
+      .update(schema.agentRuns)
+      .set({
+        status: "waiting_input",
+        transcript: {
+          ...run.transcript,
+          waitingForBrain: {
+            kind: "claude_code",
+            machineId: "",
+            code: "usage_pause",
+            waitId: "wait-1",
+            source: "plan",
+            resetsAt,
+            ...(resetKey ? { resetKey } : {}),
+          },
+          usagePause: { paused: true },
         },
-        usagePause: { paused: true },
-      },
-    })
-    .where(eq(schema.agentRuns.id, run?.id ?? ""));
-  const list = (await (await api("/routines")).json()) as { routines: { state: string; usagePause: unknown }[] };
-  const [paused] = list.routines;
-  expect(paused?.state).toBe("usage_paused");
-  expect(paused?.usagePause).toEqual({
+      })
+      .where(eq(schema.agentRuns.id, run.id));
+  const ana = await joinByInvitation(t, owner, orgId, "ana@example.com");
+  const listAs = async (viewer: typeof owner) => {
+    const response = await viewer(`/api/app/organizations/${orgId}/routines`);
+    expect(response.status).toBe(200);
+    const list = (await response.json()) as { routines: { id: string; state: string; usagePause: unknown }[] };
+    return list.routines.find((r) => r.id === routine.id);
+  };
+  const pause = {
     source: "plan",
-    resetsAt,
     limit: false,
     plan: null,
     extraOff: false,
     extraUsedUp: false,
+  };
+
+  // A date from a legacy wait with no source account is unverified, even for the routine's creator.
+  await park();
+  expect(await listAs(owner)).toMatchObject({
+    state: "usage_paused",
+    canManage: true,
+    usagePause: { ...pause, resetsAt: null },
+  });
+  expect(await listAs(ana)).toMatchObject({
+    state: "usage_paused",
+    canManage: false,
+    usagePause: { ...pause, resetsAt: null },
   });
 
-  const ana = await joinByInvitation(t, owner, orgId, "ana@example.com");
+  // A proven workspace plan is visible in both views, and visibility does not grant control of the routine.
+  const [machine] = await t.db
+    .insert(schema.machines)
+    .values({ orgId, name: "Workspace computer", workspace: "/workspace" })
+    .returning({ id: schema.machines.id });
+  if (!machine) throw new Error("Missing the workspace computer");
+  await park(`plan:${machine.id}:claude_code:own`);
+  expect((await listAs(owner))?.usagePause).toEqual({ ...pause, resetsAt });
+  expect((await listAs(ana))?.usagePause).toEqual({ ...pause, resetsAt });
+
   const refused = await ana(`/api/app/organizations/${orgId}/routines/${routine.id}/continue`, { json: {} });
   expect(refused.status).toBe(403);
   expect(await refused.json()).toMatchObject({ error: { code: "routine.editor_only" } });
 
+  // Continuing an unverified wait still uses the internally scheduled reset.
+  await park();
   const continued = await api(`/routines/${routine.id}/continue`, { json: {} });
   expect(continued.status).toBe(200);
   const view = (await continued.json()) as { id: string; state: string; usagePause: unknown };
   expect(view.id).toBe(routine.id);
   expect(view.state).not.toBe("usage_paused");
   expect(view.usagePause).toBeNull();
+  const [resumed] = await t.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, run.id));
+  expect(resumed?.transcript).toMatchObject({ usagePause: { override: { until: resetsAt } } });
 });

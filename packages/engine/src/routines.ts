@@ -80,6 +80,7 @@ import { resolveRoutinePaused } from "./notification-producers";
 import { can, getMembership, requirePermission } from "./organizations";
 import { PermanentJobError } from "./outbox";
 import { maySql } from "./permissions";
+import { publicReset } from "./personal-agents/plan-quotas";
 import { firstIn, productEvent } from "./product-events";
 import { isRightHand } from "./right-hand";
 import {
@@ -694,18 +695,26 @@ async function runDetails(db: Database, orgId: string, runs: RunRow[]): Promise<
         .from(agentRuns)
         .where(and(eq(agentRuns.orgId, orgId), inArray(agentRuns.id, ids)))
         .then((rows) =>
-          rows.map(({ wait, ...row }): AgentRunInfo => {
-            const w = wait?.wait;
-            const text = (key: string) => (typeof w?.[key] === "string" ? (w[key] as string) : null);
-            return {
-              ...row,
-              waitingCode: text("code"),
-              waitSource: text("source"),
-              resetsAt: text("resetsAt"),
-              plan: text("plan"),
-              continued: wait?.continued === true,
-            };
-          }),
+          Promise.all(
+            rows.map(async ({ wait, ...row }): Promise<AgentRunInfo> => {
+              const w = wait?.wait;
+              const text = (key: string) => (typeof w?.[key] === "string" ? (w[key] as string) : null);
+              return {
+                ...row,
+                waitingCode: text("code"),
+                waitSource: text("source"),
+                resetsAt: USAGE_WAIT_CODES.has(text("code") ?? "")
+                  ? await publicReset(db, orgId, {
+                      source: text("source") === "budget" || text("code") === "budget" ? "budget" : "plan",
+                      resetsAt: text("resetsAt"),
+                      resetKey: text("resetKey"),
+                    })
+                  : null,
+                plan: text("plan"),
+                continued: wait?.continued === true,
+              };
+            }),
+          ),
         ),
     ),
     lookup(ids, () =>
@@ -2834,7 +2843,6 @@ export async function continueRoutineUsagePause(
       runId: agentRuns.id,
       waitId: sql<string | null>`${runState}->'waitingForBrain'->>'waitId'`,
       source: sql<string | null>`${runState}->'waitingForBrain'->>'source'`,
-      resetsAt: sql<string | null>`${runState}->'waitingForBrain'->>'resetsAt'`,
     })
     .from(routineRuns)
     .innerJoin(agentRuns, eq(agentRuns.id, routineRuns.agentRunId))
@@ -2855,7 +2863,6 @@ export async function continueRoutineUsagePause(
       orgId,
       runId: paused.runId,
       waitId: paused.waitId as string,
-      until: paused.resetsAt,
       userId: actorId,
       details: { routineId: routine.id, source: paused.source ?? "plan" },
     }),
