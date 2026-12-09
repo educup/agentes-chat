@@ -459,7 +459,7 @@ test("default Cloud creation rejects an unfinished workspace retry after early a
   const access = await invite(t, email);
   const account = cloudBrowser(t);
   expect((await signUpWith(account, email, access)).status).toBe(200);
-  const create = (finished = false) => account("/api/app/organizations", { json: { name: "Workspace", finished } });
+  const create = (finished?: true) => account("/api/app/organizations", { json: { name: "Workspace", finished } });
   const made = await create();
   expect(made.status).toBe(201);
   expect((await create()).status).toBe(200);
