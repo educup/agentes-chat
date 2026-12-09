@@ -4999,6 +4999,17 @@ html:not([data-pointer]) .settings__link:focus-visible {
 .cflow__title:has(> .ac-captop) > :first-child {
   translate: none;
 }
+@media (max-width: 360px) {
+  /* Leave the full width to a long connector name or email address when the tile and title no longer fit together. */
+  .cflow .cflow__title {
+    flex-wrap: wrap;
+    row-gap: var(--space-2);
+  }
+  .cflow .cflow__title > :last-child {
+    flex: 1 1 auto;
+    max-width: 100%;
+  }
+}
 .cflow__steps {
   display: flex;
   gap: 6px;

@@ -1,4 +1,6 @@
 import brand from "./brand.json" with { type: "json" };
+import type { AppLocale } from "./locale";
+import { fillPluralGaps, type LocaleStrings } from "./plurals";
 
 export { brand };
 
@@ -36,3 +38,7 @@ export function brandStrings<T extends object>(strings: T): T {
   }
   return (branded ?? strings) as T;
 }
+
+/** Prepare the same translation tree for eager resources and one-language downloads. */
+export const brandLocale = (code: AppLocale, strings: LocaleStrings): LocaleStrings =>
+  brandStrings(fillPluralGaps(code, strings));

@@ -11,7 +11,7 @@ test.each(LOCALE_CODES)(
   async (locale) => {
     const policy = BRAND_POLICIES.shared;
     expect(rawBrandSignature(STRINGS[locale], policy)).toBe(legacy.shared[locale]);
-    expect(upstreamBrandLeaks(brandStrings(await loadStrings[locale]()), policy)).toEqual([]);
+    expect(upstreamBrandLeaks(await loadStrings[locale](), policy)).toEqual([]);
     expect(upstreamBrandLeaks(resources[locale].translation, policy)).toEqual([]);
   },
 );
