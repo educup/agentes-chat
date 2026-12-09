@@ -164,6 +164,20 @@ describe("a link to a message far back", () => {
   const row = (id: string) => document.querySelector(`[data-message-id="${id}"]`);
   const toLatest = () =>
     document.querySelector(".channel__latest-btn[aria-label='Ir para as mensagens mais recentes']") as HTMLElement;
+  let restoreFrames = () => {};
+  afterEach(() => restoreFrames());
+  /** No frame drawn yet: what waits for one runs at `draw()`, which draws the first. */
+  function holdFrames() {
+    const real = globalThis.requestAnimationFrame;
+    const waiting: FrameRequestCallback[] = [];
+    Object.assign(globalThis, { requestAnimationFrame: (cb: FrameRequestCallback) => waiting.push(cb) });
+    restoreFrames = () => Object.assign(globalThis, { requestAnimationFrame: real });
+    return () =>
+      act(async () => {
+        restoreFrames();
+        for (const frame of waiting.splice(0)) frame(performance.now());
+      });
+  }
   /**
    * #general's newest 50 as the snapshot restores them, read again once the conversation opens: `open` goes to a
    * message, and the latest page and the page around it each wait until released.
@@ -198,10 +212,13 @@ describe("a link to a message far back", () => {
 
   test("older than every page the list could load: it opens at it, lit, read around it by id", async () => {
     const state = longChannel(6000);
+    // Its plate lasts 2.4 s from the first frame that draws it: held, it is there however long the app takes to load.
+    const draw = holdFrames();
     await renderApp(`/org/${ORG_ID}/c/${GENERAL_ID}?m=far-2`, { api: createFakeApi(state) });
     // Opened far back, the list waits for the page around the message before it lands: a loaded machine takes
     // longer than a fixed number of ticks.
     await waitFor(() => expect(row("far-2")?.classList.contains("ac-msg--focus")).toBe(true), { timeout: 4000 });
+    await draw();
     expect(state.calls.find((c) => c.method === "chat.messages")?.args[1]).toMatchObject({
       around: "far-2",
       limit: 200,
@@ -214,10 +231,13 @@ describe("a link to a message far back", () => {
 
   test("scrolling down reads the newer pages until the latest; the round button goes straight back to it", async () => {
     const state = longChannel(400);
+    // Its plate lasts 2.4 s from the first frame that draws it: held, it is there however long the app takes to load.
+    const draw = holdFrames();
     await renderApp(`/org/${ORG_ID}/c/${GENERAL_ID}?m=far-150`, { api: createFakeApi(state) });
     // Opened far back, the list waits for the page around the message before it lands: a loaded machine takes
     // longer than a fixed number of ticks.
     await waitFor(() => expect(row("far-150")?.classList.contains("ac-msg--focus")).toBe(true), { timeout: 4000 });
+    await draw();
     expect(row("far-249")).not.toBeNull();
     expect(row("far-250")).toBeNull();
     const list = document.querySelector(".channel__messages") as HTMLElement;
@@ -236,6 +256,19 @@ describe("a link to a message far back", () => {
     await settle(6);
     expect(row("far-399")).not.toBeNull();
     expect(row("far-150")).not.toBeNull();
+  });
+
+  test("a page slow to draw keeps its plate: its 2.4 s count from the first frame that draws it", async () => {
+    const draw = holdFrames();
+    await renderApp(`/org/${ORG_ID}/c/${GENERAL_ID}?m=far-150`, { api: createFakeApi(longChannel(400)) });
+    await waitFor(() => expect(row("far-150")?.classList.contains("ac-msg--focus")).toBe(true), { timeout: 4000 });
+    // More than 2.4 s with no frame drawn: a slow machine still busy with the rows that landed and the rest of the app.
+    await act(() => new Promise((r) => setTimeout(r, 2600)));
+    expect(row("far-150")?.classList.contains("ac-msg--focus")).toBe(true);
+    await draw();
+    expect(row("far-150")?.classList.contains("ac-msg--focus")).toBe(true);
+    await act(() => new Promise((r) => setTimeout(r, 2600)));
+    expect(row("far-150")?.classList.contains("ac-msg--focus")).toBe(false);
   });
 
   test("the round button leaves the page far back for the latest", async () => {
