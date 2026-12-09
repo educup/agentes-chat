@@ -401,7 +401,7 @@ async function failInterrupted(deps: RecoveryDeps, run: AgentRun, at: SweepTime)
 }
 
 /** Runs still active in a channel, for the app to reconcile its live rows on load and reconnect. */
-export async function activeRunsIn(db: Database, orgId: string, channelId: string) {
+export async function activeRunsIn(db: Database, orgId: string, channelId: string, viewerId: string | null = null) {
   const rows = rowsOf<{
     id: string;
     agent_id: string;
@@ -422,7 +422,9 @@ export async function activeRunsIn(db: Database, orgId: string, channelId: strin
         r.heartbeat_at, r.working_since, r.created_at, c.kind, array_to_json(r.pending_message_ids || r.after_message_ids) as pending,
         (r.background or r.work_id is not null) as background, r.reply_in_thread
       from ${agentRuns} r join ${channels} c on c.id = r.channel_id
+      join ${schema.agents} a on a.id = r.agent_id and a.org_id = r.org_id
       where r.org_id = ${orgId}::uuid and r.channel_id = ${channelId}::uuid
+        and (a.scope = 'workspace' or a.owner_user_id = ${viewerId})
         and r.status in ('queued', 'running', 'waiting_approval', 'waiting_input')
       order by r.created_at`),
   );

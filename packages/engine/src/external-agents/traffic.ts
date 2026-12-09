@@ -7,6 +7,7 @@ import { publishMessageCreated } from "../events";
 import { appAuthorOf } from "../integrations/author";
 import { wakeForRuns } from "../machine-wake";
 import { insertMessageWithRuns, messageView } from "../messages";
+import { visibleMessageSql } from "../personal-agents/activity";
 import { standingRefusal } from "../standing";
 import type { ExternalAgentPrincipal } from "./principal";
 
@@ -54,6 +55,7 @@ export interface AgentReadMessage {
  * or moved into the thread since gets only at the daily pass (`sealStragglers`). The flag is checked too.
  */
 const readable = sql`${messages.deletedAt} is null and ${messages.meta} -> 'notice' is null
+  and ${visibleMessageSql(null)}
   and coalesce(${messages.meta} ->> 'confidential', '') <> 'true'
   and not ${confidentialThreadSql(sql`${messages.orgId}`, sql`coalesce(${messages.threadId}, ${messages.id})`)}`;
 

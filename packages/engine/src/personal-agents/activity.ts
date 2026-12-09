@@ -1,0 +1,206 @@
+import { and, type Database, eq, inArray, schema, sql } from "@agenteschat/db";
+import type { ChannelEvent } from "../events";
+import { getMessage, type MessageView, messageView } from "../messages";
+
+const { agents, agentRuns, messages } = schema;
+
+/** A private card is work in progress, even when the eventual reply is shared with the conversation. */
+export const PERSONAL_INTERNAL_CARDS = [
+  "approvalId",
+  "approval",
+  "questionId",
+  "question",
+  "secretRequest",
+  "secretRequestId",
+  "browserHandoff",
+  "machineTask",
+  "machineTaskResumed",
+  "notice",
+  "actionCard",
+  "deviceWait",
+  "calendarProposal",
+  "feedbackOffer",
+  "codeSuggestion",
+] as const;
+
+export const personalInternalCard = (meta: Record<string, unknown>) =>
+  PERSONAL_INTERNAL_CARDS.some((key) => meta[key] != null);
+
+export function visibleMessageSql(viewerId: string | null) {
+  return sql`(not (${messages.meta} ?| array[${sql.join(
+    PERSONAL_INTERNAL_CARDS.map((key) => sql`${key}::text`),
+    sql`, `,
+  )}])
+    or not exists (select 1 from ${agents} pa where pa.org_id = ${messages.orgId}
+      and pa.id = ${messages.authorAgentId} and pa.scope = 'personal' and pa.owner_user_id is distinct from ${viewerId}))`;
+}
+
+export async function personalAgentOwners(db: Database, orgId: string, ids?: readonly string[]) {
+  if (ids?.length === 0) return new Map<string, string | null>();
+  const rows = await db
+    .select({ id: agents.id, owner: agents.ownerUserId })
+    .from(agents)
+    .where(
+      and(
+        eq(agents.orgId, orgId),
+        eq(agents.scope, "personal"),
+        ids ? inArray(agents.id, [...new Set(ids)]) : undefined,
+      ),
+    );
+  return new Map(rows.map((a) => [a.id, a.owner]));
+}
+
+export const privateAgentFor = (owners: ReadonlyMap<string, string | null>, agentId: string, viewerId: string | null) =>
+  owners.has(agentId) && (viewerId === null || owners.get(agentId) !== viewerId);
+
+const REPLY_META = new Set([
+  "artifacts",
+  "media",
+  "mediaAfter",
+  "replyTo",
+  "quotes",
+  "textCites",
+  "voice",
+  "confidential",
+]);
+
+/** A personal agent's posted reply is a chat message. Its run and everything attached to its work stay with its owner. */
+export function sharedPersonalReply(message: MessageView): MessageView {
+  const { actions, usage, longWork, handedWorks, memories, receipts, before, ...reply } = message;
+  return {
+    ...reply,
+    agentRunId: null,
+    meta: Object.fromEntries(Object.entries(message.meta).filter(([key]) => REPLY_META.has(key))),
+    ...(before ? { before: before.filter((m) => !personalInternalCard(m.meta)).map(sharedPersonalReply) } : {}),
+  };
+}
+
+const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const idsOf = (...values: unknown[]) => values.flatMap((v) => (typeof v === "string" && uuid.test(v) ? [v] : []));
+const RUN_REFERENCE_KEYS = ["steeredRunIds", "stoppedRunIds"] as const;
+const runIdsIn = (meta: Record<string, unknown>, key: (typeof RUN_REFERENCE_KEYS)[number]) =>
+  Array.isArray(meta[key]) ? idsOf(...meta[key]) : [];
+
+export async function personalRunOwners(db: Database, orgId: string, metas: Record<string, unknown>[]) {
+  const ids = [...new Set(metas.flatMap((meta) => RUN_REFERENCE_KEYS.flatMap((key) => runIdsIn(meta, key))))];
+  if (!ids.length) return new Map<string, string | null>();
+  const rows = await db
+    .select({ id: agentRuns.id, owner: agents.ownerUserId })
+    .from(agentRuns)
+    .innerJoin(agents, and(eq(agents.orgId, agentRuns.orgId), eq(agents.id, agentRuns.agentId)))
+    .where(and(eq(agentRuns.orgId, orgId), inArray(agentRuns.id, ids), eq(agents.scope, "personal")));
+  return new Map(rows.map((run) => [run.id, run.owner]));
+}
+
+export function projectMessageRunReferences(
+  message: MessageView,
+  owners: ReadonlyMap<string, string | null>,
+  viewerId: string | null,
+): MessageView {
+  if (!owners.size) return message;
+  const meta = { ...message.meta };
+  for (const key of RUN_REFERENCE_KEYS) {
+    const ids = runIdsIn(meta, key);
+    const visible = ids.filter((id) => !privateAgentFor(owners, id, viewerId));
+    if (visible.length === ids.length) continue;
+    if (visible.length) meta[key] = visible;
+    else delete meta[key];
+  }
+  return { ...message, meta };
+}
+
+const recordOf = (v: unknown): Record<string, unknown> =>
+  v && typeof v === "object" ? (v as Record<string, unknown>) : {};
+const PRIVATE_CARD_EVENTS = new Set([
+  "calendar.proposal.updated",
+  "agent.proposal.updated",
+  "action_card.updated",
+  "card.delegate",
+  "device_wait.updated",
+  "feedback_offer.updated",
+  "message.pinned",
+  "message.unpinned",
+  "code.suggestion",
+]);
+
+/** A personal agent's private card is absent from other viewers' conversation previews. */
+export async function privateCardAudience(db: Database, orgId: string, agentId: string, messageId: string) {
+  const owners = await personalAgentOwners(db, orgId, [agentId]);
+  if (!owners.has(agentId)) return undefined;
+  const message = await getMessage(db, orgId, messageId);
+  return message && personalInternalCard(message.meta) ? (owners.get(agentId) ?? null) : undefined;
+}
+
+/** Prepare one channel event for all sockets on the replica. The actual recipient is checked at delivery. */
+export async function channelActivityForViewers(db: Database, orgId: string, event: ChannelEvent) {
+  const frame = recordOf(event);
+  const nested = ["approval", "question", "secretRequest", "handoff", "task", "work"].map((k) => recordOf(frame[k]));
+  const direct = idsOf(frame.agentId, frame.consultedAgentId, frame.stillOutAgentId, ...nested.map((v) => v.agentId));
+
+  if (event.type === "message.created") {
+    const stored = event.message ?? (event.agentRunId ? await getMessage(db, orgId, event.messageId) : null);
+    const view = stored && ("author" in stored ? stored : messageView(stored));
+    if (!view) return () => event;
+    const authorId = view.author.type === "agent" ? view.author.id : null;
+    const [owners, runOwners] = await Promise.all([
+      personalAgentOwners(db, orgId, authorId ? [authorId] : []),
+      personalRunOwners(db, orgId, event.message ? [view.meta] : []),
+    ]);
+    return (viewerId: string) => {
+      if (!authorId || !privateAgentFor(owners, authorId, viewerId)) {
+        if (!event.message || !runOwners.size) return event;
+        return { ...event, message: projectMessageRunReferences(view, runOwners, viewerId) };
+      }
+      if (personalInternalCard(view.meta)) return null;
+      return event.message ? { ...event, message: sharedPersonalReply(view) } : { ...event, agentRunId: null };
+    };
+  }
+
+  if (event.type === "message.routed") {
+    const owners = await personalAgentOwners(db, orgId, [
+      ...event.seenBy,
+      ...event.pickedBy,
+      ...(event.blocked ?? []),
+      ...(event.referenced ?? []),
+      ...(event.runs ?? []).map((run) => run.agentId),
+    ]);
+    return (viewerId: string) => {
+      if (!owners.size) return event;
+      const visible = (id: string) => !privateAgentFor(owners, id, viewerId);
+      return {
+        ...event,
+        seenBy: event.seenBy.filter(visible),
+        pickedBy: event.pickedBy.filter(visible),
+        blocked: event.blocked?.filter(visible),
+        referenced: event.referenced?.filter(visible),
+        runs: event.runs?.filter((run) => visible(run.agentId)),
+      };
+    };
+  }
+
+  if (event.type === "message.actions" || event.type === "message.memories") {
+    const ownerIds = (event.type === "message.actions" ? event.actions : event.memories).map((item) => item.agentId);
+    const owners = await personalAgentOwners(db, orgId, ownerIds);
+    return (viewerId: string) => {
+      if (!owners.size) return event;
+      const visible = (item: { agentId: string }) => !privateAgentFor(owners, item.agentId, viewerId);
+      return event.type === "message.actions"
+        ? { ...event, actions: event.actions.filter(visible) }
+        : { ...event, memories: event.memories.filter(visible) };
+    };
+  }
+
+  if (frame.runId && !direct.length) {
+    const [run] = await db
+      .select({ agentId: agentRuns.agentId })
+      .from(agentRuns)
+      .where(and(eq(agentRuns.orgId, orgId), inArray(agentRuns.id, idsOf(frame.runId))));
+    if (run) direct.push(run.agentId);
+  }
+  if (PRIVATE_CARD_EVENTS.has(event.type) && typeof frame.messageId === "string") {
+    const message = await getMessage(db, orgId, frame.messageId);
+    if (message?.authorAgentId) direct.push(message.authorAgentId);
+  }
+  const owners = await personalAgentOwners(db, orgId, direct);
+  return (viewerId: string) => (direct.some((id) => privateAgentFor(owners, id, viewerId)) ? null : event);
+}

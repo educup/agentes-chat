@@ -23,7 +23,7 @@ import {
   sql,
 } from "@agenteschat/db";
 import type { EmbeddingResult } from "@agenteschat/providers";
-import { agentIdsSeen, isPlaybook } from "./audience";
+import { agentIdsSeen, isPlaybook, personalActivityVisibleSql } from "./audience";
 import { caches } from "./cache";
 import { CONFIDENTIAL_STUB, isConfidential } from "./confidential";
 import { ACCESS_WORD, HOW_TO_WORD } from "./context/items";
@@ -36,6 +36,7 @@ import { replyExcerpt } from "./messages";
 import { isQuietNotice } from "./notices";
 import { can, requirePermission } from "./organizations";
 import { enqueue } from "./outbox";
+import { personalAgentOwners, visibleMessageSql } from "./personal-agents/activity";
 import { rightHandId } from "./right-hand";
 import { isRoutineRoomKey } from "./routine-brief";
 import { openOrg } from "./standing";
@@ -51,7 +52,8 @@ export interface SearchDeps {
 }
 
 /** Builds the search document of one source, or null when it should not be in the index. */
-export type DocumentBuilder = (db: Database, orgId: string, sourceId: string) => Promise<SearchDocument | null>;
+type IndexDocument = SearchDocument & { modelAgentId?: string | null };
+export type DocumentBuilder = (db: Database, orgId: string, sourceId: string) => Promise<IndexDocument | null>;
 
 const builders = new Map<SearchKind, DocumentBuilder>();
 
@@ -68,7 +70,15 @@ registerDocumentBuilder("message", async (db, orgId, id) => {
   // A notice only its agent reads, or one written for the agent that is never news, is nobody's to find. Nor is a
   // message of a confidential thread (ADR 0190): the job that asks for it deletes what was indexed before the mark.
   if (!m || m.deletedAt || isQuietNotice(m.meta) || isConfidential(m.meta)) return null;
-  return { orgId, kind: "message", sourceId: m.id, channelIds: [m.channelId], body: m.body, createdAt: m.createdAt };
+  return {
+    orgId,
+    kind: "message",
+    sourceId: m.id,
+    channelIds: [m.channelId],
+    body: m.body,
+    modelAgentId: m.authorAgentId,
+    createdAt: m.createdAt,
+  };
 });
 
 registerDocumentBuilder("context_item", async (db, orgId, id) => {
@@ -85,6 +95,7 @@ registerDocumentBuilder("context_item", async (db, orgId, id) => {
     channelIds: c.channelIds,
     title: `${c.kind}${c.title ? `: ${c.title}` : ""}`,
     body: c.content,
+    modelAgentId: c.agentId,
     // Its key is English (`KEY_DESCRIPTION`): a request in another language still finds it by those words (ADR 0167).
     keywords: c.subjectKey
       .split(" ")
@@ -120,7 +131,7 @@ export async function indexSource(deps: SearchDeps, input: { orgId: string; kind
  * Upserts documents, with vectors for the kinds that get them (`EMBEDDINGS_KINDS`). When the vectors fail, the
  * documents still go in, found by their words, and the failure is thrown so the job tries them again.
  */
-async function upsertWithEmbeddings(deps: SearchDeps, orgId: string, docs: SearchDocument[]) {
+async function upsertWithEmbeddings(deps: SearchDeps, orgId: string, docs: IndexDocument[]) {
   if (docs.length === 0) return;
   const withVectors: SearchDocument[] = [];
   let failed = false;
@@ -135,11 +146,19 @@ async function upsertWithEmbeddings(deps: SearchDeps, orgId: string, docs: Searc
           .where(and(eq(channels.orgId, orgId), inArray(channels.id, channelIds), personalDmSql))
       : [];
     const privateIds = new Set(personal.map((c) => c.id));
-    const group = all.filter((d) => {
-      if (!d.channelIds.some((id) => privateIds.has(id))) return true;
-      withVectors.push({ ...d, embedding: null, embeddingModel: null });
-      return false;
-    });
+    const privateAgents = await personalAgentOwners(
+      deps.db,
+      orgId,
+      all.flatMap((d) => (d.modelAgentId ? [d.modelAgentId] : [])),
+    );
+    const group: SearchDocument[] = [];
+    for (const { modelAgentId, ...doc } of all) {
+      if ((modelAgentId && privateAgents.has(modelAgentId)) || doc.channelIds.some((id) => privateIds.has(id))) {
+        withVectors.push({ ...doc, embedding: null, embeddingModel: null });
+      } else {
+        group.push(doc);
+      }
+    }
     if (group.length === 0) continue;
     let embedded: EmbeddingResult | null = null;
     try {
@@ -428,6 +447,7 @@ async function fileSearchScopes(db: Database, orgId: string, userId: string) {
 }
 
 export type QueryEmbedding = Awaited<ReturnType<ModelGateway["embed"]>>;
+export type SearchModelSource = { agentId: string; runId?: string; channelId?: string; threadRootId?: string };
 
 /** A run's memory and wiki search the first this many characters of its trigger. */
 export const RUN_QUERY_CHARS = 500;
@@ -441,10 +461,22 @@ export function sharedQueryEmbedding(
   orgId: string,
   text: string,
   kinds: SearchKind[],
+  source?: SearchModelSource,
 ) {
   let embedded: Promise<QueryEmbedding> | null = null;
   return () => {
-    embedded ??= deps.gateway.embed({ orgId, texts: [text], inputType: "query", kinds }).catch(() => null);
+    embedded ??= deps.gateway
+      .embed({
+        orgId,
+        agentId: source?.agentId,
+        runId: source?.runId,
+        channelId: source?.channelId,
+        threadRootId: source?.threadRootId,
+        texts: [text],
+        inputType: "query",
+        kinds,
+      })
+      .catch(() => null);
     return embedded;
   };
 }
@@ -464,6 +496,7 @@ export async function searchVisible(
      * what was read there.
      */
     wordsOnly?: boolean;
+    source?: SearchModelSource;
     /** The query's embedding from `sharedQueryEmbedding`, in place of its own. */
     queryEmbedding?: () => Promise<QueryEmbedding>;
   } & Pick<
@@ -478,6 +511,10 @@ export async function searchVisible(
           deps.gateway
             .embed({
               orgId: input.orgId,
+              agentId: input.source?.agentId,
+              runId: input.source?.runId,
+              channelId: input.source?.channelId,
+              threadRootId: input.source?.threadRootId,
               texts: [input.text],
               inputType: "query",
               kinds: input.messages ? ["message"] : input.kinds,
@@ -485,7 +522,7 @@ export async function searchVisible(
             .catch(() => null))
       : null;
   const index = await deps.search.forOrg(input.orgId);
-  return index.query({
+  const hits = await index.query({
     text: input.text,
     embedding: embedded?.vectors[0] ?? null,
     embeddingModel: embedded?.model,
@@ -501,6 +538,46 @@ export async function searchVisible(
     messages: input.messages,
     sort: input.sort,
   });
+  const sourceAgentId = input.source?.agentId;
+  if (!sourceAgentId) return hits;
+  const items = hits.flatMap((hit) => (hit.kind === "context_item" ? [hit.sourceId] : []));
+  const messageIds = hits.flatMap((hit) => (hit.kind === "message" ? [hit.sourceId] : []));
+  const [privateItems, privateCards] = await Promise.all([
+    items.length
+      ? deps.db
+          .select({ id: contextItems.id })
+          .from(contextItems)
+          .innerJoin(schema.agents, eq(schema.agents.id, contextItems.agentId))
+          .where(
+            and(
+              eq(contextItems.orgId, input.orgId),
+              inArray(contextItems.id, items),
+              eq(schema.agents.scope, "personal"),
+              ne(schema.agents.id, sourceAgentId),
+            ),
+          )
+      : [],
+    messageIds.length
+      ? deps.db
+          .select({ id: messages.id })
+          .from(messages)
+          .where(
+            and(
+              eq(messages.orgId, input.orgId),
+              inArray(messages.id, messageIds),
+              sql`${messages.authorAgentId} is distinct from ${sourceAgentId}`,
+              sql`not ${visibleMessageSql(null)}`,
+            ),
+          )
+      : [],
+  ]);
+  const hiddenItems = new Set(privateItems.map((item) => item.id));
+  const hiddenCards = new Set(privateCards.map((card) => card.id));
+  return hits.filter(
+    (hit) =>
+      (hit.kind !== "context_item" || !hiddenItems.has(hit.sourceId)) &&
+      (hit.kind !== "message" || !hiddenCards.has(hit.sourceId)),
+  );
 }
 
 /** A person's search filters (ADR 0123): what `searchForUser` takes besides the words. */
@@ -517,7 +594,13 @@ export async function searchForUser(
   deps: SearchDeps,
   userId: string,
   orgId: string,
-  input: { text: string; kinds?: SearchKind[]; limit?: number; wordsOnly?: boolean } & UserSearchFilters,
+  input: {
+    text: string;
+    kinds?: SearchKind[];
+    limit?: number;
+    wordsOnly?: boolean;
+    source?: SearchModelSource;
+  } & UserSearchFilters,
 ) {
   const membership = await requirePermission(deps.db, userId, orgId, "read");
   const { channelIds, reach, ...rest } = input;
@@ -553,8 +636,14 @@ export async function searchForUser(
     const archived = await deps.db
       .select({ id: m.id })
       .from(m)
-      .innerJoin(t, and(eq(t.orgId, m.orgId), eq(t.rootMessageId, m.threadId)))
-      .where(and(eq(m.orgId, orgId), inArray(m.id, found), eq(t.state, "archived")));
+      .leftJoin(t, and(eq(t.orgId, m.orgId), eq(t.rootMessageId, m.threadId)))
+      .where(
+        and(
+          eq(m.orgId, orgId),
+          inArray(m.id, found),
+          or(eq(t.state, "archived"), sql`not ${visibleMessageSql(userId)}`),
+        ),
+      );
     const gone = new Set(archived.map((r) => r.id));
     hits = hits.filter((h) => h.kind !== "message" || !gone.has(h.sourceId));
   }
@@ -592,7 +681,13 @@ export async function searchForUser(
           createdByKind: contextItems.createdByKind,
         })
         .from(contextItems)
-        .where(and(eq(contextItems.orgId, orgId), inArray(contextItems.id, items))),
+        .where(
+          and(
+            eq(contextItems.orgId, orgId),
+            inArray(contextItems.id, items),
+            personalActivityVisibleSql(orgId, sql`${contextItems.agentId}`, userId),
+          ),
+        ),
       agentIdsSeen(deps.db, userId, orgId),
       rightHandId(deps.db, orgId),
     ]);

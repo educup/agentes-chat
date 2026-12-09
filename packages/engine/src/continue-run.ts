@@ -227,6 +227,8 @@ export async function continueRun(
       actor: { type: "person", id: userId },
       action: "run.continued",
       target: { type: "agent_run", id: newRunId },
+      runId: newRunId,
+      channelId: stopped.channelId,
       details: { agentId: stopped.agentId, continues: stopped.id, ...(skipped ? { answerAnyway: true } : {}) },
     });
     return true;

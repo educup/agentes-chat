@@ -442,9 +442,11 @@ export function appWrites(deps: AppsToolDeps, p: AppPrincipal) {
     agentByRef: async (ref: string) => {
       const handle = ref.replace(/^@/, "").toLowerCase();
       const agent =
-        (await listAgents(deps.db, p.userId, p.orgId)).find((a) => a.id === ref || a.handle.toLowerCase() === handle) ??
-        (z.uuid().safeParse(ref).success ? await getAgent(deps.db, p.orgId, ref) : null);
-      if (!agent) throw new ValidationError(`No agent "${ref}" in this workspace. list_agents lists the agents.`);
+        (await listAgents(deps.db, p.userId, p.orgId)).find(
+          (a) => a.scope === "workspace" && (a.id === ref || a.handle.toLowerCase() === handle),
+        ) ?? (z.uuid().safeParse(ref).success ? await getAgent(deps.db, p.orgId, ref) : null);
+      if (agent?.scope !== "workspace")
+        throw new ValidationError(`No agent "${ref}" in this workspace. list_agents lists the agents.`);
       return agent;
     },
   };

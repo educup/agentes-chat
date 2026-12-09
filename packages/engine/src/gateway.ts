@@ -455,9 +455,21 @@ export function createModelGateway(deps: ModelGatewayDeps) {
   /** A workspace endpoint's model names its own credential (ADR 0146): that key, whatever the agent's. */
   const pinnedKey = (model: string) => parseCustomModel(model)?.credentialId ?? null;
   const agentKey = async (agent: Agent, provider: string) => {
-    await refuseWorkspaceKeyForPersonal(agent);
+    if (agent.scope === "personal") return personalWorkspaceKey(agent.orgId, provider, agent.model, agent.credentialId);
     return resolveKey(agent.orgId, provider, pinnedKey(agent.model) ?? agent.credentialId);
   };
+
+  async function personalWorkspaceKey(orgId: string, provider: string, model: string, credentialId?: string | null) {
+    await refuseWorkspaceKeyForPersonal({ orgId, scope: "personal" });
+    if (pinnedKey(model) || credentialId)
+      throw new ForbiddenError(
+        "A personal agent doesn't think on a named workspace key",
+        "personal_agent.workspace_key",
+      );
+    const defaultId = await orgDefaultCredentialId(orgId, provider);
+    if (!defaultId) throw noKey(provider);
+    return resolveKey(orgId, provider, defaultId);
+  }
 
   /**
    * A personal agent costs the workspace nothing unless its admins lend it their key (ADR 0283 §8,
@@ -483,7 +495,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
     call: { orgId: string; agentId?: string | null; runId?: string | null },
     auxiliary = false,
   ) {
-    if (!call.agentId && !call.runId) return;
+    if (!call.agentId && !call.runId) return false;
     const { agents, agentRuns, messages } = schema;
     const sources = await db
       .select({
@@ -519,15 +531,17 @@ export function createModelGateway(deps: ModelGatewayDeps) {
         throw new ForbiddenError("This model call cannot read a confidential conversation");
       }
     }
+    return sources.some((source) => source.scope === "personal");
   }
   async function checkOrgModelSource(call: OrgCall) {
-    await checkModelSource(call, true);
+    const personal = await checkModelSource(call, true);
     if (
       (call.threadRootId && (await threadIsConfidential(db, call.orgId, call.threadRootId))) ||
       (call.channelId && (await isPersonalDm(db, call.orgId, call.channelId)))
     ) {
       throw new ForbiddenError("This model call cannot read a private conversation");
     }
+    return personal;
   }
   const orgKey = (orgId: string, provider: string, model: string) => resolveKey(orgId, provider, pinnedKey(model));
 
@@ -990,7 +1004,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
    * else the workspace's default for it, else the platform's.
    */
   async function imageKey(orgId: string, provider: string, model: string, agent: Agent | null): Promise<Key> {
-    await refuseWorkspaceKeyForPersonal(agent);
+    if (agent?.scope === "personal") return personalWorkspaceKey(orgId, provider, model, agent.credentialId);
     const pinned = pinnedKey(model);
     if (pinned) return resolveKey(orgId, provider, pinned);
     const own = agent?.credentialId ? await usableCredentialRow(db, orgId, agent.credentialId) : null;
@@ -1225,7 +1239,10 @@ export function createModelGateway(deps: ModelGatewayDeps) {
         if (!row || row.archivedAt) throw new NotFoundError("Agent not found");
         agent = await withEffectiveBudget(db, row);
       }
-      const key = await imageKey(call.orgId, info.provider, model, agent);
+      const key =
+        (await checkModelSource(call)) && agent?.scope !== "personal"
+          ? await personalWorkspaceKey(call.orgId, info.provider, model)
+          : await imageKey(call.orgId, info.provider, model, agent);
       if (key.endpoint && key.endpoint.style !== "openai")
         throw new ValidationError("This endpoint makes no pictures", "images.model_unavailable");
       const personId = call.personId ?? null;
@@ -1404,6 +1421,10 @@ export function createModelGateway(deps: ModelGatewayDeps) {
      */
     async embed(call: {
       orgId: string;
+      agentId?: string;
+      runId?: string;
+      channelId?: string;
+      threadRootId?: string;
       texts: string[];
       inputType: "document" | "query";
       kinds?: readonly SearchKind[];
@@ -1413,6 +1434,12 @@ export function createModelGateway(deps: ModelGatewayDeps) {
       const embedded = embeddings.kinds;
       const wanted = call.kinds?.length ? call.kinds : embedded;
       if (embedded && !wanted?.some((k) => embedded.includes(k))) return null;
+      if (
+        (await checkModelSource(call, true).catch(() => true)) ||
+        (call.channelId && (await isPersonalDm(db, call.orgId, call.channelId))) ||
+        (call.threadRootId && (await threadIsConfidential(db, call.orgId, call.threadRootId)))
+      )
+        return null;
       // Null, not a refusal: people on a hold still read and search, with full text alone.
       if (await standingRefusal(db, call.orgId)) return null;
       if (call.inputType === "document") return embedCall(embeddings, call, EMBED_DOCUMENT_TIMEOUT_MS);
@@ -1536,11 +1563,13 @@ export function createModelGateway(deps: ModelGatewayDeps) {
     /** A call for the organization (router, summaries). Not streamed to anyone; no agent budget. */
     async complete(call: OrgCall): Promise<GatewayResult> {
       await assertCanWork(db, call.orgId, call.agentId);
-      await checkOrgModelSource(call);
+      const personal = await checkOrgModelSource(call);
       const providerId = modelProvider(call.model);
       if (!providerId) throw new ValidationError(`Model ${call.model} is not in the catalog`);
       const provider = providerFor(providerId);
-      const key = await orgKey(call.orgId, providerId, call.model);
+      const key = personal
+        ? await personalWorkspaceKey(call.orgId, providerId, call.model)
+        : await orgKey(call.orgId, providerId, call.model);
       const info = await infoFor(call.orgId, call.model);
       const request: ModelRequest = {
         model: call.model,

@@ -4,8 +4,9 @@ import { requireChannelAccess } from "./channels";
 import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishChannelEvent } from "./events";
 import { inMillisecondOf } from "./message-place";
-import { getMessage, type MessageView, withMessageDetails } from "./messages";
+import { getMessage, type Message, type MessageView, withMessageDetails } from "./messages";
 import { can } from "./organizations";
+import { personalInternalCard, privateCardAudience } from "./personal-agents/activity";
 
 const { messagePins, messages } = schema;
 
@@ -41,10 +42,18 @@ async function requirePinChannel(db: Database, actorId: string, orgId: string, c
 }
 
 /** A message of this channel, not deleted. */
-async function requireMessageIn(db: Database, orgId: string, channelId: string, messageId: string) {
+async function requireMessageIn(db: Database, orgId: string, channelId: string, messageId: string, actorId: string) {
   const message = await getMessage(db, orgId, messageId);
   if (!message || message.channelId !== channelId || message.deletedAt) throw new NotFoundError("Message not found");
+  await requirePinCardViewer(db, orgId, message, actorId);
   return message;
+}
+
+async function requirePinCardViewer(db: Database, orgId: string, message: Message, actorId: string) {
+  if (message.authorAgentId && personalInternalCard(message.meta)) {
+    const onlyOwner = await privateCardAudience(db, orgId, message.authorAgentId, message.id);
+    if (onlyOwner !== undefined && onlyOwner !== actorId) throw new NotFoundError("Message not found");
+  }
 }
 
 /** Pins a message (idempotent: pinning it again keeps the first pin). */
@@ -57,12 +66,12 @@ export async function pinMessage(
 ): Promise<PinView> {
   const { db } = deps;
   await requirePinChannel(db, actorId, orgId, channelId, true);
-  const message = await requireMessageIn(db, orgId, channelId, messageId);
+  const message = await requireMessageIn(db, orgId, channelId, messageId, actorId);
   const [existing] = await db
     .select()
     .from(messagePins)
     .where(and(eq(messagePins.channelId, channelId), eq(messagePins.messageId, messageId)));
-  if (existing) return (await pinViews(db, orgId, [existing]))[0] as PinView;
+  if (existing) return (await pinViews(db, orgId, [existing], actorId))[0] as PinView;
   const [{ n } = { n: 0 }] = await db
     .select({ n: count() })
     .from(messagePins)
@@ -96,7 +105,7 @@ export async function pinMessage(
       pinnedAt: row.createdAt.toISOString(),
     });
   }
-  return (await pinViews(db, orgId, [pin]))[0] as PinView;
+  return (await pinViews(db, orgId, [pin], actorId))[0] as PinView;
 }
 
 /** Unpins a message. Not pinned: nothing changes (no error). */
@@ -108,6 +117,8 @@ export async function unpinMessage(
   messageId: string,
 ): Promise<void> {
   await requirePinChannel(deps.db, actorId, orgId, channelId, true);
+  const message = await getMessage(deps.db, orgId, messageId);
+  if (message?.channelId === channelId) await requirePinCardViewer(deps.db, orgId, message, actorId);
   const removed = await deps.db
     .delete(messagePins)
     .where(
@@ -126,11 +137,16 @@ export async function listPins(db: Database, actorId: string, orgId: string, cha
     .where(and(eq(messagePins.orgId, orgId), eq(messagePins.channelId, channelId)))
     .orderBy(desc(messagePins.createdAt), desc(messagePins.messageId))
     .limit(MAX_PINS_PER_CHANNEL);
-  return pinViews(db, orgId, rows);
+  return pinViews(db, orgId, rows, actorId);
 }
 
 /** Pins with their messages (one read on the messages' exact keys, then the list details). */
-async function pinViews(db: Database, orgId: string, pins: (typeof messagePins.$inferSelect)[]): Promise<PinView[]> {
+async function pinViews(
+  db: Database,
+  orgId: string,
+  pins: (typeof messagePins.$inferSelect)[],
+  actorId: string,
+): Promise<PinView[]> {
   if (pins.length === 0) return [];
   const found = await db
     .select()
@@ -149,6 +165,7 @@ async function pinViews(db: Database, orgId: string, pins: (typeof messagePins.$
     db,
     orgId,
     found.filter((m) => !m.deletedAt),
+    actorId,
   );
   const byId = new Map(views.map((v) => [v.id, v]));
   return pins.flatMap((p) => {

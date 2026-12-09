@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { and, eq, schema } from "@agenteschat/db";
+import { insertMessage } from "@agenteschat/engine";
 import { authorize, mcp, pkce, registerClient, requestIdOf, token } from "./ai-apps";
 import { browser, createTestServer, joinByInvitation, ORIGIN, seedOrg, signUp, type TestServer } from "./harness";
 
@@ -283,6 +284,42 @@ describe("/mcp as the agent", () => {
     const mine = await t.db.select().from(schema.messages).where(eq(schema.messages.authorAgentId, agentId));
     expect(mine).toHaveLength(1);
     expect(mine[0]).toMatchObject({ threadId: asked.id, authorType: "agent", body: "Plan: ship Friday." });
+  });
+
+  test("a personal agent's cards stay out of external threads, inboxes and replies", async () => {
+    const { b, orgId, channelId, agentId, made, post } = await setup();
+    const res = await b(`/api/app/organizations/${orgId}/agents`, {
+      json: { name: "Private Research", handle: "private-research", scope: "personal" },
+    });
+    expect(res.status).toBe(201);
+    const { id: personalId } = (await res.json()) as { id: string };
+    const root = await post("Starting the shared discussion.");
+    const add = (body: string, meta?: Record<string, unknown>) =>
+      insertMessage(t.db, {
+        orgId,
+        channelId,
+        threadId: root.id,
+        author: { type: "agent", agentId: personalId, runId: null, hop: 1 },
+        body,
+        meta,
+      });
+    const card = await add("Private action details", { questionId: crypto.randomUUID() });
+    const answer = await add("A visible reply");
+    await t.db.insert(schema.externalAgentWakes).values({
+      orgId,
+      agentId,
+      messageId: card.id,
+      channelId,
+      threadRootId: root.id,
+      reason: "mention",
+      hop: 1,
+      stretchId: root.id,
+    });
+    expect((await call(made.token, "read_inbox")).data.wakes).toEqual([]);
+    expect((await call(made.token, "read_thread", { message_id: card.id })).isError).toBe(true);
+    expect((await call(made.token, "reply_to_message", { message_id: card.id, text: "Got it." })).isError).toBe(true);
+    const visible = await call(made.token, "read_thread", { message_id: root.id });
+    expect(visible.data.replies.map((m: { id: string }) => m.id)).toEqual([answer.id]);
   });
 
   test("it reads and posts only where it is a member", async () => {

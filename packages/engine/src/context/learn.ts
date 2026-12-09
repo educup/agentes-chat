@@ -525,6 +525,7 @@ export async function learnRun(
   if (await threadIsConfidential(db, run.orgId, run.threadRootId)) return { ...out, skipped: "confidential" };
   const [agent] = await db.select().from(agents).where(eq(agents.id, run.agentId));
   if (!agent || agent.archivedAt) return { ...out, skipped: "missing" };
+  if (agent.scope === "personal") return { ...out, skipped: "learning_off" };
   // The right hand learns like every agent, but answers everyone: what it learns stays where it was said, and a person
   // (or the workspace) can turn it off. Nobody behind the run: nobody to keep it for.
   const rightHand = isRightHand(agent);

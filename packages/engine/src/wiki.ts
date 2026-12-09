@@ -33,6 +33,7 @@ import {
   registerDocumentBuilder,
   registerReindexSource,
   type SearchDeps,
+  type SearchModelSource,
   searchVisible,
 } from "./search";
 import { type Audience, adminChannelSql, taskSeenSql } from "./task-access";
@@ -2670,9 +2671,16 @@ export async function wikiGraph(db: Database, actor: WikiActor, orgId: string) {
 }
 
 /** Wiki search: hybrid search when available, else title and body words. */
-export async function searchWiki(deps: WikiDeps, actor: WikiActor, orgId: string, text: string, limit = 8) {
+export async function searchWiki(
+  deps: WikiDeps,
+  actor: WikiActor,
+  orgId: string,
+  text: string,
+  limit = 8,
+  source?: SearchModelSource,
+) {
   await requireReader(deps.db, actor, orgId);
-  return searchPages(deps, actor, orgId, text, limit);
+  return searchPages(deps, actor, orgId, text, limit, undefined, undefined, source);
 }
 
 /**
@@ -2687,6 +2695,7 @@ async function searchPages(
   limit: number,
   minTextRank?: number,
   queryEmbedding?: () => Promise<QueryEmbedding>,
+  source?: SearchModelSource,
 ): Promise<PageRow[]> {
   const q = text.trim();
   if (!q) return [];
@@ -2700,6 +2709,7 @@ async function searchPages(
       match: "any",
       minTextRank,
       queryEmbedding,
+      source,
     }).catch(() => null);
     if (minTextRank !== undefined && !hits?.length) return [];
     if (hits && hits.length > 0) {
@@ -2928,8 +2938,15 @@ export async function wikiPageHeld(db: Database, actor: WikiActor, orgId: string
 }
 
 /** `searchWiki` for a run: what it may read, and whether the best match is kept from this conversation only. */
-export async function searchWikiForRun(deps: WikiDeps, actor: WikiActor, orgId: string, text: string, limit = 8) {
-  const hits = await searchWiki(deps, withoutConversation(actor), orgId, text, limit);
+export async function searchWikiForRun(
+  deps: WikiDeps,
+  actor: WikiActor,
+  orgId: string,
+  text: string,
+  limit = 8,
+  source?: SearchModelSource,
+) {
+  const hits = await searchWiki(deps, withoutConversation(actor), orgId, text, limit, source);
   const seen = await visibleIds(
     deps.db,
     actor,

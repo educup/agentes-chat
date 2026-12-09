@@ -62,7 +62,7 @@ export function registerManageTools(deps: AppsToolDeps, p: AppPrincipal, tool: R
       ]);
       return {
         agents: agents
-          .filter((a) => listsAgentTo(a, p.userId, membership))
+          .filter((a) => a.scope === "workspace" && listsAgentTo(a, p.userId, membership))
           .map((a) => ({ id: a.id, name: a.name, handle: a.handle, role: fenced(a.role, 200) })),
         skills: skills.map((s) => ({ id: s.id, name: s.name })),
         routines: routines.map((r) => ({ id: r.id, name: r.name, agent_id: r.agentId })),

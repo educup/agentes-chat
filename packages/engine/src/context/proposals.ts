@@ -42,6 +42,7 @@ import {
   managesAgent,
   OWNER_COLUMNS,
   ownsAgent,
+  personalActivityVisibleSql,
   seesAgentDetails,
   speakerFor,
 } from "../audience";
@@ -598,6 +599,8 @@ export async function listProposals(
     .where(
       and(
         eq(contextProposals.orgId, orgId),
+        personalActivityVisibleSql(orgId, sql`${contextProposals.agentId}`, actorId),
+        personalActivityVisibleSql(orgId, sql`${contextProposals.proposedByAgentId}`, actorId),
         options.status ? eq(contextProposals.status, options.status) : undefined,
         options.agentId ? eq(contextProposals.agentId, options.agentId) : undefined,
         options.ids ? inArray(contextProposals.id, options.ids) : undefined,
@@ -729,7 +732,14 @@ export async function decideProposal(
   const [p] = await db
     .select()
     .from(contextProposals)
-    .where(and(eq(contextProposals.id, proposalId), eq(contextProposals.orgId, orgId)));
+    .where(
+      and(
+        eq(contextProposals.id, proposalId),
+        eq(contextProposals.orgId, orgId),
+        personalActivityVisibleSql(orgId, sql`${contextProposals.agentId}`, actorId),
+        personalActivityVisibleSql(orgId, sql`${contextProposals.proposedByAgentId}`, actorId),
+      ),
+    );
   if (!p) throw new NotFoundError("Proposal not found");
   const review = options.review;
   // What the review left out, whoever may make it still applies from its card.
@@ -958,7 +968,14 @@ export async function askProposal(
   const [p] = await db
     .select()
     .from(contextProposals)
-    .where(and(eq(contextProposals.id, proposalId), eq(contextProposals.orgId, orgId)));
+    .where(
+      and(
+        eq(contextProposals.id, proposalId),
+        eq(contextProposals.orgId, orgId),
+        personalActivityVisibleSql(orgId, sql`${contextProposals.agentId}`, actorId),
+        personalActivityVisibleSql(orgId, sql`${contextProposals.proposedByAgentId}`, actorId),
+      ),
+    );
   if (!p) throw new NotFoundError("Proposal not found");
   await requirePermission(db, actorId, orgId, "read");
   if (p.requestedByUserId !== actorId)
@@ -1746,7 +1763,14 @@ export async function undoProposal(
   const [p] = await db
     .select()
     .from(contextProposals)
-    .where(and(eq(contextProposals.id, proposalId), eq(contextProposals.orgId, orgId)));
+    .where(
+      and(
+        eq(contextProposals.id, proposalId),
+        eq(contextProposals.orgId, orgId),
+        personalActivityVisibleSql(orgId, sql`${contextProposals.agentId}`, actorId),
+        personalActivityVisibleSql(orgId, sql`${contextProposals.proposedByAgentId}`, actorId),
+      ),
+    );
   if (!p) throw new NotFoundError("Proposal not found");
   if (!(await mayDecide(db, actorId, p, undefined, true)))
     throw new ForbiddenError("Only who may make this change can undo it", "proposal.not_allowed");

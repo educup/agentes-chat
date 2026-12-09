@@ -5,6 +5,7 @@ import { ForbiddenError, NotFoundError, TooManyError, ValidationError } from "..
 import { publishChannelEvent, publishMessageCreated } from "../events";
 import { wakeForRuns } from "../machine-wake";
 import { insertMessageWithRuns, messageView } from "../messages";
+import { visibleMessageSql } from "../personal-agents/activity";
 import { standingRefusal } from "../standing";
 import { cleanName, INTEGRATION_LIMITS, type IntegrationPrincipal } from "./apps";
 import { appAuthorOf } from "./author";
@@ -257,7 +258,8 @@ async function toAppMessages(db: Database, orgId: string, list: StoredMessage[])
 
 /** What a list may not show an app: a notice for an agent, a confidential thread's words, a deleted message. */
 const readable = sql`${messages.deletedAt} is null and ${messages.meta} -> 'notice' is null
-  and coalesce(${messages.meta} ->> 'confidential', '') <> 'true' and ${messages.body} <> ''`;
+  and coalesce(${messages.meta} ->> 'confidential', '') <> 'true' and ${messages.body} <> ''
+  and ${visibleMessageSql(null)}`;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

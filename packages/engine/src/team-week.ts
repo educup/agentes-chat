@@ -19,7 +19,7 @@ import { modelForTier, modelInfo } from "@agenteschat/providers";
 import { type QualityRow, qualityRows } from "./agent-quality";
 import { listApprovals } from "./approvals";
 import { DIGEST_FROM, digestWaitingOn } from "./approvals-digest";
-import { ownsAgentSql } from "./audience";
+import { ownsAgentSql, personalActivityVisibleSql } from "./audience";
 import { editContextItem, howToSql } from "./context/items";
 import { LEARN_DEFAULTS } from "./context/learn";
 import {
@@ -41,6 +41,7 @@ import { commentIssue } from "./issues";
 import { hasKpis, type KpiReading, kpiBetter, kpiSourcesExist, readKpis, sharpKpi, stopKpi } from "./kpis";
 import { getMessage, postPersonMessage } from "./messages";
 import { maySql } from "./permissions";
+import { personalAgentOwners } from "./personal-agents/activity";
 import { pushStrings } from "./push-messages";
 import { personLocale } from "./requester";
 import {
@@ -399,7 +400,7 @@ export async function buildTeamWeek(db: Database, w: Window): Promise<BuiltCard 
   const end = w.end.toISOString();
   const team = rowsOf<TeamAgent>(
     await db.execute(sql`select id, created_at, monthly_budget_nano_usd as budget, brain, model, brain_model
-      from agents where org_id = ${w.orgId} and builtin is null and archived_at is null and deleted_at is null
+      from agents where org_id = ${w.orgId} and scope = 'workspace' and builtin is null and archived_at is null and deleted_at is null
       order by created_at`),
   );
   if (team.length === 0) return null;
@@ -454,8 +455,9 @@ export async function buildTeamWeek(db: Database, w: Window): Promise<BuiltCard 
   const proposalIds: string[] = [];
 
   // Waiting for this person: one row per agent, the longest waiting first.
+  const personalOwners = await personalAgentOwners(db, w.orgId);
   const waiting = (await listApprovals(db, w.userId, w.orgId, { status: "pending", limit: 200 })).filter(
-    (a) => a.canDecide,
+    (a) => a.canDecide && !personalOwners.has(a.agentId),
   );
   if (wanted("approvals")) rows.push(...approvalRows(waiting));
 
@@ -470,7 +472,7 @@ export async function buildTeamWeek(db: Database, w: Window): Promise<BuiltCard 
         select m.author_agent_id, coalesce(m.meta->'usageWait'->>'runId', m.id::text) from messages m
         where m.org_id = ${w.orgId} and m.created_at >= ${start}::timestamptz and m.created_at < ${end}::timestamptz
           and m.meta->>'bodyCode' = 'budget_wait'
-          and m.author_agent_id in (select id from agents where org_id = ${w.orgId} and builtin is null)
+          and m.author_agent_id in (select id from agents where org_id = ${w.orgId} and scope = 'workspace' and builtin is null)
       ) s group by agent_id order by n desc limit 10`),
   );
   // A budget is the workspace's money: only an administrator's card offers to raise it.
@@ -500,7 +502,7 @@ export async function buildTeamWeek(db: Database, w: Window): Promise<BuiltCard 
   // In no channel for a day or more: #general (else the oldest public channel).
   const lonely = rowsOf<{ id: string }>(
     await db.execute(sql`select a.id from agents a
-      where a.org_id = ${w.orgId} and a.builtin is null and a.archived_at is null and a.deleted_at is null
+      where a.org_id = ${w.orgId} and a.scope = 'workspace' and a.builtin is null and a.archived_at is null and a.deleted_at is null
         and a.created_at < ${new Date(w.end.getTime() - 24 * HOUR_MS).toISOString()}::timestamptz
         and not exists (select 1 from channel_members cm join channels c on c.id = cm.channel_id
           and c.kind = 'channel' and c.archived_at is null and c.deleted_at is null where cm.agent_id = a.id)
@@ -562,7 +564,7 @@ export async function buildTeamWeek(db: Database, w: Window): Promise<BuiltCard 
 
   const stalled = wanted("stalled") ? await stalledSteps(db, w) : null;
   if (stalled) rows.push(stalled);
-  if (wanted("howto")) rows.push(...(await provenHowTos(db, w)));
+  if (wanted("howto")) rows.push(...(await provenHowTos(db, w, true)));
 
   const stats = {
     done: counts.done,
@@ -578,7 +580,8 @@ export async function buildTeamWeek(db: Database, w: Window): Promise<BuiltCard 
   // suggestion rides a card, it never posts one, and no proposal is made for a card nobody gets.
   const suggested = admin ? await suggestions(db, w, team, lately, wanted) : [];
   proposalIds.push(...suggested.map((r) => r.proposalId));
-  const moreRows: TeamWeekMoreRow[] = [...kpis, ...suggested, ...(wanted("quality") ? await qualityRows(db, w) : [])];
+  const quality = wanted("quality") ? (await qualityRows(db, w)).filter((r) => !personalOwners.has(r.agentId)) : [];
+  const moreRows: TeamWeekMoreRow[] = [...kpis, ...suggested, ...quality];
   return {
     kind: TEAM_WEEK_CARD,
     forUserId: w.userId,
@@ -601,7 +604,7 @@ const visibleSql = (w: Window) => sql`(c.visibility = 'public' or exists (select
 /** The team's runs (no built-in agent's) that began between two moments. Over `agent_runs r`. */
 const teamRunsSql = (w: Window, start: Date, end: Date) => sql`r.org_id = ${w.orgId}
     and r.created_at >= ${start.toISOString()}::timestamptz and r.created_at < ${end.toISOString()}::timestamptz
-    and r.agent_id in (select id from agents where org_id = ${w.orgId} and builtin is null)`;
+    and r.agent_id in (select id from agents where org_id = ${w.orgId} and scope = 'workspace' and builtin is null)`;
 
 /**
  * The team's runs that finished and failed between two moments, and the tasks agents closed there: the whole team's
@@ -876,6 +879,7 @@ export async function buildTeamDay(
             and coalesce(case when jsonb_typeof(coalesce(r.state, r.transcript)->'waitingForBrain'->'since') = 'number'
                 then (coalesce(r.state, r.transcript)->'waitingForBrain'->>'since')::numeric end,
               extract(epoch from r.updated_at) * 1000) <= ${w.end.getTime() - HELD_MS}))
+        and ${personalActivityVisibleSql(w.orgId, sql`r.agent_id`, w.userId)}
         and ((c.kind = 'channel' and c.visibility = 'public') or ${channelReaderSql(sql`c.id`, user)})
         and (exists (select 1 from agents oa where oa.id = r.agent_id and ${ownsAgentSql("oa", sql`${w.userId}::text`)})
           or ${theirAsk})
@@ -1190,7 +1194,7 @@ const HOWTOS_SHOWN = 3;
  * as their agent's memory page lists it (`listAgentMemoryRows`): one worked out in someone else's DM or in a private
  * channel they are not in stays there, its title included.
  */
-async function provenHowTos(db: Database, w: Window): Promise<TeamWeekRow[]> {
+async function provenHowTos(db: Database, w: Window, sharedOnly = false): Promise<TeamWeekRow[]> {
   const visible = await userVisibleChannels(db, w.orgId, w.userId);
   const rows = await db
     .select({
@@ -1207,6 +1211,7 @@ async function provenHowTos(db: Database, w: Window): Promise<TeamWeekRow[]> {
         eq(contextItems.orgId, w.orgId),
         // The agents they answer for: theirs, or one whose owner role they hold (ADR 0085, addendum of 2026-11-21).
         ownsAgentSql("agents", sql`${w.userId}::text`),
+        sharedOnly ? eq(agents.scope, "workspace") : undefined,
         isNull(agents.archivedAt),
         eq(contextItems.status, "active"),
         isNull(contextItems.supersededBy),

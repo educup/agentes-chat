@@ -1,5 +1,6 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { and, asc, type Database, type Executor, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
+import { personalActivityVisibleSql } from "./audience";
 import { publishChannelEvent } from "./events";
 import { personBehindCall } from "./requester";
 import type { ToolContext } from "./tools/types";
@@ -234,13 +235,20 @@ export async function actionsFor(
   db: Executor,
   orgId: string,
   messageIds: string[],
+  actorId?: string,
 ): Promise<Map<string, AgentActionView[]>> {
   const out = new Map<string, AgentActionView[]>();
   if (messageIds.length === 0) return out;
   const rows = await db
     .select()
     .from(agentActions)
-    .where(and(eq(agentActions.orgId, orgId), inArray(agentActions.messageId, messageIds)))
+    .where(
+      and(
+        eq(agentActions.orgId, orgId),
+        inArray(agentActions.messageId, messageIds),
+        actorId ? personalActivityVisibleSql(orgId, sql`${agentActions.agentId}`, actorId) : undefined,
+      ),
+    )
     .orderBy(asc(agentActions.createdAt), asc(agentActions.id));
   for (const r of rows) {
     if (!r.messageId) continue;

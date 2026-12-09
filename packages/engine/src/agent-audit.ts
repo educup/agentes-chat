@@ -361,6 +361,7 @@ export async function listAudit(
                 and dc.id = ${auditLog.channelId} and dc.kind = 'dm'
                 and concat('a:', pa.id) = any(string_to_array(dc.dm_key, '|')))
               or (${auditLog.action} = 'agent.handle_ceded' and pa.id::text = ${auditLog.targetId})
+              or (${auditLog.action} = 'run.continued' and pa.id::text = ${auditLog.details}->>'agentId')
             )
         )`,
         filter.actorType ? eq(auditLog.actorType, filter.actorType) : undefined,

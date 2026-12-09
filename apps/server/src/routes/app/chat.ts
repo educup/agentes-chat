@@ -521,7 +521,7 @@ export function chatRoutes(deps: AppDeps) {
       const { orgId, channelId } = c.req.valid("param");
       await requireChannelAccess(db, c.get("user").id, orgId, channelId);
       const [runs, consults] = await Promise.all([
-        activeRunsIn(db, orgId, channelId),
+        activeRunsIn(db, orgId, channelId, c.get("user").id),
         openConsultationsIn(db, orgId, channelId),
       ]);
       return c.json(

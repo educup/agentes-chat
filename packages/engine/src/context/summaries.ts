@@ -45,8 +45,8 @@ export interface ContextDeps {
 }
 
 /** How memory writes are judged: by meaning, in every organization (ADR 0028). */
-export function memoryJudging(deps: ContextDeps): MemoryJudging {
-  return { judge: judgeOf(deps), semantic: true };
+export function memoryJudging(deps: ContextDeps, source?: MemoryJudging["source"]): MemoryJudging {
+  return { judge: judgeOf(deps), semantic: true, source };
 }
 
 /** The judge of these deps: the configured one (Jev with fallback), else the org's cheap model. */

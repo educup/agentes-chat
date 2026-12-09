@@ -380,7 +380,8 @@ export async function applyAgentSetup(
             .from(schema.agents)
             .where(and(eq(schema.agents.orgId, orgId), eq(schema.agents.id, whole)))
         : [];
-      if (saved && input.remember !== false) await rememberAgentSetup(tx, membership, setupOfAgent(saved));
+      if (saved && saved.scope !== "personal" && input.remember !== false)
+        await rememberAgentSetup(tx, membership, setupOfAgent(saved));
     });
   } catch (error) {
     if (!(error instanceof PreviewOnly)) throw error;

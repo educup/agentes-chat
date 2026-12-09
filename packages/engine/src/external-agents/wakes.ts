@@ -19,6 +19,7 @@ import { confidentialThreadSql } from "../confidential";
 import { ValidationError } from "../errors";
 import { publishChannelEvent } from "../events";
 import { enqueue } from "../outbox";
+import { visibleMessageSql } from "../personal-agents/activity";
 import { replyThreadOf, transitionRun } from "../runs";
 
 const { agentRuns, agents, channels, externalAgentWakes, externalAgents, mcpEventSubscriptions, messages, users } =
@@ -182,7 +183,14 @@ export async function handOffExternalRun(deps: { db: Database; pubsub?: PubSub }
       })
       .from(messages)
       .innerJoin(channels, eq(channels.id, messages.channelId))
-      .where(and(eq(messages.orgId, run.orgId), inArray(messages.id, ids), sql`${messages.deletedAt} is null`))
+      .where(
+        and(
+          eq(messages.orgId, run.orgId),
+          inArray(messages.id, ids),
+          isNull(messages.deletedAt),
+          visibleMessageSql(null),
+        ),
+      )
       .orderBy(asc(messages.id));
     await recordWakes(tx, {
       orgId: run.orgId,
@@ -252,6 +260,7 @@ export async function wakeExternalInThread(
         eq(messages.channelId, message.channelId),
         sql`(${messages.id} = ${message.threadId}::uuid or ${messages.threadId} = ${message.threadId}::uuid)`,
         eq(messages.authorType, "agent"),
+        visibleMessageSql(null),
         eq(agents.external, true),
         sql`${agents.archivedAt} is null and ${agents.operatorHoldAt} is null`,
         audienceSql("agents", sql`${personId}::text`, { channelId: sql`${message.channelId}::uuid` }),
@@ -335,7 +344,7 @@ async function readableWakes(db: Executor, where: SQL) {
     )
     .leftJoin(users, eq(users.id, messages.authorUserId))
     .leftJoin(agents, eq(agents.id, messages.authorAgentId))
-    .where(where);
+    .where(and(where, visibleMessageSql(null)));
   return found.map((m) => {
     const app = (m.meta as { app?: { id?: string; name?: string } }).app;
     const confidential = m.inConfidentialThread || (m.meta as { confidential?: unknown }).confidential === true;
