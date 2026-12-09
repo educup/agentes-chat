@@ -6,6 +6,7 @@ import {
   createAgent,
   createAgentRuns,
   createFakeJudge,
+  createJevJudge,
   createPassToolSource,
   drainOutbox,
   insertMessage,
@@ -154,6 +155,56 @@ describe("an agent's @mention wakes the other agent only when it plainly asks it
     expect(handover?.candidates[0]?.score).toBeCloseTo(0.7);
     const unsure = decisions.find((d) => d.messageId === written[5]?.id);
     expect(unsure).toMatchObject({ selectedAgentIds: [] });
+  });
+
+  test("the configured Jev adapter wakes only the agent asked past the report cutoff", async () => {
+    f = await setup({ reply: () => ({ chunks: ["Feito."] }) });
+    const qa = await agent("QA", "qa", { inGeneral: true });
+    const infra = await agent("Infra", "infra", { inGeneral: true });
+    const request = "@qa, confira o inventário antes da migração.";
+    const credit = "Os dados do inventário vieram de @infra.";
+    const seen: string[][] = [];
+    const jev = createJevJudge({
+      key: "ts_test_key_not_real",
+      gateway: f.gateway,
+      fetch: (async (_url: string, init: RequestInit) => {
+        const input = JSON.parse(String(init.body)) as {
+          state: { message: { text: string } };
+          questions: Record<string, { instructions: { named_in: string[] } }>;
+        };
+        expect(input.state.message.text).toHaveLength(4000);
+        expect(input.state.message.text).not.toContain(request);
+        const answers = Object.fromEntries(
+          Object.entries(input.questions).map(([id, { instructions }]) => {
+            seen.push(instructions.named_in);
+            return [id, { noul: instructions.named_in.includes(request) ? 0.05 : 0.95 }];
+          }),
+        );
+        return Response.json({ answers });
+      }) as typeof fetch,
+    });
+    const fallback = createFakeJudge();
+    f.context.judge = {
+      name: jev.name,
+      ask: (q) => (q.kind === "mention_needs_nothing" ? jev.ask(q) : fallback.ask(q)),
+    };
+    await ask("@dev escreve o relatório");
+    const [devRun] = await runsOf();
+    if (!devRun) throw new Error("no run");
+    const report = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "agent", agentId: f.agent.id, runId: devRun.id, hop: 1 },
+      body: ["O relatório está pronto.\n".repeat(165), credit, request, "Você já tem a conta nova?"].join("\n"),
+    });
+    await drainOutbox(f.db, f.handlers);
+
+    expect(seen).toHaveLength(2);
+    expect(seen).toContainEqual([request]);
+    expect(seen).toContainEqual([credit]);
+    const woken = (await runsOf()).filter((r) => r.triggerMessageId === report.id).map((r) => r.agentId);
+    expect(woken).toEqual([qa.id]);
+    expect(woken).not.toContain(infra.id);
   });
 
   test("an agent woken for nothing passes: one call, no message, nothing woken after it", async () => {
