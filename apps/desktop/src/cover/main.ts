@@ -20,6 +20,7 @@ import { invoke } from "@tauri-apps/api/core";
 import "@fontsource-variable/source-sans-3/index.css";
 import "../fonts.css";
 import "./cover.css";
+import { DEFAULT_SERVER } from "../control/distribution";
 import {
   coverHere,
   isHereServer,
@@ -31,7 +32,6 @@ import {
 } from "../control/local-server";
 import { platformOf } from "../control/platform";
 import { type ServerWorkspaces, serverName, type VersionProblem, versionProblem } from "../control/server";
-import { SITE_URL } from "../control/version";
 import { desktopStrings, systemLocale } from "../i18n";
 import { mountReportPanel } from "../report/panel";
 import { type CoverParts, coverReport, knownServers, type ReportFacts } from "../report/report";
@@ -233,11 +233,11 @@ const w = window as { __coverShown?: () => void; __coverFade?: () => void };
 w.__coverShown = shown;
 w.__coverFade = fade;
 
-/** The server the main window opens (servers.json, through Rust); agentes.chat before one is chosen. */
+/** The server the main window opens (servers.json, through Rust); the build’s default before one is chosen. */
 const currentServer = () =>
   invoke<string | null>("cover_server").then(
-    (s) => s ?? SITE_URL,
-    () => SITE_URL,
+    (s) => s ?? DEFAULT_SERVER,
+    () => DEFAULT_SERVER,
   );
 
 /** Whether the server answers at all (any answer: the cover can't read it, only that it came). */

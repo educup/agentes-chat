@@ -6,9 +6,10 @@
  * Choosing a server loads it in the main window and the layer steps aside once the site painted. A pair link asks to
  * connect this computer instead: its own sheet (the `pairLink` route).
  */
-import { CLOUD_SERVER, type ConnectLink, parseConnectLink } from "@agenteschat/client/lib/server";
+import { type ConnectLink, parseConnectLink } from "@agenteschat/client/lib/server";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useHost } from "../../app";
+import { DEFAULT_SERVER } from "../../control/distribution";
 import { escapeAction, type FirstScreen, type LinkView, linkView, ownAddresses } from "../../control/first-run";
 import type { LocalServerStatus } from "../../control/local-server";
 import { parsePairLink } from "../../control/pair";
@@ -36,8 +37,6 @@ interface LinkOnScreen {
  * was put on screen; a new one is the first run shown again. `linkOnly`: the `link` route, a connect link's sheet
  * alone.
  */
-const DEFAULT_SERVER = import.meta.env.MODE === "educup" ? "https://chat.educup.io" : CLOUD_SERVER;
-
 export function FirstRun({
   mode,
   shownAt,

@@ -4,7 +4,8 @@ import { Button, MenuItem, MoreMenu, Section, SettingRow, Switch } from "@agente
 import { type ReactNode, useEffect, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useHost } from "../../app";
-import { AUTO_UPDATE_PREF, autoUpdateOn, EDUCUP_RELEASES, noteLines } from "../../control/version";
+import { EDUCUP_RELEASES } from "../../control/distribution";
+import { AUTO_UPDATE_PREF, autoUpdateOn, noteLines } from "../../control/version";
 import { readPref, type UpdateCheck, useAppInfo, useLocalServer } from "../../hooks";
 import { hintFor } from "../../ui/settings";
 import { useToast } from "../../ui/Toast";

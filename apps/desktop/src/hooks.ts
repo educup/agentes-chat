@@ -8,12 +8,12 @@ import { prefKey, readPref, writePref } from "./prefs";
 export { readPref, writePref };
 
 import { siteApi } from "./control/devices";
+import { EDUCUP_RELEASES } from "./control/distribution";
 import { type LocalServerStatus, NO_SERVER, type Tailnet } from "./control/local-server";
 import type { ServerWorkspaces } from "./control/server";
 import type { Home } from "./control/store";
 import {
   CHECK_EVERY_MS,
-  EDUCUP_RELEASES,
   type LatestRelease,
   latestUrl,
   parseLatest,

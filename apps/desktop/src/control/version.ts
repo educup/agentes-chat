@@ -11,8 +11,6 @@ export { compareVersions, isNewer };
 
 /** Where the app's own updates come from, whichever server it opens. */
 export const SITE_URL = CLOUD_SERVER;
-export const EDUCUP_RELEASES =
-  import.meta.env.MODE === "educup" ? "https://github.com/educup/agentes-chat/releases" : null;
 export const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
 
 /** The release's target for Rust's OS name (`std::env::consts::OS`), as the updater names it too. */
