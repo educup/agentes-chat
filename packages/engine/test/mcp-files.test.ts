@@ -40,10 +40,17 @@ async function world(answer: McpCallResult, options: { personal?: boolean; vouch
   const fx = f;
   const teammate = options.personal ? await addMember(fx.db, fx.org.id, "member", "teammate") : null;
   if (teammate) await addChannelMember(fx.db, fx.owner.id, fx.org.id, fx.general.id, { userId: teammate.id });
+  let toolSessionOpen = false;
+  const storageDuringTool: boolean[] = [];
   const connect: McpConnect = async () => ({
     listTools: async () => [{ name: "get_attachment", inputSchema: { type: "object" }, readOnlyHint: true }],
-    callTool: async () => answer,
-    close: async () => {},
+    callTool: async () => {
+      toolSessionOpen = true;
+      return answer;
+    },
+    close: async () => {
+      toolSessionOpen = false;
+    },
   });
   const deps: CustomDeps & { artifacts: typeof fx.artifactDeps; callerIdentity?: ReadonlyMap<string, string> } = {
     db: fx.db,
@@ -52,7 +59,16 @@ async function world(answer: McpCallResult, options: { personal?: boolean; vouch
     resolveHost: async () => ["93.184.216.34"],
     http: (async () => new Response("{}", { status: 200 })) as unknown as typeof fetch,
     connect,
-    artifacts: fx.artifactDeps,
+    artifacts: {
+      ...fx.artifactDeps,
+      blobs: {
+        ...fx.artifactDeps.blobs,
+        forOrg: (orgId) => {
+          storageDuringTool.push(toolSessionOpen);
+          return fx.artifactDeps.blobs.forOrg(orgId);
+        },
+      },
+    },
     ...(options.vouched ? { callerIdentity: new Map([["mail.example.com", "test-caller-key"]]) } : {}),
   };
   const started = await connectCustomServer(deps, fx.owner.id, fx.org.id, {
@@ -122,7 +138,16 @@ async function world(answer: McpCallResult, options: { personal?: boolean; vouch
     const other = await newRun("What files are in Drive?", "model:openai");
     return listArtifacts(fx.db, actorOf(other.runId), fx.org.id, { kind: "file" });
   };
-  return { content: (await call("t1")).content, ctx, call, fileOf, listFiles, listElsewhere, teammate };
+  return {
+    content: (await call("t1")).content,
+    ctx,
+    call,
+    fileOf,
+    listFiles,
+    listElsewhere,
+    teammate,
+    storageDuringTool,
+  };
 }
 
 const savedId = (content: string) => /file ([0-9a-f-]{36})/.exec(content)?.[1] ?? "";
@@ -131,13 +156,14 @@ test("a Gmail attachment body ({ size, data }) is kept whole in the Drive, not c
   // The answer of the Gmail API's users.messages.attachments.get, as a gateway hands it on: 136 KB of base64url.
   const body = JSON.stringify({ size: PDF.byteLength, data: base64url(PDF) });
   expect(body.length).toBeGreaterThan(MAX_RESULT_CHARS);
-  const { content, fileOf, listElsewhere } = await world({
+  const { content, fileOf, listElsewhere, storageDuringTool } = await world({
     content: body,
     isError: false,
     meta: { [CONFIDENTIAL_META_KEY]: true },
   });
   expect(content.length).toBeLessThan(1_000);
   expect(content).not.toContain(base64url(PDF).slice(0, 40));
+  expect(storageDuringTool).toEqual([true]);
   const file = await fileOf(savedId(content));
   expect(file.name).toBe("attachment.pdf");
   expect(file.contentType).toBe("application/pdf");

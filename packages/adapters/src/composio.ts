@@ -14,6 +14,7 @@ import { createHash } from "node:crypto";
  */
 import {
   arr,
+  base64Bytes,
   clampLimit,
   decodeBase64,
   decodeBase64Text,
@@ -1126,9 +1127,11 @@ export async function composioFile(
     );
     const inline = str(candidate.contentBytes ?? candidate.content_bytes ?? candidate.base64 ?? candidate.data);
     if (inline && !/^https?:\/\//i.test(inline)) {
-      if (maxBytes !== undefined && Buffer.byteLength(inline.replace(/\s+/g, ""), "base64") > maxBytes)
-        throw new FileTooLargeError(maxBytes);
-      return { data: decodeBase64(inline), contentType };
+      const encoded = inline.replace(/\s+/g, "");
+      const bytes = base64Bytes(encoded);
+      if (bytes === null) throw new MailError("Composio returned invalid base64 attachment content", false);
+      if (maxBytes !== undefined && bytes > maxBytes) throw new FileTooLargeError(maxBytes);
+      return { data: decodeBase64(encoded), contentType };
     }
     const url = str(
       candidate.s3url ?? candidate.s3_url ?? candidate.url ?? candidate.download_url ?? candidate.downloadUrl,

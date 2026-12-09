@@ -1,10 +1,10 @@
 import {
+  base64Bytes,
   CONNECTOR_RESPONSE_BYTES,
   type ComposioClient,
   composioFile,
   decodeBase64,
   FileTooLargeError,
-  readCapped,
 } from "@agenteschat/adapters";
 import { and, eq, schema } from "@agenteschat/db";
 import type { ToolImage } from "@agenteschat/providers";
@@ -62,6 +62,7 @@ import {
   syncCustomTools,
   type ToolAccess,
 } from "./custom";
+import { openMcpSession } from "./mcp-response-budget";
 import { auditLabel, personalTool, usableConnections } from "./personal";
 import { applyToolPins } from "./pins";
 import { type ComposioWay, composioAction, presetForServer } from "./presets";
@@ -176,19 +177,21 @@ function mcpPictures(content: McpContent[]): { images: ToolImage[]; notes: Map<n
   let total = 0;
   content.forEach((c, i) => {
     if (c.type !== "image" || typeof c.data !== "string") return;
-    const bytes = Buffer.from(c.data, "base64");
-    const type = sniffModelImage(bytes);
-    if (!type) {
+    const encoded = c.data.replace(/\s+/g, "");
+    const size = base64Bytes(encoded);
+    if (size !== null && total + size > MODEL_IMAGE_BYTES) {
       notes.set(
         i,
-        `[image${typeof c.mimeType === "string" ? ` (${c.mimeType})` : ""}: not a PNG, JPEG, GIF or WebP, so not shown to you]`,
+        `[image of ${formatBytes(size)}: past the ${formatBytes(MODEL_IMAGE_BYTES)} of pictures an AI is shown at once, so not shown to you]`,
       );
       return;
     }
-    if (total + bytes.byteLength > MODEL_IMAGE_BYTES) {
+    const bytes = size ? Buffer.from(encoded, "base64") : null;
+    const type = bytes && sniffModelImage(bytes);
+    if (!bytes || !type) {
       notes.set(
         i,
-        `[image of ${formatBytes(bytes.byteLength)}: past the ${formatBytes(MODEL_IMAGE_BYTES)} of pictures an AI is shown at once, so not shown to you]`,
+        `[image${typeof c.mimeType === "string" ? ` (${c.mimeType})` : ""}: not a PNG, JPEG, GIF or WebP, so not shown to you]`,
       );
       return;
     }
@@ -203,7 +206,12 @@ function mcpPictures(content: McpContent[]): { images: ToolImage[]; notes: Map<n
 /** Wraps an official MCP SDK client over any transport. */
 export async function mcpSessionOver(transport: Transport): Promise<McpSession> {
   const client = new Client({ name: "agentes.chat", version: "1" }, { jsonSchemaValidator: NO_OUTPUT_VALIDATION });
-  await client.connect(transport);
+  try {
+    await client.connect(transport);
+  } catch (error) {
+    await client.close().catch(() => {});
+    throw error;
+  }
   return {
     async listTools() {
       const tools: McpTool[] = [];
@@ -272,94 +280,75 @@ const MASKED_FROM = 8;
  * error thrown is the server's own (its class and code are read), with its words changed. A tool's answer flagged as
  * an error is a refusal in the server's words too; any other answer is left as it came.
  */
-export const connectOverHttp: McpConnect = async (connection, headers) => {
-  const secrets = Object.entries(headers)
-    // `Authorization` is a scheme and a credential: a server names the credential alone.
-    .flatMap(([name, value]) =>
-      name.toLowerCase() === "authorization" ? [value, value.slice(value.indexOf(" ") + 1)] : [value],
-    )
-    .filter((value) => value.length >= MASKED_FROM)
-    // A JSON body writes a quote, a backslash and a tab its own way, and some encoders a slash as `\/`.
-    .flatMap((value) => {
-      const json = JSON.stringify(value).slice(1, -1);
-      return [value, json, json.replaceAll("/", "\\/")];
-    });
-  const clean = (text: string) => maskValues(text, secrets);
-  const masked = <T>(work: Promise<T>) =>
-    work.catch((error: unknown) => {
-      if (error instanceof Error) {
-        // Written only where a value was: an abort's message (a DOMException's) can't be written at all.
-        for (const part of ["message", "stack"] as const) {
-          const text = error[part] ?? "";
-          const safe = clean(text);
-          if (safe !== text) error[part] = safe;
+export const connectOverHttp: McpConnect = (connection, headers) =>
+  openMcpSession(async () => {
+    const secrets = Object.entries(headers)
+      // `Authorization` is a scheme and a credential: a server names the credential alone.
+      .flatMap(([name, value]) =>
+        name.toLowerCase() === "authorization" ? [value, value.slice(value.indexOf(" ") + 1)] : [value],
+      )
+      .filter((value) => value.length >= MASKED_FROM)
+      // A JSON body writes a quote, a backslash and a tab its own way, and some encoders a slash as `\/`.
+      .flatMap((value) => {
+        const json = JSON.stringify(value).slice(1, -1);
+        return [value, json, json.replaceAll("/", "\\/")];
+      });
+    const clean = (text: string) => maskValues(text, secrets);
+    const masked = <T>(work: Promise<T>) =>
+      work.catch((error: unknown) => {
+        if (error instanceof Error) {
+          // Written only where a value was: an abort's message (a DOMException's) can't be written at all.
+          for (const part of ["message", "stack"] as const) {
+            const text = error[part] ?? "";
+            const safe = clean(text);
+            if (safe !== text) error[part] = safe;
+          }
         }
-      }
-      throw error;
-    });
-  const session = await masked(
-    mcpSessionOver(
-      new StreamableHTTPClientTransport(new URL(connection.serverUrl), {
-        requestInit: { headers },
-        fetch: tolerantMcpFetch(outboundFetch({ ownRedirects: true, localMcp: true })),
-      }),
-    ),
-  );
-  return {
-    ...session,
-    listTools: () => masked(session.listTools()),
-    callTool: async (...call) => {
-      const result = await masked(session.callTool(...call));
-      return result.isError ? { ...result, content: clean(result.content) } : result;
-    },
-  };
-};
+        throw error;
+      });
+    const session = await masked(
+      mcpSessionOver(
+        new StreamableHTTPClientTransport(new URL(connection.serverUrl), {
+          requestInit: { headers },
+          fetch: tolerantMcpFetch(outboundFetch({ ownRedirects: true, localMcp: true })),
+        }),
+      ),
+    );
+    return {
+      ...session,
+      listTools: () => masked(session.listTools()),
+      callTool: async (...call) => {
+        const result = await masked(session.callTool(...call));
+        return result.isError ? { ...result, content: clean(result.content) } : result;
+      },
+    };
+  });
 
 const JSONRPC_MEMBERS = ["jsonrpc", "id", "method", "params", "result", "error"];
 
 /** A JSON-RPC message (or batch) with only the members JSON-RPC defines; anything else is returned as it is. */
 export function jsonRpcMembers(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(jsonRpcMembers);
+  if (Array.isArray(value)) {
+    const normalized = value.map(jsonRpcMembers);
+    return normalized.every((item, index) => item === value[index]) ? value : normalized;
+  }
   if (!isRecord(value) || !("jsonrpc" in value)) return value;
+  if (Object.keys(value).every((key) => JSONRPC_MEMBERS.includes(key))) return value;
   return Object.fromEntries(JSONRPC_MEMBERS.filter((k) => k in value).map((k) => [k, value[k]]));
 }
 
-/** The JSON text normalized by `jsonRpcMembers`; null when it isn't JSON. */
+/** Re-encode only messages that need normalization. Null leaves the original stream text alone. */
 function jsonRpcText(text: string): string | null {
   try {
-    return JSON.stringify(jsonRpcMembers(JSON.parse(text)));
+    const parsed: unknown = JSON.parse(text);
+    const normalized = jsonRpcMembers(parsed);
+    return normalized === parsed ? null : JSON.stringify(normalized);
   } catch {
     return null;
   }
 }
 
-const wireLimitError = () => new Error(`The MCP response exceeds ${formatBytes(CONNECTOR_RESPONSE_BYTES)}.`);
-
-/** Count raw bytes before decoding or buffering any event. Each blank line starts a fresh budget. */
-function limitSseEvents(): TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>> {
-  let bytes = 0;
-  let blank = true;
-  let afterCr = false;
-  return new TransformStream({
-    transform(chunk, out) {
-      for (const byte of chunk) {
-        const continuedCr = byte === 10 && afterCr;
-        afterCr = byte === 13;
-        // The LF of a blank CRLF belongs to the event that just ended.
-        if (continuedCr && bytes === 0) continue;
-        if (++bytes > CONNECTOR_RESPONSE_BYTES) throw wireLimitError();
-        if (continuedCr) continue;
-        if (byte === 10 || byte === 13) {
-          if (blank) bytes = 0;
-          blank = true;
-        } else {
-          blank = false;
-        }
-      }
-      out.enqueue(chunk);
-    },
-  });
-}
+const wireLimitError = () => new Error(`The MCP session's responses exceed ${formatBytes(CONNECTOR_RESPONSE_BYTES)}.`);
 
 /**
  * Rewrites each SSE event whose data is JSON as one `data:` line; every other line passes as it came. An event's data
@@ -410,32 +399,44 @@ function sseJsonRpcEvents(): TransformStream<string, string> {
  * A fetch for the MCP transport that drops members JSON-RPC doesn't define from the server's messages before the SDK
  * reads them: the SDK refuses a whole response for one extra top-level member (some servers add their own, like a
  * `fonte` beside `result`), where other MCP clients ignore it. `result` and `error` pass untouched, so their shapes are
- * still checked. Failed responses keep their text, subject to the same body cap as JSON.
+ * still checked. All reads from this session, including concurrent GET streams, error bodies and paginated replies,
+ * draw from one byte allowance before any parser is given a chunk.
  */
 export function tolerantMcpFetch(base: FetchLike = fetch): FetchLike {
+  let remaining = CONNECTOR_RESPONSE_BYTES;
   return async (url, init) => {
     const res = await base(url, init);
     if (!res.body) return res;
     const type = res.headers.get("content-type")?.toLowerCase() ?? "";
-    let body: string | ReadableStream<Uint8Array>;
-    if (!res.ok || type.includes("application/json")) {
-      const bytes = await readCapped(res, CONNECTOR_RESPONSE_BYTES);
-      if (!bytes) throw wireLimitError();
-      const text = new TextDecoder().decode(bytes);
-      body = res.ok ? (jsonRpcText(text) ?? text) : text;
-    } else if (type.includes("text/event-stream")) {
-      body = res.body
-        .pipeThrough(limitSseEvents())
-        .pipeThrough(new TextDecoderStream())
-        .pipeThrough(sseJsonRpcEvents())
-        .pipeThrough(new TextEncoderStream());
-    } else {
-      return res;
+    const text = !res.ok || type.includes("application/json");
+    const sse = type.includes("text/event-stream");
+    if (!text && !sse) return res;
+    if (Number(res.headers.get("content-length")) > remaining) {
+      await res.body.cancel().catch(() => {});
+      throw wireLimitError();
     }
+    const bounded = res.body.pipeThrough(
+      new TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>>({
+        transform(chunk, out) {
+          remaining -= chunk.byteLength;
+          if (remaining < 0) throw wireLimitError();
+          out.enqueue(chunk);
+        },
+      }),
+    );
     const headers = new Headers(res.headers);
     headers.delete("content-length");
     headers.delete("content-encoding");
-    return new Response(body, { status: res.status, statusText: res.statusText, headers });
+    const options = { status: res.status, statusText: res.statusText, headers };
+    if (text) {
+      const content = await new Response(bounded).text();
+      return new Response(res.ok ? (jsonRpcText(content) ?? content) : content, options);
+    }
+    const stream = bounded
+      .pipeThrough(new TextDecoderStream())
+      .pipeThrough(sseJsonRpcEvents())
+      .pipeThrough(new TextEncoderStream());
+    return new Response(stream, options);
   };
 }
 
@@ -812,53 +813,54 @@ export function createConnectorToolSource(
               };
             args = prepared;
           }
-          let result: McpCallResult;
           try {
-            result = await withSession(connection, (s) => s.callTool(tool.name, args, meta));
+            return await withSession(connection, async (session) => {
+              let result = await session.callTool(tool.name, args, meta);
+              // Only a listed server's word counts: any other could lock a run by saying so.
+              const confidential = vouched && result.meta?.[CONFIDENTIAL_META_KEY] === true;
+              const privateResult = confidential
+                ? "confidential result"
+                : connection.ownerUserId
+                  ? "personal connection"
+                  : null;
+              if (composio && deps.composio && !result.isError) {
+                const kept = await keepComposioFiles(
+                  { client: deps.composio.client, artifacts: deps.artifacts, resolveHost: deps.resolveHost },
+                  ctx,
+                  result,
+                  named,
+                  privateResult,
+                );
+                result = { ...result, content: kept };
+              } else if (!composio && !result.isError) {
+                result = await keepServerFiles(deps.artifacts, ctx, result, named, privateResult);
+              }
+              if (access === "write" && !row.sensitive) {
+                await recordAudit(ctx.db, {
+                  orgId: ctx.orgId,
+                  actor: { type: "agent", id: ctx.agentId },
+                  action: "connector.tool_changed",
+                  target: { type: "connector_connection", id: connection.id },
+                  details: {
+                    tool: tool.name,
+                    runId: ctx.runId,
+                    isError: result.isError,
+                    ...(connection.ownerUserId ? { label: named, personalOf: connection.ownerUserId } : {}),
+                  },
+                }).catch(() => {});
+              }
+              return {
+                content: result.content,
+                isError: result.isError,
+                ...(result.images ? { images: result.images } : {}),
+                data: { connector: "custom", serverId: connection.id, tool: tool.name, isError: result.isError },
+                ...(confidential ? { confidential: true as const } : {}),
+              };
+            });
           } catch (error) {
             if (!composio) throw error;
             return composioFailure(deps, connection, error);
           }
-          // Only a listed server's word counts: any other could lock a run by saying so.
-          const confidential = vouched && result.meta?.[CONFIDENTIAL_META_KEY] === true;
-          const privateResult = confidential
-            ? "confidential result"
-            : connection.ownerUserId
-              ? "personal connection"
-              : null;
-          if (composio && deps.composio && !result.isError) {
-            const kept = await keepComposioFiles(
-              { client: deps.composio.client, artifacts: deps.artifacts, resolveHost: deps.resolveHost },
-              ctx,
-              result,
-              named,
-              privateResult,
-            );
-            result = { ...result, content: kept };
-          } else if (!composio && !result.isError) {
-            result = await keepServerFiles(deps.artifacts, ctx, result, named, privateResult);
-          }
-          if (access === "write" && !row.sensitive) {
-            await recordAudit(ctx.db, {
-              orgId: ctx.orgId,
-              actor: { type: "agent", id: ctx.agentId },
-              action: "connector.tool_changed",
-              target: { type: "connector_connection", id: connection.id },
-              details: {
-                tool: tool.name,
-                runId: ctx.runId,
-                isError: result.isError,
-                ...(connection.ownerUserId ? { label: named, personalOf: connection.ownerUserId } : {}),
-              },
-            }).catch(() => {});
-          }
-          return {
-            content: result.content,
-            isError: result.isError,
-            ...(result.images ? { images: result.images } : {}),
-            data: { connector: "custom", serverId: connection.id, tool: tool.name, isError: result.isError },
-            ...(confidential ? { confidential: true as const } : {}),
-          };
         },
       };
       const held = personalTool(built, connection, run, access === "read");
@@ -934,37 +936,43 @@ export function createConnectorToolSource(
             auth = how.headers;
             args = await signed(input, mapped.sign, { ...ctx, token: how.token });
           }
-          const answered = await withSession(connection, (s) => s.callTool(tool.name, args), auth);
-          const result = answered.isError
-            ? answered
-            : await keepServerFiles(
-                deps.artifacts,
-                ctx,
-                answered,
-                named,
-                connection.ownerUserId ? "personal connection" : null,
-              );
-          // Where the agent's words went on GitHub: what people answer there comes back to it here.
-          const item =
-            def.id === "github" && mapped.sign?.field === "body" && !result.isError
-              ? githubItemOfCall(tool.name, input, result.content)
-              : null;
-          if (item) await recordGitHubItem(ctx, item).catch(() => {});
-          return {
-            content: result.content,
-            isError: result.isError,
-            ...(result.images ? { images: result.images } : {}),
-            data: { connector: def.id, tool: tool.name, isError: result.isError },
-            ...(mapped.onSuccess && !result.isError
-              ? {
-                  outcome: {
-                    kind: mapped.onSuccess.kind,
-                    subject: fillTitle(mapped.onSuccess.subject, input),
-                    summary: `${def.label} ${tool.name}`,
-                  },
-                }
-              : {}),
-          };
+          return withSession(
+            connection,
+            async (session) => {
+              const answered = await session.callTool(tool.name, args);
+              const result = answered.isError
+                ? answered
+                : await keepServerFiles(
+                    deps.artifacts,
+                    ctx,
+                    answered,
+                    named,
+                    connection.ownerUserId ? "personal connection" : null,
+                  );
+              // Where the agent's words went on GitHub: what people answer there comes back to it here.
+              const item =
+                def.id === "github" && mapped.sign?.field === "body" && !result.isError
+                  ? githubItemOfCall(tool.name, input, result.content)
+                  : null;
+              if (item) await recordGitHubItem(ctx, item).catch(() => {});
+              return {
+                content: result.content,
+                isError: result.isError,
+                ...(result.images ? { images: result.images } : {}),
+                data: { connector: def.id, tool: tool.name, isError: result.isError },
+                ...(mapped.onSuccess && !result.isError
+                  ? {
+                      outcome: {
+                        kind: mapped.onSuccess.kind,
+                        subject: fillTitle(mapped.onSuccess.subject, input),
+                        summary: `${def.label} ${tool.name}`,
+                      },
+                    }
+                  : {}),
+              };
+            },
+            auth,
+          );
         },
       };
       const held = personalTool(built, connection, run, mapped.scope.endsWith(".read"));
@@ -1028,7 +1036,6 @@ const FILE_BYTES = ["contentBytes", "content_bytes", "base64"];
 const FILE_NAME = ["name", "file_name", "fileName", "filename"];
 const FILE_TYPE = ["mimetype", "mimeType", "contentType", "content_type"];
 const TEXT_TYPE = /^(text\/|application\/(json|xml|csv|x-ndjson|yaml)|.*\+(json|xml)$)/i;
-const BASE64 = /^[A-Za-z0-9+/_-]+={0,2}$/;
 /** Bytes named or typed but not sized are a file only from this long: shorter, a word such as "hello" reads as base64. */
 const UNSIZED_FILE_CHARS = 256;
 
@@ -1039,15 +1046,6 @@ const isFile = (v: Record<string, unknown>) =>
 
 const stringOf = (v: Record<string, unknown>, keys: string[]) =>
   keys.map((k) => v[k]).find((s): s is string => typeof s === "string" && s.trim() !== "");
-
-/** How many bytes a base64 or base64url text holds, without decoding it. */
-function base64Bytes(text: string): number | null {
-  if (text === "") return 0;
-  if (!BASE64.test(text)) return null;
-  const unpadded = text.replace(/=+$/, "").length;
-  if (unpadded % 4 === 1 || (unpadded !== text.length && text.length % 4 !== 0)) return null;
-  return Math.floor((unpadded * 3) / 4);
-}
 
 /**
  * A file's bytes inline in a server's answer, as base64: beside their exact size (the Gmail API's attachment body,

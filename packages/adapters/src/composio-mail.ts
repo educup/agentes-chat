@@ -115,6 +115,15 @@ export function toIsoDate(value: unknown): string | null {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
+/** Decoded size of a whitespace-free base64 or base64url string, or null for malformed input. */
+export function base64Bytes(text: string): number | null {
+  if (text === "") return 0;
+  if (!/^[A-Za-z0-9+/_-]+={0,2}$/.test(text)) return null;
+  const unpadded = text.length - (text.endsWith("==") ? 2 : text.endsWith("=") ? 1 : 0);
+  if (unpadded % 4 === 1 || (unpadded !== text.length && text.length % 4 !== 0)) return null;
+  return Math.floor((unpadded * 3) / 4);
+}
+
 /** Decodes base64 or base64url (padding optional). */
 export function decodeBase64(data: string): Uint8Array {
   const normal = data.replace(/-/g, "+").replace(/_/g, "/").replace(/\s+/g, "");

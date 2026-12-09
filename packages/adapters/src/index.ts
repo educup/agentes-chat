@@ -19,7 +19,7 @@ export * from "./blob-disk";
 export * from "./blob-postgres";
 export * from "./command-policy";
 export * from "./composio";
-export { decodeBase64, parseAddressList } from "./composio-mail";
+export { base64Bytes, decodeBase64, parseAddressList } from "./composio-mail";
 export * from "./database";
 export * from "./email";
 export * from "./error-reports";

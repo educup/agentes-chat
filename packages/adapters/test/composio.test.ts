@@ -3,6 +3,7 @@ import { createHash, createHmac } from "node:crypto";
 import {
   ComposioActionError,
   ComposioSignatureError,
+  composioFile,
   createComposioClient,
   createComposioMailConnector,
   FileTooLargeError,
@@ -16,6 +17,18 @@ import {
 import { htmlToText, parseAddressList } from "../src/composio-mail";
 
 const BASE = "https://backend.composio.dev/api/v3.1";
+
+test("Composio validates inline base64 before applying the file limit and decoding", async () => {
+  const client = {
+    fetchFile: async () => {
+      throw new Error("unexpected fetch");
+    },
+  };
+  await expect(composioFile(client, { data: "AQID!" }, 3)).rejects.toThrow("invalid base64");
+  await expect(composioFile(client, { data: "AQID==" }, 3)).rejects.toThrow("invalid base64");
+  await expect(composioFile(client, { data: "-_8\n" }, 1)).rejects.toBeInstanceOf(FileTooLargeError);
+  expect((await composioFile(client, { data: "-_8\n" }, 2)).data).toEqual(new Uint8Array([251, 255]));
+});
 
 type Call = { method: string; url: string; body: Record<string, unknown> | null; headers: Headers };
 type Handler = (call: Call) => Response | undefined;

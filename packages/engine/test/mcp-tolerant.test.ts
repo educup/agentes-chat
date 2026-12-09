@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { connectCustomServer, type McpConnect, mcpSessionOver, refreshCustomServer, tolerantMcpFetch } from "../src";
+import { openMcpSession } from "../src/connectors/mcp-response-budget";
 import { type Fixture, setup } from "./fixtures";
 
 const SERVER = "https://cnpj.example.com/mcp";
@@ -131,6 +132,25 @@ describe("MCP response limits", () => {
     });
   }
 
+  test("successive SSE events and JSON replies draw from the same session byte budget", async () => {
+    const chunk = new TextEncoder().encode(`:${"x".repeat(1024 ** 2 - 3)}\n\n`);
+    const body = (count: number) =>
+      new ReadableStream<Uint8Array>({
+        pull(controller) {
+          if (count-- > 0) controller.enqueue(chunk);
+          else controller.close();
+        },
+      });
+    const fetch = tolerantMcpFetch(async (_url, init) =>
+      init?.method === "GET"
+        ? new Response(body(40), { headers: { "content-type": "text/event-stream" } })
+        : new Response(body(33), { headers: { "content-type": "application/json" } }),
+    );
+    const sse = await fetch(SERVER, { method: "GET" });
+    await sse.body?.pipeTo(new WritableStream());
+    await expect(fetch(SERVER, { method: "POST" })).rejects.toThrow("72.0 MB");
+  });
+
   test("a CRLF split across chunks keeps separate SSE events separate", async () => {
     const encoder = new TextEncoder();
     const chunks = ["data: first\r", "\n\r", "\ndata: second\r", "\n\r\n"];
@@ -146,6 +166,32 @@ describe("MCP response limits", () => {
     const response = await fetch(SERVER);
     expect(await response.text()).toBe("data: first\n\ndata: second\n\n");
   });
+});
+
+test("the process reserves response memory before opening sessions and releases it after failures", async () => {
+  const first = await openMcpSession(() => over(chattyServer()));
+  const second = await openMcpSession(() => over(chattyServer()));
+  const opened: string[] = [];
+  const failed = openMcpSession(() => {
+    opened.push("failed");
+    throw new Error("could not initialize");
+  });
+  const failedCheck = expect(failed).rejects.toThrow("could not initialize");
+  const next = openMcpSession(async () => {
+    opened.push("next");
+    return over(chattyServer());
+  });
+  try {
+    expect(opened).toEqual([]);
+    await first.close();
+    await failedCheck;
+    const admitted = await next;
+    expect(opened).toEqual(["failed", "next"]);
+    expect(await admitted.listTools()).toHaveLength(2);
+  } finally {
+    await Promise.allSettled([first.close(), second.close()]);
+    await next.then((session) => session.close());
+  }
 });
 
 let f: Fixture | undefined;

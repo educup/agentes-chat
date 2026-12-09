@@ -27,6 +27,7 @@ import {
 } from "./connections";
 import { reconnectTarget, storeCustomConnection } from "./custom";
 import type { McpConnect, McpSession, McpTool } from "./mcp";
+import { openMcpSession } from "./mcp-response-budget";
 import { oauthReturnTo } from "./oauth-return";
 import {
   type ComposioWay,
@@ -170,13 +171,15 @@ export function withComposio(connect: McpConnect, composio: ComposioConnectors |
     if (!composioToolkitOf(connection.serverUrl)) return connect(connection, headers);
     const service = composioServiceOf(connection.serverUrl);
     if (!composio || !service) throw new ComposioOffError();
-    if (!connection.orgId || !connection.composioAccountId)
-      throw new ComposioOffError("Not connected through Composio");
-    return composioSession(composio.client, service, {
-      connectedAccountId: connection.composioAccountId,
-      userId: composioUserId(connection.orgId, connection.ownerUserId),
-      toolkit: service.way.toolkit,
-    });
+    const { orgId, composioAccountId, ownerUserId } = connection;
+    if (!orgId || !composioAccountId) throw new ComposioOffError("Not connected through Composio");
+    return openMcpSession(() =>
+      composioSession(composio.client, service, {
+        connectedAccountId: composioAccountId,
+        userId: composioUserId(orgId, ownerUserId),
+        toolkit: service.way.toolkit,
+      }),
+    );
   };
 }
 
