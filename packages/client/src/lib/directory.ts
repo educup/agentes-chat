@@ -7,7 +7,6 @@ export const formerAgent = (a: FormerAgent): Agent => ({
   handle: a.handle ?? "",
   ...(a.previousHandles ? { previousHandles: a.previousHandles } : {}),
   ...(a.cededHandles ? { cededHandles: a.cededHandles } : {}),
-  ...(a.cededAt ? { cededAt: a.cededAt } : {}),
   ...(a.scope ? { scope: a.scope } : {}),
   role: a.role,
   instructions: "",
