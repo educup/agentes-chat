@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { and, eq, schema } from "@agenteschat/db";
+import { and, countQueries, eq, schema } from "@agenteschat/db";
 import { createIssue, getIssue, grantScopes, openDm, takeOverRoutine, updateRoutine } from "../src";
 import { addMember, type Fixture, setup } from "./fixtures";
 import { agentRunRow, channelRoutine, fire, routineDeps } from "./routine-fixtures";
@@ -148,9 +148,42 @@ test("private routine search counts only visible matches toward its result limit
   );
   const routine = await channelRoutine(f, { target: { type: "dm" } });
   const run = await agentRunRow(f, (await fire(f, routine.id, new Date())).agentRunId);
-  const found = await call(run, "list_issues", { query: "inventory match" });
+  const { result: found, queries } = await countQueries(() => call(run, "list_issues", { query: "inventory match" }));
   expect(found.content).toContain(title);
   expect(found.content).not.toContain("Hidden inventory");
+  expect(queries).toBeLessThan(60);
+});
+
+test("a comment under the private routine grant doesn't admit the agent or start an assigned task", async () => {
+  f = await setup({ issueTools: true });
+  const { db, org, owner, agent } = f;
+  await grantScopes(db, org.id, agent.id, [{ connectionId: null, scope: "issues:write" }]);
+  const task = await createIssue(routineDeps(f), person(owner.id), org.id, {
+    title: "Private assignment",
+    audience: only(owner.id),
+    assignees: [{ type: "agent", id: agent.id }],
+  });
+  expect(task.conversation).toBeNull();
+  const routine = await channelRoutine(f, { target: { type: "dm" } });
+  const run = await agentRunRow(f, (await fire(f, routine.id, new Date())).agentRunId);
+  const note = "The task is on the board.";
+  expect(await call(run, "comment_issue", { issue: `#${task.number}`, text: note })).toMatchObject({
+    content: `Commented on #${task.number}.`,
+  });
+  const [stored] = await db.select().from(schema.issues).where(eq(schema.issues.id, task.id));
+  expect(stored?.status).toBe("todo");
+  expect((await agentRunRow(f, run.id)).issueId).toBeNull();
+  if (!stored?.conversationChannelId) throw new Error("the task's conversation is missing");
+  const members = await db
+    .select()
+    .from(schema.channelMembers)
+    .where(eq(schema.channelMembers.channelId, stored.conversationChannelId));
+  expect(members.some((member) => member.agentId === agent.id)).toBe(false);
+  const [message] = await db
+    .select()
+    .from(schema.messages)
+    .where(and(eq(schema.messages.channelId, stored.conversationChannelId), eq(schema.messages.body, note)));
+  expect(message?.meta).toMatchObject({ routineScopedComment: true });
 });
 
 test("a task detail names a prerequisite only when the routine can read it", async () => {

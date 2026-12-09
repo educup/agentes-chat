@@ -13,6 +13,7 @@ import {
   commentIssue,
   createIssue,
   findVisible,
+  findVisibleWithAccess,
   getIssue,
   type IssueActor,
   type IssueDeps,
@@ -434,9 +435,15 @@ async function nobodyReads(deps: ArtifactDeps, channelId: string) {
 }
 
 /** `bringFiles` into an existing task's own conversation, which whoever sees the task reads. */
-async function bringToTask(deps: ArtifactDeps, ctx: ToolContext, issueId: string, ids: string[]): Promise<Brought> {
+async function bringToTask(
+  deps: ArtifactDeps,
+  ctx: ToolContext,
+  issueId: string,
+  ids: string[],
+  excludeAgentId?: string,
+): Promise<Brought> {
   if (ids.length === 0) return { brought: [], refused: [] };
-  const at = await ensureTaskConversation(deps.db, issueId);
+  const at = await ensureTaskConversation(deps.db, issueId, { excludeAgentId });
   return bringFiles(deps, ctx, { channelId: at.channelId, threadId: at.rootId }, ids);
 }
 
@@ -792,8 +799,20 @@ export function createIssueToolSource(deps: ArtifactDeps): ToolSource {
           const reader = await rightHandReader(ctx);
           if (reader)
             await getIssue(deps.db, { type: "person", userId: reader }, ctx.orgId, issueKey(str(input.issue)));
-          const current = await find(deps, ctx, str(input.issue), "routine_lookup_or_comment");
-          const files = await bringToTask(deps, ctx, current.id, givenFiles(input) ?? []);
+          const { row: current, access } = await findVisibleWithAccess(
+            deps.db,
+            actorOf(ctx),
+            ctx.orgId,
+            issueKey(str(input.issue)),
+            "routine_lookup_or_comment",
+          );
+          const files = await bringToTask(
+            deps,
+            ctx,
+            current.id,
+            givenFiles(input) ?? [],
+            access === "routine" ? ctx.agentId : undefined,
+          );
           await commentIssue(deps, actorOf(ctx), ctx.orgId, current.id, str(input.text), {
             linkFileIds: files.brought,
           });
