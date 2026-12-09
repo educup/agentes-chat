@@ -384,7 +384,7 @@ export function reasoningFor(
  * `pictures`: the model reads pictures (a workspace endpoint's model the admin marked, ADR 0146 §7). A `tool` message
  * takes text only, so a tool result's pictures follow its tool messages in one `user` message, with the turn's words.
  */
-function toMessages(request: ModelRequest, claude: boolean, pictures = false): Message[] {
+function toMessages(request: ModelRequest, claude: boolean, pictures: boolean, vercel: boolean): Message[] {
   const blocks = typeof request.system === "string" ? [{ text: request.system, cache: true }] : request.system;
   const system = blocks
     .filter((b) => b.text.length > 0)
@@ -498,7 +498,7 @@ function toBody(request: ModelRequest, compatible: boolean, pictures: boolean, v
       : undefined;
   return {
     model: request.model,
-    messages: toMessages(request, claude, pictures),
+    messages: toMessages(request, claude, pictures, vercel !== undefined),
     max_tokens: request.maxTokens,
     stream: true as const,
     ...(request.tools && request.tools.length > 0
