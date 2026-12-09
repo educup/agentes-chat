@@ -1639,10 +1639,10 @@ test("the phone's advanced effort picker distinguishes the stored CLI default fr
 test("the effort is one row everywhere, at one height: Automático first on a plan, kept through model changes; the one choice saves with Desfazer and asks first inline", async () => {
   const read = (file: string) => Bun.file(new URL(`../../src/features/ai/${file}`, import.meta.url).pathname).text();
   const row = await read("EffortRow.tsx");
-  expect(row).toContain("const choices = effortChoices(kind, autoModel, levels);");
+  expect(row).toContain("const choices = effortChoices(kind, autoModel, levels, value);");
   expect(row).toContain("const shown = effortChoiceOf(kind, autoModel, levels, value);");
   // Against what shows: a stored level above the model's shows as the one under it, and picking that one saves it.
-  expect(row).toContain("if (c !== shown) onChange(effortToSave(c));");
+  expect(row).toContain("if (c !== shown) onChange(effortToSave(c, kind));");
   expect(row).not.toContain("numberOfLines");
   for (const file of ["AgentAiScreen.tsx", "AgentAdvancedScreen.tsx"]) {
     const source = await read(file);
@@ -1653,7 +1653,9 @@ test("the effort is one row everywhere, at one height: Automático first on a pl
   expect(choice).toContain("state.efforts(active, autoModel ? null : model.value)");
   expect(choice).toContain('label: t("agentPage.work.brain.v2.undo"),');
   // Esforço is never unmounted by the model: no row of agents under it jumps.
-  expect(choice).toContain('target.kind !== "mission" && (models.length > 0 || efforts.length > 0 || state.loading) ?');
+  expect(choice).toContain(
+    'target.kind !== "mission" && (models.length > 0 || efforts === null || efforts.length > 0 || state.loading) ?',
+  );
   expect(choice).not.toContain('"medium"');
   expect(choice).toContain("if (!controlled && aiChoiceAsks(row, agentId)) return setAsking(row);");
 });

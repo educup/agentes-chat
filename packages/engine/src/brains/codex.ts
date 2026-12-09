@@ -24,6 +24,7 @@ import {
   type RunnerExecutorInfo,
   STEER_PROTOCOL,
 } from "@agenteschat/adapters";
+import { effortAtMost } from "@agenteschat/providers/catalog";
 import { codexEfforts } from "../brain-settings";
 import { fetchesCli } from "../cli-fetch";
 import type { CodeSetup } from "../git/machine";
@@ -50,6 +51,7 @@ import {
   type BrainIO,
   type BrainTurn,
   brainRunsOn,
+  CODEX_EFFORT_UNAVAILABLE,
   type SteerMessage,
   type SteerReply,
   SYSTEM_REFUSED,
@@ -442,6 +444,31 @@ export class CodexBrain implements Brain {
       return;
     }
 
+    const accountAndEffort = accountFields(status.protocol, turn);
+    const effort = turn.effort;
+    let codexLevel: BrainTurnRequest["codexEffort"];
+    if (this.kind === "codex" && effort) {
+      const levels =
+        (status.protocol ?? 0) >= CODEX_EFFORT_PROTOCOL
+          ? codexEfforts(status.executors.codex?.models, turn.model, chat)
+          : null;
+      // A fixed model missing from the catalog still gets the old effort field, which Codex caps at high.
+      if (levels) {
+        codexLevel = effortAtMost(effort, levels, CODEX_EFFORTS);
+        if (!codexLevel) {
+          yield {
+            type: "error",
+            code: CODEX_EFFORT_UNAVAILABLE,
+            message: `Codex model ${turn.model} doesn't support ${effort} effort or any lower level. Choose a different model or effort.`,
+          };
+          return;
+        }
+        delete accountAndEffort.effort;
+      } else if (effort === "ultra" && (status.protocol ?? ACCOUNTS_PROTOCOL) >= ACCOUNTS_PROTOCOL) {
+        accountAndEffort.effort = "high";
+      }
+    }
+
     // An older runner never finds the agent's checkouts from a Codex turn: it stays in the agent's folder, and in
     // its session, instead of being refused there.
     const checkouts = status.protocol === undefined || status.protocol >= CODEX_FOLDER_PROTOCOL;
@@ -453,22 +480,6 @@ export class CodexBrain implements Brain {
     ]);
     // A kept-alive Codex lists our tools once, as its thread opens: the runner starts it again when a name is new.
     const toolNames = turn.tools.map((t) => t.name).sort();
-    const accountAndEffort = accountFields(status.protocol, turn);
-    const effort = turn.effort;
-    let codexLevel: BrainTurnRequest["codexEffort"];
-    if (this.kind === "codex" && effort) {
-      const models = status.executors.codex?.models;
-      const unlisted = turn.model && models && !models.some((m) => m.id === turn.model);
-      // A fixed model missing from the catalog still gets the old effort field, which Codex caps at high.
-      if ((status.protocol ?? 0) >= CODEX_EFFORT_PROTOCOL && !unlisted) {
-        delete accountAndEffort.effort;
-        codexLevel = codexEfforts(models, turn.model, chat)
-          .filter((level) => CODEX_EFFORTS.indexOf(level) <= CODEX_EFFORTS.indexOf(effort))
-          .at(-1);
-      } else if (effort === "ultra" && (status.protocol ?? ACCOUNTS_PROTOCOL) >= ACCOUNTS_PROTOCOL) {
-        accountAndEffort.effort = "high";
-      }
-    }
     const request: BrainTurnRequest & { agent?: AgentScope } = {
       runId: turn.runId,
       kind: this.kind,

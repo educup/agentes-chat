@@ -1,4 +1,4 @@
-import { catalogModelOf, MODEL_CATALOG } from "@agenteschat/providers/catalog";
+import { catalogModelOf, effortAtMost, MODEL_CATALOG } from "@agenteschat/providers/catalog";
 import { ANTIGRAVITY_LEVEL, speedFits } from "@agenteschat/providers/plans";
 import type { TFunction } from "i18next";
 import type { AgentBrain, BrainEffort, BrainKind, BrainOption, BrainSpeed } from "../api/types";
@@ -12,8 +12,10 @@ import { AUTO, isAuto } from "./providers";
  * differs from the defaults.
  */
 
-/** Every effort level, lowest first; a model takes some of them (`effortLevelsOf`). */
 export type EffortLevel = BrainEffort;
+/** Null means a fixed Codex model is missing from the runner's catalog. */
+export type ModelEfforts = readonly EffortLevel[] | null;
+/** Every effort level, lowest first; a model takes some of them (`effortLevelsOf`). */
 export const EFFORT_LEVELS: readonly EffortLevel[] = ["low", "medium", "high", "xhigh", "max", "ultra"];
 const UP_TO_HIGH: readonly EffortLevel[] = ["low", "medium", "high"];
 const FIXED_PLAN_LEVELS: readonly EffortLevel[] = ["low", "medium", "high", "max"];
@@ -44,12 +46,13 @@ export function effortLevelsFor(
   kind: BrainKind,
   model: string | null | undefined,
   options: readonly Pick<BrainOption, "kind" | "models" | "defaultModel">[],
-): readonly EffortLevel[] {
+): ModelEfforts {
   const option = options.find((o) => o.kind === kind);
   const value = model ?? option?.defaultModel;
   const found = option?.models.find((m) => m.value === value);
   // A saved Codex CLI default depends on the sign-in's own configuration. The catalog describes an explicit model.
   if (kind === "codex" && !model) return UP_TO_HIGH;
+  if (kind === "codex" && found?.efforts === null) return null;
   // Codex and Devin report levels for their models.
   if (found?.efforts)
     return EFFORT_LEVELS.filter((l) => found.efforts?.includes(l) && (kind === "codex" || l !== "ultra"));
@@ -59,8 +62,7 @@ export function effortLevelsFor(
 /** A stored effort as one of `levels`: one the model doesn't take runs as its highest level under it. */
 export function shownEffort(stored: EffortLevel, levels: readonly EffortLevel[]): EffortLevel {
   if (levels.length === 0 || levels.includes(stored)) return stored;
-  const at = EFFORT_LEVELS.indexOf(stored);
-  return levels.filter((l) => EFFORT_LEVELS.indexOf(l) <= at).at(-1) ?? (levels[0] as EffortLevel);
+  return effortAtMost(stored, levels, EFFORT_LEVELS) ?? (levels[0] as EffortLevel);
 }
 
 /**
@@ -69,39 +71,53 @@ export function shownEffort(stored: EffortLevel, levels: readonly EffortLevel[])
  */
 export type EffortChoice = EffortLevel | typeof AUTO | "";
 
-/**
- * What Esforço offers: Automático alone with an automatic model, the model's default alone (disabled) when it takes no
- * level, else Automático on a plan or the model's default on a key, then the levels. The field never comes or goes.
- */
+/** Placeholder for an explicit request below every level the model supports. */
+export const EFFORT_UNAVAILABLE = "unavailable";
+
+/** The available levels, plus the model default on a key or Codex and the automatic judge on plans. */
 export function effortChoices(
   kind: BrainKind | undefined,
   autoModel: boolean,
-  levels: readonly EffortLevel[],
+  levels: ModelEfforts,
+  stored?: string | null,
 ): readonly EffortChoice[] {
   if (autoModel) return [AUTO];
+  if (levels === null) {
+    const applied = effortChoiceOf(kind, false, levels, stored);
+    return applied && applied !== EFFORT_UNAVAILABLE ? ["", applied] : [""];
+  }
   if (levels.length === 0) return [""];
+  if (kind === "codex") {
+    const automatic: readonly EffortChoice[] = effortAtMost("high", levels, EFFORT_LEVELS) ? [AUTO] : [];
+    return [...automatic, "", ...levels];
+  }
   return [kind === "model" ? "" : AUTO, ...levels];
 }
 
-/**
- * The stored effort as one of `effortChoices`: a level the model doesn't take as the one under it. Null: none stored on
- * a plan, which runs at its CLI's own default (shown as the model's default, never as a level it isn't).
- */
+/** The saved choice as it applies on this model. Null is the CLI default on other computer brains. */
 export function effortChoiceOf(
   kind: BrainKind | undefined,
   autoModel: boolean,
-  levels: readonly EffortLevel[],
+  levels: ModelEfforts,
   stored: string | null | undefined,
-): EffortChoice | null {
+): EffortChoice | typeof EFFORT_UNAVAILABLE | null {
   if (autoModel) return AUTO;
-  if (levels.length === 0) return "";
+  if (kind === "codex") {
+    if (!stored) return "";
+    if (isAuto(stored)) {
+      return effortAtMost("high", levels ?? UP_TO_HIGH, EFFORT_LEVELS) ? AUTO : EFFORT_UNAVAILABLE;
+    }
+    return effortAtMost(effortLevel(stored), levels ?? UP_TO_HIGH, EFFORT_LEVELS) ?? EFFORT_UNAVAILABLE;
+  }
+  if (!levels?.length) return "";
   if (isAuto(stored)) return kind === "model" ? "" : AUTO;
   if (!stored) return kind === "model" ? "" : null;
   return shownEffort(effortLevel(stored), levels);
 }
 
-/** An Esforço choice as saved: the model's default on a key is `auto` there (its default unless the model is). */
-export const effortToSave = (c: EffortChoice): EffortLevel | typeof AUTO => c || AUTO;
+/** Codex stores an explicit reset as null. The API key's model default is stored as `auto`. */
+export const effortToSave = (c: EffortChoice, kind?: BrainKind): EffortLevel | typeof AUTO | null =>
+  c || (kind === "codex" ? null : AUTO);
 
 /** Automático as the model picks the effort too; any other model keeps the effort as it was, Automático included. */
 export const effortWithModel = <E>(model: string, effort: E): E | typeof AUTO => (isAuto(model) ? AUTO : effort);

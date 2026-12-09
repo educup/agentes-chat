@@ -909,7 +909,7 @@ export class CodexAppServers implements CodexAppRunner {
   async turn(
     input: CodexTurnInput & { version: string },
     opts: CodexTurnOptions,
-    exec: () => Promise<void>,
+    exec: (threadId?: string) => Promise<void>,
   ): Promise<void> {
     // Held from here, so no route starts beside it, and a route already on its sign-in stops first: two
     // processes on one sign-in race on its refresh token.
@@ -925,33 +925,37 @@ export class CodexAppServers implements CodexAppRunner {
   private async turnOn(
     input: CodexTurnInput & { version: string },
     opts: CodexTurnOptions,
-    exec: () => Promise<void>,
+    exec: (threadId?: string) => Promise<void>,
   ): Promise<void> {
-    const viaExec = async () => {
+    const viaExec = async (threadId?: string) => {
       opts.warm?.(false);
       this.execRuns.set(input.runId, input.account?.id ?? null);
       try {
-        await exec();
+        await exec(threadId);
       } finally {
         this.execRuns.delete(input.runId);
       }
     };
     if (this.closed || input.mcp.url || !input.agentId || !codexAtLeast(input.version)) return viaExec();
-    if (this.broken.has(`${opts.bin ?? "codex"}@${input.version}`)) return viaExec();
     const threadKey = codexThreadKey(input.sessionId, input.account?.id);
     const key = `${input.agentId}:${threadKey}`;
     const prev = this.chains.get(key) ?? Promise.resolve();
-    const run = prev.catch(() => undefined).then(() => this.runTurn(key, threadKey, input, opts));
+    const run = prev
+      .catch(() => undefined)
+      .then(async () => {
+        if (this.broken.has(`${opts.bin ?? "codex"}@${input.version}`)) return viaExec();
+        const fallback = await this.runTurn(key, threadKey, input, opts).catch((err): { threadId?: string } => {
+          this.log(`codex app-server turn failed: ${err instanceof Error ? err.message : String(err)}`);
+          return {};
+        });
+        if (fallback) await viaExec(fallback.threadId);
+      });
     this.chains.set(key, run);
-    let handled = false;
     try {
-      handled = await run;
-    } catch (err) {
-      this.log(`codex app-server turn failed: ${err instanceof Error ? err.message : String(err)}`);
+      await run;
     } finally {
       if (this.chains.get(key) === run) this.chains.delete(key);
     }
-    if (!handled) await viaExec();
   }
 
   private signature(input: CodexTurnInput, opts: CodexTurnOptions) {
@@ -977,10 +981,10 @@ export class CodexAppServers implements CodexAppRunner {
     threadKey: string,
     input: CodexTurnInput & { version: string },
     opts: CodexTurnOptions,
-  ): Promise<boolean> {
+  ): Promise<{ threadId?: string } | null> {
     if (opts.signal.aborted) {
       opts.emit(canceledEvent);
-      return true;
+      return null;
     }
     const sig = this.signature(input, opts);
     let live = this.live.get(key);
@@ -1003,20 +1007,21 @@ export class CodexAppServers implements CodexAppRunner {
       // Over the cap when every app-server is busy: the turn still gets its own (steering reaches it, never exec's
       // `unsupported`); `trim` closes the extra as turns end.
       const started = await this.start(key, threadKey, sig, input, opts);
-      if (!started) return false;
+      if (!started) return {};
       live = started;
     }
     const out = await this.onLive(live, input, opts);
     if (out.died || out.needsExec) {
       const reason = out.died ? "died mid-turn" : "could not read the CLI defaults";
       this.log(`codex app-server for ${input.sessionId.slice(0, 8)} ${reason}; running it with exec`);
+      const threadId = live.threadId;
       this.drop(live);
-      return false;
+      return threadId ? { threadId } : {};
     }
     // Canceled, a steered message it never read (Codex might still act on it unheard), or a background
     // turn (nothing stays alive for it): the process goes.
     if (out.canceled || out.unread?.length || input.keepAlive === false) this.drop(live);
-    return true;
+    return null;
   }
 
   private async start(

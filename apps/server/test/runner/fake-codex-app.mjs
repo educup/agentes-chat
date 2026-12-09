@@ -61,6 +61,7 @@ if (args.includes("sandbox")) {
   process.stdin.on("end", () =>
     setTimeout(
       () => {
+        log({ execCompleted: true });
         const line = (o) => process.stdout.write(`${JSON.stringify(o)}\n`);
         line({ type: "thread.started", thread_id: THREAD });
         line({ type: "item.completed", item: { id: "item_0", type: "agent_message", text: `exec: ${prompt.trim()}` } });

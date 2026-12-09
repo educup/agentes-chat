@@ -220,6 +220,31 @@ describe("Velocidade (ADR 0149)", () => {
     expect(effortWithModel("auto", "high")).toBe("auto");
   });
 
+  test("Codex shows an unavailable effort instead of rounding above the saved ceiling", () => {
+    const levels = ["max"] as const;
+    expect(effortChoiceOf("codex", false, levels, "low")).toBe("unavailable");
+    expect(effortChoiceOf("codex", false, levels, "max")).toBe("max");
+    expect(effortChoiceOf("codex", false, levels, "auto")).toBe("unavailable");
+    expect(effortChoices("codex", false, levels, "low")).toEqual(["", "max"]);
+  });
+
+  test("Codex shows and can clear the applied legacy effort of an unlisted model", () => {
+    const options = [
+      {
+        kind: "codex" as const,
+        defaultModel: null,
+        models: [{ value: "gpt-unlisted", label: "Custom", efforts: null }],
+      },
+    ];
+    const levels = effortLevelsFor("codex", "gpt-unlisted", options);
+    expect(levels).toBeNull();
+    expect(effortChoiceOf("codex", false, levels, "high")).toBe("high");
+    expect(effortChoiceOf("codex", false, levels, "max")).toBe("high");
+    expect(effortChoices("codex", false, levels, "high")).toEqual(["", "high"]);
+    expect(effortToSave("", "codex")).toBeNull();
+    expect(effortChoiceOf("codex", false, levels, null)).toBe("");
+  });
+
   test("each model offers the levels its catalog row lists, else up to high; a stored level shows as stored", () => {
     expect(effortLevelsOf("model", "claude-sonnet-5-5")).toEqual(["low", "medium", "high", "xhigh", "max"]);
     expect(effortLevelsOf("claude_code", "claude-opus-5-5[1m]")).toEqual(["low", "medium", "high", "xhigh", "max"]);

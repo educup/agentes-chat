@@ -373,6 +373,22 @@ test("Codex negotiates effort against the selected model and the target runner",
   expect(oldRunner.sent[0]?.codexEffort).toBeUndefined();
 });
 
+test("Codex refuses an effort below the model's minimum before dispatching the turn", async () => {
+  const model = "gpt-max-only";
+  const l = link({
+    protocol: CODEX_EFFORT_PROTOCOL,
+    models: [{ id: model, efforts: ["max"] }],
+    events: [{ type: "done", text: "unexpected attempt" }],
+  });
+  const codex = new CodexBrain({ link: l, mcp: async () => ({ token: "t" }) });
+  for (const effort of ["low", "high"] as const) {
+    expect(await collect(codex.run(turn({ model, effort }), io()))).toEqual([
+      { type: "error", code: "codex_effort_unavailable", message: expect.stringContaining(effort) },
+    ]);
+  }
+  expect(l.sent).toHaveLength(0);
+});
+
 test("accounts (ADR 0041): account and effort go to a runner that knows them; a signed-out account is refused", async () => {
   const ACCOUNT = "0193dddd-0000-4000-8000-000000000002";
   const account = { id: ACCOUNT, label: "Pessoal", status: "active" as const };

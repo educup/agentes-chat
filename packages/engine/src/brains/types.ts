@@ -59,6 +59,9 @@ export function brainRunsOn(kind: ComputerBrainKind, os: string | null | undefin
 /** A turn refused because its brain doesn't run on its computer's system (`brainRunsOn`): no runner asked, no retry. */
 export const SYSTEM_REFUSED = "brain_system";
 
+/** The selected Codex model offers no effort at or below the request. */
+export const CODEX_EFFORT_UNAVAILABLE = "codex_effort_unavailable";
+
 /** The plan each computer brain thinks with, as people buy it. */
 export const BRAIN_PLAN_NAMES: Readonly<Record<ComputerBrainKind, string>> = {
   claude_code: "Claude",

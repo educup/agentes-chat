@@ -7381,8 +7381,8 @@ export interface BrainModelOption {
   inPlan?: boolean;
   /** OpenCode (ADR 0132): a model of OpenCode's free tier (no key, no cost). Devin (ADR 0253): one the plan serves at no cost. */
   free?: boolean;
-  /** Devin (ADR 0253): the effort levels its variants run at (absent: every level the apps offer). */
-  efforts?: BrainEffort[];
+  /** Devin and Codex: advertised levels. Null means the runner's Codex catalog omits this model. */
+  efforts?: readonly BrainEffort[] | null;
   /** Devin: it has a faster variant, which Velocidade's "Rápida" runs. */
   fast?: boolean;
 }

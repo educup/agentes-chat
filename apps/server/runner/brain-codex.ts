@@ -889,8 +889,12 @@ export interface CodexTurnInput {
 
 /** The app-server mode as `runCodexTurn` sees it (`CodexAppServers`). */
 export interface CodexAppRunner {
-  /** Runs the turn on an app-server, or with `exec` (`codex exec`) when it can't there. */
-  turn(input: CodexTurnInput & { version: string }, opts: CodexTurnOptions, exec: () => Promise<void>): Promise<void>;
+  /** Runs the turn on an app-server, or passes its live thread ID to the exec fallback if available. */
+  turn(
+    input: CodexTurnInput & { version: string },
+    opts: CodexTurnOptions,
+    exec: (threadId?: string) => Promise<void>,
+  ): Promise<void>;
 }
 
 const codexVersion = cachedCodexVersion();
@@ -931,7 +935,7 @@ export async function runCodexTurn(input: CodexTurnInput, opts: CodexTurnOptions
   const appServer = !codexRulesNear(codexHomeOf(input.account), input.cwd);
   const run = (turn: CodexTurnInput, turnOpts: CodexTurnOptions) =>
     turnOpts.app && !turn.chat && appServer
-      ? turnOpts.app.turn({ ...turn, version }, turnOpts, () => runCodexExec(turn, turnOpts, version))
+      ? turnOpts.app.turn({ ...turn, version }, turnOpts, (threadId) => runCodexExec(turn, turnOpts, version, threadId))
       : runCodexExec(turn, turnOpts, version);
   const { speed: _speed, ...standard } = turnInput;
   if (input.speed !== "fast" || (!input.account && !(await ownChatGptSignIn(opts)))) return run(standard, opts);
@@ -959,11 +963,16 @@ export async function runCodexTurn(input: CodexTurnInput, opts: CodexTurnOptions
 }
 
 /** One turn as `codex exec --json` (`version`: what that Codex said it is). */
-async function runCodexExec(input: CodexTurnInput, opts: CodexTurnOptions, version: string): Promise<void> {
+async function runCodexExec(
+  input: CodexTurnInput,
+  opts: CodexTurnOptions,
+  version: string,
+  threadId?: string,
+): Promise<void> {
   const fail = (code: string, message: string, retryable?: boolean) =>
     opts.emit({ type: "error", code, message, ...(retryable ? { retryable } : {}) });
   const threadKey = codexThreadKey(input.sessionId, input.account?.id);
-  const thread = opts.threads.get(threadKey);
+  const thread = threadId ?? opts.threads.get(threadKey);
   const platform = opts.platform ?? process.platform;
   const windows = platform === "win32";
   mkdirSync(opts.workDir, { recursive: true });

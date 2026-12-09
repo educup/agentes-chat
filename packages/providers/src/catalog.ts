@@ -156,6 +156,16 @@ export const isAutoModel = (model: string | null | undefined) => model === AUTO_
 
 type Effort = NonNullable<ModelRequest["effort"]>;
 
+/** The highest supported effort at or below the request, in a list ordered from lowest to highest. */
+export function effortAtMost<E extends string>(
+  requested: E,
+  supported: readonly E[],
+  order: readonly E[],
+): E | undefined {
+  const ceiling = order.indexOf(requested);
+  return order.slice(0, ceiling + 1).findLast((level) => supported.includes(level));
+}
+
 /** The effort a model is sent: `xhigh` and `max` go as `high` unless its row lists them (`efforts`). */
 export function effortWithin<E extends Effort>(effort: E | undefined): Exclude<E, "xhigh" | "max"> | "high" | undefined;
 export function effortWithin<E extends Effort>(

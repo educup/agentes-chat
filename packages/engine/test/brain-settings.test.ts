@@ -138,7 +138,7 @@ describe("brain settings", () => {
     const saved = (machine: typeof customConnected, id: string) =>
       brainModelOptions("codex", machine, false, id).find((o) => o.value === id)?.efforts;
     expect(saved(customConnected, custom)).toEqual(["medium", "max"]);
-    expect(saved(customConnected, "gpt-not-listed")).toEqual([]);
+    expect(saved(customConnected, "gpt-not-listed")).toBeNull();
     expect(saved({ ...customConnected, protocol: 107 }, custom)).toEqual(["low", "medium", "high"]);
     expect(normalizeBrainModel("codex", "gpt-6-astra")).toBe("gpt-6-astra");
     // A plan runs its maker's models alone: another maker's is refused, not stored for runs that can't use it.

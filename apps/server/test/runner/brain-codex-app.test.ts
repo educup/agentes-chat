@@ -276,6 +276,36 @@ test.skipIf(!posix)("a reset to an unlisted model resumes once on exec with its 
   expect(execs[0]?.args).not.toEqual(expect.arrayContaining([expect.stringContaining("model_reasoning_effort=")]));
 });
 
+test.skipIf(!posix)("a default reset resumes the live thread after the saved mapping is evicted", async () => {
+  const t = await setup();
+  const threads = new CodexThreads(codexThreadsFile(t.home));
+  const ctx = { ...t.ctx, threads, codexVersion: () => "codex-cli 0.172.0" };
+  await start(ctx, request(1, "Say pong", { codexEffort: "ultra", model: "gpt-6.2-sol" })).done;
+  expect(threads.get(SESSION)).toBe(THREAD);
+  for (let i = 0; i < 2_000; i++) threads.set(`other-session-${i}`, `other-thread-${i}`);
+  expect(threads.get(SESSION)).toBeUndefined();
+
+  const reset = start(ctx, request(2, "Say pong", { effort: null, model: "gpt-custom-example" }));
+  await reset.done;
+  expect(reset.events.at(-1)).toMatchObject({ type: "done" });
+  expect(t.starts().find((p) => p.start === "exec")?.args).toEqual(expect.arrayContaining(["resume", THREAD]));
+});
+
+test.skipIf(!posix)("a second turn waits for exec to finish the reset of the same session", async () => {
+  const t = await setup();
+  const ctx = { ...t.ctx, codexVersion: () => "codex-cli 0.172.0" };
+  await start(ctx, request(1, "Say pong", { codexEffort: "ultra", model: "gpt-6.2-sol" })).done;
+  process.env.FAKE_CODEX_EXEC_MS = "500";
+  const reset = start(ctx, request(2, "Say pong", { effort: null, model: "gpt-custom-example" }));
+  await waitFor(() => t.starts().some((p) => p.start === "exec"), 10_000);
+  const next = start(ctx, request(3, "Say pong", { effort: "low", model: "gpt-6.2-sol" }));
+  await Promise.all([reset.done, next.done]);
+  const order = t
+    .lines()
+    .flatMap((p) => (p.execCompleted ? ["exec completed"] : p.rpc === "thread/resume" ? ["app resumed"] : []));
+  expect(order).toEqual(["exec completed", "app resumed"]);
+});
+
 test.skipIf(!posix)("a turn says whether an app-server already open ran it, for its timings", async () => {
   const t = await setup();
   const warm: boolean[] = [];

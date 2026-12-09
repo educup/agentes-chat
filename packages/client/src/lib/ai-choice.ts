@@ -16,7 +16,7 @@ import type {
   ModelTier,
 } from "../api/types";
 import { ACCOUNT_KINDS, accountTitle, orderAccounts, shownLabel } from "./ai-accounts";
-import { type EffortLevel, effortLevelsFor, effortWithModel } from "./brain-advanced";
+import { effortLevelsFor, effortWithModel, type ModelEfforts } from "./brain-advanced";
 import { type ModelRow, modelChoiceValue, modelRows } from "./brain-picker";
 import { firstName } from "./format";
 import { isPlanId, planOf } from "./plans";
@@ -256,7 +256,7 @@ export const aiChoiceEfforts = (
   row: AiChoiceRow,
   model: string | null | undefined,
   options: readonly BrainOption[],
-): readonly EffortLevel[] => {
+): ModelEfforts => {
   const storedModel = model && row.brain === "codex" ? modelChoiceValue(model) : model;
   return row.type === "workspace" ? [] : effortLevelsFor(row.brain, storedModel, options);
 };

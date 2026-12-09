@@ -212,7 +212,7 @@ export function AiChoiceFields({
           />
         ) : null}
         {/* Esforço stays under Modelo whatever the model takes, so switching models never moves what is under it. */}
-        {target.kind !== "mission" && (models.length > 0 || efforts.length > 0 || state.loading) ? (
+        {target.kind !== "mission" && (models.length > 0 || efforts === null || efforts.length > 0 || state.loading) ? (
           <EffortRow
             value={current?.effort}
             onChange={(effort) => current && apply({ ...current, effort })}

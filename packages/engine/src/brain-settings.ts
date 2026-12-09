@@ -187,8 +187,8 @@ export interface BrainModelOption {
   inPlan?: boolean;
   /** OpenCode (ADR 0132): a model of OpenCode's free tier (no key, no cost). Devin (ADR 0253): one its plan serves at no cost. */
   free?: boolean;
-  /** Devin and Codex: the effort levels available for this model. */
-  efforts?: CodexEffort[];
+  /** Devin and Codex: advertised levels. Null means the runner's Codex catalog omits this model. */
+  efforts?: readonly CodexEffort[] | null;
   /** Devin: it has a faster variant, which Velocidade's "Rápida" runs. */
   fast?: boolean;
 }
@@ -342,11 +342,17 @@ export const CLAUDE_CODE_MODELS: readonly BrainModelOption[] = (
 
 type CodexModels = NonNullable<schema.MachineExecutors["codex"]>["models"];
 
-/** Older runners and the CLI's default model keep the original range. */
-export function codexEfforts(models: CodexModels, model: string | undefined, chat = false): readonly CodexEffort[] {
+/** Older runners and the CLI's default model keep the original range. Null marks a fixed model missing from the list. */
+export function codexEfforts(
+  models: CodexModels,
+  model: string | undefined,
+  chat = false,
+): readonly CodexEffort[] | null {
   if (!models || !model) return LEGACY_CODEX_EFFORTS;
-  const reported = models.find((m) => m.id === model)?.efforts;
-  return CODEX_EFFORTS.filter((level) => reported?.includes(level) && (!chat || level !== "ultra"));
+  const reported = models.find((m) => m.id === model);
+  return reported
+    ? CODEX_EFFORTS.filter((level) => reported.efforts?.includes(level) && (!chat || level !== "ultra"))
+    : null;
 }
 
 /** Codex's models: the OpenAI rows of the catalog (any other name is accepted as typed). */
@@ -358,7 +364,7 @@ export const codexModels = (models?: CodexModels, chat = false, savedModel?: str
       label: m.label,
       modelId: id,
       ...(m.recommended ? { recommended: true } : {}),
-      efforts: [...codexEfforts(models, id, chat)],
+      efforts: codexEfforts(models, id, chat),
     }))
     .concat(
       savedModel && !isAutoModel(savedModel) && MODEL_CATALOG[savedModel]?.provider !== "openai"
@@ -367,7 +373,7 @@ export const codexModels = (models?: CodexModels, chat = false, savedModel?: str
               value: savedModel,
               label: savedModel,
               modelId: savedModel,
-              efforts: [...codexEfforts(models, savedModel, chat)],
+              efforts: codexEfforts(models, savedModel, chat),
             },
           ]
         : [],
