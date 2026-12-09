@@ -157,6 +157,14 @@ export const agentRuns = pgTable(
      * go on. Null on older rows: their stretch is their trigger.
      */
     stretchId: uuid(),
+    /**
+     * Where the words handed to this run came from (ADR 0283 §13): every question or note another agent's run sent it
+     * adds its sources (`meta.consultation.origins`), in the transaction that hands it over (`startOrJoinRun`), one
+     * absorbed into a run already at work included. What this run then asks or hands to an external agent carries them
+     * all, with its own conversation (`runOrigins`). A note without sources adds `{ unknown: true }` (fail closed). Null:
+     * none handed over. The run-level set phase 2's audience bound composes with.
+     */
+    absorbedOrigins: jsonb().$type<{ channelId?: string; messageId?: string | null; unknown?: true }[]>(),
     status: agentRunStatusEnum().notNull().default("queued"),
     error: text(),
     replyMessageId: uuid(),

@@ -1,5 +1,5 @@
 {
-  "id": "29cb72ee-3cf7-4851-8398-ac5843bf351d",
+  "id": "e548a02f-f5bf-447e-9a54-c2d102f47d78",
   "prevId": "5bc78dcc-44ad-4cdd-b61a-fbcc62ebe053",
   "version": "7",
   "dialect": "postgresql",
@@ -11383,7 +11383,21 @@
         }
       },
       "indexes": {},
-      "foreignKeys": {},
+      "foreignKeys": {
+        "personal_agent_parked_credentials_org_id_organizations_id_fk": {
+          "name": "personal_agent_parked_credentials_org_id_organizations_id_fk",
+          "tableFrom": "personal_agent_parked_credentials",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
@@ -20706,6 +20720,12 @@
         "stretch_id": {
           "name": "stretch_id",
           "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "absorbed_origins": {
+          "name": "absorbed_origins",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },

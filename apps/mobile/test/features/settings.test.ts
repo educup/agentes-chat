@@ -141,13 +141,22 @@ describe("the workspace's settings on the phone: who opens what (the web's sub-n
     expect(visibleSections(as("owner", all)).length).toBe(SETTINGS_SECTIONS.length);
     // Integration apps (ADR 0251): only for who manages connectors.
     expect(ids(["read", "manage_connectors"])).toContain("integrations");
-    // External agents (ADR 0281): only for who manages agents.
+    // External agents (ADR 0281): every member's, for their own personal ones (ADR 0283 §10).
     expect(ids(["read", "manage_agents"])).toContain("external");
-    expect(ids(["read", "manage_connectors"])).not.toContain("external");
+    expect(ids(["read", "post"])).toContain("external");
     // No Geral (what the agents know of the workspace) or GIFs: those are the workspace's, for admins. Uso stays:
     // their own plans' meters, in percentages (ADR 0063).
     // The Vault and Skills are every member's (ADR 0144): their own items, and the team's shared with them.
-    expect(ids(["read", "post"])).toEqual(["members", "usage", "connectors", "skills", "vault", "apps", "computers"]);
+    expect(ids(["read", "post"])).toEqual([
+      "members",
+      "usage",
+      "connectors",
+      "skills",
+      "vault",
+      "apps",
+      "external",
+      "computers",
+    ]);
     expect(ids(["read", "manage_agents"])).toEqual([
       "members",
       "usage",
@@ -162,7 +171,7 @@ describe("the workspace's settings on the phone: who opens what (the web's sub-n
     expect(ids(["read", "configure"])).toEqual(expect.arrayContaining(["general", "media", "storage"]));
     expect(ids(["read", "view_audit"])).toContain("audit");
     expect(ids(["read", "create_agents"])).toContain("import");
-    expect(visibleSections(undefined).map((s) => s.id)).toEqual(["usage", "connectors", "apps"]);
+    expect(visibleSections(undefined).map((s) => s.id)).toEqual(["usage", "connectors", "apps", "external"]);
   });
 
   test("each section opens a screen the app has", () => {
@@ -234,7 +243,7 @@ describe("a personal workspace's settings on the phone (ADR 0159 §3): one short
     const { main, advanced } = personalSections({ ...member, mode: "personal" }, 1);
     // No About you (the workspace's context is who configures it).
     expect(ids(main)).toEqual(["members", "usage", "connectors", "vault", "computers"]);
-    expect(ids(advanced)).toEqual(["skills", "apps"]);
+    expect(ids(advanced)).toEqual(["skills", "apps", "external"]);
     expect(new Set([...ids(main), ...ids(advanced)])).toEqual(
       new Set(ids(visibleSections({ ...member, mode: "personal" }))),
     );

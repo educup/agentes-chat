@@ -76,7 +76,10 @@ export const externalAgents = pgTable(
 export const personalAgentParkedCredentials = pgTable("personal_agent_parked_credentials", {
   /** No foreign key: an agent deleted meanwhile simply isn't restored. */
   agentId: uuid().primaryKey(),
-  orgId: uuid().notNull(),
+  /** Gone with its workspace. */
+  orgId: uuid()
+    .notNull()
+    .references(() => organizations.id, { onDelete: "cascade" }),
   /** `to_jsonb(external_agents)` when it was parked. */
   external: jsonb().notNull(),
   /** Its live grants then: `[{ id, generation }]`. */

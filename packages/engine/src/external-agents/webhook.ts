@@ -5,7 +5,7 @@ import { PermanentJobError } from "../outbox";
 import { standingRefusal } from "../standing";
 import { webhookKeyOf } from "./manage";
 import { personalOwnerActive } from "./principal";
-import { AGENT_WAKE_EVENT, type WakeView, wakeById } from "./wakes";
+import { AGENT_WAKE_EVENT, idsOnlyWake, wakeById } from "./wakes";
 
 const { agents, externalAgents } = schema;
 
@@ -25,26 +25,6 @@ const TIMEOUT_MS = 10_000;
  * where to read it; the agent reads the message and answers through `/mcp`. A 2xx is delivered; a network failure,
  * a 408, a 429 or a 5xx is tried again by the outbox; any other answer is final. The outcome shows on its settings.
  */
-/** A wake without words or names: what it is, where, and by whom by id (a personal agent's webhook, ADR 0283 §10). */
-function idsOnly(view: WakeView) {
-  const { untrusted_snippet: _snippet, conversation_name: _name, author, consultation, ...rest } = view;
-  return {
-    ...rest,
-    author: { type: author.type, id: author.id },
-    ...(consultation
-      ? {
-          consultation: {
-            id: consultation.id,
-            kind: consultation.kind,
-            question_message_id: consultation.question_message_id,
-            expires_at: consultation.expires_at,
-            instructions: consultation.instructions,
-          },
-        }
-      : {}),
-  };
-}
-
 export async function deliverExternalWebhook(deps: ExternalWebhookDeps, agentId: string, wakeId: string) {
   const [row] = await deps.db
     .select({
@@ -71,8 +51,8 @@ export async function deliverExternalWebhook(deps: ExternalWebhookDeps, agentId:
   const body = JSON.stringify({
     type: AGENT_WAKE_EVENT,
     id: wakeId,
-    agent: { id: agentId, handle: row.handle, ...(personal ? {} : { name: row.name }) },
-    wake: personal ? idsOnly(wake.view) : wake.view,
+    agent: personal ? { id: agentId } : { id: agentId, handle: row.handle, name: row.name },
+    wake: personal ? idsOnlyWake(wake.view) : wake.view,
     mcp_url: urls.resource,
     // What to do with it, for an agent reading this body as its whole prompt (a routine's trigger).
     instructions:
@@ -86,7 +66,10 @@ export async function deliverExternalWebhook(deps: ExternalWebhookDeps, agentId:
     .select({ url: externalAgents.webhookUrl, key: externalAgents.webhookKeyCiphertext })
     .from(externalAgents)
     .where(eq(externalAgents.agentId, agentId));
-  if (!now?.url || now.url !== row.external.webhookUrl || now.key !== row.external.webhookKeyCiphertext) return;
+  // Removed: nothing to send. Moved or re-keyed: the next try sends it the new way.
+  if (!now?.url) return;
+  if (now.url !== row.external.webhookUrl || now.key !== row.external.webhookKeyCiphertext)
+    throw new Error("webhook changed while delivering");
   const again = await wakeById(deps.db, wakeId);
   if (!again) return;
   if (JSON.stringify(again.view) !== JSON.stringify(wake.view)) throw new Error("wake changed while delivering");

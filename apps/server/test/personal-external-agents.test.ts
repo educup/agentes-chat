@@ -269,4 +269,52 @@ describe("a personal agent's connection while a rollback parks it (ADR 0283 §11
       .where(eq(schema.appGrants.agentId, agentId));
     expect(await exchange(redirectTo)).toBe("undefined");
   });
+
+  test("a code replayed while parked ends nothing; replayed on the connection back, it ends what it minted", async () => {
+    const { bia, orgId } = await setup();
+    const made = (await (await makeOne(bia, orgId, { name: "Dot", handle: "dot", scope: "personal" })).json()) as Made;
+    const agentId = made.externalAgent.agent.id;
+    const redirectUri = "https://chatgpt.com/connector_platform_oauth_redirect";
+    const reg = await registerClient(t, { client_name: "ChatGPT", redirect_uris: [redirectUri] });
+    const clientId = ((await reg.json()) as { client_id: string }).client_id;
+    const { verifier, challenge } = pkce();
+    const { location } = await authorize(t, {
+      client_id: clientId,
+      redirect_uri: redirectUri,
+      response_type: "code",
+      code_challenge: challenge,
+      code_challenge_method: "S256",
+      state: "s",
+      resource: `${ORIGIN}/mcp`,
+    });
+    const decided = await bia(`/api/app/authorize/${requestIdOf(location)}/agent`, { json: { orgId, agentId } });
+    const code = new URL(((await decided.json()) as { redirectTo: string }).redirectTo).searchParams.get("code") ?? "";
+    const redeem = () =>
+      token(t, {
+        grant_type: "authorization_code",
+        code,
+        code_verifier: verifier,
+        client_id: clientId,
+        redirect_uri: redirectUri,
+      });
+    expect((await redeem()).res.status).toBe(200);
+    const family = () =>
+      t.db
+        .select({ revokedAt: schema.appTokens.revokedAt })
+        .from(schema.appTokens)
+        .innerJoin(schema.appGrants, eq(schema.appGrants.id, schema.appTokens.grantId))
+        .where(eq(schema.appGrants.agentId, agentId));
+    const { park, restore } = parkingSql();
+    await t.db.execute(sql.raw(park));
+    // Parked: the replay waits it out like any exchange; the tokens it minted are kept for the restore.
+    expect((await redeem()).res.status).toBe(503);
+    expect((await family()).every((row) => row.revokedAt === null)).toBe(true);
+    await t.db.execute(sql.raw(restore));
+    expect((await family()).every((row) => row.revokedAt === null)).toBe(true);
+    // Back, the same replay is one: what the code minted goes.
+    const replayed = await redeem();
+    expect(replayed.res.status).toBe(400);
+    expect(replayed.json.error).toBe("invalid_grant");
+    expect((await family()).every((row) => row.revokedAt !== null)).toBe(true);
+  });
 });

@@ -16,6 +16,7 @@ import {
   createAgent,
   createExternalAgent,
   deliverExternalWebhook,
+  deliverWakeEvent,
   drainOutbox,
   EXTERNAL_LATE_ANSWER_MS,
   EXTERNAL_NOTE_WAIT_MS,
@@ -41,11 +42,14 @@ import {
   recordWakes,
   revokeGrant,
   rotateExternalToken,
+  sendNote,
   setPersonalAgentHold,
+  subscribeEvent,
   unarchiveAgent,
   updateExternalWebhook,
   wakeExternalInThread,
 } from "../src";
+import { lockAudience } from "../src/consultation-origins";
 import { settleReach } from "../src/reach";
 import { addMember, type Fixture, setup } from "./fixtures";
 
@@ -1124,10 +1128,16 @@ describe("review fixes, round 3 (ADR 0283 phase 4)", () => {
     f = await setup();
     const { grok, answering, finance } = await mixed();
     const found = await externalOrigins(f.db, answering, grok);
-    expect(found.origins.map((o) => o.channelId).sort()).toEqual([f.general.id, finance.id].sort());
+    // Both chains it answers, and its own conversation (round 4: every source of its words).
+    expect(found.origins.map((o) => o.channelId).sort()).toEqual(
+      [f.general.id, finance.id, answering.channelId].sort(),
+    );
     expect(found.readable).toBe(false);
-    // With access to both, it may.
-    await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: finance.id, agentId: grok });
+    // With access to all, it may.
+    await f.db.insert(schema.channelMembers).values([
+      { orgId: f.org.id, channelId: finance.id, agentId: grok },
+      { orgId: f.org.id, channelId: answering.channelId, agentId: grok },
+    ]);
     expect((await externalOrigins(f.db, answering, grok)).readable).toBe(true);
   });
 
@@ -1207,11 +1217,14 @@ describe("review fixes, round 3 (ADR 0283 phase 4)", () => {
         return f.keyWrapper.unwrap(w, aad);
       },
     };
-    await deliverExternalWebhook(
-      { db: f.db, keyWrappers: [moving], fetch: fetchFake, publicUrl: "https://chat.example.com" },
-      agentId,
-      wakeId as string,
-    );
+    // Tried again (the next try sends it the new way), never sent the old way.
+    await expect(
+      deliverExternalWebhook(
+        { db: f.db, keyWrappers: [moving], fetch: fetchFake, publicUrl: "https://chat.example.com" },
+        agentId,
+        wakeId as string,
+      ),
+    ).rejects.toThrow("webhook changed");
     expect(hits).toHaveLength(0);
     // Sent as it is now, a personal agent's webhook carries ids only: no words, no names.
     await updateExternalWebhook(deps(), bruno.id, f.org.id, agentId, {
@@ -1231,5 +1244,400 @@ describe("review fixes, round 3 (ADR 0283 phase 4)", () => {
     // Ids only: no one's name, nor the agent's.
     expect(body.wake.author).toEqual({ type: "person", id: bruno.id });
     expect(body.agent.name).toBeUndefined();
+    expect(body.agent.handle).toBeUndefined();
   });
+});
+
+describe("review fixes, round 4 (ADR 0283 phase 4)", () => {
+  test("a coalesced note's sources join the run that takes it, even sharing the first note's row", async () => {
+    f = await setup();
+    const { agentId: grok } = await workspaceExternal();
+    const ivo = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Ivo", handle: "ivo", credentialId: f.credential.id },
+      { model: "claude-sonnet-5-5" },
+    );
+    const [finance] = await f.db
+      .insert(schema.channels)
+      .values({ orgId: f.org.id, name: "finance", visibility: "private", kind: "channel" })
+      .returning();
+    const financeId = finance?.id as string;
+    await f.db.insert(schema.channelMembers).values([
+      { orgId: f.org.id, channelId: financeId, userId: f.owner.id },
+      { orgId: f.org.id, channelId: financeId, agentId: f.agent.id },
+    ]);
+    const runOn = async (channelId: string, body: string) => {
+      const m = await post(f.owner.id, body, channelId);
+      const [run] = await f.db
+        .insert(schema.agentRuns)
+        .values({
+          orgId: f.org.id,
+          agentId: f.agent.id,
+          channelId,
+          threadRootId: m.id,
+          triggerMessageId: m.id,
+          trigger: "mention",
+          hop: 1,
+          status: "done",
+        })
+        .returning();
+      return run as typeof schema.agentRuns.$inferSelect;
+    };
+    const fromGeneral = await runOn(f.general.id, "the general report");
+    const fromFinance = await runOn(financeId, "the finance sheet");
+    const copy = (runId: string, body: string) =>
+      sendNote(f.db, {
+        orgId: f.org.id,
+        agentId: f.agent.id,
+        runId,
+        hop: 1,
+        targetAgentId: ivo.id,
+        body,
+        chain: [f.agent.id],
+        fromMention: true,
+      });
+    const a = await copy(fromGeneral.id, "[@dev mentioned you] the report");
+    const b = await copy(fromFinance.id, "[@dev mentioned you] the sheet");
+    // The real coalescing path: the second copy joins the run at work and shares the first one's row.
+    expect(b?.consultationId).toBe(a?.consultationId ?? "");
+    const [ivoRun] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.agentId, ivo.id));
+    if (!ivoRun) throw new Error("no run");
+    expect(ivoRun.pendingMessageIds).toEqual([b?.message.id ?? ""]);
+    expect((ivoRun.absorbedOrigins ?? []).map((o) => o.channelId).sort()).toEqual([f.general.id, financeId].sort());
+    // What that run says carries #finance's words too: not for an external agent that can't read #finance.
+    expect((await externalOrigins(f.db, ivoRun, grok)).readable).toBe(false);
+    await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: financeId, agentId: grok });
+    expect((await externalOrigins(f.db, ivoRun, grok)).readable).toBe(true);
+  });
+
+  test("a rollback's parking keeps a personal agent's event subscriptions: a delivery meanwhile waits, then goes", async () => {
+    f = await setup();
+    const bruno = await member("bruno");
+    const { agentId, out } = await personalExternal(bruno.id);
+    const principal = (await authenticateExternalAgent(f.db, `Bearer ${out.token}`)) as ExternalAgentPrincipal;
+    const hits: string[] = [];
+    const fetchFake = Object.assign(
+      async (input: string | URL | Request, init: RequestInit = {}) => {
+        const parsed = JSON.parse(String(init.body ?? "{}")) as { type?: string; challenge?: string };
+        if (parsed.type === "verification") return Response.json({ challenge: parsed.challenge });
+        hits.push(String(input));
+        return new Response("ok");
+      },
+      { preconnect: () => {} },
+    ) as typeof globalThis.fetch;
+    const eventDeps = {
+      db: f.db,
+      keyWrappers: [f.keyWrapper],
+      fetch: fetchFake,
+      rateLimiter: createMemoryRateLimiter(),
+      resolveHost: PUBLIC_DNS,
+    };
+    const bySub = await subscribeEvent(eventDeps, principal, {
+      name: "agent.wake",
+      arguments: {},
+      delivery: {
+        mode: "webhook",
+        url: "https://hooks.example.com/mcp-events/1",
+        secret: `whsec_${Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64")}`,
+      },
+    });
+    // And one made through a connection as the agent.
+    await f.db
+      .insert(schema.oauthAppClients)
+      .values({ id: "c1", kind: "dcr", redirectUris: ["https://chatgpt.com/cb"] });
+    const [grant] = await f.db
+      .insert(schema.appGrants)
+      .values({
+        orgId: f.org.id,
+        userId: bruno.id,
+        kind: "oauth",
+        clientId: "c1",
+        displayKind: "https",
+        displayName: "ChatGPT",
+        scopes: ["read", "write"],
+        agentId,
+      })
+      .returning();
+    const [access] = await f.db
+      .insert(schema.appTokens)
+      .values({
+        orgId: f.org.id,
+        grantId: grant?.id as string,
+        kind: "access",
+        tokenHash: Bun.randomUUIDv7(),
+        familyId: crypto.randomUUID(),
+        expiresAt: new Date(Date.now() + 3600_000),
+      })
+      .returning({ id: schema.appTokens.id });
+    const byGrant = await subscribeEvent(
+      eventDeps,
+      {
+        ...principal,
+        principal: `grant:${grant?.id}`,
+        grantId: grant?.id as string,
+        grantGeneration: grant?.generation as number,
+        tokenId: access?.id as string,
+      },
+      {
+        name: "agent.wake",
+        arguments: {},
+        delivery: {
+          mode: "webhook",
+          url: "https://hooks.example.com/mcp-events/2",
+          secret: `whsec_${Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64")}`,
+        },
+      },
+    );
+    const byGrantId = byGrant.id;
+    const dm = await openDm(f.db, bruno.id, f.org.id, { agentId });
+    const said = await post(bruno.id, "ping", dm.id);
+    const [wakeId] = await f.db.transaction((tx) =>
+      recordWakes(tx, {
+        orgId: f.org.id,
+        agentId,
+        wakes: [{ messageId: said.id, channelId: dm.id, threadRootId: null, reason: "dm" }],
+        hop: 1,
+        stretchId: null,
+      }),
+    );
+    const subs = () =>
+      f.db
+        .select({ id: schema.mcpEventSubscriptions.id })
+        .from(schema.mcpEventSubscriptions)
+        .where(eq(schema.mcpEventSubscriptions.agentId, agentId));
+    const { rollback, restore } = parkingBlocks();
+    await f.db.transaction(async (tx) => {
+      for (const statement of rollback) await tx.execute(sql.raw(statement));
+    });
+    const before = hits.length;
+    // Parked: neither delivery goes, both are tried again later, and no subscription ends.
+    for (const id of [bySub.id, byGrantId])
+      await expect(deliverWakeEvent(eventDeps, id, wakeId as string)).rejects.toThrow("parked");
+    expect(hits.length).toBe(before);
+    expect((await subs()).map((s) => s.id).sort()).toEqual([bySub.id, byGrantId].sort());
+    await f.db.transaction(async (tx) => {
+      for (const statement of restore) await tx.execute(sql.raw(statement));
+    });
+    // Back: the same deliveries go.
+    for (const id of [bySub.id, byGrantId]) await deliverWakeEvent(eventDeps, id, wakeId as string);
+    expect(hits.length).toBe(before + 2);
+  });
+
+  test("a personal agent's MCP event carries ids only, as its webhook does", async () => {
+    f = await setup();
+    const bruno = await member("bruno");
+    const { agentId, out } = await personalExternal(bruno.id);
+    const principal = (await authenticateExternalAgent(f.db, `Bearer ${out.token}`)) as ExternalAgentPrincipal;
+    const bodies: string[] = [];
+    const fetchFake = Object.assign(
+      async (_input: string | URL | Request, init: RequestInit = {}) => {
+        const parsed = JSON.parse(String(init.body ?? "{}")) as { type?: string; challenge?: string };
+        if (parsed.type === "verification") return Response.json({ challenge: parsed.challenge });
+        bodies.push(String(init.body ?? ""));
+        return new Response("ok");
+      },
+      { preconnect: () => {} },
+    ) as typeof globalThis.fetch;
+    const eventDeps = {
+      db: f.db,
+      keyWrappers: [f.keyWrapper],
+      fetch: fetchFake,
+      rateLimiter: createMemoryRateLimiter(),
+      resolveHost: PUBLIC_DNS,
+    };
+    const sub = await subscribeEvent(eventDeps, principal, {
+      name: "agent.wake",
+      arguments: {},
+      delivery: {
+        mode: "webhook",
+        url: "https://hooks.example.com/mcp-events/1",
+        secret: `whsec_${Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64")}`,
+      },
+    });
+    const dm = await openDm(f.db, bruno.id, f.org.id, { agentId });
+    const said = await post(bruno.id, "my secret plan", dm.id);
+    const [wakeId] = await f.db.transaction((tx) =>
+      recordWakes(tx, {
+        orgId: f.org.id,
+        agentId,
+        wakes: [{ messageId: said.id, channelId: dm.id, threadRootId: null, reason: "dm" }],
+        hop: 1,
+        stretchId: null,
+      }),
+    );
+    await deliverWakeEvent(eventDeps, sub.id, wakeId as string);
+    expect(bodies).toHaveLength(1);
+    const event = JSON.parse(bodies[0] ?? "{}") as { data: Record<string, unknown> };
+    expect(event.data.message_id).toBe(said.id);
+    expect(event.data.author).toEqual({ type: "person", id: bruno.id });
+    expect(event.data.untrusted_snippet).toBeUndefined();
+    expect(bodies[0]).not.toContain("my secret plan");
+    expect(JSON.stringify(event.data)).not.toContain('"name"');
+  });
+
+  test("a sealed consultation's wake names nobody: no asker, and its words name no one", async () => {
+    f = await setup();
+    const { agentId: grok } = await workspaceExternal();
+    await post(f.owner.id, "@dev hello");
+    await drainOutbox(f.db, f.handlers);
+    const [run] = await runsOf(f.agent.id);
+    const dm = await openAgentDm(f.db, f.org.id, f.agent.id, grok);
+    const consultationId = Bun.randomUUIDv7();
+    const asked = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: dm.id,
+      author: { type: "agent", agentId: f.agent.id, runId: run?.id as string, hop: 1 },
+      body: "the sealed question",
+      meta: {
+        confidential: true,
+        consultation: { id: consultationId, origins: [{ channelId: f.general.id, messageId: null }] },
+      },
+    });
+    await f.db.insert(schema.agentConsultations).values({
+      id: consultationId,
+      orgId: f.org.id,
+      askerRunId: run?.id as string,
+      askerAgentId: f.agent.id,
+      targetAgentId: grok,
+      channelId: dm.id,
+      messageId: asked.id,
+      waitId: `async:${Bun.randomUUIDv7()}`,
+      question: "the sealed question",
+      chain: [],
+      expiresAt: new Date(Date.now() + CONSULTATION_TTL_MS),
+    });
+    await f.db.transaction((tx) =>
+      recordWakes(tx, {
+        orgId: f.org.id,
+        agentId: grok,
+        wakes: [{ messageId: asked.id, channelId: dm.id, threadRootId: null, reason: "consultation" }],
+        hop: 1,
+        stretchId: null,
+      }),
+    );
+    const [item] = (await readInbox(f.db, f.org.id, grok, {})).items;
+    expect(item?.consultation?.from).toEqual({ agent: "", name: "" });
+    expect(item?.author).toEqual({ type: "agent", id: null, name: "" });
+    expect(item?.untrusted_snippet).toBe("");
+    expect(JSON.stringify(item)).not.toContain("@dev");
+    expect(JSON.stringify(item)).not.toContain(f.agent.name);
+  });
+
+  test("a webhook removed while its wake was being prepared ends the delivery; moved, it is tried again", async () => {
+    f = await setup();
+    const bruno = await member("bruno");
+    const { agentId } = await personalExternal(bruno.id);
+    await updateExternalWebhook(deps(), bruno.id, f.org.id, agentId, {
+      webhookUrl: "https://bot.example.com/hook",
+      webhookKey: "k-owner",
+    });
+    const dm = await openDm(f.db, bruno.id, f.org.id, { agentId });
+    const said = await post(bruno.id, "hi", dm.id);
+    const [wakeId] = await f.db.transaction((tx) =>
+      recordWakes(tx, {
+        orgId: f.org.id,
+        agentId,
+        wakes: [{ messageId: said.id, channelId: dm.id, threadRootId: null, reason: "dm" }],
+        hop: 1,
+        stretchId: null,
+      }),
+    );
+    let hits = 0;
+    const fetchFake = Object.assign(
+      async () => {
+        hits++;
+        return new Response("ok");
+      },
+      { preconnect: () => {} },
+    ) as typeof globalThis.fetch;
+    const changing = (change: Partial<typeof schema.externalAgents.$inferInsert>) => ({
+      id: f.keyWrapper.id,
+      wrap: (k: Uint8Array, aad: string) => f.keyWrapper.wrap(k, aad),
+      unwrap: async (w: string, aad: string) => {
+        await f.db.update(schema.externalAgents).set(change).where(eq(schema.externalAgents.agentId, agentId));
+        return f.keyWrapper.unwrap(w, aad);
+      },
+    });
+    const send = (wrapper: ReturnType<typeof changing>) =>
+      deliverExternalWebhook(
+        { db: f.db, keyWrappers: [wrapper], fetch: fetchFake, publicUrl: "https://chat.example.com" },
+        agentId,
+        wakeId as string,
+      );
+    await expect(send(changing({ webhookUrl: "https://elsewhere.example.com/hook" }))).rejects.toThrow(
+      "webhook changed",
+    );
+    await f.db
+      .update(schema.externalAgents)
+      .set({ webhookUrl: "https://bot.example.com/hook" })
+      .where(eq(schema.externalAgents.agentId, agentId));
+    await send(changing({ webhookUrl: null }));
+    expect(hits).toBe(0);
+  });
+
+  // Locks between connections: a real server only (`TEST_DATABASE_URL`).
+  test.skipIf(!process.env.TEST_DATABASE_URL)(
+    "the expiry sweep takes the audience lock before the question's row: no deadlock with a relay holding it",
+    async () => {
+      f = await setup();
+      const { agentId: grok } = await workspaceExternal();
+      await post(f.owner.id, "@dev hello");
+      await drainOutbox(f.db, f.handlers);
+      const [run] = await runsOf(f.agent.id);
+      const dm = await openAgentDm(f.db, f.org.id, f.agent.id, grok);
+      const question = await insertMessage(f.db, {
+        orgId: f.org.id,
+        channelId: dm.id,
+        author: { type: "agent", agentId: f.agent.id, runId: run?.id as string, hop: 1 },
+        body: "a question",
+      });
+      const [row] = await f.db
+        .insert(schema.agentConsultations)
+        .values({
+          orgId: f.org.id,
+          askerRunId: run?.id as string,
+          askerAgentId: f.agent.id,
+          targetAgentId: grok,
+          channelId: dm.id,
+          messageId: question.id,
+          waitId: `async:${Bun.randomUUIDv7()}`,
+          question: "a question",
+          chain: [],
+          expiresAt: new Date(Date.now() - 1000),
+        })
+        .returning();
+      const id = row?.id as string;
+      // A writer that keeps the order (the audience, then rows), as phase 2's relays do, holds the audience first.
+      let release = () => {};
+      const go = new Promise<void>((r) => {
+        release = r;
+      });
+      let taken = () => {};
+      const audienceTaken = new Promise<void>((r) => {
+        taken = r;
+      });
+      const relay = f.db.transaction(async (tx) => {
+        await lockAudience(tx, f.org.id);
+        taken();
+        await go;
+        await tx
+          .select({ id: schema.agentConsultations.id })
+          .from(schema.agentConsultations)
+          .where(eq(schema.agentConsultations.id, id))
+          .for("update");
+      });
+      await audienceTaken;
+      const sweep = expireConsultations({ db: f.db, pubsub: f.pubsub });
+      // The sweep is waiting by now: on the audience, never holding the row the relay wants next.
+      await Bun.sleep(500);
+      release();
+      const [relayed, swept] = await Promise.allSettled([relay, sweep]);
+      expect(relayed.status).toBe("fulfilled");
+      expect(swept.status).toBe("fulfilled");
+      const [after] = await f.db.select().from(schema.agentConsultations).where(eq(schema.agentConsultations.id, id));
+      expect(after?.status).toBe("expired");
+    },
+  );
 });

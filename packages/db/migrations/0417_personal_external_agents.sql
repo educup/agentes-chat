@@ -10,6 +10,10 @@ CREATE TABLE "personal_agent_parked_credentials" (
 --> statement-breakpoint
 -- ADR 0283 §11: a code redeems only on the generation of the connection it was decided for.
 ALTER TABLE "oauth_app_requests" ADD COLUMN "grant_generation" integer;--> statement-breakpoint
+-- ADR 0283 §13: every source of the questions and notes a run took, a coalesced one included (`absorbOrigins`).
+ALTER TABLE "agent_runs" ADD COLUMN "absorbed_origins" jsonb;--> statement-breakpoint
+-- Parked credentials go with their workspace (a table made just above: empty, nothing to scan).
+ALTER TABLE "personal_agent_parked_credentials" ADD CONSTRAINT "personal_agent_parked_credentials_org_id_organizations_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 -- ADR 0283 §13: a wake for another agent's question (`consultation`) or hand-off (`note`).
 -- NOT VALID: every row before this holds the old rule, which the new one only widens, so the table isn't scanned under
 -- an exclusive lock. New rows are checked.

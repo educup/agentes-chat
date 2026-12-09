@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { type KeyWrapper, OutboundAddressError, type RateLimiter } from "@agenteschat/adapters";
 import { and, type Database, desc, type Executor, eq, gt, isNull, lt, ne, or, schema, sql } from "@agenteschat/db";
+import { parkedGrant } from "../apps/oauth";
 import { openSecret, sealSecret } from "../crypto";
 import { signWebhook } from "../integrations/webhook";
 import { assertPublicCallbackUrl, type ResolveHost } from "../net-guard";
@@ -8,9 +9,9 @@ import { PermanentJobError } from "../outbox";
 import { standingRefusal } from "../standing";
 import { canonicalJson } from "../tools/json-schema";
 import { type ExternalAgentPrincipal, grantAgent, personalOwnerActive, tokenPrincipal } from "./principal";
-import { AGENT_WAKE_EVENT, wakeById } from "./wakes";
+import { AGENT_WAKE_EVENT, idsOnlyWake, wakeById } from "./wakes";
 
-const { agents, appGrants, appTokens, externalAgents, mcpEventSubscriptions } = schema;
+const { agents, appGrants, appTokens, externalAgents, mcpEventSubscriptions, personalAgentParkedCredentials } = schema;
 
 /**
  * MCP Events (SEP-3415) on `/mcp` as an external agent (ADR 0281): `events/list`, and webhook delivery through
@@ -86,6 +87,8 @@ export interface EventDeps {
 /** What `agent.wake` carries (`WakeView`), as its `payloadSchema`. */
 const WAKE_PAYLOAD_SCHEMA = {
   type: "object",
+  description:
+    "A personal agent's wake carries ids only: no conversation_name, untrusted_snippet, author name or consultation.from; read them with read_thread.",
   properties: {
     wake_id: { type: "string", description: "The wake's id; read_inbox lists it" },
     reason: { type: "string", enum: ["mention", "dm", "thread", "consultation", "note"] },
@@ -529,13 +532,23 @@ export async function unsubscribeEvent(
   return { resultType: "complete" as const };
 }
 
+/** A personal external agent whose credentials a rollback parked (`personal_agent_parked_credentials`, ADR 0283 §11). */
+async function parkedAgent(db: Executor, agentId: string) {
+  const [row] = await db
+    .select({ agentId: personalAgentParkedCredentials.agentId })
+    .from(personalAgentParkedCredentials)
+    .where(eq(personalAgentParkedCredentials.agentId, agentId));
+  return Boolean(row);
+}
+
 /**
  * The admission of one delivery, read fresh right before it is sent: the subscription still live, active and verified,
  * the agent still an external agent, not archived nor held and
  * its workspace active; for a connection, the grant live, of the generation the subscription was made in and its
  * person still managing the agent; for the agent's own token, still that token (else the subscription is deleted).
+ * `parked`: a rollback parked its connection or token (ADR 0283 §11): kept, and the delivery tried again later.
  */
-async function admittedSubscription(deps: EventDeps, id: string): Promise<Subscription | null> {
+async function admittedSubscription(deps: EventDeps, id: string): Promise<Subscription | "parked" | null> {
   const [s] = await deps.db
     .select({ sub: mcpEventSubscriptions, external: agents.external, archivedAt: agents.archivedAt })
     .from(mcpEventSubscriptions)
@@ -556,6 +569,8 @@ async function admittedSubscription(deps: EventDeps, id: string): Promise<Subscr
       .select({ tokenHash: externalAgents.tokenHash })
       .from(externalAgents)
       .where(eq(externalAgents.agentId, sub.agentId));
+    // Parked by a rollback (ADR 0283 §11): its row comes back as it was, the token with it; nothing ends meanwhile.
+    if (!row && (await parkedAgent(deps.db, sub.agentId))) return "parked";
     if (!row?.tokenHash || tokenPrincipal(sub.agentId, row.tokenHash) !== sub.principal) {
       await deps.db.delete(mcpEventSubscriptions).where(eq(mcpEventSubscriptions.id, sub.id));
       return null;
@@ -565,6 +580,7 @@ async function admittedSubscription(deps: EventDeps, id: string): Promise<Subscr
   const [grant] = await deps.db
     .select({
       revokedAt: appGrants.revokedAt,
+      revokedBy: appGrants.revokedBy,
       generation: appGrants.generation,
       orgId: appGrants.orgId,
       userId: appGrants.userId,
@@ -572,6 +588,8 @@ async function admittedSubscription(deps: EventDeps, id: string): Promise<Subscr
     })
     .from(appGrants)
     .where(eq(appGrants.id, sub.grantId));
+  // Parked by a rollback, not ended (ADR 0283 §11): back with its generation, its subscriptions with it.
+  if (grant && parkedGrant(grant) && grant.generation === sub.grantGeneration) return "parked";
   // Ended, or ended and connected again since it was made (a new generation): this one is the old connection's.
   if (!grant || grant.revokedAt || grant.generation !== sub.grantGeneration) {
     await deps.db.delete(mcpEventSubscriptions).where(eq(mcpEventSubscriptions.id, sub.id));
@@ -600,15 +618,19 @@ export async function deliverWakeEvent(deps: EventDeps, subscriptionId: string, 
   const wake = await wakeById(deps.db, wakeId);
   if (!wake || wake.agentId !== found.agentId) return;
   const eventId = deliveryIdOf(found.id, wakeId);
+  // A personal one's event carries ids only, as its webhook does (ADR 0283 §10): no words or names leave by POST.
+  const [owner] = await deps.db.select({ scope: agents.scope }).from(agents).where(eq(agents.id, found.agentId));
   const body = JSON.stringify({
     eventId,
     name: found.name,
     timestamp: wake.view.created_at,
-    data: wake.view,
+    data: owner?.scope === "personal" ? idsOnlyWake(wake.view) : wake.view,
     cursor: null,
   });
   const secrets = await secretsOf(deps, found);
   const sub = await admittedSubscription(deps, subscriptionId);
+  // Parked: tried again later, sent once its connection is back (the wake stays in its inbox meanwhile).
+  if (sub === "parked") throw new Error("connection parked by a rollback");
   if (!sub) return;
   // The wake read again last: one sealed or moved meanwhile is the next try's, rebuilt (ADR 0283 §13).
   const again = await wakeById(deps.db, wakeId);

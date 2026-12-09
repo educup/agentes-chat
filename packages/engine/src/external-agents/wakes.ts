@@ -72,7 +72,10 @@ export interface WakeConsultation {
   instructions: string;
 }
 
-/** The consultation part of a wake, with its words for the agent. */
+/**
+ * The consultation part of a wake, with its words for the agent. The words name nobody (ADR 0283 §10): who asked is in
+ * `from` alone, which a delivery without names (`idsOnlyWake`) or a sealed message's wake leaves empty.
+ */
 export function consultationOfWake(c: {
   id: string;
   kind: "question" | "note";
@@ -80,7 +83,6 @@ export function consultationOfWake(c: {
   messageId: string;
   expiresAt: Date;
 }): WakeConsultation {
-  const asker = c.from.agent ? `@${c.from.agent}` : "another agent";
   return {
     id: c.id,
     kind: c.kind,
@@ -89,8 +91,32 @@ export function consultationOfWake(c: {
     expires_at: c.expiresAt.toISOString(),
     instructions:
       c.kind === "note"
-        ? `${asker} handed you work. When it is done, or if you can't do it, say so with reply_to_message on question_message_id: that reply is what ${asker} gets back. It waits until expires_at.`
-        : `${asker} asked you a question. Answer it with reply_to_message on question_message_id: that reply is the answer ${asker} gets. It waits until expires_at; a later answer still reaches it for a day.`,
+        ? "Another agent handed you work. When it is done, or if you can't do it, say so with reply_to_message on question_message_id: that reply is what it gets back. It waits until expires_at."
+        : "Another agent asked you a question. Answer it with reply_to_message on question_message_id: that reply is the answer it gets. It waits until expires_at; a later answer still reaches it for a day.",
+  };
+}
+
+/**
+ * A wake without words or names, for a personal agent's deliveries that leave by POST (its webhook and its MCP event
+ * subscriptions, ADR 0283 §10): what it is, where, and by whom by id only; the agent reads the rest through `/mcp`,
+ * which checks again.
+ */
+export function idsOnlyWake(view: WakeView) {
+  const { untrusted_snippet: _snippet, conversation_name: _name, author, consultation, ...rest } = view;
+  return {
+    ...rest,
+    author: { type: author.type, id: author.id },
+    ...(consultation
+      ? {
+          consultation: {
+            id: consultation.id,
+            kind: consultation.kind,
+            question_message_id: consultation.question_message_id,
+            expires_at: consultation.expires_at,
+            instructions: consultation.instructions,
+          },
+        }
+      : {}),
   };
 }
 
@@ -476,7 +502,8 @@ async function readableWakes(db: Executor, where: SQL) {
             consultation: consultationOfWake({
               id: m.consultationId,
               kind: m.consultationKind,
-              from: { agent: m.authorHandle ?? "", name: m.agentName ?? "" },
+              // Sealed: nobody named here either.
+              from: confidential ? { agent: "", name: "" } : { agent: m.authorHandle ?? "", name: m.agentName ?? "" },
               messageId: m.messageId,
               expiresAt: m.consultationExpiresAt,
             }),

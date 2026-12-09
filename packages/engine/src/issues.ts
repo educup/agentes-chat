@@ -20,6 +20,7 @@ import { audienceError, canTalkTo, personalActivityVisibleSql, speakerFor } from
 import { recordAudit } from "./audit";
 import { runAuthorityById, runPerson, UUID } from "./authority";
 import { requireChannelAccess } from "./channels";
+import { runOrigins } from "./consultations";
 import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import {
   publishChannelEvent,
@@ -1892,6 +1893,9 @@ export async function askAgentToImplement(
   await admitTaskAgents(db, orgId, conversation.channelId, { ids: [agentId] });
   const card: IssueWorkMeta = { issueId: issue.id, number: issue.number, title: issue.title, agentId };
   const author: WorkActor = by ? { type: "agent", id: by.agentId } : { type: "person", id: userId };
+  // An agent's hand-off carries its sources (ADR 0283 §13), so the run that takes it absorbs them.
+  const [byRun] = by ? await db.select().from(agentRuns).where(eq(agentRuns.id, by.runId)) : [];
+  const origins = byRun ? await runOrigins(db, byRun) : [{ unknown: true as const }];
   const { start, runId, consultationId } = await db.transaction(async (tx) => {
     const consultationId = Bun.randomUUIDv7();
     // What starts the run, in the conversation: short and human (shown in the person's language).
@@ -1907,7 +1911,7 @@ export async function askAgentToImplement(
         issueWorkStart: true,
         bodyCode: "issue_work_start",
         bodyParams: { number: issue.number },
-        ...(by ? { agentNote: { runId: by.runId }, consultation: { id: consultationId } } : {}),
+        ...(by ? { agentNote: { runId: by.runId }, consultation: { id: consultationId, origins } } : {}),
       },
     });
     const { run, steered } = await enqueueRunJob(tx, start, agentId);

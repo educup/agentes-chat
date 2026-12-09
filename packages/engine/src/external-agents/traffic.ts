@@ -2,6 +2,7 @@ import type { PubSub, RateLimiter } from "@agenteschat/adapters";
 import { retryInSeconds } from "@agenteschat/adapters";
 import { and, asc, type Database, desc, eq, gt, inArray, isNull, lt, ne, type SQL, schema, sql } from "@agenteschat/db";
 import { confidentialThreadSql } from "../confidential";
+import { lockAudience } from "../consultation-origins";
 import { EXTERNAL_ANSWER_JOB, pendingConsultationFor } from "../consultations";
 import { ConflictError, ForbiddenError, NotFoundError, TooManyError, ValidationError } from "../errors";
 import { publishMessageCreated } from "../events";
@@ -386,7 +387,9 @@ export async function postAsExternalAgent(
   const conversationId = channelId;
   const posted = await deps.db.transaction(async (tx) => {
     // The question it answers is held from here to the commit, as the expiry sweep holds it (ADR 0283 §13): a post that
-    // is being written is never expired under it, and one written after an expiry is late.
+    // is being written is never expired under it, and one written after an expiry is late. The workspace's audience
+    // lock comes first (ADR 0283 §5), the order the sweep and every close keep: never a row, then the audience.
+    if (answering) await lockAudience(tx, p.orgId);
     if (answering)
       await tx
         .select({ id: schema.agentConsultations.id })

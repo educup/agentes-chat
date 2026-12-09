@@ -572,7 +572,7 @@ async function revokeFamily(db: Executor, familyIds: string[]) {
  * agents): unavailable for now, never ended. Its tokens and codes are kept for when it comes back.
  */
 export const PARKED_GRANT = "rollback.personal_agent";
-const parkedGrant = (grant: Pick<schema.AppGrant, "revokedAt" | "revokedBy">) =>
+export const parkedGrant = (grant: Pick<schema.AppGrant, "revokedAt" | "revokedBy">) =>
   grant.revokedAt !== null && grant.revokedBy === PARKED_GRANT;
 const parkedError = (): TokenResult => ({
   ok: false,
@@ -597,35 +597,55 @@ export async function exchangeCode(deps: OauthDeps, form: Record<string, string 
   if (!code || !form.code_verifier || !form.client_id)
     return tokenError("invalid_request", "code, code_verifier and client_id are required");
   const hash = codeOrTokenHash(code);
-  const [request] = await db
-    .update(oauthAppRequests)
-    .set({ codeUsedAt: new Date() })
-    .where(
-      and(
-        eq(oauthAppRequests.codeHash, hash),
-        isNull(oauthAppRequests.codeUsedAt),
-        gt(oauthAppRequests.codeExpiresAt, new Date()),
-      ),
-    )
-    .returning();
-  if (!request) {
-    // A code used twice: whoever holds it may be replaying a stolen one, so what it minted goes too.
-    const [used] = await db
-      .select({ id: oauthAppRequests.id, usedAt: oauthAppRequests.codeUsedAt })
-      .from(oauthAppRequests)
-      .where(eq(oauthAppRequests.codeHash, hash));
-    if (used?.usedAt) {
-      const families = await db
+  const grantOf = (tx: Executor, r: typeof oauthAppRequests.$inferSelect) =>
+    r.orgId && r.userId
+      ? tx
+          .select()
+          .from(appGrants)
+          .where(
+            and(
+              eq(appGrants.userId, r.userId),
+              eq(appGrants.orgId, r.orgId),
+              eq(appGrants.clientId, r.clientId),
+              eq(appGrants.kind, "oauth"),
+              r.agentId ? eq(appGrants.agentId, r.agentId) : isNull(appGrants.agentId),
+            ),
+          )
+          .then((rows) => rows[0])
+      : Promise.resolve(undefined);
+  // One redemption at a time per code (its row held): whether its connection is parked is decided before the code or
+  // its tokens change, so a rollback's parking never turns a retry into a replay (ADR 0283 §11).
+  const redeemed = await db.transaction(async (tx) => {
+    const [found] = await tx.select().from(oauthAppRequests).where(eq(oauthAppRequests.codeHash, hash)).for("update");
+    if (!found) return { error: "invalid" as const };
+    const held = await grantOf(tx, found);
+    // Parked by a rollback: try again later, the code and its tokens as they were.
+    if (held && parkedGrant(held)) return { error: "parked" as const };
+    if (found.codeUsedAt) {
+      // A code used twice: whoever holds it may be replaying a stolen one, so what it minted goes too.
+      const families = await tx
         .selectDistinct({ familyId: appTokens.familyId })
         .from(appTokens)
-        .where(eq(appTokens.requestId, used.id));
+        .where(eq(appTokens.requestId, found.id));
       await revokeFamily(
-        db,
+        tx,
         families.map((f) => f.familyId),
       );
+      return { error: "invalid" as const };
     }
-    return tokenError("invalid_grant", "The code is invalid, used or expired");
-  }
+    if (!found.codeExpiresAt || found.codeExpiresAt.getTime() <= Date.now()) return { error: "invalid" as const };
+    const [request] = await tx
+      .update(oauthAppRequests)
+      .set({ codeUsedAt: new Date() })
+      .where(eq(oauthAppRequests.id, found.id))
+      .returning();
+    return { request: request as typeof found, grant: held };
+  });
+  if ("error" in redeemed)
+    return redeemed.error === "parked"
+      ? parkedError()
+      : tokenError("invalid_grant", "The code is invalid, used or expired");
+  const { request, grant } = redeemed;
   if (request.clientId !== form.client_id) return tokenError("invalid_grant", "The code was issued to another client");
   if (s256(form.code_verifier) !== request.codeChallenge)
     return tokenError("invalid_grant", "PKCE verification failed");
@@ -637,23 +657,6 @@ export async function exchangeCode(deps: OauthDeps, form: Record<string, string 
   )
     return tokenError("invalid_target", "unknown resource");
   if (!request.orgId || !request.userId) return tokenError("invalid_grant");
-  const [grant] = await db
-    .select()
-    .from(appGrants)
-    .where(
-      and(
-        eq(appGrants.userId, request.userId),
-        eq(appGrants.orgId, request.orgId),
-        eq(appGrants.clientId, request.clientId),
-        eq(appGrants.kind, "oauth"),
-        request.agentId ? eq(appGrants.agentId, request.agentId) : isNull(appGrants.agentId),
-      ),
-    );
-  // Parked by a rollback: try again later, the code still unused.
-  if (grant && parkedGrant(grant)) {
-    await db.update(oauthAppRequests).set({ codeUsedAt: null }).where(eq(oauthAppRequests.id, request.id));
-    return parkedError();
-  }
   if (!grant || !(await grantUsable(db, grant))) return tokenError("invalid_grant", "Authorize the app again");
   // A code redeems only on the connection it was decided for, never on one made or changed since.
   if (request.grantGeneration !== null && request.grantGeneration !== grant.generation)
