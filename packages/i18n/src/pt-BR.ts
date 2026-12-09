@@ -20718,6 +20718,7 @@ export const ptBR = {
     defaultBudgetHelp:
       "Agentes sem orçamento próprio usam este. O de cada agente muda na página dele. Admins veem valores e membros veem porcentagens.",
     usageTotal: "{{amount}} no total desde {{since}}",
+    usagePersonal: "Agentes pessoais",
     kinds: { agent: "Agentes", router: "Roteador", embedding: "Busca", summary: "Resumos", image: "Imagens" },
     usageCalls_one: "{{count}} chamada",
     usageCalls_other: "{{count}} chamadas",

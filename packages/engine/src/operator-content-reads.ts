@@ -457,7 +457,7 @@ export async function operatorRoutineRunCalls(
     .select({ id: routineRuns.id, routineId: routineRuns.routineId })
     .from(routineRuns)
     .innerJoin(routines, and(eq(routines.id, routineRuns.routineId), isNull(routines.deletedAt)))
-    .where(where);
+    .where(and(where, personalActivityVisibleSql(orgId, sql`${routines.agentId}`, null)));
   if (!found) throw noSuchRecord();
   await onRecord(db, orgId, input, {
     ref: `reveal:routine_run:${found.id}`,

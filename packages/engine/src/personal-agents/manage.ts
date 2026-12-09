@@ -193,7 +193,7 @@ export async function setPersonalAgentHold(
   caches.standing.delete(`${orgId}:${agentId}`);
   caches.agents.delete(`${orgId}:${agentId}`);
   await tellOwner(deps, orgId, agent, held ? "held" : "released", actorId);
-  await publishAgentsChanged(deps.pubsub, orgId);
+  await publishAgentsChanged(deps.pubsub, orgId, agent);
   return { heldAt: row?.heldAt ?? null, heldBy: row?.heldBy ?? null };
 }
 

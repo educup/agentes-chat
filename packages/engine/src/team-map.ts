@@ -32,7 +32,7 @@ export async function proposeChannelMove(
     .from(schema.agents)
     .where(and(eq(schema.agents.orgId, orgId), eq(schema.agents.builtin, RIGHT_HAND)));
   const made = rightHand ? null : await ensureRightHand(db, orgId);
-  if (made) await publishAgentsChanged(deps.pubsub, orgId);
+  if (made) await publishAgentsChanged(deps.pubsub, orgId, "workspace");
   const rightHandId = rightHand?.id ?? made;
   if (!rightHandId) throw new NotFoundError("The team's right hand isn't here");
   const ids = [input.toChannelId, ...(input.fromChannelId ? [input.fromChannelId] : [])];

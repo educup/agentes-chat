@@ -19,6 +19,7 @@ import {
   createAgent,
   editAgent,
   freeHandle,
+  getAgent,
   listAgents,
   NEW_AGENT_DEFAULTS,
   takenHandles,
@@ -584,7 +585,7 @@ export function registerAgentTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
           });
         return out;
       });
-      if (brain) await publishAgentsChanged(deps.pubsub, p.orgId);
+      if (brain) await publishAgentsChanged(deps.pubsub, p.orgId, updated);
       if (updated.machineId || brain) await publishMachineAgentsChanged(deps.pubsub, p.orgId);
       await updatedAudit(agent.id, changed);
       return { ...agentOut(updated, true), changed };
@@ -722,9 +723,14 @@ export function registerAgentTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
               } as never,
               agentIds: ids,
             });
-            if (results.some((r) => r.status === "applied")) {
+            const changed = results.filter((r) => r.status === "applied" || r.autonomy);
+            if (changed.length) {
               await publishMachineAgentsChanged(deps.pubsub, p.orgId);
-              await publishAgentsChanged(deps.pubsub, p.orgId);
+              const agents = await Promise.all(changed.map((r) => getAgent(deps.db, p.orgId, r.agentId)));
+              if (agents.some((agent) => agent?.scope === "workspace"))
+                await publishAgentsChanged(deps.pubsub, p.orgId, "workspace");
+              const personal = agents.find((agent) => agent?.scope === "personal");
+              if (personal) await publishAgentsChanged(deps.pubsub, p.orgId, personal);
             }
             return done(null, { results });
           }
@@ -738,7 +744,7 @@ export function registerAgentTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
             if (a === "setup_step")
               await confirmSetupStep(deps.db, p.userId, p.orgId, agent.id, need(a, "step", args.step) as never);
             else await closeSetup(deps.db, p.userId, p.orgId, agent.id);
-            await publishAgentsChanged(deps.pubsub, p.orgId);
+            await publishAgentsChanged(deps.pubsub, p.orgId, agent);
             return done(agent.id, { agent: agent.id, [a]: true });
           }
           case "stop_run": {

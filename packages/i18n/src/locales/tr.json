@@ -19762,6 +19762,7 @@
     "defaultBudget": "Ajan başına aylık bütçe (US$)",
     "defaultBudgetHelp": "Kendi bütçesi olmayan ajanlar bunu kullanır. Bir ajanın kendi bütçesini onun sayfasından değiştirin. Yöneticiler tutarları, üyeler yüzdeleri görür.",
     "usageTotal": "{{since}} tarihinden bu yana toplam {{amount}}",
+    "usagePersonal": "Kişisel ajanlar",
     "kinds": {
       "agent": "Ajanlar",
       "router": "Yönlendirici",

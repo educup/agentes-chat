@@ -589,7 +589,7 @@ export async function createAgent(
   await tellCededHandles({ db, pubsub: options.pubsub }, orgId, ceded);
   caches.agents.delete(`${orgId}:team`);
   agent = await moveOwnLearned(db, actorId, agent, options.pubsub);
-  await publishAgentsChanged(options.pubsub, orgId);
+  await publishAgentsChanged(options.pubsub, orgId, agent);
   // Product analytics: from an agent's card or by a person, and the ready-made role it started from, if any.
   await productEvent(db, {
     orgId,
@@ -926,7 +926,7 @@ export async function updateAgent(
     await rememberAgentSetup(db, membership, setupOfAgent(agent));
   }
   await tellCededHandles({ db, pubsub: options.pubsub }, orgId, ceded);
-  await publishAgentsChanged(options.pubsub, orgId);
+  await publishAgentsChanged(options.pubsub, orgId, agent);
   return agent;
 }
 
@@ -1013,7 +1013,7 @@ export async function editAgent(
     forgetAgentCaches(orgId, agentId);
   }
   if (!saved) throw new NotFoundError("Agent not found");
-  if (audience || editors) await publishAgentsChanged(events.pubsub, orgId);
+  if (audience || editors) await publishAgentsChanged(events.pubsub, orgId, saved);
   await events.flush();
   return saved;
 }
@@ -1045,7 +1045,7 @@ export async function archiveAgent(
     .update(agents)
     .set({ archivedAt: new Date() })
     .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId), isNull(agents.archivedAt)))
-    .returning({ name: agents.name, handle: agents.handle });
+    .returning({ name: agents.name, handle: agents.handle, scope: agents.scope, ownerUserId: agents.ownerUserId });
   if (gone) {
     await recordAudit(db, {
       orgId,
@@ -1066,7 +1066,7 @@ export async function archiveAgent(
   }
   // Its channel memberships stay: what runs read of a channel's members leaves it out from now on.
   forgetAgentCaches(orgId, agentId);
-  if (gone) await publishAgentsChanged(pubsub, orgId);
+  if (gone) await publishAgentsChanged(pubsub, orgId, gone);
 }
 
 /**
@@ -1093,7 +1093,7 @@ export async function unarchiveAgent(
       .update(agents)
       .set({ archivedAt: null, updatedAt: new Date() })
       .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId), isNull(agents.deletedAt)))
-      .returning({ name: agents.name, handle: agents.handle });
+      .returning({ name: agents.name, handle: agents.handle, scope: agents.scope, ownerUserId: agents.ownerUserId });
     return row;
   });
   if (!back) throw new NotFoundError("Agent not found");
@@ -1108,7 +1108,7 @@ export async function unarchiveAgent(
   // Its archive paused its routines: they come back with it. Loaded here: routines builds on this module.
   const { resumeArchivedAgentRoutines } = await import("./routines");
   await resumeArchivedAgentRoutines({ db, pubsub: options.pubsub }, orgId, agentId, actorId).catch(() => 0);
-  await publishAgentsChanged(options.pubsub, orgId);
+  await publishAgentsChanged(options.pubsub, orgId, back);
 }
 
 export async function listAgents(db: Database, actorId: string, orgId: string): Promise<Agent[]> {

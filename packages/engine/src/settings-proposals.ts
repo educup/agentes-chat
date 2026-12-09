@@ -787,5 +787,5 @@ export async function revertSettings(
       throw changedSince();
   for (const l of steps) await setValue(deps, userId, a.orgId, agent.id, l, direction === "undo" ? l.from : l.to);
   // Who it answers and its AI have no event of their own.
-  await publishAgentsChanged(deps.pubsub, a.orgId);
+  await publishAgentsChanged(deps.pubsub, a.orgId, agent);
 }

@@ -19226,6 +19226,7 @@
     "defaultBudget": "每个智能体的月预算（美元）",
     "defaultBudgetHelp": "没有单独预算的智能体使用这个预算。智能体自己的预算在它的页面上修改。管理员看到金额，成员看到百分比。",
     "usageTotal": "自 {{since}} 起共 {{amount}}",
+    "usagePersonal": "个人智能体",
     "kinds": {
       "agent": "智能体",
       "router": "路由器",

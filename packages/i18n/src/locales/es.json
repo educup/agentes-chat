@@ -20387,6 +20387,7 @@
     "defaultBudget": "Presupuesto mensual por agente (US$)",
     "defaultBudgetHelp": "Los agentes sin presupuesto propio usan este. Cambia el presupuesto propio de un agente en su página. Los admins ven montos, los miembros ven porcentajes.",
     "usageTotal": "{{amount}} en total desde {{since}}",
+    "usagePersonal": "Agentes personales",
     "kinds": {
       "agent": "Agentes",
       "router": "Enrutador",

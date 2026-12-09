@@ -1,4 +1,4 @@
-import { and, type Database, eq, gte, inArray, isNull, schema, sql } from "@agenteschat/db";
+import { and, type Database, type Executor, eq, gte, inArray, isNull, lt, schema, sql } from "@agenteschat/db";
 import { caches } from "./cache";
 import { can, getMembership, requirePermission } from "./organizations";
 import { readRefusal } from "./standing";
@@ -91,6 +91,44 @@ export async function workspaceBudgetPercent(db: Database, orgId: string, now = 
 
 /** Start of the calendar month (UTC) containing `now`: budgets reset then. */
 export const monthStartUtc = (now: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+
+/** Billing views use a fixed UTC month, including when the caller supplies a day inside it. */
+export function billingMonth(at: Date) {
+  return { since: monthStartUtc(at), until: new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 1)) };
+}
+
+export function orgBilledInMonth(orgId: string, month: ReturnType<typeof billingMonth>) {
+  return and(
+    eq(usageRecords.orgId, orgId),
+    eq(usageRecords.billedTo, "org"),
+    gte(usageRecords.createdAt, month.since),
+    lt(usageRecords.createdAt, month.until),
+  );
+}
+
+/** Keep billing exact. A single personal contributor suppresses all breakdowns of this total. */
+export async function orgBillingTotals(db: Executor, orgId: string, month: ReturnType<typeof billingMonth>) {
+  const [row] = await db
+    .select({
+      total: sql<number>`coalesce(sum(${usageRecords.costNanoUsd}), 0)`.mapWith(Number),
+      personal:
+        sql<number>`coalesce(sum(${usageRecords.costNanoUsd}) filter (where ${agents.scope} = 'personal'), 0)`.mapWith(
+          Number,
+        ),
+      contributors:
+        sql<number>`count(distinct ${agents.id}) filter (where ${agents.scope} = 'personal' and ${usageRecords.costNanoUsd} > 0)`.mapWith(
+          Number,
+        ),
+    })
+    .from(usageRecords)
+    .leftJoin(agents, and(eq(agents.orgId, orgId), eq(agents.id, usageRecords.agentId)))
+    .where(orgBilledInMonth(orgId, month));
+  return {
+    total: row?.total ?? 0,
+    personal: (row?.contributors ?? 0) >= 2 ? row?.personal : undefined,
+    unattributed: row?.contributors === 1,
+  };
+}
 
 /** A budget's month, as `agent_budget_periods.period_start` holds it (`2026-11-01`). */
 export const budgetPeriodOf = (now: Date) => monthStartUtc(now).toISOString().slice(0, 10);

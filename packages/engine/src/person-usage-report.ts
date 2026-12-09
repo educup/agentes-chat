@@ -1,6 +1,6 @@
 import { and, type Database, eq, gte, inArray, isNull, lt, rowsOf, schema, sql } from "@agenteschat/db";
 import { nanoUsdToUsd } from "@agenteschat/providers";
-import { OWNER_COLUMNS, ownsAgent } from "./audience";
+import { OWNER_COLUMNS, ownsAgent, personalActivityVisibleSql } from "./audience";
 import { accountablePerson, runAuthority } from "./authority";
 import { readableChannelIds } from "./channels";
 import { ForbiddenError, NotFoundError } from "./errors";
@@ -15,7 +15,7 @@ import {
   suggestedRaise,
 } from "./person-usage";
 import { apiNano } from "./plan-usage";
-import { monthStartUtc } from "./usage";
+import { billingMonth, monthStartUtc } from "./usage";
 
 const {
   usageRecords,
@@ -68,7 +68,7 @@ interface UsageGroup {
 const amountOf = (g: Pick<UsageGroup, "plan" | "model" | "input" | "output" | "cacheRead" | "cacheWrite" | "cost">) =>
   g.plan ? (apiNano(g.model, g) ?? 0) : g.cost;
 
-async function usageGroups(db: Database, orgId: string, since: Date, until: Date, personId?: string) {
+async function usageGroups(db: Database, orgId: string, since: Date, until: Date) {
   const rows = await db
     .select({
       personId: usageRecords.personId,
@@ -86,7 +86,8 @@ async function usageGroups(db: Database, orgId: string, since: Date, until: Date
     .where(
       and(
         eq(usageRecords.orgId, orgId),
-        personId ? eq(usageRecords.personId, personId) : sql`${usageRecords.personId} is not null`,
+        sql`${usageRecords.personId} is not null`,
+        personalActivityVisibleSql(orgId, sql`${usageRecords.agentId}`, null),
         gte(usageRecords.createdAt, since),
         lt(usageRecords.createdAt, until),
       ),
@@ -108,7 +109,14 @@ async function usageGroups(db: Database, orgId: string, since: Date, until: Date
   );
 }
 
-async function runCounts(db: Database, orgId: string, since: Date, until: Date, personId?: string) {
+async function runCounts(
+  db: Database,
+  orgId: string,
+  since: Date,
+  until: Date,
+  personId?: string,
+  viewerId: string | null = null,
+) {
   return (
     await db
       .select({
@@ -121,6 +129,7 @@ async function runCounts(db: Database, orgId: string, since: Date, until: Date, 
         and(
           eq(usageRecords.orgId, orgId),
           personId ? eq(usageRecords.personId, personId) : sql`${usageRecords.personId} is not null`,
+          personalActivityVisibleSql(orgId, sql`${usageRecords.agentId}`, viewerId),
           gte(usageRecords.createdAt, since),
           lt(usageRecords.createdAt, until),
         ),
@@ -160,7 +169,7 @@ async function monthsOf(db: Database, orgId: string, at: Date, personId?: string
 }
 
 /** Who created which agent, from the audit log (`agent.created` by a person), agents still there. */
-async function creators(db: Database, orgId: string) {
+async function creators(db: Database, orgId: string, viewerId: string | null = null) {
   const rows = await db
     .select({ userId: auditLog.actorId, agentId: auditLog.targetId, at: auditLog.createdAt })
     .from(auditLog)
@@ -170,10 +179,28 @@ async function creators(db: Database, orgId: string) {
         eq(auditLog.orgId, orgId),
         eq(auditLog.action, "agent.created"),
         eq(auditLog.actorType, "person"),
+        personalActivityVisibleSql(orgId, sql`${agents.id}`, viewerId),
         isNull(agents.archivedAt),
       ),
     );
   return rows.filter((r) => r.userId && r.agentId) as { userId: string; agentId: string; at: Date }[];
+}
+
+/** Person budgets still enforce the whole amount. A workspace viewer's display uses only visible spend. */
+async function privateMonthParticipants(db: Database, orgId: string, at: Date) {
+  const { since, until } = billingMonth(at);
+  const rows = await db
+    .selectDistinct({ personId: usageRecords.personId })
+    .from(usageRecords)
+    .where(
+      and(
+        eq(usageRecords.orgId, orgId),
+        gte(usageRecords.createdAt, since),
+        lt(usageRecords.createdAt, until),
+        sql`not ${personalActivityVisibleSql(orgId, sql`${usageRecords.agentId}`, null)}`,
+      ),
+    );
+  return new Set(rows.map((r) => r.personId));
 }
 
 /** A person's limit and where it stands this month. */
@@ -181,9 +208,10 @@ function limitView(
   limits: Awaited<ReturnType<typeof orgPersonLimits>>,
   member: { userId: string; owner: boolean; roleIds: string[] },
   month: typeof personUsageMonths.$inferSelect | undefined,
+  visibleSpend?: number,
 ) {
   const resolved = resolveLimit(limits, member, month?.raisedLimitNanoUsd ?? null);
-  const spent = month?.spentNanoUsd ?? 0;
+  const spent = visibleSpend ?? month?.spentNanoUsd ?? 0;
   const percent = limitPercent(spent, resolved.limitNanoUsd);
   const state =
     percent === null ? "none" : percent >= 100 ? "at" : percent >= PERSON_LIMIT_WARNING * 100 ? "near" : "ok";
@@ -195,8 +223,8 @@ function limitView(
     raiseToUsd: resolved.limitNanoUsd === null ? null : usd(suggestedRaise(resolved.limitNanoUsd)),
     percent,
     state: state as "none" | "ok" | "near" | "at",
-    requested: !!month?.requestedAt,
-    reachedAt: month?.reachedAt?.toISOString() ?? null,
+    requested: visibleSpend === undefined && !!month?.requestedAt,
+    reachedAt: visibleSpend === undefined ? (month?.reachedAt?.toISOString() ?? null) : null,
   };
 }
 
@@ -281,7 +309,12 @@ export interface LiveWork {
 }
 
 /** "Agora": who is using which agent right now, from the runs at work (ADR 0141 §Atividade agora). */
-export async function liveWork(db: Database, orgId: string, viewerId: string): Promise<LiveWork[]> {
+export async function liveWork(
+  db: Database,
+  orgId: string,
+  viewerId: string,
+  audienceId: string | null = viewerId,
+): Promise<LiveWork[]> {
   const runs = await db
     .select({
       id: agentRuns.id,
@@ -295,7 +328,13 @@ export async function liveWork(db: Database, orgId: string, viewerId: string): P
       createdAt: agentRuns.createdAt,
     })
     .from(agentRuns)
-    .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.status, "running")))
+    .where(
+      and(
+        eq(agentRuns.orgId, orgId),
+        eq(agentRuns.status, "running"),
+        personalActivityVisibleSql(orgId, sql`${agentRuns.agentId}`, audienceId),
+      ),
+    )
     .limit(100);
   const places = await placesOf(db, orgId, viewerId, runs);
   const out: LiveWork[] = [];
@@ -332,7 +371,7 @@ export async function peopleUsage(db: Database, actorId: string, orgId: string, 
   const at = new Date();
   const since = period.since ?? monthStartUtc(at);
   const until = period.until ?? at;
-  const [members, groups, counts, months, limits, owned, made, live] = await Promise.all([
+  const [members, groups, counts, months, limits, owned, made, live, privatePeople] = await Promise.all([
     membersOf(db, orgId),
     usageGroups(db, orgId, since, until),
     runCounts(db, orgId, since, until),
@@ -341,10 +380,14 @@ export async function peopleUsage(db: Database, actorId: string, orgId: string, 
     db
       .select({ id: agents.id, ...OWNER_COLUMNS })
       .from(agents)
-      .where(and(eq(agents.orgId, orgId), isNull(agents.archivedAt))),
+      .where(and(eq(agents.orgId, orgId), isNull(agents.archivedAt), eq(agents.scope, "workspace"))),
     creators(db, orgId),
-    liveWork(db, orgId, actorId),
+    liveWork(db, orgId, actorId, null),
+    privateMonthParticipants(db, orgId, at),
   ]);
+  const month = billingMonth(at);
+  const sameMonth = since.getTime() === month.since.getTime() && until.getTime() === at.getTime();
+  const monthGroups = privatePeople.size ? (sameMonth ? groups : await usageGroups(db, orgId, month.since, at)) : [];
   let total = 0;
   let anyPlan = false;
   let anyApi = false;
@@ -380,7 +423,14 @@ export async function peopleUsage(db: Database, actorId: string, orgId: string, 
       costUsd: usd(amount),
       estimated: mine.some((g) => g.plan),
       agents: top,
-      ...limitView(limits, { ...m, roleIds: m.roleIds ?? [] }, months.get(m.userId)),
+      ...limitView(
+        limits,
+        { ...m, roleIds: m.roleIds ?? [] },
+        months.get(m.userId),
+        privatePeople.has(m.userId)
+          ? monthGroups.filter((g) => g.personId === m.userId).reduce((n, g) => n + amountOf(g), 0)
+          : undefined,
+      ),
       // Its owner, or holding its owner role (ADR 0085, addendum of 2026-11-21).
       caresFor: owned.filter((a) => ownsAgent(a, m.userId, m.roleIds)).map((a) => a.id),
       created: made.filter((c) => c.userId === m.userId).length,
@@ -424,7 +474,17 @@ export async function personUsageDetail(
   const until = period.until ?? at;
   const limits = await orgPersonLimits(db, orgId);
   const month = (await monthsOf(db, orgId, at, personId)).get(personId);
-  const limit = limitView(limits, { ...member, roleIds: member.roleIds ?? [] }, month);
+  const own = personId === actorId;
+  const viewerId = own ? actorId : null;
+  const usageVisible = personalActivityVisibleSql(orgId, sql`${usageRecords.agentId}`, viewerId);
+  const privateSpend = !own && (await privateMonthParticipants(db, orgId, at)).has(personId);
+  const monthGroups = privateSpend ? await usageGroups(db, orgId, monthStartUtc(at), at) : [];
+  const limit = limitView(
+    limits,
+    { ...member, roleIds: member.roleIds ?? [] },
+    month,
+    privateSpend ? monthGroups.filter((g) => g.personId === personId).reduce((n, g) => n + amountOf(g), 0) : undefined,
+  );
   // Members see shares: of their limit, else of their own month.
   const daily = rowsOf<{
     day: string;
@@ -442,7 +502,7 @@ export async function personUsageDetail(
         sum(cache_read_tokens) as cr, sum(cache_write_tokens) as cw, sum(cost_nano_usd) as cost
       from ${usageRecords}
       where org_id = ${orgId}::uuid and person_id = ${personId} and created_at >= ${since.toISOString()}::timestamptz
-        and created_at < ${until.toISOString()}::timestamptz
+        and created_at < ${until.toISOString()}::timestamptz and ${usageVisible}
       group by 1, 2, 3, 4`),
   );
   const amounts = daily.map((r) => ({
@@ -468,7 +528,7 @@ export async function personUsageDetail(
     d[a.agentId] = (d[a.agentId] ?? 0) + a.nano;
     days.set(a.day, d);
   }
-  const counts = await runCounts(db, orgId, since, until, personId);
+  const counts = await runCounts(db, orgId, since, until, personId, viewerId);
   const byAgent = new Map<string, number>();
   for (const a of amounts) if (a.agentId) byAgent.set(a.agentId, (byAgent.get(a.agentId) ?? 0) + a.nano);
   const agentRows = [...byAgent]
@@ -497,7 +557,7 @@ export async function personUsageDetail(
         sum(cost_nano_usd) as cost, min(created_at) as first, max(created_at) as last
       from ${usageRecords}
       where org_id = ${orgId}::uuid and person_id = ${personId} and run_id is not null
-        and created_at >= ${since.toISOString()}::timestamptz and created_at < ${until.toISOString()}::timestamptz
+        and created_at >= ${since.toISOString()}::timestamptz and created_at < ${until.toISOString()}::timestamptz and ${usageVisible}
       group by 1, 2, 3`),
   );
   const runNano = new Map<string, { nano: number; first: Date; last: Date }>();
@@ -583,7 +643,7 @@ export async function personUsageDetail(
       amount: used.nano,
     });
   }
-  const made = (await creators(db, orgId)).filter((c) => c.userId === personId);
+  const made = (await creators(db, orgId, viewerId)).filter((c) => c.userId === personId);
   return {
     userId: personId,
     name: member.name,
@@ -644,7 +704,7 @@ export async function peopleUsageCsv(db: Database, actorId: string, orgId: strin
         sum(output_tokens) as o, sum(cache_read_tokens) as cr, sum(cache_write_tokens) as cw, sum(cost_nano_usd) as cost
       from ${usageRecords}
       where org_id = ${orgId}::uuid and person_id is not null and created_at >= ${since.toISOString()}::timestamptz
-        and created_at < ${until.toISOString()}::timestamptz
+        and created_at < ${until.toISOString()}::timestamptz and ${personalActivityVisibleSql(orgId, sql`${usageRecords.agentId}`, null)}
       group by 1, 2, 3, 4, 5`),
   );
   const members = new Map((await membersOf(db, orgId)).map((m) => [m.userId, m]));

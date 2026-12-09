@@ -20466,6 +20466,7 @@
     "defaultBudget": "Budget mensuel par agent (US$)",
     "defaultBudgetHelp": "Les agents sans budget propre utilisent celui-ci. Modifiez le budget d'un agent sur sa page. Les admins voient les montants, les membres les pourcentages.",
     "usageTotal": "{{amount}} au total depuis {{since}}",
+    "usagePersonal": "Agents personnels",
     "kinds": {
       "agent": "Agents",
       "router": "Routeur",

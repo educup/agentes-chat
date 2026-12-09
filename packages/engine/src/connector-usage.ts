@@ -25,6 +25,7 @@ import { ValidationError } from "./errors";
 import { getOrMake, utcDayMs } from "./format";
 import { orgOfComposioUser } from "./mail/accounts";
 import { OPERATOR_EVENTS_KEEP_DAYS } from "./operator-events";
+import { operatorWorkEventVisibleSql } from "./personal-agents/operator";
 import type { ConnectorVia, ToolDefinition } from "./tools/types";
 
 /**
@@ -356,14 +357,15 @@ const WORK_EVENTS = ["run.finished", "task.finished"];
 export function productDaysQuery(db: Database, r: Range) {
   const e = operatorEvents;
   // Rows per day, type and workspace first, so the distinct counts below sort a few thousand groups, not the
-  // range. The day must stay this exact expression: the statistics `operator_events_day_type_org` (migration 0297)
+  // range. Keep privacy inside the count so the workspaces and calendar days with zero visible events disappear
+  // after aggregation, without reducing the planner's estimate for the input groups. The day must stay this exact expression: the statistics `operator_events_day_type_org` (migration 0297)
   // give the planner its real group count, so it hashes these groups instead of sorting every row of the range.
   const g = db
     .select({
       day: sql<string>`(${e.createdAt} at time zone 'utc')::date`.as("day"),
       type: e.type,
       orgId: e.orgId,
-      n: sql<number>`count(*)`.as("n"),
+      n: sql<number>`count(*) filter (where ${operatorWorkEventVisibleSql()})`.as("n"),
     })
     .from(e)
     .where(
@@ -381,12 +383,13 @@ export function productDaysQuery(db: Database, r: Range) {
       day: sql<string | null>`to_char(${g.day}, 'YYYY-MM-DD')`,
       runs: of("run.finished"),
       tasks: of("task.finished"),
-      activeWorkspaces: howMany(inArray(g.type, WORK_EVENTS), g.orgId),
+      activeWorkspaces: howMany(and(inArray(g.type, WORK_EVENTS), sql`${g.n} > 0`), g.orgId),
       newWorkspaces: of("organization.created"),
       signUps: of("user.signed_up"),
     })
     .from(g)
     .groupBy(sql`grouping sets ((${g.day}), ())`)
+    .having(sql`grouping(${g.day}) = 1 or sum(${g.n}) > 0`)
     .orderBy(g.day);
 }
 

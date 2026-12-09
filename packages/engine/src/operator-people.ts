@@ -2,10 +2,12 @@ import { and, asc, type Database, desc, eq, gte, inArray, lt, schema, sql } from
 import { canTalkTo, speakerOf } from "./audience";
 import { decodeCursor } from "./cursor";
 import { audienceAllows, machineRule, mayUseDevice } from "./devices";
+import { personalDmSql } from "./dms";
 import { getOrMake } from "./format";
 import { jobOf, selectJobs } from "./operator-jobs";
 import { codeOf, ms, olderThan, orgExists, type PageQuery, pageOf, UuidCursor, wordOf } from "./operator-paging";
 import { can, getMembership, type Membership } from "./organizations";
+import { personalNotificationVisibleSql } from "./personal-agents/operator";
 import { MAX_PUSH_DEVICES } from "./push";
 import { readRefusal } from "./standing";
 import { artifactCol, channelReaderSql, fileSeenSql, taskSeenSql } from "./task-access";
@@ -79,6 +81,7 @@ export async function operatorNotifications(db: Database, orgId: string, query: 
         and(
           eq(notifications.orgId, orgId),
           eq(notifications.userId, query.userId),
+          personalNotificationVisibleSql(),
           query.kind ? eq(notifications.kind, query.kind) : undefined,
           query.from ? gte(notifications.createdAt, query.from) : undefined,
           query.to ? lt(notifications.createdAt, query.to) : undefined,
@@ -211,7 +214,7 @@ const agentAccess: Explain = async (db, orgId, userId, agentId, member) => {
       archivedAt: agents.archivedAt,
     })
     .from(agents)
-    .where(and(eq(agents.orgId, orgId), eq(agents.id, agentId)));
+    .where(and(eq(agents.orgId, orgId), eq(agents.id, agentId), eq(agents.scope, "workspace")));
   if (!a) return null;
   const speaker = speakerOf(member);
   const rule: Rule = a.archivedAt
@@ -244,7 +247,7 @@ const channelAccess: Explain = async (db, orgId, userId, channelId, member) => {
       reads: sql<boolean>`${channelReaderSql(id, sql`${userId}::text`)}`,
     })
     .from(channels)
-    .where(and(eq(channels.orgId, orgId), eq(channels.id, channelId)));
+    .where(and(eq(channels.orgId, orgId), eq(channels.id, channelId), sql`not ${personalDmSql}`));
   if (!c) return null;
   const rule: Rule = c.archivedAt
     ? "gone"
