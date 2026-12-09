@@ -691,28 +691,60 @@ const EXCERPT_AFTER = 216;
 const EXCERPT_BUDGET = 2400;
 const EXCERPTS_PER_TARGET = 4;
 
-/** Give each target its latest mention first, then alternate early and late mentions within one shared budget. */
+/** A punctuation or line-opening cue moves an occurrence up, without deciding whether it is actually a request. */
+function mentionPriority(body: string, at: number): number {
+  const tail = body.slice(at, at + EXCERPT_AFTER).split("\n", 1)[0] ?? "";
+  if (/^@[\w-]+[:：]/.test(tail)) return 3;
+  if (/^@[\w-]+[,，]/.test(tail)) return 2;
+  const before = body.slice(Math.max(0, at - EXCERPT_BEFORE), at);
+  const startsLine = at <= EXCERPT_BEFORE || before.includes("\n");
+  const lead = before.slice(before.lastIndexOf("\n") + 1);
+  return (startsLine && /^\s*(?:[-*•]\s+)?$/.test(lead)) || /[?？]/.test(tail) ? 1 : 0;
+}
+
+function mentionWindow(body: string, at: number, budget: number): string {
+  const before = body.slice(Math.max(0, at - EXCERPT_BEFORE), at);
+  const after = cutText(body.slice(at, at + EXCERPT_AFTER).split("\n", 1)[0] ?? "", budget);
+  const lead = before.slice(before.lastIndexOf("\n") + 1);
+  return (lead.slice(Math.max(0, lead.length + after.length - budget)) + after).trim();
+}
+
+/** Reserve an equal share for each target's first excerpt before spending any of the remaining budget. */
 function mentionExcerpts(body: string, targets: { agentId: string }[], mentions: ResolvedMention[]) {
-  const byAgent = new Map(targets.map(({ agentId }, i) => [agentId, { offsets: [] as number[], key: `nothing_${i}` }]));
-  for (const { agentId, at } of mentions) byAgent.get(agentId)?.offsets.push(at);
+  const byAgent = new Map(
+    targets.map(({ agentId }, i) => [
+      agentId,
+      { ranked: [] as { at: number; priority: number }[], key: `nothing_${i}` },
+    ]),
+  );
+  for (const { agentId, at } of mentions)
+    byAgent.get(agentId)?.ranked.push({ at, priority: mentionPriority(body, at) });
+  const groups = [...byAgent.values()].filter(({ ranked }) => ranked.length > 0);
+  if (groups.length === 0) return {};
+  for (const { ranked } of groups) ranked.sort((a, b) => b.priority - a.priority || b.at - a.at);
 
   const excerpts: Record<string, string[]> = {};
+  const firstShare = Math.floor(EXCERPT_BUDGET / groups.length);
+  const extraShares = EXCERPT_BUDGET % groups.length;
   let remaining = EXCERPT_BUDGET;
-  for (let round = 0; round < EXCERPTS_PER_TARGET; round++) {
-    for (const { offsets, key } of byAgent.values()) {
+  for (const [i, { ranked, key }] of groups.entries()) {
+    const at = ranked[0]?.at;
+    if (at === undefined) continue;
+    const excerpt = mentionWindow(body, at, firstShare + Number(i < extraShares));
+    if (excerpt) {
+      excerpts[key] = [excerpt];
+      remaining -= excerpt.length;
+    }
+  }
+  for (let round = 1; round < EXCERPTS_PER_TARGET; round++) {
+    for (const { ranked, key } of groups) {
       if (remaining < 40) return excerpts;
-      const pair = Math.floor(round / 2);
-      const index = round % 2 === 0 ? offsets.length - pair - 1 : pair;
-      const at = offsets[index];
-      if (round >= offsets.length || at === undefined) continue;
-      const before = body.slice(Math.max(0, at - EXCERPT_BEFORE), at);
-      const after = cutText(body.slice(at, at + EXCERPT_AFTER), remaining).split("\n", 1)[0] ?? "";
-      const lead = before.slice(before.lastIndexOf("\n") + 1);
-      const excerpt = (lead.slice(Math.max(0, lead.length + after.length - remaining)) + after).trim();
+      const at = ranked[round]?.at;
+      if (at === undefined) continue;
+      const excerpt = mentionWindow(body, at, remaining);
       excerpts[key] ??= [];
-      const kept = excerpts[key];
-      if (!kept.includes(excerpt)) {
-        kept.push(excerpt);
+      if (!excerpts[key].includes(excerpt)) {
+        excerpts[key].push(excerpt);
         remaining -= excerpt.length;
       }
     }

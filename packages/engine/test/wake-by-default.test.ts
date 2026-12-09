@@ -116,20 +116,22 @@ describe("the judge is asked what must not wake", () => {
 
   test("earlier credits and long prefixes share one excerpt budget across targets", async () => {
     const judge = createFakeJudge(() => 0.5);
-    const targets = Array.from({ length: 8 }, (_, i) => ({
+    const targets = Array.from({ length: 10 }, (_, i) => ({
       agentId: `id-${i}`,
       handle: `qa-${i}`,
       name: `QA ${i}`,
       role: null,
     }));
-    const body = targets
-      .flatMap(({ handle }) => [
-        `Credit via @${handle}.`,
-        `The numbers came from @${handle}.`,
-        `As @${handle} said before.`,
-        `${"x".repeat(650)} @${handle}, review now. ${"y".repeat(300)}`,
-      ])
-      .join("\n");
+    const body =
+      `${"x".repeat(4100)}\n` +
+      targets
+        .flatMap(({ handle }) => [
+          `Credit via @${handle}.`,
+          `The numbers came from @${handle}.`,
+          `As @${handle} said before.`,
+          `${"x".repeat(650)} @${handle}, review now. ${"y".repeat(300)}`,
+        ])
+        .join("\n");
     await mentionNeedsNothing(judge, { orgId: "o", body, author: "@dev", targets });
     const excerpts = judge.calls[0]?.state.named_in as Record<string, string[]>;
     expect(
@@ -139,6 +141,21 @@ describe("the judge is asked what must not wake", () => {
     ).toBeLessThanOrEqual(2400);
     for (const [i, { handle }] of targets.entries())
       expect(excerpts[`nothing_${i}`]?.[0]).toContain(`@${handle}, review now.`);
+  });
+
+  test("a direct address ranks ahead of credits both before and after it", async () => {
+    const judge = createFakeJudge(() => 0.5);
+    const credits = Array.from({ length: 4 }, (_, i) => `The notes came from @qa, section ${i}.`);
+    const request = "@qa: please verify the inventory.";
+    const body = ["x".repeat(4100), ...credits, request, ...credits].join("\n");
+    await mentionNeedsNothing(judge, {
+      orgId: "o",
+      body,
+      author: "@dev",
+      targets: [{ agentId: "qa", handle: "qa", name: "QA", role: null }],
+    });
+    const excerpts = judge.calls[0]?.state.named_in as Record<string, string[]>;
+    expect(excerpts.nothing_0?.[0]).toBe(request);
   });
 });
 
