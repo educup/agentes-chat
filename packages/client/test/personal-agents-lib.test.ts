@@ -16,7 +16,6 @@ import {
   mentionChipIsReader,
   mentionedPerson,
   mentionTarget,
-  plainMentionsOf,
   storedPersonMentions,
 } from "../src/lib/directory";
 import { mentionsReader } from "../src/lib/everyone";
@@ -243,8 +242,7 @@ describe("an old message whose personal agent ceded its handle and was archived 
     expect(storedPersonMentions(plain, gone)).toBeNull();
     // Not stored (outside the conversation, or its author): the holder now, as typed.
     expect(mentionedPerson(plain, "dot", byHandle)).toBe(person);
-    // Unless the server marked @dot plain (a personal agent gave it up after the message), or its holder joined later.
-    expect(mentionedPerson({ ...plain, plainMentions: ["Dot"] }, "dot", byHandle)).toBeUndefined();
+    // Unless its holder joined after the message.
     const joined = { ...person, joinedAt: "2026-12-01T00:00:00.000Z" };
     expect(mentionedPerson({ ...plain, createdAt: "2026-11-01T00:00:00.000Z" }, "dot", () => joined)).toBeUndefined();
     // An older server sends no mentionedUserIds: the words, as before.
@@ -343,21 +341,20 @@ describe("each @ of a message by what it stored (ADR 0283 §3, §4)", () => {
     const renamed = { body: "@walter_antigo revisa", mentionedAgentIds: [], mentionedUserIds: ["u-walter"] };
     expect(mentionsReader(renamed, "walter", find.live, "u-walter")).toBe(true);
     expect(mentionsReader({ ...renamed, mentionedUserIds: [] }, "walter", find.live, "u-walter")).toBe(false);
-    // A legacy message (no stored people) whose @walter the server marked plain: never the reader's mention.
-    const legacy = { body: "@walter revisa", mentionedAgentIds: [] };
-    expect(mentionsReader(legacy, "walter", find.live, "u-walter")).toBe(true);
-    expect(mentionsReader({ ...legacy, plainMentions: ["walter"] }, "walter", find.live, "u-walter")).toBe(false);
+    // An older server's message (no stored people) reads its words.
+    expect(mentionsReader({ body: "@walter revisa", mentionedAgentIds: [] }, "walter", find.live, "u-walter")).toBe(
+      true,
+    );
     const historic = { mentionedAgentIds: ["hidden"], mentionedUserIds: [] };
     // A message that named a gone or hidden agent can't tell whom a person's @ named: plain.
     expect(mentionAt(historic, "walter", find)).toBeNull();
     // An ordinary one that didn't store them (outside the conversation, its author): the holder now.
     expect(mentionAt({ mentionedAgentIds: [], mentionedUserIds: [] }, "walter", find)).toEqual({ person: walter });
-    // Marked plain by the server: neither the person nor a workspace agent that holds the handle now.
-    const marked = { mentionedAgentIds: [], mentionedUserIds: [], plainMentions: ["walter", "bia"] };
-    expect(mentionAt(marked, "walter", find)).toBeNull();
-    expect(mentionAt(marked, "bia", find)).toBeNull();
-    // Unless the message stored that agent.
-    expect(mentionAt({ ...marked, mentionedAgentIds: ["w2"] }, "bia", find)).toEqual({ agent: bianca, live: true });
+    // A message that stored the workspace agent that holds @bia: that agent.
+    expect(mentionAt({ mentionedAgentIds: ["w2"], mentionedUserIds: [] }, "bia", find)).toEqual({
+      agent: bianca,
+      live: true,
+    });
     expect(mentionAt({ ...historic, mentionedUserIds: ["u-walter"] }, "walter", find)).toEqual({ person: walter });
   });
 });
@@ -380,10 +377,26 @@ describe("handles that changed hands (ADR 0283 §3)", () => {
     ]);
   });
 
-  test("the plain tokens the server marked on a message, never a time", () => {
-    expect([...plainMentionsOf({ plainMentions: ["Dot", 3 as unknown as string, "ana"] })]).toEqual(["dot", "ana"]);
-    expect(plainMentionsOf({}).size).toBe(0);
-    expect(plainMentionsOf(null).size).toBe(0);
+  test("a handle a personal agent gave up names it in the messages that stored it, and its holder now in later ones", () => {
+    // Ana's Dot had @dot; the workspace took it for Dora, a person, and Dot is @dot-2 now.
+    const dot = { id: "p1", name: "Dot", handle: "dot-2", scope: "personal" as const, cededHandles: ["dot"] };
+    const dora = { userId: "u-dora", name: "Dora", handle: "dot" };
+    const find = {
+      live: (id: string) => (id === dot.id ? dot : undefined),
+      any: (id: string) => (id === dot.id ? dot : undefined),
+      shared: () => undefined,
+      person: (h: string) => (h === "dot" ? dora : undefined),
+    };
+    // Written to Ana's Dot (its id stored): Dot, by its history, with no time needed.
+    expect(mentionAt({ mentionedAgentIds: ["p1"], mentionedUserIds: [] }, "dot", find)).toEqual({
+      agent: dot,
+      live: true,
+    });
+    // Written after: it stored Dora, or nobody it could name (outside the conversation): Dora.
+    expect(mentionAt({ mentionedAgentIds: [], mentionedUserIds: ["u-dora"] }, "dot", find)).toEqual({ person: dora });
+    expect(mentionAt({ mentionedAgentIds: [], mentionedUserIds: [] }, "dot", find)).toEqual({ person: dora });
+    // An older server's message stored nothing: the holder now.
+    expect(mentionAt({}, "dot", find)).toEqual({ person: dora });
   });
 
   test("a chip is styled as the reader's own only when the message stored them", () => {

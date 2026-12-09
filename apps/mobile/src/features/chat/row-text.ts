@@ -117,7 +117,6 @@ export function rowMentionsMe(
       meta: m.meta,
       mentionedAgentIds: m.mentionedAgentIds,
       mentionedUserIds: m.mentionedUserIds,
-      ...(m.plainMentions ? { plainMentions: m.plainMentions } : {}),
     },
     myHandle,
     agentById ? (id) => agentById.get(id) : undefined,

@@ -1968,12 +1968,6 @@ export interface Message {
   mentionedAgentIds: string[];
   /** The people its @s named when written who were in the conversation (absent from an older server). */
   mentionedUserIds?: string[];
-  /**
-   * Its @s written before a personal agent gave that handle up (ADR 0283 §3), lower case: plain text unless it stored
-   * whom it named. The server sends only this, never when a handle changed hands. Absent when none, and from older
-   * servers.
-   */
-  plainMentions?: string[];
   agentRunId: string | null;
   /** Attachments, e.g. `{ approvalId }` on an approval card. */
   meta?: Record<string, unknown>;

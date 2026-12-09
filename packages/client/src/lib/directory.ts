@@ -82,26 +82,16 @@ export function storedPersonMentions(
   return strict ? message.mentionedUserIds : null;
 }
 
-/** A message as `mentionAt` reads it: the ids it stored, when it was written and its `plainMentions`. */
+/** A message as `mentionAt` reads it: the ids it stored and when it was written. */
 type MentionMessage = {
   mentionedAgentIds?: readonly string[];
   mentionedUserIds?: readonly string[];
   createdAt?: string;
-  plainMentions?: readonly string[];
 };
 
 /**
- * The tokens the server says read as plain text in a message (`plainMentions`, lower case): handles a personal agent
- * gave up after it was written (ADR 0283 §3). It sends only that outcome, never when a handle changed hands.
- */
-export const plainMentionsOf = (
-  message: { plainMentions?: readonly string[] } | null | undefined,
-): ReadonlySet<string> =>
-  new Set((message?.plainMentions ?? []).filter((h) => typeof h === "string").map((h) => h.toLowerCase()));
-
-/**
- * The person a message's `@handle` names, as `mentionAt` reads it: one it stored, or the handle's holder now unless
- * the server marked the token plain, the person joined after it, or the message is historic.
+ * The person a message's `@handle` names, as `mentionAt` reads it: one it stored, or the handle's holder now when no
+ * agent it stored ever had that handle, the person joined before it and the message isn't historic.
  */
 export function mentionedPerson<P extends { userId: string; joinedAt?: string }>(
   message: MentionMessage,
@@ -124,14 +114,15 @@ export type MentionHit<A, P> =
 
 /**
  * What one `@handle` of a message names, token by token, by what the message stored first (ADR 0283 §3, §4):
- * 1. an agent it stored (`mentionedAgentIds`) by any handle it had, still in the team or not (`any`): an archived one
- *    shows by its name, with no actions (`live` false), and never as the agent that took its handle since;
- * 2. else the shared namespace's agent (`shared`), unless it didn't store that one and either the message is historic
- *    (it stored an agent that is gone, unknown to the reader or personal) or the server marked the token plain
- *    (`plainMentionsOf`: a personal agent gave the handle up after the message);
+ * 1. an agent it stored (`mentionedAgentIds`) whose handle history has the token: its current, earlier or ceded
+ *    handles, still in the team or not (`any`). An archived one shows by its name, with no actions (`live` false). A
+ *    handle a personal agent gave up therefore still names it in the messages that stored it, never its holder now,
+ *    with no time needed;
+ * 2. else, only when no stored agent's history has the token, the shared namespace's agent (`shared`), unless the
+ *    message is historic (it stored an agent that is gone, unknown to the reader or personal) and didn't store it;
  * 3. else a person by handle: one it stored (`mentionedUserIds`), or, when it didn't store them (someone outside the
- *    conversation, its own author), the person who holds the handle now, unless the token is marked plain, the person
- *    joined after the message, or the message is historic: that one reads as plain text.
+ *    conversation, its own author), the person who holds the handle now, unless the person joined after the message
+ *    or the message is historic: that one reads as plain text. An older server stores nobody: the person by handle.
  * Without a message, the shared agent, then the person.
  */
 export function mentionAt<A extends MentionAgentLike, P extends { userId: string; joinedAt?: string }>(
@@ -160,22 +151,18 @@ export function mentionAt<A extends MentionAgentLike, P extends { userId: string
       const a = find.live(id);
       return !a || a.scope === "personal";
     });
-  const plain = plainMentionsOf(message).has(h);
   const shared = find.shared(h);
-  if (shared && (ids?.includes(shared.id) || !(historic || plain))) return { agent: shared, live: true };
+  if (shared && (ids?.includes(shared.id) || !historic)) return { agent: shared, live: true };
   if (shared) return null;
   const p = find.person(h);
   if (!p) return null;
   const people = message?.mentionedUserIds;
-  if (Array.isArray(people) && people.includes(p.userId)) return { person: p };
-  // A token the server marked plain never falls back to whoever holds the handle now, an older message's included.
-  if (plain) return null;
-  if (!Array.isArray(people)) return { person: p };
+  if (!Array.isArray(people) || people.includes(p.userId)) return { person: p };
   // Not one it stored: someone outside the conversation, or its author, as typed. Never when that can't be told: a
-  // message that named a gone or personal agent (whose handle a person may hold now), a token the server marked plain,
-  // or a person who joined after it was written.
+  // message that named a gone, hidden or personal agent (whose handle a person may hold now), or a person who joined
+  // after it was written.
   const joinedLater = !!message?.createdAt && !!p.joinedAt && p.joinedAt > message.createdAt;
-  return historic || plain || joinedLater ? null : { person: p };
+  return historic || joinedLater ? null : { person: p };
 }
 
 /**

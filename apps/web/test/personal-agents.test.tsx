@@ -381,19 +381,24 @@ describe("phase 3, third review", () => {
     expect(rowOf(/com aviso/).querySelector(".ac-mention--me")).not.toBeNull();
   });
 
-  test("a row that @s a handle of mine a personal agent held then isn't a mention of me: the row, not only the chip", async () => {
-    const legacy = (state: ReturnType<typeof world>, id: string, words: string, plain?: string[]) => {
-      const { mentionedUserIds: _none, ...old } = said(id, "u-joao", `@walter ${words}`, []);
-      state.messages.push({ ...old, ...(plain ? { plainMentions: plain } : {}) });
-    };
+  test("a ceded @ of mine names the agent the message stored, in the row and the chip; a later one names me", async () => {
+    // João's Dot had @walter until the workspace took it for Walter (me): it gave it up (`cededHandles`).
     const state = world();
-    legacy(state, "m-row-mine", "linha minha");
-    legacy(state, "m-row-plain", "linha do agente", ["walter"]);
+    Object.assign(state.agents.find((a) => a.id === JOAOS) as Agent, { cededHandles: ["walter"] });
+    // Written to his Dot before: it stored the agent, not me.
+    state.messages.push({
+      ...said("m-row-agent", "u-joao", "@walter linha do agente", []),
+      mentionedAgentIds: [JOAOS],
+    });
+    // Written to me after: it stored me.
+    state.messages.push(said("m-row-mine", "u-joao", "@walter linha minha", ["u-walter"]));
     await go(`c/${ENG_ID}`, state);
     const row = (words: RegExp) => screen().getByText(words).closest(".ac-msg") as HTMLElement;
-    expect(row(/linha minha/).className).toContain("ac-msg--mentions-me");
     expect(row(/linha do agente/).className).not.toContain("ac-msg--mentions-me");
-    expect(row(/linha do agente/).querySelector(".profile-trigger--mention")).toBeNull();
+    expect(row(/linha do agente/).textContent).toContain("@Dot (de João)");
+    expect(row(/linha do agente/).querySelector(".ac-mention--me")).toBeNull();
+    expect(row(/linha minha/).className).toContain("ac-msg--mentions-me");
+    expect(row(/linha minha/).textContent).toContain("@Walter");
   });
 
   test("a legacy message that stored nobody: my chip is mine, unless my handle is one a personal agent gave up", async () => {
@@ -430,18 +435,17 @@ describe("phase 3, third review", () => {
     await go(`c/${ENG_ID}`, before);
     plainIn(rowOf(/confere o contrato/));
     cleanup();
-    // João's personal Dot gave @joao up to the workspace: the server marks the messages written before then
-    // (`plainMentions`); the same @ written after it is his, his own included. No time ever reaches the app.
-    const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+    // João's personal Dot gave @joao up to the workspace for him: an old @joao that stored the Dot names the Dot, by its
+    // history, with no time needed; the same @ written after it is his, his own included.
     const ceded = world();
     Object.assign(ceded.agents.find((a) => a.id === JOAOS) as Agent, { cededHandles: ["joao"] });
     ceded.messages.push({
-      ...said("m-ceded-before", "u-walter", "@joao antes da troca", [], daysAgo(12)),
-      plainMentions: ["joao"],
+      ...said("m-ceded-before", "u-walter", "@joao antes da troca", []),
+      mentionedAgentIds: [JOAOS],
     });
-    ceded.messages.push(said("m-ceded-after", "u-joao", "@joao depois da troca", [], daysAgo(5)));
+    ceded.messages.push(said("m-ceded-after", "u-joao", "@joao depois da troca", []));
     await go(`c/${ENG_ID}`, ceded);
-    plainIn(rowOf(/antes da troca/));
+    expect(rowOf(/antes da troca/).textContent).toContain("@Dot (de João)");
     const after = rowOf(/depois da troca/);
     expect(after.textContent).toContain("@João");
     expect(after.querySelector(".profile-trigger--mention")).not.toBeNull();

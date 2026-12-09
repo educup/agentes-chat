@@ -1,5 +1,5 @@
 import { everyoneWord, isEveryoneWord, LEGACY_EVERYONE_WORDS } from "@agenteschat/i18n/everyone";
-import { mentionTarget, plainMentionsOf, storedPersonMentions } from "./directory";
+import { mentionTarget, storedPersonMentions } from "./directory";
 import { mentionsHandle } from "./markdown";
 import { can } from "./permissions";
 
@@ -43,7 +43,6 @@ export const mentionsReader = (
     meta?: Record<string, unknown> | null;
     mentionedAgentIds?: readonly string[];
     mentionedUserIds?: readonly string[];
-    plainMentions?: readonly string[];
   },
   handle?: string | null,
   agentById?: (id: string) => MentionedAgent | undefined,
@@ -55,8 +54,6 @@ export const mentionsReader = (
   // reader changed since never takes the mention away, and one of theirs another person held then never gives it.
   if (readerId && Array.isArray(message.mentionedUserIds)) return message.mentionedUserIds.includes(readerId);
   if (!handle || !mentionsHandle(message.body, handle)) return false;
-  // A handle of the reader's a personal agent held when this was written named that agent, never the reader.
-  if (plainMentionsOf(message).has(handle.replace(/^@/, "").toLowerCase())) return false;
   if (agentById && message.mentionedAgentIds?.length && mentionTarget(message, handle, agentById)) return false;
   const stored = agentById ? storedPersonMentions(message, agentById) : null;
   return !stored || (!!readerId && stored.includes(readerId));

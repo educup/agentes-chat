@@ -3,7 +3,6 @@ import { type Database, type Executor, eq, rowsOf, schema, sql } from "@agentesc
 import { EVERYONE_WORDS } from "@agenteschat/i18n/everyone";
 import { recordAudit } from "../audit";
 import { caches } from "../cache";
-import { noteCessions } from "./cessions";
 
 const { agents, organizationMembers } = schema;
 
@@ -109,8 +108,6 @@ export async function cedePersonalHandles(db: Executor, orgId: string, handles: 
       order by a.created_at, a.id`),
   );
   const ceded: CededHandle[] = [];
-  // Every handle a personal agent gives up here: the messages already written with it read it as plain text.
-  const given = new Set<string>();
   for (const h of holders) {
     if (!h.owner_user_id) continue;
     const aliases = h.previous_handles.filter((handle) => wanted.includes(handle));
@@ -121,7 +118,6 @@ export async function cedePersonalHandles(db: Executor, orgId: string, handles: 
       to = nextFreeHandle(h.handle, taken);
       aliases.push(h.handle);
     }
-    for (const alias of aliases) given.add(alias);
     await db
       .update(agents)
       .set({
@@ -131,8 +127,8 @@ export async function cedePersonalHandles(db: Executor, orgId: string, handles: 
         updatedAt: new Date(),
       })
       .where(eq(agents.id, h.id));
-    // An earlier handle given up (no move of the current one): recorded as the current one's is, so when it went to
-    // the workspace survives a restart (`loadCessions`) under the same private audit action.
+    // An earlier handle given up (no move of the current one): recorded as the current one's is, under the same
+    // private audit action, so the owner's record of what went and when is whole.
     for (const alias of aliases.filter((a) => a !== h.handle))
       await recordAudit(db, {
         orgId,
@@ -151,8 +147,6 @@ export async function cedePersonalHandles(db: Executor, orgId: string, handles: 
     });
     ceded.push({ agentId: h.id, ownerUserId: h.owner_user_id, name: h.name, from: h.handle, to });
   }
-  // A message written before now with one of them reads it as plain text (`plainMentionsFor`).
-  noteCessions(orgId, [...given]);
   if (holders.length > 0) {
     caches.agents.delete(`${orgId}:old-handles`);
     caches.agents.delete(`${orgId}:team`);

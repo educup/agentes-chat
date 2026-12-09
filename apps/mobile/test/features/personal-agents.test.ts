@@ -94,19 +94,14 @@ describe("a mention in a message", () => {
     expect(mentionShownText(null, "@x", () => "")).toBe("@x");
   });
 
-  test("a person's @: the one it stored, else the holder now (outside the conversation, its author), unless marked plain", () => {
+  test("a person's @: the one it stored, else the holder now (outside the conversation, its author)", () => {
     const joao = { userId: "u-joao", name: "João", handle: "joao", joinedAt: "2026-06-01T00:00:00.000Z" };
     const people = new Map([["joao", joao]]);
     const none = new Map<string, { id: string; handle: string }>();
-    const read = (stored?: string[], plain?: string[], createdAt?: string) =>
+    const read = (stored?: string[], createdAt?: string) =>
       mentionHitIn(
         "joao",
-        {
-          mentionedAgentIds: [],
-          ...(stored ? { mentionedUserIds: stored } : {}),
-          ...(plain ? { plainMentions: plain } : {}),
-          ...(createdAt ? { createdAt } : {}),
-        },
+        { mentionedAgentIds: [], ...(stored ? { mentionedUserIds: stored } : {}), ...(createdAt ? { createdAt } : {}) },
         none,
         () => undefined,
         people,
@@ -114,13 +109,31 @@ describe("a mention in a message", () => {
     expect(read(["u-joao"])).toEqual({ person: joao });
     // Not stored (someone outside the conversation, or the author's own @): its chip stays.
     expect(read([])).toEqual({ person: joao });
-    // The server marked @joao plain (a personal agent gave it up after the message): plain text, no name.
-    expect(read([], ["joao"])).toBeNull();
-    expect(read(["u-joao"], ["joao"])).toEqual({ person: joao });
-    // João joined after it was written: plain too.
-    expect(read([], undefined, "2026-01-01T00:00:00.000Z")).toBeNull();
+    // João joined after it was written: plain.
+    expect(read([], "2026-01-01T00:00:00.000Z")).toBeNull();
     // A message from an older server stored nobody: the words, as before.
     expect(read(undefined)).toEqual({ person: joao });
+  });
+
+  test("a handle a personal agent gave up names it in the chip and the fold of messages that stored it, its holder after", () => {
+    // Ana's Dot had @dot; the workspace took @dot for its own Dot and Ana's is @dot-2 now.
+    const anas = { id: "p1", name: "Dot", handle: "dot-2", scope: "personal" as const, cededHandles: ["dot"] };
+    const teams = { id: "w9", name: "Dot do time", handle: "dot", scope: "workspace" as const };
+    const live = new Map<string, typeof anas | typeof teams>([
+      [anas.id, anas],
+      [teams.id, teams],
+    ]);
+    const shared = new Map<string, typeof anas | typeof teams>([["dot", teams]]);
+    const people = new Map<string, { userId: string }>();
+    // An old message stored Ana's Dot: its chip and its fold are hers, by its history.
+    const old = { mentionedAgentIds: ["p1"], mentionedUserIds: [] };
+    expect(mentionHitIn("dot", old, live, (id) => live.get(id), people)?.agent?.id).toBe("p1");
+    expect(mentionedAgentIn("dot", ["p1"], live, shared)?.id).toBe("p1");
+    // A new one stored the team's Dot (or nothing): the team's.
+    expect(mentionHitIn("dot", { mentionedAgentIds: ["w9"] }, live, (id) => live.get(id), people)?.agent?.id).toBe(
+      "w9",
+    );
+    expect(mentionedAgentIn("dot", [], live, shared)?.id).toBe("w9");
   });
 
   test("names the agent the message stored, else the shared one", () => {
