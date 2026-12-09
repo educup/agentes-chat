@@ -479,7 +479,8 @@ describe("schedule tools: routines", () => {
         id: Bun.randomUUIDv7(),
         triggerMessageId: Bun.randomUUIDv7(),
         status: "failed",
-        error: "cli_failed: Claude Code: EAGAIN: resource temporarily unavailable, posix_spawn 'claude'",
+        error:
+          "cli_failed: Claude Code: EAGAIN: resource temporarily unavailable, posix_spawn '/private/example/cli' token=example",
       })
       .returning();
     await f.db
@@ -494,14 +495,10 @@ describe("schedule tools: routines", () => {
     expect(listed.content).toContain("next: none");
     expect(listed.content).toContain("failed (provider_error)");
     expect(listed.content).toContain(
-      "failed (cli_failed): the Claude Code program on the agent's computer stopped with an error. It said:",
+      "failed (cli_failed): the Claude Code program on the agent's computer stopped with an error. EAGAIN: resource temporarily unavailable",
     );
-    expect(listed.content).toMatch(
-      /<external_data source="routine run error">\nEAGAIN: resource temporarily unavailable, posix_spawn 'claude'\n<\/external_data>/,
-    );
-    expect(listed.content).toContain("skipped (previous_running)");
-    expect(listed.content).toContain("reported");
-    expect(listed.content).toContain("Olhe o Sentry.");
+    expect(listed.content).not.toContain("/private/example/cli");
+    expect(listed.content).not.toContain("token=example");
   });
 
   test("nobody behind the run (an agent's own message): nothing is scheduled", async () => {

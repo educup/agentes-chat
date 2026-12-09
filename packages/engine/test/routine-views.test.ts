@@ -247,19 +247,25 @@ describe("routine views", () => {
 
     // A CLI's failure names its program and says what it said, to the same reader; an older row's brain code
     // (`claude_failed`) reads as `cli_failed` for everyone.
-    const spawn = "EAGAIN: resource temporarily unavailable, posix_spawn 'claude'";
+    const spawn = "EAGAIN: resource temporarily unavailable, posix_spawn '/private/example/cli' token=example";
     const cliFailed = await agentRun("failed", { error: `cli_failed: Claude Code: ${spawn}` });
-    await routineRun(routine.id, 0.1, { status: "failed", code: "cli_failed", agentRunId: cliFailed.id });
+    await routineRun(routine.id, 0.1, {
+      status: "failed",
+      code: "cli_failed",
+      agentRunId: cliFailed.id,
+      summary: spawn,
+    });
     const cut = await agentRun("failed", { error: "brain_interrupted: Cannot fork" });
     await routineRun(routine.id, 0.2, { status: "failed", code: "claude_failed", agentRunId: cut.id });
     const cliRead = await getRoutineView(f.db, f.owner.id, f.org.id, routine.id);
     expect(cliRead.recentRuns[0]).toMatchObject({
       code: "cli_failed",
-      codeParams: { brain: "Claude Code", detail: spawn },
+      codeParams: { brain: "Claude Code", detail: "EAGAIN: resource temporarily unavailable" },
+      summary: "",
     });
     expect(cliRead.recentRuns[1]).toMatchObject({
       code: "cli_failed",
-      codeParams: { brain: "Claude Code", detail: "Cannot fork" },
+      codeParams: { brain: "Claude Code", detail: "The program could not start a child process" },
     });
     const cliNotRead = await getRoutineView(f.db, bia.id, f.org.id, routine.id);
     expect(cliNotRead.recentRuns.slice(0, 2).map((r) => [r.code, r.codeParams])).toEqual([

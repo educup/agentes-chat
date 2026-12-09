@@ -335,18 +335,22 @@ test("a brain refused for its computer's system reads as that, in the person's w
 });
 
 test("a routine's run reads its CLI's failure from the run's error: whose program, and what it said", () => {
-  const spawn = "EAGAIN: resource temporarily unavailable, posix_spawn 'claude'";
+  const spawn = "EAGAIN: resource temporarily unavailable, posix_spawn '/home/example/private/cli' password=example";
   expect(cliFailureParams(`cli_failed: Claude Code: ${spawn}`, "cli_failed")).toEqual({
     brain: "Claude Code",
-    detail: spawn,
+    detail: "EAGAIN: resource temporarily unavailable",
   });
+  expect(cliFailureParams("cli_failed: Claude Code: a private arbitrary value", "cli_failed")).toEqual({
+    brain: "Claude Code",
+  });
+  expect(cliFailureParams("cli_failed: unknown private label: EAGAIN", "cli_failed")).toBeNull();
   // It ended without a word, or an older row kept only its code: the program is still named.
   expect(cliFailureParams("cli_closed: Codex: exit 1", "cli_failed")).toEqual({ brain: "Codex" });
   expect(cliFailureParams("claude_failed", "cli_failed")).toEqual({ brain: "Claude Code" });
   // Cut after its tools ran: the routine's run kept the brain's code, the run's error what the CLI said.
   expect(cliFailureParams("brain_interrupted: Cannot fork", "claude_failed")).toEqual({
     brain: "Claude Code",
-    detail: "Cannot fork",
+    detail: "The program could not start a child process",
   });
   expect(cliFailureParams(null, "codex_failed")).toEqual({ brain: "Codex" });
   // Not the CLI's: the provider's, the budget's, the computer's own.

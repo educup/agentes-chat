@@ -479,25 +479,31 @@ export function runErrorDetail(error: string | null | undefined): {
   return { errorCode: "run.failed", errorParams: { detail: error.slice(0, 300) } };
 }
 
-/**
- * A CLI's failed turn for a view that keeps only a code (a routine's run): whose program it was and what it said, read
- * from the run's stored error. `code`: the brain's own code (`claude_failed`), which a turn cut after its tools ran
- * leaves on the routine's run while the run's error keeps what the CLI said. Null when the CLI didn't fail the run.
- */
+// These are safe to show in routine records, including records written before CLI errors were scrubbed.
+const ROUTINE_CLI_DETAILS = [
+  [/\bEAGAIN\b/i, "EAGAIN: resource temporarily unavailable"],
+  [/\bENOMEM\b|\bcannot fork\b/i, "The program could not start a child process"],
+  [/\bENOSPC\b/i, "ENOSPC: no space left on device"],
+  [/\bEACCES\b|\bEPERM\b/i, "Permission denied"],
+  [/\bENOENT\b/i, "A required file or program was not found"],
+] as const;
+
+/** The CLI and a fixed explanation of its stored error, safe for routine readers and agents. */
 export function cliFailureParams(
   error: string | null | undefined,
   code?: string | null,
 ): { brain: string; detail?: string } | null {
-  const of = runErrorDetail(error);
-  const params = of?.errorParams;
-  if (of?.errorCode.startsWith("run.cli_")) {
-    if (!params?.brain) return null;
-    return params.detail ? { brain: params.brain, detail: params.detail } : { brain: params.brain };
-  }
-  const kind = code ? CLI_CODES[code] : undefined;
-  if (!kind) return null;
-  const cut = of?.errorCode === "run.brain_interrupted" || of?.errorCode === "run.brain_unavailable";
-  return cut && params?.detail ? { brain: BRAIN_NAMES[kind], detail: params.detail } : { brain: BRAIN_NAMES[kind] };
+  const parsed = runErrorDetail(error);
+  const params = parsed?.errorParams;
+  const kind = code && isCliFailure(code) ? CLI_CODES[code] : undefined;
+  const named = parsed?.errorCode.startsWith("run.cli_") && params?.brain;
+  const brain = named && Object.values(BRAIN_NAMES).includes(named) ? named : kind && BRAIN_NAMES[kind];
+  if (!brain) return null;
+  const interrupted = parsed?.errorCode === "run.brain_interrupted" || parsed?.errorCode === "run.brain_unavailable";
+  const words = named || interrupted ? (params?.detail ?? "") : "";
+  // Never copy CLI output, file names or arguments into the wider routine history.
+  const detail = ROUTINE_CLI_DETAILS.find(([pattern]) => pattern.test(words))?.[1];
+  return detail ? { brain, detail } : { brain };
 }
 
 /** The detail of a run error its AI provider caused, on the person's key or the server's: worth another try. */
