@@ -12,6 +12,7 @@ export const keys = {
   speechKey: ["speech-key"] as const,
   speechLocal: ["speech-local"] as const,
   authConfig: ["auth-config"] as const,
+  supportChatIdentity: ["support-chat", "identity"] as const,
   me: ["me"] as const,
   signIns: ["me", "sign-ins"] as const,
   accountDeletion: ["account-deletion"] as const,

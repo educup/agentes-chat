@@ -1,4 +1,5 @@
 import {
+  type ActionDeps,
   agentWorkForViewer,
   askWorkspaceAction,
   decideWorkspaceAction,
@@ -156,13 +157,7 @@ export function actionRoutes(deps: AppDeps) {
 
   const CardParams = OrgParams.extend({ messageId: z.uuid() });
   // What the screens' own routes pass: a channel deleted from a card stops its missions and mail triggers too.
-  const cardDeps = {
-    db,
-    pubsub: deps.adapters.pubsub,
-    server: { publicUrl: deps.config.PUBLIC_URL, secret: deps.config.AGENTES_SECRET },
-    hub: deps.extras?.sandbox?.machines?.hub ?? null,
-    mail: deps.adapters.mail,
-  };
+  const cardDeps = actionCardDeps(deps);
 
   app.openapi(
     createRoute({
@@ -269,3 +264,12 @@ export function actionRoutes(deps: AppDeps) {
 
   return app;
 }
+
+/** What deciding an action card needs from the server: its route's and the MCP tools' (`approvals`). */
+export const actionCardDeps = (deps: AppDeps): ActionDeps => ({
+  db: deps.db,
+  pubsub: deps.adapters.pubsub,
+  server: { publicUrl: deps.config.PUBLIC_URL, secret: deps.config.AGENTES_SECRET },
+  hub: deps.extras?.sandbox?.machines?.hub ?? null,
+  mail: deps.adapters.mail,
+});

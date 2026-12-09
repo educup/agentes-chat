@@ -2,8 +2,8 @@ import SwiftUI
 
 // The agent, drawn on the wrist from the engine's rules (packages/ui/src/agent/engine.js): the body (a square with
 // three round corners and the cut one at the bottom left) in its color's dither, light at the top left and deep at the
-// bottom right, white pill eyes, the idle life (looking around, blinking, breathing), the pseudo-3D turn, and the body
-// forming from the sky's pixels.
+// bottom right, white pill eyes, its pixel accessory (`Accessories.swift`), the idle life (looking around, blinking,
+// breathing), the pseudo-3D turn, and the body forming from the sky's pixels.
 
 enum EyeKind { case pill, arc, lid, cup, spiral, heart, star, cross, ring, slant }
 
@@ -214,10 +214,11 @@ enum AgentEngine {
     return Double(s % 7) + Double(s % 100) / 100
   }
 
-  /// Draws a whole agent at (x, y), side `s` (`drawAgent`). `progress` < 1: the body forming from the sky's pixels.
+  /// Draws a whole agent at (x, y), side `s` (`drawAgent`), with its accessory. `progress` < 1: the body forming from
+  /// the sky's pixels. `t` and `active` (at work) blink an antenna's light.
   static func draw(
     _ ctx: GraphicsContext, x: Double, y: Double, s: Double, look: AgentLook, pose: Pose, cells: Int? = nil,
-    progress: Double = 1
+    progress: Double = 1, t: Double = 2, active: Bool = false
   ) {
     let n = cells ?? self.cells(s)
     let tones = Palette.tones(look.color)
@@ -276,7 +277,36 @@ enum AgentEngine {
     }
     for i in 0..<5 { body.fill(runs[i], with: .color(tones[i].color)) }
     body.fill(runs[5], with: .color(Palette.star.color))
-    if progress > 0.92 { drawEyes(face, s: s, shapes: eyes(look.eyes, pose)) }
+    if progress > 0.92 {
+      drawEyes(face, s: s, shapes: eyes(look.eyes, pose))
+      if let piece = look.worn { drawAccessory(face, s: s, piece: piece, pose: pose, t: t, active: active) }
+    }
+  }
+
+  /// Draws an agent in a face's box of `side` at the origin, as the phone lays it out (`agentLayout`, `framedLayout`):
+  /// on its own at the bottom, or `framed` in its tile's sky with its feet near the edge; smaller with an accessory, so
+  /// the accessory has room above it.
+  static func drawFace(
+    _ ctx: GraphicsContext, side: Double, look: AgentLook, pose: Pose, framed: Bool, progress: Double = 1,
+    t: Double = 2, active: Bool = false
+  ) {
+    let worn = look.worn != nil
+    if framed {
+      drawTile(ctx, side: side, look: look)
+      // Inside the tile's corners, as the phone's tile clips (a tall hat stops at its edge).
+      var tile = ctx
+      let corners = CGRect(x: 0, y: 0, width: side, height: side)
+      tile.clip(to: Path(roundedRect: corners, cornerRadius: side * 0.3, style: .continuous))
+      let inner = side * (worn ? 0.6 : 0.66)
+      draw(
+        tile, x: (side - inner) / 2, y: side - inner - side * (worn ? 0.1 : 0.14), s: inner, look: look, pose: pose,
+        cells: side <= 32 ? 12 : nil, progress: progress, t: t, active: active)
+    } else {
+      let inner = side * (worn ? 0.74 : 0.86)
+      draw(
+        ctx, x: (side - inner) / 2, y: side - inner, s: inner, look: look, pose: pose,
+        cells: side <= 18 ? 9 : side <= 32 ? 12 : nil, progress: progress, t: t, active: active)
+    }
   }
 
   /// Samples of an ellipse's arc from `a0` to `a1` (radians, y down).
@@ -427,18 +457,8 @@ struct AgentFaceView: View {
         if let since = formingSince, moving {
           progress = min(1, max(0, timeline.date.timeIntervalSince(since) / Self.formingSeconds))
         }
-        if framed {
-          AgentEngine.drawTile(ctx, side: side, look: look)
-          let inner = side * 0.66
-          AgentEngine.draw(
-            ctx, x: (side - inner) / 2, y: side - inner - side * 0.14, s: inner, look: look, pose: pose,
-            cells: side <= 32 ? 12 : nil, progress: progress)
-        } else {
-          let inner = side * 0.86
-          AgentEngine.draw(
-            ctx, x: (side - inner) / 2, y: side - inner, s: inner, look: look, pose: pose,
-            cells: side <= 18 ? 9 : side <= 32 ? 12 : nil, progress: progress)
-        }
+        AgentEngine.drawFace(
+          ctx, side: side, look: look, pose: pose, framed: framed, progress: progress, t: t, active: mode == .run)
       }
     }
     .frame(width: size, height: size)
@@ -458,14 +478,7 @@ struct AgentFaceStill: View {
     Canvas { ctx, canvasSize in
       let side = Double(min(canvasSize.width, canvasSize.height))
       let pose = AgentEngine.pose(mode, 2, seed: seed)
-      if framed {
-        AgentEngine.drawTile(ctx, side: side, look: look)
-        let inner = side * 0.66
-        AgentEngine.draw(ctx, x: (side - inner) / 2, y: side - inner - side * 0.14, s: inner, look: look, pose: pose, cells: side <= 32 ? 12 : nil)
-      } else {
-        let inner = side * 0.86
-        AgentEngine.draw(ctx, x: (side - inner) / 2, y: side - inner, s: inner, look: look, pose: pose, cells: side <= 18 ? 9 : side <= 32 ? 12 : nil)
-      }
+      AgentEngine.drawFace(ctx, side: side, look: look, pose: pose, framed: framed, active: mode == .run)
     }
     .frame(width: size, height: size)
     .accessibilityHidden(true)

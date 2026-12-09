@@ -18,7 +18,7 @@ import {
   sql,
 } from "@agenteschat/db";
 import type { ContentBlock, ModelMessage } from "@agenteschat/providers";
-import { resolveApps } from "../access";
+import { accessLevelNote, accessLinesAt, resolveApps } from "../access";
 import { recordAgentActions } from "../agent-actions";
 import { agentsByHandle, handleOf } from "../agents";
 import { type AgentsDmReads, agentsDmReads, readerOfMessage, readerOfRun } from "../agents-dm-reads";
@@ -943,7 +943,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
     {
       name: "propose_instruction_change",
       description:
-        "When a person asks to change how agents work, change it: your instructions (my_instructions), other agents' (agents: with their handles, all on one card), or what every agent should know now and later (org_context). Add a rule with change. To change or remove existing text, put the exact text in replaces and the new text in change (empty removes it). To rewrite them whole when the person asks, give the full new text in instructions, for yourself or one agent (read it first: read_agent). With target agents you can also give an agent a new role (roles) and turn an app on or off for it (access: a connected app by its name, or a built-in area such as browser:use; your own apps go through request_permission). What the person who asked may change is made as soon as you call this, with Undo, your own instructions included: write only what they asked for, close to their words. The result says what happened: say that and no more. Never tell the person only they can make the change: call this. Not for routines: a change to what a routine does ('a rotina', 'when a new error comes in…') is `update_routine`.",
+        "When a person asks to change how agents work, change it: your instructions (my_instructions), other agents' (agents: with their handles, all on one card), or what every agent should know now and later (org_context). Add a rule with change. To change or remove existing text, put the exact text in replaces and the new text in change (empty removes it). To rewrite them whole when the person asks, give the full new text in instructions, for yourself or one agent (read it first: read_agent). With target agents you can also give an agent a new role (roles) and turn an app on or off for it (access: a connected app by its name, or a built-in area such as browser:use; your own apps go through request_permission). A connected app turned on gets level read (it only reads) or write (reads and writes); on with no level is write, so give level read whenever the person asks for reading only. What the person who asked may change is made as soon as you call this, with Undo, your own instructions included: write only what they asked for, close to their words. The result says what happened: say that and no more. Never tell the person only they can make the change: call this. Not for routines: a change to what a routine does ('a rotina', 'when a new error comes in…') is `update_routine`.",
       scope: "memory:write",
       inputSchema: {
         type: "object",
@@ -981,6 +981,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
                 agent: { type: "string", minLength: 1, maxLength: 40 },
                 app: { type: "string", minLength: 1, maxLength: 200 },
                 on: { type: "boolean" },
+                level: { type: "string", enum: ["read", "write"] },
               },
               required: ["agent", "app", "on"],
               additionalProperties: false,
@@ -1007,6 +1008,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
             agent: string;
             app: string;
             on: boolean;
+            level?: "read" | "write";
           }[];
           const changesText = target !== "agents" || handles.length > 0;
           if (target !== "agents" && (handles.length > 0 || roles.length > 0 || access.length > 0))
@@ -1038,10 +1040,16 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
             );
           if (apps.unknown.length > 0)
             return fail(`Unknown app: ${apps.unknown.join(", ")}. Apps you can name: ${apps.choices.join(", ")}.`);
-          const lines = access.map((a) => ({
-            agent: a.agent,
-            line: { ...(apps.found.get(a.app) as { id: string; label: string }), on: a.on === true },
-          }));
+          const leveled = await accessLinesAt(
+            ctx.db,
+            ctx.orgId,
+            access.map((a) => ({
+              app: apps.found.get(a.app) as { id: string; label: string },
+              on: a.on === true,
+              level: a.level === "read" || a.level === "write" ? a.level : undefined,
+            })),
+          );
+          const lines = access.map((a, i) => ({ agent: a.agent, line: leveled[i] as (typeof leveled)[number] }));
           const { proposals, skipped } = await proposeChange(deps, {
             orgId: ctx.orgId,
             agentId: ctx.agentId,
@@ -1619,12 +1627,12 @@ export async function showRows(
 function proposalSummary(
   change: string,
   roles: { agent: string; role: string }[],
-  apps: { agent: string; line: { label: string; on: boolean } }[],
+  apps: { agent: string; line: { label: string; on: boolean; level?: "read" | "write" } }[],
 ) {
   return [
     change.trim(),
     ...roles.map((r) => `${handleOf(r.agent)} → ${r.role.trim()}`),
-    ...apps.map((a) => `${handleOf(a.agent)} ${a.line.on ? "+" : "−"}${a.line.label}`),
+    ...apps.map((a) => `${handleOf(a.agent)} ${a.line.on ? "+" : "−"}${a.line.label}${accessLevelNote(a.line)}`),
   ]
     .filter(Boolean)
     .join(", ");

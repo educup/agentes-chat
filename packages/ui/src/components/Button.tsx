@@ -45,6 +45,11 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   loading?: boolean;
   /** Render the child element (e.g. a router link) with the button styles; `disabled` switches it off too. */
   asChild?: boolean;
+  /**
+   * The label wraps inside the button instead of running out of it: it carries a name someone set, of any length (an
+   * agent's, a channel's), as the phone's `Button` does.
+   */
+  wrap?: boolean;
   children?: ReactNode;
 }
 
@@ -75,6 +80,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     loading,
     kbd,
     tint,
+    wrap,
     className,
     style,
     children,
@@ -103,6 +109,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
           size !== "md" && `ac-btn--${size}`,
           onlyIcon && "ac-btn--icon",
           block && "ac-btn--block",
+          wrap && "ac-btn--wrap",
           loading && "ac-btn--loading",
           className,
         );
