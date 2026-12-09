@@ -1985,20 +1985,15 @@ async function executeRunInner(
       reason,
       ...(reason === NO_AI && ledger?.detail ? { code: ledger.detail, ...(model ? { model } : {}) } : {}),
     });
-    // Store the stable cause alongside the words so the routine reaper can recover the same ending.
-    const storedError =
-      ledger?.code === "machine_offline"
-        ? reason.replace(/^(brain_unavailable|brain_interrupted): /, "$1: machine_offline: ")
-        : reason;
     const failed = await transitionRun(db, run.id, "running", "failed", {
-      error: storedError,
+      error: reason,
       ...(machine
         ? { transcript: offlineComputerTranscript({ id: machine.id, lastSeenAt: machine.lastSeenAt?.toISOString() }) }
         : {}),
       ...(brainFailure ? { failure: brainFailure } : {}),
     });
     if (failed)
-      await closeRoutine({ status: "failed", ...routineFailureEnd(storedError, brainPlan?.kind ?? run.brain, ledger) });
+      await closeRoutine({ status: "failed", ...routineFailureEnd(reason, brainPlan?.kind ?? run.brain, ledger) });
     await publishChannelEvent(deps.pubsub, event("failed", reason));
     await finished("failed", reason);
     // An archived agent answers nobody, nor does a paused workspace or agent; any other failure leaves the

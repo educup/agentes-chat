@@ -3202,61 +3202,59 @@ test("a computer that keeps dropping every turn before it starts: the run ends a
   await drainOutbox(f.db, handlers);
   const [run] = await f.db.select().from(schema.agentRuns);
   expect(run?.status).toBe("failed");
-  expect(run?.error).toStartWith("brain_unavailable:");
+  expect(run?.error).toBe("machine_offline");
   expect(seen.length).toBe(MAX_EARLY_COMPUTER_DROPS + 1);
 });
 
-test.each([
-  ["before tools", "brain_unavailable"],
-  ["after tools", "brain_interrupted"],
-])("live and recovered routine endings agree on an offline computer %s", async (when, category) => {
-  f = await setup();
-  await computerAgent(f);
-  const { brain } = scriptedComputerBrain(async function* (n) {
-    if (when === "after tools") {
-      yield {
-        type: "tool_call",
-        id: `step-${n}`,
-        name: "Bash",
-        input: { command: "step" },
-        executed: { content: "ok" },
-      };
-    }
-    yield { ...offline, message: "Connection lost to private-runner." };
-  });
-  const handlers = createJobHandlers({
-    ...f.jobDeps,
-    brains: { claude_code: () => brain },
-    machines: { status: async (id) => statusOf(id) },
-  });
-  const routine = await channelRoutine(f);
-  const row = await fire(f, routine.id, minutesFromNow(-1));
-  await drainOutbox(f.db, handlers);
-  const agentRun = await agentRunRow(f, row.agentRunId);
-  expect(agentRun.status).toBe("failed");
-  expect(runErrorDetail(agentRun.error)).toEqual({
-    errorCode: `run.${category}`,
-    errorParams: { code: "machine_offline", detail: "Connection lost to private-runner." },
-  });
-  const ledger = { status: "failed", code: "machine_offline", summary: "" };
-  const history = { ...ledger, codeParams: { brain: "Claude Code" } };
-  const read = () => listRoutineRuns(f.db, f.owner.id, f.org.id, routine.id);
-  expect(await routineRunRow(f, row.id)).toMatchObject(ledger);
-  expect((await read())[0]).toMatchObject(history);
+test.each(["before tools", "after tools"])(
+  "live and recovered routine endings agree on an offline computer %s",
+  async (when) => {
+    f = await setup();
+    await computerAgent(f);
+    const { brain } = scriptedComputerBrain(async function* (n) {
+      if (when === "after tools") {
+        yield {
+          type: "tool_call",
+          id: `step-${n}`,
+          name: "Bash",
+          input: { command: "step" },
+          executed: { content: "ok" },
+        };
+      }
+      yield { ...offline, message: "Connection lost to private-runner." };
+    });
+    const handlers = createJobHandlers({
+      ...f.jobDeps,
+      brains: { claude_code: () => brain },
+      machines: { status: async (id) => statusOf(id) },
+    });
+    const routine = await channelRoutine(f);
+    const row = await fire(f, routine.id, minutesFromNow(-1));
+    await drainOutbox(f.db, handlers);
+    const agentRun = await agentRunRow(f, row.agentRunId);
+    expect(agentRun.status).toBe("failed");
+    expect(agentRun.error).toBe("machine_offline");
+    expect(runErrorDetail(agentRun.error)).toEqual({ errorCode: "run.machine_offline" });
+    const ledger = { status: "failed", code: "machine_offline", summary: "" };
+    const history = { ...ledger, codeParams: { brain: "Claude Code" } };
+    const read = () => listRoutineRuns(f.db, f.owner.id, f.org.id, routine.id);
+    expect(await routineRunRow(f, row.id)).toMatchObject(ledger);
+    expect((await read())[0]).toMatchObject(history);
 
-  // Recreate a worker exit after persisting the agent run but before closing the routine ledger.
-  await f.db
-    .update(schema.agentRuns)
-    .set({ updatedAt: minutesFromNow(-5) })
-    .where(eq(schema.agentRuns.id, agentRun.id));
-  await f.db
-    .update(schema.routineRuns)
-    .set({ status: "started", finishedAt: null, code: null })
-    .where(eq(schema.routineRuns.id, row.id));
-  expect(await reapRoutineRuns({ db: f.db, pubsub: f.pubsub })).toBe(1);
-  expect(await routineRunRow(f, row.id)).toMatchObject(ledger);
-  expect((await read())[0]).toMatchObject(history);
-});
+    // Recreate a worker exit after persisting the agent run but before closing the routine ledger.
+    await f.db
+      .update(schema.agentRuns)
+      .set({ updatedAt: minutesFromNow(-5) })
+      .where(eq(schema.agentRuns.id, agentRun.id));
+    await f.db
+      .update(schema.routineRuns)
+      .set({ status: "started", finishedAt: null, code: null })
+      .where(eq(schema.routineRuns.id, row.id));
+    expect(await reapRoutineRuns({ db: f.db, pubsub: f.pubsub })).toBe(1);
+    expect(await routineRunRow(f, row.id)).toMatchObject(ledger);
+    expect((await read())[0]).toMatchObject(history);
+  },
+);
 
 test("past the early drops' limit with a workspace key: the run ends, the API never standing in", async () => {
   f = await setup({ reply: () => ({ chunks: ["Respondi pela API."] }) });
@@ -3271,7 +3269,7 @@ test("past the early drops' limit with a workspace key: the run ends, the API ne
   await drainOutbox(f.db, handlers);
   const [run] = await f.db.select().from(schema.agentRuns);
   expect(run?.status).toBe("failed");
-  expect(run?.error).toStartWith("brain_unavailable:");
+  expect(run?.error).toBe("machine_offline");
   expect(seen.length).toBe(MAX_EARLY_COMPUTER_DROPS + 1);
   expect(f.provider.calls).toHaveLength(0);
   expect((await timeline(f)).some((m) => m.meta.brainFallback)).toBe(false);
