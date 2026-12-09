@@ -563,11 +563,11 @@ describe("Configurações → Armazenamento", () => {
 
     await back(true);
     expect(section().textContent).toContain(
-      "Copia para o seu bucket os arquivos que o armazenamento do agentes.chat ainda guarda.",
+      "Copia para o seu bucket os arquivos que o armazenamento do EducUp Chat ainda guarda.",
     );
-    await click(within(section()).getByRole("button", { name: "Voltar para o armazenamento do agentes.chat" }));
-    const cloud = screen().getByRole("dialog", { name: "Voltar para o armazenamento do agentes.chat?" });
-    expect(cloud.textContent).toContain("Novos arquivos voltam para o armazenamento do agentes.chat.");
+    await click(within(section()).getByRole("button", { name: "Voltar para o armazenamento do EducUp Chat" }));
+    const cloud = screen().getByRole("dialog", { name: "Voltar para o armazenamento do EducUp Chat?" });
+    expect(cloud.textContent).toContain("Novos arquivos voltam para o armazenamento do EducUp Chat.");
   });
 });
 

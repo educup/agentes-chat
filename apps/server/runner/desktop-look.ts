@@ -10,7 +10,7 @@ import { shQuote } from "./install-script";
 import { xmlEscape, xmlUnescape } from "./xml";
 
 /**
- * The agents' desktops' own look (ADR 0058 §15): the agentes.chat wallpaper and a dock floating at the bottom
+ * The agents' desktops' own look (ADR 0058 §15): the EducUp Chat wallpaper and a dock floating at the bottom
  * center (the mark, which opens the apps menu, then Browser, Files and Terminal), one workspace, no top panel and
  * no desktop icons, Orchis's light theme where it is installed.
  *
@@ -35,7 +35,7 @@ import { xmlEscape, xmlUnescape } from "./xml";
  */
 
 /** Bumped whenever what `lookFiles` writes changes. */
-export const LOOK_VERSION = 8;
+export const LOOK_VERSION = 9;
 
 /** Orchis's light theme (GTK and xfwm4), else GTK's Adwaita and xfwm4's Default. */
 export type LookTheme = "orchis" | "stock";

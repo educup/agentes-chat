@@ -86,7 +86,7 @@ const footActs = () =>
 /** The geometry capture, where CI runs one (`check:geometry`). */
 const snapshot = () => (globalThis as { geometrySnapshot?: () => void }).geometrySnapshot?.();
 
-const PURPOSE = "Para que você vai usar o agentes.chat?";
+const PURPOSE = "Para que você vai usar o EducUp Chat?";
 const NAME = "Como se chama o seu workspace?";
 const AREAS = "O que o seu primeiro agente vai fazer?";
 const AI = "Agora, a IA que você já assina";
@@ -1372,7 +1372,7 @@ describe("the plan (agentes.chat Cloud, ADR 0079)", () => {
     await open(state);
     expect(heading()).toBe("O time da Acme começa com a Iara");
     expect(lead()).toBe("Hoje ela já começa a primeira entrega.");
-    expect(box().querySelector(".onb-offer__name")?.textContent).toContain("Um plano do agentes.chat");
+    expect(box().querySelector(".onb-offer__name")?.textContent).toContain("Um plano do EducUp Chat");
     expect(box().querySelector(".onb-offer__fine")?.textContent).toBe("Agentes sem limite. Cancele em um clique.");
     expect(footActs()).toEqual([expect.stringMatching(/^Assinar o plano/)]);
     expect(screen().queryByRole("button", { name: "Ver todos os planos" })).toBeNull();
@@ -1561,7 +1561,7 @@ describe("Jev's key, for the server's owner with none (ADR 0073 §10)", () => {
     const state = await atAi({ ...noKey });
     expect(heading()).toBe(JEV);
     expect(lead()).toBe(
-      "O agentes.chat funciona melhor com o Jev, um modelo rápido da TypeSafe que toma as pequenas decisões do time.",
+      "O EducUp Chat funciona melhor com o Jev, um modelo rápido da TypeSafe que toma as pequenas decisões do time.",
     );
     // On the box: the team, and Jev's mark at the end of their trail.
     expect(document.querySelector(".onbw__cast [data-mark='typesafe']")).toBeTruthy();

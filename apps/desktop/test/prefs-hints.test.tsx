@@ -903,7 +903,7 @@ describe("Settings › This computer › App settings", () => {
       (el) =>
         row(el, "Let me know when an agent asks for a folder") &&
         row(el, "Open at login")?.hint &&
-        row(cardUnder(el, "Servers and accounts") ?? el, "EducUp Chat"),
+        row(cardUnder(el, "Servers and accounts") ?? el, "agentes.chat"),
       (el) => {
         expect(rows(cardUnder(el, "Notifications") as HTMLElement)).toEqual([
           {

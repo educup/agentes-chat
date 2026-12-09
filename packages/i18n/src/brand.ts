@@ -2,6 +2,10 @@ import brand from "./brand.json";
 
 export { brand };
 
+/** Applied to the web and desktop entry pages before any JavaScript runs. */
+export const brandHtml = (html: string) =>
+  html.replaceAll("%EDUCUP_CHAT_NAME%", brand.name).replaceAll("%EDUCUP_CHAT_URL%", brand.siteUrl);
+
 /** Fork copy for existing upstream translations. Run this on the template before filling dynamic values. */
 export function brandText(text: string, key?: string): string {
   if (key === "basedOn" || key === "copyright" || /\bagentes\.chat Cloud\b/.test(text)) return text;

@@ -61,7 +61,7 @@ export const words: EmailWords = {
     personal: {
       body: (inviter, email) =>
         inviter
-          ? [{ b: inviter }, `${email ? ` (${email})` : ""} 님이 agentes.chat의 개인 워크스페이스에 초대했어요.`]
+          ? [{ b: inviter }, `${email ? ` (${email})` : ""} 님이 ${brand.name}의 개인 워크스페이스에 초대했어요.`]
           : `${brand.name}의 개인 워크스페이스에 초대받았어요.`,
       why: () =>
         "누군가 이 주소를 개인 워크스페이스에 초대해서 이 메일을 보내 드렸어요. 모르는 사람이라면 무시하세요. 수락하기 전에는 아무 일도 일어나지 않아요.",
@@ -121,7 +121,7 @@ export const words: EmailWords = {
     button: "계정 만들기",
     small: (days) =>
       `링크는 ${days}일 동안 이 주소에서만 유효해요. 비밀번호로 가입하거나, 같은 주소의 Google, GitHub, Apple 계정으로 가입하세요.`,
-    why: `이 주소가 ${brand.name} 대기자 명단에 있거나 agentes.chat에 초대받아서 이 메일을 보내 드렸어요. 가입하기 전에는 아무 일도 일어나지 않아요.`,
+    why: `이 주소가 ${brand.name} 대기자 명단에 있거나 ${brand.name}에 초대받아서 이 메일을 보내 드렸어요. 가입하기 전에는 아무 일도 일어나지 않아요.`,
   },
   earlyAccessAllowed: {
     subject: "이제 나만의 워크스페이스를 만들 수 있어요",
@@ -208,7 +208,7 @@ export const words: EmailWords = {
     },
     button: { ai: "AI 연결", task: "첫 작업 맡기기", create: "에이전트 만들기" },
     why: (org) =>
-      `agentes.chat에서 ${org}의 소유자여서 이 메일을 보내 드렸어요. 이 컴퓨터에 관한 메일은 이것 하나뿐이에요.`,
+      `${brand.name}에서 ${org}의 소유자여서 이 메일을 보내 드렸어요. 이 컴퓨터에 관한 메일은 이것 하나뿐이에요.`,
     personal: {
       body: () =>
         "기다려 주셔서 감사해요. 내 에이전트의 컴퓨터가 켜졌고 설정도 끝났어요. 에이전트마다 전용 사용자가 있어요. 밤낮으로 켜져 있어서 에이전트가 언제든 일할 수 있어요.",
@@ -264,7 +264,7 @@ export const words: EmailWords = {
       reason: (reason) => [{ b: "남긴 메모: " }, `“${reason}”`],
       small: "착오라고 생각되면 그곳의 누군가에게 이메일로 초대해 달라고 하세요.",
     },
-    why: (org) => `이 주소로 agentes.chat의 ${org}에 참여를 요청해서 이 메일을 보내 드렸어요.`,
+    why: (org) => `이 주소로 ${brand.name}의 ${org}에 참여를 요청해서 이 메일을 보내 드렸어요.`,
     personal: {
       joined: { body: (who) => `${who} 님이 요청을 승인했어요. 이제 워크스페이스에 참여했어요.` },
       invited: { body: (who) => `${who} 님이 워크스페이스 참여 요청을 승인했어요.` },
@@ -282,7 +282,7 @@ export const words: EmailWords = {
     headline: "인증 코드",
     body: (org) => ["이 코드를 페이지에 입력하면 ", { b: org }, "에 참여를 요청할 수 있어요."],
     small: ["10분 동안 유효해요. 요청한 적이 없다면 ", { nobr: "이 메일은 무시하세요." }],
-    why: (org) => `누군가 agentes.chat의 ${org}에 참여하려고 이 주소를 입력해서 이 메일을 보내 드렸어요.`,
+    why: (org) => `누군가 ${brand.name}의 ${org}에 참여하려고 이 주소를 입력해서 이 메일을 보내 드렸어요.`,
     personal: {
       body: () => "이 코드를 페이지에 입력하면 이 워크스페이스에 참여를 요청할 수 있어요.",
       why: () => `누군가 ${brand.name}의 개인 워크스페이스에 참여하려고 이 주소를 입력해서 이 메일을 보내 드렸어요.`,
@@ -297,7 +297,7 @@ export const words: EmailWords = {
       { b: org },
       "이(가) 초기화돼요. 에이전트, 대화, 파일, 메모리가 즉시 영구 삭제되고 새 워크스페이스처럼 다시 시작해요.",
     ],
-    whyReset: (org) => `내 계정에서 agentes.chat의 ${org} 초기화를 요청해서 이 메일을 보내 드렸어요.`,
+    whyReset: (org) => `내 계정에서 ${brand.name}의 ${org} 초기화를 요청해서 이 메일을 보내 드렸어요.`,
     preheader: `${brand.name}에 입력해서 확인하세요. 10분 동안 유효해요.`,
     headline: "인증 코드",
     workspace: (org) => [
@@ -317,7 +317,7 @@ export const words: EmailWords = {
     ],
     noSupport:
       "10분 동안 유효하고, 이 코드 없이는 아무것도 삭제되지 않아요. 본인이 아니라면 공유하지 말고 이 서버 운영자에게 알려 주세요.",
-    whyWorkspace: (org) => `내 계정에서 agentes.chat의 ${org} 삭제를 요청해서 이 메일을 보내 드렸어요.`,
+    whyWorkspace: (org) => `내 계정에서 ${brand.name}의 ${org} 삭제를 요청해서 이 메일을 보내 드렸어요.`,
     whyAccount: `내 계정에서 ${brand.name} 계정 삭제를 요청해서 이 메일을 보내 드렸어요.`,
     personal: {
       workspace: (org) => [
@@ -382,7 +382,7 @@ export const words: EmailWords = {
     owner: "마음이 바뀌었나요? 그 전에 복원하세요.",
     button: "워크스페이스 복원",
     member: "착오라면 소유자에게 복원을 요청하세요.",
-    why: (org) => `agentes.chat의 ${org}에 참여 중이어서 이 메일을 보내 드렸어요.`,
+    why: (org) => `${brand.name}의 ${org}에 참여 중이어서 이 메일을 보내 드렸어요.`,
     personal: {
       member: "착오라면 삭제한 사람에게 복원을 요청하세요.",
       why: () => `${brand.name}의 이 워크스페이스에 참여 중이어서 이 메일을 보내 드렸어요.`,
@@ -394,7 +394,7 @@ export const words: EmailWords = {
     headline: "워크스페이스가 돌아왔어요",
     body: (by, org) => [{ b: by }, " 님이 ", { b: org }, "을(를) 복원했어요. 다시 사용할 수 있어요."],
     button: "워크스페이스 열기",
-    why: (org) => `agentes.chat의 ${org}에 참여 중이어서 이 메일을 보내 드렸어요.`,
+    why: (org) => `${brand.name}의 ${org}에 참여 중이어서 이 메일을 보내 드렸어요.`,
     personal: {
       why: () => `${brand.name}의 이 워크스페이스에 참여 중이어서 이 메일을 보내 드렸어요.`,
     },
@@ -406,7 +406,7 @@ export const words: EmailWords = {
     body: (app, org) => [{ b: app }, "에서 이제 ", { b: org }, "의 내 계정에 접근할 수 있어요."],
     note: "직접 연결하지 않았나요? 지금 연결을 끊고 비밀번호를 바꾸세요.",
     button: "연결된 앱 보기",
-    why: (org) => `agentes.chat의 ${org}에서 내 계정에 앱이 연결되어 이 메일을 보내 드렸어요.`,
+    why: (org) => `${brand.name}의 ${org}에서 내 계정에 앱이 연결되어 이 메일을 보내 드렸어요.`,
     personal: {
       body: (app) => [{ b: app }, "에서 이제 개인 워크스페이스의 내 계정에 접근할 수 있어요."],
       why: () => `${brand.name} 개인 워크스페이스에서 내 계정에 앱이 연결되어 이 메일을 보내 드렸어요.`,
@@ -554,7 +554,7 @@ export const words: EmailWords = {
         : `${a}, ${c}가 준비됐어요. 시작하려면 ${brand.name} 요금제가 필요해요.`;
     },
     button: `${brand.name} 요금제 보기`,
-    why: (org) => `agentes.chat에서 ${org}을(를) 운영하고 있어서 이 메일을 보내드려요. 이런 알림은 두 번만 보내요.`,
+    why: (org) => `${brand.name}에서 ${org}을(를) 운영하고 있어서 이 메일을 보내드려요. 이런 알림은 두 번만 보내요.`,
     personal: {
       subject: "내 에이전트가 기다리고 있어요",
       headline: "내 에이전트가 기다리고 있어요",

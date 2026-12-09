@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { brand } from "@agenteschat/i18n/brand";
+import { brandHtml } from "@agenteschat/i18n/brand";
 import babel from "@rolldown/plugin-babel";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
@@ -18,11 +18,7 @@ export default defineConfig({
     react(),
     babel({ presets: [reactCompilerPreset()] }),
     preloadLocale(),
-    {
-      name: "educup-brand",
-      transformIndexHtml: (html) =>
-        html.replaceAll("%EDUCUP_CHAT_NAME%", brand.name).replaceAll("%EDUCUP_CHAT_URL%", brand.siteUrl),
-    },
+    { name: "educup-brand", transformIndexHtml: brandHtml },
     // When this build was made, on its pages: a later build's `agentes-oldest-good` (index.html) is compared with it.
     {
       name: "agentes-build",

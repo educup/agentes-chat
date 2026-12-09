@@ -221,7 +221,7 @@ describe("the menu's banners say only what matters there", () => {
     await withMenu(
       (el) =>
         expect(banners(el)).toEqual([
-          { title: "Update the app to use EducUp Chat.", line: null, actions: ["Check for updates"] },
+          { title: "Update the app to use agentes.chat.", line: null, actions: ["Check for updates"] },
         ]),
       tooNew,
       (el) => banners(el).length > 0,
@@ -232,7 +232,7 @@ describe("the menu's banners say only what matters there", () => {
     await withMenu(
       (el) =>
         expect(banners(el)).toEqual([
-          { title: "EducUp Chat needs an update to work with this app.", line: null, actions: [] },
+          { title: "agentes.chat needs an update to work with this app.", line: null, actions: [] },
         ]),
       tooOld,
       (el) => banners(el).length > 0,
@@ -800,7 +800,7 @@ describe("the head, the essentials' banner and the menu (ADR 0265 §7)", () => {
   test("a computer nothing uses: the app's face, the server open now and what waits there, no Pause", () =>
     withMenu(
       (el) => {
-        expect(el.querySelector(".dk-trayhead b")?.textContent).toBe("EducUp Chat");
+        expect(el.querySelector(".dk-trayhead b")?.textContent).toBe("agentes.chat");
         expect(head(el)?.textContent).toBe("Nothing waiting for you");
         const rows = [...el.querySelectorAll(".dk-tray__menu button.dk-mi")].map((b) => b.textContent);
         expect(rows).toEqual(["Open EducUp Chat⌘O", "This Mac settings⌘,", "Quit EducUp Chat⌘Q"]);
