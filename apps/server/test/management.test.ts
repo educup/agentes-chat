@@ -236,10 +236,29 @@ test("admins configure Vercel routing separately from rotation of the sealed key
   await signUp(owner, "owner@example.com");
   const { orgId, credentialId: anthropicId } = await seedOrg(owner);
   const endpoint = `/api/app/organizations/${orgId}/credentials`;
+  const settings = `/api/app/organizations/${orgId}/settings`;
   const apiKey = "fake-vercel-key-original";
-  const created = await owner(endpoint, { json: { provider: "vercel", label: "Gateway", apiKey, makeDefault: true } });
+  expect((await owner(settings, { method: "PATCH", json: { defaultCredentialId: anthropicId } })).status).toBe(200);
+  const key = { provider: "vercel", label: "Gateway", apiKey };
+  const defaultError = { error: { code: "credentials.vercel_default_unsupported" } };
+  const failedCreation = await owner(endpoint, { json: { ...key, makeDefault: true } });
+  expect(failedCreation.status).toBe(400);
+  expect(await failedCreation.json()).toMatchObject(defaultError);
+  const created = await owner(endpoint, { json: key });
   expect(created.status).toBe(201);
   const { id } = (await created.json()) as { id: string };
+  const failedPromotion = await owner(`${endpoint}/${id}/make-default`, { json: {} });
+  expect(failedPromotion.status).toBe(400);
+  expect(await failedPromotion.json()).toMatchObject(defaultError);
+  const failedSettings = await owner(settings, { method: "PATCH", json: { defaultCredentialId: id } });
+  expect(failedSettings.status).toBe(400);
+  expect(await failedSettings.json()).toMatchObject(defaultError);
+  const scopedDefault = await owner(settings, { method: "PATCH", json: { defaultCredentialIds: { vercel: id } } });
+  expect(scopedDefault.status).toBe(200);
+  expect(await scopedDefault.json()).toMatchObject({
+    defaultCredentialId: anthropicId,
+    defaultCredentialIds: { vercel: id },
+  });
   const policyPath = `${endpoint}/${id}/gateway`;
   const policy = {
     models: { "openai/example": { only: ["openai", "anthropic"], fallbacks: ["anthropic/example"] } },

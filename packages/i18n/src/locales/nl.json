@@ -19855,6 +19855,7 @@
     "workspaceIdPlaceholder": "Optioneel",
     "keyValue": "API-sleutel",
     "keyInvalid": "Plak de API-sleutel (minstens 8 tekens).",
+    "vercelDefaultUnsupported": "Een Vercel AI Gateway-sleutel kan niet de standaard voor de werkruimte zijn. Kies een specifiek model voor de agent.",
     "vercelModelRequired": "Kies een specifiek model als je een sleutel voor Vercel AI Gateway gebruikt.",
     "vercelRoutingInvalid": "Controleer het routeringsbeleid van Vercel AI Gateway.",
     "keyRefused": "De provider accepteerde deze sleutel niet.",

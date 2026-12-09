@@ -20654,6 +20654,8 @@ export const ptBR = {
     workspaceIdPlaceholder: "Opcional",
     keyValue: "Chave da API",
     keyInvalid: "Cole a chave da API (pelo menos 8 caracteres).",
+    vercelDefaultUnsupported:
+      "Chaves do Vercel AI Gateway não podem ser o padrão do workspace. Escolha um modelo específico para um agente.",
     vercelModelRequired: "Escolha um modelo específico ao usar uma chave do Vercel AI Gateway.",
     vercelRoutingInvalid: "Confira a política de roteamento do Vercel AI Gateway.",
     keyRefused: "O provedor não aceitou esta chave.",
