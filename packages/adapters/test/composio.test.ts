@@ -3,6 +3,7 @@ import { createHash, createHmac } from "node:crypto";
 import {
   ComposioActionError,
   ComposioSignatureError,
+  composioFile,
   createComposioClient,
   createComposioMailConnector,
   FileTooLargeError,
@@ -16,6 +17,18 @@ import {
 import { htmlToText, parseAddressList } from "../src/composio-mail";
 
 const BASE = "https://backend.composio.dev/api/v3.1";
+
+test("Composio validates inline base64 before applying the file limit and decoding", async () => {
+  const client = {
+    fetchFile: async () => {
+      throw new Error("unexpected fetch");
+    },
+  };
+  await expect(composioFile(client, { data: "AQID!" }, 3)).rejects.toThrow("invalid base64");
+  await expect(composioFile(client, { data: "AQID==" }, 3)).rejects.toThrow("invalid base64");
+  await expect(composioFile(client, { data: "-_8\n" }, 1)).rejects.toBeInstanceOf(FileTooLargeError);
+  expect((await composioFile(client, { data: "-_8\n" }, 2)).data).toEqual(new Uint8Array([251, 255]));
+});
 
 type Call = { method: string; url: string; body: Record<string, unknown> | null; headers: Headers };
 type Handler = (call: Call) => Response | undefined;
@@ -425,6 +438,49 @@ describe("Composio client", () => {
       .catch((e: unknown) => e);
     expect(refused).toBeInstanceOf(MailError);
     expect(String(refused)).toContain("Invalid id value");
+  });
+
+  test("an oversized tool answer is cancelled before it is buffered", async () => {
+    let cancelled = false;
+    const body = new ReadableStream({
+      cancel: () => {
+        cancelled = true;
+      },
+    });
+    const fetch = (async () =>
+      new Response(body, {
+        headers: { "content-length": String(73 * 1024 * 1024) },
+      })) as unknown as typeof globalThis.fetch;
+    const client = createComposioClient({ apiKey: "k", fetch });
+    const account = { connectedAccountId: "ca_1", userId: "org_1", toolkit: "gmail" };
+    await expect(client.executeTool("GMAIL_FETCH_EMAILS", account, {})).rejects.toThrow("72 MiB");
+    expect(cancelled).toBe(true);
+  });
+
+  test("connector tool responses charge buffered bytes and retain a retryable admission error", async () => {
+    const encoder = new TextEncoder();
+    const chunks = ['{"data":', '{"count":1},"successful":true}'].map((part) => encoder.encode(part));
+    const fetch = (async () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            for (const chunk of chunks) controller.enqueue(chunk);
+            controller.close();
+          },
+        }),
+      )) as unknown as typeof globalThis.fetch;
+    const client = createComposioClient({ apiKey: "k", fetch });
+    const account = { connectedAccountId: "ca_1", userId: "org_1", toolkit: "gmail" };
+    const charges: number[] = [];
+    const error = new Error("Response memory wait expired. Try again.");
+    const buffer = {
+      charge: async (size: number) => {
+        charges.push(size);
+        if (charges.length === 2) throw error;
+      },
+    };
+    await expect(client.executeTool("GMAIL_FETCH_EMAILS", account, {}, undefined, buffer)).rejects.toBe(error);
+    expect(charges).toEqual(chunks.map((chunk) => chunk.byteLength));
   });
 
   test("an answer reaches us without the service's credentials, its page cursors kept", async () => {

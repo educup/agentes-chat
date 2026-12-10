@@ -12,16 +12,19 @@ const PART = /\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.pa
  * it (atomic in one folder), the folder flushed too. A write cut short leaves the file there as it was, and its
  * `.part`, which nothing reads or lists (a folder's `deletePrefix` takes it).
  */
-async function writeWhole(path: string, data: Uint8Array | string) {
+async function writeWhole(path: string, data: Uint8Array | string, signal?: AbortSignal) {
+  signal?.throwIfAborted();
   const part = `${path}.${randomUUID()}.part`;
   try {
     const file = await open(part, "w", 0o600);
     try {
-      await file.writeFile(data);
+      await file.writeFile(data, { signal });
+      signal?.throwIfAborted();
       await file.sync();
     } finally {
       await file.close();
     }
+    signal?.throwIfAborted();
     await rename(part, path);
   } catch (error) {
     await rm(part, { force: true });
@@ -58,12 +61,13 @@ export function createDiskBlobStore(root: string): BlobStore {
   const missing = (error: unknown) => ["ENOENT", "ENOTDIR"].includes((error as { code?: string }).code ?? "");
   return {
     kind: "disk",
-    async put(key, body, { contentType }) {
+    async put(key, body, { contentType, signal }) {
+      signal?.throwIfAborted();
       const path = pathOf(key);
       // Readable by the server's user alone: other accounts on the host never see uploads.
       await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-      await writeWhole(path, body);
-      await writeWhole(`${path}.type`, contentType);
+      await writeWhole(path, body, signal);
+      await writeWhole(`${path}.type`, contentType, signal);
     },
     async get(key) {
       const path = pathOf(key);

@@ -19,7 +19,12 @@ import { currentHandles } from "./agents";
 import { ACCOUNT_OPENED_JOB } from "./ai-accounts/serves";
 import { aiConnectIntent, type ConnectIntent } from "./ai-intent";
 import { orgHasAi } from "./ai-status";
-import { type ArtifactDeps, announceFileConversation } from "./artifacts";
+import {
+  ARTIFACT_BLOB_CLEANUP_JOB,
+  type ArtifactDeps,
+  announceFileConversation,
+  cleanUnreferencedArtifactBlob,
+} from "./artifacts";
 import { PLAN_OPENED_JOB } from "./audience";
 import { routinePostRun, runAuthorityById } from "./authority";
 import { AUTONOMY_REPORT_JOB, queueAutonomyEmail } from "./autonomy-report";
@@ -1108,6 +1113,17 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
     "storage.migrate": async (job) => {
       if (!deps.storage) throw new PermanentJobError("no storage configured");
       await runMigration(deps.storage, String(job.payload.migrationId));
+    },
+    [ARTIFACT_BLOB_CLEANUP_JOB]: async (job) => {
+      if (!deps.artifacts) throw new PermanentJobError("no artifact storage configured");
+      const { artifactId, key, storageConfigId } = job.payload;
+      if (
+        typeof artifactId !== "string" ||
+        typeof key !== "string" ||
+        (storageConfigId !== null && typeof storageConfigId !== "string")
+      )
+        throw new PermanentJobError("invalid artifact cleanup payload");
+      await cleanUnreferencedArtifactBlob(deps.artifacts, orgOf(job), { artifactId, key, storageConfigId });
     },
     // A page at a time: a full page enqueues the next run, once even if this one runs twice.
     [ORG_FILES_PURGE_JOB]: async (job) => {
