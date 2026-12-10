@@ -354,8 +354,11 @@ export function createFollowUpToolSource(deps: { pubsub?: PubSub }): ToolSource 
       },
       describe: (input) => ({ title: `Follow up: ${str(input.about)}` }),
       async execute(input, ctx) {
-        if ((await getAgentCached(ctx.db, ctx.orgId, ctx.agentId))?.scope === "personal")
-          return refused("Timed follow-ups are unavailable for personal agents.");
+        // A personal agent's run that reached something private sets none (seventeenth round): checked again here, as
+        // it writes, beyond the gateway's check.
+        const { heldReached } = await import("./personal-agents/reach");
+        if (ctx.runId && (await heldReached(ctx.db, ctx.orgId, ctx.runId)))
+          return refused("Not available after reading restricted content.");
         const run = await conversationRun(ctx);
         if (!run) return refused("Only a conversation's run can come back to it.");
         const channel = await getChannelCached(ctx.db, run.orgId, run.channelId);
@@ -464,7 +467,10 @@ export function createFollowUpToolSource(deps: { pubsub?: PubSub }): ToolSource 
   ];
   return {
     name: "follow-ups",
-    tools: async (ctx) => ((await getAgentCached(ctx.db, ctx.orgId, ctx.agentId))?.scope === "personal" ? [] : tools),
+    // A personal agent's run that reached nothing private sets and cancels them as a workspace agent's does (ADR 0283,
+    // seventeenth round, R4): its wake starts a run like any other, its audience taken there; a reached run is refused
+    // them at the gateway (`follow_up` refuse-when-bounded).
+    tools: async () => tools,
   };
 }
 

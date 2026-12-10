@@ -32,11 +32,18 @@ export async function dmHasPersonalAgent(db: Executor, orgId: string, dmKey: str
  */
 export async function anchorsOfRun(db: Executor, orgId: string, runId: string): Promise<string[]> {
   if (!UUID.test(runId)) return [];
-  const [run] = rowsOf<{ channel_id: string; kind: string; dm_key: string | null }>(
-    await db.execute(sql`select r.channel_id, c.kind, c.dm_key from ${agentRuns} r
+  const [run] = rowsOf<{ channel_id: string; kind: string; dm_key: string | null; report: string | null }>(
+    await db.execute(sql`select r.channel_id, c.kind, c.dm_key,
+        (select bm.meta->'routineBrief'->'deliverTo'->>'channelId' from ${messages} bm
+          where bm.org_id = r.org_id and bm.id = r.trigger_message_id) as report
+      from ${agentRuns} r
       join ${channels} c on c.id = r.channel_id where r.org_id = ${orgId}::uuid and r.id = ${runId}::uuid`),
   );
   if (!run) return [];
+  // A routine's room (seventeenth round): what it says goes where its report is delivered, its configured destination;
+  // the delivery is checked again there as it is written.
+  const { isRoutineRoomKey } = await import("../routine-brief");
+  if (isRoutineRoomKey(run.dm_key)) return run.report && UUID.test(run.report) ? [run.report] : [];
   const { isAgentOnlyDm } = await import("../dms");
   if (!isAgentOnlyDm({ kind: run.kind, dmKey: run.dm_key })) return [run.channel_id];
   const { consultationOrigins } = await import("../consultations");

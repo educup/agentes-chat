@@ -52,6 +52,7 @@ import {
 } from "../src";
 import { type Fixture, setup } from "./fixtures";
 import { fakeRunner, pairMachine, RUNNER } from "./machine-fixtures";
+import { until } from "./stream-fixtures";
 import { ALL_GITHUB_SCOPES, fakeGithub } from "./tool-fixtures";
 
 let f: Fixture;
@@ -163,7 +164,14 @@ describe("ask_agent", () => {
     expect(refs?.answer).toBeTruthy();
     const reply = timeline.at(-1);
     expect(reply?.body).toBe("Relaying: Staging deploys with deploy.sh");
-    await Bun.sleep(5);
+    // Live events go out after their commits: wait for them rather than for a fixed time (deterministic under load).
+    const published = (type: string) =>
+      events.some(
+        (e) =>
+          (e as { type?: string; consultedAgentId?: string }).type === type &&
+          (e as { consultedAgentId?: string }).consultedAgentId === infra.id,
+      );
+    await until(() => published("agent.consulting") && published("agent.consulted"), "the consultation's live events");
     expect(events).toContainEqual(
       expect.objectContaining({ type: "agent.consulting", agentId: f.agent.id, consultedAgentId: infra.id }),
     );

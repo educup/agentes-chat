@@ -591,8 +591,9 @@ BEGIN
     ),
     -- The conversations its answer goes to, in an agents' DM: where the run that asked it works (one level).
     anchors AS (
-      -- Its whole conversation: the channel's top level and the asker's own thread (its trigger's, asked at the top).
-      SELECT ar.channel_id, ar.thread_root_id AS thread_id
+      -- Its whole conversation: the asker's channel (in an agents' DM, the asker's own thread, its trigger's).
+      SELECT ar.channel_id, ar.thread_root_id AS thread_id, coalesce((SELECT ac.kind = 'dm' AND ac.dm_key IS NOT NULL
+          AND position('u:' IN ac.dm_key) = 0 FROM channels ac WHERE ac.id = ar.channel_id), true) AS dm_only
         FROM agent_consultations q JOIN agent_runs ar ON ar.id = q.asker_run_id
         WHERE agents_dm AND q.org_id = r.org_id AND q.target_run_id = p_run
     )
@@ -617,9 +618,10 @@ BEGIN
               WHERE qf.org_id = r.org_id AND qf.id::text = q->'source'->>'artifactId'))))
       -- A run that reached something: its words carry it.
       OR EXISTS (SELECT 1 FROM runs WHERE runs.personal_reached)
+      -- Seventeenth round: either run having reached something reaches; an unreached answering run's words are its own
+      -- conversation's and the workspace's, as a workspace agent's (R4), whatever audience it kept.
       OR EXISTS (SELECT 1 FROM consult q JOIN agent_runs cr ON cr.id IN (q.asker_run_id, q.target_run_id)
-        WHERE cr.id <> p_run AND (cr.personal_reached
-          OR (cr.id = q.target_run_id AND cr.personal_audience IS NOT NULL)))
+        WHERE cr.id <> p_run AND cr.personal_reached)
       -- A wiki page limited to people, roles, some agents or a folder's audience: not everyone's.
       OR EXISTS (SELECT 1 FROM wiki_pages wp WHERE wp.org_id = r.org_id AND wp.id = ANY(refs)
         AND (wp.restricted OR wp.audience_folder IS NOT NULL OR cardinality(wp.audience_agent_ids) > 0))
@@ -632,11 +634,12 @@ BEGIN
       -- A place outside its own conversation that not everyone reads.
       OR EXISTS (SELECT 1 FROM places pl LEFT JOIN channels c ON c.org_id = r.org_id AND c.id = pl.channel_id
         WHERE c.id IS NULL OR (
-          NOT coalesce(pl.channel_id = r.channel_id AND (pl.thread_id IS NOT DISTINCT FROM r.thread_root_id
-            OR pl.id IS NOT DISTINCT FROM r.thread_root_id
-            OR (NOT agents_dm AND (pl.thread_id IS NULL OR pl.thread_id = r.thread_root_id))), false)
+          -- Its own channel, any thread (seventeenth round: the same readers as its own conversation, R4); in an agents'
+          -- DM, one per pair of agents with every chain in it, only its own thread.
+          NOT coalesce(pl.channel_id = r.channel_id AND (NOT agents_dm
+            OR pl.thread_id IS NOT DISTINCT FROM r.thread_root_id OR pl.id IS NOT DISTINCT FROM r.thread_root_id), false)
           AND NOT EXISTS (SELECT 1 FROM anchors an WHERE an.channel_id = pl.channel_id
-            AND (pl.thread_id IS NULL OR pl.thread_id = an.thread_id OR pl.id = an.thread_id))
+            AND (NOT an.dm_only OR pl.thread_id IS NULL OR pl.thread_id = an.thread_id OR pl.id = an.thread_id))
           AND NOT coalesce(c.kind = 'channel' AND c.visibility = 'public' AND cardinality(c.audience_role_ids) = 0,
             false)))
       -- A file: everyone's, its conversation's, or private (a standalone Drive file included); a reached run's.

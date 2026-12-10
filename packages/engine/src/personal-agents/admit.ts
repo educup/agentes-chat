@@ -379,27 +379,33 @@ export async function readAsRun<T extends RunReadable>(
   // What it reads from another conversation that not everyone reads (fourteenth and fifteenth rounds): every refusal
   // applies after. A message plainly of its own conversation costs nothing; any other is placed by its own row (its
   // thread, a consultation it relays, a forward from outside).
+  // Marked only for what it gets with its words (seventeenth round, R5): a held message withheld from it (an empty
+  // stand-in, its author and time alone) marks nothing.
   const facts = knownReader(runId);
-  await markReached(db, orgId, runId, {
-    refs: rows
-      .filter(
-        (m) =>
-          m.id !== facts?.triggerMessageId &&
-          (m.threadId === undefined ||
-            carriesElsewhere(m) ||
-            !ownPlace(facts, { channelId: m.channelId, threadRootId: m.threadId })),
-      )
-      .map((m) => m.id),
-  });
+  const mark = (shown: readonly T[]) =>
+    markReached(db, orgId, runId, {
+      refs: shown
+        .filter(
+          (m) =>
+            m.id !== facts?.triggerMessageId &&
+            (m.threadId === undefined ||
+              carriesElsewhere(m) ||
+              !ownPlace(facts, { channelId: m.channelId, threadRootId: m.threadId })),
+        )
+        .map((m) => m.id),
+    });
   const held = rows.filter((m) => m.audience);
-  if (held.length === 0) return rows;
+  if (held.length === 0) {
+    await mark(rows);
+    return rows;
+  }
   const [run] = rowsOf<{ trigger: string; pending: string[]; after: string[]; personal: boolean | string }>(
     await db.execute(sql`select r.trigger_message_id as trigger, r.pending_message_ids as pending,
         r.after_message_ids as after, exists (select 1 from ${schema.agents} a where a.org_id = r.org_id
           and a.id = r.agent_id and a.scope = 'personal') as personal
         from ${schema.agentRuns} r where r.org_id = ${orgId}::uuid and r.id = ${runId}::uuid`),
   );
-  // A workspace agent's run (ADR 0283 §13, twelfth round) reads no held word, delivered to it or not.
+  // A workspace agent's run (ADR 0283 §13, twelfth round) reads no held word, delivered to it or not; nothing marks it.
   if (!run || !(run.personal === true || run.personal === "t"))
     return rows.map((m) => (m.audience && options.withheld ? options.withheld(m) : m));
   const delivered = new Set([run.trigger, ...run.pending, ...run.after]);
@@ -417,10 +423,12 @@ export async function readAsRun<T extends RunReadable>(
     orgId,
     runId,
     decide.map((m) => ({ id: m.id, messageId: m.id, audience: m.audience, producerRunId: m.agentRunId })),
+    { mark: false },
   );
   const open = held.filter((m) => m.agentRunId === runId || delivered.has(m.id) || admitted.has(m.id)).map((m) => m.id);
   const filled = await heldWordsForRun(db, orgId, rows, open);
   const opened = new Set(open);
+  await mark(rows.filter((m) => !m.audience || opened.has(m.id)));
   return filled.map((m) => (m.audience && !opened.has(m.id) && options.withheld ? options.withheld(m) : m));
 }
 

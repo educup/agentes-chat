@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { eq, schema } from "@agenteschat/db";
+import { eq, rowsOf, schema, sql } from "@agenteschat/db";
 import { type ModelRequest, systemText } from "@agenteschat/providers";
 import { addChannelMember, createAgent, drainOutbox, openDm, runRoutineNow } from "../src";
 import { runAuthorityById } from "../src/authority";
@@ -494,4 +494,35 @@ test("two held reports the same day: the second adds to the first's held words, 
   const shown = (await listMessages(f.db, f.owner.id, f.org.id, dmId)).find((m) => m.id === posts[0]?.id);
   expect(shown?.body).toContain("Primeiro: 41");
   expect(shown?.body).toContain("Segundo: 43");
+});
+
+test("an unreached personal agent's routine takes its report's destination as its audience, and delivers there (ADR 0283, seventeenth round)", async () => {
+  f = await setup({
+    handOff: true,
+    reply: (req) => {
+      if (!isRoutine(req)) return { chunks: ["A conversation run should not have run."] };
+      if (seen(req).includes("Posted.")) return { chunks: ["Bom dia enviado."] };
+      return { chunks: [], toolUses: [{ name: "hand_off", input: { message: GREETING } }] };
+    },
+  });
+  const routine = await channelRoutine(f, {
+    name: "Bom dia diário",
+    prompt: "Me dê um bom dia.",
+    target: { type: "dm" },
+    trigger: { type: "schedule", phrase: "30 8 * * *" },
+  });
+  // Its agent is its creator's own before it runs (an agent that has run keeps its scope).
+  await makePersonal(f.db, f.agent.id, f.owner.id);
+  await runRoutineNow(routineDeps(f), f.owner.id, f.org.id, routine.id);
+  await drainOutbox(f.db, f.handlers);
+  const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id });
+  const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.background, true));
+  expect([run?.personalAudience, run?.personalReached]).toEqual([[f.owner.id], false]);
+  // Delivered there for its owner: the row held to them, its words out of band.
+  const posted = await messagesIn(f, dm.id);
+  expect(posted.map((m) => m.audience)).toEqual([[f.owner.id]]);
+  const held = rowsOf<{ body: string }>(
+    await f.db.execute(sql`select body from message_held_text where message_id = ${posted[0]?.id}::uuid`),
+  );
+  expect(held.map((h) => h.body)).toEqual([GREETING]);
 });
