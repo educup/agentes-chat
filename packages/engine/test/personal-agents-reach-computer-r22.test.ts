@@ -157,7 +157,8 @@ describe("twenty-second round: every mailbox answer, before it is used (H1)", ()
       name: "mail_support_reply",
       input: { message_id: "t1", body: "ok", why: "It answers the customer's question; sending closes it." },
     });
-    expect(reply?.type).toBe("approval");
+    // Twenty-third round: the original it read holds the run, so the reply itself is refused before any card.
+    expect(reply?.type).toBe("result");
     expect(await heldReached(fx().db, fx().org.id, ctx.runId)).toEqual([fx().owner.id]);
   });
 

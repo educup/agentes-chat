@@ -14,6 +14,7 @@ import {
   deviceNoticeOf,
   deviceRows,
   deviceWaitEventOf,
+  deviceWaitMerged,
   deviceWaitOf,
   doctorShown,
   failedOnLocalNetwork,
@@ -679,6 +680,14 @@ describe("in the chat and the inbox", () => {
       messageId: "m",
       deviceWait: {},
     });
+  });
+
+  test("a wait card's update merges into the card shown (ADR 0283, twenty-third round)", () => {
+    const shown = { deviceWait: { state: "waiting", device: { name: "Pixel 8" }, note: "gravar" }, other: 1 };
+    expect(deviceWaitMerged(shown, { state: "stopped", endedAt: "2026-12-10T10:00:00Z" })).toEqual({
+      deviceWait: { state: "stopped", endedAt: "2026-12-10T10:00:00Z", device: { name: "Pixel 8" }, note: "gravar" },
+    });
+    expect(deviceWaitMerged({}, { state: "stopped" })).toEqual({ deviceWait: { state: "stopped" } });
   });
 
   test("a device notice's parts", () => {
