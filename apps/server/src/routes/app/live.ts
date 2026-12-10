@@ -264,7 +264,10 @@ export function liveRoutes(deps: AppDeps) {
         return c.json({ state: base64(snapshot), seq: 0, mode: "view" as const, kind: access.kind }, 200);
       }
       const { state, seq } = await docs().state(orgId, artifactId);
-      return c.json({ state: base64(state), seq, mode: access.mode, kind: access.kind }, 200);
+      // Read again after the state (ADR 0283 §13, sixteenth round, H2): a change in it was stored with its producer
+      // before the document took it, so this check sees every producer of what is served.
+      const now = await reading(c.get("user").id, orgId, artifactId);
+      return c.json({ state: base64(state), seq, mode: now.mode, kind: now.kind }, 200);
     },
   );
 

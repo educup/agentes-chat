@@ -80,6 +80,7 @@ import {
   filesAdmissible,
   reachedProducersOf,
 } from "./personal-agents/admit";
+import { heldFileIdsFor } from "./personal-agents/file-refs";
 import {
   carriedRefusal,
   carryProducers,
@@ -1276,6 +1277,11 @@ async function agentLevel(
   actor: Extract<ArtifactActor, { type: "agent" }>,
   orgId: string,
   a: Pick<ArtifactRow, "id"> & Readable,
+  /**
+   * False: the level without admitting (no absorb, no mark), for a caller that authorizes more after it (an edit, a
+   * share) and admits once all of it passed (`admitFile`, sixteenth round, R5).
+   */
+  options: { mark?: boolean } = {},
 ): Promise<AccessLevel> {
   // A personal agent's reach is authoritative (ADR 0283 §5): nothing the person behind the run reads past it. The
   // file's own restrictions below still apply.
@@ -1307,6 +1313,8 @@ async function agentLevel(
   // Held words (ADR 0283 §13): what reached runs wrote into it only for a run they fit, which absorbs them and is
   // marked by the file, for every agent, personal or shared; only once everything above allowed it (F11), so a denied
   // lookup marks nothing.
+  if (options.mark === false)
+    return (await filesAdmissible(db, orgId, actor.runId ?? null, [a.id])).has(a.id) ? level : "none";
   return (await admitFile(db, orgId, actor.runId ?? null, a.id)) ? level : "none";
 }
 
@@ -1442,10 +1450,18 @@ const outOfReach = (a: Pick<ArtifactRow, "channelId">) =>
  * what to do instead; a person a plain refusal (the apps show the file as read only).
  */
 async function writable(deps: ArtifactDeps, actor: ArtifactActor, orgId: string, id: string) {
-  const a = await readable(deps, actor, orgId, id);
   if (actor.type === "agent") {
-    if ((await agentLevel(deps.db, actor, orgId, a)) !== "edit") throw viewOnlyForAgent(a);
-  } else if (!(await personEdits(deps.db, actor.userId, orgId, a))) {
+    // The edit is authorized whole before the file marks the run (sixteenth round, R5): a refused one marks nothing.
+    const a = await loadArtifact(deps.db, orgId, id);
+    const level = a ? await agentLevel(deps.db, actor, orgId, a, { mark: false }) : "none";
+    if (!a || level === "none") throw await agentRefusal(deps.db, actor, orgId, id);
+    if (level !== "edit") throw viewOnlyForAgent(a);
+    if (!(await admitFile(deps.db, orgId, actor.runId ?? null, a.id)))
+      throw await agentRefusal(deps.db, actor, orgId, id);
+    return a;
+  }
+  const a = await readable(deps, actor, orgId, id);
+  if (!(await personEdits(deps.db, actor.userId, orgId, a))) {
     throw new ForbiddenError("You can view this file but not change it", "artifact.view_only");
   }
   return a;
@@ -2852,9 +2868,11 @@ export async function shareArtifact(
   const { db } = deps;
   const a = await loadArtifact(db, orgId, artifactId);
   if (!a) throw await agentRefusal(db, actor, orgId, artifactId);
-  // A file a held run wrote into (ADR 0283 §13) comes in, its title or a copy of its bytes, only where it fits the run,
-  // which absorbs it: a copy is then the run's own, held to that audience (its versions name the run).
-  if (!(await admitFile(db, orgId, actor.runId ?? null, a.id))) throw await agentRefusal(db, actor, orgId, artifactId);
+  // A file a held run wrote into (ADR 0283 §13) comes in, its title or a copy of its bytes, only where it fits the run.
+  // Checked here without a side effect; admitted (absorbed, marked) only once the share is authorized below (R5).
+  if (!(await filesAdmissible(db, orgId, actor.runId ?? null, [a.id])).has(a.id)) {
+    throw await agentRefusal(db, actor, orgId, artifactId);
+  }
   const [origin] = a.channelId
     ? await db
         .select({ kind: channels.kind, visibility: channels.visibility })
@@ -2885,6 +2903,13 @@ export async function shareArtifact(
       (dm !== null && (await madeForSamePerson(db, dm, a.id)) && !(await madeForAgentsOnly(db, orgId, a.id)));
     if (!allowed) throw await agentRefusal(db, actor, orgId, artifactId);
   }
+  // A copy that isn't a live file keeps no producer but its own run (R2, sixteenth round, M3): one another reached run
+  // wrote into is refused before a byte of it is read.
+  if (!openHere && !isLiveArtifactKind(a.kind)) {
+    const carried = (await reachedProducersOf(db, [a.id])).filter((id) => id !== actor.runId);
+    if (carried.length > 0) throw fileAudienceError();
+  }
+  if (!(await admitFile(db, orgId, actor.runId ?? null, a.id))) throw await agentRefusal(db, actor, orgId, artifactId);
   let shared: ArtifactView = view(a, editableKind(a.kind));
   let copied = false;
   if (!openHere) {
@@ -3722,6 +3747,21 @@ async function dropVersions(deps: ArtifactDeps, list: { version: VersionRow; org
  * version's blob and row, and a live file's document and pictures). The artifact row stays as a tombstone, so old
  * messages can still say "File removed" with its title.
  */
+/** What a held file's tombstone is called once its contents go (sixteenth round, M1). */
+export const REMOVED_FILE_TITLE = "Removed file";
+
+/**
+ * Before a file's contents go for good: one a reached personal run wrote into keeps no title nor excerpt on its
+ * tombstone (sixteenth round, M1). Once its versions and live rows are gone nothing would tie it to its producers'
+ * audience, so the words it kept leave with them; references to it read the tombstone's name.
+ */
+async function scrubHeldTombstones(db: Executor, ids: readonly string[]) {
+  const list = [...new Set(ids)];
+  if (list.length === 0) return;
+  await db.execute(sql`update artifacts set title = ${REMOVED_FILE_TITLE}, excerpt = ''
+    where id = any(${`{${list.join(",")}}`}::uuid[]) and ${fileHeldFromSql(sql.raw(`"artifacts"."id"`), null)}`);
+}
+
 export async function purgeDeletedArtifacts(deps: ArtifactDeps, now = new Date()) {
   const cutoff = new Date(now.getTime() - ARTIFACT_TRASH_DAYS * 86_400_000);
   const gone = sql`${artifacts.deletedAt} < ${cutoff.toISOString()}::timestamptz`;
@@ -3745,6 +3785,7 @@ export async function purgeDeletedArtifacts(deps: ArtifactDeps, now = new Date()
       ),
     )
     .limit(100);
+  await scrubHeldTombstones(deps.db, [...versions.map((v) => v.version.artifactId), ...live.map((f) => f.id)]);
   for (const file of live) await dropLiveContent(deps, file.orgId, file.id);
   return (await dropVersions(deps, versions)) + live.length;
 }
@@ -3773,6 +3814,7 @@ export async function purgeArtifactNow(deps: ArtifactDeps, userId: string, orgId
       .returning({ id: artifacts.id });
     if (updated.length === 0) throw new NotFoundError("Artifact not found", "artifact.not_found");
     await removeIndexedSources(tx, orgId, "file", [a.id]);
+    await scrubHeldTombstones(tx, [a.id]);
     await recordAudit(tx, {
       orgId,
       actor: { type: "person", id: userId },
@@ -3796,6 +3838,8 @@ export async function withDeletedArtifacts<T extends { meta: Record<string, unkn
   db: Database,
   orgId: string,
   list: T[],
+  /** Who reads them: a file a reached run wrote into whose audience leaves them out shows not at all (M1). */
+  viewerId: string | null = null,
 ): Promise<T[]> {
   const ids = new Set<string>();
   for (const m of list) {
@@ -3803,6 +3847,14 @@ export async function withDeletedArtifacts<T extends { meta: Record<string, unkn
     if (Array.isArray(files)) for (const f of files) if (f && typeof f.id === "string") ids.add(f.id);
   }
   if (ids.size === 0) return list;
+  const held = await heldFileIdsFor(db, [...ids], viewerId);
+  if (held.size > 0) {
+    list = list.map((m) => {
+      const files = m.meta.artifacts;
+      if (!Array.isArray(files) || !files.some((f) => held.has(f?.id))) return m;
+      return { ...m, meta: { ...m.meta, artifacts: files.filter((f) => !held.has(f?.id)) } };
+    });
+  }
   const gone = await db
     .select({ id: artifacts.id, title: artifacts.title })
     .from(artifacts)
@@ -4067,6 +4119,8 @@ export async function liveFileAccess(
   actor: ArtifactActor,
   orgId: string,
   fileId: string,
+  /** False: decided without admitting the file (`agentLevel`): the caller admits once it authorized the rest. */
+  options: { mark?: boolean } = {},
 ): Promise<LiveFileAccess | null> {
   if (!UUID.test(fileId) || !UUID.test(orgId)) return null;
   const { db } = deps;
@@ -4087,7 +4141,7 @@ export async function liveFileAccess(
     return (await personCanRead(db, actor.userId, orgId, a)) ? { artifact: a, kind, mode: "view" } : null;
   }
   if (actor.type === "agent") {
-    const level = await agentLevel(db, actor, orgId, a);
+    const level = await agentLevel(db, actor, orgId, a, options);
     return level === "none" ? null : { artifact: a, kind, mode: level };
   }
   if (!(await canRead(db, actor, orgId, a))) return null;
@@ -4105,7 +4159,9 @@ export async function requireLiveFile(
   fileId: string,
   options: { write?: boolean } = {},
 ): Promise<LiveFileAccess> {
-  const access = await liveFileAccess(deps, actor, orgId, fileId);
+  // A write is authorized whole before the file marks an agent's run (sixteenth round, R5).
+  const deferred = options.write === true && actor.type === "agent";
+  const access = await liveFileAccess(deps, actor, orgId, fileId, deferred ? { mark: false } : {});
   if (!access) {
     // Not one they read (the right refusal, an agent's with what to do), or one they read of another kind.
     const a = await readable(deps, actor, orgId, fileId);
@@ -4116,7 +4172,13 @@ export async function requireLiveFile(
     }
     throw new NotFoundError("Artifact not found", "artifact.not_found");
   }
-  if (!options.write || access.mode === "edit") return access;
+  if (!options.write) return access;
+  if (access.mode === "edit") {
+    if (deferred && !(await admitFile(deps.db, orgId, actor.runId ?? null, access.artifact.id))) {
+      throw await agentRefusal(deps.db, actor, orgId, fileId);
+    }
+    return access;
+  }
   if (actor.type === "agent") {
     throw new ForbiddenError(
       `You can read this file but not change it: ${outOfReach(access.artifact)}. Make your own with ${LIVE_TOOLS[access.kind].create} instead.`,
@@ -4209,8 +4271,13 @@ export async function writeLiveAssetBlob(
  * Copies a live file's pictures to another, keeping their ids (the copied document points at them): blobs first,
  * rows for the caller's transaction. A picture missing from storage is left out (the copy draws its placeholder).
  */
-async function copyLiveAssets(deps: ArtifactDeps, orgId: string, fromId: string, toId: string, held: boolean) {
-  const rows = await deps.db.select().from(schema.liveAssets).where(eq(schema.liveAssets.artifactId, fromId));
+async function copyLiveAssets(
+  deps: ArtifactDeps,
+  orgId: string,
+  rows: readonly (typeof schema.liveAssets.$inferSelect)[],
+  toId: string,
+  held: boolean,
+) {
   if (rows.length === 0) return [];
   const location = await blobLocationFor(deps, orgId, held);
   const total = rows.reduce((n, r) => n + r.size, 0);
@@ -4321,15 +4388,36 @@ export async function insertLiveArtifact(
   const id = Bun.randomUUIDv7();
   const state = Y.encodeStateAsUpdate(input.doc);
   const content = liveContentOf(input.doc, input.kind);
-  // What it carries or its writer reached keeps its pictures in the platform's storage too (F1).
-  const held =
-    (await reachedProducersOf(deps.db, [...(input.carryFrom ?? []), ...(input.assetsFrom ? [input.assetsFrom] : [])]))
-      .length > 0 || (await writesHeld(deps.db, orgId, actor));
-  const assets: (typeof schema.liveAssets.$inferInsert)[] = input.assetsFrom
-    ? await copyLiveAssets(deps, orgId, input.assetsFrom, id, held)
+  const sources = [...(input.carryFrom ?? []), ...(input.assetsFrom ? [input.assetsFrom] : [])];
+  // The source's pictures first, then its producers (sixteenth round, H4): every picture copied was there when its
+  // producers were read, so none of a reached run's goes out unseen.
+  const sourceAssets = input.assetsFrom
+    ? await deps.db.select().from(schema.liveAssets).where(eq(schema.liveAssets.artifactId, input.assetsFrom))
     : [];
+  const carried = await reachedProducersOf(deps.db, sources);
+  // Where it goes is checked before any byte is written (R2); `insertArtifact` checks again under the lock.
+  const sharing =
+    ((place.channelId ?? null) === (input.channelId ?? null) ? input.sharing : undefined) ??
+    (place.channelId ? CONVERSATION_ALONE : SHARED_WITH_EVERYONE);
+  const early = await carriedRefusal(deps.db, orgId, carried, {
+    channelId: place.channelId ?? null,
+    mode: sharing.mode,
+    userIds: sharing.userIds,
+    roleIds: sharing.roleIds,
+  });
+  if (early) throw early;
+  // What it carries or its writer reached keeps its pictures in the platform's storage too (F1).
+  const held = carried.length > 0 || (await writesHeld(deps.db, orgId, actor));
+  const assets: (typeof schema.liveAssets.$inferInsert)[] = await copyLiveAssets(deps, orgId, sourceAssets, id, held);
   if (input.pictures?.length) assets.push(...(await storeLivePictures(deps, actor, orgId, id, input.pictures, held)));
   const at = new Date();
+  // Nothing saved: the pictures' bytes go too, wherever they were written.
+  const dropAssets = () =>
+    Promise.all(
+      assets.map((r) =>
+        dropBlob(deps, orgId, { storageConfigId: r.storageConfigId ?? null, key: r.blobKey }).catch(() => {}),
+      ),
+    );
   const { artifact } = await insertArtifact(deps, actor, orgId, {
     ...place,
     id,
@@ -4340,7 +4428,7 @@ export async function insertLiveArtifact(
     note: input.note,
     // Placed where it was asked (an agent's run lands in its own conversation): a sharing only for that place.
     sharing: (place.channelId ?? null) === (input.channelId ?? null) ? input.sharing : undefined,
-    carryFrom: [...(input.carryFrom ?? []), ...(input.assetsFrom ? [input.assetsFrom] : [])],
+    carryFrom: sources,
     inTx: async (tx) => {
       await tx.insert(schema.liveDocs).values({
         artifactId: id,
@@ -4356,6 +4444,9 @@ export async function insertLiveArtifact(
       });
       if (assets.length > 0) await tx.insert(schema.liveAssets).values(assets);
     },
+  }).catch(async (error: unknown) => {
+    await dropAssets();
+    throw error;
   });
   return artifact;
 }

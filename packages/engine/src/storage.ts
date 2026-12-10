@@ -34,7 +34,7 @@ import { assertPublicHttpsUrl, outboundFetch, type ResolveHost } from "./net-gua
 import { heavyRead } from "./operator-paging";
 import { requirePermission } from "./organizations";
 import { enqueue } from "./outbox";
-import { fileHeldFromSql } from "./personal-agents/admit";
+import { fileHasHeldProducer, fileHeldFromSql } from "./personal-agents/admit";
 import { withoutTrailingSlashes } from "./url-text";
 
 const { storageConfigs, storageMigrations, artifacts, artifactVersions, skillFiles, voiceClips, liveAssets, liveDocs } =
@@ -788,6 +788,12 @@ export async function runMigration(deps: StorageDeps, migrationId: string, optio
       .limit(options.batch ?? 50);
     if (batch.length === 0) break;
     for (const v of batch) {
+      // Checked again where the bytes would leave (sixteenth round, H4): a file that became held since the batch was
+      // read stays in the platform's storage.
+      if (target.storageConfigId !== null && (await fileHasHeldProducer(db, v.artifactId))) {
+        cursor = v.id;
+        continue;
+      }
       try {
         const source = await resolver.forConfig(m.orgId, v.storageConfigId);
         const object = await source.get(v.blobKey);
@@ -861,7 +867,12 @@ export async function runMigration(deps: StorageDeps, migrationId: string, optio
       .where(assetsNotAt(m.orgId, m.toStorageConfigId))
       .limit(options.batch ?? 50);
     if (batch.length === 0) break;
+    let kept = 0;
     for (const asset of batch) {
+      if (target.storageConfigId !== null && (await fileHasHeldProducer(db, asset.artifactId))) {
+        kept++;
+        continue;
+      }
       try {
         const source = await resolver.forConfig(m.orgId, asset.storageConfigId);
         const object = await source.get(asset.blobKey);
@@ -885,6 +896,8 @@ export async function runMigration(deps: StorageDeps, migrationId: string, optio
       copied++;
       await db.update(storageMigrations).set({ copied, updatedAt: new Date() }).where(eq(storageMigrations.id, m.id));
     }
+    // A batch of nothing but held pictures (they keep matching): nothing more to move.
+    if (kept === batch.length) break;
   }
   await db
     .update(storageMigrations)

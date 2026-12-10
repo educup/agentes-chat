@@ -7,7 +7,7 @@ import { getChannelCached } from "../context";
 import { publishMessageCreated } from "../events";
 import type { Judge } from "../judge";
 import { insertMessage, messageView } from "../messages";
-import { admitHeldMessages, fillAdmitted, WITHHELD_TEXT } from "../personal-agents/admit";
+import { admitFile, admitHeldMessages, filesAdmissible, fillAdmitted, WITHHELD_TEXT } from "../personal-agents/admit";
 import { replyThreadOf } from "../runs";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../tools/types";
 import { untrustedBlock } from "../untrusted";
@@ -83,6 +83,8 @@ async function pinnedComments(ctx: ToolContext, file: ConversationFile): Promise
       ),
     )
     .orderBy(asc(messages.createdAt), asc(messages.id));
+  // The file's selections and markup only for a run that may read the file (sixteenth round, H3).
+  if (!(await filesAdmissible(ctx.db, ctx.orgId, ctx.runId || null, [file.id])).has(file.id)) return [];
   // Held words (ADR 0283 §13): a comment's text only where it fits this run, which keeps its audience.
   const fits = await admitHeldMessages(
     ctx.db,
@@ -104,6 +106,8 @@ async function pinnedComments(ctx: ToolContext, file: ConversationFile): Promise
       resolved: resolvedOf(r.meta) !== null,
     });
   }
+  // What it returns of the file, the run takes in (absorbed and marked), and only then.
+  if (out.length > 0) await admitFile(ctx.db, ctx.orgId, ctx.runId || null, file.id);
   return out;
 }
 

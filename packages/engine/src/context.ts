@@ -77,6 +77,7 @@ import { parkedOnBlock } from "./parked-asks";
 import { peopleHere, peoplePrompt } from "./people-here";
 import { admitAndMark, fillAdmitted, heldMessageSql, readAsRun, WITHHELD_TEXT } from "./personal-agents/admit";
 import { ownersAgentsPrompt } from "./personal-agents/consult";
+import { withAdmittedFileRefs } from "./personal-agents/file-refs";
 import { confidentialMessageIds, personalScopeOf } from "./personal-agents/reach";
 import { pluginsContext } from "./plugins/context";
 import { reachNote, reachOf } from "./reach";
@@ -1125,9 +1126,16 @@ export async function buildRunContext(
   const samePerson = agentsDm ? await forSamePerson(db, run, fullHistory, trigger.id) : null;
   // Held words (ADR 0283 §13): a message held to an audience is read with its words when it is this run's own, was
   // delivered to it, or fits everyone where it answers (`readAsRun`, which absorbs it); otherwise it is left out here.
-  const history = await readAsRun(db, run.orgId, run.id, samePerson ? samePerson.history : fullHistory, {
-    withheld: (m) => ({ ...m, body: WITHHELD_TEXT, meta: {} }),
-  });
+  // The files its messages name (attachments, what a message points at in a file, sixteenth round, H3): only those the
+  // run may read, admitted for it as they are rendered.
+  const history = await withAdmittedFileRefs(
+    db,
+    run.orgId,
+    run.id,
+    await readAsRun(db, run.orgId, run.id, samePerson ? samePerson.history : fullHistory, {
+      withheld: (m) => ({ ...m, body: WITHHELD_TEXT, meta: {} }),
+    }),
+  );
 
   // What other agents handed it for the person of this DM happened elsewhere (the agents' DM, a task), never shown here.
   const handedHere =

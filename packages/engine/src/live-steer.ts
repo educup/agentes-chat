@@ -6,6 +6,7 @@ import { confidentialThread, isConfidential, stubOf, thinksAsThread, unsealed } 
 import { attachedLine, taskNotice } from "./context";
 import { publishChannelEvent } from "./events";
 import { readAsRun } from "./personal-agents/admit";
+import { withAdmittedFileRefs } from "./personal-agents/file-refs";
 import { personalMessageSql } from "./personal-agents/manage";
 import { ACTIVE_RUN_STATUSES, BOUNDARY_IN_FLIGHT, releaseInbox, returnInFlight, stoppedToSend } from "./run-inbox";
 import { type RunRow, runColumns } from "./run-state";
@@ -197,7 +198,13 @@ export async function renderSteered(
       ? await confidentialThread(db, orgId, own.threadRootId)
       : null;
   const reads = thread !== null && thinksAsThread(thread, own?.thinksWith);
-  const rows = stored.map((m) => (!isConfidential(m.meta) ? m : reads && mine(m) ? unsealed(m) : stubOf(m)));
+  // The files they name only as the run may read them (sixteenth round, H3); for no run, no held file's.
+  const rows = await withAdmittedFileRefs(
+    db,
+    orgId,
+    options.runId ?? null,
+    stored.map((m) => (!isConfidential(m.meta) ? m : reads && mine(m) ? unsealed(m) : stubOf(m))),
+  );
   // Messages written in one transaction share its time (a report's notices): their ids keep the order.
   rows.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1));
   const sayHow =

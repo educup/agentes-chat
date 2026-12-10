@@ -52,6 +52,7 @@ import { enqueue } from "./outbox";
 import { runReadOutsideById } from "./outside";
 import { membersWhoMaySql } from "./permissions";
 import { fileHeldFromSql } from "./personal-agents/admit";
+import { heldFileIdsFor } from "./personal-agents/file-refs";
 import { fileDeliveryRefusal, fileHeldBy } from "./personal-agents/files";
 import {
   anchorReadersSql,
@@ -1739,8 +1740,45 @@ export async function listIssueActivity(db: Database, actor: IssueActor, orgId: 
       ),
     )
     .orderBy(issueActivity.createdAt, issueActivity.id);
-  return rows.map(activityView);
+  // Files a reached personal run wrote into, saved with an event when everyone fit their audience: shown, title and
+  // all, only to who still does (sixteenth round, M1), by the file at the time it is read.
+  // A file deleted since reads by its tombstone (its name now: a held one's purge keeps none, `scrubHeldTombstones`).
+  const named = rows.flatMap((r) => attachmentIdsOf(r.data));
+  const held = await heldFileIdsFor(db, named, actor.type === "person" ? actor.userId : null);
+  const gone = new Map(
+    named.length
+      ? (
+          await db
+            .select({ id: artifacts.id, title: artifacts.title })
+            .from(artifacts)
+            .where(and(inArray(artifacts.id, [...new Set(named)]), sql`${artifacts.deletedAt} is not null`))
+        ).map((g) => [g.id, g.title])
+      : [],
+  );
+  return rows
+    .map((r) =>
+      attachmentIdsOf(r.data).some((id) => held.has(id) || gone.has(id))
+        ? {
+            ...r,
+            data: {
+              ...(r.data as Record<string, unknown>),
+              attachments: ((r.data as { attachments: { id?: unknown }[] }).attachments ?? [])
+                .filter((f) => !held.has(String(f?.id)))
+                .map((f) => (gone.has(String(f?.id)) ? { ...f, title: gone.get(String(f?.id)), deleted: true } : f)),
+            },
+          }
+        : r,
+    )
+    .map(activityView);
 }
+
+/** The file ids an activity's data names (`data.attachments`). */
+const attachmentIdsOf = (data: unknown): string[] => {
+  const files = (data as { attachments?: unknown } | null)?.attachments;
+  return Array.isArray(files)
+    ? files.flatMap((f) => (typeof (f as { id?: unknown })?.id === "string" ? [(f as { id: string }).id] : []))
+    : [];
+};
 
 /**
  * Files attached from a box (new issue, comment): at most 10, in the org, not in the trash and uploaded by

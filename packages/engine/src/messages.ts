@@ -2750,7 +2750,11 @@ async function withReceipts(
     };
   });
   const visible = await hidePersonalActionChecks(db, orgId, views);
-  return withGoneQuotes(db, orgId, await withDeletedArtifacts(db, orgId, await withWikiLinks(db, orgId, visible)));
+  return withGoneQuotes(
+    db,
+    orgId,
+    await withDeletedArtifacts(db, orgId, await withWikiLinks(db, orgId, visible), viewerId),
+  );
 }
 
 /** A quote of a message deleted since keeps only that: the words saved with it go when the original does. */

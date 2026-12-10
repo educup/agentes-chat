@@ -1,4 +1,5 @@
 import { type Executor, schema, sql } from "@agenteschat/db";
+import { fileHeldFromSql } from "./personal-agents/admit";
 
 export interface AuditEntry {
   orgId: string;
@@ -52,11 +53,18 @@ export async function recordAudit(db: Executor, entry: AuditEntry) {
     held: true,
   };
   const own = JSON.stringify(details);
-  const shown = runId
+  const byRun = runId
     ? sql`case when exists (select 1 from agent_runs known_run where known_run.id = ${runId}::uuid
           and known_run.org_id = ${entry.orgId}::uuid and known_run.personal_audience is null)
           then ${own}::jsonb else ${JSON.stringify(kept)}::jsonb end`
     : sql`${own}::jsonb`;
+  // A file a reached personal run wrote into (ADR 0283 §13, sixteenth round, M2): whoever acts on it (renames, trashes,
+  // restores, purges, shares), its row keeps no title, name or size, decided in the statement that writes it.
+  const shown =
+    entry.target.type === "artifact" && entry.target.id && UUID.test(entry.target.id)
+      ? sql`case when ${fileHeldFromSql(sql`${entry.target.id}::uuid`, null)} then ${JSON.stringify(kept)}::jsonb
+          else ${byRun} end`
+      : byRun;
   // A personal agent's routine (ADR 0283): its rows are its owner's alone, by the agent it belongs to as the row is
   // written (and any it named: `agentId`, `agentIds`), whatever agent it moves to later.
   const routineOwned =
