@@ -211,7 +211,9 @@ async function mailStillWatched(
 }
 
 /** The grant a native connector's event needs of the routine's agent, by event type (ADR 0170 §5). */
-const NATIVE_EVENT_SCOPES: Record<string, string> = { "telegram.message": "telegram:messages.read" };
+const NATIVE_EVENT_SCOPES: Record<string, { scope: string; verb: string }> = {
+  "telegram.message": { scope: "telegram:messages.read", verb: "read_messages" },
+};
 
 /**
  * A native connector's event (a Telegram message to a bot), as webhook calls are read (ADR 0283 §13, thirty-fifth
@@ -226,10 +228,27 @@ async function nativeEventAudience(
   personal: boolean,
   event: Record<string, unknown>,
   connectionId: string,
-  scope: string,
+  scope: { scope: string; verb: string },
 ): Promise<string[] | "workspace" | null> {
-  const { hasScope } = await import("../tools/scopes");
-  if (!(await hasScope(db as never, orgId, routine.agentId, connectionId, scope))) return null;
+  // The agent's effective access to the connection's reading tool (thirty-seventh round, M6): its `connector:*`
+  // default, a tool's own allow or denial, and the scope, as the gateway decides a call.
+  const [connection] = await db
+    .select({
+      toolPrefix: schema.connectorConnections.toolPrefix,
+      connector: schema.connectorConnections.connector,
+      label: schema.connectorConnections.label,
+    })
+    .from(schema.connectorConnections)
+    .where(and(eq(schema.connectorConnections.orgId, orgId), eq(schema.connectorConnections.id, connectionId)));
+  if (!connection) return null;
+  const { grantedScopeKeys, isAllowed, toolAccess } = await import("../tools/scopes");
+  const { exposedToolName } = await import("../connectors/mcp");
+  const { toolPrefixOfConnection } = await import("../connectors/connections");
+  const granted = await grantedScopeKeys(db, orgId, routine.agentId);
+  // Named as the native tool is (`connectors/native`), so a tool's own allow or denial counts.
+  const prefix = toolPrefixOfConnection(connection).replace(/-/g, "_");
+  const tool = { name: exposedToolName(prefix, scope.verb), scope: scope.scope, connectionId };
+  if (!isAllowed(toolAccess(granted, tool))) return null;
   const live = await sourceAudience(db, orgId, routine, personal, { kind: "connection", id: connectionId });
   if (!live) return null;
   const stored = (event.source as { audience?: unknown } | undefined)?.audience;

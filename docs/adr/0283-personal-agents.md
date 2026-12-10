@@ -1092,3 +1092,12 @@ The core review found no leak again; these remove the last over-marking it found
 - **A held choice's written answer.** A reply's "Other" text is read from its held words, for a viewer it was checked for.
 - **Decided before reading (R15).** A personal agent's reply or forward asks the mailbox whether it sends exactly before reading the original, and the day's send limit is checked before any read, so neither refusal marks the run.
 - **IMAP parts.** Base64 is decoded into one bounded output, refused as soon as it passes the limit. Identity encodings get the limit itself as their budget. An answer that ends before what was asked is the whole part, whatever size BODYSTRUCTURE gives (some servers give it only roughly); the partial-origin check stays. Expiry reports a hand-over it couldn't end, and the server logs it.
+
+### Phase 2 review fixes, thirty-seventh round: memory, mail and events
+
+Only findings introduced by this PR (pre-existing ones go to the upstream security PR).
+
+- **Only an exact catalog id is a known model (H4).** `isKnownModelName` exempts the catalog id itself, Claude Code's fixed aliases and "Automático"; a dated build (`…-20261210`) or a bracketed variant the catalog maps to a known id is words, gated as a name is.
+- **A native event by the agent's effective access (M6).** The event gate asks what a call of the connection's reading tool would get (`toolAccess`: its `connector:*` default, a tool's own allow or denial, the scope), not for a literal scope row: a healthy team bot delivers its messages, a denied reading tool none.
+- **No email routine without its watch (M7).** The watch's folder is checked against the agent's mailbox policy (`checkWatchFolder`) before a routine is created or its trigger or agent changed, and again as the watch is written.
+- **A free-text reason is rechecked (M8).** `proposalStands` counts a reason the server didn't write as words, whatever the row changes (a budget, any ordinary setting): checked again where it is listed, heard of and decided.

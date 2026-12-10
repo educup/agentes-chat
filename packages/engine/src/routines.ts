@@ -67,6 +67,7 @@ import {
 import { releaseRoutineEmails } from "./mail/inbound";
 import {
   checkWatchable,
+  checkWatchFolder,
   type MailFilter,
   type MailWatchRow,
   normalizeMailFilter,
@@ -1597,7 +1598,11 @@ export async function createRoutine(
   const trigger = await resolveTrigger(deps, actorId, orgId, input.trigger);
   checkFrequency(trigger, input.target);
   if (!input.paused && startsRuns(trigger.triggerType, input.target)) await checkRoutineCap(db, orgId, agent.id);
-  if (input.trigger.type === "email") await checkWatchable(db, orgId, agent.id, input.trigger.accountId, actorId);
+  if (input.trigger.type === "email") {
+    await checkWatchable(db, orgId, agent.id, input.trigger.accountId, actorId);
+    // Its folder too, before the routine is written (thirty-seventh round, M7): never a routine without its watch.
+    await checkWatchFolder(db, orgId, agent.id, input.trigger.accountId, emailWatch(input.trigger).folder);
+  }
   if (input.trigger.type === "connector") await checkConnectorTrigger(db, orgId, agent.id, input.trigger, actorId);
   if (trigger.eventFilter && isGitHubPrEvent(trigger.event))
     await checkGitHubFilter(db, orgId, agent.id, githubFilterOf(trigger.eventFilter));
@@ -1994,6 +1999,8 @@ export async function updateRoutine(
         : null;
   if (mailTrigger && (patch.trigger?.type === "email" || set.agentId)) {
     await checkWatchable(db, orgId, agentId, mailTrigger.accountId, current.createdByUserId);
+    // Its folder too, before the change is written (thirty-seventh round, M7).
+    await checkWatchFolder(db, orgId, agentId, mailTrigger.accountId, mailTrigger.folder);
   }
   // A connector routine's agent must be able to read the connection it waits on (ADR 0130).
   const hadConnector = await connectorOf(db, current.id);
