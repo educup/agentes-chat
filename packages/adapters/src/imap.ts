@@ -134,6 +134,33 @@ function tlsOptions(host: string): ConnectionOptions {
   return { rejectUnauthorized: true, servername: host, minVersion: "TLSv1.2" };
 }
 
+/**
+ * One part of a message, never more than `maxBytes` (twenty-ninth round): imapflow stops a download at the size it is
+ * given without saying so, so one byte past it is asked for, and a part that has it is refused, never cut short.
+ */
+export async function downloadCapped(
+  client: Pick<ImapFlow, "download">,
+  uid: number,
+  part: string,
+  maxBytes: number,
+): Promise<{ data: Uint8Array; contentType?: string } | null> {
+  const result = await client.download(String(uid), part, { uid: true, maxBytes: maxBytes + 1 });
+  if (!("content" in result) || !result.content) return null;
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of result.content) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    size += buf.length;
+    if (size > maxBytes) throw new MailError("Attachment is too large", false);
+    chunks.push(buf);
+  }
+  const meta = result.meta;
+  const contentType = meta?.contentType
+    ? `${meta.contentType}${meta.charset && meta.contentType.startsWith("text/") ? `; charset=${meta.charset}` : ""}`
+    : undefined;
+  return { data: Buffer.concat(chunks), ...(contentType ? { contentType } : {}) };
+}
+
 /** Real IMAP session over imapflow. */
 export async function connectImapFlow(config: ImapConnectConfig): Promise<ImapSession> {
   const startTls = config.port === 143;
@@ -212,23 +239,7 @@ export async function connectImapFlow(config: ImapConnectConfig): Promise<ImapSe
       const row = await client.fetchOne(String(uid), { uid: true, source: true }, { uid: true });
       return row ? (row.source ?? null) : null;
     },
-    async download(uid, part, maxBytes) {
-      const result = await client.download(String(uid), part, { uid: true, maxBytes });
-      if (!("content" in result) || !result.content) return null;
-      const chunks: Buffer[] = [];
-      let size = 0;
-      for await (const chunk of result.content) {
-        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-        size += buf.length;
-        if (size > maxBytes) throw new MailError("Attachment is too large", false);
-        chunks.push(buf);
-      }
-      const meta = result.meta;
-      const contentType = meta?.contentType
-        ? `${meta.contentType}${meta.charset && meta.contentType.startsWith("text/") ? `; charset=${meta.charset}` : ""}`
-        : undefined;
-      return { data: Buffer.concat(chunks), ...(contentType ? { contentType } : {}) };
-    },
+    download: (uid, part, maxBytes) => downloadCapped(client, uid, part, maxBytes),
     async append(path, raw, flags) {
       const result = await client.append(path, Buffer.from(raw), flags);
       if (!result) throw new MailError(`Could not save the message in ${path}`, false);

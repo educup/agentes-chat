@@ -16,6 +16,19 @@ export async function ownerAloneHolds(
   if (!ctx.runId || !ctx.channelId) return false;
   const kept = await storedAudience(db, ctx.orgId, ctx.runId);
   if (kept?.length !== 1 || kept[0] !== owner) return false;
+  return ownerDmAlone(db, ctx, owner);
+}
+
+/**
+ * Where `ownerAloneHolds` lets a run go, whatever it holds yet (twenty-ninth round): the agent is `owner`'s personal
+ * agent and it answers in their DM with it, which only they read. A call judged before it takes anything in (R5).
+ */
+export async function ownerDmAlone(
+  db: Executor,
+  ctx: { orgId: string; agentId: string; channelId?: string | null },
+  owner: string,
+): Promise<boolean> {
+  if (!ctx.channelId) return false;
   const [agent] = rowsOf<{ scope: string; owner: string | null }>(
     await db.execute(sql`select scope, owner_user_id as owner from agents
       where org_id = ${ctx.orgId}::uuid and id = ${ctx.agentId}::uuid`),

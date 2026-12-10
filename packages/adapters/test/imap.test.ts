@@ -5,6 +5,7 @@ import {
   createImapConnectionTester,
   createImapMailConnector,
   createImapPoller,
+  downloadCapped,
   type ImapMailbox,
   type ImapMailboxStatus,
   type ImapMessageMeta,
@@ -1072,5 +1073,30 @@ describe("IMAP connection tester", () => {
       connectImap: () => new Promise(() => {}),
     });
     expect(await tester.test(account())).toEqual({ ok: false, error: "imap_unreachable" });
+  });
+});
+
+describe("an attachment's download (twenty-ninth round)", () => {
+  /** imapflow's download: it stops at `maxBytes` without saying so. */
+  const client = (bytes: number) => ({
+    download: async (_range: string, _part: string, options: { maxBytes?: number }) => {
+      const data = Buffer.alloc(Math.min(bytes, options.maxBytes ?? bytes), 1);
+      return {
+        meta: { contentType: "application/pdf" },
+        content: (async function* () {
+          yield data;
+        })(),
+      };
+    },
+  });
+
+  test("one larger than the limit is refused, never cut short", async () => {
+    await expect(downloadCapped(client(11) as never, 1, "2", 10)).rejects.toThrow("Attachment is too large");
+  });
+
+  test("one exactly at the limit comes whole", async () => {
+    const got = await downloadCapped(client(10) as never, 1, "2", 10);
+    expect(got?.data.byteLength).toBe(10);
+    expect(got?.contentType).toBe("application/pdf");
   });
 });
