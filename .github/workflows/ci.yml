@@ -185,6 +185,9 @@ jobs:
       - name: Boundaries and fork workflow tests
         if: success() || failure()
         run: bun test scripts/check-boundaries.test.ts scripts/fork-workflows.test.ts
+      - name: EducUp release validation tests
+        if: success() || failure()
+        run: python3 -B .github/scripts/test_verify_educup_release.py
       - name: Geometry check's own test
         if: success() || failure()
         run: bun test scripts/geometry/check.test.ts

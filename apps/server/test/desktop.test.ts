@@ -78,6 +78,66 @@ test("without a token the desktop endpoints answer 404", async () => {
   expect(github.calls).toEqual([]);
 });
 
+test("the download portal serves the fork workflow's installers from the configured repository", async () => {
+  const repo = "example/educup-builds";
+  const tag = "educup-v1.2.3";
+  const dmg = "EducUp-Chat-macos-universal-0.9.10.dmg";
+  const exe = "EducUp-Chat-windows-x64-0.9.10-setup.exe";
+  const deb = "EducUp-Chat-linux-amd64-0.9.10.deb";
+  const image = "EducUp-Chat-linux-amd64-0.9.10.AppImage";
+  const assets = [dmg, "EducUp-Chat-macos-universal-0.9.10.zip", exe, deb, image].flatMap((file) =>
+    [file, `${file}.sha256`].map((name) => ({
+      name,
+      url: `https://api.github.com/repos/${repo}/releases/assets/${name}`,
+    })),
+  );
+  const github = fakeGithub([
+    { tag_name: "educup-v9.9.9-rc.1", prerelease: true, assets },
+    { tag_name: "educup-v9.9.8", draft: true, assets },
+    { tag_name: "educup-v9.9.7", assets: assets.filter((a) => !a.name.endsWith(".sha256")) },
+    release("9.9.6"),
+    { tag_name: tag, published_at: "2026-12-09T12:00:00Z", assets },
+  ]);
+  t = await createTestServer({
+    env: { DESKTOP_RELEASES_REPO: repo, DESKTOP_RELEASES_TOKEN: "ghp_test", PUBLIC_URL: "https://chat.example" },
+    desktopFetch: github.fetch,
+  });
+
+  const link = (file: string) => `https://chat.example/api/desktop/download/${tag}/${file}`;
+  for (const [target, arch, file] of [
+    ["darwin", "arm64", dmg],
+    ["darwin", "x64", dmg],
+    ["windows", "x64", exe],
+    ["linux", "x64", deb],
+  ] as const) {
+    const query = `target=${target}&arch=${arch}`;
+    const latest = await server().app.request(`/api/desktop/latest?${query}`);
+    expect(latest.status).toBe(200);
+    expect(await latest.json()).toEqual({
+      version: "0.9.10",
+      url: link(file),
+      sha256: SUM,
+      notes: "",
+      publishedAt: "2026-12-09T12:00:00Z",
+      ...(target === "linux" ? { appImage: { url: link(image), sha256: SUM } } : {}),
+    });
+    expect((await server().app.request(`/api/desktop/update?${query}&bundle=appimage`)).status).toBe(204);
+  }
+
+  expect((await server().app.request("/api/desktop/latest?target=linux&arch=arm64")).status).toBe(404);
+  for (const file of [dmg, exe, deb, image]) {
+    const download = await server().app.request(link(file));
+    expect(download.status).toBe(302);
+    expect(download.headers.get("location")).toBe(`https://signed.example/${file}`);
+  }
+  expect(
+    github.calls.filter((call) => call.url.includes("/releases?per_page=") || call.url.includes("/releases/tags/")),
+  ).toEqual([
+    { url: `https://api.github.com/repos/${repo}/releases?per_page=30`, auth: "Bearer ghp_test" },
+    { url: `https://api.github.com/repos/${repo}/releases/tags/${tag}`, auth: "Bearer ghp_test" },
+  ]);
+});
+
 test("latest: the newest desktop-v* release with its dmg and checksum, cached, open to the web view", async () => {
   const github = fakeGithub([
     { tag_name: "v9.9.9", assets: [] },

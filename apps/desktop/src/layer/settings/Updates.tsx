@@ -6,6 +6,7 @@ import { Button, MenuItem, MoreMenu, Section, SettingRow, Switch } from "@agente
 import { type ReactNode, useEffect, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useHost } from "../../app";
+import { EDUCUP_RELEASES } from "../../control/distribution";
 import { AUTO_UPDATE_PREF, autoUpdateOn, noteLines } from "../../control/version";
 import { readPref, type UpdateCheck, useAppInfo, useLocalServer } from "../../hooks";
 import { hintFor } from "../../ui/settings";
@@ -21,6 +22,7 @@ import { writeAutoUpdate } from "./fixes";
  */
 export function Updates({ update }: { update: UpdateCheck }) {
   const { t } = useTranslation();
+  if (EDUCUP_RELEASES) return <ManualUpdates releaseUrl={EDUCUP_RELEASES} version={update.version} />;
   if (FORK_PRIVACY) {
     return (
       <div className="dk-group" data-focus="updates">
@@ -31,6 +33,22 @@ export function Updates({ update }: { update: UpdateCheck }) {
     );
   }
   return <UpdateControls update={update} />;
+}
+
+function ManualUpdates({ releaseUrl, version }: { releaseUrl: string; version: string | null }) {
+  const { t } = useTranslation();
+  const host = useHost();
+  return (
+    <div className="dk-group" data-focus="updates">
+      <Section title={t("desktop.prefs.updates.title")}>
+        <SettingRow title={t("desktop.settings.app.version", { version: version ?? "…" })}>
+          <Button size="sm" icon="download" onClick={() => void host.openExternal(releaseUrl).catch(() => {})}>
+            {t("desktop.prefs.updates.checkNow")}
+          </Button>
+        </SettingRow>
+      </Section>
+    </div>
+  );
 }
 
 export function UpdateControls({ update }: { update: UpdateCheck }) {

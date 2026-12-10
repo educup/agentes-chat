@@ -12,7 +12,7 @@ name: iOS build
 # Runs only by hand (Actions → Run workflow). See apps/mobile/README.md, "iOS on GitHub Actions".
 #
 # Secrets (repository settings, never in the repo):
-#   APPLE_TEAM_ID: the Apple Developer team that owns chat.agentes.app
+#   APPLE_TEAM_ID: the Apple Developer team that owns the bundle identifier from Expo config
 #   ASC_API_KEY_ID, ASC_API_ISSUER_ID, ASC_API_KEY_P8: an App Store Connect API key (its id, the issuer id and the
 #     .p8 file's text) with the Admin role, which automatic signing needs
 #   IOS_DEV_CERT_P12, IOS_DEV_CERT_PASSWORD: the development certificate with its private key (a .p12, base64) and

@@ -187,6 +187,54 @@ describe("web app serving", () => {
     }
   });
 
+  test("serves EducUp mobile associations from deployment env ahead of the web app", async () => {
+    const uploadFingerprint = Array(32).fill("ab").join(":");
+    const playFingerprint = Array(32).fill("cd").join(":");
+    const t = await createTestServer({
+      env: {
+        PUBLIC_URL: "https://chat.educup.io",
+        APPLE_TEAM_ID: "ABCDE12345",
+        APPLE_APP_BUNDLE_ID: "io.educup.chat",
+        ANDROID_APP_PACKAGE: "io.educup.chat",
+        ANDROID_APP_CERT_SHA256: `${uploadFingerprint},${playFingerprint}`,
+      },
+    });
+    try {
+      const { db, auth, config, adapters } = t;
+      const full = createApp({
+        edition: "selfhost",
+        version: "test",
+        modules: [],
+        pingDatabase: async () => {},
+        services: { db, auth, config, adapters },
+        webDir: dir,
+      });
+      for (const path of ["/.well-known/apple-app-site-association", "/apple-app-site-association"]) {
+        const apple = await full.request(path);
+        expect(apple.status).toBe(200);
+        expect(apple.headers.get("content-type")).toStartWith("application/json");
+        expect(await apple.json()).toMatchObject({
+          applinks: { details: [{ appIDs: ["ABCDE12345.io.educup.chat"] }] },
+        });
+      }
+      const android = await full.request("/.well-known/assetlinks.json");
+      expect(android.status).toBe(200);
+      expect(android.headers.get("content-type")).toStartWith("application/json");
+      expect(await android.json()).toEqual([
+        {
+          relation: ["delegate_permission/common.handle_all_urls"],
+          target: {
+            namespace: "android_app",
+            package_name: "io.educup.chat",
+            sha256_cert_fingerprints: [uploadFingerprint.toUpperCase(), playFingerprint.toUpperCase()],
+          },
+        },
+      ]);
+    } finally {
+      await t.close();
+    }
+  });
+
   test("unknown API routes stay JSON 404s", async () => {
     const res = await app.request("/api/app/nothing-here");
     expect(res.status).toBe(404);

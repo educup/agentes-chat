@@ -45,6 +45,9 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     );
   }
   const config = result.data;
+  if (config.PUSH_SENDER === "relay" && !config.PUSH_RELAY_URL) {
+    throw new ConfigError(["PUSH_SENDER=relay needs PUSH_RELAY_URL"]);
+  }
   if (config.HOST_COMPUTER_TOKEN && config.ALLOW_SIGNUP) {
     throw new ConfigError([
       "HOST_COMPUTER_TOKEN can't be set with ALLOW_SIGNUP=true: this server's computer runs agents on the machine itself, so people join only by invitation",

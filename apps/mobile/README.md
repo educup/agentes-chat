@@ -85,9 +85,8 @@ run's artifact (`watch-screens-<run>`).
 
 1. One time, on expo.dev: create an access token (Account settings → Access tokens). Set the app's EAS project ID with
    `EAS_PROJECT_ID`.
-2. In GitHub → Settings → Secrets and variables → Actions: secret `EXPO_TOKEN` = the access token.
-3. Run the workflow **Mobile build (EAS)** (Actions → Run workflow), profile `preview`, platform `all`.
-   Builds run only by hand, so the EAS quota is spent on purpose. The button appears once this workflow is on `main`.
+2. Set `EXPO_TOKEN` to the access token in the environment where you run EAS.
+3. From `apps/mobile`, run `bun run eas:build --profile preview --platform all`. The script disables EAS analytics and Expo telemetry before invoking the CLI.
 4. Open the build on expo.dev from the phone:
    - Android: the `preview` profile makes an APK; install it from the link.
    - iOS: `preview` is an internal (ad hoc) build. Register the iPhone once on expo.dev
@@ -102,13 +101,14 @@ on expo.dev (EAS environment variables) for EAS:
 
 | Variable | What | Default |
 | --- | --- | --- |
-| `EXPO_PUBLIC_API_URL` | The default server. **Must be the server's `PUBLIC_URL` host** (see below). | `https://app.agentes.chat` |
-| `EAS_PROJECT_ID` | EAS project, for those who build with EAS. | ours (`8514d5b3-…`) |
+| `EXPO_PUBLIC_API_URL` | The default server. **Must be the server's `PUBLIC_URL` host** (see below). | `https://chat.educup.io` |
+| `EAS_PROJECT_ID` | EAS project, for those who build with EAS. | Set explicitly for EAS |
 | `GOOGLE_SERVICES_JSON` | Path to Firebase's `google-services.json` (the Android workflow writes it from a secret): push on Android (FCM). | none |
 | `ANDROID_VERSION_CODE` | The build's version code (the Android workflow's run). | from the config |
 | `APPLE_TEAM_ID` | The Apple team that signs the iOS app and its share extension (the iOS workflow's secret). | none |
 | `IOS_BUILD_NUMBER` | The build's number on iOS (the iOS workflow's run). | from the config |
 | `APP_VARIANT` | `development` / `preview` / `production`: name and bundle id suffix, so all three install side by side. | `production` |
+| `APP_ID` | Bundle id (iOS) and package (Android), for a build signed under another Apple team or Play account. The share extension, the widget and the app group follow it; the server lists it in `APPLE_APP_BUNDLE_ID`, `ANDROID_APP_PACKAGE` and `APNS_APP_IDS`. | `io.educup.chat` |
 
 Why the API URL must equal the public URL: React Native's WebSocket adds an `Origin` derived from the URL
 (`wss://host` → `https://host`). The server accepts a request without `Origin` that carries

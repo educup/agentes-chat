@@ -816,14 +816,16 @@ jobs:
         run: |
           sudo apt-get install -y -qq xvfb imagemagick dbus
           APPIMAGE="$PWD/out/agentes_${VERSION}_${{ matrix.pkg }}.AppImage"
+          identifier=$(jq -ser 'add.identifier' apps/desktop/src-tauri/tauri.conf.json \
+            apps/desktop/src-tauri/tauri.linux.conf.json apps/desktop/src-tauri/tauri.native.conf.json)
           mkdir -p look
           look() {
             local name=$1 home
             home=$(mktemp -d)
             if [ "$name" = cloud ]; then
-              mkdir -p "$home/.config/chat.agentes.desktop"
+              mkdir -p "$home/.config/$identifier"
               echo '{"current":"https://app.agentes.chat","servers":["https://app.agentes.chat"]}' \
-                > "$home/.config/chat.agentes.desktop/servers.json"
+                > "$home/.config/$identifier/servers.json"
             fi
             # Its own folders, whatever the runner sets for XDG.
             HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_DATA_HOME="$home/.local/share" XDG_CACHE_HOME="$home/.cache" \

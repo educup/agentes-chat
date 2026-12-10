@@ -29,7 +29,6 @@ import { type Manifest, pngSize, type Shot } from "./capture";
 import { compare } from "./compare";
 import { contentBox, decode } from "./png";
 
-export const PACKAGE = "chat.agentes.app.preview";
 /** 390 x 844 points at 2x, as the web's phone pictures. */
 export const DISPLAY = { width: 780, height: 1688, density: 320 };
 const SETTLE_MS = 20_000;
@@ -204,6 +203,9 @@ if (import.meta.main) {
   });
   if (!values.apk || !values.out)
     throw new Error("Usage: phone.ts --apk <file> --out <dir> [--base-dir <dir>] [--only <glob>] [--plain]");
+  process.env.APP_VARIANT ??= "preview";
+  const { androidPackage } = await import("../android-package");
+  const packageName = androidPackage();
   const out = values.out;
   const started = Date.now();
   mkdirSync(join(out, "pictures"), { recursive: true });
@@ -255,14 +257,14 @@ if (import.meta.main) {
   const later: string[] = [];
 
   if (values.plain) {
-    shell(`am force-stop ${PACKAGE}`);
-    shell(`pm clear ${PACKAGE}`);
-    shell(`pm grant ${PACKAGE} android.permission.POST_NOTIFICATIONS`);
+    shell(`am force-stop ${packageName}`);
+    shell(`pm clear ${packageName}`);
+    shell(`pm grant ${packageName} android.permission.POST_NOTIFICATIONS`);
     const shots: Record<string, Shot> = {};
     for (const mode of modes) {
       shell(`cmd uimode night ${mode.theme === "dark" ? "yes" : "no"}`);
-      shell(`am force-stop ${PACKAGE}`);
-      shell(`am start -W -n ${PACKAGE}/.MainActivity`);
+      shell(`am force-stop ${packageName}`);
+      shell(`am start -W -n ${packageName}/.MainActivity`);
       await sleep(20_000);
       const taken = await take();
       shots[mode.id] = taken ? keep(taken.png) : { unstable: true };
@@ -286,11 +288,11 @@ if (import.meta.main) {
       const at = Date.now();
       shell("logcat -c");
       if (cold) {
-        shell(`am force-stop ${PACKAGE}`);
-        shell(`pm clear ${PACKAGE}`);
-        shell(`pm grant ${PACKAGE} android.permission.POST_NOTIFICATIONS`);
+        shell(`am force-stop ${packageName}`);
+        shell(`pm clear ${packageName}`);
+        shell(`pm grant ${packageName} android.permission.POST_NOTIFICATIONS`);
       }
-      shell(`am start -W -a android.intent.action.VIEW -d '${linkOf(shot, shot.id)}' ${PACKAGE}`);
+      shell(`am start -W -a android.intent.action.VIEW -d '${linkOf(shot, shot.id)}' ${packageName}`);
       const limit = (cold ? FIRST_SETTLE_MS : SETTLE_MS) + 10_000;
       let ended: Line | null = null;
       let firstError: string | null = null;
@@ -302,9 +304,9 @@ if (import.meta.main) {
           if (parsed.kind === "error" && parsed.key === key) firstError ??= parsed.text;
           if ((parsed.kind === "settled" || parsed.kind === "stuck") && parsed.key === key) ended = parsed;
         }
-        if (!ended && !shell(`pidof ${PACKAGE}`)) {
+        if (!ended && !shell(`pidof ${packageName}`)) {
           await sleep(500);
-          if (!shell(`pidof ${PACKAGE}`)) break;
+          if (!shell(`pidof ${packageName}`)) break;
         }
       }
       for (const line of appLines()) {
@@ -330,7 +332,7 @@ if (import.meta.main) {
           ? `${ended.errors} errors: ${firstError ?? "see log.txt"}`
           : ended?.kind === "stuck"
             ? `stuck: ${ended.text}`
-            : shell(`pidof ${PACKAGE}`)
+            : shell(`pidof ${packageName}`)
               ? `did not settle in ${Math.round(limit / 1000)} s`
               : "the app closed";
       const shotPng = keep(picture());
@@ -364,9 +366,9 @@ if (import.meta.main) {
     // bar's inset: it is opened once, unpictured.
     const warmUp = shots[0];
     if (warmUp) {
-      shell(`am start -W -a android.intent.action.VIEW -d '${linkOf(warmUp, warmUp.id)}' ${PACKAGE}`);
+      shell(`am start -W -a android.intent.action.VIEW -d '${linkOf(warmUp, warmUp.id)}' ${packageName}`);
       await sleep(15_000);
-      shell(`am force-stop ${PACKAGE}`);
+      shell(`am force-stop ${packageName}`);
     }
     for (const mode of modes) await walk(shots, mode, byId, false);
     if (life.dead >= DEAD_AFTER)
