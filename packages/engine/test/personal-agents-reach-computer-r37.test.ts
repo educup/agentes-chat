@@ -1,0 +1,173 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { eq, schema } from "@agenteschat/db";
+import {
+  addChannelMember,
+  createChannel,
+  createFileArtifact,
+  insertMessage,
+  openPersonAgentDm,
+  type ToolContext,
+} from "../src";
+import { closePoll, createBlockToolSource, START_POLL_TOOL } from "../src/blocks";
+import { clearCaches } from "../src/cache";
+import { channelActivityForViewers } from "../src/personal-agents/activity";
+import { absorb } from "../src/personal-agents/provenance";
+import { heldReached } from "../src/personal-agents/reach";
+import { addMember, type Fixture, makePersonal, setup } from "./fixtures";
+import { giveMail, imapAccount, type MailFixture, mailSetup } from "./mail-fixtures";
+
+/*
+ * ADR 0283 §13, thirty-seventh round, computers and mail: a choice's written answer goes live only to who reads its
+ * answer; a held poll's result reaches its agent after someone joined, in its owner's DM with it; a poll whose run is
+ * gone closes; a forward to someone the agent may not email is refused before the original is read (R15).
+ */
+
+let f: Fixture | undefined;
+let m: MailFixture | undefined;
+afterEach(async () => {
+  await f?.close();
+  await m?.f.close();
+  f = undefined;
+  m = undefined;
+});
+const fx = () => {
+  const out = f ?? m?.f;
+  if (!out) throw new Error("no fixture");
+  return out;
+};
+
+async function runIn(channelId: string) {
+  const trigger = await insertMessage(fx().db, {
+    orgId: fx().org.id,
+    channelId,
+    author: { type: "person", userId: fx().owner.id },
+    body: "oi",
+  });
+  const [run] = await fx()
+    .db.insert(schema.agentRuns)
+    .values({
+      orgId: fx().org.id,
+      agentId: fx().agent.id,
+      channelId,
+      threadRootId: trigger.id,
+      triggerMessageId: trigger.id,
+      trigger: "mention",
+      hop: 1,
+      status: "running",
+    })
+    .returning();
+  if (!run) throw new Error("no run");
+  const ctx: ToolContext = {
+    db: fx().db,
+    orgId: fx().org.id,
+    agentId: fx().agent.id,
+    runId: run.id,
+    channelId,
+    threadRootId: trigger.id,
+    triggerMessageId: trigger.id,
+  };
+  return ctx;
+}
+
+async function personal() {
+  f = await setup();
+  await makePersonal(fx().db, fx().agent.id, fx().owner.id);
+  clearCaches();
+}
+
+describe("thirty-seventh round: a choice's written answer, live (M1)", () => {
+  test("goes only to who reads both the card and its answer", async () => {
+    await personal();
+    const bob = await addMember(fx().db, fx().org.id, "member", "bob");
+    const notes = await createChannel(fx().db, fx().owner.id, fx().org.id, { name: "notas", visibility: "private" });
+    await addChannelMember(fx().db, fx().owner.id, fx().org.id, notes.id, { userId: bob.id });
+    const ctx = await runIn(notes.id);
+    await absorb(fx().db, fx().org.id, ctx.runId, { audience: [fx().owner.id, bob.id], reached: true });
+    // The card: held to the owner and Bob.
+    const card = await createFileArtifact(fx().artifactDeps, { type: "person", userId: fx().owner.id }, fx().org.id, {
+      title: "Quando?",
+      name: "quando.json",
+      bytes: new TextEncoder().encode("{}"),
+    });
+    await fx()
+      .db.update(schema.artifactVersions)
+      .set({ runId: ctx.runId })
+      .where(eq(schema.artifactVersions.artifactId, card.id));
+    // Its answer: held to the owner alone (their DM with the agent).
+    const dm = await openPersonAgentDm(fx().db, fx().org.id, fx().owner.id, fx().agent.id);
+    const answer = await insertMessage(fx().db, {
+      orgId: fx().org.id,
+      channelId: dm.id,
+      author: { type: "person", userId: fx().owner.id },
+      body: "Outra: Quinta-4210",
+      audience: [fx().owner.id],
+      meta: { choiceReply: { id: card.id, others: ["Quinta-4210"] } },
+    });
+    const project = await channelActivityForViewers(fx().db, fx().org.id, {
+      type: "choices.updated",
+      channelId: notes.id,
+      choices: {
+        id: card.id,
+        answer: { userId: fx().owner.id, picks: [2], messageId: answer.id, at: "", others: ["Quinta-4210"] },
+      },
+    } as never);
+    expect(project(bob.id)).toBeNull();
+    expect(project(fx().owner.id)).not.toBeNull();
+  });
+});
+
+async function heldPoll() {
+  await personal();
+  const notes = await createChannel(fx().db, fx().owner.id, fx().org.id, { name: "notas", visibility: "private" });
+  const ctx = await runIn(notes.id);
+  await absorb(fx().db, fx().org.id, ctx.runId, { audience: [fx().owner.id], reached: true });
+  const tool = (await createBlockToolSource(fx().artifactDeps).tools(ctx)).find((t) => t.name === START_POLL_TOOL);
+  if (!tool) throw new Error("no poll tool");
+  await tool.execute({ question: "Qual data?", options: ["Terça", "Sexta"] }, ctx);
+  const [poll] = await fx().db.select().from(schema.polls).where(eq(schema.polls.runId, ctx.runId));
+  if (!poll) throw new Error("no poll");
+  return { notes, ctx, pollId: poll.artifactId };
+}
+
+describe("thirty-seventh round: a held poll's result after someone joined (M3)", () => {
+  test("reaches its agent in its owner's DM with it, held", async () => {
+    const { notes, pollId } = await heldPoll();
+    const carla = await addMember(fx().db, fx().org.id, "member", "carla");
+    await addChannelMember(fx().db, fx().owner.id, fx().org.id, notes.id, { userId: carla.id });
+    const closed = await closePoll(fx().artifactDeps, fx().org.id, pollId);
+    expect(closed?.closedAt).not.toBeNull();
+    const dm = await openPersonAgentDm(fx().db, fx().org.id, fx().owner.id, fx().agent.id);
+    const results = (await fx().db.select().from(schema.messages).where(eq(schema.messages.channelId, dm.id))).filter(
+      (row) => row.audience !== null,
+    );
+    expect(results.length).toBeGreaterThan(0);
+    expect(results.every((row) => JSON.stringify(row.audience) === JSON.stringify([fx().owner.id]))).toBe(true);
+  });
+
+  test("a poll whose run is gone closes, heard by nobody", async () => {
+    const { ctx, pollId } = await heldPoll();
+    await fx().db.delete(schema.agentRuns).where(eq(schema.agentRuns.id, ctx.runId));
+    const closed = await closePoll(fx().artifactDeps, fx().org.id, pollId);
+    expect(closed?.closedAt).not.toBeNull();
+  });
+});
+
+describe("thirty-seventh round: a forward to someone the agent may not email (M5, R15)", () => {
+  test("is refused before the original is read", async () => {
+    m = await mailSetup();
+    const account = await imapAccount(m);
+    await giveMail(m, account.id, "read_write", { allowedRecipients: ["@acme.com"] }, true);
+    m.box.add({ id: "t1", from: { address: "ana@acme.com" }, subject: "Proposta sigilosa", text: "o segredo-4210" });
+    await makePersonal(fx().db, fx().agent.id, fx().owner.id);
+    clearCaches();
+    const dm = await openPersonAgentDm(fx().db, fx().org.id, fx().owner.id, fx().agent.id);
+    const ctx = await runIn(dm.id);
+    const r = await m.tools.invoke(ctx, {
+      toolUseId: "tu_f",
+      name: "mail_support_forward",
+      input: { message_id: "t1", to: ["eve@evil.example"], body: "Segue.", why: "It helps the customer move on." },
+    });
+    expect(r.type === "result" && r.output.content).toContain("is not an allowed recipient");
+    expect(await heldReached(fx().db, fx().org.id, ctx.runId)).toBeNull();
+  });
+});

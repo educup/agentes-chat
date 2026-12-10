@@ -305,15 +305,19 @@ export async function downloadCapped(
     { uid: true },
   );
   if (!row) return null;
-  const entry = [...(row.bodyParts ?? new Map<string, Buffer>()).entries()].find(
-    ([k]) => k.toLowerCase() === part.toLowerCase(),
-  );
+  // The part's answer, named as asked or with a partial marker (`2<0>`).
+  const entry = [...(row.bodyParts ?? new Map<string, Buffer>()).entries()].find(([k]) => {
+    const name = k.toLowerCase();
+    return name === part.toLowerCase() || name.startsWith(`${part.toLowerCase()}<`);
+  });
   if (!entry) return null;
   const [key, raw] = entry;
   // From where it was asked (imapflow keeps each partial answer's `<origin>` here, not in its types): anything else
-  // isn't the part. All that was asked: there is more of it, past the budget.
+  // isn't the part, nor is an answer marked partial whose origin wasn't recorded (thirty-seventh round). All that was
+  // asked: there is more of it, past the budget.
   const origin = (row as { partialOrigins?: Map<string, number> }).partialOrigins?.get(key);
   if (origin !== undefined && origin !== 0) throw notWhole();
+  if (origin === undefined && key.includes("<")) throw notWhole();
   if (raw.length >= asked) throw tooLarge();
   const data = decodeTransfer(raw, node.encoding, maxBytes);
   const type = node.type.toLowerCase();

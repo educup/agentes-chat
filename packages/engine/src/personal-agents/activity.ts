@@ -196,7 +196,12 @@ export const CARD_EVENTS: Record<string, (frame: Record<string, unknown>) => Car
   },
   "block.state": (f) => ({ fileId: recordOf(f.block).id }),
   "poll.updated": (f) => ({ fileId: recordOf(f.poll).id }),
-  "choices.updated": (f) => ({ fileId: recordOf(f.choices).id }),
+  // Its answer's written text is its answer message's words (thirty-seventh round): only to who reads both the card and
+  // that message.
+  "choices.updated": (f) => ({
+    fileId: recordOf(f.choices).id,
+    messageId: recordOf(recordOf(f.choices).answer).messageId,
+  }),
   // A question's and a secret request's card, on its message (thirty-fifth round, R16).
   "question.asked": (f) => ({ messageId: recordOf(f.question).messageId }),
   "question.answered": (f) => ({ messageId: recordOf(f.question).messageId }),
