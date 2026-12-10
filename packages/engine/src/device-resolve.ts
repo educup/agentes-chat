@@ -311,20 +311,34 @@ async function askDeviceOwner(
     )
     .limit(1);
   if (open) return open.id;
-  const [row] = await ctx.db
-    .insert(deviceAccessRequests)
-    .values({
-      orgId: ctx.orgId,
-      machineId,
-      phoneId,
-      requesterUserId: input.requester,
-      agentId: ctx.agentId,
-      runId: ctx.runId,
-      codeSessionId: sessionId,
-      reason: input.why.slice(0, 300),
-      expiresAt: new Date(now.getTime() + ACCESS_REQUEST_MS),
-    })
-    .returning({ id: deviceAccessRequests.id });
+  // The run's note goes to the device's owner only if the run, read live under a share lock on its row in the
+  // transaction that writes the request, may tell them (ADR 0283 R3/R6, twentieth round): a run reached since with
+  // the owner outside its audience asks in the tool's own words.
+  let why = input.why;
+  const row = await ctx.db.transaction(async (tx) => {
+    if (why && ctx.runId && /^[0-9a-f-]{36}$/i.test(ctx.runId)) {
+      const [run] = rowsOf<{ reached: boolean | string; audience: string[] | null }>(
+        await tx.execute(sql`select personal_reached as reached, personal_audience as audience from agent_runs
+          where org_id = ${ctx.orgId}::uuid and id = ${ctx.runId}::uuid for share`),
+      );
+      if ((run?.reached === true || run?.reached === "t") && !(run.audience ?? []).includes(input.owner)) why = "";
+    }
+    const [inserted] = await tx
+      .insert(deviceAccessRequests)
+      .values({
+        orgId: ctx.orgId,
+        machineId,
+        phoneId,
+        requesterUserId: input.requester,
+        agentId: ctx.agentId,
+        runId: ctx.runId,
+        codeSessionId: sessionId,
+        reason: why.slice(0, 300),
+        expiresAt: new Date(now.getTime() + ACCESS_REQUEST_MS),
+      })
+      .returning({ id: deviceAccessRequests.id });
+    return inserted;
+  });
   if (!row) throw new Error("device_access_requests insert returned nothing");
   await notify(deps, {
     orgId: ctx.orgId,
@@ -344,7 +358,7 @@ async function askDeviceOwner(
       ...(sessionId ? { codeSessionId: sessionId } : {}),
       label: targetName(target),
     },
-    latest: { title: input.requesterName, ...(input.why ? { text: input.why } : {}) },
+    latest: { title: input.requesterName, ...(why ? { text: why } : {}) },
   }).catch(() => undefined);
   return row.id;
 }
@@ -495,7 +509,9 @@ export async function decideDeviceAccess(
   const followsHost = phone ? phone.followsHost : true;
   const table = phone && !followsHost ? machinePhones : machines;
   const id = phone && !followsHost ? phone.id : (host?.id ?? "");
-  const widens = decision === "always" && rule.audience.mode !== "everyone";
+  // Every "Allow always" is decided under the lock from the rule as it is then (twentieth round): a snapshot read here
+  // (`everyone` narrowed meanwhile, say) decides nothing.
+  const widens = decision === "always";
   // One transaction with the answer (ADR 0283 R6, eighteenth round): a computer's rule widened here goes through the same
   // fence as any other change that opens it (`lockComputer`, its personal runs stopped first), so no personal turn or
   // write is admitted in between, and a run that can't be stopped leaves the request pending.
