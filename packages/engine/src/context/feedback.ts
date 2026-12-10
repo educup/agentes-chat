@@ -40,17 +40,24 @@ export async function learnFromRefusal(
   if (approval.status !== "refused") return null;
   // Nothing of a confidential thread becomes memory (ADR 0190): the card's title and the reason given quote it.
   if (await threadIsConfidential(deps.db, approval.orgId, approval.threadRootId)) return null;
+  // A personal agent's card is its owner's alone (ADR 0283 §13, nineteenth round): its title and the reason given are
+  // kept nowhere else. The refusal is still an outcome, by its tool alone; it teaches no memory.
+  const { isPersonalAgentId } = await import("../personal-agents/reach");
+  const ownerOnly = await isPersonalAgentId(deps.db, approval.orgId, approval.agentId);
   const outcome = await recordOutcome(deps.db, {
     orgId: approval.orgId,
     kind: "approval_refused",
     agentId: approval.agentId,
     runId: approval.runId,
     subject: `${approval.tool}`,
-    summary: `${approval.title}${approval.reason ? ` — ${approval.reason}` : ""}`,
+    summary: ownerOnly
+      ? `${approval.tool} refused`
+      : `${approval.title}${approval.reason ? ` — ${approval.reason}` : ""}`,
     source: "approval",
     channelId: approval.channelId,
     threadRootId: approval.threadRootId,
   });
+  if (ownerOnly) return null;
   const reason = approval.reason?.trim();
   const source = { db: deps.db, agentId: approval.agentId, runId: approval.runId ?? undefined };
   if (reason && (looksLikeSecret(reason) || (await changesPermissions(deps.judge, approval.orgId, reason, source))))

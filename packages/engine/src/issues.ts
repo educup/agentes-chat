@@ -421,6 +421,15 @@ async function inConversation(db: Database, userId: string, orgId: string, chann
 }
 
 /** Whether a person sees a task (ADR 0151). Mirrors `taskSeenSql`. */
+/** Whether `userId` sees task `issueId` (`personSees`): for what reads one by id, a routine's event (ADR 0283 §13). */
+export async function personSeesIssueId(db: Database, userId: string, orgId: string, issueId: string) {
+  const [row] = await db
+    .select()
+    .from(schema.issues)
+    .where(and(eq(schema.issues.orgId, orgId), eq(schema.issues.id, issueId)));
+  return row ? personSees(db, userId, orgId, row) : false;
+}
+
 async function personSees(db: Database, userId: string, orgId: string, t: TaskScope) {
   if (t.restricted ? t.audienceUserIds.includes(userId) : !t.channelId) return true;
   const membership = await getMembership(db, userId, orgId);

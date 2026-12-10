@@ -1072,6 +1072,11 @@ export async function findFreeTime(
     limit?: number;
     /** A personal agent's run: only the events its reach lets it know of (`CalendarReach`). */
     reach?: CalendarReach;
+    /**
+     * The events that shaped the answer (ADR 0283 §13, nineteenth round): those busy within the stretch searched, by
+     * id and conversation (none: someone's own), for the caller to place what it returns.
+     */
+    shapedBy?: (events: { id: string; channelId: string | null }[]) => void;
   },
 ) {
   const to = new Date(options.from.getTime() + options.days * 86_400_000);
@@ -1095,6 +1100,12 @@ export async function findFreeTime(
       t += duration;
     } else t += step;
   }
+  // Searched from `from` up to where it stopped: a block there could have changed what it found.
+  const searched = Math.min(t + duration, to.getTime());
+  const shaping = blocks.filter((b) => b.start.getTime() < searched && b.end.getTime() > options.from.getTime());
+  options.shapedBy?.([
+    ...new Map(shaping.map((b) => [b.row.id, { id: b.row.id, channelId: b.row.channelId }])).values(),
+  ]);
   return slots;
 }
 

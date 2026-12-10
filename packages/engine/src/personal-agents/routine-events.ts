@@ -19,9 +19,10 @@ export type RoutineEventSource =
   | { kind: "connection"; id: string }
   | { kind: "endpoint"; id: string }
   | { kind: "github"; repo: string }
+  | { kind: "issue"; id: string }
   | { kind: "hook" };
 
-/** Events that come from outside and must name their source; any other passes untouched (chat, tasks, calendar). */
+/** Events that come from outside, or name a record, and must name their source; any other passes (chat, calendar). */
 const SOURCED = new Set([
   "email.received",
   "telegram.message",
@@ -32,6 +33,7 @@ const SOURCED = new Set([
   "github.pr_comment",
   "github.pr_closed",
   "webhook.received",
+  "issue.created",
 ]);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -67,27 +69,65 @@ export function sourceOfEvent(event: Record<string, unknown>): RoutineEventSourc
   }
   if (event.type === "email.received" && UUID.test(str(event.accountId)))
     return { kind: "mailbox", id: str(event.accountId) };
+  if (event.type === "issue.created" && UUID.test(str(event.issueId))) return { kind: "issue", id: str(event.issueId) };
   if (event.type === "webhook.received") return { kind: "hook" };
   return null;
 }
 
+/** The routine a run is for, as the gate reads it. */
+export interface GatedRoutine {
+  id: string | null;
+  agentId: string;
+  creatorUserId: string | null;
+}
+
+/** Whether the routine's creator manages what the workspace shares (its connections, webhooks, GitHub): ADR §14. */
+async function managesShared(db: Executor, orgId: string, creatorUserId: string | null) {
+  if (!creatorUserId) return false;
+  const { can, getMembership } = await import("../organizations");
+  const membership = await getMembership(db as never, creatorUserId, orgId);
+  return Boolean(membership && can(membership, "manage_connectors"));
+}
+
 /**
  * Whose alone a source is (a mailbox's connector, a person's own connection), "workspace" for one the workspace
- * keeps, or null when the routine's creator may no longer read it (or it is gone).
+ * keeps, or null when the routine may no longer read it, checked live (ADR 0283 §13, eighteenth and nineteenth rounds):
+ * - a mailbox: still connected, the agent still reads it (`mail:read`), it still watches for the creator
+ *   (`watchesFor`); a personal agent's routine only for its owner's own mailbox;
+ * - a connection: still connected; a person's own only for their routines; the workspace's, for a personal agent's
+ *   routine, only when its owner manages connections (ADR §14);
+ * - a webhook endpoint or GitHub: the workspace's, on the same terms;
+ * - a task: one the creator sees (everyone the run answers too, `routineEventAsRun`);
+ * - the routine's own address: its own.
  */
 async function sourceAudience(
   db: Executor,
   orgId: string,
-  creatorUserId: string | null,
+  routine: GatedRoutine,
+  personal: boolean,
   source: RoutineEventSource,
 ): Promise<string[] | "workspace" | null> {
+  const shared = async () =>
+    !personal || (await managesShared(db, orgId, routine.creatorUserId)) ? ("workspace" as const) : null;
   if (source.kind === "mailbox") {
     const [account] = await db
-      .select({ owner: schema.mailAccounts.createdByUserId })
+      .select()
       .from(schema.mailAccounts)
-      .where(and(eq(schema.mailAccounts.orgId, orgId), eq(schema.mailAccounts.id, source.id)));
+      .where(
+        and(
+          eq(schema.mailAccounts.orgId, orgId),
+          eq(schema.mailAccounts.id, source.id),
+          isNull(schema.mailAccounts.revokedAt),
+        ),
+      );
     // A mailbox no one connected can't be placed.
-    return account?.owner ? [account.owner] : null;
+    if (!account?.createdByUserId) return null;
+    const { hasScope } = await import("../tools/scopes");
+    const { watchesFor } = await import("../mail/watches");
+    if (!(await hasScope(db as never, orgId, routine.agentId, account.id, "mail:read"))) return null;
+    if (!(await watchesFor(db as never, orgId, routine.agentId, account, routine.creatorUserId))) return null;
+    if (personal && account.createdByUserId !== routine.creatorUserId) return null;
+    return [account.createdByUserId];
   }
   if (source.kind === "connection") {
     const [c] = await db
@@ -101,44 +141,139 @@ async function sourceAudience(
         ),
       );
     if (!c) return null;
-    if (!c.owner) return "workspace";
+    if (!c.owner) return shared();
     // A person's own connection: its events are theirs, for their routines alone.
-    return c.owner === creatorUserId ? [c.owner] : null;
+    return c.owner === routine.creatorUserId ? [c.owner] : null;
   }
   if (source.kind === "endpoint") {
     const [e] = await db
       .select({ id: schema.webhookEndpoints.id })
       .from(schema.webhookEndpoints)
       .where(and(eq(schema.webhookEndpoints.orgId, orgId), eq(schema.webhookEndpoints.id, source.id)));
-    return e ? "workspace" : null;
+    return e ? shared() : null;
+  }
+  if (source.kind === "github") return shared();
+  if (source.kind === "issue") {
+    if (!routine.creatorUserId) return null;
+    const { personSeesIssueId } = await import("../issues");
+    return (await personSeesIssueId(db as never, routine.creatorUserId, orgId, source.id)) ? "workspace" : null;
   }
   return "workspace";
 }
 
 /**
- * `event` as the prompt of run `run` (a routine's, by `creatorUserId`) may show it: whole, or `deniedEvent`. A personal
- * agent's run that is shown it takes it in (its source's audience) and is marked reached. Before the first model call.
+ * A call to a webhook routine's address, as its source decides (nineteenth round): one a connected app sent (its
+ * `connectionId`) only while that connection is still connected and the routine may still take its events
+ * (`connectorTriggerAllowed`, the connection's grant to the agent), with that connection's audience; any other, the
+ * routine's own.
+ */
+async function callAudience(
+  db: Executor,
+  orgId: string,
+  routine: GatedRoutine,
+  personal: boolean,
+  call: Record<string, unknown>,
+): Promise<string[] | "workspace" | null> {
+  const connectionId = str(call.connectionId);
+  if (!connectionId) return "workspace";
+  if (!UUID.test(connectionId) || !routine.id) return null;
+  const { connectorTriggerAllowed, sourceOf } = await import("../connector-triggers");
+  const [hook] = await db
+    .select({ source: schema.routineHooks.source })
+    .from(schema.routineHooks)
+    .where(and(eq(schema.routineHooks.orgId, orgId), eq(schema.routineHooks.routineId, routine.id)));
+  const source = sourceOf(hook?.source);
+  if (!source || source.connectionId !== connectionId) return null;
+  if (!(await connectorTriggerAllowed(db as never, orgId, routine.id, source))) return null;
+  return sourceAudience(db, orgId, routine, personal, { kind: "connection", id: connectionId });
+}
+
+/**
+ * `event` as the prompt of run `run` (of `routine`) may show it (ADR 0283 §13, eighteenth and nineteenth rounds, R1):
+ * every event it carries (one, the joined `events`, a webhook's `calls`) decided on its own source, live; for a
+ * personal agent's run also on its audience (a person's own source admitted with that person, a task only where
+ * everyone the run answers sees it). What is kept is shown, rebuilt from the kept entries alone (their summary too);
+ * nothing kept: `deniedEvent`. A personal agent's run takes in and is marked for what it is shown. Before the first
+ * model call, and again where a tool reads the event (`read_webhook_call`).
  */
 export async function routineEventAsRun<T extends Record<string, unknown> | null>(
   db: Executor,
   run: { orgId: string; id: string },
   agent: { scope: string },
-  creatorUserId: string | null,
+  routine: GatedRoutine,
   event: T,
 ): Promise<T> {
   if (!event || !SOURCED.has(str(event.type))) return event;
-  const source = sourceOfEvent(event);
-  const audience = source ? await sourceAudience(db, run.orgId, creatorUserId, source) : null;
-  if (!audience) return deniedEvent(event) as unknown as T;
-  if (agent.scope !== "personal") return event;
-  if (audience !== "workspace") {
-    const decision = await decideHeld(db, run.orgId, run.id, [{ id: "event", audience }]);
-    if (!decision.admitted.has("event")) return deniedEvent(event) as unknown as T;
-    await decision.takeIn(["event"], { mark: false });
+  const personal = agent.scope === "personal";
+  const type = str(event.type);
+  const joined = Array.isArray(event.events) ? (event.events as Record<string, unknown>[]) : null;
+  const calls =
+    type === "webhook.received" && Array.isArray(event.calls) ? (event.calls as Record<string, unknown>[]) : null;
+  const entries = joined ? joined.map((e) => ({ ...e, type })) : calls ? calls : [event as Record<string, unknown>];
+  const audiences = await Promise.all(
+    entries.map(async (e) => {
+      if (calls) return callAudience(db, run.orgId, routine, personal, e);
+      const source = sourceOfEvent(e);
+      return source ? sourceAudience(db, run.orgId, routine, personal, source) : null;
+    }),
+  );
+  // A personal agent's run: a person's own source fits it only where everyone it answers is that person; a task,
+  // only where everyone it answers sees it.
+  const held = personal
+    ? await decideHeld(
+        db,
+        run.orgId,
+        run.id,
+        audiences.flatMap((a, i) => (Array.isArray(a) ? [{ id: String(i), audience: a }] : [])),
+      )
+    : null;
+  const issueFits = async (e: Record<string, unknown>) => {
+    const source = sourceOfEvent(e);
+    if (!personal || source?.kind !== "issue") return true;
+    const { anchorsOfRun } = await import("./consultation-audience");
+    const { audienceOfAnchors } = await import("./reach");
+    const { personSeesIssueId } = await import("../issues");
+    const readers = await audienceOfAnchors(db, run.orgId, await anchorsOfRun(db, run.orgId, run.id));
+    if (readers.length === 0) return false;
+    for (const id of readers) if (!(await personSeesIssueId(db as never, id, run.orgId, source.id))) return false;
+    return true;
+  };
+  const kept: number[] = [];
+  for (const [i, a] of audiences.entries()) {
+    if (!a) continue;
+    if (personal && Array.isArray(a) && !held?.admitted.has(String(i))) continue;
+    if (!(await issueFits(entries[i] as Record<string, unknown>))) continue;
+    kept.push(i);
   }
-  // Read from outside its conversation, and placed in none every member reads: reached (`unknown`).
-  await markRead(db, run.orgId, run.id, [{ id: "event", unknown: true }]);
-  return event;
+  if (kept.length === 0) return deniedEvent(event) as unknown as T;
+  if (personal) {
+    await held?.takeIn(kept.map(String), { mark: false });
+    // Each shown entry places the run: a task by its own row, anything else from outside (`unknown`) reaches it.
+    await markRead(
+      db,
+      run.orgId,
+      run.id,
+      kept.map((i) => {
+        const source = calls ? null : sourceOfEvent(entries[i] as Record<string, unknown>);
+        return source?.kind === "issue" ? { id: `e${i}`, refs: [source.id] } : { id: `e${i}`, unknown: true };
+      }),
+    );
+  }
+  if (kept.length === entries.length) return event;
+  const dropped = entries.length - kept.length;
+  const extra = (typeof event.extra === "number" ? event.extra : 0) + dropped;
+  const keptEntries = kept.map((i) => (joined ? joined[i] : calls ? calls[i] : event) as Record<string, unknown>);
+  if (calls) return { ...event, calls: keptEntries, extra, summary: `${keptEntries.length} webhook call(s)` } as T;
+  return {
+    type,
+    events: keptEntries,
+    extra,
+    summary: [
+      `${keptEntries.length + extra} events since the last run (newest last):`,
+      ...keptEntries.map((e) => `- ${str(e.summary).slice(0, 300)}`),
+      ...(extra > 0 ? [`(and ${extra} more not shown)`] : []),
+    ].join("\n"),
+  } as unknown as T;
 }
 
 /**

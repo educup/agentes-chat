@@ -421,7 +421,11 @@ export async function reflectThread(
   }
 
   if (parsed.summary.trim()) {
-    await ensureThreadSummary(deps, input.orgId, input.threadRootId, { text: parsed.summary.trim() }).catch(() => null);
+    await ensureThreadSummary(deps, input.orgId, input.threadRootId, {
+      text: parsed.summary.trim(),
+      // Written from the thread and its outcomes: it names them and where they happened (R2).
+      also: { sourceIds: outcomeRows.map((o) => o.id), channelIds: [...outcomePlaces.values()].flat() },
+    }).catch(() => null);
   }
   await db
     .insert(threadReflections)

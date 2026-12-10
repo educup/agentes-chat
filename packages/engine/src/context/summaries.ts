@@ -218,7 +218,13 @@ export function ensureThreadSummary(
   deps: ContextDeps,
   orgId: string,
   threadRootId: string,
-  options: { minMessages?: number; force?: boolean; text?: string } = {},
+  options: {
+    minMessages?: number;
+    force?: boolean;
+    text?: string;
+    /** What else the summary was made of (reflection's outcomes): their ids and where they happened (R2). */
+    also?: { sourceIds: string[]; channelIds: string[] };
+  } = {},
 ): Promise<ContextItem | null> {
   if (options.text) return summarizeThread(deps, orgId, threadRootId, options);
   // One summary of a thread written at a time per process: the one a turn starts beside it and its own `get_summary`.
@@ -236,7 +242,12 @@ async function summarizeThread(
   deps: ContextDeps,
   orgId: string,
   threadRootId: string,
-  options: { minMessages?: number; force?: boolean; text?: string },
+  options: {
+    minMessages?: number;
+    force?: boolean;
+    text?: string;
+    also?: { sourceIds: string[]; channelIds: string[] };
+  },
 ): Promise<ContextItem | null> {
   const thread = await loadThread(deps.db, orgId, threadRootId);
   if (!thread) return null;
@@ -276,8 +287,9 @@ async function summarizeThread(
     subject: `thread ${threadRootId}`,
     title: thread.root.body.slice(0, 80),
     content,
-    sourceIds: thread.messages.map((m) => m.id).slice(-200),
-    channelIds: [thread.root.channelId],
+    // Its lineage whole (ADR 0283 §13, nineteenth round, R2): the messages, and what else it was made of.
+    sourceIds: [...new Set([...thread.messages.map((m) => m.id).slice(-200), ...(options.also?.sourceIds ?? [])])],
+    channelIds: [...new Set([thread.root.channelId, ...(options.also?.channelIds ?? [])])],
     trust: thread.messages.every(isTrustedMessage) ? ("high" as const) : ("low" as const),
     coversUntil: last.createdAt,
   };

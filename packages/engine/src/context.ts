@@ -111,7 +111,7 @@ import { autoPostNote } from "./right-hand-proactive";
 import { rightHandPrompt } from "./right-hand-prompt";
 import { seatPlace } from "./right-hand-seats";
 import { isRoutineRoomKey, type RoutineBrief, routineAccessOf, routineBriefOf, routineReportOf } from "./routine-brief";
-import { chatRoutineEventText, isChatEvent, readChatRoutineEvent } from "./routine-chat";
+import { isChatEvent, readChatRoutineEvent, renderChatRoutineEvent } from "./routine-chat";
 import { WEBHOOK_EVENT, webhookEventText } from "./routine-hooks";
 import { heldHere } from "./run-inbox";
 import { inChannelRun } from "./run-scope";
@@ -2104,8 +2104,9 @@ export async function chatSourceBlock(
     events: fits.events,
     omitted: data.omitted + data.events.length - fits.events.length,
   };
-  const text = chatRoutineEventText(shownData);
-  await fits.takeIn(fits.events.filter((e) => text.includes(e.messageId)));
+  const rendered = renderChatRoutineEvent(shownData);
+  const text = rendered.text;
+  await fits.takeIn(fits.events.filter((e) => rendered.renderedIds.has(e.messageId)));
   return {
     conversation: true,
     refresh: true,
@@ -2223,7 +2224,7 @@ async function routineContext(
     db,
     run,
     agent,
-    brief.creatorUserId ?? null,
+    { id: routineId, agentId: run.agentId, creatorUserId: brief.creatorUserId ?? null },
     current?.event && Object.keys(current.event).length > 0 ? current.event : null,
   );
   const name = brief.name || row?.name || "routine";
