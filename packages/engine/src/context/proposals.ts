@@ -57,7 +57,7 @@ import { cutText } from "../format";
 import type { Judge } from "../judge";
 import { ownTypedSql } from "../message-origin";
 import { notify, resolveNotifications } from "../notifications";
-import { can, type Membership, requirePermission } from "../organizations";
+import { can, getMembership, type Membership, requirePermission } from "../organizations";
 import { enqueue } from "../outbox";
 import { maySql } from "../permissions";
 import { heldItemSql } from "../personal-agents/admit";
@@ -501,6 +501,30 @@ export const editorDecides = (p: Pick<Proposal, "target" | "settings">) =>
  * it (`agentKeeperIds`) while someone does (ADR 0085, addendum of 2026-11-24).
  */
 async function deciders(db: Database, p: Proposal) {
+  // Only who may read it hears of it (ADR 0283 §13, twenty-fifth round): its line, why and who asked are its text.
+  const readers: string[] = [];
+  for (const id of await decidersOf(db, p)) if (await mayReadProposal(db, id, p)) readers.push(id);
+  return readers;
+}
+
+/**
+ * Who may read proposal `p` (ADR 0283 §13, twenty-fifth round): the rule its list reads by (`listProposals`), the one
+ * rule who hears of it (`deciders`) and who decides it (`mayDecide`) are held to as well. None about a personal agent
+ * but its owner's, nor one a personal agent proposed but for the team's context (`proposalReachableSql`); only who sees
+ * its agent (`proposalsShown`), and, but for who reviews memory, every item behind it (`proposalsVisible`).
+ */
+async function mayReadProposal(db: Database, userId: string, p: Proposal, known?: Membership) {
+  const membership = known ?? (await getMembership(db, userId, p.orgId));
+  if (!membership) return false;
+  const [reachable] = await db
+    .select({ id: contextProposals.id })
+    .from(contextProposals)
+    .where(and(eq(contextProposals.id, p.id), proposalReachableSql(p.orgId, userId)));
+  if (!reachable || (await proposalsShown(db, userId, membership, [p])).length === 0) return false;
+  return can(membership, "review_memory") || (await proposalsVisible(db, userId, p.orgId, [p])).length > 0;
+}
+
+async function decidersOf(db: Database, p: Proposal) {
   if (p.target === "agent_settings") return settingsDeciders(db, p);
   if (p.target === "agent_instructions" && p.agentId) {
     const keepers = await agentKeeperIds(db, p.orgId, p.agentId);
@@ -592,6 +616,8 @@ export const leftOutByReview = (p: Pick<Proposal, "status" | "decidedByUserId" |
 
 async function mayDecide(db: Database, actorId: string, p: Proposal, known?: Membership, byReview = false) {
   const membership = known ?? (await requirePermission(db, actorId, p.orgId, "read"));
+  // Who decides it reads it first (twenty-fifth round): the same rule as its list and its notices.
+  if (!(await mayReadProposal(db, actorId, p, membership))) return false;
   // The review applies a row as someone who may make it, whether or not the person who asked sent it on (ADR 0219).
   if (p.target === "agent_settings")
     return (byReview || !(await unsentHidden(db, actorId, p))) && maySettle(db, actorId, p);
@@ -1067,6 +1093,10 @@ export async function askProposal(
   if (p.status !== "pending") throw new ConflictError("This proposal was already decided", "proposal.decided");
   if (p.askedAt) throw new ConflictError("It was already sent", "proposal.asked");
   if (await mayDecide(db, actorId, p)) throw new ConflictError("You can decide this yourself", "proposal.yours");
+  // Sent only to who may read it (twenty-fifth round): when nobody who decides it may, it goes to nobody.
+  const readers = await deciders(db, p);
+  if (readers.length === 0)
+    throw new ConflictError("Nobody who may decide this can read it: it stays yours", "proposal.no_reader");
   const [row] = await db
     .update(contextProposals)
     .set({ askedAt: new Date() })
@@ -1077,7 +1107,7 @@ export async function askProposal(
   const [card, target] = await Promise.all([cardOf(db, row), row.agentId ? getAgent(db, orgId, row.agentId) : null]);
   await notify(deps, {
     orgId,
-    userIds: await deciders(db, row),
+    userIds: readers,
     kind: "change_request",
     groupKey: askGroup(row.id),
     waiting: true,
@@ -1666,13 +1696,55 @@ export async function proposeChange(
     await permissionSourceForProposal(db, orgId, input.agentId, ...fresh.map((row) => row.agentId)),
   );
   const runId = input.runId && /^[0-9a-f-]{36}$/i.test(input.runId) ? input.runId : null;
+  const publishes = fresh.some((r) => r.target === "org_context");
   const proposals = await db.transaction(async (tx) => {
+    // Serialized with every write that widens or narrows who reads a conversation (the audience lock first, R6).
+    if (runId && publishes) {
+      const { lockAudience } = await import("../personal-agents/reach");
+      await lockAudience(tx, orgId);
+    }
     if (runId) await stillUnreached(tx, orgId, runId);
+    // The team's context is read by everyone (ADR 0283 §13, twenty-fifth round): a personal agent's run proposes it only
+    // from a conversation every member reads; unreached, its own private conversation is still not everyone's.
+    if (runId && publishes && !(await everyoneReadsRun(tx, orgId, runId))) throw new NotEveryonesWords();
     return tx.insert(contextProposals).values(fresh).returning();
   });
   const out: (Proposal & { canDecide: boolean })[] = [];
   for (const p of proposals) out.push({ ...p, canDecide: await mayDecide(db, input.requesterId, p) });
   return { proposals: out, skipped };
+}
+
+/** A personal agent's run's words for the team's context, from a conversation not every member reads. */
+export class NotEveryonesWords extends Error {
+  constructor() {
+    super(
+      "Not proposed: this conversation isn't read by the whole team, so what was said here can't become the team's context. Offer to keep it in this conversation instead.",
+    );
+  }
+}
+
+/**
+ * Whether every member of the workspace reads where run `runId` answers (its conversation and chain, `anchorsOfRun`),
+ * now: always for a workspace agent's run, whose proposal a reviewer reads before it is the team's.
+ */
+async function everyoneReadsRun(db: Executor, orgId: string, runId: string) {
+  const [run] = await db
+    .select({ scope: agents.scope })
+    .from(schema.agentRuns)
+    .innerJoin(agents, eq(agents.id, schema.agentRuns.agentId))
+    .where(and(eq(schema.agentRuns.orgId, orgId), eq(schema.agentRuns.id, runId)));
+  if (!run) return false;
+  if (run.scope !== "personal") return true;
+  const { anchorsOfRun } = await import("../personal-agents/consultation-audience");
+  const { audienceOfAnchors } = await import("../personal-agents/reach");
+  const anchors = await anchorsOfRun(db, orgId, runId);
+  if (anchors.length === 0) return false;
+  const readers = new Set(await audienceOfAnchors(db, orgId, anchors));
+  const members = await db
+    .select({ id: schema.organizationMembers.userId })
+    .from(schema.organizationMembers)
+    .where(eq(schema.organizationMembers.orgId, orgId));
+  return members.every((m) => readers.has(m.id));
 }
 
 /** `meta.actionCard` of the right hand's settings card (ADR 0137): its rows, read live (`GET …/proposals?ids=`). */

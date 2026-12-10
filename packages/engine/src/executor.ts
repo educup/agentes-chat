@@ -222,6 +222,7 @@ import {
 import { recordContextUse } from "./context/feedback";
 import { afterTurnDone, learnTags, reportLearnFailure } from "./context/learn";
 import { rulesForRun } from "./context/rules";
+import { admitRunItems } from "./context/run-items";
 import { memoryArmOf } from "./context/scorecard";
 import { type ContextDeps, currentThreadSummary, ensureThreadSummary } from "./context/summaries";
 import { EXPAND_TOOL, GET_SUMMARY_TOOL, itemLabel, retrieveForRun } from "./context/tools";
@@ -342,7 +343,7 @@ import { forgetRunReads, holdsRunReads } from "./outbound";
 import { enqueue, PermanentJobError } from "./outbox";
 import { type OutsideMemo, personWords, runReadOutside } from "./outside";
 import { assertPersonUnderLimit } from "./person-usage";
-import { admitHeldItems, markRead, readAsRun, runMessage } from "./personal-agents/admit";
+import { markRead, readAsRun, runMessage } from "./personal-agents/admit";
 import { PLAN_WAIT_BODY, publicPercent, publicReset, type UsageReset } from "./personal-agents/plan-quotas";
 import {
   deliveryHeld,
@@ -3253,7 +3254,7 @@ async function executeRunInner(
       const readable = found && (!dm || (await dm.item(found))) ? found : null;
       const withheld =
         readable !== null &&
-        !(await admitHeldItems(db, run.orgId, run.id, [readable]).catch(() => new Set<string>())).has(readable.id);
+        !(await admitRunItems(db, run.orgId, run.id, [readable]).catch(() => new Set<string>())).has(readable.id);
       const summary = withheld ? null : readable;
       if (summary)
         system.push({

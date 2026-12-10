@@ -27,6 +27,7 @@ import {
   type ToolContext,
   type ToolSource,
 } from "../src";
+import { listAudit } from "../src/agent-audit";
 import { clearCaches } from "../src/cache";
 import { confirmCalendarProposal, findFreeTime, proposeCalendarEvent } from "../src/calendar";
 import { createCalendarToolSource } from "../src/calendar-tools";
@@ -41,11 +42,11 @@ import {
   revertMemoryChange,
 } from "../src/context/items";
 import { findCandidates } from "../src/context/judgments";
-import { decideProposal, listProposals, proposeChange, proposeFromItem } from "../src/context/proposals";
+import { askProposal, decideProposal, listProposals, proposeChange, proposeFromItem } from "../src/context/proposals";
 import { reflectThread } from "../src/context/reflect";
 import { rulesForRun } from "../src/context/rules";
 import { memoryJudging } from "../src/context/summaries";
-import { ForbiddenError } from "../src/errors";
+import { ConflictError, ForbiddenError } from "../src/errors";
 import { createIssue } from "../src/issues";
 import { createFakeJudge } from "../src/judge";
 import { ingestMail, releaseRoutineEmails } from "../src/mail/inbound";
@@ -2831,7 +2832,8 @@ describe("twenty-fourth round: a personal agent's proposal for the team reaches 
   test("an unreached run's team memory waits for an admin, who lists and decides it without the agent", async () => {
     f = await setup();
     const w = await world();
-    const ctx = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "guardem isso para o time");
+    // In #general, which every member reads (twenty-fifth round: a DM's words can't become the team's context).
+    const ctx = await runOf(w.dot.id, w.bruno.id, f.general.id, "guardem isso para o time");
     const res = await use(contextTools(), ctx, "remember", { content: "O deploy é às sextas-feira-307.", for: "team" });
     expect(res.isError ?? false).toBe(false);
     const listed = await listProposals(f.db, f.owner.id, f.org.id, { status: "pending" });
@@ -2854,19 +2856,22 @@ describe("twenty-fourth round: a retry joins the queue by each list's own mailbo
       .insert(schema.mailWatches)
       .values({ orgId: f.org.id, routineId: routine.id, accountId: box.id, folder: "INBOX" })
       .returning();
-    const entry = (folder: string, subject: string) => ({
+    // Fixed, distinct times (twenty-fifth round, L5): two rows written within one millisecond never tie.
+    const base = Date.parse("2026-12-01T10:00:00.000Z");
+    const entry = (folder: string, subject: string, n = 0) => ({
       accountId: box.id,
       folder,
       id: subject,
       from: "c@x.com",
       subject,
-      date: new Date().toISOString(),
+      date: new Date(base + n * 1000).toISOString(),
       snippet: "",
     });
-    const event = (status: "queued" | "failed", messages: ReturnType<typeof entry>[], held: boolean) => ({
+    const event = (status: "queued" | "failed", messages: ReturnType<typeof entry>[], held: boolean, at: number) => ({
       orgId: f.org.id,
       routineId: routine.id,
-      at: new Date(),
+      at: new Date(at),
+      createdAt: new Date(at),
       trigger: "event" as const,
       status,
       event: {
@@ -2880,14 +2885,14 @@ describe("twenty-fourth round: a retry joins the queue by each list's own mailbo
       },
     });
     // A run waiting with a full batch read in a folder the watch has moved from.
-    const old = Array.from({ length: 20 }, (_, i) => entry("Archive", `antigo-${i}`));
+    const old = Array.from({ length: 20 }, (_, i) => entry("Archive", `antigo-${i}`, i));
     const [waiting] = await f.db
       .insert(schema.routineRuns)
-      .values(event("queued", old, true))
+      .values(event("queued", old, true, base))
       .returning();
     const [failed] = await f.db
       .insert(schema.routineRuns)
-      .values(event("failed", [entry("INBOX", "o novo-308")], false))
+      .values(event("failed", [entry("INBOX", "o novo-308", 30)], false, base + 60_000))
       .returning();
     expect(await releaseRoutineEmails({ db: f.db }, failed?.id ?? "")).toBe(true);
     const [now] = await f.db
@@ -2968,5 +2973,134 @@ describe("twenty-fourth round: the same-person rule before the scan's cap (L8)",
       async (c) => c.id === readable.id,
     );
     expect(found.map((c) => c.id)).toEqual([readable.id]);
+  });
+});
+
+describe("twenty-fifth round: a fact kept everywhere reads only where its sources are read (R1, R2)", () => {
+  test("a personal agent's everywhere from a private channel keeps that channel", async () => {
+    f = await setup();
+    const w = await world();
+    const ctx = await runOf(w.dot.id, w.bruno.id, w.finance.id, "lembre em todo lugar: o segredo-310");
+    const res = await use(contextTools(), ctx, "remember", { content: "O segredo-310 fecha sexta.", everywhere: true });
+    expect(res.isError ?? false).toBe(false);
+    const rows = await f.db.select().from(schema.contextItems).where(eq(schema.contextItems.agentId, w.dot.id));
+    expect(rows.map((r) => r.channelIds)).toEqual([[w.finance.id]]);
+  });
+
+  test("a run whose answer others read never gets a fact said where they don't read, nor is marked by it", async () => {
+    f = await setup();
+    const w = await world();
+    // Someone in #general who doesn't read #finance.
+    await member("dana");
+    const said = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.finance.id,
+      author: { type: "person", userId: w.bruno.id },
+      body: "o segredo-311",
+    });
+    // Kept everywhere before the write kept its channel: no place of its own, its source in #finance.
+    await itemOf(w.dot.id, null, "O orçamento-311 é secreto.", { subject: "orcamento", sourceIds: [said.id] });
+    const read = async (channelId: string) => {
+      const ctx = await runOf(w.dot.id, w.bruno.id, channelId, "e o orçamento?");
+      await ensurePersonalAudience(f.db, { orgId: f.org.id, id: ctx.runId, agentId: w.dot.id });
+      const got = await retrieveForRun(f.context, {
+        orgId: f.org.id,
+        agentId: w.dot.id,
+        channelId,
+        text: "orçamento",
+        personIds: [w.bruno.id],
+        runId: ctx.runId,
+        withOwn: true,
+      });
+      return { text: got.text, reached: await reachedRow(ctx.runId) };
+    };
+    const general = await read(f.general.id);
+    expect(general.text).not.toContain("orçamento-311");
+    expect(general.reached).toBe(false);
+    expect((await read(w.finance.id)).text).toContain("orçamento-311");
+  });
+});
+
+describe("twenty-fifth round: a teammate's team memory keeps the scope asked for (R1, R6)", () => {
+  test("for this conversation alone it becomes no workspace context", async () => {
+    f = await setup();
+    const w = await world();
+    const ctx = await runOf(f.agent.id, w.bruno.id, f.general.id, "guardem isso aqui");
+    const res = await use(contextTools(), ctx, "remember", {
+      content: "O segredo-312 vale aqui.",
+      for: "team",
+      everywhere: false,
+    });
+    expect(res.isError).toBe(true);
+    expect(await f.db.select().from(schema.contextProposals)).toEqual([]);
+    expect(await everything()).not.toContain("segredo-312");
+  });
+
+  test("a personal agent's unreached run proposes the team's context only from where everyone reads", async () => {
+    f = await setup();
+    const w = await world();
+    const ctx = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "guardem para o time");
+    const res = await use(contextTools(), ctx, "remember", { content: "O segredo-313 vale para todos.", for: "team" });
+    expect(res.isError).toBe(true);
+    expect(await f.db.select().from(schema.contextProposals)).toEqual([]);
+    expect(await everything()).not.toContain("segredo-313");
+  });
+});
+
+describe("twenty-fifth round: one rule reads, tells and decides a proposal (R1)", () => {
+  test("a change a personal agent proposed for a workspace agent reaches no decider who can't read it", async () => {
+    f = await setup();
+    const w = await world();
+    const ctx = await runOf(w.dot.id, w.bruno.id, f.general.id, "peça ao dev");
+    const { proposals } = await proposeChange(f.context, {
+      orgId: f.org.id,
+      agentId: w.dot.id,
+      target: "agent_instructions",
+      agentIds: [f.agent.id],
+      change: "Sempre cite o segredo-314.",
+      rationale: "Pedido no segredo-314.",
+      requesterId: w.bruno.id,
+      runId: ctx.runId,
+    });
+    const [p] = proposals;
+    if (!p) throw new Error("no proposal");
+    const asked = await askProposal({ db: f.db }, w.bruno.id, f.org.id, p.id).catch((e: unknown) => e);
+    expect(asked).toBeInstanceOf(ConflictError);
+    const told = await f.db.select().from(schema.notifications);
+    expect(JSON.stringify(told)).not.toContain("segredo-314");
+    expect(told.filter((n) => n.userId !== w.bruno.id)).toEqual([]);
+    await expect(decideProposal(f.db, f.owner.id, f.org.id, p.id, "accept")).rejects.toThrow();
+  });
+
+  test("parity: the team's proposal sent on reaches its reviewer, without naming the personal agent", async () => {
+    f = await setup();
+    const w = await world();
+    const ctx = await runOf(w.dot.id, w.bruno.id, f.general.id, "guardem isso para o time");
+    await use(contextTools(), ctx, "remember", { content: "O deploy é às sextas-feira-315.", for: "team" });
+    const [p] = await f.db.select().from(schema.contextProposals);
+    await askProposal({ db: f.db }, w.bruno.id, f.org.id, p?.id ?? "");
+    const told = await f.db.select().from(schema.notifications).where(eq(schema.notifications.userId, f.owner.id));
+    expect(told.length).toBeGreaterThan(0);
+    expect(JSON.stringify(told)).not.toContain(w.dot.id);
+  });
+});
+
+describe("twenty-fifth round: the audit names a personal proposer only to its owner (M4)", () => {
+  test("an accepted team proposal's row names no personal agent to the admin", async () => {
+    f = await setup();
+    const w = await world();
+    const ctx = await runOf(w.dot.id, w.bruno.id, f.general.id, "guardem isso para o time");
+    await use(contextTools(), ctx, "remember", { content: "O deploy é às sextas-feira-316.", for: "team" });
+    const [p] = (await listProposals(f.db, f.owner.id, f.org.id, { status: "pending" })).filter(
+      (r) => r.target === "org_context",
+    );
+    await decideProposal(f.db, f.owner.id, f.org.id, p?.id ?? "", "accept");
+    const { rows } = await listAudit(f.db, f.owner.id, f.org.id);
+    const accepted = rows.filter((r) => r.action === "proposal.accepted");
+    expect(accepted).toHaveLength(1);
+    expect(JSON.stringify(accepted)).not.toContain(w.dot.id);
+    // The stored row keeps it, for its owner's view.
+    const [stored] = await f.db.select().from(schema.auditLog).where(eq(schema.auditLog.action, "proposal.accepted"));
+    expect(stored?.details.proposedByAgentId).toBe(w.dot.id);
   });
 });

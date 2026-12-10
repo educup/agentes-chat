@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { oneLine } from "./text";
 
 /**
@@ -28,11 +29,34 @@ const HEADERS = {
   subject: "Subject",
   originalSubject: "Original-Subject",
   originalFrom: "Original-From",
+  hash: "Message-Hash",
 } as const;
 
-/** Header lines, a blank line, then the text (already cut by the caller). */
-export function mailDetail(p: MailPreview) {
-  const line = (key: string, value: string) => `${key}: ${oneLine(value, 500)}`;
+/** Longest header value kept: every recipient of a message, whatever their number (twenty-fifth round). */
+const HEADER_CHARS = 200_000;
+
+/**
+ * The resolved outbound message a card asks a person to approve, as one hash (ADR 0283, twenty-fifth round): its From,
+ * every recipient (Bcc included), its subject, its whole text and what it answers or forwards. The approved send goes
+ * out only while the message it would send has this same hash; else it asks again.
+ */
+export function mailHash(p: Omit<MailPreview, "original"> & { answers?: string | null }) {
+  return createHash("sha256")
+    .update(JSON.stringify([p.from, p.to, p.cc, p.bcc, p.subject, p.body, p.answers ?? null]))
+    .digest("hex");
+}
+
+/** The `Message-Hash` of a card's detail (`mailDetail`); null when it has none. */
+export function mailDetailHash(detail: string) {
+  const head = detail.split("\n\n")[0] ?? "";
+  for (const line of head.split("\n"))
+    if (line.startsWith(`${HEADERS.hash}: `)) return line.slice(HEADERS.hash.length + 2);
+  return null;
+}
+
+/** Header lines, a blank line, then the whole text: every recipient and every word (twenty-fifth round). */
+export function mailDetail(p: MailPreview & { hash?: string }) {
+  const line = (key: string, value: string) => `${key}: ${oneLine(value, HEADER_CHARS)}`;
   return [
     line(HEADERS.from, p.from),
     line(HEADERS.to, p.to.join(", ")),
@@ -41,6 +65,7 @@ export function mailDetail(p: MailPreview) {
     line(HEADERS.subject, p.subject),
     ...(p.original ? [line(HEADERS.originalSubject, p.original.subject)] : []),
     ...(p.original?.from ? [line(HEADERS.originalFrom, p.original.from)] : []),
+    ...(p.hash ? [line(HEADERS.hash, p.hash)] : []),
     "",
     p.body,
   ].join("\n");

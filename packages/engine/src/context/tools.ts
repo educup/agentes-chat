@@ -43,10 +43,8 @@ import { personWords, runReadOutsideById, UNASKED_DESTINATION, unaskedDestinatio
 import {
   admitFile,
   admitHeld,
-  admitHeldItems,
   admitHeldMessages,
   decideHeld,
-  decideHeldItems,
   fillAdmitted,
   heldItemSql,
   markRead,
@@ -117,7 +115,8 @@ import {
 } from "./items";
 import { kindFamily, overlap } from "./judgments";
 import { learnTrust } from "./learn";
-import { askedWords, CARD_MAX_AGENTS, proposeChange } from "./proposals";
+import { askedWords, CARD_MAX_AGENTS, NotEveryonesWords, proposeChange } from "./proposals";
+import { admitRunItems, decideRunItems } from "./run-items";
 import { type ContextDeps, ensureThreadSummary, judgeOf, memoryJudging } from "./summaries";
 
 const { agentQuestions, agentRuns, contextItems, messages, outcomes } = schema;
@@ -454,7 +453,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
         );
         // Decided here, taken in below for the items it shows (sixteenth round, R5): rules and items of other people
         // are left out after.
-        const itemDecision = await decideHeldItems(
+        const itemDecision = await decideRunItems(
           ctx.db,
           ctx.orgId,
           ctx.runId || null,
@@ -644,7 +643,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
         }
         const summary = await ensureThreadSummary(deps, ctx.orgId, threadId, { force: true });
         // A summary of held words (ADR 0283 §13): only where they fit this run, which keeps their audience.
-        if (summary && !(await admitHeldItems(ctx.db, ctx.orgId, ctx.runId || null, [summary])).has(summary.id)) {
+        if (summary && !(await admitRunItems(ctx.db, ctx.orgId, ctx.runId || null, [summary])).has(summary.id)) {
           return { content: "Thread not found.", isError: true };
         }
         return summary
@@ -729,7 +728,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
           (personal && (await sealedItemIds(ctx.db, ctx.orgId, [item.id])).size > 0) ||
           !personMayRead(item, person, ctx.agentId) ||
           (dm && !(await dm.item(item))) ||
-          !(await admitHeldItems(ctx.db, ctx.orgId, ctx.runId || null, [item])).has(item.id)
+          !(await admitRunItems(ctx.db, ctx.orgId, ctx.runId || null, [item])).has(item.id)
         ) {
           return { content: "Not found.", isError: true };
         }
@@ -970,7 +969,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
           // "Everywhere" from a DM reaches this person's runs only: what they said there never reads in someone else's.
           // So does it from a code session only they read (ADR 0215 §19).
           const [here] = await ctx.db
-            .select({ kind: schema.channels.kind })
+            .select({ kind: schema.channels.kind, visibility: schema.channels.visibility })
             .from(schema.channels)
             .where(and(eq(schema.channels.orgId, ctx.orgId), eq(schema.channels.id, ctx.channelId)));
           const askedEverywhere = !rule && input.everywhere === true && said;
@@ -1019,7 +1018,19 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
               // A rule about the agent's own conduct holds in every conversation: no channel keeps it out of a run.
               // Only when a person said it. What the right hand keeps for a person stays in their DM with it.
               // Its rule too: it holds by its giver, not by channel (`rulesForPerson`), and lists only to who reads there.
-              channelIds: (rule || input.everywhere === true) && !kept.person && said ? [] : [ctx.channelId],
+              // A personal agent's fact kept "everywhere" (ADR 0283 §13, twenty-fifth round, R2) keeps the conversation
+              // it was said in, unless everyone reads there or it is the person's own: its runs elsewhere answer people
+              // who may not read it (`itemsFitRun` checks its sources again as it is read).
+              channelIds:
+                (rule || input.everywhere === true) &&
+                !kept.person &&
+                said &&
+                (rule ||
+                  theirsAlone ||
+                  (here?.kind === "channel" && here.visibility === "public") ||
+                  !(await isPersonalAgentId(ctx.db, ctx.orgId, ctx.agentId)))
+                  ? []
+                  : [ctx.channelId],
               trust: said ? "high" : trust,
               evidence: said
                 ? [
@@ -1720,6 +1731,10 @@ async function whereItHolds(ctx: ToolContext, item: ContextItem) {
   return channel.kind === "channel" ? `only in #${channel.name}` : "only in this conversation";
 }
 
+/** A teammate who doesn't review memory asking every agent to keep something in this conversation alone. */
+const CONVERSATION_TEAM_REVIEWERS =
+  "Not saved: keeping it for every agent in this conversation takes someone who reviews memory; a teammate's request can only go to the whole team's context. Offer to keep it in your own memory here (remember without for), or to send it for the whole team.";
+
 /**
  * `remember` with for: "team" (ADR 0167): one item no agent owns, in the person's words, read by every agent (the
  * whole workspace, or only this conversation). Someone who reviews memory saves it at once; anyone else's waits as a
@@ -1742,7 +1757,10 @@ async function saveForTeam(
 ) {
   const membership = await getMembership(ctx.db, input.person, ctx.orgId);
   if (!membership || closedRefusal(membership.standing) || !can(membership, "review_memory")) {
-    const { proposals } = await proposeChange(deps, {
+    // The scope asked for stays (ADR 0283 §13, twenty-fifth round): the only card a teammate can send is for the whole
+    // team's context, so one kept for this conversation alone waits for nobody and becomes no workspace context.
+    if (!input.everywhere) return { content: CONVERSATION_TEAM_REVIEWERS, isError: true };
+    const proposed = await proposeChange(deps, {
       orgId: ctx.orgId,
       agentId: ctx.agentId,
       target: "org_context",
@@ -1750,7 +1768,12 @@ async function saveForTeam(
       rationale: "Asked to keep it for the whole team.",
       requesterId: input.person,
       runId: ctx.runId,
+    }).catch((error: unknown) => {
+      if (error instanceof NotEveryonesWords) return { error };
+      throw error;
     });
+    if ("error" in proposed) return { content: proposed.error.message, isError: true };
+    const { proposals } = proposed;
     if (proposals.length === 0) return { content: "Not saved: the team already keeps this.", isError: true };
     const settled = await settleRequested({ ...deps, context: deps }, ctx, input.person, proposals, input.words);
     const content = `${settled.content} Don't ask teammates to save copies.`;
@@ -1881,7 +1904,7 @@ async function changeableItem(ctx: ToolContext, id: string, requester: string | 
  * neither shown nor reused.
  */
 async function admittedItem(ctx: ToolContext, item: ContextItem): Promise<ContextItem | string> {
-  const fit = await admitHeldItems(ctx.db, ctx.orgId, ctx.runId || null, [item]);
+  const fit = await admitRunItems(ctx.db, ctx.orgId, ctx.runId || null, [item]);
   return fit.has(item.id) ? item : "Not found.";
 }
 
@@ -2210,7 +2233,7 @@ export async function retrieveForRun(
   const listed = new Set(unsealed.map((i) => i.id));
   // Admitted here, marked below for what the prompt renders (sixteenth round, R5): after the person filter, the dedup
   // and the budget.
-  const decision = await decideHeldItems(db, input.orgId, input.runId ?? null, [
+  const decision = await decideRunItems(db, input.orgId, input.runId ?? null, [
     ...unsealed,
     ...often.filter((i) => !listed.has(i.id)),
   ]);

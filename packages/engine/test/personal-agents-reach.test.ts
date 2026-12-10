@@ -5177,8 +5177,8 @@ describe("round 24: the core (ADR 0283 §13)", () => {
       pinnedAt: new Date().toISOString(),
     });
     expect(pinned(w.carla.id)).not.toBeNull();
-    // Someone outside who it was written for still gets neither.
-    expect(reactions(crypto.randomUUID())).toBeNull();
+    // Who else gets them is who reads #general (the channel's own subscription): an unreached run's reply is a
+    // workspace agent's there (twenty-fifth round); a reached run's keeps its stored readers (round 25's tests).
   });
 
   test("M1: a reached run's own card, held for #finance, sends its updates to its agent's owner alone", async () => {
@@ -5207,5 +5207,57 @@ describe("round 24: the core (ADR 0283 §13)", () => {
     });
     expect(view(w.bruno.id)).not.toBeNull();
     expect(view(w.carla.id)).toBeNull();
+  });
+});
+
+describe("round 25: the core (ADR 0283 §13)", () => {
+  async function replyIn(w: Awaited<ReturnType<typeof world>>, reached: boolean) {
+    const run = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot oi");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: run.runId, agentId: w.dot.id });
+    if (reached) await markReached(f.db, f.org.id, run.runId, { unknown: true });
+    return insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.finance.id,
+      author: { type: "agent", agentId: w.dot.id, runId: run.runId, hop: 1 },
+      body: "o orçamento fecha amanhã",
+    });
+  }
+  const framesFor = async (channelId: string, messageId: string) => ({
+    reactions: await channelActivityForViewers(f.db, f.org.id, {
+      type: "message.reactions",
+      channelId,
+      messageId,
+      reactions: [],
+    }),
+    pinned: await channelActivityForViewers(f.db, f.org.id, {
+      type: "message.pinned",
+      channelId,
+      messageId,
+      threadId: null,
+      pinnedByUserId: f.owner.id,
+      pinnedAt: new Date().toISOString(),
+    }),
+  });
+
+  test("L2: someone who joins after an unreached run's reply gets its reactions and pins live", async () => {
+    f = await setup();
+    const w = await world();
+    const reply = await replyIn(w, false);
+    expect(reply.audience).not.toContain(w.dora.id);
+    await addChannelMember(f.db, w.bruno.id, f.org.id, w.finance.id, { userId: w.dora.id });
+    const { reactions, pinned } = await framesFor(w.finance.id, reply.id);
+    expect(reactions(w.dora.id)).not.toBeNull();
+    expect(pinned(w.dora.id)).not.toBeNull();
+  });
+
+  test("L2: someone who joins after a reached run's reply gets neither", async () => {
+    f = await setup();
+    const w = await world();
+    const reply = await replyIn(w, true);
+    await addChannelMember(f.db, w.bruno.id, f.org.id, w.finance.id, { userId: w.dora.id });
+    const { reactions, pinned } = await framesFor(w.finance.id, reply.id);
+    expect(reactions(w.dora.id)).toBeNull();
+    expect(pinned(w.dora.id)).toBeNull();
+    expect(reactions(w.carla.id)).not.toBeNull();
   });
 });
