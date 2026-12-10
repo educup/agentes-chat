@@ -61,6 +61,7 @@ import { can, type Membership, requirePermission } from "../organizations";
 import { enqueue } from "../outbox";
 import { maySql } from "../permissions";
 import { heldItemSql } from "../personal-agents/admit";
+import { sealedItemSql } from "../personal-agents/reach";
 import { isRightHand } from "../right-hand";
 import { deliverNoticeToRun } from "../run-resume";
 import { userVisibleChannels } from "../search";
@@ -282,7 +283,8 @@ const everyonesChannelSql = (c: string) =>
  */
 async function everyoneReadsItem(db: Executor, item: Pick<ContextItem, "id" | "orgId">) {
   const [row] = rowsOf<{ ok: boolean | string }>(
-    await db.execute(sql`select not ${heldItemSql("ci")}
+    // Nor made of a sealed message (a confidential thread's), whatever its other sources (nineteenth round).
+    await db.execute(sql`select not ${heldItemSql("ci")} and not ${sealedItemSql("ci")}
         and not exists (select 1 from channels c where c.id = any(ci.channel_ids) and not ${everyonesChannelSql("c")})
         -- Every source resolves to a message or an outcome placed where every member reads (seventeenth round, R2):
         -- one that resolves to neither (a run, an unplaced outcome, something gone) keeps the item from promotion.
