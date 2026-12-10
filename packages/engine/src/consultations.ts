@@ -1410,7 +1410,7 @@ export async function handOffsFrom(
     run.orgId,
     run.id ?? null,
     rows.flatMap((r) => [
-      { id: `q:${r.id}`, producerRunId: r.asker_run_id },
+      { id: `q:${r.id}`, producerRunId: r.asker_run_id, question: true },
       ...(r.answer !== null ? [{ id: `a:${r.id}`, producerRunId: r.target_run_id }] : []),
     ]),
   );
@@ -3672,6 +3672,22 @@ export async function handedFor(
   /** The run that reads them: a question a held run asked reaches it only as `admitHeld` lets it (ADR 0283 §13). */
   readerRunId: string | null,
 ): Promise<HandedFor[]> {
+  const read = await handedForRead(db, orgId, agentId, personId, readerRunId);
+  await read.takeIn();
+  return read.items;
+}
+
+/**
+ * `handedFor` decided with no side effect (twentieth round, R5): its items, and `takeIn` for a caller that shows them,
+ * which absorbs and marks what they show. A caller that then shows none of them takes nothing in.
+ */
+export async function handedForRead(
+  db: Executor,
+  orgId: string,
+  agentId: string,
+  personId: string,
+  readerRunId: string | null,
+): Promise<{ items: HandedFor[]; takeIn: () => Promise<void> }> {
   const rows = await db
     .select({
       id: agentConsultations.id,
@@ -3728,7 +3744,7 @@ export async function handedFor(
     db,
     orgId,
     readerRunId,
-    heldAsks.map((r) => ({ id: r.id, producerRunId: r.askerRunId })),
+    heldAsks.map((r) => ({ id: r.id, producerRunId: r.askerRunId, question: true })),
   );
   const admittedAsks = askDecision.admitted;
   const asked = new Set(
@@ -3750,24 +3766,27 @@ export async function handedFor(
       words !== null && (relayed || (r.held === true && !(!r.work?.status && answerDecision.admitted.has(r.id))));
     return { r, words, answerHidden, state, question: !r.askerReadOutside && asked.has(r.id) };
   });
-  await answerDecision.takeIn(
-    shown.filter((x) => x.words && !x.answerHidden).map((x) => x.r.id),
-    { mark: false },
-  );
+
   // What it returns marks the run (seventeenth round, R1, R5): a question by where it was asked (its asking run), an
   // answer by its consultation (where it was asked from, and whether either run reached something); a hidden question
   // or answer marks nothing.
-  await askDecision.takeIn(
-    shown.filter((x) => x.question).map((x) => x.r.id),
-    { mark: false },
-  );
-  await markRead(db, orgId, readerRunId, [
-    ...shown.filter((x) => x.question).map((x) => ({ id: `q:${x.r.id}`, questionOf: x.r.id })),
-    ...shown
-      .filter((x) => x.words && !x.answerHidden && x.r.targetRunId)
-      .map((x) => ({ id: `a:${x.r.id}`, refs: [x.r.id] })),
-  ]);
-  return shown.map(({ r, words, answerHidden, state, question }) => {
+  const takeIn = async () => {
+    await answerDecision.takeIn(
+      shown.filter((x) => x.words && !x.answerHidden).map((x) => x.r.id),
+      { mark: false },
+    );
+    await askDecision.takeIn(
+      shown.filter((x) => x.question).map((x) => x.r.id),
+      { mark: false },
+    );
+    await markRead(db, orgId, readerRunId, [
+      ...shown.filter((x) => x.question).map((x) => ({ id: `q:${x.r.id}`, questionOf: x.r.id })),
+      ...shown
+        .filter((x) => x.words && !x.answerHidden && x.r.targetRunId)
+        .map((x) => ({ id: `a:${x.r.id}`, refs: [x.r.id] })),
+    ]);
+  };
+  const items = shown.map(({ r, words, answerHidden, state, question }) => {
     return {
       kind: r.kind,
       ...state,
@@ -3779,6 +3798,7 @@ export async function handedFor(
       ...(r.headsUp ? { headsUp: true as const } : {}),
     };
   });
+  return { items, takeIn };
 }
 
 /**

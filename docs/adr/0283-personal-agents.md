@@ -811,3 +811,9 @@ The core review found no leak again; these remove the last over-marking it found
 - **Parity and lows (R4, R5).** A failed Drive lookup of a native connector is our answer (`local`). `apps_list` carries no words of the run and goes as a workspace agent's would. A wait for a device with a note sets no audience for an unreached run. A reaction watch hears an unreached personal run's reaction; a reached one's, or one with no run, stays its own work.
 - **Limits.** The locks' serialization can't be shown on one database connection (the reactions' lock order, the push of the eighteenth round). A clone followed past 30 minutes, or on another server process, is not waited for.
 
+
+### Phase 2 review fixes, twentieth round: core
+
+- **A question keeps its snapshot as it is taken in (L1).** A consultation's question read by `handOffsFrom` or `handedFor` is taken in for its audience alone (`HeldSource.question`): what it carries of reach is the consultation's `asker_reached`, never what its asker reached since.
+- **Shown, then taken in (L2).** `handedForRead` decides with no side effect; the run's context takes in what it shows only once it shows it (a DM someone else reads shows none).
+- **Held words against the audience the run keeps (H2).** `decideHeld` admits words held to an audience only when every person in the run's stored audience may read them, someone who left a place since included: what it writes goes to them. Words held to an audience no message nor run carries (a connector's call, a mail, a task, a rule, a chat event) hold the run to that audience as they are taken in.
