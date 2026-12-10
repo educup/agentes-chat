@@ -299,6 +299,9 @@ async function failInterrupted(deps: RecoveryDeps, run: AgentRun, at: SweepTime)
     );
   const note = `_${INTERRUPTED_BY_RESTART}. Ask again to continue._`;
   const result = await db.transaction(async (tx) => {
+    // What it posts as it fails is the run's, gated as it is written: the audience lock before its row (R13).
+    const { audienceFirst } = await import("./personal-agents/gate");
+    await audienceFirst(tx, run.id);
     if (!(await claimStale(tx, run.id, at))) return null;
     const failed = await transitionRun(tx, run.id, "running", "failed", { error: INTERRUPTED_BY_RESTART });
     if (!failed) return null;

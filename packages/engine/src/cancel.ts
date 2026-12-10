@@ -358,6 +358,9 @@ export async function stopRun(
     let closedApprovals: (typeof approvals.$inferSelect)[] = [];
     let heldPost: Message | null = null;
     const done = await db.transaction(async (tx) => {
+      // What it posts as it stops is its words, gated as they are written: the audience lock before its row (R13).
+      const { audienceFirst } = await import("./personal-agents/gate");
+      await audienceFirst(tx, run.id);
       const moved = await transitionRun(tx, run.id, status, "canceled", { error });
       if (!moved) return null;
       // Parked with a reply held for its wording, nobody runs its worker's stop (`stopCanceled`): that finished answer

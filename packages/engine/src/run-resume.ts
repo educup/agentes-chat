@@ -78,6 +78,9 @@ export async function resumeRunWithResult(
   },
 ): Promise<{ runId: string; notice?: Message } | null> {
   const resumed = await db.transaction(async (tx) => {
+    // What it posts for the run is held to its audience: that lock before its row (R13).
+    const { audienceFirst } = await import("./personal-agents/gate");
+    await audienceFirst(tx, input.runId);
     const [row] = await tx.select().from(agentRuns).where(eq(agentRuns.id, input.runId)).for("update");
     if (!row) return null;
     const t = row.transcript as StoredTranscript | null;

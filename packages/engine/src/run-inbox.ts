@@ -631,6 +631,8 @@ async function handOn(
   if (!last) return null;
   const trigger = await triggerFor(db, run, last);
   const started = await db.transaction(async (tx) => {
+    // The consultations it adopts take the audience lock (shared) as their run is set: before any run's row (R13).
+    await audienceShared(tx, run.orgId);
     // A question or note from another agent is answered by the run that has it now (ADR 0095).
     const adopt = (runId: string, messageIds: string[]) =>
       tx

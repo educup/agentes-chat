@@ -242,6 +242,9 @@ export async function postStandInLine(
   const why = standInWhy(standIn.code);
   const machine = standIn.offlineMachine;
   const line = await db.transaction(async (tx) => {
+    // The line is written for the run, gated as it is: the audience lock before its row (R13).
+    const { audienceFirst } = await import("./personal-agents/gate");
+    await audienceFirst(tx, run.id);
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`stand-in:${run.channelId}:${threadId ?? ""}`}))`);
     // A run that ended without a reply (it only acted, or chose to stay quiet) has nothing for the line to sit under.
     const [reply] = await tx
