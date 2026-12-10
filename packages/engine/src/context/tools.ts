@@ -110,14 +110,14 @@ import {
   supersede,
   TEAM_KINDS,
   teamMemorySql,
-  teamProvenanceOkSql,
   teamWideSql,
   wordList,
 } from "./items";
 import { kindFamily, overlap } from "./judgments";
 import { learnTrust } from "./learn";
-import { askedWords, CARD_MAX_AGENTS, NotEveryonesWords, proposeChange, requireRunWordsFor } from "./proposals";
+import { askedWords, CARD_MAX_AGENTS, NotEveryonesWords, proposeChange } from "./proposals";
 import { admitRunItems, decideRunItems } from "./run-items";
+import { standingAllowed, standingReadableSql, standingWriteGate } from "./standing";
 import { type ContextDeps, ensureThreadSummary, judgeOf, memoryJudging } from "./summaries";
 
 const { agentQuestions, agentRuns, contextItems, messages, outcomes } = schema;
@@ -588,7 +588,9 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
               title,
               subject: howToSubject(str(input.key).trim() || title),
               content: str(input.how).trim(),
-              sourceIds: [ctx.triggerMessageId, ...(held ? [ctx.runId] : [])],
+              // The run among its sources whenever it keeps an audience (ADR 0283 §13, twenty-ninth round, as learning
+              // does): what a routine or an agents' DM run kept is placed by that run, and read again.
+              sourceIds: [ctx.triggerMessageId, ...(held || (await keptAudience(ctx)) ? [ctx.runId] : [])],
               // Where it was worked out: a public channel's reaches every run, a private one's stays there, and an
               // agents' DM's that names nobody reaches the agent's other work (ADR 0167).
               channelIds: here ? await howToScope(ctx, here, `${title}\n${str(input.how)}`) : [ctx.channelId],
@@ -1015,7 +1017,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
               title: quote ? str(input.title) || cutText(content, 200) : str(input.title),
               subject: str(input.key).trim() || str(input.title) || content.slice(0, 120),
               content: text,
-              sourceIds: [ctx.triggerMessageId, ...(held || (rule && (await keptAudience(ctx))) ? [ctx.runId] : [])],
+              sourceIds: [ctx.triggerMessageId, ...(held || (await keptAudience(ctx)) ? [ctx.runId] : [])],
               // A rule about the agent's own conduct holds in every conversation: no channel keeps it out of a run.
               // Only when a person said it. What the right hand keeps for a person stays in their DM with it.
               // Its rule too: it holds by its giver, not by channel (`rulesForPerson`), and lists only to who reads there.
@@ -1146,8 +1148,17 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
           // Read before the write's transaction opens: inside it, a read on the outer connection would wait for it.
           const ruleByRun = item.kind === "rule" && (await keptAudience(ctx));
           const next = await ctx.db.transaction(async (tx) => {
+            // A shared item (the team's) is standing context: the gate (R7, R10 a, twenty-ninth round), its new words
+            // from this run.
+            if (!item.agentId)
+              await standingWriteGate(
+                tx,
+                ctx.orgId,
+                { runId: ctx.runId || null, sourceIds: [ctx.triggerMessageId] },
+                { shared: true },
+              );
             // A change others read checked again under the run's row lock, right before it is written (R6).
-            if (ctx.runId && /^[0-9a-f-]{36}$/i.test(ctx.runId))
+            else if (ctx.runId && /^[0-9a-f-]{36}$/i.test(ctx.runId))
               await sharedWriteGuard(ctx.runId, ctx.agentId)(tx, {
                 orgId: ctx.orgId,
                 kind: item.kind,
@@ -1783,32 +1794,21 @@ async function saveForTeam(
   const kind = (TEAM_KINDS as readonly string[]).includes(input.kind)
     ? (input.kind as (typeof TEAM_KINDS)[number])
     : "fact";
-  // A personal agent's run's words become the team's only from where the whole workspace reads (ADR 0283 §13,
-  // twenty-seventh round, R7): checked now, and again in the write's transaction, under the audience lock taken before
-  // the run's row (R6, R9).
+  // The standing-context gate (ADR 0283 §13, R7, R10 a): a personal agent's run's words become the team's only from
+  // where the whole workspace reads. Answered now, and enforced in the write's transaction (the audience lock before
+  // the run's row, R6, R9).
   const judging = memoryJudging(deps, ctx);
   const guard = judging.beforeWrite;
-  const runId = ctx.runId && /^[0-9a-f-]{36}$/i.test(ctx.runId) ? ctx.runId : null;
-  const fromRun = async (tx: Parameters<NonNullable<typeof guard>>[0]) => {
-    if (runId) await requireRunWordsFor(tx, ctx.orgId, runId, "team");
-  };
-  try {
-    await fromRun(ctx.db);
-  } catch (error) {
-    if (error instanceof NotEveryonesWords) return { content: error.message, isError: true };
-    throw error;
-  }
+  const sources = { runId: ctx.runId || null, sourceIds: [ctx.triggerMessageId] };
+  if (!(await standingAllowed(ctx.db, ctx.orgId, sources, { shared: true })))
+    return { content: new NotEveryonesWords().message, isError: true };
   const checked = {
     ...judging,
     beforeWrite: async (
       tx: Parameters<NonNullable<typeof guard>>[0],
       item: Parameters<NonNullable<typeof guard>>[1],
     ) => {
-      if (runId) {
-        const { lockAudience } = await import("../personal-agents/reach");
-        await lockAudience(tx, ctx.orgId);
-        await fromRun(tx);
-      }
+      await standingWriteGate(tx, ctx.orgId, sources, { shared: true });
       await guard?.(tx, item);
     },
   };
@@ -2261,7 +2261,7 @@ export async function retrieveForRun(
           await db
             .select({ id: contextItems.id })
             .from(contextItems)
-            .where(and(inArray(contextItems.id, teamIds), sql`not ${teamProvenanceOkSql()}`))
+            .where(and(inArray(contextItems.id, teamIds), sql`not ${standingReadableSql()}`))
         ).map((r) => r.id),
       )
     : new Set<string>();
@@ -2357,7 +2357,7 @@ export async function teamMemoryForPrompt(
         // Every run's prompt shares it: nothing made of held words (ADR 0283 §13).
         sql`not ${heldItemSql('"context_items"')}`,
         // Nor what a personal agent's run brought from where not everyone reads (twenty-seventh round, R7).
-        teamProvenanceOkSql(),
+        standingReadableSql(),
       ),
     )
     .orderBy(asc(contextItems.createdAt))

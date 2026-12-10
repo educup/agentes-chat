@@ -2295,6 +2295,7 @@ function settingsTool(deps: { pubsub?: PubSub; context?: ContextDeps }, own = fa
             targets,
             rationale: str(input.reason).trim(),
             requesterId: forUserId,
+            runId: ctx.runId,
           },
         );
         if (proposals.length === 0) return { content: `Nothing to change. ${skipped.join(" ")}`, isError: true };
