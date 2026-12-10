@@ -961,6 +961,11 @@ export interface RoutineRunCallView {
   /** Not text: nothing of its body was kept. */
   binary: boolean;
   test: boolean;
+  /**
+   * Its content isn't shown to this viewer (ADR 0283 §13, twenty-third round): it names no source, or its connected app
+   * is one the viewer may not use (a person's own connection is theirs alone).
+   */
+  withheld?: true;
 }
 
 /** The calls one run of this routine carried, oldest first (none for a run that wasn't a webhook's). */
@@ -968,25 +973,48 @@ export async function routineRunCalls(
   db: Executor,
   routine: { id: string; orgId: string },
   runId: string,
+  /** Who reads them: each call by its own source, whatever the routine's hook is now. */
+  viewerId: string,
 ): Promise<RoutineRunCallView[]> {
   const [run] = await db
     .select({ event: routineRuns.event })
     .from(routineRuns)
     .where(and(eq(routineRuns.id, runId), eq(routineRuns.routineId, routine.id), eq(routineRuns.orgId, routine.orgId)));
   if (!run) throw new NotFoundError("Run not found", "routine.run_not_found");
-  return run.event?.type === WEBHOOK_EVENT
-    ? callsOf(run.event).map((c, i) => ({
-        n: i + 1,
-        at: c.at,
-        method: c.method ?? "POST",
-        headers: c.headers,
-        bytes: c.bytes,
-        body: c.body,
-        cut: c.cut === true,
-        binary: c.binary === true,
-        test: c.test === true,
-      }))
-    : [];
+  if (run.event?.type !== WEBHOOK_EVENT) return [];
+  const calls = callsOf(run.event);
+  const { connectorNotYours } = await import("./connector-triggers");
+  const usable = new Map<string, boolean>();
+  const mayRead = async (c: HookCall) => {
+    if (!c.connectionId) return c.origin === "raw";
+    if (!usable.has(c.connectionId)) {
+      const [connection] = await db
+        .select({ ownerUserId: schema.connectorConnections.ownerUserId })
+        .from(schema.connectorConnections)
+        .where(
+          and(eq(schema.connectorConnections.id, c.connectionId), eq(schema.connectorConnections.orgId, routine.orgId)),
+        );
+      usable.set(
+        c.connectionId,
+        Boolean(connection) &&
+          !(await connectorNotYours(
+            db as never,
+            routine.orgId,
+            connection as { ownerUserId: string | null },
+            viewerId,
+          )),
+      );
+    }
+    return usable.get(c.connectionId) === true;
+  };
+  return Promise.all(
+    calls.map(async (c, i) => {
+      const base = { n: i + 1, at: c.at, method: c.method ?? "POST", bytes: c.bytes, test: c.test === true };
+      return (await mayRead(c))
+        ? { ...base, headers: c.headers, body: c.body, cut: c.cut === true, binary: c.binary === true }
+        : { ...base, headers: {}, body: "", cut: false, binary: false, withheld: true as const };
+    }),
+  );
 }
 
 /** How many calls a run carried; null for a run that wasn't a webhook's. */

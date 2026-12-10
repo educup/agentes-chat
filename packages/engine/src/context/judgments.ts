@@ -94,9 +94,11 @@ export async function findCandidates(
   limit = MAX_CANDIDATES,
   /** The conversations the writer reads where it answers (twenty-second round): candidates only of them, before ranking. */
   allowedChannels?: readonly string[],
+  /** Which rows the writer may read (an agents' DM's same-person rule, twenty-third round): applied before ranking. */
+  readable?: (candidate: ContextItem) => Promise<boolean>,
 ) {
   const subjectKey = normalizeSubject(input.subject ?? input.title ?? input.content.slice(0, 120));
-  const rows = await db
+  const scanned = await db
     .select()
     .from(contextItems)
     .where(
@@ -118,6 +120,9 @@ export async function findCandidates(
     )
     .orderBy(desc(contextItems.updatedAt))
     .limit(SCAN_LIMIT);
+  const rows = readable
+    ? (await Promise.all(scanned.map(async (r) => ((await readable(r)) ? [r] : [])))).flat()
+    : scanned;
   const text = textOf(input);
   // Words in most of the scope's items ("the", "que", the team's name) say nothing about the topic.
   const common = commonTerms(rows.map(textOf));
@@ -129,6 +134,26 @@ export async function findCandidates(
     .sort((a, b) => b.score - a.score)
     .slice(0, limit)
     .map((c) => c.row);
+}
+
+/**
+ * The conversations a write with no run behind it (reflection, the daily pass) may draw candidates from (ADR 0283 §13,
+ * twenty-third round): those of the item itself, and those every member reads; a candidate of any other conversation is
+ * never ranked nor judged beside it.
+ */
+export async function itemAudienceChannels(db: Executor, orgId: string, channelIds: readonly string[]) {
+  const everyone = await db
+    .select({ id: schema.channels.id })
+    .from(schema.channels)
+    .where(
+      and(
+        eq(schema.channels.orgId, orgId),
+        eq(schema.channels.kind, "channel"),
+        eq(schema.channels.visibility, "public"),
+        sql`cardinality(${schema.channels.audienceRoleIds}) = 0`,
+      ),
+    );
+  return [...new Set([...channelIds, ...everyone.map((c) => c.id)])];
 }
 
 export interface Judged {
@@ -233,10 +258,7 @@ export async function planConsolidation(
   /** The conversations the writer reads where it answers: candidates of any other never ranked nor judged. */
   allowedChannels?: readonly string[],
 ): Promise<Plan | null> {
-  const found = await findCandidates(db, input, MAX_CANDIDATES, allowedChannels);
-  const candidates = readable
-    ? (await Promise.all(found.map(async (c) => ((await readable(c)) ? [c] : [])))).flat()
-    : found;
+  const candidates = await findCandidates(db, input, MAX_CANDIDATES, allowedChannels, readable);
   if (candidates.length === 0) return { action: "create", related: [] };
   try {
     const judged = await judgeRelations(judge, input, candidates);

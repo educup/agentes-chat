@@ -524,9 +524,13 @@ export async function stillUnreached(tx: Executor, orgId: string, runId: string,
  * undefined anywhere else (or for a write with no run).
  */
 /** The conversations the writing run reads where it answers (`injectableChannels`); undefined for a write with no run. */
-async function writerChannels(db: Database, orgId: string, judging: MemoryJudging) {
+async function writerChannels(db: Database, orgId: string, judging: MemoryJudging, input?: NewContextItem) {
   const runId = judging.source?.runId;
-  if (!runId || !/^[0-9a-f-]{36}$/i.test(runId)) return undefined;
+  // No run behind it (reflection, a job): the item's own conversations and those every member read (twenty-third round).
+  if (!runId || !/^[0-9a-f-]{36}$/i.test(runId)) {
+    const { itemAudienceChannels } = await import("./judgments");
+    return input ? itemAudienceChannels(db, orgId, input.channelIds ?? []) : undefined;
+  }
   const [run] = await db
     .select({ agentId: schema.agentRuns.agentId, channelId: schema.agentRuns.channelId })
     .from(schema.agentRuns)
@@ -622,7 +626,7 @@ export async function consolidateItem(
       judge,
       input,
       await sameReaderOf(db, input.orgId, judging),
-      await writerChannels(db, input.orgId, judging),
+      await writerChannels(db, input.orgId, judging, input),
     );
     if (plan) {
       const done = await db.transaction(async (tx) => {
@@ -1258,6 +1262,19 @@ export async function makeTeamMemory(db: Database, actorId: string, orgId: strin
   const item = await loadItem(db, orgId, itemId, actorId);
   if (!item.agentId || item.status !== "active" || !(TEAM_KINDS as readonly string[]).includes(item.kind))
     throw new ValidationError("Only an agent's current fact, decision, preference or rule can become the team's");
+  // The team's is read by everyone (ADR 0283 §13, twenty-third round): a personal agent's memory, or one made of held
+  // words, becomes it only when every member reads everything it came from.
+  const { heldItemSql } = await import("../personal-agents/admit");
+  const { isPersonalAgentId } = await import("../personal-agents/reach");
+  const [held] = await db
+    .select({ id: contextItems.id })
+    .from(contextItems)
+    .where(and(eq(contextItems.id, item.id), sql`${heldItemSql('"context_items"')}`));
+  if (held || (await isPersonalAgentId(db, orgId, item.agentId))) {
+    const { everyoneReadsItem } = await import("./proposals");
+    if (!(await everyoneReadsItem(db, item)))
+      throw new ForbiddenError("This memory comes from a conversation not everyone reads: it can't become the team's");
+  }
   return db.transaction(async (tx) => {
     const team = await insertContextItem(tx, {
       orgId,
@@ -1288,6 +1305,9 @@ export async function makeTeamMemory(db: Database, actorId: string, orgId: strin
             eq(contextItems.kind, item.kind),
             sql`${contextItems.agentId} is not null`,
             personalActivityVisibleSql(orgId, sql`${contextItems.agentId}`, actorId),
+            // Never a copy made of held words, nor a personal agent's (its owner's alone): only the one promoted.
+            sql`(${contextItems.id} = ${item.id}::uuid or (not ${heldItemSql('"context_items"')}
+              and not exists (select 1 from agents pa where pa.id = ${contextItems.agentId} and pa.scope = 'personal')))`,
           ),
         )
     ).filter(
@@ -1306,6 +1326,30 @@ export async function makeTeamMemory(db: Database, actorId: string, orgId: strin
     }
     return team;
   });
+}
+
+/**
+ * The earlier versions of `itemIds` (what each superseded) as `viewerId` may read them (ADR 0283 §13, twenty-third
+ * round): none made of held words, and a personal agent's only for its owner. The caller bounds them by channel too.
+ */
+export async function previousVersionsFor(db: Database, orgId: string, viewerId: string, itemIds: readonly string[]) {
+  if (itemIds.length === 0) return [];
+  const { heldItemSql } = await import("../personal-agents/admit");
+  return db
+    .select({
+      supersededBy: contextItems.supersededBy,
+      content: contextItems.content,
+      channelIds: contextItems.channelIds,
+    })
+    .from(contextItems)
+    .where(
+      and(
+        eq(contextItems.orgId, orgId),
+        inArray(contextItems.supersededBy, [...itemIds]),
+        sql`not ${heldItemSql('"context_items"')}`,
+        sql`(${contextItems.agentId} is null or ${personalActivityVisibleSql(orgId, sql`${contextItems.agentId}`, viewerId)})`,
+      ),
+    );
 }
 
 /** Items by id regardless of status (for `expand`). */

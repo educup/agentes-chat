@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { eq, schema, sql } from "@agenteschat/db";
+import { eq, inArray, schema, sql } from "@agenteschat/db";
 import { systemText } from "@agenteschat/providers";
 import {
   addChannelMember,
@@ -33,12 +33,13 @@ import { createCalendarToolSource } from "../src/calendar-tools";
 import { buildRunContext } from "../src/context";
 import { consolidateByMeaning } from "../src/context/consolidate";
 import { learnFromRefusal } from "../src/context/feedback";
-import { consolidateItem, HeldOnTheWay } from "../src/context/items";
+import { consolidateItem, HeldOnTheWay, makeTeamMemory, previousVersionsFor } from "../src/context/items";
 import { findCandidates } from "../src/context/judgments";
 import { proposeChange, proposeFromItem } from "../src/context/proposals";
 import { reflectThread } from "../src/context/reflect";
 import { rulesForRun } from "../src/context/rules";
 import { memoryJudging } from "../src/context/summaries";
+import { ForbiddenError } from "../src/errors";
 import { createIssue } from "../src/issues";
 import { createFakeJudge } from "../src/judge";
 import { ingestMail, releaseRoutineEmails } from "../src/mail/inbound";
@@ -46,6 +47,7 @@ import { createNotebookToolSource, notebookPrompt, readNotebook, writeNotebook }
 import { absorb } from "../src/personal-agents/provenance";
 import { chatEventsAsRun, connectorNotesAsRun, routineEventAsRun } from "../src/personal-agents/routine-events";
 import { BOUNDED_TOOL_REFUSAL } from "../src/personal-agents/tool-policy";
+import { routineRunCalls } from "../src/routine-hooks";
 import { addRunStep } from "../src/runs";
 import { enabledSkills } from "../src/skills";
 import { addMember, type Fixture, setup } from "./fixtures";
@@ -2558,5 +2560,179 @@ describe("twenty-second round: free time within one workday (L4)", () => {
       expect(start.getUTCHours()).toBeGreaterThanOrEqual(9);
       expect(end.getUTCHours() * 60 + end.getUTCMinutes()).toBeLessThanOrEqual(18 * 60);
     }
+  });
+});
+
+describe("twenty-third round: team memory by its sources (R2)", () => {
+  test("a personal agent's memory of a private conversation can't become the team's; its copy is never archived", async () => {
+    f = await setup();
+    const w = await world("admin");
+    const said = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.finance.id,
+      author: { type: "person", userId: w.bruno.id },
+      body: "o segredo-290",
+    });
+    const dots = await itemOf(w.dot.id, null, "O segredo-290 fecha na sexta.", {
+      subject: "fechamento",
+      sourceIds: [said.id],
+    });
+    await expect(makeTeamMemory(f.db, w.bruno.id, f.org.id, dots.id)).rejects.toBeInstanceOf(ForbiddenError);
+    // A workspace agent's memory of the same subject becomes the team's; the personal copy stays its own.
+    const devs = await itemOf(f.agent.id, null, "O fechamento é na sexta.", { subject: "fechamento" });
+    await makeTeamMemory(f.db, w.bruno.id, f.org.id, devs.id);
+    const [row] = await f.db.select().from(schema.contextItems).where(eq(schema.contextItems.id, dots.id));
+    expect([row?.status, row?.supersededBy]).toEqual(["active", null]);
+  });
+
+  test("an earlier version shows only to who may read it", async () => {
+    f = await setup();
+    const w = await world();
+    const writer = await heldRun(w, [w.bruno.id]);
+    const now = await itemOf(null, null, "Agora.", { subject: "agora" });
+    const heldOld = await itemOf(w.dot.id, writer.runId, "o segredo-291", { subject: "antes" });
+    const personalOld = await itemOf(w.dot.id, null, "o segredo-292", { subject: "antes2" });
+    await f.db
+      .update(schema.contextItems)
+      .set({ status: "archived", supersededBy: now.id })
+      .where(inArray(schema.contextItems.id, [heldOld.id, personalOld.id]));
+    const forCarla = JSON.stringify(await previousVersionsFor(f.db, f.org.id, w.carla.id, [now.id]));
+    expect(forCarla).not.toContain("segredo-291");
+    expect(forCarla).not.toContain("segredo-292");
+    expect(JSON.stringify(await previousVersionsFor(f.db, f.org.id, w.bruno.id, [now.id]))).toContain("segredo-292");
+  });
+});
+
+describe("twenty-third round: a webhook run's calls by each call's own source (R1)", () => {
+  test("history shows a call's content only when its source is the viewer's to read", async () => {
+    f = await setup();
+    const w = await world();
+    const hers = await connection(w.carla.id);
+    const routine = await routineRow(f.agent.id, w.bruno.id);
+    const [run] = await f.db
+      .insert(schema.routineRuns)
+      .values({
+        orgId: f.org.id,
+        routineId: routine.id,
+        at: new Date(),
+        trigger: "event",
+        status: "done",
+        event: {
+          type: "webhook.received",
+          summary: "",
+          calls: [
+            { at: "", headers: { a: "o segredo-293" }, bytes: 1, body: "o segredo-293", connectionId: hers.id },
+            { at: "", headers: {}, bytes: 1, body: "o público-294", origin: "raw" },
+            { at: "", headers: {}, bytes: 1, body: "o segredo-295" },
+          ],
+        },
+      })
+      .returning();
+    const calls = await routineRunCalls(f.db, routine, run?.id ?? "", w.bruno.id);
+    expect(JSON.stringify(calls)).toContain("público-294");
+    expect(JSON.stringify(calls)).not.toContain("segredo-293");
+    expect(JSON.stringify(calls)).not.toContain("segredo-295");
+    expect(calls.map((c) => c.withheld ?? false)).toEqual([true, false, true]);
+  });
+});
+
+describe("twenty-third round: a retried batch by each message's own mailbox (R1)", () => {
+  test("the messages of the mailbox the watch reads now are handed on, whatever the batch's mailbox said", async () => {
+    f = await setup();
+    const w = await world();
+    const first = await mailbox(w.bruno.id, f.agent.id);
+    const second = await mailbox(w.bruno.id, f.agent.id);
+    const routine = await routineRow(f.agent.id, w.bruno.id);
+    const [watch] = await f.db
+      .insert(schema.mailWatches)
+      .values({ orgId: f.org.id, routineId: routine.id, accountId: second.id })
+      .returning();
+    const entry = (accountId: string, subject: string) => ({
+      accountId,
+      folder: "INBOX",
+      id: subject,
+      from: "c@x.com",
+      subject,
+      date: new Date().toISOString(),
+      snippet: "",
+    });
+    const [failed] = await f.db
+      .insert(schema.routineRuns)
+      .values({
+        orgId: f.org.id,
+        routineId: routine.id,
+        at: new Date(),
+        trigger: "event",
+        status: "failed",
+        event: {
+          type: "email.received",
+          accountId: first.id,
+          watchId: watch?.id,
+          messages: [entry(first.id, "o segredo-296"), entry(second.id, "o público-297")],
+          extra: 0,
+          summary: "",
+        },
+      })
+      .returning();
+    expect(await releaseRoutineEmails({ db: f.db }, failed?.id ?? "")).toBe(true);
+    const handed = JSON.stringify(
+      (await f.db.select().from(schema.routineRuns)).filter((r) => r.id !== failed?.id).map((r) => r.event),
+    );
+    expect(handed).toContain("público-297");
+    expect(handed).not.toContain("segredo-296");
+  });
+});
+
+describe("twenty-third round: background consolidation judges only what is read where the item is (R1)", () => {
+  test("reflection's write and the daily pass never send a private conversation's note to the judge", async () => {
+    f = await setup();
+    const w = await world();
+    await itemOf(f.agent.id, null, "o segredo-298 do mês", { subject: "orcamento", channelIds: [w.finance.id] });
+    const judge = createFakeJudge((kind) => (kind === "memory_relation" ? "related" : undefined));
+    await consolidateItem(
+      f.db,
+      {
+        orgId: f.org.id,
+        kind: "fact",
+        scopeType: "agent",
+        scopeId: f.agent.id,
+        agentId: f.agent.id,
+        subject: "orcamento",
+        content: "O orçamento do mês fechou.",
+        channelIds: [f.general.id],
+        trust: "high",
+        createdByKind: "job",
+      },
+      memoryJudging({ ...f.context, judge }),
+    );
+    expect(JSON.stringify(judge.calls)).not.toContain("segredo-298");
+    const daily = createFakeJudge((kind) => (kind === "memory_relation" ? "related" : undefined));
+    await consolidateByMeaning({ ...f.context, judge: daily }, f.org.id);
+    expect(JSON.stringify(daily.calls)).not.toContain("segredo-298");
+  });
+
+  test("an agents' DM's same-person rule applies before ranking: a readable candidate isn't crowded out", async () => {
+    f = await setup();
+    await world();
+    // The readable one is the oldest: ranked last, and cut if the rule came after the cut.
+    const readable = await itemOf(null, null, "Prazo legível.", { subject: "prazo", channelIds: [] });
+    await Bun.sleep(5);
+    for (let i = 0; i < 9; i++) await itemOf(null, null, `Prazo ${i}.`, { subject: "prazo", channelIds: [] });
+    const found = await findCandidates(
+      f.db,
+      {
+        orgId: f.org.id,
+        kind: "fact",
+        scopeType: "org",
+        scopeId: f.org.id,
+        agentId: null,
+        subject: "prazo",
+        content: "Prazo.",
+      },
+      1,
+      undefined,
+      async (c) => c.id === readable.id,
+    );
+    expect(found.map((c) => c.id)).toEqual([readable.id]);
   });
 });

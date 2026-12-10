@@ -183,17 +183,15 @@ export async function releaseRoutineEmails(deps: { db: Database }, routineRunId:
     .from(mailWatches)
     .where(eq(mailWatches.id, String(event.watchId ?? "")));
   if (!watch || watch.routineId !== routine.id) return false;
-  // Its own mailbox (twentieth round): a watch moved to another since keeps that mail out of the other's batch.
-  const original =
-    typeof (event as { accountId?: unknown }).accountId === "string"
-      ? (event as { accountId: string }).accountId
-      : null;
-  if (original !== watch.accountId) return false;
   const [account] = await db.select().from(mailAccounts).where(eq(mailAccounts.id, watch.accountId));
   if (!account || account.revokedAt) return false;
-  // Only the mail read in the folder the watch still reads (twenty-second round): one kept without its folder can't be
-  // placed, and stays out.
-  const kept = (event.messages as { folder?: unknown }[]).filter((m) => m.folder === watch.folder);
+  // Each message by its own mailbox and folder (twentieth to twenty-third rounds), before the batch's cap: only the mail
+  // read in the mailbox and folder the watch still reads is handed on, whatever the batch's own mailbox said; one kept
+  // without its folder can't be placed, and stays out.
+  const batchAccount = (event as { accountId?: unknown }).accountId;
+  const kept = (event.messages as { accountId?: unknown; folder?: unknown }[]).filter(
+    (m) => (m.accountId ?? batchAccount) === watch.accountId && m.folder === watch.folder,
+  );
   if (kept.length === 0) return false;
   const merge = await mailMerge(db, routine.orgId, account, watch.folder);
   const released = merge(

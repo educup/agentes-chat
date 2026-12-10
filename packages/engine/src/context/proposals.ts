@@ -282,7 +282,7 @@ const everyonesChannelSql = (c: string) =>
  * Whether every source of `item` is the whole workspace's (ADR 0283 §13, sixteenth round): not made of held words, and
  * every channel it names or its source messages were written in is one every member reads. One statement.
  */
-async function everyoneReadsItem(db: Executor, item: Pick<ContextItem, "id" | "orgId">) {
+export async function everyoneReadsItem(db: Executor, item: Pick<ContextItem, "id" | "orgId">) {
   const [row] = rowsOf<{ ok: boolean | string }>(
     // Nor made of a sealed message (a confidential thread's), whatever its other sources (nineteenth round).
     await db.execute(sql`select not ${heldItemSql("ci")} and not ${sealedItemSql("ci")}
