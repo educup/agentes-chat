@@ -1961,7 +1961,11 @@ async function executeRunInner(
   const learnLater = (d: TurnEndDecision) => {
     const context = deps.context;
     const correction = learned === "correction";
-    if (!context || (d.verdict !== "done" && d.rule !== "no_judge" && !correction)) return;
+    // A personal agent's run is never judged by the shared judge (`standingJudge`): its turn ends on `judge_error`, and
+    // what it taught is read from code signals alone, as with no judge (ADR 0283 §13, sixteenth round, R4). Learning
+    // still refuses a reached run (`afterTurnDone`, `learnRun`).
+    const unjudged = d.rule === "no_judge" || (d.rule === "judge_error" && agent?.scope === "personal");
+    if (!context || (d.verdict !== "done" && !unjudged && !correction)) return;
     const judged = d.verdict === "done" || correction;
     const signal = learned;
     later(() => afterTurnDone(context, run, { judged, signal }));

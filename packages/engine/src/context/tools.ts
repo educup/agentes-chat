@@ -47,6 +47,7 @@ import {
   admitHeldMessages,
   fillAdmitted,
   heldItemSql,
+  markItemsRead,
   markRead,
   type ReadRecord,
 } from "../personal-agents/admit";
@@ -1804,7 +1805,16 @@ async function changeableItem(ctx: ToolContext, id: string, requester: string | 
   const kept = await rightHandKeeps(ctx);
   if ("refused" in kept) return kept.refused;
   const [item] = await getContextItems(ctx.db, ctx.orgId, [id]);
-  const allowed = await agentVisibleChannels(ctx.db, ctx.orgId, ctx.agentId);
+  // Where it may change memory: a personal agent's run, what it reads for this run (its owner's reach narrowed here,
+  // `personalScopeOf`), never where it happens to be a member (ADR 0283 §13, sixteenth round, R4); any other agent, its
+  // channels.
+  const scope = await personalScopeOf(ctx.db, {
+    orgId: ctx.orgId,
+    agentId: ctx.agentId,
+    channelId: ctx.channelId,
+    runId: ctx.runId || undefined,
+  });
+  const allowed = scope ? scope.channels : await agentVisibleChannels(ctx.db, ctx.orgId, ctx.agentId);
   if (item?.status !== "active" || item.supersededBy || !item.channelIds.every((c) => allowed.includes(c))) {
     return "Not found.";
   }
@@ -1919,7 +1929,7 @@ function proposalSummary(
  * with `sessions`, also the agent's code sessions everyone in `channelId` reads (ADR 0215 §19), never for a background
  * run.
  */
-async function injectableChannels(
+export async function injectableChannels(
   db: Database,
   orgId: string,
   agentId: string,
@@ -2163,10 +2173,15 @@ export async function retrieveForRun(
   // Held words (ADR 0283 §13): a memory made of them only where they fit this run, which keeps their audience. The
   // "Also in your memory" titles too (fourteenth round): one batch, so a title is named only when its item is admitted.
   const listed = new Set(unsealed.map((i) => i.id));
-  const fit = await admitHeldItems(db, input.orgId, input.runId ?? null, [
-    ...unsealed,
-    ...often.filter((i) => !listed.has(i.id)),
-  ]);
+  // Admitted here, marked below for what the prompt renders (sixteenth round, R5): after the person filter, the dedup
+  // and the budget.
+  const fit = await admitHeldItems(
+    db,
+    input.orgId,
+    input.runId ?? null,
+    [...unsealed, ...often.filter((i) => !listed.has(i.id))],
+    { mark: false },
+  );
   const candidates = unsealed.filter((i) => fit.has(i.id));
   const fromDm = dm ? await Promise.all(candidates.map((i) => dm.item(i))) : null;
   const picked = pickDistinct(
@@ -2196,7 +2211,12 @@ export async function retrieveForRun(
   const also = rest.length
     ? `- Also in your memory, open with expand: ${rest.map((i) => `${cutText(nameOf(i), 50)} (id ${i.id})`).join("; ")}`
     : "";
-  if (also && used + also.length <= budget) lines.push(also);
+  const named = also && used + also.length <= budget;
+  if (named) lines.push(also);
+  await markItemsRead(db, input.orgId, input.runId ?? null, [
+    ...picked.filter((i) => seen.has(i.id)),
+    ...(named ? rest : []),
+  ]);
   return { text: lines.join("\n"), itemIds: [...seen], matchedIds: [...seen].filter((id) => matched.has(id)) };
 }
 

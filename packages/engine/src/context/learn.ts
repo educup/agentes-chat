@@ -1,6 +1,7 @@
 import type { ErrorTags } from "@agenteschat/adapters";
 import {
   and,
+  arrayContained,
   type Database,
   desc,
   type Executor,
@@ -586,18 +587,36 @@ export async function learnRun(
     .select({ slug: skills.slug })
     .from(skills)
     .where(and(eq(skills.orgId, run.orgId), eq(skills.ownerAgentId, agent.id), isNull(skills.deletedAt)));
-  const known = await db
-    .select({ title: contextItems.title, subject: contextItems.subjectKey })
+  // What it already knows, as the run itself would read it (ADR 0283 §13, sixteenth round, R1): only items of the
+  // conversations it may read (`injectableChannels`), never someone's own, and of those made of held words only the ones
+  // admitted to the run, which marks exactly the titles it names here.
+  const { injectableChannels } = await import("./tools");
+  const allowed = await injectableChannels(db, run.orgId, agent.id, run.channelId, { runId: run.id });
+  const candidates = await db
+    .select({
+      id: contextItems.id,
+      kind: contextItems.kind,
+      title: contextItems.title,
+      subject: contextItems.subjectKey,
+      sourceIds: contextItems.sourceIds,
+      channelIds: contextItems.channelIds,
+    })
     .from(contextItems)
     .where(
       and(
         eq(contextItems.orgId, run.orgId),
         eq(contextItems.status, "active"),
+        isNull(contextItems.supersededBy),
         or(eq(contextItems.agentId, agent.id), isNull(contextItems.agentId)),
+        ne(contextItems.scopeType, "person"),
+        arrayContained(contextItems.channelIds, allowed),
       ),
     )
     .orderBy(desc(contextItems.updatedAt))
     .limit(10);
+  const { admitHeldItems } = await import("../personal-agents/admit");
+  const fit = await admitHeldItems(db, run.orgId, run.id, candidates);
+  const known = candidates.filter((k) => fit.has(k.id));
 
   const lines = conversation.messages.map(
     (m, i) =>
@@ -770,7 +789,9 @@ export async function learnRun(
               : key || undefined,
       // A pointer, not a page's say: short.
       content: item.kind === "access" ? cutText(item.content.trim(), 300) : item.content.trim(),
-      sourceIds: [...new Set(cited.messages.map((m) => m.id))],
+      // What the run kept an audience for (a personal agent's run, ADR 0283 §13, sixteenth round, R2): the item names
+      // the run too, so every reader holds it to that audience, as for what the run saves itself.
+      sourceIds: [...new Set([...cited.messages.map((m) => m.id), ...(run.personalAudience ? [run.id] : [])])],
       channelIds: rightHand
         ? [run.channelId]
         : scope === "workspace" && item.kind === "access" && everywhere

@@ -75,7 +75,17 @@ import { handoffGuidance, noticeForOthers, noticeText } from "./notices";
 import { openRequestsBlock, openRequestsOf } from "./open-requests";
 import { parkedOnBlock } from "./parked-asks";
 import { peopleHere, peoplePrompt } from "./people-here";
-import { admitAndMark, fillAdmitted, heldMessageSql, readAsRun, WITHHELD_TEXT } from "./personal-agents/admit";
+import {
+  admitAndMark,
+  admitFiles,
+  admitHeld,
+  fillAdmitted,
+  heldMessageSql,
+  markRead,
+  type ReadRecord,
+  readAsRun,
+  WITHHELD_TEXT,
+} from "./personal-agents/admit";
 import { ownersAgentsPrompt } from "./personal-agents/consult";
 import { confidentialMessageIds, personalScopeOf } from "./personal-agents/reach";
 import { pluginsContext } from "./plugins/context";
@@ -399,6 +409,20 @@ export const RECENT_RUNS_READ = 50;
  * minutes), as one line: "(12 times)" at the place of its latest occurrence.
  * `entries` are oldest first; the newest `max` lines are kept.
  */
+/** The keys of `entries` that `collapseRepeats` keeps: the latest `max` distinct ones. */
+export function collapsedKeys(entries: { key: string }[], max: number): Set<string> {
+  const latest = new Map<string, number>();
+  entries.forEach((e, i) => {
+    latest.set(e.key, i);
+  });
+  return new Set(
+    [...latest]
+      .sort((a, b) => a[1] - b[1])
+      .slice(-max)
+      .map(([key]) => key),
+  );
+}
+
 export function collapseRepeats(entries: { key: string; line: string }[], max: number): string[] {
   const latest = new Map<string, { line: string; count: number; at: number }>();
   entries.forEach((e, i) => {
@@ -1125,9 +1149,12 @@ export async function buildRunContext(
   const samePerson = agentsDm ? await forSamePerson(db, run, fullHistory, trigger.id) : null;
   // Held words (ADR 0283 §13): a message held to an audience is read with its words when it is this run's own, was
   // delivered to it, or fits everyone where it answers (`readAsRun`, which absorbs it); otherwise it is left out here.
-  const history = await readAsRun(db, run.orgId, run.id, samePerson ? samePerson.history : fullHistory, {
+  const read = await readAsRun(db, run.orgId, run.id, samePerson ? samePerson.history : fullHistory, {
     withheld: (m) => ({ ...m, body: WITHHELD_TEXT, meta: {} }),
   });
+  // What its messages quote from elsewhere (a reply's excerpt, quoted passages), the trigger and its inbox included:
+  // each source admitted and placed on its own (ADR 0283 §13, sixteenth round, R1).
+  const history = await quotedSourcesAsRun(db, run.orgId, run.id, read);
 
   // What other agents handed it for the person of this DM happened elsewhere (the agents' DM, a task), never shown here.
   const handedHere =
@@ -1290,13 +1317,16 @@ export async function buildRunContext(
   // Each step is its run's words (ADR 0283 §13, fifteenth round, R1): a held run's reach only a reader it fits (a run
   // that keeps no audience, none), and a personal run that reads them from another conversation not everyone reads is
   // reached.
-  const actionRows = await admitAndMark(
-    db,
-    run.orgId,
-    run.id,
-    loadedActions.map((a, i) => ({ a, i })),
-    ({ a, i }) => ({ id: String(i), producerRunId: a.run_id, channelId: a.channel_id, threadRootId: a.thread_root_id }),
-  ).then((kept) => kept.map(({ a }) => a));
+  // Admitted here, marked below for the lines the prompt actually shows (sixteenth round, R5): after the same-person
+  // filter and the cut to the latest ones.
+  const actionRecord = new Map<ActionRow, ReadRecord>(
+    loadedActions.map((a, i) => [
+      a,
+      { id: String(i), producerRunId: a.run_id, channelId: a.channel_id, threadRootId: a.thread_root_id },
+    ]),
+  );
+  const admittedActions = await admitHeld(db, run.orgId, run.id, [...actionRecord.values()], { mark: false });
+  const actionRows = loadedActions.filter((a) => admittedActions.has(actionRecord.get(a)?.id ?? ""));
   // A result read from outside never shows here (ADR 0117): only that the tool read it. Nor does anything a run of
   // a confidential thread did (ADR 0190): what it called next may repeat what it read.
   const firstLine = (d: { content?: unknown; data?: { outside?: unknown } }, confidential: boolean) =>
@@ -1315,11 +1345,12 @@ export async function buildRunContext(
   // Oldest first in each block (a union keeps no order of its own).
   const time = (r: ActionRow) => new Date(r.created_at).getTime();
   actionRows.sort((x, y) => time(x) - time(y));
-  const recentActions = collapseRepeats(
-    actionRows
-      // In the agents' DM, only what was done for the same person.
-      .filter((r) => !r.elsewhere && (!samePerson || samePerson.runIds.has(r.run_id)))
-      .map((a) => {
+  const recentEntries = actionRows
+    // In the agents' DM, only what was done for the same person.
+    .filter((r) => !r.elsewhere && (!samePerson || samePerson.runIds.has(r.run_id)))
+    .map((a) => ({
+      row: a,
+      ...((): { key: string; line: string } => {
         // A CLI's own call in a code session (ADR 0215 §7): what it did and how it went, never its output.
         const cli = cliStepOf(a.data);
         const d = a.data as { name?: string; content?: string; isError?: boolean; data?: { outside?: unknown } };
@@ -1340,9 +1371,9 @@ export async function buildRunContext(
         }
         const line = `- @${a.handle} ${d.name ?? "?"} → ${firstLine(d, a.confidential)} (${d.isError ? "error" : "ok"})`;
         return { key: line, line };
-      }),
-    RECENT_ACTIONS_MAX,
-  );
+      })(),
+    }));
+  const recentActions = collapseRepeats(recentEntries, RECENT_ACTIONS_MAX);
   /** Where "Recent actions" were done, for their heading. */
   const actionsWhere =
     channel.kind === "code"
@@ -1358,10 +1389,11 @@ export async function buildRunContext(
   const behindName = behind ? (names.get(behind) ?? (await userNameOf(db, behind)) ?? "a person") : null;
   // `ask_user` reaches them only where its card goes (`consultedFor`): none when this agent answers agents only for them.
   const asksBehind = !!behind && !!(await consultationOrigin(db, run.orgId, run.id));
-  const workElsewhere = collapseRepeats(
-    actionRows
-      .filter((r) => r.elsewhere)
-      .map((a) => {
+  const elsewhereEntries = actionRows
+    .filter((r) => r.elsewhere)
+    .map((a) => ({
+      row: a,
+      ...((): { key: string; line: string } => {
         // A code session by its title (ADR 0215 §19): people's words, quoted.
         const where =
           a.kind === "code" && a.session_title
@@ -1381,9 +1413,17 @@ export async function buildRunContext(
           key: `${where}|${d.name}|${firstLine(d, a.confidential)}`,
           line: `- ${where}, ${at}: ${d.name ?? "?"} → ${firstLine(d, a.confidential)}`,
         };
-      }),
-    WORK_ELSEWHERE_MAX,
-  );
+      })(),
+    }));
+  const workElsewhere = collapseRepeats(elsewhereEntries, WORK_ELSEWHERE_MAX);
+  // Marked for the steps whose lines are shown (R5): every step behind a line kept, none cut.
+  const shownKeys = (entries: { key: string }[], max: number) => collapsedKeys(entries, max);
+  const recentShown = shownKeys(recentEntries, RECENT_ACTIONS_MAX);
+  const elsewhereShown = shownKeys(elsewhereEntries, WORK_ELSEWHERE_MAX);
+  await markRead(db, run.orgId, run.id, [
+    ...recentEntries.flatMap((e) => (recentShown.has(e.key) ? [actionRecord.get(e.row) as ReadRecord] : [])),
+    ...elsewhereEntries.flatMap((e) => (elsewhereShown.has(e.key) ? [actionRecord.get(e.row) as ReadRecord] : [])),
+  ]);
   // Only where that person is the one reading: never into a DM with someone else in it.
   const handed = members.every((m) => !m.userId || m.userId === requester) ? handedRows.map(handedLine) : [];
   // What the other agents here can do, so this one never answers for them.
@@ -2514,6 +2554,94 @@ async function personNotes(
  * The person's latest message where the chain began (`consultationOrigin`), else here: it tells a turn another agent
  * started which language they speak. Short, and never a confidential one: it only shows the language.
  */
+/**
+ * `history` with what its messages quote from elsewhere (ADR 0283 §13, sixteenth round, R1): a reply's excerpt
+ * (`meta.replyTo`) and quoted passages' heads (`meta.quotes`) are shown only when their source message or file is
+ * admitted to the run (`admitHeld`, `admitFiles`), else left out. The run is marked for what reaches the model (R5): an
+ * excerpt it is shown, and every quoted passage's source, whose words are in the message itself. Nothing quoted: no
+ * statement.
+ */
+async function quotedSourcesAsRun(db: Database, orgId: string, runId: string, history: Message[]): Promise<Message[]> {
+  const replyOf = (m: Message) => {
+    const r = m.meta?.replyTo as { messageId?: unknown; excerpt?: unknown } | undefined;
+    return r && typeof r.messageId === "string" && UUID.test(r.messageId) && typeof r.excerpt === "string" && r.excerpt
+      ? r.messageId
+      : null;
+  };
+  const quotesOf = (m: Message) => (Array.isArray(m.meta?.quotes) ? (m.meta.quotes as QuoteRef[]) : []);
+  const messageIds = new Set<string>();
+  const fileIds = new Set<string>();
+  for (const m of history) {
+    const reply = replyOf(m);
+    if (reply) messageIds.add(reply);
+    for (const q of quotesOf(m)) {
+      if (q?.source?.kind === "message" && UUID.test(q.source.messageId)) messageIds.add(q.source.messageId);
+      if (q?.source?.kind === "file" && UUID.test(q.source.artifactId)) fileIds.add(q.source.artifactId);
+    }
+  }
+  if (messageIds.size === 0 && fileIds.size === 0) return history;
+  const sources = messageIds.size
+    ? await db
+        .select({
+          id: messages.id,
+          channelId: messages.channelId,
+          threadId: messages.threadId,
+          audience: messages.audience,
+          agentRunId: messages.agentRunId,
+        })
+        .from(messages)
+        .where(and(eq(messages.orgId, orgId), inArray(messages.id, [...messageIds])))
+    : [];
+  const byId = new Map(sources.map((r) => [r.id, r]));
+  const recordOf = (id: string): ReadRecord => {
+    const r = byId.get(id);
+    // A source that is gone can't be placed: shown nowhere, and counted as reached where its words are read.
+    return r
+      ? {
+          id,
+          messageId: id,
+          audience: r.audience,
+          producerRunId: r.agentRunId,
+          channelId: r.channelId,
+          threadRootId: r.threadId ?? r.id,
+        }
+      : { id, messageId: id, unknown: true };
+  };
+  const okMessages = await admitHeld(
+    db,
+    orgId,
+    runId,
+    sources.map((r) => recordOf(r.id)),
+    { mark: false },
+  );
+  const okFiles = fileIds.size ? await admitFiles(db, orgId, runId, [...fileIds], { mark: false }) : new Set<string>();
+  const shown: ReadRecord[] = [];
+  const out = history.map((m) => {
+    const reply = replyOf(m);
+    const quotes = quotesOf(m);
+    if (!reply && quotes.length === 0) return m;
+    const meta = { ...m.meta };
+    if (reply) {
+      if (okMessages.has(reply)) shown.push(recordOf(reply));
+      else meta.replyTo = { ...(m.meta?.replyTo as object), excerpt: undefined };
+    }
+    if (quotes.length > 0) {
+      for (const q of quotes)
+        if (q?.source?.kind === "message") shown.push(recordOf(q.source.messageId));
+        else if (q?.source?.kind === "file")
+          shown.push({ id: q.source.artifactId, artifactIds: [q.source.artifactId] });
+      meta.quotes = quotes.filter((q) =>
+        q?.source?.kind === "message"
+          ? okMessages.has(q.source.messageId)
+          : q?.source?.kind === "file" && okFiles.has(q.source.artifactId),
+      );
+    }
+    return { ...m, meta };
+  });
+  await markRead(db, orgId, runId, shown);
+  return out;
+}
+
 /** Messages a prompt part quotes, of those run `runId` may read: admitted and marked as returned (`admitAndMark`). */
 async function quotedAsRun<
   T extends {
