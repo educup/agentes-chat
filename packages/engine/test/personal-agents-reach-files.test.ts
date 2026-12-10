@@ -22,7 +22,7 @@ import { admitFile } from "../src/personal-agents/admit";
 import { absorb } from "../src/personal-agents/provenance";
 import { audienceOfAnchors } from "../src/personal-agents/reach";
 import { searchForUser } from "../src/search";
-import { addMember, type Fixture, setup } from "./fixtures";
+import { addMember, type Fixture, makePersonal, setup } from "./fixtures";
 import { connectedComputer } from "./machine-fixtures";
 
 /*
@@ -220,10 +220,7 @@ describe("round 14: files a held run wrote into (ADR 0283 §13)", () => {
       },
     });
     // @dev is the owner's own here: a run of its in #general fits what another of its runs kept there.
-    await f.db
-      .update(schema.agents)
-      .set({ scope: "personal", ownerUserId: f.owner.id, audienceMode: "owner", consultable: false })
-      .where(eq(schema.agents.id, f.agent.id));
+    await makePersonal(f.db, f.agent.id, f.owner.id);
     clearCaches();
     const producer = await runOf(f.agent.id, f.owner.id, f.general.id);
     await absorb(f.db, f.org.id, producer.runId, { audience: await everyoneIn(f.general.id) });
