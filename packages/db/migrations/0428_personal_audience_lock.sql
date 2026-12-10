@@ -497,7 +497,10 @@ BEGIN
     places AS (
       SELECT (p->>'c')::uuid AS channel_id, nullif(p->>'t', '')::uuid AS thread_id, NULL::uuid AS id
         FROM jsonb_array_elements(coalesce(p_places, '[]'::jsonb)) p
-      UNION ALL SELECT msg.channel_id, coalesce(msg.thread_id, CASE WHEN agents_dm THEN msg.id END), msg.id FROM msg
+      UNION ALL SELECT msg.channel_id, coalesce(msg.thread_id, CASE WHEN agents_dm AND msg.channel_id = r.channel_id THEN msg.id END), msg.id FROM msg
+      -- A message it quotes (a reply to one): placed by its own row.
+      UNION ALL SELECT qm.channel_id, coalesce(qm.thread_id, CASE WHEN agents_dm AND qm.channel_id = r.channel_id THEN qm.id END), qm.id
+        FROM msg JOIN messages qm ON qm.org_id = r.org_id AND qm.id::text = msg.meta->'replyTo'->>'messageId'
       -- A run asked at a channel's top level answers there (its thread root is its trigger): that top level.
       UNION ALL SELECT runs.channel_id, CASE WHEN NOT agents_dm AND runs.thread_root_id = runs.trigger_message_id
           THEN NULL ELSE runs.thread_root_id END, runs.id FROM runs
@@ -509,12 +512,22 @@ BEGIN
           THEN NULL ELSE o.thread_root_id END, o.id
         FROM outcomes o LEFT JOIN agent_runs orr ON orr.id = o.run_id WHERE o.org_id = r.org_id
         AND o.id = ANY(refs) AND o.run_id IS DISTINCT FROM p_run
+    ),
+    -- The conversations its answer goes to, in an agents' DM: where the run that asked it works (one level).
+    anchors AS (
+      SELECT ar.channel_id, CASE WHEN ar.thread_root_id = ar.trigger_message_id THEN NULL ELSE ar.thread_root_id END
+          AS thread_id
+        FROM agent_consultations q JOIN agent_runs ar ON ar.id = q.asker_run_id
+        WHERE agents_dm AND q.org_id = r.org_id AND q.target_run_id = p_run
     )
     SELECT
       -- A relayed message whose consultation is gone, or a message from beyond our apps: no place to read it by.
       EXISTS (SELECT 1 FROM msg WHERE (msg.meta ? 'consultation' AND NOT EXISTS (SELECT 1 FROM consult
           WHERE consult.id::text = msg.meta->'consultation'->>'id'))
-        OR msg.meta ? 'origins' OR coalesce(msg.meta->>'readOutside', '') = 'true')
+        OR msg.meta ? 'origins' OR coalesce(msg.meta->>'readOutside', '') = 'true'
+        -- A quote of a message that is gone.
+        OR (msg.meta->'replyTo'->>'messageId' IS NOT NULL AND NOT EXISTS (SELECT 1 FROM messages qm
+          WHERE qm.org_id = r.org_id AND qm.id::text = msg.meta->'replyTo'->>'messageId')))
       -- A run that reached something: its words carry it.
       OR EXISTS (SELECT 1 FROM runs WHERE runs.personal_reached)
       -- A wiki page limited to people, roles, some agents or a folder's audience: not everyone's.
@@ -532,6 +545,8 @@ BEGIN
           NOT coalesce(pl.channel_id = r.channel_id AND (pl.thread_id IS NOT DISTINCT FROM r.thread_root_id
             OR pl.id IS NOT DISTINCT FROM r.thread_root_id
             OR (NOT agents_dm AND (pl.thread_id IS NULL OR pl.thread_id = r.thread_root_id))), false)
+          AND NOT EXISTS (SELECT 1 FROM anchors an WHERE an.channel_id = pl.channel_id
+            AND (pl.thread_id IS NULL OR pl.thread_id = an.thread_id OR pl.id = an.thread_id))
           AND NOT coalesce(c.kind = 'channel' AND c.visibility = 'public' AND cardinality(c.audience_role_ids) = 0,
             false)))
       -- A file: everyone's, its conversation's, or private (a standalone Drive file included); a reached run's.

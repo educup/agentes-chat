@@ -352,9 +352,12 @@ export async function readAsRun<T extends RunReadable>(
   return filled.map((m) => (m.audience && !opened.has(m.id) && options.withheld ? options.withheld(m) : m));
 }
 
-/** Whether a message's meta names another conversation or the outside (a consultation it relays, origins, a forward). */
+/**
+ * Whether a message's meta names another conversation or the outside (a consultation it relays, origins, a forward, a
+ * quote): placed by its own row (`run_reach`).
+ */
 const carriesElsewhere = (meta: Record<string, unknown> | null | undefined) =>
-  Boolean(meta && ("consultation" in meta || "origins" in meta || meta.readOutside === true));
+  Boolean(meta && ("consultation" in meta || "origins" in meta || "replyTo" in meta || meta.readOutside === true));
 
 /** One message by id as run `runId` reads it (`readAsRun`), or null. */
 export async function runMessage(db: Executor, orgId: string, runId: string, messageId: string) {
@@ -405,6 +408,41 @@ export async function admitFile(db: Executor, orgId: string, readerRunId: string
         );
   const ok = others.every((id) => admitted.has(id));
   // The file itself, by its place, its sharing and its producers (fourteenth and fifteenth rounds, `run_reach`).
+  if (ok) await markReached(db, orgId, readerRunId, { artifacts: [artifactId] });
+  return ok;
+}
+
+/**
+ * `admitFile` for the head of a live file as it was read (ADR 0283 §13, fifteenth round): the producers of exactly what
+ * the reader renders (its versions, the changes up to `seq`, the compacted ones), admitted after the read, so a change
+ * written between the access check and the read is decided too. Marks the run for the file when it may read it.
+ */
+export async function admitLiveHead(
+  db: Executor,
+  orgId: string,
+  readerRunId: string | null,
+  artifactId: string,
+  seq: number,
+) {
+  const producers = rowsOf<{ run_id: string }>(
+    await db.execute(sql`select v.run_id from artifact_versions v where v.artifact_id = ${artifactId}::uuid
+        and v.run_id is not null
+      union select u.run_id from live_doc_updates u where u.artifact_id = ${artifactId}::uuid and u.run_id is not null
+        and u.seq <= ${seq}
+      union select unnest(d.folded_run_ids) from live_docs d where d.artifact_id = ${artifactId}::uuid`),
+  ).map((r) => r.run_id);
+  const others = [...new Set(producers)].filter((id) => id !== readerRunId);
+  const admitted =
+    others.length === 0
+      ? new Set<string>()
+      : await admitHeld(
+          db,
+          orgId,
+          readerRunId,
+          others.map((id) => ({ id, producerRunId: id })),
+          { mark: false },
+        );
+  const ok = others.every((id) => admitted.has(id));
   if (ok) await markReached(db, orgId, readerRunId, { artifacts: [artifactId] });
   return ok;
 }

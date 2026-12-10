@@ -3616,6 +3616,111 @@ describe("round 15: the core of what a run reached (ADR 0283 §13)", () => {
     expect([row?.personalReached, row?.personalAudience]).toEqual([true, [w.bruno.id]]);
   });
 
+  test("K4: a quote of a message from a private conversation elsewhere reaches the run that reads it", async () => {
+    f = await setup();
+    const { w, ctx } = await started("dm");
+    const there = await say(w.carla.id, w.finance.id, "o orçamento é segredo-198");
+    const quoting = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.withDot.id,
+      author: { type: "person", userId: w.bruno.id },
+      body: "e isto?",
+      meta: { replyTo: { messageId: there.id } },
+    });
+    const plain = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.withDot.id,
+      author: { type: "person", userId: w.bruno.id },
+      body: "bom dia",
+    });
+    await readAsRun(f.db, f.org.id, ctx.runId, [plain]);
+    expect(await reachedOf(ctx.runId)).toBe(false);
+    await readAsRun(f.db, f.org.id, ctx.runId, [quoting]);
+    expect(await reachedOf(ctx.runId)).toBe(true);
+  });
+
+  test("K4: a consulted run reads its asker's conversation as where it answers; another private one reaches it", async () => {
+    f = await setup();
+    const w = await world();
+    const scout = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Scout", handle: "scout", credentialId: f.credential.id },
+      MODEL,
+    );
+    await addChannelMember(f.db, f.owner.id, f.org.id, w.finance.id, { agentId: scout.id });
+    const asking = await runOf(scout.id, w.bruno.id, w.finance.id, "pergunte ao dot");
+    expect(
+      (await use([createAskAgentToolSource()], asking, "ask_agent", { agent: "dot", question: "o orçamento?" }))
+        .isError,
+    ).toBeFalsy();
+    const [row] = await f.db
+      .select()
+      .from(schema.agentConsultations)
+      .where(eq(schema.agentConsultations.askerRunId, asking.runId));
+    if (!row?.targetRunId) throw new Error("no consulted run");
+    const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, row.targetRunId));
+    if (!run) throw new Error("no consulted run");
+    await ensurePersonalAudience(f.db, run);
+    expect(await reachedOf(run.id)).toBe(false);
+    const here = await say(w.carla.id, w.finance.id, "o orçamento fecha em 42");
+    await readAsRun(f.db, f.org.id, run.id, [here]);
+    expect(await reachedOf(run.id)).toBe(false);
+    const elsewhere = await say(f.owner.id, w.board.id, "a diretoria decide segredo-199");
+    await readAsRun(f.db, f.org.id, run.id, [elsewhere]);
+    expect(await reachedOf(run.id)).toBe(true);
+  });
+
+  test("K6: a live document's head is admitted as read: a held change written after the access check is never shown", async () => {
+    f = await setup();
+    const w = await world();
+    const { liveDocsFor } = await import("./live-fixtures");
+    const { createLiveFileToolSource } = await import("../src/live/tools");
+    const docs = liveDocsFor(f, "k6");
+    const brunoP = { type: "person" as const, userId: w.bruno.id };
+    const file = await createArtifact(f.artifactDeps, brunoP, f.org.id, {
+      title: "Plano",
+      channelId: f.general.id,
+      content: { kind: "document", markdown: "# plano aberto" },
+    });
+    const first = await docs.read(f.org.id, file.id);
+    first.doc.destroy();
+    const writer = await runOf(w.dot.id, w.bruno.id, f.general.id, "@dot edite");
+    // Between the reader's access check and its read, a run that then keeps Bruno alone changes the document.
+    const racing = {
+      ...docs,
+      read: async (orgId: string, id: string) => {
+        await f.db.insert(schema.liveDocUpdates).values({
+          artifactId: id,
+          orgId,
+          seq: first.seq + 1,
+          update: "AA==",
+          bytes: 1,
+          actorType: "agent",
+          actorId: w.dot.id,
+          runId: writer.runId,
+        });
+        await f.db
+          .update(schema.liveDocs)
+          .set({ headSeq: first.seq + 1 })
+          .where(eq(schema.liveDocs.artifactId, id));
+        await absorb(f.db, f.org.id, writer.runId, { audience: [w.bruno.id], reached: true });
+        return docs.read(orgId, id);
+      },
+    };
+    await f.db
+      .insert(schema.agentScopes)
+      .values({ orgId: f.org.id, agentId: f.agent.id, scope: "drive:read" })
+      .onConflictDoNothing();
+    const reader = await runOf(f.agent.id, w.bruno.id, f.general.id, "@dev o plano?");
+    const tools = [createLiveFileToolSource({ artifacts: f.artifactDeps, live: racing as never })];
+    const out = await use(tools, reader, "read_document", { file: file.id });
+    expect(out.isError).toBe(true);
+    expect(out.content).not.toContain("plano aberto");
+    await docs.close?.();
+  });
+
   test("a message forwarded from outside our apps, read from history, can't be placed: reached", async () => {
     f = await setup();
     const { w, ctx } = await started("dm");
