@@ -9580,6 +9580,9 @@
   "routing.reflectionOff": {
     "value": "Memory doesn't learn from finished conversations yet: that needs a provider key, added above."
   },
+  "routing.endpointUnavailable": {
+    "value": "Background tasks are paused. Allow an endpoint to run them, then save and test a model."
+  },
   "routing.how": {
     "value": "How agents are picked"
   },
@@ -26932,6 +26935,15 @@
   "models.picks": {
     "value": "{{provider}} · Good picks"
   },
+  "endpoint.backgroundTasks": {
+    "value": "Use this endpoint for background tasks"
+  },
+  "endpoint.backgroundTasksHelp": {
+    "value": "Routing and background tasks may send workspace conversation history to this endpoint and incur charges on its key."
+  },
+  "endpoint.testAgain": {
+    "value": "The endpoint changed. Save and test it again."
+  },
   "endpoint.option": {
     "value": "Other provider"
   },
@@ -26988,6 +27000,9 @@
   },
   "endpoint.modelPlaceholder": {
     "value": "Model id, like llama-4"
+  },
+  "endpoint.systemModel": {
+    "value": "This endpoint model must pass the tool test first."
   },
   "endpoint.modelInvalid": {
     "value": "That doesn't look like a model id."

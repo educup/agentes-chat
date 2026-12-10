@@ -3704,6 +3704,7 @@
   "routing": {
     "title": "Siapa yang memilih agen",
     "reflectionOff": "Memori belum belajar dari percakapan yang selesai: untuk itu perlu kunci penyedia, di atas.",
+    "endpointUnavailable": "Tugas latar belakang dijeda. Izinkan endpoint, lalu simpan dan uji model.",
     "how": "Cara agen dipilih",
     "by": {
       "jev": "Jev memilih siapa yang menjawab tiap pesan tanpa sebutan.",
@@ -10693,6 +10694,9 @@
     "picks": "{{provider}} · Pilihan bagus"
   },
   "endpoint": {
+    "backgroundTasks": "Gunakan endpoint ini untuk tugas latar belakang",
+    "backgroundTasksHelp": "Perutean dan tugas dapat mengirim riwayat percakapan ke endpoint ini dan menimbulkan biaya pada kuncinya.",
+    "testAgain": "Endpoint berubah. Simpan dan uji lagi.",
     "option": "Penyedia lain",
     "optionSub": "Kompatibel dengan OpenAI atau Claude: gateway, Ollama, vLLM, LM Studio, LiteLLM",
     "name": "Nama",
@@ -10714,6 +10718,7 @@
     "addModel": "Tambahkan model",
     "add": "Tambah",
     "modelPlaceholder": "Id model, seperti llama-4",
+    "systemModel": "Model endpoint ini harus lulus uji alat terlebih dahulu.",
     "modelInvalid": "Itu tidak terlihat seperti id model.",
     "priceIn": "{{model}}: harga input",
     "priceOut": "{{model}}: harga output",

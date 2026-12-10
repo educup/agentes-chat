@@ -1,8 +1,9 @@
 import { and, desc, eq, inArray, isNull, lt, schema, sql } from "@agenteschat/db";
 import { isConfidential } from "./confidential";
 import { getChannelCached } from "./context";
-import { type ContextDeps, isTrustedMessage, resolveSummaryModel } from "./context/summaries";
+import { type ContextDeps, isTrustedMessage, resolveSummaryWithSources, threadHistory } from "./context/summaries";
 import { isPersonalDm } from "./dms";
+import type { EndpointSources } from "./endpoint-sources";
 import { publishChannelEvent } from "./events";
 import { mediaOf } from "./media";
 import { replyExcerpt } from "./messages";
@@ -166,16 +167,25 @@ async function conversationLines(db: ContextDeps["db"], orgId: string, root: Row
   };
   const line = (m: Row) =>
     `${m.id === askId ? "[the ask] " : ""}${isTrustedMessage(m) ? "" : "[untrusted] "}[${author(m)}]: ${neutralizeUntrusted(said(m))}`;
-  const thread = `<thread>\n${[root, ...replies].map(line).join("\n")}\n</thread>`;
-  const text = before.length ? `<earlier>\n${before.map(line).join("\n")}\n</earlier>\n${thread}` : thread;
-  return { replies, text };
+  const prompt = () => {
+    const thread = threadHistory([root, ...replies].map(line).join("\n"));
+    return {
+      ...thread,
+      earlier: before.map(line).join("\n"),
+      wrap: (history: string, older?: string) =>
+        (older ? `<earlier>\n${older}\n</earlier>\n` : "") + thread.wrap(history),
+    };
+  };
+  return { replies, sources: { messageIds: all.map((m) => m.id) }, prompt };
 }
 
 /** The org's cheap model on these lines: the thread's title and "resolved?" (or the work's words), null when it fails. */
 async function askAssessment(
   deps: ContextDeps,
   orgId: string,
-  text: string,
+  model: string,
+  sources: EndpointSources,
+  prompt: ReturnType<typeof threadHistory>,
   about: { agentId?: string; runId?: string; threadRootId: string; channelId: string },
   ask: { system: string; schema: Record<string, unknown> } = { system: SYSTEM, schema: OUTPUT_SCHEMA },
 ) {
@@ -184,9 +194,11 @@ async function askAssessment(
       orgId,
       ...about,
       kind: "summary",
-      model: await resolveSummaryModel(deps, orgId),
+      model,
+      sources,
       system: ask.system,
-      messages: [{ role: "user", content: text }],
+      messages: [],
+      history: prompt,
       maxTokens: 300,
       effort: "low",
       outputSchema: ask.schema,
@@ -235,9 +247,14 @@ export async function nameWork(
     );
   // A confidential thread (ADR 0190) gets no name from a model: a title is read outside the thread.
   if (!root || isConfidential(root.meta) || (await isPersonalDm(deps.db, input.orgId, root.channelId))) return null;
-  const { text } = await conversationLines(deps.db, input.orgId, root, true, input.askId ?? undefined);
+  const { sources, prompt } = await conversationLines(deps.db, input.orgId, root, true, input.askId ?? undefined);
+  const model = await resolveSummaryWithSources(deps, input.orgId, sources).catch(() => null);
+  if (!model) return null;
   const about = { agentId: input.agentId, runId: input.runId, threadRootId: root.id, channelId: root.channelId };
-  const answer = await askAssessment(deps, input.orgId, text, about, { system: WORK_SYSTEM, schema: WORK_SCHEMA });
+  const answer = await askAssessment(deps, input.orgId, model, sources, prompt(), about, {
+    system: WORK_SYSTEM,
+    schema: WORK_SCHEMA,
+  });
   return answer ? { title: cleanAssessedTitle(answer.title), say: cleanWorkSay(answer.say) } : null;
 }
 
@@ -273,7 +290,7 @@ export async function assessThread(
     .from(threads)
     .where(and(eq(threads.orgId, orgId), eq(threads.rootMessageId, root.id)));
   if (row && row.state !== "open") return null;
-  const { replies, text } = await conversationLines(db, orgId, root);
+  const { replies, sources, prompt } = await conversationLines(db, orgId, root);
   const last = replies.at(-1);
   if (!last) return null;
   // A newer reply came after the one that asked: its own job assesses the thread later. Newer by when it was posted
@@ -281,7 +298,9 @@ export async function assessThread(
   const newest = replies.reduce((a, b) => (b.id > a.id ? b : a));
   if (input.messageId && newest.id !== input.messageId) return null;
 
-  const answer = await askAssessment(deps, orgId, text, { threadRootId, channelId: root.channelId });
+  const model = await resolveSummaryWithSources(deps, orgId, sources).catch(() => null);
+  if (!model) return null;
+  const answer = await askAssessment(deps, orgId, model, sources, prompt(), { threadRootId, channelId: root.channelId });
   if (!answer) return null;
   const title = cleanAssessedTitle(answer.title);
   const resolved = answer.resolved === true;

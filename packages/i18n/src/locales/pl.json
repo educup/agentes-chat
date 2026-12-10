@@ -4195,6 +4195,7 @@
   "routing": {
     "title": "Kto wybiera agentów",
     "reflectionOff": "Pamięć jeszcze nie uczy się z zakończonych rozmów: do tego potrzebny jest klucz dostawcy, powyżej.",
+    "endpointUnavailable": "Zadania w tle są wstrzymane. Zezwól na punkt końcowy, zapisz i przetestuj model.",
     "how": "Jak wybierani są agenci",
     "by": {
       "jev": "Jev wybiera, kto odpowie na każdą wiadomość bez wzmianki.",
@@ -11924,6 +11925,9 @@
     "picks": "{{provider}} · Dobre wybory"
   },
   "endpoint": {
+    "backgroundTasks": "Użyj tego punktu końcowego do zadań w tle",
+    "backgroundTasksHelp": "Routing i zadania mogą wysyłać historię rozmów do tego punktu końcowego i generować opłaty na jego kluczu.",
+    "testAgain": "Punkt końcowy się zmienił. Zapisz go i przetestuj ponownie.",
     "option": "Inny dostawca",
     "optionSub": "Zgodny z OpenAI lub Claude: bramka, Ollama, vLLM, LM Studio, LiteLLM",
     "name": "Nazwa",
@@ -11945,6 +11949,7 @@
     "addModel": "Dodaj model",
     "add": "Dodaj",
     "modelPlaceholder": "Id modelu, na przykład llama-4",
+    "systemModel": "Ten model punktu końcowego musi najpierw przejść test narzędzi.",
     "modelInvalid": "To nie wygląda na id modelu.",
     "priceIn": "{{model}}: cena wejścia",
     "priceOut": "{{model}}: cena wyjścia",

@@ -32,6 +32,8 @@ import { organizationMembers, organizations, orgRoles } from "./tenancy";
 export interface StoredEndpoint {
   style: "openai" | "anthropic";
   baseURL: string;
+  /** Explicit workspace permission to use this key for background tasks. */
+  backgroundTasks?: boolean;
   models: {
     id: string;
     label?: string;
@@ -43,6 +45,8 @@ export interface StoredEndpoint {
     contextWindow?: number;
     /** The last test call: answered and called a tool, answered without calling it, or failed. */
     check?: "ok" | "no_tools" | "failed";
+    /** Version of the structured-output test that passed on this key. */
+    systemProbe?: number;
     /** The admin marked it as reading pictures: a tool result's pictures go to it (ADR 0146 §7). */
     images?: boolean;
   }[];

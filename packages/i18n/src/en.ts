@@ -4374,6 +4374,7 @@ export const en = {
     title: "Who picks the agents",
     /** Memory's reflection on finished conversations needs a provider key (Settings › AI accounts, above). */
     reflectionOff: "Memory doesn't learn from finished conversations yet: that needs a provider key, added above.",
+    endpointUnavailable: "Background tasks are paused. Allow an endpoint to run them, then save and test a model.",
     how: "How agents are picked",
     by: {
       jev: "Jev picks who answers each message without a mention.",
@@ -11967,6 +11968,10 @@ export const en = {
     picks: "{{provider}} · Good picks",
   },
   endpoint: {
+    backgroundTasks: "Use this endpoint for background tasks",
+    backgroundTasksHelp:
+      "Routing and background tasks may send workspace conversation history to this endpoint and incur charges on its key.",
+    testAgain: "The endpoint changed. Save and test it again.",
     option: "Other provider",
     optionSub: "OpenAI- or Claude-compatible: a gateway, Ollama, vLLM, LM Studio, LiteLLM",
     name: "Name",
@@ -11989,6 +11994,7 @@ export const en = {
     addModel: "Add a model",
     add: "Add",
     modelPlaceholder: "Model id, like llama-4",
+    systemModel: "This endpoint model must pass the tool test first.",
     modelInvalid: "That doesn't look like a model id.",
     priceIn: "{{model}}: input price",
     priceOut: "{{model}}: output price",

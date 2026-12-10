@@ -4038,6 +4038,7 @@
   "routing": {
     "title": "Qui choisit les agents",
     "reflectionOff": "La mémoire n’apprend pas encore des conversations terminées : il faut pour cela une clé de fournisseur, ci-dessus.",
+    "endpointUnavailable": "Les tâches sont en pause. Autorisez un point de terminaison, puis enregistrez et testez un modèle.",
     "how": "Comment les agents sont choisis",
     "by": {
       "jev": "Jev choisit qui répond à chaque message sans mention.",
@@ -11518,6 +11519,9 @@
     "picks": "{{provider}} · Bons choix"
   },
   "endpoint": {
+    "backgroundTasks": "Utiliser ce point de terminaison pour les tâches en arrière-plan",
+    "backgroundTasksHelp": "Le routage et les tâches peuvent envoyer l’historique des conversations à ce point de terminaison et entraîner des frais sur sa clé.",
+    "testAgain": "Le point de terminaison a changé. Enregistrez-le et testez-le à nouveau.",
     "option": "Autre fournisseur",
     "optionSub": "Compatible OpenAI ou Claude : une passerelle, Ollama, vLLM, LM Studio, LiteLLM",
     "name": "Nom",
@@ -11539,6 +11543,7 @@
     "addModel": "Ajouter un modèle",
     "add": "Ajouter",
     "modelPlaceholder": "Id du modèle, comme llama-4",
+    "systemModel": "Ce modèle doit d’abord réussir le test des outils du point de terminaison.",
     "modelInvalid": "Cela ne ressemble pas à un id de modèle.",
     "priceIn": "{{model}} : prix d'entrée",
     "priceOut": "{{model}} : prix de sortie",

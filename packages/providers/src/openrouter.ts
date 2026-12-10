@@ -486,7 +486,15 @@ function effortRefusal(error: unknown): { wanted: string; supported: string[] } 
 /** What each endpoint said it takes, per `${baseURL}|${model}`: learned once, so the refusal costs one turn, not every. */
 const effortSupport = new Map<string, readonly string[]>();
 
-function toBody(request: ModelRequest, compatible: boolean, pictures: boolean, vercel?: VercelWireOptions) {
+const STRUCTURED_OUTPUT = "structured_output";
+
+function toBody(
+  request: ModelRequest,
+  compatible: boolean,
+  pictures: boolean,
+  vercel?: VercelWireOptions,
+  answerTool?: Record<string, unknown>,
+) {
   const claude = !compatible && isClaude(request.model);
   const reasoning = compatible ? undefined : reasoningFor(request.effort, modelInfo(request.model));
   // A workspace endpoint (#432): Chat Completions' own `reasoning_effort`, which OpenAI, vLLM, LiteLLM and most gateways
@@ -496,24 +504,32 @@ function toBody(request: ModelRequest, compatible: boolean, pictures: boolean, v
     : compatible && request.effort && request.effort !== "none"
       ? effortWithin(request.effort)
       : undefined;
+  // The stable tools first: every model's prefix cache keeps them when a tool group loads.
+  const tools = stableToolsFirst(request.tools ?? []).map((t) => ({
+    type: "function" as const,
+    function: { name: t.name, description: t.description, parameters: t.inputSchema },
+  }));
+  if (answerTool) {
+    tools.push({
+      type: "function",
+      function: {
+        name: STRUCTURED_OUTPUT,
+        description: "Return the answer as this tool's arguments.",
+        parameters: answerTool,
+      },
+    });
+  }
   return {
     model: request.model,
     messages: toMessages(request, claude, pictures, vercel !== undefined),
     max_tokens: request.maxTokens,
     stream: true as const,
-    ...(request.tools && request.tools.length > 0
-      ? {
-          // The stable tools first: every model's prefix cache keeps them when a tool group loads.
-          tools: stableToolsFirst(request.tools).map((t) => ({
-            type: "function" as const,
-            function: { name: t.name, description: t.description, parameters: t.inputSchema },
-          })),
-        }
-      : {}),
+    ...(tools.length > 0 ? { tools } : {}),
+    ...(answerTool ? { tool_choice: { type: "function" as const, function: { name: STRUCTURED_OUTPUT } } } : {}),
     ...(vercel ? { providerOptions: vercel.providerOptions } : {}),
     ...(reasoning ? { reasoning } : {}),
     ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
-    ...(request.outputSchema
+    ...(request.outputSchema && !answerTool
       ? {
           response_format: {
             type: "json_schema" as const,
@@ -630,6 +646,8 @@ export function createOpenRouterProvider(
     async stream(input, { apiKey, onDelta }): Promise<ModelResult> {
       const request = laidOut(input);
       const pictures = (vercel?.info.images ?? compatible?.images) === true;
+      // Workspace endpoints prove tool calling in their saved test; native JSON Schema is a separate capability.
+      const answerTool = compatible?.id === "custom" ? request.outputSchema : undefined;
       const partial: PartialUsage = {
         inputTokens: null,
         cacheReadTokens: 0,
@@ -653,7 +671,10 @@ export function createOpenRouterProvider(
           ...(vercel ? { logLevel: "off" as const } : {}),
         });
         // An effort the endpoint refused before goes out already mapped, so only the first turn pays for learning it.
-        const body = toBody(request, compatible !== undefined, pictures, vercel) as unknown as Record<string, unknown>;
+        const body = toBody(request, compatible !== undefined, pictures, vercel, answerTool) as unknown as Record<
+          string,
+          unknown
+        >;
         const supportKey = compatible && !vercel ? `${compatible.baseURL}|${request.model}` : undefined;
         const support = supportKey ? effortSupport.get(supportKey) : undefined;
         const asked = typeof body.reasoning_effort === "string" ? body.reasoning_effort : undefined;
@@ -732,19 +753,28 @@ export function createOpenRouterProvider(
             return [{ type: "tool_use" as const, id: c.id || `call_${i}`, name: c.name, input }];
           }),
         ];
-        const stopReason: StopReason = content.some((b) => b.type === "tool_use")
-          ? "tool_use"
-          : finish === "length"
-            ? "max_tokens"
-            : finish === "content_filter"
-              ? "refusal"
-              : finish === "stop"
-                ? "end_turn"
-                : "other";
+        const answer = answerTool && content.find((b) => b.type === "tool_use" && b.name === STRUCTURED_OUTPUT);
+        if (answer?.type === "tool_use") {
+          text = JSON.stringify(answer.input);
+          content.splice(0, content.length, ...content.filter((b) => b.type === "opaque"), { type: "text", text });
+        }
+        const stopReason: StopReason =
+          answer?.type === "tool_use"
+            ? "end_turn"
+            : content.some((b) => b.type === "tool_use")
+              ? "tool_use"
+              : finish === "length"
+                ? "max_tokens"
+                : finish === "content_filter"
+                  ? "refusal"
+                  : finish === "stop"
+                    ? "end_turn"
+                    : "other";
         const cost = usage && !compatible ? costOf(usage) : undefined;
         return {
           text,
           content,
+          ...(answer ? { structuredTool: true as const } : {}),
           model,
           stopReason,
           usage: usage

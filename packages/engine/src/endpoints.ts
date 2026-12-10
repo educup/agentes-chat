@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { OutboundAddressError } from "@agenteschat/adapters";
 import { and, type Database, type Executor, eq, isNull, schema } from "@agenteschat/db";
 import {
@@ -16,7 +17,7 @@ import {
 } from "@agenteschat/providers";
 import { recordAudit } from "./audit";
 import { caches } from "./cache";
-import { NotFoundError, ValidationError } from "./errors";
+import { ConflictError, NotFoundError, ValidationError } from "./errors";
 import type { ModelGateway } from "./gateway";
 import { assertPublicHttpsUrl, internalAddress, publicHttpsFetch, type ResolveHost } from "./net-guard";
 import { requirePermission } from "./organizations";
@@ -30,6 +31,16 @@ import { redactCredentials } from "./tool-detail";
  * workspace.
  */
 export type StoredEndpoint = schema.StoredEndpoint;
+export const ENDPOINT_SYSTEM_PROBE = 1;
+export const ENDPOINT_CHANGED = "endpoint.test_again";
+
+export function systemEndpointAllows(endpoint: StoredEndpoint | undefined, model: string): boolean {
+  return (
+    endpoint?.backgroundTasks === true &&
+    endpoint.models.some((item) => item.id === model && item.systemProbe === ENDPOINT_SYSTEM_PROBE)
+  );
+}
+
 export type EndpointModel = StoredEndpoint["models"][number];
 export type EndpointCheck = { model: string; check: NonNullable<EndpointModel["check"]>; error?: string };
 
@@ -107,7 +118,8 @@ export function cleanEndpointModels(models: EndpointModel[], previous: EndpointM
         `A context window is ${ENDPOINT_WINDOW_MIN} to ${ENDPOINT_WINDOW_MAX} tokens`,
         "endpoint.context_window",
       );
-    const check = previous.find((o) => o.id === id)?.check;
+    const tested = previous.find((o) => o.id === id);
+    const check = tested?.check;
     return {
       id,
       ...(label ? { label } : {}),
@@ -115,8 +127,23 @@ export function cleanEndpointModels(models: EndpointModel[], previous: EndpointM
       ...(m.images !== undefined ? { images: m.images } : {}),
       ...(window !== undefined ? { contextWindow: window } : {}),
       ...(check ? { check } : {}),
+      ...(tested?.systemProbe ? { systemProbe: tested.systemProbe } : {}),
     };
   });
+}
+
+/** Permission covers exactly the tested endpoint configuration. A changed configuration must be saved before opting in. */
+export function reviseEndpoint(before: StoredEndpoint, edit: StoredEndpoint): StoredEndpoint {
+  const sameTarget = before.style === edit.style && before.baseURL === edit.baseURL;
+  const configured = cleanEndpointModels(edit.models);
+  const changed = !sameTarget || !isDeepStrictEqual(configured, cleanEndpointModels(before.models));
+  const backgroundTasks = changed ? false : (edit.backgroundTasks ?? before.backgroundTasks);
+  const models = sameTarget ? cleanEndpointModels(configured, before.models) : configured;
+  return {
+    ...edit,
+    ...(backgroundTasks !== undefined ? { backgroundTasks } : {}),
+    models: backgroundTasks === true ? models : models.map(({ systemProbe: _probe, ...model }) => model),
+  };
 }
 
 /**
@@ -126,7 +153,7 @@ export function cleanEndpointModels(models: EndpointModel[], previous: EndpointM
 export const endpointModelWindow = (m: Pick<EndpointModel, "id" | "contextWindow">) =>
   m.contextWindow ?? catalogWindowOf(m.id);
 
-/** An endpoint model as the gateway and the pickers read it: never a pick for routing, the judge or summaries. */
+/** An endpoint model as the gateway and the pickers read it: endpoint structured output uses tools instead of a native JSON schema. */
 const infoOf = (endpointName: string, m: EndpointModel): ModelInfo => ({
   provider: "custom",
   label: m.label ?? m.id,
@@ -206,6 +233,26 @@ const CHECK_TOOL: ToolSpec = {
   description: "Report that the connection works.",
   inputSchema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
 };
+const SYSTEM_PROBE_SCHEMA = {
+  type: "object",
+  properties: { ok: { type: "boolean" } },
+  required: ["ok"],
+  additionalProperties: false,
+};
+const systemProbePassed = (text: string) => {
+  try {
+    const value: unknown = JSON.parse(text);
+    return (
+      value !== null &&
+      typeof value === "object" &&
+      Object.keys(value).length === 1 &&
+      "ok" in value &&
+      value.ok === true
+    );
+  } catch {
+    return false;
+  }
+};
 const CHECK_TIMEOUT_MS = 60_000;
 
 /**
@@ -231,32 +278,72 @@ export async function checkEndpoint(
   const endpoint = row?.options.endpoint;
   if (!row || !endpoint) throw new NotFoundError("Credential not found");
   const results = await Promise.all(
-    endpoint.models.map(async (m): Promise<EndpointCheck> => {
-      try {
-        const r = await gateway.complete({
+    endpoint.models.map(async (m): Promise<EndpointCheck & { systemProbe?: number }> => {
+      const model = customModelId(credentialId, m.id);
+      const connection = await gateway
+        .complete({
           orgId,
           kind: "summary",
-          model: customModelId(credentialId, m.id),
+          model,
           system: "You are checking that a connection works.",
           messages: [{ role: "user", content: "Call the report_status tool with ok set to true." }],
           maxTokens: 1024,
           tools: [CHECK_TOOL],
           signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
-        });
-        return { model: m.id, check: r.content.some((b) => b.type === "tool_use") ? "ok" : "no_tools" };
-      } catch (error) {
-        return { model: m.id, check: "failed", error: error instanceof Error ? error.message : String(error) };
-      }
+          endpointCheck: true,
+        })
+        .then(
+          (r): EndpointCheck => ({
+            model: m.id,
+            check: r.content.some((b) => b.type === "tool_use" && b.name === CHECK_TOOL.name && b.input?.ok === true)
+              ? "ok"
+              : "no_tools",
+          }),
+          (error: unknown): EndpointCheck => ({
+            model: m.id,
+            check: "failed",
+            error: error instanceof Error ? error.message : String(error),
+          }),
+        );
+      if (!endpoint.backgroundTasks) return connection;
+      const probe = await gateway
+        .complete({
+          orgId,
+          kind: "summary",
+          model,
+          system: "Check that the connection can return structured output.",
+          messages: [{ role: "user", content: "Return ok set to true." }],
+          maxTokens: 1024,
+          outputSchema: SYSTEM_PROBE_SCHEMA,
+          signal: AbortSignal.timeout(15_000),
+          endpointCheck: true,
+        })
+        .catch(() => null);
+      return probe?.structuredTool === true && systemProbePassed(probe.text)
+        ? { ...connection, systemProbe: ENDPOINT_SYSTEM_PROBE }
+        : connection;
     }),
   );
-  const models = endpoint.models.map((m) => ({ ...m, check: results.find((r) => r.model === m.id)?.check ?? m.check }));
-  await db
-    .update(schema.providerCredentials)
+  const models = endpoint.models.map(({ systemProbe: _previous, ...m }, index) => {
+    const result = results[index];
+    return {
+      ...m,
+      check: result?.check ?? m.check,
+      ...(result?.systemProbe ? { systemProbe: result.systemProbe } : {}),
+    };
+  });
+  const credentials = schema.providerCredentials;
+  // A test on the previous endpoint or secret must never certify the changed key.
+  const [saved] = await db
+    .update(credentials)
     .set({ options: { ...row.options, endpoint: { ...endpoint, models } } })
-    .where(where);
+    .where(and(where, eq(credentials.secretCiphertext, row.secretCiphertext), eq(credentials.options, row.options)))
+    .returning({ id: credentials.id });
+  if (!saved) throw new ConflictError("The endpoint changed during the test. Test it again.", ENDPOINT_CHANGED);
   caches.credentials.delete(`${orgId}:${credentialId}`);
   caches.credentials.delete(`${orgId}:endpoints`);
-  return results;
+  caches.credentials.deletePrefix(`${orgId}:default:`);
+  return results.map(({ systemProbe: _probe, ...result }) => result);
 }
 
 /** Changes which models an endpoint offers and their prices (admins); checks are run again by the caller. */
@@ -266,6 +353,7 @@ export async function updateEndpointModels(
   orgId: string,
   credentialId: string,
   models: EndpointModel[],
+  backgroundTasks?: boolean,
 ) {
   await requirePermission(db, actorId, orgId, "manage_credentials");
   const where = and(
@@ -277,20 +365,34 @@ export async function updateEndpointModels(
   const [row] = await db.select().from(schema.providerCredentials).where(where);
   const endpoint = row?.options.endpoint;
   if (!row || !endpoint) throw new NotFoundError("Credential not found");
-  const next = { ...endpoint, models: cleanEndpointModels(models, endpoint.models) };
-  await db
+  const next = reviseEndpoint(endpoint, { ...endpoint, models, backgroundTasks });
+  const [saved] = await db
     .update(schema.providerCredentials)
     .set({ options: { ...row.options, endpoint: next } })
-    .where(where);
+    .where(
+      and(
+        where,
+        eq(schema.providerCredentials.options, row.options),
+        eq(schema.providerCredentials.secretCiphertext, row.secretCiphertext),
+      ),
+    )
+    .returning({ id: schema.providerCredentials.id });
+  if (!saved) throw new ConflictError("The endpoint changed. Test it again.", ENDPOINT_CHANGED);
   await recordAudit(db, {
     orgId,
     actor: { type: "person", id: actorId },
     action: "credential.models_changed",
     target: { type: "credential", id: credentialId },
-    details: { provider: "custom", label: row.label, models: next.models.map((m) => m.id) },
+    details: {
+      provider: "custom",
+      label: row.label,
+      models: next.models.map((m) => m.id),
+      ...(next.backgroundTasks !== undefined ? { backgroundTasks: next.backgroundTasks } : {}),
+    },
   });
   caches.credentials.delete(`${orgId}:${credentialId}`);
   caches.credentials.delete(`${orgId}:endpoints`);
+  caches.credentials.deletePrefix(`${orgId}:default:`);
   return next;
 }
 

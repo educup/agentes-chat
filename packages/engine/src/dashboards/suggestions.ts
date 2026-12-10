@@ -141,7 +141,7 @@ export async function widgetSuggestions(
       orgId,
       agentId: agent.id,
       kind: "summary",
-      model: await resolveSummaryModel(context, orgId),
+      model: await resolveSummaryModel(context, orgId, undefined),
       system: SYSTEM,
       messages: [
         {
