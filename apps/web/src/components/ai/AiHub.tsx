@@ -271,7 +271,7 @@ export function AiAccountsTab({ keys }: { keys?: ReactNode }) {
   const grokLogins = removableLogins(ai.data?.accounts ?? [], "grok");
   const shown = blocks.find((b) => b.some((l) => l.id === open));
   const connect = connectAi && mayConnect && !hold && (
-    <Button size="sm" icon="plus" onClick={() => addAccount()}>
+    <Button size="sm" icon="plus" data-add-ai-account onClick={() => addAccount()}>
       {t("aiHub.choice.add")}
     </Button>
   );
@@ -384,7 +384,7 @@ export function AiAccountsTab({ keys }: { keys?: ReactNode }) {
           actions={
             connectAi &&
             mayConnect && (
-              <Button variant="primary" icon="plus" onClick={() => addAccount()}>
+              <Button variant="primary" icon="plus" data-add-ai-account onClick={() => addAccount()}>
                 {t("aiHub.choice.add")}
               </Button>
             )

@@ -266,12 +266,14 @@ describe("help pages in every language", () => {
     expect(helpDocsUrl("memory", "ja")).toBe("https://agentes.chat/ja/docs/memory");
     expect(helpDocsUrl(undefined, "de")).toBe("https://agentes.chat/de/docs");
     expect(helpDocsUrl("nope", "en")).toBe("https://agentes.chat/docs");
-    const ja = HELP.ja.memory;
-    delete HELP.ja.memory;
+    const ja = HELP.ja;
+    if (!ja) throw new Error("Japanese help test catalog is missing");
+    const memory = ja.memory;
+    delete ja.memory;
     try {
       expect(helpDocsUrl("memory", "ja")).toBe("https://agentes.chat/docs/memory");
     } finally {
-      HELP.ja.memory = ja;
+      ja.memory = memory;
     }
   });
 

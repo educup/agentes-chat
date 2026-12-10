@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, isNotNull, isNull, rowsOf, schema, sql } from "@agenteschat/db";
-import { appLocale } from "@agenteschat/i18n/locale";
+import { resolveLocale } from "@agenteschat/i18n/locale";
 import type { PlanModel } from "@agenteschat/providers/plans";
 import { renderedMentionHandles } from "@agenteschat/ui/markdown";
 import { approvalCardThreads, approvalOriginOf, notifiedIds } from "./approvals";
@@ -380,11 +380,7 @@ async function quotedBody(deps: NotificationDeps, orgId: string, message: typeof
     .from(machines)
     .where(and(eq(machines.orgId, orgId), isNull(machines.deletedAt)))
     .limit(2);
-  return taskEndLine(
-    appLocale([task.locale], true) ?? "en",
-    task,
-    computers.length > 1 ? (task.computer ?? null) : null,
-  );
+  return taskEndLine(resolveLocale(task.locale), task, computers.length > 1 ? (task.computer ?? null) : null);
 }
 
 async function threadTitle(deps: NotificationDeps, orgId: string, rootId: string) {

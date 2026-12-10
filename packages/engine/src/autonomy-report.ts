@@ -2,7 +2,7 @@ import { type Executor, inArray, rowsOf, schema, sql } from "@agenteschat/db";
 import { nanoUsdToUsd } from "@agenteschat/providers";
 import { personalActivityVisibleSql } from "./audience";
 import { personalDmSql } from "./dms";
-import { emailLocale, emailsByLocale, queueEmail } from "./email";
+import { emailsByLocale, queueEmail } from "./email";
 import { enqueue } from "./outbox";
 import { ACK_MAX_WORDS, DEFAULT_NEED } from "./router";
 import { STUCK_ERROR } from "./runs";
@@ -532,16 +532,17 @@ export async function queueAutonomyEmail(db: Executor, payload: Record<string, u
         to.map((a) => a.toLowerCase()),
       ),
     );
-  const localeOf = new Map(accounts.map((a) => [a.email, emailLocale(a.locale)]));
+  const localeOf = new Map(accounts.map((a) => [a.email, a.locale]));
   const counts = (metrics: readonly AutonomyMetric[]) =>
     metrics.map((metric) => ({ metric, today: report.total[metric], average: report.average[metric] }));
   for (const group of emailsByLocale(
-    to.map((email) => ({ email, locale: localeOf.get(email.toLowerCase()) ?? "en" })),
+    to.map((email) => ({ email, locale: localeOf.get(email.toLowerCase()) })),
     `ops-autonomy:${day}`,
   )) {
     await queueEmail(db, {
       orgId: null,
       key: group.key,
+      legacyKey: group.legacyKey,
       to: group.to,
       template: {
         kind: "autonomy_report",

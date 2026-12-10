@@ -11,6 +11,7 @@ import {
   utmQuery,
 } from "@agenteschat/analytics";
 import { eq, schema } from "@agenteschat/db";
+import { resolveLocale } from "@agenteschat/i18n/locale";
 import { createRoute, z } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { sessionUser } from "../../auth";
@@ -141,7 +142,10 @@ export function trackerRoutes(deps: AppDeps) {
       .from(schema.users)
       .where(eq(schema.users.id, user.id));
     if (!row || !(row.on ?? !asks)) return { drop: c.body(null, 204) };
-    return { collector, person: { id: user.id, email: user.email, language: row.locale } };
+    return {
+      collector,
+      person: { id: user.id, email: user.email, language: row.locale ? resolveLocale(row.locale) : null },
+    };
   }
 
   const from = (c: Context) => {

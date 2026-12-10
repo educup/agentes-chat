@@ -1,7 +1,7 @@
 import { requestLocale } from "@agenteschat/engine";
 import { serverText } from "@agenteschat/i18n";
 import { brand } from "@agenteschat/i18n/brand";
-import { type AppLocale, appLocale } from "@agenteschat/i18n/locale";
+import { type AppLocale, DEFAULT_LOCALE, resolveLocale } from "@agenteschat/i18n/locale";
 import { vilinSvg } from "@agenteschat/i18n/vilin";
 import { dark, light, type ThemeColors } from "@agenteschat/tokens";
 import { filePath } from "@agenteschat/tokens/message-links";
@@ -42,7 +42,9 @@ export function causeOf(status: number, code: string, path: string): PageCause {
 export function pageLocale(c: Context): AppLocale {
   const saved = (c.var as { user?: { locale?: string | null } }).user?.locale;
   const cookie = /(?:^|;\s*)agentes_locale=([\w-]+)/.exec(c.req.header("cookie") ?? "")?.[1];
-  return appLocale([saved, cookie]) ?? requestLocale(c.req.header("accept-language")) ?? "en";
+  return saved || cookie
+    ? resolveLocale(saved || cookie)
+    : (requestLocale(c.req.header("accept-language")) ?? DEFAULT_LOCALE);
 }
 
 const escapeHtml = (s: string) =>
@@ -113,6 +115,7 @@ const ACTION_KEY: Record<PageCause, string> = {
 };
 
 export function errorPageHtml({ cause, locale, action, errorId }: ErrorPageInput): string {
+  locale = resolveLocale(locale);
   const say = (key: string, vars?: Record<string, string>) => escapeHtml(serverText(locale, `linkErrors.${key}`, vars));
   const title = say(`${cause}.title`);
   const id = cause === "server" && errorId ? `<p class="id">${say("errorId", { id: errorId })}</p>` : "";

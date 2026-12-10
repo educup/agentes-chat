@@ -1,6 +1,6 @@
 import type { EmailSender } from "@agenteschat/adapters";
 import { type Database, eq, schema } from "@agenteschat/db";
-import { appLocale } from "@agenteschat/i18n/locale";
+import { resolveLocale } from "@agenteschat/i18n/locale";
 import { rethrowEmailError } from "./email";
 import { ValidationError } from "./errors";
 import { enqueue } from "./outbox";
@@ -69,7 +69,7 @@ export async function joinPartnerWaitlist(
   if (!PHONE.test(whatsapp) || digits < 8 || digits > 15)
     throw new ValidationError("Use a WhatsApp number with its country code, like +5511912345678", "invalid_whatsapp");
   const answers = cleanAnswers(input.answers);
-  const locale = appLocale([input.locale], true) ?? "en";
+  const locale = resolveLocale(input.locale);
 
   await db.transaction(async (tx) => {
     const [entry] = await tx

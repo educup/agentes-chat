@@ -16,7 +16,7 @@ import {
   schema,
   sql,
 } from "@agenteschat/db";
-import { isAppLocale, localeInfo } from "@agenteschat/i18n/locale";
+import { localeInfo, resolveLocale } from "@agenteschat/i18n/locale";
 import type { ModelMessage, SystemBlock } from "@agenteschat/providers";
 import { UNDO_WINDOW_MS } from "./agent-actions";
 import { agentStyleLine, isAgentStyle } from "./agent-style";
@@ -2419,7 +2419,8 @@ async function personNotes(
       .where(eq(users.id, person)),
     want.language && !authorUserId ? lastSaidBy(db, run, person) : null,
   ]);
-  const app = isAppLocale(row?.locale) ? `${row.locale}, ${localeInfo(row.locale).english}` : null;
+  const code = row?.locale ? resolveLocale(row.locale) : null;
+  const app = code ? `${code}, ${localeInfo(code).english}` : null;
   const language = !want.language
     ? null
     : authorUserId

@@ -329,6 +329,6 @@ describe("the person's language (ADR 0122)", () => {
     expect(requestLocale("pt-PT,en;q=0.5")).toBe("pt-BR");
     expect(requestLocale("en-GB,pt;q=0.9")).toBe("en");
     expect(requestLocale("xx,en;q=0.5")).toBe("en");
-    expect(requestLocale("de;q=0,xx")).toBeNull();
+    expect(requestLocale("de;q=0,xx")).toBe("en");
   });
 });

@@ -804,6 +804,32 @@ describe("jobs queued before this look", () => {
 });
 
 describe("outbox delivery", () => {
+  test("a Spanish default email skips recipients already queued under the historical English key", async () => {
+    f = await setup();
+    const template = { kind: "verify_email" as const, url: "https://example.com/verify" };
+    await queueEmail(f.db, { orgId: null, key: "old:en", to: ["a@example.com"], template });
+    await queueEmail(f.db, {
+      orgId: null,
+      key: "old:default",
+      legacyKey: "old:en",
+      to: ["A@example.com", "b@example.com"],
+      template: { ...template, locale: "es" },
+    });
+    await f.db.insert(schema.outboxDedupe).values({ dedupeKey: "email:pruned:en", createdAt: new Date() });
+    await queueEmail(f.db, {
+      orgId: null,
+      key: "pruned:default",
+      legacyKey: "pruned:en",
+      to: ["c@example.com"],
+      template,
+    });
+    const rows = await f.db.select().from(schema.outbox).where(eq(schema.outbox.kind, "email.send"));
+    expect(rows.map(({ payload }) => [payload.key, payload.to]).sort()).toEqual([
+      ["old:default", ["b@example.com"]],
+      ["old:en", ["a@example.com"]],
+    ]);
+  });
+
   test("queued once per key, sent by the job with the key as idempotency key; permanent errors don't retry", async () => {
     f = await setup();
     const sender = createFakeEmailSender();

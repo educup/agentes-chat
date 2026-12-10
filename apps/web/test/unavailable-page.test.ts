@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { brand } from "@agenteschat/i18n/brand";
-import { LOCALE_CODES } from "@agenteschat/i18n/locale";
+import { SHIPPED_LOCALES } from "@agenteschat/i18n/locale";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
@@ -100,7 +100,7 @@ function open(env: Env = {}) {
       hash: url.hash,
       replace: (to: string) => replaced.push(to),
     },
-    navigator: { languages: env.languages ?? ["pt-BR"], language: env.languages?.[0] ?? "pt-BR" },
+    navigator: { languages: env.languages ?? [], language: env.languages?.[0] },
     localStorage: {
       getItem: (key: string) => ({ "agentes.locale": env.locale, "agentes.theme": env.theme })[key] ?? null,
     },
@@ -147,46 +147,34 @@ const EN = {
   paid: "If you just paid, there's no need to pay again.",
   retry: "Try now",
 };
-const PT = {
-  title: "O EducUp Chat já volta",
-  text: "O servidor não está respondendo agora. Esta página abre sozinha assim que ele voltar.",
-  paid: "Se você acabou de pagar, não precisa pagar de novo.",
-  retry: "Tentar agora",
+const ES = {
+  title: "EducUp Chat vuelve enseguida",
+  text: "El servidor no responde ahora. Esta página se abre sola en cuanto vuelva.",
+  paid: "Si acabas de pagar, no hace falta pagar de nuevo.",
+  retry: "Intentar ahora",
 };
 
 describe("the page Caddy serves while the app is down", () => {
-  test("in the app's choice, else the landing's cookie, else the browser's first known language, else English", () => {
+  test("in the app's choice, else the landing's cookie, else the browser's first known language, else Spanish", () => {
     const words = (page: ReturnType<typeof open>) => ({
       title: page.doc.title,
       heading: page.text("title"),
       text: page.text("text"),
       retry: page.text("retry"),
     });
-    const pt = open({ languages: ["pt-BR"] });
-    expect(pt.html.lang).toBe("pt-BR");
-    expect(words(pt)).toEqual({ title: PT.title, heading: PT.title, text: PT.text, retry: PT.retry });
+    const es = open({ languages: [] });
+    expect(es.html.lang).toBe("es");
+    expect(words(es)).toEqual({ title: ES.title, heading: ES.title, text: ES.text, retry: ES.retry });
     const en = open({ locale: "en", languages: ["pt-BR"] });
     expect(en.html.lang).toBe("en");
     expect(words(en)).toEqual({ title: EN.title, heading: EN.title, text: EN.text, retry: EN.retry });
     expect(open({ languages: ["sv-SE"] }).html.lang).toBe("en");
 
-    // Each of the twelve: picked in the app, from the cookie, from the browser.
-    const ja = open({ locale: "ja", languages: ["pt-BR"] });
-    expect(ja.html.lang).toBe("ja");
-    expect(ja.doc.title).toBe("EducUp Chat はまもなく戻ります");
-    expect(ja.text("retry")).toBe("今すぐ試す");
-    const fr = open({ cookie: "theme=x; agentes_locale=fr", languages: ["pt-BR"] });
-    expect(fr.html.lang).toBe("fr");
-    expect(fr.text("title")).toBe("EducUp Chat revient tout de suite");
-    expect(open({ languages: ["sv-SE", "fr-FR", "en"] }).html.lang).toBe("fr");
-    expect(open({ languages: ["zh-TW"] }).html.lang).toBe("zh-Hans");
-    expect(open({ languages: ["in-ID"] }).html.lang).toBe("id");
-    expect(open({ cookie: "agentes_locale=pt", languages: ["en-US"] }).html.lang).toBe("pt-BR");
-
-    // In that order: the app's choice, then the cookie, then the browser. "auto" skips the cookie.
-    expect(open({ locale: "pt-BR", cookie: "agentes_locale=en", languages: ["en"] }).html.lang).toBe("pt-BR");
-    expect(open({ locale: "auto", cookie: "agentes_locale=de", languages: ["ru"] }).html.lang).toBe("ru");
-    expect(open({ cookie: "agentes_locale=english", languages: ["pt"] }).html.lang).toBe("pt-BR");
+    expect(open({ locale: "ru", cookie: "agentes_locale=es", languages: ["es"] }).html.lang).toBe("en");
+    expect(open({ locale: "en-GB", languages: ["es"] }).html.lang).toBe("en");
+    expect(open({ cookie: "agentes_locale=en", languages: ["es"] }).html.lang).toBe("en");
+    expect(open({ locale: "auto", cookie: "agentes_locale=en", languages: ["ru", "es-MX"] }).html.lang).toBe("es");
+    expect(open({ languages: ["sv-SE", "en-GB"] }).html.lang).toBe("en");
   });
 
   test("dark from the app's choice, else from the system", () => {
@@ -262,7 +250,7 @@ describe("the page Caddy serves while the app is down", () => {
     expect(page.replaced).toEqual(["/"]);
   });
 
-  test("Tentar agora loads the address at once", () => {
+  test("Intentar ahora loads the address at once", () => {
     const page = open();
     const click = new Event("click", { cancelable: true });
     page.doc.getElementById("retry")?.dispatchEvent(click);
@@ -289,7 +277,7 @@ describe("the page Caddy serves while the app is down", () => {
   test("the line for someone who just paid shows only on billing's return from Checkout", () => {
     const done = open({ url: "/done?session_id=cs_test" });
     expect(done.doc.getElementById("paid")?.hidden).toBe(false);
-    expect(done.text("paid")).toBe(PT.paid);
+    expect(done.text("paid")).toBe(ES.paid);
     expect(open({ url: "/done", locale: "en" }).text("paid")).toBe(EN.paid);
     expect(open().doc.getElementById("paid")?.hidden).toBe(true);
     expect(open({ url: "/done/x" }).doc.getElementById("paid")?.hidden).toBe(true);
@@ -341,16 +329,16 @@ describe("the page Caddy serves while the app is down", () => {
     expect(PAGE).toContain('<noscript><meta http-equiv="refresh" content="30"></noscript>');
   });
 
-  test("every language of the app is in it: the markup in English, the script in the other 13", () => {
-    for (const line of Object.values(EN)) expect(PAGE).toContain(line);
-    for (const locale of LOCALE_CODES) {
+  test("the markup is in Spanish and the script can switch it to English", () => {
+    for (const line of Object.values(ES)) expect(PAGE).toContain(line);
+    for (const locale of SHIPPED_LOCALES) {
       const page = open({ locale });
       expect(page.doc.title).toContain(brand.name);
       expect(page.text("title")).toBe(page.doc.title);
       expect(page.doc.title).not.toMatch(/agentes\.chat|%PRODUCT%/);
     }
     const script = PAGE.slice(PAGE.indexOf("const WORDS"));
-    for (const code of LOCALE_CODES.filter((c) => c !== "en")) {
+    for (const code of SHIPPED_LOCALES.filter((c) => c !== "es")) {
       const line = new RegExp(`\\n\\s*"?${code}"?: \\[("[^"]+", ){3}"[^"]+"\\],`).test(script);
       expect([code, line]).toEqual([code, true]);
     }

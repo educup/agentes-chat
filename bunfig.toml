@@ -2,7 +2,7 @@
 # Browser DOM for the web app and design system tests, attached only while
 # those files run (see packages/ui/testing/dom.ts). The db preload raises the
 # default test timeout of a run's first test file (see there).
-preload = ["./packages/db/test/preload.ts", "./packages/ui/testing/preload.ts", "./packages/ui/testing/preload-done.ts"]
+preload = ["./packages/i18n/test/preload.ts", "./packages/db/test/preload.ts", "./packages/ui/testing/preload.ts", "./packages/ui/testing/preload-done.ts"]
 
 [install]
 # Each package sees only its own dependencies. Bun picks this for workspaces only in lockfiles

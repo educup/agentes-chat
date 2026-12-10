@@ -21,7 +21,14 @@ import {
   untimedTransaction,
 } from "@agenteschat/db";
 import { isEveryoneWord } from "@agenteschat/i18n/everyone";
-import { type AppLocale, appLocale, isAppLocale, LOCALE_CODES } from "@agenteschat/i18n/locale";
+import {
+  type AppLocale,
+  appLocale,
+  DEFAULT_LOCALE,
+  isAppLocale,
+  LOCALE_CODES,
+  resolveLocale,
+} from "@agenteschat/i18n/locale";
 import { enqueueAccountContact } from "./account-contacts";
 import { type AgentStyle, isAgentStyle, saveAgentStyle } from "./agent-style";
 import { dropAgentRules } from "./approval-rules";
@@ -1005,7 +1012,10 @@ export type UserLocale = AppLocale;
 export async function setMyLocale(db: Database, userId: string, locale: UserLocale, auto = false, pubsub?: PubSub) {
   if (!isAppLocale(locale)) throw new ValidationError(`locale must be one of ${LOCALE_CODES.join(", ")}`);
   await db.transaction(async (tx) => {
-    await tx.update(users).set({ locale, localeAuto: auto }).where(eq(users.id, userId));
+    await tx
+      .update(users)
+      .set({ locale: resolveLocale(locale), localeAuto: auto })
+      .where(eq(users.id, userId));
     await enqueueAccountContact(tx, userId);
   });
   // Runners render each agent's browser start page in its responsible person's language.
@@ -1065,7 +1075,7 @@ export async function myAccount(db: Database, userId: string) {
     deletionRequestedAt: row?.deletionRequestedAt ?? null,
     name: row?.name ?? null,
     image: row?.image ?? null,
-    locale: row?.locale ?? null,
+    locale: row?.locale ? resolveLocale(row.locale) : null,
     localeAuto: row?.localeAuto ?? true,
     workArea: row?.workArea ?? null,
     productAnalytics: row?.productAnalytics ?? null,
@@ -1075,8 +1085,8 @@ export async function myAccount(db: Database, userId: string) {
 }
 
 /**
- * The app language a request's `Accept-Language` asks for: its most preferred tag of a language people can pick
- * ("en-GB,en;q=0.9" → en, "pt-PT" → pt-BR), else null. The web app sends its own language in it.
+ * The app language a request's `Accept-Language` asks for: the highest-priority supported tag, or English when all explicit tags are unsupported.
+ * No explicit accepted tag leaves the auto preference unset.
  */
 export function requestLocale(acceptLanguage: string | null | undefined): UserLocale | null {
   const tags = (acceptLanguage ?? "")
@@ -1086,9 +1096,9 @@ export function requestLocale(acceptLanguage: string | null | undefined): UserLo
       const q = params.find((p) => p.startsWith("q="));
       return { tag, q: q ? Number(q.slice(2)) : 1 };
     })
-    .filter((l) => l.q > 0)
+    .filter((l) => l.q > 0 && l.tag && l.tag !== "*")
     .sort((a, b) => b.q - a.q);
-  return appLocale(tags.map((l) => l.tag));
+  return appLocale(tags.map((l) => l.tag)) ?? (tags.length ? DEFAULT_LOCALE : null);
 }
 
 /**

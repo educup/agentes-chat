@@ -1,35 +1,20 @@
 import type { LocaleState } from "@agenteschat/client/lib/locale-sync";
 import { formatList } from "@agenteschat/i18n/format";
-import { type AppLocale, isAppLocale, LOCALE_CODES } from "@agenteschat/i18n/locale";
-import type { LocaleStrings } from "@agenteschat/i18n/plurals";
+import {
+  type AppLocale,
+  activeLocaleCodes,
+  FALLBACK_LOCALE,
+  localeEntry,
+  resolveLocale,
+} from "@agenteschat/i18n/locale";
 import { getLocales } from "expo-localization";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import { FEATURES } from "@/features/i18n/locales";
 import { DEFAULT_LOCALE, pickLocale, withMobileKeys } from "@/i18n/merge";
 import { withPluralGaps } from "@/i18n/plurals";
+import { SHARED } from "@/i18n/shared";
 import { readValueSync, writeValue } from "@/lib/storage";
-
-/**
- * The shared strings, required only when the language is used: Metro bundles every file but runs one only on its
- * first `require`, so the phone starts with its own language parsed (and English only when a key needs it).
- */
-const SHARED: Record<AppLocale, () => LocaleStrings> = {
-  en: () => require("@agenteschat/i18n/en").en,
-  "pt-BR": () => require("@agenteschat/i18n/pt-BR").ptBR,
-  es: () => require("@agenteschat/i18n/locales/es.json"),
-  fr: () => require("@agenteschat/i18n/locales/fr.json"),
-  de: () => require("@agenteschat/i18n/locales/de.json"),
-  it: () => require("@agenteschat/i18n/locales/it.json"),
-  nl: () => require("@agenteschat/i18n/locales/nl.json"),
-  ja: () => require("@agenteschat/i18n/locales/ja.json"),
-  ko: () => require("@agenteschat/i18n/locales/ko.json"),
-  "zh-Hans": () => require("@agenteschat/i18n/locales/zh-Hans.json"),
-  id: () => require("@agenteschat/i18n/locales/id.json"),
-  tr: () => require("@agenteschat/i18n/locales/tr.json"),
-  pl: () => require("@agenteschat/i18n/locales/pl.json"),
-  ru: () => require("@agenteschat/i18n/locales/ru.json"),
-};
 
 /**
  * A language's strings for i18next: the shared ones with their plural forms filled in, and the app's own under
@@ -38,7 +23,7 @@ const SHARED: Record<AppLocale, () => LocaleStrings> = {
  * this bundle's own, so the shared strings are never changed.
  */
 function bundle(code: AppLocale) {
-  const shared = withPluralGaps(code, SHARED[code]());
+  const shared = withPluralGaps(code, localeEntry(SHARED, code)());
   const tools = shared.toolNames;
   const translation =
     tools && typeof tools !== "string"
@@ -47,10 +32,10 @@ function bundle(code: AppLocale) {
           toolNames: { ...tools, label: { ...(typeof tools.label === "object" ? tools.label : {}) } },
         }
       : shared;
-  return withMobileKeys({ [code]: { translation } }, { [code]: FEATURES[code] })[code] ?? {};
+  return withMobileKeys({ [code]: { translation } }, { [code]: localeEntry(FEATURES, code) })[code] ?? {};
 }
 
-/** The phone's language mapped to ours (English when it is none the app speaks). */
+/** The phone's language mapped to ours (the fork default when it is none the app speaks). */
 export function deviceLocale(): AppLocale {
   try {
     return pickLocale(getLocales().map((l) => l.languageTag));
@@ -67,7 +52,7 @@ const PENDING_KEY = "locale-pending";
 export function readLocaleState(): LocaleState {
   const stored = readValueSync(LOCALE_KEY);
   return {
-    stored: stored === "auto" ? "auto" : isAppLocale(stored) ? stored : null,
+    stored: stored === "auto" ? "auto" : stored ? resolveLocale(stored) : null,
     pending: readValueSync(PENDING_KEY) === "1",
   };
 }
@@ -94,6 +79,7 @@ function ensureStrings(code: AppLocale) {
 
 /** Shows the app in `code`, parsing its strings the first time. */
 export function setLocale(code: AppLocale) {
+  code = resolveLocale(code);
   ensureStrings(code);
   void i18n.changeLanguage(code);
 }
@@ -104,8 +90,8 @@ export function setLocale(code: AppLocale) {
  * too, the key itself, as i18next shows it.
  */
 function missingKey(key: string, defaultValue: string | undefined, options: unknown) {
-  if (i18n.hasResourceBundle(DEFAULT_LOCALE, "translation")) return defaultValue ?? key;
-  ensureStrings(DEFAULT_LOCALE);
+  if (i18n.hasResourceBundle(FALLBACK_LOCALE, "translation")) return defaultValue ?? key;
+  ensureStrings(FALLBACK_LOCALE);
   return (i18n.t as (key: string, options?: unknown) => string)(key, options);
 }
 
@@ -116,8 +102,8 @@ export function setupI18n(): typeof i18n {
   void i18n.use(initReactI18next).init({
     resources: { [lng]: bundle(lng) },
     lng,
-    fallbackLng: DEFAULT_LOCALE,
-    supportedLngs: LOCALE_CODES,
+    fallbackLng: FALLBACK_LOCALE,
+    supportedLngs: activeLocaleCodes,
     load: "currentOnly",
     interpolation: { escapeValue: false },
     initAsync: false,

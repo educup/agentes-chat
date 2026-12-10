@@ -1,6 +1,6 @@
 import type { EmailSender } from "@agenteschat/adapters";
 import { and, type Database, type Executor, eq, isNull, lt, ne, or, schema, sql } from "@agenteschat/db";
-import { type AppLocale, appLocale, LOCALE_CODES } from "@agenteschat/i18n/locale";
+import { type AppLocale, activeLocaleCodes, resolveLocale } from "@agenteschat/i18n/locale";
 import { randomToken, sha256 } from "./crypto";
 import { emailLocale, queueEmail, rethrowEmailError } from "./email";
 import { ValidationError } from "./errors";
@@ -8,7 +8,7 @@ import { enqueue } from "./outbox";
 
 const { waitlistEntries } = schema;
 
-export const WAITLIST_LOCALES = LOCALE_CODES;
+export const WAITLIST_LOCALES = activeLocaleCodes;
 export type WaitlistLocale = AppLocale;
 
 /** A new confirmation email waits this long after the previous one. */
@@ -42,7 +42,7 @@ export async function joinWaitlist(
 ): Promise<{ sent: boolean }> {
   const email = normalizeWaitlistEmail(input.email);
   if (!email) throw new ValidationError("Use an email like name@company.com", "invalid_email");
-  const locale: WaitlistLocale = appLocale([input.locale], true) ?? "en";
+  const locale: WaitlistLocale = resolveLocale(input.locale);
   await db.transaction(async (tx) => {
     const [added] = await tx
       .insert(waitlistEntries)

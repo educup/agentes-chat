@@ -542,6 +542,7 @@ LangString finishTitle ${LANG_ENGLISH} "All set"
 LangString finishText ${LANG_ENGLISH} "${PRODUCTNAME} is installed. It stays in the tray, by the clock, so your agents can use this computer."
 LangString runApp ${LANG_ENGLISH} "Open ${PRODUCTNAME}"
 
+!ifdef LANG_PORTUGUESEBR
 LangString welcomeTitle ${LANG_PORTUGUESEBR} "Instalar o ${PRODUCTNAME}"
 LangString welcomeText ${LANG_PORTUGUESEBR} "Sua equipe e seus agentes de IA, juntos, também neste computador.$\r$\n$\r$\nA instalação leva menos de um minuto e não precisa de administrador."
 LangString installButton ${LANG_PORTUGUESEBR} "Instalar"
@@ -553,6 +554,7 @@ LangString copyingFiles ${LANG_PORTUGUESEBR} "Copiando os arquivos…"
 LangString finishTitle ${LANG_PORTUGUESEBR} "Tudo pronto"
 LangString finishText ${LANG_PORTUGUESEBR} "O ${PRODUCTNAME} está instalado. Ele fica na bandeja, perto do relógio, para os seus agentes poderem usar este computador."
 LangString runApp ${LANG_PORTUGUESEBR} "Abrir o ${PRODUCTNAME}"
+!endif
 
 LangString welcomeTitle ${LANG_SPANISH} "Instalar ${PRODUCTNAME}"
 LangString welcomeText ${LANG_SPANISH} "Tu equipo y tus agentes de IA, juntos, también en esta computadora.$\r$\n$\r$\nTarda menos de un minuto y no necesita administrador."
@@ -566,6 +568,7 @@ LangString finishTitle ${LANG_SPANISH} "Todo listo"
 LangString finishText ${LANG_SPANISH} "${PRODUCTNAME} está instalado. Se queda en la bandeja, junto al reloj, para que tus agentes puedan usar esta computadora."
 LangString runApp ${LANG_SPANISH} "Abrir ${PRODUCTNAME}"
 
+!ifdef LANG_FRENCH
 LangString welcomeTitle ${LANG_FRENCH} "Installer ${PRODUCTNAME}"
 LangString welcomeText ${LANG_FRENCH} "Votre équipe et vos agents IA, ensemble, sur cet ordinateur aussi.$\r$\n$\r$\nCela prend moins d'une minute et ne demande pas de droits d'administrateur."
 LangString installButton ${LANG_FRENCH} "Installer"
@@ -577,7 +580,9 @@ LangString copyingFiles ${LANG_FRENCH} "Copie des fichiers…"
 LangString finishTitle ${LANG_FRENCH} "Tout est prêt"
 LangString finishText ${LANG_FRENCH} "${PRODUCTNAME} est installé. Il reste dans la zone de notification, près de l'horloge, pour que vos agents puissent utiliser cet ordinateur."
 LangString runApp ${LANG_FRENCH} "Ouvrir ${PRODUCTNAME}"
+!endif
 
+!ifdef LANG_GERMAN
 LangString welcomeTitle ${LANG_GERMAN} "${PRODUCTNAME} installieren"
 LangString welcomeText ${LANG_GERMAN} "Dein Team und deine KI-Agenten, zusammen, auch auf diesem Computer.$\r$\n$\r$\nDas dauert weniger als eine Minute und braucht keine Administratorrechte."
 LangString installButton ${LANG_GERMAN} "Installieren"
@@ -589,7 +594,9 @@ LangString copyingFiles ${LANG_GERMAN} "Dateien werden kopiert…"
 LangString finishTitle ${LANG_GERMAN} "Alles bereit"
 LangString finishText ${LANG_GERMAN} "${PRODUCTNAME} ist installiert. Es bleibt im Infobereich neben der Uhr, damit deine Agenten diesen Computer nutzen können."
 LangString runApp ${LANG_GERMAN} "${PRODUCTNAME} öffnen"
+!endif
 
+!ifdef LANG_ITALIAN
 LangString welcomeTitle ${LANG_ITALIAN} "Installa ${PRODUCTNAME}"
 LangString welcomeText ${LANG_ITALIAN} "Il tuo team e i tuoi agenti IA, insieme, anche su questo computer.$\r$\n$\r$\nRichiede meno di un minuto e non servono permessi di amministratore."
 LangString installButton ${LANG_ITALIAN} "Installa"
@@ -601,7 +608,9 @@ LangString copyingFiles ${LANG_ITALIAN} "Copia dei file…"
 LangString finishTitle ${LANG_ITALIAN} "Tutto pronto"
 LangString finishText ${LANG_ITALIAN} "${PRODUCTNAME} è installato. Resta nell'area di notifica, vicino all'orologio, così i tuoi agenti possono usare questo computer."
 LangString runApp ${LANG_ITALIAN} "Apri ${PRODUCTNAME}"
+!endif
 
+!ifdef LANG_DUTCH
 LangString welcomeTitle ${LANG_DUTCH} "${PRODUCTNAME} installeren"
 LangString welcomeText ${LANG_DUTCH} "Je team en je AI-agents, samen, ook op deze computer.$\r$\n$\r$\nHet duurt minder dan een minuut en je hebt geen beheerder nodig."
 LangString installButton ${LANG_DUTCH} "Installeren"
@@ -613,7 +622,9 @@ LangString copyingFiles ${LANG_DUTCH} "Bestanden kopiëren…"
 LangString finishTitle ${LANG_DUTCH} "Klaar"
 LangString finishText ${LANG_DUTCH} "${PRODUCTNAME} is geïnstalleerd. Het blijft in het systeemvak, bij de klok, zodat je agents deze computer kunnen gebruiken."
 LangString runApp ${LANG_DUTCH} "${PRODUCTNAME} openen"
+!endif
 
+!ifdef LANG_JAPANESE
 LangString welcomeTitle ${LANG_JAPANESE} "${PRODUCTNAME}をインストール"
 LangString welcomeText ${LANG_JAPANESE} "チームとAIエージェントが、このコンピューターでも一緒に。$\r$\n$\r$\n1分もかからず、管理者権限も必要ありません。"
 LangString installButton ${LANG_JAPANESE} "インストール"
@@ -625,7 +636,9 @@ LangString copyingFiles ${LANG_JAPANESE} "ファイルをコピー中…"
 LangString finishTitle ${LANG_JAPANESE} "準備完了"
 LangString finishText ${LANG_JAPANESE} "${PRODUCTNAME}をインストールしました。時計の横の通知領域にとどまり、エージェントがこのコンピューターを使えるようにします。"
 LangString runApp ${LANG_JAPANESE} "${PRODUCTNAME}を開く"
+!endif
 
+!ifdef LANG_KOREAN
 LangString welcomeTitle ${LANG_KOREAN} "${PRODUCTNAME} 설치"
 LangString welcomeText ${LANG_KOREAN} "팀과 AI 에이전트가 이 컴퓨터에서도 함께해요.$\r$\n$\r$\n1분도 걸리지 않고 관리자 권한도 필요 없어요."
 LangString installButton ${LANG_KOREAN} "설치"
@@ -637,7 +650,9 @@ LangString copyingFiles ${LANG_KOREAN} "파일 복사 중…"
 LangString finishTitle ${LANG_KOREAN} "모두 끝났어요"
 LangString finishText ${LANG_KOREAN} "${PRODUCTNAME}이 설치되었어요. 시계 옆 알림 영역에 머물러서 에이전트가 이 컴퓨터를 사용할 수 있어요."
 LangString runApp ${LANG_KOREAN} "${PRODUCTNAME} 열기"
+!endif
 
+!ifdef LANG_SIMPCHINESE
 LangString welcomeTitle ${LANG_SIMPCHINESE} "安装 ${PRODUCTNAME}"
 LangString welcomeText ${LANG_SIMPCHINESE} "你的团队和 AI 智能体，在这台电脑上也能一起工作。$\r$\n$\r$\n不到一分钟即可完成，无需管理员权限。"
 LangString installButton ${LANG_SIMPCHINESE} "安装"
@@ -649,7 +664,9 @@ LangString copyingFiles ${LANG_SIMPCHINESE} "正在复制文件…"
 LangString finishTitle ${LANG_SIMPCHINESE} "一切就绪"
 LangString finishText ${LANG_SIMPCHINESE} "${PRODUCTNAME} 已安装。它会留在时钟旁的通知区域，让你的智能体可以使用这台电脑。"
 LangString runApp ${LANG_SIMPCHINESE} "打开 ${PRODUCTNAME}"
+!endif
 
+!ifdef LANG_TURKISH
 LangString welcomeTitle ${LANG_TURKISH} "${PRODUCTNAME}'i yükle"
 LangString welcomeText ${LANG_TURKISH} "Ekibiniz ve yapay zeka ajanlarınız, bu bilgisayarda da bir arada.$\r$\n$\r$\nBir dakikadan kısa sürer ve yönetici izni gerekmez."
 LangString installButton ${LANG_TURKISH} "Yükle"
@@ -661,7 +678,9 @@ LangString copyingFiles ${LANG_TURKISH} "Dosyalar kopyalanıyor…"
 LangString finishTitle ${LANG_TURKISH} "Her şey hazır"
 LangString finishText ${LANG_TURKISH} "${PRODUCTNAME} yüklendi. Ajanlarınız bu bilgisayarı kullanabilsin diye saatin yanındaki bildirim alanında kalır."
 LangString runApp ${LANG_TURKISH} "${PRODUCTNAME}'i aç"
+!endif
 
+!ifdef LANG_RUSSIAN
 LangString welcomeTitle ${LANG_RUSSIAN} "Установить ${PRODUCTNAME}"
 LangString welcomeText ${LANG_RUSSIAN} "Ваша команда и ваши ИИ-агенты вместе, теперь и на этом компьютере.$\r$\n$\r$\nУстановка займёт меньше минуты и не требует прав администратора."
 LangString installButton ${LANG_RUSSIAN} "Установить"
@@ -673,6 +692,7 @@ LangString copyingFiles ${LANG_RUSSIAN} "Копирование файлов…"
 LangString finishTitle ${LANG_RUSSIAN} "Всё готово"
 LangString finishText ${LANG_RUSSIAN} "${PRODUCTNAME} установлен. Он остаётся в области уведомлений рядом с часами, чтобы ваши агенты могли пользоваться этим компьютером."
 LangString runApp ${LANG_RUSSIAN} "Открыть ${PRODUCTNAME}"
+!endif
 
 Function .onInit
   ; agentes.chat: the finish page's picture, next to MUI's own.

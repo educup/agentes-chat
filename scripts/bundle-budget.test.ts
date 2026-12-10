@@ -14,7 +14,7 @@ test("the first load counts the entry, what index.html preloads and its styleshe
   file("queries-b.js", 20);
   file("SettingsPage-c.js", 50);
   file("mermaid.min-d.js", 90);
-  file("pt-BR-e.js", 40);
+  file("es-e.js", 40);
   writeFileSync(join(dist, "assets", "main-f.css"), crypto.getRandomValues(new Uint8Array(10 * 1024)));
   writeFileSync(
     join(dist, "index.html"),
@@ -26,5 +26,5 @@ test("the first load counts the entry, what index.html preloads and its styleshe
   expect(w.startJs).toBe(50);
   expect(w.startCss).toBe(10);
   expect(w.chunk[0]).toBe("SettingsPage-c.js");
-  expect(w.locale[0]).toBe("pt-BR-e.js");
+  expect(w.locale[0]).toBe("es-e.js");
 });

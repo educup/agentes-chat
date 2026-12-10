@@ -1,3 +1,4 @@
+import "../packages/i18n/test/preload";
 /**
  * The translation tools (ADR 0122):
  *   bun run i18n:missing <code> [--file app|mobile-base|mobile-features|desktop] [--group <top-level key>]
@@ -332,9 +333,9 @@ function status() {
     return [
       code,
       ...cells,
-      share(leaves(WORDS[code]), leaves(WORDS.en)),
-      share(Object.keys(PUSH[code]).length, Object.keys(PUSH.en).length),
-      share(Object.keys(HELP[code]).length, Object.keys(HELP.en).length),
+      share(leaves(WORDS[code] ?? {}), leaves(WORDS.en)),
+      share(Object.keys(PUSH[code] ?? {}).length, Object.keys(PUSH.en).length),
+      share(Object.keys(HELP[code] ?? {}).length, Object.keys(HELP.en).length),
       share([legalDocuments.terms[code], legalDocuments.privacy[code]].filter(Boolean).length, 2),
     ];
   });

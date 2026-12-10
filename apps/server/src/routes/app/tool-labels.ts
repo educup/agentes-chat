@@ -1,5 +1,5 @@
 import { getMembership, TOOL_LABEL_KEY, TOOL_LABELS_MAX, toolLabelWords } from "@agenteschat/engine";
-import { LOCALE_CODES } from "@agenteschat/i18n/locale";
+import { LOCALE_CODES, resolveLocale } from "@agenteschat/i18n/locale";
 import { createRoute, z } from "@hono/zod-openapi";
 import { apiError, errorResponse } from "../../http/errors";
 import { type AppDeps, body, createAppRouter, errors, json, OrgParams, requireSession, security } from "./context";
@@ -60,7 +60,7 @@ export function toolLabelRoutes(deps: AppDeps) {
       if (!(await deps.adapters.rateLimiter.consume(`tool-labels:${user.id}`, TOOL_LABEL_ASKS_PER_PERSON)).allowed) {
         return apiError(c, 429, "rate_limited", "Slow down");
       }
-      return c.json({ labels: await toolLabelWords(context, orgId, locale, keys) }, 200);
+      return c.json({ labels: await toolLabelWords(context, orgId, resolveLocale(locale), keys) }, 200);
     },
   );
 

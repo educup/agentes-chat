@@ -627,7 +627,7 @@ export async function registerLiveActivityDevice(
     .values({
       userId,
       installId: input.installId,
-      locale: input.locale ?? "en",
+      locale: pushLocale(input.locale),
       createdAt: now,
       ...fields,
       ...activityFields,
@@ -783,7 +783,7 @@ export async function refreshLiveActivity(deps: LiveActivityDeps, userId: string
   const retry: string[] = [];
   for (const { device, userLocale } of devices) {
     // The person's language (ADR 0122), else the one the phone registered.
-    const locale = pushLocale(userLocale, device.locale);
+    const locale = pushLocale(userLocale ?? device.locale);
     const plan = planOf(device, state, locale, now, looking);
     if (plan.kind === "later") later = Math.min(later ?? plan.at, plan.at);
     if (plan.kind === "later" || plan.kind === "none") continue;

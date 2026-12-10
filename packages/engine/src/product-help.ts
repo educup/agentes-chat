@@ -1,6 +1,6 @@
 import { DOCS_SITE, docsUrl } from "@agenteschat/i18n/docs";
 import { HELP, HELP_PAGES, type HelpBlock, type HelpDocument, type HelpSlug } from "@agenteschat/i18n/help";
-import type { AppLocale } from "@agenteschat/i18n/locale";
+import { type AppLocale, resolveLocale } from "@agenteschat/i18n/locale";
 import { lineLocale } from "./requester";
 import type { ToolDefinition, ToolSource } from "./tools/types";
 
@@ -43,6 +43,7 @@ interface Hit {
  * `search.ts` over the pages if agents miss sections that are there.
  */
 export function productHelp(query: string, locale: AppLocale, edition: Edition, page?: string): string {
+  locale = resolveLocale(locale);
   const wanted = [...new Set(wordsOf(query))];
   const all = (Object.keys(HELP_PAGES) as HelpSlug[]).filter(
     (s) => HELP_PAGES[s] === "both" || HELP_PAGES[s] === edition,
@@ -50,7 +51,7 @@ export function productHelp(query: string, locale: AppLocale, edition: Edition, 
   const slugs = all.includes(page as HelpSlug) ? [page as HelpSlug] : all;
   const sections = (locale === "en" ? ["en" as const] : [locale, "en" as const]).flatMap((at) =>
     slugs.flatMap((slug) => {
-      const doc = HELP[at][slug];
+      const doc = HELP[at]?.[slug];
       return (doc?.sections ?? []).map((section) => ({
         slug,
         locale: at,

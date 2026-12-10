@@ -220,6 +220,8 @@ describe("suggestions per agent (ADR 0135 §3)", () => {
     };
     const g = await setup({ reply: () => ({ chunks: [JSON.stringify(answer)] }) });
     try {
+      // A stored regional tag must share the canonical locale's prompt and cache entry.
+      await g.db.update(schema.users).set({ locale: "pt-PT" }).where(eq(schema.users.id, g.owner.id));
       const view = await widgetSuggestions(
         { db: g.db, pubsub: g.pubsub, context: g.context },
         g.owner.id,

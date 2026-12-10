@@ -1,5 +1,6 @@
 import { ANALYTICS_LIBRARY, type AnalyticsCall, type ProductAnalyticsSender } from "@agenteschat/adapters";
 import { and, type Database, type Executor, eq, ne, schema, sql } from "@agenteschat/db";
+import { resolveLocale } from "@agenteschat/i18n/locale";
 import { type EnqueueInput, enqueue, enqueueBatch } from "./outbox";
 
 /**
@@ -223,7 +224,7 @@ export async function sendProductEvents(
     .from(schema.users)
     .where(eq(schema.users.id, payload.userId));
   if (!person?.on) return;
-  const traits = { email: person.email, ...(person.locale ? { language: person.locale } : {}) };
+  const traits = { email: person.email, ...(person.locale ? { language: resolveLocale(person.locale) } : {}) };
   const context = { traits, library: { name: ANALYTICS_LIBRARY } };
   const said = JSON.stringify([payload.userId, traits.email, traits.language ?? null]);
   const calls: AnalyticsCall[] = [];
