@@ -609,7 +609,7 @@ provePrivacy(import.meta.path)(
     const agent = await getAgent(fx.db, fx.org.id, fx.agent.id);
     const trigger = run && (await getMessage(fx.db, fx.org.id, run.triggerMessageId));
     if (!agent || !run || !trigger) throw new Error("Missing the shared waiting run");
-    const snapshot = await loadTalkerSnapshot(fx.db, {
+    const { snapshot } = await loadTalkerSnapshot(fx.db, {
       run,
       agent,
       message: trigger,

@@ -394,16 +394,17 @@ export function createRealtime(deps: RealtimeDeps) {
   const tabKey = (data: BrowserSocketData) => (data.tab ? `${data.user.id}:${data.orgId}:${data.tab}` : null);
   deps.pubsub.subscribe(chatActivityTopic, (raw) => {
     if (browsers.size === 0) return;
-    const { channelId, threadId, authorUserId, authorAgentId, messageId, mentionedUserIds, line, deletedMessage } = raw as {
-      channelId?: unknown;
-      threadId?: unknown;
-      authorUserId?: unknown;
-      authorAgentId?: unknown;
-      messageId?: unknown;
-      mentionedUserIds?: unknown;
-      line?: unknown;
-      deletedMessage?: unknown;
-    };
+    const { channelId, threadId, authorUserId, authorAgentId, messageId, mentionedUserIds, line, deletedMessage } =
+      raw as {
+        channelId?: unknown;
+        threadId?: unknown;
+        authorUserId?: unknown;
+        authorAgentId?: unknown;
+        messageId?: unknown;
+        mentionedUserIds?: unknown;
+        line?: unknown;
+        deletedMessage?: unknown;
+      };
     if (typeof channelId !== "string" || !UUID.test(channelId)) return;
     const thread = typeof threadId === "string" && UUID.test(threadId) ? threadId : null;
     const mentioned = Array.isArray(mentionedUserIds)

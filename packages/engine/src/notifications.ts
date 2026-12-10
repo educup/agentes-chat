@@ -3,7 +3,6 @@ import {
   and,
   type Database,
   desc,
-  type Executor,
   eq,
   gt,
   gte,

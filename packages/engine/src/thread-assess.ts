@@ -300,7 +300,10 @@ export async function assessThread(
 
   const model = await resolveSummaryWithSources(deps, orgId, sources).catch(() => null);
   if (!model) return null;
-  const answer = await askAssessment(deps, orgId, model, sources, prompt(), { threadRootId, channelId: root.channelId });
+  const answer = await askAssessment(deps, orgId, model, sources, prompt(), {
+    threadRootId,
+    channelId: root.channelId,
+  });
   if (!answer) return null;
   const title = cleanAssessedTitle(answer.title);
   const resolved = answer.resolved === true;
