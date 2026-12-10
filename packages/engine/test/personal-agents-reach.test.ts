@@ -5147,3 +5147,37 @@ describe("round 23: the core (ADR 0283 §13)", () => {
     expect(JSON.stringify(answered.reactions)).not.toContain("👍");
   });
 });
+
+describe("round 24: the core (ADR 0283 §13)", () => {
+  test("M1: everyone who reads a personal agent's reply gets its reactions and pins live", async () => {
+    f = await setup();
+    const w = await world();
+    const run = await runOf(w.dot.id, w.bruno.id, f.general.id, "@dot oi");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: run.runId, agentId: w.dot.id });
+    const reply = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "agent", agentId: w.dot.id, runId: run.runId, hop: 1 },
+      body: "olá a todos",
+    });
+    expect(reply.audience).toContain(w.carla.id);
+    const reactions = await channelActivityForViewers(f.db, f.org.id, {
+      type: "message.reactions",
+      channelId: f.general.id,
+      messageId: reply.id,
+      reactions: [],
+    });
+    expect(reactions(w.carla.id)).not.toBeNull();
+    const pinned = await channelActivityForViewers(f.db, f.org.id, {
+      type: "message.pinned",
+      channelId: f.general.id,
+      messageId: reply.id,
+      threadId: null,
+      pinnedByUserId: w.bruno.id,
+      pinnedAt: new Date().toISOString(),
+    });
+    expect(pinned(w.carla.id)).not.toBeNull();
+    // Someone outside who it was written for still gets neither.
+    expect(reactions(crypto.randomUUID())).toBeNull();
+  });
+});
