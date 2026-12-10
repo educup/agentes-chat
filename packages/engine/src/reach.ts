@@ -3,10 +3,11 @@ import { and, type Database, desc, eq, gt, inArray, isNull, schema, sql } from "
 import { type AiStatusDeps, agentAiState } from "./ai-status";
 import { canTalkTo, speakerFor, viaAgent } from "./audience";
 import { fedByRoutine, personOfMessage, routinePostRun, runAuthorityById } from "./authority";
-import { chainOfRun, NOTE_DEDUPE_MS, sendNote } from "./consultations";
+import { chainOfRun, NOTE_DEDUPE_MS, ReachedBeforeWrite, sendNote } from "./consultations";
 import { publishChannelEvent, publishMessageCreated } from "./events";
 import { getMessage, type Message, messageView } from "./messages";
 import { notifyAgentUnreached } from "./notification-producers";
+import { runMessage } from "./personal-agents/admit";
 import { routineCreatorOf } from "./requester";
 import type { RoutineBrief } from "./routine-brief";
 
@@ -170,6 +171,10 @@ export async function settleReach(
           ),
         )
         .limit(1);
+      // Its own words, whole (sixteenth round): a held message's row keeps an empty body, its words out of band.
+      const words = message.audience
+        ? ((await runMessage(db, message.orgId, runId as string, message.id))?.body ?? "")
+        : message.body;
       const fresh = handed
         ? null
         : await sendNote(db, {
@@ -178,10 +183,18 @@ export async function settleReach(
             runId: runId as string,
             hop: message.hop,
             targetAgentId: a.id,
-            body: `[@${author?.handle ?? "an agent"} mentioned you in ${place} for someone you answer only through other agents, so it reaches you here: answer it, not them]\n\n${message.body}`,
+            body: `[@${author?.handle ?? "an agent"} mentioned you in ${place} for someone you answer only through other agents, so it reaches you here: answer it, not them]\n\n${words}`,
             chain,
             fromMention: true,
+          }).catch((error: unknown) => {
+            // A run that reached something meanwhile hands a workspace agent nothing (R3): not delivered.
+            if (error instanceof ReachedBeforeWrite) return "reached" as const;
+            throw error;
           });
+      if (fresh === "reached") {
+        entries.push(blockedOf(a));
+        continue;
+      }
       // `sendNote` drops the same note sent to it within the hour: that earlier one is the delivery.
       const [earlier] =
         handed || fresh

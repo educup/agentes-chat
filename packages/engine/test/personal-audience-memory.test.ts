@@ -535,7 +535,9 @@ describe("fifteenth round: quotes from other conversations are read as the run r
     expect(await reachedRow(run.id)).toBe(false);
     const built = JSON.stringify(await buildRunContext(f.db, run, dot, { maxMessages: 30 }));
     expect(built).toContain("Their latest message");
-    expect(await reachedRow(run.id)).toBe(true);
+    // The person's latest message there is the one that asked (sixteenth round, L3): the asker's own conversation is
+    // where this run answers, so reading it reaches nothing (R5).
+    expect(await reachedRow(run.id)).toBe(false);
   });
 });
 

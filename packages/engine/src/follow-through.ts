@@ -269,7 +269,7 @@ export async function wakesLater(
       .limit(1),
     channel && isAgentOnlyDm(channel)
       ? sentOpen(db, run)
-      : handOffsFrom(db, run, { openOnly: true }).then((rows) => rows.length > 0),
+      : handOffsFrom(db, run, { openOnly: true, peek: true }).then((rows) => rows.length > 0),
     wakingReminders(db, run, run.createdAt),
   ]);
   if (followUp.length > 0 || handedOff || reminder.length > 0) return true;
