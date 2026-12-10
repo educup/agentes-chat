@@ -2,7 +2,7 @@ import { type Executor, rowsOf, type SQL, schema, sql } from "@agenteschat/db";
 import { anchorsOfRun } from "./consultation-audience";
 import { heldWordsForRun } from "./held-text";
 import { absorbMessages, absorbRuns, messageCarriesMoreSql, runCarriesMoreSql } from "./provenance";
-import { audienceOfAnchors, markReached } from "./reach";
+import { audienceOfAnchors, knownReader, markReached, ownPlace } from "./reach";
 
 /*
  * The one place held words enter what an AI reads (ADR 0283 §5, §13), as `gateMessage` is for what it writes. Held
@@ -50,6 +50,7 @@ export async function admitHeld(
   orgId: string,
   readerRunId: string | null,
   sources: readonly HeldSource[],
+  options: { mark?: boolean } = {},
 ): Promise<Set<string>> {
   const admitted = new Set<string>();
   // Only what isn't a message is held by its producer's kept audience: a message carries its own.
@@ -111,12 +112,14 @@ export async function admitHeld(
   ]);
   // Everything it gets from elsewhere, held or not (fourteenth round): a source naming neither its message nor its
   // run can't be placed, and counts as reached.
-  const got = sources.filter((s) => admitted.has(s.id) && s.producerRunId !== readerRunId);
-  await markReached(db, orgId, readerRunId, {
-    messages: got.map((s) => s.messageId),
-    runs: got.map((s) => (s.messageId ? null : s.producerRunId)),
-    unknown: got.some((s) => !s.messageId && !s.producerRunId),
-  });
+  // A caller that returns fewer than it admits marks what it returns itself (`admitAndMark`).
+  if (options.mark !== false) {
+    const got = sources.filter((s) => admitted.has(s.id) && s.producerRunId !== readerRunId);
+    await markReached(db, orgId, readerRunId, {
+      refs: got.flatMap((s) => [s.messageId, s.messageId ? null : s.producerRunId]),
+      unknown: got.some((s) => !s.messageId && !s.producerRunId),
+    });
+  }
   const read = sources.filter((s) => admitted.has(s.id) && carrying.has(s.id) && s.producerRunId !== readerRunId);
   await absorbMessages(
     db,
@@ -241,10 +244,11 @@ export async function admitHeldItems(
   for (const i of vague) if (!i.channelIds.some((c) => heldIn.has(c))) admitted.add(i.id);
   // What it took in, by where each item came from (fourteenth round): an item naming no source nor place can't be
   // placed, and counts as reached.
+  // Fifteenth round: every source it names resolves to a record, or the run counts as reached (`run_reach`); the
+  // places it names are read at their top level.
   const taken = items.filter((i) => admitted.has(i.id));
   await markReached(db, orgId, readerRunId, {
-    messages: taken.flatMap((i) => i.sourceIds),
-    runs: taken.flatMap((i) => i.sourceIds),
+    refs: taken.flatMap((i) => i.sourceIds),
     channels: taken.flatMap((i) => i.channelIds),
     unknown: taken.some((i) => i.sourceIds.length === 0 && i.channelIds.length === 0),
   });
@@ -279,6 +283,8 @@ interface RunReadable {
   id: string;
   /** Where it was written: what a personal run reads from outside its own conversation marks it (`markReached`). */
   channelId: string;
+  /** Its thread's root; null at the channel's top level. Not loaded: it is placed by its own row. */
+  threadId?: string | null;
   body: string;
   meta: Record<string, unknown>;
   audience?: readonly string[] | null;
@@ -298,8 +304,21 @@ export async function readAsRun<T extends RunReadable>(
   rows: T[],
   options: { withheld?: (m: T) => T } = {},
 ): Promise<T[]> {
-  // What it reads from another conversation that not everyone reads (fourteenth round): every refusal applies after.
-  await markReached(db, orgId, runId, { channels: rows.map((m) => m.channelId) });
+  // What it reads from another conversation that not everyone reads (fourteenth and fifteenth rounds): every refusal
+  // applies after. A message plainly of its own conversation costs nothing; any other is placed by its own row (its
+  // thread, a consultation it relays, a forward from outside).
+  const facts = knownReader(runId);
+  await markReached(db, orgId, runId, {
+    refs: rows
+      .filter(
+        (m) =>
+          m.id !== facts?.triggerMessageId &&
+          (m.threadId === undefined ||
+            carriesElsewhere(m.meta) ||
+            !ownPlace(facts, { channelId: m.channelId, threadRootId: m.threadId })),
+      )
+      .map((m) => m.id),
+  });
   const held = rows.filter((m) => m.audience);
   if (held.length === 0) return rows;
   const [run] = rowsOf<{ trigger: string; pending: string[]; after: string[]; personal: boolean | string }>(
@@ -332,6 +351,10 @@ export async function readAsRun<T extends RunReadable>(
   const opened = new Set(open);
   return filled.map((m) => (m.audience && !opened.has(m.id) && options.withheld ? options.withheld(m) : m));
 }
+
+/** Whether a message's meta names another conversation or the outside (a consultation it relays, origins, a forward). */
+const carriesElsewhere = (meta: Record<string, unknown> | null | undefined) =>
+  Boolean(meta && ("consultation" in meta || "origins" in meta || meta.readOutside === true));
 
 /** One message by id as run `runId` reads it (`readAsRun`), or null. */
 export async function runMessage(db: Executor, orgId: string, runId: string, messageId: string) {
@@ -378,9 +401,10 @@ export async function admitFile(db: Executor, orgId: string, readerRunId: string
           orgId,
           readerRunId,
           others.map((id) => ({ id, producerRunId: id })),
+          { mark: false },
         );
   const ok = others.every((id) => admitted.has(id));
-  // The file itself, by where it lives (fourteenth round): one from another conversation not everyone reads marks it.
+  // The file itself, by its place, its sharing and its producers (fourteenth and fifteenth rounds, `run_reach`).
   if (ok) await markReached(db, orgId, readerRunId, { artifacts: [artifactId] });
   return ok;
 }
@@ -441,6 +465,7 @@ export async function admitFiles(
   orgId: string,
   readerRunId: string | null,
   artifactIds: readonly string[],
+  options: { mark?: boolean } = {},
 ): Promise<Set<string>> {
   const ids = [...new Set(artifactIds)].filter((id) => /^[0-9a-f-]{36}$/i.test(id));
   if (ids.length === 0) return new Set();
@@ -453,10 +478,97 @@ export async function admitFiles(
       union select d.artifact_id, unnest(d.folded_run_ids) from live_docs d where d.artifact_id = any(${list}::uuid[])`),
   ).filter((r) => r.run_id !== readerRunId);
   const sources = producers.map((r) => ({ id: `${r.artifact_id}:${r.run_id}`, producerRunId: r.run_id }));
-  const admitted = sources.length ? await admitHeld(db, orgId, readerRunId, sources) : new Set<string>();
+  const admitted = sources.length
+    ? await admitHeld(db, orgId, readerRunId, sources, { mark: false })
+    : new Set<string>();
   const seen = new Set(
     ids.filter((id) => producers.every((r) => r.artifact_id !== id || admitted.has(`${r.artifact_id}:${r.run_id}`))),
   );
-  await markReached(db, orgId, readerRunId, { artifacts: [...seen] });
+  // A listing that returns fewer than it admits marks what it returns (`admitAndMark`, `{ mark: false }` here).
+  if (options.mark !== false) await markReached(db, orgId, readerRunId, { artifacts: [...seen] });
   return seen;
+}
+
+/**
+ * A record a model-facing reader is about to return (ADR 0283 §13, fifteenth round, R1): its held words as `admitHeld`
+ * decides on them, where it lives, and what it was made from.
+ */
+export interface ReadRecord {
+  /** The caller's key for it, unique among the records of one call. */
+  id: string;
+  /** The message it is, or came from. */
+  messageId?: string | null;
+  /** The audience stored with it. */
+  audience?: readonly string[] | null;
+  /** The run that produced it: its kept audience holds it too. */
+  producerRunId?: string | null;
+  /** It carries other conversations' sources (a relay, origins). */
+  carriesOrigins?: boolean;
+  /** Where it lives: a channel, and its thread's root (null or absent: the channel's top level). */
+  channelId?: string | null;
+  threadRootId?: string | null;
+  /** Records it was made from or names: messages, runs, files, approvals, outcomes, consultations. */
+  refs?: readonly (string | null | undefined)[];
+  /** Files it is (or shows): placed by their place, sharing and producers. */
+  artifactIds?: readonly (string | null | undefined)[];
+  /** Its reader can't say where it came from: counts as reached. */
+  unknown?: boolean;
+}
+
+/**
+ * Marks run `readerRunId` reached for these records, returned to it (R1): each by where it lives and what it names;
+ * a record that names nothing at all can't be placed (fail closed). For readers that decide admission elsewhere.
+ */
+export async function markRead(
+  db: Executor,
+  orgId: string,
+  readerRunId: string | null,
+  records: readonly ReadRecord[],
+) {
+  if (!readerRunId || records.length === 0) return;
+  await markReached(db, orgId, readerRunId, {
+    places: records.flatMap((r) =>
+      r.channelId ? [{ channelId: r.channelId, threadRootId: r.threadRootId ?? null }] : [],
+    ),
+    refs: records.flatMap((r) => [
+      r.messageId,
+      r.producerRunId === readerRunId ? null : r.producerRunId,
+      ...(r.refs ?? []),
+    ]),
+    artifacts: records.flatMap((r) => r.artifactIds ?? []),
+    unknown: records.some(
+      (r) =>
+        r.unknown === true ||
+        (!r.channelId && !r.messageId && !r.producerRunId && !r.refs?.length && !r.artifactIds?.length),
+    ),
+  });
+}
+
+/**
+ * The one door for a model-facing reader's records (ADR 0283 §13, fifteenth round, R1): of `items`, in order and at
+ * most `limit`, those run `readerRunId` may get, admitted by producer and audience (`admitHeld`, absorbing what they
+ * carry), and the run marked reached (`markRead`) for exactly those it returns, after admission: a record withheld or
+ * cut by the limit marks nothing. `readerRunId` null: a reader that keeps no audience, which gets no held record.
+ * Call it in the reader's transaction, on the records it is about to return, after its own access check.
+ */
+export async function admitAndMark<T>(
+  db: Executor,
+  orgId: string,
+  readerRunId: string | null,
+  items: readonly T[],
+  recordOf: (item: T) => ReadRecord,
+  options: { limit?: number } = {},
+): Promise<T[]> {
+  if (items.length === 0) return [];
+  const records = items.map(recordOf);
+  const admitted = await admitHeld(db, orgId, readerRunId, records, { mark: false });
+  const returned: T[] = [];
+  const marked: ReadRecord[] = [];
+  records.forEach((r, i) => {
+    if (!admitted.has(r.id) || (options.limit !== undefined && returned.length >= options.limit)) return;
+    returned.push(items[i] as T);
+    marked.push(r);
+  });
+  await markRead(db, orgId, readerRunId, marked);
+  return returned;
 }
