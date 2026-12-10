@@ -5428,8 +5428,9 @@ describe("round 27: the core (ADR 0283 §13)", () => {
     f = await setup();
     const w = await world();
     const { reply } = await financeReply(w, false);
+    // This filter lets the frame through to her; delivery itself still goes only to who subscribes to #finance.
     expect((await created(w, reply))(w.dora.id)).not.toBeNull();
-    // Its progress words reach its owner outside its audience too, as a workspace agent's would reach the channel.
+    // Its progress words are no longer cut for its owner outside its audience (the frame is the owner's alone anyway).
     expect(JSON.stringify((await boardRun(w, false))(w.bruno.id))).toContain("orçamento-295");
   });
 
