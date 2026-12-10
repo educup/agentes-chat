@@ -5805,3 +5805,53 @@ describe("round 35: the core (ADR 0283 §13)", () => {
     }
   });
 });
+
+describe("round 37: the core (ADR 0283 §13)", () => {
+  test("a: a reached run's held usage note is found by its run: resumed, then canceled", async () => {
+    f = await setup();
+    const w = await world();
+    const run = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot analise");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: run.runId, agentId: w.dot.id });
+    await markReached(f.db, f.org.id, run.runId, { unknown: true });
+    const note = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.finance.id,
+      author: { type: "agent", agentId: w.dot.id, runId: run.runId, hop: 1 },
+      body: "Respondo quando o plano voltar.",
+      meta: { usageWait: { code: "plan_limit", runId: run.runId, resetsAt: new Date().toISOString() } },
+    });
+    const row = (await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, run.runId)))[0];
+    if (!row) throw new Error("no run");
+    const { usageWaitCanceled, usageWaitNoteEnded } = await import("../src/usage-pause");
+    await usageWaitNoteEnded({ db: f.db }, row, true);
+    const wait = async () =>
+      ((await f.db.select().from(schema.messages).where(eq(schema.messages.id, note.id)))[0]?.meta.usageWait ??
+        {}) as Record<string, unknown>;
+    expect(await wait()).toMatchObject({ runId: run.runId, ended: true });
+    await usageWaitNoteEnded({ db: f.db }, row, false);
+    await usageWaitCanceled({ db: f.db }, row);
+    expect(await wait()).toMatchObject({ canceled: true });
+  });
+
+  test("c: whose words a message is can't be changed after it is written", async () => {
+    f = await setup();
+    const w = await world();
+    const run = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot oi");
+    const said = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.finance.id,
+      author: { type: "agent", agentId: w.dot.id, runId: null, hop: 1, stretchId: null, forRunId: run.runId },
+      body: "Vou olhar.",
+      meta: { sayNow: { runId: run.runId }, notice: { kind: "follow_up", text: "x", refs: { runId: run.runId } } },
+    });
+    const other = crypto.randomUUID();
+    for (const path of ["{sayNow,runId}", "{notice,kind}", "{notice,refs,runId}", "{notice,refs,wake}"]) {
+      const out = await f.db
+        .execute(sql`update messages set meta = jsonb_set(meta, ${path}::text[], ${JSON.stringify(path.includes("kind") ? "consult_reply" : other)}::jsonb)
+          where id = ${said.id}::uuid`)
+        .then(() => "written")
+        .catch((e: Error & { cause?: Error }) => `${e.message} ${e.cause?.message ?? ""}`);
+      expect([path, out.includes("message.meta_immutable")]).toEqual([path, true]);
+    }
+  });
+});

@@ -1092,3 +1092,10 @@ The core review found no leak again; these remove the last over-marking it found
 - **A held choice's written answer.** A reply's "Other" text is read from its held words, for a viewer it was checked for.
 - **Decided before reading (R15).** A personal agent's reply or forward asks the mailbox whether it sends exactly before reading the original, and the day's send limit is checked before any read, so neither refusal marks the run.
 - **IMAP parts.** Base64 is decoded into one bounded output, refused as soon as it passes the limit. Identity encodings get the limit itself as their budget. An answer that ends before what was asked is the whole part, whatever size BODYSTRUCTURE gives (some servers give it only roughly); the partial-origin check stays. Expiry reports a hand-over it couldn't end, and the server logs it.
+
+### Phase 2 review fixes, thirty-seventh round: core
+
+- **A held card keeps the ids its handlers find it by (computers M4, introduced).** The allowlist kept a card's kind and state but not the ids its handlers match on: a held usage card's wait and agent (`actionCard.waitId`, `agentId`, `source`, `resetsAt`), a usage note's run and its flags (`usageWait.runId`, `runIds[]`, `resetsAt`, `ended`, `canceled`, `canceledAt`, `code`), a stretch card's held agents and messages, a no-AI card's agent, a mission suggestion's status and a work end's error code. "Continuar agora" and a usage note's resume and cancel find a held card again. A null on an allowlisted path stays (it carries no words). The held-meta inventory covers every card kind's branch now.
+- **One card-state write (L1).** `setCardState` writes the card's value; its fallback is gone: an update that leaves a held message's place and body as they were needs no reader check, and what its meta carries is held to the bound.
+- **Whose words a message is, fixed (L2).** A message's `sayNow.runId`, `notice.kind`, `notice.refs.runId` and `notice.refs.wake` can't change after it is written (`message.meta_immutable`): the unreached exception reads them.
+
