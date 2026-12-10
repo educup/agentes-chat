@@ -16868,7 +16868,8 @@
       "outsideOwner": "Kolaborator eksternal tidak bisa menjadi pemilik."
     },
     "teamProposal": {
-      "undoExpired": "Sudah lebih dari sehari sejak tim ini dibuat, jadi tidak bisa dibatalkan di sini. Arsipkan agennya di halaman masing-masing."
+      "undoExpired": "Sudah lebih dari sehari sejak tim ini dibuat, jadi tidak bisa dibatalkan di sini. Arsipkan agennya di halaman masing-masing.",
+      "noReader": "Tidak ada yang bisa memutuskan usulan ini yang boleh membaca asalnya, jadi usulan ini tetap padamu."
     },
     "firstAgents": {
       "needsAdmin": "Membuat agen di ruang kerja ini butuh admin. Minta admin membuatkannya untukmu.",

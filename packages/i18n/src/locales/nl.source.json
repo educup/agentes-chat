@@ -42788,6 +42788,9 @@
   "errors.teamProposal.undoExpired": {
     "value": "It is more than a day since this team was created, so it can't be undone here. Archive its agents on their pages."
   },
+  "errors.teamProposal.noReader": {
+    "value": "Nobody who can decide this proposal can read what it came from, so it stays with you."
+  },
   "errors.firstAgents.needsAdmin": {
     "value": "Creating agents in this workspace needs an admin. Ask one to create it for you."
   },

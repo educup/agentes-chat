@@ -18416,6 +18416,8 @@ export const en = {
     teamProposal: {
       undoExpired:
         "It is more than a day since this team was created, so it can't be undone here. Archive its agents on their pages.",
+      /** A personal agent's proposal from what only you read: nobody who decides it may see it (ADR 0283). */
+      noReader: "Nobody who can decide this proposal can read what it came from, so it stays with you.",
     },
     /** The first agents a person's own AI proposed (ADR 0264). */
     firstAgents: {

@@ -17525,7 +17525,8 @@
       "outsideOwner": "Een externe medewerker kan geen eigenaar zijn."
     },
     "teamProposal": {
-      "undoExpired": "Er is meer dan een dag verstreken sinds dit team is gemaakt, dus het kan hier niet ongedaan worden gemaakt. Archiveer de agents op hun pagina's."
+      "undoExpired": "Er is meer dan een dag verstreken sinds dit team is gemaakt, dus het kan hier niet ongedaan worden gemaakt. Archiveer de agents op hun pagina's.",
+      "noReader": "Niemand die over dit voorstel kan beslissen, mag lezen waar het vandaan komt, dus het blijft bij jou."
     },
     "firstAgents": {
       "needsAdmin": "Voor agents maken in deze werkruimte is een beheerder nodig. Vraag een beheerder om hem voor je te maken.",

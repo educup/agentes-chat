@@ -18072,7 +18072,8 @@
       "outsideOwner": "Un collaboratore esterno non può essere proprietario."
     },
     "teamProposal": {
-      "undoExpired": "È passato più di un giorno da quando questo team è stato creato, quindi non si può annullare qui. Archivia gli agenti dalle loro pagine."
+      "undoExpired": "È passato più di un giorno da quando questo team è stato creato, quindi non si può annullare qui. Archivia gli agenti dalle loro pagine.",
+      "noReader": "Nessuno che può decidere questa proposta può leggere da dove viene, quindi resta a te."
     },
     "firstAgents": {
       "needsAdmin": "Per creare agenti in questo spazio di lavoro serve un admin. Chiedi a un admin di crearlo per te.",

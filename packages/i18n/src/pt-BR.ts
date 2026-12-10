@@ -18205,6 +18205,8 @@ export const ptBR = {
     teamProposal: {
       undoExpired:
         "Já passou um dia desde que este time foi criado, então não dá para desfazer aqui. Arquive os agentes nas páginas deles.",
+      /** A personal agent's proposal from what only you read: nobody who decides it may see it (ADR 0283). */
+      noReader: "Ninguém que pode decidir esta proposta pode ler de onde ela veio, então ela fica com você.",
     },
     /** The first agents a person's own AI proposed (ADR 0264). */
     firstAgents: {

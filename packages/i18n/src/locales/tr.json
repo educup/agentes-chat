@@ -17380,7 +17380,8 @@
       "outsideOwner": "Harici bir çalışan sahip olamaz."
     },
     "teamProposal": {
-      "undoExpired": "Bu ekip oluşturulalı bir günden fazla oldu, bu yüzden burada geri alınamaz. Ajanları kendi sayfalarından arşivle."
+      "undoExpired": "Bu ekip oluşturulalı bir günden fazla oldu, bu yüzden burada geri alınamaz. Ajanları kendi sayfalarından arşivle.",
+      "noReader": "Bu öneriye karar verebilecek kimse onun nereden geldiğini okuyamıyor, bu yüzden sende kalıyor."
     },
     "firstAgents": {
       "needsAdmin": "Bu çalışma alanında ajan oluşturmak için bir yönetici gerekir. Bir yöneticiden sizin için oluşturmasını isteyin.",
