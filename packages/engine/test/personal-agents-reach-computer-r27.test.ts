@@ -210,8 +210,9 @@ describe("twenty-seventh round: a card too long to show whole (finding 2, R8)", 
 });
 
 describe("twenty-seventh round: the audience lock before a run's row (finding 3, R9)", () => {
-  test("a send takes the workspace's audience lock before its run's row", async () => {
+  test("a personal agent's send takes the workspace's audience lock before its run's row", async () => {
     await mailbox({}, true);
+    await makePersonal(fx().db, fx().agent.id, fx().owner.id);
     const ctx = await runIn(fx().general.id);
     const { db, seen } = recorded(fx().db);
     const send = (await (m as MailFixture).tools.list(ctx)).find((t) => t.name === "mail_support_send");
@@ -221,6 +222,16 @@ describe("twenty-seventh round: the audience lock before a run's row (finding 3,
     const row = seen.findIndex((q) => q.includes("for share"));
     expect(audience).toBeGreaterThanOrEqual(0);
     expect(row).toBeGreaterThan(audience);
+  });
+
+  test("a workspace agent's send takes no audience lock across the provider's call (twenty-ninth round, L3)", async () => {
+    await mailbox({}, true);
+    const ctx = await runIn(fx().general.id);
+    const { db, seen } = recorded(fx().db);
+    const send = (await (m as MailFixture).tools.list(ctx)).find((t) => t.name === "mail_support_send");
+    if (!send) throw new Error("no send tool");
+    await send.execute({ to: ["boss@acme.com"], subject: "Oi", body: "oi" }, { ...ctx, db });
+    expect(seen.some((q) => q.includes(`audience:${fx().org.id}`))).toBe(false);
   });
 });
 

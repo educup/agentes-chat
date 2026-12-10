@@ -969,11 +969,14 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
           // approved it (twenty-fourth round, `ownerApprovesWhenHeld`). A failed send's error is taken in after the
           // transaction, so its rollback never undoes what the run took in.
           let sent: Awaited<ReturnType<MailProvider["send"]>>;
+          // Only a personal agent's run can be held: a workspace agent's send takes no audience lock across the
+          // provider's call (twenty-ninth round, L3).
+          const personal = await isPersonalAgentId(ctx.db, ctx.orgId, ctx.agentId);
           try {
             sent = await ctx.db.transaction(async (tx) => {
               // The conversation's readers read under the audience lock (twenty-fifth round): none is added before the
               // send goes. The audience lock first, then the run's row (R9, twenty-seventh round).
-              await lockAudience(tx, ctx.orgId);
+              if (personal) await lockAudience(tx, ctx.orgId);
               const gated = await runReachedLocked(tx, ctx.orgId, ctx.runId);
               if (gated && !(ctx.approved && owner && (await ownerAloneHolds(tx, ctx, owner)))) throw new MailHeld();
               return withMailbox({ ...ctx, db: tx }, account, send(gated), false, false);
