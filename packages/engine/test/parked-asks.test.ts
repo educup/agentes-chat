@@ -415,6 +415,21 @@ async function waitingBeside(wait: "plan" | "budget" | "queued") {
 }
 
 describe("release_waiting_agent: an agent that handled the ask lets the one waiting on it go", () => {
+  test("a run held to an audience releases with no reason: its words never reach the other run (ADR 0283 §13)", async () => {
+    const { dev, ada_run, ctx, tool } = await waitingBeside("plan");
+    const { audienceOfAnchors } = await import("../src/personal-agents/reach");
+    await f.db
+      .update(schema.agentRuns)
+      .set({ personalAudience: await audienceOfAnchors(f.db, f.org.id, [f.general.id]) })
+      .where(eq(schema.agentRuns.id, ada_run.id));
+    const out = await tool.execute({ agent: "@dev", reason: "Respondi: o segredo-77 do cliente." }, ctx);
+    expect(out.content).toStartWith("Released:");
+    const steps = await f.db.select().from(schema.agentRunSteps).where(eq(schema.agentRunSteps.runId, dev.id));
+    const released = steps.find((s) => JSON.stringify(s).includes("releasedBy"));
+    expect(released).toBeDefined();
+    expect(JSON.stringify(steps)).not.toContain("segredo-77");
+  });
+
   for (const [wait, words] of [
     ["plan", "Dev (@dev) is waiting for its plan's limit to reset (back in 3 h)"],
     ["budget", "Dev (@dev) is waiting for its monthly budget to renew (back in 3 h)"],

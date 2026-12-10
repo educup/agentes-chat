@@ -15,6 +15,8 @@ import { personAgentDmKey } from "./dms";
 import { ForbiddenError } from "./errors";
 import { cutText, stringsOf } from "./format";
 import { watchesFor } from "./mail/watches";
+import { admitHeld } from "./personal-agents/admit";
+import { audienceOfAnchors, storedAudience } from "./personal-agents/reach";
 import { relayedRefusal, relayedRequest } from "./requester";
 import { isRightHand } from "./right-hand";
 import { readLodiPrefs } from "./right-hand-prefs";
@@ -107,6 +109,37 @@ async function channelTarget(ctx: ToolContext, requester: string, raw: string) {
     );
   if (!channel) throw new Error(`No channel #${name} that the person who asked is in.`);
   return { target: { type: "channel", channelId: channel.id } satisfies RoutineTarget, name: channel.name };
+}
+
+/** The person `for` names (`@handle`), its absence, or that nobody here has that handle. */
+async function reminderFor(ctx: ToolContext, raw: unknown): Promise<{ userId?: string } | { missing: string }> {
+  const handle = str(raw).replace(/^@/, "").trim().toLowerCase();
+  if (!handle) return {};
+  const [member] = await ctx.db
+    .select({ userId: schema.organizationMembers.userId })
+    .from(schema.organizationMembers)
+    .where(and(eq(schema.organizationMembers.orgId, ctx.orgId), eq(schema.organizationMembers.handle, handle)));
+  return member ? { userId: member.userId } : { missing: handle };
+}
+
+/**
+ * Who reads a reminder a held run sets (ADR 0283 §13): the people of the conversation it posts in, who asked, who it is
+ * for, and its personal agent's owner, the only other person who sees its routines (`routineSeer`). A workspace agent's
+ * routines show to everyone who manages or talks to it, and a reminder that asks the agent to act runs again on its
+ * words: neither can be bounded.
+ */
+async function reminderReaders(input: Record<string, unknown>, ctx: ToolContext) {
+  if (input.ask_agent === true) return null;
+  const agent = await getAgentCached(ctx.db, ctx.orgId, ctx.agentId);
+  if (agent?.scope !== "personal" || !agent.ownerUserId) return null;
+  const [requester, forUser, conv] = await Promise.all([
+    requesterOf(ctx),
+    reminderFor(ctx, input.for),
+    conversationOf(ctx),
+  ]);
+  if (!requester || "missing" in forUser) return null;
+  const readers = await audienceOfAnchors(ctx.db, ctx.orgId, [conv.channelId]);
+  return [...readers, agent.ownerUserId, requester, ...(forUser.userId ? [forUser.userId] : [])];
 }
 
 /** Where a routine reports, for the agent to tell the person. */
@@ -804,6 +837,7 @@ export function createScheduleToolSource(deps: Omit<RoutineDeps, "db">): ToolSou
       description:
         'Schedule a one-off reminder in this conversation: at that time you post "Reminder: …" mentioning the person (the app shows it as a reminder in their language). `when` is what the person said, in their words and language ("amanhã às 9h", "tomorrow at 9am", "in 2 hours"), read in their time zone, or ISO 8601. Write `message` in the person\'s language so it reads right on any day: it shows in Routines and in the calendar before that time, so name the day and date instead of words like today or tomorrow ("Friday, Mar 6: dentist at 3pm", not "Tomorrow: dentist"). Set ask_agent when, at that time, you should do something (not just remind); for a connected app\'s action then (a post, a message to send), use schedule_action instead, so the person approves it now and not at that time. If the time is ambiguous, ask with ask_user first.',
       scope: SCHEDULE_SCOPE,
+      heldReaders: reminderReaders,
       inputSchema: {
         type: "object",
         properties: {
@@ -825,19 +859,12 @@ export function createScheduleToolSource(deps: Omit<RoutineDeps, "db">): ToolSou
           if (!when.ok) {
             return { content: `${when.error} Ask the person (ask_user) for a clear date and time.`, isError: true };
           }
-          let forUserId: string | undefined;
-          const handle = str(input.for).replace(/^@/, "").trim().toLowerCase();
-          if (handle) {
-            const [member] = await ctx.db
-              .select({ userId: schema.organizationMembers.userId })
-              .from(schema.organizationMembers)
-              .where(
-                and(eq(schema.organizationMembers.orgId, ctx.orgId), eq(schema.organizationMembers.handle, handle)),
-              );
-            if (!member) return { content: `No one is @${handle} here.`, isError: true };
-            forUserId = member.userId;
-          }
+          const forUser = await reminderFor(ctx, input.for);
+          if ("missing" in forUser) return { content: `No one is @${forUser.missing} here.`, isError: true };
+          const forUserId = forUser.userId;
           const conv = await conversationOf(ctx);
+          // A held run's reminder (ADR 0283 §13): the gateway checked its readers (`heldReaders`); it keeps the audience.
+          const bound = ctx.runId ? await storedAudience(ctx.db, ctx.orgId, ctx.runId) : null;
           const r = await createReminder(routineDeps(ctx), requester, ctx.orgId, {
             agentId: ctx.agentId,
             ...conv,
@@ -847,6 +874,7 @@ export function createScheduleToolSource(deps: Omit<RoutineDeps, "db">): ToolSou
             message: str(input.message),
             forUserId,
             askAgent: input.ask_agent === true,
+            held: bound ? { audience: bound, runId: ctx.runId } : null,
           });
           return {
             content: `Scheduled reminder ${r.id} for ${when.description}. Confirm it to the person with that day, date, time and time zone, in their language; call it a reminder and say it shows in the calendar.`,
@@ -1292,7 +1320,36 @@ export function createScheduleToolSource(deps: Omit<RoutineDeps, "db">): ToolSou
         try {
           const requester = await requesterOf(ctx);
           if (!requester) return noRequester;
-          const list = await listReminders(ctx.db, requester, ctx.orgId);
+          const all = await listReminders(ctx.db, requester, ctx.orgId);
+          // A reminder a held run set (ADR 0283 §13) reaches this run only as `admitHeld` lets it.
+          const targets = all.length
+            ? await ctx.db
+                .select({ id: schema.routines.id, target: schema.routines.target })
+                .from(schema.routines)
+                .where(
+                  and(
+                    eq(schema.routines.orgId, ctx.orgId),
+                    inArray(
+                      schema.routines.id,
+                      all.map((r) => r.id),
+                    ),
+                    sql`${schema.routines.target} ? 'audience'`,
+                  ),
+                )
+            : [];
+          const admitted = targets.length
+            ? await admitHeld(
+                ctx.db,
+                ctx.orgId,
+                ctx.runId || null,
+                targets.map((t) => {
+                  const held = t.target as { audience?: string[]; heldRunId?: string };
+                  return { id: t.id, audience: held.audience ?? [], producerRunId: held.heldRunId ?? null };
+                }),
+              )
+            : new Set<string>();
+          const heldIds = new Set(targets.map((t) => t.id));
+          const list = all.filter((r) => !heldIds.has(r.id) || admitted.has(r.id));
           if (list.length === 0) return { content: "No pending reminders." };
           return { content: list.map((r) => `${r.id} — ${r.description}: ${r.message}`).join("\n") };
         } catch (error) {

@@ -4,9 +4,10 @@ import { join } from "node:path";
 import { boundedPolicyOf, TOOL_POLICY } from "../src/personal-agents/tool-policy";
 
 /*
- * ADR 0283 §13: what a held run may do with each tool is one registry (`personal-agents/tool-policy.ts`). This scans
- * every built-in tool definition (a `name` beside an `inputSchema`) and fails on one the registry doesn't classify:
- * a new tool that writes is refused to a held run until it is classified on purpose.
+ * ADR 0283 §13: what a held run may do with each tool is one registry (`personal-agents/tool-policy.ts`). The server's
+ * real sources are enumerated in `apps/server/test/personal-tool-policy.test.ts`. This is the second net, for the
+ * sources that list only with a computer, a mailbox, a database or a git host: it scans every literal tool definition
+ * (a `name` beside an `inputSchema`) and fails on one the registry doesn't classify.
  */
 
 const SRC = join(import.meta.dir, "..", "src");
@@ -40,17 +41,13 @@ describe("a held run's tools (ADR 0283 §13)", () => {
     expect(names.filter((n) => !TOOL_POLICY[n])).toEqual([]);
   });
 
-  test("the registry names no tool that doesn't exist", () => {
-    // The tool directory's two are named in code, not by a literal definition (`tools/directory.ts`).
-    const names = new Set([...toolNames(), "find_tools", "use_tool"]);
-    expect(Object.keys(TOOL_POLICY).filter((n) => !names.has(n))).toEqual([]);
-  });
-
   test("an unlisted tool and a connected app's are refused to a held run", () => {
     expect(boundedPolicyOf({ name: "some_new_tool" })).toBe("refuse-when-bounded");
     expect(boundedPolicyOf({ name: "read_conversation", connectionId: "c1" })).toBe("refuse-when-bounded");
     expect(boundedPolicyOf({ name: "read_conversation" })).toBe("read");
     expect(boundedPolicyOf({ name: "post_message" })).toBe("audience-aware");
     expect(boundedPolicyOf({ name: "create_issue" })).toBe("refuse-when-bounded");
+    // A directory reads by the role it registered (`directoryRole`), never by its name.
+    expect(boundedPolicyOf({ name: "crm_find_tools" })).toBe("refuse-when-bounded");
   });
 });

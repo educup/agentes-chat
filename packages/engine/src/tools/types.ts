@@ -176,6 +176,13 @@ export interface ToolDefinition {
    */
   opensPullRequest?: boolean;
   /**
+   * For a run held to an audience (ADR 0283 §13), a tool that writes its words outside messages and files to people
+   * it can name (a reminder, a status line, an approval's card): everyone who will read what this call writes there.
+   * The call runs only when each of them is in the run's audience; null (unknown, or wider than anyone can bound)
+   * refuses it. Read only for a tool `boundedPolicyOf` names `audience-aware`.
+   */
+  heldReaders?: (input: Record<string, unknown>, ctx: ToolContext) => Promise<readonly string[] | null>;
+  /**
    * A call with this input only looks (a search before the change): an agent that always asks doesn't ask for it.
    */
   looksOnly?(input: Record<string, unknown>): boolean;
