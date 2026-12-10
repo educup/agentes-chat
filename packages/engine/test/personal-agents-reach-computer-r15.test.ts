@@ -21,9 +21,11 @@ import { localToolPrompt, ownMcpFields } from "../src/local-mcp";
 import {
   computerWriteReaders,
   hostLog,
+  ownerPrivateComputer,
   PERSONAL_WORKSPACE_REFUSAL,
   personalWorkspaceOwner,
   QUIET_LOG_REFUSAL,
+  recordPersonalWorkspace,
 } from "../src/personal-agents/computer";
 import { absorb } from "../src/personal-agents/provenance";
 import { heldReached, storedAudience } from "../src/personal-agents/reach";
@@ -396,5 +398,23 @@ describe("fifteenth round: a computer that becomes shared (C4)", () => {
     expect(run?.status).not.toBe("running");
     // The workspace's now, it still holds the owner's workspace: other agents are kept out until it is cleaned.
     expect(await personalWorkspaceOwner(fx().db, fx().org.id, mine.id)).toBe(fx().owner.id);
+  });
+});
+
+describe("fifteenth round: a computer's personal workspace, recorded in its own table (C4)", () => {
+  test("a computer another owner's agent wrote on is no one else's private computer, re-paired or not", async () => {
+    f = await setup();
+    const carla = await addMember(fx().db, fx().org.id, "member", "carla");
+    const box = await computer(fx().owner.id, { audienceMode: "owner", spillOwn: false, spillFirst: false });
+    expect(await ownerPrivateComputer(fx().db, fx().org.id, fx().owner.id, box.id)).toBe(true);
+    await recordPersonalWorkspace(fx().db, {
+      orgId: fx().org.id,
+      machineId: box.id,
+      owner: carla.id,
+      agentId: fx().agent.id,
+    });
+    expect(await ownerPrivateComputer(fx().db, fx().org.id, fx().owner.id, box.id)).toBe(false);
+    expect(await personalWorkspaceOwner(fx().db, fx().org.id, box.id)).toBe(carla.id);
+    expect(await fx().db.select().from(schema.auditLog).where(eq(schema.auditLog.targetId, box.id))).toEqual([]);
   });
 });

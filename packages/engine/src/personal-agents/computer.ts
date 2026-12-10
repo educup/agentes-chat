@@ -74,8 +74,8 @@ export async function ownerPrivateComputer(db: Executor, orgId: string, owner: s
           where t.org_id = m.org_id and t.machine_id = m.id and ${otherAgentSql(sql`a`, o)})
         and not exists (select 1 from right_hand_seats s where s.org_id = m.org_id and s.machine_id = m.id)
         and not exists (select 1 from code_sessions c where c.org_id = m.org_id and c.machine_id = m.id)
-        and not exists (select 1 from audit_log w where w.org_id = m.org_id and w.action = 'machine.personal_workspace'
-          and w.target_type = 'machine' and w.target_id = m.id::text and w.details->>'owner' <> ${o})
+        and not exists (select 1 from machine_personal_workspaces w where w.org_id = m.org_id
+          and w.machine_id = m.id and w.owner_user_id <> ${o})
         and (not (m.spill_own or m.spill_first) or not exists (select 1 from agents a
           where a.org_id = m.org_id and a.owner_user_id = ${o} and ${otherAgentSql(sql`a`, o)}))
     ) as ok`),

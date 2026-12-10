@@ -1,6 +1,9 @@
 import type { GitHubHttp } from "../github-app";
 import { type BranchFact, type BranchFacts, type GitHost, jsonOf } from "./types";
 
+/** Pages of a repository's collaborators read for its readers (`readers`): past that, no answer. */
+const READER_PAGES = 5;
+
 type Repo = { owner: string; repo: string };
 
 export const githubHeaders = (token: string) => ({
@@ -131,6 +134,28 @@ export const githubHost: GitHost = {
       return { ok: false, status: res.status, message: why };
     }
     return { ok: true, number: body.number, url: body.html_url ?? null };
+  },
+  // Whether it is private and every account with access (direct, through a team or as the organization's): a page of
+  // 100 at a time, at most `READER_PAGES`; more, or any question unanswered, is no answer.
+  async readers(at, token, path) {
+    const headers = githubHeaders(token);
+    const info = await at.fetch(`${at.api}/repos/${path}`, { headers }).catch(() => null);
+    const repo = info?.ok ? ((await jsonOf(info)) as { private?: unknown } | null) : null;
+    if (typeof repo?.private !== "boolean") return null;
+    const accounts: { id: string; login: string }[] = [];
+    for (let page = 1; page <= READER_PAGES; page++) {
+      const res = await at
+        .fetch(`${at.api}/repos/${path}/collaborators?affiliation=all&per_page=100&page=${page}`, { headers })
+        .catch(() => null);
+      const list = res?.ok ? ((await jsonOf(res)) as { id?: unknown; login?: unknown }[] | null) : null;
+      if (!Array.isArray(list)) return null;
+      for (const c of list) {
+        if (typeof c.id !== "number" || typeof c.login !== "string") return null;
+        accounts.push({ id: String(c.id), login: c.login });
+      }
+      if (list.length < 100) return { private: repo.private, accounts };
+    }
+    return null;
   },
   async deleteBranch(at, token, path, branch) {
     const res = await at
