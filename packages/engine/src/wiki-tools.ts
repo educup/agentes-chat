@@ -88,8 +88,7 @@ export function createWikiToolSource(deps: Omit<WikiDeps, "db">): ToolSource {
     // reach everyone the page does, which nothing bounds to that audience. It writes nothing there (the gateway
     // refuses these tools too).
     const { storedAudience } = await import("./personal-agents/reach");
-    if (ctx.runId && (await storedAudience(ctx.db, ctx.orgId, ctx.runId)))
-      return null;
+    if (ctx.runId && (await storedAudience(ctx.db, ctx.orgId, ctx.runId))) return null;
     // The right hand writes as its person could (ADR 0137 amendment of 2026-11-07): never past their `edit_wiki`.
     if (!can(membership, "edit_wiki") && isRightHand(await getAgentCached(ctx.db, ctx.orgId, ctx.agentId))) return null;
     const { wikiAudienceOf } = await import("./personal-agents/consultation-audience");
