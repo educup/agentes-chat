@@ -586,7 +586,8 @@ async function acceptIn(
     }
     // Its log row's id goes with it, so a call given back to the queue still points to its run.
     const id = Bun.randomUUIDv7();
-    const kept = { ...callOf(call), id };
+    const source = sourceOf(hook.source);
+    const kept = { ...callOf(call), id, ...(source ? { connectionId: source.connectionId } : {}) };
     const { outcome, runId } = await queueEventRun(
       { db: tx },
       { id: hook.routineId, orgId: hook.orgId },
@@ -628,6 +629,11 @@ interface HookCall {
   method?: string;
   /** Its `routine_hook_calls` row (absent on calls kept before calls were given back). */
   id?: string;
+  /**
+   * The connected app that sent it (a connector's event, ADR 0130): checked again, live, wherever the call is read
+   * (ADR 0283 §13, nineteenth round).
+   */
+  connectionId?: string;
   /** Runs it was in that ended without finishing it. */
   tries?: number;
 }
@@ -846,16 +852,36 @@ export const READ_CALL_TOOL = "read_webhook_call";
 /** The calls of the webhook routine run behind this background run; null for any other run. */
 async function callsOfRun(ctx: Pick<ToolContext, "db" | "orgId" | "runId">): Promise<HookCall[] | null> {
   const [run] = await ctx.db
-    .select({ orgId: agentRuns.orgId, triggerMessageId: agentRuns.triggerMessageId, background: agentRuns.background })
+    .select({
+      orgId: agentRuns.orgId,
+      triggerMessageId: agentRuns.triggerMessageId,
+      background: agentRuns.background,
+      agentId: agentRuns.agentId,
+    })
     .from(agentRuns)
     .where(and(eq(agentRuns.id, ctx.runId), eq(agentRuns.orgId, ctx.orgId)));
   const brief = run?.background ? await routineBriefOfRun(ctx.db, run) : null;
-  if (!brief) return null;
+  if (!run || !brief) return null;
   const [routineRun] = await ctx.db
     .select({ event: routineRuns.event })
     .from(routineRuns)
     .where(and(eq(routineRuns.id, brief.routineRunId), eq(routineRuns.orgId, ctx.orgId)));
-  return routineRun?.event?.type === WEBHOOK_EVENT ? callsOf(routineRun.event) : null;
+  if (routineRun?.event?.type !== WEBHOOK_EVENT) return null;
+  // The calls as this run may read them, the same gate its prompt passed (ADR 0283 §13, nineteenth round): a connected
+  // app's call only while it is connected and granted, and where its audience fits.
+  const { routineEventAsRun } = await import("./personal-agents/routine-events");
+  const [agent] = await ctx.db
+    .select({ scope: schema.agents.scope })
+    .from(schema.agents)
+    .where(eq(schema.agents.id, run.agentId));
+  const gated = await routineEventAsRun(
+    ctx.db,
+    { orgId: ctx.orgId, id: ctx.runId },
+    { scope: agent?.scope ?? "workspace" },
+    { id: brief.routineId, agentId: run.agentId, creatorUserId: brief.creatorUserId ?? null },
+    routineRun.event,
+  );
+  return gated.withheld === true ? [] : callsOf(gated);
 }
 
 /** `read_webhook_call`, listed only in a webhook routine's runs: one call's kept headers and body, inside the envelope. */

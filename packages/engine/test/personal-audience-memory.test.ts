@@ -1129,6 +1129,16 @@ describe("seventeenth round: a routine's mail event as a personal run reads it (
       .insert(schema.mailAccounts)
       .values({ orgId: f.org.id, provider: "imap", via: "imap", createdByUserId: w.bruno.id })
       .returning();
+    // Dot reads it (nineteenth round: checked live wherever its mail is read).
+    await f.db
+      .insert(schema.agentScopes)
+      .values({
+        orgId: f.org.id,
+        agentId: w.dot.id,
+        connectionId: account?.id,
+        scope: "mail:read",
+        grantedByUserId: w.bruno.id,
+      });
     const event = {
       type: "email.received",
       accountId: account?.id,
@@ -1138,7 +1148,7 @@ describe("seventeenth round: a routine's mail event as a personal run reads it (
       summary: '1 new email in bruno@x.com (INBOX). - cliente@x.com · "o segredo-218"',
     };
     const mailEventAsRun = (run: Awaited<ReturnType<typeof runRow>>, agent: { scope: string }, e: typeof event) =>
-      routineEventAsRun(f.db, run, agent, w.bruno.id, e);
+      routineEventAsRun(f.db, run, agent, { id: null, agentId: w.dot.id, creatorUserId: w.bruno.id }, e);
     const dot = await dotAgent(w);
     const shared = await dotRun(w, w.finance.id);
     const there = await mailEventAsRun(await runRow(shared.runId), dot, event);
@@ -1246,18 +1256,25 @@ describe("eighteenth round: what fired a routine, as its run may read it (R1)", 
       source: { kind: "connection", id: connectionId },
     });
     const dot = await dotAgent(w);
+    const dotsRoutine = { id: null, agentId: w.dot.id, creatorUserId: w.bruno.id };
     const theirs = await connection(w.carla.id);
     const run = await dotRun(w, w.withDot.id);
-    const denied = await routineEventAsRun(f.db, await runRow(run.runId), dot, w.bruno.id, telegram(theirs.id));
+    const denied = await routineEventAsRun(f.db, await runRow(run.runId), dot, dotsRoutine, telegram(theirs.id));
     expect(denied).toEqual({ type: "telegram.message", count: 1, withheld: true } as never);
     expect(await reachedRow(run.runId)).toBe(false);
     // Not this routine's creator's own: no run reads it, whatever its agent (here a workspace one's).
     const plain = await runOf(f.agent.id, w.bruno.id, w.withDot.id);
     expect(
-      await routineEventAsRun(f.db, await runRow(plain.runId), { scope: "workspace" }, w.bruno.id, telegram(theirs.id)),
+      await routineEventAsRun(
+        f.db,
+        await runRow(plain.runId),
+        { scope: "workspace" },
+        { id: null, agentId: f.agent.id, creatorUserId: w.bruno.id },
+        telegram(theirs.id),
+      ),
     ).toEqual({ type: "telegram.message", count: 1, withheld: true } as never);
     const workspace = await connection(null);
-    const shown = await routineEventAsRun(f.db, await runRow(run.runId), dot, w.bruno.id, telegram(workspace.id));
+    const shown = await routineEventAsRun(f.db, await runRow(run.runId), dot, dotsRoutine, telegram(workspace.id));
     expect(JSON.stringify(shown)).toContain("segredo-230");
     expect(await reachedRow(run.runId)).toBe(true);
   });
@@ -1268,14 +1285,15 @@ describe("eighteenth round: what fired a routine, as its run may read it (R1)", 
     const run = await runOf(f.agent.id, w.bruno.id, f.general.id);
     const github = { type: "github.pr_opened", summary: "PR #1 opened: o segredo-231", repo: "acme/app" };
     const agent = { scope: "workspace" };
-    expect(await routineEventAsRun(f.db, await runRow(run.runId), agent, w.bruno.id, github)).toEqual({
+    const devsRoutine = { id: null, agentId: f.agent.id, creatorUserId: w.bruno.id };
+    expect(await routineEventAsRun(f.db, await runRow(run.runId), agent, devsRoutine, github)).toEqual({
       type: "github.pr_opened",
       count: 1,
       withheld: true,
     } as never);
     const sourced = { ...github, source: { kind: "github", repo: "acme/app" } };
     expect(
-      JSON.stringify(await routineEventAsRun(f.db, await runRow(run.runId), agent, w.bruno.id, sourced)),
+      JSON.stringify(await routineEventAsRun(f.db, await runRow(run.runId), agent, devsRoutine, sourced)),
     ).toContain("segredo-231");
   });
 

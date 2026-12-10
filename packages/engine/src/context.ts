@@ -2216,7 +2216,7 @@ async function routineContext(
     db,
     run,
     agent,
-    brief.creatorUserId ?? null,
+    { id: routineId, agentId: run.agentId, creatorUserId: brief.creatorUserId ?? null },
     current?.event && Object.keys(current.event).length > 0 ? current.event : null,
   );
   const name = brief.name || row?.name || "routine";
