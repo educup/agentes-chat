@@ -9,7 +9,7 @@ import { addAgentReaction, isValidReaction, normalizeReaction } from "./context/
 import { openPersonAgentDm } from "./dms";
 import { publishMessageCreated } from "./events";
 import { cutText, firstName, looseName } from "./format";
-import type { GifMedia } from "./media";
+import { type GifMedia, HELD_GIF_SEARCH } from "./media";
 import type { AgentGifPoster } from "./media-tools";
 import { messageLink } from "./message-links";
 import { insertMessage, messageView, unreachedAgents, unreachedNote, unreachedPeople } from "./messages";
@@ -174,6 +174,8 @@ async function gifToPost(
       return { error: 'Say what the GIF shows in a few English words, e.g. "good night".' };
     case "down":
       return { error: "GIF search isn't answering right now: try again, or send it without `gif`." };
+    case "held":
+      return { error: `${HELD_GIF_SEARCH} Or send the text alone, without \`gif\`.` };
     case "not_found":
       return { error: `No GIF found for "${found.query}". Try other words in English, or send it without \`gif\`.` };
   }

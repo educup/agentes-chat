@@ -43,6 +43,27 @@ export const GIF_CATEGORIES = {
 export type GifCategory = keyof typeof GIF_CATEGORIES;
 export const GIF_CATEGORY_IDS = Object.keys(GIF_CATEGORIES) as GifCategory[];
 
+/**
+ * The words a held run's GIF search may send (ADR 0283 §13, fourteenth round): the picker's fixed queries
+ * (`GIF_CATEGORIES`), never the model's own words, which the provider would receive before the gate checks where the
+ * GIF goes.
+ */
+const HELD_GIF_WORDS = Object.values(GIF_CATEGORIES)
+  .map((q) => `"${q}"`)
+  .join(", ");
+export const HELD_GIF_SEARCH = `This run holds restricted content: a GIF search sends only one of these words: ${HELD_GIF_WORDS}.`;
+
+/** The picker's fixed query `search` names (its words or its id), or null: none. */
+export function fixedGifQuery(search: string): string | null {
+  const plain = search
+    .toLowerCase()
+    .replace(/[^a-z]+/g, " ")
+    .trim();
+  for (const [id, query] of Object.entries(GIF_CATEGORIES))
+    if (plain === query || plain === id.replace(/_/g, " ")) return query;
+  return null;
+}
+
 /** The categories an agent may send on its own after a reply. */
 export const AGENT_GIF_CATEGORIES = [
   "celebrate",

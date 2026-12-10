@@ -118,18 +118,20 @@ const AUDIENCE_AWARE = [
   "react",
   // Owner-only sinks: each names who reads what it writes (`heldReaders`), all of them in the run's audience.
   "set_status",
+  // A personal agent's computer, its owner's private source (fourteenth round): writing there only on its owner's private
+  // computer (`heldReaders`: `computerWriteReaders`); what goes from it to the Drive is a file the gate checks, after
+  // the computer's door held the run to its owner (`computerToolRefusal`).
+  "write_file",
+  "import_file",
+  "upload_file",
+  "export_file",
 ] as const;
 
 const REFUSED = [
-  // Thirteenth round: the wiki is read by the workspace, and a computer's workspace (its files, and what goes from it to
-  // the Drive) by whoever uses that computer; neither keeps an audience.
+  // Thirteenth round: the wiki is read by the workspace and keeps no audience.
   "create_wiki_page",
-  "export_file",
-  "import_file",
   "link_to_wiki",
   "update_wiki_page",
-  "upload_file",
-  "write_file",
   // Fourteenth round: instructions are read by every later run of their agents, whoever it answers, and a proposal by
   // its reviewers (an organization's context by everyone's runs); none keeps an audience.
   "propose_instruction_change",

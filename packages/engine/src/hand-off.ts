@@ -6,7 +6,7 @@ import { sameSentence } from "./context/items";
 import { deliverNotice, publishDelivery } from "./delivery";
 import { cutText, stringsOf } from "./format";
 import type { Judge } from "./judge";
-import type { GifMedia } from "./media";
+import { type GifMedia, HELD_GIF_SEARCH } from "./media";
 import type { AgentGifPoster } from "./media-tools";
 import {
   insertMessage,
@@ -337,6 +337,8 @@ async function handOffGif(
       return { error: 'Say what the GIF shows in a few English words, e.g. "good morning".' };
     case "down":
       return { error: "GIF search isn't answering right now: try again, or hand off without `gif`." };
+    case "held":
+      return { error: `${HELD_GIF_SEARCH} Or hand off the message alone, without \`gif\`.` };
     case "not_found":
       return { error: `No GIF found for "${found.query}". Try other words in English, or hand off without \`gif\`.` };
   }
