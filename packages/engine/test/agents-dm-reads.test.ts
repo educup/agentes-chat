@@ -362,7 +362,7 @@ describe("read_artifact allows what list_artifacts offers", () => {
 });
 
 describe("list_routines shows a person what Settings › Rotinas shows them", () => {
-  test("a routine made in someone's DM keeps its instructions from another person's run", async () => {
+  test("a routine made in someone's DM keeps its instructions from another person's run and from a public channel", async () => {
     f = await setup();
     const bob = await addMember(f.db, f.org.id, "member", "bob");
     await createRoutine({ db: f.db, pubsub: f.pubsub, context: f.context }, f.owner.id, f.org.id, {
@@ -385,12 +385,16 @@ describe("list_routines shows a person what Settings › Rotinas shows them", ()
       const call = await toolsOf(createScheduleToolSource({ pubsub: f.pubsub, context: f.context }), ctx);
       return (await call("list_routines", {})).content;
     };
-    expect(await list(f.owner.id)).toContain("query the payroll table");
+    // Its creator asking in #general, which Bob reads too: the name and schedule, never the instructions.
+    const forOwner = await list(f.owner.id);
+    expect(forOwner).toContain("Payroll total");
+    expect(forOwner).not.toContain("query the payroll table");
+    expect(forOwner).toContain("(instructions not shown here");
     const forBob = await list(bob.id);
     expect(forBob).toContain("Payroll total");
     expect(forBob).not.toContain("query the payroll table");
     expect(forBob).toContain("(instructions private");
-    // Nobody behind the run: the agent's own view.
-    expect(await list(null)).toContain("query the payroll table");
+    // Nobody behind the run: the agent's own view, still not repeated where others read.
+    expect(await list(null)).not.toContain("query the payroll table");
   });
 });

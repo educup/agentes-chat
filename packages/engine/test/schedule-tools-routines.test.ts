@@ -617,6 +617,38 @@ describe("schedule tools: routines", () => {
     },
   );
 
+  test("list_routines in a conversation others read shows a private routine's name and schedule, never its text", async () => {
+    f = await setup();
+    // #general is public: someone outside the private channel reads it.
+    await addMember(f.db, f.org.id, "member", "Bruno");
+    const secret = await createChannel(f.db, f.owner.id, f.org.id, { name: "payroll", visibility: "private" });
+    await addChannelMember(f.db, f.owner.id, f.org.id, secret.id, { agentId: f.agent.id });
+    const routine = await channelRoutine(f, {
+      name: "Payroll check",
+      prompt: "Compare each salary in the payroll sheet with last month's.",
+      target: { type: "channel", channelId: secret.id },
+    });
+    const dm = await channelRoutine(f, {
+      name: "My notes",
+      prompt: "Summarize my therapy notes.",
+      target: { type: "dm" },
+    });
+    // The owner, behind the run, sees both in Settings; #general's other readers don't.
+    const call = await tools(f, await runContext(f));
+    const listed = (await call("list_routines", {})).content;
+    expect(listed).toContain("Payroll check");
+    expect(listed).toContain("My notes");
+    expect(listed).not.toContain("salary");
+    expect(listed).not.toContain("therapy");
+    expect(listed).toContain("instructions not shown here");
+    expect((await call("list_routines", { id: routine.id })).content).not.toContain("salary");
+    expect((await call("list_routines", { id: dm.id })).content).not.toContain("therapy");
+
+    // Where it reports, everyone reading sees it there anyway: its text shows.
+    const there = await tools(f, { ...(await runContext(f)), channelId: secret.id });
+    expect((await there("list_routines", { id: routine.id })).content).toContain("salary");
+  });
+
   test("nobody behind the run (an agent's own message): nothing is scheduled", async () => {
     f = await setup();
     const call = await tools(f, await runContext(f, "agent"));

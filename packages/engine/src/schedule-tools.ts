@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, or, schema, sql } from "@agenteschat/db";
+import { and, eq, inArray, isNull, or, rowsOf, schema, sql } from "@agenteschat/db";
 import { ROUTINE_PROMPT_MAX } from "@agenteschat/tokens/routines";
 import { type AgentActionParams, recordAgentActions } from "./agent-actions";
 import { routineRow, routineSnapshot } from "./agent-undo";
@@ -7,7 +7,7 @@ import { decidesAgentApprovals } from "./approval-rules";
 import { cancelAheadApproval, cancelableAhead } from "./approvals";
 import { canTalkTo, NO_OWNER, OWNER_COLUMNS, speakerFor } from "./audience";
 import { runAuthorityById } from "./authority";
-import { channelNameIs, typedChannelName } from "./channels";
+import { channelNameIs, peopleAllIn, typedChannelName } from "./channels";
 import { cardPlace } from "./consultations";
 import { getChannelCached } from "./context";
 import { schedulesOf } from "./context/summaries";
@@ -48,6 +48,7 @@ import { timezoneName } from "./rrule";
 import { replyThreadOf } from "./runs";
 import { describeWhen, parseWhen } from "./schedule";
 import { localDateTimeOf } from "./schedule-reader";
+import { everyReaderSql } from "./task-access";
 import { noAgentText } from "./team";
 import { RUN_APPROVED_ACTION } from "./tools/gateway";
 import { approvalsLevelOf, WHY_MAX_CHARS, WHY_MIN_CHARS } from "./tools/run-policy";
@@ -250,7 +251,7 @@ const EVENT_WORDS: Record<RoutineEvent, string> = {
 const zoneOf = (t: RoutineTrigger) => (t.type === "schedule" || t.type === "once" ? t.timezone : "UTC");
 
 /** When a routine runs, in English for the model ("Every week, Mon, at 09:00 (Brasília time)", "when …"). */
-function whenText(t: RoutineTrigger) {
+function whenText(t: RoutineTrigger, brief = false) {
   if (t.type === "schedule") {
     const zone = `(${timezoneName(t.timezone)})`;
     return t.description.includes(zone) ? t.description : `${t.description} ${zone}`;
@@ -263,8 +264,9 @@ function whenText(t: RoutineTrigger) {
     return `when ${EVENT_WORDS["webhook.received"]} with ${t.methods.join(" or ")}${t.signed ? " (signed calls only)" : ""}${
       t.groupBy ? `, calls grouped by ${t.groupBy} (each group in order, groups side by side)` : ""
     }`;
-  const from = t.filter.from?.length ? ` from ${t.filter.from.join(", ")}` : "";
-  const subject = t.filter.subject ? ` with "${t.filter.subject}" in the subject` : "";
+  // `brief`: a routine whose text this conversation may not see shows no mail filter (addresses and words).
+  const from = !brief && t.filter.from?.length ? ` from ${t.filter.from.join(", ")}` : "";
+  const subject = !brief && t.filter.subject ? ` with "${t.filter.subject}" in the subject` : "";
   if (t.type === "connector") return `when an email arrives in a MillionSend inbox${from}${subject}`;
   return `when new mail arrives in ${t.folder}${from}${subject}`;
 }
@@ -358,6 +360,11 @@ function runText(run: RoutineRunView, zone: string, readsRecords: boolean) {
 /** How many of a routine's last runs `list_routines` shows. */
 const LISTED_RUNS = 5;
 
+/** Why a routine's instructions aren't shown. */
+const PRIVATE_TO_YOU = "(instructions private: it reports in a conversation you and the person aren't in)";
+const PRIVATE_HERE =
+  "(instructions not shown here: not everyone who reads this conversation sees where it reports; ask in a conversation only they read)";
+
 function routineLine(
   r: RoutineView,
   where: string,
@@ -365,18 +372,22 @@ function routineLine(
   prompt: string | null,
   readsRecords: boolean,
   full = false,
+  fitsHere = true,
 ) {
   const zone = zoneOf(r.trigger);
   const next = r.nextRunAt ? describeWhen(new Date(r.nextRunAt), zone) : "none";
   const text =
     prompt === null
-      ? "(instructions private: it reports in a conversation you and the person aren't in)"
-      : full
-        ? prompt
-        : cutText(prompt.replace(/\s+/g, " "), 300);
-  const runs = r.recentRuns.slice(0, LISTED_RUNS).map((run) => runText(run, zone, readsRecords));
+      ? PRIVATE_TO_YOU
+      : !fitsHere
+        ? PRIVATE_HERE
+        : full
+          ? prompt
+          : cutText(prompt.replace(/\s+/g, " "), 300);
+  // Its runs' details are its text too: only their outcome where its text can't be shown.
+  const runs = r.recentRuns.slice(0, LISTED_RUNS).map((run) => runText(run, zone, readsRecords && fitsHere));
   return [
-    `${r.id} — ${handle ? `@${handle} ` : ""}"${r.name}" (${stateText(r)}): ${whenText(r.trigger)}; next: ${next}; reports in ${where}; ${reportText(r)}`,
+    `${r.id} — ${handle ? `@${handle} ` : ""}"${r.name}" (${stateText(r)}): ${whenText(r.trigger, !fitsHere)}; next: ${next}; reports in ${where}; ${reportText(r)}`,
     `  ${text}`,
     ...(runs.length > 0 ? [`  last runs: ${runs.join("; ")}`] : []),
   ].join("\n");
@@ -412,6 +423,37 @@ async function routineChannelAccess(ctx: ToolContext, channelIds: string[]) {
       ),
     );
   return new Map(rows.map((r) => [r.id, r.membership !== null]));
+}
+
+/**
+ * Whether a routine's text (instructions, run details, mail filters) may be repeated in this conversation (ADR 0017):
+ * everyone who may read it here also sees where the routine reports — its conversation, or for a routine that
+ * reports in a DM or the Drive (its creator's), a conversation only its creator reads. What the person behind the run
+ * may see in Settings is not enough: whoever else reads this conversation would read it too.
+ */
+async function textFitsHere(ctx: ToolContext, r: RoutineView, onlyReads: (userId: string) => Promise<boolean>) {
+  const t = r.target;
+  if (t.type === "channel" || t.type === "conversation") {
+    if (t.channelId === ctx.channelId) return true;
+    const there = await getChannelCached(ctx.db, ctx.orgId, t.channelId);
+    if (!there) return false;
+    if (there.kind === "channel" && there.visibility === "public") return true;
+    return peopleAllIn(ctx.db, ctx.orgId, ctx.channelId, t.channelId);
+  }
+  return r.createdByUserId !== null && (await onlyReads(r.createdByUserId));
+}
+
+/**
+ * Whether `userId` is the one person who may read this conversation (`everyReaderSql`: a public channel's whole
+ * workspace, else who reads it).
+ */
+async function onlyReaderHere(ctx: ToolContext, userId: string) {
+  const [row] = rowsOf<{ ok: boolean }>(
+    await ctx.db.execute(sql`with here as materialized ${everyReaderSql(sql`${ctx.orgId}::uuid`, sql`${ctx.channelId}::uuid`)}
+      select exists (select 1 from here where user_id = ${userId})
+        and not exists (select 1 from here where user_id <> ${userId}) as ok`),
+  );
+  return row?.ok === true;
 }
 
 /** Where a person connects a mailbox (agents can't), in the apps' words and the Portuguese they show. */
@@ -1050,9 +1092,15 @@ export function createScheduleToolSource(deps: Omit<RoutineDeps, "db">): ToolSou
           const readable = person
             ? new Map<string, boolean>()
             : await routineChannelAccess(ctx, [...new Set(list.flatMap((r) => channelOf(r) ?? []))]);
+          const only = new Map<string, Promise<boolean>>();
+          const onlyReads = (userId: string) => {
+            if (!only.has(userId)) only.set(userId, onlyReaderHere(ctx, userId));
+            return only.get(userId) as Promise<boolean>;
+          };
           const lines = await Promise.all(
             list.map(async (r) => {
               const channelId = channelOf(r);
+              const fitsHere = await textFitsHere(ctx, r, onlyReads);
               // A person behind the run sees what Settings › Rotinas shows them (`viewerId` above); the agent's own
               // view only when nobody is.
               const visible = person
@@ -1070,6 +1118,7 @@ export function createScheduleToolSource(deps: Omit<RoutineDeps, "db">): ToolSou
                 visible ? (r.prompt ?? "") : null,
                 readsRecords,
                 Boolean(str(input.id)),
+                fitsHere,
               );
             }),
           );
