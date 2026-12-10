@@ -89,7 +89,8 @@ async function offenders() {
  * (`audienceFirst`). Shared first, then exclusive, in one transaction, is an upgrade two of them deadlock on
  * (thirty-third round): the exclusive one comes first.
  */
-const HELD_UPDATE = /\.update\((schema\.)?messages\)|\bpatchPending\(|\bsettle\(tx/g;
+const HELD_UPDATE =
+  /\.update\((schema\.)?messages\)|\bpatchPending\(|\bsettle\(tx|update messages\b|\b(setCard|setActionCardIf|setHeldCardMeta)\(tx/g;
 const EXCLUSIVE = /audienceFirst\(|audienceIfPersonal\(|lockAudience\(|relayLock\(|deliverNotice(ToRun|IfHeard)?\(/g;
 
 async function upgrades() {

@@ -68,3 +68,73 @@ test("a follow-up's and a say_now line's keys the server decides by are allowlis
   ])
     expect(rules[key]).toBeDefined();
 });
+
+/** How each file that reads a notice's or card's meta in JS is safe for a held message (thirty-fifth round, R14). */
+const KIND = "decides by the kind, state, ids or presence it reads: allowlisted keys";
+const CARD =
+  "a card's parser: on a held card its row carries the allowlisted part, and a state-only write merges into the held words (gate, R16; the card API is the computers front's)";
+const OWN =
+  "reads the held words through the accessor (`ownWordsForRun`, `heldWordsFor*`, `ownCardMeta`, `getMessageFor`)";
+const NEVER = "the right hand's or the system's card: never held";
+const WRITE = "writes the card (its words are the writer's), or names it in a comment";
+const JS_READERS: Record<string, string> = {
+  "admin-asks.ts": KIND,
+  "agent-proposals.ts": CARD,
+  "authority.ts": KIND,
+  "brakes.ts": CARD,
+  "browser/handoff.ts": OWN,
+  "card-via.ts": KIND,
+  "channel-lead.ts": WRITE,
+  "chat-tools.ts": KIND,
+  "code-sessions.ts": CARD,
+  "code-suggestions.ts": WRITE,
+  "consultations.ts": KIND,
+  "context.ts": KIND,
+  "context/proposals.ts": NEVER,
+  "context/tools.ts": WRITE,
+  "delivery.ts": WRITE,
+  "device-waits.ts": OWN,
+  "events.ts": WRITE,
+  "executor.ts": KIND,
+  "feedback-offers.ts": WRITE,
+  "follow-through.ts": OWN,
+  "git/github-events.ts": KIND,
+  "jobs.ts": KIND,
+  "message-preview.ts": KIND,
+  "messages.ts": OWN,
+  "notices.ts": KIND,
+  "notification-producers.ts": KIND,
+  "parked-asks.ts": KIND,
+  "person-usage.ts": WRITE,
+  "personal-agents/admit.ts": KIND,
+  "personal-agents/held-text.ts": OWN,
+  "personal-agents/plan-quotas.ts": CARD,
+  "proxy-card.ts": CARD,
+  "reply-policy.ts": KIND,
+  "right-hand-approvals.ts": NEVER,
+  "right-hand-proactive.ts": NEVER,
+  "right-hand-rules.ts": NEVER,
+  "run-inbox.ts": KIND,
+  "run-stopped.ts": KIND,
+  "run-tools.ts": KIND,
+  "say-now.ts": OWN,
+  "setup-tools.ts": WRITE,
+  "stretch.ts": CARD,
+  "surfaces/deliveries.ts": KIND,
+  "talker.ts": WRITE,
+  "team-proposals.ts": CARD,
+  "team-week.ts": NEVER,
+  "tools/gateway.ts": KIND,
+  "usage-pause.ts": CARD,
+  "workspace-actions.ts": CARD,
+  "works.ts": WRITE,
+};
+
+test("every file that reads a notice's or card's meta in JS is listed with how it is safe for a held message", async () => {
+  const read =
+    /meta\??\.(actionCard|notice|sayNow|deviceWait|feedbackOffer|codeSuggestion|codeSession|calendarProposal|browserHandoff)\b/;
+  const found: string[] = [];
+  for await (const file of new Glob("src/**/*.ts").scan({ cwd: `${import.meta.dir}/..` }))
+    if (read.test(await Bun.file(`${import.meta.dir}/../${file}`).text())) found.push(file.replace(/^src\//, ""));
+  expect(found.sort()).toEqual(Object.keys(JS_READERS).sort());
+});
