@@ -75,7 +75,7 @@ import { handoffGuidance, noticeForOthers, noticeText } from "./notices";
 import { openRequestsBlock, openRequestsOf } from "./open-requests";
 import { parkedOnBlock } from "./parked-asks";
 import { peopleHere, peoplePrompt } from "./people-here";
-import { heldMessageSql, readAsRun, WITHHELD_TEXT } from "./personal-agents/admit";
+import { admitAndMark, fillAdmitted, heldMessageSql, readAsRun, WITHHELD_TEXT } from "./personal-agents/admit";
 import { ownersAgentsPrompt } from "./personal-agents/consult";
 import { confidentialMessageIds, personalScopeOf } from "./personal-agents/reach";
 import { pluginsContext } from "./plugins/context";
@@ -2494,12 +2494,36 @@ async function personNotes(
  * The person's latest message where the chain began (`consultationOrigin`), else here: it tells a turn another agent
  * started which language they speak. Short, and never a confidential one: it only shows the language.
  */
+/** Messages a prompt part quotes, of those run `runId` may read: admitted and marked as returned (`admitAndMark`). */
+async function quotedAsRun<
+  T extends {
+    id: string;
+    channelId: string;
+    threadId: string | null;
+    body: string;
+    meta: Record<string, unknown> | null;
+    audience: string[] | null;
+    agentRunId: string | null;
+  },
+>(db: Database, orgId: string, runId: string, rows: T[]): Promise<T[]> {
+  const admitted = await admitAndMark(db, orgId, runId, rows, (m) => ({
+    id: m.id,
+    messageId: m.id,
+    audience: m.audience,
+    producerRunId: m.agentRunId,
+    channelId: m.channelId,
+    threadRootId: m.threadId ?? m.id,
+  }));
+  return fillAdmitted(db, orgId, new Set(admitted.map((m) => m.id)), admitted);
+}
+
 async function lastSaidBy(db: Database, run: AgentRun, person: string) {
   const channelId = (await consultationOrigin(db, run.orgId, run.id))?.channelId ?? run.channelId;
   const [found] = await db
     .select({
       id: messages.id,
       channelId: messages.channelId,
+      threadId: messages.threadId,
       body: messages.body,
       meta: messages.meta,
       audience: messages.audience,
@@ -2519,8 +2543,8 @@ async function lastSaidBy(db: Database, run: AgentRun, person: string) {
     .limit(1);
   if (!found || isConfidential(found.meta)) return null;
   // Quoted from the conversation a consultation began in (ADR 0283 §13, fifteenth round): read as the run reads it,
-  // admitted and marked (`readAsRun`); withheld, no quote.
-  const [m] = await readAsRun(db, run.orgId, run.id, [found], { withheld: (w) => ({ ...w, body: "" }) });
+  // admitted and marked as returned (`admitAndMark`); withheld, no quote and no mark.
+  const [m] = await quotedAsRun(db, run.orgId, run.id, [found]);
   return m?.body.trim() ? quotedUntrusted(m.body, 120) : null;
 }
 
@@ -2634,14 +2658,16 @@ async function originNotes(
     if (member.has(o.channelId) && !isPublic(o) && !(await peopleAllIn(db, orgId, hereId, o.channelId)))
       member.delete(o.channelId);
   }
-  // What is quoted is read as the run reads it (ADR 0283 §13, fifteenth round): admitted and marked (`readAsRun`), only
-  // the messages actually quoted, after the membership checks above; withheld, the note names the place alone.
+  // What is quoted is read as the run reads it (ADR 0283 §13, fifteenth round, R1): admitted and marked as returned
+  // (`admitAndMark`), only the messages actually quoted, after the membership checks above; withheld, the note names
+  // the place alone and marks nothing.
   const quoted = [...origins.values()].filter((o) => member.has(o.channelId));
   const rows = quoted.length
     ? await db
         .select({
           id: messages.id,
           channelId: messages.channelId,
+          threadId: messages.threadId,
           body: messages.body,
           meta: messages.meta,
           audience: messages.audience,
@@ -2658,9 +2684,7 @@ async function originNotes(
           ),
         )
     : [];
-  const read = new Map(
-    (await readAsRun(db, orgId, runId, rows, { withheld: (w) => ({ ...w, body: "" }) })).map((r) => [r.id, r.body]),
-  );
+  const read = new Map((await quotedAsRun(db, orgId, runId, rows)).map((r) => [r.id, r.body]));
   for (const o of quoted) if (!read.get(o.id)?.trim()) member.delete(o.channelId);
   const notes = new Map<string, string>();
   for (const [id, originId] of from) {

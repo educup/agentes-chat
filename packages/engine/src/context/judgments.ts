@@ -1,7 +1,7 @@
 import { and, desc, type Executor, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
-import { heldItemSql } from "../personal-agents/admit";
 import { cutText } from "../format";
 import type { Judge, JudgeQuestion } from "../judge";
+import { heldItemSql } from "../personal-agents/admit";
 import { type ContextItem, type ContextKind, evidenceWeight, type NewContextItem, normalizeSubject } from "./items";
 
 const { contextItems } = schema;

@@ -1,6 +1,5 @@
 import type { BlobStoreResolver, PubSub } from "@agenteschat/adapters";
 import { and, type Database, desc, eq, gt, inArray, isNull, lt, or, rowsOf, schema, sql } from "@agenteschat/db";
-import { heldItemSql } from "../personal-agents/admit";
 import { recordAgentActions } from "../agent-actions";
 import { getAgentCached } from "../agents";
 import { runCalls } from "../continuation";
@@ -10,6 +9,7 @@ import type { Judge } from "../judge";
 import { notifySkillUpdate } from "../notification-producers";
 import { requirePermission } from "../organizations";
 import { enqueue } from "../outbox";
+import { heldItemSql } from "../personal-agents/admit";
 import { firstIn, productEvent } from "../product-events";
 import { queueSkillDescribe } from "../skill-library";
 import { restoreSkillSnapshot, type SkillSnapshot } from "../skill-updates";

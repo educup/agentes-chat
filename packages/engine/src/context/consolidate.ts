@@ -1,8 +1,8 @@
 import { and, asc, type Database, eq, inArray, isNull, lt, lte, ne, or, rowsOf, schema, sql } from "@agenteschat/db";
 import { isPlaybook } from "../audience";
-import { heldItemSql } from "../personal-agents/admit";
 import { dailySlot } from "../format";
 import { enqueue, enqueueBatch } from "../outbox";
+import { heldItemSql } from "../personal-agents/admit";
 import {
   accessSql,
   type ContextItem,
