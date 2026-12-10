@@ -55,7 +55,14 @@ import { enqueueRunJob } from "../src/mission-runs";
 import { createNotebookToolSource } from "../src/notebook";
 import { notifyMessage } from "../src/notification-producers";
 import { channelActivityForViewers } from "../src/personal-agents/activity";
-import { admitAndMark, admitFile, admitHeldItems, readAsRun, runMessage } from "../src/personal-agents/admit";
+import {
+  admitAndMark,
+  admitFile,
+  admitHeldItems,
+  admitLiveHead,
+  readAsRun,
+  runMessage,
+} from "../src/personal-agents/admit";
 import { allowsPersonalConsultation, ownersAgentsPrompt } from "../src/personal-agents/consult";
 import { anchorsOfRun, producerFits, wikiAudienceOf } from "../src/personal-agents/consultation-audience";
 import {
@@ -3931,5 +3938,90 @@ describe("round 15: the core of what a run reached (ADR 0283 §13)", () => {
     });
     await readAsRun(f.db, f.org.id, ctx.runId, [forwarded]);
     expect(await reachedOf(ctx.runId)).toBe(true);
+  });
+});
+
+describe("round 16: the core (ADR 0283 §13)", () => {
+  const reachedOf = async (runId: string) =>
+    (await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, runId)))[0]?.personalReached;
+  async function dotIn(channelId: string, body = "@dot oi") {
+    const w = await world();
+    const ctx = await runOf(w.dot.id, w.bruno.id, channelId === "dm" ? w.withDot.id : channelId, body);
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: ctx.runId, agentId: w.dot.id });
+    return { w, ctx };
+  }
+  /** A run of Dot's that reached something and kept `audience`. */
+  async function reachedRun(w: Awaited<ReturnType<typeof world>>, audience: string[]) {
+    const r = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "@dot leia");
+    await absorb(f.db, f.org.id, r.runId, { audience, reached: true });
+    return r.runId;
+  }
+
+  test("M4: a record admitAndMark cuts by its limit is neither absorbed nor marked", async () => {
+    f = await setup();
+    const { w, ctx } = await dotIn("dm");
+    const producer = await reachedRun(w, [w.bruno.id]);
+    const got = await admitAndMark(
+      f.db,
+      f.org.id,
+      ctx.runId,
+      [
+        { id: "first", channelId: w.withDot.id },
+        { id: "cut", producerRunId: producer },
+      ],
+      (r) => r,
+      { limit: 1 },
+    );
+    expect(got.map((r) => r.id)).toEqual(["first"]);
+    expect(await reachedOf(ctx.runId)).toBe(false);
+  });
+
+  test("M4: a live head it may not read takes in none of its producers", async () => {
+    f = await setup();
+    const { w, ctx } = await dotIn("dm");
+    const brunoP = { type: "person" as const, userId: w.bruno.id };
+    const file = await createArtifact(f.artifactDeps, brunoP, f.org.id, {
+      title: "Plano",
+      channelId: w.withDot.id,
+      content: { kind: "document", markdown: "# plano" },
+    });
+    const fits = await reachedRun(w, [w.bruno.id]);
+    await f.db
+      .update(schema.artifactVersions)
+      .set({ runId: fits })
+      .where(eq(schema.artifactVersions.artifactId, file.id));
+    const other = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "@dot edite");
+    await f.db.insert(schema.liveDocUpdates).values({
+      artifactId: file.id,
+      orgId: f.org.id,
+      seq: 1,
+      update: "AA==",
+      bytes: 1,
+      actorType: "agent",
+      actorId: w.dot.id,
+      runId: other.runId,
+    });
+    await absorb(f.db, f.org.id, other.runId, { audience: [w.carla.id], reached: true });
+    expect(await admitLiveHead(f.db, f.org.id, ctx.runId, file.id, 1)).toBe(false);
+    expect(await reachedOf(ctx.runId)).toBe(false);
+  });
+
+  test("M5: a live head an unreached personal run changed is read as a workspace agent's change", async () => {
+    f = await setup();
+    const w = await world();
+    const brunoP = { type: "person" as const, userId: w.bruno.id };
+    const file = await createArtifact(f.artifactDeps, brunoP, f.org.id, {
+      title: "Plano",
+      channelId: f.general.id,
+      content: { kind: "document", markdown: "# plano" },
+    });
+    const writer = await runOf(w.dot.id, w.bruno.id, f.general.id, "@dot edite");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: writer.runId, agentId: w.dot.id });
+    await f.db
+      .update(schema.artifactVersions)
+      .set({ runId: writer.runId })
+      .where(eq(schema.artifactVersions.artifactId, file.id));
+    const dev = await runOf(f.agent.id, w.bruno.id, f.general.id, "@dev o plano?");
+    expect(await admitLiveHead(f.db, f.org.id, dev.runId, file.id, 0)).toBe(true);
   });
 });

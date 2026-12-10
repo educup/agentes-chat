@@ -40,19 +40,29 @@ const both = (a: readonly string[] | null, b: readonly string[] | null): string[
   return a.filter((id) => set.has(id));
 };
 
+/** What `decideHeld` decided for a reader: the ids it may read, and how to take in the ones it is actually given. */
+export interface HeldDecision {
+  admitted: Set<string>;
+  /**
+   * Absorbs what these admitted sources carry (their audience, their reach) into the reader, and marks it reached for
+   * them unless `mark: false` (R5, sixteenth round: only what reaches the model). Ids not admitted are ignored.
+   */
+  takeIn(ids: Iterable<string>, options?: { mark?: boolean }): Promise<void>;
+}
+
 /**
- * Of `sources`, the ids `readerRunId` may read (ADR 0283 §13), holding it to the audience of every held one it gets.
- * `readerRunId` null: a reader that keeps no audience, which gets none of the held ones. Call it in the transaction
- * that reads, before the text is used.
+ * Of `sources`, the ids `readerRunId` may read (ADR 0283 §13), decided with no side effect: nothing is absorbed nor
+ * marked until the caller takes in what it returns (`takeIn`). `readerRunId` null: a reader that keeps no audience,
+ * which gets none of the held ones.
  */
-export async function admitHeld(
+export async function decideHeld(
   db: Executor,
   orgId: string,
   readerRunId: string | null,
   sources: readonly HeldSource[],
-  options: { mark?: boolean } = {},
-): Promise<Set<string>> {
+): Promise<HeldDecision> {
   const admitted = new Set<string>();
+  const nothing: HeldDecision = { admitted, takeIn: async () => {} };
   // Only what isn't a message is held by its producer's kept audience: a message carries its own.
   const producers = [
     ...new Set(
@@ -92,8 +102,9 @@ export async function admitHeld(
     if (audience) held.push({ id: s.id, audience });
     else admitted.add(s.id);
   }
+  if (!readerRunId) return nothing;
   // Only a personal agent's run is held (ADR 0283 §13, twelfth round): a workspace agent's reads no held word.
-  if (!readerRunId || (held.length > 0 && !(await holdsAudience(db, orgId, readerRunId)))) return admitted;
+  if (held.length > 0 && !(await holdsAudience(db, orgId, readerRunId))) return nothing;
   if (held.length > 0) {
     const readers = await audienceOfAnchors(db, orgId, await anchorsOfRun(db, orgId, readerRunId));
     for (const h of held) {
@@ -101,7 +112,7 @@ export async function admitHeld(
       if (readers.every((id) => allowed.has(id))) admitted.add(h.id);
     }
   }
-  // What it reads, it absorbs: every admitted source that carries a provenance (held words, or other conversations'
+  // What it reads, it absorbs: every source it takes in that carries a provenance (held words, or other conversations'
   // sources: ADR 0283 §13), its message and its producing run, in the reader's transaction. Its own words are its own;
   // a source that carries nothing costs nothing.
   const carrying = new Set([
@@ -110,30 +121,52 @@ export async function admitHeld(
       s.carriesOrigins || (!s.messageId && s.producerRunId && sourced.has(s.producerRunId)) ? [s.id] : [],
     ),
   ]);
-  // Everything it gets from elsewhere, held or not (fourteenth round): a source naming neither its message nor its
-  // run can't be placed, and counts as reached.
-  // A caller that returns fewer than it admits marks what it returns itself (`admitAndMark`).
-  if (options.mark !== false) {
-    const got = sources.filter((s) => admitted.has(s.id) && s.producerRunId !== readerRunId);
-    await markReached(db, orgId, readerRunId, {
-      refs: got.flatMap((s) => [s.messageId, s.messageId ? null : s.producerRunId]),
-      unknown: got.some((s) => !s.messageId && !s.producerRunId),
-    });
-  }
-  const read = sources.filter((s) => admitted.has(s.id) && carrying.has(s.id) && s.producerRunId !== readerRunId);
-  await absorbMessages(
-    db,
-    orgId,
-    readerRunId,
-    read.flatMap((s) => (s.messageId ? [s.messageId] : [])),
-  );
-  await absorbRuns(
-    db,
-    orgId,
-    readerRunId,
-    read.flatMap((s) => (s.producerRunId && !s.messageId ? [s.producerRunId] : [])),
-  );
-  return admitted;
+  return {
+    admitted,
+    async takeIn(ids, options = {}) {
+      const wanted = new Set([...ids].filter((id) => admitted.has(id)));
+      const got = sources.filter((s) => wanted.has(s.id) && s.producerRunId !== readerRunId);
+      if (got.length === 0) return;
+      // Everything it gets from elsewhere, held or not (fourteenth round): a source naming neither its message nor its
+      // run can't be placed, and counts as reached.
+      if (options.mark !== false)
+        await markReached(db, orgId, readerRunId, {
+          refs: got.flatMap((s) => [s.messageId, s.messageId ? null : s.producerRunId]),
+          unknown: got.some((s) => !s.messageId && !s.producerRunId),
+        });
+      const read = got.filter((s) => carrying.has(s.id));
+      await absorbMessages(
+        db,
+        orgId,
+        readerRunId,
+        read.flatMap((s) => (s.messageId ? [s.messageId] : [])),
+      );
+      await absorbRuns(
+        db,
+        orgId,
+        readerRunId,
+        read.flatMap((s) => (s.producerRunId && !s.messageId ? [s.producerRunId] : [])),
+      );
+    },
+  };
+}
+
+/**
+ * Of `sources`, the ids `readerRunId` may read (ADR 0283 §13), holding it to the audience of every held one it gets.
+ * `readerRunId` null: a reader that keeps no audience, which gets none of the held ones. Call it in the transaction
+ * that reads, before the text is used. Every admitted source is taken in (absorbed, and marked unless `mark: false`):
+ * a reader that returns fewer than it admits decides with `decideHeld` and takes in what it returns.
+ */
+export async function admitHeld(
+  db: Executor,
+  orgId: string,
+  readerRunId: string | null,
+  sources: readonly HeldSource[],
+  options: { mark?: boolean } = {},
+): Promise<Set<string>> {
+  const decision = await decideHeld(db, orgId, readerRunId, sources);
+  await decision.takeIn(decision.admitted, options);
+  return decision.admitted;
 }
 
 /** `admitHeld` for messages by id: each by its stored audience and the run that wrote it. */
@@ -203,8 +236,23 @@ export async function admitHeldItems(
   items: readonly HeldItem[],
   options: { mark?: boolean } = {},
 ): Promise<Set<string>> {
+  const decision = await decideHeldItems(db, orgId, readerRunId, items);
+  await decision.takeIn(decision.admitted, options);
+  return decision.admitted;
+}
+
+/**
+ * `admitHeldItems` decided with no side effect (R5, sixteenth round): the items the reader may read, and how to take in
+ * the ones it is actually given (their sources absorbed, the run marked for them unless `mark: false`).
+ */
+export async function decideHeldItems(
+  db: Executor,
+  orgId: string,
+  readerRunId: string | null,
+  items: readonly HeldItem[],
+): Promise<HeldDecision> {
   const admitted = new Set<string>();
-  if (items.length === 0) return admitted;
+  if (items.length === 0) return { admitted, takeIn: async () => {} };
   const named = items.filter((i) => !unverifiable(i));
   const sources = [...new Set(named.flatMap((i) => i.sourceIds))].filter((s) => /^[0-9a-f-]{36}$/i.test(s));
   // One read for what its sources are: a message (by its own audience), a run (by the audience it kept), or neither.
@@ -217,20 +265,18 @@ export async function admitHeldItems(
               and r.personal_audience is not null`),
       )
     : [];
-  // Marked by the items it admits, below (fifteenth round): a source of an item that ends up denied marks nothing.
-  const ok = rows.length
-    ? await admitHeld(
-        db,
-        orgId,
-        readerRunId,
-        rows.map((r) =>
-          r.kind === "message"
-            ? { id: r.id, messageId: r.id, audience: r.audience, producerRunId: r.run_id }
-            : { id: r.id, producerRunId: r.id },
-        ),
-        { mark: false },
-      )
-    : new Set<string>();
+  // Decided alone: a source is absorbed only when an item made of it is taken in, and the run is marked by the items.
+  const sourceDecision = await decideHeld(
+    db,
+    orgId,
+    readerRunId,
+    rows.map((r) =>
+      r.kind === "message"
+        ? { id: r.id, messageId: r.id, audience: r.audience, producerRunId: r.run_id }
+        : { id: r.id, producerRunId: r.id },
+    ),
+  );
+  const ok = sourceDecision.admitted;
   const known = new Set(rows.map((r) => r.id));
   // Any other source (an outcome, a file, a run held to nothing) carries no held words.
   for (const i of named) if (i.sourceIds.every((s) => !known.has(s) || ok.has(s))) admitted.add(i.id);
@@ -249,10 +295,19 @@ export async function admitHeldItems(
   // placed, and counts as reached.
   // Fifteenth round: every source it names resolves to a record, or the run counts as reached (`run_reach`); the
   // places it names are read at their top level.
-  const taken = items.filter((i) => admitted.has(i.id));
-  // A caller that shows fewer than it admits marks what it shows (`markItemsRead`).
-  if (options.mark !== false) await markItemsRead(db, orgId, readerRunId, taken);
-  return admitted;
+  return {
+    admitted,
+    async takeIn(ids, options = {}) {
+      const wanted = new Set([...ids].filter((id) => admitted.has(id)));
+      const taken = items.filter((i) => wanted.has(i.id));
+      if (taken.length === 0) return;
+      await sourceDecision.takeIn(
+        taken.flatMap((i) => i.sourceIds),
+        { mark: false },
+      );
+      if (options.mark !== false) await markItemsRead(db, orgId, readerRunId, taken);
+    },
+  };
 }
 
 /** Marks run `readerRunId` reached for these memory items, shown to it: every source and place they name. */
@@ -419,20 +474,28 @@ export async function admitLiveHead(
       union select unnest(d.folded_run_ids) from live_docs d where d.artifact_id = ${artifactId}::uuid
       union select a.run_id from live_assets a where a.artifact_id = ${artifactId}::uuid and a.run_id is not null`),
   ).map((r) => r.run_id);
+  // Only a producer that reached something holds a file (`fileHeldFromSql`, R4): an unreached one's change is a
+  // workspace agent's.
   const others = [...new Set(producers)].filter((id) => id !== readerRunId);
-  const admitted =
+  const reached =
     others.length === 0
-      ? new Set<string>()
-      : await admitHeld(
-          db,
-          orgId,
-          readerRunId,
-          others.map((id) => ({ id, producerRunId: id })),
-          { mark: false },
-        );
-  const ok = others.every((id) => admitted.has(id));
-  if (ok) await markReached(db, orgId, readerRunId, { artifacts: [artifactId] });
-  return ok;
+      ? []
+      : rowsOf<{ id: string }>(
+          await db.execute(sql`select r.id from agent_runs r where r.personal_reached
+            and r.id = any(${`{${others.join(",")}}`}::uuid[])`),
+        ).map((r) => r.id);
+  const decision = await decideHeld(
+    db,
+    orgId,
+    readerRunId,
+    reached.map((id) => ({ id, producerRunId: id })),
+  );
+  const ok = reached.every((id) => decision.admitted.has(id));
+  // A refused head takes nothing in (R5): only a head it reads absorbs its producers and marks it.
+  if (!ok) return false;
+  await decision.takeIn(reached, { mark: false });
+  await markReached(db, orgId, readerRunId, { artifacts: [artifactId] });
+  return true;
 }
 
 /**
@@ -646,14 +709,19 @@ export async function admitAndMark<T>(
 ): Promise<T[]> {
   if (items.length === 0) return [];
   const records = items.map(recordOf);
-  const admitted = await admitHeld(db, orgId, readerRunId, records, { mark: false });
+  const decision = await decideHeld(db, orgId, readerRunId, records);
   const returned: T[] = [];
   const marked: ReadRecord[] = [];
   records.forEach((r, i) => {
-    if (!admitted.has(r.id) || (options.limit !== undefined && returned.length >= options.limit)) return;
+    if (!decision.admitted.has(r.id) || (options.limit !== undefined && returned.length >= options.limit)) return;
     returned.push(items[i] as T);
     marked.push(r);
   });
+  // Only what it returns is absorbed and marks the run (R5): a record cut by the limit takes nothing in.
+  await decision.takeIn(
+    marked.map((r) => r.id),
+    { mark: false },
+  );
   await markRead(db, orgId, readerRunId, marked);
   return returned;
 }
