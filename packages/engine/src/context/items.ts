@@ -554,7 +554,7 @@ async function sameReaderOf(db: Database, orgId: string, judging: MemoryJudging)
 }
 
 async function admitsCandidate(tx: Executor, orgId: string, judging: MemoryJudging, old: ContextItem) {
-  const { admitHeldItems } = await import("../personal-agents/admit");
+  const { admitRunItems } = await import("./run-items");
   const reader = judging.source?.runId || null;
   // As retrieval reads it (ADR 0283 §13, twentieth round, R1): every conversation it came from is one the writing run
   // reads where it answers (`injectableChannels`), and for a personal agent nothing of a sealed source; in an agents'
@@ -579,7 +579,7 @@ async function admitsCandidate(tx: Executor, orgId: string, judging: MemoryJudgi
       }
     }
   }
-  return (await admitHeldItems(tx, orgId, reader, [old])).has(old.id);
+  return (await admitRunItems(tx, orgId, reader, [old])).has(old.id);
 }
 
 /**

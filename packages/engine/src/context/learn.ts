@@ -627,10 +627,10 @@ export async function learnRun(
     .limit(10);
   // In an agents' DM, only what was kept for the same person, as retrieval reads it (`agentsDmReads`, eighteenth round);
   // decided first, taken in for the titles named (R5).
-  const { decideHeldItems } = await import("../personal-agents/admit");
+  const { decideRunItems } = await import("./run-items");
   const { agentsDmReads, readerOfRun } = await import("../agents-dm-reads");
   const dm = await agentsDmReads(db, run.orgId, run.channelId, () => readerOfRun(db, run.orgId, run.id), run.id);
-  const decision = await decideHeldItems(db, run.orgId, run.id, candidates);
+  const decision = await decideRunItems(db, run.orgId, run.id, candidates);
   const admitted = candidates.filter((k) => decision.admitted.has(k.id));
   const fromDm = dm ? await Promise.all(admitted.map((k) => dm.item(k))) : null;
   const inDm = admitted.filter((_, i) => fromDm?.[i] !== false);
