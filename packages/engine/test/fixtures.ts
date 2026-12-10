@@ -135,24 +135,29 @@ export async function everyoneWithout(db: Database, orgId: string, key: string) 
  */
 export async function makePersonal(db: Database, agentId: string, ownerId: string) {
   const { clearCaches } = await import("../src/cache");
-  await db
-    .update(schema.agents)
-    .set({
-      scope: "personal",
-      ownerUserId: ownerId,
-      ownerRoleId: null,
-      builtin: null,
-      audienceMode: "owner",
-      audienceUserIds: [],
-      audienceRoleIds: [],
-      consultable: false,
-      planForOthers: false,
-      editorUserIds: [],
-      editorRoleIds: [],
-      // It thinks on the workspace's key, which the workspace lends personal agents (ADR 0283 §8).
-      credentialId: null,
-    })
-    .where(eq(schema.agents.id, agentId));
+  // An agent's scope is fixed when it is created (`agents_scope_fixed`): a test turns one into another as if it had
+  // been made so, past the database's triggers for this one statement (a superuser's switch the app never holds).
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`set local session_replication_role = replica`);
+    await tx
+      .update(schema.agents)
+      .set({
+        scope: "personal",
+        ownerUserId: ownerId,
+        ownerRoleId: null,
+        builtin: null,
+        audienceMode: "owner",
+        audienceUserIds: [],
+        audienceRoleIds: [],
+        consultable: false,
+        planForOthers: false,
+        editorUserIds: [],
+        editorRoleIds: [],
+        // It thinks on the workspace's key, which the workspace lends personal agents (ADR 0283 §8).
+        credentialId: null,
+      })
+      .where(eq(schema.agents.id, agentId));
+  });
   await db.execute(sql`insert into organization_settings (org_id, personal_agents)
     select a.org_id, '{"workspaceKey": true}'::jsonb from agents a where a.id = ${agentId}::uuid
     on conflict (org_id) do update set personal_agents =

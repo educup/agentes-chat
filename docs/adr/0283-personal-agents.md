@@ -499,4 +499,16 @@ Refused in this round: `create_wiki_page`, `update_wiki_page`, `link_to_wiki` (t
 | Wiki | `search_wiki`, `read_wiki_page` | No held run writes the wiki; a personal agent's earlier pages keep `wikiPageRunVisibleSql`. |
 | Consultations | `handOffsFrom`, `handedFor`, `heldHere`, `offer_approvals`, consultation notices and reports, hand-back aggregation, `goOnBetween` | `admitHeld` by the asking and the producing run; held outcomes relay a withheld answer or a typed code (`heldOutcome`). |
 | Other work | Work briefs, status lines, routines, approvals, audit | Held works excluded; held lines masked; a personal agent's routines its owner's alone; approvals by producer; audit redacted at write. |
+| Talker | Its quick model's snapshot of the conversation | `heldMessageSql`: no held word in it. |
+| Issues | Task titles, descriptions, comments, activity, tasks made from a message | Held runs write none (`create_issue`, `update_issue`, `comment_issue` refused); a held message's words never sit in its row, so a task made from it carries none; a personal agent's work updates show to its owner alone. |
+| Missions | The mission report a shared judge reads (`missionReportSince`) | `heldMessageSql`; a held run uses no mission tool. |
+| Automatic summary, notebook | A long thread's summary; a personal agent's notebook | Gated in the fourteenth round's memory area. |
+
+### Phase 2 review fixes, fourteenth round
+
+The owner kept audience-checked capabilities (no blanket strict mode); the round ran in four areas, merged here.
+
+- **Consultations.** A continuation notice (`goOnBetween`) is held to the audiences of every run whose words it quotes (the asker's and the ones it owes), and a hand-off's copy in a person's DM (`traceHandOff`) keeps its asking run's audience and goes to no one outside it. A held failure's code is `runErrorDetail`'s typed code, never a string that merely looks like one. A consultation someone else's personal agent asked is its owner's alone: neither listed nor opened for anyone else, its asking run included.
+- **Scope fixed at creation.** An agent's scope never changes after it is created (`agents_scope_fixed`), so no run can start on a scope that changes under it; a run keeps its agent. Tests turn an agent into a personal one as if it had been made so (`makePersonal`, past the triggers for that one statement: a superuser's switch the app never holds).
+- **Inventory.** The Talker, issues, missions, the automatic summary and the notebook are in the readers' list with their gates.
 

@@ -1,3 +1,5 @@
+import { runErrorDetail } from "../runs";
+
 /*
  * A run's steps as people read them (ADR 0283 §13): a run held to an audience keeps its own words (a tool's input, its
  * detail and command, a result, a narration, an error's message) for that audience's people. Anyone else gets each
@@ -19,10 +21,13 @@ const HELD_STEP_KEEP: readonly string[] = [
 const HELD_STEP_CODES: readonly string[] = ["reason", "code", "refusal"];
 const TYPED_CODE = /^[a-z][a-z0-9_]{0,63}(\.[a-z][a-z0-9_]{0,63})?$/;
 
-/** A held run's failure for someone outside its audience: its typed code alone, never the words that came with it. */
+/**
+ * A held run's failure for someone outside its audience: its typed code alone (`runErrorDetail`'s, a code the apps word),
+ * never the words that came with it, nor a string that merely looks like a code.
+ */
 export function heldFailure(error: string | null): string | null {
   if (!error) return null;
-  return TYPED_CODE.test(error) ? error : "error";
+  return runErrorDetail(error)?.errorCode ?? "error";
 }
 
 /** `steps` as `viewerId` reads them, for a run held to `audience` (none: held to nobody, every word shown). */

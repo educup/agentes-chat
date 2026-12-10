@@ -42,7 +42,6 @@ import {
 import { createSetStatusToolSource } from "../src/agent-status";
 import { agentsDmReads } from "../src/agents-dm-reads";
 import { insertVersion, personalAgentReadsFiles } from "../src/artifacts";
-import { clearCaches } from "../src/cache";
 import { findFreeTime } from "../src/calendar";
 import { triageSnapshot } from "../src/catch-up-triage";
 import { consultationConversation, onConsultedRunFinished, personalAnswerRelays } from "../src/consultations";
@@ -84,7 +83,7 @@ import { runErrorDetail } from "../src/runs";
 import { createSayNowToolSource } from "../src/say-now";
 import { assessThread } from "../src/thread-assess";
 import { wikiPageRunVisibleSql } from "../src/wiki-links";
-import { addMember, type Fixture, setup } from "./fixtures";
+import { addMember, type Fixture, makePersonal, setup } from "./fixtures";
 
 let f: Fixture;
 afterEach(() => f?.close());
@@ -205,23 +204,7 @@ const sorted = (ids: string[]) => [...ids].sort();
  * it holds `ownerId`'s own.
  */
 async function ownedBy(agentId: string, ownerId: string) {
-  await f.db
-    .update(schema.agents)
-    .set({
-      scope: "personal",
-      ownerUserId: ownerId,
-      ownerRoleId: null,
-      builtin: null,
-      audienceMode: "owner",
-      audienceUserIds: [],
-      audienceRoleIds: [],
-      consultable: false,
-      planForOthers: false,
-      editorUserIds: [],
-      editorRoleIds: [],
-    })
-    .where(eq(schema.agents.id, agentId));
-  clearCaches();
+  await makePersonal(f.db, agentId, ownerId);
 }
 
 describe("what a personal agent reads (ADR 0283 §5)", () => {
@@ -2854,7 +2837,8 @@ describe("round 12 (ADR 0283 §13)", () => {
       const list = await consultationsIn(f.db, f.org.id, w.finance.id, viewer);
       // The answering run is gone: its words show to no one. The question shows only to Bruno.
       expect(JSON.stringify([detail?.consultation, list])).not.toContain("segredo-122");
-      expect(JSON.stringify(detail?.consultation).includes("segredo-121")).toBe(viewer === w.bruno.id);
+      // Asked by Bruno's own agent: Carla gets no consultation at all (fourteenth round); Bruno reads the question.
+      expect(JSON.stringify(detail?.consultation ?? null).includes("segredo-121")).toBe(viewer === w.bruno.id);
     }
   });
 
@@ -2954,8 +2938,8 @@ describe("round 12 (ADR 0283 §13)", () => {
     const { heldFailure, heldStepsFor } = await import("../src/personal-agents/held-steps");
     const { recordAudit } = await import("../src/audit");
     const { notifyAgentUnreached } = await import("../src/notification-producers");
-    expect(heldFailure("provider said: o segredo-125")).toBe("error");
-    expect(heldFailure("budget_exceeded")).toBe("budget_exceeded");
+    expect(heldFailure("provider said: o segredo-125")).toBe("run.failed");
+    expect(heldFailure("budget_exceeded")).toBe("run.budget_exceeded");
     const steps = heldStepsFor(
       [{ data: { name: "x", reason: "provider said: o segredo-126", message: "o segredo-126", code: "rate_limited" } }],
       [w.bruno.id],
@@ -3109,6 +3093,22 @@ describe("round 13 (ADR 0283 §13)", () => {
         f.db.update(schema.agents).set({ scope: "workspace", ownerUserId: null }).where(eq(schema.agents.id, w.dot.id)),
       ),
     ).toContain("personal_agent.scope_fixed");
+    // Fixed from its creation, before any run too (fourteenth round): no run can start on a scope that changes.
+    const fresh = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Nova", handle: "nova", credentialId: f.credential.id },
+      MODEL,
+    );
+    expect(
+      await outcome(
+        f.db
+          .update(schema.agents)
+          .set({ scope: "personal", ownerUserId: f.owner.id })
+          .where(eq(schema.agents.id, fresh.id)),
+      ),
+    ).toContain("personal_agent.scope_fixed");
     expect(
       await outcome(
         f.db.update(schema.agentRuns).set({ agentId: f.agent.id }).where(eq(schema.agentRuns.id, ctx.runId)),
@@ -3184,5 +3184,80 @@ describe("round 13 (ADR 0283 §13)", () => {
       const shown = JSON.stringify(project(w.bruno.id));
       expect(shown).not.toContain("segredo-145");
     }
+  });
+});
+
+describe("round 14 (ADR 0283 §13)", () => {
+  test("a held asker's question copied to a person's DM keeps its audience, and goes to no one outside it", async () => {
+    f = await setup();
+    const w = await world();
+    const { traceHandOff } = await import("../src/consultations");
+    await openDm(f.db, w.bruno.id, f.org.id, { agentId: f.agent.id });
+    const asking = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "@dot pede ao dev");
+    const c = {
+      id: crypto.randomUUID(),
+      orgId: f.org.id,
+      kind: "note" as const,
+      askerRunId: asking.runId,
+      askerAgentId: w.dot.id,
+      targetAgentId: f.agent.id,
+      question: "Faça o segredo-151",
+      createdAt: new Date(),
+    };
+    // Held to Carla alone: Bruno's DM gets no copy.
+    await absorb(f.db, f.org.id, asking.runId, { audience: [w.carla.id] });
+    expect(await f.db.transaction((tx) => traceHandOff(tx, c))).toBeNull();
+    const other = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "@dot de novo");
+    await absorb(f.db, f.org.id, other.runId, { audience: [w.bruno.id] });
+    const copied = await f.db.transaction((tx) =>
+      traceHandOff(tx, { ...c, id: crypto.randomUUID(), askerRunId: other.runId }),
+    );
+    expect(copied?.audience).toEqual([w.bruno.id]);
+    expect(copied?.body ?? "").toBe("");
+  });
+
+  test("a failure that merely looks like a code is no typed code", async () => {
+    f = await setup();
+    const { heldFailure } = await import("../src/personal-agents/held-steps");
+    expect(heldFailure("cliente_reservado_42")).toBe("run.failed");
+    expect(heldFailure("budget_exceeded")).toBe("run.budget_exceeded");
+  });
+
+  test("a consultation someone else's personal agent asked is its owner's alone: not listed, not opened", async () => {
+    f = await setup();
+    const w = await world();
+    const { consultationsIn, consultationConversation } = await import("../src/consultations");
+    const { openAgentDm } = await import("../src/dms");
+    const asking = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot pergunta ao dev");
+    const dm = await openAgentDm(f.db, f.org.id, w.dot.id, f.agent.id);
+    const q = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: dm.id,
+      author: { type: "agent", agentId: w.dot.id, runId: asking.runId, hop: 1 },
+      body: "O mês?",
+    });
+    const [row] = await f.db
+      .insert(schema.agentConsultations)
+      .values({
+        orgId: f.org.id,
+        askerRunId: asking.runId,
+        askerAgentId: w.dot.id,
+        targetAgentId: f.agent.id,
+        channelId: dm.id,
+        messageId: q.id,
+        waitId: crypto.randomUUID(),
+        question: "O mês?",
+        status: "open",
+        chain: [w.dot.id],
+        expiresAt: new Date(Date.now() + 86_400_000),
+      })
+      .returning();
+    expect(await consultationsIn(f.db, f.org.id, w.finance.id, w.carla.id)).toEqual([]);
+    expect(
+      await consultationConversation(f.db, f.org.id, w.finance.id, row?.id ?? "", { viewerId: w.carla.id }),
+    ).toBeNull();
+    expect((await consultationsIn(f.db, f.org.id, w.finance.id, w.bruno.id)).map((x) => x.runId)).toEqual([
+      asking.runId,
+    ]);
   });
 });

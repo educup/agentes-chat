@@ -477,12 +477,12 @@ BEGIN
 END $$;--> statement-breakpoint
 CREATE TRIGGER agent_runs_personal_only BEFORE INSERT OR UPDATE OF personal_audience, pending_message_ids,
   trigger_message_id ON agent_runs FOR EACH ROW EXECUTE FUNCTION personal_run_only();--> statement-breakpoint
--- What `personal_run_only` and `run_absorb` read stays as they read it (thirteenth round): an agent that has run keeps
--- its scope, and a run keeps its agent, so absorbing needs no lock on the agent's row.
+-- What `personal_run_only` and `run_absorb` read stays as they read it (thirteenth and fourteenth rounds): an agent's
+-- scope is fixed when it is created, and a run keeps its agent, so absorbing needs no lock on the agent's row and no run
+-- can start on a scope that changes under it.
 CREATE OR REPLACE FUNCTION personal_scope_fixed() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-  IF NEW.scope IS DISTINCT FROM OLD.scope
-    AND EXISTS (SELECT 1 FROM agent_runs r WHERE r.org_id = OLD.org_id AND r.agent_id = OLD.id) THEN
+  IF NEW.scope IS DISTINCT FROM OLD.scope THEN
     RAISE EXCEPTION 'personal_agent.scope_fixed' USING ERRCODE = 'P0001';
   END IF;
   RETURN NEW;

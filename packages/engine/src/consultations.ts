@@ -859,6 +859,17 @@ const relayed = async <T extends AgentConsultationRow>(
   return { row, audience: withAsker(checked) };
 };
 
+/** The audiences these runs are held to, intersected; null when none is held. */
+async function runsAudience(db: Executor, orgId: string, runIds: readonly string[]) {
+  const { storedAudience } = await import("./personal-agents/reach");
+  let audience: string[] | null = null;
+  for (const id of new Set(runIds)) {
+    const kept = await storedAudience(db, orgId, id);
+    if (kept) audience = audience ? audience.filter((x) => kept.includes(x)) : [...kept];
+  }
+  return audience;
+}
+
 /**
  * What a held or personal producer's outcome says past its audience (ADR 0283 §13): an answer is withheld, a failure
  * keeps its typed code alone.
@@ -1690,6 +1701,9 @@ async function goOnBetween(deps: Deps, asker: AgentRun) {
       handed,
     }).catch((error: unknown) => !judgeCannotAnswer(error, asker.id)));
   if (!goesOn) return false;
+  // The notice quotes the questions it owes (their askers' words) and what it handed on (its own): held to every one
+  // of those runs' audiences that is held (ADR 0283 §13, fourteenth round).
+  const quotedAudience = await runsAudience(deps.db, asker.orgId, [asker.id, ...owing.map((r) => r.askerRunId)]);
   const notice: Notice = {
     kind: "consult_reply",
     from: handed.map((h) => h.to).join(", "),
@@ -1742,6 +1756,7 @@ async function goOnBetween(deps: Deps, asker: AgentRun) {
       forRunId: asker.id,
       after: asker,
       wake: false,
+      audience: quotedAudience,
     });
     const out = await startOrJoinRun(tx, written.message, asker.agentId, "dm", { after: asker });
     if (!out) return null;
@@ -2600,7 +2615,7 @@ export async function consultationsIn(
     if (!(await producerFits(db, orgId, r.targetRunId, await readersHere))) hidden.add(r.targetRunId);
   }
   const reads = await consultationReader(db, orgId, rows, viewerId);
-  return rows.map((r) => {
+  return rows.filter(reads.visible).map((r) => {
     const kept = (!!r.targetRunId && hidden.has(r.targetRunId)) || !reads.answer(r);
     const view = consultationView(r, waitOf, kept, (r.targetRunId && errorOf.get(r.targetRunId)) || null);
     return reads.project(r, {
@@ -2618,12 +2633,18 @@ export async function consultationsIn(
 async function consultationReader(
   db: Executor,
   orgId: string,
-  rows: readonly { runId: string; targetRunId: string | null; answer: string | null; consultedAgentId: string }[],
+  rows: readonly {
+    runId: string;
+    targetRunId: string | null;
+    answer: string | null;
+    consultedAgentId: string;
+    agentId: string;
+  }[],
   viewerId: string,
 ) {
   const ids = [...new Set(rows.flatMap((r) => [r.runId, ...(r.targetRunId ? [r.targetRunId] : [])]))];
   // A personal agent's run is its owner's to see (phase 1's boundary): its id, its wait and its times too.
-  const consulted = [...new Set(rows.map((r) => r.consultedAgentId))];
+  const consulted = [...new Set(rows.flatMap((r) => [r.consultedAgentId, r.agentId]))];
   const owners = new Map(
     (consulted.length
       ? await db
@@ -2634,6 +2655,8 @@ async function consultationReader(
     ).map((a) => [a.id, a.owner] as const),
   );
   const othersRun = (agentId: string) => owners.has(agentId) && owners.get(agentId) !== viewerId;
+  // Asked by someone else's personal agent: its run, its question and all it did are its owner's (phase 1's boundary).
+  const visible = (r: { agentId: string }) => !othersRun(r.agentId);
   const found = ids.length
     ? await db
         .select({ id: agentRuns.id, audience: agentRuns.personalAudience })
@@ -2649,6 +2672,7 @@ async function consultationReader(
   const answer = (r: { targetRunId: string | null; answer: string | null }) => !r.answer || readsRun(r.targetRunId);
   return {
     answer,
+    visible,
     project: <T extends { question: string; answer: string | null }>(
       r: { runId: string; targetRunId: string | null; answer: string | null; consultedAgentId: string },
       view: T,
@@ -2871,6 +2895,7 @@ export async function consultationConversation(
       : [];
   const { list, hidden } = await exchangeMessages(db, orgId, channelId, [row, ...rest], options.viewerId);
   const reads = await consultationReader(db, orgId, [row], options.viewerId);
+  if (!reads.visible(row)) return null;
   return {
     consultation: reads.project(
       row,
@@ -3755,6 +3780,11 @@ export async function traceHandOff(
 ) {
   const to = await traceDm(tx, c);
   if (!to) return null;
+  // The question is its asking run's words (ADR 0283 §13, fourteenth round): its copy keeps that run's audience, and
+  // goes only to a person in it.
+  const { storedAudience } = await import("./personal-agents/reach");
+  const asked = await storedAudience(tx, c.orgId, c.askerRunId);
+  if (asked && !asked.includes(to.person)) return null;
   // Only a DM the person already has: opening one would put an empty conversation at the top of their lists.
   const [dm] = await tx
     .select({ id: channels.id })
@@ -3807,6 +3837,7 @@ export async function traceHandOff(
     stretchId: null,
     notice,
     wake: false,
+    ...(asked ? { audience: asked } : {}),
     readOutside: await runReadOutsideById(tx, c.orgId, c.askerRunId),
   });
   return message;
