@@ -502,8 +502,8 @@ export async function wakeFollowUp(deps: { db: Database; pubsub?: PubSub }, orgI
     const refs = refsOf(line);
     // Its words (what it is about, its note), out of band when the line is held: the run's own, read back for it
     // (thirty-third round, R14).
-    const { heldWordsForRun } = await import("./personal-agents/held-text");
-    const [full] = await heldWordsForRun(tx, orgId, [line], [line.id]);
+    const { ownWordsForRun } = await import("./personal-agents/admit");
+    const [full] = await ownWordsForRun(tx, orgId, refs.runId ?? "", [line]);
     const words = full ? refsOf(full) : refs;
     const [run] = await tx
       .select()

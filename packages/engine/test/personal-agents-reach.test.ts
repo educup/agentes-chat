@@ -5194,7 +5194,8 @@ describe("round 24: the core (ADR 0283 §13)", () => {
       channelId: w.finance.id,
       author: { type: "agent", agentId: w.dot.id, runId: run.runId, hop: 1 },
       body: "Enviar o orçamento?",
-      meta: { actionCard: { id: "c1", title: "Enviar o orçamento", state: "open" } },
+      // No key the row keeps (the allowlist keeps a card's kind and state, thirty-third round): only its words.
+      meta: { actionCard: { id: "c1", title: "Enviar o orçamento" } },
     });
     // Held: its audience has Carla in it, and its stored meta says nothing of the card.
     expect(card.audience).toContain(w.carla.id);

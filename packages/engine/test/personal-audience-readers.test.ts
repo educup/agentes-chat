@@ -36,6 +36,7 @@ describe("held words have two doors (ADR 0283 §13)", () => {
         .map((f) => f.file)
         .sort();
     expect(using("heldWordsForRun")).toEqual(["personal-agents/admit.ts"]);
-    expect(using("heldWordsForPeople")).toEqual(["messages.ts", "personal-agents/activity.ts"]);
+    // A follow-up's returns, listed for a person, are a people view too (thirty-third round).
+    expect(using("heldWordsForPeople")).toEqual(["follow-through.ts", "messages.ts", "personal-agents/activity.ts"]);
   });
 });
