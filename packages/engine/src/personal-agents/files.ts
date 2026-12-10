@@ -129,3 +129,63 @@ export async function heldFileWriteRefusal(
 export async function refuseHeldFileOnComputer(db: Executor, artifactId: string) {
   if (await fileHasHeldProducer(db, artifactId)) throw fileAudienceError();
 }
+
+/** A file's place as `fileReadersSql` reads it, as it is now (null when the file isn't of `orgId`). */
+export async function placeOfFile(db: Executor, orgId: string, artifactId: string): Promise<FilePlace | null> {
+  const [now] = rowsOf<{
+    channel_id: string | null;
+    share: FilePlace["mode"];
+    share_user_ids: string[];
+    share_role_ids: string[];
+  }>(
+    await db.execute(sql`select channel_id, share, share_user_ids, share_role_ids from artifacts
+      where org_id = ${orgId}::uuid and id = ${artifactId}::uuid`),
+  );
+  if (!now) return null;
+  const people = now.share === "people";
+  return {
+    channelId: now.channel_id,
+    mode: now.share,
+    userIds: people ? now.share_user_ids : [],
+    roleIds: people ? now.share_role_ids : [],
+  };
+}
+
+/**
+ * Why what reached runs `carried` produced may not go to a file at `place` (R2, ADR 0283 §13, fifteenth round): a copy,
+ * a picture or a font brought from a file they wrote into is theirs too, so everyone who will read it there must be in
+ * each one's audience (none kept: no one). Null when nothing is carried or all fit. Call it before anything is stored,
+ * and again in the transaction that writes, after the audience lock (`lockAudience`).
+ */
+export async function carriedRefusal(
+  db: Executor,
+  orgId: string,
+  carried: readonly string[],
+  place: FilePlace,
+): Promise<ForbiddenError | null> {
+  if (carried.length === 0) return null;
+  const readers = fileReadersSql(sql`${orgId}::uuid`, {
+    channelId: sql`${place.channelId}::uuid`,
+    share: sql`${place.mode}::text`,
+    userIds: sql`${`{${place.userIds.join(",")}}`}::text[]`,
+    roleIds: sql`${`{${place.roleIds.join(",")}}`}::uuid[]`,
+  });
+  const [row] = rowsOf<{ out: boolean | string }>(
+    await db.execute(sql`select exists (select 1 from agent_runs cr where cr.id = any(${`{${carried.join(",")}}`}::uuid[])
+      and exists (select 1 from ${readers} cx where not (cx.user_id = any(coalesce(cr.personal_audience, '{}'::text[]))))
+    ) as out`),
+  );
+  return row?.out === true || row?.out === "t" ? fileAudienceError() : null;
+}
+
+/**
+ * Keeps on live file `artifactId` the reached runs a copy or a brought picture carried (R2): its producers from now on
+ * (`live_docs.folded_run_ids`, read by `fileProducersSql`), so its readers stay within their audiences. In the
+ * transaction that writes the copy or the picture.
+ */
+export async function carryProducers(tx: Executor, artifactId: string, carried: readonly string[]) {
+  if (carried.length === 0) return;
+  await tx.execute(sql`update live_docs set folded_run_ids = array(select distinct x from unnest(folded_run_ids
+      || ${`{${carried.join(",")}}`}::uuid[]) x)
+    where artifact_id = ${artifactId}::uuid`);
+}

@@ -1446,14 +1446,18 @@ export async function buildRunContext(
   const workIssueId = issueWork && issueWork.agentId === agent.id ? issueWork.issueId : null;
   const taskAsked = taskHere ? await assignedTo(db, run.orgId, taskHere.issueId, agent.id) : false;
   const issueBrief = workIssueId
-    ? await issueWorkBrief(db, run.orgId, workIssueId, { inConversation: false, personal }).catch(() => null)
+    ? await issueWorkBrief(db, run.orgId, workIssueId, { inConversation: false, personal, runId: run.id }).catch(
+        () => null,
+      )
     : taskHere
-      ? await issueWorkBrief(db, run.orgId, taskHere.issueId, { asked: taskAsked, personal }).catch(() => null)
+      ? await issueWorkBrief(db, run.orgId, taskHere.issueId, { asked: taskAsked, personal, runId: run.id }).catch(
+          () => null,
+        )
       : null;
   // A live file's conversation (ADR 0199): the file in focus, read from the artifact now.
   const fileBrief =
     root && channel.kind === "file"
-      ? await fileConversationBrief(db, run.orgId, root.meta, agent.id).catch(() => null)
+      ? await fileConversationBrief(db, run.orgId, root.meta, agent.id, run.id).catch(() => null)
       : null;
   // A code session's conversation (ADR 0215): the repository, branch and worktree it works in, read from the session
   // now. Its first turn is told to install the project when the worktree is new: an agent's message from where the

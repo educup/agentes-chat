@@ -34,6 +34,7 @@ import { assertPublicHttpsUrl, outboundFetch, type ResolveHost } from "./net-gua
 import { heavyRead } from "./operator-paging";
 import { requirePermission } from "./organizations";
 import { enqueue } from "./outbox";
+import { fileHeldFromSql } from "./personal-agents/admit";
 import { withoutTrailingSlashes } from "./url-text";
 
 const { storageConfigs, storageMigrations, artifacts, artifactVersions, skillFiles, voiceClips, liveAssets, liveDocs } =
@@ -616,6 +617,9 @@ const notAt = (orgId: string, target: string | null) =>
     sql`exists (select 1 from ${artifacts} where ${artifacts.id} = ${artifactVersions.artifactId} and ${artifacts.deletedAt} is null)`,
     target ? or(isNull(artifactVersions.storageConfigId), ne(artifactVersions.storageConfigId, target)) : undefined,
     target ? undefined : sql`${artifactVersions.storageConfigId} is not null`,
+    // A file a reached personal run wrote into stays in the platform's storage (ADR 0283 §13, fifteenth round, F1):
+    // never copied into a bucket the workspace controls.
+    target ? sql`not ${fileHeldFromSql(sql.raw(`"artifact_versions"."artifact_id"`), null)}` : undefined,
   );
 
 /** Live files' pictures not yet where new files go, those of files out of the trash (ADR 0196 §8). */
@@ -625,6 +629,7 @@ const assetsNotAt = (orgId: string, target: string | null) =>
     sql`exists (select 1 from ${artifacts} where ${artifacts.id} = ${liveAssets.artifactId} and ${artifacts.deletedAt} is null)`,
     target ? or(isNull(liveAssets.storageConfigId), ne(liveAssets.storageConfigId, target)) : undefined,
     target ? undefined : sql`${liveAssets.storageConfigId} is not null`,
+    target ? sql`not ${fileHeldFromSql(sql.raw(`"live_assets"."artifact_id"`), null)}` : undefined,
   );
 
 /** Voice recordings not yet where new files go; those already swept have nothing to copy (ADR 0100). */

@@ -245,6 +245,8 @@ export async function openAsLive(
     channelId: source.detail.channelId,
     threadId: source.detail.threadId,
     sharing: source.detail.channelId ? undefined : source.detail.sharing,
+    // What reached personal runs wrote into the upload comes along (R2, ADR 0283 §13, fifteenth round).
+    carryFrom: [fileId],
   };
   let made: ArtifactView;
   try {

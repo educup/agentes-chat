@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, eq, schema } from "@agenteschat/db";
+import { and, type Executor, eq, schema } from "@agenteschat/db";
 import {
   type ArtifactActor,
   type ArtifactDeps,
@@ -8,6 +8,7 @@ import {
   requireLiveFile,
   storedFileOfArtifact,
   writeLiveAssetBlob,
+  writesHeld,
 } from "../artifacts";
 import { recordAudit } from "../audit";
 import { UUID } from "../authority";
@@ -15,6 +16,15 @@ import { sniffImage, sniffModelImage } from "../avatars";
 import { NotFoundError, ValidationError } from "../errors";
 import { FontError, fontMediaType, readFont, sniffFont } from "../fonts/sfnt";
 import { imageSize } from "../image-size";
+import { reachedProducersOf } from "../personal-agents/admit";
+import {
+  carriedRefusal,
+  carryProducers,
+  fileAudienceError,
+  heldFileWriteRefusal,
+  placeOfFile,
+} from "../personal-agents/files";
+import { lockAudience } from "../personal-agents/reach";
 import { looksLikeSvg, SVG_TYPE, sanitizeSvg } from "./svg";
 
 /**
@@ -91,6 +101,44 @@ const actorRef = (actor: ArtifactActor) =>
     : { type: "agent" as const, id: actor.agentId, runId: actor.runId ?? null };
 
 /**
+ * Before a picture, a font or a screen's markup is stored in live file `fileId` (ADR 0283 §13, fifteenth round, F3):
+ * a held run may put nothing where someone outside its audience reads (`heldFileWriteRefusal`, the live edit's own
+ * check), and what is brought from another file carries that file's reached producers (`carried`), whose audiences must
+ * hold everyone who reads this one. Run before the bytes are stored, and again first in the transaction that keeps
+ * them (`inTx`, under the audience lock). Whether the bytes are held (`writesHeld`): the platform's storage (F1).
+ */
+async function assetGate(
+  deps: ArtifactDeps,
+  actor: ArtifactActor,
+  orgId: string,
+  fileId: string,
+  from: string | null | undefined,
+) {
+  const carried = from ? await reachedProducersOf(deps.db, [from]) : [];
+  const check = async (tx: Executor) => {
+    if (actor.type === "agent") {
+      const refusal = await heldFileWriteRefusal(tx, actor, orgId, fileId);
+      if (refusal) throw refusal;
+    }
+    if (carried.length === 0) return;
+    await lockAudience(tx, orgId);
+    const place = await placeOfFile(tx, orgId, fileId);
+    const refusal = place ? await carriedRefusal(tx, orgId, carried, place) : fileAudienceError();
+    if (refusal) throw refusal;
+  };
+  await check(deps.db);
+  const held = carried.length > 0 || (await writesHeld(deps.db, orgId, actor, fileId));
+  return {
+    held,
+    /** The checks again, then the carried producers kept with the file: first in the writing transaction. */
+    inTx: async (tx: Executor) => {
+      await check(tx);
+      await carryProducers(tx, fileId, carried);
+    },
+  };
+}
+
+/**
  * Stores a picture in a live file the actor may change (`requireLiveFile`). A picture the file already holds (same
  * bytes) is that one again, stored once.
  */
@@ -135,12 +183,14 @@ export async function putScreenSource(
       and(eq(liveAssets.artifactId, fileId), eq(liveAssets.sha256, sha256), eq(liveAssets.size, bytes.byteLength)),
     );
   if (same?.contentType === SCREEN_SOURCE_TYPE) return same.id;
+  const gate = await assetGate(deps, actor, orgId, fileId, null);
   const id = Bun.randomUUIDv7();
-  const blob = await writeLiveAssetBlob(deps, orgId, fileId, id, bytes, SCREEN_SOURCE_TYPE);
+  const blob = await writeLiveAssetBlob(deps, orgId, fileId, id, bytes, SCREEN_SOURCE_TYPE, gate.held);
   const by = actorRef(actor);
   const runId = by.type === "agent" && by.runId && UUID.test(by.runId) ? by.runId : null;
   try {
     await deps.db.transaction(async (tx) => {
+      await gate.inTx(tx);
       await tx.insert(liveAssets).values({
         id,
         orgId,
@@ -216,7 +266,14 @@ async function storeAsset(
   actor: ArtifactActor,
   orgId: string,
   fileId: string,
-  input: { bytes: Uint8Array; source: AssetSource; runId?: string | null; origin?: LiveAssetOrigin | null },
+  input: {
+    bytes: Uint8Array;
+    source: AssetSource;
+    runId?: string | null;
+    origin?: LiveAssetOrigin | null;
+    /** The file it is brought from (a copy, a font): its reached producers come along (R2). */
+    from?: string | null;
+  },
 ): Promise<LiveAsset> {
   let { bytes } = input;
   if (bytes.byteLength > LIVE_ASSET_BYTES) {
@@ -269,14 +326,16 @@ async function storeAsset(
       and(eq(liveAssets.artifactId, fileId), eq(liveAssets.sha256, sha256), eq(liveAssets.size, bytes.byteLength)),
     );
   if (same) return viewOf(same);
+  const gate = await assetGate(deps, actor, orgId, fileId, input.from);
   const id = Bun.randomUUIDv7();
-  const blob = await writeLiveAssetBlob(deps, orgId, fileId, id, bytes, contentType);
+  const blob = await writeLiveAssetBlob(deps, orgId, fileId, id, bytes, contentType, gate.held);
   const origin = input.origin ? cleanOrigin(input.origin) : null;
   const by = actorRef(actor);
   const asked = input.runId ?? (by.type === "agent" ? by.runId : null);
   const runId = asked && UUID.test(asked) ? asked : null;
   try {
     const [row] = await deps.db.transaction(async (tx) => {
+      await gate.inTx(tx);
       const rows = await tx
         .insert(liveAssets)
         .values({
@@ -346,7 +405,12 @@ export async function copyAssetFrom(
     const source = await readAsset(deps, actor, orgId, from.fileId, from.assetId);
     if (!source) throw new NotFoundError("Picture not found", "artifact.not_found");
     if (from.fileId === fileId) return viewOf(source.row);
-    return storeAsset(deps, actor, orgId, fileId, { bytes: source.bytes, source: "copied", origin: source.row.origin });
+    return storeAsset(deps, actor, orgId, fileId, {
+      bytes: source.bytes,
+      source: "copied",
+      origin: source.row.origin,
+      from: from.fileId,
+    });
   }
   const file = await storedFileOfArtifact(deps, actor, orgId, from.artifactId, from.version);
   if (file.size > LIVE_ASSET_BYTES) {
@@ -357,7 +421,7 @@ export async function copyAssetFrom(
   const store = await deps.blobs.forConfig(orgId, file.storageConfigId);
   const object = await store.get(file.blobKey);
   if (!object) throw new NotFoundError("File not found", "artifact.not_found");
-  return storeAsset(deps, actor, orgId, fileId, { bytes: object.body, source: "copied" });
+  return storeAsset(deps, actor, orgId, fileId, { bytes: object.body, source: "copied", from: from.artifactId });
 }
 
 /** A picture from the Drive as its bytes say it is: PNG, JPEG, WebP or GIF, and its size when the bytes tell it. */

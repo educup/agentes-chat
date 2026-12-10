@@ -4,6 +4,7 @@ import { personalDmSql } from "../dms";
 import { NotFoundError } from "../errors";
 import type { ChannelEvent } from "../events";
 import { getMessage, type Message, type MessageView, messageView } from "../messages";
+import { heldFileAudiences } from "./admit";
 import { heldWordsForPeople } from "./held-text";
 import { deliveredAudience } from "./reach";
 
@@ -179,8 +180,16 @@ const RUN_WORDS = [
 
 /** Prepare one channel event for all sockets on the replica. The actual recipient is checked at delivery. */
 export async function channelActivityForViewers(db: Database, orgId: string, event: ChannelEvent) {
-  const project = await projectActivity(db, orgId, event);
   const frame = recordOf(event);
+  const projected = await projectActivity(db, orgId, event);
+  // A file's card (`artifact.created`, `artifact.updated`) a reached personal run wrote into (ADR 0283 §13, fifteenth
+  // round): its title and facts go live only to who is in every such run's audience, whoever subscribes to where it is.
+  const fileId = event.type.startsWith("artifact.") ? recordOf(frame.artifact).id : undefined;
+  const audiences = typeof fileId === "string" ? await heldFileAudiences(db, fileId) : [];
+  const project =
+    audiences.length === 0
+      ? projected
+      : (viewerId: string) => (audiences.every((a) => a.includes(viewerId)) ? projected(viewerId) : null);
   const runId = frame.runId;
   // A message's words are its own audience's (`message.created`); a handled message's outcome is its run's.
   if (

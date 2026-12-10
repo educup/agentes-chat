@@ -4,6 +4,7 @@ import { caches } from "../cache";
 import { NotFoundError, ValidationError } from "../errors";
 import { clockOf } from "../format";
 import { quietNoticeSql } from "../notices";
+import { admitFile } from "../personal-agents/admit";
 import { fileConversationReaderSql } from "../task-access";
 import { neutralizeUntrusted, untrustedBlock } from "../untrusted";
 import { isMediaKind, type MediaKind, mediaOfFile, talkKindOf } from "./media";
@@ -567,6 +568,8 @@ export async function fileConversationBrief(
   orgId: string,
   rootMeta: Record<string, unknown> | null | undefined,
   agentId: string,
+  /** The run that reads it: the file's title only as `admitFile` lets it (ADR 0283 §13, fifteenth round). */
+  runId: string | null,
 ): Promise<string | null> {
   const ref = fileConversationOf(rootMeta);
   if (!ref) return null;
@@ -582,6 +585,10 @@ export async function fileConversationBrief(
     .from(artifacts)
     .where(and(eq(artifacts.orgId, orgId), eq(artifacts.id, ref.artifactId)));
   if (!file) return null;
+  // A file a reached personal run wrote into: named, and its tools pointed at, only for a run it fits, which absorbs it.
+  if (!(await admitFile(db, orgId, runId, file.id))) {
+    return "# This conversation: a file's\nThis is the conversation of a file that was written for fewer people than read where you answer: its name and content are left out. Answer what is asked here without it.";
+  }
   const mine = file.createdByType === "agent" && file.createdById === agentId;
   if (isMediaKind(ref.kind)) return mediaBrief(ref.kind, file, mine);
   const word = kindWord(file.kind);
