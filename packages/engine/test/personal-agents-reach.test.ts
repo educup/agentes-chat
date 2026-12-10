@@ -5905,4 +5905,14 @@ describe("round 39: the core (ADR 0283 §13)", () => {
     expect(after).not.toHaveProperty("ended");
     expect(after).toMatchObject({ runId: next.runId, why: "segredo-390" });
   });
+
+  test("C1: a held work end keeps its dotted error code", async () => {
+    f = await setup();
+    const [row] = rowsOf<{ kept: unknown }>(
+      await f.db.execute(
+        sql`select held_meta_redacted('{"workEnd":{"status":"failed","errorCode":"run.too_many_tool_calls"}}'::jsonb) as kept`,
+      ),
+    );
+    expect(row?.kept).toEqual({ workEnd: { status: "failed", errorCode: "run.too_many_tool_calls" } });
+  });
 });
