@@ -430,6 +430,9 @@ test("a provider refused this server's own OAuth app: what's wrong and who fixes
  * hit goes in `KNOWN` instead.
  */
 const PLAIN_LINE = new Set([
+  // A poll's close whose result has nowhere to go yet (ADR 0283, thirty-seventh round): caught where a person closes it
+  // and retried by its job, so no person reads it.
+  "poll.result_pending",
   // "Pedir para falar" (talk asks): `refusalText` words the plan's refusal before `KNOWN`; the apps offer the ask only
   // on the person's own message.
   "audience.plan_owner_only",
