@@ -1,18 +1,25 @@
 import type { ToolDefinition } from "./types";
 
 /*
- * Which source listed each tool definition (`ToolSource.name`): set by the gateway as it lists them, kept apart with no
- * imports, so the held-run tool policy (`personal-agents/tool-policy.ts`) judges a definition by its source and name,
- * never by its name alone (ADR 0283 §13).
+ * Which source listed each tool definition (`ToolSource.name`), and whether the gateway that listed it trusts that
+ * source: set by the gateway as it lists them, kept apart with no imports, so the held-run tool policy
+ * (`personal-agents/tool-policy.ts`) judges a definition by where it came from, never by the name it declares (ADR 0283
+ * §13). A source given to a gateway as untrusted (`untrustedSources`, a test's injected tools) is judged as no
+ * built-in: whatever name its tools take, a held run may not call them.
  */
 
-const origins = new WeakMap<ToolDefinition, string>();
+interface ToolOrigin {
+  source: string;
+  trusted: boolean;
+}
 
-/** Records that `source` listed `tool`. */
-export const registerToolSource = (tool: ToolDefinition, source: string) => {
-  origins.set(tool, source);
+const origins = new WeakMap<ToolDefinition, ToolOrigin>();
+
+/** Records that `source` listed `tool`, trusted or not by the gateway that listed it. */
+export const registerToolSource = (tool: ToolDefinition, source: string, trusted = true) => {
+  origins.set(tool, { source, trusted });
 };
 
-/** The source that listed `tool`, if a gateway listed it. */
-export const toolSourceOf = (tool: Pick<ToolDefinition, "name">): string | undefined =>
+/** Where `tool` came from, if a gateway listed it. */
+export const toolOriginOf = (tool: Pick<ToolDefinition, "name">): ToolOrigin | undefined =>
   origins.get(tool as ToolDefinition);

@@ -1,4 +1,4 @@
-import { type Executor, schema } from "@agenteschat/db";
+import { type Executor, schema, sql } from "@agenteschat/db";
 
 export interface AuditEntry {
   orgId: string;
@@ -15,8 +15,56 @@ export interface AuditEntry {
   outcome?: schema.AuditOutcome | null;
 }
 
-/** Appends to the org's audit log (in the caller's transaction when given one). */
+/**
+ * What a row of a run held to an audience keeps of its details (ADR 0283 §13): ids, codes and flags, never what the run
+ * typed (a tool's input, a title, a subject, a reason, a name). The audit is kept for good and admins read it.
+ */
+const HELD_AUDIT_KEEP: readonly string[] = [
+  "kind",
+  "connector",
+  "behind",
+  "refusal",
+  "approvalId",
+  "secretRequestId",
+  "approvalRules",
+  "approvalsLevel",
+  "personalOf",
+  "confidential",
+  "agentId",
+  "via",
+  "trigger",
+];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Appends to the org's audit log (in the caller's transaction when given one). A row a run held to an audience writes
+ * keeps only `HELD_AUDIT_KEEP` of its details, decided in the same statement that writes it: a run whose state can't be
+ * read writes no row.
+ */
 export async function recordAudit(db: Executor, entry: AuditEntry) {
+  const details = entry.details ?? {};
+  const runId = entry.runId && UUID.test(entry.runId) ? entry.runId : null;
+  const kept = {
+    ...Object.fromEntries(Object.entries(details).filter(([key]) => HELD_AUDIT_KEEP.includes(key))),
+    ...(details.input !== undefined ? { input: {} } : {}),
+    held: true,
+  };
+  const own = JSON.stringify(details);
+  const shown = runId
+    ? sql`case when exists (select 1 from agent_runs held_run where held_run.id = ${runId}::uuid
+          and held_run.personal_audience is not null) then ${JSON.stringify(kept)}::jsonb else ${own}::jsonb end`
+    : sql`${own}::jsonb`;
+  // A personal agent's routine (ADR 0283): its rows are its owner's alone, by the agent it belongs to as the row is
+  // written (and any it named: `agentId`, `agentIds`), whatever agent it moves to later.
+  const routineOwned =
+    entry.target.type === "routine" && entry.target.id && UUID.test(entry.target.id)
+      ? sql` || coalesce((select jsonb_build_object('routineOwner', pa.owner_user_id) from agents pa
+          where pa.org_id = ${entry.orgId}::uuid and pa.scope = 'personal' and (
+            pa.id = (select rt.agent_id from routines rt where rt.id = ${entry.target.id}::uuid)
+            or pa.id::text = ${own}::jsonb ->> 'agentId'
+            or coalesce(${own}::jsonb -> 'agentIds', '[]'::jsonb) ? pa.id::text)
+          limit 1), '{}'::jsonb)`
+      : sql``;
   await db.insert(schema.auditLog).values({
     orgId: entry.orgId,
     actorType: entry.actor.type,
@@ -24,7 +72,7 @@ export async function recordAudit(db: Executor, entry: AuditEntry) {
     action: entry.action,
     targetType: entry.target.type,
     targetId: entry.target.id,
-    details: entry.details ?? {},
+    details: sql`(${shown})${routineOwned}`,
     runId: entry.runId || null,
     channelId: entry.channelId || null,
     onBehalfOfUserId: entry.onBehalfOfUserId ?? null,

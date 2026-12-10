@@ -981,9 +981,17 @@ export async function notifyAgentUnreached(
   },
 ) {
   const owners = await agentOwners(deps, input.agentId);
+  // A personal agent's routine (ADR 0283) is named to its owner alone: another agent's owners read none of its name.
+  const [personal] = await deps.db
+    .select({ owner: schema.agents.ownerUserId })
+    .from(schema.routines)
+    .innerJoin(schema.agents, eq(schema.agents.id, schema.routines.agentId))
+    .where(and(eq(schema.routines.id, input.routineId), eq(schema.agents.scope, "personal")));
+  const recipients = owners.length > 0 ? owners : await agentManagerIds(deps.db, input.orgId, input.agentId);
+  const routineName = personal && recipients.some((id) => id !== personal.owner) ? "" : input.routineName;
   await notify(deps, {
     orgId: input.orgId,
-    userIds: owners.length > 0 ? owners : await agentManagerIds(deps.db, input.orgId, input.agentId),
+    userIds: recipients,
     kind: "agent_unreached",
     groupKey: `agent_unreached:${input.routineId}:${input.agentId}`,
     actor: agent(input.agentId),
@@ -994,9 +1002,9 @@ export async function notifyAgentUnreached(
       channelId: input.channelId,
       ...(input.threadId ? { threadId: input.threadId } : {}),
       ...(input.messageId ? { messageId: input.messageId } : {}),
-      label: input.routineName,
+      label: routineName,
     },
-    latest: { title: input.routineName, reason: "routine_creator_reach" },
+    latest: { title: routineName, reason: "routine_creator_reach" },
   });
 }
 

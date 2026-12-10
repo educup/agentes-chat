@@ -689,8 +689,9 @@ export function buildEngine(o: EngineOptions) {
         github: githubHttp,
         pubsub: adapters.pubsub,
       }),
-      ...(o.toolSources ?? []),
     ],
+    // A test's injected tools: no built-in's (ADR 0283 §13), so a held run may call none of them.
+    untrustedSources: o.toolSources ?? [],
     catalog: { oauthApps: connectorDeps.oauthApps, mail: adapters.mail, composio },
     pubsub: adapters.pubsub,
     // One of our own tools broke: where the server takes feedback, the agent may offer a report (ADR 0160 §12).

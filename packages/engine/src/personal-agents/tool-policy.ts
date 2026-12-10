@@ -1,5 +1,5 @@
 import { directoryRole } from "../tools/directory-roles";
-import { toolSourceOf } from "../tools/tool-origins";
+import { toolOriginOf } from "../tools/tool-origins";
 import type { ToolContext, ToolDefinition } from "../tools/types";
 
 /*
@@ -24,12 +24,10 @@ const READ = [
   "apps_read",
   "browser_back",
   "browser_read",
-  "browser_screenshot",
   "browser_scroll",
   "browser_tabs",
   "browser_wait",
   "desktop_read",
-  "desktop_screenshot",
   // An action approved ahead runs as the tool it stored: the gateway judges that tool (`RUN_APPROVED_ACTION`).
   "run_approved_action",
   "computer_status",
@@ -80,7 +78,6 @@ const READ = [
   "release_waiting_agent",
   "cancel_follow_up",
   "cancel_reminder",
-  "keep_running",
   "phone_logs",
   "phone_screenshot",
 ] as const;
@@ -149,10 +146,13 @@ const REFUSED = [
   "browser_make_password",
   "browser_open",
   "browser_press",
+  // A screenshot saves a file even with no path (`screenshots/<time>`): a held run takes none.
+  "browser_screenshot",
   "browser_select",
   "browser_type_secret",
   "browser_upload",
   "desktop_do",
+  "desktop_screenshot",
   "propose_settings_change",
   "request_settings_change",
   "add_agent_to_channel",
@@ -168,6 +168,8 @@ const REFUSED = [
   "delete_routine",
   "follow_up",
   "ignore_usage_limit",
+  // A computer held for the run keeps what it does and why (`machine_holds`, its audit), read by the computer's people.
+  "keep_running",
   "move_files",
   "offer_answers",
   "offer_approvals",
@@ -264,13 +266,13 @@ export const TOOL_POLICY: Readonly<Record<string, BoundedPolicy>> = Object.freez
 });
 
 /**
- * Read tools that are a read only for some input: listing or switching tabs (opening one sends an address the run
- * chose), a screenshot kept nowhere (a path the run names, or sharing it to the Drive, writes its words).
+ * Read tools that are a read only for some input: listing tabs (opening one sends an address the run chose; switching
+ * brings a page to the front of the live view people watch), waiting for a device without a note.
  */
 const READ_ONLY_WHEN: Readonly<Record<string, (input: Record<string, unknown>) => boolean>> = Object.freeze({
-  browser_tabs: (input) => input.action === "list" || input.action === "switch",
-  browser_screenshot: (input) => !input.path && !input.share,
-  desktop_screenshot: (input) => !input.path && !input.share,
+  browser_tabs: (input) => input.action === "list",
+  // Waiting for a device: its owner's request and the line people read carry the note.
+  wait_for_device: (input) => typeof input.note !== "string" || input.note.trim() === "",
 });
 
 /** Whether the registry classifies `name`: by name, or by source for a name more than one source gives. */
@@ -299,10 +301,14 @@ function listedPolicyOf(tool: Pick<ToolDefinition, "name" | "connectionId">): Bo
   // it lists tools, or names one the gateway then judges as itself.
   if (directoryRole(tool as ToolDefinition)) return "read";
   if (tool.connectionId) return "refuse-when-bounded";
-  // A name more than one source gives: its definition by the source that listed it (`registerToolSource`).
+  // Only a definition a gateway listed from a source it trusts (`registerToolSource`): one no gateway listed, or a
+  // test's injected tool, is no built-in whatever its name.
+  const origin = toolOriginOf(tool);
+  if (!origin?.trusted) return "refuse-when-bounded";
+  // A name more than one source gives: its definition by the source that listed it.
   if (SHARED_NAMES.has(tool.name)) {
-    const source = toolSourceOf(tool);
-    const byName = source !== undefined && Object.hasOwn(SOURCE_POLICY, source) ? SOURCE_POLICY[source] : undefined;
+    const source = origin.source;
+    const byName = Object.hasOwn(SOURCE_POLICY, source) ? SOURCE_POLICY[source] : undefined;
     return byName && Object.hasOwn(byName, tool.name) ? (byName[tool.name] as BoundedPolicy) : "refuse-when-bounded";
   }
   // Own keys only: a name like `constructor` is no entry, and is refused.

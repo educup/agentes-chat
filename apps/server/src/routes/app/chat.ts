@@ -563,7 +563,7 @@ export function chatRoutes(deps: AppDeps) {
     async (c) => {
       const { orgId, channelId } = c.req.valid("param");
       await requireChannelAccess(db, c.get("user").id, orgId, channelId);
-      const list = await consultationsIn(db, orgId, channelId);
+      const list = await consultationsIn(db, orgId, channelId, c.get("user").id);
       return c.json(
         {
           consultations: list.map((q) => ({

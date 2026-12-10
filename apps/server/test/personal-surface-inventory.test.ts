@@ -710,14 +710,20 @@ async function verifyBehaviors(required: Behavior[]) {
   }
 }
 
-test("each personal-agent boundary has a current privacy classification", async () => {
-  const rows = readFileSync(resolve(repo, table), "utf8").trimEnd().split("\n");
-  expect(rows.shift()).toBe(header);
-  const inventory = await personalSurfaceInventory();
-  expect(inventoryProblems(inventory, rows)).toEqual([]);
-  const required = Object.values(behaviors).filter((behavior) => inventory.some(behavior.covers));
-  expect(await verifyBehaviors(required)).toEqual([]);
-}, 150_000);
+// It runs its proofs in a test run of its own: CI's parallel shards skip it and run it in a step alone
+// (`PRIVACY_PROOFS=separate`, .github/workflows/ci.yml), so it never fights a shard's workers for the same cores.
+test.skipIf(process.env.PRIVACY_PROOFS === "separate")(
+  "each personal-agent boundary has a current privacy classification",
+  async () => {
+    const rows = readFileSync(resolve(repo, table), "utf8").trimEnd().split("\n");
+    expect(rows.shift()).toBe(header);
+    const inventory = await personalSurfaceInventory();
+    expect(inventoryProblems(inventory, rows)).toEqual([]);
+    const required = Object.values(behaviors).filter((behavior) => inventory.some(behavior.covers));
+    expect(await verifyBehaviors(required)).toEqual([]);
+  },
+  150_000,
+);
 
 test("classification fails when the recorded guard disappears or a publisher gets a new payload path", () => {
   const entry = {

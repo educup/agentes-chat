@@ -50,7 +50,7 @@ import { getMessage, insertMessage, type Message, type MessageView, messageView,
 import type { Notice } from "./notices";
 import { notifyAgentUnreached } from "./notification-producers";
 import { runReadOutsideById } from "./outside";
-import { heldMessageSql, runMessage } from "./personal-agents/admit";
+import { admitHeld, heldMessageSql, runMessage, WITHHELD_TEXT } from "./personal-agents/admit";
 import { ownersAgentByHandle } from "./personal-agents/consult";
 import { audienceFirst } from "./personal-agents/gate";
 import { isPersonalAgentId } from "./personal-agents/reach";
@@ -1258,7 +1258,10 @@ const HAND_OFFS_LISTED = 8;
  */
 export async function handOffsFrom(
   db: Executor,
-  run: Pick<AgentRun, "orgId" | "agentId" | "channelId" | "threadRootId" | "triggerMessageId" | "replyInThread">,
+  run: Pick<AgentRun, "orgId" | "agentId" | "channelId" | "threadRootId" | "triggerMessageId" | "replyInThread"> & {
+    /** The run that reads them: words a held run wrote reach it only as `admitHeld` lets them (ADR 0283 §13). */
+    id?: string;
+  },
   options: { openOnly?: boolean } = {},
 ): Promise<HandOff[]> {
   const conversation = replyThreadOf(run) ? sql`r.thread_root_id = ${run.threadRootId}::uuid` : inChannelRun(sql`r`);
@@ -1268,6 +1271,8 @@ export async function handOffsFrom(
     status: HandOff["status"];
     question: string;
     answer: string | null;
+    asker_run_id: string;
+    target_run_id: string | null;
     handle: string;
     created_at: string | Date;
     answered_at: string | Date | null;
@@ -1278,7 +1283,8 @@ export async function handOffsFrom(
     outage: boolean | string | null;
     parked: boolean | string | null;
   }>(
-    await db.execute(sql`select c.id, c.kind, c.status, c.question, c.answer, a.handle, c.created_at, c.answered_at,
+    await db.execute(sql`select c.id, c.kind, c.status, c.question, c.answer, c.asker_run_id, c.target_run_id,
+        a.handle, c.created_at, c.answered_at,
         c.reported_at, t.status as target_status, t.waiting_machine_id,
         exists (select 1 from agent_consultations s where s.asker_run_id = t.id and s.status = 'open') as handed_on,
         (t.status = 'waiting_input' and coalesce(t.state, t.transcript) -> 'outage' is not null) as outage,
@@ -1301,12 +1307,25 @@ export async function handOffsFrom(
       limit ${HAND_OFFS_LISTED}`),
   );
   const date = (v: string | Date | null) => (v === null ? null : new Date(v));
+  // A question by the run that asked it, an answer by the run that gave it (ADR 0283 §13): a held one's words only as
+  // `admitHeld` lets the reading run have them; a reader with no run gets none of them.
+  const admitted = rows.length
+    ? await admitHeld(
+        db,
+        run.orgId,
+        run.id ?? null,
+        rows.flatMap((r) => [
+          { id: `q:${r.id}`, producerRunId: r.asker_run_id },
+          ...(r.answer !== null ? [{ id: `a:${r.id}`, producerRunId: r.target_run_id }] : []),
+        ]),
+      )
+    : new Set<string>();
   return rows.map((r) => ({
     id: r.id,
     kind: r.kind,
     status: r.status,
-    question: r.question,
-    answer: r.answer,
+    question: admitted.has(`q:${r.id}`) ? r.question : WITHHELD_TEXT,
+    answer: r.answer === null || admitted.has(`a:${r.id}`) ? r.answer : WITHHELD_TEXT,
     handle: r.handle,
     createdAt: new Date(r.created_at),
     answeredAt: date(r.answered_at),
@@ -2456,7 +2475,12 @@ const LIST_LIMIT = 50;
  * The questions agents asked from this conversation, latest first, at most `LIST_LIMIT`: the app draws them inside
  * the reply of the run that asked, each with its state, and folds the `consult_reply` notices of the ones it shows.
  */
-export async function consultationsIn(db: Executor, orgId: string, channelId: string): Promise<RunConsultation[]> {
+export async function consultationsIn(
+  db: Executor,
+  orgId: string,
+  channelId: string,
+  viewerId: string,
+): Promise<RunConsultation[]> {
   const rows = await db
     .select({
       id: agentConsultations.id,
@@ -2532,13 +2556,37 @@ export async function consultationsIn(db: Executor, orgId: string, channelId: st
     readersHere ??= audienceOfAnchors(db, orgId, [channelId]);
     if (!(await producerFits(db, orgId, r.targetRunId, await readersHere))) hidden.add(r.targetRunId);
   }
+  // Words a run held to an audience wrote (ADR 0283 §13): a question by its asking run, an answer by the run that gave
+  // it, each shown only to that audience's people.
+  const heldOf = await runAudiences(
+    db,
+    orgId,
+    rows.flatMap((r) => [r.runId, ...(r.targetRunId ? [r.targetRunId] : [])]),
+  );
+  const outside = (runId: string | null) => {
+    const audience = runId ? heldOf.get(runId) : undefined;
+    return audience !== undefined && !audience.includes(viewerId);
+  };
   return rows.map((r) => {
-    const kept = !!r.targetRunId && hidden.has(r.targetRunId);
+    const kept = (!!r.targetRunId && hidden.has(r.targetRunId)) || outside(r.targetRunId);
+    const view = consultationView(r, waitOf, kept, (r.targetRunId && errorOf.get(r.targetRunId)) || null);
     return {
-      ...consultationView(r, waitOf, kept, (r.targetRunId && errorOf.get(r.targetRunId)) || null),
+      ...view,
+      ...(outside(r.runId) ? { question: WITHHELD_TEXT } : {}),
       progress: r.status === "open" && r.targetRunId && !kept ? (progressOf.get(r.targetRunId) ?? null) : null,
     };
   });
+}
+
+/** The stored audience of each of these runs that is held to one (ADR 0283 §13). */
+async function runAudiences(db: Executor, orgId: string, runIds: readonly string[]) {
+  const ids = [...new Set(runIds)];
+  if (ids.length === 0) return new Map<string, string[]>();
+  const rows = await db
+    .select({ id: agentRuns.id, audience: agentRuns.personalAudience })
+    .from(agentRuns)
+    .where(and(eq(agentRuns.orgId, orgId), inArray(agentRuns.id, ids), isNotNull(agentRuns.personalAudience)));
+  return new Map(rows.flatMap((r) => (r.audience ? [[r.id, r.audience] as const] : [])));
 }
 
 /**

@@ -38,6 +38,7 @@ import { fullMachinePath } from "./machine-access";
 import { type MachineCaller, MachineRequestError } from "./machine-hub";
 import { formatDuration } from "./machine-task-text";
 import { MachineDroppedError, MachineOfflineError, pausedMessage } from "./machines";
+import { storedAudience } from "./personal-agents/reach";
 import { lineLocale } from "./requester";
 import type { ArtifactCapture } from "./run-tools";
 import { runnerUpdateWay } from "./runner-update";
@@ -324,9 +325,11 @@ export function createDeviceToolSource(deps: DeviceToolDeps): ToolSource {
     async (input: Record<string, unknown>, ctx: ToolContext): Promise<ToolOutput> => {
       let reached: Reached | null = null;
       try {
-        // From a confidential thread (ADR 0190) the label is the tool's own words: the run's would be read by the
-        // phone's owner (their notification), by the computer the phone is on and by whoever reads the phone's status.
-        const label = (ctx.confidential ? "" : str(input.label).trim()) || defaultLabel;
+        // From a confidential thread (ADR 0190), or a run held to an audience (ADR 0283 §13), the label is the tool's
+        // own words: the run's would be read by the phone's owner (their notification, an access request), by the
+        // computer the phone is on and by whoever reads the phone's status.
+        const held = Boolean(ctx.runId && (await storedAudience(ctx.db, ctx.orgId, ctx.runId)));
+        const label = (ctx.confidential || held ? "" : str(input.label).trim()) || defaultLabel;
         const r = await reach(ctx, str(input.phone), label);
         if (isOutput(r)) return r;
         reached = r;

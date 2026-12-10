@@ -433,3 +433,18 @@ The fifth round enumerated readers and gated each. Some readers are hard to enum
 - **Audit.** A held run's tool calls leave the audit their tool and outcome, as a confidential thread's: never their input, title, subject or reason, a failure's included (`held: true`).
 - **Browsing by operation.** `browser_open`, `browser_close` and `browser_check` are refused; `browser_tabs` reads only to list or switch; a screenshot reads only kept nowhere (no `path`, no `share`). `simulator_start` and `simulator_stop` are refused.
 - **The guard.** It lists every source's definitions one by one (none merged by name), with a phone on the roster, the mission task's own gateway and a source a test injects (refused): each shared name must be classified for each source that gives it.
+
+### Phase 2 review fixes, eleventh round
+
+Decided where words are kept or served, default deny, rather than at each caller; what would need new plumbing is refused to held runs.
+
+- **Consultations.** A question reaches a later run's prompt only as `admitHeld` admits it by the run that asked, an answer by the run that gave it (`handOffsFrom`); a reader with no run gets neither. The conversation's consultations API takes its viewer and withholds each held question or answer from anyone outside its audience.
+- **Run steps.** A held run's tool call is judged before its step is written: a refused one keeps its name alone. People read a held run's steps (`getRun`) and its live tool events (`channelActivityForViewers`) whole only inside its audience; anyone else, an admin included, gets each step's shape (`heldStepsFor`). An operator never reveals a held run's steps, a workspace agent's that read held words included.
+- **Background work.** A held run never goes to the background, by `work_in_background` or by the server's own move, and a hand-off whose asking or answering run is held makes no work and no card: both decided under the run's lock in the work writers.
+- **Devices.** A held run's phone read carries the tool's own label, never the run's; `wait_for_device` with a note and `keep_running` are refused.
+- **Approved actions.** The held policy is checked again right before a stored approval is claimed and run (`runApproved`), however it resumes.
+- **A personal agent's routines.** Their names reach their owner alone: in a vault item's uses and in the notice another agent's owners get. Their audit rows record the routine's personal owner as they are written (`routineOwner`, from the agents the routine belongs to then), so a routine moved later doesn't expose them.
+- **Audit.** Every row a held run writes keeps ids, codes and flags only (`recordAudit`), decided in the statement that writes it: a run whose state can't be read writes no row.
+- **Browsing.** Screenshots are refused (they save a file even without a path) and `browser_tabs` reads only to list.
+- **Trusted origin.** The gateway records whether it trusts the source of each definition: a test's injected sources (`untrustedSources`) are no built-ins, whatever names they take, and a definition no gateway listed is refused.
+- **CI.** The privacy proofs run in a step of their own on the first backend shard (`PRIVACY_PROOFS=separate` on the shards), as on phase 4.

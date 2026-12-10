@@ -350,7 +350,16 @@ jobs:
       # opened with their heaviest files all at once and ran 40 to 60% longer.
       - name: Test
         timeout-minutes: 25
+        # The personal-agent privacy proofs run a test run of their own: inside a shard they would fight its workers
+        # for the same cores (a nested run took 120 s and more, 2026-12-09), so the shard skips them and the next
+        # step runs them on the free runner.
+        env:
+          PRIVACY_PROOFS: separate
         run: bun test --parallel --shard=${{ matrix.shard }}/5 $PATHS 2>&1 | tee test.log
+      - name: Privacy proofs
+        if: matrix.shard == 1 && !cancelled()
+        timeout-minutes: 10
+        run: bun test apps/server/test/personal-surface-inventory.test.ts 2>&1 | tee -a test.log
       - &keep-test-errors
         name: Keep errors
         if: always()

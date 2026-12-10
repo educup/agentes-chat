@@ -312,7 +312,7 @@ export async function getVaultItem(
   const { item, connection } = await visibleItem(deps.db, orgId, itemId, viewer);
   const view = await itemView(deps, item, connection, viewer, { contact: false });
   const { contact, unreadable } = await readContact(deps, item);
-  const uses = viewerManages(item.ownerUserId, viewer) ? await listUses(deps.db, orgId, item.id) : [];
+  const uses = viewerManages(item.ownerUserId, viewer) ? await listUses(deps.db, orgId, item.id, userId) : [];
   return { ...view, contact, uses, unreadable };
 }
 
