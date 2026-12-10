@@ -650,6 +650,8 @@ const KNOWN = {
   "agent.mail_loss_changed": "errors.said.changed",
   "mission.plan_conflict": "errors.said.changed",
   "run.state_changed": "errors.said.changed",
+  // "Permitir sempre" on a device's card: the device or its rule changed while the person answered (ADR 0283).
+  "device.changed": "errors.said.changed",
   "action.changed_since": "errors.said.tooLateUndo",
   "action.expired": "errors.said.tooLateUndo",
   "action.not_undoable": "errors.said.tooLateUndo",
