@@ -633,7 +633,13 @@ export async function learnRun(
   const decision = await decideHeldItems(db, run.orgId, run.id, candidates);
   const admitted = candidates.filter((k) => decision.admitted.has(k.id));
   const fromDm = dm ? await Promise.all(admitted.map((k) => dm.item(k))) : null;
-  const known = admitted.filter((_, i) => fromDm?.[i] !== false);
+  const inDm = admitted.filter((_, i) => fromDm?.[i] !== false);
+  // Before the workspace's model is asked (ADR 0283 §13, twenty-first round, R1): a personal run's prompt carries no
+  // title that would reach it (from a conversation elsewhere not everyone reads), and no person's own skill (a private
+  // source: it always would). Classified by the same rule that marks (`run_reach`), tried and rolled back.
+  const personalRun = agent.scope === "personal";
+  const known = personalRun ? await notReaching(db, run, inDm) : inDm;
+  const shownSkills = personalRun ? ownSkills.filter((k) => !k.ownerUserId) : ownSkills;
 
   const lines = conversation.messages.map(
     (m, i) =>
@@ -649,7 +655,7 @@ export async function learnRun(
     ...lines,
     "Tool calls:",
     ...(steps.length ? steps : ["(none)"]),
-    `Skills loaded in this turn: ${loaded.join(", ") || "none"}. Skills it made: ${ownSkills.map((s) => s.slug).join(", ") || "none"}.`,
+    `Skills loaded in this turn: ${loaded.join(", ") || "none"}. Skills it made: ${shownSkills.map((s) => s.slug).join(", ") || "none"}.`,
     `Already in memory: ${known.map((k) => k.title || k.subject).join("; ") || "nothing"}.`,
   ].join("\n");
 
@@ -693,7 +699,7 @@ export async function learnRun(
   }
   // What it was given, taken in and marked only now it was sent (twentieth round, R5): a call the reach check or a
   // model failure cancelled marked nothing. What it then keeps is checked again under the run's lock (`unreachedNow`).
-  await markSkillsRead(db, run.orgId, run.id, ownSkills);
+  await markSkillsRead(db, run.orgId, run.id, shownSkills);
   await decision.takeIn(known.map((k) => k.id));
   const parsed = parseLearnOutput(result.text);
   const now = new Date().toISOString();
@@ -898,6 +904,40 @@ export async function learnRun(
   }
   return out;
 }
+
+/**
+ * Of `items`, those run `run` reads without being reached (twenty-first round): each tried alone with the mark that
+ * reading it would make (`markItemsRead`, the one classifier), in a transaction rolled back, so nothing is marked here.
+ */
+async function notReaching<T extends { id: string; kind: string; sourceIds: string[]; channelIds: string[] }>(
+  db: Database,
+  run: { orgId: string; id: string },
+  items: T[],
+): Promise<T[]> {
+  const { markItemsRead } = await import("../personal-agents/admit");
+  const kept: T[] = [];
+  for (const item of items) {
+    let reaches = true;
+    await db
+      .transaction(async (tx) => {
+        await markItemsRead(tx, run.orgId, run.id, [item]);
+        const [row] = await tx
+          .select({ reached: agentRuns.personalReached })
+          .from(agentRuns)
+          .where(and(eq(agentRuns.orgId, run.orgId), eq(agentRuns.id, run.id)));
+        reaches = row?.reached === true;
+        throw new TrialRolledBack();
+      })
+      .catch((error) => {
+        if (!(error instanceof TrialRolledBack)) throw error;
+      });
+    if (!reaches) kept.push(item);
+  }
+  return kept;
+}
+
+/** Ends a trial transaction: what it wrote is never kept (`notReaching`). */
+class TrialRolledBack extends Error {}
 
 /** Learning's run reached something private while it learned: nothing more is kept (`learnRun`). */
 class ReachedOnTheWay extends Error {}

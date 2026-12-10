@@ -13,6 +13,7 @@ import { fedByRoutine, fedByWebhook, runAuthorityById } from "../authority";
 import { mailboxConnector } from "../connector-usage";
 import { cutText } from "../format";
 import { recordOperatorEvent } from "../operator-events";
+import { APP_RESULT_WITHHELD, admitAppResult } from "../personal-agents/app-result";
 import { ownerApprovers, personalUseCheck } from "../personal-use";
 import { replyThreadOf } from "../runs";
 import type { CallCheck, ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../tools/types";
@@ -440,6 +441,11 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
                 const file = await withMailbox(ctx.db, account, (p) =>
                   p.attachment(str(input.message_id), str(input.attachment_id)),
                 );
+                // The mailbox's answer is taken in first (ADR 0283 R3, twenty-first round): the file is then written,
+                // and its audio heard, by a run already holding the mailbox owner's audience; one that can't hold it
+                // keeps nothing.
+                if (!(await admitAppResult(ctx.db, ctx, owner ?? null)))
+                  return { content: APP_RESULT_WITHHELD, isError: true };
                 const actor = {
                   type: "agent" as const,
                   agentId: ctx.agentId,

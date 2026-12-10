@@ -358,12 +358,13 @@ function openAiFormat(
     ...(config.apiKey ? { authorization: `Bearer ${config.apiKey}` } : {}),
     ...(config.ownServer && orgId ? { "x-agentes-org": orgId } : {}),
   });
+  const onThisServer = config.ownServer === true && loopback(base);
   return {
     id: config.id,
     model: config.model,
     nanoUsdPerHour: config.nanoUsdPerHour,
     minBilledSeconds: config.minBilledSeconds,
-    ...(config.ownServer && loopback(base) ? { onThisServer: true } : {}),
+    ...(onThisServer ? { onThisServer: true } : {}),
     async file(input) {
       const form = new FormData();
       form.set("model", config.model);
@@ -380,6 +381,9 @@ function openAiFormat(
           headers: headers(input.orgId),
           body: form,
           signal: AbortSignal.timeout(limitMs),
+          // A server trusted as on this computer is answered there or not at all (twenty-first round): a redirect would
+          // carry the audio elsewhere.
+          ...(onThisServer ? { redirect: "error" as const } : {}),
         });
       } catch (error) {
         if (error instanceof Error && error.name === "TimeoutError") {

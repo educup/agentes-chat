@@ -219,19 +219,17 @@ async function callAudience(
   call: Record<string, unknown>,
 ): Promise<string[] | "workspace" | null> {
   const connectionId = str(call.connectionId);
-  // A call sent to the routine's own address says so (`origin: "raw"`, twentieth round).
-  if (!connectionId && call.origin === "raw") return "workspace";
-  if (connectionId && !UUID.test(connectionId)) return null;
-  if (!routine.id) return connectionId ? null : "workspace";
+  // A call sent to the routine's own address says so (`origin: "raw"`, twentieth round). One that names neither can't
+  // be placed, whatever the routine is now (twenty-first round): switched from a connected app to its own address, its
+  // hook no longer says the app was ever behind it.
+  if (!connectionId) return call.origin === "raw" ? "workspace" : null;
+  if (!UUID.test(connectionId) || !routine.id) return null;
   const { connectorTriggerAllowed, sourceOf } = await import("../connector-triggers");
   const [hook] = await db
     .select({ source: schema.routineHooks.source })
     .from(schema.routineHooks)
     .where(and(eq(schema.routineHooks.orgId, orgId), eq(schema.routineHooks.routineId, routine.id)));
   const source = sourceOf(hook?.source);
-  // A call kept before calls named their source: a connected app's routine's can't be placed (withheld); any other
-  // routine's was a call to its own address.
-  if (!connectionId) return source ? null : "workspace";
   if (!source || source.connectionId !== connectionId) return null;
   if (!(await connectorTriggerAllowed(db as never, orgId, routine.id, source))) return null;
   return sourceAudience(db, orgId, routine, personal, { kind: "connection", id: connectionId });
@@ -299,10 +297,10 @@ export async function routineEventAsRun<T extends Record<string, unknown> | null
   const issueFits = async (e: Record<string, unknown>) => {
     const source = sourceOfEvent(e);
     if (!personal || source?.kind !== "issue") return true;
-    const { anchorsOfRun } = await import("./consultation-audience");
-    const { audienceOfAnchors } = await import("./reach");
+    const { readersOfRun } = await import("./consultation-audience");
     const { personSeesIssueId } = await import("../issues");
-    const readers = await audienceOfAnchors(db, run.orgId, await anchorsOfRun(db, run.orgId, run.id));
+    // The audience the run keeps (twenty-first round), someone who left the report's place since included.
+    const readers = await readersOfRun(db, run.orgId, run.id);
     if (readers.length === 0) return false;
     for (const id of readers) if (!(await personSeesIssueId(db as never, id, run.orgId, source.id))) return false;
     return true;
@@ -414,7 +412,7 @@ export async function chatEventsAsRun<T extends { messageId: string; channel: { 
 ): Promise<{ events: T[]; takeIn: (shown: readonly T[]) => Promise<void> }> {
   if (!personal || events.length === 0) return { events: [...events], takeIn: async () => {} };
   const { inArray } = await import("@agenteschat/db");
-  const { anchorsOfRun } = await import("./consultation-audience");
+  const { readersOfRun } = await import("./consultation-audience");
   const { audienceOfAnchors } = await import("./reach");
   const ids = [...new Set(events.map((e) => e.messageId))];
   const rows = await db
@@ -428,7 +426,8 @@ export async function chatEventsAsRun<T extends { messageId: string; channel: { 
     .from(schema.messages)
     .where(and(eq(schema.messages.orgId, run.orgId), inArray(schema.messages.id, ids)));
   const byId = new Map(rows.map((r) => [r.id, r]));
-  const readers = await audienceOfAnchors(db, run.orgId, await anchorsOfRun(db, run.orgId, run.id));
+  // The audience the run keeps (twenty-first round), someone who left the report's place since included.
+  const readers = await readersOfRun(db, run.orgId, run.id);
   const readersOf = new Map<string, Set<string>>();
   for (const place of new Set(events.map((e) => e.channel.id)))
     readersOf.set(place, new Set(await audienceOfAnchors(db, run.orgId, [place])));

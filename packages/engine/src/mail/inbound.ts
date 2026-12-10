@@ -77,10 +77,16 @@ export async function ingestMail(
   deps: { db: Database; now?: () => Date },
   watchId: string,
   messages: MailSummary[],
+  /**
+   * The mailbox and folder these messages were read from (twenty-first round): a watch moved to another since keeps
+   * them out, as read for the watch it no longer is.
+   */
+  from?: { accountId: string; folder: string },
 ): Promise<{ added: number; fired: boolean }> {
   const { db } = deps;
   const [watch] = await db.select().from(mailWatches).where(eq(mailWatches.id, watchId));
   if (!watch) return { added: 0, fired: false };
+  if (from && (from.accountId !== watch.accountId || from.folder !== watch.folder)) return { added: 0, fired: false };
   const [routine] = await db.select().from(routines).where(eq(routines.id, watch.routineId));
   if (!routine?.active || routine.deletedAt) return { added: 0, fired: false };
   const [account] = await db.select().from(mailAccounts).where(eq(mailAccounts.id, watch.accountId));
@@ -218,7 +224,7 @@ export async function handleComposioWebhook(
     const trigger = COMPOSIO_MAIL_TRIGGERS[account.provider as ComposioMailToolkit];
     if (trigger)
       await countComposio(db, { orgId: account.orgId, toolkit: account.provider, action: trigger, events: 1 });
-    const r = await ingestMail(deps, watch.id, [event.message]);
+    const r = await ingestMail(deps, watch.id, [event.message], { accountId: account.id, folder: watch.folder });
     return { type: event.type, fired: r.fired ? 1 : 0 };
   }
   if (event.type === "account.expired") {
@@ -316,8 +322,15 @@ export async function pollMailWatches(
             lastError: null,
             updatedAt: now,
           })
-          .where(eq(mailWatches.id, w.id));
-        if (r.messages.length > 0 && (await ingestMail(deps, w.id, r.messages)).fired) fired++;
+          // Only while the watch is still the one polled: one moved to another mailbox or folder keeps its own place.
+          .where(
+            and(eq(mailWatches.id, w.id), eq(mailWatches.accountId, account.id), eq(mailWatches.folder, w.folder)),
+          );
+        if (
+          r.messages.length > 0 &&
+          (await ingestMail(deps, w.id, r.messages, { accountId: account.id, folder: w.folder })).fired
+        )
+          fired++;
       } catch (error) {
         failed++;
         if (error instanceof MailAuthError) {

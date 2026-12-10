@@ -1443,9 +1443,15 @@ export async function buildRunContext(
   await markRead(db, run.orgId, run.id, shownActions);
   // Only where that person is the one reading: never into a DM with someone else in it.
   // Taken in (absorbed, marked) only when shown (twentieth round, R5): a DM someone else reads shows none of it.
-  const handedShown = handedRead !== null && members.every((m) => !m.userId || m.userId === requester);
-  if (handedShown) await handedRead.takeIn().catch(() => {});
-  const handed = handedShown ? handedRead.items.map(handedLine) : [];
+  // A take-in that fails shows nothing (twenty-first round): fail closed, as a failed read did before.
+  const handedShown =
+    handedRead !== null &&
+    members.every((m) => !m.userId || m.userId === requester) &&
+    (await handedRead.takeIn().then(
+      () => true,
+      () => false,
+    ));
+  const handed = handedShown && handedRead ? handedRead.items.map(handedLine) : [];
   // What the other agents here can do, so this one never answers for them.
   const others = members.filter((m) => m.agentId && m.agentId !== agent.id);
   const here = new Set(others.map((m) => m.agentId as string));

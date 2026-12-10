@@ -18,6 +18,7 @@ import { githubItemOfCall, recordGitHubItem } from "../git/github-events";
 import { creditedMessage, runCoAuthors, signatureLine, signedBody } from "../git/signature";
 import type { Judge } from "../judge";
 import { assertPublicHttpsUrl, outboundFetch, type ResolveHost } from "../net-guard";
+import { APP_RESULT_WITHHELD, admitAppResult } from "../personal-agents/app-result";
 import { FILE_CHANGED_REFUSAL, sendFilesGuarded } from "../personal-agents/files";
 import { BOUNDED_TOOL_REFUSAL, readUnlessReached } from "../personal-agents/tool-policy";
 import { replyThreadOf } from "../runs";
@@ -730,7 +731,12 @@ export function createConnectorToolSource(
           }
           if (composio && deps.composio && !result.isError) {
             const kept = await keepComposioFiles(
-              { client: deps.composio.client, artifacts: deps.artifacts, resolveHost: deps.resolveHost },
+              {
+                client: deps.composio.client,
+                artifacts: deps.artifacts,
+                resolveHost: deps.resolveHost,
+                owner: connection.ownerUserId ?? null,
+              },
               ctx,
               result,
               named,
@@ -890,40 +896,50 @@ export async function uploadComposioFiles(
     threadId: replyThreadOf(ctx),
     runId: ctx.runId,
   };
-  const out = { ...input };
+  // The whole batch is checked before anything is uploaded (twenty-first round): every argument a Drive file's id, each
+  // file read so that it holds the run only if it is uploaded (ADR 0283 R3/R5).
+  const files: { name: string; id: string; file: Awaited<ReturnType<typeof fileBytesOf>> }[] = [];
   for (const name of names) {
     const given = String(input[name]).trim();
     const id = DRIVE_ID.exec(given)?.[0];
     if (!id)
       return `${name} takes a file of the workspace's Drive by its id, and "${cutText(given, 80)}" isn't one. A file on your computer goes to the Drive first with upload_file, which answers with its id. Nothing was uploaded.`;
-    let file: Awaited<ReturnType<typeof fileBytesOf>>;
     try {
-      // Read so that it holds the run only if it is uploaded (ADR 0283 R3/R5): one that would hold it goes nowhere.
       const artifacts = deps.artifacts;
       const read = await readUnlessReached(ctx, (db) =>
         fileBytesOf({ ...artifacts, db } as typeof artifacts, actor, ctx.orgId, id),
       );
       if (!read.ok) return `${BOUNDED_TOOL_REFUSAL} Nothing was uploaded.`;
-      file = read.value;
+      files.push({ name, id, file: read.value });
     } catch (error) {
       return `File ${id} can't be uploaded: ${error instanceof Error ? error.message : "it isn't a file you can read"}. Nothing was uploaded.`;
     }
-    // The upload itself inside the dispatch guard (ADR 0283 R3/R6, twentieth round): under the file's and the run's
-    // locks until Composio answers, the file still as read and the run reached nothing since.
-    const uploaded = await sendFilesGuarded(ctx.db, ctx, new Map([[id, file.version]]), () =>
-      deps.client.uploadFile({
-        toolkit: way.toolkit,
-        slug,
-        name: file.name,
-        mimetype: file.contentType || "application/octet-stream",
-        data: file.bytes,
-      }),
-    );
-    if (!uploaded.ok)
-      return uploaded.why === "changed" ? FILE_CHANGED_REFUSAL : `${BOUNDED_TOOL_REFUSAL} Nothing was uploaded.`;
-    out[name] = uploaded.value;
   }
-  return out;
+  // The uploads inside one dispatch guard (ADR 0283 R3/R6, twentieth round): under every file's and the run's locks
+  // until Composio answers the last, each file still as read and the run reached nothing since.
+  const out = { ...input };
+  const done: string[] = [];
+  const uploaded = await sendFilesGuarded(ctx.db, ctx, new Map(files.map((f) => [f.id, f.file.version])), async () => {
+    for (const { name, file } of files) {
+      try {
+        out[name] = await deps.client.uploadFile({
+          toolkit: way.toolkit,
+          slug,
+          name: file.name,
+          mimetype: file.contentType || "application/octet-stream",
+          data: file.bytes,
+        });
+        done.push(file.name);
+      } catch (error) {
+        // What went up before it is said (twenty-first round): the app's tool isn't called with part of its files.
+        return `${file.name} couldn't be uploaded (${error instanceof Error ? error.message : "it failed"})${done.length > 0 ? `, after ${done.join(", ")} went up` : ""}. The app's tool was not called: try again.`;
+      }
+    }
+    return null;
+  });
+  if (!uploaded.ok)
+    return uploaded.why === "changed" ? FILE_CHANGED_REFUSAL : `${BOUNDED_TOOL_REFUSAL} Nothing was uploaded.`;
+  return uploaded.value ?? out;
 }
 
 /** What marks a file in a Composio answer: a short-lived download link, or the file's bytes inline. */
@@ -942,7 +958,13 @@ const isFile = (v: Record<string, unknown>) =>
  * names the file. Returns the answer to show, as JSON.
  */
 export async function keepComposioFiles(
-  deps: { client: Pick<ComposioClient, "fetchFile">; artifacts?: ArtifactDeps; resolveHost?: ResolveHost },
+  deps: {
+    client: Pick<ComposioClient, "fetchFile">;
+    artifacts?: ArtifactDeps;
+    resolveHost?: ResolveHost;
+    /** The connection's owner: whose audience a run that keeps one of its files holds (`admitAppResult`). */
+    owner?: string | null;
+  },
   ctx: ToolContext,
   result: McpCallResult,
   from: string,
@@ -975,6 +997,9 @@ export async function keepComposioFiles(
       if (text.length <= MAX_RESULT_CHARS / 2 && !text.includes("\uFFFD")) return { file: name, text };
     }
     if (!artifacts) return { file: name, error: "Files can't be kept on this server." };
+    // The app's answer is taken in before its file is saved (ADR 0283 R3, twenty-first round): saved by a run already
+    // holding the connection owner's audience; one that can't hold it keeps nothing.
+    if (!(await admitAppResult(ctx.db, ctx, deps.owner ?? null))) return { file: name, error: APP_RESULT_WITHHELD };
     try {
       const saved = await createFileArtifact(
         { ...artifacts, db: ctx.db },

@@ -217,8 +217,17 @@ export function decide(input: NewContextItem, judged: Judged[]): Plan {
  * nothing about any candidate (no answer, all below `THRESHOLDS.related`):
  * then the caller falls back to words, so a repeat still merges.
  */
-export async function planConsolidation(db: Executor, judge: Judge, input: NewContextItem): Promise<Plan | null> {
-  const candidates = await findCandidates(db, input);
+export async function planConsolidation(
+  db: Executor,
+  judge: Judge,
+  input: NewContextItem,
+  /** Which candidates the writer may read (an agents' DM's same-person rule): only those reach the judge. */
+  readable?: (candidate: ContextItem) => Promise<boolean>,
+): Promise<Plan | null> {
+  const found = await findCandidates(db, input);
+  const candidates = readable
+    ? (await Promise.all(found.map(async (c) => ((await readable(c)) ? [c] : [])))).flat()
+    : found;
   if (candidates.length === 0) return { action: "create", related: [] };
   try {
     const judged = await judgeRelations(judge, input, candidates);

@@ -496,20 +496,55 @@ export class HeldOnTheWay extends Error {
  */
 export const sharedWriteGuard = (runId: string, agentId: string) => async (tx: Executor, input: NewContextItem) => {
   if (input.scopeType === "agent" && input.agentId === agentId) return;
+  await stillUnreached(tx, input.orgId, runId, agentId);
+};
+
+/**
+ * Throws `HeldOnTheWay` when run `runId` is reached, holding its row until the caller's transaction ends (R6). Read in
+ * the write's own workspace (and of `agentId` when given), and closed when it can't be found (twenty-first round): a
+ * write it can't check is no write.
+ */
+export async function stillUnreached(tx: Executor, orgId: string, runId: string, agentId?: string) {
   const [row] = await tx
     .select({ reached: schema.agentRuns.personalReached })
     .from(schema.agentRuns)
-    .where(and(eq(schema.agentRuns.id, runId), eq(schema.agentRuns.agentId, agentId)))
+    .where(
+      and(
+        eq(schema.agentRuns.orgId, orgId),
+        eq(schema.agentRuns.id, runId),
+        ...(agentId ? [eq(schema.agentRuns.agentId, agentId)] : []),
+      ),
+    )
     .for("update");
-  if (row?.reached) throw new HeldOnTheWay();
-};
+  if (!row || row.reached) throw new HeldOnTheWay();
+}
+
+/**
+ * In an agents' DM, the writing run's same-person rule for a candidate (`agentsDmReads.item`, as retrieval reads it);
+ * undefined anywhere else (or for a write with no run).
+ */
+async function sameReaderOf(db: Database, orgId: string, judging: MemoryJudging) {
+  const runId = judging.source?.runId;
+  if (!runId || !/^[0-9a-f-]{36}$/i.test(runId)) return undefined;
+  const [run] = await db
+    .select({ channelId: schema.agentRuns.channelId })
+    .from(schema.agentRuns)
+    .where(and(eq(schema.agentRuns.orgId, orgId), eq(schema.agentRuns.id, runId)));
+  if (!run) return undefined;
+  const { agentsDmReads, readerOfRun } = await import("../agents-dm-reads");
+  const dm = await agentsDmReads(db, orgId, run.channelId, () => readerOfRun(db, orgId, runId), runId);
+  return dm ? (candidate: ContextItem) => dm.item(candidate) : undefined;
+}
 
 async function admitsCandidate(tx: Executor, orgId: string, judging: MemoryJudging, old: ContextItem) {
   const { admitHeldItems } = await import("../personal-agents/admit");
   const reader = judging.source?.runId || null;
   // As retrieval reads it (ADR 0283 §13, twentieth round, R1): every conversation it came from is one the writing run
-  // reads where it answers (`injectableChannels`), and for a personal agent nothing of a sealed source. Checked before
-  // its admission, so a candidate kept out marks nothing.
+  // reads where it answers (`injectableChannels`), and for a personal agent nothing of a sealed source; in an agents'
+  // DM, only what was kept for the same person (`agentsDmReads`, twenty-first round). Checked before its admission, so
+  // a candidate kept out marks nothing.
+  const sameReader = await sameReaderOf(tx as unknown as Database, orgId, judging);
+  if (sameReader && !(await sameReader(old))) return false;
   if (reader && /^[0-9a-f-]{36}$/i.test(reader)) {
     const [run] = await tx
       .select({ agentId: schema.agentRuns.agentId, channelId: schema.agentRuns.channelId })
@@ -567,7 +602,7 @@ export async function consolidateItem(
       (source.confidential || (await getAgentCached(source.db, input.orgId, source.agentId))?.scope === "personal")
     )
   ) {
-    const plan = await planConsolidation(db, judge, input);
+    const plan = await planConsolidation(db, judge, input, await sameReaderOf(db, input.orgId, judging));
     if (plan) {
       const done = await db.transaction(async (tx) => {
         await judging.beforeWrite?.(tx, input);
