@@ -649,7 +649,8 @@ export async function moveConnectionToTeam(db: Database, actorId: string, orgId:
     const label = await freeLabel(tx, orgId, c.label, null);
     const [row] = await tx
       .update(connectorConnections)
-      .set({ ownerUserId: null, label, updatedAt: new Date() })
+      // What it heard as its person's before now stays theirs (`telegram_updates.audience`).
+      .set({ ownerUserId: null, label, movedToTeamAt: new Date(), updatedAt: new Date() })
       .where(eq(connectorConnections.id, c.id))
       .returning();
     if (!row) throw new Error("connection update returned nothing");

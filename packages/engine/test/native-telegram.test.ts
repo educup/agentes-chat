@@ -12,7 +12,7 @@ import {
   revokeAtProvider,
   type ToolContext,
 } from "../src";
-import { type Fixture, setup } from "./fixtures";
+import { addMember, type Fixture, setup } from "./fixtures";
 import { runContext } from "./mail-fixtures";
 import { routineDeps } from "./routine-fixtures";
 
@@ -74,11 +74,11 @@ async function call(ctx: ToolContext, name: string, input: Record<string, unknow
   return r.output;
 }
 
-const privateMessage = (updateId: number, text: string) => ({
+const privateMessage = (updateId: number, text: string, sentAt = new Date()) => ({
   update_id: updateId,
   message: {
     message_id: updateId,
-    date: 1,
+    date: Math.floor(sentAt.getTime() / 1000),
     chat: { id: 5150, type: "private", first_name: "Ada" },
     from: { id: 5150, first_name: "Ada" },
     text,
@@ -202,10 +202,72 @@ test("a personal bot moved to the team keeps what its person heard out of the te
   await f.db.update(schema.telegramUpdates).set({ audience: null, audienceUserId: null });
   expect((await call(ctx, "telegram_read_messages", { chat_id: "5150" })).content).not.toContain("my private note");
   // What it hears from now on is the team's.
-  await handleTelegramWebhook(deps(tg.http), row.id, secret, JSON.stringify(privateMessage(2, "hello team")));
+  const later = new Date(Date.now() + 2000);
+  await handleTelegramWebhook(deps(tg.http), row.id, secret, JSON.stringify(privateMessage(2, "hello team", later)));
   const read = (await call(ctx, "telegram_read_messages", { chat_id: "5150" })).content;
   expect(read).toContain("hello team");
   expect(read).not.toContain("my private note");
+});
+
+test("a message sent while the bot was personal, delivered after it moved, stays its person's", async () => {
+  const tg = fakeTelegram();
+  const ctx = await world(tg.http);
+  const row = await createApiKeyConnection(deps(tg.http), f.owner.id, f.org.id, {
+    connector: "telegram",
+    apiKey: TOKEN,
+    personal: true,
+  });
+  const secret = String(tg.calls.find((c) => c.method === "setWebhook")?.body.secret_token);
+  await createRoutine(routineDeps(f), f.owner.id, f.org.id, {
+    agentId: f.agent.id,
+    prompt: "Answer people on Telegram.",
+    target: { type: "channel", channelId: f.general.id },
+    trigger: { type: "event", event: "telegram.message" },
+  });
+  const before = new Date(Date.now() - 60_000);
+  await moveConnectionToTeam(f.db, f.owner.id, f.org.id, row.id);
+  // Sent a minute before the move, retried by Telegram after it: neither the team's tools nor its routines get it.
+  const late = JSON.stringify(privateMessage(7, "my private note, late", before));
+  expect(await handleTelegramWebhook(deps(tg.http), row.id, secret, late)).toEqual({ fired: 0 });
+  expect((await call(ctx, "telegram_read_messages", { chat_id: "5150" })).content).not.toContain("private note");
+  expect((await call(ctx, "telegram_list_chats", {})).content).toContain("has heard from no chat yet");
+  // Sent in the same second as the move (Telegram's time has whole seconds): it can't be told apart, withheld.
+  const [moved] = await f.db
+    .select({ at: schema.connectorConnections.movedToTeamAt })
+    .from(schema.connectorConnections)
+    .where(eq(schema.connectorConnections.id, row.id));
+  const now = JSON.stringify(privateMessage(8, "same second", moved?.at ?? new Date()));
+  expect(await handleTelegramWebhook(deps(tg.http), row.id, secret, now)).toEqual({ fired: 0 });
+  // Sent after the move: the team's.
+  const after = JSON.stringify(privateMessage(9, "hi team", new Date(Date.now() + 2000)));
+  expect(await handleTelegramWebhook(deps(tg.http), row.id, secret, after)).toEqual({ fired: 1 });
+});
+
+test("a personal bot's message starts only its person's routines", async () => {
+  const tg = fakeTelegram();
+  await world(tg.http);
+  const row = await createApiKeyConnection(deps(tg.http), f.owner.id, f.org.id, {
+    connector: "telegram",
+    apiKey: TOKEN,
+    personal: true,
+  });
+  const secret = String(tg.calls.find((c) => c.method === "setWebhook")?.body.secret_token);
+  const admin = await addMember(f.db, f.org.id, "admin", "Ines");
+  const listen = (creator: string) =>
+    createRoutine(routineDeps(f), creator, f.org.id, {
+      agentId: f.agent.id,
+      prompt: "Answer people on Telegram.",
+      target: { type: "channel", channelId: f.general.id },
+      trigger: { type: "event", event: "telegram.message" },
+    });
+  const mine = await listen(f.owner.id);
+  const theirs = await listen(admin.id);
+  expect(
+    await handleTelegramWebhook(deps(tg.http), row.id, secret, JSON.stringify(privateMessage(1, "just for me"))),
+  ).toEqual({ fired: 1 });
+  const runs = await f.db.select().from(schema.routineRuns);
+  expect(runs.map((r) => r.routineId)).toEqual([mine.id]);
+  expect(runs.some((r) => r.routineId === theirs.id)).toBe(false);
 });
 
 test("a sensitive tool asks, and a token Telegram stops taking marks the bot to reconnect", async () => {
