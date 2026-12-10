@@ -531,7 +531,8 @@ export async function learnRun(
   if (await threadIsConfidential(db, run.orgId, run.threadRootId)) return { ...out, skipped: "confidential" };
   const [agent] = await db.select().from(agents).where(eq(agents.id, run.agentId));
   if (!agent || agent.archivedAt) return { ...out, skipped: "missing" };
-  if (agent.scope === "personal") return { ...out, skipped: "learning_off" };
+  // A personal agent's run that reached nothing private learns as a workspace agent's would there (ADR 0283 §13,
+  // fifteenth round: unreached parity); a reached one never got here (`personalReached` above).
   // The right hand learns like every agent, but answers everyone: what it learns stays where it was said, and a person
   // (or the workspace) can turn it off. Nobody behind the run: nobody to keep it for.
   const rightHand = isRightHand(agent);
@@ -661,7 +662,9 @@ export async function learnRun(
     : [];
   const everywhere = where?.kind === "channel" && where.visibility === "public";
   const judging = {
-    ...memoryJudging(deps),
+    // As the run itself writes (`memoryJudging` with its source): a personal agent's memory is never judged by meaning,
+    // and a candidate made of held words is one only where this run is admitted to it.
+    ...memoryJudging(deps, { db, agentId: agent.id, runId: run.id }),
     mayReplace: (old: { createdByKind: string }) => old.createdByKind !== "person",
   };
 

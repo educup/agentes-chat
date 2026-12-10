@@ -38,7 +38,7 @@ import { isQuietNotice } from "./notices";
 import { can, requirePermission } from "./organizations";
 import { enqueue } from "./outbox";
 import { personalAgentOwners, visibleMessageSql } from "./personal-agents/activity";
-import { fileHeldFromSql } from "./personal-agents/admit";
+import { fileHeldFromSql, heldItemSql } from "./personal-agents/admit";
 import { publicUsageBody } from "./personal-agents/plan-quotas";
 import { personalScopeOf } from "./personal-agents/reach";
 import { rightHandId } from "./right-hand";
@@ -96,7 +96,15 @@ registerDocumentBuilder("context_item", async (db, orgId, id) => {
   const [c] = await db
     .select()
     .from(contextItems)
-    .where(and(eq(contextItems.id, id), eq(contextItems.orgId, orgId)));
+    .where(
+      and(
+        eq(contextItems.id, id),
+        eq(contextItems.orgId, orgId),
+        // An item made of held words (ADR 0283 §13, fifteenth round): no title, body or key in the shared index nor an
+        // embedding. Its agent's runs read it through `admitHeldItems`, its owner on its memory page.
+        sql`not ${heldItemSql('"context_items"')}`,
+      ),
+    );
   // Archived and superseded items leave the index; `expand` still reaches them by id.
   if (c?.status !== "active" || c.supersededBy) return null;
   return {
@@ -813,6 +821,8 @@ export async function searchForUser(
             eq(contextItems.orgId, orgId),
             inArray(contextItems.id, items),
             personalActivityVisibleSql(orgId, sql`${contextItems.agentId}`, userId),
+            // Held words (ADR 0283 §13): never a person's search hit, even from a document indexed before they were.
+            sql`not ${heldItemSql('"context_items"')}`,
           ),
         ),
       agentIdsSeen(deps.db, userId, orgId),

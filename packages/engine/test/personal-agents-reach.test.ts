@@ -1031,9 +1031,11 @@ describe("round 2 review fixes (ADR 0283 phase 2)", () => {
     const alone = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "os arquivos?");
     const actor = { type: "agent" as const, agentId: w.dot.id, channelId: w.withDot.id, runId: alone.runId };
     expect(await personalAgentReadsFiles(f.db, actor, f.org.id, [closed.id, open.id])).toEqual(new Set([open.id]));
-    // The shared notebook: never a personal agent's, nor from a consultation's DM; its owner's page in their DM.
+    // The shared notebook: never a reached personal run's (fifteenth round: an unreached one writes it as a workspace
+    // agent's would), nor from a consultation's DM; its owner's page in their DM.
     const notebook = [createNotebookToolSource()];
     const general = await runOf(w.dot.id, w.bruno.id, f.general.id, "@dot anote");
+    await absorb(f.db, f.org.id, general.runId, { audience: [w.bruno.id], reached: true });
     expect((await use(notebook, general, "notebook_write", { content: "o orçamento é 42" })).isError).toBe(true);
     // Its owner's page from a run that read nothing outside the DM; the run that read #finance's file is refused.
     const fresh = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "anote");
@@ -1949,8 +1951,11 @@ describe("round 6: held words are stored out of band, read through two doors (AD
     await indexSource(f.context, { orgId: f.org.id, kind: "message", sourceId: held.id });
     const docs = await f.db.select().from(schema.searchDocuments);
     expect(JSON.stringify(docs)).not.toContain("segredo-42");
-    // Learning refuses a held run, queued or running.
-    await f.db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.id, ctx.runId));
+    // Learning refuses a held run (reached: fifteenth round), queued or running.
+    await f.db
+      .update(schema.agentRuns)
+      .set({ status: "done", personalReached: true })
+      .where(eq(schema.agentRuns.id, ctx.runId));
     expect((await learnRun(f.context, { orgId: f.org.id, runId: ctx.runId })).skipped).toBe("learning_off");
     expect(JSON.stringify(f.provider.calls)).not.toContain("segredo-42");
   });
@@ -3745,6 +3750,26 @@ describe("round 15: the core of what a run reached (ADR 0283 §13)", () => {
     expect(await f.db.select().from(schema.agentConsultations)).toEqual([]);
     expect((await f.db.select().from(schema.messages)).length).toBe(before);
     void w;
+  });
+
+  test("a memory item denied for one held source marks nothing for its other sources", async () => {
+    f = await setup();
+    const w = await world();
+    const reader = await runOf(w.dot.id, w.bruno.id, f.general.id, "@dot lembra?");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: reader.runId, agentId: w.dot.id });
+    const open = await say(w.carla.id, w.finance.id, "o orçamento é 42");
+    // A held run of Dot's, kept to Bruno alone, wrote in his DM with Dot.
+    const writer = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "@dot anote");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: writer.runId, agentId: w.dot.id });
+    const held = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.withDot.id,
+      author: { type: "agent", agentId: w.dot.id, runId: writer.runId, hop: 1 },
+      body: "segredo-202",
+    });
+    const item = { id: crypto.randomUUID(), kind: "fact", sourceIds: [open.id, held.id], channelIds: [] };
+    expect((await admitHeldItems(f.db, f.org.id, reader.runId, [item])).has(item.id)).toBe(false);
+    expect(await reachedOf(reader.runId)).toBe(false);
   });
 
   test("a message forwarded from outside our apps, read from history, can't be placed: reached", async () => {

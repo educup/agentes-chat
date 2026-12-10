@@ -201,6 +201,7 @@ export async function admitHeldItems(
   orgId: string,
   readerRunId: string | null,
   items: readonly HeldItem[],
+  options: { mark?: boolean } = {},
 ): Promise<Set<string>> {
   const admitted = new Set<string>();
   if (items.length === 0) return admitted;
@@ -216,6 +217,7 @@ export async function admitHeldItems(
               and r.personal_audience is not null`),
       )
     : [];
+  // Marked by the items it admits, below (fifteenth round): a source of an item that ends up denied marks nothing.
   const ok = rows.length
     ? await admitHeld(
         db,
@@ -226,6 +228,7 @@ export async function admitHeldItems(
             ? { id: r.id, messageId: r.id, audience: r.audience, producerRunId: r.run_id }
             : { id: r.id, producerRunId: r.id },
         ),
+        { mark: false },
       )
     : new Set<string>();
   const known = new Set(rows.map((r) => r.id));
@@ -247,12 +250,24 @@ export async function admitHeldItems(
   // Fifteenth round: every source it names resolves to a record, or the run counts as reached (`run_reach`); the
   // places it names are read at their top level.
   const taken = items.filter((i) => admitted.has(i.id));
+  // A caller that shows fewer than it admits marks what it shows (`markItemsRead`).
+  if (options.mark !== false) await markItemsRead(db, orgId, readerRunId, taken);
+  return admitted;
+}
+
+/** Marks run `readerRunId` reached for these memory items, shown to it: every source and place they name. */
+export async function markItemsRead(
+  db: Executor,
+  orgId: string,
+  readerRunId: string | null,
+  taken: readonly HeldItem[],
+) {
+  if (taken.length === 0) return;
   await markReached(db, orgId, readerRunId, {
     refs: taken.flatMap((i) => i.sourceIds),
     channels: taken.flatMap((i) => i.channelIds),
     unknown: taken.some((i) => i.sourceIds.length === 0 && i.channelIds.length === 0),
   });
-  return admitted;
 }
 
 /**

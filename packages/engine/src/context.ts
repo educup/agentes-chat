@@ -75,7 +75,7 @@ import { handoffGuidance, noticeForOthers, noticeText } from "./notices";
 import { openRequestsBlock, openRequestsOf } from "./open-requests";
 import { parkedOnBlock } from "./parked-asks";
 import { peopleHere, peoplePrompt } from "./people-here";
-import { admitAndMark, heldMessageSql, readAsRun, WITHHELD_TEXT } from "./personal-agents/admit";
+import { admitAndMark, fillAdmitted, heldMessageSql, readAsRun, WITHHELD_TEXT } from "./personal-agents/admit";
 import { ownersAgentsPrompt } from "./personal-agents/consult";
 import { confidentialMessageIds, personalScopeOf } from "./personal-agents/reach";
 import { pluginsContext } from "./plugins/context";
@@ -1183,7 +1183,7 @@ export async function buildRunContext(
     options.team ? speakerFor(db, run.orgId, trigger.authorUserId) : NO_PERSON,
     // No person reads the agents' DM: the asking agent words the answer for its person.
     personNotes(db, run, trigger.authorUserId, { language: !background, style: !agentsDm }),
-    originNotes(db, run.orgId, agent.id, run.channelId, history, trigger.authorUserId),
+    originNotes(db, run.orgId, agent.id, run.channelId, history, trigger.authorUserId, run.id),
     handedHere,
     // Whom the agent DMed for someone is marked only where that person reads the run alone: their own DM with it.
     options.team
@@ -2510,10 +2510,41 @@ async function personNotes(
  * The person's latest message where the chain began (`consultationOrigin`), else here: it tells a turn another agent
  * started which language they speak. Short, and never a confidential one: it only shows the language.
  */
+/** Messages a prompt part quotes, of those run `runId` may read: admitted and marked as returned (`admitAndMark`). */
+async function quotedAsRun<
+  T extends {
+    id: string;
+    channelId: string;
+    threadId: string | null;
+    body: string;
+    meta: Record<string, unknown> | null;
+    audience: string[] | null;
+    agentRunId: string | null;
+  },
+>(db: Database, orgId: string, runId: string, rows: T[]): Promise<T[]> {
+  const admitted = await admitAndMark(db, orgId, runId, rows, (m) => ({
+    id: m.id,
+    messageId: m.id,
+    audience: m.audience,
+    producerRunId: m.agentRunId,
+    channelId: m.channelId,
+    threadRootId: m.threadId ?? m.id,
+  }));
+  return fillAdmitted(db, orgId, new Set(admitted.map((m) => m.id)), admitted);
+}
+
 async function lastSaidBy(db: Database, run: AgentRun, person: string) {
   const channelId = (await consultationOrigin(db, run.orgId, run.id))?.channelId ?? run.channelId;
-  const [m] = await db
-    .select({ body: messages.body, meta: messages.meta })
+  const [found] = await db
+    .select({
+      id: messages.id,
+      channelId: messages.channelId,
+      threadId: messages.threadId,
+      body: messages.body,
+      meta: messages.meta,
+      audience: messages.audience,
+      agentRunId: messages.agentRunId,
+    })
     .from(messages)
     .where(
       and(
@@ -2526,7 +2557,11 @@ async function lastSaidBy(db: Database, run: AgentRun, person: string) {
     )
     .orderBy(desc(messages.createdAt))
     .limit(1);
-  return m?.body.trim() && !isConfidential(m.meta) ? quotedUntrusted(m.body, 120) : null;
+  if (!found || isConfidential(found.meta)) return null;
+  // Quoted from the conversation a consultation began in (ADR 0283 §13, fifteenth round): read as the run reads it,
+  // admitted and marked as returned (`admitAndMark`); withheld, no quote and no mark.
+  const [m] = await quotedAsRun(db, run.orgId, run.id, [found]);
+  return m?.body.trim() ? quotedUntrusted(m.body, 120) : null;
 }
 
 /** A zone the formatter knows, else "UTC". */
@@ -2609,6 +2644,7 @@ async function originNotes(
   hereId: string,
   history: Message[],
   requester: string | null,
+  runId: string,
 ): Promise<Map<string, string>> {
   const from = new Map<string, string>();
   for (const m of history) {
@@ -2638,6 +2674,34 @@ async function originNotes(
     if (member.has(o.channelId) && !isPublic(o) && !(await peopleAllIn(db, orgId, hereId, o.channelId)))
       member.delete(o.channelId);
   }
+  // What is quoted is read as the run reads it (ADR 0283 §13, fifteenth round, R1): admitted and marked as returned
+  // (`admitAndMark`), only the messages actually quoted, after the membership checks above; withheld, the note names
+  // the place alone and marks nothing.
+  const quoted = [...origins.values()].filter((o) => member.has(o.channelId));
+  const rows = quoted.length
+    ? await db
+        .select({
+          id: messages.id,
+          channelId: messages.channelId,
+          threadId: messages.threadId,
+          body: messages.body,
+          meta: messages.meta,
+          audience: messages.audience,
+          agentRunId: messages.agentRunId,
+        })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.orgId, orgId),
+            inArray(
+              messages.id,
+              quoted.map((o) => o.id),
+            ),
+          ),
+        )
+    : [];
+  const read = new Map((await quotedAsRun(db, orgId, runId, rows)).map((r) => [r.id, r.body]));
+  for (const o of quoted) if (!read.get(o.id)?.trim()) member.delete(o.channelId);
   const notes = new Map<string, string>();
   for (const [id, originId] of from) {
     const o = origins.get(originId);
@@ -2645,7 +2709,7 @@ async function originNotes(
     // Who asked in a DM stays in that DM, as what they said there does.
     const who = member.has(o.channelId) || o.channelKind !== "dm" ? o.who.replace(/ \(@[^)]*\)$/, "") : "Someone";
     if (member.has(o.channelId)) {
-      const said = o.body.replace(/\s+/g, " ").trim();
+      const said = (read.get(o.id) ?? "").replace(/\s+/g, " ").trim();
       const quote = said.length > ORIGIN_QUOTE ? `${cutText(said, ORIGIN_QUOTE).trimEnd()}…` : said;
       notes.set(
         id,
