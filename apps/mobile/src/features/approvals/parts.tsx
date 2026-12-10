@@ -28,6 +28,7 @@ import {
   approvalTitle,
 } from "@agenteschat/client/lib/approval-words";
 import { fromServer, itemName } from "@agenteschat/client/lib/connected";
+import { formatBytes } from "@agenteschat/client/lib/files";
 import { nextLabel } from "@agenteschat/client/lib/format";
 import { connectorName } from "@agenteschat/client/lib/scopes";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
@@ -432,7 +433,7 @@ export function ApprovalEmailLetter({
   full?: boolean;
   flat?: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const c = useColors();
   const reduced = useReducedMotion();
   const [open, setOpen] = useState(false);
@@ -442,6 +443,15 @@ export function ApprovalEmailLetter({
     ...(email.to.length > 0 ? [{ label: t("approval.email.to"), value: email.to.join(", ") }] : []),
     ...(email.cc.length > 0 ? [{ label: t("approval.email.cc"), value: email.cc.join(", ") }] : []),
     ...(email.bcc.length > 0 ? [{ label: t("approval.email.bcc"), value: email.bcc.join(", ") }] : []),
+    // A forward's attachments as they will be sent (ADR 0283 R8): each with its size.
+    ...(email.attachments?.length
+      ? [
+          {
+            label: t("issues.files.title"),
+            value: email.attachments.map((a) => `${a.filename} (${formatBytes(i18n.language, a.size)})`).join("\n"),
+          },
+        ]
+      : []),
   ];
   const answers = email.original
     ? t(

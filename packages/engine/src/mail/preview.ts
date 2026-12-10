@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { FULL_DETAIL_CHARS } from "../tools/types";
 import { oneLine } from "./text";
 
 /**
@@ -16,6 +17,11 @@ export interface MailPreview {
   body: string;
   /** The message this one answers or forwards (its sender may be unknown). */
   original: { subject: string; from: string | null } | null;
+  /** A reply's threading headers, as they will be sent (R8, twenty-seventh round). */
+  inReplyTo?: string;
+  references?: string[];
+  /** A forward's attachments, as they will be sent: name, size and SHA-256 of each (R8). */
+  attachments?: { filename: string; size: number; sha256: string }[];
 }
 
 /** "Re: Re: Question" → "Question": the subject of the message being answered. */
@@ -29,11 +35,11 @@ const HEADERS = {
   subject: "Subject",
   originalSubject: "Original-Subject",
   originalFrom: "Original-From",
+  inReplyTo: "In-Reply-To",
+  references: "References",
+  attachments: "Attachments",
   hash: "Message-Hash",
 } as const;
-
-/** Longest header value kept: every recipient of a message, whatever their number (twenty-fifth round). */
-const HEADER_CHARS = 200_000;
 
 /**
  * The resolved outbound message a card asks a person to approve, as one hash (ADR 0283, twenty-fifth round): its From,
@@ -41,8 +47,22 @@ const HEADER_CHARS = 200_000;
  * out only while the message it would send has this same hash; else it asks again.
  */
 export function mailHash(p: Omit<MailPreview, "original"> & { answers?: string | null }) {
+  // The whole payload (R8, twenty-seventh round): threading headers and the attachment manifest too.
   return createHash("sha256")
-    .update(JSON.stringify([p.from, p.to, p.cc, p.bcc, p.subject, p.body, p.answers ?? null]))
+    .update(
+      JSON.stringify([
+        p.from,
+        p.to,
+        p.cc,
+        p.bcc,
+        p.subject,
+        p.body,
+        p.answers ?? null,
+        p.inReplyTo ?? null,
+        p.references ?? [],
+        p.attachments ?? [],
+      ]),
+    )
     .digest("hex");
 }
 
@@ -54,9 +74,12 @@ export function mailDetailHash(detail: string) {
   return null;
 }
 
-/** Header lines, a blank line, then the whole text: every recipient and every word (twenty-fifth round). */
+/**
+ * Header lines, a blank line, then the whole text: every recipient and every word (twenty-fifth round), never cut (R8,
+ * twenty-seventh round: one too long for a card is refused before the card, `mailDetailFits`).
+ */
 export function mailDetail(p: MailPreview & { hash?: string }) {
-  const line = (key: string, value: string) => `${key}: ${oneLine(value, HEADER_CHARS)}`;
+  const line = (key: string, value: string) => `${key}: ${oneLine(value, Number.MAX_SAFE_INTEGER)}`;
   return [
     line(HEADERS.from, p.from),
     line(HEADERS.to, p.to.join(", ")),
@@ -65,6 +88,9 @@ export function mailDetail(p: MailPreview & { hash?: string }) {
     line(HEADERS.subject, p.subject),
     ...(p.original ? [line(HEADERS.originalSubject, p.original.subject)] : []),
     ...(p.original?.from ? [line(HEADERS.originalFrom, p.original.from)] : []),
+    ...(p.inReplyTo ? [line(HEADERS.inReplyTo, p.inReplyTo)] : []),
+    ...(p.references?.length ? [line(HEADERS.references, p.references.join(" "))] : []),
+    ...(p.attachments?.length ? [line(HEADERS.attachments, JSON.stringify(p.attachments))] : []),
     ...(p.hash ? [line(HEADERS.hash, p.hash)] : []),
     "",
     p.body,
@@ -89,7 +115,20 @@ export function parseMailDetail(detail: string): MailPreview | null {
       .map((s) => s.trim())
       .filter(Boolean);
   const originalSubject = values.get(HEADERS.originalSubject);
+  const attachments = (() => {
+    try {
+      const v = JSON.parse(values.get(HEADERS.attachments) ?? "[]");
+      return Array.isArray(v) ? (v as MailPreview["attachments"]) : [];
+    } catch {
+      return [];
+    }
+  })();
+  const inReplyTo = values.get(HEADERS.inReplyTo);
+  const references = (values.get(HEADERS.references) ?? "").split(" ").filter(Boolean);
   return {
+    ...(inReplyTo ? { inReplyTo } : {}),
+    ...(references.length ? { references } : {}),
+    ...(attachments?.length ? { attachments } : {}),
     from: values.get(HEADERS.from) ?? "",
     to: list(HEADERS.to),
     cc: list(HEADERS.cc),
@@ -102,3 +141,6 @@ export function parseMailDetail(detail: string): MailPreview | null {
         : null,
   };
 }
+
+/** Whether a card's detail can be shown whole (R8, twenty-seventh round): else the send is refused before the card. */
+export const mailDetailFits = (detail: string) => detail.length <= FULL_DETAIL_CHARS;

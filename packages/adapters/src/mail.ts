@@ -100,9 +100,27 @@ export interface OutgoingMail {
   inReplyTo?: string;
   /** Forward this message (provider id): its text quoted below, its attachments attached. */
   forwardOf?: string;
+  /**
+   * The whole payload, resolved before a person approved it (ADR 0283 R8): `subject` and `text` are final (a forward's
+   * quoted text included), and these headers and attachments go exactly as given. A provider sends it only when it can
+   * send exactly that (`MailProvider.exactSend`), never resolving the original again.
+   */
+  resolved?: ResolvedMail;
+}
+
+/** What a reply or forward sends besides its text, resolved before it was approved (`OutgoingMail.resolved`). */
+export interface ResolvedMail {
+  inReplyTo?: string;
+  references?: string[];
+  attachments: { filename: string; contentType: string; data: Uint8Array }[];
 }
 
 export interface MailProvider {
+  /**
+   * Sends exactly a resolved payload (`OutgoingMail.resolved`): its subject, text, headers and attachments as given
+   * (IMAP). Unset: the provider builds a reply or forward itself (a native forward, a server-side draft).
+   */
+  readonly exactSend?: boolean;
   listFolders(): Promise<MailFolder[]>;
   search(query: MailQuery): Promise<MailSummary[]>;
   read(id: string): Promise<MailMessage>;

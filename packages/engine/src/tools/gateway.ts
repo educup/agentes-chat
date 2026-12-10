@@ -118,7 +118,16 @@ import {
   toolAccess,
 } from "./scopes";
 import { registerToolSource } from "./tool-origins";
-import type { AheadOutcome, AheadRequest, ToolContext, ToolDefinition, ToolOutput, ToolSource } from "./types";
+import {
+  type AheadOutcome,
+  type AheadRequest,
+  FULL_DETAIL_CHARS,
+  TOO_LONG_FOR_A_CARD,
+  type ToolContext,
+  type ToolDefinition,
+  type ToolOutput,
+  type ToolSource,
+} from "./types";
 
 const { approvals, approvalRules, agents, agentConsultations, agentRuns, agentRunSteps, messages, routines } = schema;
 type AuditOutcome = schema.AuditOutcome;
@@ -344,8 +353,7 @@ export const actionHash = (action: {
 export const APPROVAL_TTL_MS = 24 * 3600_000;
 /** How much of a call's `describe().detail` an approval card keeps. */
 export const APPROVAL_DETAIL_CHARS = 2000;
-/** A card whose detail is the whole of what it does (`fullDetail`: an email). */
-export const FULL_DETAIL_CHARS = 250_000;
+
 const detailCap = (tool: Pick<ToolDefinition, "fullDetail">) =>
   tool.fullDetail ? FULL_DETAIL_CHARS : APPROVAL_DETAIL_CHARS;
 const TOOL_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
@@ -951,6 +959,8 @@ export function createToolGateway(deps: {
     // An agent that never asks: nothing waits for approval, so the stored call is the run's to do at its time.
     const unasked = unaskedAtNever(level, tool, authority);
     const described = tool.describe?.(input, ctx) ?? { title: tool.name, detail: canonicalJson(input) };
+    // A card that shows the whole of what it does is never cut (R8, twenty-seventh round): too long, it isn't made.
+    if (tool.fullDetail && (described.detail ?? "").length > FULL_DETAIL_CHARS) return no(TOO_LONG_FOR_A_CARD);
     const connectionId = tool.connectionId ?? null;
     const [approval] = await ctx.db
       .insert(approvals)
@@ -1987,6 +1997,12 @@ export function createToolGateway(deps: {
           title: `${tool.name}`,
           detail: canonicalJson(call.input),
         };
+        // Never cut (R8, twenty-seventh round): one too long to show whole is refused before any card.
+        if (tool.fullDetail && (described.detail ?? "").length > FULL_DETAIL_CHARS)
+          return finish(
+            { content: TOO_LONG_FOR_A_CARD, isError: true, data: { code: "approval.too_long" } },
+            "refused",
+          );
         const connectionId = tool.connectionId ?? null;
         const [approval] = await ctx.db
           .insert(approvals)
