@@ -4744,4 +4744,28 @@ describe("round 18: the core (ADR 0283 §13)", () => {
     );
     expect(rows.map((r) => r.name)).toEqual(["confidential_threads_audience_lock"]);
   });
+
+  test("a reached run's reaction keeps the readers it was checked for: they see it, though the run narrowed since", async () => {
+    f = await setup();
+    const w = await world();
+    const run = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot reaja");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: run.runId, agentId: w.dot.id });
+    await markReached(f.db, f.org.id, run.runId, { unknown: true });
+    const said = await say(w.carla.id, w.finance.id, "fechou o orçamento");
+    const { addAgentReaction } = await import("../src/context/feedback");
+    await addAgentReaction(f.db, { orgId: f.org.id, messageId: said.id, agentId: w.dot.id, reaction: "👍" }, f.pubsub, {
+      runId: run.runId,
+    });
+    const readers = await audienceOfAnchors(f.db, f.org.id, [w.finance.id]);
+    const [row] = await f.db
+      .select()
+      .from(schema.messageReactions)
+      .where(eq(schema.messageReactions.messageId, said.id));
+    expect(sorted(row?.audience ?? [])).toEqual(sorted(readers));
+    // The run is held to Bruno alone afterwards: Carla, checked when it reacted, still sees it.
+    await absorb(f.db, f.org.id, run.runId, { audience: [w.bruno.id] });
+    const { reactionRowsOf, reactionsSeenBy } = await import("../src/messages");
+    const rows = await reactionRowsOf(f.db, f.org.id, [said.id]);
+    expect(reactionsSeenBy(rows, w.carla.id)).toHaveLength(1);
+  });
 });

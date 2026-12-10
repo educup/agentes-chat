@@ -18,6 +18,7 @@ import { githubItemOfCall, recordGitHubItem } from "../git/github-events";
 import { creditedMessage, runCoAuthors, signatureLine, signedBody } from "../git/signature";
 import type { Judge } from "../judge";
 import { assertPublicHttpsUrl, outboundFetch, type ResolveHost } from "../net-guard";
+import { FILE_CHANGED_REFUSAL, sendFilesGuarded } from "../personal-agents/files";
 import { BOUNDED_TOOL_REFUSAL, readUnlessReached } from "../personal-agents/tool-policy";
 import { replyThreadOf } from "../runs";
 import { maskValues } from "../tool-detail";
@@ -907,13 +908,20 @@ export async function uploadComposioFiles(
     } catch (error) {
       return `File ${id} can't be uploaded: ${error instanceof Error ? error.message : "it isn't a file you can read"}. Nothing was uploaded.`;
     }
-    out[name] = await deps.client.uploadFile({
-      toolkit: way.toolkit,
-      slug,
-      name: file.name,
-      mimetype: file.contentType || "application/octet-stream",
-      data: file.bytes,
-    });
+    // The upload itself inside the dispatch guard (ADR 0283 R3/R6, twentieth round): under the file's and the run's
+    // locks until Composio answers, the file still as read and the run reached nothing since.
+    const uploaded = await sendFilesGuarded(ctx.db, ctx, new Map([[id, file.version]]), () =>
+      deps.client.uploadFile({
+        toolkit: way.toolkit,
+        slug,
+        name: file.name,
+        mimetype: file.contentType || "application/octet-stream",
+        data: file.bytes,
+      }),
+    );
+    if (!uploaded.ok)
+      return uploaded.why === "changed" ? FILE_CHANGED_REFUSAL : `${BOUNDED_TOOL_REFUSAL} Nothing was uploaded.`;
+    out[name] = uploaded.value;
   }
   return out;
 }

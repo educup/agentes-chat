@@ -27,6 +27,11 @@ export interface SpeechEngine {
   readonly nanoUsdPerHour: number;
   /** Seconds a provider bills at least, per request. */
   readonly minBilledSeconds: number;
+  /**
+   * A server of one's own on this very computer (`local` on a loopback address): what it hears never leaves the server.
+   * The only engine a reached personal run's audio may go to (ADR 0283, twentieth round).
+   */
+  readonly onThisServer?: boolean;
   file(input: SpeechFileInput): Promise<{ text: string }>;
   /**
    * Tells a server of one's own that someone started recording in `orgId`, so its model loads while they speak. Only
@@ -322,6 +327,16 @@ function soniox(apiKey: string, options: SpeechOptions): SpeechEngine {
 }
 
 /** The OpenAI format: OpenAI itself, Groq, DeepInfra, and a server of one's own (Speaches, a local Whisper or Parakeet). */
+/** Whether `url` names this computer itself (127.0.0.0/8, `localhost`, `::1`). */
+function loopback(url: string) {
+  try {
+    const host = new URL(url).hostname.replace(/^\[|\]$/g, "").toLowerCase();
+    return host === "localhost" || host === "::1" || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);
+  } catch {
+    return false;
+  }
+}
+
 function openAiFormat(
   config: {
     id: SpeechProviderId;
@@ -348,6 +363,7 @@ function openAiFormat(
     model: config.model,
     nanoUsdPerHour: config.nanoUsdPerHour,
     minBilledSeconds: config.minBilledSeconds,
+    ...(config.ownServer && loopback(base) ? { onThisServer: true } : {}),
     async file(input) {
       const form = new FormData();
       form.set("model", config.model);

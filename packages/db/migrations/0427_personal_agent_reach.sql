@@ -12,6 +12,7 @@ ALTER TABLE "live_docs" ADD COLUMN "folded_run_ids" uuid[] DEFAULT '{}'::uuid[] 
 ALTER TABLE "agent_runs" ADD COLUMN "personal_audience" text[];--> statement-breakpoint
 ALTER TABLE "agent_runs" ADD COLUMN "personal_reached" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE "agent_consultations" ADD COLUMN "asker_reached" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "message_reactions" ADD COLUMN "audience" text[];--> statement-breakpoint
 ALTER TABLE "message_held_text" ADD CONSTRAINT "message_held_text_org_id_organizations_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 -- ADR 0283, fifteenth round: a computer a personal agent wrote its owner's private content on, kept whatever it becomes.
 CREATE TABLE "machine_personal_workspaces" (

@@ -121,6 +121,7 @@ import {
   markComputerRead,
 } from "./personal-agents/computer";
 import { refuseHeldFileOnComputer } from "./personal-agents/files";
+import { PRIVATE_AUDIO_NOTE, speechEnginesFor } from "./personal-agents/speech";
 import { askedInOwnWords } from "./requester";
 import { isRightHandId } from "./right-hand";
 import { machineScope, runSeatId, seatIdOf } from "./right-hand-seats";
@@ -1426,7 +1427,13 @@ export function createSandboxToolSource(
                     shown.push(t);
                   }
                 }
-                const engines = deps.artifacts.speech?.() ?? [];
+                // Its sound goes only to a speech engine on this server once the run reached something private (it
+                // just read the computer) or the Drive file is held (ADR 0283, twentieth round).
+                const { engines, withheld } = await speechEnginesFor(ctx.db, deps.artifacts.speech?.() ?? [], {
+                  orgId: ctx.orgId,
+                  runId: ctx.runId,
+                  fileId: artifactId || null,
+                });
                 const lines =
                   stretches.length === 0 || engines.length === 0
                     ? []
@@ -1447,9 +1454,11 @@ export function createSandboxToolSource(
                     : "",
                   !probe.audio
                     ? "It has no sound."
-                    : engines.length === 0
-                      ? "This server has no speech-to-text set up, so its sound can't be transcribed here. Tell the person exactly that."
-                      : `What is said${heard < to ? ` up to ${clockOf(heard)} (call again with from_seconds ${Math.floor(heard)} for the rest)` : ""}:\n${untrustedBlock(`sound of ${label}`, lines.join("\n"), MAX_RESULT_CHARS)}`,
+                    : engines.length === 0 && withheld > 0
+                      ? PRIVATE_AUDIO_NOTE
+                      : engines.length === 0
+                        ? "This server has no speech-to-text set up, so its sound can't be transcribed here. Tell the person exactly that."
+                        : `What is said${heard < to ? ` up to ${clockOf(heard)} (call again with from_seconds ${Math.floor(heard)} for the rest)` : ""}:\n${untrustedBlock(`sound of ${label}`, lines.join("\n"), MAX_RESULT_CHARS)}`,
                 ];
                 return { content: parts.filter(Boolean).join("\n"), ...(images.length > 0 ? { images } : {}) };
               } finally {

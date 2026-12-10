@@ -437,9 +437,11 @@ describe("nineteenth round: reactions (M5)", () => {
     expect(event).toBeDefined();
     const view = await channelActivityForViewers(fx().db, fx().org.id, event as never);
     const carla = await addMember(fx().db, fx().org.id, "member", "carla");
-    expect(view(carla.id)).toBeNull();
-    expect(view(fx().owner.id)).not.toBeNull();
-    expect(view(fx().owner.id)).not.toHaveProperty("audience");
+    // Twentieth round: every viewer is told the list, each without the reactions it wasn't checked for.
+    const reactionsOf = (id: string) => (view(id) as { reactions: { reaction: string }[] }).reactions;
+    expect(reactionsOf(carla.id)).toEqual([]);
+    expect(reactionsOf(fx().owner.id).map((r) => r.reaction)).toEqual(["🙌"]);
+    expect(view(fx().owner.id)).not.toHaveProperty("withheld");
   });
 });
 

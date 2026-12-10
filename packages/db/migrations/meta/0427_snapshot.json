@@ -20879,6 +20879,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "audience": {
+          "name": "audience",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",

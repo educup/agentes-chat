@@ -4,7 +4,7 @@ import { type ArtifactDeps, fileBytesOf } from "../../artifacts";
 import { UUID } from "../../authority";
 import { NotFoundError, TooManyError } from "../../errors";
 import { connectorBudgetLeft } from "../../limits";
-import { fileStillSendable } from "../../personal-agents/files";
+import { FILE_CHANGED_REFUSAL, sendFilesGuarded } from "../../personal-agents/files";
 import { BOUNDED_TOOL_REFUSAL, readUnlessReached } from "../../personal-agents/tool-policy";
 import { fireRoutineEvent } from "../../routines";
 import { replyThreadOf } from "../../runs";
@@ -330,7 +330,7 @@ export function nativeFiles(
     runId: ctx.runId,
   };
   /** The files read for the vendor, by id: the version each admitted read read. */
-  const sent = new Map<string, number>();
+  const readVersions = new Map<string, number>();
   const out: Pick<NativeCall, "file" | "mediaLink"> & { dispatch: (http: typeof fetch) => typeof fetch } = {
     // A file goes to the app only if reading it leaves the run as the gateway judged it (ADR 0283 R3/R5, sixteenth
     // round): one that would hold the run is refused, and its read marks nothing.
@@ -348,18 +348,23 @@ export function nativeFiles(
         );
       });
       if (!read.ok) throw local(new NativeError("connector.refused", `${BOUNDED_TOOL_REFUSAL} Nothing was sent.`));
-      sent.set(id, read.value.version);
+      readVersions.set(id, read.value.version);
       return read.value;
     },
-    // Each request to the vendor once a file was read (ADR 0283 R3/R6, nineteenth round): every file read is still at
-    // the version read and held by no reached run, and the run reached nothing since, under their locks
-    // (`fileStillSendable`); else nothing more goes.
+    // Each request to the vendor once a file was read (ADR 0283 R3/R6, nineteenth and twentieth rounds), inside one
+    // dispatch guard held through it (`sendFilesGuarded`): every file read still at the version read and held by no
+    // reached run, the run reached nothing since; else nothing more goes.
     dispatch: (http) =>
       (async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
-        for (const [id, version] of sent)
-          if (!(await fileStillSendable(ctx.db, ctx, id, version)))
-            throw local(new NativeError("connector.refused", `${BOUNDED_TOOL_REFUSAL} Nothing was sent.`));
-        return http(input, init);
+        const sent = await sendFilesGuarded(ctx.db, ctx, readVersions, () => http(input, init));
+        if (!sent.ok)
+          throw local(
+            new NativeError(
+              "connector.refused",
+              sent.why === "changed" ? FILE_CHANGED_REFUSAL : `${BOUNDED_TOOL_REFUSAL} Nothing was sent.`,
+            ),
+          );
+        return sent.value;
       }) as typeof fetch,
     // A link names the version just read: the vendor fetches that one, and none a held run wrote (`openConnectorMedia`).
     // The link names exactly the version the admitted read read (seventeenth round), never one written since.
