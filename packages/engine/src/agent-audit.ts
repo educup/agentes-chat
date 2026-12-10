@@ -455,6 +455,39 @@ export async function listAudit(
       : Promise.resolve([]),
   ]);
   const agentName = new Map(agentRows.map((a) => [a.id, a.name]));
+  // A personal agent that proposed a change is its owner's to know of (ADR 0283 §13, twenty-fifth round): a decided
+  // proposal's row names it (`proposedByAgentId`, `via`) only to them, rows written before this rule too.
+  const proposers = [
+    ...new Set(
+      page.flatMap((r) =>
+        [r.details.proposedByAgentId, r.details.via].filter(
+          (v): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v),
+        ),
+      ),
+    ),
+  ];
+  const othersPersonal = new Set(
+    proposers.length
+      ? (
+          await db
+            .select({ id: agents.id, ownerUserId: agents.ownerUserId })
+            .from(agents)
+            .where(and(eq(agents.orgId, orgId), inArray(agents.id, proposers), eq(agents.scope, "personal")))
+        )
+          .filter((a) => a.ownerUserId !== actorId)
+          .map((a) => a.id)
+      : [],
+  );
+  const withoutPersonalProposer = (details: Record<string, unknown>) =>
+    othersPersonal.size === 0
+      ? details
+      : Object.fromEntries(
+          Object.entries(details).map(([k, v]) =>
+            (k === "proposedByAgentId" || k === "via") && typeof v === "string" && othersPersonal.has(v)
+              ? [k, null]
+              : [k, v],
+          ),
+        );
   const userName = new Map(userRows.map((u) => [u.id, u.name]));
   const nameOf = (type: string, id: string | null) =>
     id ? ((type === "agent" ? agentName.get(id) : type === "person" ? userName.get(id) : undefined) ?? null) : null;
@@ -468,7 +501,7 @@ export async function listAudit(
       target: { type: r.targetType, id: r.targetId },
       // A tool call's input was cleaned when it was written; the rest (a server's address, a database's
       // host…) is cleaned here, as it leaves.
-      details:
+      details: withoutPersonalProposer(
         r.action === "wiki.pages_purged"
           ? auditInput(wikiPurgeDetails(r.details))
           : hidden.has(r.id)
@@ -495,6 +528,7 @@ export async function listAudit(
                         ? { ...r.details, serverUrl: serverUrlShown(r.details.serverUrl) }
                         : r.details,
                 ),
+      ),
       runId: r.runId,
       channelId: r.channelId,
       channel: (r.channelId && (channelById.get(r.channelId) as AuditRow["channel"])) || null,
