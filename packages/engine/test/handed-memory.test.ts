@@ -372,7 +372,8 @@ async function handedToAda() {
   const run = await runOf(c?.targetRunId);
   const [work] = await f.db.select().from(schema.agentWorks);
   expect(work).toMatchObject({ how: "handed", consultationId: c?.id });
-  const memory = async () => (await handedFor(f.db, f.org.id, ada.id, f.owner.id)).map((h) => [h.status, h.answer]);
+  const memory = async () =>
+    (await handedFor(f.db, f.org.id, ada.id, f.owner.id, null)).map((h) => [h.status, h.answer]);
   return { ada, dev, run, memory };
 }
 
@@ -383,7 +384,7 @@ describe("it follows the handed work, not the note", () => {
     await stops(run);
     expect((await notes())[0]?.status).not.toBe("open");
     expect(await memory()).toEqual([["failed", null]]);
-    expect((await handedFor(f.db, f.org.id, run.agentId, f.owner.id))[0]?.stopped).toBe(true);
+    expect((await handedFor(f.db, f.org.id, run.agentId, f.owner.id, null))[0]?.stopped).toBe(true);
     const { runId } = await continueRun({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, run.id);
     // The note stays closed; the work runs again.
     expect((await notes())[0]?.status).not.toBe("open");
@@ -438,7 +439,7 @@ describe("it follows the handed work, not the note", () => {
       .values({ orgId: f.org.id, runId: run.id, seq: 1, kind: "tool_result", data: { data: { outside: true } } });
     await f.db.update(schema.agentRuns).set({ status: "running" }).where(eq(schema.agentRuns.id, run.id));
     await reports(await runOf(run.id), "Pronto, como dizia a página.");
-    const [h] = await handedFor(f.db, f.org.id, (await runOf(run.id)).agentId, f.owner.id);
+    const [h] = await handedFor(f.db, f.org.id, (await runOf(run.id)).agentId, f.owner.id, null);
     expect(h).toMatchObject({ status: "answered", answer: null, answerHidden: true });
   });
 });
@@ -452,7 +453,7 @@ describe("what it keeps, and what it leaves out", () => {
       .update(schema.messages)
       .set({ meta: { agentNote: { runId: c?.askerRunId, headsUp: true } } })
       .where(eq(schema.messages.id, c?.messageId ?? ""));
-    expect((await handedFor(f.db, f.org.id, ada.id, f.owner.id)).map((h) => h.headsUp)).toEqual([true]);
+    expect((await handedFor(f.db, f.org.id, ada.id, f.owner.id, null)).map((h) => h.headsUp)).toEqual([true]);
   });
 
   test("the person's own come back among many newer hand-offs for someone else", async () => {
@@ -485,7 +486,7 @@ describe("what it keeps, and what it leaves out", () => {
       });
     }
     expect(await memory()).toEqual([["open", null]]);
-    expect((await handedFor(f.db, f.org.id, ada.id, bia.id)).map((h) => h.question)).toEqual(
+    expect((await handedFor(f.db, f.org.id, ada.id, bia.id, null)).map((h) => h.question)).toEqual(
       [24, 23, 22, 21, 20, 19].map((i) => `Coisa ${i} da Bia.`),
     );
   });
@@ -512,7 +513,7 @@ describe("what it keeps, and what it leaves out", () => {
     });
     const [work] = await f.db.select().from(schema.agentWorks);
     expect(work).toMatchObject({ how: "handed", agentId: carl.id });
-    const [h] = await handedFor(f.db, f.org.id, carl.id, f.owner.id);
+    const [h] = await handedFor(f.db, f.org.id, carl.id, f.owner.id, null);
     expect(h).toMatchObject({
       kind: "note",
       status: "open",
@@ -524,7 +525,7 @@ describe("what it keeps, and what it leaves out", () => {
       .where(eq(schema.agentRuns.workId, work?.id ?? ""));
     if (!carlRun) throw new Error("no run");
     await reports(carlRun);
-    expect((await handedFor(f.db, f.org.id, carl.id, f.owner.id))[0]).toMatchObject({
+    expect((await handedFor(f.db, f.org.id, carl.id, f.owner.id, null))[0]).toMatchObject({
       status: "answered",
       answer: "Pronto: está no Drive em Vendas/Outubro.",
     });
@@ -572,7 +573,7 @@ describe("what it keeps, and what it leaves out", () => {
       .where(eq(schema.agentConsultations.id, c?.id ?? ""));
     expect(await runReadOutsideById(f.db, f.org.id, c?.targetRunId ?? "")).toBe(true);
     await replies(await runOf(c?.targetRunId), "Vendemos 40 mil.");
-    const [h] = await handedFor(f.db, f.org.id, ada.id, f.owner.id);
+    const [h] = await handedFor(f.db, f.org.id, ada.id, f.owner.id, null);
     expect([h?.question, h?.answer, h?.answerHidden]).toEqual(["Quanto vendemos?", null, true]);
   });
 
@@ -676,7 +677,7 @@ describe("where it is read, and what it holds", () => {
     const dev = await devRun(f.general.id, "@dev pergunta pra Ada");
     await asked(room.id, dev, ada.id, "de 13 dias", new Date(Date.now() - 13 * day));
     await asked(room.id, dev, ada.id, "de 15 dias", new Date(Date.now() - 15 * day));
-    expect((await handedFor(f.db, f.org.id, ada.id, f.owner.id)).map((h) => h.question)).toEqual([
+    expect((await handedFor(f.db, f.org.id, ada.id, f.owner.id, null)).map((h) => h.question)).toEqual([
       "Faz o relatório de vendas de outubro.",
       "de 13 dias",
     ]);
@@ -684,8 +685,8 @@ describe("where it is read, and what it holds", () => {
 
   test("what the asking agent handed out is never its own to remember", async () => {
     const { ada } = await handedToAda();
-    expect(await handedFor(f.db, f.org.id, f.agent.id, f.owner.id)).toEqual([]);
-    expect(await handedFor(f.db, f.org.id, ada.id, f.owner.id)).toHaveLength(1);
+    expect(await handedFor(f.db, f.org.id, f.agent.id, f.owner.id, null)).toEqual([]);
+    expect(await handedFor(f.db, f.org.id, ada.id, f.owner.id, null)).toHaveLength(1);
   });
 
   test("a routine's room is not a DM with another agent", async () => {
@@ -706,7 +707,7 @@ describe("where it is read, and what it holds", () => {
       { orgId: f.org.id, channelId: roomOfRoutine.id, agentId: f.agent.id },
     ]);
     await asked(roomOfRoutine.id, await devRun(f.general.id, "@dev pergunta"), ada.id, "Da sala da rotina.");
-    expect((await handedFor(f.db, f.org.id, ada.id, f.owner.id)).map((h) => h.question)).toEqual([
+    expect((await handedFor(f.db, f.org.id, ada.id, f.owner.id, null)).map((h) => h.question)).toEqual([
       "Faz o relatório de vendas de outubro.",
     ]);
   });
@@ -720,7 +721,7 @@ describe("whose it is, and what it costs", () => {
     const dev = await devRun(f.general.id, "@dev pergunta pra Ada");
     const answering = await agentRun(ada.id, room.id, "responde");
     await replies(answering, "Feito.");
-    const cost = async () => (await countQueries(() => handedFor(f.db, f.org.id, ada.id, f.owner.id))).queries;
+    const cost = async () => (await countQueries(() => handedFor(f.db, f.org.id, ada.id, f.owner.id, null))).queries;
     const one = await cost();
     const at = Date.now() - 3600_000;
     for (let i = 0; i < 6; i++)
@@ -737,11 +738,11 @@ describe("whose it is, and what it costs", () => {
         forUserId: bia.id,
       });
     const behind = await cost();
-    expect((await handedFor(f.db, f.org.id, ada.id, f.owner.id)).map((h) => h.question)).toEqual([
+    expect((await handedFor(f.db, f.org.id, ada.id, f.owner.id, null)).map((h) => h.question)).toEqual([
       "Faz o relatório de vendas de outubro.",
       ...[5, 4, 3, 2, 1].map((i) => `Coisa ${i}.`),
     ]);
-    expect((await handedFor(f.db, f.org.id, ada.id, f.owner.id)).map((h) => h.answer)).toEqual([
+    expect((await handedFor(f.db, f.org.id, ada.id, f.owner.id, null)).map((h) => h.answer)).toEqual([
       "Pronto: está no Drive em Vendas/Outubro.",
       ...[5, 4, 3, 2, 1].map(() => "Feito."),
     ]);
@@ -756,10 +757,10 @@ describe("whose it is, and what it costs", () => {
       forUserId: null,
     });
     const bia = await addMember(f.db, f.org.id, "member", "bia");
-    expect((await handedFor(f.db, f.org.id, ada.id, f.owner.id)).map((h) => h.question)).toEqual([
+    expect((await handedFor(f.db, f.org.id, ada.id, f.owner.id, null)).map((h) => h.question)).toEqual([
       "Faz o relatório de vendas de outubro.",
     ]);
-    expect(await handedFor(f.db, f.org.id, ada.id, bia.id)).toEqual([]);
+    expect(await handedFor(f.db, f.org.id, ada.id, bia.id, null)).toEqual([]);
     const routine = await agentRun(f.agent.id, f.general.id, "rotina", f.owner.id, { background: true });
     await sendNote(f.db, {
       orgId: f.org.id,
@@ -841,7 +842,7 @@ describe("whose it is, and what it costs", () => {
       [task]: true,
     });
     // The memory leaves those three requests' words out, the task's title among them.
-    const kept = (await handedFor(f.db, f.org.id, ada.id, f.owner.id)).map((h) => h.question);
+    const kept = (await handedFor(f.db, f.org.id, ada.id, f.owner.id, null)).map((h) => h.question);
     expect(kept.filter((q) => q !== null)).toEqual(["Faz o relatório de vendas de outubro."]);
     expect(kept).toHaveLength(4);
   });
@@ -866,7 +867,7 @@ describe("whose it is, and what it costs", () => {
     // The server's own words (a note held because the agent is already on it): no run behind them.
     await asked(room.id, dev, ada.id, "Palavras do servidor.", new Date(at + 3000), answered(null));
     const shown = Object.fromEntries(
-      (await handedFor(f.db, f.org.id, ada.id, f.owner.id)).map((h) => [h.question, [h.answer, h.answerHidden]]),
+      (await handedFor(f.db, f.org.id, ada.id, f.owner.id, null)).map((h) => [h.question, [h.answer, h.answerHidden]]),
     );
     expect(shown).toMatchObject({
       "Resposta limpa.": ["Feito.", false],

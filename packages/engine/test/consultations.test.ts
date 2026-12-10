@@ -596,7 +596,7 @@ describe("ask_agent", () => {
     const [row] = await consultations();
     if (!row?.targetRunId) throw new Error("the consulted run didn't start");
     const dm = row.channelId;
-    const opened = () => consultationConversation(f.db, f.org.id, f.general.id, row.id);
+    const opened = () => consultationConversation(f.db, f.org.id, f.general.id, row.id, { viewerId: f.owner.id });
     // The same DM also holds what the two say for other people: never part of this question.
     await insertMessage(f.db, {
       orgId: f.org.id,
@@ -629,7 +629,7 @@ describe("ask_agent", () => {
     expect(list.slice(1).every((m) => m.agentRunId === row.targetRunId)).toBe(true);
     expect(list.some((m) => m.body.startsWith("Another question"))).toBe(false);
     // Opened only from the conversation that asked it.
-    expect(await consultationConversation(f.db, f.org.id, dm, row.id)).toBeNull();
+    expect(await consultationConversation(f.db, f.org.id, dm, row.id, { viewerId: f.owner.id })).toBeNull();
 
     // The run, still at work, takes a question the same person asked from another conversation: its words in the
     // DM may be about that one, so they leave this panel; the question and its card here stay.
@@ -677,7 +677,7 @@ describe("ask_agent", () => {
     // An asker that ended before the answer hears it as a notice where it was woken: opened from there too.
     const shop = await createChannel(f.db, f.owner.id, f.org.id, { name: "shop" });
     const notice = consultationNotice(row, "infra");
-    const fromShop = () => consultationConversation(f.db, f.org.id, shop.id, row.id);
+    const fromShop = () => consultationConversation(f.db, f.org.id, shop.id, row.id, { viewerId: f.owner.id });
     // Another kind of notice naming the question opens nothing.
     await insertMessage(f.db, {
       orgId: f.org.id,
@@ -696,7 +696,7 @@ describe("ask_agent", () => {
     });
     expect((await fromShop())?.messages[0]?.body).toBe("How is staging deployed?");
     // Never a question whose reply landed somewhere else.
-    expect(await consultationConversation(f.db, f.org.id, shop.id, otherId)).toBeNull();
+    expect(await consultationConversation(f.db, f.org.id, shop.id, otherId, { viewerId: f.owner.id })).toBeNull();
   });
 
   test("each question opens its own exchange, also when a run at work took the next one; whole adds the rest", async () => {
@@ -729,7 +729,7 @@ describe("ask_agent", () => {
       return { id, messageId: asked.id };
     };
     const opened = async (id: string, whole = false) => {
-      const talk = await consultationConversation(f.db, f.org.id, f.general.id, id, { whole });
+      const talk = await consultationConversation(f.db, f.org.id, f.general.id, id, { whole, viewerId: f.owner.id });
       return { others: talk?.others, said: talk?.messages.map((m) => m.body) ?? [] };
     };
     const first = (await opened(row.id)).said;

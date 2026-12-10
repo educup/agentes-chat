@@ -38,12 +38,14 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Appends to the org's audit log (in the caller's transaction when given one). A row a run held to an audience writes
- * keeps only `HELD_AUDIT_KEEP` of its details, decided in the same statement that writes it: a run whose state can't be
- * read writes no row.
+ * keeps only `HELD_AUDIT_KEEP` of its details, decided in the same statement that writes it; so does one whose run
+ * can't be found in this workspace.
  */
 export async function recordAudit(db: Executor, entry: AuditEntry) {
   const details = entry.details ?? {};
-  const runId = entry.runId && UUID.test(entry.runId) ? entry.runId : null;
+  // A row that names a run keeps its details only for an existing run of this workspace known not held: a run that
+  // can't be found, or an id that isn't one, keeps only what a held run's would (fail closed).
+  const runId = entry.runId ? (UUID.test(entry.runId) ? entry.runId : "00000000-0000-0000-0000-000000000000") : null;
   const kept = {
     ...Object.fromEntries(Object.entries(details).filter(([key]) => HELD_AUDIT_KEEP.includes(key))),
     ...(details.input !== undefined ? { input: {} } : {}),
@@ -51,8 +53,9 @@ export async function recordAudit(db: Executor, entry: AuditEntry) {
   };
   const own = JSON.stringify(details);
   const shown = runId
-    ? sql`case when exists (select 1 from agent_runs held_run where held_run.id = ${runId}::uuid
-          and held_run.personal_audience is not null) then ${JSON.stringify(kept)}::jsonb else ${own}::jsonb end`
+    ? sql`case when exists (select 1 from agent_runs known_run where known_run.id = ${runId}::uuid
+          and known_run.org_id = ${entry.orgId}::uuid and known_run.personal_audience is null)
+          then ${own}::jsonb else ${JSON.stringify(kept)}::jsonb end`
     : sql`${own}::jsonb`;
   // A personal agent's routine (ADR 0283): its rows are its owner's alone, by the agent it belongs to as the row is
   // written (and any it named: `agentId`, `agentIds`), whatever agent it moves to later.

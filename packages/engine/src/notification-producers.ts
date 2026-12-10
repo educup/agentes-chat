@@ -978,17 +978,27 @@ export async function notifyAgentUnreached(
     channelId: string;
     threadId?: string | null;
     messageId?: string;
+    /** The agent the routine fired as (its run's): a personal agent's routine is named to no one else (ADR 0283). */
+    firingAgentId: string | null;
   },
 ) {
   const owners = await agentOwners(deps, input.agentId);
-  // A personal agent's routine (ADR 0283) is named to its owner alone: another agent's owners read none of its name.
-  const [personal] = await deps.db
-    .select({ owner: schema.agents.ownerUserId })
-    .from(schema.routines)
-    .innerJoin(schema.agents, eq(schema.agents.id, schema.routines.agentId))
-    .where(and(eq(schema.routines.id, input.routineId), eq(schema.agents.scope, "personal")));
+  // A personal agent's routine (ADR 0283) is named to no one else, by the agent it fired as and the one it belongs to
+  // now: another agent's owners read a fixed label.
+  const personal = await deps.db
+    .select({ id: schema.agents.id })
+    .from(schema.agents)
+    .where(
+      and(
+        eq(schema.agents.orgId, input.orgId),
+        eq(schema.agents.scope, "personal"),
+        sql`(${schema.agents.id} = ${input.firingAgentId ?? null}::uuid or ${schema.agents.id} =
+          (select rt.agent_id from routines rt where rt.id = ${input.routineId}::uuid))`,
+      ),
+    )
+    .limit(1);
   const recipients = owners.length > 0 ? owners : await agentManagerIds(deps.db, input.orgId, input.agentId);
-  const routineName = personal && recipients.some((id) => id !== personal.owner) ? "" : input.routineName;
+  const routineName = personal.length > 0 ? "" : input.routineName;
   await notify(deps, {
     orgId: input.orgId,
     userIds: recipients,

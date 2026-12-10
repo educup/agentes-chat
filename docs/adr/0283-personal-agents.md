@@ -448,3 +448,13 @@ Decided where words are kept or served, default deny, rather than at each caller
 - **Browsing.** Screenshots are refused (they save a file even without a path) and `browser_tabs` reads only to list.
 - **Trusted origin.** The gateway records whether it trusts the source of each definition: a test's injected sources (`untrustedSources`) are no built-ins, whatever names they take, and a definition no gateway listed is refused.
 - **CI.** The privacy proofs run in a step of their own on the first backend shard (`PRIVACY_PROOFS=separate` on the shards), as on phase 4.
+
+### Phase 2 review fixes, twelfth round
+
+- **Only a personal agent's run is ever held.** A workspace agent's run never takes restricted content in: `run_absorb` changes nothing for it (every path that hands a run held words, the run-taint trigger included), and its readers (`admitHeld`, `readAsRun`, `admitFile`) withhold held words from it, delivered to it or not, with the usual placeholder. The database refuses any other way of holding one (`agent_runs_personal_only`, `personal_agent.workspace_run_held`). A held run's question or note to a workspace agent is refused: "ask again where everyone can see it". Every workspace-agent surface (operator review and transcript, Task Manager, issue activity, the Talker, run lists, live activity) therefore never carries held words; a personal agent's held run shows only to its owner on all of them (phase 1's boundary, now tested).
+- **Consultations.** One projection serves the list, a consultation and a hand-off's detail: the question by the run that asked it, the answer by the run that gave it, each checked on its own, withheld when its run can't be found. A held answer goes into no answer its asker owes upstream (`handBack`). A question a held run asked is recalled in a later DM prompt only as `admitHeld` admits it (`handedFor`).
+- **Failures.** Outside a held run's audience its failure is a typed code, never a provider's or a command line's words: in run lists, step views, a consultation's failure and live events.
+- **Requests and notices.** `withdraw_request` from a held run carries no reason. A routine fired as a personal agent is named to no one else in the unreached notice, whatever agent it belongs to later.
+- **Audit.** A row's details are kept whole only for an existing run of the workspace known not held; one whose run can't be found keeps only ids, codes and flags.
+- **Tools.** `phone_screenshot` and `comment_issue` are refused while held (a comment is the issue's activity, read by everyone who sees the issue).
+- **Live events.** A workspace agent's event needs no look at its run; a held run's redacted frame is built once per event.

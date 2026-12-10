@@ -387,6 +387,11 @@ CREATE TRIGGER messages_held_text_drop AFTER DELETE ON messages
 CREATE OR REPLACE FUNCTION run_absorb(r agent_runs, p jsonb) RETURNS agent_runs LANGUAGE plpgsql STABLE AS $$
 BEGIN
   IF p ? 'audience' AND jsonb_typeof(p->'audience') = 'array' THEN
+    -- Only a personal agent's run is held (twelfth round): a workspace agent's takes nothing in, and its readers
+    -- (`admitHeld`, `readAsRun`) never give it held words.
+    IF NOT EXISTS (SELECT 1 FROM agents a WHERE a.org_id = r.org_id AND a.id = r.agent_id AND a.scope = 'personal') THEN
+      RETURN r;
+    END IF;
     r.personal_audience := personal_audience_both(r.personal_audience,
       array(SELECT jsonb_array_elements_text(p->'audience')));
   END IF;
@@ -457,4 +462,18 @@ BEGIN
   RETURN NEW;
 END $$;--> statement-breakpoint
 CREATE TRIGGER agent_runs_audience_taint BEFORE INSERT OR UPDATE OF pending_message_ids, trigger_message_id ON agent_runs
-  FOR EACH ROW EXECUTE FUNCTION personal_run_taint();
+  FOR EACH ROW EXECUTE FUNCTION personal_run_taint();--> statement-breakpoint
+-- Only a personal agent's run is ever held to an audience (ADR 0283 §13, twelfth round): a workspace agent's run that
+-- would take one in (absorbing held words, its trigger or inbox a held message) fails instead. Runs after the taint
+-- trigger (trigger order is by name), so it sees what that one absorbed.
+CREATE OR REPLACE FUNCTION personal_run_only() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.personal_audience IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM agents a WHERE a.org_id = NEW.org_id AND a.id = NEW.agent_id AND a.scope = 'personal'
+  ) THEN
+    RAISE EXCEPTION 'personal_agent.workspace_run_held' USING ERRCODE = 'P0001';
+  END IF;
+  RETURN NEW;
+END $$;--> statement-breakpoint
+CREATE TRIGGER agent_runs_personal_only BEFORE INSERT OR UPDATE OF personal_audience, pending_message_ids,
+  trigger_message_id ON agent_runs FOR EACH ROW EXECUTE FUNCTION personal_run_only();

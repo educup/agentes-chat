@@ -241,6 +241,7 @@ export async function settleReach(
       channelId: message.channelId,
       threadId: message.threadId,
       messageId: message.id,
+      firingAgentId: message.authorAgentId ?? null,
     });
   }
   return entries;

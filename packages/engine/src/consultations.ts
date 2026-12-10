@@ -53,7 +53,7 @@ import { runReadOutsideById } from "./outside";
 import { admitHeld, heldMessageSql, runMessage, WITHHELD_TEXT } from "./personal-agents/admit";
 import { ownersAgentByHandle } from "./personal-agents/consult";
 import { audienceFirst } from "./personal-agents/gate";
-import { isPersonalAgentId } from "./personal-agents/reach";
+import { isPersonalAgentId, storedAudience } from "./personal-agents/reach";
 import { actingRoutineOfCall, personBehindCall, routineCreatorOf } from "./requester";
 import { isRoutineRoomKey } from "./routine-brief";
 import { personQuestionOf } from "./run-hold";
@@ -154,6 +154,20 @@ export type ConsultationCloseReason =
 
 const refuse = (content: string): ToolOutput => ({ content, isError: true });
 
+/**
+ * A held run's question or note (ADR 0283 §13, twelfth round) goes to a personal agent only: a workspace agent's run
+ * never takes held words in, so it gets none, and the person asks again where everyone can see it.
+ */
+async function heldToWorkspace(ctx: ToolContext, target: { id: string; scope?: string | null }, handle: string) {
+  if (target.scope === "personal" || !ctx.runId) return null;
+  if (!(await storedAudience(ctx.db, ctx.orgId, ctx.runId))) return null;
+  return {
+    content: `This run read restricted content, and @${handle} is a workspace agent: it can't take any of it. Ask again where everyone can see it.`,
+    isError: true,
+    data: { code: "personal_agent.workspace_refused" },
+  } satisfies ToolOutput;
+}
+
 /** No one pauses on this consultation: its answer comes as a notice. */
 export const isAsyncConsultation = (c: Pick<AgentConsultationRow, "waitId">) => c.waitId.startsWith(ASYNC_WAIT);
 
@@ -219,6 +233,7 @@ async function reachableAgent(ctx: ToolContext, input: unknown, ai?: AiCheck, pu
         routineName: routine.name,
         creatorUserId: routine.creatorUserId,
         channelId: ctx.channelId,
+        firingAgentId: ctx.agentId,
       },
     ).catch(() => {});
     return {
@@ -287,6 +302,8 @@ export function createAskAgentToolSource(
       const reached = await reachableAgent(ctx, input.agent, deps.ai, deps.pubsub);
       if (reached.refused) return reached.refused;
       const { target, handle } = reached;
+      const toWorkspace = await heldToWorkspace(ctx, target, handle);
+      if (toWorkspace) return toWorkspace;
       const between = await inAgentsDm(db, ctx);
       // The person already asked that agent here (the same message, or it is working in this thread):
       // no second request on their behalf (ADR 0034 addendum).
@@ -440,6 +457,8 @@ function createTellAgentTool(deps: { pubsub?: PubSub; ai?: AiCheck; judge?: Judg
       const reached = await reachableAgent(ctx, input.agent, deps.ai, deps.pubsub);
       if (reached.refused) return reached.refused;
       const { target, handle } = reached;
+      const toWorkspace = await heldToWorkspace(ctx, target, handle);
+      if (toWorkspace) return toWorkspace;
       // This run's mention already handed it a note (`settleReach`): that one is the delivery.
       const mentioned = await mentionNoteOpen(db, ctx, target.id);
       if (mentioned) {
@@ -1533,12 +1552,19 @@ async function handBack(
           )
   ).filter((r) => !asker.pendingMessageIds.includes(r.messageId));
   if (owed.length > 0) {
+    // An answer held to an audience (ADR 0283 §13, twelfth round) goes into no answer the asker owes upstream: that
+    // one reaches whoever asked there, under this run's name. Its words are withheld from what goes back.
+    const held =
+      audience !== null ||
+      (closed.targetRunId ? Boolean(await storedAudience(tx, closed.orgId, closed.targetRunId)) : false);
     const line = handedPartLine(
       handle,
       await handleOf(tx, closed.orgId, closed.askerAgentId),
       closed.status === "answered" && closed.answer
-        ? closed.answer
-        : `couldn't: ${closed.status === "expired" ? "it never got to it" : (closed.answer ?? "its run failed")}`,
+        ? held
+          ? WITHHELD_TEXT
+          : closed.answer
+        : `couldn't: ${closed.status === "expired" ? "it never got to it" : held ? WITHHELD_TEXT : (closed.answer ?? "its run failed")}`,
     );
     await tx
       .update(agentConsultations)
@@ -2556,37 +2582,57 @@ export async function consultationsIn(
     readersHere ??= audienceOfAnchors(db, orgId, [channelId]);
     if (!(await producerFits(db, orgId, r.targetRunId, await readersHere))) hidden.add(r.targetRunId);
   }
-  // Words a run held to an audience wrote (ADR 0283 §13): a question by its asking run, an answer by the run that gave
-  // it, each shown only to that audience's people.
-  const heldOf = await runAudiences(
-    db,
-    orgId,
-    rows.flatMap((r) => [r.runId, ...(r.targetRunId ? [r.targetRunId] : [])]),
-  );
-  const outside = (runId: string | null) => {
-    const audience = runId ? heldOf.get(runId) : undefined;
-    return audience !== undefined && !audience.includes(viewerId);
-  };
+  const reads = await consultationReader(db, orgId, rows, viewerId);
   return rows.map((r) => {
-    const kept = (!!r.targetRunId && hidden.has(r.targetRunId)) || outside(r.targetRunId);
+    const kept = (!!r.targetRunId && hidden.has(r.targetRunId)) || !reads.answer(r);
     const view = consultationView(r, waitOf, kept, (r.targetRunId && errorOf.get(r.targetRunId)) || null);
     return {
-      ...view,
-      ...(outside(r.runId) ? { question: WITHHELD_TEXT } : {}),
+      ...reads.project(r, view),
       progress: r.status === "open" && r.targetRunId && !kept ? (progressOf.get(r.targetRunId) ?? null) : null,
     };
   });
 }
 
-/** The stored audience of each of these runs that is held to one (ADR 0283 §13). */
-async function runAudiences(db: Executor, orgId: string, runIds: readonly string[]) {
-  const ids = [...new Set(runIds)];
-  if (ids.length === 0) return new Map<string, string[]>();
-  const rows = await db
-    .select({ id: agentRuns.id, audience: agentRuns.personalAudience })
-    .from(agentRuns)
-    .where(and(eq(agentRuns.orgId, orgId), inArray(agentRuns.id, ids), isNotNull(agentRuns.personalAudience)));
-  return new Map(rows.flatMap((r) => (r.audience ? [[r.id, r.audience] as const] : [])));
+/**
+ * How `viewerId` reads these consultations (ADR 0283 §13), the one projection of the list, a consultation and a
+ * hand-off's: a question by the run that asked it, an answer by the run that gave it, each checked on its own. Words
+ * of a run held to an audience show only to that audience's people; a producer that can't be resolved withholds them.
+ */
+async function consultationReader(
+  db: Executor,
+  orgId: string,
+  rows: readonly { runId: string; targetRunId: string | null; answer: string | null }[],
+  viewerId: string,
+) {
+  const ids = [...new Set(rows.flatMap((r) => [r.runId, ...(r.targetRunId ? [r.targetRunId] : [])]))];
+  const found = ids.length
+    ? await db
+        .select({ id: agentRuns.id, audience: agentRuns.personalAudience })
+        .from(agentRuns)
+        .where(and(eq(agentRuns.orgId, orgId), inArray(agentRuns.id, ids)))
+    : [];
+  const audienceOf = new Map(found.map((r) => [r.id, r.audience] as const));
+  const readsRun = (runId: string | null) => {
+    if (!runId || !audienceOf.has(runId)) return false;
+    const audience = audienceOf.get(runId);
+    return !audience || audience.includes(viewerId);
+  };
+  const answer = (r: { targetRunId: string | null; answer: string | null }) => !r.answer || readsRun(r.targetRunId);
+  return {
+    answer,
+    project: <T extends { question: string; answer: string | null }>(
+      r: { runId: string; targetRunId: string | null; answer: string | null },
+      view: T,
+    ): T => ({
+      ...view,
+      ...(readsRun(r.runId) ? {} : { question: WITHHELD_TEXT }),
+      ...(answer(r) ? {} : { answer: null }),
+      // A failure's code only, never its words, outside the answering run's audience.
+      ...(readsRun(r.targetRunId) || !("failure" in view) || !view.failure
+        ? {}
+        : { failure: { errorCode: (view.failure as { errorCode: string }).errorCode } }),
+    }),
+  };
 }
 
 /**
@@ -2727,8 +2773,8 @@ export async function consultationConversation(
   options: {
     whole?: boolean;
     /** Who reads it: a personal agent's words show only to someone its run's audience held (ADR 0283 §13). */
-    viewerId?: string;
-  } = {},
+    viewerId: string;
+  },
 ): Promise<ConsultationConversation | null> {
   const askedHere = sql`exists (select 1 from ${agentRuns} r where r.id = ${agentConsultations.askerRunId}
     and r.org_id = ${orgId}::uuid and r.channel_id = ${channelId}::uuid)`;
@@ -2792,8 +2838,12 @@ export async function consultationConversation(
           .limit(WHOLE_LIMIT - 1)
       : [];
   const { list, hidden } = await exchangeMessages(db, orgId, channelId, [row, ...rest], options.viewerId);
+  const reads = await consultationReader(db, orgId, [row], options.viewerId);
   return {
-    consultation: consultationView(row, waitOf, hidden.has(row.id), run?.error ?? null),
+    consultation: reads.project(
+      row,
+      consultationView(row, waitOf, hidden.has(row.id) || !reads.answer(row), run?.error ?? null),
+    ),
     messages: await withMessageDetails(db, orgId, list),
     others,
   };
@@ -3486,9 +3536,21 @@ export const agentsDmsOf = (db: Executor, agentId: string, options: { tasks?: bo
  * DM turn. Whether words relay outside content was settled when they were written: on the row for the request
  * (`askerReadOutside`), on the reply or the report for the answer (`meta.readOutside`, as the executor posts it).
  */
-export async function handedFor(db: Executor, orgId: string, agentId: string, personId: string): Promise<HandedFor[]> {
+export async function handedFor(
+  db: Executor,
+  orgId: string,
+  agentId: string,
+  personId: string,
+  /** The run that reads them: a question a held run asked reaches it only as `admitHeld` lets it (ADR 0283 §13). */
+  readerRunId: string | null,
+): Promise<HandedFor[]> {
   const rows = await db
     .select({
+      id: agentConsultations.id,
+      askerRunId: agentConsultations.askerRunId,
+      // Read with the row: only a held asker's question needs `admitHeld` (no statement for the others).
+      askerHeld: sql<boolean | string>`exists (select 1 from ${agentRuns} hr where hr.id = ${agentConsultations.askerRunId}
+        and hr.personal_audience is not null)`,
       kind: agentConsultations.kind,
       status: agentConsultations.status,
       question: agentConsultations.question,
@@ -3530,6 +3592,19 @@ export async function handedFor(db: Executor, orgId: string, agentId: string, pe
     )
     .orderBy(desc(agentConsultations.createdAt))
     .limit(HANDED_REMEMBERED);
+  // Each question by the run that asked it (twelfth round): a held one's words only as `admitHeld` admits them.
+  const heldAsks = rows.filter((r) => r.askerHeld === true || r.askerHeld === "t");
+  const admittedAsks = heldAsks.length
+    ? await admitHeld(
+        db,
+        orgId,
+        readerRunId,
+        heldAsks.map((r) => ({ id: r.id, producerRunId: r.askerRunId })),
+      )
+    : new Set<string>();
+  const asked = new Set(
+    rows.filter((r) => !(r.askerHeld === true || r.askerHeld === "t") || admittedAsks.has(r.id)).map((r) => r.id),
+  );
   return rows.map((r) => {
     const { words, relayed, ...state } = r.work?.status ? handedWorkState(r.work, r.report) : noteState(r);
     const answerHidden = words !== null && (relayed || r.held === true);
@@ -3538,7 +3613,7 @@ export async function handedFor(db: Executor, orgId: string, agentId: string, pe
       ...state,
       answer: words && !answerHidden ? answerForPeople(words) : null,
       answerHidden,
-      question: r.askerReadOutside ? null : r.question,
+      question: r.askerReadOutside || !asked.has(r.id) ? null : r.question,
       askerHandle: r.askerHandle,
       createdAt: r.createdAt,
       ...(r.headsUp ? { headsUp: true as const } : {}),
