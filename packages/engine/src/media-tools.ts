@@ -20,7 +20,7 @@ import {
   type StickerMood,
 } from "./media";
 import { insertMessage, messageView } from "./messages";
-import { storedAudience } from "./personal-agents/reach";
+import { heldReached } from "./personal-agents/reach";
 import { replyThreadOf } from "./runs";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "./tools/types";
 
@@ -90,11 +90,12 @@ export function gifSearchOf(v: unknown): string {
 }
 
 /**
- * What goes to the GIF provider for `query`: the query itself, or for a held run (`agent_runs.personal_audience`) only
+ * What goes to the GIF provider for `query`: the query itself, or for a held run (`heldReached`) only
  * the fixed query it names; null: a held run's own words, which never leave.
  */
 export async function sendableGifQuery(ctx: Pick<ToolContext, "db" | "orgId" | "runId">, query: string) {
-  if (!ctx.runId || !(await storedAudience(ctx.db, ctx.orgId, ctx.runId))) return query;
+  // An unreached run may search as a workspace agent does (fifteenth round, R4): the rule keys on `heldReached`.
+  if (!ctx.runId || !(await heldReached(ctx.db, ctx.orgId, ctx.runId))) return query;
   return fixedGifQuery(query);
 }
 

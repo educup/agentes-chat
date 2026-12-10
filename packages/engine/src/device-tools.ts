@@ -38,6 +38,7 @@ import { fullMachinePath } from "./machine-access";
 import { type MachineCaller, MachineRequestError } from "./machine-hub";
 import { formatDuration } from "./machine-task-text";
 import { MachineDroppedError, MachineOfflineError, pausedMessage } from "./machines";
+import { hostLog } from "./personal-agents/computer";
 import { refuseHeldFileOnComputer } from "./personal-agents/files";
 import { heldReached } from "./personal-agents/reach";
 import { lineLocale } from "./requester";
@@ -117,7 +118,7 @@ type Reached = {
   host: DeviceComputer;
   target: DeviceTarget;
   requester: string | null;
-  scope: { id: string; handle: string; name?: string };
+  scope: { id: string; handle: string; name?: string; quiet?: boolean };
   /** Its own agent's code session (ADR 0215 §18), and whether it shows the phone or a person took it out. */
   session?: { id: string; shown: boolean; removed: boolean };
   /** A line the answer ends with: the phone joined the session, or why it doesn't show there. */
@@ -204,12 +205,20 @@ export function createDeviceToolSource(deps: DeviceToolDeps): ToolSource {
       );
     }
     const agent = await getAgentCached(ctx.db, ctx.orgId, ctx.agentId);
+    // A personal agent's run keeps what it chose (an app, a flow's name) out of the host's own log (ADR 0283, R1).
+    const log = await hostLog(ctx.db, ctx, host.id, status.protocol);
+    if (log.refusal) return refusal(log.refusal, "device.runner_outdated");
     return {
       phone,
       host,
       target,
       requester: check.requester,
-      scope: { id: ctx.agentId, handle: agent?.handle ?? "agent", ...(agent?.name ? { name: agent.name } : {}) },
+      scope: {
+        id: ctx.agentId,
+        handle: agent?.handle ?? "agent",
+        ...(agent?.name ? { name: agent.name } : {}),
+        ...(log.quiet ? { quiet: true } : {}),
+      },
       ...(sessionId && session
         ? {
             session: {

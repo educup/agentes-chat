@@ -972,3 +972,21 @@ export const deviceAccessRequests = pgTable(
     index().on(t.orgId, t.codeSessionId),
   ],
 );
+
+/**
+ * A computer a personal agent wrote its owner's private content on (ADR 0283, fifteenth round): one row per computer
+ * and owner, kept whatever the computer becomes after (the workspace's, re-paired, shared), so other agents stay out of
+ * it until a cleanup is verified. No foreign key to the computer: the record outlives it.
+ */
+export const machinePersonalWorkspaces = pgTable(
+  "machine_personal_workspaces",
+  {
+    orgId: uuid()
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    machineId: uuid().notNull(),
+    ownerUserId: text().notNull(),
+    firstAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.orgId, t.machineId, t.ownerUserId] })],
+);

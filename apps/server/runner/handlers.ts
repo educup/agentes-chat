@@ -1877,6 +1877,8 @@ function handleTask(
 /** One log line per request: the op and the path or the head of the command, never file contents. */
 export function describeRequest(req: MachineRequest): string {
   const who = req.agent ? `[${String(req.agent.handle ?? "")}] ` : "";
+  // A personal agent's run (`agent.quiet`, ADR 0283): the op alone, nothing the run chose.
+  if (req.agent?.quiet === true) return who + String((req as { op: unknown }).op);
   return who + describeOp(req);
 }
 

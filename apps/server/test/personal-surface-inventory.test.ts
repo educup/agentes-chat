@@ -403,7 +403,7 @@ const behaviors: Record<string, Behavior> = {
   },
   "stable-git-identity": {
     file: "packages/engine/test/git.test.ts",
-    title: "a personal Git identity owns only its stable namespace",
+    title: "a personal agent pushes nothing through the proxy, its own namespace included, and no ref of it is audited",
     covers: ({ surface, entry }) => surface === "route" && entry.startsWith("POST /api/git/"),
   },
   "directory-history": {

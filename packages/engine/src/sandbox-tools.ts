@@ -113,7 +113,7 @@ import {
 import { missionOfRun, type RunMission, runActsForMission } from "./mission-context";
 import { recordTaskFinished } from "./operator-events";
 import { enqueue } from "./outbox";
-import { computerWriteReaders } from "./personal-agents/computer";
+import { COMPUTER_HELD_REFUSAL, computerWriteReaders, markComputerRead } from "./personal-agents/computer";
 import { refuseHeldFileOnComputer } from "./personal-agents/files";
 import { askedInOwnWords } from "./requester";
 import { isRightHandId } from "./right-hand";
@@ -991,6 +991,8 @@ export function createSandboxToolSource(
       actor: { type: "agent", id: ctx.agentId },
       action: "machine.exec",
       target: { type: "machine", id: computer.machineId },
+      // Named at the top, so a held run's row keeps no command (`recordAudit`, ADR 0283 fifteenth round).
+      ...(ctx.runId ? { runId: ctx.runId } : {}),
       details: {
         command: maskSecrets(cutText(command, 200)),
         exitCode: r.exitCode,
@@ -1135,8 +1137,12 @@ export function createSandboxToolSource(
       async execute(input, ctx) {
         try {
           const others = devices ? await devicesForRequester(ctx, str(input.computer)) : null;
-          if (others?.only) return others.only;
           const target = await agentComputerInfo(deps, ctx.orgId, ctx.agentId, null, ctx);
+          // It marks a personal agent's run only for a computer or a device it actually tells of (ADR 0283, fifteenth
+          // round): with none, nothing was read.
+          if ((others?.only || others?.text || target.kind === "machine") && !(await markComputerRead(ctx)))
+            return { content: COMPUTER_HELD_REFUSAL, isError: true, data: { code: "personal_agent.computer_held" } };
+          if (others?.only) return others.only;
           const more = others?.text ? `\n\n${others.text}` : "";
           if (target.kind !== "none") {
             if (target.kind === "removed") return { content: `${computerSentence(target)}${more}`, isError: !more };
@@ -1281,6 +1287,9 @@ export function createSandboxToolSource(
     },
     {
       name: "review_media",
+      // A Drive file is copied to the computer to take it apart: a held run only to its owner's private computer
+      // (ADR 0283, fifteenth round). A file already on the computer stays there.
+      heldReaders: async (input, ctx) => (str(input.artifact_id) ? computerWriteReaders(input, ctx) : []),
       description: `Watch a video or listen to a recording, on your computer (\`path\`) or in the Drive (\`artifact_id\`): frames spread across all of it are shown to you in order with their times, and what is said comes as a transcript in timed stretches. Use it before judging, approving or describing any video or audio, instead of a few screenshots. For a closer look, call it again on a stretch (\`from_seconds\`, \`to_seconds\`) with more frames. Up to ${REVIEW_FRAMES_MAX} frames and ${REVIEW_AUDIO_SECONDS / 60} minutes of speech per call.`,
       scope: SANDBOX_FILES_SCOPE,
       readsOutside: true,

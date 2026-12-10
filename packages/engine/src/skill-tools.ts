@@ -1,6 +1,7 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { and, asc, eq, inArray, isNotNull, isNull, schema, sql } from "@agenteschat/db";
 import { recordAgentActions } from "./agent-actions";
+import { getAgentCached } from "./agents";
 import { sniffModelImage } from "./avatars";
 import { readsOrMayJoin } from "./channels";
 import { cardPlace } from "./consultations";
@@ -17,6 +18,7 @@ import { cutText, formatBytes } from "./format";
 import type { Judge } from "./judge";
 import { insertMessage, messageView } from "./messages";
 import { can, getMembership } from "./organizations";
+import { computerWriteReaders } from "./personal-agents/computer";
 import { personBehindCall } from "./requester";
 import { bodyCode } from "./run-tools";
 import { replyThreadOf } from "./runs";
@@ -369,12 +371,15 @@ export function createSkillToolSource(
             };
           }
           // Use keeps an agent-made skill from being archived for disuse (ADR 0120), and shows in Skills: how often
-          // and where it was used.
-          await ctx.db
-            .update(schema.skills)
-            .set({ useCount: sql`${schema.skills.useCount} + 1`, lastUsedAt: new Date() })
-            .where(eq(schema.skills.id, skill.id));
-          await recordSkillUse(ctx.db, ctx, skill.id);
+          // and where it was used. A personal agent's use stays out of those shared counters (ADR 0283, fifteenth
+          // round): when and where it works is its owner's.
+          if ((await getAgentCached(ctx.db, ctx.orgId, ctx.agentId))?.scope !== "personal") {
+            await ctx.db
+              .update(schema.skills)
+              .set({ useCount: sql`${schema.skills.useCount} + 1`, lastUsedAt: new Date() })
+              .where(eq(schema.skills.id, skill.id));
+            await recordSkillUse(ctx.db, ctx, skill.id);
+          }
           return {
             content: `Skill "${skill.name}" (v${skill.version}) loaded.\n\n${skill.body}\n\nFiles (read with read_skill_file):\n${list}`,
             data: { skill: { id: skill.id, name: skill.name, version: skill.version } },
@@ -386,6 +391,9 @@ export function createSkillToolSource(
     },
     {
       name: "read_skill_file",
+      // A file other than text or an image goes to the computer: on a computer brain's turn, a held run saves it only
+      // on its owner's private computer (ADR 0283, fifteenth round).
+      heldReaders: async (input, ctx) => (ctx.bridge ? computerWriteReaders(input, ctx) : []),
       description:
         "Read a file of one of your skills (references, templates, examples, images): text comes as text, an image as an image you see; other files are saved to .skills/{name}/ on your computer (in a code session, under .agentes/skills/ in its folder), when you have one. A path ending in / lists that folder.",
       scope: "skills:read",

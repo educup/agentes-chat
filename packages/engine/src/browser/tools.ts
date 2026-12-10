@@ -846,7 +846,8 @@ export function createBrowserToolSource(
    */
   async function linkFor(
     ctx: ToolContext,
-    opts: { own?: boolean } = {},
+    /** `reads` false: a request that reads nothing of the computer (a screen's layout), held to no owner. */
+    opts: { own?: boolean; reads?: boolean } = {},
   ): Promise<
     | {
         ok: true;
@@ -908,7 +909,7 @@ export function createBrowserToolSource(
     // The right hand's browser is the seat's its run works in, a person's own or the shared one (ADR 0175).
     let scope: AgentScope;
     try {
-      scope = await machineScope(caller, ctx, status.machineId);
+      scope = await machineScope(caller, ctx, status.machineId, opts.reads !== false);
     } catch (error) {
       if (error instanceof SandboxUnavailableError) return { ok: false, text: error.message };
       throw error;
@@ -2079,7 +2080,7 @@ export function createBrowserToolSource(
   const screens: ScreenRenderer = {
     async layout(ctx, request: PageLayoutRequest) {
       if (!hub || !(await mayBrowse(ctx))) return { layout: null };
-      const linked = await linkFor(ctx, { own: true });
+      const linked = await linkFor(ctx, { own: true, reads: false });
       if (!linked.ok) return { layout: null };
       const { status } = linked;
       if (!status.online || status.chromeMissing || status.protocol < BROWSER_LAYOUT_PROTOCOL) return { layout: null };
