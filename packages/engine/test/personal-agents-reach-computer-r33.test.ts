@@ -4,6 +4,7 @@ import { eq, schema, sql } from "@agenteschat/db";
 import { addChannelMember, createChannel, insertMessage, openPersonAgentDm, type ToolContext } from "../src";
 import { expireBrowserHandoffs } from "../src/browser/handoff";
 import { clearCaches } from "../src/cache";
+import { channelActivityForViewers } from "../src/personal-agents/activity";
 import { heldMetaOf } from "../src/personal-agents/held-text";
 import { absorb } from "../src/personal-agents/provenance";
 import { heldReached } from "../src/personal-agents/reach";
@@ -117,15 +118,19 @@ describe("thirty-third round: a held hand-over card outgrown by its conversation
       if (e.type === "browser.handoff.updated" && e.handoff?.id === card.id) told.push(event);
     });
     expect(await expireBrowserHandoffs({ db: fx().db, pubsub: fx().pubsub })).toBe(2);
-    // Its state isn't told live where someone it wasn't checked for now reads (events arrive a moment later).
+    // Thirty-fifth round (R16): told live, through the one projection, only to the readers it was checked for.
     await Bun.sleep(100);
-    expect(told).toEqual([]);
+    expect(told.length).toBeGreaterThan(0);
+    const project = await channelActivityForViewers(fx().db, fx().org.id, told[0] as never);
+    expect(project(carla.id)).toBeNull();
+    expect(project(fx().owner.id)).not.toBeNull();
     const rows = await fx().db.select().from(schema.browserHandoffs);
     expect(rows.map((r) => r.status)).toEqual(["expired", "expired"]);
     const held = await heldMetaOf(fx().db, fx().org.id, card.id);
     expect((held?.browserHandoff as { status?: string } | undefined)?.status).toBe("expired");
+    // Its row keeps the state alone (allowlisted, thirty-fifth round), never the words asked.
     const [row] = await fx().db.select().from(schema.messages).where(eq(schema.messages.id, card.id));
-    expect(JSON.stringify(row?.meta)).not.toContain("expired");
+    expect(JSON.stringify(row?.meta)).not.toContain("4210");
   });
 });
 

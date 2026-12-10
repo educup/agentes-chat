@@ -1266,9 +1266,10 @@ O contrato-4210.
     childNodes: [{ part: "2", type: "application/pdf", encoding: "7bit", size: 10 }],
   };
 
-  test("an answer shorter than the part's size is not taken as whole", async () => {
-    const short = serverOf(PDF, { "2": { bytes: Buffer.from("0123456789"), short: 3 } });
-    await expect(downloadCapped(short as never, 1, "2", 100)).rejects.toThrow("could not be read whole");
+  test("an answer that fills all that was asked is too large, never cut short (thirty-fifth round)", async () => {
+    // A 7bit part of 150 bytes its server says has 10: one byte past the limit is asked, and comes, so there is more.
+    const big = serverOf(PDF, { "2": Buffer.alloc(150, 65) });
+    await expect(downloadCapped(big as never, 1, "2", 100)).rejects.toThrow("Attachment is too large");
   });
 
   test("an answer from another offset is not taken as whole", async () => {
@@ -1290,5 +1291,50 @@ O contrato-4210.
   test("base64 with padding mid-stream decodes every group, or is refused", () => {
     expect(decodeTransfer(Buffer.from("QQ==\r\nQUJD"), "base64").toString()).toBe("AABC");
     expect(() => decodeTransfer(Buffer.from("QQ=QUJD"), "base64")).toThrow("could not be read whole");
+  });
+});
+
+describe("an attachment's download (thirty-fifth round)", () => {
+  /** A server with one part `2` (`node`), counting what it is asked; its BODYSTRUCTURE size as it claims it. */
+  const counted = (raw: Buffer, node: { type: string; encoding: string }, size: number) => {
+    const asked: number[] = [];
+    return {
+      asked,
+      client: {
+        fetchOne: async (
+          _range: string,
+          query: { bodyStructure?: boolean; bodyParts?: { key: string; start?: number; maxLength?: number }[] },
+        ) => {
+          if (query.bodyStructure)
+            return { uid: 1, bodyStructure: { type: "multipart/mixed", childNodes: [{ part: "2", size, ...node }] } };
+          const want = query.bodyParts?.[0];
+          asked.push(want?.maxLength ?? -1);
+          return { uid: 1, bodyParts: new Map([["2", raw.subarray(0, want?.maxLength ?? raw.length)]]) };
+        },
+      },
+    };
+  };
+
+  test("base64 decodes into a bounded output, refused as soon as it passes the limit (finding 7)", () => {
+    const huge = Buffer.from(Buffer.alloc(1_000_000, 1).toString("base64"), "latin1");
+    expect(() => decodeTransfer(huge, "base64", 100)).toThrow("Attachment is too large");
+    expect(decodeTransfer(Buffer.from("QUJD"), "base64", 3).toString()).toBe("ABC");
+  });
+
+  test("an identity encoding reads no more than the limit (finding 8)", async () => {
+    const s = counted(Buffer.alloc(50, 65), { type: "application/pdf", encoding: "7bit" }, 50);
+    expect((await downloadCapped(s.client as never, 1, "2", 100))?.data.byteLength).toBe(50);
+    expect(s.asked).toEqual([101]);
+    const big = counted(Buffer.alloc(150, 65), { type: "application/pdf", encoding: "binary" }, 150);
+    await expect(downloadCapped(big.client as never, 1, "2", 100)).rejects.toThrow("Attachment is too large");
+    expect(big.asked).toEqual([]);
+  });
+
+  test("a part whose server gives its size only roughly comes whole (finding 9)", async () => {
+    const bytes = Buffer.from("0123456789");
+    for (const size of [8, 12]) {
+      const s = counted(bytes, { type: "application/pdf", encoding: "7bit" }, size);
+      expect(Buffer.from((await downloadCapped(s.client as never, 1, "2", 100))?.data ?? []).equals(bytes)).toBe(true);
+    }
   });
 });
