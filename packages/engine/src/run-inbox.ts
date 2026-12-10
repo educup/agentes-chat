@@ -24,6 +24,7 @@ import { publishChannelEvent } from "./events";
 import { cutText } from "./format";
 import type { Message } from "./messages";
 import { admitHeld, WITHHELD_TEXT } from "./personal-agents/admit";
+import { audienceShared } from "./personal-agents/gate";
 import { personalMessageSql } from "./personal-agents/manage";
 import { absorbMessages } from "./personal-agents/provenance";
 import { stripSentinel } from "./reply-policy";
@@ -334,6 +335,8 @@ export async function handOnMessages(
  */
 async function takeToHandOn(db: Database, run: Pick<AgentRun, "id" | "orgId">, only?: string[]) {
   return db.transaction(async (tx) => {
+    // A consultation it lets go takes the audience lock (shared) as its row changes: before the run's row (R9).
+    await audienceShared(tx, run.orgId);
     const [row] = await tx
       .select({ pending: agentRuns.pendingMessageIds, after: agentRuns.afterMessageIds })
       .from(agentRuns)
