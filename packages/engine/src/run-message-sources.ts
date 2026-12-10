@@ -1,4 +1,16 @@
-import { and, type Database, type Executor, eq, inArray, isNull, or, type SQL, schema, sql } from "@agenteschat/db";
+import {
+  and,
+  type Database,
+  type Executor,
+  eq,
+  inArray,
+  isNull,
+  or,
+  rowsOf,
+  type SQL,
+  schema,
+  sql,
+} from "@agenteschat/db";
 import { UUID } from "./authority";
 import { enqueueBatch } from "./outbox";
 
@@ -34,25 +46,58 @@ async function overflowChannels(db: Executor, orgId: string, known: string[], id
     : channels;
 }
 
-/** Append only novel IDs, serializing the cap and concurrent writers on the run row. */
+/**
+ * Append only novel IDs, serializing the cap and concurrent writers on the run row. One statement locks the row and,
+ * while the run stays under the cap, appends what is new (the hot path of every run). A run reaching the cap continues
+ * from the row that statement read and locked.
+ */
 export async function recordRunMessageSources(db: Executor, run: RunRef, ids: readonly string[]) {
   if (!UUID.test(run.runId)) return;
   const incoming = [...new Set(ids.filter((id) => UUID.test(id)).map((id) => id.toLowerCase()))];
   if (!incoming.length) return;
   const key = and(eq(agentRuns.orgId, run.orgId), eq(agentRuns.id, run.runId));
   await db.transaction(async (tx) => {
-    const [row] = await tx
-      .select({
-        exact: agentRuns.contextMessageIds,
-        overflow: agentRuns.contextOverflowChannels,
-        channelId: agentRuns.channelId,
-        status: agentRuns.status,
-        redacted: agentRuns.contextRedactedAt,
-      })
-      .from(agentRuns)
-      .where(key)
-      .for("no key update");
-    if (!row?.exact || row.redacted || row.overflow?.length === 0) return;
+    const [row] = rowsOf<{
+      exact: string[] | null;
+      overflow: string[] | null;
+      channel_id: string;
+      status: string;
+      redacted: unknown;
+      appended: number;
+      updated_redacted: unknown;
+    }>(
+      await tx.execute(sql`
+        with cur as (
+          select context_message_ids as exact, context_overflow_channels as overflow, channel_id, status,
+            context_redacted_at as redacted
+          from ${agentRuns} where org_id = ${run.orgId}::uuid and id = ${run.runId}::uuid for no key update
+        ), novel as (
+          select coalesce(array(
+            select u.id from unnest(${`{${incoming.join(",")}}`}::uuid[]) with ordinality as u(id, n)
+            where cur.exact is null or not (u.id = any(cur.exact)) order by u.n
+          ), '{}'::uuid[]) as ids from cur
+        ), appended as (
+          update ${agentRuns} r set context_message_ids = r.context_message_ids || novel.ids
+          from cur, novel
+          where r.org_id = ${run.orgId}::uuid and r.id = ${run.runId}::uuid and cur.exact is not null
+            and cur.redacted is null and (cur.overflow is null or cardinality(cur.overflow) > 0)
+            and cardinality(novel.ids) > 0 and cardinality(cur.exact) + cardinality(novel.ids) <= ${MAX_MESSAGE_SOURCES}
+          returning r.context_redacted_at
+        )
+        select cur.exact, cur.overflow, cur.channel_id, cur.status, cur.redacted,
+          (select count(*) from appended)::int as appended,
+          (select context_redacted_at from appended) as updated_redacted
+        from cur`),
+    );
+    if (!row) return;
+    const terminal = TERMINAL.some((status) => status === row.status);
+    if (row.appended > 0) {
+      if (!terminal) return;
+      const redacted = !row.updated_redacted && row.overflow !== null ? await redactOverflowedRun(tx, run.runId) : null;
+      if (row.updated_redacted || redacted) await pruneRedactedRunMemory(tx, run.orgId, [run.runId]);
+      return;
+    }
+    if (!row.exact || row.redacted || row.overflow?.length === 0) return;
     const known = new Set(row.exact);
     const novel = incoming.filter((id) => !known.has(id));
     if (!novel.length) return;
@@ -63,7 +108,7 @@ export async function recordRunMessageSources(db: Executor, run: RunRef, ids: re
       ? await overflowChannels(
           tx,
           run.orgId,
-          row.overflow ?? [row.channelId],
+          row.overflow ?? [row.channel_id],
           row.overflow ? omitted : [...known, ...novel],
         )
       : row.overflow;
@@ -78,7 +123,7 @@ export async function recordRunMessageSources(db: Executor, run: RunRef, ids: re
       })
       .where(key)
       .returning({ redactedAt: agentRuns.contextRedactedAt });
-    if (TERMINAL.some((status) => status === row.status)) {
+    if (terminal) {
       const redacted = !updated?.redactedAt && overflow !== null ? await redactOverflowedRun(tx, run.runId) : null;
       if (updated?.redactedAt || redacted) await pruneRedactedRunMemory(tx, run.orgId, [run.runId]);
     }
