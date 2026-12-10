@@ -82,7 +82,6 @@ import { personCanPost } from "../src/routine-state";
 import { handOnMessages } from "../src/run-inbox";
 import { runErrorDetail } from "../src/runs";
 import { createSayNowToolSource } from "../src/say-now";
-import { standingJudge } from "../src/standing";
 import { assessThread } from "../src/thread-assess";
 import { wikiPageRunVisibleSql } from "../src/wiki-links";
 import { addMember, type Fixture, setup } from "./fixtures";
@@ -2258,7 +2257,6 @@ describe("round 9 and 10 (ADR 0283 §13): owner-only sinks", () => {
     f = await setup();
     const w = await world();
     const { createScheduleToolSource } = await import("../src/schedule-tools");
-    const { createApprovalRequestToolSource } = await import("../src/approval-requests");
     const { createWorkToolSource } = await import("../src/work-tools");
     const schedule = createScheduleToolSource({ pubsub: f.pubsub, context: f.context });
     // Even in its owner's own DM, for its owner.

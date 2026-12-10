@@ -3549,7 +3549,9 @@ export async function handedFor(
       id: agentConsultations.id,
       askerRunId: agentConsultations.askerRunId,
       // Read with the row: only a held asker's question needs `admitHeld` (no statement for the others).
-      askerHeld: sql<boolean | string>`exists (select 1 from ${agentRuns} hr where hr.id = ${agentConsultations.askerRunId}
+      askerHeld: sql<
+        boolean | string
+      >`exists (select 1 from ${agentRuns} hr where hr.id = ${agentConsultations.askerRunId}
         and hr.personal_audience is not null)`,
       kind: agentConsultations.kind,
       status: agentConsultations.status,
