@@ -6,7 +6,7 @@ import type { ChannelEvent } from "../events";
 import type { ReactionCount } from "../messages";
 import { getMessage, type Message, type MessageView, messageView } from "../messages";
 import { heldFileAudiences } from "./admit";
-import { heldMetaOf, heldWordsForPeople, runOfHeld } from "./held-text";
+import { heldMetaOf, heldWordsForPeople, openToChannel } from "./held-text";
 import { deliveredAudience } from "./reach";
 
 const { agents, agentRuns, channels, messages } = schema;
@@ -261,16 +261,6 @@ export async function channelActivityForViewers(db: Database, orgId: string, eve
   };
 }
 
-/** Whether run `runId` is a personal agent's that reached nothing private (`personal_reached` false); no run: false. */
-async function unreachedRun(db: Database, orgId: string, runId: string | null | undefined) {
-  if (!runId || !/^[0-9a-f-]{36}$/i.test(runId)) return false;
-  const [run] = await db
-    .select({ reached: agentRuns.personalReached })
-    .from(agentRuns)
-    .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.id, runId)));
-  return run?.reached === false;
-}
-
 async function projectActivity(db: Database, orgId: string, event: ChannelEvent) {
   const frame = recordOf(event);
   const nested = ["approval", "question", "secretRequest", "handoff", "task", "work"].map((k) => recordOf(frame[k]));
@@ -283,15 +273,18 @@ async function projectActivity(db: Database, orgId: string, event: ChannelEvent)
     const stored = event.message ?? (event.agentRunId ? await getMessage(db, orgId, event.messageId) : null);
     // An unreached run's message goes live to who reads the channel now, as a workspace agent's does (twenty-seventh
     // round, R4); its words, held out of band, are filled for them as for the people it was checked for.
-    const runOfMessage =
-      event.agentRunId ??
-      (stored
-        ? runOfHeld({
-            agentRunId: "agentRunId" in stored ? (stored.agentRunId as string | null) : null,
+    const open =
+      audience !== null &&
+      stored !== null &&
+      (
+        await openToChannel(db, orgId, [
+          {
+            id: event.messageId,
+            agentRunId: event.agentRunId ?? ("agentRunId" in stored ? (stored.agentRunId as string | null) : null),
             meta: (stored as { meta: Record<string, unknown> | null }).meta,
-          })
-        : null);
-    const open = audience !== null && (await unreachedRun(db, orgId, runOfMessage));
+          },
+        ])
+      ).has(event.messageId);
     const shown = stored && ("author" in stored ? stored : messageView(stored));
     if (!shown) return (viewerId: string) => (audience && !open && !audience.has(viewerId) ? null : event);
     // Its held words, for the people it was checked for: they read its conversation (`heldWordsForPeople`).
@@ -369,7 +362,7 @@ async function projectActivity(db: Database, orgId: string, event: ChannelEvent)
       // A message an unreached run wrote (twenty-fifth round, R4): it goes to who reads the channel now, as a workspace
       // agent's does, someone who joined since included. A reached run's, or one with no run, keeps the readers it was
       // stored for.
-      if (!(await unreachedRun(db, orgId, runOfHeld(message)))) cardAudience = message.audience;
+      if (!(await openToChannel(db, orgId, [message])).has(message.id)) cardAudience = message.audience;
     }
   }
   const owners = await personalAgentOwners(db, orgId, direct);

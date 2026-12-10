@@ -5706,4 +5706,29 @@ describe("round 35: the core (ADR 0283 §13)", () => {
     expect(of(one?.id)).toBe("canceled");
     expect(of(two?.id)).not.toBe("pending");
   });
+
+  test("a: an answer relayed for a workspace agent's run, held, is not a later joiner's in history nor live", async () => {
+    f = await setup();
+    const w = await world();
+    const asking = await runOf(f.agent.id, w.bruno.id, w.finance.id, "@dev pergunte ao dot");
+    const readers = await audienceOfAnchors(f.db, f.org.id, [w.finance.id]);
+    const reply = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.finance.id,
+      author: { type: "agent", agentId: f.agent.id, runId: null, hop: 1, stretchId: null, forRunId: asking.runId },
+      body: "O Dot respondeu: o segredo-350.",
+      audience: readers,
+      meta: { notice: { kind: "consult_reply", text: "o segredo-350", from: "@dot", refs: { runId: asking.runId } } },
+    });
+    await addChannelMember(f.db, w.bruno.id, f.org.id, w.finance.id, { userId: w.dora.id });
+    expect(JSON.stringify(await listMessages(f.db, w.dora.id, f.org.id, w.finance.id))).not.toContain("segredo-350");
+    expect(JSON.stringify(await listMessages(f.db, w.carla.id, f.org.id, w.finance.id))).toContain("segredo-350");
+    const live = await channelActivityForViewers(f.db, f.org.id, {
+      type: "message.created",
+      channelId: w.finance.id,
+      messageId: reply.id,
+      agentRunId: null,
+    });
+    expect(live(w.dora.id)).toBeNull();
+  });
 });

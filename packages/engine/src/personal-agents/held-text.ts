@@ -49,15 +49,51 @@ async function fill<T extends Fillable>(db: Executor, orgId: string, rows: T[], 
  * frame).
  */
 /**
- * The run a message is its words of: the one that wrote it, else the one the server wrote it for (`forRunId`), named in
- * the allowlisted part of its meta (a notice's `refs.runId`, a `say_now` line's `sayNow.runId`: thirty-third round).
+ * The run whose own words a message is (thirty-fifth round, R17): the one that wrote it, a `say_now` line's run, or the
+ * run that set a follow-up line. A notice written for a run (an answer relayed to it, a result) is other words held for
+ * it, never its own: null.
  */
 export function runOfHeld(m: { agentRunId?: string | null; meta: Record<string, unknown> | null }): string | null {
   if (m.agentRunId) return m.agentRunId;
-  const notice = m.meta?.notice as { refs?: { runId?: unknown } } | undefined;
+  const notice = m.meta?.notice as { kind?: unknown; refs?: { runId?: unknown; wake?: unknown } } | undefined;
   const said = m.meta?.sayNow as { runId?: unknown } | undefined;
-  const id = typeof notice?.refs?.runId === "string" ? notice.refs.runId : said?.runId;
+  const id =
+    said?.runId ?? (notice?.kind === "follow_up" && !notice.refs?.wake ? notice.refs?.runId : undefined) ?? null;
   return typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id) ? id : null;
+}
+
+/**
+ * Of these held messages, those a person who reads their conversation now reads as a workspace agent's (R4): a
+ * personal agent's run's own words (`runOfHeld`) while that run keeps an audience and reached nothing, and the message
+ * itself carries no reach (`run_provenance_of`: words it relays from elsewhere). Every other held message is for
+ * who it was checked for alone (thirty-fifth round, R17; phase 4's carried-reach check adopted).
+ */
+export async function openToChannel(
+  db: Executor,
+  orgId: string,
+  rows: readonly { id: string; agentRunId?: string | null; meta: Record<string, unknown> | null }[],
+): Promise<Set<string>> {
+  const byRun = rows.flatMap((m) => {
+    const run = runOfHeld(m);
+    return run ? [{ id: m.id, run }] : [];
+  });
+  if (byRun.length === 0) return new Set();
+  const runs = [...new Set(byRun.map((x) => x.run))];
+  const unreached = new Set(
+    rowsOf<{ id: string }>(
+      await db.execute(sql`select r.id from agent_runs r where r.org_id = ${orgId}::uuid
+        and r.id = any(${`{${runs.join(",")}}`}::uuid[]) and r.personal_audience is not null and not r.personal_reached`),
+    ).map((r) => r.id),
+  );
+  const candidates = byRun.filter((x) => unreached.has(x.run)).map((x) => x.id);
+  if (candidates.length === 0) return new Set();
+  const carries = new Set(
+    rowsOf<{ id: string }>(
+      await db.execute(sql`select m.id from messages m where m.org_id = ${orgId}::uuid
+        and m.id = any(${`{${candidates.join(",")}}`}::uuid[]) and (run_provenance_of(m)->>'reached')::boolean is true`),
+    ).map((r) => r.id),
+  );
+  return new Set(candidates.filter((id) => !carries.has(id)));
 }
 
 export async function heldWordsForPeople<T extends Fillable>(
@@ -74,16 +110,12 @@ export async function heldWordsForPeople<T extends Fillable>(
       rows,
       held.map((m) => m.id),
     );
-  const runs = [...new Set(held.flatMap((m) => (runOfHeld(m) ? [runOfHeld(m) as string] : [])))];
-  const unreached = new Set(
-    runs.length
-      ? rowsOf<{ id: string }>(
-          await db.execute(sql`select r.id from agent_runs r where r.org_id = ${orgId}::uuid
-            and r.id = any(${`{${runs.join(",")}}`}::uuid[]) and not r.personal_reached`),
-        ).map((r) => r.id)
-      : [],
+  const open = await openToChannel(
+    db,
+    orgId,
+    held.filter((m) => !m.audience?.includes(viewerId)),
   );
-  const theirs = (m: T) => !m.audience || m.audience.includes(viewerId) || unreached.has(runOfHeld(m) ?? "");
+  const theirs = (m: T) => !m.audience || m.audience.includes(viewerId) || open.has(m.id);
   const shown = rows.filter(theirs);
   return fill(
     db,
