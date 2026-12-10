@@ -59,6 +59,7 @@ import { notify, resolveNotifications } from "../notifications";
 import { can, type Membership, requirePermission } from "../organizations";
 import { enqueue } from "../outbox";
 import { maySql } from "../permissions";
+import { heldItemSql } from "../personal-agents/admit";
 import { isRightHand } from "../right-hand";
 import { deliverNoticeToRun } from "../run-resume";
 import { userVisibleChannels } from "../search";
@@ -92,7 +93,6 @@ import {
 
 const {
   agentRuns,
-  channels,
   contextProposals,
   contextItems,
   agents,
@@ -271,6 +271,25 @@ export function withLearnedBullet(text: string, bullet: string, heading = true) 
   return base.includes(LEARNED) ? `${base}\n${line}` : `${base}${base ? "\n\n" : ""}${LEARNED}\n${line}`;
 }
 
+/** A channel every member reads: a public one without audience roles (`run_reach`'s rule). */
+const everyonesChannelSql = (c: string) =>
+  sql.raw(`(${c}.kind = 'channel' and ${c}.visibility = 'public' and cardinality(${c}.audience_role_ids) = 0)`);
+
+/**
+ * Whether every source of `item` is the whole workspace's (ADR 0283 §13, sixteenth round): not made of held words, and
+ * every channel it names or its source messages were written in is one every member reads. One statement.
+ */
+async function everyoneReadsItem(db: Database, item: ContextItem) {
+  const [row] = rowsOf<{ ok: boolean | string }>(
+    await db.execute(sql`select not ${heldItemSql("ci")}
+        and not exists (select 1 from channels c where c.id = any(ci.channel_ids) and not ${everyonesChannelSql("c")})
+        and not exists (select 1 from messages m join channels mc on mc.id = m.channel_id
+          where m.org_id = ci.org_id and m.id = any(ci.source_ids) and not ${everyonesChannelSql("mc")}) as ok
+      from context_items ci where ci.id = ${item.id}::uuid and ci.org_id = ${item.orgId}::uuid`),
+  );
+  return row?.ok === true || row?.ok === "t";
+}
+
 /**
  * Turns a strong item into a proposal: the agent's lesson → its instructions;
  * a shared lesson or org-wide fact → the org context. Never applied here.
@@ -284,14 +303,10 @@ export async function proposeFromItem(
   const { db } = deps;
   // What came from a DM stays there: a proposal shows it to who decides, and once accepted every run reads it.
   if (item.scopeType === "person") return null;
-  if (item.channelIds.length > 0) {
-    const [dm] = await db
-      .select({ id: channels.id })
-      .from(channels)
-      .where(and(inArray(channels.id, item.channelIds), eq(channels.kind, "dm")))
-      .limit(1);
-    if (dm) return null;
-  }
+  // Its readers would be everyone (ADR 0283 §13, sixteenth round, R2): who reviews a proposal, and once accepted every
+  // run of the agent or of the workspace, whatever conversation it answers. So only an item whose every source is the
+  // workspace's: no held words, no channel and no source message in a conversation not every member reads.
+  if (!(await everyoneReadsItem(db, item))) return null;
   let target: Proposal["target"];
   let current: string;
   let agentId: string | null = null;

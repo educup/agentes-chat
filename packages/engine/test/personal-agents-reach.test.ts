@@ -4223,4 +4223,38 @@ describe("round 16: the core (ADR 0283 §13)", () => {
       .where(eq(schema.liveDocs.artifactId, other.id));
     expect(await docsOf(other.id)).toEqual([]);
   });
+  test("a quoted passage is placed by its own source: a message or a file elsewhere reaches, one from here doesn't", async () => {
+    f = await setup();
+    const { w, ctx } = await dotIn("dm");
+    const quoting = (quotes: unknown[]) =>
+      insertMessage(f.db, {
+        orgId: f.org.id,
+        channelId: w.withDot.id,
+        author: { type: "person", userId: w.bruno.id },
+        body: "veja isto",
+        meta: { quotes: quotes as never },
+      });
+    const here = await say(w.bruno.id, w.withDot.id, "o que eu disse antes");
+    await readAsRun(f.db, f.org.id, ctx.runId, [
+      await quoting([{ text: "o que eu disse", source: { messageId: here.id } }]),
+    ]);
+    expect(await reachedOf(ctx.runId)).toBe(false);
+    const there = await say(w.carla.id, w.finance.id, "o orçamento é segredo-207");
+    await readAsRun(f.db, f.org.id, ctx.runId, [
+      await quoting([{ text: "segredo-207", source: { messageId: there.id } }]),
+    ]);
+    expect(await reachedOf(ctx.runId)).toBe(true);
+    // A file in a private conversation elsewhere, in a new run.
+    const next = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "@dot e o arquivo?");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: next.runId, agentId: w.dot.id });
+    const file = await createArtifact(f.artifactDeps, { type: "person", userId: w.bruno.id }, f.org.id, {
+      title: "Planilha",
+      channelId: w.finance.id,
+      content: { kind: "document", markdown: "# segredo-208" },
+    });
+    await readAsRun(f.db, f.org.id, next.runId, [
+      await quoting([{ text: "segredo-208", source: { artifactId: file.id } }]),
+    ]);
+    expect(await reachedOf(next.runId)).toBe(true);
+  });
 });

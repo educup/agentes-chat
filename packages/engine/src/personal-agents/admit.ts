@@ -436,6 +436,7 @@ const carriesElsewhere = (m: { meta: Record<string, unknown> | null | undefined;
     "consultation" in meta ||
     "origins" in meta ||
     "replyTo" in meta ||
+    "quotes" in meta ||
     Boolean(refs && "consultationId" in refs) ||
     // A forward from a chat outside our apps; a reply the web informed is placed like any other (sixteenth round).
     (meta.readOutside === true && (m.origin === undefined || m.origin === "surface"))

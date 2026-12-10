@@ -32,7 +32,9 @@ import {
   importPickedSkills,
   importSkillFromUrl,
   importSkillsFromFile,
+  markSkillsRead,
   notKeptReason,
+  ownerSkillsFit,
   parseGithubUrl,
   SKILL_LIMITS,
   SKILLS_PER_ARCHIVE,
@@ -119,7 +121,10 @@ async function skillToRead(ctx: ToolContext, name: string) {
   const mine = await agentSkillByName(ctx.db, ctx.orgId, ctx.agentId, name, ctx.runId);
   if (mine) return { skill: mine, managed: false };
   const person = await personBehindCall(ctx);
-  const skill = person ? await skillPersonMayChange(ctx.db, ctx.orgId, name, person) : null;
+  const found = person ? await skillPersonMayChange(ctx.db, ctx.orgId, name, person) : null;
+  // Their own skill read to manage it: as one in use, only where the run answers them alone (sixteenth round, R1).
+  const [skill] = found ? await ownerSkillsFit(ctx.db, ctx.orgId, ctx.runId || null, [found]) : [];
+  if (skill) await markSkillsRead(ctx.db, ctx.orgId, ctx.runId || null, [skill]);
   return skill ? { skill, managed: true } : null;
 }
 

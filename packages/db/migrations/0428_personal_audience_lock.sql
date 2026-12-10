@@ -569,9 +569,11 @@ BEGIN
       SELECT (p->>'c')::uuid AS channel_id, nullif(p->>'t', '')::uuid AS thread_id, NULL::uuid AS id
         FROM jsonb_array_elements(coalesce(p_places, '[]'::jsonb)) p
       UNION ALL SELECT msg.channel_id, coalesce(msg.thread_id, CASE WHEN agents_dm AND msg.channel_id = r.channel_id THEN msg.id END), msg.id FROM msg
-      -- A message it quotes (a reply to one): placed by its own row.
+      -- A message it quotes (a reply to one, or a quoted passage's source): placed by its own row.
       UNION ALL SELECT qm.channel_id, coalesce(qm.thread_id, CASE WHEN agents_dm AND qm.channel_id = r.channel_id THEN qm.id END), qm.id
-        FROM msg JOIN messages qm ON qm.org_id = r.org_id AND qm.id::text = msg.meta->'replyTo'->>'messageId'
+        FROM msg JOIN messages qm ON qm.org_id = r.org_id AND (qm.id::text = msg.meta->'replyTo'->>'messageId'
+          OR qm.id::text IN (SELECT q->'source'->>'messageId' FROM jsonb_array_elements(
+            CASE WHEN jsonb_typeof(msg.meta->'quotes') = 'array' THEN msg.meta->'quotes' ELSE '[]'::jsonb END) q))
       -- A run asked at a channel's top level answers there (its thread root is its trigger): that top level.
       UNION ALL SELECT runs.channel_id, CASE WHEN NOT agents_dm AND runs.thread_root_id = runs.trigger_message_id
           THEN NULL ELSE runs.thread_root_id END, runs.id FROM runs
@@ -605,7 +607,14 @@ BEGIN
         OR msg.meta ? 'origins' OR (coalesce(msg.meta->>'readOutside', '') = 'true' AND msg.origin = 'surface')
         -- A quote of a message that is gone.
         OR (msg.meta->'replyTo'->>'messageId' IS NOT NULL AND NOT EXISTS (SELECT 1 FROM messages qm
-          WHERE qm.org_id = r.org_id AND qm.id::text = msg.meta->'replyTo'->>'messageId')))
+          WHERE qm.org_id = r.org_id AND qm.id::text = msg.meta->'replyTo'->>'messageId'))
+        -- A quoted passage whose source message or file is gone (sixteenth round).
+        OR EXISTS (SELECT 1 FROM jsonb_array_elements(
+            CASE WHEN jsonb_typeof(msg.meta->'quotes') = 'array' THEN msg.meta->'quotes' ELSE '[]'::jsonb END) q
+          WHERE (q->'source'->>'messageId' IS NOT NULL AND NOT EXISTS (SELECT 1 FROM messages qm
+              WHERE qm.org_id = r.org_id AND qm.id::text = q->'source'->>'messageId'))
+            OR (q->'source'->>'artifactId' IS NOT NULL AND NOT EXISTS (SELECT 1 FROM artifacts qf
+              WHERE qf.org_id = r.org_id AND qf.id::text = q->'source'->>'artifactId'))))
       -- A run that reached something: its words carry it.
       OR EXISTS (SELECT 1 FROM runs WHERE runs.personal_reached)
       OR EXISTS (SELECT 1 FROM consult q JOIN agent_runs cr ON cr.id IN (q.asker_run_id, q.target_run_id)
@@ -632,7 +641,11 @@ BEGIN
             false)))
       -- A file: everyone's, its conversation's, or private (a standalone Drive file included); a reached run's.
       OR EXISTS (SELECT 1 FROM artifacts f LEFT JOIN channels c ON c.id = f.channel_id
-        WHERE f.org_id = r.org_id AND f.id = ANY(refs) AND (
+        WHERE f.org_id = r.org_id AND (f.id = ANY(refs)
+          -- A file a quoted passage came from (sixteenth round).
+          OR f.id::text IN (SELECT q->'source'->>'artifactId' FROM msg, jsonb_array_elements(
+            CASE WHEN jsonb_typeof(msg.meta->'quotes') = 'array' THEN msg.meta->'quotes' ELSE '[]'::jsonb END) q))
+          AND (
           NOT (f.share = 'everyone' OR coalesce(f.channel_id = r.channel_id AND NOT agents_dm, false)
             OR coalesce(c.kind = 'channel' AND c.visibility = 'public' AND cardinality(c.audience_role_ids) = 0, false))
           OR EXISTS (SELECT 1 FROM artifact_versions v JOIN agent_runs vr ON vr.id = v.run_id

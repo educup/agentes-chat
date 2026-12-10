@@ -5,12 +5,17 @@ import { eq, schema } from "@agenteschat/db";
 import {
   ALL_TOOLS,
   BOUNDED_TOOL_REFUSAL,
+  BROWSER_SCOPE,
   boundedPolicyOf,
   CONNECTOR_ALL,
   classifiedName,
+  createBrowserHandoffToolSource,
   createMissionBridgeToolSource,
   createToolGateway,
+  DESKTOP_SCOPE,
   directoryRole,
+  type MachineCaller,
+  type MachineStatus,
   type McpConnect,
   SOURCE_POLICY,
   TOOL_POLICY,
@@ -228,5 +233,64 @@ describe("a held run's tools, from the server's real sources (ADR 0283 §13)", (
       ...Object.values(SOURCE_POLICY).flatMap((byName) => Object.keys(byName)),
     ];
     expect(registered.filter((name) => !names.has(name) && !text.includes(`"${name}"`))).toEqual([]);
+  }, 60_000);
+
+  test("a live placement lists the hand-over tools: browser_ask_person and desktop_ask_person are audience-aware, naming their readers", async () => {
+    const { contexts } = await serverWithEverything();
+    const ctx = contexts[0];
+    if (!ctx) throw new Error("no context");
+    // A computer whose browser and desktop are ready, the agent's own (no runner socket here: its status stands in).
+    const [machine] = await t.db
+      .insert(schema.machines)
+      .values({
+        orgId: ctx.orgId,
+        name: "MacBook",
+        pairedByUserId: (await t.db.select().from(schema.users))[0]?.id as string,
+        protocol: 999,
+        online: true,
+        lastSeenAt: new Date(),
+        access: { folders: [], tools: { claude: true, codex: true, commands: true, browser: true, desktop: true } },
+      })
+      .returning();
+    if (!machine) throw new Error("no machine");
+    await t.db.update(schema.agents).set({ machineId: machine.id }).where(eq(schema.agents.id, ctx.agentId));
+    await t.db
+      .insert(schema.agentScopes)
+      .values([
+        { orgId: ctx.orgId, agentId: ctx.agentId, scope: BROWSER_SCOPE },
+        { orgId: ctx.orgId, agentId: ctx.agentId, scope: DESKTOP_SCOPE },
+      ])
+      .onConflictDoNothing();
+    const hub: MachineCaller = {
+      async status(id) {
+        if (id !== machine.id) return null;
+        return {
+          id,
+          orgId: ctx.orgId,
+          name: "MacBook",
+          online: true,
+          execAllowed: true,
+          os: "darwin",
+          protocol: 999,
+          executors: { browser: { available: true, version: "0.39.1" }, desktop: { available: true } },
+          paused: null,
+          access: { folders: [], tools: { claude: true, codex: true, commands: true, browser: true, desktop: true } },
+        } as MachineStatus;
+      },
+      async call() {
+        throw new Error("no runner here");
+      },
+    };
+    const listed = (
+      await createToolGateway({ sources: [createBrowserHandoffToolSource({ machines: { hub } })] }).list(ctx)
+    ).filter((tool) => tool.name.endsWith("_ask_person"));
+    expect(listed.map((tool) => tool.name).sort()).toEqual(["browser_ask_person", "desktop_ask_person"]);
+    for (const tool of listed)
+      expect([tool.name, classifiedName(tool.name), boundedPolicyOf(tool, {}), typeof tool.heldReaders]).toEqual([
+        tool.name,
+        true,
+        "audience-aware",
+        "function",
+      ]);
   }, 60_000);
 });
