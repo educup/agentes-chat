@@ -24,7 +24,7 @@ import { MAX_MESSAGE_LENGTH, type MessageView, postPersonMessage } from "./messa
 import type { Notice } from "./notices";
 import { can } from "./organizations";
 import { enqueue } from "./outbox";
-import { deliverNoticeToRun } from "./run-resume";
+import { deliverNoticeIfHeard, deliverNoticeToRun } from "./run-resume";
 import { replyThreadOf } from "./runs";
 import type { Talker } from "./talker";
 import { confidentialRefusal } from "./tools/confidential-lock";
@@ -258,8 +258,8 @@ export async function closePoll(deps: ArtifactDeps, orgId: string, artifactId: s
     text: await resultText(deps.db, a.content, poll),
     refs: { artifactId, runId: run.id },
   };
-  const delivered = await deps.db.transaction((tx) => deliverNoticeToRun(tx, run, notice));
-  await publishDelivery(deps.pubsub, delivered).catch(() => {});
+  const delivered = await deps.db.transaction((tx) => deliverNoticeIfHeard(tx, run, notice));
+  if (delivered) await publishDelivery(deps.pubsub, delivered).catch(() => {});
   return poll;
 }
 

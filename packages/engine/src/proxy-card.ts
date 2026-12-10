@@ -9,7 +9,7 @@ import { publishMessageCreated } from "./events";
 import { insertMessage, messageView } from "./messages";
 import type { Notice } from "./notices";
 import { personBehindCall } from "./requester";
-import { deliverNoticeToRun } from "./run-resume";
+import { deliverNoticeIfHeard, deliverNoticeToRun } from "./run-resume";
 import { bodyCode } from "./run-tools";
 import { enqueueIndex } from "./search";
 import type { ToolContext, ToolDefinition, ToolOutput } from "./tools/types";
@@ -274,8 +274,8 @@ export async function saveProxyFromCard(deps: AgentProxyDeps, actorId: string, o
       } Go on with what the person asked.`,
       refs: { messageId: cardMessage.id, runId: run.id },
     };
-    const delivered = await deps.db.transaction((tx) => deliverNoticeToRun(tx, run, notice));
-    await publishDelivery(deps.pubsub, delivered).catch(() => {});
+    const delivered = await deps.db.transaction((tx) => deliverNoticeIfHeard(tx, run, notice));
+    if (delivered) await publishDelivery(deps.pubsub, delivered).catch(() => {});
   }
   return { proxy: view, test: tested };
 }

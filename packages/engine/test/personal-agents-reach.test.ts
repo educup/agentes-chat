@@ -5614,7 +5614,7 @@ describe("round 33: the core (ADR 0283 §13)", () => {
     // What it is about stays out of band, whole.
     const { heldWordsForRun } = await import("../src/personal-agents/held-text");
     const [full] = await heldWordsForRun(f.db, f.org.id, [after as never], [line?.id ?? ""]);
-    expect(JSON.stringify((full as { meta: unknown }).meta)).toContain("ver o deploy-330");
+    expect(JSON.stringify((full as unknown as { meta: unknown }).meta)).toContain("ver o deploy-330");
   });
 
   test("a: a personal run's follow-up can be canceled, and its owner's lists show what it was about", async () => {
@@ -5653,5 +5653,19 @@ describe("round 33: the core (ADR 0283 §13)", () => {
     // Said once: a second line is the first one again (its pacing reads the line back).
     const again = await use([createSayNowToolSource({})], run, "say_now", { text: "Outra coisa." });
     expect(again.content).toContain("linha-332");
+  });
+
+  test("g: a person's decision stands when the run its notice is for widened since: the notice is skipped", async () => {
+    f = await setup();
+    const w = await world();
+    const run = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot proponha");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: run.runId, agentId: w.dot.id });
+    await addChannelMember(f.db, w.bruno.id, f.org.id, w.finance.id, { userId: w.dora.id });
+    const row = (await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, run.runId)))[0];
+    if (!row) throw new Error("no run");
+    const { deliverNoticeIfHeard, deliverNoticeToRun } = await import("../src/run-resume");
+    const notice = { kind: "proposal_result" as const, text: "Aceito.", refs: { runId: run.runId } };
+    await expect(f.db.transaction((tx) => deliverNoticeToRun(tx, row, notice))).rejects.toThrow();
+    expect(await f.db.transaction((tx) => deliverNoticeIfHeard(tx, row, notice))).toBeNull();
   });
 });

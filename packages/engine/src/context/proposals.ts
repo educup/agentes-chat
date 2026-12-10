@@ -61,7 +61,7 @@ import { enqueue } from "../outbox";
 import { maySql } from "../permissions";
 import { sealedItemSql } from "../personal-agents/reach";
 import { isRightHand } from "../right-hand";
-import { deliverNoticeToRun } from "../run-resume";
+import { deliverNoticeIfHeard, deliverNoticeToRun } from "../run-resume";
 import { userVisibleChannels } from "../search";
 import {
   applySettings,
@@ -1609,7 +1609,7 @@ async function tellProposer(deps: { db: Database; pubsub?: PubSub }, p: Proposal
       )
       .limit(1);
     if (sent) return null;
-    return deliverNoticeToRun(tx, run, {
+    return deliverNoticeIfHeard(tx, run, {
       kind: "proposal_result",
       from: "Your proposed change",
       text: await cardResult(tx, run.agentId, rows, via),

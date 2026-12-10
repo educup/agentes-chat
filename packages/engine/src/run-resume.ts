@@ -213,6 +213,27 @@ export async function noticeDestination(
  * never read by the run itself, even while it is active (a routine's hand-offs, which come back where it reports). In the caller's
  * transaction; publish with `publishDelivery` after the commit.
  */
+/**
+ * `deliverNoticeToRun` for what a person decided (a card's result, a wait's end): when the gate refuses it because the
+ * run's audience grew since it read (`personal_agent.audience_changed`, ADR 0283 §5), the person's decision still
+ * stands and the notice is not delivered (thirty-third round): null. The gate refuses before writing, so the
+ * transaction goes on.
+ */
+export async function deliverNoticeIfHeard(
+  tx: Executor,
+  run: Parameters<typeof deliverNoticeToRun>[1],
+  notice: Notice,
+  options: Parameters<typeof deliverNoticeToRun>[3] = {},
+): Promise<{ message: Message; runs: AgentRun[] } | null> {
+  const { PersonalAudienceChangedError } = await import("./personal-agents/posting");
+  try {
+    return await deliverNoticeToRun(tx, run, notice, options);
+  } catch (error) {
+    if (error instanceof PersonalAudienceChangedError) return null;
+    throw error;
+  }
+}
+
 export async function deliverNoticeToRun(
   tx: Executor,
   run: Pick<

@@ -53,7 +53,7 @@ import { firstIn, productEvent } from "./product-events";
 import { personBehindCall } from "./requester";
 import { RIGHT_HAND } from "./right-hand";
 import { createRoutine, deleteRoutine } from "./routines";
-import { deliverNoticeToRun } from "./run-resume";
+import { deliverNoticeIfHeard, deliverNoticeToRun } from "./run-resume";
 import { bodyCode } from "./run-tools";
 import { SKILL_NAME } from "./skills";
 import { billingHold } from "./standing";
@@ -473,8 +473,8 @@ async function tellProposer(deps: { db: Database; pubsub?: PubSub }, message: Me
     text,
     refs: { messageId: message.id, runId: run.id },
   };
-  const delivered = await deps.db.transaction((tx) => deliverNoticeToRun(tx, run, notice));
-  await publishDelivery(deps.pubsub, delivered).catch(() => {});
+  const delivered = await deps.db.transaction((tx) => deliverNoticeIfHeard(tx, run, notice));
+  if (delivered) await publishDelivery(deps.pubsub, delivered).catch(() => {});
 }
 
 export interface TeamDeps {

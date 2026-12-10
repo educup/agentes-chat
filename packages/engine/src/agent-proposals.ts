@@ -44,7 +44,7 @@ import { maySql, type RolePermission } from "./permissions";
 import { type RoutineAccess, type RoutineReport, routineAccessOf, routineReportOf } from "./routine-brief";
 import { checkFrequency, createRoutine, routineTimezone } from "./routines";
 import type { ScheduleRule } from "./rrule";
-import { deliverNoticeToRun } from "./run-resume";
+import { deliverNoticeIfHeard, deliverNoticeToRun } from "./run-resume";
 import { parseSchedule } from "./schedule";
 import { SETUP_HELLO_MAX } from "./setup-checklist";
 import { isPersonalWorkspace } from "./workspace-mode";
@@ -809,8 +809,8 @@ async function settle(
     // `runId`: the run that proposed it, so what comes next is that run's work, for whoever is behind it.
     refs: { messageId: message.id, runId: run.id, ...(agent ? { agentId: agent.id } : {}) },
   };
-  const delivered = await deps.db.transaction((tx) => deliverNoticeToRun(tx, run, notice));
-  await publishDelivery(deps.pubsub, delivered).catch(() => {});
+  const delivered = await deps.db.transaction((tx) => deliverNoticeIfHeard(tx, run, notice));
+  if (delivered) await publishDelivery(deps.pubsub, delivered).catch(() => {});
 }
 
 /**
