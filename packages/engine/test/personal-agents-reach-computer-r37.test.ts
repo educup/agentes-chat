@@ -171,3 +171,59 @@ describe("thirty-seventh round: a forward to someone the agent may not email (M5
     expect(await heldReached(fx().db, fx().org.id, ctx.runId)).toBeNull();
   });
 });
+
+describe("thirty-ninth round: what moves to the owner's DM carries its producer's reach (files M1)", () => {
+  /** The agent's next run in its owner's DM, its audience taken: what it reads there. */
+  async function dmRun() {
+    const dm = await openPersonAgentDm(fx().db, fx().org.id, fx().owner.id, fx().agent.id);
+    const ctx = await runIn(dm.id);
+    const { ensurePersonalAudience } = await import("../src/personal-agents/reach");
+    await ensurePersonalAudience(fx().db, { orgId: fx().org.id, id: ctx.runId, agentId: fx().agent.id });
+    return { dm, ctx };
+  }
+  const readAsRun = async (...args: Parameters<typeof import("../src/personal-agents/admit").readAsRun>) =>
+    (await import("../src/personal-agents/admit")).readAsRun(...args);
+
+  test("a poll's result moved there: the run that reads it reached what the poll's run reached", async () => {
+    const { notes, pollId } = await heldPoll();
+    const carla = await addMember(fx().db, fx().org.id, "member", "carla");
+    await addChannelMember(fx().db, fx().owner.id, fx().org.id, notes.id, { userId: carla.id });
+    await closePoll(fx().artifactDeps, fx().org.id, pollId);
+    const { dm, ctx } = await dmRun();
+    const moved = (await fx().db.select().from(schema.messages).where(eq(schema.messages.channelId, dm.id))).filter(
+      (row) => row.audience !== null && row.authorType === "agent",
+    );
+    expect(moved.length).toBeGreaterThan(0);
+    expect(await heldReached(fx().db, fx().org.id, ctx.runId)).toBeNull();
+    await readAsRun(fx().db, fx().org.id, ctx.runId, moved);
+    expect(await heldReached(fx().db, fx().org.id, ctx.runId)).not.toBeNull();
+  });
+
+  test("an answer to a reached run's card moved there: the run that reads it reached what the card's run reached", async () => {
+    await personal();
+    const notes = await createChannel(fx().db, fx().owner.id, fx().org.id, { name: "notas", visibility: "private" });
+    const card = await runIn(notes.id);
+    await absorb(fx().db, fx().org.id, card.runId, { audience: [fx().owner.id], reached: true });
+    const file = await createFileArtifact(fx().artifactDeps, { type: "person", userId: fx().owner.id }, fx().org.id, {
+      title: "SECRETQ?",
+      name: "q.json",
+      bytes: new TextEncoder().encode("{}"),
+    });
+    await fx()
+      .db.update(schema.artifactVersions)
+      .set({ runId: card.runId })
+      .where(eq(schema.artifactVersions.artifactId, file.id));
+    const { dm, ctx } = await dmRun();
+    const answer = await insertMessage(fx().db, {
+      orgId: fx().org.id,
+      channelId: dm.id,
+      author: { type: "person", userId: fx().owner.id },
+      body: "SECRETQ: Sexta",
+      audience: [fx().owner.id],
+      meta: { choiceReply: { id: file.id, title: "SECRETQ?" } },
+    });
+    expect(await heldReached(fx().db, fx().org.id, ctx.runId)).toBeNull();
+    await readAsRun(fx().db, fx().org.id, ctx.runId, [answer]);
+    expect(await heldReached(fx().db, fx().org.id, ctx.runId)).not.toBeNull();
+  });
+});

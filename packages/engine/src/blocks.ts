@@ -284,7 +284,8 @@ export async function closePoll(deps: ArtifactDeps, orgId: string, artifactId: s
         threadId: null,
         hop: run.hop,
         stretchId: null,
-        notice,
+        // Held from the run that asked (thirty-ninth round): who reads it carries what that run reached.
+        notice: { ...notice, refs: { ...notice.refs, heldFrom: run.id } },
         body: forPeople(notice),
         trigger: "dm",
         forRunId: run.id,
