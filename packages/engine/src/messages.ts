@@ -797,6 +797,11 @@ export interface NewMessage {
    * person returns the message already written (`duplicate`), with nothing else written. Ignored for agents.
    */
   clientId?: string | null;
+  /**
+   * Its id, chosen by the server code that writes it (a uuid): a card found again by the id its record keeps (a device
+   * wait's, ADR 0283 twenty-second round), whatever of its meta is held out of band.
+   */
+  id?: string;
 }
 
 /** A `clientId` as it is stored and claimed: trimmed, at most 64 chars; empty is none. */
@@ -1026,7 +1031,7 @@ export async function insertMessageWithRuns(
   }
   // Handles match [a-z0-9_-]: safe as an array literal.
   const handles = `{${mentions.join(",")}}`;
-  const id = Bun.randomUUIDv7();
+  const id = input.id && UUID.test(input.id) ? input.id : Bun.randomUUIDv7();
   const userId = input.author.type === "person" ? input.author.userId : null;
   const agentId = input.author.type === "agent" ? input.author.agentId : null;
   const runId = input.author.type === "agent" ? input.author.runId : null;

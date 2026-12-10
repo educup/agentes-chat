@@ -10,7 +10,8 @@ import { insertMessage, messageView } from "./messages";
 import { notify, resolveNotifications } from "./notifications";
 import { can, getMembership } from "./organizations";
 import { enqueue } from "./outbox";
-import { heldReached, storedAudience } from "./personal-agents/reach";
+import { ownCardMeta } from "./personal-agents/held-text";
+import { heldReached } from "./personal-agents/reach";
 import { resumeRunWithResult, type StoredTranscript } from "./run-resume";
 import { replyThreadOf } from "./runs";
 import type { ToolContext, ToolOutput } from "./tools/types";
@@ -165,8 +166,11 @@ export async function startDeviceWait(
   const threadId = replyThreadOf(ctx);
   // The card names the device, its host and who holds it, for the run (ADR 0283, sixteenth round): it carries the run's
   // audience, so it is gated where it is posted like any of the run's messages.
-  const audience = ctx.runId ? await storedAudience(ctx.db, ctx.orgId, ctx.runId) : null;
+  // Only a run that reached something private holds it (R4, twenty-second round): an unreached run's card is any
+  // card. Its id is the wait's own, found again by it whatever of its meta is held out of band (`cardOf`).
+  const audience = ctx.runId ? await heldReached(ctx.db, ctx.orgId, ctx.runId) : null;
   const message = await insertMessage(ctx.db, {
+    id: cardIdOf(waitId) ?? undefined,
     orgId: ctx.orgId,
     channelId: ctx.channelId,
     threadId,
@@ -259,22 +263,34 @@ export async function openDeviceWaits(
   return out;
 }
 
-/** The card message of a wait. */
+/** The card message's id a wait keeps (its id's own uuid, `newDeviceWaitId`): the card is found by it. */
+const cardIdOf = (waitId: string) => {
+  const last = waitId.split(":").at(-1) ?? "";
+  return /^[0-9a-f-]{36}$/i.test(last) ? last : null;
+};
+
+/**
+ * The card message of a wait (twenty-second round): by the id the wait keeps, else (a card written before) by its
+ * meta; a card held to its run's audience read from out of band (`ownCardMeta`).
+ */
 async function cardOf(db: Executor, run: OpenWait["run"], waitId: string) {
+  const id = cardIdOf(waitId);
   const [m] = await db
-    .select({ id: messages.id, threadId: messages.threadId, meta: messages.meta })
+    .select({ id: messages.id, threadId: messages.threadId, meta: messages.meta, audience: messages.audience })
     .from(messages)
     .where(
       and(
         eq(messages.orgId, run.orgId),
         eq(messages.channelId, run.channelId),
         eq(messages.authorAgentId, run.agentId),
-        sql`${messages.meta}->'deviceWait'->>'waitId' = ${waitId}`,
+        sql`(${messages.id} = ${id}::uuid or ${messages.meta}->'deviceWait'->>'waitId' = ${waitId})`,
       ),
     )
     .limit(1);
-  const card = m?.meta?.deviceWait as DeviceWaitCard | undefined;
-  return m && card ? { id: m.id, threadId: m.threadId, card } : null;
+  if (!m) return null;
+  const card = (m.meta?.deviceWait ??
+    (m.audience ? await ownCardMeta(db, run.orgId, m.id, "deviceWait") : undefined)) as DeviceWaitCard | undefined;
+  return card ? { id: m.id, threadId: m.threadId, card, held: m.audience !== null } : null;
 }
 
 /** The card stops looking live: its state, the apps told, the owner's notification done. */
@@ -286,12 +302,15 @@ async function endCard(deps: DeviceWaitDeps, run: OpenWait["run"], waitId: strin
     .update(messages)
     .set({ meta: sql`jsonb_set(${messages.meta}, '{deviceWait}', ${JSON.stringify(card)}::jsonb)` })
     .where(and(eq(messages.orgId, run.orgId), eq(messages.id, found.id)));
+  // A held card's live frame says only how it ended: its device and words reach its readers with the message.
   await publishChannelEvent(deps.pubsub, {
     type: "device_wait.updated",
     channelId: run.channelId,
     threadId: found.threadId,
     messageId: found.id,
-    deviceWait: card as unknown as Record<string, unknown>,
+    deviceWait: (found.held
+      ? { waitId: card.waitId, state: card.state, endedAt: card.endedAt }
+      : card) as unknown as Record<string, unknown>,
   });
   await resolveNotifications(deps, run.orgId, { groupKey: `device-waiting:${waitId}` }).catch(() => 0);
   return card;

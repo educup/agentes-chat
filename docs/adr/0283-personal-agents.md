@@ -868,3 +868,11 @@ The core review found no leak again; these remove the last over-marking it found
 - **A media link answers with its decision (R6, M5).** `respondConnectorMedia` decides that the file isn't held, under the file's and its producers' share locks, in the transaction that opens the link's version and makes the vendor's response.
 - **A batch of uploads (Low).** Every file argument of a Composio call is checked and read before any is uploaded; the uploads go in one dispatch guard, and one that fails after others went up says which did, and the app's tool isn't called.
 
+### Phase 2 review fixes, twenty-second round: computers and tools
+
+- **Every mailbox answer, before it is used (R3, H1).** `withMailbox` takes in each answer of a mailbox (a message, a search, folders, an attachment, its error) as its owner's before the caller uses, shows or keeps any of it (`admitAppResult` with the mailbox's owner): a personal agent's run is held to them and reached, so a private email can't be quoted where others read, and a reply's or forward's card shows the original only once the run took it in. A run whose audience can't receive it gets none (`MailWithheld`). Sends, drafts and moves answer nothing of the mailbox and take nothing in.
+- **Speech decided at each dispatch (R3/R6, M2).** An outside engine picked while the audio was the workspace's decides again at each request, a fallback's included: under share locks on the run's row and the file's, held through the request, audio private since sends nothing (`PrivateAudioError`).
+- **A Drive file named twice in one upload (M3).** It is read once, and that snapshot goes up for every argument naming it: the version the dispatch guard checks is the one whose bytes go.
+- **A device wait's card (R4, M4).** Only a run that reached something private holds it (`heldReached`): an unreached run's card is any card. The card message's id is the wait's own (the uuid in its id, `NewMessage.id`), so it is found whatever of its meta is held out of band; a held card's fields are read from out of band only to update it (`ownCardMeta`), the update goes through the row (the gate keeps it held), and its live frame says only how it ended.
+- **Limits.** A held card read back by `ownCardMeta` is its own run's card, written by its tool; no reader of a held message's words was added.
+

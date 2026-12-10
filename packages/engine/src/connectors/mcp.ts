@@ -904,6 +904,13 @@ export async function uploadComposioFiles(
     const id = DRIVE_ID.exec(given)?.[0];
     if (!id)
       return `${name} takes a file of the workspace's Drive by its id, and "${cutText(given, 80)}" isn't one. A file on your computer goes to the Drive first with upload_file, which answers with its id. Nothing was uploaded.`;
+    // A file named twice is read once, and that one read goes up for both (twenty-second round): the version the guard
+    // checks is the one whose bytes go.
+    const seen = files.find((f) => f.id === id);
+    if (seen) {
+      files.push({ name, id, file: seen.file });
+      continue;
+    }
     try {
       const artifacts = deps.artifacts;
       const read = await readUnlessReached(ctx, (db) =>
