@@ -2217,13 +2217,18 @@ describe("review fixes, round 6 (ADR 0283 phase 4)", () => {
    * Dev (in #general) handed work to Ivo (note C0, open, answered by Ivo's run in their DM); Ivo's run handed part to
    * Kim (C1, closed with an answer by Kim's run, which worked from `kimFrom`). Returns the rows to close C1 with.
    */
-  async function chain(kimFrom: { origins?: ConsultationOrigin[]; audience?: string[] }) {
+  async function chain(
+    kimFrom: { origins?: ConsultationOrigin[]; audience?: string[] },
+    options: { kimPersonal?: boolean } = {},
+  ) {
     await post(f.owner.id, "@dev hand this on");
     const [devRun] = await runsOf(f.agent.id);
     if (!devRun) throw new Error("no run");
     await f.db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.id, devRun.id));
     const ivo = await agentNamed("Ivo");
     const kim = await agentNamed("Kim");
+    // An agent's scope is fixed once it has run (phase 2's thirteenth round): personal from the start.
+    if (options.kimPersonal) await makePersonal(f.db, kim.id, f.owner.id);
     const devIvo = await openAgentDm(f.db, f.org.id, f.agent.id, ivo.id);
     const note = await insertMessage(f.db, {
       orgId: f.org.id,
@@ -2319,9 +2324,7 @@ describe("review fixes, round 6 (ADR 0283 phase 4)", () => {
     const everyone = await audienceOfAnchors(f.db, f.org.id, [f.general.id]);
     // Kim's run kept an audience (it read words held to #general's readers and someone more).
     // Only a personal agent's run is held now: Kim is the owner's personal agent here.
-    const { ivoRun, kim, kimRun } = await chain({});
-    await makePersonal(f.db, kim.id, f.owner.id);
-    await absorb(f.db, f.org.id, kimRun.id, { audience: [...everyone, "someone-else"] });
+    const { ivoRun, kimRun } = await chain({ audience: [...everyone, "someone-else"] }, { kimPersonal: true });
     expect((await runRow(kimRun.id)).personalAudience).not.toBeNull();
     await expireConsultations({ db: f.db, pubsub: f.pubsub });
     // Ivo's workspace run is never held; what it owes Dev carries Kim's answer withheld, not its words.

@@ -342,7 +342,8 @@ describe("a run that owes its first asker an answer still checks whoever joined 
 });
 
 /** @dev waits (`wait`) on bia's "@dev @ada …"; Ada's run answers the same message. */
-async function waitingBeside(wait: "plan" | "budget" | "queued") {
+/** `personalAda`: Ada is Bia's own before anything runs (an agent that has run keeps its scope). */
+async function waitingBeside(wait: "plan" | "budget" | "queued", personalAda = false) {
   f = await setup();
   const deps = { db: f.db, pubsub: f.pubsub };
   const bia = await addMember(f.db, f.org.id, "member", "bia");
@@ -355,6 +356,7 @@ async function waitingBeside(wait: "plan" | "budget" | "queued") {
     { model: "claude-sonnet-5-5" },
   );
   await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { agentId: ada.id });
+  if (personalAda) await makePersonal(f.db, ada.id, bia.id);
   const posted = await postPersonMessage(deps, bia.id, f.org.id, f.general.id, { body: "@dev @ada o deploy saiu?" });
   const asked = await stored(f, posted.id);
   const [dev] = await runsOf(f, f.agent.id);
@@ -416,10 +418,9 @@ async function waitingBeside(wait: "plan" | "budget" | "queued") {
 
 describe("release_waiting_agent: an agent that handled the ask lets the one waiting on it go", () => {
   test("a run held to an audience releases with no reason: its words never reach the other run (ADR 0283 §13)", async () => {
-    const { dev, ada_run, ctx, tool } = await waitingBeside("plan");
+    // Only a personal agent's run is held (twelfth round): Ada is Bia's own.
+    const { dev, ada_run, ctx, tool } = await waitingBeside("plan", true);
     const { audienceOfAnchors } = await import("../src/personal-agents/reach");
-    // Only a personal agent's run is held (twelfth round): Ada is the owner's own.
-    await makePersonal(f.db, ada_run.agentId, f.owner.id);
     await f.db
       .update(schema.agentRuns)
       .set({ personalAudience: await audienceOfAnchors(f.db, f.org.id, [f.general.id]) })

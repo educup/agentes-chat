@@ -164,6 +164,21 @@ const HELD_MEMORY_REFUSAL =
  * personal agent's words, and memory would carry them past that audience. A personal agent's own memory keeps its
  * rules (for itself or its owner, read back through its reach).
  */
+/** What a held personal run is told when it would keep memory others read (twelfth/thirteenth rounds). */
+const HELD_OWN_MEMORY =
+  "This run read restricted content: it keeps memory only for itself (this agent's own), never for a person or the team.";
+
+/**
+ * Whether this run is held to an audience (ADR 0283 §13): only a personal agent's ever is. It may then keep memory only
+ * in its own agent's scope, each item naming the run among its sources, so every reader that shares prompts (the
+ * shared-prompt filter, `heldItemSql`) knows the item holds held words.
+ */
+async function heldOwnMemoryOnly(ctx: ToolContext) {
+  if (!ctx.runId) return false;
+  const { storedAudience } = await import("../personal-agents/reach");
+  return (await storedAudience(ctx.db, ctx.orgId, ctx.runId)) !== null;
+}
+
 async function heldRunWrites(ctx: ToolContext) {
   if (!ctx.runId) return false;
   const { isPersonalAgentId, storedAudience } = await import("../personal-agents/reach");
@@ -503,6 +518,8 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
             .select({ id: schema.channels.id, kind: schema.channels.kind, dmKey: schema.channels.dmKey })
             .from(schema.channels)
             .where(and(eq(schema.channels.orgId, ctx.orgId), eq(schema.channels.id, ctx.channelId)));
+          const held = await heldOwnMemoryOnly(ctx);
+          if (held && kept.person) return { content: HELD_OWN_MEMORY, isError: true };
           const res = await consolidateItem(
             ctx.db,
             {
@@ -514,7 +531,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
               title,
               subject: howToSubject(str(input.key).trim() || title),
               content: str(input.how).trim(),
-              sourceIds: [ctx.triggerMessageId],
+              sourceIds: [ctx.triggerMessageId, ...(held ? [ctx.runId] : [])],
               // Where it was worked out: a public channel's reaches every run, a private one's stays there, and an
               // agents' DM's that names nobody reaches the agent's other work (ADR 0167).
               channelIds: here ? await howToScope(ctx, here, `${title}\n${str(input.how)}`) : [ctx.channelId],
@@ -919,6 +936,9 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
               words: author?.body ?? "",
             });
           }
+          // A held run keeps memory for itself alone (thirteenth round): never one a person's other agents read.
+          const held = await heldOwnMemoryOnly(ctx);
+          if (held && theirsAlone) return { content: HELD_OWN_MEMORY, isError: true };
           const res = await consolidateItem(
             ctx.db,
             {
@@ -932,7 +952,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
               title: quote ? str(input.title) || cutText(content, 200) : str(input.title),
               subject: str(input.key).trim() || str(input.title) || content.slice(0, 120),
               content: text,
-              sourceIds: [ctx.triggerMessageId],
+              sourceIds: [ctx.triggerMessageId, ...(held ? [ctx.runId] : [])],
               // A rule about the agent's own conduct holds in every conversation: no channel keeps it out of a run.
               // Only when a person said it. What the right hand keeps for a person stays in their DM with it.
               // Its rule too: it holds by its giver, not by channel (`rulesForPerson`), and lists only to who reads there.
@@ -1008,6 +1028,11 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
         const requester = await typedPersonBehindCall(ctx);
         const item = await changeableItem(ctx, str(input.item_id), requester);
         if (typeof item === "string") return { content: item, isError: true };
+        // A held run changes only its own agent's memory (thirteenth round): never a person's, a channel's or a team's
+        // rule, whoever it acts for.
+        const held = await heldOwnMemoryOnly(ctx);
+        if (held && !(item.scopeType === "agent" && item.scopeId === ctx.agentId))
+          return { content: HELD_OWN_MEMORY, isError: true };
         try {
           const learned = await learnTrust(ctx);
           const asked = requester ? await triggerPerson(ctx) : null;
@@ -1052,7 +1077,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
               // A title describing the old text would be shown above the new one: none rather than a stale one.
               title: quote ? str(input.title).trim() || cutText(str(input.content), 200) : str(input.title).trim(),
               content: text,
-              sourceIds: [...item.sourceIds, ctx.triggerMessageId],
+              sourceIds: [...item.sourceIds, ctx.triggerMessageId, ...(held ? [ctx.runId] : [])],
               channelIds: item.kind === "rule" ? [] : [...new Set([...item.channelIds, ctx.channelId])],
               trust,
               evidence: requester

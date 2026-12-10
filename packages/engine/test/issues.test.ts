@@ -822,8 +822,15 @@ describe("issues", () => {
       title: "Da Ana",
       assignees: [{ type: "person", id: f.owner.id }],
     });
-    const ctx = { ...(await runContext(f)), agentId };
-    await f.db.update(schema.agentRuns).set({ agentId }).where(eq(schema.agentRuns.id, ctx.runId));
+    // A run keeps its agent (ADR 0283 §13): Lia's own run on the same message.
+    const base = await runContext(f);
+    const [row] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, base.runId));
+    if (!row) throw new Error("no run");
+    const [lias] = await f.db
+      .insert(schema.agentRuns)
+      .values({ ...row, id: crypto.randomUUID(), agentId })
+      .returning();
+    const ctx = { ...base, agentId, runId: lias?.id ?? "" };
     // Someone who is no administrator asked: an administrator's run reaches what they reach.
     const plain = await addMember(f.db, f.org.id, "member", "plain");
     await f.db

@@ -52,7 +52,6 @@ const READ = [
   "notebook_read",
   "pass",
   "product_help",
-  "react",
   "read_agent",
   "read_artifact",
   "read_canvas",
@@ -101,10 +100,6 @@ const AUDIENCE_AWARE = [
   // Files and live documents: every version and change a held run writes is checked (`admitFile`, the gate).
   "create_artifact",
   "update_artifact",
-  "write_file",
-  "upload_file",
-  "import_file",
-  "export_file",
   "generate_image",
   "create_canvas",
   "create_presentation",
@@ -119,15 +114,23 @@ const AUDIENCE_AWARE = [
   "forget",
   "save_how_to",
   "propose_instruction_change",
-  "create_wiki_page",
-  "update_wiki_page",
-  "link_to_wiki",
   "notebook_write",
+  // An emoji on a message of its own conversation, whose readers are its audience (a reader added ends the run).
+  "react",
   // Owner-only sinks: each names who reads what it writes (`heldReaders`), all of them in the run's audience.
   "set_status",
 ] as const;
 
 const REFUSED = [
+  // Thirteenth round: the wiki is read by the workspace, and a computer's workspace (its files, and what goes from it to
+  // the Drive) by whoever uses that computer; neither keeps an audience.
+  "create_wiki_page",
+  "export_file",
+  "import_file",
+  "link_to_wiki",
+  "update_wiki_page",
+  "upload_file",
+  "write_file",
   // Not available after reading restricted content (ADR 0283 §13, ninth round's cut): a reminder's and a background
   // work's words reach routines, the calendar, the Tasks board and audits.
   "post_update",

@@ -51,7 +51,7 @@ import { learnRun } from "../src/context/learn";
 import { loadThread } from "../src/context/summaries";
 import { howToScope } from "../src/context/tools";
 import { deliverNotice } from "../src/delivery";
-import { getMessage } from "../src/messages";
+import { getMessage, insertMessageWithRuns } from "../src/messages";
 import { enqueueRunJob } from "../src/mission-runs";
 import { createNotebookToolSource } from "../src/notebook";
 import { notifyMessage } from "../src/notification-producers";
@@ -1343,6 +1343,26 @@ describe("round 4: one chokepoint for every held write (ADR 0283 phase 2)", () =
     expect(posted.isError).toBe(true);
     const dm = await use(chat(), later, "send_dm", { person: "dora", text: "o orçamento fecha em 42" });
     expect(dm.isError).toBe(true);
+    // A personal agent's tools stop it before the gate: written straight to #general, its words meet the chokepoint,
+    // refused for who reads there, and no row is written.
+    const direct = f.db.transaction((tx) =>
+      insertMessageWithRuns(
+        tx,
+        {
+          orgId: f.org.id,
+          channelId: f.general.id,
+          author: { type: "agent", agentId: ctx.agentId, runId: later.runId, hop: 1 },
+          body: "o orçamento fecha em segredo-131",
+        },
+        { startRuns: false },
+      ),
+    );
+    expect(await codeOf(direct)).toBe("personal_agent.audience_changed");
+    expect(
+      (await f.db.select().from(schema.messages).where(eq(schema.messages.channelId, f.general.id))).filter((m) =>
+        JSON.stringify(m).includes(later.runId),
+      ),
+    ).toEqual([]);
     const written = await f.db.select().from(schema.messages).where(eq(schema.messages.agentRunId, later.runId));
     expect(written.filter((m) => m.body.includes("42"))).toEqual([]);
     // In #finance itself it still writes, stored with who it was checked for.
@@ -2980,5 +3000,189 @@ describe("round 12 (ADR 0283 §13)", () => {
       },
     );
     expect(JSON.stringify(await f.db.select().from(schema.notifications))).not.toContain("segredo-128");
+  });
+});
+
+describe("round 13 (ADR 0283 §13)", () => {
+  test("a held producer's failure reaches a workspace asker as its typed code alone", async () => {
+    f = await setup();
+    const w = await world();
+    const { reportHandOffs } = await import("../src/consultations");
+    const { openAgentDm } = await import("../src/dms");
+    const asking = await runOf(f.agent.id, w.bruno.id, w.finance.id, "@dev pergunta ao Dot");
+    const dots = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "x");
+    await absorb(f.db, f.org.id, dots.runId, { audience: [w.bruno.id] });
+    const dm = await openAgentDm(f.db, f.org.id, f.agent.id, w.dot.id);
+    const q = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: dm.id,
+      author: { type: "agent", agentId: f.agent.id, runId: asking.runId, hop: 1 },
+      body: "O mês?",
+    });
+    await f.db.insert(schema.agentConsultations).values({
+      orgId: f.org.id,
+      askerRunId: asking.runId,
+      askerAgentId: f.agent.id,
+      targetAgentId: w.dot.id,
+      targetRunId: dots.runId,
+      channelId: dm.id,
+      messageId: q.id,
+      waitId: `async:${crypto.randomUUID()}`,
+      kind: "note",
+      question: "O mês?",
+      answer: "provider said: o segredo-141 do cliente",
+      status: "failed",
+      answeredAt: new Date(),
+      chain: [f.agent.id],
+      expiresAt: new Date(Date.now() + 86_400_000),
+    });
+    const asker = (await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, asking.runId)))[0];
+    if (!asker) throw new Error("no asker");
+    await f.db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.id, asking.runId));
+    await reportHandOffs({ db: f.db, pubsub: f.pubsub }, { ...asker, status: "done" });
+    expect((await f.db.select().from(schema.agentConsultations))[0]?.reportedAt).not.toBeNull();
+    expect(JSON.stringify(await f.db.select().from(schema.messages))).not.toContain("segredo-141");
+  });
+
+  test("list_artifacts gives a workspace run no file a held run wrote: not its title, not a match on it", async () => {
+    f = await setup();
+    const w = await world();
+    const { createArtifactToolSource } = await import("../src/artifact-tools");
+    const file = await createArtifact(f.artifactDeps, { type: "person", userId: f.owner.id }, f.org.id, {
+      title: "Planilha segredo-142",
+      channelId: f.general.id,
+      content: { kind: "document", markdown: "# x" },
+    });
+    const dots = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "x");
+    await absorb(f.db, f.org.id, dots.runId, { audience: [w.bruno.id] });
+    await f.db
+      .update(schema.artifactVersions)
+      .set({ runId: dots.runId })
+      .where(eq(schema.artifactVersions.artifactId, file.id));
+    const ctx = await runOf(f.agent.id, f.owner.id, f.general.id, "@dev quais arquivos?");
+    const tool = (await createArtifactToolSource(f.artifactDeps).tools(ctx)).find((t) => t.name === "list_artifacts");
+    if (!tool) throw new Error("list_artifacts isn't listed");
+    for (const input of [{}, { query: "segredo-142" }])
+      expect((await tool.execute(input, ctx)).content).not.toContain("segredo-142");
+  });
+
+  test("a held personal run keeps memory only for its own agent, naming itself among the sources", async () => {
+    f = await setup();
+    const w = await world();
+    const ctx = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "lembra disso");
+    await absorb(f.db, f.org.id, ctx.runId, { audience: [w.bruno.id] });
+    // A team rule an admin could change: never by a held run, whoever it acts for.
+    const [rule] = await f.db
+      .insert(schema.contextItems)
+      .values({
+        orgId: f.org.id,
+        kind: "rule",
+        scopeType: "org",
+        scopeId: f.org.id,
+        title: "Regra",
+        subjectKey: "regra",
+        content: "Sempre em português.",
+        trust: "high",
+      })
+      .returning();
+    const changed = await use(contextTools(), ctx, "update_memory", {
+      item_id: rule?.id ?? "",
+      content: "o segredo-143",
+    });
+    expect(changed.isError).toBe(true);
+    expect(JSON.stringify(await f.db.select().from(schema.contextItems))).not.toContain("segredo-143");
+    const own = await use(contextTools(), ctx, "remember", { title: "Nota", content: "o segredo-144" });
+    expect(own.isError).toBeFalsy();
+    const [kept] = (await f.db.select().from(schema.contextItems)).filter((i) => i.content.includes("segredo-144"));
+    expect([kept?.scopeType, kept?.scopeId]).toEqual(["agent", w.dot.id]);
+    expect(kept?.sourceIds).toContain(ctx.runId);
+  });
+
+  test("an agent that has run keeps its scope, and a run keeps its agent", async () => {
+    f = await setup();
+    const w = await world();
+    const ctx = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "x");
+    const outcome = (p: Promise<unknown>) =>
+      p.then(() => "written").catch((e: Error & { cause?: Error }) => `${e.message} ${e.cause?.message ?? ""}`);
+    expect(
+      await outcome(
+        f.db.update(schema.agents).set({ scope: "workspace", ownerUserId: null }).where(eq(schema.agents.id, w.dot.id)),
+      ),
+    ).toContain("personal_agent.scope_fixed");
+    expect(
+      await outcome(
+        f.db.update(schema.agentRuns).set({ agentId: f.agent.id }).where(eq(schema.agentRuns.id, ctx.runId)),
+      ),
+    ).toContain("personal_agent.run_agent_fixed");
+  });
+
+  test("a consultation lists a personal agent's run, wait and times to its owner alone", async () => {
+    f = await setup();
+    const w = await world();
+    const { consultationsIn } = await import("../src/consultations");
+    const { openAgentDm } = await import("../src/dms");
+    const asking = await runOf(f.agent.id, w.bruno.id, w.finance.id, "@dev pergunta ao Dot");
+    const dots = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "x");
+    const dm = await openAgentDm(f.db, f.org.id, f.agent.id, w.dot.id);
+    const q = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: dm.id,
+      author: { type: "agent", agentId: f.agent.id, runId: asking.runId, hop: 1 },
+      body: "O mês?",
+    });
+    await f.db.insert(schema.agentConsultations).values({
+      orgId: f.org.id,
+      askerRunId: asking.runId,
+      askerAgentId: f.agent.id,
+      targetAgentId: w.dot.id,
+      targetRunId: dots.runId,
+      channelId: dm.id,
+      messageId: q.id,
+      waitId: crypto.randomUUID(),
+      question: "O mês?",
+      status: "answered",
+      answer: "42",
+      answeredAt: new Date(),
+      chain: [f.agent.id],
+      expiresAt: new Date(Date.now() + 86_400_000),
+    });
+    const [forCarla] = await consultationsIn(f.db, f.org.id, w.finance.id, w.carla.id);
+    expect([forCarla?.consultedRunId, forCarla?.answeredAt]).toEqual([null, null]);
+    const [forBruno] = await consultationsIn(f.db, f.org.id, w.finance.id, w.bruno.id);
+    expect(forBruno?.consultedRunId).toBe(dots.runId);
+  });
+
+  test("a held run's live failure reaches someone outside its audience, its owner included, as a typed code", async () => {
+    f = await setup();
+    const w = await world();
+    const dots = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "x");
+    // Held to someone else than its owner (an answer it read was held to Carla alone).
+    await absorb(f.db, f.org.id, dots.runId, { audience: [w.carla.id] });
+    for (const event of [
+      {
+        type: "run.finished",
+        channelId: w.withDot.id,
+        runId: dots.runId,
+        agentId: w.dot.id,
+        status: "failed",
+        error: "cli said: o segredo-145",
+        errorCode: "brain_failed",
+        errorParams: { detail: "o segredo-145" },
+      },
+      {
+        type: "message.handled",
+        channelId: w.withDot.id,
+        messageId: dots.triggerMessageId,
+        agentId: w.dot.id,
+        runId: dots.runId,
+        status: "failed",
+        errorCode: "brain_failed",
+        errorParams: { detail: "o segredo-145" },
+      },
+    ]) {
+      const project = await channelActivityForViewers(f.db, f.org.id, event as never);
+      const shown = JSON.stringify(project(w.bruno.id));
+      expect(shown).not.toContain("segredo-145");
+    }
   });
 });

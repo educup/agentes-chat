@@ -309,7 +309,8 @@ describe("the stop judge never holds the send", () => {
 
 describe('"Continuar" after a stop', () => {
   /** A run stopped by Ana while it wrote: its reply has the text so far. */
-  async function stoppedRun() {
+  /** `personal`: @dev is its owner's own before it runs (an agent that has run keeps its scope). */
+  async function stoppedRun(personal = false) {
     const { hold, release } = holdFirstCall();
     f = await setup({
       reply: (_req: ModelRequest, call: number) => {
@@ -317,6 +318,7 @@ describe('"Continuar" after a stop', () => {
         return { chunks: ["Analisando o log. ", "nunca chega"], hold };
       },
     });
+    if (personal) await makePersonal(f.db, f.agent.id, f.owner.id);
     const question = await ask("@dev analisa os logs");
     onFirst("agent.typing", (e) => {
       void cancelRun(deps(), f.owner.id, f.org.id, String(e.runId)).finally(release);
@@ -329,20 +331,19 @@ describe('"Continuar" after a stop', () => {
   /** The stopped run holds held words (ADR 0283 §13): its audience, as if it took in a personal agent's answer. */
   async function heldStop(stopped: { id: string }) {
     const everyone = await audienceOfAnchors(f.db, f.org.id, [f.general.id]);
-    await makePersonal(f.db, f.agent.id, f.owner.id);
     await f.db.update(schema.agentRuns).set({ personalAudience: everyone }).where(eq(schema.agentRuns.id, stopped.id));
     return everyone;
   }
 
   test("Continuar: the new run holds what the stopped one held (ADR 0283 §13)", async () => {
-    const { stopped } = await stoppedRun();
+    const { stopped } = await stoppedRun(true);
     const held = await heldStop(stopped);
     const { runId } = await continueRun(deps(), f.owner.id, f.org.id, stopped.id);
     expect([...((await runById(runId))?.personalAudience ?? [])].sort()).toEqual([...held].sort());
   });
 
   test("Parar e mandar: the restarted run holds what the stopped one held, and the message it starts on", async () => {
-    const { question, stopped } = await stoppedRun();
+    const { question, stopped } = await stoppedRun(true);
     const held = await heldStop(stopped);
     const said = await ask("na verdade só os 3 primeiros", { threadId: question.id, steer: "now" });
     await f.db

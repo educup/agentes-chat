@@ -71,7 +71,20 @@ describe("a held run's tools (ADR 0283 §13)", () => {
     );
     expect(boundedPolicyOf({ name: "keep_running" }, {})).toBe("refuse-when-bounded");
     // A screenshot saves a file even with no path.
-    for (const name of ["browser_screenshot", "desktop_screenshot", "phone_screenshot", "comment_issue"])
+    for (const name of [
+      "browser_screenshot",
+      "desktop_screenshot",
+      "phone_screenshot",
+      "comment_issue",
+      // Thirteenth round: the wiki and a computer's workspace keep no audience.
+      "create_wiki_page",
+      "update_wiki_page",
+      "link_to_wiki",
+      "write_file",
+      "upload_file",
+      "import_file",
+      "export_file",
+    ])
       expect(boundedPolicyOf({ name }, {})).toBe("refuse-when-bounded");
     for (const name of ["browser_open", "browser_close", "browser_check", "simulator_start", "simulator_stop"])
       expect(boundedPolicyOf({ name }, {})).toBe("refuse-when-bounded");

@@ -358,3 +358,30 @@ export async function admitFile(db: Executor, orgId: string, readerRunId: string
   );
   return others.every((id) => admitted.has(id));
 }
+
+/**
+ * `admitFile` for many files at once (a listing): the ids of `artifactIds` run `readerRunId` may see, title and excerpt
+ * included. One read for every file's producing runs; a file no held run wrote passes untouched.
+ */
+export async function admitFiles(
+  db: Executor,
+  orgId: string,
+  readerRunId: string | null,
+  artifactIds: readonly string[],
+): Promise<Set<string>> {
+  const ids = [...new Set(artifactIds)].filter((id) => /^[0-9a-f-]{36}$/i.test(id));
+  if (ids.length === 0) return new Set();
+  const list = `{${ids.join(",")}}`;
+  const producers = rowsOf<{ artifact_id: string; run_id: string }>(
+    await db.execute(sql`select v.artifact_id, v.run_id from artifact_versions v
+        where v.artifact_id = any(${list}::uuid[]) and v.run_id is not null
+      union select u.artifact_id, u.run_id from live_doc_updates u
+        where u.artifact_id = any(${list}::uuid[]) and u.run_id is not null
+      union select d.artifact_id, unnest(d.folded_run_ids) from live_docs d where d.artifact_id = any(${list}::uuid[])`),
+  ).filter((r) => r.run_id !== readerRunId);
+  const sources = producers.map((r) => ({ id: `${r.artifact_id}:${r.run_id}`, producerRunId: r.run_id }));
+  const admitted = sources.length ? await admitHeld(db, orgId, readerRunId, sources) : new Set<string>();
+  return new Set(
+    ids.filter((id) => producers.every((r) => r.artifact_id !== id || admitted.has(`${r.artifact_id}:${r.run_id}`))),
+  );
+}
