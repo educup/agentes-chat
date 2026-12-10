@@ -631,6 +631,8 @@ export function hubBrainLink(deps: {
   heldTurnWaitMs?: number;
   /** After the request's result, how long to wait for the stream's last events (default 1.5 s). */
   finalGraceMs?: number;
+  /** Whether a dropped turn may be taken over again (`turnStillAllowed`); absent: it may. */
+  reattachCheck?: (machineId: string, request: Pick<BrainTurnRequest, "runId" | "permissions">) => Promise<boolean>;
 }): ComputerBrainLink {
   return {
     status: (machineId) => deps.hub.status(machineId).catch(() => null),
@@ -657,6 +659,9 @@ export function hubBrainLink(deps: {
           signal: options.signal,
           ...(deps.timeoutMs ? { timeoutMs: deps.timeoutMs } : {}),
           ...(deps.heldTurnWaitMs !== undefined ? { waitMs: deps.heldTurnWaitMs } : {}),
+          ...(deps.reattachCheck
+            ? { recheck: () => deps.reattachCheck?.(machineId, request) ?? Promise.resolve(true) }
+            : {}),
         });
         if (!streamEnded) {
           await new Promise<void>((resolve) => {

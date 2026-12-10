@@ -7,7 +7,7 @@ import { ago } from "../context";
 import { publishChannelEvent } from "../events";
 import { computerPreparing } from "../machine-provisioning";
 import { missionOfRun } from "../mission-context";
-import { computerWriteReaders } from "../personal-agents/computer";
+import { computerWriteReaders, computerWriteRefusal } from "../personal-agents/computer";
 import { isRightHand } from "../right-hand";
 import { machineScope, NO_HOME_MESSAGE, toolMachineId } from "../right-hand-seats";
 import { replyThreadOf } from "../runs";
@@ -254,6 +254,9 @@ export function createGitToolSource(deps: GitToolDeps): ToolSource {
             github: deps.app ? { app: deps.app, http: github } : null,
             ...(deps.sandbox.now ? { now: deps.sandbox.now } : {}),
           };
+          // A checkout update writes the repositories there (ADR 0283, sixteenth round): checked right before.
+          const kept = await computerWriteRefusal(c.db, c, machineId);
+          if (kept) return { content: kept, isError: true };
           const waited = await waitForCheckouts(machineDeps, at, c.signal);
           if (!waited) {
             const why = machineGitUnavailable(await machines.hub.status(machineId), c.orgId);

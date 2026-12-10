@@ -113,6 +113,7 @@ import {
   type GatewayEmbeddings,
   type GitProxyDeps,
   GrokBrain,
+  guardPersonalHost,
   hubBrainLink,
   INTEGRATION_DELIVERY_JOB,
   type IntentSignal,
@@ -159,6 +160,7 @@ import {
   standingJudge,
   streamClosed,
   type ToolSource,
+  turnStillAllowed,
   type VaultDeps,
   type VoiceDeps,
   warmAgentBrowser,
@@ -766,7 +768,10 @@ export function buildEngine(o: EngineOptions) {
   // Computer brains (ADR 0032): Claude Code and Codex on the agent's computer, through the hub. Each turn's
   // run tool token (issued by the engine) goes in `brain.turn.mcp.token`, so the runner bridge maps calls to the run.
   const agentScope = agentScopeFromDb(db);
-  const brainLink = hubBrainLink({ hub: machineHub, pubsub: adapters.pubsub });
+  // A dropped turn is taken over only as it would be sent now (ADR 0283, sixteenth round).
+  const reattachCheck = (machineId: string, request: { runId: string; permissions?: { mode?: string } | null }) =>
+    turnStillAllowed(db, machineId, request);
+  const brainLink = hubBrainLink({ hub: machineHub, pubsub: adapters.pubsub, reattachCheck });
   // A computer turn's permission profile (ADR 0053 §3), read before each turn: held runs lock to our tools (ADR 0283).
   const turnPermissions = computerTurnPermissions(db);
   // Before a chat turn on a connected machine: the agent's checkouts updated through the git proxy, the turn
@@ -784,10 +789,11 @@ export function buildEngine(o: EngineOptions) {
     );
   };
   // A background run (a routine's) keeps no computer process alive after its turn.
-  const brains: RunExecutorDeps["brains"] = {
+  const unguarded: RunExecutorDeps["brains"] = {
     claude_code: (_agent, run, setup) =>
       createClaudeCodeBrain({
         hub: machineHub,
+        reattachCheck,
         pubsub: adapters.pubsub,
         agentScope,
         mcpToken: () => setup.mcpToken(),
@@ -851,6 +857,14 @@ export function buildEngine(o: EngineOptions) {
         prepare: prepareCode,
       }),
   };
+  // A personal agent's turn goes only to its owner's private computer (ADR 0283, sixteenth round), whatever the brain.
+  const brains: RunExecutorDeps["brains"] = Object.fromEntries(
+    Object.entries(unguarded ?? {}).map(([kind, make]) => [
+      kind,
+      (...args: Parameters<NonNullable<typeof make>>) =>
+        guardPersonalHost(db, (make as NonNullable<typeof make>)(...args)),
+    ]),
+  );
   // Voice messages (ADR 0100): engines from the environment, and on any other server the one its owner sets, or the
   // helper on this computer they set up (`speech-local.ts`), kept beside the files folder.
   const speechLocal = isAgentesCloud(config.PUBLIC_URL)

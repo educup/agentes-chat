@@ -12,7 +12,7 @@ import {
   gitCheckoutDir,
   isGitRepoName,
 } from "@agenteschat/adapters";
-import { and, type Database, eq, isNull, lte, or, schema } from "@agenteschat/db";
+import { and, type Database, eq, isNull, lte, or, rowsOf, schema, sql } from "@agenteschat/db";
 import { getAgentCached } from "../agents";
 import { recordAudit } from "../audit";
 import { activeConnections } from "../connectors/connections";
@@ -137,6 +137,9 @@ export async function machineGitSetup(
     .where(and(eq(schema.machines.id, machineId), eq(schema.machines.orgId, orgId), isNull(schema.machines.deletedAt)));
   if (!machine?.tokenHash) return null;
   const now = deps.now?.() ?? new Date();
+  // A personal agent's sync nobody's turn asked for refreshes the credential its turn uses on the computer: it names
+  // the agent's run working there now, if any, which the proxy judges with every other (ADR 0283, sixteenth round).
+  const forRun = runId ?? (agent.scope === "personal" ? await liveRunOn(deps.db, orgId, agentId, machineId) : null);
   const token = issueGitToken(deps.git.secret, {
     orgId,
     agentId,
@@ -144,7 +147,7 @@ export async function machineGitSetup(
     gen: machineGitGen(machine.tokenHash),
     exp: Math.floor(now.getTime() / 1000) + GIT_TOKEN_TTL_SECONDS,
     kind: "machine",
-    ...(runId ? { runId } : {}),
+    ...(forRun ? { runId: forRun } : {}),
   });
   const github = deps.github;
   const bot =
@@ -156,7 +159,13 @@ export async function machineGitSetup(
     author: bot
       ? { name: `${agent.name} (agentes.chat)`, email: bot.email }
       : { name: `${agent.name} (agentes)`, email: agentCommitEmail(deps.git.publicUrl, agent.handle) },
-    agent: scope ?? { id: agent.id, handle: agent.handle, name: agent.name },
+    // A personal agent's checkouts are logged quietly on the computer (`quiet`, ADR 0283 sixteenth round).
+    agent: scope ?? {
+      id: agent.id,
+      handle: agent.handle,
+      name: agent.name,
+      ...(agent.scope === "personal" ? { quiet: true } : {}),
+    },
     branchNamespace: agentBranchNamespace(agent),
   };
 }
@@ -857,4 +866,16 @@ function codeSetupOf(
   }));
   const prompt = codePrompt({ handle: input.handle, checkouts, notCloned, downloading });
   return { ...codeStart(pick, input.turn), prompt, pick };
+}
+
+/** The newest run of `agentId` still going on that works on `machineId` (a run tool token there); null: none. */
+async function liveRunOn(db: MachineGitDeps["db"], orgId: string, agentId: string, machineId: string) {
+  const [row] = rowsOf<{ id: string }>(
+    await db.execute(sql`select r.id from agent_runs r where r.org_id = ${orgId}::uuid and r.agent_id = ${agentId}::uuid
+      and r.status in ('queued', 'running', 'waiting_input', 'waiting_approval')
+      and exists (select 1 from run_tool_tokens t where t.run_id = r.id and t.machine_id = ${machineId}::uuid
+        and t.revoked_at is null)
+      order by r.created_at desc limit 1`),
+  );
+  return row?.id ?? null;
 }

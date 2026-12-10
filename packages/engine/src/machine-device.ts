@@ -21,6 +21,7 @@ import {
 } from "./machines";
 import { notifyMachineConnected } from "./notification-producers";
 import { can, getMembership, requireActiveMembership } from "./organizations";
+import { carryPersonalWorkspace } from "./personal-agents/computer";
 import { firstIn, productEvent } from "./product-events";
 import { closedRefusal } from "./standing";
 import { withoutTrailingSlashes } from "./url-text";
@@ -284,6 +285,12 @@ export async function pollDeviceToken(deps: DeviceDeps, deviceCode: string): Pro
     // The computer left the workspace it was connected to: that one says so (see "Moving" above).
     let left: { id: string; orgId: string } | undefined;
     if (claimed.previousMachineId && claimed.previousMachineId !== machine.id) {
+      // What a personal agent kept there is still on its disk: the record follows it (ADR 0283, sixteenth round).
+      await carryPersonalWorkspace(
+        tx,
+        { machineId: claimed.previousMachineId },
+        { orgId: machine.orgId, machineId: machine.id },
+      );
       // Rows it left before follow it (moves in a chain), so each workspace can still bring it back; one in the
       // workspace it joins now is not elsewhere any more.
       await tx

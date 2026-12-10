@@ -129,9 +129,11 @@ export async function revokePrivateTurns(
   deps: { db: import("@agenteschat/db").Database; pubsub?: import("@agenteschat/adapters").PubSub },
   orgId: string,
   machineId: string,
+  /** The change about to be written widens it (sixteenth round): fence first, before anyone else gets in. */
+  widening = false,
 ) {
   const owner = await personalWorkspaceOwner(deps.db, orgId, machineId);
-  if (!owner || (await ownerPrivateComputer(deps.db, orgId, owner, machineId))) return [];
+  if (!owner || (!widening && (await ownerPrivateComputer(deps.db, orgId, owner, machineId)))) return [];
   const live = rowsOf<{ id: string }>(
     await deps.db.execute(sql`select distinct r.id from agent_runs r
       join run_tool_tokens t on t.run_id = r.id and t.machine_id = ${machineId}::uuid and t.revoked_at is null
@@ -272,14 +274,87 @@ export async function computerUseRefusal(
   try {
     const row = await agentOf(db, ctx.orgId, ctx.agentId);
     if (!row) return COMPUTER_HELD_REFUSAL;
+    // Someone else's personal workspace (sixteenth round): no other agent uses it, another owner's personal ones neither.
+    const holder = await personalWorkspaceOwner(db, ctx.orgId, machineId);
+    if (holder && (row.scope !== "personal" || holder !== row.owner)) return PERSONAL_WORKSPACE_REFUSAL;
     // A request that reads nothing there (a screen's layout of the run's own markup) holds nothing to its owner.
     if (row.scope === "personal" && !reads) return null;
     if (row.scope === "personal")
       return row.owner && (await holdToOwner(db, ctx.orgId, ctx.runId, row.owner)) ? null : COMPUTER_HELD_REFUSAL;
-    return (await personalWorkspaceOwner(db, ctx.orgId, machineId)) ? PERSONAL_WORKSPACE_REFUSAL : null;
+    return null;
   } catch {
     return COMPUTER_HELD_REFUSAL;
   }
+}
+
+/** What a personal agent's turn is told when its computer is not its owner's alone (sixteenth round). */
+export const PERSONAL_HOST_REFUSAL =
+  "A personal agent thinks on a computer only when it is its owner's alone, and this one isn't (someone else connected it, it is the workspace's, others' agents or people use it). Your owner can point you at their own computer, or at a model.";
+
+/**
+ * Why a computer turn of a personal agent may not go to `machineId` at all (ADR 0283, sixteenth round): its system text,
+ * its conversation and its prompt are written there (the CLI's system file, its transcript), whatever its profile, so
+ * the computer must be its owner's alone (`ownerPrivateComputer`). Null for any other agent, or when it may. Fails
+ * closed.
+ */
+export async function personalHostRefusal(
+  db: Executor,
+  turn: { orgId: string; agentId: string; machineId: string | null | undefined },
+): Promise<string | null> {
+  try {
+    const row = await agentOf(db, turn.orgId, turn.agentId);
+    if (!row) return PERSONAL_HOST_REFUSAL;
+    if (row.scope !== "personal") return null;
+    if (!row.owner || !turn.machineId) return PERSONAL_HOST_REFUSAL;
+    return (await ownerPrivateComputer(db, turn.orgId, row.owner, turn.machineId)) ? null : PERSONAL_HOST_REFUSAL;
+  } catch {
+    return PERSONAL_HOST_REFUSAL;
+  }
+}
+
+/**
+ * Why `ctx`'s run may not write on `machineId`, the computer a write or a sync is dispatched to (ADR 0283, sixteenth
+ * round): a personal agent writes only on its owner's private computer (a request there holds the run to its owner
+ * anyway); any other agent never on one that holds a personal workspace. Checked right before each write.
+ */
+export async function computerWriteRefusal(
+  db: Executor,
+  ctx: { orgId: string; agentId: string; runId?: string },
+  machineId: string,
+): Promise<string | null> {
+  try {
+    const row = await agentOf(db, ctx.orgId, ctx.agentId);
+    if (!row) return COMPUTER_HELD_REFUSAL;
+    if (row.scope !== "personal")
+      return (await personalWorkspaceOwner(db, ctx.orgId, machineId)) ? PERSONAL_WORKSPACE_REFUSAL : null;
+    if (!row.owner || !(await ownerPrivateComputer(db, ctx.orgId, row.owner, machineId))) return PERSONAL_HOST_REFUSAL;
+    await recordPersonalWorkspace(db, { orgId: ctx.orgId, machineId, owner: row.owner, agentId: ctx.agentId });
+    return null;
+  } catch {
+    return COMPUTER_HELD_REFUSAL;
+  }
+}
+
+/** Whether `agentId` is a personal agent, read fresh (unreadable: yes): its requests are logged quietly (`quiet`). */
+export async function quietAgent(db: Executor, orgId: string, agentId: string) {
+  const row = await agentOf(db, orgId, agentId).catch(() => null);
+  return !row || row.scope === "personal";
+}
+
+/**
+ * A computer that held a personal workspace moved to another workspace (ADR 0283, sixteenth round): its record follows
+ * it, so that workspace's agents are kept out of the owner's files too.
+ */
+export async function carryPersonalWorkspace(
+  db: Executor,
+  from: { machineId: string },
+  to: { orgId: string; machineId: string },
+) {
+  const rows = rowsOf<{ owner: string }>(
+    await db.execute(sql`select distinct owner_user_id as owner from machine_personal_workspaces
+      where machine_id = ${from.machineId}::uuid`),
+  );
+  for (const r of rows) await recordPersonalWorkspace(db, { ...to, owner: r.owner, agentId: "" });
 }
 
 /** A self-marking tool read a computer (`SELF_MARKED`): a personal agent's run is held to its owner. False: it can't be. */
@@ -345,4 +420,28 @@ export async function hostLog(
   if ((protocol ?? 0) >= QUIET_LOG_PROTOCOL) return { quiet: true };
   const own = row.owner ? await ownerPrivateComputer(db, ctx.orgId, row.owner, machineId).catch(() => false) : false;
   return own ? { quiet: true } : { quiet: true, refusal: QUIET_LOG_REFUSAL };
+}
+
+/**
+ * Whether a computer turn dropped mid-way may be taken over again as it was sent (ADR 0283, sixteenth round): the run's
+ * agent may still think on that computer (`personalHostRefusal`), and a turn sent with its own profile (anything but
+ * `chat`) is not locked there now (`computerPrivacyLocks`). Unreadable: no.
+ */
+export async function turnStillAllowed(
+  db: Executor,
+  machineId: string,
+  request: { runId: string; permissions?: { mode?: string } | null },
+): Promise<boolean> {
+  try {
+    const [run] = rowsOf<{ org_id: string; agent_id: string }>(
+      await db.execute(sql`select org_id, agent_id from agent_runs where id = ${request.runId}::uuid`),
+    );
+    if (!run) return false;
+    const at = { orgId: run.org_id, agentId: run.agent_id, machineId };
+    if (await personalHostRefusal(db, at)) return false;
+    if ((request.permissions?.mode ?? "work") === "chat") return true;
+    return !(await computerPrivacyLocks(db, { id: run.agent_id }, { ...at, runId: request.runId }));
+  } catch {
+    return false;
+  }
 }

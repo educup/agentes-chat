@@ -1,4 +1,5 @@
-import { type Executor, rowsOf, sql } from "@agenteschat/db";
+import { type Executor, eq, rowsOf, schema, sql } from "@agenteschat/db";
+import { addRunStep } from "../runs";
 import { admitHeld, markRead, type ReadRecord } from "./admit";
 
 /*
@@ -22,9 +23,15 @@ export async function sessionAdmitted(
 ): Promise<boolean> {
   try {
     await db.transaction(async (tx) => {
+      // Every run that ever thought in it (sixteenth round): its pointer now, or the step it wrote when it took the
+      // session (`bindSession`), which a switch of account or computer never overwrites. Sessions are an agent's, in
+      // one conversation: only its runs there are read.
       const records: ReadRecord[] = rowsOf<{ id: string; channel_id: string; thread_root_id: string | null }>(
-        await tx.execute(sql`select id, channel_id, thread_root_id from agent_runs
-          where org_id = ${orgId}::uuid and brain_session_id = ${sessionId} and id <> ${runId}::uuid`),
+        await tx.execute(sql`select p.id, p.channel_id, p.thread_root_id from agent_runs me
+          join agent_runs p on p.org_id = me.org_id and p.agent_id = me.agent_id and p.channel_id = me.channel_id
+          where me.org_id = ${orgId}::uuid and me.id = ${runId}::uuid and p.id <> me.id
+            and (p.brain_session_id = ${sessionId} or exists (select 1 from agent_run_steps s
+              where s.run_id = p.id and s.kind = 'context' and s.data->>'brainSession' = ${sessionId}))`),
       ).map((r) => ({ id: r.id, producerRunId: r.id, channelId: r.channel_id, threadRootId: r.thread_root_id }));
       if (records.length === 0) return;
       const admitted = await admitHeld(tx, orgId, runId, records, { mark: false });
@@ -37,4 +44,17 @@ export async function sessionAdmitted(
     if (error instanceof NotAdmitted) return error.message === "peek";
     throw error;
   }
+}
+
+/**
+ * Records that `run` thought in session `sessionId` (ADR 0283, sixteenth round), append-only: a step of its own, kept
+ * whatever its pointer (`agent_runs.brain_session_id`) says later, so `sessionAdmitted` reads every run of a session.
+ */
+export const recordSession = (db: Executor, run: { id: string; orgId: string }, sessionId: string) =>
+  addRunStep(db, run, "context", { brainSession: sessionId });
+
+/** Points `run` at session `sessionId` and records it (`recordSession`): every write of the pointer goes through here. */
+export async function bindSession(db: Executor, run: { id: string; orgId: string }, sessionId: string) {
+  await db.update(schema.agentRuns).set({ brainSessionId: sessionId }).where(eq(schema.agentRuns.id, run.id));
+  await recordSession(db, run, sessionId);
 }

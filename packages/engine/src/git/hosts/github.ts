@@ -140,8 +140,25 @@ export const githubHost: GitHost = {
   async readers(at, token, path) {
     const headers = githubHeaders(token);
     const info = await at.fetch(`${at.api}/repos/${path}`, { headers }).catch(() => null);
-    const repo = info?.ok ? ((await jsonOf(info)) as { private?: unknown } | null) : null;
-    if (typeof repo?.private !== "boolean") return null;
+    const repo = info?.ok
+      ? ((await jsonOf(info)) as {
+          private?: unknown;
+          fork?: unknown;
+          forks_count?: unknown;
+          owner?: { id?: unknown; type?: unknown };
+        } | null)
+      : null;
+    if (typeof repo?.private !== "boolean" || typeof repo.owner?.id !== "number") return null;
+    const keys = await at.fetch(`${at.api}/repos/${path}/keys?per_page=100`, { headers }).catch(() => null);
+    const keyList = keys?.ok ? ((await jsonOf(keys)) as unknown[] | null) : null;
+    const facts = {
+      private: repo.private,
+      fork: repo.fork === true,
+      forks: typeof repo.forks_count === "number" ? repo.forks_count : -1,
+      ownerKind: repo.owner.type === "User" ? ("User" as const) : ("Organization" as const),
+      ownerId: String(repo.owner.id),
+      deployKeys: Array.isArray(keyList) ? keyList.length : null,
+    };
     const accounts: { id: string; login: string }[] = [];
     for (let page = 1; page <= READER_PAGES; page++) {
       const res = await at
@@ -153,7 +170,7 @@ export const githubHost: GitHost = {
         if (typeof c.id !== "number" || typeof c.login !== "string") return null;
         accounts.push({ id: String(c.id), login: c.login });
       }
-      if (list.length < 100) return { private: repo.private, accounts };
+      if (list.length < 100) return { ...facts, accounts };
     }
     return null;
   },

@@ -2369,14 +2369,16 @@ export async function fileBytesOf(deps: ArtifactDeps, actor: ArtifactActor, orgI
  * An uploaded file's stored bytes by its id alone, with no reader: only for a link this server signed for a file an
  * agent could read when it made it (`openConnectorMedia`). Null when it is gone.
  */
-export async function storedFileById(deps: ArtifactDeps, orgId: string, artifactId: string) {
+export async function storedFileById(deps: ArtifactDeps, orgId: string, artifactId: string, version?: number) {
   if (!UUID.test(artifactId) || !UUID.test(orgId)) return null;
   const [a] = await deps.db
     .select()
     .from(artifacts)
     .where(and(eq(artifacts.orgId, orgId), eq(artifacts.id, artifactId), isNull(artifacts.deletedAt)));
   if (a?.kind !== "file") return null;
-  return storedOf(deps, a, await versionRow(deps.db, a));
+  // A link's own version (`openConnectorMedia`), or the current one; a version that is gone serves nothing.
+  const v = await versionRow(deps.db, a, version).catch(() => null);
+  return v ? storedOf(deps, a, v) : null;
 }
 
 /**

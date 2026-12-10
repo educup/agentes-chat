@@ -55,6 +55,8 @@ import {
   ValidationError,
   waitIfPersonInControl,
 } from "../src";
+import { boundedPolicyOf, classifiedName } from "../src/personal-agents/tool-policy";
+import { createToolGateway } from "../src/tools/gateway";
 import { addMember, addUser, type Fixture, setup } from "./fixtures";
 import { until } from "./live-fixtures";
 import { pairMachine } from "./machine-fixtures";
@@ -1869,5 +1871,50 @@ describe("live view", () => {
     await markPageRead(f.db, ctx);
     expect(await requirePageRead(f.db, ctx)).toBeNull();
     live.close();
+  });
+});
+
+describe("a held run's view of the hand-over tools (ADR 0283, sixteenth round)", () => {
+  test("listed on a ready computer, browser_ask_person and desktop_ask_person are classified audience-aware, naming their readers", async () => {
+    await start();
+    // The desktop ready too: both screens' tools are listed, as a live placement lists them.
+    const both: MachineCaller = {
+      ...readyHub,
+      async status(id) {
+        const s = await readyHub.status(id);
+        return s
+          ? ({
+              ...s,
+              protocol: 999,
+              executors: { ...s.executors, desktop: { available: true } },
+              access: { ...s.access, tools: { ...s.access?.tools, desktop: true } },
+            } as MachineStatus)
+          : null;
+      },
+    };
+    await grantScopes(f.db, f.org.id, f.agent.id, [{ connectionId: null, scope: "desktop:use" }]);
+    const run = await runFor(f.owner.id);
+    const ctx = {
+      db: f.db,
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      runId: run.runId,
+      channelId: f.general.id,
+      threadRootId: crypto.randomUUID(),
+      triggerMessageId: crypto.randomUUID(),
+    };
+    // As the gateway lists them: from a source it trusts.
+    const listed = (
+      await createToolGateway({ sources: [createBrowserHandoffToolSource({ machines: { hub: both } })] }).list(ctx)
+    ).filter((t) => t.name.endsWith("_ask_person"));
+    expect(listed.map((t) => t.name).sort()).toEqual(["browser_ask_person", "desktop_ask_person"]);
+    for (const t of listed) {
+      expect([t.name, classifiedName(t.name), boundedPolicyOf(t, {}), typeof t.heldReaders]).toEqual([
+        t.name,
+        true,
+        "audience-aware",
+        "function",
+      ]);
+    }
   });
 });
