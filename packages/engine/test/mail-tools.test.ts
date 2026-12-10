@@ -193,7 +193,7 @@ test("send asks a person with the exact action; approved, it sends once and is c
   });
   if (r.type !== "approval") throw new Error("expected an approval");
   expect(r.approval.title).toBe('Send email to ana@acme.com, boss@acme.com: "Hi"');
-  expect(r.approval.detail).toBe(
+  expect(r.approval.detail?.replace(/\nMessage-Hash: [0-9a-f]{64}/, "")).toBe(
     "From: hello@example.com\nTo: ana@acme.com\nCc: boss@acme.com\nSubject: Hi\n\nHello there",
   );
   expect(m.box.state.sent).toEqual([]);

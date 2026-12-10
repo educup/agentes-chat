@@ -344,6 +344,10 @@ export const actionHash = (action: {
 export const APPROVAL_TTL_MS = 24 * 3600_000;
 /** How much of a call's `describe().detail` an approval card keeps. */
 export const APPROVAL_DETAIL_CHARS = 2000;
+/** A card whose detail is the whole of what it does (`fullDetail`: an email). */
+export const FULL_DETAIL_CHARS = 250_000;
+const detailCap = (tool: Pick<ToolDefinition, "fullDetail">) =>
+  tool.fullDetail ? FULL_DETAIL_CHARS : APPROVAL_DETAIL_CHARS;
 const TOOL_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
 /** The most of a tool's output the model gets. */
 export const MAX_RESULT_CHARS = 50_000;
@@ -946,7 +950,7 @@ export function createToolGateway(deps: {
     ]);
     // An agent that never asks: nothing waits for approval, so the stored call is the run's to do at its time.
     const unasked = unaskedAtNever(level, tool, authority);
-    const described = tool.describe?.(input) ?? { title: tool.name, detail: canonicalJson(input) };
+    const described = tool.describe?.(input, ctx) ?? { title: tool.name, detail: canonicalJson(input) };
     const connectionId = tool.connectionId ?? null;
     const [approval] = await ctx.db
       .insert(approvals)
@@ -963,7 +967,7 @@ export function createToolGateway(deps: {
         params: input,
         actionHash: actionHash({ tool: tool.name, scope: tool.scope, connectionId, params: input }),
         title: cutMarked(described.title, 300),
-        detail: cutMarked(described.detail ?? "", APPROVAL_DETAIL_CHARS),
+        detail: cutMarked(described.detail ?? "", detailCap(tool)),
         why: request.why,
         ownerUserId: owner.ownerUserId,
         ownerRoleId: owner.ownerRoleId,
@@ -1287,6 +1291,9 @@ export function createToolGateway(deps: {
     const owner = tool.ownerApprovesWhenHeld;
     if (owner && bound.length === 1 && bound[0] === owner && (await ownerAloneHolds(ctx.db, ctx, owner)))
       return "owner";
+    // Allowed outright to its owner's run held to them alone in their DM (`ownerAloneAllows`, twenty-fifth round).
+    const alone = tool.ownerAloneAllows;
+    if (alone && bound.length === 1 && bound[0] === alone && (await ownerAloneHolds(ctx.db, ctx, alone))) return false;
     return bounded === "refuse-when-bounded" || !(await heldReadersFit(tool, input, ctx, bound));
   }
 
@@ -1363,7 +1370,12 @@ export function createToolGateway(deps: {
         }
         return ranBefore(row ?? approval);
       }
-      output = await run(tool, approval.params, { ...ctx, toolUseId, approved: true }, 1);
+      output = await run(
+        tool,
+        approval.params,
+        { ...ctx, toolUseId, approved: true, approvedDetail: approval.detail },
+        1,
+      );
       if (output.confidential) {
         const sealed = ctx.runId ? await runConfidentiality(ctx.db, ctx.orgId, ctx.runId) : null;
         if (readsConfidential(ctx, sealed)) marks = tool.connectionId ?? null;
@@ -1971,7 +1983,10 @@ export function createToolGateway(deps: {
             )
           : null;
         if (asked && !asked.ok) return finish({ content: asked.message, isError: true }, "refused");
-        const described = tool.describe?.(call.input) ?? { title: `${tool.name}`, detail: canonicalJson(call.input) };
+        const described = tool.describe?.(call.input, ctx) ?? {
+          title: `${tool.name}`,
+          detail: canonicalJson(call.input),
+        };
         const connectionId = tool.connectionId ?? null;
         const [approval] = await ctx.db
           .insert(approvals)
@@ -1989,7 +2004,7 @@ export function createToolGateway(deps: {
             params: call.input,
             actionHash: actionHash({ tool: tool.name, scope: tool.scope, connectionId, params: call.input }),
             title: cutMarked(onCard(described.title), 300),
-            detail: cutMarked(onCard(described.detail ?? ""), APPROVAL_DETAIL_CHARS),
+            detail: cutMarked(onCard(described.detail ?? ""), detailCap(tool)),
             why,
             origin: authority ? approvalOrigin(authority) : null,
             ownerUserId: owner.ownerUserId,

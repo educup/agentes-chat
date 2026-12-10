@@ -1,4 +1,5 @@
 import { type Executor, rowsOf, sql } from "@agenteschat/db";
+import { personAgentDmKey } from "../dms";
 import { audienceOfAnchors, storedAudience } from "./reach";
 
 /**
@@ -20,6 +21,13 @@ export async function ownerAloneHolds(
       where org_id = ${ctx.orgId}::uuid and id = ${ctx.agentId}::uuid`),
   );
   if (agent?.scope !== "personal" || agent.owner !== owner) return false;
+  // Their DM with this very agent (twenty-fifth round): not any conversation that happens to have one reader.
+  const [channel] = rowsOf<{ kind: string; dm_key: string | null }>(
+    await db.execute(
+      sql`select kind, dm_key from channels where org_id = ${ctx.orgId}::uuid and id = ${ctx.channelId}::uuid`,
+    ),
+  );
+  if (channel?.kind !== "dm" || channel.dm_key !== personAgentDmKey(owner, ctx.agentId)) return false;
   const readers = await audienceOfAnchors(db, ctx.orgId, [ctx.channelId]);
   return readers.length === 1 && readers[0] === owner;
 }
