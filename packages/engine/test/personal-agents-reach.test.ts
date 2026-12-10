@@ -1111,8 +1111,10 @@ describe("round 3 review fixes (ADR 0283 phase 2)", () => {
   test("what goes out after a reply is written (live event, notification) reaches only its checked audience", async () => {
     f = await setup();
     const w = await world();
-    const { reply } = await delivered(w, "@dora o orçamento fecha em 42");
+    const { ctx, reply } = await delivered(w, "@dora o orçamento fecha em 42");
     expect(await deliveredAudience(f.db, f.org.id, reply.id)).toEqual(new Set([f.owner.id, w.bruno.id, w.carla.id]));
+    // A reached run's reply (an unreached one's goes live to the channel, twenty-seventh round).
+    await markReached(f.db, f.org.id, ctx.runId, { unknown: true });
     // Dora joins after it was written: she gets neither the live body nor a notification of it.
     await addChannelMember(f.db, w.bruno.id, f.org.id, w.finance.id, { userId: w.dora.id });
     const event = {
@@ -5259,5 +5261,203 @@ describe("round 25: the core (ADR 0283 §13)", () => {
     expect(reactions(w.dora.id)).toBeNull();
     expect(pinned(w.dora.id)).toBeNull();
     expect(reactions(w.carla.id)).not.toBeNull();
+  });
+});
+
+describe("round 27: the core (ADR 0283 §13)", () => {
+  /** A routine run of Dot's, its report to Bruno's DM with Dot, in the room of routine `routineId`. */
+  async function routineRun(w: Awaited<ReturnType<typeof world>>, routineId: string) {
+    const { openRoutineRoom } = await import("../src/routine-room");
+    const room = await openRoutineRoom(f.db, f.org.id, w.dot.id, routineId);
+    const brief = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: room.id,
+      author: { type: "person", userId: w.bruno.id },
+      body: "Vigie o plano.",
+      meta: {
+        routineBrief: { routineId, routineRunId: crypto.randomUUID(), deliverTo: { channelId: w.withDot.id } },
+      },
+    });
+    const [run] = await f.db
+      .insert(schema.agentRuns)
+      .values({
+        orgId: f.org.id,
+        agentId: w.dot.id,
+        channelId: room.id,
+        threadRootId: brief.id,
+        triggerMessageId: brief.id,
+        trigger: "mention",
+        hop: 1,
+        background: true,
+        status: "running",
+      })
+      .returning();
+    if (!run) throw new Error("no run");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: run.id, agentId: w.dot.id });
+    return { runId: run.id, roomId: room.id };
+  }
+  async function item(agentId: string, channelId: string, sourceIds: string[], content: string) {
+    const [row] = await f.db
+      .insert(schema.contextItems)
+      .values({
+        orgId: f.org.id,
+        kind: "fact",
+        scopeType: "agent",
+        scopeId: agentId,
+        agentId,
+        subjectKey: "prazo",
+        content,
+        channelIds: [channelId],
+        sourceIds,
+        createdByKind: "agent",
+        createdById: agentId,
+      })
+      .returning();
+    if (!row) throw new Error("no item");
+    return row;
+  }
+
+  test("a: a personal routine re-reads what it learned in its room", async () => {
+    f = await setup();
+    const w = await world();
+    const routineId = crypto.randomUUID();
+    const first = await routineRun(w, routineId);
+    const learned = await item(w.dot.id, first.roomId, [first.runId], "O prazo é sexta-290.");
+    const later = await routineRun(w, routineId);
+    const { decideRunItems } = await import("../src/context/run-items");
+    const decided = await decideRunItems(f.db, f.org.id, later.runId, [learned]);
+    expect([...decided.admitted]).toEqual([learned.id]);
+  });
+
+  test("a: a personal agent re-reads what it learned in an agents' DM; with no run behind it, nothing", async () => {
+    f = await setup();
+    const w = await world();
+    const eve = await personal(w.bruno.id, "Eve", "eve");
+    const asker = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "@dot pergunte à eve");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: asker.runId, agentId: w.dot.id });
+    const asked = await use([createAskAgentToolSource()], asker, "ask_agent", { agent: "eve", question: "o prazo?" });
+    expect(asked.isError).toBeFalsy();
+    const [row] = await f.db
+      .select()
+      .from(schema.agentConsultations)
+      .where(eq(schema.agentConsultations.askerRunId, asker.runId));
+    if (!row?.targetRunId) throw new Error("no consulted run");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: row.targetRunId, agentId: eve.id });
+    const learned = await item(eve.id, row.channelId, [row.targetRunId], "O prazo é sexta-291.");
+    const unplaced = await item(eve.id, row.channelId, [], "O prazo é sexta-292.");
+    const withEve = await openPersonAgentDm(f.db, f.org.id, w.bruno.id, eve.id);
+    const later = await runOf(eve.id, w.bruno.id, withEve.id, "@eve o prazo?");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: later.runId, agentId: eve.id });
+    const { decideRunItems } = await import("../src/context/run-items");
+    const decided = await decideRunItems(f.db, f.org.id, later.runId, [learned, unplaced]);
+    expect([...decided.admitted]).toEqual([learned.id]);
+  });
+
+  test("a: what a routine learned in its room is the one it consolidates into, not a copy", async () => {
+    f = await setup();
+    const w = await world();
+    const routineId = crypto.randomUUID();
+    const first = await routineRun(w, routineId);
+    const learned = await item(w.dot.id, first.roomId, [first.runId], "O prazo é sexta-293.");
+    const later = await routineRun(w, routineId);
+    const { consolidateItem } = await import("../src/context/items");
+    const { memoryJudging } = await import("../src/context/summaries");
+    const res = await consolidateItem(
+      f.db,
+      {
+        orgId: f.org.id,
+        kind: "fact",
+        scopeType: "agent",
+        scopeId: w.dot.id,
+        agentId: w.dot.id,
+        subject: "prazo",
+        content: "O prazo é sexta-293.",
+        channelIds: [later.roomId],
+        sourceIds: [later.runId],
+        trust: "high",
+      },
+      { ...memoryJudging(f.context, { db: f.db, agentId: w.dot.id, runId: later.runId }), semantic: false },
+    );
+    expect(res.action).not.toBe("created");
+    expect(res.item.id).toBe(learned.id);
+  });
+
+  /** Dot's run in #finance (reached or not) and its reply; then Dora joins #finance. */
+  async function financeReply(w: Awaited<ReturnType<typeof world>>, reached: boolean) {
+    const run = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot oi");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: run.runId, agentId: w.dot.id });
+    if (reached) await markReached(f.db, f.org.id, run.runId, { unknown: true });
+    const reply = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.finance.id,
+      author: { type: "agent", agentId: w.dot.id, runId: run.runId, hop: 1 },
+      body: "o orçamento fecha amanhã-294",
+    });
+    await addChannelMember(f.db, w.bruno.id, f.org.id, w.finance.id, { userId: w.dora.id });
+    return { run, reply };
+  }
+  const created = (w: Awaited<ReturnType<typeof world>>, reply: { id: string; agentRunId: string | null }) =>
+    channelActivityForViewers(f.db, f.org.id, {
+      type: "message.created",
+      channelId: w.finance.id,
+      messageId: reply.id,
+      agentRunId: reply.agentRunId,
+    });
+  /** Dot's run answering in #board, which only the owner reads (not Bruno, Dot's owner): reached or not. */
+  async function boardRun(w: Awaited<ReturnType<typeof world>>, reached: boolean) {
+    const run = await runOf(w.dot.id, f.owner.id, w.board.id, "@dot some");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: run.runId, agentId: w.dot.id });
+    expect((await runRow(run.runId)).personalAudience).not.toContain(w.bruno.id);
+    if (reached) await markReached(f.db, f.org.id, run.runId, { unknown: true });
+    return channelActivityForViewers(f.db, f.org.id, {
+      type: "agent.intent",
+      channelId: w.board.id,
+      threadId: null,
+      runId: run.runId,
+      agentId: w.dot.id,
+      text: "vou somar o orçamento-295",
+    });
+  }
+  async function runRow(id: string) {
+    const [row] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, id));
+    if (!row) throw new Error("no run");
+    return row;
+  }
+
+  test("d: someone who joined after an unreached run's reply gets it and its progress live", async () => {
+    f = await setup();
+    const w = await world();
+    const { reply } = await financeReply(w, false);
+    expect((await created(w, reply))(w.dora.id)).not.toBeNull();
+    // Its progress words reach its owner outside its audience too, as a workspace agent's would reach the channel.
+    expect(JSON.stringify((await boardRun(w, false))(w.bruno.id))).toContain("orçamento-295");
+  });
+
+  test("d: someone who joined after a reached run's reply gets neither its reply nor its progress words", async () => {
+    f = await setup();
+    const w = await world();
+    const { reply } = await financeReply(w, true);
+    expect((await created(w, reply))(w.dora.id)).toBeNull();
+    expect((await created(w, reply))(w.carla.id)).not.toBeNull();
+    const progress = (await boardRun(w, true))(w.bruno.id);
+    expect(progress).not.toBeNull();
+    expect(JSON.stringify(progress)).not.toContain("orçamento-295");
+  });
+
+  test("c: filtering the audit by someone else's personal agent finds none of the rows that name it as via", async () => {
+    f = await setup();
+    const w = await world();
+    await f.db.insert(schema.auditLog).values({
+      orgId: f.org.id,
+      actorType: "person",
+      actorId: w.bruno.id,
+      action: "proposal.accepted",
+      targetType: "proposal",
+      targetId: crypto.randomUUID(),
+      details: { via: w.dot.id },
+    });
+    const { listAudit } = await import("../src/agent-audit");
+    const { rows } = await listAudit(f.db, f.owner.id, f.org.id, { via: w.dot.id });
+    expect(rows).toEqual([]);
   });
 });

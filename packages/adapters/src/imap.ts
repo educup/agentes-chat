@@ -462,14 +462,25 @@ export function createImapMailConnector(options: ImapAdapterOptions = {}): MailC
           date: new Date(),
           messageId: `<${randomUUID()}@${domainOf(from)}>`,
         };
-        if (mail.inReplyTo) {
+        if (mail.resolved) {
+          // Resolved before it was approved (R8): exactly these headers and attachments, nothing read again.
+          if (mail.resolved.inReplyTo) options.inReplyTo = mail.resolved.inReplyTo;
+          if (mail.resolved.references?.length) options.references = mail.resolved.references;
+          if (mail.resolved.attachments.length) {
+            options.attachments = mail.resolved.attachments.map((a) => ({
+              filename: a.filename,
+              content: Buffer.from(a.data),
+              contentType: a.contentType,
+            }));
+          }
+        } else if (mail.inReplyTo) {
           const original = await readMessage(s, mail.inReplyTo);
           const headers = replyHeaders(original);
           if (headers.inReplyTo) options.inReplyTo = headers.inReplyTo;
           if (headers.references) options.references = headers.references;
           options.subject = replySubject(mail.subject, original.subject);
         }
-        if (mail.forwardOf) {
+        if (mail.forwardOf && !mail.resolved) {
           const original = await readMessage(s, mail.forwardOf);
           const ref = parseMessageId(mail.forwardOf);
           options.subject = forwardSubject(mail.subject, original.subject);
@@ -496,6 +507,7 @@ export function createImapMailConnector(options: ImapAdapterOptions = {}): MailC
       };
 
       const provider: MailProvider = {
+        exactSend: true,
         listFolders: () => run((s) => loadFolders(s, true)),
 
         search: (query) =>

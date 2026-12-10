@@ -893,6 +893,36 @@ describe("IMAP connector", () => {
     ]);
   });
 
+  test("a resolved payload goes out exactly: its headers and attachments, the original not read again", async () => {
+    const { imap, smtp, options } = mailbox();
+    imap.add("INBOX", MULTIPART, {
+      structure: MULTIPART_STRUCTURE,
+      parts: { "1": Buffer.from("Report attached.") },
+      decoded: { "2": Buffer.from("%PDF-changed\n") },
+    });
+    const provider = await createImapMailConnector(options).open(account());
+    await provider.send({
+      to: ["carla@x.com"],
+      cc: [],
+      bcc: [],
+      subject: "Fwd: Report",
+      text: "As shown on the card",
+      forwardOf: "INBOX:7:1",
+      resolved: {
+        inReplyTo: "<shown@x.com>",
+        references: ["<shown@x.com>"],
+        attachments: [
+          { filename: "shown.pdf", contentType: "application/pdf", data: new TextEncoder().encode("%PDF") },
+        ],
+      },
+    });
+    const parsed = await simpleParser(Buffer.from(smtp.sent[0]?.raw ?? ""));
+    expect(parsed.text?.trim()).toBe("As shown on the card");
+    expect(parsed.inReplyTo).toBe("<shown@x.com>");
+    expect(parsed.attachments.map((a) => [a.filename, a.content.toString()])).toEqual([["shown.pdf", "%PDF"]]);
+    expect(provider.exactSend).toBe(true);
+  });
+
   test("createDraft appends to Drafts with \\Draft and returns its id (also without UIDPLUS)", async () => {
     const { imap, smtp, options } = mailbox();
     const provider = await createImapMailConnector(options).open(account());

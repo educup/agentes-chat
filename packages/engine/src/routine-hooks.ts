@@ -587,11 +587,29 @@ async function acceptIn(
     // Its log row's id goes with it, so a call given back to the queue still points to its run.
     const id = Bun.randomUUIDv7();
     const source = sourceOf(hook.source);
+    // Who may read it, as it comes (ADR 0283 §13, twenty-seventh round): a person's own connection's call is theirs
+    // alone for good, whoever the connection belongs to later; the workspace's, who may use it. Read live too.
+    const [connection] = source
+      ? await tx
+          .select({ ownerUserId: schema.connectorConnections.ownerUserId })
+          .from(schema.connectorConnections)
+          .where(
+            and(
+              eq(schema.connectorConnections.id, source.connectionId),
+              eq(schema.connectorConnections.orgId, hook.orgId),
+            ),
+          )
+      : [];
+    const audience: HookCall["audience"] = connection
+      ? connection.ownerUserId
+        ? [connection.ownerUserId]
+        : "workspace"
+      : [];
     // Where it came from, named on the call itself (twentieth round): a connected app's, or the routine's own address.
     const kept = {
       ...callOf(call),
       id,
-      ...(source ? { connectionId: source.connectionId } : { origin: "raw" as const }),
+      ...(source ? { connectionId: source.connectionId, audience } : { origin: "raw" as const }),
     };
     const { outcome, runId } = await queueEventRun(
       { db: tx },
@@ -639,6 +657,11 @@ interface HookCall {
    * (ADR 0283 §13, nineteenth round).
    */
   connectionId?: string;
+  /**
+   * Who may read a connected app's call, taken as it came (twenty-seventh round): its owner for a person's own
+   * connection, `workspace` for the workspace's. Absent on calls kept before: nobody reads their content.
+   */
+  audience?: string[] | "workspace";
   /** A call to the routine's own address (no connected app): named so a call that lost its source is told apart. */
   origin?: "raw";
   /** Runs it was in that ended without finishing it. */
@@ -975,18 +998,27 @@ export interface RoutineRunCallView {
  */
 export function callReader(db: Executor, orgId: string, viewerId: string | null) {
   const usable = new Map<string, boolean>();
-  return async (c: { connectionId?: unknown; origin?: unknown }) => {
+  return async (c: { connectionId?: unknown; origin?: unknown; audience?: unknown }) => {
     if (typeof c.connectionId !== "string" || !c.connectionId) return c.origin === "raw" && !c.connectionId;
     if (viewerId === null) return false;
+    // Who it was for when it came (twenty-seventh round): a connection moved to the workspace since doesn't widen it,
+    // and a call kept before its audience was can't be placed.
+    const audience = c.audience;
+    if (!(audience === "workspace" || (Array.isArray(audience) && audience.includes(viewerId)))) return false;
     if (!usable.has(c.connectionId)) {
       const { connectorNotYours } = await import("./connector-triggers");
       const [connection] = await db
-        .select({ ownerUserId: schema.connectorConnections.ownerUserId })
+        .select({
+          ownerUserId: schema.connectorConnections.ownerUserId,
+          revokedAt: schema.connectorConnections.revokedAt,
+        })
         .from(schema.connectorConnections)
         .where(and(eq(schema.connectorConnections.id, c.connectionId), eq(schema.connectorConnections.orgId, orgId)));
+      // And who may use it now: a disconnected one (`revokedAt`) is nobody's.
       usable.set(
         c.connectionId,
         Boolean(connection) &&
+          !connection?.revokedAt &&
           !(await connectorNotYours(db as never, orgId, connection as { ownerUserId: string | null }, viewerId)),
       );
     }

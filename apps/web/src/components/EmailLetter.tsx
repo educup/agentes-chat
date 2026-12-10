@@ -1,4 +1,5 @@
 import type { ApprovalEmail } from "@agenteschat/client";
+import { formatBytes } from "@agenteschat/client/lib/files";
 import { Icon } from "@agenteschat/ui";
 import { useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -11,7 +12,7 @@ import "./email-letter.css";
  * the raw values.
  */
 export function EmailLetter({ email, full }: { email: ApprovalEmail; full?: boolean }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [open, setOpen] = useState(false);
   const words = useRef<HTMLDivElement>(null);
   const reveal = useReveal(words, open);
@@ -46,6 +47,19 @@ export function EmailLetter({ email, full }: { email: ApprovalEmail; full?: bool
           <dt>{t("approval.email.subject")}</dt>
           <dd className="email-letter__subject">{email.subject || t("approval.email.noSubject")}</dd>
         </div>
+        {email.attachments?.length ? (
+          <div className="email-letter__row">
+            <dt>{t("issues.files.title")}</dt>
+            <dd>
+              {email.attachments.map((a) => (
+                <div key={a.sha256 + a.filename}>
+                  <b>{a.filename}</b>
+                  <span className="email-letter__muted"> · {formatBytes(i18n.language, a.size)}</span>
+                </div>
+              ))}
+            </dd>
+          </div>
+        ) : null}
       </dl>
       {email.body && (
         <div ref={words} className="email-letter__body" data-folded={folded ? "" : undefined}>
