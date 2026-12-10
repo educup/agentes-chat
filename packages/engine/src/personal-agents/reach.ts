@@ -286,6 +286,11 @@ export async function heldReached(db: Executor, orgId: string, runId: string): P
 /** What the read doors know of a run that reads (`markReached`): its conversation, and whether it is a personal agent's. */
 interface ReaderFacts {
   channelId: string;
+  /** Its thread: with the channel's top level, its own conversation (outside an agents' DM). */
+  threadRootId?: string;
+  triggerMessageId?: string;
+  /** Whether its channel is a DM between agents only, where only its own thread is its conversation. */
+  agentsDm?: boolean;
   /** Unknown until the run's agent was read: `readerFacts` reads it only when a read takes in something from elsewhere. */
   personal?: boolean;
 }
@@ -295,59 +300,119 @@ const READERS_KEPT = 5_000;
 /** Records a run's facts as it starts (`executor`): the doors then read none of them again. */
 export function rememberReader(runId: string, facts: ReaderFacts) {
   if (readers.size >= READERS_KEPT) readers.delete(readers.keys().next().value as string);
-  readers.set(runId, facts);
+  readers.set(runId, { ...readers.get(runId), ...facts });
 }
 
-/** A run's facts for the read doors: remembered, else read once (a run keeps its agent and its channel). */
+/** A run's facts for the read doors: remembered, else read once (a run keeps its agent and its conversation). */
 export async function readerFacts(db: Executor, orgId: string, runId: string): Promise<ReaderFacts | null> {
   const known = readers.get(runId);
-  if (known?.personal !== undefined) return known;
+  if (known?.personal !== undefined && known.agentsDm !== undefined && known.threadRootId) return known;
   if (!UUID.test(runId)) return null;
-  const [row] = rowsOf<{ channel_id: string; personal: boolean | string }>(
-    await db.execute(sql`select r.channel_id, a.scope = 'personal' as personal from ${schema.agentRuns} r
-      join ${agents} a on a.org_id = r.org_id and a.id = r.agent_id
+  const [row] = rowsOf<{
+    channel_id: string;
+    thread_root_id: string;
+    trigger_message_id: string;
+    personal: boolean | string;
+    agents_dm: boolean | string;
+  }>(
+    await db.execute(sql`select r.channel_id, r.thread_root_id, r.trigger_message_id, a.scope = 'personal' as personal,
+        coalesce(c.kind = 'dm' and c.dm_key is not null and position('u:' in c.dm_key) = 0, true) as agents_dm
+      from ${schema.agentRuns} r join ${agents} a on a.org_id = r.org_id and a.id = r.agent_id
+      left join ${schema.channels} c on c.id = r.channel_id
       where r.org_id = ${orgId}::uuid and r.id = ${runId}::uuid`),
   );
   if (!row) return null;
-  const facts = { channelId: row.channel_id, personal: row.personal === true || row.personal === "t" };
+  const facts = {
+    channelId: row.channel_id,
+    threadRootId: row.thread_root_id,
+    triggerMessageId: row.trigger_message_id,
+    personal: row.personal === true || row.personal === "t",
+    agentsDm: row.agents_dm === true || row.agents_dm === "t",
+  };
   rememberReader(runId, facts);
   return facts;
 }
 
+/** A conversation read as a place: a channel's top level (no thread root) or one of its threads. */
+export interface ReadPlace {
+  channelId: string | null | undefined;
+  threadRootId?: string | null;
+}
+
+type Ids = readonly (string | null | undefined)[];
+
 /** What a read took in, by where it came from (`markReached`). */
 export interface ReadSources {
-  channels?: readonly (string | null | undefined)[];
-  runs?: readonly (string | null | undefined)[];
-  messages?: readonly (string | null | undefined)[];
-  artifacts?: readonly (string | null | undefined)[];
-  /** A source that can't be classified: fail closed. */
+  /** Conversations read as places. */
+  places?: readonly ReadPlace[];
+  /** Channels read at their top level (`places` without a thread). */
+  channels?: Ids;
+  /**
+   * Records read, each placed by its own row: messages, runs, files, approvals, outcomes, consultations. One that
+   * resolves to none counts as reached (fail closed).
+   */
+  refs?: Ids;
+  /** As `refs`, by kind (callers that know it). */
+  runs?: Ids;
+  messages?: Ids;
+  artifacts?: Ids;
+  /** A source that can't be placed: fail closed. */
   unknown?: boolean;
 }
 
+/** Whether `place` is plainly run `facts`'s own conversation, by what the doors know without a statement. */
+export function ownPlace(facts: ReaderFacts | undefined, place: ReadPlace): boolean {
+  if (!facts || facts.agentsDm !== false || !facts.threadRootId) return false;
+  if (place.channelId !== facts.channelId) return false;
+  return !place.threadRootId || place.threadRootId === facts.threadRootId;
+}
+
+/** The facts the doors remember of run `runId`, for `ownPlace` (none read). */
+export const knownReader = (runId: string) => readers.get(runId);
+
 /**
  * Marks run `runId` as having reached something private from outside its own conversation (`run_reach`, ADR 0283 §13,
- * fourteenth round), when it is a personal agent's run and these sources include such a thing. Nothing for any other
- * run, and no statement when every source is plainly its own conversation's.
+ * fourteenth and fifteenth rounds), when it is a personal agent's run and these sources include such a thing. Nothing
+ * for any other run, and no statement when every source is plainly its own conversation's. A source id that isn't one
+ * (malformed) can't be placed: reached.
  */
 export async function markReached(db: Executor, orgId: string, runId: string | null, read: ReadSources) {
   if (!runId) return;
-  const ids = (xs?: readonly (string | null | undefined)[]) => [
-    ...new Set((xs ?? []).filter((x): x is string => typeof x === "string" && UUID.test(x))),
+  let malformed = false;
+  const ids = (xs?: Ids) => [
+    ...new Set(
+      (xs ?? []).filter((x): x is string => {
+        if (x === null || x === undefined) return false;
+        if (UUID.test(x)) return true;
+        malformed = true;
+        return false;
+      }),
+    ),
   ];
-  const runs = ids(read.runs).filter((id) => id !== runId);
-  const messages = ids(read.messages);
-  const artifacts = ids(read.artifacts);
-  const others = runs.length + messages.length + artifacts.length;
-  // Its own conversation's reads cost nothing: the channel is known from the run's start (`rememberReader`).
-  const own = readers.get(runId)?.channelId;
-  if (!read.unknown && others === 0 && own && ids(read.channels).every((id) => id === own)) return;
+  const refs = [
+    ...new Set([...ids(read.refs), ...ids(read.runs), ...ids(read.messages), ...ids(read.artifacts)]),
+  ].filter((id) => id !== runId);
+  const placed = [
+    ...(read.places ?? []),
+    ...(read.channels ?? []).map((channelId) => ({ channelId, threadRootId: null })),
+  ];
+  const places: { c: string; t: string | null }[] = [];
+  for (const p of placed) {
+    if (p.channelId === null || p.channelId === undefined) continue;
+    if (!UUID.test(p.channelId) || (p.threadRootId && !UUID.test(p.threadRootId))) malformed = true;
+    else places.push({ c: p.channelId, t: p.threadRootId ?? null });
+  }
+  const unknown = read.unknown === true || malformed;
+  // Its own conversation's reads cost nothing: it is known from the run's start (`rememberReader`).
+  const known = readers.get(runId);
+  const own = (p: { c: string; t: string | null }) => ownPlace(known, { channelId: p.c, threadRootId: p.t });
+  if (!unknown && refs.length === 0 && places.every(own)) return;
   const reader = await readerFacts(db, orgId, runId);
   if (!reader?.personal) return;
-  const channels = ids(read.channels).filter((id) => id !== reader.channelId);
-  if (!read.unknown && channels.length + others === 0) return;
-  const arr = (xs: string[]) => `{${xs.join(",")}}`;
-  await db.execute(sql`select run_reach(${runId}::uuid, ${arr(channels)}::uuid[], ${arr(runs)}::uuid[],
-    ${arr(messages)}::uuid[], ${arr(artifacts)}::uuid[], ${read.unknown === true})`);
+  const elsewhere = places.filter((p) => !ownPlace(reader, { channelId: p.c, threadRootId: p.t }));
+  if (!unknown && refs.length === 0 && elsewhere.length === 0) return;
+  await db.execute(sql`select run_reach(${runId}::uuid, ${JSON.stringify(elsewhere)}::jsonb,
+    ${`{${refs.join(",")}}`}::uuid[], ${unknown})`);
 }
 
 /** A run's stored audience (`ensurePersonalAudience`), or null before it was taken. */

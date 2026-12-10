@@ -55,7 +55,7 @@ import { enqueueRunJob } from "../src/mission-runs";
 import { createNotebookToolSource } from "../src/notebook";
 import { notifyMessage } from "../src/notification-producers";
 import { channelActivityForViewers } from "../src/personal-agents/activity";
-import { admitFile, admitHeldItems, readAsRun, runMessage } from "../src/personal-agents/admit";
+import { admitAndMark, admitFile, admitHeldItems, readAsRun, runMessage } from "../src/personal-agents/admit";
 import { allowsPersonalConsultation, ownersAgentsPrompt } from "../src/personal-agents/consult";
 import { anchorsOfRun, producerFits, wikiAudienceOf } from "../src/personal-agents/consultation-audience";
 import {
@@ -74,6 +74,7 @@ import {
   audienceOfAnchors,
   deliveredAudience,
   ensurePersonalAudience,
+  markReached,
   sealedItemIds,
 } from "../src/personal-agents/reach";
 import { BOUNDED_TOOL_REFUSAL, boundedPolicyOf } from "../src/personal-agents/tool-policy";
@@ -3379,6 +3380,105 @@ describe("round 14: refusals key on what a personal run reached (ADR 0283 §13)"
     const ctx = await ownerDmRun(w, "@dot o que você lembra?");
     const item = { id: crypto.randomUUID(), kind: "fact", sourceIds: [], channelIds: [] };
     expect((await admitHeldItems(f.db, f.org.id, ctx.runId, [item])).has(item.id)).toBe(true);
+    expect(await reachedOf(ctx.runId)).toBe(true);
+  });
+});
+
+describe("round 15: the core of what a run reached (ADR 0283 §13)", () => {
+  const reachedOf = async (runId: string) =>
+    (await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, runId)))[0]?.personalReached;
+  async function started(channelId: string, body = "@dot oi") {
+    const w = await world();
+    const ctx = await runOf(w.dot.id, w.bruno.id, channelId === "dm" ? w.withDot.id : channelId, body);
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: ctx.runId, agentId: w.dot.id });
+    return { w, ctx };
+  }
+
+  test("admitAndMark marks only the records it returns: neither a withheld one nor one cut by the limit", async () => {
+    f = await setup();
+    const w = await world();
+    const ctx = await runOf(w.dot.id, w.bruno.id, f.general.id, "@dot lista");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: ctx.runId, agentId: w.dot.id });
+    // A record held to Bruno alone, read where #general's readers read the answer: withheld.
+    const held = { id: "held", producerRunId: null, audience: [w.bruno.id], channelId: w.finance.id };
+    const cut = { id: "cut", channelId: w.finance.id };
+    const here = { id: "here", channelId: f.general.id };
+    const got = await admitAndMark(f.db, f.org.id, ctx.runId, [held, here, cut], (r) => r, { limit: 1 });
+    expect(got.map((r) => r.id)).toEqual(["here"]);
+    expect(await reachedOf(ctx.runId)).toBe(false);
+    // Returned, a private place from elsewhere marks it.
+    expect((await admitAndMark(f.db, f.org.id, ctx.runId, [cut], (r) => r)).map((r) => r.id)).toEqual(["cut"]);
+    expect(await reachedOf(ctx.runId)).toBe(true);
+  });
+
+  test("a record that names no place nor source, a malformed id, and a source that resolves to nothing count as reached", async () => {
+    f = await setup();
+    const { w, ctx: a } = await started("dm");
+    await admitAndMark(f.db, f.org.id, a.runId, [{ id: "x" }], (r) => r);
+    expect(await reachedOf(a.runId)).toBe(true);
+    const b = await runOf(w.dot.id, w.bruno.id, w.withDot.id);
+    await markReached(f.db, f.org.id, b.runId, { refs: ["not-an-id"] });
+    expect(await reachedOf(b.runId)).toBe(true);
+    const c = await runOf(w.dot.id, w.bruno.id, w.withDot.id);
+    await markReached(f.db, f.org.id, c.runId, { refs: [crypto.randomUUID()] });
+    expect(await reachedOf(c.runId)).toBe(true);
+    // A memory item naming a source that is no record: reached (it was flagged only when it named nothing).
+    const d = await runOf(w.dot.id, w.bruno.id, w.withDot.id);
+    const item = {
+      id: crypto.randomUUID(),
+      kind: "fact",
+      sourceIds: [crypto.randomUUID()],
+      channelIds: [w.withDot.id],
+    };
+    await admitHeldItems(f.db, f.org.id, d.runId, [item]);
+    expect(await reachedOf(d.runId)).toBe(true);
+  });
+
+  test("by conversation, not channel: another thread of a private channel reaches; its own thread and top level don't", async () => {
+    f = await setup();
+    const w = await world();
+    const root = await say(w.bruno.id, w.finance.id, "orçamento?");
+    const other = await say(w.carla.id, w.finance.id, "outro assunto segredo-181");
+    const reply = await say(w.carla.id, w.finance.id, "resposta segredo-182", other.id);
+    const trigger = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.finance.id,
+      threadId: root.id,
+      author: { type: "person", userId: w.bruno.id },
+      body: "@dot resume",
+    });
+    const [run] = await f.db
+      .insert(schema.agentRuns)
+      .values({
+        orgId: f.org.id,
+        agentId: w.dot.id,
+        channelId: w.finance.id,
+        threadRootId: root.id,
+        triggerMessageId: trigger.id,
+        trigger: "mention",
+        hop: 1,
+        status: "running",
+      })
+      .returning();
+    if (!run) throw new Error("no run");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: run.id, agentId: w.dot.id });
+    await readAsRun(f.db, f.org.id, run.id, [root, other, trigger]);
+    expect(await reachedOf(run.id)).toBe(false);
+    await readAsRun(f.db, f.org.id, run.id, [reply]);
+    expect(await reachedOf(run.id)).toBe(true);
+  });
+
+  test("a message forwarded from outside our apps, read from history, can't be placed: reached", async () => {
+    f = await setup();
+    const { w, ctx } = await started("dm");
+    const forwarded = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.withDot.id,
+      author: { type: "person", userId: w.bruno.id },
+      body: "encaminhada segredo-183",
+      meta: { readOutside: true },
+    });
+    await readAsRun(f.db, f.org.id, ctx.runId, [forwarded]);
     expect(await reachedOf(ctx.runId)).toBe(true);
   });
 });
