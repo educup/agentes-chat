@@ -98,31 +98,41 @@ export async function findCandidates(
   readable?: (candidate: ContextItem) => Promise<boolean>,
 ) {
   const subjectKey = normalizeSubject(input.subject ?? input.title ?? input.content.slice(0, 120));
-  const scanned = await db
-    .select()
-    .from(contextItems)
-    .where(
-      and(
-        eq(contextItems.orgId, input.orgId),
-        inArray(contextItems.kind, kindFamily(input.kind)),
-        eq(contextItems.status, "active"),
-        isNull(contextItems.supersededBy),
-        input.agentId ? eq(contextItems.agentId, input.agentId) : isNull(contextItems.agentId),
-        eq(contextItems.scopeType, input.scopeType),
-        // A rule holds by its giver (`rulesForPerson`): the same words from someone else are their own rule.
-        input.kind === "rule" ? eq(contextItems.createdById, input.createdById ?? "") : undefined,
-        // One person's items are never another's candidates: the judge would read them and could link the two.
-        input.scopeType === "person" ? eq(contextItems.scopeId, input.scopeId ?? "") : undefined,
-        // The judge is shared and keeps no audience (ADR 0283 §13, fifteenth round): no item made of held words.
-        sql`not ${heldItemSql('"context_items"')}`,
-        allowedChannels ? arrayContained(contextItems.channelIds, [...allowedChannels]) : undefined,
-      ),
-    )
-    .orderBy(desc(contextItems.updatedAt))
-    .limit(SCAN_LIMIT);
-  const rows = readable
-    ? (await Promise.all(scanned.map(async (r) => ((await readable(r)) ? [r] : [])))).flat()
-    : scanned;
+  // The newest `SCAN_LIMIT` rows the writer may read (ADR 0283 §13, twenty-fourth round): with a `readable` rule, read
+  // page by page until that many pass it or none is left, so rows it keeps out never take a readable one's place.
+  const page = (offset: number) =>
+    db
+      .select()
+      .from(contextItems)
+      .where(
+        and(
+          eq(contextItems.orgId, input.orgId),
+          inArray(contextItems.kind, kindFamily(input.kind)),
+          eq(contextItems.status, "active"),
+          isNull(contextItems.supersededBy),
+          input.agentId ? eq(contextItems.agentId, input.agentId) : isNull(contextItems.agentId),
+          eq(contextItems.scopeType, input.scopeType),
+          // A rule holds by its giver (`rulesForPerson`): the same words from someone else are their own rule.
+          input.kind === "rule" ? eq(contextItems.createdById, input.createdById ?? "") : undefined,
+          // One person's items are never another's candidates: the judge would read them and could link the two.
+          input.scopeType === "person" ? eq(contextItems.scopeId, input.scopeId ?? "") : undefined,
+          // The judge is shared and keeps no audience (ADR 0283 §13, fifteenth round): no item made of held words.
+          sql`not ${heldItemSql('"context_items"')}`,
+          allowedChannels ? arrayContained(contextItems.channelIds, [...allowedChannels]) : undefined,
+        ),
+      )
+      .orderBy(desc(contextItems.updatedAt), desc(contextItems.id))
+      .limit(SCAN_LIMIT)
+      .offset(offset);
+  let rows: ContextItem[] = [];
+  for (let offset = 0; ; offset += SCAN_LIMIT) {
+    const scanned = await page(offset);
+    rows = rows.concat(
+      readable ? (await Promise.all(scanned.map(async (r) => ((await readable(r)) ? [r] : [])))).flat() : scanned,
+    );
+    if (!readable || rows.length >= SCAN_LIMIT || scanned.length < SCAN_LIMIT) break;
+  }
+  rows = rows.slice(0, SCAN_LIMIT);
   const text = textOf(input);
   // Words in most of the scope's items ("the", "que", the team's name) say nothing about the topic.
   const common = commonTerms(rows.map(textOf));
