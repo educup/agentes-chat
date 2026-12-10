@@ -250,25 +250,28 @@ const EVENT_WORDS: Record<RoutineEvent, string> = {
 /** The zone a routine's times are read in (schedules and one-offs have their own). */
 const zoneOf = (t: RoutineTrigger) => (t.type === "schedule" || t.type === "once" ? t.timezone : "UTC");
 
-/** When a routine runs, in English for the model ("Every week, Mon, at 09:00 (Brasília time)", "when …"). */
+/**
+ * When a routine runs, in English for the model ("Every week, Mon, at 09:00 (Brasília time)", "when …"). `brief`: a
+ * routine whose text this conversation may not see: only what kind of trigger it is, never the words, patterns,
+ * emojis, addresses or paths it matches on.
+ */
 function whenText(t: RoutineTrigger, brief = false) {
   if (t.type === "schedule") {
     const zone = `(${timezoneName(t.timezone)})`;
     return t.description.includes(zone) ? t.description : `${t.description} ${zone}`;
   }
   if (t.type === "once") return `once, ${t.description}`;
-  if (t.type === "event" && t.chat) return chatWhenText(t.event, t.chat);
+  if (t.type === "event" && t.chat) return brief ? `when ${EVENT_WORDS[t.event]}` : chatWhenText(t.event, t.chat);
   if (t.type === "event") return `when ${EVENT_WORDS[t.event]}`;
   // Never the address itself: it is a secret, shown only in Routines.
   if (t.type === "webhook")
     return `when ${EVENT_WORDS["webhook.received"]} with ${t.methods.join(" or ")}${t.signed ? " (signed calls only)" : ""}${
-      t.groupBy ? `, calls grouped by ${t.groupBy} (each group in order, groups side by side)` : ""
+      t.groupBy ? `, calls grouped${brief ? "" : ` by ${t.groupBy}`} (each group in order, groups side by side)` : ""
     }`;
-  // `brief`: a routine whose text this conversation may not see shows no mail filter (addresses and words).
   const from = !brief && t.filter.from?.length ? ` from ${t.filter.from.join(", ")}` : "";
   const subject = !brief && t.filter.subject ? ` with "${t.filter.subject}" in the subject` : "";
   if (t.type === "connector") return `when an email arrives in a MillionSend inbox${from}${subject}`;
-  return `when new mail arrives in ${t.folder}${from}${subject}`;
+  return `when new mail arrives in ${brief ? "a mailbox" : t.folder}${from}${subject}`;
 }
 
 /**

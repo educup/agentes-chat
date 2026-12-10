@@ -628,6 +628,17 @@ describe("schedule tools: routines", () => {
       prompt: "Compare each salary in the payroll sheet with last month's.",
       target: { type: "channel", channelId: secret.id },
     });
+    // What it watches for is its text too: the words a chat trigger matches.
+    await channelRoutine(f, {
+      name: "Payroll watch",
+      prompt: "Flag it.",
+      target: { type: "channel", channelId: secret.id },
+      trigger: {
+        type: "event",
+        event: "chat.message",
+        chat: { channelIds: [secret.id], contains: ["bonus cuts"], startsWith: "layoffs" },
+      },
+    });
     const dm = await channelRoutine(f, {
       name: "My notes",
       prompt: "Summarize my therapy notes.",
@@ -640,6 +651,9 @@ describe("schedule tools: routines", () => {
     expect(listed).toContain("My notes");
     expect(listed).not.toContain("salary");
     expect(listed).not.toContain("therapy");
+    expect(listed).toContain("Payroll watch");
+    expect(listed).not.toContain("bonus cuts");
+    expect(listed).not.toContain("layoffs");
     expect(listed).toContain("instructions not shown here");
     expect((await call("list_routines", { id: routine.id })).content).not.toContain("salary");
     expect((await call("list_routines", { id: dm.id })).content).not.toContain("therapy");
