@@ -464,6 +464,16 @@ const makerOfModel = (v: string): string | null =>
   MAKER_NAMES.find(([names]) => names.test(v))?.[1] ?? MODEL_CATALOG[catalogModelOf(v) ?? ""]?.provider ?? null;
 
 /**
+ * Whether a model name is one the server knows (its catalog, Claude Code's aliases, "Automático"): anything else a
+ * CLI brain takes is free text someone typed (ADR 0283 §13, thirty-fifth round, H3), standing context's words.
+ */
+export const isKnownModelName = (v: unknown) =>
+  typeof v === "string" &&
+  (v.toLowerCase() === AUTO_MODEL ||
+    CLAUDE_CODE_MODELS.some((o) => o.value === v || o.modelId === v) ||
+    !!catalogModelOf(v));
+
+/**
  * A model for a brain, as stored: null = the brain's default. Claude Code
  * takes its aliases, a full Claude id or a coding plan's model; Codex any
  * model name (a new one may come out before our catalog knows it) but another

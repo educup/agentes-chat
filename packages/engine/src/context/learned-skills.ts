@@ -189,8 +189,13 @@ export async function changeSkillAsAgent(
   const skill = mine ?? (asked?.person ? await skillPersonMayChange(ctx.db, ctx.orgId, name, asked.person) : null);
   if (!skill) throw new NotFoundError(`No skill named ${name} is enabled for you.`);
   const agent = await getAgentCached(ctx.db, ctx.orgId, ctx.agentId);
-  if (agent?.scope === "personal" && (!agent.ownerUserId || skill.ownerUserId !== agent.ownerUserId))
-    throw new ForbiddenError("A personal agent can change only its owner's skills.");
+  // A personal agent changes its owner's skills, and a team skill as any agent would (R4, thirty-fifth round, M5): by
+  // the same permissions, its words through the standing-context gate where they are written. Never another person's.
+  if (
+    agent?.scope === "personal" &&
+    (!agent.ownerUserId || (skill.ownerUserId && skill.ownerUserId !== agent.ownerUserId))
+  )
+    throw new ForbiddenError("A personal agent can't change another person's skill.");
   const managed = !mine;
   const own = skill.origin === "agent" && skill.ownerAgentId === ctx.agentId;
   if (skill.origin === "agent" && !own && !managed) throw new ForbiddenError("That skill belongs to another agent.");

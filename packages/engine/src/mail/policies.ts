@@ -7,7 +7,7 @@ import { seesOthersOnAgent } from "../connectors/personal";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { requirePermission } from "../organizations";
 import { levelOf, MAIL_SCOPES, mailboxAddresses, mailGrants, mailOwnerOnlyError, orgMailAccounts } from "./accounts";
-import { isEmailAddress, normalizeAddress, normalizeAddressRule } from "./text";
+import { isEmailAddress, matchesAddressRules, normalizeAddress, normalizeAddressRule } from "./text";
 
 const { mailAccounts, mailAgentPolicies, agentScopes } = schema;
 
@@ -78,6 +78,32 @@ export async function agentMailPolicies(
           );
   const byAccount = new Map(rows.map((r) => [r.accountId, r]));
   return new Map(accountIds.map((id) => [id, policyOf(byAccount.get(id))]));
+}
+
+/** What a mailbox policy reads of a message: the folder it is in, its sender's address, its date. */
+export interface MailPolicyFacts {
+  folder: string | null;
+  address: string | null;
+  date: string;
+}
+
+/**
+ * THE mailbox policy check (ADR 0283 §13, thirty-fifth round, H1): why a message is outside what the agent may read
+ * there (its folders, senders and window), or null. One check for the mail tools' reads, a routine's watch, what a
+ * watch takes in and what a queued batch delivers.
+ */
+export function mailPolicyRefusal(
+  policy: Pick<MailPolicy, "folders" | "senders" | "windowDays">,
+  m: MailPolicyFacts,
+  now: Date,
+): "folder" | "sender" | "window" | null {
+  if (policy.folders.length > 0 && (!m.folder || !policy.folders.includes(m.folder))) return "folder";
+  if (policy.senders.length > 0 && (!m.address || !matchesAddressRules(policy.senders, m.address))) return "sender";
+  if (policy.windowDays !== null) {
+    const at = Date.parse(m.date);
+    if (Number.isNaN(at) || at < now.getTime() - policy.windowDays * 86_400_000) return "window";
+  }
+  return null;
 }
 
 export async function agentMailPolicy(db: Database, orgId: string, agentId: string, accountId: string) {
