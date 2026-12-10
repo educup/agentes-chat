@@ -5303,7 +5303,7 @@ describe("round 27: the core (ADR 0283 §13)", () => {
         scopeType: "agent",
         scopeId: agentId,
         agentId,
-        subject: "prazo",
+        subjectKey: "prazo",
         content,
         channelIds: [channelId],
         sourceIds,
@@ -5378,5 +5378,67 @@ describe("round 27: the core (ADR 0283 §13)", () => {
     );
     expect(res.action).not.toBe("created");
     expect(res.item.id).toBe(learned.id);
+  });
+
+  /** Dot's run in #finance (reached or not) and its reply; then Dora joins #finance. */
+  async function financeReply(w: Awaited<ReturnType<typeof world>>, reached: boolean) {
+    const run = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot oi");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: run.runId, agentId: w.dot.id });
+    if (reached) await markReached(f.db, f.org.id, run.runId, { unknown: true });
+    const reply = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.finance.id,
+      author: { type: "agent", agentId: w.dot.id, runId: run.runId, hop: 1 },
+      body: "o orçamento fecha amanhã-294",
+    });
+    await addChannelMember(f.db, w.bruno.id, f.org.id, w.finance.id, { userId: w.dora.id });
+    return { run, reply };
+  }
+  const created = (w: Awaited<ReturnType<typeof world>>, reply: { id: string; agentRunId: string | null }) =>
+    channelActivityForViewers(f.db, f.org.id, {
+      type: "message.created",
+      channelId: w.finance.id,
+      messageId: reply.id,
+      agentRunId: reply.agentRunId,
+    });
+  /** Dot's run answering in #board, which only the owner reads (not Bruno, Dot's owner): reached or not. */
+  async function boardRun(w: Awaited<ReturnType<typeof world>>, reached: boolean) {
+    const run = await runOf(w.dot.id, f.owner.id, w.board.id, "@dot some");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: run.runId, agentId: w.dot.id });
+    expect((await runRow(run.runId)).personalAudience).not.toContain(w.bruno.id);
+    if (reached) await markReached(f.db, f.org.id, run.runId, { unknown: true });
+    return channelActivityForViewers(f.db, f.org.id, {
+      type: "agent.intent",
+      channelId: w.board.id,
+      threadId: null,
+      runId: run.runId,
+      agentId: w.dot.id,
+      text: "vou somar o orçamento-295",
+    });
+  }
+  async function runRow(id: string) {
+    const [row] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, id));
+    if (!row) throw new Error("no run");
+    return row;
+  }
+
+  test("d: someone who joined after an unreached run's reply gets it and its progress live", async () => {
+    f = await setup();
+    const w = await world();
+    const { reply } = await financeReply(w, false);
+    expect((await created(w, reply))(w.dora.id)).not.toBeNull();
+    // Its progress words reach its owner outside its audience too, as a workspace agent's would reach the channel.
+    expect(JSON.stringify((await boardRun(w, false))(w.bruno.id))).toContain("orçamento-295");
+  });
+
+  test("d: someone who joined after a reached run's reply gets neither its reply nor its progress words", async () => {
+    f = await setup();
+    const w = await world();
+    const { reply } = await financeReply(w, true);
+    expect((await created(w, reply))(w.dora.id)).toBeNull();
+    expect((await created(w, reply))(w.carla.id)).not.toBeNull();
+    const progress = (await boardRun(w, true))(w.bruno.id);
+    expect(progress).not.toBeNull();
+    expect(JSON.stringify(progress)).not.toContain("orçamento-295");
   });
 });

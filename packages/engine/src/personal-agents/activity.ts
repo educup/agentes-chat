@@ -241,10 +241,11 @@ export async function channelActivityForViewers(db: Database, orgId: string, eve
         : (await getAgentCached(db, orgId, frame.agentId))?.scope === "personal";
   if (!personal) return project;
   const [run] = await db
-    .select({ audience: agentRuns.personalAudience })
+    .select({ audience: agentRuns.personalAudience, reached: agentRuns.personalReached })
     .from(agentRuns)
     .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.id, runId)));
-  if (!run?.audience) return project;
+  // An unreached run's words go live as a workspace agent's (twenty-seventh round, R4): to who reads the channel.
+  if (!run?.audience || run.reached === false) return project;
   const audience = new Set(run.audience);
   // Each projection's redacted frame is built once, for every viewer outside the audience that gets it.
   const redacted = new WeakMap<object, unknown>();
@@ -260,6 +261,16 @@ export async function channelActivityForViewers(db: Database, orgId: string, eve
   };
 }
 
+/** Whether run `runId` is a personal agent's that reached nothing private (`personal_reached` false); no run: false. */
+async function unreachedRun(db: Database, orgId: string, runId: string | null | undefined) {
+  if (!runId || !/^[0-9a-f-]{36}$/i.test(runId)) return false;
+  const [run] = await db
+    .select({ reached: agentRuns.personalReached })
+    .from(agentRuns)
+    .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.id, runId)));
+  return run?.reached === false;
+}
+
 async function projectActivity(db: Database, orgId: string, event: ChannelEvent) {
   const frame = recordOf(event);
   const nested = ["approval", "question", "secretRequest", "handoff", "task", "work"].map((k) => recordOf(frame[k]));
@@ -270,8 +281,13 @@ async function projectActivity(db: Database, orgId: string, event: ChannelEvent)
     // people the message was checked for (`messages.audience`, ADR 0283 §5), whoever wrote it.
     const audience = await deliveredAudience(db, orgId, event.messageId);
     const stored = event.message ?? (event.agentRunId ? await getMessage(db, orgId, event.messageId) : null);
+    // An unreached run's message goes live to who reads the channel now, as a workspace agent's does (twenty-seventh
+    // round, R4); its words, held out of band, are filled for them as for the people it was checked for.
+    const runOfMessage =
+      event.agentRunId ?? (stored && "agentRunId" in stored ? (stored.agentRunId as string | null) : null);
+    const open = audience !== null && (await unreachedRun(db, orgId, runOfMessage));
     const shown = stored && ("author" in stored ? stored : messageView(stored));
-    if (!shown) return (viewerId: string) => (audience && !audience.has(viewerId) ? null : event);
+    if (!shown) return (viewerId: string) => (audience && !open && !audience.has(viewerId) ? null : event);
     // Its held words, for the people it was checked for: they read its conversation (`heldWordsForPeople`).
     const [filled] = audience ? await heldWordsForPeople(db, orgId, [{ ...shown, audience: [...audience] }]) : [shown];
     const view = filled ? { ...shown, body: filled.body, meta: filled.meta } : shown;
@@ -282,7 +298,7 @@ async function projectActivity(db: Database, orgId: string, event: ChannelEvent)
       personalRunOwners(db, orgId, event.message ? [view.meta] : []),
     ]);
     return (viewerId: string) => {
-      if (audience && !audience.has(viewerId)) return null;
+      if (audience && !open && !audience.has(viewerId)) return null;
       if (!authorId || !privateAgentFor(owners, authorId, viewerId)) {
         if (!live.message || !runOwners.size) return live;
         return { ...live, message: projectMessageRunReferences(view, runOwners, viewerId) };
@@ -347,13 +363,7 @@ async function projectActivity(db: Database, orgId: string, event: ChannelEvent)
       // A message an unreached run wrote (twenty-fifth round, R4): it goes to who reads the channel now, as a workspace
       // agent's does, someone who joined since included. A reached run's, or one with no run, keeps the readers it was
       // stored for.
-      const [run] = message.agentRunId
-        ? await db
-            .select({ reached: agentRuns.personalReached })
-            .from(agentRuns)
-            .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.id, message.agentRunId)))
-        : [];
-      if (!(run && run.reached === false)) cardAudience = message.audience;
+      if (!(await unreachedRun(db, orgId, message.agentRunId))) cardAudience = message.audience;
     }
   }
   const owners = await personalAgentOwners(db, orgId, direct);
