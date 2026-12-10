@@ -731,3 +731,13 @@ The core review found no leak, only runs marked reached for what never reached t
 - **Authorize, then read (R5).** `update_artifact` authorizes the edit before it reads the file. `look_at_comment` decides the comments without a side effect and takes in only the one it returns.
 - **A copy that fails halfway.** Every picture blob a live copy writes is tracked as it lands, and a failure anywhere in either loop deletes them all.
 - **Left to the core front (database).** No change is needed in 0427 or 0428 for this round: the locks above serialize with the existing transition trigger. A trigger lock on `live_assets` inserts by a held run would make the asset path take the file's row by itself, instead of relying on `assetGate`.
+
+### Phase 2 review fixes, eighteenth round: core
+
+The core review found no leak again; these remove the last over-marking it found (R4, R5).
+
+- **The renderer's own rule (M1).** `handOffsFrom` marks a question only while it is open and admitted, as "# Work you handed off here" shows it, and an answer only while it is shown (answered and not yet reported, or a failure's words). A closed or reported hand-off marks nothing, whatever its asker reached since.
+- **A routine works where it reports (M2).** `run_conversation(run)` is the conversation a run works in as the engine reads it: a routine's room resolves to its report's destination (`routineBrief.deliverTo`), as `anchorsOfRun`, `noticeDestination` and `handOffsFrom` already did. `run_reach` places the reader, the runs it reads of, a consultation's asking run and a consulted run's anchors by it: a routine reading where it reports, or its hand-offs shown there, reaches nothing.
+- **An answer carries its answering run's reach (L1).** What the asking run reached after asking reaches no one through the answer, delivered (`run_provenance_of`) or re-read (`run_reach`). The one path that carries the asker's reach is a hand-off's trace (`hand_off` notice in the target's DM), which carries the question.
+- **Its own earlier answers (L2).** `handedFor` shows a personal agent its own earlier answer when the run that gave it is admitted for the reader, as `handOffsFrom` admits one; a handed work's report, held, stays hidden.
+- **What reaches the model (R5).** `readAsRun` takes `unseen` rows it reads for the run but that reach the model without their words: the history passes another agent's notices (`toTurns` renders them as a neutral line or not at all), which neither mark nor are taken in. The history is cut to its budget before it is read, so nothing else read there goes unrendered.

@@ -1152,6 +1152,8 @@ export async function buildRunContext(
   // delivered to it, or fits everyone where it answers (`readAsRun`, which absorbs it); otherwise it is left out here.
   const read = await readAsRun(db, run.orgId, run.id, samePerson ? samePerson.history : fullHistory, {
     withheld: (m) => ({ ...m, body: WITHHELD_TEXT, meta: {} }),
+    // Another agent's notice reaches the model as a neutral line or not at all (`toTurns`): it marks nothing (R5).
+    unseen: (m) => Boolean(m.meta?.notice) && m.authorAgentId !== agent.id,
   });
   // What its messages quote from elsewhere (a reply's excerpt, quoted passages), the trigger and its inbox included:
   // each source admitted and placed on its own (ADR 0283 §13, sixteenth round, R1). The files its messages name

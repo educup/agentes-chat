@@ -476,8 +476,9 @@ CREATE OR REPLACE FUNCTION run_provenance_of(m messages) RETURNS jsonb LANGUAGE 
     || (case when exists (select 1 from agent_runs pr where pr.id = m.agent_run_id and pr.personal_reached)
       -- Sixteenth round: a relayed answer or a notice about a consultation (an answer, a hand-back, a late answer, a
       -- withheld outcome, a hand-off's trace) carries what the runs of that consultation reached, whoever wrote it.
+      -- Eighteenth round: an answer carries its answering run's reach; a hand-off's trace, the question, its asker's.
       or exists (select 1 from agent_consultations q join agent_runs pr
-          on pr.id = q.target_run_id or pr.id = q.asker_run_id
+          on pr.id = case when m.meta->'notice'->>'kind' = 'hand_off' then q.asker_run_id else q.target_run_id end
         where q.org_id = m.org_id and pr.personal_reached
           and q.id::text in (m.meta->'consultation'->>'id', m.meta->'notice'->'refs'->>'consultationId'))
       then '{"reached": true}'::jsonb else '{}'::jsonb end)
@@ -504,6 +505,36 @@ CREATE OR REPLACE FUNCTION run_absorb_into(p_run uuid, p jsonb) RETURNS void LAN
   where r.id = p_run and ((run_absorb(r, p)).personal_audience is distinct from r.personal_audience
     or (run_absorb(r, p)).personal_reached is distinct from r.personal_reached)
 $$;--> statement-breakpoint
+-- ADR 0283 §13 (eighteenth round): the conversation run `p_run` works in, as the engine reads it (`anchorsOfRun`,
+-- `noticeDestination`): a routine's room is its report's destination (`routineBrief.deliverTo`). `thread_id`: its
+-- thread, null at a channel's top level outside an agents' DM; `in_agents_dm`: whether that channel is a DM between agents.
+CREATE OR REPLACE FUNCTION run_conversation(p_run uuid, OUT channel_id uuid, OUT thread_id uuid, OUT in_agents_dm boolean)
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+  p agent_runs;
+  c channels;
+  dest jsonb;
+BEGIN
+  SELECT * INTO p FROM agent_runs WHERE id = p_run;
+  IF p.id IS NULL THEN RETURN; END IF;
+  SELECT * INTO c FROM channels WHERE id = p.channel_id;
+  IF c.dm_key LIKE 'routine|%' THEN
+    SELECT bm.meta->'routineBrief'->'deliverTo' INTO dest FROM messages bm
+      WHERE bm.org_id = p.org_id AND bm.id = p.trigger_message_id;
+    IF coalesce(dest->>'channelId', '') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+      channel_id := (dest->>'channelId')::uuid;
+      thread_id := CASE WHEN coalesce(dest->>'threadId', '') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        THEN (dest->>'threadId')::uuid END;
+      SELECT (d.kind = 'dm' AND d.dm_key IS NOT NULL AND position('u:' IN d.dm_key) = 0) INTO in_agents_dm
+        FROM channels d WHERE d.id = channel_id;
+      in_agents_dm := coalesce(in_agents_dm, true);
+      RETURN;
+    END IF;
+  END IF;
+  channel_id := p.channel_id;
+  in_agents_dm := coalesce(c.kind = 'dm' AND c.dm_key IS NOT NULL AND position('u:' IN c.dm_key) = 0, true);
+  thread_id := CASE WHEN NOT in_agents_dm AND p.thread_root_id = p.trigger_message_id THEN NULL ELSE p.thread_root_id END;
+END $$;--> statement-breakpoint
 -- ADR 0283 §13 (fourteenth and fifteenth rounds): marks run `p_run` reached when what it read includes something
 -- private from outside its own conversation. `p_places`: conversations read as places, `[{"c": channel, "t": thread
 -- root, or null for the channel's top level}]`. `p_refs`: the records read (messages, runs, files, approvals,
@@ -521,6 +552,8 @@ LANGUAGE plpgsql AS $$
 DECLARE
   r agent_runs;
   agents_dm boolean;
+  own_channel uuid;
+  own_thread uuid;
   delivered uuid[];
   refs uuid[] := coalesce(p_refs, '{}'::uuid[]);
   reached boolean := coalesce(p_unknown, false);
@@ -530,9 +563,11 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM agents a WHERE a.org_id = r.org_id AND a.id = r.agent_id AND a.scope = 'personal') THEN
     RETURN;
   END IF;
-  SELECT (c.kind = 'dm' AND c.dm_key IS NOT NULL AND position('u:' in c.dm_key) = 0) INTO agents_dm
-    FROM channels c WHERE c.id = r.channel_id;
+  -- Its own conversation (eighteenth round): a routine's run works where its report goes.
+  SELECT rc.channel_id, rc.thread_id, rc.in_agents_dm INTO own_channel, own_thread, agents_dm FROM run_conversation(p_run) rc;
+  own_channel := coalesce(own_channel, r.channel_id);
   agents_dm := coalesce(agents_dm, true);
+  IF agents_dm THEN own_thread := coalesce(own_thread, r.thread_root_id); END IF;
   delivered := array_append(coalesce(r.pending_message_ids, '{}'::uuid[]) || coalesce(r.after_message_ids, '{}'::uuid[]),
     r.trigger_message_id);
   IF NOT reached THEN
@@ -568,18 +603,16 @@ BEGIN
     places AS (
       SELECT (p->>'c')::uuid AS channel_id, nullif(p->>'t', '')::uuid AS thread_id, NULL::uuid AS id
         FROM jsonb_array_elements(coalesce(p_places, '[]'::jsonb)) p
-      UNION ALL SELECT msg.channel_id, coalesce(msg.thread_id, CASE WHEN agents_dm AND msg.channel_id = r.channel_id THEN msg.id END), msg.id FROM msg
+      UNION ALL SELECT msg.channel_id, coalesce(msg.thread_id, CASE WHEN agents_dm AND msg.channel_id = own_channel THEN msg.id END), msg.id FROM msg
       -- A message it quotes (a reply to one, or a quoted passage's source): placed by its own row.
-      UNION ALL SELECT qm.channel_id, coalesce(qm.thread_id, CASE WHEN agents_dm AND qm.channel_id = r.channel_id THEN qm.id END), qm.id
+      UNION ALL SELECT qm.channel_id, coalesce(qm.thread_id, CASE WHEN agents_dm AND qm.channel_id = own_channel THEN qm.id END), qm.id
         FROM msg JOIN messages qm ON qm.org_id = r.org_id AND (qm.id::text = msg.meta->'replyTo'->>'messageId'
           OR qm.id::text IN (SELECT q->'source'->>'messageId' FROM jsonb_array_elements(
             CASE WHEN jsonb_typeof(msg.meta->'quotes') = 'array' THEN msg.meta->'quotes' ELSE '[]'::jsonb END) q))
-      -- A run asked at a channel's top level answers there (its thread root is its trigger): that top level.
-      UNION ALL SELECT runs.channel_id, CASE WHEN NOT agents_dm AND runs.thread_root_id = runs.trigger_message_id
-          THEN NULL ELSE runs.thread_root_id END, runs.id FROM runs
-      UNION ALL SELECT ar.channel_id, CASE WHEN NOT agents_dm AND ar.thread_root_id = ar.trigger_message_id
-          THEN NULL ELSE ar.thread_root_id END, ar.id
-        FROM consult q JOIN agent_runs ar ON ar.id = q.asker_run_id WHERE ar.id <> p_run
+      -- A run by its own conversation (`run_conversation`: a routine's by its report's destination).
+      UNION ALL SELECT rc.channel_id, rc.thread_id, runs.id FROM runs CROSS JOIN LATERAL run_conversation(runs.id) rc
+      UNION ALL SELECT rc.channel_id, rc.thread_id, q.asker_run_id
+        FROM consult q CROSS JOIN LATERAL run_conversation(q.asker_run_id) rc WHERE q.asker_run_id <> p_run
       UNION ALL SELECT ap.channel_id, CASE WHEN NOT agents_dm AND ar.thread_root_id = ar.trigger_message_id
           THEN NULL ELSE ap.thread_root_id END, ap.id
         FROM approvals ap LEFT JOIN agent_runs ar ON ar.id = ap.run_id WHERE ap.org_id = r.org_id
@@ -591,10 +624,11 @@ BEGIN
     ),
     -- The conversations its answer goes to, in an agents' DM: where the run that asked it works (one level).
     anchors AS (
-      -- Its whole conversation: the asker's channel (in an agents' DM, the asker's own thread, its trigger's).
-      SELECT ar.channel_id, ar.thread_root_id AS thread_id, coalesce((SELECT ac.kind = 'dm' AND ac.dm_key IS NOT NULL
-          AND position('u:' IN ac.dm_key) = 0 FROM channels ac WHERE ac.id = ar.channel_id), true) AS dm_only
+      -- Its whole conversation (`run_conversation`: a routine asker's is its report's destination; in an agents' DM,
+      -- the asker's own thread).
+      SELECT rc.channel_id, coalesce(rc.thread_id, ar.thread_root_id) AS thread_id, rc.in_agents_dm AS dm_only
         FROM agent_consultations q JOIN agent_runs ar ON ar.id = q.asker_run_id
+          CROSS JOIN LATERAL run_conversation(ar.id) rc
         WHERE agents_dm AND q.org_id = r.org_id AND q.target_run_id = p_run
     )
     SELECT
@@ -618,17 +652,21 @@ BEGIN
               WHERE qf.org_id = r.org_id AND qf.id::text = q->'source'->>'artifactId'))))
       -- A run that reached something: its words carry it.
       OR EXISTS (SELECT 1 FROM runs WHERE runs.personal_reached)
-      -- Seventeenth round: either run having reached something reaches; an unreached answering run's words are its own
-      -- conversation's and the workspace's, as a workspace agent's (R4), whatever audience it kept.
-      OR EXISTS (SELECT 1 FROM consult q JOIN agent_runs cr ON cr.id IN (q.asker_run_id, q.target_run_id)
+      -- Eighteenth round: an answer carries what its answering run reached (an unreached one's words are its own
+      -- conversation's and the workspace's, as a workspace agent's, R4); a hand-off's trace carries the question, so
+      -- what its asking run reached. What the asker reached after asking reaches no one through the answer.
+      OR EXISTS (SELECT 1 FROM consult q JOIN agent_runs cr ON cr.id = q.target_run_id
         WHERE cr.id <> p_run AND cr.personal_reached)
+      OR EXISTS (SELECT 1 FROM msg JOIN consult q ON q.id::text = msg.meta->'notice'->'refs'->>'consultationId'
+          JOIN agent_runs ar ON ar.id = q.asker_run_id
+        WHERE msg.meta->'notice'->>'kind' = 'hand_off' AND ar.id <> p_run AND ar.personal_reached)
       -- A wiki page limited to people, roles, some agents or a folder's audience: not everyone's.
       OR EXISTS (SELECT 1 FROM wiki_pages wp WHERE wp.org_id = r.org_id AND wp.id = ANY(refs)
         AND (wp.restricted OR wp.audience_folder IS NOT NULL OR cardinality(wp.audience_agent_ids) > 0))
       -- A task limited to people, or tied to another conversation not everyone reads.
       OR EXISTS (SELECT 1 FROM issues i LEFT JOIN channels c ON c.id = i.channel_id
         WHERE i.org_id = r.org_id AND i.id = ANY(refs) AND (i.restricted OR (i.channel_id IS NOT NULL
-          AND NOT coalesce(i.channel_id = r.channel_id AND NOT agents_dm, false)
+          AND NOT coalesce(i.channel_id = own_channel AND NOT agents_dm, false)
           AND NOT coalesce(c.kind = 'channel' AND c.visibility = 'public' AND cardinality(c.audience_role_ids) = 0,
             false))))
       -- A place outside its own conversation that not everyone reads.
@@ -636,8 +674,8 @@ BEGIN
         WHERE c.id IS NULL OR (
           -- Its own channel, any thread (seventeenth round: the same readers as its own conversation, R4); in an agents'
           -- DM, one per pair of agents with every chain in it, only its own thread.
-          NOT coalesce(pl.channel_id = r.channel_id AND (NOT agents_dm
-            OR pl.thread_id IS NOT DISTINCT FROM r.thread_root_id OR pl.id IS NOT DISTINCT FROM r.thread_root_id), false)
+          NOT coalesce(pl.channel_id = own_channel AND (NOT agents_dm
+            OR pl.thread_id IS NOT DISTINCT FROM own_thread OR pl.id IS NOT DISTINCT FROM own_thread), false)
           AND NOT EXISTS (SELECT 1 FROM anchors an WHERE an.channel_id = pl.channel_id
             AND (NOT an.dm_only OR pl.thread_id IS NULL OR pl.thread_id = an.thread_id OR pl.id = an.thread_id))
           AND NOT coalesce(c.kind = 'channel' AND c.visibility = 'public' AND cardinality(c.audience_role_ids) = 0,
@@ -649,7 +687,7 @@ BEGIN
           OR f.id::text IN (SELECT q->'source'->>'artifactId' FROM msg, jsonb_array_elements(
             CASE WHEN jsonb_typeof(msg.meta->'quotes') = 'array' THEN msg.meta->'quotes' ELSE '[]'::jsonb END) q))
           AND (
-          NOT (f.share = 'everyone' OR coalesce(f.channel_id = r.channel_id AND NOT agents_dm, false)
+          NOT (f.share = 'everyone' OR coalesce(f.channel_id = own_channel AND NOT agents_dm, false)
             OR coalesce(c.kind = 'channel' AND c.visibility = 'public' AND cardinality(c.audience_role_ids) = 0, false))
           OR EXISTS (SELECT 1 FROM artifact_versions v JOIN agent_runs vr ON vr.id = v.run_id
             WHERE v.artifact_id = f.id AND vr.id <> p_run AND vr.personal_reached)))

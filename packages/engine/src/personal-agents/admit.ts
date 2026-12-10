@@ -374,7 +374,11 @@ export async function readAsRun<T extends RunReadable>(
   orgId: string,
   runId: string,
   rows: T[],
-  options: { withheld?: (m: T) => T } = {},
+  /**
+   * `unseen`: rows the caller renders without their words (another agent's notice, a neutral line or none): read for
+   * the run but never marking it (eighteenth round, R5).
+   */
+  options: { withheld?: (m: T) => T; unseen?: (m: T) => boolean } = {},
 ): Promise<T[]> {
   // What it reads from another conversation that not everyone reads (fourteenth and fifteenth rounds): every refusal
   // applies after. A message plainly of its own conversation costs nothing; any other is placed by its own row (its
@@ -385,6 +389,7 @@ export async function readAsRun<T extends RunReadable>(
   const mark = (shown: readonly T[]) =>
     markReached(db, orgId, runId, {
       refs: shown
+        .filter((m) => !options.unseen?.(m))
         .filter(
           (m) =>
             m.id !== facts?.triggerMessageId &&
@@ -409,7 +414,8 @@ export async function readAsRun<T extends RunReadable>(
   if (!run || !(run.personal === true || run.personal === "t"))
     return rows.map((m) => (m.audience && options.withheld ? options.withheld(m) : m));
   const delivered = new Set([run.trigger, ...run.pending, ...run.after]);
-  const decide = held.filter((m) => m.agentRunId !== runId && !delivered.has(m.id));
+  // An unseen row is never admitted (nor absorbed): it reaches the model without its words anyway.
+  const decide = held.filter((m) => m.agentRunId !== runId && !delivered.has(m.id) && !options.unseen?.(m));
   // What was delivered to it it reads, absorbing what it carries as loaded now: a message extended with held words
   // after it was queued narrows the run as it is read, not only as it was delivered.
   await absorbMessages(
