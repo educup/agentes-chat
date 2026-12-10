@@ -28,7 +28,7 @@ import {
   type ToolSource,
 } from "../src";
 import { clearCaches } from "../src/cache";
-import { buildRunContext, mailEventAsRun } from "../src/context";
+import { buildRunContext } from "../src/context";
 import { consolidateByMeaning } from "../src/context/consolidate";
 import { findCandidates } from "../src/context/judgments";
 import { proposeFromItem } from "../src/context/proposals";
@@ -37,6 +37,7 @@ import { rulesForRun } from "../src/context/rules";
 import { createFakeJudge } from "../src/judge";
 import { createNotebookToolSource, notebookPrompt, readNotebook, writeNotebook } from "../src/notebook";
 import { absorb } from "../src/personal-agents/provenance";
+import { routineEventAsRun } from "../src/personal-agents/routine-events";
 import { BOUNDED_TOOL_REFUSAL } from "../src/personal-agents/tool-policy";
 import { addRunStep } from "../src/runs";
 import { enabledSkills } from "../src/skills";
@@ -1133,15 +1134,20 @@ describe("seventeenth round: a routine's mail event as a personal run reads it (
       accountId: account?.id,
       messages: [{ id: "1", from: "cliente@x.com", subject: "o segredo-218", date: "", snippet: "" }],
       extra: 0,
+      // As `mailMerge` writes it (eighteenth round): who, what and where, in one line each.
+      summary: '1 new email in bruno@x.com (INBOX). - cliente@x.com · "o segredo-218"',
     };
+    const mailEventAsRun = (run: Awaited<ReturnType<typeof runRow>>, agent: { scope: string }, e: typeof event) =>
+      routineEventAsRun(f.db, run, agent, w.bruno.id, e);
     const dot = await dotAgent(w);
     const shared = await dotRun(w, w.finance.id);
-    const there = await mailEventAsRun(f.db, await runRow(shared.runId), dot, event);
+    const there = await mailEventAsRun(await runRow(shared.runId), dot, event);
     expect(JSON.stringify(there)).not.toContain("segredo-218");
-    expect(there.extra).toBe(1);
+    expect(JSON.stringify(there)).not.toContain("bruno@x.com");
+    expect(there).toEqual({ type: "email.received", count: 1, withheld: true } as never);
     expect(await reachedRow(shared.runId)).toBe(false);
     const alone = await dotRun(w, w.withDot.id);
-    expect(JSON.stringify(await mailEventAsRun(f.db, await runRow(alone.runId), dot, event))).toContain("segredo-218");
+    expect(JSON.stringify(await mailEventAsRun(await runRow(alone.runId), dot, event))).toContain("segredo-218");
     expect(await reachedRow(alone.runId)).toBe(true);
   });
 });
