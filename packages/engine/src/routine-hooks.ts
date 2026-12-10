@@ -968,6 +968,32 @@ export interface RoutineRunCallView {
   withheld?: true;
 }
 
+/**
+ * Whether `viewerId` reads a kept call's content, by its own source (ADR 0283 §13, twenty-third round): a raw call's
+ * anyone who reads the routine; a connected app's who may use that connection; a call that names no source nobody.
+ * `null`, a reader with no source authorization (the operator, twenty-fourth round): only raw calls.
+ */
+export function callReader(db: Executor, orgId: string, viewerId: string | null) {
+  const usable = new Map<string, boolean>();
+  return async (c: { connectionId?: unknown; origin?: unknown }) => {
+    if (typeof c.connectionId !== "string" || !c.connectionId) return c.origin === "raw" && !c.connectionId;
+    if (viewerId === null) return false;
+    if (!usable.has(c.connectionId)) {
+      const { connectorNotYours } = await import("./connector-triggers");
+      const [connection] = await db
+        .select({ ownerUserId: schema.connectorConnections.ownerUserId })
+        .from(schema.connectorConnections)
+        .where(and(eq(schema.connectorConnections.id, c.connectionId), eq(schema.connectorConnections.orgId, orgId)));
+      usable.set(
+        c.connectionId,
+        Boolean(connection) &&
+          !(await connectorNotYours(db as never, orgId, connection as { ownerUserId: string | null }, viewerId)),
+      );
+    }
+    return usable.get(c.connectionId) === true;
+  };
+}
+
 /** The calls one run of this routine carried, oldest first (none for a run that wasn't a webhook's). */
 export async function routineRunCalls(
   db: Executor,
@@ -983,30 +1009,7 @@ export async function routineRunCalls(
   if (!run) throw new NotFoundError("Run not found", "routine.run_not_found");
   if (run.event?.type !== WEBHOOK_EVENT) return [];
   const calls = callsOf(run.event);
-  const { connectorNotYours } = await import("./connector-triggers");
-  const usable = new Map<string, boolean>();
-  const mayRead = async (c: HookCall) => {
-    if (!c.connectionId) return c.origin === "raw";
-    if (!usable.has(c.connectionId)) {
-      const [connection] = await db
-        .select({ ownerUserId: schema.connectorConnections.ownerUserId })
-        .from(schema.connectorConnections)
-        .where(
-          and(eq(schema.connectorConnections.id, c.connectionId), eq(schema.connectorConnections.orgId, routine.orgId)),
-        );
-      usable.set(
-        c.connectionId,
-        Boolean(connection) &&
-          !(await connectorNotYours(
-            db as never,
-            routine.orgId,
-            connection as { ownerUserId: string | null },
-            viewerId,
-          )),
-      );
-    }
-    return usable.get(c.connectionId) === true;
-  };
+  const mayRead = callReader(db, routine.orgId, viewerId);
   return Promise.all(
     calls.map(async (c, i) => {
       const base = { n: i + 1, at: c.at, method: c.method ?? "POST", bytes: c.bytes, test: c.test === true };

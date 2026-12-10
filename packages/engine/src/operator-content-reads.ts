@@ -438,6 +438,8 @@ interface KeptCall {
   cut?: unknown;
   binary?: unknown;
   test?: unknown;
+  connectionId?: unknown;
+  origin?: unknown;
 }
 
 /**
@@ -477,6 +479,11 @@ export async function operatorRoutineRunCalls(
     .where(where);
   if (!run) throw noSuchRecord();
   const kept = Array.isArray(run.event?.calls) ? (run.event.calls as KeptCall[]) : [];
+  // Each call by its own source, as `routineRunCalls` reads it (ADR 0283 §13, twenty-fourth round): the operator
+  // uses no connection, so a connected app's call, or one naming no source, keeps its number, time and size only.
+  const { callReader } = await import("./routine-hooks");
+  const mayRead = callReader(db, orgId, null);
+  const readable = await Promise.all(kept.map((c) => mayRead(c)));
   return {
     id: found.id,
     routineId: found.routineId,
@@ -484,6 +491,21 @@ export async function operatorRoutineRunCalls(
     status: run.status,
     at: run.at,
     calls: kept.map((c, i) => {
+      if (!readable[i])
+        return {
+          n: i + 1,
+          at: typeof c.at === "string" ? c.at : null,
+          method: typeof c.method === "string" ? c.method : "POST",
+          headers: {} as Record<string, string>,
+          bytes: typeof c.bytes === "number" ? c.bytes : 0,
+          keptCut: false,
+          binary: false,
+          test: c.test === true,
+          text: "",
+          chars: 0,
+          more: false,
+          withheld: true as const,
+        };
       const whole = clean(typeof c.body === "string" ? c.body : "");
       const text = cutText(whole.slice(input.offset), CONTENT_ITEM_MAX_CHARS);
       return {

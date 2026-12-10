@@ -628,6 +628,40 @@ async function mayDecide(db: Database, actorId: string, p: Proposal, known?: Mem
   return false;
 }
 
+/**
+ * The proposals a person reaches: none about a personal agent but its owner's, nor any it proposed, but for the
+ * team's context (ADR 0283 §13, twenty-fourth round). That one carries only what everyone reads (its run checked
+ * unreached as it was written, `stillUnreached`), and who decides the team's context lists and decides it
+ * (`configure`); its run stays its owner's: whoever else reads it sees no proposing agent (`withoutPersonalProposer`).
+ */
+const proposalReachableSql = (orgId: string, actorId: string) =>
+  and(
+    personalActivityVisibleSql(orgId, sql`${contextProposals.agentId}`, actorId),
+    or(
+      and(eq(contextProposals.target, "org_context"), isNull(contextProposals.agentId)),
+      personalActivityVisibleSql(orgId, sql`${contextProposals.proposedByAgentId}`, actorId),
+    ),
+  );
+
+/** Rows as `actorId` reads them: a personal agent that proposed one is its owner's to know of. */
+async function withoutPersonalProposer<T extends Proposal>(db: Database, actorId: string, rows: T[]): Promise<T[]> {
+  const ids = [...new Set(rows.flatMap((r) => (r.proposedByAgentId ? [r.proposedByAgentId] : [])))];
+  if (ids.length === 0) return rows;
+  const hidden = new Set(
+    (
+      await db
+        .select({ id: agents.id, ownerUserId: agents.ownerUserId })
+        .from(agents)
+        .where(and(inArray(agents.id, ids), eq(agents.scope, "personal")))
+    )
+      .filter((a) => a.ownerUserId !== actorId)
+      .map((a) => a.id),
+  );
+  return rows.map((r) =>
+    r.proposedByAgentId && hidden.has(r.proposedByAgentId) ? { ...r, proposedByAgentId: null } : r,
+  );
+}
+
 export async function listProposals(
   db: Database,
   actorId: string,
@@ -641,8 +675,7 @@ export async function listProposals(
     .where(
       and(
         eq(contextProposals.orgId, orgId),
-        personalActivityVisibleSql(orgId, sql`${contextProposals.agentId}`, actorId),
-        personalActivityVisibleSql(orgId, sql`${contextProposals.proposedByAgentId}`, actorId),
+        proposalReachableSql(orgId, actorId),
         options.status ? eq(contextProposals.status, options.status) : undefined,
         options.agentId ? eq(contextProposals.agentId, options.agentId) : undefined,
         options.ids ? inArray(contextProposals.id, options.ids) : undefined,
@@ -692,7 +725,7 @@ export async function listProposals(
       out.push({ ...r, canDecide, undoable, applicable: applicable || (canDecide && (deletes(r) || !!r.askedAt)) });
     }
   }
-  return out;
+  return withoutPersonalProposer(db, actorId, out);
 }
 
 /**
@@ -787,12 +820,7 @@ export async function decideProposal(
     .select()
     .from(contextProposals)
     .where(
-      and(
-        eq(contextProposals.id, proposalId),
-        eq(contextProposals.orgId, orgId),
-        personalActivityVisibleSql(orgId, sql`${contextProposals.agentId}`, actorId),
-        personalActivityVisibleSql(orgId, sql`${contextProposals.proposedByAgentId}`, actorId),
-      ),
+      and(eq(contextProposals.id, proposalId), eq(contextProposals.orgId, orgId), proposalReachableSql(orgId, actorId)),
     );
   if (!p) throw new NotFoundError("Proposal not found");
   const review = options.review;
@@ -1030,12 +1058,7 @@ export async function askProposal(
     .select()
     .from(contextProposals)
     .where(
-      and(
-        eq(contextProposals.id, proposalId),
-        eq(contextProposals.orgId, orgId),
-        personalActivityVisibleSql(orgId, sql`${contextProposals.agentId}`, actorId),
-        personalActivityVisibleSql(orgId, sql`${contextProposals.proposedByAgentId}`, actorId),
-      ),
+      and(eq(contextProposals.id, proposalId), eq(contextProposals.orgId, orgId), proposalReachableSql(orgId, actorId)),
     );
   if (!p) throw new NotFoundError("Proposal not found");
   await requirePermission(db, actorId, orgId, "read");
@@ -1840,12 +1863,7 @@ export async function undoProposal(
     .select()
     .from(contextProposals)
     .where(
-      and(
-        eq(contextProposals.id, proposalId),
-        eq(contextProposals.orgId, orgId),
-        personalActivityVisibleSql(orgId, sql`${contextProposals.agentId}`, actorId),
-        personalActivityVisibleSql(orgId, sql`${contextProposals.proposedByAgentId}`, actorId),
-      ),
+      and(eq(contextProposals.id, proposalId), eq(contextProposals.orgId, orgId), proposalReachableSql(orgId, actorId)),
     );
   if (!p) throw new NotFoundError("Proposal not found");
   if (!(await mayDecide(db, actorId, p, undefined, true)))

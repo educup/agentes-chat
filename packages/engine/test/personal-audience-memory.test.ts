@@ -33,9 +33,15 @@ import { createCalendarToolSource } from "../src/calendar-tools";
 import { buildRunContext } from "../src/context";
 import { consolidateByMeaning } from "../src/context/consolidate";
 import { learnFromRefusal } from "../src/context/feedback";
-import { consolidateItem, HeldOnTheWay, makeTeamMemory, previousVersionsFor } from "../src/context/items";
+import {
+  consolidateItem,
+  HeldOnTheWay,
+  makeTeamMemory,
+  previousVersionsFor,
+  revertMemoryChange,
+} from "../src/context/items";
 import { findCandidates } from "../src/context/judgments";
-import { proposeChange, proposeFromItem } from "../src/context/proposals";
+import { decideProposal, listProposals, proposeChange, proposeFromItem } from "../src/context/proposals";
 import { reflectThread } from "../src/context/reflect";
 import { rulesForRun } from "../src/context/rules";
 import { memoryJudging } from "../src/context/summaries";
@@ -2718,6 +2724,234 @@ describe("twenty-third round: background consolidation judges only what is read 
     const readable = await itemOf(null, null, "Prazo legível.", { subject: "prazo", channelIds: [] });
     await Bun.sleep(5);
     for (let i = 0; i < 9; i++) await itemOf(null, null, `Prazo ${i}.`, { subject: "prazo", channelIds: [] });
+    const found = await findCandidates(
+      f.db,
+      {
+        orgId: f.org.id,
+        kind: "fact",
+        scopeType: "org",
+        scopeId: f.org.id,
+        agentId: null,
+        subject: "prazo",
+        content: "Prazo.",
+      },
+      1,
+      undefined,
+      async (c) => c.id === readable.id,
+    );
+    expect(found.map((c) => c.id)).toEqual([readable.id]);
+  });
+});
+
+describe("twenty-fourth round: undo brings back only a version its actor reads (R1)", () => {
+  test("a team item's undo never restores nor returns a copy from what the actor doesn't read", async () => {
+    f = await setup();
+    const w = await world();
+    const team = await itemOf(null, null, "O prazo é sexta.", { subject: "prazo" });
+    // Bruno's personal agent's copy, and a copy kept in #finance: the owner reads neither.
+    const dots = await itemOf(w.dot.id, null, "o segredo-300 do prazo", { subject: "prazo" });
+    await f.db
+      .update(schema.contextItems)
+      .set({ status: "archived", supersededBy: team.id })
+      .where(eq(schema.contextItems.id, dots.id));
+    const refused = await revertMemoryChange(f.db, f.owner.id, f.org.id, team.id).catch((e: unknown) => e);
+    expect(refused).toBeInstanceOf(ForbiddenError);
+    expect(JSON.stringify(refused)).not.toContain("segredo-300");
+    const rows = await f.db
+      .select()
+      .from(schema.contextItems)
+      .where(inArray(schema.contextItems.id, [team.id, dots.id]));
+    expect(rows.map((r) => [r.id, r.status]).sort()).toEqual(
+      [
+        [team.id, "active"],
+        [dots.id, "archived"],
+      ].sort(),
+    );
+    // A copy the owner reads comes back.
+    await f.db.update(schema.contextItems).set({ supersededBy: null }).where(eq(schema.contextItems.id, dots.id));
+    const devs = await itemOf(f.agent.id, null, "O prazo era quinta.", { subject: "prazo" });
+    await f.db
+      .update(schema.contextItems)
+      .set({ status: "archived", supersededBy: team.id })
+      .where(eq(schema.contextItems.id, devs.id));
+    expect((await revertMemoryChange(f.db, f.owner.id, f.org.id, team.id)).id).toBe(devs.id);
+  });
+});
+
+describe("twenty-fourth round: an earlier version under memory's own read rule (R1)", () => {
+  test("someone's preference, and a private agent's memory, never show as a version to anyone else", async () => {
+    f = await setup();
+    const w = await world();
+    const now = await itemOf(f.agent.id, null, "Agora.", { subject: "agora" });
+    const brunos = await itemOf(f.agent.id, null, "o segredo-304 do Bruno", {
+      kind: "preference",
+      scopeType: "person",
+      scopeId: w.bruno.id,
+      subject: "cafe",
+    });
+    await f.db
+      .update(schema.contextItems)
+      .set({ status: "archived", supersededBy: now.id })
+      .where(eq(schema.contextItems.id, brunos.id));
+    expect(JSON.stringify(await previousVersionsFor(f.db, f.org.id, w.carla.id, [now.id]))).not.toContain(
+      "segredo-304",
+    );
+    expect(JSON.stringify(await previousVersionsFor(f.db, f.org.id, w.bruno.id, [now.id]))).toContain("segredo-304");
+  });
+});
+
+describe("twenty-fourth round: team promotion checks its sources in its write (R6)", () => {
+  test("an item that comes to be made of held words before the write is refused", async () => {
+    f = await setup();
+    const w = await world("admin");
+    const writer = await heldRun(w, [w.bruno.id]);
+    const devs = await itemOf(f.agent.id, null, "O fechamento é na sexta.", { subject: "fechamento" });
+    // Between the first read and the write, the item is rewritten from a held run's words.
+    const racing = new Proxy(f.db, {
+      get(target, prop) {
+        if (prop === "transaction")
+          return async (run: (tx: unknown) => Promise<unknown>) => {
+            await f.db
+              .update(schema.contextItems)
+              .set({ sourceIds: [writer.runId] })
+              .where(eq(schema.contextItems.id, devs.id));
+            return f.db.transaction(run as never);
+          };
+        const value = Reflect.get(target, prop);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    await expect(makeTeamMemory(racing, w.bruno.id, f.org.id, devs.id)).rejects.toBeInstanceOf(ForbiddenError);
+    const team = await f.db.select().from(schema.contextItems).where(eq(schema.contextItems.scopeType, "org"));
+    expect(team).toEqual([]);
+  });
+});
+
+describe("twenty-fourth round: a personal agent's proposal for the team reaches who decides it (R4)", () => {
+  test("an unreached run's team memory waits for an admin, who lists and decides it without the agent", async () => {
+    f = await setup();
+    const w = await world();
+    const ctx = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "guardem isso para o time");
+    const res = await use(contextTools(), ctx, "remember", { content: "O deploy é às sextas-feira-307.", for: "team" });
+    expect(res.isError ?? false).toBe(false);
+    const listed = await listProposals(f.db, f.owner.id, f.org.id, { status: "pending" });
+    const mine = listed.filter((p) => p.target === "org_context");
+    expect(mine.map((p) => [p.canDecide, p.proposedByAgentId])).toEqual([[true, null]]);
+    const decided = await decideProposal(f.db, f.owner.id, f.org.id, mine[0]?.id ?? "", "accept");
+    expect(decided.status).toBe("accepted");
+    const [org] = await f.db.select().from(schema.organizations).where(eq(schema.organizations.id, f.org.id));
+    expect(org?.context).toContain("sextas-feira-307");
+  });
+});
+
+describe("twenty-fourth round: a retry joins the queue by each list's own mailbox and folder (R1)", () => {
+  test("mail the watch no longer reads never takes the place of a released message", async () => {
+    f = await setup();
+    const w = await world();
+    const box = await mailbox(w.bruno.id, f.agent.id);
+    const routine = await routineRow(f.agent.id, w.bruno.id);
+    const [watch] = await f.db
+      .insert(schema.mailWatches)
+      .values({ orgId: f.org.id, routineId: routine.id, accountId: box.id, folder: "INBOX" })
+      .returning();
+    const entry = (folder: string, subject: string) => ({
+      accountId: box.id,
+      folder,
+      id: subject,
+      from: "c@x.com",
+      subject,
+      date: new Date().toISOString(),
+      snippet: "",
+    });
+    const event = (status: "queued" | "failed", messages: ReturnType<typeof entry>[], held: boolean) => ({
+      orgId: f.org.id,
+      routineId: routine.id,
+      at: new Date(),
+      trigger: "event" as const,
+      status,
+      event: {
+        type: "email.received",
+        accountId: box.id,
+        watchId: watch?.id,
+        messages,
+        extra: 0,
+        summary: "",
+        ...(held ? { held: true } : {}),
+      },
+    });
+    // A run waiting with a full batch read in a folder the watch has moved from.
+    const old = Array.from({ length: 20 }, (_, i) => entry("Archive", `antigo-${i}`));
+    const [waiting] = await f.db
+      .insert(schema.routineRuns)
+      .values(event("queued", old, true))
+      .returning();
+    const [failed] = await f.db
+      .insert(schema.routineRuns)
+      .values(event("failed", [entry("INBOX", "o novo-308")], false))
+      .returning();
+    expect(await releaseRoutineEmails({ db: f.db }, failed?.id ?? "")).toBe(true);
+    const [now] = await f.db
+      .select()
+      .from(schema.routineRuns)
+      .where(eq(schema.routineRuns.id, waiting?.id ?? ""));
+    const messages = (now?.event as { messages?: { subject: string }[] } | undefined)?.messages ?? [];
+    expect(messages.map((m) => m.subject)).toEqual(["o novo-308"]);
+  });
+});
+
+describe("twenty-fourth round: a write with no run matches a subject only where the item is read (R1)", () => {
+  test("the same subject in a private conversation is neither replaced nor quoted", async () => {
+    f = await setup();
+    const w = await world();
+    const hidden = await itemOf(f.agent.id, null, "o segredo-309 do mês", {
+      subject: "orcamento",
+      channelIds: [w.finance.id],
+    });
+    const res = await consolidateItem(
+      f.db,
+      {
+        orgId: f.org.id,
+        kind: "fact",
+        scopeType: "agent",
+        scopeId: f.agent.id,
+        agentId: f.agent.id,
+        subject: "orcamento",
+        content: "A verba do trimestre acabou.",
+        channelIds: [f.general.id],
+        trust: "high",
+        createdByKind: "job",
+      },
+      // No judge (none configured, or its call failed): the words alone decide.
+      {},
+    );
+    expect(res.action).toBe("created");
+    expect(JSON.stringify(res)).not.toContain("segredo-309");
+    const [row] = await f.db.select().from(schema.contextItems).where(eq(schema.contextItems.id, hidden.id));
+    expect([row?.status, row?.supersededBy]).toEqual(["active", null]);
+  });
+});
+
+describe("twenty-fourth round: the same-person rule before the scan's cap (L8)", () => {
+  test("a readable candidate older than 200 unreadable ones is still found", async () => {
+    f = await setup();
+    await world();
+    const readable = await itemOf(null, null, "Prazo legível.", { subject: "prazo" });
+    await f.db
+      .update(schema.contextItems)
+      .set({ updatedAt: new Date(Date.now() - 86_400_000) })
+      .where(eq(schema.contextItems.id, readable.id));
+    await f.db.insert(schema.contextItems).values(
+      Array.from({ length: 205 }, (_, i) => ({
+        orgId: f.org.id,
+        kind: "fact" as const,
+        scopeType: "org" as const,
+        scopeId: f.org.id,
+        title: "Prazo",
+        subjectKey: "prazo",
+        content: `Prazo ${i}.`,
+        trust: "high" as const,
+      })),
+    );
     const found = await findCandidates(
       f.db,
       {

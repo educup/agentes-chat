@@ -327,6 +327,10 @@ const RoutineRunCalls = z
         }),
         chars: z.number().int().openapi({ description: "How long the whole kept body is, masked." }),
         more: z.boolean().openapi({ description: "Text is left: read on from `offset` plus the length of `text`." }),
+        withheld: z.literal(true).optional().openapi({
+          description:
+            "Its headers and body aren't shown: it came through a connected app, which the operator doesn't use, or names no source. Its number, time and size stay.",
+        }),
       }),
     ),
   })
