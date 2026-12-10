@@ -76,6 +76,8 @@ const OrgPlanUsage = z
     month: z.string().openapi({ description: "`YYYY-MM` (UTC)." }),
     money: z.boolean().openapi({ description: "The caller sees money (`view_usage`)." }),
     accounts: z.array(PlanAccountUsage),
+    apiTotalUsd: z.number().optional(),
+    apiTotalTokens: z.number().optional(),
     api: z.array(
       z.object({
         agentId: z.uuid(),

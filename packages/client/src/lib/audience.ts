@@ -664,3 +664,18 @@ export function editorsSummary(
   if (roles.length === 0) return t("audience.summary.manyPeople", { names: shown, count });
   return t("audience.summary.many", { names: shown, count });
 }
+
+/**
+ * An agent's name where it shows to a reader: someone else's personal agent carries its owner ("Dot (de Ana)", "Dot
+ * (Ana's)", ADR 0283 §7); the reader's own, and every workspace agent, just its name.
+ */
+export function agentDisplayName(
+  t: TFunction,
+  agent: Pick<Agent, "name" | "scope" | "ownerUserId" | "ownerName">,
+  readerId: string | null | undefined,
+): string {
+  if (agent.scope !== "personal" || !agent.ownerUserId || agent.ownerUserId === readerId || !agent.ownerName) {
+    return agent.name;
+  }
+  return t("sidebarAgents.personalOf", { name: agent.name, owner: firstName(agent.ownerName) });
+}

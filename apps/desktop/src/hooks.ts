@@ -9,6 +9,7 @@ import { prefKey, readPref, writePref } from "./prefs";
 export { readPref, writePref };
 
 import { siteApi } from "./control/devices";
+import { EDUCUP_RELEASES } from "./control/distribution";
 import { type LocalServerStatus, NO_SERVER, type Tailnet } from "./control/local-server";
 import type { ServerWorkspaces } from "./control/server";
 import type { Home } from "./control/store";
@@ -109,7 +110,7 @@ export function useUpdateCheck(auto: boolean): UpdateCheck {
   const os = info?.os ?? null;
 
   const check = useCallback(async (): Promise<UpdateState | null> => {
-    if (FORK_PRIVACY || !version || !arch || !os) return null;
+    if (FORK_PRIVACY || EDUCUP_RELEASES || !version || !arch || !os) return null;
     setChecking(true);
     setFailed(false);
     // A check that hasn't answered in 15 s failed. A timer, not `AbortSignal.timeout`, which macOS 11's WebKit lacks.
@@ -133,7 +134,7 @@ export function useUpdateCheck(auto: boolean): UpdateCheck {
   }, [version, arch, os]);
 
   useEffect(() => {
-    if (FORK_PRIVACY || !auto || !version) return;
+    if (FORK_PRIVACY || EDUCUP_RELEASES || !auto || !version) return;
     void check();
     const timer = setInterval(() => void check(), CHECK_EVERY_MS);
     return () => clearInterval(timer);

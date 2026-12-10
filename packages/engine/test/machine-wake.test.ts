@@ -971,7 +971,7 @@ describe("a run wakes its computer as it is written (WAKE_AT_RUN_START)", () => 
     return machineId;
   }
   const post = (body: string) => postPersonMessage(deps(), f.owner.id, f.org.id, f.general.id, { body });
-  const asked = (machineId: string) => [{ orgId: f.org.id, data: { machineId, why: "run" } }];
+  const asked = (machineId: string) => [{ orgId: f.org.id, data: { machineId, why: "run", workspaceWake: true } }];
 
   test("a person's mention asks for the wake before the run's job is picked up; off, nothing until then", async () => {
     const machineId = await asleepUnderDev();

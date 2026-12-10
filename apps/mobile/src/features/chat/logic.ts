@@ -16,7 +16,7 @@ import { actionCardOf, agentProposalOf, costlyProposalOf, stretchCardOf } from "
 import { type ActivityEntry, barEntries, type barWords, markedPieces, markInk } from "@agenteschat/client/lib/activity";
 import { splitChannelRefs } from "@agenteschat/client/lib/channel-refs";
 import type { ChatStyle, ChatTextSize } from "@agenteschat/client/lib/chat-look";
-import { agentsByAnyHandle } from "@agenteschat/client/lib/directory";
+import { agentsByAnyHandle, type MentionFind, mentionAt } from "@agenteschat/client/lib/directory";
 import { loneIdRef, splitIdRefs } from "@agenteschat/client/lib/id-refs";
 import { issueWorkOf } from "@agenteschat/client/lib/issues";
 import { detailsAt, MENTION, type TableAlign, tableAt } from "@agenteschat/client/lib/markdown";
@@ -1013,7 +1013,7 @@ export function tableHidden(x: number, frame: number, total: number): { left: bo
 }
 
 /** An agent as a mention reads it: any handle it had, and its look. */
-type MentionAgent = { handle: string; previousHandles?: string[]; appearance?: unknown };
+type MentionAgent = { handle: string; previousHandles?: string[]; cededHandles?: string[]; appearance?: unknown };
 
 /** A mentioned agent's chip in its own tone (`mentionTone`); none for a person or an unknown handle. */
 export function mentionTint(handle: string, agents: readonly MentionAgent[], scheme: "light" | "dark") {
@@ -1023,7 +1023,11 @@ export function mentionTint(handle: string, agents: readonly MentionAgent[], sch
 /** `mentionTint` with every agent already found by its handles (`agentsByHandleIn`). */
 export function mentionTintIn(handle: string, byHandle: ReadonlyMap<string, MentionAgent>, scheme: "light" | "dark") {
   const agent = byHandle.get(handle.toLowerCase());
-  if (!agent) return undefined;
+  return agent ? agentMentionTint(agent, scheme) : undefined;
+}
+
+/** An agent's mention chip in its own tone. */
+export function agentMentionTint(agent: MentionAgent, scheme: "light" | "dark") {
   const tone = mentionTone(agentLook(agent).color, scheme === "dark");
   return { color: tone.ink, backgroundColor: tone.background };
 }
@@ -1042,6 +1046,20 @@ export function agentsByHandleIn<A extends MentionAgent>(agentById: ReadonlyMap<
   const made = agentsByAnyHandle([...agentById.values()]);
   byHandleKept.set(agentById, made);
   return made;
+}
+
+/**
+ * The agent still in the team a message's `@handle` names, for what acts on it (its fold, ADR 0034): the one resolver
+ * (`mentionAt`) on the whole message and the whole directory, as its chip reads it, so a handle an agent it stored had
+ * (given up, renamed, or archived since) is never its holder now.
+ */
+export function mentionedAgentIn<A extends MentionAgent & { id: string }, P extends { userId: string }>(
+  handle: string,
+  message: { mentionedAgentIds?: readonly string[]; mentionedUserIds?: readonly string[]; createdAt?: string } | null,
+  find: MentionFind<A, P>,
+): A | undefined {
+  const hit = mentionAt(message, handle, find);
+  return hit && "live" in hit && hit.live ? hit.agent : undefined;
 }
 
 /**
@@ -1332,4 +1350,32 @@ export function arrivalOf(args: {
     host: order[0]?.id ?? null,
     alsoIn: args.channels.filter((c) => c.isMember && c.name !== "general").map((c) => `#${c.name}`),
   };
+}
+
+/** What one `@handle` of a message names on the phone: the one resolver (`mentionAt`) on the whole directory. */
+export function mentionHitIn<
+  A extends MentionAgent & { id: string; scope?: string; former?: unknown },
+  P extends { userId: string; joinedAt?: string },
+>(
+  handle: string,
+  message: { mentionedAgentIds?: readonly string[]; mentionedUserIds?: readonly string[]; createdAt?: string },
+  find: MentionFind<A, P>,
+) {
+  return mentionAt(message, handle, find);
+}
+
+/**
+ * What a resolved `@handle` reads (`mentionHitIn`): an agent no longer in the team by its name ("@Beatriz", never the
+ * @bia another agent may hold now), someone else's personal agent with whose it is ("@Dot (de Ana)", ADR 0283 §7), a
+ * live agent or a person as typed.
+ */
+export function mentionShownText<A extends { name: string }>(
+  hit: { agent: A; live: boolean } | { agent?: undefined } | null | undefined,
+  text: string,
+  labelOf: (agent: A) => string,
+): string {
+  if (!hit?.agent) return text;
+  const live = "live" in hit && hit.live;
+  const label = labelOf(hit.agent);
+  return !live || label !== hit.agent.name ? `@${label}` : text;
 }

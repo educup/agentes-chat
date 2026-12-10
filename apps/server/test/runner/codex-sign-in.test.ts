@@ -3,7 +3,7 @@ import { chmodSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseExecutors } from "@agenteschat/adapters/machine-protocol";
 import { readCodexAccount } from "../../runner/codex-account";
-import { codexAccountOf, codexLoginStatusOf } from "../../runner/codex-sign-in";
+import { codexAccountOf, codexLoginStatusOf, providerLoginIdentity } from "../../runner/codex-sign-in";
 import { detectExecutors } from "../../runner/executors";
 import { removeDirs, tempDir } from "./helpers";
 
@@ -161,4 +161,12 @@ test("detection: the computer's own Codex says how it is signed in, only when as
   expect((await detectExecutors(signedOut, {}, {}, undefined, undefined, undefined, unknown)).found.codex).toEqual({
     version: "codex-cli 0.169.0",
   });
+});
+
+test("Codex account reads derive a stable quota identity without returning the address", () => {
+  const email = "example@example.com";
+  const read = codexAccountOf({ account: { type: "chatgpt", email, planType: "pro" } });
+  expect(read?.loginIdentity).toBe(providerLoginIdentity("codex", " Example@Example.COM "));
+  expect(read?.loginIdentity).toMatch(/^[a-f0-9]{64}$/);
+  expect(JSON.stringify(read)).not.toContain(email);
 });

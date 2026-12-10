@@ -8,6 +8,7 @@ import {
   eq,
   gte,
   inArray,
+  isNotNull,
   isNull,
   lt,
   or,
@@ -32,7 +33,9 @@ import {
   type QueryEmbedding,
   registerDocumentBuilder,
   registerReindexSource,
+  removeIndexedSources,
   type SearchDeps,
+  type SearchModelSource,
   searchVisible,
 } from "./search";
 import { type Audience, adminChannelSql, taskSeenSql } from "./task-access";
@@ -1857,44 +1860,64 @@ export async function purgeWikiPages(deps: WikiDeps, userId: string, orgId: stri
   const { db } = deps;
   const { mine, kept } = await pagesToChange(db, userId, orgId, ids ? { ids } : { all: true }, true);
   if (mine.length === 0) return { purged: 0, kept };
-  await db.transaction(async (tx) => {
-    await tx.delete(wikiPages).where(
-      and(
-        inArray(
-          wikiPages.id,
-          mine.map((p) => p.id),
+  const purged = await db.transaction(async (tx) => {
+    const gone = await tx
+      .delete(wikiPages)
+      .where(
+        and(
+          eq(wikiPages.orgId, orgId),
+          inArray(
+            wikiPages.id,
+            mine.map((p) => p.id),
+          ),
+          isNotNull(wikiPages.deletedAt),
         ),
-        sql`${wikiPages.deletedAt} is not null`,
-      ),
-    );
-    await recordAudit(tx, {
+      )
+      .returning({ id: wikiPages.id, title: wikiPages.title, restricted: wikiPages.restricted });
+    await removeIndexedSources(
+      tx,
       orgId,
-      actor: { type: "person", id: userId },
-      action: "wiki.pages_purged",
-      target: { type: "wiki", id: orgId },
-      details: { count: mine.length, titles: mine.slice(0, 50).map((p) => p.title) },
-    });
+      "wiki",
+      gone.map(({ id }) => id),
+    );
+    if (gone.length > 0)
+      await recordAudit(tx, {
+        orgId,
+        actor: { type: "person", id: userId },
+        action: "wiki.pages_purged",
+        target: { type: "wiki", id: orgId },
+        details: {
+          count: gone.length,
+          workspaceTitles: gone
+            .filter((p) => !p.restricted)
+            .slice(0, 50)
+            .map((p) => p.title),
+        },
+      });
+    return gone.length;
   });
-  return { purged: mine.length, kept };
+  return { purged, kept };
 }
 
 /** Job: pages in the trash longer than `WIKI_TRASH_DAYS` are removed with their history. */
 export async function purgeDeletedWikiPages(db: Database, now = new Date()) {
-  const cutoff = new Date(now.getTime() - ARTIFACT_TRASH_DAYS * 86_400_000).toISOString();
-  const gone = await db
-    .delete(wikiPages)
-    .where(
-      inArray(
-        wikiPages.id,
-        db
-          .select({ id: wikiPages.id })
-          .from(wikiPages)
-          .where(sql`${wikiPages.deletedAt} is not null and ${wikiPages.deletedAt} < ${cutoff}::timestamptz`)
-          .limit(500),
-      ),
-    )
-    .returning({ id: wikiPages.id });
-  return gone.length;
+  const cutoff = new Date(now.getTime() - ARTIFACT_TRASH_DAYS * 86_400_000);
+  const expired = and(isNotNull(wikiPages.deletedAt), lt(wikiPages.deletedAt, cutoff));
+  return db.transaction(async (tx) => {
+    const batch = tx.select({ id: wikiPages.id }).from(wikiPages).where(expired).limit(500);
+    const gone = await tx
+      .delete(wikiPages)
+      .where(and(expired, inArray(wikiPages.id, batch)))
+      .returning({ id: wikiPages.id, orgId: wikiPages.orgId });
+    const byOrg = new Map<string, string[]>();
+    for (const { orgId, id } of gone) {
+      const ids = byOrg.get(orgId) ?? [];
+      ids.push(id);
+      byOrg.set(orgId, ids);
+    }
+    for (const [orgId, ids] of byOrg) await removeIndexedSources(tx, orgId, "wiki", ids);
+    return gone.length;
+  });
 }
 
 /**
@@ -2670,9 +2693,16 @@ export async function wikiGraph(db: Database, actor: WikiActor, orgId: string) {
 }
 
 /** Wiki search: hybrid search when available, else title and body words. */
-export async function searchWiki(deps: WikiDeps, actor: WikiActor, orgId: string, text: string, limit = 8) {
+export async function searchWiki(
+  deps: WikiDeps,
+  actor: WikiActor,
+  orgId: string,
+  text: string,
+  limit = 8,
+  source?: SearchModelSource,
+) {
   await requireReader(deps.db, actor, orgId);
-  return searchPages(deps, actor, orgId, text, limit);
+  return searchPages(deps, actor, orgId, text, limit, undefined, undefined, source);
 }
 
 /**
@@ -2687,6 +2717,7 @@ async function searchPages(
   limit: number,
   minTextRank?: number,
   queryEmbedding?: () => Promise<QueryEmbedding>,
+  source?: SearchModelSource,
 ): Promise<PageRow[]> {
   const q = text.trim();
   if (!q) return [];
@@ -2700,6 +2731,7 @@ async function searchPages(
       match: "any",
       minTextRank,
       queryEmbedding,
+      source,
     }).catch(() => null);
     if (minTextRank !== undefined && !hits?.length) return [];
     if (hits && hits.length > 0) {
@@ -2928,8 +2960,15 @@ export async function wikiPageHeld(db: Database, actor: WikiActor, orgId: string
 }
 
 /** `searchWiki` for a run: what it may read, and whether the best match is kept from this conversation only. */
-export async function searchWikiForRun(deps: WikiDeps, actor: WikiActor, orgId: string, text: string, limit = 8) {
-  const hits = await searchWiki(deps, withoutConversation(actor), orgId, text, limit);
+export async function searchWikiForRun(
+  deps: WikiDeps,
+  actor: WikiActor,
+  orgId: string,
+  text: string,
+  limit = 8,
+  source?: SearchModelSource,
+) {
+  const hits = await searchWiki(deps, withoutConversation(actor), orgId, text, limit, source);
   const seen = await visibleIds(
     deps.db,
     actor,

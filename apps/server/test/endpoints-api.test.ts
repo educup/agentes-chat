@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { eq, schema } from "@agenteschat/db";
 import { customModelId } from "@agenteschat/providers";
 import { browser, createTestServer, joinByInvitation, seedOrg, signUp, type TestServer } from "./harness";
 
@@ -23,7 +24,7 @@ test("an endpoint: its list, saved with a test per model, its models in the pick
   t = await createTestServer({ http: gatewayList, resolveHost });
   const owner = browser(t);
   await signUp(owner, "owner@example.com");
-  const { orgId } = await seedOrg(owner);
+  const { orgId, credentialId } = await seedOrg(owner);
   const api = (path: string, init?: Parameters<typeof owner>[1]) =>
     owner(`/api/app/organizations/${orgId}${path}`, init);
 
@@ -52,6 +53,14 @@ test("an endpoint: its list, saved with a test per model, its models in the pick
     { model: "qwen-3", check: "no_tools" },
   ]);
   expect(key.endpoint.models[0]?.prices?.input).toBe(1);
+
+  // Keep the normal provider fallback while the workspace still has its original key.
+  expect(await (await api("/ai-status")).json()).toMatchObject({ reflection: true });
+  await t.db
+    .update(schema.providerCredentials)
+    .set({ revokedAt: new Date() })
+    .where(eq(schema.providerCredentials.id, credentialId));
+  expect(await (await api("/ai-status")).json()).toMatchObject({ reflection: false, reflectionReason: "endpoint" });
 
   const models = (await (await owner("/api/app/models")).json()) as {
     models: { id: string; provider: string; endpoint?: { credentialId: string; name: string }; unpriced?: boolean }[];
@@ -84,6 +93,36 @@ test("an endpoint: its list, saved with a test per model, its models in the pick
     (await asMember("/credentials", { json: { provider: "custom", label: "x", apiKey: "", endpoint } })).status,
   ).toBe(403);
   expect((await asMember(`/credentials/${key.id}/models`, { method: "PUT", json: { models: [] } })).status).toBe(403);
+});
+
+test("an endpoint model edit is saved with background tasks off until the admin opts in again", async () => {
+  t = await createTestServer({ http: gatewayList, resolveHost });
+  const owner = browser(t);
+  await signUp(owner, "owner@example.com");
+  const { orgId } = await seedOrg(owner);
+  const base = `/api/app/organizations/${orgId}/credentials`;
+  const created = await owner(base, {
+    json: {
+      provider: "custom",
+      label: "OpenGateway",
+      apiKey: "gw-key-1234567",
+      endpoint: { ...endpoint, backgroundTasks: true },
+    },
+  });
+  expect(created.status).toBe(201);
+  const key = (await created.json()) as { id: string; endpoint: { backgroundTasks: boolean } };
+  expect(key.endpoint.backgroundTasks).toBe(true);
+  const save = () =>
+    owner(`${base}/${key.id}/models`, {
+      method: "PUT",
+      json: { models: [{ id: "qwen-3" }], backgroundTasks: true },
+    });
+  const edited = await save();
+  expect(edited.status).toBe(200);
+  expect(await edited.json()).toMatchObject({ backgroundTasks: false });
+  const optedIn = await save();
+  expect(optedIn.status).toBe(200);
+  expect(await optedIn.json()).toMatchObject({ backgroundTasks: true });
 });
 
 test("an endpoint model's context window: typed, as its list names it, or as the catalog model its id names", async () => {

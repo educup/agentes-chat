@@ -17,11 +17,14 @@ import { ASK_PERSON_TOOL, DESKTOP_ASK_PERSON_TOOL } from "./browser/handoff";
 import { ASK_AGENT_TOOL } from "./consultations";
 import { EXPAND_TOOL } from "./context/tools";
 import { cutText, cutTextEnd } from "./format";
+import { contextBudgetTokens, MAX_CONTEXT_TOKENS } from "./input-budget";
 import type { Judge } from "./judge";
 import { ASK_USER_TOOL } from "./questions";
 import { REQUEST_SECRET_TOOL } from "./secrets";
 import { LOAD_SKILL_TOOL } from "./skill-tools";
 import { REQUEST_PERMISSION_TOOL } from "./tools/permission";
+
+export { CONTEXT_MARGIN, contextBudgetTokens, MAX_CONTEXT_TOKENS } from "./input-budget";
 
 /**
  * Context budget of a run: before each model call the request's size is
@@ -48,8 +51,6 @@ import { REQUEST_PERMISSION_TOOL } from "./tools/permission";
 export const CHARS_PER_TOKEN = 3;
 /** Per message and per block: role markers, ids, JSON structure. */
 const OVERHEAD_CHARS = 16;
-/** Kept free besides the output tokens, for the estimate's error and what the provider adds (tool-use prompt). */
-export const CONTEXT_MARGIN = 0.05;
 /** The judge answers within this, or the oldest results go first. */
 export const CONTEXT_BUDGET_TIMEOUT_MS = 1500;
 /** Results shorter than this are left alone (a placeholder would save next to nothing). */
@@ -93,16 +94,6 @@ export function estimateRequestTokens(request: {
     chars += OVERHEAD_CHARS + t.name.length + t.description.length + JSON.stringify(t.inputSchema).length;
   return Math.ceil(chars / CHARS_PER_TOKEN);
 }
-
-/**
- * Past this, old results go even when the window has room: every turn resends the whole context (cost). An
- * agent's own limit (`agents.context_tokens`) takes its place: whoever chose 1M chose to pay for it.
- */
-export const MAX_CONTEXT_TOKENS = 500_000;
-
-/** Input tokens a request may have: the window minus the output tokens and the margin, at most `maxTokens`. */
-export const contextBudgetTokens = (windowTokens: number, maxOutputTokens: number, maxTokens = MAX_CONTEXT_TOKENS) =>
-  Math.min(maxTokens, Math.max(0, windowTokens - maxOutputTokens - Math.ceil(windowTokens * CONTEXT_MARGIN)));
 
 /** A tool result that may be removed. `position`: its order in the run (0 = oldest). */
 export interface ToolResultCandidate {

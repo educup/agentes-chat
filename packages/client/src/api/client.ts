@@ -1006,6 +1006,15 @@ export interface ApiClient {
     unarchive(orgId: string, agentId: string): Promise<void>;
     /** Deletes it for good (ADR 0082): owners and admins, archived or not. */
     purge(orgId: string, agentId: string): Promise<void>;
+    /**
+     * Pauses someone's personal agent, or lets it work again (ADR 0283 §9): `administrator` or `manage_agents`. Its
+     * owner reads that an admin did it and can't lift it.
+     */
+    setAdminHold(
+      orgId: string,
+      agentId: string,
+      held: boolean,
+    ): Promise<{ heldAt: string | null; heldBy: string | null }>;
     /** Agents no longer in the team (archived or deleted), for the names and faces of what they left. */
     former(orgId: string): Promise<FormerAgent[]>;
     models(): Promise<{
@@ -1027,7 +1036,7 @@ export interface ApiClient {
         organizationId?: string | null;
         projectId?: string | null;
         /** `custom` only: the endpoint's address, API and models (ADR 0146). */
-        endpoint?: { style: EndpointStyle; baseURL: string; models: EndpointModel[] };
+        endpoint?: { style: EndpointStyle; baseURL: string; models: EndpointModel[]; backgroundTasks?: boolean };
       },
     ): Promise<Credential & { checks?: EndpointCheck[] }>;
     /** What an endpoint lists before it is saved (admins): its address as stored, its models, or why none. */
@@ -1044,7 +1053,8 @@ export interface ApiClient {
       orgId: string,
       credentialId: string,
       models: EndpointModel[],
-    ): Promise<{ models: EndpointModel[]; checks: EndpointCheck[] }>;
+      backgroundTasks?: boolean,
+    ): Promise<{ models: EndpointModel[]; checks: EndpointCheck[]; backgroundTasks?: boolean }>;
     /** Replaces the key, keeping the id (agents keep using it). */
     rotateCredential(
       orgId: string,
@@ -1213,6 +1223,7 @@ export interface ApiClient {
     card(orgId: string, channelId: string): Promise<ChannelCard>;
     /** A pasted message link's pill; 404 for a message I can't see (a private channel's, a DM I'm not in). */
     messageCard(orgId: string, messageId: string): Promise<MessageCard>;
+    deleteMessage(orgId: string, messageId: string): Promise<Message>;
     /** What an internal id in a text names, as its pill; 404 for anything I can't see or that isn't ours. */
     idRef(orgId: string, id: string): Promise<IdRef>;
     update(orgId: string, channelId: string, input: ChannelInput & { name?: string }): Promise<Channel>;
@@ -1248,6 +1259,7 @@ export interface ApiClient {
         before?: string;
         after?: string;
         around?: string;
+        deletedIds?: string[];
         limit?: number;
         /** Also what the page's cards show (`include=cards`), handed here before the messages return. */
         onCards?: (cards: MessageCards) => void;
@@ -1280,7 +1292,7 @@ export interface ApiClient {
          */
         liveRef?: LiveRefInput;
         /** "Citar": the passages quoted in `body`, in order, each with its message or file. Stored as `meta.quotes`. */
-        quotes?: { text: string; messageId?: string; artifactId?: string }[];
+        quotes?: { text: string; line?: number; messageId?: string; artifactId?: string }[];
       },
     ): Promise<Message>;
     reactions(orgId: string, messageId: string): Promise<ReactionCount[]>;

@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { and, eq, schema } from "@agenteschat/db";
 import type { LinkPreview } from "@agenteschat/engine";
+import { provePrivacy } from "../../../packages/engine/test/personal-privacy";
 import { browser, createTestServer, joinByInvitation, seedOrg, signUp, type TestServer } from "./harness";
 
 let t: TestServer;
@@ -167,4 +168,42 @@ test("a suspended workspace or a reader who lost channel access cannot reuse a p
   expect((await reader(preview.image)).status).toBe(404);
   expect(web.asked.filter((url) => url === PAGE)).toHaveLength(1);
   expect(web.asked.filter((url) => url === COVER)).toHaveLength(1);
+});
+
+provePrivacy(import.meta.path)("personal card previews and their thumbnails are owner-only", async (compare) => {
+  const web = fakeWeb();
+  t = await createTestServer({
+    env: { ALLOW_SIGNUP: "true", LINK_PREVIEWS: "true" },
+    http: web.http,
+    resolveHost: async () => ["93.184.216.34"],
+  });
+  const owner = browser(t);
+  await signUp(owner, "owner@example.com");
+  const { orgId, channelId } = await seedOrg(owner);
+  const reader = await joinByInvitation(t, owner, orgId, "reader@example.com");
+  const path = `/api/app/organizations/${orgId}`;
+  const visible = await owner(`${path}/channels/${channelId}/messages`, { method: "POST", json: { body: PAGE } });
+  expect(visible.status).toBe(201);
+  const made = await owner(`${path}/agents`, { json: { name: "Personal", handle: "personal", scope: "personal" } });
+  expect(made.status).toBe(201);
+  const agent = (await made.json()) as { id: string };
+  const messageId = Bun.randomUUIDv7();
+  await t.db.insert(schema.messages).values({
+    id: messageId,
+    orgId,
+    channelId,
+    authorType: "agent",
+    authorAgentId: agent.id,
+    body: PAGE,
+    meta: { approvalId: crypto.randomUUID() },
+  });
+  const previewPath = `${path}/link-preview?${new URLSearchParams({ messageId, url: PAGE })}`;
+  const mine = (await (await owner(previewPath)).json()) as { preview: LinkPreview };
+  const theirs = await (await reader(previewPath)).json();
+  compare(mine, theirs, "Rockets & ships");
+  expect(theirs).toEqual({ preview: null });
+  const thumb = mine.preview.image;
+  if (!thumb) throw new Error("Missing owner thumbnail");
+  expect((await owner(thumb)).headers.get("content-type")).toBe("image/webp");
+  expect((await reader(thumb)).status).toBe(404);
 });

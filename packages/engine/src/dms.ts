@@ -161,7 +161,8 @@ export async function openDm(
       .select()
       .from(agents)
       .where(and(eq(agents.id, target.agentId), eq(agents.orgId, orgId), isNull(agents.archivedAt)));
-    if (!agent) throw new NotFoundError("Agent not found");
+    if (!agent || (agent.scope === "personal" && agent.ownerUserId !== actorId))
+      throw new NotFoundError("Agent not found");
     // Who manages the agent opens it anyway (its composer says why it won't answer and offers to let them in); a
     // private agent stays closed to who merely holds "Editar qualquer agente" (ADR 0085 addendum of 2026-11-17).
     if (!canTalkTo(agent, actorId, speakerOf(membership)) && !managesAgent(agent, actorId, membership))
@@ -231,6 +232,11 @@ export async function openDm(
  * answer when they may talk to it.
  */
 export async function openPersonAgentDm(db: Executor, orgId: string, userId: string, agentId: string) {
+  const [agent] = await db
+    .select({ scope: agents.scope, owner: agents.ownerUserId })
+    .from(agents)
+    .where(and(eq(agents.orgId, orgId), eq(agents.id, agentId)));
+  if (agent?.scope === "personal" && agent.owner !== userId) throw new NotFoundError("Agent not found");
   const dmKey = personAgentDmKey(userId, agentId);
   const existing = async () =>
     (
@@ -266,6 +272,20 @@ export async function openPersonAgentDm(db: Executor, orgId: string, userId: str
   const raced = await existing(); // a concurrent open won the race
   if (!raced) throw new Error("could not open the conversation");
   return raced;
+}
+
+/** Matches a DM to any personal agent, including a tombstone reached by its historical key. */
+export const personalDmSql = sql<boolean>`(${channels.kind} = 'dm' and exists (
+  select 1 from ${agents} pa where pa.org_id = ${channels.orgId} and pa.scope = 'personal'
+    and concat('a:', pa.id) = any(string_to_array(${channels.dmKey}, '|'))
+))`;
+
+export async function isPersonalDm(db: Executor, orgId: string, channelId: string) {
+  const [dm] = await db
+    .select({ id: channels.id })
+    .from(channels)
+    .where(and(eq(channels.orgId, orgId), eq(channels.id, channelId), personalDmSql));
+  return !!dm;
 }
 
 /** The DM key of a conversation between a person and an agent. */

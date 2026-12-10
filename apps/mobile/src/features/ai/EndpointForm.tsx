@@ -121,7 +121,12 @@ export function EndpointForm({
         provider: CUSTOM_PROVIDER,
         label: draft.name.trim(),
         apiKey: draft.apiKey.trim(),
-        endpoint: { style: draft.style, baseURL: draft.baseURL.trim(), models },
+        endpoint: {
+          style: draft.style,
+          baseURL: draft.baseURL.trim(),
+          models,
+          ...(draft.backgroundTasks !== undefined ? { backgroundTasks: draft.backgroundTasks } : {}),
+        },
       });
       setSaved({ key, checks: checks ?? [] });
       await qc.invalidateQueries({ queryKey: keys.credentials(orgId) });
@@ -246,6 +251,13 @@ export function EndpointForm({
       </GroupedHeader>
       <Locked when={locked} style={styles.gap}>
         <GroupedList>
+          <GroupedRow
+            label={t("endpoint.backgroundTasks")}
+            sub={t("endpoint.backgroundTasksHelp")}
+            subLines={4}
+            toggle={draft.backgroundTasks === true}
+            onPress={() => set({ backgroundTasks: !draft.backgroundTasks })}
+          />
           <GroupedField label={t("endpoint.models")}>
             <View style={styles.addRow}>
               <TextInput

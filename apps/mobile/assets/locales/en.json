@@ -4,6 +4,8 @@
     "NSCameraUsageDescription": "To take pictures for your conversations and scan QR codes.",
     "NSPhotoLibraryAddUsageDescription": "To save pictures from your conversations to Photos.",
     "NSMicrophoneUsageDescription": "To record voice messages in your conversations.",
-    "NSLocationWhenInUseUsageDescription": "To share your location with an agent, only when you tap Share on its request."
+    "NSLocationWhenInUseUsageDescription": "To share your location with an agent, only when you tap Share on its request.",
+    "NSFaceIDUsageDescription": "Allow EducUp Chat to access your Face ID biometric data.",
+    "NSLocalNetworkUsageDescription": "Expo Dev Launcher uses the local network to discover and connect to development servers running on your computer."
   }
 }

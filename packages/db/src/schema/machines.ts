@@ -60,6 +60,22 @@ export interface MachineAccountSignOut {
 export interface MachineAccountHold {
   at: string;
   appealUrl?: string;
+  visibility?: "workspace" | { ownerId: string | null };
+}
+
+/** Provenance of a computer account's last turns, with the last workspace-visible turn kept separately. */
+export interface MachineAccountTurn {
+  agentId: string;
+  runId: string;
+  at: string;
+  cause?: string;
+}
+
+export interface MachineAccountActivity {
+  success?: MachineAccountTurn;
+  failure?: MachineAccountTurn;
+  workspaceSuccess?: MachineAccountTurn;
+  workspaceFailure?: MachineAccountTurn;
 }
 
 /**
@@ -73,6 +89,7 @@ export interface MachineExecutors {
    */
   claude?: {
     version: string;
+    loginIdentity?: string;
     loggedIn?: boolean;
     authMethod?: string;
     plan?: string;
@@ -88,6 +105,7 @@ export interface MachineExecutors {
    */
   codex?: {
     version: string;
+    loginIdentity?: string;
     path?: string;
     loggedIn?: boolean;
     authMethod?: string;
@@ -631,6 +649,7 @@ export const machineAccounts = pgTable(
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     lastUsedAt: timestamp({ withTimezone: true }),
+    turnActivity: jsonb().$type<MachineAccountActivity>(),
   },
   (t) => [
     primaryKey({ columns: [t.orgId, t.id] }),

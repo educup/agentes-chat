@@ -126,7 +126,7 @@ export const ChatMessage = memo(function ChatMessage({
       thread={thread}
       replying={replying}
       inThread={isThread}
-      {...(hands.onLongPress ? { onLongPress: hands.onLongPress } : {})}
+      {...(hands.onLongPress && !m.deletedAt ? { onLongPress: hands.onLongPress } : {})}
       onRetry={hands.onRetry}
       onDiscard={hands.onDiscard}
       onQuote={hands.onQuote}
@@ -140,8 +140,8 @@ export const ChatMessage = memo(function ChatMessage({
           message still on its way can't be swiped, and its menu offers only copying its words; the same views stand
           around it either way, so it isn't drawn again when it turns sent. The menu brings the plain view it lifts (the
           row can be a fragment: a pair row, a quote). */}
-      <SwipeReply enabled={canReply && !m.local && !selecting} onReply={reply}>
-        {NATIVE_MENU && !selecting ? <MessageMenuFor context={menu}>{row}</MessageMenuFor> : row}
+      <SwipeReply enabled={canReply && !m.local && !m.deletedAt && !selecting} onReply={reply}>
+        {NATIVE_MENU && !m.deletedAt && !selecting ? <MessageMenuFor context={menu}>{row}</MessageMenuFor> : row}
       </SwipeReply>
       <LayoutAnimationConfig skipEntering>
         {m.author.type === "agent" && m.mentionedAgentIds.length > 1 ? (

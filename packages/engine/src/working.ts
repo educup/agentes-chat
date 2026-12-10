@@ -86,6 +86,8 @@ export async function listWorkingRuns(db: Database, userId: string, orgId: strin
       join ${channelMembers} cm on cm.org_id = ${orgId}::uuid and cm.channel_id = c.id and cm.user_id = ${userId}
       left join ${threads} t on t.org_id = ${orgId}::uuid and t.root_message_id = a.thread_root_id
       where r.waiting_machine_id is null
+        and not exists (select 1 from ${schema.agents} pa where pa.org_id = ${orgId}::uuid
+          and pa.id in (r.agent_id, a.agent_id) and pa.scope = 'personal' and pa.owner_user_id is distinct from ${userId})
       order by r.created_at desc, r.id desc
       limit ${MAX_WORKING_RUNS}`),
   );

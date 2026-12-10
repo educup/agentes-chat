@@ -20,7 +20,8 @@ import {
   planLabel,
   planTitle,
 } from "@agenteschat/client/lib/no-ai";
-import { can, makesAgents } from "@agenteschat/client/lib/permissions";
+import { makesAgents } from "@agenteschat/client/lib/permissions";
+import { isPersonalAgent } from "@agenteschat/client/lib/personal-agents";
 import {
   keyLooksValid,
   type ProviderId,
@@ -69,7 +70,7 @@ import {
   startConnectAi,
   useConnectAi,
 } from "./connect-flow";
-import { FLOW_STEPS, type FlowView, flowStep } from "./logic";
+import { FLOW_STEPS, type FlowView, flowStep, keyChecker } from "./logic";
 import { openConnectAi } from "./NoAiCard";
 import { PlanHoldNote, usePlanHold } from "./parts";
 
@@ -249,8 +250,6 @@ function FlowScreen({
   const c = useColors();
   const status = useAiStatus(orgId);
   const { ask } = flow;
-  // An API key is the organization's (admins); a plan thinks only for its owner's agents (ADR 0059 §3).
-  const mayAddKey = can(org, "manage_credentials");
   const hold = usePlanHold(orgId, org);
   // From the create-agent step: for the agent being made, never one I have.
   // The team's right hand thinks with each person's own AI (ADR 0137 §11): everyone's to connect for their DM.
@@ -282,6 +281,11 @@ function FlowScreen({
   };
   // Opened for one agent: its name in the title.
   const one = named?.length === 1 ? dir.agentById.get(named[0] ?? "") : undefined;
+  // An API key is the organization's (admins); a plan thinks only for its owner's agents (ADR 0059 §3); a personal
+  // agent's, never a key (ADR 0283 §8), nor an agent its address names that isn't known (gone, or archived meanwhile).
+  // Checked for whom the flow is now, at every step (`keyFor`, the agent picked on a plan's page too) and on save.
+  const keyFor = keyChecker(org, (id) => dir.agentById.get(id), ask.agentId);
+  const mayAddKey = keyFor(flow.pickedAgent);
   const rightHand = isRightHand(one);
   // Opened for one agent (the right hand aside): a key saved here goes on it. Else it is for every agent.
   const keyAgent = one && !rightHand ? one : undefined;
@@ -396,9 +400,13 @@ function FlowScreen({
       {...(one && !ownsAgentMe(one, meId) && mayAddKey && !rightHand ? { theirs: { id: one.id, name: one.name } } : {})}
       justReady={ask.ready === "1"}
       mayAddKey={mayAddKey}
+      keyFor={keyFor}
+      personal={isPersonalAgent(one)}
       keyForm={form}
       keySaved={keySaved}
       onSaveKey={() =>
+        // Checked again as it is saved: the agent may have been archived, or another picked, since the page showed.
+        keyFor(flow.pickedAgent) &&
         void form.save().then(async (key) => {
           if (!key) return;
           // The right hand asked for a key ("Usar uma chave de API"): the workspace's AI from now on, and the person's

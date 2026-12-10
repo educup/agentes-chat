@@ -13,8 +13,11 @@ import {
   parseScopes,
   reachableFromInternet,
 } from "@agenteschat/engine";
+import { provePrivacy } from "../../../packages/engine/test/personal-privacy";
 import { callTool, connectApp, mcp } from "./ai-apps";
 import { browser, createTestServer, joinByInvitation, seedOrg, signUp, type TestServer } from "./harness";
+
+const privacy = provePrivacy(import.meta.path);
 
 let t: TestServer;
 beforeEach(async () => {
@@ -179,6 +182,21 @@ describe("create_agent", () => {
     const [notice] = await appCreated(orgId, ownerId);
     expect(notice?.latest).toEqual({ title: "Claude", created: { agent: 1 } });
     expect(notice?.source).toEqual({ agentId: made.id });
+  });
+
+  test("a personal agent with the same name is never an existing workspace agent", async () => {
+    const { b, orgId } = await setup();
+    const member = await joinByInvitation(t, b, orgId, "member@example.com");
+    const created = await member(`/api/app/organizations/${orgId}/agents`, {
+      json: { name: "Dot", handle: "dot", scope: "personal", instructions: "Private instructions" },
+    });
+    expect(created.status).toBe(201);
+    const personal = (await created.json()) as { id: string };
+    const app = await connectApp(t, b, orgId, MANAGE);
+    const made = data(await callTool(t, app.access, "create_agent", { name: "Dot" }));
+    expect(made).toMatchObject({ existing: false, handle: "dot" });
+    expect(made.id).not.toBe(personal.id);
+    expect(JSON.stringify(made)).not.toContain("Private instructions");
   });
 
   test("a taken handle gets the next free one", async () => {
@@ -525,6 +543,24 @@ describe("add_memory and create_channel", () => {
 });
 
 describe("import_summary", () => {
+  privacy("MCP import summary only lists a personal skill for its owner", async (compare) => {
+    const { b, ownerId, orgId } = await setup();
+    const peer = await joinByInvitation(t, b, orgId, "peer@example.com", { role: "admin" });
+    const mine = await connectApp(t, b, orgId, MANAGE);
+    const other = await connectApp(t, peer, orgId, MANAGE);
+    await callTool(t, mine.access, "create_skill", {
+      markdown: "---\nname: owner-only-playbook\ndescription: Sorts owner tasks\n---\nSteps",
+    });
+    await t.db
+      .update(schema.skills)
+      .set({ ownerUserId: ownerId })
+      .where(and(eq(schema.skills.orgId, orgId), eq(schema.skills.name, "owner-only-playbook")));
+    const ownerOutput = data(await callTool(t, mine.access, "import_summary", {}));
+    const peerOutput = data(await callTool(t, other.access, "import_summary", {}));
+    expect(peerOutput.channels).toContainEqual(expect.objectContaining({ name: "general" }));
+    compare(ownerOutput, peerOutput, "owner-only-playbook");
+  });
+
   test("what exists, by name", async () => {
     const { b, orgId } = await setup();
     const app = await connectApp(t, b, orgId, MANAGE);

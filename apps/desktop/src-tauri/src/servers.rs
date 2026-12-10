@@ -14,9 +14,20 @@ use tauri::{AppHandle, Manager, Url};
 
 /// agentes.chat Cloud.
 pub const CLOUD: &str = "https://app.agentes.chat";
+pub const EDUCUP_IDENTIFIER: &str = "io.educup.chat.desktop";
+const EDUCUP_SERVER: &str = "https://chat.educup.io";
 const FILE: &str = "servers.json";
+
 /// Servers kept in the list; choosing another past this drops the oldest that isn't open.
 const MAX_SERVERS: usize = 20;
+
+pub fn default_server(app: &AppHandle) -> &'static str {
+    if app.config().identifier == EDUCUP_IDENTIFIER {
+        EDUCUP_SERVER
+    } else {
+        CLOUD
+    }
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ServerFile {
@@ -144,9 +155,15 @@ fn lock(app: &AppHandle) -> std::sync::MutexGuard<'_, ServerFile> {
     app.state::<Servers>().inner().file.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// At start: the list as it was, or none yet (no `servers.json`: the first run).
+/// Seed EducUp's server before the first start. Later, the saved list and current selection are the person's.
 pub fn load(app: &AppHandle) {
-    let file = read(app).unwrap_or_default();
+    let file = read(app).unwrap_or_else(|| {
+        let mut file = ServerFile::default();
+        if app.config().identifier == EDUCUP_IDENTIFIER {
+            file.choose(default_server(app));
+        }
+        file
+    });
     *lock(app) = file.clone();
     write(app, &file);
     for origin in &file.servers {

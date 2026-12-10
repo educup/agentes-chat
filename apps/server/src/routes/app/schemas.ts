@@ -446,7 +446,12 @@ export const Credential = z
     provider: ProviderId,
     label: z.string(),
     endpoint: z
-      .object({ style: EndpointStyle, baseURL: z.string(), models: z.array(EndpointModel) })
+      .object({
+        style: EndpointStyle,
+        baseURL: z.string(),
+        models: z.array(EndpointModel),
+        backgroundTasks: z.boolean().optional(),
+      })
       .optional()
       .openapi({ description: "A workspace's own endpoint (`custom`, ADR 0146): its address, API and models." }),
     gateway: VercelRouting.optional(),
@@ -621,6 +626,21 @@ export const FormerAgent = z
     role: z.string(),
     appearance: AgentAppearance.nullable(),
     deleted: z.boolean().openapi({ description: "Deleted for good; false: archived (an admin may still delete it)." }),
+    handle: z.string().optional().openapi({
+      description:
+        "An archived one's @handle, so its old messages' mentions still name it after another agent took it (ADR 0283 §3). Absent once deleted, and from older servers.",
+    }),
+    previousHandles: z.array(z.string()).optional().openapi({ description: "Handles it had before a rename." }),
+    cededHandles: z
+      .array(z.string())
+      .optional()
+      .openapi({ description: "A personal agent's handles it gave up to the workspace (ADR 0283 §3)." }),
+    scope: z.enum(["workspace", "personal"]).optional().openapi({ description: "A personal agent's: `personal`." }),
+    ownerUserId: z.string().nullable().optional().openapi({ description: "Its owner, for a personal agent's label." }),
+    listed: z.boolean().optional().openapi({
+      description:
+        "`false`: someone else's archived personal agent as a member saw it (name, look, handle history): shown by name, nothing to open.",
+    }),
     canManage: z.boolean().optional().openapi({
       description:
         "An archived one: whether the current person manages it (ADR 0085, addendum of 2026-11-17: `manage_agents` where it reaches), so brings it back or deletes it for good. Absent once deleted.",
@@ -667,6 +687,9 @@ export const Agent = z
     previousHandles: z.array(z.string()).optional().openapi({
       description:
         "Handles it had before a rename that still reach it (mentions, tools), so an old message's @ shows it (in the agent list and after an edit).",
+    }),
+    cededHandles: z.array(z.string()).optional().openapi({
+      description: "Handles ceded to the workspace, used when rendering a mention with a stored agent ID.",
     }),
     role: z.string(),
     instructions: z.string(),
@@ -741,6 +764,18 @@ export const Agent = z
     reportsToAgentId: z.uuid().nullable().optional().openapi({
       description:
         "Responde a (ADR 0148 addendum): the agent it reports to. It says where news goes by default and grants nothing; null = its owner, else its setor's lead.",
+    }),
+    scope: z.enum(["workspace", "personal"]).optional().openapi({
+      description:
+        "`personal` (ADR 0283): one person's own agent, `ownerUserId`'s, which talks only to them and whose handle is in their own namespace; the apps label it \"Dot (de Ana)\" for anyone else (`ownerName`). Absent (older servers): `workspace`.",
+    }),
+    ownerName: z.string().nullable().optional().openapi({
+      description:
+        'A personal agent\'s owner\'s name, for its label ("Dot (de Ana)", "Dot (Ana\'s)") wherever it shows to someone else. Absent for workspace agents.',
+    }),
+    adminHold: z.object({ at: z.string(), by: z.string().nullable() }).nullable().optional().openapi({
+      description:
+        "A personal agent paused by a workspace admin (ADR 0283 §9): when and who. It starts nothing and its owner can't lift it. Null: not held; absent for workspace agents and for who doesn't see it in full.",
     }),
     brakes: AgentBrakes,
     setup: AgentSetupChecklist.nullable().openapi({
@@ -1004,6 +1039,7 @@ const MessageBase = z.object({
     .object({ type: z.enum(["person", "agent", "app"]), id: z.string().nullable() })
     .openapi({ description: "`app`: an integration app (ADR 0251); its name, color and sender are in `meta.app`." }),
   body: z.string(),
+  deletedAt: z.string().optional(),
   mentionedAgentIds: z.array(z.uuid()),
   mentionedUserIds: z.array(z.string()).openapi({ description: "People mentioned by handle who are in the channel." }),
   agentRunId: z.uuid().nullable(),

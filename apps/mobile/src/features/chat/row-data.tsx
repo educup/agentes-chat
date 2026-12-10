@@ -59,8 +59,19 @@ const NO_ONE: Directory = {
   anyAgent: () => undefined,
   memberById: new Map(),
   memberByHandle: new Map(),
+  mentionFind: {
+    live: () => undefined,
+    any: () => undefined,
+    shared: () => undefined,
+    person: () => undefined,
+    ceded: new Set(),
+  },
   loading: true,
   nameOf: () => "",
+  agentLabel: (a) => a.name,
+  ownAgents: [],
+  agentName: () => undefined,
+  liveAgentName: () => undefined,
 };
 const NO_PEOPLE: RowPeople = { meId: null, myHandle: null, roles: undefined, namesComputers: false };
 

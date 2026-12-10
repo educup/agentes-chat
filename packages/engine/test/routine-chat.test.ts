@@ -20,6 +20,7 @@ import {
   executeRun,
   handleChatEvent,
   insertMessage,
+  listMessages,
   mergeChatEvents,
   normalizeChatFilter,
   previewChatTrigger,
@@ -33,6 +34,7 @@ import {
 import { chatSourceBlock } from "../src/context";
 import { routineBriefOf } from "../src/routine-brief";
 import { addMember, type Fixture, setup } from "./fixtures";
+import { provePrivacy } from "./personal-privacy";
 import { routineDeps } from "./routine-fixtures";
 
 let f: Fixture;
@@ -394,6 +396,42 @@ describe("firing", () => {
     expect(await drain()).toBe(0);
     expect(await runsOf(routine.id)).toHaveLength(1);
   });
+});
+
+provePrivacy(import.meta.path)("workspace chat routines ignore reactions to personal work cards", async (compare) => {
+  f = await setup();
+  const reader = await addMember(f.db, f.org.id, "admin", "reader");
+  const dot = await createAgent(
+    f.db,
+    f.owner.id,
+    f.org.id,
+    { name: "Personal", handle: "personal", scope: "personal" },
+    { model: f.agent.model },
+  );
+  const routine = await chatRoutine("chat.reaction", { emojis: ["🚀"] }, reader.id);
+  const datum = "Only the owner sees this approval";
+  const card = await say(datum, { agent: dot.id }, { meta: { approvalId: crypto.randomUUID() } });
+  const shared = await say("Visible reply", { agent: dot.id });
+  await addReaction(f.db, f.owner.id, f.org.id, card.id, "🚀");
+  await addReaction(f.db, f.owner.id, f.org.id, shared.id, "🚀");
+  const reactions = await f.db
+    .select()
+    .from(schema.messageReactions)
+    .where(eq(schema.messageReactions.orgId, f.org.id));
+  const event = {
+    type: "chat.reaction",
+    events: reactions.map(({ id, messageId }) => ({ messageId, reactionId: id })),
+  };
+  const output = await readChatRoutineEvent(f.db, f.org.id, routine.id, event);
+  compare(await listMessages(f.db, f.owner.id, f.org.id, f.general.id), output, datum);
+  expect(output?.events.map(({ text }) => text)).toEqual(["Visible reply"]);
+  expect(await drain()).toBe(1);
+  const preview = await previewChatTrigger(f.db, reader.id, f.org.id, {
+    agentId: f.agent.id,
+    event: "chat.reaction",
+    filter: { emojis: ["🚀"], channelIds: [f.general.id] },
+  });
+  expect(preview).toMatchObject({ count: 1, scanned: 1 });
 });
 
 describe("privacy", () => {

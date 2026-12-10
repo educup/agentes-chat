@@ -81,7 +81,11 @@ export async function pruneConfidential(
             : undefined,
         ),
       );
-      const kept = and(inThread, sql`coalesce(${messages.meta}->>'pruned', '') <> 'true'`);
+      const kept = and(
+        inThread,
+        sql`not (${messages.deletedAt} is not null and ${messages.meta} @> '{"messageDeleted":true}'::jsonb)`,
+        sql`coalesce(${messages.meta}->>'pruned', '') <> 'true'`,
+      );
       // Read before the words go: what its messages carried as files.
       const attached = (await tx.select({ meta: messages.meta }).from(messages).where(kept)).flatMap((m) =>
         (Array.isArray(m.meta.artifacts) ? (m.meta.artifacts as { id?: unknown }[]) : []).flatMap((a) =>

@@ -17,10 +17,12 @@ import {
   sql,
 } from "@agenteschat/db";
 import { decidableBySql } from "./approvals";
+import { UUID } from "./authority";
+import { isConfidential } from "./confidential";
 import { NotFoundError, ValidationError } from "./errors";
 import { publishUserEvent } from "./events";
 import { queueLiveActivity } from "./live-activity-queue";
-import { type PreviewMeta, snippetOf } from "./message-preview";
+import { type PreviewMeta, readableBody, snippetOf } from "./message-preview";
 import { noticePrefsOf, notificationAlertsOn, readNoticePrefs } from "./notice-prefs";
 import { listMemberships, requirePermission } from "./organizations";
 import { enqueuePush } from "./push";
@@ -340,6 +342,13 @@ export const NOTIFICATION_KINDS = [
    * GitHub account linked on a server that sends no email (`recordGitHubLinked`): `reason` `github`, the login in `title`.
    */
   "new_sign_in",
+  /**
+   * Something happened to the person's own personal agent that they didn't do (ADR 0283): them alone, the agent in
+   * `source.agentId` with its name in `source.label`, `latest.reason` what: `handle_ceded` (the workspace took its
+   * handle; the new one in `latest.title`, the one it lost in `latest.detail`), `held` or `released` (an admin paused it
+   * or let it go, the admin as actor), `deleted` (an admin deleted it). `latest.text` says it in English. Inbox only.
+   */
+  "personal_agent",
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
@@ -405,6 +414,10 @@ export interface NotificationSource {
   codeSessionId?: string;
   /** Channel name, thread title, issue title, topic title, mission or routine name, widget or board title. */
   label?: string;
+  /** Root whose title or excerpt supplies the label. The write resolves it under the message lock. */
+  labelMessageId?: string;
+  /** Revision from which a message producer computed the latest text. Checked before publishing the row. */
+  messageEditedAt?: string | null;
 }
 
 export interface NotificationLatest {
@@ -679,7 +692,7 @@ export async function notifyMember(
   const { userId } = member;
   const prefs = noticePrefsOf(member.prefs);
   if (input.latest?.focusOnly && !prefs.mentionsAndRequestsOnly) return null;
-  const row = await upsertOne(deps, input, userId);
+  const row = await storeNotification(deps, input, userId);
   if (!row) return null;
   const view = notificationView(row);
   // Whether it reaches their devices as a notification (ADR 0071 §8): the desktop app's banner reads `alert`.
@@ -709,6 +722,68 @@ export async function notifyMember(
 async function afterNotificationCommit(deps: NotificationDeps, effect: (committed: NotificationDeps) => Promise<void>) {
   if (deps.afterCommit) deps.afterCommit(effect);
   else await effect(deps);
+}
+
+async function storeNotification(
+  deps: NotificationDeps,
+  input: Omit<NotifyInput, "userIds">,
+  userId: string,
+): Promise<Row | null> {
+  const { messageId, labelMessageId, messageEditedAt } = input.source;
+  const ids = [...new Set([messageId, labelMessageId].filter((id): id is string => !!id && UUID.test(id)))];
+  if (!ids.length) return upsertOne(deps, input, userId);
+  return deps.db.transaction(async (tx) => {
+    const { messages, threads } = schema;
+    const locked = await tx
+      .select()
+      .from(messages)
+      .where(and(eq(messages.orgId, input.orgId), inArray(messages.id, ids)))
+      .orderBy(messages.id)
+      .for("share");
+    const message = locked.find((row) => row.id === messageId);
+    if (
+      messageId &&
+      UUID.test(messageId) &&
+      (!message ||
+        message.deletedAt ||
+        (messageEditedAt !== undefined && (message.editedAt?.toISOString() ?? null) !== messageEditedAt))
+    )
+      return null;
+    const root = locked.find((row) => row.id === labelMessageId);
+    let label = input.source.label;
+    if (root && !root.deletedAt && !isConfidential(root.meta)) {
+      const [thread] = await tx
+        .select({ title: threads.title, titleAuto: threads.titleAuto })
+        .from(threads)
+        .where(and(eq(threads.orgId, input.orgId), eq(threads.rootMessageId, root.id)));
+      const title = root.meta.quotesRedacted && thread?.titleAuto ? null : thread?.title;
+      label = title || notificationSnippet(readableBody(root.body, root.meta), 80) || label;
+    }
+    // Some producers attach a message for navigation without a revision. If its quoted text changed, derive the
+    // snippet from the locked row instead of allowing a delayed producer to bring back the older copy.
+    const latest =
+      messageEditedAt === undefined && message?.meta.quotesRedacted === true && input.latest
+        ? {
+            ...input.latest,
+            meta: undefined,
+            ...(input.latest.text !== undefined
+              ? {
+                  text: isConfidential(message.meta)
+                    ? ""
+                    : notificationSnippet(readableBody(message.body, message.meta)),
+                }
+              : {}),
+            ...(input.latest.quote !== undefined
+              ? {
+                  quote: isConfidential(message.meta)
+                    ? ""
+                    : notificationSnippet(readableBody(message.body, message.meta), 140),
+                }
+              : {}),
+          }
+        : input.latest;
+    return upsertOne({ ...deps, db: tx }, { ...input, latest, source: { ...input.source, label } }, userId);
+  });
 }
 
 async function upsertOne(

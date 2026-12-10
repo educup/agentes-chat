@@ -1,4 +1,5 @@
 import { and, asc, count, type Database, desc, eq, gte, lt, or, type SQL, schema, sql } from "@agenteschat/db";
+import { personalActivityVisibleSql } from "./audience";
 import { confidentialThreadSql } from "./confidential";
 import { decodeCursor, encodeCursor } from "./cursor";
 import { ValidationError } from "./errors";
@@ -14,6 +15,8 @@ import {
   uuidOf,
 } from "./operator-paging";
 import { jobsOfRun, LANE_SLOW_FOR_MS } from "./outbox";
+import { operatorPushJobVisibleSql } from "./personal-agents/operator";
+import { publicReset } from "./personal-agents/plan-quotas";
 
 /**
  * Jobs and usage for the operator API (ADR 0056): what waits in the queue or failed there, and what model calls
@@ -36,6 +39,10 @@ const RUN_NAMED = sql`split_part(${outbox.dedupeKey}, ':', 2)`;
 const RUN_OF_JOB = sql`case when ${RUN_NAMED} ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
   then ${RUN_NAMED}::uuid end`;
 
+const usageTimer = sql<boolean>`(${outbox.kind} = ${RUN_JOB} and (
+  coalesce(split_part(${outbox.dedupeKey}, ':', 3), '') = 'usage' or ${outbox.usageDeadline} is not null
+))`;
+
 // Never `payload`: a job's holds addresses, links and text.
 const jobColumns = {
   id: outbox.id,
@@ -45,6 +52,8 @@ const jobColumns = {
   attempts: outbox.attempts,
   maxAttempts: outbox.maxAttempts,
   nextAttemptAt: outbox.nextAttemptAt,
+  usageTimer,
+  usageDeadline: outbox.usageDeadline,
   lockedUntil: outbox.lockedUntil,
   lockedBy: outbox.lockedBy,
   lastError: outbox.lastError,
@@ -65,10 +74,26 @@ type JobRow = Awaited<ReturnType<typeof selectJobs>>[number];
  * A run's jobs are all named `agent_run.execute:<run id>`, then the word that says why that job woke the run: both
  * are read from the name, which outlives the payload.
  */
-export function jobOf({ dedupe, lastError, confidential, ...job }: JobRow) {
+export async function jobOf(
+  db: Database,
+  { dedupe, lastError, confidential, usageTimer, usageDeadline, ...job }: JobRow,
+) {
   const [, runId, cause] = job.kind === RUN_JOB && dedupe ? dedupe.split(":") : [];
+  const deadlineSource = usageDeadline?.source;
+  const deadline =
+    usageTimer &&
+    job.orgId &&
+    usageDeadline?.protected === false &&
+    (deadlineSource === "budget" || deadlineSource === "plan")
+      ? await publicReset(db, job.orgId, {
+          source: deadlineSource,
+          resetsAt: job.nextAttemptAt.toISOString(),
+          resetKey: usageDeadline?.resetKey,
+        })
+      : null;
   return {
     ...job,
+    ...(usageTimer ? { nextAttemptAt: deadline ? new Date(deadline) : null } : {}),
     runId: uuidOf(runId),
     cause: codeOf(cause),
     // What a run's job failed on can quote what the run was writing (a database's error names the values): of a run
@@ -98,8 +123,18 @@ interface JobFilters {
 
 export interface OperatorJobQuery extends JobFilters, PageQuery {}
 
+/** Legacy rows use the same provenance classifier. Missing sources on sensitive jobs fail closed. */
+export const operatorJobVisibleSql = () =>
+  sql`(case when ${outbox.kind} = 'usage.person_limit' then false
+    when ${outbox.kind} = 'team_watch.check' and split_part(${outbox.dedupeKey}, ':', 3) in ('held', 'refused') then false
+    when ${outbox.kind} in ('agent_run.execute', 'search.index') then
+    not coalesce(${outbox.operatorPrivate},
+      outbox_source_private(${outbox.orgId}, ${outbox.kind}, ${outbox.payload}, ${outbox.dedupeKey}))
+    else ${operatorPushJobVisibleSql()} end)`;
+
 const jobsIn = (q: JobFilters, now: Date) =>
   and(
+    operatorJobVisibleSql(),
     q.orgId ? eq(outbox.orgId, q.orgId) : undefined,
     q.kind ? eq(outbox.kind, q.kind) : undefined,
     q.status ? eq(outbox.status, q.status) : undefined,
@@ -138,7 +173,7 @@ export async function operatorJobs(db: Database, query: OperatorJobQuery, now = 
   const page = rows.slice(0, query.limit);
   const last = page.at(-1);
   return {
-    jobs: page.map(({ queuedAt, ...job }) => jobOf(job)),
+    jobs: await Promise.all(page.map(({ queuedAt, ...job }) => jobOf(db, job))),
     next: last && rows.length > query.limit ? encodeCursor([last.queuedAt, last.id]) : null,
   };
 }
@@ -179,10 +214,16 @@ export async function operatorEmailJobs(db: Database, query: PageQuery & { to: s
   const page = rows.slice(0, query.limit);
   const last = page.at(-1);
   return {
-    jobs: page.map(({ queuedAt, template, ...job }) => {
-      const refused = REFUSED.exec(job.lastError ?? "");
-      return { ...jobOf(job), template: codeOf(template), errorCode: refused?.[2] ?? refused?.[1] ?? null };
-    }),
+    jobs: await Promise.all(
+      page.map(async ({ queuedAt, template, ...job }) => {
+        const refused = REFUSED.exec(job.lastError ?? "");
+        return {
+          ...(await jobOf(db, job)),
+          template: codeOf(template),
+          errorCode: refused?.[2] ?? refused?.[1] ?? null,
+        };
+      }),
+    ),
     next: last && rows.length > query.limit ? encodeCursor([last.queuedAt, last.id]) : null,
   };
 }
@@ -202,7 +243,7 @@ export async function operatorJobSummary(db: Database, query: JobFilters, now = 
       status: outbox.status,
       jobs: count(),
       // A null never reaches a decoder: the type says it may still come back.
-      oldestDueAt: sql<Date | null>`min(${outbox.nextAttemptAt}) filter (where ${due})`.mapWith(
+      oldestDueAt: sql<Date | null>`min(${outbox.nextAttemptAt}) filter (where ${due} and not ${usageTimer})`.mapWith(
         (v: string | Date): Date | null => new Date(v),
       ),
     })
@@ -294,11 +335,19 @@ export async function operatorUsage(db: Database, query: OperatorUsageQuery, now
     const [run] = await db
       .select({ orgId: agentRuns.orgId, agentId: agentRuns.agentId, createdAt: ms(agentRuns.createdAt) })
       .from(agentRuns)
-      .where(eq(agentRuns.id, query.runId));
+      .where(
+        and(
+          eq(agentRuns.id, query.runId),
+          personalActivityVisibleSql(sql`${agentRuns.orgId}`, sql`${agentRuns.agentId}`, null),
+        ),
+      );
     if (!run || (orgId && orgId !== run.orgId) || (agentId && agentId !== run.agentId)) return null;
     ({ orgId, agentId, createdAt: began } = run);
   } else if (agentId) {
-    const [agent] = await db.select({ orgId: agents.orgId }).from(agents).where(eq(agents.id, agentId));
+    const [agent] = await db
+      .select({ orgId: agents.orgId })
+      .from(agents)
+      .where(and(eq(agents.id, agentId), eq(agents.scope, "workspace")));
     if (!agent || (orgId && orgId !== agent.orgId)) return null;
     orgId = agent.orgId;
   } else if (orgId && !(await orgExists(db, orgId))) return null;
@@ -316,6 +365,7 @@ export async function operatorUsage(db: Database, query: OperatorUsageQuery, now
     query.runId ? eq(usageRecords.runId, query.runId) : undefined,
     gte(usageRecords.createdAt, from),
     lt(usageRecords.createdAt, to),
+    personalActivityVisibleSql(sql`${usageRecords.orgId}`, sql`${usageRecords.agentId}`, null),
   );
   const group = query.groupBy ? GROUPS[query.groupBy] : null;
   const timed = query.groupBy === "day" || query.groupBy === "hour";

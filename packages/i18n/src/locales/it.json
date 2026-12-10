@@ -2699,7 +2699,27 @@
     "count_many": "{{count}} agenti",
     "count_other": "{{count}} agenti",
     "workingIn": "al lavoro in #{{channel}}",
-    "ofOwner": "di {{owner}}"
+    "ofOwner": "di {{owner}}",
+    "personalOf": "{{name}} (di {{owner}})"
+  },
+  "personalAgents": {
+    "yours": "I tuoi agenti",
+    "chip": "Personale",
+    "chipOf": "Personale (di {{owner}})",
+    "held": "In pausa da un admin",
+    "heldBy": "In pausa da {{name}}",
+    "pause": "Metti in pausa",
+    "release": "Riprendi",
+    "paused": "Agente in pausa",
+    "released": "Agente ripreso",
+    "new": {
+      "forMe": "Solo per me",
+      "forMeHint": "Solo tu ci parli. Legge ciò che leggi tu, dove lo permetti.",
+      "forTeam": "Per il workspace",
+      "forTeamHint": "L'agente del team, con le regole del workspace.",
+      "setupFailed": "{{name}} è stato creato, ma la sua IA non è stata impostata: {{reason}}",
+      "unsupported": "Gli agenti personali non sono ancora disponibili qui."
+    }
   },
   "sidebarFavorites": {
     "title": "Preferiti",
@@ -3150,6 +3170,9 @@
     "working_other": "{{count}} agenti al lavoro"
   },
   "channel": {
+    "deleteMessage": "Elimina messaggio",
+    "deleteMessageConfirm": "Eliminare per tutti questo messaggio e i suoi allegati non condivisi? L’archiviazione con versioni può conservare copie di file, trascrizioni e registrazioni per 30 giorni.",
+    "messageDeleted": "Messaggio eliminato",
     "teamStalled": "Team fermo",
     "settingsNav": {
       "permissions": "Permessi",
@@ -4008,6 +4031,7 @@
   "routing": {
     "title": "Chi sceglie gli agenti",
     "reflectionOff": "La memoria non impara ancora dalle conversazioni concluse: serve una chiave di un fornitore, qui sopra.",
+    "endpointUnavailable": "Le attività in background sono in pausa. Autorizza un endpoint, poi salva e testa un modello.",
     "how": "Come vengono scelti gli agenti",
     "by": {
       "jev": "Jev sceglie chi risponde a ogni messaggio senza menzione.",
@@ -6253,6 +6277,12 @@
       "lineBare": "Il tuo account ha fatto l'accesso su un altro dispositivo",
       "app": "app agentes",
       "github": "L’account GitHub @{{login}} è stato collegato al tuo account. Non sei stato tu? Scollegalo dal tuo account."
+    },
+    "personalAgent": {
+      "handleCeded": "Il tuo {{name}} ora è @{{handle}}: il workspace ha un @{{old}}",
+      "held": "Un admin ha messo in pausa il tuo {{name}}",
+      "released": "Un admin ha riattivato il tuo {{name}}",
+      "deleted": "Un admin ha eliminato il tuo {{name}}"
     },
     "what": {
       "mention": "<b>{{name}}</b> ti ha menzionato",
@@ -11517,6 +11547,9 @@
     "picks": "{{provider}} · Buone scelte"
   },
   "endpoint": {
+    "backgroundTasks": "Usa questo endpoint per le attività in background",
+    "backgroundTasksHelp": "L’instradamento e le attività possono inviare la cronologia delle conversazioni e generare costi sulla chiave dell’endpoint.",
+    "testAgain": "L’endpoint è cambiato. Salvalo e testalo di nuovo.",
     "option": "Altro provider",
     "optionSub": "Compatibile con OpenAI o Claude: un gateway, Ollama, vLLM, LM Studio, LiteLLM",
     "name": "Nome",
@@ -11538,6 +11571,7 @@
     "addModel": "Aggiungi un modello",
     "add": "Aggiungi",
     "modelPlaceholder": "Id del modello, come llama-4",
+    "systemModel": "Questo modello dell’endpoint deve prima superare il test degli strumenti.",
     "modelInvalid": "Non sembra un id di modello.",
     "priceIn": "{{model}}: prezzo di input",
     "priceOut": "{{model}}: prezzo di output",
@@ -18361,6 +18395,13 @@
       "ownerBoth": "Il proprietario è una persona o un ruolo, non entrambi. Scegline uno.",
       "ownerRoleUnknown": "Questo ruolo non esiste più in questo workspace. Scegli un altro proprietario."
     },
+    "personalAgent": {
+      "disabled": "Gli agenti personali sono disattivati in questo workspace. Chiedi a un admin di attivarli.",
+      "limit": "Hai già {{limit}} agenti personali. Archiviane uno per crearne un altro.",
+      "dailyLimit": "Oggi hai creato {{limit}} agenti personali. Riprova domani.",
+      "ownerOnly": "Un agente personale parla solo con il suo proprietario, e solo lui lo modifica.",
+      "workspaceKey": "Un agente personale non può usare una chiave API del workspace."
+    },
     "account": {
       "notRestorable": "Questo account non si può più ripristinare.",
       "notOwner": "Solo chi ha collegato questo account o piano può farlo.",
@@ -20627,6 +20668,7 @@
     "defaultBudget": "Budget mensile per agente (US$)",
     "defaultBudgetHelp": "Gli agenti senza un budget proprio usano questo. Il budget di un singolo agente si cambia nella sua pagina. Gli admin vedono gli importi, i membri le percentuali.",
     "usageTotal": "{{amount}} in totale dal {{since}}",
+    "usagePersonal": "Agenti personali",
     "kinds": {
       "agent": "Agenti",
       "router": "Smistamento",

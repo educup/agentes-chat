@@ -282,12 +282,26 @@ describe("agents apply their improvements (ADR 0219)", () => {
 
   test("a file attached to the request is part of the person's words, by its name", async () => {
     f = await setup();
+    // A message only carries files that exist (message deletion, ADR 0292).
+    const [file] = await f.db
+      .insert(schema.artifacts)
+      .values({
+        orgId: f.org.id,
+        kind: "file",
+        title: "kit-main.zip",
+        channelId: f.general.id,
+        createdByType: "person",
+        createdById: f.owner.id,
+        updatedByType: "person",
+        updatedById: f.owner.id,
+      })
+      .returning();
     const trigger = await insertMessage(f.db, {
       orgId: f.org.id,
       channelId: f.general.id,
       author: { type: "person", userId: f.owner.id },
       body: "make this a skill",
-      meta: { artifacts: [{ id: crypto.randomUUID(), version: 1, title: "kit-main.zip" }] },
+      meta: { artifacts: [{ id: file?.id, version: 1, title: "kit-main.zip" }] },
     });
     const words = await askedWords(f.db, { orgId: f.org.id, triggerMessageId: trigger.id }, f.owner.id);
     expect(words).toBe("make this a skill\n(Attached: kit-main.zip)");

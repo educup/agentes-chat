@@ -29,6 +29,16 @@ export const roleOf = (pick: NewAgentPick): TeamRole | null =>
 
 /** The card, pushed over the list (`/new-agent`); opened by its address (`?what=`, `?proposal=`), it comes first. */
 export const NEW_AGENT_CARD_HREF = "/new-agent/card";
+/** "Para mim" (ADR 0283 §12): a personal agent's form, over the list. */
+export const NEW_PERSONAL_AGENT_HREF = "/new-agent/personal";
+
+/**
+ * What "Para mim" shows (ADR 0283 §11): its form only on a server that said it has personal agents (`api` 3), which
+ * an older one, dropping `scope`, would turn into a workspace agent; its rows' shape while the server hasn't answered;
+ * the words that it can't here once it has (or failed to).
+ */
+export const personalFormState = (s: { served: boolean; known: boolean; failed: boolean }) =>
+  s.served ? "form" : s.known || s.failed ? "unsupported" : "loading";
 
 /**
  * Its @ in the chat: from the name, the next free one when that is taken (the card says so). A proposal keeps the @
@@ -111,4 +121,21 @@ export function flowDepth(routeNames: readonly string[]): number {
     if (name === FLOW_FIRST) break;
   }
   return depth;
+}
+
+/**
+ * What "Criar agente"'s first screen lists: "Para mim" for a team's member on a server with personal agents (ADR 0283
+ * §12); from scratch and the team's roles for who makes the workspace's agents (and as before where "Para mim" isn't
+ * offered); a personal workspace's own starters instead of a company's roles (ADR 0159 §3).
+ */
+export function startListParts(s: { personalWorkspace: boolean; served: boolean; createsAgents: boolean }) {
+  const forMe = s.served && !s.personalWorkspace;
+  const team = s.createsAgents || !forMe;
+  return {
+    forMe,
+    team,
+    teamHeading: forMe && s.createsAgents,
+    starters: s.personalWorkspace,
+    roles: !s.personalWorkspace && team,
+  };
 }

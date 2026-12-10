@@ -1,5 +1,91 @@
 import { EVERYONE_WORDS } from "@agenteschat/i18n/everyone";
 
+/** A passage copied by the chat composer, including the marker on an empty quote line. */
+export const quoteLines = (passage: string) =>
+  passage
+    .split("\n")
+    .map((line) => (line.trim() ? `> ${line}` : ">"))
+    .join("\n");
+
+/** Locate recorded passages inside Markdown blockquotes, with line numbers in the trimmed, LF-normalized body. */
+export function locateQuotedPassages<T extends { text: string; line?: number }>(
+  body: string,
+  quotes: readonly T[],
+  mode: "stored" | "unique" = "stored",
+): T[] {
+  if (!quotes.length) return [];
+  const lines = body.replace(/\r\n?/g, "\n").trim().split("\n");
+  let fence: string | undefined;
+  const quoted = lines.map((line) => {
+    const marker = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+    if (marker?.[1]) {
+      if (!fence) fence = marker[1];
+      else if (marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2]?.trim()) fence = undefined;
+      return undefined;
+    }
+    return fence ? undefined : /^\s*>[ \t]?(.*)$/.exec(line)?.[1];
+  });
+  const taken = new Set<number>();
+  const located = new Map<T, T>();
+  // Bind explicit positions before resolving older references by occurrence order.
+  for (const quote of [...quotes].sort((a, b) => Number(b.line !== undefined) - Number(a.line !== undefined))) {
+    const parts = passageLines(quote.text);
+    const matches = (start: number) =>
+      parts.every((part, i) => {
+        const at = start + i;
+        return quoted[at] !== undefined && quoted[at]?.trimEnd() === part.trimEnd();
+      });
+    const free = (start: number) => parts.every((_part, i) => !taken.has(start + i));
+    let line: number;
+    if (mode === "unique") {
+      // When the draft changed, identical text at the old position is no longer proof of origin.
+      line = quoted.findIndex((_line, i) => matches(i));
+      if (line < 0 || !free(line) || quoted.some((_line, i) => i > line && matches(i))) continue;
+    } else {
+      line = quote.line ?? quoted.findIndex((_line, i) => free(i) && matches(i));
+      if (line < 0 || !free(line) || !matches(line)) continue;
+    }
+    if (!quote.text.trim()) continue;
+    for (let i = 0; i < parts.length; i++) taken.add(line + i);
+    located.set(quote, { ...quote, line });
+  }
+  return quotes.map((quote) => located.get(quote) ?? { ...quote, line: undefined });
+}
+
+const passageLines = (text: string) => text.replace(/\r\n?/g, "\n").split("\n");
+
+/** Rebase the remaining references so a subsequent deletion addresses the surviving occurrence. */
+export function redactQuotedPassages<T extends { text: string; line?: number }>(
+  body: string,
+  quotes: readonly T[],
+  keep: (quote: T) => boolean,
+): { body: string; quotes: T[] } {
+  if (quotes.every(keep)) return { body, quotes: [...quotes] };
+  const located = locateQuotedPassages(body, quotes);
+  const removed = new Set<number>();
+  for (const quote of located) {
+    if (keep(quote) || quote.line === undefined) continue;
+    const length = passageLines(quote.text).length;
+    for (let i = 0; i < length; i++) removed.add(quote.line + i);
+  }
+  if (!removed.size) return { body, quotes: quotes.filter(keep) };
+  const lines = body.replace(/\r\n?/g, "\n").trim().split("\n");
+  const offsets = new Map<number, number>();
+  const remaining = lines.filter((_line, i) => {
+    if (removed.has(i)) return false;
+    offsets.set(i, offsets.size);
+    return true;
+  });
+  const trimmedStart = remaining.findIndex((line) => line.trim());
+  return {
+    body: remaining.join("\n").trim(),
+    quotes: located.filter(keep).map((quote) => ({
+      ...quote,
+      line: quote.line === undefined ? undefined : (offsets.get(quote.line) ?? 0) - Math.max(0, trimmedStart),
+    })),
+  };
+}
+
 /**
  * The parsing half of a small, safe Markdown renderer for chat messages and
  * artifact documents: headings, paragraphs, lists, quotes, rules, GFM tables,

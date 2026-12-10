@@ -380,7 +380,8 @@ export async function applyAgentSetup(
             .from(schema.agents)
             .where(and(eq(schema.agents.orgId, orgId), eq(schema.agents.id, whole)))
         : [];
-      if (saved && input.remember !== false) await rememberAgentSetup(tx, membership, setupOfAgent(saved));
+      if (saved && saved.scope !== "personal" && input.remember !== false)
+        await rememberAgentSetup(tx, membership, setupOfAgent(saved));
     });
   } catch (error) {
     if (!(error instanceof PreviewOnly)) throw error;
@@ -610,6 +611,20 @@ export async function getNewAgentSetup(
     ? (await listMachineAccounts(deps, orgId, machine.id, userId)).find((a) => a.id === s.account)
     : undefined;
   if (s.account && (!listed || listed.kind !== s.brain)) return null;
+  const [occupied] =
+    listed && !listed.shared
+      ? await deps.db
+          .select({ id: schema.agents.id })
+          .from(schema.agents)
+          .where(
+            and(
+              eq(schema.agents.orgId, orgId),
+              eq(schema.agents.brainAccountId, listed.id),
+              isNull(schema.agents.archivedAt),
+            ),
+          )
+          .limit(1)
+      : [];
   return {
     brain: s.brain,
     model: AUTO_MODEL,
@@ -625,7 +640,7 @@ export async function getNewAgentSetup(
           plan: listed.plan,
           provider: listed.provider,
           mine: listed.mine,
-          free: listed.shared || listed.usedByIds.length === 0,
+          free: !occupied,
         }
       : null,
     ownSignIn: machine.pairedByUserId === userId,

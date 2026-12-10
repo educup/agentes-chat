@@ -7,7 +7,7 @@ import { DESKTOP_STRINGS, desktopStrings } from "../src/i18n";
 
 test.each(LOCALE_CODES)("%s desktop UI names the service that the add-workspace action opens", (locale) => {
   const policy = BRAND_POLICIES.desktop;
-  expect(rawBrandSignature(DESKTOP_STRINGS[locale], policy)).toBe(legacy.desktop[locale]);
+  expect(rawBrandSignature(DESKTOP_STRINGS[locale] ?? {}, policy)).toBe(legacy.desktop[locale]);
   const strings = desktopStrings(locale);
   expect(upstreamBrandLeaks(strings, policy)).toEqual([]);
   expect(strings.first.addCloud).toContain(brand.upstreamCloudName);

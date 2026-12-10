@@ -1,0 +1,24 @@
+import { schema, sql } from "@agenteschat/db";
+import { RULE_REMOVED_AUDIT } from "../approval-rules";
+
+const { agents, agentRuns, auditLog, channels } = schema;
+
+/** Audit IDs are text because a target may be a tool name. Compare UUIDs as text for those references. */
+export function personalAuditVisibleSql(viewerId: string | null) {
+  return sql`not exists (
+    select 1 from ${agents} pa where pa.org_id = ${auditLog.orgId}
+      and pa.scope = 'personal' and (${viewerId === null} or pa.owner_user_id is distinct from ${viewerId})
+      and (
+        (${auditLog.actorType} = 'agent' and pa.id::text = ${auditLog.actorId})
+        or exists (select 1 from ${agentRuns} ar where ar.org_id = pa.org_id
+          and ar.id = ${auditLog.runId} and ar.agent_id = pa.id)
+        or exists (select 1 from ${channels} dc where dc.org_id = pa.org_id and dc.kind = 'dm'
+          and (dc.id = ${auditLog.channelId}
+            or (${auditLog.targetType} in ('channel', 'conversation') and dc.id::text = ${auditLog.targetId}))
+          and concat('a:', pa.id) = any(string_to_array(dc.dm_key, '|')))
+        or (${auditLog.targetType} = 'agent' and pa.id::text = ${auditLog.targetId}
+          and (${viewerId === null} or ${auditLog.action} in ('agent.handle_ceded', ${RULE_REMOVED_AUDIT})))
+        or (${auditLog.action} = 'run.continued' and pa.id::text = ${auditLog.details}->>'agentId')
+      )
+  )`;
+}

@@ -39,7 +39,7 @@ function boot(
     window: win,
     document: doc,
     location: { href: "https://app.agentes.chat/org/acme", reload: () => void reloads++ },
-    navigator: { languages: env.languages ?? ["pt-BR"], language: env.languages?.[0] ?? "pt-BR" },
+    navigator: { languages: env.languages ?? [], language: env.languages?.[0] },
     localStorage: { getItem: (key: string) => (key === "agentes.locale" ? (env.locale ?? null) : null) },
     sessionStorage: {
       getItem: (key: string) => stored.get(key) ?? null,
@@ -95,17 +95,17 @@ describe("a boot whose files didn't load (index.html)", () => {
     expect(language.reloads()).toBe(1);
   });
 
-  test("a second failure within 30 s says so over the boot sky, with Recarregar", () => {
+  test("a second failure within 30 s says so over the boot sky, with Volver a cargar", () => {
     const page = boot({ retried: NOW - 10_000 });
     page.fail("script", "src", "/assets/index-4f2a.js");
     expect(page.reloads()).toBe(0);
     expect(page.alert()?.className).toBe("boot__box");
     expect(page.words()).toEqual([
-      "O EducUp Chat não abriu",
-      "Uma parte do app não carregou. Confira a conexão e recarregue.",
-      "Recarregar",
+      "EducUp Chat no se abrió",
+      "Una parte de la app no cargó. Revisa tu conexión y vuelve a cargar.",
+      "Volver a cargar",
     ]);
-    expect(page.doc.documentElement.lang).toBe("pt-BR");
+    expect(page.doc.documentElement.lang).toBe("es");
     // The box is for everyone: the sky no longer hides from screen readers.
     expect(page.doc.querySelector(".boot")?.hasAttribute("aria-hidden")).toBe(false);
     expect(page.doc.querySelector(".boot img")).toBeNull();
@@ -114,7 +114,7 @@ describe("a boot whose files didn't load (index.html)", () => {
   });
 
   test("in English when the app, the landing's cookie or the browser says so", () => {
-    for (const env of [{ locale: "en" }, { languages: ["en-US", "pt-BR"] }]) {
+    for (const env of [{ locale: "en" }, { languages: ["pt-BR", "fr-FR"] }, { languages: ["en-US"] }]) {
       const page = boot({ retried: NOW - 1000, ...env });
       page.fail("script", "src", "/assets/index-4f2a.js");
       expect(page.words()).toEqual([

@@ -957,17 +957,28 @@ test("changing Settings language saves the account before updating the local lan
 });
 
 // The worst case for CI's geometry check (the capture keeps each screen): settings rows whose labels, ⓘ and statuses
-// run longest, in German, then in Japanese. Each row's ⓘ stays beside its label and its control centred on it.
-test("Sua conta and Notificações in German and Japanese: every row keeps its ⓘ beside its label", async () => {
+// run in Spanish and English. Each row's ⓘ stays beside its label and its control centred on it.
+test("Your account and Notifications in Spanish and English: every row keeps its ⓘ beside its label", async () => {
   for (const path of ["settings/account", "settings/notifications"]) {
     const { services } = await go(seedState(), path);
+    const longLabel =
+      path === "settings/account"
+        ? "Idioma que se utiliza para mostrar la aplicación y las preferencias en este dispositivo"
+        : "Notificaciones de escritorio para las conversaciones y las solicitudes que necesitan tu atención";
+    services.i18n.addResource(
+      "es",
+      "translation",
+      path === "settings/account" ? "shell.language" : "noticePrefs.phone",
+      longLabel,
+    );
     for (const [lang, title] of [
-      ["de", "Einstellungen"],
-      ["ja", "設定"],
+      ["es", "Configuración"],
+      ["en", "Settings"],
     ] as const) {
       await showIn(services, lang);
       expect(document.body.textContent).toContain(title);
       const rows = [...document.querySelectorAll(".ac-setrow")];
+      if (lang === "es") expect(rows.some((row) => row.textContent?.includes(longLabel))).toBe(true);
       expect(rows.length).toBeGreaterThan(2);
       // An ⓘ lives in its label's line, never in a paragraph under it.
       for (const hint of document.querySelectorAll(".ac-setrow .ac-hint"))

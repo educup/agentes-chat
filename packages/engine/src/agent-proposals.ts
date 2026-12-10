@@ -448,7 +448,15 @@ export async function agentsLike(
   const team = await db
     .select({ name: agents.name, handle: agents.handle, role: agents.role })
     .from(agents)
-    .where(and(eq(agents.orgId, orgId), isNull(agents.archivedAt), isNull(agents.deletedAt), leaving));
+    .where(
+      and(
+        eq(agents.orgId, orgId),
+        isNull(agents.archivedAt),
+        isNull(agents.deletedAt),
+        eq(agents.scope, "workspace"),
+        leaving,
+      ),
+    );
   const same = (have: string, asked: unknown) => {
     const plain = normalizeNote(have);
     return plain !== "" && plain === normalizeNote(str(asked));
@@ -1061,7 +1069,7 @@ async function giveLines(
         await setAgentComputerTarget(deps, userId, orgId, agent.id, ai.machineId, { wakeWaits: false });
         await setAgentBrain(deps, userId, orgId, agent.id, { brain: ai.brain, account: ai.accountId });
         // Who may talk to it moves with its AI, after the apps read it as it was made.
-        await publishAgentsChanged(deps.pubsub, orgId);
+        await publishAgentsChanged(deps.pubsub, orgId, "workspace");
       })
     ).ok;
   // Its channels, as the review puts them (an admin's): all of them or none.

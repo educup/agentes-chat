@@ -14,6 +14,7 @@ import {
 } from "@agenteschat/client/lib/long-work";
 import { can } from "@agenteschat/client/lib/permissions";
 import { plainWords, talkCardFailedFoot, talkCardWorkFoot, talkStateOfWork } from "@agenteschat/client/lib/talk-line";
+import { resolveLocale } from "@agenteschat/i18n/locale";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocalSearchParams } from "expo-router";
 import { createContext, type ReactNode, useCallback, useContext, useState } from "react";
@@ -60,12 +61,12 @@ function useLine(work: WorkView, inUpdatesThread = false) {
     onSettled: () => void qc.invalidateQueries({ queryKey: ["org", orgId, "channel", work.channelId] }),
   });
   const context = {
-    locale: i18n.language || "pt-BR",
+    locale: resolveLocale(i18n.language),
     now,
     meId,
     agentName: agent?.name ?? "",
     nameOf: (id: string) => dir.memberById.get(id)?.name ?? null,
-    agentNameOf: (id: string) => dir.anyAgent(id)?.name,
+    agentNameOf: (id: string) => dir.agentName(id),
     // Its owner, or one who holds the role that answers for it (ADR 0085, addendum of 2026-11-21).
     canStop: managesAgent(agent) || ownsIn(dir.memberById, meId, agent) || work.requestedByUserId === meId,
     inUpdatesThread,
@@ -470,8 +471,8 @@ function HandedWork({ work, finished, style }: { work: WorkView; finished: boole
   const surface = useSurface();
   if (work.status === "done") {
     if (!finished) return null;
-    const name = dir.anyAgent(work.agentId)?.name ?? t("channel.unknownAgent");
-    const by = work.handedBy ? dir.anyAgent(work.handedBy.agentId)?.name : null;
+    const name = dir.agentName(work.agentId) ?? t("channel.unknownAgent");
+    const by = work.handedBy ? dir.agentName(work.handedBy.agentId) : null;
     const when = relativeTime(t, i18n.language, work.finishedAt ?? work.startedAt);
     return (
       <View style={[style, styles.done, surface]}>

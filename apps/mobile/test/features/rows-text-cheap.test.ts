@@ -8,21 +8,27 @@ const src = (path: string) => readFileSync(join(import.meta.dir, "../../src", pa
 describe("a text's pieces", () => {
   const spans = src("features/chat/MessageSpans.tsx");
 
-  test("only a mention reads the directory, the reader's handle and the language", () => {
+  test("only a mention reads the directory, the reader's id and the language", () => {
     const [spansAt, mentionAt] = [spans.indexOf("export function Spans("), spans.indexOf("function MentionText(")];
     expect(spansAt).toBeGreaterThan(-1);
     expect(mentionAt).toBeGreaterThan(spansAt);
     const plain = spans.slice(spansAt, mentionAt);
-    for (const hook of ["useRowDirectory()", "useRowMyHandle()", "useRowEnv()", "useTheme()"])
+    for (const hook of ["useRowDirectory()", "useRowMeId()", "useRowEnv()", "useTheme()"])
       expect({ hook, inEveryText: plain.includes(hook) }).toEqual({ hook, inEveryText: false });
     // Plain words are the paragraph's own text, with no text of their own around them.
     expect(plain).toContain("return s.text;");
     expect(plain).not.toContain("<RNText key={key}>{s.text}</RNText>");
-    expect(plain).toContain("return <MentionText key={key} text={s.text} mentionMeta={mentionMeta} ink={ink} />;");
+    // A mention is its own piece, given the message's meta and its stored agents and people (ADR 0283 §3, §4).
+    expect(plain).toMatch(
+      /<MentionText\s+key=\{key\}\s+text=\{s\.text\}\s+mentionMeta=\{mentionMeta\}\s+ink=\{ink\}\s+ids=\{mentionedAgentIds\}\s+people=\{mentionedUserIds\}\s+at=\{mentionedAt\}\s*\/>/,
+    );
     const mention = spans.slice(mentionAt, spans.indexOf("type TableBlock"));
-    // In a conversation, the directory and my handle are the ones its rows share (`row-data.tsx`).
-    for (const hook of ["useRowDirectory()", "useRowMyHandle()", "useRowEnv()", "useTheme()"])
+    // In a conversation, the directory and my id are the ones its rows share (`row-data.tsx`); the reader's own
+    // mention is the one the message stored, never a handle compared as text.
+    for (const hook of ["useRowDirectory()", "useRowMeId()", "useRowEnv()", "useTheme()"])
       expect({ hook, inMention: mention.includes(hook) }).toEqual({ hook, inMention: true });
+    expect(mention).toContain("mentionChipIsReader(person, { mentionedUserIds: people }, meId)");
+    expect(mention).not.toContain("useRowMyHandle()");
   });
 
   test("a text's blocks are kept for the texts read lately: the same text parses once", () => {

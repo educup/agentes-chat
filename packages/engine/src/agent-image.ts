@@ -182,7 +182,7 @@ async function changeImage(
   if (!updated) return null;
   caches.agents.delete(`${orgId}:${agentId}`);
   await cleanAgentImages(deps, orgId, agentId).catch(() => undefined);
-  await publishAgentsChanged(deps.pubsub, orgId);
+  await publishAgentsChanged(deps.pubsub, orgId, updated);
   return updated;
 }
 

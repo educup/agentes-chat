@@ -132,8 +132,19 @@ beforeAll(async () => {
       authMethod: "setup_token",
       lastFailureCause: "auth_rejected",
       lastFailureAt: day(21),
+      turnActivity: {
+        workspaceFailure: { agentId: DEV, runId: RUN, at: day(21).toISOString(), cause: "auth_rejected" },
+      },
     },
-    { ...account, id: SHARED, label: "canary shared", shared: true, lastUsedAt: day(20), lastSuccessAt: day(20) },
+    {
+      ...account,
+      id: SHARED,
+      label: "canary shared",
+      shared: true,
+      lastUsedAt: day(20),
+      lastSuccessAt: day(20),
+      turnActivity: { workspaceSuccess: { agentId: DEV, runId: RUN, at: day(20).toISOString() } },
+    },
   ]);
   const task = {
     orgId: ADA,
@@ -193,6 +204,18 @@ beforeAll(async () => {
     },
   ]);
 
+  const pushUser = "push-test-user";
+  const notificationId = uid("77777777", 2);
+  await db.insert(schema.users).values({ id: pushUser, name: "Push tester", email: "push@example.test" });
+  await db.insert(schema.notifications).values({
+    id: notificationId,
+    orgId: LIA,
+    userId: pushUser,
+    kind: "agent_reply",
+    groupKey: "shared-reply",
+    source: { agentId: LIA_DEV },
+  });
+
   // Jobs: every payload says "canary", and one error holds a password.
   const payload = { note: "canary payload", to: "canary@example.com", url: "https://example.com/r?access=canary" };
   await db.insert(schema.outbox).values([
@@ -251,7 +274,7 @@ beforeAll(async () => {
       id: J_PUSH,
       orgId: LIA,
       kind: "push.send",
-      payload,
+      payload: { ...payload, notificationId },
       status: "processing",
       attempts: 1,
       lockedBy: "worker-3",
@@ -902,6 +925,6 @@ test("a job of a run of a confidential thread says no error: in the list, among 
     runId: sealedRun,
     cause: "steer",
   });
-  expect(page.find((j) => j.id === job(32))).toMatchObject({ runId: null, lastError: words });
+  expect(page.find((j) => j.id === job(32))).toBeUndefined();
   expect(page.find((j) => j.id === J_WOKE)).toMatchObject({ lastError: expect.stringMatching(/^connect failed/) });
 });

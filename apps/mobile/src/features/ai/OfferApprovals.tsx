@@ -87,7 +87,7 @@ export function OfferApprovals({ card }: { card: ApprovalsCard }) {
           <EventPillText>
             <View style={styles.items}>
               {group.rows.map((row) => {
-                const under = [dir.anyAgent(row.agentId)?.name, row.detail].filter(Boolean).join(" · ");
+                const under = [dir.agentName(row.agentId), row.detail].filter(Boolean).join(" · ");
                 return (
                   <View key={row.id}>
                     <Text variant="footnote">{row.count > 1 ? `${row.title} × ${row.count}` : row.title}</Text>

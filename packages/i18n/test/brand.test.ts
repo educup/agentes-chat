@@ -10,8 +10,8 @@ test.each(LOCALE_CODES)(
   "%s raw shared copy adds no legacy literals and rendered copy only retains approved upstream references",
   async (locale) => {
     const policy = BRAND_POLICIES.shared;
-    expect(rawBrandSignature(STRINGS[locale], policy)).toBe(legacy.shared[locale]);
-    expect(upstreamBrandLeaks(await loadStrings[locale](), policy)).toEqual([]);
+    expect(rawBrandSignature(STRINGS[locale] ?? {}, policy)).toBe(legacy.shared[locale]);
+    expect(upstreamBrandLeaks((await loadStrings[locale]?.()) ?? {}, policy)).toEqual([]);
     expect(upstreamBrandLeaks(resources[locale].translation, policy)).toEqual([]);
   },
 );

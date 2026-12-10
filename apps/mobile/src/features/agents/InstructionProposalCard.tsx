@@ -93,7 +93,7 @@ function ChangeBubble({ rows }: { rows: Proposal[] }) {
   const top = useCardTop();
   const tint = useAskTint(proposerOf(rows[0] as Proposal));
   const [open, setOpen] = useState(false);
-  const agentName = (id: string) => dir.anyAgent(id)?.name || t("channel.unknownAgent");
+  const agentName = (id: string) => dir.agentName(id) || t("channel.unknownAgent");
   const {
     states,
     asking,
@@ -258,7 +258,7 @@ export function ProposalRowsCard({ id, rows }: { id: string; rows: Proposal[] })
   const meId = useMeId();
   const [first] = rows;
   if (!first) return null;
-  const agentName = (agentId: string) => dir.anyAgent(agentId)?.name || t("channel.unknownAgent");
+  const agentName = (agentId: string) => dir.agentName(agentId) || t("channel.unknownAgent");
   const orgName = org?.name ?? "";
   const head = cardHead(t, rows, agentName(proposerOf(first)), agentName, org ?? orgName);
   const runs = boldRuns(t(head.key, head.values) as string);

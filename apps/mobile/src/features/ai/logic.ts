@@ -51,6 +51,7 @@ import {
   planOfAccount,
   planOfKind,
 } from "@agenteschat/client/lib/no-ai";
+import { mayAddKeyNow } from "@agenteschat/client/lib/personal-agents";
 import { planWord, roomWord } from "@agenteschat/client/lib/plan-usage";
 import { brainPlan } from "@agenteschat/client/lib/plans";
 import { AUTO, isAuto, keyLine } from "@agenteschat/client/lib/providers";
@@ -66,10 +67,12 @@ import type { TFunction } from "i18next";
  * row is a page away, so every wait for the workspace's computer offers it, as do an offline computer, none and one
  * that can't take the plan, all but on a hold, when nothing runs and a key is no way around it.
  */
-export const offersKeyNow = (gate: PlanGate, held: boolean) =>
-  gate.state === "preparing"
+export const offersKeyNow = (gate: PlanGate, held: boolean, mayAddKey = true) =>
+  // Never where no key may be added: who doesn't manage keys, or a personal agent's (ADR 0283 §8).
+  mayAddKey &&
+  (gate.state === "preparing"
     ? gate.view !== null && !held
-    : !held && (gate.state === "offline" || gate.state === "missing" || gate.state === "unsupported");
+    : !held && (gate.state === "offline" || gate.state === "missing" || gate.state === "unsupported"));
 
 /**
  * A page of the flow, each its own pushed screen: the first page (the two ways), every account already connected
@@ -518,3 +521,17 @@ export function orderMoves(
     return index === null ? [] : [{ step, index }];
   });
 }
+
+/**
+ * Whether Connect an AI offers a key for whom the flow is now (`mayAddKeyNow`, ADR 0283 §8): the agent its address
+ * names (`askedId`; one the reader can't resolve, unknown or archived since, offers none) and the agent picked on a
+ * plan's page. Read from the live directory at every step and on save.
+ */
+export const keyChecker =
+  (
+    org: { permissions?: readonly string[] } | null | undefined,
+    agentById: Parameters<typeof mayAddKeyNow>[1],
+    askedId: string | undefined,
+  ) =>
+  (target?: string | null) =>
+    mayAddKeyNow(org, agentById, { asked: [askedId], target: target ?? null });

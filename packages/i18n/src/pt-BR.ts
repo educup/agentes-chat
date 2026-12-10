@@ -2749,6 +2749,26 @@ export const ptBR = {
     /** Under an agent's name while it works, lower case like its role. */
     workingIn: "trabalhando em #{{channel}}",
     ofOwner: "de {{owner}}",
+    personalOf: "{{name}} (de {{owner}})",
+  },
+  personalAgents: {
+    yours: "Seus agentes",
+    chip: "Pessoal",
+    chipOf: "Pessoal (de {{owner}})",
+    held: "Pausado por um admin",
+    heldBy: "Pausado por {{name}}",
+    pause: "Pausar",
+    release: "Liberar",
+    paused: "Agente pausado",
+    released: "Agente liberado",
+    new: {
+      forMe: "Para mim",
+      forMeHint: "Só você fala com ele. Ele lê o que você lê, onde você deixar.",
+      forTeam: "Para o workspace",
+      forTeamHint: "O agente da equipe, com as regras do workspace.",
+      setupFailed: "{{name}} foi criado, mas a IA não foi configurada: {{reason}}",
+      unsupported: "Os agentes pessoais ainda não estão disponíveis aqui.",
+    },
   },
   /** Favoritos (ADR 0260): pessoas, agentes e canais que a pessoa deixa no topo da barra lateral, pelo nome. */
   sidebarFavorites: {
@@ -3190,6 +3210,10 @@ export const ptBR = {
     working_other: "{{count}} agentes trabalhando",
   },
   channel: {
+    deleteMessage: "Apagar mensagem",
+    deleteMessageConfirm:
+      "Apagar esta mensagem e seus anexos não compartilhados para todos? O armazenamento com controle de versão pode manter cópias de arquivos, transcrições e gravações por 30 dias.",
+    messageDeleted: "Mensagem apagada",
     teamStalled: "Time parado",
     /** The channel settings' pages a row opens, for who manages it (ADR 0134): their titles and the rows' names. */
     settingsNav: {
@@ -4133,6 +4157,7 @@ export const ptBR = {
     title: "Quem escolhe os agentes",
     reflectionOff:
       "A memória ainda não aprende com as conversas encerradas: para isso, adicione uma chave de provedor acima.",
+    endpointUnavailable: "As tarefas em segundo plano estão pausadas. Autorize um endpoint, salve e teste um modelo.",
     how: "Como os agentes são escolhidos",
     by: {
       jev: "O Jev escolhe quem responde cada mensagem sem menção.",
@@ -6523,6 +6548,12 @@ export const ptBR = {
       lineBare: "Sua conta entrou em outro dispositivo",
       app: "app agentes",
       github: "A conta do GitHub @{{login}} foi vinculada à sua conta. Não foi você? Desvincule na sua conta.",
+    },
+    personalAgent: {
+      handleCeded: "Seu {{name}} agora é @{{handle}}: o workspace tem um @{{old}}",
+      held: "Um admin pausou seu {{name}}",
+      released: "Um admin liberou seu {{name}} de novo",
+      deleted: "Um admin apagou seu {{name}}",
     },
     what: {
       mention: "<b>{{name}}</b> mencionou você",
@@ -11770,6 +11801,10 @@ export const ptBR = {
     picks: "{{provider}} · Boas escolhas",
   },
   endpoint: {
+    backgroundTasks: "Usar este endpoint em tarefas em segundo plano",
+    backgroundTasksHelp:
+      "O roteamento e as tarefas em segundo plano podem enviar o histórico de conversas para este endpoint e gerar cobranças na chave.",
+    testAgain: "O endpoint mudou. Salve e teste novamente.",
     option: "Outro provedor",
     optionSub: "Compatível com OpenAI ou Claude: um gateway, Ollama, vLLM, LM Studio, LiteLLM",
     name: "Nome",
@@ -11791,6 +11826,7 @@ export const ptBR = {
     addModel: "Adicionar um modelo",
     add: "Adicionar",
     modelPlaceholder: "Id do modelo, como llama-4",
+    systemModel: "Esse modelo precisa passar no teste de ferramentas do endpoint.",
     modelInvalid: "Isso não parece um id de modelo.",
     priceIn: "{{model}}: preço de entrada",
     priceOut: "{{model}}: preço de saída",
@@ -18521,6 +18557,13 @@ export const ptBR = {
       /** `agent.owner_role_unknown`: the role picked as owner is gone. */
       ownerRoleUnknown: "Esse cargo não existe mais neste workspace. Escolha outro responsável.",
     },
+    personalAgent: {
+      disabled: "Os agentes pessoais estão desligados neste workspace. Peça a um admin para ligar.",
+      limit: "Você já tem {{limit}} agentes pessoais. Arquive um para criar outro.",
+      dailyLimit: "Você criou {{limit}} agentes pessoais hoje. Tente de novo amanhã.",
+      ownerOnly: "Um agente pessoal só fala com quem o criou, e só essa pessoa o muda.",
+      workspaceKey: "Um agente pessoal não pode usar uma chave de API do workspace.",
+    },
     account: {
       notRestorable: "Esta conta não pode mais ser restaurada.",
       notOwner: "Só quem conectou esta conta ou plano pode fazer isso.",
@@ -20858,6 +20901,7 @@ export const ptBR = {
     defaultBudgetHelp:
       "Agentes sem orçamento próprio usam este. O de cada agente muda na página dele. Admins veem valores e membros veem porcentagens.",
     usageTotal: "{{amount}} no total desde {{since}}",
+    usagePersonal: "Agentes pessoais",
     kinds: { agent: "Agentes", router: "Roteador", embedding: "Busca", summary: "Resumos", image: "Imagens" },
     usageCalls_one: "{{count}} chamada",
     usageCalls_other: "{{count}} chamadas",

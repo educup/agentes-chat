@@ -2523,7 +2523,27 @@
     "newAgent": "Agen baru",
     "count_other": "{{count}} agen",
     "workingIn": "bekerja di #{{channel}}",
-    "ofOwner": "milik {{owner}}"
+    "ofOwner": "milik {{owner}}",
+    "personalOf": "{{name}} (milik {{owner}})"
+  },
+  "personalAgents": {
+    "yours": "Agen kamu",
+    "chip": "Pribadi",
+    "chipOf": "Pribadi (milik {{owner}})",
+    "held": "Dijeda oleh admin",
+    "heldBy": "Dijeda oleh {{name}}",
+    "pause": "Jeda",
+    "release": "Lanjutkan",
+    "paused": "Agen dijeda",
+    "released": "Agen dilanjutkan",
+    "new": {
+      "forMe": "Hanya untukku",
+      "forMeHint": "Hanya kamu yang bicara dengannya. Ia membaca yang kamu baca, di tempat yang kamu izinkan.",
+      "forTeam": "Untuk workspace",
+      "forTeamHint": "Agen tim, dengan aturan workspace.",
+      "setupFailed": "{{name}} sudah dibuat, tapi AI-nya belum diatur: {{reason}}",
+      "unsupported": "Agen pribadi belum tersedia di sini."
+    }
   },
   "sidebarFavorites": {
     "title": "Favorit",
@@ -2914,6 +2934,9 @@
     "working_other": "{{count}} agen bekerja"
   },
   "channel": {
+    "deleteMessage": "Hapus pesan",
+    "deleteMessageConfirm": "Hapus pesan ini dan lampiran yang tidak dibagikan untuk semua orang? Penyimpanan berversi dapat menyimpan salinan file, transkrip, dan rekaman selama 30 hari.",
+    "messageDeleted": "Pesan dihapus",
     "teamStalled": "Tim terhenti",
     "settingsNav": {
       "permissions": "Izin",
@@ -3684,6 +3707,7 @@
   "routing": {
     "title": "Siapa yang memilih agen",
     "reflectionOff": "Memori belum belajar dari percakapan yang selesai: untuk itu perlu kunci penyedia, di atas.",
+    "endpointUnavailable": "Tugas latar belakang dijeda. Izinkan endpoint, lalu simpan dan uji model.",
     "how": "Cara agen dipilih",
     "by": {
       "jev": "Jev memilih siapa yang menjawab tiap pesan tanpa sebutan.",
@@ -5813,6 +5837,12 @@
       "lineBare": "Akunmu masuk di perangkat lain",
       "app": "aplikasi agentes",
       "github": "Akun GitHub @{{login}} ditautkan ke akunmu. Bukan kamu? Lepas tautannya di akunmu."
+    },
+    "personalAgent": {
+      "handleCeded": "{{name}} kamu sekarang @{{handle}}: workspace punya @{{old}}",
+      "held": "Admin menjeda {{name}} kamu",
+      "released": "Admin mengaktifkan lagi {{name}} kamu",
+      "deleted": "Admin menghapus {{name}} kamu"
     },
     "what": {
       "mention": "<b>{{name}}</b> menyebutmu",
@@ -10667,6 +10697,9 @@
     "picks": "{{provider}} · Pilihan bagus"
   },
   "endpoint": {
+    "backgroundTasks": "Gunakan endpoint ini untuk tugas latar belakang",
+    "backgroundTasksHelp": "Perutean dan tugas dapat mengirim riwayat percakapan ke endpoint ini dan menimbulkan biaya pada kuncinya.",
+    "testAgain": "Endpoint berubah. Simpan dan uji lagi.",
     "option": "Penyedia lain",
     "optionSub": "Kompatibel dengan OpenAI atau Claude: gateway, Ollama, vLLM, LM Studio, LiteLLM",
     "name": "Nama",
@@ -10688,6 +10721,7 @@
     "addModel": "Tambahkan model",
     "add": "Tambah",
     "modelPlaceholder": "Id model, seperti llama-4",
+    "systemModel": "Model endpoint ini harus lulus uji alat terlebih dahulu.",
     "modelInvalid": "Itu tidak terlihat seperti id model.",
     "priceIn": "{{model}}: harga input",
     "priceOut": "{{model}}: harga output",
@@ -17155,6 +17189,13 @@
       "ownerBoth": "Pemiliknya orang atau peran, bukan keduanya. Pilih salah satu.",
       "ownerRoleUnknown": "Peran itu sudah tidak ada di ruang kerja ini. Pilih pemilik lain."
     },
+    "personalAgent": {
+      "disabled": "Agen pribadi dimatikan di workspace ini. Minta admin untuk menyalakannya.",
+      "limit": "Kamu sudah punya {{limit}} agen pribadi. Arsipkan satu untuk membuat yang lain.",
+      "dailyLimit": "Kamu membuat {{limit}} agen pribadi hari ini. Coba lagi besok.",
+      "ownerOnly": "Agen pribadi hanya bicara dengan pemiliknya, dan hanya pemiliknya yang mengubahnya.",
+      "workspaceKey": "Agen pribadi tidak bisa memakai kunci API workspace."
+    },
     "account": {
       "notRestorable": "Akun ini sudah tidak bisa dipulihkan.",
       "notOwner": "Hanya orang yang menghubungkan akun atau paket ini yang bisa melakukan ini.",
@@ -19355,6 +19396,7 @@
     "defaultBudget": "Anggaran bulanan per agen (US$)",
     "defaultBudgetHelp": "Agen yang tidak punya anggaran sendiri memakai yang ini. Ubah anggaran agen di halamannya. Admin melihat jumlahnya, anggota melihat persentasenya.",
     "usageTotal": "Total {{amount}} sejak {{since}}",
+    "usagePersonal": "Agen pribadi",
     "kinds": {
       "agent": "Agen",
       "router": "Router",

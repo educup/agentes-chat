@@ -1039,7 +1039,7 @@ export interface Credential {
   /** Last characters of the Anthropic workspace the key is scoped to, if set. */
   workspaceIdHint?: string | null;
   /** `custom` (ADR 0146): the endpoint's address, API and models. */
-  endpoint?: { style: EndpointStyle; baseURL: string; models: EndpointModel[] };
+  endpoint?: { style: EndpointStyle; baseURL: string; models: EndpointModel[]; backgroundTasks?: boolean };
   /** The agents that think with it, in a list of keys: what removing it would change. */
   usedBy?: { id: string; name: string }[];
   /** On a key just saved: `ok` a real call passed, `unchecked` the provider didn't say. */
@@ -1118,8 +1118,19 @@ export interface Agent {
   id: string;
   name: string;
   handle: string;
+  /**
+   * `personal` (ADR 0283): one person's own agent (`ownerUserId`), talking only to them, its handle in their namespace;
+   * labeled "Dot (de Ana)" to anyone else (`agentDisplayName`). Absent (older servers): `workspace`.
+   */
+  scope?: "workspace" | "personal";
+  /** A personal agent's owner's name, for its label. */
+  ownerName?: string | null;
+  /** A personal agent paused by a workspace admin (ADR 0283 §9): when and who; null or absent when it isn't. */
+  adminHold?: { at: string; by: string | null } | null;
   /** Handles it had before a rename: mentions still reach it by them, and no one else may take them. */
   previousHandles?: string[];
+  /** Rendering history for mentions that carry this agent's stored ID. */
+  cededHandles?: string[];
   role: string;
   instructions: string;
   model: string;
@@ -1270,6 +1281,15 @@ export interface FormerAgent {
   appearance: AgentLookInput | null;
   /** Deleted for good; false: archived (an admin may still delete it). */
   deleted: boolean;
+  /** Its last @handle and the ones it had (ADR 0283 §3): its old messages' mentions still name it. Older servers: absent. */
+  handle?: string;
+  previousHandles?: string[];
+  cededHandles?: string[];
+  /** A personal agent's (`personal`) and whose, for its label "Dot (de Ana)". */
+  scope?: "workspace" | "personal";
+  ownerUserId?: string | null;
+  /** `false`: someone else's archived personal agent, as a member saw it: by name, nothing to open (ADR 0283 §4). */
+  listed?: boolean;
   /**
    * An archived one: whether I manage it (as `Agent.canManage`, ADR 0085 addendum of 2026-11-17), so I bring it back or
    * delete it for good. Absent once deleted, and from an older server.
@@ -1425,6 +1445,11 @@ export interface AgentInput {
    * (ADR 0164): how it introduced itself, the personal starter it began as, the apps it will use at their levels.
    */
   setup?: { role: RoleId | null; hello?: string; starter?: string; apps?: Record<string, "read" | "write"> };
+  /**
+   * Creating only: `personal` (ADR 0283), the creator's own agent, talking only to them, its handle in their own
+   * namespace; no audience, editors, budget, brakes or named workspace key. Default `workspace`.
+   */
+  scope?: "workspace" | "personal";
 }
 
 /** A person's answer to an agent's proposal of costly work nobody asked for (ADR 0131 §3). */
@@ -1937,12 +1962,15 @@ export interface ChannelMember {
 
 export interface Message {
   id: string;
+  deletedAt?: string;
   channelId: string;
   threadId: string | null;
   /** `app`: an integration app (ADR 0251); `appAuthor(meta)` reads its name, color and sender. */
   author: { type: AuthorType | "app"; id: string | null };
   body: string;
   mentionedAgentIds: string[];
+  /** The people its @s named when written who were in the conversation (absent from an older server). */
+  mentionedUserIds?: string[];
   agentRunId: string | null;
   /** Attachments, e.g. `{ approvalId }` on an approval card. */
   meta?: Record<string, unknown>;
@@ -1950,6 +1978,8 @@ export interface Message {
   clientId?: string | null;
   /** Agent receipts on a person's message (expected from the backend). */
   receipts?: MessageReceipts;
+  /** Thread summary on a top-level message, when requested. */
+  replies?: { count: number; lastAt: string | null; latest: Message[] };
   /** Reaction counts (expected from the backend in the message list; else loaded on hover). */
   reactions?: ReactionCount[];
   /** In lists: true when pinned in its channel (absent: not pinned); live via `message.pinned` / `message.unpinned`. */
@@ -2084,6 +2114,8 @@ export interface AiStatus {
   apiKey?: boolean;
   /** Memory reflects on finished conversations: there is a summary model it can call (absent from an older server). */
   reflection?: boolean;
+  /** The workspace endpoint has no usable model for background tasks. */
+  reflectionReason?: "endpoint";
   /**
    * The right hand's widgets waiting for an AI, or stopped for the lack of one, whose build has one now, among those
    * the viewer sees (`widgetAiReady`). Absent from an older server.
@@ -2255,6 +2287,7 @@ export type ChannelEvent =
       /** With `message` left out: the person who wrote it (null for an agent), so their typing line ends with it. */
       authorUserId?: string | null;
     }
+  | { type: "message.deleted"; channelId: string; message: Message }
   /** Someone joined or left, or an agent's way of replying changed (agents carry `autoReply`). */
   | {
       type: "channel.member_added" | "channel.member_removed" | "channel.member_updated";
@@ -3577,20 +3610,24 @@ export interface AgentDetail {
   ownerUserId: string | null;
   /** A role that answers for it instead of a person (absent from older servers). */
   ownerRoleId?: string | null;
-  /** Null = platform key (Cloud). */
+  /** Null = platform key (Cloud); also null on someone else's personal agent (ADR 0283 §9). */
   credentialId: string | null;
-  /** This month's spend over its budget (its own, else the workspace default), in %. */
-  budgetUsedPercent: number;
+  /**
+   * This month's spend over its budget (its own, else the workspace default), in %. The activity fields below
+   * (`budgetUsedPercent` to `pendingApprovals`) are absent, never zero, on someone else's personal agent (ADR 0283 §9):
+   * read absent as "not yours to see", not as "none".
+   */
+  budgetUsedPercent?: number;
   /** Admins only: its own budget; null = the workspace default. Absent for members. */
   monthlyBudgetUsd?: number | null;
   /** Admins only, when it follows the default: the workspace default budget. */
   defaultBudgetUsd?: number;
-  tokensThisMonth: number;
-  runsThisMonth: number;
-  failuresThisMonth: number;
+  tokensThisMonth?: number;
+  runsThisMonth?: number;
+  failuresThisMonth?: number;
   /** This month's runs and failures per day of the month (UTC); only days with runs. */
-  runsByDay: { day: number; runs: number; failed: number }[];
-  pendingApprovals: number;
+  runsByDay?: { day: number; runs: number; failed: number }[];
+  pendingApprovals?: number;
   channels: AgentChannel[];
   createdAt: string;
   /** "Quem pode editar", for who sees its details or its facts (absent from older servers). */
@@ -3666,6 +3703,9 @@ export interface UsageReport {
   /** Budget of agents without their own. */
   defaultAgentBudgetUsd: number;
   totalUsd: number;
+  /** Billing totals are available from servers with personal-agent billing. */
+  inputTokens?: number;
+  outputTokens?: number;
   byKind: {
     kind: "agent" | "router" | "embedding" | "summary" | "image";
     calls: number;
@@ -6573,6 +6613,7 @@ export interface UsageQueueClosedRow {
 export interface ComputerQueue {
   machineId: string;
   name: string;
+  hidden?: { working: number; waiting: number };
   /** It is away for what we do to it: the line waits for it. Absent: it isn't. */
   moving?: boolean;
   maintenance?: ComputerMaintenance | null;
@@ -8458,7 +8499,13 @@ export type NotificationKind =
    * The person's account signed in on another device with a sign-in one of theirs made ("Open on another device"):
    * `latest.reason` `link` or `code`, `latest.browser`, `latest.os` and `latest.ip`. Inbox only.
    */
-  | "new_sign_in";
+  | "new_sign_in"
+  /**
+   * The person's own personal agent (ADR 0283): `source.agentId` and its name in `source.label`; `latest.reason`
+   * `handle_ceded` (now `@latest.title`, it lost `@latest.detail` to the workspace), `held`, `released` or `deleted`
+   * (by an administrator, the actor). Inbox only.
+   */
+  | "personal_agent";
 
 /** "O Gerente aprova por você" (ADR 0139 §2): what the person let the workspace's right hand approve. */
 export interface RightHandApprovals {
@@ -8886,7 +8933,7 @@ export type NotificationEvent =
       /** A new event in a grouped row that warrants a new device alert. */
       fresh?: boolean;
     }
-  | { type: "notification.removed"; id: string }
+  | { type: "notification.removed"; id: string; deleted?: boolean }
   | ({ type: "notification.counts" } & NotificationCount);
 
 // ── Phone app: pins, following threads, working now, reminders ─────────────────
@@ -8935,6 +8982,7 @@ export type UnreadEvent =
     }
   | { type: "channel.read"; channelId: string; userId: string; lastReadAt: string }
   | { type: "channel.muted"; channelId: string; muted: boolean }
+  | { type: "channel.message_deleted"; message: Message }
   | { type: "thread.read"; threadId: string; channelId: string; lastReadAt: string }
   /** I read or wrote somewhere, on any device: "Continuar de onde parou" reads again. */
   | { type: "place.visited"; channelId: string; threadId: string | null; at: string }
@@ -9609,6 +9657,8 @@ export interface OrgPlanUsage {
   /** The viewer sees money. */
   money: boolean;
   accounts: PlanAccountUsage[];
+  apiTotalUsd?: number;
+  apiTotalTokens?: number;
   api: {
     agentId: string;
     name: string;
@@ -9853,6 +9903,7 @@ export interface PeopleUsage {
     roleIds: string[];
     runs: number;
     costUsd: number;
+    tokens?: number;
     estimated: boolean;
     agents: { agentId: string; share: number }[];
     caresFor: string[];
@@ -9890,7 +9941,8 @@ export interface PersonUsage {
   until: string;
   limit: PersonLimitView;
   total: number;
-  days: { date: string; agents: Record<string, number> }[];
+  tokens?: number;
+  days: { date: string; total?: number; tokens?: number; agents: Record<string, number> }[];
   agents: { agentId: string; runs: number; amount: number }[];
   recent: PersonUsageRecent[];
   created: { agentId: string; createdAt: string }[];

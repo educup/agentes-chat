@@ -16,7 +16,7 @@ import {
 } from "@agenteschat/db";
 import { plainLine, plainLines } from "@agenteschat/ui/markdown";
 import { getAgent } from "./agents";
-import { audienceError, audienceSql, canTalkTo, speakerFor } from "./audience";
+import { audienceError, audienceSql, canTalkTo, personalActivityVisibleSql, speakerFor } from "./audience";
 import { recordAudit } from "./audit";
 import { type RunAuthority, runAuthorityById, runPerson, UUID } from "./authority";
 import { requireChannelAccess } from "./channels";
@@ -289,7 +289,9 @@ async function checkAssignees(
 async function checkAssignee(db: Database, orgId: string, a: WorkActor, scope: TaskScope) {
   if (a.type === "agent") {
     const agent = await getAgent(db, orgId, a.id);
-    if (!agent || agent.archivedAt) throw new ValidationError("That agent does not exist in this organization");
+    if (!agent || agent.archivedAt || agent.scope === "personal") {
+      throw new ValidationError("That agent does not exist in this organization");
+    }
   } else if (!(await getMembership(db, a.id, orgId))) {
     throw new ValidationError("That person is not a member of this organization");
   } else if (!(await personSees(db, a.id, orgId, scope))) {
@@ -572,11 +574,13 @@ async function workOf(
   db: Database,
   rows: IssueRow[],
   assignees: Map<string, WorkActor[]>,
+  reader?: string,
 ): Promise<Map<string, IssueWork>> {
   const out = new Map<string, IssueWork>();
   const firstAgent = (r: IssueRow) => agentsOf(assignees.get(r.id) ?? [])[0];
   const withAgent = rows.filter((r) => firstAgent(r) && OPEN_FOR_WORK.has(r.status));
-  if (withAgent.length === 0) return out;
+  const orgId = withAgent[0]?.orgId;
+  if (!orgId) return out;
   const latest = await db
     .selectDistinctOn([agentRuns.issueId], {
       id: agentRuns.id,
@@ -600,9 +604,12 @@ async function workOf(
       ),
     )
     .where(
-      inArray(
-        agentRuns.issueId,
-        withAgent.map((r) => r.id),
+      and(
+        inArray(
+          agentRuns.issueId,
+          withAgent.map((r) => r.id),
+        ),
+        personalActivityVisibleSql(orgId, sql`${agentRuns.agentId}`, reader ?? null),
       ),
     )
     .orderBy(
@@ -711,7 +718,7 @@ async function views(db: Database, rows: IssueRow[], reader?: string): Promise<I
     rows.map((r) => r.id),
   );
   const [work, works, conversations] = await Promise.all([
-    workOf(db, rows, assignees),
+    workOf(db, rows, assignees, reader),
     backgroundWorksOf(db, rows, reader),
     taskConversationSummaries(db, rows),
   ]);
@@ -812,15 +819,15 @@ export function taskAudienceOf(r: IssueRow, tied: Map<string, string[]>): IssueA
 async function backgroundWorksOf(db: Database, rows: IssueRow[], reader?: string): Promise<Map<string, WorkView>> {
   const ids = rows.map((r) => r.id);
   const out = new Map<string, WorkView>();
-  if (ids.length === 0) return out;
+  const orgId = rows[0]?.orgId;
+  if (!orgId) return out;
   const w = schema.agentWorks;
   const latest = await db
     .selectDistinctOn([w.issueId], { id: w.id, issueId: w.issueId, orgId: w.orgId })
     .from(w)
-    .where(inArray(w.issueId, ids))
+    .where(and(inArray(w.issueId, ids), personalActivityVisibleSql(orgId, sql`${w.agentId}`, reader ?? null)))
     .orderBy(w.issueId, desc(w.createdAt));
-  const orgId = rows[0]?.orgId;
-  if (!orgId || latest.length === 0) return out;
+  if (latest.length === 0) return out;
   const views = await workViews(
     db,
     orgId,
@@ -1659,7 +1666,18 @@ export async function listIssueActivity(db: Database, actor: IssueActor, orgId: 
   const rows = await db
     .select()
     .from(issueActivity)
-    .where(eq(issueActivity.issueId, issue.id))
+    .where(
+      and(
+        eq(issueActivity.issueId, issue.id),
+        sql`not exists (
+      select 1 from ${schema.agents} pa where pa.org_id = ${orgId}::uuid
+        and pa.scope = 'personal' and pa.owner_user_id is distinct from ${actor.type === "person" ? actor.userId : null}
+        and ${issueActivity.authorType} = 'agent' and pa.id::text = ${issueActivity.authorId}
+        and (${issueActivity.event} in ('work_update', 'work_stopped')
+          or (${issueActivity.event} = 'status_changed' and ${issueActivity.data}->>'auto' = 'true'))
+    )`,
+      ),
+    )
     .orderBy(issueActivity.createdAt, issueActivity.id);
   return rows.map(activityView);
 }
@@ -2292,6 +2310,7 @@ export async function linkIssueToWork(
   run: { id: string; orgId: string; agentId: string; channelId: string; issueId: string | null },
   input: { number?: number; description: string },
 ): Promise<string | null> {
+  if ((await getAgent(deps.db, work.orgId, work.agentId))?.scope === "personal") return null;
   let actor: IssueActor = { type: "agent", agentId: run.agentId, channelId: run.channelId, runId: run.id };
   let source: IssueSource = {
     type: "agent",
@@ -2360,7 +2379,7 @@ export async function setWorkIssueState(
   work: Pick<WorkRow, "id" | "orgId" | "agentId" | "issueId">,
   input: { update?: string; plan?: boolean; ended?: "done" | "failed" | "canceled" },
 ) {
-  if (!work.issueId) return;
+  if (!work.issueId || (await getAgent(deps.db, work.orgId, work.agentId))?.scope === "personal") return;
   const view = (await workViews(deps.db, work.orgId, [work.id])).get(work.id);
   const [current] = await deps.db.select().from(issues).where(eq(issues.id, work.issueId));
   if (!view || !current || current.status === "canceled") return;

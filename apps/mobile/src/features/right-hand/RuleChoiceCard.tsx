@@ -33,7 +33,7 @@ export function RuleChoiceView({ message: m, card }: { message: Message; card: R
   const decide = useDecideProposals(orgId);
   const tint = useAskTint(m.author.id ?? "");
   if (rows.length < card.proposalIds.length) return null;
-  const nameOf = (id: string) => dir.anyAgent(id)?.name ?? t("channel.unknownAgent");
+  const nameOf = (id: string) => dir.agentName(id) ?? t("channel.unknownAgent");
   const names = (ids: string[]) => joinNames(ids.map(nameOf), t);
   const wordsOf = (c: RuleChoiceCard["choices"][number]) =>
     c.key === "all"

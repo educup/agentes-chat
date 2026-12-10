@@ -8,5 +8,7 @@ export { isFeminineName };
  * name with a label beside it); the gender still comes from the name alone.
  */
 export function agentGrammar(name: string, shown = name): { name: string; context: "female" | undefined } {
-  return { name: shown, context: isFeminineName(name) ? "female" : undefined };
+  // Someone else's personal agent reads "Lia (de Ana)" (ADR 0283 §7): its gender is the agent's, not the owner's.
+  const bare = name.replace(/\s*\([^()]*\)\s*$/, "") || name;
+  return { name: shown, context: isFeminineName(bare) ? "female" : undefined };
 }

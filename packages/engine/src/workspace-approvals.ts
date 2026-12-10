@@ -79,6 +79,6 @@ export async function setWorkspaceApprovalsLevel(
   if (level === "never") {
     await releaseUnasked({ db, pubsub: options.pubsub }, actorId, orgId, { agentIds: changed.map((a) => a.id) });
   }
-  await publishAgentsChanged(options.pubsub, orgId);
+  await publishAgentsChanged(options.pubsub, orgId, "workspace");
   return { level, ownAgents: everyAgent ? 0 : await agentsWithOwnApprovalsLevel(db, orgId) };
 }

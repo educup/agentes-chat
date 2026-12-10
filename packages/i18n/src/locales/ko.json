@@ -2523,7 +2523,27 @@
     "newAgent": "새 에이전트",
     "count_other": "에이전트 {{count}}개",
     "workingIn": "#{{channel}}에서 작업 중",
-    "ofOwner": "{{owner}}님의"
+    "ofOwner": "{{owner}}님의",
+    "personalOf": "{{name}} ({{owner}} 님의)"
+  },
+  "personalAgents": {
+    "yours": "내 에이전트",
+    "chip": "개인",
+    "chipOf": "개인 ({{owner}} 님의)",
+    "held": "관리자가 일시 중지함",
+    "heldBy": "{{name}} 님이 일시 중지함",
+    "pause": "일시 중지",
+    "release": "다시 시작",
+    "paused": "에이전트를 일시 중지했어요",
+    "released": "에이전트를 다시 시작했어요",
+    "new": {
+      "forMe": "나만 쓰기",
+      "forMeHint": "나만 대화할 수 있어요. 내가 허용한 곳에서 내가 읽는 것을 읽어요.",
+      "forTeam": "워크스페이스용",
+      "forTeamHint": "워크스페이스 규칙을 따르는 팀의 에이전트예요.",
+      "setupFailed": "{{name}}을(를) 만들었지만 AI를 설정하지 못했어요: {{reason}}",
+      "unsupported": "개인 에이전트는 아직 여기서 쓸 수 없어요."
+    }
   },
   "sidebarFavorites": {
     "title": "즐겨찾기",
@@ -2914,6 +2934,9 @@
     "working_other": "에이전트 {{count}}명 작업 중"
   },
   "channel": {
+    "deleteMessage": "메시지 삭제",
+    "deleteMessageConfirm": "이 메시지와 공유되지 않은 첨부 파일을 모두에게서 삭제할까요? 버전 관리가 설정된 저장소에는 파일, 녹취록, 녹음 사본이 30일 동안 남을 수 있습니다.",
+    "messageDeleted": "삭제된 메시지",
     "teamStalled": "팀 작업 중단",
     "settingsNav": {
       "permissions": "권한",
@@ -3684,6 +3707,7 @@
   "routing": {
     "title": "에이전트를 고르는 주체",
     "reflectionOff": "메모리는 아직 끝난 대화에서 배우지 않습니다: 그러려면 위에서 제공업체 키를 추가하세요.",
+    "endpointUnavailable": "백그라운드 작업이 일시 중지되었습니다. 엔드포인트를 허용하고 모델을 저장해 테스트하세요.",
     "how": "에이전트를 고르는 방식",
     "by": {
       "jev": "멘션 없는 메시지마다 Jev가 답할 에이전트를 골라요.",
@@ -5790,6 +5814,12 @@
       "lineBare": "다른 기기에서 내 계정에 로그인했어요",
       "app": "agentes 앱",
       "github": "GitHub 계정 @{{login}}이(가) 내 계정에 연결됐어요. 본인이 아니라면 내 계정에서 연결을 해제하세요."
+    },
+    "personalAgent": {
+      "handleCeded": "내 {{name}}은(는) 이제 @{{handle}}이에요: 워크스페이스에 @{{old}}이(가) 있어요",
+      "held": "관리자가 내 {{name}}을(를) 일시 중지했어요",
+      "released": "관리자가 내 {{name}}의 일시 중지를 풀었어요",
+      "deleted": "관리자가 내 {{name}}을(를) 삭제했어요"
     },
     "what": {
       "mention": "<b>{{name}}</b>이(가) 나를 멘션했어요",
@@ -10605,6 +10635,9 @@
     "picks": "{{provider}} · 추천 모델"
   },
   "endpoint": {
+    "backgroundTasks": "백그라운드 작업에 이 엔드포인트 사용",
+    "backgroundTasksHelp": "라우팅과 작업에서 대화 기록을 이 엔드포인트로 보내고 키에 요금이 부과될 수 있습니다.",
+    "testAgain": "엔드포인트가 변경되었습니다. 저장하고 다시 테스트하세요.",
     "option": "다른 제공자",
     "optionSub": "OpenAI 또는 Claude 호환: 게이트웨이, Ollama, vLLM, LM Studio, LiteLLM",
     "name": "이름",
@@ -10626,6 +10659,7 @@
     "addModel": "모델 추가",
     "add": "추가",
     "modelPlaceholder": "모델 ID, 예: llama-4",
+    "systemModel": "이 엔드포인트 모델은 먼저 도구 테스트를 통과해야 합니다.",
     "modelInvalid": "모델 ID로 보이지 않습니다.",
     "priceIn": "{{model}}: 입력 가격",
     "priceOut": "{{model}}: 출력 가격",
@@ -17089,6 +17123,13 @@
       "ownerBoth": "소유자는 사람이나 역할 중 하나만 될 수 있어요. 하나를 선택하세요.",
       "ownerRoleUnknown": "이 워크스페이스에 그 역할이 더 이상 없어요. 다른 소유자를 선택하세요."
     },
+    "personalAgent": {
+      "disabled": "이 워크스페이스에서는 개인 에이전트가 꺼져 있어요. 관리자에게 켜 달라고 요청하세요.",
+      "limit": "개인 에이전트가 이미 {{limit}}개 있어요. 새로 만들려면 하나를 보관하세요.",
+      "dailyLimit": "오늘 개인 에이전트를 {{limit}}개 만들었어요. 내일 다시 시도하세요.",
+      "ownerOnly": "개인 에이전트는 주인하고만 대화하며, 주인만 바꿀 수 있어요.",
+      "workspaceKey": "개인 에이전트는 워크스페이스의 API 키를 쓸 수 없어요."
+    },
     "account": {
       "notRestorable": "이 계정은 더 이상 복원할 수 없어요.",
       "notOwner": "이 계정이나 요금제를 연결한 사람만 할 수 있어요.",
@@ -19287,6 +19328,7 @@
     "defaultBudget": "에이전트별 월 예산(US$)",
     "defaultBudgetHelp": "자체 예산이 없는 에이전트는 이 예산을 사용해요. 에이전트별 예산은 각 에이전트 페이지에서 바꾸세요. 관리자는 금액을, 멤버는 비율을 봐요.",
     "usageTotal": "{{since}} 이후 총 {{amount}}",
+    "usagePersonal": "개인 에이전트",
     "kinds": {
       "agent": "에이전트",
       "router": "라우터",

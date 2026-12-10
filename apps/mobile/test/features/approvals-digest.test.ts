@@ -18,7 +18,7 @@ test("the one tap approves only what the server calls routine, and the card work
   expect(source).toContain("digestRows(");
   expect(source).toContain("const sourceOf = useApprovalSources(routine);");
   expect(source).toContain("(a) => approvalDetail(a, { title: approvalTitleText(t, a), service: sourceOf(a).name }),");
-  expect(source).toContain("[dir.anyAgent(row.agentId)?.name, row.detail]");
+  expect(source).toContain("[dir.agentName(row.agentId), row.detail]");
   expect(source).toContain("{row.count > 1 ? `");
   expect(source).toContain(" × ");
   expect(source).toContain('t("rightHand.digest.more", { count: group.hidden })');

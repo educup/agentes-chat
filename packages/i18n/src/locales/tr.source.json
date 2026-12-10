@@ -6493,6 +6493,54 @@
   "sidebarAgents.ofOwner": {
     "value": "{{owner}}'s"
   },
+  "sidebarAgents.personalOf": {
+    "value": "{{name}} ({{owner}}'s)"
+  },
+  "personalAgents.yours": {
+    "value": "Your agents"
+  },
+  "personalAgents.chip": {
+    "value": "Personal"
+  },
+  "personalAgents.chipOf": {
+    "value": "Personal ({{owner}}'s)"
+  },
+  "personalAgents.held": {
+    "value": "Paused by an admin"
+  },
+  "personalAgents.heldBy": {
+    "value": "Paused by {{name}}"
+  },
+  "personalAgents.pause": {
+    "value": "Pause"
+  },
+  "personalAgents.release": {
+    "value": "Resume"
+  },
+  "personalAgents.paused": {
+    "value": "Agent paused"
+  },
+  "personalAgents.released": {
+    "value": "Agent resumed"
+  },
+  "personalAgents.new.forMe": {
+    "value": "Just for me"
+  },
+  "personalAgents.new.forMeHint": {
+    "value": "Only you talk to it. It reads what you read, where you let it."
+  },
+  "personalAgents.new.forTeam": {
+    "value": "For the workspace"
+  },
+  "personalAgents.new.forTeamHint": {
+    "value": "The team's agent, under the workspace's rules."
+  },
+  "personalAgents.new.setupFailed": {
+    "value": "{{name}} was created, but its AI wasn't set: {{reason}}"
+  },
+  "personalAgents.new.unsupported": {
+    "value": "Personal agents aren't available here yet."
+  },
   "sidebarFavorites.title": {
     "value": "Favorites"
   },
@@ -7500,6 +7548,15 @@
       "one": "{{count}} agent working",
       "other": "{{count}} agents working"
     }
+  },
+  "channel.deleteMessage": {
+    "value": "Delete message"
+  },
+  "channel.deleteMessageConfirm": {
+    "value": "Delete this message and its unshared attachments for everyone? Versioned storage may keep copies of files, transcripts and recordings for 30 days."
+  },
+  "channel.messageDeleted": {
+    "value": "Message deleted"
   },
   "channel.teamStalled": {
     "value": "Team stalled"
@@ -9531,6 +9588,9 @@
   },
   "routing.reflectionOff": {
     "value": "Memory doesn't learn from finished conversations yet: that needs a provider key, added above."
+  },
+  "routing.endpointUnavailable": {
+    "value": "Background tasks are paused. Allow an endpoint to run them, then save and test a model."
   },
   "routing.how": {
     "value": "How agents are picked"
@@ -14744,6 +14804,18 @@
   },
   "notifications.newSignIn.github": {
     "value": "GitHub account @{{login}} was linked to your account. Not you? Unlink it in your account."
+  },
+  "notifications.personalAgent.handleCeded": {
+    "value": "Your {{name}} is now @{{handle}}: the workspace has an @{{old}}"
+  },
+  "notifications.personalAgent.held": {
+    "value": "An admin paused your {{name}}"
+  },
+  "notifications.personalAgent.released": {
+    "value": "An admin let your {{name}} work again"
+  },
+  "notifications.personalAgent.deleted": {
+    "value": "An admin deleted your {{name}}"
   },
   "notifications.what.mention": {
     "value": "<b>{{name}}</b> mentioned you"
@@ -26872,6 +26944,15 @@
   "models.picks": {
     "value": "{{provider}} · Good picks"
   },
+  "endpoint.backgroundTasks": {
+    "value": "Use this endpoint for background tasks"
+  },
+  "endpoint.backgroundTasksHelp": {
+    "value": "Routing and background tasks may send workspace conversation history to this endpoint and incur charges on its key."
+  },
+  "endpoint.testAgain": {
+    "value": "The endpoint changed. Save and test it again."
+  },
   "endpoint.option": {
     "value": "Other provider"
   },
@@ -26928,6 +27009,9 @@
   },
   "endpoint.modelPlaceholder": {
     "value": "Model id, like llama-4"
+  },
+  "endpoint.systemModel": {
+    "value": "This endpoint model must pass the tool test first."
   },
   "endpoint.modelInvalid": {
     "value": "That doesn't look like a model id."
@@ -43490,6 +43574,21 @@
   "errors.agent.ownerRoleUnknown": {
     "value": "That role no longer exists in this workspace. Pick another owner."
   },
+  "errors.personalAgent.disabled": {
+    "value": "Personal agents are off in this workspace. Ask an admin to turn them on."
+  },
+  "errors.personalAgent.limit": {
+    "value": "You already have {{limit}} personal agents. Archive one to make another."
+  },
+  "errors.personalAgent.dailyLimit": {
+    "value": "You made {{limit}} personal agents today. Try again tomorrow."
+  },
+  "errors.personalAgent.ownerOnly": {
+    "value": "A personal agent talks only to its owner, and only they change it."
+  },
+  "errors.personalAgent.workspaceKey": {
+    "value": "A personal agent can't use one of the workspace's API keys."
+  },
   "errors.account.notRestorable": {
     "value": "This account can't be restored anymore."
   },
@@ -49164,6 +49263,9 @@
   },
   "settings.usageTotal": {
     "value": "{{amount}} in total since {{since}}"
+  },
+  "settings.usagePersonal": {
+    "value": "Personal agents"
   },
   "settings.kinds.agent": {
     "value": "Agents"

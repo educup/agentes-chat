@@ -16,18 +16,27 @@ import {
 import { modelInfo } from "@agenteschat/providers";
 import { parseFileLink, parseMessageLink } from "@agenteschat/tokens/message-links";
 import { z } from "zod";
+import { personalActivityVisibleSql } from "./audience";
 import { UUID } from "./authority";
 import { decodeCursor } from "./cursor";
+import { personalDmSql } from "./dms";
 import { ValidationError } from "./errors";
 import { machineOnline } from "./machines";
 import { operatorRole } from "./operator";
 import { ms, orgExists, type PageQuery, pageOf, UuidCursor } from "./operator-paging";
+import { operatorMessageVisibleSql } from "./personal-agents/activity";
 
 /**
  * Lookups of the operator API (ADR 0056): accounts, a workspace's people, channels and agents, and what a pasted
  * reference names. Who and what, never what anyone wrote, and never a credential, token or hash: every field is
  * picked by name. Nothing here writes, because a caller holding only the read token reaches all of it.
  */
+
+import {
+  workspaceAccountFailureAt,
+  workspaceAccountFailureCause,
+  workspaceAccountSuccessAt,
+} from "./personal-agents/operator";
 
 const {
   organizations,
@@ -257,6 +266,7 @@ export async function operatorChannels(
       and(
         eq(channels.orgId, orgId),
         query.kind ? eq(channels.kind, query.kind) : undefined,
+        sql`not ${personalDmSql}`,
         after ? sql`(${createdAt}, ${channels.id}) < (${after[0]}::timestamptz, ${after[1]}::uuid)` : undefined,
       ),
     )
@@ -315,6 +325,7 @@ export async function operatorAgents(db: Database, orgId: string, query: PageQue
     .where(
       and(
         eq(agents.orgId, orgId),
+        eq(agents.scope, "workspace"),
         after
           ? sql`(${agentColumns.createdAt}, ${agents.id}) < (${after[0]}::timestamptz, ${after[1]}::uuid)`
           : undefined,
@@ -335,9 +346,9 @@ export const operatorAccountColumns = {
   plan: machineAccounts.plan,
   status: machineAccounts.status,
   statusUnknown: machineAccounts.statusUnknown,
-  lastSuccessAt: machineAccounts.lastSuccessAt,
-  lastFailureCause: machineAccounts.lastFailureCause,
-  lastFailureAt: machineAccounts.lastFailureAt,
+  lastSuccessAt: workspaceAccountSuccessAt,
+  lastFailureCause: workspaceAccountFailureCause,
+  lastFailureAt: workspaceAccountFailureAt,
 };
 
 /**
@@ -348,7 +359,7 @@ export async function operatorAgent(db: Database, agentId: string) {
   const [agent] = await db
     .select({ ...agentColumns, previousHandles: agents.previousHandles })
     .from(agents)
-    .where(eq(agents.id, agentId));
+    .where(and(eq(agents.id, agentId), eq(agents.scope, "workspace")));
   if (!agent) return null;
   const { orgId } = agent;
   const [credentials, accounts, computers, inChannels, skillCount, routineCount, memoryCount] = await Promise.all([
@@ -509,7 +520,7 @@ const findAgents = async (db: Database, where: Where) =>
         createdAt: agents.createdAt,
       })
       .from(agents)
-      .where(where)
+      .where(and(where, eq(agents.scope, "workspace")))
       .orderBy(asc(agents.id))
       .limit(OPERATOR_RESOLVE_MAX)
   ).map(matchOf("agent"));
@@ -525,7 +536,7 @@ const findChannels = async (db: Database, where: Where) =>
         createdAt: channels.createdAt,
       })
       .from(channels)
-      .where(where)
+      .where(and(where, sql`not ${personalDmSql}`))
       .orderBy(asc(channels.id))
       .limit(OPERATOR_RESOLVE_MAX)
   ).map(({ kind, name, ...row }) =>
@@ -553,7 +564,13 @@ const findMessages = async (db: Database, where: Where) =>
         createdAt: messages.createdAt,
       })
       .from(messages)
-      .where(where)
+      .where(
+        and(
+          where,
+          operatorMessageVisibleSql(),
+          personalActivityVisibleSql(sql`${messages.orgId}`, sql`${messages.authorAgentId}`, null),
+        ),
+      )
       .orderBy(asc(messages.id))
       .limit(OPERATOR_RESOLVE_MAX)
   ).map(matchOf("message"));
@@ -570,7 +587,7 @@ const findRuns = async (db: Database, where: Where) =>
         createdAt: agentRuns.createdAt,
       })
       .from(agentRuns)
-      .where(where)
+      .where(and(where, personalActivityVisibleSql(sql`${agentRuns.orgId}`, sql`${agentRuns.agentId}`, null)))
       .orderBy(asc(agentRuns.id))
       .limit(OPERATOR_RESOLVE_MAX)
   ).map(matchOf("run"));
@@ -690,7 +707,12 @@ async function matchesOf(
     const [named, people] = await Promise.all([
       findAgents(
         db,
-        and(eq(agents.orgId, org), or(eq(agents.handle, handle), sql`${handle} = any(${agents.previousHandles})`)),
+        and(
+          eq(agents.orgId, org),
+          // A handle names the shared namespace (ADR 0283 §3); a personal agent is looked up by its id.
+          eq(agents.scope, "workspace"),
+          or(eq(agents.handle, handle), sql`${handle} = any(${agents.previousHandles})`),
+        ),
       ),
       db
         .select({

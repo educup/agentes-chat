@@ -57,8 +57,13 @@ export function landedAfter(m: Pick<Message, "id" | "createdAt">, at: number) {
 
 /** Adds (or replaces) a message in a list, keeping it ordered and without duplicates. */
 export function upsertMessage(list: Message[] | undefined, message: Message): Message[] {
+  const current = list?.find((m) => m.id === message.id);
+  if (current?.deletedAt && !message.deletedAt) return list ?? [];
+  // A deleted thread root keeps its replies: a copy without their summary mustn't hide them from the list.
+  const next =
+    message.deletedAt && !message.replies && current?.replies ? { ...message, replies: current.replies } : message;
   const rest = (list ?? []).filter((m) => m.id !== message.id);
-  return [...rest, message].sort(byTime);
+  return [...rest, next].sort(byTime);
 }
 
 /**
@@ -75,6 +80,8 @@ export function withLocalCopies(
 ): Message[] {
   const written = new Set(read.map((m) => m.clientId));
   const readIds = new Set(read.map((m) => m.id));
+  const deleted = new Map((before ?? []).filter((m) => m.deletedAt).map((m) => [m.id, m]));
+  if (deleted.size) read = read.map((m) => deleted.get(m.id) ?? m);
   const had = new Set((start ?? []).map((m) => m.id));
   const kept = (before ?? []).filter((m) =>
     m.local

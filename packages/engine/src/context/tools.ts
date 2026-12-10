@@ -20,7 +20,7 @@ import {
 import type { ContentBlock, ModelMessage } from "@agenteschat/providers";
 import { accessLevelNote, accessLinesAt, resolveApps } from "../access";
 import { recordAgentActions } from "../agent-actions";
-import { agentsByHandle, handleOf } from "../agents";
+import { agentsByHandle, getAgentCached, handleOf } from "../agents";
 import { type AgentsDmReads, agentsDmReads, readerOfMessage, readerOfRun } from "../agents-dm-reads";
 import { runAuthorityById, UUID } from "../authority";
 import { caches } from "../cache";
@@ -48,6 +48,7 @@ import {
   wikiActorOfCall,
 } from "../requester";
 import { isRightHandId, readsAlone, rightHandReader } from "../right-hand";
+import { messageBodySources, overflowHasDeletedMessage, runHasDeletedMessage } from "../run-message-sources";
 import {
   agentSearchChannels,
   agentVisibleChannels,
@@ -248,6 +249,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
                 limit,
                 reach: channels,
                 wordsOnly,
+                source: ctx,
               })
             : searchVisible(deps, {
                 orgId: ctx.orgId,
@@ -256,6 +258,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
                 kinds,
                 limit,
                 wordsOnly,
+                source: ctx,
               })
           ).then(async (found) => wikiHitsForAgent(ctx.db, await wikiActorOfCall(ctx), found)),
           kinds
@@ -330,15 +333,18 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
             // Only what came from outside stays in the envelope (ADR 0167): the team's trusted memory, its messages
             // that relay nothing from outside and the wiki read as the team's.
             const inside = item ? item.trust === "low" : m ? m.meta?.readOutside === true : h.kind !== "wiki";
-            return { text, inside };
+            return { text, inside, id: h.sourceId, sources: m ? messageBodySources(m) : (item?.sourceIds ?? []) };
           });
         if (shown.length === 0 && steps.length === 0) return { content: "No results." };
         const own = shown.filter((l) => !l.inside).map((l) => neutralizeUntrusted(l.text));
         const outside = [...shown.filter((l) => l.inside).map((l) => l.text), ...steps];
+        const content = [
+          ...own,
+          ...(outside.length ? [untrustedBlock("workspace search", outside.join("\n"))] : []),
+        ].join("\n");
         return {
-          content: [...own, ...(outside.length ? [untrustedBlock("workspace search", outside.join("\n"))] : [])].join(
-            "\n",
-          ),
+          content,
+          messageSourceIds: shown.filter((line) => content.includes(`id=${line.id} `)).flatMap((line) => line.sources),
           data: { hits: hits.length + steps.length },
         };
       },
@@ -407,7 +413,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
               createdByKind: "agent",
               createdById: ctx.agentId,
             },
-            { ...memoryJudging(deps), mayReplace: (old) => old.createdByKind !== "person" },
+            { ...memoryJudging(deps, ctx), mayReplace: (old) => old.createdByKind !== "person" },
           );
           await indexSource(deps, { orgId: ctx.orgId, kind: "context_item", sourceId: res.item.id }).catch(() => {});
           // Quiet: a receipt with Undo, no memory card in the chat.
@@ -448,7 +454,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
         }
         const summary = await ensureThreadSummary(deps, ctx.orgId, threadId, { force: true });
         return summary
-          ? { content: `${from}${itemLabel(summary)} ${summary.content}` }
+          ? { content: `${from}${itemLabel(summary)} ${summary.content}`, messageSourceIds: summary.sourceIds }
           : { content: "Nothing to summarize yet." };
       },
     },
@@ -473,22 +479,47 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
             .from(agentRuns)
             .where(and(eq(agentRuns.orgId, ctx.orgId), eq(agentRuns.id, ctx.runId)));
           const [run] = await ctx.db
-            .select({ transcript: agentRuns.transcript })
+            .select({ id: agentRuns.id, transcript: agentRuns.transcript })
             .from(agentRuns)
             .where(
               and(
                 eq(agentRuns.orgId, ctx.orgId),
+                isNull(agentRuns.contextRedactedAt),
+                sql`not ${runHasDeletedMessage}`,
                 or(
                   eq(agentRuns.id, ctx.runId),
                   and(eq(agentRuns.agentId, ctx.agentId), eq(agentRuns.brainSessionId, sql`(${session})`)),
                 ),
                 sql`${agentRuns.transcript} -> 'messages' @> ${JSON.stringify([{ content: [{ type: "tool_use", id }] }])}::jsonb`,
+                sql`not exists (select 1 from ${messages} deleted where deleted.org_id = ${agentRuns.orgId}
+                  and deleted.id in (${agentRuns.triggerMessageId}, ${agentRuns.replyMessageId}) and deleted.deleted_at is not null)`,
               ),
             )
             .orderBy(desc(agentRuns.createdAt))
             .limit(1);
           const text = toolCallText((run?.transcript as { messages?: ModelMessage[] } | null)?.messages ?? [], id);
-          if (text !== null) return { content: text };
+          if (run && text !== null) {
+            const steps = schema.agentRunSteps;
+            const [step] = await ctx.db
+              .select({ data: steps.data })
+              .from(steps)
+              .where(
+                and(
+                  eq(steps.orgId, ctx.orgId),
+                  eq(steps.runId, run.id),
+                  eq(steps.kind, "tool_result"),
+                  sql`${steps.data}->>'toolUseId' = ${id}`,
+                ),
+              )
+              .limit(1);
+            const sources = step?.data.messageSourceIds;
+            return {
+              content: text,
+              messageSourceIds: Array.isArray(sources)
+                ? sources.filter((source): source is string => typeof source === "string")
+                : [],
+            };
+          }
         }
         const { channels: allowed, asker } = await recallScope(ctx);
         if (!/^[0-9a-f-]{36}$/i.test(id)) return { content: "Not found.", isError: true };
@@ -511,6 +542,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
           }
           return {
             content: `${from([message.channelId])}${message.meta?.readOutside === true ? neutralizeUntrusted(message.body) : message.body}`,
+            messageSourceIds: messageBodySources({ id, meta: message.meta }),
           };
         }
         const person = await personRequester(ctx);
@@ -551,7 +583,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
             ),
           ...srcOutcomes.map((o) => `source outcome ${o.id}: ${o.polarity} ${o.kind} ${o.subject} ${o.summary}`),
         ];
-        return { content: lines.join("\n") };
+        return { content: lines.join("\n"), messageSourceIds: item.sourceIds };
       },
     },
     {
@@ -591,7 +623,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
           if (!allowed.includes(m.channelId)) {
             const readable = await originReadable(ctx, m);
             if (!readable) return notFound;
-            if (readable === "message") return { content: conversationText([m], m.id) };
+            if (readable === "message") return conversationText([m], m.id);
           }
           place = { channelId: m.channelId, threadId: m.threadId };
           pivot = m.createdAt;
@@ -659,7 +691,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
         if (asker && place.channelId === asker.channelId) {
           rows = rows.map((m) => ({ ...m, where: privateFrom(asker.name) }));
         }
-        return rows.length ? { content: conversationText(rows, focus) } : { content: "No messages there." };
+        return rows.length ? conversationText(rows, focus) : { content: "No messages there." };
       },
     },
     {
@@ -684,6 +716,8 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
       async execute(input, ctx) {
         try {
           // What is kept for the whole team holds nothing of one person's: the right hand saves it where it was said.
+          if (input.for === "team" && (await getAgentCached(ctx.db, ctx.orgId, ctx.agentId))?.scope === "personal")
+            return { content: "A personal agent can save memory for itself or its owner.", isError: true };
           const kept = input.for === "team" ? { person: null } : await rightHandKeeps(ctx);
           if ("refused" in kept) return { content: kept.refused, isError: true };
           const content = str(input.content);
@@ -774,10 +808,10 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
             // Only a person's words replace what a person wrote; the agent's own finding stands beside it. A rule
             // replaces only its giver's own.
             rule
-              ? { ...memoryJudging(deps), personsRule: true, mayReplace: (old) => old.createdById === person }
+              ? { ...memoryJudging(deps, ctx), personsRule: true, mayReplace: (old) => old.createdById === person }
               : said && person && author
-                ? { ...memoryJudging(deps), writtenBy: { userId: person, words: author.body } }
-                : { ...memoryJudging(deps), mayReplace: (old) => old.createdByKind !== "person" },
+                ? { ...memoryJudging(deps, ctx), writtenBy: { userId: person, words: author.body } }
+                : { ...memoryJudging(deps, ctx), mayReplace: (old) => old.createdByKind !== "person" },
           );
           await indexSource(deps, { orgId: ctx.orgId, kind: "context_item", sourceId: res.item.id }).catch(() => {});
           // The memory card and the receipt only for what a person said; the agent's own finding stays quiet.
@@ -830,11 +864,17 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
           const asked = requester ? await triggerPerson(ctx) : null;
           // A rule's giver (or owner, admin) on their own message (`changeableItem`): like `remember` kind rule.
           if (item.kind !== "rule")
-            await checkPermissionText(judgeOf(deps), ctx.orgId, str(input.content), {
-              db: ctx.db,
-              userId: asked?.id === requester ? requester : null,
-              words: asked?.body ?? "",
-            });
+            await checkPermissionText(
+              judgeOf(deps),
+              ctx.orgId,
+              str(input.content),
+              {
+                db: ctx.db,
+                userId: asked?.id === requester ? requester : null,
+                words: asked?.body ?? "",
+              },
+              ctx,
+            );
           const trust = requester ? ("high" as const) : learned.trust;
           // Like `remember` (ADR 0167): after outside content, the new text is one the person wrote or agreed to.
           const author = learned.outside ? asked : null;
@@ -1103,7 +1143,8 @@ function conversationText(rows: DescribedMessage[], focus: string | null) {
     const at = `${m.createdAt.toISOString().slice(0, 16).replace("T", " ")} UTC`;
     return `${m.id === focus ? "→ " : ""}${m.who} in ${m.where}${reply}, ${at} ${m.link}\n${cutText(m.body, CONVERSATION_MESSAGE_CHARS)}`;
   });
-  return untrustedBlock("workspace messages", lines.join("\n\n"), 16_000);
+  const content = untrustedBlock("workspace messages", lines.join("\n\n"), 16_000);
+  return { content, messageSourceIds: rows.filter((row) => content.includes(row.link)).flatMap(messageBodySources) };
 }
 
 /**
@@ -1202,6 +1243,7 @@ async function searchHandedFor(
     kinds: ["message"],
     limit: HANDED_SEARCH_POOL,
     wordsOnly,
+    source: ctx,
   });
   const theirs = await Promise.all(
     pool.map((h) =>
@@ -1484,8 +1526,8 @@ async function saveForTeam(
       createdById: input.person,
     },
     kind === "rule"
-      ? { ...memoryJudging(deps), personsRule: true, mayReplace: (old) => old.createdById === input.person }
-      : { ...memoryJudging(deps), writtenBy: { userId: input.person, words: input.words } },
+      ? { ...memoryJudging(deps, ctx), personsRule: true, mayReplace: (old) => old.createdById === input.person }
+      : { ...memoryJudging(deps, ctx), writtenBy: { userId: input.person, words: input.words } },
   );
   await indexSource(deps, { orgId: ctx.orgId, kind: "context_item", sourceId: res.item.id }).catch(() => {});
   await announceMessageMemories({ db: ctx.db, pubsub: deps.pubsub }, ctx.orgId, res.item).catch(() => {});
@@ -2083,6 +2125,11 @@ async function ownPastSteps(
         and r.created_at > now() - make_interval(days => ${STEP_DAYS})
         -- What a run of a confidential thread called may repeat what it read there (ADR 0190).
         and not ${confidentialThreadSql(sql`r.org_id`, sql`r.thread_root_id`)}
+        and r.context_redacted_at is null
+        and not run_context_has_deleted_message(r.org_id, r.context_message_ids)
+        and not ${overflowHasDeletedMessage(sql`r.org_id`, sql`r.context_overflow_channels`, sql`r.created_at`, sql`r.finished_at`)}
+        and not exists (select 1 from ${messages} deleted where deleted.org_id = r.org_id
+          and deleted.id in (r.trigger_message_id, r.reply_message_id) and deleted.deleted_at is not null)
         and ((s.kind = 'tool_call'
           -- A call in a person's own connection, input and all, is theirs alone: never another run's to read.
           and coalesce(s.data->>'personal', '') <> 'true'

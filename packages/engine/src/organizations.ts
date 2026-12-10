@@ -1,4 +1,4 @@
-import type { PubSub } from "@agenteschat/adapters";
+import { createMemoryPubSub, type PubSub } from "@agenteschat/adapters";
 import {
   and,
   arrayContains,
@@ -9,6 +9,7 @@ import {
   eq,
   gt,
   inArray,
+  inTransaction,
   isNotNull,
   isNull,
   ne,
@@ -20,7 +21,14 @@ import {
   untimedTransaction,
 } from "@agenteschat/db";
 import { isEveryoneWord } from "@agenteschat/i18n/everyone";
-import { type AppLocale, appLocale, isAppLocale, LOCALE_CODES } from "@agenteschat/i18n/locale";
+import {
+  type AppLocale,
+  appLocale,
+  DEFAULT_LOCALE,
+  isAppLocale,
+  LOCALE_CODES,
+  resolveLocale,
+} from "@agenteschat/i18n/locale";
 import { enqueueAccountContact } from "./account-contacts";
 import { type AgentStyle, isAgentStyle, saveAgentStyle } from "./agent-style";
 import { dropAgentRules } from "./approval-rules";
@@ -61,6 +69,7 @@ import { addressDomain } from "./mail/text";
 import { recordOperatorEvent } from "./operator-events";
 import { enqueue } from "./outbox";
 import { memberKeysSql, memberRankSql, type Permission, resolvePermissions } from "./permissions";
+import { cedePersonalHandles, lockHandles, tellCededHandles } from "./personal-agents/handles";
 import { enqueueAnalyticsDelete, firstIn, productEvent } from "./product-events";
 import { ensureRightHand, followOwner } from "./right-hand";
 import { queueWelcome } from "./right-hand-welcome";
@@ -792,7 +801,9 @@ export function handleBase(name: string, email: string) {
 }
 
 /** Gives a member a handle unique in the org (`ana`, `ana-2`…), unless they have one. */
-export async function assignHandle(db: Executor, orgId: string, userId: string) {
+export async function assignHandle(db: Executor, orgId: string, userId: string): Promise<string | null> {
+  if (!inTransaction()) return db.transaction((tx) => assignHandle(tx, orgId, userId));
+  await lockHandles(db, orgId);
   const [row] = await db
     .select({ handle: organizationMembers.handle, name: users.name, email: users.email })
     .from(organizationMembers)
@@ -801,14 +812,15 @@ export async function assignHandle(db: Executor, orgId: string, userId: string) 
   if (!row || row.handle) return row?.handle ?? null;
   const base = handleBase(row.name, row.email);
   const like = `${base}%`;
-  // Agents' handles too, the ones they had before a rename included: those still reach the agent.
+  // The workspace's agents' handles too, the ones they had before a rename included: those still reach the agent. A
+  // personal agent's isn't the shared namespace's (ADR 0283 §3): a person taking it moves that agent.
   const taken = new Set(
     rowsOf<{ handle: string }>(
       await db.execute(sql`select handle from ${organizationMembers}
           where org_id = ${orgId}::uuid and handle like ${like}
-        union select handle from ${agents} where org_id = ${orgId}::uuid and handle like ${like}
+        union select handle from ${agents} where org_id = ${orgId}::uuid and scope = 'workspace' and handle like ${like}
         union select h from ${agents} cross join unnest(previous_handles) as u(h)
-          where org_id = ${orgId}::uuid and h like ${like}`),
+          where org_id = ${orgId}::uuid and scope = 'workspace' and h like ${like}`),
     ).map((r) => r.handle),
   );
   let handle = base;
@@ -817,6 +829,8 @@ export async function assignHandle(db: Executor, orgId: string, userId: string) 
     .update(organizationMembers)
     .set({ handle })
     .where(and(eq(organizationMembers.orgId, orgId), eq(organizationMembers.userId, userId)));
+  // In the caller's transaction (a join): the note to each owner goes in with the move.
+  await tellCededHandles({ db: db as Database }, orgId, await cedePersonalHandles(db, orgId, [handle]));
   return handle;
 }
 
@@ -837,26 +851,30 @@ export async function updateMyProfile(
         max: 32,
       });
     }
-    // An agent's handle, or one it had before a rename: that one still names it.
-    const [agent] = await db
+    // A workspace agent's handle, or one it had before a rename: that one still names it. A personal agent's moves
+    // instead (ADR 0283 §3), and nobody learns it was there.
+    set.handle = handle;
+  }
+  const checkHandle = async (tx: Executor, handle: string) => {
+    const [agent] = await tx
       .select({ id: schema.agents.id })
       .from(schema.agents)
       .where(
         and(
           eq(schema.agents.orgId, orgId),
+          eq(schema.agents.scope, "workspace"),
           or(eq(schema.agents.handle, handle), arrayContains(schema.agents.previousHandles, [handle])),
           isNull(schema.agents.archivedAt),
         ),
       );
     if (agent) throw new ConflictError(`@${handle} belongs to an agent`, "handle.taken_by_agent", { handle });
-    const [other] = await db
+    const [other] = await tx
       .select({ userId: organizationMembers.userId })
       .from(organizationMembers)
       .where(and(eq(organizationMembers.orgId, orgId), eq(organizationMembers.handle, handle)));
     if (other?.userId !== userId && (other || isEveryoneWord(handle)))
       throw new ConflictError(`@${handle} is taken`, "handle.taken", { handle });
-    set.handle = handle;
-  }
+  };
   if (input.timezone !== undefined) {
     if (input.timezone !== null) {
       try {
@@ -868,11 +886,20 @@ export async function updateMyProfile(
     set.timezone = input.timezone;
   }
   if (Object.keys(set).length > 0) {
-    await db
-      .update(organizationMembers)
-      .set(set)
-      .where(and(eq(organizationMembers.orgId, orgId), eq(organizationMembers.userId, userId)));
+    const ceded = await db.transaction(async (raw) => {
+      const tx = raw as unknown as Database;
+      if (set.handle) {
+        await lockHandles(tx, orgId);
+        await checkHandle(tx, set.handle);
+      }
+      await tx
+        .update(organizationMembers)
+        .set(set)
+        .where(and(eq(organizationMembers.orgId, orgId), eq(organizationMembers.userId, userId)));
+      return set.handle ? cedePersonalHandles(tx, orgId, [set.handle]) : [];
+    });
     caches.zones.delete(`${orgId}:${userId}`);
+    await tellCededHandles({ db }, orgId, ceded);
   }
   const me = (await listMembers(db, orgId)).find((m) => m.userId === userId);
   if (!me) throw new ForbiddenError("You are not a member of this organization");
@@ -985,7 +1012,10 @@ export type UserLocale = AppLocale;
 export async function setMyLocale(db: Database, userId: string, locale: UserLocale, auto = false, pubsub?: PubSub) {
   if (!isAppLocale(locale)) throw new ValidationError(`locale must be one of ${LOCALE_CODES.join(", ")}`);
   await db.transaction(async (tx) => {
-    await tx.update(users).set({ locale, localeAuto: auto }).where(eq(users.id, userId));
+    await tx
+      .update(users)
+      .set({ locale: resolveLocale(locale), localeAuto: auto })
+      .where(eq(users.id, userId));
     await enqueueAccountContact(tx, userId);
   });
   // Runners render each agent's browser start page in its responsible person's language.
@@ -1045,7 +1075,7 @@ export async function myAccount(db: Database, userId: string) {
     deletionRequestedAt: row?.deletionRequestedAt ?? null,
     name: row?.name ?? null,
     image: row?.image ?? null,
-    locale: row?.locale ?? null,
+    locale: row?.locale ? resolveLocale(row.locale) : null,
     localeAuto: row?.localeAuto ?? true,
     workArea: row?.workArea ?? null,
     productAnalytics: row?.productAnalytics ?? null,
@@ -1055,8 +1085,8 @@ export async function myAccount(db: Database, userId: string) {
 }
 
 /**
- * The app language a request's `Accept-Language` asks for: its most preferred tag of a language people can pick
- * ("en-GB,en;q=0.9" → en, "pt-PT" → pt-BR), else null. The web app sends its own language in it.
+ * The app language a request's `Accept-Language` asks for: the highest-priority supported tag, or English when all explicit tags are unsupported.
+ * No explicit accepted tag leaves the auto preference unset.
  */
 export function requestLocale(acceptLanguage: string | null | undefined): UserLocale | null {
   const tags = (acceptLanguage ?? "")
@@ -1066,9 +1096,9 @@ export function requestLocale(acceptLanguage: string | null | undefined): UserLo
       const q = params.find((p) => p.startsWith("q="));
       return { tag, q: q ? Number(q.slice(2)) : 1 };
     })
-    .filter((l) => l.q > 0)
+    .filter((l) => l.q > 0 && l.tag && l.tag !== "*")
     .sort((a, b) => b.q - a.q);
-  return appLocale(tags.map((l) => l.tag));
+  return appLocale(tags.map((l) => l.tag)) ?? (tags.length ? DEFAULT_LOCALE : null);
 }
 
 /**
@@ -1133,6 +1163,15 @@ export const announceMembers = (pubsub: PubSub | undefined, orgId: string, agent
     event: { type: "org.members", ...(agents.length ? { agents } : {}) },
   });
 };
+
+async function sharedAgentIds(db: Executor, orgId: string, ids: string[]) {
+  if (ids.length === 0) return [];
+  const shared = await db
+    .select({ id: agents.id })
+    .from(agents)
+    .where(and(eq(agents.orgId, orgId), eq(agents.scope, "workspace"), inArray(agents.id, ids)));
+  return shared.map((a) => a.id);
+}
 
 /** A person's name or photo changed (theirs in every workspace): each of their workspaces reads its people again. */
 export async function announceProfile(db: Database, pubsub: PubSub | undefined, userId: string) {
@@ -1418,9 +1457,10 @@ async function takeOut(
   const { dropPersonalConnections, forgetConnectionCaches } = await import("./connectors/connections");
   const { removeSeat } = await import("./right-hand-seats");
   const { dropMemberDashboards } = await import("./dashboards/service");
-  const { released, removed, handed, changed, heir, secrets, mailActions, toApi, tasks } = await db.transaction(
-    async (tx) => {
+  const { released, removed, handed, changed, heir, secrets, mailActions, toApi, tasks, personal } =
+    await db.transaction(async (tx) => {
       await lockOrgMembers(tx, orgId);
+      await lockHandles(tx, orgId);
       const outsideOf = await outsideOfMember(tx, orgId, targetUserId);
       if (remover === null && outsideOf === null) {
         throw new ConflictError(
@@ -1515,7 +1555,20 @@ async function takeOut(
       const tasks = await dropAssignee(tx, orgId, { type: "person", id: targetUserId });
       // The secrets agents are waiting on from them won't come.
       const secrets = await cancelSecretRequestsFor(tx, orgId, targetUserId);
-      // Their agents keep someone answering for them (approvals, budget alerts), before their plans are released: an
+      // A personal agent stays in its owner's namespace if they rejoin, but stops working now.
+      const personal = await tx
+        .update(agents)
+        .set({ archivedAt: new Date(), updatedAt: new Date() })
+        .where(
+          and(
+            eq(agents.orgId, orgId),
+            eq(agents.ownerUserId, targetUserId),
+            eq(agents.scope, "personal"),
+            isNull(agents.archivedAt),
+          ),
+        )
+        .returning({ id: agents.id });
+      // Their workspace agents keep someone answering for them (approvals, budget alerts), before their plans are released: an
       // agent on a computer of theirs then goes back to the API too (`releaseAgents`).
       const heir = await heirOf(tx, actorId, orgId, targetUserId);
       const handed = heir
@@ -1527,7 +1580,7 @@ async function takeOut(
               editorUserIds: sql`array_remove(${schema.agents.editorUserIds}, ${heir}::text)`,
               updatedAt: new Date(),
             })
-            .where(and(eq(agents.orgId, orgId), eq(agents.ownerUserId, targetUserId)))
+            .where(and(eq(agents.orgId, orgId), eq(agents.ownerUserId, targetUserId), eq(agents.scope, "workspace")))
             .returning()
         : [];
       await dropAgentRules(
@@ -1564,11 +1617,19 @@ async function takeOut(
       const toApi = await offPlansNotOwners(tx, orgId, touched);
       const changed = [...new Set([...touched, ...released.agents.flatMap((a) => a.agentIds)])];
       await followOwner(tx, orgId);
-      return { released, removed, handed, changed, heir, secrets, mailActions, toApi, tasks };
-    },
-  );
+      return { released, removed, handed, changed, heir, secrets, mailActions, toApi, tasks, personal };
+    });
   forgetConnectionCaches(orgId);
   caches.membership.delete(`${orgId}:${targetUserId}`);
+  if (personal.length > 0) {
+    const { stopOrgWork } = await import("./cancel");
+    forgetAgents(
+      orgId,
+      personal.map((a) => a.id),
+    );
+    for (const a of personal)
+      await stopOrgWork({ db, pubsub: options.pubsub }, orgId, "agent_archived", "deleted", a.id);
+  }
   if (tasks.length > 0) {
     const { unassignGone } = await import("./issues");
     await unassignGone({ db, pubsub: options.pubsub }, orgId, { type: "person", id: targetUserId }, tasks).catch(
@@ -1611,7 +1672,7 @@ async function takeOut(
   await publishOrgEvent(options.pubsub, { type: "membership.revoked", orgId, userId: targetUserId, ...quiet });
   // The workspace's computer hears their seat is gone: its worker and containers stop there.
   await publishMachineAgentsChanged(options.pubsub, orgId);
-  await announceMembers(options.pubsub, orgId, changed);
+  await announceMembers(options.pubsub, orgId, await sharedAgentIds(db, orgId, changed));
   const { releaseQuestionsOf } = await import("./questions");
   await releaseQuestionsOf({ db, pubsub: options.pubsub }, orgId, targetUserId);
   // An agent a role of theirs answers for is asked of who holds it now, or of the admins with nobody left (ADR 0085,
@@ -1694,6 +1755,7 @@ export async function deleteAccount(
     // The lock of role changes, removals and a workspace's deletion, in a fixed order. Every workspace row is written
     // before the user row, as the purge writes them.
     for (const m of mine) await lockOrgMembers(tx, m.orgId);
+    for (const m of mine) await lockHandles(tx, m.orgId);
     const plan = await accountDeletionPlan(tx, userId);
     const refusal = soleOwnerRefusal(plan);
     if (refusal) throw refusal;
@@ -1768,6 +1830,14 @@ export async function deleteAccount(
     if (options.emails) await queueAccountDeletedEmail(tx, userId, closed, options.emails);
     await enqueueAccountContact(tx, userId);
     await enqueueAnalyticsDelete(tx, userId);
+    // Include agents in workspaces they previously left. Keep the same tombstones as explicit agent deletion.
+    const { eraseAgent } = await import("./agent-deletion");
+    const personal = await tx
+      .select({ id: agents.id, orgId: agents.orgId })
+      .from(agents)
+      .where(and(eq(agents.ownerUserId, userId), eq(agents.scope, "personal"), isNull(agents.deletedAt)));
+    const deletionDeps = { db: tx, pubsub: createMemoryPubSub() };
+    for (const a of personal) await eraseAgent(deletionDeps, userId, a.orgId, a.id);
     await tx.delete(users).where(eq(users.id, userId));
     for (const org of plan.leaves) await followOwner(tx, org.id);
     // The owner's own TypeSafe account would go on getting, and paying for, every workspace's Jev calls; and their
@@ -1816,7 +1886,7 @@ export async function deleteAccount(
     ];
     for (const id of changed) caches.agents.delete(`${org.id}:${id}`);
     await wakeAgentsBrainWaits({ db, pubsub: options.pubsub }, org.id, toApi);
-    await announceMembers(options.pubsub, org.id, [...new Set(changed)]);
+    await announceMembers(options.pubsub, org.id, await sharedAgentIds(db, org.id, changed));
   }
   for (const one of closed) await afterClosing({ ...options, db }, one);
   return true;

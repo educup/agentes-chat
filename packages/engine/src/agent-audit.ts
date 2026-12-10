@@ -6,8 +6,9 @@ import { othersLabel } from "./connectors/personal";
 import { serverUrlShown } from "./connectors/presets";
 import { cutText } from "./format";
 import { can, requirePermission } from "./organizations";
+import { personalAuditVisibleSql } from "./personal-agents/audit";
 import { MAKE_KEY_TOOL, REQUEST_SECRET_TOOL } from "./secrets";
-import { taskSeenSql } from "./task-access";
+import { channelReaderSql, taskSeenSql } from "./task-access";
 import { redactCredentials as masked } from "./tool-detail";
 import type { ToolOutput } from "./tools/types";
 import { visibleWikiPageIds } from "./wiki-links";
@@ -330,6 +331,11 @@ const othersOwn = (details: Record<string, unknown>, actorId: string) =>
     ? Object.fromEntries(Object.entries(details).filter(([k]) => OTHERS_KEEP.includes(k)))
     : details;
 
+/** Legacy bulk purges did not record which deleted pages had a restricted audience. */
+function wikiPurgeDetails(details: Record<string, unknown>) {
+  return { count: details.count, titles: details.workspaceTitles ?? [] };
+}
+
 /**
  * The org's audit log, newest first, for admins (`configure`): what people
  * changed and what agents did, with names (an agent or person since removed
@@ -349,6 +355,9 @@ export async function listAudit(
     .where(
       and(
         eq(auditLog.orgId, orgId),
+        personalAuditVisibleSql(actorId),
+        sql`(${auditLog.action} <> 'message.deleted' or ${auditLog.actorId} = ${actorId}
+          or ${channelReaderSql(sql`${auditLog.channelId}`, sql`${actorId}::text`)})`,
         filter.actorType ? eq(auditLog.actorType, filter.actorType) : undefined,
         filter.actorId ? eq(auditLog.actorId, filter.actorId) : undefined,
         filter.via
@@ -454,30 +463,33 @@ export async function listAudit(
       target: { type: r.targetType, id: r.targetId },
       // A tool call's input was cleaned when it was written; the rest (a server's address, a database's
       // host…) is cleaned here, as it leaves.
-      details: hidden.has(r.id)
-        ? r.action === TOOL_CALL
-          ? { kind: r.details.kind, behind: r.details.behind, input: {} }
-          : {}
-        : r.action === TOOL_CALL
-          ? r.details
-          : auditInput(
-              !CUSTOM_SERVER_ACTIONS.includes(r.action)
-                ? othersOwn(r.details, actorId)
-                : r.details.personal === true && r.actorId !== actorId
-                  ? // Someone else's own server: its address and account stay theirs, as on the lists.
-                    {
-                      ...r.details,
-                      serverUrl: "",
-                      account: null,
-                      label: othersLabel(
-                        String(r.details.label ?? ""),
-                        typeof r.details.account === "string" ? r.details.account : null,
-                      ),
-                    }
-                  : typeof r.details.serverUrl === "string"
-                    ? { ...r.details, serverUrl: serverUrlShown(r.details.serverUrl) }
-                    : r.details,
-            ),
+      details:
+        r.action === "wiki.pages_purged"
+          ? auditInput(wikiPurgeDetails(r.details))
+          : hidden.has(r.id)
+            ? r.action === TOOL_CALL
+              ? { kind: r.details.kind, behind: r.details.behind, input: {} }
+              : {}
+            : r.action === TOOL_CALL
+              ? r.details
+              : auditInput(
+                  !CUSTOM_SERVER_ACTIONS.includes(r.action)
+                    ? othersOwn(r.details, actorId)
+                    : r.details.personal === true && r.actorId !== actorId
+                      ? // Someone else's own server: its address and account stay theirs, as on the lists.
+                        {
+                          ...r.details,
+                          serverUrl: "",
+                          account: null,
+                          label: othersLabel(
+                            String(r.details.label ?? ""),
+                            typeof r.details.account === "string" ? r.details.account : null,
+                          ),
+                        }
+                      : typeof r.details.serverUrl === "string"
+                        ? { ...r.details, serverUrl: serverUrlShown(r.details.serverUrl) }
+                        : r.details,
+                ),
       runId: r.runId,
       channelId: r.channelId,
       channel: (r.channelId && (channelById.get(r.channelId) as AuditRow["channel"])) || null,

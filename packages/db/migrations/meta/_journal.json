@@ -2920,6 +2920,62 @@
       "when": 1796798282558,
       "tag": "0421_codex_legacy_effort",
       "breakpoints": true
+    },
+    {
+      "idx": 422,
+      "version": "7",
+      "when": 1796798282559,
+      "tag": "0422_personal_agents",
+      "breakpoints": true
+    },
+    {
+      "idx": 423,
+      "version": "7",
+      "when": 1796798282560,
+      "tag": "0423_personal_agent_handles",
+      "breakpoints": true
+    },
+    {
+      "idx": 424,
+      "version": "7",
+      "when": 1796805494005,
+      "tag": "0424_personal_agent_ceded_handles",
+      "breakpoints": true
+    },
+    {
+      "idx": 425,
+      "version": "7",
+      "when": 1796818800000,
+      "tag": "0425_personal_outbox_privacy",
+      "breakpoints": true
+    },
+    {
+      "idx": 426,
+      "version": "7",
+      "when": 1796827517098,
+      "tag": "0426_personal_account_diagnostics",
+      "breakpoints": true
+    },
+    {
+      "idx": 427,
+      "version": "7",
+      "when": 1796871666763,
+      "tag": "0427_redact_deleted_message_runs",
+      "breakpoints": true
+    },
+    {
+      "idx": 428,
+      "version": "7",
+      "when": 1796871667763,
+      "tag": "0428_record_run_message_provenance",
+      "breakpoints": true
+    },
+    {
+      "idx": 429,
+      "version": "7",
+      "when": 1796871668763,
+      "tag": "0429_cap_run_message_provenance",
+      "breakpoints": true
     }
   ]
 }

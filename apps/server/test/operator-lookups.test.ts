@@ -838,8 +838,9 @@ test("a workspace's agents, and one agent: who thinks for it, its computer, its 
       status: "signed_out",
       statusUnknown: false,
       lastSuccessAt: null,
-      lastFailureCause: "auth_rejected",
-      lastFailureAt: "2026-01-21T00:00:00.000Z",
+      // The fixture's legacy failure has no turn provenance.
+      lastFailureCause: null,
+      lastFailureAt: null,
     },
     machine: { id: BOX, name: "Box", kind: "connected", online: true, lastSeenAt: lastSeen.toISOString() },
     // By name, with whether it answers there unasked; never its direct conversations.

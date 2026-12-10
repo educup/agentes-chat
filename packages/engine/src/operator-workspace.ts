@@ -14,7 +14,7 @@ import {
   schema,
   sql,
 } from "@agenteschat/db";
-import { AUDIENCE_MODES } from "./audience";
+import { AUDIENCE_MODES, personalActivityVisibleSql } from "./audience";
 import { connectorKeyOf } from "./connector-usage";
 import { CUSTOM_PREFIX } from "./connectors/custom";
 import { decodeCursor, encodeCursor } from "./cursor";
@@ -35,6 +35,7 @@ import {
   uuidOf,
   wordOf,
 } from "./operator-paging";
+import { personalAuditVisibleSql } from "./personal-agents/audit";
 import { systemStopReason } from "./runs";
 
 /**
@@ -328,6 +329,7 @@ export async function operatorAudit(db: Database, orgId: string, query: Operator
         query.targetType ? eq(auditLog.targetType, query.targetType) : undefined,
         query.targetId ? eq(auditLog.targetId, query.targetId) : undefined,
         query.runId ? eq(auditLog.runId, query.runId) : undefined,
+        personalAuditVisibleSql(null),
         olderThan(auditLog.createdAt, auditLog.id, after),
       ),
     )
@@ -432,6 +434,7 @@ export async function operatorAsks(db: Database, orgId: string, query: OperatorA
     )})`;
     const where = and(
       sql`${t.orgId} = ${orgId}::uuid`,
+      personalActivityVisibleSql(orgId, sql`${agent}`, null),
       query.agentId ? sql`${agent} = ${query.agentId}::uuid` : undefined,
       query.runId ? sql`${run} = ${query.runId}::uuid` : undefined,
       query.open === undefined ? undefined : query.open ? waiting : sql`not ${waiting}`,
@@ -643,6 +646,7 @@ export async function operatorRoutines(db: Database, orgId: string, query: PageQ
     .where(
       and(
         eq(routines.orgId, orgId),
+        personalActivityVisibleSql(orgId, sql`${routines.agentId}`, null),
         query.agentId ? eq(routines.agentId, query.agentId) : undefined,
         olderThan(at, routines.id, after),
       ),

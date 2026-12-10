@@ -19,7 +19,7 @@ import "./widgets.css";
 export function widgetNoticeLine(t: TFunction, n: AppNotification, dir: Dir): string | null {
   const notice = widgetNoticeOf(n);
   if (!notice) return null;
-  const name = notice.agentId ? (dir.anyAgent(notice.agentId)?.name ?? t("channel.unknownAgent")) : "";
+  const name = notice.agentId ? (dir.agentName(notice.agentId) ?? t("channel.unknownAgent")) : "";
   if (notice.kind === "alert") return notice.text || null;
   if (notice.kind === "failed") return failureText(t, { code: notice.reason, detail: notice.detail }, name);
   return notice.audience === "roles"

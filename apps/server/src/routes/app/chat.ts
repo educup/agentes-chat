@@ -7,7 +7,9 @@ import {
   consultationConversation,
   consultationsIn,
   createChannel,
+  deleteMessage,
   handedConversation,
+  hiddenActiveRunsIn,
   idRef,
   joinChannel,
   listChannelMembers,
@@ -492,6 +494,7 @@ export function chatRoutes(deps: AppDeps) {
                 }),
               }),
             ),
+            hidden: z.number().int().openapi({ description: "Active personal runs whose details are private." }),
             consults: z
               .array(
                 z.object({
@@ -520,9 +523,11 @@ export function chatRoutes(deps: AppDeps) {
     async (c) => {
       const { orgId, channelId } = c.req.valid("param");
       await requireChannelAccess(db, c.get("user").id, orgId, channelId);
-      const [runs, consults] = await Promise.all([
-        activeRunsIn(db, orgId, channelId),
-        openConsultationsIn(db, orgId, channelId),
+      const viewerId = c.get("user").id;
+      const [runs, consults, hidden] = await Promise.all([
+        activeRunsIn(db, orgId, channelId, viewerId),
+        openConsultationsIn(db, orgId, channelId, new Date(), viewerId),
+        hiddenActiveRunsIn(db, orgId, channelId, viewerId),
       ]);
       return c.json(
         {
@@ -530,6 +535,7 @@ export function chatRoutes(deps: AppDeps) {
             ...r,
             status: r.status as "queued" | "running" | "waiting_approval" | "waiting_input",
           })),
+          hidden,
           consults: consults.map((q) => ({ ...q, since: q.since.toISOString() })),
         },
         200,
@@ -643,6 +649,13 @@ export function chatRoutes(deps: AppDeps) {
               "The page with this top-level message in its middle (404 when it is deleted or not in this channel).",
           }),
           limit: z.coerce.number().int().min(1).max(200).optional(),
+          deletedIds: z
+            .string()
+            .max(3700)
+            .transform((value) => value.split(","))
+            .pipe(z.array(z.uuid()).min(1).max(100))
+            .optional()
+            .openapi({ description: "Only deletion placeholders for these cached message IDs, across pages." }),
           include: z.string().optional().openapi({
             description:
               "`replies`: add reply count, last activity and the latest replies per thread. `cards`: add `cards`, what the messages' live blocks, votes and question cards show, so they draw whole at once.",
@@ -680,6 +693,8 @@ export function chatRoutes(deps: AppDeps) {
       const userId = c.get("user").id;
       const include = q.include?.split(",") ?? [];
       const messages = await listMessages(db, userId, orgId, channelId, {
+        includeDeleted: true,
+        deletedIds: q.deletedIds,
         threadId: q.threadId,
         before: q.before ? new Date(q.before) : undefined,
         after: q.after ? new Date(q.after) : undefined,
@@ -756,6 +771,7 @@ export function chatRoutes(deps: AppDeps) {
               .array(
                 z.object({
                   text: z.string().max(QUOTE_TEXT_CHARS * 2),
+                  line: z.number().int().nonnegative().optional(),
                   messageId: z.uuid().optional(),
                   artifactId: z.uuid().optional(),
                 }),
@@ -813,6 +829,24 @@ export function chatRoutes(deps: AppDeps) {
       // post → `message.created` published (the commit and the event happen inside postPersonMessage).
       c.header("server-timing", `created;dur=${(performance.now() - started).toFixed(1)}`);
       return c.json(message, 201);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "delete",
+      path: "/organizations/{orgId}/messages/{messageId}",
+      tags,
+      security,
+      summary: "Delete a message and its unshared attachments",
+      request: { params: OrgParams.extend({ messageId: z.uuid() }) },
+      responses: { 200: json(Message), ...errors },
+    }),
+    async (c) => {
+      const { orgId, messageId } = c.req.valid("param");
+      const message = await deleteMessage({ db, pubsub: adapters.pubsub }, c.get("user").id, orgId, messageId);
+      deps.wakeWorkers?.();
+      return c.json(message, 200);
     },
   );
 

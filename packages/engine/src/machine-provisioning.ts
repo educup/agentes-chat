@@ -9,7 +9,7 @@ import { type EmailLocale, emailCrew, emailLocale, emailsByLocale, modeStamp, qu
 import { ConflictError } from "./errors";
 import { publishOrgEvent } from "./events";
 import { DEVICE_CODE_TTL_MS, generateUserCode } from "./machine-device";
-import { cleanMachineName, type MachineRow, removeMachine, sha256Hex } from "./machines";
+import { cleanMachineName, type MachineRow, publishAgentComputer, removeMachine, sha256Hex } from "./machines";
 import { notifyComputerReady } from "./notification-producers";
 import { OrgCursor, orgCreatedAtMs } from "./operator";
 import { requirePermission, USER_LOCALES } from "./organizations";
@@ -544,15 +544,13 @@ async function queueReadyEmail(
 ) {
   const waited = readyAt.getTime() - (row.requestedAt ?? draft.org.createdAt).getTime();
   if (!row.emailWhenReady && waited <= READY_EMAIL_AFTER_MS) return;
-  const groups = emailsByLocale(
-    draft.owners.map((o) => ({ email: o.email, locale: emailLocale(o.locale) })),
-    `computer_ready:${machineId}:${readyAt.getTime()}`,
-  );
+  const groups = emailsByLocale(draft.owners, `computer_ready:${machineId}:${readyAt.getTime()}`);
   const mode = await modeStamp(tx, row.orgId);
   for (const group of groups) {
     await queueEmail(tx, {
       orgId: row.orgId,
       key: group.key,
+      legacyKey: group.legacyKey,
       to: group.to,
       template: {
         kind: "computer_ready",
@@ -615,14 +613,11 @@ export async function onManagedMachineHello(
   if (!done) return;
   for (const agentId of done.agentIds) {
     caches.agents.delete(`${orgId}:${agentId}`);
-    await publishOrgEvent(deps.pubsub, {
-      type: "org.broadcast",
-      orgId,
-      event: {
-        type: "agent.computer",
-        agentId,
-        target: { kind: "machine", machineId: machine.id, name: machine.name, online: true },
-      },
+    await publishAgentComputer(deps.db, deps.pubsub, orgId, agentId, {
+      kind: "machine",
+      machineId: machine.id,
+      name: machine.name,
+      online: true,
     });
   }
   const { readyEmail, ...rest } = deps;

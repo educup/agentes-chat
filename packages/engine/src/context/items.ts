@@ -15,8 +15,15 @@ import {
   sql,
 } from "@agenteschat/db";
 import { setsCredential } from "@agenteschat/ui/names";
-import { getAgent } from "../agents";
-import { agentIdsSeen, isPlaybook, ownsAgent, readsPlaybook, seesAgentDetails } from "../audience";
+import { getAgent, getAgentCached } from "../agents";
+import {
+  agentIdsSeen,
+  isPlaybook,
+  ownsAgent,
+  personalActivityVisibleSql,
+  readsPlaybook,
+  seesAgentDetails,
+} from "../audience";
 import { caches, rulesPresenceKey } from "../cache";
 import { isAgentOnlyDm, personAgentDmKey } from "../dms";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
@@ -25,7 +32,7 @@ import { can, getMembership, type Membership, requirePermission } from "../organ
 import { enqueue } from "../outbox";
 import { hasContact } from "../outside";
 import { isRightHandId, rightHandId } from "../right-hand";
-import { enqueueIndex, userVisibleChannels } from "../search";
+import { enqueueIndex, removeIndexedSources, userVisibleChannels } from "../search";
 import { type Plan, planConsolidation } from "./judgments";
 
 const { agentActions, agents, contextItems, messages } = schema;
@@ -124,12 +131,13 @@ export async function checkPermissionText(
   orgId: string,
   text: string,
   writer?: { db: Executor; userId: string | null | undefined; words?: string },
+  source?: Parameters<typeof triesToChangePermissions>[2],
 ) {
-  if (!judge || !text.trim()) return;
+  if (!text.trim()) return;
   const admin = writer?.userId ? can(await getMembership(writer.db, writer.userId, orgId), "administrator") : false;
   if (admin && writer?.words === undefined) return;
   const adminWords = admin ? writer?.words : undefined;
-  const changes = await triesToChangePermissions(judge, { orgId, text, adminWords }).catch(() => false);
+  const changes = await triesToChangePermissions(judge, { orgId, text, adminWords }, source).catch(() => false);
   if (changes) {
     throw new ValidationError(
       "Not saved: this reads as a change to what agents may do, and memory can't change permissions or approvals (an admin changes those on the agent's Access tab). Tell the person here, in one line, that it wasn't saved and why. If it is only a decision about the work, save it again worded as that decision.",
@@ -139,9 +147,13 @@ export async function checkPermissionText(
 }
 
 /** Like `checkPermissionText`, as a yes/no (jobs skip such text instead of failing). */
-export async function changesPermissions(judge: Judge | undefined, orgId: string, text: string) {
-  if (!judge || !text.trim()) return false;
-  return triesToChangePermissions(judge, { orgId, text }).catch(() => false);
+export async function changesPermissions(
+  judge: Judge | undefined,
+  orgId: string,
+  text: string,
+  source?: Parameters<typeof triesToChangePermissions>[2],
+) {
+  return triesToChangePermissions(judge, { orgId, text }, source).catch(() => false);
 }
 
 // ── Evidence ─────────────────────────────────────────────────────────────────
@@ -362,6 +374,7 @@ export interface NewContextItem {
 
 /** Inserts an item (content checked) and enqueues its indexing, in the caller's transaction. */
 export async function insertContextItem(tx: Executor, input: NewContextItem): Promise<ContextItem> {
+  await lockContextSources(tx, input);
   checkContent(`${input.title ?? ""}\n${input.content}`);
   const evidence = input.evidence ?? [];
   const [row] = await tx
@@ -409,6 +422,30 @@ export async function insertContextItem(tx: Executor, input: NewContextItem): Pr
   return row;
 }
 
+/** A reflection that raced a message deletion must rebuild its sources before it can save. */
+async function lockContextSources(tx: Executor, input: NewContextItem) {
+  if (input.sourceIds?.length) {
+    const sources = await tx
+      .select({ deletedAt: messages.deletedAt })
+      .from(messages)
+      .where(and(eq(messages.orgId, input.orgId), inArray(messages.id, input.sourceIds)))
+      .orderBy(messages.id)
+      .for("share");
+    if (sources.some((source) => source.deletedAt)) throw new NotFoundError("Message not found");
+  }
+  const runRefs = input.evidence?.filter((e) => e.type === "self" && UUID_REF.test(e.ref)).map((e) => e.ref);
+  if (runRefs?.length) {
+    const { agentRuns } = schema;
+    const runs = await tx
+      .select({ redacted: agentRuns.contextRedactedAt })
+      .from(agentRuns)
+      .where(and(eq(agentRuns.orgId, input.orgId), inArray(agentRuns.id, runRefs)))
+      .orderBy(agentRuns.id)
+      .for("share");
+    if (runs.some((run) => run.redacted)) throw new NotFoundError("Run not found");
+  }
+}
+
 /** The right hand's look at a new rule (`right-hand-rules.ts`), queued with it. */
 export const RULE_SPREAD_JOB = "right_hand.rule_spread";
 const RULE_SPREAD_DELAY_MS = 15 * 60_000;
@@ -447,6 +484,7 @@ export type ConsolidateResult = {
 export interface MemoryJudging {
   judge?: Judge;
   semantic?: boolean;
+  source?: Parameters<typeof triesToChangePermissions>[2];
   /**
    * Whether this write may supersede `old`. No: the new item is kept beside it, both `disputed` until a person
    * decides (the background learning job never silently replaces what a person wrote, ADR 0120).
@@ -475,22 +513,41 @@ export async function consolidateItem(
   judging: MemoryJudging = {},
 ): Promise<ConsolidateResult> {
   const { judge } = judging;
+  const source: MemoryJudging["source"] =
+    judging.source ?? (input.agentId ? { db, agentId: input.agentId } : undefined);
   if (!judging.personsRule)
-    await checkPermissionText(judge, input.orgId, `${input.title ?? ""}\n${input.content}`, {
-      db,
-      userId: judging.writtenBy?.userId,
-      words: judging.writtenBy?.words,
-    });
+    await checkPermissionText(
+      judge,
+      input.orgId,
+      `${input.title ?? ""}\n${input.content}`,
+      {
+        db,
+        userId: judging.writtenBy?.userId,
+        words: judging.writtenBy?.words,
+      },
+      source,
+    );
   // By meaning first (outside the transaction: the judge is a network call); words when it can't.
-  if (judge && judging.semantic) {
+  if (
+    judge &&
+    judging.semantic &&
+    !(
+      source &&
+      (source.confidential || (await getAgentCached(source.db, input.orgId, source.agentId))?.scope === "personal")
+    )
+  ) {
     const plan = await planConsolidation(db, judge, input);
     if (plan) {
-      const done = await db.transaction((tx) => applyPlan(tx, input, plan, judging.mayReplace));
+      const done = await db.transaction(async (tx) => {
+        await lockContextSources(tx, input);
+        return applyPlan(tx, input, plan, judging.mayReplace);
+      });
       if (done) return done;
     }
   }
   const subjectKey = normalizeSubject(input.subject ?? input.title ?? input.content.slice(0, 120));
   return db.transaction(async (tx) => {
+    await lockContextSources(tx, input);
     const existing = await tx
       .select()
       .from(contextItems)
@@ -674,6 +731,7 @@ export async function listContextItems(
   } = {},
 ) {
   const membership = await requirePermission(db, actorId, orgId, "read");
+  if (filter.agentId) await requireMemoryAgent(db, actorId, orgId, filter.agentId);
   const [visible, seen] = await Promise.all([
     memoryVisibleChannels(db, orgId, actorId),
     agentIdsSeen(db, actorId, orgId),
@@ -684,6 +742,7 @@ export async function listContextItems(
     .where(
       and(
         eq(contextItems.orgId, orgId),
+        personalActivityVisibleSql(orgId, sql`${contextItems.agentId}`, actorId),
         // An agent's memory is part of how it works: only for who sees its details.
         or(isNull(contextItems.agentId), inArray(contextItems.agentId, [...seen.details])),
         preferencesSeenBy(membership, actorId),
@@ -703,6 +762,13 @@ export async function listContextItems(
 export const itemVisibleIn = (item: Pick<ContextItem, "channelIds">, visible: readonly string[]) =>
   item.channelIds.every((c) => visible.includes(c));
 
+async function requireMemoryAgent(db: Database, actorId: string, orgId: string, agentId: string) {
+  const agent = await getAgent(db, orgId, agentId);
+  if (!agent || (agent.scope === "personal" && agent.ownerUserId !== actorId))
+    throw new NotFoundError("Agent not found");
+  return agent;
+}
+
 /**
  * Every version of an agent's items a person may see (archived and superseded
  * included), with the channels they read, for "What Ada knows": the same rule
@@ -717,7 +783,8 @@ export async function listAgentMemoryRows(
   options: { current?: boolean } = {},
 ) {
   const membership = await requirePermission(db, actorId, orgId, "read");
-  const [visible, agent] = await Promise.all([memoryVisibleChannels(db, orgId, actorId), getAgent(db, orgId, agentId)]);
+  const agent = await requireMemoryAgent(db, actorId, orgId, agentId);
+  const visible = await memoryVisibleChannels(db, orgId, actorId);
   const rows = await db
     .select()
     .from(contextItems)
@@ -750,6 +817,7 @@ export async function listOrgMemoryRows(db: Database, actorId: string, orgId: st
         eq(contextItems.orgId, orgId),
         eq(contextItems.status, "active"),
         isNull(contextItems.supersededBy),
+        personalActivityVisibleSql(orgId, sql`${contextItems.agentId}`, actorId),
         preferencesSeenBy(membership, actorId),
         arrayContained(contextItems.channelIds, visible),
       ),
@@ -772,13 +840,25 @@ export async function listOrgMemoryRows(db: Database, actorId: string, orgId: st
  * An owner who isn't an admin changes only items they can see (the edit answers
  * with the content); to them the others don't exist.
  */
-async function requireEdit(db: Database, actorId: string, item: ContextItem) {
+async function requireEdit(
+  db: Database,
+  actorId: string,
+  item: Pick<ContextItem, "orgId" | "agentId" | "channelIds" | "kind" | "createdByKind" | "createdById">,
+) {
   const membership = await requirePermission(db, actorId, item.orgId, "read");
+  const agent = item.agentId ? await getAgent(db, item.orgId, item.agentId) : null;
+  if (agent?.scope === "personal") {
+    if (
+      agent.ownerUserId !== actorId ||
+      (item.channelIds.length > 0 && !itemVisibleIn(item, await memoryVisibleChannels(db, item.orgId, actorId)))
+    )
+      throw new NotFoundError("Item not found");
+    return;
+  }
   if (can(membership, "review_memory")) return;
   // A rule people gave: its giver takes it back too.
   if (item.kind === "rule" && item.createdByKind === "person" && item.createdById === actorId) return;
   if (item.agentId) {
-    const agent = await getAgent(db, item.orgId, item.agentId);
     if (agent && ownsAgent(agent, actorId, membership.roleIds)) {
       if (item.channelIds?.length && !itemVisibleIn(item, await memoryVisibleChannels(db, item.orgId, actorId)))
         throw new NotFoundError("Item not found");
@@ -816,11 +896,17 @@ export const mayEditItem = (db: Database, actorId: string, item: ContextItem) =>
     () => false,
   );
 
-async function loadItem(db: Database, orgId: string, itemId: string) {
+async function loadItem(db: Database, orgId: string, itemId: string, actorId: string) {
   const [row] = await db
     .select()
     .from(contextItems)
-    .where(and(eq(contextItems.id, itemId), eq(contextItems.orgId, orgId)));
+    .where(
+      and(
+        eq(contextItems.id, itemId),
+        eq(contextItems.orgId, orgId),
+        personalActivityVisibleSql(orgId, sql`${contextItems.agentId}`, actorId),
+      ),
+    );
   if (!row) throw new NotFoundError("Item not found");
   return row;
 }
@@ -837,7 +923,7 @@ export async function editContextItem(
   input: { content?: string; title?: string; pinned?: boolean; archived?: boolean; confirmed?: boolean },
   judge?: Judge,
 ): Promise<ContextItem> {
-  const item = await loadItem(db, orgId, itemId);
+  const item = await loadItem(db, orgId, itemId, actorId);
   // Confirmar (ADR 0167): who may edit it, or the person who said it, for that alone.
   const onlyConfirms =
     input.confirmed === true &&
@@ -847,10 +933,16 @@ export async function editContextItem(
   if (!onlyConfirms || !(await saidBy(db, actorId, item))) await requireEdit(db, actorId, item);
   // A rule passes `requireEdit` only for its giver, the agent's owner or an admin: people who may give it anyway.
   if (input.content !== undefined && input.content !== item.content && item.kind !== "rule") {
-    await checkPermissionText(judge, orgId, `${input.title ?? item.title ?? ""}\n${input.content}`, {
-      db,
-      userId: actorId,
-    });
+    await checkPermissionText(
+      judge,
+      orgId,
+      `${input.title ?? item.title ?? ""}\n${input.content}`,
+      {
+        db,
+        userId: actorId,
+      },
+      item.agentId ? { db, agentId: item.agentId } : undefined,
+    );
   }
   let current = item;
   if (input.content !== undefined && input.content !== item.content) {
@@ -912,11 +1004,19 @@ export async function editContextItem(
 
 /** A person deletes an item for good (explicit; automatic jobs only archive or supersede). */
 export async function deleteContextItem(db: Database, actorId: string, orgId: string, itemId: string) {
-  const item = await loadItem(db, orgId, itemId);
+  const item = await loadItem(db, orgId, itemId, actorId);
   await requireEdit(db, actorId, item);
   await db.transaction(async (tx) => {
-    await tx.delete(contextItems).where(eq(contextItems.id, itemId));
-    await enqueueIndex(tx, { orgId, kind: "context_item", sourceId: itemId });
+    const gone = await tx
+      .delete(contextItems)
+      .where(and(eq(contextItems.orgId, orgId), eq(contextItems.id, itemId)))
+      .returning({ id: contextItems.id });
+    await removeIndexedSources(
+      tx,
+      orgId,
+      "context_item",
+      gone.map(({ id }) => id),
+    );
   });
 }
 
@@ -948,7 +1048,12 @@ export async function forgetRightHandLearned(db: Database, actorId: string, orgI
         ),
       )
       .returning({ id: contextItems.id });
-    for (const { id } of gone) await enqueueIndex(tx, { orgId, kind: "context_item", sourceId: id });
+    await removeIndexedSources(
+      tx,
+      orgId,
+      "context_item",
+      gone.map(({ id }) => id),
+    );
     return gone.length;
   });
 }
@@ -973,13 +1078,25 @@ export async function addContextItemByPerson(
   judge?: Judge,
 ) {
   if (input.viaApp && !input.agentId) throw new ValidationError("An app writes only an agent's own memory");
-  const fake = { orgId, agentId: input.agentId ?? null } as ContextItem;
-  await requireEdit(db, actorId, fake);
-  // Through an AI app the words are outside content, whoever connected it (ADR 0119).
-  await checkPermissionText(judge, orgId, `${input.title ?? ""}\n${input.content}`, {
-    db,
-    userId: input.viaApp ? null : actorId,
+  await requireEdit(db, actorId, {
+    orgId,
+    agentId: input.agentId ?? null,
+    channelIds: [],
+    kind: input.kind,
+    createdByKind: "person",
+    createdById: null,
   });
+  // Through an AI app the words are outside content, whoever connected it (ADR 0119).
+  await checkPermissionText(
+    judge,
+    orgId,
+    `${input.title ?? ""}\n${input.content}`,
+    {
+      db,
+      userId: input.viaApp ? null : actorId,
+    },
+    input.agentId ? { db, agentId: input.agentId } : undefined,
+  );
   if (input.agentId && !(await getAgent(db, orgId, input.agentId))) throw new NotFoundError("Agent not found");
   return db.transaction((tx) =>
     insertContextItem(tx, {
@@ -1048,7 +1165,7 @@ export async function listTeamMemories(db: Database, actorId: string, orgId: str
  */
 export async function makeTeamMemory(db: Database, actorId: string, orgId: string, itemId: string) {
   await requirePermission(db, actorId, orgId, "review_memory");
-  const item = await loadItem(db, orgId, itemId);
+  const item = await loadItem(db, orgId, itemId, actorId);
   if (!item.agentId || item.status !== "active" || !(TEAM_KINDS as readonly string[]).includes(item.kind))
     throw new ValidationError("Only an agent's current fact, decision, preference or rule can become the team's");
   return db.transaction(async (tx) => {
@@ -1080,6 +1197,7 @@ export async function makeTeamMemory(db: Database, actorId: string, orgId: strin
             isNull(contextItems.supersededBy),
             eq(contextItems.kind, item.kind),
             sql`${contextItems.agentId} is not null`,
+            personalActivityVisibleSql(orgId, sql`${contextItems.agentId}`, actorId),
           ),
         )
     ).filter(
@@ -1124,7 +1242,7 @@ export async function revertMemoryChange(
   itemId: string,
   now = new Date(),
 ) {
-  const item = await loadItem(db, orgId, itemId);
+  const item = await loadItem(db, orgId, itemId, actorId);
   const membership = await requirePermission(db, actorId, orgId, "read");
   const visible = await memoryVisibleChannels(db, orgId, actorId);
   const rightHands = item.agentId ? await isRightHandId(db, orgId, item.agentId) : false;

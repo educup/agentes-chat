@@ -114,12 +114,12 @@ export const DmPill = memo(function DmPill({
   // An agent's DM while it works: the pill's quiet line says what it does (its current step).
   const doing = useMemo(() => {
     if (!agentId || !says) return null;
-    const entry = workingEntries(runs, lineConsults, (id) => dir.agentById.get(id)?.name ?? "").find(
+    const entry = workingEntries(runs, lineConsults, (id) => dir.liveAgentName(id) ?? "").find(
       (e) => e.type === "agent" && e.id === agentId,
     );
     if (!entry) return null;
     return capitalize(activityVerb(t, entry.activity), i18n.language);
-  }, [agentId, says, runs, lineConsults, dir.agentById, t, i18n.language]);
+  }, [agentId, says, runs, lineConsults, dir.liveAgentName, t, i18n.language]);
   const line = useDmStatusLine(says ? { type: withType, id: withId } : null, doing, agentId ? roleLine : undefined);
   const isFar = useValueOf(far);
   const busy = Boolean(doing);

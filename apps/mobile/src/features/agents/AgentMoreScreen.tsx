@@ -1,15 +1,17 @@
 import { managesAgent } from "@agenteschat/client/lib/audience";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { can } from "@agenteschat/client/lib/permissions";
+import { isPersonalAgent } from "@agenteschat/client/lib/personal-agents";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/providers/org";
 import { EmptyState, GroupedList, GroupedRow } from "@/ui";
 import { Gap, SettingsPage } from "../settings/parts";
-import { useDirectory, useOwnsAgent } from "../shared/hooks";
+import { useDirectory, useMeId, useOwnsAgent } from "../shared/hooks";
 import { AlwaysApproved } from "./AgentProfileScreen";
 import { BrakesSection } from "./BrakesSection";
 import { openAgentDelete } from "./DeleteAgentScreen";
+import { personalProfileParts } from "./logic";
 import { MergeReposSection } from "./MergeReposSection";
 import { ReportsToSection } from "./ReportsToSection";
 
@@ -23,6 +25,7 @@ export function AgentMoreScreen({ agentId }: { agentId: string }) {
   const { t } = useTranslation();
   const dir = useDirectory();
   const owns = useOwnsAgent();
+  const meId = useMeId();
   const org = useOrg().org;
   const agent = dir.agentById.get(agentId);
   const name = agent?.name ?? "";
@@ -31,6 +34,8 @@ export function AgentMoreScreen({ agentId }: { agentId: string }) {
   // Who manages it (the server's `canManage`: "Editar qualquer agente" where it reaches).
   const admin = managesAgent(agent);
   const rightHand = isRightHand(agent);
+  // Its owner deletes a personal agent (admins do it from its profile, ADR 0283 §9).
+  const personalAgent = isPersonalAgent(agent);
   if (!agent)
     return (
       <SettingsPage title={t("agentPage.tabs.advanced")}>
@@ -39,16 +44,20 @@ export function AgentMoreScreen({ agentId }: { agentId: string }) {
     );
   return (
     <SettingsPage title={t("agentPage.tabs.advanced")}>
-      {!rightHand ? (
+      {/* A personal agent has no admin's brakes and reports to nobody but its owner (ADR 0283 §1, §2). */}
+      {!rightHand && !personalAgent ? (
         <>
           <BrakesSection agent={agent} />
           <ReportsToSection agentId={agentId} />
         </>
       ) : null}
-      <AlwaysApproved agentId={agentId} name={name} mayRemove={mine || can(org, "approve_actions")} />
+      {/* Someone else's personal agent: its approvals for good are its owner's (ADR 0283 §2). */}
+      {personalProfileParts(agent, meId).alwaysApproved ? (
+        <AlwaysApproved agentId={agentId} name={name} mayRemove={mine || can(org, "approve_actions")} />
+      ) : null}
       <MergeReposSection agentId={agentId} mayEdit={mine || admin} />
       {/* Deleting for good asks for its name on a screen of its own (ADR 0082). */}
-      {admin && !rightHand ? (
+      {(admin || (personalAgent && mine)) && !rightHand ? (
         <>
           <Gap />
           <GroupedList>

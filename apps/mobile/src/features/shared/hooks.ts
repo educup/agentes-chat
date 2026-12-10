@@ -15,11 +15,13 @@ import {
   useRoles,
 } from "@agenteschat/client";
 import { type AgentOwnerLike, ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
+import { agentDisplayName } from "@agenteschat/client/lib/audience";
 import { computerEdition } from "@agenteschat/client/lib/computer";
-import { formerById } from "@agenteschat/client/lib/directory";
+import { agentsByAnyHandle, cededHandles, formerById, type MentionFind } from "@agenteschat/client/lib/directory";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { clockHour } from "@agenteschat/client/lib/format";
 import { namesComputers } from "@agenteschat/client/lib/machines";
+import { ownPersonalAgents } from "@agenteschat/client/lib/personal-agents";
 import { NavigationContext } from "expo-router/react-navigation";
 import type { TFunction } from "i18next";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
@@ -71,9 +73,22 @@ export interface Directory {
   memberById: Map<string, Member>;
   /** People by lower-cased @handle. */
   memberByHandle: Map<string, Member>;
+  /** What resolves a message's @s (`mentionAt`): the one input of its chip, its row, its fold and unread. */
+  mentionFind: MentionFind<Agent, Member>;
   loading: boolean;
-  /** A person's or an agent's name ("" when unknown). */
+  /**
+   * A person's or an agent's name ("" when unknown); someone else's personal agent with its owner, "Dot (de Ana)"
+   * (ADR 0283 §7).
+   */
   nameOf: (who: { type: string; id: string | null } | null | undefined) => string;
+  /** An agent's name as it shows to the reader (`agentDisplayName`): "Dot (de Ana)" for someone else's personal one. */
+  agentLabel: (a: Partial<Pick<Agent, "scope" | "ownerUserId" | "ownerName">> & { name: string }) => string;
+  /** The reader's own personal agents (ADR 0283): the picker's and the chats' "Seus agentes". */
+  ownAgents: Agent[];
+  /** An agent's name by id as `agentLabel` shows it (a former one's too); undefined for none known. */
+  agentName: (id: string) => string | undefined;
+  /** The same for an agent still in the team (`agentById`): undefined for an archived or deleted one. */
+  liveAgentName: (id: string) => string | undefined;
 }
 
 /** Stands for a list not loaded yet, as a key of `directories` and as the empty list itself. */
@@ -81,13 +96,13 @@ const NO_AGENTS: Agent[] = [];
 const NO_FORMER: FormerAgent[] = [];
 const NO_MEMBERS: Member[] = [];
 
-type DirectoryMaps = Omit<Directory, "loading">;
+type DirectoryMaps = Omit<Directory, "loading" | "agentLabel" | "ownAgents" | "agentName" | "liveAgentName">;
 
-/** One set of lists' directory: its maps, and the object handed out while they load and once they have. */
+/** One set of lists' directory: its maps, and the object handed out by who reads it, in which language, loading or not. */
 interface KeptDirectory {
   maps?: DirectoryMaps;
-  loading?: Directory;
-  loaded?: Directory;
+  /** By `readerKey`: personal agents' labels depend on the reader and their language (ADR 0283 §7). */
+  made?: Map<string, Directory>;
 }
 
 /**
@@ -105,12 +120,21 @@ function directoryMaps(all: Agent[], former: FormerAgent[], members: Member[]): 
   const anyAgent = (id: string) => agentById.get(id) ?? gone.get(id);
   const memberById = new Map(members.map((m) => [m.userId, m]));
   const memberByHandle = new Map(members.filter((m) => m.handle).map((m) => [m.handle.toLowerCase(), m]));
+  // Every agent by every handle it had, unlisted ones too (the shared namespace's), once per directory.
+  const byHandle = agentsByAnyHandle(all);
   return {
     agents,
     agentById,
     anyAgent,
     memberById,
     memberByHandle,
+    mentionFind: {
+      live: (id) => agentById.get(id),
+      any: anyAgent,
+      shared: (h) => byHandle.get(h),
+      person: (h) => memberByHandle.get(h),
+      ceded: cededHandles([...all, ...gone.values()]),
+    },
     nameOf: (who) => {
       if (!who?.id) return "";
       return who.type === "agent" ? (anyAgent(who.id)?.name ?? "") : (memberById.get(who.id)?.name ?? "");
@@ -118,7 +142,13 @@ function directoryMaps(all: Agent[], former: FormerAgent[], members: Member[]): 
   };
 }
 
-function directoryOf(agents: Agent[], former: FormerAgent[], members: Member[], loading: boolean): Directory {
+function directoryOf(
+  agents: Agent[],
+  former: FormerAgent[],
+  members: Member[],
+  loading: boolean,
+  reader: DirectoryReader,
+): Directory {
   let byFormer = directories.get(agents);
   if (!byFormer) {
     byFormer = new WeakMap();
@@ -136,10 +166,43 @@ function directoryOf(agents: Agent[], former: FormerAgent[], members: Member[], 
   }
   const maps = kept.maps ?? directoryMaps(agents, former, members);
   kept.maps = maps;
-  const made = (loading ? kept.loading : kept.loaded) ?? { ...maps, loading };
-  if (loading) kept.loading = made;
-  else kept.loaded = made;
+  const key = `${loading ? 1 : 0}|${reader.meId ?? ""}|${reader.language}`;
+  kept.made ??= new Map();
+  const found = kept.made.get(key);
+  if (found) return found;
+  const agentLabel: Directory["agentLabel"] = (a) => {
+    const ownerUserId = a.ownerUserId ?? null;
+    const ownerName = a.ownerName ?? (ownerUserId ? maps.memberById.get(ownerUserId)?.name : null) ?? null;
+    return agentDisplayName(reader.t, { name: a.name, scope: a.scope, ownerUserId, ownerName }, reader.meId);
+  };
+  const made: Directory = {
+    ...maps,
+    loading,
+    agentLabel,
+    ownAgents: ownPersonalAgents(agents, reader.meId),
+    agentName: (id) => {
+      const a = maps.anyAgent(id);
+      return a ? agentLabel(a) : undefined;
+    },
+    liveAgentName: (id) => {
+      const a = maps.agentById.get(id);
+      return a ? agentLabel(a) : undefined;
+    },
+    nameOf: (who) => {
+      if (who?.type !== "agent" || !who.id) return maps.nameOf(who);
+      const a = maps.anyAgent(who.id);
+      return a ? agentLabel(a) : "";
+    },
+  };
+  kept.made.set(key, made);
   return made;
+}
+
+/** Who reads a directory: personal agents' labels are theirs and in their language. */
+interface DirectoryReader {
+  meId: string | null;
+  language: string;
+  t: TFunction;
 }
 
 /** Agents and people of the organization, by id: one object for every caller while the lists stay the same. */
@@ -148,11 +211,14 @@ export function useDirectory(): Directory {
   const agents = useAllAgents(orgId);
   const former = useFormerAgents(orgId);
   const members = useMembers(orgId);
+  const meId = useMeId();
+  const { t, i18n } = useTranslation();
   return directoryOf(
     agents.data ?? NO_AGENTS,
     former.data ?? NO_FORMER,
     members.data ?? NO_MEMBERS,
     agents.isLoading || members.isLoading,
+    { meId, language: i18n.language, t },
   );
 }
 

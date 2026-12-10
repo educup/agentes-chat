@@ -39,7 +39,7 @@ export const QueueWaitRow = memo(function QueueWaitRow({
   const meId = useRowMeId();
   const openQueue = useOpenQueue();
   const { machineId, queue } = useAgentsQueue([agentId]);
-  const name = (id: string) => dir.anyAgent(id)?.name;
+  const name = (id: string) => dir.agentName(id);
   const w = waitingFor(queue, runId ? { runOf: { [agentId]: runId } } : undefined, agentId, channelId);
   const first = w?.people && w.purpose.kind === "person" && w.purpose.userId === meId;
   const c = useColors();
@@ -105,7 +105,7 @@ export function FanStrip({ message: m, receipt }: { message: Message; receipt: M
           <Chip
             key={a.agentId}
             leading={<AgentFace agentId={a.agentId} size={14} live={false} framed={false} />}
-            label={dir.anyAgent(a.agentId)?.name ?? t("channel.unknownAgent")}
+            label={dir.agentName(a.agentId) ?? t("channel.unknownAgent")}
             trailing={`· ${fanChipText(t, i18n.language, a)}`}
           />
         ))}

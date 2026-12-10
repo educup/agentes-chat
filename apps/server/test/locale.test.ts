@@ -50,7 +50,7 @@ test("the person's own area: PUT /me/work-area takes an id of the list or skippe
   expect((await browser(t)("/api/app/me/work-area", { method: "PUT", json: { area: "dev" } })).status).toBe(401);
 });
 
-test("a browser that says no language of ours gets English", async () => {
+test("a browser that says no language of ours gets the default language", async () => {
   t = await createTestServer();
   const bia = browser(t);
   const res = await bia("/api/auth/sign-up/email", {
@@ -60,5 +60,5 @@ test("a browser that says no language of ours gets English", async () => {
   expect(res.status).toBe(200);
   await t.drain();
   expect(t.email.sent.at(-1)?.subject).toBe("Confirm your email for EducUp Chat");
-  expect(((await (await bia("/api/app/me")).json()) as { user: { locale: string | null } }).user.locale).toBeNull();
+  expect(((await (await bia("/api/app/me")).json()) as { user: { locale: string | null } }).user.locale).toBe("en");
 });

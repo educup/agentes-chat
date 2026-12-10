@@ -112,7 +112,7 @@ function ChangeBubble({ rows }: { rows: Proposal[] }) {
   const decide = useDecideProposals(org.id);
   const undo = useDecideProposals(org.id);
   const [open, setOpen] = useState(false);
-  const agentName = (id: string) => dir.anyAgent(id)?.name ?? t("channel.unknownAgent");
+  const agentName = (id: string) => dir.agentName(id) ?? t("channel.unknownAgent");
   const states = rows.map(changeState);
   const asking = states.every((s) => s === "ask");
   const made = states.every((s) => s === "made" || s === "undone");

@@ -1,10 +1,10 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { and, asc, type Database, desc, eq, gte, inArray, isNull, lt, schema, sql } from "@agenteschat/db";
-import { MODEL_TIERS, type ModelTier, nanoUsdToUsd } from "@agenteschat/providers";
+import { MODEL_TIERS, type ModelTier, nanoUsdToUsd, parseCustomModel } from "@agenteschat/providers";
 import { othersPersonalTools } from "./agent-audit";
 import { getAgent } from "./agents";
 import { decidableBySql } from "./approvals";
-import { listsAgentSql, managesAgent, ownsAgent } from "./audience";
+import { listsAgentSql, managesAgent, ownsAgent, personalActivityVisibleSql, seesAgentActivity } from "./audience";
 import { recordAudit } from "./audit";
 import type { AutoModels } from "./auto-model";
 import { resolveDefaultBudgetPaused } from "./budget-paused-rows";
@@ -35,17 +35,23 @@ import {
   mediaSettingsFrom,
 } from "./media";
 import { can, lockOrgMembers, requireActiveMembership, requirePermission } from "./organizations";
+import { PLAN_WAIT_BODY, publicPercent } from "./personal-agents/plan-quotas";
 import { isRightHand, rightHandPermanent } from "./right-hand";
+import { checkedEndpointModel } from "./router";
 import type { AccountSwitch } from "./spill";
 import { type ApprovalsLevel, DEFAULT_APPROVALS_LEVEL } from "./tools/run-policy";
 import {
   agentBudgetState,
   agentBudgetsThisMonth,
+  billingMonth,
   budgetPercent,
   DEFAULT_AGENT_BUDGET_NANO_USD,
   effectiveAgentBudget,
   monthStartUtc,
+  orgBilledInMonth,
+  orgBillingTotals,
   orgDefaultAgentBudget,
+  withPublicBillingRange,
   workspaceBudgetPercent,
 } from "./usage";
 import { resumeBudgetWaits } from "./usage-pause";
@@ -185,7 +191,13 @@ export async function updateOrgSettings(
     const info = await modelInfoFor(db, model, orgId);
     if (!info) throw new ValidationError(`Unknown model ${model}`);
     // Routing and summaries answer through a JSON schema.
-    if (info.structuredOutput === false) throw new ValidationError(`${model} can't follow a JSON schema`);
+    if (parseCustomModel(model)) {
+      if (!(await checkedEndpointModel(db, orgId, model)))
+        throw new ValidationError(
+          "Allow this endpoint to run workspace background tasks and test the model first",
+          "endpoint.system_model",
+        );
+    } else if (info.structuredOutput === false) throw new ValidationError(`${model} can't follow a JSON schema`);
   }
   for (const [provider, tiers] of Object.entries(input.autoModels ?? {})) {
     for (const [tier, model] of Object.entries(tiers ?? {})) {
@@ -391,24 +403,31 @@ export async function agentDetail(db: Database, actorId: string, orgId: string, 
   await requirePermission(db, actorId, orgId, "read");
   const agent = await getAgent(db, orgId, agentId);
   if (!agent) throw new NotFoundError("Agent not found");
+  const seesActivity = seesAgentActivity(agent, actorId);
   const since = monthStartUtc(now);
-  const [usage] = await db
-    .select({
-      tokens: sql<string>`coalesce(sum(${usageRecords.inputTokens} + ${usageRecords.outputTokens} + ${usageRecords.cacheReadTokens} + ${usageRecords.cacheWriteTokens}), 0)`,
-    })
-    .from(usageRecords)
-    .where(and(eq(usageRecords.orgId, orgId), eq(usageRecords.agentId, agentId), gte(usageRecords.createdAt, since)));
+  const [usage] = seesActivity
+    ? await db
+        .select({
+          tokens: sql<string>`coalesce(sum(${usageRecords.inputTokens} + ${usageRecords.outputTokens} + ${usageRecords.cacheReadTokens} + ${usageRecords.cacheWriteTokens}), 0)`,
+        })
+        .from(usageRecords)
+        .where(
+          and(eq(usageRecords.orgId, orgId), eq(usageRecords.agentId, agentId), gte(usageRecords.createdAt, since)),
+        )
+    : [];
   // Runs and failures per day of the month (UTC, like the month itself): the Atividade tab draws them.
-  const byDay = await db
-    .select({
-      day: sql<number>`extract(day from ${agentRuns.createdAt} at time zone 'UTC')::int`,
-      runs: sql<number>`count(*)::int`,
-      failed: sql<number>`(count(*) filter (where ${agentRuns.status} = 'failed'))::int`,
-    })
-    .from(agentRuns)
-    .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.agentId, agentId), gte(agentRuns.createdAt, since)))
-    .groupBy(sql`1`)
-    .orderBy(sql`1`);
+  const byDay = seesActivity
+    ? await db
+        .select({
+          day: sql<number>`extract(day from ${agentRuns.createdAt} at time zone 'UTC')::int`,
+          runs: sql<number>`count(*)::int`,
+          failed: sql<number>`(count(*) filter (where ${agentRuns.status} = 'failed'))::int`,
+        })
+        .from(agentRuns)
+        .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.agentId, agentId), gte(agentRuns.createdAt, since)))
+        .groupBy(sql`1`)
+        .orderBy(sql`1`)
+    : [];
   const [last] = await db
     .select({ at: sql<Date | null>`max(${agentRuns.createdAt})` })
     .from(agentRuns)
@@ -429,15 +448,20 @@ export async function agentDetail(db: Database, actorId: string, orgId: string, 
       ),
     )
     .limit(1);
-  const [pending] = await db
-    .select({ n: sql<number>`count(*)::int` })
-    .from(approvals)
-    .where(and(eq(approvals.agentId, agentId), eq(approvals.status, "pending")));
+  const [pending] = seesActivity
+    ? await db
+        .select({ n: sql<number>`count(*)::int` })
+        .from(approvals)
+        .where(and(eq(approvals.agentId, agentId), eq(approvals.status, "pending")))
+    : [];
   const channelsOf = await listAgentChannels(db, actorId, orgId, agentId);
   // What its budget paid (its own calls and pictures): the gateway's counter, as `agentBudgetsThisMonth` reads it.
-  const budget = await agentBudgetState(db, orgId, agentId, now);
+  const budget = seesActivity
+    ? await agentBudgetState(db, orgId, agentId, now)
+    : { spentNanoUsd: 0, reservedNanoUsd: 0 };
   const budgetNanoUsd = await effectiveAgentBudget(db, agent);
   const spentNanoUsd = budget.spentNanoUsd;
+  const lastRunAt = last?.at ? new Date(last.at).toISOString() : null;
   return {
     agent,
     month: {
@@ -455,8 +479,8 @@ export async function agentDetail(db: Database, actorId: string, orgId: string, 
     },
     pendingApprovals: pending?.n ?? 0,
     channels: channelsOf,
-    /** When its last run started, any month. */
-    lastRunAt: last?.at ? new Date(last.at) : null,
+    /** The UTC day for another person's personal agent, and the timestamp where activity is visible. */
+    lastActivityAt: seesActivity ? lastRunAt : (lastRunAt?.slice(0, 10) ?? null),
     createdByUserId: made?.userId ?? null,
   };
 }
@@ -508,6 +532,7 @@ export async function setAgentChannels(
   const membership = await requireActiveMembership(db, actorId, orgId);
   const agent = await getAgent(db, orgId, agentId);
   if (!agent || agent.archivedAt) throw new NotFoundError("Agent not found");
+  if (agent.scope === "personal" && input.length > 0) throw new NotFoundError("Agent not found");
   const admin = managesAgent(agent, actorId, membership);
   if (!admin && !ownsAgent(agent, actorId, membership.roleIds)) {
     throw new ForbiddenError("Only an admin or the agent's owner can change where it works");
@@ -719,6 +744,7 @@ export async function updateChannel(
               eq(channelMembers.orgId, orgId),
               eq(channelMembers.channelId, channelId),
               eq(channelMembers.agentId, input.leadAgentId),
+              eq(agents.scope, "workspace"),
               isNull(agents.archivedAt),
             ),
           )
@@ -853,6 +879,9 @@ export async function listRuns(
     .where(
       and(
         eq(agentRuns.orgId, orgId),
+        sql`not exists (select 1 from ${agents} pa where pa.org_id = ${agentRuns.orgId}
+          and pa.id = ${agentRuns.agentId} and pa.scope = 'personal'
+          and pa.owner_user_id is distinct from ${actorId})`,
         options.agentId ? eq(agentRuns.agentId, options.agentId) : undefined,
         options.runId ? eq(agentRuns.id, options.runId) : undefined,
         options.status ? sql`${agentRuns.status}::text = ${options.status}` : undefined,
@@ -936,9 +965,15 @@ export async function getRun(db: Database, actorId: string, orgId: string, runId
     .from(agentRuns)
     .where(and(eq(agentRuns.id, runId), eq(agentRuns.orgId, orgId)));
   if (!run) throw new NotFoundError("Run not found");
+  const [agent] = await db
+    .select({ scope: agents.scope, owner: agents.ownerUserId })
+    .from(agents)
+    .where(and(eq(agents.id, run.agentId), eq(agents.orgId, orgId)));
+  if (agent?.scope === "personal" && agent.owner !== actorId) throw new NotFoundError("Run not found");
   await requireUsageAccess(db, actorId, orgId, run.agentId);
   const [summary] = await listRuns(db, actorId, orgId, { agentId: run.agentId, runId });
-  if (!summary || summary.private) return { run: summary, steps: [] };
+  if (!summary) throw new NotFoundError("Run not found");
+  if (summary.private) return { run: summary, steps: [] };
   const steps = await db
     .select({
       seq: agentRunSteps.seq,
@@ -958,25 +993,36 @@ export async function getRun(db: Database, actorId: string, orgId: string, runId
         : [],
     ),
   );
-  if (hidden.size === 0 && running.size === 0) return { run: summary, steps };
   return {
     run: summary,
-    steps: steps.map((s) =>
-      (s.kind === "tool_call" || s.kind === "tool_result") &&
-      (hidden.has(String(s.data.name)) || running.has(String(s.data.toolUseId)))
-        ? { ...s, data: { toolUseId: s.data.toolUseId, name: s.data.name, isError: s.data.isError } }
-        : s,
+    steps: await Promise.all(
+      steps.map(async (s) => {
+        if (
+          (s.kind === "tool_call" || s.kind === "tool_result") &&
+          (hidden.has(String(s.data.name)) || running.has(String(s.data.toolUseId)))
+        )
+          return { ...s, data: { toolUseId: s.data.toolUseId, name: s.data.name, isError: s.data.isError } };
+        const pause = s.data.pause as { source?: string; used?: number; percentKey?: string } | undefined;
+        if (s.data.reason !== "usage_wait" || pause?.source !== "plan") return s;
+        const used = await publicPercent(db, orgId, { source: "plan", used: pause.used, percentKey: pause.percentKey });
+        return used === null ? { ...s, data: { ...s.data, message: PLAN_WAIT_BODY, pause: { source: "plan" } } } : s;
+      }),
     ),
   };
 }
 
 /**
- * Usage of the organization since `since` (default: this month): totals by
- * kind (agent, router, embedding, summary, image) and per agent with budgets.
+ * Exact organization billing, with breakdowns of workspace agents' activity.
  */
 export async function usageReport(db: Database, actorId: string, orgId: string, options: { since?: Date } = {}) {
   await requirePermission(db, actorId, orgId, "view_usage");
-  const since = options.since ?? monthStartUtc(new Date());
+  const month = { ...billingMonth(new Date()), ...(options.since ? { since: options.since } : {}) };
+  return withPublicBillingRange(db, orgId, month, (tx, range) => usageReportInRange(tx, orgId, range));
+}
+
+async function usageReportInRange(db: Database, orgId: string, month: ReturnType<typeof billingMonth>) {
+  const { since, until } = month;
+  const billing = await orgBillingTotals(db, orgId, month);
   const byKind = await db
     .select({
       kind: usageRecords.kind,
@@ -987,14 +1033,20 @@ export async function usageReport(db: Database, actorId: string, orgId: string, 
       partial: sql<number>`count(*) filter (where ${usageRecords.partial})::int`,
     })
     .from(usageRecords)
-    .where(and(eq(usageRecords.orgId, orgId), gte(usageRecords.createdAt, since), eq(usageRecords.billedTo, "org")))
+    .where(and(orgBilledInMonth(orgId, month), personalActivityVisibleSql(orgId, sql`${usageRecords.agentId}`, null)))
     .groupBy(usageRecords.kind);
   // Calls the server's own keys pay for (Jev) are reported apart, never in the org's total.
   const [platform] = await db
     .select({ calls: sql<number>`count(*)::int`, cost: sql<string>`coalesce(sum(${usageRecords.costNanoUsd}), 0)` })
     .from(usageRecords)
     .where(
-      and(eq(usageRecords.orgId, orgId), gte(usageRecords.createdAt, since), eq(usageRecords.billedTo, "platform")),
+      and(
+        eq(usageRecords.orgId, orgId),
+        gte(usageRecords.createdAt, since),
+        lt(usageRecords.createdAt, until),
+        eq(usageRecords.billedTo, "platform"),
+        personalActivityVisibleSql(orgId, sql`${usageRecords.agentId}`, null),
+      ),
     );
   const perAgent = await db
     .select({
@@ -1008,14 +1060,11 @@ export async function usageReport(db: Database, actorId: string, orgId: string, 
       cost: sql<string>`coalesce(sum(${usageRecords.costNanoUsd}), 0)`,
     })
     .from(agents)
-    .leftJoin(
-      usageRecords,
-      and(eq(usageRecords.agentId, agents.id), gte(usageRecords.createdAt, since), eq(usageRecords.orgId, orgId)),
-    )
-    .where(and(eq(agents.orgId, orgId), isNull(agents.archivedAt)))
+    .leftJoin(usageRecords, and(eq(usageRecords.agentId, agents.id), orgBilledInMonth(orgId, month)))
+    .where(and(eq(agents.orgId, orgId), isNull(agents.archivedAt), eq(agents.scope, "workspace")))
     .groupBy(agents.id, agents.handle, agents.name, agents.monthlyBudgetNanoUsd)
     .orderBy(asc(agents.handle));
-  const budgets = await agentBudgetsThisMonth(db, orgId);
+  const budgets = perAgent.length ? await agentBudgetsThisMonth(db, orgId, since) : new Map();
   const kinds = byKind.map((k) => ({
     kind: k.kind,
     calls: k.calls,
@@ -1027,7 +1076,9 @@ export async function usageReport(db: Database, actorId: string, orgId: string, 
   return {
     since,
     defaultAgentBudgetNanoUsd: await orgDefaultAgentBudget(db, orgId),
-    totalNanoUsd: kinds.reduce((n, k) => n + k.costNanoUsd, 0),
+    totalNanoUsd: billing.total,
+    inputTokens: billing.inputTokens,
+    outputTokens: billing.outputTokens,
     byKind: kinds,
     platformBilled: { calls: platform?.calls ?? 0, costNanoUsd: Number(platform?.cost ?? 0) },
     agents: perAgent.map((a) => {

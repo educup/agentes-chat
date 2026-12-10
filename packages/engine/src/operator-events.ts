@@ -4,6 +4,12 @@ import { z } from "zod";
 import { decodeCursor, encodeCursor } from "./cursor";
 import { ValidationError } from "./errors";
 import type { WakeWhy } from "./machine-wake";
+import {
+  type AccountTurnOrigin,
+  operatorEventVisibleSql,
+  personalSourceVisibleSql,
+  workspaceAccountTurn,
+} from "./personal-agents/operator";
 import { productEvent, productEventsOn } from "./product-events";
 
 /**
@@ -58,6 +64,8 @@ export interface OperatorEvent {
   /** The person the event is about or who acted. */
   userId?: string | null;
   data?: Record<string, unknown> | SQL;
+  /** Resource IDs for payloads built by SQL instead of supplied as a record. */
+  origin?: Record<string, string>;
 }
 
 /** Days an event is kept: the operator's services copy what they need well before. */
@@ -74,7 +82,22 @@ const insertEvents = (db: Executor, events: OperatorEvent[]) =>
 
 /** Appends events while they are on, in the caller's transaction when given one (so they commit with it). */
 export async function recordOperatorEvent(db: Executor, ...events: OperatorEvent[]) {
-  if (enabled && events.length > 0) await insertEvents(db, events);
+  if (!enabled) return;
+  const visible: OperatorEvent[] = [];
+  for (const event of events) {
+    const source = event.origin ?? (event.data && !("getSQL" in event.data) ? event.data : undefined);
+    if (event.orgId && source && Object.keys(source).some((key) => key.endsWith("Id"))) {
+      const org = sql`${event.orgId}::uuid`;
+      const [row] = rowsOf<{ visible: boolean }>(
+        await db.execute(
+          sql`select ${personalSourceVisibleSql(org, sql`${JSON.stringify(source)}::jsonb`, null)} as visible`,
+        ),
+      );
+      if (!row?.visible) continue;
+    }
+    visible.push(event);
+  }
+  if (visible.length) await insertEvents(db, visible);
 }
 
 /**
@@ -166,6 +189,7 @@ export async function recordRunFinished(
   await recordOperatorEvent(db, {
     type: "run.finished",
     orgId: run.orgId,
+    origin: { runId: run.id, agentId: run.agentId },
     data: sql`jsonb_build_object('runId', ${run.id}::text, 'agentId', ${run.agentId}::text,
       'brain', ${run.brain}::text, 'status', ${run.status}::text, 'toolCalls', ${toolCalls})${failed}`,
   });
@@ -191,10 +215,11 @@ export async function recordAccountFailure(
     cause: string;
     code: string;
     httpStatus?: number;
+    origin: AccountTurnOrigin;
   },
   now = Date.now(),
 ) {
-  if (!enabled) return;
+  if (!enabled || !(await workspaceAccountTurn(db, failure.orgId, failure.origin))) return;
   const key = `${failure.accountId}:${failure.cause}`;
   const last = accountFailureAt.get(key);
   if (last !== undefined && now - last < ACCOUNT_FAILURE_EVERY_MS) return;
@@ -204,12 +229,13 @@ export async function recordAccountFailure(
     .select({ runnerVersion: schema.machines.runnerVersion, protocol: schema.machines.protocol })
     .from(schema.machines)
     .where(eq(schema.machines.id, failure.machineId));
-  const { orgId, httpStatus, ...data } = failure;
+  const { orgId, httpStatus, origin, ...data } = failure;
   await recordOperatorEvent(db, {
     type: "account.failure",
     orgId,
     data: {
       ...data,
+      ...origin,
       ...(httpStatus ? { httpStatus } : {}),
       ...(machine?.runnerVersion ? { runnerVersion: machine.runnerVersion } : {}),
       ...(machine ? { protocol: machine.protocol } : {}),
@@ -231,7 +257,7 @@ const wakeWantedAt = new Map<string, number>();
  */
 export async function recordWakeWanted(
   db: Executor,
-  wake: { orgId: string; machineId: string; why: WakeWhy },
+  wake: { orgId: string; machineId: string; why: WakeWhy; workspaceWake: boolean },
   now = Date.now(),
 ) {
   if (!enabled) return;
@@ -241,8 +267,12 @@ export async function recordWakeWanted(
   if (last !== undefined && now - last < WAKE_WANTED_EVERY_MS) return;
   if (wakeWantedAt.size >= 10_000) wakeWantedAt.clear();
   wakeWantedAt.set(key, now);
-  const { orgId, ...data } = wake;
-  await recordOperatorEvent(db, { type: "machine.wake_wanted", orgId, data });
+  const { orgId, workspaceWake, ...data } = wake;
+  await recordOperatorEvent(db, {
+    type: "machine.wake_wanted",
+    orgId,
+    data: { ...data, ...(workspaceWake ? { workspaceWake } : {}) },
+  });
 }
 
 /**
@@ -300,6 +330,7 @@ export async function listOperatorEvents(db: Database, query: { after?: string; 
     .where(
       and(
         sql`${operatorEvents.xactId} < pg_snapshot_xmin(pg_current_snapshot())`,
+        operatorEventVisibleSql(),
         after
           ? sql`(${operatorEvents.xactId}, ${operatorEvents.id}) > (${after[0]}::xid8, ${after[1]}::uuid)`
           : undefined,
@@ -317,7 +348,11 @@ export async function listOperatorEvents(db: Database, query: { after?: string; 
     );
   }
   return {
-    events: rows.map(({ xactId: _, ...event }) => event),
+    events: rows.map(({ xactId: _, ...event }) => {
+      if (event.type !== "machine.wake_wanted" && event.type !== "machine.wake_overdue") return event;
+      const { workspaceWake: _workspaceWake, ...data } = event.data;
+      return { ...event, data };
+    }),
     // An empty page keeps the caller's place.
     next: last ? encodeCursor([last.xactId, last.id]) : (query.after ?? null),
   };

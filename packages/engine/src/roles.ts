@@ -279,7 +279,7 @@ async function agentsChanged(pubsub: PubSub | undefined, orgId: string, agentIds
   if (agentIds.length === 0) return;
   for (const id of new Set(agentIds)) caches.agents.delete(`${orgId}:${id}`);
   caches.agents.delete(`${orgId}:team`);
-  await publishAgentsChanged(pubsub, orgId);
+  await publishAgentsChanged(pubsub, orgId, "workspace");
 }
 
 /**

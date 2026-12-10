@@ -19,7 +19,12 @@ import { currentHandles } from "./agents";
 import { ACCOUNT_OPENED_JOB } from "./ai-accounts/serves";
 import { aiConnectIntent, type ConnectIntent } from "./ai-intent";
 import { orgHasAi } from "./ai-status";
-import { type ArtifactDeps, announceFileConversation } from "./artifacts";
+import {
+  ARTIFACT_BLOB_CLEANUP_JOB,
+  type ArtifactDeps,
+  announceFileConversation,
+  cleanUnreferencedArtifactBlob,
+} from "./artifacts";
 import { PLAN_OPENED_JOB } from "./audience";
 import { routinePostRun, runAuthorityById } from "./authority";
 import { AUTONOMY_REPORT_JOB, queueAutonomyEmail } from "./autonomy-report";
@@ -113,6 +118,7 @@ import {
 import { WAKE_OVERDUE_JOB, wakeOverdue } from "./machine-wake";
 import { isMediaAfterReply, isMediaOnly } from "./media";
 import { mentionTokens } from "./mention-tokens";
+import { cleanDeletedMessage, MESSAGE_CLEANUP_JOB } from "./message-deletion";
 import { getMessage, type Message, referencedOf } from "./messages";
 import { checkMissionDone } from "./mission-delivery";
 import { onMissionTaskEnded, syncMissionFiles } from "./mission-sync";
@@ -146,6 +152,7 @@ import {
   type RouterStrategy,
   routeMessage,
   smallModelFor,
+  smallModelStatus,
 } from "./router";
 import { createJevRouterStrategy, routeChain } from "./router-jev";
 import { createPlanRouterStrategy } from "./router-plan";
@@ -308,7 +315,6 @@ export function messageRouter(deps: JobDeps): RouterDeps | null {
   const router = deps.router;
   if (!router?.enabled) return null;
   const perProvider = { anthropic: router.model, ...router.cheapModels };
-  const smallModel = (orgId: string) => smallModelFor(deps, orgId, perProvider);
   const jev = router.jev;
   const plans = router.plans && !isAgentesCloud(router.plans.publicUrl) ? router.plans.hub : null;
   const steps = [
@@ -337,7 +343,11 @@ export function messageRouter(deps: JobDeps): RouterDeps | null {
           ),
         ]
       : []),
-    router.strategy ?? createLlmRouterStrategy({ gateway: deps.gateway, resolveModel: smallModel }),
+    router.strategy ??
+      createLlmRouterStrategy({
+        gateway: deps.gateway,
+        resolveModel: (orgId, sources) => smallModelFor(deps, orgId, perProvider, sources),
+      }),
     ...(plans ? [createPlanRouterStrategy({ db: deps.db, hub: plans, pubsub: deps.pubsub })] : []),
   ];
   return {
@@ -350,7 +360,11 @@ export function messageRouter(deps: JobDeps): RouterDeps | null {
     },
     hasAi: (orgId) => orgHasAi({ db: deps.db, gateway: deps.gateway, machines: deps.machines }, orgId),
     outOfOffice: (orgId, ids) => outOfOfficeIds(deps.db, orgId, ids),
-    routing: { jev: () => jevPicks(jev?.key), smallModel, plans },
+    routing: {
+      jev: () => jevPicks(jev?.key),
+      smallModel: (orgId) => smallModelStatus(deps, orgId, perProvider),
+      plans,
+    },
     quietMs: router.quietMs,
     pubsub: deps.pubsub,
     // Jev bills the platform: past the workspace's platform AI for the month, its own small model picks, else only
@@ -544,6 +558,7 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
       .where(
         and(
           eq(schema.agents.orgId, message.orgId),
+          eq(schema.agents.scope, "workspace"),
           inArray(schema.agents.handle, handles),
           isNull(schema.agents.archivedAt),
         ),
@@ -1010,6 +1025,18 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
       if (!deps.sandbox) throw new Error("Computer secret cleanup is unavailable");
       await discardClosedSecret(deps.sandbox, orgOf(job), String(job.payload.requestId));
     },
+    [MESSAGE_CLEANUP_JOB]: async (job) => {
+      const { id, files, clipId } = job.payload;
+      await cleanDeletedMessage(
+        { db: deps.db, pubsub: deps.pubsub, blobs: deps.artifacts?.blobs ?? deps.voice?.blobs },
+        orgOf(job),
+        {
+          id: String(id),
+          files: Array.isArray(files) ? files.filter((file): file is string => typeof file === "string") : [],
+          ...(typeof clipId === "string" ? { clipId } : {}),
+        },
+      );
+    },
     "search.index": async (job) => {
       if (!deps.search) return;
       await indexSource(
@@ -1107,6 +1134,17 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
     "storage.migrate": async (job) => {
       if (!deps.storage) throw new PermanentJobError("no storage configured");
       await runMigration(deps.storage, String(job.payload.migrationId));
+    },
+    [ARTIFACT_BLOB_CLEANUP_JOB]: async (job) => {
+      if (!deps.artifacts) throw new PermanentJobError("no artifact storage configured");
+      const { artifactId, key, storageConfigId } = job.payload;
+      if (
+        typeof artifactId !== "string" ||
+        typeof key !== "string" ||
+        (storageConfigId !== null && typeof storageConfigId !== "string")
+      )
+        throw new PermanentJobError("invalid artifact cleanup payload");
+      await cleanUnreferencedArtifactBlob(deps.artifacts, orgOf(job), { artifactId, key, storageConfigId });
     },
     // A page at a time: a full page enqueues the next run, once even if this one runs twice.
     [ORG_FILES_PURGE_JOB]: async (job) => {
@@ -1433,8 +1471,8 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
     // A skill's name, line and icon for people, after it is installed or made (or its name or "when to use" changed).
     [SKILL_DESCRIBE_JOB]: async (job) => {
       if (!deps.context) return;
-      await describeSkill(deps.context, orgOf(job), String(job.payload.skillId));
-      await publishAgentsChanged(deps.pubsub, orgOf(job));
+      if (await describeSkill(deps.context, orgOf(job), String(job.payload.skillId)))
+        await publishAgentsChanged(deps.pubsub, orgOf(job), "workspace");
     },
     // A workspace's skills that update by themselves from their links, once a day.
     [SKILL_UPDATES_JOB]: async (job) => {

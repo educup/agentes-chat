@@ -153,11 +153,13 @@ export function createS3BlobStore(
     contentType?: string;
     range?: ByteRange;
     timeoutMs?: number;
+    signal?: AbortSignal;
   };
 
   /** `sendOnce`, tried again after a moment while the storage fails for a moment; its last answer or error. */
   async function send(method: "GET" | "PUT" | "DELETE" | "HEAD", key: string, init: SendInit = {}) {
     for (let attempt = 0; ; attempt++) {
+      init.signal?.throwIfAborted();
       const wait = retryMs[attempt];
       try {
         const res = await sendOnce(method, key, init);
@@ -193,15 +195,17 @@ export function createS3BlobStore(
     const authorization = `AWS4-HMAC-SHA256 ${fields.join(", ")}`;
     // `host` is signed but set by the transport.
     const sendHeaders = Object.fromEntries(Object.entries(headers).filter(([n]) => n !== "host"));
+    const timeout = AbortSignal.timeout(init.timeoutMs ?? options.timeoutMs ?? 15_000);
     try {
       return await http(`${origin}${path}${qs ? `?${qs}` : ""}`, {
         method,
         headers: { ...sendHeaders, authorization },
         body: init.body,
         redirect: "manual",
-        signal: AbortSignal.timeout(init.timeoutMs ?? options.timeoutMs ?? 15_000),
+        signal: init.signal ? AbortSignal.any([init.signal, timeout]) : timeout,
       });
     } catch (error) {
+      init.signal?.throwIfAborted();
       const reason = error instanceof Error ? error.message : String(error);
       throw new StorageError("network", `Could not reach the storage endpoint: ${reason}`);
     }
@@ -227,8 +231,8 @@ export function createS3BlobStore(
 
   return {
     kind: "s3",
-    async put(key, body, { contentType }) {
-      const res = await send("PUT", key, { body, contentType });
+    async put(key, body, { contentType, signal }) {
+      const res = await send("PUT", key, { body, contentType, signal });
       if (!res.ok) throw await fail(res);
     },
     async get(key) {

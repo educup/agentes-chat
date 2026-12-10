@@ -313,13 +313,14 @@ const knownLimits = (usage: PlanUsage | null | undefined): usage is PlanUsage =>
  */
 export function usageShown(
   brain: Pick<AgentBrainLine, "kind" | "account" | "usage"> | undefined,
-  budgetUsedPercent: number,
+  budgetUsedPercent: number | undefined,
 ): { plan: { account: string | undefined; usage: PlanUsage } | null; budget: boolean } {
-  if (!brain || brain.kind === "model") return { plan: null, budget: true };
+  // Absent: not the viewer's to see (someone else's personal agent, ADR 0283 §9) or not loaded yet. No budget line.
+  if (!brain || brain.kind === "model") return { plan: null, budget: budgetUsedPercent !== undefined };
   const usage = brain.usage;
   return {
     plan: knownLimits(usage) ? { account: brain.account, usage } : null,
-    budget: budgetUsedPercent > 0,
+    budget: (budgetUsedPercent ?? 0) > 0,
   };
 }
 

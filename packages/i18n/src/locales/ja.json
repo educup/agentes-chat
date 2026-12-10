@@ -2523,7 +2523,27 @@
     "newAgent": "新しいエージェント",
     "count_other": "エージェント {{count}} 件",
     "workingIn": "#{{channel}} で作業中",
-    "ofOwner": "{{owner}}の"
+    "ofOwner": "{{owner}}の",
+    "personalOf": "{{name}}（{{owner}}さんの）"
+  },
+  "personalAgents": {
+    "yours": "あなたのエージェント",
+    "chip": "個人用",
+    "chipOf": "個人用（{{owner}}さんの）",
+    "held": "管理者が一時停止中",
+    "heldBy": "{{name}}さんが一時停止中",
+    "pause": "一時停止",
+    "release": "再開",
+    "paused": "エージェントを一時停止しました",
+    "released": "エージェントを再開しました",
+    "new": {
+      "forMe": "自分専用",
+      "forMeHint": "話せるのはあなただけ。あなたが許した場所で、あなたが読めるものを読みます。",
+      "forTeam": "ワークスペース用",
+      "forTeamHint": "ワークスペースのルールに従うチームのエージェント。",
+      "setupFailed": "{{name}}を作成しましたが、AIを設定できませんでした: {{reason}}",
+      "unsupported": "個人エージェントはここではまだ使えません。"
+    }
   },
   "sidebarFavorites": {
     "title": "お気に入り",
@@ -2914,6 +2934,9 @@
     "working_other": "{{count}}体のエージェントが作業中"
   },
   "channel": {
+    "deleteMessage": "メッセージを削除",
+    "deleteMessageConfirm": "このメッセージと共有されていない添付ファイルを全員から削除しますか？バージョン管理されたストレージには、ファイル、文字起こし、録音のコピーが30日間残る場合があります。",
+    "messageDeleted": "メッセージを削除しました",
     "teamStalled": "チームが停止中",
     "settingsNav": {
       "permissions": "権限",
@@ -3684,6 +3707,7 @@
   "routing": {
     "title": "エージェントを選ぶ担当",
     "reflectionOff": "メモリーはまだ終わった会話から学びません: そのためには上でプロバイダーのキーを追加してください。",
+    "endpointUnavailable": "バックグラウンド処理は一時停止中です。エンドポイントを許可し、モデルを保存してテストしてください。",
     "how": "エージェントの選び方",
     "by": {
       "jev": "メンションのないメッセージには、Jevが回答するエージェントを選びます。",
@@ -5792,6 +5816,12 @@
       "lineBare": "別のデバイスであなたのアカウントにサインインがありました",
       "app": "agentes アプリ",
       "github": "GitHub アカウント @{{login}} があなたのアカウントに連携されました。心当たりがなければ、アカウント設定で連携を解除してください。"
+    },
+    "personalAgent": {
+      "handleCeded": "あなたの{{name}}は@{{handle}}になりました。ワークスペースに@{{old}}があります",
+      "held": "管理者があなたの{{name}}を一時停止しました",
+      "released": "管理者があなたの{{name}}の停止を解除しました",
+      "deleted": "管理者があなたの{{name}}を削除しました"
     },
     "what": {
       "mention": "<b>{{name}}</b>があなたをメンションしました",
@@ -10611,6 +10641,9 @@
     "picks": "{{provider}} · おすすめ"
   },
   "endpoint": {
+    "backgroundTasks": "このエンドポイントをバックグラウンド処理に使用",
+    "backgroundTasksHelp": "ルーティングや処理により会話履歴がこのエンドポイントに送信され、キーに料金が発生することがあります。",
+    "testAgain": "エンドポイントが変更されました。保存してもう一度テストしてください。",
     "option": "その他のプロバイダー",
     "optionSub": "OpenAI または Claude 互換: ゲートウェイ、Ollama、vLLM、LM Studio、LiteLLM",
     "name": "名前",
@@ -10632,6 +10665,7 @@
     "addModel": "モデルを追加",
     "add": "追加",
     "modelPlaceholder": "モデル ID (例: llama-4)",
+    "systemModel": "このエンドポイントのモデルは、先にツールのテストに合格する必要があります。",
     "modelInvalid": "モデル ID ではないようです。",
     "priceIn": "{{model}}: 入力の料金",
     "priceOut": "{{model}}: 出力の料金",
@@ -17095,6 +17129,13 @@
       "ownerBoth": "オーナーは人かロールのどちらかで、両方にはできません。どちらかを選んでください。",
       "ownerRoleUnknown": "そのロールはこのワークスペースにもうありません。別のオーナーを選んでください。"
     },
+    "personalAgent": {
+      "disabled": "このワークスペースでは個人エージェントがオフです。管理者にオンにしてもらってください。",
+      "limit": "個人エージェントはすでに{{limit}}体あります。新しく作るには1体をアーカイブしてください。",
+      "dailyLimit": "今日は個人エージェントを{{limit}}体作成しました。明日もう一度お試しください。",
+      "ownerOnly": "個人エージェントは持ち主とだけ話し、変更できるのも持ち主だけです。",
+      "workspaceKey": "個人エージェントはワークスペースのAPIキーを使えません。"
+    },
     "account": {
       "notRestorable": "このアカウントはもう復元できません。",
       "notOwner": "これができるのは、このアカウントまたはプランを接続した人だけです。",
@@ -19295,6 +19336,7 @@
     "defaultBudget": "エージェントごとの月間予算（US$）",
     "defaultBudgetHelp": "独自の予算がないエージェントはこれを使います。エージェント個別の予算は、そのエージェントのページで変更できます。管理者には金額、メンバーには割合が表示されます。",
     "usageTotal": "{{since}}から合計{{amount}}",
+    "usagePersonal": "個人エージェント",
     "kinds": {
       "agent": "エージェント",
       "router": "ルーター",

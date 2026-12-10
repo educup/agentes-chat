@@ -1,5 +1,5 @@
 import { MESSAGE_HAS, type MessageHas } from "@agenteschat/adapters";
-import { and, desc, eq, inArray, schema } from "@agenteschat/db";
+import { and, desc, eq, schema, sql } from "@agenteschat/db";
 import {
   addContextItemByPerson,
   addReaction,
@@ -16,6 +16,7 @@ import {
   listMessageReactions,
   memoryJudging,
   ownsAgent,
+  personalActivityVisibleSql,
   readableChannelIds,
   removeReaction,
   requirePermission,
@@ -416,28 +417,34 @@ export function knowledgeRoutes(deps: AppDeps) {
     async (c) => {
       const { orgId } = c.req.valid("param");
       const { agentId } = c.req.valid("query");
-      const membership = await requirePermission(db, c.get("user").id, orgId, "read");
+      const actorId = c.get("user").id;
+      const membership = await requirePermission(db, actorId, orgId, "read");
       if (!can(membership, "view_usage")) {
         const agent = agentId ? await getAgent(db, orgId, agentId) : null;
-        if (!agent || !ownsAgent(agent, c.get("user").id, membership.roleIds)) throw new ForbiddenError();
+        if (!agent || !ownsAgent(agent, actorId, membership.roleIds)) throw new ForbiddenError();
       }
       const o = schema.outcomes;
-      const rows = await db
-        .select()
+      const { agentRuns } = schema;
+      const selected = await db
+        .select({ outcome: o, runChannelId: agentRuns.channelId })
         .from(o)
-        .where(and(eq(o.orgId, orgId), agentId ? eq(o.agentId, agentId) : undefined))
+        .leftJoin(agentRuns, and(eq(agentRuns.orgId, orgId), eq(agentRuns.id, o.runId)))
+        .where(
+          and(
+            eq(o.orgId, orgId),
+            agentId ? eq(o.agentId, agentId) : undefined,
+            personalActivityVisibleSql(orgId, sql`${o.agentId}`, actorId),
+            personalActivityVisibleSql(orgId, sql`${agentRuns.agentId}`, actorId),
+          ),
+        )
         .orderBy(desc(o.createdAt))
         .limit(200);
+      const rows = selected.map(({ outcome }) => outcome);
       // What a run did in a conversation is quoted only to who reads it, as on the run history.
-      const runIds = [...new Set(rows.flatMap((r) => (!r.channelId && r.runId ? [r.runId] : [])))];
       const runChannel = new Map(
-        (runIds.length
-          ? await db
-              .select({ id: schema.agentRuns.id, channelId: schema.agentRuns.channelId })
-              .from(schema.agentRuns)
-              .where(and(eq(schema.agentRuns.orgId, orgId), inArray(schema.agentRuns.id, runIds)))
-          : []
-        ).map((r) => [r.id, r.channelId]),
+        selected.flatMap(({ outcome, runChannelId }) =>
+          outcome.runId && runChannelId ? [[outcome.runId, runChannelId] as const] : [],
+        ),
       );
       const channelOf = (r: (typeof rows)[number]) => r.channelId ?? (r.runId ? runChannel.get(r.runId) : undefined);
       const readable = await readableChannelIds(

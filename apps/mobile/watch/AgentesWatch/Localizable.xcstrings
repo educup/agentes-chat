@@ -9,6 +9,12 @@
             "state": "translated",
             "value": "%@ pede aprovação"
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ solicita una aprobación"
+          }
         }
       }
     },
@@ -18,6 +24,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ te fez uma pergunta"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ te hace una pregunta"
           }
         }
       }
@@ -29,6 +41,12 @@
             "state": "translated",
             "value": "%@ precisa de um segredo"
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ necesita un secreto"
+          }
         }
       }
     },
@@ -38,6 +56,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@: %2$@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: %@"
           }
         }
       }
@@ -49,6 +73,12 @@
             "state": "translated",
             "value": "%lld arquivos"
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld archivos"
+          }
         }
       }
     },
@@ -58,6 +88,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "1 arquivo"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 archivo"
           }
         }
       }
@@ -69,6 +105,12 @@
             "state": "translated",
             "value": "Já decidido"
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ya se decidió"
+          }
         }
       }
     },
@@ -78,6 +120,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Responda no iPhone"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Responde en tu iPhone"
           }
         }
       }
@@ -89,6 +137,12 @@
             "state": "translated",
             "value": "Responder?"
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Responder?"
+          }
         }
       }
     },
@@ -98,6 +152,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aprovação"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aprobación"
           }
         }
       }
@@ -109,6 +169,12 @@
             "state": "translated",
             "value": "Aprovar"
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aprobar"
+          }
         }
       }
     },
@@ -118,6 +184,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aprovar?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Aprobar?"
           }
         }
       }
@@ -129,6 +201,12 @@
             "state": "translated",
             "value": "Aprovado"
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aprobado"
+          }
         }
       }
     },
@@ -139,12 +217,24 @@
             "state": "translated",
             "value": "Pedindo ao iPhone…"
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Consultando tu iPhone…"
+          }
         }
       }
     },
     "Away": {
       "localizations": {
         "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ausente"
+          }
+        },
+        "es": {
           "stringUnit": {
             "state": "translated",
             "value": "Ausente"
@@ -159,12 +249,24 @@
             "state": "translated",
             "value": "Volta às %@"
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De vuelta a las %@"
+          }
         }
       }
     },
     "Busy": {
       "localizations": {
         "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ocupado"
+          }
+        },
+        "es": {
           "stringUnit": {
             "state": "translated",
             "value": "Ocupado"
@@ -179,6 +281,12 @@
             "state": "translated",
             "value": "Sem conexão com o servidor"
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se puede conectar con el servidor"
+          }
         }
       }
     },
@@ -188,6 +296,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Conversas"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chats"
           }
         }
       }
@@ -199,6 +313,12 @@
             "state": "translated",
             "value": "Não deu para decidir. Tente de novo."
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo registrar tu decisión. Inténtalo de nuevo."
+          }
         }
       }
     },
@@ -208,6 +328,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Não deu para gravar."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo grabar."
           }
         }
       }
@@ -219,6 +345,12 @@
             "state": "translated",
             "value": "Apagar"
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eliminar"
+          }
         }
       }
     },
@@ -228,6 +360,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Não foi. Tente de novo."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo enviar. Inténtalo de nuevo."
           }
         }
       }
@@ -239,12 +377,24 @@
             "state": "translated",
             "value": "Livre agora"
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disponible ahora"
+          }
         }
       }
     },
     "GIF": {
       "localizations": {
         "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GIF"
+          }
+        },
+        "es": {
           "stringUnit": {
             "state": "translated",
             "value": "GIF"
@@ -259,6 +409,12 @@
             "state": "translated",
             "value": "Segure para aprovar"
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantén pulsado para aprobar"
+          }
         }
       }
     },
@@ -268,6 +424,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mensagem"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mensaje"
           }
         }
       }
@@ -279,6 +441,12 @@
             "state": "translated",
             "value": "Mensagem para %@"
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar mensaje a %@"
+          }
         }
       }
     },
@@ -288,6 +456,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Precisa de um segredo"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Necesita un secreto"
           }
         }
       }
@@ -299,6 +473,12 @@
             "state": "translated",
             "value": "Nova mensagem"
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nuevo mensaje"
+          }
         }
       }
     },
@@ -308,6 +488,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ainda não há agentes para conversar"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todavía no hay agentes con quienes hablar"
           }
         }
       }
@@ -319,6 +505,12 @@
             "state": "translated",
             "value": "Nenhum agente ainda"
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todavía no hay agentes"
+          }
         }
       }
     },
@@ -328,6 +520,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Offline"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sin conexión"
           }
         }
       }
@@ -339,6 +537,12 @@
             "state": "translated",
             "value": "Online"
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En línea"
+          }
         }
       }
     },
@@ -348,6 +552,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Abra o %@ no iPhone e entre na sua conta. O relógio entra junto."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre %@ en tu iPhone e inicia sesión. El reloj se conectará automáticamente."
           }
         }
       }
@@ -359,6 +569,12 @@
             "state": "translated",
             "value": "Fora do escritório"
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fuera de la oficina"
+          }
         }
       }
     },
@@ -368,6 +584,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cole no iPhone"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pégalo en tu iPhone"
           }
         }
       }
@@ -379,6 +601,12 @@
             "state": "translated",
             "value": "Pausado"
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En pausa"
+          }
         }
       }
     },
@@ -388,6 +616,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pergunta"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pregunta"
           }
         }
       }
@@ -399,6 +633,12 @@
             "state": "translated",
             "value": "Viu"
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leer"
+          }
         }
       }
     },
@@ -408,6 +648,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gravando"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grabando"
           }
         }
       }
@@ -419,6 +665,12 @@
             "state": "translated",
             "value": "Recusar"
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechazar"
+          }
         }
       }
     },
@@ -429,12 +681,24 @@
             "state": "translated",
             "value": "Recusado"
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechazado"
+          }
         }
       }
     },
     "Reply": {
       "localizations": {
         "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Responder"
+          }
+        },
+        "es": {
           "stringUnit": {
             "state": "translated",
             "value": "Responder"
@@ -449,6 +713,12 @@
             "state": "translated",
             "value": "Diga algo"
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Di algo"
+          }
         }
       }
     },
@@ -458,6 +728,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Diga algo para %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dile algo a %@"
           }
         }
       }
@@ -469,12 +745,24 @@
             "state": "translated",
             "value": "Segredo"
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Secreto"
+          }
         }
       }
     },
     "Send": {
       "localizations": {
         "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar"
+          }
+        },
+        "es": {
           "stringUnit": {
             "state": "translated",
             "value": "Enviar"
@@ -489,6 +777,12 @@
             "state": "translated",
             "value": "Enviando…"
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviando…"
+          }
         }
       }
     },
@@ -498,6 +792,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Falar"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hablar"
           }
         }
       }
@@ -509,6 +809,12 @@
             "state": "translated",
             "value": "Figurinha"
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sticker"
+          }
         }
       }
     },
@@ -518,6 +824,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Conversar"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hablar"
           }
         }
       }
@@ -529,6 +841,12 @@
             "state": "translated",
             "value": "Falar com"
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hablar con"
+          }
         }
       }
     },
@@ -538,6 +856,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Falar com %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hablar con %@"
           }
         }
       }
@@ -549,6 +873,12 @@
             "state": "translated",
             "value": "Falar com um agente"
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hablar con un agente"
+          }
         }
       }
     },
@@ -558,6 +888,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tentar de novo"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inténtalo de nuevo"
           }
         }
       }
@@ -569,6 +905,12 @@
             "state": "translated",
             "value": "Ligue o microfone do agentes.chat nos Ajustes do relógio, em Privacidade e Segurança."
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activa el micrófono para EducUp Chat en los ajustes de tu reloj, en Privacidad y seguridad."
+          }
         }
       }
     },
@@ -578,6 +920,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Até %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hasta las %@"
           }
         }
       }
@@ -589,6 +937,12 @@
             "state": "translated",
             "value": "Mensagem de voz"
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mensaje de voz"
+          }
         }
       }
     },
@@ -598,6 +952,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Esperando uma aprovação"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En espera de una aprobación"
           }
         }
       }
@@ -609,6 +969,12 @@
             "state": "translated",
             "value": "Esperando você"
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esperando tu respuesta"
+          }
         }
       }
     },
@@ -618,6 +984,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Trabalhando"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trabajando"
           }
         }
       }
@@ -629,6 +1001,12 @@
             "state": "translated",
             "value": "Trabalhando nisso…"
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trabajando en ello…"
+          }
         }
       }
     },
@@ -639,6 +1017,12 @@
             "state": "translated",
             "value": "Escrever"
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escribir"
+          }
         }
       }
     },
@@ -648,6 +1032,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Você: %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tú: %@"
           }
         }
       }

@@ -1,7 +1,7 @@
 import { type BlobStoreResolver, ROUTE_LIMITS } from "@agenteschat/adapters";
-import { and, asc, type Database, eq, inArray, schema } from "@agenteschat/db";
+import { and, asc, type Database, eq, inArray, schema, sql } from "@agenteschat/db";
 import { serverText } from "@agenteschat/i18n";
-import { type AppLocale, appLocale, localeInfo } from "@agenteschat/i18n/locale";
+import { type AppLocale, appLocale, DEFAULT_LOCALE, localeInfo } from "@agenteschat/i18n/locale";
 import { modelInfo } from "@agenteschat/providers";
 import { accessLevelNote } from "../access";
 import type { AgentDeletionDeps } from "../agent-deletion";
@@ -206,7 +206,7 @@ export async function reviewLanguage(
     appLocale(
       ids.map((id) => chosen.get(id)),
       true,
-    ) ?? "en"
+    ) ?? DEFAULT_LOCALE
   );
 }
 
@@ -471,6 +471,8 @@ export async function settleProposals(
         eq(contextProposals.orgId, input.orgId),
         inArray(contextProposals.id, input.ids),
         eq(contextProposals.status, "pending"),
+        sql`not exists (select 1 from ${agents} pa where pa.org_id = ${contextProposals.orgId}
+          and pa.scope = 'personal' and pa.id in (${contextProposals.agentId}, ${contextProposals.proposedByAgentId}))`,
       ),
     );
   // Nothing undoes a delete: it waits for a person's click, never a review.
@@ -532,10 +534,14 @@ export async function settleProposals(
     );
   const blocks = blocksIn(INPUT_CHARS, rows);
   const personal = await isPersonalWorkspace(db, input.orgId);
+  const sources =
+    input.origin === "memory" && !input.words && rows.every((row) => row.itemIds.length > 0)
+      ? { noteIds: rows.flatMap((row) => row.itemIds) }
+      : undefined;
   let verdicts: Map<string, Verdict> | null = null;
   let model: string | null = null;
   try {
-    model = await resolveSummaryModel(deps.context, input.orgId);
+    model = await resolveSummaryModel(deps.context, input.orgId, sources);
   } catch {
     model = null;
   }
@@ -546,6 +552,7 @@ export async function settleProposals(
         agentId: rows.map(reviewer).find(Boolean) ?? null,
         kind: "summary",
         model,
+        sources,
         system: personal ? REVIEW_SYSTEM_PERSONAL : REVIEW_SYSTEM,
         messages: [{ role: "user", content: cutTextEnd(blocks.join("\n\n"), INPUT_CHARS) }],
         maxTokens: 1500,

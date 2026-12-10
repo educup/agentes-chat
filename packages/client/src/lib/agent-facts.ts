@@ -23,6 +23,9 @@ export interface AgentFact {
   value: string;
 }
 
+/** A UTC day alone ("2026-12-09"), as the server sends someone else's personal agent's last activity. */
+const DAY_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+
 /** This month's usage on a facts page, web and phone alike: what thinks for it, runs, tokens, budget as a % (never money), last activity. */
 export function agentUsageFacts(
   t: TFunction,
@@ -31,19 +34,39 @@ export function agentUsageFacts(
   thinks: string | null,
   now = new Date(),
 ): AgentFact[] {
+  // Someone else's personal agent comes without its activity (ADR 0283 §9): those rows are left out, never shown as 0.
   return [
     ...(thinks ? [{ key: "thinks" as const, label: t("agentSide.thinksWith"), value: thinks }] : []),
-    { key: "runs", label: t("agentPage.activity.runs"), value: String(d.runsThisMonth) },
-    { key: "tokens", label: t("agentPage.activity.tokens"), value: formatTokensShort(t, locale, d.tokensThisMonth) },
-    {
-      key: "budget",
-      label: t("agentPage.facts.budget"),
-      value: t("agentPage.facts.budgetUsed", { percent: formatPercent(locale, d.budgetUsedPercent) }),
-    },
+    ...(d.runsThisMonth === undefined
+      ? []
+      : [{ key: "runs" as const, label: t("agentPage.activity.runs"), value: String(d.runsThisMonth) }]),
+    ...(d.tokensThisMonth === undefined
+      ? []
+      : [
+          {
+            key: "tokens" as const,
+            label: t("agentPage.activity.tokens"),
+            value: formatTokensShort(t, locale, d.tokensThisMonth),
+          },
+        ]),
+    ...(d.budgetUsedPercent === undefined
+      ? []
+      : [
+          {
+            key: "budget" as const,
+            label: t("agentPage.facts.budget"),
+            value: t("agentPage.facts.budgetUsed", { percent: formatPercent(locale, d.budgetUsedPercent) }),
+          },
+        ]),
     {
       key: "last",
       label: t("agentPage.facts.last"),
-      value: d.lastActivityAt ? relativeTime(t, locale, d.lastActivityAt, now) : t("agentPage.facts.never"),
+      // Someone else's personal agent comes with its day alone (ADR 0283 §9): the day, never a time it doesn't have.
+      value: !d.lastActivityAt
+        ? t("agentPage.facts.never")
+        : DAY_ONLY.test(d.lastActivityAt)
+          ? formatShortDate(locale, `${d.lastActivityAt}T12:00:00.000Z`, false, "UTC")
+          : relativeTime(t, locale, d.lastActivityAt, now),
     },
   ];
 }

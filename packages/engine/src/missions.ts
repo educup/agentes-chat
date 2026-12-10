@@ -1382,8 +1382,12 @@ const lastMode = (t: MachineTaskRow | null) => {
   return mode === "write" || mode === "read" ? mode : null;
 };
 
-/** Whether a session's latest task still holds it (queued, running, or interrupted and may come back). */
-const isLive = isLiveTaskRow;
+/**
+ * Whether a session's latest task still holds it (queued, running, or interrupted and may come back). Called through,
+ * not aliased at load: a direct import of `organizations` or `email` can load this module inside the import cycle
+ * before `machine-tasks` has initialized.
+ */
+const isLive = (task: Parameters<typeof isLiveTaskRow>[0]) => isLiveTaskRow(task);
 
 export async function queueForSession(db: Executor, mission: MissionRow, entry: schema.MissionInboxEntry) {
   await db

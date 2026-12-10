@@ -24,26 +24,28 @@ import {
   sql,
 } from "@agenteschat/db";
 import type { EmbeddingResult } from "@agenteschat/providers";
-import { agentIdsSeen, isPlaybook } from "./audience";
+import { agentIdsSeen, isPlaybook, personalActivityVisibleSql } from "./audience";
 import { caches } from "./cache";
-import { CONFIDENTIAL_STUB, isConfidential } from "./confidential";
+import { CONFIDENTIAL_STUB, isConfidential, threadIsConfidential } from "./confidential";
 import { ACCESS_WORD, HOW_TO_WORD } from "./context/items";
-import { personAgentDmKey } from "./dms";
+import { personAgentDmKey, personalDmSql } from "./dms";
 import { cutText } from "./format";
 import type { ModelGateway } from "./gateway";
 import { mediaOf } from "./media";
-import { readableBody, voiceOf } from "./message-preview";
+import { readableBody, snippetOf, voiceOf } from "./message-preview";
 import { replyExcerpt } from "./messages";
 import { isQuietNotice } from "./notices";
 import { can, requirePermission } from "./organizations";
 import { enqueue } from "./outbox";
+import { personalAgentOwners, visibleMessageSql } from "./personal-agents/activity";
+import { publicUsageBody } from "./personal-agents/plan-quotas";
 import { rightHandId } from "./right-hand";
 import { isRoutineRoomKey, routineInstructionSql } from "./routine-brief";
 import { openOrg } from "./standing";
 import { adminChannelSql, fileSeenSql, fileSharedSql, taskSeenSql } from "./task-access";
 import { visibleWikiPageIds } from "./wiki-links";
 
-const { messages, channelMembers, channels, contextItems, organizationMembers, routines } = schema;
+const { messages, channelMembers, channels, contextItems, organizationMembers, routines, teamActions } = schema;
 
 export interface SearchDeps {
   db: Database;
@@ -52,9 +54,14 @@ export interface SearchDeps {
 }
 
 /** Builds the search document of one source, or null when it should not be in the index. */
-export type DocumentBuilder = (db: Database, orgId: string, sourceId: string) => Promise<SearchDocument | null>;
+type IndexDocument = SearchDocument & { modelAgentId?: string | null; threadRootId?: string | null };
+export type DocumentBuilder = (db: Executor, orgId: string, sourceId: string) => Promise<IndexDocument | null>;
 
 const builders = new Map<SearchKind, DocumentBuilder>();
+const searchableMessage = and(
+  isNull(messages.deletedAt),
+  sql`(${messages.body} <> '' or not (${messages.meta} ? 'threadStart'))`,
+);
 
 /** Registers how a kind of source becomes a search document (messages, context items, issues, files). */
 export function registerDocumentBuilder(kind: SearchKind, builder: DocumentBuilder) {
@@ -69,13 +76,23 @@ registerDocumentBuilder("message", async (db, orgId, id) => {
       and(
         eq(messages.id, id),
         eq(messages.orgId, orgId),
+        searchableMessage,
         not(routineInstructionSql(sql`${messages.authorType}`, sql`${messages.meta}`)),
       ),
     );
   // A notice only its agent reads, or one written for the agent that is never news, is nobody's to find. Nor is a
   // message of a confidential thread (ADR 0190): the job that asks for it deletes what was indexed before the mark.
-  if (!m || m.deletedAt || isQuietNotice(m.meta) || isConfidential(m.meta)) return null;
-  return { orgId, kind: "message", sourceId: m.id, channelIds: [m.channelId], body: m.body, createdAt: m.createdAt };
+  if (!m || isQuietNotice(m.meta) || isConfidential(m.meta)) return null;
+  if (await threadIsConfidential(db, orgId, m.threadId ?? m.id)) return null;
+  return {
+    orgId,
+    kind: "message",
+    sourceId: m.id,
+    channelIds: [m.channelId],
+    body: publicUsageBody(m.body, m.meta),
+    modelAgentId: m.authorAgentId,
+    createdAt: m.createdAt,
+  };
 });
 
 registerDocumentBuilder("context_item", async (db, orgId, id) => {
@@ -92,6 +109,7 @@ registerDocumentBuilder("context_item", async (db, orgId, id) => {
     channelIds: c.channelIds,
     title: `${c.kind}${c.title ? `: ${c.title}` : ""}`,
     body: c.content,
+    modelAgentId: c.agentId,
     // Its key is English (`KEY_DESCRIPTION`): a request in another language still finds it by those words (ADR 0167).
     keywords: c.subjectKey
       .split(" ")
@@ -100,6 +118,21 @@ registerDocumentBuilder("context_item", async (db, orgId, id) => {
     createdAt: c.createdAt,
   };
 });
+
+/** Remove documents after their source rows were changed or deleted in this transaction. */
+export async function removeIndexedSources(tx: Executor, orgId: string, kind: SearchKind, sourceIds: string[]) {
+  if (sourceIds.length === 0) return;
+  const { searchDocuments: index } = schema;
+  await tx
+    .delete(index)
+    .where(
+      and(
+        eq(index.orgId, orgId),
+        eq(index.kind, kind),
+        sql`${index.sourceId} = any(${`{${sourceIds.join(",")}}`}::uuid[])`,
+      ),
+    );
+}
 
 /** Enqueues (re)indexing of one source, in the caller's transaction. */
 export async function enqueueIndex(tx: Executor, input: { orgId: string; kind: SearchKind; sourceId: string }) {
@@ -127,13 +160,38 @@ export async function indexSource(deps: SearchDeps, input: { orgId: string; kind
  * Upserts documents, with vectors for the kinds that get them (`EMBEDDINGS_KINDS`). When the vectors fail, the
  * documents still go in, found by their words, and the failure is thrown so the job tries them again.
  */
-async function upsertWithEmbeddings(deps: SearchDeps, orgId: string, docs: SearchDocument[]) {
+async function upsertWithEmbeddings(deps: SearchDeps, orgId: string, docs: IndexDocument[]) {
   if (docs.length === 0) return;
+  const stale = new Set((await deletedSources(deps.db, orgId, docs)).map(indexedRef));
+  const live = docs.filter((doc) => !stale.has(indexedRef(doc)));
+  if (live.length === 0) return;
   const withVectors: SearchDocument[] = [];
   let failed = false;
   let failure: unknown;
-  for (const kind of new Set(docs.map((d) => d.kind))) {
-    const group = docs.filter((d) => d.kind === kind);
+  for (const kind of new Set(live.map((d) => d.kind))) {
+    const all = live.filter((d) => d.kind === kind);
+    const channelIds = [...new Set(all.flatMap((d) => d.channelIds))];
+    const personal = channelIds.length
+      ? await deps.db
+          .select({ id: channels.id })
+          .from(channels)
+          .where(and(eq(channels.orgId, orgId), inArray(channels.id, channelIds), personalDmSql))
+      : [];
+    const privateIds = new Set(personal.map((c) => c.id));
+    const privateAgents = await personalAgentOwners(
+      deps.db,
+      orgId,
+      all.flatMap((d) => (d.modelAgentId ? [d.modelAgentId] : [])),
+    );
+    const group: SearchDocument[] = [];
+    for (const { modelAgentId, threadRootId, ...doc } of all) {
+      if ((modelAgentId && privateAgents.has(modelAgentId)) || doc.channelIds.some((id) => privateIds.has(id))) {
+        withVectors.push({ ...doc, embedding: null, embeddingModel: null });
+      } else {
+        group.push(doc);
+      }
+    }
+    if (group.length === 0) continue;
     let embedded: EmbeddingResult | null = null;
     try {
       embedded = await deps.gateway.embed({
@@ -152,8 +210,61 @@ async function upsertWithEmbeddings(deps: SearchDeps, orgId: string, docs: Searc
       withVectors.push({ ...d, embedding: embedded?.vectors[i] ?? null, embeddingModel: embedded?.model ?? null });
     }
   }
-  await (await deps.search.forOrg(orgId)).upsert(withVectors);
+  const index = await deps.search.forOrg(orgId);
+  const beforeWrite = new Set((await deletedSources(deps.db, orgId, withVectors)).map(indexedRef));
+  const current = withVectors.filter((doc) => !beforeWrite.has(indexedRef(doc)));
+  const originals = new Map(docs.map((doc) => [`${doc.kind}:${doc.sourceId}`, doc]));
+  if (current.length)
+    await index.upsert(current, (tx, doc) => sourceStillCurrent(tx, originals.get(`${doc.kind}:${doc.sourceId}`)));
+  // An embedding call may finish after the deletion has already removed its old index row.
+  const obsolete = await deletedSources(deps.db, orgId, current);
+  if (obsolete.length) {
+    await index.delete(obsolete);
+    // A quote redaction changes an otherwise live source. Its replacement may have raced this delete.
+    for (const ref of obsolete.filter((ref) => ref.kind === "message")) await enqueueIndex(deps.db, { orgId, ...ref });
+  }
   if (failed) throw failure;
+}
+
+const sourceTables = {
+  message: messages,
+  context_item: contextItems,
+  issue: schema.issues,
+  file: schema.artifacts,
+  wiki: schema.wikiPages,
+  action: teamActions,
+};
+
+/** Lock the source after preparing its embedding. Mutations either precede this check or purge after it writes. */
+async function sourceStillCurrent(tx: Executor, doc: IndexDocument | undefined) {
+  if (!doc) return false;
+  if (doc.kind === "context_item" && doc.modelAgentId) {
+    // Agent erasure locks the agent before removing its memories and index rows.
+    const [agent] = await tx
+      .select({ id: schema.agents.id })
+      .from(schema.agents)
+      .where(
+        and(
+          eq(schema.agents.orgId, doc.orgId),
+          eq(schema.agents.id, doc.modelAgentId),
+          isNull(schema.agents.deletedAt),
+        ),
+      )
+      .for("share");
+    if (!agent) return false;
+  }
+  if (doc.threadRootId) {
+    await tx.execute(sql`select 1 from ${messages}
+      where org_id = ${doc.orgId}::uuid and id = ${doc.threadRootId}::uuid for share`);
+  }
+  const table = sourceTables[doc.kind];
+  const locked = rowsOf(
+    await tx.execute(sql`select 1 from ${table}
+    where org_id = ${doc.orgId}::uuid and id = ${doc.sourceId}::uuid for share`),
+  );
+  if (!locked.length) return false;
+  const current = await builders.get(doc.kind)?.(tx, doc.orgId, doc.sourceId);
+  return !!current && JSON.stringify(current) === JSON.stringify(doc);
 }
 
 /**
@@ -213,10 +324,32 @@ export async function reindexOrg(
       if (doc) {
         await upsertWithEmbeddings(deps, orgId, [doc]);
         indexed++;
+      } else {
+        await (await deps.search.forOrg(orgId)).delete([{ kind, sourceId: id }]);
       }
     }
   }
   return indexed;
+}
+
+/** Remove searchable copies made before personal actions were excluded from the team's index. */
+export async function removePersonalActionDocuments(deps: Pick<SearchDeps, "db" | "search">) {
+  const rows = await deps.db
+    .select({ orgId: teamActions.orgId, sourceId: teamActions.id })
+    .from(teamActions)
+    .where(sql`not ${personalActivityVisibleSql(sql`${teamActions.orgId}`, sql`${teamActions.agentId}`, null)}`)
+    .orderBy(teamActions.orgId);
+  const byOrg = new Map<string, { kind: "action"; sourceId: string }[]>();
+  for (const { orgId, sourceId } of rows) {
+    const docs = byOrg.get(orgId) ?? [];
+    docs.push({ kind: "action", sourceId });
+    byOrg.set(orgId, docs);
+  }
+  for (const [orgId, docs] of byOrg) {
+    const index = await deps.search.forOrg(orgId);
+    for (let i = 0; i < docs.length; i += 200) await index.delete(docs.slice(i, i + 200));
+  }
+  return rows.length;
 }
 
 /** Lists the source ids of other kinds for reindexing (registered by their modules). */
@@ -421,6 +554,7 @@ async function fileSearchScopes(db: Database, orgId: string, userId: string) {
 }
 
 export type QueryEmbedding = Awaited<ReturnType<ModelGateway["embed"]>>;
+export type SearchModelSource = { agentId: string; runId?: string; channelId?: string; threadRootId?: string };
 
 /** A run's memory and wiki search the first this many characters of its trigger. */
 export const RUN_QUERY_CHARS = 500;
@@ -434,10 +568,22 @@ export function sharedQueryEmbedding(
   orgId: string,
   text: string,
   kinds: SearchKind[],
+  source?: SearchModelSource,
 ) {
   let embedded: Promise<QueryEmbedding> | null = null;
   return () => {
-    embedded ??= deps.gateway.embed({ orgId, texts: [text], inputType: "query", kinds }).catch(() => null);
+    embedded ??= deps.gateway
+      .embed({
+        orgId,
+        agentId: source?.agentId,
+        runId: source?.runId,
+        channelId: source?.channelId,
+        threadRootId: source?.threadRootId,
+        texts: [text],
+        inputType: "query",
+        kinds,
+      })
+      .catch(() => null);
     return embedded;
   };
 }
@@ -457,6 +603,7 @@ export async function searchVisible(
      * what was read there.
      */
     wordsOnly?: boolean;
+    source?: SearchModelSource;
     /** The query's embedding from `sharedQueryEmbedding`, in place of its own. */
     queryEmbedding?: () => Promise<QueryEmbedding>;
   } & Pick<
@@ -471,6 +618,10 @@ export async function searchVisible(
           deps.gateway
             .embed({
               orgId: input.orgId,
+              agentId: input.source?.agentId,
+              runId: input.source?.runId,
+              channelId: input.source?.channelId,
+              threadRootId: input.source?.threadRootId,
               texts: [input.text],
               inputType: "query",
               kinds: input.messages ? ["message"] : input.kinds,
@@ -478,7 +629,7 @@ export async function searchVisible(
             .catch(() => null))
       : null;
   const index = await deps.search.forOrg(input.orgId);
-  return index.query({
+  const hits = await index.query({
     text: input.text,
     embedding: embedded?.vectors[0] ?? null,
     embeddingModel: embedded?.model,
@@ -494,6 +645,119 @@ export async function searchVisible(
     messages: input.messages,
     sort: input.sort,
   });
+  // The source decides what leaves search, even when the index still holds a deleted document.
+  const hidden = new Set((await deletedSources(deps.db, input.orgId, hits)).map(indexedRef));
+  const redacted = new Map((await redactedSearchMessages(deps.db, input.orgId, hits)).map((m) => [m.id, m.body]));
+  const liveHits = hits
+    .filter((hit) => !hidden.has(indexedRef(hit)))
+    .map((hit) =>
+      hit.kind === "message" && redacted.has(hit.sourceId)
+        ? { ...hit, snippet: snippetOf(redacted.get(hit.sourceId), 240) }
+        : hit,
+    );
+  const actions = liveHits.filter((hit) => hit.kind === "action").map((hit) => hit.sourceId);
+  const visibleActions = actions.length
+    ? await deps.db
+        .select({ id: teamActions.id })
+        .from(teamActions)
+        .where(
+          and(
+            eq(teamActions.orgId, input.orgId),
+            inArray(teamActions.id, actions),
+            personalActivityVisibleSql(input.orgId, sql`${teamActions.agentId}`, null),
+          ),
+        )
+    : [];
+  const actionIds = new Set(visibleActions.map((row) => row.id));
+  const visibleHits = liveHits.filter((hit) => hit.kind !== "action" || actionIds.has(hit.sourceId));
+  const sourceAgentId = input.source?.agentId;
+  if (!sourceAgentId) return visibleHits;
+  const items = liveHits.flatMap((hit) => (hit.kind === "context_item" ? [hit.sourceId] : []));
+  const messageIds = liveHits.flatMap((hit) => (hit.kind === "message" ? [hit.sourceId] : []));
+  const [privateItems, privateCards] = await Promise.all([
+    items.length
+      ? deps.db
+          .select({ id: contextItems.id })
+          .from(contextItems)
+          .innerJoin(schema.agents, eq(schema.agents.id, contextItems.agentId))
+          .where(
+            and(
+              eq(contextItems.orgId, input.orgId),
+              inArray(contextItems.id, items),
+              eq(schema.agents.scope, "personal"),
+              ne(schema.agents.id, sourceAgentId),
+            ),
+          )
+      : [],
+    messageIds.length
+      ? deps.db
+          .select({ id: messages.id })
+          .from(messages)
+          .where(
+            and(
+              eq(messages.orgId, input.orgId),
+              inArray(messages.id, messageIds),
+              sql`${messages.authorAgentId} is distinct from ${sourceAgentId}`,
+              sql`not ${visibleMessageSql(null)}`,
+            ),
+          )
+      : [],
+  ]);
+  const hiddenItems = new Set(privateItems.map((item) => item.id));
+  const hiddenCards = new Set(privateCards.map((card) => card.id));
+  return visibleHits.filter(
+    (hit) =>
+      (hit.kind !== "context_item" || !hiddenItems.has(hit.sourceId)) &&
+      (hit.kind !== "message" || !hiddenCards.has(hit.sourceId)),
+  );
+}
+
+type SearchRef = Pick<SearchDocument, "kind" | "sourceId"> & { body?: string };
+const indexedRef = (ref: SearchRef) => `${ref.kind}:${ref.sourceId}`;
+
+function redactedSearchMessages(db: Database, orgId: string, refs: SearchRef[]) {
+  const ids = refs.filter((ref) => ref.kind === "message").map((ref) => ref.sourceId);
+  return ids.length
+    ? db
+        .select({ id: messages.id, body: messages.body, meta: messages.meta })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.orgId, orgId),
+            inArray(messages.id, ids),
+            sql`${messages.meta}->'quotesRedacted' = 'true'::jsonb`,
+          ),
+        )
+        .then((rows) => rows.map((m) => ({ id: m.id, body: publicUsageBody(m.body, m.meta) })))
+    : Promise.resolve([]);
+}
+
+async function deletedSources(db: Database, orgId: string, refs: SearchRef[]) {
+  const sources = [
+    { kind: "message", table: messages, live: searchableMessage },
+    { kind: "file", table: schema.artifacts, live: isNull(schema.artifacts.deletedAt) },
+    { kind: "context_item", table: contextItems, live: eq(contextItems.status, "active") },
+  ] as const;
+  const hidden = await Promise.all(
+    sources.map(async ({ kind, table, live }) => {
+      const ids = refs.filter((ref) => ref.kind === kind).map((ref) => ref.sourceId);
+      if (!ids.length) return [];
+      const rows = await db
+        .select({ id: table.id })
+        .from(table)
+        .where(and(eq(table.orgId, orgId), inArray(table.id, ids), live));
+      const visible = new Set(rows.map((row) => row.id));
+      return ids.filter((id) => !visible.has(id)).map((sourceId) => ({ kind, sourceId }));
+    }),
+  );
+  const docs = refs.filter((ref) => ref.body !== undefined);
+  const changed = new Map((await redactedSearchMessages(db, orgId, docs)).map((m) => [m.id, m.body]));
+  return [
+    ...hidden.flat(),
+    ...docs
+      .filter((ref) => ref.kind === "message" && changed.has(ref.sourceId) && changed.get(ref.sourceId) !== ref.body)
+      .map(({ kind, sourceId }) => ({ kind, sourceId })),
+  ];
 }
 
 /** A person's search filters (ADR 0123): what `searchForUser` takes besides the words. */
@@ -510,7 +774,13 @@ export async function searchForUser(
   deps: SearchDeps,
   userId: string,
   orgId: string,
-  input: { text: string; kinds?: SearchKind[]; limit?: number; wordsOnly?: boolean } & UserSearchFilters,
+  input: {
+    text: string;
+    kinds?: SearchKind[];
+    limit?: number;
+    wordsOnly?: boolean;
+    source?: SearchModelSource;
+  } & UserSearchFilters,
 ) {
   const membership = await requirePermission(deps.db, userId, orgId, "read");
   const { channelIds, reach, ...rest } = input;
@@ -546,8 +816,14 @@ export async function searchForUser(
     const archived = await deps.db
       .select({ id: m.id })
       .from(m)
-      .innerJoin(t, and(eq(t.orgId, m.orgId), eq(t.rootMessageId, m.threadId)))
-      .where(and(eq(m.orgId, orgId), inArray(m.id, found), eq(t.state, "archived")));
+      .leftJoin(t, and(eq(t.orgId, m.orgId), eq(t.rootMessageId, m.threadId)))
+      .where(
+        and(
+          eq(m.orgId, orgId),
+          inArray(m.id, found),
+          or(eq(t.state, "archived"), sql`not ${visibleMessageSql(userId)}`),
+        ),
+      );
     const gone = new Set(archived.map((r) => r.id));
     hits = hits.filter((h) => h.kind !== "message" || !gone.has(h.sourceId));
   }
@@ -585,7 +861,13 @@ export async function searchForUser(
           createdByKind: contextItems.createdByKind,
         })
         .from(contextItems)
-        .where(and(eq(contextItems.orgId, orgId), inArray(contextItems.id, items))),
+        .where(
+          and(
+            eq(contextItems.orgId, orgId),
+            inArray(contextItems.id, items),
+            personalActivityVisibleSql(orgId, sql`${contextItems.agentId}`, userId),
+          ),
+        ),
       agentIdsSeen(deps.db, userId, orgId),
       rightHandId(deps.db, orgId),
     ]);

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { HumanCheck } from "@agenteschat/adapters";
 import { schema } from "@agenteschat/db";
 import { enableCaches, listHosts, putHost } from "@agenteschat/engine";
+import { SHIPPED_DEFAULT_LOCALE } from "@agenteschat/i18n/locale";
 import { createApp } from "../src/app";
 import { createLogger } from "../src/logger";
 import { createOperatorApp } from "../src/operator/app";
@@ -556,6 +557,7 @@ afterEach(() => {
 test("the app's page says it is on a registered host, so its boot hides the product's mark", async () => {
   const s = await server();
   const { index, get } = withWeb(s);
+  expect(index).toStartWith(`<!doctype html>\n<html lang="${SHIPPED_DEFAULT_LOCALE}"`);
   expect(index).toContain("[data-host] .boot img { display: none; }");
   const page = async (path: string, host: string) => {
     const res = await get(path, host);
@@ -563,7 +565,7 @@ test("the app's page says it is on a registered host, so its boot hides the prod
     return res.text();
   };
   for (const path of ["/", "/login", "/invite/abc"]) {
-    expect(await page(path, HOST)).toStartWith('<!doctype html>\n<html data-host lang="en"');
+    expect(await page(path, HOST)).toStartWith(`<!doctype html>\n<html data-host lang="${SHIPPED_DEFAULT_LOCALE}"`);
     expect(await page(path, "localhost:3000")).toBe(index);
   }
   // The manifest would install the product's name and icon (ADR 0249): only on the server's own names.
@@ -582,7 +584,7 @@ test("a hostname neither the server's own nor registered: the app's page is a 40
     expect(res.status).toBe(404);
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(res.headers.get("x-robots-tag")).toBe("noindex");
-    expect(await res.text()).toStartWith('<!doctype html>\n<html data-unknown-host lang="en"');
+    expect(await res.text()).toStartWith(`<!doctype html>\n<html data-unknown-host lang="${SHIPPED_DEFAULT_LOCALE}"`);
   }
   expect((await get("/", "App.Unregistered.Example.")).status).toBe(404);
   // The server's own names, an IP, a single label and a name with a port: the page as before.
@@ -597,7 +599,7 @@ test("a hostname neither the server's own nor registered: the app's page is a 40
   }
   // A registered host: its own mark, never both.
   const there = await (await get("/login", HOST)).text();
-  expect(there).toStartWith('<!doctype html>\n<html data-host lang="en"');
+  expect(there).toStartWith(`<!doctype html>\n<html data-host lang="${SHIPPED_DEFAULT_LOCALE}"`);
   expect(there).not.toContain("data-unknown-host");
   // Everything but the app's page is untouched there.
   const health = await get("/api/health", UNKNOWN);
@@ -630,5 +632,5 @@ test("a hostname registered after its first look shows as registered once the wr
   await putHost({ db: s.db, blobs: s.adapters.platformBlobs }, new Set(), UNKNOWN, { name: "Fabrikam" });
   const res = await get("/", UNKNOWN);
   expect(res.status).toBe(200);
-  expect(await res.text()).toStartWith('<!doctype html>\n<html data-host lang="en"');
+  expect(await res.text()).toStartWith(`<!doctype html>\n<html data-host lang="${SHIPPED_DEFAULT_LOCALE}"`);
 });

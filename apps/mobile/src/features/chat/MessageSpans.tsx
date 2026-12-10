@@ -1,3 +1,4 @@
+import { mentionChipIsReader } from "@agenteschat/client/lib/directory";
 import { everyoneWord, isEveryoneMention } from "@agenteschat/client/lib/everyone";
 import { linkPill, sitePill } from "@agenteschat/client/lib/link-pills";
 import { parseFileLink, parseMessageLink } from "@agenteschat/client/lib/message-links";
@@ -34,21 +35,22 @@ import { IdRefText } from "./IdRefText";
 import { keepColumns, keptColumns } from "./kept-sizes";
 import { LinkPillText, SitePillText } from "./LinkPillText";
 import {
-  agentsByHandleIn,
+  agentMentionTint,
   type Block,
   CHAT_TEXT_MAX_SCALE,
   chatCellOf,
   chatCodeOf,
   fitTableColumns,
   type Inline,
-  mentionTintIn,
+  mentionHitIn,
+  mentionShownText,
   tableColumnWidths,
   tableKey,
   tableResolvesLate,
 } from "./logic";
 import { useKeptWidth, useLayoutKey, useRowLook } from "./look";
 import { MessageRefText } from "./MessageRefText";
-import { useRowDirectory, useRowMyHandle } from "./row-data";
+import { useRowDirectory, useRowMeId } from "./row-data";
 import { useRowEnv } from "./row-env";
 
 /**
@@ -61,9 +63,18 @@ export function Spans({
   channelRefs,
   mentionMeta,
   ink,
+  mentionedAgentIds,
+  mentionedUserIds,
+  mentionedAt,
 }: {
   inline: Inline[];
   channelRefs?: Record<string, string>;
+  /** The message's `mentionedAgentIds`: the agents its @s named when written (a personal one too, ADR 0283 §4). */
+  mentionedAgentIds?: readonly string[];
+  /** The message's `mentionedUserIds`: the people they named, which decide when it named a personal or gone agent. */
+  mentionedUserIds?: readonly string[];
+  /** When it was written: a person who joined later isn't whom its @ named. */
+  mentionedAt?: string;
   /** The message mentions everyone (`meta.mentionsEveryone`): its word shows in the reader's language. */
   mentionMeta?: Record<string, unknown>;
   /** Over a solid bubble: a mention's color and plate in place of its own. */
@@ -150,7 +161,17 @@ export function Spans({
             return <IdRefText key={key} id={s.id} shown={shown} />;
           }
           case "mention":
-            return <MentionText key={key} text={s.text} mentionMeta={mentionMeta} ink={ink} />;
+            return (
+              <MentionText
+                key={key}
+                text={s.text}
+                mentionMeta={mentionMeta}
+                ink={ink}
+                ids={mentionedAgentIds}
+                people={mentionedUserIds}
+                at={mentionedAt}
+              />
+            );
           default:
             // Plain words are the paragraph's own text (they take its style as a text inside it would): no text of
             // their own around them, which every span of every paragraph mounted.
@@ -171,33 +192,54 @@ function MentionText({
   text,
   mentionMeta,
   ink,
+  ids,
+  people,
+  at,
 }: {
   text: string;
   mentionMeta?: Record<string, unknown>;
   ink: string | undefined;
+  /** The message's `mentionedAgentIds`. */
+  ids: readonly string[] | undefined;
+  /** The message's `mentionedUserIds`. */
+  people: readonly string[] | undefined;
+  /** The message's `createdAt`. */
+  at: string | undefined;
 }) {
   const c = useColors();
-  const myHandle = useRowMyHandle();
+  const meId = useRowMeId();
   const { language } = useRowEnv();
-  const { agentById, memberByHandle } = useRowDirectory();
+  const { agentLabel, mentionFind } = useRowDirectory();
   const { scheme } = useTheme();
   const handle = text.slice(1);
   const all = isEveryoneMention(mentionMeta, handle);
-  // Every agent, unlisted ones too (they still name it and hold its @), by any handle it had: once per directory.
-  const tint = mentionTintIn(handle, agentsByHandleIn(agentById), scheme);
-  if (!all && !tint && !memberByHandle.has(handle.toLowerCase())) return <RNText>{text}</RNText>;
+  // Token by token, by what the message stored (`mentionAt`, ADR 0283 §3, §4): its agent by id (a personal agent named
+  // in its writer's namespace, or one archived since, shown by name), else every shared agent, unlisted ones too, by
+  // any handle it had (once per directory), else a person; never whoever took the handle since.
+  const hit = mentionHitIn(
+    handle,
+    { mentionedAgentIds: ids, mentionedUserIds: people, ...(at ? { createdAt: at } : {}) },
+    mentionFind,
+  );
+  const agent = hit?.agent;
+  const tint = agent ? agentMentionTint(agent, scheme) : undefined;
+  const person = hit?.person;
+  if (!all && !tint && !person) return <RNText>{text}</RNText>;
+  // An archived agent by its name; someone else's personal agent with whose it is (`mentionShownText`).
+  const shown = all ? `@${everyoneWord(language)}` : mentionShownText(hit, text, agentLabel);
   return (
     <RNText
       style={[
         styles.bold,
         ink
           ? { color: ink, backgroundColor: "rgba(0,0,0,0.16)" }
-          : all || handle.toLowerCase() === myHandle
+          : // The reader's own only when the message stored them (`mentionChipIsReader`), and @todos.
+            all || mentionChipIsReader(person, { mentionedUserIds: people }, meId)
             ? { color: c.amber, backgroundColor: `${c.amber}2e` }
             : (tint ?? { color: c.ink }),
       ]}
     >
-      {all ? `@${everyoneWord(language)}` : text}
+      {shown}
     </RNText>
   );
 }

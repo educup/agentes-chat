@@ -75,7 +75,7 @@ export function BrakesSection({ agent }: { agent: Agent }) {
     });
     router.push("/agent-choose");
   };
-  const callees = b.callAgentIds.flatMap((id) => dir.agentById.get(id)?.name ?? []);
+  const callees = b.callAgentIds.flatMap((id) => dir.liveAgentName(id) ?? []);
   return (
     <>
       <GroupedHeader>{t("brakes.title")}</GroupedHeader>

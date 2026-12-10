@@ -2,7 +2,7 @@ import { and, type Executor, eq, inArray, rowsOf, type SQL, schema, sql } from "
 import { TtlCache } from "./cache";
 import { enqueue } from "./outbox";
 
-const { agentRuns, confidentialThreads, contextItems, messages, notifications, searchDocuments } = schema;
+const { agentRuns, artifacts, confidentialThreads, contextItems, messages, notifications, searchDocuments } = schema;
 
 /**
  * Confidential results (ADR 0190). A server the operator vouches for (`MCP_CALLER_IDENTITY`) marks a tool result as
@@ -139,6 +139,7 @@ async function sealMessages(tx: Executor, which: SQL): Promise<string[]> {
       from ${confidentialThreads} ct
       where m.org_id = ct.org_id and m.channel_id = ct.channel_id
         and (m.id = ct.root_message_id or m.thread_id = ct.root_message_id)
+        and not (m.deleted_at is not null and m.meta @> '{"messageDeleted":true}'::jsonb)
         and (coalesce(m.meta->>'confidential', '') <> 'true' or m.body not in ('', ${CONFIDENTIAL_STUB}))
         and ${which}
       returning m.id, m.org_id`),
@@ -187,6 +188,19 @@ export async function markThreadConfidential(
   );
   if (!row?.created) return;
   await sealMessages(tx, sql`ct.org_id = ${thread.orgId}::uuid and ct.root_message_id = ${thread.rootId}::uuid`);
+  await tx.delete(searchDocuments).where(
+    and(
+      eq(searchDocuments.orgId, thread.orgId),
+      eq(searchDocuments.kind, "file"),
+      inArray(
+        searchDocuments.sourceId,
+        tx
+          .select({ id: artifacts.id })
+          .from(artifacts)
+          .where(and(eq(artifacts.orgId, thread.orgId), eq(artifacts.threadId, thread.rootId))),
+      ),
+    ),
+  );
   // What was copied out of the thread before its mark goes with it: a notification's snippet of one of its messages,
   // and a summary of the thread (archived, which takes it out of the index and of what agents are handed).
   await tx
@@ -211,6 +225,18 @@ export async function markThreadConfidential(
       ),
     )
     .returning({ id: contextItems.id });
+  if (summaries.length) {
+    await tx.delete(searchDocuments).where(
+      and(
+        eq(searchDocuments.orgId, thread.orgId),
+        eq(searchDocuments.kind, "context_item"),
+        inArray(
+          searchDocuments.sourceId,
+          summaries.map((item) => item.id),
+        ),
+      ),
+    );
+  }
   for (const item of summaries) {
     await enqueue(tx, {
       orgId: thread.orgId,

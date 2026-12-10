@@ -74,6 +74,7 @@ import {
   useModels,
   usePlaceChannel,
   usePostMessage,
+  useRedactedPages,
   useRoster,
   useRunComputerOutage,
   useSendVoice,
@@ -129,6 +130,7 @@ import { draftKeyOf } from "@agenteschat/client/lib/composer-drafts";
 import { type ConsultPairItem, consultsForLine } from "@agenteschat/client/lib/consult-group";
 import { consultationsOf } from "@agenteschat/client/lib/consultations";
 import { deviceWaitOf, spilledText } from "@agenteschat/client/lib/devices";
+import { mentionChipIsReader } from "@agenteschat/client/lib/directory";
 import { clearDraft, peekDraft } from "@agenteschat/client/lib/drafts";
 import { ErrorBoundary } from "@agenteschat/client/lib/error-boundary";
 import {
@@ -171,7 +173,7 @@ import { isTalkerReply, noticeOf, routineReportText, talkerWaited } from "@agent
 import { brainUnavailableOf, isOfflineNotice } from "@agenteschat/client/lib/outages";
 import { can, leavesChannel, makesAgents, managesChannel, setsAutoReply } from "@agenteschat/client/lib/permissions";
 import { modelStandInText } from "@agenteschat/client/lib/plan-usage";
-import { draftQuotes, forgetQuotes, insertQuote, MAX_QUOTES, rememberQuote } from "@agenteschat/client/lib/quotes";
+import { draftQuotes, forgetQuotes, insertRememberedQuote, MAX_QUOTES } from "@agenteschat/client/lib/quotes";
 import { localMeta, replyOf } from "@agenteschat/client/lib/reply";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import {
@@ -656,7 +658,9 @@ function highlightMessage(scroller: HTMLElement | null, messageId: string) {
   // at loses it when the thread sends the person on to a message of the conversation.
   for (const lit of scroller?.querySelectorAll(".ac-msg--focus") ?? []) lit.classList.remove("ac-msg--focus");
   el.classList.add("ac-msg--focus");
-  setTimeout(() => el.classList.remove("ac-msg--focus"), HIGHLIGHT_MS);
+  // Its time counts from the first frame that draws it, where its fade starts: counted from here, it also took what runs
+  // before that frame (a page of rows just landed), and on a slow machine the plate went before it was ever drawn.
+  requestAnimationFrame(() => setTimeout(() => el.classList.remove("ac-msg--focus"), HIGHLIGHT_MS));
   return true;
 }
 
@@ -726,7 +730,7 @@ function QuotedMessage({ reply }: { reply: ReplyRef }) {
   // The directory's current name; the one saved with the quote when they are gone.
   const known =
     reply.author.type === "agent"
-      ? dir.agentById.get(reply.author.id ?? "")?.name
+      ? dir.liveAgentName(reply.author.id ?? "")
       : dir.memberById.get(reply.author.id ?? "")?.name;
   const name = known || reply.authorName || dir.authorName(reply.author);
   // A quoted GIF or sticker has no words: its word stands for it (ADR 0091).
@@ -1361,8 +1365,18 @@ function ChannelView({
   /** Agents of this channel the text mentions (instant "pensando…" before the server answers). */
   const mentioned = (body: string) =>
     tokenizeBody(body)
-      .flatMap((tok) => (tok.type === "mention" ? [dir.agentByHandle.get(tok.handle.toLowerCase())] : []))
-      .filter((a): a is Agent => Boolean(a && canTalk(a) && channelAgents.some((c) => c.id === a.id)))
+      .flatMap((tok) =>
+        tok.type === "mention"
+          ? [
+              dir.agentByHandle.get(tok.handle.toLowerCase()) ??
+                dir.ownAgents.find((a) => a.handle.toLowerCase() === tok.handle.toLowerCase()),
+            ]
+          : [],
+      )
+      // A channel's agents, and the writer's own personal agents, which their mention reaches anywhere (ADR 0283 §4).
+      .filter((a): a is Agent =>
+        Boolean(a && canTalk(a) && (a.scope === "personal" || channelAgents.some((c) => c.id === a.id))),
+      )
       .map((a) => a.id);
 
   const toast = useToast();
@@ -1465,7 +1479,8 @@ function ChannelView({
   // Older pages, loaded on scroll-up. Kept in the query cache, so they belong to this session: signing
   // out clears them, and they never show to whoever signs in next in the same tab.
   const olderKey = keys.olderPages(org.id, channel.id);
-  const [older, setOlder] = useState<MessageType[]>(() => qc.getQueryData<OlderPages>(olderKey)?.pages ?? []);
+  const [olderPages, setOlder] = useState<MessageType[]>(() => qc.getQueryData<OlderPages>(olderKey)?.pages ?? []);
+  const older = useRedactedPages(org.id, channel.id, olderPages);
   const [olderState, setOlderState] = useState<"idle" | "loading" | "done">(() =>
     qc.getQueryData<OlderPages>(olderKey)?.done ? "done" : "idle",
   );
@@ -2235,7 +2250,7 @@ function ChannelView({
         { agentId, goal: cmd.arg, ...(thread ? { threadId: thread.id } : { channelId: channel.id }) },
         {
           onSuccess: (mission) => {
-            toast.show(t("missions.new.created", { name: dir.agentById.get(agentId)?.name ?? "" }));
+            toast.show(t("missions.new.created", { name: dir.liveAgentName(agentId) ?? "" }));
             if (mission.threadId !== thread?.id) {
               void navigateTo({
                 to: "/org/$orgId/threads/$threadId",
@@ -2687,7 +2702,7 @@ function ChannelView({
       : undefined;
   // While an agent works here: the send button turns into stop (box empty); a message sent with ↵ joins what it does,
   // with ⌘↵ stops it to be read now (anyone who writes, the stop button only for who may stop it).
-  const stopName = stopTarget ? (dir.agentById.get(stopTarget.agentId)?.name ?? t("channel.unknownAgent")) : "";
+  const stopName = stopTarget ? (dir.liveAgentName(stopTarget.agentId) ?? t("channel.unknownAgent")) : "";
   const stopGrammar = agentGrammar(stopName);
   const working = stopTarget
     ? {
@@ -2699,8 +2714,8 @@ function ChannelView({
   // The round button's count (red for a mention of me), and its label: how many, who spoke, who is writing now.
   const myHandle = dir.memberById.get(me.user.id)?.handle?.toLowerCase();
   const unseenSummary = useMemo(
-    () => unseenOf(timeline, unseenFrom, me.user.id, myHandle),
-    [timeline, unseenFrom, me.user.id, myHandle],
+    () => unseenOf(timeline, unseenFrom, me.user.id, myHandle, dir.mentionFind),
+    [timeline, unseenFrom, me.user.id, myHandle, dir.mentionFind],
   );
   const writingAgents = useStreams((s) =>
     scopedRuns(s)
@@ -2716,7 +2731,7 @@ function ChannelView({
     t,
     unseenSummary.count,
     pillAuthors.map((a) => dir.authorName(a)),
-    pillWriting.map((id) => dir.agentById.get(id)?.name ?? t("channel.unknownAgent")),
+    pillWriting.map((id) => dir.liveAgentName(id) ?? t("channel.unknownAgent")),
     unseenSummary.mentionsMe,
   );
   /** A catch-up while away: to the "Novas" divider when it is far up, else to the end. On opening: no glide. */
@@ -2841,8 +2856,7 @@ function ChannelView({
       }
       // At the caret the box kept; a box never typed in (its caret at 0 with words) takes it at the end.
       const caret = box.selectionEnd === 0 && now ? now.length : box.selectionEnd;
-      const next = insertQuote(now, caret, passage);
-      rememberQuote(quoteKey, passage, source);
+      const next = insertRememberedQuote(quoteKey, now, caret, passage, source);
       setDraft(next.text);
       requestAnimationFrame(() => {
         box.focus({ preventScroll: true });
@@ -4170,7 +4184,7 @@ function HeldBrowserRow({ place }: { place: HeldPlace }) {
   const dir = useDirectory(org.id);
   const held = useHeldTakeover(place.agentId, place.runId);
   if (!held) return null;
-  const name = dir.agentById.get(place.agentId)?.name ?? t("channel.unknownAgent");
+  const name = dir.liveAgentName(place.agentId) ?? t("channel.unknownAgent");
   return (
     <Message
       agent
@@ -4318,7 +4332,7 @@ function LiveMemoryCards({ channelId }: { channelId: string }) {
   return (
     <>
       {(cards ?? []).map((c) => {
-        const name = dir.agentById.get(c.agentId)?.name ?? t("channel.unknownAgent");
+        const name = dir.liveAgentName(c.agentId) ?? t("channel.unknownAgent");
         return (
           <Message
             key={c.key}
@@ -4503,7 +4517,7 @@ function StoppedLine({
         {t("run.continueRun")}
       </EventPillAction>
     ) : undefined;
-  const agent = owner ? (dir.anyAgent(owner.agentId)?.name ?? t("channel.unknownAgent")) : t("channel.unknownAgent");
+  const agent = owner ? (dir.agentName(owner.agentId) ?? t("channel.unknownAgent")) : t("channel.unknownAgent");
   return (
     <StopPill
       agent={agent}
@@ -4693,7 +4707,7 @@ function useWorkHere({ channelId, threadId, visible, pendingAsks, consultBlocks,
     .filter((c) => c.yours || !c.id || !handoffsInView.has(c.id));
   asking.current = consults.length > 0;
   const ids = typingIn({ [channelId]: typing ?? {} }, channelId, now - TYPING_LINGER_MS, me.user.id, threadId);
-  const agentName = (id: string) => dir.agentById.get(id)?.name ?? t("channel.unknownAgent");
+  const agentName = (id: string) => dir.liveAgentName(id) ?? t("channel.unknownAgent");
   const personName = (id: string) => dir.memberById.get(id)?.name;
   const entries = barEntries(runs, [], agentName, personName, consults);
   const people = barEntries([], ids, agentName, personName);
@@ -4733,7 +4747,7 @@ function ActivityBar({
   const { entries, people } = useWorkHere(here);
   // A request waiting for you, out of view: the bar says that instead (waiting beats working).
   const ask = asks[0];
-  const askName = ask ? (dir.anyAgent(ask.agentId)?.name ?? t("channel.unknownAgent")) : "";
+  const askName = ask ? (dir.agentName(ask.agentId) ?? t("channel.unknownAgent")) : "";
   const away = ask ? undefined : waiting[0];
   const awayAgent = away?.asker?.type === "agent" ? dir.anyAgent(away.asker.id) : undefined;
   // People typing or recording: their words and marks, no faces (the agents' working row is the agents' own).
@@ -5077,10 +5091,10 @@ export const TimelineMessage = memo(function TimelineMessage({
   const foldsTalk = !live && !m.local && !readOnly && Boolean(actions?.openThread);
   const talk = useMemo(
     () =>
-      foldsTalk && talksToAgent(m, (handle) => dir.agentByHandle.get(handle)?.id)
+      foldsTalk && talksToAgent(m, (handle) => dir.mentionedAgent(handle, m)?.id)
         ? foldTalk(body, TALK_LINE_CHARS.web)
         : null,
-    [foldsTalk, m, body, dir.agentByHandle],
+    [foldsTalk, m, body, dir],
   );
   // The reply of a run that reached its step limit, or that stopped because it got stuck: Continuar under it too.
   const ended = stopped.canceled ? undefined : (m.meta?.stepLimit as { stuck?: unknown } | undefined);
@@ -5097,7 +5111,20 @@ export const TimelineMessage = memo(function TimelineMessage({
   const viaSurface = m.author.type === "person" ? surfaceVia(m.meta) : null;
   const myHandle = dir.memberById.get(me.user.id)?.handle?.toLowerCase();
   const mentionsMe =
-    !(m.author.type === "person" && m.author.id === me.user.id) && mentionsReader({ body, meta: m.meta }, myHandle);
+    !(m.author.type === "person" && m.author.id === me.user.id) &&
+    mentionsReader(
+      {
+        body,
+        meta: m.meta,
+        mentionedAgentIds: m.mentionedAgentIds,
+        mentionedUserIds: m.mentionedUserIds,
+        createdAt: m.createdAt,
+      },
+      myHandle,
+      dir.mentionFind,
+      me.user.id,
+    );
+  const mentions = dir.mentionsOf(m);
   const renderMention = (handle: string, key: string) => {
     // The mention of everyone: the reader's own word, marked as a mention of them.
     if (isEveryoneMention(m.meta, handle))
@@ -5106,12 +5133,23 @@ export const TimelineMessage = memo(function TimelineMessage({
           @{everyoneWord(i18n.language)}
         </Mention>
       );
-    const a = dir.agentByHandle.get(handle.toLowerCase());
-    const p = a ? undefined : dir.memberByHandle.get(handle.toLowerCase());
+    // Token by token, by what the message stored (`mentionHit`): its agent by id (a personal agent named in its
+    // writer's namespace, or one archived since), else the shared namespace's, else a person (ADR 0283 §3, §4).
+    const hit = dir.mentionHit(handle, m);
+    const a = hit?.agent;
+    const p = hit?.person;
     if (!a && !p) return `@${handle}`;
-    const isMe = !!p && p.userId === me.user.id;
+    // Styled as the reader's own only when the message stored them (`mentionChipIsReader`); @todos is above.
+    const isMe = mentionChipIsReader(p, m, me.user.id);
+    const shown = (a ? dir.agentLabel(a) : p?.name) ?? handle;
+    const chip = (
+      <Mention tone={mentions.tone(handle)} className={isMe ? "ac-mention--me" : undefined}>
+        @{shown}
+      </Mention>
+    );
+    // An agent no longer in the team: its name, nothing to open.
+    if (a && !hit.live) return <Fragment key={key}>{chip}</Fragment>;
     const actor = a ? { type: "agent" as const, id: a.id } : { type: "person" as const, id: p?.userId ?? "" };
-    const shown = a?.name ?? p?.name ?? handle;
     return (
       <ProfileTrigger
         key={key}
@@ -5119,9 +5157,7 @@ export const TimelineMessage = memo(function TimelineMessage({
         label={t("profile.of", { name: shown })}
         className="profile-trigger--mention"
       >
-        <Mention tone={dir.mentionTone(handle)} className={isMe ? "ac-mention--me" : undefined}>
-          @{shown}
-        </Mention>
+        {chip}
       </ProfileTrigger>
     );
   };
@@ -5252,7 +5288,7 @@ export const TimelineMessage = memo(function TimelineMessage({
   });
   // A row with a bar has the same actions in a menu a long press opens on touch (an agent's sticker gets a person's).
   const personBar = (m.author.type === "person" || mediaAfter) && !m.local;
-  const barred = !readOnly && (feedback || personBar);
+  const barred = !readOnly && (feedback || personBar || menu.deletable);
   // Watched live here: the steps it took stay in the block, folded ("3 passos"), instead of the summary.
   const keptAll = seenLive?.work?.length ? seenLive.work : null;
   const keptSteps =
@@ -5368,6 +5404,24 @@ export const TimelineMessage = memo(function TimelineMessage({
     [approvalId, question, secretRequest].filter(Boolean).length === 1;
   const bubbled = rowLook?.style === "bubbles";
   const requestHead = askOnly ? { who: bubbled && rowLook?.names !== false ? authorNode : null } : null;
+  if (m.deletedAt) {
+    return (
+      <Message data-message-id={m.id} author={null} time={null} grouped>
+        <MessageText>
+          <em>{t("channel.messageDeleted")}</em>{" "}
+          <time dateTime={m.createdAt} className="ac-msg__time">
+            {formatTime(i18n.language, m.createdAt)}
+          </time>
+        </MessageText>
+        {threadLine &&
+          (closedByItself(threadLine.thread) ? (
+            <ClosedThreadLine thread={threadLine.thread} under />
+          ) : (
+            <ThreadReplyLine thread={threadLine.thread} count={threadLine.count} />
+          ))}
+      </Message>
+    );
+  }
   const row = (
     <>
       {pair}
@@ -5554,8 +5608,8 @@ export const TimelineMessage = memo(function TimelineMessage({
                       <MessageBody
                         className={clip}
                         body={lead ?? shownBody}
-                        resolveMention={dir.mentionName}
-                        mentionTone={dir.mentionTone}
+                        resolveMention={mentions.name}
+                        mentionTone={mentions.tone}
                         renderMention={renderMention}
                         wikiLink={wikiLink}
                         channelRefs={channelRefsOf(m.meta)}
@@ -5758,6 +5812,11 @@ export const TimelineMessage = memo(function TimelineMessage({
               {feedback && <CorrectionAsk message={m} agentName={agent?.name ?? t("channel.unknownAgent")} />}
               {personBar && !(mediaAfter && readOnly) && (
                 <PersonMessageActions message={m} authorName={name} more={menu.more} />
+              )}
+              {menu.deletable && !personBar && !feedback && !live && (
+                <div className="ac-msg__actions">
+                  <MessageMoreMenu entries={menu.more} />
+                </div>
               )}
               {menu.dialog}
             </Parts>
@@ -6572,7 +6631,7 @@ function AddToChannelOffer({ channelId, agentId, onDone }: { channelId: string; 
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   const add = useAddChannelMember(org.id);
-  const name = dir.agentById.get(agentId)?.name ?? t("channel.unknownAgent");
+  const name = dir.liveAgentName(agentId) ?? t("channel.unknownAgent");
   const admin = can(org, "manage_channels");
   return (
     <div className="mention-offer" role="status">

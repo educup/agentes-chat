@@ -1,7 +1,7 @@
 import type { SearchHit } from "@agenteschat/client";
 import { relativeTime } from "@agenteschat/client/lib/format";
 import { hitText } from "@agenteschat/client/lib/media";
-import { formatSearch, groupByChannel, SEARCH_SORTS } from "@agenteschat/client/lib/search-filters";
+import { formatSearch, groupByChannel, SEARCH_SORTS, searchAuthorName } from "@agenteschat/client/lib/search-filters";
 import { Button, EmptyState, List, PageHeader, Refreshing, Select, TabPanel, Tabs } from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
@@ -10,6 +10,7 @@ import { ActorAvatar } from "@/components/AgentAvatar";
 import { ErrorState, LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { SearchBox } from "@/components/search/SearchBox";
+import { useDirectory } from "@/hooks/useDirectory";
 import { groupHits, hitLink, SEARCH_PAGE, useWorkspaceSearch } from "@/hooks/useWorkspaceSearch";
 
 /**
@@ -185,9 +186,11 @@ function HitRow({
   onOpen: () => void;
 }) {
   const { t, i18n } = useTranslation();
-  // An action's title is the tool's id: people see who did it instead.
+  const dir = useDirectory(orgId);
+  // An action's title is the tool's id: people see who did it instead, an agent by the directory's name for it
+  // ("Dot (de Ana)" for someone else's personal agent, ADR 0283 §7).
   const meta = [
-    hit.kind === "message" || hit.kind === "action" ? (hit.author?.name ?? null) : hit.title,
+    hit.kind === "message" || hit.kind === "action" ? (searchAuthorName(hit.author, dir.agentName) ?? null) : hit.title,
     channel ? t("searchPage.inChannel", { channel }) : null,
     relativeTime(t, i18n.language, hit.createdAt),
   ]

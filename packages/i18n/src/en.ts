@@ -2868,6 +2868,39 @@ export const en = {
      * first name, or the role that answers for it). Short: it shares the row with the name.
      */
     ofOwner: "{{owner}}'s",
+    /**
+     * Someone else's personal agent (ADR 0283 §7) wherever its name shows: its name and its owner's first name. The
+     * owner reads just its name.
+     */
+    personalOf: "{{name}} ({{owner}}'s)",
+  },
+  /** Personal agents (ADR 0283): one person's own agents, in the apps. */
+  personalAgents: {
+    /** The person's own personal agents: the "@" picker's group and the sidebar's section. */
+    yours: "Your agents",
+    /** Beside a personal agent's name on its page, for its owner. */
+    chip: "Personal",
+    /** The same, for an admin looking at someone else's: {{owner}} is its owner's first name. */
+    chipOf: "Personal ({{owner}}'s)",
+    /** A personal agent an admin paused: its owner can't lift it. */
+    held: "Paused by an admin",
+    heldBy: "Paused by {{name}}",
+    /** An admin's action on someone's personal agent. */
+    pause: "Pause",
+    release: "Resume",
+    paused: "Agent paused",
+    released: "Agent resumed",
+    /** "Create agent"'s first choice for a team's member. */
+    new: {
+      forMe: "Just for me",
+      forMeHint: "Only you talk to it. It reads what you read, where you let it.",
+      forTeam: "For the workspace",
+      forTeamHint: "The team's agent, under the workspace's rules.",
+      /** It was made, but setting its plan failed: "Try again" sets only its AI. */
+      setupFailed: "{{name}} was created, but its AI wasn't set: {{reason}}",
+      /** "Just for me" opened (a link) on a server without personal agents. */
+      unsupported: "Personal agents aren't available here yet.",
+    },
   },
   /** Favoritos (ADR 0260): people, agents and channels the person keeps on top of the sidebar, by name. */
   sidebarFavorites: {
@@ -3374,6 +3407,10 @@ export const en = {
     working_other: "{{count}} agents working",
   },
   channel: {
+    deleteMessage: "Delete message",
+    deleteMessageConfirm:
+      "Delete this message and its unshared attachments for everyone? Versioned storage may keep copies of files, transcripts and recordings for 30 days.",
+    messageDeleted: "Message deleted",
     /** Above #general's composer, before who is out of budget (`notifications.teamWatch.budget_out`). */
     teamStalled: "Team stalled",
     /** The channel settings' pages a row opens, for who manages it (ADR 0134): their titles and the rows' names. */
@@ -4341,6 +4378,7 @@ export const en = {
     title: "Who picks the agents",
     /** Memory's reflection on finished conversations needs a provider key (Settings › AI accounts, above). */
     reflectionOff: "Memory doesn't learn from finished conversations yet: that needs a provider key, added above.",
+    endpointUnavailable: "Background tasks are paused. Allow an endpoint to run them, then save and test a model.",
     how: "How agents are picked",
     by: {
       jev: "Jev picks who answers each message without a mention.",
@@ -6755,6 +6793,14 @@ export const en = {
       app: "agentes app",
       /** A GitHub account linked to the person through the server's GitHub App, on a server that sends no email. */
       github: "GitHub account @{{login}} was linked to your account. Not you? Unlink it in your account.",
+    },
+    /** The person's own personal agent (ADR 0283), by `latest.reason`. {{name}}: the agent's name. */
+    personalAgent: {
+      /** The workspace took its handle (a new agent or person): {{handle}} its new one, {{old}} the one it lost. */
+      handleCeded: "Your {{name}} is now @{{handle}}: the workspace has an @{{old}}",
+      held: "An admin paused your {{name}}",
+      released: "An admin let your {{name}} work again",
+      deleted: "An admin deleted your {{name}}",
     },
     what: {
       mention: "<b>{{name}}</b> mentioned you",
@@ -11926,6 +11972,10 @@ export const en = {
     picks: "{{provider}} · Good picks",
   },
   endpoint: {
+    backgroundTasks: "Use this endpoint for background tasks",
+    backgroundTasksHelp:
+      "Routing and background tasks may send workspace conversation history to this endpoint and incur charges on its key.",
+    testAgain: "The endpoint changed. Save and test it again.",
     option: "Other provider",
     optionSub: "OpenAI- or Claude-compatible: a gateway, Ollama, vLLM, LM Studio, LiteLLM",
     name: "Name",
@@ -11948,6 +11998,7 @@ export const en = {
     addModel: "Add a model",
     add: "Add",
     modelPlaceholder: "Model id, like llama-4",
+    systemModel: "This endpoint model must pass the tool test first.",
     modelInvalid: "That doesn't look like a model id.",
     priceIn: "{{model}}: input price",
     priceOut: "{{model}}: output price",
@@ -18744,6 +18795,19 @@ export const en = {
       /** `agent.owner_role_unknown`: the role picked as owner is gone. */
       ownerRoleUnknown: "That role no longer exists in this workspace. Pick another owner.",
     },
+    /** Personal agents (ADR 0283): one person's own agents. */
+    personalAgent: {
+      /** `personal_agent.disabled`: the workspace's admins turned personal agents off. */
+      disabled: "Personal agents are off in this workspace. Ask an admin to turn them on.",
+      /** `personal_agent.limit`: a person has as many live personal agents as allowed. */
+      limit: "You already have {{limit}} personal agents. Archive one to make another.",
+      /** `personal_agent.daily_limit`: a person made as many personal agents as a day allows. */
+      dailyLimit: "You made {{limit}} personal agents today. Try again tomorrow.",
+      /** `personal_agent.owner_only`: who talks to a personal agent and who edits it are fixed: its owner. */
+      ownerOnly: "A personal agent talks only to its owner, and only they change it.",
+      /** `personal_agent.workspace_key`: a personal agent can't be pointed at one of the workspace's API keys. */
+      workspaceKey: "A personal agent can't use one of the workspace's API keys.",
+    },
     account: {
       notRestorable: "This account can't be restored anymore.",
       notOwner: "Only the person who connected this account or plan can do this.",
@@ -21231,6 +21295,7 @@ export const en = {
     defaultBudgetHelp:
       "Agents without a budget of their own use this one. Change an agent's own budget on its page. Admins see amounts, members see percentages.",
     usageTotal: "{{amount}} in total since {{since}}",
+    usagePersonal: "Personal agents",
     kinds: { agent: "Agents", router: "Router", embedding: "Search", summary: "Summaries", image: "Images" },
     usageCalls_one: "{{count}} call",
     usageCalls_other: "{{count}} calls",

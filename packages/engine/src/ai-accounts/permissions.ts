@@ -3,6 +3,7 @@ import { and, type Database, type Executor, eq, inArray, isNull, not, schema, sq
 import { recordAudit } from "../audit";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import {
+  canReadAccountHold,
   forgetAgents,
   LISTED_ACCOUNT_STATUSES,
   type MachineAccountRow,
@@ -65,7 +66,9 @@ export function accountRights(
     row.status !== "active"
       ? "signed_out"
       : row.providerHold
-        ? "held"
+        ? canReadAccountHold(row.providerHold, viewer.userId)
+          ? "held"
+          : "signed_out"
         : !ownerIsMember
           ? "owner_left"
           : serves

@@ -68,7 +68,9 @@ const teamOf = (db: Database, orgId: string) =>
       builtin: agents.builtin,
     })
     .from(agents)
-    .where(and(eq(agents.orgId, orgId), isNull(agents.archivedAt), isNull(agents.deletedAt)))
+    .where(
+      and(eq(agents.orgId, orgId), eq(agents.scope, "workspace"), isNull(agents.archivedAt), isNull(agents.deletedAt)),
+    )
     .orderBy(asc(agents.createdAt));
 
 /** Once a card is posted for `key`, never again: a job that runs twice posts one. */
@@ -249,7 +251,7 @@ export async function checkInstructionConflicts(deps: JobDeps, orgId: string): P
   if (!(await saidOnce(db, orgId, looked))) return;
   let raw: unknown = null;
   try {
-    const model = await resolveSummaryModel(deps.context, orgId);
+    const model = await resolveSummaryModel(deps.context, orgId, undefined);
     const blocks = team.map(
       (a) => `<instructions agent="${a.handle}">\n${cutText(a.instructions, INSTRUCTIONS_CHARS)}\n</instructions>`,
     );

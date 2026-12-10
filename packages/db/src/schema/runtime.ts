@@ -46,6 +46,10 @@ export const outbox = pgTable(
     /** Handler name, e.g. `message.posted` or `agent_run.execute`. */
     kind: text().notNull(),
     payload: jsonb().$type<Record<string, unknown>>().notNull(),
+    /** Provenance at enqueue time, retained after payload and source cleanup. Null on legacy jobs. */
+    operatorPrivate: boolean(),
+    /** Quota-timer privacy at scheduling time and its source for later access checks. Null on regular jobs. */
+    usageDeadline: jsonb().$type<{ protected: boolean; source?: "plan" | "budget"; resetKey?: string }>(),
     status: outboxStatusEnum().notNull().default("pending"),
     attempts: integer().notNull().default(0),
     maxAttempts: integer().notNull().default(8),
@@ -167,6 +171,12 @@ export const agentRuns = pgTable(
      * prompt caches stay valid). See docs/adr/0015-tool-gateway-and-approvals.md.
      */
     transcript: jsonb().$type<Record<string, unknown>>(),
+    /** A deleted message could have entered this run's context. Its operational history is still available. */
+    contextRedactedAt: timestamp({ withTimezone: true }),
+    /** Exact message sources delivered to the run, including conversation reads in other channels. */
+    contextMessageIds: uuid().array().default(sql`'{}'::uuid[]`),
+    /** Conversations read after exceeding the exact source limit. Empty means the whole workspace. */
+    contextOverflowChannels: uuid().array(),
     /**
      * The transcript's small keys that say where the run stands, copied by the `agent_runs_state` trigger on every write
      * of the transcript (`RUN_STATE_KEYS` in the engine), so status reads never decompress it. Null on a run whose
@@ -260,6 +270,8 @@ export const agentRuns = pgTable(
     // One run per (trigger, agent): redelivered outbox events can't double-answer.
     unique().on(t.triggerMessageId, t.agentId),
     index().on(t.orgId, t.status),
+    index("agent_runs_context_messages_idx").using("gin", t.contextMessageIds),
+    index("agent_runs_context_overflow_idx").on(t.orgId).where(sql`${t.contextOverflowChannels} is not null`),
     index().on(t.threadRootId),
     // An agent's recent work across conversations (context: "Seu trabalho recente").
     index().on(t.orgId, t.agentId, t.createdAt),

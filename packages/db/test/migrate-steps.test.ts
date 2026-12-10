@@ -122,6 +122,56 @@ test("the open jobs' key index: one built by hand is kept, one a cut-short build
   }
 });
 
+test("personal-agent checks validate after the migration that adds the checks commits", async () => {
+  const added = migrations.findIndex((m) => m.sql.some((s) => s.includes('ADD CONSTRAINT "agents_personal_shape"')));
+  expect(added).toBeGreaterThan(0);
+  const pg = new PGlite({ extensions: { vector } });
+  const db = drizzle(pg);
+  const checked = async () => {
+    const { rows } = await pg.query<{ convalidated: boolean }>(
+      "select convalidated from pg_constraint where conname in ('agents_scope', 'agents_personal_shape') order by conname",
+    );
+    return rows.map((row) => row.convalidated);
+  };
+  const journal = async () =>
+    (
+      await pg.query<{ hash: string; created_at: string }>(
+        "select hash, created_at::text from drizzle.__drizzle_migrations order by created_at",
+      )
+    ).rows;
+  const expected = migrations.map(({ hash, folderMillis }) => ({ hash, created_at: String(folderMillis) }));
+  try {
+    // The deployed fork through 0421 is the baseline immediately before the separate core migrations.
+    await migrateInSteps(db, migrationsFolder, added);
+    expect(await journal()).toEqual(expected.slice(0, added));
+    const orgId = crypto.randomUUID();
+    await pg.query("insert into organizations (id, name) values ($1, 'Existing workspace')", [orgId]);
+    await pg.query(
+      "insert into agents (org_id, name, handle, model) values ($1, 'Existing agent', 'example', 'example')",
+      [orgId],
+    );
+
+    await migrateInSteps(db, migrationsFolder, added + 1);
+    expect(await checked()).toEqual([false, false]);
+    await migrateInSteps(db, migrationsFolder);
+    expect(await checked()).toEqual([true, true]);
+    expect(await journal()).toEqual(expected);
+    expect((await pg.query("select handle, scope, ceded_handles from agents where org_id = $1", [orgId])).rows).toEqual(
+      [{ handle: "example", scope: "workspace", ceded_handles: [] }],
+    );
+    const indexNames = await pg.query<{ name: string }>(
+      `select indexrelid::regclass::text as name from pg_index
+       where indexrelid = any (array['agents_workspace_handle', 'agents_personal_handle']::regclass[]) and indisvalid
+       order by name`,
+    );
+    expect(indexNames.rows.map(({ name }) => name)).toEqual(["agents_personal_handle", "agents_workspace_handle"]);
+    await migrateInSteps(db, migrationsFolder);
+    expect(await journal()).toEqual(expected);
+  } finally {
+    await pg.close();
+  }
+}, 180_000);
+
 test("the gateway usage column is added on a fresh database and after the fork's production journal", async () => {
   const gateway = migrations.findIndex(({ sql }) =>
     sql.some((statement) => statement.includes('ADD COLUMN "gateway_usage"')),
@@ -179,5 +229,36 @@ test("the gateway usage column is added on a fresh database and after the fork's
     } finally {
       await pg.close();
     }
+  }
+}, 180_000);
+
+test("existing quota deadlines become durably private when the outbox column is added", async () => {
+  const at = migrations.findIndex((m) => m.sql.some((s) => s.includes('ADD COLUMN "usage_deadline"')));
+  expect(at).toBeGreaterThan(0);
+  const pg = new PGlite({ extensions: { vector } });
+  const db = drizzle(pg);
+  const retimed = crypto.randomUUID();
+  const ordinary = crypto.randomUUID();
+  const scheduled = "2026-12-09T18:30:00.000Z";
+  try {
+    await migrateInSteps(db, migrationsFolder, at);
+    await pg.query(
+      `insert into outbox (id, kind, status, payload, next_attempt_at)
+       values ($1, 'agent_run.execute', 'failed', '{"usageDeadline":{"source":"plan"}}', $3),
+              ($2, 'agent_run.execute', 'pending', '{}', $3)`,
+      [retimed, ordinary, scheduled],
+    );
+    await migrateInSteps(db, migrationsFolder, at + 1);
+    const { rows } = await pg.query(
+      `select id, usage_deadline, next_attempt_at = $3::timestamptz as deadline_kept
+       from outbox where id in ($1, $2) order by id = $1 desc`,
+      [retimed, ordinary, scheduled],
+    );
+    expect(rows).toEqual([
+      { id: retimed, usage_deadline: { protected: true }, deadline_kept: true },
+      { id: ordinary, usage_deadline: null, deadline_kept: true },
+    ]);
+  } finally {
+    await pg.close();
   }
 }, 180_000);

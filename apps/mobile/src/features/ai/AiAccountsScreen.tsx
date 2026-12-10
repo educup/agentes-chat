@@ -269,6 +269,9 @@ function AiAccounts() {
             {t("aiAccounts.page.title")}
           </GroupedHeader>
         )}
+        {status.data?.reflectionReason === "endpoint" ? (
+          <Note icon="info">{t("routing.endpointUnavailable")}</Note>
+        ) : null}
         {ai.isLoading ? <SkeletonList rows={2} /> : null}
         {ai.isError && !ai.data ? <LoadFailed onRetry={() => void ai.refetch()} /> : null}
         {none ? (
@@ -664,6 +667,23 @@ function KeysSection({ locale }: { locale: string }) {
           }, failed),
       },
     ]);
+  const setBackgroundTasks = (k: Credential) => {
+    const endpoint = k.endpoint;
+    if (!endpoint) return;
+    const enabled = endpoint.backgroundTasks !== true;
+    Alert.alert(t("endpoint.backgroundTasks"), t("endpoint.backgroundTasksHelp"), [
+      { text: t("common.cancel"), style: "cancel" },
+      {
+        text: t("common.save"),
+        onPress: () => {
+          void api.agents.setEndpointModels(orgId, k.id, endpoint.models, enabled).then(() => {
+            refetch();
+            void qc.invalidateQueries({ queryKey: keys.aiStatus(orgId) });
+          }, failed);
+        },
+      },
+    ]);
+  };
   const actions = (k: Credential, isDefault: boolean) =>
     choose(
       k.label,
@@ -678,6 +698,14 @@ function KeysSection({ locale }: { locale: string }) {
               },
             ]),
         ...(held ? [] : [{ label: t("settings.rotate"), onPress: () => rotate(k) }]),
+        ...(k.endpoint
+          ? [
+              {
+                label: t("endpoint.backgroundTasks"),
+                onPress: () => setBackgroundTasks(k),
+              },
+            ]
+          : []),
         ...(k.copies ? [{ label: t("settings.removeCopies"), onPress: () => removeCopies(k) }] : []),
         { label: t("settings.remove"), destructive: true, onPress: () => remove(k) },
       ],

@@ -4,6 +4,8 @@ import { runBrainOf } from "./brains/select";
 import type { SteerHandling } from "./judge";
 import type { Message } from "./messages";
 import { latestPlan, missionOfThread, planMark } from "./missions";
+import { visibleMessageSql } from "./personal-agents/activity";
+import { publicReset } from "./personal-agents/plan-quotas";
 import { type AgentRun, replyThreadOf } from "./runs";
 import type { WaitMessageOutcome } from "./waits";
 
@@ -97,11 +99,17 @@ export function stepLine(kind: string, data: Record<string, unknown>): string | 
 /** What a waiting run waits on, from the rows it waits for. */
 async function waitsOf(db: Database, run: AgentRun): Promise<string[]> {
   const out: string[] = [];
-  const brainWait = (run.transcript as { waitingForBrain?: { code?: string; until?: string } } | null)?.waitingForBrain;
+  const brainWait = (
+    run.transcript as {
+      waitingForBrain?: { code?: string; resetsAt?: string; resetKey?: string };
+    } | null
+  )?.waitingForBrain;
   // A usage wait has no computer to wait for: never "its computer is offline".
   if (brainWait?.code === "plan_limit" || brainWait?.code === "budget") {
-    const what = brainWait.code === "budget" ? "its monthly budget to renew" : "its plan's usage limit to reset";
-    out.push(`${what} (it picks up by itself${brainWait.until ? ` around ${brainWait.until}` : ""})`);
+    const source = brainWait.code === "budget" ? "budget" : "plan";
+    const what = source === "budget" ? "its monthly budget to renew" : "its plan's usage limit to reset";
+    const reset = await publicReset(db, run.orgId, { ...brainWait, source });
+    out.push(`${what} (it picks up by itself${reset ? ` after ${reset}` : ""})`);
   } else if (run.waitingMachineId) {
     // No stored wait with a machine kept: it is asking from the line (`computerWaitOf`).
     out.push(
@@ -158,7 +166,7 @@ async function namedMessages(db: Database, run: AgentRun, where: ReturnType<type
     .from(messages)
     .leftJoin(users, eq(users.id, messages.authorUserId))
     .leftJoin(agents, eq(agents.id, messages.authorAgentId))
-    .where(and(eq(messages.orgId, run.orgId), isNull(messages.deletedAt), where))
+    .where(and(eq(messages.orgId, run.orgId), isNull(messages.deletedAt), visibleMessageSql(null), where))
     .orderBy(desc(messages.createdAt))
     .limit(limit);
   return rows.reverse();
@@ -176,7 +184,7 @@ export async function loadTalkerSnapshot(
     handling?: SteerHandling | null;
     now: Date;
   },
-): Promise<TalkerSnapshot> {
+): Promise<{ snapshot: TalkerSnapshot; messageIds: string[] }> {
   const { run, agent, message, now } = input;
   const thread = replyThreadOf(run);
   const conversationWhere = thread
@@ -187,7 +195,7 @@ export async function loadTalkerSnapshot(
     db
       .select({ body: messages.body })
       .from(messages)
-      .where(and(eq(messages.orgId, run.orgId), eq(messages.id, run.triggerMessageId)))
+      .where(and(eq(messages.orgId, run.orgId), eq(messages.id, run.triggerMessageId), visibleMessageSql(null)))
       .then((r) => r[0]?.body ?? ""),
     db
       .select({ kind: agentRunSteps.kind, data: agentRunSteps.data, createdAt: agentRunSteps.createdAt })
@@ -210,7 +218,7 @@ export async function loadTalkerSnapshot(
       : Promise.resolve("someone"),
   ]);
   const plan = mission && mission.agentId === run.agentId ? await latestPlan(db, mission.id) : null;
-  return {
+  const snapshot: TalkerSnapshot = {
     agent: { name: agent.name, handle: agent.handle, role: agent.role },
     task: clip(trigger, 800),
     elapsedSeconds: Math.max(0, Math.round((now.getTime() - (run.startedAt ?? run.createdAt).getTime()) / 1000)),
@@ -235,4 +243,5 @@ export async function loadTalkerSnapshot(
     message: { from: author, text: clip(message.body, 2000) },
     ...(input.handling === "queue" ? { afterTask: true as const } : {}),
   };
+  return { snapshot, messageIds: [message.id, ...conversation.map((m) => m.id), ...unread.map((m) => m.id)] };
 }

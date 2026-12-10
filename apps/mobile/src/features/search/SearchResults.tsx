@@ -3,7 +3,7 @@ import { startsDm } from "@agenteschat/client/lib/audience";
 import { hitText } from "@agenteschat/client/lib/media";
 import { previewBody } from "@agenteschat/client/lib/message-body";
 import { makesAgents } from "@agenteschat/client/lib/permissions";
-import { searchTerms } from "@agenteschat/client/lib/search-filters";
+import { searchAuthorName, searchTerms } from "@agenteschat/client/lib/search-filters";
 import { memo, type ReactNode, useDeferredValue, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
@@ -212,7 +212,7 @@ const Results = memo(function Results({ q }: { q: string }) {
           label: previewOf(h.snippet || h.title),
           marks: terms,
           hint: [
-            h.author?.name,
+            searchAuthorName(h.author, dir.agentName),
             where ? t("mobile.chats.waitIn", { where: `#${where}` }) : null,
             when.short(h.createdAt),
           ]
@@ -222,7 +222,7 @@ const Results = memo(function Results({ q }: { q: string }) {
           onWarm: () => warm(chatHref(channelId)),
         };
       }),
-    [found.team, channelNames, terms, t, when, warm],
+    [found.team, channelNames, terms, t, when, warm, dir.agentName],
   );
   const messageItems = useMemo<ActionItem[]>(
     () =>
@@ -240,7 +240,7 @@ const Results = memo(function Results({ q }: { q: string }) {
           label: previewOf(hitText(t, h) || h.title),
           marks: terms,
           hint: [
-            h.author?.name,
+            searchAuthorName(h.author, dir.agentName),
             where ? t("mobile.chats.waitIn", { where: `#${where}` }) : null,
             when.short(h.createdAt),
           ]
@@ -251,7 +251,7 @@ const Results = memo(function Results({ q }: { q: string }) {
           onWarm: () => warm(hitHref(h)),
         };
       }),
-    [found.messages, channelNames, terms, t, when, warm],
+    [found.messages, channelNames, terms, t, when, warm, dir.agentName],
   );
   const fileItems = useMemo<ActionItem[]>(
     () =>

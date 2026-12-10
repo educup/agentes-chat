@@ -15,6 +15,7 @@ import {
 } from "@agenteschat/db";
 import { announceAgentStatus } from "./agent-status";
 import { agentsOnlyIn, viewerFacts } from "./agent-work";
+import { getAgentCached } from "./agents";
 import { managesAgent, ownsAgent, REACH_COLUMNS } from "./audience";
 import { runAuthority } from "./authority";
 import { askStillOpen, unrequested } from "./brakes";
@@ -353,6 +354,8 @@ export function createFollowUpToolSource(deps: { pubsub?: PubSub }): ToolSource 
       },
       describe: (input) => ({ title: `Follow up: ${str(input.about)}` }),
       async execute(input, ctx) {
+        if ((await getAgentCached(ctx.db, ctx.orgId, ctx.agentId))?.scope === "personal")
+          return refused("Timed follow-ups are unavailable for personal agents.");
         const run = await conversationRun(ctx);
         if (!run) return refused("Only a conversation's run can come back to it.");
         const channel = await getChannelCached(ctx.db, run.orgId, run.channelId);
@@ -423,7 +426,7 @@ export function createFollowUpToolSource(deps: { pubsub?: PubSub }): ToolSource 
           );
         await publishLine(deps.pubsub, line);
         // The lists say "retorno às …" for it now (`pendingReturns`).
-        await announceAgentStatus(deps.pubsub, run.orgId, run.agentId);
+        await announceAgentStatus(ctx.db, deps.pubsub, run.orgId, run.agentId);
         return {
           content: `Follow-up ${line.id} set for ${at}: you'll be woken here then with your note. Tell them in a line when you'll be back.`,
           data: { followUp: { id: line.id, at } },
@@ -454,12 +457,15 @@ export function createFollowUpToolSource(deps: { pubsub?: PubSub }): ToolSource 
           if (row) lines.push(row);
         }
         for (const line of lines) await publishLine(deps.pubsub, line);
-        if (lines.length > 0) await announceAgentStatus(deps.pubsub, run.orgId, run.agentId);
+        if (lines.length > 0) await announceAgentStatus(ctx.db, deps.pubsub, run.orgId, run.agentId);
         return { content: `Canceled ${lines.length} follow-up${lines.length === 1 ? "" : "s"}.` };
       },
     },
   ];
-  return { name: "follow-ups", tools: async () => tools };
+  return {
+    name: "follow-ups",
+    tools: async (ctx) => ((await getAgentCached(ctx.db, ctx.orgId, ctx.agentId))?.scope === "personal" ? [] : tools),
+  };
 }
 
 /**
@@ -514,7 +520,7 @@ export async function wakeFollowUp(deps: { db: Database; pubsub?: PubSub }, orgI
   });
   if (!woke) return null;
   await publishLine(deps.pubsub, woke.line);
-  if (woke.line.authorAgentId) await announceAgentStatus(deps.pubsub, orgId, woke.line.authorAgentId);
+  if (woke.line.authorAgentId) await announceAgentStatus(deps.db, deps.pubsub, orgId, woke.line.authorAgentId);
   if (woke.delivered) await publishDelivery(deps.pubsub, woke.delivered).catch(() => {});
   return woke.delivered?.message ?? null;
 }
@@ -572,7 +578,7 @@ export async function cancelFollowUp(
   const row = await settle(deps.db, line, "canceled", userId);
   if (!row) throw new ConflictError("This follow-up already came or was canceled", "follow_up.not_pending");
   await publishLine(deps.pubsub, row);
-  if (line.authorAgentId) await announceAgentStatus(deps.pubsub, orgId, line.authorAgentId);
+  if (line.authorAgentId) await announceAgentStatus(deps.db, deps.pubsub, orgId, line.authorAgentId);
 }
 
 // ── Returns, as the apps list them ───────────────────────────────────────────

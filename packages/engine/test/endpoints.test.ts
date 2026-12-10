@@ -1,32 +1,53 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { noPlatformCredentials } from "@agenteschat/adapters";
 import { eq, schema } from "@agenteschat/db";
 import {
   agentOutputTokens,
   contextWindowOf,
+  createCustomProvider,
   customModelId,
   DEFAULT_CONTEXT_WINDOW,
   MODEL_CATALOG,
   ProviderError,
+  systemText,
+  textOf,
 } from "@agenteschat/providers";
 import {
   agentAiState,
   allowsPrivateEndpoints,
+  assessThread,
   BudgetExceededError,
   checkCredential,
   checkEndpoint,
+  consolidateOrg,
   createAgent,
   createCredential,
+  createModelGateway,
+  createTalker,
   type EndpointModel,
   endpointAddress,
   endpointPricesFromUsd,
+  ensureThreadSummary,
+  insertMessage,
+  learnRun,
   listCredentials,
   listEndpoint,
+  makeDefaultCredential,
   modelInfoFor,
+  nameWork,
+  openDm,
   pickerModels,
+  reflectThread,
+  resolveSummaryModel,
   rotateCredential,
+  smallModelFor,
+  summaryModelStatus,
   updateAgent,
   updateEndpointModels,
+  updateOrgSettings,
 } from "../src";
+import { HOW_TO_WORD } from "../src/context/items";
+import { addRunStep } from "../src/runs";
 import { addMember, type Fixture, setup } from "./fixtures";
 
 let f: Fixture;
@@ -458,4 +479,475 @@ describe("the test call", () => {
     expect(saved?.endpoint?.models[0]?.check).toBeUndefined();
     expect(await checkCredential(f.db, f.gateway, f.owner.id, f.org.id, cred.id)).toBe("unchecked");
   });
+});
+
+test("an endpoint-only workspace can route and summarize only after explicit permission and a current structured-output probe", async () => {
+  let genuine = false;
+  let taskSignal: AbortSignal | undefined;
+  f = await setup({
+    reply: (request) => {
+      if (request.tools?.some((tool) => tool.name === "report_status")) {
+        const name = request.model.endsWith(":chat") ? "another_tool" : "report_status";
+        return { chunks: [], toolUses: [{ name, input: { ok: true } }] };
+      }
+      if (request.outputSchema) {
+        return {
+          chunks: ['{"ok":true}'],
+          ...(genuine && !request.model.endsWith(":chat") ? { structuredTool: true as const } : {}),
+        };
+      }
+      taskSignal = request.signal;
+      return { chunks: ["The launch is on Friday."] };
+    },
+  });
+  await f.db.update(schema.providerCredentials).set({ revokedAt: new Date() });
+  const { db, gateway, org, owner } = f;
+  const key = await addEndpoint(f, [{ id: "chat" }, { id: "tools" }, { id: "other-tools" }]);
+  // A key saved for one agent is the newest key, with no explicit default and a successful agent test.
+  await checkEndpoint(db, gateway, owner.id, org.id, key.id);
+  const sources = { channelIds: [f.general.id] };
+  const small = () => smallModelFor({ db, gateway }, org.id, {}, sources);
+  const model = (name: string) => customModelId(key.id, name);
+  const settings = (name: string) =>
+    updateOrgSettings(db, owner.id, org.id, { routerModel: model(name), summaryModel: model(name) });
+  expect(await small()).toBeNull();
+  expect(await summaryModelStatus(f.context, org.id)).toEqual({ reflection: false, reflectionReason: "endpoint" });
+  await expect(settings("tools")).rejects.toMatchObject({ code: "endpoint.system_model" });
+
+  const models = [{ id: "chat" }, { id: "tools" }, { id: "other-tools" }];
+  await updateEndpointModels(db, owner.id, org.id, key.id, models, true);
+  expect(await small()).toBeNull(); // An old successful agent check does not certify this model.
+  await checkEndpoint(db, gateway, owner.id, org.id, key.id);
+  expect(await small()).toBeNull(); // Plain JSON is not evidence of the response tool.
+  genuine = true;
+  await checkEndpoint(db, gateway, owner.id, org.id, key.id);
+  expect(await small()).toBe(model("tools"));
+  expect(await resolveSummaryModel(f.context, org.id, sources)).toBe(model("tools"));
+  expect(await summaryModelStatus(f.context, org.id)).toEqual({ reflection: true });
+  await expect(settings("chat")).rejects.toMatchObject({ code: "endpoint.system_model" });
+  await settings("other-tools");
+  expect(await small()).toBe(model("other-tools"));
+
+  const root = await insertMessage(db, {
+    orgId: org.id,
+    channelId: f.general.id,
+    author: { type: "person", userId: owner.id },
+    body: "When is the launch?",
+  });
+  expect(await ensureThreadSummary(f.context, org.id, root.id, { force: true })).toMatchObject({
+    content: "The launch is on Friday.",
+  });
+  expect(f.provider.calls.at(-1)).toMatchObject({
+    apiKey: "gw-key-1234567",
+    request: { model: model("other-tools") },
+  });
+
+  expect(taskSignal).toBeInstanceOf(AbortSignal);
+  await updateEndpointModels(db, owner.id, org.id, key.id, models, false);
+  expect(await small()).toBeNull();
+  const n = f.provider.calls.length;
+  await expect(
+    gateway.complete({
+      orgId: org.id,
+      kind: "summary",
+      model: model("other-tools"),
+      system: "",
+      maxTokens: 80,
+      messages: [{ role: "user", content: "No disclosure after opt-out." }],
+    }),
+  ).rejects.toThrow("not ready");
+  expect(f.provider.calls).toHaveLength(n);
+  await updateEndpointModels(db, owner.id, org.id, key.id, models, true);
+  await updateEndpointModels(db, owner.id, org.id, key.id, [{ id: "tools" }]);
+  expect(await small()).toBeNull();
+  await updateEndpointModels(db, owner.id, org.id, key.id, [{ id: "tools" }], true);
+  await checkEndpoint(db, gateway, owner.id, org.id, key.id);
+  expect(await small()).toBe(model("tools"));
+  expect(await resolveSummaryModel(f.context, org.id, sources)).toBe(model("tools"));
+  await rotateCredential(db, f.keyWrapper, owner.id, org.id, key.id, { apiKey: "gw-key-7654321" });
+  expect(await small()).toBeNull();
+  expect(await summaryModelStatus(f.context, org.id)).toEqual({ reflection: false, reflectionReason: "endpoint" });
+});
+
+async function setupAuthorizedEndpoint(models: EndpointModel[]) {
+  f = await setup({
+    reply: (request) => {
+      if (request.tools?.length) return { chunks: [], toolUses: [{ name: "report_status", input: { ok: true } }] };
+      if (systemText(request.system).includes("its work now goes on in the background"))
+        return { chunks: ['{"title":"Budget check","say":"I will check the budget."}'], structuredTool: true };
+      return request.outputSchema
+        ? { chunks: ['{"ok":true}'], structuredTool: true }
+        : { chunks: ["The launch is on Friday."] };
+    },
+  });
+  const { db, gateway, owner, org } = f;
+  await db.update(schema.providerCredentials).set({ revokedAt: new Date() });
+  const key = await addEndpoint(f, models);
+  await updateEndpointModels(db, owner.id, org.id, key.id, models, true);
+  await checkEndpoint(db, gateway, owner.id, org.id, key.id);
+  return key;
+}
+
+test("an authorized workspace endpoint never reads a personal DM in weekly, summary, title or reflection jobs", async () => {
+  const key = await setupAuthorizedEndpoint([{ id: "small" }]);
+  const { db, gateway, org, owner, context, provider } = f;
+  expect(await smallModelFor({ db, gateway }, org.id, {}, { channelIds: [f.general.id] })).toBe(
+    customModelId(key.id, "small"),
+  );
+  const other = await addMember(db, org.id, "member");
+  const dm = await openDm(db, owner.id, org.id, { userId: other.id });
+  const root = await insertMessage(db, {
+    orgId: org.id,
+    channelId: dm.id,
+    author: { type: "person", userId: owner.id },
+    body: "Private opening",
+  });
+  for (let i = 0; i < 30; i++)
+    await insertMessage(db, {
+      orgId: org.id,
+      channelId: dm.id,
+      threadId: root.id,
+      author: { type: "person", userId: other.id },
+      body: `Private reply ${i}`,
+    });
+  const callsBefore = provider.calls.length;
+  await consolidateOrg(context, org.id, new Date(Date.now() + 1000));
+  expect(await ensureThreadSummary(context, org.id, root.id, { force: true })).toBeNull();
+  expect(await assessThread(context, { orgId: org.id, threadRootId: root.id })).toBeNull();
+  expect(await nameWork(context, { orgId: org.id, rootId: root.id, agentId: f.agent.id, runId: root.id })).toBeNull();
+  expect(await reflectThread(context, { orgId: org.id, threadRootId: root.id })).toMatchObject({
+    skipped: "private_channel",
+  });
+  expect(provider.calls).toHaveLength(callsBefore);
+});
+
+test("changing the configured model list revokes permission and requires a second save and fresh probes", async () => {
+  const original = [{ id: "retained" }, { id: "replaced" }];
+  const key = await setupAuthorizedEndpoint(original);
+  const { db, gateway, org, owner, provider, keyWrapper } = f;
+  const selected = () => smallModelFor({ db, gateway }, org.id, {}, { channelIds: [f.general.id] });
+  expect(await selected()).toBe(customModelId(key.id, "retained"));
+  const edited = [{ id: "new" }, { id: "retained" }];
+  // Omitting permission, as older clients do, cannot carry it over to the new configuration.
+  await updateEndpointModels(db, owner.id, org.id, key.id, edited);
+  const stored = () =>
+    listCredentials(db, owner.id, org.id).then((rows) => rows.find((r) => r.id === key.id)?.endpoint);
+  expect((await stored())?.backgroundTasks).toBe(false);
+  expect((await stored())?.models.every((m) => m.systemProbe === undefined)).toBe(true);
+  const before = provider.calls.length;
+  await checkEndpoint(db, gateway, owner.id, org.id, key.id);
+  expect(provider.calls.slice(before).map((c) => c.request.outputSchema)).toEqual([undefined, undefined]);
+  expect(await selected()).toBeNull();
+
+  await updateEndpointModels(db, owner.id, org.id, key.id, edited, true);
+  expect(await selected()).toBeNull();
+  await checkEndpoint(db, gateway, owner.id, org.id, key.id);
+  expect(await selected()).toBe(customModelId(key.id, "new"));
+
+  // Reusing the same secret through the add-key path must also clear permission, even if its form sent true.
+  const resaved = await createCredential(
+    db,
+    keyWrapper,
+    owner.id,
+    org.id,
+    {
+      provider: "custom",
+      label: "OpenGateway",
+      apiKey: "gw-key-1234567",
+      endpoint: { style: "openai", baseURL: "https://gw.example/v1", models: original, backgroundTasks: true },
+    },
+    { net: cloud },
+  );
+  expect(resaved).toMatchObject({ id: key.id, reused: true, endpoint: { backgroundTasks: false } });
+  expect(await selected()).toBeNull();
+});
+
+async function conversationRun(channelId: string, body: string) {
+  const { db, org, owner, agent } = f;
+  const trigger = await insertMessage(db, {
+    orgId: org.id,
+    channelId,
+    author: { type: "person", userId: owner.id },
+    body,
+  });
+  const [run] = await db
+    .insert(schema.agentRuns)
+    .values({
+      orgId: org.id,
+      agentId: agent.id,
+      channelId,
+      threadRootId: trigger.id,
+      triggerMessageId: trigger.id,
+      trigger: "mention",
+      hop: 1,
+      status: "done",
+    })
+    .returning();
+  if (!run) throw new Error("Expected the conversation run");
+  return { run, trigger };
+}
+
+test("an authorized endpoint receives zero learning calls for a DM run", async () => {
+  await setupAuthorizedEndpoint([{ id: "small" }]);
+  const { db, org, owner, agent, context, provider } = f;
+  const dm = await openDm(db, owner.id, org.id, { agentId: agent.id });
+  const { run } = await conversationRun(dm.id, "A confidential price");
+  await addRunStep(db, run, "tool_call", { toolUseId: "tu_private", name: "lookup", input: { title: "Private step" } });
+  await addRunStep(db, run, "tool_result", { toolUseId: "tu_private", name: "lookup", content: "Private result" });
+  const before = provider.calls.length;
+  expect(await learnRun(context, { orgId: org.id, runId: run.id })).toMatchObject({ skipped: "no_model" });
+  expect(provider.calls).toHaveLength(before);
+});
+
+test("an authorized endpoint receives zero fast-reply calls for a DM snapshot", async () => {
+  await setupAuthorizedEndpoint([{ id: "small" }]);
+  const { db, org, owner, agent, gateway, context, provider, pubsub } = f;
+  const dm = await openDm(db, owner.id, org.id, { agentId: agent.id });
+  const { run, trigger } = await conversationRun(dm.id, "A confidential price");
+  const [waiting] = await db
+    .update(schema.agentRuns)
+    .set({ status: "waiting_input" })
+    .where(eq(schema.agentRuns.id, run.id))
+    .returning();
+  if (!waiting) throw new Error("Expected a waiting conversation run");
+  const followUp = await insertMessage(db, {
+    orgId: org.id,
+    channelId: dm.id,
+    threadId: trigger.id,
+    author: { type: "person", userId: owner.id },
+    body: "Is the private price confirmed?",
+  });
+  const decisions: string[] = [];
+  const lookedUp: string[] = [];
+  const talker = createTalker({
+    db,
+    pubsub,
+    gateway,
+    resolveModel: (id, sources) => {
+      lookedUp.push(...(sources?.messageIds ?? []));
+      return resolveSummaryModel(context, id, sources);
+    },
+    onDecision: ({ outcome }) => decisions.push(outcome),
+  });
+  const before = provider.calls.length;
+  await talker.consider({ run: waiting, message: followUp, live: false, waited: null });
+  expect(provider.calls).toHaveLength(before);
+  expect(lookedUp).toContain(followUp.id);
+  expect(decisions).toEqual(["error"]);
+});
+
+test("consolidation makes zero endpoint calls for legacy how-tos with DM message or run evidence", async () => {
+  await setupAuthorizedEndpoint([{ id: "small" }]);
+  const { db, org, agent, owner, context, provider } = f;
+  const dm = await openDm(db, owner.id, org.id, { agentId: agent.id });
+  const privateSource = await conversationRun(dm.id, "A private workflow");
+  const notes = await db
+    .insert(schema.contextItems)
+    .values([
+      {
+        orgId: org.id,
+        agentId: agent.id,
+        kind: "note",
+        scopeType: "agent",
+        subjectKey: `${HOW_TO_WORD} private workflow`,
+        content: "One private workflow",
+        relevance: 0.9,
+        recurrence: 20,
+        channelIds: [f.general.id],
+        sourceIds: [privateSource.trigger.id],
+      },
+      {
+        orgId: org.id,
+        agentId: agent.id,
+        kind: "note",
+        scopeType: "agent",
+        subjectKey: `${HOW_TO_WORD} contracts archive`,
+        content: "A different private workflow",
+        relevance: 0.9,
+        recurrence: 20,
+        evidence: [{ type: "self", ref: privateSource.run.id, at: new Date().toISOString() }],
+      },
+    ])
+    .returning();
+  for (const body of ["First reuse", "Second reuse"]) {
+    const { run } = await conversationRun(f.general.id, body);
+    await db
+      .insert(schema.contextUsage)
+      .values(notes.map((note) => ({ orgId: org.id, runId: run.id, itemId: note.id })));
+  }
+  const before = provider.calls.length;
+  expect(await consolidateOrg(context, org.id)).toMatchObject({ skills: 0 });
+  expect(provider.calls).toHaveLength(before);
+});
+
+test("the gateway refuses a workspace endpoint when any source is a DM or unverifiable", async () => {
+  const key = await setupAuthorizedEndpoint([{ id: "small" }]);
+  const { db, org, context, gateway, owner, agent, provider } = f;
+  const dm = await openDm(db, owner.id, org.id, { agentId: agent.id });
+  const privateSource = await conversationRun(dm.id, "Private source");
+  const publicCopy = await conversationRun(f.general.id, "Copied from private work");
+  await db
+    .update(schema.messages)
+    .set({ agentRunId: privateSource.run.id })
+    .where(eq(schema.messages.id, publicCopy.trigger.id));
+  const call = {
+    orgId: org.id,
+    model: customModelId(key.id, "small"),
+    kind: "summary" as const,
+    system: "Summarize",
+    messages: [{ role: "user" as const, content: "Test content." }],
+    maxTokens: 100,
+  };
+  const before = provider.calls.length;
+  for (const sources of [
+    undefined,
+    { channelIds: [f.general.id], messageIds: [privateSource.trigger.id] },
+    { messageIds: [publicCopy.trigger.id] },
+    { channelIds: [f.general.id, crypto.randomUUID()] },
+  ]) {
+    await expect(resolveSummaryModel(context, org.id, sources)).rejects.toThrow("verified sources");
+    await expect(gateway.complete({ ...call, sources })).rejects.toThrow("verified sources");
+  }
+  expect(provider.calls).toHaveLength(before);
+  const sources = { channelIds: [f.general.id] };
+  expect(await resolveSummaryModel(context, org.id, sources)).toBe(call.model);
+  await gateway.complete({ ...call, sources });
+  expect(provider.calls).toHaveLength(before + 1);
+  await db
+    .update(schema.providerCredentials)
+    .set({ revokedAt: null })
+    .where(eq(schema.providerCredentials.id, f.credential.id));
+  expect(await resolveSummaryModel(context, org.id, { channelIds: [dm.id] })).toBe(f.context.summaryModel);
+});
+
+test("work naming gives a small endpoint the newest ask before spending space on earlier context", async () => {
+  await setupAuthorizedEndpoint([{ id: "small", contextWindow: 2048 }]);
+  const { org, context, provider, agent } = f;
+  for (let i = 0; i < 8; i++) await conversationRun(f.general.id, `Old ${i}: ${"漢字".repeat(245)}`);
+  const { trigger, run } = await conversationRun(f.general.id, "Check the latest budget, please.");
+  const before = provider.calls.length;
+  expect(
+    await nameWork(context, {
+      orgId: org.id,
+      rootId: trigger.id,
+      agentId: agent.id,
+      runId: run.id,
+      askId: trigger.id,
+    }),
+  ).toMatchObject({ title: "Budget check" });
+  expect(provider.calls).toHaveLength(before + 1);
+  const request = provider.calls.at(-1)?.request;
+  const content = textOf(request?.messages[0]?.content ?? "");
+  expect(content).toContain("[the ask]");
+  expect(content).toContain("Check the latest budget, please.");
+  expect(content).not.toContain("Old 0:");
+  expect(
+    Buffer.byteLength(JSON.stringify([request?.system, request?.messages, request?.outputSchema])) +
+      (request?.maxTokens ?? 0),
+  ).toBeLessThan(2048);
+});
+
+test("a thread summary fits Unicode history and the output cap inside a small endpoint window", async () => {
+  await setupAuthorizedEndpoint([{ id: "small", contextWindow: 8192 }]);
+  const { db, org, owner, context, provider } = f;
+  const post = (body: string, threadId?: string) =>
+    insertMessage(db, {
+      orgId: org.id,
+      channelId: f.general.id,
+      threadId,
+      author: { type: "person", userId: owner.id },
+      body,
+    });
+  const root = await post("old opening");
+  for (let i = 0; i < 32; i++) await post(`old ${i} ${"漢字".repeat(980)}`, root.id);
+  await post("The latest message", root.id);
+  expect(await ensureThreadSummary(context, org.id, root.id, { force: true })).toMatchObject({
+    content: "The launch is on Friday.",
+  });
+  const request = provider.calls.at(-1)?.request;
+  expect(request?.maxTokens).toBe(2048);
+  const promptBytes = Buffer.byteLength(JSON.stringify([request?.system, request?.messages]));
+  expect(promptBytes + (request?.maxTokens ?? 0)).toBeLessThan(8192);
+  const text = request?.messages[0]?.content;
+  expect(text).toMatch(/^<thread>\n[\s\S]*The latest message\n<\/thread>$/);
+  expect(text).not.toContain("old opening");
+  expect(text).toContain("漢字");
+});
+
+test("an endpoint without a checked model keeps the existing summary fallback when its key is available", async () => {
+  f = await setup();
+  const key = await addEndpoint(f);
+  await makeDefaultCredential(f.db, f.owner.id, f.org.id, key.id);
+  expect(await resolveSummaryModel(f.context, f.org.id, undefined)).toBe(f.context.summaryModel);
+  expect(await summaryModelStatus(f.context, f.org.id)).toEqual({ reflection: true });
+});
+
+test("an endpoint deadline interrupts a cold model lookup and repeated failures back off", async () => {
+  f = await setup({
+    reply: (request) =>
+      request.outputSchema
+        ? { chunks: ['{"ok":true}'], structuredTool: true }
+        : { chunks: [], toolUses: [{ name: "report_status", input: { ok: true } }] },
+  });
+  const { db, owner, org, keyWrapper } = f;
+  const key = await addEndpoint(f, [{ id: "tools" }]);
+  await updateEndpointModels(db, owner.id, org.id, key.id, [{ id: "tools" }], true);
+  await checkEndpoint(db, f.gateway, owner.id, org.id, key.id);
+  let nextLookup = Promise.withResolvers<AbortSignal>();
+  let requests = 0;
+  const fetcher = (async (url: string, init: RequestInit) => {
+    requests++;
+    if (!url.endsWith("/models") || !init.signal) throw new Error("Expected a cancellable model lookup");
+    const signal = init.signal;
+    nextLookup.resolve(signal);
+    return new Promise<Response>((_, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    });
+  }) as unknown as typeof fetch;
+  const gateway = createModelGateway({
+    db,
+    keyWrappers: [keyWrapper],
+    providers: { custom: createCustomProvider({ fetch: fetcher, maxRetries: 0 }) },
+    platformCredentials: noPlatformCredentials,
+  });
+  const call = (signal?: AbortSignal) =>
+    gateway.complete({
+      orgId: org.id,
+      model: customModelId(key.id, "tools"),
+      kind: "router",
+      system: "s",
+      messages: [{ role: "user", content: "test" }],
+      sources: { channelIds: [f.general.id] },
+      maxTokens: 64,
+      signal,
+    });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    nextLookup = Promise.withResolvers<AbortSignal>();
+    const abort = new AbortController();
+    const run = call(abort.signal);
+    const lookup = await nextLookup.promise;
+    abort.abort(new Error("deadline"));
+    expect(lookup.aborted).toBe(true);
+    await expect(run).rejects.toThrow("deadline");
+  }
+  await expect(call()).rejects.toThrow("cooling down");
+  expect(requests).toBe(2);
+});
+
+test("a probe finishing after the endpoint changed returns its localized retry code", async () => {
+  const entered = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  f = await setup({
+    reply: () => {
+      entered.resolve();
+      return { chunks: ["test"], hold: finish.promise };
+    },
+  });
+  const { db, owner, org, gateway } = f;
+  const key = await addEndpoint(f, [{ id: "tools" }]);
+  const probe = checkEndpoint(db, gateway, owner.id, org.id, key.id);
+  await entered.promise;
+  await updateEndpointModels(db, owner.id, org.id, key.id, [{ id: "new" }]);
+  finish.resolve();
+  await expect(probe).rejects.toMatchObject({ code: "endpoint.test_again" });
 });

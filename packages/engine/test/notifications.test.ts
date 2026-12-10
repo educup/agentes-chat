@@ -307,18 +307,20 @@ test("a fresh team-watch problem can alert again, while rewriting its text is si
 test("a grouped run failure is fresh in the inbox, while removing a failure is silent", async () => {
   f = await setup();
   const { bia } = await people();
+  // A notice for a message keeps only while its message lives (message deletion, ADR 0292).
+  const [first, second] = [await post(f.owner.id, "Run this"), await post(f.owner.id, "And this")];
   const [notice] = await notify(deps(), {
     orgId: f.org.id,
     userIds: [bia.id],
     kind: "run_failed",
     groupKey: "run-failed:1",
-    source: { agentId: f.agent.id, channelId: f.general.id, messageId: crypto.randomUUID() },
+    source: { agentId: f.agent.id, channelId: f.general.id, messageId: first.id },
     latest: { reason: "no_ai" },
   });
   if (!notice) throw new Error("no notice");
   await markNotificationRead(deps(), bia.id, f.org.id, notice.id, true);
   const events = hear(bia.id);
-  const failure = { key: "run-failed:2", agentId: f.agent.id, channelId: f.general.id, messageId: crypto.randomUUID() };
+  const failure = { key: "run-failed:2", agentId: f.agent.id, channelId: f.general.id, messageId: second.id };
   expect(await joinRunFailure(deps(), f.org.id, bia.id, failure, { reason: "no_ai" })).toBe(true);
   await dropRunFailure(deps(), f.org.id, failure.key);
   expect(events.filter((e) => e.type === "notification.upserted").map((e) => e.alert)).toEqual([true, false]);

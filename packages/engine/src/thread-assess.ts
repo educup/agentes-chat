@@ -1,10 +1,13 @@
 import { and, desc, eq, inArray, isNull, lt, schema, sql } from "@agenteschat/db";
 import { isConfidential } from "./confidential";
 import { getChannelCached } from "./context";
-import { type ContextDeps, isTrustedMessage, resolveSummaryModel } from "./context/summaries";
+import { type ContextDeps, isTrustedMessage, resolveSummaryWithSources, threadHistory } from "./context/summaries";
+import { isPersonalDm } from "./dms";
+import type { EndpointSources } from "./endpoint-sources";
 import { publishChannelEvent } from "./events";
 import { mediaOf } from "./media";
 import { replyExcerpt } from "./messages";
+import { visibleMessageSql } from "./personal-agents/activity";
 import { neutralizeUntrusted } from "./untrusted";
 
 const { messages, threads, users, agents } = schema;
@@ -108,6 +111,7 @@ async function conversationLines(db: ContextDeps["db"], orgId: string, root: Row
           eq(messages.orgId, orgId),
           eq(messages.threadId, root.id),
           isNull(messages.deletedAt),
+          visibleMessageSql(null),
           // An agent's sticker or GIF after its own reply (ADR 0091) is part of that reply, never a newer one.
           sql`${messages.meta}->>'mediaAfter' is null`,
         ),
@@ -127,6 +131,7 @@ async function conversationLines(db: ContextDeps["db"], orgId: string, root: Row
                 eq(messages.channelId, root.channelId),
                 isNull(messages.threadId),
                 isNull(messages.deletedAt),
+                visibleMessageSql(null),
                 lt(messages.createdAt, root.createdAt),
               ),
             )
@@ -162,17 +167,26 @@ async function conversationLines(db: ContextDeps["db"], orgId: string, root: Row
   };
   const line = (m: Row) =>
     `${m.id === askId ? "[the ask] " : ""}${isTrustedMessage(m) ? "" : "[untrusted] "}[${author(m)}]: ${neutralizeUntrusted(said(m))}`;
-  const thread = `<thread>\n${[root, ...replies].map(line).join("\n")}\n</thread>`;
-  const text = before.length ? `<earlier>\n${before.map(line).join("\n")}\n</earlier>\n${thread}` : thread;
-  return { replies, text };
+  const prompt = () => {
+    const thread = threadHistory([root, ...replies].map(line).join("\n"));
+    return {
+      ...thread,
+      earlier: before.map(line).join("\n"),
+      wrap: (history: string, older?: string) =>
+        (older ? `<earlier>\n${older}\n</earlier>\n` : "") + thread.wrap(history),
+    };
+  };
+  return { replies, sources: { messageIds: all.map((m) => m.id) }, prompt };
 }
 
 /** The org's cheap model on these lines: the thread's title and "resolved?" (or the work's words), null when it fails. */
 async function askAssessment(
   deps: ContextDeps,
   orgId: string,
-  text: string,
-  about?: { agentId: string; runId: string },
+  model: string,
+  sources: EndpointSources,
+  prompt: ReturnType<typeof threadHistory>,
+  about: { agentId?: string; runId?: string; threadRootId: string; channelId: string },
   ask: { system: string; schema: Record<string, unknown> } = { system: SYSTEM, schema: OUTPUT_SCHEMA },
 ) {
   try {
@@ -180,9 +194,11 @@ async function askAssessment(
       orgId,
       ...about,
       kind: "summary",
-      model: await resolveSummaryModel(deps, orgId),
+      model,
+      sources,
       system: ask.system,
-      messages: [{ role: "user", content: text }],
+      messages: [],
+      history: prompt,
       maxTokens: 300,
       effort: "low",
       outputSchema: ask.schema,
@@ -221,12 +237,24 @@ export async function nameWork(
   const [root] = await deps.db
     .select()
     .from(messages)
-    .where(and(eq(messages.orgId, input.orgId), eq(messages.id, input.rootId), isNull(messages.deletedAt)));
+    .where(
+      and(
+        eq(messages.orgId, input.orgId),
+        eq(messages.id, input.rootId),
+        isNull(messages.deletedAt),
+        visibleMessageSql(null),
+      ),
+    );
   // A confidential thread (ADR 0190) gets no name from a model: a title is read outside the thread.
-  if (!root || isConfidential(root.meta)) return null;
-  const { text } = await conversationLines(deps.db, input.orgId, root, true, input.askId ?? undefined);
-  const about = { agentId: input.agentId, runId: input.runId };
-  const answer = await askAssessment(deps, input.orgId, text, about, { system: WORK_SYSTEM, schema: WORK_SCHEMA });
+  if (!root || isConfidential(root.meta) || (await isPersonalDm(deps.db, input.orgId, root.channelId))) return null;
+  const { sources, prompt } = await conversationLines(deps.db, input.orgId, root, true, input.askId ?? undefined);
+  const model = await resolveSummaryWithSources(deps, input.orgId, sources).catch(() => null);
+  if (!model) return null;
+  const about = { agentId: input.agentId, runId: input.runId, threadRootId: root.id, channelId: root.channelId };
+  const answer = await askAssessment(deps, input.orgId, model, sources, prompt(), about, {
+    system: WORK_SYSTEM,
+    schema: WORK_SCHEMA,
+  });
   return answer ? { title: cleanAssessedTitle(answer.title), say: cleanWorkSay(answer.say) } : null;
 }
 
@@ -239,17 +267,30 @@ export async function assessThread(
   const [root] = await db
     .select()
     .from(messages)
-    .where(and(eq(messages.orgId, orgId), eq(messages.id, threadRootId), isNull(messages.deletedAt)));
+    .where(
+      and(
+        eq(messages.orgId, orgId),
+        eq(messages.id, threadRootId),
+        isNull(messages.deletedAt),
+        visibleMessageSql(null),
+      ),
+    );
   if (!root || root.threadId || isConfidential(root.meta)) return null;
   const channel = await getChannelCached(db, orgId, root.channelId);
   // A task's conversation is titled by its task (ADR 0145), a live file's by its file (ADR 0199).
-  if (!channel || channel.kind === "task" || channel.kind === "file") return null;
+  if (
+    !channel ||
+    channel.kind === "task" ||
+    channel.kind === "file" ||
+    (channel.kind === "dm" && (await isPersonalDm(db, orgId, channel.id)))
+  )
+    return null;
   const [row] = await db
     .select()
     .from(threads)
     .where(and(eq(threads.orgId, orgId), eq(threads.rootMessageId, root.id)));
   if (row && row.state !== "open") return null;
-  const { replies, text } = await conversationLines(db, orgId, root);
+  const { replies, sources, prompt } = await conversationLines(db, orgId, root);
   const last = replies.at(-1);
   if (!last) return null;
   // A newer reply came after the one that asked: its own job assesses the thread later. Newer by when it was posted
@@ -257,43 +298,60 @@ export async function assessThread(
   const newest = replies.reduce((a, b) => (b.id > a.id ? b : a));
   if (input.messageId && newest.id !== input.messageId) return null;
 
-  const answer = await askAssessment(deps, orgId, text);
+  const model = await resolveSummaryWithSources(deps, orgId, sources).catch(() => null);
+  if (!model) return null;
+  const answer = await askAssessment(deps, orgId, model, sources, prompt(), {
+    threadRootId,
+    channelId: root.channelId,
+  });
   if (!answer) return null;
   const title = cleanAssessedTitle(answer.title);
   const resolved = answer.resolved === true;
   const mayTitle = !row || row.title === null || row.titleAuto;
 
-  // The row is created on first need; the update re-checks state and a person's title in the same statement.
-  await db
-    .insert(threads)
-    .values({ orgId, channelId: root.channelId, rootMessageId: root.id })
-    .onConflictDoNothing({ target: [threads.orgId, threads.rootMessageId] });
-  const lastAt = sql`(select x.created_at from ${messages} x where x.id = ${last.id}::uuid and x.org_id = ${orgId}::uuid)`;
-  const updated = await db
-    .update(threads)
-    .set({
-      ...(title && mayTitle
-        ? {
-            title: sql`case when ${threads.title} is null or ${threads.titleAuto} then ${title} else ${threads.title} end`,
-            titleAuto: sql`${threads.title} is null or ${threads.titleAuto}`,
-          }
-        : {}),
-      resolvedSuggestedAt: resolved ? lastAt : null,
-      updatedAt: new Date(),
-    })
-    .where(and(eq(threads.orgId, orgId), eq(threads.rootMessageId, root.id), eq(threads.state, "open")))
-    .returning({ title: threads.title, titleAuto: threads.titleAuto });
-  const saved = updated[0];
-  if (!saved) return null;
-  // A range thread's root shows its title in the channel: kept in step.
-  if (title && saved.titleAuto && saved.title === title && root.meta.threadStart) {
-    await db
-      .update(messages)
+  const saved = await db.transaction(async (tx) => {
+    const ids = [root.id, ...replies.map((reply) => reply.id)];
+    const sources = await tx
+      .select({ id: messages.id, body: messages.body, deletedAt: messages.deletedAt })
+      .from(messages)
+      .where(and(eq(messages.orgId, orgId), inArray(messages.id, ids)))
+      .orderBy(messages.id)
+      .for("update");
+    // An assessment already sent to the model must not replace a title after one of its sources was removed.
+    if (
+      sources.length !== ids.length ||
+      sources.some((m) => m.deletedAt) ||
+      sources.find((m) => m.id === root.id)?.body !== root.body
+    )
+      return null;
+    await tx
+      .insert(threads)
+      .values({ orgId, channelId: root.channelId, rootMessageId: root.id })
+      .onConflictDoNothing({ target: [threads.orgId, threads.rootMessageId] });
+    const [updated] = await tx
+      .update(threads)
       .set({
-        meta: sql`jsonb_set(${messages.meta}, '{threadStart,title}', ${JSON.stringify(title)}::jsonb)`,
+        ...(title && mayTitle
+          ? {
+              title: sql`case when ${threads.title} is null or ${threads.titleAuto} then ${title} else ${threads.title} end`,
+              titleAuto: sql`${threads.title} is null or ${threads.titleAuto}`,
+            }
+          : {}),
+        resolvedSuggestedAt: resolved ? last.createdAt : null,
+        updatedAt: new Date(),
       })
-      .where(and(eq(messages.id, root.id), eq(messages.orgId, orgId)));
-  }
+      .where(and(eq(threads.orgId, orgId), eq(threads.rootMessageId, root.id), eq(threads.state, "open")))
+      .returning({ title: threads.title, titleAuto: threads.titleAuto });
+    // A range thread's root shows its title in the channel.
+    if (title && updated?.titleAuto && updated.title === title && root.meta.threadStart) {
+      await tx
+        .update(messages)
+        .set({ meta: sql`jsonb_set(${messages.meta}, '{threadStart,title}', ${JSON.stringify(title)}::jsonb)` })
+        .where(and(eq(messages.id, root.id), eq(messages.orgId, orgId)));
+    }
+    return updated;
+  });
+  if (!saved) return null;
   const changed = (title && saved.title === title && title !== row?.title) || resolved !== !!row?.resolvedSuggestedAt;
   if (changed) {
     await publishChannelEvent(deps.pubsub, {

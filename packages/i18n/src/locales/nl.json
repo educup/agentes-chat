@@ -2615,7 +2615,27 @@
     "count_one": "{{count}} agent",
     "count_other": "{{count}} agents",
     "workingIn": "aan het werk in #{{channel}}",
-    "ofOwner": "van {{owner}}"
+    "ofOwner": "van {{owner}}",
+    "personalOf": "{{name}} (van {{owner}})"
+  },
+  "personalAgents": {
+    "yours": "Jouw agents",
+    "chip": "Persoonlijk",
+    "chipOf": "Persoonlijk (van {{owner}})",
+    "held": "Gepauzeerd door een admin",
+    "heldBy": "Gepauzeerd door {{name}}",
+    "pause": "Pauzeren",
+    "release": "Hervatten",
+    "paused": "Agent gepauzeerd",
+    "released": "Agent hervat",
+    "new": {
+      "forMe": "Alleen voor mij",
+      "forMeHint": "Alleen jij praat ermee. Hij leest wat jij leest, waar jij het toestaat.",
+      "forTeam": "Voor de workspace",
+      "forTeamHint": "De agent van het team, volgens de regels van de workspace.",
+      "setupFailed": "{{name}} is gemaakt, maar de AI is niet ingesteld: {{reason}}",
+      "unsupported": "Persoonlijke agents zijn hier nog niet beschikbaar."
+    }
   },
   "sidebarFavorites": {
     "title": "Favorieten",
@@ -3036,6 +3056,9 @@
     "working_other": "{{count}} agents aan het werk"
   },
   "channel": {
+    "deleteMessage": "Bericht verwijderen",
+    "deleteMessageConfirm": "Dit bericht en de niet-gedeelde bijlagen voor iedereen verwijderen? Opslag met versiebeheer kan kopieën van bestanden, transcripties en opnamen 30 dagen bewaren.",
+    "messageDeleted": "Bericht verwijderd",
     "teamStalled": "Team staat stil",
     "settingsNav": {
       "permissions": "Rechten",
@@ -3850,6 +3873,7 @@
   "routing": {
     "title": "Wie de agents kiest",
     "reflectionOff": "Het geheugen leert nog niet van afgeronde gesprekken: daarvoor is een sleutel van een aanbieder nodig, hierboven.",
+    "endpointUnavailable": "Achtergrondtaken zijn gepauzeerd. Sta een endpoint toe, sla een model op en test het.",
     "how": "Hoe agents worden gekozen",
     "by": {
       "jev": "Jev kiest wie elk bericht zonder vermelding beantwoordt.",
@@ -6046,6 +6070,12 @@
       "lineBare": "Je account is ingelogd op een ander apparaat",
       "app": "agentes-app",
       "github": "GitHub-account @{{login}} is aan je account gekoppeld. Was jij het niet? Ontkoppel het in je account."
+    },
+    "personalAgent": {
+      "handleCeded": "Je {{name}} heet nu @{{handle}}: de workspace heeft een @{{old}}",
+      "held": "Een admin heeft je {{name}} gepauzeerd",
+      "released": "Een admin heeft je {{name}} weer vrijgegeven",
+      "deleted": "Een admin heeft je {{name}} verwijderd"
     },
     "what": {
       "mention": "<b>{{name}}</b> heeft je vermeld",
@@ -11120,6 +11150,9 @@
     "picks": "{{provider}} · Goede keuzes"
   },
   "endpoint": {
+    "backgroundTasks": "Dit endpoint voor achtergrondtaken gebruiken",
+    "backgroundTasksHelp": "Routering en taken kunnen gespreksgeschiedenis naar dit endpoint sturen en kosten op de sleutel veroorzaken.",
+    "testAgain": "Het endpoint is gewijzigd. Sla het op en test het opnieuw.",
     "option": "Andere provider",
     "optionSub": "Compatibel met OpenAI of Claude: een gateway, Ollama, vLLM, LM Studio, LiteLLM",
     "name": "Naam",
@@ -11141,6 +11174,7 @@
     "addModel": "Een model toevoegen",
     "add": "Toevoegen",
     "modelPlaceholder": "Model-id, zoals llama-4",
+    "systemModel": "Dit endpointmodel moet eerst slagen voor de tooltest.",
     "modelInvalid": "Dat lijkt geen model-id.",
     "priceIn": "{{model}}: invoerprijs",
     "priceOut": "{{model}}: uitvoerprijs",
@@ -17813,6 +17847,13 @@
       "ownerBoth": "De eigenaar is een persoon of een rol, niet allebei. Kies er één.",
       "ownerRoleUnknown": "Die rol bestaat niet meer in deze werkruimte. Kies een andere eigenaar."
     },
+    "personalAgent": {
+      "disabled": "Persoonlijke agents staan uit in deze workspace. Vraag een admin om ze aan te zetten.",
+      "limit": "Je hebt al {{limit}} persoonlijke agents. Archiveer er een om een nieuwe te maken.",
+      "dailyLimit": "Je hebt vandaag {{limit}} persoonlijke agents gemaakt. Probeer het morgen opnieuw.",
+      "ownerOnly": "Een persoonlijke agent praat alleen met zijn eigenaar, en alleen die past hem aan.",
+      "workspaceKey": "Een persoonlijke agent kan geen API-sleutel van de workspace gebruiken."
+    },
     "account": {
       "notRestorable": "Dit account kan niet meer hersteld worden.",
       "notOwner": "Alleen wie dit account of abonnement heeft gekoppeld, kan dit doen.",
@@ -20046,6 +20087,7 @@
     "defaultBudget": "Maandbudget per agent (US$)",
     "defaultBudgetHelp": "Agents zonder eigen budget gebruiken dit. Wijzig het eigen budget van een agent op zijn pagina. Beheerders zien bedragen, leden zien percentages.",
     "usageTotal": "{{amount}} in totaal sinds {{since}}",
+    "usagePersonal": "Persoonlijke agents",
     "kinds": {
       "agent": "Agents",
       "router": "Router",

@@ -1,8 +1,22 @@
-import { and, asc, type Database, desc, type Executor, eq, gt, inArray, isNull, schema, sql } from "@agenteschat/db";
-import { appLocale, localeInfo } from "@agenteschat/i18n/locale";
+import {
+  and,
+  asc,
+  type Database,
+  desc,
+  type Executor,
+  eq,
+  gt,
+  inArray,
+  isNull,
+  or,
+  schema,
+  sql,
+} from "@agenteschat/db";
+import { appLocale, DEFAULT_LOCALE, localeInfo } from "@agenteschat/i18n/locale";
 import { isAutoModel } from "@agenteschat/providers";
 import { hasApp, replaceableGrants, resolveApps } from "./access";
-import { editsAgent } from "./audience";
+import { getAgentCached } from "./agents";
+import { editsAgent, personalActivityVisibleSql } from "./audience";
 import { recordAudit } from "./audit";
 import { autoLine, autoModelFor } from "./auto-model";
 import { changesPermissions, looksLikeSecret } from "./context/items";
@@ -26,8 +40,10 @@ import {
   skillDetail,
   skillFolderFiles,
   skillFor,
+  skillOwnerSql,
   skillsOf,
   validateSkill,
+  workspaceSkillSql,
   writeSkillVersion,
 } from "./skills";
 import { zip } from "./zip";
@@ -103,7 +119,7 @@ const weekAgo = (now = new Date()) => new Date(now.getTime() - SKILL_WEEK_DAYS *
 async function languageOf(db: Executor, userId: string | null | undefined) {
   if (!userId) return localeInfo("en").english;
   const [u] = await db.select({ locale: users.locale }).from(users).where(eq(users.id, userId));
-  return localeInfo(appLocale([u?.locale]) ?? "en").english;
+  return localeInfo(appLocale([u?.locale]) ?? DEFAULT_LOCALE).english;
 }
 
 /**
@@ -158,13 +174,13 @@ export async function describeSkill(deps: ContextDeps, orgId: string, skillId: s
   const [s] = await deps.db
     .select()
     .from(skills)
-    .where(and(eq(skills.id, skillId), eq(skills.orgId, orgId), isNull(skills.deletedAt)));
-  if (!s) return;
+    .where(and(eq(skills.id, skillId), eq(skills.orgId, orgId), isNull(skills.deletedAt), workspaceSkillSql));
+  if (!s) return false;
   const hash = describedHashOf(s);
-  if (s.describedHash === hash && s.summary) return;
+  if (s.describedHash === hash && s.summary) return false;
   // Without the workspace's summary model (no key for it), nothing is written: the apps show the skill's own name.
-  const model = await resolveSummaryModel(deps, orgId).catch(() => null);
-  if (!model || !(await deps.gateway.hasModelCredential({ orgId, model, credentialId: null }))) return;
+  const model = await resolveSummaryModel(deps, orgId, undefined).catch(() => null);
+  if (!model || !(await deps.gateway.hasModelCredential({ orgId, model, credentialId: null }))) return false;
   const language = await languageOf(deps.db, s.ownerUserId ?? s.createdByUserId);
   const result = await deps.gateway.complete({
     orgId,
@@ -186,10 +202,10 @@ export async function describeSkill(deps: ContextDeps, orgId: string, skillId: s
   try {
     raw = JSON.parse(result.text) as typeof raw;
   } catch {
-    return;
+    return false;
   }
   const summary = oneLine(raw.summary, 120);
-  if (!summary) return;
+  if (!summary) return false;
   await deps.db
     .update(skills)
     .set({
@@ -198,6 +214,7 @@ export async function describeSkill(deps: ContextDeps, orgId: string, skillId: s
       describedHash: hash,
     })
     .where(and(eq(skills.id, s.id), eq(skills.orgId, orgId)));
+  return true;
 }
 
 /** A person names a skill (its page): kept through new versions. Empty gives it back its own name. */
@@ -312,7 +329,13 @@ export async function skillRecentUses(
     .from(skillUses)
     .leftJoin(channels, and(eq(channels.id, skillUses.channelId), eq(channels.orgId, orgId)))
     .leftJoin(messages, and(eq(messages.id, skillUses.messageId), eq(messages.orgId, orgId)))
-    .where(and(eq(skillUses.orgId, orgId), eq(skillUses.skillId, skillId)))
+    .where(
+      and(
+        eq(skillUses.orgId, orgId),
+        eq(skillUses.skillId, skillId),
+        personalActivityVisibleSql(orgId, sql`${skillUses.agentId}`, actorId),
+      ),
+    )
     .orderBy(desc(skillUses.createdAt))
     .limit(limit);
   const placeIds = [...new Set(rows.flatMap((r) => (r.channelId ? [r.channelId] : [])))];
@@ -387,11 +410,27 @@ export async function skillHistory(
   db: Database,
   s: Pick<SkillDetail, "id" | "lastUpdate">,
   orgId: string,
+  actorId: string,
 ): Promise<SkillEvent[]> {
   const audits = await db
     .select()
     .from(auditLog)
-    .where(and(eq(auditLog.orgId, orgId), eq(auditLog.targetType, "skill"), eq(auditLog.targetId, s.id)))
+    .where(
+      and(
+        eq(auditLog.orgId, orgId),
+        eq(auditLog.targetType, "skill"),
+        eq(auditLog.targetId, s.id),
+        or(
+          sql`${auditLog.actorType} is distinct from 'agent'`,
+          personalActivityVisibleSql(
+            orgId,
+            sql`case when ${auditLog.actorId} ~* '^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$'
+                then ${auditLog.actorId}::uuid end`,
+            actorId,
+          ),
+        ),
+      ),
+    )
     .orderBy(desc(auditLog.createdAt))
     .limit(SKILL_HISTORY_SHOWN);
   const acts = await db
@@ -402,6 +441,7 @@ export async function skillHistory(
         eq(agentActions.orgId, orgId),
         eq(agentActions.targetId, s.id),
         inArray(agentActions.kind, ["skill.updated", "skill.created"]),
+        personalActivityVisibleSql(orgId, sql`${agentActions.agentId}`, actorId),
       ),
     )
     .orderBy(desc(agentActions.createdAt))
@@ -558,7 +598,7 @@ export async function keyedModel(
 ): Promise<string | null> {
   const reachable = async (model: string | null) =>
     model !== null && (await deps.gateway.hasModelCredential({ orgId, model, credentialId: null }).catch(() => false));
-  const summary = await resolveSummaryModel(deps, orgId).catch(() => null);
+  const summary = await resolveSummaryModel(deps, orgId, undefined).catch(() => null);
   if (await reachable(summary)) return summary;
   const small = await smallModelFor(deps, orgId).catch(() => null);
   if (small) return small;
@@ -598,6 +638,7 @@ async function answerSkillAsk(
     const result = await deps.gateway.complete({
       orgId,
       agentId: who.agentId,
+      interactive: true,
       kind: "summary",
       model,
       system: ask.system,
@@ -794,6 +835,8 @@ export async function proposeSkillRewrite(
   plans?: Pick<MachineCaller, "call" | "status">,
 ): Promise<SkillProposal> {
   const s = await skillFor(deps.db, actorId, orgId, id, "change");
+  if (s.ownerAgentId && (await getAgentCached(deps.db, orgId, s.ownerAgentId))?.scope === "personal")
+    throw new ForbiddenError("Edit this personal agent's skill directly.");
   const asked = words.trim();
   if (!asked) throw new ValidationError("Say what to change.", "skill.change_empty");
   if (looksLikeSecret(asked))
@@ -964,10 +1007,19 @@ export async function agentSkillSuggestions(
 ): Promise<{ skillId: string; why: string }[]> {
   await requirePermission(deps.db, actorId, orgId, "read");
   const [agent] = await deps.db
-    .select({ id: agents.id, name: agents.name, role: agents.role, skillSuggestions: agents.skillSuggestions })
+    .select({
+      name: agents.name,
+      role: agents.role,
+      scope: agents.scope,
+      ownerUserId: agents.ownerUserId,
+      skillSuggestions: agents.skillSuggestions,
+    })
     .from(agents)
     .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId), isNull(agents.deletedAt)));
-  if (!agent) throw new NotFoundError("Agent not found");
+  if (!agent || (agent.scope === "personal" && agent.ownerUserId !== actorId))
+    throw new NotFoundError("Agent not found");
+  // Suggestions read a week's messages and use the workspace's summary model.
+  if (agent.scope === "personal") return [];
   const have = new Set(
     (
       await deps.db
@@ -989,10 +1041,10 @@ export async function agentSkillSuggestions(
         name: skills.name,
         title: skills.title,
         description: skills.description,
-        ownerUserId: skills.ownerUserId,
+        ownerUserId: skillOwnerSql,
       })
       .from(skills)
-      .where(and(eq(skills.orgId, orgId), isNull(skills.deletedAt)))
+      .where(and(eq(skills.orgId, orgId), isNull(skills.deletedAt), or(workspaceSkillSql, eq(skillOwnerSql, actorId))))
   ).filter((s) => !have.has(s.id) && (!s.ownerUserId || s.ownerUserId === actorId));
   const offered = new Set(library.map((s) => s.id));
   const kept = agent.skillSuggestions;
@@ -1015,7 +1067,7 @@ export async function agentSkillSuggestions(
     .orderBy(desc(schema.agentRuns.createdAt))
     .limit(40);
   const items: { skillId: string; why: string }[] = [];
-  const model = asked.length > 0 ? await resolveSummaryModel(deps, orgId).catch(() => null) : null;
+  const model = asked.length > 0 ? await resolveSummaryModel(deps, orgId, undefined).catch(() => null) : null;
   if (model && (await deps.gateway.hasModelCredential({ orgId, model, credentialId: null }))) {
     let text: string;
     try {

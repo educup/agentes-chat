@@ -129,7 +129,7 @@ function WeekCard({ message, card }: { message: Message; card: TeamWeekCard }) {
   const [marks, setMarks] = useState<Record<string, boolean>>({});
   const locale = i18n.language;
   const names: TeamWeekNames = {
-    agent: (id) => (id ? dir.anyAgent(id)?.name : undefined) ?? t("channel.unknownAgent"),
+    agent: (id) => (id ? dir.agentName(id) : undefined) ?? t("channel.unknownAgent"),
     handle: (id) => (id ? (dir.anyAgent(id)?.handle ?? null) : null),
     channel: (id) => channels.find((ch) => ch.id === id)?.name ?? "…",
     usd: (n) => formatUsd(locale, Math.round(n / NANO)),

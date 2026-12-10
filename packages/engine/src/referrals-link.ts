@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { type Database, eq, schema } from "@agenteschat/db";
-import { appLocale } from "@agenteschat/i18n/locale";
+import { resolveLocale } from "@agenteschat/i18n/locale";
 import { BILLING_LINK_SECONDS, linkReturnPath, linkUrl, sealLinkToken } from "./billing-link";
 import { can, listMemberships, type UserLocale } from "./organizations";
 import { closedRefusal } from "./standing";
@@ -54,7 +54,7 @@ export async function mintReferralsLink(
     userId,
     email: user.email,
     name: user.name,
-    locale: appLocale([user.locale], true) ?? "en",
+    locale: resolveLocale(user.locale),
     orgs: memberships
       .filter((m) => !closedRefusal(m.standing))
       .slice(0, REFERRALS_ORGS)

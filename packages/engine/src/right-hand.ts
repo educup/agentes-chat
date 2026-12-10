@@ -1,7 +1,18 @@
 import { LOCKED_BRAIN_PROTOCOL } from "@agenteschat/adapters";
-import { and, type Database, type Executor, eq, inArray, isNull, type SQL, schema, sql } from "@agenteschat/db";
+import {
+  and,
+  type Database,
+  type Executor,
+  eq,
+  inArray,
+  inTransaction,
+  isNull,
+  type SQL,
+  schema,
+  sql,
+} from "@agenteschat/db";
 import { serverText } from "@agenteschat/i18n";
-import { appLocale } from "@agenteschat/i18n/locale";
+import { resolveLocale } from "@agenteschat/i18n/locale";
 import { AUTO_MODEL } from "@agenteschat/providers";
 import type { Agent } from "./agents";
 import { accountOrderSql } from "./ai-accounts/chain";
@@ -128,6 +139,9 @@ export async function followOwner(db: Executor, orgId: string) {
  * comes with the workspace, as the workspace itself does.
  */
 export async function ensureRightHand(db: Executor, orgId: string): Promise<string | null> {
+  if (!inTransaction()) return db.transaction((tx) => ensureRightHand(tx, orgId));
+  const { cedePersonalHandles, lockHandles, tellCededHandles } = await import("./personal-agents/handles");
+  await lockHandles(db, orgId);
   const [had] = await db
     .select({ id: agents.id })
     .from(agents)
@@ -166,6 +180,8 @@ export async function ensureRightHand(db: Executor, orgId: string): Promise<stri
     .onConflictDoNothing()
     .returning({ id: agents.id });
   if (!made) return null;
+  // Its handle is the shared namespace's (ADR 0283 §3): a personal agent holding it moves, its owner told.
+  await tellCededHandles({ db: db as Database }, orgId, await cedePersonalHandles(db, orgId, [handle]));
   await followOwner(db, orgId);
   await db
     .insert(agentBudgetPeriods)
@@ -271,7 +287,7 @@ export async function scrubRightHandReply(
     triggerMessageId: run.triggerMessageId,
   }).catch(() => null);
   const [person] = personId ? await db.select({ locale: users.locale }).from(users).where(eq(users.id, personId)) : [];
-  const out = scrubSignIns(text, serverText(appLocale([person?.locale], true) ?? "en", "chat.body.redacted"));
+  const out = scrubSignIns(text, serverText(resolveLocale(person?.locale), "chat.body.redacted"));
   await recordAudit(db, {
     orgId: run.orgId,
     actor: { type: "agent", id: run.agentId },

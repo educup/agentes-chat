@@ -126,41 +126,73 @@ pub fn marker() -> &'static str {
     }
 }
 
-/// The app's config folder as Tauri names it (`app_config_dir`), before Tauri is up.
+/// The Linux base Tauri uses for `app_config_dir`, before the runtime is up.
 #[cfg(target_os = "linux")]
-fn config_dir() -> Option<std::path::PathBuf> {
+fn config_base() -> Option<std::path::PathBuf> {
     use std::path::PathBuf;
-    let base = std::env::var_os("XDG_CONFIG_HOME")
+    std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
-    Some(base.join(IDENTIFIER))
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
 }
 
-/// tauri.conf.json's `identifier`, the config folder's name.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-const IDENTIFIER: &str = "chat.agentes.desktop";
+#[cfg(target_os = "linux")]
+const LEGACY_IDENTIFIER: &str = "chat.agentes.desktop";
+
+/// Older EducUp builds could write the switch in the upstream directory before Tauri started. Copy only a valid
+/// choice, and only when the EducUp file is missing. The old file can still belong to another installed app.
+#[cfg(target_os = "linux")]
+fn read_early_compat(base: &Path, identifier: &str) -> Option<bool> {
+    use std::io::{ErrorKind, Write};
+
+    let dir = base.join(identifier);
+    let file = dir.join(COMPAT_FILE);
+    match std::fs::read_to_string(&file) {
+        Ok(text) => return chosen(Some(&text)),
+        Err(e) if e.kind() == ErrorKind::NotFound && identifier == crate::servers::EDUCUP_IDENTIFIER => {}
+        Err(_) => return None,
+    }
+
+    let old = std::fs::read_to_string(base.join(LEGACY_IDENTIFIER).join(COMPAT_FILE)).ok()?;
+    let previous = chosen(Some(&old))?;
+    if std::fs::create_dir_all(&dir).is_ok() {
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&file) {
+            Ok(mut created) => {
+                let _ = created.write_all(if previous { b"on" } else { b"off" });
+            }
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {
+                return chosen(std::fs::read_to_string(file).ok().as_deref());
+            }
+            Err(_) => {}
+        }
+    }
+    Some(previous)
+}
+
+#[cfg(target_os = "linux")]
+fn read_pending(base: &Path, identifier: &str) -> Option<String> {
+    std::fs::read_to_string(base.join(identifier).join(crate::cover::PENDING_FILE)).ok()
+}
 
 /// Before any thread starts (main.rs): sets or clears the variable WebKitGTK draws by, as decided.
 #[cfg(target_os = "linux")]
-pub fn choose() {
-    let dir = config_dir();
-    let read = |name: &str| dir.as_ref().and_then(|d| std::fs::read_to_string(d.join(name)).ok());
+pub fn choose(identifier: &str) {
+    let base = config_base();
     let own = match std::env::var_os(APP_SET_VAR) {
         Some(_) => None,
         None => std::env::var(DMABUF_VAR).ok(),
     };
     let asked = std::env::var_os(ARG_TAKEN_VAR).is_none() && std::env::args().any(|a| a == COMPAT_ARG);
     if asked {
-        if let Some(dir) = &dir {
-            let _ = write_compat(dir, true);
+        if let Some(base) = &base {
+            let _ = write_compat(&base.join(identifier), true);
         }
         std::env::set_var(ARG_TAKEN_VAR, "1");
     }
-    let last = read(crate::cover::PENDING_FILE);
+    let last = base.as_ref().and_then(|base| read_pending(base, identifier));
     let good = good_stack(&cards().into_iter().map(|(_, driver)| driver).collect::<Vec<_>>(), std::env::var_os("APPIMAGE").is_some());
     let _ = GOOD_STACK.set(good);
-    let choice = if asked { Some(true) } else { chosen(read(COMPAT_FILE).as_deref()) };
+    let choice = if asked { Some(true) } else { base.as_ref().and_then(|base| read_early_compat(base, identifier)) };
     let (cpu, why) = decide(own.as_deref(), choice, good, last.as_deref());
     if why != Why::Variable {
         if cpu {
@@ -175,7 +207,7 @@ pub fn choose() {
 }
 
 #[cfg(not(target_os = "linux"))]
-pub fn choose() {}
+pub fn choose(_identifier: &str) {}
 
 /// Once the app is up, never in a second launch on its way to the running one: an opening that fell back keeps
 /// Compatibility mode on, and Preferences says so once. True when it did; a switch that couldn't be written back on
@@ -519,6 +551,28 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn educup_reads_its_own_marker_and_migrates_only_a_missing_switch() {
+        let base = std::env::temp_dir().join(format!("agentes-graphics-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let educup_id = crate::servers::EDUCUP_IDENTIFIER;
+        let educup = base.join(educup_id);
+        let upstream = base.join(LEGACY_IDENTIFIER);
+        write_compat(&upstream, false).unwrap();
+        std::fs::write(upstream.join(crate::cover::PENDING_FILE), GPU_LOADED).unwrap();
+
+        assert_eq!(read_early_compat(&base, educup_id), Some(false));
+        assert_eq!(std::fs::read_to_string(educup.join(COMPAT_FILE)).unwrap(), "off");
+        assert_eq!(read_pending(&base, educup_id), None);
+        std::fs::write(educup.join(crate::cover::PENDING_FILE), GPU_LOADED).unwrap();
+        assert_eq!(read_pending(&base, educup_id).as_deref(), Some(GPU_LOADED));
+        write_compat(&educup, true).unwrap();
+        assert_eq!(read_early_compat(&base, educup_id), Some(true));
+        assert_eq!(read_early_compat(&base, LEGACY_IDENTIFIER), Some(false));
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
     #[test]
     fn a_good_stack_is_intel_or_amd_on_mesa_from_a_package() {
         let drivers = |list: &[&str]| list.iter().map(|d| d.to_string()).collect::<Vec<_>>();
@@ -535,10 +589,13 @@ mod tests {
         assert!(!good_stack(&drivers(&["i915"]), true));
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
-    fn the_switch_lives_where_tauri_keeps_the_app_config() {
-        let config: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
-        assert_eq!(config["identifier"], IDENTIFIER);
+    fn migration_uses_both_distribution_identifiers() {
+        let legacy: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let educup: serde_json::Value = serde_json::from_str(include_str!("../tauri.educup.conf.json")).unwrap();
+        assert_eq!(legacy["identifier"], LEGACY_IDENTIFIER);
+        assert_eq!(educup["identifier"], crate::servers::EDUCUP_IDENTIFIER);
     }
 
     #[cfg(target_os = "linux")]
