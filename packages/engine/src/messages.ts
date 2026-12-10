@@ -1699,6 +1699,11 @@ export async function postPersonMessage(
     clientId?: string | null;
     /** Server-side attachments (e.g. `{ issueId }` when asking an agent to implement an issue). */
     meta?: Record<string, unknown>;
+    /**
+     * Words this message copies from something held to an audience (a held card's questions, a block's title: ADR 0283
+     * §13, thirty-third round, R14): held to it too, checked by the gate before it is posted or routed.
+     */
+    audience?: string[] | null;
     /** Quote reply: the message this one answers (same channel; in a thread, that thread). Stored as `meta.replyTo`. */
     replyTo?: string | null;
     /** Files (artifact ids) uploaded for this message, or files of this channel. Stored as `meta.artifacts`. */
@@ -1803,6 +1808,7 @@ export async function postPersonMessage(
       body: input.body,
       origin: input.origin ?? "app",
       clientId,
+      ...(input.audience ? { audience: input.audience } : {}),
       meta:
         clientId || meta || input.steer === "now"
           ? {
