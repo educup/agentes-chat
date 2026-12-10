@@ -970,7 +970,10 @@ export async function insertMessageWithRuns(
 }> {
   // The chokepoint for words held to an audience (ADR 0283 §5): a run that kept one, or a relayed answer's. Checked
   // under the audience lock in this message's own transaction; the database refuses a held write that skipped it.
-  const authorRun = input.author.type === "agent" ? input.author.runId : null;
+  // The run it writes, or the run the server writes it for (`forRunId`: a line it said now, a notice it will read): held
+  // to that run's audience alike (ADR 0283 §5, thirty-first round), or what a reached run absorbed would reach whoever
+  // reads the conversation later.
+  const authorRun = input.author.type === "agent" ? (input.author.runId ?? input.author.forRunId ?? null) : null;
   if (input.unheld) {
     if (!inTransaction(tx)) throw new Error("An unheld consultation message is written in a transaction");
     await tx.execute(
@@ -2735,8 +2738,9 @@ async function withReceipts(
   const owners = await personalAgentOwners(db, orgId);
   const maySee = (id: string) => !privateAgentFor(owners, id, viewerId);
   const ownDetails = (m: Message) => !m.authorAgentId || maySee(m.authorAgentId);
-  // A person who reads the conversation reads its held words too: a delivered message is its history (ADR 0283 §5).
-  if (viewerId) list = await heldWordsForPeople(db, orgId, list);
+  // A person reads a held message only if it was checked for them, or an unreached run wrote it (thirty-first round):
+  // one a reached run wrote for fewer people is left out of a later joiner's history.
+  if (viewerId) list = await heldWordsForPeople(db, orgId, list, viewerId);
   list = list.filter((m) => ownDetails(m) || !personalInternalCard(m.meta));
   const detailed = list.filter(ownDetails);
   const agentMessageIds = detailed.flatMap((m) => (m.authorType === "agent" ? [m.id] : []));

@@ -157,9 +157,10 @@ describe("twenty-second round: every mailbox answer, before it is used (H1)", ()
       name: "mail_support_reply",
       input: { message_id: "t1", body: "ok", why: "It answers the customer's question; sending closes it." },
     });
-    // Twenty-third round: the original it read holds the run, so the reply itself is refused before any card.
+    // Twenty-third round: refused before any card. Thirty-first round (R5): outside its owner's DM it is refused before
+    // it reads the original, so nothing of it reached the run.
     expect(reply?.type).toBe("result");
-    expect(await heldReached(fx().db, fx().org.id, ctx.runId)).toEqual([fx().owner.id]);
+    expect(await heldReached(fx().db, fx().org.id, ctx.runId)).toBeNull();
   });
 
   test("a message another run read moments ago is the mailbox owner's too", async () => {

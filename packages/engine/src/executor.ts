@@ -4453,6 +4453,9 @@ async function executeRunInner(
     delete t.held;
     delete t.heldWording;
     const pause = await db.transaction(async (tx) => {
+      // Its cards are its words, gated as they are posted: the audience lock before its row (R13).
+      const { audienceFirst } = await import("./personal-agents/gate");
+      await audienceFirst(tx, run.id);
       const posted = await postPauseCards(tx, run, {
         approvals: [],
         questions: [{ id: questionId, toolUseId, text, choices: null }],

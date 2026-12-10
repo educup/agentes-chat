@@ -348,6 +348,9 @@ export async function deliverParked(
   );
   if (!still) return;
   return db.transaction(async (tx) => {
+    // A consultation it hands to the run takes the audience lock (shared): before any run's row (R13).
+    const { audienceShared } = await import("./personal-agents/gate");
+    await audienceShared(tx, orgId);
     if (!(await tryXactLock(tx, `inbox:${input.agentId}`))) {
       const retryAt = Date.now() + INBOX_LOOK_MS;
       const look = input.look + 1;

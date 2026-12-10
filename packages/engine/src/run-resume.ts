@@ -79,6 +79,9 @@ export async function resumeRunWithResult(
   },
 ): Promise<{ runId: string; notice?: Message } | null> {
   const resumed = await db.transaction(async (tx) => {
+    // What it posts for the run is held to its audience: that lock before its row (R13).
+    const { audienceFirst } = await import("./personal-agents/gate");
+    await audienceFirst(tx, input.runId);
     const [row] = await tx.select().from(agentRuns).where(eq(agentRuns.id, input.runId)).for("update");
     if (!row) return null;
     const t = row.transcript as StoredTranscript | null;
@@ -239,6 +242,9 @@ export async function deliverNoticeToRun(
     origins?: readonly ConsultationOrigin[] | null;
   } = {},
 ): Promise<{ message: Message; runs: AgentRun[] }> {
+  // Written for the run (`forRunId`), so held to its audience by the gate: the audience lock before its row (R9).
+  const { audienceFirst } = await import("./personal-agents/gate");
+  await audienceFirst(tx, run.id);
   const { active, report } = await noticeDestination(tx, run, options);
   const wake = options.wake !== false;
   // What the run it is for carried goes with it (ADR 0283 §13): a run it starts or joins goes on with that run's work,

@@ -648,6 +648,11 @@ export async function searchVisible(
   const wantsFiles = !input.messages && (!input.kinds || input.kinds.includes("file"));
   const hits = await index.query({
     fileExcluded: wantsFiles ? (fileId) => fileHeldFromSql(fileId, null) : undefined,
+    // A shared memory item the standing-context read predicate keeps out, at query time before ranking (R12): a row
+    // indexed before the gate, or since its lineage changed, never ranks.
+    itemExcluded: (itemId) =>
+      sql`exists (select 1 from context_items sx_ci where sx_ci.id = ${itemId}
+        and not ${standingReadableSql("sx_ci")})`,
     text: input.text,
     embedding: embedded?.vectors[0] ?? null,
     embeddingModel: embedded?.model,

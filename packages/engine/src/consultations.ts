@@ -752,6 +752,8 @@ const HELD_WORDS: Record<Exclude<BrakeOutcome, "later" | "digest">, string> = {
  */
 export async function startNoteRun(db: Database, message: Message, targetAgentId: string) {
   return db.transaction(async (tx) => {
+    // The note's row takes the audience lock (shared) as its run is set: before the run's row (R13).
+    await audienceShared(tx, message.orgId);
     const started = await startOrJoinRun(tx, message, targetAgentId, "dm", { park: 1 });
     const runId = started ? ("created" in started ? started.created.id : started.joined) : null;
     if (runId)

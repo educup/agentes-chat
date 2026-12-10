@@ -36,6 +36,7 @@ import {
   handOffsFrom,
   insertMessage,
   listExternalAgents,
+  listMessages,
   MCP_EVENT_DELIVERY_JOB,
   type Message,
   markThreadConfidential,
@@ -70,6 +71,7 @@ import { lockAudience } from "../src/consultation-origins";
 import { enqueueRunJob } from "../src/mission-runs";
 import type { OutboxJob } from "../src/outbox";
 import { admitFile, admitHeldMessages } from "../src/personal-agents/admit";
+import { heldWordsForPeople } from "../src/personal-agents/held-text";
 import { absorb } from "../src/personal-agents/provenance";
 import { audienceOfAnchors, ensurePersonalAudience } from "../src/personal-agents/reach";
 import { settleReach } from "../src/reach";
@@ -2802,7 +2804,8 @@ describe("a personal external agent's answer goes on only where its owner alone 
       { model: "claude-sonnet-5-5" },
     );
     await makePersonal(f.db, pia.id, bruno.id);
-    const channelId = where === "dm" ? (await openDm(f.db, bruno.id, f.org.id, { agentId: pia.id })).id : f.general.id;
+    let channelId = f.general.id;
+    if (where === "dm") channelId = (await openDm(f.db, bruno.id, f.org.id, { agentId: pia.id })).id;
     // Dot reads where Pia works, so where the question comes from refuses nothing.
     await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId, agentId: dot.agentId });
     const trigger = await insertMessage(f.db, {
@@ -2892,6 +2895,7 @@ describe("a personal external agent's answer goes on only where its owner alone 
     const [asker] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, run.id));
     return {
       bruno,
+      channelId,
       asker,
       notice,
       row: after,
@@ -2938,6 +2942,21 @@ describe("a personal external agent's answer goes on only where its owner alone 
       expect(JSON.stringify(notice.meta?.noticeOrigins ?? [])).toContain(elsewhere);
     });
   }
+
+  test("its relayed answer stays in its owner's history and out of anyone else's (phase 2's thirty-first round)", async () => {
+    const { bruno, channelId, notice, words } = await dotAnswers("dm", "onTime");
+    // Relayed where only Bruno reads, held to him, written for the asking run: no run of its own to count as unreached.
+    expect(notice.audience).toEqual([bruno.id]);
+    expect(notice.agentRunId ?? null).toBeNull();
+    expect(words).toContain("Dot says: it is 42");
+    // Bruno's history keeps it, words and all.
+    const own = await listMessages(f.db, bruno.id, f.org.id, channelId);
+    expect(JSON.stringify(own.find((m) => m.id === notice.id) ?? null)).toContain("Dot says: it is 42");
+    // Anyone it wasn't checked for (a reader who came later) gets neither the message nor its words.
+    const ana = await member("ana2");
+    const theirs = await heldWordsForPeople(f.db, f.org.id, [notice], ana.id);
+    expect(theirs).toEqual([]);
+  });
 });
 
 describe("a question to an external agent carries the asker's reach as it asked (ADR 0283 §13, phase 2's twentieth round)", () => {

@@ -5,6 +5,7 @@ import {
   createImapConnectionTester,
   createImapMailConnector,
   createImapPoller,
+  decodeTransfer,
   downloadCapped,
   type ImapMailbox,
   type ImapMailboxStatus,
@@ -1076,27 +1077,86 @@ describe("IMAP connection tester", () => {
   });
 });
 
-describe("an attachment's download (twenty-ninth round)", () => {
-  /** imapflow's download: it stops at `maxBytes` without saying so. */
-  const client = (bytes: number) => ({
-    download: async (_range: string, _part: string, options: { maxBytes?: number }) => {
-      const data = Buffer.alloc(Math.min(bytes, options.maxBytes ?? bytes), 1);
-      return {
-        meta: { contentType: "application/pdf" },
-        content: (async function* () {
-          yield data;
-        })(),
-      };
+describe("an attachment's download (thirty-first round)", () => {
+  /**
+   * A server with one part `2`: it answers BODYSTRUCTURE (its `size` as it claims it) and the part's encoded bytes, cut
+   * at what is asked, as IMAP does. `download` is imapflow's: the encoded bytes cut at `maxBytes`, then decoded.
+   */
+  const server = (
+    raw: Buffer,
+    node: { type: string; encoding: string; parameters?: Record<string, string> },
+    size = raw.length,
+  ) => ({
+    fetchOne: async (
+      _range: string,
+      query: { bodyStructure?: boolean; bodyParts?: { key: string; maxLength: number }[] },
+    ) => {
+      if (query.bodyStructure)
+        return { uid: 1, bodyStructure: { type: "multipart/mixed", childNodes: [{ part: "2", size, ...node }] } };
+      const asked = query.bodyParts?.[0];
+      return { uid: 1, bodyParts: new Map([["2", raw.subarray(0, asked?.maxLength ?? raw.length)]]) };
     },
+    download: async (_range: string, _part: string, options: { maxBytes?: number }) => ({
+      meta: { contentType: node.type },
+      content: (async function* () {
+        yield decodeTransfer(raw.subarray(0, options.maxBytes ?? raw.length), node.encoding);
+      })(),
+    }),
   });
 
-  test("one larger than the limit is refused, never cut short", async () => {
-    await expect(downloadCapped(client(11) as never, 1, "2", 10)).rejects.toThrow("Attachment is too large");
+  /** `text` as quoted-printable, with soft breaks every 70 characters. */
+  const qp = (text: string) =>
+    Buffer.from(
+      (
+        text
+          .replace(/[=\u0080-\uffff]/g, (c) =>
+            [...Buffer.from(c)].map((b) => `=${b.toString(16).toUpperCase().padStart(2, "0")}`).join(""),
+          )
+          .match(/.{1,70}/g) ?? []
+      ).join("=\r\n"),
+      "latin1",
+    );
+  const b64 = (bytes: Buffer) => Buffer.from((bytes.toString("base64").match(/.{1,76}/g) ?? []).join("\r\n"), "latin1");
+
+  test("a format=flowed quoted-printable part longer than the limit is refused, though its server says it is small", async () => {
+    const text = `${"linha do texto ".repeat(13)}fim-4210`; // 203 bytes decoded
+    expect(Buffer.byteLength(text)).toBe(203);
+    const part = server(
+      qp(text),
+      { type: "text/plain", encoding: "quoted-printable", parameters: { format: "flowed", charset: "utf-8" } },
+      10,
+    );
+    await expect(downloadCapped(part as never, 1, "2", 100)).rejects.toThrow("Attachment is too large");
   });
 
-  test("one exactly at the limit comes whole", async () => {
-    const got = await downloadCapped(client(10) as never, 1, "2", 10);
-    expect(got?.data.byteLength).toBe(10);
-    expect(got?.contentType).toBe("application/pdf");
+  test("a base64 part longer than the limit is refused, by its decoded size and by its encoded one", async () => {
+    const small = server(b64(Buffer.alloc(150, 7)), { type: "application/pdf", encoding: "base64" });
+    await expect(downloadCapped(small as never, 1, "2", 100)).rejects.toThrow("Attachment is too large");
+    const huge = server(b64(Buffer.alloc(5000, 7)), { type: "application/pdf", encoding: "base64" }, 10);
+    await expect(downloadCapped(huge as never, 1, "2", 100)).rejects.toThrow("Attachment is too large");
+  });
+
+  test("one within the limit comes whole, decoded", async () => {
+    const bytes = Buffer.from(Array.from({ length: 90 }, (_, i) => i));
+    const pdf = await downloadCapped(
+      server(b64(bytes), { type: "application/pdf", encoding: "base64" }) as never,
+      1,
+      "2",
+      100,
+    );
+    expect(Buffer.from(pdf?.data ?? []).equals(bytes)).toBe(true);
+    expect(pdf?.contentType).toBe("application/pdf");
+    const note = await downloadCapped(
+      server(qp("café com açúcar"), {
+        type: "text/plain",
+        encoding: "quoted-printable",
+        parameters: { charset: "utf-8" },
+      }) as never,
+      1,
+      "2",
+      100,
+    );
+    expect(Buffer.from(note?.data ?? []).toString("utf8")).toBe("café com açúcar");
+    expect(note?.contentType).toBe("text/plain; charset=utf-8");
   });
 });

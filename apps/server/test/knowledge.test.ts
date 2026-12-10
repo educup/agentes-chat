@@ -344,12 +344,13 @@ test("the server's own lessons reach people without their template, a proposal's
   };
   expect(memories.memories).toMatchObject([{ text: "Remover o sistema antigo.", how: "refused" }]);
 
-  // Its memory gone: the code, never the line written for the logs.
+  // Its memory gone: a pending proposal whose items can't all be found can't be placed, and is withheld (ADR 0283 §13,
+  // thirty-first round, M3: fail closed), never shown with the line written for the logs.
   await t.db
     .update(schema.contextProposals)
     .set({ itemIds: [crypto.randomUUID()] })
     .where(eq(schema.contextProposals.id, row?.id ?? ""));
-  expect(await reasons()).toMatchObject([{ why: "", whyCode: "seen", evidence: [] }]);
+  expect(await reasons()).toEqual([]);
 });
 
 test("the team week's reasons reach people as codes, and the list ends an inbox row with nothing left to decide", async () => {
