@@ -15,7 +15,7 @@ import { createLlmScheduleReader, type ScheduleReader } from "../schedule-reader
 import type { ToolLabelWriter } from "../tool-label-words";
 import { neutralizeUntrusted } from "../untrusted";
 import { isPersonalWorkspace } from "../workspace-mode";
-import { type ContextItem, insertContextItem, type MemoryJudging, supersede } from "./items";
+import { type ContextItem, insertContextItem, type MemoryJudging, sharedWriteGuard, supersede } from "./items";
 
 const { messages, users, agents, contextItems, organizationSettings } = schema;
 
@@ -47,7 +47,14 @@ export interface ContextDeps {
 
 /** How memory writes are judged: by meaning, in every organization (ADR 0028). */
 export function memoryJudging(deps: ContextDeps, source?: MemoryJudging["source"]): MemoryJudging {
-  return { judge: judgeOf(deps), semantic: true, source };
+  // A run's writes others read are checked again under its row lock right before they are written (R6).
+  const runId = source?.runId && /^[0-9a-f-]{36}$/i.test(source.runId) ? source.runId : null;
+  return {
+    judge: judgeOf(deps),
+    semantic: true,
+    source,
+    ...(runId && source ? { beforeWrite: sharedWriteGuard(runId, source.agentId) } : {}),
+  };
 }
 
 /** The judge of these deps: the configured one (Jev with fallback), else the org's cheap model. */

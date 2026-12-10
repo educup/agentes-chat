@@ -22,6 +22,10 @@ CREATE TRIGGER issues_audience_lock BEFORE UPDATE OF restricted, audience_user_i
 CREATE TRIGGER artifacts_audience_lock BEFORE UPDATE OF share, share_user_ids, share_role_ids, channel_id, deleted_at
   ON artifacts FOR EACH ROW EXECUTE FUNCTION personal_audience_lock();--> statement-breakpoint
 CREATE TRIGGER org_roles_audience_lock BEFORE UPDATE OF permissions ON org_roles
+  FOR EACH ROW EXECUTE FUNCTION personal_audience_lock();--> statement-breakpoint
+-- Twentieth round: sealing a thread (ADR 0190) changes what a held run may publish from it, as a widening write does:
+-- it waits for a publication holding the lock (`proposeFromItem`) and that one for it.
+CREATE TRIGGER confidential_threads_audience_lock BEFORE INSERT ON confidential_threads
   FOR EACH ROW EXECUTE FUNCTION personal_audience_lock();
 --> statement-breakpoint
 -- ADR 0283 §5: who reads a conversation, and a file, for the gate below. The bodies are the engine's `anchorReadersSql`

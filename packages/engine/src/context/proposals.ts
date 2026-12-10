@@ -351,6 +351,10 @@ export async function proposeFromItem(
     return null;
   }
   const [proposal] = await db.transaction(async (tx) => {
+    // Serialized with every write that widens who reads a conversation (visibility, members, roles: the audience lock
+    // their triggers take, twentieth round, R6), so its sources' check holds until the proposal is in.
+    const { lockAudience } = await import("../personal-agents/reach");
+    await lockAudience(tx, item.orgId);
     // The item as it stands now, locked with its claim (ADR 0283 §13, eighteenth round, R6): its sources checked
     // again and its words taken from this row, not from the one read before.
     const [locked] = await tx

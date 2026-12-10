@@ -476,13 +476,57 @@ export interface MemoryJudging {
    * Checked in the write's own transaction, after any candidate was admitted and right before anything is written
    * (ADR 0283 §13, eighteenth round, R6): it throws to write nothing (a learning run reached on the way).
    */
-  beforeWrite?: (tx: Executor) => Promise<void>;
+  beforeWrite?: (tx: Executor, input: NewContextItem) => Promise<void>;
 }
 
 /** Whether the writer behind `judging` (its run, else none: a job) may read `old`, held words included. */
+/** A run that reached something private on the way keeps no memory others read (`sharedWriteGuard`). */
+export class HeldOnTheWay extends Error {
+  constructor() {
+    super(
+      "Not saved: this run read restricted content: it keeps memory only for itself (this agent's own), never for a person or the team.",
+    );
+  }
+}
+
+/**
+ * The write guard of a run's own memory writes (ADR 0283 §13, twentieth round, R6): a write others read (a person's,
+ * a channel's, the team's, another agent's) checks, under the run's row lock and in the write's own transaction, that
+ * the run is still unreached; its own agent's memory keeps its held rules.
+ */
+export const sharedWriteGuard = (runId: string, agentId: string) => async (tx: Executor, input: NewContextItem) => {
+  if (input.scopeType === "agent" && input.agentId === agentId) return;
+  const [row] = await tx
+    .select({ reached: schema.agentRuns.personalReached })
+    .from(schema.agentRuns)
+    .where(and(eq(schema.agentRuns.id, runId), eq(schema.agentRuns.agentId, agentId)))
+    .for("update");
+  if (row?.reached) throw new HeldOnTheWay();
+};
+
 async function admitsCandidate(tx: Executor, orgId: string, judging: MemoryJudging, old: ContextItem) {
   const { admitHeldItems } = await import("../personal-agents/admit");
   const reader = judging.source?.runId || null;
+  // As retrieval reads it (ADR 0283 §13, twentieth round, R1): every conversation it came from is one the writing run
+  // reads where it answers (`injectableChannels`), and for a personal agent nothing of a sealed source. Checked before
+  // its admission, so a candidate kept out marks nothing.
+  if (reader && /^[0-9a-f-]{36}$/i.test(reader)) {
+    const [run] = await tx
+      .select({ agentId: schema.agentRuns.agentId, channelId: schema.agentRuns.channelId })
+      .from(schema.agentRuns)
+      .where(and(eq(schema.agentRuns.orgId, orgId), eq(schema.agentRuns.id, reader)));
+    if (run) {
+      const { injectableChannels } = await import("./tools");
+      const allowed = await injectableChannels(tx as unknown as Database, orgId, run.agentId, run.channelId, {
+        runId: reader,
+      });
+      if (!old.channelIds.every((c) => allowed.includes(c))) return false;
+      if ((await getAgentCached(tx as unknown as Database, orgId, run.agentId))?.scope === "personal") {
+        const { sealedItemIds } = await import("../personal-agents/reach");
+        if ((await sealedItemIds(tx, orgId, [old.id])).has(old.id)) return false;
+      }
+    }
+  }
   return (await admitHeldItems(tx, orgId, reader, [old])).has(old.id);
 }
 
@@ -526,7 +570,7 @@ export async function consolidateItem(
     const plan = await planConsolidation(db, judge, input);
     if (plan) {
       const done = await db.transaction(async (tx) => {
-        await judging.beforeWrite?.(tx);
+        await judging.beforeWrite?.(tx, input);
         return applyPlan(tx, input, plan, judging.mayReplace);
       });
       if (done) return done;
@@ -559,7 +603,7 @@ export async function consolidateItem(
     // An item made of held words (ADR 0283 §13, fifteenth round) is a candidate only for a writer it is admitted to
     // (`admitHeldItems`, which marks what it read): any other writer takes none of its text and changes nothing of it.
     const old = match && (await admitsCandidate(tx, input.orgId, judging, match)) ? match : undefined;
-    await judging.beforeWrite?.(tx);
+    await judging.beforeWrite?.(tx, input);
     if (!old) return { action: "created", item: await insertContextItem(tx, input) };
 
     if (similarity(old.content, input.content) >= SAME_ITEM_SIMILARITY) {

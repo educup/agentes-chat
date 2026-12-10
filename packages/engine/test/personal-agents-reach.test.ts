@@ -879,7 +879,8 @@ describe("round 2 review fixes (ADR 0283 phase 2)", () => {
         sql`select count(*)::int as n from pg_trigger where tgname like '%_audience_lock' and not tgisinternal`,
       ),
     );
-    expect(triggers?.n).toBe(8);
+    // Nine since the twentieth round: sealing a thread takes it too.
+    expect(triggers?.n).toBe(9);
   });
 
   test("a consultation's saved answer is withheld where its audience grew, and its detail shows only to its readers", async () => {
@@ -4732,5 +4733,15 @@ describe("round 18: the core (ADR 0283 §13)", () => {
     const [row] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, reader.runId));
     expect(row?.personalAudience).toContain(w.carla.id);
     expect(row?.personalReached).toBe(false);
+  });
+
+  test("sealing a thread takes the audience lock, as every write that changes what a held run may publish (twentieth round)", async () => {
+    f = await setup();
+    const rows = rowsOf<{ name: string }>(
+      await f.db.execute(
+        sql`select tgname as name from pg_trigger where tgname = 'confidential_threads_audience_lock'`,
+      ),
+    );
+    expect(rows.map((r) => r.name)).toEqual(["confidential_threads_audience_lock"]);
   });
 });
