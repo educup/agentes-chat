@@ -731,3 +731,11 @@ The core review found no leak, only runs marked reached for what never reached t
 - **Authorize, then read (R5).** `update_artifact` authorizes the edit before it reads the file. `look_at_comment` decides the comments without a side effect and takes in only the one it returns.
 - **A copy that fails halfway.** Every picture blob a live copy writes is tracked as it lands, and a failure anywhere in either loop deletes them all.
 - **Left to the core front (database).** No change is needed in 0427 or 0428 for this round: the locks above serialize with the existing transition trigger. A trigger lock on `live_assets` inserts by a held run would make the asset path take the file's row by itself, instead of relying on `assetGate`.
+
+### Phase 2 review fixes, eighteenth round: files and the Drive
+
+- **The instance's stored bytes.** The operator's total (`instanceStoredBytes`, `GET /storage`) leaves out the bytes of held files, as each workspace's meters do. It is their sum again, and a workspace whose only bytes are held isn't counted.
+- **A migration uploads before it decides (R6).** The bytes are read and uploaded to the workspace's bucket first. Then a short transaction under the file's locks (`fileHeldLocked`) decides and flips the pointer. A file that became held meanwhile keeps its platform copy, and the bucket copy just made is deleted. No lock is held across the external upload.
+- **A task's file events count what is shown.** Their words are rebuilt from the files the reader may see ("attached a file", never "attached 2 files" with one hidden).
+- **A file's comments.** `look_at_comment`, `comment_on_file` and `resolve_comment` number and list only the comments the run may read. A withheld comment's place, picture, frame and words never reach it. A new pin's label still counts every pin, as the apps number them.
+- **The tool registry.** It classifies the three explicitly: `look_at_comment` reads, `comment_on_file` writes a gated message, and `resolve_comment` marks a comment of its own conversation with no words of the run. The registration test lists them from a picture's own conversation.
