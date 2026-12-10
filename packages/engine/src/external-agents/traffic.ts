@@ -121,12 +121,14 @@ async function toRead(db: Database, p: ExternalAgentPrincipal, list: Stored[]): 
   ]);
   const agentName = new Map(agentRows.map((r) => [r.id, r.name]));
   const userName = new Map(userRows.map((r) => [r.id, r.name]));
-  // An external agent keeps no audience (ADR 0283 §13): held words reach it as the message's place and author only.
+  // An external agent keeps no audience (ADR 0283 §13): held words reach it as the message's place and author only. A
+  // message is held by the audience stored with it, as a run reads it (`readAsRun`): a held run's unheld question to a
+  // workspace agent (phase 2's fifteenth round) is read whole.
   const admitted = await admitHeld(
     db,
     p.orgId,
     null,
-    list.map((m) => ({ id: m.id, audience: m.audience, producerRunId: m.agentRunId })),
+    list.map((m) => ({ id: m.id, messageId: m.id, audience: m.audience, producerRunId: m.agentRunId })),
   );
   return list.map((m) => {
     const app = appAuthorOf(m.meta);

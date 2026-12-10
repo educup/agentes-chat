@@ -1,5 +1,5 @@
 {
-  "id": "793aee62-3d08-481b-ac8c-54b187e83a9a",
+  "id": "a7d247dc-80eb-4cee-9c27-93cc2c9e18db",
   "prevId": "bcd43cbe-dc70-4942-b074-e7fe9be3d90c",
   "version": "7",
   "dialect": "postgresql",
@@ -15420,6 +15420,67 @@
           "columns": [
             "machine_id",
             "call_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.machine_personal_workspaces": {
+      "name": "machine_personal_workspaces",
+      "schema": "",
+      "columns": {
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "machine_id": {
+          "name": "machine_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "owner_user_id": {
+          "name": "owner_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "first_at": {
+          "name": "first_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "machine_personal_workspaces_org_id_organizations_id_fk": {
+          "name": "machine_personal_workspaces_org_id_organizations_id_fk",
+          "tableFrom": "machine_personal_workspaces",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "machine_personal_workspaces_org_id_machine_id_owner_user_id_pk": {
+          "name": "machine_personal_workspaces_org_id_machine_id_owner_user_id_pk",
+          "columns": [
+            "org_id",
+            "machine_id",
+            "owner_user_id"
           ]
         }
       },

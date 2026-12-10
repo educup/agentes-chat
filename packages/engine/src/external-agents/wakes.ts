@@ -422,7 +422,10 @@ async function readableWakes(db: Executor, where: SQL) {
       createdAt: externalAgentWakes.createdAt,
       body: messages.body,
       // Held words (ADR 0283 §13): the wake is a signal only, its snippet empty; the message keeps where they came from.
-      held: sql<boolean>`${heldMessageSql(sql`${messages}`)}`,
+      // A held run's unheld question to a workspace agent (phase 2's fifteenth round: a consultation copy with no audience
+      // stored) is read whole, as a run reads it (`readAsRun`).
+      held: sql<boolean>`(${heldMessageSql(sql`${messages}`)}
+        and not (${messages.audience} is null and ${messages.meta} ? 'consultation'))`,
       authorType: messages.authorType,
       authorUserId: messages.authorUserId,
       authorAgentId: messages.authorAgentId,

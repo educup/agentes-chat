@@ -7,6 +7,7 @@ import { ago } from "../context";
 import { publishChannelEvent } from "../events";
 import { computerPreparing } from "../machine-provisioning";
 import { missionOfRun } from "../mission-context";
+import { computerWriteReaders } from "../personal-agents/computer";
 import { isRightHand } from "../right-hand";
 import { machineScope, NO_HOME_MESSAGE, toolMachineId } from "../right-hand-seats";
 import { replyThreadOf } from "../runs";
@@ -220,6 +221,9 @@ export function createGitToolSource(deps: GitToolDeps): ToolSource {
   function waitTool(): ToolDefinition {
     return {
       name: WAIT_FOR_CODE_TOOL,
+      // It writes the repositories to the computer (a checkout update): a held run only on its owner's private one
+      // (ADR 0283, fifteenth round).
+      heldReaders: computerWriteReaders,
       description:
         "Wait for the update of your checkouts on your computer (each repository fetched, its default branch fast-forwarded) that runs beside your turn, then see where each one is. Call it when the task needs the newest code and your turn said they were updating; with none running it starts one. Takes up to about a minute.",
       scope: "",
@@ -242,7 +246,7 @@ export function createGitToolSource(deps: GitToolDeps): ToolSource {
             return { content: preparing ? PREPARING_COMPUTER_MESSAGE : NO_COMPUTER_MESSAGE, isError: true };
           }
           if (!machines || !git) return { content: "Connected computers are not available here.", isError: true };
-          const at = { orgId: c.orgId, agentId: c.agentId, machineId };
+          const at = { orgId: c.orgId, agentId: c.agentId, machineId, runId: c.runId };
           const machineDeps = {
             db: c.db,
             hub: machines.hub,
@@ -422,7 +426,7 @@ export function createGitToolSource(deps: GitToolDeps): ToolSource {
                     github: deps.app ? { app: deps.app, http: github } : null,
                     ...(deps.sandbox.now ? { now: deps.sandbox.now } : {}),
                   },
-                  { orgId: c.orgId, agentId: c.agentId, machineId, scope },
+                  { orgId: c.orgId, agentId: c.agentId, machineId, scope, runId: c.runId },
                   {
                     repo: repo.name,
                     ...(given ? { dir: given } : {}),

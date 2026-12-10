@@ -174,9 +174,19 @@ export const NOTEBOOK_GUIDANCE =
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
 /** Whether a run may not write its agent's shared page (`notebook_write`, ADR 0283 §5, §13). */
-async function sharedPageClosed(ctx: { db: Executor; orgId: string; agentId: string; channelId: string }) {
-  const { isPersonalAgentId } = await import("./personal-agents/reach");
-  if (await isPersonalAgentId(ctx.db, ctx.orgId, ctx.agentId)) return true;
+async function sharedPageClosed(ctx: {
+  db: Executor;
+  orgId: string;
+  agentId: string;
+  channelId: string;
+  runId: string;
+}) {
+  // A personal agent's run that reached something private (ADR 0283 §13, fifteenth round) writes no shared page; an
+  // unreached one writes it as a workspace agent's would there (its later readers admit it by its producer).
+  const { heldReached, isPersonalAgentId } = await import("./personal-agents/reach");
+  if (await isPersonalAgentId(ctx.db, ctx.orgId, ctx.agentId)) {
+    if (!ctx.runId || (await heldReached(ctx.db, ctx.orgId, ctx.runId)) !== null) return true;
+  }
   const [here] = await ctx.db
     .select({ kind: schema.channels.kind, dmKey: schema.channels.dmKey })
     .from(schema.channels)
@@ -225,9 +235,9 @@ export function createNotebookToolSource(): ToolSource {
       },
       async execute(input, ctx) {
         const userId = await notebookPersonOf(ctx.db, ctx.channelId, ctx.agentId);
-        // The shared page is read in all its conversations (ADR 0283 §5, §13): a personal agent never writes it (what
-        // it read was narrowed for one audience), nor does any run in an agents' DM with a personal agent, whose words
-        // carry a consultation's private answer. A personal agent writes its owner's page, in their DM.
+        // The shared page is read in all its conversations (ADR 0283 §5, §13): a personal agent's run that reached
+        // something private never writes it, nor does any run in an agents' DM with a personal agent, whose words carry
+        // a consultation's private answer.
         if (!userId && (await sharedPageClosed(ctx))) {
           return {
             content:

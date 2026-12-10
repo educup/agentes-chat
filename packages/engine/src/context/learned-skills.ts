@@ -9,6 +9,7 @@ import type { Judge } from "../judge";
 import { notifySkillUpdate } from "../notification-producers";
 import { requirePermission } from "../organizations";
 import { enqueue } from "../outbox";
+import { heldItemSql } from "../personal-agents/admit";
 import { firstIn, productEvent } from "../product-events";
 import { queueSkillDescribe } from "../skill-library";
 import { restoreSkillSnapshot, type SkillSnapshot } from "../skill-updates";
@@ -731,6 +732,10 @@ export async function shareAcrossAgents(deps: ContextDeps, orgId: string) {
         eq(contextItems.disputed, false),
         sql`${contextItems.agentId} is not null`,
         or(eq(contextItems.kind, "lesson"), howToSql()),
+        // The team reads what is shared (ADR 0283 §5, §13, fifteenth round): never a personal agent's memory (its
+        // owner's alone), nor an item made of held words.
+        sql`not exists (select 1 from agents sa where sa.id = ${contextItems.agentId} and sa.scope = 'personal')`,
+        sql`not ${heldItemSql('"context_items"')}`,
       ),
     );
   const groups = new Map<string, ContextItem[]>();

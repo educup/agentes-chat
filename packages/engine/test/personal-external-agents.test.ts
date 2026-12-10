@@ -2700,6 +2700,87 @@ describe("external agents under phase 2's structural cut (ADR 0283 §13, twelfth
   });
 });
 
+describe("the unheld exception for a workspace external agent (ADR 0283 §13, phase 2's fifteenth round)", () => {
+  /** Bruno's personal agent Pia, in their DM (Grok reads it too), with a run that keeps Bruno's audience. */
+  async function piaAsks(reached: boolean) {
+    f = await setup();
+    const bruno = await member("bruno");
+    const { agentId: grok, principal } = await workspaceExternal();
+    const pia = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Pia", handle: "pia", credentialId: f.credential.id },
+      { model: "claude-sonnet-5-5" },
+    );
+    await makePersonal(f.db, pia.id, bruno.id);
+    const dm = await openDm(f.db, bruno.id, f.org.id, { agentId: pia.id });
+    await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: dm.id, agentId: grok });
+    const trigger = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: dm.id,
+      author: { type: "person", userId: bruno.id },
+      body: "@pia ask grok",
+    });
+    const [run] = await f.db
+      .insert(schema.agentRuns)
+      .values({
+        orgId: f.org.id,
+        agentId: pia.id,
+        channelId: dm.id,
+        threadRootId: trigger.id,
+        triggerMessageId: trigger.id,
+        trigger: "dm",
+        hop: 1,
+        status: "running",
+      })
+      .returning();
+    if (!run) throw new Error("no run");
+    await absorb(f.db, f.org.id, run.id, { audience: [bruno.id], ...(reached ? { reached: true } : {}) });
+    const res = await createToolGateway({ sources: [createAskAgentToolSource()] }).invoke(
+      {
+        db: f.db,
+        orgId: f.org.id,
+        agentId: pia.id,
+        runId: run.id,
+        channelId: dm.id,
+        threadRootId: trigger.id,
+        triggerMessageId: trigger.id,
+      },
+      {
+        toolUseId: `tu_${crypto.randomUUID()}`,
+        name: "ask_agent",
+        input: { agent: "grok", question: "is staging up?" },
+      },
+    );
+    if (res.type !== "result") throw new Error(`not a result: ${res.type}`);
+    return { grok, principal, out: res.output as { content: string; isError?: boolean; data?: { code?: string } } };
+  }
+
+  test("a personal run that reached nothing from elsewhere asks it unheld, and it reads the question", async () => {
+    const { grok, principal, out } = await piaAsks(false);
+    expect(out.isError ?? false).toBe(false);
+    const [row] = await f.db
+      .select()
+      .from(schema.agentConsultations)
+      .where(eq(schema.agentConsultations.targetAgentId, grok));
+    if (!row) throw new Error("no question");
+    const [copy] = await f.db.select().from(schema.messages).where(eq(schema.messages.id, row.messageId));
+    // Unheld: no audience on the copy, its words on its row; Grok reads where it came from, so it reads them.
+    expect(copy?.audience ?? null).toBeNull();
+    const read = await readExternalConversation(f.db, principal, { channelId: row.channelId });
+    expect(read.messages.find((m) => m.id === row.messageId)?.untrusted_text ?? "").toContain("is staging up?");
+  });
+
+  test("a personal run that reached something private from elsewhere is refused", async () => {
+    const { grok, out } = await piaAsks(true);
+    expect(out.data?.code).toBe("personal_agent.workspace_refused");
+    expect(
+      await f.db.select().from(schema.agentConsultations).where(eq(schema.agentConsultations.targetAgentId, grok)),
+    ).toEqual([]);
+  });
+});
+
 describe("a personal external agent's late answer relays as an on-time one (ADR 0283 §13, phase 2's thirteenth round)", () => {
   /**
    * Bruno's personal agent Pia asks his personal external agent Dot from `where` (Pia's run there); the question

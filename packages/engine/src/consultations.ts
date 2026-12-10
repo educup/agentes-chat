@@ -173,18 +173,40 @@ export type ConsultationCloseReason =
 
 const refuse = (content: string): ToolOutput => ({ content, isError: true });
 
+/** The words a reached run may not hand a workspace agent (ADR 0283 §13): what it is told instead. */
+const reachedToWorkspace = (handle: string): ToolOutput => ({
+  content: `This run read restricted content, and @${handle} is a workspace agent: it can't take any of it. Ask again where everyone can see it.`,
+  isError: true,
+  data: { code: "personal_agent.workspace_refused" },
+});
+
 /**
- * A held run's question or note (ADR 0283 §13, twelfth round) goes to a personal agent only: a workspace agent's run
- * never takes held words in, so it gets none, and the person asks again where everyone can see it.
+ * A held run's question or note (ADR 0283 §13, twelfth and fifteenth rounds) goes to a workspace agent only while the
+ * run reached nothing private: then its words are its own conversation's and the workspace's, the owner asking
+ * through their agent, and they go unheld (`unheldToWorkspace`). A reached run is refused before anything is written.
  */
 async function heldToWorkspace(ctx: ToolContext, target: { id: string; scope?: string | null }, handle: string) {
   if (target.scope === "personal" || !ctx.runId) return null;
-  if (!(await heldReached(ctx.db, ctx.orgId, ctx.runId))) return null;
-  return {
-    content: `This run read restricted content, and @${handle} is a workspace agent: it can't take any of it. Ask again where everyone can see it.`,
-    isError: true,
-    data: { code: "personal_agent.workspace_refused" },
-  } satisfies ToolOutput;
+  return (await heldReached(ctx.db, ctx.orgId, ctx.runId)) ? reachedToWorkspace(handle) : null;
+}
+
+/** A run that became reached between its check and its write (R3): nothing is written. */
+class ReachedBeforeWrite extends Error {}
+
+/**
+ * Whether the question or note run `runId` is writing to a workspace agent goes unheld (fifteenth round): a personal
+ * agent's run that keeps an audience and reached nothing, read again under its row's lock in the writing transaction,
+ * so a run marked reached meanwhile is refused (`ReachedBeforeWrite`) before anything is written.
+ */
+async function unheldToWorkspace(tx: Executor, orgId: string, runId: string, targetIsPersonal: boolean) {
+  if (targetIsPersonal) return false;
+  const [row] = rowsOf<{ held: boolean | string; reached: boolean | string }>(
+    await tx.execute(sql`select personal_audience is not null as held, personal_reached as reached
+      from ${agentRuns} where org_id = ${orgId}::uuid and id = ${runId}::uuid for update`),
+  );
+  if (!row || !(row.held === true || row.held === "t")) return false;
+  if (row.reached === true || row.reached === "t") throw new ReachedBeforeWrite();
+  return true;
 }
 
 /** No one pauses on this consultation: its answer comes as a notice. */
@@ -422,50 +444,59 @@ export function createAskAgentToolSource(
       const consultationId = Bun.randomUUIDv7();
       const relays = await runReadOutsideById(db, ctx.orgId, ctx.runId);
       const forUserId = (await runAuthorityById(db, ctx.orgId, ctx.runId)).personId;
-      const created = await db.transaction(async (tx) => {
-        // A held run's question carries its words (ADR 0283 §13): the audience lock first, as every held write.
-        await audienceFirst(tx, ctx.runId);
-        const channel = await openAgentDm(tx, ctx.orgId, ctx.agentId, target.id);
-        const message = await insertMessage(tx, {
-          orgId: ctx.orgId,
-          channelId: channel.id,
-          author: { type: "agent", agentId: ctx.agentId, runId: ctx.runId, hop: reached.hop },
-          body: question,
-          // Its source, for an external agent: every read of this copy checks it again (ADR 0283 §13).
-          meta: {
-            consultation: { id: consultationId, origins: reached.origins },
-            ...(relays ? { readOutside: true } : {}),
-          },
-        });
-        // A run of the consulted agent still active in this DM for the same person reads the question at
-        // its next step: the consultation waits on that run then. Another person's run never takes it.
-        // A personal agent takes another agent's question only once its row says whom it is for (ADR 0283 §13,
-        // `personalConsultationSql`): the row first, then its run.
-        const personalTarget = isPersonalAgent(target);
-        const started = personalTarget ? null : await startOrJoinRun(tx, message, target.id, "dm", { park: 1 });
-        const targetRunId = started ? ("created" in started ? started.created.id : started.joined) : null;
-        const [inserted] = await tx
-          .insert(agentConsultations)
-          .values({
-            id: consultationId,
+      const created = await db
+        .transaction(async (tx) => {
+          // A held run's question carries its words (ADR 0283 §13): the audience lock first, as every held write.
+          await audienceFirst(tx, ctx.runId);
+          const unheld = await unheldToWorkspace(tx, ctx.orgId, ctx.runId, target.scope === "personal");
+          const channel = await openAgentDm(tx, ctx.orgId, ctx.agentId, target.id);
+          const message = await insertMessage(tx, {
             orgId: ctx.orgId,
-            askerRunId: ctx.runId,
-            askerAgentId: ctx.agentId,
-            targetAgentId: target.id,
             channelId: channel.id,
-            messageId: message.id,
-            targetRunId,
-            waitId,
-            question,
-            chain,
-            expiresAt: new Date(Date.now() + CONSULTATION_TTL_MS),
-            forUserId,
-            askerReadOutside: relays,
-          })
-          .returning();
-        const row = inserted && personalTarget ? await startForRow(tx, message, target.id, inserted) : inserted;
-        return row ? { row, trace: await traceHandOff(tx, row) } : null;
-      });
+            author: { type: "agent", agentId: ctx.agentId, runId: ctx.runId, hop: reached.hop },
+            body: question,
+            // Its sources, for an external agent: every read of this copy checks them again (ADR 0283 §13).
+            meta: {
+              consultation: { id: consultationId, origins: reached.origins },
+              ...(relays ? { readOutside: true } : {}),
+            },
+            ...(unheld ? { unheld: { consultationId } } : {}),
+          });
+          // A run of the consulted agent still active in this DM for the same person reads the question at
+          // its next step: the consultation waits on that run then. Another person's run never takes it.
+          // A personal agent takes another agent's question only once its row says whom it is for (ADR 0283 §13,
+          // `personalConsultationSql`): the row first, then its run.
+          const personalTarget = isPersonalAgent(target);
+          const started = personalTarget ? null : await startOrJoinRun(tx, message, target.id, "dm", { park: 1 });
+          const targetRunId = started ? ("created" in started ? started.created.id : started.joined) : null;
+          const [inserted] = await tx
+            .insert(agentConsultations)
+            .values({
+              id: consultationId,
+              orgId: ctx.orgId,
+              askerRunId: ctx.runId,
+              askerAgentId: ctx.agentId,
+              targetAgentId: target.id,
+              channelId: channel.id,
+              messageId: message.id,
+              targetRunId,
+              waitId,
+              question,
+              chain,
+              expiresAt: new Date(Date.now() + CONSULTATION_TTL_MS),
+              forUserId,
+              askerReadOutside: relays,
+            })
+            .returning();
+          const row = inserted && personalTarget ? await startForRow(tx, message, target.id, inserted) : inserted;
+          return row ? { row, trace: await traceHandOff(tx, row) } : null;
+        })
+        .catch((error: unknown) => {
+          if (error instanceof ReachedBeforeWrite) return null;
+          throw error;
+        });
+      // Reached between its check and its write (R3): nothing was written.
+      if (created === null) return reachedToWorkspace(handle);
       if (!created) return refuse(`Could not reach @${handle}. Go on without it.`);
       if (created.trace && deps.pubsub)
         await publishMessageCreated(deps.pubsub, messageView(created.trace)).catch(() => {});
@@ -598,7 +629,11 @@ function createTellAgentTool(deps: { pubsub?: PubSub; ai?: AiCheck; judge?: Judg
         deferStart: braked,
         headsUp,
         origins: reached.origins,
+      }).catch((error: unknown) => {
+        if (error instanceof ReachedBeforeWrite) return "reached" as const;
+        throw error;
       });
+      if (sent === "reached") return reachedToWorkspace(handle);
       if (!sent) {
         return {
           content: `You already told @${handle} exactly this in the last hour, so it wasn't sent again. Carry on.`,
@@ -774,6 +809,12 @@ export async function sendNote(
   }
   return db.transaction(async (tx) => {
     await audienceFirst(tx, input.runId);
+    const unheld = await unheldToWorkspace(
+      tx,
+      input.orgId,
+      input.runId,
+      await isPersonalAgentId(tx, input.orgId, input.targetAgentId),
+    );
     const channel = await openAgentDm(tx, input.orgId, input.agentId, input.targetAgentId);
     if (await sameNoteSent(tx, input, channel.id, input.body)) return null;
     const relays = await runReadOutsideById(tx, input.orgId, input.runId);
@@ -793,6 +834,7 @@ export async function sendNote(
         consultation: { id: consultationId, origins },
         ...(relays ? { readOutside: true } : {}),
       },
+      ...(unheld ? { unheld: { consultationId } } : {}),
     });
     // A run of the other agent at work in this DM for the same person takes it: the row waits on that run. A personal
     // agent's run starts once its row exists (ADR 0283 §13, `personalConsultationSql`).
@@ -1949,8 +1991,18 @@ async function goOnBetween(deps: Deps, asker: AgentRun) {
   const request = owing.map((r) => r.question).join("\n\n");
   // No shared judge reads words held to an audience (ADR 0283 §13): the asker's own reply when it is held, or what
   // came back from a held run. It goes on instead, with what may reach it.
+  // The questions it owes are their askers' words (fifteenth round): the judge, a reader that keeps no audience, gets
+  // them only when each is admitted for no audience at all (`admitHeld`).
+  const questionsOpen = await admitHeld(
+    deps.db,
+    asker.orgId,
+    null,
+    owing.map((r) => ({ id: r.id, producerRunId: r.askerRunId })),
+  );
   const heldInput =
-    (await runHeld(deps.db, asker)) || (await Promise.all(back.map((r) => relayNeedsLock(deps.db, r)))).some(Boolean);
+    (await runHeld(deps.db, asker)) ||
+    owing.some((r) => !questionsOpen.has(r.id)) ||
+    (await Promise.all(back.map((r) => relayNeedsLock(deps.db, r)))).some(Boolean);
   const goesOn =
     heldInput ||
     (await handedBackGoesOn(deps.judge, {

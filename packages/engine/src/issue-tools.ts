@@ -29,6 +29,7 @@ import {
 } from "./issues";
 import { fileIdsOf, getMessage } from "./messages";
 import { can, getMembership, listMembers } from "./organizations";
+import { markRead, type ReadRecord } from "./personal-agents/admit";
 import { chosenAudience, personBehindCall, visibleToField } from "./requester";
 import { isRightHand, rightHandAway, rightHandReader } from "./right-hand";
 import { replyThreadOf } from "./runs";
@@ -135,7 +136,11 @@ async function handOverLine(deps: IssueDeps, ctx: ToolContext, i: IssueView, add
   return `\nAssigning doesn't tell ${name} or start its work: to have it work on #${i.number} now, hand it the job with tell_agent (say it's task #${i.number}); otherwise say the task waits in its list.`;
 }
 
+/** A task as a record a run reads (ADR 0283 §13, fifteenth round, R1): placed by its own row (`run_reach`). */
+const taskRecord = (i: Pick<IssueView, "id">): ReadRecord => ({ id: i.id, refs: [i.id] });
+
 async function describeIssue(deps: IssueDeps, ctx: ToolContext, i: IssueView) {
+  await markRead(deps.db, ctx.orgId, ctx.runId ?? null, [taskRecord(i)]);
   const criteria = i.criteria.map((c, k) => `${k + 1}. [${c.done ? "x" : " "}] ${c.text}`).join("\n");
   const after = i.after
     ? await findVisible(deps.db, actorOf(ctx), ctx.orgId, { id: i.after.id }, "routine_lookup_or_comment").catch(
@@ -527,6 +532,7 @@ export function createIssueToolSource(deps: ArtifactDeps): ToolSource {
             },
           );
           const names = await assigneeNames(deps, ctx, list);
+          await markRead(deps.db, ctx.orgId, ctx.runId ?? null, list.map(taskRecord));
           return { content: list.length ? list.map((i) => line(i, names)).join("\n") : "No issues." };
         } catch (error) {
           return failed(error);

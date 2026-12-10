@@ -2,7 +2,7 @@ import { type Executor, rowsOf, type SQL, schema, sql } from "@agenteschat/db";
 import { anchorsOfRun } from "./consultation-audience";
 import { heldWordsForRun } from "./held-text";
 import { absorbMessages, absorbRuns, messageCarriesMoreSql, runCarriesMoreSql } from "./provenance";
-import { audienceOfAnchors, markReached } from "./reach";
+import { audienceOfAnchors, knownReader, markReached, ownPlace } from "./reach";
 
 /*
  * The one place held words enter what an AI reads (ADR 0283 §5, §13), as `gateMessage` is for what it writes. Held
@@ -50,6 +50,7 @@ export async function admitHeld(
   orgId: string,
   readerRunId: string | null,
   sources: readonly HeldSource[],
+  options: { mark?: boolean } = {},
 ): Promise<Set<string>> {
   const admitted = new Set<string>();
   // Only what isn't a message is held by its producer's kept audience: a message carries its own.
@@ -111,12 +112,14 @@ export async function admitHeld(
   ]);
   // Everything it gets from elsewhere, held or not (fourteenth round): a source naming neither its message nor its
   // run can't be placed, and counts as reached.
-  const got = sources.filter((s) => admitted.has(s.id) && s.producerRunId !== readerRunId);
-  await markReached(db, orgId, readerRunId, {
-    messages: got.map((s) => s.messageId),
-    runs: got.map((s) => (s.messageId ? null : s.producerRunId)),
-    unknown: got.some((s) => !s.messageId && !s.producerRunId),
-  });
+  // A caller that returns fewer than it admits marks what it returns itself (`admitAndMark`).
+  if (options.mark !== false) {
+    const got = sources.filter((s) => admitted.has(s.id) && s.producerRunId !== readerRunId);
+    await markReached(db, orgId, readerRunId, {
+      refs: got.flatMap((s) => [s.messageId, s.messageId ? null : s.producerRunId]),
+      unknown: got.some((s) => !s.messageId && !s.producerRunId),
+    });
+  }
   const read = sources.filter((s) => admitted.has(s.id) && carrying.has(s.id) && s.producerRunId !== readerRunId);
   await absorbMessages(
     db,
@@ -198,6 +201,7 @@ export async function admitHeldItems(
   orgId: string,
   readerRunId: string | null,
   items: readonly HeldItem[],
+  options: { mark?: boolean } = {},
 ): Promise<Set<string>> {
   const admitted = new Set<string>();
   if (items.length === 0) return admitted;
@@ -213,6 +217,7 @@ export async function admitHeldItems(
               and r.personal_audience is not null`),
       )
     : [];
+  // Marked by the items it admits, below (fifteenth round): a source of an item that ends up denied marks nothing.
   const ok = rows.length
     ? await admitHeld(
         db,
@@ -223,6 +228,7 @@ export async function admitHeldItems(
             ? { id: r.id, messageId: r.id, audience: r.audience, producerRunId: r.run_id }
             : { id: r.id, producerRunId: r.id },
         ),
+        { mark: false },
       )
     : new Set<string>();
   const known = new Set(rows.map((r) => r.id));
@@ -241,14 +247,27 @@ export async function admitHeldItems(
   for (const i of vague) if (!i.channelIds.some((c) => heldIn.has(c))) admitted.add(i.id);
   // What it took in, by where each item came from (fourteenth round): an item naming no source nor place can't be
   // placed, and counts as reached.
+  // Fifteenth round: every source it names resolves to a record, or the run counts as reached (`run_reach`); the
+  // places it names are read at their top level.
   const taken = items.filter((i) => admitted.has(i.id));
+  // A caller that shows fewer than it admits marks what it shows (`markItemsRead`).
+  if (options.mark !== false) await markItemsRead(db, orgId, readerRunId, taken);
+  return admitted;
+}
+
+/** Marks run `readerRunId` reached for these memory items, shown to it: every source and place they name. */
+export async function markItemsRead(
+  db: Executor,
+  orgId: string,
+  readerRunId: string | null,
+  taken: readonly HeldItem[],
+) {
+  if (taken.length === 0) return;
   await markReached(db, orgId, readerRunId, {
-    messages: taken.flatMap((i) => i.sourceIds),
-    runs: taken.flatMap((i) => i.sourceIds),
+    refs: taken.flatMap((i) => i.sourceIds),
     channels: taken.flatMap((i) => i.channelIds),
     unknown: taken.some((i) => i.sourceIds.length === 0 && i.channelIds.length === 0),
   });
-  return admitted;
 }
 
 /**
@@ -279,6 +298,8 @@ interface RunReadable {
   id: string;
   /** Where it was written: what a personal run reads from outside its own conversation marks it (`markReached`). */
   channelId: string;
+  /** Its thread's root; null at the channel's top level. Not loaded: it is placed by its own row. */
+  threadId?: string | null;
   body: string;
   meta: Record<string, unknown>;
   audience?: readonly string[] | null;
@@ -298,8 +319,21 @@ export async function readAsRun<T extends RunReadable>(
   rows: T[],
   options: { withheld?: (m: T) => T } = {},
 ): Promise<T[]> {
-  // What it reads from another conversation that not everyone reads (fourteenth round): every refusal applies after.
-  await markReached(db, orgId, runId, { channels: rows.map((m) => m.channelId) });
+  // What it reads from another conversation that not everyone reads (fourteenth and fifteenth rounds): every refusal
+  // applies after. A message plainly of its own conversation costs nothing; any other is placed by its own row (its
+  // thread, a consultation it relays, a forward from outside).
+  const facts = knownReader(runId);
+  await markReached(db, orgId, runId, {
+    refs: rows
+      .filter(
+        (m) =>
+          m.id !== facts?.triggerMessageId &&
+          (m.threadId === undefined ||
+            carriesElsewhere(m.meta) ||
+            !ownPlace(facts, { channelId: m.channelId, threadRootId: m.threadId })),
+      )
+      .map((m) => m.id),
+  });
   const held = rows.filter((m) => m.audience);
   if (held.length === 0) return rows;
   const [run] = rowsOf<{ trigger: string; pending: string[]; after: string[]; personal: boolean | string }>(
@@ -333,6 +367,13 @@ export async function readAsRun<T extends RunReadable>(
   return filled.map((m) => (m.audience && !opened.has(m.id) && options.withheld ? options.withheld(m) : m));
 }
 
+/**
+ * Whether a message's meta names another conversation or the outside (a consultation it relays, origins, a forward, a
+ * quote): placed by its own row (`run_reach`).
+ */
+const carriesElsewhere = (meta: Record<string, unknown> | null | undefined) =>
+  Boolean(meta && ("consultation" in meta || "origins" in meta || "replyTo" in meta || meta.readOutside === true));
+
 /** One message by id as run `runId` reads it (`readAsRun`), or null. */
 export async function runMessage(db: Executor, orgId: string, runId: string, messageId: string) {
   const { getMessage } = await import("../messages");
@@ -356,18 +397,27 @@ export const fillAdmitted = <T extends { id: string; body: string; meta: Record<
     rows.filter((r) => admitted.has(r.id)).map((r) => r.id),
   );
 
+// ── Files (ADR 0283 §13, fifteenth round: one producer predicate for ranking and admission) ─────────────────────────
+
 /**
- * Whether run `readerRunId` may read file `artifactId` (ADR 0283 §13), the one door to a file's content for every agent,
- * personal or shared: every run that produced it (a version, a live document's change, one a compaction folded) is a
- * source of held words when it kept an audience, and the reader takes them in only where it fits them all, absorbing
- * what they carry. A reader that keeps no audience gets no file any held run wrote.
+ * `admitFile` for the head of a live file as it was read (ADR 0283 §13, fifteenth round): the producers of exactly what
+ * the reader renders (its versions, the changes up to `seq`, the compacted ones), admitted after the read, so a change
+ * written between the access check and the read is decided too. Marks the run for the file when it may read it.
  */
-export async function admitFile(db: Executor, orgId: string, readerRunId: string | null, artifactId: string) {
+export async function admitLiveHead(
+  db: Executor,
+  orgId: string,
+  readerRunId: string | null,
+  artifactId: string,
+  seq: number,
+) {
   const producers = rowsOf<{ run_id: string }>(
     await db.execute(sql`select v.run_id from artifact_versions v where v.artifact_id = ${artifactId}::uuid
         and v.run_id is not null
       union select u.run_id from live_doc_updates u where u.artifact_id = ${artifactId}::uuid and u.run_id is not null
-      union select unnest(d.folded_run_ids) from live_docs d where d.artifact_id = ${artifactId}::uuid`),
+        and u.seq <= ${seq}
+      union select unnest(d.folded_run_ids) from live_docs d where d.artifact_id = ${artifactId}::uuid
+      union select a.run_id from live_assets a where a.artifact_id = ${artifactId}::uuid and a.run_id is not null`),
   ).map((r) => r.run_id);
   const others = [...new Set(producers)].filter((id) => id !== readerRunId);
   const admitted =
@@ -378,34 +428,54 @@ export async function admitFile(db: Executor, orgId: string, readerRunId: string
           orgId,
           readerRunId,
           others.map((id) => ({ id, producerRunId: id })),
+          { mark: false },
         );
   const ok = others.every((id) => admitted.has(id));
-  // The file itself, by where it lives (fourteenth round): one from another conversation not everyone reads marks it.
   if (ok) await markReached(db, orgId, readerRunId, { artifacts: [artifactId] });
   return ok;
 }
 
-/** The runs that produced file `artifactId` (its id as SQL): versions, live document changes and compacted ones. */
-const fileProducersSql = (artifactId: SQL) => sql`(select fp_v.run_id from artifact_versions fp_v
+/**
+ * The runs that produced file `artifactId` (its id as SQL): its versions, its live document's changes, the ones a
+ * compaction folded or a copy carried (`live_docs.folded_run_ids`), and the runs that stored its pictures, fonts and
+ * screens (`live_assets`).
+ */
+export const fileProducersSql = (artifactId: SQL) => sql`(select fp_v.run_id from artifact_versions fp_v
     where fp_v.artifact_id = ${artifactId} and fp_v.run_id is not null
   union select fp_u.run_id from live_doc_updates fp_u where fp_u.artifact_id = ${artifactId} and fp_u.run_id is not null
-  union select unnest(fp_d.folded_run_ids) from live_docs fp_d where fp_d.artifact_id = ${artifactId})`;
+  union select unnest(fp_d.folded_run_ids) from live_docs fp_d where fp_d.artifact_id = ${artifactId}
+  union select fp_a.run_id from live_assets fp_a where fp_a.artifact_id = ${artifactId} and fp_a.run_id is not null)`;
 
 /**
- * `admitFile`'s rule in SQL, so a listing or a search filters before it ranks and pages (ADR 0283 §13): true when a run
- * that produced file `artifactId` (other than `selfRunId`, whose words are its own) reached something private
- * (`personal_reached`) and kept an audience that doesn't hold every one of `readers` (none kept holds no one). `readers` null: a reader that keeps no audience (no run, a workspace agent's), kept out of
- * every file a held run wrote. For a person, `readers` is them alone.
+ * The one rule for a file a held run wrote into (ADR 0283 §13): a producing run (`fileProducersSql`, other than
+ * `selfRunId`, whose words are its own) that reached something private (`personal_reached`) holds the file to the
+ * audience it kept (none kept holds no one); an unreached run's file is a workspace agent's (R4). True when such a
+ * producer's audience leaves out one of the readers: `readers` a list of people, null for a reader that keeps no
+ * audience (no run, a workspace agent's: every held file), or `{ user }` one person as SQL (a column), or
+ * `{ among }` a subquery of `user_id` (everyone who reads a place).
  */
-export const fileHeldFromSql = (artifactId: SQL, readers: readonly string[] | null, selfRunId: string | null = null) =>
-  sql`exists (select 1 from agent_runs fh_r where fh_r.personal_reached
+export const fileHeldFromSql = (
+  artifactId: SQL,
+  readers: readonly string[] | null | { user: SQL } | { among: SQL },
+  selfRunId: string | null = null,
+) => {
+  const outside =
+    readers === null
+      ? sql``
+      : "user" in readers
+        ? sql`and not (${readers.user} = any(coalesce(fh_r.personal_audience, '{}'::text[])))`
+        : "among" in readers
+          ? sql`and exists (select 1 from ${readers.among} fh_x
+              where not (fh_x.user_id = any(coalesce(fh_r.personal_audience, '{}'::text[]))))`
+          : sql`and not (${`{${readers.join(",")}}`}::text[] <@ coalesce(fh_r.personal_audience, '{}'::text[]))`;
+  return sql`exists (select 1 from agent_runs fh_r where fh_r.personal_reached
     and fh_r.id in ${fileProducersSql(artifactId)}
-    ${selfRunId ? sql`and fh_r.id <> ${selfRunId}::uuid` : sql``}
-    ${readers === null ? sql`` : sql`and not (${`{${readers.join(",")}}`}::text[] <@ coalesce(fh_r.personal_audience, '{}'::text[]))`})`;
+    ${selfRunId ? sql`and fh_r.id <> ${selfRunId}::uuid` : sql``} ${outside})`;
+};
 
 /**
- * Whom a held file must hold for run `readerRunId` to read it (`admitHeld`'s rule, for `fileHeldFromSql`): who reads
- * where its answer goes; null for a reader that keeps no audience (no run, a workspace agent's run).
+ * Whom a held file must hold for run `readerRunId` to read it: who reads where its answer goes; null for a reader that
+ * keeps no audience (no run, a workspace agent's run).
  */
 export async function fileReadersOfRun(
   db: Executor,
@@ -416,7 +486,7 @@ export async function fileReadersOfRun(
   return audienceOfAnchors(db, orgId, await anchorsOfRun(db, orgId, readerRunId));
 }
 
-/** Whether person `userId` is outside the audience of a run that produced file `artifactId` (`fileHeldFromSql`). */
+/** Whether person `userId` is outside the audience of a reached run that produced file `artifactId`. */
 export async function fileHeldFromPerson(db: Executor, userId: string, artifactId: string) {
   const [row] = rowsOf<{ held: boolean | string }>(
     await db.execute(sql`select ${fileHeldFromSql(sql`${artifactId}::uuid`, [userId])} as held`),
@@ -424,19 +494,29 @@ export async function fileHeldFromPerson(db: Executor, userId: string, artifactI
   return row?.held === true || row?.held === "t";
 }
 
-/** Whether any run that produced file `artifactId` kept an audience: its bytes go nowhere that keeps none. */
+/** Whether a reached run produced file `artifactId`: its bytes go nowhere that keeps no audience. */
 export async function fileHasHeldProducer(db: Executor, artifactId: string) {
-  const [row] = rowsOf<{ held: boolean | string }>(
-    await db.execute(sql`select ${fileHeldFromSql(sql`${artifactId}::uuid`, null)} as held`),
-  );
-  return row?.held === true || row?.held === "t";
+  return (await reachedProducersOf(db, [artifactId])).length > 0;
 }
 
 /**
- * `admitFile` for many files at once (a listing): the ids of `artifactIds` run `readerRunId` may see, title and excerpt
- * included. One read for every file's producing runs; a file no held run wrote passes untouched.
+ * The reached runs that produced these files (`fileHeldFromSql`'s producers): what a copy or a derivative of them
+ * carries (R2), as `live_docs.folded_run_ids` of the copy.
  */
-export async function admitFiles(
+export async function reachedProducersOf(db: Executor, artifactIds: readonly string[]): Promise<string[]> {
+  const ids = [...new Set(artifactIds)].filter((id) => /^[0-9a-f-]{36}$/i.test(id));
+  if (ids.length === 0) return [];
+  return rowsOf<{ id: string }>(
+    await db.execute(sql`select distinct r.id from agent_runs r, unnest(${`{${ids.join(",")}}`}::uuid[]) f(id)
+      where r.personal_reached and r.id in ${fileProducersSql(sql`f.id`)} order by r.id`),
+  ).map((r) => r.id);
+}
+
+/**
+ * Of `artifactIds`, the ones run `readerRunId` may read (`fileHeldFromSql`), with no side effect: what a check before
+ * authorization finishes asks (F11). `admitFiles` is the door that also absorbs and marks.
+ */
+export async function filesAdmissible(
   db: Executor,
   orgId: string,
   readerRunId: string | null,
@@ -444,19 +524,136 @@ export async function admitFiles(
 ): Promise<Set<string>> {
   const ids = [...new Set(artifactIds)].filter((id) => /^[0-9a-f-]{36}$/i.test(id));
   if (ids.length === 0) return new Set();
-  const list = `{${ids.join(",")}}`;
-  const producers = rowsOf<{ artifact_id: string; run_id: string }>(
-    await db.execute(sql`select v.artifact_id, v.run_id from artifact_versions v
-        where v.artifact_id = any(${list}::uuid[]) and v.run_id is not null
-      union select u.artifact_id, u.run_id from live_doc_updates u
-        where u.artifact_id = any(${list}::uuid[]) and u.run_id is not null
-      union select d.artifact_id, unnest(d.folded_run_ids) from live_docs d where d.artifact_id = any(${list}::uuid[])`),
-  ).filter((r) => r.run_id !== readerRunId);
-  const sources = producers.map((r) => ({ id: `${r.artifact_id}:${r.run_id}`, producerRunId: r.run_id }));
-  const admitted = sources.length ? await admitHeld(db, orgId, readerRunId, sources) : new Set<string>();
-  const seen = new Set(
-    ids.filter((id) => producers.every((r) => r.artifact_id !== id || admitted.has(`${r.artifact_id}:${r.run_id}`))),
+  const readers = await fileReadersOfRun(db, orgId, readerRunId);
+  const rows = rowsOf<{ id: string }>(
+    await db.execute(sql`select f.id from unnest(${`{${ids.join(",")}}`}::uuid[]) f(id)
+      where not ${fileHeldFromSql(sql`f.id`, readers, readerRunId)}`),
   );
-  await markReached(db, orgId, readerRunId, { artifacts: [...seen] });
+  return new Set(rows.map((r) => r.id));
+}
+
+/**
+ * The one door to files for every agent's run, personal or shared (ADR 0283 §13, R1): of `artifactIds`, the ones run
+ * `readerRunId` may read, title and excerpt included, by the same predicate listings rank with (`fileHeldFromSql`).
+ * Call it after the reader's own authorization: what it returns, the run absorbs (the reached producers' audience and
+ * reach, and what producers carrying other conversations' sources hold) and is marked reached by (`markReached`, the
+ * file by where it lives). Nothing it withholds marks the run.
+ */
+export async function admitFiles(
+  db: Executor,
+  orgId: string,
+  readerRunId: string | null,
+  artifactIds: readonly string[],
+  options: { mark?: boolean } = {},
+): Promise<Set<string>> {
+  const seen = await filesAdmissible(db, orgId, readerRunId, artifactIds);
+  if (!readerRunId || seen.size === 0) return seen;
+  const list = `{${[...seen].join(",")}}`;
+  const more = runCarriesMoreSql(sql.raw("r"));
+  const carrying = rowsOf<{ id: string }>(
+    await db.execute(sql`select distinct r.id from agent_runs r, unnest(${list}::uuid[]) f(id)
+      where r.id in ${fileProducersSql(sql`f.id`)} and r.id <> ${readerRunId}::uuid
+        and (r.personal_reached or ${more})`),
+  ).map((r) => r.id);
+  await absorbRuns(db, orgId, readerRunId, carrying);
+  // A listing that returns fewer than it admits marks what it returns (`admitAndMark`, `{ mark: false }` here).
+  if (options.mark !== false) await markReached(db, orgId, readerRunId, { artifacts: [...seen] });
   return seen;
+}
+
+/** The audiences of the reached runs that produced file `artifactId`, one per run (none kept: empty): who may see it. */
+export async function heldFileAudiences(db: Executor, artifactId: string): Promise<string[][]> {
+  if (!/^[0-9a-f-]{36}$/i.test(artifactId)) return [];
+  return rowsOf<{ audience: string[] }>(
+    await db.execute(sql`select coalesce(r.personal_audience, '{}'::text[]) as audience from agent_runs r
+      where r.personal_reached and r.id in ${fileProducersSql(sql`${artifactId}::uuid`)}`),
+  ).map((r) => r.audience);
+}
+
+/** `admitFiles` for one file. */
+export async function admitFile(db: Executor, orgId: string, readerRunId: string | null, artifactId: string) {
+  return (await admitFiles(db, orgId, readerRunId, [artifactId])).has(artifactId);
+}
+
+/**
+ * A record a model-facing reader is about to return (ADR 0283 §13, fifteenth round, R1): its held words as `admitHeld`
+ * decides on them, where it lives, and what it was made from.
+ */
+export interface ReadRecord {
+  /** The caller's key for it, unique among the records of one call. */
+  id: string;
+  /** The message it is, or came from. */
+  messageId?: string | null;
+  /** The audience stored with it. */
+  audience?: readonly string[] | null;
+  /** The run that produced it: its kept audience holds it too. */
+  producerRunId?: string | null;
+  /** It carries other conversations' sources (a relay, origins). */
+  carriesOrigins?: boolean;
+  /** Where it lives: a channel, and its thread's root (null or absent: the channel's top level). */
+  channelId?: string | null;
+  threadRootId?: string | null;
+  /** Records it was made from or names: messages, runs, files, approvals, outcomes, consultations. */
+  refs?: readonly (string | null | undefined)[];
+  /** Files it is (or shows): placed by their place, sharing and producers. */
+  artifactIds?: readonly (string | null | undefined)[];
+  /** Its reader can't say where it came from: counts as reached. */
+  unknown?: boolean;
+  /** Every member of the workspace reads it (a task or a page for everyone): it reaches nothing. */
+  everyone?: boolean;
+}
+
+/**
+ * Marks run `readerRunId` reached for these records, returned to it (R1): each by where it lives and what it names;
+ * a record that names nothing at all can't be placed (fail closed). For readers that decide admission elsewhere.
+ */
+export async function markRead(db: Executor, orgId: string, readerRunId: string | null, read: readonly ReadRecord[]) {
+  let records = read;
+  records = records.filter((r) => !r.everyone || r.unknown);
+  if (!readerRunId || records.length === 0) return;
+  await markReached(db, orgId, readerRunId, {
+    places: records.flatMap((r) =>
+      r.channelId ? [{ channelId: r.channelId, threadRootId: r.threadRootId ?? null }] : [],
+    ),
+    refs: records.flatMap((r) => [
+      r.messageId,
+      r.producerRunId === readerRunId ? null : r.producerRunId,
+      ...(r.refs ?? []),
+    ]),
+    artifacts: records.flatMap((r) => r.artifactIds ?? []),
+    unknown: records.some(
+      (r) =>
+        r.unknown === true ||
+        (!r.channelId && !r.messageId && !r.producerRunId && !r.refs?.length && !r.artifactIds?.length),
+    ),
+  });
+}
+
+/**
+ * The one door for a model-facing reader's records (ADR 0283 §13, fifteenth round, R1): of `items`, in order and at
+ * most `limit`, those run `readerRunId` may get, admitted by producer and audience (`admitHeld`, absorbing what they
+ * carry), and the run marked reached (`markRead`) for exactly those it returns, after admission: a record withheld or
+ * cut by the limit marks nothing. `readerRunId` null: a reader that keeps no audience, which gets no held record.
+ * Call it in the reader's transaction, on the records it is about to return, after its own access check.
+ */
+export async function admitAndMark<T>(
+  db: Executor,
+  orgId: string,
+  readerRunId: string | null,
+  items: readonly T[],
+  recordOf: (item: T) => ReadRecord,
+  options: { limit?: number } = {},
+): Promise<T[]> {
+  if (items.length === 0) return [];
+  const records = items.map(recordOf);
+  const admitted = await admitHeld(db, orgId, readerRunId, records, { mark: false });
+  const returned: T[] = [];
+  const marked: ReadRecord[] = [];
+  records.forEach((r, i) => {
+    if (!admitted.has(r.id) || (options.limit !== undefined && returned.length >= options.limit)) return;
+    returned.push(items[i] as T);
+    marked.push(r);
+  });
+  await markRead(db, orgId, readerRunId, marked);
+  return returned;
 }

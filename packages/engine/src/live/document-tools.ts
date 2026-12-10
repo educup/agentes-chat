@@ -36,7 +36,7 @@ import {
   picturesProblem,
   picturesToShow,
 } from "./pictures";
-import type { LiveFileToolDeps } from "./tools";
+import { type LiveFileToolDeps, readHead } from "./tools";
 
 /**
  * Agents' tools for documents (ADR 0200), beside the other live files' (ADR 0196 §6): `read_document` gives the
@@ -466,13 +466,13 @@ export function documentTools(deps: LiveFileToolDeps): ToolDefinition[] {
       try {
         const access = await openDocument(deps, ctx, input.file, false);
         const a = access.artifact;
-        let { doc } = await deps.live.read(ctx.orgId, a.id);
+        let { doc } = await readHead(deps, ctx, a.id);
         try {
           // Blocks an editor split or pasted may carry no id of their own yet: given one first, so ops can name them.
           if (access.mode === "edit" && lacksIds(readDocument(doc))) {
             doc.destroy();
             await deps.live.edit(ctx.orgId, a.id, SYSTEM, (live) => ensureBlockIds(live, SYSTEM));
-            ({ doc } = await deps.live.read(ctx.orgId, a.id));
+            ({ doc } = await readHead(deps, ctx, a.id));
           }
           const blocks = readDocument(doc);
           const offset = typeof input.offset === "number" ? Math.max(0, input.offset) : 0;

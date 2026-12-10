@@ -39,6 +39,8 @@ import {
 import { recordAudit } from "../audit";
 import { NotFoundError, ValidationError } from "../errors";
 import { assertStorageRoom } from "../limits";
+import { heldFileAudiences } from "../personal-agents/admit";
+import { heldReached } from "../personal-agents/reach";
 import { changeActorOf, originFor, personHides } from "./access";
 import { DocPresence, type PresencePeer } from "./awareness";
 import { agentCheckpointDue, restoredNote, writeCheckpoint } from "./checkpoints";
@@ -489,6 +491,38 @@ export function createLiveDocs(deps: LiveDeps): LiveDocs {
     broadcast(h, updateMessage(update), except);
   };
 
+  /**
+   * A change a reached personal run made (ADR 0283 §13, fifteenth round): sent only to the sockets of people in its
+   * `audience`, here and on every replica, as it is delivered; any other socket on the file is closed before it gets
+   * it (its access is read again when it comes back). `audience` null: an ordinary change.
+   */
+  function deliverUpdate(h: Hosted, update: Uint8Array, audience: readonly string[] | null) {
+    if (!audience) return broadcastUpdate(h, update, null);
+    const allowed = new Set(audience);
+    const message = updateMessage(update);
+    for (const s of [...h.sessions]) {
+      if (allowed.has(s.user.id)) {
+        send(s, message);
+        continue;
+      }
+      leave(s);
+      try {
+        s.conn.close(LIVE_CLOSE.forbidden, "access changed");
+      } catch {}
+    }
+  }
+
+  /** Who a stored change's run holds it to (`heldReached`), read once per run for a batch of changes. */
+  function heldOf(h: Hosted, memo: Map<string, Promise<string[] | null>>, runId: string | null) {
+    if (!runId) return Promise.resolve(null);
+    let held = memo.get(runId);
+    if (!held) {
+      held = heldReached(db, h.orgId, runId);
+      memo.set(runId, held);
+    }
+    return held;
+  }
+
   // ── Size and limits ───────────────────────────────────────────────────────────────────────────────────────────
 
   /** After `bytes` more were applied: whether the document is past a limit now. */
@@ -889,14 +923,14 @@ export function createLiveDocs(deps: LiveDeps): LiveDocs {
   }
 
   /** A change already stored (another process's, or read back): applied here and sent to this process's sockets. */
-  function applyStored(h: Hosted, update: Uint8Array) {
+  function applyStored(h: Hosted, update: Uint8Array, audience: readonly string[] | null = null) {
     try {
       Y.applyUpdate(h.doc, update, STORE);
     } catch (error) {
       log.error("live stored change unreadable", { fileId: h.fileId, error: String(error) });
       return;
     }
-    broadcastUpdate(h, update, null);
+    deliverUpdate(h, update, audience);
     h.sinceCompaction += update.byteLength;
     grew(h, update.byteLength);
   }
@@ -928,12 +962,22 @@ export function createLiveDocs(deps: LiveDeps): LiveDocs {
           Y.applyUpdate(h.doc, since.state, STORE);
           for (const change of since.changes) if (!h.own.has(change.seq)) Y.applyUpdate(h.doc, change.update, STORE);
           const missing = Y.encodeStateAsUpdate(h.doc, before);
-          broadcastUpdate(h, missing, null);
+          // Behind a compaction, which run made what is folded: every reached producer of the file holds all of it.
+          const audiences = await heldFileAudiences(db, h.fileId);
+          if (h.dead) return;
+          deliverUpdate(
+            h,
+            missing,
+            audiences.length ? audiences.reduce((a, b) => a.filter((id) => b.includes(id))) : null,
+          );
           grew(h, missing.byteLength);
         } else {
-          for (const change of since.changes) {
+          const memo = new Map<string, Promise<string[] | null>>();
+          const held = await Promise.all(since.changes.map((change) => heldOf(h, memo, change.runId)));
+          if (h.dead) return;
+          for (const [i, change] of since.changes.entries()) {
             if (change.seq <= h.seq || h.own.has(change.seq)) continue;
-            applyStored(h, change.update);
+            applyStored(h, change.update, held[i] ?? null);
           }
         }
         if (since.row.compactedSeq > h.compactedSeq) {
@@ -956,7 +1000,14 @@ export function createLiveDocs(deps: LiveDeps): LiveDocs {
    * After changes are stored: this process skips them when they come back, the other processes hear of them, and
    * the jobs the change arms (a quiet-spell version, a compaction) were armed in its transaction.
    */
-  function stored(h: Hosted, appended: Appended, changes: readonly { update: Uint8Array }[], at: Date) {
+  function stored(
+    h: Hosted,
+    appended: Appended,
+    changes: readonly { update: Uint8Array }[],
+    at: Date,
+    /** False for a held change: the event carries no bytes, so another replica reads it back with its run. */
+    inlined = true,
+  ) {
     for (const seq of appended.seqs) h.own.add(seq);
     advanceOwn(h);
     if (appended.compactedSeq > h.compactedSeq) {
@@ -970,7 +1021,7 @@ export function createLiveDocs(deps: LiveDeps): LiveDocs {
       h.sinceCompaction += update.byteLength;
       const event: RealtimeEvent = { type: "live.update", id: h.fileId, seq, from: replicaId };
       // Base64 grows bytes by a third: one that can't fit isn't even encoded.
-      const inline = update.byteLength < (INLINE_BYTES * 3) / 4 ? { ...event, u: toB64(update) } : null;
+      const inline = inlined && update.byteLength < (INLINE_BYTES * 3) / 4 ? { ...event, u: toB64(update) } : null;
       const fits = inline !== null && JSON.stringify(inline).length < INLINE_BYTES;
       void pubsub.publish(liveTopic(h.fileId), fits ? inline : event).catch(() => {});
     }
@@ -1233,8 +1284,10 @@ export function createLiveDocs(deps: LiveDeps): LiveDocs {
     const appended = await appendChanges(db, h.orgId, h.fileId, [{ update, actor }], at, {
       inTx: (tx, a) => armJobs(tx, h, a, at, update.byteLength),
     });
-    stored(h, appended, [{ update }], at);
-    broadcastUpdate(h, update, null);
+    // A reached run's change goes to its audience alone; other replicas read it back (`catchUp`) to decide the same.
+    const audience = actor.runId ? await heldReached(db, h.orgId, actor.runId) : null;
+    stored(h, appended, [{ update }], at, audience === null);
+    deliverUpdate(h, update, audience);
     return appended.headSeq;
   }
 

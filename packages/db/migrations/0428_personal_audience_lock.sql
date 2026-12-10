@@ -282,7 +282,7 @@ DECLARE
   editing text := nullif(current_setting('agentes.editing_run', true), '');
   writer uuid;
   outsider text;
-  is_file boolean := TG_TABLE_NAME IN ('artifact_versions', 'live_doc_updates');
+  is_file boolean := TG_TABLE_NAME IN ('artifact_versions', 'live_doc_updates', 'live_assets');
   kept message_held_text;
   full_body text;
   full_meta jsonb;
@@ -298,6 +298,19 @@ BEGIN
     END IF;
     IF TG_OP = 'UPDATE' AND NEW.channel_id = OLD.channel_id AND NEW.audience IS NOT DISTINCT FROM OLD.audience
       AND NEW.body IS NOT DISTINCT FROM OLD.body AND NEW.meta IS NOT DISTINCT FROM OLD.meta THEN
+      RETURN NEW;
+    END IF;
+    -- Fifteenth round (capability parity): an unreached personal run's question or note to a workspace agent goes
+    -- unheld, its words being its own conversation's and the workspace's. Only the one consultation message its writer
+    -- named for this transaction (`agentes.unheld_consultation`), by a personal agent's run that reached nothing, in the
+    -- agents' DM it shares with a workspace agent. Every other write by a held run keeps its audience.
+    IF TG_OP = 'INSERT' AND NEW.audience IS NULL AND NEW.agent_run_id IS NOT NULL
+      AND NEW.meta->'consultation'->>'id' = nullif(current_setting('agentes.unheld_consultation', true), '')
+      AND EXISTS (SELECT 1 FROM agent_runs r JOIN agents a ON a.org_id = r.org_id AND a.id = r.agent_id
+        WHERE r.id = NEW.agent_run_id AND a.scope = 'personal' AND NOT r.personal_reached)
+      AND EXISTS (SELECT 1 FROM channels c JOIN agents w ON w.org_id = c.org_id AND w.scope = 'workspace'
+          AND position('a:' || w.id::text IN c.dm_key) > 0
+        WHERE c.id = NEW.channel_id AND c.kind = 'dm' AND c.dm_key IS NOT NULL AND position('u:' IN c.dm_key) = 0) THEN
       RETURN NEW;
     END IF;
     bound := NEW.audience;
@@ -372,6 +385,23 @@ CREATE TRIGGER artifact_versions_audience_gate BEFORE INSERT ON artifact_version
   FOR EACH ROW EXECUTE FUNCTION personal_audience_gate();--> statement-breakpoint
 CREATE TRIGGER live_doc_updates_audience_gate BEFORE INSERT ON live_doc_updates
   FOR EACH ROW EXECUTE FUNCTION personal_audience_gate();--> statement-breakpoint
+-- Fifteenth round: a held run's picture, font or screen stored for a file is checked as its versions are.
+CREATE TRIGGER live_assets_audience_gate BEFORE INSERT ON live_assets
+  FOR EACH ROW EXECUTE FUNCTION personal_audience_gate();--> statement-breakpoint
+-- Fifteenth round: a run that reaches something private holds every file it wrote into, which then has no search
+-- document nor embedding (`registerDocumentBuilder("file")` builds none): the ones already indexed go as it is marked.
+CREATE OR REPLACE FUNCTION personal_reached_unindex() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  DELETE FROM search_documents d WHERE d.org_id = NEW.org_id AND d.kind = 'file' AND d.source_id IN (
+    SELECT v.artifact_id FROM artifact_versions v WHERE v.run_id = NEW.id
+    UNION SELECT u.artifact_id FROM live_doc_updates u WHERE u.run_id = NEW.id
+    UNION SELECT l.artifact_id FROM live_docs l WHERE NEW.id = ANY(l.folded_run_ids)
+    UNION SELECT a.artifact_id FROM live_assets a WHERE a.run_id = NEW.id);
+  RETURN NEW;
+END $$;--> statement-breakpoint
+CREATE TRIGGER agent_runs_reached_unindex AFTER UPDATE OF personal_reached ON agent_runs
+  FOR EACH ROW WHEN (NEW.personal_reached AND NOT OLD.personal_reached)
+  EXECUTE FUNCTION personal_reached_unindex();--> statement-breakpoint
 -- A message gone for good takes its held words with it.
 CREATE OR REPLACE FUNCTION personal_held_text_drop() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -437,28 +467,129 @@ CREATE OR REPLACE FUNCTION run_absorb_into(p_run uuid, p jsonb) RETURNS void LAN
   where r.id = p_run and ((run_absorb(r, p)).personal_audience is distinct from r.personal_audience
     or (run_absorb(r, p)).personal_reached is distinct from r.personal_reached)
 $$;--> statement-breakpoint
--- Whether a run read something private from outside its own conversation (fourteenth round): a personal agent's run
--- that read, through these channels, runs, messages or files, anything from another conversation that not every member
--- of the workspace reads (a public channel's is everyone's) is `personal_reached`, and every refusal applies to it.
--- Its own conversation is its channel. `p_unknown`: a source that can't be classified (fail closed).
-CREATE OR REPLACE FUNCTION run_reach(p_run uuid, p_channels uuid[], p_runs uuid[], p_messages uuid[],
-  p_artifacts uuid[], p_unknown boolean) RETURNS void LANGUAGE sql AS $$
-  update agent_runs r set personal_reached = true
-  where r.id = p_run and not r.personal_reached
-    and exists (select 1 from agents a where a.org_id = r.org_id and a.id = r.agent_id and a.scope = 'personal')
-    and (p_unknown
-      or exists (select 1 from channels c where c.org_id = r.org_id and c.id <> r.channel_id and (
-          c.id = any(p_channels)
-          or c.id in (select m.channel_id from messages m where m.org_id = r.org_id and m.id = any(p_messages))
-          or c.id in (select pr.channel_id from agent_runs pr where pr.org_id = r.org_id and pr.id = any(p_runs)
-            and pr.id <> r.id))
-        and not (c.kind = 'channel' and c.visibility = 'public' and cardinality(c.audience_role_ids) = 0))
-      or exists (select 1 from artifacts f left join channels c on c.id = f.channel_id
-        where f.org_id = r.org_id and f.id = any(p_artifacts)
-          and f.channel_id is distinct from r.channel_id and f.share <> 'everyone'
-          and f.channel_id is not null
-          and not (c.kind = 'channel' and c.visibility = 'public' and cardinality(c.audience_role_ids) = 0)))
-$$;--> statement-breakpoint
+-- ADR 0283 §13 (fourteenth and fifteenth rounds): marks run `p_run` reached when what it read includes something
+-- private from outside its own conversation. `p_places`: conversations read as places, `[{"c": channel, "t": thread
+-- root, or null for the channel's top level}]`. `p_refs`: the records read (messages, runs, files, approvals,
+-- outcomes, consultations, wiki pages, tasks), each placed by its own row; one that resolves to none counts (fail closed). `p_unknown`: a
+-- source its reader couldn't place.
+-- A run's own conversation is its channel's top level and its own thread; in an agents' DM (one per pair of agents,
+-- every chain in it) only its own thread, its trigger and what was delivered to it. Another run, an approval or an
+-- outcome is its conversation's when it is in the run's thread. A public channel (no audience roles) is everyone's.
+-- A message relayed through a consultation is placed by that consultation's runs too; one forwarded from outside our
+-- apps (`meta.readOutside`) or naming origins can't be placed. A file is everyone's when shared with everyone or in a
+-- public channel, the run's conversation's when in its channel (not an agents' DM), and private otherwise, a
+-- standalone Drive file included; a file or a run a reached run produced is reached.
+CREATE OR REPLACE FUNCTION run_reach(p_run uuid, p_places jsonb, p_refs uuid[], p_unknown boolean) RETURNS void
+LANGUAGE plpgsql AS $$
+DECLARE
+  r agent_runs;
+  agents_dm boolean;
+  delivered uuid[];
+  refs uuid[] := coalesce(p_refs, '{}'::uuid[]);
+  reached boolean := coalesce(p_unknown, false);
+BEGIN
+  SELECT * INTO r FROM agent_runs WHERE id = p_run;
+  IF r.id IS NULL OR r.personal_reached THEN RETURN; END IF;
+  IF NOT EXISTS (SELECT 1 FROM agents a WHERE a.org_id = r.org_id AND a.id = r.agent_id AND a.scope = 'personal') THEN
+    RETURN;
+  END IF;
+  SELECT (c.kind = 'dm' AND c.dm_key IS NOT NULL AND position('u:' in c.dm_key) = 0) INTO agents_dm
+    FROM channels c WHERE c.id = r.channel_id;
+  agents_dm := coalesce(agents_dm, true);
+  delivered := array_append(coalesce(r.pending_message_ids, '{}'::uuid[]) || coalesce(r.after_message_ids, '{}'::uuid[]),
+    r.trigger_message_id);
+  IF NOT reached THEN
+    -- Every record read resolves to a row (fail closed).
+    reached := EXISTS (SELECT 1 FROM unnest(refs) x WHERE NOT (
+      EXISTS (SELECT 1 FROM messages m WHERE m.org_id = r.org_id AND m.id = x)
+      OR EXISTS (SELECT 1 FROM agent_runs pr WHERE pr.org_id = r.org_id AND pr.id = x)
+      OR EXISTS (SELECT 1 FROM artifacts f WHERE f.org_id = r.org_id AND f.id = x)
+      OR EXISTS (SELECT 1 FROM approvals ap WHERE ap.org_id = r.org_id AND ap.id = x)
+      OR EXISTS (SELECT 1 FROM outcomes o WHERE o.org_id = r.org_id AND o.id = x)
+      OR EXISTS (SELECT 1 FROM agent_consultations q WHERE q.org_id = r.org_id AND q.id = x)
+      OR EXISTS (SELECT 1 FROM wiki_pages wp WHERE wp.org_id = r.org_id AND wp.id = x)
+      OR EXISTS (SELECT 1 FROM issues i WHERE i.org_id = r.org_id AND i.id = x)));
+  END IF;
+  IF NOT reached THEN
+    WITH msg AS (
+      SELECT m.* FROM messages m WHERE m.org_id = r.org_id AND m.id = ANY(refs)
+        AND m.agent_run_id IS DISTINCT FROM p_run AND NOT (m.id = ANY(delivered))
+    ),
+    consult AS (
+      SELECT q.* FROM agent_consultations q WHERE q.org_id = r.org_id AND (q.id = ANY(refs)
+        OR q.id::text IN (SELECT msg.meta->'consultation'->>'id' FROM msg WHERE msg.meta ? 'consultation'))
+    ),
+    runs AS (
+      SELECT pr.* FROM agent_runs pr WHERE pr.org_id = r.org_id AND pr.id <> p_run AND (pr.id = ANY(refs)
+        OR pr.id IN (SELECT asker_run_id FROM consult) OR pr.id IN (SELECT target_run_id FROM consult))
+    ),
+    -- Each place read: (channel, thread root or null, whether it is a message at a top level of its own).
+    places AS (
+      SELECT (p->>'c')::uuid AS channel_id, nullif(p->>'t', '')::uuid AS thread_id, NULL::uuid AS id
+        FROM jsonb_array_elements(coalesce(p_places, '[]'::jsonb)) p
+      UNION ALL SELECT msg.channel_id, coalesce(msg.thread_id, CASE WHEN agents_dm AND msg.channel_id = r.channel_id THEN msg.id END), msg.id FROM msg
+      -- A message it quotes (a reply to one): placed by its own row.
+      UNION ALL SELECT qm.channel_id, coalesce(qm.thread_id, CASE WHEN agents_dm AND qm.channel_id = r.channel_id THEN qm.id END), qm.id
+        FROM msg JOIN messages qm ON qm.org_id = r.org_id AND qm.id::text = msg.meta->'replyTo'->>'messageId'
+      -- A run asked at a channel's top level answers there (its thread root is its trigger): that top level.
+      UNION ALL SELECT runs.channel_id, CASE WHEN NOT agents_dm AND runs.thread_root_id = runs.trigger_message_id
+          THEN NULL ELSE runs.thread_root_id END, runs.id FROM runs
+      UNION ALL SELECT ap.channel_id, CASE WHEN NOT agents_dm AND ar.thread_root_id = ar.trigger_message_id
+          THEN NULL ELSE ap.thread_root_id END, ap.id
+        FROM approvals ap LEFT JOIN agent_runs ar ON ar.id = ap.run_id WHERE ap.org_id = r.org_id
+        AND ap.id = ANY(refs) AND ap.run_id IS DISTINCT FROM p_run
+      UNION ALL SELECT o.channel_id, CASE WHEN NOT agents_dm AND orr.thread_root_id = orr.trigger_message_id
+          THEN NULL ELSE o.thread_root_id END, o.id
+        FROM outcomes o LEFT JOIN agent_runs orr ON orr.id = o.run_id WHERE o.org_id = r.org_id
+        AND o.id = ANY(refs) AND o.run_id IS DISTINCT FROM p_run
+    ),
+    -- The conversations its answer goes to, in an agents' DM: where the run that asked it works (one level).
+    anchors AS (
+      SELECT ar.channel_id, CASE WHEN ar.thread_root_id = ar.trigger_message_id THEN NULL ELSE ar.thread_root_id END
+          AS thread_id
+        FROM agent_consultations q JOIN agent_runs ar ON ar.id = q.asker_run_id
+        WHERE agents_dm AND q.org_id = r.org_id AND q.target_run_id = p_run
+    )
+    SELECT
+      -- A relayed message whose consultation is gone, or a message from beyond our apps: no place to read it by.
+      EXISTS (SELECT 1 FROM msg WHERE (msg.meta ? 'consultation' AND NOT EXISTS (SELECT 1 FROM consult
+          WHERE consult.id::text = msg.meta->'consultation'->>'id'))
+        OR msg.meta ? 'origins' OR coalesce(msg.meta->>'readOutside', '') = 'true'
+        -- A quote of a message that is gone.
+        OR (msg.meta->'replyTo'->>'messageId' IS NOT NULL AND NOT EXISTS (SELECT 1 FROM messages qm
+          WHERE qm.org_id = r.org_id AND qm.id::text = msg.meta->'replyTo'->>'messageId')))
+      -- A run that reached something: its words carry it.
+      OR EXISTS (SELECT 1 FROM runs WHERE runs.personal_reached)
+      -- A wiki page limited to people, roles, some agents or a folder's audience: not everyone's.
+      OR EXISTS (SELECT 1 FROM wiki_pages wp WHERE wp.org_id = r.org_id AND wp.id = ANY(refs)
+        AND (wp.restricted OR wp.audience_folder IS NOT NULL OR cardinality(wp.audience_agent_ids) > 0))
+      -- A task limited to people, or tied to another conversation not everyone reads.
+      OR EXISTS (SELECT 1 FROM issues i LEFT JOIN channels c ON c.id = i.channel_id
+        WHERE i.org_id = r.org_id AND i.id = ANY(refs) AND (i.restricted OR (i.channel_id IS NOT NULL
+          AND NOT coalesce(i.channel_id = r.channel_id AND NOT agents_dm, false)
+          AND NOT coalesce(c.kind = 'channel' AND c.visibility = 'public' AND cardinality(c.audience_role_ids) = 0,
+            false))))
+      -- A place outside its own conversation that not everyone reads.
+      OR EXISTS (SELECT 1 FROM places pl LEFT JOIN channels c ON c.org_id = r.org_id AND c.id = pl.channel_id
+        WHERE c.id IS NULL OR (
+          NOT coalesce(pl.channel_id = r.channel_id AND (pl.thread_id IS NOT DISTINCT FROM r.thread_root_id
+            OR pl.id IS NOT DISTINCT FROM r.thread_root_id
+            OR (NOT agents_dm AND (pl.thread_id IS NULL OR pl.thread_id = r.thread_root_id))), false)
+          AND NOT EXISTS (SELECT 1 FROM anchors an WHERE an.channel_id = pl.channel_id
+            AND (pl.thread_id IS NULL OR pl.thread_id = an.thread_id OR pl.id = an.thread_id))
+          AND NOT coalesce(c.kind = 'channel' AND c.visibility = 'public' AND cardinality(c.audience_role_ids) = 0,
+            false)))
+      -- A file: everyone's, its conversation's, or private (a standalone Drive file included); a reached run's.
+      OR EXISTS (SELECT 1 FROM artifacts f LEFT JOIN channels c ON c.id = f.channel_id
+        WHERE f.org_id = r.org_id AND f.id = ANY(refs) AND (
+          NOT (f.share = 'everyone' OR coalesce(f.channel_id = r.channel_id AND NOT agents_dm, false)
+            OR coalesce(c.kind = 'channel' AND c.visibility = 'public' AND cardinality(c.audience_role_ids) = 0, false))
+          OR EXISTS (SELECT 1 FROM artifact_versions v JOIN agent_runs vr ON vr.id = v.run_id
+            WHERE v.artifact_id = f.id AND vr.id <> p_run AND vr.personal_reached)))
+    INTO reached;
+  END IF;
+  IF reached THEN UPDATE agent_runs SET personal_reached = true WHERE id = p_run; END IF;
+END $$;--> statement-breakpoint
 -- Absorbs what each of these messages carries into the run `p_run`.
 CREATE OR REPLACE FUNCTION run_absorb_messages(p_run uuid, p_messages uuid[]) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE

@@ -7,6 +7,7 @@ import {
   proposeCalendarEvent,
   resolveParticipants,
 } from "./calendar";
+import { markRead } from "./personal-agents/admit";
 import { personalScopeOf } from "./personal-agents/reach";
 import { agentSearchChannels } from "./search";
 import type { ToolDefinition, ToolOutput, ToolSource } from "./tools/types";
@@ -52,6 +53,14 @@ export function createCalendarToolSource(deps: CalendarDeps): ToolSource {
           });
           const events = await agentEvents(ctx.db, ctx.orgId, ctx.agentId, channels, from, to);
           if (events.length === 0) return { content: "No events." };
+          // What it returns (ADR 0283 §13, fifteenth round, R1): an event by the conversation it belongs to; one only
+          // its attendees see can't be placed as anyone else's, and reaches the run.
+          await markRead(
+            ctx.db,
+            ctx.orgId,
+            ctx.runId || null,
+            events.map((e) => (e.channelId ? { id: e.id, channelId: e.channelId } : { id: e.id, unknown: true })),
+          );
           return {
             content: events
               .sort((a, b) => a.start.localeCompare(b.start))

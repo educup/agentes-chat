@@ -40,6 +40,7 @@ import {
 import { hostAt } from "./hosts/reach";
 import { parseReceivePackRequest, pkt, type RefCommand, readPack, walkToOld, ZERO_OID } from "./pack";
 import { personAccountOfPush } from "./person-account";
+import { personalPushRun, repoReadersFit } from "./personal-push";
 import { agentBranchNamespace, agentRepositoryList } from "./repos";
 
 const { machines, agents, connectorConnections } = schema;
@@ -357,6 +358,28 @@ async function proxyGit(
   if (service === "git-receive-pack" && !canWrite) {
     return text(403, `agentes: ${agent.handle} can't push (scope ${scopes.write})`);
   }
+  // A personal agent's push is judged for the run its credential names (ADR 0283, fifteenth round), before any ref goes
+  // to the host or into the audit: refused, it is audited with that run and no ref.
+  const pushRefused = async (code: string, runId: string | null, why: string) => {
+    await recordAudit(deps.db, {
+      orgId: claims.orgId,
+      actor: { type: "agent", id: claims.agentId },
+      action: "git.push_refused",
+      target: { type: "git_repo", id: repoName },
+      details: { reason: code },
+      ...(runId ? { runId } : {}),
+    }).catch(() => undefined);
+    return text(403, `agentes: ${why}`);
+  };
+  const personalPush =
+    service === "git-receive-pack" && agent.scope === "personal" ? await personalPushRun(deps.db, claims) : null;
+  if (personalPush && !personalPush.ok) {
+    return pushRefused(
+      personalPush.code,
+      personalPush.runId,
+      `${agent.handle} is a personal agent: it pushes only in a turn of a run that is still going on`,
+    );
+  }
 
   // 3. The host's credential, added here only.
   const at: HostAt =
@@ -382,6 +405,20 @@ async function proxyGit(
       ? text(403, `agentes: ${appMissMessage(repoName, "not_installed")}`)
       : text(502, `agentes: the organization's ${host.label} connection has no usable token`);
   }
+  // A run that reached something private pushes only where everyone who reads the repository is in its audience.
+  if (
+    personalPush?.ok &&
+    personalPush.bound &&
+    !(await repoReadersFit(deps.db, claims.orgId, host, at, bearer, parsed.path, personalPush.bound))
+  ) {
+    return pushRefused(
+      "readers",
+      personalPush.runId,
+      `${repoName} is read by people outside who reads where ${agent.handle} answers (or ${host.label} doesn't say who reads it): it pushes there nothing of this run`,
+    );
+  }
+  /** A personal agent's run, named at the top of its push's audit rows: a held run's keep no ref (`recordAudit`). */
+  const pushRun = personalPush?.ok ? { runId: personalPush.runId } : {};
   /** What the computer's own guard says of GitHub's tools, in this host's names. */
   const onHost = (told: string) =>
     host.id === "github"
@@ -550,6 +587,7 @@ async function proxyGit(
       action: "git.push_refused",
       target: { type: "git_repo", id: repoName },
       details: { refs: request.commands.map((c) => c.ref), reasons: Object.fromEntries(reasons) },
+      ...pushRun,
     }).catch(() => undefined);
     return refusal(request.commands, reasons, told, request.capabilities);
   }
@@ -582,6 +620,7 @@ async function proxyGit(
         commits,
         ...(granted.size > 0 ? { grants: Object.fromEntries([...granted].map(([ref, g]) => [ref, g.grant])) } : {}),
       },
+      ...pushRun,
     }).catch(() => undefined);
     // A code session's branch: its failing checks go to the conversation that pushed it (ADR 0215 §16).
     await recordCodeSessionPush(deps.db, {

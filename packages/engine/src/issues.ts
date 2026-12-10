@@ -52,13 +52,27 @@ import { can, getMembership, requireActiveMembership } from "./organizations";
 import { enqueue } from "./outbox";
 import { runReadOutsideById } from "./outside";
 import { membersWhoMaySql } from "./permissions";
+import { fileHeldFromSql } from "./personal-agents/admit";
 import { fileDeliveryRefusal, fileHeldBy } from "./personal-agents/files";
-import { isPersonalAgentId, lockAudience, type PersonalScope, personalScopeOf } from "./personal-agents/reach";
+import {
+  anchorReadersSql,
+  isPersonalAgentId,
+  lockAudience,
+  type PersonalScope,
+  personalScopeOf,
+} from "./personal-agents/reach";
 import { queueTaskCheck, queueTaskEnd, tellTaskEnd } from "./right-hand-follow";
 import { fireRoutineEvent } from "./routines";
 import { agentSearchChannels, enqueueIndex, registerDocumentBuilder } from "./search";
 import { accountInUse } from "./standing";
-import { AUDIENCE_MAX, type Audience, admitTaskAgents, fileConversationReaderSql, taskSeenSql } from "./task-access";
+import {
+  AUDIENCE_MAX,
+  type Audience,
+  admitTaskAgents,
+  artifactCol,
+  fileConversationReaderSql,
+  taskSeenSql,
+} from "./task-access";
 import {
   ensureTaskConversation,
   type TaskConversationRef,
@@ -759,11 +773,19 @@ async function views(db: Database, rows: IssueRow[], reader?: string): Promise<I
     taskConversationSummaries(db, rows),
   ]);
   const ids = [...new Set(rows.flatMap((r) => r.artifactIds))];
+  // A file a reached personal run wrote into shows only to who is in its audience (ADR 0283 §13, fifteenth round): a
+  // view for no one in particular shows none.
   const files = ids.length
     ? await db
         .select({ id: artifacts.id, title: artifacts.title, type: artifacts.createdByType, by: artifacts.createdById })
         .from(artifacts)
-        .where(and(inArray(artifacts.id, ids), isNull(artifacts.deletedAt)))
+        .where(
+          and(
+            inArray(artifacts.id, ids),
+            isNull(artifacts.deletedAt),
+            sql`not ${fileHeldFromSql(artifactCol("id"), reader ? [reader] : null)}`,
+          ),
+        )
     : [];
   const byId = new Map(files.map((f) => [f.id, f]));
   const orgId = rows[0]?.orgId;
@@ -1979,8 +2001,23 @@ export async function issueFromMessage(
     source: { type: "message", channelId: message.channelId, messageId: message.id },
     channelId: made.tiedTo,
     ...(made.scope?.restricted ? { audience: { mode: "people", userIds: made.scope.audienceUserIds } } : {}),
-    linkFileIds: fileIdsOf(message.meta),
+    linkFileIds: await carriedFileIds(deps.db, userId, orgId, message.channelId, fileIdsOf(message.meta)),
   });
+}
+
+/**
+ * The files a message brings into a task made from it (ADR 0283 §13, fifteenth round, R2): one a reached personal run
+ * wrote into only when the person and everyone who reads where the message was said (the task's readers, at most) are
+ * in its audience. The rest stay where they are.
+ */
+async function carriedFileIds(db: Database, userId: string, orgId: string, channelId: string, ids: string[]) {
+  if (ids.length === 0) return ids;
+  const kept = rowsOf<{ id: string }>(
+    await db.execute(sql`select f.id from unnest(${`{${ids.join(",")}}`}::uuid[]) f(id)
+      where not ${fileHeldFromSql(sql`f.id`, [userId])}
+        and not ${fileHeldFromSql(sql`f.id`, { among: anchorReadersSql(sql`${orgId}::uuid`, sql`${channelId}::uuid`) })}`),
+  ).map((r) => r.id);
+  return ids.filter((id) => kept.includes(id));
 }
 
 /**

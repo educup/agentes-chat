@@ -5,18 +5,31 @@ import {
   addChannelMember,
   assignHandle,
   createAgent,
+  createAskAgentToolSource,
   createChannel,
   createContextToolSource,
   createToolGateway,
   drainOutbox,
+  ensurePersonalAudience,
   ensureThreadSummary,
+  getAgent,
+  indexSource,
+  insertContextItem,
   insertMessage,
+  learnRun,
   openPersonAgentDm,
   postPersonMessage,
+  purgeHeldMemoryIndex,
   retrieveForRun,
+  searchForUser,
+  shareAcrossAgents,
   type ToolContext,
   type ToolSource,
 } from "../src";
+import { buildRunContext } from "../src/context";
+import { consolidateByMeaning } from "../src/context/consolidate";
+import { findCandidates } from "../src/context/judgments";
+import { createFakeJudge } from "../src/judge";
 import { createNotebookToolSource, notebookPrompt, readNotebook, writeNotebook } from "../src/notebook";
 import { absorb } from "../src/personal-agents/provenance";
 import { BOUNDED_TOOL_REFUSAL } from "../src/personal-agents/tool-policy";
@@ -297,5 +310,249 @@ describe("a long thread's automatic summary (ADR 0283 §13, fourteenth round)", 
     const system = systemText(turns.at(-1)?.request.system ?? "");
     expect(system).not.toContain("segredo-153");
     expect(system).not.toContain("# Earlier in this thread (summary)");
+  });
+});
+
+/** A run held to `audience`, having reached something private from outside its conversation. */
+const heldRun = async (w: Awaited<ReturnType<typeof world>>, audience: string[]) => {
+  const ctx = await runOf(w.dot.id, w.bruno.id, w.withDot.id);
+  await absorb(f.db, f.org.id, ctx.runId, { audience, reached: true });
+  return ctx;
+};
+
+/** An item of `agentId`'s (null: the team's) made of what `run` wrote. */
+const itemOf = (agentId: string | null, run: string | null, content: string, extra: Record<string, unknown> = {}) =>
+  insertContextItem(f.db, {
+    orgId: f.org.id,
+    kind: "fact",
+    scopeType: agentId ? "agent" : "org",
+    scopeId: agentId ?? f.org.id,
+    agentId,
+    subject: "orcamento do mes",
+    title: "Orçamento",
+    content,
+    sourceIds: run ? [run] : [],
+    channelIds: [],
+    trust: "high",
+    ...extra,
+  });
+
+const reachedRow = async (runId: string) =>
+  (await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, runId)))[0]?.personalReached;
+
+describe("fifteenth round: consolidation reads only admitted candidates (R1, R2)", () => {
+  test("remember never quotes nor changes an item made of held words the run isn't admitted to", async () => {
+    f = await setup();
+    const w = await world();
+    const writer = await heldRun(w, [w.carla.id]);
+    // A person's item: the run's own finding may not replace it, so it would be kept beside it, quoted.
+    const old = await itemOf(w.dot.id, writer.runId, "o segredo-160 do mês", { createdByKind: "person" });
+    const ctx = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "anote o orçamento");
+    const res = await use(contextTools(), ctx, "remember", {
+      title: "Orçamento",
+      key: "orcamento do mes",
+      content: "Outro valor, bem diferente do anterior, para o mês.",
+      basis: "found",
+    });
+    expect(res.isError).toBeFalsy();
+    expect(res.content).not.toContain("segredo-160");
+    const [row] = await f.db.select().from(schema.contextItems).where(eq(schema.contextItems.id, old.id));
+    expect([row?.status, row?.supersededBy, row?.disputed]).toEqual(["active", null, false]);
+  });
+
+  test("update_memory finds no item made of held words the run isn't admitted to", async () => {
+    f = await setup();
+    const w = await world();
+    const writer = await heldRun(w, [w.carla.id]);
+    const old = await itemOf(w.dot.id, writer.runId, "o segredo-161 do mês");
+    const ctx = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "corrija o orçamento");
+    const res = await use(contextTools(), ctx, "update_memory", { item_id: old.id, content: "Novo valor do mês." });
+    expect(res.isError).toBe(true);
+    expect(res.content).not.toContain("segredo-161");
+    const [row] = await f.db.select().from(schema.contextItems).where(eq(schema.contextItems.id, old.id));
+    expect([row?.status, row?.supersededBy]).toEqual(["active", null]);
+  });
+
+  test("the shared judge gets no candidate made of held words", async () => {
+    f = await setup();
+    const w = await world();
+    const writer = await heldRun(w, [w.bruno.id]);
+    await itemOf(null, writer.runId, "o segredo-162 do mês");
+    const input = {
+      orgId: f.org.id,
+      kind: "fact" as const,
+      scopeType: "org" as const,
+      scopeId: f.org.id,
+      agentId: null,
+      subject: "orcamento do mes",
+      content: "O orçamento do mês fechou.",
+    };
+    expect(await findCandidates(f.db, input)).toEqual([]);
+  });
+});
+
+describe("fifteenth round: held memory stays out of shared pipelines (R2)", () => {
+  test("no index document, a stale one purged, and no person's search hit", async () => {
+    f = await setup();
+    const w = await world();
+    const writer = await heldRun(w, [w.bruno.id]);
+    const held = await itemOf(null, writer.runId, "o segredo-163 do mês");
+    await indexSource(f.context, { orgId: f.org.id, kind: "context_item", sourceId: held.id });
+    expect(JSON.stringify(await f.db.select().from(schema.searchDocuments))).not.toContain("segredo-163");
+    // Indexed before its words were held (a merge added a held source): the daily upkeep takes it out.
+    const stale = await itemOf(null, null, "o segredo-164 do mês", { subject: "outro assunto" });
+    await indexSource(f.context, { orgId: f.org.id, kind: "context_item", sourceId: stale.id });
+    await f.db
+      .update(schema.contextItems)
+      .set({ sourceIds: [writer.runId] })
+      .where(eq(schema.contextItems.id, stale.id));
+    const found = await searchForUser(f.context, f.owner.id, f.org.id, { text: "segredo-164", wordsOnly: true });
+    expect(JSON.stringify(found)).not.toContain(stale.id);
+    await purgeHeldMemoryIndex(f.context, f.org.id);
+    expect(JSON.stringify(await f.db.select().from(schema.searchDocuments))).not.toContain("segredo-164");
+  });
+
+  test("sharing across agents promotes no personal agent's item and none made of held words", async () => {
+    f = await setup();
+    const w = await world();
+    const twin = await createAgent(
+      f.db,
+      w.bruno.id,
+      f.org.id,
+      { name: "Tia", handle: "tia", scope: "personal" },
+      MODEL,
+    );
+    await itemOf(w.dot.id, null, "o segredo-165 em produção", { kind: "lesson" });
+    await itemOf(twin.id, null, "o segredo-165 em produção", { kind: "lesson" });
+    const writer = await heldRun(w, [w.bruno.id]);
+    const other = await createAgent(f.db, f.owner.id, f.org.id, { name: "Ops", handle: "ops" }, MODEL);
+    await itemOf(f.agent.id, writer.runId, "o segredo-166 em produção", { kind: "lesson", subject: "deploy" });
+    await itemOf(other.id, null, "o segredo-166 em produção", { kind: "lesson", subject: "deploy" });
+    expect(await shareAcrossAgents(f.context, f.org.id)).toBe(0);
+    const team = (await f.db.select().from(schema.contextItems)).filter((i) => i.agentId === null);
+    expect(team).toEqual([]);
+  });
+
+  test("the daily pass by meaning sends no item made of held words, nor a personal agent's, to the judge", async () => {
+    f = await setup();
+    const w = await world();
+    const writer = await heldRun(w, [w.bruno.id]);
+    const older = await itemOf(null, null, "O orçamento do mês fecha na sexta.");
+    await f.db
+      .update(schema.contextItems)
+      .set({ createdAt: new Date(Date.now() - 86_400_000) })
+      .where(eq(schema.contextItems.id, older.id));
+    await itemOf(null, writer.runId, "O orçamento do mês: o segredo-167.");
+    await itemOf(w.dot.id, null, "O orçamento do mês: o segredo-168.");
+    const judge = createFakeJudge((kind) => (kind === "memory_relation" ? "related" : undefined));
+    await consolidateByMeaning({ ...f.context, judge }, f.org.id);
+    expect(JSON.stringify(judge.calls)).not.toContain("segredo-167");
+    expect(JSON.stringify(judge.calls)).not.toContain("segredo-168");
+  });
+});
+
+describe("fifteenth round: quotes from other conversations are read as the run reads them (R1)", () => {
+  test("a note on why it sent something quotes its origin and marks the run reached", async () => {
+    f = await setup();
+    const w = await world();
+    const board = await createChannel(f.db, w.bruno.id, f.org.id, { name: "conselho", visibility: "private" });
+    await addChannelMember(f.db, w.bruno.id, f.org.id, board.id, { userId: w.carla.id });
+    const origin = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: board.id,
+      author: { type: "person", userId: w.bruno.id },
+      body: "mande o resumo do segredo-169 ao financeiro",
+    });
+    const earlier = await runOf(w.dot.id, w.bruno.id, w.finance.id);
+    await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.finance.id,
+      author: { type: "agent", agentId: w.dot.id, runId: earlier.runId, hop: 1 },
+      body: "Resumo enviado.",
+      meta: { postedFrom: { fromMessageId: origin.id } },
+    });
+    const ctx = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot e agora?");
+    const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, ctx.runId));
+    const dot = await getAgent(f.db, f.org.id, w.dot.id);
+    if (!run || !dot) throw new Error("no run");
+    expect(await reachedRow(ctx.runId)).toBe(false);
+    const built = JSON.stringify(await buildRunContext(f.db, run, dot, { maxMessages: 30 }));
+    expect(built).toContain("segredo-169");
+    expect(await reachedRow(ctx.runId)).toBe(true);
+  });
+
+  test("a consulted run's note on its person's language reads the origin as the run, marked", async () => {
+    f = await setup();
+    const w = await world();
+    const scout = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Scout", handle: "scout", credentialId: f.credential.id },
+      MODEL,
+    );
+    await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.finance.id,
+      author: { type: "person", userId: w.bruno.id },
+      body: "qual é o segredo-170 do mês?",
+    });
+    const asking = await runOf(scout.id, w.bruno.id, w.finance.id, "pergunte ao dot");
+    const asked = await use([createAskAgentToolSource()], asking, "ask_agent", { agent: "dot", question: "O mês?" });
+    expect(asked.isError).toBeFalsy();
+    const [row] = await f.db
+      .select()
+      .from(schema.agentConsultations)
+      .where(eq(schema.agentConsultations.askerRunId, asking.runId));
+    const [run] = row?.targetRunId
+      ? await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, row.targetRunId))
+      : [];
+    const dot = await getAgent(f.db, f.org.id, w.dot.id);
+    if (!run || !dot) throw new Error("no consulted run");
+    await ensurePersonalAudience(f.db, run);
+    expect(await reachedRow(run.id)).toBe(false);
+    const built = JSON.stringify(await buildRunContext(f.db, run, dot, { maxMessages: 30 }));
+    expect(built).toContain("Their latest message");
+    expect(await reachedRow(run.id)).toBe(true);
+  });
+});
+
+describe("fifteenth round: an unreached personal run has a workspace agent's memory sinks (R4)", () => {
+  test("it keeps team memory with the normal checks; a reached one doesn't", async () => {
+    f = await setup();
+    const w = await world("admin");
+    const ctx = await runOf(w.dot.id, w.bruno.id, f.general.id, "pessoal, lembrem: o deploy é às quintas");
+    const saved = await use(contextTools(), ctx, "remember", { content: "O deploy é às quintas.", for: "team" });
+    expect(saved.isError).toBeFalsy();
+    const team = (await f.db.select().from(schema.contextItems)).filter((i) => i.scopeType === "org");
+    expect(team.map((i) => i.content)).toEqual(["O deploy é às quintas."]);
+    const reached = await runOf(w.dot.id, w.bruno.id, f.general.id, "pessoal, lembrem: o backup é às sextas");
+    await absorb(f.db, f.org.id, reached.runId, { audience: [w.bruno.id], reached: true });
+    const refused = await use(contextTools(), reached, "remember", { content: "O backup é às sextas.", for: "team" });
+    expect(refused.isError).toBe(true);
+  });
+
+  test("it writes the shared notebook page; a reached one doesn't", async () => {
+    f = await setup();
+    const w = await world();
+    const notebook = [createNotebookToolSource()];
+    const ctx = await runOf(w.dot.id, w.bruno.id, f.general.id, "@dot anote");
+    expect((await use(notebook, ctx, "notebook_write", { content: "- Migração na etapa 2." })).isError).toBeFalsy();
+    expect((await readNotebook(f.db, f.org.id, w.dot.id, null))?.content).toBe("- Migração na etapa 2.");
+    const reached = await runOf(w.dot.id, w.bruno.id, f.general.id, "@dot anote");
+    await absorb(f.db, f.org.id, reached.runId, { audience: [w.bruno.id], reached: true });
+    expect((await use(notebook, reached, "notebook_write", { content: "- Etapa 3." })).isError).toBe(true);
+  });
+
+  test("it learns as a workspace agent's run would; a reached one doesn't", async () => {
+    f = await setup();
+    const w = await world();
+    const ctx = await runOf(w.dot.id, w.bruno.id, f.general.id, "@dot o deploy é às quintas");
+    await f.db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.id, ctx.runId));
+    expect((await learnRun(f.context, { orgId: f.org.id, runId: ctx.runId })).skipped).not.toBe("learning_off");
+    const reached = await runOf(w.dot.id, w.bruno.id, f.general.id, "@dot o backup é às sextas");
+    await absorb(f.db, f.org.id, reached.runId, { audience: [w.bruno.id], reached: true });
+    await f.db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.id, reached.runId));
+    expect((await learnRun(f.context, { orgId: f.org.id, runId: reached.runId })).skipped).toBe("learning_off");
   });
 });

@@ -342,7 +342,7 @@ import { forgetRunReads, holdsRunReads } from "./outbound";
 import { enqueue, PermanentJobError } from "./outbox";
 import { type OutsideMemo, personWords, runReadOutside } from "./outside";
 import { assertPersonUnderLimit } from "./person-usage";
-import { admitHeldItems, readAsRun, runMessage } from "./personal-agents/admit";
+import { admitHeldItems, markRead, readAsRun, runMessage } from "./personal-agents/admit";
 import { PLAN_WAIT_BODY, publicPercent, publicReset, type UsageReset } from "./personal-agents/plan-quotas";
 import {
   deliveryHeld,
@@ -1698,13 +1698,18 @@ async function executeRunInner(
   // A top-level trigger is read here, together with the channel, and reused for the context below.
   const topLevel = run.threadRootId === run.triggerMessageId;
   // The read doors know where this run answers from here on: its own conversation's reads mark nothing (`markReached`).
-  rememberReader(run.id, { channelId: run.channelId });
+  rememberReader(run.id, {
+    channelId: run.channelId,
+    threadRootId: run.threadRootId,
+    triggerMessageId: run.triggerMessageId,
+  });
   const [firstChannel, topTrigger] = await Promise.all([
     getChannelCached(db, run.orgId, run.channelId),
     // The run reads its trigger with any held words delivered to it (ADR 0283 §13).
     topLevel ? runMessage(db, run.orgId, run.id, run.triggerMessageId) : Promise.resolve(null),
   ]);
   let channelRow = firstChannel;
+  if (firstChannel) rememberReader(run.id, { channelId: run.channelId, agentsDm: isAgentOnlyDm(firstChannel) });
   // Asked by the root of a confidential thread (ADR 0190): every message of such a thread carries the mark, so the
   // thread's row is read only for a message that carries it (a marked message can also sit outside such a thread).
   const sealedAtClaim =
@@ -2108,7 +2113,13 @@ async function executeRunInner(
   // Read from the process's agent cache, which the run reads below anyway: a workspace agent's run pays nothing here.
   const personalRun = (await getAgentCached(db, run.orgId, run.agentId))?.scope === "personal";
   // The read doors know this run from here on (`markReached`): no statement of theirs for a workspace agent's run.
-  rememberReader(run.id, { channelId: run.channelId, personal: personalRun });
+  rememberReader(run.id, {
+    channelId: run.channelId,
+    threadRootId: run.threadRootId,
+    triggerMessageId: run.triggerMessageId,
+    personal: personalRun,
+    ...(channelRow ? { agentsDm: isAgentOnlyDm(channelRow) } : {}),
+  });
   if (personalRun) await ensurePersonalAudience(db, run);
   const postRefusal = personalRun ? await personalPostRefusal(db, run) : null;
   if (postRefusal) {
@@ -3273,6 +3284,13 @@ async function executeRunInner(
     }
     if (wikiPages.text) {
       const pageIds = wikiPages.pageIds;
+      // The pages put in its context (ADR 0283 §13, fifteenth round, R1): one not everyone reads reaches the run.
+      await markRead(
+        db,
+        run.orgId,
+        run.id,
+        pageIds.map((id) => ({ id, refs: [id] })),
+      );
       later(() =>
         recordWikiReads(db, {
           orgId: run.orgId,

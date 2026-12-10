@@ -2112,6 +2112,48 @@ describe("tell_agent: what comes of work handed off comes back by itself (ADR 00
     expect(await runsOf(f.agent.id)).toHaveLength(1);
   });
 
+  test("K7: the judge never reads a question it owes when that question's asker kept an audience", async () => {
+    f = await setup({
+      askAgent: true,
+      judge: (kind) => (kind === "note_reply" || kind === "handed_back_next" ? 0.9 : undefined),
+      reply: handing([{ agent: "@infra", message: "Cuida do deploy de staging segredo-201." }], {
+        Infra: (req) => {
+          if (!lastText(req).includes("this came back"))
+            return lastText(req).includes("tool_result")
+              ? answer("Deploy feito; pedi ao Ops para checar a fila.")
+              : {
+                  chunks: [],
+                  toolUses: [{ name: "tell_agent", input: { agent: "@ops", message: "Checa a fila de staging." } }],
+                };
+          return answer("Destravei os 3 jobs; staging no ar.");
+        },
+        Ops: () => answer("3 jobs travados na fila."),
+      }),
+    });
+    const infra = await addInfra();
+    const ops = await addAgent("Ops");
+    const { handlers, release } = holding(ops.id);
+    await post("@dev pede ao infra para cuidar do deploy");
+    await drainOutbox(f.db, handlers);
+    const parent = (await consultations()).find((c) => c.targetAgentId === infra.id);
+    if (!parent) throw new Error("no consultation");
+    // Its asker kept an audience (a row from before personal agents asked only personal agents).
+    await f.db.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx
+        .update(schema.agentRuns)
+        .set({ personalAudience: [f.owner.id] })
+        .where(eq(schema.agentRuns.id, parent.askerRunId));
+    });
+    const judged = (f.context.judge as unknown as { calls: { kind: string }[] }).calls;
+    const before = judged.length;
+    await release(ops.id);
+    const after = judged.slice(before);
+    expect(after.map((c) => c.kind)).not.toContain("handed_back_next");
+    // The go-on judge got none of the owed question's words: it was not asked at all.
+    expect(JSON.stringify(after.filter((c) => c.kind === "handed_back_next"))).toBe("[]");
+  });
+
   test("an agent that handed part on goes on once when what came back needs a step from it, and that run's reply goes back", async () => {
     let woken = "";
     f = await setup({
