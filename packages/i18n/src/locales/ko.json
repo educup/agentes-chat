@@ -3438,7 +3438,8 @@
       "withoutMention": "스스로",
       "mentionOnly": "멘션될 때만",
       "skillOn": "켜짐",
-      "skillOff": "꺼짐"
+      "skillOff": "꺼짐",
+      "withheld": "변경됨 (본인만 볼 수 있음)"
     },
     "rules": {
       "spreadTitle": "모든 에이전트를 위한 규칙",

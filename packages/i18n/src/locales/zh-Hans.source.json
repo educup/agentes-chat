@@ -8896,6 +8896,9 @@
   "rightHand.value.skillOff": {
     "value": "Off"
   },
+  "rightHand.value.withheld": {
+    "value": "Changed (only they see it)"
+  },
   "rightHand.rules.spreadTitle": {
     "value": "A rule for every agent"
   },

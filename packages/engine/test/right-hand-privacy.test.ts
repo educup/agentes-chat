@@ -322,6 +322,7 @@ describe("a mailbox its routine watches", () => {
     snippet: "valores em anexo",
     unread: true,
     hasAttachments: false,
+    folder: "INBOX",
   });
 
   test("only for who connected it: nobody else's routine gets that mail, a routine taken over included", async () => {

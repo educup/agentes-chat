@@ -241,6 +241,11 @@ export interface ProposedSettingLine {
   pausesNow?: boolean;
   /** The team's right hand's `model` or `effort`: the person whose own AI (`right_hand_brains`) it changes. */
   person?: string;
+  /**
+   * Never stored: a `person` line as anyone but that person reads it (`settingsSeenBy`), its values left out (their
+   * own AI is theirs, ADR 0137 §11).
+   */
+  withheld?: boolean;
 }
 
 /**

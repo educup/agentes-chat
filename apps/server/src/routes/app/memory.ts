@@ -188,6 +188,10 @@ const Proposal = z
           channelId: z.string().optional(),
           skillId: z.string().optional(),
           label: z.object({ from: z.string().optional(), to: z.string().optional() }).optional(),
+          withheld: z.boolean().optional().openapi({
+            description:
+              "A line on someone else's own AI (the right hand's model or effort for its person): only that it changed, `from` and `to` null.",
+          }),
         }),
       )
       .nullable()

@@ -3438,7 +3438,8 @@
       "withoutMention": "自分の判断で",
       "mentionOnly": "メンションされたときだけ",
       "skillOn": "オン",
-      "skillOff": "オフ"
+      "skillOff": "オフ",
+      "withheld": "変更済み（本人のみ表示）"
     },
     "rules": {
       "spreadTitle": "すべてのエージェントへのルール",

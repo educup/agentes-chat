@@ -3437,7 +3437,8 @@
       "withoutMention": "自主回复",
       "mentionOnly": "仅在被提及时",
       "skillOn": "已开启",
-      "skillOff": "已关闭"
+      "skillOff": "已关闭",
+      "withheld": "已更改（仅本人可见）"
     },
     "rules": {
       "spreadTitle": "适用于所有智能体的规则",

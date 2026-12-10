@@ -20,6 +20,35 @@ import {
  */
 
 const { telegramUpdates } = schema;
+
+/**
+ * Who may read what a bot keeps: its person for a personal bot, else the team. A message sent before a personal bot
+ * moved to the team (`sentAt`, Telegram's own time; delivered late, or retried), or one with no time to tell, was its
+ * person's: `withheld`, which nobody reads.
+ */
+export type TelegramAudience = "person" | "team" | "withheld";
+const audienceOf = (
+  connection: NativeConnection,
+  sentAt: Date | null,
+): { audience: TelegramAudience; audienceUserId: string | null } =>
+  connection.ownerUserId
+    ? { audience: "person", audienceUserId: connection.ownerUserId }
+    : // Telegram's time has whole seconds: one in the second of the move can't be told apart either.
+      connection.movedToTeamAt &&
+        (!sentAt || sentAt.getTime() < Math.ceil(connection.movedToTeamAt.getTime() / 1000) * 1000)
+      ? { audience: "withheld", audienceUserId: null }
+      : { audience: "team", audienceUserId: null };
+const sentAtOf = (date: number | undefined) => (typeof date === "number" ? new Date(date * 1000) : null);
+
+/**
+ * The kept rows the connection may read back: only those kept for the audience it serves now. A personal bot moved to
+ * the team keeps its person's chats out of the team's reach, and rows kept before audiences were recorded on a moved
+ * bot (left unset) are withheld.
+ */
+const readableBy = (connection: NativeConnection) =>
+  connection.ownerUserId
+    ? and(eq(telegramUpdates.audience, "person"), eq(telegramUpdates.audienceUserId, connection.ownerUserId))
+    : eq(telegramUpdates.audience, "team");
 const API = "https://api.telegram.org";
 /** Telegram keeps updates for 24 hours; ours, for a chat's recent past. */
 export const TELEGRAM_KEEP_DAYS = 30;
@@ -179,16 +208,22 @@ export async function ingestTelegramUpdates(
     sender: string | null;
     text: string;
     messageId: number | null;
+    audience: TelegramAudience;
   }[]
 > {
   type Row = typeof telegramUpdates.$inferInsert & { updateId: number; addressed: boolean };
   const rows = updates.flatMap((u): Row[] => {
     const m = u.message ?? u.channel_post ?? u.edited_message ?? u.edited_channel_post;
-    const base = { orgId: connection.orgId, connectionId: connection.id, updateId: u.update_id };
+    const base = {
+      orgId: connection.orgId,
+      connectionId: connection.id,
+      updateId: u.update_id,
+    };
     if (m) {
       return [
         {
           ...base,
+          ...audienceOf(connection, sentAtOf(m.date)),
           chatId: String(m.chat.id),
           chatType: m.chat.type,
           chatTitle: chatTitle(m.chat),
@@ -207,6 +242,7 @@ export async function ingestTelegramUpdates(
       return [
         {
           ...base,
+          ...audienceOf(connection, sentAtOf(member.date)),
           chatId: String(member.chat.id),
           chatType: member.chat.type,
           chatTitle: chatTitle(member.chat),
@@ -238,6 +274,7 @@ export async function ingestTelegramUpdates(
       sender: r.senderName ?? null,
       text: r.text ?? "",
       messageId: r.messageId ?? null,
+      audience: (r.audience ?? "withheld") as TelegramAudience,
     }));
 }
 
@@ -264,6 +301,7 @@ async function keepSent(call: NativeCall, chatId: string, m: TgMessage | undefin
     .values({
       orgId: call.connection.orgId,
       connectionId: call.connection.id,
+      ...audienceOf(call.connection, new Date()),
       updateId: null,
       chatId: String(m.chat?.id ?? chatId),
       chatType: m.chat?.type ?? "unknown",
@@ -302,7 +340,7 @@ const tools: Record<string, NativeTool> = {
           last: sql<string>`max(${telegramUpdates.receivedAt})`,
         })
         .from(telegramUpdates)
-        .where(eq(telegramUpdates.connectionId, call.connection.id))
+        .where(and(eq(telegramUpdates.connectionId, call.connection.id), readableBy(call.connection)))
         .groupBy(telegramUpdates.chatId)
         .orderBy(desc(sql`max(${telegramUpdates.receivedAt})`))
         .limit(100);
@@ -335,6 +373,7 @@ const tools: Record<string, NativeTool> = {
         .where(
           and(
             eq(telegramUpdates.connectionId, call.connection.id),
+            readableBy(call.connection),
             eq(telegramUpdates.chatId, str(input.chat_id)),
             inArray(telegramUpdates.kind, ["message", "edited", "sent"]),
           ),

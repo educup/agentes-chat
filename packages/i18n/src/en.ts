@@ -4020,6 +4020,8 @@ export const en = {
       mentionOnly: "Only when mentioned",
       skillOn: "On",
       skillOff: "Off",
+      /** A setting of someone else's own AI (their right hand's model): it changed, and only they see to what. */
+      withheld: "Changed (only they see it)",
     },
     /** The right hand's card of a rule for every agent, or of agents' instructions that disagree. */
     rules: {

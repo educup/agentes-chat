@@ -3715,7 +3715,8 @@
       "withoutMention": "Por su cuenta",
       "mentionOnly": "Solo cuando lo mencionan",
       "skillOn": "Activada",
-      "skillOff": "Desactivada"
+      "skillOff": "Desactivada",
+      "withheld": "Cambiado (solo esa persona lo ve)"
     },
     "rules": {
       "spreadTitle": "Una regla para todos los agentes",

@@ -3584,7 +3584,8 @@
       "withoutMention": "Von selbst",
       "mentionOnly": "Nur bei Erwähnung",
       "skillOn": "An",
-      "skillOff": "Aus"
+      "skillOff": "Aus",
+      "withheld": "Geändert (nur diese Person sieht es)"
     },
     "rules": {
       "spreadTitle": "Eine Regel für alle Agenten",

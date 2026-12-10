@@ -3714,7 +3714,8 @@
       "withoutMention": "In autonomia",
       "mentionOnly": "Solo quando menzionato",
       "skillOn": "Attiva",
-      "skillOff": "Disattiva"
+      "skillOff": "Disattiva",
+      "withheld": "Modificato (lo vede solo quella persona)"
     },
     "rules": {
       "spreadTitle": "Una regola per tutti gli agenti",

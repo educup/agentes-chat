@@ -16,14 +16,15 @@ import { neutralizeUntrusted } from "../untrusted";
 import {
   accountRef,
   applyComposioStateFor,
+  composioUserId,
   type MailDeps,
   mailSlugs,
   markNeedsReconnect,
   orgMailAccounts,
 } from "./accounts";
-import { agentMailPolicy } from "./policies";
-import { formatAddress, matchesAddressRules, oneLine } from "./text";
-import { type MailFilter, watchesFor } from "./watches";
+import { agentMailPolicy, type MailPolicy } from "./policies";
+import { formatAddress, inFolder, matchesAddressRules, oneLine, reportedFolders } from "./text";
+import { type MailFilter, upgradeMailTriggers, watchesFor } from "./watches";
 
 const { mailWatches, mailSeen, mailAccounts, routines, routineRuns } = schema;
 
@@ -43,11 +44,104 @@ export function matchesMailFilter(filter: MailFilter, m: MailSummary) {
 
 interface QueuedMail {
   id: string;
+  /** The mailbox it came from (absent on mail queued before it was kept: the event's `accountId`). */
+  accountId?: string;
   from: string;
+  /** The sender's address, for the policy checked again at each merge (absent on mail queued before it was kept). */
+  address?: string;
   subject: string;
   date: string;
   snippet: string;
+  /** The folders the mailbox reported it in (absent on mail queued before they were kept). */
+  folders?: string[];
 }
+
+/** What a message past the list keeps: enough to check it again before it is counted, never its text. */
+interface CountedMail {
+  accountId: string;
+  address: string | null;
+  date: string;
+  folders: string[];
+}
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** At most this many messages past the list are kept to count; more are not counted. */
+const MAX_COUNTED = 200;
+
+/** What the policy reads of a message. */
+interface MailFacts {
+  accountId: string | null;
+  folders: string[];
+  address: string | null;
+  date: string;
+}
+
+/** The address in a `formatAddress` line (`Name <a@x.com>` or `a@x.com`); null for `(unknown)`. */
+const addressIn = (from: string) => {
+  const address = (/<([^<>]+)>\s*$/.exec(from)?.[1] ?? from).trim().toLowerCase();
+  return address.includes("@") ? address : null;
+};
+
+/**
+ * Whether a message may reach the routine's agent under its mail policy as it is NOW: in the watched folder and an
+ * allowed one, from an allowed sender, inside the window. A message whose folder can't be established is withheld.
+ */
+function mailAllowed(policy: MailPolicy, watchFolder: string, now: Date) {
+  const since = policy.windowDays === null ? null : now.getTime() - policy.windowDays * 86_400_000;
+  return (m: Omit<MailFacts, "accountId">) => {
+    if (!inFolder(m.folders, watchFolder)) return false;
+    if (policy.folders.length > 0 && !policy.folders.some((f) => inFolder(m.folders, f))) return false;
+    if (policy.senders.length > 0 && (!m.address || !matchesAddressRules(policy.senders, m.address))) return false;
+    if (since !== null) {
+      const at = Date.parse(m.date);
+      if (Number.isNaN(at) || at < since) return false;
+    }
+    return true;
+  };
+}
+
+/**
+ * What decides a routine's mail now: its watch, the mailbox the watch reads, and the agent's access to it as they are
+ * at this moment. Null when the routine may get none of it (the watch is gone or another routine's, the mailbox
+ * revoked, the agent's reading taken away, the right hand's creator no longer its creator). `allows` takes a message
+ * only from that mailbox: mail queued from the one the watch read before is never judged by this one's policy.
+ */
+async function mailGate(
+  db: Database,
+  routine: Pick<typeof routines.$inferSelect, "id" | "orgId" | "agentId" | "createdByUserId">,
+  watchId: string,
+  now: Date,
+) {
+  if (!UUID.test(watchId)) return null;
+  const [watch] = await db.select().from(mailWatches).where(eq(mailWatches.id, watchId));
+  if (!watch || watch.routineId !== routine.id) return null;
+  const [account] = await db.select().from(mailAccounts).where(eq(mailAccounts.id, watch.accountId));
+  if (!account || account.revokedAt) return null;
+  // The watch outlives the agent's access (taken by the mailbox's owner, or dropped as its audience widened).
+  if (!(await hasScope(db, routine.orgId, routine.agentId, account.id, "mail:read"))) return null;
+  // The right hand's watch outlives its creator too (the routine taken over): another person never gets this mail.
+  if (!(await watchesFor(db, routine.orgId, routine.agentId, account, routine.createdByUserId))) return null;
+  const policy = await agentMailPolicy(db, routine.orgId, routine.agentId, account.id);
+  const ok = mailAllowed(policy, watch.folder, now);
+  const allows = (m: MailFacts) => m.accountId === account.id && ok(m);
+  return { watch, account, allows };
+}
+
+/**
+ * A queued message as the policy reads it. Mail queued before its mailbox was kept is the event's (`eventAccountId`);
+ * before its folders were kept, it counts as the watched folder's only when a poll of that folder found it (IMAP); a
+ * webhook's delivery then said nothing that can be trusted.
+ */
+const queuedFacts = (
+  q: QueuedMail,
+  eventAccountId: string | null,
+  watchFolder: string,
+  polled: boolean,
+): MailFacts => ({
+  accountId: q.accountId ?? eventAccountId,
+  folders: q.folders ?? (polled ? [watchFolder] : []),
+  address: q.address ?? addressIn(q.from),
+  date: q.date,
+});
 
 /** The event summary: who, what, when, a short snippet, per message; marker-free, one line each. */
 function mailSummary(address: string, folder: string, readTool: string, messages: QueuedMail[], extra: number) {
@@ -69,7 +163,8 @@ function mailSummary(address: string, folder: string, readTool: string, messages
  * (the watch's filter and what the routine's agent may read), deduplicated
  * by message id (`mail_seen`), and merged into ONE routine run: a run still
  * queued for this routine takes the new messages instead of a second run.
- * The run's context carries the summary inside the outside-content envelope.
+ * The run's context carries the summary inside the outside-content envelope,
+ * checked again as it is built (`mailEventForModel`).
  */
 export async function ingestMail(
   deps: { db: Database; now?: () => Date },
@@ -81,21 +176,21 @@ export async function ingestMail(
   if (!watch) return { added: 0, fired: false };
   const [routine] = await db.select().from(routines).where(eq(routines.id, watch.routineId));
   if (!routine?.active || routine.deletedAt) return { added: 0, fired: false };
-  const [account] = await db.select().from(mailAccounts).where(eq(mailAccounts.id, watch.accountId));
-  if (!account || account.revokedAt) return { added: 0, fired: false };
-  // The watch outlives the agent's access (taken by the mailbox's owner, or dropped as its audience widened).
-  if (!(await hasScope(db, routine.orgId, routine.agentId, account.id, "mail:read"))) return { added: 0, fired: false };
-  // The right hand's watch outlives its creator too (the routine taken over): another person never gets this mail.
-  if (!(await watchesFor(db, routine.orgId, routine.agentId, account, routine.createdByUserId)))
-    return { added: 0, fired: false };
-  const policy = await agentMailPolicy(db, routine.orgId, routine.agentId, account.id);
   const now = deps.now?.() ?? new Date();
+  const gate = await mailGate(db, routine, watch.id, now);
+  if (!gate) return { added: 0, fired: false };
+  const { account } = gate;
   const wanted = messages.filter(
     (m) =>
       matchesMailFilter(watch.filter, m) &&
-      // Never hand the agent a message it couldn't read itself.
-      (policy.senders.length === 0 || (m.from && matchesAddressRules(policy.senders, m.from.address))) &&
-      (policy.windowDays === null || Date.parse(m.date) >= now.getTime() - policy.windowDays * 86_400_000),
+      // Never hand the agent a message it couldn't read itself, nor one from outside the watched folder (a Composio
+      // delivery is checked by the folders its mailbox reported, never by the folder the watch asked for).
+      gate.allows({
+        accountId: account.id,
+        folders: reportedFolders(m),
+        address: m.from?.address ?? null,
+        date: m.date,
+      }),
   );
   if (wanted.length === 0) return { added: 0, fired: false };
   const fresh = await db
@@ -109,49 +204,117 @@ export async function ingestMail(
     .map(
       (m): QueuedMail => ({
         id: oneLine(m.id, 200),
+        accountId: account.id,
         from: oneLine(formatAddress(m.from), 120),
+        ...(m.from ? { address: m.from.address } : {}),
         subject: oneLine(m.subject, 150),
         date: m.date,
         snippet: oneLine(m.snippet, 200),
+        folders: reportedFolders(m)
+          .slice(0, 50)
+          .map((f) => oneLine(f, 300)),
       }),
     );
   if (added.length === 0) return { added: 0, fired: false };
-  const merge = await mailMerge(db, routine.orgId, account, watch.folder);
+  const merge = await mailMerge(db, routine.orgId, gate);
   // Bursts become one run (§6.3, §6.8): the new messages join the run still queued with its job alive,
   // or the run waiting to start (gathered while another works, or emails held from a run that didn't finish).
   const { outcome } = await queueEventRun({ db }, routine, {
-    event: merge(
-      { type: "email.received", accountId: account.id, watchId: watch.id, messages: [], extra: 0, summary: "" },
-      { messages: added },
-    ) as RoutineEventPayload,
+    event: merge(emptyMailEvent(gate), { accountId: account.id, messages: added }) as RoutineEventPayload,
     merge,
     at: now,
   });
   return { added: added.length, fired: outcome === "queued" };
 }
 
-/** How new messages join a mail run's event: one list (the first `MAX_MESSAGES_PER_RUN`, the rest counted). */
+const emptyMailEvent = (gate: { account: { id: string }; watch: { id: string } }) => ({
+  type: "email.received",
+  accountId: gate.account.id,
+  watchId: gate.watch.id,
+  messages: [],
+  counted: [],
+  extra: 0,
+  summary: "",
+});
+
+/**
+ * How new messages join a mail run's event: one list (the first `MAX_MESSAGES_PER_RUN`) and a count of the rest. Every
+ * message, listed or counted, is checked again against the gate as it stands now (`mailGate`): what the policy no
+ * longer allows, or what came from a mailbox the watch no longer reads, leaves before the cap, so it never crowds out
+ * mail the agent may read. Only what can be checked again is counted: a count from before it was kept is dropped.
+ */
 async function mailMerge(
   db: Database,
   orgId: string,
-  account: { id: string; address: string },
-  folder: string,
+  gate: {
+    account: { id: string; address: string; via: string };
+    watch: { folder: string };
+    allows: (m: MailFacts) => boolean;
+  },
 ): Promise<EventMerge> {
+  const { account, watch } = gate;
   const slugs = mailSlugs((await orgMailAccounts(db, orgId)).filter((a) => a.address));
   const readTool = `mail_${slugs.get(account.id) ?? "mailbox"}_read`;
+  const polled = (accountId: string | null) => accountId === account.id && account.via === "imap";
   return (current, incoming) => {
-    const listed = (e: Record<string, unknown>) => (Array.isArray(e.messages) ? (e.messages as QueuedMail[]) : []);
-    const counted = (e: Record<string, unknown>) => (typeof e.extra === "number" ? e.extra : 0);
-    const all = [...listed(current), ...listed(incoming)];
+    const facts = (e: Record<string, unknown>) => {
+      const eventAccount = typeof e.accountId === "string" ? e.accountId : null;
+      const listed = Array.isArray(e.messages) ? (e.messages as QueuedMail[]) : [];
+      return listed.map((q) => ({
+        q,
+        f: queuedFacts(q, eventAccount, watch.folder, polled(q.accountId ?? eventAccount)),
+      }));
+    };
+    const counted = (e: Record<string, unknown>) => (Array.isArray(e.counted) ? (e.counted as CountedMail[]) : []);
+    const all = [...facts(current), ...facts(incoming)].filter(({ f }) => gate.allows(f));
     const kept = all.slice(0, MAX_MESSAGES_PER_RUN);
-    const extra = counted(current) + counted(incoming) + all.length - kept.length;
+    const rest = [
+      ...[...counted(current), ...counted(incoming)].filter((c) => gate.allows(c)),
+      ...all.slice(MAX_MESSAGES_PER_RUN).map(({ f }) => ({ ...f, accountId: f.accountId ?? account.id })),
+    ].slice(0, MAX_COUNTED);
+    const messages = kept.map(({ q, f }) => ({ ...q, accountId: f.accountId ?? account.id }));
     return {
       ...current,
-      messages: kept,
-      extra,
-      summary: mailSummary(account.address, folder, readTool, kept, extra),
+      accountId: account.id,
+      messages,
+      counted: rest,
+      extra: rest.length,
+      summary: mailSummary(account.address, watch.folder, readTool, messages, rest.length),
     };
   };
+}
+
+/**
+ * An email run's event as the model may read it, right before its context is built: whatever was queued is checked
+ * again against the routine's watch, its mailbox and the agent's access as they are now (`mailGate`): a run that
+ * waited, or starts again, after the access was taken or the watch moved to another mailbox carries none of it.
+ */
+export async function mailEventForModel(
+  db: Database,
+  orgId: string,
+  routineId: string,
+  event: Record<string, unknown>,
+  now = new Date(),
+): Promise<Record<string, unknown>> {
+  const [routine] = UUID.test(routineId)
+    ? await db
+        .select()
+        .from(routines)
+        .where(and(eq(routines.orgId, orgId), eq(routines.id, routineId)))
+    : [];
+  const gate = routine ? await mailGate(db, routine, String(event.watchId ?? ""), now) : null;
+  if (!gate)
+    return {
+      type: "email.received",
+      messages: [],
+      extra: 0,
+      summary:
+        "The emails this run was started for are no longer yours to read here (the mailbox, or your access to it, changed since): there is nothing from them to work on.",
+    };
+  const merge = await mailMerge(db, orgId, gate);
+  // The model reads the list and its count, never what is kept only to count.
+  const { counted: _counted, ...shown } = merge(emptyMailEvent(gate), event);
+  return shown;
 }
 
 /**
@@ -166,18 +329,12 @@ export async function releaseRoutineEmails(deps: { db: Database }, routineRunId:
     return false;
   const [routine] = await db.select().from(routines).where(eq(routines.id, run.routineId));
   if (!routine || routine.deletedAt) return false;
-  const [watch] = await db
-    .select()
-    .from(mailWatches)
-    .where(eq(mailWatches.id, String(event.watchId ?? "")));
-  if (!watch || watch.routineId !== routine.id) return false;
-  const [account] = await db.select().from(mailAccounts).where(eq(mailAccounts.id, watch.accountId));
-  if (!account || account.revokedAt) return false;
-  const merge = await mailMerge(db, routine.orgId, account, watch.folder);
-  const released = merge(
-    { type: "email.received", accountId: account.id, watchId: watch.id, messages: [], extra: 0, summary: "" },
-    run.event ?? {},
-  ) as RoutineEventPayload;
+  // Released mail is checked again as the agent's access stands now, as new mail is.
+  const gate = await mailGate(db, routine, String(event.watchId ?? ""), new Date());
+  if (!gate) return false;
+  const merge = await mailMerge(db, routine.orgId, gate);
+  const released = merge(emptyMailEvent(gate), run.event ?? {}) as RoutineEventPayload;
+  if ((released.messages as unknown[]).length === 0) return false;
   await holdForNextRun({ db }, routine, released, merge);
   return true;
 }
@@ -209,7 +366,8 @@ export async function handleComposioWebhook(
     const trigger = COMPOSIO_MAIL_TRIGGERS[account.provider as ComposioMailToolkit];
     if (trigger)
       await countComposio(db, { orgId: account.orgId, toolkit: account.provider, action: trigger, events: 1 });
-    const r = await ingestMail(deps, watch.id, [event.message]);
+    const message = await withEstablishedFolders(deps, account, watch.folder, event.message);
+    const r = await ingestMail(deps, watch.id, [message]);
     return { type: event.type, fired: r.fired ? 1 : 0 };
   }
   if (event.type === "account.expired") {
@@ -229,6 +387,82 @@ export async function handleComposioWebhook(
     return { type: event.type, fired: 0 };
   }
   return { type: event.type, fired: 0 };
+}
+
+/** Outlook's inbox id per mailbox (and connected account, which a reconnect changes), for an hour: one lookup an hour. */
+const inboxIds = new Map<string, { id: string; at: number }>();
+const INBOX_ID_TTL_MS = 3600_000;
+
+async function inboxIdOf(
+  account: { id: string; externalAccountId: string | null },
+  provider: { inboxId?: () => Promise<string | null> },
+): Promise<string | null> {
+  const key = `${account.id}:${account.externalAccountId ?? ""}`;
+  const kept = inboxIds.get(key);
+  if (kept && Date.now() - kept.at < INBOX_ID_TTL_MS) return kept.id;
+  const id = (await provider.inboxId?.()) ?? null;
+  // Only what the provider said is kept: a failed or empty answer asks again next time.
+  if (id) {
+    if (inboxIds.size > 5000) inboxIds.clear();
+    inboxIds.set(key, { id, at: Date.now() });
+  }
+  return id;
+}
+
+/**
+ * A delivered message as its mailbox reports it. A delivery that names no folder (an Outlook trigger may send only
+ * the message's id) is read back whole, so the watch's filter and the policy see its real sender, subject and date.
+ * A watch that names the inbox by its default name (`INBOX`, which an Outlook folder id never is) finds it by the id
+ * the provider itself gives its inbox (Graph's well-known `inbox`), never by a folder's display name. Whatever can't
+ * be established stays unknown, and `ingestMail` withholds the message.
+ */
+async function withEstablishedFolders(
+  deps: Pick<MailDeps, "mail">,
+  account: typeof mailAccounts.$inferSelect,
+  folder: string,
+  message: MailSummary,
+): Promise<MailSummary> {
+  let placed = message;
+  let known = reportedFolders(message);
+  if (inFolder(known, folder)) return message;
+  const connector = deps.mail?.composio?.connector;
+  if (!connector) return message;
+  try {
+    const provider = await connector.open({
+      id: account.id,
+      orgId: account.orgId,
+      provider: account.provider as "gmail" | "outlook",
+      via: "composio",
+      address: account.address,
+      externalAccountId: account.externalAccountId,
+      externalUserId: composioUserId(account.orgId),
+    });
+    try {
+      if (known.length === 0) {
+        const {
+          text: _text,
+          replyTo: _replyTo,
+          deliveredTo: _deliveredTo,
+          messageIdHeader: _header,
+          references: _references,
+          attachments: _attachments,
+          ...summary
+        } = await provider.read(message.id);
+        placed = summary;
+        known = reportedFolders(summary);
+      }
+      if (!inFolder(known, folder) && folder.toUpperCase() === "INBOX" && provider.inboxId) {
+        const inbox = await inboxIdOf(account, provider);
+        if (inbox && known.includes(inbox)) known = [...known, folder];
+      }
+    } finally {
+      await provider.close().catch(() => {});
+    }
+  } catch {
+    // The mailbox couldn't say: the message stays unplaced (withheld).
+    return { ...message, folder: undefined, folders: [] };
+  }
+  return { ...placed, folders: known };
 }
 
 // ── Polling (IMAP) ─────────────────────────────────────────────
@@ -308,7 +542,9 @@ export async function pollMailWatches(
             updatedAt: now,
           })
           .where(eq(mailWatches.id, w.id));
-        if (r.messages.length > 0 && (await ingestMail(deps, w.id, r.messages)).fired) fired++;
+        // The poll listed the watched folder itself: that is where these messages are.
+        const placed = r.messages.map((m) => ({ ...m, folders: [...reportedFolders(m), w.folder] }));
+        if (placed.length > 0 && (await ingestMail(deps, w.id, placed)).fired) fired++;
       } catch (error) {
         failed++;
         if (error instanceof MailAuthError) {
@@ -339,7 +575,7 @@ const PENDING_TTL_MS = 24 * 3600_000;
  */
 export async function reconcileComposioAccounts(deps: MailDeps) {
   const failed: { orgId: string; accountId: string; error: string }[] = [];
-  if (!deps.mail?.composio) return { checked: 0, failed };
+  if (!deps.mail?.composio) return { checked: 0, failed, upgraded: 0 };
   const now = deps.now?.() ?? new Date();
   const rows = await deps.db
     .select()
@@ -361,5 +597,7 @@ export async function reconcileComposioAccounts(deps: MailDeps) {
       failed.push({ orgId: row.orgId, accountId: row.id, error: String(error) });
     });
   }
-  return { checked, failed };
+  // Watches whose trigger an older server made get one that asks for their folder.
+  const upgraded = await upgradeMailTriggers(deps).catch(() => 0);
+  return { checked, failed, upgraded };
 }

@@ -34,10 +34,12 @@ import {
   addressDomain,
   cutBody,
   formatAddress,
+  inFolder,
   isEmailAddress,
   matchesAddressRules,
   normalizeAddress,
   oneLine,
+  reportedFolders,
   wrapUntrusted,
 } from "./text";
 
@@ -102,7 +104,7 @@ const utcDayStart = (now: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.g
 
 /** Why a message is outside what the agent may read; null = inside. */
 function messageRefusal(policy: MailPolicy, m: MailSummary, now: Date): string | null {
-  if (policy.folders.length > 0 && (!m.folder || !policy.folders.includes(m.folder))) {
+  if (policy.folders.length > 0 && !policy.folders.some((f) => inFolder(reportedFolders(m), f))) {
     return `Not allowed: this agent may only read mail in the folders ${shown(policy.folders)}.`;
   }
   if (policy.senders.length > 0 && (!m.from || !matchesAddressRules(policy.senders, m.from.address))) {
@@ -807,6 +809,8 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
         },
       );
 
+    // A message is moved, archived or trashed only from where the agent may read it now (its id may be from before
+    // the policy narrowed): else it could pull mail out of a folder it may no longer read into one it may.
     const move = organize(
       "move",
       "Move a message to another folder.",
@@ -814,7 +818,10 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
       ["folder"],
       (p, input) => p.move(str(input.message_id), str(input.folder)),
       (input) => `Moved to ${str(input.folder)}.`,
-      async (input) => folderAllowed(str(input.folder)),
+      async (input, ctx) => {
+        const destination = folderAllowed(str(input.folder));
+        return destination.ok ? checkMessage(ctx.db, str(input.message_id)) : destination;
+      },
     );
     const mark = organize(
       "mark",
@@ -835,6 +842,7 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
       [],
       (p, input) => p.archive(str(input.message_id)),
       () => "Archived.",
+      (input, ctx) => checkMessage(ctx.db, str(input.message_id)),
     );
     const trash = organize(
       "trash",
@@ -843,15 +851,8 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
       [],
       (p, input) => p.trash(str(input.message_id)),
       () => "Moved to the trash.",
-      async (input, ctx) => {
-        // Read it first: the approval card says which message goes.
-        try {
-          await read(ctx.db, account, str(input.message_id));
-          return { ok: true };
-        } catch (error) {
-          return checkFailure(ctx.db, account, error);
-        }
-      },
+      // Read it first (`checkMessage`): the approval card says which message goes.
+      (input, ctx) => checkMessage(ctx.db, str(input.message_id)),
     );
 
     // Actions an admin turned off for this mailbox never become tools.

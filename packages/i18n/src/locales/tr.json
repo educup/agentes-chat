@@ -3572,7 +3572,8 @@
       "withoutMention": "Kendiliğinden",
       "mentionOnly": "Yalnızca bahsedilince",
       "skillOn": "Açık",
-      "skillOff": "Kapalı"
+      "skillOff": "Kapalı",
+      "withheld": "Değiştirildi (yalnızca o kişi görür)"
     },
     "rules": {
       "spreadTitle": "Tüm ajanlar için bir kural",

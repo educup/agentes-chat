@@ -36,6 +36,11 @@ export interface MailSummary {
   id: string;
   threadId?: string;
   folder?: string;
+  /**
+   * Every folder the provider says the message is in, when it can be in more than one (Gmail: its label ids, and
+   * `ALL` unless it is in the spam or the trash). Absent = only `folder`.
+   */
+  folders?: string[];
   from: MailAddress | null;
   to: MailAddress[];
   cc: MailAddress[];
@@ -106,6 +111,11 @@ export interface OutgoingMail {
 
 export interface MailProvider {
   listFolders(): Promise<MailFolder[]>;
+  /**
+   * The id the provider itself gives the inbox (Graph's well-known `inbox`), where folder ids are opaque; absent where
+   * the inbox's id is `INBOX` (Gmail, IMAP). Never guessed from a folder's name: null when the provider doesn't say.
+   */
+  inboxId?(): Promise<string | null>;
   search(query: MailQuery): Promise<MailSummary[]>;
   read(id: string): Promise<MailMessage>;
   attachment(
@@ -290,11 +300,16 @@ export interface ComposioClient {
     mimetype: string;
     data: Uint8Array;
   }): Promise<ComposioUploadedFile>;
-  /** A "new message" trigger on the account; `query` is a Gmail search (Outlook: filtered on our side). */
+  /**
+   * A "new message" trigger on the account for one folder (Gmail: a label id, `ALL` for every label; Outlook: a folder
+   * id or well-known name); `query` is a Gmail search (Outlook: filtered on our side). The folder narrows what
+   * Composio delivers, but each delivery's folder is still checked on our side (`ingestMail`).
+   */
   createMailTrigger(input: {
     toolkit: ComposioMailToolkit;
     connectedAccountId: string;
     userId: string;
+    folder: string;
     query: string | null;
   }): Promise<{ triggerId: string }>;
   deleteTrigger(triggerId: string): Promise<void>;

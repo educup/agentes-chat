@@ -3832,6 +3832,7 @@ export const ptBR = {
       mentionOnly: "Só quando mencionado",
       skillOn: "Ligada",
       skillOff: "Desligada",
+      withheld: "Alterado (só a pessoa vê)",
     },
     rules: {
       spreadTitle: "Uma regra para todos os agentes",

@@ -454,12 +454,25 @@ export function createComposioClient(options: ComposioClientOptions): ComposioCl
     },
 
     async createMailTrigger(input) {
-      let triggerConfig: Obj = {};
+      let triggerConfig: Obj;
+      const folder = input.folder.trim() || "INBOX";
       if (input.toolkit === "gmail") {
         const query = input.query?.trim();
-        triggerConfig = query
-          ? { query: /\b(in|label):/i.test(query) ? query : `in:inbox ${query}` }
-          : { labelIds: "INBOX" };
+        if (folder.toUpperCase() === "INBOX") {
+          triggerConfig = query
+            ? { query: /\b(in|label):/i.test(query) ? query : `in:inbox ${query}` }
+            : { labelIds: "INBOX" };
+        } else if (folder === GMAIL_ALL) {
+          // All Mail: no label to watch, the spam and the trash left out.
+          triggerConfig = { query: query ? `-in:spam -in:trash ${query}` : "-in:spam -in:trash" };
+        } else {
+          // A query takes precedence over `labelIds` at Composio, and Gmail's search names labels, not their ids: with
+          // a filter the label is left to our own check (`ingestMail`), which never trusts the subscription.
+          triggerConfig = { labelIds: folder, ...(query ? { query } : {}) };
+        }
+      } else {
+        // Outlook's trigger takes `folder_id`: a folder id or a well-known name (its own default is `inbox`).
+        triggerConfig = { folder_id: folder.toUpperCase() === "INBOX" ? "inbox" : folder };
       }
       const result = await request("POST", `/trigger_instances/${COMPOSIO_MAIL_TRIGGERS[input.toolkit]}/upsert`, {
         connected_account_id: input.connectedAccountId,
@@ -624,11 +637,15 @@ export function gmailMessage(raw: Obj): MailMessage {
   const snippetSource = str(raw.snippet) ?? str(preview.body) ?? text;
   const attachments = gmailAttachments(raw, payload);
   const folder = labels.find((label) => label in GMAIL_ROLES);
+  // A message carries every label it is in; All Mail holds all but the spam and the trash.
+  const folders =
+    labels.length > 0 && !labels.some((l) => l === "SPAM" || l === "TRASH") ? [...labels, GMAIL_ALL] : labels;
   const deliveredTo = gmailDeliveredTo(payload);
   return {
     id: str(raw.messageId ?? raw.id ?? raw.message_id) ?? "",
     threadId: str(raw.threadId ?? raw.thread_id),
     ...(folder ? { folder } : {}),
+    ...(folders.length > 0 ? { folders } : {}),
     from: parseAddressList(headers.from ?? raw.sender ?? raw.from)[0] ?? null,
     to: parseAddressList(headers.to ?? raw.to),
     cc: parseAddressList(headers.cc ?? raw.cc),
@@ -982,6 +999,11 @@ function outlookProvider(client: ComposioClient, account: ComposioAccount): Mail
   }
 
   return {
+    async inboxId() {
+      const data = unwrap(await exec("OUTLOOK_GET_MAIL_FOLDER", { mail_folder_id: "inbox", select: "id" }));
+      return str(data.id) ?? null;
+    },
+
     async listFolders() {
       const data = unwrap(await exec("OUTLOOK_LIST_MAIL_FOLDERS", { top: 100 }));
       return arr(data.value ?? data.folders)

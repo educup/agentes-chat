@@ -3724,7 +3724,8 @@
       "withoutMention": "De sa propre initiative",
       "mentionOnly": "Seulement quand on le mentionne",
       "skillOn": "Activée",
-      "skillOff": "Désactivée"
+      "skillOff": "Désactivée",
+      "withheld": "Modifié (seule cette personne le voit)"
     },
     "rules": {
       "spreadTitle": "Une règle pour tous les agents",
