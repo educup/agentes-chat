@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { schema } from "@agenteschat/db";
+import { eq, schema } from "@agenteschat/db";
 import { createArtifact, createConversationArtifact, insertMessage } from "@agenteschat/engine";
 import { browser, createTestServer, joinByInvitation, seedOrg, signUp, type TestServer } from "./harness";
 
@@ -35,6 +35,12 @@ test("a conversation's page brings what its cards show (include=cards), so they 
     channelId,
     content: { kind: "document", markdown: "# Notas" },
   });
+  // Attached while it lived, deleted afterwards: the page shows it as deleted, with no card.
+  const gone = await createArtifact(t.engine.artifacts, actor, orgId, {
+    title: "Rascunho",
+    channelId,
+    content: { kind: "document", markdown: "# Rascunho" },
+  });
   const ref = (a: { id: string; version: number; title: string }) => ({ id: a.id, version: a.version, title: a.title });
   await insertMessage(t.db, {
     orgId,
@@ -43,14 +49,10 @@ test("a conversation's page brings what its cards show (include=cards), so they 
     body: "Decide aí.",
     meta: {
       // The vote's ref names no version: its head is what it shows.
-      artifacts: [
-        ref(choices),
-        { id: poll.id, title: poll.title },
-        ref(doc),
-        { id: crypto.randomUUID(), deleted: true },
-      ],
+      artifacts: [ref(choices), { id: poll.id, title: poll.title }, ref(doc), ref(gone)],
     },
   });
+  await t.db.update(schema.artifacts).set({ deletedAt: new Date() }).where(eq(schema.artifacts.id, gone.id));
   const read = async (query: string) =>
     (await (await owner(`/api/app/organizations/${orgId}/channels/${channelId}/messages${query}`)).json()) as {
       messages: unknown[];
