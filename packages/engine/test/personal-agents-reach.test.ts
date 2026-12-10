@@ -15,6 +15,7 @@ import {
   createIssue,
   createToolGateway,
   deleteAccount,
+  drainOutbox,
   getArtifact,
   indexSource,
   insertMessage,
@@ -2162,5 +2163,125 @@ describe("round 8 (ADR 0283 §13)", () => {
     const stored = await getMessage(f.db, f.org.id, held.id);
     expect(stored?.meta).toEqual({ notice: { refs: { runId } }, workEnd: { id: runId, status: "done" } });
     expect(JSON.stringify(stored)).not.toContain("cliente-reservado");
+  });
+});
+
+describe("round 9 (ADR 0283 §13): owner-only sinks", () => {
+  const invoke = async (sources: ToolSource[], ctx: ToolContext, name: string, input: Record<string, unknown>) =>
+    gateway(...sources).invoke(ctx, { toolUseId: `tu_${crypto.randomUUID()}`, name, input });
+  const refusedCode = (res: Awaited<ReturnType<typeof invoke>>) =>
+    res.type === "result" ? ((res.output.data as { code?: string } | undefined)?.code ?? null) : null;
+  const heldTo = (runId: string, people: string[]) =>
+    f.db.update(schema.agentRuns).set({ personalAudience: people }).where(eq(schema.agentRuns.id, runId));
+
+  test("a personal agent that read a private message still reminds its owner, sets its line and asks them to approve", async () => {
+    f = await setup();
+    const w = await world();
+    const { createScheduleToolSource } = await import("../src/schedule-tools");
+    const { createApprovalRequestToolSource } = await import("../src/approval-requests");
+    const { fireDueRoutines } = await import("../src/routines");
+    const { loadAgentStatuses } = await import("../src/agent-status");
+    const schedule = createScheduleToolSource({ pubsub: f.pubsub, context: f.context });
+    const ctx = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "@dot me lembra amanhã às 9h");
+    // It read #finance (Bruno and Carla), then its owner's DM: it keeps Bruno alone.
+    await heldTo(ctx.runId, [w.bruno.id]);
+
+    const reminded = await invoke([schedule], ctx, "schedule_reminder", {
+      when: "amanhã às 9h",
+      message: "Pagar o segredo-31 do trimestre",
+    });
+    expect(refusedCode(reminded)).toBeNull();
+    expect(reminded.type === "result" ? reminded.output.content : "").toStartWith("Scheduled reminder");
+    const [routine] = await f.db.select().from(schema.routines).where(eq(schema.routines.agentId, w.dot.id));
+    expect(routine?.target).toMatchObject({ audience: [w.bruno.id], heldRunId: ctx.runId });
+    await f.db.update(schema.routines).set({ nextRunAt: new Date(Date.now() - 60_000) });
+    await fireDueRoutines({ db: f.db, pubsub: f.pubsub, context: f.context });
+    await drainOutbox(f.db, f.handlers);
+    const posted = (await f.db.select().from(schema.messages)).find((m) => m.meta.reminder === true);
+    expect(posted?.audience).toEqual([w.bruno.id]);
+    expect(posted?.meta).toMatchObject({ reminderFor: w.bruno.id, routine: { id: routine?.id } });
+    expect(posted?.body).toBe("");
+    const seen = (await listMessages(f.db, w.bruno.id, f.org.id, w.withDot.id)).find((m) => m.id === posted?.id);
+    expect(seen?.body).toContain("segredo-31");
+
+    const status = await invoke([createSetStatusToolSource()], ctx, "set_status", { text: "Revendo o segredo-32" });
+    expect(refusedCode(status)).toBeNull();
+    const [forAgents] = await loadAgentStatuses(f.db, f.org.id, new Date(), [w.dot.id]);
+    expect(JSON.stringify(forAgents)).not.toContain("segredo-32");
+    const [forOwner] = await loadAgentStatuses(f.db, f.org.id, new Date(), [w.dot.id], w.bruno.id);
+    expect(JSON.stringify(forOwner)).toContain("segredo-32");
+
+    const asked = await invoke([createApprovalRequestToolSource()], ctx, "request_approval", {
+      summary: "Pagar o segredo-33",
+      details: "Transferir R$ 10 para o fornecedor.",
+      why: "Bruno pediu para pagar o fornecedor hoje; o valor e a conta estão na conversa.",
+    });
+    expect(refusedCode(asked)).not.toBe("personal_agent.tool_refused");
+    expect(asked.type).toBe("approval");
+  });
+
+  test("a destination outside the run's audience is still refused: a reminder where others read, or for someone else", async () => {
+    f = await setup();
+    const w = await world();
+    const { createScheduleToolSource } = await import("../src/schedule-tools");
+    const { createApprovalRequestToolSource } = await import("../src/approval-requests");
+    const schedule = createScheduleToolSource({ pubsub: f.pubsub, context: f.context });
+    const inFinance = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot me lembra amanhã às 9h");
+    await heldTo(inFinance.runId, [w.bruno.id]);
+    const there = await invoke([schedule], inFinance, "schedule_reminder", { when: "amanhã às 9h", message: "x" });
+    expect(refusedCode(there)).toBe("personal_agent.tool_refused");
+    const inDm = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "@dot lembra a Carla");
+    await heldTo(inDm.runId, [w.bruno.id]);
+    const forCarla = await invoke([schedule], inDm, "schedule_reminder", {
+      when: "amanhã às 9h",
+      message: "x",
+      for: "@carla",
+    });
+    expect(refusedCode(forCarla)).toBe("personal_agent.tool_refused");
+    const acting = await invoke([schedule], inDm, "schedule_reminder", {
+      when: "amanhã às 9h",
+      message: "x",
+      ask_agent: true,
+    });
+    expect(refusedCode(acting)).toBe("personal_agent.tool_refused");
+    expect(await f.db.select().from(schema.routines).where(eq(schema.routines.agentId, w.dot.id))).toEqual([]);
+    // A workspace agent's held run: its approval goes to its owners and admins, its line to everyone.
+    const shared = await runOf(f.agent.id, w.bruno.id, w.finance.id, "@dev");
+    await heldTo(shared.runId, [w.bruno.id, w.carla.id]);
+    const approval = await invoke([createApprovalRequestToolSource()], shared, "request_approval", {
+      summary: "x",
+      details: "y",
+    });
+    expect(refusedCode(approval)).toBe("personal_agent.tool_refused");
+  });
+
+  test("a held run's background work keeps none of its words in the work's row, and gets no card", async () => {
+    f = await setup();
+    const w = await world();
+    const { createWorkToolSource } = await import("../src/work-tools");
+    const ctx = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "@dot levante os números");
+    await heldTo(ctx.runId, [w.bruno.id]);
+    const carded = await invoke([createWorkToolSource({})], ctx, "work_in_background", {
+      title: "segredo-34",
+      say: "Vou levantar.",
+      card: true,
+    });
+    expect(refusedCode(carded)).toBe("personal_agent.tool_refused");
+    const moved = await invoke([createWorkToolSource({})], ctx, "work_in_background", {
+      title: "Números do segredo-34",
+      say: "Vou levantar os números.",
+      plan: [{ text: "Ler o segredo-34" }],
+    });
+    expect(refusedCode(moved)).toBeNull();
+    const update = await invoke([createWorkToolSource({})], ctx, "post_update", {
+      text: "Metade do segredo-34 lida.",
+      plan: [{ text: "Ler o segredo-34", state: "doing" }],
+      important: true,
+    });
+    expect(refusedCode(update)).toBeNull();
+    const [work] = await f.db.select().from(schema.agentWorks);
+    expect(work).toBeDefined();
+    expect(JSON.stringify(work)).not.toContain("segredo-34");
+    expect(work?.issueId).toBeNull();
   });
 });

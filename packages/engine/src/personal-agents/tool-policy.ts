@@ -1,4 +1,5 @@
-import type { ToolDefinition } from "../tools/types";
+import { directoryRole } from "../tools/directory-roles";
+import type { ToolContext, ToolDefinition } from "../tools/types";
 
 /*
  * What a run held to an audience may do with a tool (ADR 0283 §13). Its model's words may go only where every reader is
@@ -17,9 +18,22 @@ export const BOUNDED_TOOL_REFUSAL =
   "This run holds restricted content (words held to fewer people than that action reaches): that action isn't available now. Answer here instead.";
 
 const READ = [
-  // The tool directory: listing tools, and running one by its own name (the gateway judges that tool, not this).
-  "find_tools",
-  "use_tool",
+  // Looking at a page or a screen: what the browser, the computer or the person's apps show, never typed into them.
+  "apps_list",
+  "apps_read",
+  "browser_back",
+  "browser_check",
+  "browser_close",
+  "browser_open",
+  "browser_read",
+  "browser_screenshot",
+  "browser_scroll",
+  "browser_tabs",
+  "browser_wait",
+  "desktop_read",
+  "desktop_screenshot",
+  // An action approved ahead runs as the tool it stored: the gateway judges that tool (`RUN_APPROVED_ACTION`).
+  "run_approved_action",
   "computer_status",
   "expand",
   "explain_agent",
@@ -103,6 +117,7 @@ const AUDIENCE_AWARE = [
   "create_canvas",
   "create_presentation",
   "create_spreadsheet",
+  "edit_canvas",
   "edit_document",
   "edit_presentation",
   "edit_spreadsheet",
@@ -116,9 +131,30 @@ const AUDIENCE_AWARE = [
   "update_wiki_page",
   "link_to_wiki",
   "notebook_write",
+  // Owner-only sinks: each names who reads what it writes (`heldReaders`), all of them in the run's audience, or the
+  // row keeps none of the run's words (background work: its title, plan and updates are its held messages).
+  "post_update",
+  "request_approval",
+  "schedule_reminder",
+  "set_status",
+  "work_in_background",
 ] as const;
 
 const REFUSED = [
+  // What the browser, the computer or the person's apps type, click or send reaches whoever reads the other side.
+  "apps_act",
+  "browser_click",
+  "browser_do",
+  "browser_fill",
+  "browser_make_password",
+  "browser_press",
+  "browser_select",
+  "browser_type_secret",
+  "browser_upload",
+  "desktop_do",
+  "permission_prompt",
+  "propose_settings_change",
+  "request_settings_change",
   "add_agent_to_channel",
   "browser_profile",
   "cancel_task",
@@ -149,7 +185,6 @@ const REFUSED = [
   "phone_launch",
   "phone_record",
   "phone_repair",
-  "post_update",
   "propose_agent",
   "propose_event",
   "propose_member_changes",
@@ -159,7 +194,6 @@ const REFUSED = [
   "record_findings",
   "report",
   "report_status",
-  "request_approval",
   "request_folder_access",
   "request_permission",
   "request_review",
@@ -168,13 +202,11 @@ const REFUSED = [
   "run_routine_now",
   "run_skill_script",
   "schedule_action",
-  "schedule_reminder",
   "send_feedback",
   "send_file_to_url",
   "send_view_link",
   "set_channel_lead",
   "set_reply_style",
-  "set_status",
   "set_team_week",
   "setup",
   "share_artifact",
@@ -195,7 +227,6 @@ const REFUSED = [
   "vault_list",
   "vault_make_password",
   "vault_save",
-  "work_in_background",
   "workspace_action",
 ] as const;
 
@@ -211,7 +242,23 @@ export const TOOL_POLICY: Readonly<Record<string, BoundedPolicy>> = Object.freez
  * or one not listed, refused while the run is held.
  */
 export function boundedPolicyOf(tool: Pick<ToolDefinition, "name" | "connectionId">): BoundedPolicy {
+  // A connector's directory (`<prefix>_find_tools`, `<prefix>_use_tool`), by the role the directory registered for it:
+  // it lists tools, or names one the gateway then judges as itself.
+  if (directoryRole(tool as ToolDefinition)) return "read";
   if (tool.connectionId) return "refuse-when-bounded";
-  if (/_(find_tools|use_tool)$/.test(tool.name)) return "read";
   return TOOL_POLICY[tool.name] ?? "refuse-when-bounded";
+}
+
+/** Whether everyone `tool` says this call writes to (`heldReaders`) is in `bound`; no answer: no. */
+export async function heldReadersFit(
+  tool: Pick<ToolDefinition, "heldReaders">,
+  input: Record<string, unknown>,
+  ctx: ToolContext,
+  bound: readonly string[],
+): Promise<boolean> {
+  if (!tool.heldReaders) return true;
+  const readers = await tool.heldReaders(input, ctx).catch(() => null);
+  if (!readers) return false;
+  const allowed = new Set(bound);
+  return readers.every((id) => allowed.has(id));
 }

@@ -199,6 +199,16 @@ export function createApprovalRequestToolSource(): ToolSource {
       title: str(input.summary).slice(0, 200),
       detail: str(input.details),
     }),
+    // A held run's request (ADR 0283 §13): a personal agent's goes to its owner alone (`resolveApprovers`), whose
+    // Approvals and phone are the only places its card shows (`personalApprovalVisibleSql`); a workspace agent's to
+    // its owners, admins or a role.
+    async heldReaders(_input, ctx) {
+      const [personal] = await ctx.db
+        .select({ ownerUserId: agents.ownerUserId })
+        .from(agents)
+        .where(and(eq(agents.orgId, ctx.orgId), eq(agents.id, ctx.agentId), eq(agents.scope, "personal")));
+      return personal?.ownerUserId ? [personal.ownerUserId] : null;
+    },
     async approvers(input, ctx, requestedBy) {
       const twin = await waitingTwin(ctx, input);
       if (twin) {

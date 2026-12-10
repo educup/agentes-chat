@@ -56,7 +56,7 @@ import { gitVerbOf } from "../git/hosts/refs";
 import { mergeReposOfCall, recordMergeDone, reposOfGithubCall } from "../git/repos";
 import { recordRead } from "../outbound";
 import { storedAudience } from "../personal-agents/reach";
-import { BOUNDED_TOOL_REFUSAL, boundedPolicyOf } from "../personal-agents/tool-policy";
+import { BOUNDED_TOOL_REFUSAL, boundedPolicyOf, heldReadersFit } from "../personal-agents/tool-policy";
 import { ownerOnlyPerson, personalLostNote } from "../personal-use";
 import { relayedRefusal, routineCreatorOf } from "../requester";
 import { isRightHand, RIGHT_HAND_NOT_OFFERED } from "../right-hand";
@@ -1364,6 +1364,11 @@ export function createToolGateway(deps: {
   return {
     list,
     granted,
+    /**
+     * Every tool each source lists for `ctx`, before scopes, policy and directories, by name: what a held run's guard
+     * test classifies (ADR 0283 §13, `personal-audience-tools.test.ts`).
+     */
+    every: async (ctx: ToolContext) => [...(await allTools(ctx)).values()],
 
     async invoke(ctx: ToolContext, raw: ToolCall): Promise<InvokeResult> {
       // The model's arguments land in jsonb and text columns (steps, approvals, the audit): a NUL would fail them.
@@ -1578,11 +1583,13 @@ export function createToolGateway(deps: {
       }
       // A run held to an audience (ADR 0283 §13): a tool that would write its words where that audience isn't kept is
       // refused before anything runs or asks a person (`boundedPolicyOf`; unlisted and connected apps' tools too).
-      if (
-        ctx.runId &&
-        boundedPolicyOf(tool) === "refuse-when-bounded" &&
-        (await storedAudience(ctx.db, ctx.orgId, ctx.runId))
-      ) {
+      // An audience-aware tool that writes to people it names (`heldReaders`) runs only when each is in that audience.
+      const bounded = ctx.runId ? boundedPolicyOf(tool) : "read";
+      const bound =
+        bounded === "refuse-when-bounded" || (bounded === "audience-aware" && tool.heldReaders)
+          ? await storedAudience(ctx.db, ctx.orgId, ctx.runId)
+          : null;
+      if (bound && (bounded === "refuse-when-bounded" || !(await heldReadersFit(tool, call.input, ctx, bound)))) {
         return finish(
           { content: BOUNDED_TOOL_REFUSAL, isError: true, data: { code: "personal_agent.tool_refused" } },
           "refused",

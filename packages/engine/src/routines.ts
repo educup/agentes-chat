@@ -179,7 +179,19 @@ export type RoutineTarget =
    * `reminder`: at the time the agent just posts "Reminder: …" mentioning
    * `forUserId` (no run); otherwise the agent is asked, as in any routine.
    */
-  | { type: "conversation"; channelId: string; threadId: string | null; reminder?: boolean; forUserId?: string }
+  | {
+      type: "conversation";
+      channelId: string;
+      threadId: string | null;
+      reminder?: boolean;
+      forUserId?: string;
+      /**
+       * A reminder a run held to an audience set (ADR 0283 §13): that audience and the run. Its message posts held to
+       * it, and an agent reads its words only as `admitHeld` lets it.
+       */
+      audience?: string[];
+      heldRunId?: string;
+    }
   /**
    * Redoes a widget in place (ADR 0135 §4): its runs speak only through `update_widget`. Its schedule, instructions
    * and name follow the widget (`syncWidgetRoutine`); people change them from the widget, never here.
@@ -2667,6 +2679,8 @@ async function fireClaimedRun(deps: RoutineDeps, run: RunRow) {
           threadId: target.threadId,
           author: { type: "agent", agentId: agent.id, runId: null, hop: 0, stretchId: null },
           body: `${mention}Reminder: ${routine.prompt}`,
+          // A held run's reminder (ADR 0283 §13) posts held to its audience: the gate checks it again here.
+          ...(target.audience ? { audience: target.audience } : {}),
           meta: {
             // The app shows its own "Reminder" label (translated) with this text, without the body's prefix.
             reminderText: routine.prompt,
@@ -2989,6 +3003,8 @@ export async function createReminder(
     forUserId?: string;
     /** At the time, ask the agent to do it (a run) instead of only reminding. */
     askAgent?: boolean;
+    /** Set by a run held to an audience (ADR 0283 §13): that audience and the run. */
+    held?: { audience: readonly string[]; runId: string } | null;
   },
 ): Promise<ReminderView> {
   const { db } = deps;
@@ -3011,6 +3027,7 @@ export async function createReminder(
     threadId: input.threadId,
     reminder: !input.askAgent,
     forUserId: input.forUserId ?? requesterId,
+    ...(input.held ? { audience: [...input.held.audience], heldRunId: input.held.runId } : {}),
   };
   const [row] = await db
     .insert(routines)

@@ -334,6 +334,7 @@ export * from "./personal-agents/activity";
 export * from "./personal-agents/handles";
 export * from "./personal-agents/manage";
 export * from "./personal-agents/reach";
+export * from "./personal-agents/tool-policy";
 export * from "./pins";
 export * from "./plan-models";
 export * from "./plan-move";
