@@ -2698,3 +2698,104 @@ describe("external agents under phase 2's structural cut (ADR 0283 §13, twelfth
     expect(JSON.stringify(seen)).not.toContain("the secret is 42");
   });
 });
+
+describe("a personal external agent's late answer relays as an on-time one (ADR 0283 §13, phase 2's thirteenth round)", () => {
+  /**
+   * Bruno's personal agent Pia asks his personal external agent Dot from `where` (Pia's run there); the question
+   * expires, then Dot answers late. Returns the conversation the late answer's notice lands in.
+   */
+  async function lateAnswer(where: "dm" | "general") {
+    f = await setup();
+    const bruno = await member("bruno");
+    const dot = await personalExternal(bruno.id);
+    const pia = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Pia", handle: "pia", credentialId: f.credential.id },
+      { model: "claude-sonnet-5-5" },
+    );
+    await makePersonal(f.db, pia.id, bruno.id);
+    const channelId = where === "dm" ? (await openDm(f.db, bruno.id, f.org.id, { agentId: pia.id })).id : f.general.id;
+    // Dot reads where Pia works, so where the question comes from refuses nothing.
+    await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId, agentId: dot.agentId });
+    const trigger = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId,
+      author: { type: "person", userId: bruno.id },
+      body: "@pia ask dot",
+    });
+    const [run] = await f.db
+      .insert(schema.agentRuns)
+      .values({
+        orgId: f.org.id,
+        agentId: pia.id,
+        channelId,
+        threadRootId: trigger.id,
+        triggerMessageId: trigger.id,
+        trigger: where === "dm" ? "dm" : "mention",
+        hop: 1,
+        status: "running",
+      })
+      .returning();
+    if (!run) throw new Error("no run");
+    const res = await createToolGateway({ sources: [createAskAgentToolSource()] }).invoke(
+      {
+        db: f.db,
+        orgId: f.org.id,
+        agentId: pia.id,
+        runId: run.id,
+        channelId,
+        threadRootId: trigger.id,
+        triggerMessageId: trigger.id,
+      },
+      { toolUseId: `tu_${crypto.randomUUID()}`, name: "ask_agent", input: { agent: "dot", question: "the total?" } },
+    );
+    if (res.type !== "result" || (res.output as { isError?: boolean }).isError)
+      throw new Error(`not asked: ${JSON.stringify(res)}`);
+    await f.db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.id, run.id));
+    const [row] = await f.db
+      .select()
+      .from(schema.agentConsultations)
+      .where(eq(schema.agentConsultations.targetAgentId, dot.agentId));
+    if (!row) throw new Error("no question");
+    await expireConsultations({ db: f.db, pubsub: f.pubsub }, new Date(Date.now() + 16 * 60_000));
+    await postAsExternalAgent(traffic(), dot.principal, { replyTo: row.messageId, text: "Late: it is 42" });
+    await drainOutbox(f.db, f.handlers);
+    const [late] = await f.db.select().from(schema.agentConsultations).where(eq(schema.agentConsultations.id, row.id));
+    expect(late).toMatchObject({ closeReason: "answered_late", answer: "Late: it is 42" });
+    // The late notice: the last consult_reply written there.
+    const notices = await f.db
+      .select()
+      .from(schema.messages)
+      .where(
+        and(
+          eq(schema.messages.channelId, channelId),
+          sql`${schema.messages.meta} -> 'notice' ->> 'kind' = 'consult_reply'`,
+        ),
+      )
+      .orderBy(asc(schema.messages.createdAt));
+    const notice = notices.at(-1);
+    if (!notice) throw new Error("no late notice");
+    const [held] = await f.db
+      .select()
+      .from(schema.messageHeldText)
+      .where(eq(schema.messageHeldText.messageId, notice.id));
+    return { bruno, notice, words: held?.body ?? notice.body };
+  }
+
+  test("where only its owner reads, it is relayed held to that audience", async () => {
+    const { bruno, notice, words } = await lateAnswer("dm");
+    // Relayed with the audience checked for it (`relayed`): without it, no audience would be stored.
+    expect(notice.audience).toEqual([bruno.id]);
+    expect(words).toContain("Late: it is 42");
+  });
+
+  test("where others read too, it is withheld", async () => {
+    const { notice, words } = await lateAnswer("general");
+    // Withheld (`relayed`): without it, its words would reach #general.
+    expect(words).not.toContain("Late: it is 42");
+    expect(words).toContain("can't reach here");
+    expect(notice.audience).toBeNull();
+  });
+});

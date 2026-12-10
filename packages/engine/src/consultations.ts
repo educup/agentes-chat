@@ -883,7 +883,12 @@ export async function personalAnswerRelays(
     "./personal-agents/reach"
   );
   const personal = await personalOwnerOf(tx, row.orgId, row.targetAgentId);
-  const kept = row.targetRunId ? await storedAudience(tx, row.orgId, row.targetRunId) : null;
+  // A personal external agent answers from outside (phase 4): its run here only hands off and keeps no audience, so
+  // what it says is its owner's alone, as a personal agent's words are: it goes on only where its owner alone reads
+  // (and may post).
+  const stored = row.targetRunId ? await storedAudience(tx, row.orgId, row.targetRunId) : null;
+  const kept =
+    stored ?? (personal?.owner && (await isExternalAgent(tx, row.orgId, row.targetAgentId)) ? [personal.owner] : null);
   if (!personal && !kept) return null;
   if (!kept || (personal && !personal.owner)) return false;
   const { noticeDestination } = await import("./run-resume");
