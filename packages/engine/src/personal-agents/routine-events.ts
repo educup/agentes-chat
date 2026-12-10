@@ -152,13 +152,57 @@ async function sourceAudience(
       .where(and(eq(schema.webhookEndpoints.orgId, orgId), eq(schema.webhookEndpoints.id, source.id)));
     return e ? shared() : null;
   }
-  if (source.kind === "github") return shared();
+  if (source.kind === "github") {
+    // The agent's repositories, as they are now (twentieth round): one taken off its list since reads as nothing.
+    const { agentRepositoryList, parseRepo, repoInList } = await import("../git/repos");
+    const named = parseRepo(source.repo);
+    if (!named) return null;
+    const allowed = await agentRepositoryList(db, orgId, routine.agentId);
+    if (allowed.length > 0 && !repoInList(allowed, named.owner, named.repo)) return null;
+    return shared();
+  }
   if (source.kind === "issue") {
     if (!routine.creatorUserId) return null;
     const { personSeesIssueId } = await import("../issues");
     return (await personSeesIssueId(db as never, routine.creatorUserId, orgId, source.id)) ? "workspace" : null;
   }
   return "workspace";
+}
+
+/**
+ * Whether a message of mailbox `accountId` may still reach routine `routine` (twentieth round): the routine still
+ * watches that mailbox (`mail_watches`), and the agent's mail rules (`agentMailPolicy`: senders, window) still let it
+ * read it.
+ */
+async function mailStillWatched(
+  db: Executor,
+  orgId: string,
+  routine: GatedRoutine,
+  accountId: string,
+  message: Record<string, unknown>,
+) {
+  if (routine.id) {
+    const [watch] = await db
+      .select({ id: schema.mailWatches.id })
+      .from(schema.mailWatches)
+      .where(
+        and(
+          eq(schema.mailWatches.orgId, orgId),
+          eq(schema.mailWatches.routineId, routine.id),
+          eq(schema.mailWatches.accountId, accountId),
+        ),
+      );
+    if (!watch) return false;
+  }
+  const { agentMailPolicy } = await import("../mail/policies");
+  const { matchesAddressRules } = await import("../mail/text");
+  const policy = await agentMailPolicy(db as never, orgId, routine.agentId, accountId);
+  const from = str(message.from);
+  const address = (/<([^>]+)>/.exec(from)?.[1] ?? from).trim().toLowerCase();
+  if (policy.senders.length > 0 && !(address && matchesAddressRules(policy.senders, address))) return false;
+  const at = Date.parse(str(message.date));
+  if (policy.windowDays !== null && !(at >= Date.now() - policy.windowDays * 86_400_000)) return false;
+  return true;
 }
 
 /**
@@ -175,14 +219,19 @@ async function callAudience(
   call: Record<string, unknown>,
 ): Promise<string[] | "workspace" | null> {
   const connectionId = str(call.connectionId);
-  if (!connectionId) return "workspace";
-  if (!UUID.test(connectionId) || !routine.id) return null;
+  // A call sent to the routine's own address says so (`origin: "raw"`, twentieth round).
+  if (!connectionId && call.origin === "raw") return "workspace";
+  if (connectionId && !UUID.test(connectionId)) return null;
+  if (!routine.id) return connectionId ? null : "workspace";
   const { connectorTriggerAllowed, sourceOf } = await import("../connector-triggers");
   const [hook] = await db
     .select({ source: schema.routineHooks.source })
     .from(schema.routineHooks)
     .where(and(eq(schema.routineHooks.orgId, orgId), eq(schema.routineHooks.routineId, routine.id)));
   const source = sourceOf(hook?.source);
+  // A call kept before calls named their source: a connected app's routine's can't be placed (withheld); any other
+  // routine's was a call to its own address.
+  if (!connectionId) return source ? null : "workspace";
   if (!source || source.connectionId !== connectionId) return null;
   if (!(await connectorTriggerAllowed(db as never, orgId, routine.id, source))) return null;
   return sourceAudience(db, orgId, routine, personal, { kind: "connection", id: connectionId });
@@ -202,6 +251,8 @@ export async function routineEventAsRun<T extends Record<string, unknown> | null
   agent: { scope: string },
   routine: GatedRoutine,
   event: T,
+  /** `take: false`: decide alone (a tool's listing, a call it may not return): nothing taken in nor marked (R5). */
+  options: { take?: boolean } = {},
 ): Promise<T> {
   if (!event || !SOURCED.has(str(event.type))) return event;
   const personal = agent.scope === "personal";
@@ -209,12 +260,30 @@ export async function routineEventAsRun<T extends Record<string, unknown> | null
   const joined = Array.isArray(event.events) ? (event.events as Record<string, unknown>[]) : null;
   const calls =
     type === "webhook.received" && Array.isArray(event.calls) ? (event.calls as Record<string, unknown>[]) : null;
-  const entries = joined ? joined.map((e) => ({ ...e, type })) : calls ? calls : [event as Record<string, unknown>];
+  // Mail: each message by the mailbox it came from (`accountId`, else the event's: twentieth round), so a batch that
+  // outlived a change of mailbox never reads one mailbox's mail as another's.
+  const mails =
+    type === "email.received" && Array.isArray(event.messages) ? (event.messages as Record<string, unknown>[]) : null;
+  const entries = joined
+    ? joined.map((e) => ({ ...e, type }))
+    : calls
+      ? calls
+      : mails
+        ? mails.map((m) => ({ ...m, type, accountId: str(m.accountId) || str(event.accountId) }))
+        : [event as Record<string, unknown>];
   const audiences = await Promise.all(
     entries.map(async (e) => {
       if (calls) return callAudience(db, run.orgId, routine, personal, e);
       const source = sourceOfEvent(e);
-      return source ? sourceAudience(db, run.orgId, routine, personal, source) : null;
+      const audience = source ? await sourceAudience(db, run.orgId, routine, personal, source) : null;
+      if (
+        audience &&
+        mails &&
+        source?.kind === "mailbox" &&
+        !(await mailStillWatched(db, run.orgId, routine, source.id, e))
+      )
+        return null;
+      return audience;
     }),
   );
   // A personal agent's run: a person's own source fits it only where everyone it answers is that person; a task,
@@ -246,7 +315,7 @@ export async function routineEventAsRun<T extends Record<string, unknown> | null
     kept.push(i);
   }
   if (kept.length === 0) return deniedEvent(event) as unknown as T;
-  if (personal) {
+  if (personal && options.take !== false) {
     await held?.takeIn(kept.map(String), { mark: false });
     // Each shown entry places the run: a task by its own row, anything else from outside (`unknown`) reaches it.
     await markRead(
@@ -262,8 +331,21 @@ export async function routineEventAsRun<T extends Record<string, unknown> | null
   if (kept.length === entries.length) return event;
   const dropped = entries.length - kept.length;
   const extra = (typeof event.extra === "number" ? event.extra : 0) + dropped;
-  const keptEntries = kept.map((i) => (joined ? joined[i] : calls ? calls[i] : event) as Record<string, unknown>);
+  const keptEntries = kept.map(
+    (i) => (joined ? joined[i] : calls ? calls[i] : mails ? mails[i] : event) as Record<string, unknown>,
+  );
   if (calls) return { ...event, calls: keptEntries, extra, summary: `${keptEntries.length} webhook call(s)` } as T;
+  if (mails)
+    return {
+      ...event,
+      messages: keptEntries,
+      extra,
+      // Rebuilt from the kept messages alone: no mailbox's address, nothing of one left out.
+      summary: [
+        `${keptEntries.length + extra} new email(s):`,
+        ...keptEntries.map((m) => `- ${str(m.date)} · ${str(m.from)} · "${str(m.subject)}" · id ${str(m.id)}`),
+      ].join("\n"),
+    } as T;
   return {
     type,
     events: keptEntries,

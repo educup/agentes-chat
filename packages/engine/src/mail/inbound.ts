@@ -42,6 +42,8 @@ export function matchesMailFilter(filter: MailFilter, m: MailSummary) {
 }
 
 interface QueuedMail {
+  /** The mailbox it came from: kept with it, so a batch that outlives a change of mailbox keeps each one's. */
+  accountId?: string;
   id: string;
   from: string;
   subject: string;
@@ -108,6 +110,7 @@ export async function ingestMail(
     .filter((m) => freshKeys.has(m.id))
     .map(
       (m): QueuedMail => ({
+        accountId: account.id,
         id: oneLine(m.id, 200),
         from: oneLine(formatAddress(m.from), 120),
         subject: oneLine(m.subject, 150),
@@ -171,6 +174,12 @@ export async function releaseRoutineEmails(deps: { db: Database }, routineRunId:
     .from(mailWatches)
     .where(eq(mailWatches.id, String(event.watchId ?? "")));
   if (!watch || watch.routineId !== routine.id) return false;
+  // Its own mailbox (twentieth round): a watch moved to another since keeps that mail out of the other's batch.
+  const original =
+    typeof (event as { accountId?: unknown }).accountId === "string"
+      ? (event as { accountId: string }).accountId
+      : null;
+  if (original !== watch.accountId) return false;
   const [account] = await db.select().from(mailAccounts).where(eq(mailAccounts.id, watch.accountId));
   if (!account || account.revokedAt) return false;
   const merge = await mailMerge(db, routine.orgId, account, watch.folder);

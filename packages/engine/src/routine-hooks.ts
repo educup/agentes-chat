@@ -587,7 +587,12 @@ async function acceptIn(
     // Its log row's id goes with it, so a call given back to the queue still points to its run.
     const id = Bun.randomUUIDv7();
     const source = sourceOf(hook.source);
-    const kept = { ...callOf(call), id, ...(source ? { connectionId: source.connectionId } : {}) };
+    // Where it came from, named on the call itself (twentieth round): a connected app's, or the routine's own address.
+    const kept = {
+      ...callOf(call),
+      id,
+      ...(source ? { connectionId: source.connectionId } : { origin: "raw" as const }),
+    };
     const { outcome, runId } = await queueEventRun(
       { db: tx },
       { id: hook.routineId, orgId: hook.orgId },
@@ -634,6 +639,8 @@ interface HookCall {
    * (ADR 0283 §13, nineteenth round).
    */
   connectionId?: string;
+  /** A call to the routine's own address (no connected app): named so a call that lost its source is told apart. */
+  origin?: "raw";
   /** Runs it was in that ended without finishing it. */
   tries?: number;
 }
@@ -850,7 +857,11 @@ export async function pruneRoutineHookCalls(db: Database, now = new Date()) {
 export const READ_CALL_TOOL = "read_webhook_call";
 
 /** The calls of the webhook routine run behind this background run; null for any other run. */
-async function callsOfRun(ctx: Pick<ToolContext, "db" | "orgId" | "runId">): Promise<HookCall[] | null> {
+async function callsOfRun(
+  ctx: Pick<ToolContext, "db" | "orgId" | "runId">,
+  /** Only the call it returns is taken in (twentieth round, R5): its number; none, nothing (a listing). */
+  returning: number | null = null,
+): Promise<HookCall[] | null> {
   const [run] = await ctx.db
     .select({
       orgId: agentRuns.orgId,
@@ -874,14 +885,21 @@ async function callsOfRun(ctx: Pick<ToolContext, "db" | "orgId" | "runId">): Pro
     .select({ scope: schema.agents.scope })
     .from(schema.agents)
     .where(eq(schema.agents.id, run.agentId));
-  const gated = await routineEventAsRun(
-    ctx.db,
-    { orgId: ctx.orgId, id: ctx.runId },
-    { scope: agent?.scope ?? "workspace" },
-    { id: brief.routineId, agentId: run.agentId, creatorUserId: brief.creatorUserId ?? null },
-    routineRun.event,
-  );
-  return gated.withheld === true ? [] : callsOf(gated);
+  const gate = (event: Record<string, unknown>, take: boolean) =>
+    routineEventAsRun(
+      ctx.db,
+      { orgId: ctx.orgId, id: ctx.runId },
+      { scope: agent?.scope ?? "workspace" },
+      { id: brief.routineId, agentId: run.agentId, creatorUserId: brief.creatorUserId ?? null },
+      event,
+      { take },
+    );
+  const gated = await gate(routineRun.event, false);
+  const calls = gated.withheld === true ? [] : callsOf(gated);
+  // The one call returned, taken in and marked alone.
+  const call = returning !== null ? calls[returning - 1] : undefined;
+  if (call) await gate({ ...gated, calls: [call] }, true);
+  return calls;
 }
 
 /** `read_webhook_call`, listed only in a webhook routine's runs: one call's kept headers and body, inside the envelope. */
@@ -898,9 +916,9 @@ export function createWebhookCallToolSource(): ToolSource {
     },
     describe: (input) => ({ title: "Read a webhook call", detail: `Call ${String(input.call ?? "")}` }),
     async execute(input, ctx) {
-      const calls = await callsOfRun(ctx);
-      if (!calls) return { content: "Only a webhook routine's run has calls to read.", isError: true };
       const n = Number(input.call);
+      const calls = await callsOfRun(ctx, Number.isInteger(n) ? n : null);
+      if (!calls) return { content: "Only a webhook routine's run has calls to read.", isError: true };
       const call = Number.isInteger(n) ? calls[n - 1] : undefined;
       if (!call) {
         return {

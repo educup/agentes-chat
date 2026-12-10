@@ -107,6 +107,7 @@ import {
   savedReceiptLine,
   saysSentences,
   saysWords,
+  sharedWriteGuard,
   supersede,
   TEAM_KINDS,
   teamMemorySql,
@@ -1132,6 +1133,16 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
           // Read before the write's transaction opens: inside it, a read on the outer connection would wait for it.
           const ruleByRun = item.kind === "rule" && (await keptAudience(ctx));
           const next = await ctx.db.transaction(async (tx) => {
+            // A change others read checked again under the run's row lock, right before it is written (R6).
+            if (ctx.runId && /^[0-9a-f-]{36}$/i.test(ctx.runId))
+              await sharedWriteGuard(ctx.runId, ctx.agentId)(tx, {
+                orgId: ctx.orgId,
+                kind: item.kind,
+                scopeType: item.scopeType as "agent",
+                scopeId: item.scopeId,
+                agentId: item.agentId,
+                content: "",
+              });
             const row = await supersede(tx, item, {
               orgId: ctx.orgId,
               kind: item.kind,
@@ -1333,6 +1344,8 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
             })),
           );
           const lines = access.map((a, i) => ({ agent: a.agent, line: leveled[i] as (typeof leveled)[number] }));
+          // Checked again right before anything is proposed (R6): a run reached since its start proposes nothing.
+          if (await heldOwnMemoryOnly(ctx)) return { content: HELD_INSTRUCTIONS_REFUSAL, isError: true };
           const { proposals, skipped } = await proposeChange(deps, {
             orgId: ctx.orgId,
             agentId: ctx.agentId,
