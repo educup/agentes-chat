@@ -125,6 +125,33 @@ export async function agentsDmReads(
     if (!(await Promise.all(unique.map(personOf))).every((p) => p === reader)) return false;
     return fitsAudience(unique);
   };
+  /**
+   * An item's sources: its messages by `ofMessages`, and a run it names (the run that learned or saved it, twenty-second
+   * round) by `ofRun`; one that is neither keeps it out, as does an item that names none.
+   */
+  const ofSources = async (ids: string[]) => {
+    const unique = [...new Set(ids)].filter((id) => /^[0-9a-f-]{36}$/i.test(id));
+    if (unique.length === 0 || unique.length !== new Set(ids).size) return false;
+    const found = new Set(
+      (
+        await db
+          .select({ id: messages.id })
+          .from(messages)
+          .where(and(eq(messages.orgId, orgId), inArray(messages.id, unique)))
+      ).map((m) => m.id),
+    );
+    const rest = unique.filter((id) => !found.has(id));
+    const runRows = rest.length
+      ? await db
+          .select({ id: schema.agentRuns.id })
+          .from(schema.agentRuns)
+          .where(and(eq(schema.agentRuns.orgId, orgId), inArray(schema.agentRuns.id, rest)))
+      : [];
+    if (runRows.length !== rest.length) return false;
+    if (found.size > 0 && !(await ofMessages([...found]))) return false;
+    for (const r of runRows) if (!(await ofRun(r.id))) return false;
+    return true;
+  };
   return {
     channelId,
     ofMessages,
@@ -139,7 +166,7 @@ export async function agentsDmReads(
         (item.kind === "thread_summary" && item.sourceIds.length >= SUMMARY_SOURCES_KEPT)
       )
         return Promise.resolve(false);
-      return ofMessages(item.sourceIds);
+      return ofSources(item.sourceIds);
     },
     ofRun,
   };

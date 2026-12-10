@@ -1,4 +1,4 @@
-import { and, desc, type Executor, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
+import { and, arrayContained, desc, type Executor, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
 import { cutText } from "../format";
 import type { Judge, JudgeQuestion } from "../judge";
 import { heldItemSql } from "../personal-agents/admit";
@@ -88,7 +88,13 @@ const textOf = (i: { title?: string | null; content: string }) => `${i.title ?? 
  * plus an exact subject match (today's rule). Read straight from the table,
  * so items written moments ago (one reflection writes several) see each other.
  */
-export async function findCandidates(db: Executor, input: NewContextItem, limit = MAX_CANDIDATES) {
+export async function findCandidates(
+  db: Executor,
+  input: NewContextItem,
+  limit = MAX_CANDIDATES,
+  /** The conversations the writer reads where it answers (twenty-second round): candidates only of them, before ranking. */
+  allowedChannels?: readonly string[],
+) {
   const subjectKey = normalizeSubject(input.subject ?? input.title ?? input.content.slice(0, 120));
   const rows = await db
     .select()
@@ -107,6 +113,7 @@ export async function findCandidates(db: Executor, input: NewContextItem, limit 
         input.scopeType === "person" ? eq(contextItems.scopeId, input.scopeId ?? "") : undefined,
         // The judge is shared and keeps no audience (ADR 0283 §13, fifteenth round): no item made of held words.
         sql`not ${heldItemSql('"context_items"')}`,
+        allowedChannels ? arrayContained(contextItems.channelIds, [...allowedChannels]) : undefined,
       ),
     )
     .orderBy(desc(contextItems.updatedAt))
@@ -223,8 +230,10 @@ export async function planConsolidation(
   input: NewContextItem,
   /** Which candidates the writer may read (an agents' DM's same-person rule): only those reach the judge. */
   readable?: (candidate: ContextItem) => Promise<boolean>,
+  /** The conversations the writer reads where it answers: candidates of any other never ranked nor judged. */
+  allowedChannels?: readonly string[],
 ): Promise<Plan | null> {
-  const found = await findCandidates(db, input);
+  const found = await findCandidates(db, input, MAX_CANDIDATES, allowedChannels);
   const candidates = readable
     ? (await Promise.all(found.map(async (c) => ((await readable(c)) ? [c] : [])))).flat()
     : found;
