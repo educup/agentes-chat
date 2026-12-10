@@ -1741,9 +1741,10 @@ export async function listIssueActivity(db: Database, actor: IssueActor, orgId: 
     )
     .orderBy(issueActivity.createdAt, issueActivity.id);
   // Files a reached personal run wrote into, saved with an event when everyone fit their audience: shown, title and
-  // all, only to who still does (sixteenth round, M1), by the file at the time it is read.
-  // A file deleted since reads by its tombstone (its name now: a held one's purge keeps none, `scrubHeldTombstones`).
-  const named = rows.flatMap((r) => attachmentIdsOf(r.data));
+  // all, only to who still does (sixteenth round, M1), by the file at the time it is read; in every field an event keeps
+  // them in (`attachments`, a removal's `files` and `artifactIds`, seventeenth round, H4). An event about files only
+  // whose every file is hidden is left out. A file deleted since reads by its tombstone.
+  const named = rows.flatMap((r) => fileRefIdsOf(r.data));
   const held = await heldFileIdsFor(db, named, actor.type === "person" ? actor.userId : null);
   const gone = new Map(
     named.length
@@ -1755,29 +1756,45 @@ export async function listIssueActivity(db: Database, actor: IssueActor, orgId: 
         ).map((g) => [g.id, g.title])
       : [],
   );
+  const project = (list: unknown) =>
+    (Array.isArray(list) ? (list as { id?: unknown }[]) : [])
+      .filter((f) => !held.has(String(f?.id)))
+      .map((f) => (gone.has(String(f?.id)) ? { ...f, title: gone.get(String(f?.id)), deleted: true } : f));
   return rows
-    .map((r) =>
-      attachmentIdsOf(r.data).some((id) => held.has(id) || gone.has(id))
-        ? {
-            ...r,
-            data: {
-              ...(r.data as Record<string, unknown>),
-              attachments: ((r.data as { attachments: { id?: unknown }[] }).attachments ?? [])
-                .filter((f) => !held.has(String(f?.id)))
-                .map((f) => (gone.has(String(f?.id)) ? { ...f, title: gone.get(String(f?.id)), deleted: true } : f)),
-            },
-          }
-        : r,
-    )
+    .flatMap((r) => {
+      const ids = fileRefIdsOf(r.data);
+      if (!ids.some((id) => held.has(id) || gone.has(id))) return [r];
+      const data = r.data as Record<string, unknown>;
+      if (FILE_EVENTS.includes(r.event ?? "") && ids.every((id) => held.has(id))) return [];
+      return [
+        {
+          ...r,
+          data: {
+            ...data,
+            ...(Array.isArray(data.attachments) ? { attachments: project(data.attachments) } : {}),
+            ...(Array.isArray(data.files) ? { files: project(data.files) } : {}),
+            ...(Array.isArray(data.artifactIds)
+              ? { artifactIds: (data.artifactIds as unknown[]).filter((id) => !held.has(String(id))) }
+              : {}),
+          },
+        },
+      ];
+    })
     .map(activityView);
 }
 
-/** The file ids an activity's data names (`data.attachments`). */
-const attachmentIdsOf = (data: unknown): string[] => {
-  const files = (data as { attachments?: unknown } | null)?.attachments;
-  return Array.isArray(files)
-    ? files.flatMap((f) => (typeof (f as { id?: unknown })?.id === "string" ? [(f as { id: string }).id] : []))
-    : [];
+/** Events that are about files alone: left out when none of their files may be shown. */
+const FILE_EVENTS: readonly string[] = ["artifact_linked", "artifact_unlinked"];
+
+/** The file ids an activity's data names: its attachments, a removal's files and ids. */
+const fileRefIdsOf = (data: unknown): string[] => {
+  const d = (data ?? {}) as { attachments?: unknown; files?: unknown; artifactIds?: unknown };
+  const of = (list: unknown) =>
+    Array.isArray(list)
+      ? list.flatMap((f) => (typeof (f as { id?: unknown })?.id === "string" ? [(f as { id: string }).id] : []))
+      : [];
+  const ids = Array.isArray(d.artifactIds) ? d.artifactIds.filter((x): x is string => typeof x === "string") : [];
+  return [...of(d.attachments), ...of(d.files), ...ids];
 };
 
 /**

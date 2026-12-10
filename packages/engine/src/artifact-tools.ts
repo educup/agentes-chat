@@ -15,6 +15,7 @@ import {
   liveFileHint,
   moveArtifacts,
   moveToSharedDrive,
+  requireWritable,
   shareArtifact,
   TEXT_ARTIFACT_KINDS,
   tableToCsv,
@@ -246,8 +247,11 @@ export function createArtifactToolSource(deps: ArtifactDeps): ToolSource {
       async execute(input, ctx) {
         try {
           const actor = actorOf(ctx);
-          const current = await getArtifact(deps, actor, ctx.orgId, str(input.artifact_id));
           const moveOnly = !Object.keys(contentProperties).some((k) => input[k] !== undefined);
+          // A change is authorized before the file is read (ADR 0283 §13, seventeenth round, R5): a view-only refusal
+          // reads nothing and marks nothing.
+          if (!moveOnly) await requireWritable(deps, actor, ctx.orgId, str(input.artifact_id));
+          const current = await getArtifact(deps, actor, ctx.orgId, str(input.artifact_id));
           if (moveOnly && (input.shared_drive === true || str(input.folder))) {
             // Only a move: one refused is this call's failure.
             if (input.shared_drive === true) {

@@ -239,17 +239,13 @@ describe("round 15: secondary readers (F4, F5, F6, F10)", () => {
     expect(JSON.stringify(audit)).not.toContain("segredo-16");
   });
 
-  test("the operator's access explanation refuses a held file to someone outside its audience, and says why", async () => {
+  test("the operator's access explanation finds no held file, not even for someone outside its audience", async () => {
     f = await setup();
     const w = await world();
     const file = await fileBy(w.held.runId, f.general.id, "Relatório segredo-165");
     const erin = await member("erin");
-    expect(
-      await operatorAccess(f.db, f.org.id, { userId: erin.id, targetKind: "file", targetId: file.id }),
-    ).toMatchObject({
-      allowed: false,
-      rule: "held_audience",
-    });
+    // Seventeenth round: an operator learns nothing of a held file, not even that it exists.
+    expect(await operatorAccess(f.db, f.org.id, { userId: erin.id, targetKind: "file", targetId: file.id })).toBeNull();
   });
 });
 

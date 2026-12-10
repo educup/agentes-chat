@@ -7,7 +7,7 @@ import { getChannelCached } from "../context";
 import { publishMessageCreated } from "../events";
 import type { Judge } from "../judge";
 import { insertMessage, messageView } from "../messages";
-import { admitFile, admitHeldMessages, filesAdmissible, fillAdmitted, WITHHELD_TEXT } from "../personal-agents/admit";
+import { admitFile, decideHeld, filesAdmissible, fillAdmitted, WITHHELD_TEXT } from "../personal-agents/admit";
 import { replyThreadOf } from "../runs";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../tools/types";
 import { untrustedBlock } from "../untrusted";
@@ -70,9 +70,20 @@ interface PinnedComment {
 }
 
 /** The conversation's comments with a pin, oldest first (the apps' numbers). */
-async function pinnedComments(ctx: ToolContext, file: ConversationFile): Promise<PinnedComment[]> {
+async function pinnedComments(
+  ctx: ToolContext,
+  file: ConversationFile,
+): Promise<PinnedComment[] & { takeIn: (shown: readonly PinnedComment[]) => Promise<void> }> {
+  const none = () => Object.assign([] as PinnedComment[], { takeIn: async () => {} });
   const rows = await ctx.db
-    .select({ id: messages.id, authorType: messages.authorType, body: messages.body, meta: messages.meta })
+    .select({
+      id: messages.id,
+      authorType: messages.authorType,
+      body: messages.body,
+      meta: messages.meta,
+      audience: messages.audience,
+      agentRunId: messages.agentRunId,
+    })
     .from(messages)
     .where(
       and(
@@ -84,14 +95,16 @@ async function pinnedComments(ctx: ToolContext, file: ConversationFile): Promise
     )
     .orderBy(asc(messages.createdAt), asc(messages.id));
   // The file's selections and markup only for a run that may read the file (sixteenth round, H3).
-  if (!(await filesAdmissible(ctx.db, ctx.orgId, ctx.runId || null, [file.id])).has(file.id)) return [];
-  // Held words (ADR 0283 §13): a comment's text only where it fits this run, which keeps its audience.
-  const fits = await admitHeldMessages(
+  if (!(await filesAdmissible(ctx.db, ctx.orgId, ctx.runId || null, [file.id])).has(file.id)) return none();
+  // Held words (ADR 0283 §13): a comment's text only where it fits this run, decided here with no side effect; the run
+  // takes in only the comments a tool returns (`takeIn`, seventeenth round, R5).
+  const decision = await decideHeld(
     ctx.db,
     ctx.orgId,
     ctx.runId || null,
-    rows.map((r) => r.id),
+    rows.map((r) => ({ id: r.id, messageId: r.id, audience: r.audience, producerRunId: r.agentRunId })),
   );
+  const fits = decision.admitted;
   const words = new Map((await fillAdmitted(ctx.db, ctx.orgId, fits, rows)).map((r) => [r.id, r.body]));
   const out: PinnedComment[] = [];
   for (const r of rows) {
@@ -106,9 +119,14 @@ async function pinnedComments(ctx: ToolContext, file: ConversationFile): Promise
       resolved: resolvedOf(r.meta) !== null,
     });
   }
-  // What it returns of the file, the run takes in (absorbed and marked), and only then.
-  if (out.length > 0) await admitFile(ctx.db, ctx.orgId, ctx.runId || null, file.id);
-  return out;
+  // What a tool returns of the file and its comments, the run takes in (absorbed and marked), and only then.
+  return Object.assign(out, {
+    takeIn: async (shown: readonly PinnedComment[]) => {
+      if (shown.length === 0) return;
+      await decision.takeIn(shown.map((c) => c.id));
+      await admitFile(ctx.db, ctx.orgId, ctx.runId || null, file.id);
+    },
+  });
 }
 
 /** The comment `which` names: its number ("4"), or one of the ids its line gives (a picture's). */
@@ -160,6 +178,7 @@ function lookTool(deps: CommentToolDeps, file: ConversationFile): ToolDefinition
       try {
         const list = await pinnedComments(ctx, file);
         const c = findComment(list, input.comment);
+        if (c) await list.takeIn([c]);
         if (!c) {
           return {
             content: list.length

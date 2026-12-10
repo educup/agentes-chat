@@ -247,9 +247,9 @@ describe("storage", () => {
     expect(await storageUsage(f.db, f.org.id)).toEqual({ usedBytes: 60, uploadBytes24h: 60 });
     const blobs = await blobCount();
     const refused = upload(41);
-    await expect(refused).rejects.toMatchObject({ code: "storage.full", params: { usedBytes: 60, limitBytes: 100 } });
+    await expect(refused).rejects.toMatchObject({ code: "storage.full", params: { limitBytes: 100 } });
     await expect(refused).rejects.toThrow(
-      "The workspace's file storage is full (60 bytes of 100 bytes): nothing was saved. Tell the person who asked: an admin can free space or raise the limit.",
+      "The workspace's file storage is full (its limit is 100 bytes): nothing was saved. Tell the person who asked: an admin can free space or raise the limit.",
     );
     expect(await blobCount()).toBe(blobs);
     expect((await f.db.select().from(schema.artifacts)).map((a) => a.id)).toEqual([first.id]);
@@ -299,7 +299,7 @@ describe("storage", () => {
     // The trash freed the space a new file took: bringing the old one back would pass the limit.
     await expect(restoreArtifact(f.artifactDeps, f.owner.id, f.org.id, first.id)).rejects.toMatchObject({
       code: "storage.full",
-      params: { usedBytes: 50, limitBytes: 100 },
+      params: { limitBytes: 100 },
     });
     expect((await storageUsage(f.db, f.org.id)).usedBytes).toBe(50);
     // With room it comes back, though today's uploads (110 of 120 bytes) couldn't take it: it was written before.
@@ -313,7 +313,7 @@ describe("storage", () => {
     await saveStorage(f.storage, f.owner.id, f.org.id, { kind: "agentes" });
     await expect(startMigration(f.storage, f.owner.id, f.org.id)).rejects.toMatchObject({
       code: "storage.full",
-      params: { usedBytes: 60, limitBytes: 100 },
+      params: { limitBytes: 100 },
     });
     expect(await f.db.select().from(schema.storageMigrations)).toEqual([]);
     await limit({ storageBytes: 130, uploadBytesPerDay: 120 });

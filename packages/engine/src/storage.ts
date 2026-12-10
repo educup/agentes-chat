@@ -34,7 +34,8 @@ import { assertPublicHttpsUrl, outboundFetch, type ResolveHost } from "./net-gua
 import { heavyRead } from "./operator-paging";
 import { requirePermission } from "./organizations";
 import { enqueue } from "./outbox";
-import { fileHasHeldProducer, fileHeldFromSql } from "./personal-agents/admit";
+import { fileHeldFromSql } from "./personal-agents/admit";
+import { fileHeldLocked } from "./personal-agents/files";
 import { withoutTrailingSlashes } from "./url-text";
 
 const { storageConfigs, storageMigrations, artifacts, artifactVersions, skillFiles, voiceClips, liveAssets, liveDocs } =
@@ -479,7 +480,17 @@ export interface StoredBytes {
  * The statements `storedBytes` runs, the Drive's and the skills', exported for the test that reads their plans.
  * `instanceStoredBytes` sums the same rows for every workspace at once: what changes here changes there.
  */
-export const storedBytesQueries = (db: Executor, orgId: string) =>
+/**
+ * For a total shown to someone (ADR 0283 §13, seventeenth round): the rows of files a reached personal run wrote into
+ * whose audience leaves `viewer` out are left out of the same aggregate, so the total says nothing of them; null, every
+ * such file (an operator). Undefined: the exact total, which only the limits enforce with.
+ */
+const shownTo = (viewer: string | null | undefined) =>
+  viewer === undefined
+    ? undefined
+    : sql`not ${fileHeldFromSql(sql.raw(`"artifacts"."id"`), viewer === null ? null : [viewer])}`;
+
+export const storedBytesQueries = (db: Executor, orgId: string, viewer?: string | null) =>
   [
     db
       .select({
@@ -489,7 +500,14 @@ export const storedBytesQueries = (db: Executor, orgId: string) =>
       .from(artifactVersions)
       .innerJoin(artifacts, eq(artifacts.id, artifactVersions.artifactId))
       // The workspace on both sides, so each is read through its index, whatever else the server holds.
-      .where(and(eq(artifactVersions.orgId, orgId), eq(artifacts.orgId, orgId), isNull(artifacts.deletedAt))),
+      .where(
+        and(
+          eq(artifactVersions.orgId, orgId),
+          eq(artifacts.orgId, orgId),
+          isNull(artifacts.deletedAt),
+          shownTo(viewer),
+        ),
+      ),
     db
       .select({
         platform: sql<string>`coalesce(sum(${skillFiles.size}) filter (where ${skillFiles.storageConfigId} is null), 0)`,
@@ -512,13 +530,15 @@ export const storedBytesQueries = (db: Executor, orgId: string) =>
       })
       .from(liveAssets)
       .innerJoin(artifacts, eq(artifacts.id, liveAssets.artifactId))
-      .where(and(eq(liveAssets.orgId, orgId), eq(artifacts.orgId, orgId), isNull(artifacts.deletedAt))),
+      .where(
+        and(eq(liveAssets.orgId, orgId), eq(artifacts.orgId, orgId), isNull(artifacts.deletedAt), shownTo(viewer)),
+      ),
     // Live files' documents, kept in this server's database whatever storage the workspace uses (ADR 0196 §4).
     db
       .select({ platform: sql<string>`coalesce(sum(${liveDocs.stateBytes}), 0)`, own: sql<string>`0` })
       .from(liveDocs)
       .innerJoin(artifacts, eq(artifacts.id, liveDocs.artifactId))
-      .where(and(eq(liveDocs.orgId, orgId), eq(artifacts.orgId, orgId), isNull(artifacts.deletedAt))),
+      .where(and(eq(liveDocs.orgId, orgId), eq(artifacts.orgId, orgId), isNull(artifacts.deletedAt), shownTo(viewer))),
   ] as const;
 
 /**
@@ -530,8 +550,8 @@ export const storedBytesQueries = (db: Executor, orgId: string) =>
  * logo, connectors' icons and people's photos, small and with no size on record; the old copies a copy between
  * storages (`runMigration`) leaves where the files were.
  */
-export async function storedBytes(db: Executor, orgId: string): Promise<StoredBytes> {
-  const sums = await Promise.all(storedBytesQueries(db, orgId));
+export async function storedBytes(db: Executor, orgId: string, viewer?: string | null): Promise<StoredBytes> {
+  const sums = await Promise.all(storedBytesQueries(db, orgId, viewer));
   let platformBytes = 0;
   let ownBucketBytes = 0;
   for (const [sum] of sums) {
@@ -788,22 +808,27 @@ export async function runMigration(deps: StorageDeps, migrationId: string, optio
       .limit(options.batch ?? 50);
     if (batch.length === 0) break;
     for (const v of batch) {
-      // Checked again where the bytes would leave (sixteenth round, H4): a file that became held since the batch was
-      // read stays in the platform's storage.
-      if (target.storageConfigId !== null && (await fileHasHeldProducer(db, v.artifactId))) {
-        cursor = v.id;
-        continue;
-      }
+      let moved = false;
       try {
         const source = await resolver.forConfig(m.orgId, v.storageConfigId);
         const object = await source.get(v.blobKey);
         if (!object) throw new StorageError("not_found", `missing object ${v.blobKey}`);
         const key = `${target.prefix}artifacts/${v.artifactId}/v${v.version}`;
-        await target.store.put(key, object.body, { contentType: object.contentType });
-        await db
-          .update(artifactVersions)
-          .set({ storageConfigId: target.storageConfigId, blobKey: key })
-          .where(eq(artifactVersions.id, v.id));
+        // After the read, decided and written under the file's locks (ADR 0283 §13, seventeenth round, R6): a file that
+        // became held meanwhile, even while its bytes were read, stays in the platform's storage.
+        moved = await db.transaction(async (tx) => {
+          if (target.storageConfigId !== null && (await fileHeldLocked(tx, v.artifactId))) return false;
+          await target.store.put(key, object.body, { contentType: object.contentType });
+          await tx
+            .update(artifactVersions)
+            .set({ storageConfigId: target.storageConfigId, blobKey: key })
+            .where(eq(artifactVersions.id, v.id));
+          return true;
+        });
+        if (!moved) {
+          cursor = v.id;
+          continue;
+        }
         // The row now points at the target copy. Drop the old object only when it was on our platform store,
         // so cycling off the platform frees our disk; a workspace's own bucket is theirs (and may be a backup),
         // so its copies stay. Never delete the key the row now holds (a store that overwrote in place).
@@ -869,20 +894,25 @@ export async function runMigration(deps: StorageDeps, migrationId: string, optio
     if (batch.length === 0) break;
     let kept = 0;
     for (const asset of batch) {
-      if (target.storageConfigId !== null && (await fileHasHeldProducer(db, asset.artifactId))) {
-        kept++;
-        continue;
-      }
       try {
         const source = await resolver.forConfig(m.orgId, asset.storageConfigId);
         const object = await source.get(asset.blobKey);
         if (!object) throw new StorageError("not_found", `missing object ${asset.blobKey}`);
         const key = `${target.prefix}artifacts/${asset.artifactId}/assets/${asset.id}`;
-        await target.store.put(key, object.body, { contentType: object.contentType });
-        await db
-          .update(liveAssets)
-          .set({ storageConfigId: target.storageConfigId, blobKey: key })
-          .where(and(eq(liveAssets.artifactId, asset.artifactId), eq(liveAssets.id, asset.id)));
+        // After the read, under the file's locks, as the versions (R6).
+        const moved = await db.transaction(async (tx) => {
+          if (target.storageConfigId !== null && (await fileHeldLocked(tx, asset.artifactId))) return false;
+          await target.store.put(key, object.body, { contentType: object.contentType });
+          await tx
+            .update(liveAssets)
+            .set({ storageConfigId: target.storageConfigId, blobKey: key })
+            .where(and(eq(liveAssets.artifactId, asset.artifactId), eq(liveAssets.id, asset.id)));
+          return true;
+        });
+        if (!moved) {
+          kept++;
+          continue;
+        }
         if (asset.storageConfigId === null && asset.blobKey !== key) {
           await source.delete(asset.blobKey).catch(() => undefined);
         }

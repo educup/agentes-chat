@@ -179,7 +179,9 @@ async function createDelivery(
             ? { branch: mission.branch, baseBranch: mission.baseBranch, baseSha: mission.baseSha }
             : {}),
         },
-        ...(input.artifactIds.length ? { artifacts: await missionFileRefs(tx, mission.orgId, input.artifactIds) } : {}),
+        ...(input.artifactIds.length
+          ? { artifacts: await missionFileRefs(tx, mission.orgId, input.artifactIds, mission.channelId) }
+          : {}),
         bodyCode: input.auto ? "mission_all_done" : "mission_delivery",
         bodyParams: input.auto ? {} : { summary: cutText(input.summary.split("\n")[0] ?? "", 300) },
       },

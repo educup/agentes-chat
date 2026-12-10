@@ -39,6 +39,7 @@ import { can, requirePermission } from "./organizations";
 import { enqueue } from "./outbox";
 import { personalAgentOwners, visibleMessageSql } from "./personal-agents/activity";
 import { fileHeldFromSql, heldItemSql } from "./personal-agents/admit";
+import { fileHeldLocked } from "./personal-agents/files";
 import { publicUsageBody } from "./personal-agents/plan-quotas";
 import { personalScopeOf } from "./personal-agents/reach";
 import { rightHandId } from "./right-hand";
@@ -256,6 +257,9 @@ async function sourceStillCurrent(tx: Executor, doc: IndexDocument | undefined) 
     where org_id = ${doc.orgId}::uuid and id = ${doc.sourceId}::uuid for share`),
   );
   if (!locked.length) return false;
+  // A file's producers too (ADR 0283 §13, seventeenth round, R6): the change that marks one reached updates its row and
+  // purges the file's document, so it waits for this upsert or this sees it, and the builder below decides on that.
+  if (doc.kind === "file") await fileHeldLocked(tx, doc.sourceId);
   const current = await builders.get(doc.kind)?.(tx, doc.orgId, doc.sourceId);
   return !!current && JSON.stringify(current) === JSON.stringify(doc);
 }
