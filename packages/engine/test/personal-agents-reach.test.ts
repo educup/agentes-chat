@@ -5180,4 +5180,32 @@ describe("round 24: the core (ADR 0283 §13)", () => {
     // Someone outside who it was written for still gets neither.
     expect(reactions(crypto.randomUUID())).toBeNull();
   });
+
+  test("M1: a reached run's own card, held for #finance, sends its updates to its agent's owner alone", async () => {
+    f = await setup();
+    const w = await world();
+    const run = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot prepare");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: run.runId, agentId: w.dot.id });
+    await markReached(f.db, f.org.id, run.runId, { unknown: true });
+    const card = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.finance.id,
+      author: { type: "agent", agentId: w.dot.id, runId: run.runId, hop: 1 },
+      body: "Enviar o orçamento?",
+      meta: { actionCard: { id: "c1", title: "Enviar o orçamento", state: "open" } },
+    });
+    // Held: its audience has Carla in it, and its stored meta says nothing of the card.
+    expect(card.audience).toContain(w.carla.id);
+    const [stored] = await f.db.select().from(schema.messages).where(eq(schema.messages.id, card.id));
+    expect(stored?.meta).toEqual({});
+    const view = await channelActivityForViewers(f.db, f.org.id, {
+      type: "action_card.updated",
+      channelId: w.finance.id,
+      threadId: null,
+      messageId: card.id,
+      card: { id: "c1", state: "done" },
+    });
+    expect(view(w.bruno.id)).not.toBeNull();
+    expect(view(w.carla.id)).toBeNull();
+  });
 });
