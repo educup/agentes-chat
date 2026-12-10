@@ -50,6 +50,7 @@ import {
   verifyGitToken,
   ZERO_OID,
 } from "../src";
+import { heldReached } from "../src/personal-agents/reach";
 import { addMember, type Fixture, makePersonal, SECRET, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
 
@@ -367,6 +368,17 @@ describe("git on a connected machine through the proxy (ADR 0024 addendum)", () 
     ).toBeNull();
   });
 
+  test("a personal agent's checkouts sync only on its owner's private computer (ADR 0283, seventeenth round)", async () => {
+    const w = await world();
+    await makePersonal(f.db, f.agent.id, f.owner.id);
+    expect(await machineGitSetup(w.machineDeps, f.org.id, f.agent.id, w.paired.machineId)).not.toBeNull();
+    await f.db
+      .update(schema.machines)
+      .set({ belongsToWorkspace: true })
+      .where(eq(schema.machines.id, w.paired.machineId));
+    expect(await machineGitSetup(w.machineDeps, f.org.id, f.agent.id, w.paired.machineId)).toBeNull();
+  });
+
   test("a turn's credential names its run, so the proxy judges a personal agent's push for it (ADR 0283)", async () => {
     const w = await world();
     await setAgentRepositories(f.db, f.owner.id, f.org.id, f.agent.id, ["acme/app"]);
@@ -654,6 +666,16 @@ describe("a turn starts at once; its checkouts sync beside it", () => {
     expect(out.isError).toBeFalsy();
     expect(out.content).toContain("Your checkouts were updated");
     expect(out.content).toContain(`acme/web at ${FOLDER}/repos/acme/web: its update failed (${TIMED_OUT})`);
+  });
+
+  test("wait_for_code: what a personal agent's checkouts say holds its run to its owner (ADR 0283)", async () => {
+    const w = await synced();
+    const wait = await waitTool(w);
+    await makePersonal(f.db, f.agent.id, f.owner.id);
+    w.clock.at += 60_000;
+    const out = await wait.execute({}, wait.ctx);
+    expect(out.isError).toBeFalsy();
+    expect(await heldReached(f.db, f.org.id, wait.ctx.runId)).toEqual([f.owner.id]);
   });
 
   test("wait_for_code: another process's sync is waited for; with none on it starts one; one just done is enough", async () => {

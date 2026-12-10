@@ -261,6 +261,8 @@ export function liveRoutes(deps: AppDeps) {
       const access = await reading(c.get("user").id, orgId, artifactId);
       if (version !== undefined) {
         const snapshot = await liveSnapshotOf(artifacts(), orgId, artifactId, version);
+        // Read again after the snapshot, as the head below (ADR 0283 §13, seventeenth round, H3).
+        await reading(c.get("user").id, orgId, artifactId);
         return c.json({ state: base64(snapshot), seq: 0, mode: "view" as const, kind: access.kind }, 200);
       }
       const { state, seq } = await docs().state(orgId, artifactId);

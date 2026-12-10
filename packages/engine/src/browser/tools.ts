@@ -41,6 +41,7 @@ import { MachineOfflineError, MachinePausedError } from "../machines";
 import { missionOfRun } from "../mission-context";
 import { notifyComputerNoChrome } from "../notification-producers";
 import type { NotificationDeps } from "../notifications";
+import { personalArgsRefusal } from "../personal-agents/computer";
 import { isRightHand } from "../right-hand";
 import { machineScope, screenKey } from "../right-hand-seats";
 import { getSandboxSettings, SANDBOX_SCOPE, SandboxUnavailableError, withConnectedMachine } from "../sandbox";
@@ -1096,6 +1097,14 @@ export function createBrowserToolSource(
   ): Promise<ToolOutput> {
     const linked = await linkFor(ctx);
     if (!linked.ok) return { content: linked.text, isError: true };
+    // Words the model chose go to the computer as its program's arguments (seventeenth round): checked on that computer.
+    if (
+      cmd.command === "wait" &&
+      cmd.args.some((a) => !a.startsWith("--") && !/^(\d+|load|domcontentloaded|networkidle)$/.test(a))
+    ) {
+      const kept = await personalArgsRefusal(ctx.db, ctx, linked.status.machineId);
+      if (kept) return { content: kept, isError: true };
+    }
     const r = await linked.link.act(cmd);
     if (!r.ok) return { content: neutralizeUntrusted(r.text), isError: true };
     const url = urlOf(r.data);
@@ -1689,6 +1698,11 @@ export function createBrowserToolSource(
         if (str(input.selector)) args.push("-s", str(input.selector));
         const linked = await linkFor(ctx);
         if (!linked.ok) return { content: linked.text, isError: true };
+        // A selector the model chose goes there as the program's argument (seventeenth round): checked on that computer.
+        if (str(input.selector)) {
+          const kept = await personalArgsRefusal(ctx.db, ctx, linked.status.machineId);
+          if (kept) return { content: kept, isError: true };
+        }
         const r = await linked.link.act({ command: "snapshot", args, timeoutSeconds: COMMAND_SECONDS });
         if (!r.ok) return { content: neutralizeUntrusted(r.text), isError: true };
         const url = urlOf(r.data);

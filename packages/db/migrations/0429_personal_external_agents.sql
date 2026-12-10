@@ -63,15 +63,17 @@ BEGIN
   RETURN r;
 END $$;--> statement-breakpoint
 -- What a message carries into the run that reads it: phase 2's, and the sources of another agent's question or note
--- (`meta.consultation.origins`; none recorded: unknown) or of an answer delivered as a notice (`meta.origins`).
+-- (`meta.consultation.origins`; none recorded: unknown) or of an answer delivered as a notice (`meta.noticeOrigins`:
+-- not `meta.origins`, which phase 2's `run_reach` takes for a source it can't place; a notice is placed by its
+-- consultation and its runs, its sources being ours).
 CREATE OR REPLACE FUNCTION run_provenance_of(m messages) RETURNS jsonb LANGUAGE sql STABLE AS $$
   select run_provenance_of_core(m)
-    || (case when m.meta ? 'consultation' or m.meta ? 'origins' then jsonb_build_object('origins', run_origins_union(
+    || (case when m.meta ? 'consultation' or m.meta ? 'noticeOrigins' then jsonb_build_object('origins', run_origins_union(
         case when not (m.meta ? 'consultation') then null
           when jsonb_typeof(m.meta -> 'consultation' -> 'origins') = 'array'
             and jsonb_array_length(m.meta -> 'consultation' -> 'origins') > 0 then m.meta -> 'consultation' -> 'origins'
           else '[{"unknown": true}]'::jsonb end,
-        case when jsonb_typeof(m.meta -> 'origins') = 'array' then m.meta -> 'origins' end))
+        case when jsonb_typeof(m.meta -> 'noticeOrigins') = 'array' then m.meta -> 'noticeOrigins' end))
       else '{}'::jsonb end)
 $$;--> statement-breakpoint
 -- What a run carries into the one that goes on from it, or reads what it produced: phase 2's, and its sources.
@@ -102,6 +104,6 @@ $$;--> statement-breakpoint
 -- deploy-safe: renamed and replaced in the same migration; only the database's own redaction calls it, by name
 ALTER FUNCTION held_meta_rule(text) RENAME TO held_meta_rule_core;--> statement-breakpoint
 CREATE OR REPLACE FUNCTION held_meta_rule(p text) RETURNS text LANGUAGE sql IMMUTABLE AS $$
-  select coalesce('{"consultation.origins[].channelId":"uuid","consultation.origins[].messageId":"uuid","consultation.origins[].unknown":"bool","origins[].channelId":"uuid","origins[].messageId":"uuid","origins[].unknown":"bool"}'::jsonb ->> p,
+  select coalesce('{"consultation.origins[].channelId":"uuid","consultation.origins[].messageId":"uuid","consultation.origins[].unknown":"bool","noticeOrigins[].channelId":"uuid","noticeOrigins[].messageId":"uuid","noticeOrigins[].unknown":"bool"}'::jsonb ->> p,
     held_meta_rule_core(p))
 $$;

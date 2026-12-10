@@ -7,7 +7,12 @@ import { ago } from "../context";
 import { publishChannelEvent } from "../events";
 import { computerPreparing } from "../machine-provisioning";
 import { missionOfRun } from "../mission-context";
-import { computerWriteReaders, computerWriteRefusal } from "../personal-agents/computer";
+import {
+  COMPUTER_HELD_REFUSAL,
+  computerWriteReaders,
+  computerWriteRefusal,
+  markComputerRead,
+} from "../personal-agents/computer";
 import { isRightHand } from "../right-hand";
 import { machineScope, NO_HOME_MESSAGE, toolMachineId } from "../right-hand-seats";
 import { replyThreadOf } from "../runs";
@@ -267,6 +272,10 @@ export function createGitToolSource(deps: GitToolDeps): ToolSource {
               isError: true,
             };
           }
+          // What it tells comes from the computer (its checkouts' branches, heads, errors): a personal agent's run is held to
+          // its owner before it reads them (ADR 0283 R1, seventeenth round); none told, nothing marked (R5).
+          if (waited.checkouts.length > 0 && !(await markComputerRead(c)))
+            return { content: COMPUTER_HELD_REFUSAL, isError: true };
           return { content: checkoutsWaitedText(waited, deps.sandbox.now?.() ?? new Date()) };
         } catch (error) {
           return failed(error);

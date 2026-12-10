@@ -363,8 +363,8 @@ export interface ReadSources {
 /** Whether `place` is plainly run `facts`'s own conversation, by what the doors know without a statement. */
 export function ownPlace(facts: ReaderFacts | undefined, place: ReadPlace): boolean {
   if (!facts || facts.agentsDm !== false || !facts.threadRootId) return false;
-  if (place.channelId !== facts.channelId) return false;
-  return !place.threadRootId || place.threadRootId === facts.threadRootId;
+  // Any thread of its own channel: the same readers (seventeenth round, R4). An agents' DM never gets here.
+  return place.channelId === facts.channelId;
 }
 
 /** The facts the doors remember of run `runId`, for `ownPlace` (none read). */

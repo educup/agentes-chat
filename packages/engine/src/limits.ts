@@ -8,7 +8,7 @@ import {
   gte,
   isNotNull,
   isNull,
-  rowsOf,
+  type SQL,
   schema,
   sql,
 } from "@agenteschat/db";
@@ -196,9 +196,15 @@ const LAST_DAY = sql`now() - interval '24 hours'`;
 export async function storageUsage(
   db: Executor,
   orgId: string,
+  /** For a total shown to someone (`storedBytesQueries`); undefined: the exact total the limits enforce. */
+  viewer?: string | null,
 ): Promise<{ usedBytes: number; uploadBytes24h: number }> {
+  const shown =
+    viewer === undefined
+      ? undefined
+      : (fileId: SQL) => sql`not ${fileHeldFromSql(fileId, viewer === null ? null : [viewer])}`;
   const [stored, [files], [skills], [pictures]] = await Promise.all([
-    storedBytes(db, orgId),
+    storedBytes(db, orgId, viewer),
     db
       .select({ day: sql<string>`coalesce(sum(${artifactVersions.size}), 0)` })
       .from(artifactVersions)
@@ -207,6 +213,7 @@ export async function storageUsage(
           eq(artifactVersions.orgId, orgId),
           isNull(artifactVersions.storageConfigId),
           gt(artifactVersions.createdAt, LAST_DAY),
+          shown?.(sql.raw(`"artifact_versions"."artifact_id"`)),
         ),
       ),
     db
@@ -224,7 +231,14 @@ export async function storageUsage(
     db
       .select({ day: sql<string>`coalesce(sum(${liveAssets.size}), 0)` })
       .from(liveAssets)
-      .where(and(eq(liveAssets.orgId, orgId), isNull(liveAssets.storageConfigId), gt(liveAssets.createdAt, LAST_DAY))),
+      .where(
+        and(
+          eq(liveAssets.orgId, orgId),
+          isNull(liveAssets.storageConfigId),
+          gt(liveAssets.createdAt, LAST_DAY),
+          shown?.(sql.raw(`"live_assets"."artifact_id"`)),
+        ),
+      ),
   ]);
   const day = Number(files?.day ?? 0) + Number(skills?.day ?? 0) + Number(pictures?.day ?? 0);
   return { usedBytes: stored.platformBytes, uploadBytes24h: day };
@@ -244,10 +258,12 @@ export async function assertStorageRoom(db: Executor, orgId: string, incoming: n
   if (storageBytes === null && perDay === null) return;
   const { usedBytes, uploadBytes24h } = await storageUsage(db, orgId);
   if (storageBytes !== null && usedBytes + incoming > storageBytes) {
+    // The exact total decides; the refusal names only the limit (ADR 0283 §13, seventeenth round): the bytes of files
+    // someone may not see are no one's to read from it.
     throw new ConflictError(
-      `The workspace's file storage is full (${formatBytes(usedBytes)} of ${formatBytes(storageBytes)}): nothing was saved. Tell the person who asked: an admin can free space or raise the limit.`,
+      `The workspace's file storage is full (its limit is ${formatBytes(storageBytes)}): nothing was saved. Tell the person who asked: an admin can free space or raise the limit.`,
       "storage.full",
-      { usedBytes, limitBytes: storageBytes },
+      { limitBytes: storageBytes },
     );
   }
   if (perDay !== null && uploadBytes24h + incoming > perDay) {
@@ -402,7 +418,8 @@ export async function connectorBudgetLeft(
 /** What the operator reads of a workspace's use against its limits (`GET /orgs/{orgId}`). */
 export async function orgMeters(db: Database, orgId: string) {
   const [usage, ownStorage, platformUsdThisMonth, connectorUsdThisMonth] = await Promise.all([
-    storageUsage(db, orgId),
+    // An operator is in no audience: held files' bytes are left out of what it reads.
+    storageUsage(db, orgId, null),
     usesOwnBucket(db, orgId),
     platformSpendThisMonth(db, orgId),
     connectorSpendThisMonth(db, orgId),
@@ -414,33 +431,6 @@ export async function orgMeters(db: Database, orgId: string) {
     platformUsdThisMonth,
     connectorUsdThisMonth,
   };
-}
-
-/**
- * What files `viewer` may not see take of this server's storage, stored and uploaded in the last day (ADR 0283 §13,
- * sixteenth round, M4): those a reached personal run wrote into whose audience leaves them out. The limits enforce the
- * exact totals (`storageUsage`); a member reads them without these, so a held write's size tells them nothing.
- */
-async function heldBytesHiddenFrom(db: Executor, orgId: string, viewer: string) {
-  const held = fileHeldFromSql(sql.raw("hb_a.id"), [viewer]);
-  const [row] = rowsOf<{ stored: string; day: string }>(
-    await db.execute(sql`select
-        coalesce((select sum(v.size) from artifact_versions v join artifacts hb_a on hb_a.id = v.artifact_id
-          where v.org_id = ${orgId}::uuid and hb_a.org_id = ${orgId}::uuid and hb_a.deleted_at is null
-            and v.storage_config_id is null and ${held}), 0)
-        + coalesce((select sum(la.size) from live_assets la join artifacts hb_a on hb_a.id = la.artifact_id
-          where la.org_id = ${orgId}::uuid and hb_a.org_id = ${orgId}::uuid and hb_a.deleted_at is null
-            and la.storage_config_id is null and ${held}), 0)
-        + coalesce((select sum(ld.state_bytes) from live_docs ld join artifacts hb_a on hb_a.id = ld.artifact_id
-          where ld.org_id = ${orgId}::uuid and hb_a.org_id = ${orgId}::uuid and hb_a.deleted_at is null
-            and ${held}), 0) as stored,
-        coalesce((select sum(v.size) from artifact_versions v join artifacts hb_a on hb_a.id = v.artifact_id
-          where v.org_id = ${orgId}::uuid and v.storage_config_id is null and v.created_at > ${LAST_DAY} and ${held}), 0)
-        + coalesce((select sum(la.size) from live_assets la join artifacts hb_a on hb_a.id = la.artifact_id
-          where la.org_id = ${orgId}::uuid and la.storage_config_id is null and la.created_at > ${LAST_DAY}
-            and ${held}), 0) as day`),
-  );
-  return { stored: Number(row?.stored ?? 0), day: Number(row?.day ?? 0) };
 }
 
 /** The payer's name while they are in the workspace, as the members list shows them; else null. */
@@ -460,13 +450,13 @@ async function memberName(db: Executor, orgId: string, userId: string) {
  */
 export async function orgLimitsView(db: Database, actorId: string, orgId: string) {
   const membership = await requirePermission(db, actorId, orgId, "read");
-  const [limits, members, usage, ownStorage, connectorUsd, hidden] = await Promise.all([
+  // Shown to them: the rows of files they may not see left out of each total, in the same aggregate (seventeenth round).
+  const [limits, members, usage, ownStorage, connectorUsd] = await Promise.all([
     getOrgLimits(db, orgId),
     memberCount(db, orgId),
-    storageUsage(db, orgId),
+    storageUsage(db, orgId, actorId),
     usesOwnBucket(db, orgId),
     connectorSpendThisMonth(db, orgId),
-    heldBytesHiddenFrom(db, orgId, actorId),
   ]);
   const payerId = limits.payerUserId;
   const you = payerId === actorId;
@@ -485,11 +475,8 @@ export async function orgLimitsView(db: Database, actorId: string, orgId: string
       canAddSeats: limits.members !== null && limits.membersMax !== null && limits.members < limits.membersMax,
       payer,
     },
-    storage: { usedBytes: Math.max(0, usage.usedBytes - hidden.stored), limitBytes: limits.storageBytes, ownStorage },
-    uploads: {
-      usedBytes24h: Math.max(0, usage.uploadBytes24h - hidden.day),
-      limitBytesPerDay: limits.uploadBytesPerDay,
-    },
+    storage: { usedBytes: usage.usedBytes, limitBytes: limits.storageBytes, ownStorage },
+    uploads: { usedBytes24h: usage.uploadBytes24h, limitBytesPerDay: limits.uploadBytesPerDay },
     connectors: { usedUsd: connectorUsd, limitUsd: limits.connectorUsdPerMonth },
   };
 }

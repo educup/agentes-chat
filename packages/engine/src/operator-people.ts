@@ -166,7 +166,6 @@ const REFUSES = [
   "not_task_reader",
   "not_file_reader",
   "not_shared",
-  "held_audience",
   "unknown",
 ] as const;
 /** Why a person reaches something, then why they don't. */
@@ -324,11 +323,14 @@ const fileAccess: Explain = async (db, orgId, userId, fileId, member) => {
       readsChannel: sql<boolean>`${channelReaderSql(where, user)}`,
       sees: sql<boolean>`${fileSeenSql(user)}`,
       // A reached personal run wrote into it and its audience leaves them out (ADR 0283 §13, fifteenth round).
-      held: sql<boolean>`${fileHeldFromSql(artifactCol("id"), { user })}`,
+      held: sql<boolean>`${fileHeldFromSql(artifactCol("id"), null)}`,
     })
     .from(artifacts)
     .where(and(eq(artifacts.orgId, orgId), eq(artifacts.id, fileId)));
   if (!f) return null;
+  // A file a reached personal run wrote into (ADR 0283 §13, seventeenth round): an operator, in no audience, learns
+  // nothing of it, not even that it exists; it reads as not found.
+  if (f.held) return null;
   const listed = f.share === "people";
   // An administrator reads every channel's files, never a direct conversation's, every file shared by a list, and
   // every file of the Drive itself, which lives with its maker (ADR 0157, amendment 2026-11-17).
@@ -336,29 +338,27 @@ const fileAccess: Explain = async (db, orgId, userId, fileId, member) => {
   const maker = !f.channelId && f.createdByType === "person" && f.createdById === userId;
   const rule: Rule = f.deletedAt
     ? "gone"
-    : f.held
-      ? "held_audience"
-      : !f.channelId && f.share === "everyone"
-        ? "workspace"
-        : f.share === "everyone"
-          ? "shared_everyone"
-          : listed && f.shareUserIds.includes(userId)
-            ? "shared_person"
-            : maker
-              ? "owner"
-              : f.inChannel
-                ? "channel_member"
-                : f.publicChannel
-                  ? "public_channel"
-                  : f.channelKind === "task" && f.readsChannel
-                    ? "task_reader"
-                    : f.channelKind === "file" && f.readsChannel
-                      ? "file_reader"
-                      : admin
-                        ? "administrator"
-                        : listed && f.shareRoleIds.some((id) => member?.roleIds.includes(id))
-                          ? "shared_role"
-                          : "not_shared";
+    : !f.channelId && f.share === "everyone"
+      ? "workspace"
+      : f.share === "everyone"
+        ? "shared_everyone"
+        : listed && f.shareUserIds.includes(userId)
+          ? "shared_person"
+          : maker
+            ? "owner"
+            : f.inChannel
+              ? "channel_member"
+              : f.publicChannel
+                ? "public_channel"
+                : f.channelKind === "task" && f.readsChannel
+                  ? "task_reader"
+                  : f.channelKind === "file" && f.readsChannel
+                    ? "file_reader"
+                    : admin
+                      ? "administrator"
+                      : listed && f.shareRoleIds.some((id) => member?.roleIds.includes(id))
+                        ? "shared_role"
+                        : "not_shared";
   return answered(!f.deletedAt && f.sees, rule);
 };
 

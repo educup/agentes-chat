@@ -94,6 +94,11 @@ export interface ToolOutput {
   images?: ToolImage[];
   /** Structured result kept in the run steps, not sent to the model. */
   data?: Record<string, unknown>;
+  /**
+   * Answered here, before or instead of a connected app (a check, a refusal, a read rolled back): nothing of the app's in
+   * it, so the gateway marks nothing for it (ADR 0283 R5, seventeenth round).
+   */
+  local?: boolean;
   /** What the vendor bills this server for the call (X), in nano-US$: the gateway adds it to the connector's day. */
   costNanoUsd?: number;
   /** Ground truth this call produced (tests passed, PR merged…), recorded by the gateway. */

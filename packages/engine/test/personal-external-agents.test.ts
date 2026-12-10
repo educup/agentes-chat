@@ -2004,7 +2004,7 @@ describe("absorbed sources ride on phase 2's provenance (ADR 0283 §13, round 5)
       .where(
         sql`${schema.messages.meta} -> 'notice' ->> 'kind' = 'consult_reply' and ${schema.messages.meta} -> 'notice' -> 'refs' ->> 'late' = '1'`,
       );
-    expect(((notice?.meta.origins ?? []) as ConsultationOrigin[]).map((o) => o.channelId)).toContain(financeId);
+    expect(((notice?.meta.noticeOrigins ?? []) as ConsultationOrigin[]).map((o) => o.channelId)).toContain(financeId);
     // The run that reads it (the one the first notice started, which it joined and which has read it by now) keeps
     // the asker's sources: before the late answer none of the asker's other runs had them.
     const next = (await runsOf(f.agent.id)).find((r) => r.id !== asker);
@@ -2071,7 +2071,9 @@ describe("absorbed sources ride on phase 2's provenance (ADR 0283 §13, round 5)
       .from(schema.messages)
       .where(sql`${schema.messages.meta} -> 'notice' ->> 'kind' = 'consult_reply'`);
     expect(
-      notices.some((n) => ((n.meta.origins ?? []) as ConsultationOrigin[]).some((o) => o.channelId === financeId)),
+      notices.some((n) =>
+        ((n.meta.noticeOrigins ?? []) as ConsultationOrigin[]).some((o) => o.channelId === financeId),
+      ),
     ).toBe(true);
   });
 
@@ -2519,7 +2521,7 @@ describe("sources on phase 2's held-text store (ADR 0283 §13, phase 2 round 6)"
       channelId: f.general.id,
       author: { type: "agent", agentId: f.agent.id, runId: null, hop: 1, stretchId: null },
       body: "the sheet says 42",
-      meta: { origins: [{ channelId: financeId, messageId: null }] },
+      meta: { noticeOrigins: [{ channelId: financeId, messageId: null }] },
     });
     const reader = await runIn(f.general.id, "@dev what did it say?");
     expect((await admitHeldMessages(f.db, f.org.id, reader.id, [notice.id])).has(notice.id)).toBe(true);

@@ -1619,14 +1619,17 @@ export async function handOffsFrom(
   const admitted = decision.admitted;
   // What it returns it takes in; the run is marked by each consultation (`run_reach`'s one rule, sixteenth round: where
   // it was asked from, and an answer only when its run kept an audience or reached something).
+  // Seventeenth round (R5): a question by its asking run (this agent's own, from here), an answer only when its words
+  // are rendered (answered, admitted, not yet reported), by its consultation.
   if (!options.peek && rows.length > 0) {
-    await decision.takeIn(admitted, { mark: false });
-    await markRead(
-      db,
-      run.orgId,
-      run.id ?? null,
-      rows.map((r) => ({ id: r.id, refs: [r.id] })),
+    const answered = rows.filter(
+      (r) => r.status === "answered" && r.answer !== null && admitted.has(`a:${r.id}`) && !r.reported_at,
     );
+    await decision.takeIn([...rows.map((r) => `q:${r.id}`), ...answered.map((r) => `a:${r.id}`)], { mark: false });
+    await markRead(db, run.orgId, run.id ?? null, [
+      ...rows.map((r) => ({ id: `q:${r.id}`, refs: [r.asker_run_id] })),
+      ...answered.map((r) => ({ id: `a:${r.id}`, refs: [r.id] })),
+    ]);
   }
   return rows.map((r) => ({
     id: r.id,
@@ -4271,31 +4274,34 @@ export async function handedFor(
     heldAsks.map((r) => ({ id: r.id, producerRunId: r.askerRunId })),
   );
   const admittedAsks = askDecision.admitted;
-  // Every question it returns marks the run by its consultation (sixteenth round, R1): a workspace agent's question
-  // asked from a conversation not everyone reads too, not only a held asker's.
-  if (rows.length > 0) {
-    await askDecision.takeIn(admittedAsks, { mark: false });
-    await markRead(
-      db,
-      orgId,
-      readerRunId,
-      rows
-        .filter((r) => !(r.askerHeld === true || r.askerHeld === "t") || admittedAsks.has(r.id))
-        .map((r) => ({ id: r.id, refs: [r.id] })),
-    );
-  }
   const asked = new Set(
     rows.filter((r) => !(r.askerHeld === true || r.askerHeld === "t") || admittedAsks.has(r.id)).map((r) => r.id),
   );
-  return rows.map((r) => {
+  const shown = rows.map((r) => {
     const { words, relayed, ...state } = r.work?.status ? handedWorkState(r.work, r.report) : noteState(r);
     const answerHidden = words !== null && (relayed || r.held === true);
+    return { r, words, answerHidden, state, question: !r.askerReadOutside && asked.has(r.id) };
+  });
+  // What it returns marks the run (seventeenth round, R1, R5): a question by where it was asked (its asking run), an
+  // answer by its consultation (where it was asked from, and whether either run reached something); a hidden question
+  // or answer marks nothing.
+  await askDecision.takeIn(
+    shown.filter((x) => x.question).map((x) => x.r.id),
+    { mark: false },
+  );
+  await markRead(db, orgId, readerRunId, [
+    ...shown.filter((x) => x.question).map((x) => ({ id: `q:${x.r.id}`, refs: [x.r.askerRunId] })),
+    ...shown
+      .filter((x) => x.words && !x.answerHidden && x.r.targetRunId)
+      .map((x) => ({ id: `a:${x.r.id}`, refs: [x.r.id] })),
+  ]);
+  return shown.map(({ r, words, answerHidden, state, question }) => {
     return {
       kind: r.kind,
       ...state,
       answer: words && !answerHidden ? answerForPeople(words) : null,
       answerHidden,
-      question: r.askerReadOutside || !asked.has(r.id) ? null : r.question,
+      question: question ? r.question : null,
       askerHandle: r.askerHandle,
       createdAt: r.createdAt,
       ...(r.headsUp ? { headsUp: true as const } : {}),

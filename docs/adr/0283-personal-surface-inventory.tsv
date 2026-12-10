@@ -1873,7 +1873,7 @@ route	GET /api/app/organizations/{orgId}/skills	personal-safe	test:personal-skil
 route	GET /api/app/organizations/{orgId}/skills/{skillId}	personal-safe	test:personal-skills	The tested output boundary applies the owner and other-viewer privacy rules.
 route	GET /api/app/organizations/{orgId}/skills/{skillId}/download	personal-safe	guard:skillFor	skillFor is called on this path.
 route	GET /api/app/organizations/{orgId}/skills/{skillId}/files/{path}	personal-safe	guard:skillFor	skillFor, skillOwnerSql and ownership-filtered skill lists, metadata and history
-route	GET /api/app/organizations/{orgId}/storage	not-personal-reachable	source:9fc81dbe92ef	storage serves its own account, integration or system resource under its route permissions
+route	GET /api/app/organizations/{orgId}/storage	not-personal-reachable	source:6903ab83241f	storage serves its own account, integration or system resource under its route permissions
 route	GET /api/app/organizations/{orgId}/storage/migration	not-personal-reachable	source:f376c0d032de	storage serves its own account, integration or system resource under its route permissions
 route	GET /api/app/organizations/{orgId}/task-manager	personal-safe	test:active-work,hidden-task-counts,protected-pause-percent,shared-wait-reset	The tested projection preserves the wait state and omits resets from a protected plan.
 route	GET /api/app/organizations/{orgId}/task-manager/{runId}/steps	personal-safe	test:active-work	The tested output boundary applies the owner and other-viewer privacy rules.
@@ -2570,7 +2570,7 @@ route	PUT /api/app/organizations/{orgId}/roles/order	personal-safe	guard:getMemb
 route	PUT /api/app/organizations/{orgId}/sandbox-settings	personal-safe	guard:getMembership	getMembership is called on this path.
 route	PUT /api/app/organizations/{orgId}/skill-settings	personal-safe	guard:getMembership	getMembership is called on this path.
 route	PUT /api/app/organizations/{orgId}/skills/{skillId}/text	personal-safe	guard:skillFor	skillFor, skillOwnerSql and ownership-filtered skill lists, metadata and history
-route	PUT /api/app/organizations/{orgId}/storage	not-personal-reachable	source:c977df9a5c22	storage serves its own account, integration or system resource under its route permissions
+route	PUT /api/app/organizations/{orgId}/storage	not-personal-reachable	source:14b12ca9f8ab	storage serves its own account, integration or system resource under its route permissions
 route	PUT /api/app/organizations/{orgId}/team-week	personal-safe	guard:maySql	maySql is called on this path.
 route	PUT /api/app/organizations/{orgId}/threads/{threadId}/follow	personal-safe	guard:requireChannelAccess	requireChannelAccess is called on this path.
 route	PUT /api/app/organizations/{orgId}/usage/limits	personal-safe	guard:getMembership	getMembership is called on this path.

@@ -39,7 +39,7 @@ export const originReadableSql = (agentId: SQL, origin: { orgId: SQL; channelId:
 /**
  * A message the agent reads only while every conversation it may carry words from allows it (ADR 0283 §13): each copy
  * another agent made for it (`meta.consultation`, a question, a note or a mention's note) carries all its sources
- * (`meta.consultation.origins`), and an answer delivered as a notice carries its answering run's (`meta.origins`); it
+ * (`meta.consultation.origins`), and an answer delivered as a notice carries its answering run's (`meta.noticeOrigins`); it
  * is readable only while `originReadableSql` holds for every one. One marked as a consultation without sources is
  * never read (fail closed). Any other message: true.
  */
@@ -54,6 +54,6 @@ export const consultationMessageReadableSql = (agentId: SQL, message: { orgId: S
       jsonb_typeof(${message.meta} -> 'consultation' -> 'origins') = 'array'
       and jsonb_array_length(${message.meta} -> 'consultation' -> 'origins') > 0
       and ${allReadable(sql`${message.meta} -> 'consultation' -> 'origins'`)}))
-    and (not (${message.meta} ? 'origins') or (jsonb_typeof(${message.meta} -> 'origins') = 'array'
-      and ${allReadable(sql`${message.meta} -> 'origins'`)})))`;
+    and (not (${message.meta} ? 'noticeOrigins') or (jsonb_typeof(${message.meta} -> 'noticeOrigins') = 'array'
+      and ${allReadable(sql`${message.meta} -> 'noticeOrigins'`)})))`;
 };

@@ -315,6 +315,10 @@ function fakeGitHub(
       owner?: { id: number; type: "User" | "Organization" };
       keys?: unknown[] | "hidden";
     };
+    /** The apps Ana installed (asked with her own account) and the repositories each reaches; absent: none. */
+    installations?: { id: number; app_id: number; repos: string[] }[] | "down";
+    /** Runs while GitHub is asked for Ana's installations (the proof the proxy waits on). */
+    whileAsked?: () => Promise<void>;
   } = {},
 ) {
   const calls: { url: string; method: string; auth: string | null; body: number; text?: string }[] = [];
@@ -354,6 +358,15 @@ function fakeGitHub(
       if (!branches[ref] || options.keep?.includes(ref)) return Response.json({ message: "no" }, { status: 422 });
       delete branches[ref];
       return new Response(null, { status: 204 });
+    }
+    if (url.startsWith(`${apiUrl}/user/installations`)) {
+      await options.whileAsked?.();
+      const all = options.installations ?? [];
+      if (all === "down") return new Response("no", { status: 502 });
+      const one = /\/user\/installations\/(\d+)\/repositories/.exec(url);
+      if (!one) return Response.json({ installations: all.map(({ id, app_id }) => ({ id, app_id })) });
+      const i = all.find((x) => x.id === Number(one[1]));
+      return Response.json({ repositories: (i?.repos ?? []).map((full_name) => ({ full_name })) });
     }
     if (url.includes("/info/refs")) {
       return new Response("001e# service=git-upload-pack\n0000", {
@@ -407,7 +420,14 @@ async function world(scopes: string[] = ["github:git.read", "github:git.write"],
   const m = await pairMachine({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, { name: "Mac" });
   await setAgentComputerTarget({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.agent.id, m.machineId);
   const [row] = await f.db.select().from(schema.machines).where(eq(schema.machines.id, m.machineId));
-  const deps: GitProxyDeps = { db: f.db, secret: SECRET, connectors, upstream: github };
+  // Ana's own connected GitHub account answers with her token (ADR 0283, seventeenth round).
+  const deps: GitProxyDeps = {
+    db: f.db,
+    secret: SECRET,
+    connectors,
+    upstream: github,
+    ownerToken: async () => "gho_ana",
+  };
   const token = issueGitToken(SECRET, {
     orgId: f.org.id,
     agentId: f.agent.id,
@@ -688,6 +708,28 @@ describe("git proxy", () => {
       .returning();
     if (!other) throw new Error("no run");
     expect((await p.push(f.agent.id, p.w.authFor(other.id))).status).toBe(403);
+    expect(p.sent()).toBe(0);
+  });
+
+  test("an app the owner installed that reaches the repository refuses a reached run's push; unknown, refused too", async () => {
+    const own = { private: true, collaborators: [{ id: 101, login: "ana-gh" }] };
+    const p = await personalPush(own);
+    p.w.github.options.installations = [{ id: 9, app_id: 4242, repos: ["acme/app"] }];
+    expect((await p.push(f.agent.id)).status).toBe(403);
+    p.w.github.options.installations = "down";
+    expect((await p.push(f.agent.id)).status).toBe(403);
+    expect(p.sent()).toBe(0);
+    // An app of hers that doesn't reach it changes nothing.
+    p.w.github.options.installations = [{ id: 9, app_id: 4242, repos: ["acme/other"] }];
+    expect((await p.push(f.agent.id)).status).toBe(200);
+  });
+
+  test("the runs are read again once the host's proof is in: one that ended meanwhile pushes nothing", async () => {
+    const p = await personalPush({ private: true, collaborators: [{ id: 101, login: "ana-gh" }] });
+    p.w.github.options.whileAsked = async () => {
+      await f.db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.id, p.run.id));
+    };
+    expect((await p.push(f.agent.id)).status).toBe(403);
     expect(p.sent()).toBe(0);
   });
 

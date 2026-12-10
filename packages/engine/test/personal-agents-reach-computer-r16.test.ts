@@ -207,23 +207,29 @@ describe("sixteenth round: a personal agent's turn and its host (H1, M6)", () =>
         tokenHash: crypto.randomUUID(),
         expiresAt: new Date(Date.now() + 3_600_000),
       });
-    // When the run is stopped, the computer must still be the owner's alone.
-    const seen: boolean[] = [];
-    const pubsub = {
+    // Seventeenth round (R6): stopping its runs and writing the change are one transaction. A run that can't be stopped
+    // fails the change, which isn't written.
+    const failing = {
       ...fx().pubsub,
-      publish: async (topic: string, event: unknown) => {
-        const [m] = await fx().db.select().from(schema.machines).where(eq(schema.machines.id, mine.id));
-        const [r] = await fx().db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, ctx.runId));
-        if (r?.status !== "running" && seen.length === 0) seen.push(m?.belongsToWorkspace === true);
-        return fx().pubsub.publish(topic as never, event as never);
+      publish: () => {
+        throw new Error("the stop can't be told");
       },
     };
-    await updateComputerDevice({ db: fx().db, pubsub: pubsub as never }, fx().owner.id, fx().org.id, mine.id, {
+    await expect(
+      updateComputerDevice({ db: fx().db, pubsub: failing as never }, fx().owner.id, fx().org.id, mine.id, {
+        belongsToWorkspace: true,
+      }),
+    ).rejects.toThrow();
+    const [still] = await fx().db.select().from(schema.machines).where(eq(schema.machines.id, mine.id));
+    expect(still?.belongsToWorkspace).toBe(false);
+    // Told, it stops the run and writes the change.
+    await updateComputerDevice({ db: fx().db, pubsub: fx().pubsub }, fx().owner.id, fx().org.id, mine.id, {
       belongsToWorkspace: true,
     });
     const [run] = await fx().db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, ctx.runId));
     expect(run?.status).not.toBe("running");
-    expect(seen).toEqual([false]);
+    const [shared] = await fx().db.select().from(schema.machines).where(eq(schema.machines.id, mine.id));
+    expect(shared?.belongsToWorkspace).toBe(true);
   });
 
   test("a computer that moves to another workspace takes its personal-workspace record with it", async () => {

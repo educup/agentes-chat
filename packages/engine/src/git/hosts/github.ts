@@ -174,6 +174,38 @@ export const githubHost: GitHost = {
     }
     return null;
   },
+  // The owner's installations (`/user/installations`) and, for each, whether it reaches the repository: by app id.
+  async installations(at, ownerToken, path) {
+    const headers = githubHeaders(ownerToken);
+    const list = async <T>(url: string, key: string): Promise<T[] | null> => {
+      const out: T[] = [];
+      for (let page = 1; page <= READER_PAGES; page++) {
+        const res = await at
+          .fetch(`${url}${url.includes("?") ? "&" : "?"}per_page=100&page=${page}`, { headers })
+          .catch(() => null);
+        const body = res?.ok ? ((await jsonOf(res)) as Record<string, unknown> | null) : null;
+        const items = body?.[key];
+        if (!Array.isArray(items)) return null;
+        out.push(...(items as T[]));
+        if (items.length < 100) return out;
+      }
+      return null;
+    };
+    const installed = await list<{ id?: unknown; app_id?: unknown }>(`${at.api}/user/installations`, "installations");
+    if (!installed) return null;
+    const reaching: string[] = [];
+    for (const i of installed) {
+      if (typeof i.id !== "number" || typeof i.app_id !== "number") return null;
+      const repos = await list<{ full_name?: unknown }>(
+        `${at.api}/user/installations/${i.id}/repositories`,
+        "repositories",
+      );
+      if (!repos) return null;
+      if (repos.some((r) => typeof r.full_name === "string" && r.full_name.toLowerCase() === path.toLowerCase()))
+        reaching.push(String(i.app_id));
+    }
+    return reaching;
+  },
   async deleteBranch(at, token, path, branch) {
     const res = await at
       .fetch(`${at.api}/repos/${path}/git/refs/heads/${branchPath(branch)}`, {

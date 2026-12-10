@@ -39,7 +39,7 @@ import {
 import { recordAudit } from "../audit";
 import { NotFoundError, ValidationError } from "../errors";
 import { assertStorageRoom } from "../limits";
-import { heldFileAudiences } from "../personal-agents/admit";
+import { admitLiveHead, fileHeldFromPerson, heldFileAudiences } from "../personal-agents/admit";
 import { heldReached } from "../personal-agents/reach";
 import { changeActorOf, originFor, personHides } from "./access";
 import { DocPresence, type PresencePeer } from "./awareness";
@@ -1302,13 +1302,13 @@ export function createLiveDocs(deps: LiveDeps): LiveDocs {
    * (deletions still land, so the file can come back under its limits).
    */
   async function editPastLimit<T>(
-    h: Hosted,
     origin: LiveOrigin,
     fn: (doc: Y.Doc, step: () => Promise<void>) => T | Promise<T>,
+    state: Uint8Array,
   ) {
     const copy = new Y.Doc();
     try {
-      Y.applyUpdate(copy, Y.encodeStateAsUpdate(h.doc));
+      Y.applyUpdate(copy, state);
       const before = Y.encodeStateVector(copy);
       const result = await copy.transact(() => fn(copy, async () => {}), origin);
       const update = Y.encodeStateAsUpdate(copy, before);
@@ -1328,6 +1328,18 @@ export function createLiveDocs(deps: LiveDeps): LiveDocs {
     opts: LiveEditOptions,
   ): Promise<{ result: T; seq: number }> {
     await catchUp(h);
+    alive(h);
+    // The document the work gets, as read now, admitted for who edits before it is handed over (ADR 0283 §13,
+    // seventeenth round, H3): a change stored after the caller's access check is decided too.
+    const readSeq = h.seq;
+    const readState = Y.encodeStateAsUpdate(h.doc);
+    const ok =
+      origin.kind === "agent" && origin.runId
+        ? await admitLiveHead(db, h.orgId, origin.runId, h.fileId, readSeq)
+        : origin.userId
+          ? !(await fileHeldFromPerson(db, origin.userId, h.fileId))
+          : true;
+    if (!ok) throw new NotFoundError("Artifact not found", "artifact.not_found");
     alive(h);
     const actor = changeActorOf(origin);
     const agent =
@@ -1371,11 +1383,11 @@ export function createLiveDocs(deps: LiveDeps): LiveDocs {
     const stage = new Y.Doc();
     try {
       if (h.over) {
-        const done = await editPastLimit(h, origin, fn);
+        const done = await editPastLimit(origin, fn, readState);
         result = done.result;
         captured.push(done.update);
       } else {
-        Y.applyUpdate(stage, Y.encodeStateAsUpdate(h.doc), STORE);
+        Y.applyUpdate(stage, readState, STORE);
         // Each change the work makes is caught as it lands, so a step stores what came before it (one transaction
         // around the whole work would only end at its first wait).
         stage.on("update", capture);

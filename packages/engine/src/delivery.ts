@@ -36,7 +36,7 @@ export interface DeliverNoticeInput {
   audience?: readonly string[] | null;
   /**
    * The conversations the words it carries may come from (another agent's answer: what its run absorbed, ADR 0283
-   * §13): stored with it (`meta.origins`), kept by every run that reads it, and read by an external agent only while it
+   * §13): stored with it (`meta.noticeOrigins`), kept by every run that reads it, and read by an external agent only while it
    * may read them all.
    */
   origins?: readonly ConsultationOrigin[] | null;
@@ -71,7 +71,7 @@ export async function deliverNotice(
     meta: {
       notice: input.notice,
       ...(input.readOutside ? { readOutside: true } : {}),
-      ...(input.origins?.length ? { origins: mergeOrigins(input.origins) } : {}),
+      ...(input.origins?.length ? { noticeOrigins: mergeOrigins(input.origins) } : {}),
     },
     ...(input.audience ? { audience: input.audience } : {}),
   });
