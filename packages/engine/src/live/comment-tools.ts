@@ -73,8 +73,8 @@ interface PinnedComment {
 async function pinnedComments(
   ctx: ToolContext,
   file: ConversationFile,
-): Promise<PinnedComment[] & { takeIn: (shown: readonly PinnedComment[]) => Promise<void>; total: number }> {
-  const none = () => Object.assign([] as PinnedComment[], { takeIn: async () => {}, total: 0 });
+): Promise<PinnedComment[] & { takeIn: (shown: readonly PinnedComment[]) => Promise<void> }> {
+  const none = () => Object.assign([] as PinnedComment[], { takeIn: async () => {} });
   const rows = await ctx.db
     .select({
       id: messages.id,
@@ -107,16 +107,12 @@ async function pinnedComments(
   const fits = decision.admitted;
   const words = new Map((await fillAdmitted(ctx.db, ctx.orgId, fits, rows)).map((r) => [r.id, r.body]));
   const out: PinnedComment[] = [];
-  // A comment this run may not read is neither numbered nor listed (eighteenth round, L3): its place, picture, frame
-  // and words stay out; `total` counts every pin, for the number a new one takes in the apps.
-  let withheld = 0;
+  // A comment this run may not read is neither numbered nor listed (eighteenth and nineteenth rounds): its place,
+  // picture, frame and words stay out, and a pin the run adds is numbered after the ones it reads.
   for (const r of rows) {
     const ref = liveRefOf(r.meta);
     if (!ref || ref.artifactId !== file.id || !ref.selection || !isPinned(ref.selection)) continue;
-    if (!fits.has(r.id)) {
-      withheld++;
-      continue;
-    }
+    if (!fits.has(r.id)) continue;
     out.push({
       n: out.length + 1,
       id: r.id,
@@ -128,7 +124,6 @@ async function pinnedComments(
   }
   // What a tool returns of the file and its comments, the run takes in (absorbed and marked), and only then.
   return Object.assign(out, {
-    total: out.length + withheld,
     takeIn: async (shown: readonly PinnedComment[]) => {
       if (shown.length === 0) return;
       await decision.takeIn(shown.map((c) => c.id));
@@ -359,7 +354,8 @@ function commentTool(deps: CommentToolDeps, file: ConversationFile): ToolDefinit
         }
         // Its label is its pin's number, as the apps write theirs: the next one. Kept as a person's selection is
         // (`cleanSelection`): an area stays inside the file, fractions and the moment rounded.
-        const label = String((await pinnedComments(ctx, file)).total + 1);
+        // Numbered after the comments the run may read (nineteenth round): a withheld pin takes no number.
+        const label = String((await pinnedComments(ctx, file)).length + 1);
         const selection: LiveAskSelection = cleanSelection({
           label,
           ...(element ? { element } : mark ? { mark } : {}),
@@ -425,7 +421,7 @@ function resolveTool(deps: CommentToolDeps, file: ConversationFile): ToolDefinit
         const resolved = input.resolved !== false;
         await resolveComment(
           { db: ctx.db, pubsub: deps.pubsub },
-          { type: "agent", agentId: ctx.agentId },
+          { type: "agent", agentId: ctx.agentId, runId: ctx.runId || null },
           ctx.orgId,
           c.id,
           resolved,
