@@ -113,6 +113,7 @@ import {
 import { missionOfRun, type RunMission, runActsForMission } from "./mission-context";
 import { recordTaskFinished } from "./operator-events";
 import { enqueue } from "./outbox";
+import { computerWriteReaders } from "./personal-agents/computer";
 import { askedInOwnWords } from "./requester";
 import { isRightHandId } from "./right-hand";
 import { machineScope, runSeatId, seatIdOf } from "./right-hand-seats";
@@ -1177,6 +1178,8 @@ export function createSandboxToolSource(
       description:
         "Write a text file in your computer's workspace (creates folders; overwrites). Checks the syntax of JavaScript, TypeScript, JSON, YAML and TOML files. Write a long file in parts with append.",
       scope: SANDBOX_FILES_SCOPE,
+      // A personal agent's run writes only on its owner's private computer (ADR 0283 §13, fourteenth round).
+      heldReaders: computerWriteReaders,
       inputSchema: {
         type: "object",
         properties: {
@@ -1616,6 +1619,8 @@ export function createSandboxToolSource(
       description:
         "Copy a Drive file you can see into your computer's workspace (documents as .md, tables as .csv, diffs as .patch, diagrams as .mmd, pages as .html; uploaded files as they are, under their original name).",
       scope: SANDBOX_SCOPE,
+      // A personal agent's run writes only on its owner's private computer (ADR 0283 §13, fourteenth round).
+      heldReaders: computerWriteReaders,
       needs: { name: "read_artifact", scope: "drive:read" },
       inputSchema: {
         type: "object",

@@ -76,16 +76,16 @@ describe("a held run's tools (ADR 0283 §13)", () => {
       "desktop_screenshot",
       "phone_screenshot",
       "comment_issue",
-      // Thirteenth round: the wiki and a computer's workspace keep no audience.
+      // Thirteenth round: the wiki keeps no audience.
       "create_wiki_page",
       "update_wiki_page",
       "link_to_wiki",
-      "write_file",
-      "upload_file",
-      "import_file",
-      "export_file",
     ])
       expect(boundedPolicyOf({ name }, {})).toBe("refuse-when-bounded");
+    // Fourteenth round: a personal agent's computer is its owner's private source; writing there names its owner
+    // (`heldReaders`), and what goes to the Drive is a gated file after the computer's door.
+    for (const name of ["write_file", "upload_file", "import_file", "export_file"])
+      expect(boundedPolicyOf({ name }, {})).toBe("audience-aware");
     for (const name of ["browser_open", "browser_close", "browser_check", "simulator_start", "simulator_stop"])
       expect(boundedPolicyOf({ name }, {})).toBe("refuse-when-bounded");
     // A definition no gateway listed, or one an untrusted source gave, is no built-in whatever its name.

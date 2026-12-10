@@ -4,12 +4,15 @@ import type { PageLayoutRequest } from "@agenteschat/adapters/page-layout";
 import { eq, schema } from "@agenteschat/db";
 import { readCanvasGroups } from "@agenteschat/live/canvas";
 import {
+  addChannelMember,
   type BrainTurn,
   computerTurnPermissions,
   createAgent,
   createAgentGifPoster,
+  createChannel,
   createClaudeCodeBrain,
   createLiveFileToolSource,
+  createToolGateway,
   insertMessage,
   type LiveDocs,
   type MachineStatus,
@@ -21,16 +24,20 @@ import { type BrainTurnRequest, CodexBrain } from "../src/brains/codex";
 import { clearCaches } from "../src/cache";
 import type { ScreenRenderer } from "../src/live/screen-renderer";
 import { HELD_GIF_SEARCH } from "../src/media";
+import { computerWriteReaders } from "../src/personal-agents/computer";
+import { PersonalAudienceChangedError, personalPostRefusal } from "../src/personal-agents/posting";
 import { absorb } from "../src/personal-agents/provenance";
+import { storedAudience } from "../src/personal-agents/reach";
 import { SANDBOX_SCOPE } from "../src/sandbox-scope";
-import { type Fixture, setup } from "./fixtures";
+import { addMember, type Fixture, setup } from "./fixtures";
 import { liveDocsFor } from "./live-fixtures";
 
 /*
  * ADR 0283 §13, fourteenth round: what a held run (`agent_runs.personal_audience`) sends to a computer or to a
- * third-party provider. Its computer turn is locked to our tools (no native files, no shell), decided before each turn
- * for every computer brain; its canvas markup is laid out on the server, never by the computer's browser; and a GIF
- * search sends the provider only one of the picker's fixed queries, never the model's words.
+ * third-party provider. A personal agent's computer is its owner's private source: its shell and files only there, in
+ * a run held to its owner alone; what a run reads from a computer holds it to its owner; other agents are kept out. Its
+ * canvas markup is laid out on the server, never by the computer's browser; and a GIF search sends the provider only
+ * one of the picker's fixed queries, never the model's words.
  */
 
 let f: Fixture | undefined;
@@ -112,7 +119,7 @@ const invoke = async (ctx: ToolContext, name: string, input: Record<string, unkn
   return r.output as { content: string; isError?: boolean };
 };
 
-describe("a held run's computer turn (finding: native files under the work profile)", () => {
+describe("a personal agent's computer, its owner's private source (finding: native files under the work profile)", () => {
   const statusOf = (id: string): MachineStatus => ({
     id,
     orgId: "org",
@@ -128,27 +135,30 @@ describe("a held run's computer turn (finding: native files under the work profi
     },
   });
 
-  /** The owner's computer, Commands on, and the agent thinking there with `brain`, Run code granted. */
-  async function onComputer(brain: "claude_code" | "codex") {
+  /** A computer `pairedBy` connected, Commands on. */
+  async function computer(pairedBy: string, over: Partial<typeof schema.machines.$inferInsert> = {}) {
     const [machine] = await fx()
       .db.insert(schema.machines)
       .values({
         orgId: fx().org.id,
-        name: "Workstation",
+        name: `Workstation ${crypto.randomUUID().slice(0, 6)}`,
+        pairedByUserId: pairedBy,
         access: { folders: [], tools: { claude: true, codex: true, commands: true } },
+        ...over,
       })
       .returning();
     if (!machine) throw new Error("no machine");
-    await fx()
-      .db.update(schema.agents)
-      .set({ brain, machineId: machine.id })
-      .where(eq(schema.agents.id, fx().agent.id));
+    return machine.id;
+  }
+
+  /** `agentId` thinks on `machineId` with `brain`, Run code granted. */
+  async function thinksOn(agentId: string, machineId: string, brain: "claude_code" | "codex" = "claude_code") {
+    await fx().db.update(schema.agents).set({ brain, machineId }).where(eq(schema.agents.id, agentId));
     await fx()
       .db.insert(schema.agentScopes)
-      .values({ orgId: fx().org.id, agentId: fx().agent.id, scope: SANDBOX_SCOPE })
+      .values({ orgId: fx().org.id, agentId, scope: SANDBOX_SCOPE })
       .onConflictDoNothing();
     clearCaches();
-    return machine.id;
   }
 
   const turnOf = (ctx: ToolContext, machineId: string): BrainTurn => ({
@@ -166,11 +176,8 @@ describe("a held run's computer turn (finding: native files under the work profi
 
   const io = () => ({ signal: new AbortController().signal, executeTool: async () => ({ content: "" }) });
 
-  test("Claude Code: the profile the runner gets is chat once the run is held, decided again on the next turn", async () => {
-    f = await setup();
-    const dm = await personalAgent();
-    const machineId = await onComputer("claude_code");
-    const ctx = await runIn(dm.id);
+  /** The profile Claude Code's turn of `ctx` sends the runner. */
+  async function claudeProfile(ctx: ToolContext, machineId: string) {
     const sent: Record<string, unknown>[] = [];
     const brain = createClaudeCodeBrain({
       hub: {
@@ -181,28 +188,17 @@ describe("a held run's computer turn (finding: native files under the work profi
         },
       } as never,
       pubsub: { publish: async () => {}, subscribe: () => () => {} } as never,
-      agentScope: async () => ({ id: fx().agent.id, handle: "dev" }),
+      agentScope: async () => ({ id: ctx.agentId, handle: "dev" }),
       permissions: computerTurnPermissions(fx().db),
       ownMcp: async () => ({}),
       finalGraceMs: 0,
     });
-    const turn = turnOf(ctx, machineId);
-    for await (const _ of brain.run(turn, io()));
-    // Not held yet (its audience not taken): the agent's own profile, with its files and shell.
-    expect(sent[0]).toMatchObject({ op: "brain.turn", permissions: { mode: "work" } });
-    // It reads its owner's private words mid-run: the next turn (a resume) goes out locked to our tools.
-    await holdFor(ctx);
-    sent.length = 0;
-    for await (const _ of brain.run({ ...turn, session: { ...turn.session, resume: true } } as BrainTurn, io()));
-    expect(sent[0]).toMatchObject({ op: "brain.turn", permissions: { mode: "chat" }, cwd: "" });
-    // The whole audience is the computer's owner, and still: the folder keeps no audience (ADR 0283, fourteenth round).
-    expect(sent[0]?.permissions).toEqual({ mode: "chat" });
-  });
+    for await (const _ of brain.run(turnOf(ctx, machineId), io()));
+    return (sent[0]?.permissions as { mode?: string } | undefined)?.mode;
+  }
 
-  test("Codex: a held run's turn goes out read-only (chat), never with a writable workspace", async () => {
-    f = await setup();
-    const dm = await personalAgent();
-    const machineId = await onComputer("codex");
+  /** The profile Codex's turn of `ctx` sends the runner. */
+  async function codexProfile(ctx: ToolContext, machineId: string) {
     const sent: BrainTurnRequest[] = [];
     const brain = new CodexBrain({
       link: {
@@ -223,13 +219,123 @@ describe("a held run's computer turn (finding: native files under the work profi
       permissions: computerTurnPermissions(fx().db),
       keepAlive: false,
     });
-    const unheld = await runIn(dm.id);
-    for await (const _ of brain.run(turnOf(unheld, machineId), io()));
-    expect(sent[0]?.permissions).toMatchObject({ mode: "work" });
-    const held = await runIn(dm.id, "o meu segredo");
-    await holdFor(held);
-    for await (const _ of brain.run(turnOf(held, machineId), io()));
-    expect(sent[1]?.permissions).toEqual({ mode: "chat" });
+    for await (const _ of brain.run(turnOf(ctx, machineId), io()));
+    return sent[0]?.permissions?.mode;
+  }
+
+  /** Carla, a member, and #finance, which the owner and Carla read. */
+  async function finance() {
+    const carla = await addMember(fx().db, fx().org.id, "member", "carla");
+    const channel = await createChannel(fx().db, fx().owner.id, fx().org.id, {
+      name: "finance",
+      visibility: "private",
+    });
+    await addChannelMember(fx().db, fx().owner.id, fx().org.id, channel.id, { userId: carla.id });
+    return { carla, channel };
+  }
+
+  /** A trusted computer source reading a file (the runner's answer). */
+  const sandbox: ToolSource = {
+    name: "sandbox",
+    tools: async () => [
+      {
+        name: "read_file",
+        description: "Read a file from your computer's workspace.",
+        scope: "",
+        inputSchema: { type: "object", properties: { path: { type: "string" } }, additionalProperties: false },
+        execute: async () => ({ content: "saldo: 4.210 (owner-private)" }),
+      },
+    ],
+  };
+  const readFile = async (ctx: ToolContext) => {
+    const r = await createToolGateway({ sources: [sandbox] }).invoke(ctx, {
+      toolUseId: `tu_${crypto.randomUUID()}`,
+      name: "read_file",
+      input: { path: "notes.md" },
+    });
+    if (r.type !== "result") throw new Error(`expected a result, got ${r.type}`);
+    return r.output as { content: string; isError?: boolean; data?: { code?: string } };
+  };
+
+  test("on its owner's private computer, a run held to its owner alone gets its own profile, Claude Code's and Codex's; a wider or unknown audience, chat", async () => {
+    f = await setup();
+    const dm = await personalAgent();
+    const machineId = await computer(fx().owner.id);
+    await thinksOn(fx().agent.id, machineId);
+    const mine = await runIn(dm.id);
+    await holdFor(mine);
+    expect(await claudeProfile(mine, machineId)).toBe("work");
+    // Unknown audience (not taken yet): locked, closed.
+    expect(await claudeProfile(await runIn(dm.id), machineId)).toBe("chat");
+    // Held to more than its owner (a channel Carla reads too): what the CLI reads would reach her; locked.
+    const { carla, channel } = await finance();
+    const wider = await runIn(channel.id);
+    await absorb(fx().db, fx().org.id, wider.runId, { audience: [fx().owner.id, carla.id] });
+    expect(await claudeProfile(wider, machineId)).toBe("chat");
+    await thinksOn(fx().agent.id, machineId, "codex");
+    expect(await codexProfile(mine, machineId)).toBe("work");
+    expect(await codexProfile(wider, machineId)).toBe("chat");
+    // Its writes there are its owner's alone (`heldReaders`).
+    expect(await computerWriteReaders({ path: "a.md" }, mine)).toEqual([fx().owner.id]);
+  });
+
+  test("what a run reads from a computer holds it to its owner: its reply to a channel another member reads is refused", async () => {
+    f = await setup();
+    await personalAgent();
+    const { carla, channel } = await finance();
+    const ctx = await runIn(channel.id);
+    await absorb(fx().db, fx().org.id, ctx.runId, { audience: [fx().owner.id, carla.id] });
+    const run = { orgId: fx().org.id, agentId: ctx.agentId, channelId: channel.id, id: ctx.runId };
+    expect(await personalPostRefusal(fx().db, run)).toBeNull();
+    const read = await readFile(ctx);
+    expect(read.isError).toBeFalsy();
+    expect(await storedAudience(fx().db, fx().org.id, ctx.runId)).toEqual([fx().owner.id]);
+    expect(await personalPostRefusal(fx().db, run)).toBeInstanceOf(PersonalAudienceChangedError);
+  });
+
+  test("another agent on that computer: the personal agent loses its shell, and the other agent can't use the personal workspace", async () => {
+    f = await setup();
+    const dm = await personalAgent();
+    const machineId = await computer(fx().owner.id);
+    await thinksOn(fx().agent.id, machineId);
+    const mine = await runIn(dm.id);
+    await holdFor(mine);
+    expect(await claudeProfile(mine, machineId)).toBe("work");
+    const ops = await createAgent(
+      fx().db,
+      fx().owner.id,
+      fx().org.id,
+      { name: "Ops", handle: "ops" },
+      { model: "claude-sonnet-5-5" },
+    );
+    await thinksOn(ops.id, machineId);
+    // Shared now: the personal agent keeps our tools alone, and writes nothing there.
+    expect(await claudeProfile(mine, machineId)).toBe("chat");
+    expect(await computerWriteReaders({ path: "a.md" }, mine)).toBeNull();
+    // The workspace agent never absorbs: it is kept out of the personal workspace, its shell and its files.
+    const theirs = await runIn(fx().general.id, "@ops oi", ops.id);
+    expect(await claudeProfile(theirs, machineId)).toBe("chat");
+    const refused = await readFile(theirs);
+    expect(refused).toMatchObject({ isError: true, data: { code: "personal_agent.personal_workspace" } });
+  });
+
+  test("a computer someone else can reach keeps the personal agent's turn locked: another's computer, one shared with people, the workspace's", async () => {
+    f = await setup();
+    const dm = await personalAgent();
+    const carla = await addMember(fx().db, fx().org.id, "member", "carla");
+    const mine = await runIn(dm.id);
+    await holdFor(mine);
+    for (const machineId of [
+      // Carla connected it: her terminal and desktop are on it.
+      await computer(carla.id),
+      // Carla's agents may use it.
+      await computer(fx().owner.id, { audienceMode: "people", audienceUserIds: [carla.id] }),
+      // The workspace's: it stays with the team.
+      await computer(fx().owner.id, { belongsToWorkspace: true }),
+    ]) {
+      await thinksOn(fx().agent.id, machineId);
+      expect(await claudeProfile(mine, machineId)).toBe("chat");
+    }
   });
 });
 
