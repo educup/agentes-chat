@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { type RealtimeEvent, userTopic } from "@agenteschat/adapters";
+import { schema } from "@agenteschat/db";
 import { listNotifications, notifyRunFailed, RUN_FAILED_GROUP_MS, resolveRunFailed } from "../src";
 import { type Fixture, setup } from "./fixtures";
 
@@ -27,9 +28,23 @@ const signedOut = { code: "not_logged_in", plan: "Claude" };
 const fail = (agentId: string, reason = "brain_unavailable: signed out", cause: object | undefined = signedOut) =>
   notifyRunFailed(deps(), run(agentId), f.owner.id, reason, cause);
 const inbox = async () => (await listNotifications(deps(), f.owner.id, f.org.id)).items;
+/** A run-failure notice keeps only while its triggering message lives (ADR 0292): each agent's turn has one. */
+const ready = async () => {
+  f = await setup();
+  await f.db.insert(schema.messages).values(
+    [...AGENTS, id(900)].map((agentId) => ({
+      id: run(agentId).triggerMessageId,
+      orgId: f.org.id,
+      channelId: f.general.id,
+      authorType: "person" as const,
+      authorUserId: f.owner.id,
+      body: "Run this",
+    })),
+  );
+};
 
 test("one cause failing many agents at once is one row listing them; another cause and a lone failure keep theirs", async () => {
-  f = await setup();
+  await ready();
   clock = Date.parse("2026-11-02T12:00:00Z");
   const events: RealtimeEvent[] = [];
   f.pubsub.subscribe(userTopic(f.org.id, f.owner.id), (e) => events.push(e));
@@ -58,7 +73,7 @@ test("one cause failing many agents at once is one row listing them; another cau
 });
 
 test("past the window the same cause starts a row of its own", async () => {
-  f = await setup();
+  await ready();
   clock = Date.parse("2026-11-02T12:00:00Z");
   await fail(AGENTS[0] as string);
   await fail(AGENTS[1] as string);
@@ -69,7 +84,7 @@ test("past the window the same cause starts a row of its own", async () => {
 });
 
 test("an agent's good run takes it off the row; the last one left reads as its own failure, then it is done", async () => {
-  f = await setup();
+  await ready();
   clock = Date.parse("2026-11-02T12:00:00Z");
   for (const a of AGENTS.slice(0, 3)) await fail(a);
   await resolveRunFailed(deps(), run(AGENTS[0] as string));
@@ -89,7 +104,7 @@ test("an agent's good run takes it off the row; the last one left reads as its o
 });
 
 test("the agent that made a shared row leaves it once: its later good runs leave the count matching the list", async () => {
-  f = await setup();
+  await ready();
   clock = Date.parse("2026-11-02T12:00:00Z");
   for (const a of AGENTS.slice(0, 3)) await fail(a);
   const events: RealtimeEvent[] = [];
