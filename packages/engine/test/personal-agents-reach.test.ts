@@ -5261,3 +5261,122 @@ describe("round 25: the core (ADR 0283 §13)", () => {
     expect(reactions(w.carla.id)).not.toBeNull();
   });
 });
+
+describe("round 27: the core (ADR 0283 §13)", () => {
+  /** A routine run of Dot's, its report to Bruno's DM with Dot, in the room of routine `routineId`. */
+  async function routineRun(w: Awaited<ReturnType<typeof world>>, routineId: string) {
+    const { openRoutineRoom } = await import("../src/routine-room");
+    const room = await openRoutineRoom(f.db, f.org.id, w.dot.id, routineId);
+    const brief = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: room.id,
+      author: { type: "person", userId: w.bruno.id },
+      body: "Vigie o plano.",
+      meta: {
+        routineBrief: { routineId, routineRunId: crypto.randomUUID(), deliverTo: { channelId: w.withDot.id } },
+      },
+    });
+    const [run] = await f.db
+      .insert(schema.agentRuns)
+      .values({
+        orgId: f.org.id,
+        agentId: w.dot.id,
+        channelId: room.id,
+        threadRootId: brief.id,
+        triggerMessageId: brief.id,
+        trigger: "mention",
+        hop: 1,
+        background: true,
+        status: "running",
+      })
+      .returning();
+    if (!run) throw new Error("no run");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: run.id, agentId: w.dot.id });
+    return { runId: run.id, roomId: room.id };
+  }
+  async function item(agentId: string, channelId: string, sourceIds: string[], content: string) {
+    const [row] = await f.db
+      .insert(schema.contextItems)
+      .values({
+        orgId: f.org.id,
+        kind: "fact",
+        scopeType: "agent",
+        scopeId: agentId,
+        agentId,
+        subject: "prazo",
+        content,
+        channelIds: [channelId],
+        sourceIds,
+        createdByKind: "agent",
+        createdById: agentId,
+      })
+      .returning();
+    if (!row) throw new Error("no item");
+    return row;
+  }
+
+  test("a: a personal routine re-reads what it learned in its room", async () => {
+    f = await setup();
+    const w = await world();
+    const routineId = crypto.randomUUID();
+    const first = await routineRun(w, routineId);
+    const learned = await item(w.dot.id, first.roomId, [first.runId], "O prazo é sexta-290.");
+    const later = await routineRun(w, routineId);
+    const { decideRunItems } = await import("../src/context/run-items");
+    const decided = await decideRunItems(f.db, f.org.id, later.runId, [learned]);
+    expect([...decided.admitted]).toEqual([learned.id]);
+  });
+
+  test("a: a personal agent re-reads what it learned in an agents' DM; with no run behind it, nothing", async () => {
+    f = await setup();
+    const w = await world();
+    const eve = await personal(w.bruno.id, "Eve", "eve");
+    const asker = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "@dot pergunte à eve");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: asker.runId, agentId: w.dot.id });
+    const asked = await use([createAskAgentToolSource()], asker, "ask_agent", { agent: "eve", question: "o prazo?" });
+    expect(asked.isError).toBeFalsy();
+    const [row] = await f.db
+      .select()
+      .from(schema.agentConsultations)
+      .where(eq(schema.agentConsultations.askerRunId, asker.runId));
+    if (!row?.targetRunId) throw new Error("no consulted run");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: row.targetRunId, agentId: eve.id });
+    const learned = await item(eve.id, row.channelId, [row.targetRunId], "O prazo é sexta-291.");
+    const unplaced = await item(eve.id, row.channelId, [], "O prazo é sexta-292.");
+    const withEve = await openPersonAgentDm(f.db, f.org.id, w.bruno.id, eve.id);
+    const later = await runOf(eve.id, w.bruno.id, withEve.id, "@eve o prazo?");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: later.runId, agentId: eve.id });
+    const { decideRunItems } = await import("../src/context/run-items");
+    const decided = await decideRunItems(f.db, f.org.id, later.runId, [learned, unplaced]);
+    expect([...decided.admitted]).toEqual([learned.id]);
+  });
+
+  test("a: what a routine learned in its room is the one it consolidates into, not a copy", async () => {
+    f = await setup();
+    const w = await world();
+    const routineId = crypto.randomUUID();
+    const first = await routineRun(w, routineId);
+    const learned = await item(w.dot.id, first.roomId, [first.runId], "O prazo é sexta-293.");
+    const later = await routineRun(w, routineId);
+    const { consolidateItem } = await import("../src/context/items");
+    const { memoryJudging } = await import("../src/context/summaries");
+    const res = await consolidateItem(
+      f.db,
+      {
+        orgId: f.org.id,
+        kind: "fact",
+        scopeType: "agent",
+        scopeId: w.dot.id,
+        agentId: w.dot.id,
+        subject: "prazo",
+        content: "O prazo é sexta-293.",
+        channelIds: [later.roomId],
+        sourceIds: [later.runId],
+        trust: "high",
+      },
+      { ...memoryJudging(f.context, { db: f.db, agentId: w.dot.id, runId: later.runId }), semantic: false },
+    );
+    expect(res.action).not.toBe("created");
+    expect(res.item.id).toBe(learned.id);
+  });
+});
