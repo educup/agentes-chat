@@ -439,7 +439,7 @@ export async function transcribeVoiceClip(deps: VoiceDeps, clipId: string, optio
         engine: words?.engine.id ?? null,
         costNanoUsd: words ? costOf(words.engine, clip.durationMs) : 0,
       })
-      .where(eq(voiceClips.id, clip.id));
+      .where(and(eq(voiceClips.id, clip.id), eq(voiceClips.status, "pending")));
   } catch (error) {
     if (error instanceof ForbiddenError || error instanceof NotFoundError || error instanceof ValidationError) {
       return dropClip(deps, clip, "refused");
@@ -580,6 +580,22 @@ export async function dropThreadVoice(
   const blobs = deps.blobs;
   if (!blobs) return;
   for (const clip of clips) if (!clip.heard) await dropAudio({ db: deps.db, blobs }, clip).catch(() => undefined);
+}
+
+/** Retryable removal of a recording whose message deletion has already closed its audio endpoint. */
+export async function dropMessageVoice(deps: Pick<VoiceDeps, "db" | "blobs">, orgId: string, clipId: string) {
+  const [clip] = await deps.db
+    .select()
+    .from(voiceClips)
+    .where(
+      and(
+        eq(voiceClips.orgId, orgId),
+        eq(voiceClips.id, clipId),
+        eq(voiceClips.status, "dropped"),
+        isNull(voiceClips.audioDeletedAt),
+      ),
+    );
+  if (clip) await dropAudio(deps, clip);
 }
 
 /** A deleted channel's recordings leave storage now, whatever the retention (a failure throws, so its job retries). */

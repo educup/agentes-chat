@@ -189,6 +189,7 @@ export interface ThreadMissionSummary {
 /** `meta.threadStart` of a root written by `createThreadFromRange` (the web's context marker and stub). */
 export interface ThreadStartMeta {
   title: string;
+  autoTitleSourceId?: string;
   contextChannelId: string;
   firstMessageId: string;
   lastMessageId: string;
@@ -212,7 +213,9 @@ async function requireThread(db: Database, userId: string, orgId: string, rootId
     .from(messages)
     .leftJoin(threads, and(eq(threads.orgId, orgId), eq(threads.rootMessageId, messages.id)))
     .where(and(eq(messages.id, rootId), eq(messages.orgId, orgId)));
-  if (!found || found.root.deletedAt || found.root.threadId) throw new NotFoundError("Thread not found");
+  // The root keeps the thread address after its content has been deleted.
+  if (!found || found.root.threadId || (found.root.deletedAt && found.root.meta.messageDeleted !== true))
+    throw new NotFoundError("Thread not found");
   const { channel, membership } = await requireChannelAccess(db, userId, orgId, found.root.channelId);
   return { root: found.root, row: found.row, channel, membership };
 }
@@ -475,6 +478,7 @@ export async function createThreadFromRange(
   const title = given ?? autoThreadTitle(readableBody(range.first.body, range.first.meta));
   const start: ThreadStartMeta = {
     title,
+    ...(given === null ? { autoTitleSourceId: range.first.id } : {}),
     contextChannelId: source.id,
     firstMessageId: range.first.id,
     lastMessageId: range.last.id,
@@ -483,6 +487,12 @@ export async function createThreadFromRange(
     movedCount: 0,
   };
   const root = await db.transaction(async (tx) => {
+    const [firstSource] = await tx
+      .select({ id: messages.id })
+      .from(messages)
+      .where(and(eq(messages.orgId, orgId), eq(messages.id, range.first.id), isNull(messages.deletedAt)))
+      .for("update");
+    if (!firstSource) throw new ValidationError("The range has no messages left", "thread.range_empty");
     const [message] = await tx
       .insert(messages)
       .values({
@@ -1283,7 +1293,8 @@ async function queryThreads(
         left join replies r on r.root_id = root.id
         left join ${threads} t on t.org_id = ${orgId}::uuid and t.root_message_id = root.id
         left join ${schema.missions} mi on mi.org_id = ${orgId}::uuid and mi.thread_root_id = root.id
-        where root.thread_id is null and root.deleted_at is null
+        where root.thread_id is null
+          and (root.deleted_at is null or root.meta->'messageDeleted' = 'true'::jsonb)
       )
       select l.*, l.needs_you_since is not null as needs_you, ${threadWorkRunsSql(orgId)} as work_runs,
         to_char(l.last_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_at,
@@ -1670,7 +1681,7 @@ export async function countWaitingThreads(db: Database, userId: string, orgId: s
       )
       select count(*)::int as n from (select w.root_id from waiting w
         join ${messages} root on root.id = w.root_id and root.org_id = ${orgId}::uuid and root.thread_id is null
-          and root.deleted_at is null
+          and (root.deleted_at is null or root.meta->'messageDeleted' = 'true'::jsonb)
         join visible v on v.id = root.channel_id
         left join ${threads} t on t.org_id = ${orgId}::uuid and t.root_message_id = root.id
         where coalesce(t.state, 'open') <> 'archived'

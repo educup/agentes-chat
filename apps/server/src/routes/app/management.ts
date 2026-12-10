@@ -505,9 +505,9 @@ const toRun = ({ costNanoUsd: _cost, ...r }: Awaited<ReturnType<typeof listRuns>
   finishedAt: iso(r.finishedAt),
 });
 
-/** A run step without its cost or historical computer details. */
+/** A run step without its cost, historical computer details or cross-conversation provenance (server-side only). */
 const stepData = (data: Record<string, unknown>) => {
-  const { costNanoUsd: _cost, ...rest } = data;
+  const { costNanoUsd: _cost, messageSourceIds: _sources, ...rest } = data;
   const fallback = rest.brainFallback as Record<string, unknown> | undefined;
   if (fallback?.code === OFFLINE_RUN) {
     return { ...rest, brainFallback: { code: fallback.code, from: fallback.from } };

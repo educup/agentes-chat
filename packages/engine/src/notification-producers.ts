@@ -47,7 +47,6 @@ const {
   messages,
   channels,
   channelMembers,
-  threads,
   agents,
   organizationMembers,
   issues,
@@ -212,6 +211,7 @@ export async function notifyMessage(deps: NotificationDeps, orgId: string, messa
     channelId: message.channelId,
     ...(message.threadId ? { threadId: message.threadId } : {}),
     messageId: message.id,
+    messageEditedAt: message.editedAt?.toISOString() ?? null,
     ...(channel.kind === "dm" ? { dmId: message.channelId } : {}),
     ...(file ? { artifactId: file.id } : {}),
     ...(codeSession ? { codeSessionId: codeSession.id } : {}),
@@ -315,8 +315,7 @@ export async function notifyMessage(deps: NotificationDeps, orgId: string, messa
     message.channelId,
     message.mentionedUserIds.filter((u) => !done.has(u)),
   );
-  let threadLabel: string | undefined;
-  if (message.threadId && !file) threadLabel = await threadTitle(deps, orgId, message.threadId);
+  const labelSource = message.threadId && !file ? { labelMessageId: message.threadId } : {};
   if (mentioned.length > 0) {
     await notify(deps, {
       orgId,
@@ -324,7 +323,7 @@ export async function notifyMessage(deps: NotificationDeps, orgId: string, messa
       kind: "mention",
       groupKey: `mention:${message.id}`,
       actor,
-      source: { ...where, label: threadLabel ?? label },
+      source: { ...where, ...labelSource, label },
       latest,
     });
     for (const u of mentioned) done.add(u);
@@ -362,7 +361,7 @@ export async function notifyMessage(deps: NotificationDeps, orgId: string, messa
     kind: "thread_reply",
     groupKey: `thread:${message.threadId}`,
     actor,
-    source: { ...where, label: threadLabel ?? label },
+    source: { ...where, ...labelSource, label },
     latest,
   });
 }
@@ -381,21 +380,6 @@ async function quotedBody(deps: NotificationDeps, orgId: string, message: typeof
     .where(and(eq(machines.orgId, orgId), isNull(machines.deletedAt)))
     .limit(2);
   return taskEndLine(resolveLocale(task.locale), task, computers.length > 1 ? (task.computer ?? null) : null);
-}
-
-async function threadTitle(deps: NotificationDeps, orgId: string, rootId: string) {
-  const [t] = await deps.db
-    .select({ title: threads.title })
-    .from(threads)
-    .where(and(eq(threads.orgId, orgId), eq(threads.rootMessageId, rootId)));
-  if (t?.title) return t.title;
-  const [root] = await deps.db
-    .select({ body: messages.body, meta: messages.meta })
-    .from(messages)
-    .where(and(eq(messages.orgId, orgId), eq(messages.id, rootId)));
-  return root && !isConfidential(root.meta)
-    ? notificationSnippet(readableBody(root.body, root.meta), 80) || undefined
-    : undefined;
 }
 
 const REACTION_EMOJI: Record<string, string> = { "+1": "👍", "-1": "👎" };
@@ -800,11 +784,14 @@ export async function notifyIssueComment(
   activityId: string,
   text: string,
   /** The reply in the task's conversation (ADR 0145): the apps open the task at it. */
-  options: { messageId?: string } = {},
+  options: { messageId?: string; messageEditedAt?: string | null } = {},
 ) {
   const [issue] = await deps.db.select().from(issues).where(eq(issues.id, issueId));
   if (!issue) return;
-  const source = { ...issueSource(issue), ...(options.messageId ? { messageId: options.messageId } : {}) };
+  const source = {
+    ...issueSource(issue),
+    ...(options.messageId ? { messageId: options.messageId, messageEditedAt: options.messageEditedAt } : {}),
+  };
   const snippet = notificationSnippet(text);
   const handles = handlesIn(text);
   const named = handles.length
@@ -863,6 +850,7 @@ async function notifyTaskMessage(deps: NotificationDeps, message: typeof message
   if (!text.trim() && !sealed) return;
   await notifyIssueComment(deps, { type: message.authorType, id: author }, issue.id, message.id, text, {
     messageId: message.id,
+    messageEditedAt: message.editedAt?.toISOString() ?? null,
   });
 }
 

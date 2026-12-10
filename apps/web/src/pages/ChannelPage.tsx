@@ -74,6 +74,7 @@ import {
   useModels,
   usePlaceChannel,
   usePostMessage,
+  useRedactedPages,
   useRoster,
   useRunComputerOutage,
   useSendVoice,
@@ -172,7 +173,7 @@ import { isTalkerReply, noticeOf, routineReportText, talkerWaited } from "@agent
 import { brainUnavailableOf, isOfflineNotice } from "@agenteschat/client/lib/outages";
 import { can, leavesChannel, makesAgents, managesChannel, setsAutoReply } from "@agenteschat/client/lib/permissions";
 import { modelStandInText } from "@agenteschat/client/lib/plan-usage";
-import { draftQuotes, forgetQuotes, insertQuote, MAX_QUOTES, rememberQuote } from "@agenteschat/client/lib/quotes";
+import { draftQuotes, forgetQuotes, insertRememberedQuote, MAX_QUOTES } from "@agenteschat/client/lib/quotes";
 import { localMeta, replyOf } from "@agenteschat/client/lib/reply";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import {
@@ -657,7 +658,9 @@ function highlightMessage(scroller: HTMLElement | null, messageId: string) {
   // at loses it when the thread sends the person on to a message of the conversation.
   for (const lit of scroller?.querySelectorAll(".ac-msg--focus") ?? []) lit.classList.remove("ac-msg--focus");
   el.classList.add("ac-msg--focus");
-  setTimeout(() => el.classList.remove("ac-msg--focus"), HIGHLIGHT_MS);
+  // Its time counts from the first frame that draws it, where its fade starts: counted from here, it also took what runs
+  // before that frame (a page of rows just landed), and on a slow machine the plate went before it was ever drawn.
+  requestAnimationFrame(() => setTimeout(() => el.classList.remove("ac-msg--focus"), HIGHLIGHT_MS));
   return true;
 }
 
@@ -1476,7 +1479,8 @@ function ChannelView({
   // Older pages, loaded on scroll-up. Kept in the query cache, so they belong to this session: signing
   // out clears them, and they never show to whoever signs in next in the same tab.
   const olderKey = keys.olderPages(org.id, channel.id);
-  const [older, setOlder] = useState<MessageType[]>(() => qc.getQueryData<OlderPages>(olderKey)?.pages ?? []);
+  const [olderPages, setOlder] = useState<MessageType[]>(() => qc.getQueryData<OlderPages>(olderKey)?.pages ?? []);
+  const older = useRedactedPages(org.id, channel.id, olderPages);
   const [olderState, setOlderState] = useState<"idle" | "loading" | "done">(() =>
     qc.getQueryData<OlderPages>(olderKey)?.done ? "done" : "idle",
   );
@@ -2852,8 +2856,7 @@ function ChannelView({
       }
       // At the caret the box kept; a box never typed in (its caret at 0 with words) takes it at the end.
       const caret = box.selectionEnd === 0 && now ? now.length : box.selectionEnd;
-      const next = insertQuote(now, caret, passage);
-      rememberQuote(quoteKey, passage, source);
+      const next = insertRememberedQuote(quoteKey, now, caret, passage, source);
       setDraft(next.text);
       requestAnimationFrame(() => {
         box.focus({ preventScroll: true });
@@ -5285,7 +5288,7 @@ export const TimelineMessage = memo(function TimelineMessage({
   });
   // A row with a bar has the same actions in a menu a long press opens on touch (an agent's sticker gets a person's).
   const personBar = (m.author.type === "person" || mediaAfter) && !m.local;
-  const barred = !readOnly && (feedback || personBar);
+  const barred = !readOnly && (feedback || personBar || menu.deletable);
   // Watched live here: the steps it took stay in the block, folded ("3 passos"), instead of the summary.
   const keptAll = seenLive?.work?.length ? seenLive.work : null;
   const keptSteps =
@@ -5401,6 +5404,24 @@ export const TimelineMessage = memo(function TimelineMessage({
     [approvalId, question, secretRequest].filter(Boolean).length === 1;
   const bubbled = rowLook?.style === "bubbles";
   const requestHead = askOnly ? { who: bubbled && rowLook?.names !== false ? authorNode : null } : null;
+  if (m.deletedAt) {
+    return (
+      <Message data-message-id={m.id} author={null} time={null} grouped>
+        <MessageText>
+          <em>{t("channel.messageDeleted")}</em>{" "}
+          <time dateTime={m.createdAt} className="ac-msg__time">
+            {formatTime(i18n.language, m.createdAt)}
+          </time>
+        </MessageText>
+        {threadLine &&
+          (closedByItself(threadLine.thread) ? (
+            <ClosedThreadLine thread={threadLine.thread} under />
+          ) : (
+            <ThreadReplyLine thread={threadLine.thread} count={threadLine.count} />
+          ))}
+      </Message>
+    );
+  }
   const row = (
     <>
       {pair}
@@ -5791,6 +5812,11 @@ export const TimelineMessage = memo(function TimelineMessage({
               {feedback && <CorrectionAsk message={m} agentName={agent?.name ?? t("channel.unknownAgent")} />}
               {personBar && !(mediaAfter && readOnly) && (
                 <PersonMessageActions message={m} authorName={name} more={menu.more} />
+              )}
+              {menu.deletable && !personBar && !feedback && !live && (
+                <div className="ac-msg__actions">
+                  <MessageMoreMenu entries={menu.more} />
+                </div>
               )}
               {menu.dialog}
             </Parts>

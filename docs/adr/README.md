@@ -261,3 +261,4 @@ Short records of decisions that shape the backend. One file per decision, number
 | [0289](0289-private-tasks-in-routine-dms.md) | A routine reporting privately to its creator can find tasks restricted to that creator alone, with membership checked at each call (accepted) |
 | [0290](0290-routine-instructions-out-of-search.md) | Routine trigger instructions stay out of message search, with a resumable cleanup of older index entries (accepted) |
 | [0291](0291-channel-wide-mentions.md) | `@all` as a localized broadcast alias, reserved handles and an announcement when the sender's path has no judge (proposed) |
+| [0292](0292-message-deletion.md) | Delete one message and its unshared attachments (proposed) |

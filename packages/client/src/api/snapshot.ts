@@ -385,6 +385,15 @@ export function createSnapshot(qc: QueryClient, storage: SnapshotStorage, option
         if (event.type === "removed") restored.delete(q.queryHash);
         // Only new data is worth a save: a request starting, failing or marked stale changes nothing kept.
         if (event.type !== "updated" || (event.action.type !== "success" && event.action.type !== "setState")) return;
+        if (q.queryKey[0] === "org" && q.queryKey[2] === "message-deletions") {
+          // Deletion first records its tombstones, then scrubs the kept chat lists in the same turn.
+          queueMicrotask(() => {
+            if (!following) return;
+            cancel();
+            void save();
+          });
+          return;
+        }
         // Fetched from the server (not written into the cache by the app): no longer the snapshot's.
         if (event.action.type === "success" && !event.action.manual) restored.delete(q.queryHash);
         if (!isKept(q.queryKey) && !chatPart(q.queryKey)) return;

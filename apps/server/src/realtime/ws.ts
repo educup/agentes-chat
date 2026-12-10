@@ -394,7 +394,7 @@ export function createRealtime(deps: RealtimeDeps) {
   const tabKey = (data: BrowserSocketData) => (data.tab ? `${data.user.id}:${data.orgId}:${data.tab}` : null);
   deps.pubsub.subscribe(chatActivityTopic, (raw) => {
     if (browsers.size === 0) return;
-    const { channelId, threadId, authorUserId, authorAgentId, messageId, mentionedUserIds, line } = raw as {
+    const { channelId, threadId, authorUserId, authorAgentId, messageId, mentionedUserIds, line, deletedMessage } = raw as {
       channelId?: unknown;
       threadId?: unknown;
       authorUserId?: unknown;
@@ -402,6 +402,7 @@ export function createRealtime(deps: RealtimeDeps) {
       messageId?: unknown;
       mentionedUserIds?: unknown;
       line?: unknown;
+      deletedMessage?: unknown;
     };
     if (typeof channelId !== "string" || !UUID.test(channelId)) return;
     const thread = typeof threadId === "string" && UUID.test(threadId) ? threadId : null;
@@ -409,7 +410,7 @@ export function createRealtime(deps: RealtimeDeps) {
       ? mentionedUserIds.filter((id): id is string => typeof id === "string")
       : [];
     const message = line && typeof line === "object" && typeof (line as { id?: unknown }).id === "string" ? line : null;
-    void activityAudience(deps.db, channelId, thread, mentioned)
+    void activityAudience(deps.db, channelId, deletedMessage ? null : thread, mentioned)
       .then(async ({ orgId, dm, userIds }) => {
         const onlyOwner =
           orgId &&
@@ -421,7 +422,11 @@ export function createRealtime(deps: RealtimeDeps) {
             : undefined;
         const event = { type: "channel.activity", channelId, threadId: thread, dm };
         // Two frames at most, each stringified once: with the line, a socket's person is mentioned in it or not.
-        const plain = message ? { ...event, message, mentioned: false } : event;
+        const plain = deletedMessage
+          ? { type: "channel.message_deleted", message: deletedMessage }
+          : message
+            ? { ...event, message, mentioned: false }
+            : event;
         const ofMentioned = message ? { ...event, message, mentioned: true } : event;
         for (const ws of browsers)
           if (

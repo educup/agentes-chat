@@ -420,6 +420,7 @@ const GAP_WEBHOOKS = "not in the MCP yet: incoming webhooks (GitHub, Sentry)";
 const APP_ONLY: Record<string, string> = {
   "PUT /agents/:agentId/admin-hold":
     "personal agent moderation requires an administrator in workspace settings (ADR 0283)",
+  "DELETE /messages/:messageId": "Deleting a message and its unshared attachments requires a person's confirmation in chat.",
   // ANALYTICS
   "POST /api/app/client-vitals": ANALYTICS,
   "PUT /api/app/me/product-analytics": ANALYTICS,

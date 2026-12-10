@@ -87,6 +87,8 @@ export interface ToolContext {
 }
 
 export interface ToolOutput {
+  /** Internal provenance of chat content returned by this tool. */
+  messageSourceIds?: string[];
   /** Text the model sees as the tool result. */
   content: string;
   isError?: boolean;

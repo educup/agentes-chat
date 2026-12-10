@@ -6,6 +6,7 @@ import {
   type Executor,
   eq,
   inArray,
+  isNotNull,
   isNull,
   lte,
   ne,
@@ -28,6 +29,7 @@ import { conversationHasOthers, runItselfReadOutside, runReadOutsideById } from 
 import { lineLocale, personBehindCall, typedPersonBehindCall } from "../requester";
 import { isRightHand } from "../right-hand";
 import { lodiPrefsOf } from "../right-hand-prefs";
+import { runHasDeletedMessage } from "../run-message-sources";
 import { addRunStep } from "../runs";
 import type { ToolContext } from "../tools/types";
 import { agentBudgetState } from "../usage";
@@ -470,6 +472,7 @@ export interface LearnResult {
     | "model_failed"
     | "right_hand"
     | "learning_off"
+    | "deleted"
     | "confidential";
   saved: { id: string; action: string; trust: string; scopeType: string }[];
   rejected: { content: string; reason: "no_sources" | "secret" | "refused" }[];
@@ -502,6 +505,27 @@ export async function learnRun(
     .from(agentRuns)
     .where(and(eq(agentRuns.orgId, input.orgId), eq(agentRuns.id, input.runId)));
   if (!run) return { ...out, skipped: "missing" };
+  if (run.contextRedactedAt) return { ...out, skipped: "deleted" };
+  if (run.contextMessageIds?.length || run.contextOverflowChannels !== null) {
+    const [redacted] = await db
+      .select({ id: agentRuns.id })
+      .from(agentRuns)
+      .where(and(eq(agentRuns.id, run.id), runHasDeletedMessage));
+    if (redacted) return { ...out, skipped: "deleted" };
+  }
+  // Learning reads the run's tool calls as well as its messages. Either can carry words from the deleted turn.
+  const [deleted] = await db
+    .select({ id: messages.id })
+    .from(messages)
+    .where(
+      and(
+        eq(messages.orgId, run.orgId),
+        isNotNull(messages.deletedAt),
+        inArray(messages.id, run.replyMessageId ? [run.triggerMessageId, run.replyMessageId] : [run.triggerMessageId]),
+      ),
+    )
+    .limit(1);
+  if (deleted) return { ...out, skipped: "deleted" };
   // Before the daily count: the run's last turn end finds the whole run, not just its first turn.
   if (run.status === "queued" || run.status === "running") return { ...out, skipped: "running" };
   const [busy] = await db
@@ -708,8 +732,7 @@ export async function learnRun(
           at: now,
         });
     }
-    if (cited.calls.some((c) => !readsOutside(c) && c.result && !c.result.isError))
-      evidence.push({ type: "self", ref: run.id, agentId: agent.id, at: now });
+    if (cited.calls.length) evidence.push({ type: "self", ref: run.id, agentId: agent.id, at: now });
     // A person's preference only from a message they typed themselves (`ownTyped`), never inferred.
     const person =
       item.scope === "person"
@@ -864,6 +887,7 @@ async function conversationOf(db: Database, run: typeof agentRuns.$inferSelect) 
       and(
         eq(messages.orgId, run.orgId),
         eq(messages.channelId, run.channelId),
+        isNull(messages.deletedAt),
         threadId ? or(eq(messages.threadId, threadId), eq(messages.id, threadId)) : isNull(messages.threadId),
         lte(messages.createdAt, until),
       ),
