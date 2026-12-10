@@ -39,7 +39,14 @@ export const PUBLIC_URL = "http://localhost:3000";
  * mailbox behind both), the mail tool source in the Tool Gateway, and
  * `MailDeps` for accounts and inbound mail. No network.
  */
-export async function mailSetup(options: { composio?: boolean; imap?: boolean; publicUrl?: string } = {}) {
+export async function mailSetup(
+  options: {
+    composio?: boolean;
+    imap?: boolean;
+    publicUrl?: string;
+    forwardedCache?: MailToolDeps["forwardedCache"];
+  } = {},
+) {
   const box = createFakeMailConnector();
   const poller = createFakeMailPoller();
   const tester = createFakeMailTester();
@@ -52,7 +59,12 @@ export async function mailSetup(options: { composio?: boolean; imap?: boolean; p
         : { connector: box.connector, poller: poller.poller, tester: tester.tester, presets: [ICLOUD] },
   };
   const keyWrappers = [createLocalKeyWrapper(SECRET)];
-  const toolDeps: MailToolDeps = { keyWrappers, mail, publicUrl: PUBLIC_URL };
+  const toolDeps: MailToolDeps = {
+    keyWrappers,
+    mail,
+    publicUrl: PUBLIC_URL,
+    ...(options.forwardedCache ? { forwardedCache: options.forwardedCache } : {}),
+  };
   const f = await setup({ toolSources: [createMailToolSource(toolDeps)] });
   toolDeps.artifacts = f.artifactDeps;
   const deps: MailDeps = {

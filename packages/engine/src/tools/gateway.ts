@@ -959,6 +959,8 @@ export function createToolGateway(deps: {
     // An agent that never asks: nothing waits for approval, so the stored call is the run's to do at its time.
     const unasked = unaskedAtNever(level, tool, authority);
     const described = tool.describe?.(input, ctx) ?? { title: tool.name, detail: canonicalJson(input) };
+    // A card that can't show exactly what would go (thirty-first round): none is made.
+    if (described.refused) return no(described.refused);
     // A card that shows the whole of what it does is never cut (R8, twenty-seventh round): too long, it isn't made.
     if (tool.fullDetail && (described.detail ?? "").length > FULL_DETAIL_CHARS) return no(TOO_LONG_FOR_A_CARD);
     const connectionId = tool.connectionId ?? null;
@@ -1997,6 +1999,8 @@ export function createToolGateway(deps: {
           title: `${tool.name}`,
           detail: canonicalJson(call.input),
         };
+        // A card that can't show exactly what would go (thirty-first round): none is made.
+        if (described.refused) return finish({ content: described.refused, isError: true }, "refused");
         // Never cut (R8, twenty-seventh round): one too long to show whole is refused before any card.
         if (tool.fullDetail && (described.detail ?? "").length > FULL_DETAIL_CHARS)
           return finish(
