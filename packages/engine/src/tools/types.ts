@@ -287,7 +287,11 @@ export interface ToolDefinition {
   ahead?: boolean;
   /** Human summary of a call, for approval cards. */
   /** `ctx`: the call's own (twenty-fifth round), so a card shows only what its run took in. */
-  describe?(input: Record<string, unknown>, ctx?: ToolContext): { title: string; detail?: string };
+  /**
+   * `refused`: no card can show exactly what it would do now (its resolved payload is no longer at hand, thirty-first
+   * round): nothing is asked, and the model is told this instead.
+   */
+  describe?(input: Record<string, unknown>, ctx?: ToolContext): { title: string; detail?: string; refused?: string };
   /**
    * Its card's detail is the whole of what it does (an email: every recipient and word, twenty-fifth round): kept up
    * to `FULL_DETAIL_CHARS`, not cut to a card's usual length.

@@ -196,6 +196,10 @@ interface ForwardedFile {
   data: Uint8Array;
 }
 
+/** What a reply or forward is told when what its card would show was let go since its check (`forwardedCache`). */
+const PAYLOAD_GONE =
+  "The message to answer or forward, or its attachments, are no longer at hand, so nothing was asked: call the tool again.";
+
 /** The most a forward's attachments may weigh together (as IMAP sends them). */
 const FORWARDED_BYTES = 25 * 1024 * 1024;
 
@@ -785,10 +789,11 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
       (verb: "send" | "reply" | "forward") => (input: Record<string, unknown>, ctx?: ToolContext) => {
         const p = plan(verb, input, ctx?.runId);
         if (!p) {
-          return {
-            title: `${verb === "reply" ? "Reply to" : "Forward"} email ${str(input.message_id)} from ${account.address}`,
-            detail: `From: ${askedFrom(input) ?? answerFrom(null)}\n\n${str(input.body)}`,
-          };
+          const title = `${verb === "reply" ? "Reply to" : "Forward"} email ${str(input.message_id)} from ${account.address}`;
+          // With a run, its card would show less than what goes and could never send (thirty-first round): the
+          // original or its attachments were let go since the check. None is made; the call is asked again.
+          if (ctx?.runId) return { title, refused: PAYLOAD_GONE };
+          return { title, detail: `From: ${askedFrom(input) ?? answerFrom(null)}\n\n${str(input.body)}` };
         }
         const action = verb === "send" ? "Send email to" : verb === "reply" ? "Reply by email to" : "Forward email to";
         const all = [...p.to, ...p.cc, ...p.bcc];
@@ -846,6 +851,15 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
         const refused = fromRefusal(input);
         if (refused) return refused;
         if (verb !== "send") {
+          // A personal agent answers or forwards from a mailbox only in its owner's DM with it (`ownerApprovesWhenHeld`):
+          // anywhere else it is refused before the original is read, so the refusal takes nothing in (R5, thirty-first
+          // round). A plain send reads nothing and keeps its parity (R4).
+          if (
+            ctx.runId &&
+            (await isPersonalAgentId(ctx.db, ctx.orgId, ctx.agentId)) &&
+            !(owner && (await ownerDmAlone(ctx.db, ctx, owner)))
+          )
+            return { ok: false, message: BOUNDED_TOOL_REFUSAL };
           const read = await checkMessage(ctx, str(input.message_id));
           if (!read.ok) return read;
           // Where the card is the privacy gate (a run that reached something private, R11): only a mailbox that sends
@@ -868,7 +882,9 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
         if (p.to.length > MAX_RECIPIENTS || p.cc.length > MAX_RECIPIENTS || p.bcc.length > MAX_RECIPIENTS) {
           return { ok: false, message: `Too many recipients: at most ${MAX_RECIPIENTS} in each of to, cc and bcc.` };
         }
-        if (!mailDetailFits(describeSend(verb)(input, ctx).detail)) return { ok: false, message: TOO_LONG_FOR_A_CARD };
+        const card = describeSend(verb)(input, ctx);
+        if (card.refused) return { ok: false, message: card.refused };
+        if (!mailDetailFits(card.detail ?? "")) return { ok: false, message: TOO_LONG_FOR_A_CARD };
         const recipients = [...p.to, ...p.cc, ...p.bcc];
         if (p.to.length === 0) return { ok: false, message: "Give at least one recipient in to." };
         const invalid = recipients.find((a) => !isEmailAddress(a));
