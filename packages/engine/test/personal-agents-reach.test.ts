@@ -3463,6 +3463,58 @@ describe("round 15: the core of what a run reached (ADR 0283 §13)", () => {
     expect(await reachedOf(run.id)).toBe(true);
   });
 
+  test("K1: a held run's steps stay out of a workspace run's recent actions in the same conversation", async () => {
+    f = await setup();
+    const w = await world();
+    const held = await runOf(w.dot.id, w.bruno.id, f.general.id, "@dot confere");
+    await absorb(f.db, f.org.id, held.runId, { audience: [w.bruno.id], reached: true });
+    await f.db.insert(schema.agentRunSteps).values({
+      orgId: f.org.id,
+      runId: held.runId,
+      seq: 1,
+      kind: "tool_result",
+      data: { name: "read_conversation", content: "o saldo é segredo-191" },
+    });
+    // A workspace run's own step there shows as before.
+    const open = await runOf(f.agent.id, w.bruno.id, f.general.id, "@dev lista");
+    await f.db.insert(schema.agentRunSteps).values({
+      orgId: f.org.id,
+      runId: open.runId,
+      seq: 1,
+      kind: "tool_result",
+      data: { name: "list_issues", content: "três tarefas abertas-192" },
+    });
+    const plain = await runOf(f.agent.id, w.bruno.id, f.general.id, "@dev o que rolou?");
+    const [row] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, plain.runId));
+    if (!row) throw new Error("no run");
+    const prompt = JSON.stringify(await buildRunContext(f.db, row, f.agent, { maxMessages: 30 }));
+    expect(prompt).toContain("abertas-192");
+    expect(prompt).not.toContain("segredo-191");
+  });
+
+  test("K2: a standalone Drive file not shared with everyone reaches the run that reads it; one shared with everyone doesn't", async () => {
+    f = await setup();
+    const { w, ctx } = await started("dm");
+    const brunoP = { type: "person" as const, userId: w.bruno.id };
+    const mine = await createArtifact(f.artifactDeps, brunoP, f.org.id, {
+      title: "Só meu",
+      content: { kind: "document", markdown: "# segredo-193" },
+    });
+    const all = await createArtifact(f.artifactDeps, brunoP, f.org.id, {
+      title: "De todos",
+      content: { kind: "document", markdown: "# aberto" },
+    });
+    // A Drive file is shared with everyone unless its owner narrows it: this one only by name.
+    await f.db.update(schema.artifacts).set({ share: "people" }).where(eq(schema.artifacts.id, mine.id));
+    expect(
+      (await f.db.select().from(schema.artifacts).where(eq(schema.artifacts.id, mine.id)))[0]?.channelId,
+    ).toBeNull();
+    expect(await admitFile(f.db, f.org.id, ctx.runId, all.id)).toBe(true);
+    expect(await reachedOf(ctx.runId)).toBe(false);
+    expect(await admitFile(f.db, f.org.id, ctx.runId, mine.id)).toBe(true);
+    expect(await reachedOf(ctx.runId)).toBe(true);
+  });
+
   test("a message forwarded from outside our apps, read from history, can't be placed: reached", async () => {
     f = await setup();
     const { w, ctx } = await started("dm");

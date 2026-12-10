@@ -75,7 +75,7 @@ import { handoffGuidance, noticeForOthers, noticeText } from "./notices";
 import { openRequestsBlock, openRequestsOf } from "./open-requests";
 import { parkedOnBlock } from "./parked-asks";
 import { peopleHere, peoplePrompt } from "./people-here";
-import { heldMessageSql, readAsRun, WITHHELD_TEXT } from "./personal-agents/admit";
+import { admitAndMark, heldMessageSql, readAsRun, WITHHELD_TEXT } from "./personal-agents/admit";
 import { ownersAgentsPrompt } from "./personal-agents/consult";
 import { confidentialMessageIds, personalScopeOf } from "./personal-agents/reach";
 import { pluginsContext } from "./plugins/context";
@@ -378,6 +378,9 @@ type ActionRow = {
   kind: string;
   name: string;
   run_id: string;
+  /** Where its run answers: its channel, and its thread (null at the channel's top level). */
+  channel_id: string;
+  thread_root_id: string | null;
   /** Its run answers in a confidential thread (ADR 0190). */
   confidential: boolean;
   /** Elsewhere, in a code session: its title, which names the place (ADR 0215 §19); null anywhere else. */
@@ -1214,7 +1217,7 @@ export async function buildRunContext(
     ? sql`and r.channel_id = any(${`{${personalScope.channels.join(",")}}`}::uuid[])
           and not ${confidentialThreadSql(sql`r.org_id`, sql`r.thread_root_id`)}`
     : sql``;
-  const actionRows = rowsOf<ActionRow>(
+  const loadedActions = rowsOf<ActionRow>(
     await db.execute(sql`with here_readers as materialized ${everyReaderSql(sql`${run.orgId}::uuid`, sql`${run.channelId}::uuid`)},
       here_runs as materialized (
         (select r.id from agent_runs r
@@ -1244,7 +1247,8 @@ export async function buildRunContext(
           and ((c.kind = 'channel' and c.visibility = 'public') or not exists (
             select 1 from here_readers h where not ${channelReaderSql(sql`r.channel_id`, sql`h.user_id`)}))
         order by r.created_at desc limit ${RECENT_RUNS_READ})
-      (select s.data, s.created_at, a.handle, false as elsewhere, c.kind, c.name, r.id as run_id,
+      (select s.data, s.created_at, a.handle, false as elsewhere, c.kind, c.name, r.id as run_id, r.channel_id,
+          case when r.thread_root_id = r.trigger_message_id then null else r.thread_root_id end as thread_root_id,
           ${confidentialThreadSql(sql`r.org_id`, sql`r.thread_root_id`)} as confidential, null::text as session_title
         from here_runs hr
         join agent_runs r on r.id = hr.id
@@ -1255,7 +1259,8 @@ export async function buildRunContext(
           and (s.kind = 'tool_result' or ${cliWorkSql("s")})
         order by s.created_at desc limit 40)
       union all
-      (select s.data, s.created_at, null as handle, true as elsewhere, c.kind, c.name, r.id as run_id,
+      (select s.data, s.created_at, null as handle, true as elsewhere, c.kind, c.name, r.id as run_id, r.channel_id,
+          case when r.thread_root_id = r.trigger_message_id then null else r.thread_root_id end as thread_root_id,
           ${confidentialThreadSql(sql`r.org_id`, sql`r.thread_root_id`)} as confidential, cs.title as session_title
         from elsewhere_runs er
         join agent_runs r on r.id = er.id
@@ -1271,7 +1276,8 @@ export async function buildRunContext(
         order by s.created_at desc limit 30)
       union all
       -- The work its CLI did right in code sessions there (ADR 0215 §7), from the same runs.
-      (select s.data, s.created_at, null as handle, true as elsewhere, c.kind, c.name, r.id as run_id,
+      (select s.data, s.created_at, null as handle, true as elsewhere, c.kind, c.name, r.id as run_id, r.channel_id,
+          case when r.thread_root_id = r.trigger_message_id then null else r.thread_root_id end as thread_root_id,
           ${confidentialThreadSql(sql`r.org_id`, sql`r.thread_root_id`)} as confidential, cs.title as session_title
         from elsewhere_runs er
         join agent_runs r on r.id = er.id
@@ -1281,6 +1287,16 @@ export async function buildRunContext(
         where ${cliWorkSql("s")} and coalesce((s.data->'cliTool'->>'ok')::boolean, true)
         order by s.created_at desc limit 15)`),
   );
+  // Each step is its run's words (ADR 0283 §13, fifteenth round, R1): a held run's reach only a reader it fits (a run
+  // that keeps no audience, none), and a personal run that reads them from another conversation not everyone reads is
+  // reached.
+  const actionRows = await admitAndMark(
+    db,
+    run.orgId,
+    run.id,
+    loadedActions.map((a, i) => ({ a, i })),
+    ({ a, i }) => ({ id: String(i), producerRunId: a.run_id, channelId: a.channel_id, threadRootId: a.thread_root_id }),
+  ).then((kept) => kept.map(({ a }) => a));
   // A result read from outside never shows here (ADR 0117): only that the tool read it. Nor does anything a run of
   // a confidential thread did (ADR 0190): what it called next may repeat what it read.
   const firstLine = (d: { content?: unknown; data?: { outside?: unknown } }, confidential: boolean) =>

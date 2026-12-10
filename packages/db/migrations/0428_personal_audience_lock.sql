@@ -496,10 +496,16 @@ BEGIN
       SELECT (p->>'c')::uuid AS channel_id, nullif(p->>'t', '')::uuid AS thread_id, NULL::uuid AS id
         FROM jsonb_array_elements(coalesce(p_places, '[]'::jsonb)) p
       UNION ALL SELECT msg.channel_id, coalesce(msg.thread_id, CASE WHEN agents_dm THEN msg.id END), msg.id FROM msg
-      UNION ALL SELECT runs.channel_id, runs.thread_root_id, runs.id FROM runs
-      UNION ALL SELECT ap.channel_id, ap.thread_root_id, ap.id FROM approvals ap WHERE ap.org_id = r.org_id
+      -- A run asked at a channel's top level answers there (its thread root is its trigger): that top level.
+      UNION ALL SELECT runs.channel_id, CASE WHEN NOT agents_dm AND runs.thread_root_id = runs.trigger_message_id
+          THEN NULL ELSE runs.thread_root_id END, runs.id FROM runs
+      UNION ALL SELECT ap.channel_id, CASE WHEN NOT agents_dm AND ar.thread_root_id = ar.trigger_message_id
+          THEN NULL ELSE ap.thread_root_id END, ap.id
+        FROM approvals ap LEFT JOIN agent_runs ar ON ar.id = ap.run_id WHERE ap.org_id = r.org_id
         AND ap.id = ANY(refs) AND ap.run_id IS DISTINCT FROM p_run
-      UNION ALL SELECT o.channel_id, o.thread_root_id, o.id FROM outcomes o WHERE o.org_id = r.org_id
+      UNION ALL SELECT o.channel_id, CASE WHEN NOT agents_dm AND orr.thread_root_id = orr.trigger_message_id
+          THEN NULL ELSE o.thread_root_id END, o.id
+        FROM outcomes o LEFT JOIN agent_runs orr ON orr.id = o.run_id WHERE o.org_id = r.org_id
         AND o.id = ANY(refs) AND o.run_id IS DISTINCT FROM p_run
     )
     SELECT
@@ -512,14 +518,16 @@ BEGIN
       -- A place outside its own conversation that not everyone reads.
       OR EXISTS (SELECT 1 FROM places pl LEFT JOIN channels c ON c.org_id = r.org_id AND c.id = pl.channel_id
         WHERE c.id IS NULL OR (
-          NOT (pl.channel_id = r.channel_id AND (pl.thread_id = r.thread_root_id OR pl.id = r.thread_root_id
-            OR (NOT agents_dm AND (pl.thread_id IS NULL OR pl.thread_id = r.thread_root_id))))
-          AND NOT (c.kind = 'channel' AND c.visibility = 'public' AND cardinality(c.audience_role_ids) = 0)))
+          NOT coalesce(pl.channel_id = r.channel_id AND (pl.thread_id IS NOT DISTINCT FROM r.thread_root_id
+            OR pl.id IS NOT DISTINCT FROM r.thread_root_id
+            OR (NOT agents_dm AND (pl.thread_id IS NULL OR pl.thread_id = r.thread_root_id))), false)
+          AND NOT coalesce(c.kind = 'channel' AND c.visibility = 'public' AND cardinality(c.audience_role_ids) = 0,
+            false)))
       -- A file: everyone's, its conversation's, or private (a standalone Drive file included); a reached run's.
       OR EXISTS (SELECT 1 FROM artifacts f LEFT JOIN channels c ON c.id = f.channel_id
         WHERE f.org_id = r.org_id AND f.id = ANY(refs) AND (
-          NOT (f.share = 'everyone' OR (f.channel_id = r.channel_id AND NOT agents_dm)
-            OR (c.kind = 'channel' AND c.visibility = 'public' AND cardinality(c.audience_role_ids) = 0))
+          NOT (f.share = 'everyone' OR coalesce(f.channel_id = r.channel_id AND NOT agents_dm, false)
+            OR coalesce(c.kind = 'channel' AND c.visibility = 'public' AND cardinality(c.audience_role_ids) = 0, false))
           OR EXISTS (SELECT 1 FROM artifact_versions v JOIN agent_runs vr ON vr.id = v.run_id
             WHERE v.artifact_id = f.id AND vr.id <> p_run AND vr.personal_reached)))
     INTO reached;
