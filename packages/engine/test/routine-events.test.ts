@@ -209,6 +209,7 @@ describe("email", () => {
     snippet: `snippet of ${id}`,
     unread: true,
     hasAttachments: false,
+    folder: "INBOX",
   });
 
   test("the emails of a run that failed or was stopped are released to the next run", async () => {

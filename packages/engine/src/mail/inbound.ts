@@ -16,13 +16,14 @@ import { neutralizeUntrusted } from "../untrusted";
 import {
   accountRef,
   applyComposioStateFor,
+  composioUserId,
   type MailDeps,
   mailSlugs,
   markNeedsReconnect,
   orgMailAccounts,
 } from "./accounts";
-import { agentMailPolicy } from "./policies";
-import { formatAddress, matchesAddressRules, oneLine } from "./text";
+import { agentMailPolicy, type MailPolicy } from "./policies";
+import { formatAddress, inFolder, matchesAddressRules, oneLine, reportedFolders } from "./text";
 import { type MailFilter, watchesFor } from "./watches";
 
 const { mailWatches, mailSeen, mailAccounts, routines, routineRuns } = schema;
@@ -44,10 +45,48 @@ export function matchesMailFilter(filter: MailFilter, m: MailSummary) {
 interface QueuedMail {
   id: string;
   from: string;
+  /** The sender's address, for the policy checked again at each merge (absent on mail queued before it was kept). */
+  address?: string;
   subject: string;
   date: string;
   snippet: string;
+  /** The folders the mailbox reported it in (absent on mail queued before they were kept). */
+  folders?: string[];
 }
+
+/** The address in a `formatAddress` line (`Name <a@x.com>` or `a@x.com`); null for `(unknown)`. */
+const addressIn = (from: string) => {
+  const address = (/<([^<>]+)>\s*$/.exec(from)?.[1] ?? from).trim().toLowerCase();
+  return address.includes("@") ? address : null;
+};
+
+/**
+ * Whether a message may reach the routine's agent under its mail policy as it is NOW: in the watched folder and an
+ * allowed one, from an allowed sender, inside the window. A message whose folder can't be established is withheld.
+ */
+function mailAllowed(policy: MailPolicy, watchFolder: string, now: Date) {
+  const since = policy.windowDays === null ? null : now.getTime() - policy.windowDays * 86_400_000;
+  return (m: { folders: string[]; address: string | null; date: string }) => {
+    if (!inFolder(m.folders, watchFolder)) return false;
+    if (policy.folders.length > 0 && !policy.folders.some((f) => inFolder(m.folders, f))) return false;
+    if (policy.senders.length > 0 && (!m.address || !matchesAddressRules(policy.senders, m.address))) return false;
+    if (since !== null) {
+      const at = Date.parse(m.date);
+      if (Number.isNaN(at) || at < since) return false;
+    }
+    return true;
+  };
+}
+
+/**
+ * A queued message as `mailAllowed` reads it. Mail queued before its folders were kept counts as the watched folder's
+ * only when a poll of that folder found it (IMAP); a webhook's delivery then said nothing that can be trusted.
+ */
+const queuedFacts = (q: QueuedMail, watchFolder: string, polled: boolean) => ({
+  folders: q.folders ?? (polled ? [watchFolder] : []),
+  address: q.address ?? addressIn(q.from),
+  date: q.date,
+});
 
 /** The event summary: who, what, when, a short snippet, per message; marker-free, one line each. */
 function mailSummary(address: string, folder: string, readTool: string, messages: QueuedMail[], extra: number) {
@@ -90,12 +129,13 @@ export async function ingestMail(
     return { added: 0, fired: false };
   const policy = await agentMailPolicy(db, routine.orgId, routine.agentId, account.id);
   const now = deps.now?.() ?? new Date();
+  const allowed = mailAllowed(policy, watch.folder, now);
   const wanted = messages.filter(
     (m) =>
       matchesMailFilter(watch.filter, m) &&
-      // Never hand the agent a message it couldn't read itself.
-      (policy.senders.length === 0 || (m.from && matchesAddressRules(policy.senders, m.from.address))) &&
-      (policy.windowDays === null || Date.parse(m.date) >= now.getTime() - policy.windowDays * 86_400_000),
+      // Never hand the agent a message it couldn't read itself, nor one from outside the watched folder (a Composio
+      // delivery is checked by the folders its mailbox reported, never by the folder the watch asked for).
+      allowed({ folders: reportedFolders(m), address: m.from?.address ?? null, date: m.date }),
   );
   if (wanted.length === 0) return { added: 0, fired: false };
   const fresh = await db
@@ -110,13 +150,19 @@ export async function ingestMail(
       (m): QueuedMail => ({
         id: oneLine(m.id, 200),
         from: oneLine(formatAddress(m.from), 120),
+        ...(m.from ? { address: m.from.address } : {}),
         subject: oneLine(m.subject, 150),
         date: m.date,
         snippet: oneLine(m.snippet, 200),
+        folders: reportedFolders(m)
+          .slice(0, 50)
+          .map((f) => oneLine(f, 300)),
       }),
     );
   if (added.length === 0) return { added: 0, fired: false };
-  const merge = await mailMerge(db, routine.orgId, account, watch.folder);
+  const merge = await mailMerge(db, routine.orgId, account, watch.folder, (q) =>
+    allowed(queuedFacts(q, watch.folder, account.via === "imap")),
+  );
   // Bursts become one run (§6.3, §6.8): the new messages join the run still queued with its job alive,
   // or the run waiting to start (gathered while another works, or emails held from a run that didn't finish).
   const { outcome } = await queueEventRun({ db }, routine, {
@@ -130,19 +176,24 @@ export async function ingestMail(
   return { added: added.length, fired: outcome === "queued" };
 }
 
-/** How new messages join a mail run's event: one list (the first `MAX_MESSAGES_PER_RUN`, the rest counted). */
+/**
+ * How new messages join a mail run's event: one list (the first `MAX_MESSAGES_PER_RUN`, the rest counted). What the
+ * policy no longer allows (narrowed after it was queued) leaves the list before the cap, so it never crowds out mail
+ * the agent may read.
+ */
 async function mailMerge(
   db: Database,
   orgId: string,
   account: { id: string; address: string },
   folder: string,
+  allowed: (m: QueuedMail) => boolean,
 ): Promise<EventMerge> {
   const slugs = mailSlugs((await orgMailAccounts(db, orgId)).filter((a) => a.address));
   const readTool = `mail_${slugs.get(account.id) ?? "mailbox"}_read`;
   return (current, incoming) => {
     const listed = (e: Record<string, unknown>) => (Array.isArray(e.messages) ? (e.messages as QueuedMail[]) : []);
     const counted = (e: Record<string, unknown>) => (typeof e.extra === "number" ? e.extra : 0);
-    const all = [...listed(current), ...listed(incoming)];
+    const all = [...listed(current), ...listed(incoming)].filter(allowed);
     const kept = all.slice(0, MAX_MESSAGES_PER_RUN);
     const extra = counted(current) + counted(incoming) + all.length - kept.length;
     return {
@@ -173,11 +224,24 @@ export async function releaseRoutineEmails(deps: { db: Database }, routineRunId:
   if (!watch || watch.routineId !== routine.id) return false;
   const [account] = await db.select().from(mailAccounts).where(eq(mailAccounts.id, watch.accountId));
   if (!account || account.revokedAt) return false;
-  const merge = await mailMerge(db, routine.orgId, account, watch.folder);
+  // Released mail is checked again as the agent's access stands now, as new mail is.
+  const readable =
+    (await hasScope(db, routine.orgId, routine.agentId, account.id, "mail:read")) &&
+    (await watchesFor(db, routine.orgId, routine.agentId, account, routine.createdByUserId));
+  const policy = await agentMailPolicy(db, routine.orgId, routine.agentId, account.id);
+  const allowed = mailAllowed(policy, watch.folder, new Date());
+  const merge = await mailMerge(
+    db,
+    routine.orgId,
+    account,
+    watch.folder,
+    (q) => readable && allowed(queuedFacts(q, watch.folder, account.via === "imap")),
+  );
   const released = merge(
     { type: "email.received", accountId: account.id, watchId: watch.id, messages: [], extra: 0, summary: "" },
     run.event ?? {},
   ) as RoutineEventPayload;
+  if ((released.messages as unknown[]).length === 0) return false;
   await holdForNextRun({ db }, routine, released, merge);
   return true;
 }
@@ -209,7 +273,8 @@ export async function handleComposioWebhook(
     const trigger = COMPOSIO_MAIL_TRIGGERS[account.provider as ComposioMailToolkit];
     if (trigger)
       await countComposio(db, { orgId: account.orgId, toolkit: account.provider, action: trigger, events: 1 });
-    const r = await ingestMail(deps, watch.id, [event.message]);
+    const message = await withEstablishedFolders(deps, account, watch.folder, event.message);
+    const r = await ingestMail(deps, watch.id, [message]);
     return { type: event.type, fired: r.fired ? 1 : 0 };
   }
   if (event.type === "account.expired") {
@@ -229,6 +294,47 @@ export async function handleComposioWebhook(
     return { type: event.type, fired: 0 };
   }
   return { type: event.type, fired: 0 };
+}
+
+/**
+ * A delivered message with the folders its mailbox reports it in. When the delivery doesn't show it in the watched
+ * folder, the mailbox is asked: the message itself when the delivery named no folder (an Outlook payload may not),
+ * and the folder with the inbox role when the watch names the inbox by its default name (`INBOX`, which an Outlook
+ * folder id never is). Whatever can't be established stays unknown, and `ingestMail` withholds the message.
+ */
+async function withEstablishedFolders(
+  deps: Pick<MailDeps, "mail">,
+  account: typeof mailAccounts.$inferSelect,
+  folder: string,
+  message: MailSummary,
+): Promise<MailSummary> {
+  let known = reportedFolders(message);
+  if (inFolder(known, folder)) return message;
+  const connector = deps.mail?.composio?.connector;
+  if (!connector) return message;
+  try {
+    const provider = await connector.open({
+      id: account.id,
+      orgId: account.orgId,
+      provider: account.provider as "gmail" | "outlook",
+      via: "composio",
+      address: account.address,
+      externalAccountId: account.externalAccountId,
+      externalUserId: composioUserId(account.orgId),
+    });
+    try {
+      if (known.length === 0) known = reportedFolders(await provider.read(message.id));
+      if (!inFolder(known, folder) && folder.toUpperCase() === "INBOX") {
+        const inbox = (await provider.listFolders()).filter((f) => f.role === "inbox").map((f) => f.id);
+        if (known.some((f) => inbox.includes(f))) known = [...known, folder];
+      }
+    } finally {
+      await provider.close().catch(() => {});
+    }
+  } catch {
+    // The mailbox couldn't say: the message stays unplaced (withheld).
+  }
+  return { ...message, folders: known };
 }
 
 // ── Polling (IMAP) ─────────────────────────────────────────────
@@ -308,7 +414,9 @@ export async function pollMailWatches(
             updatedAt: now,
           })
           .where(eq(mailWatches.id, w.id));
-        if (r.messages.length > 0 && (await ingestMail(deps, w.id, r.messages)).fired) fired++;
+        // The poll listed the watched folder itself: that is where these messages are.
+        const placed = r.messages.map((m) => ({ ...m, folders: [...reportedFolders(m), w.folder] }));
+        if (placed.length > 0 && (await ingestMail(deps, w.id, placed)).fired) fired++;
       } catch (error) {
         failed++;
         if (error instanceof MailAuthError) {

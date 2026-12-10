@@ -509,6 +509,7 @@ test("email routines through the routines API, woken by a signed Composio webhoo
     connectedAccountId: "ca_1",
     message: {
       id: "g1",
+      folder: "INBOX",
       from: { address: "ana@acme.com" },
       to: [],
       cc: [],

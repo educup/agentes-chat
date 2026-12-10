@@ -311,7 +311,7 @@ describe("Composio client", () => {
     expect(profile?.body).toEqual({ connected_account_id: "ca_gmail", user_id: "org_1", arguments: { user_id: "me" } });
   });
 
-  test("triggers: Gmail query pushed to the source (inbox by default), Outlook unfiltered; deletes tolerate 404", async () => {
+  test("triggers: Gmail query and label pushed to the source (inbox by default), Outlook by folder; deletes tolerate 404", async () => {
     const { fetch, calls } = fakeFetch(
       (c) =>
         c.url.includes("/trigger_instances/") && c.url.endsWith("/upsert")
@@ -320,14 +320,17 @@ describe("Composio client", () => {
       (c) => (c.method === "DELETE" ? Response.json({ error: { message: "not found" } }, { status: 404 }) : undefined),
     );
     const client = createComposioClient({ apiKey: "k", fetch });
-    const gmail = { toolkit: "gmail" as const, connectedAccountId: "ca_g", userId: "org_1" };
+    const gmail = { toolkit: "gmail" as const, connectedAccountId: "ca_g", userId: "org_1", folder: "INBOX" };
     await client.createMailTrigger({ ...gmail, query: "from:(a@x.com OR @b.com)" });
     await client.createMailTrigger({ ...gmail, query: null });
     await client.createMailTrigger({ ...gmail, query: "label:clientes" });
-    const outlook = { toolkit: "outlook" as const, connectedAccountId: "ca_o", userId: "org_1" };
+    const outlook = { toolkit: "outlook" as const, connectedAccountId: "ca_o", userId: "org_1", folder: "AAFolder" };
     expect(await client.createMailTrigger({ ...outlook, query: "x" })).toEqual({
       triggerId: "ti_1",
     });
+    // A label watches that label, never the inbox; All Mail, every label but the spam and the trash.
+    await client.createMailTrigger({ ...gmail, folder: "Label_9", query: "from:(a@x.com)" });
+    await client.createMailTrigger({ ...gmail, folder: "ALL", query: null });
     const upserts = calls.filter((c) => c.url.endsWith("/upsert"));
     expect(upserts[0]?.url).toBe(`${BASE}/trigger_instances/GMAIL_NEW_GMAIL_MESSAGE/upsert`);
     expect(upserts.map((c) => c.body)).toEqual([
@@ -338,7 +341,13 @@ describe("Composio client", () => {
       },
       { connected_account_id: "ca_g", user_id: "org_1", trigger_config: { labelIds: "INBOX" } },
       { connected_account_id: "ca_g", user_id: "org_1", trigger_config: { query: "label:clientes" } },
-      { connected_account_id: "ca_o", user_id: "org_1", trigger_config: {} },
+      { connected_account_id: "ca_o", user_id: "org_1", trigger_config: { folder: "AAFolder" } },
+      {
+        connected_account_id: "ca_g",
+        user_id: "org_1",
+        trigger_config: { labelIds: "Label_9", query: "from:(a@x.com)" },
+      },
+      { connected_account_id: "ca_g", user_id: "org_1", trigger_config: { query: "-in:spam -in:trash" } },
     ]);
     expect(upserts[3]?.url).toBe(`${BASE}/trigger_instances/OUTLOOK_MESSAGE_TRIGGER/upsert`);
     await client.deleteTrigger("ti_1");
@@ -648,6 +657,7 @@ describe("Composio webhooks", () => {
       id: "18f1a2b3c4d5e6f7",
       threadId: "18f1a2b3c4d5e6f0",
       folder: "INBOX",
+      folders: ["INBOX", "UNREAD", "ALL"],
       from: { name: "Bia", address: "bia@cliente.com.br" },
       to: [{ address: "ana@acme.com" }, { address: "ops@acme.com" }],
       cc: [],

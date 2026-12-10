@@ -294,7 +294,7 @@ export function createFakeComposioClient(
     profileReads: [] as string[],
     triggers: new Map<
       string,
-      { toolkit: ComposioMailToolkit; connectedAccountId: string; userId: string; query: string | null }
+      { toolkit: ComposioMailToolkit; connectedAccountId: string; userId: string; folder: string; query: string | null }
     >(),
     deletedTriggers: [] as string[],
     /** Tools by `toolkit@version`. */

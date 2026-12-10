@@ -185,6 +185,7 @@ export async function syncMailWatch(
       toolkit,
       connectedAccountId: account.externalAccountId,
       userId: composioUserId(account.orgId),
+      folder: row.folder,
       // Outlook has no search language here: its mail is filtered on our side.
       query: toolkit === "gmail" ? gmailQuery(filter) : null,
     });
