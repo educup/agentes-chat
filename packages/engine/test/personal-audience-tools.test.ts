@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { boundedPolicyOf, TOOL_POLICY } from "../src/personal-agents/tool-policy";
+import { boundedPolicyOf, classifiedName } from "../src/personal-agents/tool-policy";
 
 /*
  * ADR 0283 §13: what a held run may do with each tool is one registry (`personal-agents/tool-policy.ts`). The server's
@@ -38,7 +38,7 @@ describe("a held run's tools (ADR 0283 §13)", () => {
   test("every built-in tool is classified", () => {
     const names = toolNames();
     expect(names.length).toBeGreaterThan(100);
-    expect(names.filter((n) => !TOOL_POLICY[n])).toEqual([]);
+    expect(names.filter((n) => !classifiedName(n))).toEqual([]);
   });
 
   test("an unlisted tool and a connected app's are refused to a held run", () => {
@@ -49,5 +49,24 @@ describe("a held run's tools (ADR 0283 §13)", () => {
     expect(boundedPolicyOf({ name: "create_issue" })).toBe("refuse-when-bounded");
     // A directory reads by the role it registered (`directoryRole`), never by its name.
     expect(boundedPolicyOf({ name: "crm_find_tools" })).toBe("refuse-when-bounded");
+    // Looking, not acting: a page or screen only as it is, kept nowhere.
+    expect(boundedPolicyOf({ name: "browser_tabs" }, { action: "list" })).toBe("read");
+    expect(boundedPolicyOf({ name: "browser_tabs" }, { action: "switch", tab: "t2" })).toBe("read");
+    expect(boundedPolicyOf({ name: "browser_tabs" }, { action: "open", url: "https://x.example/?q=1" })).toBe(
+      "refuse-when-bounded",
+    );
+    expect(boundedPolicyOf({ name: "browser_tabs" })).toBe("refuse-when-bounded");
+    for (const name of ["browser_screenshot", "desktop_screenshot"]) {
+      expect(boundedPolicyOf({ name }, {})).toBe("read");
+      expect(boundedPolicyOf({ name }, { path: "segredo.png" })).toBe("refuse-when-bounded");
+      expect(boundedPolicyOf({ name }, { share: { why: "x" } })).toBe("refuse-when-bounded");
+    }
+    for (const name of ["browser_open", "browser_close", "browser_check", "simulator_start", "simulator_stop"])
+      expect(boundedPolicyOf({ name }, {})).toBe("refuse-when-bounded");
+    // Own keys only.
+    for (const name of ["constructor", "toString", "__proto__", "hasOwnProperty"])
+      expect(boundedPolicyOf({ name })).toBe("refuse-when-bounded");
+    // A name more than one source gives, listed by no gateway: refused, whichever source's it would be.
+    expect(boundedPolicyOf({ name: "request_approval" })).toBe("refuse-when-bounded");
   });
 });

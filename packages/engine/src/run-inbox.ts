@@ -23,6 +23,7 @@ import { isAgentOnlyDm } from "./dms";
 import { publishChannelEvent } from "./events";
 import { cutText } from "./format";
 import type { Message } from "./messages";
+import { admitHeld, WITHHELD_TEXT } from "./personal-agents/admit";
 import { personalMessageSql } from "./personal-agents/manage";
 import { absorbMessages } from "./personal-agents/provenance";
 import { stripSentinel } from "./reply-policy";
@@ -460,18 +461,33 @@ export async function heldHere(
   run: Pick<AgentRun, "id" | "orgId" | "agentId" | "channelId" | "threadRootId" | "triggerMessageId" | "replyInThread">,
 ): Promise<string | null> {
   const rows = await db
-    .select({ title: approvals.title, params: approvals.params, status: approvals.status })
+    .select({
+      id: approvals.id,
+      runId: approvals.runId,
+      title: approvals.title,
+      params: approvals.params,
+      status: approvals.status,
+    })
     .from(approvals)
     .innerJoin(agentRuns, eq(agentRuns.id, approvals.runId))
     .where(heldHereWhere(run))
     .orderBy(asc(approvals.createdAt))
     .limit(10);
   if (rows.length === 0) return null;
+  // What a sibling run held to an audience asked (ADR 0283 §13) reaches this one only as `admitHeld` lets it: else
+  // its id and state alone.
+  const admitted = await admitHeld(
+    db,
+    run.orgId,
+    run.id,
+    rows.map((r) => ({ id: r.id, producerRunId: r.runId })),
+  );
   const lines = rows.map((r) => {
+    const turn = r.status === "approved" ? " [approved, runs once what was asked before it is done]" : "";
+    if (!admitted.has(r.id)) return `- request ${r.id} ${WITHHELD_TEXT}${turn}`;
     const params = Object.entries(scalarParams(r.params))
       .map(([k, v]) => `${k}=${v}`)
       .join(", ");
-    const turn = r.status === "approved" ? " [approved, runs once what was asked before it is done]" : "";
     return `- ${r.title}${params ? ` (${params})` : ""}${turn}`;
   });
   return [

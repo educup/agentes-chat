@@ -1,7 +1,7 @@
 import { schema, sql } from "@agenteschat/db";
 import { RULE_REMOVED_AUDIT } from "../approval-rules";
 
-const { agents, agentRuns, auditLog, channels } = schema;
+const { agents, agentRuns, auditLog, channels, routines } = schema;
 
 /** Audit IDs are text because a target may be a tool name. Compare UUIDs as text for those references. */
 export function personalAuditVisibleSql(viewerId: string | null) {
@@ -19,6 +19,9 @@ export function personalAuditVisibleSql(viewerId: string | null) {
         or (${auditLog.targetType} = 'agent' and pa.id::text = ${auditLog.targetId}
           and (${viewerId === null} or ${auditLog.action} in ('agent.handle_ceded', ${RULE_REMOVED_AUDIT})))
         or (${auditLog.action} = 'run.continued' and pa.id::text = ${auditLog.details}->>'agentId')
+        or (${auditLog.targetType} = 'routine' and (pa.id::text = ${auditLog.details}->>'agentId'
+          or exists (select 1 from ${routines} rt where rt.org_id = pa.org_id
+            and rt.id::text = ${auditLog.targetId} and rt.agent_id = pa.id)))
       )
   )`;
 }

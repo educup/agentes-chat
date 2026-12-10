@@ -13,7 +13,7 @@ import { redactCredentials as masked } from "./tool-detail";
 import type { ToolOutput } from "./tools/types";
 import { visibleWikiPageIds } from "./wiki-links";
 
-const { auditLog, agents, approvals, channels, issues, secretRequests, users } = schema;
+const { auditLog, agentRuns, agents, approvals, channels, issues, secretRequests, users } = schema;
 
 /**
  * The audit of what agents do: every tool call that matters, written by the
@@ -148,12 +148,16 @@ export async function recordToolCall(
   const named = call.tool === REQUEST_SECRET_TOOL || call.tool === MAKE_KEY_TOOL;
   const asked = named && typeof secretName === "string" && secretName ? secretName : null;
   const unnamed = (text: string) => (asked ? text.replaceAll(asked, "the secret") : text);
-  const input = call.confidential
+  // A run held to an audience (ADR 0283 §13): like a confidential thread's, the row keeps the tool and how it ended,
+  // never what the run typed (its input, title or reason, a failure's too), which admins read here for good.
+  const held = !call.confidential && call.runId !== null && (await toolCallerHeld(db, call.runId));
+  const hidden = call.confidential === true || held;
+  const input = hidden
     ? {}
     : asked === null
       ? call.input
       : (JSON.parse(unnamed(JSON.stringify(rest))) as Record<string, unknown>);
-  const reason = call.confidential ? null : call.reason && unnamed(call.reason);
+  const reason = hidden ? null : call.reason && unnamed(call.reason);
   await recordAudit(db, {
     orgId: call.orgId,
     actor: { type: "agent", id: call.agentId },
@@ -162,8 +166,9 @@ export async function recordToolCall(
     details: {
       kind: call.kind,
       ...(call.connector ? { connector: call.connector } : {}),
-      ...(call.title && !call.confidential ? { title: cutText(masked(call.title), MAX_TITLE) } : {}),
+      ...(call.title && !hidden ? { title: cutText(masked(call.title), MAX_TITLE) } : {}),
       ...(call.confidential ? { confidential: true } : {}),
+      ...(held ? { held: true } : {}),
       behind: call.authority?.kind ?? null,
       ...(call.authority?.kind === "routine" && call.authority.brief
         ? { routine: { id: call.authority.brief.routineId, name: call.authority.brief.name } }
@@ -175,7 +180,7 @@ export async function recordToolCall(
       ...(call.secretRequestId ? { secretRequestId: call.secretRequestId } : {}),
       ...(call.approvalRules?.length ? { approvalRules: call.approvalRules } : {}),
       ...(call.unasked ? { approvalsLevel: "never" } : {}),
-      ...(call.about && !call.confidential ? { about: call.about } : {}),
+      ...(call.about && !hidden ? { about: call.about } : {}),
       ...(call.personalOf ? { personalOf: call.personalOf } : {}),
     },
     runId: call.runId,
@@ -183,6 +188,17 @@ export async function recordToolCall(
     onBehalfOfUserId: call.authority?.personId ?? null,
     outcome: call.outcome,
   }).catch(() => {});
+}
+
+/** Whether the run that made a tool call is held to an audience (ADR 0283 §13). */
+async function toolCallerHeld(db: Executor, runId: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(runId)) return false;
+  const [row] = await db
+    .select({ id: agentRuns.id })
+    .from(agentRuns)
+    .where(and(eq(agentRuns.id, runId), sql`${agentRuns.personalAudience} is not null`))
+    .catch(() => []);
+  return Boolean(row);
 }
 
 // ── Reading it ────────────────────────────────────────────────────────────

@@ -532,12 +532,7 @@ export async function moveToBackground(
     const [anchor] = await db.select().from(messages).where(eq(messages.id, handed.anchorMessageId));
     return anchor ? { work: handed, anchor: anchor as Message, queued: handed.status === "queued" } : null;
   }
-  // A run held to an audience (ADR 0283 §13) keeps no words in its work's row, its thread's name or a card: its title
-  // and plan go only into its held messages (the anchor, its updates, its report).
-  const held = current?.personalAudience != null;
-  const words = held
-    ? { title: "", say: "" }
-    : await workWords(deps, runId, input.title, input.how === "auto" && !input.say);
+  const words = await workWords(deps, runId, input.title, input.how === "auto" && !input.say);
   const title = words.title;
   const moved = await db.transaction(async (tx) => {
     await audienceFirst(tx, runId);
@@ -585,7 +580,7 @@ export async function moveToBackground(
         anchorMessageId: anchor.id,
         ownThread,
         title,
-        plan: held ? [] : (input.plan ?? []),
+        plan: input.plan ?? [],
         status: queued ? "queued" : "live",
         how: input.how,
         requestedByUserId: requester,
@@ -634,10 +629,8 @@ export async function moveToBackground(
   if (!moved) return null;
   localMoves.add(runId);
   const { work, anchor, run, home } = moved;
-  // A card for substantial work, or the issue the run already works on (§4). None for a held run's.
-  if (held) {
-    // Nothing: a card's title and description would reach the Tasks board's readers.
-  } else if (input.card !== undefined && input.card !== false) {
+  // A card for substantial work, or the issue the run already works on (§4).
+  if (input.card !== undefined && input.card !== false) {
     await ensureWorkCard(deps, work.id, {
       number: typeof input.card === "number" ? input.card : undefined,
       description: input.description,
@@ -689,12 +682,8 @@ export async function handOverWork(
   if (!target || target.workId || isTerminal(target.status) || target.triggerMessageId !== c.messageId) return null;
   const home = await handedHome(db, target);
   if (!home) return null;
-  // A run held to an audience (ADR 0283 §13) keeps no words in its work's row: its title and plan go only into its
-  // held messages.
-  const held = target.personalAudience !== null;
-  const title = held
-    ? ""
-    : plainText(input.title, WORK_LIMITS.titleMax) || plainText(c.question.split("\n")[0], WORK_LIMITS.titleMax);
+  const title =
+    plainText(input.title, WORK_LIMITS.titleMax) || plainText(c.question.split("\n")[0], WORK_LIMITS.titleMax);
   const work = await db.transaction(async (tx) => {
     const [run] = await tx.select().from(agentRuns).where(eq(agentRuns.id, target.id)).for("update");
     if (!run || run.workId || isTerminal(run.status)) return null;
@@ -719,7 +708,7 @@ export async function handOverWork(
         anchorMessageId: c.messageId,
         ownThread: false,
         title,
-        plan: held ? [] : (input.plan ?? []),
+        plan: input.plan ?? [],
         status: queued ? "queued" : "live",
         how: "handed",
         consultationId: c.id,
@@ -809,15 +798,6 @@ export async function moveRun(
  * say the agent works on and what its task is called. Empty when nothing names it (the apps say "in the background").
  * `say`: on a move the server made, the same call also words the agent's line about the work (empty when it can't).
  */
-/** Whether the run `runId` is held to an audience (ADR 0283 §13). */
-async function workRunHeld(db: Executor, runId: string) {
-  const [row] = await db
-    .select({ id: agentRuns.id })
-    .from(agentRuns)
-    .where(and(eq(agentRuns.id, runId), sql`${agentRuns.personalAudience} is not null`));
-  return Boolean(row);
-}
-
 async function workWords(
   deps: { db: Database; context?: ContextDeps },
   runId: string,
@@ -928,14 +908,13 @@ export async function postWorkUpdate(
     if (locked.updateSeq > 0 && since < gap) {
       const due = locked.nextUpdateAt ?? new Date(locked.lastUpdateAt.getTime() + WORK_LIMITS.minGapMs);
       // Agents have no clock and update after each step: the plan they sent still moves the card.
-      const [planned] =
-        input.plan && !(await workRunHeld(tx, runId))
-          ? await tx
-              .update(agentWorks)
-              .set({ plan: input.plan, updatedAt: now })
-              .where(eq(agentWorks.id, locked.id))
-              .returning()
-          : [];
+      const [planned] = input.plan
+        ? await tx
+            .update(agentWorks)
+            .set({ plan: input.plan, updatedAt: now })
+            .where(eq(agentWorks.id, locked.id))
+            .returning()
+        : [];
       return {
         ok: false as const,
         quiet: true,
@@ -947,9 +926,7 @@ export async function postWorkUpdate(
     if (!run) return { ok: false as const, reason: "This work ended." };
     const seq = locked.updateSeq + 1;
     const next = clampNext(input.nextUpdateMin);
-    // A held run's update (ADR 0283 §13) is a held message; the work's row keeps none of its words.
-    const held = run.personalAudience !== null;
-    const named = title && !locked.title && !held ? title : "";
+    const named = title && !locked.title ? title : "";
     const message = await insertMessage(tx, {
       orgId: locked.orgId,
       channelId: locked.channelId,
@@ -963,9 +940,9 @@ export async function postWorkUpdate(
       .set({
         updateSeq: seq,
         lastUpdateAt: now,
-        lastUpdateText: held ? "" : text,
+        lastUpdateText: text,
         nextUpdateAt: locked.status === "live" ? new Date(now.getTime() + next * 60_000) : null,
-        ...(input.plan && !held ? { plan: input.plan } : {}),
+        ...(input.plan ? { plan: input.plan } : {}),
         ...(named ? { title: named } : {}),
         updatedAt: now,
       })
@@ -1903,8 +1880,7 @@ export async function ensureWorkCard(
     .where(eq(agentRuns.workId, work.id))
     .orderBy(desc(agentRuns.createdAt))
     .limit(1);
-  // A held run's work (ADR 0283 §13) has no card: its words would reach the Tasks board's readers.
-  if (!run || run.personalAudience !== null) return null;
+  if (!run) return null;
   // A card needs a name: an unnamed work (its model failed at the move) is named now, else at its next check-in.
   if (!work.title) {
     const { title } = await workWords(deps, run.id, "");

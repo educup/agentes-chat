@@ -41,6 +41,7 @@ import { insertMessage, messageView, parseMentionHandles } from "./messages";
 import { adminsOf } from "./notification-producers";
 import { can, getMembership } from "./organizations";
 import type { RolePermission } from "./permissions";
+import { admitHeld } from "./personal-agents/admit";
 import { offerProxyTool } from "./proxy-card";
 import { personBehindCall, relayedRefusal, relayedRequest } from "./requester";
 import { isRightHand } from "./right-hand";
@@ -1425,8 +1426,16 @@ function rightHandCards(deps: { pubsub?: PubSub; context?: ContextDeps }): ToolD
             ...bodyCode(APPROVALS_CARD),
             actionCard: card,
           });
+          // A request a run held to an audience asked (ADR 0283 §13) reaches this run's words only as `admitHeld` lets it.
+          const admitted = await admitHeld(
+            ctx.db,
+            ctx.orgId,
+            ctx.runId || null,
+            waiting.map((a) => ({ id: a.id, producerRunId: a.runId })),
+          );
+          const titles = waiting.map((a) => (admitted.has(a.id) ? a.title : `request ${a.id}`));
           return {
-            content: `Posted ${waiting.length} approval${waiting.length > 1 ? "s" : ""} on a card: ${waiting.map((a) => a.title).join("; ")}. They decide each there; nothing is decided yet.`,
+            content: `Posted ${waiting.length} approval${waiting.length > 1 ? "s" : ""} on a card: ${titles.join("; ")}. They decide each there; nothing is decided yet.`,
             data: { actionCard: { messageId } },
           };
         } catch (error) {

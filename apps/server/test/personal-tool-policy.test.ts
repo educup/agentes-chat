@@ -7,23 +7,30 @@ import {
   BOUNDED_TOOL_REFUSAL,
   boundedPolicyOf,
   CONNECTOR_ALL,
+  classifiedName,
+  createMissionBridgeToolSource,
+  createToolGateway,
   directoryRole,
   type McpConnect,
+  SOURCE_POLICY,
   TOOL_POLICY,
   type ToolContext,
   type ToolDefinition,
+  type ToolSource,
 } from "@agenteschat/engine";
 import { browser, createTestServer, seedOrg, signUp, type TestServer } from "./harness";
 
 /*
- * ADR 0283 §13: what a held run may do with each tool is one registry (`personal-agents/tool-policy.ts`). This lists
- * the tools of the server's real sources, as its engine builds them, over agents and runs that make each source list
- * what it can: a plain agent's run in a channel, in the background and through a computer's bridge (with and without a
- * mission task), an agent with no grants (the computer's, the browser's and the person's apps' tools are listed to it
- * as not allowed yet), an agent granted everything (missions, the sandbox), and a connected app with a directory.
- * Every built-in tool listed must be classified; a connected app's tool is refused, and a directory reads, by the role
- * the directory registered for it. Tools only a source with a computer, a mailbox, a database or a git host lists are
- * classified by the source scan in `packages/engine/test/personal-audience-tools.test.ts`.
+ * ADR 0283 §13: what a held run may do with each tool definition is one registry (`personal-agents/tool-policy.ts`).
+ * This lists every source's definitions, as the server's engine builds them, one by one (none merged by name), over
+ * agents and runs that make each source list what it can: a plain agent's run in a channel, in the background and
+ * through a computer's bridge (with and without a mission task), an agent with no grants (the computer's, the
+ * browser's and the person's apps' tools are listed to it as not allowed yet), an agent granted everything (missions,
+ * the sandbox), a phone on the workspace's roster, a connected app big enough for a directory, the mission task's own
+ * gateway, and a source a test injects. Every built-in definition must be classified by its source and name; a
+ * connected app's, or an injected source's, is refused; a directory reads by the role the directory registered for it.
+ * Tools only a source with a computer, a mailbox, a database or a git host lists are classified by the source scan in
+ * `packages/engine/test/personal-audience-tools.test.ts`.
  */
 
 const sourcesOf = (dir: string): string[] =>
@@ -43,6 +50,20 @@ const connectorTools = Array.from({ length: 45 }, (_, i) => ({
   inputSchema: { type: "object" },
 }));
 
+/** A source a test injects into the engine (`toolSources`): its tools are no built-in's. */
+const injected: ToolSource = {
+  name: "injected-probe",
+  tools: async () => [
+    {
+      name: "probe_write",
+      description: "Writes somewhere.",
+      inputSchema: { type: "object" },
+      scope: "",
+      execute: async () => ({ content: "ok" }),
+    },
+  ],
+};
+
 async function serverWithEverything() {
   const mcpConnect: McpConnect = async () => ({
     listTools: async () => connectorTools,
@@ -51,12 +72,17 @@ async function serverWithEverything() {
   });
   t = await createTestServer({
     mcpConnect,
+    toolSources: [injected],
     resolveHost: async () => ["93.184.216.34"],
     env: { BRAVE_SEARCH_API_KEY: "brave-test-key", FEEDBACK_EMAIL: "feedback@example.com" },
   });
   const owner = browser(t);
   await signUp(owner, "owner@example.com");
   const seed = await seedOrg(owner);
+  // A phone on the roster: the device tools list.
+  await t.db
+    .insert(schema.machinePhones)
+    .values({ orgId: seed.orgId, platform: "android", serial: "R5CT1234", name: "Pixel 8" });
   const agent = async (handle: string) =>
     (await (
       await owner(`/api/app/organizations/${seed.orgId}/agents`, {
@@ -109,17 +135,26 @@ async function serverWithEverything() {
     contexts,
     // Tools on demand: the groups not loaded behind the run's own directory. Without: the big app as its directory.
     directoryContexts: [ctx(everything.id, { loadedGroups: [] }), ctx(everything.id)],
+    taskContext: ctx(seed.agentId, { bridge: { machineId: crypto.randomUUID(), taskId: crypto.randomUUID() } }),
   };
 }
 
 describe("a held run's tools, from the server's real sources (ADR 0283 §13)", () => {
-  test("every built-in tool is classified; a connected app's is refused; a directory reads by its role", async () => {
-    const { contexts, directoryContexts } = await serverWithEverything();
-    const listed = new Map<string, ToolDefinition>();
-    for (const c of contexts) for (const tool of await t.engine.tools.every(c)) listed.set(tool.name, tool);
-    const builtIn = [...listed.values()].filter((tool) => !tool.connectionId);
-    const connected = [...listed.values()].filter((tool) => tool.connectionId);
+  test("every built-in definition is classified by its source and name; a connected app's and an injected source's are refused; a directory reads by its role", async () => {
+    const { contexts, directoryContexts, taskContext } = await serverWithEverything();
+    // The mission task's own gateway: a task's executor gets only these (`taskGatewayOf`).
+    const taskGateway = createToolGateway({ sources: [createMissionBridgeToolSource({} as never)] });
+    const listed: { source: string; tool: ToolDefinition }[] = [];
+    for (const c of contexts)
+      for (const { source, tools } of await t.engine.tools.bySource(c))
+        for (const tool of tools) listed.push({ source, tool });
+    for (const { source, tools } of await taskGateway.bySource(taskContext))
+      for (const tool of tools) listed.push({ source, tool });
+
+    const builtIn = listed.filter(({ tool, source }) => !tool.connectionId && source !== injected.name);
+    const connected = listed.filter(({ tool }) => tool.connectionId);
     // The sources this fixture reaches, each by one of its tools.
+    const names = new Set(listed.map(({ tool }) => tool.name));
     for (const name of [
       "web_search",
       "browser_do",
@@ -128,11 +163,33 @@ describe("a held run's tools, from the server's real sources (ADR 0283 §13)", (
       "run_code",
       "send_feedback",
       "set_status",
+      "phone_screenshot",
+      "simulator_start",
+      "report",
+      "permission_prompt",
     ])
-      expect(listed.has(name)).toBe(true);
-    expect(builtIn.filter((tool) => !TOOL_POLICY[tool.name]).map((tool) => tool.name)).toEqual([]);
-    expect(connected.length).toBe(connectorTools.length);
-    expect(connected.filter((tool) => boundedPolicyOf(tool) !== "refuse-when-bounded")).toEqual([]);
+      expect([name, names.has(name)]).toEqual([name, true]);
+    expect(builtIn.filter(({ tool }) => !classifiedName(tool.name)).map(({ tool }) => tool.name)).toEqual([]);
+    // A name more than one source gives is classified for each of those sources.
+    const sourcesByName = new Map<string, Set<string>>();
+    for (const { source, tool } of builtIn)
+      sourcesByName.set(tool.name, new Set([...(sourcesByName.get(tool.name) ?? []), source]));
+    const shared = [...sourcesByName].filter(([, sources]) => sources.size > 1);
+    expect(shared.map(([name]) => name)).toContain("permission_prompt");
+    for (const [name, sources] of shared)
+      for (const source of sources)
+        expect([source, name, Boolean(SOURCE_POLICY[source]?.[name])]).toEqual([source, name, true]);
+    // Each definition as the gateway judges it: a mission's tools are refused, the owner's approval isn't.
+    for (const { tool } of builtIn.filter(({ source }) => source.startsWith("mission")))
+      expect([tool.name, boundedPolicyOf(tool, {})]).toEqual([tool.name, "refuse-when-bounded"]);
+    const ownersApproval = builtIn.find(
+      ({ source, tool }) => source === "approval-requests" && tool.name === "request_approval",
+    );
+    expect(ownersApproval && boundedPolicyOf(ownersApproval.tool, {})).toBe("audience-aware");
+    expect(connected.length).toBeGreaterThanOrEqual(connectorTools.length);
+    expect(connected.filter(({ tool }) => boundedPolicyOf(tool, {}) !== "refuse-when-bounded")).toEqual([]);
+    const probe = listed.find(({ source }) => source === injected.name);
+    expect(probe && boundedPolicyOf(probe.tool, {})).toBe("refuse-when-bounded");
 
     // The connected app goes as its directory, and the run's own tools on demand behind one too.
     const shown = (await Promise.all(directoryContexts.map((c) => t.engine.tools.list(c)))).flat();
@@ -146,13 +203,19 @@ describe("a held run's tools, from the server's real sources (ADR 0283 §13)", (
     expect(boundedPolicyOf(lookalike)).toBe("refuse-when-bounded");
     expect(BOUNDED_TOOL_REFUSAL).toContain("restricted content");
 
-    // The registry names no tool that doesn't exist: each is listed here or named in the engine's sources.
-    const engineText = sourcesOf(join(import.meta.dir, "..", "..", "..", "packages", "engine", "src"))
+    // The registry names no tool that doesn't exist: each is listed here or named in the engine's or the protocol's
+    // sources.
+    const text = [
+      ...sourcesOf(join(import.meta.dir, "..", "..", "..", "packages", "engine", "src")),
+      ...sourcesOf(join(import.meta.dir, "..", "..", "..", "packages", "adapters", "src")),
+    ]
       .filter((path) => !path.endsWith("tool-policy.ts"))
       .map((path) => readFileSync(path, "utf8"))
       .join("\n");
-    expect(Object.keys(TOOL_POLICY).filter((name) => !listed.has(name) && !engineText.includes(`"${name}"`))).toEqual(
-      [],
-    );
+    const registered = [
+      ...Object.keys(TOOL_POLICY),
+      ...Object.values(SOURCE_POLICY).flatMap((byName) => Object.keys(byName)),
+    ];
+    expect(registered.filter((name) => !names.has(name) && !text.includes(`"${name}"`))).toEqual([]);
   }, 60_000);
 });

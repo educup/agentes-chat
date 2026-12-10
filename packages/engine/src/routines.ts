@@ -179,19 +179,7 @@ export type RoutineTarget =
    * `reminder`: at the time the agent just posts "Reminder: …" mentioning
    * `forUserId` (no run); otherwise the agent is asked, as in any routine.
    */
-  | {
-      type: "conversation";
-      channelId: string;
-      threadId: string | null;
-      reminder?: boolean;
-      forUserId?: string;
-      /**
-       * A reminder a run held to an audience set (ADR 0283 §13): that audience and the run. Its message posts held to
-       * it, and an agent reads its words only as `admitHeld` lets it.
-       */
-      audience?: string[];
-      heldRunId?: string;
-    }
+  | { type: "conversation"; channelId: string; threadId: string | null; reminder?: boolean; forUserId?: string }
   /**
    * Redoes a widget in place (ADR 0135 §4): its runs speak only through `update_widget`. Its schedule, instructions
    * and name follow the widget (`syncWidgetRoutine`); people change them from the widget, never here.
@@ -1771,13 +1759,21 @@ export async function routineSeer(
       .filter((a) => canTalkTo(a, viewerId, talks) || managesRoutinesOf(a, viewerId, membership))
       .map((a) => a.id),
   );
-  return (r) => r.createdByUserId === viewerId || listed.has(r.agentId);
+  // A personal agent's routines (ADR 0283) are its owner's alone: no admin, editor or creator besides sees them.
+  const personalOwner = new Map(
+    agentRows.flatMap((a) => (a.scope === "personal" ? [[a.id, a.ownerUserId] as const] : [])),
+  );
+  return (r) =>
+    personalOwner.has(r.agentId)
+      ? personalOwner.get(r.agentId) === viewerId
+      : r.createdByUserId === viewerId || listed.has(r.agentId);
 }
 
 const seerRows = (db: Database, orgId: string) =>
   db
     .select({
       id: agents.id,
+      scope: agents.scope,
       ownerUserId: agents.ownerUserId,
       ownerRoleId: agents.ownerRoleId,
       audienceMode: agents.audienceMode,
@@ -2679,8 +2675,6 @@ async function fireClaimedRun(deps: RoutineDeps, run: RunRow) {
           threadId: target.threadId,
           author: { type: "agent", agentId: agent.id, runId: null, hop: 0, stretchId: null },
           body: `${mention}Reminder: ${routine.prompt}`,
-          // A held run's reminder (ADR 0283 §13) posts held to its audience: the gate checks it again here.
-          ...(target.audience ? { audience: target.audience } : {}),
           meta: {
             // The app shows its own "Reminder" label (translated) with this text, without the body's prefix.
             reminderText: routine.prompt,
@@ -3003,8 +2997,6 @@ export async function createReminder(
     forUserId?: string;
     /** At the time, ask the agent to do it (a run) instead of only reminding. */
     askAgent?: boolean;
-    /** Set by a run held to an audience (ADR 0283 §13): that audience and the run. */
-    held?: { audience: readonly string[]; runId: string } | null;
   },
 ): Promise<ReminderView> {
   const { db } = deps;
@@ -3027,7 +3019,6 @@ export async function createReminder(
     threadId: input.threadId,
     reminder: !input.askAgent,
     forUserId: input.forUserId ?? requesterId,
-    ...(input.held ? { audience: [...input.held.audience], heldRunId: input.held.runId } : {}),
   };
   const [row] = await db
     .insert(routines)
