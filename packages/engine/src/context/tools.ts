@@ -91,6 +91,7 @@ import {
   checkPermissionText,
   consolidateItem,
   getContextItems,
+  HeldOnTheWay,
   howToChannels,
   howToSql,
   howToSubject,
@@ -1358,6 +1359,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
             access: lines.map((l) => ({ agentId: idOf(l.agent), lines: [l.line] })),
             rationale: str(input.reason),
             requesterId: requester,
+            runId: ctx.runId,
           });
           if (proposals.length === 0) return fail(`Nothing to change. ${skipped.join(" ")}`);
           const left = skipped.length ? ` Left out: ${skipped.join(" ")}` : "";
@@ -1374,6 +1376,8 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
           );
           return await showRows(deps, ctx, requester, { ...settled, content: `${settled.content}${left}`, text });
         } catch (error) {
+          // Reached while it proposed (R6): nothing was proposed.
+          if (error instanceof HeldOnTheWay) return { content: HELD_INSTRUCTIONS_REFUSAL, isError: true };
           return { content: error instanceof Error ? error.message : "Could not change it", isError: true };
         }
       },
@@ -1745,6 +1749,7 @@ async function saveForTeam(
       change: input.content,
       rationale: "Asked to keep it for the whole team.",
       requesterId: input.person,
+      runId: ctx.runId,
     });
     if (proposals.length === 0) return { content: "Not saved: the team already keeps this.", isError: true };
     const settled = await settleRequested({ ...deps, context: deps }, ctx, input.person, proposals, input.words);

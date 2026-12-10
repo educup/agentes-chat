@@ -861,7 +861,7 @@ async function callsOfRun(
   ctx: Pick<ToolContext, "db" | "orgId" | "runId">,
   /** Only the call it returns is taken in (twentieth round, R5): its number; none, nothing (a listing). */
   returning: number | null = null,
-): Promise<HookCall[] | null> {
+): Promise<{ calls: HookCall[]; returned: HookCall | null } | null> {
   const [run] = await ctx.db
     .select({
       orgId: agentRuns.orgId,
@@ -896,10 +896,13 @@ async function callsOfRun(
     );
   const gated = await gate(routineRun.event, false);
   const calls = gated.withheld === true ? [] : callsOf(gated);
-  // The one call returned, taken in and marked alone.
+  // The one call returned, taken in and marked alone, as the final gate gives it (twenty-first round): withheld there,
+  // nothing of it is returned.
   const call = returning !== null ? calls[returning - 1] : undefined;
-  if (call) await gate({ ...gated, calls: [call] }, true);
-  return calls;
+  if (!call) return { calls, returned: null };
+  const final = await gate({ ...gated, calls: [call] }, true);
+  const [shown] = final.withheld === true ? [] : callsOf(final);
+  return { calls, returned: shown ?? null };
 }
 
 /** `read_webhook_call`, listed only in a webhook routine's runs: one call's kept headers and body, inside the envelope. */
@@ -917,9 +920,11 @@ export function createWebhookCallToolSource(): ToolSource {
     describe: (input) => ({ title: "Read a webhook call", detail: `Call ${String(input.call ?? "")}` }),
     async execute(input, ctx) {
       const n = Number(input.call);
-      const calls = await callsOfRun(ctx, Number.isInteger(n) ? n : null);
-      if (!calls) return { content: "Only a webhook routine's run has calls to read.", isError: true };
-      const call = Number.isInteger(n) ? calls[n - 1] : undefined;
+      const read = await callsOfRun(ctx, Number.isInteger(n) ? n : null);
+      if (!read) return { content: "Only a webhook routine's run has calls to read.", isError: true };
+      const { calls, returned: call } = read;
+      const listed = Number.isInteger(n) ? calls[n - 1] : undefined;
+      if (listed && !call) return { content: `Call ${n} can't be read in this run.`, isError: true };
       if (!call) {
         return {
           content: `This run has ${calls.length} call${calls.length === 1 ? "" : "s"}: give a number from 1 to ${calls.length}.`,
