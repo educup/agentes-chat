@@ -901,7 +901,8 @@ export async function uploadComposioFiles(
   const files: { name: string; id: string; file: Awaited<ReturnType<typeof fileBytesOf>> }[] = [];
   for (const name of names) {
     const given = String(input[name]).trim();
-    const id = DRIVE_ID.exec(given)?.[0];
+    // The same file however its id is cased (twenty-third round): read once, its snapshot for every argument.
+    const id = DRIVE_ID.exec(given)?.[0]?.toLowerCase();
     if (!id)
       return `${name} takes a file of the workspace's Drive by its id, and "${cutText(given, 80)}" isn't one. A file on your computer goes to the Drive first with upload_file, which answers with its id. Nothing was uploaded.`;
     // A file named twice is read once, and that one read goes up for both (twenty-second round): the version the guard

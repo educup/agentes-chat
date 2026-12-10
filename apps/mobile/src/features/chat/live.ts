@@ -70,7 +70,7 @@ import {
 } from "@agenteschat/client";
 import { type AgentUnavailableEvent, isAgentUnavailable } from "@agenteschat/client/lib/audience";
 import { newerBlockState } from "@agenteschat/client/lib/blocks";
-import { deviceWaitEventOf } from "@agenteschat/client/lib/devices";
+import { deviceWaitEventOf, deviceWaitMerged } from "@agenteschat/client/lib/devices";
 import { isReturnLine } from "@agenteschat/client/lib/notices";
 import { playSound } from "@agenteschat/client/lib/sounds";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
@@ -448,7 +448,7 @@ function applyToCache(qc: QueryClient, orgId: string, channelId: string, event: 
       // An agent's wait for a device ended (or changed): its card says how, without a reload.
       const wait = deviceWaitEventOf(event);
       if (wait) {
-        cacheMessageMeta(qc, orgId, wait.channelId, wait.messageId, () => ({ deviceWait: wait.deviceWait }));
+        cacheMessageMeta(qc, orgId, wait.channelId, wait.messageId, (meta) => deviceWaitMerged(meta, wait.deviceWait));
         if (wait.threadId) void qc.invalidateQueries({ queryKey: keys.thread(orgId, wait.channelId, wait.threadId) });
       }
       break;

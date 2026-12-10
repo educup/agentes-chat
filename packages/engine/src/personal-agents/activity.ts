@@ -333,12 +333,23 @@ async function projectActivity(db: Database, orgId: string, event: ChannelEvent)
       .where(and(eq(agentRuns.orgId, orgId), inArray(agentRuns.id, idsOf(frame.runId))));
     if (run) direct.push(run.agentId);
   }
+  /** The readers a card's message was stored for (held to its run's audience): its updates go to them alone. */
+  let cardAudience: readonly string[] | null = null;
   if (PRIVATE_CARD_EVENTS.has(event.type) && typeof frame.messageId === "string") {
     const message = await getMessage(db, orgId, frame.messageId);
     if (message?.authorAgentId && personalInternalCard(message.meta)) direct.push(message.authorAgentId);
+    // A card held to an audience (twenty-third round): its stored meta is stripped, so its audience decides, and its
+    // agent's owner sees it as before.
+    if (message?.audience) {
+      cardAudience = message.audience;
+      if (message.authorAgentId) direct.push(message.authorAgentId);
+    }
   }
   const owners = await personalAgentOwners(db, orgId, direct);
   // Kept for this event: whether its agent is personal, read once with the owners (`channelActivityForViewers`).
   ownersOfEvent.set(event, owners);
-  return (viewerId: string) => (direct.some((id) => privateAgentFor(owners, id, viewerId)) ? null : event);
+  return (viewerId: string) =>
+    (cardAudience && !cardAudience.includes(viewerId)) || direct.some((id) => privateAgentFor(owners, id, viewerId))
+      ? null
+      : event;
 }

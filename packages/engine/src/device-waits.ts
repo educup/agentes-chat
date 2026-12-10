@@ -308,9 +308,10 @@ async function endCard(deps: DeviceWaitDeps, run: OpenWait["run"], waitId: strin
     channelId: run.channelId,
     threadId: found.threadId,
     messageId: found.id,
-    deviceWait: (found.held
-      ? { waitId: card.waitId, state: card.state, endedAt: card.endedAt }
-      : card) as unknown as Record<string, unknown>,
+    deviceWait: (found.held ? { state: card.state, endedAt: card.endedAt } : card) as unknown as Record<
+      string,
+      unknown
+    >,
   });
   await resolveNotifications(deps, run.orgId, { groupKey: `device-waiting:${waitId}` }).catch(() => 0);
   return card;
