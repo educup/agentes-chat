@@ -1,4 +1,5 @@
 import { and, type Database, eq, inArray, schema, sql } from "@agenteschat/db";
+import { getAgentCached } from "../agents";
 import { personalDmSql } from "../dms";
 import { NotFoundError } from "../errors";
 import type { ChannelEvent } from "../events";
@@ -155,23 +156,49 @@ export async function privateCardAudience(db: Database, orgId: string, agentId: 
  * What a live event of a run's work says in the run's own words (a tool's detail, a command, a code line, what it
  * said on the way, a step's text): for a run held to an audience (ADR 0283 §13), only that audience's people get them.
  */
-const RUN_WORDS = ["detail", "command", "code", "said", "text", "output", "progress", "intent", "summary", "input"];
+const RUN_WORDS = [
+  "detail",
+  "command",
+  "code",
+  "said",
+  "text",
+  "output",
+  "progress",
+  "intent",
+  "summary",
+  "input",
+  // A failure's words (a provider's or a command line's): outside the audience, its typed code alone.
+  "error",
+  "message",
+  "reason",
+];
 
 /** Prepare one channel event for all sockets on the replica. The actual recipient is checked at delivery. */
 export async function channelActivityForViewers(db: Database, orgId: string, event: ChannelEvent) {
   const project = await projectActivity(db, orgId, event);
-  const runId = recordOf(event).runId;
+  const frame = recordOf(event);
+  const runId = frame.runId;
   if (event.type.startsWith("message.") || typeof runId !== "string" || !/^[0-9a-f-]{36}$/i.test(runId)) return project;
+  // Only a personal agent's run is held (twelfth round): a workspace agent's event needs no look at its run.
+  if (typeof frame.agentId === "string" && (await getAgentCached(db, orgId, frame.agentId))?.scope !== "personal")
+    return project;
   const [run] = await db
     .select({ audience: agentRuns.personalAudience })
     .from(agentRuns)
     .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.id, runId)));
   if (!run?.audience) return project;
   const audience = new Set(run.audience);
+  // Each projection's redacted frame is built once, for every viewer outside the audience that gets it.
+  const redacted = new WeakMap<object, unknown>();
   return (viewerId: string) => {
     const shown = project(viewerId);
     if (!shown || audience.has(viewerId)) return shown;
-    return Object.fromEntries(Object.entries(shown).filter(([key]) => !RUN_WORDS.includes(key))) as typeof shown;
+    let out = redacted.get(shown);
+    if (!out) {
+      out = Object.fromEntries(Object.entries(shown).filter(([key]) => !RUN_WORDS.includes(key)));
+      redacted.set(shown, out);
+    }
+    return out as typeof shown;
   };
 }
 

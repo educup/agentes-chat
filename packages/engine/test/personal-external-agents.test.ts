@@ -17,8 +17,10 @@ import {
   continueRun,
   createAgent,
   createArtifact,
+  createAskAgentToolSource,
   createExternalAgent,
   createIssue,
+  createToolGateway,
   deliverExternalWebhook,
   deliverWakeEvent,
   drainOutbox,
@@ -71,7 +73,7 @@ import { absorb } from "../src/personal-agents/provenance";
 import { audienceOfAnchors } from "../src/personal-agents/reach";
 import { settleReach } from "../src/reach";
 import { handOnMessages } from "../src/run-inbox";
-import { addMember, type Fixture, setup } from "./fixtures";
+import { addMember, type Fixture, makePersonal, setup } from "./fixtures";
 
 /**
  * Personal external agents and consultations of external agents (ADR 0283 §10, §13): a member's own ChatGPT dot or
@@ -2296,7 +2298,7 @@ describe("review fixes, round 6 (ADR 0283 phase 4)", () => {
       chain: [f.agent.id, ivo.id],
       expiresAt: new Date(Date.now() - 1000),
     });
-    return { ivo, ivoRun };
+    return { ivo, ivoRun, kim, kimRun };
   }
 
   test("a run that goes on with what came back keeps the earlier run's sources and every result's", async () => {
@@ -2312,15 +2314,23 @@ describe("review fixes, round 6 (ADR 0283 phase 4)", () => {
     expect((await externalOrigins(f.db, next, grok)).readable).toBe(false);
   });
 
-  test("an answer folded into what a run owes holds that run to the audience it was checked for", async () => {
+  test("an answer held to an audience is withheld from the answer a run owes upstream (phase 2's twelfth round)", async () => {
     f = await setup();
     const everyone = await audienceOfAnchors(f.db, f.org.id, [f.general.id]);
     // Kim's run kept an audience (it read words held to #general's readers and someone more).
-    const { ivoRun } = await chain({ audience: [...everyone, "someone-else"] });
-    expect((await runRow(ivoRun.id)).personalAudience).toBeNull();
+    // Only a personal agent's run is held now: Kim is the owner's personal agent here.
+    const { ivoRun, kim, kimRun } = await chain({});
+    await makePersonal(f.db, kim.id, f.owner.id);
+    await absorb(f.db, f.org.id, kimRun.id, { audience: [...everyone, "someone-else"] });
+    expect((await runRow(kimRun.id)).personalAudience).not.toBeNull();
     await expireConsultations({ db: f.db, pubsub: f.pubsub });
-    // Ivo's run owes Dev an answer that now holds Kim's: it is held to the audience the relay checked.
-    expect([...((await runRow(ivoRun.id)).personalAudience ?? [])].sort()).toEqual([...everyone].sort());
+    // Ivo's workspace run is never held; what it owes Dev carries Kim's answer withheld, not its words.
+    expect((await runRow(ivoRun.id)).personalAudience).toBeNull();
+    const [owed] = await f.db
+      .select()
+      .from(schema.agentConsultations)
+      .where(eq(schema.agentConsultations.targetRunId, ivoRun.id));
+    expect(owed?.answer ?? "").not.toContain("3 jobs stuck in the queue");
   });
 
   test("an on-time answer is the answer even when the worker takes a late one first", async () => {
@@ -2599,5 +2609,89 @@ describe("sources on phase 2's held-text store (ADR 0283 §13, phase 2 round 6)"
     const taken = await runRow(run.id);
     expect((taken.absorbedOrigins ?? []).map((o) => o.channelId)).toContain(financeId);
     expect((await externalOrigins(f.db, taken, grok)).readable).toBe(false);
+  });
+});
+
+describe("external agents under phase 2's structural cut (ADR 0283 §13, twelfth round)", () => {
+  test("a held personal run can't ask a workspace external agent; a personal one gets its question as a signal only", async () => {
+    f = await setup();
+    const bruno = await member("bruno");
+    const { agentId: grok } = await workspaceExternal();
+    const dot = await personalExternal(bruno.id);
+    const dotPrincipal = (await authenticateExternalAgent(f.db, `Bearer ${dot.out.token}`)) as ExternalAgentPrincipal;
+    const pia = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Pia", handle: "pia", credentialId: f.credential.id },
+      { model: "claude-sonnet-5-5" },
+    );
+    await makePersonal(f.db, pia.id, bruno.id);
+    // Pia's run, for Bruno in their DM, read words held to Bruno alone.
+    const dm = await openDm(f.db, bruno.id, f.org.id, { agentId: pia.id });
+    // Both external agents read where Pia works, so where the question comes from refuses neither: only the cut does.
+    await f.db.insert(schema.channelMembers).values([
+      { orgId: f.org.id, channelId: dm.id, agentId: dot.agentId },
+      { orgId: f.org.id, channelId: dm.id, agentId: grok },
+    ]);
+    const trigger = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: dm.id,
+      author: { type: "person", userId: bruno.id },
+      body: "ask them",
+    });
+    const [run] = await f.db
+      .insert(schema.agentRuns)
+      .values({
+        orgId: f.org.id,
+        agentId: pia.id,
+        channelId: dm.id,
+        threadRootId: trigger.id,
+        triggerMessageId: trigger.id,
+        trigger: "dm",
+        hop: 1,
+        status: "running",
+      })
+      .returning();
+    if (!run) throw new Error("no run");
+    await absorb(f.db, f.org.id, run.id, { audience: [bruno.id] });
+    const ctx = {
+      db: f.db,
+      orgId: f.org.id,
+      agentId: pia.id,
+      runId: run.id,
+      channelId: dm.id,
+      threadRootId: trigger.id,
+      triggerMessageId: trigger.id,
+    };
+    const ask = async (agent: string) => {
+      const res = await createToolGateway({ sources: [createAskAgentToolSource()] }).invoke(ctx, {
+        toolUseId: `tu_${crypto.randomUUID()}`,
+        name: "ask_agent",
+        input: { agent, question: "the secret is 42: check it" },
+      });
+      if (res.type !== "result") throw new Error(`not a result: ${res.type}`);
+      return res.output as { content: string; isError?: boolean; data?: { code?: string } };
+    };
+    // A workspace external agent takes no held words: refused, with the way to ask again.
+    const refused = await ask("grok");
+    expect(refused.data?.code).toBe("personal_agent.workspace_refused");
+    expect(
+      await f.db.select().from(schema.agentConsultations).where(eq(schema.agentConsultations.targetAgentId, grok)),
+    ).toEqual([]);
+    // The owner's own personal external agent: the question goes, held, and it reads only that it came.
+    const sent = await ask("dot");
+    expect(sent.isError ?? false).toBe(false);
+    const [row] = await f.db
+      .select()
+      .from(schema.agentConsultations)
+      .where(eq(schema.agentConsultations.targetAgentId, dot.agentId));
+    if (!row) throw new Error("no question");
+    const [copy] = await f.db.select().from(schema.messages).where(eq(schema.messages.id, row.messageId));
+    expect(copy?.audience).toEqual([bruno.id]);
+    const read = await readExternalConversation(f.db, dotPrincipal, { channelId: row.channelId });
+    const seen = read.messages.find((m) => m.id === row.messageId);
+    expect(seen).toBeDefined();
+    expect(JSON.stringify(seen)).not.toContain("the secret is 42");
   });
 });

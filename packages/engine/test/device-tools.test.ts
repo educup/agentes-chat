@@ -33,7 +33,7 @@ import {
   type ToolContext,
 } from "../src";
 import { currentWaits, onMessageWhileWaiting } from "../src/waits";
-import { addMember, type Fixture, setup } from "./fixtures";
+import { addMember, type Fixture, makePersonal, setup } from "./fixtures";
 import { connectedComputer, type FakeRunnerOptions, fakeRunner, pairMachine, RUNNER } from "./machine-fixtures";
 
 let f: Fixture;
@@ -401,6 +401,7 @@ describe("phone tools", () => {
       req.op === "phone.logs" ? ({ text: "I/app: started" } satisfies MachineReplies["phone.logs"]) : {},
     );
     const ctx = await runCtx();
+    await makePersonal(f.db, f.agent.id, f.owner.id);
     await f.db
       .update(schema.agentRuns)
       .set({ personalAudience: [f.owner.id] })

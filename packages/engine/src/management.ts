@@ -42,7 +42,7 @@ import {
   mediaSettingsFrom,
 } from "./media";
 import { can, lockOrgMembers, requireActiveMembership, requirePermission } from "./organizations";
-import { heldStepsFor } from "./personal-agents/held-steps";
+import { heldFailure, heldStepsFor } from "./personal-agents/held-steps";
 import { PLAN_WAIT_BODY, publicPercent } from "./personal-agents/plan-quotas";
 import { noPersonalMembership } from "./personal-agents/reach";
 import { isRightHand, rightHandPermanent } from "./right-hand";
@@ -870,6 +870,8 @@ export async function listRuns(
       trigger: agentRuns.trigger,
       status: agentRuns.status,
       error: agentRuns.error,
+      // Read with the run (ADR 0283 §13): a held run's failure shows its words only inside its audience.
+      audience: agentRuns.personalAudience,
       turns: agentRuns.turns,
       createdAt: agentRuns.createdAt,
       finishedAt: agentRuns.finishedAt,
@@ -944,7 +946,7 @@ export async function listRuns(
       threadId: r.threadRootId,
       trigger: r.trigger,
       status: r.status,
-      error: r.error,
+      error: r.audience && !r.audience.includes(actorId) ? heldFailure(r.error) : r.error,
       what: hidden ? "" : (bodies.get(r.triggerMessageId) ?? "").slice(0, 200),
       private: hidden,
       routine: routineTriggers.has(r.triggerMessageId),

@@ -1127,7 +1127,7 @@ export async function buildRunContext(
   // What other agents handed it for the person of this DM happened elsewhere (the agents' DM, a task), never shown here.
   const handedHere =
     channel.kind === "dm" && !agentsDm && !background && !options.routine && trigger.authorUserId
-      ? handedFor(db, run.orgId, agent.id, trigger.authorUserId).catch(() => [])
+      ? handedFor(db, run.orgId, agent.id, trigger.authorUserId, run.id).catch(() => [])
       : Promise.resolve([]);
   const [names, members, zone, talks, personLines, origins, handedRows, people] = await Promise.all([
     authorNames(db, history),

@@ -79,7 +79,6 @@ const READ = [
   "cancel_follow_up",
   "cancel_reminder",
   "phone_logs",
-  "phone_screenshot",
 ] as const;
 
 const AUDIENCE_AWARE = [
@@ -95,7 +94,6 @@ const AUDIENCE_AWARE = [
   "ask_user",
   "ask_choices",
   "ask_location",
-  "comment_issue",
   "hand_off",
   // Between agents: questions and notes in their DM, answers relayed with their audience.
   "ask_agent",
@@ -161,6 +159,8 @@ const REFUSED = [
   "commit_co_author",
   "create_channel",
   "create_dashboard",
+  // A comment is the issue's activity, read by everyone who sees the issue, never gated to an audience.
+  "comment_issue",
   "create_issue",
   "create_routine",
   "create_skill",
@@ -185,6 +185,8 @@ const REFUSED = [
   "phone_install",
   "phone_launch",
   "phone_record",
+  // Saves a file, as every screenshot.
+  "phone_screenshot",
   "phone_repair",
   "propose_agent",
   "propose_event",

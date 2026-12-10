@@ -5,7 +5,7 @@ import { addChannelMember, createAgent, drainOutbox, openDm, runRoutineNow } fro
 import { runAuthorityById } from "../src/authority";
 import { reachNote, reachOf } from "../src/reach";
 import { routineCreatorOf } from "../src/requester";
-import { addMember, type Fixture, setup } from "./fixtures";
+import { addMember, type Fixture, makePersonal, setup } from "./fixtures";
 import { channelRoutine, messagesIn, notificationsOf, routineDeps } from "./routine-fixtures";
 
 /** ADR 0053 §4 (amended): a routine's message is the message; hand-off only when the agent must act there. */
@@ -329,6 +329,8 @@ function holdRoutineRun(channelId: string) {
   holding ??= (async () => {
     const { audienceOfAnchors } = await import("../src/personal-agents/reach");
     const readers = await audienceOfAnchors(f.db, f.org.id, [channelId]);
+    // Only a personal agent's run is held (twelfth round): the routine's agent is its creator's own.
+    await makePersonal(f.db, f.agent.id, f.owner.id);
     await f.db.update(schema.agentRuns).set({ personalAudience: readers }).where(eq(schema.agentRuns.background, true));
     return readers;
   })();
@@ -401,6 +403,7 @@ test("a held routine run that fails keeps only its error code in the record, clo
   const source = agentRun;
   const { audienceOfAnchors } = await import("../src/personal-agents/reach");
   const readers = await audienceOfAnchors(f.db, f.org.id, [f.general.id]);
+  await makePersonal(f.db, f.agent.id, f.owner.id);
   const { endRoutineRun, reapRoutineRuns } = await import("../src/routine-ledger");
   let opened = 0;
   /** A routine run still open, on a held agent run that failed with words in its error. */
@@ -456,25 +459,28 @@ test("two held reports the same day: the second adds to the first's held words, 
   holding = null;
   const said = ["Primeiro: 41 testes passaram.", "Segundo: 43 testes passaram."];
   let n = 0;
+  let dmId = "";
   f = await setup({
     handOff: true,
     reply: (req) => {
       if (!isRoutine(req)) return { chunks: ["Não devia rodar."] };
       if (seen(req).includes("Posted.") || seen(req).includes("Added")) return { chunks: ["Ok."] };
-      void holdRoutineRun(f.general.id);
+      void holdRoutineRun(dmId);
       return { chunks: [], toolUses: [{ name: "hand_off", input: { message: said[n++] } }] };
     },
   });
-  const routine = await channelRoutine(f, { prompt: "Rode os testes." });
+  // A personal agent's routine (only its runs are held, twelfth round) reports in its owner's DM.
+  const routine = await channelRoutine(f, { prompt: "Rode os testes.", target: { type: "dm" } });
+  dmId = (await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id })).id;
   for (const _ of said) {
     holding = null;
     await runRoutineNow(routineDeps(f), f.owner.id, f.org.id, routine.id);
     await drainOutbox(f.db, f.handlers);
   }
-  const posts = (await messagesIn(f, f.general.id)).filter((m) => m.meta.routine);
+  const posts = (await messagesIn(f, dmId)).filter((m) => m.meta.routine);
   expect(posts).toHaveLength(1);
   const { listMessages } = await import("../src");
-  const shown = (await listMessages(f.db, f.owner.id, f.org.id, f.general.id)).find((m) => m.id === posts[0]?.id);
+  const shown = (await listMessages(f.db, f.owner.id, f.org.id, dmId)).find((m) => m.id === posts[0]?.id);
   expect(shown?.body).toContain("Primeiro: 41");
   expect(shown?.body).toContain("Segundo: 43");
 });

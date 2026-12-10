@@ -498,6 +498,7 @@ describe("a routine's own tell_agent to an agent its creator can't reach", () =>
         agentId: gil.id,
         routineId: crypto.randomUUID(),
         routineName: "Cobrança",
+        firingAgentId: null,
         creatorUserId: bob.id,
         channelId: f.general.id,
       },

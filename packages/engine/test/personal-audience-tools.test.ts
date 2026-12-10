@@ -71,7 +71,7 @@ describe("a held run's tools (ADR 0283 §13)", () => {
     );
     expect(boundedPolicyOf({ name: "keep_running" }, {})).toBe("refuse-when-bounded");
     // A screenshot saves a file even with no path.
-    for (const name of ["browser_screenshot", "desktop_screenshot"])
+    for (const name of ["browser_screenshot", "desktop_screenshot", "phone_screenshot", "comment_issue"])
       expect(boundedPolicyOf({ name }, {})).toBe("refuse-when-bounded");
     for (const name of ["browser_open", "browser_close", "browser_check", "simulator_start", "simulator_stop"])
       expect(boundedPolicyOf({ name }, {})).toBe("refuse-when-bounded");

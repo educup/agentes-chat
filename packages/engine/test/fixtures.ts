@@ -129,6 +129,37 @@ export async function everyoneWithout(db: Database, orgId: string, key: string) 
     .where(and(eq(schema.orgRoles.orgId, orgId), eq(schema.orgRoles.kind, "everyone")));
 }
 
+/**
+ * Makes `agentId` a personal agent of `ownerId`: only a personal agent's run is ever held (ADR 0283 §13, twelfth
+ * round), so a test about what a held run does holds one of those.
+ */
+export async function makePersonal(db: Database, agentId: string, ownerId: string) {
+  const { clearCaches } = await import("../src/cache");
+  await db
+    .update(schema.agents)
+    .set({
+      scope: "personal",
+      ownerUserId: ownerId,
+      ownerRoleId: null,
+      builtin: null,
+      audienceMode: "owner",
+      audienceUserIds: [],
+      audienceRoleIds: [],
+      consultable: false,
+      planForOthers: false,
+      editorUserIds: [],
+      editorRoleIds: [],
+      // It thinks on the workspace's key, which the workspace lends personal agents (ADR 0283 §8).
+      credentialId: null,
+    })
+    .where(eq(schema.agents.id, agentId));
+  await db.execute(sql`insert into organization_settings (org_id, personal_agents)
+    select a.org_id, '{"workspaceKey": true}'::jsonb from agents a where a.id = ${agentId}::uuid
+    on conflict (org_id) do update set personal_agents =
+      coalesce(organization_settings.personal_agents, '{}'::jsonb) || '{"workspaceKey": true}'::jsonb`);
+  clearCaches();
+}
+
 export async function addMember(db: Database, orgId: string, role: TestRole, name: string = role) {
   const user = await addUser(db, name);
   await ensureRoles(db, orgId);

@@ -91,7 +91,8 @@ export async function admitHeld(
     if (audience) held.push({ id: s.id, audience });
     else admitted.add(s.id);
   }
-  if (!readerRunId) return admitted;
+  // Only a personal agent's run is held (ADR 0283 §13, twelfth round): a workspace agent's reads no held word.
+  if (!readerRunId || (held.length > 0 && !(await holdsAudience(db, orgId, readerRunId)))) return admitted;
   if (held.length > 0) {
     const readers = await audienceOfAnchors(db, orgId, await anchorsOfRun(db, orgId, readerRunId));
     for (const h of held) {
@@ -155,6 +156,16 @@ export async function admitHeldMessages(
 
 /** Words withheld from a reader (`admitHeld`): what stands in their place. */
 export const WITHHELD_TEXT = "(Written for fewer people than read where you answer: left out.)";
+
+/** Whether run `runId` is a personal agent's: the only runs that may hold an audience (ADR 0283 §13). */
+async function holdsAudience(db: Executor, orgId: string, runId: string) {
+  const [row] = rowsOf<{ personal: boolean | string }>(
+    await db.execute(sql`select exists (select 1 from ${schema.agentRuns} r join ${schema.agents} a
+        on a.org_id = r.org_id and a.id = r.agent_id
+      where r.org_id = ${orgId}::uuid and r.id = ${runId}::uuid and a.scope = 'personal') as personal`),
+  );
+  return row?.personal === true || row?.personal === "t";
+}
 
 /** A memory item as `admitHeldItems` reads it: what it was made of and where. */
 export interface HeldItem {
@@ -270,11 +281,16 @@ export async function readAsRun<T extends RunReadable>(
 ): Promise<T[]> {
   const held = rows.filter((m) => m.audience);
   if (held.length === 0) return rows;
-  const [run] = rowsOf<{ trigger: string; pending: string[]; after: string[] }>(
+  const [run] = rowsOf<{ trigger: string; pending: string[]; after: string[]; personal: boolean | string }>(
     await db.execute(sql`select r.trigger_message_id as trigger, r.pending_message_ids as pending,
-        r.after_message_ids as after from ${schema.agentRuns} r where r.org_id = ${orgId}::uuid and r.id = ${runId}::uuid`),
+        r.after_message_ids as after, exists (select 1 from ${schema.agents} a where a.org_id = r.org_id
+          and a.id = r.agent_id and a.scope = 'personal') as personal
+        from ${schema.agentRuns} r where r.org_id = ${orgId}::uuid and r.id = ${runId}::uuid`),
   );
-  const delivered = new Set([...(run ? [run.trigger, ...run.pending, ...run.after] : [])]);
+  // A workspace agent's run (ADR 0283 §13, twelfth round) reads no held word, delivered to it or not.
+  if (!run || !(run.personal === true || run.personal === "t"))
+    return rows.map((m) => (m.audience && options.withheld ? options.withheld(m) : m));
+  const delivered = new Set([run.trigger, ...run.pending, ...run.after]);
   const decide = held.filter((m) => m.agentRunId !== runId && !delivered.has(m.id));
   // What was delivered to it it reads, absorbing what it carries as loaded now: a message extended with held words
   // after it was queued narrows the run as it is read, not only as it was delivered.

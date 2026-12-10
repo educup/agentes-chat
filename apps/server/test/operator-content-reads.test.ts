@@ -955,7 +955,13 @@ privacy("operator job pages and summaries exclude personal work even after paylo
     expect(hidden.every((id) => !JSON.stringify(output).includes(id))).toBe(true);
   }
   const after = (await (await operatorGet(`/jobs?orgId=${w.orgId}&summary=true`)).json()) as { counts: unknown };
-  expect(after.counts).toEqual((before as { counts: unknown }).counts);
+  // How many jobs of each kind and state, not when the oldest is due: another job (a `channel.joined`) may come due
+  // between the two snapshots, and a due time is no content.
+  const tally = (summary: unknown) =>
+    ((summary as { counts: { kind: string; status: string; jobs: number }[] }).counts ?? []).map(
+      ({ kind, status, jobs }) => ({ kind, status, jobs }),
+    );
+  expect(tally(after)).toEqual(tally(before));
   // Deleting the private rows cannot change the operator's job counts, due times or run-specific job list.
   await db.delete(schema.outbox).where(inArray(schema.outbox.id, hidden));
   const withoutPrivate = (await (await operatorGet(`/jobs?orgId=${w.orgId}&summary=true`)).json()) as {

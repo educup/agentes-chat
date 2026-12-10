@@ -22,7 +22,7 @@ import type { Transcript } from "../src/executor";
 import { returnToInbox } from "../src/live-steer";
 import { audienceOfAnchors } from "../src/personal-agents/reach";
 import { stoppedToSend } from "../src/run-inbox";
-import { addMember, type Fixture, setup } from "./fixtures";
+import { addMember, type Fixture, makePersonal, setup } from "./fixtures";
 
 let f: Fixture;
 afterEach(async () => {
@@ -329,6 +329,7 @@ describe('"Continuar" after a stop', () => {
   /** The stopped run holds held words (ADR 0283 §13): its audience, as if it took in a personal agent's answer. */
   async function heldStop(stopped: { id: string }) {
     const everyone = await audienceOfAnchors(f.db, f.org.id, [f.general.id]);
+    await makePersonal(f.db, f.agent.id, f.owner.id);
     await f.db.update(schema.agentRuns).set({ personalAudience: everyone }).where(eq(schema.agentRuns.id, stopped.id));
     return everyone;
   }

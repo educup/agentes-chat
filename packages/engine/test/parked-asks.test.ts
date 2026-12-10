@@ -26,7 +26,7 @@ import {
   receiptsFor,
   type ToolContext,
 } from "../src";
-import { addMember, type Fixture, setup } from "./fixtures";
+import { addMember, type Fixture, makePersonal, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
 
 /**
@@ -418,6 +418,8 @@ describe("release_waiting_agent: an agent that handled the ask lets the one wait
   test("a run held to an audience releases with no reason: its words never reach the other run (ADR 0283 §13)", async () => {
     const { dev, ada_run, ctx, tool } = await waitingBeside("plan");
     const { audienceOfAnchors } = await import("../src/personal-agents/reach");
+    // Only a personal agent's run is held (twelfth round): Ada is the owner's own.
+    await makePersonal(f.db, ada_run.agentId, f.owner.id);
     await f.db
       .update(schema.agentRuns)
       .set({ personalAudience: await audienceOfAnchors(f.db, f.org.id, [f.general.id]) })

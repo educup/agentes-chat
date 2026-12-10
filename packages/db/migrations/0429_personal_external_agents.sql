@@ -42,9 +42,12 @@ CREATE OR REPLACE FUNCTION run_origins_of_run(r agent_runs) RETURNS jsonb LANGUA
     else jsonb_build_array(jsonb_build_object('channelId', r.channel_id, 'messageId', to_jsonb(r.trigger_message_id)))
     end)
 $$;--> statement-breakpoint
+-- The audience as 0428 keeps it (only a personal agent's run is held, phase 2's twelfth round); the sources for every
+-- run, a workspace agent's included: they decide which external agent it may consult, whoever it works for.
 CREATE OR REPLACE FUNCTION run_absorb(r agent_runs, p jsonb) RETURNS agent_runs LANGUAGE plpgsql STABLE AS $$
 BEGIN
-  IF p ? 'audience' AND jsonb_typeof(p->'audience') = 'array' THEN
+  IF p ? 'audience' AND jsonb_typeof(p->'audience') = 'array'
+    AND EXISTS (SELECT 1 FROM agents a WHERE a.org_id = r.org_id AND a.id = r.agent_id AND a.scope = 'personal') THEN
     r.personal_audience := personal_audience_both(r.personal_audience,
       array(SELECT jsonb_array_elements_text(p->'audience')));
   END IF;
