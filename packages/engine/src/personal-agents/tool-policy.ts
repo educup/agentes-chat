@@ -55,6 +55,9 @@ const READ = [
   "product_help",
   "read_agent",
   "read_artifact",
+  // A file's pinned comments (eighteenth round): only the ones the run may read, numbered among themselves, and only
+  // when it may read the file; nothing is written.
+  "look_at_comment",
   "read_canvas",
   "read_conversation",
   "read_document",
@@ -114,6 +117,10 @@ const AUDIENCE_AWARE = [
   "notebook_write",
   // An emoji on a message of its own conversation, whose readers are its audience (a reader added ends the run).
   "react",
+  // A file's conversation (eighteenth round): a comment with a pin is a message there, gated like any (`gateMessage`);
+  // resolving one marks a comment of that conversation, writing no words of the run.
+  "comment_on_file",
+  "resolve_comment",
   // Owner-only sinks: each names who reads what it writes (`heldReaders`), all of them in the run's audience.
   "set_status",
   // A screen handed to a person (sixteenth round): its card is a gated message, and only who may drive the computer is

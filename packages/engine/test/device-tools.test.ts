@@ -33,6 +33,7 @@ import {
   type ToolContext,
 } from "../src";
 import { recordPersonalWorkspace } from "../src/personal-agents/computer";
+import { heldReached } from "../src/personal-agents/reach";
 import { currentWaits, onMessageWhileWaiting } from "../src/waits";
 import { addMember, type Fixture, makePersonal, setup } from "./fixtures";
 import { connectedComputer, type FakeRunnerOptions, fakeRunner, pairMachine, RUNNER } from "./machine-fixtures";
@@ -416,6 +417,38 @@ describe("phone tools", () => {
     const refused = await call(ctx, "wait_for_device", { device: "Pixel 8", note: "o segredo-82" });
     expect((refused.data as { code?: string } | undefined)?.code).toBe("personal_agent.tool_refused");
     expect(await f.db.select().from(schema.deviceAccessRequests)).toEqual([]);
+  });
+
+  test("a personal agent's own words go to a phone's host only when it is its owner's private computer; nothing marked (ADR 0283, eighteenth round)", async () => {
+    const w = await world();
+    await f.db
+      .update(schema.machinePhones)
+      .set({ audienceMode: "everyone" })
+      .where(eq(schema.machinePhones.id, w.phone.id));
+    w.answer((req) =>
+      req.op === "phone.logs" ? ({ text: "I/app: started" } satisfies MachineReplies["phone.logs"]) : {},
+    );
+    await makePersonal(f.db, f.agent.id, f.owner.id);
+    const ctx = await runCtx();
+    const out = await call(ctx, "phone_logs", { phone: "pixel 8", app: "com.banco.senha4210" });
+    expect((out.data as { code?: string } | undefined)?.code).toBe("device.not_allowed");
+    expect(w.asked).toEqual([]);
+    expect(await heldReached(f.db, f.org.id, ctx.runId)).toBeNull();
+  });
+
+  test("another owner's personal workspace refuses a personal agent's phone read before anything marks its run (ADR 0283, eighteenth round)", async () => {
+    const w = await world();
+    await f.db
+      .update(schema.machinePhones)
+      .set({ audienceMode: "everyone" })
+      .where(eq(schema.machinePhones.id, w.phone.id));
+    await recordPersonalWorkspace(f.db, { orgId: f.org.id, machineId: w.mac.machineId, owner: w.sam.id, agentId: "" });
+    await makePersonal(f.db, f.agent.id, f.owner.id);
+    const ctx = await runCtx();
+    const out = await call(ctx, "phone_logs", { phone: "pixel 8" });
+    expect(out.isError).toBe(true);
+    expect(w.asked).toEqual([]);
+    expect(await heldReached(f.db, f.org.id, ctx.runId)).toBeNull();
   });
 
   test("busy, missing and offline answers name the cause and point at wait_for_device", async () => {

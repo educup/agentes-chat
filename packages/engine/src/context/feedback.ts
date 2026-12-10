@@ -3,13 +3,15 @@ import { and, asc, type Database, eq, inArray, schema, sql } from "@agenteschat/
 import { getAgentCached } from "../agents";
 import { requireChannelAccess } from "../channels";
 import { threadIsConfidential } from "../confidential";
-import { NotFoundError, ValidationError } from "../errors";
+import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { publishChannelEvent } from "../events";
 import type { Judge } from "../judge";
 import { getMessage, groupReactions } from "../messages";
 import { notifyReaction } from "../notification-producers";
 import { enqueue } from "../outbox";
 import { requirePersonalCardRead } from "../personal-agents/activity";
+import { audienceOfAnchors, heldReached, lockAudience } from "../personal-agents/reach";
+import { BOUNDED_TOOL_REFUSAL } from "../personal-agents/tool-policy";
 import { queueChatReaction } from "../routine-chat";
 import { queueSurfaceReaction } from "../surfaces/reactions";
 import type { Approval } from "../tools/gateway";
@@ -132,6 +134,20 @@ export const isValidReaction = (reaction: string) =>
   reaction === "-1" ||
   (/\p{Extended_Pictographic}/u.test(reaction) && !/\s/.test(reaction) && reaction.length <= 16);
 
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+/**
+ * An agent's reaction (ADR 0283, eighteenth round): `+1`, `-1`, or exactly one emoji, one grapheme that is a pictograph
+ * or a flag. Nothing else an agent writes reaches a message as a reaction.
+ */
+export const isOneEmojiReaction = (reaction: string) => {
+  if (reaction === "+1" || reaction === "-1") return true;
+  const parts = [...graphemes.segment(reaction)];
+  if (parts.length !== 1) return false;
+  const [only] = parts;
+  return Boolean(only && /^(?:\p{Extended_Pictographic}|\p{Regional_Indicator})/u.test(only.segment));
+};
+
 /** How an agent's emoji is stored: 👍/👎 as `+1`/`-1`, like the app does for people. */
 export const normalizeReaction = (emoji: string) => {
   const e = emoji.trim().replace(/\uFE0F/g, "");
@@ -235,8 +251,16 @@ export async function addAgentReaction(
 ) {
   const message = await getMessage(db, input.orgId, input.messageId);
   if (!message || message.deletedAt) throw new NotFoundError("Message not found");
-  if (!isValidReaction(input.reaction)) throw new ValidationError("reaction must be one emoji");
+  if (!isOneEmojiReaction(input.reaction)) throw new ValidationError("reaction must be one emoji");
   const added = await db.transaction(async (tx) => {
+    // A run that reached something private reacts only where everyone who reads the message is in its audience
+    // (ADR 0283, eighteenth round): checked under the audience lock, in the transaction that writes it.
+    const bound = options.runId ? await heldReached(tx, input.orgId, options.runId) : null;
+    if (bound) {
+      await lockAudience(tx, input.orgId);
+      const readers = await audienceOfAnchors(tx, input.orgId, [message.channelId]);
+      if (!readers.every((id) => bound.includes(id))) throw new ForbiddenError(BOUNDED_TOOL_REFUSAL);
+    }
     const [inserted] = await tx
       .insert(messageReactions)
       .values({

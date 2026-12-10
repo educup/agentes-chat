@@ -1,9 +1,6 @@
 import type { GitHubHttp } from "../github-app";
 import { type BranchFact, type BranchFacts, type GitHost, jsonOf } from "./types";
 
-/** Pages of a repository's collaborators read for its readers (`readers`): past that, no answer. */
-const READER_PAGES = 5;
-
 type Repo = { owner: string; repo: string };
 
 export const githubHeaders = (token: string) => ({
@@ -134,77 +131,6 @@ export const githubHost: GitHost = {
       return { ok: false, status: res.status, message: why };
     }
     return { ok: true, number: body.number, url: body.html_url ?? null };
-  },
-  // Whether it is private and every account with access (direct, through a team or as the organization's): a page of
-  // 100 at a time, at most `READER_PAGES`; more, or any question unanswered, is no answer.
-  async readers(at, token, path) {
-    const headers = githubHeaders(token);
-    const info = await at.fetch(`${at.api}/repos/${path}`, { headers }).catch(() => null);
-    const repo = info?.ok
-      ? ((await jsonOf(info)) as {
-          private?: unknown;
-          fork?: unknown;
-          forks_count?: unknown;
-          owner?: { id?: unknown; type?: unknown };
-        } | null)
-      : null;
-    if (typeof repo?.private !== "boolean" || typeof repo.owner?.id !== "number") return null;
-    const keys = await at.fetch(`${at.api}/repos/${path}/keys?per_page=100`, { headers }).catch(() => null);
-    const keyList = keys?.ok ? ((await jsonOf(keys)) as unknown[] | null) : null;
-    const facts = {
-      private: repo.private,
-      fork: repo.fork === true,
-      forks: typeof repo.forks_count === "number" ? repo.forks_count : -1,
-      ownerKind: repo.owner.type === "User" ? ("User" as const) : ("Organization" as const),
-      ownerId: String(repo.owner.id),
-      deployKeys: Array.isArray(keyList) ? keyList.length : null,
-    };
-    const accounts: { id: string; login: string }[] = [];
-    for (let page = 1; page <= READER_PAGES; page++) {
-      const res = await at
-        .fetch(`${at.api}/repos/${path}/collaborators?affiliation=all&per_page=100&page=${page}`, { headers })
-        .catch(() => null);
-      const list = res?.ok ? ((await jsonOf(res)) as { id?: unknown; login?: unknown }[] | null) : null;
-      if (!Array.isArray(list)) return null;
-      for (const c of list) {
-        if (typeof c.id !== "number" || typeof c.login !== "string") return null;
-        accounts.push({ id: String(c.id), login: c.login });
-      }
-      if (list.length < 100) return { ...facts, accounts };
-    }
-    return null;
-  },
-  // The owner's installations (`/user/installations`) and, for each, whether it reaches the repository: by app id.
-  async installations(at, ownerToken, path) {
-    const headers = githubHeaders(ownerToken);
-    const list = async <T>(url: string, key: string): Promise<T[] | null> => {
-      const out: T[] = [];
-      for (let page = 1; page <= READER_PAGES; page++) {
-        const res = await at
-          .fetch(`${url}${url.includes("?") ? "&" : "?"}per_page=100&page=${page}`, { headers })
-          .catch(() => null);
-        const body = res?.ok ? ((await jsonOf(res)) as Record<string, unknown> | null) : null;
-        const items = body?.[key];
-        if (!Array.isArray(items)) return null;
-        out.push(...(items as T[]));
-        if (items.length < 100) return out;
-      }
-      return null;
-    };
-    const installed = await list<{ id?: unknown; app_id?: unknown }>(`${at.api}/user/installations`, "installations");
-    if (!installed) return null;
-    const reaching: string[] = [];
-    for (const i of installed) {
-      if (typeof i.id !== "number" || typeof i.app_id !== "number") return null;
-      const repos = await list<{ full_name?: unknown }>(
-        `${at.api}/user/installations/${i.id}/repositories`,
-        "repositories",
-      );
-      if (!repos) return null;
-      if (repos.some((r) => typeof r.full_name === "string" && r.full_name.toLowerCase() === path.toLowerCase()))
-        reaching.push(String(i.app_id));
-    }
-    return reaching;
   },
   async deleteBranch(at, token, path, branch) {
     const res = await at

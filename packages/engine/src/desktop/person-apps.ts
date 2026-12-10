@@ -11,6 +11,7 @@ import { MAX_PAGE_TEXT } from "../browser/tools";
 import { DESKTOP_SCOPE } from "../browser/types";
 import { callWhenBack, type MachineCaller, MachineRequestError } from "../machine-hub";
 import { REMOVED_COMPUTER_MESSAGE } from "../machines";
+import { personalArgsRefusal } from "../personal-agents/computer";
 import { machineScope, type RunRef, toolMachineId } from "../right-hand-seats";
 import { codeRunning, RUN_CODE_TOOL, SandboxUnavailableError } from "../sandbox";
 import type { JsonSchema } from "../tools/json-schema";
@@ -328,6 +329,10 @@ export function createPersonAppsToolSource(deps: PersonAppsToolDeps): ToolSource
     const status = await agentPersonAppsStatus(ctx.db, hub, ctx.orgId, ctx.agentId, ctx);
     if (!status.available) return { refused: status.text };
     const caller = hub;
+    // An app's name, what to find, a region's ref: the run's words go there as the program's arguments (ADR 0283,
+    // eighteenth round), so a personal agent's only to its owner's private computer.
+    const kept = await personalArgsRefusal(ctx.db, ctx, status.machineId);
+    if (kept) return { refused: kept };
     try {
       const agent = await machineScope(caller, ctx, status.machineId);
       const reply = await callWhenBack(

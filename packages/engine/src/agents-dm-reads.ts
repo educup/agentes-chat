@@ -62,15 +62,25 @@ export async function agentsDmReads(
     "./personal-agents/consultation-audience"
   );
   const guarded = await dmHasPersonalAgent(db, orgId, channel.dmKey);
-  // Held words in any agents' DM (ADR 0283 §13): read only by a run they fit, which keeps their audience (`admitHeld`).
-  const { admitHeld, admitHeldMessages } = await import("./personal-agents/admit");
+  // Held words in any agents' DM (ADR 0283 §13): read only by a run they fit (`decideHeld`). Decided here with no side
+  // effect (eighteenth round, R5): the caller takes in, and marks, only what it then shows.
+  const { decideHeld } = await import("./personal-agents/admit");
   const fitsAudience = async (ids: string[]) => {
     if (guarded) {
       const kept = await messagesFitRun(db, orgId, ids, readingRunId);
       if (!ids.every((id) => kept.has(id))) return false;
     }
-    const admitted = await admitHeldMessages(db, orgId, readingRunId ?? null, ids);
-    return ids.every((id) => admitted.has(id));
+    const rows = await db
+      .select({ id: messages.id, audience: messages.audience, runId: messages.agentRunId })
+      .from(messages)
+      .where(and(eq(messages.orgId, orgId), inArray(messages.id, ids)));
+    const decision = await decideHeld(
+      db,
+      orgId,
+      readingRunId ?? null,
+      rows.map((r) => ({ id: r.id, messageId: r.id, audience: r.audience, producerRunId: r.runId })),
+    );
+    return ids.every((id) => decision.admitted.has(id));
   };
   let readers: Promise<string[]> | null = null;
   /** What a run made here (its tool calls, file versions) fits this run's audience, by the producer's own. */
@@ -81,7 +91,9 @@ export async function agentsDmReads(
       readers ??= readersOfRun(db, orgId, readingRunId);
       if (!(await producerFits(db, orgId, runId, await readers))) return false;
     }
-    return (await admitHeld(db, orgId, readingRunId ?? null, [{ id: runId, producerRunId: runId }])).has(runId);
+    return (await decideHeld(db, orgId, readingRunId ?? null, [{ id: runId, producerRunId: runId }])).admitted.has(
+      runId,
+    );
   };
   const people = new Map<string, Promise<string | null>>();
   const personOf = (messageId: string) => {

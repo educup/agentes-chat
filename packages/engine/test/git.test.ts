@@ -48,7 +48,7 @@ import {
 } from "../src";
 import { readBody } from "../src/git/proxy";
 import { absorb } from "../src/personal-agents/provenance";
-import { addMember, type Fixture, SECRET, setup } from "./fixtures";
+import { type Fixture, SECRET, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
 
 let f: Fixture;
@@ -305,20 +305,6 @@ function fakeGitHub(
     keep?: string[];
     /** Our GitHub App on acme (installation 5), without these permissions (asking for one is a 422). */
     app?: { lacks: string[] };
-    /** Who reads acme/app (`private`, `/collaborators`); absent: GitHub doesn't say. */
-    readers?: {
-      private: boolean;
-      collaborators: { id: number; login: string }[];
-      /** A fork, how many forks, who owns it (Ana's account by default), its deploy keys (default none). */
-      fork?: boolean;
-      forks?: number;
-      owner?: { id: number; type: "User" | "Organization" };
-      keys?: unknown[] | "hidden";
-    };
-    /** The apps Ana installed (asked with her own account) and the repositories each reaches; absent: none. */
-    installations?: { id: number; app_id: number; repos: string[] }[] | "down";
-    /** Runs while GitHub is asked for Ana's installations (the proof the proxy waits on). */
-    whileAsked?: () => Promise<void>;
   } = {},
 ) {
   const calls: { url: string; method: string; auth: string | null; body: number; text?: string }[] = [];
@@ -338,12 +324,6 @@ function fakeGitHub(
     const api = url.startsWith(`${apiUrl}/repos/acme/app/`) ? url.slice(`${apiUrl}/repos/acme/app/`.length) : "";
     const named = (prefix: string) =>
       api.startsWith(prefix) ? api.slice(prefix.length).split("/").map(decodeURIComponent).join("/") : null;
-    if (api.startsWith("keys")) {
-      const keys = options.readers?.keys ?? [];
-      return keys === "hidden" ? new Response("no", { status: 404 }) : Response.json(keys);
-    }
-    if (api.startsWith("collaborators"))
-      return options.readers ? Response.json(options.readers.collaborators) : new Response("no", { status: 403 });
     const branch = named("branches/");
     const rules = named("rules/branches/");
     const ref = named("git/refs/heads/");
@@ -358,15 +338,6 @@ function fakeGitHub(
       if (!branches[ref] || options.keep?.includes(ref)) return Response.json({ message: "no" }, { status: 422 });
       delete branches[ref];
       return new Response(null, { status: 204 });
-    }
-    if (url.startsWith(`${apiUrl}/user/installations`)) {
-      await options.whileAsked?.();
-      const all = options.installations ?? [];
-      if (all === "down") return new Response("no", { status: 502 });
-      const one = /\/user\/installations\/(\d+)\/repositories/.exec(url);
-      if (!one) return Response.json({ installations: all.map(({ id, app_id }) => ({ id, app_id })) });
-      const i = all.find((x) => x.id === Number(one[1]));
-      return Response.json({ repositories: (i?.repos ?? []).map((full_name) => ({ full_name })) });
     }
     if (url.includes("/info/refs")) {
       return new Response("001e# service=git-upload-pack\n0000", {
@@ -384,14 +355,6 @@ function fakeGitHub(
     if (url.endsWith("/repos/acme/app"))
       return Response.json({
         default_branch: options.defaultBranch ?? "main",
-        ...(options.readers
-          ? {
-              private: options.readers.private,
-              fork: options.readers.fork ?? false,
-              forks_count: options.readers.forks ?? 0,
-              owner: options.readers.owner ?? { id: 101, type: "User" },
-            }
-          : {}),
       });
     if (url.endsWith("/repos/acme/app/pulls") && init?.method === "POST") {
       return Response.json({ number: 7, html_url: "https://github.com/acme/app/pull/7" }, { status: 201 });
@@ -420,13 +383,11 @@ async function world(scopes: string[] = ["github:git.read", "github:git.write"],
   const m = await pairMachine({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, { name: "Mac" });
   await setAgentComputerTarget({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.agent.id, m.machineId);
   const [row] = await f.db.select().from(schema.machines).where(eq(schema.machines.id, m.machineId));
-  // Ana's own connected GitHub account answers with her token (ADR 0283, seventeenth round).
   const deps: GitProxyDeps = {
     db: f.db,
     secret: SECRET,
     connectors,
     upstream: github,
-    ownerToken: async () => "gho_ana",
   };
   const token = issueGitToken(SECRET, {
     orgId: f.org.id,
@@ -529,11 +490,11 @@ describe("git proxy", () => {
   });
 
   /**
-   * The agent made its owner's personal agent (Ana, `ana-gh` on GitHub), Carla a member (`carla-gh`), a run of it in
-   * Ana's DM that read her private words (held to her, reached), and a push to its own branch as that run's turn.
+   * The agent made its owner's personal agent, a run of it in its owner's DM (reached: it read her private words, held
+   * to her), and a push to its own branch as that run's turn.
    */
-  async function personalPush(readers: { private: boolean; collaborators: { id: number; login: string }[] }) {
-    const w = await world(undefined, fakeGitHub({ readers }));
+  async function personalPush(options: { reached: boolean }) {
+    const w = await world();
     // A scope is fixed when the agent is created (`agents_scope_fixed`, ADR 0283): the test changes it past the
     // triggers, as if made so.
     await f.db.transaction(async (tx) => {
@@ -551,43 +512,32 @@ describe("git proxy", () => {
         })
         .where(eq(schema.agents.id, f.agent.id));
     });
-    const carla = await addMember(f.db, f.org.id, "member", "carla");
-    const own = (userId: string, id: string, login: string) =>
-      f.db.insert(schema.connectorConnections).values({
-        orgId: f.org.id,
-        connector: "github",
-        label: `GitHub ${login}`,
-        toolPrefix: `gh_${login.replace(/-/g, "_")}`,
-        serverUrl: "https://api.github.com",
-        authType: "none",
-        ownerUserId: userId,
-        accountId: id,
-        accountLabel: login,
-      });
-    await own(f.owner.id, "101", "ana-gh");
-    await own(carla.id, "102", "carla-gh");
     const dm = await openPersonAgentDm(f.db, f.org.id, f.owner.id, f.agent.id);
-    const asked = await insertMessage(f.db, {
-      orgId: f.org.id,
-      channelId: dm.id,
-      author: { type: "person", userId: f.owner.id },
-      body: "sobe o fix",
-    });
-    const [run] = await f.db
-      .insert(schema.agentRuns)
-      .values({
+    const newRun = async (body: string) => {
+      const asked = await insertMessage(f.db, {
         orgId: f.org.id,
-        agentId: f.agent.id,
         channelId: dm.id,
-        threadRootId: asked.id,
-        triggerMessageId: asked.id,
-        trigger: "mention",
-        hop: 1,
-        status: "running",
-      })
-      .returning();
-    if (!run) throw new Error("no run");
-    await absorb(f.db, f.org.id, run.id, { audience: [f.owner.id], reached: true });
+        author: { type: "person", userId: f.owner.id },
+        body,
+      });
+      const [run] = await f.db
+        .insert(schema.agentRuns)
+        .values({
+          orgId: f.org.id,
+          agentId: f.agent.id,
+          channelId: dm.id,
+          threadRootId: asked.id,
+          triggerMessageId: asked.id,
+          trigger: "mention",
+          hop: 1,
+          status: "running",
+        })
+        .returning();
+      if (!run) throw new Error("no run");
+      return run;
+    };
+    const run = await newRun("sobe o fix");
+    if (options.reached) await absorb(f.db, f.org.id, run.id, { audience: [f.owner.id], reached: true });
     const work = commitObject([], "ordinary work");
     const push = (namespace: string, auth = w.authFor(run.id)) =>
       w.call("acme/app.git/git-receive-pack", {
@@ -595,146 +545,66 @@ describe("git proxy", () => {
         auth,
         body: pushBody([{ old: ZERO_OID, new: work.oid, ref: `refs/heads/agentes/${namespace}/fix` }], packOf([work])),
       });
-    const sent = () => w.github.calls.filter((c) => c.url.endsWith("git-receive-pack")).length;
-    return { w, run, carla, push, sent };
+    const sent = () => w.github.calls.filter((c) => c.method === "POST" && c.url.endsWith("git-receive-pack")).length;
+    return { w, run, push, sent, newRun };
   }
 
-  test("a personal agent's run held to its owner pushes to a repository only its owner reads, to its own namespace alone", async () => {
-    const p = await personalPush({ private: true, collaborators: [{ id: 101, login: "ana-gh" }] });
+  test("a reached personal run pushes nothing, on any host; its refusal names its run and code, no ref", async () => {
+    const p = await personalPush({ reached: true });
+    const refused = await p.push(f.agent.id);
+    expect(refused.status).toBe(403);
+    expect(await refused.text()).toContain("pushes nothing");
+    expect(p.sent()).toBe(0);
+    const [row, ...more] = await audits("git.push_refused");
+    expect(more).toEqual([]);
+    expect(row?.runId).toBe(p.run.id);
+    expect(row?.details).toMatchObject({ refusal: "reached" });
+    expect(JSON.stringify(row?.details)).not.toContain("agentes/");
+    expect(await audits("git.push")).toEqual([]);
+  });
+
+  test("an unreached personal run pushes as a workspace agent does, to its own namespace alone", async () => {
+    const p = await personalPush({ reached: false });
     for (const name of ["dev", "old-dev", "ceded-dev", crypto.randomUUID()]) {
       expect(await (await p.push(name)).text()).toContain(`ng refs/heads/agentes/${name}/fix`);
     }
     expect(p.sent()).toBe(0);
     expect((await p.push(f.agent.id)).status).toBe(200);
     expect(p.sent()).toBe(1);
-    // Its audit rows name the run at the top, so they keep no ref (a held run's, `recordAudit`).
-    const rows = [...(await audits("git.push")), ...(await audits("git.push_refused"))];
-    expect(rows.length).toBeGreaterThan(0);
-    expect(rows.every((r) => r.runId === p.run.id)).toBe(true);
-    expect(JSON.stringify(rows.map((r) => r.details))).not.toContain("agentes/");
   });
 
-  test("a repository someone outside the run's audience reads gets nothing of it, and its refusal keeps no ref", async () => {
-    // Carla reads it too.
-    const p = await personalPush({
-      private: true,
-      collaborators: [
-        { id: 101, login: "ana-gh" },
-        { id: 102, login: "carla-gh" },
-      ],
-    });
-    const refused = await p.push(f.agent.id);
-    expect(refused.status).toBe(403);
-    expect(p.sent()).toBe(0);
-    const [row, ...more] = await audits("git.push_refused");
-    expect(more).toEqual([]);
-    expect(row?.runId).toBe(p.run.id);
-    expect(JSON.stringify(row?.details)).not.toContain("agentes/");
-    // Its reason, under the field a held run's row keeps (sixteenth round).
-    expect(row?.details).toMatchObject({ refusal: "readers" });
-    // An account nobody here connected, or a public repository: the same.
-    p.w.github.options.readers = {
-      private: true,
-      collaborators: [
-        { id: 101, login: "ana-gh" },
-        { id: 7, login: "x" },
-      ],
-    };
-    expect((await p.push(f.agent.id)).status).toBe(403);
-    p.w.github.options.readers = { private: false, collaborators: [{ id: 101, login: "ana-gh" }] };
-    expect((await p.push(f.agent.id)).status).toBe(403);
-    expect(p.sent()).toBe(0);
-  });
-
-  test("only readers the host proves: no fork network, a person's repository, no deploy key, accounts by id alone", async () => {
-    const own = { private: true, collaborators: [{ id: 101, login: "ana-gh" }] };
-    const p = await personalPush(own);
-    const refusedWith = async (readers: NonNullable<Parameters<typeof fakeGitHub>[0]>["readers"]) => {
-      p.w.github.options.readers = readers;
-      return (await p.push(f.agent.id)).status;
-    };
-    // A fork, or one with forks: each keeps readers of its own.
-    expect(await refusedWith({ ...own, fork: true })).toBe(403);
-    expect(await refusedWith({ ...own, forks: 2 })).toBe(403);
-    // An organization's: its apps, teams and policies can't be listed.
-    expect(await refusedWith({ ...own, owner: { id: 900, type: "Organization" } })).toBe(403);
-    // A deploy key, or keys GitHub won't show.
-    expect(await refusedWith({ ...own, keys: [{ id: 1 }] })).toBe(403);
-    expect(await refusedWith({ ...own, keys: "hidden" })).toBe(403);
-    // Ana's login on another account (renamed, taken): matched by id, it is nobody here.
-    expect(await refusedWith({ private: true, collaborators: [{ id: 555, login: "ana-gh" }] })).toBe(403);
-    expect(p.sent()).toBe(0);
-    // As it should be: it goes.
-    expect(await refusedWith(own)).toBe(200);
-    expect(p.sent()).toBe(1);
-  });
-
-  test("a push is judged with every run of the agent working on the computer: the strictest of them", async () => {
-    const p = await personalPush({
-      private: true,
-      collaborators: [
-        { id: 101, login: "ana-gh" },
-        { id: 102, login: "carla-gh" },
-      ],
-    });
-    // The held run works on the computer (its run tool token); another run, which reached nothing, refreshed the
-    // credential. Ana and Carla read the repository: the held run's words may be in the push.
+  test("a push is judged with every run of the agent working on the computer: any reached one refuses it", async () => {
+    const p = await personalPush({ reached: false });
+    // Another run of it, working on the computer (its run tool token), read something private.
+    const held = await p.newRun("outra coisa");
+    await absorb(f.db, f.org.id, held.id, { audience: [f.owner.id], reached: true });
     await f.db.insert(schema.runToolTokens).values({
       orgId: f.org.id,
       agentId: f.agent.id,
       machineId: p.w.machine.machineId,
-      runId: p.run.id,
+      runId: held.id,
       tokenHash: crypto.randomUUID(),
       expiresAt: new Date(Date.now() + 3_600_000),
     });
-    const again = await insertMessage(f.db, {
-      orgId: f.org.id,
-      channelId: p.run.channelId,
-      author: { type: "person", userId: f.owner.id },
-      body: "outra coisa",
+    expect((await p.push(f.agent.id)).status).toBe(403);
+    expect(p.sent()).toBe(0);
+  });
+
+  test("a run reached after its push was first allowed (the advertisement) pushes nothing when the pack comes", async () => {
+    const p = await personalPush({ reached: false });
+    const advertised = await p.w.call("acme/app.git/info/refs", {
+      query: "?service=git-receive-pack",
+      auth: p.w.authFor(p.run.id),
     });
-    const [other] = await f.db
-      .insert(schema.agentRuns)
-      .values({
-        orgId: f.org.id,
-        agentId: f.agent.id,
-        channelId: p.run.channelId,
-        threadRootId: again.id,
-        triggerMessageId: again.id,
-        trigger: "mention",
-        hop: 1,
-        status: "running",
-      })
-      .returning();
-    if (!other) throw new Error("no run");
-    expect((await p.push(f.agent.id, p.w.authFor(other.id))).status).toBe(403);
-    expect(p.sent()).toBe(0);
-  });
-
-  test("an app the owner installed that reaches the repository refuses a reached run's push; unknown, refused too", async () => {
-    const own = { private: true, collaborators: [{ id: 101, login: "ana-gh" }] };
-    const p = await personalPush(own);
-    p.w.github.options.installations = [{ id: 9, app_id: 4242, repos: ["acme/app"] }];
-    expect((await p.push(f.agent.id)).status).toBe(403);
-    p.w.github.options.installations = "down";
-    expect((await p.push(f.agent.id)).status).toBe(403);
-    expect(p.sent()).toBe(0);
-    // An app of hers that doesn't reach it changes nothing.
-    p.w.github.options.installations = [{ id: 9, app_id: 4242, repos: ["acme/other"] }];
-    expect((await p.push(f.agent.id)).status).toBe(200);
-  });
-
-  test("the runs are read again once the host's proof is in: one that ended meanwhile pushes nothing", async () => {
-    const p = await personalPush({ private: true, collaborators: [{ id: 101, login: "ana-gh" }] });
-    p.w.github.options.whileAsked = async () => {
-      await f.db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.id, p.run.id));
-    };
+    expect(advertised.status).toBe(200);
+    // It reads something private before git sends the pack.
+    await absorb(f.db, f.org.id, p.run.id, { audience: [f.owner.id], reached: true });
     expect((await p.push(f.agent.id)).status).toBe(403);
     expect(p.sent()).toBe(0);
   });
 
   test("a personal agent's credential with no run, or a run that is over, pushes nothing", async () => {
-    const p = await personalPush({ private: true, collaborators: [{ id: 101, login: "ana-gh" }] });
+    const p = await personalPush({ reached: false });
     const noRun = await p.push(f.agent.id, `Basic ${Buffer.from(`agentes:${p.w.token}`).toString("base64")}`);
     expect(noRun.status).toBe(403);
     await f.db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.id, p.run.id));

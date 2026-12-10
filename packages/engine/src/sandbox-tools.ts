@@ -117,6 +117,7 @@ import {
   COMPUTER_HELD_REFUSAL,
   computerWriteReaders,
   computerWriteRefusal,
+  fencedHostWrite,
   markComputerRead,
 } from "./personal-agents/computer";
 import { refuseHeldFileOnComputer } from "./personal-agents/files";
@@ -1211,21 +1212,24 @@ export function createSandboxToolSource(
           const wrote = await run(
             ctx,
             async (c) => {
-              // Checked on the computer it is written to, right before (ADR 0283, seventeenth round).
-              const kept = await computerWriteRefusal(ctx.db, ctx, c.machineId);
-              if (kept) throw new SandboxUnavailableError(kept);
               const at = sessionFolder(ctx, c);
               const path = toolPath(str(input.path), computerInfo, at);
               if (!path || path === at) throw new Error("path is required");
-              const before = input.append === true ? await c.provider.readFile(c.id, path) : null;
-              // The runner reads a saved key's value back as its placeholder: writing that back would lose the key.
-              if (before && textOfBytes(before)?.includes("[secret:"))
-                throw new Error(
-                  `${shownPath(path, at)} holds a saved key, which reads back hidden, so adding to it this way would lose the key. Add to it with a command instead.`,
-                );
-              const whole = before ? Buffer.concat([before, data]) : data;
-              await c.provider.writeFile(c.id, path, whole);
-              return { shown: shownPath(path, at), whole };
+              // Checked on the computer it is written to, inside the widening fence through the write, the bytes it
+              // adds to read there too (ADR 0283 R6, seventeenth and eighteenth rounds).
+              const fenced = await fencedHostWrite(ctx.db, ctx, c.machineId, async () => {
+                const before = input.append === true ? await c.provider.readFile(c.id, path) : null;
+                // The runner reads a saved key's value back as its placeholder: writing that back would lose the key.
+                if (before && textOfBytes(before)?.includes("[secret:"))
+                  throw new Error(
+                    `${shownPath(path, at)} holds a saved key, which reads back hidden, so adding to it this way would lose the key. Add to it with a command instead.`,
+                  );
+                const whole = before ? Buffer.concat([before, data]) : data;
+                await c.provider.writeFile(c.id, path, whole);
+                return whole;
+              });
+              if ("refused" in fenced) throw new SandboxUnavailableError(fenced.refused);
+              return { shown: shownPath(path, at), whole: fenced.value };
             },
             input,
           );
@@ -1666,9 +1670,6 @@ export function createSandboxToolSource(
           const copied = await run(
             ctx,
             async (c) => {
-              // Checked on the computer it is written to, right before (ADR 0283, seventeenth round).
-              const kept = await computerWriteRefusal(ctx.db, ctx, c.machineId);
-              if (kept) throw new SandboxUnavailableError(kept);
               // In a code session's worktree the default is out of git (`.agentes/`), never a change of the session.
               const at = sessionFolder(ctx, c);
               const path = toolPath(
@@ -1676,8 +1677,12 @@ export function createSandboxToolSource(
                 computerInfo,
                 at,
               );
-              if (raw) await copyToComputer({ ...deps.artifacts, publicUrl: deps.publicUrl }, ctx, c, path, raw);
-              else await c.provider.writeFile(c.id, path, new TextEncoder().encode(file?.text ?? ""));
+              // Checked on the computer it is written to, inside the widening fence (ADR 0283 R6, eighteenth round).
+              const fenced = await fencedHostWrite(ctx.db, ctx, c.machineId, async () => {
+                if (raw) await copyToComputer({ ...deps.artifacts, publicUrl: deps.publicUrl }, ctx, c, path, raw);
+                else await c.provider.writeFile(c.id, path, new TextEncoder().encode(file?.text ?? ""));
+              });
+              if ("refused" in fenced) throw new SandboxUnavailableError(fenced.refused);
               return shownPath(path, at);
             },
             input,

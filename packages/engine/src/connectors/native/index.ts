@@ -23,11 +23,11 @@ import { exposedToolName } from "../mcp";
 import { auditLabel, personalTool, usableConnections } from "../personal";
 import { NATIVE_SERVICES } from "./services";
 import { ingestTelegramUpdates, pollTelegram, type TgUpdate } from "./telegram";
-import { LOCAL_NATIVE, type NativeCall, NativeError } from "./types";
+import { LOCAL_NATIVE, localNative, type NativeCall, NativeError } from "./types";
 
 /** The answer an agent reads for a vendor's refusal: its words and one way out (`data.code`). */
 /** A refusal of ours, before or instead of the vendor's: its output says so (`ToolOutput.local`). */
-const local = (error: NativeError) => Object.assign(error, { [LOCAL_NATIVE]: true });
+const local = localNative;
 
 export async function nativeFailure(
   deps: Pick<ConnectorDeps, "db">,
@@ -191,6 +191,8 @@ async function fireTelegramRoutines(
         from: m.sender,
         text: m.text,
         message_id: m.messageId,
+        // Where it came from, checked again where the run reads it (ADR 0283 §13, eighteenth round).
+        source: { kind: "connection", id: connection.id },
       },
       { dedupeKey: `telegram:${connection.id}:${m.updateId}` },
     );

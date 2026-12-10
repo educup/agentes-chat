@@ -22,6 +22,7 @@ import { formatDuration } from "./machine-task-text";
 import { taskRequester } from "./machine-tasks";
 import { maintenancePhrase } from "./machines";
 import { notify, resolveNotifications } from "./notifications";
+import { lockComputer, openingComputer, revokePrivateTurns } from "./personal-agents/computer";
 import { personAtComputerWay } from "./runner-update";
 import { replyThreadOf } from "./runs";
 import type { ToolContext, ToolOutput } from "./tools/types";
@@ -490,26 +491,38 @@ export async function decideDeviceAccess(
   if (rule.ownerUserId !== actorId) throw new ForbiddenError("Only the device's owner can answer this");
   if (row.status !== "pending") throw new ValidationError("This request was already answered");
   const status = decision === "no" ? "denied" : decision;
-  // Only while it is still pending: of two answers at once (two of the owner's screens), one stands.
-  const [decided] = await deps.db
-    .update(deviceAccessRequests)
-    .set({ status, decidedByUserId: actorId, decidedAt: new Date() })
-    .where(and(eq(deviceAccessRequests.id, row.id), eq(deviceAccessRequests.status, "pending")))
-    .returning({ id: deviceAccessRequests.id });
-  if (!decided) throw new ValidationError("This request was already answered");
-  if (decision === "always") {
-    // The requester joins the rule the owner reads (the phone's own, or for an iPhone its host's).
-    const followsHost = phone ? phone.followsHost : true;
-    const table = phone && !followsHost ? machinePhones : machines;
-    const id = phone && !followsHost ? phone.id : (host?.id ?? "");
-    const users = [...new Set([...rule.audience.userIds, row.requesterUserId])];
-    if (rule.audience.mode !== "everyone") {
-      await deps.db
-        .update(table)
-        .set({ audienceMode: "people", audienceUserIds: users, audienceRoleIds: rule.audience.roleIds })
-        .where(eq(table.id, id));
-    }
-  }
+  // The requester joins the rule the owner reads (the phone's own, or for an iPhone its host's).
+  const followsHost = phone ? phone.followsHost : true;
+  const table = phone && !followsHost ? machinePhones : machines;
+  const id = phone && !followsHost ? phone.id : (host?.id ?? "");
+  const widens = decision === "always" && rule.audience.mode !== "everyone";
+  // One transaction with the answer (ADR 0283 R6, eighteenth round): a computer's rule widened here goes through the same
+  // fence as any other change that opens it (`lockComputer`, its personal runs stopped first), so no personal turn or
+  // write is admitted in between, and a run that can't be stopped leaves the request pending.
+  const opens = widens && table === machines && id !== "";
+  const answer = () =>
+    deps.db.transaction(async (tx) => {
+      if (opens) {
+        await lockComputer(tx, id);
+        await revokePrivateTurns({ db: tx, ...(deps.pubsub ? { pubsub: deps.pubsub } : {}) }, orgId, id, true);
+      }
+      // Only while it is still pending: of two answers at once (two of the owner's screens), one stands.
+      const [decided] = await tx
+        .update(deviceAccessRequests)
+        .set({ status, decidedByUserId: actorId, decidedAt: new Date() })
+        .where(and(eq(deviceAccessRequests.id, row.id), eq(deviceAccessRequests.status, "pending")))
+        .returning({ id: deviceAccessRequests.id });
+      if (!decided) throw new ValidationError("This request was already answered");
+      if (widens) {
+        const users = [...new Set([...rule.audience.userIds, row.requesterUserId])];
+        await tx
+          .update(table)
+          .set({ audienceMode: "people", audienceUserIds: users, audienceRoleIds: rule.audience.roleIds })
+          .where(eq(table.id, id));
+      }
+    });
+  // The writes admitted there before go first (`openingComputer`).
+  await (opens ? openingComputer(id, answer) : answer());
   await resolveNotifications(deps, orgId, { groupKey: `device-access:${row.id}` }).catch(() => 0);
   // Who may watch the phone in the session changed with the answer (`CodeSession.devices[].watch`).
   if (row.codeSessionId) await announceCodeSessionById(deps, orgId, row.codeSessionId).catch(() => undefined);

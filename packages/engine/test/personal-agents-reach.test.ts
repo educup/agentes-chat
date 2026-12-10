@@ -4389,3 +4389,226 @@ describe("round 16: the core (ADR 0283 §13)", () => {
     expect(await reachedOf(reader.runId)).toBe(false);
   });
 });
+
+describe("round 18: the core (ADR 0283 §13)", () => {
+  const reachedOf = async (runId: string) =>
+    (await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, runId)))[0]?.personalReached;
+  async function dmRun(w: Awaited<ReturnType<typeof world>>, body: string) {
+    const r = await runOf(w.dot.id, w.bruno.id, w.withDot.id, body);
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: r.runId, agentId: w.dot.id });
+    return r;
+  }
+  async function runRow(id: string) {
+    const [row] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, id));
+    if (!row) throw new Error("no run");
+    return row;
+  }
+  /** Dot asks Eve (its owner's other personal agent) from `asker`; Eve's run answers. */
+  async function askEve(w: Awaited<ReturnType<typeof world>>, asker: ToolContext) {
+    const eve =
+      (await f.db.select().from(schema.agents).where(eq(schema.agents.handle, "eve")))[0] ??
+      (await personal(w.bruno.id, "Eve", "eve"));
+    const asked = await use([createAskAgentToolSource()], asker, "ask_agent", { agent: "eve", question: "e o plano?" });
+    if (asked.isError) throw new Error(asked.content);
+    const [row] = await f.db
+      .select()
+      .from(schema.agentConsultations)
+      .where(eq(schema.agentConsultations.askerRunId, asker.runId));
+    if (!row?.targetRunId) throw new Error("no consulted run");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: row.targetRunId, agentId: eve.id });
+    return { eve, row, targetRunId: row.targetRunId };
+  }
+  /** A routine run of Dot's, in its room, whose report goes to `deliverTo`. */
+  async function routineRun(w: Awaited<ReturnType<typeof world>>, deliverTo: string) {
+    const { openRoutineRoom } = await import("../src/routine-room");
+    const room = await openRoutineRoom(f.db, f.org.id, w.dot.id, crypto.randomUUID());
+    const brief = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: room.id,
+      author: { type: "person", userId: w.bruno.id },
+      body: "Vigie o plano.",
+      meta: { routineBrief: { deliverTo: { channelId: deliverTo } } },
+    });
+    const [run] = await f.db
+      .insert(schema.agentRuns)
+      .values({
+        orgId: f.org.id,
+        agentId: w.dot.id,
+        channelId: room.id,
+        threadRootId: brief.id,
+        triggerMessageId: brief.id,
+        trigger: "mention",
+        hop: 1,
+        background: true,
+        status: "running",
+      })
+      .returning();
+    if (!run) throw new Error("no run");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: run.id, agentId: w.dot.id });
+    const ctx: ToolContext = {
+      db: f.db,
+      orgId: f.org.id,
+      agentId: w.dot.id,
+      runId: run.id,
+      channelId: room.id,
+      threadRootId: brief.id,
+      triggerMessageId: brief.id,
+      background: true,
+    };
+    return ctx;
+  }
+
+  test("M1: a closed hand-off's question, its asker reached since, marks nothing", async () => {
+    f = await setup();
+    const w = await world();
+    const asker = await dmRun(w, "@dot pergunte à eve");
+    const { row } = await askEve(w, asker);
+    await f.db
+      .update(schema.agentConsultations)
+      .set({ status: "answered", answer: "pronto", answeredAt: new Date(), reportedAt: new Date() })
+      .where(eq(schema.agentConsultations.id, row.id));
+    await markReached(f.db, f.org.id, asker.runId, { unknown: true });
+    const reader = await dmRun(w, "@dot e aí?");
+    const { handOffsFrom } = await import("../src/consultations");
+    expect((await handOffsFrom(f.db, await runRow(reader.runId))).map((h) => h.id)).toEqual([row.id]);
+    expect(await reachedOf(reader.runId)).toBe(false);
+  });
+
+  test("L1: what the asker reached after asking reaches no one through the answer", async () => {
+    f = await setup();
+    const w = await world();
+    const asker = await dmRun(w, "@dot pergunte à eve");
+    const { eve, targetRunId } = await askEve(w, asker);
+    await markReached(f.db, f.org.id, asker.runId, { unknown: true });
+    await answers(targetRunId, eve.id, "o plano está pronto");
+    const notices = (
+      await f.db.select().from(schema.messages).where(eq(schema.messages.channelId, w.withDot.id))
+    ).filter((m) => (m.meta as { notice?: unknown }).notice);
+    expect(notices.length).toBeGreaterThan(0);
+    const reader = await dmRun(w, "@dot e aí?");
+    await readAsRun(f.db, f.org.id, reader.runId, notices);
+    expect(await reachedOf(reader.runId)).toBe(false);
+  });
+
+  test("L2: a personal agent is shown its own earlier answer, admitted by the run that gave it", async () => {
+    f = await setup();
+    const w = await world();
+    const scout = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Scout", handle: "scout", credentialId: f.credential.id },
+      MODEL,
+    );
+    const asking = await runOf(scout.id, w.bruno.id, f.general.id, "pergunte ao dot");
+    await use([createAskAgentToolSource()], asking, "ask_agent", { agent: "dot", question: "o plano?" });
+    const [row] = await f.db.select().from(schema.agentConsultations);
+    if (!row?.targetRunId) throw new Error("no consulted run");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: row.targetRunId, agentId: w.dot.id });
+    // Its run answered with a reply of its own (no outside content in it).
+    const reply = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: row.channelId,
+      author: { type: "agent", agentId: w.dot.id, runId: row.targetRunId, hop: 2 },
+      body: "o plano está pronto",
+    });
+    await f.db
+      .update(schema.agentRuns)
+      .set({ replyMessageId: reply.id, status: "done" })
+      .where(eq(schema.agentRuns.id, row.targetRunId));
+    await f.db
+      .update(schema.agentConsultations)
+      .set({ status: "answered", answer: "o plano está pronto", answeredAt: new Date() })
+      .where(eq(schema.agentConsultations.id, row.id));
+    const reader = await dmRun(w, "@dot o que você respondeu?");
+    const { handedFor } = await import("../src/consultations");
+    const [shown] = await handedFor(f.db, f.org.id, w.dot.id, w.bruno.id, reader.runId);
+    expect([shown?.answer, shown?.answerHidden]).toEqual(["o plano está pronto", false]);
+  });
+
+  test("R5: another agent's notice in the history, rendered without its words, marks nothing", async () => {
+    f = await setup();
+    const w = await world();
+    const reader = await runOf(w.dot.id, w.bruno.id, f.general.id, "@dot resuma");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: reader.runId, agentId: w.dot.id });
+    // A notice of @dev's about a consultation from #finance, in #general.
+    const scout = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Scout", handle: "scout", credentialId: f.credential.id },
+      MODEL,
+    );
+    await addChannelMember(f.db, f.owner.id, f.org.id, w.finance.id, { agentId: scout.id });
+    const asking = await runOf(scout.id, w.bruno.id, w.finance.id, "pergunte ao dev");
+    await use([createAskAgentToolSource()], asking, "ask_agent", { agent: "dev", question: "e o deploy?" });
+    const [row] = await f.db.select().from(schema.agentConsultations);
+    if (!row) throw new Error("no consultation");
+    const notice = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "agent", agentId: f.agent.id, runId: null, hop: 1, stretchId: null },
+      body: "O scout respondeu.",
+      meta: { notice: { kind: "consult_reply", text: "x", from: "@scout", refs: { consultationId: row.id } } },
+    });
+    const [runRowReader] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, reader.runId));
+    if (!runRowReader) throw new Error("no run");
+    await readAsRun(f.db, f.org.id, reader.runId, [notice], {
+      unseen: (m) => Boolean(m.meta?.notice) && m.authorAgentId !== w.dot.id,
+    });
+    expect(await reachedOf(reader.runId)).toBe(false);
+    // Read as its own (no `unseen`), the same notice reaches it: asked from #finance.
+    await readAsRun(f.db, f.org.id, reader.runId, [notice]);
+    expect(await reachedOf(reader.runId)).toBe(true);
+  });
+
+  test("M2: a routine run reading where its report goes stays unreached", async () => {
+    f = await setup();
+    const w = await world();
+    const routine = await routineRun(w, w.withDot.id);
+    const said = await say(w.bruno.id, w.withDot.id, "o plano é segredo-210");
+    await readAsRun(f.db, f.org.id, routine.runId, [said]);
+    expect(await reachedOf(routine.runId)).toBe(false);
+  });
+
+  test("M2: a routine's open hand-off, shown in its owner's DM where it reports, marks nothing", async () => {
+    f = await setup();
+    const w = await world();
+    const routine = await routineRun(w, w.withDot.id);
+    const asked = await use([createAskAgentToolSource()], routine, "ask_agent", {
+      agent: "dev",
+      question: "e o plano?",
+    });
+    expect(asked.isError).toBeFalsy();
+    const reader = await dmRun(w, "@dot e a rotina?");
+    const { handOffsFrom } = await import("../src/consultations");
+    expect(await handOffsFrom(f.db, await runRow(reader.runId))).toHaveLength(1);
+    expect(await reachedOf(reader.runId)).toBe(false);
+  });
+
+  test("a quote whose source the run may not read, its excerpt stripped, marks nothing in its history", async () => {
+    f = await setup();
+    const w = await world();
+    // Held to the owner alone, in #board (only they read it).
+    const source = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.board.id,
+      author: { type: "person", userId: f.owner.id },
+      body: "a diretoria decide segredo-211",
+      audience: [f.owner.id],
+    });
+    await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.withDot.id,
+      author: { type: "person", userId: w.bruno.id },
+      body: "e isto?",
+      meta: { replyTo: { messageId: source.id, excerpt: "a diretoria decide segredo-211" } },
+    });
+    const reader = await dmRun(w, "@dot o que acha?");
+    const dot = (await f.db.select().from(schema.agents).where(eq(schema.agents.id, w.dot.id)))[0];
+    if (!dot) throw new Error("no agent");
+    const built = JSON.stringify(await buildRunContext(f.db, await runRow(reader.runId), dot, { maxMessages: 30 }));
+    expect(built).not.toContain("segredo-211");
+    expect(await reachedOf(reader.runId)).toBe(false);
+  });
+});
