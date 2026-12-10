@@ -359,6 +359,8 @@ interface RunReadable {
   meta: Record<string, unknown>;
   audience?: readonly string[] | null;
   agentRunId?: string | null;
+  /** Where it was written from (`messages.origin`): a bridge's forward can't be placed. */
+  origin?: string | null;
 }
 
 /**
@@ -384,7 +386,7 @@ export async function readAsRun<T extends RunReadable>(
         (m) =>
           m.id !== facts?.triggerMessageId &&
           (m.threadId === undefined ||
-            carriesElsewhere(m.meta) ||
+            carriesElsewhere(m) ||
             !ownPlace(facts, { channelId: m.channelId, threadRootId: m.threadId })),
       )
       .map((m) => m.id),
@@ -426,8 +428,19 @@ export async function readAsRun<T extends RunReadable>(
  * Whether a message's meta names another conversation or the outside (a consultation it relays, origins, a forward, a
  * quote): placed by its own row (`run_reach`).
  */
-const carriesElsewhere = (meta: Record<string, unknown> | null | undefined) =>
-  Boolean(meta && ("consultation" in meta || "origins" in meta || "replyTo" in meta || meta.readOutside === true));
+const carriesElsewhere = (m: { meta: Record<string, unknown> | null | undefined; origin?: string | null }) => {
+  const meta = m.meta;
+  if (!meta) return false;
+  const refs = (meta.notice as { refs?: Record<string, unknown> } | undefined)?.refs;
+  return (
+    "consultation" in meta ||
+    "origins" in meta ||
+    "replyTo" in meta ||
+    Boolean(refs && "consultationId" in refs) ||
+    // A forward from a chat outside our apps; a reply the web informed is placed like any other (sixteenth round).
+    (meta.readOutside === true && (m.origin === undefined || m.origin === "surface"))
+  );
+};
 
 /** One message by id as run `runId` reads it (`readAsRun`), or null. */
 export async function runMessage(db: Executor, orgId: string, runId: string, messageId: string) {

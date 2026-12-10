@@ -3791,7 +3791,7 @@ describe("round 15: the core of what a run reached (ADR 0283 §13)", () => {
     const { w, ctx } = await started("dm");
     const { openAgentDm } = await import("../src/dms");
     const dm = await openAgentDm(f.db, f.org.id, w.dot.id, f.agent.id);
-    const write = (consultationId: string, named: string, channelId = dm.id) =>
+    const write = (consultationId: string, named: string, channelId = dm.id, targetAgentId = f.agent.id) =>
       f.db.transaction(async (tx) =>
         insertMessage(tx as never, {
           orgId: f.org.id,
@@ -3799,7 +3799,7 @@ describe("round 15: the core of what a run reached (ADR 0283 §13)", () => {
           author: { type: "agent", agentId: w.dot.id, runId: ctx.runId, hop: 1 },
           body: "pergunta",
           meta: { consultation: { id: consultationId } },
-          unheld: { consultationId: named },
+          unheld: { consultationId: named, targetAgentId },
         }),
       );
     const audienceOf = async (id: string) =>
@@ -3811,6 +3811,18 @@ describe("round 15: the core of what a run reached (ADR 0283 §13)", () => {
     // Not an agents' DM with a workspace agent (its owner's DM): held.
     const own = crypto.randomUUID();
     expect(await audienceOf((await write(own, own, w.withDot.id)).id)).toEqual([w.bruno.id]);
+    // Sixteenth round (L1): a target that isn't the other side of the DM, or isn't a workspace agent: held.
+    const ops = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Ops", handle: "ops", credentialId: f.credential.id },
+      MODEL,
+    );
+    const elsewhere = crypto.randomUUID();
+    expect(await audienceOf((await write(elsewhere, elsewhere, dm.id, ops.id)).id)).toEqual([w.bruno.id]);
+    const toPersonal = crypto.randomUUID();
+    expect(await audienceOf((await write(toPersonal, toPersonal, dm.id, w.dot.id)).id)).toEqual([w.bruno.id]);
     // A run that reached something: held.
     await f.db.update(schema.agentRuns).set({ personalReached: true }).where(eq(schema.agentRuns.id, ctx.runId));
     const late = crypto.randomUUID();
@@ -3934,6 +3946,8 @@ describe("round 15: the core of what a run reached (ADR 0283 §13)", () => {
       channelId: w.withDot.id,
       author: { type: "person", userId: w.bruno.id },
       body: "encaminhada segredo-183",
+      // A forward from a chat outside our apps (a bridge's): a reply the web informed is placed like any other.
+      origin: "surface",
       meta: { readOutside: true },
     });
     await readAsRun(f.db, f.org.id, ctx.runId, [forwarded]);
@@ -4023,5 +4037,145 @@ describe("round 16: the core (ADR 0283 §13)", () => {
       .where(eq(schema.artifactVersions.artifactId, file.id));
     const dev = await runOf(f.agent.id, w.bruno.id, f.general.id, "@dev o plano?");
     expect(await admitLiveHead(f.db, f.org.id, dev.runId, file.id, 0)).toBe(true);
+  });
+  test("H1: a reached run's answer reaches its asker through the notice: its next ask to a workspace agent is refused", async () => {
+    f = await setup();
+    const { w, ctx } = await dotIn("dm");
+    const eve = await personal(w.bruno.id, "Eve", "eve");
+    const asked = await use([createAskAgentToolSource()], ctx, "ask_agent", {
+      agent: "eve",
+      question: "e o #finance?",
+    });
+    expect(asked.isError).toBeFalsy();
+    const [row] = await f.db
+      .select()
+      .from(schema.agentConsultations)
+      .where(eq(schema.agentConsultations.askerRunId, ctx.runId));
+    if (!row?.targetRunId) throw new Error("no consulted run");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: row.targetRunId, agentId: eve.id });
+    // Eve read #finance: reached.
+    await markReached(f.db, f.org.id, row.targetRunId, { unknown: true });
+    await answers(row.targetRunId, eve.id, "o orçamento é segredo-88");
+    expect(await reachedOf(ctx.runId)).toBe(true);
+    const res = await gateway(createAskAgentToolSource()).invoke(ctx, {
+      toolUseId: `tu_${crypto.randomUUID()}`,
+      name: "ask_agent",
+      input: { agent: "dev", question: "segredo-88?" },
+    });
+    if (res.type !== "result") throw new Error(`not a result: ${res.type}`);
+    expect((res.output.data as { code?: string } | undefined)?.code).toBe("personal_agent.workspace_refused");
+  });
+
+  test("M2: a reply the web informed, read from its own conversation, reaches nothing", async () => {
+    f = await setup();
+    const { w, ctx } = await dotIn("dm");
+    const earlier = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "@dot pesquise");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: earlier.runId, agentId: w.dot.id });
+    const reply = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.withDot.id,
+      author: { type: "agent", agentId: w.dot.id, runId: earlier.runId, hop: 1 },
+      body: "Segundo a web, o dólar fechou em 5,10.",
+      meta: { readOutside: true },
+    });
+    await readAsRun(f.db, f.org.id, ctx.runId, [reply]);
+    expect(await reachedOf(ctx.runId)).toBe(false);
+  });
+
+  test("M3: a workspace agent's answer, relayed into the conversation it was asked from, reaches nothing", async () => {
+    f = await setup();
+    const { w, ctx } = await dotIn("dm");
+    const asker = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "@dot pergunte ao dev");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: asker.runId, agentId: w.dot.id });
+    expect(
+      (await use([createAskAgentToolSource()], asker, "ask_agent", { agent: "dev", question: "e o deploy?" })).isError,
+    ).toBeFalsy();
+    const [row] = await f.db.select().from(schema.agentConsultations);
+    if (!row) throw new Error("no consultation");
+    const dev = await runOf(f.agent.id, w.bruno.id, row.channelId, "e o deploy?");
+    await f.db
+      .update(schema.agentConsultations)
+      .set({ targetRunId: dev.runId, status: "answered", answer: "Deploy ok.", answeredAt: new Date() })
+      .where(eq(schema.agentConsultations.id, row.id));
+    const relay = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.withDot.id,
+      author: { type: "agent", agentId: w.dot.id, runId: asker.runId, hop: 1 },
+      body: "O dev diz: deploy ok.",
+      meta: { consultation: { id: row.id } },
+    });
+    await readAsRun(f.db, f.org.id, ctx.runId, [relay]);
+    expect(await reachedOf(ctx.runId)).toBe(false);
+    // handOffsFrom, the same rule: what it lists from here reaches nothing.
+    const { handOffsFrom } = await import("../src/consultations");
+    const [runRow] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, ctx.runId));
+    if (!runRow) throw new Error("no run");
+    expect((await handOffsFrom(f.db, runRow)).map((h) => h.id)).toEqual([row.id]);
+    expect(await reachedOf(ctx.runId)).toBe(false);
+  });
+
+  test("M1: a workspace agent's question asked from a private channel elsewhere reaches the run that is shown it", async () => {
+    f = await setup();
+    const w = await world();
+    const scout = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Scout", handle: "scout", credentialId: f.credential.id },
+      MODEL,
+    );
+    await addChannelMember(f.db, f.owner.id, f.org.id, w.finance.id, { agentId: scout.id });
+    const asking = await runOf(scout.id, w.bruno.id, w.finance.id, "pergunte ao dot");
+    expect(
+      (await use([createAskAgentToolSource()], asking, "ask_agent", { agent: "dot", question: "o orçamento?" }))
+        .isError,
+    ).toBeFalsy();
+    const reader = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "@dot o que te pediram?");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: reader.runId, agentId: w.dot.id });
+    const { handedFor } = await import("../src/consultations");
+    expect((await handedFor(f.db, f.org.id, w.dot.id, w.bruno.id, reader.runId)).length).toBe(1);
+    expect(await reachedOf(reader.runId)).toBe(true);
+  });
+
+  test("L3: a consulted run reads its asker's own thread as where it answers", async () => {
+    f = await setup();
+    const w = await world();
+    const scout = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Scout", handle: "scout", credentialId: f.credential.id },
+      MODEL,
+    );
+    await addChannelMember(f.db, f.owner.id, f.org.id, w.finance.id, { agentId: scout.id });
+    const asking = await runOf(scout.id, w.bruno.id, w.finance.id, "pergunte ao dot");
+    await use([createAskAgentToolSource()], asking, "ask_agent", { agent: "dot", question: "o orçamento?" });
+    const [row] = await f.db.select().from(schema.agentConsultations);
+    if (!row?.targetRunId) throw new Error("no consulted run");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: row.targetRunId, agentId: w.dot.id });
+    // A reply in the thread of the message that asked (the asker ran at the channel's top level).
+    const reply = await say(w.carla.id, w.finance.id, "veja a planilha", asking.triggerMessageId);
+    await readAsRun(f.db, f.org.id, row.targetRunId, [reply]);
+    expect(await reachedOf(row.targetRunId)).toBe(false);
+  });
+
+  test("L4: a yes/no about what it handed off takes nothing in", async () => {
+    f = await setup();
+    const { w, ctx } = await dotIn("dm");
+    const eve = await personal(w.bruno.id, "Eve", "eve");
+    await use([createAskAgentToolSource()], ctx, "ask_agent", { agent: "eve", question: "e o plano?" });
+    const [row] = await f.db.select().from(schema.agentConsultations);
+    if (!row?.targetRunId) throw new Error("no consulted run");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: row.targetRunId, agentId: eve.id });
+    const reader = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "@dot e aí?");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: reader.runId, agentId: w.dot.id });
+    const [runRow] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, reader.runId));
+    if (!runRow) throw new Error("no run");
+    const { handOffsFrom } = await import("../src/consultations");
+    expect(await handOffsFrom(f.db, runRow, { openOnly: true, peek: true })).toHaveLength(1);
+    expect(await reachedOf(reader.runId)).toBe(false);
+    // Rendered, an answer whose run kept an audience reaches it.
+    await handOffsFrom(f.db, runRow);
+    expect(await reachedOf(reader.runId)).toBe(true);
   });
 });

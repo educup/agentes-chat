@@ -47,7 +47,8 @@ export const runCarriesMoreSql = (_r: SQL): SQL => sql`false`;
  * Whether the message row `m` carries other conversations' sources (`meta.consultation`, `meta.origins`), so a run
  * reading it absorbs it even when it holds no words to anyone (`admitHeldMessages`, in the statement that reads it).
  */
-export const messageCarriesMoreSql = (m: SQL): SQL => sql`(${m}.meta ? 'consultation' or ${m}.meta ? 'origins')`;
+export const messageCarriesMoreSql = (m: SQL): SQL =>
+  sql`(${m}.meta ? 'consultation' or ${m}.meta ? 'origins' or (${m}.meta->'notice'->'refs') ? 'consultationId')`;
 
 /** Whether `p` changes nothing. */
 export const emptyProvenance = (p: Provenance) => !p.audience && !p.reached;

@@ -304,13 +304,19 @@ BEGIN
     -- unheld, its words being its own conversation's and the workspace's. Only the one consultation message its writer
     -- named for this transaction (`agentes.unheld_consultation`), by a personal agent's run that reached nothing, in the
     -- agents' DM it shares with a workspace agent. Every other write by a held run keeps its audience.
+    -- The setting names `<consultation id>|<target agent id>`: the writer's agent and that workspace agent must be the
+    -- two sides of the DM, and the run must keep an audience and have reached nothing.
     IF TG_OP = 'INSERT' AND NEW.audience IS NULL AND NEW.agent_run_id IS NOT NULL
-      AND NEW.meta->'consultation'->>'id' = nullif(current_setting('agentes.unheld_consultation', true), '')
+      AND NEW.meta->'consultation'->>'id'
+        = split_part(coalesce(current_setting('agentes.unheld_consultation', true), ''), '|', 1)
       AND EXISTS (SELECT 1 FROM agent_runs r JOIN agents a ON a.org_id = r.org_id AND a.id = r.agent_id
-        WHERE r.id = NEW.agent_run_id AND a.scope = 'personal' AND NOT r.personal_reached)
-      AND EXISTS (SELECT 1 FROM channels c JOIN agents w ON w.org_id = c.org_id AND w.scope = 'workspace'
-          AND position('a:' || w.id::text IN c.dm_key) > 0
-        WHERE c.id = NEW.channel_id AND c.kind = 'dm' AND c.dm_key IS NOT NULL AND position('u:' IN c.dm_key) = 0) THEN
+          JOIN agents w ON w.org_id = r.org_id AND w.scope = 'workspace'
+            AND w.id::text = split_part(current_setting('agentes.unheld_consultation', true), '|', 2)
+          JOIN channels c ON c.id = NEW.channel_id AND c.org_id = r.org_id
+        WHERE r.id = NEW.agent_run_id AND a.scope = 'personal' AND NOT r.personal_reached
+          AND r.personal_audience IS NOT NULL
+          AND c.kind = 'dm' AND c.dm_key IS NOT NULL AND position('u:' IN c.dm_key) = 0
+          AND c.dm_key IN ('a:' || a.id::text || '|a:' || w.id::text, 'a:' || w.id::text || '|a:' || a.id::text)) THEN
       RETURN NEW;
     END IF;
     bound := NEW.audience;
@@ -443,6 +449,12 @@ END $$;--> statement-breakpoint
 CREATE OR REPLACE FUNCTION run_provenance_of(m messages) RETURNS jsonb LANGUAGE sql STABLE AS $$
   select (case when m.audience is null then '{}'::jsonb else jsonb_build_object('audience', to_jsonb(m.audience)) end)
     || (case when exists (select 1 from agent_runs pr where pr.id = m.agent_run_id and pr.personal_reached)
+      -- Sixteenth round: a relayed answer or a notice about a consultation (an answer, a hand-back, a late answer, a
+      -- withheld outcome, a hand-off's trace) carries what the runs of that consultation reached, whoever wrote it.
+      or exists (select 1 from agent_consultations q join agent_runs pr
+          on pr.id = q.target_run_id or pr.id = q.asker_run_id
+        where q.org_id = m.org_id and pr.personal_reached
+          and q.id::text in (m.meta->'consultation'->>'id', m.meta->'notice'->'refs'->>'consultationId'))
       then '{"reached": true}'::jsonb else '{}'::jsonb end)
 $$;--> statement-breakpoint
 -- What a run carries into the one that goes on from it (its transcript carried over).
@@ -515,13 +527,17 @@ BEGIN
       SELECT m.* FROM messages m WHERE m.org_id = r.org_id AND m.id = ANY(refs)
         AND m.agent_run_id IS DISTINCT FROM p_run AND NOT (m.id = ANY(delivered))
     ),
+    -- The consultations it read of (a relay, a notice, the row itself). One rule (sixteenth round): placed where it was
+    -- asked from (the asking run's conversation); its answer reaches only when the answering run kept an audience or
+    -- reached something, and either run having reached something reaches.
     consult AS (
       SELECT q.* FROM agent_consultations q WHERE q.org_id = r.org_id AND (q.id = ANY(refs)
-        OR q.id::text IN (SELECT msg.meta->'consultation'->>'id' FROM msg WHERE msg.meta ? 'consultation'))
+        OR q.id::text IN (SELECT msg.meta->'consultation'->>'id' FROM msg WHERE msg.meta ? 'consultation')
+        OR q.id::text IN (SELECT msg.meta->'notice'->'refs'->>'consultationId' FROM msg
+          WHERE msg.meta->'notice'->'refs' ? 'consultationId'))
     ),
     runs AS (
-      SELECT pr.* FROM agent_runs pr WHERE pr.org_id = r.org_id AND pr.id <> p_run AND (pr.id = ANY(refs)
-        OR pr.id IN (SELECT asker_run_id FROM consult) OR pr.id IN (SELECT target_run_id FROM consult))
+      SELECT pr.* FROM agent_runs pr WHERE pr.org_id = r.org_id AND pr.id <> p_run AND pr.id = ANY(refs)
     ),
     -- Each place read: (channel, thread root or null, whether it is a message at a top level of its own).
     places AS (
@@ -534,6 +550,9 @@ BEGIN
       -- A run asked at a channel's top level answers there (its thread root is its trigger): that top level.
       UNION ALL SELECT runs.channel_id, CASE WHEN NOT agents_dm AND runs.thread_root_id = runs.trigger_message_id
           THEN NULL ELSE runs.thread_root_id END, runs.id FROM runs
+      UNION ALL SELECT ar.channel_id, CASE WHEN NOT agents_dm AND ar.thread_root_id = ar.trigger_message_id
+          THEN NULL ELSE ar.thread_root_id END, ar.id
+        FROM consult q JOIN agent_runs ar ON ar.id = q.asker_run_id WHERE ar.id <> p_run
       UNION ALL SELECT ap.channel_id, CASE WHEN NOT agents_dm AND ar.thread_root_id = ar.trigger_message_id
           THEN NULL ELSE ap.thread_root_id END, ap.id
         FROM approvals ap LEFT JOIN agent_runs ar ON ar.id = ap.run_id WHERE ap.org_id = r.org_id
@@ -545,8 +564,8 @@ BEGIN
     ),
     -- The conversations its answer goes to, in an agents' DM: where the run that asked it works (one level).
     anchors AS (
-      SELECT ar.channel_id, CASE WHEN ar.thread_root_id = ar.trigger_message_id THEN NULL ELSE ar.thread_root_id END
-          AS thread_id
+      -- Its whole conversation: the channel's top level and the asker's own thread (its trigger's, asked at the top).
+      SELECT ar.channel_id, ar.thread_root_id AS thread_id
         FROM agent_consultations q JOIN agent_runs ar ON ar.id = q.asker_run_id
         WHERE agents_dm AND q.org_id = r.org_id AND q.target_run_id = p_run
     )
@@ -554,12 +573,19 @@ BEGIN
       -- A relayed message whose consultation is gone, or a message from beyond our apps: no place to read it by.
       EXISTS (SELECT 1 FROM msg WHERE (msg.meta ? 'consultation' AND NOT EXISTS (SELECT 1 FROM consult
           WHERE consult.id::text = msg.meta->'consultation'->>'id'))
-        OR msg.meta ? 'origins' OR coalesce(msg.meta->>'readOutside', '') = 'true'
+        OR (msg.meta->'notice'->'refs' ? 'consultationId' AND NOT EXISTS (SELECT 1 FROM consult
+          WHERE consult.id::text = msg.meta->'notice'->'refs'->>'consultationId'))
+        -- A forward from a chat outside our apps (a bridge's, `origin` surface); a reply the web informed (sixteenth
+        -- round: `readOutside` alone, the web tools' accepted boundary) is placed like any other message.
+        OR msg.meta ? 'origins' OR (coalesce(msg.meta->>'readOutside', '') = 'true' AND msg.origin = 'surface')
         -- A quote of a message that is gone.
         OR (msg.meta->'replyTo'->>'messageId' IS NOT NULL AND NOT EXISTS (SELECT 1 FROM messages qm
           WHERE qm.org_id = r.org_id AND qm.id::text = msg.meta->'replyTo'->>'messageId')))
       -- A run that reached something: its words carry it.
       OR EXISTS (SELECT 1 FROM runs WHERE runs.personal_reached)
+      OR EXISTS (SELECT 1 FROM consult q JOIN agent_runs cr ON cr.id IN (q.asker_run_id, q.target_run_id)
+        WHERE cr.id <> p_run AND (cr.personal_reached
+          OR (cr.id = q.target_run_id AND cr.personal_audience IS NOT NULL)))
       -- A wiki page limited to people, roles, some agents or a folder's audience: not everyone's.
       OR EXISTS (SELECT 1 FROM wiki_pages wp WHERE wp.org_id = r.org_id AND wp.id = ANY(refs)
         AND (wp.restricted OR wp.audience_folder IS NOT NULL OR cardinality(wp.audience_agent_ids) > 0))

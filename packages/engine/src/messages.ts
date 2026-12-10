@@ -742,7 +742,7 @@ export interface NewMessage {
    * An unreached personal run's question or note to a workspace agent (ADR 0283 §13, fifteenth round): written
    * unheld. Only the consultation path sets it, in a transaction; the database checks the run reached nothing.
    */
-  unheld?: { consultationId: string };
+  unheld?: { consultationId: string; targetAgentId: string };
   orgId: string;
   channelId: string;
   threadId?: string | null;
@@ -936,7 +936,9 @@ export async function insertMessageWithRuns(
   const authorRun = input.author.type === "agent" ? input.author.runId : null;
   if (input.unheld) {
     if (!inTransaction(tx)) throw new Error("An unheld consultation message is written in a transaction");
-    await tx.execute(sql`select set_config('agentes.unheld_consultation', ${input.unheld.consultationId}, true)`);
+    await tx.execute(
+      sql`select set_config('agentes.unheld_consultation', ${`${input.unheld.consultationId}|${input.unheld.targetAgentId}`}, true)`,
+    );
   }
   const held =
     !input.unheld &&
