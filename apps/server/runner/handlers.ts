@@ -1874,6 +1874,20 @@ function handleTask(
   }
 }
 
+/**
+ * The log line of a request that failed, or null for none: a refused turn ends its run with only these words on the
+ * server, so every code of one is kept here too. A personal agent's request (`agent.quiet`, ADR 0283 sixteenth round)
+ * logs its op and code alone: the words may be its run's.
+ */
+export function failureLine(req: MachineRequest, error: { code: string; message: string }, turn: boolean) {
+  const quiet = req.agent?.quiet === true;
+  if (error.code === "internal" && error.message !== "Canceled")
+    return quiet ? `${req.op} failed (internal)` : `${req.op} failed: ${error.message}`;
+  if (turn && error.code !== "internal")
+    return quiet ? `${req.op} failed (${error.code})` : `${req.op} failed (${error.code}): ${error.message}`;
+  return null;
+}
+
 /** One log line per request: the op and the path or the head of the command, never file contents. */
 export function describeRequest(req: MachineRequest): string {
   const who = req.agent ? `[${String(req.agent.handle ?? "")}] ` : "";
@@ -2467,9 +2481,8 @@ export class RequestRunner {
       })
       .catch((err: unknown): RequestOutcome => {
         const error = toMachineError(err);
-        // A refused turn ends its run with only these words on the server: every code of one is kept here too.
-        if (error.code === "internal" && error.message !== "Canceled") this.log(`${req.op} failed: ${error.message}`);
-        else if (turn && error.code !== "internal") this.log(`${req.op} failed (${error.code}): ${error.message}`);
+        const line = failureLine(req, error, Boolean(turn));
+        if (line) this.log(line);
         return { ok: false, error };
       })
       .then((outcome) => {

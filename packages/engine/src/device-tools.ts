@@ -38,7 +38,7 @@ import { fullMachinePath } from "./machine-access";
 import { type MachineCaller, MachineRequestError } from "./machine-hub";
 import { formatDuration } from "./machine-task-text";
 import { MachineDroppedError, MachineOfflineError, pausedMessage } from "./machines";
-import { hostLog } from "./personal-agents/computer";
+import { computerUseRefusal, hostLog } from "./personal-agents/computer";
 import { refuseHeldFileOnComputer } from "./personal-agents/files";
 import { heldReached } from "./personal-agents/reach";
 import { lineLocale } from "./requester";
@@ -266,6 +266,10 @@ export function createDeviceToolSource(deps: DeviceToolDeps): ToolSource {
   ): Promise<MachineReplies[Op] | ToolOutput> {
     const hub = hubOf() as MachineCaller;
     const holder = phoneHolder({ runId: ctx.runId, agentId: ctx.agentId, userId: r.requester, label });
+    // The phone's host is a computer like any other (ADR 0283, sixteenth round): its personal workspace kept from others,
+    // a personal agent's run held to its owner as it reads the phone.
+    const kept = await computerUseRefusal(ctx.db, ctx, r.host.id);
+    if (kept) return refusal(kept, "device.not_allowed");
     try {
       const reply = await hub.call<Op>(r.host.id, {
         op,

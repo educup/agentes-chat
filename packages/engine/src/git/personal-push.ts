@@ -22,21 +22,33 @@ export type PersonalPush =
   | { ok: true; runId: string; bound: string[] | null }
   | { ok: false; runId: string | null; code: "no_run" | "run_over" };
 
-/** The run a personal agent's push is judged for, from its credential; refused when there is none to judge. */
+/**
+ * The runs a personal agent's push is judged for (ADR 0283, sixteenth round): its credential's run, which must be this
+ * agent's and still going on, and every other run of the agent still going on that works on this computer (a run tool
+ * token there): the credential on the computer is the agent's, whichever turn last refreshed it, so the push holds the
+ * strictest of them. `bound`: the audiences of those that reached something, intersected; null when none did.
+ */
 export async function personalPushRun(
   db: Executor,
-  claims: Pick<GitTokenClaims, "orgId" | "agentId" | "runId">,
+  claims: Pick<GitTokenClaims, "orgId" | "agentId" | "runId"> & { machineId: string },
 ): Promise<PersonalPush> {
   const runId = claims.runId && UUID.test(claims.runId) ? claims.runId : null;
   if (!runId) return { ok: false, runId: null, code: "no_run" };
-  const [row] = rowsOf<{ agent_id: string; status: string; audience: string[] | null; reached: boolean | string }>(
-    await db.execute(sql`select agent_id, status, personal_audience as audience, personal_reached as reached
-      from agent_runs where org_id = ${claims.orgId}::uuid and id = ${runId}::uuid`),
+  const rows = rowsOf<{ id: string; audience: string[] | null; reached: boolean | string }>(
+    await db.execute(sql`select r.id, r.personal_audience as audience, r.personal_reached as reached
+      from agent_runs r where r.org_id = ${claims.orgId}::uuid and r.agent_id = ${claims.agentId}::uuid
+        and r.status::text = any(${`{${LIVE.join(",")}}`}::text[])
+        and (r.id = ${runId}::uuid or exists (select 1 from run_tool_tokens t where t.run_id = r.id
+          and t.machine_id = ${claims.machineId}::uuid and t.revoked_at is null))`),
   );
-  if (!row || row.agent_id !== claims.agentId || !LIVE.includes(row.status))
-    return { ok: false, runId, code: "run_over" };
-  const reached = row.reached === true || row.reached === "t";
-  return { ok: true, runId, bound: reached ? (row.audience ?? []) : null };
+  if (!rows.some((r) => r.id === runId)) return { ok: false, runId, code: "run_over" };
+  let bound: string[] | null = null;
+  for (const r of rows) {
+    if (!(r.reached === true || r.reached === "t")) continue;
+    const audience = r.audience ?? [];
+    bound = bound ? bound.filter((id) => audience.includes(id)) : [...audience];
+  }
+  return { ok: true, runId, bound };
 }
 
 /**
@@ -55,20 +67,28 @@ export async function repoReadersFit(
 ): Promise<boolean> {
   if (!host.readers || bound.length === 0) return false;
   const readers = await host.readers(at, token, path).catch(() => null);
-  // Public, or a list that names nobody (the host keeps someone from us): no.
-  if (!readers?.private || readers.accounts.length === 0) return false;
-  const ids = readers.accounts.map((a) => a.id);
-  const logins = readers.accounts.map((a) => a.login.toLowerCase());
-  const rows = rowsOf<{ person: string; account_id: string | null; login: string | null }>(
-    await db.execute(sql`select owner_user_id as person, account_id, lower(account_label) as login
-      from connector_connections
+  // Only what the host proves (sixteenth round): private; no fork network either way (a fork keeps its own readers);
+  // owned by a person, whose installed apps act for them (an organization's apps, teams and policies can't be
+  // listed); no deploy key, or the host wouldn't say. And a list that names somebody.
+  if (
+    !readers?.private ||
+    readers.fork ||
+    readers.forks !== 0 ||
+    readers.ownerKind !== "User" ||
+    readers.deployKeys !== 0 ||
+    readers.accounts.length === 0
+  )
+    return false;
+  // Matched by the host's immutable account id alone: a login can be renamed and taken by someone else.
+  const ids = [...new Set([readers.ownerId, ...readers.accounts.map((a) => a.id)])];
+  const rows = rowsOf<{ person: string; account_id: string }>(
+    await db.execute(sql`select owner_user_id as person, account_id from connector_connections
       where org_id = ${orgId}::uuid and connector = ${host.id} and owner_user_id is not null and revoked_at is null
-        and (account_id = any(${`{${ids.join(",")}}`}::text[])
-          or lower(account_label) = any(${`{${logins.map((l) => `"${l.replace(/"/g, "")}"`).join(",")}}`}::text[]))`),
+        and account_id = any(${`{${ids.join(",")}}`}::text[])`),
   );
   const allowed = new Set(bound);
-  return readers.accounts.every((a) => {
-    const people = rows.filter((r) => (r.account_id ? r.account_id === a.id : r.login === a.login.toLowerCase()));
+  return ids.every((id) => {
+    const people = rows.filter((r) => r.account_id === id);
     return people.length > 0 && people.every((r) => allowed.has(r.person));
   });
 }

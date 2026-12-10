@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { MachineRequest } from "@agenteschat/adapters";
-import { describeRequest } from "../../runner/handlers";
+import { describeRequest, failureLine } from "../../runner/handlers";
 
 // ADR 0283, fifteenth round: a personal agent's request (`agent.quiet`) leaves the computer's own log its op alone.
 test("a quiet request's log line names its op, never the path, the command or the app the run chose", () => {
@@ -17,4 +17,17 @@ test("a quiet request's log line names its op, never the path, the command or th
     const line = describeRequest({ ...req, agent: { ...agent, quiet: true } } as MachineRequest);
     expect(line).toBe(`[dot] ${(req as { op: string }).op}`);
   }
+});
+
+test("a quiet request's failure logs its op and code, never the error's words (ADR 0283, sixteenth round)", () => {
+  const req = {
+    op: "read",
+    path: "notes/saldo-4210.md",
+    agent: { id: "a", handle: "dot", quiet: true },
+  } as unknown as MachineRequest;
+  const error = { code: "internal", message: "ENOENT notes/saldo-4210.md" };
+  expect(failureLine(req, error, false)).toBe("read failed (internal)");
+  expect(failureLine({ ...req, agent: { id: "a", handle: "dot" } } as MachineRequest, error, false)).toContain(
+    "saldo-4210",
+  );
 });

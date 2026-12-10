@@ -18,7 +18,7 @@ import { githubItemOfCall, recordGitHubItem } from "../git/github-events";
 import { creditedMessage, runCoAuthors, signatureLine, signedBody } from "../git/signature";
 import type { Judge } from "../judge";
 import { assertPublicHttpsUrl, outboundFetch, type ResolveHost } from "../net-guard";
-import { BOUNDED_TOOL_REFUSAL, reachedNow } from "../personal-agents/tool-policy";
+import { BOUNDED_TOOL_REFUSAL, readUnlessReached } from "../personal-agents/tool-policy";
 import { replyThreadOf } from "../runs";
 import { maskValues } from "../tool-detail";
 import { MAX_RESULT_CHARS } from "../tools/gateway";
@@ -895,12 +895,16 @@ export async function uploadComposioFiles(
       return `${name} takes a file of the workspace's Drive by its id, and "${cutText(given, 80)}" isn't one. A file on your computer goes to the Drive first with upload_file, which answers with its id. Nothing was uploaded.`;
     let file: Awaited<ReturnType<typeof fileBytesOf>>;
     try {
-      file = await fileBytesOf({ ...deps.artifacts, db: ctx.db }, actor, ctx.orgId, id);
+      // Read so that it holds the run only if it is uploaded (ADR 0283 R3/R5): one that would hold it goes nowhere.
+      const artifacts = deps.artifacts;
+      const read = await readUnlessReached(ctx, (db) =>
+        fileBytesOf({ ...artifacts, db } as typeof artifacts, actor, ctx.orgId, id),
+      );
+      if (!read.ok) return `${BOUNDED_TOOL_REFUSAL} Nothing was uploaded.`;
+      file = read.value;
     } catch (error) {
       return `File ${id} can't be uploaded: ${error instanceof Error ? error.message : "it isn't a file you can read"}. Nothing was uploaded.`;
     }
-    // The file just read may have held the run (ADR 0283 R3): checked again right before its bytes leave.
-    if (await reachedNow(ctx)) return `${BOUNDED_TOOL_REFUSAL} Nothing was uploaded.`;
     out[name] = await deps.client.uploadFile({
       toolkit: way.toolkit,
       slug,

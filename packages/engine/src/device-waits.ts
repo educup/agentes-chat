@@ -10,6 +10,7 @@ import { insertMessage, messageView } from "./messages";
 import { notify, resolveNotifications } from "./notifications";
 import { can, getMembership } from "./organizations";
 import { enqueue } from "./outbox";
+import { heldReached, storedAudience } from "./personal-agents/reach";
 import { resumeRunWithResult, type StoredTranscript } from "./run-resume";
 import { replyThreadOf } from "./runs";
 import type { ToolContext, ToolOutput } from "./tools/types";
@@ -162,6 +163,9 @@ export async function startDeviceWait(
     state: "waiting",
   };
   const threadId = replyThreadOf(ctx);
+  // The card names the device, its host and who holds it, for the run (ADR 0283, sixteenth round): it carries the run's
+  // audience, so it is gated where it is posted like any of the run's messages.
+  const audience = ctx.runId ? await storedAudience(ctx.db, ctx.orgId, ctx.runId) : null;
   const message = await insertMessage(ctx.db, {
     orgId: ctx.orgId,
     channelId: ctx.channelId,
@@ -169,10 +173,12 @@ export async function startDeviceWait(
     author: { type: "agent", agentId: ctx.agentId, runId: null, hop: 0, stretchId: null },
     body: input.body,
     meta: { deviceWait: card },
+    ...(audience ? { audience } : {}),
   });
   if (deps.pubsub) await publishMessageCreated(deps.pubsub, messageView(message)).catch(() => undefined);
-  // Asked for it already: the access request is what the owner reads.
-  if (owner && owner !== input.requester && input.reason !== "asked") {
+  // Asked for it already: the access request is what the owner reads. A held run tells no one outside its audience.
+  const held = ctx.runId ? await heldReached(ctx.db, ctx.orgId, ctx.runId) : null;
+  if (owner && owner !== input.requester && input.reason !== "asked" && (!held || held.includes(owner))) {
     const names = input.requester ? await firstNames(ctx.db, [input.requester]) : new Map<string, string>();
     await notify(deps, {
       orgId: ctx.orgId,

@@ -27,12 +27,14 @@ import {
   GIT_TOKEN_TTL_SECONDS,
   type GitHubAppConfig,
   handleGitProxy,
+  insertMessage,
   issueGitToken,
   MACHINE_CLONE_SECONDS,
   MACHINE_CLONE_WAIT_SECONDS,
   type MachineHub,
   machineGitSetup,
   namedRepo,
+  openPersonAgentDm,
   pkt,
   postPersonMessage,
   prepareAgentCode,
@@ -48,7 +50,7 @@ import {
   verifyGitToken,
   ZERO_OID,
 } from "../src";
-import { addMember, type Fixture, SECRET, setup } from "./fixtures";
+import { addMember, type Fixture, makePersonal, SECRET, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
 
 let f: Fixture;
@@ -384,6 +386,42 @@ describe("git on a connected machine through the proxy (ADR 0024 addendum)", () 
     // Without a run (a sync nobody's turn asked for), it names none.
     const setup = await machineGitSetup(w.machineDeps, f.org.id, f.agent.id, w.paired.machineId);
     expect(verifyGitToken(SECRET, setup?.proxy.token ?? "")?.runId).toBeUndefined();
+  });
+
+  test("a personal agent's sync nobody's turn asked for names the run working on the computer (ADR 0283)", async () => {
+    const w = await world();
+    await makePersonal(f.db, f.agent.id, f.owner.id);
+    const dm = await openPersonAgentDm(f.db, f.org.id, f.owner.id, f.agent.id);
+    const asked = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: dm.id,
+      author: { type: "person", userId: f.owner.id },
+      body: "oi",
+    });
+    const [run] = await f.db
+      .insert(schema.agentRuns)
+      .values({
+        orgId: f.org.id,
+        agentId: f.agent.id,
+        channelId: dm.id,
+        threadRootId: asked.id,
+        triggerMessageId: asked.id,
+        trigger: "mention",
+        hop: 1,
+        status: "running",
+      })
+      .returning();
+    if (!run) throw new Error("no run");
+    await f.db.insert(schema.runToolTokens).values({
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      machineId: w.paired.machineId,
+      runId: run.id,
+      tokenHash: crypto.randomUUID(),
+      expiresAt: new Date(Date.now() + 3_600_000),
+    });
+    const setup = await machineGitSetup(w.machineDeps, f.org.id, f.agent.id, w.paired.machineId);
+    expect(verifyGitToken(SECRET, setup?.proxy.token ?? "")?.runId).toBe(run.id);
   });
 
   test("before a chat turn: checkouts updated, the turn starts in the repository it is about, # Your code", async () => {

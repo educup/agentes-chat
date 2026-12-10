@@ -1355,7 +1355,7 @@ model	packages/engine/src/auto-model.ts#answers/ask:1	personal-safe	guard:standi
 model	packages/engine/src/brains/model.ts#call/stream:1	personal-safe	guard:stream	The model brain dispatches through the run-aware gateway stream.
 model	packages/engine/src/brains/model.ts#prewarm/stream:1	personal-safe	guard:stream	The prewarm sends its originating run to the gateway stream.
 model	packages/engine/src/brakes.ts#answers/ask:1	personal-safe	guard:standingJudge	standingJudge checks the personal agent identity before classifying
-model	packages/engine/src/browser/handoff.ts#tool/ask:1	not-personal-reachable	source:5c5460627f4e	Asks a human for browser handoff through an interactive tool.
+model	packages/engine/src/browser/handoff.ts#tool/ask:1	personal-safe	test:screen-handoff-held	Asks a person for a screen hand-off: the computer is judged by machineScope, its card is a gated message, and who is asked is who may drive the computer, a personal agent's owner alone (heldReaders, ADR 0283 sixteenth round).
 model	packages/engine/src/catch-up-triage.ts#askCatchUp/ask:1	personal-safe	guard:triageState	A run-scoped catch-up sends only the projected conversation snapshot.
 model	packages/engine/src/catch-up-triage.ts#askRequestTriage/ask:1	personal-safe	guard:requestTriageState	A run-scoped catch-up sends only the projected conversation snapshot.
 model	packages/engine/src/channel-lead.ts#answers/ask:1	personal-safe	guard:standingJudge	standingJudge is called on this path.
