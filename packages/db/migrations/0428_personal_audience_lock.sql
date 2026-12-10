@@ -408,6 +408,31 @@ END $$;--> statement-breakpoint
 CREATE TRIGGER agent_runs_reached_unindex AFTER UPDATE OF personal_reached ON agent_runs
   FOR EACH ROW WHEN (NEW.personal_reached AND NOT OLD.personal_reached)
   EXECUTE FUNCTION personal_reached_unindex();--> statement-breakpoint
+-- Sixteenth round: a file that gains a producer that reached something (a version, a live change, a stored picture,
+-- font or screen, or a run a compaction or a copy folds in) loses its search document there and then.
+CREATE OR REPLACE FUNCTION personal_file_unindex() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  gained uuid[];
+BEGIN
+  IF TG_TABLE_NAME = 'live_docs' THEN
+    gained := array(SELECT x FROM unnest(coalesce(NEW.folded_run_ids, '{}'::uuid[])) x
+      WHERE NOT (x = ANY(coalesce(OLD.folded_run_ids, '{}'::uuid[]))));
+  ELSE
+    gained := CASE WHEN NEW.run_id IS NULL THEN '{}'::uuid[] ELSE ARRAY[NEW.run_id] END;
+  END IF;
+  IF EXISTS (SELECT 1 FROM agent_runs r WHERE r.id = ANY(gained) AND r.personal_reached) THEN
+    DELETE FROM search_documents d WHERE d.org_id = NEW.org_id AND d.kind = 'file' AND d.source_id = NEW.artifact_id;
+  END IF;
+  RETURN NEW;
+END $$;--> statement-breakpoint
+CREATE TRIGGER artifact_versions_reached_unindex AFTER INSERT ON artifact_versions
+  FOR EACH ROW EXECUTE FUNCTION personal_file_unindex();--> statement-breakpoint
+CREATE TRIGGER live_doc_updates_reached_unindex AFTER INSERT ON live_doc_updates
+  FOR EACH ROW EXECUTE FUNCTION personal_file_unindex();--> statement-breakpoint
+CREATE TRIGGER live_assets_reached_unindex AFTER INSERT ON live_assets
+  FOR EACH ROW EXECUTE FUNCTION personal_file_unindex();--> statement-breakpoint
+CREATE TRIGGER live_docs_reached_unindex AFTER UPDATE OF folded_run_ids ON live_docs
+  FOR EACH ROW EXECUTE FUNCTION personal_file_unindex();--> statement-breakpoint
 -- A message gone for good takes its held words with it.
 CREATE OR REPLACE FUNCTION personal_held_text_drop() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN

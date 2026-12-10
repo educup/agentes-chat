@@ -957,14 +957,15 @@ export function createLiveDocs(deps: LiveDeps): LiveDocs {
         if (h.dead) return;
         if (!since) return drop(h, LIVE_CLOSE.notFound, "file gone");
         if (since.state) {
+          // Behind a compaction, which run made what is folded: every reached producer of the file holds all of it.
+          // Read before the document takes the state (sixteenth round, H2): nothing is served from it unchecked.
+          const audiences = await heldFileAudiences(db, h.fileId);
+          if (h.dead) return;
           // Behind a compaction: the whole state again, and the sockets get only what they lack.
           const before = Y.encodeStateVector(h.doc);
           Y.applyUpdate(h.doc, since.state, STORE);
           for (const change of since.changes) if (!h.own.has(change.seq)) Y.applyUpdate(h.doc, change.update, STORE);
           const missing = Y.encodeStateAsUpdate(h.doc, before);
-          // Behind a compaction, which run made what is folded: every reached producer of the file holds all of it.
-          const audiences = await heldFileAudiences(db, h.fileId);
-          if (h.dead) return;
           deliverUpdate(
             h,
             missing,
@@ -1278,14 +1279,19 @@ export function createLiveDocs(deps: LiveDeps): LiveDocs {
     return run;
   }
 
-  /** Stores an edit's change: numbered, published, then sent to the file's sockets. Its number. */
-  async function storeEdit(h: Hosted, update: Uint8Array, actor: LiveChangeActor): Promise<number> {
+  /**
+   * Stores an edit's change: numbered, published, then applied to the document this process holds and sent to the
+   * file's sockets, in one step after the change and its producer are recorded (sixteenth round, H2): until then no
+   * sync reply, catch-up or state read here can serve it. Its number.
+   */
+  async function storeEdit(h: Hosted, update: Uint8Array, actor: LiveChangeActor, origin: unknown): Promise<number> {
     const at = now();
     const appended = await appendChanges(db, h.orgId, h.fileId, [{ update, actor }], at, {
       inTx: (tx, a) => armJobs(tx, h, a, at, update.byteLength),
     });
     // A reached run's change goes to its audience alone; other replicas read it back (`catchUp`) to decide the same.
     const audience = actor.runId ? await heldReached(db, h.orgId, actor.runId) : null;
+    if (!h.dead) Y.applyUpdate(h.doc, update, origin);
     stored(h, appended, [{ update }], at, audience === null);
     deliverUpdate(h, update, audience);
     return appended.headSeq;
@@ -1342,7 +1348,7 @@ export function createLiveDocs(deps: LiveDeps): LiveDocs {
       const update = captured.length === 1 ? (captured[0] as Uint8Array) : Y.mergeUpdates(captured);
       captured.length = 0;
       try {
-        seq = await storeEdit(h, update, actor);
+        seq = await storeEdit(h, update, actor, origin);
       } catch (error) {
         // In this document and not stored: it can't stay. Its sockets reload from the database.
         if (error instanceof NotFoundError) drop(h, LIVE_CLOSE.notFound, "file gone");
@@ -1360,24 +1366,29 @@ export function createLiveDocs(deps: LiveDeps): LiveDocs {
       : async () => {};
     let result: T | undefined;
     let failure: unknown = null;
+    // The work runs on a staged copy (sixteenth round, H2): the hosted document, which sockets sync from and the state
+    // read serves, takes each change only once it is stored with its producer (`storeEdit`).
+    const stage = new Y.Doc();
     try {
       if (h.over) {
         const done = await editPastLimit(h, origin, fn);
         result = done.result;
-        Y.applyUpdate(h.doc, done.update, origin);
         captured.push(done.update);
       } else {
+        Y.applyUpdate(stage, Y.encodeStateAsUpdate(h.doc), STORE);
         // Each change the work makes is caught as it lands, so a step stores what came before it (one transaction
         // around the whole work would only end at its first wait).
-        h.doc.on("update", capture);
+        stage.on("update", capture);
         try {
-          result = await fn(h.doc, step);
+          result = await fn(stage, step);
         } finally {
-          h.doc.off("update", capture);
+          stage.off("update", capture);
         }
       }
     } catch (error) {
       failure = editRefusal(error);
+    } finally {
+      stage.destroy();
     }
     try {
       // What it changed before failing is in the document: stored all the same.
@@ -1473,6 +1484,11 @@ export function createLiveDocs(deps: LiveDeps): LiveDocs {
       const h = await acquire(orgId, fileId);
       try {
         const hidden = user.kind === "person" ? await personHides(db, orgId, userId) : false;
+        // The document as held here took only stored changes (`storeEdit`): its producers now are those of what the
+        // socket is about to get, so a person outside a reached one's audience gets none of it (sixteenth round, H2).
+        const audiences = await heldFileAudiences(db, fileId);
+        if (audiences.some((a) => !a.includes(userId)))
+          throw new NotFoundError("Artifact not found", "artifact.not_found");
         alive(h);
         const s = new Session(h, conn, user, conn.mode ?? "edit", sessionOwner);
         s.hidden = hidden;

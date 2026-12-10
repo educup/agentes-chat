@@ -4178,4 +4178,49 @@ describe("round 16: the core (ADR 0283 §13)", () => {
     await handOffsFrom(f.db, runRow);
     expect(await reachedOf(reader.runId)).toBe(true);
   });
+  test("a file that gains a reached producer (a live change, or a run folded in) loses its search document at once", async () => {
+    f = await setup();
+    const { w } = await dotIn("dm");
+    const brunoP = { type: "person" as const, userId: w.bruno.id };
+    const docsOf = (id: string) =>
+      f.db
+        .select()
+        .from(schema.searchDocuments)
+        .where(and(eq(schema.searchDocuments.kind, "file"), eq(schema.searchDocuments.sourceId, id)));
+    const file = await createArtifact(f.artifactDeps, brunoP, f.org.id, {
+      title: "Plano segredo-205",
+      channelId: w.withDot.id,
+      content: { kind: "document", markdown: "# plano" },
+    });
+    await indexSource(f.context, { orgId: f.org.id, kind: "file", sourceId: file.id });
+    expect(await docsOf(file.id)).toHaveLength(1);
+    const writer = await reachedRun(w, [w.bruno.id]);
+    await f.db.insert(schema.liveDocUpdates).values({
+      artifactId: file.id,
+      orgId: f.org.id,
+      seq: 1,
+      update: "AA==",
+      bytes: 1,
+      actorType: "agent",
+      actorId: w.dot.id,
+      runId: writer,
+    });
+    expect(await docsOf(file.id)).toEqual([]);
+    // A run a compaction folds in.
+    const other = await createArtifact(f.artifactDeps, brunoP, f.org.id, {
+      title: "Outro segredo-206",
+      channelId: w.withDot.id,
+      content: { kind: "document", markdown: "# outro" },
+    });
+    await indexSource(f.context, { orgId: f.org.id, kind: "file", sourceId: other.id });
+    const { docs } = await import("./live-fixtures").then((m) => ({ docs: m.liveDocsFor(f, "unindex") }));
+    (await docs.read(f.org.id, other.id)).doc.destroy();
+    await docs.stop();
+    expect(await docsOf(other.id)).toHaveLength(1);
+    await f.db
+      .update(schema.liveDocs)
+      .set({ foldedRunIds: [writer] })
+      .where(eq(schema.liveDocs.artifactId, other.id));
+    expect(await docsOf(other.id)).toEqual([]);
+  });
 });
