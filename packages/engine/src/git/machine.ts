@@ -119,6 +119,8 @@ export async function machineGitSetup(
   scope?: AgentScope,
   /** The git host whose proxy this is for (ADR 0227): each host's connection has its own address there. */
   host: GitHostId = "github",
+  /** The run the credential is for (a turn, a tool's call): a personal agent's push is judged for it (ADR 0283). */
+  runId?: string | null,
 ): Promise<(Pick<GitSyncRequest, "proxy" | "author"> & { agent: AgentScope; branchNamespace: string }) | null> {
   const connection = teamGitConnection(await activeConnections(deps.db, orgId), host);
   if (!connection) return null;
@@ -142,6 +144,7 @@ export async function machineGitSetup(
     gen: machineGitGen(machine.tokenHash),
     exp: Math.floor(now.getTime() / 1000) + GIT_TOKEN_TTL_SECONDS,
     kind: "machine",
+    ...(runId ? { runId } : {}),
   });
   const github = deps.github;
   const bot =
@@ -234,7 +237,7 @@ async function checkoutsOnMachine(
 /** `git_clone` on a connected machine: clones (or, when it is there, updates) one repository in the agent's folder. */
 export async function cloneOnMachine(
   deps: MachineGitDeps,
-  target: { orgId: string; agentId: string; machineId: string; scope: AgentScope },
+  target: { orgId: string; agentId: string; machineId: string; scope: AgentScope; runId?: string | null },
   input: { repo: string; dir?: string; signal?: AbortSignal; onOutput?: MachineCallOptions["onOutput"] },
 ): Promise<GitSyncRepo> {
   const status = await deps.hub.status(target.machineId);
@@ -243,7 +246,15 @@ export async function cloneOnMachine(
   const ref = parseRepoRef(input.repo);
   if (!ref) throw new Error(`${input.repo} names no repository`);
   const host = GIT_HOSTS[ref.host];
-  const setup = await machineGitSetup(deps, target.orgId, target.agentId, target.machineId, target.scope, ref.host);
+  const setup = await machineGitSetup(
+    deps,
+    target.orgId,
+    target.agentId,
+    target.machineId,
+    target.scope,
+    ref.host,
+    target.runId,
+  );
   if (!setup) {
     throw new Error(
       `You have no git access to ${host.label} here (scope ${gitScopes(ref.host).read}), or ${host.label} isn't connected.`,
@@ -465,7 +476,7 @@ const syncedElsewhere = (row: CheckoutRow | undefined, now: Date) =>
   );
 
 /** Where the agent's git runs on the computer, each git host's setup GitHub first; null when nothing can run there. */
-async function gitOn(deps: MachineGitDeps, orgId: string, agentId: string, machineId: string) {
+async function gitOn(deps: MachineGitDeps, orgId: string, agentId: string, machineId: string, runId?: string | null) {
   const status = await deps.hub.status(machineId);
   if (!status || machineGitUnavailable(status, orgId)) return null;
   // Every git host the workspace connected and this agent may read (ADR 0227), GitHub first: each one's checkouts
@@ -473,7 +484,7 @@ async function gitOn(deps: MachineGitDeps, orgId: string, agentId: string, machi
   const setups = (
     await Promise.all(
       GIT_HOST_IDS.map(async (host) => {
-        const setup = await machineGitSetup(deps, orgId, agentId, machineId, undefined, host);
+        const setup = await machineGitSetup(deps, orgId, agentId, machineId, undefined, host, runId);
         return setup ? [{ host, setup }] : [];
       }),
     )
@@ -664,7 +675,7 @@ export async function prepareAgentCode(deps: MachineGitDeps, turn: CodeTurn): Pr
   const machineId = turn.session?.machineId;
   if (!machineId) return null;
   try {
-    const git = await gitOn(deps, turn.orgId, turn.agentId, machineId);
+    const git = await gitOn(deps, turn.orgId, turn.agentId, machineId, turn.runId);
     if (!git) return null;
     const now = deps.now?.() ?? new Date();
     const at = { orgId: turn.orgId, agentId: turn.agentId, machineId };
@@ -750,10 +761,10 @@ export interface CheckoutsWaited {
  */
 export async function waitForCheckouts(
   deps: MachineGitDeps,
-  at: { orgId: string; agentId: string; machineId: string },
+  at: { orgId: string; agentId: string; machineId: string; runId?: string | null },
   signal?: AbortSignal,
 ): Promise<CheckoutsWaited | null> {
-  const git = await gitOn(deps, at.orgId, at.agentId, at.machineId);
+  const git = await gitOn(deps, at.orgId, at.agentId, at.machineId, at.runId);
   if (!git) return null;
   const key = `${at.agentId}\0${at.machineId}`;
   const read = async () => (await deps.db.select().from(schema.agentCheckouts).where(checkoutKey(at)))[0];

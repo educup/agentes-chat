@@ -365,6 +365,27 @@ describe("git on a connected machine through the proxy (ADR 0024 addendum)", () 
     ).toBeNull();
   });
 
+  test("a turn's credential names its run, so the proxy judges a personal agent's push for it (ADR 0283)", async () => {
+    const w = await world();
+    await setAgentRepositories(f.db, f.owner.id, f.org.id, f.agent.id, ["acme/app"]);
+    const runId = crypto.randomUUID();
+    await prepareAgentCode(w.machineDeps, {
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      threadRootId: null,
+      trigger: "olha acme/app",
+      messages: [],
+      session: { machineId: w.paired.machineId, cwd: "" },
+      runId,
+    });
+    await settleCheckoutSyncs();
+    const token = w.runner.syncs().at(-1)?.proxy.token ?? "";
+    expect(verifyGitToken(SECRET, token)?.runId).toBe(runId);
+    // Without a run (a sync nobody's turn asked for), it names none.
+    const setup = await machineGitSetup(w.machineDeps, f.org.id, f.agent.id, w.paired.machineId);
+    expect(verifyGitToken(SECRET, setup?.proxy.token ?? "")?.runId).toBeUndefined();
+  });
+
   test("before a chat turn: checkouts updated, the turn starts in the repository it is about, # Your code", async () => {
     const w = await world();
     await setAgentRepositories(f.db, f.owner.id, f.org.id, f.agent.id, ["acme/app", "acme/web", "acme/infra"]);

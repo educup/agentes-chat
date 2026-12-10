@@ -246,7 +246,7 @@ export function createGitToolSource(deps: GitToolDeps): ToolSource {
             return { content: preparing ? PREPARING_COMPUTER_MESSAGE : NO_COMPUTER_MESSAGE, isError: true };
           }
           if (!machines || !git) return { content: "Connected computers are not available here.", isError: true };
-          const at = { orgId: c.orgId, agentId: c.agentId, machineId };
+          const at = { orgId: c.orgId, agentId: c.agentId, machineId, runId: c.runId };
           const machineDeps = {
             db: c.db,
             hub: machines.hub,
@@ -426,7 +426,7 @@ export function createGitToolSource(deps: GitToolDeps): ToolSource {
                     github: deps.app ? { app: deps.app, http: github } : null,
                     ...(deps.sandbox.now ? { now: deps.sandbox.now } : {}),
                   },
-                  { orgId: c.orgId, agentId: c.agentId, machineId, scope },
+                  { orgId: c.orgId, agentId: c.agentId, machineId, scope, runId: c.runId },
                   {
                     repo: repo.name,
                     ...(given ? { dir: given } : {}),

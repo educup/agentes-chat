@@ -82,8 +82,19 @@ export interface GitHost {
   /** Whether `tip` descends from `base` (a fast-forward), for commits the push didn't carry. */
   descends?(at: HostAt, token: string, path: string, base: string, tip: string): Promise<boolean>;
   openPullRequest?(at: HostAt, token: string, path: string, input: PullRequestInput): Promise<PullRequestResult>;
+  /**
+   * Who reads a repository, as the host says (ADR 0283, fifteenth round): whether it is private, and every account with
+   * access to it. Null when a question went unanswered or the list is longer than asked for (whoever asks refuses).
+   */
+  readers?(at: HostAt, token: string, path: string): Promise<HostReaders | null>;
   /** Deletes one branch. The host's status (2xx: gone), or null when it didn't answer. */
   deleteBranch?(at: HostAt, token: string, path: string, branch: string): Promise<number | null>;
+}
+
+/** A repository's readers on its host (`readers`). */
+export interface HostReaders {
+  private: boolean;
+  accounts: HostAccount[];
 }
 
 /** A path in a REST address, each part escaped and the slashes kept. */
