@@ -90,7 +90,7 @@ import {
   itemWords,
   REFUSED_CHANGE,
 } from "./items";
-import { NotEveryonesWords, standingWriteGate } from "./standing";
+import { NotEveryonesWords, standingAllowed, standingWriteGate } from "./standing";
 
 const {
   agentRuns,
@@ -535,12 +535,45 @@ async function deciders(db: Database, p: Proposal) {
 async function mayReadProposal(db: Database, userId: string, p: Proposal, known?: Membership) {
   const membership = known ?? (await getMembership(db, userId, p.orgId));
   if (!membership) return false;
+  if (p.status === "pending" && !(await proposalStands(db, p))) return false;
   const [reachable] = await db
     .select({ id: contextProposals.id })
     .from(contextProposals)
     .where(and(eq(contextProposals.id, p.id), proposalReachableSql(p.orgId, userId)));
   if (!reachable || (await proposalsShown(db, userId, membership, [p])).length === 0) return false;
   return can(membership, "review_memory") || (await proposalsVisible(db, userId, p.orgId, [p])).length > 0;
+}
+
+/**
+ * Whether a pending proposal a personal agent made still passes the standing-context gate (ADR 0283 §13, twenty-ninth
+ * round, M3): checked again where it is listed, heard of or decided, from the run it came from (`source_run_id`) or
+ * the memory items it names. One that carries no words (access, a setting that isn't a name, a group or a look) needs
+ * none; one with neither run nor items (made before runs were kept) is withheld.
+ */
+async function proposalStands(db: Database, p: Proposal) {
+  if (!p.proposedByAgentId) return true;
+  const { isPersonalAgentId } = await import("../personal-agents/reach");
+  if (!(await isPersonalAgentId(db, p.orgId, p.proposedByAgentId))) return true;
+  const words =
+    p.target !== "agent_access" &&
+    (p.target !== "agent_settings" || (p.settings ?? []).some((l) => TEXT_SETTINGS.has(l.field)));
+  if (!words) return true;
+  const own = p.target !== "org_context" && p.agentId === p.proposedByAgentId;
+  const sink = own ? { own: p.proposedByAgentId } : { shared: true as const };
+  if (p.sourceRunId) return standingAllowed(db, p.orgId, { runId: p.sourceRunId, agentId: p.proposedByAgentId }, sink);
+  if (p.itemIds.length === 0) return false;
+  const items = await getContextItems(db, p.orgId, p.itemIds);
+  if (items.length === 0) return false;
+  return standingAllowed(
+    db,
+    p.orgId,
+    {
+      sourceIds: items.flatMap((i) => i.sourceIds),
+      channelIds: items.flatMap((i) => i.channelIds),
+      agentId: p.proposedByAgentId,
+    },
+    sink,
+  );
 }
 
 async function decidersOf(db: Database, p: Proposal) {
@@ -758,6 +791,8 @@ export async function listProposals(
         ].join("|");
   for (const r of rows) {
     if (r.status === "pending" && (await unsentHidden(db, actorId, r))) continue;
+    // A personal agent's pending proposal that no longer passes the standing gate is withheld (twenty-ninth round, M3).
+    if (r.status === "pending" && !(await proposalStands(db, r))) continue;
     // What was applied may be put back by whoever may make it (ADR 0219); a deleted agent can't come back.
     // Also what the review left out: whoever may make it applies it themselves.
     let undoable = false;
@@ -1234,6 +1269,7 @@ export async function proposeSkillChange(
       .values({
         ...row,
         proposedByAgentId: input.agentId,
+        sourceRunId: runId,
         requestedByUserId: input.requesterId ?? null,
         rationale: input.file
           ? `A change to ${input.file.path} of the skill ${input.skill.name} from using it.`
@@ -1766,7 +1802,11 @@ export async function proposeChange(
       const own = fresh.every((r) => r.target !== "org_context" && r.agentId === input.agentId);
       await standingWriteGate(tx, orgId, { runId }, own ? { own: input.agentId } : { shared: true });
     }
-    return tx.insert(contextProposals).values(fresh).returning();
+    // The run it came from, so its gate is checked again where it is listed or decided (twenty-ninth round, M3).
+    return tx
+      .insert(contextProposals)
+      .values(fresh.map((r) => ({ ...r, sourceRunId: runId })))
+      .returning();
   });
   const out: (Proposal & { canDecide: boolean })[] = [];
   for (const p of proposals) out.push({ ...p, canDecide: await mayDecide(db, input.requesterId, p) });
@@ -1845,7 +1885,11 @@ export async function proposeSettings(
       const own = rows.every((r) => r.agentId === input.agentId);
       await standingWriteGate(tx, input.orgId, { runId }, own ? { own: input.agentId } : { shared: true });
     }
-    return tx.insert(contextProposals).values(rows).returning();
+    // The run it came from, so its gate is checked again where it is listed or decided (twenty-ninth round, M3).
+    return tx
+      .insert(contextProposals)
+      .values(rows.map((r) => ({ ...r, sourceRunId: runId })))
+      .returning();
   });
   const out: (Proposal & { canDecide: boolean })[] = [];
   for (const p of proposals) out.push({ ...p, canDecide: await mayDecide(db, input.requesterId, p) });

@@ -23,5 +23,8 @@ CREATE TABLE "machine_personal_workspaces" (
 	CONSTRAINT "machine_personal_workspaces_org_id_machine_id_owner_user_id_pk" PRIMARY KEY("org_id","machine_id","owner_user_id")
 );
 --> statement-breakpoint
-ALTER TABLE "machine_personal_workspaces" ADD CONSTRAINT "machine_personal_workspaces_org_id_organizations_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE cascade ON UPDATE no action;
-
+ALTER TABLE "machine_personal_workspaces" ADD CONSTRAINT "machine_personal_workspaces_org_id_organizations_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+-- ADR 0283 §13, twenty-ninth round (M3): the personal agent's run a standing-context proposal came from, so its gate is
+-- checked again where it is listed or decided; a personal agent's proposal without one is withheld.
+ALTER TABLE "context_proposals" ADD COLUMN "source_run_id" uuid;--> statement-breakpoint
+CREATE INDEX "context_proposals_source_run_id_index" ON "context_proposals" USING btree ("source_run_id");

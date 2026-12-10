@@ -5462,3 +5462,62 @@ describe("round 27: the core (ADR 0283 §13)", () => {
     expect(rows).toEqual([]);
   });
 });
+
+describe("round 29: the core (ADR 0283 §13)", () => {
+  async function teamProposal(w: Awaited<ReturnType<typeof world>>, sourceRunId: string | null) {
+    const [p] = await f.db
+      .insert(schema.contextProposals)
+      .values({
+        orgId: f.org.id,
+        target: "org_context",
+        proposedByAgentId: w.dot.id,
+        sourceRunId,
+        baseHash: "x",
+        proposedText: "O deploy é às sextas-300.",
+        diff: "+O deploy é às sextas-300.",
+        rationale: "visto em conversa",
+      })
+      .returning();
+    if (!p) throw new Error("no proposal");
+    return p;
+  }
+
+  test("M3: a personal agent's team proposal with no run behind it is withheld from the list and from a decision", async () => {
+    f = await setup();
+    const w = await world();
+    const p = await teamProposal(w, null);
+    const { decideProposal, listProposals } = await import("../src/context/proposals");
+    const listed = await listProposals(f.db, f.owner.id, f.org.id, { status: "pending" });
+    expect(listed.map((r) => r.id)).not.toContain(p.id);
+    await expect(decideProposal(f.db, f.owner.id, f.org.id, p.id, "accept")).rejects.toThrow();
+  });
+
+  test("M3: a personal agent's team proposal is listed while its run passes the gate, withheld once it reached", async () => {
+    f = await setup();
+    const w = await world();
+    const run = await runOf(w.dot.id, w.bruno.id, f.general.id, "guardem isso para o time");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: run.runId, agentId: w.dot.id });
+    const p = await teamProposal(w, run.runId);
+    const { listProposals } = await import("../src/context/proposals");
+    const ids = async () => (await listProposals(f.db, f.owner.id, f.org.id, { status: "pending" })).map((r) => r.id);
+    expect(await ids()).toContain(p.id);
+    await markReached(f.db, f.org.id, run.runId, { unknown: true });
+    expect(await ids()).not.toContain(p.id);
+  });
+
+  test("M3: a team proposal a personal run makes keeps the run it came from, and is listed", async () => {
+    f = await setup();
+    const w = await world();
+    const run = await runOf(w.dot.id, w.bruno.id, f.general.id, "guardem isso para o time");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: run.runId, agentId: w.dot.id });
+    const saved = await use([createContextToolSource(f.context)], run, "remember", {
+      content: "O deploy é às sextas-301.",
+      for: "team",
+    });
+    expect(saved.isError).toBeFalsy();
+    const [p] = await f.db.select().from(schema.contextProposals);
+    expect(p?.sourceRunId).toBe(run.runId);
+    const { listProposals } = await import("../src/context/proposals");
+    expect((await listProposals(f.db, f.owner.id, f.org.id, { status: "pending" })).map((r) => r.id)).toContain(p?.id);
+  });
+});

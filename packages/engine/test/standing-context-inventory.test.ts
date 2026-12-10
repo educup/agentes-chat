@@ -139,3 +139,23 @@ test("each listed writer goes through the one gate, each reader through the one 
   }
   expect(bypass).toEqual([]);
 });
+
+test("a proposal written from a run keeps it, and a pending one is checked again where it is listed and read (M3)", () => {
+  const found = scan();
+  const missing: string[] = [];
+  // Every proposal writer whose gate names a run stores it (`source_run_id`), to be checked again later.
+  for (const [key, text] of found)
+    if (key.startsWith("proposal\t") && /standingWriteGate\([^;]*\{\s*runId/.test(text) && !/sourceRunId/.test(text))
+      missing.push(`${key}: no sourceRunId`);
+  // Where a pending proposal is listed, heard of and decided (`mayReadProposal` is what `deciders` and `mayDecide`
+  // read by): the gate checked again (`proposalStands`).
+  const source = readFileSync(join(root, "src/context/proposals.ts"), "utf8");
+  for (const name of ["listProposals", "mayReadProposal"]) {
+    const start = source.search(new RegExp(`function ${name}\\(`));
+    const rest = source.slice(start + 1);
+    const end = rest.search(/\n(export )?(async )?function /);
+    const body = source.slice(start, end < 0 ? undefined : start + 1 + end);
+    if (start < 0 || !/proposalStands\(/.test(body)) missing.push(`${name}: no proposalStands`);
+  }
+  expect(missing).toEqual([]);
+});

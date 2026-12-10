@@ -10160,6 +10160,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "source_run_id": {
+          "name": "source_run_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "base_hash": {
           "name": "base_hash",
           "type": "text",
@@ -10297,104 +10303,119 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
+        },
+        "context_proposals_source_run_id_index": {
+          "name": "context_proposals_source_run_id_index",
+          "columns": [
+            {
+              "expression": "source_run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
         "context_proposals_org_id_organizations_id_fk": {
           "name": "context_proposals_org_id_organizations_id_fk",
           "tableFrom": "context_proposals",
+          "tableTo": "organizations",
           "columnsFrom": [
             "org_id"
           ],
-          "tableTo": "organizations",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         },
         "context_proposals_proposed_by_agent_id_agents_id_fk": {
           "name": "context_proposals_proposed_by_agent_id_agents_id_fk",
           "tableFrom": "context_proposals",
+          "tableTo": "agents",
           "columnsFrom": [
             "proposed_by_agent_id"
           ],
-          "tableTo": "agents",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "set null"
+          "onDelete": "set null",
+          "onUpdate": "no action"
         },
         "context_proposals_requested_by_user_id_users_id_fk": {
           "name": "context_proposals_requested_by_user_id_users_id_fk",
           "tableFrom": "context_proposals",
+          "tableTo": "users",
           "columnsFrom": [
             "requested_by_user_id"
           ],
-          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "set null"
+          "onDelete": "set null",
+          "onUpdate": "no action"
         },
         "context_proposals_decided_by_user_id_users_id_fk": {
           "name": "context_proposals_decided_by_user_id_users_id_fk",
           "tableFrom": "context_proposals",
+          "tableTo": "users",
           "columnsFrom": [
             "decided_by_user_id"
           ],
-          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "set null"
+          "onDelete": "set null",
+          "onUpdate": "no action"
         },
         "context_proposals_decided_by_agent_id_agents_id_fk": {
           "name": "context_proposals_decided_by_agent_id_agents_id_fk",
           "tableFrom": "context_proposals",
+          "tableTo": "agents",
           "columnsFrom": [
             "decided_by_agent_id"
           ],
-          "tableTo": "agents",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "set null"
+          "onDelete": "set null",
+          "onUpdate": "no action"
         },
         "context_proposals_undone_by_user_id_users_id_fk": {
           "name": "context_proposals_undone_by_user_id_users_id_fk",
           "tableFrom": "context_proposals",
+          "tableTo": "users",
           "columnsFrom": [
             "undone_by_user_id"
           ],
-          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "set null"
+          "onDelete": "set null",
+          "onUpdate": "no action"
         },
         "context_proposals_org_id_agent_id_agents_org_id_id_fk": {
           "name": "context_proposals_org_id_agent_id_agents_org_id_id_fk",
           "tableFrom": "context_proposals",
+          "tableTo": "agents",
           "columnsFrom": [
             "org_id",
             "agent_id"
           ],
-          "tableTo": "agents",
           "columnsTo": [
             "org_id",
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
