@@ -124,6 +124,20 @@ export async function syncMailWatch(
   }
   const filter = normalizeMailFilter(watch.filter);
   const folder = watch.folder.trim() || "INBOX";
+  // A folder the agent's mailbox policy leaves out is never watched (thirty-fifth round, H1: the one policy check).
+  const [owner] = await deps.db
+    .select({ agentId: schema.routines.agentId })
+    .from(schema.routines)
+    .where(eq(schema.routines.id, routine.id));
+  if (owner) {
+    const { agentMailPolicy } = await import("./policies");
+    const policy = await agentMailPolicy(deps.db, routine.orgId, owner.agentId, watch.accountId);
+    if (policy.folders.length > 0 && !policy.folders.includes(folder))
+      throw new ValidationError(
+        `This agent may only read mail in the folders ${policy.folders.join(", ")}: watch one of them.`,
+        "mail.folder_not_allowed",
+      );
+  }
   const same =
     current &&
     current.accountId === watch.accountId &&

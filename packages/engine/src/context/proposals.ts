@@ -47,6 +47,7 @@ import {
   speakerFor,
 } from "../audience";
 import { recordAudit } from "../audit";
+import { isKnownModelName } from "../brain-settings";
 import { caches, invalidateOrg } from "../cache";
 import { sha256 } from "../crypto";
 import { publishDelivery } from "../delivery";
@@ -551,9 +552,7 @@ async function mayReadProposal(db: Database, userId: string, p: Proposal, known?
  * none; one with neither run nor items (made before runs were kept) is withheld.
  */
 export async function proposalStands(db: Database, p: Proposal) {
-  const words =
-    p.target !== "agent_access" &&
-    (p.target !== "agent_settings" || (p.settings ?? []).some((l) => TEXT_SETTINGS.has(l.field)));
+  const words = p.target !== "agent_access" && (p.target !== "agent_settings" || (p.settings ?? []).some(textBearing));
   if (!words) return true;
   const { isPersonalAgentId } = await import("../personal-agents/reach");
   const personal = p.proposedByAgentId ? await isPersonalAgentId(db, p.orgId, p.proposedByAgentId) : false;
@@ -824,7 +823,10 @@ export async function listProposals(
     }
     // A decided one whose provenance no longer stands shows its outcome, never its lesson, evidence or reason
     // (thirty-third round, H2): what was refused or left out never became what everyone reads.
-    const shown = r.status === "pending" || (await proposalStands(db, r)) ? r : historyOnly(r);
+    const shown =
+      r.status === "pending" || (await proposalStands(db, r))
+        ? r
+        : historyOnly(r, await readsTarget(db, actorId, membership, r));
     if (outdated.has(r.id))
       out.push({ ...shown, status: "stale", canDecide: false, undoable: false, applicable: false });
     else {
@@ -840,21 +842,45 @@ export async function listProposals(
   );
 }
 
+/** What the restricted history view keeps of a proposal (thirty-fifth round, M4): ids, kind, who and when, its outcome. */
+const HISTORY_FIELDS = new Set<string>([
+  "id",
+  "orgId",
+  "target",
+  "agentId",
+  "proposedByAgentId",
+  "sourceRunId",
+  "requestedByUserId",
+  "askedAt",
+  "status",
+  "decidedByUserId",
+  "decidedByAgentId",
+  "reviewLocale",
+  "decidedAt",
+  "undoneByUserId",
+  "undoneAt",
+  "createdAt",
+]);
+
 /**
- * A decided proposal whose provenance no longer stands (thirty-third round, H2): its outcome and target alone. Its
- * lesson items, reason and the review's line are left out; its text too, unless it was applied (then it is what the
- * target reads).
+ * A decided proposal whose provenance no longer stands (thirty-third round H2, thirty-fifth round M4): an explicit
+ * allowlist (`HISTORY_FIELDS`); everything else blank (its text, diff, settings, access, reason, items, review). The
+ * wording an applied change left in its target only to who may read that target (`readsTarget`).
  */
-function historyOnly<T extends Proposal>(r: T): T {
-  const applied = r.status === "accepted" || r.status === "undone";
-  return {
-    ...r,
-    itemIds: [],
-    rationale: "",
-    review: null,
-    proposedText: applied ? r.proposedText : "",
-    diff: applied ? r.diff : "",
-  };
+function historyOnly<T extends Proposal>(r: T, readsTarget: boolean): T {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(r))
+    out[key] = HISTORY_FIELDS.has(key) ? value : typeof value === "string" ? "" : Array.isArray(value) ? [] : null;
+  if ((r.status === "accepted" || r.status === "undone") && readsTarget) out.proposedText = r.proposedText;
+  return out as T;
+}
+
+/** Whether `actorId` reads what a proposal's target says: the team's context, or the agent's details. */
+async function readsTarget(db: Database, actorId: string, membership: Membership, r: Proposal) {
+  if (r.target === "org_context") return can(membership, "configure");
+  if (!r.agentId) return false;
+  const agent = await getAgent(db, r.orgId, r.agentId);
+  return !!agent && seesAgentDetails(agent, actorId, membership);
 }
 
 /**
@@ -1977,7 +2003,7 @@ export async function proposeSettings(
   }
   if (rows.length === 0) return { proposals: [], skipped };
   const runId = input.runId && /^[0-9a-f-]{36}$/i.test(input.runId) ? input.runId : null;
-  const texts = rows.some((r) => (r.settings ?? []).some((l) => TEXT_SETTINGS.has(l.field)));
+  const texts = rows.some((r) => (r.settings ?? []).some(textBearing));
   const proposals = await db.transaction(async (tx) => {
     // A name, a group or a look others read is standing context (ADR 0283 §13, twenty-ninth round, R10 a): the gate,
     // its own personal agent's also from what only its owner reads.
@@ -2008,6 +2034,13 @@ export async function proposeSettings(
 
 /** Settings whose value is words someone may have said (R10 a): what others read as the agent's name, group, look. */
 const TEXT_SETTINGS = new Set<string>(["name", "group", "look"]);
+
+/**
+ * A setting line that carries words (R10 a): a name, a group, a look, and a model name the server doesn't know (a CLI
+ * brain takes any, thirty-fifth round, H3), gated where it is written, read and applied.
+ */
+const textBearing = (l: Pick<SettingLine, "field" | "to">) =>
+  TEXT_SETTINGS.has(l.field) || (l.field === "model" && l.to !== null && l.to !== undefined && !isKnownModelName(l.to));
 
 // ── Applied by the agents (ADR 0219) ─────────────────────────────────────────
 

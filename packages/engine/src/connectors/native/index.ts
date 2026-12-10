@@ -193,8 +193,13 @@ async function fireTelegramRoutines(
         from: m.sender,
         text: m.text,
         message_id: m.messageId,
-        // Where it came from, checked again where the run reads it (ADR 0283 §13, eighteenth round).
-        source: { kind: "connection", id: connection.id },
+        // Where it came from, checked again where the run reads it (ADR 0283 §13, eighteenth round), with who it was for
+        // as it came (thirty-fifth round, H2): a person's own bot's messages are theirs alone, whoever owns it later.
+        source: {
+          kind: "connection",
+          id: connection.id,
+          audience: connection.ownerUserId ? [connection.ownerUserId] : "workspace",
+        },
       },
       { dedupeKey: `telegram:${connection.id}:${m.updateId}` },
     );

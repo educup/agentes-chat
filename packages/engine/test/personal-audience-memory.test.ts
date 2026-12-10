@@ -66,6 +66,7 @@ import { exportBundle } from "../src/exports";
 import { createIssue } from "../src/issues";
 import { createFakeJudge } from "../src/judge";
 import { ingestMail, releaseRoutineEmails } from "../src/mail/inbound";
+import { syncMailWatch } from "../src/mail/watches";
 import { createNotebookToolSource, notebookPrompt, readNotebook, writeNotebook } from "../src/notebook";
 import { absorb } from "../src/personal-agents/provenance";
 import { chatEventsAsRun, connectorNotesAsRun, routineEventAsRun } from "../src/personal-agents/routine-events";
@@ -74,6 +75,7 @@ import { routineRunCalls } from "../src/routine-hooks";
 import { addRunStep } from "../src/runs";
 import { searchVisible } from "../src/search";
 import { createSetupToolSource } from "../src/setup-tools";
+import { createSkillToolSource } from "../src/skill-tools";
 import { enabledSkills } from "../src/skills";
 import { addMember, type Fixture, setup } from "./fixtures";
 
@@ -1281,11 +1283,12 @@ describe("eighteenth round: what fired a routine, as its run may read it (R1)", 
   test("a person's own Telegram connection feeds only their routines; the workspace's feeds all, reached when shown", async () => {
     f = await setup();
     const w = await world("admin");
-    const telegram = (connectionId: string) => ({
+    // Stored with who it was for as it came (thirty-fifth round, H2).
+    const telegram = (connectionId: string, audience: unknown = "workspace") => ({
       type: "telegram.message",
       summary: "Cliente escreveu: o segredo-230",
       text: "o segredo-230",
-      source: { kind: "connection", id: connectionId },
+      source: { kind: "connection", id: connectionId, audience },
     });
     const dot = await dotAgent(w);
     const dotsRoutine = { id: null, agentId: w.dot.id, creatorUserId: w.bruno.id };
@@ -1306,6 +1309,11 @@ describe("eighteenth round: what fired a routine, as its run may read it (R1)", 
       ),
     ).toEqual({ type: "telegram.message", count: 1, withheld: true } as never);
     const workspace = await connection(null);
+    // Read while Dot holds the bot's grant (thirty-fifth round, H2).
+    await f.db
+      .insert(schema.agentScopes)
+      .values({ orgId: f.org.id, agentId: w.dot.id, connectionId: workspace.id, scope: "telegram:messages.read" });
+    clearCaches();
     const shown = await routineEventAsRun(f.db, await runRow(run.runId), dot, dotsRoutine, telegram(workspace.id));
     expect(JSON.stringify(shown)).toContain("segredo-230");
     expect(await reachedRow(run.runId)).toBe(true);
@@ -1753,7 +1761,17 @@ describe("nineteenth round: what fired a routine, checked live, entry by entry (
       .set({ revokedAt: new Date() })
       .where(eq(schema.connectorConnections.id, gone.id));
     const bot = await connection(null);
-    const entry = (id: string, text: string) => ({ summary: text, text, source: { kind: "connection", id } });
+    // Stored as the workspace's as it came, read while the agent holds the grant (thirty-fifth round, H2).
+    for (const c of [gone, bot])
+      await f.db
+        .insert(schema.agentScopes)
+        .values({ orgId: f.org.id, agentId: f.agent.id, connectionId: c.id, scope: "telegram:messages.read" });
+    clearCaches();
+    const entry = (id: string, text: string) => ({
+      summary: text,
+      text,
+      source: { kind: "connection", id, audience: "workspace" },
+    });
     const event = {
       type: "telegram.message",
       events: [entry(gone.id, "o segredo-252"), entry(bot.id, "o público-253")],
@@ -4120,5 +4138,232 @@ describe("thirty-third round: a search document with no readable row never ranks
       limit: 10,
     });
     expect(hits.map((h) => h.sourceId)).not.toContain(row.id);
+  });
+});
+
+/** Bruno's agent may read only these folders of `box`. */
+const onlyFolders = (agentId: string, accountId: string, folders: string[]) =>
+  f.db.insert(schema.mailAgentPolicies).values({ orgId: f.org.id, agentId, accountId, folders });
+
+describe("thirty-fifth round: one mailbox policy check for watches, ingestion and queued mail (H1, pre-existing)", () => {
+  test("a folder the policy leaves out is never watched, taken in nor delivered from the queue", async () => {
+    f = await setup();
+    const w = await world();
+    const box = await mailbox(w.bruno.id, f.agent.id);
+    const routine = await routineRow(f.agent.id, w.bruno.id);
+    await onlyFolders(f.agent.id, box.id, ["INBOX"]);
+    clearCaches();
+    await expect(
+      syncMailWatch(
+        { db: f.db },
+        { id: routine.id, orgId: f.org.id, active: true },
+        { accountId: box.id, folder: "Finance", filter: {} },
+      ),
+    ).rejects.toThrow();
+    // A watch made before the policy narrowed: what it takes in, and what it queued, stay out.
+    const [watch] = await f.db
+      .insert(schema.mailWatches)
+      .values({ orgId: f.org.id, routineId: routine.id, accountId: box.id, folder: "Finance" })
+      .returning();
+    const got = await ingestMail({ db: f.db } as never, watch?.id ?? "", [
+      {
+        id: "m380",
+        from: { address: "c@x.com", name: "C" },
+        subject: "o segredo-380",
+        snippet: "",
+        date: new Date().toISOString(),
+      },
+    ] as never);
+    expect(got.added).toBe(0);
+    const run = await runOf(f.agent.id, w.bruno.id, f.general.id);
+    const gated = JSON.stringify(
+      await routineEventAsRun(
+        f.db,
+        await runRow(run.runId),
+        { scope: "workspace" },
+        { id: routine.id, agentId: f.agent.id, creatorUserId: w.bruno.id },
+        {
+          type: "email.received",
+          accountId: box.id,
+          watchId: watch?.id,
+          messages: [
+            {
+              accountId: box.id,
+              folder: "Finance",
+              id: "m381",
+              from: "c@x.com",
+              subject: "o segredo-381",
+              date: new Date().toISOString(),
+              snippet: "",
+            },
+          ],
+          extra: 0,
+          summary: "",
+        },
+      ),
+    );
+    expect(gated).not.toContain("segredo-381");
+  });
+});
+
+describe("thirty-fifth round: a Telegram event by who it was for and the agent's grant (H2, pre-existing)", () => {
+  /** A Telegram event of `connectionId`, stored as it came with `audience`. */
+  const telegram = (connectionId: string, text: string, audience?: unknown) => ({
+    type: "telegram.message",
+    summary: `Alguém escreveu: ${text}`,
+    text,
+    source: { kind: "connection", id: connectionId, ...(audience === undefined ? {} : { audience }) },
+  });
+
+  test("a person's own bot never feeds a workspace agent's run; the workspace's bot does, with the grant", async () => {
+    f = await setup();
+    const w = await world();
+    const routine = { id: null, agentId: f.agent.id, creatorUserId: w.bruno.id };
+    const brunos = await connection(w.bruno.id);
+    const team = await connection(null);
+    const run = await runOf(f.agent.id, w.bruno.id, f.general.id);
+    const gate = async (e: Record<string, unknown>) =>
+      JSON.stringify(await routineEventAsRun(f.db, await runRow(run.runId), { scope: "workspace" }, routine, e));
+    // No grant: nothing.
+    expect(await gate(telegram(team.id, "o público-382", "workspace"))).not.toContain("público-382");
+    for (const c of [brunos, team])
+      await f.db
+        .insert(schema.agentScopes)
+        .values({ orgId: f.org.id, agentId: f.agent.id, connectionId: c.id, scope: "telegram:messages.read" });
+    clearCaches();
+    expect(await gate(telegram(brunos.id, "o segredo-383", [w.bruno.id]))).not.toContain("segredo-383");
+    expect(await gate(telegram(team.id, "o segredo-384"))).not.toContain("segredo-384");
+    const shown = await gate(telegram(team.id, "o público-385", "workspace"));
+    expect(shown).toContain("público-385");
+    expect(shown).not.toContain('"audience"');
+  });
+});
+
+describe("thirty-fifth round: a model name the server doesn't know is words (H3, introduced)", () => {
+  test("a personal agent's settings proposal naming a custom model from its owner's DM is withheld", async () => {
+    f = await setup();
+    const w = await world();
+    const ctx = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "use o modelo");
+    const [p] = await f.db
+      .insert(schema.contextProposals)
+      .values({
+        orgId: f.org.id,
+        target: "agent_settings",
+        agentId: f.agent.id,
+        proposedByAgentId: w.dot.id,
+        sourceRunId: ctx.runId,
+        requestedByUserId: w.bruno.id,
+        askedAt: new Date(),
+        baseHash: "x",
+        proposedText: "",
+        diff: "",
+        settings: [{ field: "model", from: null, to: "segredo-386-model" }],
+        rationale: ASKED_IN_CONVERSATION,
+      })
+      .returning();
+    expect((await listProposals(f.db, f.owner.id, f.org.id)).map((r) => r.id)).not.toContain(p?.id);
+  });
+});
+
+describe("thirty-fifth round: the restricted history view is an allowlist (M4, introduced)", () => {
+  test("a refused settings proposal that no longer stands shows no settings, diff nor text", async () => {
+    f = await setup();
+    const w = await world();
+    const ctx = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "renomeie");
+    const [p] = await f.db
+      .insert(schema.contextProposals)
+      .values({
+        orgId: f.org.id,
+        target: "agent_settings",
+        agentId: f.agent.id,
+        proposedByAgentId: w.dot.id,
+        sourceRunId: ctx.runId,
+        requestedByUserId: w.bruno.id,
+        baseHash: "x",
+        proposedText: "o segredo-387",
+        diff: "-a\n+o segredo-387",
+        settings: [{ field: "name", from: "Dev", to: "Segredo-387" }],
+        rationale: ASKED_IN_CONVERSATION,
+        status: "rejected",
+      })
+      .returning();
+    const listed = await listProposals(f.db, w.bruno.id, f.org.id, { ids: [p?.id ?? ""] });
+    expect(listed.map((r) => r.status)).toEqual(["rejected"]);
+    expect(JSON.stringify(listed).toLowerCase()).not.toContain("segredo-387");
+  });
+});
+
+describe("thirty-fifth round: an unreached personal run updates a team skill as any agent (M5, introduced)", () => {
+  test("from #general, by the same permissions and the standing gate", async () => {
+    f = await setup();
+    const w = await world();
+    const [skill] = await f.db
+      .insert(schema.skills)
+      .values({
+        orgId: f.org.id,
+        slug: "deploy",
+        name: "deploy",
+        description: "Como fazer o deploy.",
+        body: "# v1",
+        source: "manual",
+        origin: "person",
+      })
+      .returning();
+    if (!skill) throw new Error("no skill");
+    expect(skill.ownerUserId).toBeNull();
+    await f.db.insert(schema.agentSkills).values({ orgId: f.org.id, agentId: w.dot.id, skillId: skill.id });
+    const ctx = await runOf(w.dot.id, w.bruno.id, f.general.id, "@dot melhore o deploy");
+    const run = { id: ctx.runId, orgId: f.org.id };
+    await addRunStep(f.db, run, "tool_call", { toolUseId: "tu_load", name: "load_skill", input: { name: "deploy" } });
+    await addRunStep(f.db, run, "tool_result", { toolUseId: "tu_load", name: "load_skill", content: "ok" });
+    const out = await use([createSkillToolSource({ db: f.db, blobs: f.blobs } as never)], ctx, "update_skill", {
+      name: "deploy",
+      body: "# v1\nAqueça o cache.",
+    });
+    expect(out.content).not.toContain("another person");
+    expect(out.isError ?? false).toBe(false);
+  });
+});
+
+describe("thirty-fifth round: the routine's event block holds the messages, not the gate's bookkeeping (M6, introduced)", () => {
+  test("a queued message's match is not in what the run is shown", async () => {
+    f = await setup();
+    const w = await world();
+    const box = await mailbox(w.bruno.id, f.agent.id);
+    const routine = await routineRow(f.agent.id, w.bruno.id);
+    const [watch] = await f.db
+      .insert(schema.mailWatches)
+      .values({ orgId: f.org.id, routineId: routine.id, accountId: box.id, folder: "INBOX" })
+      .returning();
+    const run = await runOf(f.agent.id, w.bruno.id, f.general.id);
+    const gated = JSON.stringify(
+      await routineEventAsRun(
+        f.db,
+        await runRow(run.runId),
+        { scope: "workspace" },
+        { id: routine.id, agentId: f.agent.id, creatorUserId: w.bruno.id },
+        {
+          type: "email.received",
+          accountId: box.id,
+          watchId: watch?.id,
+          messages: [
+            {
+              accountId: box.id,
+              folder: "INBOX",
+              id: "m388",
+              from: "c@x.com",
+              subject: "pedido",
+              date: new Date().toISOString(),
+              snippet: "",
+              match: { address: "c@x.com", subject: "pedido", snippet: "x".repeat(2000) },
+            },
+          ],
+          extra: 0,
+          summary: "",
+        },
+      ),
+    );
+    expect(gated).toContain("m388");
+    expect(gated).not.toContain('"match"');
   });
 });

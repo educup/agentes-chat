@@ -38,7 +38,7 @@ import {
   openAccount,
   orgMailAccounts,
 } from "./accounts";
-import { agentMailPolicies, type MailPolicy } from "./policies";
+import { agentMailPolicies, type MailPolicy, mailPolicyRefusal } from "./policies";
 import { type MailPreview, mailDetail, mailDetailFits, mailDetailHash, mailHash, withoutReplyPrefix } from "./preview";
 import {
   addressDomain,
@@ -115,19 +115,15 @@ const utcDayStart = (now: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.g
 
 /** Why a message is outside what the agent may read; null = inside. */
 function messageRefusal(policy: MailPolicy, m: MailSummary, now: Date): string | null {
-  if (policy.folders.length > 0 && (!m.folder || !policy.folders.includes(m.folder))) {
-    return `Not allowed: this agent may only read mail in the folders ${shown(policy.folders)}.`;
-  }
-  if (policy.senders.length > 0 && (!m.from || !matchesAddressRules(policy.senders, m.from.address))) {
-    return `Not allowed: this agent may only read mail from ${shown(policy.senders)}.`;
-  }
-  if (policy.windowDays !== null) {
-    const since = now.getTime() - policy.windowDays * 86_400_000;
-    const at = Date.parse(m.date);
-    if (Number.isNaN(at) || at < since) {
-      return `Not allowed: this agent may only read mail from the last ${policy.windowDays} days.`;
-    }
-  }
+  // The one mailbox policy check (thirty-fifth round, H1), worded for the agent.
+  const why = mailPolicyRefusal(
+    policy,
+    { folder: m.folder ?? null, address: m.from?.address ?? null, date: m.date },
+    now,
+  );
+  if (why === "folder") return `Not allowed: this agent may only read mail in the folders ${shown(policy.folders)}.`;
+  if (why === "sender") return `Not allowed: this agent may only read mail from ${shown(policy.senders)}.`;
+  if (why === "window") return `Not allowed: this agent may only read mail from the last ${policy.windowDays} days.`;
   return null;
 }
 

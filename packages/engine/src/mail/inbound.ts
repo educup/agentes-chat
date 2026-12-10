@@ -21,7 +21,7 @@ import {
   markNeedsReconnect,
   orgMailAccounts,
 } from "./accounts";
-import { agentMailPolicy } from "./policies";
+import { agentMailPolicy, mailPolicyRefusal } from "./policies";
 import { formatAddress, matchesAddressRules, oneLine } from "./text";
 import { type MailFilter, watchesFor } from "./watches";
 
@@ -144,12 +144,12 @@ export async function ingestMail(
     return { added: 0, fired: false };
   const policy = await agentMailPolicy(db, routine.orgId, routine.agentId, account.id);
   const now = deps.now?.() ?? new Date();
+  // Never hand the agent a message it couldn't read itself: the one mailbox policy check (thirty-fifth round, H1), the
+  // watch's folder included.
   const wanted = messages.filter(
     (m) =>
       matchesMailFilter(watch.filter, m) &&
-      // Never hand the agent a message it couldn't read itself.
-      (policy.senders.length === 0 || (m.from && matchesAddressRules(policy.senders, m.from.address))) &&
-      (policy.windowDays === null || Date.parse(m.date) >= now.getTime() - policy.windowDays * 86_400_000),
+      mailPolicyRefusal(policy, { folder: watch.folder, address: m.from?.address ?? null, date: m.date }, now) === null,
   );
   if (wanted.length === 0) return { added: 0, fired: false };
   const fresh = await db

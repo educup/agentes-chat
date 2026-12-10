@@ -199,15 +199,49 @@ async function mailStillWatched(
     const { queuedMatchesFilter } = await import("../mail/inbound");
     if (!queuedMatchesFilter((watch.filter ?? {}) as never, message)) return false;
   }
-  const { agentMailPolicy } = await import("../mail/policies");
-  const { matchesAddressRules } = await import("../mail/text");
+  // The one mailbox policy check (thirty-fifth round, H1): its folder, sender (as it came) and window, as they are now.
+  const { agentMailPolicy, mailPolicyRefusal } = await import("../mail/policies");
   const policy = await agentMailPolicy(db as never, orgId, routine.agentId, accountId);
+  const kept = (message.match ?? {}) as { address?: unknown };
   const from = str(message.from);
-  const address = (/<([^>]+)>/.exec(from)?.[1] ?? from).trim().toLowerCase();
-  if (policy.senders.length > 0 && !(address && matchesAddressRules(policy.senders, address))) return false;
-  const at = Date.parse(str(message.date));
-  if (policy.windowDays !== null && !(at >= Date.now() - policy.windowDays * 86_400_000)) return false;
-  return true;
+  const address =
+    typeof kept.address === "string" ? kept.address : (/<([^>]+)>/.exec(from)?.[1] ?? from).trim().toLowerCase();
+  const facts = { folder: str(message.folder) || null, address: address || null, date: str(message.date) };
+  return mailPolicyRefusal(policy, facts, new Date()) === null;
+}
+
+/** The grant a native connector's event needs of the routine's agent, by event type (ADR 0170 §5). */
+const NATIVE_EVENT_SCOPES: Record<string, string> = { "telegram.message": "telegram:messages.read" };
+
+/**
+ * A native connector's event (a Telegram message to a bot), as webhook calls are read (ADR 0283 §13, thirty-fifth
+ * round, H2): the audience stored with it as it came, intersected with who may read the connection now
+ * (`sourceAudience`), only while the routine's agent holds its grant; one kept without an audience can't be placed. A
+ * restricted one (a person's own bot's) reaches only a personal run held to it, never a workspace agent's run.
+ */
+async function nativeEventAudience(
+  db: Executor,
+  orgId: string,
+  routine: GatedRoutine,
+  personal: boolean,
+  event: Record<string, unknown>,
+  connectionId: string,
+  scope: string,
+): Promise<string[] | "workspace" | null> {
+  const { hasScope } = await import("../tools/scopes");
+  if (!(await hasScope(db as never, orgId, routine.agentId, connectionId, scope))) return null;
+  const live = await sourceAudience(db, orgId, routine, personal, { kind: "connection", id: connectionId });
+  if (!live) return null;
+  const stored = (event.source as { audience?: unknown } | undefined)?.audience;
+  if (stored !== "workspace" && !Array.isArray(stored)) return null;
+  const was =
+    stored === "workspace"
+      ? ("workspace" as const)
+      : (stored as unknown[]).filter((id): id is string => typeof id === "string");
+  const effective = was === "workspace" ? live : live === "workspace" ? was : was.filter((id) => live.includes(id));
+  if (effective === "workspace") return "workspace";
+  if (effective.length === 0) return null;
+  return personal ? effective : null;
 }
 
 /**
@@ -274,6 +308,39 @@ export async function routineEventAsRun<T extends Record<string, unknown> | null
   /** `take: false`: decide alone (a tool's listing, a call it may not return): nothing taken in nor marked (R5). */
   options: { take?: boolean } = {},
 ): Promise<T> {
+  return projected(await gatedEvent(db, run, agent, routine, event, options));
+}
+
+/**
+ * What the run is shown of an admitted event (thirty-fifth round, M6): the bookkeeping the gate read is taken out after
+ * admission (a queued message's `match`, the audience stored with an event's source), so the prompt's event block
+ * holds the messages themselves.
+ */
+function projected<T extends Record<string, unknown> | null>(event: T): T {
+  if (!event) return event;
+  const plain = (e: Record<string, unknown>) => {
+    const { match: _match, ...rest } = e;
+    const source = rest.source as Record<string, unknown> | undefined;
+    if (source && typeof source === "object" && "audience" in source) {
+      const { audience: _audience, ...place } = source;
+      return { ...rest, source: place };
+    }
+    return rest;
+  };
+  const out: Record<string, unknown> = plain(event as Record<string, unknown>);
+  for (const key of ["messages", "events"])
+    if (Array.isArray(out[key])) out[key] = (out[key] as Record<string, unknown>[]).map(plain);
+  return out as T;
+}
+
+async function gatedEvent<T extends Record<string, unknown> | null>(
+  db: Executor,
+  run: { orgId: string; id: string },
+  agent: { scope: string },
+  routine: GatedRoutine,
+  event: T,
+  options: { take?: boolean },
+): Promise<T> {
   if (!event || !SOURCED.has(str(event.type))) return event;
   const personal = agent.scope === "personal";
   const type = str(event.type);
@@ -295,6 +362,9 @@ export async function routineEventAsRun<T extends Record<string, unknown> | null
     entries.map(async (e) => {
       if (calls) return callAudience(db, run.orgId, routine, personal, e, run.id);
       const source = sourceOfEvent(e);
+      const scope = NATIVE_EVENT_SCOPES[str(e.type)];
+      if (source?.kind === "connection" && scope)
+        return nativeEventAudience(db, run.orgId, routine, personal, e, source.id, scope);
       const audience = source ? await sourceAudience(db, run.orgId, routine, personal, source) : null;
       if (
         audience &&
