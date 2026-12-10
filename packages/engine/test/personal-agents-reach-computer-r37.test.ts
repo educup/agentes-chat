@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { eq, schema } from "@agenteschat/db";
+import { eq, schema, sql } from "@agenteschat/db";
 import {
   addChannelMember,
   createChannel,
@@ -225,5 +225,25 @@ describe("thirty-ninth round: what moves to the owner's DM carries its producer'
     expect(await heldReached(fx().db, fx().org.id, ctx.runId)).toBeNull();
     await readAsRun(fx().db, fx().org.id, ctx.runId, [answer]);
     expect(await heldReached(fx().db, fx().org.id, ctx.runId)).not.toBeNull();
+  });
+});
+
+describe("thirty-ninth round: a poll's result with nowhere to go (C2)", () => {
+  test("waits a while, then closes heard by nobody instead of taking votes forever", async () => {
+    const { notes, pollId } = await heldPoll();
+    const carla = await addMember(fx().db, fx().org.id, "member", "carla");
+    await addChannelMember(fx().db, fx().owner.id, fx().org.id, notes.id, { userId: carla.id });
+    // The agent is no longer personal: no owner's DM to move the result to.
+    await fx().db.execute(sql`alter table agents disable trigger agents_scope_fixed`);
+    await fx().db.update(schema.agents).set({ scope: "workspace" }).where(eq(schema.agents.id, fx().agent.id));
+    await fx().db.execute(sql`alter table agents enable trigger agents_scope_fixed`);
+    clearCaches();
+    await expect(closePoll(fx().artifactDeps, fx().org.id, pollId)).rejects.toThrow();
+    await fx()
+      .db.update(schema.polls)
+      .set({ closesAt: new Date(Date.now() - 3 * 3600_000) })
+      .where(eq(schema.polls.artifactId, pollId));
+    const closed = await closePoll(fx().artifactDeps, fx().org.id, pollId);
+    expect(closed?.closedAt).not.toBeNull();
   });
 });
