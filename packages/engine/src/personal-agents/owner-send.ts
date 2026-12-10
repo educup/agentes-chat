@@ -1,0 +1,25 @@
+import { type Executor, rowsOf, sql } from "@agenteschat/db";
+import { audienceOfAnchors, storedAudience } from "./reach";
+
+/**
+ * Whether a personal agent's run may send from its owner's own mailbox though it reached something private (ADR 0283,
+ * twenty-fourth round, the owner's choice): the run is held to that owner alone, the agent is theirs, and where it
+ * answers only they read. Such a send always asks its owner first, on a card only they see (`ownerApprovesWhenHeld`);
+ * anywhere wider it stays refused.
+ */
+export async function ownerAloneHolds(
+  db: Executor,
+  ctx: { orgId: string; agentId: string; runId?: string | null; channelId?: string | null },
+  owner: string,
+): Promise<boolean> {
+  if (!ctx.runId || !ctx.channelId) return false;
+  const kept = await storedAudience(db, ctx.orgId, ctx.runId);
+  if (kept?.length !== 1 || kept[0] !== owner) return false;
+  const [agent] = rowsOf<{ scope: string; owner: string | null }>(
+    await db.execute(sql`select scope, owner_user_id as owner from agents
+      where org_id = ${ctx.orgId}::uuid and id = ${ctx.agentId}::uuid`),
+  );
+  if (agent?.scope !== "personal" || agent.owner !== owner) return false;
+  const readers = await audienceOfAnchors(db, ctx.orgId, [ctx.channelId]);
+  return readers.length === 1 && readers[0] === owner;
+}

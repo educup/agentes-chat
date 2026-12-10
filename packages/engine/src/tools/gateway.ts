@@ -56,6 +56,7 @@ import { gitVerbOf } from "../git/hosts/refs";
 import { mergeReposOfCall, recordMergeDone, reposOfGithubCall } from "../git/repos";
 import { recordRead } from "../outbound";
 import { computerBound, computerSourced, computerToolRefusal } from "../personal-agents/computer";
+import { ownerAloneHolds } from "../personal-agents/owner-send";
 import { absorb } from "../personal-agents/provenance";
 import { heldReached, markReached, storedAudience } from "../personal-agents/reach";
 import { BOUNDED_TOOL_REFUSAL, boundedPolicyOf, heldReadersFit } from "../personal-agents/tool-policy";
@@ -1263,7 +1264,15 @@ export function createToolGateway(deps: {
    * held, or a reader it names (`heldReaders`) is outside the run's audience. One read of the run's audience, only for
    * a tool that isn't a plain read.
    */
-  async function heldRefuses(ctx: ToolContext, tool: ToolDefinition, input: Record<string, unknown>) {
+  /**
+   * True: refused. `"owner"`: a send from its owner's own mailbox by a run held to them alone where only they read
+   * (`ownerApprovesWhenHeld`, twenty-fourth round): it goes, always asking its owner on a card only they see.
+   */
+  async function heldRefuses(
+    ctx: ToolContext,
+    tool: ToolDefinition,
+    input: Record<string, unknown>,
+  ): Promise<boolean | "owner"> {
     if (!ctx.runId) return false;
     const bounded = boundedPolicyOf(tool, input);
     if (bounded === "read" || (bounded === "audience-aware" && !tool.heldReaders)) return false;
@@ -1275,6 +1284,9 @@ export function createToolGateway(deps: {
     ]);
     const bound = computer ? (reached ? computer.filter((id) => reached.includes(id)) : computer) : reached;
     if (!bound) return false;
+    const owner = tool.ownerApprovesWhenHeld;
+    if (owner && bound.length === 1 && bound[0] === owner && (await ownerAloneHolds(ctx.db, ctx, owner)))
+      return "owner";
     return bounded === "refuse-when-bounded" || !(await heldReadersFit(tool, input, ctx, bound));
   }
 
@@ -1312,13 +1324,15 @@ export function createToolGateway(deps: {
       }
       // A run held to an audience since it asked (ADR 0283 §13): the held policy decides now, as for a call made now,
       // right before the action is claimed and run.
-      if (await heldRefuses(ctx, tool, approval.params)) return BOUNDED_TOOL_REFUSAL;
+      if ((await heldRefuses(ctx, tool, approval.params)) === true) return BOUNDED_TOOL_REFUSAL;
       // Rules about the arguments again: a repository or recipient may have been removed while waiting.
       const check = await checkToolCall(tool, approval.params, ctx);
       if (!check.ok) return check.message;
       // And the held policy after them, for a call that does more than read (twenty-third round): they may have read
       // what holds the run.
-      return !tool.readsOutside && (await heldRefuses(ctx, tool, approval.params)) ? BOUNDED_TOOL_REFUSAL : null;
+      return !tool.recheckExempt && (await heldRefuses(ctx, tool, approval.params)) === true
+        ? BOUNDED_TOOL_REFUSAL
+        : null;
     };
     let output: ToolOutput;
     let outside = false;
@@ -1504,7 +1518,10 @@ export function createToolGateway(deps: {
       // command, masked, to open.
       // A run held to an audience (ADR 0283 §13): decided before anything of the call is written, so a call refused
       // for it leaves its step its name alone (`heldRefuses`).
-      const heldRefused = tool ? await heldRefuses(ctx, listedDefinition ?? tool, call.input) : false;
+      const heldVerdict = tool ? await heldRefuses(ctx, listedDefinition ?? tool, call.input) : false;
+      const heldRefused = heldVerdict === true;
+      /** A send its owner alone may approve (`ownerApprovesWhenHeld`): it always asks them, whatever else would let it go. */
+      let ownerOnly = heldVerdict === "owner";
       const detail = heldRefused ? undefined : toolDetail(call.name, call.input);
       const command = heldRefused ? undefined : toolCommand(call.name, call.input);
       await record(ctx.db, step, "tool_call", {
@@ -1757,7 +1774,11 @@ export function createToolGateway(deps: {
       // Decided again after the call's own checks (ADR 0283 R3, twenty-third round): they may have read what holds the
       // run (a forward reads its original), so the held policy judges a call that does more than read (a send, a write)
       // for the audience it holds now. A read's own answer is what holds it, as the gateway takes it in after.
-      if (!(listedDefinition ?? tool).readsOutside && (await heldRefuses(ctx, listedDefinition ?? tool, call.input))) {
+      const recheck = (listedDefinition ?? tool).recheckExempt
+        ? false
+        : await heldRefuses(ctx, listedDefinition ?? tool, call.input);
+      if (recheck === "owner") ownerOnly = true;
+      if (recheck === true) {
         return finish(
           { content: BOUNDED_TOOL_REFUSAL, isError: true, data: { code: "personal_agent.tool_refused" } },
           "refused",
@@ -1782,7 +1803,7 @@ export function createToolGateway(deps: {
       };
       const kinds = approves ? await rememberKinds(tool, call.input, authority, level) : [];
       const remember = kinds[0] ?? null;
-      if (await coveredBy(kinds)) approves = false;
+      if (!ownerOnly && (await coveredBy(kinds))) approves = false;
       // The routine's own job: an action its creator allowed when they set it up runs like an allowed one, every run,
       // unless its agent always asks. The run its report woke does that job too, and so does the run a teammate's
       // answer to that job's question woke (`onOwnJob`, ADR 0053, addendum 2026-11-13): anything else that woke or
@@ -1799,7 +1820,7 @@ export function createToolGateway(deps: {
                 (await onOwnJob(ctx, authority.brief.routineId))
               ? authority.brief
               : null;
-      const ownJob = ownJobBrief ? await ownJobCovers(ctx, ownJobBrief, tool, call.input) : false;
+      const ownJob = ownJobBrief && !ownerOnly ? await ownJobCovers(ctx, ownJobBrief, tool, call.input) : false;
       if (ownJob) approves = false;
       // A routine's own run puts Vault keys in a command only where its creator allowed them, or its agent never asks
       // (ADR 0144 §2): else a person says yes first, and "Sempre nesta rotina" keeps those keys as the routine's own.
@@ -1824,10 +1845,15 @@ export function createToolGateway(deps: {
           ? mergeOfCall(tool, call.input)
           : null;
       if (mergeAlone) approves = false;
+      // A send its owner alone may approve always asks them (twenty-fourth round): no saved rule, no "never asks".
+      if (ownerOnly) {
+        approves = true;
+        unasked = false;
+      }
       // Approved ahead: the exact call a person approved for this routine run's slot runs like an allowed one, why
       // or not; the one they refused never runs, whatever the agent's level, a write its creator's run does unasked too.
       const ahead =
-        (approves || unasked || decides) && authority?.kind === "routine" && authority.brief
+        !ownerOnly && (approves || unasked || decides) && authority?.kind === "routine" && authority.brief
           ? await aheadFor(
               ctx,
               authority.brief,

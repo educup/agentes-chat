@@ -108,15 +108,13 @@ describe("twenty-first round: an app's answer is taken in first (H1)", () => {
     const heard: string[] = [];
     Object.assign(m.f.artifactDeps, { speech: () => [cloudSpeech(heard)] });
     const { ctx } = await runIn(dm.id);
-    const r = await m.tools.invoke(ctx, {
-      toolUseId: "tu_1",
-      name: "mail_support_attachment",
-      input: { message_id: "a1", attachment_id: "att1" },
-    });
-    if (r.type !== "result") throw new Error("expected a result");
+    // Its execution itself (twenty-fourth round: through the gateway, a save its own check held is refused first).
+    const tool = (await m.tools.list(ctx)).find((t) => t.name === "mail_support_attachment");
+    if (!tool) throw new Error("no attachment tool");
+    const output = await tool.execute({ message_id: "a1", attachment_id: "att1" }, ctx);
     expect(heard).toEqual([]);
-    expect(r.output.content).toContain(PRIVATE_AUDIO_NOTE);
-    const id = (r.output.data?.artifact as { id: string } | undefined)?.id ?? "";
+    expect(output.content).toContain(PRIVATE_AUDIO_NOTE);
+    const id = (output.data?.artifact as { id: string } | undefined)?.id ?? "";
     expect(await fileHasHeldProducer(fx().db, id)).toBe(true);
   });
 
