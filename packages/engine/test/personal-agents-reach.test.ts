@@ -5068,3 +5068,82 @@ describe("round 22: the core (ADR 0283 §13)", () => {
     expect([...(await filesAdmissible(f.db, f.org.id, later.runId, [file.id]))]).toEqual([file.id]);
   });
 });
+
+describe("round 23: the core (ADR 0283 §13)", () => {
+  async function runRow(id: string) {
+    const [row] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, id));
+    if (!row) throw new Error("no run");
+    return row;
+  }
+  /** Dot's run in its owner's DM, held to Bruno, then to what it read for the owner alone: it keeps nobody. */
+  async function keepsNobody(w: Awaited<ReturnType<typeof world>>) {
+    const run = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "@dot o que chegou?");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: run.runId, agentId: w.dot.id });
+    await absorb(f.db, f.org.id, run.runId, { audience: [f.owner.id], reached: true });
+    expect((await runRow(run.runId)).personalAudience).toEqual([]);
+    return run;
+  }
+
+  test("a run that keeps nobody reads no held word", async () => {
+    f = await setup();
+    const w = await world();
+    const run = await keepsNobody(w);
+    expect(await admitAndMark(f.db, f.org.id, run.runId, [{ id: "mail", audience: [w.carla.id] }], (r) => r)).toEqual(
+      [],
+    );
+  });
+
+  test("a run that keeps nobody reads no held file", async () => {
+    f = await setup();
+    const w = await world();
+    const brunoP = { type: "person" as const, userId: w.bruno.id };
+    const file = await createArtifact(f.artifactDeps, brunoP, f.org.id, {
+      title: "Plano",
+      channelId: f.general.id,
+      content: { kind: "document", markdown: "# plano" },
+    });
+    const writer = await runOf(w.dot.id, w.bruno.id, f.general.id, "@dot edite");
+    await f.db.insert(schema.liveDocUpdates).values({
+      artifactId: file.id,
+      orgId: f.org.id,
+      seq: 1,
+      update: "AA==",
+      bytes: 1,
+      actorType: "agent",
+      actorId: w.dot.id,
+      runId: writer.runId,
+    });
+    await absorb(f.db, f.org.id, writer.runId, { audience: [w.carla.id], reached: true });
+    const run = await keepsNobody(w);
+    const { filesAdmissible } = await import("../src/personal-agents/admit");
+    expect([...(await filesAdmissible(f.db, f.org.id, run.runId, [file.id]))]).toEqual([]);
+  });
+
+  test("the same agent's restricted reaction from another run is not in this run's answer", async () => {
+    f = await setup();
+    const w = await world();
+    const said = await say(w.bruno.id, w.finance.id, "fechou o orçamento-280");
+    const { addAgentReaction } = await import("../src/context/feedback");
+    const reachedRun = async () => {
+      const run = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot reaja");
+      await ensurePersonalAudience(f.db, { orgId: f.org.id, id: run.runId, agentId: w.dot.id });
+      await markReached(f.db, f.org.id, run.runId, { unknown: true });
+      return run;
+    };
+    const first = await reachedRun();
+    await addAgentReaction(f.db, { orgId: f.org.id, messageId: said.id, agentId: w.dot.id, reaction: "👍" }, f.pubsub, {
+      runId: first.runId,
+      notify: false,
+    });
+    // The same readers, the same agent: still another run's.
+    const second = await reachedRun();
+    const answered = await addAgentReaction(
+      f.db,
+      { orgId: f.org.id, messageId: said.id, agentId: w.dot.id, reaction: "🎉" },
+      f.pubsub,
+      { runId: second.runId, notify: false },
+    );
+    expect(JSON.stringify(answered.reactions)).toContain("🎉");
+    expect(JSON.stringify(answered.reactions)).not.toContain("👍");
+  });
+});

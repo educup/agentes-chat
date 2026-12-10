@@ -117,9 +117,11 @@ export async function decideHeld(
     const readers =
       (await storedAudience(db, orgId, readerRunId)) ??
       (await audienceOfAnchors(db, orgId, await anchorsOfRun(db, orgId, readerRunId)));
+    // A run that keeps nobody (an empty audience, twenty-third round) reads no held word: `every` over none would
+    // admit them all.
     for (const h of held) {
       const allowed = new Set(h.audience);
-      if (readers.every((id) => allowed.has(id))) admitted.add(h.id);
+      if (readers.length > 0 && readers.every((id) => allowed.has(id))) admitted.add(h.id);
     }
   }
   // What it reads, it absorbs: every source it takes in that carries a provenance (held words, or other conversations'
@@ -576,7 +578,8 @@ export const fileProducersSql = (artifactId: SQL) => sql`(select fp_v.run_id fro
  * audience it kept (none kept holds no one); an unreached run's file is a workspace agent's (R4). True when such a
  * producer's audience leaves out one of the readers: `readers` a list of people, null for a reader that keeps no
  * audience (no run, a workspace agent's: every held file), or `{ user }` one person as SQL (a column), or
- * `{ among }` a subquery of `user_id` (everyone who reads a place).
+ * `{ among }` a subquery of `user_id` (everyone who reads a place). An empty list (a run that keeps nobody) is held from
+ * every held file too (twenty-third round): `'{}' <@` anything would admit them all.
  */
 export const fileHeldFromSql = (
   artifactId: SQL,
@@ -584,7 +587,7 @@ export const fileHeldFromSql = (
   selfRunId: string | null = null,
 ) => {
   const outside =
-    readers === null
+    readers === null || (Array.isArray(readers) && readers.length === 0)
       ? sql``
       : "user" in readers
         ? sql`and not (${readers.user} = any(coalesce(fh_r.personal_audience, '{}'::text[])))`

@@ -208,6 +208,7 @@ export async function reactionRowsOf(db: Executor, orgId: string, messageIds: re
       reaction: r.reaction,
       userId: r.userId,
       agentId: r.agentId,
+      runId: r.runId,
       // The readers checked as it was written (twentieth round); a row from before falls back on its run's audience.
       audience: sql<
         string[] | null
