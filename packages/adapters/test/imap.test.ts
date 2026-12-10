@@ -196,7 +196,7 @@ class FakeImap implements ImapSession {
     return this.open_();
   }
 
-  private message(uid: number): FakeMessage | undefined {
+  message(uid: number): FakeMessage | undefined {
     return this.open_().messages.find((m) => m.uid === uid);
   }
 
@@ -1089,12 +1089,17 @@ describe("an attachment's download (thirty-first round)", () => {
   ) => ({
     fetchOne: async (
       _range: string,
-      query: { bodyStructure?: boolean; bodyParts?: { key: string; maxLength: number }[] },
+      query: { bodyStructure?: boolean; bodyParts?: { key: string; start?: number; maxLength: number }[] },
     ) => {
       if (query.bodyStructure)
         return { uid: 1, bodyStructure: { type: "multipart/mixed", childNodes: [{ part: "2", size, ...node }] } };
       const asked = query.bodyParts?.[0];
-      return { uid: 1, bodyParts: new Map([["2", raw.subarray(0, asked?.maxLength ?? raw.length)]]) };
+      const start = asked?.start ?? 0;
+      return {
+        uid: 1,
+        bodyParts: new Map([["2", raw.subarray(start, start + (asked?.maxLength ?? raw.length))]]),
+        partialOrigins: new Map([["2", start]]),
+      };
     },
     download: async (_range: string, _part: string, options: { maxBytes?: number }) => ({
       meta: { contentType: node.type },
@@ -1126,14 +1131,14 @@ describe("an attachment's download (thirty-first round)", () => {
       { type: "text/plain", encoding: "quoted-printable", parameters: { format: "flowed", charset: "utf-8" } },
       10,
     );
-    await expect(downloadCapped(part as never, 1, "2", 100)).rejects.toThrow("Attachment is too large");
+    await expect(downloadCapped(part as never, 1, "2", 100)).rejects.toThrow(/too large|could not be read whole/);
   });
 
   test("a base64 part longer than the limit is refused, by its decoded size and by its encoded one", async () => {
     const small = server(b64(Buffer.alloc(150, 7)), { type: "application/pdf", encoding: "base64" });
     await expect(downloadCapped(small as never, 1, "2", 100)).rejects.toThrow("Attachment is too large");
     const huge = server(b64(Buffer.alloc(5000, 7)), { type: "application/pdf", encoding: "base64" }, 10);
-    await expect(downloadCapped(huge as never, 1, "2", 100)).rejects.toThrow("Attachment is too large");
+    await expect(downloadCapped(huge as never, 1, "2", 100)).rejects.toThrow(/too large|could not be read whole/);
   });
 
   test("one within the limit comes whole, decoded", async () => {
@@ -1158,5 +1163,132 @@ describe("an attachment's download (thirty-first round)", () => {
     );
     expect(Buffer.from(note?.data ?? []).toString("utf8")).toBe("café com açúcar");
     expect(note?.contentType).toBe("text/plain; charset=utf-8");
+  });
+});
+
+describe("an attachment's download (thirty-third round)", () => {
+  type Part = { bytes: Buffer; origin?: number; short?: number };
+  /** An imapflow client over `structure` and each section's encoded bytes, as an IMAP server answers them. */
+  const serverOf = (structure: MessageStructureObject, parts: Record<string, Part | Buffer>) => ({
+    fetchOne: async (
+      _range: string,
+      query: { bodyStructure?: boolean; bodyParts?: { key: string; start?: number; maxLength?: number }[] },
+    ) => {
+      if (query.bodyStructure) return { uid: 1, bodyStructure: structure };
+      const asked = query.bodyParts?.[0];
+      if (!asked) return false;
+      const given = parts[asked.key];
+      if (!given) return { uid: 1, bodyParts: new Map() };
+      const p: Part = Buffer.isBuffer(given) ? { bytes: given } : given;
+      const start = asked.start ?? 0;
+      let out = p.bytes.subarray(start, start + (asked.maxLength ?? p.bytes.length));
+      if (p.short) out = out.subarray(0, out.length - p.short);
+      return {
+        uid: 1,
+        bodyParts: new Map([[asked.key, out]]),
+        partialOrigins: new Map([[asked.key, p.origin ?? start]]),
+      };
+    },
+  });
+
+  const INNER = Buffer.from(
+    crlf(`From: ana@acme.com
+Subject: Contrato
+Content-Type: multipart/mixed; boundary="b"
+
+--b
+Content-Type: text/plain
+
+O contrato-4210.
+--b--
+`),
+    "latin1",
+  );
+  /** A message carrying another (`message/rfc822`, 7bit) as part 2; `inner` is how the server shows what is inside. */
+  const wrapping = (inner: MessageStructureObject[]): MessageStructureObject => ({
+    type: "multipart/mixed",
+    childNodes: [
+      { part: "1", type: "text/plain", encoding: "7bit", size: 4 },
+      {
+        part: "2",
+        type: "message/rfc822",
+        encoding: "7bit",
+        size: INNER.length,
+        disposition: "attachment",
+        dispositionParameters: { filename: "contrato.eml" },
+        childNodes: inner,
+      },
+    ],
+  });
+  const MULTIPART_INNER = wrapping([
+    {
+      type: "multipart/mixed",
+      childNodes: [{ part: "2.1", type: "text/plain", encoding: "7bit", size: 18 }],
+    },
+  ]);
+  // A single-part message inside: some servers number its body as the wrapper itself.
+  const SINGLE_INNER = wrapping([{ part: "2", type: "text/plain", encoding: "base64", size: 24 }]);
+
+  for (const [name, structure] of [
+    ["with parts inside", MULTIPART_INNER],
+    ["with one part inside", SINGLE_INNER],
+  ] as const) {
+    test(`a forwarded message ${name} is the whole message, as it was carried`, async () => {
+      const got = await downloadCapped(serverOf(structure, { "2": INNER }) as never, 1, "2", 10_000);
+      expect(Buffer.from(got?.data ?? []).equals(INNER)).toBe(true);
+      expect(got?.contentType).toBe("message/rfc822");
+    });
+
+    test(`a forwarded message ${name} is saved and forwarded whole by the connector`, async () => {
+      const { imap, smtp, options } = mailbox();
+      imap.add("INBOX", MULTIPART, { structure, parts: { "1": Buffer.from("oi\r\n"), "2": INNER } });
+      // The real part reader over what the server holds, in place of the fake's decoded bytes.
+      Object.assign(imap, {
+        download: (uid: number, part: string, maxBytes: number) => {
+          const m = imap.message(uid);
+          return m
+            ? downloadCapped(serverOf(m.structure, m.parts) as never, uid, part, maxBytes)
+            : Promise.resolve(null);
+        },
+      });
+      const provider = await createImapMailConnector(options).open(account());
+      const saved = await provider.attachment("INBOX:7:1", "2");
+      expect(Buffer.from(saved.data).equals(INNER)).toBe(true);
+      await provider.send({ to: ["carla@x.com"], cc: [], bcc: [], subject: "", text: "Segue", forwardOf: "INBOX:7:1" });
+      const parsed = await simpleParser(Buffer.from(smtp.sent[0]?.raw ?? ""));
+      expect(parsed.text).toContain("Segue");
+      expect(JSON.stringify(parsed)).toContain("contrato-4210");
+    });
+  }
+
+  const PDF: MessageStructureObject = {
+    type: "multipart/mixed",
+    childNodes: [{ part: "2", type: "application/pdf", encoding: "7bit", size: 10 }],
+  };
+
+  test("an answer shorter than the part's size is not taken as whole", async () => {
+    const short = serverOf(PDF, { "2": { bytes: Buffer.from("0123456789"), short: 3 } });
+    await expect(downloadCapped(short as never, 1, "2", 100)).rejects.toThrow("could not be read whole");
+  });
+
+  test("an answer from another offset is not taken as whole", async () => {
+    const moved = serverOf(PDF, { "2": { bytes: Buffer.from("0123456789"), origin: 4 } });
+    await expect(downloadCapped(moved as never, 1, "2", 100)).rejects.toThrow("could not be read whole");
+  });
+
+  test("base64 wrapped at 32 characters, within the limit decoded, comes whole", async () => {
+    const bytes = Buffer.alloc(300_000, 9);
+    const raw = Buffer.from((bytes.toString("base64").match(/.{1,32}/g) ?? []).join("\r\n"), "latin1");
+    const structure: MessageStructureObject = {
+      type: "multipart/mixed",
+      childNodes: [{ part: "2", type: "application/octet-stream", encoding: "base64", size: raw.length }],
+    };
+    const got = await downloadCapped(serverOf(structure, { "2": raw }) as never, 1, "2", 300_000);
+    expect(got?.data.byteLength).toBe(300_000);
+  });
+
+  test("base64 with padding mid-stream decodes every group, or is refused", () => {
+    expect(decodeTransfer(Buffer.from("QQ==\r\nQUJD"), "base64").toString()).toBe("AABC");
+    expect(() => decodeTransfer(Buffer.from("QQ=QUJD"), "base64")).toThrow("could not be read whole");
   });
 });

@@ -55,6 +55,7 @@ import {
 import { can, getMembership } from "../organizations";
 import { enqueue } from "../outbox";
 import { computerUseRefusal, lockComputer, ownerPrivateComputer } from "../personal-agents/computer";
+import { heldCardOutgrown, setHeldCardMeta } from "../personal-agents/held-text";
 import { heldReached } from "../personal-agents/reach";
 import { BOUNDED_TOOL_REFUSAL } from "../personal-agents/tool-policy";
 import { isRightHand, isRightHandId } from "../right-hand";
@@ -797,10 +798,19 @@ const cardView = async (db: Executor, row: BrowserHandoffRow): Promise<BrowserHa
   note: row.status === "failed" ? row.note : null,
 });
 
-/** Writes the handoff's state into its chat card (`meta.browserHandoff`); takeovers have no card of their own. */
+/**
+ * Writes the handoff's state into its chat card (`meta.browserHandoff`); takeovers have no card of their own. A held
+ * card (a reached personal run's) whose conversation now has someone outside the readers it was checked for keeps its
+ * state for those readers alone (thirty-third round): in its held words, never on the row, whose rewrite the gate would
+ * refuse, failing the transition with it.
+ */
 async function syncCard(db: Executor, row: BrowserHandoffRow) {
   if (row.kind !== "ask") return;
   const view = await cardView(db, row);
+  if (await heldCardOutgrown(db, row.orgId, row.id)) {
+    await setHeldCardMeta(db, row.orgId, row.id, "browserHandoff", view);
+    return;
+  }
   await db
     .update(messages)
     .set({ meta: sql`jsonb_set(${messages.meta}, '{browserHandoff}', ${JSON.stringify(view)}::jsonb)` })
@@ -933,7 +943,10 @@ async function afterChange(deps: HandoffDeps, row: BrowserHandoffRow, movedFrom?
       seatUserId: row.seatUserId,
     })
     .catch(() => {});
-  const places = [await handoffPlace(deps.db, row)];
+  // A held card outgrown by its conversation (`syncCard`): its state is its stored readers' alone, so the conversation
+  // isn't told it live; they read it with the card (thirty-third round).
+  const outgrown = row.kind === "ask" && (await heldCardOutgrown(deps.db, row.orgId, row.id));
+  const places = outgrown ? [] : [await handoffPlace(deps.db, row)];
   if (movedFrom && movedFrom !== row.runId) places.push(await runPlace(deps.db, row.orgId, movedFrom));
   const seen = new Set<string>();
   for (const where of places) {
@@ -1740,15 +1753,29 @@ export async function setControlDeadline(db: Executor, handoffId: string, userId
  * that failed earlier): resuming is idempotent, so nothing is lost.
  */
 export async function expireBrowserHandoffs(deps: HandoffDeps, now = new Date()) {
-  const expired = await deps.db.transaction(async (tx) => {
-    const rows = await tx
-      .update(browserHandoffs)
-      .set({ status: "expired", resolvedAt: now })
-      .where(and(inArray(browserHandoffs.status, OPEN), lt(browserHandoffs.expiresAt, now)))
-      .returning();
-    for (const row of rows) await syncCard(tx, row);
-    return rows;
-  });
+  // Each one in its own transaction (thirty-third round): one that can't end now (its card refused) leaves the others
+  // ended, and is tried again next time.
+  const due = await deps.db
+    .select({ id: browserHandoffs.id })
+    .from(browserHandoffs)
+    .where(and(inArray(browserHandoffs.status, OPEN), lt(browserHandoffs.expiresAt, now)));
+  const expired: BrowserHandoffRow[] = [];
+  for (const { id } of due) {
+    const row = await deps.db
+      .transaction(async (tx) => {
+        const [ended] = await tx
+          .update(browserHandoffs)
+          .set({ status: "expired", resolvedAt: now })
+          .where(
+            and(eq(browserHandoffs.id, id), inArray(browserHandoffs.status, OPEN), lt(browserHandoffs.expiresAt, now)),
+          )
+          .returning();
+        if (ended) await syncCard(tx, ended);
+        return ended ?? null;
+      })
+      .catch(() => null);
+    if (row) expired.push(row);
+  }
   for (const row of expired) await settle(deps, row);
   const stranded = await deps.db
     .select({ handoff: browserHandoffs })

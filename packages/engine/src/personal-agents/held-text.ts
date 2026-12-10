@@ -111,3 +111,37 @@ export async function ownCardMeta(db: Executor, orgId: string, messageId: string
   const held = await load(db, orgId, [messageId]);
   return held.get(messageId)?.meta?.[key];
 }
+
+/**
+ * A held card's state, kept for the readers it was checked for alone (thirty-third round): set under `key` in its held
+ * meta, for a card whose conversation now has readers outside its stored audience, where rewriting the row would be
+ * refused (`personal_audience_gate`). Only those readers' views fill it (`heldWordsForPeople`); the row keeps what it
+ * had. False: no held words for it.
+ */
+export async function setHeldCardMeta(db: Executor, orgId: string, messageId: string, key: string, value: unknown) {
+  const rows = rowsOf<{ message_id: string }>(
+    await db.execute(sql`update message_held_text
+      set meta = jsonb_set(coalesce(meta, '{}'::jsonb), ${`{${key}}`}::text[], ${JSON.stringify(value)}::jsonb),
+        updated_at = now()
+      where org_id = ${orgId}::uuid and message_id = ${messageId}::uuid
+      returning message_id`),
+  );
+  return rows.length > 0;
+}
+
+/**
+ * Whether a held message's conversation now has a reader outside the audience it was checked for (someone joined):
+ * then its row can't be rewritten (`personal_audience_gate`, which reads readers the same way), and what changes on it
+ * is for those it was checked for alone. An agents' DM has no person reading it. Not held: false.
+ */
+export async function heldCardOutgrown(db: Executor, orgId: string, messageId: string) {
+  const [row] = rowsOf<{ wider: boolean | string }>(
+    await db.execute(sql`select exists (
+        select 1 from messages m join channels c on c.id = m.channel_id and c.org_id = m.org_id
+        where m.org_id = ${orgId}::uuid and m.id = ${messageId}::uuid and m.audience is not null
+          and not (c.kind = 'dm' and c.dm_key is not null and position('u:' in c.dm_key) = 0)
+          and exists (select 1 from personal_channel_readers(m.org_id, m.channel_id) r where not (r = any(m.audience)))
+      ) as wider`),
+  );
+  return row?.wider === true || row?.wider === "t";
+}
