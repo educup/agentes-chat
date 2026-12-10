@@ -29,9 +29,11 @@ import {
 } from "../src";
 import { listAudit } from "../src/agent-audit";
 import { createProposedAgent, getAgentProposal } from "../src/agent-proposals";
+import { isKnownModelName } from "../src/brain-settings";
 import { clearCaches } from "../src/cache";
 import { confirmCalendarProposal, findFreeTime, proposeCalendarEvent } from "../src/calendar";
 import { createCalendarToolSource } from "../src/calendar-tools";
+import { exposedToolName } from "../src/connectors/mcp";
 import { buildRunContext } from "../src/context";
 import { consolidateByMeaning } from "../src/context/consolidate";
 import { learnFromRefusal } from "../src/context/feedback";
@@ -72,12 +74,14 @@ import { absorb } from "../src/personal-agents/provenance";
 import { chatEventsAsRun, connectorNotesAsRun, routineEventAsRun } from "../src/personal-agents/routine-events";
 import { BOUNDED_TOOL_REFUSAL } from "../src/personal-agents/tool-policy";
 import { routineRunCalls } from "../src/routine-hooks";
+import { createRoutine } from "../src/routines";
 import { addRunStep } from "../src/runs";
 import { searchVisible } from "../src/search";
 import { createSetupToolSource } from "../src/setup-tools";
 import { createSkillToolSource } from "../src/skill-tools";
 import { enabledSkills } from "../src/skills";
 import { addMember, type Fixture, setup } from "./fixtures";
+import { routineDeps } from "./routine-fixtures";
 
 /*
  * ADR 0283 §13, fourteenth round: memory, instructions, rules and the notebook for a run held to an audience. What a held
@@ -4365,5 +4369,120 @@ describe("thirty-fifth round: the routine's event block holds the messages, not 
     );
     expect(gated).toContain("m388");
     expect(gated).not.toContain('"match"');
+  });
+});
+
+/** A pending settings proposal of Dot's from its owner's DM, sent on, with these lines and reason. */
+const dotsSettings = async (
+  w: Awaited<ReturnType<typeof world>>,
+  settings: unknown[],
+  rationale = ASKED_IN_CONVERSATION,
+) => {
+  const ctx = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "mude");
+  const [p] = await f.db
+    .insert(schema.contextProposals)
+    .values({
+      orgId: f.org.id,
+      target: "agent_settings",
+      agentId: f.agent.id,
+      proposedByAgentId: w.dot.id,
+      sourceRunId: ctx.runId,
+      requestedByUserId: w.bruno.id,
+      askedAt: new Date(),
+      baseHash: "x",
+      proposedText: "",
+      diff: "",
+      settings: settings as never,
+      rationale,
+    })
+    .returning();
+  if (!p) throw new Error("no proposal");
+  return p;
+};
+const listedIds = async () => (await listProposals(f.db, f.owner.id, f.org.id)).map((r) => r.id);
+
+describe("thirty-seventh round: only an exact catalog id is a known model (H4, introduced)", () => {
+  test("a dated build of a known model is words; the catalog id itself is not", async () => {
+    f = await setup();
+    const w = await world();
+    expect(isKnownModelName("claude-opus-5-5-20261210")).toBe(false);
+    expect(isKnownModelName("claude-opus-5-5")).toBe(true);
+    const dated = await dotsSettings(w, [{ field: "model", from: null, to: "claude-opus-5-5-20261210" }]);
+    const plain = await dotsSettings(w, [{ field: "model", from: null, to: "claude-opus-5-5" }]);
+    const ids = await listedIds();
+    expect(ids).not.toContain(dated.id);
+    expect(ids).toContain(plain.id);
+  });
+});
+
+describe("thirty-seventh round: a free-text reason is rechecked with the proposal (M8, introduced)", () => {
+  test("a budget proposal whose reason came from the owner's DM is withheld; the server's own reason stands", async () => {
+    f = await setup();
+    const w = await world();
+    const said = await dotsSettings(w, [{ field: "budget", from: null, to: 1000 }], "Por causa do segredo-390.");
+    const plain = await dotsSettings(w, [{ field: "budget", from: null, to: 2000 }]);
+    const ids = await listedIds();
+    expect(ids).not.toContain(said.id);
+    expect(ids).toContain(plain.id);
+  });
+});
+
+describe("thirty-seventh round: a native event by the agent's effective access (M6, introduced)", () => {
+  test("the connection's default grant delivers a team bot's message; a denial of its reading tool doesn't", async () => {
+    f = await setup();
+    const w = await world();
+    const bot = await connection(null);
+    await f.db
+      .insert(schema.agentScopes)
+      .values({ orgId: f.org.id, agentId: f.agent.id, connectionId: bot.id, scope: "connector:*" });
+    clearCaches();
+    const run = await runOf(f.agent.id, w.bruno.id, f.general.id);
+    const event = {
+      type: "telegram.message",
+      summary: "Alguém escreveu: o público-391",
+      text: "o público-391",
+      source: { kind: "connection", id: bot.id, audience: "workspace" },
+    };
+    const gate = async () =>
+      JSON.stringify(
+        await routineEventAsRun(
+          f.db,
+          await runRow(run.runId),
+          { scope: "workspace" },
+          { id: null, agentId: f.agent.id, creatorUserId: w.bruno.id },
+          event,
+        ),
+      );
+    expect(await gate()).toContain("público-391");
+    await f.db.insert(schema.agentScopes).values({
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      connectionId: bot.id,
+      scope: `deny:${exposedToolName((bot.toolPrefix ?? "telegram").replace(/-/g, "_"), "read_messages")}`,
+    });
+    clearCaches();
+    expect(await gate()).not.toContain("público-391");
+  });
+});
+
+describe("thirty-seventh round: no email routine without its watch (M7, introduced)", () => {
+  test("a folder the policy leaves out is refused before the routine is written", async () => {
+    f = await setup();
+    const w = await world("admin");
+    const box = await mailbox(w.bruno.id, f.agent.id);
+    // Connected, so only the folder can refuse it.
+    await f.db.update(schema.mailAccounts).set({ status: "active" }).where(eq(schema.mailAccounts.id, box.id));
+    await onlyFolders(f.agent.id, box.id, ["INBOX"]);
+    clearCaches();
+    await expect(
+      createRoutine(routineDeps(f), w.bruno.id, f.org.id, {
+        name: "Pedidos",
+        agentId: f.agent.id,
+        prompt: "Responda.",
+        target: { type: "channel", channelId: f.general.id },
+        trigger: { type: "email", accountId: box.id, folder: "Finance" },
+      }),
+    ).rejects.toThrow();
+    expect(await f.db.select().from(schema.routines)).toEqual([]);
   });
 });
