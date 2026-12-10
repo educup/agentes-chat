@@ -53,6 +53,7 @@ import { runReadOutsideById } from "./outside";
 import { admitHeld, heldMessageSql, runMessage, WITHHELD_TEXT } from "./personal-agents/admit";
 import { ownersAgentByHandle } from "./personal-agents/consult";
 import { audienceFirst } from "./personal-agents/gate";
+import { heldFailure } from "./personal-agents/held-steps";
 import { isPersonalAgentId, storedAudience } from "./personal-agents/reach";
 import { actingRoutineOfCall, personBehindCall, routineCreatorOf } from "./requester";
 import { isRoutineRoomKey } from "./routine-brief";
@@ -838,12 +839,34 @@ const relayed = async <T extends AgentConsultationRow>(
   asker: AgentRun | undefined,
   options: { wake?: boolean; joinRun?: boolean } = {},
 ): Promise<{ row: T; audience: string[] | null }> => {
-  if (row.status !== "answered" || !row.answer || !asker) return { row, audience: null };
+  // Every outcome by its producer's provenance (thirteenth round): a held or personal run's failure relays its typed
+  // code alone, never a provider's or a command line's words. The notice quotes the asker's question: held to the
+  // asker's audience too when the asker is held.
+  const { storedAudience } = await import("./personal-agents/reach");
+  const askerKept = asker ? await storedAudience(tx, asker.orgId, asker.id) : null;
+  const withAsker = (audience: string[] | null) =>
+    !askerKept ? audience : !audience ? askerKept : audience.filter((id) => askerKept.includes(id));
+  if (row.status !== "answered" || !row.answer || !asker) {
+    const failure = row.answer && (await relayNeedsLock(tx, row)) ? heldOutcome(row) : row;
+    return { row: failure, audience: withAsker(null) };
+  }
   const checked = await personalAnswerRelays(tx, row, asker, options);
   if (checked === false)
-    return { row: { ...row, status: "failed" as const, answer: PERSONAL_ANSWER_WITHHELD }, audience: null };
-  return { row, audience: checked };
+    return {
+      row: { ...row, status: "failed" as const, answer: PERSONAL_ANSWER_WITHHELD },
+      audience: withAsker(null),
+    };
+  return { row, audience: withAsker(checked) };
 };
+
+/**
+ * What a held or personal producer's outcome says past its audience (ADR 0283 §13): an answer is withheld, a failure
+ * keeps its typed code alone.
+ */
+function heldOutcome<T extends Pick<AgentConsultationRow, "status" | "answer">>(row: T): T {
+  if (row.status === "answered") return { ...row, status: "failed" as const, answer: PERSONAL_ANSWER_WITHHELD };
+  return { ...row, answer: heldFailure(row.answer) };
+}
 
 /** A personal agent's run on a question or note whose row now exists (ADR 0283 §13): started, and the row tied to it. */
 async function startForRow(
@@ -1633,13 +1656,7 @@ async function goOnBetween(deps: Deps, asker: AgentRun) {
   // What came back from a personal agent (or carried its words) goes on only where it may reach, and never to the
   // judge (ADR 0283 §13).
   const shown = await Promise.all(
-    back.map(async (row) =>
-      (await relayNeedsLock(deps.db, row))
-        ? row.status === "answered"
-          ? { ...row, status: "failed" as const, answer: PERSONAL_ANSWER_WITHHELD }
-          : row
-        : row,
-    ),
+    back.map(async (row) => ((await relayNeedsLock(deps.db, row)) ? heldOutcome(row) : row)),
   );
   const handed = await Promise.all(
     shown.map(async (row) => {
@@ -2586,10 +2603,10 @@ export async function consultationsIn(
   return rows.map((r) => {
     const kept = (!!r.targetRunId && hidden.has(r.targetRunId)) || !reads.answer(r);
     const view = consultationView(r, waitOf, kept, (r.targetRunId && errorOf.get(r.targetRunId)) || null);
-    return {
-      ...reads.project(r, view),
+    return reads.project(r, {
+      ...view,
       progress: r.status === "open" && r.targetRunId && !kept ? (progressOf.get(r.targetRunId) ?? null) : null,
-    };
+    });
   });
 }
 
@@ -2601,10 +2618,22 @@ export async function consultationsIn(
 async function consultationReader(
   db: Executor,
   orgId: string,
-  rows: readonly { runId: string; targetRunId: string | null; answer: string | null }[],
+  rows: readonly { runId: string; targetRunId: string | null; answer: string | null; consultedAgentId: string }[],
   viewerId: string,
 ) {
   const ids = [...new Set(rows.flatMap((r) => [r.runId, ...(r.targetRunId ? [r.targetRunId] : [])]))];
+  // A personal agent's run is its owner's to see (phase 1's boundary): its id, its wait and its times too.
+  const consulted = [...new Set(rows.map((r) => r.consultedAgentId))];
+  const owners = new Map(
+    (consulted.length
+      ? await db
+          .select({ id: agents.id, owner: agents.ownerUserId })
+          .from(agents)
+          .where(and(eq(agents.orgId, orgId), inArray(agents.id, consulted), eq(agents.scope, "personal")))
+      : []
+    ).map((a) => [a.id, a.owner] as const),
+  );
+  const othersRun = (agentId: string) => owners.has(agentId) && owners.get(agentId) !== viewerId;
   const found = ids.length
     ? await db
         .select({ id: agentRuns.id, audience: agentRuns.personalAudience })
@@ -2621,10 +2650,13 @@ async function consultationReader(
   return {
     answer,
     project: <T extends { question: string; answer: string | null }>(
-      r: { runId: string; targetRunId: string | null; answer: string | null },
+      r: { runId: string; targetRunId: string | null; answer: string | null; consultedAgentId: string },
       view: T,
     ): T => ({
       ...view,
+      ...(othersRun(r.consultedAgentId)
+        ? { consultedRunId: null, waiting: null, waitingSince: null, progress: null, answeredAt: null }
+        : {}),
       ...(readsRun(r.runId) ? {} : { question: WITHHELD_TEXT }),
       ...(answer(r) ? {} : { answer: null }),
       // A failure's code only, never its words, outside the answering run's audience.

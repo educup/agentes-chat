@@ -458,3 +458,45 @@ Decided where words are kept or served, default deny, rather than at each caller
 - **Audit.** A row's details are kept whole only for an existing run of the workspace known not held; one whose run can't be found keeps only ids, codes and flags.
 - **Tools.** `phone_screenshot` and `comment_issue` are refused while held (a comment is the issue's activity, read by everyone who sees the issue).
 - **Live events.** A workspace agent's event needs no look at its run; a held run's redacted frame is built once per event.
+
+### Phase 2 review fixes, thirteenth round
+
+- **Failures relay by their producer.** Every consultation outcome a held or personal run produced reaches its asker with a withheld answer or a typed failure code (`heldOutcome`), in notices, reports and a hand-off's continuation; a notice quoting a held asker's question is held to the asker's audience too.
+- **`list_artifacts`** admits each file by its producing runs before it lists it (`admitFiles`).
+- **Wiki and computer files** are refused to held runs (`create_wiki_page`, `update_wiki_page`, `link_to_wiki`; `write_file`, `upload_file`, `import_file`, `export_file`), the wiki tools' own check included.
+- **Memory.** A held run keeps memory only for its own agent, never a person's, a channel's or the team's rule, whoever it acts for; the item names the run among its sources.
+- **Fixed in the database.** An agent that has run keeps its scope (`agents_scope_fixed`) and a run keeps its agent (`agent_runs_agent_fixed`): what absorbing reads can't change under it, so it needs no lock on the agent's row.
+- **A personal agent's run in a consultation** shows its id, its wait and its times to its owner alone.
+- **Live failures** of a held run reach anyone outside its audience, its owner included, as a typed code (`run.finished`, `message.handled`), the agent's scope read once with the owners.
+
+**Sweep 1: every tool a held run may still call that writes, and why its readers are inside the run's audience.** Everything else is refused (`refuse-when-bounded`, the default).
+
+| Tools | What they write | Who reads it, and why that is inside the audience |
+| --- | --- | --- |
+| `post_message`, `send_dm`, `say_now`, `send_gif`, `send_sticker`, `show_block`, `show_image`, `start_poll`, `ask_user`, `ask_choices`, `ask_location`, `hand_off` | A message (or its card) | The destination's readers, checked against the audience by `gateMessage` and again by the `personal_audience_gate` trigger on every write, under the audience lock; the words move out of band (`message_held_text`). |
+| `ask_agent`, `tell_agent` | A message in an agents' DM | No person; the message keeps the bound itself. A workspace agent is refused as a target; a personal agent's run that takes it is held. |
+| `create_artifact`, `update_artifact`, `generate_image`, `create_canvas`, `create_presentation`, `create_spreadsheet`, `edit_canvas`, `edit_document`, `edit_presentation`, `edit_spreadsheet` | A Drive file version or a live document's change, by the run | The file's readers, checked by the gate trigger on `artifact_versions` and `live_doc_updates`; every agent reads it only through `admitFile`. |
+| `remember`, `update_memory`, `save_how_to` | Memory | Only the run's own agent's memory (never a person's, a channel's or the team's), the item naming the run among its sources, so shared prompts (`heldItemSql`) and retrieval (`admitHeldItems`) treat it as held. |
+| `forget` | Removes memory | No words written. |
+| `propose_instruction_change` | A card to the owner, and on approval the owner's own agent's instructions | The card is a gated message; the instructions are read by the owner and their agent. |
+| `notebook_write` | The personal agent's notebook | Its owner and its own runs. |
+| `set_status` | The agent's line | Its owner and the person behind the run (`heldReaders`); everyone else reads no words of a held run's line. |
+| `request_approval` (approval-requests' only) | An approval card | Its owner alone (`heldReaders`; `personalApprovalVisibleSql`). A mission's `request_approval` is refused. |
+| `react` | One validated emoji on a message of its own conversation | That conversation's readers, its audience (a reader added ends the run). |
+| `withdraw_request`, `release_waiting_agent`, `cancel_follow_up`, `cancel_reminder`, `wait_for_device` (no note), `pass`, `load_skill` | State only | No words of the run: the two with a reason write none from a held run. |
+| `run_approved_action` | Runs a stored action | Judged as that action, again right before it is claimed. |
+| `web_search`, `image_search`, `web_fetch`, `browser_back`, `browser_scroll`, `browser_wait`, `browser_tabs` (list), `phone_logs` | Requests out, a view moved | The accepted web boundary (ninth round); the browser and phone carry no typed words (`phone_logs` the tool's own label). |
+
+Refused in this round: `create_wiki_page`, `update_wiki_page`, `link_to_wiki` (the wiki keeps no audience) and `write_file`, `upload_file`, `import_file`, `export_file` (a computer's workspace keeps none).
+
+**Sweep 2: every model-facing reader a workspace run reaches, and its door.**
+
+| What | Readers | Door |
+| --- | --- | --- |
+| Messages | Trigger and inbox, history, `read_conversation`, `get_summary`, `expand`, `search_context`, agents' DM reads, run steps | `readAsRun`, `admitHeldMessages`, `heldMessageSql`: withheld from a workspace run, delivered or not. |
+| Files | `read_artifact`, `read_document`, `read_spreadsheet`, `read_presentation`, `read_canvas`, live file reads, `search_context` file hits, `list_artifacts` | `admitFile` per file; `admitFiles` for the listing (a held file not admitted doesn't show, nor does a match on its title). |
+| Memory | Retrieval, recall, shared prompt parts | `admitHeldItems`; `heldItemSql` for shared prompts. |
+| Wiki | `search_wiki`, `read_wiki_page` | No held run writes the wiki; a personal agent's earlier pages keep `wikiPageRunVisibleSql`. |
+| Consultations | `handOffsFrom`, `handedFor`, `heldHere`, `offer_approvals`, consultation notices and reports, hand-back aggregation, `goOnBetween` | `admitHeld` by the asking and the producing run; held outcomes relay a withheld answer or a typed code (`heldOutcome`). |
+| Other work | Work briefs, status lines, routines, approvals, audit | Held works excluded; held lines masked; a personal agent's routines its owner's alone; approvals by producer; audit redacted at write. |
+

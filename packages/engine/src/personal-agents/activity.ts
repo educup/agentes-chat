@@ -156,6 +156,9 @@ export async function privateCardAudience(db: Database, orgId: string, agentId: 
  * What a live event of a run's work says in the run's own words (a tool's detail, a command, a code line, what it
  * said on the way, a step's text): for a run held to an audience (ADR 0283 §13), only that audience's people get them.
  */
+/** The personal agents' owners each event's projection read: reused, never read twice. */
+const ownersOfEvent = new WeakMap<object, Map<string, string | null>>();
+
 const RUN_WORDS = [
   "detail",
   "command",
@@ -169,6 +172,7 @@ const RUN_WORDS = [
   "input",
   // A failure's words (a provider's or a command line's): outside the audience, its typed code alone.
   "error",
+  "errorParams",
   "message",
   "reason",
 ];
@@ -178,10 +182,23 @@ export async function channelActivityForViewers(db: Database, orgId: string, eve
   const project = await projectActivity(db, orgId, event);
   const frame = recordOf(event);
   const runId = frame.runId;
-  if (event.type.startsWith("message.") || typeof runId !== "string" || !/^[0-9a-f-]{36}$/i.test(runId)) return project;
-  // Only a personal agent's run is held (twelfth round): a workspace agent's event needs no look at its run.
-  if (typeof frame.agentId === "string" && (await getAgentCached(db, orgId, frame.agentId))?.scope !== "personal")
+  // A message's words are its own audience's (`message.created`); a handled message's outcome is its run's.
+  if (
+    (event.type.startsWith("message.") && event.type !== "message.handled") ||
+    typeof runId !== "string" ||
+    !/^[0-9a-f-]{36}$/i.test(runId)
+  )
     return project;
+  // Only a personal agent's run is held (twelfth round): a workspace agent's event needs no look at its run. Whether
+  // its agent is personal comes from the owners its projection read.
+  const owners = ownersOfEvent.get(event);
+  const personal =
+    typeof frame.agentId !== "string"
+      ? true
+      : owners
+        ? owners.has(frame.agentId)
+        : (await getAgentCached(db, orgId, frame.agentId))?.scope === "personal";
+  if (!personal) return project;
   const [run] = await db
     .select({ audience: agentRuns.personalAudience })
     .from(agentRuns)
@@ -280,5 +297,7 @@ async function projectActivity(db: Database, orgId: string, event: ChannelEvent)
     if (message?.authorAgentId && personalInternalCard(message.meta)) direct.push(message.authorAgentId);
   }
   const owners = await personalAgentOwners(db, orgId, direct);
+  // Kept for this event: whether its agent is personal, read once with the owners (`channelActivityForViewers`).
+  ownersOfEvent.set(event, owners);
   return (viewerId: string) => (direct.some((id) => privateAgentFor(owners, id, viewerId)) ? null : event);
 }

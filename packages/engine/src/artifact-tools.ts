@@ -22,6 +22,7 @@ import {
 } from "./artifacts";
 import { folderByPath, folderPath } from "./drive-folders";
 import type { ModelFile } from "./file-reader";
+import { admitFiles } from "./personal-agents/admit";
 import { personBehindCall } from "./requester";
 import { replyThreadOf } from "./runs";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "./tools/types";
@@ -383,7 +384,7 @@ export function createArtifactToolSource(deps: ArtifactDeps): ToolSource {
             ? await folderByPath(deps, actorOf(ctx), ctx.orgId, str(input.folder), { create: false })
             : undefined;
           if (folderId === null) return { content: `No Drive folder "${str(input.folder)}".` };
-          const list = await listArtifacts(deps.db, actorOf(ctx), ctx.orgId, {
+          const listed = await listArtifacts(deps.db, actorOf(ctx), ctx.orgId, {
             q: str(input.query) || undefined,
             kind: (input.kind as ArtifactKind | undefined) ?? undefined,
             author: input.createdByMe === true ? { type: "agent", id: ctx.agentId } : undefined,
@@ -392,6 +393,15 @@ export function createArtifactToolSource(deps: ArtifactDeps): ToolSource {
             folderId,
             limit: typeof input.limit === "number" && input.limit >= 1 ? Math.min(30, Math.floor(input.limit)) : 30,
           });
+          // A file a held run wrote (ADR 0283 §13) is listed, its title with it, only as `admitFiles` lets this run see
+          // it: one it may not doesn't show at all, so a match on its title tells nothing either.
+          const seen = await admitFiles(
+            deps.db,
+            ctx.orgId,
+            ctx.runId || null,
+            listed.map((a) => a.id),
+          );
+          const list = listed.filter((a) => seen.has(a.id));
           if (list.length === 0) {
             return {
               content:

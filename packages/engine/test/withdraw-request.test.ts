@@ -332,10 +332,10 @@ describe("withdraw_request", () => {
         };
       },
     });
+    await makePersonal(f.db, f.agent.id, f.owner.id);
     const ask = await post("@dev deploy it");
     await drainOutbox(f.db, f.handlers);
     const [q] = await f.db.select().from(schema.agentQuestions);
-    await makePersonal(f.db, f.agent.id, f.owner.id);
     const [held] = await f.db
       .insert(schema.agentRuns)
       .values({

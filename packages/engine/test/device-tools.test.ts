@@ -400,8 +400,8 @@ describe("phone tools", () => {
     w.answer((req) =>
       req.op === "phone.logs" ? ({ text: "I/app: started" } satisfies MachineReplies["phone.logs"]) : {},
     );
-    const ctx = await runCtx();
     await makePersonal(f.db, f.agent.id, f.owner.id);
+    const ctx = await runCtx();
     await f.db
       .update(schema.agentRuns)
       .set({ personalAudience: [f.owner.id] })

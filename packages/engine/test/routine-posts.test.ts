@@ -357,6 +357,8 @@ test("a held routine run's first report and its record keep its audience and non
   });
   const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id });
   dmId = dm.id;
+  // Its agent is its creator's own before it runs (an agent that has run keeps its scope).
+  await makePersonal(f.db, f.agent.id, f.owner.id);
   await runRoutineNow(routineDeps(f), f.owner.id, f.org.id, routine.id);
   await drainOutbox(f.db, f.handlers);
   const readers = await holding;
@@ -382,6 +384,8 @@ test("a held routine run that hands off with wake_me wakes it with a notice held
     },
   });
   const routine = await channelRoutine(f, { prompt: "Vigie os erros do checkout e resolva o que aparecer." });
+  // Its agent is its creator's own before it runs (an agent that has run keeps its scope).
+  await makePersonal(f.db, f.agent.id, f.owner.id);
   await runRoutineNow(routineDeps(f), f.owner.id, f.org.id, routine.id);
   await drainOutbox(f.db, f.handlers);
   const readers = await holding;
@@ -394,6 +398,8 @@ test("a held routine run that hands off with wake_me wakes it with a notice held
 test("a held routine run that fails keeps only its error code in the record, closed normally or reconciled", async () => {
   f = await setup({ handOff: true, reply: () => ({ chunks: ["Nada novo."] }) });
   const routine = await channelRoutine(f, { prompt: "Vigie os erros." });
+  // Its agent is its creator's own before it runs (an agent that has run keeps its scope).
+  await makePersonal(f.db, f.agent.id, f.owner.id);
   await runRoutineNow(routineDeps(f), f.owner.id, f.org.id, routine.id);
   await drainOutbox(f.db, f.handlers);
   const [done] = await f.db.select().from(schema.routineRuns);
@@ -403,7 +409,6 @@ test("a held routine run that fails keeps only its error code in the record, clo
   const source = agentRun;
   const { audienceOfAnchors } = await import("../src/personal-agents/reach");
   const readers = await audienceOfAnchors(f.db, f.org.id, [f.general.id]);
-  await makePersonal(f.db, f.agent.id, f.owner.id);
   const { endRoutineRun, reapRoutineRuns } = await import("../src/routine-ledger");
   let opened = 0;
   /** A routine run still open, on a held agent run that failed with words in its error. */
@@ -474,6 +479,8 @@ test("two held reports the same day: the second adds to the first's held words, 
   dmId = (await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id })).id;
   for (const _ of said) {
     holding = null;
+    // Its agent is its creator's own before it runs (an agent that has run keeps its scope).
+    await makePersonal(f.db, f.agent.id, f.owner.id);
     await runRoutineNow(routineDeps(f), f.owner.id, f.org.id, routine.id);
     await drainOutbox(f.db, f.handlers);
   }
