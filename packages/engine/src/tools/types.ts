@@ -61,6 +61,8 @@ export interface ToolContext {
    * when its command policy would hold it. Never set from a call's input.
    */
   approved?: boolean;
+  /** The approved card's detail, with `approved` (twenty-fifth round): what the person saw, which the call must match. */
+  approvedDetail?: string;
   /**
    * Set by the gateway for our own tools, never a connected server's (`schedule_action`): asks a person now to
    * approve one exact call for a routine's run later, after every check that call meets then (ADR 0015, ahead).
@@ -225,6 +227,11 @@ export interface ToolDefinition {
    */
   ownerApprovesWhenHeld?: string;
   /**
+   * Allowed, with no card, to this person's personal agent's run held to them alone in their DM with it (twenty-fifth
+   * round, `ownerAloneHolds`): what it writes is held to them (a mail attachment saved to the Drive).
+   */
+  ownerAloneAllows?: string;
+  /**
    * A person's own connection's tool: that person, the only run it serves (the gateway refuses it to any other) and
    * the only one who reads its calls in the audit log.
    */
@@ -279,7 +286,13 @@ export interface ToolDefinition {
    */
   ahead?: boolean;
   /** Human summary of a call, for approval cards. */
-  describe?(input: Record<string, unknown>): { title: string; detail?: string };
+  /** `ctx`: the call's own (twenty-fifth round), so a card shows only what its run took in. */
+  describe?(input: Record<string, unknown>, ctx?: ToolContext): { title: string; detail?: string };
+  /**
+   * Its card's detail is the whole of what it does (an email: every recipient and word, twenty-fifth round): kept up
+   * to `FULL_DETAIL_CHARS`, not cut to a card's usual length.
+   */
+  fullDetail?: true;
   /**
    * Our own tools only (`request_approval`, ADR 0126; a person's own mailbox, ADR 0038, or connection): who decides
    * this call's approval instead of the agent's owner and admins; `requestedBy` is the person behind the run. A message

@@ -14,8 +14,10 @@ import { mailboxConnector } from "../connector-usage";
 import { cutText } from "../format";
 import { recordOperatorEvent } from "../operator-events";
 import { APP_RESULT_WITHHELD, admitAppResult } from "../personal-agents/app-result";
+import { quietAgent } from "../personal-agents/computer";
 import { runReachedLocked } from "../personal-agents/files";
 import { ownerAloneHolds } from "../personal-agents/owner-send";
+import { lockAudience } from "../personal-agents/reach";
 import { BOUNDED_TOOL_REFUSAL } from "../personal-agents/tool-policy";
 import { ownerApprovers, personalUseCheck } from "../personal-use";
 import { replyThreadOf } from "../runs";
@@ -33,7 +35,7 @@ import {
   orgMailAccounts,
 } from "./accounts";
 import { agentMailPolicies, type MailPolicy } from "./policies";
-import { type MailPreview, mailDetail, withoutReplyPrefix } from "./preview";
+import { type MailPreview, mailDetail, mailDetailHash, mailHash, withoutReplyPrefix } from "./preview";
 import {
   addressDomain,
   cutBody,
@@ -92,7 +94,6 @@ const SCOPE_OF: Record<Effect, string> = {
   delete: MAIL_SCOPES.delete,
 };
 
-const DETAIL_BODY_CHARS = 1500;
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 const addresses = (v: unknown) => list(v).map(normalizeAddress).filter(Boolean);
@@ -215,17 +216,21 @@ function messageText(m: MailMessage) {
  * wrapped as untrusted.
  */
 export function createMailToolSource(deps: MailToolDeps): ToolSource {
-  /** Originals read by `checkCall`, so `describe` can show a reply's exact recipients. */
+  /**
+   * Originals read by a run's `checkCall`, so `describe` can show a reply's exact recipients: by run (twenty-fifth
+   * round), so a card shows only what its own run took in, never another run's or agent's read.
+   */
   const originals = new Map<string, { at: number; message: MailMessage }>();
   const ORIGINAL_TTL_MS = 10 * 60_000;
   const now = () => deps.now?.() ?? new Date();
 
-  const remember = (accountId: string, m: MailMessage) => {
+  const remember = (runId: string | undefined, accountId: string, m: MailMessage) => {
     const t = Date.now();
     for (const [k, v] of originals) if (t - v.at > ORIGINAL_TTL_MS) originals.delete(k);
-    originals.set(`${accountId}|${m.id}`, { at: t, message: m });
+    originals.set(`${runId ?? ""}|${accountId}|${m.id}`, { at: t, message: m });
   };
-  const recalled = (accountId: string, id: string) => originals.get(`${accountId}|${id}`)?.message ?? null;
+  const recalled = (runId: string | undefined, accountId: string, id: string) =>
+    originals.get(`${runId ?? ""}|${accountId}|${id}`)?.message ?? null;
 
   /**
    * The mailbox, for one call of a run (`at`). What it answers (a message, a search, folders, an attachment, its
@@ -280,7 +285,7 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
     const refused = refuse?.(m) ?? null;
     if (refused) throw new MailRefused(refused);
     if (!(await admitAppResult(at.db, at, account.createdByUserId ?? null))) throw new MailWithheld();
-    remember(account.id, m);
+    remember(at.runId, account.id, m);
     return m;
   }
 
@@ -356,6 +361,11 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
         ...(effect === "read" && verb !== "attachment" ? { recheckExempt: true as const } : {}),
         // A send from the owner's own mailbox: their run held to them alone may send it on their card (`ownerAloneHolds`).
         ...(effect === "send" && owner ? { ownerApprovesWhenHeld: owner } : {}),
+        // Its card shows the whole message it would write (twenty-fifth round): every recipient, every word.
+        ...(effect === "send" || effect === "draft" ? { fullDetail: true as const } : {}),
+        // An attachment's save by its owner's run held to them alone, in their DM (twenty-fifth round): the file it
+        // writes is held to them.
+        ...(verb === "attachment" && owner ? { ownerAloneAllows: owner } : {}),
         ...(owner
           ? { approvers: (_input, ctx, requestedBy) => ownerApprovers(ctx.db, ctx.orgId, owner, requestedBy) }
           : {}),
@@ -445,7 +455,9 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
         checkCall: (input, ctx) => checkMessage(ctx, str(input.message_id)),
         execute: async (input, ctx) => {
           try {
-            const m = recalled(account.id, str(input.message_id)) ?? (await read(ctx, account, str(input.message_id)));
+            const m =
+              recalled(ctx.runId, account.id, str(input.message_id)) ??
+              (await read(ctx, account, str(input.message_id)));
             return { content: wrapUntrusted(messageText(m)), data: { messageId: m.id } };
           } catch (error) {
             return failure(ctx.db, account, error);
@@ -549,7 +561,11 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
     };
 
     /** The exact message a send verb would send; null when the original isn't known yet. */
-    const plan = (verb: "send" | "reply" | "forward", input: Record<string, unknown>): Planned | null => {
+    const plan = (
+      verb: "send" | "reply" | "forward",
+      input: Record<string, unknown>,
+      runId: string | undefined,
+    ): Planned | null => {
       const body = str(input.body);
       if (verb === "send") {
         return {
@@ -562,7 +578,7 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
           body,
         };
       }
-      const original = recalled(account.id, str(input.message_id));
+      const original = recalled(runId, account.id, str(input.message_id));
       if (!original) return null;
       if (verb === "reply") {
         const r = replyRecipients(original, own, input.reply_all === true);
@@ -587,61 +603,75 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
       };
     };
 
-    const detailBody = (body: string) =>
-      body.length > DETAIL_BODY_CHARS ? `${body.slice(0, DETAIL_BODY_CHARS)}\n[…]` : body;
-    /** The message a reply, forward or reply draft answers, when `checkCall` read it. */
-    const originalOf = (id: string): MailPreview["original"] => {
+    /** The hash of the message a send resolves to (`mailHash`): what its card shows and its approved send must match. */
+    const hashOf = (verb: "send" | "reply" | "forward", input: Record<string, unknown>, p: Planned) =>
+      mailHash({
+        from: p.from,
+        to: p.to,
+        cc: p.cc,
+        bcc: p.bcc,
+        subject: p.subject,
+        body: p.body,
+        answers: verb === "send" ? null : `${verb}:${str(input.message_id)}`,
+      });
+
+    /** The message a reply, forward or reply draft answers, when its own run's `checkCall` read it. */
+    const originalOf = (id: string, runId: string | undefined): MailPreview["original"] => {
       if (!id) return null;
-      const m = recalled(account.id, id);
+      const m = recalled(runId, account.id, id);
       return m ? { subject: m.subject, from: m.from?.address ?? null } : null;
     };
 
-    const describeSend = (verb: "send" | "reply" | "forward") => (input: Record<string, unknown>) => {
-      const p = plan(verb, input);
-      if (!p) {
+    const describeSend =
+      (verb: "send" | "reply" | "forward") => (input: Record<string, unknown>, ctx?: ToolContext) => {
+        const p = plan(verb, input, ctx?.runId);
+        if (!p) {
+          return {
+            title: `${verb === "reply" ? "Reply to" : "Forward"} email ${str(input.message_id)} from ${account.address}`,
+            detail: `From: ${askedFrom(input) ?? answerFrom(null)}\n\n${str(input.body)}`,
+          };
+        }
+        const action = verb === "send" ? "Send email to" : verb === "reply" ? "Reply by email to" : "Forward email to";
+        const all = [...p.to, ...p.cc, ...p.bcc];
+        // Every recipient and every word on the card (twenty-fifth round), with the hash the send goes out under.
         return {
-          title: `${verb === "reply" ? "Reply to" : "Forward"} email ${str(input.message_id)} from ${account.address}`,
-          detail: `From: ${askedFrom(input) ?? answerFrom(null)}\n\n${str(input.body).slice(0, DETAIL_BODY_CHARS)}`,
+          title: `${action} ${all.slice(0, 5).join(", ")}${all.length > 5 ? ` and ${all.length - 5} more` : ""}: "${oneLine(p.subject, 120)}"`,
+          detail: mailDetail({
+            hash: hashOf(verb, input, p),
+            from: p.from,
+            to: p.to,
+            cc: p.cc,
+            bcc: p.bcc,
+            subject: p.subject,
+            body: p.body,
+            original: verb === "send" ? null : originalOf(str(input.message_id), ctx?.runId),
+          }),
         };
-      }
-      const action = verb === "send" ? "Send email to" : verb === "reply" ? "Reply by email to" : "Forward email to";
-      return {
-        title: `${action} ${[...p.to, ...p.cc, ...p.bcc].join(", ")}: "${oneLine(p.subject, 120)}"`,
-        detail: mailDetail({
-          from: p.from,
-          to: p.to,
-          cc: p.cc,
-          bcc: p.bcc,
-          subject: p.subject,
-          body: detailBody(p.body),
-          original: verb === "send" ? null : originalOf(str(input.message_id)),
-        }),
       };
-    };
 
     /** A draft's From: asked for, else as an answer to the message it replies to, else new mail's. */
-    const draftFrom = (input: Record<string, unknown>) => {
+    const draftFrom = (input: Record<string, unknown>, runId: string | undefined) => {
       const replyTo = str(input.in_reply_to);
-      return askedFrom(input) ?? (replyTo ? answerFrom(recalled(account.id, replyTo)) : newFrom);
+      return askedFrom(input) ?? (replyTo ? answerFrom(recalled(runId, account.id, replyTo)) : newFrom);
     };
 
     /** A draft as its card shows it: From, To, Subject, the text and the message it answers. */
-    const describeDraft = (input: Record<string, unknown>) => {
+    const describeDraft = (input: Record<string, unknown>, ctx?: ToolContext) => {
       const to = [...addresses(input.to), ...addresses(input.cc), ...addresses(input.bcc)];
       const replyTo = str(input.in_reply_to);
       const original = replyTo
-        ? (originalOf(replyTo) ?? { subject: withoutReplyPrefix(str(input.subject)), from: null })
+        ? (originalOf(replyTo, ctx?.runId) ?? { subject: withoutReplyPrefix(str(input.subject)), from: null })
         : null;
       const verb = replyTo ? "Save a draft reply" : "Save a draft";
       return {
         title: `${verb}${to.length > 0 ? ` to ${to.join(", ")}` : ""} in ${account.address}: "${oneLine(str(input.subject), 120)}"`,
         detail: mailDetail({
-          from: draftFrom(input),
+          from: draftFrom(input, ctx?.runId),
           to: addresses(input.to),
           cc: addresses(input.cc),
           bcc: addresses(input.bcc),
           subject: str(input.subject),
-          body: detailBody(str(input.body)),
+          body: str(input.body),
           original,
         }),
       };
@@ -657,7 +687,7 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
           const read = await checkMessage(ctx, str(input.message_id));
           if (!read.ok) return read;
         }
-        const p = plan(verb, input);
+        const p = plan(verb, input, ctx.runId);
         if (!p) return { ok: false, message: "Could not read the original message." };
         const recipients = [...p.to, ...p.cc, ...p.bcc];
         if (p.to.length === 0) return { ok: false, message: "Give at least one recipient in to." };
@@ -695,10 +725,20 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
     const executeSend =
       (verb: "send" | "reply" | "forward") => async (input: Record<string, unknown>, ctx: ToolContext) => {
         try {
-          if (verb !== "send" && !recalled(account.id, str(input.message_id)))
+          if (verb !== "send" && !recalled(ctx.runId, account.id, str(input.message_id)))
             await read(ctx, account, str(input.message_id));
-          const p = plan(verb, input);
+          const p = plan(verb, input, ctx.runId);
           if (!p) return { content: "Could not read the original message.", isError: true };
+          // An approved send goes out exactly as its card showed it (twenty-fifth round): the message it resolves to now
+          // must have the hash the person approved, every recipient and word; else they are asked again.
+          if (ctx.approved && mailDetailHash(ctx.approvedDetail ?? "") !== hashOf(verb, input, p)) {
+            return {
+              content:
+                "This email changed since it was approved (its recipients, subject or text), so nothing was sent: ask again.",
+              isError: true,
+              local: true,
+            };
+          }
           const mail: OutgoingMail = {
             ...fromField(p.from),
             to: p.to,
@@ -717,11 +757,12 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
           let sent: Awaited<ReturnType<MailProvider["send"]>>;
           try {
             sent = await ctx.db.transaction(async (tx) => {
-              if (
-                (await runReachedLocked(tx, ctx.orgId, ctx.runId)) &&
-                !(ctx.approved && owner && (await ownerAloneHolds(tx, ctx, owner)))
-              )
-                throw new MailHeld();
+              // The conversation's readers read under the audience lock (twenty-fifth round): none is added before the
+              // send goes.
+              if (await runReachedLocked(tx, ctx.orgId, ctx.runId)) {
+                await lockAudience(tx, ctx.orgId);
+                if (!(ctx.approved && owner && (await ownerAloneHolds(tx, ctx, owner)))) throw new MailHeld();
+              }
               return withMailbox({ ...ctx, db: tx }, account, (provider) => provider.send(mail), false, false);
             });
           } catch (error) {
@@ -744,7 +785,9 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
             actor: { type: "agent", id: ctx.agentId },
             action: "mail.sent",
             target: { type: "mail_account", id: account.id },
-            details: { kind: verb, recipients, subject: cutText(p.subject, 200), runId: ctx.runId },
+            details: { kind: verb, recipients, subject: cutText(p.subject, 200) },
+            // Top level (twenty-fifth round): the audit log redacts a personal run's entries by it.
+            runId: ctx.runId,
           });
           await recordOperatorEvent(ctx.db, {
             type: "mail.sent",
@@ -826,7 +869,7 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
               account,
               (p) =>
                 p.createDraft({
-                  ...fromField(draftFrom(input)),
+                  ...fromField(draftFrom(input, ctx.runId)),
                   to: addresses(input.to),
                   cc: addresses(input.cc),
                   bcc: addresses(input.bcc),
@@ -865,8 +908,9 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
           ...(checkCall ? { checkCall } : {}),
           ...(verb === "trash"
             ? {
-                describe: (input: Record<string, unknown>) => {
-                  const m = recalled(account.id, str(input.message_id));
+                // Named only from what this call's own run took in (twenty-fifth round); else by its id alone.
+                describe: (input: Record<string, unknown>, ctx?: ToolContext) => {
+                  const m = ctx?.runId ? recalled(ctx.runId, account.id, str(input.message_id)) : null;
                   return {
                     title: `Delete email${m ? ` "${oneLine(m.subject, 120)}" from ${m.from?.address ?? "?"}` : ` ${str(input.message_id)}`} in ${account.address}`,
                     detail: `Moves the message to the trash of ${account.address}.`,
@@ -931,7 +975,9 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
       () => "Moved to the trash.",
       async (input, ctx) => {
         // Read it first: the approval card says which message goes. Only one the agent's read policy lets through is
-        // taken in and named on the card (twenty-fourth round); any other is named by its id alone.
+        // taken in and named on the card (twenty-fourth round); any other is named by its id alone. A personal agent's
+        // card names it by its id alone, taking nothing in (twenty-fifth round): a preview is no reason to hold its run.
+        if (await quietAgent(ctx.db, ctx.orgId, ctx.agentId)) return { ok: true };
         try {
           await read(ctx, account, str(input.message_id), (m) => messageRefusal(policy, m, now()));
           return { ok: true };

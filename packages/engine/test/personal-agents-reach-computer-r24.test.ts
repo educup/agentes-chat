@@ -146,7 +146,10 @@ describe("twenty-fourth round: only a pure read goes on unjudged after its check
       contentType: "text/plain",
       data: new TextEncoder().encode("oi"),
     });
-    const ctx = await runIn(dm.id);
+    void dm;
+    // Twenty-fifth round: in the owner's DM the save is allowed (held to them); where others read it is refused.
+    await addMember(fx().db, fx().org.id, "member", "carla");
+    const ctx = await runIn(fx().general.id);
     const r = await invoke(ctx, "mail_support_attachment", { message_id: "a1", attachment_id: "att1" });
     expect(r.type === "result" && r.output.content).toBe(BOUNDED_TOOL_REFUSAL);
     expect(await fx().db.select().from(schema.artifacts)).toEqual([]);
