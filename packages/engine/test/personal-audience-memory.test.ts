@@ -4316,7 +4316,7 @@ describe("thirty-fifth round: an unreached personal run updates a team skill as 
     const run = { id: ctx.runId, orgId: f.org.id };
     await addRunStep(f.db, run, "tool_call", { toolUseId: "tu_load", name: "load_skill", input: { name: "deploy" } });
     await addRunStep(f.db, run, "tool_result", { toolUseId: "tu_load", name: "load_skill", content: "ok" });
-    const out = await use([createSkillToolSource({ db: f.db, blobs: f.blobs } as never)], ctx, "update_skill", {
+    const out = await use([createSkillToolSource({ db: f.db, blobs: f.artifactDeps.blobs })], ctx, "update_skill", {
       name: "deploy",
       body: "# v1\nAqueça o cache.",
     });
