@@ -6,7 +6,7 @@ import type { ChannelEvent } from "../events";
 import type { ReactionCount } from "../messages";
 import { getMessage, type Message, type MessageView, messageView } from "../messages";
 import { heldFileAudiences } from "./admit";
-import { heldWordsForPeople } from "./held-text";
+import { heldMetaOf, heldWordsForPeople } from "./held-text";
 import { deliveredAudience } from "./reach";
 
 const { agents, agentRuns, channels, messages } = schema;
@@ -338,11 +338,14 @@ async function projectActivity(db: Database, orgId: string, event: ChannelEvent)
   if (PRIVATE_CARD_EVENTS.has(event.type) && typeof frame.messageId === "string") {
     const message = await getMessage(db, orgId, frame.messageId);
     if (message?.authorAgentId && personalInternalCard(message.meta)) direct.push(message.authorAgentId);
-    // A card held to an audience (twenty-third round): its stored meta is stripped, so its audience decides, and its
-    // agent's owner sees it as before.
+    // A message held to an audience (twenty-third round): its audience decides. Its agent's owner alone sees it only
+    // when it is one of the agent's own cards (twenty-fourth round), read from the meta held out of band: every message
+    // of a personal agent's run carries an audience, and its reactions or pins go to everyone in it.
     if (message?.audience) {
       cardAudience = message.audience;
-      if (message.authorAgentId) direct.push(message.authorAgentId);
+      const held =
+        message.authorAgentId && !personalInternalCard(message.meta) ? await heldMetaOf(db, orgId, message.id) : null;
+      if (message.authorAgentId && held && personalInternalCard(held)) direct.push(message.authorAgentId);
     }
   }
   const owners = await personalAgentOwners(db, orgId, direct);

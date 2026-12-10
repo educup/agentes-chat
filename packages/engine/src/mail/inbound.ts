@@ -152,7 +152,13 @@ async function mailMerge(
   const slugs = mailSlugs((await orgMailAccounts(db, orgId)).filter((a) => a.address));
   const readTool = `mail_${slugs.get(account.id) ?? "mailbox"}_read`;
   return (current, incoming) => {
-    const listed = (e: Record<string, unknown>) => (Array.isArray(e.messages) ? (e.messages as QueuedMail[]) : []);
+    // Each list by its messages' own mailbox and folder, before the cap (ADR 0283 §13, twenty-fourth round): one the
+    // watch no longer reads there (the run waiting kept it from before a move, or it came without its folder) would
+    // take the place of mail the run may read, then be dropped as the run reads its event.
+    const listed = (e: Record<string, unknown>) =>
+      (Array.isArray(e.messages) ? (e.messages as QueuedMail[]) : []).filter(
+        (m) => (m.accountId ?? e.accountId) === account.id && m.folder === folder,
+      );
     const counted = (e: Record<string, unknown>) => (typeof e.extra === "number" ? e.extra : 0);
     const all = [...listed(current), ...listed(incoming)];
     const kept = all.slice(0, MAX_MESSAGES_PER_RUN);

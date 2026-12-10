@@ -779,7 +779,15 @@ test("a webhook routine run's kept calls: headers and bodies, masked, each from 
       event: {
         type: "webhook.received",
         summary: "1 webhook call",
-        calls: [{ at: new Date().toISOString(), headers: { "linear-delivery": "del-9" }, bytes: body.length, body }],
+        calls: [
+          {
+            at: new Date().toISOString(),
+            headers: { "linear-delivery": "del-9" },
+            bytes: body.length,
+            body,
+            origin: "raw",
+          },
+        ],
       },
     })
     .returning({ id: schema.routineRuns.id });
@@ -798,6 +806,67 @@ test("a webhook routine run's kept calls: headers and bodies, masked, each from 
   expect(entry).toMatchObject({ targetType: "routine", targetId: routine?.id });
   expect(entry?.details).toMatchObject({ field: "calls", purpose: "investigation", routineRunId: run?.id });
   expect((await post(`/routine-runs/${UNKNOWN}/calls`, {})).status).toBe(404);
+});
+
+test("twenty-fourth round: a connected app's call, or one naming no source, keeps only its number, time and size", async () => {
+  const [connection] = await db
+    .insert(schema.connectorConnections)
+    .values({
+      orgId: w.orgId,
+      connector: "telegram",
+      label: "Bot",
+      serverUrl: "https://example.invalid",
+      authType: "none",
+      toolPrefix: `t${crypto.randomUUID().slice(0, 6)}`,
+      ownerUserId: null,
+    })
+    .returning({ id: schema.connectorConnections.id });
+  const [routine] = await db
+    .insert(schema.routines)
+    .values({
+      orgId: w.orgId,
+      agentId: w.agentId,
+      name: "Hook",
+      prompt: "Triage it.",
+      target: { type: "channel", channelId: w.generalId },
+      triggerType: "event",
+      event: "webhook.received",
+      timezone: "UTC",
+      createdByUserId: w.ownerId,
+    })
+    .returning({ id: schema.routines.id });
+  const at = new Date().toISOString();
+  const [run] = await db
+    .insert(schema.routineRuns)
+    .values({
+      orgId: w.orgId,
+      routineId: routine?.id ?? "",
+      at: new Date(),
+      trigger: "event",
+      status: "reported",
+      event: {
+        type: "webhook.received",
+        summary: "3 webhook calls",
+        calls: [
+          { at, headers: { "x-app": "segredo-301" }, bytes: 11, body: "segredo-301", connectionId: connection?.id },
+          { at, headers: {}, bytes: 11, body: "segredo-302" },
+          { at, headers: {}, bytes: 10, body: "publico-303", origin: "raw" },
+        ],
+      },
+    })
+    .returning({ id: schema.routineRuns.id });
+  const res = await post(`/routine-runs/${run?.id}/calls`, {});
+  expect(res.status).toBe(200);
+  const text = await res.text();
+  expect(text).not.toContain("segredo-301");
+  expect(text).not.toContain("segredo-302");
+  expect(text).toContain("publico-303");
+  const read = JSON.parse(text) as { calls: { n: number; at: string | null; bytes: number; withheld?: true }[] };
+  expect(read.calls.map((c) => [c.n, c.at, c.bytes, c.withheld ?? false])).toEqual([
+    [1, at, 11, true],
+    [2, at, 11, true],
+    [3, at, 10, false],
+  ]);
 });
 
 test("an agent's Always approve rules, and the calls of a run they let run", async () => {

@@ -637,6 +637,10 @@ export async function consolidateItem(
     }
   }
   const subjectKey = normalizeSubject(input.subject ?? input.title ?? input.content.slice(0, 120));
+  // The same subject among what the writer reads, before the newest is taken (ADR 0283 §13, twenty-fourth round): a
+  // write with no run, the item's own conversations and those every member reads (`itemAudienceChannels`); a run's,
+  // where it answers (`injectableChannels`, which `admitsCandidate` checks again with the rest).
+  const readable = await writerChannels(db, input.orgId, judging, input);
   return db.transaction(async (tx) => {
     const existing = await tx
       .select()
@@ -654,6 +658,7 @@ export async function consolidateItem(
           // One person's preference never merges into another's: it would read in that person's runs.
           input.scopeType === "person" ? eq(contextItems.scopeId, input.scopeId ?? "") : undefined,
           or(eq(contextItems.subjectKey, subjectKey), sql`${contextItems.content} = ${input.content}`),
+          readable ? arrayContained(contextItems.channelIds, readable) : undefined,
         ),
       )
       .orderBy(desc(contextItems.createdAt))
@@ -1259,23 +1264,36 @@ export async function listTeamMemories(db: Database, actorId: string, orgId: str
  */
 export async function makeTeamMemory(db: Database, actorId: string, orgId: string, itemId: string) {
   await requirePermission(db, actorId, orgId, "review_memory");
-  const item = await loadItem(db, orgId, itemId, actorId);
-  if (!item.agentId || item.status !== "active" || !(TEAM_KINDS as readonly string[]).includes(item.kind))
+  const found = await loadItem(db, orgId, itemId, actorId);
+  if (!found.agentId || found.status !== "active" || !(TEAM_KINDS as readonly string[]).includes(found.kind))
     throw new ValidationError("Only an agent's current fact, decision, preference or rule can become the team's");
   // The team's is read by everyone (ADR 0283 §13, twenty-third round): a personal agent's memory, or one made of held
-  // words, becomes it only when every member reads everything it came from.
+  // words, becomes it only when every member reads everything it came from. Checked in the write's transaction,
+  // serialized with every write that widens or narrows who reads a conversation (the audience lock), on the item as it
+  // stands then (twenty-fourth round, R6).
   const { heldItemSql } = await import("../personal-agents/admit");
-  const { isPersonalAgentId } = await import("../personal-agents/reach");
-  const [held] = await db
-    .select({ id: contextItems.id })
-    .from(contextItems)
-    .where(and(eq(contextItems.id, item.id), sql`${heldItemSql('"context_items"')}`));
-  if (held || (await isPersonalAgentId(db, orgId, item.agentId))) {
-    const { everyoneReadsItem } = await import("./proposals");
-    if (!(await everyoneReadsItem(db, item)))
-      throw new ForbiddenError("This memory comes from a conversation not everyone reads: it can't become the team's");
-  }
+  const { isPersonalAgentId, lockAudience } = await import("../personal-agents/reach");
   return db.transaction(async (tx) => {
+    await lockAudience(tx, orgId);
+    const [locked] = await tx
+      .select()
+      .from(contextItems)
+      .where(and(eq(contextItems.id, found.id), eq(contextItems.status, "active"), isNull(contextItems.supersededBy)))
+      .for("update");
+    if (!locked?.agentId || !(TEAM_KINDS as readonly string[]).includes(locked.kind))
+      throw new ValidationError("Only an agent's current fact, decision, preference or rule can become the team's");
+    const [held] = await tx
+      .select({ id: contextItems.id })
+      .from(contextItems)
+      .where(and(eq(contextItems.id, locked.id), sql`${heldItemSql('"context_items"')}`));
+    if (held || (await isPersonalAgentId(tx, orgId, locked.agentId))) {
+      const { everyoneReadsItem } = await import("./proposals");
+      if (!(await everyoneReadsItem(tx, locked)))
+        throw new ForbiddenError(
+          "This memory comes from a conversation not everyone reads: it can't become the team's",
+        );
+    }
+    const item = locked;
     const team = await insertContextItem(tx, {
       orgId,
       kind: item.kind,
@@ -1329,27 +1347,60 @@ export async function makeTeamMemory(db: Database, actorId: string, orgId: strin
 }
 
 /**
- * The earlier versions of `itemIds` (what each superseded) as `viewerId` may read them (ADR 0283 §13, twenty-third
- * round): none made of held words, and a personal agent's only for its owner. The caller bounds them by channel too.
+ * The memory rows `viewerId` reads, under `listContextItems`'s rule (ADR 0283 §13, twenty-fourth round): a personal
+ * agent's only for its owner, an agent's only for who sees its details (its playbook for who edits it), someone's
+ * preference only for them or who reviews memory, from conversations they read; none made of held words, except their
+ * own personal agent's (`ownHeld`). `where` goes in a query on `context_items`; `keeps` checks the playbook after.
+ * `details: false`: the rule an item a person changes is held to (`revertMemoryChange`), who sees the agent's details
+ * or not.
+ */
+async function memoryReadRule(
+  db: Database,
+  orgId: string,
+  viewerId: string,
+  options: { ownHeld?: boolean; details?: boolean } = {},
+) {
+  const details = options.details ?? true;
+  const membership = await getMembership(db, viewerId, orgId);
+  if (!membership) return null;
+  const [visible, seen] = await Promise.all([
+    memoryVisibleChannels(db, orgId, viewerId),
+    agentIdsSeen(db, viewerId, orgId),
+  ]);
+  const { heldItemSql } = await import("../personal-agents/admit");
+  const notHeld = sql`not ${heldItemSql('"context_items"')}`;
+  return {
+    where: and(
+      personalActivityVisibleSql(orgId, sql`${contextItems.agentId}`, viewerId),
+      details ? or(isNull(contextItems.agentId), inArray(contextItems.agentId, [...seen.details])) : undefined,
+      preferencesSeenBy(membership, viewerId),
+      arrayContained(contextItems.channelIds, visible),
+      options.ownHeld
+        ? or(
+            notHeld,
+            sql`exists (select 1 from agents ow where ow.id = ${contextItems.agentId} and ow.scope = 'personal'
+              and ow.owner_user_id = ${viewerId})`,
+          )
+        : notHeld,
+    ),
+    keeps: (i: Pick<ContextItem, "kind" | "agentId" | "scopeType" | "createdByKind">) =>
+      !details || !isPlaybook(i) || seen.playbook.has(i.agentId ?? ""),
+  };
+}
+
+/**
+ * The earlier versions of `itemIds` (what each superseded) as `viewerId` may read them: the same rule as reading the
+ * memory itself (`memoryReadRule`, ADR 0283 §13, twenty-fourth round), none made of held words.
  */
 export async function previousVersionsFor(db: Database, orgId: string, viewerId: string, itemIds: readonly string[]) {
   if (itemIds.length === 0) return [];
-  const { heldItemSql } = await import("../personal-agents/admit");
-  return db
-    .select({
-      supersededBy: contextItems.supersededBy,
-      content: contextItems.content,
-      channelIds: contextItems.channelIds,
-    })
+  const rule = await memoryReadRule(db, orgId, viewerId);
+  if (!rule) return [];
+  const rows = await db
+    .select()
     .from(contextItems)
-    .where(
-      and(
-        eq(contextItems.orgId, orgId),
-        inArray(contextItems.supersededBy, [...itemIds]),
-        sql`not ${heldItemSql('"context_items"')}`,
-        sql`(${contextItems.agentId} is null or ${personalActivityVisibleSql(orgId, sql`${contextItems.agentId}`, viewerId)})`,
-      ),
-    );
+    .where(and(eq(contextItems.orgId, orgId), inArray(contextItems.supersededBy, [...itemIds]), rule.where));
+  return rows.filter(rule.keeps);
 }
 
 /** Items by id regardless of status (for `expand`). */
@@ -1403,6 +1454,19 @@ export async function revertMemoryChange(
     .where(and(eq(contextItems.orgId, orgId), eq(contextItems.supersededBy, item.id)))
     .orderBy(desc(contextItems.createdAt))
     .limit(1);
+  // The version undo brings back is one the actor reads (ADR 0283 §13, twenty-fourth round): an agent's copy a team
+  // item replaced may come from a conversation, an agent or a person they don't see. Not restored, nor returned.
+  if (previous && !(item.status === "archived" && !item.supersededBy)) {
+    const rule = await memoryReadRule(db, orgId, actorId, { ownHeld: true, details: false });
+    const [readable] = rule
+      ? await db
+          .select({ id: contextItems.id })
+          .from(contextItems)
+          .where(and(eq(contextItems.id, previous.id), rule.where))
+      : [];
+    if (!readable || !rule?.keeps(previous))
+      throw new ForbiddenError("The earlier version comes from what you don't read: it can't be brought back by you");
+  }
   return db.transaction(async (tx) => {
     let restored: ContextItem;
     if (item.status === "archived" && !item.supersededBy) {

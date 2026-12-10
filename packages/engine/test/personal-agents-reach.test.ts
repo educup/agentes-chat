@@ -5147,3 +5147,65 @@ describe("round 23: the core (ADR 0283 §13)", () => {
     expect(JSON.stringify(answered.reactions)).not.toContain("👍");
   });
 });
+
+describe("round 24: the core (ADR 0283 §13)", () => {
+  test("M1: everyone who reads a personal agent's reply gets its reactions and pins live", async () => {
+    f = await setup();
+    const w = await world();
+    const run = await runOf(w.dot.id, w.bruno.id, f.general.id, "@dot oi");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: run.runId, agentId: w.dot.id });
+    const reply = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "agent", agentId: w.dot.id, runId: run.runId, hop: 1 },
+      body: "olá a todos",
+    });
+    expect(reply.audience).toContain(w.carla.id);
+    const reactions = await channelActivityForViewers(f.db, f.org.id, {
+      type: "message.reactions",
+      channelId: f.general.id,
+      messageId: reply.id,
+      reactions: [],
+    });
+    expect(reactions(w.carla.id)).not.toBeNull();
+    const pinned = await channelActivityForViewers(f.db, f.org.id, {
+      type: "message.pinned",
+      channelId: f.general.id,
+      messageId: reply.id,
+      threadId: null,
+      pinnedByUserId: w.bruno.id,
+      pinnedAt: new Date().toISOString(),
+    });
+    expect(pinned(w.carla.id)).not.toBeNull();
+    // Someone outside who it was written for still gets neither.
+    expect(reactions(crypto.randomUUID())).toBeNull();
+  });
+
+  test("M1: a reached run's own card, held for #finance, sends its updates to its agent's owner alone", async () => {
+    f = await setup();
+    const w = await world();
+    const run = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot prepare");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: run.runId, agentId: w.dot.id });
+    await markReached(f.db, f.org.id, run.runId, { unknown: true });
+    const card = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.finance.id,
+      author: { type: "agent", agentId: w.dot.id, runId: run.runId, hop: 1 },
+      body: "Enviar o orçamento?",
+      meta: { actionCard: { id: "c1", title: "Enviar o orçamento", state: "open" } },
+    });
+    // Held: its audience has Carla in it, and its stored meta says nothing of the card.
+    expect(card.audience).toContain(w.carla.id);
+    const [stored] = await f.db.select().from(schema.messages).where(eq(schema.messages.id, card.id));
+    expect(stored?.meta).toEqual({});
+    const view = await channelActivityForViewers(f.db, f.org.id, {
+      type: "action_card.updated",
+      channelId: w.finance.id,
+      threadId: null,
+      messageId: card.id,
+      card: { id: "c1", state: "done" },
+    });
+    expect(view(w.bruno.id)).not.toBeNull();
+    expect(view(w.carla.id)).toBeNull();
+  });
+});

@@ -61,6 +61,11 @@ export const heldWordsForRun = <T extends Fillable>(db: Executor, orgId: string,
  * only to update that card, and by its run's own wait (ADR 0283, twenty-second round). The update goes through the row
  * (`jsonb_set` on `messages.meta`), which the gate keeps out of band again.
  */
+/** The meta a held message keeps out of band, as it was written; null when none is held for it. */
+export async function heldMetaOf(db: Executor, orgId: string, messageId: string) {
+  return (await load(db, orgId, [messageId])).get(messageId)?.meta ?? null;
+}
+
 export async function ownCardMeta(db: Executor, orgId: string, messageId: string, key: string) {
   const held = await load(db, orgId, [messageId]);
   return held.get(messageId)?.meta?.[key];
