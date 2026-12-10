@@ -20,14 +20,20 @@ import { forgetStoredAudiences } from "./reach";
 export interface Provenance {
   /** The people its words may reach: the run keeps only those in both. */
   audience?: readonly string[] | null;
+  /**
+   * It reached something private from outside the conversation it works in (ADR 0283 §13, fourteenth round): every
+   * refusal applies to a run that absorbs this (`agent_runs.personal_reached`).
+   */
+  reached?: boolean;
 }
 
 /** Two provenances as one reader absorbing both would keep them (audience ∩). */
 export function combineProvenance(a: Provenance, b: Provenance): Provenance {
-  if (!a.audience) return { ...b };
-  if (!b.audience) return { ...a };
+  const reached = a.reached || b.reached ? { reached: true } : {};
+  if (!a.audience) return { ...b, ...reached };
+  if (!b.audience) return { ...a, ...reached };
   const set = new Set(b.audience);
-  return { ...a, ...b, audience: a.audience.filter((id) => set.has(id)) };
+  return { ...a, ...b, audience: a.audience.filter((id) => set.has(id)), ...reached };
 }
 
 /**
@@ -44,9 +50,10 @@ export const runCarriesMoreSql = (_r: SQL): SQL => sql`false`;
 export const messageCarriesMoreSql = (m: SQL): SQL => sql`(${m}.meta ? 'consultation' or ${m}.meta ? 'origins')`;
 
 /** Whether `p` changes nothing. */
-export const emptyProvenance = (p: Provenance) => !p.audience;
+export const emptyProvenance = (p: Provenance) => !p.audience && !p.reached;
 
-const json = (p: Provenance) => JSON.stringify(p.audience ? { audience: p.audience } : {});
+const json = (p: Provenance) =>
+  JSON.stringify({ ...(p.audience ? { audience: p.audience } : {}), ...(p.reached ? { reached: true } : {}) });
 
 /** Absorbs `p` into the run `runId` (`run_absorb_into`). */
 export async function absorb(db: Executor, orgId: string, runId: string, p: Provenance) {

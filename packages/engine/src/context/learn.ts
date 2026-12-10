@@ -293,8 +293,8 @@ export async function afterTurnDone(
     // A person's correction is never crowded out by the day's other learning (a routine every 15 minutes).
     if (input.signal !== "correction" && (await jobsToday(db, run.agentId)) >= cfg.maxPerAgentDay) return false;
     // Read last, only when it would queue: a turn that learns nothing pays nothing for it.
-    const { storedAudience } = await import("../personal-agents/reach");
-    if (await storedAudience(db, run.orgId, run.id)) return false;
+    const { heldReached } = await import("../personal-agents/reach");
+    if (await heldReached(db, run.orgId, run.id)) return false;
     await enqueue(db, {
       orgId: run.orgId,
       kind: LEARN_JOB,
@@ -507,7 +507,7 @@ export async function learnRun(
     .where(and(eq(agentRuns.orgId, input.orgId), eq(agentRuns.id, input.runId)));
   if (!run) return { ...out, skipped: "missing" };
   // A run held to an audience (ADR 0283 §13) teaches nothing others keep: refused here too, whenever it was queued.
-  if (run.personalAudience) return { ...out, skipped: "learning_off" };
+  if (run.personalReached) return { ...out, skipped: "learning_off" };
   // Before the daily count: the run's last turn end finds the whole run, not just its first turn.
   if (run.status === "queued" || run.status === "running") return { ...out, skipped: "running" };
   const [busy] = await db

@@ -36,7 +36,7 @@ import { getMessage, insertMessage, type Message, messageView } from "./messages
 import { notifyCatchUpClosed, notifyCatchUpClosedAsker } from "./notification-producers";
 import { openRequestsOf } from "./open-requests";
 import { publicReset } from "./personal-agents/plan-quotas";
-import { storedAudience } from "./personal-agents/reach";
+import { heldReached } from "./personal-agents/reach";
 import { withdrawQuestion } from "./questions";
 import { releaseInbox } from "./run-inbox";
 import { resumeRunWithResult } from "./run-resume";
@@ -774,7 +774,7 @@ export function createReleaseAsksToolSource(deps: { pubsub?: PubSub } = {}): Too
       const who = { name: caller?.name ?? "Another agent", agentId: ctx.agentId };
       // From a confidential thread (ADR 0190), or a run held to an audience (ADR 0283 §13), no reason goes with it: the
       // step it is written in is the other agent's run's, which may belong to another thread and other readers.
-      const held = Boolean(ctx.runId && (await storedAudience(ctx.db, ctx.orgId, ctx.runId)));
+      const held = Boolean(ctx.runId && (await heldReached(ctx.db, ctx.orgId, ctx.runId)));
       const reason = ctx.confidential || held ? "" : cutText(String(input.reason ?? "").trim(), 300);
       let released = 0;
       for (const p of found) {

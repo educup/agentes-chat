@@ -404,7 +404,7 @@ describe("phone tools", () => {
     const ctx = await runCtx();
     await f.db
       .update(schema.agentRuns)
-      .set({ personalAudience: [f.owner.id] })
+      .set({ personalAudience: [f.owner.id], personalReached: true })
       .where(eq(schema.agentRuns.id, ctx.runId));
     const out = await call(ctx, "phone_logs", { phone: "pixel 8", label: "o segredo-81" });
     expect(out.isError).toBeFalsy();

@@ -423,7 +423,7 @@ describe("release_waiting_agent: an agent that handled the ask lets the one wait
     const { audienceOfAnchors } = await import("../src/personal-agents/reach");
     await f.db
       .update(schema.agentRuns)
-      .set({ personalAudience: await audienceOfAnchors(f.db, f.org.id, [f.general.id]) })
+      .set({ personalAudience: await audienceOfAnchors(f.db, f.org.id, [f.general.id]), personalReached: true })
       .where(eq(schema.agentRuns.id, ada_run.id));
     const out = await tool.execute({ agent: "@dev", reason: "Respondi: o segredo-77 do cliente." }, ctx);
     expect(out.content).toStartWith("Released:");

@@ -93,7 +93,7 @@ async function world() {
   await addChannelMember(f.db, bruno.id, f.org.id, finance.id, { userId: f.owner.id });
   await addChannelMember(f.db, f.owner.id, f.org.id, finance.id, { agentId: f.agent.id });
   const held = await runOf(dot.id, bruno.id, f.general.id);
-  await absorb(f.db, f.org.id, held.runId, { audience: await everyoneIn(f.general.id) });
+  await absorb(f.db, f.org.id, held.runId, { audience: await everyoneIn(f.general.id), reached: true });
   return { bruno, carla, dot, finance, held };
 }
 
@@ -223,7 +223,7 @@ describe("round 14: files a held run wrote into (ADR 0283 §13)", () => {
     await makePersonal(f.db, f.agent.id, f.owner.id);
     clearCaches();
     const producer = await runOf(f.agent.id, f.owner.id, f.general.id);
-    await absorb(f.db, f.org.id, producer.runId, { audience: await everyoneIn(f.general.id) });
+    await absorb(f.db, f.org.id, producer.runId, { audience: await everyoneIn(f.general.id), reached: true });
     const file = await createFileArtifact(f.artifactDeps, { type: "person", userId: f.owner.id }, f.org.id, {
       title: "Vídeo segredo-157",
       name: "clip.mp4",

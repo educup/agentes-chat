@@ -178,6 +178,11 @@ export const agentRuns = pgTable(
      */
     personalAudience: text().array(),
     /**
+     * A personal agent's run that read something private from outside its own conversation (ADR 0283 §13, fourteenth
+     * round): every refusal applies to it (`heldReached`).
+     */
+    personalReached: boolean().notNull().default(false),
+    /**
      * The transcript's small keys that say where the run stands, copied by the `agent_runs_state` trigger on every write
      * of the transcript (`RUN_STATE_KEYS` in the engine), so status reads never decompress it. Null on a run whose
      * transcript wasn't written since the copy began (migration 0331): the runs that had ended by then.

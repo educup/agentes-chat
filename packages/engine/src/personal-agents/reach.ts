@@ -251,7 +251,12 @@ export async function ensurePersonalAudience(
   const audience = await audienceOfAnchors(db, run.orgId, await anchorsOfRun(db, run.orgId, run.id));
   const { absorb } = await import("./provenance");
   await absorb(db, run.orgId, run.id, { audience });
-  return (await storedAudience(db, run.orgId, run.id)) ?? audience;
+  const kept = (await storedAudience(db, run.orgId, run.id)) ?? audience;
+  // Held words it took in before it started (its trigger, its inbox): narrower than where it answers, it reached them.
+  if (row.audience && audience.some((id) => !kept.includes(id)))
+    await db.execute(sql`update ${schema.agentRuns} set personal_reached = true
+      where org_id = ${run.orgId}::uuid and id = ${run.id}::uuid`);
+  return kept;
 }
 
 /**
@@ -263,6 +268,87 @@ const readInTx = new WeakMap<object, Map<string, string[] | null>>();
 
 /** Drops what `tx` remembered of stored audiences: a run's audience was just narrowed in it. */
 export const forgetStoredAudiences = (tx: Executor) => readInTx.delete(tx as object);
+
+/**
+ * A run held for the refusals (ADR 0283 §13, fourteenth round): its stored audience when it reached something private
+ * from outside its own conversation (`agent_runs.personal_reached`), else null. Every refusal (the gateway's, and each
+ * tool's own) keys on this; the gates and the readers keep keying on `storedAudience`. One statement, as that one.
+ */
+export async function heldReached(db: Executor, orgId: string, runId: string): Promise<string[] | null> {
+  if (!UUID.test(runId)) return null;
+  const [row] = rowsOf<{ audience: string[] | null; reached: boolean | string }>(
+    await db.execute(sql`select personal_audience as audience, personal_reached as reached from ${schema.agentRuns}
+      where org_id = ${orgId}::uuid and id = ${runId}::uuid`),
+  );
+  return row && (row.reached === true || row.reached === "t") ? (row.audience ?? []) : null;
+}
+
+/** What the read doors know of a run that reads (`markReached`): its conversation, and whether it is a personal agent's. */
+interface ReaderFacts {
+  channelId: string;
+  /** Unknown until the run's agent was read: `readerFacts` reads it only when a read takes in something from elsewhere. */
+  personal?: boolean;
+}
+const readers = new Map<string, ReaderFacts>();
+const READERS_KEPT = 5_000;
+
+/** Records a run's facts as it starts (`executor`): the doors then read none of them again. */
+export function rememberReader(runId: string, facts: ReaderFacts) {
+  if (readers.size >= READERS_KEPT) readers.delete(readers.keys().next().value as string);
+  readers.set(runId, facts);
+}
+
+/** A run's facts for the read doors: remembered, else read once (a run keeps its agent and its channel). */
+export async function readerFacts(db: Executor, orgId: string, runId: string): Promise<ReaderFacts | null> {
+  const known = readers.get(runId);
+  if (known?.personal !== undefined) return known;
+  if (!UUID.test(runId)) return null;
+  const [row] = rowsOf<{ channel_id: string; personal: boolean | string }>(
+    await db.execute(sql`select r.channel_id, a.scope = 'personal' as personal from ${schema.agentRuns} r
+      join ${agents} a on a.org_id = r.org_id and a.id = r.agent_id
+      where r.org_id = ${orgId}::uuid and r.id = ${runId}::uuid`),
+  );
+  if (!row) return null;
+  const facts = { channelId: row.channel_id, personal: row.personal === true || row.personal === "t" };
+  rememberReader(runId, facts);
+  return facts;
+}
+
+/** What a read took in, by where it came from (`markReached`). */
+export interface ReadSources {
+  channels?: readonly (string | null | undefined)[];
+  runs?: readonly (string | null | undefined)[];
+  messages?: readonly (string | null | undefined)[];
+  artifacts?: readonly (string | null | undefined)[];
+  /** A source that can't be classified: fail closed. */
+  unknown?: boolean;
+}
+
+/**
+ * Marks run `runId` as having reached something private from outside its own conversation (`run_reach`, ADR 0283 §13,
+ * fourteenth round), when it is a personal agent's run and these sources include such a thing. Nothing for any other
+ * run, and no statement when every source is plainly its own conversation's.
+ */
+export async function markReached(db: Executor, orgId: string, runId: string | null, read: ReadSources) {
+  if (!runId) return;
+  const ids = (xs?: readonly (string | null | undefined)[]) => [
+    ...new Set((xs ?? []).filter((x): x is string => typeof x === "string" && UUID.test(x))),
+  ];
+  const runs = ids(read.runs).filter((id) => id !== runId);
+  const messages = ids(read.messages);
+  const artifacts = ids(read.artifacts);
+  const others = runs.length + messages.length + artifacts.length;
+  // Its own conversation's reads cost nothing: the channel is known from the run's start (`rememberReader`).
+  const own = readers.get(runId)?.channelId;
+  if (!read.unknown && others === 0 && own && ids(read.channels).every((id) => id === own)) return;
+  const reader = await readerFacts(db, orgId, runId);
+  if (!reader?.personal) return;
+  const channels = ids(read.channels).filter((id) => id !== reader.channelId);
+  if (!read.unknown && channels.length + others === 0) return;
+  const arr = (xs: string[]) => `{${xs.join(",")}}`;
+  await db.execute(sql`select run_reach(${runId}::uuid, ${arr(channels)}::uuid[], ${arr(runs)}::uuid[],
+    ${arr(messages)}::uuid[], ${arr(artifacts)}::uuid[], ${read.unknown === true})`);
+}
 
 /** A run's stored audience (`ensurePersonalAudience`), or null before it was taken. */
 export async function storedAudience(db: Executor, orgId: string, runId: string): Promise<string[] | null> {

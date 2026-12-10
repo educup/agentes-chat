@@ -54,7 +54,7 @@ import { admitHeld, heldMessageSql, runMessage, WITHHELD_TEXT } from "./personal
 import { ownersAgentByHandle } from "./personal-agents/consult";
 import { audienceFirst } from "./personal-agents/gate";
 import { heldFailure } from "./personal-agents/held-steps";
-import { isPersonalAgentId, storedAudience } from "./personal-agents/reach";
+import { heldReached, isPersonalAgentId, storedAudience } from "./personal-agents/reach";
 import { actingRoutineOfCall, personBehindCall, routineCreatorOf } from "./requester";
 import { isRoutineRoomKey } from "./routine-brief";
 import { personQuestionOf } from "./run-hold";
@@ -161,7 +161,7 @@ const refuse = (content: string): ToolOutput => ({ content, isError: true });
  */
 async function heldToWorkspace(ctx: ToolContext, target: { id: string; scope?: string | null }, handle: string) {
   if (target.scope === "personal" || !ctx.runId) return null;
-  if (!(await storedAudience(ctx.db, ctx.orgId, ctx.runId))) return null;
+  if (!(await heldReached(ctx.db, ctx.orgId, ctx.runId))) return null;
   return {
     content: `This run read restricted content, and @${handle} is a workspace agent: it can't take any of it. Ask again where everyone can see it.`,
     isError: true,

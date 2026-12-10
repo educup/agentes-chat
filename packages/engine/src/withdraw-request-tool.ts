@@ -3,7 +3,7 @@ import { eq, schema } from "@agenteschat/db";
 import { withdrawHandoff } from "./browser/handoff";
 import { hasOpenRequest, openRequestsOf, WITHDRAW_REQUEST_TOOL, WITHDRAW_RULE } from "./open-requests";
 import { quietEnd, withdrawMoot } from "./parked-asks";
-import { storedAudience } from "./personal-agents/reach";
+import { heldReached } from "./personal-agents/reach";
 import { withdrawQuestion } from "./questions";
 import { withdrawSecretRequest } from "./secrets";
 import { confidentialRefusal } from "./tools/confidential-lock";
@@ -41,7 +41,7 @@ export function createWithdrawRequestToolSource(deps: { pubsub?: PubSub } = {}):
         };
       // From a confidential thread (ADR 0190), or a run held to an audience (ADR 0283 §13), no reason goes with it: the
       // run that waits reads it, and so do the people at the card.
-      const held = Boolean(ctx.runId && (await storedAudience(ctx.db, ctx.orgId, ctx.runId)));
+      const held = Boolean(ctx.runId && (await heldReached(ctx.db, ctx.orgId, ctx.runId)));
       const reason =
         !ctx.confidential && !held && typeof input.reason === "string" && input.reason.trim()
           ? input.reason.trim().slice(0, 300)

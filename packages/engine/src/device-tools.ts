@@ -39,7 +39,7 @@ import { type MachineCaller, MachineRequestError } from "./machine-hub";
 import { formatDuration } from "./machine-task-text";
 import { MachineDroppedError, MachineOfflineError, pausedMessage } from "./machines";
 import { refuseHeldFileOnComputer } from "./personal-agents/files";
-import { storedAudience } from "./personal-agents/reach";
+import { heldReached } from "./personal-agents/reach";
 import { lineLocale } from "./requester";
 import type { ArtifactCapture } from "./run-tools";
 import { runnerUpdateWay } from "./runner-update";
@@ -329,7 +329,7 @@ export function createDeviceToolSource(deps: DeviceToolDeps): ToolSource {
         // From a confidential thread (ADR 0190), or a run held to an audience (ADR 0283 §13), the label is the tool's
         // own words: the run's would be read by the phone's owner (their notification, an access request), by the
         // computer the phone is on and by whoever reads the phone's status.
-        const held = Boolean(ctx.runId && (await storedAudience(ctx.db, ctx.orgId, ctx.runId)));
+        const held = Boolean(ctx.runId && (await heldReached(ctx.db, ctx.orgId, ctx.runId)));
         const label = (ctx.confidential || held ? "" : str(input.label).trim()) || defaultLabel;
         const r = await reach(ctx, str(input.phone), label);
         if (isOutput(r)) return r;

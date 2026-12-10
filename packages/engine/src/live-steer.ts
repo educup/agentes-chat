@@ -162,6 +162,7 @@ export async function renderSteered(
     .select({
       id: messages.id,
       threadId: messages.threadId,
+      channelId: messages.channelId,
       body: messages.body,
       meta: messages.meta,
       audience: messages.audience,

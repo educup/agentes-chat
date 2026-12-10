@@ -183,8 +183,9 @@ const HELD_INSTRUCTIONS_REFUSAL =
  */
 async function heldOwnMemoryOnly(ctx: ToolContext) {
   if (!ctx.runId) return false;
-  const { storedAudience } = await import("../personal-agents/reach");
-  return (await storedAudience(ctx.db, ctx.orgId, ctx.runId)) !== null;
+  // Held for the refusals (fourteenth round): only once it reached something private from elsewhere.
+  const { heldReached } = await import("../personal-agents/reach");
+  return (await heldReached(ctx.db, ctx.orgId, ctx.runId)) !== null;
 }
 
 /**
@@ -200,9 +201,9 @@ async function ownMemoryReaders(_input: Record<string, unknown>, ctx: ToolContex
 
 async function heldRunWrites(ctx: ToolContext) {
   if (!ctx.runId) return false;
-  const { isPersonalAgentId, storedAudience } = await import("../personal-agents/reach");
+  const { isPersonalAgentId, heldReached } = await import("../personal-agents/reach");
   if (await isPersonalAgentId(ctx.db, ctx.orgId, ctx.agentId)) return false;
-  return (await storedAudience(ctx.db, ctx.orgId, ctx.runId)) !== null;
+  return (await heldReached(ctx.db, ctx.orgId, ctx.runId)) !== null;
 }
 
 /** The names of the people whose own words these trusted items are (`personSaid`), by item id: one query. */

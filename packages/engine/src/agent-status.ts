@@ -247,7 +247,7 @@ export async function loadAgentStatuses(
         statusSubject: agents.statusSubject,
         // Its own words from a run held to an audience (ADR 0283 §13): only its owner reads them.
         statusHeld: sql<boolean | string>`exists (select 1 from agent_runs sr
-          where sr.id = agents.status_run_id and sr.personal_audience is not null)`,
+          where sr.id = agents.status_run_id and sr.personal_reached)`,
         builtin: agents.builtin,
         createdAt: agents.createdAt,
         // Its last finished run however long ago ("Parado desde…"): none means it never worked. Newest first along

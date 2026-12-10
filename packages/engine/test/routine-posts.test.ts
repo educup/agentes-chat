@@ -331,7 +331,10 @@ function holdRoutineRun(channelId: string) {
     const readers = await audienceOfAnchors(f.db, f.org.id, [channelId]);
     // Only a personal agent's run is held (twelfth round): the routine's agent is its creator's own.
     await makePersonal(f.db, f.agent.id, f.owner.id);
-    await f.db.update(schema.agentRuns).set({ personalAudience: readers }).where(eq(schema.agentRuns.background, true));
+    await f.db
+      .update(schema.agentRuns)
+      .set({ personalAudience: readers, personalReached: true })
+      .where(eq(schema.agentRuns.background, true));
     return readers;
   })();
   return holding;
@@ -427,6 +430,7 @@ test("a held routine run that fails keeps only its error code in the record, clo
         status: "failed",
         error: "provider said: o segredo-91 do cliente",
         personalAudience: readers,
+        personalReached: true,
         updatedAt: new Date(Date.now() - 3_600_000),
       })
       .returning();

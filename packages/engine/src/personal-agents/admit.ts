@@ -2,7 +2,7 @@ import { type Executor, rowsOf, type SQL, schema, sql } from "@agenteschat/db";
 import { anchorsOfRun } from "./consultation-audience";
 import { heldWordsForRun } from "./held-text";
 import { absorbMessages, absorbRuns, messageCarriesMoreSql, runCarriesMoreSql } from "./provenance";
-import { audienceOfAnchors } from "./reach";
+import { audienceOfAnchors, markReached } from "./reach";
 
 /*
  * The one place held words enter what an AI reads (ADR 0283 §5, §13), as `gateMessage` is for what it writes. Held
@@ -109,6 +109,14 @@ export async function admitHeld(
       s.carriesOrigins || (!s.messageId && s.producerRunId && sourced.has(s.producerRunId)) ? [s.id] : [],
     ),
   ]);
+  // Everything it gets from elsewhere, held or not (fourteenth round): a source naming neither its message nor its
+  // run can't be placed, and counts as reached.
+  const got = sources.filter((s) => admitted.has(s.id) && s.producerRunId !== readerRunId);
+  await markReached(db, orgId, readerRunId, {
+    messages: got.map((s) => s.messageId),
+    runs: got.map((s) => (s.messageId ? null : s.producerRunId)),
+    unknown: got.some((s) => !s.messageId && !s.producerRunId),
+  });
   const read = sources.filter((s) => admitted.has(s.id) && carrying.has(s.id) && s.producerRunId !== readerRunId);
   await absorbMessages(
     db,
@@ -231,6 +239,15 @@ export async function admitHeldItems(
       )
     : new Set<string>();
   for (const i of vague) if (!i.channelIds.some((c) => heldIn.has(c))) admitted.add(i.id);
+  // What it took in, by where each item came from (fourteenth round): an item naming no source nor place can't be
+  // placed, and counts as reached.
+  const taken = items.filter((i) => admitted.has(i.id));
+  await markReached(db, orgId, readerRunId, {
+    messages: taken.flatMap((i) => i.sourceIds),
+    runs: taken.flatMap((i) => i.sourceIds),
+    channels: taken.flatMap((i) => i.channelIds),
+    unknown: taken.some((i) => i.sourceIds.length === 0 && i.channelIds.length === 0),
+  });
   return admitted;
 }
 
@@ -260,6 +277,8 @@ export const heldMessageSql = (m: SQL) => sql`(${m}.audience is not null or exis
 /** A message as a run reads it (`readAsRun`): the columns that decide whether its words are held, and for whom. */
 interface RunReadable {
   id: string;
+  /** Where it was written: what a personal run reads from outside its own conversation marks it (`markReached`). */
+  channelId: string;
   body: string;
   meta: Record<string, unknown>;
   audience?: readonly string[] | null;
@@ -279,6 +298,8 @@ export async function readAsRun<T extends RunReadable>(
   rows: T[],
   options: { withheld?: (m: T) => T } = {},
 ): Promise<T[]> {
+  // What it reads from another conversation that not everyone reads (fourteenth round): every refusal applies after.
+  await markReached(db, orgId, runId, { channels: rows.map((m) => m.channelId) });
   const held = rows.filter((m) => m.audience);
   if (held.length === 0) return rows;
   const [run] = rowsOf<{ trigger: string; pending: string[]; after: string[]; personal: boolean | string }>(
@@ -349,14 +370,19 @@ export async function admitFile(db: Executor, orgId: string, readerRunId: string
       union select unnest(d.folded_run_ids) from live_docs d where d.artifact_id = ${artifactId}::uuid`),
   ).map((r) => r.run_id);
   const others = [...new Set(producers)].filter((id) => id !== readerRunId);
-  if (others.length === 0) return true;
-  const admitted = await admitHeld(
-    db,
-    orgId,
-    readerRunId,
-    others.map((id) => ({ id, producerRunId: id })),
-  );
-  return others.every((id) => admitted.has(id));
+  const admitted =
+    others.length === 0
+      ? new Set<string>()
+      : await admitHeld(
+          db,
+          orgId,
+          readerRunId,
+          others.map((id) => ({ id, producerRunId: id })),
+        );
+  const ok = others.every((id) => admitted.has(id));
+  // The file itself, by where it lives (fourteenth round): one from another conversation not everyone reads marks it.
+  if (ok) await markReached(db, orgId, readerRunId, { artifacts: [artifactId] });
+  return ok;
 }
 
 /** The runs that produced file `artifactId` (its id as SQL): versions, live document changes and compacted ones. */
@@ -367,15 +393,15 @@ const fileProducersSql = (artifactId: SQL) => sql`(select fp_v.run_id from artif
 
 /**
  * `admitFile`'s rule in SQL, so a listing or a search filters before it ranks and pages (ADR 0283 §13): true when a run
- * that produced file `artifactId` (other than `selfRunId`, whose words are its own) kept an audience that doesn't hold
- * every one of `readers`. `readers` null: a reader that keeps no audience (no run, a workspace agent's), kept out of
+ * that produced file `artifactId` (other than `selfRunId`, whose words are its own) reached something private
+ * (`personal_reached`) and kept an audience that doesn't hold every one of `readers` (none kept holds no one). `readers` null: a reader that keeps no audience (no run, a workspace agent's), kept out of
  * every file a held run wrote. For a person, `readers` is them alone.
  */
 export const fileHeldFromSql = (artifactId: SQL, readers: readonly string[] | null, selfRunId: string | null = null) =>
-  sql`exists (select 1 from agent_runs fh_r where fh_r.personal_audience is not null
+  sql`exists (select 1 from agent_runs fh_r where fh_r.personal_reached
     and fh_r.id in ${fileProducersSql(artifactId)}
     ${selfRunId ? sql`and fh_r.id <> ${selfRunId}::uuid` : sql``}
-    ${readers === null ? sql`` : sql`and not (${`{${readers.join(",")}}`}::text[] <@ fh_r.personal_audience)`})`;
+    ${readers === null ? sql`` : sql`and not (${`{${readers.join(",")}}`}::text[] <@ coalesce(fh_r.personal_audience, '{}'::text[]))`})`;
 
 /**
  * Whom a held file must hold for run `readerRunId` to read it (`admitHeld`'s rule, for `fileHeldFromSql`): who reads
@@ -428,7 +454,9 @@ export async function admitFiles(
   ).filter((r) => r.run_id !== readerRunId);
   const sources = producers.map((r) => ({ id: `${r.artifact_id}:${r.run_id}`, producerRunId: r.run_id }));
   const admitted = sources.length ? await admitHeld(db, orgId, readerRunId, sources) : new Set<string>();
-  return new Set(
+  const seen = new Set(
     ids.filter((id) => producers.every((r) => r.artifact_id !== id || admitted.has(`${r.artifact_id}:${r.run_id}`))),
   );
+  await markReached(db, orgId, readerRunId, { artifacts: [...seen] });
+  return seen;
 }

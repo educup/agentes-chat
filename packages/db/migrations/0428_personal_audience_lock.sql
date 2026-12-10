@@ -385,38 +385,79 @@ CREATE TRIGGER messages_held_text_drop AFTER DELETE ON messages
 -- functions, so a later property (another key here, with its own column and rule) is added in them alone:
 -- `run_absorb`, `run_provenance_of`, `run_provenance_of_run`, `run_provenance_combine` and `run_absorb_into`.
 CREATE OR REPLACE FUNCTION run_absorb(r agent_runs, p jsonb) RETURNS agent_runs LANGUAGE plpgsql STABLE AS $$
+DECLARE
+  narrowed text[];
 BEGIN
-  IF p ? 'audience' AND jsonb_typeof(p->'audience') = 'array' THEN
+  IF (p ? 'audience' AND jsonb_typeof(p->'audience') = 'array') OR p ? 'reached' THEN
     -- Only a personal agent's run is held (twelfth round): a workspace agent's takes nothing in, and its readers
     -- (`admitHeld`, `readAsRun`) never give it held words.
     IF NOT EXISTS (SELECT 1 FROM agents a WHERE a.org_id = r.org_id AND a.id = r.agent_id AND a.scope = 'personal') THEN
       RETURN r;
     END IF;
-    r.personal_audience := personal_audience_both(r.personal_audience,
-      array(SELECT jsonb_array_elements_text(p->'audience')));
+  END IF;
+  -- It reached something private from elsewhere (fourteenth round): what it carries from a run or a message that had.
+  IF (p->>'reached')::boolean IS TRUE THEN
+    r.personal_reached := true;
+  END IF;
+  IF p ? 'audience' AND jsonb_typeof(p->'audience') = 'array' THEN
+    narrowed := personal_audience_both(r.personal_audience, array(SELECT jsonb_array_elements_text(p->'audience')));
+    -- An audience it already kept, narrowed: it took in words held to fewer people than it answers.
+    IF r.personal_audience IS NOT NULL AND cardinality(narrowed) < cardinality(r.personal_audience) THEN
+      r.personal_reached := true;
+    END IF;
+    r.personal_audience := narrowed;
   END IF;
   RETURN r;
 END $$;--> statement-breakpoint
 -- What a message carries into the run that reads it.
 CREATE OR REPLACE FUNCTION run_provenance_of(m messages) RETURNS jsonb LANGUAGE sql STABLE AS $$
-  select case when m.audience is null then '{}'::jsonb else jsonb_build_object('audience', to_jsonb(m.audience)) end
+  select (case when m.audience is null then '{}'::jsonb else jsonb_build_object('audience', to_jsonb(m.audience)) end)
+    || (case when exists (select 1 from agent_runs pr where pr.id = m.agent_run_id and pr.personal_reached)
+      then '{"reached": true}'::jsonb else '{}'::jsonb end)
 $$;--> statement-breakpoint
 -- What a run carries into the one that goes on from it (its transcript carried over).
 CREATE OR REPLACE FUNCTION run_provenance_of_run(r agent_runs) RETURNS jsonb LANGUAGE sql STABLE AS $$
-  select case when r.personal_audience is null then '{}'::jsonb
-    else jsonb_build_object('audience', to_jsonb(r.personal_audience)) end
+  select (case when r.personal_audience is null then '{}'::jsonb
+    else jsonb_build_object('audience', to_jsonb(r.personal_audience)) end)
+    || (case when r.personal_reached then '{"reached": true}'::jsonb else '{}'::jsonb end)
 $$;--> statement-breakpoint
 -- Two provenances as one reader absorbing both keeps them (audience ∩).
 CREATE OR REPLACE FUNCTION run_provenance_combine(a jsonb, b jsonb) RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
-  select case when a ? 'audience' and b ? 'audience'
+  select (case when a ? 'audience' and b ? 'audience'
     then a || b || jsonb_build_object('audience', to_jsonb(personal_audience_both(
       array(select jsonb_array_elements_text(a->'audience')), array(select jsonb_array_elements_text(b->'audience')))))
-    else a || b end
+    else a || b end)
+    || (case when (a->>'reached')::boolean is true or (b->>'reached')::boolean is true
+      then '{"reached": true}'::jsonb else '{}'::jsonb end)
 $$;--> statement-breakpoint
 -- Absorbs `p` into the run `p_run`: one statement, written only when it changes something.
 CREATE OR REPLACE FUNCTION run_absorb_into(p_run uuid, p jsonb) RETURNS void LANGUAGE sql AS $$
-  update agent_runs r set personal_audience = (run_absorb(r, p)).personal_audience
-  where r.id = p_run and (run_absorb(r, p)).personal_audience is distinct from r.personal_audience
+  update agent_runs r set personal_audience = (run_absorb(r, p)).personal_audience,
+    personal_reached = (run_absorb(r, p)).personal_reached
+  where r.id = p_run and ((run_absorb(r, p)).personal_audience is distinct from r.personal_audience
+    or (run_absorb(r, p)).personal_reached is distinct from r.personal_reached)
+$$;--> statement-breakpoint
+-- Whether a run read something private from outside its own conversation (fourteenth round): a personal agent's run
+-- that read, through these channels, runs, messages or files, anything from another conversation that not every member
+-- of the workspace reads (a public channel's is everyone's) is `personal_reached`, and every refusal applies to it.
+-- Its own conversation is its channel. `p_unknown`: a source that can't be classified (fail closed).
+CREATE OR REPLACE FUNCTION run_reach(p_run uuid, p_channels uuid[], p_runs uuid[], p_messages uuid[],
+  p_artifacts uuid[], p_unknown boolean) RETURNS void LANGUAGE sql AS $$
+  update agent_runs r set personal_reached = true
+  where r.id = p_run and not r.personal_reached
+    and exists (select 1 from agents a where a.org_id = r.org_id and a.id = r.agent_id and a.scope = 'personal')
+    and (p_unknown
+      or exists (select 1 from channels c where c.org_id = r.org_id and c.id <> r.channel_id and (
+          c.id = any(p_channels)
+          or c.id in (select m.channel_id from messages m where m.org_id = r.org_id and m.id = any(p_messages))
+          or c.id in (select pr.channel_id from agent_runs pr where pr.org_id = r.org_id and pr.id = any(p_runs)
+            and pr.id <> r.id))
+        and not (c.kind = 'channel' and c.visibility = 'public' and cardinality(c.audience_role_ids) = 0))
+      or exists (select 1 from artifacts f left join channels c on c.id = f.channel_id
+        where f.org_id = r.org_id and f.id = any(p_artifacts)
+          and f.channel_id is distinct from r.channel_id and f.share <> 'everyone'
+          and f.channel_id is not null
+          and not (c.kind = 'channel' and c.visibility = 'public' and cardinality(c.audience_role_ids) = 0)))
 $$;--> statement-breakpoint
 -- Absorbs what each of these messages carries into the run `p_run`.
 CREATE OR REPLACE FUNCTION run_absorb_messages(p_run uuid, p_messages uuid[]) RETURNS void LANGUAGE plpgsql AS $$

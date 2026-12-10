@@ -332,7 +332,7 @@ export async function widgetRoutineEnded(
             await db
               .select({ id: schema.agentRuns.id })
               .from(schema.agentRuns)
-              .where(and(eq(schema.agentRuns.id, agentRunId), sql`${schema.agentRuns.personalAudience} is not null`))
+              .where(and(eq(schema.agentRuns.id, agentRunId), sql`${schema.agentRuns.personalReached}`))
               .limit(1)
           )[0],
       );

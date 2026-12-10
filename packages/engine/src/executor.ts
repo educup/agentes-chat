@@ -355,6 +355,7 @@ import {
   lockAudience,
   reachKey,
   reachSettingsOf,
+  rememberReader,
   storedAudience,
 } from "./personal-agents/reach";
 import { computerTurnParts, createProfiler, type Span, type StageTiming, spanUnionMs } from "./profile";
@@ -1696,6 +1697,8 @@ async function executeRunInner(
   // Asked in the main timeline, the run answers there; asked in a thread, in that thread.
   // A top-level trigger is read here, together with the channel, and reused for the context below.
   const topLevel = run.threadRootId === run.triggerMessageId;
+  // The read doors know where this run answers from here on: its own conversation's reads mark nothing (`markReached`).
+  rememberReader(run.id, { channelId: run.channelId });
   const [firstChannel, topTrigger] = await Promise.all([
     getChannelCached(db, run.orgId, run.channelId),
     // The run reads its trigger with any held words delivered to it (ADR 0283 §13).
@@ -2104,6 +2107,8 @@ async function executeRunInner(
   // (ADR 0283 §5), and it answers only where its owner may post, to that audience (§7).
   // Read from the process's agent cache, which the run reads below anyway: a workspace agent's run pays nothing here.
   const personalRun = (await getAgentCached(db, run.orgId, run.agentId))?.scope === "personal";
+  // The read doors know this run from here on (`markReached`): no statement of theirs for a workspace agent's run.
+  rememberReader(run.id, { channelId: run.channelId, personal: personalRun });
   if (personalRun) await ensurePersonalAudience(db, run);
   const postRefusal = personalRun ? await personalPostRefusal(db, run) : null;
   if (postRefusal) {

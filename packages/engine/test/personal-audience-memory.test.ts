@@ -109,7 +109,7 @@ describe("held runs and memory (ADR 0283 §13, fourteenth round)", () => {
       f = await setup();
       const w = await world(role);
       const ctx = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "pessoal, lembrem disso");
-      await absorb(f.db, f.org.id, ctx.runId, { audience: [w.bruno.id] });
+      await absorb(f.db, f.org.id, ctx.runId, { audience: [w.bruno.id], reached: true });
       const res = await use(contextTools(), ctx, "remember", { content: "o segredo-146", for: "team" });
       expect(res.isError).toBe(true);
       expect(res.content).toContain("keeps memory only for itself");
@@ -121,7 +121,7 @@ describe("held runs and memory (ADR 0283 §13, fourteenth round)", () => {
     f = await setup();
     const w = await world("admin");
     const ctx = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "muda as instruções");
-    await absorb(f.db, f.org.id, ctx.runId, { audience: [w.bruno.id] });
+    await absorb(f.db, f.org.id, ctx.runId, { audience: [w.bruno.id], reached: true });
     for (const input of [
       { target: "org_context", change: "o segredo-147 vale para todos" },
       { target: "agents", agents: ["dev"], change: "o segredo-147 vale para o dev" },
@@ -139,7 +139,7 @@ describe("held runs and memory (ADR 0283 §13, fourteenth round)", () => {
     f = await setup();
     const w = await world();
     const ctx = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "sempre responda em português");
-    await absorb(f.db, f.org.id, ctx.runId, { audience: [w.bruno.id] });
+    await absorb(f.db, f.org.id, ctx.runId, { audience: [w.bruno.id], reached: true });
     const res = await use(contextTools(), ctx, "remember", { kind: "rule", content: "o segredo-148 sempre" });
     expect(res.isError).toBe(true);
     const [rule] = await f.db
@@ -171,7 +171,7 @@ describe("held runs and memory (ADR 0283 §13, fourteenth round)", () => {
     const w = await world();
     // Held to Carla alone (an answer it read was hers): Bruno reads Dot's memory page and receipts.
     const ctx = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "anota isso");
-    await absorb(f.db, f.org.id, ctx.runId, { audience: [w.carla.id] });
+    await absorb(f.db, f.org.id, ctx.runId, { audience: [w.carla.id], reached: true });
     const saved = await use(contextTools(), ctx, "remember", { title: "Nota", content: "o segredo-149" });
     expect(saved.isError).toBe(true);
     const how = await use(contextTools(), ctx, "save_how_to", {
@@ -187,7 +187,7 @@ describe("held runs and memory (ADR 0283 §13, fourteenth round)", () => {
     f = await setup();
     const w = await world();
     const held = await runOf(w.dot.id, w.bruno.id, w.withDot.id);
-    await absorb(f.db, f.org.id, held.runId, { audience: [w.bruno.id] });
+    await absorb(f.db, f.org.id, held.runId, { audience: [w.bruno.id], reached: true });
     await f.db.insert(schema.contextItems).values({
       orgId: f.org.id,
       kind: "note",
@@ -225,7 +225,7 @@ describe("held runs and the notebook (ADR 0283 §13, fourteenth round)", () => {
     const w = await world();
     const writer = await runOf(w.dot.id, w.bruno.id, w.withDot.id);
     // Held to Carla alone: Bruno, who reads this DM, isn't in its audience.
-    await absorb(f.db, f.org.id, writer.runId, { audience: [w.carla.id] });
+    await absorb(f.db, f.org.id, writer.runId, { audience: [w.carla.id], reached: true });
     await writeNotebook(f.db, {
       orgId: f.org.id,
       agentId: w.dot.id,
@@ -250,7 +250,7 @@ describe("held runs and the notebook (ADR 0283 §13, fourteenth round)", () => {
     // Held to Bruno: his DM's run reads it, and keeps its audience.
     await f.db
       .update(schema.agentRuns)
-      .set({ personalAudience: [w.bruno.id] })
+      .set({ personalAudience: [w.bruno.id], personalReached: true })
       .where(eq(schema.agentRuns.id, writer.runId));
     const fits = await runOf(w.dot.id, w.bruno.id, w.withDot.id);
     expect(await notebookPrompt(f.db, { ...fits, runId: fits.runId })).toContain("segredo-151");
@@ -262,7 +262,7 @@ describe("held runs and the notebook (ADR 0283 §13, fourteenth round)", () => {
     f = await setup();
     const w = await world();
     const ctx = await runOf(w.dot.id, w.bruno.id, w.withDot.id);
-    await absorb(f.db, f.org.id, ctx.runId, { audience: [w.carla.id] });
+    await absorb(f.db, f.org.id, ctx.runId, { audience: [w.carla.id], reached: true });
     const res = await use([createNotebookToolSource()], ctx, "notebook_write", { content: "o segredo-152" });
     expect(res.isError).toBe(true);
     expect(await readNotebook(f.db, f.org.id, w.dot.id, w.bruno.id)).toBeNull();
@@ -286,7 +286,7 @@ describe("a long thread's automatic summary (ADR 0283 §13, fourteenth round)", 
     if (!summary) throw new Error("no summary");
     // Made of a held run's words too (a personal agent's run held to Bruno).
     const held = await runOf(w.dot.id, w.bruno.id, w.withDot.id);
-    await absorb(f.db, f.org.id, held.runId, { audience: [w.bruno.id] });
+    await absorb(f.db, f.org.id, held.runId, { audience: [w.bruno.id], reached: true });
     await f.db
       .update(schema.contextItems)
       .set({ sourceIds: [...summary.sourceIds, held.runId] })

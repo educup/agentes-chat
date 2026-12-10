@@ -55,7 +55,7 @@ import { cutMarked, cutText, inertJson, inertLinks, pgSafeJson, pgSafeText } fro
 import { gitVerbOf } from "../git/hosts/refs";
 import { mergeReposOfCall, recordMergeDone, reposOfGithubCall } from "../git/repos";
 import { recordRead } from "../outbound";
-import { storedAudience } from "../personal-agents/reach";
+import { heldReached, storedAudience } from "../personal-agents/reach";
 import { BOUNDED_TOOL_REFUSAL, boundedPolicyOf, heldReadersFit } from "../personal-agents/tool-policy";
 import { ownerOnlyPerson, personalLostNote } from "../personal-use";
 import { relayedRefusal, routineCreatorOf } from "../requester";
@@ -1247,7 +1247,8 @@ export function createToolGateway(deps: {
     if (!ctx.runId) return false;
     const bounded = boundedPolicyOf(tool, input);
     if (bounded === "read" || (bounded === "audience-aware" && !tool.heldReaders)) return false;
-    const bound = await storedAudience(ctx.db, ctx.orgId, ctx.runId);
+    // Held for the refusals (fourteenth round): only once it reached something private from elsewhere.
+    const bound = await heldReached(ctx.db, ctx.orgId, ctx.runId);
     if (!bound) return false;
     return bounded === "refuse-when-bounded" || !(await heldReadersFit(tool, input, ctx, bound));
   }
