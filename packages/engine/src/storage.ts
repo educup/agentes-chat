@@ -579,9 +579,11 @@ export interface InstanceStoredBytes {
  */
 export async function instanceStoredBytes(db: Database): Promise<InstanceStoredBytes> {
   // Out of the Drive's trash, the workspace matched on both sides as for one workspace.
+  // A held file's bytes are no one's to read, an operator's least (ADR 0283 §13, eighteenth round): left out here as from
+  // each workspace's meters, so this total is their sum and a workspace with only held bytes isn't counted.
   const kept = (orgId: unknown, artifactId: unknown) =>
     sql`join ${artifacts} on ${artifacts.id} = ${artifactId} and ${artifacts.orgId} = ${orgId}
-      and ${artifacts.deletedAt} is null`;
+      and ${artifacts.deletedAt} is null and not ${fileHeldFromSql(sql.raw(`"artifacts"."id"`), null)}`;
   const [total] = rowsOf<{ storageBytes: number | null; workspaces: number; ownStorageWorkspaces: number }>(
     await heavyRead(
       db,
@@ -814,11 +816,12 @@ export async function runMigration(deps: StorageDeps, migrationId: string, optio
         const object = await source.get(v.blobKey);
         if (!object) throw new StorageError("not_found", `missing object ${v.blobKey}`);
         const key = `${target.prefix}artifacts/${v.artifactId}/v${v.version}`;
-        // After the read, decided and written under the file's locks (ADR 0283 §13, seventeenth round, R6): a file that
-        // became held meanwhile, even while its bytes were read, stays in the platform's storage.
+        // Uploaded first, then decided under the file's locks in a short transaction that flips the pointer (ADR 0283
+        // §13, seventeenth and eighteenth rounds, R6): a file that became held meanwhile, even during the read or the
+        // upload, stays in the platform's storage, and the copy just made goes.
+        await target.store.put(key, object.body, { contentType: object.contentType });
         moved = await db.transaction(async (tx) => {
           if (target.storageConfigId !== null && (await fileHeldLocked(tx, v.artifactId))) return false;
-          await target.store.put(key, object.body, { contentType: object.contentType });
           await tx
             .update(artifactVersions)
             .set({ storageConfigId: target.storageConfigId, blobKey: key })
@@ -826,6 +829,9 @@ export async function runMigration(deps: StorageDeps, migrationId: string, optio
           return true;
         });
         if (!moved) {
+          if (v.storageConfigId !== target.storageConfigId || key !== v.blobKey) {
+            await target.store.delete(key).catch(() => undefined);
+          }
           cursor = v.id;
           continue;
         }
@@ -899,10 +905,10 @@ export async function runMigration(deps: StorageDeps, migrationId: string, optio
         const object = await source.get(asset.blobKey);
         if (!object) throw new StorageError("not_found", `missing object ${asset.blobKey}`);
         const key = `${target.prefix}artifacts/${asset.artifactId}/assets/${asset.id}`;
-        // After the read, under the file's locks, as the versions (R6).
+        // Uploaded first, then decided and flipped under the file's locks, as the versions (R6).
+        await target.store.put(key, object.body, { contentType: object.contentType });
         const moved = await db.transaction(async (tx) => {
           if (target.storageConfigId !== null && (await fileHeldLocked(tx, asset.artifactId))) return false;
-          await target.store.put(key, object.body, { contentType: object.contentType });
           await tx
             .update(liveAssets)
             .set({ storageConfigId: target.storageConfigId, blobKey: key })
@@ -910,6 +916,9 @@ export async function runMigration(deps: StorageDeps, migrationId: string, optio
           return true;
         });
         if (!moved) {
+          if (asset.storageConfigId !== target.storageConfigId || key !== asset.blobKey) {
+            await target.store.delete(key).catch(() => undefined);
+          }
           kept++;
           continue;
         }

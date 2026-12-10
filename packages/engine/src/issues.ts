@@ -1766,9 +1766,22 @@ export async function listIssueActivity(db: Database, actor: IssueActor, orgId: 
       if (!ids.some((id) => held.has(id) || gone.has(id))) return [r];
       const data = r.data as Record<string, unknown>;
       if (FILE_EVENTS.includes(r.event ?? "") && ids.every((id) => held.has(id))) return [];
+      // A file event's words count the files shown, not the ones it was written with (eighteenth round, L2).
+      const shown = new Set(ids.filter((id) => !held.has(id))).size;
+      const text =
+        r.event === "artifact_linked"
+          ? shown === 1
+            ? "attached a file"
+            : `attached ${shown} files`
+          : r.event === "artifact_unlinked"
+            ? shown === 1
+              ? "removed a file"
+              : `removed ${shown} files`
+            : r.text;
       return [
         {
           ...r,
+          text,
           data: {
             ...data,
             ...(Array.isArray(data.attachments) ? { attachments: project(data.attachments) } : {}),

@@ -10,6 +10,7 @@ import {
   CONNECTOR_ALL,
   classifiedName,
   createBrowserHandoffToolSource,
+  createFileArtifact,
   createMissionBridgeToolSource,
   createToolGateway,
   DESKTOP_SCOPE,
@@ -17,6 +18,7 @@ import {
   type MachineCaller,
   type MachineStatus,
   type McpConnect,
+  openFileConversation,
   SOURCE_POLICY,
   TOOL_POLICY,
   type ToolContext,
@@ -133,12 +135,32 @@ async function serverWithEverything() {
     triggerMessageId: crypto.randomUUID(),
     ...extra,
   });
-  const contexts = [seed.agentId, bare.id, everything.id].flatMap((id) => [
-    ctx(id),
-    ctx(id, { background: true }),
-    ctx(id, { bridge: { machineId: crypto.randomUUID() } }),
-    ctx(id, { bridge: { machineId: crypto.randomUUID(), taskId: crypto.randomUUID() } }),
-  ]);
+  // A picture's own conversation (eighteenth round): the file-comments source lists its tools only there.
+  const [me] = await t.db.select().from(schema.users).where(eq(schema.users.email, "owner@example.com"));
+  if (!me) throw new Error("no owner");
+  const png = new Uint8Array(
+    Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+      "base64",
+    ),
+  );
+  const picture = await createFileArtifact(t.engine.artifacts, { type: "person", userId: me.id }, seed.orgId, {
+    title: "logo",
+    name: "logo.png",
+    bytes: png,
+    contentType: "image/png",
+    channelId: seed.channelId,
+  });
+  const pictureAt = await openFileConversation(t.engine.artifacts, me.id, seed.orgId, picture.id);
+  const contexts = [
+    ...[seed.agentId, bare.id, everything.id].flatMap((id) => [
+      ctx(id),
+      ctx(id, { background: true }),
+      ctx(id, { bridge: { machineId: crypto.randomUUID() } }),
+      ctx(id, { bridge: { machineId: crypto.randomUUID(), taskId: crypto.randomUUID() } }),
+    ]),
+    ctx(seed.agentId, { channelId: pictureAt.channelId }),
+  ];
   return {
     contexts,
     // Tools on demand: the groups not loaded behind the run's own directory. Without: the big app as its directory.
@@ -182,6 +204,9 @@ describe("a held run's tools, from the server's real sources (ADR 0283 §13)", (
       "simulator_start",
       "report",
       "permission_prompt",
+      "look_at_comment",
+      "comment_on_file",
+      "resolve_comment",
     ])
       expect([name, names.has(name)]).toEqual([name, true]);
     expect(builtIn.filter(({ tool }) => !classifiedName(tool.name)).map(({ tool }) => tool.name)).toEqual([]);
