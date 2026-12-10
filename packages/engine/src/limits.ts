@@ -1,4 +1,17 @@
-import { and, count, type Database, type Executor, eq, gt, gte, isNotNull, isNull, schema, sql } from "@agenteschat/db";
+import {
+  and,
+  count,
+  type Database,
+  type Executor,
+  eq,
+  gt,
+  gte,
+  isNotNull,
+  isNull,
+  rowsOf,
+  schema,
+  sql,
+} from "@agenteschat/db";
 import { enqueueMemberContacts } from "./account-contacts";
 import { caches } from "./cache";
 import { ConflictError } from "./errors";
@@ -6,6 +19,7 @@ import { formatBytes } from "./format";
 import type { Judge } from "./judge";
 import { recordOperatorEvent } from "./operator-events";
 import { can, lockOrgMembers, requirePermission } from "./organizations";
+import { fileHeldFromSql } from "./personal-agents/admit";
 import { RouterSkip, type RouterStrategy } from "./router";
 import { storedBytes, usesOwnBucket } from "./storage";
 import { monthStartUtc } from "./usage";
@@ -402,6 +416,33 @@ export async function orgMeters(db: Database, orgId: string) {
   };
 }
 
+/**
+ * What files `viewer` may not see take of this server's storage, stored and uploaded in the last day (ADR 0283 §13,
+ * sixteenth round, M4): those a reached personal run wrote into whose audience leaves them out. The limits enforce the
+ * exact totals (`storageUsage`); a member reads them without these, so a held write's size tells them nothing.
+ */
+async function heldBytesHiddenFrom(db: Executor, orgId: string, viewer: string) {
+  const held = fileHeldFromSql(sql.raw("hb_a.id"), [viewer]);
+  const [row] = rowsOf<{ stored: string; day: string }>(
+    await db.execute(sql`select
+        coalesce((select sum(v.size) from artifact_versions v join artifacts hb_a on hb_a.id = v.artifact_id
+          where v.org_id = ${orgId}::uuid and hb_a.org_id = ${orgId}::uuid and hb_a.deleted_at is null
+            and v.storage_config_id is null and ${held}), 0)
+        + coalesce((select sum(la.size) from live_assets la join artifacts hb_a on hb_a.id = la.artifact_id
+          where la.org_id = ${orgId}::uuid and hb_a.org_id = ${orgId}::uuid and hb_a.deleted_at is null
+            and la.storage_config_id is null and ${held}), 0)
+        + coalesce((select sum(ld.state_bytes) from live_docs ld join artifacts hb_a on hb_a.id = ld.artifact_id
+          where ld.org_id = ${orgId}::uuid and hb_a.org_id = ${orgId}::uuid and hb_a.deleted_at is null
+            and ${held}), 0) as stored,
+        coalesce((select sum(v.size) from artifact_versions v join artifacts hb_a on hb_a.id = v.artifact_id
+          where v.org_id = ${orgId}::uuid and v.storage_config_id is null and v.created_at > ${LAST_DAY} and ${held}), 0)
+        + coalesce((select sum(la.size) from live_assets la join artifacts hb_a on hb_a.id = la.artifact_id
+          where la.org_id = ${orgId}::uuid and la.storage_config_id is null and la.created_at > ${LAST_DAY}
+            and ${held}), 0) as day`),
+  );
+  return { stored: Number(row?.stored ?? 0), day: Number(row?.day ?? 0) };
+}
+
 /** The payer's name while they are in the workspace, as the members list shows them; else null. */
 async function memberName(db: Executor, orgId: string, userId: string) {
   const [row] = await db
@@ -419,12 +460,13 @@ async function memberName(db: Executor, orgId: string, userId: string) {
  */
 export async function orgLimitsView(db: Database, actorId: string, orgId: string) {
   const membership = await requirePermission(db, actorId, orgId, "read");
-  const [limits, members, usage, ownStorage, connectorUsd] = await Promise.all([
+  const [limits, members, usage, ownStorage, connectorUsd, hidden] = await Promise.all([
     getOrgLimits(db, orgId),
     memberCount(db, orgId),
     storageUsage(db, orgId),
     usesOwnBucket(db, orgId),
     connectorSpendThisMonth(db, orgId),
+    heldBytesHiddenFrom(db, orgId, actorId),
   ]);
   const payerId = limits.payerUserId;
   const you = payerId === actorId;
@@ -443,8 +485,11 @@ export async function orgLimitsView(db: Database, actorId: string, orgId: string
       canAddSeats: limits.members !== null && limits.membersMax !== null && limits.members < limits.membersMax,
       payer,
     },
-    storage: { usedBytes: usage.usedBytes, limitBytes: limits.storageBytes, ownStorage },
-    uploads: { usedBytes24h: usage.uploadBytes24h, limitBytesPerDay: limits.uploadBytesPerDay },
+    storage: { usedBytes: Math.max(0, usage.usedBytes - hidden.stored), limitBytes: limits.storageBytes, ownStorage },
+    uploads: {
+      usedBytes24h: Math.max(0, usage.uploadBytes24h - hidden.day),
+      limitBytesPerDay: limits.uploadBytesPerDay,
+    },
     connectors: { usedUsd: connectorUsd, limitUsd: limits.connectorUsdPerMonth },
   };
 }

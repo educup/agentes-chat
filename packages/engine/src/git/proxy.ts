@@ -366,13 +366,16 @@ async function proxyGit(
       actor: { type: "agent", id: claims.agentId },
       action: "git.push_refused",
       target: { type: "git_repo", id: repoName },
-      details: { reason: code },
+      // Its reason under `refusal`, which a held run's row keeps (`recordAudit`); never a ref.
+      details: { refusal: code },
       ...(runId ? { runId } : {}),
     }).catch(() => undefined);
     return text(403, `agentes: ${why}`);
   };
   const personalPush =
-    service === "git-receive-pack" && agent.scope === "personal" ? await personalPushRun(deps.db, claims) : null;
+    service === "git-receive-pack" && agent.scope === "personal"
+      ? await personalPushRun(deps.db, { ...claims, machineId: machine.id })
+      : null;
   if (personalPush && !personalPush.ok) {
     return pushRefused(
       personalPush.code,
@@ -405,18 +408,31 @@ async function proxyGit(
       ? text(403, `agentes: ${appMissMessage(repoName, "not_installed")}`)
       : text(502, `agentes: the organization's ${host.label} connection has no usable token`);
   }
-  // A run that reached something private pushes only where everyone who reads the repository is in its audience.
-  if (
-    personalPush?.ok &&
-    personalPush.bound &&
-    !(await repoReadersFit(deps.db, claims.orgId, host, at, bearer, parsed.path, personalPush.bound))
-  ) {
-    return pushRefused(
-      "readers",
-      personalPush.runId,
-      `${repoName} is read by people outside who reads where ${agent.handle} answers (or ${host.label} doesn't say who reads it): it pushes there nothing of this run`,
-    );
-  }
+  /**
+   * A personal agent's push judged now (ADR 0283, sixteenth round): its credential's run still going on, and every run
+   * of it working on this computer with it, the strictest of their audiences (`personalPushRun`); a run that reached
+   * something private pushes only where everyone who reads the repository is in it. Before the advertisement, and again
+   * right before the pack is forwarded. Null: it may.
+   */
+  const judgePersonalPush = async (): Promise<Response | null> => {
+    if (!personalPush) return null;
+    const now = await personalPushRun(deps.db, { ...claims, machineId: machine.id });
+    if (!now.ok)
+      return pushRefused(
+        now.code,
+        now.runId,
+        `${agent.handle} is a personal agent: it pushes only in a turn of a run that is still going on`,
+      );
+    if (now.bound && !(await repoReadersFit(deps.db, claims.orgId, host, at, bearer, parsed.path, now.bound)))
+      return pushRefused(
+        "readers",
+        now.runId,
+        `${repoName} is read by people outside who reads where ${agent.handle} answers (or ${host.label} can't show who reads it): it pushes there nothing of this run`,
+      );
+    return null;
+  };
+  const judged = await judgePersonalPush();
+  if (judged) return judged;
   /** A personal agent's run, named at the top of its push's audit rows: a held run's keep no ref (`recordAudit`). */
   const pushRun = personalPush?.ok ? { runId: personalPush.runId } : {};
   /** What the computer's own guard says of GitHub's tools, in this host's names. */
@@ -602,6 +618,9 @@ async function proxyGit(
   }).catch(() => null);
   const personToken =
     person?.host === host.id ? await hostConnectionToken(deps.connectors, person.connection).catch(() => null) : null;
+  // Judged again right before the pack leaves (sixteenth round): the run may have ended or reached something meanwhile.
+  const late = await judgePersonalPush();
+  if (late) return late;
   let res = personToken ? await forward(body, basic(host.gitLogin(personToken))) : null;
   const asPerson = res !== null && res.status !== 401 && res.status !== 403 && res.status !== 404;
   if (res && !asPerson) await res.body?.cancel().catch(() => undefined);

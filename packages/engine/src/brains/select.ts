@@ -35,7 +35,7 @@ import type { ModelGateway } from "../gateway";
 import type { MachineStatus } from "../machine-hub";
 import { lentOfflineText, lentOnlyOffline, maintenanceWords, pausedMessage } from "../machines";
 import { missionTurnFor } from "../missions-engine";
-import { sessionAdmitted } from "../personal-agents/session-admit";
+import { bindSession, sessionAdmitted } from "../personal-agents/session-admit";
 import {
   isRightHand,
   type RightHandStandIn,
@@ -852,8 +852,7 @@ export async function sessionFor(
     }
   }
   const sessionId = id ?? brainSessionId(agent.id, `${conversation}:${run.id}`, kind);
-  if (!options.peek)
-    await db.update(schema.agentRuns).set({ brainSessionId: sessionId }).where(eq(schema.agentRuns.id, run.id));
+  if (!options.peek) await bindSession(db, run, sessionId);
   return id
     ? { id: sessionId, resume: await sessionUsed(db, run, kind, sessionId), partsRead, refreshRead }
     : { id: sessionId, resume: false, ...(notPickedUp ? { notPickedUp } : {}) };

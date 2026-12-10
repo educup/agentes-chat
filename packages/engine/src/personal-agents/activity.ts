@@ -184,7 +184,12 @@ export async function channelActivityForViewers(db: Database, orgId: string, eve
   const projected = await projectActivity(db, orgId, event);
   // A file's card (`artifact.created`, `artifact.updated`) a reached personal run wrote into (ADR 0283 §13, fifteenth
   // round): its title and facts go live only to who is in every such run's audience, whoever subscribes to where it is.
-  const fileId = event.type.startsWith("artifact.") ? recordOf(frame.artifact).id : undefined;
+  // The events that name a file by id alone (`artifact.deleted`, `live.presence`) too (sixteenth round, M4).
+  const fileId = event.type.startsWith("artifact.")
+    ? (recordOf(frame.artifact).id ?? frame.artifactId)
+    : event.type === "live.presence"
+      ? frame.artifactId
+      : undefined;
   const audiences = typeof fileId === "string" ? await heldFileAudiences(db, fileId) : [];
   const project =
     audiences.length === 0

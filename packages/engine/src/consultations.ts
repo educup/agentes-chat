@@ -54,7 +54,7 @@ import type { Notice } from "./notices";
 import { notifyAgentUnreached } from "./notification-producers";
 import { BusyJobError } from "./outbox";
 import { runReadOutsideById } from "./outside";
-import { admitHeld, heldMessageSql, runMessage, WITHHELD_TEXT } from "./personal-agents/admit";
+import { admitHeld, decideHeld, heldMessageSql, markRead, runMessage, WITHHELD_TEXT } from "./personal-agents/admit";
 import { ownersAgentByHandle } from "./personal-agents/consult";
 import { audienceFirst } from "./personal-agents/gate";
 import { heldFailure } from "./personal-agents/held-steps";
@@ -191,7 +191,7 @@ async function heldToWorkspace(ctx: ToolContext, target: { id: string; scope?: s
 }
 
 /** A run that became reached between its check and its write (R3): nothing is written. */
-class ReachedBeforeWrite extends Error {}
+export class ReachedBeforeWrite extends Error {}
 
 /**
  * Whether the question or note run `runId` is writing to a workspace agent goes unheld (fifteenth round): a personal
@@ -460,7 +460,7 @@ export function createAskAgentToolSource(
               consultation: { id: consultationId, origins: reached.origins },
               ...(relays ? { readOutside: true } : {}),
             },
-            ...(unheld ? { unheld: { consultationId } } : {}),
+            ...(unheld ? { unheld: { consultationId, targetAgentId: target.id } } : {}),
           });
           // A run of the consulted agent still active in this DM for the same person reads the question at
           // its next step: the consultation waits on that run then. Another person's run never takes it.
@@ -834,7 +834,7 @@ export async function sendNote(
         consultation: { id: consultationId, origins },
         ...(relays ? { readOutside: true } : {}),
       },
-      ...(unheld ? { unheld: { consultationId } } : {}),
+      ...(unheld ? { unheld: { consultationId, targetAgentId: input.targetAgentId } } : {}),
     });
     // A run of the other agent at work in this DM for the same person takes it: the row waits on that run. A personal
     // agent's run starts once its row exists (ADR 0283 §13, `personalConsultationSql`).
@@ -1059,21 +1059,24 @@ function heldOutcome<T extends Pick<AgentConsultationRow, "status" | "answer">>(
 }
 
 /**
- * A personal external agent's answer that goes on marks the run it reaches as having reached something private from
- * elsewhere (ADR 0283 §13, phase 2's fourteenth round): it reads its owner's conversations from outside, and no run of
- * ours traces what it read, so what it says may carry them. A workspace external agent's doesn't: it is consulted only
- * where it may read every source of the asking run. A withheld answer reaches nothing.
+ * A personal external agent's answer that goes on marks its consultation's run (the run here that handed it the
+ * question) as having reached something private from elsewhere (ADR 0283 §13): it reads its owner's conversations from
+ * outside, and no run of ours traces what it read, so what it says may carry them. Phase 2's consultation rule
+ * (`run_provenance_of`, sixteenth round) then carries `reached` on every notice about that consultation to whoever reads
+ * it, the asker included: one path for every relay. A workspace external agent's answer doesn't: it is consulted only
+ * where it may read every source of the asking run. A withheld answer reaches nothing. Before the notice is written.
  */
 async function takeExternalReach(
   tx: Executor,
-  row: Pick<AgentConsultationRow, "orgId" | "targetAgentId" | "status" | "answer">,
+  row: Pick<AgentConsultationRow, "orgId" | "targetAgentId" | "targetRunId" | "status" | "answer">,
   askerRunId: string,
 ) {
   if (row.status !== "answered" || !row.answer || row.answer === PERSONAL_ANSWER_WITHHELD) return;
   if (!(await isExternalAgent(tx, row.orgId, row.targetAgentId))) return;
   const { personalOwnerOf } = await import("./personal-agents/reach");
   if (!(await personalOwnerOf(tx, row.orgId, row.targetAgentId))) return;
-  await absorb(tx, row.orgId, askerRunId, { reached: true });
+  // Its run here when there is one (the notice carries it on); else the asker itself.
+  await absorb(tx, row.orgId, row.targetRunId ?? askerRunId, { reached: true });
 }
 
 /** A personal agent's run on a question or note whose row now exists (ADR 0283 §13): started, and the row tied to it. */
@@ -1556,7 +1559,8 @@ export async function handOffsFrom(
     /** The run that reads them: words a held run wrote reach it only as `admitHeld` lets them (ADR 0283 §13). */
     id?: string;
   },
-  options: { openOnly?: boolean } = {},
+  /** `peek`: a yes/no about them, whose words reach no model: nothing is taken in nor marked (R5). */
+  options: { openOnly?: boolean; peek?: boolean } = {},
 ): Promise<HandOff[]> {
   const conversation = replyThreadOf(run) ? sql`r.thread_root_id = ${run.threadRootId}::uuid` : inChannelRun(sql`r`);
   const rows = rowsOf<{
@@ -1603,17 +1607,27 @@ export async function handOffsFrom(
   const date = (v: string | Date | null) => (v === null ? null : new Date(v));
   // A question by the run that asked it, an answer by the run that gave it (ADR 0283 §13): a held one's words only as
   // `admitHeld` lets the reading run have them; a reader with no run gets none of them.
-  const admitted = rows.length
-    ? await admitHeld(
-        db,
-        run.orgId,
-        run.id ?? null,
-        rows.flatMap((r) => [
-          { id: `q:${r.id}`, producerRunId: r.asker_run_id },
-          ...(r.answer !== null ? [{ id: `a:${r.id}`, producerRunId: r.target_run_id }] : []),
-        ]),
-      )
-    : new Set<string>();
+  const decision = await decideHeld(
+    db,
+    run.orgId,
+    run.id ?? null,
+    rows.flatMap((r) => [
+      { id: `q:${r.id}`, producerRunId: r.asker_run_id },
+      ...(r.answer !== null ? [{ id: `a:${r.id}`, producerRunId: r.target_run_id }] : []),
+    ]),
+  );
+  const admitted = decision.admitted;
+  // What it returns it takes in; the run is marked by each consultation (`run_reach`'s one rule, sixteenth round: where
+  // it was asked from, and an answer only when its run kept an audience or reached something).
+  if (!options.peek && rows.length > 0) {
+    await decision.takeIn(admitted, { mark: false });
+    await markRead(
+      db,
+      run.orgId,
+      run.id ?? null,
+      rows.map((r) => ({ id: r.id, refs: [r.id] })),
+    );
+  }
   return rows.map((r) => ({
     id: r.id,
     kind: r.kind,
@@ -4250,14 +4264,26 @@ export async function handedFor(
     .limit(HANDED_REMEMBERED);
   // Each question by the run that asked it (twelfth round): a held one's words only as `admitHeld` admits them.
   const heldAsks = rows.filter((r) => r.askerHeld === true || r.askerHeld === "t");
-  const admittedAsks = heldAsks.length
-    ? await admitHeld(
-        db,
-        orgId,
-        readerRunId,
-        heldAsks.map((r) => ({ id: r.id, producerRunId: r.askerRunId })),
-      )
-    : new Set<string>();
+  const askDecision = await decideHeld(
+    db,
+    orgId,
+    readerRunId,
+    heldAsks.map((r) => ({ id: r.id, producerRunId: r.askerRunId })),
+  );
+  const admittedAsks = askDecision.admitted;
+  // Every question it returns marks the run by its consultation (sixteenth round, R1): a workspace agent's question
+  // asked from a conversation not everyone reads too, not only a held asker's.
+  if (rows.length > 0) {
+    await askDecision.takeIn(admittedAsks, { mark: false });
+    await markRead(
+      db,
+      orgId,
+      readerRunId,
+      rows
+        .filter((r) => !(r.askerHeld === true || r.askerHeld === "t") || admittedAsks.has(r.id))
+        .map((r) => ({ id: r.id, refs: [r.id] })),
+    );
+  }
   const asked = new Set(
     rows.filter((r) => !(r.askerHeld === true || r.askerHeld === "t") || admittedAsks.has(r.id)).map((r) => r.id),
   );

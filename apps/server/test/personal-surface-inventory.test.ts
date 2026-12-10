@@ -512,6 +512,12 @@ const behaviors: Record<string, Behavior> = {
       "operator GET /api/operator/v1/orgs/{orgId}/routines": "operatorRoutines",
     }),
   },
+  "screen-handoff-held": {
+    file: "packages/engine/test/personal-agents-reach-computer-r16.test.ts",
+    title: "a screen handed to a person is audience-aware: a personal agent's reaches its owner alone",
+    covers: ({ surface, entry }) =>
+      surface === "model" && entry.startsWith("packages/engine/src/browser/handoff.ts#tool/ask:"),
+  },
   "stable-git-identity": {
     file: "packages/engine/test/git.test.ts",
     title:

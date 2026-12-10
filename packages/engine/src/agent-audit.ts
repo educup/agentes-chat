@@ -6,6 +6,7 @@ import { othersLabel } from "./connectors/personal";
 import { serverUrlShown } from "./connectors/presets";
 import { cutText } from "./format";
 import { can, requirePermission } from "./organizations";
+import { fileHeldFromSql } from "./personal-agents/admit";
 import { personalAuditVisibleSql } from "./personal-agents/audit";
 import { MAKE_KEY_TOOL, REQUEST_SECRET_TOOL } from "./secrets";
 import { taskSeenSql } from "./task-access";
@@ -358,6 +359,10 @@ export async function listAudit(
       and(
         eq(auditLog.orgId, orgId),
         personalAuditVisibleSql(actorId),
+        // A row about a file a reached personal run wrote into: only for who is in its audience (sixteenth round, M2).
+        sql`not (${auditLog.targetType} = 'artifact'
+          and ${auditLog.targetId} ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+          and ${fileHeldFromSql(sql`(${auditLog.targetId})::uuid`, [actorId])})`,
         filter.actorType ? eq(auditLog.actorType, filter.actorType) : undefined,
         filter.actorId ? eq(auditLog.actorId, filter.actorId) : undefined,
         filter.via

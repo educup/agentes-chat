@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { createMemoryRateLimiter } from "@agenteschat/adapters";
-import { and, asc, eq, inArray, isNotNull, schema, sql } from "@agenteschat/db";
+import { and, asc, eq, inArray, isNotNull, rowsOf, schema, sql } from "@agenteschat/db";
 import type { ModelRequest } from "@agenteschat/providers";
 import { systemText } from "@agenteschat/providers";
 import {
@@ -2863,26 +2863,35 @@ describe("a personal external agent's late answer relays as an on-time one (ADR 
       .select()
       .from(schema.messageHeldText)
       .where(eq(schema.messageHeldText.messageId, notice.id));
-    const [asker] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, run.id));
-    return { bruno, notice, words: held?.body ?? notice.body, asker };
+    // What the notice carries to whoever reads it (phase 2's `run_provenance_of`), and Dot's run for the question.
+    const [carried] = rowsOf<{ p: { reached?: boolean } }>(
+      await f.db.execute(sql`select run_provenance_of(m) as p from messages m where m.id = ${notice.id}::uuid`),
+    );
+    const [dotRun] = late?.targetRunId
+      ? await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, late.targetRunId))
+      : [];
+    return { bruno, notice, words: held?.body ?? notice.body, carriesReached: carried?.p.reached === true, dotRun };
   }
 
   test("where only its owner reads, it is relayed held to that audience", async () => {
-    const { bruno, notice, words, asker } = await lateAnswer("dm");
+    const { bruno, notice, words, carriesReached, dotRun } = await lateAnswer("dm");
     // Relayed with the audience checked for it (`relayed`): without it, no audience would be stored.
     expect(notice.audience).toEqual([bruno.id]);
     expect(words).toContain("Late: it is 42");
-    // What it said may carry its owner's conversations from outside: the run it reached has reached them too.
-    expect(asker?.personalReached).toBe(true);
+    // What it said may carry its owner's conversations from outside: its run here is marked, and the notice carries
+    // `reached` to whoever reads it (phase 2's consultation rule), the asker included.
+    expect(dotRun?.personalReached).toBe(true);
+    expect(carriesReached).toBe(true);
   });
 
   test("where others read too, it is withheld", async () => {
-    const { notice, words, asker } = await lateAnswer("general");
+    const { notice, words, carriesReached, dotRun } = await lateAnswer("general");
     // Withheld (`relayed`): without it, its words would reach #general.
     expect(words).not.toContain("Late: it is 42");
     expect(words).toContain("can't reach here");
     expect(notice.audience).toBeNull();
-    // Withheld, it reached nothing.
-    expect(asker?.personalReached).toBe(false);
+    // Withheld, it reached nothing: neither its run nor the notice carries `reached`.
+    expect(dotRun?.personalReached ?? false).toBe(false);
+    expect(carriesReached).toBe(false);
   });
 });

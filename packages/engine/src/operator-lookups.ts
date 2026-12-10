@@ -25,6 +25,7 @@ import { machineOnline } from "./machines";
 import { operatorRole } from "./operator";
 import { ms, orgExists, type PageQuery, pageOf, UuidCursor } from "./operator-paging";
 import { operatorMessageVisibleSql } from "./personal-agents/activity";
+import { fileHeldFromSql } from "./personal-agents/admit";
 
 /**
  * Lookups of the operator API (ADR 0056): accounts, a workspace's people, channels and agents, and what a pasted
@@ -621,7 +622,9 @@ const findFiles = async (db: Database, where: Where) =>
         createdAt: artifacts.createdAt,
       })
       .from(artifacts)
-      .where(where)
+      // A file a reached personal run wrote into (ADR 0283 §13, sixteenth round, M4): an operator, in no audience, never
+      // learns it exists, nor its version or place.
+      .where(and(where, sql`not ${fileHeldFromSql(sql.raw(`"artifacts"."id"`), null)}`))
       .orderBy(asc(artifacts.id))
       .limit(OPERATOR_RESOLVE_MAX)
   ).map(matchOf("file"));

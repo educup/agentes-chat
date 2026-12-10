@@ -306,7 +306,15 @@ function fakeGitHub(
     /** Our GitHub App on acme (installation 5), without these permissions (asking for one is a 422). */
     app?: { lacks: string[] };
     /** Who reads acme/app (`private`, `/collaborators`); absent: GitHub doesn't say. */
-    readers?: { private: boolean; collaborators: { id: number; login: string }[] };
+    readers?: {
+      private: boolean;
+      collaborators: { id: number; login: string }[];
+      /** A fork, how many forks, who owns it (Ana's account by default), its deploy keys (default none). */
+      fork?: boolean;
+      forks?: number;
+      owner?: { id: number; type: "User" | "Organization" };
+      keys?: unknown[] | "hidden";
+    };
   } = {},
 ) {
   const calls: { url: string; method: string; auth: string | null; body: number; text?: string }[] = [];
@@ -326,6 +334,10 @@ function fakeGitHub(
     const api = url.startsWith(`${apiUrl}/repos/acme/app/`) ? url.slice(`${apiUrl}/repos/acme/app/`.length) : "";
     const named = (prefix: string) =>
       api.startsWith(prefix) ? api.slice(prefix.length).split("/").map(decodeURIComponent).join("/") : null;
+    if (api.startsWith("keys")) {
+      const keys = options.readers?.keys ?? [];
+      return keys === "hidden" ? new Response("no", { status: 404 }) : Response.json(keys);
+    }
     if (api.startsWith("collaborators"))
       return options.readers ? Response.json(options.readers.collaborators) : new Response("no", { status: 403 });
     const branch = named("branches/");
@@ -359,7 +371,14 @@ function fakeGitHub(
     if (url.endsWith("/repos/acme/app"))
       return Response.json({
         default_branch: options.defaultBranch ?? "main",
-        ...(options.readers ? { private: options.readers.private } : {}),
+        ...(options.readers
+          ? {
+              private: options.readers.private,
+              fork: options.readers.fork ?? false,
+              forks_count: options.readers.forks ?? 0,
+              owner: options.readers.owner ?? { id: 101, type: "User" },
+            }
+          : {}),
       });
     if (url.endsWith("/repos/acme/app/pulls") && init?.method === "POST") {
       return Response.json({ number: 7, html_url: "https://github.com/acme/app/pull/7" }, { status: 201 });
@@ -591,6 +610,8 @@ describe("git proxy", () => {
     expect(more).toEqual([]);
     expect(row?.runId).toBe(p.run.id);
     expect(JSON.stringify(row?.details)).not.toContain("agentes/");
+    // Its reason, under the field a held run's row keeps (sixteenth round).
+    expect(row?.details).toMatchObject({ refusal: "readers" });
     // An account nobody here connected, or a public repository: the same.
     p.w.github.options.readers = {
       private: true,
@@ -602,6 +623,71 @@ describe("git proxy", () => {
     expect((await p.push(f.agent.id)).status).toBe(403);
     p.w.github.options.readers = { private: false, collaborators: [{ id: 101, login: "ana-gh" }] };
     expect((await p.push(f.agent.id)).status).toBe(403);
+    expect(p.sent()).toBe(0);
+  });
+
+  test("only readers the host proves: no fork network, a person's repository, no deploy key, accounts by id alone", async () => {
+    const own = { private: true, collaborators: [{ id: 101, login: "ana-gh" }] };
+    const p = await personalPush(own);
+    const refusedWith = async (readers: NonNullable<Parameters<typeof fakeGitHub>[0]>["readers"]) => {
+      p.w.github.options.readers = readers;
+      return (await p.push(f.agent.id)).status;
+    };
+    // A fork, or one with forks: each keeps readers of its own.
+    expect(await refusedWith({ ...own, fork: true })).toBe(403);
+    expect(await refusedWith({ ...own, forks: 2 })).toBe(403);
+    // An organization's: its apps, teams and policies can't be listed.
+    expect(await refusedWith({ ...own, owner: { id: 900, type: "Organization" } })).toBe(403);
+    // A deploy key, or keys GitHub won't show.
+    expect(await refusedWith({ ...own, keys: [{ id: 1 }] })).toBe(403);
+    expect(await refusedWith({ ...own, keys: "hidden" })).toBe(403);
+    // Ana's login on another account (renamed, taken): matched by id, it is nobody here.
+    expect(await refusedWith({ private: true, collaborators: [{ id: 555, login: "ana-gh" }] })).toBe(403);
+    expect(p.sent()).toBe(0);
+    // As it should be: it goes.
+    expect(await refusedWith(own)).toBe(200);
+    expect(p.sent()).toBe(1);
+  });
+
+  test("a push is judged with every run of the agent working on the computer: the strictest of them", async () => {
+    const p = await personalPush({
+      private: true,
+      collaborators: [
+        { id: 101, login: "ana-gh" },
+        { id: 102, login: "carla-gh" },
+      ],
+    });
+    // The held run works on the computer (its run tool token); another run, which reached nothing, refreshed the
+    // credential. Ana and Carla read the repository: the held run's words may be in the push.
+    await f.db.insert(schema.runToolTokens).values({
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      machineId: p.w.machine.machineId,
+      runId: p.run.id,
+      tokenHash: crypto.randomUUID(),
+      expiresAt: new Date(Date.now() + 3_600_000),
+    });
+    const again = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: p.run.channelId,
+      author: { type: "person", userId: f.owner.id },
+      body: "outra coisa",
+    });
+    const [other] = await f.db
+      .insert(schema.agentRuns)
+      .values({
+        orgId: f.org.id,
+        agentId: f.agent.id,
+        channelId: p.run.channelId,
+        threadRootId: again.id,
+        triggerMessageId: again.id,
+        trigger: "mention",
+        hop: 1,
+        status: "running",
+      })
+      .returning();
+    if (!other) throw new Error("no run");
+    expect((await p.push(f.agent.id, p.w.authFor(other.id))).status).toBe(403);
     expect(p.sent()).toBe(0);
   });
 

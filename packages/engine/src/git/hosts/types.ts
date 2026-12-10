@@ -94,6 +94,14 @@ export interface GitHost {
 /** A repository's readers on its host (`readers`). */
 export interface HostReaders {
   private: boolean;
+  /** It is a fork, and how many forks it has: a fork network keeps readers of its own. */
+  fork: boolean;
+  forks: number;
+  /** Who owns it, by the host's immutable id: a person (`User`) or an organization. */
+  ownerKind: "User" | "Organization";
+  ownerId: string;
+  /** Its deploy keys, each a reader nobody names; null when the host wouldn't say. */
+  deployKeys: number | null;
   accounts: HostAccount[];
 }
 

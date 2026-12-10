@@ -95,6 +95,8 @@ import {
 
 export interface ClaudeCodeBrainDeps {
   hub: Pick<MachineCaller, "call" | "status" | "wake">;
+  /** Whether a dropped turn may be taken over again (`turnStillAllowed`); absent: it may. */
+  reattachCheck?: (machineId: string, request: Pick<BrainTurnRequest, "runId" | "permissions">) => Promise<boolean>;
   pubsub: PubSub;
   /** The agent as the runner names its folder (`agentScopeFromDb`). */
   agentScope: (turn: BrainTurn) => Promise<AgentScope>;
@@ -172,7 +174,13 @@ export const agentScopeFromDb =
   (db: Database) =>
   async (turn: BrainTurn): Promise<AgentScope> => {
     const agent = await getAgentCached(db, turn.orgId, turn.agentId);
-    return { id: turn.agentId, handle: agent?.handle ?? "agent", ...(agent ? { name: agent.name } : {}) };
+    // A personal agent's turn leaves the computer's own log its op alone (`quiet`, ADR 0283 sixteenth round).
+    return {
+      id: turn.agentId,
+      handle: agent?.handle ?? "agent",
+      ...(agent ? { name: agent.name } : {}),
+      ...(!agent || agent.scope === "personal" ? { quiet: true } : {}),
+    };
   };
 
 /**
@@ -416,9 +424,16 @@ export async function callTurnThroughDrops(
   hub: Pick<MachineCaller, "call" | "status" | "wake">,
   machineId: string,
   request: BrainTurnRequest & { agent?: AgentScope },
-  options: MachineCallOptions & { waitMs?: number } = {},
+  options: MachineCallOptions & {
+    waitMs?: number;
+    /**
+     * Whether the turn may still go on where it went before it is taken over again (ADR 0283, sixteenth round): its
+     * computer may have become shared, its run held, its profile another. False: the held turn is stopped there.
+     */
+    recheck?: () => Promise<boolean>;
+  } = {},
 ): Promise<MachineReplies["brain.turn"]> {
-  const { waitMs = HELD_TURN_WAIT_MS, ...call } = options;
+  const { waitMs = HELD_TURN_WAIT_MS, recheck, ...call } = options;
   let dropped: unknown = null;
   for (let drops = 0; ; drops++) {
     try {
@@ -443,6 +458,11 @@ export async function callTurnThroughDrops(
       if (!back) throw dropped;
       const status = await hub.status(machineId).catch(() => null);
       if ((status?.protocol ?? 0) < HELD_TURN_PROTOCOL) throw dropped;
+      // Taken over only as it would be sent now: else it ends there, and the drop stands.
+      if (recheck && !(await recheck().catch(() => false))) {
+        void stopHeldTurn(hub, machineId, request, waitMs);
+        throw dropped;
+      }
     }
   }
 }
@@ -699,6 +719,9 @@ export function createClaudeCodeBrain(deps: ClaudeCodeBrainDeps): Brain {
             signal: io.signal,
             ...(deps.timeoutMs ? { timeoutMs: deps.timeoutMs } : {}),
             ...(deps.heldTurnWaitMs !== undefined ? { waitMs: deps.heldTurnWaitMs } : {}),
+            ...(deps.reattachCheck
+              ? { recheck: () => deps.reattachCheck?.(session.machineId, request) ?? Promise.resolve(true) }
+              : {}),
           },
         ).then(
           (reply) => {

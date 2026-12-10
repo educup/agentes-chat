@@ -198,6 +198,22 @@ async function sharedPageClosed(ctx: {
   return dmHasPersonalAgent(ctx.db, ctx.orgId, here.dmKey);
 }
 
+/**
+ * Whether run `ctx` may no longer write the page of `userId` (null: the shared page), as the gateway and the checks
+ * above decided before a read in the same call held it: the shared page is closed to a reached run, a person's page to
+ * one whose audience left that person out.
+ */
+async function pageClosedNow(
+  ctx: { db: Executor; orgId: string; agentId: string; channelId: string; runId: string },
+  userId: string | null,
+) {
+  if (!userId) return sharedPageClosed(ctx);
+  if (!ctx.runId) return false;
+  const { heldReached } = await import("./personal-agents/reach");
+  const bound = await heldReached(ctx.db, ctx.orgId, ctx.runId);
+  return bound !== null && !bound.includes(userId);
+}
+
 /** `notebook_read` and `notebook_write` (ADR 0167, addendum of 2026-12-02): always the run's own agent's notebook. */
 export function createNotebookToolSource(): ToolSource {
   const tools: ToolDefinition[] = [
@@ -259,6 +275,14 @@ export function createNotebookToolSource(): ToolSource {
           if (!readable)
             return {
               content: "Not saved: the page holds words written for fewer people than read here. Write it whole.",
+              isError: true,
+            };
+          // Reading the page may have held the run (ADR 0283 §13, sixteenth round, R3): the page's policy again, for
+          // the audience it keeps now, before anything is written.
+          if (await pageClosedNow(ctx, userId))
+            return {
+              content:
+                "Not saved: the page you'd add to holds words for fewer people than read this page. Write it whole.",
               isError: true,
             };
         }

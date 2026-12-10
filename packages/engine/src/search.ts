@@ -38,7 +38,7 @@ import { isQuietNotice } from "./notices";
 import { can, requirePermission } from "./organizations";
 import { enqueue } from "./outbox";
 import { personalAgentOwners, visibleMessageSql } from "./personal-agents/activity";
-import { fileHeldFromSql, fileReadersOfRun, heldItemSql } from "./personal-agents/admit";
+import { fileHeldFromSql, heldItemSql } from "./personal-agents/admit";
 import { publicUsageBody } from "./personal-agents/plan-quotas";
 import { personalScopeOf } from "./personal-agents/reach";
 import { rightHandId } from "./right-hand";
@@ -612,12 +612,6 @@ export async function searchVisible(
     source?: SearchModelSource;
     /** The query's embedding from `sharedQueryEmbedding`, in place of its own. */
     queryEmbedding?: () => Promise<QueryEmbedding>;
-    /**
-     * Who must be in the audience of every reached run that wrote into a file for its document to rank at all (ADR
-     * 0283 §13, fifteenth round, F8): each gate's readers (a person; who a run answers; null, none: no held file),
-     * excluding the run's own files. Default: the reading run's (`source.runId`), or no held file without one.
-     */
-    heldFiles?: readonly { readers: readonly string[] | null; selfRunId?: string | null }[];
   } & Pick<
     SearchQuery,
     "after" | "before" | "messages" | "sort" | "visibleIssueScopes" | "visibleFileScopes" | "minTextRank"
@@ -641,24 +635,12 @@ export async function searchVisible(
             .catch(() => null))
       : null;
   const index = await deps.search.forOrg(input.orgId);
-  // Held files never rank (F8): a stale document of a file whose producer became reached after it was indexed, too.
+  // A held file is in no shared index (ADR 0283 §13): a stale document of one (indexed before a producer reached
+  // something private, or before a reached run added a picture) never ranks, for anyone, in its audience or not
+  // (fifteenth and sixteenth rounds, F8, L). Who may read it opens it where it lives.
   const wantsFiles = !input.messages && (!input.kinds || input.kinds.includes("file"));
-  const gates = !wantsFiles
-    ? []
-    : (input.heldFiles ?? [
-        {
-          readers: await fileReadersOfRun(deps.db, input.orgId, input.source?.runId ?? null),
-          selfRunId: input.source?.runId ?? null,
-        },
-      ]);
   const hits = await index.query({
-    fileExcluded: gates.length
-      ? (fileId) =>
-          sql.join(
-            gates.map((g) => fileHeldFromSql(fileId, g.readers, g.selfRunId ?? null)),
-            sql` or `,
-          )
-      : undefined,
+    fileExcluded: wantsFiles ? (fileId) => fileHeldFromSql(fileId, null) : undefined,
     text: input.text,
     embedding: embedded?.vectors[0] ?? null,
     embeddingModel: embedded?.model,
@@ -779,18 +761,6 @@ export async function searchForUser(
     visibleChannelIds: visible,
     visibleIssueScopes,
     visibleFileScopes,
-    // The person, and the run that reads it for them when there is one (F8).
-    heldFiles: [
-      { readers: [userId] },
-      ...(input.source?.runId
-        ? [
-            {
-              readers: await fileReadersOfRun(deps.db, orgId, input.source.runId),
-              selfRunId: input.source.runId,
-            },
-          ]
-        : []),
-    ],
   });
   // An archived thread is out of search (ADR 0029 §11): its replies go, its root stays with the channel's timeline.
   const found = hits.filter((h) => h.kind === "message").map((h) => h.sourceId);

@@ -25,6 +25,7 @@ import {
   placeOfFile,
 } from "../personal-agents/files";
 import { lockAudience } from "../personal-agents/reach";
+import { enqueueIndex } from "../search";
 import { looksLikeSvg, SVG_TYPE, sanitizeSvg } from "./svg";
 
 /**
@@ -134,6 +135,9 @@ async function assetGate(
     inTx: async (tx: Executor) => {
       await check(tx);
       await carryProducers(tx, fileId, carried);
+      // Held from now on (a reached run's picture, or one carried from a held file): its search document goes with
+      // the reindex (the builder keeps held files out), so no stale title ranks (sixteenth round, L).
+      if (held) await enqueueIndex(tx, { orgId, kind: "file", sourceId: fileId });
     },
   };
 }

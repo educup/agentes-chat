@@ -1,3 +1,4 @@
+import type { Executor } from "@agenteschat/db";
 import { directoryRole } from "../tools/directory-roles";
 import { toolOriginOf } from "../tools/tool-origins";
 import type { ToolContext, ToolDefinition } from "../tools/types";
@@ -115,6 +116,10 @@ const AUDIENCE_AWARE = [
   "react",
   // Owner-only sinks: each names who reads what it writes (`heldReaders`), all of them in the run's audience.
   "set_status",
+  // A screen handed to a person (sixteenth round): its card is a gated message, and only who may drive the computer is
+  // asked, a personal agent's owner alone (`heldReaders`); the request goes to the computer `machineScope` judges.
+  "browser_ask_person",
+  "desktop_ask_person",
   // A personal agent's computer, its owner's private source (fourteenth round): writing there only on its owner's private
   // computer (`heldReaders`: `computerWriteReaders`); what goes from it to the Drive is a file the gate checks, after
   // the computer's door held the run to its owner (`computerToolRefusal`).
@@ -349,4 +354,30 @@ export async function reachedNow(ctx: Pick<ToolContext, "db" | "orgId" | "runId"
   if (!ctx.runId) return false;
   const { heldReached } = await import("./reach");
   return (await heldReached(ctx.db, ctx.orgId, ctx.runId).catch(() => [])) !== null;
+}
+
+class ReachedByRead extends Error {}
+
+/**
+ * A read that feeds a side effect a held run may not make (an upload, a file sent to an app), done so that it holds the
+ * run only if the side effect goes (ADR 0283 R3/R5, sixteenth round): the read runs in a transaction, and when it left
+ * the run held for the refusals (`reachedNow`), the transaction is rolled back, so the refusal marks nothing. `ok`
+ * false: what was read would hold the run; nothing leaves.
+ */
+export async function readUnlessReached<T>(
+  ctx: Pick<ToolContext, "db" | "orgId" | "runId">,
+  read: (db: Executor) => Promise<T>,
+): Promise<{ ok: true; value: T } | { ok: false }> {
+  if (!ctx.runId) return { ok: true, value: await read(ctx.db) };
+  try {
+    const value = await ctx.db.transaction(async (tx) => {
+      const got = await read(tx);
+      if (await reachedNow({ ...ctx, db: tx })) throw new ReachedByRead();
+      return got;
+    });
+    return { ok: true, value };
+  } catch (error) {
+    if (error instanceof ReachedByRead) return { ok: false };
+    throw error;
+  }
 }

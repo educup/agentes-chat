@@ -4,6 +4,7 @@ import { type ArtifactDeps, fileBytesOf } from "../../artifacts";
 import { UUID } from "../../authority";
 import { NotFoundError, TooManyError } from "../../errors";
 import { connectorBudgetLeft } from "../../limits";
+import { BOUNDED_TOOL_REFUSAL, readUnlessReached } from "../../personal-agents/tool-policy";
 import { fireRoutineEvent } from "../../routines";
 import { replyThreadOf } from "../../runs";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../../tools/types";
@@ -52,7 +53,7 @@ export function createNativeConnectorToolSource(
     /** Calls a workspace may make per month (UTC) by connector, where the vendor bills this server per call (X). */
     monthlyCaps?: Record<string, number>;
     /** Links a vendor fetches a Drive file from (`connectorMediaLinks`); none: no file goes by link. */
-    media?: (orgId: string, artifactId: string) => Promise<string | null>;
+    media?: (orgId: string, artifactId: string, version: number) => Promise<string | null>;
   },
 ): ToolSource {
   const http = deps.http ?? fetch;
@@ -146,13 +147,25 @@ export function createNativeConnectorToolSource(
         http,
         db: ctx.db,
         ctx,
+        // A file goes to the app only if reading it leaves the run as the gateway judged it (ADR 0283 R3/R5, sixteenth
+        // round): one that would hold the run is refused, and its read marks nothing.
         file: async (id) => {
-          if (!deps.artifacts) throw new NativeError("connector.failed", "The Drive isn't available on this server.");
-          return fileBytesOf({ ...deps.artifacts, db: ctx.db }, actor, ctx.orgId, id);
+          const artifacts = deps.artifacts;
+          if (!artifacts) throw new NativeError("connector.failed", "The Drive isn't available on this server.");
+          const read = await readUnlessReached(ctx, (db) =>
+            fileBytesOf({ ...artifacts, db } as typeof artifacts, actor, ctx.orgId, id),
+          );
+          if (!read.ok) throw new NativeError("connector.refused", `${BOUNDED_TOOL_REFUSAL} Nothing was sent.`);
+          return read.value;
         },
+        // A link names the version just read: the vendor fetches that one, and none a held run wrote (`openConnectorMedia`).
         mediaLink: async (id) => {
           await call.file(id);
-          return deps.media ? deps.media(ctx.orgId, id) : null;
+          const [row] = await ctx.db
+            .select({ version: schema.artifacts.currentVersion })
+            .from(schema.artifacts)
+            .where(and(eq(schema.artifacts.orgId, ctx.orgId), eq(schema.artifacts.id, id)));
+          return deps.media && row ? deps.media(ctx.orgId, id, row.version) : null;
         },
       };
       const out = await tool.run(input, call);

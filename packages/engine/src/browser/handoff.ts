@@ -1195,6 +1195,12 @@ export function createBrowserHandoffToolSource(
       title: label,
       detail: typeof input.instructions === "string" ? input.instructions : undefined,
     }),
+    // Who reads what it writes besides its gated card (ADR 0283, sixteenth round): who may drive the computer, which is
+    // a personal agent's owner alone. Any other agent's is never held.
+    heldReaders: async (_input, ctx) => {
+      const agent = await getAgentCached(ctx.db, ctx.orgId, ctx.agentId);
+      return agent?.scope === "personal" && agent.ownerUserId ? [agent.ownerUserId] : null;
+    },
     execute: (input, ctx) => ask(screen, input, ctx),
   });
   const tools: Record<ScreenKind, ToolDefinition> = {

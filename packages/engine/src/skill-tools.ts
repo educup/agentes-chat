@@ -18,7 +18,7 @@ import { cutText, formatBytes } from "./format";
 import type { Judge } from "./judge";
 import { insertMessage, messageView } from "./messages";
 import { can, getMembership } from "./organizations";
-import { computerWriteReaders } from "./personal-agents/computer";
+import { computerWriteRefusal } from "./personal-agents/computer";
 import { personBehindCall } from "./requester";
 import { bodyCode } from "./run-tools";
 import { replyThreadOf } from "./runs";
@@ -32,7 +32,9 @@ import {
   importPickedSkills,
   importSkillFromUrl,
   importSkillsFromFile,
+  markSkillsRead,
   notKeptReason,
+  ownerSkillsFit,
   parseGithubUrl,
   SKILL_LIMITS,
   SKILLS_PER_ARCHIVE,
@@ -119,7 +121,10 @@ async function skillToRead(ctx: ToolContext, name: string) {
   const mine = await agentSkillByName(ctx.db, ctx.orgId, ctx.agentId, name, ctx.runId);
   if (mine) return { skill: mine, managed: false };
   const person = await personBehindCall(ctx);
-  const skill = person ? await skillPersonMayChange(ctx.db, ctx.orgId, name, person) : null;
+  const found = person ? await skillPersonMayChange(ctx.db, ctx.orgId, name, person) : null;
+  // Their own skill read to manage it: as one in use, only where the run answers them alone (sixteenth round, R1).
+  const [skill] = found ? await ownerSkillsFit(ctx.db, ctx.orgId, ctx.runId || null, [found]) : [];
+  if (skill) await markSkillsRead(ctx.db, ctx.orgId, ctx.runId || null, [skill]);
   return skill ? { skill, managed: true } : null;
 }
 
@@ -170,6 +175,10 @@ export function createSkillToolSource(
     if (!computer) return { why: "There is no computer here to save it on." };
     const pull = { db: ctx.db, blobs: deps.blobs, publicUrl: computer.publicUrl };
     return withSandbox(computer, ctx, async (c) => {
+      // A file other than text goes to the computer (ADR 0283, sixteenth round): checked on the computer it is written
+      // to, right before; a text read writes nothing and is checked on nothing.
+      const kept = await computerWriteRefusal(ctx.db, ctx, c.machineId);
+      if (kept) throw new Error(kept);
       const at = sessionFolder(ctx, c);
       const path = pathIn(at);
       await copyToComputer(pull, ctx, c, path, file);
@@ -391,9 +400,6 @@ export function createSkillToolSource(
     },
     {
       name: "read_skill_file",
-      // A file other than text or an image goes to the computer: on a computer brain's turn, a held run saves it only
-      // on its owner's private computer (ADR 0283, fifteenth round).
-      heldReaders: async (input, ctx) => (ctx.bridge ? computerWriteReaders(input, ctx) : []),
       description:
         "Read a file of one of your skills (references, templates, examples, images): text comes as text, an image as an image you see; other files are saved to .skills/{name}/ on your computer (in a code session, under .agentes/skills/ in its folder), when you have one. A path ending in / lists that folder.",
       scope: "skills:read",

@@ -825,6 +825,13 @@ export function createToolGateway(deps: {
       if (refused) return refused;
     }
     const output = await outputOf(tool, input, ctx);
+    // A connected app's answer, or its provider's error (ADR 0283 §13, fifteenth round), called now or approved: one
+    // path for both (sixteenth round), before anything stores or returns it. Its readers are the app's, which nothing
+    // here verifies: a person's own app holds a personal run to them; any other reaches it.
+    if (tool.connectionId && ctx.runId) {
+      if (tool.ownerUserId) await absorb(ctx.db, ctx.orgId, ctx.runId, { audience: [tool.ownerUserId], reached: true });
+      else await markReached(ctx.db, ctx.orgId, ctx.runId, { unknown: true });
+    }
     if (tool.connector) {
       const { orgId, agentId } = ctx;
       const errors = output.isError ? 1 : 0;
@@ -1555,13 +1562,6 @@ export function createToolGateway(deps: {
        * tool itself answered (not a gateway refusal).
        */
       const finish = async (answer: ToolOutput, outcome?: AuditOutcome, ran = false) => {
-        // A connected app's answer, or its provider's error (ADR 0283 §13, fifteenth round): its readers are the app's,
-        // which nothing here verifies. A person's own app holds a personal run to them; any other reaches it.
-        if (ran && tool?.connectionId && ctx.runId) {
-          if (tool.ownerUserId)
-            await absorb(ctx.db, ctx.orgId, ctx.runId, { audience: [tool.ownerUserId], reached: true });
-          else await markReached(ctx.db, ctx.orgId, ctx.runId, { unknown: true });
-        }
         // A confidential answer (ADR 0190): read, it marks the step and the run's thread; else the stub stands in.
         const confidential = ran && answer.confidential === true && readsConfidential(ctx, sealed);
         const output = answer.confidential && !confidential ? stubbed(answer) : answer;

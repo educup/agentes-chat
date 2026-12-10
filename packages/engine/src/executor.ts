@@ -358,6 +358,7 @@ import {
   rememberReader,
   storedAudience,
 } from "./personal-agents/reach";
+import { bindSession } from "./personal-agents/session-admit";
 import { computerTurnParts, createProfiler, type Span, type StageTiming, spanUnionMs } from "./profile";
 import { ASK_USER_TOOL, QUESTION_MAX_CHARS, questionResult } from "./questions";
 import {
@@ -1961,7 +1962,11 @@ async function executeRunInner(
   const learnLater = (d: TurnEndDecision) => {
     const context = deps.context;
     const correction = learned === "correction";
-    if (!context || (d.verdict !== "done" && d.rule !== "no_judge" && !correction)) return;
+    // A personal agent's run is never judged by the shared judge (`standingJudge`): its turn ends on `judge_error`, and
+    // what it taught is read from code signals alone, as with no judge (ADR 0283 §13, sixteenth round, R4). Learning
+    // still refuses a reached run (`afterTurnDone`, `learnRun`).
+    const unjudged = d.rule === "no_judge" || (d.rule === "judge_error" && agent?.scope === "personal");
+    if (!context || (d.verdict !== "done" && !unjudged && !correction)) return;
     const judged = d.verdict === "done" || correction;
     const signal = learned;
     later(() => afterTurnDone(context, run, { judged, signal }));
@@ -3946,7 +3951,7 @@ async function executeRunInner(
     if (there) brainPlan = there;
     else {
       const fresh = Bun.randomUUIDv7();
-      await db.update(agentRuns).set({ brainSessionId: fresh }).where(eq(agentRuns.id, run.id));
+      await bindSession(db, run, fresh);
       brainPlan = { ...brainPlan, session: { ...homeSession, id: fresh, resume: false } };
       delete transcript.spill;
     }
@@ -3975,7 +3980,7 @@ async function executeRunInner(
     if (there && (stays || !there.unavailable || !NO_AI_CODES.has(there.unavailable.code))) brainPlan = there;
     else {
       const fresh = Bun.randomUUIDv7();
-      await db.update(agentRuns).set({ brainSessionId: fresh }).where(eq(agentRuns.id, run.id));
+      await bindSession(db, run, fresh);
       brainPlan = { ...brainPlan, session: { ...brainPlan.session, id: fresh, resume: false } };
       delete transcript.accountMove;
       transcript.freshSession = fresh;
@@ -4561,7 +4566,7 @@ async function executeRunInner(
     });
     const to = next.plan?.account;
     if (!next.plan || !to || !next.plan.session) return next;
-    await db.update(agentRuns).set({ brainSessionId: next.plan.session.id }).where(eq(agentRuns.id, run.id));
+    await bindSession(db, run, next.plan.session.id);
     plan = next.plan;
     triedThisClaim.add(to.id);
     // Back on the agent's own account (it reset while the run waited on another): the run is no longer moved.
@@ -4606,7 +4611,7 @@ async function executeRunInner(
     const t = transcript as Transcript;
     delete t.accountMove;
     t.freshSession = Bun.randomUUIDv7();
-    await db.update(agentRuns).set({ brainSessionId: t.freshSession }).where(eq(agentRuns.id, run.id));
+    await bindSession(db, run, t.freshSession);
   };
 
   /** The plan on its own computer, while this claim's fresh turn thinks on another one (`spillOver`). */
@@ -4639,7 +4644,7 @@ async function executeRunInner(
     const found = await spillTarget(deps, agent, plan, personId, session, cause === "chosen", transcript.spillRefused);
     if (!found) return false;
     delete transcript.spillLookedAt;
-    await db.update(agentRuns).set({ brainSessionId: session.id }).where(eq(agentRuns.id, run.id));
+    await bindSession(db, run, session.id);
     spillHome = plan;
     plan = found.plan;
     transcript.spill = {
@@ -4702,8 +4707,7 @@ async function executeRunInner(
       plan = spillHome;
       spillHome = null;
       delete t.spill;
-      if (plan.session)
-        await db.update(agentRuns).set({ brainSessionId: plan.session.id }).where(eq(agentRuns.id, run.id));
+      if (plan.session) await bindSession(db, run, plan.session.id);
       later(() => addRunStep(db, run, "context", { spillBack: { from: refused, code: u.code } }));
       return "moved";
     }
@@ -6665,7 +6669,7 @@ async function executeRunInner(
             !plan.missionId
           ) {
             const fresh = Bun.randomUUIDv7();
-            await db.update(agentRuns).set({ brainSessionId: fresh }).where(eq(agentRuns.id, run.id));
+            await bindSession(db, run, fresh);
             plan = { ...plan, model: undefined, session: { ...plan.session, id: fresh, resume: false } };
             continue;
           }
@@ -6683,7 +6687,7 @@ async function executeRunInner(
             !transcript.sessionLost
           ) {
             const fresh = Bun.randomUUIDv7();
-            await db.update(agentRuns).set({ brainSessionId: fresh }).where(eq(agentRuns.id, run.id));
+            await bindSession(db, run, fresh);
             plan = { ...plan, session: { ...plan.session, id: fresh, resume: false } };
             transcript.sessionLost = gone;
             await saveTranscript(db, transcript);

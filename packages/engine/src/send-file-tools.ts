@@ -1,7 +1,7 @@
 import { and, eq, gte, inArray, schema, sql } from "@agenteschat/db";
 import { type ArtifactDeps, fileBytesOf, storedFileOfArtifact } from "./artifacts";
 import { recordAudit } from "./audit";
-import { BOUNDED_TOOL_REFUSAL, reachedNow } from "./personal-agents/tool-policy";
+import { BOUNDED_TOOL_REFUSAL, readUnlessReached } from "./personal-agents/tool-policy";
 import { replyThreadOf } from "./runs";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "./tools/types";
 
@@ -136,10 +136,17 @@ export function createSendFileToolSource(deps: ArtifactDeps & { fetch: typeof fe
         runId: ctx.runId,
       };
       try {
-        const stored = await storedFileOfArtifact(deps, actor, ctx.orgId, str(input.file_id));
-        if (stored.size > SEND_FILE_MAX_BYTES) return refused("This file is over 100 MB, more than this sends.");
-        // ponytail: the file is read whole into memory (the guarded fetch takes bytes, not a stream); fine at 100 MB.
-        const file = await fileBytesOf(deps, actor, ctx.orgId, str(input.file_id));
+        // Read so that it holds the run only if it is sent (ADR 0283 R3/R5): a file that would hold it goes nowhere.
+        const read = await readUnlessReached(ctx, async (db) => {
+          const at = { ...deps, db } as typeof deps;
+          const stored = await storedFileOfArtifact(at, actor, ctx.orgId, str(input.file_id));
+          if (stored.size > SEND_FILE_MAX_BYTES) return null;
+          // ponytail: the file is read whole into memory (the guarded fetch takes bytes, not a stream); fine at 100 MB.
+          return fileBytesOf(at, actor, ctx.orgId, str(input.file_id));
+        });
+        if (!read.ok) return refused(`${BOUNDED_TOOL_REFUSAL} Nothing was sent.`);
+        if (!read.value) return refused("This file is over 100 MB, more than this sends.");
+        const file = read.value;
         const post = input.method === "POST";
         let init: RequestInit;
         if (post) {
@@ -159,8 +166,6 @@ export function createSendFileToolSource(deps: ArtifactDeps & { fetch: typeof fe
             body: file.bytes,
           };
         }
-        // The file just read may have held the run (ADR 0283 R3): checked again right before any byte leaves.
-        if (await reachedNow(ctx)) return refused(`${BOUNDED_TOOL_REFUSAL} Nothing was sent.`);
         const res = await deps.fetch(url, { ...init, redirect: "manual", signal: ctx.signal });
         await res.body?.cancel().catch(() => undefined);
         if (res.status < 200 || res.status >= 300) {

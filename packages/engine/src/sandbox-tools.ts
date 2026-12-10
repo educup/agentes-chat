@@ -113,7 +113,12 @@ import {
 import { missionOfRun, type RunMission, runActsForMission } from "./mission-context";
 import { recordTaskFinished } from "./operator-events";
 import { enqueue } from "./outbox";
-import { COMPUTER_HELD_REFUSAL, computerWriteReaders, markComputerRead } from "./personal-agents/computer";
+import {
+  COMPUTER_HELD_REFUSAL,
+  computerWriteReaders,
+  computerWriteRefusal,
+  markComputerRead,
+} from "./personal-agents/computer";
 import { refuseHeldFileOnComputer } from "./personal-agents/files";
 import { askedInOwnWords } from "./requester";
 import { isRightHandId } from "./right-hand";
@@ -130,6 +135,7 @@ import {
   SANDBOX_LIMITS,
   SANDBOX_SCOPE,
   type SandboxDeps,
+  SandboxUnavailableError,
   truncateOutput,
   withSandbox,
 } from "./sandbox";
@@ -1327,6 +1333,10 @@ export function createSandboxToolSource(
           return await run(
             ctx,
             async (c) => {
+              // Its frames and audio are written there, a Drive file too (ADR 0283, sixteenth round): checked on the
+              // computer they go to, right before.
+              const kept = await computerWriteRefusal(ctx.db, ctx, c.machineId);
+              if (kept) throw new SandboxUnavailableError(kept);
               const dir = `.agentes/media-review/${crypto.randomUUID().slice(0, 8)}`;
               const sh = async (script: string, args: string[], timeoutSeconds: number) => {
                 const command = `sh -c ${quote(script)} sh ${args.map(quote).join(" ")}`;
