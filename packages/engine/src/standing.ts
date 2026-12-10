@@ -8,7 +8,7 @@ import { caches } from "./cache";
 import { confidentialThreadSql } from "./confidential";
 import { ForbiddenError } from "./errors";
 import { publishOrgEvent } from "./events";
-import type { Judge } from "./judge";
+import type { Judge, JudgeRequest } from "./judge";
 import type { MachineHub } from "./machine-hub";
 import { notifyAgentHold, notifyOrgStanding, resolveAgentHold } from "./notification-producers";
 import { enqueue } from "./outbox";
@@ -369,7 +369,18 @@ export async function assertCanWork(db: Executor, orgId: string, agentId?: strin
  * The judge, asking nothing for a workspace that isn't active: Jev bills the server, not the workspace,
  * and callers already carry on without an answer.
  */
-export function standingJudge(db: Database, judge: Judge): Judge {
+export function standingJudge(
+  db: Database,
+  judge: Judge,
+  options: {
+    /**
+     * The judge of a personal agent's run that reached something private (ADR 0283, nineteenth round): its own model
+     * on its owner's own account, when it thinks on one; null otherwise. The shared judge (Jev, the workspace's small
+     * model) never reads such a run: without its own, the request fails and its caller decides without a judge.
+     */
+    own?: (request: JudgeRequest) => Promise<Judge | null>;
+  } = {},
+): Judge {
   return {
     // Read live: the name follows whether Jev has a key now.
     get name() {
@@ -380,7 +391,7 @@ export function standingJudge(db: Database, judge: Judge): Judge {
       if (request.agentId || request.runId) {
         const { agentRuns } = schema;
         const [privateSource] = await db
-          .select({ id: agents.id })
+          .select({ id: agents.id, scope: agents.scope, reached: agentRuns.personalReached })
           .from(agents)
           .leftJoin(
             agentRuns,
@@ -402,7 +413,16 @@ export function standingJudge(db: Database, judge: Judge): Judge {
             ),
           )
           .limit(1);
-        if (privateSource) throw new ForbiddenError("This judge cannot read a private run");
+        if (privateSource) {
+          // One choke point for every judgment of a run (ADR 0283, nineteenth round): a reached personal run is judged
+          // only by its own model on its owner's account; an unreached one, as before, by none.
+          const own =
+            privateSource.scope === "personal" && privateSource.reached === true && options.own
+              ? await options.own(request).catch(() => null)
+              : null;
+          if (own) return own.ask(request);
+          throw new ForbiddenError("This judge cannot read a private run");
+        }
       }
       return judge.ask(request);
     },

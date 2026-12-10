@@ -651,7 +651,14 @@ export type ChannelEvent =
       messageIds?: string[];
     }
   /** Someone reacted or took a reaction back: the message's reactions now (replace, don't merge). */
-  | { type: "message.reactions"; channelId: string; messageId: string; reactions: ReactionCount[] }
+  | {
+      type: "message.reactions";
+      channelId: string;
+      messageId: string;
+      reactions: ReactionCount[];
+      /** A reached run's reaction (ADR 0283, nineteenth round): the readers it was checked for, the only ones told live. */
+      audience?: string[];
+    }
   /** A vote came in or the poll closed (ADR 0113). */
   | { type: "poll.updated"; channelId: string; poll: PollView }
   /** Someone changed what a live block shows, for everyone (ADR 0113): the newest `rev` wins. */

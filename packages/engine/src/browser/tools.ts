@@ -41,7 +41,7 @@ import { MachineOfflineError, MachinePausedError } from "../machines";
 import { missionOfRun } from "../mission-context";
 import { notifyComputerNoChrome } from "../notification-producers";
 import type { NotificationDeps } from "../notifications";
-import { personalArgsRefusal } from "../personal-agents/computer";
+import { fencedSend, HostRefusal } from "../personal-agents/computer";
 import { isRightHand } from "../right-hand";
 import { machineScope, screenKey } from "../right-hand-seats";
 import { getSandboxSettings, SANDBOX_SCOPE, SandboxUnavailableError, withConnectedMachine } from "../sandbox";
@@ -960,23 +960,26 @@ export function createBrowserToolSource(
       ok: false,
       text: runnerFailureText(error, code),
     });
-    const act = async (c: BrowserBatchCommand): Promise<BrowserReply> => {
+    const act = async (c: BrowserBatchCommand, options?: { words?: boolean }): Promise<BrowserReply> => {
       const refused = await renew();
       if (refused) return refused;
       let reply: MachineReplies["browser.act"];
       try {
+        const send = () =>
+          caller.call<"browser.act">(
+            status.machineId,
+            { op: "browser.act", command: c.command, args: c.args, timeoutSeconds: c.timeoutSeconds, ...common },
+            { signal: ctx.signal, timeoutMs: (c.timeoutSeconds + 30) * 1000 },
+          );
         reply = await callWhenBack(
           caller,
           status.machineId,
-          () =>
-            caller.call<"browser.act">(
-              status.machineId,
-              { op: "browser.act", command: c.command, args: c.args, timeoutSeconds: c.timeoutSeconds, ...common },
-              { signal: ctx.signal, timeoutMs: (c.timeoutSeconds + 30) * 1000 },
-            ),
+          options?.words ? () => fencedSend(ctx.db, ctx, status.machineId, send) : send,
           ctx.signal,
         );
       } catch (error) {
+        // Refused at the door as it was sent: nothing went (`fencedSend`).
+        if (error instanceof HostRefusal) return { ok: false, text: error.message };
         await reportChromeFailure(deps.errors, hub, error, { ...ids(ctx), machineId: status.machineId }, undefined, {
           db: ctx.db,
           pubsub: deps.pubsub,
@@ -1097,13 +1100,10 @@ export function createBrowserToolSource(
   ): Promise<ToolOutput> {
     const linked = await linkFor(ctx);
     if (!linked.ok) return { content: linked.text, isError: true };
-    // Words the model chose go to the computer as its program's arguments (seventeenth round): checked on that computer.
-    // Every argument of a wait, whatever it looks like (eighteenth round): no spelling is trusted.
-    if (cmd.command === "wait") {
-      const kept = await personalArgsRefusal(ctx.db, ctx, linked.status.machineId);
-      if (kept) return { content: kept, isError: true };
-    }
-    const r = await linked.link.act(cmd);
+    // Words the model chose go to the computer as its program's arguments (seventeenth round): checked on that computer,
+    // every argument of a wait whatever it looks like (eighteenth round), at the send itself (nineteenth round).
+    const words = cmd.command === "wait";
+    const r = await linked.link.act(cmd, { words });
     if (!r.ok) return { content: neutralizeUntrusted(r.text), isError: true };
     const url = urlOf(r.data);
     return {
@@ -1696,12 +1696,12 @@ export function createBrowserToolSource(
         if (str(input.selector)) args.push("-s", str(input.selector));
         const linked = await linkFor(ctx);
         if (!linked.ok) return { content: linked.text, isError: true };
-        // A selector the model chose goes there as the program's argument (seventeenth round): checked on that computer.
-        if (str(input.selector)) {
-          const kept = await personalArgsRefusal(ctx.db, ctx, linked.status.machineId);
-          if (kept) return { content: kept, isError: true };
-        }
-        const r = await linked.link.act({ command: "snapshot", args, timeoutSeconds: COMMAND_SECONDS });
+        // A selector the model chose goes there as the program's argument (seventeenth round): checked on that computer,
+        // at the send itself (nineteenth round).
+        const r = await linked.link.act(
+          { command: "snapshot", args, timeoutSeconds: COMMAND_SECONDS },
+          { words: Boolean(str(input.selector)) },
+        );
         if (!r.ok) return { content: neutralizeUntrusted(r.text), isError: true };
         const url = urlOf(r.data);
         const page = whole ? observationOf(r.data) : null;

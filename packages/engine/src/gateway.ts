@@ -510,6 +510,8 @@ export function createModelGateway(deps: ModelGatewayDeps) {
   async function checkModelSource(
     call: { orgId: string; agentId?: string | null; runId?: string | null },
     auxiliary = false,
+    /** The call goes to a provider the workspace configures, not the agent's own model (pictures, nineteenth round). */
+    workspaceProvider = false,
   ) {
     if (!call.agentId && !call.runId) return false;
     const { agents, agentRuns, messages } = schema;
@@ -517,6 +519,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
       .select({
         orgId: agents.orgId,
         scope: agents.scope,
+        reached: agentRuns.personalReached,
         sealed: sql<boolean>`(${confidentialThreadSql(sql`${agentRuns.orgId}`, sql`${agentRuns.threadRootId}`)}
         or ${confidentialThreadSql(sql`${messages.orgId}`, sql`coalesce(${messages.threadId}, ${messages.id})`)}
         or coalesce(${messages.meta}->'confidential' = 'true'::jsonb, false))`,
@@ -545,6 +548,12 @@ export function createModelGateway(deps: ModelGatewayDeps) {
       if (source.scope === "personal") await refuseWorkspaceKeyForPersonal(source);
       if (source.sealed && (auxiliary || source.scope === "personal")) {
         throw new ForbiddenError("This model call cannot read a confidential conversation");
+      }
+      // A personal agent's run that reached something private asks the workspace's small model nothing (ADR 0283,
+      // nineteenth round): its judgments, intents and plans fall back to what is decided here without a model. Read
+      // again right before dispatch (`beforeDispatch`).
+      if ((auxiliary || workspaceProvider) && source.scope === "personal" && source.reached === true) {
+        throw new ForbiddenError("This model call cannot read a run that reached something private");
       }
     }
     return sources.some((source) => source.scope === "personal");
@@ -1326,8 +1335,10 @@ export function createModelGateway(deps: ModelGatewayDeps) {
         if (!row || row.archivedAt) throw new NotFoundError("Agent not found");
         agent = await withEffectiveBudget(db, row);
       }
+      // A reached personal run's prompt and references go to no workspace provider (ADR 0283, nineteenth round): every
+      // personal agent's pictures are made on the workspace's key in this phase, so it makes none.
       const key =
-        (await checkModelSource(call)) && agent?.scope !== "personal"
+        (await checkModelSource(call, false, true)) && agent?.scope !== "personal"
           ? await personalWorkspaceKey(call.orgId, info.provider, model)
           : await imageKey(call.orgId, info.provider, model, agent);
       if (key.endpoint && key.endpoint.style !== "openai")
@@ -1349,7 +1360,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
 
       let result: ImageResult;
       try {
-        await checkModelSource(call);
+        await checkModelSource(call, false, true);
         result = await provider.generateImage(
           { ...request, model: info.apiModel, perCall: info.perCall, ...(call.signal ? { signal: call.signal } : {}) },
           {

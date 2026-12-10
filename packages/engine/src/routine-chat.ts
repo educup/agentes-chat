@@ -670,9 +670,15 @@ async function chatMessageOf(db: Executor, orgId: string, messageId: string) {
   return row && { ...row.message, insertedAt: row.insertedAt };
 }
 
-/** A workspace routine consumes shared events. A personal agent's reaction is part of its own work. */
+/**
+ * A workspace routine consumes shared events. A personal agent's reaction is one only from a run that reached nothing
+ * private (ADR 0283 R4, nineteenth round), as a workspace agent's would be; one from a reached run, or with no run, is
+ * part of its own work.
+ */
 const sharedReaction = sql`not exists (select 1 from ${agents} a where a.org_id = ${messageReactions.orgId}
-  and a.id = ${messageReactions.agentId} and a.scope = 'personal')`;
+  and a.id = ${messageReactions.agentId} and a.scope = 'personal'
+  and (${messageReactions.runId} is null or exists (select 1 from agent_runs r where r.id = ${messageReactions.runId}
+    and r.personal_reached)))`;
 
 async function reactionOf(db: Executor, orgId: string, ref: ChatReference) {
   if (!ref.reactionId) return undefined;
