@@ -47,6 +47,7 @@ import {
 } from "./machines";
 import { resolveNotifications } from "./notifications";
 import { can, getMembership, type Membership, requirePermission } from "./organizations";
+import { revokePrivateTurns } from "./personal-agents/computer";
 import { closedRefusal, OrgDeletingError, orgStanding } from "./standing";
 import type { Stream, StreamInput, StreamTarget } from "./streams";
 
@@ -898,6 +899,9 @@ export async function updateComputerDevice(
     // Marked the workspace's and open to everyone, it may now be the right hand's computer (`workspaceHomeId`).
     if (set.belongsToWorkspace !== undefined || set.audienceMode !== undefined)
       await deps.hub?.agentsChanged?.(orgId).catch(() => undefined);
+    // No longer its owner's alone: a personal agent's run working there with its own profile stops (ADR 0283).
+    if (set.belongsToWorkspace || set.audienceMode !== undefined || set.spillOwn || set.spillFirst)
+      await revokePrivateTurns(deps, orgId, machine.id);
     await publishDevicesChanged(deps.pubsub, orgId);
   }
   // Its role changed (it lends now, or it is marked the workspace's): its agents' proxy goes on or off at once.

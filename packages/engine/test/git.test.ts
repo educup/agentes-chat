@@ -466,7 +466,7 @@ describe("git proxy", () => {
     expect(ask(fails(new Error("a bug of ours")))).rejects.toThrow("a bug of ours");
   });
 
-  test("a personal Git identity owns only its stable namespace", async () => {
+  test("a personal agent pushes nothing through the proxy, its own namespace included, and no ref of it is audited", async () => {
     const w = await world();
     // Exercise receive-pack with an existing machine credential after scope/handle data changes. A scope is fixed when
     // the agent is created (`agents_scope_fixed`, ADR 0283): the test changes it past the triggers, as if made so.
@@ -491,12 +491,15 @@ describe("git proxy", () => {
         method: "POST",
         body: pushBody([{ old: ZERO_OID, new: work.oid, ref: `refs/heads/agentes/${namespace}/fix` }], packOf([work])),
       });
-    for (const name of ["dev", "old-dev", "ceded-dev", crypto.randomUUID()]) {
-      expect(await (await push(name)).text()).toContain(`ng refs/heads/agentes/${name}/fix`);
+    // ADR 0283, fifteenth round: the proxy's token names no run, so none of a personal agent's pushes can be judged for
+    // its run's audience: every one is refused before the host or the audit sees a ref.
+    for (const name of ["dev", "old-dev", "ceded-dev", crypto.randomUUID(), f.agent.id]) {
+      const res = await push(name);
+      expect(res.status).toBe(403);
+      expect(await res.text()).toContain("personal agent");
     }
     expect(w.github.calls.filter((c) => c.url.endsWith("git-receive-pack"))).toHaveLength(0);
-    await push(f.agent.id);
-    expect(w.github.calls.filter((c) => c.url.endsWith("git-receive-pack"))).toHaveLength(1);
+    expect([...(await audits("git.push")), ...(await audits("git.push_refused"))]).toEqual([]);
   });
 
   test("push: only agentes/{handle}/*, fast-forward, no tags; refused pushes never reach GitHub", async () => {
