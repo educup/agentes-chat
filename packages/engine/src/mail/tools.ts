@@ -224,23 +224,43 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
   };
   const recalled = (accountId: string, id: string) => originals.get(`${accountId}|${id}`)?.message ?? null;
 
-  async function withMailbox<T>(db: Database, account: MailAccountRow, fn: (p: MailProvider) => Promise<T>) {
-    const provider = await openAccount({ ...deps, db }, account);
+  /**
+   * The mailbox, for one call of a run (`at`). What it answers (a message, a search, folders, an attachment, its
+   * error) is the mailbox owner's: taken in by the run before the caller uses, shows or keeps any of it (ADR 0283 R3,
+   * twenty-second round), as the gateway takes in the tool's answer (`ownerUserId`); a run whose audience can't receive
+   * it gets none (`MailWithheld`). `reads` false: a call that answers nothing of the mailbox (a send, a move).
+   */
+  async function withMailbox<T>(
+    at: { db: Database; orgId: string; runId?: string },
+    account: MailAccountRow,
+    fn: (p: MailProvider) => Promise<T>,
+    reads = true,
+  ) {
+    const provider = await openAccount({ ...deps, db: at.db }, account);
+    const admit = async () => {
+      if (reads && !(await admitAppResult(at.db, at, account.createdByUserId ?? null))) throw new MailWithheld();
+    };
     try {
-      return await fn(provider);
+      const out = await fn(provider);
+      await admit();
+      return out;
+    } catch (error) {
+      if (!(error instanceof MailWithheld)) await admit();
+      throw error;
     } finally {
       await provider.close().catch(() => {});
     }
   }
 
-  async function read(db: Database, account: MailAccountRow, id: string) {
-    const m = await withMailbox(db, account, (p) => p.read(id));
+  async function read(at: { db: Database; orgId: string; runId?: string }, account: MailAccountRow, id: string) {
+    const m = await withMailbox(at, account, (p) => p.read(id));
     remember(account.id, m);
     return m;
   }
 
   /** A mailbox failure as the model sees it; refused credentials mark the account for reconnecting. */
   async function failure(db: Database, account: MailAccountRow, error: unknown): Promise<ToolOutput> {
+    if (error instanceof MailWithheld) return { content: APP_RESULT_WITHHELD, isError: true };
     if (error instanceof MailAuthError) {
       await markNeedsReconnect(db, account.id, error.message).catch(() => {});
       return {
@@ -318,9 +338,10 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
         ? { ok: false, message: `Not allowed: this agent may only use the folders ${shown(policy.folders)}.` }
         : { ok: true };
 
-    const checkMessage = async (db: Database, id: string): Promise<CallCheck> => {
+    const checkMessage = async (ctx: ToolContext, id: string): Promise<CallCheck> => {
+      const { db } = ctx;
       try {
-        const m = await read(db, account, id);
+        const m = await read(ctx, account, id);
         const refused = messageRefusal(policy, m, now());
         return refused ? { ok: false, message: refused, data: { mailAccountId: account.id } } : { ok: true };
       } catch (error) {
@@ -358,7 +379,7 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
               const floor = new Date(t.getTime() - policy.windowDays * 86_400_000).toISOString();
               if (!since || since < floor) since = floor;
             }
-            const results = await withMailbox(ctx.db, account, (p) =>
+            const results = await withMailbox(ctx, account, (p) =>
               p.search({
                 folder: str(input.folder) || policy.folders[0] || undefined,
                 from: str(input.from) || undefined,
@@ -389,11 +410,10 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
       "Read one message in full (headers, text, attachment list).",
       { properties: { message_id: MESSAGE_ID }, required: ["message_id"] },
       {
-        checkCall: (input, ctx) => checkMessage(ctx.db, str(input.message_id)),
+        checkCall: (input, ctx) => checkMessage(ctx, str(input.message_id)),
         execute: async (input, ctx) => {
           try {
-            const m =
-              recalled(account.id, str(input.message_id)) ?? (await read(ctx.db, account, str(input.message_id)));
+            const m = recalled(account.id, str(input.message_id)) ?? (await read(ctx, account, str(input.message_id)));
             return { content: wrapUntrusted(messageText(m)), data: { messageId: m.id } };
           } catch (error) {
             return failure(ctx.db, account, error);
@@ -409,7 +429,7 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
       {
         execute: async (_input, ctx) => {
           try {
-            const all = await withMailbox(ctx.db, account, (p) => p.listFolders());
+            const all = await withMailbox(ctx, account, (p) => p.listFolders());
             const shownFolders = policy.folders.length > 0 ? all.filter((f) => policy.folders.includes(f.id)) : all;
             return {
               content: wrapUntrusted(
@@ -435,10 +455,10 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
             required: ["message_id", "attachment_id"],
           },
           {
-            checkCall: (input, ctx) => checkMessage(ctx.db, str(input.message_id)),
+            checkCall: (input, ctx) => checkMessage(ctx, str(input.message_id)),
             execute: async (input, ctx) => {
               try {
-                const file = await withMailbox(ctx.db, account, (p) =>
+                const file = await withMailbox(ctx, account, (p) =>
                   p.attachment(str(input.message_id), str(input.attachment_id)),
                 );
                 // The mailbox's answer is taken in first (ADR 0283 R3, twenty-first round): the file is then written,
@@ -602,7 +622,7 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
         const refused = fromRefusal(input);
         if (refused) return refused;
         if (verb !== "send") {
-          const read = await checkMessage(ctx.db, str(input.message_id));
+          const read = await checkMessage(ctx, str(input.message_id));
           if (!read.ok) return read;
         }
         const p = plan(verb, input);
@@ -644,7 +664,7 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
       (verb: "send" | "reply" | "forward") => async (input: Record<string, unknown>, ctx: ToolContext) => {
         try {
           if (verb !== "send" && !recalled(account.id, str(input.message_id)))
-            await read(ctx.db, account, str(input.message_id));
+            await read(ctx, account, str(input.message_id));
           const p = plan(verb, input);
           if (!p) return { content: "Could not read the original message.", isError: true };
           const mail: OutgoingMail = {
@@ -657,7 +677,7 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
             ...(verb === "reply" ? { inReplyTo: str(input.message_id) } : {}),
             ...(verb === "forward" ? { forwardOf: str(input.message_id) } : {}),
           };
-          const sent = await withMailbox(ctx.db, account, (provider) => provider.send(mail));
+          const sent = await withMailbox(ctx, account, (provider) => provider.send(mail), false);
           const recipients = [...p.to, ...p.cc, ...p.bcc];
           await ctx.db.insert(mailSends).values({
             orgId: ctx.orgId,
@@ -745,20 +765,24 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
           const refused = fromRefusal(input);
           if (refused) return refused;
           // A reply draft answers a message this agent may read (and its card says which one).
-          return str(input.in_reply_to) ? checkMessage(ctx.db, str(input.in_reply_to)) : { ok: true };
+          return str(input.in_reply_to) ? checkMessage(ctx, str(input.in_reply_to)) : { ok: true };
         },
         execute: async (input, ctx) => {
           try {
-            const saved = await withMailbox(ctx.db, account, (p) =>
-              p.createDraft({
-                ...fromField(draftFrom(input)),
-                to: addresses(input.to),
-                cc: addresses(input.cc),
-                bcc: addresses(input.bcc),
-                subject: str(input.subject),
-                text: str(input.body),
-                ...(str(input.in_reply_to) ? { inReplyTo: str(input.in_reply_to) } : {}),
-              }),
+            const saved = await withMailbox(
+              ctx,
+              account,
+              (p) =>
+                p.createDraft({
+                  ...fromField(draftFrom(input)),
+                  to: addresses(input.to),
+                  cc: addresses(input.cc),
+                  bcc: addresses(input.bcc),
+                  subject: str(input.subject),
+                  text: str(input.body),
+                  ...(str(input.in_reply_to) ? { inReplyTo: str(input.in_reply_to) } : {}),
+                }),
+              false,
             );
             return { content: `Draft saved in ${account.address} (id ${saved.id}).`, data: { draftId: saved.id } };
           } catch (error) {
@@ -797,7 +821,7 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
             : {}),
           execute: async (input, ctx) => {
             try {
-              await withMailbox(ctx.db, account, (p) => run(p, input));
+              await withMailbox(ctx, account, (p) => run(p, input), false);
               await recordAudit(ctx.db, {
                 orgId: ctx.orgId,
                 actor: { type: "agent", id: ctx.agentId },
@@ -852,7 +876,7 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
       async (input, ctx) => {
         // Read it first: the approval card says which message goes.
         try {
-          await read(ctx.db, account, str(input.message_id));
+          await read(ctx, account, str(input.message_id));
           return { ok: true };
         } catch (error) {
           return checkFailure(ctx.db, account, error);
@@ -914,4 +938,12 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
       });
     },
   };
+}
+
+/** A mailbox's answer a run's audience can't receive (`withMailbox`): nothing of it is used. */
+class MailWithheld extends Error {
+  constructor() {
+    super(APP_RESULT_WITHHELD);
+    this.name = "MailWithheld";
+  }
 }

@@ -55,3 +55,13 @@ export const heldWordsForPeople = <T extends Fillable>(db: Executor, orgId: stri
 /** For a run, only through `admit.ts`: the held words of `ids`, which the caller decided it may read. */
 export const heldWordsForRun = <T extends Fillable>(db: Executor, orgId: string, rows: T[], ids: readonly string[]) =>
   fill(db, orgId, rows, ids);
+
+/**
+ * A card a tool wrote for its own run (a device wait's, `device-waits.ts`): the held value of its meta under `key`, read
+ * only to update that card, and by its run's own wait (ADR 0283, twenty-second round). The update goes through the row
+ * (`jsonb_set` on `messages.meta`), which the gate keeps out of band again.
+ */
+export async function ownCardMeta(db: Executor, orgId: string, messageId: string, key: string) {
+  const held = await load(db, orgId, [messageId]);
+  return held.get(messageId)?.meta?.[key];
+}
